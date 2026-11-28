@@ -30,6 +30,13 @@ with are not the ones it was compiled with (kept beside the objects, obj/flags.j
                                           compiled to bitcode (-flto), lld optimises across them at the link. Its
                                           objects go to <out>/obj-lto, so a plain and an LTO build into the same --out
                                           do not rebuild each other; every link optimises the whole program again.
+    py ui/build_ui.py --gui                 Windows: the program is linked for the GUI subsystem, so a start from a
+                                          shortcut or Explorer opens no console window (the packaged build is
+                                          --lto --gui: ui/tools/package.py). Only the link differs: the objects are
+                                          the plain build's (or --lto's), and the program has the same name, so a
+                                          --gui build into the same --out replaces the console one there. Started
+                                          from a shell it runs the same, but what it prints to the console (the
+                                          usage, an unknown option, the log's echo) is not seen: read its --log.
 """
 import argparse, concurrent.futures as cf, glob, json, os, subprocess, sys
 
@@ -119,6 +126,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="say how many objects these options would compile; compile, link and write nothing")
     ap.add_argument("--lto", action="store_true", help="link-time optimisation (-flto on every compile but mimalloc; objects in <out>/obj-lto; "
                     "the link optimises the whole program each time, so a one-file change costs a full optimising link)")
+    ap.add_argument("--gui", action="store_true", help="Windows: link for the GUI subsystem (no console window at a start from a shortcut; "
+                    "the same objects, only the link differs)")
     a = ap.parse_args()
     if not a.out:  # (the profiler build in its own folder still: two whole sets of objects, no compiling again at each switch)
         a.out = os.path.join(ROOT, "build-ui-tracy" if a.tracy else "build-ui")
@@ -275,6 +284,12 @@ def main():
         link.append("-static")
     if windows:  # (the UTF-8 code page for the program: file names in any language; engine answer to request 57)
         link.append(os.path.join(ROOT, "src", "app", "utf8.rc"))
+    # --gui: the GUI subsystem (the PE header's Subsystem field 2 instead of 3), so Windows opens no console for the
+    # program. The entry stays mingw's, which calls our main all the same; only the console is not made.
+    if a.gui and windows:
+        link.append("-Wl,--subsystem,windows")
+    elif a.gui:
+        print("build_ui: --gui is for Windows only: ignored for target " + str(target))
     r = subprocess.run(link, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("build_ui: link failed\n" + r.stderr)

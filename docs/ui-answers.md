@@ -10,6 +10,42 @@ The row "Shadows of Trees Outside the Map" is in Options > Remastered > Sky & Li
 Off the picture as before; set in `WorldLooks`, in a running game too. In no preset; one switch, no levels (your
 0.12 ms). The detail and the tests: docs/ui-options-layout.md, "Shadows of Trees Outside the Map". Nothing asked of you.
 
+## Chris, 2026-11-27 / 28: the installer's second part, THE PACKAGING STEP ("small installer plus art packs")
+
+Built by an Opus helper, read and re-run by the lead (2026-11-28).
+- `ui/build_ui.py --gui`: the program linked for the Windows GUI subsystem (no console window at a player's start;
+  PE Subsystem 2). Only the link differs, so it shares a plain or `--lto` build's objects. Started from a shell it
+  loses the usage and error lines on stderr and the log's echo; the `--log` file, the default log and the message
+  boxes stay. The packaged build is `--lto --gui` (2 min 38 s; 14.6 MB).
+- `ui/tools/package.py` (Python's standard library only), four subcommands:
+  - `program --out <stage> --exe <exe> | --build [--shaders ..] [--dxc ..] [--faf ..]`: the folder a player gets
+    before any art: `FA Remastered.exe`, `dxcompiler.dll` with `dxcompiler-LICENSE.txt` (the repository's
+    `render/third_party/dxc/LICENSE-LLVM.txt`), `shaders_shipped/`, `data/` = `ui/data` AND the repository's
+    `data/fixes` and `data/ai` (the simulation looks for `<program>/data/fixes/hook`, our AI for `<program>/data/ai`:
+    without them a game does not start), `mods/` (it REFUSES to package unless `mods/m28-variant` holds M28AI's own
+    LICENSE unchanged and a README that credits maudlin27, links the original repository and names CC BY-NC-SA 4.0),
+    `LICENSE.txt` (ours, MIT), a README written by the script, and `manifest.json` (every file with size and sha256).
+    226 MB with the shaders. Only git-tracked files of `data/` and `mods/` are taken.
+  - `pack --kind maps|units|units-faf|units-mods --from <folder> --out <file>.fapack [--only ..]`: ONE zip, entries
+    stored (compression comes later: `--deflate` exists, off), ZIP64, streamed; `pack.json` first, `pack-files.json`
+    (every file's size and sha256) last; the files under the folder the installed program reads (`maps/<map>/...`,
+    `units/<ID>/export/moho64/...`, ...). A maps pack takes only the map's own `.scmap` (old working copies are named
+    in `left_out`); a unit with a HOLD file or without `export/moho64` is skipped.
+  - `unpack --pack .. --into ..` (the reference for the installer: everything checked before anything is written,
+    paths that leave the folder refused) and `verify --folder ..` (against manifest.json and `packs/*.json`).
+- WHAT MAY NOT SHIP, and the script refuses it: the private faction (a folder or unit named mitsurugi, or listed
+  under it in the visuals' `work_mods/MODS.json`; `visuals/work/MIS0401` is one, inside the main units folder), and
+  the remastered units of other people's mods, 50 of which lie in `visuals/work` too: MODS.json marks every mod
+  "NEVER ships - remasters are local only (Chris, 2026-11-01)". So the units pack of today is 217 folders, 24.5 GB
+  (of it the shared ground 12.0 GB), and a `units-mods` pack of the lab's folder is refused. Changing that needs
+  Chris's word.
+- Measured: a SETONS_R maps pack 1.2 GB in 5 s (about 250 MB a second, the files probably in the system's cache);
+  the full units pack by that about one to two minutes each way.
+- The lab's `suite/installed.sh` now stages its folder WITH `package.py program` and unsets `MOHO64_FIXES_DIR` and
+  `MOHO64_AI_DIR` for the staged starts (it had copied `ui/data` alone and passed only through those two): 7 + 9.
+- Not done: the installer program itself (another helper's work, in progress), a game launched from a staged folder
+  in a window, full-size packs, removing files a newer version of a pack dropped.
+
 ## Chris, 2026-11-28: the debugger's plan (idea 10), its step C, and the second head's rule
 
 THE PLAN, decided with him and the engine (his words: "Go with your order, lab only first, AI reasons later. Also I
