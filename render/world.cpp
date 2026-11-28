@@ -3973,13 +3973,23 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       pose.blend = frame.blend;
       {  // (checks: MOHO64_DEBUG_UNITPOSE=<unit id>: its turn and its posed bones as the picture has them, twice a second)
         static const char* which = getenv("MOHO64_DEBUG_UNITPOSE");
+        // (2026-11-28: MOHO64_DEBUG_UNITPOSE_OF=<blueprint id> picks the first unit of that kind seen, in place of an id; with
+        // either, MOHO64_DEBUG_UNITPOSE_BONES=<how many at most> (12) and MOHO64_DEBUG_UNITPOSE_EVERY=<seconds> (0.5): a
+        // factory's whole arm chain over a build, to say how far its arms travel)
         static const uint32_t whichId = which ? static_cast<uint32_t>(strtoul(which, nullptr, 10)) : 0;
+        static const char* whichKind = getenv("MOHO64_DEBUG_UNITPOSE_OF");
+        static const char* most = getenv("MOHO64_DEBUG_UNITPOSE_BONES");
+        static const char* every = getenv("MOHO64_DEBUG_UNITPOSE_EVERY");
+        static const size_t mostBones = most ? static_cast<size_t>(strtoul(most, nullptr, 10)) : 12;
+        static const double everySeconds = every ? atof(every) : 0.5;
+        static uint32_t kindId = 0;  // (the first unit of the kind asked for, once seen)
         static double told = -1;
-        if (whichId && u.id == whichId && clock_ - told >= 0.5) {
+        if (whichKind && !kindId && blueprint == whichKind) kindId = u.id;
+        if (((whichId && u.id == whichId) || (kindId && u.id == kindId)) && clock_ - told >= everySeconds) {
           told = clock_;
-          printf("render: unit pose: %u at %.1f s: turn %.3f %.3f %.3f %.3f, %u bones posed now, %u next, blend %.2f\n", u.id, clock_, orientation.x, orientation.y, orientation.z, orientation.w, static_cast<unsigned>(pose.nowCount), static_cast<unsigned>(pose.nextCount), pose.blend);
-          for (size_t b = 0; b < pose.nowCount && b < 12; ++b)
-            printf("render: unit pose:   bone %u (%s): at %.2f %.2f %.2f, turn %.3f %.3f %.3f %.3f%s\n", pose.now[b].bone, pose.now[b].bone < model->bones.size() ? model->bones[pose.now[b].bone].name.c_str() : "?", pose.now[b].position[0], pose.now[b].position[1], pose.now[b].position[2], pose.now[b].orientation[0], pose.now[b].orientation[1], pose.now[b].orientation[2], pose.now[b].orientation[3], pose.now[b].hidden ? " hidden" : "");
+          printf("render: unit pose: %u at %.2f s: turn %.3f %.3f %.3f %.3f, %u bones posed now, %u next, blend %.2f\n", u.id, clock_, orientation.x, orientation.y, orientation.z, orientation.w, static_cast<unsigned>(pose.nowCount), static_cast<unsigned>(pose.nextCount), pose.blend);
+          for (size_t b = 0; b < pose.nowCount && b < mostBones; ++b)
+            printf("render: unit pose:   bone %u (%s): at %.3f %.3f %.3f, turn %.4f %.4f %.4f %.4f%s\n", pose.now[b].bone, pose.now[b].bone < model->bones.size() ? model->bones[pose.now[b].bone].name.c_str() : "?", pose.now[b].position[0], pose.now[b].position[1], pose.now[b].position[2], pose.now[b].orientation[0], pose.now[b].orientation[1], pose.now[b].orientation[2], pose.now[b].orientation[3], pose.now[b].hidden ? " hidden" : "");
         }
       }
       if (photo) {  // [fogwar] (as it stood when last seen: its bones then, not the rest pose)
