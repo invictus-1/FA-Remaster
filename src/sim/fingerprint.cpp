@@ -5,12 +5,14 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "core/log.h"
+#include "core/workers.h"
 #include "script/lua.hpp"
 #include "sim/ai_platoon.h"
 #include "sim/commands.h"
@@ -169,6 +171,26 @@ void HashUnit(Hash& h, const Unit* u) {
   }
 }
 
+// An army's economy and counts alone (the light form's every tick; HashArmy's whole every few).
+void HashArmyEconomy(Hash& h, const Army& a) {
+  const ArmyEconomy& e = a.econ;
+  for (int i = 0; i < 2; ++i) {
+    h.F(e.income[i]);
+    h.F(e.stored[i]);
+    h.F(e.reclaimed[i]);
+    h.F(e.requested[i]);
+    h.F(e.usage[i]);
+    h.I(e.maxStorage[i]);
+  }
+  h.U32(static_cast<uint32_t>(e.requests.size()));
+  h.F(a.unitCap);
+  h.F(a.unitCost);
+  h.B(a.outOfGame);
+  h.U32(a.serial);
+  h.U32(static_cast<uint32_t>(a.units.size()));
+  h.U32(static_cast<uint32_t>(a.platoons.size()));
+}
+
 void HashArmy(Hash& h, const Army& a) {
   const ArmyEconomy& e = a.econ;
   for (int i = 0; i < 2; ++i) {
@@ -228,6 +250,17 @@ void HashEntity(Hash& h, const Entity* e) {
   h.B(e->dead);
   h.B(e->destroyQueued);
   h.U32(e->attachParent);
+}
+
+// A prop for the light form: what can change of it (its blueprint and army cannot; their names are not read).
+void HashPropLight(Hash& h, const Entity* e) {
+  h.U32(e->id);
+  h.V(e->position);
+  h.Q(e->orientation);
+  h.F(e->health);
+  h.F(e->fractionComplete);
+  h.B(e->dead);
+  h.B(e->destroyQueued);
 }
 
 std::string Hex(uint64_t v) {
@@ -316,28 +349,54 @@ const std::vector<const Prop*>& Fingerprint::PropsById(const Sim& sim) const {
 namespace {
 
 // The line of one beat (Fingerprint::Line), the props given in id order.
-std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const Prop*>& propsById) {
+uint64_t RngPart(const Sim& sim) {
+  Hash h;
+  h.U32(sim.sessionSeed());
+  h.U64(sim.rngDraws_);
+  return h.h;
+}
+
+// the sim's own: the path searches waiting their turn (in their order), command ids, pause, playable rect (not the
+// focus army: each player's copy of a multiplayer game has its own, tools/twocopies.py --focus-a / -b)
+uint64_t SimPart(const Sim& sim) {
+  Hash h;
+  h.U32(static_cast<uint32_t>(sim.pathQueue.size()));
+  for (const Unit* u : sim.pathQueue) h.U32(u ? u->id : 0xffffffffu);
+  h.U32(sim.nextCommandId);
+  h.I(sim.commandSource);
+  h.I(sim.pauseOwner);
+  h.B(sim.endGame);
+  for (int v : sim.playableRect) h.I(v);
+  h.U32(static_cast<uint32_t>(sim.commandsById.size()));
+  h.U32(static_cast<uint32_t>(sim.streamCommands.size()));
+  return h.h;
+}
+
+void HashProjectile(Hash& h, const Projectile* p) {
+  HashEntity(h, p);
+  h.V(p->velocity);
+  HashTarget(h, p->target);
+  h.F(p->damage);
+  h.F(p->damageRadius);
+  h.U32(p->expireTick);
+  h.S(p->layer);
+  h.I(p->bounces);
+  h.F(p->hitFraction);
+}
+
+// `lap` (may be null): the seconds each stretch took, added up by Fingerprint::Beat for End's line: [0] rng, sim and
+// the armies, [1] the units, [2] the projectiles, [3] the props, [4] the other entities, [5] the line's text.
+std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const Prop*>& propsById, double* lap = nullptr) {
   std::vector<std::pair<std::string, uint64_t>> parts;
-  {
-    Hash h;
-    h.U32(sim.sessionSeed());
-    h.U64(sim.rngDraws_);
-    parts.emplace_back("rng", h.h);
-  }
-  {  // the sim's own: the path searches waiting their turn (in their order), command ids, pause, playable rect (not
-     // the focus army: each player's copy of a multiplayer game has its own, tools/twocopies.py --focus-a / -b)
-    Hash h;
-    h.U32(static_cast<uint32_t>(sim.pathQueue.size()));
-    for (const Unit* u : sim.pathQueue) h.U32(u ? u->id : 0xffffffffu);
-    h.U32(sim.nextCommandId);
-    h.I(sim.commandSource);
-    h.I(sim.pauseOwner);
-    h.B(sim.endGame);
-    for (int v : sim.playableRect) h.I(v);
-    h.U32(static_cast<uint32_t>(sim.commandsById.size()));
-    h.U32(static_cast<uint32_t>(sim.streamCommands.size()));
-    parts.emplace_back("sim", h.h);
-  }
+  auto lapFrom = std::chrono::steady_clock::now();
+  auto Lap = [&](int i) {
+    if (!lap) return;
+    const auto now = std::chrono::steady_clock::now();
+    lap[i] += std::chrono::duration<double>(now - lapFrom).count();
+    lapFrom = now;
+  };
+  parts.emplace_back("rng", RngPart(sim));
+  parts.emplace_back("sim", SimPart(sim));
   std::string lua = "-";  // (not hashed: the numbers themselves, the heap and threshold in KB, and the serial)
   if (lua_State* L = sim.L())
     lua = std::to_string(lua_getgccount(L)) + ":" + std::to_string(lua_getgcthreshold(L)) + ":" +
@@ -348,6 +407,7 @@ std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const
     HashArmy(h, *a);
     parts.emplace_back("a" + std::to_string(a->index), h.h);
   }
+  Lap(0);
   {
     std::vector<Hash> per(armies.size() + 1);
     for (const Unit* u : ById(sim.units())) {
@@ -357,26 +417,19 @@ std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const
     for (size_t i = 1; i < per.size(); ++i) parts.emplace_back("u" + std::to_string(i), per[i].h);
     if (per[0].h != Hash().h) parts.emplace_back("u0", per[0].h);  // (units of no army: none expected)
   }
+  Lap(1);
   {
     Hash h;
-    for (const Projectile* p : ById(sim.projectiles)) {
-      HashEntity(h, p);
-      h.V(p->velocity);
-      HashTarget(h, p->target);
-      h.F(p->damage);
-      h.F(p->damageRadius);
-      h.U32(p->expireTick);
-      h.S(p->layer);
-      h.I(p->bounces);
-      h.F(p->hitFraction);
-    }
+    for (const Projectile* p : ById(sim.projectiles)) HashProjectile(h, p);
     parts.emplace_back("proj", h.h);
   }
+  Lap(2);
   {
     Hash h;
     for (const Prop* p : propsById) HashEntity(h, p);
     parts.emplace_back("props", h.h);
   }
+  Lap(3);
   {
     std::vector<const Entity*> others;
     for (const auto& [handle, e] : sim.otherEntities())
@@ -389,16 +442,24 @@ std::string StateLineWith(const Sim& sim, uint32_t beat, const std::vector<const
     for (const Entity* e : others) HashEntity(h, e);
     parts.emplace_back("ents", h.h);
   }
+  Lap(4);
   Hash total;
   for (const auto& [name, v] : parts) total.U64(v);
   std::string line = std::to_string(beat) + " " + std::to_string(sim.tick()) + " " + Hex(total.h);
   for (const auto& [name, v] : parts) line += " " + name + "=" + Hex(v);
-  return line + " lua=" + lua;
+  line += " lua=" + lua;
+  Lap(5);
+  return line;
 }
 
 }  // namespace
 
-std::string Fingerprint::Line(const Sim& sim, uint32_t beat) const { return StateLineWith(sim, beat, PropsById(sim)); }
+std::string Fingerprint::Line(const Sim& sim, uint32_t beat) const {
+  const auto t0 = std::chrono::steady_clock::now();
+  const std::vector<const Prop*>& props = PropsById(sim);
+  lapSeconds_[6] += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  return StateLineWith(sim, beat, props, lapSeconds_);
+}
 
 std::string Fingerprint::StateLine(const Sim& sim, uint32_t beat) { return StateLineWith(sim, beat, ById(sim.props)); }
 
@@ -435,8 +496,11 @@ bool Fingerprint::Beat(const Sim& sim, uint32_t beat) {
 void Fingerprint::End(uint32_t beats) {
   std::fprintf(out_, "# end %u\n", beats);
   std::fflush(out_);
-  Logf(LogLevel::Info, "fingerprint: %u beats, %.2f s spent hashing (%.3f ms a beat)", beats_, hashSeconds_,
-       beats_ ? hashSeconds_ * 1000.0 / beats_ : 0.0);
+  const double per = beats_ ? 1000.0 / beats_ : 0.0;
+  Logf(LogLevel::Info, "fingerprint: %u beats, %.2f s spent hashing (%.3f ms a beat: rng, sim and armies %.3f, units %.3f, "
+       "projectiles %.3f, props %.3f + their order %.3f, other entities %.3f, the line %.3f)", beats_, hashSeconds_,
+       hashSeconds_ * per, lapSeconds_[0] * per, lapSeconds_[1] * per, lapSeconds_[2] * per, lapSeconds_[3] * per,
+       lapSeconds_[6] * per, lapSeconds_[4] * per, lapSeconds_[5] * per);
 }
 
 // The peer's line of `beat`: lines are read as the peer writes them; earlier beats' lines are passed over.
@@ -582,6 +646,407 @@ void Fingerprint::WriteDetail(const Sim& sim, uint32_t beat, const std::string& 
                  e->attachParent, e->destroyQueued ? " destroying" : "");
   std::fclose(f);
   Logf(LogLevel::Info, "fingerprint: the state of beat %u is in %s", beat, path.c_str());
+}
+
+// ---- The game's own fingerprint (the light form: fingerprint.h) ----
+
+namespace {
+
+const char kGfpMagic[8] = {'M', '6', '4', 'G', 'F', 'P', '1', 0};
+// (part of the file's form "1": a compare makes the same parts at the same ticks)
+const uint32_t kArmiesEvery = 5;  // an army's whole hash every Nth total (its economy in every total)
+const uint32_t kOthersEvery = 4;  // the other entities every Nth total (their number in every total)
+
+void PutU32(FILE* f, uint32_t v) { std::fwrite(&v, 4, 1, f); }
+void PutU64(FILE* f, uint64_t v) { std::fwrite(&v, 8, 1, f); }
+
+// One entity's own hash, spread once more so that a sum of them does not cancel on related states.
+uint64_t Own(const Hash& h) {
+  uint64_t v = h.h;
+  v ^= v >> 31;
+  v *= 0xbf58476d1ce4e5b9ull;
+  v ^= v >> 29;
+  return v;
+}
+
+uint32_t EnvU32(const char* name, uint32_t def) {
+  const char* v = getenv(name);
+  if (!v || !*v) return def;
+  const unsigned long n = std::strtoul(v, nullptr, 10);
+  return n ? static_cast<uint32_t>(n) : def;
+}
+
+template <class T>
+const std::pair<uint32_t, T>* AtTick(const std::vector<std::pair<uint32_t, T>>& list, uint32_t tick) {
+  for (const auto& e : list)
+    if (e.first == tick) return &e;
+  return nullptr;
+}
+
+}  // namespace
+
+struct GameFingerprint::Made {
+  uint64_t total = 0;
+  std::vector<uint64_t> parts;    // (when asked) rng, sim, a1..aN, u0..uN, proj, props, ents
+  std::vector<uint32_t> buckets;  // (when asked) armies 0..N x 64
+};
+
+struct GameFingerprint::Theirs {
+  std::vector<std::pair<uint32_t, uint64_t>> totals;  // (tick, total), in the file's order (ticks rise)
+  size_t next = 0;
+  std::vector<std::pair<uint32_t, std::vector<uint64_t>>> parts;
+  std::vector<std::pair<uint32_t, std::vector<uint32_t>>> buckets;
+  bool ended = false;
+  uint32_t endTick = 0;
+};
+
+std::string GameFingerprint::PartName(size_t index, size_t armies) {
+  if (index == 0) return "rng";
+  if (index == 1) return "sim";
+  if (index < 2 + armies) return "army " + std::to_string(index - 1);
+  if (index < 3 + 2 * armies) return "army " + std::to_string(index - 2 - armies) + "'s units";
+  const size_t rest = index - (3 + 2 * armies);
+  return rest == 0 ? "projectiles" : rest == 1 ? "props" : "other entities";
+}
+
+void GameFingerprint::Make(const Sim& sim, bool wantParts, bool wantBuckets, Made* out) const {
+  const auto& armies = sim.armies();
+  const size_t n = armies.size();
+  std::vector<uint64_t> parts;
+  parts.reserve(2 * n + 6);
+  auto lapFrom = std::chrono::steady_clock::now();
+  auto Lap = [&](int i) {
+    const auto now = std::chrono::steady_clock::now();
+    lap_[i] += std::chrono::duration<double>(now - lapFrom).count();
+    lapFrom = now;
+  };
+  parts.push_back(RngPart(sim));
+  parts.push_back(SimPart(sim));
+  // an army's economy and counts every tick; its whole (statistics by name, platoons and squads: 0.1 ms a tick for
+  // four AIs) every kArmiesEvery-th
+  const uint64_t nth = sim.tick() / (o_.every ? o_.every : 1);  // (which total this is: the slices and "every Nth" count in totals)
+  const bool wholeArmies = nth % kArmiesEvery == 0;
+  for (const auto& a : armies) {
+    Hash h;
+    if (wholeArmies) HashArmy(h, *a);
+    else HashArmyEconomy(h, *a);
+    parts.push_back(h.h);
+  }
+  Lap(0);
+  std::vector<uint64_t> units(n + 1, 0);
+  if (wantBuckets) out->buckets.assign((n + 1) * 64, 0);
+  {  // each unit's own hash, added up per army: on the pool (sums, so the chunks' order is nothing), each worker
+     // into its own row
+    const std::vector<Unit*>& all = sim.units();
+    WorkerPool& pool = const_cast<Sim&>(sim).workers();  // (the pool is no state of the game; it rests between beats)
+    const size_t workers = static_cast<size_t>(std::max(pool.Threads(), 1));
+    const size_t row = (n + 1 + 7) & ~size_t(7);  // (64 bytes apart: no two workers on one cache line)
+    std::vector<uint64_t> sums(row * workers, 0);
+    std::vector<uint32_t> sumsById(wantBuckets ? (n + 1) * 64 * workers : 0, 0);
+    pool.ParallelFor("game fingerprint: units", all.size(), 64, [&](size_t b, size_t e, int w) {
+      uint64_t* mine = sums.data() + row * static_cast<size_t>(w);
+      uint32_t* mineById = wantBuckets ? sumsById.data() + (n + 1) * 64 * static_cast<size_t>(w) : nullptr;
+      for (size_t i = b; i < e; ++i) {
+        const Unit* u = all[i];
+        Hash h;
+        HashUnit(h, u);
+        const uint64_t own = Own(h);
+        int a = ArmyIndex(u);
+        if (a < 0 || a > static_cast<int>(n)) a = 0;
+        mine[a] += own;
+        if (mineById) mineById[static_cast<size_t>(a) * 64 + (u->id & 63)] += static_cast<uint32_t>(own);
+      }
+    });
+    for (size_t w = 0; w < workers; ++w) {
+      for (size_t a = 0; a <= n; ++a) units[a] += sums[row * w + a];
+      if (wantBuckets)
+        for (size_t i = 0; i < (n + 1) * 64; ++i) out->buckets[i] += sumsById[(n + 1) * 64 * w + i];
+    }
+  }
+  for (uint64_t v : units) parts.push_back(v);
+  Lap(1);
+  {
+    uint64_t sum = 0;
+    for (const Projectile* p : sim.projectiles) {
+      Hash h;
+      HashProjectile(h, p);
+      sum += Own(h);
+    }
+    Hash h;
+    h.U32(static_cast<uint32_t>(sim.projectiles.size()));
+    h.U64(sum);
+    parts.push_back(h.h);
+  }
+  Lap(2);
+  {  // one slice of the props, by their place in the sim's own list; their number every time
+    const std::vector<Prop*>& props = sim.props;
+    const uint64_t count = props.size(), slices = o_.propSlices ? o_.propSlices : 1;
+    const uint64_t k = nth % slices;
+    uint64_t sum = 0;
+    for (uint64_t i = k * count / slices, end = (k + 1) * count / slices; i < end; ++i) {
+      Hash h;
+      HashPropLight(h, props[i]);
+      sum += Own(h);
+    }
+    Hash h;
+    h.U32(static_cast<uint32_t>(count));
+    h.U64(sum);
+    parts.push_back(h.h);
+  }
+  Lap(3);
+  {  // the other entities (shields, beams, the armies' radar contacts: thousands in an AI game, 0.56 ms a tick for
+     // four AIs): their number every tick, all of them every kOthersEvery-th
+    const auto& others = sim.otherEntities();  // (only these kinds are in it: Sim::RegisterEntity)
+    uint64_t sum = 0;
+    if (nth % kOthersEvery == 0)
+      for (const auto& [handle, e] : others) {
+        Hash h;
+        HashEntity(h, e);
+        sum += Own(h);
+      }
+    Hash h;
+    h.U32(static_cast<uint32_t>(others.size()));
+    h.U64(sum);
+    parts.push_back(h.h);
+  }
+  Lap(4);
+  Hash total;
+  for (uint64_t v : parts) total.U64(v);
+  out->total = total.h;
+  if (wantParts) out->parts = std::move(parts);
+}
+
+std::unique_ptr<GameFingerprint> GameFingerprint::Write(const std::string& path, const Options& o) {
+  auto g = std::unique_ptr<GameFingerprint>(new GameFingerprint);
+  g->o_ = o;
+  if (!g->o_.every) g->o_.every = 1;
+  if (!g->o_.propSlices) g->o_.propSlices = 1;
+  auto multiple = [&](uint32_t v) { return v ? std::max(v / g->o_.every, 1u) * g->o_.every : 0; };
+  g->o_.partsEvery = multiple(g->o_.partsEvery);
+  g->o_.bucketsEvery = multiple(g->o_.bucketsEvery);
+  g->out_ = std::fopen(path.c_str(), "wb");
+  if (!g->out_) {
+    Logf(LogLevel::Warning, "moho64: cannot open the game fingerprint file %s", path.c_str());
+    return nullptr;
+  }
+  return g;
+}
+
+std::unique_ptr<GameFingerprint> GameFingerprint::Compare(const std::string& path) {
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) return nullptr;
+  auto g = std::unique_ptr<GameFingerprint>(new GameFingerprint);
+  g->comparing_ = true;
+  g->theirs_ = std::make_shared<Theirs>();
+  Theirs& th = *g->theirs_;
+  char magic[8];
+  uint32_t head[6];
+  bool ok = std::fread(magic, 8, 1, f) == 1 && std::memcmp(magic, kGfpMagic, 8) == 0 && std::fread(head, 4, 6, f) == 6;
+  if (ok) {
+    g->armies_ = head[1];
+    g->o_.every = head[2] ? head[2] : 1;
+    g->o_.partsEvery = head[3];
+    g->o_.bucketsEvery = head[4];
+    g->o_.propSlices = head[5] ? head[5] : 1;
+    // (a file cut off in the middle of a record, a crash's: what was whole is taken)
+    for (;;) {
+      const int kind = std::fgetc(f);
+      uint32_t tick = 0, count = 0;
+      if (kind < 0 || std::fread(&tick, 4, 1, f) != 1) break;
+      if (kind == 'T') {
+        uint64_t total = 0;
+        if (std::fread(&total, 8, 1, f) != 1) break;
+        th.totals.emplace_back(tick, total);
+      } else if (kind == 'P') {
+        if (std::fread(&count, 4, 1, f) != 1 || count > 4096) break;
+        std::vector<uint64_t> v(count);
+        if (count && std::fread(v.data(), 8, count, f) != count) break;
+        th.parts.emplace_back(tick, std::move(v));
+      } else if (kind == 'B') {
+        if (std::fread(&count, 4, 1, f) != 1 || count > 4096) break;
+        std::vector<uint32_t> v(static_cast<size_t>(count) * 64);
+        if (count && std::fread(v.data(), 4, v.size(), f) != v.size()) break;
+        th.buckets.emplace_back(tick, std::move(v));
+      } else if (kind == 'E') {
+        th.ended = true;
+        th.endTick = tick;
+      } else {
+        break;
+      }
+    }
+  }
+  std::fclose(f);
+  if (!ok) return nullptr;
+  g->verdict_.every = g->o_.every;
+  return g;
+}
+
+std::unique_ptr<GameFingerprint> GameFingerprint::FromEnvironment(const std::string& suffix) {
+  if (const char* c = getenv("MOHO64_GAMEPRINT_COMPARE"); c && *c) {
+    auto g = Compare(std::string(c) + suffix);
+    if (!g) Logf(LogLevel::Warning, "moho64: no game fingerprint to compare with in %s%s", c, suffix.c_str());
+    else Logf(LogLevel::Info, "moho64: the game's fingerprint is compared with %s%s", c, suffix.c_str());
+    return g;
+  }
+  const char* w = getenv("MOHO64_GAMEPRINT");
+  if (!w || !*w) return nullptr;
+  Options o;
+  o.every = EnvU32("MOHO64_GAMEPRINT_EVERY", o.every);
+  o.partsEvery = EnvU32("MOHO64_GAMEPRINT_PARTS", o.partsEvery);
+  o.bucketsEvery = EnvU32("MOHO64_GAMEPRINT_BUCKETS", o.bucketsEvery);
+  o.propSlices = EnvU32("MOHO64_GAMEPRINT_SLICES", o.propSlices);
+  auto g = Write(std::string(w) + suffix, o);
+  if (g)
+    Logf(LogLevel::Info, "moho64: the game's fingerprint to %s%s (every %u, parts %u, sums %u, prop slices %u)", w,
+         suffix.c_str(), g->o_.every, g->o_.partsEvery, g->o_.bucketsEvery, g->o_.propSlices);
+  return g;
+}
+
+GameFingerprint::~GameFingerprint() {
+  if (out_) std::fclose(out_);
+}
+
+void GameFingerprint::Beat(const Sim& sim) {
+  const uint32_t tick = sim.tick();
+  if (started_ && tick == lastTick_) return;  // (a paused beat)
+  const bool first = !started_;
+  started_ = true;
+  lastTick_ = tick;
+  if (tick % o_.every) return;
+  const auto t0 = std::chrono::steady_clock::now();
+  if (!comparing_) {
+    if (first) {
+      armies_ = static_cast<uint32_t>(sim.armies().size());
+      std::fwrite(kGfpMagic, 8, 1, out_);
+      PutU32(out_, sim.sessionSeed());
+      PutU32(out_, armies_);
+      PutU32(out_, o_.every);
+      PutU32(out_, o_.partsEvery);
+      PutU32(out_, o_.bucketsEvery);
+      PutU32(out_, o_.propSlices);
+    }
+    const bool parts = o_.partsEvery && tick % o_.partsEvery == 0;
+    const bool buckets = o_.bucketsEvery && tick % o_.bucketsEvery == 0;
+    Made m;
+    Make(sim, parts, buckets, &m);
+    std::fputc('T', out_);
+    PutU32(out_, tick);
+    PutU64(out_, m.total);
+    if (parts) {
+      std::fputc('P', out_);
+      PutU32(out_, tick);
+      PutU32(out_, static_cast<uint32_t>(m.parts.size()));
+      std::fwrite(m.parts.data(), 8, m.parts.size(), out_);
+    }
+    if (buckets) {
+      std::fputc('B', out_);
+      PutU32(out_, tick);
+      PutU32(out_, static_cast<uint32_t>(m.buckets.size() / 64));
+      std::fwrite(m.buckets.data(), 4, m.buckets.size(), out_);
+    }
+    if (tick % 10 == 0) std::fflush(out_);
+    ++ticks_;
+  } else if (verdict_.kind != Verdict::Kind::Parts) {
+    Theirs& th = *theirs_;
+    while (th.next < th.totals.size() && th.totals[th.next].first < tick) ++th.next;
+    if (th.next < th.totals.size() && th.totals[th.next].first == tick) {
+      Made m;
+      Make(sim, false, false, &m);
+      ++ticks_;
+      ++verdict_.ticksCompared;
+      if (m.total == th.totals[th.next].second) {
+        verdict_.kind = Verdict::Kind::Same;
+      } else {
+        verdict_.kind = Verdict::Kind::Parts;
+        verdict_.tick = tick;
+        wantParts_ = wantUnits_ = true;
+        Logf(LogLevel::Warning, "game fingerprint: tick %u differs from the played game's (%016llx, theirs %016llx)", tick,
+             static_cast<unsigned long long>(m.total), static_cast<unsigned long long>(th.totals[th.next].second));
+      }
+    }
+  }
+  if (comparing_ && verdict_.kind == Verdict::Kind::Parts && (wantParts_ || wantUnits_)) {
+    const Theirs& th = *theirs_;
+    const auto* p = wantParts_ ? AtTick(th.parts, tick) : nullptr;
+    const auto* b = wantUnits_ ? AtTick(th.buckets, tick) : nullptr;
+    if (p || b) {
+      Made m;
+      Make(sim, p != nullptr, b != nullptr, &m);
+      if (p) {
+        wantParts_ = false;
+        verdict_.partsTick = tick;
+        const size_t n = std::min(m.parts.size(), p->second.size());
+        for (size_t i = 0; i < n; ++i)
+          if (m.parts[i] != p->second[i]) verdict_.parts.push_back(PartName(i, armies_));
+        if (m.parts.size() != p->second.size()) verdict_.parts.push_back("the number of parts");
+      }
+      if (b) {
+        wantUnits_ = false;
+        verdict_.unitsTick = tick;
+        const size_t n = std::min(m.buckets.size(), b->second.size());
+        std::vector<bool> differs(n, false);
+        for (size_t i = 0; i < n; ++i) differs[i] = m.buckets[i] != b->second[i];
+        for (const Unit* u : sim.units()) {
+          int a = ArmyIndex(u);
+          if (a < 0 || a > static_cast<int>(armies_)) a = 0;
+          const size_t i = static_cast<size_t>(a) * 64 + (u->id & 63);
+          if (i >= n || !differs[i]) continue;
+          ++verdict_.unitsInAll;
+          if (verdict_.units.size() < 64) verdict_.units.push_back(u->id);
+        }
+        std::sort(verdict_.units.begin(), verdict_.units.end());
+      }
+      if (!wantParts_ && !wantUnits_) Logf(LogLevel::Warning, "game fingerprint: %s", verdict_.Text().c_str());
+    }
+  }
+  seconds_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+void GameFingerprint::End(const Sim& sim) {
+  if (out_) {
+    std::fputc('E', out_);
+    PutU32(out_, sim.tick());
+    std::fflush(out_);
+  }
+  const double per = ticks_ ? seconds_ * 1000.0 / ticks_ : 0.0;
+  if (comparing_)
+    Logf(LogLevel::Info, "game fingerprint: %s (%.2f s spent, %.3f ms a compared tick)", verdict_.Text().c_str(), seconds_, per);
+  else
+    Logf(LogLevel::Info, "game fingerprint: %u ticks, %.2f s spent hashing (%.3f ms a tick: rng, sim and armies %.3f, units %.3f, "
+         "projectiles %.3f, props %.3f, other entities %.3f)", ticks_, seconds_, per, lap_[0] * 1000.0 / std::max(ticks_, 1u),
+         lap_[1] * 1000.0 / std::max(ticks_, 1u), lap_[2] * 1000.0 / std::max(ticks_, 1u), lap_[3] * 1000.0 / std::max(ticks_, 1u),
+         lap_[4] * 1000.0 / std::max(ticks_, 1u));
+}
+
+std::string GameFingerprint::Verdict::Text() const {
+  char b[160];
+  if (kind == Kind::None) return "nothing to compare (no fingerprint of the played game for these ticks)";
+  if (kind == Kind::Same) {
+    std::snprintf(b, sizeof b, "replays to the same game (%u ticks compared)", ticksCompared);
+    return b;
+  }
+  const uint32_t s = tick / 10;
+  if (every > 1)
+    std::snprintf(b, sizeof b, "parts from the played game between tick %u and %u (%u:%02u)", tick - every, tick, s / 60, s % 60);
+  else
+    std::snprintf(b, sizeof b, "parts from the played game at tick %u (%u:%02u)", tick, s / 60, s % 60);
+  std::string t = b;
+  if (!parts.empty()) {
+    t += "; differing at tick " + std::to_string(partsTick) + ":";
+    for (size_t i = 0; i < parts.size(); ++i) t += (i ? ", " : " ") + parts[i];
+  }
+  if (unitsTick) {
+    if (units.empty()) {
+      t += "; no unit differs at tick " + std::to_string(unitsTick);
+    } else {
+      t += "; units to look at (tick " + std::to_string(unitsTick) + ", " + std::to_string(unitsInAll) + " in all):";
+      for (uint32_t id : units) {
+        std::snprintf(b, sizeof b, " 0x%x", id);
+        t += b;
+      }
+    }
+  }
+  return t;
 }
 
 }  // namespace moho

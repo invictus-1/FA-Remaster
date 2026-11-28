@@ -92,8 +92,96 @@ class Fingerprint {
   std::set<uint32_t> detailBeats_;
   uint32_t beats_ = 0;
   double hashSeconds_ = 0;
+  mutable double lapSeconds_[7] = {};  // (End's line: the hashing's seconds by stretch, [6] the props' order)
   mutable std::vector<uint32_t> propHandles_;  // (PropsById: the props list's handles when it last sorted)
   mutable std::vector<const Prop*> propsById_;
+};
+
+// The game's own fingerprint: the light form, for a game that is PLAYED (the debugger's step A, Chris 2026-11-28:
+// every report says by itself whether its record replays to the same game). The full form above hashes every prop
+// on every beat (1.7 ms a beat in an AI duel on Seton's Clutch Remastered, 95 % of it the map's 11,748 props); this
+// one is made to stay on:
+//   - a total every `every`-th game tick (2: a fault is still placed within a fifth of a second), by the game's tick
+//     and not the host's beat: a paused beat changes nothing and writes nothing, so a replay, which pauses elsewhere
+//     or nowhere, has the same ticks; over the same parts as the full form's, but
+//   - of the props only one slice in `propSlices` each total (by their place in the sim's own list, which two copies
+//     of one game share; what can change of a prop, not its blueprint's name): a prop that differs is seen within
+//     propSlices totals; what a differing prop DOES (reclaim, a blocked square) shows in the units and the economy
+//     at once;
+//   - units, projectiles and the other entities are summed, not chained (each one's own hash added up), so nothing
+//     is sorted, and the units are hashed on the sim's worker pool;
+//   - an army's economy and counts in every total, its whole (statistics, platoons) in every 5th; the other
+//     entities (shields, beams, radar contacts: thousands in an AI game) in every 4th, their number in every one;
+//   - the parts' hashes only every `partsEvery` ticks, and per army 64 sums of its units' hashes by unit id
+//     (id % 64) every `bucketsEvery` ticks: when a replay parts, the next of each names the parts and the few units.
+// It only reads the state, as the full form: on or off, every result of the simulation is the same.
+//
+// The file (binary, little-endian), flushed once a second of game time so that a crash leaves all but the last second:
+//   "M64GFP1" and a zero byte, u32 seed, u32 armies, u32 every, u32 partsEvery, u32 bucketsEvery, u32 propSlices
+//   'T' u32 tick, u64 total
+//   'P' u32 tick, u32 n, n x u64        (rng, sim, a1..aN, u0..uN, proj, props, ents: PartName)
+//   'B' u32 tick, u32 n, n x 64 x u32   (armies 0..N: the unit sums' low halves)
+//   'E' u32 tick                        (the game ended in order)
+// About 0.5 MB an hour for the totals and about as much again for parts and sums at the defaults (8 armies).
+//
+// A replay of the same game compares as it plays (Compare): the first tick whose total differs, then the parts and
+// the unit candidates from the file's next 'P' and 'B'. MOHO64_GAMEPRINT=<file> / MOHO64_GAMEPRINT_COMPARE=<file>
+// switch it on in moho64 itself (FromEnvironment; MOHO64_GAMEPRINT_EVERY / _PARTS / _BUCKETS / _SLICES the knobs).
+class GameFingerprint {
+ public:
+  struct Options {
+    uint32_t every = 2;          // the total every Nth game tick (1: every tick; the coarser forms: 5, 10)
+    uint32_t partsEvery = 10;    // the parts' hashes every Nth tick (made a multiple of `every`)
+    uint32_t bucketsEvery = 50;  // the units' sums every Nth tick (made a multiple of `every`)
+    uint32_t propSlices = 64;    // a 1/Nth of the props in each total (1: all of them, every time)
+  };
+  struct Verdict {
+    enum class Kind { None, Same, Parts } kind = Kind::None;  // (None: nothing compared, e.g. the file has no such ticks)
+    uint32_t ticksCompared = 0;        // totals that were compared
+    uint32_t tick = 0;                 // Parts: the first tick whose total differs (the fault lies within `every` before it)
+    uint32_t every = 1;
+    std::vector<std::string> parts;    // Parts: the parts that differ at the file's next 'P' (empty: the file ended first)
+    uint32_t partsTick = 0;
+    std::vector<uint32_t> units;       // Parts: units in the sums that differ at the file's next 'B' (at most 64 named)
+    uint32_t unitsTick = 0;
+    uint32_t unitsInAll = 0;           // how many units those sums hold (units.size() when all are named)
+    std::string Text() const;          // one line for a log, a box or a README
+  };
+  // Writes `path` while a game is played. nullptr: the file cannot be opened.
+  static std::unique_ptr<GameFingerprint> Write(const std::string& path, const Options& o);
+  // Compares a replay with the file a played game wrote (its options are the file's). nullptr: no such file, or
+  // not one of these.
+  static std::unique_ptr<GameFingerprint> Compare(const std::string& path);
+  // MOHO64_GAMEPRINT / MOHO64_GAMEPRINT_COMPARE (+ suffix); nullptr when neither is set.
+  static std::unique_ptr<GameFingerprint> FromEnvironment(const std::string& suffix = std::string());
+  ~GameFingerprint();
+  // After Start and after every beat, on the sim's thread or with the sim at rest. A beat that did not advance the
+  // game's tick does nothing.
+  void Beat(const Sim& sim);
+  // The game (or the replay) ended in order: the file's end mark; the log's line with the cost and the verdict.
+  void End(const Sim& sim);
+  const Verdict& verdict() const { return verdict_; }
+  double seconds() const { return seconds_; }  // spent hashing (and comparing) so far
+  uint32_t ticks() const { return ticks_; }    // totals made so far
+  static std::string PartName(size_t index, size_t armies);
+
+ private:
+  GameFingerprint() = default;
+  struct Made;
+  struct Theirs;
+  void Make(const Sim& sim, bool parts, bool buckets, Made* out) const;
+  Options o_;
+  FILE* out_ = nullptr;
+  bool comparing_ = false;
+  bool started_ = false;
+  uint32_t lastTick_ = 0;
+  uint32_t ticks_ = 0;
+  double seconds_ = 0;
+  uint32_t armies_ = 0;
+  std::shared_ptr<Theirs> theirs_;  // (Compare) the file, by tick
+  Verdict verdict_;
+  bool wantParts_ = false, wantUnits_ = false;
+  mutable double lap_[5] = {};  // (End's line: seconds in rng + sim + armies, units, projectiles, props, other entities)
 };
 
 }  // namespace moho

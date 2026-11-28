@@ -352,3 +352,60 @@ beat, the VerifyChecksum message, which our stream reads and skips).
   tables. A difference there shows when it reaches a unit.
 - When the simulation runs on several threads, the two copies should also differ in their number of threads
   and in timing (a setting per copy, like the shift), so that a race shows up as a difference.
+
+## The game's own fingerprint: the light form, on while a game is played (2026-11-28)
+
+The fingerprint above is the lab's: every part on every beat, as text. It costs too much to leave on in a game
+that is played: in an AI duel on Seton's Clutch Remastered at 16 threads 1.78 ms a beat, of which the map's
+11,748 props are 1.33 ms and keeping them in id order another 0.36 ms; the units are 0.06 ms.
+
+`GameFingerprint` (sim/fingerprint.h) is the form a played game keeps beside its replay, so that every report can
+say by itself whether its record replays to the same game (the debugger's first step, Chris 2026-11-28; his
+condition: seamless, on by default, never felt). The budget: at most 1 % of the beat and never more than 0.3 ms a
+tick. Measured at 16 threads on the slower half of a 9950X3D with other work beside:
+
+| game | units | full form | light form, a game tick |
+|---|---|---|---|
+| the M28 duel on Seton's Clutch Remastered, 6,000 ticks | about 600 | 1.78 ms | 0.03 ms |
+| four M28 AIs on Seton's Clutch, 15,000 ticks | 1,788 at the end | (not run) | 0.15 ms (0.31 ms every second tick) |
+
+What makes it light:
+
+- **A total every second tick** (`every`), by the game's tick, not the host's beat: a fault is still placed within
+  a fifth of a second, and a paused beat writes nothing, so a replay that pauses elsewhere has the same ticks.
+- **Props by slices**: a 64th of the props in each total (by their place in the sim's own list; what can change of
+  a prop, not its blueprint's name) and their number in every one. A prop that differs is seen within 64 totals;
+  what it does (reclaim, a blocked square) shows in the units and the economy at once.
+- **Sums, not chains**: each unit's, projectile's and entity's own hash is added up, so nothing is sorted, and the
+  units are hashed on the sim's worker pool (0.71 ms a tick for 1,788 units on one thread, 0.16 on the pool).
+- **The bulky parts more rarely**: an army's economy and counts in every total, its whole (statistics by name,
+  platoons) in every 5th; the other entities (shields, beams, radar contacts: thousands in an AI game, 0.56 ms a
+  tick for four AIs) in every 4th, their number in every one.
+- **Parts every 10 ticks, unit sums every 50**: per army 64 sums of its units' hashes by `id % 64`. When a replay
+  parts, the file's next of each names the parts that differ and the few units to look at.
+- **Binary**: 0.27 MB for the duel's 10 minutes, 0.87 MB for the four AIs' 25: about 2 MB an hour. Flushed once a
+  second of game time; a file cut off by a crash is read up to its last whole record.
+- **Knobs**, all written in the file's header (a compare needs no setting): `every`, `partsEvery`,
+  `bucketsEvery`, `propSlices`.
+
+A host calls `Write(path, options)` for a game that is played or `Compare(path)` for a replay of it, then
+`Beat(sim)` after Start and after every beat (on the sim's thread or with the sim at rest: it uses the sim's
+worker pool), and `End(sim)`. `verdict().Text()` is one line:
+
+    replays to the same game (3001 ticks compared)
+    parts from the played game between tick 3000 and 3002 (5:00); differing at tick 3010: army 1's units;
+        units to look at (tick 3050, 1 in all): 0x0
+
+In moho64 itself: `MOHO64_GAMEPRINT=<file>` writes it and `MOHO64_GAMEPRINT_COMPARE=<file>` compares
+(`MOHO64_GAMEPRINT_EVERY`, `_PARTS`, `_BUCKETS`, `_SLICES` set the knobs when writing). The log's last line gives
+the cost by part.
+
+The first tests (parallel order): the duel written at 16 threads replays to the same game at 16 threads and at 1
+thread; the four AIs' game written at 16 threads replays the same at 1 thread over its first 6,000 ticks; a run of
+the duel in which one order halves one unit's health at tick 3000 parts between ticks 3000 and 3002 with that one
+unit named (the second line above). It reads only, as the full form: all 22 pro replays agree with the original as
+before, and the full form's file is the same bytes as before the change (its parts' code was shared out).
+
+What it does not do: the played game keeps only hashes, so a replay that parts names the tick, the parts and the
+candidate units, not the field. The full state of both sides exists only when the fault repeats in a second replay;
+then `MOHO64_FINGERPRINT_DETAIL` and tools/recdiff.py name the unit and the field.

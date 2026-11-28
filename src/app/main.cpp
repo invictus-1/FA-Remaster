@@ -1025,6 +1025,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // the state Start left. With a peer, the first beat the two differ at ends the run.
   std::unique_ptr<Fingerprint> fingerprint = ok ? Fingerprint::FromEnvironment(outSuffix) : nullptr;
   bool diverged = fingerprint && !fingerprint->Beat(sim, 0);
+  // MOHO64_GAMEPRINT=<file> / MOHO64_GAMEPRINT_COMPARE=<file>: the game's own fingerprint, the light form a played game
+  // keeps and a replay of it compares with (sim/fingerprint.h, GameFingerprint). Reads only.
+  std::unique_ptr<GameFingerprint> gamePrint = ok ? GameFingerprint::FromEnvironment(outSuffix) : nullptr;
+  if (gamePrint) gamePrint->Beat(sim);
   // MOHO64_ARMY_STATS=<file>: the armies' economy, buildings and army value every MOHO64_ARMY_STATS_EVERY ticks, and
   // their first moments (sim/army_stats.h; tools/procurve.py). Reads only: the game is the same with it as without.
   std::unique_ptr<ArmyStatsLog> armyStats = ok ? ArmyStatsLog::FromEnvironment(sim, outSuffix) : nullptr;
@@ -1230,6 +1234,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       takePropsSeen();
       ++paused;
       if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) diverged = true;
+      if (gamePrint) gamePrint->Beat(sim);
       if (net) net->After(sim, static_cast<uint32_t>(done + paused));
       if (diverged || (sim.frozen && (stream.AtEnd() || !playStream))) break;
       continue;
@@ -1245,6 +1250,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       diverged = true;
       break;
     }
+    if (gamePrint) gamePrint->Beat(sim);
     if (net) net->After(sim, static_cast<uint32_t>(done + paused));
     if (armyStats) armyStats->Beat(sim, playStream ? &stream : nullptr);
     viewReads(false);
@@ -1485,6 +1491,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     for (const std::string& line : hitsSeen.samples) Logf(LogLevel::Info, "hits: %s", line.c_str());
   }
   if (fingerprint && !diverged) fingerprint->End(static_cast<uint32_t>(done + paused));
+  if (gamePrint) gamePrint->End(sim);
   if (armyStats) armyStats->End(sim, playStream ? &stream : nullptr, static_cast<uint32_t>(done + paused));
   if (net) net->End(static_cast<uint32_t>(done + paused));
   if (snapMode > 0) {
