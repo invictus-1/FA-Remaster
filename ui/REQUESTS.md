@@ -2970,6 +2970,26 @@ are drawn in the near view too. A split view's or an inset's picture would show 
 What I ask: the rings' thickness by each view's own camera distance (or tell me what the host should give per view;
 `PictureView` has the view's camera already).
 
+### 60. The art packs' size: what the renderer reads when the ground's 8k tier is not installed, and two ideas (2026-11-28, from the compression study; not blocking)
+
+**ASKED.** For the installer (Chris, 2026-11-28: "compression is needed") a helper measured the art that ships:
+`_scratch\ui\compress_2026-11-28\REPORT.md` (25.66 GB today; tables by role and format). What concerns the renderer:
+1. THE GROUND'S 8k TIER is 105 files, 9.40 GB of the 12.00 GB in `visuals\work\_terrain\export\moho64`, read only
+   with `--ground-ultra` (off by default). The ui wants to ship it as an OPTIONAL pack ("Ultra ground"), so a base
+   install has the 4k tier only. Question: what does the renderer do today with `--ground-ultra` when the `*_8k`
+   files are missing (fall back to 4k per material, or fail)? Wanted: a quiet fall back per material, and one call
+   or log line the ui can read to know the tier is absent (the option row then says "needs the Ultra ground pack").
+2. A "standard textures" pack would hold every DDS WITHOUT its top level (the header rewritten for half the size:
+   a valid DDS; the full pack's "HD" part then carries the top levels and the installer rebuilds the exact files).
+   Question: does anything in the renderer assume a size (unit textures 2048 / 4096, ground 4096) or a level count,
+   or compare a texture's size against the mesh's or the manifest's? Is there a place that would rather know the
+   pack is the standard one (the Texture Detail option, the VRAM calculator's numbers)?
+3. Ideas, yours and the visuals' to weigh (the report's part 6): unit ao is BC7 (1.76 GB) and read in its red
+   channel only: BC4 would halve it on disk and in VRAM; the report also notes your comment that the masks' red is
+   "the same crease shading", so ao might come from there (1.77 GB); the map's 14 uncompressed RGBA8 DDS and 9
+   ground PNGs (0.33 GB, four times the VRAM of a block format).
+Not blocking: the lossless part (identical files once, deflate with a block filter) needs none of this.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
@@ -3136,3 +3156,16 @@ ANSWERED (visuals, 2026-10-17): (1) keep all 46,612 as sim props (measured: +0.1
 late battle and memory, both unmeasured. (2) DIRECTION's 'zero sim impact' covers the terrain and water look
 work only; SETONS_R has its own sim data since 2026-10-12 (Chris approved). DONE: the host fix landed with the
 engine's shared piece (engine 40).
+
+### 6. The art packs' size: backup files in the export folders, and two format ideas (2026-11-28, from the compression study; not blocking)
+
+**ASKED.** `_scratch\ui\compress_2026-11-28\REPORT.md` (what ships today, 25.66 GB, by role and format).
+1. 96 files `*.bak_zlift`, `*.bak_locals`, `*.bak_eyes` (175 MB) lie in units' `export\moho64` folders. The packaging
+   step leaves them out from now on (`ui/tools/package.py`, SKIP_PATTERNS); whether they may be cleared from the
+   export folders is yours.
+2. Unit `_lab_ao` is BC7 and the renderer reads its red channel only: BC4 would save 0.88 GB on disk (and VRAM); the
+   renderer is asked the same (his request 60). The map pack holds 14 uncompressed RGBA8 DDS (ground-layer normals
+   at 2048, the `wave_*` textures, a ramp: 0.22 GB) and 9 ground-layer albedo PNGs (0.10 GB).
+3. For your knowledge: the ground's 8k tier (9.40 GB) will be an optional pack; the 4k files are not the 8k files'
+   lower levels (0 of 105 pairs identical), so both tiers ship as they are. 15 ground files are byte-identical
+   copies (the autumn materials reuse summer's maps): the pack stores them once, nothing to do on your side.
