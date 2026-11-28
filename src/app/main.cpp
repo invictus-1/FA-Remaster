@@ -1492,6 +1492,15 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   }
   if (fingerprint && !diverged) fingerprint->End(static_cast<uint32_t>(done + paused));
   if (gamePrint) gamePrint->End(sim);
+  // MOHO64_TALLY=1: the run's warnings and errors by kind with the game ticks they first and last came at (core/log.h,
+  // LogTallyEntries: what a report of a played game carries), into the log
+  if (const char* t = std::getenv("MOHO64_TALLY"); t && *t && *t != '0') {
+    const std::vector<LogTallyEntry> kinds = LogTallyEntries();
+    Logf(LogLevel::Info, "tally: %zu kind(s) of warning or error", kinds.size());
+    for (const LogTallyEntry& k : kinds)
+      Logf(LogLevel::Info, "tally: %d x %s, ticks %d..%d: %s", k.count, k.error ? "error" : "warning", k.firstTick, k.lastTick,
+           k.message.c_str());
+  }
   if (armyStats) armyStats->End(sim, playStream ? &stream : nullptr, static_cast<uint32_t>(done + paused));
   if (net) net->End(static_cast<uint32_t>(done + paused));
   if (snapMode > 0) {
@@ -2126,6 +2135,7 @@ int main(int argc, char** argv) {
   // MOHO64_WARNINGS=<file>: the run's warning and error messages counted into a file at the end (core/log.h). The
   // gate compares it with the entry's list, so a new script error fails it even when the game's state is the same.
   if (const char* w = std::getenv("MOHO64_WARNINGS"); w && *w) LogTallyToFile(w);
+  if (const char* t = std::getenv("MOHO64_TALLY"); t && *t && *t != '0') LogTallyKeep();
   InstallCrashHandler();  // a crash writes its place and stack to the log (core/crash.h)
   // ... and, with a log file, a memory dump beside it (<log>.dmp); never a window: a test run must not wait
   if (!o.logFile.empty()) CrashSetReport(o.logFile.c_str(), (o.logFile + ".dmp").c_str(), false);

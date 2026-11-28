@@ -27,6 +27,9 @@ options:
   --env-b K=V       --shift, so they win; may be given more than once), e.g. --env-b MOHO64_THREADS=cores: one
                     copy on one thread and the other on all the machine's (docs/multicore.md 1.3), or
                     --env-b MOHO64_PAR_CHECK=shuffle: the order check against the plain run
+  --cores           copy A on one thread and copy B on all the machine's (MOHO64_THREADS=1 / =cores): the lab's
+                    check of a record or a report's replay for a fault of the parallel work (the debugger, Chris
+                    2026-11-28); --env-a / --env-b still win
   --show N          at most N differing lines of the detail listing (default 40)
   --timeout S       give up after S seconds (default 3600)
   -- ARGS           anything after -- goes to both copies' command lines
@@ -198,6 +201,7 @@ def main():
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--env-a", action="append", default=[])
     ap.add_argument("--env-b", action="append", default=[])
+    ap.add_argument("--cores", action="store_true")
     ap.add_argument("--show", type=int, default=40)
     ap.add_argument("--timeout", type=float, default=3600)
     ap.add_argument("--compare", nargs=2)
@@ -242,6 +246,9 @@ def main():
     for kv in a.env:
         k, v = kv.split("=", 1)
         env[k] = v
+    if a.cores:  # (before --env-a / --env-b, which win)
+        a.env_a = ["MOHO64_THREADS=1"] + a.env_a
+        a.env_b = ["MOHO64_THREADS=cores"] + a.env_b
     own_env = {}  # each copy's own variables (--env-a / --env-b)
     for c in "ab":
         own_env[c] = {}

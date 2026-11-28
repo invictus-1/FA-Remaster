@@ -1,6 +1,7 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <ctime>
@@ -30,13 +31,19 @@ struct WriteLock {
 FILE* g_file = nullptr;
 bool g_echo = true;
 // LogTallyToFile: the counted messages (never freed: the writer runs at the program's end)
-std::map<std::string, int>* g_tally = nullptr;
+struct Tallied {
+  int count = 0;
+  bool error = false;
+  int firstTick = -1, lastTick = -1;
+};
+std::map<std::string, Tallied>* g_tally = nullptr;
 std::string* g_tallyPath = nullptr;
 int g_tallyTotal = 0;
+std::atomic<int> g_gameTick{-1};  // (LogSetGameTick)
 // LogTripwire: the messages this process has written already (log only; never freed)
 std::set<std::string>* g_tripped = nullptr;
 
-void TallyMessage(std::string_view message, int times = 1) {  // (the caller holds g_mutex)
+void TallyMessage(std::string_view message, int times = 1, bool error = false) {  // (the caller holds g_mutex)
   const std::string_view first = message.substr(0, message.find('\n'));
   auto digit = [](char c) { return c >= '0' && c <= '9'; };
   auto alnum = [&](char c) { return digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
@@ -63,16 +70,22 @@ void TallyMessage(std::string_view message, int times = 1) {  // (the caller hol
     else key.append(word);
     i = j;
   }
-  (*g_tally)[key] += times;
+  Tallied& t = (*g_tally)[key];
+  const int tick = g_gameTick.load(std::memory_order_relaxed);
+  if (t.count == 0) t.firstTick = tick;
+  t.lastTick = tick;
+  t.count += times;
+  t.error = t.error || error;
   g_tallyTotal += times;
 }
 
 void TallyWrite() {
   std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_tallyPath) return;
   FILE* f = std::fopen(g_tallyPath->c_str(), "wb");
   if (!f) return;
   std::fprintf(f, "total %d\n", g_tallyTotal);
-  for (const auto& [message, count] : *g_tally) std::fprintf(f, "%d\t%s\n", count, message.c_str());
+  for (const auto& [message, t] : *g_tally) std::fprintf(f, "%d\t%s\n", t.count, message.c_str());
   std::fclose(f);
 }
 
@@ -143,11 +156,34 @@ void LogSetEcho(bool echo) { g_echo = echo; }
 
 void LogTallyToFile(const std::string& path) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  if (g_tally) return;
-  g_tally = new std::map<std::string, int>();
+  if (g_tallyPath) return;
+  if (!g_tally) g_tally = new std::map<std::string, Tallied>();
   g_tallyPath = new std::string(path);
   std::atexit(TallyWrite);
 }
+
+void LogTallyKeep() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_tally) g_tally = new std::map<std::string, Tallied>();
+}
+
+void LogTallyClear() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_tally) g_tally->clear();
+  g_tallyTotal = 0;
+  g_gameTick.store(-1, std::memory_order_relaxed);  // (what the next game's loading says comes before its first tick)
+}
+
+std::vector<LogTallyEntry> LogTallyEntries() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  std::vector<LogTallyEntry> out;
+  if (!g_tally) return out;
+  out.reserve(g_tally->size());
+  for (const auto& [message, t] : *g_tally) out.push_back({message, t.count, t.error, t.firstTick, t.lastTick});
+  return out;
+}
+
+void LogSetGameTick(int tick) { g_gameTick.store(tick, std::memory_order_relaxed); }
 
 namespace {
 void WriteLines(LogLevel level, std::string_view message);  // (the caller holds g_mutex)
@@ -156,7 +192,8 @@ void WriteLines(LogLevel level, std::string_view message);  // (the caller holds
 void LogWrite(LogLevel level, std::string_view message) {
   WriteLock lock;
   // (the count's map only under the lock; a crashing thread without it writes its line and counts nothing)
-  if (lock.locked && g_tally && (level == LogLevel::Warning || level == LogLevel::Error)) TallyMessage(message);
+  if (lock.locked && g_tally && (level == LogLevel::Warning || level == LogLevel::Error))
+    TallyMessage(message, 1, level == LogLevel::Error);
   WriteLines(level, message);
 }
 

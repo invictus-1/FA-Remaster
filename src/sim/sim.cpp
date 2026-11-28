@@ -3343,6 +3343,9 @@ static void CrashTestHook(lua_State* L, lua_Debug*) {
 }
 
 void Sim::Tick() {
+  // (for the log's count of warnings by kind: the game tick a kind first and last came at, core/log.h; with two sims
+  // in one process the later beat's tick: a report is of one game)
+  LogSetGameTick(static_cast<int>(tick_));
   // The beat in the sim's floating-point state (core/fpenv.h), whatever thread the host runs it on. Seen
   // 2026-10-20: a played game run with MXCSR FTZ + DAZ (as a library could leave a thread) differs from beat 6496
   // (a T1 artillery's orientation x and z decaying to 8.3e-40 / -2.9e-39 become 0) and plays differently after.

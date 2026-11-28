@@ -2,6 +2,7 @@
 // game log so the two can be compared line by line.
 #pragma once
 #include <string>
+#include <vector>
 #include <string_view>
 
 namespace moho {
@@ -23,6 +24,21 @@ void LogSetEcho(bool echoToStdout);
 // digits (a digit among them) as '#' (addresses and large numbers differ run to run). Counting only: the log is
 // the same with it as without.
 void LogTallyToFile(const std::string& path);
+// The same count kept in memory for a report (the debugger: a game's script errors and warnings by kind, with the
+// game tick each kind first and last came at). LogTallyKeep starts the counting (no file; nothing if it runs
+// already); LogTallyClear empties it and forgets the tick (a new game in the same process); LogTallyEntries is what is counted so far,
+// by message. The tick is the one the simulation last said with LogSetGameTick (Sim::Tick does, at each beat's
+// start; -1: no game yet). Counting only: the log is the same with it as without.
+struct LogTallyEntry {
+  std::string message;  // (as in MOHO64_WARNINGS' file: the first line, cut, addresses and large numbers as '#')
+  int count = 0;
+  bool error = false;   // an error line among them (else warnings only)
+  int firstTick = -1, lastTick = -1;
+};
+void LogTallyKeep();
+void LogTallyClear();
+std::vector<LogTallyEntry> LogTallyEntries();
+void LogSetGameTick(int tick);
 // A tripwire at a declared gap: something the engine knowingly does not carry out yet has just happened in a game (an
 // order with no task behind it, a script calling an engine function that is a stub). Log only: nothing of the game
 // changes. The message is written as a warning the first time it comes in this process (a gap an AI reaches every

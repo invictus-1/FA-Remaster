@@ -909,6 +909,15 @@ GameFingerprint::~GameFingerprint() {
 void GameFingerprint::Beat(const Sim& sim) {
   const uint32_t tick = sim.tick();
   if (started_ && tick == lastTick_) return;  // (a paused beat)
+  if (started_ && tick < lastTick_ && comparing_) {
+    // the replay was started again from an earlier tick (a seek back plays it from its start): the file is gone
+    // through again; a parting already found stays the verdict, a "same so far" is counted afresh
+    theirs_->next = 0;
+    if (verdict_.kind != Verdict::Kind::Parts) {
+      verdict_.kind = Verdict::Kind::None;
+      verdict_.ticksCompared = 0;
+    }
+  }
   const bool first = !started_;
   started_ = true;
   lastTick_ = tick;

@@ -409,3 +409,12 @@ before, and the full form's file is the same bytes as before the change (its par
 What it does not do: the played game keeps only hashes, so a replay that parts names the tick, the parts and the
 candidate units, not the field. The full state of both sides exists only when the fault repeats in a second replay;
 then `MOHO64_FINGERPRINT_DETAIL` and tools/recdiff.py name the unit and the field.
+
+For the lab, a report's replay can also be checked for a fault of the parallel work: `tools/twocopies.py --sim
+<the report's replay> --cores` plays it at once on one thread and on all the machine's with the FULL fingerprint,
+each copy checking the other, and at the first beat they differ both write the whole state (`*.detail`), so the
+unit and the field are named. Minutes of machine time: the lab's check, not a player's.
+
+Beside the fingerprint a report can carry the game's warnings and errors by kind: `LogTallyKeep` /
+`LogTallyEntries` (core/log.h) count them in memory as the gate's MOHO64_WARNINGS does, each kind with the game
+tick it first and last came at (-1: while loading). `MOHO64_TALLY=1` writes them into moho64's log at the end.

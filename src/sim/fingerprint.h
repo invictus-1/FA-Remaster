@@ -155,8 +155,10 @@ class GameFingerprint {
   // MOHO64_GAMEPRINT / MOHO64_GAMEPRINT_COMPARE (+ suffix); nullptr when neither is set.
   static std::unique_ptr<GameFingerprint> FromEnvironment(const std::string& suffix = std::string());
   ~GameFingerprint();
-  // After Start and after every beat, on the sim's thread or with the sim at rest. A beat that did not advance the
-  // game's tick does nothing.
+  // After Start and after every beat, on the sim's thread or with the sim at rest (it uses the sim's worker pool: never
+  // while a beat runs). A beat that did not advance the game's tick does nothing. A compared replay may start again
+  // from an earlier tick with the same object: the file is gone through again (a parting found before stays).
+  // A file cut short (a crash's) is compared as far as it goes; the ticks after it are not counted.
   void Beat(const Sim& sim);
   // The game (or the replay) ended in order: the file's end mark; the log's line with the cost and the verdict.
   void End(const Sim& sim);
