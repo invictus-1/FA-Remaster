@@ -1689,6 +1689,7 @@ GameSession::GameSession(Vfs* vfs, std::vector<std::string> hookDirs) : vfs_(vfs
 GameSession::~GameSession() {
   StopLoadAhead();
   if (worker_) worker_->Wait();
+  EndProof(sim_ ? sim_.get() : loadSim_.get(), false);  // (the program ends with a game on: the file's end mark)
   StopMomentScan();
 }
 
@@ -1985,6 +1986,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   // which each one sends once its game screen is up)
   if (lobby) aheadable_ = false;
   profile_ = ProfileName(L);
+  ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2058,6 +2060,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
   }
   lua_pop(L, 1);
   profile_ = ProfileName(L);
+  ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2207,6 +2210,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   }
   lua_settop(L, top);
   profile_ = ProfileName(L);
+  ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   aheadable_ = false;
   playData_ = std::move(*data);
   play_.reset();
@@ -2236,6 +2240,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   lastUids_ = uids;
   lastWasReplay_ = true;
   lastWasNetwork_ = false;
+  playFile_ = file;  // (its .gfp beside it is compared with: OpenProofCompare)
   Logf(LogLevel::Info, "moho64ui: playing the replay %s (%zu bytes, %zu armies)", file.c_str(), playData_.size(), h->armies.size());
   return true;
 }
@@ -2317,9 +2322,289 @@ void GameSession::Record(const std::string& bytes) {
   std::fflush(stream_);  // (a game that ends badly keeps what it had)
 }
 
+// --- The replay proof (game_session.h ReplayProof) ---
+
+struct GameSession::Proof {
+  std::unique_ptr<GameFingerprint> g;
+  bool comparing = false;
+  std::string file;
+  // (comparing) the file as this program reads it: its header and its last total, its end mark
+  uint32_t seed = 0, armies = 0, every = 0, parts = 0, buckets = 0, slices = 0;
+  uint32_t lastTick = 0;
+  bool anyTotal = false, ended = false;
+  std::string other;  // "game": its header names another game; "build": it parts from the very start
+  // a parting found in an earlier start of this replay (its verdict stays the one shown)
+  bool kept = false;
+  GameFingerprint::Verdict keptVerdict;
+  // what the interface reads (written after each Beat on the beat's thread, read on this one: under the lock)
+  mutable std::mutex mutex;
+  GameFingerprint::Verdict verdict;
+  uint32_t beat = 0;
+  uint32_t made = 0;  // (the beats' calls that hashed: their time)
+  double sumMs = 0, worstMs = 0;
+};
+
+namespace {
+// The engine's .gfp read as far as it is whole (sim/fingerprint.h: "M64GFP1\0", six u32, then records 'T' 'P' 'B' 'E';
+// the same reading as GameFingerprint::Compare's): its header, the tick of its last total and whether it ended in
+// order. False: not such a file.
+bool ReadProofFile(const std::string& path, uint32_t head[6], uint32_t* lastTick, bool* anyTotal, bool* ended) {
+  const std::optional<std::string> bytes = hostfs::ReadFile(path);
+  if (!bytes || bytes->size() < 32 || std::memcmp(bytes->data(), "M64GFP1", 8) != 0) return false;
+  const std::string& b = *bytes;
+  auto u32 = [&b](size_t at) {
+    uint32_t v = 0;
+    std::memcpy(&v, b.data() + at, 4);
+    return v;
+  };
+  for (int i = 0; i < 6; ++i) head[i] = u32(8 + 4 * static_cast<size_t>(i));
+  *lastTick = 0, *anyTotal = false, *ended = false;
+  size_t at = 32;
+  while (at + 5 <= b.size()) {
+    const char kind = b[at];
+    const uint32_t tick = u32(at + 1);
+    size_t next = at + 5;
+    if (kind == 'T') {
+      next += 8;
+    } else if (kind == 'P' || kind == 'B') {
+      if (next + 4 > b.size()) break;
+      const uint32_t count = u32(next);
+      if (count > 4096) break;
+      next += 4 + static_cast<size_t>(count) * (kind == 'P' ? 8 : 64 * 4);
+    } else if (kind == 'E') {
+      *ended = true;
+    } else {
+      break;
+    }
+    if (next > b.size()) break;
+    if (kind == 'T') *lastTick = tick, *anyTotal = true;
+    at = next;
+  }
+  return true;
+}
+}  // namespace
+
+// The option Replay Proof (Options > Interface; the profile's remaster_replay_proof, 0 off) and MOHO64UI_NO_REPLAY_PROOF,
+// read at each launch: they take effect at the next game.
+void GameSession::ReadProofOption(lua_State* L) {
+  static const bool switchOff = [] {
+    const char* v = std::getenv("MOHO64UI_NO_REPLAY_PROOF");
+    return v && *v && std::string(v) != "0";
+  }();
+  proofOn_ = true;
+  proofOffWhy_.clear();
+  if (switchOff) {
+    proofOn_ = false, proofOffWhy_ = "MOHO64UI_NO_REPLAY_PROOF is set";
+    return;
+  }
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "GetOptions");
+  if (lua_isfunction(L, -1)) {
+    lua_pushstring(L, "remaster_replay_proof");
+    if (lua_pcall(L, 1, 1, 0) == 0 && lua_isnumber(L, -1) && lua_tonumber(L, -1) == 0)
+      proofOn_ = false, proofOffWhy_ = "the option Replay Proof is off";
+  }
+  lua_settop(L, top);
+}
+
+// A game whose replay file was just opened (StartReplayFile: LastGame.SCFAReplay): its fingerprint beside it. Without one
+// (the proof off, the file not writable) a .gfp of an earlier game there is removed: it is not this replay's.
+void GameSession::OpenProofWrite(const Sim& sim) {
+  (void)sim;
+  proof_.reset();
+  if (!replay_ || currentReplay.empty()) return;  // (no replay of this game: none, as the replay)
+  const std::string file = currentReplay + ".gfp";
+  if (proofOn_) {
+    auto p = std::make_unique<Proof>();
+    p->g = GameFingerprint::Write(file, GameFingerprint::Options());
+    if (p->g) {
+      p->file = file;
+      proof_ = std::move(p);
+      Logf(LogLevel::Info, "moho64ui: the replay proof: this game's fingerprint is written to %s", file.c_str());
+      return;
+    }
+    Logf(LogLevel::Warning, "moho64ui: the replay proof: cannot write %s", file.c_str());
+  }
+  std::error_code ec;
+  if (std::filesystem::remove(PathOf(file), ec))
+    Logf(LogLevel::Info, "moho64ui: the replay proof: %s (an earlier game's) removed: %s", file.c_str(),
+         proofOn_ ? "this game's could not be written" : proofOffWhy_.c_str());
+}
+
+// A replay that starts (its first start, or again: a jump back, a step back): compared with the .gfp beside it, from the
+// file's start. (With the engine's batch 220 one object stays across restarts and this can make it once per replay.)
+void GameSession::OpenProofCompare(const Sim& sim) {
+  proof_.reset();
+  if (!proofOn_ || playFile_.empty()) return;
+  const std::string file = playFile_ + ".gfp";
+  proofNoneWhy_ = "no fingerprint beside the replay (" + file + ")";
+  // (MOHO64UI_REPLAY_PROOF_WRITE=1, the lab's: a replay played WRITES the fingerprint beside itself, as a game played
+  // does, written over: a proof made for a replay that has none, from a build trusted to play it back, and the cost of
+  // writing measured on a big recorded game)
+  static const bool writeForReplay = [] {
+    const char* v = std::getenv("MOHO64UI_REPLAY_PROOF_WRITE");
+    return v && *v && std::string(v) != "0";
+  }();
+  if (writeForReplay) {
+    auto w = std::make_unique<Proof>();
+    w->g = GameFingerprint::Write(file, GameFingerprint::Options());
+    if (!w->g) return;
+    w->file = file;
+    proof_ = std::move(w);
+    Logf(LogLevel::Info, "moho64ui: the replay proof: this replay's fingerprint is WRITTEN to %s (MOHO64UI_REPLAY_PROOF_WRITE)", file.c_str());
+    return;
+  }
+  if (!hostfs::IsFile(file)) return;
+  auto p = std::make_unique<Proof>();
+  p->comparing = true;
+  p->file = file;
+  p->g = GameFingerprint::Compare(file);
+  uint32_t head[6] = {};
+  if (!p->g || !ReadProofFile(file, head, &p->lastTick, &p->anyTotal, &p->ended)) {
+    Logf(LogLevel::Warning, "moho64ui: the replay proof: %s is not a game fingerprint: nothing compared", file.c_str());
+    proofNoneWhy_ = "the file beside the replay is not a game fingerprint, or is cut off in its header (" + file + ")";
+    return;
+  }
+  p->seed = head[0], p->armies = head[1], p->every = head[2], p->parts = head[3], p->buckets = head[4], p->slices = head[5];
+  if (p->seed != sim.sessionSeed() || p->armies != sim.armies().size()) p->other = "game";
+  if (keptParting_ && keptParting_->file == file) {
+    p->kept = true;
+    p->keptVerdict = keptParting_->kept ? keptParting_->keptVerdict : keptParting_->verdict;
+    if (keptParting_->other == "build") p->other = "build";
+  }
+  keptParting_.reset();
+  Logf(LogLevel::Info, "moho64ui: the replay proof: compared with %s (totals to tick %u%s; every %u, parts %u, sums %u, prop slices %u)%s",
+       file.c_str(), p->lastTick, p->ended ? ", ended in order" : ", no end mark: cut short", p->every, p->parts, p->buckets, p->slices,
+       p->other == "game" ? "; ITS HEADER NAMES ANOTHER GAME (seed or armies): no proof" : "");
+  proof_ = std::move(p);
+}
+
+// After Start and after every beat, on the thread that ran it (the beats' thread, the loading thread or this one), the
+// sim at rest: nothing else touches the simulation then (BeatRunning), and the sim's worker pool, which Beat uses, is
+// through with the beat.
+void GameSession::ProofBeat(const Sim& sim) {
+  Proof* p = proof_.get();
+  if (!p || !p->g) return;
+  const uint32_t ticksBefore = p->g->ticks();
+  const auto t0 = std::chrono::steady_clock::now();
+  p->g->Beat(sim);
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  const bool made = p->g->ticks() != ticksBefore;
+  std::lock_guard<std::mutex> lock(p->mutex);
+  p->beat = sim.tick();
+  if (made) {
+    ++p->made;
+    p->sumMs += ms;
+    if (ms > p->worstMs) p->worstMs = ms;
+  }
+  if (p->comparing) {
+    p->verdict = p->g->verdict();
+    // (it parts at the first total or the second, the state Start left: another build or other game files)
+    if (p->verdict.kind == GameFingerprint::Verdict::Kind::Parts && p->other.empty() && p->verdict.ticksCompared <= 2) p->other = "build";
+  }
+}
+
+// The session ends (End, the program's end). A game written: the file's end mark. A replay compared: its verdict in the
+// log; a parting found is kept for the replay's next start when it goes on (a jump back).
+void GameSession::EndProof(const Sim* sim, bool replayGoesOn) {
+  if (!proof_) {
+    if (!replayGoesOn) keptParting_.reset();
+    return;
+  }
+  Proof& p = *proof_;
+  if (p.g && sim) p.g->End(*sim);
+  if (p.made)
+    Logf(LogLevel::Info, "moho64ui: the replay proof: %s %u ticks, %.4f ms a tick on average, the longest %.4f ms (%s)",
+         p.comparing ? "compared" : "wrote", p.made, p.sumMs / p.made, p.worstMs, p.file.c_str());
+  const bool parted = p.kept || (p.comparing && p.verdict.kind == GameFingerprint::Verdict::Kind::Parts);
+  p.g.reset();
+  if (replayGoesOn && p.comparing && parted) keptParting_ = std::move(proof_);
+  else if (!replayGoesOn) keptParting_.reset();
+  proof_.reset();
+}
+
+GameSession::ReplayProof GameSession::ReplayProofNow() const {
+  ReplayProof r;
+  const Proof* p = proof_.get();
+  if (!p) {
+    if (!proofOn_) r.mode = "off", r.why = proofOffWhy_;
+    else if (!sim_) r.why = "no game runs";
+    else if (play_) r.why = proofNoneWhy_.empty() ? "no replay file" : proofNoneWhy_;
+    else r.why = currentReplay.empty() || !replay_ ? "this game writes no replay" : "the fingerprint could not be written";
+    return r;
+  }
+  std::lock_guard<std::mutex> lock(p->mutex);
+  r.mode = p->comparing ? "comparing" : "writing";
+  r.file = p->file;
+  r.beat = p->beat;
+  r.ticksMade = p->made;
+  r.meanMs = p->made ? p->sumMs / p->made : 0;
+  r.worstMs = p->worstMs;
+  if (!p->comparing) return r;
+  using Kind = GameFingerprint::Verdict::Kind;
+  const GameFingerprint::Verdict& v = p->kept ? p->keptVerdict : p->verdict;
+  r.kind = v.kind == Kind::Same ? "same" : v.kind == Kind::Parts ? "parts" : "none";
+  r.verdict = v.Text();
+  r.ticksCompared = p->verdict.ticksCompared;
+  r.differsAt = v.kind == Kind::Parts ? v.tick : 0;
+  r.every = v.every;
+  r.kept = p->kept;
+  r.fileTicks = p->lastTick;
+  r.fileEnded = p->ended;
+  r.other = p->other;
+  r.fileEvery = p->every, r.fileParts = p->parts, r.fileBuckets = p->buckets, r.fileSlices = p->slices;
+  return r;
+}
+
+void GameSession::PushReplayProof(lua_State* L) const {
+  const ReplayProof r = ReplayProofNow();
+  lua_newtable(L);
+  auto str = [L](const char* k, const std::string& v) {
+    lua_pushstring(L, k);
+    lua_pushstring(L, v.c_str());
+    lua_rawset(L, -3);
+  };
+  auto num = [L](const char* k, double v) {
+    lua_pushstring(L, k);
+    lua_pushnumber(L, v);
+    lua_rawset(L, -3);
+  };
+  auto flag = [L](const char* k, bool v) {
+    lua_pushstring(L, k);
+    lua_pushboolean(L, v ? 1 : 0);
+    lua_rawset(L, -3);
+  };
+  str("mode", r.mode);
+  if (!r.why.empty()) str("why", r.why);
+  if (!r.file.empty()) str("file", r.file);
+  num("beat", r.beat);
+  num("ticksMade", r.ticksMade);
+  num("meanMs", r.meanMs);
+  num("worstMs", r.worstMs);
+  if (r.mode != "comparing") return;
+  str("kind", r.kind);
+  str("verdict", r.verdict);
+  // same: true while every total compared is the played game's, false once one parts; nil when nothing is compared yet
+  // or the file is no proof (another game's, or one that parts from the very start: another build)
+  if (r.other.empty() && r.kind != "none") flag("same", r.kind == "same");
+  num("ticksCompared", r.ticksCompared);
+  if (r.kind == "parts") num("differsAt", r.differsAt);
+  num("every", r.every);
+  flag("kept", r.kept);
+  num("fileTicks", r.fileTicks);
+  flag("fileEnded", r.fileEnded);
+  flag("cut", !r.fileEnded);  // (no end mark: the game was cut short, a crash, or the copy was made while it ran)
+  if (!r.other.empty()) str("other", r.other);
+  num("fileEvery", r.fileEvery);
+  num("fileParts", r.fileParts);
+  num("fileBuckets", r.fileBuckets);
+  num("fileSlices", r.fileSlices);
+}
+
 void GameSession::End() {
   StopLoadAhead();  // (beats in the load: the loading thread stops at the hand-over or after its beat)
   if (worker_) worker_->Wait();  // (a beat on its thread ends first; its sounds and sync are dropped)
+  EndProof(sim_ ? sim_.get() : loadSim_.get(), relaunching_);
   loadAhead_.reset();
   recordsOpen_ = false;
   beatToFinish_ = false;
@@ -2713,6 +2998,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
   }
   const auto t0 = Clock::now();
   if (fp_) fp_->Beat(*sim, 0);  // (beat 0: the state Start left, as RunFirstBeat)
+  ProofBeat(*sim);  // (the replay proof: the state Start left, here on the loading thread)
   std::vector<SoundAction> beatSounds;
   std::vector<ShakeEvent> shakes;
   while (sim->tick() < kAheadTicks && !a.stop.load(std::memory_order_acquire)) {
@@ -2723,6 +3009,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
     g_crashTick = sim->tick();
     Record(CommandWriter::AdvanceMessage(1));
     if (fp_) fp_->Beat(*sim, ++fpBeats_);
+    ProofBeat(*sim);
     for (std::string& sync : sim->TakeSync()) a.syncs.push_back(std::move(sync));
     PostPrints(*sim);
     if (a.decideSounds) {
@@ -2857,6 +3144,7 @@ bool GameSession::FinishLoad(std::string* why) {
   if (!recordsOpen_) OpenRecords(session, *sim_);  // (aheadInLoad: opened at the hand-over, the beats in them)
   recordsOpen_ = false;  // (the next game's are its own)
   if (loadAhead_) TakeLoadAhead();
+  if (play_) OpenProofCompare(*sim_);  // (the replay proof: from the file's start at every start of the replay)
   // A replay played back with MOHO64_FINGERPRINT set: its fingerprint there too, line for line as the recorded game's
   // .fp (a measurement with the hashing's cost in it, and a check of the playback against the game; ours)
   fpPlayback_ = false;
@@ -2907,6 +3195,7 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   recordsOpen_ = true;
   const ReplayHeader& h = session.header;
   StartReplayFile(session, sim);
+  if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)
   if (stream_) std::fclose(stream_), stream_ = nullptr;
   recordBase_.clear();
   if (!replayOut.empty()) {  // the game's record: see the header
@@ -4718,6 +5007,9 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       if (ending) sim_->endGame = true;
       replayEndAsked_ = false;
       if (ending || (!play_->AtEnd() && play_->ApplyUntilAdvance(*sim_))) {
+        // (the replay proof's tick 0 when the first beat comes this way: after its orders, as RunFirstBeat; nothing when
+        // it was taken already)
+        if (sim_->tick() == 0) ProofBeat(*sim_);
         if (sim_->Paused() && !ending) {
           sim_->PausedBeat();
           FingerprintBeat();
@@ -4760,6 +5052,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
     if (!orders.empty() && !ApplyCommands(*sim_, orders)) Logf(LogLevel::Warning, "moho64ui: an order was not understood by the simulation");
     // (a network game's beat 1 runs here, not before the game's screen: its fingerprint's beat 0 as RunFirstBeat's)
     if (net_ && sim_->tick() == 0 && Fingerprinting()) fp_->Beat(*sim_, 0);
+    if (sim_->tick() == 0) ProofBeat(*sim_);  // (the replay proof's tick 0 when the first beat comes this way: after its orders, as a replay's)
     if (sim_->Paused()) {
       // (recorded as every beat: the original's replays hold their paused beats (the engine: AIR 40, LAND 72), and
       // a paused beat changes the simulation's state, so a playback must run it too)
@@ -5473,6 +5766,7 @@ void GameSession::StartBeatOnThread() {
 // After a beat on the thread: its times, its sounds and shakes, and its sync for the interface.
 void GameSession::FingerprintBeat() {  // (after each beat of a recorded live game: its line in <replayOut>.fp)
   if (Fingerprinting()) fp_->Beat(*sim_, ++fpBeats_);
+  ProofBeat(*sim_);  // (the replay proof: after every beat, paused ones too, on the thread that ran it)
   if (watching_) WatchBeat();
 }
 
@@ -5763,6 +6057,7 @@ void GameSession::RunFirstBeat() {
   // (A replay's first beat is its stream's first: what came before the first Advance, then it.)
   if (play_ && !play_->AtEnd()) play_->ApplyUntilAdvance(*sim_);
   if (Fingerprinting()) fp_->Beat(*sim_, 0);  // (beat 0: the state Start left)
+  ProofBeat(*sim_);  // (the replay proof's tick 0: the state Start left)
   { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
   NetDigest();
   Record(CommandWriter::AdvanceMessage(1));
@@ -5782,6 +6077,7 @@ void GameSession::StartFirstBeat() {
   if (!sim_ || sim_->tick() != 0 || net_) return;  // (as RunFirstBeat)
   if (play_ && !play_->AtEnd()) play_->ApplyUntilAdvance(*sim_);  // (as RunFirstBeat)
   if (Fingerprinting()) fp_->Beat(*sim_, 0);
+  ProofBeat(*sim_);  // (as RunFirstBeat; the beats' thread is not running yet)
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   firstBeatToFinish_ = true;
   worker_->Start([this] {

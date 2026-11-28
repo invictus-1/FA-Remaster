@@ -862,6 +862,8 @@ int main(int argc, char** argv) {
   // (the replay put out to its disk first: the report copies the file as it is, report.cpp; the Replay dialog's copy
   // gains by it too)
   cfg.currentReplay = [&session]() { session.FlushReplay(); return session.currentReplay; };
+  // (the replay proof: moho64ui_ReplayProof("state"), the replay timeline's line and the tests; GameSession::ReplayProofNow)
+  cfg.replayProofState = [&session](lua_State* L) { session.PushReplayProof(L); };
   // (the report's screenshot: what the window shows next, read back by the renderer; none where no window is drawn into)
   cfg.captureWindow = [&session](std::function<void(const std::vector<uint8_t>& rgba, int w, int h)> got) {
     if (!session.DrawsToWindow()) return false;

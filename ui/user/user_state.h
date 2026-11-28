@@ -118,6 +118,10 @@ class UserState {
     std::string userDir;
     std::function<bool(lua_State* L, const std::string& file, std::string* why)> launchReplay;
     std::function<std::string()> currentReplay;
+    // The replay proof as it stands (the host's GameSession::ReplayProofNow: the game's fingerprint written beside its
+    // replay, or a replay compared with it), pushed as moho64ui_ReplayProof("state")'s table (replay_timeline.cpp).
+    // Unset: that function returns nil.
+    std::function<void(lua_State* L)> replayProofState;
     // The window's next shown frame read back and handed to `got` as RGBA bytes (w * h * 4; empty when the renderer
     // read none back): the screenshot of the report by hand (report.cpp). False, and `got` never called, where the
     // program draws into no window. Unset: none.

@@ -103,7 +103,9 @@ bool SaveReplayBookmarks(const std::string& replay, const std::string& digest, c
 // moho64ui_ReplayBookmarks, moho64ui_ReplaySetBookmarks, moho64ui_ReplayWatchForTests, moho64ui_ReplayWatchedForTests,
 // moho64ui_ReplayCaptureForTests (replay_timeline.cpp): nil where the state has no replay timeline
 // (UserState::Config::timeline). moho64ui_GameMoments, moho64ui_GameMomentsCaptureForTests: the game's moments for its
-// score screen, a replay's or a game played's (UserState::Config::gameMoments).
+// score screen, a replay's or a game played's (UserState::Config::gameMoments). moho64ui_ReplayProof("state"): the
+// replay proof as it stands, the game's fingerprint written or a replay compared with it (UserState::Config::
+// replayProofState; app/game_session.h ReplayProof).
 void RegisterTimelineBindings(lua_State* L);
 // The console's remaster_timeline [on|off] (the key "Replay timeline", Ctrl-T at first): the bar shown or hidden
 // while a replay plays.

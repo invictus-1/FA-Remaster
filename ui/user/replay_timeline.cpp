@@ -307,6 +307,25 @@ int l_ReplayCaptureForTests(lua_State* L) {
   return 0;
 }
 
+// moho64ui_ReplayProof([what]) (ours; the debugger's step A, Chris 2026-11-28): "state" (the only `what` so far, and
+// the default) -> how the replay proof stands, the host's GameSession::PushReplayProof: {mode = "off" | "writing" |
+// "comparing" | "none", why (off / none: in words), file (the .gfp), beat (the game tick of the last beat seen), and
+// while comparing: kind ("none" | "same" | "parts"), verdict (the engine's GameFingerprint::Verdict::Text()), same
+// (true | false | nil: nothing compared yet, or the file is no proof), ticksCompared, differsAt (the first tick whose
+// total differs), every, kept (that parting was found in an earlier start of this replay), fileTicks (the file's last
+// total), fileEnded / cut (its end mark there or not), other ("game": its header names another game; "build": it parts
+// from the very start), fileEvery / fileParts / fileBuckets / fileSlices (the knobs it was written with); and the cost:
+// ticksMade, meanMs, worstMs}. In the front end too (the game played last, until the next one starts). nil where the
+// host has none.
+int l_ReplayProof(lua_State* L) {
+  const std::string what = lua_isstring(L, 1) ? lua_tostring(L, 1) : "state";
+  if (what != "state") return luaL_error(L, "moho64ui_ReplayProof: only \"state\" (got \"%s\")", what.c_str());
+  const auto& state = UserState::From(L)->config().replayProofState;
+  if (!state) return 0;
+  state(L);
+  return 1;
+}
+
 }  // namespace
 
 // --- the bookmarks' file ---
@@ -465,6 +484,7 @@ void RegisterTimelineBindings(lua_State* L) {
   lua_register(L, "moho64ui_GameMoments", l_GameMoments);
   lua_register(L, "moho64ui_WatchMoment", l_WatchMoment);
   lua_register(L, "moho64ui_GameMomentsCaptureForTests", l_GameMomentsCaptureForTests);
+  lua_register(L, "moho64ui_ReplayProof", l_ReplayProof);
 }
 
 // remaster_timeline [on|off]: the bar's Toggle (no word) or Show / Hide (/moho64ui/lua/timeline.lua). Only while a

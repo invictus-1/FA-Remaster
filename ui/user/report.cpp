@@ -1181,6 +1181,15 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
     zip.Add("LastGame.SCFAReplay", text);
     inside += "- LastGame.SCFAReplay: the game being played or last played, as far as it is written (the game's own\n"
               "  replay format, as written: it holds the players' names as they were in the game)\n";
+    // (the replay proof beside it, as far as it is written: a game still running has it up to its last second; opened
+    // again, the replay compares with it by itself and its timeline says whether it plays back the same game)
+    if (ReadWhole(PathOf(replay + ".gfp"), &text) && !text.empty()) {
+      zip.Add("LastGame.SCFAReplay.gfp", text);
+      inside += "- LastGame.SCFAReplay.gfp: that game's fingerprint (the replay proof: a hash of the game every fifth of a\n"
+                "  second, so that its replay can be proven to play back the same game; no names, nothing of the PC)\n";
+    } else {
+      inside += "- (no LastGame.SCFAReplay.gfp: that game wrote no replay proof, the option Replay Proof off)\n";
+    }
   } else {
     inside += "- (no replay: no game played in this run yet, or a game that writes none)\n";
   }
@@ -1540,6 +1549,22 @@ int l_ReportFile(lua_State* L) {
     {
       std::ofstream f(out, std::ios::binary | std::ios::trunc);
       if (!f || !f.write(bytes->data(), static_cast<std::streamsize>(bytes->size()))) return fail("cannot write " + ShortenUserFolder(TextOf(out)));
+    }
+    // (the replay proof beside it, so that the replay compares by itself and its timeline shows the verdict; a .gfp of
+    // an earlier opening of that name goes when this report has none: it is not this replay's)
+    {
+      const std::filesystem::path proof = PathOf(TextOf(out) + ".gfp");
+      const ZipArchive::Entry* print = nullptr;
+      for (const ZipArchive::Entry& e : zip->Entries())
+        if (e.name == "LastGame.SCFAReplay.gfp") print = &e;
+      const std::optional<std::string> printBytes = print ? zip->Read(*print) : std::nullopt;
+      if (printBytes && !printBytes->empty()) {
+        std::ofstream f(proof, std::ios::binary | std::ios::trunc);
+        if (!f || !f.write(printBytes->data(), static_cast<std::streamsize>(printBytes->size())))
+          Logf(LogLevel::Warning, "moho64ui: a report opened: cannot write its replay proof %s", ShortenUserFolder(TextOf(proof)).c_str());
+      } else {
+        std::filesystem::remove(proof, ec);
+      }
     }
     g_opened.set = true, g_opened.file = TextOf(out), g_opened.name = name, g_opened.asked = facts.asked;
     Logf(LogLevel::Info, "moho64ui: a report opened: %s, its game (%zu bytes) into %s%s", name.c_str(), bytes->size(), ShortenUserFolder(TextOf(out)).c_str(),

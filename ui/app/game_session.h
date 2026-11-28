@@ -239,6 +239,43 @@ class GameSession {
   void FlushReplay() {
     if (replay_) std::fflush(replay_);
   }
+  // --- The replay proof (ours; the debugger's step A, Chris 2026-11-28: "seamless, always on, not felt"; the engine's
+  // light fingerprint, src/sim/fingerprint.h GameFingerprint, docs/two-copies.md's last section). Every game that writes
+  // its replay (LastGame.SCFAReplay) writes beside it `<the replay's whole name>.gfp` (LastGame.SCFAReplay.gfp): Write
+  // when the replay file opens (OpenRecords), Beat after Start and after every beat on the thread that ran that beat
+  // (ProofBeat), End when the session ends however it ends (End, the program's end: ~GameSession). A replay played with
+  // a `.gfp` beside it compares as it plays (Compare made anew at every start of the replay, a jump back's and a step's
+  // too, so a restart compares from the file's start and never out of order; a parting already found is kept as the
+  // verdict across those restarts, as the engine's batch 220 will do in one object). Off: the option Replay Proof
+  // (Options > Interface, remaster_replay_proof = 0) or MOHO64UI_NO_REPLAY_PROOF=1, read at each launch (the next game):
+  // nothing written nor compared, and a LastGame.SCFAReplay.gfp of an earlier game is removed when a game writes the
+  // replay over without one. ReplayProof: how it stands, for moho64ui_ReplayProof("state") and the timeline's line.
+  struct ReplayProof {
+    std::string mode = "none";  // "off", "writing", "comparing", "none" (no game, or nothing to compare with)
+    std::string why;            // (none / off: why, in words)
+    std::string file;           // the .gfp written or compared with
+    uint32_t beat = 0;          // the game tick of the last beat seen
+    // comparing: the engine's verdict (kind "none" | "same" | "parts", its Text(), the totals compared, the first tick
+    // whose total differs); kept: that parting was found in an earlier start of this replay and stays the verdict
+    std::string kind = "none", verdict;
+    uint32_t ticksCompared = 0, differsAt = 0, every = 0;
+    bool kept = false;
+    // comparing: the file as read (its last total's tick, whether it has the end mark: one without was cut short), and
+    // "game" when its header names another game (seed, armies) or "build" when it parts from the very start (the state
+    // Start left: another build or other game files): then it is no proof either way
+    uint32_t fileTicks = 0;
+    bool fileEnded = false;
+    std::string other;
+    uint32_t fileEvery = 0, fileParts = 0, fileBuckets = 0, fileSlices = 0;  // (the knobs the file was written with)
+    // the cost so far: the beats' calls that made a total (or compared one), their mean and their longest, in ms
+    uint32_t ticksMade = 0;
+    double meanMs = 0, worstMs = 0;
+  };
+  ReplayProof ReplayProofNow() const;
+  // moho64ui_ReplayProof("state")'s table: {mode, why, file, beat, kind, verdict, same (true / false / nil), ticksCompared,
+  // differsAt, every, kept, fileTicks, fileEnded, cut, other, fileEvery, fileParts, fileBuckets, fileSlices, ticksMade,
+  // meanMs, worstMs} (user/replay_timeline.cpp; nil fields left out).
+  void PushReplayProof(lua_State* L) const;
   // Start a session from a replay file (a host path): its header makes the session, a replay
   // that the player watches (SessionIsReplay; the focus army none), and its command stream gives
   // the orders, beat by beat. False with the reason when it cannot start.
@@ -818,6 +855,20 @@ class GameSession {
   bool fpPlayback_ = false;
   bool Fingerprinting() const { return fp_ && sim_ && (!play_ || fpPlayback_); }
   void FingerprintBeat();
+  // The replay proof (ReplayProof above): what it writes or compares with, made and let go of on this thread with no
+  // beat running; ProofBeat after Start and after every beat, on the thread that ran it (game_session.cpp).
+  struct Proof;
+  std::unique_ptr<Proof> proof_;
+  bool proofOn_ = true;          // (the option and the switch at the last launch)
+  std::string proofOffWhy_;
+  std::string playFile_;         // (the replay file played: its .gfp is compared with)
+  std::string proofNoneWhy_;     // (a replay with nothing to compare with: why)
+  std::unique_ptr<Proof> keptParting_;  // (a parting found in an earlier start of the replay playing: kept as its verdict)
+  void ReadProofOption(lua_State* L);
+  void OpenProofWrite(const Sim& sim);
+  void OpenProofCompare(const Sim& sim);
+  void EndProof(const Sim* sim, bool replayGoesOn);
+  void ProofBeat(const Sim& sim);
   // A network game (LaunchNetwork; nullptr: a local game or a replay).
   struct Net;
   std::unique_ptr<Net> net_;

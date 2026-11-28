@@ -29,6 +29,11 @@
 -- keeps them with the replay in a small file beside it (<replay>.bookmarks.txt; the replay itself is never written:
 -- moho64ui_ReplayBookmarks, moho64ui_ReplaySetBookmarks, ui/user/replay_timeline.cpp), read when that replay is opened
 -- again.
+--
+-- The replay proof (the debugger's step A, Chris 2026-11-28; ui/app/game_session.h ReplayProof): a replay with the
+-- played game's fingerprint beside it (<replay>.gfp) is compared as it plays; one quiet line under the bar's left side
+-- says so: "Proof: identical so far (beat 1,234)" in the bar's grey, "Proof: differs from beat 1,234 (2:03)" in amber,
+-- "Proof: record from another build, not a proof" when it parts at its very start; hover: the engine's verdict.
 
 local UIUtil = import("/lua/ui/uiutil.lua")
 local LayoutHelpers = import("/lua/maui/layouthelpers.lua")
@@ -45,8 +50,9 @@ local Edit = import("/lua/maui/edit.lua").Edit
 -- "Seeking 12:40 ..."), markers and columns (how many), restored (a jump back's camera was put back), panelsTop (the
 -- top of the game's bottom panels the bar docks above), bookmarks (how many), popup (the bookmark whose rename / remove
 -- panel is open; false).
+-- proof (the replay proof's line, ProofLine: its text, proofColor, proofTip; proofState the host's table it was made from).
 State = { created = false, shown = true, visible = false, place = 'bottom', hover = false, status = "", markers = 0,
-    restored = false, bookmarks = 0, popup = false }
+    restored = false, bookmarks = 0, popup = false, proof = "", proofTip = "", proofColor = 'ffa0a0a0' }
 -- The controls by name (bar, track, played, scanned, thumb, time, length, status, close, handle, markers = {...}, flags
 -- = {...} (the bookmarks', in their order), bookmarkButton, popup, popupEdit, popupRemove), for the tests.
 Controls = {}
@@ -104,6 +110,52 @@ local function TimeText(tick)
     local h, m, s = math.floor(seconds / 3600), math.floor(math.mod(seconds, 3600) / 60), math.mod(seconds, 60)
     if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
     return string.format("%d:%02d", m, s)
+end
+
+-- The replay proof's line (ours; the debugger's step A, Chris 2026-11-28; the host's moho64ui_ReplayProof("state"),
+-- ui/app/game_session.h ReplayProof): one quiet line under the bar's left side, in the bar's own grey while the replay
+-- is the played game, amber once it is not or the record is no proof; the engine's own verdict in its tooltip.
+-- ProofLine(state) -> text, colour, tooltip body ("" text: no line). For the tests too.
+local proofGrey, proofAmber = 'ffa0a0a0', 'ffe8c048'
+local function Thousands(n)
+    local s = tostring(math.floor(n or 0))
+    local out = ""
+    while string.len(s) > 3 do
+        out = "," .. string.sub(s, -3) .. out
+        s = string.sub(s, 1, -4)
+    end
+    return s .. out
+end
+function ProofLine(p)
+    if not p or p.mode ~= 'comparing' then
+        if p and p.mode == 'off' then return "", proofGrey, "" end
+        return "Proof: none (no record beside this replay)", proofGrey,
+            "This replay has no replay proof beside it (its .gfp file): it was recorded with the option off, by the original game or before the proof existed."
+    end
+    local tip = (p.verdict or "") .. "."
+    if p.other == 'game' then
+        return "Proof: the record is of another game, not a proof", proofAmber,
+            "The proof file beside this replay names another game (its seed or its armies): it does not belong to it. " .. tip
+    end
+    if p.other == 'build' then
+        return "Proof: record from another build, not a proof", proofAmber,
+            "The replay parts from the record at its very start, before any order: the record was written by another build of the game, or with other game files. That is no fault of the replay. " .. tip
+    end
+    if p.same == false then
+        return "Proof: differs from beat " .. Thousands(p.differsAt) .. " (" .. TimeText(p.differsAt) .. ")", proofAmber,
+            "The replay does not play back the game that was played: " .. tip ..
+            (p.kept and " (Found earlier in this replay; it stays the verdict.)" or "")
+    end
+    if p.same == true then
+        if p.cut and p.beat > p.fileTicks then
+            return "Proof: identical, compared up to " .. TimeText(p.fileTicks), proofGrey,
+                "The record ends at " .. TimeText(p.fileTicks) .. " (the game was cut short, or the copy was made while it ran): " ..
+                "up to there the replay is the game that was played. " .. tip
+        end
+        return "Proof: identical so far (beat " .. Thousands(p.beat) .. ")", proofGrey,
+            "The replay plays back exactly the game that was played, as far as it has run: " .. tip
+    end
+    return "Proof: nothing compared yet", proofGrey, "The record beside this replay has no state for the beats played so far. " .. tip
 end
 
 local function ArmyName(army)
@@ -807,6 +859,20 @@ local function Frame()
         State.status = status
         c.status:SetText(status)
     end
+    -- the replay proof's line, every 10th frame (and at once after the bar is made)
+    my.proofFrames = (my.proofFrames or 0) - 1
+    if my.proofFrames <= 0 and moho64ui_ReplayProof then
+        my.proofFrames = 10
+        local p = moho64ui_ReplayProof("state")
+        local text, colour, tip = ProofLine(p)
+        State.proofState = p
+        if text ~= State.proof or colour ~= State.proofColor then
+            State.proof, State.proofColor = text, colour
+            c.proof:SetText(text)
+            c.proof:SetColor(colour)
+        end
+        State.proofTip = tip
+    end
     -- a jump back's camera: put back as the new interface comes, and again when the jump is over
     if my.wasSeeking and not now.seeking then
         if my.kept then
@@ -952,6 +1018,26 @@ function Create()
         t.Depth:Set(function() return my.bar.Depth() + 2 end)
         t:DisableHitTest()
     end
+    -- the replay proof's line (ProofLine): under the bar's left side, inside its frame; hover: the engine's verdict;
+    -- a press on it drags the bar as its frame does
+    c.proof = UIUtil.CreateText(my.bar, "", 11, UIUtil.bodyFont)
+    c.proof:SetColor(proofGrey)
+    LayoutHelpers.AtLeftTopIn(c.proof, my.bar, 2, K.barHeight + 2)
+    c.proof.Depth:Set(function() return my.bar.Depth() + 3 end)
+    c.proof.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            if State.proofTip ~= "" then
+                Tooltip.CreateMouseoverDisplay(self, { text = State.proof, body = State.proofTip }, 0, true, nil, true)
+            end
+            return true
+        elseif event.Type == 'MouseExit' then
+            Tooltip.DestroyMouseoverDisplay()
+            return true
+        end
+        return MoveEvent(self, event)
+    end
+    State.proof, State.proofTip, State.proofColor = "", "", proofGrey
+    my.proofFrames = 0
 
     -- the track: the whole replay, the part scanned, the part played; its mouse surface over the strip below it
     local function Strip(color, depth)

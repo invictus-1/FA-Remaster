@@ -1299,6 +1299,23 @@ table.insert(options.ui.items, {
         },
     },
 })
+-- The replay proof (ours; ui/app/game_session.h ReplayProof; the debugger's step A, Chris 2026-11-28: "seamless, always
+-- on, not felt", with a switch to turn it off). Read by the program when a game or a replay is launched (GetOptions:
+-- nothing is sent by `set`), so it takes effect at the next game.
+table.insert(options.ui.items, {
+    title = "Replay Proof",
+    key = 'remaster_replay_proof',
+    tip = "Writes a small file beside each replay so that a replay or a report can be proven to play back exactly the game that was played; a replay with one shows on its timeline whether it does. About 2 MB an hour, never felt. Off: no such file is written and none is compared. From the next game.",
+    type = 'toggle',
+    default = 1,
+    set = function(key, value, startup) end,
+    custom = {
+        states = {
+            { text = "<LOC _Off>", key = 0 },
+            { text = "<LOC _On>", key = 1 },
+        },
+    },
+})
 table.insert(options.ui.items, {
     title = "Menu Background",
     key = 'remaster_menu_background',

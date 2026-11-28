@@ -143,6 +143,67 @@ then it is half-installed; the installer should not install while the game runs)
 dropped are not removed (as unpack); `unpack` itself writes no `pack_sha256`, so a pack installed by `unpack` is
 fetched once more; "up to date" trusts the record (it does not re-check the installed files: `verify` does).
 
+## engine, 2026-11-28: the debugger's step A, "proof that a record replays", the ui side (GameFingerprint, batch 219)
+
+Built by an Opus helper of the ui chat on the side worktree (detached at main 737747a4); not landed.
+- WRITING. Every game that writes its replay (`<prefs folder>/replays/<profile>/LastGame.SCFAReplay`) writes your
+  light fingerprint beside it as the replay's whole name + `.gfp`: `LastGame.SCFAReplay.gfp`. `Write(path, Options())`
+  (your defaults) when the replay file opens (`OpenRecords`, also at the load's hand-over when the first beats run in
+  the load); `Beat` after Start and after every beat, paused ones too, on the thread that ran that beat (the beats'
+  thread, the loading thread or the frames' thread, the sim at rest; `ProofBeat`); `End` when the session ends, however
+  it ends: leaving the game, a restart, the score screen's "watch this moment", and the program's end with a game on
+  (`~GameSession`). A crash writes no end mark: the file then holds everything up to your last flush (10 ticks), and
+  a cut record is not read (your `Compare`), so it compares "as far as it goes". A campaign operation writes no
+  replay and no `.gfp`, as before. "Save Replay" (CopyCurrentReplay) copies the `.gfp` with the replay; deleting a
+  replay in the game's dialog sends its `.gfp` to the recycle bin with it.
+- THE SWITCH. Options > Interface, "Replay Proof", right under "Crash Reports", On by default, read at each launch
+  (the next game): Off writes nothing and compares nothing. `MOHO64UI_NO_REPLAY_PROOF=1` the same for tests
+  (docs/ui-switches.md). A game that writes LastGame anew without a proof removes the old `LastGame.SCFAReplay.gfp`
+  (it is not that replay's any more).
+- COMPARING. A replay played with `<replay>.gfp` beside it: `Compare(path)` at every start of the replay (its first,
+  a jump back, the timeline's held rewind), `Beat` after every beat as above (a jump forward and `remaster_step` run
+  every beat, so nothing is skipped). A jump back makes a NEW Compare object, so the comparison starts from the file's
+  start and is never out of order; a parting already found in that replay stays the verdict across the restart
+  (`kept`), as your batch 220 will do in one object (the place says so in a comment). The file is also read by the ui
+  itself (your documented format) for what `Compare` does not give: its header's seed and armies against the session's
+  (another game's file: "not a proof"), its last total's tick and its end mark ("compared up to m:ss" for a file cut
+  short, never "differs").
+- LUA. `moho64ui_ReplayProof("state")` (user/replay_timeline.cpp) -> `{mode = "off"|"writing"|"comparing"|"none", why,
+  file, beat, kind = "none"|"same"|"parts", verdict = verdict().Text(), same = true|false|nil, ticksCompared,
+  differsAt, every, kept, fileTicks, fileEnded, cut, other = "game"|"build", fileEvery/fileParts/fileBuckets/fileSlices,
+  ticksMade, meanMs, worstMs}`; in the front end too (the game played last).
+- THE TIMELINE. One quiet line under the bar's left side, inside its frame: "Proof: identical so far (beat 600)" in
+  the bar's grey; "Proof: differs from beat 300 (0:30)" in the menu notices' amber; "Proof: identical, compared up to
+  0:26" for a file cut short; "Proof: the record is of another game, not a proof" and "Proof: record from another
+  build, not a proof" (it parts at its first or second total, the state Start left before any order: another build or
+  other game files) in amber; "Proof: none (no record beside this replay)" in grey. Hover: your verdict's text.
+- THE REPORT. Report a Problem puts `LastGame.SCFAReplay.gfp` into the zip beside the replay (as far as written: a
+  running game's to its last second) and says so in the README; Open a Report writes it beside the opened replay
+  (`reports/opened/<zip name>.SCFAReplay.gfp`; an older one of that name goes when the report has none), so the
+  opened replay compares by itself.
+- TESTS: `ui/tests/replay_proof.lua` (12 runs, 144 checks, all green on this build): a 60 s game writes the file (301
+  totals, end mark); its replay identical at beat 200, after a 10-beat step, after a jump back to beat 100 (51 totals
+  counted afresh), at its last beat; a copy whose total of tick 300 is flipped differs from beat 300 (amber; kept after
+  a jump back); a copy cut inside a record after tick 260 is identical "compared up to 0:26"; a copy cut inside its
+  header compares nothing (mode none, why); another seed's file beside it is "another game, not a proof"; a report
+  made at 50 s holds the `.gfp` and its opened replay compares identical to tick 500; the option off and the switch
+  write none (the earlier game's file removed); the Options row. Its runner is not a suite job yet.
+- COST, measured 2026-11-28 16:49-16:54 (CPUs 16-31, MOHO64_THREADS=16, headless, the call itself timed around
+  `Beat`; the engine's own lines agree): the suite's AI game on Seton's Clutch (session_ai.lua, 6,000 ticks) 0.030 ms a
+  game tick on average (0.061 ms a total), the longest call 2.99 ms. The FAF 4v4 replay mp1_4v4_scmp009 (8 armies)
+  played to tick 15,000 with MOHO64UI_REPLAY_PROOF_WRITE=1: 0.156 ms a tick on average over the whole, rising with the
+  game: 0.065 ms a tick at ticks 1,450-2,900, 0.153 at 7,250-8,700, 0.296 at 13,050-14,500 (3.4 % of that stretch's
+  8.8 ms beat), the longest call 13.1 ms; comparing costs about the same (0.182 a tick on average). So the late part of
+  a big game is AT the 0.3 ms limit by 14,500 ticks and over the 1 % of the beat; the replay goes on to 18,600 ticks
+  and was not measured there. Most of it is the units (0.149 ms a total) and the other entities (0.125). The knobs are
+  the engine's (not tuned here). The proof on against off in wall time was within the runs' noise (the ON run was the
+  faster one in every stretch), so the timed call is the figure.
+- NOT DONE / for the engine: the header names no build, so "another build" is only inferred from a parting at the
+  very start; a build stamp in the header (and `Compare` giving the header, the last tick and the end mark, so the ui
+  need not read the file again) would make it exact. `Beat` writes the header only when its FIRST call falls on a
+  multiple of `every` (the first call's `first` is spent before the `tick % every` return); every call site here
+  gives it tick 0, so it does not bite today. No `Flush()`: a report made mid-game holds the file to its last flush.
+
 ## renderer, 2026-11-21: [surshadow] (render ffc7877c), "if you want it as a player option"
 
 The row "Shadows of Trees Outside the Map" is in Options > Remastered > Sky & Light, after Soft Shadows:
@@ -591,7 +652,6 @@ when a menu's map would not open at the start. A GAME's map gone still closes th
 seconds apart stay (his yes). His yes too to a line for the player in full screen: ui request 52 to you.
 STILL not tested: the second window after a recovery, a map opening behind at the moment of the loss, the read-back
 host step (`--gdi`), Vulkan, a real driver reset; and two pictures at once (the program never has two).
-
 
 ## renderer, request 71 (render/REQUESTS.md): the land round the map by default, dxcompiler.dll, a lost device (2026-11-10)
 

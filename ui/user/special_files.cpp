@@ -229,6 +229,8 @@ int l_RemoveSpecialFile(lua_State* L) {
   // (ours: a replay's bookmarks beside it go with it, user/replay_timeline.h ReplayBookmarksFile)
   const std::string bookmarks = ReplayBookmarksFile(file);
   if (hostfs::IsFile(bookmarks)) Recycle(bookmarks, "RemoveSpecialFile");
+  // (and its replay proof, app/game_session.h ReplayProof: <replay>.gfp)
+  if (hostfs::IsFile(file + ".gfp")) Recycle(file + ".gfp", "RemoveSpecialFile");
   return 0;
 }
 
@@ -281,6 +283,14 @@ int l_CopyCurrentReplay(lua_State* L) {
   std::string why;
   if (LoadReplayBookmarks(from, digest, &bookmarks, &why) && !bookmarks.empty() && !SaveReplayBookmarks(to, digest, bookmarks, &why))
     Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: the bookmarks: %s", why.c_str());
+  // (ours: its replay proof goes with it, <replay>.gfp, as far as it is written: app/game_session.h ReplayProof; a
+  // .gfp of the replay written over goes when this one has none)
+  if (auto proof = hostfs::ReadFile(from + ".gfp"); proof && !proof->empty()) {
+    if (!hostfs::WriteFile(to + ".gfp", *proof)) Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s.gfp", to.c_str());
+  } else if (hostfs::IsFile(to + ".gfp")) {
+    std::error_code gone;
+    fs::remove(PathOf(to + ".gfp"), gone);
+  }
   return 0;
 }
 

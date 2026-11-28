@@ -62,6 +62,8 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `PAINT_THREADS` | old way | at most n threads paint a big repaint (`1`: the frame's thread alone) | - |
 | `REAL_TIME` | test | a run without a window is paced by the PC's clock, as a window is | suite/netlat_tools, the network runs |
 | `RECORD_FINGERPRINT` | test | a window's game records its fingerprints too (a run without a window always does) | - |
+| `NO_REPLAY_PROOF` | test | `1`: the replay proof off for every game of the run, as the option Replay Proof off (`app/game_session.h` ReplayProof): no `<replay>.gfp` written, none compared | replay_proof (its case "switch") |
+| `REPLAY_PROOF_WRITE` | test | `1`: a replay played WRITES its fingerprint beside itself (`<replay>.gfp`, written over) instead of comparing with it: a proof made for a replay that has none, and the cost of writing measured on a big recorded game | the replay proof's cost measure (not a suite job) |
 | `REWIND_RELOAD` | old way | a replay's jump back loads the replay again, not the held session | - (the measure's other half) |
 | `REWIND_REOPEN` | old way | a jump back opens the map again, not kept | - (the measure's other half) |
 | `SCREENS` | test | a made-up list of screens (`2560x1440@240,1920x1080@60`) | suite (the screens jobs) |
