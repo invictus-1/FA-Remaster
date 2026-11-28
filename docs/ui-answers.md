@@ -3,6 +3,146 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## Chris, 2026-11-28: the art packs from GitHub Releases, THE PUBLISHING SIDE (the list, `publish`, `fetch`, the test server)
+
+Built by an Opus helper (2026-11-28); read and re-run by the lead that day (97 + 9 checks). GitHub takes at most 1000 files a
+release, each SMALLER than 2 GiB (2147483648 bytes is already too large), with no limit on the total or the traffic.
+A pack (one `.fapack`, 1 to 12 GB and more) therefore goes out as PARTS plus one LIST, `packs.json`. The installer
+downloads the parts, checks them and reads the pack across them; `package.py fetch` is the reference it copies.
+
+THE PARTS. A pack FILE `<file>.fapack` is cut into `<file>.fapack.001`, `.002`, ... (three digits, from 001; 999 parts
+at most fit a release), each of `--part-bytes` (default 1 GiB = 1073741824) but the last; a pack smaller than one part
+is one part `.001`. The parts one after another are the pack file byte for byte. They are named after the FILE, not
+after pack.json's name: a pack made with `--name` may hold spaces (the map pack of today is "Maps SETONS_R" in
+`maps-setons_r.fapack`), and GitHub turns a space of an uploaded file into a dot, so the list would name a file the
+release does not have. `publish` refuses a file name with anything but letters, digits, `.`, `_` and `-`.
+
+THE LIST `packs.json`: UTF-8, LF line ends, JSON (indent 1), the packs sorted by name, each pack's fields in the order
+below, the parts in their order. A reader ignores fields it does not know (a later list may add some).
+- `format`: `"fapack-list 1"`. A reader refuses any other.
+- `product`: `"FA Remastered"`.
+- `made`: when the list was written, UTC from the PC's clock, `"2026-11-28T23:04:52Z"`.
+- `commit`: the repository's commit `publish` ran from (12 letters, `-dirty` when tracked files differed).
+- `packs`: a list of packs, each:
+  - `name`: pack.json's `name` (unpack's rule: letters, digits, `.`, `_`, `-` and space, 1 to 80, not beginning or
+    ending with a space or dot). It is the pack's identity: the record is `packs/<name>.json`, `--packs` and
+    `requires` use it. It may hold spaces ("Maps SETONS_R").
+  - `kind`: pack.json's `kind`: `maps`, `units`, `units-faf` or `units-mods`.
+  - `title`: the text the installer shows (`--title name=Text`; default the name).
+  - `bytes`: the whole pack file's size.
+  - `sha256`: the whole pack file's sha256, 64 lower-case hex digits. The identity of this version of the pack: a
+    pack installed whose record has `pack_sha256` equal to it is up to date.
+  - `installed_bytes`: the sum of the sizes of the files in pack-files.json (what the install writes).
+  - `file_count`: the number of files in pack-files.json.
+  - `pack_made`, `pack_commit`: pack.json's `made` (the PC's local time with its offset, `"2026-11-28 15:22 -0700"`)
+    and `commit`.
+  - `requires`: names of other packs of the SAME list, installed before this one (sorted; `--requires
+    name=a,b`). `publish` refuses a name that is not in the release, or the pack itself.
+  - `optional`: `true` for a pack not chosen by default (`--optional name`), else `false`.
+  - `parts`: a list, in order, each `{ "name": "<file>.fapack.NNN", "bytes": n, "sha256": "...", "url": "..." }`.
+    `name` is NNN = 001, 002, ... in order with one `<file>` for all parts of a pack; `bytes` from 1 to 2147483647,
+    all of them together the pack's `bytes`; `url`: absolute when `publish` was given `--base-url` (base + "/" +
+    name; GitHub's will be `https://github.com/invictus-1/FA-Remaster/releases/download/<tag>/<part>`), else the
+    bare part name, which a reader resolves against the address of the list ITSELF (the address it asked for, NOT
+    where a redirect led: GitHub answers the list with a 302 to a signed address on its storage host, and a part
+    resolved against that is wrong; the test server's redirect makes exactly that mistake fail).
+What a reader checks before it downloads anything (fetch's `check_list`; any failure is exit 2): the format; every
+name by unpack's rule and once; the kind known; `bytes`, `installed_bytes`, `file_count` whole numbers; the sha256s 64
+hex digits; `requires` a list of names; every part's name `<file>.fapack.NNN` as above and no part name twice in the
+list (case ignored: it becomes a file of the download folder, so a list cannot write outside it); the parts' sizes
+adding up to the pack's.
+
+`package.py publish --packs <file.fapack> ... --out <folder> [--part-bytes N] [--base-url URL] [--title name=Text ...]
+[--requires name=a,b ...] [--optional name ...]`: reads each pack's pack.json and pack-files.json (pack.json must be the
+first entry, pack-files.json the last), refuses `--part-bytes` of 2147483648 or more (and under 1024) and a release of
+more than 1000 files (parts + the list, the count named) before writing anything, then in ONE pass over each pack
+hashes the whole, hashes each part and writes it (`<part>.new`, renamed when all are written), with a progress line every
+5 s. A pack already in the folder's list with the same size, the same parts there and the same sha256 (one pass to hash
+it) is "unchanged" and not written again; a changed one is "changed: its parts written again". Files of the folder the
+new list does not name (parts of a pack no longer given, the last parts of a pack that became shorter) are LEFT and
+named "not in the list any more"; nothing is deleted. NOTHING is uploaded: the upload is a separate, manual step; it
+ends naming `packs.json` and the new or changed parts to upload.
+
+`package.py fetch --list <url or file> --into <installed folder> [--packs name,name | --all] [--work <folder>]
+[--keep-parts]`, the client's rules, in this order:
+1. The list: http, https or a file. A 404 (or anything but 200) is exit 2; a broken connection or a 5xx is tried
+   again as for a part. Then `check_list`.
+2. The packs: `--packs` (names; a name not in the list: exit 2), `--all` (every pack), or by default every pack not
+   `optional`; each with its `requires` first, recursively (a ring of requires, or a pack required that the list does
+   not hold: exit 2).
+3. Per pack, in that order: if `<into>/packs/<name>.json` has `pack_sha256` equal to the list's `sha256`: "up to
+   date", nothing asked of the server. Else the free-space check: (the parts still to download, less what complete or
+   `.partial` files already hold) + `installed_bytes`, against the free space of the drive (summed per drive when
+   `--work` is on another): too little is exit 4 before anything is downloaded.
+4. Each part in order into the work folder (default `<into>/packs/download/`): a complete `<part>` already there is
+   checked and used ("already downloaded and right"); else it is downloaded to `<part>.partial`. A `.partial` that
+   exists is RESUMED: `Range: bytes=<its size>-`. 206 with `Content-Range: bytes <its size>-...` appends; 200 means
+   the server ignores Range: the part is started again from zero with that body; 416 with `Content-Range: bytes
+   */<the part's size>` while the `.partial` already holds the part's size means it is all there: it goes to the
+   check. Redirects (301, 302, 303, 307, 308; up to 10) are followed BY HAND with the SAME headers, so the Range
+   survives the hop to GitHub's storage host (the address resolved against the one that redirected). A broken
+   connection (an error, a timeout of 60 s without a byte, a body shorter than its length) or a 5xx (or 429) is tried
+   again 5 times with a growing wait (1, 2, 4, 8, 16 s), each time resuming where the `.partial` ends; any other
+   status (404, 403, ...) is exit 3 at once, naming the part. A complete part is checked: its size and sha256 against
+   the list's; right, `.partial` is renamed to the part's name; wrong, it is downloaded ONCE more from zero; wrong
+   again, its `.partial` is removed and it is exit 3 naming the part. The good parts stay for a later resume.
+5. The whole: the sha256 of the parts one after another (computed during the checks of step 4, no extra pass) must be
+   the list's `sha256`, else exit 5 (the list is wrong; the parts are kept).
+6. The install, reading the zip ACROSS the parts (`PartsReader`: a file-like object over the parts that
+   `zipfile.ZipFile` takes; no joined copy): unpack's checks and more, ALL before anything is written: pack.json's
+   format, kind and root, its name and kind those of the list; every entry below the kind's folder (`safe_name`) and
+   inside `--into` after `realpath`; no name twice, not even by case (Windows); the entries exactly pack-files.json's
+   and each one's size; every file read once in full against its CRC and pack-files.json's sha256. Only then each file
+   is written to `<file>.fapart` (read and hashed again on the way), and when all are written they are renamed into
+   place; `units-mods/MODS.json` merged as unpack does; and LAST the record `packs/<name>.json`: what unpack writes (the
+   pack.json fields, `installed`, `files`) plus `pack_sha256`. A failure while writing removes this run's own `.fapart`
+   files and is exit 5. Any check failing is exit 5 with nothing written.
+7. Then this pack's own downloaded parts are removed from the work folder (unless `--keep-parts`); nothing else is ever
+   deleted. One summary line per pack at the end.
+Exit codes: 0 ok, 2 the list unreadable or wrong (or a name it does not hold), 3 a part failed, 4 no space, 5 a pack
+failed its checks; a run stops at the first pack that fails (the ones before it stay installed). Two test hooks, by
+environment: `PACKAGE_FETCH_RETRY_WAIT` (the first wait, seconds), `PACKAGE_TEST_FREE_BYTES` (the free space it sees).
+
+`ui/tools/pack_server.py --folder <published folder> [--port 0] [--port-file f] [--log f]`: a test server (standard
+library `http.server`) that binds 127.0.0.1 ONLY (any other `--bind` is refused); `--port 0` picks a free port and
+prints it. It serves the folder's plain file names with `Range` (206 and `Content-Range`, 416 with `bytes */<size>`),
+and on demand what goes wrong on real lines: `--redirect` (every file a 302 to `/_storage/<new token>?sig=...`, as
+GitHub's storage host), `--no-range` (200 and the whole file), `--drop-after BYTES[:times]` (the connection closed
+after BYTES of a body, the first `times` bodies of each file), `--corrupt NAME[:once|always]` (the byte in the middle
+of that file flipped), `--slow KBPS`, `--status NAME=404|500|503[:times]`, and `--log` (one line per request: time,
+method, path, Range header, status, bytes sent), from which the test proves what was asked.
+
+THE TEST `ui/tools/test_publish_fetch.py --out <folder>` (a new subfolder each run, nothing deleted; packs of 0.3 to
+5 MB made with `package.py pack`, parts of 1 MiB; 13 servers, all stopped by the test): 97 ok, 0 failed, 43 s. It
+proves: a fetch at `--slow 2000` taking the time that pace needs; the list field by field and its parts byte for byte; "unchanged" without a rewrite; a clean fetch equal to
+`unpack` file by file (size, sha256) and record; through 302s with relative part names (no 404); a dropped
+connection resumed with `Range: bytes=300000-` and only the rest sent (the log), also through a redirect (the Range on
+both hops); a server without Range (200, from zero); a part answering 503 twice (tried again) and 500 always (6
+attempts, exit 3) and 404 (exit 3); a list 404 (exit 2); a corrupted part fetched once more from zero and then a clean
+exit 3 with NOTHING HALF-INSTALLED, which means: every file under the install folder outside `packs/download/` as it
+was (an older version of the pack stays whole, its record unchanged), no `.fapart` anywhere, the bad part's
+`.partial` gone (the good parts stay; the next run reused `.001`); a part corrupted once (fetched again, installed);
+a changed pack published into the same folder (rewritten, the other pack's parts untouched, the parts no longer
+listed named and left) and fetched over the older version; `requires` installing the other pack first; the default
+(not optional) choice and `--all`; "up to date" with only the list asked for; kept parts reused with nothing
+downloaded; a whole `.partial` answered 416 and used; a list on disk with relative parts and with absolute urls; too
+little space (exit 4, nothing downloaded); a pack with a wrong sha256 inside (exit 5, NOTHING written, not even the
+right file before it); a pack with `maps/../escaped.txt` (exit 5, nothing written anywhere); 2147483648-byte parts
+refused and 2147483647 taken; 1 KiB parts refused naming the count (1956 files); a pack named "Spaced Name" (parts
+after its file); a pack file with a space refused; and a ZIP64 pack of 4.3 GB with entries past 4 GiB, one across the
+part boundary at 4 GiB, installed across its 5 parts (sparse files: a few MB of disk).
+THE REAL RUN (`--real <pack> --real-part-bytes 268435456`): the map pack `maps-setons_r.fapack` (1,207,720,106
+bytes, 1334 files) published in 5 parts of 256 MiB in 7.3 s (166 MB/s, one pass); fetched through `--redirect` with
+every part's first body cut at 100 MB: each part asked again with `Range: bytes=100000000-` on BOTH hops and answered
+206 with the rest only (the bytes sent for the parts are exactly the pack's size); downloaded in 14.8 s (81.5 MB/s
+through 127.0.0.1, of it 5 s the retries' waits), checked and installed in 15.6 s (two reads of the pack: the check,
+then the write), 31.2 s in all; equal to `unpack` of the same pack in all 1334 files (size and sha256) and the record.
+Not done or not proved: no real GitHub (nothing uploaded, nothing fetched from outside 127.0.0.1); https only by the
+standard library's default (not tested); a pack replaced while the game holds its files open (a rename fails midway:
+then it is half-installed; the installer should not install while the game runs); files a newer version of a pack
+dropped are not removed (as unpack); `unpack` itself writes no `pack_sha256`, so a pack installed by `unpack` is
+fetched once more; "up to date" trusts the record (it does not re-check the installed files: `verify` does).
+
 ## renderer, 2026-11-21: [surshadow] (render ffc7877c), "if you want it as a player option"
 
 The row "Shadows of Trees Outside the Map" is in Options > Remastered > Sky & Light, after Soft Shadows:
