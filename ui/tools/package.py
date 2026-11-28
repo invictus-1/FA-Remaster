@@ -77,7 +77,8 @@ KINDS = {"maps": "maps", "units": "units", "units-faf": "units-faf", "units-mods
 
 # Files and folders that are never packed or staged: notes, scripts and their caches, editors' backups, object files.
 SKIP_NAMES = {"__pycache__", "Thumbs.db", "desktop.ini", ".DS_Store"}
-SKIP_PATTERNS = ["*.pyc", "*.py", "*.md", "*.blend", "*.blend1", "*.pdb", "*.o", "*.obj", "*.ilk", "*.tmp"]
+SKIP_PATTERNS = ["*.pyc", "*.py", "*.md", "*.blend", "*.blend1", "*.pdb", "*.o", "*.obj", "*.ilk", "*.tmp",
+                 "*.bak", "*.bak_*"]  # (the art pipeline's backups: 96 files, 175 MB in the units of 2026-11-28)
 
 
 def say(text):
