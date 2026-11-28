@@ -8,6 +8,11 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-11-28", lines = {
+        "Open a Report, on the main menu beside Report a Problem: pick a report from your Desktop and its game plays back to 30 seconds before the problem, paused there.",
+        "In a paused replay, Ctrl + ] moves the game on by one step and Ctrl + Shift + ] by ten (one second).",
+        "A second screen (Options > Video > Secondary Adapter) now also works when the game runs in a window. The range rings on it are thin lines, as on the main screen.",
+    } },
     { date = "2026-11-27", lines = {
         "Report a Problem now puts a picture of the game's screen into its report, as the screen was when you asked.",
         "The loading screen names the step of the load that is running, and says when graphics are being prepared: the first game after an install or an update takes longer.",

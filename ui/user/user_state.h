@@ -572,8 +572,9 @@ struct DisplayMode {
   bool overridden = false;
   std::vector<DisplayScreen> screens;
   int screen = 0;
-  // The Secondary Adapter's screen the program started with (-1: disabled, or a window: the original opens a
-  // second head only in full screen, CScApp::CreateDevice 0x8d0712..0x8d08fe).
+  // The Secondary Adapter's screen the program started with (-1: disabled or no such screen; the original opens a
+  // second head only in full screen, CScApp::CreateDevice 0x8d0712..0x8d08fe; ours also beside a window since
+  // 2026-11-28, docs/ui-dualscreen.md part 4).
   int secondScreen = -1;
   // The heads the program runs with, decided once at the start as the original's device is made once
   // (docs/ui-dualscreen.md 3.2; main.cpp): 1, or 2 with the second head, a window of its own of secondWidth x
@@ -615,9 +616,11 @@ int ScreenOfModeKey(const std::string& key, int ownAdapter);
 // The Options menu's lists of screens, set through /lua/options/optionslogic.lua's SetCustomData, as the
 // original's StartupHelpers::SetupPrimaryAdapterSettings (0x8d21e0) and SetupSecondaryAdapterSettings (0x8d26d0)
 // set them: at the start, and the secondary's each time the console's SC_SecondaryAdapter <windowed> asks (FA exe
-// 0x8d37c0; FAF's options.lua sends it whenever the primary's choice changes). Each gives its default.
+// 0x8d37c0; FAF's options.lua sends it whenever the primary's choice changes). Each gives its default. The
+// secondary's list no longer depends on whether the primary is a window (ours, 2026-11-28: docs/ui-dualscreen.md
+// part 4).
 void SetupPrimaryAdapterSettings(lua_State* L);
-void SetupSecondaryAdapterSettings(lua_State* L, bool windowed);
+void SetupSecondaryAdapterSettings(lua_State* L);
 // The program's own looks, each a player's choice in the game's Options menu (Remastered tab; Chris,
 // 2026-10-15: "The new looks will go into options menu for each player"). The options send them
 // as console commands (remaster_effects, remaster_effects_quality, remaster_tracers,

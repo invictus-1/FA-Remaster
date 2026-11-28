@@ -500,3 +500,27 @@ E. Chris's own look (two 4K screens, 240 / 160 Hz): goes on the ONE playtest lis
   And a rule to decide with Chris: the second head opens only beside a FULL-SCREEN primary (the original's rule);
   his own profile has the primary windowed, so for him the Secondary Adapter does nothing until that is changed or
   the rule is lifted (our windows are borderless anyway; the test window already runs beside a windowed primary).
+
+### Part 4 (2026-11-28, a ui helper): the second head also beside a windowed primary
+
+- Chris, 2026-11-28, on part 3's open rule: "Yes lift the rule". A second head now opens whenever the Secondary
+  Adapter names a screen that is there and is not the primary's, whether the primary is a full screen or a window.
+  The other refusals stay, with their log lines (no screen named, one screen, that screen not there, the primary's own
+  screen, no window).
+- Which screen is "the primary's": a full screen's is the screen it is on (`DisplayMode::screen`). A windowed
+  primary's is the screen its kept place's middle is on (Windows.Main.x / y / width / height, read at the start when
+  the run keeps its window place); without a kept place the main screen, where a new window opens. (`display.screen`
+  itself is not set by "Windowed": it stays 0, the main screen.) Its refusal says so: "the Secondary Adapter names the
+  screen of the primary's window".
+- `ui/app/main.cpp`: the branch "the primary is windowed (the original's rule ...)" is gone. `ui/user/keymap.cpp`
+  `SetupSecondaryAdapterSettings` no longer takes `windowed`: the other screens are listed wherever
+  `DisplayMode::secondHeadShown` is (and "Command Line Override" alone when the command line chose the mode, as
+  before). The console's `SC_SecondaryAdapter <true|false>` (FAF's options.lua sends it) still makes the list anew,
+  so the open Options dialog hears of it, but a window no longer empties it.
+- Ours differs from the original here ON PURPOSE: the original's second head needed both heads in exclusive full
+  screen (one device, CScApp::CreateDevice 0x8d0712); our full screens are borderless windows and head 1 is a window
+  of its own, so nothing ties it to the primary's mode. A windowed primary dragged onto the second head's screen is not
+  handled (the window just lies under or over it; as part 3, WM_DISPLAYCHANGE is not done either).
+- Test: `ui/tests/screens.lua`: "Windowed in the menu" keeps the second screens; case "second" keeps a windowed
+  primary with screen 2 as the Secondary Adapter, and case "again" finds that screen named at the start (the old rule
+  named none).

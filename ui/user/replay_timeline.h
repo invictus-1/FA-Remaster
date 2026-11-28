@@ -108,5 +108,9 @@ void RegisterTimelineBindings(lua_State* L);
 // The console's remaster_timeline [on|off] (the key "Replay timeline", Ctrl-T at first): the bar shown or hidden
 // while a replay plays.
 void TimelineCommand(lua_State* L, const std::string& value);
+// The console's remaster_step [n] (the debugger's step C, lab-only so far; its key actions remaster_step_1, Ctrl-], and
+// remaster_step_10, Ctrl-Shift-]): in a paused replay the simulation runs exactly n beats (1 to 600) by the
+// timeline's jump forward and the replay stays paused; elsewhere one console line says why not.
+void StepCommand(lua_State* L, const std::string& value);
 
 }  // namespace moho::ui

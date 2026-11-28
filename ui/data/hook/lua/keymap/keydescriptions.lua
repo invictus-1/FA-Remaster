@@ -9,6 +9,8 @@ keyDescriptions['remaster_timeline'] = 'Replay timeline (show / hide)'
 keyDescriptions['remaster_bookmark_add'] = 'Replay bookmark: add one at this moment'
 keyDescriptions['remaster_bookmark_next'] = 'Replay bookmark: jump to the next one'
 keyDescriptions['remaster_bookmark_previous'] = 'Replay bookmark: jump to the one before'
+keyDescriptions['remaster_step_1'] = 'Replay paused: step on 1 beat'
+keyDescriptions['remaster_step_10'] = 'Replay paused: step on 10 beats (1 second)'
 keyDescriptions['remaster_follow_cam'] = 'Follow camera on the selected unit (open / close)'
 keyDescriptions['remaster_radial_ping'] = 'Radial ping menu (hold, point, let go)'
 -- (the re-test panel's: only in a program started with --retest, as its action in keyactions.lua)

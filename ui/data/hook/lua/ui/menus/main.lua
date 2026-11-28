@@ -125,6 +125,43 @@ function RemasterShowReportLink(parent)
     return true
 end
 
+-- "Open a Report" on the main menu (the debugger's step C, Chris 2026-11-28; /moho64ui/lua/reportopen.lua): a second
+-- small line on the same line as "Report a Problem", to its right, of the same look. A click lists the reports on the
+-- Desktop; the one picked plays its game as a replay from 30 seconds before the problem was reported, paused there.
+-- What is shown, for the tests: link (the control, false when none), text (as shown).
+RemasterMenuOpenReport = { link = false, text = "" }
+
+function RemasterShowOpenReportLink(parent)
+    if not rawget(_G, 'moho64ui_ReportFile') or not parent then return false end
+    if RemasterMenuOpenReport.link and not IsDestroyed(RemasterMenuOpenReport.link) then RemasterMenuOpenReport.link:Destroy() end
+    local text = "Open a Report"
+    local link = RemasterMenuUIUtil.CreateText(parent, text, 14, RemasterMenuUIUtil.bodyFont)
+    link:SetColor('FFA0A8B0')
+    link:SetDropShadow(true)
+    link.Depth:Set(function() return parent.Depth() + 400 end)
+    local report = RemasterMenuReport.link
+    if report and not IsDestroyed(report) then
+        RemasterMenuLayout.RightOf(link, report, 28)
+    else
+        RemasterMenuLayout.AtLeftIn(link, parent, 20)
+        RemasterMenuLayout.AtBottomIn(link, parent, 44)
+    end
+    link:EnableHitTest()
+    link.HandleEvent = function(self, event)
+        if event.Type == 'MouseEnter' then
+            self:SetColor('FFFFFFFF')
+        elseif event.Type == 'MouseExit' then
+            self:SetColor('FFA0A8B0')
+        elseif event.Type == 'ButtonPress' then
+            import("/moho64ui/lua/reportopen.lua").Choose(parent)
+            return true
+        end
+        return false
+    end
+    RemasterMenuOpenReport.link, RemasterMenuOpenReport.text = link, text
+    return true
+end
+
 -- "What's new" on the main menu (Chris, 2026-11-27, the ideas' number 4; /moho64ui/lua/whatsnew.lua): a small line in
 -- the menu's bottom right corner, level with "Report a Problem": the date of the build that runs and "What's new",
 -- with "(new)" while the list holds an entry this profile has not opened. Grey (white while there is news and under
@@ -223,6 +260,8 @@ function CreateUI(...)
     -- (only as the menu's own child, so that it goes with the menu)
     local linked, whyNoLink = pcall(RemasterShowReportLink, group)
     if not linked then WARN("FA Remastered: the menu's Report a Problem line: " .. tostring(whyNoLink)) end
+    local opener, whyNoOpen = pcall(RemasterShowOpenReportLink, group)
+    if not opener then WARN("FA Remastered: the menu's Open a Report line: " .. tostring(whyNoOpen)) end
     local built, whyNoBuild = pcall(RemasterShowBuildLink, group)
     if not built then WARN("FA Remastered: the menu's What's new line: " .. tostring(whyNoBuild)) end
     -- (a notice that comes while the menu is up, as when the graphics device was lost and the background could not

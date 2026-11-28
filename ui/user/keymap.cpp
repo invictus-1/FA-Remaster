@@ -315,7 +315,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
         "remaster_photo", "remaster_battle_effects", "remaster_energy_shields", "remaster_hidden_outlines",
         "remaster_photo_look", "remaster_low_latency", "remaster_photo_mode", "remaster_season", "remaster_color_vision",
-        "remaster_palette", "remaster_timeline", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
+        "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
@@ -861,7 +861,7 @@ void TogglePrimaryMode(lua_State* L, bool toFull, int screen) {
     if (luaL_loadbuffer(L, keep.data(), keep.size(), "=(Alt+Enter)") != 0 || lua_pcall(L, 0, 0, 0) != 0)
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
     lua_settop(L, top);
-    SetupSecondaryAdapterSettings(L, !toFull);
+    SetupSecondaryAdapterSettings(L);
   }
   ExecuteConsoleCommand(L, "SC_PrimaryAdapter " + value);
 }
@@ -908,9 +908,10 @@ void SetupPrimaryAdapterSettings(lua_State* L) {
 // mode; else "Disabled", and when the primary is not a window (the argument, 0x8d27b7) each mode of adapter 1 at
 // least 1024x768, each once; its default "disabled" (0x8d29ec). Ours: every screen but the main one, with
 // DisplayMode::secondHeadShown (where the renderer's second window can show the second head's world: its picture in
-// the window, not --gdi, main.cpp; or the test switch MOHO64UI_SECOND_HEAD=1). The choice applies at the next start
-// (FAF's option is restart = true; main.cpp's head rule, docs/ui-dualscreen.md 3.2).
-void SetupSecondaryAdapterSettings(lua_State* L, bool windowed) {
+// the window, not --gdi, main.cpp; or the test switch MOHO64UI_SECOND_HEAD=1), whether the primary is a window or
+// not (Chris, 2026-11-28: the original's rule lifted, docs/ui-dualscreen.md part 4). The choice applies at the next
+// start (FAF's option is restart = true; main.cpp's head rule, docs/ui-dualscreen.md 3.2).
+void SetupSecondaryAdapterSettings(lua_State* L) {
   const DisplayMode& display = Display();
   std::vector<std::pair<std::string, std::string>> states;
   if (display.overridden || display.screens.empty()) {
@@ -921,7 +922,7 @@ void SetupSecondaryAdapterSettings(lua_State* L, bool windowed) {
   states.push_back({"<LOC _Disabled>", "disabled"});
   // (2026-11-08, the lead: no player picks a second screen whose games show a black world: listed only where the
   // renderer's second window draws it, DisplayMode::secondHeadShown)
-  if (!windowed && display.secondHeadShown)
+  if (display.secondHeadShown)
     for (size_t i = 1; i < display.screens.size(); ++i) states.push_back(ScreenState(display, static_cast<int>(i), 1));
   SetOptionStates(L, "secondary_adapter", states, "disabled");
 }
@@ -1391,6 +1392,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   // front end and in a game. Its key action "Command palette" (Ctrl-Shift-P at first) runs it.
   if (Upper(name) == "REMASTER_PALETTE") return CallScript(L, "/moho64ui/lua/palette.lua", "Command", rest);
   if (Upper(name) == "REMASTER_TIMELINE") return TimelineCommand(L, rest);  // the replay timeline (replay_timeline.cpp)
+  if (Upper(name) == "REMASTER_STEP") return StepCommand(L, rest);  // a paused replay stepped by beats (replay_timeline.cpp)
   // The re-test panel (ours: user/retest.h, ui/data/lua/retest.lua): remaster_retest [on|off] (no word: it turns
   // over), in the front end and in a game; its key action "Re-test list" (Ctrl-Shift-R at first) runs it. Only in a
   // program started with --retest: without it there is no such command (it falls through to the unknown ones).
@@ -1798,11 +1800,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       return;
     }
     // SC_SecondaryAdapter <true|false> (FA exe 0x8d37c0): with exactly one word, the Secondary Adapter's list
-    // made anew, a window's (only "Disabled") when the word is "true"; FAF's options.lua sends whether its
-    // Primary Adapter's choice is "windowed".
+    // made anew; FAF's options.lua sends whether its Primary Adapter's choice is "windowed". The original lists
+    // only "Disabled" for a window ("true"); ours lists the same screens either way (the rule lifted, 2026-11-28:
+    // docs/ui-dualscreen.md part 4), so the word only asks for the list anew (and the open dialog hears of it).
     if (key == "SC_SECONDARYADAPTER") {
       const std::string word = value.substr(0, value.find_last_not_of(" \t") + 1);
-      if (!word.empty() && word.find_first_of(" \t") == std::string::npos) SetupSecondaryAdapterSettings(L, word == "true");
+      if (!word.empty() && word.find_first_of(" \t") == std::string::npos) SetupSecondaryAdapterSettings(L);
       return;
     }
   }

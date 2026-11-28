@@ -54,6 +54,16 @@ keyActions['remaster_bookmark_previous'] = {
     action = 'UI_Lua import("/moho64ui/lua/timeline.lua").PreviousBookmark()',
     category = 'ui',
 }
+-- A paused replay stepped on by 1 or by 10 beats, the replay staying paused (the debugger's step C, Chris 2026-11-28;
+-- the console command remaster_step [n], ui/user/replay_timeline.cpp); only in a paused replay, else the console says so.
+keyActions['remaster_step_1'] = {
+    action = 'remaster_step 1',
+    category = 'ui',
+}
+keyActions['remaster_step_10'] = {
+    action = 'remaster_step 10',
+    category = 'ui',
+}
 -- The follow camera, open or closed (its frame /moho64ui/lua/followcam.lua, its camera ui/maui/worldview.cpp): a small
 -- picture in a corner that follows the first selected unit; a left click on it jumps the main camera there.
 keyActions['remaster_follow_cam'] = {

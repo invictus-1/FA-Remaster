@@ -10,6 +10,42 @@ The row "Shadows of Trees Outside the Map" is in Options > Remastered > Sky & Li
 Off the picture as before; set in `WorldLooks`, in a running game too. In no preset; one switch, no levels (your
 0.12 ms). The detail and the tests: docs/ui-options-layout.md, "Shadows of Trees Outside the Map". Nothing asked of you.
 
+## Chris, 2026-11-28: the debugger's plan (idea 10), its step C, and the second head's rule
+
+THE PLAN, decided with him and the engine (his words: "Go with your order, lab only first, AI reasons later. Also I
+agree with his addition as well."; on the cost: seamless, always on, not felt): four steps, in the order A, C, B, D.
+A. proof that a record replays the game (the engine's light per-tick fingerprint, `GameFingerprint`, kept beside the
+replay while a game is played and compared when a report is opened: budget at most 1 % of the beat and 0.3 ms a
+tick; the interface's side follows his landing). B. a unit inspector (his `DescribeUnit(id)` as data; a panel on a
+debug key, for the lab first). C. step and open (below, built). D. a list of what happened (his events in the
+replay's side file; a list on the replay timeline). The engine's addition: the lab's check that replays a report at
+one thread and at all cores and compares. AI reasons are not in the plan; they come with the AI's tuning, for our
+own AI only.
+
+STEP C, built by an Opus helper, read and re-run by the lead:
+- `remaster_step [n]` (1 to 600 beats; keys Ctrl-] = 1 and Ctrl-Shift-] = 10, free in FAF's three presets): in a
+  PAUSED REPLAY the simulation runs exactly n beats and the replay stays paused. It is the replay timeline's own jump
+  forward (`ReplayTimelineSource::Seek`), so its beats take the path every replay beat takes; a step asked while one
+  runs goes on from that one's beat; elsewhere one console line says why not (`ui/user/replay_timeline.cpp`
+  `StepCommand`; `ui/tests/replay_step.lua`, 7 + 33 checks).
+- "Open a Report" on the main menu, right of "Report a Problem": lists the reports on the Desktop (name, date, the
+  player's note; a report made outside a game says "no game in it"), and the one picked has its `LastGame.SCFAReplay`
+  taken out into `<preferences>/reports/opened/` and played as a replay, which goes to 30 seconds before the game
+  time of the asking by the timeline's jump and pauses there (`moho64ui_ReportFile("list" | "open" | "opened")` in
+  `ui/user/report.cpp`, the zip read by the engine's `core/zip.h`; `ui/data/lua/reportopen.lua`;
+  `ui/tests/report_open.lua` with the lab's `suite/report_open.sh`: 4 + 45 + 5 + 1). Only zips named
+  `remaster_report_*.zip` in the Desktop folder; a script cannot name another place.
+- Not proven: a real key press and mouse click (the tests call the actions), a report from another PC or another
+  build (step A's verdict will say when the record parts).
+
+THE SECOND HEAD'S RULE LIFTED (Chris: "Yes lift the rule"): a second head opens beside a windowed primary too
+(docs/ui-dualscreen.md part 4).
+
+ALSO: `ui/build_ui.py --lto` (the engine's recipe; an Opus helper's trial, 2026-11-28): links, the quick suite green
+on it, six alternating runs of one game byte-identical in their fingerprints; a full build 189 s against 61 s, a
+one-file rebuild 126 s against 2.7 s; the gain not measurable on the busy PC. Decided with the engine: an option, off
+by default; the daily build plain; the PACKAGED build made with it.
+
 ## Chris, 2026-11-27: the ideas' numbers 3 and 7 ("1-4 yes that works for me ... 6-9 all of those work")
 
 **3. "Report a Problem" holds a picture of that moment.** In a window the question's script asks the host for the

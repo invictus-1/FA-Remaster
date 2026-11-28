@@ -25,6 +25,10 @@ RemasterOwnKeys = {
     { key = 'Ctrl-Shift-B', action = 'remaster_bookmark_add' },
     { key = 'Ctrl-Shift-Period', action = 'remaster_bookmark_next' },
     { key = 'Ctrl-Shift-Comma', action = 'remaster_bookmark_previous' },
+    -- (a paused replay stepped on, 2026-11-28: ] for "on"; RightBracket is bound in none of FAF's three presets nor
+    -- their debug maps, 3840, with any modifier, and no hotbuild action holds it, so Ctrl-] and Ctrl-Shift-] are free)
+    { key = 'Ctrl-RightBracket', action = 'remaster_step_1' },
+    { key = 'Ctrl-Shift-RightBracket', action = 'remaster_step_10' },
 }
 -- FAF's own camera spots 1..9 (/lua/usercamera.lua SaveCameraPosition / RestoreCameraPosition, which FAF's presets leave
 -- without keys), remembered per map by this program (ui/data/hook/lua/usercamera.lua; Chris, 2026-11-07): Ctrl-Alt-1..9

@@ -26,6 +26,10 @@ inside this host; the interface changes nothing in it. On Windows the renderer t
 Incremental: an object is rebuilt when its source or any header is newer, or when the options it would be compiled
 with are not the ones it was compiled with (kept beside the objects, obj/flags.json: see Flags below).
     py ui/build_ui.py --dry-run [options]   says how many objects those options would compile, and compiles nothing
+    py ui/build_ui.py --lto                 link-time optimisation, as tools/build_zig.py --lto: every file but mimalloc
+                                          compiled to bitcode (-flto), lld optimises across them at the link. Its
+                                          objects go to <out>/obj-lto, so a plain and an LTO build into the same --out
+                                          do not rebuild each other; every link optimises the whole program again.
 """
 import argparse, concurrent.futures as cf, glob, json, os, subprocess, sys
 
@@ -38,7 +42,7 @@ def zig(*args):
 
 
 class Flags:
-    """The options each object was compiled with, kept beside the objects (<out>/obj/flags.json).
+    """The options each object was compiled with, kept beside the objects (<out>/obj/flags.json; <out>/obj-lto/ with --lto).
 
     Until 2026-11-10 an object was old by file time alone, so a change of options in the same output folder
     (--define, --no-debug, --lua-api-check, --sdl, --target, --tracy, --mi-debug) compiled nothing and linked objects
@@ -52,8 +56,8 @@ class Flags:
     this file (no flags.json) is compiled again whole, once: nothing says what its objects were made with.
     """
 
-    def __init__(self, out):
-        self.path = os.path.join(out, "obj", "flags.json")
+    def __init__(self, objdir):
+        self.path = os.path.join(objdir, "flags.json")
         self.known = os.path.exists(self.path)
         self.lines = {}
         try:
@@ -113,6 +117,8 @@ def main():
     ap.add_argument("--sdl-lib", help="the folder of the SDL3 library to link to")
     ap.add_argument("--headless", action="store_true", help="elsewhere than Windows: no SDL (no window, no sound)")
     ap.add_argument("--dry-run", action="store_true", help="say how many objects these options would compile; compile, link and write nothing")
+    ap.add_argument("--lto", action="store_true", help="link-time optimisation (-flto on every compile but mimalloc; objects in <out>/obj-lto; "
+                    "the link optimises the whole program each time, so a one-file change costs a full optimising link)")
     a = ap.parse_args()
     if not a.out:  # (the profiler build in its own folder still: two whole sets of objects, no compiling again at each switch)
         a.out = os.path.join(ROOT, "build-ui-tracy" if a.tracy else "build-ui")
@@ -120,8 +126,9 @@ def main():
     windows = (target or "").find("windows") >= 0 or (target is None and os.name == "nt")
     tflag = ["-target", target] if target else []
     sdl = (a.sdl or not windows) and not a.headless
+    objdir = os.path.join(a.out, "obj-lto" if a.lto else "obj")
     if not a.dry_run:
-        os.makedirs(os.path.join(a.out, "obj"), exist_ok=True)
+        os.makedirs(objdir, exist_ok=True)
     # -mcpu=x86_64_v2, as the engine's own build has it since 2026-11-09 (tools/build_zig.py; Chris's word, the README
     # names it): SSE4.2 and POPCNT, every processor since about 2009. The interface compiles its own copy of the
     # simulation (src/): with the same level it is the same code the engine's gate proves against the original.
@@ -136,9 +143,14 @@ def main():
     mi_inc = ["-I", os.path.join(ROOT, "third_party", "mimalloc", "include")]
     jobs = []  # (source, object, command)
 
+    # --lto: bitcode objects, which lld links with link-time optimisation, made as tools/build_zig.py makes them: -flto
+    # on the link line makes zig 0.16 build its own libc with LTO, which fails (lld-link: undefined symbol __SNANL), so
+    # the link line gets none (lld optimises the bitcode objects all the same); and mimalloc's static.c as bitcode
+    # defines std::get_new_handler a second time beside libc++abi's, so mimalloc stays a plain object.
     def add(src, flags, cxx):
-        obj = os.path.join(a.out, "obj", os.path.relpath(src, ROOT).replace(os.sep, "_").replace("/", "_") + ".o")
-        cmd = zig("c++" if cxx else "cc", *tflag, *common, *flags, "-c", src, "-o", obj)
+        obj = os.path.join(objdir, os.path.relpath(src, ROOT).replace(os.sep, "_").replace("/", "_") + ".o")
+        lto = ["-flto"] if a.lto and os.path.join("third_party", "mimalloc") not in src else []
+        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *flags, "-c", src, "-o", obj)
         jobs.append((src, obj, cmd))
 
     std_c = ["-std=c99", "-w"]
@@ -204,14 +216,14 @@ def main():
     # a crash's "crash: build" line): this build's commit, "-dirty" with uncommitted changes. Without the build's
     # time, unlike tools/build_zig.py's: the option would then differ at every build and the object be compiled each
     # time (Flags); the exe's own time says when it was built.
-    add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + ', moho64ui, x86-64-v2"'], True)
+    add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + ', moho64ui, x86-64-v2' + (", LTO" if a.lto else "") + '"'], True)
 
     newest_header = max(os.path.getmtime(h)
                         for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/**/*.h", "ui/**/*.inc", "render/*.h")
                         for h in glob.glob(os.path.join(ROOT, pat), recursive=True))
     # What to compile: an object that is not there or older than its source or the newest header (the commit's stamp:
     # when its text changes), and one compiled with other options than these (Flags).
-    flags = Flags(a.out)
+    flags = Flags(objdir)
     by_time = [j for j in jobs if not os.path.exists(j[1]) or (j[0] == stamp and stamp_changes) or
                os.path.getmtime(j[1]) < max(os.path.getmtime(j[0]), newest_header)]
     late = set(j[1] for j in by_time)

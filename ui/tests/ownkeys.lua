@@ -29,6 +29,8 @@ local own = {
     { key = 'Ctrl-Shift-B', action = 'remaster_bookmark_add' },
     { key = 'Ctrl-Shift-Period', action = 'remaster_bookmark_next' },
     { key = 'Ctrl-Shift-Comma', action = 'remaster_bookmark_previous' },
+    { key = 'Ctrl-RightBracket', action = 'remaster_step_1' },
+    { key = 'Ctrl-Shift-RightBracket', action = 'remaster_step_10' },
 }
 -- (FAF's own camera spots 1..9, their keys ours)
 for i = 1, 9 do table.insert(own, { key = 'Ctrl-Alt-' .. i, action = 'SaveCameraPosition' .. i }) end
@@ -79,6 +81,9 @@ for _, preset in { "/lua/keymap/defaultKeyMap.lua", "/lua/keymap/hotbuildKeyMap.
         if map[k] ~= v then keptOwn = false end
     end
     check(preset .. ": every key of the preset as it was", keptOwn, true)
+    -- (the replay step's keys were picked as free in all three presets: bound in each, not only "where free")
+    check(preset .. ": the replay step's keys bound", tostring(KeyMapper.IsActionInMap('remaster_step_1', map)) .. " " ..
+        tostring(KeyMapper.IsActionInMap('remaster_step_10', map)), "Ctrl-RightBracket Ctrl-Shift-RightBracket")
 end
 Prefs.SetToCurrentProfile("UserKeyMapName", nil)
 local default = KeyMapper.GetCurrentKeyMap()

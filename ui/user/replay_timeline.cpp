@@ -492,4 +492,45 @@ void TimelineCommand(lua_State* L, const std::string& value) {
   lua_settop(L, top);
 }
 
+namespace {
+// The beat the last remaster_step asked for (0: none yet), so that a step asked while that one still runs goes on
+// from its beat (StepCommand).
+uint32_t g_stepTo = 0;
+}  // namespace
+
+// remaster_step [n] (ours, the debugger's step C; Chris 2026-11-28): in a replay its viewer holds (SessionRequestPause:
+// ReplayHeld), the simulation runs exactly n beats (1 without a number; 1 to 600) and the replay stays held. It is the
+// timeline's own jump forward (Seek: the host's seekTo_, whose beats run as every replay beat runs, RunDueBeats with the
+// stream's orders and the fingerprint; through the hold, as a jump does): the simulation is not called from anywhere
+// new. A step asked while the last step still runs goes on from that step's beat (two asked at once, 1 and 10: 11
+// beats in all, never counted from a tick that has not caught up); while another jump of the timeline runs (a
+// click on the bar, a jump back), it is refused. Anywhere else (the front end, a live game, a replay that plays) it
+// does nothing and the console says so in one line.
+void StepCommand(lua_State* L, const std::string& value) {
+  ReplayTimelineSource* source = UserState::From(L)->gameInterface ? Source(L) : nullptr;
+  if (!source || !ReplayHeld()) return ConsolePrint(L, "remaster_step: only in a paused replay");
+  std::string word;
+  for (char ch : value)
+    if (!std::isspace(static_cast<unsigned char>(ch))) word.push_back(ch);
+  uint32_t n = 1;
+  if (!word.empty()) {
+    char* end = nullptr;
+    const long v = std::strtol(word.c_str(), &end, 10);
+    if (!end || *end || v < 1 || v > 600) return ConsolePrint(L, "remaster_step [n]: n is a number of beats from 1 to 600");
+    n = static_cast<uint32_t>(v);
+  }
+  const ReplayTimelineSource::State s = source->Now();
+  uint32_t from = s.tick;
+  if (s.seekTo != 0) {
+    if (s.seekTo != g_stepTo) return ConsolePrint(L, "remaster_step: a jump of the replay timeline is under way");
+    from = s.seekTo;  // (the step under way: this one goes on from its beat)
+  }
+  if (s.ticks != 0 && from >= s.ticks) return ConsolePrint(L, "remaster_step: the replay is at its end");
+  const uint32_t to = s.ticks != 0 ? std::min(from + n, s.ticks) : from + n;
+  std::string why;
+  if (!source->Seek(to, std::string(), &why)) return ConsolePrintf(L, "remaster_step: %s", why.c_str());
+  g_stepTo = to;
+  Logf(LogLevel::Info, "moho64ui: remaster_step %u: from beat %u to beat %u (the replay held)", n, from, to);
+}
+
 }  // namespace moho::ui

@@ -18,6 +18,8 @@
 // "<user folder>": a report may be passed around. Nothing is sent anywhere: the file stays on the PC until the player
 // passes it on. moho64ui_Report([note [, onDesktop]]) -> the zip's file | nil, why (the same, for a script; with
 // onDesktop the zip goes onto the Desktop: the report by hand, /moho64ui/lua/report.lua, 2026-11-20).
+// moho64ui_ReportFile("list" | "open" | "opened"): the reports on the Desktop listed and opened again, their game played
+// back to the player's asking (Open a Report on the main menu, /moho64ui/lua/reportopen.lua, 2026-11-28).
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -31,6 +33,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -47,9 +51,11 @@ extern char** environ;
 #endif
 
 #include "core/log.h"
+#include "core/zip.h"
 #include "script/script_state.h"
 #include "user/events.h"
 #include "user/notices.h"
+#include "user/replay_timeline.h"
 #include "user/user_state.h"
 
 namespace moho::ui {
@@ -1344,6 +1350,208 @@ int l_SettingsFile(lua_State* L) {
   return fail("moho64ui_SettingsFile: 'write', 'list' or 'read'");
 }
 
+// OPEN A REPORT (the debugger's step C, second half; Chris, 2026-11-28): a report's zip of the Desktop opened again,
+// its game played back to where the player asked. What a report holds is read from its own parts: the README's line
+// "The player's note: <note> [asked at game time m:ss]" (report.lua's Write puts the time there) and whether it holds
+// LastGame.SCFAReplay. The zip is read by the engine's own reader of the game's archives (core/zip.h ZipArchive: our
+// ZipWriter's zips are plain stored / deflated entries).
+struct ReportFacts {
+  std::string note;   // the player's note as typed ("" for none), the time of the asking taken off
+  double asked = -1;  // the game's time of the asking in seconds (-1: none, a report made outside a game)
+  bool replay = false;
+};
+
+// The README's note line read: `line` is what follows "The player's note: ".
+void ReadNoteLine(std::string line, ReportFacts* facts) {
+  while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+  // (the time of the asking at the line's end: "[asked at game time 12:05]")
+  static const std::string mark = "[asked at game time ";
+  const size_t at = line.rfind(mark);
+  if (at != std::string::npos && !line.empty() && line.back() == ']') {
+    const std::string time = line.substr(at + mark.size(), line.size() - 1 - at - mark.size());
+    const size_t colon = time.find(':');
+    bool digits = colon != std::string::npos && colon > 0 && time.size() - colon - 1 == 2;
+    for (size_t i = 0; digits && i < time.size(); ++i)
+      if (i != colon && !std::isdigit(static_cast<unsigned char>(time[i]))) digits = false;
+    if (digits) {
+      facts->asked = std::atof(time.substr(0, colon).c_str()) * 60.0 + std::atof(time.substr(colon + 1).c_str());
+      line.erase(at);
+      while (!line.empty() && line.back() == ' ') line.pop_back();
+    }
+  }
+  // (a report without a note says "none (...)": WriteReportInto)
+  if (line.rfind("none (", 0) == 0 && line.back() == ')') line.clear();
+  facts->note = line;
+}
+
+bool ReadReportFacts(const ZipArchive& zip, ReportFacts* facts) {
+  bool readme = false;
+  for (const ZipArchive::Entry& e : zip.Entries()) {
+    if (e.name == "LastGame.SCFAReplay" && e.size > 0) facts->replay = true;
+    if (e.name != "README.txt" || e.size > 1024 * 1024) continue;
+    const std::optional<std::string> text = zip.Read(e);
+    if (!text) continue;
+    readme = true;
+    static const std::string head = "The player's note: ";
+    size_t at = text->find("\n" + head);
+    if (at != std::string::npos) {
+      at += 1 + head.size();
+      const size_t end = text->find('\n', at);
+      ReadNoteLine(text->substr(at, end == std::string::npos ? std::string::npos : end - at), facts);
+    }
+  }
+  return readme;
+}
+
+// The report opened last ("open"), for the replay's interface to find once ("opened"): which file was extracted, the
+// report's name and the game's time of the asking.
+struct OpenedReport {
+  bool set = false;
+  std::string file, name;
+  double asked = -1;
+};
+OpenedReport g_opened;
+
+bool SameFile(const std::string& a, const std::string& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (SameSlash(static_cast<unsigned char>(a[i]), static_cast<unsigned char>(b[i]))) continue;
+    if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+  }
+  return true;
+}
+
+// moho64ui_ReportFile(what, ...): the reports on the Desktop (in tests: MOHO64UI_REPORT_FOLDER), as l_SettingsFile has
+// its files: only zips named remaster_report_*.zip in that folder are listed and read; a script cannot name another.
+//   "list"         -> { { name, when = "2026-11-28 15:04", note = <the note or "">, asked = <seconds> | nil,
+//                     replay = <it holds LastGame.SCFAReplay> }, ... } newest first, 12 at most
+//   "open", name   -> the report's game extracted to <the preferences' folder>/reports/opened/<the zip's name without
+//                     .zip>.SCFAReplay (an older copy of that name written over), its file | nil, why. Kept as the
+//                     report opened last, for "opened".
+//   "opened"       -> in the replay of the report opened last, once: { name, file, asked = <seconds> | nil }; nil
+//                     otherwise (and the note forgotten: a replay that is not that one, or asked a second time, as
+//                     the timeline's jump back makes the interface anew)
+int l_ReportFile(lua_State* L) {
+  const std::string what = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+  auto fail = [L](const std::string& why) {
+    lua_pushnil(L);
+    lua_pushstring(L, why.c_str());
+    return 2;
+  };
+  if (what == "opened") {
+    if (!g_opened.set) return 0;
+    ReplayTimelineSource* timeline = UserState::From(L)->config().timeline;
+    if (!timeline) return 0;  // (not a replay's interface: the note waits for one)
+    const OpenedReport opened = g_opened;
+    g_opened = OpenedReport();
+    if (!SameFile(timeline->BookmarksFile(), ReplayBookmarksFile(opened.file))) return 0;
+    lua_newtable(L);
+    lua_pushstring(L, "name");
+    lua_pushstring(L, opened.name.c_str());
+    lua_rawset(L, -3);
+    lua_pushstring(L, "file");
+    lua_pushstring(L, opened.file.c_str());
+    lua_rawset(L, -3);
+    if (opened.asked >= 0) {
+      lua_pushstring(L, "asked");
+      lua_pushnumber(L, opened.asked);
+      lua_rawset(L, -3);
+    }
+    return 1;
+  }
+  const std::filesystem::path folder = DesktopFolder();
+  if (folder.empty()) return fail("this PC names no Desktop folder");
+  static const std::string head = "remaster_report_", tail = ".zip";
+  auto ours = [](const std::string& name) {
+    return name.size() > head.size() + tail.size() && name.compare(0, head.size(), head) == 0 &&
+           name.compare(name.size() - tail.size(), tail.size(), tail) == 0 && name.find_first_of("/\\:") == std::string::npos &&
+           name.find("..") == std::string::npos;
+  };
+  std::error_code ec;
+  if (what == "list") {
+    struct Found {
+      std::string name, when;
+      std::filesystem::file_time_type time;
+      std::filesystem::path path;
+    };
+    std::vector<Found> found;
+    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+      std::error_code each;
+      if (!it->is_regular_file(each)) continue;
+      const std::string name = Name(it->path());
+      if (ours(name)) found.push_back({name, FileTime(it->path()), it->last_write_time(each), it->path()});
+    }
+    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.time != b.time ? a.time > b.time : a.name > b.name; });
+    if (found.size() > 12) found.resize(12);
+    lua_newtable(L);
+    int i = 0;
+    for (const Found& f : found) {
+      ReportFacts facts;
+      const std::unique_ptr<ZipArchive> zip = ZipArchive::Open(TextOf(f.path));
+      if (zip) ReadReportFacts(*zip, &facts);
+      lua_newtable(L);
+      lua_pushstring(L, "name");
+      lua_pushstring(L, f.name.c_str());
+      lua_rawset(L, -3);
+      lua_pushstring(L, "when");
+      lua_pushstring(L, f.when.c_str());
+      lua_rawset(L, -3);
+      lua_pushstring(L, "note");
+      lua_pushstring(L, facts.note.c_str());
+      lua_rawset(L, -3);
+      if (facts.asked >= 0) {
+        lua_pushstring(L, "asked");
+        lua_pushnumber(L, facts.asked);
+        lua_rawset(L, -3);
+      }
+      lua_pushstring(L, "replay");
+      lua_pushboolean(L, facts.replay ? 1 : 0);
+      lua_rawset(L, -3);
+      if (!zip) {  // (a zip of that name the reader cannot open: listed, nothing to open in it)
+        lua_pushstring(L, "unreadable");
+        lua_pushboolean(L, 1);
+        lua_rawset(L, -3);
+      }
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
+  if (what == "open") {
+    const std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+    if (!ours(name)) return fail("not a report's name");
+    const std::filesystem::path file = folder / PathOf(name);
+    if (!std::filesystem::is_regular_file(file, ec)) return fail("there is no such report on the Desktop");
+    const std::unique_ptr<ZipArchive> zip = ZipArchive::Open(TextOf(file));
+    if (!zip) return fail("the report cannot be read as a zip");
+    ReportFacts facts;
+    ReadReportFacts(*zip, &facts);
+    const ZipArchive::Entry* game = nullptr;
+    for (const ZipArchive::Entry& e : zip->Entries())
+      if (e.name == "LastGame.SCFAReplay") game = &e;
+    if (!game || game->size == 0) return fail("no game in it (the report was made outside a game)");
+    const std::optional<std::string> bytes = zip->Read(*game);
+    if (!bytes) return fail("its game's record cannot be read from the zip");
+    if (bytes->rfind("Supreme Commander v1.50", 0) != 0) return fail("its game's record is not a replay of the game");
+    const UserState::Config& cfg = UserState::From(L)->config();
+    if (cfg.prefsFile.empty()) return fail("this run has no preferences file, so no folder to open the report into");
+    const std::filesystem::path into = PathOf(cfg.prefsFile).parent_path() / "reports" / "opened";
+    std::filesystem::create_directories(into, ec);
+    const std::filesystem::path out = into / PathOf(name.substr(0, name.size() - tail.size()) + ".SCFAReplay");
+    {
+      std::ofstream f(out, std::ios::binary | std::ios::trunc);
+      if (!f || !f.write(bytes->data(), static_cast<std::streamsize>(bytes->size()))) return fail("cannot write " + ShortenUserFolder(TextOf(out)));
+    }
+    g_opened.set = true, g_opened.file = TextOf(out), g_opened.name = name, g_opened.asked = facts.asked;
+    Logf(LogLevel::Info, "moho64ui: a report opened: %s, its game (%zu bytes) into %s%s", name.c_str(), bytes->size(), ShortenUserFolder(TextOf(out)).c_str(),
+         facts.asked >= 0 ? (", the player asked at " + std::to_string(static_cast<int>(facts.asked) / 60) + ":" +
+                             (static_cast<int>(facts.asked) % 60 < 10 ? "0" : "") + std::to_string(static_cast<int>(facts.asked) % 60)).c_str()
+                          : ", no time of the asking in it");
+    lua_pushstring(L, TextOf(out).c_str());
+    return 1;
+  }
+  return fail("moho64ui_ReportFile: 'list', 'open' or 'opened'");
+}
+
 // moho64ui_AutoCrashReport() -> the zip's file | nil, why: the automatic crash report (AutoCrashReport), asked by the
 // main menu's hook once the option allows it; a second call in a run writes nothing and says what the first did.
 int l_AutoCrashReport(lua_State* L) {
@@ -1365,6 +1573,7 @@ void RegisterReportBindings(lua_State* L) {
   lua_register(L, "moho64ui_AutoCrashReport", l_AutoCrashReport);
   lua_register(L, "moho64ui_ReportPicture", l_ReportPicture);
   lua_register(L, "moho64ui_SettingsFile", l_SettingsFile);
+  lua_register(L, "moho64ui_ReportFile", l_ReportFile);
 }
 
 }  // namespace moho::ui

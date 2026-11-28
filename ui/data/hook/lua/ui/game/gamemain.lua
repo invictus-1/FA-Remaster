@@ -160,13 +160,17 @@ function StartupSequence(avatars)
 end
 
 -- FA Remastered: the replay timeline (ours: /moho64ui/lua/timeline.lua), made while a replay plays once the game's
--- screen is there (also after the timeline's jump back, which makes the interface anew).
+-- screen is there (also after the timeline's jump back, which makes the interface anew). A replay that is a report
+-- opened from the main menu (/moho64ui/lua/reportopen.lua, 2026-11-28) then goes to 30 s before the player's asking
+-- and pauses there (the host says so once: a jump back's new interface does not go there again).
 local RemasterGameOnFirstUpdate = OnFirstUpdate
 function OnFirstUpdate()
     RemasterGameOnFirstUpdate()
     ForkThread(RemasterFirstStartCheck)
     if SessionIsReplay() and rawget(_G, 'moho64ui_ReplayTimeline') then
         import("/moho64ui/lua/timeline.lua").Create()
+        local opened, why = pcall(function() return import("/moho64ui/lua/reportopen.lua").OnReplayStart() end)
+        if not opened then WARN("FA Remastered: the opened report: " .. tostring(why)) end
     end
 end
 
