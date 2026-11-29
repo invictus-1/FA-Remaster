@@ -22,6 +22,7 @@
 #include "core/workers.h"
 #include "sim/combat.h"
 #include "sim/describe.h"
+#include "sim/events.h"
 #include "sim/write_trap.h"
 
 #include <algorithm>
@@ -4869,6 +4870,7 @@ int TickFireAt(Sim& sim, Unit* u, BuildTask& t) {
           if (nuke) sim.CallMethod(sim.L(), u, "OnNukeLaunched", 0);
           SetTarget(sim, w, target);
           FireNow(sim, w);
+          if (sim.events) sim.events->Launched(*u, nuke, tp);  // (sim/events.h: reads only)
           t.state = 3;
         }
         t.waitUntil = sim.tick() + 2;  // return 3

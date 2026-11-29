@@ -44,6 +44,7 @@
 #include "sim/command_stream.h"
 #include "sim/command_writer.h"
 #include "sim/describe.h"
+#include "sim/events.h"
 #include "sim/fingerprint.h"
 #include "sim/intel.h"
 #include "sim/lockstep.h"
@@ -664,6 +665,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   const int propsSeenLog = getenv("MOHO64_DEBUG_PROPSSEEN") ? std::atoi(getenv("MOHO64_DEBUG_PROPSSEEN")) : 0;
   if (propsSeenLog > 0) sim.collectPropsSeen = true;
   if (propsSeenLog >= 2) sim.propsSeen.verify = true;
+  // MOHO64_EVENTS=<file>: the game's list of what happened (sim/events.h), noted from the setup on (the setup's
+  // units at tick 0). Reads only: the game is the same with it as without.
+  std::unique_ptr<GameEvents> events = GameEvents::FromEnvironment(outSuffix);
+  if (events) events->Attach(sim);
   bool ok = sim.Start(session);
   auto t2 = std::chrono::steady_clock::now();
   Logf(LogLevel::Info, "moho64: sim start-up %s", ok ? "ok" : "FAILED");
@@ -1031,6 +1036,21 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // keeps and a replay of it compares with (sim/fingerprint.h, GameFingerprint). Reads only.
   std::unique_ptr<GameFingerprint> gamePrint = ok ? GameFingerprint::FromEnvironment(outSuffix) : nullptr;
   if (gamePrint) gamePrint->Beat(sim);
+  // The events' list after each beat (and once now, for the setup's); a compared replay whose game fingerprint parts
+  // gets one note "parting" with the verdict, at the tick it was found.
+  bool partingNoted = false;
+  auto noteParting = [&] {
+    if (events && gamePrint && !partingNoted && gamePrint->verdict().kind == GameFingerprint::Verdict::Kind::Parts) {
+      partingNoted = true;
+      events->Note(sim.tick(), "parting", gamePrint->verdict().Text());
+    }
+  };
+  auto eventsBeat = [&](double beatMs) {
+    if (!events) return;
+    noteParting();
+    events->Beat(sim, beatMs);
+  };
+  eventsBeat(0);
   // MOHO64_ARMY_STATS=<file>: the armies' economy, buildings and army value every MOHO64_ARMY_STATS_EVERY ticks, and
   // their first moments (sim/army_stats.h; tools/procurve.py). Reads only: the game is the same with it as without.
   std::unique_ptr<ArmyStatsLog> armyStats = ok ? ArmyStatsLog::FromEnvironment(sim, outSuffix) : nullptr;
@@ -1237,11 +1257,16 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       ++paused;
       if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) diverged = true;
       if (gamePrint) gamePrint->Beat(sim);
+      eventsBeat(0);
       if (net) net->After(sim, static_cast<uint32_t>(done + paused));
       if (diverged || (sim.frozen && (stream.AtEnd() || !playStream))) break;
       continue;
     }
+    // (the beat's time, for the events' long_beat: measured only with MOHO64_EVENTS)
+    const auto beatStart = events ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
     sim.Tick();
+    const double beatMs =
+        events ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - beatStart).count() : 0.0;
     takeSync();
     takeHits();
     takePropsSeen();
@@ -1253,6 +1278,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       break;
     }
     if (gamePrint) gamePrint->Beat(sim);
+    eventsBeat(beatMs);
     if (net) net->After(sim, static_cast<uint32_t>(done + paused));
     if (armyStats) armyStats->Beat(sim, playStream ? &stream : nullptr);
     viewReads(false);
@@ -1579,6 +1605,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   }
   if (fingerprint && !diverged) fingerprint->End(static_cast<uint32_t>(done + paused));
   if (gamePrint) gamePrint->End(sim);
+  if (events) {
+    noteParting();
+    events->End(sim);
+  }
   // MOHO64_TALLY=1: the run's warnings and errors by kind with the game ticks they first and last came at (core/log.h,
   // LogTallyEntries: what a report of a played game carries), into the log
   if (const char* t = std::getenv("MOHO64_TALLY"); t && *t && *t != '0') {

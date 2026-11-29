@@ -26,6 +26,7 @@
 
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/events.h"
 #include "sim/transport.h"
 #include "sim/air.h"
 #include "sim/ai_platoon.h"
@@ -398,6 +399,7 @@ void KillUnit(Sim& sim, lua_State* L, Unit* u, Entity* instigator, const std::st
   if (u->beingBuilt && u->fractionComplete < 0.5f) ratio = 10.0f;
   sim.CallMethod(L, u, "SetDead", 0);
   u->dead = true;
+  if (sim.events) sim.events->UnitLost(*u, instigator, true);  // (sim/events.h: reads only)
   sim.RequestRefreshUI(u);  // (Entity::Kill 0x679a80 sets entity+0x9a for every kill, 0x679ad8)
   // (Unit::Kill frees no o-grid reservation: 0x6a83b9 is ReserveOgridRect 0x6ab6f0 on each overlapping neighbour;
   // the unit's own goes in Unit::OnDestroy 0x6a8911, for a unit that occupies ground)

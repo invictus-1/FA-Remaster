@@ -22,6 +22,7 @@
 #include "core/trace.h"
 #include "core/vfs.h"
 #include "script/script_state.h"
+#include "sim/events.h"
 #include "sim/write_trap.h"
 #include "sim/transport.h"
 #include "sim/blueprints.h"
@@ -2108,6 +2109,7 @@ Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 po
       army->stats[name] += 1.0f;
     }
   }
+  if (events) events->UnitMade(*u, builder);  // (the game's list of what happened, sim/events.h: reads only)
   lua_settop(L, top);
   return u;
 }

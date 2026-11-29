@@ -12,6 +12,7 @@
 #include "sim/blueprints.h"
 #include "sim/build.h"
 #include "sim/enum_arg.h"
+#include "sim/events.h"
 #include "sim/sim.h"
 #include "sim/sim_cache.h"
 #include "sim/units.h"
@@ -485,6 +486,7 @@ float Materialize(Sim& sim, lua_State* L, Unit* u, float delta) {
   if (u->beingBuilt && u->fractionComplete == 1.0f) {
     u->beingBuilt = false;
     u->unitStates.Erase(US("BeingBuilt"));
+    if (sim.events) sim.events->UnitDone(*u);  // (sim/events.h: reads only)
     Entity* builder = u->builderId ? sim.FindEntity(u->builderId) : nullptr;
     PushObject(L, builder && !builder->destroyQueued ? builder : nullptr);
     lua_pushstring(L, u->layer.c_str());

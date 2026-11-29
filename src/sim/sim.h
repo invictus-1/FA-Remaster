@@ -21,6 +21,7 @@
 
 namespace moho {
 class WorkerPool;
+class GameEvents;
 template <class Out>
 class Speculation;
 struct SurfaceContacts;
@@ -235,6 +236,10 @@ class Sim {
   //   tabs, as LOG does (ours: a headless run has no console). The Lua calls are the same either way.
   bool collectPrints = false;
   std::vector<std::string> TakePrints();
+  // The game's list of what happened (sim/events.h; MOHO64_EVENTS): set by GameEvents::Attach, null otherwise. The
+  // places where a unit is made, finished, lost or given, an army goes out and a missile is launched hand it what they
+  // have; nothing reads it back.
+  GameEvents* events = nullptr;
   // Hits, impacts and health changes, a list each per beat in the order they happened (HitEvent, ImpactEvent,
   // HealthEvent in sim/sim_view.h; render REQUESTS 36), as the print lines are kept: set the flags before the first
   // beat, take each list after every Tick / PausedBeat with TakeHits / TakeImpacts / TakeHealth (everything since

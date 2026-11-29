@@ -2,6 +2,7 @@
 // the FA exe; engine-ref/specs/transport_core.md and transport_tasks.md give the details.
 #include "core/dmath.h"
 #include "sim/describe.h"
+#include "sim/events.h"
 #include "sim/transport.h"
 
 #include <algorithm>
@@ -3848,6 +3849,7 @@ Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   // (ReleaseOccupyGround 0x6a7ab3) does not free the cells the new one stands on. Seen: Engineers 2791, army 1's land
   // factory 0x100000 captured as 0x9 on the same cells.
   u->occupiesGround = false;
+  if (sim.events) sim.events->UnitGiven(*u, *n);  // (sim/events.h: reads only)
   sim.QueueDestroy(u);
   return n;
 }

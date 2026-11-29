@@ -1,5 +1,6 @@
 #include "core/fpenv.h"
 #include "sim/entity_grid.h"
+#include "sim/events.h"
 #include "sim/prop_motor.h"
 #include "sim/landnav.h"
 #include "sim/sim.h"
@@ -239,7 +240,11 @@ int l_ArmyIsOutOfGame(lua_State* L) {
 }
 
 int l_SetArmyOutOfGame(lua_State* L) {
-  if (Army* a = S(L)->GetArmy(L, 1)) a->outOfGame = true;
+  Sim& sim = *S(L);
+  if (Army* a = sim.GetArmy(L, 1)) {
+    if (sim.events && !a->outOfGame) sim.events->ArmyOut(*a);  // (sim/events.h: reads only)
+    a->outOfGame = true;
+  }
   return 0;
 }
 
@@ -2041,6 +2046,7 @@ void Sim::ProcessDestroyQueue() {
       Unit* u = static_cast<Unit*>(e);
       if (u->occupiesGround) GroundFreeRect(*this, u);
       if (!u->dead) {
+        if (events) events->UnitLost(*u, nullptr, false);  // (sim/events.h: reads only; a given unit's old body: none)
         AdjacencyLost(*this, L, u);
         CallMethod(L, u, "SetDead", 0);
         u->dead = true;
