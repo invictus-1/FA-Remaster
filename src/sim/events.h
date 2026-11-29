@@ -72,7 +72,9 @@ class GameEvents {
   // listed at tick 0) or right after.
   void Attach(Sim& sim);
   // After Start and after every beat, on the sim's thread: the events noted since the last call, sorted, written
-  // at the sim's tick now. beatMs: how long the beat took (0: not known; a long_beat at kLongBeatMs or more).
+  // at the sim's tick now. beatMs: how long the beat took as the host measured it, a long_beat at kLongBeatMs or
+  // more; 0 when there is no beat to time or the host did not time it (the call right after Start, a paused beat;
+  // moho64 times its beats only when the list is written): then no long_beat, whatever the beat took.
   void Beat(const Sim& sim, double beatMs);
   // An event of the host's own, written with the next Beat (or End) in the tick it names.
   void Note(uint32_t tick, const char* kind, const std::string& text);

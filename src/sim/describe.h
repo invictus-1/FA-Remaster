@@ -62,8 +62,11 @@ enum class DescribeEnum {
 };
 const char* Name(DescribeEnum which, int value);
 // A task's state by name, for the task kinds whose Tick names its states (mobile build, factory build, upgrade,
-// repair, reclaim, capture, guard, attack); "?" for the others (the number is the fact).
-const char* TaskStateName(int commandType, int state);
+// repair, reclaim, capture, guard, attack; and transport.cpp's tasks by their kind, transportKind =
+// TaskDataDescription::transportKind, 0 for any other task); "?" for the others (the number is the fact). A patrol
+// has no states (TickPatrol never sets one: always 0); a refuel (kind 6) has two sets, at a platform and at a
+// carrier, which the description does not tell apart: its number only.
+const char* TaskStateName(int commandType, int state, int transportKind = 0);
 
 struct CommandDescription {
   uint32_t id = 0;          // the command's id (stream or engine id)
@@ -101,7 +104,7 @@ struct TaskDescription {
   int depth = 0;           // 0: the head command's task; 1: a child it pushed; ...
   int type = 0;            // DescribeEnum::CommandType of the task
   std::string order;       // "MobileBuild", "FactoryBuild", "Upgrade", "Repair", ... ("" none)
-  int state = 0;           // TaskStateName(type, state)
+  int state = 0;           // TaskStateName(type, state, data.transportKind)
   std::string blueprint;   // what it builds ("" none)
   uint32_t target = kNoId; // the unit it works on (its focus)
   uint32_t goal = kNoId;   // the command's target (repair, guard, wreck to rebuild)

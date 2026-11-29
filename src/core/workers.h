@@ -123,6 +123,7 @@ class WorkerPool {
     void* ctx = nullptr;
     size_t count = 0, grain = 1, chunks = 0;
     const char* stage = nullptr;  // (a worker's place for a crash's lines while it runs the job: core/crash.h)
+    int channel = 0;  // the calling thread's log channel (core/log.h LogTallyChannel): the workers' for the job
 #if defined(TRACY_ENABLE)
     const ___tracy_source_location_data* chunkZone = nullptr;  // (the profiler build: each chunk's zone)
 #endif

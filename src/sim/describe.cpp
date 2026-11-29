@@ -416,7 +416,47 @@ const char* Name(DescribeEnum which, int v) {
 
 // The states each task's Tick names (build.cpp TickMobileBuild, TickFactoryBuild, TickUpgrade, TickRepair,
 // TickReclaim, the capture task; TickGuard; combat.cpp AttackStep).
-const char* TaskStateName(int type, int state) {
+const char* TaskStateName(int type, int state, int transportKind) {
+  // transport.cpp's tasks, by kind (one order makes different tasks on the transport and on its cargo: a
+  // TransportLoadUnits is a load on the one and a call on the other), in the words of their TaskTick's comments
+  // (TickLoad, TickCall, TickUnload, TickFerry, TickWaitFerry, TickCarrierLand, TickCarrierRetrieve,
+  // TickCarrierLaunch, TickPod, TickCallTeleport, TickCallStaging). The refuel (6) is left out: TickRefuel's and
+  // TickRefuelCarrier's states differ and the description does not say which one runs.
+  static constexpr const char* load[] = {"holding pattern", "to the pickup point", "the move to the pickup point",
+                                         "waiting for the units", "holding the loaded units"};
+  static constexpr const char* call[] = {"waiting for the load", "to the pickup cell", "the walk",
+                                         "beaming up"};
+  static constexpr const char* unload[] = {"starting", nullptr, "the landing move", "the detach"};
+  static constexpr const char* ferry[] = {"landing at the beacon", "outbound", "dropping at the last point",
+                                          "back", "home"};
+  static constexpr const char* waitFerry[] = {"walking beside the beacon", "the walk ended", "waiting for the ferry",
+                                              "carried"};
+  static constexpr const char* carrierLand[] = {"reserving a bone", "the approach move",
+                                                "waiting for a surfaced carrier", "the final landing move", "stored"};
+  static constexpr const char* carrierRetrieve[] = {"stopping (or surfacing)", "surfacing",
+                                                    "waiting until every aircraft has landed"};
+  static constexpr const char* carrierLaunch[] = {"stopping", "the Guard of the point", "launching", "done"};
+  static constexpr const char* pod[] = {"starting", "a spot on the owner", "flying to the spot", "dock", "docked"};
+  static constexpr const char* callTeleport[] = {"waiting for the load", "walking to a free spot",
+                                                 "walking under the attach point", "waiting for the beacon",
+                                                 "teleported"};
+  static constexpr const char* callStaging[] = {"waiting for the load", "waiting for a bone", "landing on the bone",
+                                                "attach", "holding by the platform"};
+  switch (transportKind) {
+    case 0: break;
+    case 1: return Pick(load, Count(load), state);
+    case 2: return Pick(call, Count(call), state);
+    case 3: return Pick(unload, Count(unload), state);
+    case 4: return Pick(ferry, Count(ferry), state);
+    case 5: return Pick(waitFerry, Count(waitFerry), state);
+    case 7: return Pick(carrierLand, Count(carrierLand), state);
+    case 8: return Pick(carrierRetrieve, Count(carrierRetrieve), state);
+    case 9: return Pick(carrierLaunch, Count(carrierLaunch), state);
+    case 10: return Pick(pod, Count(pod), state);
+    case 11: return Pick(callTeleport, Count(callTeleport), state);
+    case 12: return Pick(callStaging, Count(callStaging), state);
+    default: return "?";
+  }
   static constexpr const char* mobile[] = {"to the site", "at the site", "facing", "starting the structure",
                                            "building", "done"};
   static constexpr const char* factory[] = {"starting", "building", "finishing", "rolling off", "done"};
@@ -601,7 +641,7 @@ std::string DescribeUnitText(const UnitDescription& d) {
   t.F("\n");
   for (const TaskDescription& k : d.tasks) {
     t.F("    %*s%s '%s' state %d (%s)", k.depth * 2, "", Name(DescribeEnum::CommandType, k.type), k.order.c_str(),
-        k.state, TaskStateName(k.type, k.state));
+        k.state, TaskStateName(k.type, k.state, k.data.data == 4 ? k.data.transportKind : 0));
     if (!k.blueprint.empty()) t.F(" bp %s", k.blueprint.c_str());
     if (k.target != kNoId) t.F(" on %s", Hex(k.target).c_str());
     if (k.goal != kNoId) t.F(" goal %s", Hex(k.goal).c_str());

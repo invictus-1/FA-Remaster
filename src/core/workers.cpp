@@ -230,6 +230,12 @@ void WorkerPool::RunChunks(int worker, bool timed) {
     explicit Place(const char* s) { g_crashPlace.stage = s; }
     ~Place() { g_crashPlace.stage = prev; }
   } place(job_.stage);
+  struct Channel {  // the job's log channel is this thread's while it runs chunks (core/log.h: another sim's warnings
+                    // stay out of the game's count on the workers too)
+    int prev = LogTallyChannelNow();
+    explicit Channel(int c) { LogTallyChannel(c); }
+    ~Channel() { LogTallyChannel(prev); }
+  } channel(job_.channel);
   WorkerStats& st = stats_[static_cast<size_t>(worker)];
   for (;;) {
     const size_t c = nextChunk_.fetch_add(1, std::memory_order_relaxed);
@@ -317,6 +323,7 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
     for (WorkerStats& s : stats_) s = WorkerStats{};
   job_ = Job{fn, ctx, count, grain, (count + grain - 1) / grain};
   job_.stage = stage;
+  job_.channel = LogTallyChannelNow();
 #if defined(TRACY_ENABLE)
   job_.chunkZone = chunkZone;
 #endif

@@ -19,16 +19,26 @@ bool LogOpenFile(const std::string& path);
 std::string LogOpenDefault(const std::string& folder, const std::string& program, int keep = 10);
 void LogSetEcho(bool echoToStdout);
 // MOHO64_WARNINGS=<file> (the gate's script-error check, engine-ref\gate.ps1): from this call on every warning and
-// error message is counted, and at the program's end the file gets "total N" and one "count<TAB>message" line per
-// distinct message, sorted: the message's first line, cut at 200 characters, with every word of 6 or more hex
-// digits (a digit among them) as '#' (addresses and large numbers differ run to run). Counting only: the log is
-// the same with it as without.
+// error message of the game (channel 0, below) is counted, and at the program's end the file gets "total N" and
+// one "count<TAB>message" line per distinct message, sorted: the message's first line, cut at 200 characters, with
+// every word of 6 or more hex digits (a digit among them) as '#' (addresses and large numbers differ run to run).
+// Counting only: the log is the same with it as without.
 void LogTallyToFile(const std::string& path);
 // The same count kept in memory for a report (the debugger: a game's script errors and warnings by kind, with the
 // game tick each kind first and last came at). LogTallyKeep starts the counting (no file; nothing if it runs
 // already); LogTallyClear empties it and forgets the tick (a new game in the same process); LogTallyEntries is what is counted so far,
 // by message. The tick is the one the simulation last said with LogSetGameTick (Sim::Tick does, at each beat's
-// start; -1: no game yet). Counting only: the log is the same with it as without.
+// start and again at its end with the tick the game has then, so that what happens between two beats, an order
+// applied there, carries the coming beat's tick; -1: no game yet). Counting only: the log is the same with it as
+// without.
+// The count is the game's: channel 0. A host that runs another simulation beside the game (a replay scan, a menu
+// battle) wraps that work in LogTallyChannel(1) ... LogTallyChannel(0): a thread whose channel is not 0 adds
+// nothing to the count and does not change the game tick (its LogSetGameTick does nothing), while its log lines are
+// written as before. The channel is the thread's own (thread_local, 0 at a thread's start). A sim's worker pool
+// (core/workers.h) carries the channel of the thread that starts a job into the workers for that job, so a host
+// sets it on the thread that runs the other sim's beats only; any other thread such a sim uses, the host sets
+// itself. LogTallyKeep, LogTallyClear, LogTallyEntries and MOHO64_WARNINGS' file are about channel 0 only, from
+// whatever thread they are called.
 struct LogTallyEntry {
   std::string message;  // (as in MOHO64_WARNINGS' file: the first line, cut, addresses and large numbers as '#')
   int count = 0;
@@ -39,12 +49,15 @@ void LogTallyKeep();
 void LogTallyClear();
 std::vector<LogTallyEntry> LogTallyEntries();
 void LogSetGameTick(int tick);
+void LogTallyChannel(int channel);  // this thread's channel from now on (0: the game)
+int LogTallyChannelNow();           // this thread's channel
 // A tripwire at a declared gap: something the engine knowingly does not carry out yet has just happened in a game (an
 // order with no task behind it, a script calling an engine function that is a stub). Log only: nothing of the game
 // changes. The message is written as a warning the first time it comes in this process (a gap an AI reaches every
-// beat would fill the log), and EVERY case is counted for MOHO64_WARNINGS (`times` cases at once, for a count taken
-// elsewhere), so the gate's warning check sees a gap that a change newly reaches, or reaches more often. Keep what
-// differs from case to case (ticks, unit ids) out of the message: the same kind of case must give the same text.
+// beat would fill the log), and EVERY case of the game's (channel 0) is counted for MOHO64_WARNINGS (`times` cases
+// at once, for a count taken elsewhere), so the gate's warning check sees a gap that a change newly reaches, or
+// reaches more often. Keep what differs from case to case (ticks, unit ids) out of the message: the same kind of
+// case must give the same text.
 void LogTripwire(std::string_view message, int times = 1);
 void LogWrite(LogLevel level, std::string_view message);
 void Logf(LogLevel level, const char* fmt, ...)

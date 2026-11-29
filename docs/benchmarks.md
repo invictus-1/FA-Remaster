@@ -865,3 +865,52 @@ by the cap; whether the original's is, is not read.
 | B6 | 2,000 ships | a water map; ships, submarines and torpedo users in the mix; the naval path and torpedo costs |
 | B7 | a late game (30+ minutes, 1,500+ units) loaded from a save and run 3,000 ticks | **save / load** (not built; it comes after the known gaps and the classic AIs). Until then: B1's ticks 18,001-21,000 (1,840-1,930 units, 28.0 ms per tick), or MP1's last 3,000 ticks (2,050-2,090 units, 8-10 ms per tick). A cheap `MOHO64_PROFILE_FROM=<tick>` would cut such a window out of a long run without its start |
 | B8 | order latency: select 50, 100, 500 or 2,000 units, give a move, measure ticks and ms until every unit has a path and moves | the units spawned; the move given as one order to N units through the command stream (the group form above); a log, for one command, of the first beat each of its units has a path and the first beat it moves, in beats and in wall ms from the beat the order was applied; the sizes in a script. The selection and the click are the interface's part (`docs/ui-benchmarks.md` scenario S stands in) |
+
+## The month's speed work, before and after, and the packaged build (2026-11-29, main 661e6a45 against 234213be and 21f91a54)
+
+The table that closes November's speed work. Four engines, each built from its own worktree by
+`tools/build_zig.py --jobs 16`: A = 234213be (batch 193, before the week of exactness fixes), B = 21f91a54 (batch 216,
+after the fixes, before the speed work), C = main 661e6a45 (batch 222), all three plain, and D = main 661e6a45 with
+`--lto --pgo-use moho64_795ad9e5.profdata` (docs/engine-pgo.md; the profile is older than the sources, as a release's
+would be). The simulation alone (headless moho64), one thread, the four at the same moment on logical CPUs 2, 6, 10
+and 14 (one physical core each of the big-cache half), the places and the launch order rotated every round, five
+rounds. The whole beat: the pro replays' run-time line over all 10,800 beats in the original's order; the M28 duel
+(seed 1001, parallel order) from `MOHO64_PROFILE=1`'s lines of beats 4,001-7,000 (it writes every 1000 beats).
+
+ON A QUIET MACHINE: 2026-11-29, 06:48-07:03 (PC clock), Chris away, no game, viewer, interface program, Blender work,
+bake or build of any chat; two idle helper processes. The CPU load before each set was 2 to 16 % (CPUs 0-15: 1 to 5 %).
+The control, C four times at once on the same places, three rounds of 6v6_2: 2.1, 2.3 and 1.5 % between the slowest
+and the fastest.
+
+Whole beat against A, the mean of the rounds (the wall time of the whole run in brackets):
+
+| workload | B (the fixes) | C (main) | D (main, packaged) | C against B (the speed work) | D against C |
+|---|---|---|---|---|---|
+| 6v6_2 | +5.7 % (+4.9) | +0.6 % (+0.1) | **-12.2 %** (-12.3) | -4.8 % | -12.7 % |
+| setons_2 | +5.1 % (+5.0) | -1.5 % (-1.5) | **-14.1 %** (-13.7) | -5.9 % | -12.8 % |
+| 4v4_3 (the profile never saw it) | +7.7 % (+7.2) | +1.4 % (+1.4) | **-10.0 %** (-9.6) | -5.8 % | -11.3 % |
+| the M28 duel, beats 4,001-7,000 | +9.1 % (+0.9) | +4.3 % (-0.2) | **-5.8 %** (-9.8) | -4.5 % | -9.6 % |
+
+(B was slower than A in 19 of 20 rounds, C faster than B in 19 of 20, D faster than A and than C in all 20.)
+
+What it says:
+
+- **Last week's exactness fixes cost 6.2 % of the beat on the pro replays (5.1 to 7.7 %); the speed work gave 5.5 %
+  back (4.8 to 5.9 %), so main's plain build is where batch 193 was (+0.2 %, inside the control's spread). The packaged
+  build is 12.1 % faster than before the fixes (10.0 to 14.1 %)**, 10.0 % on the replay the profile never saw. Against
+  main's plain build it is 11 to 13 % faster, as docs/engine-pgo.md found.
+- In the AI duel the fixes read +9.1 % and main +4.3 %, but there A and B do not play the same game (the fixes change
+  what happens), so that row mixes the engine's cost with another game. The wall time there is mostly the 12 to 15 s
+  of start-up, which the beat leaves out.
+- A busy evening's sets the day before (2026-11-28, 20:11-21:21; Blender and desktop programs beside, three builds at
+  once on CPUs 4, 8 and 12; `_scratch/engine/tidy1/bench/tables.md`) gave the packaged build's gain alike (D against
+  A -7.9 to -13.8 % on the replays, -6.6 % on the duel, -11.0 % on four M28 AIs at beats 12,001-15,000; at 8 threads
+  -5.4 % on the duel and -9.6 % on the four AIs), but did NOT resolve the few-percent differences of A, B and C. Its
+  control spread 4 to 6.4 %, most of it a fixed place effect (CPU 4 about 6.5 % slower than CPU 12; at 8 threads CPUs
+  0-7 slower than 8-15), and its 6v6_2 fixes figure read +2.1 % where this quiet morning reads +5.7 % (and mc5's of
+  11-27 +6.6 %). The quiet figures are the ones to use.
+- Identity: D's 6v6_2 fingerprint file (10,800 beats, the Lua field included) is byte-identical to C's. A and B were
+  not compared: they are older engines whose results differ by design.
+
+Raw tables and every round: `_scratch/engine/tidy1/bench/tables.md` (scripts `quiet.sh`, `timing.sh`,
+`tools/table.py`, `tools/places.py` beside it).

@@ -3350,7 +3350,7 @@ static void CrashTestHook(lua_State* L, lua_Debug*) {
 
 void Sim::Tick() {
   // (for the log's count of warnings by kind: the game tick a kind first and last came at, core/log.h; with two sims
-  // in one process the later beat's tick: a report is of one game)
+  // in one process the later beat's tick: a report is of one game, and a host's other sim says none, LogTallyChannel)
   LogSetGameTick(static_cast<int>(tick_));
   // The beat in the sim's floating-point state (core/fpenv.h), whatever thread the host runs it on. Seen
   // 2026-10-20: a played game run with MXCSR FTZ + DAZ (as a library could leave a thread) differs from beat 6496
@@ -4390,6 +4390,9 @@ void Sim::Tick() {
            tick_, gs.objects, gs.estimate, gs.cycles, gs.lastunits, gs.maxunits, gs.lastatomic, gs.maxatomic,
            gs.lastregray, gs.lastrebacks, gs.maxregray, gs.maxrebacks, gs.verifyfails);
   }
+  // (the log's count again, with the tick the game has now: what comes between this beat and the next, an order the
+  // host applies there, is counted at the coming beat's tick, not at this beat's start's)
+  LogSetGameTick(static_cast<int>(tick_));
 }
 
 void Sim::ProfileTrackOrder(const std::vector<uint32_t>& ids, const std::string& what) {
