@@ -3,9 +3,217 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## Chris, 2026-11-28: the art packs SMALLER and SPLIT, "fapack 2" ("Yes to all three, go ahead")
+
+Built by an Opus helper (the lead re-ran the tests and the proof on the real set, 2026-11-28 18:40) (2026-11-28), for the lead to check. Decided by Chris and not reopened here: (1) the ground's 8k
+tier is its own OPTIONAL pack; (2) the installer offers STANDARD textures beside FULL: a base pack holds the textures
+without their top level, an "hd" pack holds the top levels and the install rebuilds the EXACT original files; (3) no
+LZMA: deflate (zlib; the installer already inflates) with a reversible per-file block filter, identical files once.
+Everything below is what `ui/tools/package.py` writes and reads; a C++ reader can be written from this text alone.
+
+### The zip
+
+A pack is one zip file (PKWARE APPNOTE), every number little-endian.
+- Entries in this order: `pack.json` FIRST (always stored, method 0: a reader of the first part finds what the pack is
+  in its first bytes), the files, `pack-files.json` LAST (deflated when that saves 1 % or more, else stored).
+- Every entry is method 0 (stored) or method 8 (RAW deflate, RFC 1951: no zlib header, no adler32). General purpose
+  flags 0 (0x800 only for a name that is not ASCII; there is none). NO data descriptors (bit 3 never set): the CRC
+  and both sizes are in the local header. Version needed 20, or 45 with a ZIP64 extra.
+- CRC-32 and the two sizes are true for the ENTRY's own bytes: for a filtered entry the CRC is the one of the
+  FILTERED bytes (what inflate gives), not of the file. The file's sha256 in `pack-files.json` is the one of the file.
+- ZIP64: a local header carries the extra 0x0001 (16 bytes: uncompressed size, then compressed size, 8 bytes each;
+  the 32-bit fields 0xFFFFFFFF) only when one of the sizes is 0xFFFFFFFF or more (never today: the largest file is
+  90 MB). A central directory record carries the extra 0x0001 with ONLY the fields that overflow, in this order:
+  uncompressed size, compressed size, local header offset (8 bytes each; the 32-bit fields 0xFFFFFFFF). The offsets
+  pass 4 GiB in every pack larger than that (ground-ultra is 7 GB): a reader MUST read the offset from the extra.
+  When there are 65535 entries or more, or the central directory starts or is 4 GiB or more, the ZIP64 end record
+  (0x06064b50, 56 bytes) and its locator (0x07064b50, 20 bytes) come right after the central directory, before the
+  end record (0x06054b50), whose fields are then 0xFFFF / 0xFFFFFFFF.
+- The time of a file's entry is the file's modification time (DOS format, not before 1980-01-02); of pack.json and
+  pack-files.json the pack's `made`. Names: ASCII, "/" between folders, no "..", no drive or ":", no leading "/".
+- Format 1 packs (stored, written by Python's zipfile) are still read: same layout, no filters, no copies, all stored
+  (or `--deflate`: zipfile's own deflate).
+
+### pack.json (format 2)
+
+`format` `"fapack 2"` (a reader takes "fapack 1" and "fapack 2", refuses any other); `name` (letters, digits, `.`,
+`_`, `-`, space, 1-80, not beginning or ending with space or dot: the record is `packs/<name>.json`); `kind` (`maps`,
+`units`, `units-faf`, `units-mods`) and `root` (the same word: every path of the pack begins `<root>/`); `made` (the
+PC's local time, `"2026-11-28 18:00 -0700"`; `--made` sets it, and the same input with the same `--made` gives the same
+pack bytes); `commit`, `commit_date`; `file_count` (files listed, copies included); `bytes` (what this pack installs:
+for a base pack with an hd pack the REDUCED sizes); `compression` `"deflate"`, `deflate_level` 6, `filters`
+`["t16", "t8", "bc7m"]`; `group`: `""`, `"hd"` or `"ultra"`; `requires`: names of packs this one needs installed first
+(`[]`; ground-ultra `["shared"]`; an hd pack its base). A base pack with an hd pack adds `textures` `"standard"`,
+`hd_pack` (the hd pack's name) and `full_bytes` (the selection's original sizes). An hd pack adds `base` (its base's
+name) and `textures` `"full"`. As before by kind: `units`, `shared` (the unit and shared folders), `faction` (with
+`--faction`), `checked`, `maps`, `left_out`, `mods`, and `files` / `except_files` (the patterns, when given).
+
+### pack-files.json
+
+`{"name": <pack name>, "files": [ ... ]}` in the pack's order. Each file:
+- `path`, `bytes`, `sha256`: the file AS THIS PACK INSTALLS IT on the player's disk (a reduced file: the reduced one).
+- `filter`, `filter_header` (only on a filtered entry): `"t16"`, `"t8"` or `"bc7m"`, and the DDS header's length,
+  128 or 148; the first `filter_header` bytes of the entry are the file's first bytes as they are, the rest goes through
+  the filter's inverse. A reader refuses another name, a header length other than 128 / 148, or one longer than the
+  file.
+- `copy_of` (only on a copy): the path of another file of THIS pack with the same `bytes` and `sha256` that has an
+  entry of its own (not itself a copy). A copy has NO zip entry; it is written by copying that file after it is
+  written. A reader refuses a `copy_of` that names no such file (missing, outside the pack, a copy, itself) or one
+  whose size or sha256 differs.
+- `reduced` (base pack, a file of the positive list): `{"full_bytes", "full_sha256", "hd_pack"}`: the original file's
+  size and sha256, and the hd pack that completes it.
+- An hd pack's files: `path` = `<the file's path>.fatop` (an entry, never a file on disk), `bytes` / `sha256` of the
+  BLOB, `top_of` (the file's path), `header_bytes` (128 or 148), `full_bytes`, `full_sha256` (the original),
+  `reduced_bytes`, `reduced_sha256` (the base's reduced file); `filter` / `filter_header` / `copy_of` as above.
+A file's bytes are: inflate the entry (method 8) or take it (method 0); check the CRC; if `filter`, keep the first
+`filter_header` bytes and unfilter the rest; check `bytes` and `sha256`.
+
+### The filters, byte by byte
+
+D = the entry's bytes after the header (`filter_header` bytes), L = its length; the block size S is 16 for `t16` and
+`bc7m`, 8 for `t8`; n = floor(L / S); W = the first n*S bytes, the TAIL = the last L - n*S bytes (0 to S-1 bytes), which
+every filter leaves as it is AT THE END. Block k (0 <= k < n) is W[S*k .. S*k+S-1].
+- `t16` / `t8`, filtered F = for i = 0 .. S-1: for k = 0 .. n-1: W[S*k + i]; then the tail. Inverse: W[S*k + i] =
+  F[i*n + k].
+- `bc7m` (BC7, S = 16): the mode of block k is the position of the LOWEST set bit of its byte 0 (W[16k] & -W[16k]:
+  bit 0 = mode 0 ... bit 7 = mode 7), and "8" when W[16k] is 0 (no valid mode). Filtered F = first B0 = W[16k] for
+  k = 0 .. n-1 (n bytes); then for m = 0, 1, ..., 7, 8 in that order, with K_m = the blocks of mode m in ascending k
+  and c = their count (a group with c = 0 takes no bytes): for j = 1 .. 15: for each k of K_m in order: W[16k + j]
+  (15*c bytes); then the tail. So F has n + 15n = 16n bytes before the tail. Inverse: read B0 (n bytes), find each
+  block's mode and the counts c_m, walk the groups in the order m = 0 .. 8: group m is 15*c_m bytes, and byte j (1 ..
+  15) of the r-th block of mode m (r from 0, in ascending k) is G_m[(j - 1)*c_m + r].
+Which filter a file gets is the PACKER's choice (BC1 / BC4: t8; BC2, BC3, BC5, BC6H: t16; BC7: t16 or bc7m): the packer
+deflates the file plain and through each fitting filter and keeps the smallest, and stores it (no filter) when deflate
+saves less than 1 %. The reader only follows `filter`. Measured on 357 MB of real files (`bench_level_out.txt`):
+level 9 saves 0.63 % against level 6 for 2.2 times the time, so level 6.
+
+### The positive list, the reduced file, the blob, the rebuild
+
+On the positive list (the renderer's rule, never "every DDS"): a block-compressed DDS, 2D, not a cube map, not an
+array or a volume, its header and levels exactly the file, a FULL level chain (levels = bit length of the larger
+side), the larger side 2048 or more; and by name: a unit's `textures/<ID>_(lab|lab_damage|wreck_lab)_(albedo|normal|
+spec|ao|masks).dds`, the ground's material maps `_terrain/.../env/remaster/<dir>/<name>_(albedo|normal|arh)_4k.dds`, and
+the ground's `masks/<name>_snow_thin_cover.dds` (an exception: `render/textures.cpp` TextureCache::Layers lays it into
+the set of the wet and snow normals, which takes a BC4 only at the normals' size, so it halves with them; FOR THE
+RENDERER TO CONFIRM). Left whole: the map's own files, the 8k tier (ground-ultra, never split), the ground's other
+masks, cover cards and models, everything of `_effects` (particles, decals, volumes, ramps), anything of 256 or less,
+uncompressed, cube maps, truncated chains. `pack --split-top` prints the list and what stays whole by reason, with bytes.
+
+Original O = H + L0 + L1 + ... + Ln-1 (H the header, h = 128 or 148 bytes; Lk the levels, L0 the largest).
+- REDUCED R = H' + L1 + ... + Ln-1, where H' is H with: height (offset 12) = max(1, height / 2), width (offset 16) =
+  max(1, width / 2), mipMapCount (offset 28) = n - 1, pitchOrLinearSize (offset 20) = the size of L1 when the flags
+  (offset 8) hold DDSD_LINEARSIZE (0x80000), else one row of blocks of the new width when they hold DDSD_PITCH (0x8),
+  else unchanged; every other byte (the DX10 extension at 128..147 too) unchanged. R is a valid DDS the game loads as
+  it is.
+- BLOB B = H + L0 = O[0 .. h + |L0| - 1].
+- REBUILD O = B + R[h ..] (the reduced file without its own header). Byte-exact; its sha256 is checked against
+  `full_sha256` before it replaces anything.
+
+### Installing (unpack and fetch: the reference)
+
+1. Every check that needs no file's bytes, before anything is written: pack.json; every path below `<root>/` and inside
+   the install folder; no path twice, also not by case; the zip's entries exactly the listed files that are not copies,
+   each of the listed size; the fields above.
+2. A base or whole pack: each file is written to `<file>.fapart` (inflated, CRC, unfiltered, size and sha256 checked),
+   then each copy copied from its file's `.fapart`. ANY failure removes this run's `.fapart` files and the folders it
+   made: nothing installed. (fapack 1's reference read every file twice, first to check and then to write; now it is
+   one pass into the `.fapart` files, the same end state on failure.) Then all are renamed into place, and LAST the
+   record `packs/<name>.json`: pack.json's fields, `installed`, `pack_sha256` (fetch), `files` (`path`, `bytes`,
+   `sha256`; a reduced file also `"state": "standard"` and its `reduced`) and `"textures": "standard"` when the pack
+   has reduced files.
+3. An hd pack (group "hd"): REFUSED unless `packs/<base>.json` is there and names it as its `hd_pack`, and every
+   `top_of` is a reduced file of that record with the same `full_bytes` / `full_sha256`, and `full_bytes = bytes +
+   reduced_bytes - header_bytes`. Per file: the blob decoded and checked; the installed file is already the original
+   (size and sha256: left as it is, "already full"), or it is the base's reduced file (its sha256 checked while it is
+   read) and `<file>.fapart` = blob + its bytes after the header, checked against `full_sha256`; anything else is
+   refused. All rebuilt, then renamed over the reduced files; then the base's record names each file's full size and
+   sha256 with `"state": "full"`, says `"textures": "full"` and `"hd_installed": <hd name>`; the hd pack's own record
+   has `"files": []`, `rebuilt` (path, full bytes, full sha256) and `already_full`. Both in one run (`unpack --pack
+   <base> <hd>`, or fetch of the hd pack, which installs its base first) gives the originals. Removing the hd pack
+   again is not built (not needed). A base installed again over a full install makes its files standard again;
+   `verify` then names the hd record as stale, and fetch no longer calls the hd pack "up to date".
+4. `verify --folder`: missing / changed / not listed as before (without a manifest.json it checks the records alone),
+   plus per base pack "textures standard|full (n standard, m full)", and a disagreement (the record's word not its
+   files', textures full without the hd record, an hd record whose base is not full by it) is a failure.
+
+### The set (`package.py packset --units visuals/work --units-faf visuals/work_mods/faf_base --maps visuals/maps --out ..`)
+
+Fixed names: `maps-setons_r` (the map SETONS_R whole, compressed); `shared` + `shared-hd` (`_effects` and `_terrain`
+without the files `*8k*.dds`); `ground-ultra` (`_terrain`'s `*8k*.dds` only, group "ultra", requires shared, never
+split); `units-uef` + `units-uef-hd`, `units-cybran` + `units-cybran-hd`, and `units-aeon`, `units-seraphim`,
+`units-other` (each with `-hd`) only when they hold a unit; `units-faf` + `units-faf-hd` (FAF's units: kind units-faf).
+The faction of a unit (`--faction`) is its id's SECOND letter (E uef, R cybran, A aeon, S seraphim) when the first is
+U, X, D, Z or S (the game, Forged Alliance, FAF's additions and support factories, FAF-only units such as SRL0310);
+any other id is "other"; the shared folders `_*` belong to none. A unit whose unit.json names another faction is
+warned about. Today: uef 105 units (UE* 84, XE* 13, DE* 2, ZE* 6), cybran 109 (UR* 82, XR* 16, DR* 4, ZR* 6, SRL0310);
+no aeon, seraphim or other unit ships today. Selection by `--only` / `--except` (folders) and `--files` /
+`--except-files` (fnmatch, case ignored, against the path inside the unit's `export/moho64` or the map's folder and
+against the file name) only narrows what the rules let through: the private faction, other people's mod units, HOLD
+and `*.bak*` stay out.
+
+### The list (packs.json, "fapack-list 1"): two new optional fields
+
+Each pack also has `group` (`""`, `"hd"`, `"ultra"`: from its pack.json, or `publish --group name=hd|ultra`) and `base`
+(an hd pack's base, `""` otherwise), after `optional`. `requires` now also holds the pack.json's own `requires` (an hd
+pack its base; ground-ultra shared). An hd or ultra pack is `optional: true`, so the installer shows ONE switch "Full
+textures" (every pack of group hd) and one "Ultra ground" (group ultra); the default install is every pack not
+optional. An hd pack's `installed_bytes` is the sum of the originals it writes (each written whole beside its reduced
+file before the renames: the space its install needs). `check_list` refuses a group it does not know, an hd pack
+without a base, and a base that is not among the pack's `requires`. A reader that does not know the fields ignores
+them (the list's format stays "fapack-list 1").
+
+### Measured (2026-11-28, the real art, CPUs 16-31, beside other chats' work: the PC at 80-100 % on every CPU)
+
+`packset` with 8 workers, `--made` 2026-11-28 17:59; MB = 10^6 bytes; "originals" = the selection's files as they lie in
+`visuals\`, "installs" = what the pack writes (a base pack: the reduced files), "pack" = the .fapack file. The time of a
+base pack is the time of the pair (one pass makes both).
+
+| pack | group | files | originals MB | installs MB | pack MB | pack / installs | s (pair) | MB/s of originals |
+|---|---|---|---|---|---|---|---|---|
+| maps-setons_r | | 1334 | 1207.3 | 1207.3 | 656.1 | 54.3 % | 31.0 | 39 |
+| shared | | 954 | 3025.7 | 1155.0 | 698.6 | 60.5 % | 103.8 | 29 |
+| shared-hd | hd | 112 | 1870.7 | 1870.7 | 1411.5 | 75.5 % | (with shared) | |
+| ground-ultra | ultra | 105 | 9395.3 | 9395.3 | 6879.3 | 73.2 % | 325.9 | 29 |
+| units-uef | | 2218 | 6653.2 | 2572.2 | 1597.5 | 62.1 % | 293.6 | 23 |
+| units-uef-hd | hd | 675 | 4081.2 | 4081.2 | 2368.1 | 58.0 % | (with base) | |
+| units-cybran | | 2192 | 5290.5 | 2375.4 | 1460.7 | 61.5 % | 213.9 | 25 |
+| units-cybran-hd | hd | 595 | 2915.1 | 2915.1 | 1553.2 | 53.3 % | (with base) | |
+| units-faf | | 149 | 831.6 | 256.9 | 163.6 | 63.7 % | 23.2 | 36 |
+| units-faf-hd | hd | 71 | 574.6 | 574.6 | 343.5 | 59.8 % | (with base) | |
+
+| what the player downloads | this set | without units-faf (the study's scope) | the study (2026-11-28) |
+|---|---|---|---|
+| default install: maps + shared + the unit packs, STANDARD textures | 4.58 GB (installs 7.57 GB) | 4.41 GB | 5.7 (but with the 8k tier's lower levels in it) |
+| + the hd packs: FULL textures | 10.25 GB (installs 17.01 GB) | 9.75 GB | about 9.4 |
+| + ground-ultra: everything | 17.13 GB (installs 26.40 GB) | 16.63 GB | 16.4 (+-0.3, zlib 9) |
+
+The whole set in 994 s (about 25 MB/s of originals with every CPU of the PC busy with the other chats' work; the
+packing tries up to three deflates per BC7 file). Today's stored set was 25.66 GB. Identical files: 180 copies
+(653 MB). The positive list: 1453 files, 12.59 GB, of it 9.44 GB of top levels into the hd packs (shared 112 files,
+units-uef 675, units-cybran 595, units-faf 71); left whole by reason: not a texture 2662 files 1.43 GB, smaller than
+2048 1321 files 1.34 GB, effects 58 files 316 MB, the ground's masks / cover cards / models 12 files 101 MB, no full
+level chain 5 files 24 MB (among them the effects' two volumes, one level each), uncompressed 2 files; the map whole (1334 files); the
+8k tier whole in ground-ultra (105 files).
+PROOF (`_scratch\ui\packs_2026-11-28\proof.py`, `proof_output.txt`): every entry of the ten packs decoded in memory with
+the standard-library decode, one file at a time per worker: 6952 checks (6772 decoded, 180 copies), 25.63 GB decoded,
+0 mismatches; every pack's listing = today's selection (0 differences); the 1453 hd tops: blob = the original's header +
+level 0 and blob + the base pack's decoded reduced file = the original (sha256), 0 wrong. 93 MB/s on 8 workers.
+THE INSTALL on disk (`install_output.txt`), `unpack` on one thread with the standard library: units-faf 256.9 MB in 2.7 s
+(97 MB/s written, 61 MB/s of pack), `verify` "textures standard (71 standard)"; then units-faf-hd on top 766.2 MB rebuilt
+in 8.4 s (91 MB/s written, 41 MB/s of pack), `verify` "textures full (71 full)"; the 149 files compared with
+`visuals\work_mods\faf_base`: 0 differ. Decode speeds on one thread (`bench_level_out.txt`): inflate alone 150 to
+240 MB/s, t16 / t8 about 146 MB/s, bc7m 27 to 61 MB/s (its inverse walks the runs of equal modes in Python: a C++
+reader does it at memory speed).
+The tests: `ui/tools/test_packs2.py` (`test_output.txt`) and `ui/tools/test_publish_fetch.py` unchanged.
+
+Open, for the owners: the renderer to confirm the list (the thin snow cover especially) and that a reduced unit or
+ground texture loads as it should (no GPU or program was started for this work); `units-faf`'s licence note in
+MODS.json ("check per unit before any release"); no aeon / seraphim / other pack exists today because no such unit
+ships.
+
 ## Chris, 2026-11-28: the art packs from GitHub Releases, THE PUBLISHING SIDE (the list, `publish`, `fetch`, the test server)
 
-Built by an Opus helper (2026-11-28); read and re-run by the lead that day (97 + 9 checks). GitHub takes at most 1000 files a
+Built by an Opus helper (the lead re-ran the tests and the proof on the real set, 2026-11-28 18:40) (2026-11-28); read and re-run by the lead that day (97 + 9 checks). GitHub takes at most 1000 files a
 release, each SMALLER than 2 GiB (2147483648 bytes is already too large), with no limit on the total or the traffic.
 A pack (one `.fapack`, 1 to 12 GB and more) therefore goes out as PARTS plus one LIST, `packs.json`. The installer
 downloads the parts, checks them and reads the pack across them; `package.py fetch` is the reference it copies.
@@ -145,7 +353,7 @@ fetched once more; "up to date" trusts the record (it does not re-check the inst
 
 ## engine, 2026-11-28: the debugger's step A, "proof that a record replays", the ui side (GameFingerprint, batch 219)
 
-Built by an Opus helper of the ui chat on the side worktree (detached at main 737747a4); not landed.
+Built by an Opus helper (the lead re-ran the tests and the proof on the real set, 2026-11-28 18:40) of the ui chat on the side worktree (detached at main 737747a4); not landed.
 - WRITING. Every game that writes its replay (`<prefs folder>/replays/<profile>/LastGame.SCFAReplay`) writes your
   light fingerprint beside it as the replay's whole name + `.gfp`: `LastGame.SCFAReplay.gfp`. `Write(path, Options())`
   (your defaults) when the replay file opens (`OpenRecords`, also at the load's hand-over when the first beats run in
@@ -213,7 +421,7 @@ Off the picture as before; set in `WorldLooks`, in a running game too. In no pre
 
 ## Chris, 2026-11-27 / 28: the installer's second part, THE PACKAGING STEP ("small installer plus art packs")
 
-Built by an Opus helper, read and re-run by the lead (2026-11-28).
+Built by an Opus helper (the lead re-ran the tests and the proof on the real set, 2026-11-28 18:40), read and re-run by the lead (2026-11-28).
 - `ui/build_ui.py --gui`: the program linked for the Windows GUI subsystem (no console window at a player's start;
   PE Subsystem 2). Only the link differs, so it shares a plain or `--lto` build's objects. Started from a shell it
   loses the usage and error lines on stderr and the log's echo; the `--log` file, the default log and the message

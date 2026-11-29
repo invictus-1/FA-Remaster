@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """package.py - the packaging step for FA Remastered's installer (Chris, 2026-11-27: "small installer plus art packs").
 
-Python's standard library only. Six subcommands (publish and fetch at the end):
+Python's standard library (packing may use numpy for one filter when it is importable; unpack, fetch and verify never
+do). Seven subcommands (publish and fetch at the end):
 
     py ui/tools/package.py program --out <stage> [--exe <built exe> | --build] [--shaders <folder>] [--dxc <dll>] [--faf <folder>]
         The folder a player gets before any art: the program under the product's name, Microsoft's shader compiler,
@@ -10,28 +11,46 @@ Python's standard library only. Six subcommands (publish and fetch at the end):
         install.cfg as the installer would (a test stage); without it the installer writes that file.
 
     py ui/tools/package.py pack --kind maps|units|units-faf|units-mods --from <folder> --out <file>.fapack
-                                [--name <text>] [--only <id,id,...>] [--deflate] [--mods-json <MODS.json>]
-        One art pack: one zip file (ZIP64, streamed file by file, so a pack of 30 GB never sits in memory), entries
-        stored (no compression; --deflate compresses, off by default until compression is decided). At its root
-        pack.json (what the pack is) first, the files under the folder the installed program reads them from, and
-        pack-files.json (every file's size and sha256) last.
+                                [--name <text>] [--only <id,...>] [--except <id,...>] [--files <pat,...>]
+                                [--except-files <pat,...>] [--faction uef|cybran|aeon|seraphim|other]
+                                [--format 2|1] [--workers N] [--level 6] [--split-top <hd file>.fapack [--hd-name ..]]
+                                [--group ultra] [--requires-pack <name,...>] [--made <text>] [--mods-json <MODS.json>]
+        One art pack: one zip file (ZIP64). At its root pack.json (what the pack is) first, the files under the folder
+        the installed program reads them from, and pack-files.json (every file's size and sha256) last. Format 2 (the
+        default, "fapack 2"): each entry deflated (zlib level 6) or stored when that saves under 1 %, a block-compressed
+        DDS through a reversible block filter where that is smaller (t16, t8, bc7m), identical files stored once
+        (copy_of), compressed by --workers processes and written by one writer in a fixed order (the same input and
+        --made give the same bytes whatever the count). --split-top writes a second pack: the textures of the positive
+        list go into the base pack REDUCED (half the size, one level fewer: a valid DDS) and their top levels into the
+        hd pack, from which an install rebuilds the exact originals. --format 1 writes the stored form of before
+        (--deflate: zipfile's deflate, no filters). docs/ui-answers.md, "fapack 2", has the format field by field.
 
-    py ui/tools/package.py unpack --pack <file>.fapack --into <installed folder>
-        What the installer does with a pack (a reference and for tests): checks pack.json and every entry's name,
-        extracts the files below the folder, checks each against pack-files.json, and writes
-        <installed folder>/packs/<pack name>.json (the pack.json and the list of its files, for a later uninstall).
+    py ui/tools/package.py packset --units <visuals/work> [--units-faf <visuals/work_mods/faf_base>] [--maps <visuals/maps>]
+                                   --out <folder> [--workers 8] [--made <text>]
+        Today's whole set under fixed names: maps-setons_r, shared + shared-hd, ground-ultra (the ground's 8k tier,
+        optional, group "ultra"), units-<faction> + units-<faction>-hd for each faction that holds a unit, units-faf +
+        units-faf-hd; a table of files, bytes, pack bytes, times; packset.json.
+
+    py ui/tools/package.py unpack --pack <file>.fapack [<file>.fapack ...] --into <installed folder>
+        What the installer does with a pack (a reference and for tests), for each pack in the order given: every check
+        that needs no file's bytes, then each file written to <file>.fapart and checked (size, sha256), then all renamed
+        into place, and <installed folder>/packs/<pack name>.json written last (pack.json, the files and their state).
+        An hd pack goes ON TOP of its installed base (refused without it): each reduced file rebuilt to the original.
 
     py ui/tools/package.py verify --folder <stage or installed folder>
-        Checks the folder against its manifest.json and the packs/*.json of the packs unpacked into it: files missing,
-        files changed (size or sha256) and files no list names.
+        Checks the folder against its manifest.json (if there is one) and the packs/*.json of the packs unpacked into
+        it: files missing, files changed (size or sha256), files no list names, and a base pack's textures "standard"
+        or "full" agreeing with its files and its hd pack's record.
 
     py ui/tools/package.py publish --packs <file>.fapack [...] --out <folder> [--part-bytes N] [--base-url URL]
                                    [--title name=Text ...] [--requires name=other,other ...] [--optional name ...]
+                                   [--group name=hd|ultra ...]
         Fills a folder with what one GitHub release of the art packs holds (at most 1000 files, each under 2 GiB):
         every pack file <file>.fapack cut into parts <file>.fapack.001, .002, ... (named after the FILE, which must be
         letters, digits, '.', '_', '-': pack.json's name may hold spaces) and the list packs.json (format "fapack-list 1":
-        each pack's size, sha256, parts with their sizes, sha256 and addresses). An unchanged pack's parts are not
-        written again; nothing in the folder is deleted. NOTHING is uploaded: the upload is a separate, manual step.
+        each pack's size, sha256, parts with their sizes, sha256 and addresses; its group and base and requires from
+        its pack.json, hd and ultra packs optional). An unchanged pack's parts are not written again; nothing in the
+        folder is deleted. NOTHING is uploaded: the upload is a separate, manual step.
 
     py ui/tools/package.py fetch --list <url or file> --into <installed folder> [--packs name,name | --all]
                                  [--work <folder>] [--keep-parts]
@@ -56,7 +75,7 @@ unit named "mitsurugi", or listed under it in MODS.json); the remasters of other
 "NEVER ships"; tests, object files and debug files.
 """
 import argparse, bisect, datetime, fnmatch, hashlib, http.client, json, os, re, shutil, struct, subprocess, sys, time
-import urllib.parse, zipfile
+import urllib.parse, zipfile, zlib
 
 TOOLS = os.path.abspath(os.path.dirname(__file__))
 UI = os.path.dirname(TOOLS)
@@ -471,18 +490,79 @@ def unit_entries(root_from, arc_root, only, refused_ids, notes):
     return out, ids, shared
 
 
-def cmd_pack(a):
+def name_list(text):
+    return [o.strip() for o in (text or "").split(",") if o.strip()]
+
+
+def inner_path(arc):
+    """A packed file's path inside its unit's export/moho64 folder (units/<ID>/export/moho64/<this>) or its map's
+    folder (maps/<map>/<this>): what --files / --except-files match."""
+    parts = arc.split("/")
+    if len(parts) > 4 and parts[2:4] == ["export", "moho64"]:
+        return "/".join(parts[4:])
+    return "/".join(parts[2:])
+
+
+def files_match(arc, patterns):
+    """Whether a packed file matches one of the patterns (fnmatch, case ignored): against its path inside the unit's
+    or map's folder, and against its file name alone."""
+    rel = inner_path(arc).lower()
+    base = rel.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatchcase(rel, p.lower()) or fnmatch.fnmatchcase(base, p.lower()) for p in patterns)
+
+
+# The faction of a unit by its id's letters (the original game's scheme: U = the game, X = Forged Alliance, D and Z =
+# FAF's additions and support factories, S = FAF-only units such as SRL0310; the SECOND letter is the faction). Any
+# other id (other people's mods, which are refused anyway, or a new scheme) is "other".
+FACTION_FIRST = "UXDZS"
+FACTION_LETTER = {"E": "uef", "R": "cybran", "A": "aeon", "S": "seraphim"}
+FACTIONS = ("uef", "cybran", "aeon", "seraphim", "other")
+FACTION_WORDS = {"uef": "uef", "cybran": "cybran", "aeon": "aeon", "seraphim": "seraphim"}
+
+
+def faction_of(unit_id):
+    u = unit_id.upper()
+    if len(u) >= 3 and u[0] in FACTION_FIRST and u[1] in FACTION_LETTER:
+        return FACTION_LETTER[u[1]]
+    return "other"
+
+
+def faction_doubt(folder, faction):
+    """A word on the unit's own notes (unit.json "name") naming another faction than its id's letters, or None."""
+    p = os.path.join(folder, "unit.json")
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            name = str(json.load(f).get("name", "")).lower()
+    except (OSError, ValueError, AttributeError):
+        return None
+    said = [w for w in FACTION_WORDS if re.search(r"\b" + w + r"\b", name)]
+    if said and faction not in said:
+        return f"its unit.json names {', '.join(said)} ({name!r}), its id says {faction}"
+    return None
+
+
+def select_files(a):
+    """What one pack holds, by the kind's rules (nothing refused today slips in: --except, --files, --except-files and
+    --faction only narrow what those rules let through). Returns (kind, arc_root, entries [(source path or bytes,
+    name in the pack)], extra pack.json fields)."""
     kind = a.kind
     src = os.path.abspath(getattr(a, "from"))
     if not os.path.isdir(src):
         fail(f"--from {src}: no such folder")
     if PRIVATE in src.lower().replace("\\", "/"):
         fail(f"--from {src}: the private faction's folder never goes into any package")
-    only = [o.strip() for o in (a.only or "").split(",") if o.strip()]
+    only = name_list(a.only)
     if any(PRIVATE in o.lower() for o in only):
         fail("--only names the private faction: never in any package")
+    excepted = name_list(getattr(a, "except_", None))
+    files_in_ = name_list(getattr(a, "files", None))
+    files_out = name_list(getattr(a, "except_files", None))
+    faction = getattr(a, "faction", None)
+    if faction and kind not in ("units", "units-faf"):
+        fail(f"--faction is for kind units and units-faf (unit ids), not {kind}")
+    if (excepted or files_in_ or files_out) and kind == "units-mods":
+        fail("--except, --files and --except-files are for kinds maps, units and units-faf")
     arc_root = KINDS[kind]
-    commit, date = commit_info()
     notes, extra = [], {}
     entries = []  # (source file, name in the pack)
     if kind == "maps":
@@ -493,6 +573,10 @@ def cmd_pack(a):
             if missing:
                 fail(f"--only names map folders that are not in {src}: {', '.join(missing)}")
             names = [n for n in names if n in only]
+        missing = [e for e in excepted if e not in names and not os.path.isdir(os.path.join(src, e))]
+        if missing:
+            fail(f"--except names map folders that are not in {src}: {', '.join(missing)}")
+        names = [n for n in names if n not in excepted]
         for name in names:
             if PRIVATE in name.lower():
                 fail(f"maps/{name}: the private faction's: never in any package")
@@ -530,6 +614,26 @@ def cmd_pack(a):
                  "the private faction in this folder cannot be told apart")
         refused = mods_json_units(mj)
         entries, ids, shared = unit_entries(src, arc_root, only, refused, notes)
+        # (the narrowing, AFTER the refusals: a folder the rules left out never comes back by these)
+        have = {n.lower() for n in ids + shared}
+        missing = [e for e in excepted if e.lower() not in have and not os.path.isdir(os.path.join(src, e))]
+        if missing:
+            fail(f"--except names what is not in {src}: {', '.join(missing)}")
+        drop = {e.lower() for e in excepted}
+        if faction:
+            if faction not in FACTIONS:
+                fail(f"--faction {faction}: one of {', '.join(FACTIONS)}")
+            for n in ids:
+                if faction_of(n) == faction:
+                    doubt = faction_doubt(os.path.join(src, n), faction)
+                    if doubt:
+                        say(f"WARNING: {n}: {doubt}")
+            drop |= {n.lower() for n in ids if faction_of(n) != faction}
+            drop |= {n.lower() for n in shared}  # (the shared folders belong to no faction)
+            extra["faction"] = faction
+        ids = [n for n in ids if n.lower() not in drop]
+        shared = [n for n in shared if n.lower() not in drop]
+        entries = [e for e in entries if e[1].split("/")[1].lower() not in drop]
         extra["units"] = ids
         extra["shared"] = shared
         # (the check's word without the folder's path: a pack goes to other people's PCs, and a path names this one's user)
@@ -581,19 +685,47 @@ def cmd_pack(a):
             fail("nothing in this units-mods pack may ship")
         extra["mods"] = unit_lists
         extra["checked"] = "only mods whose MODS.json entry has a mod_uid and is not marked NEVER or private"
-        mods_doc = {"made": now_text(), "why": "the mods' remasters of this pack (package.py)", "mods": packed_mods}
+        mods_doc = {"made": a.made or now_text(), "why": "the mods' remasters of this pack (package.py)", "mods": packed_mods}
+        entries.insert(0, (json.dumps(mods_doc, indent=1).encode("utf-8"), f"{arc_root}/MODS.json"))
     else:
         fail(f"unknown kind {kind}")
     for n in notes:
         say(n)
+    if files_in_ or files_out:
+        before = len(entries)
+        entries = [e for e in entries if (not files_in_ or files_match(e[1], files_in_)) and not files_match(e[1], files_out)]
+        say(f"--files {files_in_ or '(all)'} --except-files {files_out or '(none)'}: {len(entries)} of {before} files")
+        extra["files"] = files_in_
+        extra["except_files"] = files_out
     if not entries:
         fail("no files to pack")
+    return kind, arc_root, entries, extra
+
+
+def cmd_pack(a):
+    fmt = a.format
+    if fmt not in (1, 2):
+        fail(f"--format {fmt}: 1 or 2")
+    if fmt == 1 and (a.split_top or a.group or a.requires_pack):
+        fail("--split-top, --group and --requires-pack need --format 2")
+    kind, arc_root, entries, extra = select_files(a)
+    if fmt == 2:
+        make_pack2(a, kind, arc_root, entries, extra)
+    else:
+        write_pack1(a, kind, arc_root, entries, extra)
+
+
+def write_pack1(a, kind, arc_root, entries, extra):
+    """Today's form ("fapack 1"): every entry stored (or --deflate: deflated by zipfile), no filter, no copies."""
+    commit, date = commit_info()
+    inline = [(s, arc) for s, arc in entries if isinstance(s, bytes)]
+    entries = [(s, arc) for s, arc in entries if not isinstance(s, bytes)]
     total = 0
     for p, _ in entries:
         total += os.path.getsize(p)
     name = a.name or os.path.splitext(os.path.basename(a.out))[0]
-    info = {"format": "fapack 1", "name": name, "kind": kind, "root": arc_root, "made": now_text(), "commit": commit,
-            "commit_date": date, "file_count": len(entries) + (1 if kind == "units-mods" else 0), "bytes": total,
+    info = {"format": FORMAT1, "name": name, "kind": kind, "root": arc_root, "made": a.made or now_text(), "commit": commit,
+            "commit_date": date, "file_count": len(entries) + len(inline), "bytes": total,
             "compression": "deflate" if a.deflate else "stored", **extra}
     out = os.path.abspath(a.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -605,10 +737,9 @@ def cmd_pack(a):
     listed = []
     with zipfile.ZipFile(tmp, "w", compression=method, allowZip64=True) as z:
         z.writestr("pack.json", json.dumps(info, indent=1))
-        if kind == "units-mods":
-            text = json.dumps(mods_doc, indent=1).encode("utf-8")
-            z.writestr(f"{arc_root}/MODS.json", text)
-            listed.append({"path": f"{arc_root}/MODS.json", "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest()})
+        for text, arc in inline:
+            z.writestr(arc, text)
+            listed.append({"path": arc, "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest()})
         for path, arc in entries:
             st = os.stat(path)
             zi = zipfile.ZipInfo(arc, date_time=time.localtime(max(st.st_mtime, 315532800 + 86400))[:6])
@@ -636,6 +767,574 @@ def cmd_pack(a):
         f"{dt:.1f} s, {total / 1e6 / max(dt, 1e-3):.0f} MB/s")
 
 
+# ---- fapack 2: deflate, the block filters, identical files once, the standard / hd split -------------------------
+# docs/ui-answers.md (the entry "fapack 2") has the format field by field and the filters byte by byte, for the
+# installer's C++ reader. Packing may use numpy (if it is importable) for the bc7m filter; everything that READS a pack
+# (unpack, fetch, verify) uses the standard library alone.
+
+FORMAT1, FORMAT2 = "fapack 1", "fapack 2"
+FORMATS = (FORMAT1, FORMAT2)
+DEFLATE_LEVEL = 6       # (measured against 9 on 2026-11-28: docs/ui-answers.md, "fapack 2")
+MIN_GAIN = 0.01         # (an entry that deflate makes less than 1 % smaller is stored as it is)
+FILTERS = ("t16", "t8", "bc7m")
+DDS_HEADERS = (128, 148)  # (a DDS header: 128 bytes, or 148 with the DX10 extension)
+HD_SUFFIX = ".fatop"    # (an hd pack's entry: <the file's path>.fatop = the file's header and its top level)
+GROUPS = ("", "hd", "ultra")
+SPLIT_MIN_SIDE = 2048   # (the positive list: textures whose larger side is at least this)
+WINDOW_PER_WORKER = 2   # (files handed out ahead of the writer, per worker: bounds the memory)
+
+# DXGI formats of the block-compressed kinds -> (name, bytes per 4x4 block); the legacy four-letter codes likewise.
+DXGI_BLOCK = {}
+for _k, _v in (((70, 71, 72), ("BC1", 8)), ((73, 74, 75), ("BC2", 16)), ((76, 77, 78), ("BC3", 16)), ((79, 80, 81), ("BC4", 8)),
+               ((82, 83, 84), ("BC5", 16)), ((94, 95, 96), ("BC6H", 16)), ((97, 98, 99), ("BC7", 16))):
+    for _d in _k:
+        DXGI_BLOCK[_d] = _v
+FOURCC_BLOCK = {b"DXT1": ("BC1", 8), b"DXT2": ("BC2", 16), b"DXT3": ("BC2", 16), b"DXT4": ("BC3", 16), b"DXT5": ("BC3", 16),
+                b"ATI1": ("BC4", 8), b"BC4U": ("BC4", 8), b"BC4S": ("BC4", 8), b"ATI2": ("BC5", 16), b"BC5U": ("BC5", 16),
+                b"BC5S": ("BC5", 16)}
+FORMAT_FILTERS = {"BC1": ("t8",), "BC4": ("t8",), "BC2": ("t16",), "BC3": ("t16",), "BC5": ("t16",), "BC6H": ("t16",),
+                  "BC7": ("t16", "bc7m")}
+
+
+def dds_info(head, size):
+    """What a DDS file's header says (its first 148 bytes are enough), or None for what is not a DDS: format, block
+    size (None: not block-compressed), width, height, levels, header length, cube / array / volume, the size of every
+    level, and `fills`: the header and the levels are exactly the file."""
+    if len(head) < 128 or head[:4] != b"DDS " or struct.unpack_from("<I", head, 4)[0] != 124:
+        return None
+    flags, h, w, pitch, depth, mips = struct.unpack_from("<6I", head, 8)
+    pf_flags, = struct.unpack_from("<I", head, 80)
+    fourcc = bytes(head[84:88])
+    caps2, = struct.unpack_from("<I", head, 112)
+    hdr, arr, dim, cube = 128, 1, 3, bool(caps2 & 0x200)
+    if pf_flags & 0x4 and fourcc == b"DX10":
+        if len(head) < 148:
+            return None
+        dxgi, dim, misc, arr, _ = struct.unpack_from("<5I", head, 128)
+        hdr = 148
+        fmt, blk = DXGI_BLOCK.get(dxgi, (f"DXGI {dxgi}", None))
+        cube = cube or bool(misc & 0x4)
+    elif pf_flags & 0x4:
+        fmt, blk = FOURCC_BLOCK.get(fourcc, ("four-letter " + fourcc.decode("latin1"), None))
+    else:
+        fmt, blk = "uncompressed", None
+    mips = mips if (flags & 0x20000 and mips) else 1
+    volume = bool(flags & 0x800000 and depth > 1) or bool(caps2 & 0x200000) or dim == 4
+    levels = []
+    if blk and w >= 1 and h >= 1:
+        ww, hh = w, h
+        for _ in range(mips):
+            levels.append(max(1, (ww + 3) // 4) * max(1, (hh + 3) // 4) * blk)
+            ww, hh = max(1, ww // 2), max(1, hh // 2)
+    return {"format": fmt, "block": blk, "width": w, "height": h, "mips": mips, "header": hdr, "cube": cube, "array": arr,
+            "volume": volume, "levels": levels, "flags": flags,
+            "fills": bool(levels) and not cube and arr == 1 and not volume and hdr + sum(levels) == size}
+
+
+def reduced_header(head, info):
+    """The header of the same texture at half the size with one level fewer (the DX10 extension unchanged)."""
+    hb = bytearray(head[:info["header"]])
+    w2, h2 = max(1, info["width"] // 2), max(1, info["height"] // 2)
+    struct.pack_into("<II", hb, 12, h2, w2)
+    struct.pack_into("<I", hb, 28, info["mips"] - 1)
+    if info["flags"] & 0x80000:     # (DDSD_LINEARSIZE: the top level's size in bytes)
+        struct.pack_into("<I", hb, 20, info["levels"][1])
+    elif info["flags"] & 0x8:       # (DDSD_PITCH: one row of blocks)
+        struct.pack_into("<I", hb, 20, max(1, (w2 + 3) // 4) * info["block"])
+    return bytes(hb)
+
+
+GROUND_MATERIAL = re.compile(r"^env/remaster/[^/]+/[a-z0-9_]+_(albedo|normal|arh)_4k\.dds$")
+GROUND_IN_NORMAL_SET = re.compile(r"^env/remaster/masks/[a-z0-9_]+_snow_thin_cover\.dds$")
+UNIT_ROLE = re.compile(r"^textures/[a-z0-9_]+?_(wreck_lab|lab_damage|lab)_(albedo|normal|spec|ao|masks)\.dds$")
+
+
+def split_verdict(arc, kind, info):
+    """(True, the list's name for it) for a texture on the POSITIVE LIST (its top level goes to the hd pack), else
+    (False, why it stays whole). The renderer's rule: never "every DDS"."""
+    if kind == "maps":
+        return False, "the map's own files"
+    if not arc.lower().endswith(".dds"):
+        return False, "not a texture"
+    if info is None:
+        return False, "not a DDS"
+    if not info["block"]:
+        return False, f"not block-compressed ({info['format']})"
+    if info["cube"]:
+        return False, "a cube map"
+    if info["array"] != 1 or info["volume"]:
+        return False, "an array or a volume"
+    if not info["fills"]:
+        return False, "its levels do not fill the file"
+    side = max(info["width"], info["height"])
+    if info["mips"] != side.bit_length():
+        return False, "no full level chain"
+    if side < SPLIT_MIN_SIDE:
+        return False, f"smaller than {SPLIT_MIN_SIDE}"
+    folder = arc.split("/")[1]
+    rel = inner_path(arc).lower()
+    if folder == "_terrain":
+        if "_8k" in rel:
+            return False, "the ground's 8k tier (ground-ultra: whole, never split)"
+        if GROUND_MATERIAL.match(rel):
+            return True, "ground material map (" + GROUND_MATERIAL.match(rel).group(1) + ", 4k)"
+        if GROUND_IN_NORMAL_SET.match(rel):
+            # (the thin snow's cover is laid into the set of the wet and snow normals: render/textures.cpp
+            # TextureCache::Layers takes a BC4 there only at the normals' size, so it halves with them)
+            return True, "ground: the thin snow cover (in the normals' set)"
+        return False, "ground: not a material map (masks, cover cards, models)"
+    if folder == "_effects":
+        return False, "effects (particles, decals, volumes, ramps)"
+    if folder.startswith("_"):
+        return False, "a shared folder that is not the ground"
+    m = UNIT_ROLE.match(rel)
+    if m and rel.split("/", 1)[1].startswith(folder.lower()):
+        return True, f"unit {m.group(1).replace('_', ' ')} {m.group(2)}"
+    return False, "not a unit texture role (albedo, normal, spec, ao, masks)"
+
+
+# -- the filters (reversible; the bytes of a DDS after its header) ---------------------------------------------------
+# t16 / t8: the bytes of each block (16 or 8 bytes) regrouped by their position: byte 0 of every block, then byte 1
+# of every block, ... A tail shorter than one block stays as it is at the end. bc7m: byte 0 of every 16-byte block
+# (in block order), then for each BC7 mode 0, 1, ..., 7 and last the blocks whose byte 0 is 0 (no mode, "8"), the
+# other 15 bytes of that mode's blocks regrouped by position (byte 1 of each such block, then byte 2, ...); a group
+# without blocks takes no bytes; the mode of a block is the position of the lowest set bit of its byte 0.
+
+BC7_MODE = bytes((8 if v == 0 else (v & -v).bit_length() - 1) for v in range(256))
+RUNS = re.compile(rb"(.)\1*", re.S)
+_NUMPY = []
+
+
+def numpy_or_none():
+    """numpy for the packing side's bc7m, if it is importable and PACKAGE_NO_NUMPY is not 1 (a test hook)."""
+    if not _NUMPY:
+        np = None
+        if os.environ.get("PACKAGE_NO_NUMPY") != "1":
+            try:
+                import numpy as np
+            except ImportError:
+                np = None
+        _NUMPY.append(np)
+    return _NUMPY[0]
+
+
+def transpose(data, bs):
+    return b"".join(data[i::bs] for i in range(bs))
+
+
+def untranspose(data, bs):
+    n = len(data) // bs
+    out = bytearray(len(data))
+    for i in range(bs):
+        out[i::bs] = data[i * n:(i + 1) * n]
+    return out
+
+
+def bc7m_forward(whole, n):
+    np = numpy_or_none()
+    if np is not None:
+        a = np.frombuffer(whole, np.uint8).reshape(n, 16)
+        b0 = a[:, 0]
+        modes = np.frombuffer(BC7_MODE, np.uint8)[b0]
+        parts = [b0.tobytes()]
+        for m in range(9):
+            sel = a[modes == m, 1:]
+            if len(sel):
+                parts.append(sel.T.tobytes())
+        return b"".join(parts)
+    b0 = whole[0::16]
+    modes = b0.translate(BC7_MODE)
+    rest = bytearray(n * 15)
+    for j in range(15):
+        rest[j::15] = whole[j + 1::16]
+    mv = memoryview(rest)
+    groups = [[] for _ in range(9)]
+    for r in RUNS.finditer(modes):
+        s, e = r.span()
+        groups[modes[s]].append(mv[s * 15:e * 15])
+    return b"".join([b0] + [transpose(b"".join(g), 15) for g in groups if g])
+
+
+def bc7m_inverse(t, n):
+    b0 = t[:n]
+    modes = b0.translate(BC7_MODE)
+    pos, groups = n, [None] * 9
+    for m in range(9):
+        k = modes.count(m)
+        if k:
+            groups[m] = memoryview(untranspose(t[pos:pos + 15 * k], 15))
+            pos += 15 * k
+    if pos != len(t):
+        raise ValueError("bc7m: the groups do not add up to the data")
+    at, pieces = [0] * 9, []
+    for r in RUNS.finditer(modes):
+        s, e = r.span()
+        m, ln = modes[s], (e - s) * 15
+        pieces.append(groups[m][at[m]:at[m] + ln])
+        at[m] += ln
+    rest = b"".join(pieces)
+    out = bytearray(n * 16)
+    out[0::16] = b0
+    for j in range(15):
+        out[j + 1::16] = rest[j::15]
+    return out
+
+
+def filter_body(name, body):
+    bs = 8 if name == "t8" else 16
+    n = len(body) // bs
+    whole, tail = body[:n * bs], body[n * bs:]
+    if name == "bc7m":
+        return bc7m_forward(whole, n) + tail
+    return transpose(whole, bs) + tail
+
+
+def unfilter_body(name, body):
+    """The inverse of filter_body: the standard library alone (unpack, fetch, verify and the installer's reference)."""
+    if name not in FILTERS:
+        raise ValueError(f"unknown filter {name!r}")
+    bs = 8 if name == "t8" else 16
+    n = len(body) // bs
+    whole, tail = body[:n * bs], body[n * bs:]
+    out = bc7m_inverse(whole, n) if name == "bc7m" else untranspose(whole, bs)
+    out += tail
+    return out
+
+
+def unfilter_entry(entry, name, header):
+    """A filtered entry's bytes back to the file: the header as it is, the rest unfiltered."""
+    return bytes(entry[:header]) + bytes(unfilter_body(name, entry[header:]))
+
+
+def deflate(data, level):
+    c = zlib.compressobj(level, zlib.DEFLATED, -15)
+    return c.compress(data) + c.flush()
+
+
+def encode(data, filters, header, level):
+    """The smallest of: deflate of the bytes, deflate of the bytes through each filter (the header as it is); stored
+    when deflate saves less than MIN_GAIN. Returns (zip method, filter or None, CRC of the entry's bytes, the
+    entry's zip data)."""
+    best = None
+    for f in (None,) + tuple(filters):
+        e = data if f is None else data[:header] + filter_body(f, data[header:])
+        c = deflate(e, level)
+        if best is None or len(c) < len(best[2]):
+            best = (f, zlib.crc32(e), c)
+        del e
+    if len(best[2]) > len(data) * (1 - MIN_GAIN):
+        return 0, None, zlib.crc32(data), data
+    return 8, best[0], best[1], best[2]
+
+
+def dos_time(t):
+    y, mo, d, hh, mi, ss = t[:6]
+    return (hh << 11) | (mi << 5) | (ss // 2), ((y - 1980) << 9) | (mo << 5) | d
+
+
+class ZipOut:
+    """A zip written entry by entry from data already compressed (a worker's), ZIP64 where a size or offset needs it.
+    One writer, in the order the entries are given: the same entries give the same bytes."""
+
+    def __init__(self, path):
+        self.f = open(path, "wb")
+        self.pos = 0
+        self.cd = []
+
+    def add(self, name, method, crc, size, data, date_time):
+        try:
+            nb, flag = name.encode("ascii"), 0
+        except UnicodeEncodeError:
+            nb, flag = name.encode("utf-8"), 0x800
+        csize = len(data)
+        z64 = size >= 0xFFFFFFFF or csize >= 0xFFFFFFFF
+        extra = struct.pack("<HHQQ", 1, 16, size, csize) if z64 else b""
+        need = 45 if z64 else 20
+        t, d = dos_time(date_time)
+        head = struct.pack("<IHHHHHIIIHH", 0x04034B50, need, flag, method, t, d, crc & 0xFFFFFFFF,
+                           0xFFFFFFFF if z64 else csize, 0xFFFFFFFF if z64 else size, len(nb), len(extra))
+        self.cd.append((nb, need, flag, method, t, d, crc & 0xFFFFFFFF, csize, size, self.pos))
+        self.f.write(head)
+        self.f.write(nb)
+        self.f.write(extra)
+        self.f.write(data)
+        self.pos += len(head) + len(nb) + len(extra) + csize
+
+    def close(self):
+        start = self.pos
+        for nb, need, flag, method, t, d, crc, csize, size, off in self.cd:
+            ex, fields = b"", []
+            for v in (size, csize, off):
+                if v >= 0xFFFFFFFF:
+                    fields.append(v)
+            if fields:
+                ex = struct.pack("<HH", 1, 8 * len(fields)) + b"".join(struct.pack("<Q", v) for v in fields)
+            need = max(need, 45 if fields else 20)
+            rec = struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 45, need, flag, method, t, d, crc,
+                              min(csize, 0xFFFFFFFF), min(size, 0xFFFFFFFF), len(nb), len(ex), 0, 0, 0, 0,
+                              min(off, 0xFFFFFFFF))
+            self.f.write(rec + nb + ex)
+            self.pos += len(rec) + len(nb) + len(ex)
+        cd_size, n = self.pos - start, len(self.cd)
+        if n >= 0xFFFF or start >= 0xFFFFFFFF or cd_size >= 0xFFFFFFFF:
+            z64_at = self.pos
+            self.f.write(struct.pack("<IQHHIIQQQQ", 0x06064B50, 44, 45, 45, 0, 0, n, n, cd_size, start))
+            self.f.write(struct.pack("<IIQI", 0x07064B50, 0, z64_at, 1))
+            self.pos += 56 + 20
+        self.f.write(struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, min(n, 0xFFFF), min(n, 0xFFFF),
+                                 min(cd_size, 0xFFFFFFFF), min(start, 0xFFFFFFFF), 0))
+        self.f.close()
+
+
+def file_time(path):
+    # (the zip's time of a file: its modification time, not before 1980-01-02 (the zip's first day))
+    return time.localtime(max(os.stat(path).st_mtime, 315532800 + 86400))[:6]
+
+
+def made_time(made):
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)", made or "")
+    if m and int(m.group(1)) >= 1980:
+        return tuple(int(x) for x in m.groups()) + (0,)
+    return (1980, 1, 2, 0, 0, 0)
+
+
+def pack_job(job):
+    """One file (a worker's job): read, hashed, and encoded; with `split`, made into its reduced file (for the base
+    pack) and its blob (header + level 0, for the hd pack), each encoded. Returns the pieces for the writer."""
+    idx, src, arc, split, level, when = job
+    if isinstance(src, bytes):
+        data = src
+    else:
+        with open(src, "rb") as f:
+            data = f.read()
+    sha = hashlib.sha256(data).hexdigest()
+    info = dds_info(data[:148], len(data)) if arc.lower().endswith(".dds") else None
+    filters = FORMAT_FILTERS.get(info["format"], ()) if info and info["block"] else ()
+    header = info["header"] if filters else 0
+    out = {"idx": idx, "arc": arc, "bytes": len(data), "sha256": sha, "when": when, "pieces": []}
+
+    def piece(where, name, body, more):
+        method, filt, crc, zdata = encode(body, filters, header, level)
+        p = {"pack": where, "path": name, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(), "method": method,
+             "crc": crc, "data": zdata, **more}
+        if filt:
+            p["filter"], p["filter_header"] = filt, header
+        out["pieces"].append(p)
+
+    if split:
+        if not (info and info["fills"] and info["mips"] >= 2):
+            raise ValueError(f"{arc}: on the list but not a whole texture with levels")
+        top = info["header"] + info["levels"][0]
+        reduced = reduced_header(data, info) + data[top:]
+        check = dds_info(reduced[:148], len(reduced))
+        if not (check and check["fills"] and check["width"] == max(1, info["width"] // 2)
+                and check["levels"] == info["levels"][1:] and reduced[info["header"]:] == data[top:]):
+            raise ValueError(f"{arc}: its reduced file is not a valid DDS of half the size")
+        rsha = hashlib.sha256(reduced).hexdigest()
+        piece("base", arc, reduced, {"reduced": {"full_bytes": len(data), "full_sha256": sha}})
+        piece("hd", arc + HD_SUFFIX, data[:top], {"top_of": arc, "header_bytes": info["header"], "full_bytes": len(data),
+                                                 "full_sha256": sha, "reduced_bytes": len(reduced), "reduced_sha256": rsha})
+    else:
+        piece("base", arc, data, {})
+    return out
+
+
+class PackOut:
+    """One pack being written: the zip, its listing, identical files once (by size and sha256: the first in the
+    pack's order holds the bytes, the later ones name it in copy_of), and its counts."""
+
+    def __init__(self, path, info, made_dt):
+        self.path, self.info, self.made_dt = path, info, made_dt
+        self.tmp = path + ".part"
+        self.z = ZipOut(self.tmp)
+        self.z.add("pack.json", 0, zlib.crc32(self.info_bytes()), len(self.info_bytes()), self.info_bytes(), made_dt)
+        self.listed, self.held = [], {}
+        self.stats = {"files": 0, "bytes": 0, "entries": 0, "stored": 0, "deflated": 0, "copies": 0, "copy_bytes": 0,
+                      "zip_bytes_of_entries": 0, "filters": {}}
+
+    def info_bytes(self):
+        return json.dumps(self.info, indent=1).encode("utf-8")
+
+    def put(self, p, when):
+        entry = {"path": p["path"], "bytes": p["bytes"], "sha256": p["sha256"]}
+        for k in ("filter", "filter_header", "reduced", "top_of", "header_bytes", "full_bytes", "full_sha256",
+                  "reduced_bytes", "reduced_sha256"):
+            if k in p:
+                entry[k] = p[k]
+        if "reduced" in entry:
+            entry["reduced"] = dict(entry["reduced"], hd_pack=self.info.get("hd_pack", ""))
+        key = (p["bytes"], p["sha256"])
+        self.stats["files"] += 1
+        self.stats["bytes"] += p["bytes"]
+        if key in self.held:
+            entry.pop("filter", None)
+            entry.pop("filter_header", None)
+            entry["copy_of"] = self.held[key]
+            self.stats["copies"] += 1
+            self.stats["copy_bytes"] += p["bytes"]
+        else:
+            self.held[key] = p["path"]
+            self.z.add(p["path"], p["method"], p["crc"], p["bytes"], p["data"], when)
+            self.stats["entries"] += 1
+            self.stats["zip_bytes_of_entries"] += len(p["data"])
+            self.stats["deflated" if p["method"] == 8 else "stored"] += 1
+            f = p.get("filter", "none" if p["method"] == 8 else "stored")
+            self.stats["filters"][f] = self.stats["filters"].get(f, 0) + 1
+        self.listed.append(entry)
+
+    def finish(self):
+        text = json.dumps({"name": self.info["name"], "files": self.listed}, indent=0).encode("utf-8")
+        z = deflate(text, 9)
+        if len(z) < len(text) * (1 - MIN_GAIN):
+            self.z.add("pack-files.json", 8, zlib.crc32(text), len(text), z, self.made_dt)
+        else:
+            self.z.add("pack-files.json", 0, zlib.crc32(text), len(text), text, self.made_dt)
+        self.z.close()
+        os.replace(self.tmp, self.path)
+        return os.path.getsize(self.path)
+
+
+def run_jobs(jobs, workers, sink):
+    """The jobs through `workers` processes (1: in this process), each result handed to sink(result) in the jobs'
+    order: the writer sees the same order whatever the count. At most WINDOW_PER_WORKER files per worker ahead."""
+    if workers <= 1:
+        for j in jobs:
+            sink(pack_job(j))
+        return
+    import multiprocessing
+    with multiprocessing.get_context("spawn").Pool(workers) as pool:
+        pending = []
+        it = iter(jobs)
+        ahead = max(2, workers * WINDOW_PER_WORKER)
+        while True:
+            while len(pending) < ahead:
+                j = next(it, None)
+                if j is None:
+                    break
+                pending.append(pool.apply_async(pack_job, (j,)))
+            if not pending:
+                break
+            sink(pending.pop(0).get())
+
+
+def make_pack2(a, kind, arc_root, entries, extra):
+    """A "fapack 2" pack (and with --split-top its hd pack): docs/ui-answers.md, "fapack 2"."""
+    commit, date = commit_info()
+    made = a.made or now_text()
+    made_dt = made_time(made)
+    level = a.level
+    if not 1 <= level <= 9:
+        fail(f"--level {level}: 1 to 9")
+    workers = max(1, min(8, a.workers))
+    out = os.path.abspath(a.out)
+    name = a.name or os.path.splitext(os.path.basename(out))[0]
+    if not pack_name_ok(name):
+        fail(f"the pack's name {name!r} cannot be a file name")
+    hd_out = os.path.abspath(a.split_top) if a.split_top else None
+    hd_name = (a.hd_name or os.path.splitext(os.path.basename(hd_out))[0]) if hd_out else None
+    if hd_out and (hd_out == out or not pack_name_ok(hd_name) or hd_name == name):
+        fail(f"--split-top {a.split_top}: another file and another name than the base pack's")
+    group = a.group or ""
+    if group not in GROUPS:
+        fail(f"--group {group}: one of {', '.join(g or '(none)' for g in GROUPS)}")
+    if hd_out and group:
+        fail("--split-top makes a base pack (group none) and its hd pack: no --group with it")
+    requires = sorted(set(name_list(a.requires_pack)))
+    t0 = time.time()
+    # The positive list (with --split-top): every DDS's header read here, the verdict per file, printed with bytes.
+    split_of, verdicts = {}, {}
+    sizes = {}
+    for src, arc in entries:
+        sizes[arc] = len(src) if isinstance(src, bytes) else os.path.getsize(src)
+    if hd_out:
+        for src, arc in entries:
+            info = None
+            if arc.lower().endswith(".dds") and not isinstance(src, bytes):
+                with open(src, "rb") as f:
+                    info = dds_info(f.read(148), sizes[arc])
+            on, why = split_verdict(arc, kind, info)
+            v = verdicts.setdefault((on, why), [0, 0, 0])
+            v[0] += 1
+            v[1] += sizes[arc]
+            if on:
+                split_of[arc] = info["levels"][0]
+                v[2] += info["levels"][0]
+        say(f"the positive list (top level to {hd_name}): {sum(1 for _ in split_of)} files")
+        for (on, why), (n, b, top) in sorted(verdicts.items(), key=lambda kv: (not kv[0][0], -kv[1][1])):
+            if on:
+                say(f"  ON   {why}: {n} files, {b / 1e6:.1f} MB, of it level 0 {top / 1e6:.1f} MB")
+        for (on, why), (n, b, top) in sorted(verdicts.items(), key=lambda kv: (not kv[0][0], -kv[1][1])):
+            if not on:
+                say(f"  whole  {why}: {n} files, {b / 1e6:.1f} MB")
+        if not split_of:
+            say(f"no file is on the positive list: no hd pack ({hd_name}) written")
+            hd_out = None
+    total = sum(sizes.values())
+    base_bytes = total - sum(split_of.values())
+    info = {"format": FORMAT2, "name": name, "kind": kind, "root": arc_root, "made": made, "commit": commit, "commit_date": date,
+            "file_count": len(entries), "bytes": base_bytes, "compression": "deflate", "deflate_level": level,
+            "filters": list(FILTERS), "group": group, "requires": requires}
+    if hd_out:
+        info["textures"] = "standard"
+        info["hd_pack"] = hd_name
+        info["full_bytes"] = total
+    info.update(extra)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    base = PackOut(out, info, made_dt)
+    hd = None
+    if hd_out:
+        hinfo = {"format": FORMAT2, "name": hd_name, "kind": kind, "root": arc_root, "made": made, "commit": commit,
+                 "commit_date": date, "file_count": len(split_of),
+                 "bytes": 0, "compression": "deflate", "deflate_level": level,
+                 "filters": list(FILTERS), "group": "hd", "requires": [name], "base": name, "textures": "full"}
+        # (the blobs' own bytes: header + level 0 of every file on the list)
+        hd_blob_bytes = 0
+        for src, arc in entries:
+            if arc in split_of:
+                with open(src, "rb") as f:
+                    hd_blob_bytes += dds_info(f.read(148), sizes[arc])["header"] + split_of[arc]
+        hinfo["bytes"] = hd_blob_bytes
+        os.makedirs(os.path.dirname(hd_out), exist_ok=True)
+        hd = PackOut(hd_out, hinfo, made_dt)
+    jobs = []
+    for i, (src, arc) in enumerate(entries):
+        when = made_dt if isinstance(src, bytes) else file_time(src)
+        jobs.append((i, src, arc, arc in split_of, level, when))
+    say(f"packing {len(entries)} files, {total / 1e6:.1f} MB, kind {kind}, format 2 (deflate {level}, filters), "
+        f"{workers} worker{'s' if workers > 1 else ''} -> {out}" + (f" + {hd_out}" if hd_out else ""))
+    prog = {"done": 0, "n": 0, "last": time.time(), "zip": 0}
+
+    def sink(r):
+        for p in r["pieces"]:
+            (hd if p["pack"] == "hd" else base).put(p, r["when"])
+            prog["zip"] += len(p["data"])
+        prog["done"] += r["bytes"]
+        prog["n"] += 1
+        if time.time() - prog["last"] >= 10:
+            prog["last"] = time.time()
+            dt = prog["last"] - t0
+            say(f"  {prog['n']} of {len(entries)} files, {prog['done'] / 1e6:.0f} of {total / 1e6:.0f} MB, "
+                f"{prog['done'] / 1e6 / dt:.0f} MB/s, to {prog['zip'] / max(prog['done'], 1) * 100:.1f} %")
+
+    run_jobs(jobs, workers, sink)
+    size = base.finish()
+    hd_size = hd.finish() if hd else 0
+    dt = time.time() - t0
+    s = base.stats
+    say(f"packed {out}: {s['files']} files, {s['bytes'] / 1e6:.1f} MB of files, {size / 1e6:.1f} MB on disk "
+        f"({size / max(s['bytes'], 1) * 100:.1f} %); {s['entries']} entries ({s['deflated']} deflated, {s['stored']} stored; "
+        f"filters {s['filters']}), {s['copies']} copies of identical files ({s['copy_bytes'] / 1e6:.1f} MB)")
+    if hd:
+        h = hd.stats
+        say(f"packed {hd_out}: {h['files']} tops, {h['bytes'] / 1e6:.1f} MB, {hd_size / 1e6:.1f} MB on disk "
+            f"({hd_size / max(h['bytes'], 1) * 100:.1f} %); filters {h['filters']}, {h['copies']} copies")
+    say(f"in {dt:.1f} s, {total / 1e6 / max(dt, 1e-3):.0f} MB/s of original files, {workers} worker{'s' if workers > 1 else ''}")
+    return {"name": name, "path": out, "files": s["files"], "original_bytes": total if not hd else total - sum(split_of.values()),
+            "selection_bytes": total, "bytes": s["bytes"], "pack_bytes": size, "seconds": dt, "hd": (
+                {"name": hd_name, "path": hd_out, "files": hd.stats["files"], "bytes": hd.stats["bytes"], "pack_bytes": hd_size}
+                if hd else None), "stats": s, "verdicts": {f"{'ON' if k[0] else 'whole'}: {k[1]}": v for k, v in verdicts.items()}}
+
+
 # ---- unpack -------------------------------------------------------------------------------------------------------
 
 def safe_name(name, root):
@@ -652,92 +1351,55 @@ def safe_name(name, root):
 
 
 def cmd_unpack(a):
+    """One pack or several, in the order given (a base pack and then its hd pack: the originals)."""
     into = os.path.abspath(a.into)
     if not os.path.isdir(into):
         fail(f"--into {into}: no such folder (the installed folder is made by the program's package)")
-    t0 = time.time()
-    with zipfile.ZipFile(a.pack) as z:
+    for pack in a.pack:
+        t0 = time.time()
         try:
-            info = json.loads(z.read("pack.json"))
-            listing = json.loads(z.read("pack-files.json"))
-        except KeyError as e:
-            fail(f"{a.pack} is not a pack: {e}")
-        if info.get("format") != "fapack 1" or info.get("kind") not in KINDS or info.get("root") != KINDS[info["kind"]]:
-            fail(f"{a.pack}: pack.json is not one this script knows ({info.get('format')}, {info.get('kind')}, {info.get('root')})")
-        name = str(info["name"])
-        if not re.fullmatch(r"[A-Za-z0-9._ -]{1,80}", name) or name.strip(" .") != name:
-            fail(f"{a.pack}: its name {name!r} cannot be a file name")
-        root = info["root"]
-        want = {f["path"]: f for f in listing["files"]}
-        members = [m for m in z.infolist() if m.filename not in ("pack.json", "pack-files.json")]
-        bad = [m.filename for m in members if not safe_name(m.filename, root)]
-        if bad:
-            fail(f"{a.pack}: {len(bad)} entries would leave {root}/ (first: {bad[0]!r}): nothing extracted")
-        files = [m for m in members if not m.filename.endswith("/")]
-        if {m.filename for m in files} != set(want):
-            fail(f"{a.pack}: its entries are not the ones pack-files.json lists: nothing extracted")
-        base = os.path.realpath(into)
-        merge_mods = None
-        done = 0
-        for m in files:
-            dst = os.path.realpath(os.path.join(into, *m.filename.split("/")))
-            if os.path.commonpath([base, dst]) != base:
-                fail(f"{m.filename} would leave {into}")
-            if root == "units-mods" and m.filename == "units-mods/MODS.json":
-                merge_mods = json.loads(z.read(m))  # (merged with what other packs put there, below)
-                continue
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            h = hashlib.sha256()
-            with z.open(m) as r, open(dst + ".part", "wb") as w:  # (zipfile checks each entry's CRC as it reads)
-                while True:
-                    b = r.read(CHUNK)
-                    if not b:
-                        break
-                    h.update(b)
-                    w.write(b)
-            if h.hexdigest() != want[m.filename]["sha256"]:
-                os.remove(dst + ".part")
-                fail(f"{m.filename}: its sha256 is not the one pack-files.json lists")
-            os.replace(dst + ".part", dst)
-            done += m.file_size
-    if merge_mods is not None:  # (units-mods/MODS.json: one file for every mods pack, each pack's mods merged into it)
-        p = os.path.join(into, "units-mods", "MODS.json")
-        have = read_mods_json(p) or {"mods": {}}
-        have.setdefault("mods", {}).update(merge_mods.get("mods", {}))
-        have["made"] = now_text()
-        have["why"] = "the mods' remasters installed from packs (package.py unpack)"
-        with open(p, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(have, f, indent=1)
-    record = dict(info)
-    record["installed"] = now_text()
-    record["files"] = [f for f in listing["files"] if f["path"] != "units-mods/MODS.json"]
-    os.makedirs(os.path.join(into, "packs"), exist_ok=True)
-    with open(os.path.join(into, "packs", name + ".json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(record, f, indent=1)
-    dt = time.time() - t0
-    say(f"unpacked {a.pack} into {into}: {len(record['files'])} files, {done / 1e6:.1f} MB, {dt:.1f} s, "
-        f"{done / 1e6 / max(dt, 1e-3):.0f} MB/s; packs/{name}.json")
+            z = zipfile.ZipFile(pack)
+        except (OSError, zipfile.BadZipFile) as e:
+            fail(f"{pack} is not a pack: {e}")
+        try:
+            with z:
+                n, nbytes, rec = install_zip(z, into, pack, None, None, None)
+        except FetchError as e:
+            fail(str(e))
+        dt = time.time() - t0
+        size = os.path.getsize(pack)
+        say(f"unpacked {pack} into {into}: {n} files, {nbytes / 1e6:.1f} MB written, {dt:.1f} s, {nbytes / 1e6 / max(dt, 1e-3):.0f} "
+            f"MB/s written ({size / 1e6 / max(dt, 1e-3):.0f} MB/s of pack); packs/{rec['name']}.json"
+            + (f", textures {rec['textures']}" if rec.get("textures") else ""))
 
 
 # ---- verify -------------------------------------------------------------------------------------------------------
 
 def cmd_verify(a):
+    """The folder against manifest.json (when there is one) and every packs/*.json: missing, changed, not listed; and
+    the textures' state: a base pack's reduced files "standard" or "full", agreeing with the hd pack's record."""
     top = os.path.abspath(a.folder)
     man_path = os.path.join(top, "manifest.json")
-    if not os.path.isfile(man_path):
-        fail(f"no manifest.json in {top}")
-    with open(man_path, encoding="utf-8") as f:
-        man = json.load(f)
-    lists = [("manifest.json", man["files"])]
     packs = os.path.join(top, "packs")
+    lists = []
+    if os.path.isfile(man_path):
+        with open(man_path, encoding="utf-8") as f:
+            lists.append(("manifest.json", json.load(f)["files"]))
+    elif not os.path.isdir(packs):
+        fail(f"no manifest.json and no packs/ in {top}")
+    else:
+        say(f"no manifest.json in {top}: the packs' records only")
+    records = {}
     if os.path.isdir(packs):
         for n in sorted(os.listdir(packs)):
-            if n.lower().endswith(".json"):
+            if n.lower().endswith(".json") and os.path.isfile(os.path.join(packs, n)):
                 with open(os.path.join(packs, n), encoding="utf-8") as f:
-                    lists.append(("packs/" + n, json.load(f)["files"]))
+                    r = json.load(f)
+                records[n[:-5]] = r
+                lists.append(("packs/" + n, r.get("files", [])))  # (an hd pack's rebuilt files: in its base's record)
     known = {"manifest.json", "install.cfg", "units-mods/MODS.json"} | {"packs/" + n for n in (os.listdir(packs) if os.path.isdir(packs) else [])}
     listed = {}
-    missing, changed = [], []
+    missing, changed, states = [], [], []
     for source, files in lists:
         for e in files:
             listed[e["path"].lower()] = source
@@ -746,17 +1408,39 @@ def cmd_verify(a):
                 missing.append((e["path"], source))
             elif os.path.getsize(p) != e["bytes"] or sha256_of(p) != e["sha256"]:
                 changed.append((e["path"], source))
+    problems = []
+    for name, r in records.items():
+        reduced = [e for e in r.get("files", []) if "reduced" in e]
+        if reduced:
+            full = sum(1 for e in reduced if e.get("state") == "full")
+            state = r.get("textures")
+            want = "full" if full == len(reduced) else "standard" if full == 0 else "mixed"
+            states.append(f"{name}: textures {state} ({len(reduced) - full} standard, {full} full)")
+            if state != want:
+                problems.append(f"{name}: its record says textures {state}, its files are {want}")
+            hd = r.get("hd_pack", "")
+            if state == "full" and hd not in records:
+                problems.append(f"{name}: textures full, but no record of its hd pack {hd}")
+        if r.get("group") == "hd":
+            b = records.get(r.get("base", ""))
+            if not b or b.get("textures") != "full" or b.get("hd_installed") != name:
+                problems.append(f"{name}: the hd pack's record is there, but its base {r.get('base')} is not full by it "
+                                "(the base installed again since: install the hd pack again)")
     extra = [rel for rel in walk_all(top) if rel.lower() not in listed and rel not in known]
     count = sum(len(f) for _, f in lists)
     say(f"verify {top}: {count} files listed ({', '.join(f'{s} {len(f)}' for s, f in lists)}); "
-        f"missing {len(missing)}, changed {len(changed)}, not listed {len(extra)}")
+        f"missing {len(missing)}, changed {len(changed)}, not listed {len(extra)}, records disagreeing {len(problems)}")
+    for t in states:
+        say("  " + t)
     for p, s in missing[:20]:
         say(f"  missing  {p} ({s})")
     for p, s in changed[:20]:
         say(f"  changed  {p} ({s})")
     for p in extra[:20]:
         say(f"  not listed  {p}")
-    sys.exit(1 if missing or changed or extra else 0)
+    for t in problems:
+        say(f"  record  {t}")
+    sys.exit(1 if missing or changed or extra or problems else 0)
 
 
 # ---- publish ------------------------------------------------------------------------------------------------------
@@ -804,9 +1488,9 @@ def pack_identity(path):
                 fail(f"{path}: pack.json is not its first entry or pack-files.json not its last (make it with package.py pack)")
             info = json.loads(z.read("pack.json"))
             listing = json.loads(z.read("pack-files.json"))
-    except (OSError, zipfile.BadZipFile, ValueError, KeyError) as e:
+    except (OSError, zipfile.BadZipFile, ValueError, KeyError, zlib.error) as e:
         fail(f"{path} is not a pack: {e}")
-    if info.get("format") != "fapack 1" or info.get("kind") not in KINDS or info.get("root") != KINDS[info["kind"]]:
+    if info.get("format") not in FORMATS or info.get("kind") not in KINDS or info.get("root") != KINDS[info["kind"]]:
         fail(f"{path}: pack.json is not one this script knows ({info.get('format')}, {info.get('kind')}, {info.get('root')})")
     name = str(info.get("name", ""))
     if not pack_name_ok(name):
@@ -893,10 +1577,30 @@ def cmd_publish(a):
     titles = name_pairs(a.title, "--title")
     requires = {k: sorted({r.strip() for r in v.split(",") if r.strip()}) for k, v in name_pairs(a.requires, "--requires").items()}
     optional = set(a.optional or [])
-    for what, names in (("--title", titles), ("--requires", requires), ("--optional", optional)):
+    groups = name_pairs(a.group, "--group")
+    for what, names in (("--title", titles), ("--requires", requires), ("--optional", optional), ("--group", groups)):
         for n in names:
             if n not in packs:
                 fail(f"{what} names {n}, which is not one of the packs given ({', '.join(sorted(packs))})")
+    # (each pack's own group, base and requires from its pack.json (format 2), with --group / --requires added: an hd
+    # or ultra pack is optional, so that the installer shows one switch for all hd packs and one for the ultra ground)
+    for n, p in packs.items():
+        info = p["info"]
+        own = info.get("requires", []) if isinstance(info.get("requires", []), list) else []
+        if any(not isinstance(r, str) for r in own):
+            fail(f"{p['path']}: pack.json's requires is not a list of names")
+        requires[n] = sorted(set(requires.get(n, [])) | set(own))
+        g = groups.get(n, info.get("group", "") or "")
+        if g not in GROUPS:
+            fail(f"{n}: group {g!r} is not one of {', '.join(repr(x) for x in GROUPS)}")
+        p["group"] = g
+        p["base"] = str(info.get("base", "") or "")
+        if g == "hd" and not p["base"]:
+            fail(f"{n}: an hd pack whose pack.json names no base")
+        if p["base"] and p["base"] not in requires[n]:
+            requires[n] = sorted(set(requires[n]) | {p["base"]})
+        if g in ("hd", "ultra"):
+            optional.add(n)
     for n, rs in requires.items():
         for r in rs:
             if r == n:
@@ -939,11 +1643,14 @@ def cmd_publish(a):
         for q in parts:
             q["url"] = (a.base_url.rstrip("/") + "/" + urllib.parse.quote(q["name"])) if a.base_url else q["name"]
         files = p["listing"].get("files", [])
+        # (installed_bytes: what the install writes; for an hd pack the originals it rebuilds, each written whole
+        # beside its reduced file before the renames: the space it needs)
         entries.append({
             "name": name, "kind": p["info"]["kind"], "title": titles.get(name, name), "bytes": p["size"], "sha256": whole,
-            "installed_bytes": sum(int(f["bytes"]) for f in files), "file_count": len(files),
+            "installed_bytes": sum(int(f["full_bytes"] if "top_of" in f else f["bytes"]) for f in files), "file_count": len(files),
             "pack_made": p["info"].get("made", ""), "pack_commit": p["info"].get("commit", ""),
-            "requires": requires.get(name, []), "optional": name in optional, "parts": parts})
+            "requires": requires.get(name, []), "optional": name in optional, "group": p["group"], "base": p["base"],
+            "parts": parts})
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
     doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
@@ -1092,6 +1799,12 @@ def check_list(doc, src):
             bad(f"{n}: sha256 is not 64 hex digits")
         if not isinstance(p.get("requires", []), list) or not all(isinstance(r, str) for r in p.get("requires", [])):
             bad(f"{n}: requires is not a list of names")
+        if p.get("group", "") not in GROUPS:
+            bad(f"{n}: group {p.get('group')!r} is not one this script knows")
+        if not isinstance(p.get("base", ""), str) or (p.get("group") == "hd" and not p.get("base")):
+            bad(f"{n}: base is not a pack's name (an hd pack names its base)")
+        if p.get("base") and p["base"] not in p.get("requires", []):
+            bad(f"{n}: its base {p['base']} is not among its requires")
         parts = p.get("parts")
         if not isinstance(parts, list) or not parts:
             bad(f"{n}: no parts")
@@ -1332,115 +2045,341 @@ class PartsReader:
 
 
 def install_from_parts(part_paths, into, name, kind, pack_sha256):
-    """Installs a pack read across its parts, with unpack's checks and more, EVERY check before anything is written:
-    pack.json (format, kind, root, its name and kind the list's), every entry's name below the kind's folder and
-    inside `into`, no name twice (also not by case: Windows), the entries exactly pack-files.json's, and every file's
-    size, CRC and sha256 read once in full. Only then the files are written, each to <file>.fapart, and when all are
-    written they are renamed into place; MODS.json merged as unpack does; the record packs/<name>.json (unpack's,
-    plus "pack_sha256") written last. A failure while writing removes this run's own .fapart files and nothing else.
-    Returns (files, bytes)."""
-    def bad(text):
-        raise FetchError(EXIT_PACK, f"{name}: {text}: nothing installed")
+    """Installs a pack read across its parts (fetch): install_zip over PartsReader. Returns (files, bytes)."""
     reader = PartsReader(part_paths)
-    temps = []
     try:
         try:
             z = zipfile.ZipFile(reader)
         except (zipfile.BadZipFile, OSError) as e:
-            bad(f"not a zip across its parts ({e})")
+            raise FetchError(EXIT_PACK, f"{name}: not a zip across its parts ({e}): nothing installed")
         with z:
-            try:
-                info = json.loads(z.read("pack.json"))
-                listing = json.loads(z.read("pack-files.json"))
-            except (KeyError, ValueError, zipfile.BadZipFile) as e:
-                bad(f"not a pack ({e})")
-            if info.get("format") != "fapack 1" or info.get("kind") not in KINDS or info.get("root") != KINDS[info["kind"]]:
-                bad(f"pack.json is not one this script knows ({info.get('format')}, {info.get('kind')}, {info.get('root')})")
-            if info.get("name") != name or info.get("kind") != kind:
-                bad(f"pack.json names {info.get('name')} ({info.get('kind')}), the list {name} ({kind})")
-            root = info["root"]
-            want = {f["path"]: f for f in listing.get("files", [])}
-            members = [m for m in z.infolist() if m.filename not in ("pack.json", "pack-files.json")]
-            escapes = [m.filename for m in members if not safe_name(m.filename, root)]
-            if escapes:
-                bad(f"{len(escapes)} entries would leave {root}/ (first: {escapes[0]!r})")
-            files = [m for m in members if not m.filename.endswith("/")]
-            if len({m.filename.lower() for m in files}) != len(files):
-                bad("an entry's name is there twice (perhaps only by upper and lower case)")
-            if {m.filename for m in files} != set(want) or len(want) != len(listing.get("files", [])):
-                bad("its entries are not the ones pack-files.json lists")
-            base = os.path.realpath(into)
-            dsts = {}
-            for m in files:
-                dst = os.path.realpath(os.path.join(into, *m.filename.split("/")))
-                if os.path.commonpath([base, dst]) != base:
-                    bad(f"{m.filename} would leave {into}")
-                if m.file_size != want[m.filename]["bytes"]:
-                    bad(f"{m.filename}: {m.file_size} bytes, pack-files.json says {want[m.filename]['bytes']}")
-                dsts[m.filename] = dst
-            # (every file read once in full, against its CRC (zipfile) and pack-files.json's sha256: nothing written yet)
-            for m in files:
-                h = hashlib.sha256()
-                try:
-                    with z.open(m) as r:
-                        while True:
-                            b = r.read(CHUNK)
-                            if not b:
-                                break
-                            h.update(b)
-                except (zipfile.BadZipFile, OSError) as e:
-                    bad(f"{m.filename}: {e}")
-                if h.hexdigest() != want[m.filename]["sha256"]:
-                    bad(f"{m.filename}: its sha256 is not the one pack-files.json lists")
-            # (now written: each to <file>.fapart, read and hashed again on the way, renamed when all are there)
-            merge_mods = None
-            done = 0
-            try:
-                for m in files:
-                    dst = dsts[m.filename]
-                    if root == "units-mods" and m.filename == "units-mods/MODS.json":
-                        merge_mods = json.loads(z.read(m))
-                        continue
-                    os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    h = hashlib.sha256()
-                    temps.append(dst + ".fapart")
-                    with z.open(m) as r, open(dst + ".fapart", "wb") as w:
-                        while True:
-                            b = r.read(CHUNK)
-                            if not b:
-                                break
-                            h.update(b)
-                            w.write(b)
-                    if h.hexdigest() != want[m.filename]["sha256"]:
-                        raise OSError(f"{m.filename} read differently the second time")
-                    done += m.file_size
-            except (OSError, zipfile.BadZipFile, ValueError) as e:
-                for t in temps:
-                    if os.path.isfile(t):
-                        os.remove(t)
-                temps = []
-                raise FetchError(EXIT_PACK, f"{name}: writing failed ({e}): this run's .fapart files removed, nothing installed")
+            n, nbytes, _ = install_zip(z, into, name, name, kind, pack_sha256)
     finally:
         reader.close()
+    return n, nbytes
+
+
+def int_ok(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def make_dirs(folder, made):
+    """os.makedirs that remembers the folders it made (deepest last), so that a failed install removes them again."""
+    todo = []
+    while folder and not os.path.isdir(folder):
+        todo.append(folder)
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    for d in reversed(todo):
+        os.mkdir(d)
+        made.append(d)
+
+
+def undo(temps, made):
+    """A failed install: this run's own .fapart files removed, then the folders it made, if empty."""
+    for t in temps:
+        if os.path.isfile(t):
+            os.remove(t)
+    for d in reversed(made):
+        try:
+            os.rmdir(d)
+        except OSError:
+            pass
+
+
+def write_record(into, name, record):
+    os.makedirs(os.path.join(into, "packs"), exist_ok=True)
+    p = os.path.join(into, "packs", name + ".json")
+    with open(p + ".new", "w", encoding="utf-8", newline="\n") as f:
+        json.dump(record, f, indent=1)
+    os.replace(p + ".new", p)
+
+
+def install_zip(z, into, label, name_want, kind_want, pack_sha256):
+    """Installs one pack ("fapack 1" or "fapack 2") from an open zip: the installer's reference (unpack and fetch).
+
+    First every check that needs no file's bytes: pack.json (format, kind, root, name; for fetch the list's name and
+    kind), every listed path below the kind's folder and inside `into`, no path twice (also not by case), the zip's
+    entries exactly the listed files that are not copies, each entry's size, the fields of format 2 (a filter known
+    and its header 128 or 148 bytes and no longer than the file, a copy_of naming a file of the pack that has bytes of
+    its own and the same size and sha256). Then each file is written to <file>.fapart: inflated (zipfile checks the
+    CRC), unfiltered, its size and sha256 checked; copies are copied from their file's .fapart. Any failure removes
+    this run's .fapart files and raises FetchError: nothing installed. When all are written they are renamed into
+    place, and the record packs/<name>.json is written last. An hd pack (group "hd") goes to install_hd.
+    Returns (files, bytes written, the record)."""
+    def bad(text):
+        raise FetchError(EXIT_PACK, f"{label}: {text}: nothing installed")
+    try:
+        info = json.loads(z.read("pack.json"))
+        listing = json.loads(z.read("pack-files.json"))
+    except (KeyError, ValueError, zipfile.BadZipFile, OSError, zlib.error, EOFError) as e:
+        bad(f"not a pack ({e})")
+    if not isinstance(info, dict) or not isinstance(listing, dict):
+        bad("pack.json or pack-files.json is not an object")
+    fmt = info.get("format")
+    if fmt not in FORMATS or info.get("kind") not in KINDS or info.get("root") != KINDS[info["kind"]]:
+        bad(f"pack.json is not one this script knows ({fmt}, {info.get('kind')}, {info.get('root')})")
+    name = str(info.get("name", ""))
+    if not pack_name_ok(name):
+        bad(f"its name {name!r} cannot be a file name")
+    if name_want is not None and (name != name_want or info["kind"] != kind_want):
+        bad(f"pack.json names {name} ({info['kind']}), the list {name_want} ({kind_want})")
+    group = info.get("group", "") if fmt == FORMAT2 else ""
+    if group not in GROUPS:
+        bad(f"group {group!r} is not one this script knows")
+    root = info["root"]
+    files = listing.get("files")
+    if not isinstance(files, list):
+        bad("pack-files.json has no list of files")
+    by, seen = {}, set()
+    for f in files:
+        if not isinstance(f, dict) or not isinstance(f.get("path"), str):
+            bad("a file of pack-files.json has no path")
+        p = f["path"]
+        if not safe_name(p, root) or p.endswith("/"):
+            bad(f"{p!r} would leave {root}/")
+        if p.lower() in seen:
+            bad(f"{p} is listed twice (perhaps only by upper and lower case)")
+        seen.add(p.lower())
+        by[p] = f
+        if not int_ok(f.get("bytes")) or not SHA256_TEXT.fullmatch(str(f.get("sha256", ""))):
+            bad(f"{p}: its bytes or sha256 is not right in pack-files.json")
+        if fmt == FORMAT1 and any(k in f for k in ("filter", "copy_of", "top_of", "reduced")):
+            bad(f"{p}: fields of format 2 in a pack of format 1")
+        if "filter" in f:
+            h = f.get("filter_header")
+            if f["filter"] not in FILTERS:
+                bad(f"{p}: filter {f['filter']!r} is not one this script knows")
+            if not int_ok(h) or h not in DDS_HEADERS or h > f["bytes"]:
+                bad(f"{p}: filter_header {h!r} is not a DDS header's length (128 or 148) within the file")
+            if "copy_of" in f:
+                bad(f"{p}: a copy with a filter")
+    holders = [f for f in files if "copy_of" not in f]
+    for f in files:
+        if "copy_of" in f:
+            c = f["copy_of"]
+            src = by.get(c) if isinstance(c, str) else None
+            if src is None or "copy_of" in src or c == f["path"]:
+                bad(f"{f['path']}: copy_of {c!r} names no file of this pack with bytes of its own")
+            if src["bytes"] != f["bytes"] or src["sha256"] != f["sha256"]:
+                bad(f"{f['path']}: copy_of {c} has another size or sha256")
+    members = [m for m in z.infolist() if m.filename not in ("pack.json", "pack-files.json")]
+    escapes = [m.filename for m in members if not safe_name(m.filename, root)]
+    if escapes:
+        bad(f"{len(escapes)} entries would leave {root}/ (first: {escapes[0]!r})")
+    mfiles = [m for m in members if not m.filename.endswith("/")]
+    if len({m.filename.lower() for m in mfiles}) != len(mfiles):
+        bad("an entry's name is there twice (perhaps only by upper and lower case)")
+    if {m.filename for m in mfiles} != {f["path"] for f in holders}:
+        bad("its entries are not the ones pack-files.json lists")
+    mem = {m.filename: m for m in mfiles}
+    for f in holders:
+        if mem[f["path"]].file_size != f["bytes"]:
+            bad(f"{f['path']}: {mem[f['path']].file_size} bytes, pack-files.json says {f['bytes']}")
+    real_into = os.path.realpath(into)
+
+    def dst_of(path):
+        d = os.path.realpath(os.path.join(into, *path.split("/")))
+        if os.path.commonpath([real_into, d]) != real_into:
+            bad(f"{path} would leave {into}")
+        return d
+    if group == "hd":
+        return install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad)
+    for f in files:
+        if "top_of" in f:
+            bad(f"{f['path']}: top_of in a pack that is not an hd pack")
+        r = f.get("reduced")
+        if r is not None and not (isinstance(r, dict) and int_ok(r.get("full_bytes")) and SHA256_TEXT.fullmatch(str(r.get("full_sha256", "")))
+                                  and pack_name_ok(str(r.get("hd_pack", "")))):
+            bad(f"{f['path']}: its reduced field is not right")
+    dsts = {f["path"]: dst_of(f["path"]) for f in files}
+    temps, made, merge_mods, done = [], [], None, 0
+    t0 = last = time.time()
+    mods_path = "units-mods/MODS.json"
+    try:
+        for f in holders:
+            m, dst = mem[f["path"]], dsts[f["path"]]
+            if root == "units-mods" and f["path"] == mods_path:
+                body = z.read(m)
+                if hashlib.sha256(body).hexdigest() != f["sha256"]:
+                    bad(f"{f['path']}: its sha256 is not the one pack-files.json lists")
+                merge_mods = json.loads(body)  # (merged with what other packs put there, below)
+                continue
+            make_dirs(os.path.dirname(dst), made)
+            tmp = dst + ".fapart"
+            temps.append(tmp)
+            h, n = hashlib.sha256(), 0
+            if "filter" in f:
+                data = unfilter_entry(z.read(m), f["filter"], f["filter_header"])
+                h.update(data)
+                n = len(data)
+                with open(tmp, "wb") as w:
+                    w.write(data)
+                del data
+            else:
+                with z.open(m) as r, open(tmp, "wb") as w:
+                    while True:
+                        b = r.read(CHUNK)
+                        if not b:
+                            break
+                        h.update(b)
+                        w.write(b)
+                        n += len(b)
+            if n != f["bytes"] or h.hexdigest() != f["sha256"]:
+                bad(f"{f['path']}: its sha256 is not the one pack-files.json lists")
+            done += n
+            if time.time() - last >= 10:
+                last = time.time()
+                say(f"  {label}: {done / 1e6:.0f} MB written, {done / 1e6 / (last - t0):.0f} MB/s")
+        for f in files:
+            if "copy_of" in f:
+                dst = dsts[f["path"]]
+                make_dirs(os.path.dirname(dst), made)
+                temps.append(dst + ".fapart")
+                shutil.copyfile(dsts[f["copy_of"]] + ".fapart", dst + ".fapart")
+                done += f["bytes"]
+    except Exception as e:  # (anything: this run's own .fapart files and folders removed, nothing installed)
+        undo(temps, made)
+        if isinstance(e, FetchError):
+            raise
+        raise FetchError(EXIT_PACK, f"{label}: {type(e).__name__}: {e}: nothing installed (this run's .fapart files removed)")
     for t in temps:
         os.replace(t, t[:-len(".fapart")])
-    if merge_mods is not None:  # (as unpack: units-mods/MODS.json holds every mods pack's mods)
+    if merge_mods is not None:  # (units-mods/MODS.json: one file for every mods pack, each pack's mods merged into it)
         p = os.path.join(into, "units-mods", "MODS.json")
         have = read_mods_json(p) or {"mods": {}}
         have.setdefault("mods", {}).update(merge_mods.get("mods", {}))
         have["made"] = now_text()
-        have["why"] = "the mods' remasters installed from packs (package.py fetch)"
-        with open(p, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(have, f, indent=1)
+        have["why"] = "the mods' remasters installed from packs (package.py)"
+        with open(p, "w", encoding="utf-8", newline="\n") as fo:
+            json.dump(have, fo, indent=1)
     record = dict(info)
     record["installed"] = now_text()
-    record["pack_sha256"] = pack_sha256
-    record["files"] = [f for f in listing["files"] if f["path"] != "units-mods/MODS.json"]
-    os.makedirs(os.path.join(into, "packs"), exist_ok=True)
-    with open(os.path.join(into, "packs", name + ".json.new"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(record, f, indent=1)
-    os.replace(os.path.join(into, "packs", name + ".json.new"), os.path.join(into, "packs", name + ".json"))
-    return len(record["files"]), done
+    if pack_sha256:
+        record["pack_sha256"] = pack_sha256
+    rec_files, reduced = [], 0
+    for f in files:
+        if root == "units-mods" and f["path"] == mods_path:
+            continue
+        e = {"path": f["path"], "bytes": f["bytes"], "sha256": f["sha256"]}
+        if "reduced" in f:
+            e["state"] = "standard"
+            e["reduced"] = f["reduced"]
+            reduced += 1
+        rec_files.append(e)
+    record["files"] = rec_files
+    if reduced:
+        record["textures"] = "standard"
+    write_record(into, name, record)
+    return len(rec_files), done, record
+
+
+def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad):
+    """An hd pack ON TOP of its installed base: each reduced file rebuilt to the original = the blob (the original's
+    header and level 0) + the reduced file without its own header, written to <file>.fapart with its sha256 checked
+    against the original's, and when all are written renamed over the reduced files. Refused when the base's record is
+    not there (an hd pack without its base), names another hd pack, or a file is neither the base's reduced file nor
+    already the original (then it is left as it is: "already full"). The base's record then names each file's full
+    size and sha256 (state "full") and says textures "full"; the hd pack's own record lists what it rebuilt."""
+    name = info["name"]
+    base = info.get("base")
+    if not isinstance(base, str) or not pack_name_ok(base):
+        bad("an hd pack that names no base pack")
+    rec_path = os.path.join(into, "packs", base + ".json")
+    if not os.path.isfile(rec_path):
+        bad(f"the hd pack of {base}, which is not installed here (no packs/{base}.json): install {base} first")
+    try:
+        with open(rec_path, encoding="utf-8") as fi:
+            brec = json.load(fi)
+    except (OSError, ValueError) as e:
+        bad(f"packs/{base}.json is unreadable ({e})")
+    if brec.get("hd_pack") != name:
+        bad(f"packs/{base}.json names the hd pack {brec.get('hd_pack')!r}, not {name}")
+    bfiles = {e.get("path"): e for e in brec.get("files", []) if isinstance(e, dict)}
+    for f in files:
+        t = f.get("top_of")
+        if not isinstance(t, str) or f["path"] != t + HD_SUFFIX:
+            bad(f"{f['path']}: an hd entry is named <its file>{HD_SUFFIX} and names that file in top_of")
+        e = bfiles.get(t)
+        r = e.get("reduced") if e else None
+        hb, rb, rs = f.get("header_bytes"), f.get("reduced_bytes"), f.get("reduced_sha256")
+        if not (isinstance(r, dict) and r.get("hd_pack") == name and r.get("full_sha256") == f.get("full_sha256")
+                and r.get("full_bytes") == f.get("full_bytes")):
+            bad(f"{t}: not a reduced file of {base} that this hd pack completes")
+        if not (int_ok(hb) and hb in DDS_HEADERS and int_ok(rb) and SHA256_TEXT.fullmatch(str(rs or "")) and int_ok(f.get("full_bytes"))
+                and f["bytes"] >= hb and f["full_bytes"] == f["bytes"] + rb - hb):
+            bad(f"{t}: its blob ({f['bytes']} bytes) and its reduced file do not make the original's size")
+        dst_of(t)
+    temps, done, rebuilt, already = [], 0, [], 0
+    t0 = last = time.time()
+    try:
+        for f in files:
+            t = f["top_of"]
+            dst = dst_of(t)
+            holder = by[f["copy_of"]] if "copy_of" in f else f
+            raw = z.read(mem[holder["path"]])
+            blob = unfilter_entry(raw, holder["filter"], holder["filter_header"]) if "filter" in holder else raw
+            del raw
+            if len(blob) != f["bytes"] or hashlib.sha256(blob).hexdigest() != f["sha256"]:
+                bad(f"{f['path']}: its sha256 is not the one pack-files.json lists")
+            if not os.path.isfile(dst):
+                bad(f"{t} is not installed (install {base} again)")
+            size = os.path.getsize(dst)
+            rebuilt.append({"path": t, "bytes": f["full_bytes"], "sha256": f["full_sha256"]})
+            if size == f["full_bytes"] and sha256_of(dst) == f["full_sha256"]:
+                already += 1
+                continue
+            if size != f["reduced_bytes"]:
+                bad(f"{t} is neither {base}'s reduced file nor the original ({size} bytes)")
+            tmp = dst + ".fapart"
+            temps.append(tmp)
+            hr, hf = hashlib.sha256(), hashlib.sha256()
+            hf.update(blob)
+            with open(dst, "rb") as r, open(tmp, "wb") as w:
+                w.write(blob)
+                head = r.read(f["header_bytes"])
+                hr.update(head)
+                while True:
+                    b = r.read(CHUNK)
+                    if not b:
+                        break
+                    hr.update(b)
+                    hf.update(b)
+                    w.write(b)
+            del blob
+            if hr.hexdigest() != f["reduced_sha256"]:
+                bad(f"{t} is neither {base}'s reduced file nor the original (its sha256)")
+            if hf.hexdigest() != f["full_sha256"]:
+                bad(f"{t}: the rebuild is not the original (sha256)")
+            done += f["full_bytes"]
+            if time.time() - last >= 10:
+                last = time.time()
+                say(f"  {label}: {done / 1e6:.0f} MB rebuilt, {done / 1e6 / (last - t0):.0f} MB/s")
+    except Exception as e:  # (anything: this run's own .fapart files removed, nothing installed)
+        undo(temps, [])
+        if isinstance(e, FetchError):
+            raise
+        raise FetchError(EXIT_PACK, f"{label}: {type(e).__name__}: {e}: nothing installed (this run's .fapart files removed)")
+    for tmp in temps:
+        os.replace(tmp, tmp[:-len(".fapart")])
+    for f in files:
+        e = bfiles[f["top_of"]]
+        e["bytes"], e["sha256"], e["state"] = f["full_bytes"], f["full_sha256"], "full"
+    reduced = [e for e in brec.get("files", []) if isinstance(e, dict) and "reduced" in e]
+    brec["textures"] = "full" if all(e.get("state") == "full" for e in reduced) else "standard"
+    brec["hd_installed"] = name
+    write_record(into, base, brec)
+    record = dict(info)
+    record["installed"] = now_text()
+    if pack_sha256:
+        record["pack_sha256"] = pack_sha256
+    record["files"] = []
+    record["rebuilt"] = rebuilt
+    record["already_full"] = already
+    write_record(into, name, record)
+    return len(rebuilt), done, record
 
 
 def free_bytes(path):
@@ -1457,9 +2396,17 @@ def fetch_pack(p, base, into, work, keep):
     if os.path.isfile(rec_path):
         try:
             with open(rec_path, encoding="utf-8") as f:
-                if json.load(f).get("pack_sha256") == p["sha256"]:
-                    say(f"{name}: up to date (packs/{name}.json has its sha256)")
-                    return f"{name}: up to date"
+                rec = json.load(f)
+            fresh = rec.get("pack_sha256") == p["sha256"]
+            if fresh and p.get("group") == "hd":
+                # (an hd pack is up to date only while its base still holds its files full: a base installed again
+                # since, a newer version of it, made them standard again)
+                with open(os.path.join(into, "packs", p.get("base", "") + ".json"), encoding="utf-8") as f:
+                    b = json.load(f)
+                fresh = b.get("textures") == "full" and b.get("hd_installed") == name
+            if fresh:
+                say(f"{name}: up to date (packs/{name}.json has its sha256)")
+                return f"{name}: up to date"
         except (OSError, ValueError, AttributeError):
             pass
     parts = p["parts"]
@@ -1551,6 +2498,85 @@ def cmd_fetch(a):
         say("summary: " + x)
 
 
+# ---- packset ------------------------------------------------------------------------------------------------------
+
+def pack_args(**kw):
+    d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
+         "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
+         "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False}
+    d.update(kw)
+    return argparse.Namespace(**d)
+
+
+def cmd_packset(a):
+    """Today's whole set under fixed names (docs/ui-answers.md, "fapack 2"): the map, the shared art and its hd pack,
+    the ground's 8k tier as the optional ultra pack, the units by faction each with its hd pack, FAF's units."""
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    made = a.made or now_text()
+    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json}
+    units = os.path.abspath(a.units)
+    t_all = time.time()
+    say(f"packset {made}: units {units}, units-faf {a.units_faf}, maps {a.maps} -> {out}, {a.workers} workers")
+    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json))
+    by_faction = {}
+    for u in extra["units"]:
+        by_faction.setdefault(faction_of(u), []).append(u)
+    for f in FACTIONS:
+        if f in by_faction:
+            say(f"faction {f}: {len(by_faction[f])} units: {' '.join(by_faction[f])}")
+    plan = []
+    if a.maps:
+        plan.append(("maps-setons_r", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R", **common), None))
+    plan.append(("shared", pack_args(kind="units", **{"from": units}, only="_effects,_terrain", except_files="*8k*.dds", **common),
+                 "shared-hd"))
+    plan.append(("ground-ultra", pack_args(kind="units", **{"from": units}, only="_terrain", files="*8k*.dds", group="ultra",
+                                           requires_pack="shared", **common), None))
+    for f in FACTIONS:
+        if by_faction.get(f):
+            plan.append((f"units-{f}", pack_args(kind="units", **{"from": units}, faction=f, **common), f"units-{f}-hd"))
+    if a.units_faf:
+        plan.append(("units-faf", pack_args(kind="units-faf", **{"from": os.path.abspath(a.units_faf)},
+                                            mods_json=a.mods_json_faf, **{k: v for k, v in common.items() if k != "mods_json"}),
+                     "units-faf-hd"))
+    rows = []
+    for name, args, hd in plan:
+        args.out = os.path.join(out, name + ".fapack")
+        args.name = name
+        if hd:
+            args.split_top = os.path.join(out, hd + ".fapack")
+            args.hd_name = hd
+        say(f"---- {name}" + (f" + {hd}" if hd else ""))
+        kind, arc_root, entries, extra = select_files(args)
+        r = make_pack2(args, kind, arc_root, entries, extra)
+        group = args.group or ""
+        rows.append({"name": name, "group": group, "files": r["files"], "original_bytes": r["selection_bytes"],
+                     "installed_bytes": r["bytes"], "pack_bytes": r["pack_bytes"], "seconds": r["seconds"],
+                     "pair_original_bytes": r["selection_bytes"], "stats": r["stats"], "verdicts": r["verdicts"]})
+        if r["hd"]:
+            h = r["hd"]
+            rows.append({"name": h["name"], "group": "hd", "files": h["files"], "original_bytes": h["bytes"],
+                         "installed_bytes": h["bytes"], "pack_bytes": h["pack_bytes"], "seconds": None, "base": name})
+    say("---- the set")
+    say(f"{'pack':22} {'group':6} {'files':>6} {'originals MB':>13} {'installs MB':>12} {'pack MB':>10} {'pack %':>7} {'s':>7} {'MB/s':>6}")
+    for r in rows:
+        s = r["seconds"]
+        say(f"{r['name']:22} {r['group'] or '-':6} {r['files']:6d} {r['original_bytes'] / 1e6:13.1f} {r['installed_bytes'] / 1e6:12.1f} "
+            f"{r['pack_bytes'] / 1e6:10.1f} {r['pack_bytes'] / max(r['installed_bytes'], 1) * 100:6.1f}% "
+            + (f"{s:7.1f} {r['pair_original_bytes'] / 1e6 / max(s, 1e-3):6.0f}" if s is not None else f"{'(with base)':>14}"))
+    default = [r for r in rows if r["group"] == ""]
+    hd_rows = [r for r in rows if r["group"] == "hd"]
+    ultra = [r for r in rows if r["group"] == "ultra"]
+    for what, sel in (("default install (maps + shared + the unit packs, standard textures)", default),
+                      ("+ the hd packs (full textures)", default + hd_rows),
+                      ("+ ground-ultra (everything)", default + hd_rows + ultra)):
+        pb = sum(r["pack_bytes"] for r in sel)
+        say(f"{what}: download {pb / 1e9:.2f} GB")
+    say(f"the set in {time.time() - t_all:.0f} s; {sum(r['pack_bytes'] for r in rows) / 1e9:.2f} GB in {out}")
+    with open(os.path.join(out, "packset.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"made": made, "rows": rows}, f, indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1567,10 +2593,37 @@ def main():
     p.add_argument("--out", required=True, help="the pack file (<name>.fapack)")
     p.add_argument("--name", help="the pack's name (default: the file's name)")
     p.add_argument("--only", help="only these map folders / unit ids / mod folders, comma-separated")
-    p.add_argument("--deflate", action="store_true", help="compress the entries (off: stored, until compression is decided)")
+    p.add_argument("--except", dest="except_", help="not these map folders / unit folders, comma-separated (after the rules)")
+    p.add_argument("--files", help="only files matching these patterns (fnmatch, case ignored, comma-separated): against the "
+                                   "path inside the unit's export/moho64 or the map's folder, and against the file name")
+    p.add_argument("--except-files", help="not files matching these patterns (as --files)")
+    p.add_argument("--faction", choices=FACTIONS, help="units / units-faf: only the units of this faction by their id's letters "
+                                                       "(second letter E uef, R cybran, A aeon, S seraphim; first U X D Z or S); "
+                                                       "the shared folders _* belong to none")
+    p.add_argument("--format", type=int, default=2, help="2 (default): deflate with the block filters, identical files once; "
+                                                       "1: today's stored form")
+    p.add_argument("--workers", type=int, default=1, help="format 2: worker processes (1 to 8); the pack's bytes do not depend on it")
+    p.add_argument("--level", type=int, default=DEFLATE_LEVEL, help=f"format 2: zlib level (default {DEFLATE_LEVEL})")
+    p.add_argument("--split-top", help="format 2: ALSO write this hd pack (<file>.fapack): the textures of the positive list "
+                                       "go into the base pack reduced (half size, one level fewer) and their top levels here")
+    p.add_argument("--hd-name", help="the hd pack's name (default: its file's name)")
+    p.add_argument("--group", choices=["hd", "ultra"], help="format 2: the pack's group (ultra: an optional pack of its own)")
+    p.add_argument("--requires-pack", help="format 2: names of packs this one requires, comma-separated (into pack.json)")
+    p.add_argument("--made", help="the time written as pack.json's made (default: the PC's clock now; the same --made gives the same bytes)")
+    p.add_argument("--deflate", action="store_true", help="format 1 only: compress the entries with zipfile (no filters)")
     p.add_argument("--mods-json", help="MODS.json (default: units: <from>/../work_mods/MODS.json; units-faf: <from>/../MODS.json; units-mods: <from>/MODS.json)")
-    p = sub.add_parser("unpack", help="install one art pack into an installed folder")
-    p.add_argument("--pack", required=True)
+    p = sub.add_parser("packset", help="build today's whole set of packs under fixed names")
+    p.add_argument("--units", required=True, help="visuals/work")
+    p.add_argument("--units-faf", help="visuals/work_mods/faf_base (kind units-faf)")
+    p.add_argument("--maps", help="visuals/maps (the pack maps-setons_r: the map SETONS_R)")
+    p.add_argument("--out", required=True, help="the folder for the packs (and packset.json)")
+    p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--level", type=int, default=DEFLATE_LEVEL)
+    p.add_argument("--made", help="as pack's --made, for every pack of the set")
+    p.add_argument("--mods-json", help="MODS.json for --units (default <units>/../work_mods/MODS.json)")
+    p.add_argument("--mods-json-faf", help="MODS.json for --units-faf (default <units-faf>/../MODS.json)")
+    p = sub.add_parser("unpack", help="install art packs into an installed folder, in the order given (a base, then its hd pack)")
+    p.add_argument("--pack", required=True, nargs="+")
     p.add_argument("--into", required=True)
     p = sub.add_parser("verify", help="check a stage or an installed folder against its manifest and packs")
     p.add_argument("--folder", required=True)
@@ -1588,6 +2641,8 @@ def main():
     p.add_argument("--title", action="append", help="name=Text: a pack's title for the installer (default: its name)")
     p.add_argument("--requires", action="append", help="name=other,other: packs installed with (before) this one")
     p.add_argument("--optional", action="append", help="a pack not chosen by default")
+    p.add_argument("--group", action="append", help="name=hd|ultra: a pack's group (default: its pack.json's); hd and ultra "
+                                                    "packs are optional")
     p = sub.add_parser("fetch", help="download packs from a list and install them (the installer's reference client)")
     p.add_argument("--list", required=True, help="the list packs.json: an http(s) address or a file")
     p.add_argument("--into", required=True, help="the installed folder")
@@ -1597,8 +2652,8 @@ def main():
     p.add_argument("--work", help="the download folder (default <into>/packs/download)")
     p.add_argument("--keep-parts", action="store_true", help="keep the downloaded parts after the install")
     a = ap.parse_args()
-    {"program": cmd_program, "pack": cmd_pack, "unpack": cmd_unpack, "verify": cmd_verify, "publish": cmd_publish,
-     "fetch": cmd_fetch}[a.cmd](a)
+    {"program": cmd_program, "pack": cmd_pack, "packset": cmd_packset, "unpack": cmd_unpack, "verify": cmd_verify,
+     "publish": cmd_publish, "fetch": cmd_fetch}[a.cmd](a)
 
 
 if __name__ == "__main__":

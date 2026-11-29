@@ -77,12 +77,17 @@ class Server:
                                    "--log", self.log, *flags], stdout=out, stderr=subprocess.STDOUT)
         SERVERS.append(self)
         t0 = time.time()
-        while not os.path.isfile(self.port_file):
-            if self.p.poll() is not None or time.time() - t0 > 15:
-                raise RuntimeError(f"pack_server did not start ({flags})")
-            time.sleep(0.05)
-        with open(self.port_file) as f:
-            self.port = int(f.read())
+        # (the server renames the file into place: on a busy PC a read can meet it mid-rename (PermissionError) or
+        # empty; seen twice on 2026-11-28, so the read itself is retried)
+        self.port = 0
+        while not self.port:
+            try:
+                with open(self.port_file) as f:
+                    self.port = int(f.read())
+            except (OSError, ValueError):
+                if self.p.poll() is not None or time.time() - t0 > 30:
+                    raise RuntimeError(f"pack_server did not start ({flags})")
+                time.sleep(0.05)
         self.base = f"http://127.0.0.1:{self.port}"
 
     def url(self, name="packs.json"):

@@ -1,0 +1,674 @@
+#!/usr/bin/env python3
+"""test_packs2.py - the test of "fapack 2": deflate with the block filters, identical files once, the standard / hd
+split, the set's names, publish + fetch of a split pair (docs/ui-answers.md, the entry "fapack 2").
+
+    py -B ui/tools/test_packs2.py --out <folder>
+
+Each run makes a new folder <out>/test2-<date-time> and writes only there; nothing is deleted. The textures are
+made up here (valid DDS headers: BC7, BC5, BC4, BC1, BC3 in the DX10 and the legacy four-letter forms, a cube map,
+a 256 texture, an uncompressed one, a truncated level chain; their data patterned bytes, so that deflate has
+something to find). Prints "ok" / "FAIL" lines and "TEST done: N failed (M ok)"; the exit code is the number of
+failures. The servers are this test's own processes, stopped by their ids.
+"""
+import argparse, hashlib, json, os, random, re, shutil, struct, subprocess, sys, time, zipfile
+
+TOOLS = os.path.abspath(os.path.dirname(__file__))
+PKG = os.path.join(TOOLS, "package.py")
+SRV = os.path.join(TOOLS, "pack_server.py")
+sys.dont_write_bytecode = True
+sys.path.insert(0, TOOLS)
+import package  # noqa: E402
+
+OKS, FAILS = [], []
+T = None
+MADE = "2026-11-28 12:00 -0700"
+
+
+def check(cond, what):
+    (OKS if cond else FAILS).append(what)
+    print(("ok   " if cond else "FAIL ") + what, flush=True)
+    return cond
+
+
+def note(text):
+    print("     " + text, flush=True)
+
+
+def mk(*parts):
+    p = os.path.join(T, *parts)
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+RUNS = [0]
+
+
+def pkg(*args, env=None):
+    RUNS[0] += 1
+    e = dict(os.environ)
+    e.update(env or {})
+    r = subprocess.run([sys.executable, "-B", "-X", "utf8", PKG, *args], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=e)
+    out = r.stdout + r.stderr
+    with open(os.path.join(mk("logs"), f"run{RUNS[0]:03d}.txt"), "w", encoding="utf-8") as f:
+        f.write(" ".join(args) + "\n\n" + out)
+    return r.returncode, out
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def sha_file(p):
+    with open(p, "rb") as f:
+        return sha(f.read())
+
+
+def tree(folder, skip=()):
+    out = {}
+    for base, dirs, files in os.walk(folder):
+        for n in files:
+            p = os.path.join(base, n)
+            rel = os.path.relpath(p, folder).replace(os.sep, "/")
+            if any(rel.startswith(s) for s in skip):
+                continue
+            out[rel] = (os.path.getsize(p), sha_file(p))
+    return out
+
+
+def dirs_of(folder):
+    return sorted(os.path.relpath(b, folder) for b, _, _ in os.walk(folder))
+
+
+# ---- made-up textures -------------------------------------------------------------------------------------------
+
+BLOCK = {"BC1": 8, "BC4": 8, "BC3": 16, "BC5": 16, "BC7": 16}
+DXGI = {"BC1": 71, "BC3": 77, "BC4": 80, "BC5": 83, "BC7": 98}
+FOURCC = {"BC1": b"DXT1", "BC3": b"DXT5", "BC4": b"ATI1", "BC5": b"ATI2"}
+
+
+def level_sizes(fmt, w, h, mips):
+    out = []
+    for _ in range(mips):
+        if fmt == "RGBA8":
+            out.append(w * h * 4)
+        else:
+            out.append(max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * BLOCK[fmt])
+        w, h = max(1, w // 2), max(1, h // 2)
+    return out
+
+
+def blocks(fmt, nbytes, rng):
+    """Patterned block data: each byte position of a block from a small alphabet of its own (a filter's case), and
+    for BC7 a byte 0 that sets the mode (every mode, and some zeros: "no mode")."""
+    bs = BLOCK.get(fmt, 4)
+    out = bytearray(nbytes)
+    n = nbytes // bs
+    for j in range(bs):
+        alpha = [rng.randrange(256) for _ in range(4)]
+        table = bytes(alpha[v & 3] for v in range(256))
+        if fmt == "BC7" and j == 0:
+            modes = (1, 1, 5, 6, 6, 3, 0, 2, 4, 7, 8)
+            table = bytes(0 if modes[v % 11] == 8 else ((1 << modes[v % 11]) | ((v << (modes[v % 11] + 1)) & 0xFF))
+                          for v in range(256))
+        out[j:n * bs:bs] = rng.randbytes(n).translate(table)
+    out[n * bs:] = rng.randbytes(nbytes - n * bs)
+    return bytes(out)
+
+
+def dds(fmt, w, h, mips=None, dx10=True, cube=False, seed=1, chop=0):
+    """A DDS file: header (128, or 148 with DX10) and its levels; `chop` bytes cut off the end (a truncated chain
+    when its levels then do not fill the file)."""
+    rng = random.Random(seed)
+    if mips is None:
+        mips = max(w, h).bit_length()
+    levels = level_sizes(fmt, w, h, mips)
+    faces = 6 if cube else 1
+    flags = 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000
+    caps = 0x1000 | 0x400000 | 0x8
+    caps2 = (0x200 | 0xFC00) if cube else 0
+    if fmt == "RGBA8":
+        pf = struct.pack("<II4sIIIII", 32, 0x41, b"\0\0\0\0", 32, 0xFF, 0xFF00, 0xFF0000, 0xFF000000)
+        dx10 = False
+    elif dx10:
+        pf = struct.pack("<II4sIIIII", 32, 0x4, b"DX10", 0, 0, 0, 0, 0)
+    else:
+        pf = struct.pack("<II4sIIIII", 32, 0x4, FOURCC[fmt], 0, 0, 0, 0, 0)
+    head = b"DDS " + struct.pack("<7I", 124, flags, h, w, levels[0], 0, mips) + b"\0" * 44 + pf + struct.pack("<5I", caps, caps2, 0, 0, 0)
+    assert len(head) == 128
+    if dx10:
+        head += struct.pack("<5I", DXGI[fmt], 3, 0x4 if cube else 0, 1, 0)
+    body = b"".join(blocks(fmt, n, rng) for n in levels) * faces
+    data = head + body
+    return data[:len(data) - chop] if chop else data
+
+
+def put(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def unit(root, uid, textures=True, size=2048, extra=None, seed=0):
+    """A unit folder as visuals/work holds one: export/moho64 with its lod0 mesh and textures."""
+    m = os.path.join(root, uid, "export", "moho64")
+    rng = random.Random(seed)
+    put(os.path.join(m, f"{uid}_lod0.scm"), rng.randbytes(3000) * 20)
+    with open(os.path.join(root, uid, "unit.json"), "w") as f:
+        json.dump({"unit": uid, "name": f"{uid} test unit"}, f)
+    if textures:
+        put(os.path.join(m, "textures", f"{uid}_lab_albedo.dds"), dds("BC7", size, size, seed=seed + 1))
+        put(os.path.join(m, "textures", f"{uid}_lab_normal.dds"), dds("BC5", size, size, seed=seed + 2))
+        put(os.path.join(m, "textures", f"{uid}_wreck_lab_albedo.dds"), dds("BC1", size, size // 2, dx10=False, seed=seed + 3))
+        put(os.path.join(m, "textures", f"{uid}_wreck_lab_spec.dds"), dds("BC3", size // 2, size // 2, dx10=False, seed=seed + 4))
+    for rel, data in (extra or {}).items():
+        put(os.path.join(m, rel), data)
+    return m
+
+
+def make_world(top):
+    """visuals/work, visuals/work_mods (MODS.json, faf_base), visuals/maps in miniature."""
+    work = os.path.join(top, "visuals", "work")
+    mods = os.path.join(top, "visuals", "work_mods")
+    unit(work, "UEL0001", seed=10, extra={
+        "textures/UEL0001_lab_ao.dds": dds("BC7", 2048, 2048, seed=11),
+        "textures/UEL0001_lab_masks.dds": dds("BC7", 2048, 2048, dx10=True, seed=12),
+        "textures/UEL0001_lab_spec.dds": dds("BC7", 256, 256, seed=13),               # (256: whole)
+        "textures/UEL0001_lab_damage_normal.dds": dds("BC5", 2048, 2048, dx10=False, seed=14),
+        "textures/UEL0001_ramp.dds": dds("BC7", 2048, 2048, seed=15),                 # (not a role: whole)
+        "textures/UEL0001_env_cube_albedo.dds": dds("BC7", 512, 512, cube=True, seed=16),  # (a cube map)
+        "textures/UEL0001_lab_normal_odd.dds": dds("BC5", 13, 7, seed=17),            # (odd size, 1x1 tail levels)
+        "textures/UEL0001_lab_rgba_albedo.dds": dds("RGBA8", 64, 64, seed=18),        # (uncompressed)
+        "UEL0001_lod1.scm": b"same bytes in two units " * 500,
+    })
+    unit(work, "URL0001", seed=20, extra={"URL0001_lod1.scm": b"same bytes in two units " * 500,
+                                          "textures/URL0001_lab_spec.dds": dds("BC7", 2048, 2048, seed=21, chop=1000)})  # (truncated)
+    unit(work, "XSL0001", seed=30, size=1024)
+    unit(work, "UAL0001", textures=False, seed=40)
+    unit(work, "QQX0001", textures=False, seed=50)                       # (an id of no faction: "other")
+    unit(work, "MIS0401", seed=60)                                       # (the private faction's: never)
+    with open(os.path.join(work, "MIS0401", "unit.json"), "w") as f:
+        json.dump({"unit": "MIS0401", "name": "Mitsurugi test"}, f)
+    unit(work, "BEL0402", textures=False, seed=70)                       # (a mod unit: MODS.json lists it)
+    unit(work, "UEL0105", textures=False, seed=80)
+    put(os.path.join(work, "UEL0105", "HOLD"), b"")                       # (held: never)
+    put(os.path.join(work, "UEL0001", "export", "moho64", "UEL0001_lod0.scm.bak_1"), b"a backup")  # (never)
+    ter = os.path.join(work, "_terrain", "export", "moho64", "env", "remaster")
+    put(os.path.join(ter, "setonsr_grass", "setonsr_grass_albedo_4k.dds"), dds("BC7", 2048, 2048, seed=90))
+    put(os.path.join(ter, "setonsr_grass", "setonsr_grass_normal_4k.dds"), dds("BC5", 2048, 2048, seed=91))
+    put(os.path.join(ter, "setonsr_grass", "setonsr_grass_arh_4k.dds"), dds("BC7", 2048, 2048, seed=92))
+    put(os.path.join(ter, "setonsr_grass", "setonsr_grass_albedo_8k.dds"), dds("BC7", 2048, 2048, seed=93))
+    put(os.path.join(ter, "setonsr_grass_autumn", "setonsr_grass_autumn_albedo_8k.dds"), dds("BC7", 2048, 2048, seed=93))  # (= the other 8k)
+    put(os.path.join(ter, "masks", "setonsr_mud_mask.dds"), dds("BC4", 2048, 2048, seed=94))
+    put(os.path.join(ter, "masks", "setonsr_snow_thin_cover.dds"), dds("BC4", 2048, 2048, seed=95))
+    put(os.path.join(work, "_terrain", "export", "moho64", "remap.json"), b'{"materials": {}}')
+    put(os.path.join(work, "_effects", "export", "moho64", "env", "common", "decals", "scorch_albedo.dds"), dds("BC7", 2048, 2048, seed=96))
+    put(os.path.join(work, "_effects", "export", "moho64", "textures", "particles", "spark.dds"), dds("BC3", 256, 256, dx10=False, seed=97))
+    os.makedirs(mods, exist_ok=True)
+    with open(os.path.join(mods, "MODS.json"), "w") as f:
+        json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}}}, f)
+    unit(os.path.join(mods, "faf_base"), "ZEB9501", seed=100)
+    mp = os.path.join(top, "visuals", "maps", "SETONS_R")
+    put(os.path.join(mp, "SETONS_R.scmap"), random.Random(5).randbytes(50_000) + b"\0" * 50_000)
+    put(os.path.join(mp, "env", "decal_albedo.dds"), dds("BC7", 2048, 2048, seed=110))
+    with open(os.path.join(mp, "SETONS_R_scenario.lua"), "w", newline="\n") as f:
+        f.write("ScenarioInfo = { map = '/maps/SETONS_R/SETONS_R.scmap' }\n")
+    return work, mods, os.path.join(top, "visuals", "maps")
+
+
+def source_of(arc, work, faf, maps):
+    parts = arc.split("/")
+    top = {"units": work, "units-faf": faf, "maps": maps}[parts[0]]
+    return os.path.join(top, *parts[1:])
+
+
+def listing(pack):
+    with zipfile.ZipFile(pack) as z:
+        return json.loads(z.read("pack.json")), json.loads(z.read("pack-files.json"))
+
+
+# ---- raw zip surgery (for the damaged packs) --------------------------------------------------------------------
+
+def raw_entries(pack):
+    """Every entry of a pack as (name, method, crc, size, its zip data as stored, date_time)."""
+    out = []
+    with zipfile.ZipFile(pack) as z, open(pack, "rb") as f:
+        for m in z.infolist():
+            f.seek(m.header_offset)
+            h = f.read(30)
+            n, e = struct.unpack_from("<HH", h, 26)
+            f.seek(m.header_offset + 30 + n + e)
+            out.append([m.filename, m.compress_type, m.CRC, m.file_size, f.read(m.compress_size), m.date_time])
+    return out
+
+
+def rezip(src, dst, change):
+    """A copy of a pack with change(entries, listing) applied (entries as raw_entries; listing pack-files.json's
+    object); pack-files.json written again from the listing."""
+    ents = raw_entries(src)
+    lst = json.loads(zipfile.ZipFile(src).read("pack-files.json"))
+    change(ents, lst)
+    z = package.ZipOut(dst)
+    for name, method, crc, size, data, dt in ents:
+        if name == "pack-files.json":
+            text = json.dumps(lst, indent=0).encode()
+            z.add(name, 0, package.zlib.crc32(text), len(text), text, dt)
+        else:
+            z.add(name, method, crc, size, data, dt)
+    z.close()
+    return dst
+
+
+def decode(z, name, f):
+    raw = z.read(name)
+    return package.unfilter_entry(raw, f["filter"], f["filter_header"]) if "filter" in f else raw
+
+
+# ---- the parts of the test --------------------------------------------------------------------------------------
+
+def test_filters():
+    rng = random.Random(3)
+    np_state = package.numpy_or_none()
+    note(f"numpy for the packing side: {'yes ' + np_state.__version__ if np_state is not None else 'no'}")
+    bad = []
+    count = 0
+    for name in package.FILTERS:
+        bs = 8 if name == "t8" else 16
+        for nblocks in (0, 1, 2, 3, 7, 64, 1000):
+            for tail in (0, 1, 5, bs - 1):
+                body = blocks("BC7" if name == "bc7m" else ("BC1" if bs == 8 else "BC5"), nblocks * bs, rng) + rng.randbytes(tail)
+                f = package.filter_body(name, body)
+                back = bytes(package.unfilter_body(name, f))
+                count += 1
+                if back != body or len(f) != len(body):
+                    bad.append((name, nblocks, tail))
+    check(not bad, f"every filter round-trips on {count} bodies (0 to 1000 blocks, tails of 0, 1, 5 and block-1 bytes){': ' + str(bad[:5]) if bad else ''}")
+    # (numpy's bc7m and the standard library's give the same bytes)
+    body = blocks("BC7", 16 * 5000, rng) + b"xyz"
+    a = package.filter_body("bc7m", body)
+    package._NUMPY[:] = [None]
+    b = package.filter_body("bc7m", body)
+    package._NUMPY[:] = []
+    check(a == b, "bc7m: numpy and the standard library give the same bytes")
+    # (by hand: the layout written in docs/ui-answers.md, on 3 blocks of modes 6, 1, 6 and a 2-byte tail)
+    blk = [bytes([0x40]) + bytes(range(1, 16)), bytes([0x02]) + bytes(range(101, 116)), bytes([0xC0]) + bytes(range(201, 216))]
+    body = b"".join(blk) + b"\xAA\xBB"
+    want = bytes([0x40, 0x02, 0xC0]) + bytes(range(101, 116)) + b"".join(bytes([1 + j, 201 + j]) for j in range(15)) + b"\xAA\xBB"
+    check(package.filter_body("bc7m", body) == want, "bc7m by hand: byte 0 of every block, then mode 1's rest, then mode 6's transposed, then the tail")
+    want16 = b"".join(bytes(b[j] for b in blk) for j in range(16)) + b"\xAA\xBB"
+    check(package.filter_body("t16", body) == want16, "t16 by hand: byte j of every block for j = 0..15, then the tail")
+    # (whole DDS files of every format, legacy and DX10, odd sizes)
+    bad = []
+    for fmt, w, h, dx in (("BC7", 64, 64, True), ("BC5", 13, 7, True), ("BC5", 64, 32, False), ("BC4", 33, 17, True),
+                          ("BC4", 16, 16, False), ("BC1", 5, 3, False), ("BC1", 128, 64, True), ("BC3", 9, 31, False),
+                          ("BC3", 64, 64, True), ("BC7", 1, 1, True), ("BC7", 7, 129, True)):
+        d = dds(fmt, w, h, dx10=dx, seed=w * h)
+        info = package.dds_info(d[:148], len(d))
+        if not info or not info["fills"]:
+            bad.append((fmt, w, h, dx, "header"))
+            continue
+        for f in package.FORMAT_FILTERS[info["format"]]:
+            e = d[:info["header"]] + package.filter_body(f, d[info["header"]:])
+            if package.unfilter_entry(e, f, info["header"]) != d or e[:info["header"]] != d[:info["header"]]:
+                bad.append((fmt, w, h, dx, f))
+    check(not bad, f"every filter round-trips on whole DDS files: BC7, BC5, BC4, BC1, BC3, DX10 and legacy, sizes 1x1 to 128, "
+                   f"widths not multiples of 4{': ' + str(bad) if bad else ''}")
+
+
+def test_world():
+    top = mk("world")
+    work, mods, maps = make_world(top)
+    faf = os.path.join(mods, "faf_base")
+    out = mk("packs")
+    # -- the selection rules
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "all.fapack"), "--made", MADE,
+                     "--split-top", os.path.join(out, "all-hd.fapack"), "--workers", "1")
+    check(code == 0, "pack --split-top of the whole units folder: exit 0")
+    note("\n     ".join(l for l in text.splitlines() if "  ON " in l or "  whole " in l or "packed" in l))
+    info, lst = listing(os.path.join(out, "all.fapack"))
+    hinfo, hlst = listing(os.path.join(out, "all-hd.fapack"))
+    paths = [f["path"] for f in lst["files"]]
+    folders = {p.split("/")[1] for p in paths}
+    check(folders == {"UEL0001", "URL0001", "XSL0001", "UAL0001", "QQX0001", "_terrain", "_effects"},
+          f"the selection: the private unit, the mod unit, the held unit left out ({sorted(folders)})")
+    check(not any(".bak" in p for p in paths), "no *.bak_* file packed")
+    check(info["format"] == "fapack 2" and info["hd_pack"] == "all-hd" and info["textures"] == "standard"
+          and hinfo["group"] == "hd" and hinfo["base"] == "all" and hinfo["requires"] == ["all"],
+          "pack.json: format 2; the base names its hd pack and says standard; the hd pack's group, base and requires")
+    on = {f["path"].rsplit("/", 1)[-1] for f in lst["files"] if "reduced" in f}
+    want_on = {"UEL0001_lab_albedo.dds", "UEL0001_lab_normal.dds", "UEL0001_wreck_lab_albedo.dds", "UEL0001_lab_ao.dds",
+               "UEL0001_lab_masks.dds", "UEL0001_lab_damage_normal.dds", "URL0001_lab_albedo.dds", "URL0001_lab_normal.dds",
+               "URL0001_wreck_lab_albedo.dds", "setonsr_grass_albedo_4k.dds", "setonsr_grass_normal_4k.dds",
+               "setonsr_grass_arh_4k.dds", "setonsr_snow_thin_cover.dds"}
+    check(on == want_on, f"the positive list: unit roles of 2048 and up, the ground's 4k material maps, the thin snow cover"
+                         f"{'; differs: ' + str(sorted(on ^ want_on)) if on != want_on else ''}")
+    for why in ("smaller than 2048", "a cube map", "not block-compressed", "its levels do not fill the file", "not a unit texture role",
+                "the ground's 8k tier", "ground: not a material map", "effects (particles"):
+        check(why in text, f"left whole and said why: {why}")
+    # -- the faction rule, --except, --files, --except-files
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "uef.fapack"), "--faction", "uef", "--made", MADE)
+    i2, l2 = listing(os.path.join(out, "uef.fapack"))
+    check(code == 0 and i2["units"] == ["UEL0001"] and i2["shared"] == [] and {f["path"].split("/")[1] for f in l2["files"]} == {"UEL0001"},
+          "--faction uef: UEL0001 only (no shared folder, not the held UEL0105)")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "other.fapack"), "--faction", "other", "--made", MADE)
+    i3, _ = listing(os.path.join(out, "other.fapack"))
+    check(code == 0 and i3["units"] == ["QQX0001"], f"--faction other: QQX0001 only (not the refused BEL0402 nor MIS0401): {i3['units']}")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--faction", "seraphim",
+                     "--except", "XSL0001", "--made", MADE)
+    check(code != 0 and "no files to pack" in text, "--faction seraphim --except XSL0001: nothing left, refused")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "MIS0401")
+    check(code != 0 and "private" in text, "--only naming the private unit: refused")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
+    check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
+                     "--files", "*8k*.dds", "--made", MADE)
+    _, l4 = listing(os.path.join(out, "u8k.fapack"))
+    check(code == 0 and sorted(f["path"].rsplit("/", 1)[-1] for f in l4["files"]) == ["setonsr_grass_albedo_8k.dds", "setonsr_grass_autumn_albedo_8k.dds"],
+          "--only _terrain --files *8k*.dds: the two 8k files")
+    check(sum(1 for f in l4["files"] if "copy_of" in f) == 1, "the two identical 8k files: stored once, the second a copy_of")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "no8k.fapack"), "--only", "_terrain,_effects",
+                     "--except-files", "*8k*.dds", "--made", MADE)
+    _, l5 = listing(os.path.join(out, "no8k.fapack"))
+    check(code == 0 and not any("_8k" in f["path"] for f in l5["files"]) and any("_effects" in f["path"] for f in l5["files"]),
+          "--except-files *8k*.dds: the shared folders without the 8k files")
+    # -- the entries: filters, stored, copies
+    filt = {}
+    for f in lst["files"]:
+        filt[f.get("filter", "-")] = filt.get(f.get("filter", "-"), 0) + 1
+    check(all(k in filt for k in ("t16", "t8", "bc7m")), f"the filters in use in the pack: {filt}")
+    copies = [f for f in lst["files"] if "copy_of" in f]
+    check(len(copies) >= 2 and all(c["copy_of"] in paths for c in copies),
+          f"identical files once: {len(copies)} copy_of entries ({[c['path'].rsplit('/', 1)[-1] for c in copies]})")
+    with zipfile.ZipFile(os.path.join(out, "all.fapack")) as z:
+        names = [m.filename for m in z.infolist()]
+        methods = {m.filename: m.compress_type for m in z.infolist()}
+        check(names[0] == "pack.json" and names[-1] == "pack-files.json" and methods["pack.json"] == 0,
+              "pack.json first and stored, pack-files.json last")
+        check(not any(c["path"] in names for c in copies), "a copy has no zip entry of its own")
+        check(z.testzip() is None, "zipfile's own test: every entry's CRC right")
+        # (the reduced files: valid DDS of half the size whose levels are the original's levels 1..n)
+        bad = []
+        n_red = 0
+        for f in lst["files"]:
+            if "reduced" not in f or "copy_of" in f:
+                continue
+            n_red += 1
+            red = decode(z, f["path"], f)
+            orig = open(source_of(f["path"], work, faf, None), "rb").read()
+            oi = package.dds_info(orig[:148], len(orig))
+            ri = package.dds_info(red[:148], len(red))
+            top = oi["header"] + oi["levels"][0]
+            if not (ri and ri["fills"] and ri["width"] == oi["width"] // 2 and ri["height"] == oi["height"] // 2
+                    and ri["mips"] == oi["mips"] - 1 and ri["levels"] == oi["levels"][1:] and red[ri["header"]:] == orig[top:]
+                    and ri["format"] == oi["format"] and red[128:ri["header"]] == orig[128:oi["header"]]
+                    and f["reduced"]["full_sha256"] == sha(orig) and f["sha256"] == sha(red)):
+                bad.append(f["path"])
+        check(n_red >= 10 and not bad, f"{n_red} reduced files: valid DDS of half the size, one level fewer, their levels the "
+                                       f"original's levels 1..n, the DX10 extension unchanged{': ' + str(bad) if bad else ''}")
+    # -- install: base alone (standard), verify; hd on top (full), verify; both in one run
+    inst = mk("inst", "split")
+    code, text = pkg("unpack", "--pack", os.path.join(out, "all.fapack"), "--into", inst)
+    check(code == 0, "unpack of the base pack")
+    rec = json.load(open(os.path.join(inst, "packs", "all.json"), encoding="utf-8"))
+    check(rec["textures"] == "standard" and all(e["state"] == "standard" for e in rec["files"] if "reduced" in e),
+          "after the base: packs/all.json says textures standard, every reduced file state standard")
+    bad = [f["path"] for f in lst["files"] if "reduced" not in f
+           and sha_file(os.path.join(inst, *f["path"].split("/"))) != sha_file(source_of(f["path"], work, faf, None))]
+    check(not bad, f"after the base: every whole file equals its source ({len(lst['files']) - len(on)} files, the copies too)")
+    code, text = pkg("verify", "--folder", inst)
+    check(code == 0 and "textures standard" in text, "verify after the base: exit 0, textures standard")
+    snap = tree(inst)
+    # (an hd pack without its base: refused, nothing written)
+    lone = mk("inst", "lone")
+    code, text = pkg("unpack", "--pack", os.path.join(out, "all-hd.fapack"), "--into", lone)
+    check(code != 0 and "install all first" in text and tree(lone) == {} and dirs_of(lone) == ["."],
+          "an hd pack without its base installed: refused, nothing written")
+    code, text = pkg("unpack", "--pack", os.path.join(out, "all-hd.fapack"), "--into", inst)
+    check(code == 0, "unpack of the hd pack on top of the base")
+    bad = [p for p in paths if sha_file(os.path.join(inst, *p.split("/"))) != sha_file(source_of(p, work, faf, None))]
+    check(not bad, f"after base + hd: EVERY file is the original, byte for byte ({len(paths)} files){': ' + str(bad[:3]) if bad else ''}")
+    rec = json.load(open(os.path.join(inst, "packs", "all.json"), encoding="utf-8"))
+    hrec = json.load(open(os.path.join(inst, "packs", "all-hd.json"), encoding="utf-8"))
+    check(rec["textures"] == "full" and rec["hd_installed"] == "all-hd" and all(
+        e["state"] == "full" and e["bytes"] == e["reduced"]["full_bytes"] and e["sha256"] == e["reduced"]["full_sha256"]
+        for e in rec["files"] if "reduced" in e), "after the hd: the base's record names the full size and sha256, state full")
+    check(len(hrec["rebuilt"]) == len(on) and hrec["files"] == [], "the hd pack's record lists what it rebuilt")
+    code, text = pkg("verify", "--folder", inst)
+    check(code == 0 and "textures full" in text, "verify after base + hd: exit 0, textures full")
+    code, text = pkg("unpack", "--pack", os.path.join(out, "all-hd.fapack"), "--into", inst)
+    check(code == 0 and json.load(open(os.path.join(inst, "packs", "all-hd.json")))["already_full"] == len(on),
+          "the hd pack installed again: every file already full, left as it is")
+    both = mk("inst", "both")
+    code, text = pkg("unpack", "--pack", os.path.join(out, "all.fapack"), os.path.join(out, "all-hd.fapack"), "--into", both)
+    check(code == 0 and tree(both, skip=("packs/",)) == tree(inst, skip=("packs/",)), "base and hd in one run: the originals")
+    # (the base installed again over a full install: standard again; verify says the hd record no longer holds)
+    again = mk("inst", "again")
+    pkg("unpack", "--pack", os.path.join(out, "all.fapack"), os.path.join(out, "all-hd.fapack"), "--into", again)
+    pkg("unpack", "--pack", os.path.join(out, "all.fapack"), "--into", again)
+    code, text = pkg("verify", "--folder", again)
+    check(code != 0 and "install the hd pack again" in text, "the base installed again after the hd: verify names the stale hd record")
+    # -- format 1 still unpacks
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "v1.fapack"), "--format", "1", "--faction", "cybran")
+    v1 = mk("inst", "v1")
+    code2, text2 = pkg("unpack", "--pack", os.path.join(out, "v1.fapack"), "--into", v1)
+    i1, l1 = listing(os.path.join(out, "v1.fapack"))
+    check(code == 0 and code2 == 0 and i1["format"] == "fapack 1" and all(
+        sha_file(os.path.join(v1, *f["path"].split("/"))) == sha_file(source_of(f["path"], work, faf, None)) for f in l1["files"]),
+        "a format-1 pack (--format 1) still unpacks, every file its source")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "v1x.fapack"), "--format", "1",
+                     "--split-top", os.path.join(out, "v1x-hd.fapack"))
+    check(code != 0 and "need --format 2" in text, "--split-top with --format 1: refused")
+    return work, mods, maps, out, snap
+
+
+def test_damage(work, out):
+    base, hdp = os.path.join(out, "all.fapack"), os.path.join(out, "all-hd.fapack")
+    _, lst = listing(base)
+    _, hlst = listing(hdp)
+    dmg = mk("damaged")
+
+    def first(pred, files):
+        return next(f for f in files if pred(f))
+
+    def refused(pack, what, need=None, on_base=False):
+        into = mk("inst", "dmg-" + re.sub(r"\W+", "_", what)[:40])
+        if on_base:
+            pkg("unpack", "--pack", base, "--into", into)
+        before, dirs = tree(into), dirs_of(into)
+        code, text = pkg("unpack", "--pack", pack, "--into", into)
+        fa = [os.path.join(b, n) for b, _, fs in os.walk(into) for n in fs if n.endswith(".fapart")]
+        ok = code != 0 and tree(into) == before and dirs_of(into) == dirs and not fa and (need is None or need in text)
+        check(ok, f"{what}: refused, nothing written")
+        if not ok:
+            note(text[-600:])
+
+    deflated = first(lambda f: "copy_of" not in f and "filter" in f, lst["files"])
+
+    def flip(ents, l):
+        for e in ents:
+            if e[0] == deflated["path"]:
+                b = bytearray(e[4])
+                b[len(b) // 2] ^= 0xFF
+                e[4] = bytes(b)
+    refused(rezip(base, os.path.join(dmg, "flip.fapack"), flip), "flipped bytes in a deflate stream")
+
+    def wrong_sha(ents, l):
+        f = first(lambda f: f["path"] == lst["files"][-1]["path"], l["files"])
+        f["sha256"] = "0" * 64
+    refused(rezip(base, os.path.join(dmg, "sha.fapack"), wrong_sha), "a wrong sha256 in pack-files.json (the pack's last file)", "sha256")
+
+    def copy_missing(ents, l):
+        f = first(lambda f: "copy_of" in f, l["files"])
+        f["copy_of"] = "units/NOPE0001/export/moho64/none.scm"
+    refused(rezip(base, os.path.join(dmg, "copy1.fapack"), copy_missing), "a copy_of naming a missing path", "copy_of")
+
+    def copy_outside(ents, l):
+        f = first(lambda f: "copy_of" in f, l["files"])
+        f["copy_of"] = "units/../../outside.scm"
+    refused(rezip(base, os.path.join(dmg, "copy2.fapack"), copy_outside), "a copy_of naming a path outside the pack", "copy_of")
+
+    for h in (100000, 12, 129, -1):
+        def absurd(ents, l, h=h):
+            f = first(lambda f: f["path"] == deflated["path"], l["files"])
+            f["filter_header"] = h
+        refused(rezip(base, os.path.join(dmg, f"hdr{h}.fapack"), absurd), f"a filter with the header length {h}", "filter_header")
+
+    def unknown_filter(ents, l):
+        first(lambda f: f["path"] == deflated["path"], l["files"])["filter"] = "lzma"
+    refused(rezip(base, os.path.join(dmg, "filt.fapack"), unknown_filter), "an unknown filter", "filter")
+
+    # (hd: a blob too short; a blob whose sha256 is wrong; on an installed base)
+    targets = {f["copy_of"] for f in hlst["files"] if "copy_of" in f}
+    hf = first(lambda f: "copy_of" not in f and f["path"] not in targets, hlst["files"])  # (a blob no copy names)
+
+    def short(ents, l):
+        with zipfile.ZipFile(hdp) as z:
+            blob = decode(z, hf["path"], hf)[:-16]
+        for e in ents:
+            if e[0] == hf["path"]:
+                e[1], e[2], e[3], e[4] = 0, package.zlib.crc32(blob), len(blob), blob
+        f = first(lambda f: f["path"] == hf["path"], l["files"])
+        f.pop("filter", None)
+        f.pop("filter_header", None)
+        f["bytes"], f["sha256"] = len(blob), sha(blob)
+    refused(rezip(hdp, os.path.join(dmg, "short.fapack"), short), "an hd blob too short", "original's size", on_base=True)
+
+    def hd_sha(ents, l):
+        first(lambda f: f["path"] == hlst["files"][-1]["path"], l["files"])["sha256"] = "1" * 64
+    refused(rezip(hdp, os.path.join(dmg, "hdsha.fapack"), hd_sha), "an hd blob with a wrong sha256 (the last one)", "sha256", on_base=True)
+
+    def hd_other(ents, l):
+        first(lambda f: True, l["files"])["full_sha256"] = "2" * 64
+    refused(rezip(hdp, os.path.join(dmg, "hdother.fapack"), hd_other), "an hd entry whose original is not the base's", "completes", on_base=True)
+
+
+def test_determinism(work, out):
+    a1, a8, an = (os.path.join(out, f"det{n}.fapack") for n in ("1", "8", "np"))
+    pkg("pack", "--kind", "units", "--from", work, "--out", a1, "--split-top", a1.replace(".fapack", "-hd.fapack"),
+        "--name", "det", "--hd-name", "det-hd", "--workers", "1", "--made", MADE)
+    pkg("pack", "--kind", "units", "--from", work, "--out", a8, "--split-top", a8.replace(".fapack", "-hd.fapack"),
+        "--name", "det", "--hd-name", "det-hd", "--workers", "8", "--made", MADE)
+    pkg("pack", "--kind", "units", "--from", work, "--out", an, "--split-top", an.replace(".fapack", "-hd.fapack"),
+        "--name", "det", "--hd-name", "det-hd", "--workers", "3", "--made", MADE, env={"PACKAGE_NO_NUMPY": "1"})
+    s = [sha_file(p) for p in (a1, a8, an)]
+    h = [sha_file(p.replace(".fapack", "-hd.fapack")) for p in (a1, a8, an)]
+    check(len(set(s)) == 1 and len(set(h)) == 1, f"the same input: the same pack bytes with 1 and 8 workers, and 3 without numpy "
+                                                 f"(base {s[0][:16]}, hd {h[0][:16]})")
+
+
+def test_level(work):
+    """deflate 6 against 9 on the made-up textures (the real measure is in the set's run; this only shows both work)."""
+    with open(os.path.join(work, "UEL0001", "export", "moho64", "textures", "UEL0001_lab_albedo.dds"), "rb") as f:
+        d = f.read()
+    r = {}
+    for lv in (6, 9):
+        t = time.perf_counter()
+        m, flt, crc, z = package.encode(d, ("t16", "bc7m"), 148, lv)
+        r[lv] = (len(z), time.perf_counter() - t, flt)
+    note(f"a made-up BC7 2048: level 6 {r[6][0]} bytes {r[6][1]:.2f} s ({r[6][2]}), level 9 {r[9][0]} bytes {r[9][1]:.2f} s ({r[9][2]})")
+
+
+def test_packset_and_fetch(work, mods, maps):
+    faf = os.path.join(mods, "faf_base")
+    sout = mk("set")
+    code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--out", sout, "--workers", "4", "--made", MADE)
+    check(code == 0, "packset on the made-up folders: exit 0")
+    got = sorted(n[:-7] for n in os.listdir(sout) if n.endswith(".fapack"))
+    want = sorted(["maps-setons_r", "shared", "shared-hd", "ground-ultra", "units-uef", "units-uef-hd", "units-cybran",
+                   "units-cybran-hd", "units-seraphim", "units-aeon", "units-other", "units-faf", "units-faf-hd"])
+    check(got == want, f"packset: the fixed names ({got})")
+    note("(units-seraphim has no hd pack: its textures are 1024; units-aeon and units-other hold a unit without textures)")
+    gi, _ = listing(os.path.join(sout, "ground-ultra.fapack"))
+    si, sl = listing(os.path.join(sout, "shared.fapack"))
+    check(gi["group"] == "ultra" and gi["requires"] == ["shared"] and not any("_8k" in f["path"] for f in sl["files"]) and si["hd_pack"] == "shared-hd",
+          "packset: ground-ultra in group ultra, requires shared; shared without the 8k files, its hd pack shared-hd")
+    mi, ml = listing(os.path.join(sout, "maps-setons_r.fapack"))
+    check(mi["kind"] == "maps" and "hd_pack" not in mi and not any("reduced" in f for f in ml["files"]), "packset: the map whole (no split)")
+    # -- publish + fetch of a split pair (and the ultra pack) through pack_server on 127.0.0.1
+    pub = mk("pub")
+    packs = [os.path.join(sout, n + ".fapack") for n in ("units-uef", "units-uef-hd", "shared", "shared-hd", "ground-ultra")]
+    code, text = pkg("publish", "--packs", *packs, "--out", pub, "--part-bytes", str(1 << 20))
+    check(code == 0, "publish of units-uef, units-uef-hd, shared, shared-hd, ground-ultra")
+    lst = json.load(open(os.path.join(pub, "packs.json"), encoding="utf-8"))
+    by = {p["name"]: p for p in lst["packs"]}
+    check(by["units-uef-hd"]["group"] == "hd" and by["units-uef-hd"]["base"] == "units-uef" and by["units-uef-hd"]["optional"] is True
+          and by["units-uef-hd"]["requires"] == ["units-uef"] and by["ground-ultra"]["group"] == "ultra" and by["ground-ultra"]["optional"] is True
+          and by["ground-ultra"]["requires"] == ["shared"] and by["units-uef"]["group"] == "" and by["units-uef"]["optional"] is False
+          and by["units-uef"]["base"] == "", "packs.json: group, base, requires and optional from each pack.json")
+    _, hl = listing(os.path.join(sout, "units-uef-hd.fapack"))
+    check(by["units-uef-hd"]["installed_bytes"] == sum(f["full_bytes"] for f in hl["files"]),
+          "packs.json: an hd pack's installed_bytes = the originals it writes (the space its install needs)")
+    port_file = os.path.join(mk("logs"), "srv.port")
+    log = open(os.path.join(mk("logs"), "srv.out"), "w")
+    srv = subprocess.Popen([sys.executable, "-B", SRV, "--folder", pub, "--port", "0", "--port-file", port_file], stdout=log, stderr=subprocess.STDOUT)
+    try:
+        t0 = time.time()
+        port = None
+        while port is None:
+            if srv.poll() is not None or time.time() - t0 > 15:
+                raise RuntimeError("pack_server did not start")
+            try:
+                with open(port_file) as f:
+                    port = int(f.read())
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        url = f"http://127.0.0.1:{port}/packs.json"
+        inst = mk("inst", "fetch")
+        code, text = pkg("fetch", "--list", url, "--into", inst)
+        rec = json.load(open(os.path.join(inst, "packs", "units-uef.json"), encoding="utf-8"))
+        check(code == 0 and rec["textures"] == "standard" and not os.path.isfile(os.path.join(inst, "packs", "units-uef-hd.json"))
+              and not os.path.isfile(os.path.join(inst, "packs", "ground-ultra.json")),
+              "fetch by default: the base packs (standard textures), not the hd or ultra packs")
+        code, text = pkg("fetch", "--list", url, "--into", inst, "--packs", "units-uef-hd,shared-hd,ground-ultra")
+        check(code == 0 and "units-uef: up to date" in text and "shared: up to date" in text, f"fetch of the hd and ultra packs: exit 0, the bases up to date")
+        _, ul = listing(os.path.join(sout, "units-uef.fapack"))
+        _, shl = listing(os.path.join(sout, "shared.fapack"))
+        _, gl = listing(os.path.join(sout, "ground-ultra.fapack"))
+        allp = [f["path"] for f in ul["files"] + shl["files"] + gl["files"]]
+        bad = [p for p in allp if sha_file(os.path.join(inst, *p.split("/"))) != sha_file(source_of(p, work, faf, maps))]
+        check(not bad, f"after the fetch of base + hd + ultra: all {len(allp)} files the originals{': ' + str(bad[:3]) if bad else ''}")
+        code, text = pkg("fetch", "--list", url, "--into", inst, "--packs", "units-uef-hd")
+        check(code == 0 and "units-uef-hd: up to date" in text, "fetch of the hd pack again: up to date")
+        code, text = pkg("verify", "--folder", inst)
+        check(code == 0 and "units-uef: textures full" in text and "shared: textures full" in text, "verify after the fetches: exit 0, textures full")
+        # (the base fetched again into a fresh folder, then hd: the same; an hd pack whose base is standard again is not "up to date")
+        pkg("unpack", "--pack", os.path.join(sout, "units-uef.fapack"), "--into", inst)
+        code, text = pkg("fetch", "--list", url, "--into", inst, "--packs", "units-uef-hd")
+        check(code == 0 and "units-uef-hd: installed" in text, "the base installed again: the hd pack is no longer up to date and is installed again")
+    finally:
+        if srv.poll() is None:
+            srv.terminate()  # (this test's own server, by its process)
+            try:
+                srv.wait(10)
+            except subprocess.TimeoutExpired:
+                srv.kill()
+        log.close()
+    check(srv.poll() is not None, "the test's server is stopped")
+
+
+def main():
+    global T
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    T = os.path.join(os.path.abspath(a.out), "test2-" + time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(T)
+    t0 = time.time()
+    print(f"TEST folder {T} ({time.strftime('%Y-%m-%d %H:%M:%S')}, the PC's clock)", flush=True)
+    try:
+        test_filters()
+        work, mods, maps, out, _ = test_world()
+        test_damage(work, out)
+        test_determinism(work, out)
+        test_level(work)
+        test_packset_and_fetch(work, mods, maps)
+    except Exception as e:  # (the test itself broke: one failure, named)
+        import traceback
+        traceback.print_exc()
+        check(False, f"the test itself broke: {type(e).__name__}: {e}")
+    print(f"TEST done: {len(FAILS)} failed ({len(OKS)} ok) in {time.time() - t0:.1f} s", flush=True)
+    sys.exit(len(FAILS))
+
+
+if __name__ == "__main__":
+    main()
