@@ -25,6 +25,12 @@
 --   short:   a live game of another seed run to beat 100 (-- /proofcase short)
 --   other:   the front end (-- /proofcase other): "moho64_proof_other" (the record's replay with the short game's .gfp
 --            beside it): "the record is of another game, not a proof", same nil
+--   older:   the front end (-- /proofcase older): "moho64_proof_form1", a FORM 1 file of an earlier build beside its
+--            replay (the runner's fixture): compared as any, identical, the tooltip notes the older build
+--   build:   the front end (-- /proofcase build): "moho64_proof_build", the record's form 2 file with its stamp changed
+--            in a copy: "record from another build, not a proof", same nil, both stamps in the tooltip
+--   (record also gives three failing sim callbacks at about ticks 460, 470 and 480: the runner checks the report's
+--   warnings.txt and README for them, check_warnings.py)
 --   options: the front end (--stage setup --lua ... -- /proofcase options): the Options' Interface tab, the row Replay
 --            Proof under Crash Reports, On by default; left open (for a picture)
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
@@ -129,6 +135,10 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
             file = Replays(profile, "moho64_proof_head")
         elseif case == "other" then
             file = Replays(profile, "moho64_proof_other")
+        elseif case == "older" then
+            file = Replays(profile, "moho64_proof_form1")
+        elseif case == "build" then
+            file = Replays(profile, "moho64_proof_build")
         elseif case == "report" then
             local list = moho64ui_ReportFile("list") or {}
             local game = false
@@ -190,6 +200,16 @@ if not SessionIsReplay() then
         check("the file has content", Exists(p.file), true)
         CopyCurrentReplay(profile, "moho64_proof")
         check("kept as moho64_proof: its .gfp went with it", Exists(Replays(profile, "moho64_proof") .. ".gfp"), true)
+        -- three failing sim callbacks at known ticks (FAF's SimCallbacks.Rebuild given no arguments: it indexes its nil
+        -- `data`, and the sim says "Error running sim lua callback function 'Rebuild':"), for the report's warnings.txt
+        -- (the runner reads it)
+        local at = {}
+        for _, t in { 460, 470, 480 } do
+            WaitFor(function() return GameTick() >= t end, 1200)
+            table.insert(at, tostring(GameTick()))
+            SimCallback({ Func = 'Rebuild' })
+        end
+        LOG("TEST note the callback errors at ticks: " .. table.concat(at, " "))
         WaitFor(function() return GameTick() >= 500 end, 1200)
         local Report = import("/moho64ui/lua/report.lua")
         local zip = Report.Write("the replay proof's test", GetGameTimeSeconds())
@@ -252,8 +272,10 @@ ForkThread(function()
         check("the kind: same", p.kind, "same")
         check("its verdict, the engine's words", string.find(p.verdict or "", "^replays to the same game %(%d+ ticks compared%)$") ~= nil, true)
         check("about one total every second tick", p.ticksCompared >= 95 and p.ticksCompared <= 105, true)
-        check("written by this build's knobs (every 2, parts 10, sums 50, slices 64)",
-            p.fileEvery .. " " .. p.fileParts .. " " .. p.fileBuckets .. " " .. p.fileSlices, "2 10 50 64")
+        check("a form 2 file, written by this very build (its stamp), every 2nd tick",
+            tostring(p.fileForm) .. " " .. tostring(p.fileBuild == p.ownBuild and p.ownBuild ~= "") .. " " .. tostring(p.fileEvery), "2 true 2")
+        LOG("TEST note the build stamp: " .. tostring(p.ownBuild))
+        check("not an older build's", p.older, false)
         local text, colour = lineNow()
         check("the line: identical so far", string.find(text, "^Proof: identical so far %(beat %d+%)$") ~= nil, true)
         check("in the bar's grey", colour, grey)
@@ -362,6 +384,33 @@ ForkThread(function()
         check("its header names another game", p.other, "game")
         local text, colour = lineNow()
         check("the line says so, amber", text .. " " .. tostring(colour), "Proof: the record is of another game, not a proof " .. amber)
+        Finish()
+        return
+    end
+    if case == "older" then
+        -- a form 1 file (no build stamp: an older build's record, a fixture the runner lays beside its replay)
+        WaitFor(function() return GameTick() >= 300 end, 2400)
+        p = P()
+        LOG("TEST note: " .. Line(p))
+        check("form 1: compared", tostring(p.fileForm) .. " " .. tostring(p.older) .. " " .. tostring(p.other), "1 true nil")
+        check("form 1: the same game as far as it has run", p.same, true)
+        local text, colour = lineNow()
+        check("the line as any (identical so far, grey)", string.find(text, "^Proof: identical so far") ~= nil and colour == grey, true)
+        check("the tooltip notes the older build", string.find(Timeline.State.proofTip or "", "older build", 1, true) ~= nil, true)
+        Finish()
+        return
+    end
+    if case == "build" then
+        WaitFor(function() return GameTick() >= 100 end, 1200)
+        p = P()
+        LOG("TEST note: " .. Line(p) .. "; its stamp: " .. tostring(p.fileBuild) .. "; ours: " .. tostring(p.ownBuild))
+        check("another build's stamp: no proof either way (same is nil)", p.same, nil)
+        check("said from the stamp", p.other, "build")
+        check("its stamp read", p.fileBuild, "another build (the replay proof's test)")
+        local text, colour = lineNow()
+        check("the line says so, amber", text .. " " .. tostring(colour), "Proof: record from another build, not a proof " .. amber)
+        check("the tooltip names both builds", string.find(Timeline.State.proofTip or "", "another build (the replay proof's test)", 1, true) ~= nil and
+            string.find(Timeline.State.proofTip or "", tostring(p.ownBuild), 1, true) ~= nil, true)
         Finish()
         return
     end

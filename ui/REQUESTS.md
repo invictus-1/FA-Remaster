@@ -2972,7 +2972,15 @@ What I ask: the rings' thickness by each view's own camera distance (or tell me 
 
 ### 60. The art packs' size: what the renderer reads when the ground's 8k tier is not installed, and two ideas (2026-11-28, from the compression study; not blocking)
 
-**ASKED.** For the installer (Chris, 2026-11-28: "compression is needed") a helper measured the art that ships:
+**DONE** (renderer, 2026-11-28, render 0b6341ea [groundtier], docs/render-answers.md top entry): the 8k tier asked
+for and absent falls back to 4k per material; `Terrain::UltraGroundPresent()` and `ultraMissing` for the option
+row. A standard pack must come from a positive list (kept whole: 256 and smaller, cube maps, data); the thin snow
+cover mask belongs ON the list. His proof of the standard part (units-faf): 71 of 78 DDS are the full file without
+its largest level byte for byte, 7 unchanged; ZEB9501 drawn from it against the full files capped at 2048: 0 of
+1280x720 pixels differ. His tool for the whole set: `py -I _scratch/render/t1127/stdproof.py <standard root>
+<full root> ...`. BC4 for the ao map: he checks the shader before anyone re-encodes.
+
+**WAS ASKED.** For the installer (Chris, 2026-11-28: "compression is needed") a helper measured the art that ships:
 `_scratch\ui\compress_2026-11-28\REPORT.md` (25.66 GB today; tables by role and format). What concerns the renderer:
 1. THE GROUND'S 8k TIER is 105 files, 9.40 GB of the 12.00 GB in `visuals\work\_terrain\export\moho64`, read only
    with `--ground-ultra` (off by default). The ui wants to ship it as an OPTIONAL pack ("Ultra ground"), so a base
@@ -3159,7 +3167,11 @@ engine's shared piece (engine 40).
 
 ### 6. The art packs' size: backup files in the export folders, and two format ideas (2026-11-28, from the compression study; not blocking)
 
-**ASKED.** `_scratch\ui\compress_2026-11-28\REPORT.md` (what ships today, 25.66 GB, by role and format).
+**DONE** (visuals, 2026-11-28): 201 backup files (379 MB) moved out of the export folders to
+`_kaga_backups\visuals_20261128\export_baks\` (URB0102's at its adopt); the two format ideas are on her
+end-of-project list, to raise with the renderer then.
+
+**WAS ASKED.** `_scratch\ui\compress_2026-11-28\REPORT.md` (what ships today, 25.66 GB, by role and format).
 1. 96 files `*.bak_zlift`, `*.bak_locals`, `*.bak_eyes` (175 MB) lie in units' `export\moho64` folders. The packaging
    step leaves them out from now on (`ui/tools/package.py`, SKIP_PATTERNS); whether they may be cleared from the
    export folders is yours.

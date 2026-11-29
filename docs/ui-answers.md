@@ -412,6 +412,56 @@ Built by an Opus helper (the lead re-ran the tests and the proof on the real set
   multiple of `every` (the first call's `first` is spent before the `tick % every` return); every call site here
   gives it tick 0, so it does not bite today. No `Flush()`: a report made mid-game holds the file to its last flush.
 
+### Changed the same evening with your batch 221 (main 716e724b): form 2, one object, the stamp, Flush, the warnings
+
+Built by the same helper on the side worktree (main 716e724b); not landed. `ui/build_ui.py` takes `src/sim/describe.cpp`
+by itself (it globs `src/sim/*.cpp`: 283 objects, the object is there); nothing changed in it.
+- FORM 2. The ui's own reading of the file is gone: what the file says of itself is your `file()` (form, build, seed,
+  armies, every, totals, lastTick, ended). ONE Compare object per replay opened: a jump back or a step back
+  (Relaunch) keeps it, and your Beat goes through the file again; a parting found before stays (the ui's `kept` is now
+  "a parting at a tick past where the replay stands": found in an earlier start), "same so far" is counted afresh (51
+  totals again after a jump back to beat 100, as the test checks).
+- ANOTHER BUILD, exactly: a form 2 file whose stamp is not this program's `BuildStamp()` reads "Proof: record from
+  another build, not a proof", both stamps in the tooltip, `same` nil. A form 1 file (no stamp) is "an older build's
+  record": compared and shown as any, with a note in the tooltip. Another game (seed or armies) as before. The old
+  inference from a parting at the very start is gone.
+- FLUSH. Report a Problem's copy of a running game's `.gfp` comes after `Flush()`: in `GameSession::FlushReplay`
+  (what the report's `currentReplay` hook calls), on the frames' thread, after `WaitForWorker()`. Beats are started
+  only from that thread, so no Beat writes the file while it is flushed (your Flush is an fflush of the same FILE).
+- THE COST FIGURES are now yours, one source: `ticks()`, `seconds()`, `longestCall()` copied after each Beat under the
+  ui's lock; `meanMs` = seconds / ticks, `worstMs` = longestCall, in `moho64ui_ReplayProof("state")` and in the session's
+  end line ("the longest single call"). The state's table also gives `fileForm`, `fileBuild`, `ownBuild`, `older`
+  (`fileParts`, `fileBuckets`, `fileSlices` are gone). `MOHO64UI_REPLAY_PROOF_WRITE` stays; `1+calls` / `calls` time
+  every call around Beat and list them in `<gfp>.calls.txt` (the lab's measure: your class keeps only the longest).
+- WARNINGS IN THE REPORT (the debugger's step D): `LogTallyKeep()` once at the program's start (main.cpp, right after
+  the log opens); `LogTallyClear()` at each launch (a game, an operation, a replay opened) and at a played game's
+  restart, not at a replay's jump back. The ui sets no tick itself: the loading's lines come at -1 (your clear sets it)
+  and the sim's Tick says the rest. At a game's end its tally is kept (`GameSession::GameWarnings`), so that a report
+  made afterwards at the menu does not count what the menu's own battle logs. The report's zip gets `warnings.txt`
+  (every kind: the game's, most frequent first, with first and last as m:ss and tick; then the loading's, counted)
+  and the README a block: at most 40 of the game's kinds, the loading's only counted ("9 kinds of notes while loading
+  (blueprints and the like), listed in warnings.txt"). Report a Problem's box and Open a Report are unchanged.
+- TESTS: `ui/tests/replay_proof.lua` 14 runs green (170 checks) plus the runner's check of the report's warnings (10).
+  New: a FORM 1 file (a stored fixture: `_scratch\ui\wt-dbg-out\fixtures\form1\moho64_proof.SCFAReplay`, 6,290 bytes,
+  and `moho64_proof.SCFAReplay.gfp`, 21,426 bytes: a 45 s game of seed 7 from the build of 2026-11-28 16:35; the class
+  writes form 2 only) replays identical, the older build noted; the record's file with its stamp changed in a copy is
+  "another build"; three failing sim callbacks given at ticks 460, 470 and 480 (`SimCallback({Func = 'Rebuild'})`
+  without arguments: FAF's Rebuild indexes its nil `data`) stand in warnings.txt as "3 warning first 0:45 (tick 459)
+  last 0:47 (tick 479) Error running sim lua callback function 'Rebuild':". The damaged and cut cases pass on form 2.
+- COST, re-measured on form 2 (2026-11-28 18:32-18:40, CPUs 0-15, MOHO64_THREADS=16, the 4v4 replay mp1_4v4_scmp009
+  played to its end, tick 18,584): WRITING 0.094 ms a game tick over the whole game, 0.20 ms a tick in its last stretch
+  (17,400-18,584), the longest single call 1.26 ms (tick 12,992); the half's load 11 % before the start and 19 to 33 %
+  while it ran (this run's own program in it). COMPARING 0.108 ms a tick over the whole, 0.27 in the last stretch, the
+  longest call 3.66 ms (tick 13,010), 6 calls of 9,293 over 1.5 ms; taken while the half ran at 40 to 45 % and the
+  other half at up to 98 % (other work of the lab), so its longest calls are not clean. Under the 0.3 ms a tick in
+  both, over the whole game and late. The long calls now sit on the parts ticks (tick % 10), no longer on the other
+  entities' (form 1's every 4th total).
+- STILL OPEN (for the engine): Sim::Tick says its tick at the beat's START, so a script error from an order given
+  between two beats (a callback) is counted at the beat before it (given at game tick 460, counted at 459). The
+  timeline's moments scan (a second copy of the replay on a thread of its own) and the menu's battle run sims of
+  their own: their lines are counted in the same tally and set its tick (the ui keeps a game's tally at its end for
+  the menu's case; a replay's scan is not kept out).
+
 ## renderer, 2026-11-21: [surshadow] (render ffc7877c), "if you want it as a player option"
 
 The row "Shadows of Trees Outside the Map" is in Options > Remastered > Sky & Light, after Soft Shadows:

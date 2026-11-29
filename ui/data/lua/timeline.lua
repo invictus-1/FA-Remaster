@@ -33,7 +33,8 @@
 -- The replay proof (the debugger's step A, Chris 2026-11-28; ui/app/game_session.h ReplayProof): a replay with the
 -- played game's fingerprint beside it (<replay>.gfp) is compared as it plays; one quiet line under the bar's left side
 -- says so: "Proof: identical so far (beat 1,234)" in the bar's grey, "Proof: differs from beat 1,234 (2:03)" in amber,
--- "Proof: record from another build, not a proof" when it parts at its very start; hover: the engine's verdict.
+-- "Proof: record from another build, not a proof" when the file's build stamp is not this program's; hover: the
+-- engine's verdict.
 
 local UIUtil = import("/lua/ui/uiutil.lua")
 local LayoutHelpers = import("/lua/maui/layouthelpers.lua")
@@ -133,13 +134,16 @@ function ProofLine(p)
             "This replay has no replay proof beside it (its .gfp file): it was recorded with the option off, by the original game or before the proof existed."
     end
     local tip = (p.verdict or "") .. "."
+    -- (a form 1 file: no build stamp, written by an older build of the game; compared and shown as any)
+    if p.older then tip = tip .. " (The record is an older build's: it names no build.)" end
     if p.other == 'game' then
         return "Proof: the record is of another game, not a proof", proofAmber,
             "The proof file beside this replay names another game (its seed or its armies): it does not belong to it. " .. tip
     end
     if p.other == 'build' then
         return "Proof: record from another build, not a proof", proofAmber,
-            "The replay parts from the record at its very start, before any order: the record was written by another build of the game, or with other game files. That is no fault of the replay. " .. tip
+            "The record beside this replay was written by another build of the game (" .. tostring(p.fileBuild) .. "; this one is " ..
+            tostring(p.ownBuild) .. "): another build may play the same orders to another game, so it proves nothing either way. " .. tip
     end
     if p.same == false then
         return "Proof: differs from beat " .. Thousands(p.differsAt) .. " (" .. TimeText(p.differsAt) .. ")", proofAmber,

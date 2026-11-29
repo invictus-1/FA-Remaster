@@ -1087,6 +1087,59 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
 namespace {
 
 // `into`: the folder ("": "reports" beside the preferences); `byItself`: what the automatic report is for ("": by hand).
+// The game's warnings and errors by kind (core/log.h LogTallyEntries, the host's GameSession::GameWarnings: the game
+// running's, or the game played last's; the debugger's step D, 2026-11-28): warnings.txt for the zip, every kind, those
+// of the game first, most frequent first, each with its first and last game tick; and a short block for the README:
+// at most 40 of the game's kinds, the loading's (tick -1: before the first tick) only counted.
+std::string TickText(int tick) {
+  if (tick < 0) return "loading";
+  char b[48];
+  const int s = tick / 10;
+  std::snprintf(b, sizeof b, "%d:%02d (tick %d)", s / 60, s % 60, tick);
+  return b;
+}
+void WarningsParts(std::vector<LogTallyEntry> all, bool gameRuns, std::string* file, std::string* block) {
+  std::vector<LogTallyEntry> game, loading;
+  for (LogTallyEntry& e : all) (e.lastTick >= 0 ? game : loading).push_back(std::move(e));
+  auto order = [](const LogTallyEntry& a, const LogTallyEntry& b) {
+    return a.count != b.count ? a.count > b.count : a.firstTick != b.firstTick ? a.firstTick < b.firstTick : a.message < b.message;
+  };
+  std::sort(game.begin(), game.end(), order);
+  std::sort(loading.begin(), loading.end(), order);
+  auto lines = [](const std::vector<LogTallyEntry>& list) {
+    int n = 0;
+    for (const LogTallyEntry& e : list) n += e.count;
+    return n;
+  };
+  const std::string whose = gameRuns ? "the game running" : "the game played last (as it stood when it ended), or this run's when none was played";
+  std::string& f = *file;
+  f = "FA Remastered: the warnings and errors by kind, of " + whose + ".\n"
+      "Each kind is the message's first line (addresses and large numbers written '#'); its count; error when an error\n"
+      "line is among them, else warning; the game tick it first and last came at (ten a second; 'loading' before the\n"
+      "game's first tick). One kind a line: count, error or warning, first, last, the message (tab between).\n\n";
+  f += "In the game: " + std::to_string(game.size()) + " kinds, " + std::to_string(lines(game)) + " lines\n";
+  for (const LogTallyEntry& e : game)
+    f += std::to_string(e.count) + "\t" + (e.error ? "error" : "warning") + "\tfirst " + TickText(e.firstTick) + "\tlast " +
+         TickText(e.lastTick) + "\t" + e.message + "\n";
+  f += "\nWhile loading (before the game's first tick), or outside a game: " + std::to_string(loading.size()) + " kinds, " +
+       std::to_string(lines(loading)) + " lines\n";
+  for (const LogTallyEntry& e : loading) f += std::to_string(e.count) + "\t" + (e.error ? "error" : "warning") + "\t" + e.message + "\n";
+  std::string& b = *block;
+  if (game.empty()) {
+    b = "\nWarnings and errors in the game: none.\n";
+  } else {
+    b = "\nWarnings and errors in the game, most frequent first (" + std::to_string(game.size()) + " kinds, " +
+        std::to_string(lines(game)) + " lines; warnings.txt has them all):\n";
+    for (size_t i = 0; i < game.size() && i < 40; ++i) {
+      const LogTallyEntry& e = game[i];
+      b += "- " + std::to_string(e.count) + "x " + (e.error ? "error" : "warning") + ", first " + TickText(e.firstTick) + ", last " +
+           TickText(e.lastTick) + ": " + e.message + "\n";
+    }
+    if (game.size() > 40) b += "- (" + std::to_string(game.size() - 40) + " kinds more in warnings.txt)\n";
+  }
+  b += std::to_string(loading.size()) + " kinds of notes while loading (blueprints and the like), listed in warnings.txt.\n";
+}
+
 std::string WriteReportInto(lua_State* L, const std::string& note, const std::filesystem::path& into, const std::string& byItself, std::string* why) {
   const UserState::Config& cfg = UserState::From(L)->config();
   const std::string log = RunLogFile();
@@ -1193,6 +1246,15 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
   } else {
     inside += "- (no replay: no game played in this run yet, or a game that writes none)\n";
   }
+  // (the game's warnings and errors by kind: warnings.txt, and a block in the README below)
+  std::string warningsBlock;
+  if (cfg.gameWarnings) {
+    std::string warnings;
+    WarningsParts(cfg.gameWarnings(), cfg.liveSim != nullptr, &warnings, &warningsBlock);
+    zip.Add("warnings.txt", ShortenUserFolder(warnings));
+    inside += "- warnings.txt: the warnings and errors of the game by kind, with the game tick each first and last came at\n";
+    warningsBlock = ShortenUserFolder(warningsBlock);
+  }
   if (!cfg.prefsFile.empty() && ReadWhole(PathOf(cfg.prefsFile), &text)) {
     zip.Add("game.prefs", ShortenUserFolder(text));
     inside += "- game.prefs: the preferences (the options, the key bindings, the profiles)\n";
@@ -1208,6 +1270,7 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
             : !byItself.empty() ? std::string("The player's note: none (the console's remaster_report <a note> writes a report with one).\n")
                           : std::string("The player's note: none (remaster_report <a note> adds one).\n");
   readme += glance + glanceNow;
+  readme += warningsBlock;
   readme += "\nInside:\n" + inside +
             "\nIn the text files the user's own folder is written <user folder>; nothing else is changed.\n"
             "Nothing was sent anywhere: this file stays on this PC until you pass it on yourself.\n";

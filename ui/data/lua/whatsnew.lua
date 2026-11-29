@@ -9,6 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-11-28", lines = {
+        "Report a Problem now lists the game's warnings and errors by kind, with how often and when each first and last happened (warnings.txt in the report).",
         "Replay Proof: every game writes a small file beside its replay, and a replay's time bar then says whether it plays back exactly as the game went (\"Proof: identical so far\"). Reports carry it too. Its switch: Options > Interface > Replay Proof.",
         "Open a Report, on the main menu beside Report a Problem: pick a report from your Desktop and its game plays back to 30 seconds before the problem, paused there.",
         "In a paused replay, Ctrl + ] moves the game on by one step and Ctrl + Shift + ] by ten (one second).",

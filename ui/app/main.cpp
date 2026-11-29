@@ -409,6 +409,9 @@ int main(int argc, char** argv) {
     if (logName.size() > 4) dumpName = logName.substr(0, logName.size() - 4) + ".dmp";
   }
   ui::SetMenuNoticeLog(logName);
+  // (the warnings and errors by kind, with the game tick each kind first and last came at, kept in memory for a report:
+  // core/log.h LogTallyKeep, the debugger's step D; emptied at each new game, GameSession's launches; report.cpp)
+  LogTallyKeep();
   // The machine's block (the report bundle's part (b), 2026-11-15): what this run ran on, before anything else is
   // written, so that a log sent from another PC answers "what machine" by itself. Only where a log is written.
   if (!logName.empty()) ui::LogMachineBlock();
@@ -864,6 +867,7 @@ int main(int argc, char** argv) {
   cfg.currentReplay = [&session]() { session.FlushReplay(); return session.currentReplay; };
   // (the replay proof: moho64ui_ReplayProof("state"), the replay timeline's line and the tests; GameSession::ReplayProofNow)
   cfg.replayProofState = [&session](lua_State* L) { session.PushReplayProof(L); };
+  cfg.gameWarnings = [&session]() { return session.GameWarnings(); };  // (the report's warnings.txt)
   // (the report's screenshot: what the window shows next, read back by the renderer; none where no window is drawn into)
   cfg.captureWindow = [&session](std::function<void(const std::vector<uint8_t>& rgba, int w, int h)> got) {
     if (!session.DrawsToWindow()) return false;

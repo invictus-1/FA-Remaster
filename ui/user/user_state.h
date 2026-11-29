@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/log.h"
 #include "script/lua.hpp"
 #include "script/script_handle.h"
 #include "sim/sim_view.h"
@@ -122,6 +123,9 @@ class UserState {
     // replay, or a replay compared with it), pushed as moho64ui_ReplayProof("state")'s table (replay_timeline.cpp).
     // Unset: that function returns nil.
     std::function<void(lua_State* L)> replayProofState;
+    // The game's warnings and errors by kind (the host's GameSession::GameWarnings, core/log.h LogTallyEntries): the game
+    // running's, or the game played last's; for the report's warnings.txt (report.cpp). Unset: none.
+    std::function<std::vector<LogTallyEntry>()> gameWarnings;
     // The window's next shown frame read back and handed to `got` as RGBA bytes (w * h * 4; empty when the renderer
     // read none back): the screenshot of the report by hand (report.cpp). False, and `got` never called, where the
     // program draws into no window. Unset: none.
