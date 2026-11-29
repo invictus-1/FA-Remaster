@@ -66,6 +66,10 @@ struct PackInfo {
     std::vector<std::wstring> parts;
     std::string list_name, list_kind;       // pack.json must name the same
     std::string pack_sha256;                // the whole pack's sha256 as the list gave it: written into its record
+    // "fapack 2": the form (1 or 2); the group ("", "hd" for a pack of the top levels, "ultra" for the 8k ground); an
+    // hd pack's base; a base pack's hd pack.
+    int format = 1;
+    std::string group, base, hd_pack;
     // The pack's files (its parts, or the one file) held open by the caller without write or delete sharing, after
     // their sha256 was checked through these handles (download.h RunWithDownloads): the install reads them, not the
     // names. Not owned here.
@@ -144,6 +148,7 @@ struct Progress {
     // What is being written: -1 the program, 0.. the chosen packs in order, 1000 the setup's own files (-2 nothing yet).
     // Everything before it in that order is done.
     std::atomic<int> source{-2};
+    std::atomic<bool> rebuilding{false};  // the file now is an hd pack's: the original rebuilt ("rebuilding textures")
     // Downloads, before the install: which chosen pack (index as `source`), and how far (bytes asked of the net in this
     // run, of what was still to fetch). dl_state: 0 none, 1 downloading, 2 checking a part already on disk, 3 all
     // downloads done.
@@ -163,7 +168,15 @@ struct InstallResult {
     uint64_t files = 0, bytes = 0;
     uint64_t payload_files = 0, payload_bytes = 0;
     double payload_seconds = 0;
-    struct PackDone { std::string name, kind; uint64_t files = 0, bytes = 0; double seconds = 0; };
+    // group: "", "hd", "ultra"; textures: "standard" / "full" for a base pack with an hd pack (and "full" for the hd
+    // pack), "" otherwise; rebuilt / already: an hd pack's files rebuilt, and those that were the originals already.
+    struct PackDone {
+        std::string name, kind;
+        uint64_t files = 0, bytes = 0;
+        double seconds = 0;
+        std::string group, textures;
+        uint64_t rebuilt = 0, already = 0;
+    };
     std::vector<PackDone> packs;
     uint64_t foreign_replaced = 0;     // files that were in the folder but not written by this setup
     uint64_t stale_removed = 0;        // files of an older install the new one no longer has

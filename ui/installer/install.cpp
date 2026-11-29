@@ -8,6 +8,7 @@
 // this run made, so the install folder is as it was before the run. After the last rename the backups are deleted.
 #include "install.h"
 
+#include "filters.h"
 #include "sha256.h"
 
 #include <bcrypt.h>
@@ -246,18 +247,40 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
 
 // ---- Packs -------------------------------------------------------------------------------------------------------
 
-// One file of a pack to extract: its entry in the zip, its path, and what pack-files.json says of it.
+// One file of a pack, as pack-files.json lists it (in its order): its entry in the zip (none for a copy), its path,
+// size and sha256 as it lands on disk, and the fields of "fapack 2" (docs/ui-answers.md).
 struct PackFile {
-    size_t entry = 0;
+    size_t entry = SIZE_MAX;     // SIZE_MAX: a copy (no entry of its own)
     std::string rel, sha256;
     uint64_t bytes = 0;
+    FilterKind filter = FilterKind::None;
+    uint32_t header = 0;         // the filter's DDS header length (128 or 148)
+    std::string copy_of;         // a copy: the file of this pack it is written from
+    bool reduced = false;        // a base pack's reduced file
+    Json reduced_json;           // its "reduced" block, as the record carries it
+    std::string full_sha256;     // (reduced, and an hd entry) the original's sha256
+    uint64_t full_bytes = 0;
+    // An hd pack's entry: the file it completes, its header length, the reduced file it is put together with.
+    std::string top_of, reduced_sha256;
+    uint32_t header_bytes = 0;
+    uint64_t reduced_bytes = 0;
 };
 
-// Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` reads it: pack.json ("format"
-// "fapack 1", a known kind whose "root" is the kind's folder, a name usable as a file name), pack-files.json (every
-// file with its size and sha256), and every entry: below the root, a safe name, listed in pack-files.json with its
-// size, and every listed file present. `files` (may be null) receives the files to extract; `mods_json` (may be
-// null) the text of a units-mods pack's units-mods/MODS.json, which is merged rather than extracted.
+// The largest file the setup holds in memory to undo a filter (the largest of the real set is about 90 MB).
+constexpr uint64_t kMaxFilteredFile = 1ull << 30;
+
+// The fields of pack.json this setup knows (format 1 and 2); any other is ignored and named once in the log.
+const char* const kPackJsonFields[] = {"format", "name", "kind", "root", "made", "commit", "commit_date", "file_count", "bytes",
+                                       "compression", "deflate_level", "filters", "group", "requires", "textures", "hd_pack",
+                                       "full_bytes", "base", "units", "shared", "faction", "checked", "maps", "left_out", "mods",
+                                       "files", "except_files", "product", "date", "source", "note", "notes", "count"};
+
+// Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` (install_zip, the reference) reads it:
+// pack.json ("fapack 1" or "fapack 2", a known kind whose "root" is the kind's folder, a name usable as a file name,
+// a known group), pack-files.json (every file with its size and sha256; in form 2 its filter, copy, reduced and hd
+// fields), and the entries: below the root, safe names, exactly the listed files that are not copies, each of the
+// listed size. `files` (may be null) receives every listed file in the listing's order (units-mods/MODS.json left
+// out); `mods_json` (may be null) the text of a units-mods pack's MODS.json, which is merged rather than extracted.
 static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vector<PackFile>* files, std::string* mods_json) {
     std::string err, text;
     const ZipEntry* pj = z.Find("pack.json");
@@ -268,7 +291,31 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
         return false;
     }
     std::string format = j.Str("format");
-    if (format != "fapack 1") { info.problem = "Its format \"" + format + "\" is not one this setup knows (fapack 1)."; return false; }
+    if (format != "fapack 1" && format != "fapack 2") {
+        info.problem = "Its format \"" + Printable(format) + "\" is not one this setup knows (fapack 1, fapack 2).";
+        return false;
+    }
+    info.format = format == "fapack 2" ? 2 : 1;
+    info.group = info.format == 2 ? j.Str("group") : "";
+    if (info.group != "" && info.group != "hd" && info.group != "ultra") { info.problem = "Its group \"" + Printable(info.group) + "\" is not one this setup knows."; return false; }
+    info.base = j.Str("base");
+    info.hd_pack = j.Str("hd_pack");
+    {
+        std::string unknown;
+        for (auto& kv : j.obj) {
+            bool known = false;
+            for (const char* k : kPackJsonFields) known = known || kv.first == k;
+            if (!known) unknown += (unknown.empty() ? "" : ", ") + Printable(kv.first, 40);
+        }
+        if (!unknown.empty()) {
+            // (once per pack and run: a pack is read when it is found and again when it is installed)
+            static std::mutex m;
+            static std::set<std::string> said;
+            std::lock_guard<std::mutex> g(m);
+            if (said.insert(j.Str("name") + "|" + unknown).second)
+                Log("pack %s: pack.json fields this setup does not know (ignored): %s", Printable(j.Str("name")).c_str(), unknown.c_str());
+        }
+    }
     info.name = j.Str("name");
     info.kind = j.Str("kind");
     info.made = j.Str("made");
@@ -296,71 +343,167 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
         info.problem = "Its pack-files.json cannot be read (" + err + ").";
         return false;
     }
-    std::map<std::string, std::pair<uint64_t, std::string>> listed;  // exact path -> bytes, sha256
-    for (auto& f : lj.Find("files")->arr) {
-        std::string p = f.Str("path"), h = LowerA(f.Str("sha256"));
-        int64_t b = f.Int("bytes", -1);
-        if (p.empty() || b < 0 || h.size() != 64) { info.problem = "Its pack-files.json has an entry without path, bytes or sha256."; return false; }
-        if (!listed.emplace(p, std::make_pair((uint64_t)b, h)).second) { info.problem = "Its pack-files.json names " + p + " twice."; return false; }
-    }
+    const bool form2 = info.format == 2, hd = info.group == "hd";
     const std::string mods_name = "units-mods/MODS.json";
-    std::set<std::string> names, seen;
-    uint64_t count = 0, bytes = 0;
+    auto hex64 = [](const std::string& s) {
+        if (s.size() != 64) return false;
+        for (char c : s) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        return true;
+    };
+    auto runnable = [](const std::string& norm) {
+        // Art packs hold art and scripts of the game, never a program: a file that Windows would run is refused.
+        static const char* ext[] = {".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk"};
+        std::string low = LowerA(norm);
+        for (const char* x : ext) {
+            size_t n = strlen(x);
+            if (low.size() >= n && low.compare(low.size() - n, n, x) == 0) return true;
+        }
+        return false;
+    };
+    // 1. The listing, in its order; every check that needs no file's bytes (install_zip's order).
+    std::vector<PackFile> all;
+    std::map<std::string, size_t> by;        // exact path -> index in `all`
+    std::set<std::string> folded;
+    for (auto& f : lj.Find("files")->arr) {
+        PackFile pf;
+        pf.rel = f.Str("path");
+        if (f.type != Json::Object || pf.rel.empty()) { info.problem = "A file of its pack-files.json has no path."; return false; }
+        std::string norm, why;
+        if (pf.rel.find('\\') != std::string::npos || HasControl(pf.rel) || !SafeRelPath(pf.rel, {root}, norm, why) || norm != pf.rel || norm.back() == '/') {
+            info.problem = "It lists " + (why.empty() || why.find("outside maps/") != std::string::npos ? "a path outside its own folder " + root + "/ (" + Printable(pf.rel) + ")" : why) + ".";
+            return false;
+        }
+        if (runnable(norm)) { info.problem = "It holds a program or script Windows would run (" + norm + ")."; return false; }
+        if (!folded.insert(FoldKey(norm)).second) { info.problem = "It lists " + norm + " twice (perhaps only by upper and lower case)."; return false; }
+        int64_t b = f.Int("bytes", -1);
+        pf.sha256 = f.Str("sha256");
+        if (b < 0 || !hex64(pf.sha256)) { info.problem = "Its pack-files.json gives " + norm + " no right bytes or sha256."; return false; }
+        pf.bytes = (uint64_t)b;
+        const bool f2 = f.Find("filter") || f.Find("copy_of") || f.Find("top_of") || f.Find("reduced");
+        if (!form2 && f2) { info.problem = "Its " + norm + " carries fields of fapack 2 in a pack of fapack 1."; return false; }
+        if (f.Find("filter")) {
+            if (!FilterByName(f.Str("filter"), pf.filter)) { info.problem = "Its " + norm + " names the filter \"" + Printable(f.Str("filter"), 20) + "\", which this setup does not know."; return false; }
+            int64_t h = f.Int("filter_header", -1);
+            if ((h != 128 && h != 148) || (uint64_t)h > pf.bytes) { info.problem = "Its " + norm + ": filter_header is not a DDS header's length (128 or 148) within the file."; return false; }
+            if (pf.bytes > kMaxFilteredFile) { info.problem = "Its " + norm + " is a filtered file larger than 1 GB."; return false; }
+            pf.header = (uint32_t)h;
+            if (f.Find("copy_of")) { info.problem = "Its " + norm + " is a copy with a filter."; return false; }
+        }
+        if (const Json* c = f.Find("copy_of")) {
+            if (c->type != Json::String) { info.problem = "Its " + norm + ": copy_of is not a path."; return false; }
+            pf.copy_of = c->str;
+        }
+        if (const Json* r = f.Find("reduced")) {
+            if (hd || r->type != Json::Object || r->Int("full_bytes", -1) < 0 || !hex64(r->Str("full_sha256")) || r->Str("hd_pack").empty()) {
+                info.problem = "Its " + norm + ": its reduced field is not right.";
+                return false;
+            }
+            pf.reduced = true;
+            pf.reduced_json = *r;
+            pf.full_bytes = (uint64_t)r->Int("full_bytes", 0);
+            pf.full_sha256 = r->Str("full_sha256");
+        }
+        if (f.Find("top_of") && !hd) { info.problem = "Its " + norm + ": top_of in a pack that is not an hd pack."; return false; }
+        if (hd) {
+            // <the file's path>.fatop, naming that file; the blob + the reduced file without its header = the original.
+            pf.top_of = f.Str("top_of");
+            std::string tn, tw;
+            int64_t hb = f.Int("header_bytes", -1), rb = f.Int("reduced_bytes", -1), fb = f.Int("full_bytes", -1);
+            pf.reduced_sha256 = f.Str("reduced_sha256");
+            pf.full_sha256 = f.Str("full_sha256");
+            if (pf.top_of.empty() || norm != pf.top_of + ".fatop" || !SafeRelPath(pf.top_of, {root}, tn, tw) || tn != pf.top_of) {
+                info.problem = "Its " + norm + ": an hd entry is named <its file>.fatop and names that file in top_of.";
+                return false;
+            }
+            if ((hb != 128 && hb != 148) || rb < 0 || fb < 0 || !hex64(pf.reduced_sha256) || !hex64(pf.full_sha256) || pf.bytes < (uint64_t)hb ||
+                (uint64_t)fb != pf.bytes + (uint64_t)rb - (uint64_t)hb) {
+                info.problem = "Its " + pf.top_of + ": its blob (" + std::to_string(pf.bytes) + " bytes) and its reduced file do not make the original's size.";
+                return false;
+            }
+            if (pf.bytes > kMaxFilteredFile) { info.problem = "Its " + norm + " is a blob larger than 1 GB."; return false; }
+            pf.header_bytes = (uint32_t)hb;
+            pf.reduced_bytes = (uint64_t)rb;
+            pf.full_bytes = (uint64_t)fb;
+        }
+        by[pf.rel] = all.size();
+        all.push_back(std::move(pf));
+    }
+    // A copy names another file of this pack that has bytes of its own (not a copy, not itself), of the same size and
+    // sha256; it is written from that file.
+    for (auto& pf : all) {
+        if (pf.copy_of.empty()) continue;
+        auto it = by.find(pf.copy_of);
+        if (it == by.end() || !all[it->second].copy_of.empty() || pf.copy_of == pf.rel) {
+            info.problem = "Its " + pf.rel + ": copy_of \"" + Printable(pf.copy_of) + "\" names no file of this pack with bytes of its own.";
+            return false;
+        }
+        const PackFile& src = all[it->second];
+        if (src.bytes != pf.bytes || src.sha256 != pf.sha256) { info.problem = "Its " + pf.rel + ": copy_of " + pf.copy_of + " has another size or sha256."; return false; }
+    }
+    // 2. The entries: exactly the listed files that are not copies, each of the listed size.
+    std::set<std::string> names;
+    size_t holders = 0;
+    for (auto& pf : all) holders += pf.copy_of.empty() ? 1 : 0;
     const auto& es = z.Entries();
     for (size_t k = 0; k < es.size(); ++k) {
         const ZipEntry& e = es[k];
         if (e.name == "pack.json" || e.name == "pack-files.json") continue;
         std::string norm, why;
-        if (e.name.find('\\') != std::string::npos) { info.problem = "It holds a name with a backslash (" + e.name + ")."; return false; }
+        if (e.name.find('\\') != std::string::npos) { info.problem = "It holds a name with a backslash (" + Printable(e.name) + ")."; return false; }
         if (!SafeRelPath(e.name, {root}, norm, why)) {
-            info.problem = "It holds " + (why.find("outside maps/") != std::string::npos ? "a path outside its own folder " + root + "/ (" + e.name + ")" : why) + ".";
+            info.problem = "It holds " + (why.find("outside maps/") != std::string::npos ? "a path outside its own folder " + root + "/ (" + Printable(e.name) + ")" : why) + ".";
             return false;
         }
         if (e.flags & 1) { info.problem = "It holds an encrypted file (" + e.name + ")."; return false; }
-        // Art packs hold art and scripts of the game, never a program: a file that Windows would run is refused.
-        {
-            static const char* runnable[] = {".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk"};
-            std::string low = LowerA(norm);
-            for (const char* x : runnable) {
-                size_t n = strlen(x);
-                if (low.size() >= n && low.compare(low.size() - n, n, x) == 0) { info.problem = "It holds a program or script Windows would run (" + e.name + ")."; return false; }
-            }
-        }
+        if (runnable(norm)) { info.problem = "It holds a program or script Windows would run (" + e.name + ")."; return false; }
         if (e.method != 0 && e.method != 8) { info.problem = "It holds a file compressed in a way the setup does not read (" + e.name + ")."; return false; }
         if (e.IsDir()) continue;
         if (!names.insert(FoldKey(norm)).second) { info.problem = "It holds " + norm + " twice."; return false; }
-        auto it = listed.find(e.name);
-        if (it == listed.end()) { info.problem = "Its entries are not the ones pack-files.json lists (" + e.name + " is not listed)."; return false; }
-        if (it->second.first != e.usize) { info.problem = "Its " + e.name + " differs in size from pack-files.json."; return false; }
-        seen.insert(e.name);
-        if (e.name == mods_name) {
-            if (info.kind != "units-mods") { info.problem = "It holds a MODS.json but is not a units-mods pack."; return false; }
+        auto it = by.find(e.name);
+        if (it == by.end() || !all[it->second].copy_of.empty()) { info.problem = "Its entries are not the ones pack-files.json lists (" + Printable(e.name) + " is not listed)."; return false; }
+        PackFile& pf = all[it->second];
+        if (pf.bytes != e.usize) { info.problem = "Its " + e.name + " differs in size from pack-files.json."; return false; }
+        pf.entry = k;
+    }
+    if (names.size() != holders) { info.problem = "Its entries are not the ones pack-files.json lists (a listed file is missing)."; return false; }
+    // 3. MODS.json (merged, not extracted: its sha256 checked here); the counts; what is handed on.
+    uint64_t count = 0, bytes = 0;
+    for (auto& pf : all) {
+        if (pf.rel == mods_name) {
+            if (info.kind != "units-mods" || pf.entry == SIZE_MAX || pf.filter != FilterKind::None) { info.problem = "It holds a MODS.json that is not a units-mods pack's own file."; return false; }
             // (merged rather than extracted, so its sha256 is checked here: the text merged is the one listed)
             std::string mtext;
-            if (!z.ReadSmall(e, mtext, 64u << 20, err)) { info.problem = "Its MODS.json cannot be read (" + err + ")."; return false; }
+            if (!z.ReadSmall(es[pf.entry], mtext, 64u << 20, err)) { info.problem = "Its MODS.json cannot be read (" + err + ")."; return false; }
             Sha256 mh;
             mh.Update((const uint8_t*)mtext.data(), mtext.size());
-            if (mh.Hex() != it->second.second) { info.problem = "Its MODS.json is not the one pack-files.json lists (sha256)."; return false; }
+            if (mh.Hex() != pf.sha256) { info.problem = "Its MODS.json is not the one pack-files.json lists (sha256)."; return false; }
             if (mods_json) *mods_json = std::move(mtext);
             continue;
         }
         ++count;
-        bytes += e.usize;
-        if (files) files->push_back({k, norm, it->second.second, e.usize});
+        bytes += hd ? pf.full_bytes : pf.bytes;
     }
-    if (seen.size() != listed.size()) { info.problem = "Its entries are not the ones pack-files.json lists (a listed file is missing)."; return false; }
-    // pack.json's own counts, as package.py writes them: file_count counts MODS.json, bytes does not.
-    int64_t want_count = j.Int("file_count", -1), want_bytes = j.Int("bytes", -1);
-    if (want_count >= 0 && (uint64_t)want_count != listed.size()) {
-        info.problem = "Its pack.json says " + std::to_string(want_count) + " files, but it holds " + std::to_string(listed.size()) + ".";
-        return false;
+    // pack.json's own counts, for format 1 as package.py writes them (file_count counts MODS.json, bytes does not).
+    // (Format 2's reference, install_zip, does not check them: neither does the setup.)
+    if (!form2) {
+        int64_t want_count = j.Int("file_count", -1), want_bytes = j.Int("bytes", -1);
+        if (want_count >= 0 && (uint64_t)want_count != all.size()) {
+            info.problem = "Its pack.json says " + std::to_string(want_count) + " files, but it holds " + std::to_string(all.size()) + ".";
+            return false;
+        }
+        if (want_bytes >= 0 && (uint64_t)want_bytes != bytes) {
+            info.problem = "Its pack.json says " + std::to_string(want_bytes) + " bytes, but its files hold " + std::to_string(bytes) + ".";
+            return false;
+        }
     }
-    if (want_bytes >= 0 && (uint64_t)want_bytes != bytes) {
-        info.problem = "Its pack.json says " + std::to_string(want_bytes) + " bytes, but its files hold " + std::to_string(bytes) + ".";
-        return false;
-    }
+    if (hd && (info.base.empty() || info.base.size() > 80 || HasControl(info.base))) { info.problem = "It is an hd pack that names no base pack."; return false; }
     info.count = count;
     info.bytes = bytes;
+    if (files) {
+        files->clear();
+        for (auto& pf : all)
+            if (pf.rel != mods_name) files->push_back(std::move(pf));
+    }
     if (pack_json) *pack_json = std::move(j);
     return true;
 }
@@ -641,7 +784,7 @@ Known ReadKnown(const std::wstring& target) {
             std::string file = Narrow(fd.cFileName);
             Json pj;
             if (!ReadSmallFile(Join(target, L"packs\\" + std::wstring(fd.cFileName)), text, 64u << 20) || !ParseJson(text, pj, err) ||
-                pj.type != Json::Object || pj.Str("format") != "fapack 1") {
+                pj.type != Json::Object || (pj.Str("format") != "fapack 1" && pj.Str("format") != "fapack 2")) {
                 Log("packs/%s is not a pack's record: not used", file.c_str());
                 continue;
             }
@@ -657,16 +800,36 @@ Known ReadKnown(const std::wstring& target) {
 }
 
 struct Item {
-    enum Kind { FromPayload, FromPack, Generated, CopySelf, Remove } kind = Generated;
+    // CopyOf: a pack's copy, written from another item's new file. Rebuild: an hd pack's file, its blob + the reduced
+    // file without its header (from another item's new file, or from the installed file at its place).
+    enum Kind { FromPayload, FromPack, Generated, CopySelf, Remove, CopyOf, Rebuild } kind = Generated;
     int source = -1;           // -1 the payload, else the pack's index
     size_t entry = 0;          // the entry's index in its zip
     std::string rel;           // forward slashes
-    std::string sha256;        // the manifest's or pack-files.json's hash
+    std::string sha256;        // the manifest's or pack-files.json's hash (a Rebuild: the original's)
     std::string content;       // generated files
     uint64_t bytes = 0;
     std::wstring dest, tmp, backup;
     bool placed = false;       // the new file is at its place
+    FilterKind filter = FilterKind::None;
+    uint32_t header = 0;       // the filter's DDS header length
+    size_t from = SIZE_MAX;    // CopyOf: the item it copies; Rebuild: the item holding the reduced file (SIZE_MAX: the
+                               // installed file at its place)
+    bool no_place = false;     // written as a source only (a reduced file rebuilt in the same run): never put in place
+    // Rebuild: the blob's size and sha256, the DDS header's length, the reduced file's size and sha256.
+    uint64_t blob_bytes = 0, reduced_bytes = 0;
+    std::string blob_sha256, reduced_sha256;
+    uint32_t header_bytes = 0;
 };
+
+Json JStr(const std::string& s) { Json j; j.type = Json::String; j.str = s; return j; }
+Json JNum(uint64_t v) { Json j; j.type = Json::Number; j.whole = true; j.i = (int64_t)v; j.num = (double)v; return j; }
+// An object's field set: the last of its name replaced (the one a reader takes), else added at the end.
+void SetField(Json& o, const std::string& k, Json v) {
+    for (auto it = o.obj.rbegin(); it != o.obj.rend(); ++it)
+        if (it->first == k) { it->second = std::move(v); return; }
+    o.obj.emplace_back(k, std::move(v));
+}
 
 // ---- One run per folder; the work folder and its journal ---------------------------------------------------------
 //
@@ -1078,57 +1241,257 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     std::vector<std::unique_ptr<ZipReader>> zips;
     std::vector<std::string> pack_records = known.pack_records;
     std::vector<std::string> mods_texts;  // the units-mods packs' MODS.json, merged below
+    // Each pack read and checked first (all of them before any is planned: an hd pack needs to know its base's plan).
+    struct PackPlan {
+        PackInfo info;
+        Json pj;
+        std::vector<PackFile> files;
+        std::map<std::string, size_t> item_of;  // a file's path -> its item (a Rebuild item for an hd pack)
+        Json rebuilt;                           // (an hd pack) what it rebuilt, for its record
+        uint64_t already = 0;                   // (an hd pack) files already the originals
+        int hd_in_run = -1;                     // (a base pack) its hd pack's index in this run
+    };
+    std::vector<PackPlan> plans;
     for (size_t pi = 0; pi < opt.packs.size(); ++pi) {
         auto z = std::make_unique<ZipReader>();
-        PackInfo info = opt.packs[pi];
+        PackPlan P;
+        P.info = opt.packs[pi];
+        PackInfo& info = P.info;
         // A downloaded pack is read across its part files; one beside the setup from its own file.
         bool opened = !info.held.empty()   ? z->OpenHandles(info.held, info.held_sizes, err)
                       : info.parts.empty() ? z->Open(info.path, 0, 0, err)
                                            : z->OpenParts(info.parts, {}, err);
         if (!opened) return fail(kExitPackRefused, "The pack " + info.file + " " + err + ".");
-        Json pj;
-        std::vector<PackFile> files;
         std::string mods;
-        if (!ValidatePack(*z, info, &pj, &files, &mods)) return fail(kExitPackRefused, "The pack " + info.file + " was refused: " + info.problem);
+        if (!ValidatePack(*z, info, &P.pj, &P.files, &mods)) return fail(kExitPackRefused, "The pack " + info.file + " was refused: " + info.problem);
         if (!info.list_name.empty() && (info.name != info.list_name || info.kind != info.list_kind))
             return fail(kExitPackRefused, "The pack " + info.file + " names itself " + info.name + " (" + info.kind + "), the list " +
                                               info.list_name + " (" + info.list_kind + ").");
+        for (auto& q : plans)
+            if (q.info.name == info.name) return fail(kExitPackRefused, "The pack " + info.name + " is chosen twice.");
         if (!mods.empty()) mods_texts.push_back(mods);
-        // The record lists each file with its size and sha256, as package.py unpack writes it (its verify reads them).
-        Json list;
-        list.type = Json::Array;
-        for (auto& f : files) {
-            Item it;
-            it.kind = Item::FromPack;
-            it.source = (int)pi;
-            it.entry = f.entry;
-            it.rel = f.rel;
-            it.sha256 = f.sha256;
-            it.bytes = f.bytes;
-            if (!plan(std::move(it))) return fail(kExitPackRefused, err);
-            Json o, v;
-            o.type = Json::Object;
-            v.type = Json::String; v.str = f.rel; o.obj.emplace_back("path", v);
-            Json b; b.type = Json::Number; b.whole = true; b.i = (int64_t)f.bytes; b.num = (double)f.bytes; o.obj.emplace_back("bytes", b);
-            v.str = f.sha256; o.obj.emplace_back("sha256", v);
-            list.arr.push_back(std::move(o));
+        plans.push_back(std::move(P));
+        zips.push_back(std::move(z));
+    }
+    auto plan_index = [&](const std::string& name) -> int {
+        for (size_t i = 0; i < plans.size(); ++i) if (plans[i].info.name == name) return (int)i;
+        return -1;
+    };
+    // The files. A whole or base pack: each file from its entry, then each copy from its file. An hd pack: each file
+    // rebuilt from its blob and the base's reduced file, which is this run's new file when the base comes in the same
+    // run (that file is then only a source: the original takes its place), else the installed one.
+    std::map<std::string, Json> base_recs;  // installed base records that an hd pack of this run completes: rewritten
+    for (size_t pi = 0; pi < plans.size(); ++pi) {
+        PackPlan& P = plans[pi];
+        if (P.info.group != "hd") {
+            for (int pass = 0; pass < 2; ++pass)
+                for (auto& f : P.files) {
+                    if ((pass == 0) != f.copy_of.empty()) continue;
+                    Item it;
+                    it.kind = f.copy_of.empty() ? Item::FromPack : Item::CopyOf;
+                    it.source = (int)pi;
+                    it.entry = f.entry;
+                    it.filter = f.filter;
+                    it.header = f.header;
+                    if (!f.copy_of.empty()) it.from = P.item_of.at(f.copy_of);
+                    it.rel = f.rel;
+                    it.sha256 = f.sha256;
+                    it.bytes = f.bytes;
+                    P.item_of[f.rel] = items.size();
+                    if (!plan(std::move(it))) return fail(kExitPackRefused, err);
+                }
+            continue;
         }
-        auto put = [&](const char* k, const std::string& v) {
-            Json s; s.type = Json::String; s.str = v;
-            pj.obj.emplace_back(k, std::move(s));
-        };
-        put("installed", NowText());
-        if (!info.pack_sha256.empty()) put("pack_sha256", info.pack_sha256);  // (as package.py fetch: "installed" / "update")
-        put("pack_file", info.file);
-        pj.obj.emplace_back("files", std::move(list));
+        // An hd pack: its base in this run (before it), or installed here with a record naming this hd pack.
+        const std::string& base = P.info.base;
+        const int bi = plan_index(base);
+        if (bi > (int)pi) return fail(kExitPackRefused, "The pack " + P.info.name + " comes before its base " + base + ".");
+        std::map<std::string, const Json*> installed;  // (base installed) path -> its record entry
+        Json* brec = nullptr;
+        if (bi >= 0) {
+            if (plans[bi].info.hd_pack != P.info.name)
+                return fail(kExitPackRefused, "The pack " + P.info.name + ": its base " + base + " names the hd pack \"" + Printable(plans[bi].info.hd_pack) + "\", not this one.");
+            plans[bi].hd_in_run = (int)pi;
+        } else {
+            std::string text, why;
+            Json r;
+            if (!ReadSmallFile(Join(target, L"packs\\" + Widen(base) + L".json"), text, 256u << 20))
+                return fail(kExitPackRefused, "The pack " + P.info.name + " holds the full textures of " + base +
+                                                  ", which is neither installed here nor chosen: choose " + base + " too.");
+            if (!ParseJson(text, r, why) || r.type != Json::Object) return fail(kExitPackRefused, "packs/" + base + ".json cannot be read (" + why + ").");
+            if (r.Str("hd_pack") != P.info.name)
+                return fail(kExitPackRefused, "packs/" + base + ".json names the hd pack \"" + Printable(r.Str("hd_pack")) + "\", not " + P.info.name + ".");
+            base_recs[base] = std::move(r);
+            brec = &base_recs[base];
+            if (const Json* fl = brec->Find("files"); fl && fl->type == Json::Array)
+                for (auto& e : fl->arr) if (e.type == Json::Object) installed[e.Str("path")] = &e;
+        }
+        std::map<std::string, const PackFile*> blobs;
+        for (auto& f : P.files) blobs[f.rel] = &f;
+        P.rebuilt.type = Json::Array;
+        for (auto& f : P.files) {
+            const std::string& t = f.top_of;
+            // The file it completes: a reduced file of the base that names this hd pack, the same original.
+            const Json* red = nullptr;
+            if (bi >= 0) {
+                for (auto& bf : plans[bi].files)
+                    if (bf.rel == t && bf.reduced) red = &bf.reduced_json;
+            } else if (auto e = installed.find(t); e != installed.end()) {
+                red = e->second->Find("reduced");
+            }
+            if (!red || red->type != Json::Object || red->Str("hd_pack") != P.info.name || red->Str("full_sha256") != f.full_sha256 ||
+                red->Int("full_bytes", -1) != (int64_t)f.full_bytes)
+                return fail(kExitPackRefused, "The pack " + P.info.name + ": " + t + " is not a reduced file of " + base + " that this hd pack completes.");
+            Json rb;
+            rb.type = Json::Object;
+            rb.obj.emplace_back("path", JStr(t));
+            rb.obj.emplace_back("bytes", JNum(f.full_bytes));
+            rb.obj.emplace_back("sha256", JStr(f.full_sha256));
+            P.rebuilt.arr.push_back(std::move(rb));
+            const PackFile& holder = f.copy_of.empty() ? f : *blobs.at(f.copy_of);
+            Item it;
+            it.kind = Item::Rebuild;
+            it.source = (int)pi;
+            it.entry = holder.entry;
+            it.filter = holder.filter;
+            it.header = holder.header;
+            it.rel = t;
+            it.sha256 = f.full_sha256;
+            it.bytes = f.full_bytes;
+            it.blob_bytes = f.bytes;
+            it.blob_sha256 = f.sha256;
+            it.header_bytes = f.header_bytes;
+            it.reduced_bytes = f.reduced_bytes;
+            it.reduced_sha256 = f.reduced_sha256;
+            if (bi >= 0) {
+                // (the base's new reduced file is the source, and only that: the original goes in its place)
+                size_t src = plans[bi].item_of.at(t);
+                items[src].no_place = true;
+                it.from = src;
+                it.dest = items[src].dest;
+                P.item_of[t] = items.size();
+                planned[FoldKey(t)] = items.size();
+                items.push_back(std::move(it));
+                continue;
+            }
+            // The installed file: already the original (left as it is), or the base's reduced file; nothing else.
+            const std::wstring dest = Join(target, Widen(t));
+            PathFacts df = LookAtPath(dest);
+            if (!df.exists || df.dir) return fail(kExitPackRefused, "The pack " + P.info.name + ": " + t + " is not installed (install " + base + " again).");
+            if (df.size == f.full_bytes) {
+                Sha256 h;
+                HANDLE in = CreateFileW(dest.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+                std::vector<uint8_t> b(4u << 20);
+                bool ok = in != INVALID_HANDLE_VALUE;
+                for (DWORD got = 0; ok;) {
+                    ok = ReadFile(in, b.data(), (DWORD)b.size(), &got, nullptr) != 0;
+                    if (!ok || got == 0) break;
+                    h.Update(b.data(), got);
+                }
+                if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+                if (ok && h.Hex() == f.full_sha256) { ++P.already; continue; }
+            }
+            if (df.size != f.reduced_bytes)
+                return fail(kExitPackRefused, "The pack " + P.info.name + ": " + t + " is neither " + base + "'s reduced file nor the original (" + std::to_string(df.size) + " bytes).");
+            if (!plan(std::move(it))) return fail(kExitPackRefused, err);
+            P.item_of[t] = items.size() - 1;
+        }
+    }
+    // The records, as package.py writes them (install_zip and install_hd): pack.json's fields, "installed",
+    // "pack_sha256" (from a list), "pack_file" (the setup's own: which file it came from), "files"; a base pack's
+    // reduced files with "state" and their "reduced" block, and "textures"; when its hd pack comes in the same run, the
+    // files' full size and sha256, state "full", textures "full" and "hd_installed". An hd pack's own record: "files"
+    // [], "rebuilt" and "already_full".
+    for (size_t pi = 0; pi < plans.size(); ++pi) {
+        PackPlan& P = plans[pi];
+        Json pj = P.pj;
+        pj.obj.emplace_back("installed", JStr(NowText()));
+        if (!P.info.pack_sha256.empty()) pj.obj.emplace_back("pack_sha256", JStr(P.info.pack_sha256));  // (as package.py fetch: "installed" / "update")
+        pj.obj.emplace_back("pack_file", JStr(P.info.file));
+        if (P.info.group == "hd") {
+            Json none;
+            none.type = Json::Array;
+            pj.obj.emplace_back("files", std::move(none));
+            pj.obj.emplace_back("rebuilt", P.rebuilt);
+            pj.obj.emplace_back("already_full", JNum(P.already));
+        } else {
+            Json list;
+            list.type = Json::Array;
+            size_t reduced = 0;
+            for (auto& f : P.files) {
+                Json o;
+                o.type = Json::Object;
+                const bool full = f.reduced && P.hd_in_run >= 0;
+                o.obj.emplace_back("path", JStr(f.rel));
+                o.obj.emplace_back("bytes", JNum(full ? f.full_bytes : f.bytes));
+                o.obj.emplace_back("sha256", JStr(full ? f.full_sha256 : f.sha256));
+                if (f.reduced) {
+                    o.obj.emplace_back("state", JStr(full ? "full" : "standard"));
+                    o.obj.emplace_back("reduced", f.reduced_json);
+                    ++reduced;
+                }
+                list.arr.push_back(std::move(o));
+            }
+            pj.obj.emplace_back("files", std::move(list));
+            if (reduced) SetField(pj, "textures", JStr(P.hd_in_run >= 0 ? "full" : "standard"));
+            if (P.hd_in_run >= 0) pj.obj.emplace_back("hd_installed", JStr(plans[P.hd_in_run].info.name));
+            // A base installed again without its hd pack over a full install: its files are standard again, and the hd
+            // pack's record would claim what is no longer so (verify names it stale): that record goes.
+            std::string text, why;
+            Json old;
+            if (P.hd_in_run < 0 && ReadSmallFile(Join(target, L"packs\\" + Widen(P.info.name) + L".json"), text, 256u << 20) &&
+                ParseJson(text, old, why) && old.type == Json::Object && !old.Str("hd_installed").empty()) {
+                std::string stale = "packs/" + old.Str("hd_installed") + ".json", n2, w2;
+                Item rm;
+                rm.kind = Item::Remove;
+                rm.rel = stale;
+                rm.dest = Join(target, Widen(stale));
+                if (SafeRelPath(stale, {}, n2, w2) && IsFile(rm.dest) && !planned.count(FoldKey(stale)) && plan_index(old.Str("hd_installed")) < 0) {
+                    Log("packs/%s.json: its hd record %s goes (the base is installed standard again)", P.info.name.c_str(), stale.c_str());
+                    planned[FoldKey(stale)] = items.size();
+                    items.push_back(std::move(rm));
+                    pack_records.erase(std::remove(pack_records.begin(), pack_records.end(), stale), pack_records.end());
+                }
+            }
+        }
         Item rec;
         rec.kind = Item::Generated;
-        rec.rel = "packs/" + info.name + ".json";
+        rec.rel = "packs/" + P.info.name + ".json";
         rec.content = WriteJson(pj) + "\n";
         rec.bytes = rec.content.size();
         if (std::find(pack_records.begin(), pack_records.end(), rec.rel) == pack_records.end()) pack_records.push_back(rec.rel);
         if (!plan(std::move(rec))) return fail(kExitPackRefused, err);
-        zips.push_back(std::move(z));
+    }
+    // An installed base completed by an hd pack of this run: its record rewritten (install_hd): each file's full size
+    // and sha256, state "full", textures, hd_installed.
+    for (auto& [base, r] : base_recs) {
+        const PackPlan* hp = nullptr;
+        for (auto& P : plans) if (P.info.group == "hd" && P.info.base == base) hp = &P;
+        std::set<std::string> done;
+        for (auto& e : hp->rebuilt.arr) done.insert(e.Str("path"));
+        Json* fl = nullptr;
+        for (auto it = r.obj.rbegin(); it != r.obj.rend(); ++it) if (it->first == "files") { fl = &it->second; break; }
+        size_t red = 0, full = 0;
+        if (fl && fl->type == Json::Array)
+            for (auto& e : fl->arr) {
+                if (e.type != Json::Object) continue;
+                const Json* rj = e.Find("reduced");
+                if (done.count(e.Str("path")) && rj) {
+                    SetField(e, "bytes", JNum((uint64_t)rj->Int("full_bytes", 0)));
+                    SetField(e, "sha256", JStr(rj->Str("full_sha256")));
+                    SetField(e, "state", JStr("full"));
+                }
+                if (e.Find("reduced")) { ++red; full += e.Str("state") == "full" ? 1 : 0; }
+            }
+        SetField(r, "textures", JStr(red && full == red ? "full" : "standard"));
+        SetField(r, "hd_installed", JStr(hp->info.name));
+        Item rec;
+        rec.kind = Item::Generated;
+        rec.rel = "packs/" + base + ".json";
+        rec.content = WriteJson(r) + "\n";
+        rec.bytes = rec.content.size();
+        if (std::find(pack_records.begin(), pack_records.end(), rec.rel) == pack_records.end()) pack_records.push_back(rec.rel);
+        if (!plan(std::move(rec))) return fail(kExitPackRefused, err);
     }
 
     // The setup's own files: install.cfg, setup.json, uninstall.exe.
@@ -1316,15 +1679,35 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     // 1. Write every new file into the work folder, checked.
     prog.phase = 1;
     std::vector<uint8_t> copybuf;
+    // One buffer for a filtered file or an hd blob (the filters regroup bytes across the whole file): at most the
+    // largest such file (about 90 MB in the real set), its capacity kept from file to file.
+    std::vector<uint8_t> fbuf;
+    Unfilter unfilter;
     std::vector<double> pack_seconds(opt.packs.size(), 0.0);
-    std::vector<uint64_t> pack_files(opt.packs.size(), 0), pack_bytes(opt.packs.size(), 0);
+    std::vector<uint64_t> pack_files(opt.packs.size(), 0), pack_bytes(opt.packs.size(), 0), pack_rebuilt(opt.packs.size(), 0);
+    double t_inflate = 0, t_rebuild = 0;  // (the time of filtered files, and of rebuilds: their own MB/s in the log)
+    uint64_t b_inflate = 0, b_rebuild = 0;
     bool cancelled = false;
+    // An entry's bytes into fbuf, the filter undone (`size` the file's): false with `why` on damage.
+    auto decode = [&](ZipReader& z, size_t entry, FilterKind f, uint32_t header, uint64_t size, std::string& why) {
+        unfilter.Begin(f, header, size, fbuf);
+        bool over = false;
+        bool ok = z.Extract(z.Entries()[entry], [&](const uint8_t* d, size_t n) {
+            if (!unfilter.Feed(d, n)) { over = true; return false; }
+            return true;
+        }, why);
+        if (over) why = z.Entries()[entry].name + ": more data than the file's size";
+        if (ok && !unfilter.Complete()) { ok = false; why = z.Entries()[entry].name + ": less data than the file's size"; }
+        return ok && !over;
+    };
     for (size_t i = 0; i < items.size(); ++i) {
         Item& it = items[i];
         if (it.kind == Item::Remove) continue;
         if (prog.cancel) { cancelled = true; break; }
         prog.SetItem(it.rel);
-        prog.source = it.kind == Item::FromPayload ? -1 : it.kind == Item::FromPack ? it.source : 1000;
+        const bool from_pack = it.kind == Item::FromPack || it.kind == Item::CopyOf || it.kind == Item::Rebuild;
+        prog.source = it.kind == Item::FromPayload ? -1 : from_pack ? it.source : 1000;
+        prog.rebuilding = it.kind == Item::Rebuild;
         it.tmp = Join(work, L"n" + std::to_wstring(i));
         const double ts = Now();
         HANDLE out = CreateFileW(it.tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -1340,18 +1723,81 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         auto sink = [&](const uint8_t* d, size_t n) {
             DWORD put = 0;
             if (!WriteFile(out, d, (DWORD)n, &put, nullptr) || put != n) { write_failed = true; write_error = GetLastError(); return false; }
-            if ((it.kind == Item::FromPayload || it.kind == Item::FromPack) && !it.sha256.empty()) sha.Update(d, n);
+            if ((it.kind == Item::FromPayload || from_pack) && !it.sha256.empty()) sha.Update(d, n);
             uint64_t now = prog.done.fetch_add(n) + n;
             if (opt.test_cancel_after && now >= opt.test_cancel_after) prog.cancel = true;
             return !prog.cancel.load();
+        };
+        // fbuf to the file, a buffer at a time (each through the sink: hashed, counted, a Cancel seen)
+        auto put_buf = [&](const uint8_t* d, uint64_t n) {
+            for (uint64_t at = 0; at < n;) {
+                size_t k = (size_t)std::min<uint64_t>(n - at, 1u << 20);
+                if (!sink(d + at, k)) return false;
+                at += k;
+            }
+            return true;
         };
         bool ok = true;
         std::string why;
         if (it.kind == Item::FromPayload) {
             ok = pz.Extract(pz.Entries()[it.entry], sink, why);
-        } else if (it.kind == Item::FromPack) {
+        } else if (it.kind == Item::FromPack && it.filter == FilterKind::None) {
             ZipReader& z = *zips[it.source];
             ok = z.Extract(z.Entries()[it.entry], sink, why);
+        } else if (it.kind == Item::FromPack) {
+            // A filtered file: inflated into the buffer with the filter undone on the way, then written.
+            ZipReader& z = *zips[it.source];
+            const double td = Now();
+            ok = decode(z, it.entry, it.filter, it.header, it.bytes, why) && put_buf(fbuf.data(), it.bytes);
+            t_inflate += Now() - td;
+            b_inflate += it.bytes;
+        } else if (it.kind == Item::CopyOf) {
+            // A copy: the bytes of the file it copies, as just written into the work folder.
+            HANDLE in = CreateFileW(items[it.from].tmp.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (in == INVALID_HANDLE_VALUE) { ok = false; why = it.rel + ": the file it copies cannot be read"; }
+            copybuf.resize(1u << 20);
+            for (uint64_t left = it.bytes; ok && left > 0;) {
+                DWORD want = (DWORD)std::min<uint64_t>(left, copybuf.size()), got = 0;
+                if (!ReadFile(in, copybuf.data(), want, &got, nullptr) || got == 0) { ok = false; why = it.rel + ": the file it copies is shorter"; break; }
+                ok = sink(copybuf.data(), got);
+                left -= got;
+            }
+            if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+        } else if (it.kind == Item::Rebuild) {
+            // The original again: the blob (its header and its largest level, checked) + the reduced file without its
+            // own header (this run's new file, or the installed one; its sha256 checked as it is read).
+            ZipReader& z = *zips[it.source];
+            const double tr = Now();
+            ok = decode(z, it.entry, it.filter, it.header, it.blob_bytes, why);
+            if (ok) {
+                Sha256 bh;
+                bh.Update(fbuf.data(), (size_t)it.blob_bytes);
+                if (bh.Hex() != it.blob_sha256) { ok = false; why = it.rel + ".fatop: its sha256 is not the one pack-files.json lists"; }
+            }
+            const std::wstring src = it.from != SIZE_MAX ? items[it.from].tmp : it.dest;
+            HANDLE in = ok ? CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr) : INVALID_HANDLE_VALUE;
+            if (ok && in == INVALID_HANDLE_VALUE) { ok = false; why = it.rel + ": the reduced file cannot be read (error " + std::to_string(GetLastError()) + ")"; }
+            Sha256 rh;
+            uint64_t rsize = 0;
+            if (ok) ok = put_buf(fbuf.data(), it.blob_bytes);
+            copybuf.resize(4u << 20);
+            for (bool first = true; ok;) {
+                DWORD got = 0;
+                DWORD want = first ? it.header_bytes : (DWORD)copybuf.size();
+                if (!ReadFile(in, copybuf.data(), want, &got, nullptr)) { ok = false; why = it.rel + ": the reduced file cannot be read"; break; }
+                if (got == 0) break;
+                rh.Update(copybuf.data(), got);
+                rsize += got;
+                if (rsize > it.reduced_bytes) { ok = false; why = it.rel + " is neither the reduced file nor the original (its size)"; break; }
+                if (!first) ok = sink(copybuf.data(), got);
+                else if (got != it.header_bytes) { ok = false; why = it.rel + ": the reduced file is shorter than its header"; break; }
+                first = false;
+            }
+            if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+            if (ok && (rsize != it.reduced_bytes || rh.Hex() != it.reduced_sha256)) { ok = false; why = it.rel + " is neither the base's reduced file nor the original (its sha256)"; }
+            t_rebuild += Now() - tr;
+            b_rebuild += it.bytes;
+            if (ok) ++pack_rebuilt[it.source];
         } else if (it.kind == Item::Generated) {
             ok = sink((const uint8_t*)it.content.data(), it.content.size());
         } else if (it.kind == Item::CopySelf) {
@@ -1372,20 +1818,32 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (!ok && prog.cancel && why.empty() && !write_failed) { cancelled = true; break; }
         if (write_failed) return rollback(kExitFailed, "Could not write " + it.rel + " (error " + std::to_string(write_error) + (write_error == ERROR_DISK_FULL ? ": the drive is full" : "") + ").");
         if (!ok) {
-            std::string from = it.kind == Item::FromPack ? "the pack " + opt.packs[it.source].file : "the setup's payload";
+            std::string from = from_pack ? "the pack " + opt.packs[it.source].file : "the setup's payload";
             return rollback(kExitFailed, "A file in " + from + " is damaged: " + why + ".");
         }
-        if ((it.kind == Item::FromPayload || it.kind == Item::FromPack) && !it.sha256.empty() && sha.Hex() != it.sha256) {
+        if ((it.kind == Item::FromPayload || from_pack) && !it.sha256.empty() && sha.Hex() != it.sha256) {
             if (it.kind == Item::FromPayload) return rollback(kExitFailed, "The program file " + it.rel + " does not match its manifest (SHA-256 differs).");
+            if (it.kind == Item::Rebuild) return rollback(kExitFailed, "The pack " + opt.packs[it.source].file + ": " + it.rel + ": the rebuild is not the original (sha256).");
             return rollback(kExitFailed, "A file in the pack " + opt.packs[it.source].file + " is damaged: " + it.rel + ": its sha256 is not the one pack-files.json lists.");
         }
         const double dt = Now() - ts;
         if (it.kind == Item::FromPayload) { res.payload_seconds += dt; ++res.payload_files; res.payload_bytes += it.bytes; }
-        if (it.kind == Item::FromPack) { pack_seconds[it.source] += dt; ++pack_files[it.source]; pack_bytes[it.source] += it.bytes; }
+        if (from_pack) { pack_seconds[it.source] += dt; ++pack_files[it.source]; pack_bytes[it.source] += it.bytes; }
         ++res.files;
         res.bytes += it.bytes;
     }
     if (cancelled) return rollback(kExitCancelled, "The install was cancelled.");
+    prog.rebuilding = false;
+    if (b_inflate)
+        Log("filtered files: %s inflated and unfiltered in %.2f s = %.0f MB/s (a buffer of %s at most)", HumanBytes(b_inflate).c_str(), t_inflate,
+            t_inflate > 0 ? b_inflate / 1e6 / t_inflate : 0.0, HumanBytes(fbuf.capacity()).c_str());
+    if (b_rebuild)
+        Log("rebuilt: %s of originals in %.2f s = %.0f MB/s (blob decoded, reduced file read, both checked)", HumanBytes(b_rebuild).c_str(), t_rebuild,
+            t_rebuild > 0 ? b_rebuild / 1e6 / t_rebuild : 0.0);
+    {
+        // (the buffer back to the system before the commit)
+        std::vector<uint8_t>().swap(fbuf);
+    }
 
     const double t_place = Now();
     // 2. Put everything in place: the old file (if any) to a backup, the new one to its place. Each step's line is on
@@ -1431,6 +1889,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     for (size_t i = 0; i < items.size(); ++i) {
         Item& it = items[i];
         if (prog.cancel) return rollback(kExitCancelled, "The install was cancelled.");
+        if (it.no_place) continue;  // (a reduced file rebuilt in this run: a source only, gone with the work folder)
         size_t before = made.size();
         double tf = Now();
         if (!ensure(Parent(it.dest))) return rollback(kExitFailed, "Could not make the folder for " + it.rel + ".");
@@ -1463,10 +1922,14 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     Log("phases: planning %.2f s, writing and checking %.2f s, putting in place %.2f s, clearing %.2f s", t_write - t0, t_place - t_write,
         t_after - t_place, Now() - t_after);
     for (size_t pi = 0; pi < opt.packs.size(); ++pi) {
-        res.packs.push_back({opt.packs[pi].name, opt.packs[pi].kind, pack_files[pi], pack_bytes[pi], pack_seconds[pi]});
+        const PackPlan& P = plans[pi];
+        std::string tex = P.info.group == "hd" ? "full" : !P.info.hd_pack.empty() ? (P.hd_in_run >= 0 ? "full" : "standard") : "";
+        res.packs.push_back({P.info.name, P.info.kind, pack_files[pi], pack_bytes[pi], pack_seconds[pi], P.info.group, tex, pack_rebuilt[pi], P.already});
         double mbs = pack_seconds[pi] > 0 ? pack_bytes[pi] / 1048576.0 / pack_seconds[pi] : 0;
-        Log("pack %s: %llu files, %s in %.3f s = %.0f MB/s", opt.packs[pi].name.c_str(), (unsigned long long)pack_files[pi],
-            HumanBytes(pack_bytes[pi]).c_str(), pack_seconds[pi], mbs);
+        Log("pack %s: %llu files, %s in %.3f s = %.0f MB/s%s%s", P.info.name.c_str(), (unsigned long long)pack_files[pi],
+            HumanBytes(pack_bytes[pi]).c_str(), pack_seconds[pi], mbs,
+            P.info.group == "hd" ? (", " + std::to_string(pack_rebuilt[pi]) + " rebuilt, " + std::to_string(P.already) + " already full").c_str() : "",
+            tex.empty() ? "" : ("; textures " + tex).c_str());
     }
     if (pay.present) {
         double mbs = res.payload_seconds > 0 ? res.payload_bytes / 1048576.0 / res.payload_seconds : 0;

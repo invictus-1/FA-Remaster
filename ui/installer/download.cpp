@@ -265,6 +265,11 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
         lp.pack_made = p.Str("pack_made");
         lp.pack_commit = p.Str("pack_commit");
         if (const Json* o = p.Find("optional"); o && o->type == Json::Bool) lp.optional = o->b;
+        // ("fapack 2": a list that does not carry them is a list of packs of no group)
+        lp.group = p.Str("group");
+        lp.base = p.Str("base");
+        if (lp.group != "" && lp.group != "hd" && lp.group != "ultra") return bad(lp.name + ": group \"" + lp.group + "\" is not one this setup knows");
+        if (lp.group == "hd" && lp.base.empty()) return bad(lp.name + ": an hd pack that names no base");
         if (const Json* r = p.Find("requires")) {
             if (r->type != Json::Array) return bad(lp.name + ": needs is not a list of names");
             for (auto& x : r->arr) {
@@ -306,9 +311,12 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
         if (total != lp.bytes) return bad(lp.name + ": its parts hold " + std::to_string(total) + " bytes, the pack " + std::to_string(lp.bytes));
         L.packs.push_back(std::move(lp));
     }
-    for (auto& lp : L.packs)
+    for (auto& lp : L.packs) {
         for (auto& r : lp.needs)
             if (!seen.count(r)) return bad(lp.name + " needs " + r + ", which the list does not hold");
+        if (!lp.base.empty() && std::find(lp.needs.begin(), lp.needs.end(), lp.base) == lp.needs.end())
+            return bad(lp.name + ": its base " + lp.base + " is not among its requires");
+    }
     L.ok = true;
     Log("list %s: %zu pack(s) (made %s, commit %s)", Narrow(L.source).c_str(), L.packs.size(), L.made.c_str(), L.commit.c_str());
     return L;
@@ -334,6 +342,16 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
         if (c.listed) c.state = rec_sha == c.lp.sha256 ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
         else c.state = have_rec ? Choice::Update : Choice::New;
+        c.textures = have_rec ? rec.Str("textures") : "";
+        if (c.group == "hd" && c.state == Choice::Installed) {
+            // (an hd pack is up to date only while its base still holds its files full by it, as package.py fetch
+            // says: a base installed again since made them standard)
+            std::string bt;
+            Json b;
+            if (!ReadSmallFile(Join(target, L"packs\\" + Widen(c.base) + L".json"), bt, 256u << 20) || !ParseJson(bt, b, err) ||
+                b.Str("textures") != "full" || b.Str("hd_installed") != c.name)
+                c.state = Choice::Update;
+        }
         c.installed_bytes = c.listed ? c.lp.installed_bytes : c.disk.bytes;
         c.download_bytes = 0;
         c.beside_parts.assign(c.listed ? c.lp.parts.size() : 0, std::wstring());
@@ -358,6 +376,12 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
         c.disk = p;
         c.name = p.ok ? p.name : p.file;
         c.kind = p.kind;
+        c.group = p.group;
+        c.base = p.base;
+        // (a pack file beside the setup that no list names: its pack.json says what it is; an hd or ultra pack is
+        // optional as in a list)
+        c.optional = p.group == "hd" || p.group == "ultra";
+        if (p.group == "hd") c.needs = {p.base};
         c.title = Widen(c.name);
         out.push_back(std::move(c));
     }
@@ -371,6 +395,10 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
                 same = &out.back();
                 same->name = lp.name;
                 same->kind = lp.kind;
+            }
+            same->group = lp.group;
+            same->base = lp.base;
+            if (!same->beside) {
             } else if (same->disk.file_size == lp.bytes) {
                 // The pack beside the setup is the listed one only if it is the same file: its sha256 decides.
                 Sha256 h;
@@ -391,7 +419,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
     return out;
 }
 
-Selection Select(const std::vector<Choice>& choices, const std::string& want_in, const PackList* list) {
+Selection Select(const std::vector<Choice>& choices, const std::string& want_in, const PackList* list, const SelectOptions& so) {
     Selection s;
     std::string want = LowerA(want_in);
     std::vector<size_t> asked;
@@ -430,6 +458,31 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
             asked.push_back(hit);
         }
     }
+    // The switches: each chosen base pack's hd pack when the textures are full (or, by default, when the base is full
+    // now: an update keeps the state), and every ultra pack when the 8k ground is on.
+    {
+        std::vector<size_t> more;
+        for (size_t i : asked) {
+            const Choice& b = choices[i];
+            if (!b.group.empty()) continue;
+            const bool full = so.textures == "full" || (so.textures.empty() && b.textures == "full");
+            if (!full) continue;
+            for (size_t k = 0; k < choices.size(); ++k)
+                if (choices[k].group == "hd" && choices[k].base == b.name && usable(choices[k]) &&
+                    std::find(asked.begin(), asked.end(), k) == asked.end() && std::find(more.begin(), more.end(), k) == more.end()) {
+                    more.push_back(k);
+                    s.lines.push_back(choices[k].name + ": chosen, the full textures of " + b.name +
+                                      (so.textures == "full" ? " (/textures=full)" : " (installed full now: kept full)"));
+                }
+        }
+        if (so.ultra)
+            for (size_t k = 0; k < choices.size(); ++k)
+                if (choices[k].group == "ultra" && usable(choices[k]) && std::find(asked.begin(), asked.end(), k) == asked.end()) {
+                    more.push_back(k);
+                    s.lines.push_back(choices[k].name + ": chosen, the 8k ground (/ultraground)");
+                }
+        asked.insert(asked.end(), more.begin(), more.end());
+    }
     // Each pack's needs before it (in the list's names), a ring refused.
     std::vector<size_t> order;
     std::function<bool(size_t, std::vector<size_t>&)> add = [&](size_t i, std::vector<size_t>& chain) -> bool {
@@ -437,9 +490,24 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
         if (std::find(chain.begin(), chain.end(), i) != chain.end()) { s.error = "the packs require each other in a ring (" + choices[i].name + ")"; s.code = kExitPackRefused; return false; }
         chain.push_back(i);
         for (auto& r : choices[i].needs) {
+            // (an hd pack's base that is installed here already, and is not asked for itself, stays as it is: the hd
+            // pack completes the installed files; a listed base that is up to date is left out below anyway)
+            if (choices[i].group == "hd" && r == choices[i].base) {
+                bool installed_here = false, asked_too = false;
+                for (size_t k = 0; k < choices.size(); ++k)
+                    if (choices[k].name == r) {
+                        installed_here = installed_here || choices[k].state != Choice::New;
+                        asked_too = asked_too || std::find(asked.begin(), asked.end(), k) != asked.end();
+                    }
+                if (installed_here && !asked_too) continue;
+            }
             size_t ri = SIZE_MAX;
-            for (size_t k = 0; k < choices.size(); ++k) if (choices[k].listed && choices[k].name == r) ri = k;
-            if (ri == SIZE_MAX) { s.error = choices[i].name + " needs " + r + ", which the list does not hold"; s.code = kExitPackRefused; return false; }
+            for (size_t k = 0; k < choices.size(); ++k) if (usable(choices[k]) && choices[k].name == r) ri = k;
+            if (ri == SIZE_MAX) {
+                // (an hd pack whose base is installed here already needs nothing more: the install checks its record)
+                if (choices[i].group == "hd" && r == choices[i].base) continue;
+                s.error = choices[i].name + " needs " + r + ", which is neither in the list nor beside the setup"; s.code = kExitPackRefused; return false;
+            }
             if (std::find(asked.begin(), asked.end(), ri) == asked.end()) s.lines.push_back(r + ": chosen, as " + choices[i].name + " needs it");
             if (!add(ri, chain)) return false;
         }
@@ -451,9 +519,15 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
         std::vector<size_t> chain;
         if (!add(i, chain)) return s;
     }
+    std::set<std::string> installing;
     for (size_t i : order) {
-        if (choices[i].state == Choice::Installed) { s.lines.push_back(choices[i].name + ": up to date (its record has the list's sha256): not fetched again"); continue; }
+        const Choice& c = choices[i];
+        // (an hd pack whose base is installed again in this run is installed again with it: the base's new files are
+        // standard until their tops are put back)
+        bool base_again = c.group == "hd" && installing.count(c.base);
+        if (c.state == Choice::Installed && !base_again) { s.lines.push_back(c.name + ": up to date (its record has the list's sha256): not fetched again"); continue; }
         s.order.push_back(i);
+        installing.insert(c.name);
     }
     return s;
 }

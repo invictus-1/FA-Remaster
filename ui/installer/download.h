@@ -19,6 +19,8 @@ struct ListPart {
 };
 
 struct ListPack {
+    // group: "" (a pack of its own, or a base pack), "hd" (the full textures of `base`), "ultra" (the 8k ground).
+    std::string group, base;
     std::string name, kind, title, sha256, pack_made, pack_commit;
     uint64_t bytes = 0, installed_bytes = 0, file_count = 0;
     std::vector<std::string> needs;
@@ -44,6 +46,8 @@ std::wstring PartSource(const std::wstring& list_source, const std::string& url)
 // One pack as the Options page and the silent mode see it: from the list, beside the setup, or both.
 struct Choice {
     std::string name, kind;
+    std::string group, base;        // as the list's (or the pack file's) pack.json says
+    std::string textures;           // (a base pack with an hd pack) what is installed now: "standard", "full", "" none
     std::wstring title;
     bool listed = false;
     ListPack lp;
@@ -73,7 +77,14 @@ struct Selection {
     std::string error;
     int code = kExitOk;
 };
-Selection Select(const std::vector<Choice>& choices, const std::string& want, const PackList* list);
+// The two switches of "fapack 2": textures "standard" / "full" / "" (keep: full for a base pack installed full now,
+// standard otherwise), and the 8k ground. "all" and the named packs bring their hd packs with them when the textures
+// are full, and the ultra packs when ultra is on; an hd or ultra pack may also be named itself.
+struct SelectOptions {
+    std::string textures;
+    bool ultra = false;
+};
+Selection Select(const std::vector<Choice>& choices, const std::string& want, const PackList* list, const SelectOptions& so = {});
 
 // A run: downloads the chosen packs that are not on disk into <target>\packs\download (resumed, checked), then
 // installs the program and every chosen pack as one transaction. Parts this run downloaded are removed once

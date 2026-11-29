@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <thread>
 #include <unordered_map>
@@ -70,7 +71,7 @@ float Ramp(float v, float target, double dt, float seconds) {
 // ---- Drawing resources -------------------------------------------------------------------------------------------
 
 enum Fmt { F_Title, F_Heading, F_Body, F_BodyBold, F_Small, F_SmallBold, F_SmallRight, F_Tiny, F_Button, F_Path,
-           F_PathSmall, F_Strip, F_Percent, F_Count };
+           F_PathSmall, F_Strip, F_Percent, F_TinyWrap, F_Count };
 
 struct Res {
     ID2D1Factory* d2d = nullptr;
@@ -111,6 +112,7 @@ struct Res {
         fmt[F_SmallBold] = Make(12, S, false, false);
         fmt[F_SmallRight] = Make(13, R, false, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
         fmt[F_Tiny] = Make(12, R, false, false);
+        fmt[F_TinyWrap] = Make(12, R, true, false);
         fmt[F_Button] = Make(14, S, false, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         fmt[F_Path] = Make(14, R, false, true);
         fmt[F_PathSmall] = Make(13, R, false, true);
@@ -174,7 +176,7 @@ bool g_removed_own = false;
 enum Id {
     kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
-    kIdToOptions, kIdUninstallClose, kIdListRetry,
+    kIdToOptions, kIdUninstallClose, kIdListRetry, kIdFull, kIdUltra,
     kIdAnimSteps = 60, kIdAnimUnfold, kIdAnimBar, kIdAnimDone, kIdAnimShared, kIdAnimScroll, kIdPack = 100,
 };
 
@@ -250,6 +252,7 @@ struct App {
     std::string fake_item;
     int fake_source = 0;
     int fake_dl_index = -1, fake_dl_state = 0;
+    bool fake_rebuilding = false;
     uint64_t fake_dl_done = 0, fake_dl_total = 0, fake_dl_pack_done = 0, fake_dl_pack_total = 0;
     // The packs of the install that runs (or ran), in its order: the Installing and Done pages list them.
     std::vector<Choice> chosen;
@@ -266,23 +269,55 @@ struct App {
     std::vector<std::pair<int, D2D1_RECT_F>> hits;
     double now = 0, dt = 0;
 
-    // For each choice, the index of a ticked pack that needs it (its "requires", followed through), or -1.
+    // The two switches under the pack list ("fapack 2"): the full textures (every hd pack of the chosen or installed
+    // base packs) and the 8k ground (the ultra pack). The hd and ultra packs are not rows of the list.
+    bool full_textures = false, ultra_ground = false;
+    bool Switched(size_t i) const { return choices[i].group == "hd" || choices[i].group == "ultra"; }
+    int IndexOf(const std::string& name) const {
+        for (size_t k = 0; k < choices.size(); ++k) if (choices[k].name == name) return (int)k;
+        return -1;
+    }
+    // For each choice, the index of a ticked pack that needs it (its "requires", followed through), or -1. A switched
+    // ultra pack's needs count as a ticked pack's (an hd pack completes its base, chosen or installed: not marked).
     std::vector<int> NeededBy() const {
         std::vector<int> nb(choices.size(), -1);
         std::function<void(size_t, int)> mark = [&](size_t i, int by) {
             for (auto& r : choices[i].needs)
                 for (size_t k = 0; k < choices.size(); ++k)
-                    if (choices[k].listed && choices[k].name == r && nb[k] < 0 && !(k < on.size() && on[k])) { nb[k] = by; mark(k, by); }
+                    if (choices[k].listed && choices[k].name == r && nb[k] < 0 && !(k < on.size() && on[k]) && !Switched(k) &&
+                        choices[k].state != Choice::Installed) { nb[k] = by; mark(k, by); }
         };
         for (size_t i = 0; i < choices.size(); ++i)
-            if (i < on.size() && on[i]) mark(i, (int)i);
+            if ((i < on.size() && on[i] && !Switched(i)) || (choices[i].group == "ultra" && ultra_ground)) mark(i, (int)i);
         return nb;
     }
     bool Usable(size_t i) const { return choices[i].listed || (choices[i].beside && choices[i].disk.ok); }
-    // Whether the pack goes into this run: ticked, or needed by a ticked one; never one installed already.
-    bool Chosen(size_t i, const std::vector<int>& nb) const {
+    // Whether a row's pack goes into this run: ticked, or needed by a ticked one; never one installed already.
+    bool ChosenRow(size_t i, const std::vector<int>& nb) const {
         return Usable(i) && ((i < on.size() && on[i]) || nb[i] >= 0) && choices[i].state != Choice::Installed;
     }
+    // An hd pack whose base is in this run, or installed here: what the Full switch would bring.
+    bool HdOffered(size_t i, const std::vector<int>& nb) const {
+        const Choice& c = choices[i];
+        int b = IndexOf(c.base);
+        if (c.group != "hd" || !Usable(i) || b < 0) return false;
+        bool base_in = ChosenRow((size_t)b, nb), base_there = choices[b].state != Choice::New;
+        return (base_in || base_there) && (c.state != Choice::Installed || base_in);
+    }
+    bool Chosen(size_t i, const std::vector<int>& nb) const {
+        const Choice& c = choices[i];
+        if (c.group == "hd") return full_textures && HdOffered(i, nb);
+        if (c.group == "ultra") return ultra_ground && Usable(i) && c.state != Choice::Installed;
+        return ChosenRow(i, nb);
+    }
+    // The rows of the list: every pack that is not an hd or ultra pack.
+    std::vector<size_t> Rows() const {
+        std::vector<size_t> r;
+        for (size_t i = 0; i < choices.size(); ++i) if (!Switched(i)) r.push_back(i);
+        return r;
+    }
+    bool HasHd() const { for (auto& c : choices) if (c.group == "hd") return true; return false; }
+    bool HasUltra() const { for (auto& c : choices) if (c.group == "ultra") return true; return false; }
     bool Downloads(const Choice& c) const { return c.listed && !c.beside_matches; }
     uint64_t NeedBytes() const {
         uint64_t n = payload.present ? payload.bytes : 0;
@@ -290,6 +325,33 @@ struct App {
         for (size_t i = 0; i < choices.size(); ++i)
             if (Chosen(i, nb)) n += choices[i].installed_bytes + (Downloads(choices[i]) ? choices[i].download_bytes : 0);
         return n;
+    }
+    // What this run downloads (the switches as they are).
+    uint64_t DownloadBytes() const {
+        uint64_t n = 0;
+        std::vector<int> nb = NeededBy();
+        for (size_t i = 0; i < choices.size(); ++i)
+            if (Chosen(i, nb) && Downloads(choices[i])) n += choices[i].download_bytes;
+        return n;
+    }
+    // What a switch adds: the downloads and installed bytes of the hd (or ultra) packs it would bring.
+    void SwitchBytes(bool hd, uint64_t& download, uint64_t& installed, size_t& packs) const {
+        download = installed = 0;
+        packs = 0;
+        std::vector<int> nb = NeededBy();
+        for (size_t i = 0; i < choices.size(); ++i) {
+            const Choice& c = choices[i];
+            bool offered = hd ? HdOffered(i, nb) : (c.group == "ultra" && Usable(i) && c.state != Choice::Installed);
+            if (!offered) continue;
+            ++packs;
+            download += Downloads(c) ? c.download_bytes : 0;
+            installed += c.installed_bytes;
+        }
+    }
+    // The base packs (chosen or installed here) that are standard now and stay so unless the switch is on.
+    bool InstallIsStandard() const {
+        for (auto& c : choices) if (c.group.empty() && c.textures == "standard") return true;
+        return false;
     }
     bool Fits() const { return free_bytes >= NeedBytes() + (16u << 20); }
     bool CanInstall() const { return target_problem.empty() && Fits() && faf.AllOk() && payload.problem.empty(); }
@@ -678,7 +740,8 @@ std::vector<ListRow> InstallRows(App& a, bool finished) {
     for (size_t i = 0; i < a.chosen.size(); ++i) {
         const Choice& c = a.chosen[i];
         const bool dl = a.Downloads(c);
-        ListRow r{c.title, KindWords(c.kind), dl ? L"download " + HumanBytesW(c.lp.bytes) : L"on disk · " + HumanBytesW(c.installed_bytes), 0};
+        std::wstring kind = c.group == "hd" ? L"Full textures" : c.group == "ultra" ? L"Ultra ground" : KindWords(c.kind);
+        ListRow r{c.title, kind, dl ? L"download " + HumanBytesW(c.lp.bytes) : L"on disk · " + HumanBytesW(c.installed_bytes), 0};
         if (downloading) {
             if (dl && dli == (int)i) {
                 r.state = 1;
@@ -698,7 +761,9 @@ std::vector<ListRow> InstallRows(App& a, bool finished) {
             }
         } else {
             r.state = install_state((int)i);
-            if (r.state == 1) { r.size = L"installing"; r.busy_text = true; }
+            const bool rebuilding = fake ? a.fake_rebuilding : a.prog && a.prog->rebuilding.load();
+            if (r.state == 1) { r.size = c.group == "hd" && rebuilding ? L"rebuilding textures" : L"installing"; r.busy_text = true; }
+            else if (r.state == 2 && c.group == "hd") r.size = L"textures rebuilt · " + Grouped(c.lp.file_count ? c.lp.file_count : c.disk.count) + L" files";
             else if (r.state == 2) r.size = HumanBytesW(c.installed_bytes) + L" · " + Grouped(c.lp.file_count ? c.lp.file_count : c.disk.count) + L" files";
         }
         rows.push_back(r);
@@ -840,7 +905,27 @@ void PageChecks(Draw& d) {
     Primary(d, kIdContinue, L"Continue", Btn::Primary, all);
 }
 
-float PackScrollMax(const App& a) { return std::max(0.f, a.choices.size() * kPackRow - kPackRows * kPackRow); }
+// Rows that show: four, or three when the two switches of the textures and the ground sit under the list.
+float RowsShown(const App& a) { return a.HasHd() || a.HasUltra() ? 3.f : kPackRows; }
+float PackScrollMax(const App& a) { return std::max(0.f, a.Rows().size() * kPackRow - RowsShown(a) * kPackRow); }
+
+// A switch: a small rounded track with a knob, its label, and a quiet line under it.
+void Switch(Draw& d, int id, float x, float y, const std::wstring& label, const std::wstring& right, const std::wstring& line, bool on, bool enabled) {
+    Anim& an = d.A(id);
+    if (!an.init) { an.on = on ? 1.f : 0.f; an.init = true; }
+    an.on = Approach(an.on, on ? 1.f : 0.f, d.app->dt, 0.06f);
+    an.hover = Approach(an.hover, d.app->hover == id && enabled ? 1.f : 0.f, d.app->dt, 0.05f);
+    D2D1_RECT_F tr = D2D1::RectF(x, y + 1, x + 34, y + 19);
+    d.Fill(tr, 9, Mix(C(kPanel2), C(kAccent, enabled ? 1.f : 0.4f), an.on));
+    d.Stroke(D2D1::RectF(tr.left + 0.5f, tr.top + 0.5f, tr.right - 0.5f, tr.bottom - 0.5f), 8.5f, C(kLine, 0.6f + 0.4f * an.hover));
+    float kx = x + 9 + 16 * an.on;
+    d.Circle(kx, y + 10, 6.5f, enabled ? C(kText) : C(kDim));
+    float lw = d.Width(label, F_SmallBold);
+    d.Text(label, D2D1::RectF(x + 46, y + 1, x + 46 + lw + 4, y + 20), F_SmallBold, enabled ? C(kText) : C(kDim));
+    if (!right.empty()) d.Text(right, D2D1::RectF(kR - 340, y + 1, kR, y + 20), F_SmallRight, C(kGrey));
+    if (!line.empty()) d.Text(line, D2D1::RectF(x + 46, y + 20, kR, y + 52), F_TinyWrap, C(kDim));
+    if (enabled) d.Hit(id, D2D1::RectF(x - 4, y - 2, x + 46 + lw + 8, y + 22));
+}
 
 // A small rounded tag after a pack's name: its kind, or what the list says of it.
 float Tag(Draw& d, float x, float mid, const std::wstring& text, D2D1_COLOR_F c) {
@@ -868,10 +953,13 @@ void PageOptions(Draw& d) {
     else PathLine(d, L"Settings and replays are kept apart, in ", a.args.settings, L"", ir, F_PathSmall, C(kGrey));
 
     d.Text(L"ART PACKS", D2D1::RectF(kL, 240, kR, 256), F_SmallBold, C(kDim));
-    size_t n = a.choices.size();
+    const std::vector<size_t> rows = a.Rows();
+    size_t n = rows.size();
     std::vector<int> nb = a.NeededBy();
-    // The list: four rows show; more scroll (the mouse wheel over it, a thin bar on its right).
-    const D2D1_RECT_F view = D2D1::RectF(kL, kPackTop, kR, kPackTop + kPackRows * kPackRow - 6);
+    const bool switches = a.HasHd() || a.HasUltra();
+    const float shown = RowsShown(a);
+    // The list: four rows show (three above the switches); more scroll (the mouse wheel over it, a thin bar on its right).
+    const D2D1_RECT_F view = D2D1::RectF(kL, kPackTop, kR, kPackTop + shown * kPackRow - 6);
     if (d.record) a.pack_view = view;
     a.pack_scroll = std::min(std::max(a.pack_scroll, 0.f), PackScrollMax(a));
     Anim& sc = d.A(kIdAnimScroll);
@@ -889,11 +977,12 @@ void PageOptions(Draw& d) {
         d.clipping = true;
         d.clip = view;
     }
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t row = 0; row < n; ++row) {
+        const size_t i = rows[row];
         const Choice& c = a.choices[i];
-        float y = kPackTop + i * kPackRow - sc.value;
+        float y = kPackTop + row * kPackRow - sc.value;
         if (y > view.bottom || y + kPackRow < view.top) continue;
-        D2D1_RECT_F r = D2D1::RectF(kL, y, kR - (n > kPackRows ? 14 : 0), y + kPackRow - 6);
+        D2D1_RECT_F r = D2D1::RectF(kL, y, kR - (n > shown ? 14 : 0), y + kPackRow - 6);
         float mid = (r.top + r.bottom) / 2;
         d.Fill(r, 8, C(kPanel, 0.78f));
         int id = kIdPack + (int)i;
@@ -912,6 +1001,8 @@ void PageOptions(Draw& d) {
             if (forced) x = Tag(d, x, mid, L"needed by " + a.choices[nb[i]].title, C(kGrey));
             else if (c.optional && !installed) x = Tag(d, x, mid, L"optional", C(kDim));
             if (c.beside && !c.listed && a.list_state == 1) x = Tag(d, x, mid, L"not from the list", C(kWarn));
+            if (installed && c.textures == "standard") x = Tag(d, x, mid, L"standard textures", C(kGrey));
+            else if (installed && c.textures == "full") x = Tag(d, x, mid, L"full textures", C(kGrey));
             std::wstring size = installed ? L"installed · " + HumanBytesW(c.installed_bytes)
                               : !a.Downloads(c) ? L"on disk · " + HumanBytesW(c.installed_bytes)
                               : c.download_bytes == 0 ? L"downloaded · " + HumanBytesW(c.installed_bytes)
@@ -929,7 +1020,7 @@ void PageOptions(Draw& d) {
         d.clipping = false;
         d.rt->PopAxisAlignedClip();
     }
-    if (n > kPackRows) {
+    if (n > shown) {
         // The scroll bar: a thin track and a thumb as long as the part that shows.
         float th = view.bottom - view.top, total = n * kPackRow - 6;
         float len = std::max(24.f, th * th / total), pos = PackScrollMax(a) > 0 ? sc.value / PackScrollMax(a) : 0;
@@ -938,21 +1029,58 @@ void PageOptions(Draw& d) {
     }
     // The list's line, quiet: being read; read, and from where (so the player sees the setup asked the net, and whom);
     // or could not be read, with Try again (the packs beside the setup still install).
-    const float ly = view.bottom + 6;
+    // (with the switches under the list, this line sits beside the heading, so that the switches have the room)
+    const float ly = switches ? 241 : view.bottom + 6;
+    const float lx = switches ? kL + 96 : kL;
     if (a.list_state == 0 && a.scanned) {
-        d.Arc(kL + 7, ly + 9, 5.5f, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.6f);
-        d.Text(L"Reading the list of art packs...", D2D1::RectF(kL + 20, ly, kR, ly + 18), F_Tiny, C(kGrey));
+        d.Arc(lx + 7, ly + 9, 5.5f, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.6f);
+        d.Text(L"Reading the list of art packs...", D2D1::RectF(lx + 20, ly, kR, ly + 18), F_Tiny, C(kGrey));
     } else if (a.list_state == 1) {
-        d.Text(L"List of art packs read from " + a.list_from, D2D1::RectF(kL, ly, kR, ly + 18), F_Tiny, C(kDim));
+        d.Text(L"List of art packs read from " + a.list_from, D2D1::RectF(lx, ly, kR, ly + 18), F_Tiny, C(kDim));
     } else if (a.list_state == 2) {
         std::wstring t = L"The list of art packs could not be read; packs beside the setup still install.";
         float tw = d.Width(t, F_Tiny);
-        d.Text(t, D2D1::RectF(kL, ly, kL + tw + 4, ly + 18), F_Tiny, C(kWarn));
-        Button(d, kIdListRetry, D2D1::RectF(kL + tw + 12, ly - 4, kL + tw + 100, ly + 20), L"Try again", Btn::Ghost);
+        d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(kWarn));
+        Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 100, ly + 20), L"Try again", Btn::Ghost);
     }
-    // The space: a thin bar of what is needed (downloads and what is installed) against what is free.
-    float sy = 456;
-    uint64_t need = a.NeedBytes();
+    // The two switches ("fapack 2"): the full textures and the 8k ground, each with what it is and what it adds.
+    if (switches && a.scanned) {
+        float wy = view.bottom + 8;
+        if (a.HasHd()) {
+            uint64_t dl = 0, inst = 0;
+            size_t k = 0;
+            a.SwitchBytes(true, dl, inst, k);
+            uint64_t udl = 0, uinst = 0;
+            size_t uk = 0;
+            a.SwitchBytes(false, udl, uinst, uk);
+            // (what Standard downloads: this run's downloads without what either switch adds)
+            uint64_t base_dl = a.DownloadBytes();
+            base_dl -= std::min(base_dl, (a.full_textures ? dl : 0) + (a.ultra_ground ? udl : 0));
+            // A later run on an install with Standard: the switch adds the full textures alone (only the hd packs).
+            const bool add = a.InstallIsStandard() && base_dl == 0;
+            std::wstring label = add ? L"Add full textures" : L"Full textures";
+            std::wstring right = k == 0 ? L"installed" : (dl ? L"+" + HumanBytesW(dl) + L" to download" : L"+" + HumanBytesW(inst) + L" on disk");
+            std::wstring line = add ? L"Your install has Standard textures. Full adds the largest texture level of every unit and the ground (" +
+                                          HumanBytesW(dl ? dl : inst) + L"); only those packs are fetched, the rest stays as it is."
+                                    : L"Standard textures: " + HumanBytesW(base_dl) + L" to download. Full textures add " + HumanBytesW(dl ? dl : inst) +
+                                          L": the largest texture level of every unit and the ground; Standard looks the same from a normal camera "
+                                          L"height and one step softer close up.";
+            Switch(d, kIdFull, kL, wy, label, right, line, a.full_textures && k > 0, k > 0);
+            wy += 54;
+        }
+        if (a.HasUltra()) {
+            uint64_t dl = 0, inst = 0;
+            size_t k = 0;
+            a.SwitchBytes(false, dl, inst, k);
+            std::wstring right = k == 0 ? L"installed" : (dl ? L"+" + HumanBytesW(dl) + L" to download" : L"+" + HumanBytesW(inst) + L" on disk");
+            Switch(d, kIdUltra, kL, wy, L"Ultra ground", right, L"The ground at 8k: " + HumanBytesW(dl ? dl : inst) + L" more; for the Ultra ground option in the game.",
+                   a.ultra_ground && k > 0, k > 0);
+        }
+    }
+    // The space: a thin bar of what is needed (downloads and what is installed) against what is free; the totals follow
+    // the switches at once.
+    float sy = switches ? 490 : 456;
+    uint64_t need = a.NeedBytes(), down = a.DownloadBytes();
     bool fits = a.Fits();
     std::wstring drive = a.target.size() >= 2 && a.target[1] == L':' ? a.target.substr(0, 2) : L"the drive";
     float frac = a.free_bytes ? (float)std::min(1.0, (double)need / (double)a.free_bytes) : 1.f;
@@ -960,14 +1088,15 @@ void PageOptions(Draw& d) {
     bar.value = Approach(bar.value, frac, a.dt, 0.12f);
     d.Fill(D2D1::RectF(kL, sy + 6, kL + 240, sy + 12), 3, C(kPanel2));
     d.Fill(D2D1::RectF(kL, sy + 6, kL + std::max(6.f, 240 * bar.value), sy + 12), 3, fits ? C(kAccent) : C(kBad));
-    std::wstring sp = L"Needs " + HumanBytesW(need) + L" · " + HumanBytesW(a.free_bytes) + L" free on " + drive;
+    std::wstring sp = (down ? L"Download " + HumanBytesW(down) + L" · " : L"") + L"Needs " + HumanBytesW(need) + L" · " + HumanBytesW(a.free_bytes) + L" free on " + drive;
     d.Text(sp, D2D1::RectF(kL + 256, sy - 1, kR, sy + 19), F_Small, fits ? C(kGrey) : C(kBad));
+    const float shy = switches ? 514 : 502;
     if (!fits) d.Text(L"There is not enough space: choose another folder or fewer art packs.", D2D1::RectF(kL, sy + 20, kR, sy + 38), F_Small, C(kBad));
-    if (a.args.shortcuts) {
-        CheckBox(d, kIdStartMenu, kL, 502, L"Start menu shortcut", a.start_menu);
-        CheckBox(d, kIdDesktop, kL + 230, 502, L"Desktop shortcut", a.desktop);
+    else if (a.args.shortcuts) {
+        CheckBox(d, kIdStartMenu, kL, shy, L"Start menu shortcut", a.start_menu);
+        CheckBox(d, kIdDesktop, kL + 230, shy, L"Desktop shortcut", a.desktop);
     } else {
-        d.Text(L"Shortcuts are off for this run (/noshortcuts).", D2D1::RectF(kL, 502, kR, 522), F_Small, C(kDim));
+        d.Text(L"Shortcuts are off for this run (/noshortcuts).", D2D1::RectF(kL, shy, kR, shy + 20), F_Small, C(kDim));
     }
     Button(d, kIdBack, SecondaryRect(), L"Back", Btn::Secondary);
     Primary(d, kIdInstallNow, L"Install", Btn::Primary, a.CanInstall());
@@ -998,10 +1127,11 @@ void PageInstalling(Draw& d) {
     wchar_t pct[16];
     swprintf(pct, 16, L"%d%%", (int)floorf(bar.value * 100 + 0.5f));
     d.Text(pct, D2D1::RectF(kR - 200, 196, kR, 252), F_Percent, cancelling ? C(kGrey) : C(kText));
+    const bool rebuilding = !un && (fake ? a.fake_rebuilding : a.prog && a.prog->rebuilding.load());
     const wchar_t* ph = cancelling ? (downloading ? L"Cancelling: the parts fetched so far are kept" : L"Cancelling: removing what this run wrote")
                       : downloading ? (dls == 2 ? L"Checking the parts already here" : L"Downloading the art packs")
                       : phase == 0 ? L"Preparing"
-                      : phase == 1 ? (un ? L"Removing files" : L"Copying and checking files")
+                      : phase == 1 ? (un ? L"Removing files" : rebuilding ? L"Rebuilding the full textures" : L"Copying and checking files")
                       : phase == 2 ? L"Putting the files in place"
                                    : L"Finishing";
     d.Text(ph, D2D1::RectF(kL, 226, kR - 220, 248), F_BodyBold, C(kText));
@@ -1091,6 +1221,18 @@ void PageDone(Draw& d) {
             swprintf(b, 160, L"%zu pack%s, %s in %.0f s (%.0f MB/s)", a.result.fetched.size(), a.result.fetched.size() == 1 ? L"" : L"s",
                      HumanBytesW(a.result.downloaded).c_str(), a.result.download_seconds, mbs);
             facts.push_back({L"Downloaded", b, false});
+        }
+        // Standard or Full: what the base packs of this run (and the packs installed before) now hold.
+        {
+            bool full = false, standard = false, ultra = false;
+            for (auto& p : a.result.packs) {
+                full = full || p.textures == "full";
+                standard = standard || (p.textures == "standard" && p.group.empty());
+                ultra = ultra || p.group == "ultra";
+            }
+            if (full || standard)
+                facts.push_back({L"Textures", full ? L"Full (the originals, rebuilt from the full-texture packs)" : L"Standard (one level below the largest; Full can be added later)", false});
+            if (ultra) facts.push_back({L"Ground", L"Ultra (8k)", false});
         }
         FactRows(d, 150, facts, t0);
         float iy = 150 + facts.size() * 30.f + 12;
@@ -1304,7 +1446,10 @@ void StartWork(App& a) {
         std::string want;
         for (size_t i = 0; i < a.choices.size(); ++i)
             if (a.Chosen(i, nb)) want += (want.empty() ? "" : ",") + a.choices[i].name;
-        Selection sel = Select(a.choices, want.empty() ? "none" : want, a.list_state == 1 ? &a.list : nullptr);
+        SelectOptions so;
+        so.textures = a.full_textures ? "full" : "standard";
+        so.ultra = a.ultra_ground;
+        Selection sel = Select(a.choices, want.empty() ? "none" : want, a.list_state == 1 ? &a.list : nullptr, so);
         if (!sel.error.empty()) {
             a.running = false;
             a.notice = sel.error;
@@ -1399,6 +1544,17 @@ std::vector<bool> DefaultOn(const std::vector<Choice>& cs) {
     return on;
 }
 
+// The switches by default: off (Standard, no 8k ground), unless the install here has them already: an update keeps
+// what is installed (full stays full; the ultra ground, once there, stays).
+void DefaultSwitches(App& a) {
+    a.full_textures = false;
+    a.ultra_ground = false;
+    for (auto& c : a.choices) {
+        if (c.group.empty() && c.textures == "full") a.full_textures = true;
+        if (c.group == "ultra" && c.state != Choice::New) a.ultra_ground = true;
+    }
+}
+
 // A Cancel: the flag the worker reads, and the request it may wait on closed at once (net.h AbortNet), so that a
 // Cancel never waits for a network timeout.
 void CancelRun(App& a) {
@@ -1459,6 +1615,8 @@ void Command(App& a, int id) {
             }
             break;
         }
+        case kIdFull: a.full_textures = !a.full_textures; a.notice.clear(); break;
+        case kIdUltra: a.ultra_ground = !a.ultra_ground; a.notice.clear(); break;
         case kIdDesktop: a.desktop = !a.desktop; break;
         case kIdStartMenu: a.start_menu = !a.start_menu; break;
         case kIdInstallNow:
@@ -1720,6 +1878,7 @@ struct Window {
                 a.choices = std::move(r->choices);
                 RefreshChoices(a.choices, Parent(ExePath()), a.target);
                 a.on = DefaultOn(a.choices);
+                DefaultSwitches(a);
                 a.pack_scroll = 0;
                 Log("list: %s%s", a.list_state == 1 ? "read from " : a.list_state == 3 ? "none (offline)" : "could not be read: ",
                     a.list_state == 1 ? Narrow(a.list_from).c_str() : a.list_error.c_str());
@@ -1974,6 +2133,92 @@ App ShotApp(const std::string& state) {
             a.result.missing = {u.name, f.name};
         }
     }
+    // "fapack 2": the real set's packs and sizes (docs/ui-answers.md, the table of 2026-11-28): the base packs as rows,
+    // the hd packs under "Full textures", the 8k ground under "Ultra ground".
+    if (state.rfind("options_textures", 0) == 0 || state == "options_add_full" || state == "installing_rebuilding" || state == "done_standard" ||
+        state == "done_full") {
+        auto pk = [&](const char* name, const char* title, const char* kind, uint64_t packed, uint64_t inst, const char* group, const char* base) {
+            Choice c = pack(name, title, kind, inst);
+            c.lp.bytes = c.download_bytes = packed;
+            c.group = c.lp.group = group;
+            c.base = c.lp.base = base;
+            c.optional = *group != 0;
+            if (*base) c.needs = {base};
+            // (the real set's file counts)
+            static const std::map<std::string, uint64_t> files = {{"maps-setons_r", 1334}, {"shared", 954}, {"units-uef", 2218}, {"units-cybran", 2192},
+                                                                  {"units-faf", 149}, {"shared-hd", 112}, {"units-uef-hd", 675}, {"units-cybran-hd", 595},
+                                                                  {"units-faf-hd", 71}, {"ground-ultra", 105}};
+            c.lp.file_count = files.count(name) ? files.at(name) : 0;
+            return c;
+        };
+        a.choices = {pk("maps-setons_r", "Seton's Clutch, remastered", "maps", 656052292ull, 1207300000ull, "", ""),
+                     pk("shared", "Shared ground and effects", "units", 698637293ull, 1155000000ull, "", ""),
+                     pk("units-uef", "Units: UEF", "units", 1597532659ull, 2572200000ull, "", ""),
+                     pk("units-cybran", "Units: Cybran", "units", 1460735628ull, 2375400000ull, "", ""),
+                     pk("units-faf", "FAF's own units", "units-faf", 163589470ull, 256900000ull, "", ""),
+                     pk("shared-hd", "Shared: full textures", "units", 1411461523ull, 1870700000ull, "hd", "shared"),
+                     pk("units-uef-hd", "Units: UEF, full textures", "units", 2368093306ull, 4081200000ull, "hd", "units-uef"),
+                     pk("units-cybran-hd", "Units: Cybran, full textures", "units", 1553181958ull, 2915100000ull, "hd", "units-cybran"),
+                     pk("units-faf-hd", "FAF's own units, full textures", "units-faf", 343460364ull, 574600000ull, "hd", "units-faf"),
+                     pk("ground-ultra", "Ultra ground (8k)", "units", 6879298424ull, 9395300000ull, "ultra", "")};
+        a.choices.back().needs = {"shared"};
+        a.on = {true, true, true, true, true, false, false, false, false, false};
+        a.page = Page::Options;
+        if (state == "options_textures_full") a.full_textures = a.ultra_ground = true;
+        if (state == "options_add_full") {
+            // (a second run on an install with Standard textures: the base packs installed, up to date)
+            for (size_t i = 0; i < 5; ++i) {
+                a.choices[i].state = Choice::Installed;
+                a.choices[i].download_bytes = 0;
+                if (i >= 1) a.choices[i].textures = "standard";
+            }
+            a.on.assign(a.choices.size(), false);
+            a.tstate.exists = a.tstate.ours = true;
+            a.tstate.empty = false;
+            a.tstate.old_date = "2026-11-28";
+            a.full_textures = true;
+        }
+        std::vector<int> nb = a.NeededBy();
+        a.chosen.clear();
+        for (size_t i = 0; i < a.choices.size(); ++i) if (a.Chosen(i, nb)) a.chosen.push_back(a.choices[i]);
+        if (state == "installing_rebuilding") {
+            // (Standard installed before; now the full textures: the hd packs downloaded, the second one rebuilding)
+            a.full_textures = true;
+            a.chosen = {a.choices[5], a.choices[6], a.choices[7], a.choices[8]};
+            a.payload.present = false;
+            a.page = Page::Installing;
+            a.fake_progress = true;
+            a.fake_phase = 1;
+            a.fake_dl_state = 3;
+            a.fake_source = 1;
+            a.fake_rebuilding = true;
+            a.fake_total = 1870700000ull + 4081200000ull + 2915100000ull + 574600000ull;
+            a.fake_done = 1870700000ull + 4081200000ull * 2 / 5;
+            a.fake_item = "units/UEL0001/export/moho64/textures/UEL0001_lab_albedo.dds";
+        }
+        if (state == "done_standard" || state == "done_full") {
+            a.page = Page::Done;
+            a.have_result = true;
+            a.result.payload_files = a.payload.count;
+            a.result.payload_bytes = a.payload.bytes;
+            a.result.shortcuts = {L"C:\\Users\\Player\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\FA Remastered.lnk"};
+            bool full = state == "done_full";
+            if (full) a.full_textures = true;
+            a.chosen.clear();
+            for (size_t i = 0; i < a.choices.size(); ++i) if (a.Chosen(i, nb) || (full && a.choices[i].group == "hd")) a.chosen.push_back(a.choices[i]);
+            for (auto& c : a.chosen) {
+                InstallResult::PackDone p;
+                p.name = c.name;
+                p.kind = c.kind;
+                p.group = c.group;
+                p.textures = c.group == "hd" ? "full" : (c.name == "maps-setons_r" ? "" : full ? "full" : "standard");
+                a.result.packs.push_back(p);
+                a.result.fetched.push_back(c.name);
+                a.result.downloaded += c.lp.bytes;
+            }
+            a.result.download_seconds = full ? 344.0 : 152.0;
+        }
+    }
     if (state == "uninstall_confirm" || state == "uninstall_no_install") {
         a.args.uninstall = true;
         a.page = Page::Uninstall;
@@ -2138,7 +2383,8 @@ int RunShots(const std::wstring& folder) {
                                    "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list",
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
-                                   "uninstall_confirm", "uninstall_no_install"};
+                                   "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
+                                   "options_add_full", "installing_rebuilding", "done_standard", "done_full"};
     int bad = 0;
     for (const char* st : states) {
         for (int scale = 1; scale <= 2; ++scale) {

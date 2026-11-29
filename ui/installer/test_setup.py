@@ -30,7 +30,8 @@ FAILED, OK = [], []
 SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "options_two_packs", "options_no_space",
          "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_list_failed", "options_from_list",
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
-         "failed", "failed_part", "uninstall_confirm", "uninstall_no_install"]
+         "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
+         "options_add_full", "installing_rebuilding", "done_standard", "done_full"]
 STRIPS = ["transition_welcome_to_checks_strip.png", "transition_options_to_installing_strip.png"]
 
 
@@ -1859,6 +1860,457 @@ def release_tests(W, rel_exe, stage, dist, faf, logs, inst):
     check("release: and its uninstall leaves nothing", c == 0 and not os.path.exists(t), f"exit {c}")
 
 
+def pack2_tests(W, base_exe, faf, logs, inst):
+    """"fapack 2" (docs/ui-answers.md): packs made by package.py pack itself (with and without --split-top, from the
+    made-up textures of ui/tools/test_packs2.py), every step compared with package.py unpack and verify. Every run is
+    the test build's (no payload: packs and the setup's own files only)."""
+    sys.path.insert(0, SIDE_TOOLS)
+    import test_packs2 as tp2  # (its generators: valid DDS headers, patterned blocks, BC7 modes)
+    std = ["/silent", "/noregistry", "/noshortcuts"]
+    P2 = os.path.join(W, "p2")
+    os.makedirs(P2, exist_ok=True)
+    pl = os.path.join(P2, "logs")
+    os.makedirs(pl, exist_ok=True)
+    MADE = "2026-11-28 12:00 -0700"
+    work, mods, maps = tp2.make_world(os.path.join(P2, "world"))
+    out = os.path.join(P2, "packs")
+    os.makedirs(out)
+    c1, t1 = package("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "ut2.fapack"), "--made", MADE,
+                     "--split-top", os.path.join(out, "ut2-hd.fapack"), "--workers", "2")
+    # (the whole pack is the made-up map: its files are no other pack's, so that both may go into one install)
+    c2, t2 = package("pack", "--kind", "maps", "--from", maps, "--out", os.path.join(out, "whole.fapack"), "--made", MADE)
+    c3, t3 = package("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "smut2.fapack"), "--made", MADE, "--only", "XSL0001")
+    _, lst = tp2.listing(os.path.join(out, "ut2.fapack"))
+    _, hlst = tp2.listing(os.path.join(out, "ut2-hd.fapack"))
+    filt = {}
+    for f in lst["files"] + hlst["files"]:
+        filt[f.get("filter", "-")] = filt.get(f.get("filter", "-"), 0) + 1
+    check("p2: package.py pack made a split pair (ut2 + ut2-hd), a whole form-2 pack and a small one; the filters t16, t8, bc7m and copies in use",
+          c1 == 0 and c2 == 0 and c3 == 0 and all(k in filt for k in ("t16", "t8", "bc7m")) and any("copy_of" in f for f in lst["files"]),
+          f"filters {filt}; copies {sum(1 for f in lst['files'] if 'copy_of' in f)}")
+
+    def setup_with(name, packs):
+        d = os.path.join(P2, name)
+        os.makedirs(d, exist_ok=True)
+        shutil.copy(base_exe, os.path.join(d, "FARemasteredSetup.exe"))
+        for p in packs:
+            if not os.path.exists(os.path.join(d, os.path.basename(p))):
+                os.link(p, os.path.join(d, os.path.basename(p)))  # (a second name, not a copy)
+        return os.path.join(d, "FARemasteredSetup.exe")
+
+    def unpack_ref(name, *packs):
+        ref = os.path.join(P2, "ref_" + name)
+        os.makedirs(ref, exist_ok=True)
+        c, o = package("unpack", "--pack", *packs, "--into", ref)
+        return ref, c
+
+    def files_of(t):
+        return {k: v for k, v in snapshot(t).items() if not k.startswith("packs" + os.sep) and k not in ("install.cfg", "setup.json", "uninstall.exe")}
+
+    def records(t):
+        out_ = {}
+        pd = os.path.join(t, "packs")
+        for n in sorted(os.listdir(pd)) if os.path.isdir(pd) else []:
+            if n.endswith(".json"):
+                r = json.load(open(os.path.join(pd, n), encoding="utf-8"))
+                out_[n] = {k: v for k, v in r.items() if k not in ("installed", "pack_file", "pack_sha256")}
+        return out_
+
+    def verify_text(t):
+        # (package.py verify knows no setup.json or uninstall.exe, the setup's own files: those two are its only
+        # "not listed", and the code given back is 0 when that is all)
+        c, o = package("verify", "--folder", t)
+        m = re.search(r"missing (\d+), changed (\d+), not listed (\d+), records disagreeing (\d+)", o)
+        extra = sorted(re.findall(r"not listed  (.*)", o))
+        good = bool(m) and m.group(1) == "0" and m.group(2) == "0" and m.group(4) == "0" and set(extra) <= {"setup.json", "uninstall.exe"}
+        return (0 if good else 1), o
+
+    sx = setup_with("setup_pair", [os.path.join(out, "ut2.fapack"), os.path.join(out, "ut2-hd.fapack"), os.path.join(out, "whole.fapack")])
+    # ---- the whole form-2 pack (filters, copies, no split) against unpack
+    tw = os.path.join(inst, "p2_whole")
+    c, _ = run(sx, *std, "/dir=" + tw, "/faf=" + faf, "/offline", "/packs=whole", "/log=" + os.path.join(pl, "whole.log"))
+    ref_w, rc = unpack_ref("whole", os.path.join(out, "whole.fapack"))
+    vc, vo = verify_text(tw)
+    _, wl = tp2.listing(os.path.join(out, "whole.fapack"))
+    info("p2: the whole pack (a map): " + ", ".join(f"{k} {v}" for k, v in sorted({f.get('filter', 'none'): sum(1 for g in wl['files'] if g.get('filter', 'none') == f.get('filter', 'none')) for f in wl["files"]}.items())))
+    check("p2 1: a whole form-2 pack (a map: deflate, filtered and stored entries) installs exactly as package.py unpack: the same files, the same record; verify exit 0",
+          c == 0 and rc == 0 and files_of(tw) == files_of(ref_w) and records(tw) == records(ref_w) and vc == 0, f"exit {c}")
+    # ---- base alone (standard), then hd on top later (full), each against unpack
+    tb = os.path.join(inst, "p2_split")
+    c, _ = run(sx, *std, "/dir=" + tb, "/faf=" + faf, "/offline", "/packs=ut2", "/log=" + os.path.join(pl, "base.log"))
+    ref_s, rc = unpack_ref("split", os.path.join(out, "ut2.fapack"))
+    vc, vo = verify_text(tb)
+    rec = json.load(open(os.path.join(tb, "packs", "ut2.json"), encoding="utf-8")) if c == 0 else {}
+    std_files, std_recs = files_of(tb), records(tb)
+    check("p2 2: the base pack alone: its reduced textures as they are, the record textures standard (each reduced file state standard and its reduced block); "
+          "files and record equal to unpack's; verify 'textures standard'",
+          c == 0 and files_of(tb) == files_of(ref_s) and records(tb) == records(ref_s) and rec.get("textures") == "standard" and vc == 0 and "textures standard" in vo,
+          f"exit {c}; verify {vc}")
+    c, _ = run(sx, *std, "/dir=" + tb, "/faf=" + faf, "/offline", "/packs=ut2-hd", "/log=" + os.path.join(pl, "hd.log"))
+    rc2 = package("unpack", "--pack", os.path.join(out, "ut2-hd.fapack"), "--into", ref_s)[0]
+    vc, vo = verify_text(tb)
+    rec = json.load(open(os.path.join(tb, "packs", "ut2.json"), encoding="utf-8")) if c == 0 else {}
+    lt = log_text(os.path.join(pl, "hd.log"))
+    orig = {f["path"]: f for f in lst["files"]}
+    bad = [p for p in orig if os.path.isfile(os.path.join(tb, *p.split("/"))) and sha(os.path.join(tb, *p.split("/"))) != sha(tp2.source_of(p, work, None, None))]
+    check("p2 3: the hd pack later, on top: every reduced file rebuilt to the original (byte for byte, its sha256 checked), through the journal; "
+          "the base's record full (state, textures, hd_installed), the hd record's rebuilt list: both equal to unpack's; verify 'textures full'",
+          c == 0 and rc2 == 0 and not bad and files_of(tb) == files_of(ref_s) and records(tb) == records(ref_s) and rec.get("textures") == "full"
+          and rec.get("hd_installed") == "ut2-hd" and vc == 0 and "textures full" in vo and "rebuilt:" in lt,
+          f"exit {c}; {len(bad)} files not the original; verify {vc}")
+    m = re.search(r"rebuilt: .*", lt)
+    info("p2: " + (m.group(0) if m else "?"))
+    # ---- both in one run: the originals directly, no reduced file left behind
+    tbo = os.path.join(inst, "p2_both")
+    c, _ = run(sx, *std, "/dir=" + tbo, "/faf=" + faf, "/offline", "/packs=ut2", "/textures=full", "/log=" + os.path.join(pl, "both.log"))
+    ref_b, rc = unpack_ref("both", os.path.join(out, "ut2.fapack"), os.path.join(out, "ut2-hd.fapack"))
+    vc, vo = verify_text(tbo)
+    leftovers = [n for dp, dn, fn in os.walk(tbo) for n in fn if n.endswith((".fapart", ".fatop")) or n.startswith(".fa-setup")]
+    check("p2 4: base and hd chosen in one run (/textures=full): the originals written directly (nothing reduced placed, no temporary left), "
+          "files and records equal to unpack of both; verify 'textures full'",
+          c == 0 and files_of(tbo) == files_of(ref_b) and records(tbo) == records(ref_b) and vc == 0 and "textures full" in vo and not leftovers,
+          f"exit {c}; leftovers {leftovers[:3]}")
+    # ---- an hd pack without its base installed or chosen
+    sl = setup_with("setup_lone", [os.path.join(out, "ut2-hd.fapack")])
+    tl = os.path.join(inst, "p2_lone")
+    c, _ = run(sl, *std, "/dir=" + tl, "/faf=" + faf, "/offline", "/packs=ut2-hd", "/log=" + os.path.join(pl, "lone.log"))
+    m = re.search(r"install FAILED.*", log_text(os.path.join(pl, "lone.log")))
+    check("p2 5: an hd pack without its base installed or chosen: refused with a plain line (exit 5), nothing written",
+          c == 5 and not os.path.exists(tl) and m and "neither installed here nor chosen" in m.group(0), m.group(0)[:200] if m else f"exit {c}")
+    # ---- a crash in the middle of the hd's commit, and the recovery to a verifying STANDARD install
+    tc = os.path.join(inst, "p2_crash")
+    c0, _ = run(sx, *std, "/dir=" + tc, "/faf=" + faf, "/offline", "/packs=ut2", "/log=" + os.path.join(pl, "crash0.log"))
+    snap_c = snapshot(tc)
+    c1, _ = run(sx, *std, "/dir=" + tc, "/faf=" + faf, "/offline", "/packs=ut2-hd", "/crashat=7", "/log=" + os.path.join(pl, "crash1.log"))
+    mid = [n for dp, dn, fn in os.walk(tc) for n in fn if n.startswith("n") and os.path.basename(dp) == ".fa-setup-work"]
+    c2, _ = run(sx, *std, "/dir=" + tc, "/faf=" + faf, "/offline", "/packs=ut2-hd", "/testfree=1000", "/log=" + os.path.join(pl, "crash2.log"))
+    vc, vo = verify_text(tc)
+    check("p2 6: a crash (99) in the middle of the hd pack's commit (some files rebuilt in place, others not): the next run rolls back to the STANDARD "
+          "install exactly (files, records), verify 'textures standard'",
+          c0 == 0 and c1 == 99 and c2 == 4 and "rolled back" in log_text(os.path.join(pl, "crash2.log")) and snapshot(tc) == snap_c and vc == 0
+          and "textures standard" in vo, f"exits {c0} {c1} {c2}; verify {vc}")
+    # ---- the base installed again over a full install with standard: standard again, the stale hd record gone, verify
+    c, _ = run(sx, *std, "/dir=" + tb, "/faf=" + faf, "/offline", "/packs=ut2", "/textures=standard", "/log=" + os.path.join(pl, "again.log"))
+    vc, vo = verify_text(tb)
+    check("p2 7: the base installed again with /textures=standard over a full install: its files standard again and the hd record removed "
+          "(package.py leaves it, and its verify then fails); verify exit 0, 'textures standard'",
+          c == 0 and files_of(tb) == std_files and records(tb) == std_recs and vc == 0 and not os.path.exists(os.path.join(tb, "packs", "ut2-hd.json")),
+          f"exit {c}; verify {vc}")
+    # (and an update without the switch keeps the state: full stays full)
+    c, _ = run(sx, *std, "/dir=" + tbo, "/faf=" + faf, "/offline", "/packs=ut2", "/log=" + os.path.join(pl, "keep.log"))
+    vc, vo = verify_text(tbo)
+    check("p2 7: the base installed again WITHOUT /textures over a full install: kept full (its hd pack comes with it); verify 'textures full'",
+          c == 0 and vc == 0 and "textures full" in vo and "kept full" in log_text(os.path.join(pl, "keep.log")), f"exit {c}; verify {vc}")
+    # ---- uninstall in both states
+    tu = os.path.join(inst, "p2_un_std")
+    run(sx, *std, "/dir=" + tu, "/faf=" + faf, "/offline", "/packs=ut2", "/log=" + os.path.join(pl, "un1.log"))
+    c1, _ = run(sx, "/uninstall", *std, "/dir=" + tu, "/log=" + os.path.join(pl, "un1u.log"))
+    c2, _ = run(sx, "/uninstall", *std, "/dir=" + tbo, "/log=" + os.path.join(pl, "un2u.log"))
+    check("p2 8: uninstall of a standard and of a full install: everything gone (no file, no folder)", c1 == 0 and c2 == 0 and not os.path.exists(tu) and not os.path.exists(tbo),
+          f"exits {c1} {c2}")
+
+    # ---- damaged form-2 packs: every one refused, nothing written (a refusal before the write: exit 5; damage met while
+    # writing: exit 6, rolled back)
+    dmg = os.path.join(P2, "damaged")
+    os.makedirs(dmg)
+    base_p, hd_p = os.path.join(out, "ut2.fapack"), os.path.join(out, "ut2-hd.fapack")
+    first = lambda pred, files: next(f for f in files if pred(f))
+    filtered = first(lambda f: "copy_of" not in f and "filter" in f, lst["files"])
+    copied = first(lambda f: "copy_of" in f, lst["files"])
+    results = []
+
+    def try_pack(name, src, change, codes, need=None, on_base=False, raw=False):
+        p = os.path.join(dmg, name + ".fapack")
+        if raw:
+            change(p)
+        else:
+            tp2.rezip(src, p, change)
+        sd = os.path.join(dmg, "s_" + name)
+        os.makedirs(sd)
+        shutil.copy(base_exe, sd)
+        os.replace(p, os.path.join(sd, os.path.basename(p)))
+        if on_base:
+            os.link(base_p, os.path.join(sd, "ut2.fapack"))
+        t = os.path.join(inst, "p2d_" + name)
+        if on_base:
+            run(os.path.join(sd, "FARemasteredSetup-test.exe"), *std, "/dir=" + t, "/faf=" + faf, "/offline", "/packs=ut2", "/log=" + os.path.join(pl, f"d_{name}_0.log"))
+        before = snapshot(t) if os.path.exists(t) else None
+        t0 = time.time()
+        c, _ = run(os.path.join(sd, "FARemasteredSetup-test.exe"), *std, "/dir=" + t, "/faf=" + faf, "/offline", "/packs=" + name,
+                   "/log=" + os.path.join(pl, f"d_{name}.log"), timeout=300)
+        lt = log_text(os.path.join(pl, f"d_{name}.log"))
+        after = snapshot(t) if os.path.exists(t) else None
+        ok = c in codes and after == before and (need is None or need in lt)
+        results.append((name, c, ok, round(time.time() - t0, 1)))
+        return ok
+
+    def flip(ents, l):
+        for e in ents:
+            if e[0] == filtered["path"]:
+                b = bytearray(e[4]); b[len(b) // 2] ^= 0xFF; e[4] = bytes(b)
+    try_pack("flip", base_p, flip, (6,), "damaged")
+
+    def wrong_sha(ents, l):
+        first(lambda f: f["path"] == filtered["path"], l["files"])["sha256"] = "0" * 64
+    try_pack("sha", base_p, wrong_sha, (6,), "sha256")
+    for nm, val in (("copymissing", "units/NOPE0001/export/moho64/none.scm"), ("copyoutside", "units/../../outside.scm"),
+                    ("copyother", "units/ZEB9501/export/moho64/ZEB9501_lod0.scm"), ("copyself", copied["path"])):
+        def cm(ents, l, val=val):
+            first(lambda f: f["path"] == copied["path"], l["files"])["copy_of"] = val
+        try_pack(nm, base_p, cm, (5,), "copy_of")
+
+    def copy_of_copy(ents, l):
+        fs = l["files"]
+        cp = [f for f in fs if "copy_of" in f]
+        if len(cp) >= 2:
+            cp[1]["copy_of"] = cp[0]["path"]
+    if sum(1 for f in lst["files"] if "copy_of" in f) >= 2:
+        try_pack("copyofcopy", base_p, copy_of_copy, (5,), "copy_of")
+    for h in (100000, 12, 129, -1):
+        def absurd(ents, l, h=h):
+            first(lambda f: f["path"] == filtered["path"], l["files"])["filter_header"] = h
+        try_pack(f"hdr{h if h >= 0 else 'm1'}", base_p, absurd, (5,), "filter_header")
+
+    def unknown_filter(ents, l):
+        first(lambda f: f["path"] == filtered["path"], l["files"])["filter"] = "lzma"
+    try_pack("lzma", base_p, unknown_filter, (5,), "filter")
+
+    def wrong_inflated(ents, l):
+        # (the zip's size and the listing's both 16 bytes short of what the stream inflates to)
+        for e in ents:
+            if e[0] == filtered["path"]:
+                e[3] -= 16
+        first(lambda f: f["path"] == filtered["path"], l["files"])["bytes"] -= 16
+    try_pack("inflatedsize", base_p, wrong_inflated, (6,), "more data")
+
+    def bomb(p):
+        # A deflate bomb: 200 MB of zeros in a stream of a few hundred KB, stated as 1,000 bytes; and the reverse.
+        z = __import__("zlib").compressobj(9, 8, -15)
+        data = z.compress(bytes(200 << 20)) + z.flush()
+        src = base_p
+        ents = tp2.raw_entries(src)
+        lstd = json.loads(zipfile.ZipFile(src).read("pack-files.json"))
+        e = first(lambda e: e[0] == filtered["path"], ents)
+        e[1], e[2], e[3], e[4] = 8, 0, 1000, data
+        f = first(lambda f: f["path"] == filtered["path"], lstd["files"])
+        f["bytes"] = 1000
+        f.pop("filter", None)
+        f.pop("filter_header", None)
+        zo = tp2.package.ZipOut(p)
+        for name, method, crc, size, d, dt in ents:
+            if name == "pack-files.json":
+                text = json.dumps(lstd).encode()
+                zo.add(name, 0, tp2.package.zlib.crc32(text), len(text), text, dt)
+            else:
+                zo.add(name, method, crc, size, d, dt)
+        zo.close()
+    try_pack("bomb", base_p, bomb, (6,), "more data than its size", raw=True)
+
+    def bomb_reverse(p):
+        z = __import__("zlib").compressobj(9, 8, -15)
+        data = z.compress(b"x" * 1000) + z.flush()
+        ents = tp2.raw_entries(base_p)
+        lstd = json.loads(zipfile.ZipFile(base_p).read("pack-files.json"))
+        e = first(lambda e: e[0] == filtered["path"], ents)
+        e[1], e[2], e[3], e[4] = 8, 0, 50 << 20, data
+        f = first(lambda f: f["path"] == filtered["path"], lstd["files"])
+        f["bytes"] = 50 << 20
+        zo = tp2.package.ZipOut(p)
+        for name, method, crc, size, d, dt in ents:
+            if name == "pack-files.json":
+                text = json.dumps(lstd).encode()
+                zo.add(name, 0, tp2.package.zlib.crc32(text), len(text), text, dt)
+            else:
+                zo.add(name, method, crc, size, d, dt)
+        zo.close()
+    try_pack("bombreverse", base_p, bomb_reverse, (6,), "size differs", raw=True)
+    # (hd: a blob too short; a blob's sha256 wrong; an hd entry whose original is not the base's: on an installed base)
+    hf = first(lambda f: "copy_of" not in f and f["path"] not in {g.get("copy_of") for g in hlst["files"]}, hlst["files"])
+
+    def short(ents, l):
+        with zipfile.ZipFile(hd_p) as z:
+            blob = tp2.decode(z, hf["path"], hf)[:-16]
+        for e in ents:
+            if e[0] == hf["path"]:
+                e[1], e[2], e[3], e[4] = 0, tp2.package.zlib.crc32(blob), len(blob), blob
+        f = first(lambda f: f["path"] == hf["path"], l["files"])
+        f.pop("filter", None)
+        f.pop("filter_header", None)
+        f["bytes"], f["sha256"] = len(blob), hashlib.sha256(blob).hexdigest()
+    try_pack("ut2-hd-short", hd_p, short, (5,), "original's size", on_base=True)
+
+    def hd_sha(ents, l):
+        first(lambda f: f["path"] == hlst["files"][-1]["path"], l["files"])["sha256"] = "1" * 64
+    try_pack("ut2-hd-sha", hd_p, hd_sha, (6,), "sha256", on_base=True)
+
+    def hd_other(ents, l):
+        first(lambda f: True, l["files"])["full_sha256"] = "2" * 64
+    try_pack("ut2-hd-other", hd_p, hd_other, (5,), "completes", on_base=True)
+    # The names: the damaged packs keep the pack.json name "all" / "ut2-hd"; each is named by its file.
+    check("p2 9: damaged form-2 packs refused, nothing written: flipped deflate bytes, a wrong sha256, copy_of missing / outside / of another pack / itself / of a copy, "
+          "filter_header 100000 / 12 / 129 / -1, an unknown filter, an entry whose inflated size is not the file's, a deflate bomb (1,000 stated, 200 MB in the stream) "
+          "and the reverse, an hd blob too short / with a wrong sha256 / for another original",
+          all(r[2] for r in results), "; ".join(f"{r[0]} {r[1]}{'' if r[2] else ' FAIL'} {r[3]}s" for r in results))
+    # Unknown top-level fields: ignored, named in the log once.
+    def future(p):
+        ents = tp2.raw_entries(os.path.join(out, "smut2.fapack"))
+        pjd = json.loads(ents[0][4])
+        pjd["future_field"] = {"x": 1}
+        pjd["another_new_one"] = 2
+        txt = json.dumps(pjd).encode()
+        ents[0][1], ents[0][2], ents[0][3], ents[0][4] = 0, tp2.package.zlib.crc32(txt), len(txt), txt
+        zo = tp2.package.ZipOut(p)
+        for name, method, crc, size, d, dt in ents:
+            zo.add(name, method, crc, size, d, dt)
+        zo.close()
+    fp = os.path.join(dmg, "future.fapack")
+    future(fp)
+    sdf = os.path.join(dmg, "s_future")
+    os.makedirs(sdf)
+    shutil.copy(base_exe, sdf)
+    os.replace(fp, os.path.join(sdf, "future.fapack"))
+    tf = os.path.join(inst, "p2_future")
+    c, _ = run(os.path.join(sdf, "FARemasteredSetup-test.exe"), *std, "/dir=" + tf, "/faf=" + faf, "/offline", "/packs=future.fapack", "/log=" + os.path.join(pl, "future.log"))
+    lt = log_text(os.path.join(pl, "future.log"))
+    check("p2 9: unknown fields in pack.json are ignored and named in the log once (exit 0, verifies)",
+          c == 0 and lt.count("does not know (ignored): future_field, another_new_one") == 1 and verify_text(tf)[0] == 0, f"exit {c}")
+
+    # ---- the fuzz: 300 damaged form-2 packs (a small real pack: deflate, the filters)
+    small = open(os.path.join(out, "smut2.fapack"), "rb").read()
+    fz = os.path.join(P2, "fuzz")
+    os.makedirs(fz)
+    fexe = os.path.join(fz, "FARemasteredSetup.exe")
+    shutil.copy(base_exe, fexe)
+    _, slst = tp2.listing(os.path.join(out, "smut2.fapack"))
+    frnd = random.Random(20261128)
+    crashed, nolog = [], []
+    keep_out = snapshot(P2, skip=("fuzz", "logs"))
+    t0 = time.time()
+    for k in range(300):
+        how = k % 4
+        if how == 0:
+            b = bytearray(small)
+            for _ in range(frnd.randint(1, 6)):
+                at = frnd.randrange(0, 2000) if frnd.random() < 0.5 else frnd.randrange(max(0, len(b) - 2000), len(b))
+                b[at] ^= 1 << frnd.randrange(8)
+        elif how == 1:
+            b = bytearray(small[:frnd.randrange(1, len(small))])
+        elif how == 2:
+            b = bytearray(small)
+            for _ in range(frnd.randint(1, 20)):
+                b[frnd.randrange(len(b))] = frnd.randrange(256)
+        else:
+            def edit(ents, l):
+                f = frnd.choice(l["files"])
+                key = frnd.choice(["path", "bytes", "sha256", "filter", "filter_header", "copy_of", "reduced", "top_of"])
+                f[key] = frnd.choice([None, -1, 2 ** 63, "", "x" * 300, [], {}, "../..", "units/XSL0001", "t16", "bc7m", 128, 148, 0, "con", "a\u0000b",
+                                      f["path"], l["files"][0]["path"]])
+            tmp = os.path.join(fz, "fuzz_tmp.fapack")
+            tp2.rezip(os.path.join(out, "smut2.fapack"), tmp, edit)
+            b = bytearray(open(tmp, "rb").read())
+        open(os.path.join(fz, "smut2.fapack"), "wb").write(bytes(b))
+        tgt = os.path.join(fz, "t%03d" % k)
+        flog = os.path.join(fz, "l%03d.log" % k)
+        c = subprocess.run([fexe, *std, "/dir=" + tgt, "/faf=" + faf, "/offline", "/packs=smut2.fapack", "/log=" + flog], timeout=120).returncode
+        if c not in OUR_CODES:
+            crashed.append((k, how, c))
+        elif "exit" not in log_text(flog):
+            nolog.append((k, how, c))
+        if os.path.isdir(tgt):
+            shutil.rmtree(tgt)
+    check(f"p2 10: 300 damaged form-2 packs (structure flips, cuts, random bytes, pack-files.json field edits incl. filter / copy_of / reduced / top_of): "
+          f"every run one of the setup's exit codes with its log, nothing written outside ({time.time() - t0:.0f} s)",
+          not crashed and not nolog and snapshot(P2, skip=("fuzz", "logs")) == keep_out, f"crashes {crashed[:5]}; no log {nolog[:5]}")
+
+    # ---- downloads: a split pair published in parts; /textures=full in one run; and a standard install that later adds
+    # the full textures, fetching only the hd parts
+    pub = os.path.join(P2, "pub")
+    c, o = publish("--packs", base_p, hd_p, os.path.join(out, "whole.fapack"), "--out", pub, "--part-bytes", str(1 << 20))
+    doc = json.load(open(os.path.join(pub, "packs.json"), encoding="utf-8"))
+    by = {p["name"]: p for p in doc["packs"]}
+    check("p2 11: publish lists the pair with group / base / optional (the hd pack optional, requires its base)",
+          c == 0 and by["ut2-hd"]["group"] == "hd" and by["ut2-hd"]["base"] == "ut2" and by["ut2-hd"]["optional"] is True and by["ut2"]["optional"] is False,
+          o.strip().splitlines()[-1][:150] if o.strip() else "")
+    sdl = os.path.join(P2, "setup_dl")
+    os.makedirs(sdl)
+    shutil.copy(base_exe, sdl)
+    sdx = os.path.join(sdl, "FARemasteredSetup-test.exe")
+    srv = PackServer(pub, os.path.join(P2, "srv.log"))
+    try:
+        t1 = os.path.join(inst, "p2_dl_full")
+        c, secs = run(sdx, *std, "/dir=" + t1, "/faf=" + faf, "/list=" + srv.list, "/textures=full", "/log=" + os.path.join(pl, "dl_full.log"))
+        vc, vo = verify_text(t1)
+        check("p2 12: a download run of the split pair with /textures=full: both fetched, the originals installed; verify 'textures full'; "
+              "the whole pack too (the default: every pack not optional)",
+              c == 0 and vc == 0 and "ut2: textures full" in vo and os.path.isfile(os.path.join(t1, "packs", "whole.json")), f"exit {c}, {secs:.1f} s; verify {vc}")
+        t2 = os.path.join(inst, "p2_dl_std")
+        c1, _ = run(sdx, *std, "/dir=" + t2, "/faf=" + faf, "/list=" + srv.list, "/log=" + os.path.join(pl, "dl_std.log"))
+        vc1, vo1 = verify_text(t2)
+        n0 = len(srv.lines())
+        c2, _ = run(sdx, *std, "/dir=" + t2, "/faf=" + faf, "/list=" + srv.list, "/textures=full", "/log=" + os.path.join(pl, "dl_add.log"))
+        asked = [l for l in srv.lines()[n0:] if ".fapack." in l]
+        vc2, vo2 = verify_text(t2)
+        check("p2 12: a standard install from the list (the default), then /textures=full: only the hd pack's parts asked of the server "
+              f"({len(asked)} requests, all ut2-hd.fapack.NNN), the base up to date; verify standard, then full",
+              c1 == 0 and vc1 == 0 and "ut2: textures standard" in vo1 and c2 == 0 and asked and all("ut2-hd.fapack." in l for l in asked)
+              and vc2 == 0 and "ut2: textures full" in vo2, f"exits {c1} {c2}; asked {[l.split()[2] for l in asked][:3]}")
+    finally:
+        srv.stop()
+
+
+def real2_run(set_dir, rel_exe, out):
+    """The real "fapack 2" packs, measured: units-faf and units-cybran beside the setup (hard links: a second name in
+    `out`, never a copy and never a write in the set's folder), first STANDARD, then their hd packs on top (FULL);
+    package.py verify after each; the uninstall. The release build without payload (packs only)."""
+    std = ["/silent", "/noregistry", "/noshortcuts"]
+    os.makedirs(out, exist_ok=True)
+    sd = os.path.join(out, "setup")
+    os.makedirs(sd, exist_ok=True)
+    sx = os.path.join(sd, "FARemasteredSetup.exe")
+    shutil.copy(rel_exe, sx)
+    names = ["units-faf", "units-faf-hd", "units-cybran", "units-cybran-hd"]
+    for n in names:
+        dst = os.path.join(sd, n + ".fapack")
+        if not os.path.exists(dst):
+            os.link(os.path.join(set_dir, n + ".fapack"), dst)
+    faf = os.path.join(out, "fake", "FAForever")
+    game = os.path.join(out, "fake", "Game")
+    write(os.path.join(faf, "bin", "init_faf.lua"), b"-- a fake init_faf.lua\n")
+    write(os.path.join(faf, "fa_path.lua"), ('fa_path = "' + game.replace("\\", "/") + '"\n').encode())
+    write(os.path.join(faf, "gamedata", "x.nx2"), b"PK\x05\x06" + bytes(18))
+    write(os.path.join(game, "gamedata", "units.scd"), b"fake")
+    target = os.path.join(out, "FA Remastered")
+    if os.path.exists(target):
+        shutil.rmtree(target)
+    stamp = time.strftime("%H%M%S")
+    try:
+        for step, packs in (("standard", "units-faf,units-cybran"), ("full", "units-faf-hd,units-cybran-hd")):
+            log = os.path.join(out, f"install_{step}_{stamp}.log")
+            code, wall, peak, cpu = run_measured([sx, *std, "/dir=" + target, "/faf=" + faf, "/offline", "/packs=" + packs, "/log=" + log])
+            lt = log_text(log)
+            c, vo = package("verify", "--folder", target)
+            m = re.search(r"missing (\d+), changed (\d+), not listed (\d+), records disagreeing (\d+)", vo)
+            extra = sorted(re.findall(r"not listed  (.*)", vo))
+            good = bool(m) and m.group(1) == "0" and m.group(2) == "0" and m.group(4) == "0" and set(extra) <= {"setup.json", "uninstall.exe"}
+            tex = re.findall(r"(units-\w+): textures (\w+) \((\d+) standard, (\d+) full\)", vo)
+            check(f"real2 {step}: exit 0; package.py verify: missing 0, changed 0, records agreeing; textures {step} for both base packs",
+                  code == 0 and good and len(tex) == 2 and all(t[1] == step for t in tex), f"exit {code}; {tex}; {m.group(0) if m else vo[-200:]}")
+            for rx in (r"pack units-\S+: .*", r"filtered files: .*", r"rebuilt: .*", r"commit: .*", r"phases: .*", r"packs held for the install: .*",
+                       r"install done: .*"):
+                for mm in re.finditer(rx, lt):
+                    info(f"real2 {step}: {mm.group(0)}")
+            size = sum(os.path.getsize(os.path.join(dp, f)) for dp, dn, fn in os.walk(target) for f in fn)
+            info(f"real2 {step}: wall {wall:.1f} s; peak working set {peak / 1048576:.1f} MB; processor {cpu:.1f} s ({cpu / max(wall, 1e-3):.2f} of one core); "
+                 f"the folder {size / 1e9:.2f} GB")
+        c, _ = run(sx, "/uninstall", *std, "/dir=" + target, "/log=" + os.path.join(out, f"uninstall_{stamp}.log"))
+        check("real2: the uninstall leaves nothing", c == 0 and not os.path.exists(target), f"exit {c}")
+    finally:
+        for n in names:  # (the second names go; the set's files are as they were)
+            p = os.path.join(sd, n + ".fapack")
+            if os.path.exists(p):
+                os.remove(p)
+
+
 def real_run(pack, setup_exe, out, faf):
     """ONE real-size run: the real map pack published in parts of 256 MiB into `out`, served on 127.0.0.1 through
     302s with every part's first body cut at 100 MB, installed by the setup with its real payload; times, MB/s, the peak
@@ -1924,8 +2376,10 @@ def main():
     ap.add_argument("--no-big", action="store_true")
     ap.add_argument("--real-pack", help="instead of the tests: ONE real-size download run of this pack (with --real-setup, --out)")
     ap.add_argument("--real-setup", help="the setup with its real payload, for --real-pack")
+    ap.add_argument("--real2-set", help="instead of the tests: the real fapack 2 set's folder (read only): units-faf and units-cybran, standard then full")
     ap.add_argument("--real-faf", default=r"C:\ProgramData\FAForever", help="FAF's folder for --real-pack (read only)")
     ap.add_argument("--review2-only", action="store_true", help="only the second review's cases and the release build's set")
+    ap.add_argument("--pack2-only", action="store_true", help="only the fapack 2 cases (base, hd, both, damage, fuzz, downloads)")
     ap.add_argument("--downloads-only", action="store_true", help="only the download cases (against pack_server.py on 127.0.0.1)")
     ap.add_argument("--safety-only", action="store_true", help="only the three cases of what the setup deletes (safe against an older exe)")
     ap.add_argument("--old-exe", help="also run the safety and review cases against this older exe (without payload), in a folder of "
@@ -1939,6 +2393,12 @@ def main():
     if not os.path.isfile(base_exe):
         sys.exit("test_setup: the test build " + base_exe + " is missing (build_setup.py makes it beside the release)")
     W = os.path.abspath(a.work)
+    if a.real2_set:
+        if not os.path.normcase(W).startswith(os.path.normcase(os.path.join(os.environ["LOCALAPPDATA"], "Temp", "ui-op2", "setup"))):
+            sys.exit("test_setup: --work must lie under %LOCALAPPDATA%\\Temp\\ui-op2\\setup")
+        real2_run(os.path.abspath(a.real2_set), rel_exe, W)
+        print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
+        return 1 if FAILED else 0
     if a.real_pack:
         if not os.path.normcase(W).startswith(os.path.normcase(os.path.join(os.environ["LOCALAPPDATA"], "Temp", "ui-op2", "setup"))):
             sys.exit("test_setup: --work must lie under %LOCALAPPDATA%\\Temp\\ui-op2\\setup")
@@ -2078,6 +2538,10 @@ def main():
         download_tests(W, setup, dist, faf, logs, inst, rb)
         print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
         return 1 if FAILED else 0
+    if a.pack2_only:
+        pack2_tests(W, base_exe, faf, logs, inst)
+        print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
+        return 1 if FAILED else 0
     if a.review2_only:
         stage2 = os.path.join(W, "stage2")
         files2 = dict(files)
@@ -2101,7 +2565,7 @@ def main():
         "drive-test": dict(kind="maps", files={"maps/ok.txt": b"ok", "C:/drive_evil.txt": b"evil"}),
         "device-test": dict(kind="maps", files={"maps/ok.txt": b"ok", "maps/AUX.txt": b"evil"}),
         "root-test": dict(kind="maps", files={"maps/ok.txt": b"ok", "units/UEL0101/x.scm": b"another kind's folder"}),
-        "format-test": dict(kind="maps", files={"maps/ok.txt": b"ok"}, fmt="fapack 2"),
+        "format-test": dict(kind="maps", files={"maps/ok.txt": b"ok"}, fmt="fapack 9"),  # (fapack 1 and 2 are read since 2026-11-28)
         "badroot-test": dict(kind="maps", files={"maps/ok.txt": b"ok"}, root="units"),
         "badjson-test": dict(kind="maps", files={"maps/ok.txt": b"ok"}, pack_json="{ not json"),
         "nolist-test": dict(kind="maps", files={"maps/ok.txt": b"ok"}, listing=False),
@@ -2384,6 +2848,9 @@ def main():
     # ---- 7e. The second review's findings (journal recovery first), one test each; and the release build's own set.
     review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files)
     release_tests(W, rel_exe, stage, dist, faf, logs, inst)
+
+    # ---- 7f. "fapack 2": filters, copies, base + hd (standard / full), damage, fuzz, downloads of a split pair.
+    pack2_tests(W, base_exe, faf, logs, inst)
 
     # ---- 8. A setup without payload (a development build) installs the packs and its own files only.
     t3 = os.path.join(inst, "nopayload")

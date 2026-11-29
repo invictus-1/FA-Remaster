@@ -10,6 +10,9 @@
 //   /list=<address or file> the list of art packs (packs.json); default: a packs.json beside the setup, else the
 //                           release's address (net.h kDefaultListUrl)
 //   /offline                no list is read at all (packs beside the setup only, by name)
+//   /textures=standard|full the art's textures (fapack 2): standard = the base packs alone; full = with their hd packs
+//                           (the originals rebuilt). Without it: what is installed now is kept, standard for a new one
+//   /ultraground            also the 8k ground (the list's pack of group "ultra")
 //   /keepparts              downloaded parts are kept after the install
 //   /noshortcuts /noregistry        make no shortcut / no entry in Windows' Apps list
 //   /log=<file>             the log, appended to (default %TEMP%\FARemasteredSetup.log)
@@ -48,6 +51,8 @@ namespace {
 struct Args {
     bool silent = false, uninstall = false, noshortcuts = false, noregistry = false, removesettings = false;
     bool offline = false, keepparts = false;
+    std::string textures;   // /textures=standard|full ("": keep what is installed; standard for a new install)
+    bool ultraground = false;
     std::wstring list;
     uint64_t crashat = 0;
     bool has_packs = false;
@@ -74,6 +79,8 @@ Args Parse() {
         else if (key == L"/noregistry") a.noregistry = true;
         else if (key == L"/removesettings") a.removesettings = true;
         else if (key == L"/offline") a.offline = true;
+        else if (key == L"/ultraground") a.ultraground = true;
+        else if (key == L"/textures" && (Lower(val) == L"standard" || Lower(val) == L"full")) a.textures = Narrow(Lower(val));
         else if (key == L"/keepparts") a.keepparts = true;
         else if (key == L"/list") a.list = val;
 #ifdef FAS_TEST_HOOKS
@@ -156,7 +163,10 @@ int SilentInstall(const Args& a) {
             Log("listed pack %s, \"%s\" (%s): %s, %s installed%s%s", c.name.c_str(), Narrow(c.title).c_str(), c.kind.c_str(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.lp.installed_bytes).c_str(),
                 c.beside_matches ? "; the file beside the setup is this one" : c.download_bytes ? ("; " + HumanBytes(c.download_bytes) + " to download").c_str() : "",
                 c.state == Choice::Installed ? "; installed" : c.state == Choice::Update ? "; an update" : "");
-    Selection sel = Select(choices, a.has_packs ? Narrow(a.packs) : "all", lp);
+    SelectOptions so;
+    so.textures = a.textures;
+    so.ultra = a.ultraground;
+    Selection sel = Select(choices, a.has_packs ? Narrow(a.packs) : "all", lp, so);
     for (auto& l : sel.lines) Log("%s", l.c_str());
     if (!sel.error.empty()) { Log("packs: %s", sel.error.c_str()); return sel.code; }
     o.start_menu = !a.noshortcuts;
