@@ -1826,8 +1826,27 @@ gfx::Texture Terrain::GroundKinds() {
 // The visuals track's remastered ground (remasters.h, kRemasteredTerrain): where its remap.json lists this map and a
 // layer's albedo, the layer takes the material's albedo, normal (+y up: normalUp_) and ARH (creases, roughness,
 // height: its path into `arh`), at the map's own scale for the layer times scale_mul, or at "scale".
+bool Terrain::UltraGroundPresent() {  // [groundtier]
+  const std::string folder = kRemasteredTerrain;
+  auto file = textures_->ReadFile(folder + "/remap.json");
+  JsonValue remap;
+  std::string why;
+  if (!file || !ReadJson(*file, &remap, &why) || remap["materials"].kind != JsonValue::Object) return false;
+  int listed = 0;
+  for (const auto& [name, material] : remap["materials"].members) {
+    bool has8k = false;
+    for (const JsonValue& t : material["tiers"].items) has8k = has8k || t.StringOr(std::string()) == "8k";
+    const std::string dir = material["dir"].StringOr(std::string());
+    if (!has8k || dir.empty()) continue;
+    ++listed;
+    if (!textures_->Exists(folder + dir + "/" + name + "_albedo_8k.dds")) return false;
+  }
+  return listed > 0;
+}
+
 void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   remasteredLayers_ = 0;
+  ultraMissing = 0;  // [groundtier]
   seasonLook_ = SeasonLook{};  // [seasons] (read again below, where the map's entry has a block for its season)
   seasonLook_.season = season;
   auto lower = [](std::string s) {
@@ -1851,6 +1870,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   const std::string coverPath = seasonLook_.cover.empty() ? layers["cover"].StringOr(std::string()) : seasonLook_.cover;
   if (!coverPath.empty()) ReadCover(m, folder + coverPath);
   const char* tier = ultraGround ? "8k" : "4k";
+  if (ultraGround && !UltraGroundPresent()) printf("render: the ground's 8k tier is asked for and not installed (8k sets are missing)\n");  // [groundtier]
   // [seasons] the tier a season's material is read at: the one asked for, or its 4k where its "tiers" lack that one
   auto seasonTier = [&](const std::string& name) -> const char* {
     const JsonValue& tiers = remap["materials"][name]["tiers"];
@@ -1878,19 +1898,31 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     if (name.empty() || dir.empty()) continue;
     groundGiven_[i] = entry["ground"].StringOr(groundGiven_[i]);  // (deep tracks: the layer's kind of ground, where it says)
     std::string base = folder + dir + "/" + name + "_";
+    // [groundtier] (2026-11-28, the ui's request 60: the 8k tier may be shipped apart, as an "Ultra ground" pack) A
+    // material whose set of the tier asked for is not there is drawn from its 4k set, quietly, and counted
+    // (ultraMissing); until now only a season's material fell back so, and a summer one without its 8k set was not
+    // remastered at all (the map's own stock layer showed).
+    auto fourOf = [&](const std::string& b, const char* t) {
+      return std::strcmp(t, "4k") != 0 && textures_->Exists(b + "albedo_4k.dds");
+    };
     if (!textures_->ReadFile(base + "albedo_" + tierOf + ".dds")) {
-      fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
-      // [seasons] a season's material: its 4k set, else summer's material as it is
-      const std::string summer = entry["material"].StringOr(std::string());
-      const std::string summerDir = remap["materials"][summer]["dir"].StringOr(std::string());
-      if (name == summer || summerDir.empty()) continue;
-      if (std::strcmp(tierOf, "4k") != 0 && textures_->ReadFile(base + "albedo_4k.dds")) {
+      if (fourOf(base, tierOf)) {
         tierOf = "4k";
+        ++ultraMissing;
       } else {
+        fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
+        // [seasons] a season's material without any set: summer's material as it is
+        const std::string summer = entry["material"].StringOr(std::string());
+        const std::string summerDir = remap["materials"][summer]["dir"].StringOr(std::string());
+        if (name == summer || summerDir.empty()) continue;
         name = summer;
         tierOf = tier;
         base = folder + summerDir + "/" + name + "_";
-        if (!textures_->ReadFile(base + "albedo_" + tier + ".dds")) continue;
+        if (!textures_->ReadFile(base + "albedo_" + tier + ".dds")) {
+          if (!fourOf(base, tierOf)) continue;
+          tierOf = "4k";
+          ++ultraMissing;
+        }
       }
     }
     if (name != entry["material"].StringOr(std::string()))  // [seasons]
@@ -1909,6 +1941,8 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     ++remasteredLayers_;
   }
   if (remasteredLayers_) printf("render: %d of the map's ground layers remastered (%s)\n", remasteredLayers_, tier);
+  if (ultraMissing)  // [groundtier]
+    printf("render: the ground's %s tier is absent for %d of those layers: their 4k sets are drawn\n", tier, ultraMissing);
   {  // [mud ruts] deep tracks' mud: the material the map's entry names as "mud", else "<first word>_mud" by the first
      // word of its layers' materials ("setonsr_soil": setonsr_mud), where remap.json has one of that name
     std::string mud = layers["mud"].StringOr(std::string());
@@ -1926,6 +1960,8 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     const std::string dir = material["dir"].StringOr(std::string());
     if (!mud.empty() && !dir.empty()) {
       const std::string base = folder + dir + "/" + mud + "_";
+      // [groundtier] (the mud's 8k set absent: its 4k)
+      if (std::strcmp(mudTier, "4k") != 0 && !textures_->Exists(base + "albedo_" + mudTier + ".dds") && textures_->Exists(base + "albedo_4k.dds")) mudTier = "4k";
       mudFiles_[0] = base + "albedo_" + mudTier + ".dds";
       mudFiles_[1] = base + "normal_" + mudTier + ".dds";
       mudFiles_[2] = base + "arh_" + mudTier + ".dds";
@@ -1939,6 +1975,9 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   // [rain ground] the layers' wet twins: "weather": {"rain": {"materials": {dry: wet}, "soak": {dry: n}}}, by the material
   // each layer is drawn in (a season's own, where it has one); a twin at the layers' tier only (the layers' third maps and
   // the twins' albedo and third maps are read as one set: a twin of another size would bring the whole set down to it)
+  // [groundtier] the tier the layers' sets are read at as one: 4k as soon as one layer fell back to its 4k set (the sets
+  // are read at their smallest size), and the twins and the snow with them
+  const char* const setTier = ultraMissing ? "4k" : tier;
   const JsonValue& rain = layers["weather"]["rain"];
   if (rain["materials"].kind == JsonValue::Object) {
     int twins = 0;
@@ -1952,21 +1991,21 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
       const std::string dir = material["dir"].StringOr(std::string());
       const std::string base = folder + dir + "/" + wet + "_";
       bool hasTier = material["tiers"].kind != JsonValue::Array;  // (no list: taken as having it; a file missing is found when read)
-      for (const JsonValue& t : material["tiers"].items) hasTier = hasTier || t.StringOr(std::string()) == tier;
+      for (const JsonValue& t : material["tiers"].items) hasTier = hasTier || t.StringOr(std::string()) == setTier;
       if (dir.empty() || !hasTier) {
-        fprintf(stderr, "render: the rain-wet ground: %s's wet twin %s has no %s set: left dry\n", name.c_str(), wet.c_str(), tier);
+        fprintf(stderr, "render: the rain-wet ground: %s's wet twin %s has no %s set: left dry\n", name.c_str(), wet.c_str(), setTier);
         continue;
       }
-      wetFiles_[i][0] = base + "albedo_" + tier + ".dds";
-      wetFiles_[i][1] = base + "normal_" + tier + ".dds";
-      wetFiles_[i][2] = base + "arh_" + tier + ".dds";
+      wetFiles_[i][0] = base + "albedo_" + setTier + ".dds";
+      wetFiles_[i][1] = base + "normal_" + setTier + ".dds";
+      wetFiles_[i][2] = base + "arh_" + setTier + ".dds";
       wetSoak_[i] = static_cast<float>(rain["soak"][name].NumberOr(1));
       // (at its own real size beside the dry one's, where both are given; else at the dry one's repeat)
       const double dryMetres = remap["materials"][name]["real_size_m"].NumberOr(0), wetMetres = material["real_size_m"].NumberOr(0);
       wetScale_[i] = albedoScale_[i] * (dryMetres > 0 && wetMetres > 0 ? static_cast<float>(wetMetres / dryMetres) : 1.0f);
       ++twins;
     }
-    if (twins) printf("render: the rain-wet ground: %d of the map's layers have wet twins (%s)\n", twins, tier);
+    if (twins) printf("render: the rain-wet ground: %d of the map's layers have wet twins (%s)\n", twins, setTier);
   }
   // [snow ground] the map's snow materials: "snow": {"fresh": m, "drift": m, "packed": m}, each at the layers' tier only (read
   // with the layers' third maps as one set, as the twins are)
@@ -1980,19 +2019,19 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
       const JsonValue& material = remap["materials"][name];
       const std::string dir = material["dir"].StringOr(std::string());
       bool hasTier = material["tiers"].kind != JsonValue::Array;
-      for (const JsonValue& t : material["tiers"].items) hasTier = hasTier || t.StringOr(std::string()) == tier;
+      for (const JsonValue& t : material["tiers"].items) hasTier = hasTier || t.StringOr(std::string()) == setTier;
       if (dir.empty() || !hasTier) {
-        fprintf(stderr, "render: the snow ground: its %s material %s has no %s set: left out\n", kSnowKinds[k], name.c_str(), tier);
+        fprintf(stderr, "render: the snow ground: its %s material %s has no %s set: left out\n", kSnowKinds[k], name.c_str(), setTier);
         continue;
       }
       const std::string base = folder + dir + "/" + name + "_";
-      snowFiles_[k][0] = base + "albedo_" + tier + ".dds";
-      snowFiles_[k][1] = base + "normal_" + tier + ".dds";
-      snowFiles_[k][2] = base + "arh_" + tier + ".dds";
+      snowFiles_[k][0] = base + "albedo_" + setTier + ".dds";
+      snowFiles_[k][1] = base + "normal_" + setTier + ".dds";
+      snowFiles_[k][2] = base + "arh_" + setTier + ".dds";
       snowMetres_[k] = static_cast<float>(material["real_size_m"].NumberOr(0));
       ++found;
     }
-    if (found) printf("render: the snow ground: %d snow materials for the map (%s)\n", found, tier);
+    if (found) printf("render: the snow ground: %d snow materials for the map (%s)\n", found, setTier);
     // [snowthin] "thin": a material, "thin_cover": its cover (one channel, tiling with it): where the snow lies first as it builds
     // up, over the map's own ground (the material's real size gives the cover's repeat; without it the fresh one's)
     if (const std::string cover = snow["thin_cover"].StringOr(std::string()); found && !cover.empty()) {

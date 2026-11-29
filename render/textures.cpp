@@ -373,6 +373,8 @@ int TextureCache::Arrived(const std::string& path) {
 
 bool TextureCache::Made(const std::string& path) const { return cache_.count(moho::Vfs::Normalize(path)) > 0; }
 
+bool TextureCache::Exists(const std::string& path) const { return vfs_ && vfs_->Exists(moho::Vfs::Normalize(path)); }  // [groundtier]
+
 gfx::Texture TextureCache::FromDds(std::string_view file, const char* what) { return Make(file, what, 0); }
 
 bool TextureCache::UnitTexture(const std::string& path) {  // [texcap]
