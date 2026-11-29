@@ -188,6 +188,13 @@ class Terrain {
   // remap.json is looked up; `ultraGround`: its 8k materials in place of the 4k.
   std::string mapPath;
   bool ultraGround = false;
+  // [groundtier] After a map is opened: how many of its remastered layers were asked at a tier whose files are not there
+  // (an install without the ground's 8k pack) and are drawn from their 4k sets. 0: none, or 4k was asked.
+  int ultraMissing = 0;
+  // [groundtier] Whether the remastered ground's 8k tier is installed: true when every material of its remap.json that
+  // lists an "8k" tier has its 8k albedo file. For a host's option row, any time after Init (no map needs to be open).
+  // False too where there is no remastered ground at all.
+  bool UltraGroundPresent();
   // [seasons] The season the map is drawn in (seasons.h), set before Load (World::Open does): where the map's entry in
   // remap.json has a block for it, its materials, ground cover and mud in place of summer's (a season's material
   // without the 8k tier at its 4k one); Summer, or a map without the block: as always. What the season changes, its

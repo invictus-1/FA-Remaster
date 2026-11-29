@@ -424,7 +424,8 @@ float Tarmacs::Depth(int material, float width) const {
 // pads are then drawn as the game's).
 bool Tarmacs::Load(Material& m) {
   if (m.failed) return false;
-  const std::string tier = ultra && m.has8k ? "8k" : "4k";
+  // ([groundtier] its 8k set only where the files are there: an install may lack the ground's 8k tier, whatever the list says)
+  const std::string tier = ultra && m.has8k && textures_->Exists(m.base + "albedo_8k.dds") ? "8k" : "4k";
   if (m.tier == tier) return true;
   HitchLog::Scope made("remastered tarmac material", m.name + " " + tier);  // [hitches]
   const auto start = std::chrono::steady_clock::now();

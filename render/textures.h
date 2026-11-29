@@ -77,6 +77,8 @@ class TextureCache {
   void FetchLater(const std::vector<std::string>& paths);
   int Arrived(const std::string& path);
   bool Made(const std::string& path) const;
+  // [groundtier] Whether a file is there to be read (nothing read): for a tier of pictures that an install may lack.
+  bool Exists(const std::string& path) const;
   // [spikes] Textures made ahead off the frames' thread, so that no frame waits for them (a unit kind an army may build, the
   // remastered scorches, the particles' pictures): each path's file read (or taken from what Fetch or FetchLater read), its
   // image parsed and cut to the texture detail setting, and the device's slow half of its making done (gfx.h,

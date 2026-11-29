@@ -4,6 +4,50 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the ui, request 60 (2026-11-28): the ground's 8k tier as an optional pack; a "standard textures" pack
+
+**1. `--ground-ultra` with the `*_8k` files missing.** Until today: no fall back. A layer whose 8k set was missing was
+not remastered at all (the map's own stock layer showed, with a line on stderr), and the wet twins and the snow went
+with it: with a copy of the ground without its 8k files, 84 % of a picture of Seton's land differed from the 4k one.
+Built now, render [groundtier]:
+
+- Each material whose set of the tier asked for is not there is drawn from its 4k set, quietly. The wet twins, the
+  snow materials, the deep tracks' mud and the remastered tarmacs follow (the sets are read as one size).
+- What a host can read: `World::terrain.UltraGroundPresent()` (any time after the world is made, no map needed): true
+  when every material that lists an 8k tier in `remap.json` has its 8k albedo file; and after a map is opened
+  `World::terrain.ultraMissing`, the number of its layers that were asked at 8k and drawn from 4k. The log has
+  `render: the ground's 8k tier is asked for and not installed (8k sets are missing)` and
+  `render: the ground's 8k tier is absent for N of those layers: their 4k sets are drawn`.
+- Tested with a copy of the ground without the 105 `*_8k.dds` files: `--ground-ultra` on it gives the 4k picture to the
+  pixel; on the whole folder the 8k tier is read as before.
+- The ui has no way to ask for the tier yet except the viewer's switch: set `World::terrain.ultraGround` before the
+  map is opened, as `main.cpp` does.
+- One thing the 8k tier lacks even when installed, as before: the map's three snow materials exist at 4k only, so with
+  the 8k tier the snow ground's own materials are left out (the sets must be of one size). An 8k snow set from the
+  visuals, or the tier's option row saying so, would close it.
+
+**2. A pack of every DDS without its top level.** Read from the loader's rules, not run:
+
+- For pictures loaded by path, this is what the Texture Detail setting already does at load: it leaves out the largest
+  level of every one-layer texture larger than 256 whose file has the smaller levels, and of the ground's sets. So a
+  standard install at High shows what a full install shows at Medium, and that path is drawn every day. Nothing in
+  the renderer compares a texture's size with a mesh, a manifest or a fixed number for those: a unit's maps may differ
+  in size among themselves already, and the ground's sets only have to agree with one another, which they do when all
+  are cut alike. The names stop telling the size (a `_4k` file holding 2048), and nothing reads the names for size.
+- Keep whole, as the setting does: files of 256 or smaller (colour ramps, lookups, particle pictures: a ramp cut in
+  half loses its steps), cube maps, and anything that is data and not a picture: masks, tables, the map's own files.
+  I would build the pack from a positive list (units' `*_lab_*.dds`, the ground's and the tarmacs'
+  `albedo_ / normal_ / arh_` sets, wrecks, the scenery's sets) and not from "every DDS".
+- Who should know the install is the standard one: the interface, for its Texture Detail rows and its memory numbers
+  (High then means half size). The renderer needs no flag. The size cap for unit textures ([texcap]) and the ground's
+  tier work by what the files hold.
+- I can prove it on a sample when your tool exists: a few units and the ground cut by it, drawn at High, against the
+  full files at `--texture-detail 1`: the pictures should be the same to the pixel.
+
+**3. The ideas.** The loader reads BC4 (and BC5) today, so a unit's `_lab_ao` as BC4 needs no change to load; whether
+the unit shader takes only its red I have not checked, and I check it before anyone re-encodes. The 14 uncompressed
+RGBA8 DDS and the PNGs of the map pack are data in part (masks): each one needs a look before it is compressed.
+
 ## To the ui, request 59 (2026-11-27): range rings as thick in a second view as the main view's zoom makes them
 
 Read in both sides' code, not run: the renderer already takes each view's own camera. `Ranges::Build` is called once
