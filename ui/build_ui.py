@@ -197,6 +197,8 @@ def main():
     for f in sorted(glob.glob(os.path.join(UI, "**", "*.cpp"), recursive=True)):
         if os.sep + "tests" + os.sep in f:  # (test programs of their own: ui/net/tests/udp_test.cpp)
             continue
+        if os.sep + "installer" + os.sep in f:  # (the setup program: its own build, ui/installer/build_setup.py)
+            continue
         add(f, cxxflags, True)
     # The build's commit (written into each game's .seed file, so that a game's record says which build played it:
     # the engine's playback of a game needs the same build): one small file in the output folder, written only

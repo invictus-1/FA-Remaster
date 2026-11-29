@@ -1,0 +1,84 @@
+// download.h - the art packs that are not beside the setup: the list (packs.json, "fapack-list 1", written by
+// ui/tools/package.py publish), each pack's parts downloaded and checked, and the run that downloads first and then
+// installs everything as one transaction (install.h RunInstall).
+//
+// The list: { "format": "fapack-list 1", "product", "made", "commit", "packs": [ { "name", "kind", "title", "bytes",
+// "sha256", "installed_bytes", "file_count", "pack_made", "pack_commit", "requires": [names], "optional",
+// "parts": [ { "name": "<pack>.fapack.001", "bytes", "sha256", "url" } ] } ] }. A part's url is absolute, or a bare name
+// read against the address the list itself came from (or the list file's folder). The parts joined in order are the
+// pack file, byte for byte.
+#pragma once
+#include "install.h"
+#include "net.h"
+
+namespace fas {
+
+struct ListPart {
+    std::string name, sha256, url;
+    uint64_t bytes = 0;
+};
+
+struct ListPack {
+    std::string name, kind, title, sha256, pack_made, pack_commit;
+    uint64_t bytes = 0, installed_bytes = 0, file_count = 0;
+    std::vector<std::string> needs;
+    bool optional = false;
+    std::vector<ListPart> parts;
+};
+
+struct PackList {
+    bool ok = false;
+    bool cancelled = false;  // the read was stopped (the window closed)
+    std::string error;       // why it could not be read, in one sentence
+    std::wstring source;     // what was asked for (an address or a file)
+    std::string made, commit;
+    std::vector<ListPack> packs;
+};
+
+// Reads and checks the list (an http(s) address, through net.h, or a file). Checks as package.py fetch does. `cancel`
+// (may be null) stops it, also in the middle of a request (net.h AbortNet) or of a wait between attempts.
+PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<bool>* cancel = nullptr);
+// Where a part is: an address, or a file beside the list file.
+std::wstring PartSource(const std::wstring& list_source, const std::string& url);
+
+// One pack as the Options page and the silent mode see it: from the list, beside the setup, or both.
+struct Choice {
+    std::string name, kind;
+    std::wstring title;
+    bool listed = false;
+    ListPack lp;
+    std::wstring list_source;       // where the list came from (a part's bare name is read against it)
+    bool beside = false;            // a good pack file beside the setup
+    PackInfo disk;
+    bool beside_matches = false;    // that file is the listed pack (same size and sha256): used instead of the net
+    std::vector<std::wstring> beside_parts;  // per listed part: a file of that name and size beside the setup, else empty
+    enum State { New, Installed, Update } state = New;
+    uint64_t download_bytes = 0;    // still to fetch (0: on disk already)
+    uint64_t installed_bytes = 0;
+    bool optional = false;
+    std::vector<std::string> needs;
+};
+
+// The choices of a run: the list's packs and the packs beside the setup, matched by name. `target` is the install
+// folder (its packs/*.json say what is installed; its packs/download holds parts of an earlier run).
+std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target);
+// Recomputes each choice's download size and installed state for another install folder.
+void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir, const std::wstring& target);
+
+// What to install: `want` (all / none / names) resolved, with every pack's needs before it, already-installed ones
+// left out. Empty `error` when it can be done; `code` the exit code otherwise.
+struct Selection {
+    std::vector<size_t> order;      // indexes into the choices, needs first
+    std::vector<std::string> lines; // what the log says (up to date, needed by, ...)
+    std::string error;
+    int code = kExitOk;
+};
+Selection Select(const std::vector<Choice>& choices, const std::string& want, const PackList* list);
+
+// A run: downloads the chosen packs that are not on disk into <target>\packs\download (resumed, checked), then
+// installs the program and every chosen pack as one transaction. Parts this run downloaded are removed once
+// installed (unless keep_parts); after a failure or a Cancel they are kept for the next run.
+InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std::vector<Choice>& choices, const std::vector<size_t>& order,
+                               bool keep_parts, Progress& prog);
+
+}  // namespace fas

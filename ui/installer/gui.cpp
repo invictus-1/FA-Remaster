@@ -1,0 +1,2202 @@
+// gui.cpp - the setup's pages, drawn with Direct2D and DirectWrite.
+//
+// Animation and threading model:
+// - Everything that moves is a function of time (seconds from the performance counter), never of frame count:
+//   page slides, fades and check-mark strokes are computed from the time an event happened; hover, press and the
+//   progress bar's value approach their targets exponentially by the frame's elapsed time. A frame drawn with a huge
+//   elapsed time settles every animation (the /shot mode uses that), so a picture for a fixed time is deterministic.
+// - The UI thread only draws and handles input. The scan (payload, FAF, packs), the install and the uninstall run on
+//   worker threads that post one message when they finish; the install's progress is read from atomics each frame.
+// - A page change makes the new page current at once (its buttons take clicks immediately); the slide and fade of
+//   the old and new page is only drawn, so no click is ever swallowed by an animation.
+// - The window renders at the screen's rate (the Direct2D present waits for the vertical blank) while it is visible,
+//   and sleeps in WaitMessage while it is minimised.
+#include "gui.h"
+
+#include "download.h"
+#include "install.h"
+
+#include <d2d1.h>
+#include <dwmapi.h>
+#include <dwrite.h>
+#include <shellapi.h>
+#include <shellscalingapi.h>
+#include <shobjidl.h>
+#include <wincodec.h>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <thread>
+#include <unordered_map>
+
+namespace fas {
+
+namespace {
+
+constexpr float kW = 960, kH = 600;
+constexpr UINT WM_APP_SCANNED = WM_APP + 1, WM_APP_FINISHED = WM_APP + 2, WM_APP_FAF = WM_APP + 3, WM_APP_LIST = WM_APP + 4;
+
+// ---- Colours -----------------------------------------------------------------------------------------------------
+
+D2D1_COLOR_F C(uint32_t rgb, float a = 1.f) {
+    return D2D1::ColorF(((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f, a);
+}
+const uint32_t kBg = 0x0A0F1C, kPanel = 0x121A2B, kPanel2 = 0x18233A, kLine = 0x24324D, kAccent = 0x3DD6F5,
+               kAccentHi = 0x86E9FB, kText = 0xF1F5FB, kGrey = 0x95A2BA, kDim = 0x5F6B84, kBad = 0xFF6B7A,
+               kWarn = 0xF2B35B, kOnAccent = 0x05131C, kBlue = 0x3550E8;
+
+D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
+// ---- Easing ------------------------------------------------------------------------------------------------------
+
+float Clamp01(float t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+float EaseOut(float t) { t = Clamp01(t); return 1 - (1 - t) * (1 - t) * (1 - t); }
+float EaseInOut(float t) { t = Clamp01(t); return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2; }
+// Exponential approach: `tau` seconds to cover about 63 % of the way. A huge dt settles at once.
+float Approach(float v, float target, double dt, float tau) {
+    if (dt > 5) return target;
+    float r = target + (v - target) * expf(-(float)dt / tau);
+    return fabsf(r - target) < 0.001f ? target : r;
+}
+// A constant-speed ramp over `seconds`, for strokes that draw themselves (eased when drawn).
+float Ramp(float v, float target, double dt, float seconds) {
+    float step = (float)(dt / seconds);
+    return v < target ? std::min(target, v + step) : std::max(target, v - step);
+}
+
+// ---- Drawing resources -------------------------------------------------------------------------------------------
+
+enum Fmt { F_Title, F_Heading, F_Body, F_BodyBold, F_Small, F_SmallBold, F_SmallRight, F_Tiny, F_Button, F_Path,
+           F_PathSmall, F_Strip, F_Percent, F_Count };
+
+struct Res {
+    ID2D1Factory* d2d = nullptr;
+    IDWriteFactory* dw = nullptr;
+    IWICImagingFactory* wic = nullptr;
+    IDWriteTextFormat* fmt[F_Count] = {};
+    ID2D1StrokeStyle* round = nullptr;
+    ID2D1RoundedRectangleGeometry* window_shape = nullptr;
+
+    IDWriteTextFormat* Make(float size, DWRITE_FONT_WEIGHT w, bool wrap, bool ellipsis, DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_LEADING,
+                            DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_NEAR) {
+        IDWriteTextFormat* f = nullptr;
+        dw->CreateTextFormat(L"Segoe UI", nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f);
+        if (!f) return nullptr;
+        f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+        f->SetTextAlignment(al);
+        f->SetParagraphAlignment(pa);
+        if (ellipsis) {
+            DWRITE_TRIMMING t{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+            IDWriteInlineObject* sign = nullptr;
+            dw->CreateEllipsisTrimmingSign(f, &sign);
+            f->SetTrimming(&t, sign);
+            if (sign) sign->Release();
+        }
+        return f;
+    }
+
+    bool Init(bool want_wic) {
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory), nullptr, (void**)&d2d))) return false;
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&dw))) return false;
+        if (want_wic && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) return false;
+        const auto R = DWRITE_FONT_WEIGHT_REGULAR, S = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+        fmt[F_Title] = Make(42, S, false, false);
+        fmt[F_Heading] = Make(27, S, false, true);
+        fmt[F_Body] = Make(15, R, true, false);
+        fmt[F_BodyBold] = Make(15, S, false, true);
+        fmt[F_Small] = Make(13, R, true, false);
+        fmt[F_SmallBold] = Make(12, S, false, false);
+        fmt[F_SmallRight] = Make(13, R, false, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        fmt[F_Tiny] = Make(12, R, false, false);
+        fmt[F_Button] = Make(14, S, false, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        fmt[F_Path] = Make(14, R, false, true);
+        fmt[F_PathSmall] = Make(13, R, false, true);
+        fmt[F_Strip] = Make(12.5f, R, false, false);
+        fmt[F_Percent] = Make(40, DWRITE_FONT_WEIGHT_LIGHT, false, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        for (auto* f : fmt) if (!f) return false;
+        D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+        d2d->CreateStrokeStyle(sp, nullptr, 0, &round);
+        d2d->CreateRoundedRectangleGeometry(D2D1::RoundedRect(D2D1::RectF(0, 0, kW, kH), 8, 8), &window_shape);
+        return round && window_shape;
+    }
+};
+
+// What one render target owns (recreated when the target is).
+struct TargetRes {
+    ID2D1SolidColorBrush* brush = nullptr;
+    ID2D1RadialGradientBrush* glow1 = nullptr;
+    ID2D1RadialGradientBrush* glow2 = nullptr;
+    ID2D1LinearGradientBrush* sheen = nullptr;
+    ID2D1Layer* layer[3] = {};
+    bool Make(ID2D1RenderTarget* rt) {
+        rt->CreateSolidColorBrush(C(kText), &brush);
+        auto radial = [&](uint32_t rgb, float a, ID2D1RadialGradientBrush** out) {
+            D2D1_GRADIENT_STOP s[3] = {{0.f, C(rgb, a)}, {0.45f, C(rgb, a * 0.35f)}, {1.f, C(rgb, 0)}};
+            ID2D1GradientStopCollection* sc = nullptr;
+            rt->CreateGradientStopCollection(s, 3, &sc);
+            if (sc) {
+                rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(0, 0), 100, 100), sc, out);
+                sc->Release();
+            }
+        };
+        radial(kAccent, 0.13f, &glow1);
+        radial(kBlue, 0.16f, &glow2);
+        D2D1_GRADIENT_STOP s[3] = {{0.f, C(0xFFFFFF, 0)}, {0.5f, C(0xFFFFFF, 0.38f)}, {1.f, C(0xFFFFFF, 0)}};
+        ID2D1GradientStopCollection* sc = nullptr;
+        rt->CreateGradientStopCollection(s, 3, &sc);
+        if (sc) {
+            rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(100, 0)), sc, &sheen);
+            sc->Release();
+        }
+        for (auto& l : layer) rt->CreateLayer(nullptr, &l);
+        return brush && glow1 && glow2 && sheen && layer[0] && layer[1] && layer[2];
+    }
+    void Release() {
+        if (brush) brush->Release();
+        if (glow1) glow1->Release();
+        if (glow2) glow2->Release();
+        if (sheen) sheen->Release();
+        for (auto& l : layer) if (l) l->Release();
+        *this = TargetRes{};
+    }
+};
+
+// ---- The application's state -------------------------------------------------------------------------------------
+
+enum class Page { None, Welcome, Checks, Options, Installing, Done, Uninstall };
+
+// Set when the window's uninstall removed an install (main then lets its uninstall.exe go).
+bool g_removed_own = false;
+
+enum Id {
+    kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
+    kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
+    kIdToOptions, kIdUninstallClose, kIdListRetry,
+    kIdAnimSteps = 60, kIdAnimUnfold, kIdAnimBar, kIdAnimDone, kIdAnimShared, kIdAnimScroll, kIdPack = 100,
+};
+
+struct Anim { float hover = 0, press = 0, on = 0, value = 0; bool init = false; };
+
+enum class Btn { Primary, Secondary, Ghost };
+
+// The page's main button. It is not drawn with its page: it stays in its place at the bottom right while pages change
+// and only its word (and colour) changes, so two buttons never cross-fade in one spot.
+struct PrimarySpec {
+    bool set = false;
+    int id = -1;
+    std::wstring label;
+    Btn kind = Btn::Primary;
+    bool enabled = false;
+    float width = 172;
+};
+
+struct ScanResult { Payload payload; FafCheck faf; std::vector<PackInfo> packs; };
+
+struct App {
+    GuiArgs args;
+    HWND hwnd = nullptr;
+    bool shot = false;
+    // What the scan found.
+    bool scanned = false;
+    Payload payload;
+    FafCheck faf;
+    bool faf_busy = false;
+    double faf_time = 0;
+    std::vector<PackInfo> packs;           // the packs lying beside the setup, as scanned
+    // The art packs to choose from (download.h Choice): the list's and the ones beside the setup, each ticked or not.
+    std::vector<Choice> choices;
+    std::vector<bool> on;
+    PackList list;
+    int list_state = 0;                    // 0 being read, 1 read, 2 could not be read, 3 none asked (/offline, no list)
+    std::string list_error;
+    std::wstring list_from;                // where it was read from: the host only, or "the file beside the setup"
+    // The Options page.
+    std::wstring target;
+    std::string target_problem;
+    TargetState tstate;
+    uint64_t free_bytes = 0;
+    bool desktop = false, start_menu = true;
+    std::string notice;  // a one-line note on the Options page (after a Cancel)
+    bool unfolded = false;
+    bool remove_settings = false;  // the uninstall page's check box (off by default)
+    std::wstring log_path;         // shown on the failure page (the pictures show a made-up one)
+    // The page flow.
+    Page page = Page::None, prev = Page::None;
+    double trans_t0 = -100;
+    int dir = 1;
+    // The worker.
+    std::unique_ptr<Progress> prog;
+    std::thread worker;
+    // The helpers beside it (the first scan, FAF's check, the list's read): joined before the window's function returns,
+    // so that none of them still runs (or logs) while the program ends. The list's read stops at a close (AbortNet).
+    std::thread scan_thread, faf_thread, list_thread;
+    std::shared_ptr<std::atomic<bool>> list_cancel = std::make_shared<std::atomic<bool>>(false);
+    bool running = false, close_after = false;
+    bool have_result = false;
+    InstallResult result;
+    UninstallResult uresult;
+    bool uninstall_done = false;
+    double speed = 0, speed_t = 0;
+    bool speed_dl = false;  // the speed is the downloads' (else the install's)
+    uint64_t speed_bytes = 0;
+    std::string start_problem;
+    // The shot mode's stand-ins for a running install.
+    bool fake_progress = false;
+    uint64_t fake_done = 0, fake_total = 0;
+    int fake_phase = 1;
+    std::string fake_item;
+    int fake_source = 0;
+    int fake_dl_index = -1, fake_dl_state = 0;
+    uint64_t fake_dl_done = 0, fake_dl_total = 0, fake_dl_pack_done = 0, fake_dl_pack_total = 0;
+    // The packs of the install that runs (or ran), in its order: the Installing and Done pages list them.
+    std::vector<Choice> chosen;
+    // The pack list's scroll (more than four packs), in page units; the drawn value eases to it.
+    float pack_scroll = 0;
+    D2D1_RECT_F pack_view{};
+    // The shared main button of the old and of the current page.
+    PrimarySpec prim_old, prim_cur;
+    // Paths shortened in the middle, by text and width (measuring is the costly part).
+    std::unordered_map<std::wstring, std::wstring> fit_cache;
+    // Input and animation.
+    std::unordered_map<int, Anim> anims;
+    int hover = kIdNone, press = kIdNone;
+    std::vector<std::pair<int, D2D1_RECT_F>> hits;
+    double now = 0, dt = 0;
+
+    // For each choice, the index of a ticked pack that needs it (its "requires", followed through), or -1.
+    std::vector<int> NeededBy() const {
+        std::vector<int> nb(choices.size(), -1);
+        std::function<void(size_t, int)> mark = [&](size_t i, int by) {
+            for (auto& r : choices[i].needs)
+                for (size_t k = 0; k < choices.size(); ++k)
+                    if (choices[k].listed && choices[k].name == r && nb[k] < 0 && !(k < on.size() && on[k])) { nb[k] = by; mark(k, by); }
+        };
+        for (size_t i = 0; i < choices.size(); ++i)
+            if (i < on.size() && on[i]) mark(i, (int)i);
+        return nb;
+    }
+    bool Usable(size_t i) const { return choices[i].listed || (choices[i].beside && choices[i].disk.ok); }
+    // Whether the pack goes into this run: ticked, or needed by a ticked one; never one installed already.
+    bool Chosen(size_t i, const std::vector<int>& nb) const {
+        return Usable(i) && ((i < on.size() && on[i]) || nb[i] >= 0) && choices[i].state != Choice::Installed;
+    }
+    bool Downloads(const Choice& c) const { return c.listed && !c.beside_matches; }
+    uint64_t NeedBytes() const {
+        uint64_t n = payload.present ? payload.bytes : 0;
+        std::vector<int> nb = NeededBy();
+        for (size_t i = 0; i < choices.size(); ++i)
+            if (Chosen(i, nb)) n += choices[i].installed_bytes + (Downloads(choices[i]) ? choices[i].download_bytes : 0);
+        return n;
+    }
+    bool Fits() const { return free_bytes >= NeedBytes() + (16u << 20); }
+    bool CanInstall() const { return target_problem.empty() && Fits() && faf.AllOk() && payload.problem.empty(); }
+};
+
+int PageIndex(Page p) {
+    switch (p) {
+        case Page::Welcome: return 0;
+        case Page::Checks: return 1;
+        case Page::Options: return 2;
+        case Page::Installing: return 3;
+        case Page::Done: return 4;
+        default: return 0;
+    }
+}
+
+void Go(App& a, Page p) {
+    if (p == a.page) return;
+    a.prev = a.page;
+    a.page = p;
+    a.trans_t0 = a.now;
+    a.dir = PageIndex(p) >= PageIndex(a.prev) ? 1 : -1;
+}
+
+void SetTarget(App& a, const std::wstring& t) {
+    a.target = FullPath(t);
+    a.target_problem = CheckTarget(a.target, a.faf);
+    a.tstate = LookAtTarget(a.target);
+    a.free_bytes = FreeBytes(a.target);
+    // (what is to download and what is installed already depend on the folder)
+    if (!a.shot && !a.choices.empty()) RefreshChoices(a.choices, Parent(ExePath()), a.target);
+}
+
+// ---- The drawing context -----------------------------------------------------------------------------------------
+
+struct Draw {
+    ID2D1RenderTarget* rt;
+    TargetRes* tr;
+    Res* res;
+    App* app;
+    bool record = false;  // the page being drawn is the current one: its widgets take clicks
+
+    ID2D1SolidColorBrush* B(D2D1_COLOR_F c) { tr->brush->SetColor(c); return tr->brush; }
+    void Fill(D2D1_RECT_F r, float rad, D2D1_COLOR_F c) { rt->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), B(c)); }
+    void Stroke(D2D1_RECT_F r, float rad, D2D1_COLOR_F c, float w = 1) { rt->DrawRoundedRectangle(D2D1::RoundedRect(r, rad, rad), B(c), w); }
+    void Line(float x0, float y0, float x1, float y1, D2D1_COLOR_F c, float w) { rt->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), B(c), w, res->round); }
+    void Circle(float x, float y, float r, D2D1_COLOR_F c) { rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), r, r), B(c)); }
+    void Ring(float x, float y, float r, D2D1_COLOR_F c, float w) { rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), r, r), B(c), w); }
+    void Text(const std::wstring& s, D2D1_RECT_F r, Fmt f, D2D1_COLOR_F c) {
+        rt->DrawText(s.c_str(), (UINT32)s.size(), res->fmt[f], r, B(c), D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    }
+    float Width(const std::wstring& s, Fmt f) {
+        IDWriteTextLayout* l = nullptr;
+        res->dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), res->fmt[f], 4000, 200, &l);
+        if (!l) return 0;
+        DWRITE_TEXT_METRICS m{};
+        l->GetMetrics(&m);
+        l->Release();
+        return m.widthIncludingTrailingWhitespace;
+    }
+    float Height(const std::wstring& s, Fmt f, float width) {
+        IDWriteTextLayout* l = nullptr;
+        res->dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), res->fmt[f], width, 2000, &l);
+        if (!l) return 0;
+        DWRITE_TEXT_METRICS m{};
+        l->GetMetrics(&m);
+        l->Release();
+        return m.height;
+    }
+    // An arc from angle a0 over `sweep` radians, for spinners and the background rings.
+    void Arc(float cx, float cy, float r, float a0, float sweep, D2D1_COLOR_F c, float w) {
+        ID2D1PathGeometry* g = nullptr;
+        if (FAILED(res->d2d->CreatePathGeometry(&g))) return;
+        ID2D1GeometrySink* s = nullptr;
+        g->Open(&s);
+        s->BeginFigure(D2D1::Point2F(cx + r * cosf(a0), cy + r * sinf(a0)), D2D1_FIGURE_BEGIN_HOLLOW);
+        float a1 = a0 + sweep;
+        s->AddArc(D2D1::ArcSegment(D2D1::Point2F(cx + r * cosf(a1), cy + r * sinf(a1)), D2D1::SizeF(r, r), 0,
+                                   D2D1_SWEEP_DIRECTION_CLOCKWISE, sweep > 3.14159f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+        s->Close();
+        s->Release();
+        rt->DrawGeometry(g, B(c), w, res->round);
+        g->Release();
+    }
+    // A polyline drawn up to the fraction t of its length: check marks and crosses draw themselves this way.
+    void Partial(const D2D1_POINT_2F* p, int n, float t, D2D1_COLOR_F c, float w) {
+        float total = 0;
+        for (int i = 1; i < n; ++i) total += hypotf(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+        float left = Clamp01(t) * total;
+        for (int i = 1; i < n && left > 0; ++i) {
+            float len = hypotf(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+            float k = std::min(1.f, left / len);
+            Line(p[i - 1].x, p[i - 1].y, p[i - 1].x + (p[i].x - p[i - 1].x) * k, p[i - 1].y + (p[i].y - p[i - 1].y) * k, c, w);
+            left -= len;
+        }
+    }
+    void Tick(float cx, float cy, float s, float t, D2D1_COLOR_F c, float w) {
+        D2D1_POINT_2F p[3] = {{cx - 0.30f * s, cy + 0.02f * s}, {cx - 0.08f * s, cy + 0.24f * s}, {cx + 0.32f * s, cy - 0.22f * s}};
+        Partial(p, 3, EaseInOut(t), c, w);
+    }
+    void Cross(float cx, float cy, float s, float t, D2D1_COLOR_F c, float w) {
+        float k = 0.22f * s;
+        D2D1_POINT_2F a[2] = {{cx - k, cy - k}, {cx + k, cy + k}}, b[2] = {{cx + k, cy - k}, {cx - k, cy + k}};
+        Partial(a, 2, EaseOut(t * 2), c, w);
+        Partial(b, 2, EaseOut(t * 2 - 1), c, w);
+    }
+    Anim& A(int id) { return app->anims[id]; }
+    // A widget takes clicks only where it can be seen: inside the clip of a scrolled list, when one is set.
+    bool clipping = false;
+    D2D1_RECT_F clip{};
+    void Hit(int id, D2D1_RECT_F r) {
+        if (!record) return;
+        if (clipping) {
+            r = D2D1::RectF(std::max(r.left, clip.left), std::max(r.top, clip.top), std::min(r.right, clip.right), std::min(r.bottom, clip.bottom));
+            if (r.right <= r.left || r.bottom <= r.top) return;
+        }
+        app->hits.push_back({id, r});
+    }
+};
+
+// ---- Widgets -----------------------------------------------------------------------------------------------------
+
+// A button's colours for its kind, how far the pointer is on it and how enabled it is.
+struct Look { D2D1_COLOR_F fill, text, edge, glow; };
+
+Look ButtonLook(Btn kind, float hover, float on) {
+    Look l{};
+    if (kind == Btn::Primary) {
+        l.fill = Mix(C(kPanel2), Mix(C(kAccent), C(kAccentHi), hover * 0.55f), on);
+        l.text = Mix(C(kDim), C(kOnAccent), on);
+        l.edge = C(kAccent, 0);
+        l.glow = C(kAccent, 0.10f * hover * on);  // a soft glow under it while the pointer is on it
+    } else if (kind == Btn::Secondary) {
+        l.fill = Mix(C(kPanel), C(kPanel2), 0.4f + 0.6f * hover);
+        l.text = Mix(C(kDim), C(kText), on);
+        l.edge = Mix(C(kLine), C(kAccent, 0.7f), hover * 0.6f);
+        l.glow = C(kAccent, 0);
+    } else {
+        l.fill = C(kPanel2, 0.8f * hover);
+        l.text = Mix(C(kDim), Mix(C(kGrey), C(kText), hover), on);
+        l.edge = C(kLine, 0);
+        l.glow = C(kAccent, 0);
+    }
+    return l;
+}
+
+Look MixLook(const Look& a, const Look& b, float t) {
+    return {Mix(a.fill, b.fill, t), Mix(a.text, b.text, t), Mix(a.edge, b.edge, t), Mix(a.glow, b.glow, t)};
+}
+
+// The body of a button (glow, fill, edge), lifted slightly on hover and pressed inward, about its centre; returns the
+// rectangle drawn.
+D2D1_RECT_F ButtonBody(Draw& d, D2D1_RECT_F r, float hover, float press, const Look& l, float alpha = 1) {
+    float s = 1.f + 0.018f * hover - 0.035f * press;
+    float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, hw = (r.right - r.left) / 2 * s, hh = (r.bottom - r.top) / 2 * s;
+    D2D1_RECT_F q = D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh);
+    auto A = [&](D2D1_COLOR_F c) { c.a *= alpha; return c; };
+    if (l.glow.a > 0.001f) d.Fill(D2D1::RectF(q.left - 4, q.top - 2, q.right + 4, q.bottom + 6), 12, A(l.glow));
+    d.Fill(q, 8, A(l.fill));
+    if (l.edge.a > 0.001f) d.Stroke(D2D1::RectF(q.left + 0.5f, q.top + 0.5f, q.right - 0.5f, q.bottom - 0.5f), 7.5f, A(l.edge), 1);
+    return q;
+}
+
+void Button(Draw& d, int id, D2D1_RECT_F r, const std::wstring& label, Btn kind, bool enabled = true) {
+    App& a = *d.app;
+    Anim& an = d.A(id);
+    bool hov = enabled && d.record && a.hover == id;
+    bool prs = hov && a.press == id;
+    if (!an.init) { an.on = enabled ? 1.f : 0.f; an.init = true; }
+    an.hover = Approach(an.hover, hov ? 1.f : 0.f, a.dt, 0.05f);
+    an.press = Approach(an.press, prs ? 1.f : 0.f, a.dt, 0.025f);
+    an.on = Approach(an.on, enabled ? 1.f : 0.f, a.dt, 0.08f);
+    if (enabled) d.Hit(id, r);
+    Look l = ButtonLook(kind, an.hover, an.on);
+    D2D1_RECT_F q = ButtonBody(d, r, an.hover, an.press, l);
+    d.Text(label, q, F_Button, l.text);
+}
+
+// A page names its main button; the frame draws it (SharedPrimary).
+void Primary(Draw& d, int id, const std::wstring& label, Btn kind, bool enabled, float width = 172) {
+    PrimarySpec& s = d.record ? d.app->prim_cur : d.app->prim_old;
+    s.set = true;
+    s.id = id;
+    s.label = label;
+    s.kind = kind;
+    s.enabled = enabled;
+    s.width = width;
+}
+
+// A check box with its label; the mark draws itself when it turns on.
+void CheckBox(Draw& d, int id, float x, float y, const std::wstring& label, bool on, bool enabled = true) {
+    App& a = *d.app;
+    Anim& an = d.A(id);
+    if (!an.init) { an.on = on ? 1.f : 0.f; an.init = true; }
+    bool hov = enabled && d.record && a.hover == id;
+    an.hover = Approach(an.hover, hov ? 1.f : 0.f, a.dt, 0.05f);
+    an.press = Approach(an.press, hov && a.press == id ? 1.f : 0.f, a.dt, 0.025f);
+    an.on = Ramp(an.on, on ? 1.f : 0.f, a.dt, 0.16f);
+    float w = d.Width(label, F_Body);
+    D2D1_RECT_F hit = D2D1::RectF(x - 4, y - 6, x + 30 + w, y + 24);
+    if (enabled) d.Hit(id, hit);
+    float s = 1.f - 0.08f * an.press;
+    float c = 9, cx = x + c, cy = y + c;
+    D2D1_RECT_F box = D2D1::RectF(cx - c * s, cy - c * s, cx + c * s, cy + c * s);
+    float fill = EaseOut(an.on);
+    d.Fill(box, 5, Mix(C(kPanel2), C(kAccent), fill));
+    d.Stroke(box, 5, Mix(Mix(C(kLine), C(kAccent, 0.8f), an.hover), C(kAccent), fill), 1.2f);
+    if (an.on > 0) d.Tick(cx, cy + 0.5f, 15, an.on, C(kOnAccent), 2.2f);
+    d.Text(label, D2D1::RectF(x + 28, y - 1, x + 30 + w + 4, y + 22), F_Body, enabled ? Mix(C(kGrey), C(kText), 0.75f + 0.25f * an.hover) : C(kDim));
+}
+
+// The setup's mark: a ring with a rising chevron, the same shape as the generated icon.
+// A dimmed mark is drawn in opaque colours mixed toward the background: the chevron's two strokes overlap at the
+// tip, and translucent strokes would show the overlap as a darker seam.
+void Mark(Draw& d, float cx, float cy, float s, float alpha = 1) {
+    d.Ring(cx, cy, s * 0.42f, Mix(C(kBg), C(kAccent), alpha), s * 0.09f);
+    D2D1_POINT_2F p[3] = {{cx - s * 0.20f, cy + s * 0.10f}, {cx, cy - s * 0.11f}, {cx + s * 0.20f, cy + s * 0.10f}};
+    d.Partial(p, 3, 1, Mix(C(kBg), C(kText), alpha), s * 0.09f);
+}
+
+// A status dot for a check: a spinner while waiting, then a tick or a cross that draws itself.
+void Status(Draw& d, float cx, float cy, int state /*0 wait, 1 ok, 2 bad*/, float t) {
+    if (state == 0) {
+        d.Ring(cx, cy, 12, C(kLine), 2);
+        d.Arc(cx, cy, 12, (float)fmod(d.app->now * 5.0, 6.2831853), 1.6f, C(kAccent), 2.2f);
+        return;
+    }
+    D2D1_COLOR_F c = state == 1 ? C(kAccent) : C(kBad);
+    float k = EaseOut(t * 1.6f);
+    d.Circle(cx, cy, 13 * (0.7f + 0.3f * k), Mix(C(kBg, 0), Mix(c, C(kBg), 0.82f), k));
+    d.Ring(cx, cy, 13 * (0.7f + 0.3f * k), Mix(C(kLine, 0), c, k), 1.6f);
+    float m = Clamp01((t - 0.25f) / 0.75f);
+    if (state == 1) d.Tick(cx, cy, 22, m, c, 2.4f);
+    else d.Cross(cx, cy, 22, m, c, 2.4f);
+}
+
+// ---- The window's frame: background, title strip, steps ----------------------------------------------------------
+
+void Background(Draw& d) {
+    double t = d.app->now;
+    d.rt->FillRectangle(D2D1::RectF(0, 0, kW, kH), d.B(C(kBg)));
+    // Two soft lights drifting slowly on long, unequal periods: alive, never busy.
+    float x1 = 210 + 70 * (float)sin(t * 0.071), y1 = 110 + 50 * (float)cos(t * 0.053);
+    float x2 = 800 + 60 * (float)cos(t * 0.061), y2 = 520 + 40 * (float)sin(t * 0.083);
+    d.tr->glow1->SetCenter(D2D1::Point2F(x1, y1));
+    d.tr->glow1->SetRadiusX(560);
+    d.tr->glow1->SetRadiusY(420);
+    d.rt->FillRectangle(D2D1::RectF(0, 0, kW, kH), d.tr->glow1);
+    d.tr->glow2->SetCenter(D2D1::Point2F(x2, y2));
+    d.tr->glow2->SetRadiusX(520);
+    d.tr->glow2->SetRadiusY(380);
+    d.rt->FillRectangle(D2D1::RectF(0, 0, kW, kH), d.tr->glow2);
+    // Two faint rings on the right with short arcs turning slowly in opposite directions.
+    float cx = 760, cy = 300;
+    d.Ring(cx, cy, 232, C(0xFFFFFF, 0.035f), 1);
+    d.Ring(cx, cy, 176, C(0xFFFFFF, 0.025f), 1);
+    d.Arc(cx, cy, 232, (float)fmod(t * 0.10, 6.2831853), 1.1f, C(kAccent, 0.16f), 1.6f);
+    d.Arc(cx, cy, 176, (float)fmod(-t * 0.07 + 2.0, 6.2831853), 0.7f, C(kAccentHi, 0.10f), 1.4f);
+}
+
+void TitleStrip(Draw& d) {
+    App& a = *d.app;
+    Mark(d, 26, 21, 18);
+    d.Text(a.args.uninstall ? L"FA Remastered - Uninstall" : L"FA Remastered Setup", D2D1::RectF(44, 12, 400, 32), F_Strip, C(kGrey));
+    D2D1_RECT_F r = D2D1::RectF(kW - 48, 0, kW, 40);
+    Anim& an = d.A(kIdClose);
+    bool hov = a.hover == kIdClose;
+    an.hover = Approach(an.hover, hov ? 1.f : 0.f, a.dt, 0.05f);
+    an.press = Approach(an.press, hov && a.press == kIdClose ? 1.f : 0.f, a.dt, 0.025f);
+    a.hits.push_back({kIdClose, r});
+    if (an.hover > 0) d.rt->FillRectangle(r, d.B(C(0xE5484D, 0.85f * an.hover)));
+    float cx = kW - 24, cy = 20, k = 5.f * (1 - 0.12f * an.press);
+    D2D1_COLOR_F c = Mix(C(kGrey), C(0xFFFFFF), an.hover);
+    d.Line(cx - k, cy - k, cx + k, cy + k, c, 1.3f);
+    d.Line(cx + k, cy - k, cx - k, cy + k, c, 1.3f);
+}
+
+void Steps(Draw& d) {
+    App& a = *d.app;
+    static const wchar_t* names[] = {L"Welcome", L"Checks", L"Options", L"Installing", L"Done"};
+    int i = PageIndex(a.page);
+    Anim& an = d.A(kIdAnimSteps);
+    if (!an.init) { an.value = (float)i; an.init = true; }
+    an.value = Approach(an.value, (float)i, a.dt, 0.07f);
+    float x0 = 64, y = 556;
+    for (int k = 0; k < 5; ++k) d.Circle(x0 + k * 16, y, 2.6f, k <= i ? C(kAccent, 0.55f) : C(kLine));
+    float px = x0 + an.value * 16;
+    d.Fill(D2D1::RectF(px - 7, y - 3, px + 7, y + 3), 3, C(kAccent));
+    d.Text(names[i], D2D1::RectF(x0 + 5 * 16 + 6, y - 9, x0 + 300, y + 10), F_Tiny, C(kGrey));
+}
+
+// ---- The pages ---------------------------------------------------------------------------------------------------
+
+const float kL = 64, kR = 896, kBtnY = 534, kBtnH = 42;
+const float kPackTop = 260, kPackRow = 44, kPackRows = 4;  // the pack list: four rows show, more scroll
+
+D2D1_RECT_F PrimaryRect(float w = 172) { return D2D1::RectF(kR - w, kBtnY, kR, kBtnY + kBtnH); }
+D2D1_RECT_F SecondaryRect(float right_of_primary_w = 172, float w = 120) {
+    float r = kR - right_of_primary_w - 12;
+    return D2D1::RectF(r - w, kBtnY, r, kBtnY + kBtnH);
+}
+
+// A path that does not fit is cut in the middle: the drive (or first part) and the last folders stay readable,
+// "C:\Users\...\Programs\FA Remastered". Text without a separator is left to the format's end ellipsis.
+std::wstring FitPath(Draw& d, const std::wstring& s, Fmt f, float width) {
+    if (s.empty() || width <= 0) return s;
+    std::wstring key = s + L"|" + std::to_wstring((int)width) + L"|" + std::to_wstring((int)f);
+    auto& cache = d.app->fit_cache;
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+    std::wstring out = s;
+    if (d.Width(s, f) > width) {
+        wchar_t sep = s.find(L'\\') != std::wstring::npos ? L'\\' : L'/';
+        std::vector<std::wstring> parts;
+        size_t p = 0;
+        while (p <= s.size()) {
+            size_t e = s.find(sep, p);
+            if (e == std::wstring::npos) e = s.size();
+            parts.push_back(s.substr(p, e - p));
+            p = e + 1;
+        }
+        // (a UNC path's leading empty parts and server name stay with the head)
+        size_t h = 0;
+        while (h + 1 < parts.size() && parts[h].empty()) ++h;
+        std::wstring head;
+        for (size_t k = 0; k <= h; ++k) head += parts[k] + sep;
+        if (parts.size() > h + 2) {
+            out = head + L"\u2026" + sep + parts.back();
+            for (size_t k = h + 2; k + 1 < parts.size(); ++k) {
+                std::wstring tail;
+                for (size_t m = k; m < parts.size(); ++m) tail += (m > k ? std::wstring(1, sep) : L"") + parts[m];
+                std::wstring c = head + L"\u2026" + sep + tail;
+                if (d.Width(c, f) <= width) { out = c; break; }
+            }
+        }
+    }
+    if (cache.size() > 512) cache.clear();
+    cache[key] = out;
+    return out;
+}
+
+// A line of text whose middle part is a path: the path is shortened to what is left of the width.
+void PathLine(Draw& d, const std::wstring& before, const std::wstring& path, const std::wstring& after, D2D1_RECT_F r, Fmt f, D2D1_COLOR_F c) {
+    float room = (r.right - r.left) - d.Width(before, f) - d.Width(after, f) - 2;
+    d.Text(before + FitPath(d, path, f, room) + after, r, f, c);
+}
+
+// A small status for a list line: a ring while waiting, a turning arc while running, a tick that draws itself when done.
+void MiniStatus(Draw& d, float cx, float cy, int state, float t) {
+    if (state == 0) { d.Ring(cx, cy, 7.5f, C(kLine), 1.4f); return; }
+    if (state == 1) {
+        d.Ring(cx, cy, 7.5f, C(kLine), 1.4f);
+        d.Arc(cx, cy, 7.5f, (float)fmod(d.app->now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.8f);
+        return;
+    }
+    float k = EaseOut(t * 1.6f);
+    d.Circle(cx, cy, 8.5f, Mix(C(kBg, 0), Mix(C(kAccent), C(kBg), 0.8f), k));
+    d.Tick(cx, cy, 15, Clamp01((t - 0.2f) / 0.8f), C(kAccent), 2.f);
+}
+
+// The lines of what an install writes: the program, then each chosen pack, each with its state (0 waiting, 1 running,
+// 2 done) and, on the right, its size or what is happening to it now (downloading, checking, installing).
+struct ListRow { std::wstring name, kind, size; int state; bool busy_text = false; };
+
+std::wstring TimeLeft(double seconds) {
+    if (seconds < 60) return L"about " + std::to_wstring((int)ceil(std::max(1.0, seconds))) + L" s left";
+    return L"about " + std::to_wstring((int)ceil(seconds / 60)) + L" min left";
+}
+
+std::vector<ListRow> InstallRows(App& a, bool finished) {
+    const bool fake = a.fake_progress;
+    int cur = fake ? a.fake_source : a.prog ? a.prog->source.load() : -2;
+    int phase = fake ? a.fake_phase : a.prog ? a.prog->phase.load() : 0;
+    int dli = fake ? a.fake_dl_index : a.prog ? a.prog->dl_index.load() : -1;
+    int dls = fake ? a.fake_dl_state : a.prog ? a.prog->dl_state.load() : 0;
+    uint64_t pd = fake ? a.fake_dl_pack_done : a.prog ? a.prog->dl_pack_done.load() : 0;
+    uint64_t pt = fake ? a.fake_dl_pack_total : a.prog ? a.prog->dl_pack_total.load() : 0;
+    const bool downloading = !finished && (dls == 1 || dls == 2);
+    auto install_state = [&](int idx) { return finished || (phase >= 2 && phase != 4) || cur > idx ? 2 : cur == idx && phase == 1 ? 1 : 0; };
+    std::vector<ListRow> rows;
+    if (a.payload.present) {
+        ListRow r{L"FA Remastered", L"the program", HumanBytesW(a.payload.bytes) + L" · " + Grouped(a.payload.count) + L" files", install_state(-1)};
+        if (downloading) { r.state = 0; r.size = L"after the downloads"; }
+        rows.push_back(r);
+    }
+    for (size_t i = 0; i < a.chosen.size(); ++i) {
+        const Choice& c = a.chosen[i];
+        const bool dl = a.Downloads(c);
+        ListRow r{c.title, KindWords(c.kind), dl ? L"download " + HumanBytesW(c.lp.bytes) : L"on disk · " + HumanBytesW(c.installed_bytes), 0};
+        if (downloading) {
+            if (dl && dli == (int)i) {
+                r.state = 1;
+                r.busy_text = true;
+                if (dls == 2) r.size = L"checking the parts already here";
+                else {
+                    double sp = fake ? 48.0 * 1048576 : a.speed;
+                    r.size = HumanBytesW(pd) + L" of " + HumanBytesW(pt);
+                    if (sp > 1) {
+                        wchar_t b[32];
+                        swprintf(b, 32, L" · %.0f MB/s · ", sp / 1048576.0);
+                        r.size += b + TimeLeft((double)(pt - std::min(pd, pt)) / sp);
+                    }
+                }
+            } else if (dl && dli > (int)i) {
+                r.size = L"downloaded";
+            }
+        } else {
+            r.state = install_state((int)i);
+            if (r.state == 1) { r.size = L"installing"; r.busy_text = true; }
+            else if (r.state == 2) r.size = HumanBytesW(c.installed_bytes) + L" · " + Grouped(c.lp.file_count ? c.lp.file_count : c.disk.count) + L" files";
+        }
+        rows.push_back(r);
+    }
+    return rows;
+}
+
+// Draws up to `max_rows` lines from `y`; with more, the window follows the running line.
+void DrawRows(Draw& d, const std::vector<ListRow>& rows, float y, int max_rows, int anim_base) {
+    size_t first = 0;
+    if (rows.size() > (size_t)max_rows) {
+        size_t run = 0;
+        for (size_t i = 0; i < rows.size(); ++i) if (rows[i].state != 2) { run = i; break; } else run = i;
+        first = std::min(rows.size() - max_rows, run > 0 ? run - 1 : 0);
+    }
+    for (size_t i = first; i < rows.size() && i < first + max_rows; ++i) {
+        const ListRow& r = rows[i];
+        Anim& an = d.A(anim_base + (int)i);
+        an.value = Ramp(an.value, r.state == 2 ? 1.f : 0.f, d.app->dt, 0.45f);
+        float yy = y + (i - first) * 27.f;
+        MiniStatus(d, kL + 9, yy + 11, r.state == 2 && an.value <= 0 ? 1 : r.state, an.value);
+        D2D1_COLOR_F tc = r.state == 0 ? C(kDim) : r.state == 1 ? C(kText) : Mix(C(kText), C(kGrey), 0.25f);
+        Fmt nf = r.state == 1 ? F_BodyBold : F_Path;
+        d.Text(r.name, D2D1::RectF(kL + 28, yy, kR - 340, yy + 22), nf, tc);
+        float kx = kL + 28 + std::min(d.Width(r.name, nf), kR - 340 - kL - 28) + 10;
+        d.Text(r.kind, D2D1::RectF(kx, yy + 3, kR - 330, yy + 22), F_Tiny, C(kDim));
+        d.Text(r.size, D2D1::RectF(kR - 400, yy + 2, kR, yy + 22), F_SmallRight, r.busy_text ? C(kAccent) : r.state == 0 ? C(kDim) : C(kGrey));
+    }
+    if (rows.size() > (size_t)max_rows) {
+        float yy = y + max_rows * 27.f;
+        d.Text(L"(" + std::to_wstring(first + 1) + L" to " + std::to_wstring(std::min(rows.size(), first + max_rows)) + L" of " +
+               std::to_wstring(rows.size()) + L")", D2D1::RectF(kL + 28, yy, kR, yy + 18), F_Tiny, C(kDim));
+    }
+}
+
+void PageWelcome(Draw& d) {
+    App& a = *d.app;
+    // The big mark on the right, inside the background's rings.
+    float pulse = 0.5f + 0.5f * (float)sin(a.now * 1.3);
+    d.Circle(760, 300, 92, C(kAccent, 0.035f + 0.02f * pulse));
+    Mark(d, 760, 300, 150);
+    d.Text(L"FA Remastered", D2D1::RectF(kL, 132, 640, 190), F_Title, C(kText));
+    d.Text(L"A rebuilt engine, renderer and interface for Supreme Commander: Forged Alliance, played from your own game and FAF files.",
+           D2D1::RectF(kL, 196, 560, 260), F_Body, C(kGrey));
+    // The build's chips.
+    float x = kL, y = 266;
+    auto chip = [&](const std::wstring& s, D2D1_COLOR_F text, D2D1_COLOR_F fill) {
+        float w = d.Width(s, F_Small) + 24;
+        d.Fill(D2D1::RectF(x, y, x + w, y + 28), 14, fill);
+        d.Text(s, D2D1::RectF(x + 12, y + 5, x + w, y + 26), F_Small, text);
+        x += w + 8;
+    };
+    if (!a.scanned) {
+        chip(L"Reading the setup...", C(kGrey), C(kPanel2, 0.8f));
+    } else if (!a.payload.problem.empty()) {
+        chip(L"This setup is damaged: " + Widen(a.payload.problem), C(kBad), C(kBad, 0.12f));
+    } else if (!a.payload.present) {
+        chip(L"This setup holds no program files (a development build)", C(kWarn), C(kWarn, 0.12f));
+    } else {
+        chip(L"Build of " + LongDate(a.payload.date), C(kText), C(kPanel2, 0.9f));
+        chip(Grouped(a.payload.count) + L" files \u00B7 " + HumanBytesW(a.payload.bytes), C(kGrey), C(kPanel2, 0.6f));
+    }
+    // "What this does", unfolding four plain lines.
+    Anim& u = d.A(kIdAnimUnfold);
+    u.value = Approach(u.value, a.unfolded ? 1.f : 0.f, a.dt, 0.07f);
+    Anim& l = d.A(kIdWhat);
+    bool hov = d.record && a.hover == kIdWhat;
+    l.hover = Approach(l.hover, hov ? 1.f : 0.f, a.dt, 0.05f);
+    std::wstring link = L"What this does";
+    float lw = d.Width(link, F_Body);
+    D2D1_RECT_F lr = D2D1::RectF(kL - 4, 320, kL + lw + 28, 346);
+    d.Hit(kIdWhat, lr);
+    D2D1_COLOR_F lc = Mix(C(kAccent), C(kAccentHi), l.hover);
+    d.Text(link, D2D1::RectF(kL, 322, kL + lw + 4, 344), F_Body, lc);
+    d.Line(kL, 343, kL + lw * (0.0f + l.hover), 343, C(kAccentHi, 0.8f), 1);
+    // The chevron turns from right to down as the lines unfold.
+    float cx = kL + lw + 14, cy = 333, ang = u.value * 1.5707963f;
+    auto rot = [&](float px, float py) { return D2D1::Point2F(cx + px * cosf(ang) - py * sinf(ang), cy + px * sinf(ang) + py * cosf(ang)); };
+    D2D1_POINT_2F ch[3] = {rot(-2.5f, -5), rot(2.5f, 0), rot(-2.5f, 5)};
+    d.Partial(ch, 3, 1, lc, 1.6f);
+    static const wchar_t* lines[] = {
+        L"Reads your Forged Alliance and FAF files, and changes nothing of theirs.",
+        L"Installs into a folder of its own, which you choose.",
+        L"Keeps its settings and replays in a folder of its own.",
+        L"Can be removed again, from Windows' Apps list or its uninstall.exe.",
+    };
+    for (int i = 0; i < 4; ++i) {
+        float k = EaseOut((u.value - i * 0.12f) / 0.64f);
+        if (k <= 0) continue;
+        float yy = 358 + i * 27 + (1 - k) * 8;
+        d.Circle(kL + 4, yy + 10, 2.5f, C(kAccent, k));
+        d.Text(lines[i], D2D1::RectF(kL + 18, yy, 640, yy + 22), F_Body, C(kText, 0.86f * k));
+    }
+    Primary(d, kIdInstall, L"Install", Btn::Primary, a.scanned && a.payload.problem.empty());
+}
+
+void PageChecks(Draw& d) {
+    App& a = *d.app;
+    d.Text(L"Checking your game", D2D1::RectF(kL, 84, kR, 122), F_Heading, C(kText));
+    d.Text(L"FA Remastered plays from your own Forged Alliance and FAF files. It reads them and changes nothing of theirs.",
+           D2D1::RectF(kL, 126, kR, 170), F_Body, C(kGrey));
+    bool ready = a.scanned && !a.faf_busy;
+    const FafCheck& f = a.faf;
+    // (each detail: words before, a path, words after; the path is the part shortened when the line is too long)
+    struct Row { const wchar_t* label; bool ok; std::wstring before, path, after; };
+    Row rows[4] = {
+        {L"FAF is installed", f.faf_ok, L"", Join(f.faf, L"bin\\init_faf.lua"), L""},
+        {L"FAF knows where the game is", f.fapath_ok, f.fapath_ok ? L"fa_path.lua names " : L"", f.fapath_ok ? f.game : Join(f.faf, L"fa_path.lua"),
+         f.fapath_ok ? L"" : L" is missing or empty"},
+        {L"The game's files are there", f.game_ok, f.fapath_ok ? L"" : L"(the game's folder is not known yet)", f.fapath_ok ? Join(f.game, L"gamedata") : L"", L""},
+        {L"FAF's game files are there", f.nx2_ok, L"", Join(f.faf, L"gamedata"), L"  \u00B7  " + std::to_wstring(f.nx2_count) + L" .nx2 files"},
+    };
+    double base = std::max(a.faf_time, a.trans_t0);
+    for (int i = 0; i < 4; ++i) {
+        float y = 182 + i * 56.f;
+        float t = ready ? (float)((a.now - base - 0.06 * i) / 0.42) : 0.f;
+        float appear = ready ? EaseOut(t * 1.5f) : 1.f;
+        Status(d, kL + 14, y + 20, ready ? (rows[i].ok ? 1 : 2) : 0, Clamp01(t));
+        d.Text(rows[i].label, D2D1::RectF(kL + 44, y + 1, kR, y + 22), F_BodyBold, C(kText, 0.5f + 0.5f * appear));
+        if (ready)
+            PathLine(d, rows[i].before, rows[i].path, rows[i].after, D2D1::RectF(kL + 44, y + 23, kR, y + 42), F_PathSmall,
+                     Mix(C(kGrey, 0), rows[i].ok ? C(kGrey) : C(kBad, 0.9f), appear));
+    }
+    bool all = ready && f.AllOk();
+    if (ready && !all) {
+        float k = EaseOut((float)((a.now - base - 0.3) / 0.3));
+        D2D1_RECT_F p = D2D1::RectF(kL, 412 + (1 - k) * 10, kR, 516 + (1 - k) * 10);
+        d.Fill(p, 10, C(kPanel, 0.92f * k));
+        d.Stroke(p, 10, C(kLine, k));
+        d.Text(L"FA Remastered needs FAF (Forged Alliance Forever) installed and started once, so that FAF has found your game. "
+               L"Install FAF and start it once, then check again; or choose FAF's folder if it is somewhere else.",
+               D2D1::RectF(p.left + 18, p.top + 14, p.right - 18, p.top + 58), F_Small, C(kText, 0.9f * k));
+        float by = p.top + 58;
+        Button(d, kIdChooseFaf, D2D1::RectF(p.left + 18, by, p.left + 210, by + 34), L"Choose FAF's folder...", Btn::Secondary);
+        Button(d, kIdGetFaf, D2D1::RectF(p.left + 220, by, p.left + 320, by + 34), L"Get FAF", Btn::Secondary);
+        Button(d, kIdRecheck, D2D1::RectF(p.left + 330, by, p.left + 460, by + 34), L"Check again", Btn::Ghost);
+    }
+    Button(d, kIdBack, SecondaryRect(), L"Back", Btn::Secondary);
+    Primary(d, kIdContinue, L"Continue", Btn::Primary, all);
+}
+
+float PackScrollMax(const App& a) { return std::max(0.f, a.choices.size() * kPackRow - kPackRows * kPackRow); }
+
+// A small rounded tag after a pack's name: its kind, or what the list says of it.
+float Tag(Draw& d, float x, float mid, const std::wstring& text, D2D1_COLOR_F c) {
+    float w = d.Width(text, F_Tiny) + 16;
+    d.Fill(D2D1::RectF(x, mid - 10, x + w, mid + 10), 10, D2D1_COLOR_F{c.r, c.g, c.b, 0.13f});
+    d.Text(text, D2D1::RectF(x + 8, mid - 8, x + w, mid + 9), F_Tiny, c);
+    return x + w + 6;
+}
+
+void PageOptions(Draw& d) {
+    App& a = *d.app;
+    d.Text(L"Install options", D2D1::RectF(kL, 84, kR, 122), F_Heading, C(kText));
+    d.Text(L"INSTALL FOLDER", D2D1::RectF(kL, 136, kR, 152), F_SmallBold, C(kDim));
+    D2D1_RECT_F field = D2D1::RectF(kL, 156, kR - 128, 196);
+    d.Fill(field, 8, C(kPanel, 0.95f));
+    d.Stroke(D2D1::RectF(field.left + 0.5f, field.top + 0.5f, field.right - 0.5f, field.bottom - 0.5f), 7.5f,
+             a.target_problem.empty() ? C(kLine) : C(kBad, 0.7f));
+    PathLine(d, L"", a.target, L"", D2D1::RectF(field.left + 14, field.top + 10, field.right - 12, field.bottom - 8), F_Path, C(kText));
+    Button(d, kIdBrowse, D2D1::RectF(kR - 116, 156, kR, 196), L"Browse...", Btn::Secondary);
+    D2D1_RECT_F ir = D2D1::RectF(kL, 202, kR, 222);
+    if (!a.target_problem.empty()) d.Text(Widen(a.target_problem), ir, F_PathSmall, C(kBad));
+    else if (!a.notice.empty()) d.Text(Widen(a.notice), ir, F_PathSmall, C(kAccent));
+    else if (a.tstate.needs_recovery) d.Text(L"An earlier install here was stopped half way: it is put back first, then this one installs.", ir, F_PathSmall, C(kGrey));
+    else if (a.tstate.ours) d.Text(L"FA Remastered of " + LongDate(a.tstate.old_date) + L" is here: it is updated, and files you added stay.", ir, F_PathSmall, C(kGrey));
+    else PathLine(d, L"Settings and replays are kept apart, in ", a.args.settings, L"", ir, F_PathSmall, C(kGrey));
+
+    d.Text(L"ART PACKS", D2D1::RectF(kL, 240, kR, 256), F_SmallBold, C(kDim));
+    size_t n = a.choices.size();
+    std::vector<int> nb = a.NeededBy();
+    // The list: four rows show; more scroll (the mouse wheel over it, a thin bar on its right).
+    const D2D1_RECT_F view = D2D1::RectF(kL, kPackTop, kR, kPackTop + kPackRows * kPackRow - 6);
+    if (d.record) a.pack_view = view;
+    a.pack_scroll = std::min(std::max(a.pack_scroll, 0.f), PackScrollMax(a));
+    Anim& sc = d.A(kIdAnimScroll);
+    sc.value = Approach(sc.value, a.pack_scroll, a.dt, 0.07f);
+    if (!a.scanned) {
+        d.Text(L"Looking for art packs...", D2D1::RectF(kL, kPackTop + 8, kR, kPackTop + 30), F_Small, C(kGrey));
+    } else if (n == 0 && a.list_state != 0) {
+        D2D1_RECT_F p = D2D1::RectF(kL, kPackTop, kR, kPackTop + 52);
+        d.Fill(p, 8, C(kPanel, 0.7f));
+        d.Text(L"No art packs to install. FA Remastered runs without them, with the game's own looks; packs can be added later by "
+               L"running the setup again.", D2D1::RectF(kL + 16, kPackTop + 8, kR - 16, kPackTop + 50), F_Small, C(kGrey));
+    }
+    if (n > 0) {
+        d.rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        d.clipping = true;
+        d.clip = view;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const Choice& c = a.choices[i];
+        float y = kPackTop + i * kPackRow - sc.value;
+        if (y > view.bottom || y + kPackRow < view.top) continue;
+        D2D1_RECT_F r = D2D1::RectF(kL, y, kR - (n > kPackRows ? 14 : 0), y + kPackRow - 6);
+        float mid = (r.top + r.bottom) / 2;
+        d.Fill(r, 8, C(kPanel, 0.78f));
+        int id = kIdPack + (int)i;
+        if (a.Usable(i)) {
+            // Ticked when chosen; a pack another one needs is ticked with it and cannot be unticked; an installed one
+            // (the same sha256 as the list's) is shown as such and not offered again.
+            bool installed = c.state == Choice::Installed;
+            bool forced = nb[i] >= 0;
+            bool ticked = !installed && ((i < a.on.size() && a.on[i]) || forced);
+            std::wstring name = c.title;
+            CheckBox(d, id, kL + 14, mid - 9, name, ticked, !installed && !forced);
+            float x = kL + 14 + 30 + d.Width(name, F_Body) + 10;
+            x = Tag(d, x, mid, KindWords(c.kind), C(kAccent));
+            if (installed) x = Tag(d, x, mid, L"installed", C(kGrey));
+            else if (c.state == Choice::Update) x = Tag(d, x, mid, L"update", C(kWarn));
+            if (forced) x = Tag(d, x, mid, L"needed by " + a.choices[nb[i]].title, C(kGrey));
+            else if (c.optional && !installed) x = Tag(d, x, mid, L"optional", C(kDim));
+            if (c.beside && !c.listed && a.list_state == 1) x = Tag(d, x, mid, L"not from the list", C(kWarn));
+            std::wstring size = installed ? L"installed · " + HumanBytesW(c.installed_bytes)
+                              : !a.Downloads(c) ? L"on disk · " + HumanBytesW(c.installed_bytes)
+                              : c.download_bytes == 0 ? L"downloaded · " + HumanBytesW(c.installed_bytes)
+                              : L"download " + HumanBytesW(c.download_bytes) + L" · " + HumanBytesW(c.installed_bytes) + L" installed";
+            d.Text(size, D2D1::RectF(r.right - 300, mid - 9, r.right - 16, mid + 10), F_SmallRight, C(kGrey));
+        } else {
+            d.Ring(kL + 23, mid, 9, C(kBad, 0.8f), 1.4f);
+            d.Cross(kL + 23, mid, 15, 1, C(kBad), 1.8f);
+            std::wstring name = Widen(c.disk.name.empty() ? c.disk.file : c.disk.name);
+            d.Text(name, D2D1::RectF(kL + 44, mid - 10, kL + 300, mid + 10), F_BodyBold, C(kDim));
+            d.Text(L"Refused: " + Widen(c.disk.problem), D2D1::RectF(kL + 52 + std::min(250.f, d.Width(name, F_BodyBold)), mid - 9, r.right - 16, mid + 10), F_PathSmall, C(kBad, 0.9f));
+        }
+    }
+    if (n > 0) {
+        d.clipping = false;
+        d.rt->PopAxisAlignedClip();
+    }
+    if (n > kPackRows) {
+        // The scroll bar: a thin track and a thumb as long as the part that shows.
+        float th = view.bottom - view.top, total = n * kPackRow - 6;
+        float len = std::max(24.f, th * th / total), pos = PackScrollMax(a) > 0 ? sc.value / PackScrollMax(a) : 0;
+        d.Fill(D2D1::RectF(kR - 5, view.top, kR - 1, view.bottom), 2, C(kPanel2));
+        d.Fill(D2D1::RectF(kR - 5, view.top + (th - len) * pos, kR - 1, view.top + (th - len) * pos + len), 2, C(kAccent, 0.7f));
+    }
+    // The list's line, quiet: being read; read, and from where (so the player sees the setup asked the net, and whom);
+    // or could not be read, with Try again (the packs beside the setup still install).
+    const float ly = view.bottom + 6;
+    if (a.list_state == 0 && a.scanned) {
+        d.Arc(kL + 7, ly + 9, 5.5f, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.6f);
+        d.Text(L"Reading the list of art packs...", D2D1::RectF(kL + 20, ly, kR, ly + 18), F_Tiny, C(kGrey));
+    } else if (a.list_state == 1) {
+        d.Text(L"List of art packs read from " + a.list_from, D2D1::RectF(kL, ly, kR, ly + 18), F_Tiny, C(kDim));
+    } else if (a.list_state == 2) {
+        std::wstring t = L"The list of art packs could not be read; packs beside the setup still install.";
+        float tw = d.Width(t, F_Tiny);
+        d.Text(t, D2D1::RectF(kL, ly, kL + tw + 4, ly + 18), F_Tiny, C(kWarn));
+        Button(d, kIdListRetry, D2D1::RectF(kL + tw + 12, ly - 4, kL + tw + 100, ly + 20), L"Try again", Btn::Ghost);
+    }
+    // The space: a thin bar of what is needed (downloads and what is installed) against what is free.
+    float sy = 456;
+    uint64_t need = a.NeedBytes();
+    bool fits = a.Fits();
+    std::wstring drive = a.target.size() >= 2 && a.target[1] == L':' ? a.target.substr(0, 2) : L"the drive";
+    float frac = a.free_bytes ? (float)std::min(1.0, (double)need / (double)a.free_bytes) : 1.f;
+    Anim& bar = d.A(kIdAnimBar + 1000);
+    bar.value = Approach(bar.value, frac, a.dt, 0.12f);
+    d.Fill(D2D1::RectF(kL, sy + 6, kL + 240, sy + 12), 3, C(kPanel2));
+    d.Fill(D2D1::RectF(kL, sy + 6, kL + std::max(6.f, 240 * bar.value), sy + 12), 3, fits ? C(kAccent) : C(kBad));
+    std::wstring sp = L"Needs " + HumanBytesW(need) + L" · " + HumanBytesW(a.free_bytes) + L" free on " + drive;
+    d.Text(sp, D2D1::RectF(kL + 256, sy - 1, kR, sy + 19), F_Small, fits ? C(kGrey) : C(kBad));
+    if (!fits) d.Text(L"There is not enough space: choose another folder or fewer art packs.", D2D1::RectF(kL, sy + 20, kR, sy + 38), F_Small, C(kBad));
+    if (a.args.shortcuts) {
+        CheckBox(d, kIdStartMenu, kL, 502, L"Start menu shortcut", a.start_menu);
+        CheckBox(d, kIdDesktop, kL + 230, 502, L"Desktop shortcut", a.desktop);
+    } else {
+        d.Text(L"Shortcuts are off for this run (/noshortcuts).", D2D1::RectF(kL, 502, kR, 522), F_Small, C(kDim));
+    }
+    Button(d, kIdBack, SecondaryRect(), L"Back", Btn::Secondary);
+    Primary(d, kIdInstallNow, L"Install", Btn::Primary, a.CanInstall());
+}
+
+void PageInstalling(Draw& d) {
+    App& a = *d.app;
+    bool un = a.args.uninstall;
+    const bool fake = a.fake_progress;
+    int dls = fake ? a.fake_dl_state : a.prog ? a.prog->dl_state.load() : 0;
+    const bool downloading = !un && (dls == 1 || dls == 2);
+    uint64_t done = fake ? a.fake_done : a.prog ? a.prog->done.load() : 0;
+    uint64_t total = fake ? a.fake_total : a.prog ? a.prog->total.load() : 0;
+    if (downloading) {
+        // (while downloading, the bar and the numbers are the downloads': bytes asked of the net in this run)
+        done = fake ? a.fake_dl_done : a.prog->dl_done.load();
+        total = fake ? a.fake_dl_total : a.prog->dl_total.load();
+    }
+    int phase = fake ? a.fake_phase : a.prog ? a.prog->phase.load() : 0;
+    std::string item = fake ? a.fake_item : a.prog ? a.prog->Item() : "";
+    bool cancelling = phase == 4 || (a.prog && a.prog->cancel && !fake);
+    float frac = total ? (float)std::min(1.0, (double)done / (double)total) : 0.f;
+    if (phase >= 3 && !cancelling && !downloading) frac = 1;
+    d.Text(un ? L"Removing FA Remastered" : L"Installing FA Remastered", D2D1::RectF(kL, 84, kR - 200, 122), F_Heading, C(kText));
+    PathLine(d, un ? L"from " : L"into ", a.target, L"", D2D1::RectF(kL, 128, kR - 200, 150), F_Path, C(kGrey));
+    Anim& bar = d.A(downloading ? kIdAnimBar + 2000 : kIdAnimBar);
+    bar.value = Approach(bar.value, frac, a.dt, 0.12f);
+    wchar_t pct[16];
+    swprintf(pct, 16, L"%d%%", (int)floorf(bar.value * 100 + 0.5f));
+    d.Text(pct, D2D1::RectF(kR - 200, 196, kR, 252), F_Percent, cancelling ? C(kGrey) : C(kText));
+    const wchar_t* ph = cancelling ? (downloading ? L"Cancelling: the parts fetched so far are kept" : L"Cancelling: removing what this run wrote")
+                      : downloading ? (dls == 2 ? L"Checking the parts already here" : L"Downloading the art packs")
+                      : phase == 0 ? L"Preparing"
+                      : phase == 1 ? (un ? L"Removing files" : L"Copying and checking files")
+                      : phase == 2 ? L"Putting the files in place"
+                                   : L"Finishing";
+    d.Text(ph, D2D1::RectF(kL, 226, kR - 220, 248), F_BodyBold, C(kText));
+    // The bar: eased to its value, with a soft sheen moving across the filled part.
+    const float by = 266;
+    D2D1_RECT_F track = D2D1::RectF(kL, by, kR, by + 10);
+    d.Fill(track, 5, C(kPanel2));
+    float fx = kL + (kR - kL) * bar.value;
+    if (fx > kL + 1) {
+        D2D1_RECT_F fill = D2D1::RectF(kL, by, fx, by + 10);
+        d.Fill(fill, 5, cancelling ? C(kGrey, 0.6f) : C(kAccent));
+        float period = 1.7f, w = 160;
+        float s = (float)fmod(a.now, period) / period;
+        float sx = kL - w + (fx - kL + 2 * w) * s;
+        d.tr->sheen->SetStartPoint(D2D1::Point2F(sx, 0));
+        d.tr->sheen->SetEndPoint(D2D1::Point2F(sx + w, 0));
+        d.rt->PushAxisAlignedClip(fill, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        d.rt->FillRoundedRectangle(D2D1::RoundedRect(fill, 5, 5), d.tr->sheen);
+        d.rt->PopAxisAlignedClip();
+        d.Fill(D2D1::RectF(fx - 3, by - 3, fx + 3, by + 13), 3, C(kAccentHi, cancelling ? 0.f : 0.5f));
+    }
+    if (!item.empty()) d.Text(FitPath(d, Widen(item), F_PathSmall, kR - kL), D2D1::RectF(kL, by + 22, kR, by + 42), F_PathSmall, C(kGrey));
+    if (!un) {
+        double sp = a.fake_progress ? (downloading ? 48.0 : 412.0) * 1048576 : a.speed;
+        std::wstring stats = HumanBytesW(done) + L" of " + HumanBytesW(total) + (downloading ? L" downloaded" : L"");
+        if (sp > 1 && (phase == 1 || downloading) && !cancelling && !(downloading && dls == 2)) {
+            wchar_t b[96];
+            double left = (double)(total - std::min(done, total)) / sp;
+            swprintf(b, 96, L" \u00B7 %.0f MB/s \u00B7 about %s left", sp / 1048576.0,
+                     left < 60 ? (std::to_wstring((int)ceil(left)) + L" s").c_str() : (std::to_wstring((int)ceil(left / 60)) + L" min").c_str());
+            stats += b;
+        }
+        d.Text(stats, D2D1::RectF(kL, by + 44, kR, by + 64), F_Small, C(kDim));
+        // What is being installed: the program, then each chosen pack; a tick draws itself as each one is done.
+        d.Line(kL, 354, kR, 354, C(kLine, 0.6f), 1);
+        d.Text(L"WHAT IS INSTALLED", D2D1::RectF(kL, 366, kR, 382), F_SmallBold, C(kDim));
+        DrawRows(d, InstallRows(a, false), 390, 5, 200);
+    }
+    Primary(d, kIdCancel, cancelling ? L"Cancelling..." : L"Cancel", Btn::Secondary, !un && !cancelling && (phase <= 2 || downloading), 140);
+}
+
+// Label-value lines; a value marked as a path is shortened in the middle.
+struct Fact { std::wstring label, value; bool path; };
+
+void FactRows(Draw& d, float y, const std::vector<Fact>& rows, double appear_t0) {
+    for (size_t i = 0; i < rows.size(); ++i) {
+        float k = EaseOut((float)((d.app->now - appear_t0 - 0.05 * i) / 0.3));
+        float yy = y + i * 30 + (1 - k) * 6;
+        d.Text(rows[i].label, D2D1::RectF(kL, yy + 1, kL + 130, yy + 20), F_Small, C(kDim, k));
+        std::wstring v = rows[i].path ? FitPath(d, rows[i].value, F_Path, kR - kL - 130) : rows[i].value;
+        d.Text(v, D2D1::RectF(kL + 130, yy, kR, yy + 22), F_Path, C(kText, k));
+    }
+}
+
+void PageDone(Draw& d) {
+    App& a = *d.app;
+    bool un = a.args.uninstall;
+    bool ok = un ? a.uresult.code == kExitOk : a.result.code == kExitOk;
+    float t = (float)((a.now - a.trans_t0 - 0.08) / 0.5);
+    Status(d, kL + 22, 108, ok ? 1 : 2, Clamp01(t));
+    d.Text(un ? (ok ? L"FA Remastered was removed" : L"The removal did not finish")
+              : (ok ? L"FA Remastered is installed" : L"The install did not finish"),
+           D2D1::RectF(kL + 56, 88, kR, 128), F_Heading, C(kText));
+    double t0 = a.trans_t0 + 0.15;
+    if (un) {
+        std::vector<Fact> rows = {
+            {L"Folder", a.target, true},
+            {L"Removed", Grouped(a.uresult.removed) + L" files of the setup's", false},
+        };
+        if (a.uresult.left) rows.push_back({L"Left", Grouped(a.uresult.left) + L" files that were not the setup's stay in the folder", false});
+        if (!a.uresult.settings_note.empty())
+            rows.push_back({L"Settings", L"kept, not removed: " + Widen(a.uresult.settings_note), false});
+        else
+            rows.push_back({L"Settings", a.uresult.settings_removed ? L"removed" : L"kept in " + a.args.settings, !a.uresult.settings_removed});
+        if (!ok) rows.push_back({L"Problem", Widen(a.uresult.error), false});
+        FactRows(d, 160, rows, t0);
+        Primary(d, kIdUninstallClose, L"Close", Btn::Primary, true, 140);
+        return;
+    }
+    if (ok) {
+        std::wstring sc;
+        for (auto& s : a.result.shortcuts) sc += (sc.empty() ? L"" : L" and ") + std::wstring(Lower(s).find(L"desktop") != std::wstring::npos ? L"Desktop" : L"Start menu");
+        std::vector<Fact> facts = {{L"Folder", a.target, true}, {L"Shortcuts", sc.empty() ? L"none" : sc, false}};
+        if (!a.result.fetched.empty()) {
+            wchar_t b[160];
+            double mbs = a.result.download_seconds > 0 ? a.result.downloaded / 1048576.0 / a.result.download_seconds : 0;
+            swprintf(b, 160, L"%zu pack%s, %s in %.0f s (%.0f MB/s)", a.result.fetched.size(), a.result.fetched.size() == 1 ? L"" : L"s",
+                     HumanBytesW(a.result.downloaded).c_str(), a.result.download_seconds, mbs);
+            facts.push_back({L"Downloaded", b, false});
+        }
+        FactRows(d, 150, facts, t0);
+        float iy = 150 + facts.size() * 30.f + 12;
+        d.Text(L"INSTALLED", D2D1::RectF(kL, iy, kR, iy + 16), F_SmallBold, C(kDim));
+        DrawRows(d, InstallRows(a, true), iy + 22, (int)((404 - iy - 22) / 27), 300);
+        // First use, in three quiet lines.
+        float hy = 424;
+        d.Line(kL, hy - 10, kR, hy - 10, C(kLine, 0.6f), 1);
+        auto help = [&](const std::wstring& head, const std::wstring& before, const std::wstring& path, const std::wstring& after) {
+            d.Circle(kL + 4, hy + 10, 2.5f, C(kAccent, 0.8f));
+            float hw = d.Width(head, F_SmallBold) + 6;
+            d.Text(head, D2D1::RectF(kL + 16, hy + 2, kL + 16 + hw, hy + 20), F_SmallBold, C(kGrey));
+            PathLine(d, before, path, after, D2D1::RectF(kL + 16 + hw, hy + 1, kR, hy + 20), F_PathSmall, C(kGrey));
+            hy += 23;
+        };
+        help(L"Report a Problem:", L"Ctrl + F1 in the game.", L"", L"");
+        help(L"Settings:", L"Options in the main menu; yours are kept in ", a.args.settings, L".");
+        help(L"To remove:", L"Windows Settings > Apps, or uninstall.exe in the folder.", L"", L"");
+        if (a.result.foreign_replaced)
+            d.Text(Grouped(a.result.foreign_replaced) + L" files that were already in the folder were replaced; the log lists them.",
+                   D2D1::RectF(kL, 496, kR, 514), F_Small, C(kWarn));
+        if (!a.start_problem.empty()) d.Text(Widen(a.start_problem), D2D1::RectF(kL, 496, kR, 514), F_Small, C(kBad));
+        Button(d, kIdDoneClose, SecondaryRect(200), L"Close", Btn::Secondary);
+        Primary(d, kIdStart, L"Start FA Remastered", Btn::Primary, true, 200);
+    } else {
+        float k = EaseOut((float)((a.now - t0) / 0.3));
+        float h = d.Height(Widen(a.result.error), F_Body, kR - kL);
+        d.Text(Widen(a.result.error), D2D1::RectF(kL, 160, kR, 160 + h + 4), F_Body, C(kText, k));
+        float y = 168 + h;
+        d.Text(L"The folder was left as it was before the run.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
+        if (!a.result.missing.empty()) {
+            std::wstring miss;
+            for (auto& n : a.result.missing) miss += (miss.empty() ? L"" : L", ") + Widen(n);
+            y += 26;
+            d.Text(L"Still to download: " + miss + L" (the next run goes on from the parts kept)", D2D1::RectF(kL, y, kR, y + 22), F_Small, C(kWarn, k));
+        }
+        d.Text(L"LOG", D2D1::RectF(kL, y + 40, kR, y + 56), F_SmallBold, C(kDim, k));
+        PathLine(d, L"", a.log_path, L"", D2D1::RectF(kL, y + 58, kR, y + 78), F_Path, C(kGrey, k));
+        Button(d, kIdDoneClose, SecondaryRect(180), L"Close", Btn::Secondary);
+        Primary(d, kIdToOptions, L"Back to options", Btn::Primary, true, 180);
+    }
+}
+
+void PageUninstall(Draw& d) {
+    App& a = *d.app;
+    Mark(d, 760, 300, 150, 0.55f);
+    d.Text(L"Remove FA Remastered?", D2D1::RectF(kL, 120, 640, 160), F_Heading, C(kText));
+    PathLine(d, L"from ", a.target, L"", D2D1::RectF(kL, 166, 620, 188), F_Path, C(kGrey));
+    d.Text(L"This removes the files this setup installed, its shortcuts and its entry in Windows' Apps list. "
+           L"Files you added to the folder stay, and so does the game.",
+           D2D1::RectF(kL, 208, 600, 270), F_Body, C(kGrey));
+    // Only a folder with the setup's marker holds an install: anything else is not touched, and Remove stays off.
+    bool ours = a.tstate.ours;
+    if (!ours) d.Text(L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
+    CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings and replays", a.remove_settings, ours);
+    PathLine(d, L"", a.args.settings, L"", D2D1::RectF(kL + 28, 326, 640, 346), F_PathSmall, C(kDim));
+    Button(d, kIdKeep, SecondaryRect(150, 120), L"Keep it", Btn::Secondary);
+    Primary(d, kIdRemove, L"Remove", Btn::Primary, ours, 150);
+}
+
+void DrawPage(Draw& d, Page p) {
+    switch (p) {
+        case Page::Welcome: PageWelcome(d); break;
+        case Page::Checks: PageChecks(d); break;
+        case Page::Options: PageOptions(d); break;
+        case Page::Installing: PageInstalling(d); break;
+        case Page::Done: PageDone(d); break;
+        case Page::Uninstall: PageUninstall(d); break;
+        default: break;
+    }
+}
+
+// The main button of the old and the new page, drawn once in its place: it does not slide; its width, colours and
+// word change over the page change (the old word fades out in the first half, the new one in during the second).
+void SharedPrimary(Draw& d, float e) {
+    App& a = *d.app;
+    const PrimarySpec& o = a.prim_old;
+    const PrimarySpec& n = a.prim_cur;
+    if (!o.set && !n.set) return;
+    Anim& an = d.A(kIdAnimShared);
+    bool hov = n.set && n.enabled && a.hover == n.id;
+    bool prs = hov && a.press == n.id;
+    if (!an.init && n.set) { an.on = n.enabled ? 1.f : 0.f; an.init = true; }
+    an.hover = Approach(an.hover, hov ? 1.f : 0.f, a.dt, 0.05f);
+    an.press = Approach(an.press, prs ? 1.f : 0.f, a.dt, 0.025f);
+    if (n.set) an.on = Approach(an.on, n.enabled ? 1.f : 0.f, a.dt, 0.08f);
+    if (n.set && n.enabled) d.Hit(n.id, PrimaryRect(n.width));
+    bool both = o.set && n.set;
+    float w = both ? o.width + (n.width - o.width) * e : n.set ? n.width : o.width;
+    float alpha = both ? 1.f : n.set ? e : 1 - e;
+    Look ln = ButtonLook(n.kind, an.hover, an.on), lo = ButtonLook(o.kind, 0, o.enabled ? 1.f : 0.f);
+    Look l = both ? MixLook(lo, ln, e) : n.set ? ln : lo;
+    D2D1_RECT_F q = ButtonBody(d, PrimaryRect(w), an.hover, an.press, l, alpha);
+    float ko = both ? 1 - Clamp01(e * 2) : (n.set ? 0.f : alpha), kn = both ? Clamp01(e * 2 - 1) : (n.set ? alpha : 0.f);
+    if (both && o.label == n.label) ko = 0, kn = 1;
+    D2D1_COLOR_F tc = l.text;
+    if (ko > 0) { D2D1_COLOR_F c = Mix(ButtonLook(o.kind, 0, o.enabled ? 1.f : 0.f).text, tc, e); c.a *= ko; d.Text(o.label, q, F_Button, c); }
+    if (kn > 0) { D2D1_COLOR_F c = tc; c.a *= kn; d.Text(n.label, q, F_Button, c); }
+}
+
+// The whole window for the time a.now. `rounded` clears the corners to transparent (the pictures); on screen the
+// system rounds the window itself.
+void DrawApp(ID2D1RenderTarget* rt, TargetRes& tr, Res& res, App& a, bool rounded) {
+    Draw d{rt, &tr, &res, &a, false};
+    a.hits.clear();
+    a.prim_old = PrimarySpec{};
+    a.prim_cur = PrimarySpec{};
+    rt->SetTransform(D2D1::Matrix3x2F::Identity());
+    rt->Clear(rounded ? C(0, 0) : C(kBg));
+    rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), res.window_shape), tr.layer[0]);
+    Background(d);
+    // The page change: the old page slides out and fades, the new one slides in, 200 ms, eased.
+    float p = Clamp01((float)((a.now - a.trans_t0) / 0.2));
+    float e = EaseOut(p);
+    auto layer_page = [&](Page pg, float dx, float alpha, bool record, ID2D1Layer* layer) {
+        // (the current page is laid out even while it is still invisible: its buttons take clicks from the first instant)
+        if (pg == Page::None || (alpha <= 0.001f && !record)) return;
+        d.record = record;
+        rt->SetTransform(D2D1::Matrix3x2F::Translation(dx, 0));
+        if (alpha < 0.999f) rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer);
+        DrawPage(d, pg);
+        if (alpha < 0.999f) rt->PopLayer();
+        rt->SetTransform(D2D1::Matrix3x2F::Identity());
+    };
+    if (p < 1) layer_page(a.prev, -a.dir * 36.f * e, 1 - e, false, tr.layer[1]);
+    // While the old page leaves, the new page is already the one that takes clicks.
+    if (p < 1) layer_page(a.page, a.dir * 36.f * (1 - e), e, true, tr.layer[2]);
+    else layer_page(a.page, 0, 1, true, tr.layer[2]);
+    d.record = true;
+    SharedPrimary(d, p < 1 ? e : 1.f);
+    TitleStrip(d);
+    if (!a.args.uninstall && a.page != Page::None) Steps(d);
+    rt->PopLayer();
+    d.Stroke(D2D1::RectF(0.5f, 0.5f, kW - 0.5f, kH - 0.5f), 8, C(0x2A3A58, 0.9f), 1);
+}
+
+// ---- Commands ----------------------------------------------------------------------------------------------------
+
+bool PickFolder(HWND owner, const std::wstring& start, const wchar_t* title, std::wstring& out) {
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return false;
+    DWORD o = 0;
+    dlg->GetOptions(&o);
+    dlg->SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    dlg->SetTitle(title);
+    std::wstring s = start;
+    while (!s.empty() && !IsDir(s)) { std::wstring p = Parent(s); if (p == s) break; s = p; }
+    IShellItem* si = nullptr;
+    if (!s.empty() && SUCCEEDED(SHCreateItemFromParsingName(s.c_str(), nullptr, IID_PPV_ARGS(&si)))) { dlg->SetFolder(si); si->Release(); }
+    bool ok = false;
+    if (SUCCEEDED(dlg->Show(owner))) {
+        IShellItem* r = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&r))) {
+            PWSTR p = nullptr;
+            if (SUCCEEDED(r->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) { out = p; ok = true; CoTaskMemFree(p); }
+            r->Release();
+        }
+    }
+    dlg->Release();
+    return ok;
+}
+
+void StartFafCheck(App& a) {
+    if (a.faf_busy) return;  // (one check at a time; its answer comes)
+    a.faf_busy = true;
+    HWND h = a.hwnd;
+    std::wstring f = a.args.faf;
+    if (a.faf_thread.joinable()) a.faf_thread.join();  // (the last one has answered: it ends at once)
+    a.faf_thread = std::thread([h, f] {
+        FafCheck* r = nullptr;
+        try { r = new FafCheck(CheckFaf(f)); } catch (...) { r = new FafCheck(); r->problem = "FAF's folder could not be read."; }
+        if (!PostMessageW(h, WM_APP_FAF, 0, (LPARAM)r)) delete r;
+    });
+}
+
+void StartWork(App& a) {
+    a.prog = std::make_unique<Progress>();
+    a.running = true;
+    a.have_result = false;
+    a.speed = 0;
+    a.speed_t = a.now;
+    a.speed_bytes = 0;
+    HWND h = a.hwnd;
+    Progress* pr = a.prog.get();
+    if (a.args.uninstall) {
+        UninstallOptions o;
+        o.target = a.target;
+        o.settings = a.args.settings;
+        o.remove_settings = a.remove_settings;
+        o.allow_registry = a.args.registry;
+        o.allow_shortcuts = a.args.shortcuts;
+        a.worker = std::thread([h, pr, o] {
+            UninstallResult* r = new UninstallResult;
+            try {
+                *r = RunUninstall(o, *pr);
+            } catch (const std::exception& e) {
+                r->code = kExitUninstallFailed;
+                r->error = std::string("an unexpected error: ") + e.what();
+                Log("uninstall FAILED: %s", r->error.c_str());
+            } catch (...) {
+                r->code = kExitUninstallFailed;
+                r->error = "an unexpected error";
+                Log("uninstall FAILED: an unexpected error");
+            }
+            PostMessageW(h, WM_APP_FINISHED, 1, (LPARAM)r);
+        });
+    } else {
+        // What is chosen, with every pack's requires before it (download.h Select); then the run downloads what is
+        // not on disk and installs everything as one transaction (RunWithDownloads), on this worker.
+        std::vector<int> nb = a.NeededBy();
+        std::string want;
+        for (size_t i = 0; i < a.choices.size(); ++i)
+            if (a.Chosen(i, nb)) want += (want.empty() ? "" : ",") + a.choices[i].name;
+        Selection sel = Select(a.choices, want.empty() ? "none" : want, a.list_state == 1 ? &a.list : nullptr);
+        if (!sel.error.empty()) {
+            a.running = false;
+            a.notice = sel.error;
+            return;
+        }
+        for (auto& l : sel.lines) Log("%s", l.c_str());
+        a.chosen.clear();
+        for (size_t i : sel.order) a.chosen.push_back(a.choices[i]);
+        InstallOptions o;
+        o.target = a.target;
+        o.faf = a.faf.faf;
+        o.start_menu = a.args.shortcuts && a.start_menu;
+        o.desktop = a.args.shortcuts && a.desktop;
+        o.registry = a.args.registry;
+        Payload pay = a.payload;
+        std::vector<Choice> choices = a.choices;
+        std::vector<size_t> order = sel.order;
+        a.worker = std::thread([h, pr, o, pay, choices, order] {
+            InstallResult* r = new InstallResult;
+            try {
+                *r = RunWithDownloads(pay, o, choices, order, false, *pr);
+            } catch (const std::exception& e) {
+                r->code = kExitFailed;
+                r->error = std::string("An unexpected error stopped the install (") + e.what() + "); see the log.";
+                Log("install FAILED: %s", e.what());
+            } catch (...) {
+                r->code = kExitFailed;
+                r->error = "An unexpected error stopped the install; see the log.";
+                Log("install FAILED: an unexpected error");
+            }
+            PostMessageW(h, WM_APP_FINISHED, 0, (LPARAM)r);
+        });
+    }
+    Go(a, Page::Installing);
+}
+
+// The list of art packs, read on a worker (never on the window's thread): /list=, else a packs.json beside the setup,
+// else (unless /offline) the release's address. The choices are made there too, since matching a pack beside the setup
+// with the list's reads that pack whole for its sha256.
+struct ListResult { PackList list; std::vector<Choice> choices; int state = 2; std::wstring from; };
+
+std::wstring HostOf(const std::wstring& url) {
+    size_t s = url.find(L"://");
+    if (s == std::wstring::npos) return url;
+    std::wstring h = url.substr(s + 3);
+    h = h.substr(0, h.find_first_of(L"/:?#"));
+    size_t at = h.rfind(L'@');
+    return at == std::wstring::npos ? h : h.substr(at + 1);
+}
+
+void StartList(App& a) {
+    if (a.list_state == 0 && a.list_thread.joinable()) return;  // (a read is under way)
+    if (a.list_thread.joinable()) a.list_thread.join();         // (the last read has answered: it ends at once)
+    a.list_state = 0;
+    HWND h = a.hwnd;
+    std::wstring exe = ExePath(), target = a.target;
+    std::vector<PackInfo> packs = a.packs;
+    GuiArgs args = a.args;
+    std::shared_ptr<std::atomic<bool>> stop = a.list_cancel;
+    a.list_thread = std::thread([h, exe, target, packs, args, stop] {
+        auto* r = new ListResult;
+        try {
+            std::wstring here = Parent(exe), src = args.list;
+            if (src.empty() && IsFile(Join(here, L"packs.json"))) src = Join(here, L"packs.json");
+            if (src.empty() && !args.offline) src = kDefaultListUrl;
+            if (src.empty()) {
+                r->state = 3;
+                r->choices = BuildChoices(nullptr, packs, here, target);
+            } else {
+                Http http;
+                r->list = ReadPackList(src, http, stop.get());
+                r->state = r->list.ok ? 1 : 2;
+                // (the host of an address; for a file, whether it is the packs.json lying beside the setup or another)
+                r->from = IsUrl(src) ? HostOf(src)
+                          : Lower(FullPath(src)) == Lower(Join(here, L"packs.json")) ? L"the file beside the setup"
+                                                                                     : L"the file " + LeafName(FullPath(src));
+                if (!*stop) r->choices = BuildChoices(r->list.ok ? &r->list : nullptr, packs, here, target);
+            }
+        } catch (...) {
+            r->state = 2;
+            r->list.error = "an unexpected error";
+        }
+        if (*stop || !PostMessageW(h, WM_APP_LIST, 0, (LPARAM)r)) delete r;
+    });
+}
+
+// The ticks a list gives by default: every listed pack that is not optional and not installed already; a pack beside
+// the setup that the list does not name stays unticked.
+std::vector<bool> DefaultOn(const std::vector<Choice>& cs) {
+    std::vector<bool> on(cs.size(), false);
+    for (size_t i = 0; i < cs.size(); ++i) on[i] = cs[i].listed && !cs[i].optional && cs[i].state != Choice::Installed;
+    return on;
+}
+
+// A Cancel: the flag the worker reads, and the request it may wait on closed at once (net.h AbortNet), so that a
+// Cancel never waits for a network timeout.
+void CancelRun(App& a) {
+    if (!a.prog || a.args.uninstall) return;
+    a.prog->cancel = true;
+    AbortNet(&a.prog->cancel);
+}
+
+void CloseApp(App& a) {
+    // (a list being read stops at once)
+    *a.list_cancel = true;
+    AbortNet(a.list_cancel.get());
+    if (a.running) {
+        // Closing during an install cancels it; the window closes once the rollback is done.
+        CancelRun(a);
+        a.close_after = true;
+        return;
+    }
+    DestroyWindow(a.hwnd);
+}
+
+void Command(App& a, int id) {
+    if (id >= kIdPack && id < kIdPack + (int)a.choices.size()) {
+        size_t i = id - kIdPack;
+        a.on.resize(a.choices.size(), false);
+        a.on[i] = !a.on[i];
+        a.notice.clear();
+        return;
+    }
+    if (id == kIdListRetry) {
+        StartList(a);
+        return;
+    }
+    switch (id) {
+        case kIdClose: case kIdDoneClose: case kIdKeep: case kIdUninstallClose: CloseApp(a); break;
+        case kIdInstall: Go(a, Page::Checks); break;
+        case kIdWhat: a.unfolded = !a.unfolded; break;
+        case kIdBack: Go(a, a.page == Page::Options ? Page::Checks : Page::Welcome); break;
+        case kIdContinue:
+            if (a.faf.AllOk()) { SetTarget(a, a.target); Go(a, Page::Options); }
+            break;
+        case kIdChooseFaf: {
+            std::wstring f;
+            if (PickFolder(a.hwnd, a.args.faf, L"Choose FAF's folder (the one with bin\\init_faf.lua)", f)) { a.args.faf = f; StartFafCheck(a); }
+            break;
+        }
+        case kIdGetFaf: ShellExecuteW(a.hwnd, L"open", L"https://www.faforever.com", nullptr, nullptr, SW_SHOWNORMAL); break;
+        case kIdRecheck: StartFafCheck(a); break;
+        case kIdBrowse: {
+            std::wstring f;
+            if (PickFolder(a.hwnd, a.target, L"Choose where to install FA Remastered", f)) {
+                // A folder that is not ours and not named for us gets "FA Remastered" inside it, so that the program's
+                // files never spill into a folder such as Documents.
+                TargetState s = LookAtTarget(f);
+                if (!s.ours && !s.needs_recovery && Lower(LeafName(FullPath(f))) != L"fa remastered") f = Join(f, L"FA Remastered");
+                a.notice.clear();
+                SetTarget(a, f);
+            }
+            break;
+        }
+        case kIdDesktop: a.desktop = !a.desktop; break;
+        case kIdStartMenu: a.start_menu = !a.start_menu; break;
+        case kIdInstallNow:
+            if (a.CanInstall() && !a.running) { a.notice.clear(); StartWork(a); }
+            break;
+        case kIdCancel:
+            CancelRun(a);
+            break;
+        case kIdStart: {
+            std::wstring exe = Join(a.target, L"FA Remastered.exe");
+            STARTUPINFOW si{};
+            si.cb = sizeof si;
+            PROCESS_INFORMATION pi{};
+            std::wstring cmd = L"\"" + exe + L"\"";
+            if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, a.target.c_str(), &si, &pi)) {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                DestroyWindow(a.hwnd);
+            } else {
+                a.start_problem = "FA Remastered.exe could not be started (error " + std::to_string(GetLastError()) + ").";
+            }
+            break;
+        }
+        case kIdToOptions: SetTarget(a, a.target); Go(a, Page::Options); break;
+        case kIdRemoveSettings: a.remove_settings = !a.remove_settings; break;
+        case kIdRemove: if (!a.running) StartWork(a); break;
+        default: break;
+    }
+}
+
+// The primary action of the current page, for the Enter key.
+int PrimaryOf(const App& a) {
+    switch (a.page) {
+        case Page::Welcome: return kIdInstall;
+        case Page::Checks: return kIdContinue;
+        case Page::Options: return kIdInstallNow;
+        case Page::Done: return a.args.uninstall ? kIdUninstallClose : a.result.code == kExitOk ? kIdStart : kIdToOptions;
+        case Page::Uninstall: return kIdRemove;
+        default: return kIdNone;
+    }
+}
+
+int HitTest(const App& a, float x, float y) {
+    for (auto it = a.hits.rbegin(); it != a.hits.rend(); ++it)
+        if (x >= it->second.left && x < it->second.right && y >= it->second.top && y < it->second.bottom) return it->first;
+    return kIdNone;
+}
+
+// ---- The window --------------------------------------------------------------------------------------------------
+
+struct Window {
+    App app;
+    Res res;
+    ID2D1HwndRenderTarget* rt = nullptr;
+    TargetRes tr;
+    UINT dpi = 96;
+    double last = 0;
+    bool first_frame_logged = false;
+    bool tracking = false;
+
+    float ToDip(int px) const { return px * 96.f / dpi; }
+
+    bool MakeTarget() {
+        RECT rc;
+        GetClientRect(app.hwnd, &rc);
+        D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), (float)dpi, (float)dpi);
+        if (FAILED(res.d2d->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(app.hwnd, D2D1::SizeU(rc.right, rc.bottom)), &rt))) return false;
+        rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        return tr.Make(rt);
+    }
+    void DropTarget() {
+        tr.Release();
+        if (rt) rt->Release();
+        rt = nullptr;
+    }
+
+    void Frame() {
+        if (!rt && !MakeTarget()) return;
+        double t = Now();
+        app.dt = last ? std::min(0.1, t - last) : 0.0;
+        last = t;
+        app.now = t;
+        UpdateSpeed();
+        rt->BeginDraw();
+        DrawApp(rt, tr, res, app, false);
+        HRESULT hr = rt->EndDraw();
+        if (hr == D2DERR_RECREATE_TARGET) DropTarget();
+        if (!first_frame_logged) {
+            first_frame_logged = true;
+            Log("timing: first frame presented %.1f ms after the process started", MsSinceProcessStart());
+        }
+    }
+
+    void UpdateSpeed() {
+        if (!app.prog || !app.running) return;
+        double span = app.now - app.speed_t;
+        if (span < 0.25) return;
+        int dls = app.prog->dl_state.load();
+        bool dl = dls == 1 || dls == 2;
+        if (dl != app.speed_dl) { app.speed = 0; app.speed_bytes = dl ? app.prog->dl_done.load() : app.prog->done.load(); app.speed_dl = dl; }
+        uint64_t b = dl ? app.prog->dl_done.load() : app.prog->done.load();
+        double s = (double)(b - std::min(b, app.speed_bytes)) / span;
+        app.speed = app.speed > 0 ? app.speed * 0.6 + s * 0.4 : s;
+        app.speed_bytes = b;
+        app.speed_t = app.now;
+    }
+
+    static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+        Window* self = (Window*)GetWindowLongPtrW(h, GWLP_USERDATA);
+        if (m == WM_NCCREATE) {
+            self = (Window*)((CREATESTRUCTW*)l)->lpCreateParams;
+            SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)self);
+            self->app.hwnd = h;
+        }
+        if (!self) return DefWindowProcW(h, m, w, l);
+        return self->Handle(h, m, w, l);
+    }
+
+    LRESULT Handle(HWND h, UINT m, WPARAM w, LPARAM l) {
+        App& a = app;
+        switch (m) {
+            case WM_NCCALCSIZE:
+                // The whole window is client area: no system frame is drawn, the shadow stays (DwmExtendFrame below).
+                if (w) return 0;
+                break;
+            case WM_NCHITTEST: {
+                POINT pt{(short)LOWORD(l), (short)HIWORD(l)};
+                ScreenToClient(h, &pt);
+                float x = ToDip(pt.x), y = ToDip(pt.y);
+                if (y < 40 && x < kW - 48) return HTCAPTION;  // drag by the title strip
+                return HTCLIENT;
+            }
+            case WM_ERASEBKGND: return 1;
+            case WM_GETMINMAXINFO: {
+                // One size only (960 x 600 at the window's scale): neither dragging nor snapping can stretch it.
+                MINMAXINFO* mm = (MINMAXINFO*)l;
+                LONG cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
+                mm->ptMinTrackSize = mm->ptMaxTrackSize = mm->ptMaxSize = POINT{cw, ch};
+                return 0;
+            }
+            case WM_SYSCOMMAND:
+                if ((w & 0xFFF0) == SC_MAXIMIZE || (w & 0xFFF0) == SC_SIZE) return 0;
+                break;
+            case WM_PAINT: {
+                PAINTSTRUCT ps;
+                BeginPaint(h, &ps);
+                EndPaint(h, &ps);
+                Frame();
+                return 0;
+            }
+            case WM_SIZE:
+                if (rt) rt->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l)));
+                return 0;
+            case WM_DPICHANGED: {
+                dpi = HIWORD(w);
+                RECT* r = (RECT*)l;
+                SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                if (rt) rt->SetDpi((float)dpi, (float)dpi);
+                return 0;
+            }
+            case WM_MOUSEMOVE: {
+                if (!tracking) {
+                    TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
+                    TrackMouseEvent(&t);
+                    tracking = true;
+                }
+                a.hover = HitTest(a, ToDip((short)LOWORD(l)), ToDip((short)HIWORD(l)));
+                return 0;
+            }
+            case WM_MOUSEWHEEL: {
+                // The wheel scrolls the pack list when the pointer is over it (a notch: one row).
+                POINT pt{(short)LOWORD(l), (short)HIWORD(l)};
+                ScreenToClient(h, &pt);
+                float x = ToDip(pt.x), y = ToDip(pt.y);
+                const D2D1_RECT_F& v = a.pack_view;
+                if (a.page == Page::Options && x >= v.left && x < v.right + 12 && y >= v.top && y < v.bottom) {
+                    a.pack_scroll -= (short)HIWORD(w) / 120.f * kPackRow;
+                    a.pack_scroll = std::min(std::max(a.pack_scroll, 0.f), PackScrollMax(a));
+                }
+                return 0;
+            }
+            case WM_MOUSELEAVE:
+                tracking = false;
+                a.hover = kIdNone;
+                return 0;
+            case WM_SETCURSOR:
+                if (LOWORD(l) == HTCLIENT) {
+                    SetCursor(LoadCursorW(nullptr, a.hover != kIdNone ? IDC_HAND : IDC_ARROW));
+                    return TRUE;
+                }
+                break;
+            case WM_LBUTTONDOWN:
+                a.hover = HitTest(a, ToDip((short)LOWORD(l)), ToDip((short)HIWORD(l)));
+                a.press = a.hover;
+                SetCapture(h);
+                return 0;
+            case WM_LBUTTONUP: {
+                ReleaseCapture();
+                int id = HitTest(a, ToDip((short)LOWORD(l)), ToDip((short)HIWORD(l)));
+                int pressed = a.press;
+                a.press = kIdNone;
+                if (id != kIdNone && id == pressed) Command(a, id);
+                return 0;
+            }
+            case WM_KEYDOWN:
+                if (w == VK_RETURN) {
+                    int id = PrimaryOf(a);
+                    for (auto& hit : a.hits) if (hit.first == id) { Command(a, id); break; }
+                } else if (w == VK_ESCAPE) {
+                    if (a.running && a.prog) CancelRun(a);
+                    else if (a.page == Page::Checks || a.page == Page::Options) Command(a, kIdBack);
+                    else CloseApp(a);
+                }
+                return 0;
+            case WM_CLOSE: CloseApp(a); return 0;
+            case WM_QUERYENDSESSION: {
+                // Windows is asked to wait only while files are put in place or put back (the commit, its rollback, the
+                // last steps): seconds, and the journal would put things right after a forced end anyway. A download
+                // or the writing before the commit is cancelled cleanly instead (the parts fetched so far are kept),
+                // and Windows goes on.
+                if (!a.running || !a.prog) return TRUE;
+                const int ph = a.prog->phase.load();
+                const int dls = a.prog->dl_state.load();
+                const bool downloading = dls == 1 || dls == 2;
+                if (!a.args.uninstall && (downloading || ph <= 1)) {
+                    CancelRun(a);
+                    for (int i = 0; i < 100 && a.prog->phase.load() != 5; ++i) Sleep(50);  // (at most 5 s for the cancel to land)
+                    Log("shut-down: the run was cancelled for it (%s)", downloading ? "a download, its parts kept" : "before the commit");
+                    return TRUE;
+                }
+                ShutdownBlockReasonCreate(h, L"FA Remastered is being installed; it finishes in a moment.");
+                return FALSE;
+            }
+            case WM_DESTROY: PostQuitMessage(0); return 0;
+            case WM_APP_SCANNED: {
+                std::unique_ptr<ScanResult> s((ScanResult*)l);
+                a.payload = std::move(s->payload);
+                a.faf = std::move(s->faf);
+                a.faf_time = Now();
+                a.packs = std::move(s->packs);
+                a.scanned = true;
+                // Until the list is read, the packs beside the setup (unticked: no list names them yet); the list is
+                // read on a worker, and the page shows "Reading the list of art packs...".
+                a.choices = BuildChoices(nullptr, a.packs, Parent(ExePath()), a.target);
+                a.on.assign(a.choices.size(), false);
+                SetTarget(a, a.target);
+                StartList(a);
+                Log("scan: payload %s (%s), FAF %s, %zu pack(s)", a.payload.present ? "present" : "absent", a.payload.problem.c_str(),
+                    a.faf.AllOk() ? "ok" : a.faf.problem.c_str(), a.packs.size());
+                return 0;
+            }
+            case WM_APP_LIST: {
+                std::unique_ptr<ListResult> r((ListResult*)l);
+                a.list = std::move(r->list);
+                a.list_state = r->state;
+                a.list_error = a.list.error;
+                a.list_from = r->from;
+                a.choices = std::move(r->choices);
+                RefreshChoices(a.choices, Parent(ExePath()), a.target);
+                a.on = DefaultOn(a.choices);
+                a.pack_scroll = 0;
+                Log("list: %s%s", a.list_state == 1 ? "read from " : a.list_state == 3 ? "none (offline)" : "could not be read: ",
+                    a.list_state == 1 ? Narrow(a.list_from).c_str() : a.list_error.c_str());
+                return 0;
+            }
+            case WM_APP_FAF: {
+                std::unique_ptr<FafCheck> f((FafCheck*)l);
+                a.faf = *f;
+                a.faf_busy = false;
+                a.faf_time = Now();
+                // (a folder chosen while this check ran is checked now)
+                if (Lower(f->faf) != Lower(FullPath(a.args.faf))) StartFafCheck(a);
+                return 0;
+            }
+            case WM_APP_FINISHED: {
+                if (a.worker.joinable()) a.worker.join();
+                a.running = false;
+                if (w == 1) {
+                    std::unique_ptr<UninstallResult> r((UninstallResult*)l);
+                    a.uresult = *r;
+                    a.uninstall_done = true;
+                    g_removed_own = a.uresult.code == kExitOk && a.uresult.self_delete;
+                    Go(a, Page::Done);
+                } else {
+                    std::unique_ptr<InstallResult> r((InstallResult*)l);
+                    a.result = *r;
+                    a.have_result = true;
+                    if (a.result.cancelled) {
+                        a.notice = a.result.parts_kept_in.empty() ? "The install was cancelled; nothing of it was left in the folder."
+                                   : "The download was cancelled; the parts fetched so far are kept in packs\\download, and the next run goes on from there.";
+                        SetTarget(a, a.target);
+                        Go(a, Page::Options);
+                    } else {
+                        Go(a, Page::Done);
+                    }
+                }
+                ShutdownBlockReasonDestroy(h);
+                if (a.close_after) DestroyWindow(h);
+                return 0;
+            }
+        }
+        return DefWindowProcW(h, m, w, l);
+    }
+};
+
+// ---- Offscreen pictures ------------------------------------------------------------------------------------------
+
+struct Shot {
+    Res& res;
+    // Draws `a` at `scale` (1 = 96 dpi, 2 = 192 dpi) into a new WIC bitmap; settle: every animation at its target.
+    IWICBitmap* Render(App& a, int scale, bool settle, double step = 0) {
+        IWICBitmap* bmp = nullptr;
+        if (FAILED(res.wic->CreateBitmap((UINT)(kW * scale), (UINT)(kH * scale), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return nullptr;
+        D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f * scale, 96.f * scale);
+        ID2D1RenderTarget* rt = nullptr;
+        if (FAILED(res.d2d->CreateWicBitmapRenderTarget(bmp, p, &rt))) { bmp->Release(); return nullptr; }
+        rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        TargetRes tr;
+        tr.Make(rt);
+        a.dt = settle ? 1000.0 : step;
+        rt->BeginDraw();
+        DrawApp(rt, tr, res, a, true);
+        HRESULT hr = rt->EndDraw();
+        tr.Release();
+        rt->Release();
+        if (FAILED(hr)) { bmp->Release(); return nullptr; }
+        return bmp;
+    }
+    bool Save(IWICBitmapSource* src, const std::wstring& file) {
+        IWICStream* st = nullptr;
+        IWICBitmapEncoder* enc = nullptr;
+        IWICBitmapFrameEncode* fr = nullptr;
+        bool ok = SUCCEEDED(res.wic->CreateStream(&st)) && SUCCEEDED(st->InitializeFromFilename(file.c_str(), GENERIC_WRITE)) &&
+                  SUCCEEDED(res.wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
+                  SUCCEEDED(enc->Initialize(st, WICBitmapEncoderNoCache)) && SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) &&
+                  SUCCEEDED(fr->Initialize(nullptr));
+        UINT w = 0, h = 0;
+        if (ok) src->GetSize(&w, &h);
+        WICPixelFormatGUID f = GUID_WICPixelFormat32bppBGRA;
+        ok = ok && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&f)) && SUCCEEDED(fr->WriteSource(src, nullptr)) &&
+             SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+        if (fr) fr->Release();
+        if (enc) enc->Release();
+        if (st) st->Release();
+        return ok;
+    }
+};
+
+// A made-up but realistic state for each picture.
+App ShotApp(const std::string& state) {
+    App a;
+    a.shot = true;
+    a.now = 12.5;
+    a.scanned = true;
+    a.payload.present = true;
+    a.payload.date = "2026-11-28";
+    a.payload.commit = "3b9aaf9b";
+    a.payload.count = 1991;
+    a.payload.bytes = 226000000ull;
+    a.faf.faf = L"C:\\ProgramData\\FAForever";
+    a.faf.game = L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Supreme Commander Forged Alliance";
+    a.faf.faf_ok = a.faf.fapath_ok = a.faf.game_ok = a.faf.nx2_ok = true;
+    a.faf.nx2_count = 23;
+    a.faf_time = 0;
+    // The packs as the list gives them (made-up, realistic): listed, downloaded from the release unless said otherwise.
+    auto pack = [](const char* name, const char* title, const char* kind, uint64_t bytes) {
+        Choice c;
+        c.name = name;
+        c.title = Widen(title);
+        c.kind = kind;
+        c.listed = true;
+        c.lp.name = name;
+        c.lp.kind = kind;
+        c.lp.bytes = bytes + bytes / 200;
+        c.lp.installed_bytes = bytes;
+        c.installed_bytes = bytes;
+        c.download_bytes = c.lp.bytes;
+        return c;
+    };
+    Choice m = pack("Maps SETONS_R", "Seton's Clutch, remastered", "maps", 1207000000ull),
+           u = pack("Units UEF and Cybran", "Units: UEF and Cybran", "units", 338000000ull),
+           f = pack("FAF units", "FAF's own units", "units-faf", 177000000ull);
+    a.choices = {m, u, f};
+    a.on = {true, true, true};
+    a.list_state = 1;
+    a.list_from = L"github.com";
+    a.chosen = a.choices;
+    a.target = L"C:\\Users\\Player\\AppData\\Local\\Programs\\FA Remastered";
+    a.free_bytes = 227000000000ull;
+    a.args.settings = L"C:\\Users\\Player\\AppData\\Local\\FA Remastered";
+    a.log_path = L"C:\\Users\\Player\\AppData\\Local\\Temp\\FARemasteredSetup.log";
+    a.trans_t0 = -100;
+    a.page = Page::Welcome;
+    if (state == "welcome_unfolded") a.unfolded = true;
+    if (state == "checks_pass") a.page = Page::Checks;
+    if (state == "checks_faf_missing") {
+        a.page = Page::Checks;
+        a.faf.faf_ok = a.faf.fapath_ok = a.faf.game_ok = a.faf.nx2_ok = false;
+        a.faf.nx2_count = 0;
+        a.faf.game.clear();
+    }
+    if (state == "options_two_packs") a.page = Page::Options;
+    if (state == "options_no_space") {
+        a.page = Page::Options;
+        a.target = L"D:\\Games\\FA Remastered";
+        a.free_bytes = 1350000000ull;
+    }
+    if (state == "options_reading_list") {
+        // (the list not read yet: only what lies beside the setup is known)
+        a.page = Page::Options;
+        a.list_state = 0;
+        a.choices.clear();
+        a.on.clear();
+    }
+    if (state == "options_list_failed") {
+        // (the list could not be read: a pack beside the setup still installs, named and ticked by the player)
+        a.page = Page::Options;
+        a.list_state = 2;
+        Choice b;
+        b.name = "Maps SETONS_R";
+        b.title = L"Maps SETONS_R";
+        b.kind = "maps";
+        b.beside = true;
+        b.disk.ok = true;
+        b.disk.name = b.name;
+        b.disk.kind = "maps";
+        b.disk.bytes = b.installed_bytes = 1207000000ull;
+        a.choices = {b};
+        a.on = {true};
+    }
+    if (state == "options_from_list" || state == "options_six_packs" || state == "options_six_packs_scrolled") {
+        // (every state a pack can be in: installed already, an update, needed by another, optional, on disk beside the
+        // setup, not from the list, refused)
+        a.page = Page::Options;
+        if (state != "options_from_list")
+            a.target = L"D:\\Games\\Supreme Commander\\Remasters and other things I keep around\\FA Remastered builds\\November\\FA Remastered";
+        a.choices[0].beside = a.choices[0].beside_matches = true;
+        a.choices[0].download_bytes = 0;
+        a.choices[1].state = Choice::Update;
+        a.choices[2].state = Choice::Installed;
+        Choice s = pack("Units Aeon and Seraphim", "Units: Aeon and Seraphim", "units", 402000000ull);
+        Choice shared = pack("Units shared", "Shared unit parts", "units", 41000000ull);
+        s.needs = {"Units shared"};
+        Choice o = pack("Maps extra", "Extra maps", "maps", 650000000ull);
+        o.optional = true;
+        Choice x;
+        x.name = "Mod units BlackOps";
+        x.title = L"Mod units BlackOps";
+        x.kind = "units-mods";
+        x.beside = true;
+        x.disk.ok = true;
+        x.disk.name = x.name;
+        x.installed_bytes = x.disk.bytes = 96000000ull;
+        Choice bad;
+        bad.name = "maps-old.fapack";
+        bad.beside = true;
+        bad.disk.file = "maps-old.fapack";
+        bad.disk.problem = "Its entries are not the ones pack-files.json lists.";
+        a.choices.insert(a.choices.end(), {s, shared, o, x, bad});
+        a.on = {true, true, false, true, false, false, false, false};
+        if (state == "options_six_packs_scrolled") a.pack_scroll = 1e6f;  // (clamped to the list's end when drawn)
+    }
+    if (state == "options_download_cancelled") {
+        a.page = Page::Options;
+        a.notice = "The download was cancelled; the parts fetched so far are kept in packs\\download, and the next run goes on from there.";
+        a.choices[0].download_bytes = 760000000ull;  // (what is still to fetch after the parts already here)
+    }
+    if (state == "installing_40") {
+        a.page = Page::Installing;
+        a.fake_progress = true;
+        a.fake_total = a.payload.bytes + m.installed_bytes + u.installed_bytes + f.installed_bytes;
+        a.fake_done = a.fake_total * 2 / 5;
+        a.fake_item = "maps/SETONS_R/SETONS_R.scmap";
+        a.fake_phase = 1;
+        a.fake_source = 0;
+        a.fake_dl_state = 3;
+    }
+    if (state == "installing_downloading" || state == "installing_checking") {
+        a.page = Page::Installing;
+        a.fake_progress = true;
+        a.fake_phase = 0;
+        a.fake_dl_state = state == "installing_checking" ? 2 : 1;
+        a.fake_dl_index = 1;
+        a.fake_dl_total = m.lp.bytes + u.lp.bytes + f.lp.bytes;
+        a.fake_dl_done = m.lp.bytes + u.lp.bytes * 9 / 20;
+        a.fake_dl_pack_total = u.lp.bytes;
+        a.fake_dl_pack_done = u.lp.bytes * 9 / 20;
+        a.fake_item = "units-uef-cybran.fapack.001";
+    }
+    if (state == "done" || state == "failed" || state == "done_downloaded" || state == "failed_part") {
+        a.page = Page::Done;
+        a.have_result = true;
+        if (state == "done" || state == "done_downloaded") {
+            a.result.payload_files = a.payload.count;
+            a.result.payload_bytes = a.payload.bytes;
+            a.result.shortcuts = {L"C:\\Users\\Player\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\FA Remastered.lnk"};
+            if (state == "done_downloaded") {
+                a.result.fetched = {m.name, u.name, f.name};
+                a.result.downloaded = m.lp.bytes + u.lp.bytes + f.lp.bytes;
+                a.result.download_seconds = 41.6;
+            }
+        } else if (state == "failed") {
+            a.result.code = kExitFailed;
+            a.result.error = "A file in the pack maps-setons_r.fapack is damaged: maps/SETONS_R/SETONS_R.scmap: its sha256 is not the one pack-files.json lists.";
+        } else {
+            a.result.code = kExitPartFailed;
+            a.result.error = "A download failed: the part units-uef-cybran.fapack.002 was wrong twice (its sha256 is not the list's): not installed; "
+                             "its download removed. The parts fetched so far are kept in packs\\download and the next run goes on from there; nothing was "
+                             "installed or changed.";
+            a.result.fetched = {m.name};
+            a.result.missing = {u.name, f.name};
+        }
+    }
+    if (state == "uninstall_confirm" || state == "uninstall_no_install") {
+        a.args.uninstall = true;
+        a.page = Page::Uninstall;
+        a.tstate.exists = true;
+        a.tstate.ours = state == "uninstall_confirm";
+        a.tstate.empty = false;
+        if (!a.tstate.ours) a.target = L"C:\\Users\\Player\\Downloads";
+    }
+    return a;
+}
+
+}  // namespace
+
+// ---- Entry points ------------------------------------------------------------------------------------------------
+
+bool GuiRemovedOwnInstall() { return g_removed_own; }
+
+int RunGui(const GuiArgs& args) {
+    Log("timing: gui start %.1f ms after the process started", MsSinceProcessStart());
+    auto w = std::make_unique<Window>();
+    App& a = w->app;
+    a.args = args;
+    if (a.args.faf.empty()) a.args.faf = DefaultFafFolder();
+    if (a.args.settings.empty()) a.args.settings = DefaultSettingsFolder();
+    a.log_path = LogPath();
+    a.target = FullPath(args.dir.empty() ? DefaultInstallFolder() : args.dir);
+    if (!w->res.Init(false)) { Log("Direct2D or DirectWrite could not start"); return kExitFailed; }
+    Log("timing: Direct2D and DirectWrite ready %.1f ms after the process started", MsSinceProcessStart());
+
+    WNDCLASSEXW wc{sizeof wc};
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = Window::Proc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
+    wc.lpszClassName = L"FARemasteredSetup";
+    RegisterClassExW(&wc);
+    // The window opens on the monitor under the pointer, at that monitor's scale.
+    POINT cur;
+    GetCursorPos(&cur);
+    HMONITOR mon = MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY);
+    UINT dx = 96, dy = 96;
+    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
+    w->dpi = dx;
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfoW(mon, &mi);
+    int ww = MulDiv((int)kW, dx, 96), wh = MulDiv((int)kH, dx, 96);
+    int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2, y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - wh) / 2;
+    HWND h = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, args.uninstall ? L"FA Remastered - Uninstall" : L"FA Remastered Setup",
+                             WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, wc.hInstance, w.get());
+    if (!h) { Log("the window could not be made (error %lu)", GetLastError()); return kExitFailed; }
+    w->dpi = GetDpiForWindow(h);
+    // Rounded corners, a dark frame, the system's shadow; cloaked until the first frame is drawn so that no empty
+    // window ever shows.
+    DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
+    DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof corner);
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(h, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+    MARGINS mg{1, 1, 1, 1};
+    DwmExtendFrameIntoClientArea(h, &mg);
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(h, DWMWA_CLOAK, &cloak, sizeof cloak);
+    SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    Log("timing: window made %.1f ms after the process started", MsSinceProcessStart());
+
+    if (args.uninstall) {
+        a.page = Page::Uninstall;
+        a.tstate = LookAtTarget(a.target);
+    } else {
+        // The scan runs beside the first frames: the Welcome page shows at once and fills in its build line.
+        HWND hh = h;
+        std::wstring exe = ExePath(), faf = a.args.faf;
+        a.scan_thread = std::thread([hh, exe, faf] {
+            auto* s = new ScanResult;
+            try {
+                ReadPayload(exe, s->payload);
+                s->faf = CheckFaf(faf);
+                s->packs = FindPacks(Parent(exe));
+            } catch (...) {
+                // (a file too large or too broken to read: the window says the setup is damaged instead of vanishing)
+                s->payload.problem = "a file beside the setup could not be read (see the log)";
+                Log("scan FAILED: an exception while reading the setup and the packs beside it");
+            }
+            if (!PostMessageW(hh, WM_APP_SCANNED, 0, (LPARAM)s)) delete s;
+        });
+        a.page = Page::Welcome;
+    }
+    a.prev = Page::None;
+    a.now = Now();
+    a.trans_t0 = a.now;
+    ShowWindow(h, SW_SHOW);
+    w->Frame();
+    cloak = FALSE;
+    DwmSetWindowAttribute(h, DWMWA_CLOAK, &cloak, sizeof cloak);
+    Log("timing: window shown %.1f ms after the process started", MsSinceProcessStart());
+
+    MSG msg;
+    for (;;) {
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                // Every thread of the window ends before it does (a list read is stopped; the others are short).
+                *a.list_cancel = true;
+                AbortNet(a.list_cancel.get());
+                for (std::thread* t : {&a.worker, &a.scan_thread, &a.faf_thread, &a.list_thread})
+                    if (t->joinable()) t->join();
+                // (answers they posted after the window went are freed: none is left in the queue)
+                MSG late;
+                while (PeekMessageW(&late, nullptr, WM_APP, 0xBFFF, PM_REMOVE)) {
+                    if (late.message == WM_APP_LIST) delete (ListResult*)late.lParam;
+                    else if (late.message == WM_APP_FAF) delete (FafCheck*)late.lParam;
+                    else if (late.message == WM_APP_SCANNED) delete (ScanResult*)late.lParam;
+                }
+                return (int)msg.wParam;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (IsIconic(h)) { WaitMessage(); w->last = 0; continue; }
+        const double f0 = Now();
+        w->Frame();
+        // The present normally waits for the screen's next refresh. When it does not (a covered window, or a driver
+        // that presents at once), wait for the compositor instead, or for input when nothing of the window shows,
+        // so the loop never spins the processor.
+        if (w->rt && (w->rt->CheckWindowState() & D2D1_WINDOW_STATE_OCCLUDED))
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+        else if (Now() - f0 < 0.002)
+            DwmFlush();
+    }
+}
+
+int RunShots(const std::wstring& folder) {
+    const double t_start = MsSinceProcessStart();
+    CreateDirectoryW(folder.c_str(), nullptr);
+    Res res;
+    if (!res.Init(true)) { Log("shot: Direct2D, DirectWrite or WIC could not start"); return kExitShotFailed; }
+    Log("timing: factories ready %.1f ms after the process started (shot mode started at %.1f ms)", MsSinceProcessStart(), t_start);
+    Shot s{res};
+    // The first frame the program can show: the Welcome page, drawn offscreen at the user's scale (150 %).
+    {
+        App a = ShotApp("welcome");
+        IWICBitmap* bmp = nullptr;
+        if (SUCCEEDED(res.wic->CreateBitmap(1440, 900, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) {
+            D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 144.f, 144.f);
+            ID2D1RenderTarget* rt = nullptr;
+            if (SUCCEEDED(res.d2d->CreateWicBitmapRenderTarget(bmp, p, &rt))) {
+                TargetRes tr;
+                tr.Make(rt);
+                a.dt = 0;
+                rt->BeginDraw();
+                DrawApp(rt, tr, res, a, true);
+                rt->EndDraw();
+                tr.Release();
+                rt->Release();
+                Log("timing: first frame drawn offscreen (1440x900, the Welcome page) %.1f ms after the process started", MsSinceProcessStart());
+            }
+            bmp->Release();
+        }
+    }
+    static const char* states[] = {"welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "options_two_packs",
+                                   "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list",
+                                   "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
+                                   "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
+                                   "uninstall_confirm", "uninstall_no_install"};
+    int bad = 0;
+    for (const char* st : states) {
+        for (int scale = 1; scale <= 2; ++scale) {
+            App a = ShotApp(st);
+            // Two passes: the first sets every animation's target, the second draws them settled.
+            IWICBitmap* b0 = s.Render(a, scale, true);
+            if (b0) b0->Release();
+            IWICBitmap* b = s.Render(a, scale, true);
+            std::wstring file = Join(folder, Widen(st) + (scale == 1 ? L"_960.png" : L"_1920.png"));
+            if (!b || !s.Save(b, file)) { ++bad; Log("shot FAILED: %s", Narrow(file).c_str()); }
+            else Log("shot: %s", Narrow(file).c_str());
+            if (b) b->Release();
+        }
+    }
+    // A page change: six frames over its 200 ms, side by side in one picture.
+    auto strip = [&](const char* name, const char* state, Page from, Page to) {
+        const int frames = 6, W = (int)kW, H = (int)kH;
+        std::vector<uint8_t> px_all((size_t)W * frames * H * 4);
+        bool ok = true;
+        App a = ShotApp(state);
+        a.prev = from;
+        a.page = to;
+        a.trans_t0 = 12.5;
+        a.faf_time = 12.5;
+        for (int f = 0; f < frames && ok; ++f) {
+            a.now = 12.5 + 0.2 * f / (frames - 1);
+            // The first frame: the old page as it stood, settled; then frames 40 ms apart, as the window would draw them.
+            IWICBitmap* b = s.Render(a, 1, f == 0, 0.2 / (frames - 1));
+            if (!b) { ok = false; break; }
+            WICRect r{0, 0, W, H};
+            IWICBitmapLock* lk = nullptr;
+            if (SUCCEEDED(b->Lock(&r, WICBitmapLockRead, &lk))) {
+                UINT stride = 0, size = 0;
+                BYTE* px = nullptr;
+                lk->GetStride(&stride);
+                lk->GetDataPointer(&size, &px);
+                for (int y = 0; y < H; ++y) memcpy(&px_all[((size_t)y * W * frames + (size_t)f * W) * 4], px + (size_t)y * stride, (size_t)W * 4);
+                lk->Release();
+            } else {
+                ok = false;
+            }
+            b->Release();
+        }
+        IWICBitmap* big = nullptr;
+        std::wstring file = Join(folder, Widen(name));
+        if (ok && SUCCEEDED(res.wic->CreateBitmapFromMemory(W * frames, H, GUID_WICPixelFormat32bppPBGRA, W * frames * 4, (UINT)px_all.size(), px_all.data(), &big))) {
+            if (!s.Save(big, file)) { ++bad; Log("shot FAILED: %s", Narrow(file).c_str()); }
+            else Log("shot: %s", Narrow(file).c_str());
+            big->Release();
+        } else {
+            ++bad;
+            Log("shot FAILED: %s", Narrow(file).c_str());
+        }
+    };
+    strip("transition_welcome_to_checks_strip.png", "checks_pass", Page::Welcome, Page::Checks);
+    strip("transition_options_to_installing_strip.png", "installing_40", Page::Options, Page::Installing);
+    Log("shots done: %d failed, %.1f ms after the process started", bad, MsSinceProcessStart());
+    return bad ? kExitShotFailed : kExitOk;
+}
+
+}  // namespace fas

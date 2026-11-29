@@ -1,0 +1,229 @@
+// install.h - what the setup does, apart from drawing: finds FAF and the game, reads the payload and the art packs,
+// installs as one transaction (all or nothing) on a worker thread, and uninstalls exactly what it installed.
+#pragma once
+#include "common.h"
+#include "json.h"
+#include "zipread.h"
+
+#include <atomic>
+#include <mutex>
+
+namespace fas {
+
+// ---- FAF and the game ------------------------------------------------------------------------------------------
+
+struct FafCheck {
+    std::wstring faf;        // FAF's folder (default C:\ProgramData\FAForever)
+    std::wstring game;       // the game's folder, read from fa_path.lua
+    bool faf_ok = false;     // bin\init_faf.lua is there
+    bool fapath_ok = false;  // fa_path.lua is there and names a folder
+    bool game_ok = false;    // that folder exists and has gamedata
+    bool nx2_ok = false;     // FAF's gamedata has .nx2 files
+    int nx2_count = 0;
+    std::string problem;     // the first failing check, in one plain sentence
+    bool AllOk() const { return faf_ok && fapath_ok && game_ok && nx2_ok; }
+};
+
+std::wstring DefaultFafFolder();
+FafCheck CheckFaf(const std::wstring& faf_folder);
+// The value of `fa_path = "..."` in fa_path.lua's text, read by pattern (the file is never run).
+bool ParseFaPath(const std::string& lua, std::wstring& out);
+
+// ---- The payload (the program's files, appended to the setup exe) ------------------------------------------------
+
+struct ManifestFile {
+    std::string path;    // forward slashes, relative to the install folder
+    uint64_t bytes = 0;
+    std::string sha256;  // lower-case hex
+};
+
+struct Payload {
+    bool present = false;
+    std::wstring exe;
+    uint64_t offset = 0;     // where the zip starts in the exe (0 when there is none)
+    uint64_t exe_size = 0;
+    std::string date, commit;
+    uint64_t bytes = 0, count = 0;
+    std::vector<ManifestFile> files;
+    std::string problem;     // set when a payload is there but damaged
+};
+
+bool ReadPayload(const std::wstring& exe, Payload& p);
+
+// ---- Art packs ---------------------------------------------------------------------------------------------------
+
+// An art pack as ui/tools/package.py `pack` writes it ("fapack 1"): pack.json first, the files under the kind's
+// own folder (pack.json's "root"), pack-files.json (every file's size and sha256) last.
+struct PackInfo {
+    std::wstring path;
+    std::string file;                       // the file's own name
+    std::string name, kind, made, commit;   // name: pack.json's, may hold spaces and capitals ("Maps SETONS_R")
+    uint64_t count = 0, bytes = 0;          // files and bytes once extracted (units-mods/MODS.json not counted)
+    uint64_t file_size = 0;
+    bool ok = false;
+    std::string problem;                    // why it is refused, in one sentence
+    // A pack downloaded in parts: the part files in order (read across, never joined), and what the list said of it.
+    std::vector<std::wstring> parts;
+    std::string list_name, list_kind;       // pack.json must name the same
+    std::string pack_sha256;                // the whole pack's sha256 as the list gave it: written into its record
+    // The pack's files (its parts, or the one file) held open by the caller without write or delete sharing, after
+    // their sha256 was checked through these handles (download.h RunWithDownloads): the install reads them, not the
+    // names. Not owned here.
+    std::vector<HANDLE> held;
+    std::vector<uint64_t> held_sizes;
+};
+
+PackInfo ScanPack(const std::wstring& path);
+std::vector<PackInfo> FindPacks(const std::wstring& folder);
+// A pack's kind in plain words: "Maps", "Units", "FAF units", "Mod units".
+std::wstring KindWords(const std::string& kind);
+// The rule every path written into the install folder follows: relative, no drive, no "..", no names Windows
+// treats specially. `top` (may be empty) lists the first folders allowed. Writes the path with '/' to `norm`.
+bool SafeRelPath(const std::string& name, const std::vector<std::string>& top, std::string& norm, std::string& why);
+
+// ---- The install folder ------------------------------------------------------------------------------------------
+
+std::wstring DefaultInstallFolder();
+std::wstring DefaultSettingsFolder();
+// Empty when the folder may be used; otherwise the reason, in one sentence.
+std::string CheckTarget(const std::wstring& target, const FafCheck& faf);
+// What is in the folder now (for the Options page's line).
+struct TargetState {
+    bool exists = false, empty = true, ours = false;
+    // The setup's own work folder is there with a journal: an earlier run was stopped while putting files in place (a
+    // first install too, before its setup.json was there). The folder is the setup's to put right, under its lock,
+    // before anything else is decided about it.
+    bool needs_recovery = false;
+    std::string old_date;
+};
+TargetState LookAtTarget(const std::wstring& target);
+// Before a run that downloads first (the caller holds the folder's lock): puts right what an interrupted earlier run
+// left (its journal rolled back, or its leftovers cleared). kExitOk, or kExitFailed with `note`.
+int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note);
+// Whether the folder holds an install of FA Remastered: its setup.json with the setup's marker.
+bool HasMarker(const std::wstring& target, std::string* date = nullptr);
+// Free bytes on the drive of the folder (or of its nearest existing parent).
+uint64_t FreeBytes(const std::wstring& target);
+
+// ---- Installing --------------------------------------------------------------------------------------------------
+
+// One run per install folder: a named mutex for this PC's sessions and a lock file in the folder (opened without
+// sharing, gone with the process) for any other. A download run holds it from its start to its end.
+inline constexpr wchar_t kLockName[] = L".fa-setup-work.lock";
+class FolderLock {
+public:
+    FolderLock() = default;
+    FolderLock(const FolderLock&) = delete;
+    FolderLock& operator=(const FolderLock&) = delete;
+    ~FolderLock();
+    bool Take(const std::wstring& target);       // false: another setup holds this folder
+    bool TakeFile(const std::wstring& target);   // the lock file, once the folder exists
+    void Release();
+
+private:
+    HANDLE mutex_ = nullptr, file_ = INVALID_HANDLE_VALUE;
+    bool owned_ = false;
+};
+const char* BusyText();
+
+struct InstallOptions {
+    std::wstring target, faf;
+    std::vector<PackInfo> packs;      // the packs chosen
+    bool start_menu = false, desktop = false, registry = false;
+    uint64_t test_free = 0;           // a test's stand-in for the drive's free bytes (0: the real figure)
+    uint64_t test_cancel_after = 0;   // a test's cancel once this many bytes are written (0: never)
+    uint64_t test_crash_at = 0;       // a test's hard end of the process after this many renames of the commit (0: never)
+    FolderLock* lock = nullptr;       // held by the caller (a download run); RunInstall then takes none of its own
+};
+
+// The worker publishes where it is; the interface reads it every frame.
+struct Progress {
+    std::atomic<uint64_t> done{0}, total{0};
+    std::atomic<int> phase{0};  // 0 preparing, 1 writing, 2 putting in place, 3 finishing, 4 rolling back, 5 finished
+    std::atomic<bool> cancel{false};
+    // What is being written: -1 the program, 0.. the chosen packs in order, 1000 the setup's own files (-2 nothing yet).
+    // Everything before it in that order is done.
+    std::atomic<int> source{-2};
+    // Downloads, before the install: which chosen pack (index as `source`), and how far (bytes asked of the net in this
+    // run, of what was still to fetch). dl_state: 0 none, 1 downloading, 2 checking a part already on disk, 3 all
+    // downloads done.
+    std::atomic<int> dl_index{-1}, dl_state{0};
+    std::atomic<uint64_t> dl_done{0}, dl_total{0}, dl_pack_done{0}, dl_pack_total{0};
+    void SetItem(const std::string& s) { std::lock_guard<std::mutex> l(m_); item_ = s; }
+    std::string Item() { std::lock_guard<std::mutex> l(m_); return item_; }
+private:
+    std::mutex m_;
+    std::string item_;
+};
+
+struct InstallResult {
+    int code = kExitOk;
+    bool cancelled = false;
+    std::string error;                 // one plain sentence when it failed
+    uint64_t files = 0, bytes = 0;
+    uint64_t payload_files = 0, payload_bytes = 0;
+    double payload_seconds = 0;
+    struct PackDone { std::string name, kind; uint64_t files = 0, bytes = 0; double seconds = 0; };
+    std::vector<PackDone> packs;
+    uint64_t foreign_replaced = 0;     // files that were in the folder but not written by this setup
+    uint64_t stale_removed = 0;        // files of an older install the new one no longer has
+    std::vector<std::wstring> shortcuts;
+    bool registry = false;
+    double seconds = 0;
+    // Downloads (download.h RunWithDownloads): the packs fetched in this run, the ones still missing after a failure
+    // or a Cancel, the bytes asked of the net and how long that took, and where the kept parts are.
+    std::vector<std::string> fetched, missing;
+    uint64_t downloaded = 0;
+    double download_seconds = 0;
+    std::wstring parts_kept_in;
+    std::string recovery;              // what an earlier, interrupted run left and how it was put right (empty: nothing)
+};
+
+InstallResult RunInstall(const Payload& payload, const InstallOptions& opt, Progress& prog);
+
+// ---- Uninstalling ------------------------------------------------------------------------------------------------
+
+struct UninstallOptions {
+    std::wstring target, settings;
+    bool remove_settings = false;
+    bool allow_registry = true, allow_shortcuts = true;
+};
+
+struct UninstallResult {
+    int code = kExitOk;
+    std::string error;
+    uint64_t removed = 0, missing = 0, left = 0;  // left: files in the folder that were not ours
+    uint64_t ignored = 0;                          // record entries ignored: unsafe, outside the folder, or not our shortcuts
+    bool settings_removed = false;
+    std::string settings_note;                     // why the settings folder was kept although its removal was asked
+    bool self_delete = false;                      // the running exe is in the folder: deleted after exit
+};
+
+UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog);
+
+// The two folders the setup writes its shortcuts into (the Start menu's Programs and the Desktop), and the one name
+// it gives them. In the test build only, a test may point both elsewhere with FAR_SETUP_TEST_SHORTCUT_DIRS=
+// <start menu>|<desktop>; that is logged loudly. Uninstall deletes a shortcut only when it is exactly one of these two.
+std::vector<std::wstring> ShortcutPaths();
+// Empty when the settings folder may be removed whole; otherwise why not. Only a folder named exactly
+// "FA Remastered" that is not the install folder, not a parent of it, not a drive root and not one of Windows' known
+// folders (or a parent of one); that carries no install marker (setup.json); and that holds something the program
+// itself writes there (Game.prefs, the faf-init folder, or logs\moho64ui_*.log).
+std::string SettingsRemovable(const std::wstring& settings, const std::wstring& target);
+// Whether a path inside the install folder really lies inside it once links and junctions on its way are followed
+// (the deepest existing folder of the path is resolved by Windows and compared).
+bool ReallyInside(const std::wstring& path, const std::wstring& target);
+
+// After an uninstall from the installed uninstall.exe: a hidden command deletes the exe and the folder once this
+// process has exited (a running exe cannot delete itself).
+void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder);
+
+// The registry entry and shortcuts (per user). Only the install paths call these, and only when asked.
+bool WriteUninstallEntry(const std::wstring& target, const std::string& date, uint64_t bytes);
+bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir);
+// What a shortcut starts (empty when it cannot be read).
+std::wstring ShortcutTarget(const std::wstring& lnk);
+// The folder the Apps list entry names now (empty: none).
+std::wstring UninstallEntryLocation();
+
+}  // namespace fas

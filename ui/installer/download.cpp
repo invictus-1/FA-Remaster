@@ -1,0 +1,944 @@
+// download.cpp - the list of art packs, the parts' downloads and the run of download.h.
+//
+// A part is downloaded into <target>\packs\download\<part>.partial and resumed with "Range: bytes=<have>-" when a
+// partial file is there (a 200 instead of a 206 starts that part again; a 416 with the whole size on disk is checked).
+// Its sha256 is taken while the bytes arrive (what is on disk first), and so is the whole pack's; a right part is
+// renamed to its name, a wrong one fetched again once from zero, then it is an error naming it. A broken connection or
+// a server's 5xx is tried again five times with a growing wait. Nothing is installed until every part of every chosen
+// pack is there and right; then the install reads each pack across its parts (zipread.h OpenParts).
+#include "download.h"
+
+#include "json.h"
+#include "sha256.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <set>
+
+namespace fas {
+
+namespace {
+
+constexpr int kRetries = 5;  // attempts after the first, for a broken connection or a 5xx
+constexpr uint64_t kListMax = 16u << 20;
+
+std::string LowerA(std::string s) {
+    for (auto& c : s) if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+    return s;
+}
+
+// The first wait between attempts, in seconds; doubled each time. (The test build reads FAR_SETUP_RETRY_WAIT: a test's
+// shorter wait.)
+double RetryWait() {
+#ifdef FAS_TEST_HOOKS
+    wchar_t v[32] = {};
+    DWORD n = GetEnvironmentVariableW(L"FAR_SETUP_RETRY_WAIT", v, 32);
+    if (n > 0 && n < 32) {
+        double d = _wtof(v);
+        if (d >= 0 && d < 600) return d;
+    }
+#endif
+    return 1.0;
+}
+
+uint64_t SatAdd(uint64_t a, uint64_t b) { return a > UINT64_MAX - b ? UINT64_MAX : a + b; }
+
+// A list's title as a page may draw it: at most 80 characters, no control or format characters (bidirectional marks,
+// zero-width ones, tags); the pack's name when nothing is left.
+std::string CleanTitle(const std::string& t, const std::string& name) {
+    std::wstring w = Widen(t), o;
+    size_t chars = 0;
+    for (size_t i = 0; i < w.size() && chars < 80; ++i) {
+        uint32_t c = w[i];
+        size_t len = 1;
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) {
+            c = 0x10000 + ((c - 0xD800) << 10) + (w[i + 1] - 0xDC00);
+            len = 2;
+        } else if (c >= 0xD800 && c <= 0xDFFF) {
+            continue;  // (half a pair)
+        }
+        bool drop = c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == 0xAD || (c >= 0x600 && c <= 0x605) || c == 0x61C || c == 0x6DD ||
+                    c == 0x70F || c == 0x180E || (c >= 0x200B && c <= 0x200F) || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) ||
+                    c == 0xFEFF || (c >= 0xFFF9 && c <= 0xFFFB) || c == 0x110BD || c == 0x110CD || (c >= 0x1BCA0 && c <= 0x1BCA3) ||
+                    (c >= 0x1D173 && c <= 0x1D17A) || (c >= 0xE0000 && c <= 0xE007F);
+        if (!drop) { o.append(w, i, len); ++chars; }
+        i += len - 1;
+    }
+    while (!o.empty() && o.back() == L' ') o.pop_back();
+    while (!o.empty() && o.front() == L' ') o.erase(o.begin());
+    return o.empty() ? name : Narrow(o);
+}
+
+// A wait that a Cancel ends at once.
+bool WaitOrCancel(double seconds, const std::atomic<bool>& cancel) {
+    double end = Now() + seconds;
+    while (Now() < end) {
+        if (cancel) return false;
+        Sleep(50);
+    }
+    return !cancel;
+}
+
+bool Alnum(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
+
+// A pack's name (pack.json's), by unpack's rule: letters, digits, '.', '_', '-' and space, 1 to 80, not beginning or
+// ending with a space or a dot. It may hold spaces ("Maps SETONS_R").
+bool PackName(const std::string& n) {
+    if (n.empty() || n.size() > 80 || n.front() == ' ' || n.front() == '.' || n.back() == ' ' || n.back() == '.') return false;
+    for (char c : n) if (!Alnum(c) && c != '.' && c != '_' && c != '-' && c != ' ') return false;
+    // (packs/CON.json would be the console)
+    return !IsDeviceName(n) && !HasShortAlias(n);
+}
+
+// A part's file name: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.fapack\.\d{3}$ (after the pack FILE's name, not the pack's).
+// `file` receives the part before ".fapack.NNN", `num` the number.
+bool PartFileName(const std::string& n, std::string& file, int& num) {
+    const std::string tag = ".fapack.";
+    if (n.size() < tag.size() + 4) return false;
+    std::string digits = n.substr(n.size() - 3);
+    if (!isdigit((unsigned char)digits[0]) || !isdigit((unsigned char)digits[1]) || !isdigit((unsigned char)digits[2])) return false;
+    if (n.compare(n.size() - 3 - tag.size(), tag.size(), tag) != 0) return false;
+    file = n.substr(0, n.size() - 3 - tag.size());
+    if (file.empty() || file.size() > 80 || !Alnum(file[0])) return false;
+    for (char c : file) if (!Alnum(c) && c != '.' && c != '_' && c != '-') return false;
+    // (COM1.fapack.001 would open the serial port; the device rule reads the name up to its first dot)
+    if (IsDeviceName(file) || HasShortAlias(file)) return false;
+    num = atoi(digits.c_str());
+    return true;
+}
+
+bool Sha256Text(const std::string& s) {
+    if (s.size() != 64) return false;
+    for (char c : s) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    return true;
+}
+
+std::string PartName(const std::string& pack, size_t i) {
+    char b[16];
+    snprintf(b, sizeof b, ".fapack.%03zu", i);
+    return pack + b;
+}
+
+uint64_t FileSize(const std::wstring& p) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return UINT64_MAX;
+    return ((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow;
+}
+
+// Hashes [0, n) of an open file (positioned reads from 0) into the given hashes; false on a read error or a Cancel.
+bool HashHandle(HANDLE h, uint64_t n, Sha256* a, Sha256* b, const std::atomic<bool>& cancel) {
+    std::vector<uint8_t> buf(4u << 20);
+    bool ok = true;
+    uint64_t at = 0;
+    while (n > 0 && ok) {
+        DWORD want = (DWORD)std::min<uint64_t>(n, buf.size()), got = 0;
+        OVERLAPPED ov{};
+        ov.Offset = (DWORD)at;
+        ov.OffsetHigh = (DWORD)(at >> 32);
+        ok = ReadFile(h, buf.data(), want, &got, &ov) && got == want && !cancel;
+        if (ok) {
+            if (a) a->Update(buf.data(), got);
+            if (b) b->Update(buf.data(), got);
+            n -= got;
+            at += got;
+        }
+    }
+    return ok;
+}
+
+// The same for a file by its name.
+bool HashFile(const std::wstring& path, uint64_t n, Sha256* a, Sha256* b, const std::atomic<bool>& cancel) {
+    // (a resumed .partial is already open for writing by the download itself: its writer is allowed)
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                           FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = HashHandle(h, n, a, b, cancel);
+    CloseHandle(h);
+    return ok;
+}
+
+// A file of the download folder that is a link, a junction, a folder or a second name of another file is not the
+// setup's: its name is removed (never what it names), and the part is fetched again. False: it could not be removed.
+bool DropForeignName(const std::wstring& p) {
+    PathFacts f = LookAtPath(p);
+    if (!f.exists || (!f.reparse && !f.dir && f.links <= 1)) return true;
+    Log("download: %s is a %s: its name is removed, the part is fetched again", Narrow(p).c_str(),
+        f.reparse ? "link or junction" : f.dir ? "folder" : "second name of another file (a hard link)");
+    if (f.dir) return RemoveDirectoryW(p.c_str()) != 0;  // (an empty folder, or a junction itself; a full one stays and fails)
+    // (its attributes are left alone: they belong to what it names)
+    return DeleteFileW(p.c_str()) != 0;  // (a link's own name; a hard link's one name of several)
+}
+
+std::string PercentDecode(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size() && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
+            o += (char)strtol(s.substr(i + 1, 2).c_str(), nullptr, 16);
+            i += 2;
+        } else {
+            o += s[i];
+        }
+    }
+    return o;
+}
+
+// A list FILE's bare part url, as a file name beside the list: decoded first, then one plain name only (no ':' of a
+// drive, a stream or another scheme, no separator, no "." or "..", no control character, no device name).
+bool BareFileName(const std::string& url, std::string& name) {
+    name = PercentDecode(url);
+    if (name.empty() || name == "." || name == ".." || HasControl(name)) return false;
+    if (name.find_first_of(":/\\") != std::string::npos) return false;
+    return !IsDeviceName(name);
+}
+
+}  // namespace
+
+// ---- The list ----------------------------------------------------------------------------------------------------
+
+PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<bool>* cancel) {
+    PackList L;
+    L.source = IsUrl(src) ? src : FullPath(src);
+    std::string body, err;
+    static const std::atomic<bool> never{false};
+    const std::atomic<bool>& stop = cancel ? *cancel : never;
+    if (IsUrl(src)) {
+        double wait = RetryWait();
+        http.SetCancel(cancel);
+        for (int tries = 0;; ++tries) {
+            if (stop) { L.error = "the list was not read: cancelled"; L.cancelled = true; return L; }
+            body.clear();
+            bool too_big = false;
+            HttpResult r = http.Get(src, 0, [](const HttpResult& h) { return h.status == 200; },
+                                    [&](const uint8_t* d, size_t n) {
+                                        if (body.size() + n > kListMax) { too_big = true; return false; }
+                                        body.append((const char*)d, n);
+                                        return true;
+                                    });
+            if (r.refused) { L.error = "the list " + Narrow(src) + " was not asked for: " + r.error; return L; }
+            if (stop) { L.error = "the list was not read: cancelled"; L.cancelled = true; return L; }
+            if (too_big) { L.error = "the list " + Narrow(src) + " is larger than 16 MB"; return L; }
+            bool retry = r.broken || r.status >= 500 || r.status == 429;
+            if (!retry && r.status != 200) {
+                L.error = "the list " + Narrow(src) + ": " + (r.error.empty() ? "the server answered " + std::to_string(r.status) : r.error);
+                return L;
+            }
+            if (!retry) break;
+            if (tries >= kRetries) {
+                L.error = "the list " + Narrow(src) + " could not be read (" + (r.error.empty() ? "the server answered " + std::to_string(r.status) : r.error) +
+                          "; " + std::to_string(tries + 1) + " attempts)";
+                return L;
+            }
+            Log("list: %s; again in %.1f s", r.error.empty() ? ("answer " + std::to_string(r.status)).c_str() : r.error.c_str(), wait);
+            if (!WaitOrCancel(wait, stop)) { L.error = "the list was not read: cancelled"; L.cancelled = true; return L; }
+            wait *= 2;
+        }
+    } else if (!ReadSmallFile(L.source, body, kListMax)) {
+        L.error = "the list " + Narrow(L.source) + " cannot be read";
+        return L;
+    }
+    Json j;
+    if (!ParseJson(body, j, err) || j.type != Json::Object) { L.error = "the list is not JSON (" + err + ")"; return L; }
+    // (what the list says goes into a page and the log only as printable ASCII, cut short)
+    auto bad = [&](const std::string& what) { L.error = "the list " + Narrow(src) + ": " + Printable(what, 160); L.packs.clear(); return L; };
+    if (j.Str("format") != "fapack-list 1") return bad("its format is not \"fapack-list 1\"");
+    L.made = j.Str("made");
+    L.commit = j.Str("commit");
+    const Json* packs = j.Find("packs");
+    if (!packs || packs->type != Json::Array) return bad("it holds no packs");
+    std::set<std::string> seen, part_names;
+    for (auto& p : packs->arr) {
+        ListPack lp;
+        lp.name = p.Str("name");
+        if (!PackName(lp.name) || HasControl(lp.name)) return bad("a pack's name is not one a record can carry (" + lp.name + ")");
+        if (!seen.insert(lp.name).second) return bad("two packs are named " + lp.name);
+        lp.kind = p.Str("kind");
+        if (lp.kind != "maps" && lp.kind != "units" && lp.kind != "units-faf" && lp.kind != "units-mods") return bad(lp.name + ": an unknown kind");
+        int64_t b = p.Int("bytes", -1), ib = p.Int("installed_bytes", -1), fc = p.Int("file_count", -1);
+        if (b < 0 || ib < 0 || fc < 0) return bad(lp.name + ": bytes, installed_bytes or file_count is not a whole number");
+        lp.bytes = (uint64_t)b;
+        lp.installed_bytes = (uint64_t)ib;
+        lp.file_count = (uint64_t)fc;
+        lp.sha256 = p.Str("sha256");
+        if (!Sha256Text(lp.sha256)) return bad(lp.name + ": its sha256 is not 64 hex digits");
+        lp.title = CleanTitle(p.Str("title", lp.name), lp.name);
+        lp.pack_made = p.Str("pack_made");
+        lp.pack_commit = p.Str("pack_commit");
+        if (const Json* o = p.Find("optional"); o && o->type == Json::Bool) lp.optional = o->b;
+        if (const Json* r = p.Find("requires")) {
+            if (r->type != Json::Array) return bad(lp.name + ": needs is not a list of names");
+            for (auto& x : r->arr) {
+                if (x.type != Json::String) return bad(lp.name + ": needs is not a list of names");
+                lp.needs.push_back(x.str);
+            }
+        }
+        const Json* parts = p.Find("parts");
+        if (!parts || parts->type != Json::Array || parts->arr.empty()) return bad(lp.name + ": no parts");
+        uint64_t total = 0;
+        std::string first_file;
+        if (parts->arr.size() > 999) return bad(lp.name + ": more than 999 parts");
+        for (size_t i = 0; i < parts->arr.size(); ++i) {
+            const Json& q = parts->arr[i];
+            ListPart lq;
+            lq.name = q.Str("name");
+            // The part's name becomes a file of the download folder: <file>.fapack.NNN, numbered from 001 in order, one
+            // <file> for the pack, no name twice in the list (case ignored).
+            std::string file;
+            int num = 0;
+            if (!PartFileName(lq.name, file, num) || num != (int)i + 1 || (i > 0 && file != first_file))
+                return bad(lp.name + ": part " + std::to_string(i + 1) + " is not named <file>.fapack." + PartName("", i + 1).substr(8));
+            if (i == 0) first_file = file;
+            if (!part_names.insert(FoldKey(lq.name)).second) return bad("the part name " + lq.name + " is there twice");
+            int64_t qb = q.Int("bytes", -1);
+            if (qb <= 0 || qb > 2147483647ll) return bad(lq.name + ": bytes is not a size from 1 to 2147483647");
+            lq.bytes = (uint64_t)qb;
+            lq.sha256 = q.Str("sha256");
+            if (!Sha256Text(lq.sha256)) return bad(lq.name + ": its sha256 is not 64 hex digits");
+            lq.url = q.Str("url");
+            if (lq.url.empty() || HasControl(lq.url)) return bad(lq.name + ": no url (or one with a control character)");
+            if (!IsUrl(L.source) && !IsUrl(Widen(lq.url))) {
+                std::string nm;
+                if (!BareFileName(lq.url, nm)) return bad(lq.name + ": its url is not a plain file name beside the list");
+            }
+            total += lq.bytes;
+            lp.parts.push_back(std::move(lq));
+        }
+        if (total != lp.bytes) return bad(lp.name + ": its parts hold " + std::to_string(total) + " bytes, the pack " + std::to_string(lp.bytes));
+        L.packs.push_back(std::move(lp));
+    }
+    for (auto& lp : L.packs)
+        for (auto& r : lp.needs)
+            if (!seen.count(r)) return bad(lp.name + " needs " + r + ", which the list does not hold");
+    L.ok = true;
+    Log("list %s: %zu pack(s) (made %s, commit %s)", Narrow(L.source).c_str(), L.packs.size(), L.made.c_str(), L.commit.c_str());
+    return L;
+}
+
+std::wstring PartSource(const std::wstring& list_source, const std::string& url) {
+    std::wstring u = Widen(url);
+    if (IsUrl(u)) return u;
+    if (IsUrl(list_source)) return ResolveUrl(list_source, u);
+    std::string name;
+    if (!BareFileName(url, name)) return {};  // (not a plain file name beside the list)
+    return Join(Parent(FullPath(list_source)), Widen(name));
+}
+
+// ---- Choices -----------------------------------------------------------------------------------------------------
+
+void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir, const std::wstring& target) {
+    const std::wstring work = Join(target, L"packs\\download");
+    for (auto& c : choices) {
+        std::string text, err;
+        Json rec;
+        bool have_rec = !target.empty() && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
+        std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
+        if (c.listed) c.state = rec_sha == c.lp.sha256 ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
+        else c.state = have_rec ? Choice::Update : Choice::New;
+        c.installed_bytes = c.listed ? c.lp.installed_bytes : c.disk.bytes;
+        c.download_bytes = 0;
+        c.beside_parts.assign(c.listed ? c.lp.parts.size() : 0, std::wstring());
+        if (!c.listed || c.beside_matches) continue;
+        for (size_t k = 0; k < c.lp.parts.size(); ++k) {
+            const ListPart& q = c.lp.parts[k];
+            std::wstring b = Join(setup_dir, Widen(q.name));
+            if (FileSize(b) == q.bytes) { c.beside_parts[k] = b; continue; }
+            std::wstring f = Join(work, Widen(q.name));
+            if (FileSize(f) == q.bytes) continue;
+            uint64_t have = FileSize(f + L".partial");
+            c.download_bytes += have != UINT64_MAX && have <= q.bytes ? q.bytes - have : q.bytes;
+        }
+    }
+}
+
+std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target) {
+    std::vector<Choice> out;
+    for (auto& p : beside) {
+        Choice c;
+        c.beside = true;
+        c.disk = p;
+        c.name = p.ok ? p.name : p.file;
+        c.kind = p.kind;
+        c.title = Widen(c.name);
+        out.push_back(std::move(c));
+    }
+    if (list && list->ok) {
+        std::atomic<bool> never{false};
+        for (auto& lp : list->packs) {
+            Choice* same = nullptr;
+            for (auto& c : out) if (c.beside && c.disk.ok && c.disk.name == lp.name) same = &c;
+            if (!same) {
+                out.emplace_back();
+                same = &out.back();
+                same->name = lp.name;
+                same->kind = lp.kind;
+            } else if (same->disk.file_size == lp.bytes) {
+                // The pack beside the setup is the listed one only if it is the same file: its sha256 decides.
+                Sha256 h;
+                same->beside_matches = HashFile(same->disk.path, lp.bytes, &h, nullptr, never) && h.Hex() == lp.sha256;
+                Log("pack %s beside the setup %s the listed one", lp.name.c_str(), same->beside_matches ? "is" : "is NOT");
+            } else {
+                Log("pack %s beside the setup is not the listed one (another size): the listed one is downloaded", lp.name.c_str());
+            }
+            same->listed = true;
+            same->lp = lp;
+            same->list_source = list->source;
+            same->title = Widen(lp.title.empty() ? lp.name : lp.title);
+            same->optional = lp.optional;
+            same->needs = lp.needs;
+        }
+    }
+    RefreshChoices(out, setup_dir, target);
+    return out;
+}
+
+Selection Select(const std::vector<Choice>& choices, const std::string& want_in, const PackList* list) {
+    Selection s;
+    std::string want = LowerA(want_in);
+    std::vector<size_t> asked;
+    auto usable = [](const Choice& c) { return c.listed || (c.beside && c.disk.ok); };
+    if (want == "all") {
+        // "all" is every pack of the list that is not optional. A pack beside the setup that the list does not name
+        // (or with no list at all) is installed only when it is named: a file lying in a Downloads folder is not
+        // chosen for the player.
+        for (size_t i = 0; i < choices.size(); ++i) {
+            if (choices[i].listed && !choices[i].optional) asked.push_back(i);
+            else if (choices[i].beside && choices[i].disk.ok && !choices[i].listed)
+                s.lines.push_back(choices[i].name + ": beside the setup but not in the list: not chosen (name it with /packs= to install it)");
+        }
+    } else if (want != "none") {
+        size_t p = 0;
+        while (p <= want_in.size()) {
+            size_t e = want_in.find(',', p);
+            if (e == std::string::npos) e = want_in.size();
+            std::string n = want_in.substr(p, e - p);
+            while (!n.empty() && n.front() == ' ') n.erase(n.begin());
+            while (!n.empty() && n.back() == ' ') n.pop_back();
+            p = e + 1;
+            if (n.empty()) continue;
+            size_t hit = SIZE_MAX;
+            for (size_t i = 0; i < choices.size(); ++i) {
+                const Choice& c = choices[i];
+                std::string ln = LowerA(n);
+                if (LowerA(c.name) == ln || (c.beside && (LowerA(c.disk.file) == ln || LowerA(c.disk.file) == ln + ".fapack"))) hit = i;
+            }
+            if (hit == SIZE_MAX) {
+                if (list && !list->ok) { s.error = "the pack " + n + " is not beside the setup, and the list of art packs could not be read (" + list->error + ")"; s.code = kExitListUnreachable; }
+                else { s.error = "the pack " + n + " is neither beside the setup nor in the list"; s.code = kExitPackRefused; }
+                return s;
+            }
+            if (!usable(choices[hit])) { s.error = "the pack " + n + " is refused: " + choices[hit].disk.problem; s.code = kExitPackRefused; return s; }
+            asked.push_back(hit);
+        }
+    }
+    // Each pack's needs before it (in the list's names), a ring refused.
+    std::vector<size_t> order;
+    std::function<bool(size_t, std::vector<size_t>&)> add = [&](size_t i, std::vector<size_t>& chain) -> bool {
+        if (std::find(order.begin(), order.end(), i) != order.end()) return true;
+        if (std::find(chain.begin(), chain.end(), i) != chain.end()) { s.error = "the packs require each other in a ring (" + choices[i].name + ")"; s.code = kExitPackRefused; return false; }
+        chain.push_back(i);
+        for (auto& r : choices[i].needs) {
+            size_t ri = SIZE_MAX;
+            for (size_t k = 0; k < choices.size(); ++k) if (choices[k].listed && choices[k].name == r) ri = k;
+            if (ri == SIZE_MAX) { s.error = choices[i].name + " needs " + r + ", which the list does not hold"; s.code = kExitPackRefused; return false; }
+            if (std::find(asked.begin(), asked.end(), ri) == asked.end()) s.lines.push_back(r + ": chosen, as " + choices[i].name + " needs it");
+            if (!add(ri, chain)) return false;
+        }
+        chain.pop_back();
+        order.push_back(i);
+        return true;
+    };
+    for (size_t i : asked) {
+        std::vector<size_t> chain;
+        if (!add(i, chain)) return s;
+    }
+    for (size_t i : order) {
+        if (choices[i].state == Choice::Installed) { s.lines.push_back(choices[i].name + ": up to date (its record has the list's sha256): not fetched again"); continue; }
+        s.order.push_back(i);
+    }
+    return s;
+}
+
+// ---- Downloading one pack ----------------------------------------------------------------------------------------
+
+namespace {
+
+struct Fetched {
+    bool ok = false, cancelled = false;
+    int code = kExitOk;
+    std::string error;
+    std::vector<std::wstring> paths;  // the parts in order
+    std::vector<bool> in_work;        // downloaded into the work folder (removable once installed)
+};
+
+// One part into <partial>: resumed, retried; `part` and `whole` take every byte (what is on disk first). Returns an
+// empty string when the partial holds the part's size, else the error; `cancelled` on a Cancel.
+std::string FetchBytes(Http& http, const std::wstring& src, const std::wstring& partial, const ListPart& q, Sha256& part, Sha256& whole,
+                       const Sha256& whole_start, Progress& prog, uint64_t cancel_after, bool& cancelled) {
+    // A .partial that is a link or a second name of another file is never written through: its name goes first.
+    if (!DropForeignName(partial)) return "cannot remove " + Narrow(partial) + ", which is not a file of the setup's (a link or a folder)";
+    HANDLE f = CreateFileW(partial.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return "cannot write " + Narrow(partial) + " (error " + std::to_string(GetLastError()) + ")";
+    {
+        // (and the file opened is checked itself: one made in the moment between is refused too)
+        BY_HANDLE_FILE_INFORMATION bi{};
+        if (!GetFileInformationByHandle(f, &bi) || (bi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || bi.nNumberOfLinks > 1) {
+            CloseHandle(f);
+            return Narrow(partial) + " is a link or a second name of another file: not written";
+        }
+    }
+    auto truncate = [&] {
+        LARGE_INTEGER z{};
+        SetFilePointerEx(f, z, nullptr, FILE_BEGIN);
+        SetEndOfFile(f);
+        part = Sha256();
+        whole = whole_start;
+    };
+    LARGE_INTEGER sz{};
+    GetFileSizeEx(f, &sz);
+    uint64_t have = (uint64_t)sz.QuadPart;
+    part = Sha256();
+    whole = whole_start;
+    if (have > q.bytes) { truncate(); have = 0; }
+    if (have > 0) {
+        // What an earlier run left: hashed first, then the rest is asked for.
+        prog.dl_state = 2;
+        if (!HashFile(partial, have, &part, &whole, prog.cancel)) { CloseHandle(f); cancelled = prog.cancel; return cancelled ? "" : "cannot read " + Narrow(partial); }
+        Log("part %s: %llu of %llu bytes already here: resumed", q.name.c_str(), (unsigned long long)have, (unsigned long long)q.bytes);
+    }
+    LARGE_INTEGER end{};
+    SetFilePointerEx(f, end, nullptr, FILE_END);
+    prog.dl_state = 1;
+    double wait = RetryWait();
+    int tries = 0, restarts = 0;
+    std::string fatal;
+    bool write_failed = false;
+    // `full`: the part's size is here. The body is not read further (a server that sends more, or never stops, cannot
+    // hold the run), and that end is not a Cancel.
+    bool full = false, extra = false;
+    auto put = [&](const uint8_t* d, size_t n_in) {
+        size_t n = (size_t)std::min<uint64_t>(n_in, q.bytes - have);
+        DWORD w = 0;
+        if (n && (!WriteFile(f, d, (DWORD)n, &w, nullptr) || w != n)) { write_failed = true; return false; }
+        part.Update(d, n);
+        whole.Update(d, n);
+        have += n;
+        uint64_t now = prog.dl_done.fetch_add(n) + n;
+        prog.dl_pack_done += n;
+        if (cancel_after && now >= cancel_after) prog.cancel = true;
+        if (have >= q.bytes) {
+            full = true;
+            extra = extra || n_in > n;
+            return false;
+        }
+        return !prog.cancel.load();
+    };
+    while (have < q.bytes) {
+        if (prog.cancel) { cancelled = true; break; }
+        bool restart = false, broken = false;
+        const uint64_t have_before = have;
+        if (!IsUrl(src)) {
+            // A list read from disk: its parts are files beside it.
+            HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (in == INVALID_HANDLE_VALUE) { fatal = "cannot read " + Narrow(src); break; }
+            LARGE_INTEGER at{};
+            at.QuadPart = (LONGLONG)have;
+            SetFilePointerEx(in, at, nullptr, FILE_BEGIN);
+            std::vector<uint8_t> buf(4u << 20);
+            while (have < q.bytes) {
+                DWORD got = 0;
+                if (!ReadFile(in, buf.data(), (DWORD)std::min<uint64_t>(buf.size(), q.bytes - have), &got, nullptr) || got == 0) break;
+                if (!put(buf.data(), got)) break;
+            }
+            CloseHandle(in);
+            if (full) break;
+            if (prog.cancel) { cancelled = true; break; }
+            if (write_failed) { fatal = "cannot write " + Narrow(partial); break; }
+            if (have < q.bytes) fatal = Narrow(src) + " holds fewer bytes than the list says";
+            break;
+        }
+        HttpResult r = http.Get(src, have, [&](const HttpResult& h) {
+            if (h.status == 416) {
+                // Past the server's end. (Only asked with fewer bytes than the part here: a whole part is never asked
+                // again, so a 416 always means the server's file is not the list's size, or the partial is wrong.)
+                restart = true;
+                return false;
+            }
+            if (h.status >= 500 || h.status == 429) { broken = true; return false; }
+            if (h.status == 200) {
+                if (have > 0) {
+                    Log("part %s: the server sent the whole part (no Range): from zero", q.name.c_str());
+                    truncate();
+                    have = 0;
+                }
+                return true;
+            }
+            if (h.status == 206) {
+                unsigned long long a = 0, b = 0;
+                if (sscanf(h.content_range.c_str(), "bytes %llu-%llu", &a, &b) != 2 || a != have) {
+                    fatal = q.name + ": the server sent the range \"" + Printable(h.content_range, 80) + "\", asked bytes=" + std::to_string(have) + "-";
+                    return false;
+                }
+                return true;
+            }
+            fatal = q.name + ": the server answered " + std::to_string(h.status);
+            return false;
+        }, put);
+        if (r.refused) { fatal = q.name + ": " + r.error; break; }
+        if (full) {
+            if (extra) Log("part %s: the server sent more than the part's %llu bytes: the rest was not read", q.name.c_str(), (unsigned long long)q.bytes);
+            break;
+        }
+        if (r.cancelled || prog.cancel) { cancelled = true; break; }
+        if (write_failed) { fatal = "cannot write " + Narrow(partial) + " (the drive full?)"; break; }
+        if (!fatal.empty()) break;
+        if (restart) {
+            if (++restarts > 2) { fatal = q.name + ": the server's size is not the list's"; break; }
+            Log("part %s: the server answered 416 to bytes=%llu-: from zero", q.name.c_str(), (unsigned long long)have);
+            truncate();
+            have = 0;
+            continue;
+        }
+        if (have >= q.bytes) break;
+        // An attempt that brought a megabyte or more was a working line: the count of attempts starts again.
+        if (have >= have_before + (1u << 20)) {
+            tries = 0;
+            wait = RetryWait();
+        }
+        // No answer, a 5xx, or the line broke in the body: again, from where the partial ends, after a growing wait.
+        if (++tries > kRetries) {
+            fatal = q.name + ": " + (r.error.empty() ? "the server answered " + std::to_string(r.status) : r.error) + "; gave up after " +
+                    std::to_string(tries) + " attempts";
+            break;
+        }
+        Log("part %s: %s at %llu of %llu bytes; again in %.1f s (attempt %d of %d), resuming", q.name.c_str(),
+            !r.error.empty() ? r.error.c_str()
+            : (r.status == 200 || r.status == 206) ? ("the body (answer " + std::to_string(r.status) + ") ended early").c_str()
+                                                   : ("answer " + std::to_string(r.status)).c_str(),
+            (unsigned long long)have,
+            (unsigned long long)q.bytes, wait, tries + 1, kRetries + 1);
+        if (!WaitOrCancel(wait, prog.cancel)) { cancelled = true; break; }
+        wait *= 2;
+        (void)broken;
+    }
+    CloseHandle(f);
+    return fatal;
+}
+
+Fetched FetchPack(Http& http, const Choice& c, const std::wstring& work, Progress& prog, uint64_t cancel_after) {
+    Fetched out;
+    Sha256 whole;
+    for (size_t k = 0; k < c.lp.parts.size(); ++k) {
+        const ListPart& q = c.lp.parts[k];
+        const std::wstring final = Join(work, Widen(q.name)), partial = final + L".partial";
+        // A copy already on disk (beside the setup, or finished by an earlier run): used if its sha256 is right.
+        bool found = false;
+        // (a part of the download folder that is a link or a second name of another file is not the setup's)
+        if (!DropForeignName(final)) { out.code = kExitPartFailed; out.error = "cannot remove " + Narrow(final) + ", which is not a file of the setup's"; return out; }
+        for (const std::wstring& cand : {k < c.beside_parts.size() ? c.beside_parts[k] : std::wstring(), final}) {
+            if (cand.empty() || FileSize(cand) != q.bytes) continue;
+            prog.dl_state = 2;
+            Sha256 h, w = whole;
+            if (!HashFile(cand, q.bytes, &h, &w, prog.cancel)) { if (prog.cancel) { out.cancelled = true; out.code = kExitCancelled; return out; } continue; }
+            if (h.Hex() == q.sha256) {
+                whole = w;
+                out.paths.push_back(cand);
+                out.in_work.push_back(cand == final);
+                Log("part %s: already on disk and right (%s)", q.name.c_str(), Narrow(cand).c_str());
+                found = true;
+                break;
+            }
+            Log("part %s: the copy at %s is wrong%s", q.name.c_str(), Narrow(cand).c_str(), cand == final ? ": fetched again" : ": not used");
+            if (cand == final) DeleteFileW(final.c_str());
+        }
+        if (found) continue;
+        std::wstring src = PartSource(c.list_source, q.url);
+        if (src.empty()) { out.code = kExitPartFailed; out.error = q.name + ": its address is neither http(s) nor a file beside the list"; return out; }
+        const Sha256 whole_start = whole;
+        int wrong = 0;
+        for (;;) {
+            Sha256 part;
+            bool cancelled = false;
+            std::string e = FetchBytes(http, src, partial, q, part, whole, whole_start, prog, cancel_after, cancelled);
+            if (cancelled) { out.cancelled = true; out.code = kExitCancelled; return out; }
+            if (!e.empty()) { out.code = kExitPartFailed; out.error = e; return out; }
+            if (part.Hex() == q.sha256 && FileSize(partial) == q.bytes) {
+                if (!MoveFileExW(partial.c_str(), final.c_str(), MOVEFILE_REPLACE_EXISTING)) { out.code = kExitPartFailed; out.error = "cannot rename " + Narrow(partial); return out; }
+                out.paths.push_back(final);
+                out.in_work.push_back(true);
+                Log("part %s: downloaded and right", q.name.c_str());
+                break;
+            }
+            if (++wrong >= 2) {
+                DeleteFileW(partial.c_str());
+                out.code = kExitPartFailed;
+                out.error = "the part " + q.name + " was wrong twice (its sha256 is not the list's): not installed; its download removed";
+                return out;
+            }
+            Log("part %s: its sha256 is not the list's: fetched again from zero (once)", q.name.c_str());
+            DeleteFileW(partial.c_str());
+            whole = whole_start;
+        }
+    }
+    if (whole.Hex() != c.lp.sha256) {
+        out.code = kExitPartFailed;
+        out.error = c.name + ": every part is right but the whole is not the list's sha256 (the list is wrong)";
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+
+}  // namespace
+
+// ---- The run -----------------------------------------------------------------------------------------------------
+
+InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std::vector<Choice>& choices, const std::vector<size_t>& order,
+                               bool keep_parts, Progress& prog) {
+    InstallResult res;
+    const double t0 = Now();
+    auto fail = [&](int code, const std::string& msg) {
+        res.code = code;
+        res.error = msg;
+        res.seconds = Now() - t0;
+        res.cancelled = code == kExitCancelled;
+        Log("install FAILED (exit %d): %s", code, msg.c_str());
+        prog.phase = 5;
+        return res;
+    };
+    const std::wstring target = FullPath(opt.target);
+    const std::wstring work = Join(target, L"packs\\download");
+    // Nothing is downloaded for an install that would be refused anyway.
+    FafCheck faf = CheckFaf(opt.faf);
+    if (!faf.AllOk()) return fail(kExitChecksFailed, faf.problem);
+    if (std::string why = CheckTarget(target, faf); !why.empty()) return fail(kExitTargetRefused, why);
+    // The folder's lock, from here to the end of the run (the install inside it takes none of its own); what an
+    // interrupted earlier run left is put right before anything else (the space check included).
+    FolderLock lock;
+    if (!lock.Take(target)) return fail(kExitBusy, BusyText());
+    opt.lock = &lock;
+    {
+        std::string note;
+        int code = PrepareFolder(target, faf, note);
+        if (code != kExitOk) return fail(code, note);
+        res.recovery = note;
+    }
+
+    // The packs in order; a download for each listed one that is not on disk.
+    std::vector<Choice> cs;
+    for (size_t i : order) cs.push_back(choices[i]);
+    RefreshChoices(cs, Parent(ExePath()), target);
+    uint64_t fetch = 0, installed = pay.present ? pay.bytes : 0;
+    bool any_download = false;
+    // (the sizes come from the list: summed so that no sum wraps past 2^64 into a small number)
+    for (auto& c : cs) {
+        installed = SatAdd(installed, c.installed_bytes);
+        if (c.listed && !c.beside_matches) { fetch = SatAdd(fetch, c.download_bytes); any_download = true; }
+    }
+    uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
+    if (free < SatAdd(SatAdd(fetch, installed), 16u << 20))
+        return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(fetch + installed) + " (" +
+                                      HumanBytes(fetch) + " of parts still to download, " + HumanBytes(installed) + " installed).");
+    Log("run: %zu pack(s), %s to download, %s installed, %s free", cs.size(), HumanBytes(fetch).c_str(), HumanBytes(installed).c_str(), HumanBytes(free).c_str());
+
+    std::vector<PackInfo> packs;
+    // What each pack's files must be when the install reads them: checked again through the very handles the install
+    // then reads (opened without write or delete sharing, so that nothing can change them in between).
+    struct Hold {
+        std::vector<std::wstring> paths;
+        std::vector<uint64_t> sizes;
+        std::vector<std::string> part_sha;  // per file (empty: not listed)
+        std::string whole_sha;              // across the files (empty: not listed)
+        std::vector<bool> ours;             // a part of the download folder (refused when it is a second name of a file)
+    };
+    std::vector<Hold> holds;
+    std::vector<std::wstring> ours;  // parts in the work folder: removed once installed
+    prog.dl_total = fetch;
+    prog.dl_done = 0;
+    if (any_download) {
+        std::function<bool(const std::wstring&)> ensure = [&](const std::wstring& d) -> bool {
+            if (IsDir(d)) return true;
+            std::wstring p = Parent(d);
+            if (p.empty() || p == d || !ensure(p)) return false;
+            return CreateDirectoryW(d.c_str(), nullptr) || IsDir(d);
+        };
+        // packs and packs\download must be real folders of the install folder: a link or junction on the way would put
+        // the downloads (and their removal) somewhere else. Checked before anything is made, and after.
+        if (!ReallyInside(work, target))
+            return fail(kExitFailed, "The folder " + Narrow(work) + " leads outside " + Narrow(target) + " (a link or junction on its way): nothing is downloaded there.");
+        // (the marker tells a later run that this folder is the setup's own downloads, not something of the player's)
+        if (!ensure(work) || !ReallyInside(work, target) || !WriteSmallFile(Join(work, L"FA Remastered setup work folder.marker"), "FA Remastered setup: the folder of its downloads\n"))
+            return fail(kExitFailed, "The folder " + Narrow(work) + " cannot be made (error " + std::to_string(GetLastError()) + ").");
+        if (!lock.TakeFile(target)) return fail(kExitBusy, BusyText());
+    }
+    Http http;
+    http.SetCancel(&prog.cancel);
+    const double td = Now();
+    for (size_t k = 0; k < cs.size(); ++k) {
+        const Choice& c = cs[k];
+        if (!c.listed || c.beside_matches) {
+            PackInfo p = c.disk;
+            if (c.beside_matches) {
+                p.pack_sha256 = c.lp.sha256;
+                p.list_name = c.lp.name;
+                p.list_kind = c.lp.kind;
+                Log("pack %s: the file beside the setup is the listed one: no download", c.name.c_str());
+            }
+            packs.push_back(p);
+            Hold hd;
+            hd.paths = {p.path};
+            hd.sizes = {c.beside_matches ? c.lp.bytes : p.file_size};
+            hd.part_sha = {""};
+            hd.whole_sha = c.beside_matches ? c.lp.sha256 : "";
+            hd.ours = {false};
+            holds.push_back(std::move(hd));
+            continue;
+        }
+        prog.dl_index = (int)k;
+        prog.dl_pack_done = 0;
+        prog.dl_pack_total = c.download_bytes;
+        prog.SetItem(c.lp.parts.front().name);
+        Log("pack %s: %zu part(s), %s, %s to download", c.name.c_str(), c.lp.parts.size(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.download_bytes).c_str());
+        const double tp = Now();
+        Fetched f = FetchPack(http, c, work, prog, opt.test_cancel_after);
+        if (!f.ok) {
+            for (size_t m = k; m < cs.size(); ++m) if (cs[m].listed && !cs[m].beside_matches) res.missing.push_back(cs[m].name);
+            res.downloaded = prog.dl_done;
+            res.download_seconds = Now() - td;
+            res.parts_kept_in = work;
+            std::string kept = " The parts fetched so far are kept in " + Narrow(work) + " and the next run goes on from there; nothing was installed or changed.";
+            if (f.cancelled) return fail(kExitCancelled, "The install was cancelled during a download." + kept);
+            return fail(f.code, "A download failed: " + f.error + "." + kept);
+        }
+        double dt = Now() - tp;
+        Log("pack %s: parts ready in %.1f s", c.name.c_str(), dt);
+        res.fetched.push_back(c.name);
+        PackInfo p;
+        p.parts = f.paths;
+        p.path = f.paths.front();
+        p.file = c.name + " (downloaded)";
+        p.name = c.name;
+        p.kind = c.kind;
+        p.list_name = c.lp.name;
+        p.list_kind = c.lp.kind;
+        p.pack_sha256 = c.lp.sha256;
+        p.ok = true;
+        packs.push_back(p);
+        Hold hd;
+        hd.paths = f.paths;
+        for (auto& q : c.lp.parts) { hd.sizes.push_back(q.bytes); hd.part_sha.push_back(q.sha256); }
+        hd.whole_sha = c.lp.sha256;
+        hd.ours = f.in_work;
+        holds.push_back(std::move(hd));
+        for (size_t m = 0; m < f.paths.size(); ++m) if (f.in_work[m]) ours.push_back(f.paths[m]);
+    }
+    prog.dl_index = -1;
+    uint64_t downloaded = prog.dl_done;
+    double dl_seconds = Now() - td;
+    if (any_download)
+        Log("downloads: %s in %.1f s = %.1f MB/s", HumanBytes(downloaded).c_str(), dl_seconds, dl_seconds > 0 ? downloaded / 1e6 / dl_seconds : 0.0);
+
+    // Every pack's files held open (read sharing only) and checked once more through those handles; the install reads
+    // the same handles. A file swapped or changed after its first check is caught here, and none can be after it.
+    TestPause("checked");
+    std::vector<HANDLE> held_all;
+    auto release = [&] {
+        for (HANDLE h : held_all) CloseHandle(h);
+        held_all.clear();
+    };
+    const double th = Now();
+    uint64_t held_bytes = 0;
+    for (size_t pi = 0; pi < packs.size(); ++pi) {
+        const Hold& hd = holds[pi];
+        Sha256 whole;
+        bool listed = !hd.whole_sha.empty();
+        for (size_t j = 0; j < hd.paths.size(); ++j) {
+            const std::wstring& path = hd.paths[j];
+            // (a downloaded pack's part: 12, as a failed download; a pack file beside the setup: 5, as a refused pack)
+            const int code = hd.part_sha[j].empty() ? kExitPackRefused : kExitPartFailed;
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (h == INVALID_HANDLE_VALUE) {
+                DWORD e = GetLastError();
+                release();
+                return fail(code, "The pack " + packs[pi].name + ": " + Narrow(path) + " cannot be held for the install (in use? error " + std::to_string(e) + ").");
+            }
+            held_all.push_back(h);
+            BY_HANDLE_FILE_INFORMATION bi{};
+            LARGE_INTEGER sz{};
+            bool facts = GetFileInformationByHandle(h, &bi) && GetFileSizeEx(h, &sz);
+            std::string why;
+            if (!facts) why = "cannot be read";
+            else if ((uint64_t)sz.QuadPart != hd.sizes[j]) why = "holds " + std::to_string(sz.QuadPart) + " bytes, not " + std::to_string(hd.sizes[j]);
+            else if (hd.ours[j] && bi.nNumberOfLinks > 1) why = "is a second name of another file (a hard link)";
+            Sha256 part;
+            // (a pack beside the setup that no list names has no sha256 to meet: its files' own sha256 are checked as
+            // the install reads them through this handle)
+            if (why.empty() && (listed || !hd.part_sha[j].empty())) {
+                prog.dl_state = 2;
+                if (!HashHandle(h, hd.sizes[j], hd.part_sha[j].empty() ? nullptr : &part, listed ? &whole : nullptr, prog.cancel)) {
+                    release();
+                    if (prog.cancel) return fail(kExitCancelled, "The install was cancelled; the downloaded parts are kept in " + Narrow(work) + ".");
+                    return fail(code, "The pack " + packs[pi].name + ": " + Narrow(path) + " cannot be read.");
+                }
+                held_bytes += hd.sizes[j];
+                if (!hd.part_sha[j].empty() && part.Hex() != hd.part_sha[j]) why = "is not the part the list names (its sha256 changed after it was checked)";
+            }
+            if (!why.empty()) {
+                release();
+                if (hd.ours[j]) DeleteFileW(path.c_str());  // (a wrong part of the setup's own: fetched again next time)
+                return fail(code, "The pack " + packs[pi].name + ": " + Narrow(path) + " " + why + "; nothing was installed.");
+            }
+            packs[pi].held.push_back(h);
+            packs[pi].held_sizes.push_back(hd.sizes[j]);
+        }
+        if (listed && whole.Hex() != hd.whole_sha) {
+            release();
+            return fail(hd.part_sha[0].empty() ? kExitPackRefused : kExitPartFailed,
+                        "The pack " + packs[pi].name + " is not the one the list names (its sha256 changed after it was checked); nothing was installed.");
+        }
+    }
+    prog.dl_state = 3;
+    if (!packs.empty()) Log("packs held for the install: %s checked again in %.1f s", HumanBytes(held_bytes).c_str(), Now() - th);
+    TestPause("locked");
+
+    std::vector<std::string> fetched = res.fetched;
+    opt.packs = packs;
+    InstallResult ir = RunInstall(pay, opt, prog);
+    release();  // (the install's own readers are gone: the parts may go now)
+    ir.fetched = fetched;
+    ir.downloaded = downloaded;
+    ir.download_seconds = dl_seconds;
+    if (ir.code == kExitOk) {
+        if (!keep_parts) {
+            for (auto& p : ours) DeleteFileW(p.c_str());
+            // (the folder goes only when nothing but its marker is left in it)
+            bool only_marker = true;
+            WIN32_FIND_DATAW fd;
+            HANDLE h = FindFirstFileExW(Join(work, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+            if (h != INVALID_HANDLE_VALUE) {
+                do {
+                    std::wstring n = fd.cFileName;
+                    if (n != L"." && n != L".." && n != L"FA Remastered setup work folder.marker") only_marker = false;
+                } while (FindNextFileW(h, &fd));
+                FindClose(h);
+            }
+            if (only_marker) {
+                DeleteFileW(Join(work, L"FA Remastered setup work folder.marker").c_str());
+                RemoveDirectoryW(work.c_str());
+            }
+            if (!ours.empty()) Log("the %zu downloaded part(s) were removed (installed)", ours.size());
+        } else if (!ours.empty()) {
+            Log("the %zu downloaded part(s) are kept in %s (/keepparts)", ours.size(), Narrow(work).c_str());
+            ir.parts_kept_in = work;
+        }
+    } else if (any_download) {
+        for (auto& c : cs) if (c.listed && !c.beside_matches) ir.missing.push_back(c.name);
+        ir.parts_kept_in = work;
+        ir.error += " The downloaded parts are kept in " + Narrow(work) + " for the next run.";
+        Log("the downloaded parts are kept in %s for the next run", Narrow(work).c_str());
+    }
+    ir.seconds = Now() - t0;
+    return ir;
+}
+
+}  // namespace fas

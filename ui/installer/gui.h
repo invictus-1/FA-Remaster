@@ -1,0 +1,26 @@
+// gui.h - the setup's window: one borderless, rounded, dark window drawn with Direct2D and DirectWrite, animated
+// by time; and the same drawing offscreen into PNG files for the /shot mode.
+#pragma once
+#include "common.h"
+
+namespace fas {
+
+struct GuiArgs {
+    std::wstring faf;              // FAF's folder to check first
+    std::wstring dir;              // the install folder to propose (empty: the default)
+    std::wstring settings;         // the settings folder (uninstall's "also remove my settings")
+    bool uninstall = false;        // show the uninstall confirm page instead of the install pages
+    bool registry = true;          // false with /noregistry
+    bool shortcuts = true;         // false with /noshortcuts
+    std::wstring list;             // /list= (empty: a packs.json beside the setup, else the release's address)
+    bool offline = false;          // /offline: no list read at all
+};
+
+int RunGui(const GuiArgs& args);
+// Whether the window's uninstall removed an install and its uninstall.exe is to go too (after RunGui returns).
+bool GuiRemovedOwnInstall();
+// Draws every page and state offscreen into `folder` (960x600 and 1920x1200 PNGs, plus a transition strip);
+// returns kExitOk or kExitShotFailed.
+int RunShots(const std::wstring& folder);
+
+}  // namespace fas
