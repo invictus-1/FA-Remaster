@@ -334,6 +334,12 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     *q = Nlerp(rot(a), rot(b), pose->blend);
   };
 
+  // [machdbg] (whether this call tells its parts' turns: the first unit that comes, ten times a second)
+  static const char* const tellWhich = std::getenv("MOHO64_DEBUG_MACHINERY_POSE");
+  static double told = -1;
+  static uint32_t toldUnit = 0;
+  const bool tellPose = tellWhich && first_ && (toldUnit == 0 || toldUnit == unit.id) && clock_ - told >= 0.1;
+  if (tellPose) told = clock_, toldUnit = unit.id;
   std::vector<Vec3> placed(spec.parts.size());
   std::vector<Quat> turned(spec.parts.size());
   std::vector<bool> hidden(spec.parts.size(), false);
@@ -393,6 +399,12 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
       }
     }
     if (parent >= 0 && of < spec.parts.size() && hidden[of]) hidden[i] = true;
+    {  // [machdbg] (checks: MOHO64_DEBUG_MACHINERY_POSE=<part of a bone's name>: the parts whose bone's name holds it, ten
+       // times a second: each one's own turn against its rest, in degrees, and how far the factory is at work)
+      if (tellPose && rest.name.find(tellWhich) != std::string::npos)
+        printf("render: machinery pose: %.2f s: %s turned %.2f degrees (%.3f %.3f %.3f %.3f), at work %.2f%s\n", clock_, rest.name.c_str(),
+               2 * std::acos(std::min(1.0f, std::fabs(r.w))) * 57.29578f, r.x, r.y, r.z, r.w, w, hidden[i] ? ", hidden" : "");
+    }
   }
 
   // the lists: the simulation's bones, then the parts' (rising bone order: the parts' bones come after the simulation's)
