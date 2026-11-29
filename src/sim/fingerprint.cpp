@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/build_stamp.h"
 #include "core/log.h"
 #include "core/workers.h"
 #include "script/lua.hpp"
@@ -652,10 +653,14 @@ void Fingerprint::WriteDetail(const Sim& sim, uint32_t beat, const std::string& 
 
 namespace {
 
-const char kGfpMagic[8] = {'M', '6', '4', 'G', 'F', 'P', '1', 0};
+// the file's forms: 1 (2026-11-28, batch 219) and 2 (batch 221: the build's stamp in the header, the other entities
+// every 8th total). A compare reads both and makes its totals as the file's form did.
+const char kGfpMagic1[8] = {'M', '6', '4', 'G', 'F', 'P', '1', 0};
+const char kGfpMagic[8] = {'M', '6', '4', 'G', 'F', 'P', '2', 0};
 // (part of the file's form "1": a compare makes the same parts at the same ticks)
 const uint32_t kArmiesEvery = 5;  // an army's whole hash every Nth total (its economy in every total)
-const uint32_t kOthersEvery = 4;  // the other entities every Nth total (their number in every total)
+const uint32_t kOthersEvery1 = 4;   // form 1: all the other entities in every 4th total (a call of 1 to 5 ms in a late 8-army game)
+const uint32_t kOtherSlices = 32;   // form 2: a 32nd of their handles' range in each total (their number in every total)
 
 void PutU32(FILE* f, uint32_t v) { std::fwrite(&v, 4, 1, f); }
 void PutU64(FILE* f, uint64_t v) { std::fwrite(&v, 8, 1, f); }
@@ -798,12 +803,26 @@ void GameFingerprint::Make(const Sim& sim, bool wantParts, bool wantBuckets, Mad
      // four AIs): their number every tick, all of them every kOthersEvery-th
     const auto& others = sim.otherEntities();  // (only these kinds are in it: Sim::RegisterEntity)
     uint64_t sum = 0;
-    if (nth % kOthersEvery == 0)
-      for (const auto& [handle, e] : others) {
+    if (form_ == 1) {
+      if (nth % kOthersEvery1 == 0)
+        for (const auto& [handle, e] : others) {
+          Hash h;
+          HashEntity(h, e);
+          sum += Own(h);
+        }
+    } else if (!others.empty()) {
+      // one slice of the handles' range (0 .. the newest handle, the sim's own numbers: the same in two copies), found
+      // in the map without walking the rest; every entity is seen within kOtherSlices totals. Handles only rise, so
+      // the slices are not equal (the newest hold most): the longest is a fraction of the whole all the same.
+      const uint64_t span = static_cast<uint64_t>(others.rbegin()->first) + 1, k = nth % kOtherSlices;
+      auto it = others.lower_bound(static_cast<uint32_t>(k * span / kOtherSlices));
+      const auto end = others.lower_bound(static_cast<uint32_t>((k + 1) * span / kOtherSlices));
+      for (; it != end; ++it) {
         Hash h;
-        HashEntity(h, e);
+        HashEntity(h, it->second);
         sum += Own(h);
       }
+    }
     Hash h;
     h.U32(static_cast<uint32_t>(others.size()));
     h.U64(sum);
@@ -841,8 +860,22 @@ std::unique_ptr<GameFingerprint> GameFingerprint::Compare(const std::string& pat
   Theirs& th = *g->theirs_;
   char magic[8];
   uint32_t head[6];
-  bool ok = std::fread(magic, 8, 1, f) == 1 && std::memcmp(magic, kGfpMagic, 8) == 0 && std::fread(head, 4, 6, f) == 6;
+  bool ok = std::fread(magic, 8, 1, f) == 1;
+  const bool form1 = ok && std::memcmp(magic, kGfpMagic1, 8) == 0;
+  ok = ok && (form1 || std::memcmp(magic, kGfpMagic, 8) == 0) && std::fread(head, 4, 6, f) == 6;
+  if (ok && !form1) {  // form 2: the build's stamp
+    uint32_t n = 0;
+    ok = std::fread(&n, 4, 1, f) == 1 && n <= 4096;
+    if (ok && n) {
+      g->file_.build.resize(n);
+      ok = std::fread(g->file_.build.data(), 1, n, f) == n;
+    }
+  }
   if (ok) {
+    g->form_ = form1 ? 1 : 2;
+    g->file_.form = form1 ? 1 : 2;
+    g->file_.seed = head[0];
+    g->file_.armies = head[1];
     g->armies_ = head[1];
     g->o_.every = head[2] ? head[2] : 1;
     g->o_.partsEvery = head[3];
@@ -878,6 +911,11 @@ std::unique_ptr<GameFingerprint> GameFingerprint::Compare(const std::string& pat
   std::fclose(f);
   if (!ok) return nullptr;
   g->verdict_.every = g->o_.every;
+  g->file_.every = g->o_.every;
+  g->file_.totals = static_cast<uint32_t>(th.totals.size());
+  g->file_.lastTick = th.totals.empty() ? 0 : th.totals.back().first;
+  g->file_.ended = th.ended;
+  g->file_.endTick = th.endTick;
   return g;
 }
 
@@ -918,14 +956,15 @@ void GameFingerprint::Beat(const Sim& sim) {
       verdict_.ticksCompared = 0;
     }
   }
-  const bool first = !started_;
   started_ = true;
   lastTick_ = tick;
   if (tick % o_.every) return;
   const auto t0 = std::chrono::steady_clock::now();
   if (!comparing_) {
-    if (first) {
+    if (!headerDone_) {  // (with the first total, whatever tick the first call came at)
+      headerDone_ = true;
       armies_ = static_cast<uint32_t>(sim.armies().size());
+      const std::string stamp = BuildStamp();
       std::fwrite(kGfpMagic, 8, 1, out_);
       PutU32(out_, sim.sessionSeed());
       PutU32(out_, armies_);
@@ -933,6 +972,8 @@ void GameFingerprint::Beat(const Sim& sim) {
       PutU32(out_, o_.partsEvery);
       PutU32(out_, o_.bucketsEvery);
       PutU32(out_, o_.propSlices);
+      PutU32(out_, static_cast<uint32_t>(stamp.size()));
+      std::fwrite(stamp.data(), 1, stamp.size(), out_);
     }
     const bool parts = o_.partsEvery && tick % o_.partsEvery == 0;
     const bool buckets = o_.bucketsEvery && tick % o_.bucketsEvery == 0;
@@ -1008,7 +1049,13 @@ void GameFingerprint::Beat(const Sim& sim) {
       if (!wantParts_ && !wantUnits_) Logf(LogLevel::Warning, "game fingerprint: %s", verdict_.Text().c_str());
     }
   }
-  seconds_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  seconds_ += took;
+  if (took > longest_) longest_ = took, longestTick_ = tick;
+}
+
+void GameFingerprint::Flush() {
+  if (out_) std::fflush(out_);
 }
 
 void GameFingerprint::End(const Sim& sim) {
@@ -1019,12 +1066,14 @@ void GameFingerprint::End(const Sim& sim) {
   }
   const double per = ticks_ ? seconds_ * 1000.0 / ticks_ : 0.0;
   if (comparing_)
-    Logf(LogLevel::Info, "game fingerprint: %s (%.2f s spent, %.3f ms a compared tick)", verdict_.Text().c_str(), seconds_, per);
+    Logf(LogLevel::Info, "game fingerprint: %s (%.2f s spent, %.3f ms a compared tick, the longest call %.2f ms at tick %u)",
+         verdict_.Text().c_str(), seconds_, per, longest_ * 1000.0, longestTick_);
   else
     Logf(LogLevel::Info, "game fingerprint: %u ticks, %.2f s spent hashing (%.3f ms a tick: rng, sim and armies %.3f, units %.3f, "
-         "projectiles %.3f, props %.3f, other entities %.3f)", ticks_, seconds_, per, lap_[0] * 1000.0 / std::max(ticks_, 1u),
+         "projectiles %.3f, props %.3f, other entities %.3f; the longest call %.2f ms at tick %u)", ticks_, seconds_, per,
+         lap_[0] * 1000.0 / std::max(ticks_, 1u),
          lap_[1] * 1000.0 / std::max(ticks_, 1u), lap_[2] * 1000.0 / std::max(ticks_, 1u), lap_[3] * 1000.0 / std::max(ticks_, 1u),
-         lap_[4] * 1000.0 / std::max(ticks_, 1u));
+         lap_[4] * 1000.0 / std::max(ticks_, 1u), longest_ * 1000.0, longestTick_);
 }
 
 std::string GameFingerprint::Verdict::Text() const {

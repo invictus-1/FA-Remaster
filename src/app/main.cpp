@@ -43,6 +43,7 @@
 #include "sim/army_stats.h"
 #include "sim/command_stream.h"
 #include "sim/command_writer.h"
+#include "sim/describe.h"
 #include "sim/fingerprint.h"
 #include "sim/intel.h"
 #include "sim/lockstep.h"
@@ -52,6 +53,7 @@
 #include "sim/sim_snapshot.h"
 #include "sim/sim.h"
 #include "sim/terrain.h"
+#include "sim/units.h"
 
 using namespace moho;
 
@@ -1255,6 +1257,91 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     if (armyStats) armyStats->Beat(sim, playStream ? &stream : nullptr);
     viewReads(false);
     checkSnapshots();
+    // MOHO64_DESCRIBE=<unit id>[,<id>...][@<tick>[-<tick>]][/<every>] (the debugger's step B, sim/describe.h): at the
+    // end of the beats asked for, DescribeUnitText of those units goes to the log as "describe:" lines. Ids in decimal
+    // or 0x hex; spread<N> names N units spread evenly over the live ones of that beat (a check of the call on many
+    // kinds at once). Without a range every <every>-th tick (default 100); with one, every <every>-th tick in it
+    // (default every tick). MOHO64_DESCRIBE_TIME=<tick>: at the end of that tick, 10,000 calls over its live units in
+    // turn, timed (the call alone, then with the text). Reads only: the game is the same with it as without (compare
+    // MOHO64_FINGERPRINT, its lua part too, of a run with and one without).
+    {
+      struct DescribeAsk {
+        bool on = false;
+        std::vector<uint32_t> ids;
+        size_t spread = 0;
+        uint32_t from = 0, to = 0xffffffffu, every = 100;
+        long timeAt = -1;
+      };
+      static const DescribeAsk ask = [] {
+        DescribeAsk a;
+        if (const char* t = getenv("MOHO64_DESCRIBE_TIME")) a.timeAt = std::atol(t);
+        const char* v = getenv("MOHO64_DESCRIBE");
+        if (!v || !*v) return a;
+        std::string s = v, list = s, range, step;
+        const size_t at = s.find('@'), sl = s.find('/');
+        list = s.substr(0, std::min(at, sl));
+        if (at != std::string::npos) range = s.substr(at + 1, sl == std::string::npos || sl < at ? std::string::npos : sl - at - 1);
+        if (sl != std::string::npos) step = s.substr(sl + 1);
+        for (size_t p = 0; p < list.size();) {
+          size_t q = list.find(',', p);
+          if (q == std::string::npos) q = list.size();
+          const std::string tok = list.substr(p, q - p);
+          if (tok.rfind("spread", 0) == 0) a.spread = static_cast<size_t>(std::strtoul(tok.c_str() + 6, nullptr, 10));
+          else if (!tok.empty()) a.ids.push_back(static_cast<uint32_t>(std::strtoul(tok.c_str(), nullptr, 0)));
+          p = q + 1;
+        }
+        if (!range.empty()) {
+          a.every = 1;
+          const size_t dash = range.find('-');
+          a.from = static_cast<uint32_t>(std::strtoul(range.c_str(), nullptr, 10));
+          a.to = dash == std::string::npos ? a.from : static_cast<uint32_t>(std::strtoul(range.c_str() + dash + 1, nullptr, 10));
+        }
+        if (!step.empty()) a.every = std::max<uint32_t>(1, static_cast<uint32_t>(std::strtoul(step.c_str(), nullptr, 10)));
+        a.on = !a.ids.empty() || a.spread > 0;
+        Logf(LogLevel::Info, "describe: %zu unit(s)%s, ticks %u-%u every %u", a.ids.size(),
+             a.spread ? " + a spread over the live ones" : "", a.from, a.to, a.every);
+        return a;
+      }();
+      const uint32_t tick = sim.tick();
+      if (ask.on && tick >= ask.from && tick <= ask.to && (tick - ask.from) % ask.every == 0) {
+        std::vector<uint32_t> ids = ask.ids;
+        const std::vector<Unit*>& live = sim.units();
+        for (size_t i = 0; i < ask.spread && !live.empty() && i < live.size(); ++i)
+          ids.push_back(live[i * live.size() / std::min(ask.spread, live.size())]->id);
+        for (uint32_t id : ids) {
+          UnitDescription d;
+          if (!DescribeUnit(sim, id, &d)) {
+            Logf(LogLevel::Info, "describe: tick %u unit 0x%x: no such unit", tick, id);
+            continue;
+          }
+          const std::string text = DescribeUnitText(d);
+          for (size_t p = 0; p < text.size();) {
+            size_t q = text.find('\n', p);
+            if (q == std::string::npos) q = text.size();
+            Logf(LogLevel::Info, "describe: %s", text.substr(p, q - p).c_str());
+            p = q + 1;
+          }
+        }
+      }
+      if (ask.timeAt >= 0 && tick == static_cast<uint32_t>(ask.timeAt) && !sim.units().empty()) {
+        std::vector<uint32_t> ids;
+        for (const Unit* u : sim.units()) ids.push_back(u->id);
+        constexpr int kCalls = 10000;
+        size_t sink = 0;
+        UnitDescription d;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kCalls; ++i) sink += DescribeUnit(sim, ids[static_cast<size_t>(i) % ids.size()], &d) ? d.commands.size() + 1 : 0;
+        const auto t1 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kCalls; ++i)
+          if (DescribeUnit(sim, ids[static_cast<size_t>(i) % ids.size()], &d)) sink += DescribeUnitText(d).size();
+        const auto t2 = std::chrono::steady_clock::now();
+        const double a = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        const double b = std::chrono::duration<double, std::milli>(t2 - t1).count();
+        Logf(LogLevel::Info, "describe: timing at tick %u over %zu live units: %d calls %.3f ms (%.3f us a call); with the "
+             "text %.3f ms (%.3f us a call) [sink %zu]", tick, ids.size(), kCalls, a, a * 1000.0 / kCalls, b,
+             b * 1000.0 / kCalls, sink);
+      }
+    }
     // MOHO64_DEBUG_RECONGRID=<n> (render REQUESTS 38): at beat 1 and every 600th, for every army and each water
     // kind, ReconGrid's n x n grid against n x n ReconAt calls at the same points (the renderer's sight grid's
     // floats): the cells that differ, and the time of both

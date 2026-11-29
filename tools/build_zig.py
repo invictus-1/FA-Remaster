@@ -20,6 +20,12 @@
                                                objects go to <out>/obj-lto, so a plain and an LTO build into the same
                                                --out do not rebuild each other; every link optimises the whole program
                                                again (slow, see --help).
+    py tools/build_zig.py --pgo-use moho64.profdata [--lto]   profile-guided optimisation from a merged profile:
+                                               inlining, block layout and hot/cold splitting follow what real games ran.
+                                               Same results as the plain build (proof as for --lto). The profile is made
+                                               by a training build (--pgo-generate DIR --pgo-runtime LIB), its runs and
+                                               llvm-profdata merge: docs/engine-pgo.md. Objects in <out>/obj-pgo or
+                                               obj-lto-pgo (obj-pgogen for the training build).
 
 Same sources and flags as CMakeLists.txt (C++20, -ffp-contract=off -fno-fast-math, mimalloc for the Lua heap,
 static link on Windows). Incremental: an object is rebuilt when its source or any header under src/ or
@@ -65,14 +71,27 @@ def main():
     ap.add_argument("--tracy", action="store_true", help="the profiler build: Tracy's client and the marks of src/core/trace.h (docs/profiling.md)")
     ap.add_argument("--lto", action="store_true", help="link-time optimisation (-flto on every compile but mimalloc; objects in <out>/obj-lto; "
                     "the link optimises the whole program each time, so a one-file change costs a full optimising link)")
+    ap.add_argument("--pgo-generate", metavar="DIR", help="the TRAINING build of a profile-guided build: every file instrumented "
+                    "(-fprofile-generate=DIR), each run writes DIR/default_<n>.profraw at its end (LLVM_PROFILE_FILE overrides); needs "
+                    "--pgo-runtime; objects in <out>/obj-pgogen. Never a build to play or to time (several times slower)")
+    ap.add_argument("--pgo-runtime", metavar="LIB", help="with --pgo-generate: LLVM's profile runtime for x86_64-windows-gnu (zig 0.16 ships "
+                    "none): compiler-rt 21.1.0's lib/profile sources compiled by zig cc and archived by zig ar (docs/engine-pgo.md)")
+    ap.add_argument("--pgo-use", metavar="PROFDATA", help="profile-guided optimisation from a merged profile (llvm-profdata merge of the "
+                    "training runs' .profraw); with or without --lto; objects in <out>/obj-pgo or obj-lto-pgo, rebuilt when the profile is newer")
     a = ap.parse_args()
+    if a.pgo_generate and (a.pgo_use or a.lto):
+        sys.exit("build_zig: --pgo-generate is a training build of its own (no --lto, no --pgo-use)")
+    if a.pgo_generate and not (a.pgo_runtime and os.path.isfile(a.pgo_runtime)):
+        sys.exit("build_zig: --pgo-generate needs --pgo-runtime LIB (zig ships no profile runtime)")
+    if a.pgo_use and not os.path.isfile(a.pgo_use):
+        sys.exit("build_zig: no profile " + a.pgo_use)
     if not a.out:
         a.out = os.path.join(ROOT, "build-tracy" if a.tracy else "build-zig")
     tracy = TRACY_DEFINES if a.tracy else []
     target = a.target or ("x86_64-windows-gnu" if os.name == "nt" else None)
     windows = (target or "").find("windows") >= 0 or (target is None and os.name == "nt")
     tflag = ["-target", target] if target else []
-    objdir = os.path.join(a.out, "obj-lto" if a.lto else "obj")
+    objdir = os.path.join(a.out, "obj" + ("-lto" if a.lto else "") + ("-pgogen" if a.pgo_generate else "") + ("-pgo" if a.pgo_use else ""))
     os.makedirs(objdir, exist_ok=True)
     # -mcpu=x86_64_v2: SSE4.2 and POPCNT, every processor since about 2009 (Chris, 2026-11-09; the README names it).
     # The results are the same as the plain x86-64 build's (the gate), the sim's beat about 2.7% shorter.
@@ -86,10 +105,29 @@ def main():
     # the LINK line makes zig build its own libc with LTO, which fails (lld-link: undefined symbol __SNANL), so the link
     # line gets none (lld optimises the bitcode objects all the same); and mimalloc's static.c as bitcode defines
     # std::get_new_handler a second time beside libc++abi's, so mimalloc stays a plain object.
+    # --pgo-generate / --pgo-use: profile-guided optimisation (LLVM's IR instrumentation). The training build counts
+    # every branch with atomic adds (the sim's thread pool runs the same code at once) and writes the counts at the
+    # program's end (the runtime's atexit). -enable-name-compression=false: zig's clang compresses the profile's
+    # function names with zlib, which the release's llvm-profdata (built without zlib on Windows) cannot read ("profile
+    # uses zlib compression but the profile reader was built without zlib support"). The use build only steers
+    # inlining, block layout and hot/cold splitting: no floating-point flag changes (strict FP holds; proof as for --lto).
+    # -Wno-profile-instr-*: files changed since the profile was made, or never run in training, compile without it.
+    pgo = []
+    if a.pgo_generate:
+        pgo = ["-fprofile-generate=" + os.path.abspath(a.pgo_generate), "-fprofile-update=atomic", "-mllvm", "-enable-name-compression=false"]
+    elif a.pgo_use:
+        pgo = ["-fprofile-use=" + os.path.abspath(a.pgo_use), "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date",
+               "-Wno-profile-instr-missing"]
+
     def add(src, flags, cxx):
         obj = os.path.join(objdir, os.path.relpath(src, ROOT).replace(os.sep, "_").replace("/", "_") + ".o")
         lto = ["-flto"] if a.lto and os.path.join("third_party", "mimalloc") not in src else []
-        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *flags, "-c", src, "-o", obj)
+        # (PGO: the profile names a file-local function - static, anonymous namespace, lambda - by its source path as the
+        # compiler was given it, "C:\...\src\sim\steering.cpp;Name": with absolute paths a profile made in one checkout
+        # misses every such function in another (16.6 % of the counts). So the PGO builds compile from ROOT with paths
+        # relative to it, and the profile serves any checkout.)
+        arg = os.path.relpath(src, ROOT) if pgo else src
+        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *pgo, *flags, "-c", arg, "-o", obj)
         jobs.append((src, obj, cmd))
 
     std_c = ["-std=c99", "-w"]
@@ -108,7 +146,8 @@ def main():
     for d in ("core", "script", "sim", "ai"):
         for f in sorted(glob.glob(os.path.join(ROOT, "src", d, "*.cpp"))):
             # the build's identity (core/build_stamp.h): that one file is compiled on every build
-            add(f, cxxflags + (['-DMOHO64_BUILD_STAMP="' + build_stamp() + (", LTO" if a.lto else "") + '"'] if f == stamp_src else []), True)
+            add(f, cxxflags + (['-DMOHO64_BUILD_STAMP="' + build_stamp() + (", LTO" if a.lto else "") + (", PGO training" if a.pgo_generate else "")
+                                + ((", PGO " + os.path.basename(a.pgo_use)) if a.pgo_use else "") + '"'] if f == stamp_src else []), True)
     # the interface's network transport (ui/net/: no interface dependencies), for --net's two-copy lockstep tests
     netflags = cxxflags + ["-I", os.path.join(ROOT, "ui")]
     for n in ("socket", "message", "connector_tcp", "connector_udp", "beat_exchange_net"):
@@ -119,13 +158,15 @@ def main():
 
     newest_header = max(os.path.getmtime(h) for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/net/*.h")
                         for h in glob.glob(os.path.join(ROOT, pat), recursive=True))
+    if a.pgo_use:  # a new profile recompiles every file
+        newest_header = max(newest_header, os.path.getmtime(a.pgo_use))
     todo = [j for j in jobs if j[0] == stamp_src or not os.path.exists(j[1]) or
             os.path.getmtime(j[1]) < max(os.path.getmtime(j[0]), newest_header)]
     print(f"build_zig: {len(todo)} of {len(jobs)} objects to compile, {a.jobs} jobs, target {target or 'native'}")
     failed = []
     warned = []  # (file, the compiler's text) of the objects that compiled with something to say: <out>/warnings.txt
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        futs = {ex.submit(subprocess.run, j[2], capture_output=True, text=True): j for j in todo}
+        futs = {ex.submit(subprocess.run, j[2], capture_output=True, text=True, cwd=ROOT): j for j in todo}
         for fu in cf.as_completed(futs):
             r, j = fu.result(), futs[fu]
             if r.returncode != 0:
@@ -147,6 +188,8 @@ def main():
         link.append(os.path.join(ROOT, "src", "app", "utf8.rc"))
     if a.tracy:
         link += ["-ldbghelp", "-ladvapi32", "-luser32", "-lsecur32"] if windows else ["-ldl"]
+    if a.pgo_generate:
+        link.append(os.path.abspath(a.pgo_runtime))
     r = subprocess.run(link, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("build_zig: link failed\n" + r.stderr)

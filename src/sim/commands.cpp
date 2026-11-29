@@ -1,6 +1,7 @@
 // Unit commands and their Lua bindings (see commands.h).
 #include "sim/air.h"
 #include "sim/commands.h"
+#include "sim/describe.h"
 #include "sim/entity_grid.h"
 #include "sim/formation.h"
 #include "sim/intel.h"
@@ -571,6 +572,17 @@ struct PatrolData {
   std::vector<uint32_t> tried;  // +0xc8: what the reclaim helper sent the unit to reclaim (never again)
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
+// For the unit inspector (sim/describe.h): reads the patrol's data, writes only *out.
+void DescribePatrolData(const BuildTask& t, TaskDataDescription* out) {
+  if (!t.pdata) return;
+  const PatrolData& p = *t.pdata;
+  out->data = 3;
+  out->hasPos = p.goalIssued;
+  out->pos[0] = p.goal.x, out->pos[1] = p.goal.y, out->pos[2] = p.goal.z;
+  out->atGoal = p.atGoal;
+  out->aggressive = p.aggressive;
+  out->hasChild = p.child != nullptr;
+}
 
 namespace {
 

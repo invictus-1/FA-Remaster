@@ -40,6 +40,7 @@
 #include "sim/blueprints.h"
 #include "sim/build.h"
 #include "sim/collision.h"
+#include "sim/describe.h"
 #include "sim/entity_grid.h"
 #include "sim/formation.h"
 #include "sim/intel.h"
@@ -2247,6 +2248,18 @@ struct GuardData {
   bool childMoveDone = false;         // its navigator's event came before a command event gave it a new goal
   int result = 0;                     // +0x2c: 1 success, 2 failure
 };
+// For the unit inspector (sim/describe.h): reads the guard's data, writes only *out.
+void DescribeGuardData(const BuildTask& t, TaskDataDescription* out) {
+  if (!t.gdata) return;
+  const GuardData& g = *t.gdata;
+  out->data = 1;
+  out->otherRef = g.G;
+  out->hasPos = true;
+  out->pos[0] = g.pos.x, out->pos[1] = g.pos.y, out->pos[2] = g.pos.z;
+  out->moveRunning = g.childMove;
+  out->hasChild = g.child != nullptr;
+  out->result = g.result;
+}
 
 namespace {
 

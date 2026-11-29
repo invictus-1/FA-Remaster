@@ -111,13 +111,16 @@ class Fingerprint {
 //   - units, projectiles and the other entities are summed, not chained (each one's own hash added up), so nothing
 //     is sorted, and the units are hashed on the sim's worker pool;
 //   - an army's economy and counts in every total, its whole (statistics, platoons) in every 5th; the other
-//     entities (shields, beams, radar contacts: thousands in an AI game) in every 4th, their number in every one;
+//     entities (shields, beams, radar contacts: thousands in a large game) by slices too, a 32nd of their handles'
+//     range in each total, their number in every one (all of them at once was a call of 1 to 5 ms in a late
+//     eight-army game: form 1 did that in every 4th total);
 //   - the parts' hashes only every `partsEvery` ticks, and per army 64 sums of its units' hashes by unit id
 //     (id % 64) every `bucketsEvery` ticks: when a replay parts, the next of each names the parts and the few units.
 // It only reads the state, as the full form: on or off, every result of the simulation is the same.
 //
 // The file (binary, little-endian), flushed once a second of game time so that a crash leaves all but the last second:
-//   "M64GFP1" and a zero byte, u32 seed, u32 armies, u32 every, u32 partsEvery, u32 bucketsEvery, u32 propSlices
+//   "M64GFP2" and a zero byte, u32 seed, u32 armies, u32 every, u32 partsEvery, u32 bucketsEvery, u32 propSlices,
+//   u32 n and n bytes: the build's stamp (form 1, "M64GFP1", had no stamp; a compare reads both)
 //   'T' u32 tick, u64 total
 //   'P' u32 tick, u32 n, n x u64        (rng, sim, a1..aN, u0..uN, proj, props, ents: PartName)
 //   'B' u32 tick, u32 n, n x 64 x u32   (armies 0..N: the unit sums' low halves)
@@ -163,7 +166,23 @@ class GameFingerprint {
   // The game (or the replay) ended in order: the file's end mark; the log's line with the cost and the verdict.
   void End(const Sim& sim);
   const Verdict& verdict() const { return verdict_; }
+  // What was written so far is on disk after this (else once a second of game time): before a report takes the file
+  // in the middle of a game.
+  void Flush();
+  // (Compare) What the file says of itself: the build that wrote it (core/build_stamp.h; empty for form 1), the
+  // game's seed and armies, its `every`, how many totals it holds and its last total's tick, and whether it has its
+  // end mark (a game that ended in order) and at which tick. A replay recorded by another build can part for that
+  // reason alone: compare `build` with BuildStamp().
+  struct File {
+    int form = 0;
+    std::string build;
+    uint32_t seed = 0, armies = 0, every = 1, totals = 0, lastTick = 0;
+    bool ended = false;
+    uint32_t endTick = 0;
+  };
+  const File& file() const { return file_; }
   double seconds() const { return seconds_; }  // spent hashing (and comparing) so far
+  double longestCall() const { return longest_; }  // the longest single Beat so far, in seconds
   uint32_t ticks() const { return ticks_; }    // totals made so far
   static std::string PartName(size_t index, size_t armies);
 
@@ -176,6 +195,11 @@ class GameFingerprint {
   FILE* out_ = nullptr;
   bool comparing_ = false;
   bool started_ = false;
+  bool headerDone_ = false;
+  int form_ = 2;              // (the file's form: 2 is written, 1 or 2 compared)
+  double longest_ = 0;        // (End's line: the longest single call and its tick)
+  uint32_t longestTick_ = 0;
+  File file_;
   uint32_t lastTick_ = 0;
   uint32_t ticks_ = 0;
   double seconds_ = 0;

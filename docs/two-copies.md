@@ -368,6 +368,11 @@ tick. Measured at 16 threads on the slower half of a 9950X3D with other work bes
 |---|---|---|---|
 | the M28 duel on Seton's Clutch Remastered, 6,000 ticks | about 600 | 1.78 ms | 0.03 ms |
 | four M28 AIs on Seton's Clutch, 15,000 ticks | 1,788 at the end | (not run) | 0.15 ms (0.31 ms every second tick) |
+| the same on the faster half, the machine quieter | 1,788 at the end | (not run) | 0.09 ms (0.18 ms every second tick) |
+
+The interface's own measure in its program (the slower half, other work beside): a FAF 4v4 replay with eight
+armies to its end (tick 18,584), form 1: 0.26 ms a tick over the whole and 0.42 to 0.48 late, with 710 calls over
+1.5 ms, all on the ticks that hashed every other entity at once. Form 2 slices them for that reason.
 
 What makes it light:
 
@@ -380,13 +385,18 @@ What makes it light:
   units are hashed on the sim's worker pool (0.71 ms a tick for 1,788 units on one thread, 0.16 on the pool).
 - **The bulky parts more rarely**: an army's economy and counts in every total, its whole (statistics by name,
   platoons) in every 5th; the other entities (shields, beams, radar contacts: thousands in an AI game, 0.56 ms a
-  tick for four AIs) in every 4th, their number in every one.
+  tick for four AIs) by slices too: a 32nd of their handles' range in each total, their number in every one (the
+  file's form 2; form 1, one day's files, hashed all of them in every 4th total, a single call of 1 to 5 ms in a
+  late eight-army game, and is still read).
 - **Parts every 10 ticks, unit sums every 50**: per army 64 sums of its units' hashes by `id % 64`. When a replay
   parts, the file's next of each names the parts that differ and the few units to look at.
 - **Binary**: 0.27 MB for the duel's 10 minutes, 0.87 MB for the four AIs' 25: about 2 MB an hour. Flushed once a
   second of game time; a file cut off by a crash is read up to its last whole record.
 - **Knobs**, all written in the file's header (a compare needs no setting): `every`, `partsEvery`,
-  `bucketsEvery`, `propSlices`.
+  `bucketsEvery`, `propSlices`. The header also names the build that wrote the file (`file().build` against
+  `BuildStamp()`: a replay recorded by another build may part for that reason alone), and `file()` gives a compare
+  the seed, the armies, the last total's tick and whether the game ended in order. `Flush()` puts what was written
+  on disk before a report takes the file in the middle of a game.
 
 A host calls `Write(path, options)` for a game that is played or `Compare(path)` for a replay of it, then
 `Beat(sim)` after Start and after every beat (on the sim's thread or with the sim at rest: it uses the sim's
