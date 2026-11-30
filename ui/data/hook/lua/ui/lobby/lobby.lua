@@ -67,6 +67,25 @@ do
         end
     end
 
+    -- The lobby's game settings (its local gameInfo): through the lobby's GetGameSettings where it has one, else the
+    -- local itself as the lobby's SetSlotInfo holds it; nil when neither is there. Never an error: FAF's lobby of late
+    -- November 2026 has no GetGameSettings any more, our wrapper of GetAIPlayerData called it, and its error stopped
+    -- every AI from being added to a slot (GitHub issue 10). (rawget: the game's config.lua makes reading an unset
+    -- global an error.)
+    local function GameSettings()
+        local get = rawget(getfenv(1), 'GetGameSettings')
+        if type(get) == 'function' then
+            local ok, settings = pcall(get)
+            if ok and type(settings) == 'table' then return settings end
+        end
+        local settings = LobbyLocal('gameInfo')
+        return type(settings) == 'table' and settings or nil
+    end
+    local function SlotOptions(slot)
+        local settings = GameSettings()
+        return settings and settings.PlayerOptions and settings.PlayerOptions[slot]
+    end
+
     -- the settings that differ from the defaults: "Rusher, A+1, E-2, Teacher", or short "Rusher A+1 E-2 T"
     function RemasterAISettingsText(playerInfo, short)
         local parts = {}
@@ -101,7 +120,7 @@ do
     local RemasterGameGetAIPlayerData = GetAIPlayerData
     function GetAIPlayerData(name, AIPersonality, slot)
         local data = RemasterGameGetAIPlayerData(name, AIPersonality, slot)
-        local old = GetGameSettings().PlayerOptions[slot]
+        local old = SlotOptions(slot)
         if IsOurs(AIPersonality) then
             local kept = OursIn(old)
             if kept then
@@ -117,8 +136,9 @@ do
     -- the dialog of the four for the AI in `slot`: the host's to change, the other players' to see
     function ShowRemasterAISettings(slot)
         local GUI, lobbyComm = LobbyLocal('GUI'), LobbyLocal('lobbyComm')
-        local players = GetGameSettings().PlayerOptions
-        if not GUI or not lobbyComm or not OursIn(players[slot]) then return end
+        local settings = GameSettings()
+        local players = settings and settings.PlayerOptions
+        if not GUI or not lobbyComm or not players or not OursIn(players[slot]) then return end
         local editable = lobbyComm:IsHost()
         if GUI.remasterAISettings then GUI.remasterAISettings:Close() end
         local UIUtil = import('/lua/ui/uiutil.lua')
@@ -159,11 +179,11 @@ do
             combo:AddItems(texts, at)
             local key, values = choice.key, choice.values
             combo.OnClick = function(self, index, text)
-                local playerInfo = GetGameSettings().PlayerOptions[slot]
+                local playerInfo = SlotOptions(slot)
                 if OursIn(playerInfo) and values[index] then
                     SetPlayerOption(slot, key, values[index].key)
                     LOG("FA Remastered lobby: slot " .. slot .. ": " .. key .. " " .. tostring(values[index].key) ..
-                        ", now " .. SettingsLine(GetGameSettings().PlayerOptions[slot]))
+                        ", now " .. SettingsLine(SlotOptions(slot) or {}))
                 end
             end
             if not editable then combo:Disable() end

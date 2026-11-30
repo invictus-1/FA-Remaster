@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-11-30", lines = {
+        "Adding an AI to a Skirmish slot works again with the newest FAF (it failed for every AI there).",
+    } },
     { date = "2026-11-28", lines = {
         "Report a Problem now lists the game's warnings and errors by kind, with how often and when each first and last happened (warnings.txt in the report).",
         "Replay Proof: every game writes a small file beside its replay, and a replay's time bar then says whether it plays back exactly as the game went (\"Proof: identical so far\"). Reports carry it too. Its switch: Options > Interface > Replay Proof.",
