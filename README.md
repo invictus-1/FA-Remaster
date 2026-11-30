@@ -44,7 +44,8 @@ eight players, the last of them identical to its final beat since 1 November 202
 high-level games from FAF's vault (1v1 to 6v6, FAF version 3840) were taken up in early November and are
 compared over their first 18 minutes (10,800 beats). Since 24 November 2026 **all twenty-two agree with
 the original over those 18 minutes** (the three shorter games over their whole recordings), in every
-unit, every army's economy and every random draw. The work goes on past the 18 minutes, game by game.
+unit, every army's economy and every random draw. The rest of those games, past the 18 minutes, waits until the
+work on several cores and on our own AI is done.
 
 Beside the replays there is a **weapons range**: 79 small scenes (stock units, mod units, AI armies) with
 1,347 measured cases of who fires at what, when, and with what result, each equal to the original game's.
@@ -61,6 +62,17 @@ campaign is in work (the Forged Alliance operations and the tutorial start from 
 reach their first objectives; they are not checked against the original yet). The game's own stock
 AI opponents build and fight in a first version that is not yet checked against the original.
 
+Late November brought two things a player does not see but benefits from. **Speed:** the simulation's
+part of a game is measured against the engine of mid-November at the same moment on the same machine; a
+build with link-time optimisation steered by a profile of real games (the form the installer will ship)
+runs a game's beat about 12 % faster than before, with results identical to the bit. **A debugger for
+the simulation**, for finding out what went wrong in a game and why: every game now keeps a small
+fingerprint of itself beside its replay, and a replay or a problem report says by itself whether it plays
+back to the same game or where it parts and which units to look at; the simulation can also describe
+any unit (its orders, what its task waits for, why it stands still) and list a game's events (units made
+and lost with what killed them, armies defeated, long beats, script warnings). A one-file installer is in
+work.
+
 The work runs in three tracks that share this repository, plus one outside it:
 
 | Track | Folder | Program | State |
@@ -68,7 +80,7 @@ The work runs in three tracks that share this repository, plus one outside it:
 | Simulation | `src/` | `moho64` | Plays whole AI games headless; 16 of 16 replays identical to the original to the last beat; big battles on several cores |
 | Renderer | `render/` | `moho64view` | Direct3D 12 and Vulkan; ground, water and a real ocean, units, effects, shadows; day and night, weather, lamps on units |
 | Interface | `ui/` | `moho64ui` | The game's own interface scripts run: menu, lobby, in-game panels, orders, sound, replays |
-| Remastered art | not in this repository | – | Remade models of every UEF unit and building (the land units and structures since rebuilt from the originals' own shapes), the Cybran commander and Cybran tier 1 and 2 land units, remade effects, and a remade Seton's Clutch, made separately |
+| Remastered art | not in this repository | – | Remade models of every UEF unit and building (the land units and structures since rebuilt from the originals' own shapes), the Cybran commander and the Cybran roster (its nine factories rebuilt in late November), remade effects, and a remade Seton's Clutch, made separately |
 
 ## What is new, and how to switch it
 
