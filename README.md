@@ -58,8 +58,8 @@ drawn by the new renderer inside the game's own interface, and can be played: se
 with the game's sounds, and every game is recorded as a replay that plays back. The simulation uses
 several processor cores in big battles, and the lobby offers our own AI (Remastered AI) beside the
 game's AIs and mod AIs such as M28. It is not a finished game yet: there is no saving, and the
-campaign is in work (the Forged Alliance operations and the tutorial start from the main menu and
-reach their first objectives; they are not checked against the original yet). The game's own stock
+campaign does not play yet (early groundwork only, from before much of today's engine; an operation
+can hang on its loading screen). It comes after the skirmish work. The game's own stock
 AI opponents build and fight in a first version that is not yet checked against the original.
 
 Late November brought two things a player does not see but benefits from. **Speed:** the simulation's
@@ -379,9 +379,7 @@ unchanged. Details: [ui/README.md](ui/README.md); what is left and in which orde
   world (the original's split screen) and a follow camera, a window that keeps its place and size, and
   the remaster's options in a tab of their own.
 
-In work: the campaign (operations start from the main menu and reach their first objectives).
-
-Not yet: saved games.
+Not yet: the campaign (it does not play today; it comes after the skirmish work) and saved games.
 
 ## Platforms
 
