@@ -202,6 +202,13 @@ class Effects {
   // Where an entity's bone is in the frame. False when the entity is not in it.
   // `model`: where the unit's model is remembered between calls (may be null).
   bool AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** model = nullptr);
+  // [drawnonce] where the picture draws a unit (drawnAt), kept for the length of one Update
+  struct Drawn {
+    Vec3 position;
+    Quat orientation;
+  };
+  std::unordered_map<uint32_t, Drawn> drawnCache_;
+  bool inUpdate_ = false;
   // Is that entity one the army the picture is for does not see (a unit that is not seen now, a
   // shot where it does not see)? What hangs on such a one is not shown.
   // (by this frame's lists of shots and script entities: Update makes them first)

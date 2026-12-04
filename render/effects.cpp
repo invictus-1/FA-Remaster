@@ -276,8 +276,17 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
       if (remembered) *remembered = model;
     };
     if (drawnMoves && drawnAt) {  // [whitecaps] (where the picture draws it: a ship riding the lifted waves)
-      loadModel();
-      drawnAt(blueprint, *unit, model, &unitPosition, &unitOrientation);
+      // [drawnonce] (the cost map of 2026-12-04: about a tenth of the frames' thread late in a full game) once a unit
+      // in an Update, not once for each of the effects hung on it: the waves' lift under the unit is the same for all
+      auto known = inUpdate_ ? drawnCache_.find(entity) : drawnCache_.end();
+      if (known != drawnCache_.end()) {
+        unitPosition = known->second.position;
+        unitOrientation = known->second.orientation;
+      } else {
+        loadModel();
+        drawnAt(blueprint, *unit, model, &unitPosition, &unitOrientation);
+        if (inUpdate_) drawnCache_[entity] = {unitPosition, unitOrientation};
+      }
     }
     *position = unitPosition;
     *orientation = unitOrientation;
@@ -818,6 +827,12 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
 
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
+  drawnCache_.clear();  // [drawnonce] (AttachPoint)
+  inUpdate_ = true;
+  struct Leave {
+    Effects* self;
+    ~Leave() { self->inUpdate_ = false; }
+  } leave{this};
   projectileAt_.clear();
   beamAt_.clear();
   shotGlow_.clear();

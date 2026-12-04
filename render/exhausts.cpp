@@ -313,7 +313,34 @@ Vec3 Exhausts::TextureColor(const std::string& path) {
   return colour;
 }
 
+// [lookcache] (the cost map of 2026-12-04, a full late game: 10,000 effects asked every frame) What was asked before is
+// answered from asked_ / takes_ by the blueprint's name as given, the faction and the look: finding the file (the path
+// made tidy, the faction's own looked up in the archives) cost 5 to 8 % of the frames' thread, the same answer each time.
 const Exhausts::Look& Exhausts::LookOf(const std::string& blueprint, const std::string& faction, bool remastered) {
+  askedKey_.assign(blueprint);
+  askedKey_ += '\n';
+  askedKey_ += faction;
+  askedKey_ += remastered ? '1' : '0';
+  if (auto known = asked_.find(askedKey_); known != asked_.end()) return *known->second;
+  const std::string key = askedKey_;  // (LookRead may ask again for another)
+  const Look& look = LookRead(blueprint, faction, remastered);
+  asked_.emplace(key, &look);  // (looks_ keeps its entries where they are)
+  return look;
+}
+
+bool Exhausts::Takes(const std::string& blueprint, const std::string& faction, bool remastered) {
+  askedKey_.assign(blueprint);
+  askedKey_ += '\n';
+  askedKey_ += faction;
+  askedKey_ += remastered ? '1' : '0';
+  if (auto known = takes_.find(askedKey_); known != takes_.end()) return known->second;
+  const std::string key = askedKey_;
+  const bool takes = TakesRead(blueprint, faction, remastered);
+  takes_.emplace(key, takes);
+  return takes;
+}
+
+const Exhausts::Look& Exhausts::LookRead(const std::string& blueprint, const std::string& faction, bool remastered) {
   // (the file the beams read: the faction's own in the remastered look where the visuals track made one, ribbons.cpp)
   std::string file = moho::Vfs::Normalize(EffectFile(*vfs_, blueprint, remastered));
   if (remastered && !faction.empty() && vfs_->Exists(FactionEffectFile(blueprint, faction))) file = FactionEffectFile(blueprint, faction);
@@ -352,7 +379,7 @@ const Exhausts::Look& Exhausts::LookOf(const std::string& blueprint, const std::
   return look;
 }
 
-bool Exhausts::Takes(const std::string& blueprint, const std::string& faction, bool remastered) {
+bool Exhausts::TakesRead(const std::string& blueprint, const std::string& faction, bool remastered) {
   const Look& look = LookOf(blueprint, faction, remastered);
   if (!look.ok || look.exhaust == 0) return false;
   if (look.exhaust == 1) return true;

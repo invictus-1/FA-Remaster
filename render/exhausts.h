@@ -126,6 +126,12 @@ class Exhausts {
   double clock_ = 0, lastClock_ = -1;
   float step_ = 0;  // seconds since the last frame
   std::unordered_map<std::string, Look> looks_;
+  // [lookcache] what LookOf and Takes answered before, by the blueprint as given + the faction + the look (exhausts.cpp)
+  const Look& LookRead(const std::string& blueprint, const std::string& faction, bool remastered);
+  bool TakesRead(const std::string& blueprint, const std::string& faction, bool remastered);
+  std::unordered_map<std::string, const Look*> asked_;
+  std::unordered_map<std::string, bool> takes_;
+  std::string askedKey_;
   std::unordered_map<std::string, Vec3> textureColors_;
   std::unordered_map<uint64_t, Drive> drives_;
   std::vector<float> rows_, hazeRows_;  // this frame's plumes and hazes, as the shaders take them
