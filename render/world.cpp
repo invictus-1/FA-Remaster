@@ -3956,7 +3956,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         tracks.Add(u.id, position, std::clamp(std::max(size.x, size.z) * 0.42f, 0.35f, 12.0f));
       }
       // (deep tracks: what drives or walks on the ground presses it, as the army sees it go)
-      if (deepNow_ && !u.dead && u.Seen() && fractionComplete >= 1) PressUnit(u, frame, blueprint, model, position, orientation);
+      // [nopress] (the cost map of 2026-12-04: the tracks' share of the unit loop was 4.6 % of the frames' thread, most of
+      // a late game's units being structures) a structure lays no track: not asked
+      if (deepNow_ && !building && !u.dead && u.Seen() && fractionComplete >= 1) PressUnit(u, frame, blueprint, model, position, orientation);
       // [lift] what floats rides the waves in the picture alone (ocean.h, Ocean::BobAt; World::oceanLift): a ship or a hover
       // unit on the water rises and falls with the long waves under it and pitches and rolls with their slopes; its place in
       // the game, its picking, its icon, its life bar and its wake stay where the game has it
