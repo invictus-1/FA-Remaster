@@ -9,7 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-11-30", lines = {
-        "Adding an AI to a Skirmish slot works again with the newest FAF (it failed for every AI there).",
+        "Adding an AI to a Skirmish slot works on older FAF versions too (on a FAF of 2024 it failed for every AI).",
     } },
     { date = "2026-11-28", lines = {
         "Report a Problem now lists the game's warnings and errors by kind, with how often and when each first and last happened (warnings.txt in the report).",

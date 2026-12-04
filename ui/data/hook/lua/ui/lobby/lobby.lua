@@ -68,10 +68,10 @@ do
     end
 
     -- The lobby's game settings (its local gameInfo): through the lobby's GetGameSettings where it has one, else the
-    -- local itself as the lobby's SetSlotInfo holds it; nil when neither is there. Never an error: FAF's lobby of late
-    -- November 2026 has no GetGameSettings any more, our wrapper of GetAIPlayerData called it, and its error stopped
-    -- every AI from being added to a slot (GitHub issue 10). (rawget: the game's config.lua makes reading an unset
-    -- global an error.)
+    -- local itself as the lobby's SetSlotInfo holds it; nil when neither is there. Never an error: FAF's OLDER lobby
+    -- (game version 3812, August 2024, 7,697 lines) has no GetGameSettings yet, our wrapper of GetAIPlayerData called
+    -- it, and its error stopped every AI from being added to a slot there (GitHub issue 10; current FAF, 7,491 lines,
+    -- has it). (rawget: the game's config.lua makes reading an unset global an error.)
     local function GameSettings()
         local get = rawget(getfenv(1), 'GetGameSettings')
         if type(get) == 'function' then
