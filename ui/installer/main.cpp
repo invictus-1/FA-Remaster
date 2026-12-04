@@ -125,7 +125,9 @@ int SilentInstall(const Args& a) {
     const std::wstring here = Parent(ExePath());
     std::vector<PackInfo> found = FindPacks(here);
     for (auto& p : found)
-        Log("pack %s: %s", p.file.c_str(), p.ok ? (p.name + " (" + p.kind + "), " + std::to_string(p.count) + " files, " + HumanBytes(p.bytes)).c_str()
+        Log("pack %s: %s", p.file.c_str(), p.ok ? (p.name + (p.title.empty() ? "" : ", \"" + Printable(p.title, 80) + "\"") +
+                                                   (p.label.empty() ? "" : " [" + p.label + "]") + " (" + p.kind + "), " + std::to_string(p.count) +
+                                                   " files, " + HumanBytes(p.bytes)).c_str()
                                               : ("REFUSED: " + p.problem).c_str());
     std::wstring src = a.list;
     if (src.empty() && IsFile(Join(here, L"packs.json"))) src = Join(here, L"packs.json");
@@ -160,8 +162,11 @@ int SilentInstall(const Args& a) {
     std::vector<Choice> choices = BuildChoices(lp, found, here, o.target);
     for (auto& c : choices)
         if (c.listed)
-            Log("listed pack %s, \"%s\" (%s): %s, %s installed%s%s", c.name.c_str(), Narrow(c.title).c_str(), c.kind.c_str(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.lp.installed_bytes).c_str(),
-                c.beside_matches ? "; the file beside the setup is this one" : c.download_bytes ? ("; " + HumanBytes(c.download_bytes) + " to download").c_str() : "",
+            Log("listed pack %s, \"%s\"%s (%s): %s, %s installed%s%s", c.name.c_str(), Narrow(c.title).c_str(),
+                c.label.empty() ? "" : (" [" + c.label + "]").c_str(), c.kind.c_str(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.lp.installed_bytes).c_str(),
+                c.beside_matches ? "; the file beside the setup is this one"
+                : c.FromBeside() ? "; its parts lie beside the setup"
+                : c.download_bytes ? ("; " + HumanBytes(c.download_bytes) + " to download").c_str() : "",
                 c.state == Choice::Installed ? "; installed" : c.state == Choice::Update ? "; an update" : "");
     SelectOptions so;
     so.textures = a.textures;

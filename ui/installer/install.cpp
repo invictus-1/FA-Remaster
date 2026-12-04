@@ -273,7 +273,7 @@ constexpr uint64_t kMaxFilteredFile = 1ull << 30;
 const char* const kPackJsonFields[] = {"format", "name", "kind", "root", "made", "commit", "commit_date", "file_count", "bytes",
                                        "compression", "deflate_level", "filters", "group", "requires", "textures", "hd_pack",
                                        "full_bytes", "base", "units", "shared", "faction", "checked", "maps", "left_out", "mods",
-                                       "files", "except_files", "product", "date", "source", "note", "notes", "count"};
+                                       "files", "except_files", "product", "date", "source", "note", "notes", "count", "title", "label"};
 
 // Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` (install_zip, the reference) reads it:
 // pack.json ("fapack 1" or "fapack 2", a known kind whose "root" is the kind's folder, a name usable as a file name,
@@ -300,6 +300,9 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
     if (info.group != "" && info.group != "hd" && info.group != "ultra") { info.problem = "Its group \"" + Printable(info.group) + "\" is not one this setup knows."; return false; }
     info.base = j.Str("base");
     info.hd_pack = j.Str("hd_pack");
+    // (words for a page: printable, cut short; the window falls back to the name, and to the kind's word)
+    info.title = j.Str("title").size() <= 400 && !HasControl(j.Str("title")) ? j.Str("title") : "";
+    info.label = Printable(j.Str("label"), 24);
     {
         std::string unknown;
         for (auto& kv : j.obj) {
@@ -1210,8 +1213,29 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         return true;
     };
 
-    // The program's files.
+    // The program's files. One already at its place byte for byte (its size, then its sha256 against the manifest's)
+    // is kept as it is: not written again, not renamed (Chris's first real install, 2026-12-04: an "Add full
+    // textures" run wrote all 1,991 program files again, unchanged).
     ZipReader pz;
+    std::set<std::string> kept;  // (FoldKey of the files kept: never planned for removal either)
+    uint64_t kept_bytes = 0;
+    const double t_keep = Now();
+    auto same_file = [&](const std::wstring& p, uint64_t size, const std::string& sha) {
+        PathFacts pf = LookAtPath(p);
+        if (!pf.exists || pf.dir || pf.reparse || pf.size != size) return false;
+        HANDLE in = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (in == INVALID_HANDLE_VALUE) return false;
+        Sha256 h;
+        std::vector<uint8_t> b(1u << 20);
+        bool ok = true;
+        for (DWORD got = 0;;) {
+            if (!ReadFile(in, b.data(), (DWORD)b.size(), &got, nullptr)) { ok = false; break; }
+            if (got == 0) break;
+            h.Update(b.data(), got);
+        }
+        CloseHandle(in);
+        return ok && h.Hex() == sha;
+    };
     if (pay.present) {
         if (!pz.Open(pay.exe, pay.offset, pay.exe_size - 16, err)) return fail(kExitFailed, "The setup's payload " + err + ".");
         for (auto& f : pay.files) {
@@ -1220,6 +1244,11 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
                 for (auto& x : pz.Entries()) if (LowerA(x.name) == LowerA(f.path)) e = &x;
             }
             if (!e) return fail(kExitFailed, "The setup's payload lacks " + f.path + ".");
+            if (IsDir(target) && same_file(Join(target, Widen(f.path)), f.bytes, f.sha256)) {
+                kept.insert(FoldKey(f.path));
+                kept_bytes += f.bytes;
+                continue;
+            }
             Item it;
             it.kind = Item::FromPayload;
             it.entry = (size_t)(e - pz.Entries().data());
@@ -1229,12 +1258,25 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             if (!plan(std::move(it))) return fail(kExitFailed, err);
         }
         const ZipEntry* m = pz.Find("manifest.json");
-        Item it;
-        it.kind = Item::FromPayload;
-        it.entry = (size_t)(m - pz.Entries().data());
-        it.rel = "manifest.json";
-        it.bytes = m->usize;
-        if (!plan(std::move(it))) return fail(kExitFailed, err);
+        // (the manifest too, when the one in place is the same text)
+        std::string mt, have;
+        if (pz.ReadSmall(*m, mt, 64u << 20, err) && ReadSmallFile(Join(target, L"manifest.json"), have, 64u << 20) && have == mt) {
+            kept.insert(FoldKey("manifest.json"));
+        } else {
+            Item it;
+            it.kind = Item::FromPayload;
+            it.entry = (size_t)(m - pz.Entries().data());
+            it.rel = "manifest.json";
+            it.bytes = m->usize;
+            if (!plan(std::move(it))) return fail(kExitFailed, err);
+        }
+        res.payload_kept = kept.size() - (kept.count(FoldKey("manifest.json")) ? 1 : 0);
+        prog.payload_files = pay.files.size();
+        prog.payload_kept = res.payload_kept;
+        if (!kept.empty())
+            Log("program: %llu of %zu files already in place byte for byte (%s, checked in %.2f s): kept, not written again%s",
+                (unsigned long long)res.payload_kept, pay.files.size(), HumanBytes(kept_bytes).c_str(), Now() - t_keep,
+                kept.count(FoldKey("manifest.json")) ? "; manifest.json the same" : "");
     }
 
     // The art packs, each read and checked again (the file may have changed since the Options page).
@@ -1561,7 +1603,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     // A file of an earlier version is removed only if no OTHER record (the program's manifest or another pack) lists
     // it too: a file two packs share stays while either still names it.
     auto plan_remove = [&](const std::string& rel, const std::string& owner) {
-        if (planned.count(FoldKey(rel))) return;
+        if (planned.count(FoldKey(rel)) || kept.count(FoldKey(rel))) return;
         if (auto o = known.owners.find(FoldKey(rel)); o != known.owners.end())
             for (auto& who : o->second)
                 if (who != owner) { Log("kept %s: %s lists it too", rel.c_str(), who.c_str()); return; }
@@ -1857,6 +1899,12 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (!IsInside(d, work)) journal.Line("mkdir\t" + Narrow(d));
     std::vector<bool> has_old(items.size());
     for (size_t i = 0; i < items.size(); ++i) has_old[i] = IsFile(items[i].dest);
+    {
+        uint64_t n = 0;
+        for (auto& x : items) n += x.kind != Item::Remove && !x.no_place ? 1 : 0;
+        prog.placed = 0;
+        prog.to_place = n;
+    }
     uint64_t step = 0;
     double t_journal = 0, t_rename = 0, t_folders = 0;  // (where the commit's time goes, for the log)
     // One step: its line on disk, the rename, its "done"; a rename that fails is recorded as undone at once.
@@ -1902,9 +1950,11 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             it.backup = b;
         }
         if (it.kind == Item::Remove) { ++res.stale_removed; continue; }
+        prog.SetItem(it.rel);  // (the file being put in place, as the other phases show theirs)
         if (!rename_step(i, false, it.tmp, it.dest))
             return rollback(kExitFailed, "Could not put " + it.rel + " in place (error " + std::to_string(GetLastError()) + ").");
         it.placed = true;
+        prog.placed.fetch_add(1);
     }
     Log("commit: %llu renames %.2f s, journal %.2f s (a flush per step), folders %.2f s", (unsigned long long)step, t_rename, t_journal, t_folders);
 

@@ -1278,6 +1278,11 @@ def make_pack2(a, kind, arc_root, entries, extra):
         info["textures"] = "standard"
         info["hd_pack"] = hd_name
         info["full_bytes"] = total
+    # (what the installer shows: a title for the player, and a label for the kind when the kind's word would mislead)
+    if getattr(a, "title", None):
+        info["title"] = a.title
+    if getattr(a, "label", None):
+        info["label"] = a.label
     info.update(extra)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     base = PackOut(out, info, made_dt)
@@ -1287,6 +1292,8 @@ def make_pack2(a, kind, arc_root, entries, extra):
                  "commit_date": date, "file_count": len(split_of),
                  "bytes": 0, "compression": "deflate", "deflate_level": level,
                  "filters": list(FILTERS), "group": "hd", "requires": [name], "base": name, "textures": "full"}
+        if getattr(a, "title", None):
+            hinfo["title"] = "Full textures: " + a.title
         # (the blobs' own bytes: header + level 0 of every file on the list)
         hd_blob_bytes = 0
         for src, arc in entries:
@@ -1646,7 +1653,10 @@ def cmd_publish(a):
         # (installed_bytes: what the install writes; for an hd pack the originals it rebuilds, each written whole
         # beside its reduced file before the renames: the space it needs)
         entries.append({
-            "name": name, "kind": p["info"]["kind"], "title": titles.get(name, name), "bytes": p["size"], "sha256": whole,
+            # (the title: --title, else the pack's own pack.json title, else its name; the label: pack.json's, the
+            # installer's word for the pack's kind when the kind's own word would mislead, e.g. "Shared")
+            "name": name, "kind": p["info"]["kind"], "title": titles.get(name, p["info"].get("title") or name),
+            **({"label": p["info"]["label"]} if p["info"].get("label") else {}), "bytes": p["size"], "sha256": whole,
             "installed_bytes": sum(int(f["full_bytes"] if "top_of" in f else f["bytes"]) for f in files), "file_count": len(files),
             "pack_made": p["info"].get("made", ""), "pack_commit": p["info"].get("commit", ""),
             "requires": requires.get(name, []), "optional": name in optional, "group": p["group"], "base": p["base"],
@@ -2503,9 +2513,19 @@ def cmd_fetch(a):
 def pack_args(**kw):
     d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
          "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
-         "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False}
+         "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False,
+         "title": None, "label": None}
     d.update(kw)
     return argparse.Namespace(**d)
+
+
+# The set's titles (pack.json "title", carried into packs.json by publish) and the one label ("label": the installer's
+# word for a pack's kind where "Units" would mislead). Chris's first real install, 2026-12-04: the rows showed the
+# packs' file names.
+SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "shared": "Ground and effects", "units-uef": "UEF units",
+              "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
+              "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
+SET_LABELS = {"shared": "Shared"}
 
 
 def cmd_packset(a):
@@ -2543,6 +2563,9 @@ def cmd_packset(a):
     for name, args, hd in plan:
         args.out = os.path.join(out, name + ".fapack")
         args.name = name
+        # (the player's words for each pack; an hd pack: "Full textures: " + its base's title)
+        args.title = SET_TITLES.get(name)
+        args.label = SET_LABELS.get(name)
         if hd:
             args.split_top = os.path.join(out, hd + ".fapack")
             args.hd_name = hd
@@ -2592,6 +2615,8 @@ def main():
     p.add_argument("--from", required=True, help="maps: visuals/maps; units: visuals/work; units-faf: visuals/work_mods/faf_base; units-mods: visuals/work_mods")
     p.add_argument("--out", required=True, help="the pack file (<name>.fapack)")
     p.add_argument("--name", help="the pack's name (default: the file's name)")
+    p.add_argument("--title", help="the pack's title for the installer (pack.json \"title\"; its hd pack: \"Full textures: \" + it)")
+    p.add_argument("--label", help="the installer's word for the pack's kind, when the kind's own word would mislead (pack.json \"label\")")
     p.add_argument("--only", help="only these map folders / unit ids / mod folders, comma-separated")
     p.add_argument("--except", dest="except_", help="not these map folders / unit folders, comma-separated (after the rules)")
     p.add_argument("--files", help="only files matching these patterns (fnmatch, case ignored, comma-separated): against the "

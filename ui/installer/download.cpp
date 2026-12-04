@@ -268,6 +268,7 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
         // ("fapack 2": a list that does not carry them is a list of packs of no group)
         lp.group = p.Str("group");
         lp.base = p.Str("base");
+        lp.label = Printable(p.Str("label"), 24);
         if (lp.group != "" && lp.group != "hd" && lp.group != "ultra") return bad(lp.name + ": group \"" + lp.group + "\" is not one this setup knows");
         if (lp.group == "hd" && lp.base.empty()) return bad(lp.name + ": an hd pack that names no base");
         if (const Json* r = p.Find("requires")) {
@@ -378,11 +379,12 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
         c.kind = p.kind;
         c.group = p.group;
         c.base = p.base;
+        c.label = p.label;
         // (a pack file beside the setup that no list names: its pack.json says what it is; an hd or ultra pack is
         // optional as in a list)
         c.optional = p.group == "hd" || p.group == "ultra";
         if (p.group == "hd") c.needs = {p.base};
-        c.title = Widen(c.name);
+        c.title = Widen(CleanTitle(p.title, c.name));  // (pack.json's title, else the name)
         out.push_back(std::move(c));
     }
     if (list && list->ok) {
@@ -398,6 +400,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
             }
             same->group = lp.group;
             same->base = lp.base;
+            if (!lp.label.empty()) same->label = lp.label;
             if (!same->beside) {
             } else if (same->disk.file_size == lp.bytes) {
                 // The pack beside the setup is the listed one only if it is the same file: its sha256 decides.
@@ -410,7 +413,12 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
             same->listed = true;
             same->lp = lp;
             same->list_source = list->source;
-            same->title = Widen(lp.title.empty() ? lp.name : lp.title);
+            // (the list's title; a list published without titles names each pack by its name: then the pack file's own
+            // title, when the file lies beside the setup)
+            std::string t = lp.title.empty() ? lp.name : lp.title;
+            if (t == lp.name && same->beside && !same->disk.title.empty()) t = CleanTitle(same->disk.title, lp.name);
+            same->title = Widen(t);
+            if (same->label.empty() && same->beside) same->label = same->disk.label;
             same->optional = lp.optional;
             same->needs = lp.needs;
         }
@@ -859,6 +867,7 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
                 Log("pack %s: the file beside the setup is the listed one: no download", c.name.c_str());
             }
             packs.push_back(p);
+            res.beside.push_back(c.name);
             Hold hd;
             hd.paths = {p.path};
             hd.sizes = {c.beside_matches ? c.lp.bytes : p.file_size};
@@ -886,7 +895,9 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
         }
         double dt = Now() - tp;
         Log("pack %s: parts ready in %.1f s", c.name.c_str(), dt);
-        res.fetched.push_back(c.name);
+        // (every part read from beside the setup: the pack came from there, nothing was downloaded for it)
+        if (std::none_of(f.in_work.begin(), f.in_work.end(), [](bool w) { return w; })) res.beside.push_back(c.name);
+        else res.fetched.push_back(c.name);
         PackInfo p;
         p.parts = f.paths;
         p.path = f.paths.front();
@@ -980,6 +991,8 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
     InstallResult ir = RunInstall(pay, opt, prog);
     release();  // (the install's own readers are gone: the parts may go now)
     ir.fetched = fetched;
+    ir.beside = res.beside;
+    if (!ir.beside.empty()) Log("from beside the setup: %zu pack(s); downloaded: %zu pack(s)", ir.beside.size(), fetched.size());
     ir.downloaded = downloaded;
     ir.download_seconds = dl_seconds;
     if (ir.code == kExitOk) {

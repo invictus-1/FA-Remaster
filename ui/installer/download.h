@@ -21,6 +21,7 @@ struct ListPart {
 struct ListPack {
     // group: "" (a pack of its own, or a base pack), "hd" (the full textures of `base`), "ultra" (the 8k ground).
     std::string group, base;
+    std::string label;  // the window's word for the pack's kind, when the kind's own would mislead ("Shared")
     std::string name, kind, title, sha256, pack_made, pack_commit;
     uint64_t bytes = 0, installed_bytes = 0, file_count = 0;
     std::vector<std::string> needs;
@@ -48,6 +49,15 @@ struct Choice {
     std::string name, kind;
     std::string group, base;        // as the list's (or the pack file's) pack.json says
     std::string textures;           // (a base pack with an hd pack) what is installed now: "standard", "full", "" none
+    std::string label;              // the list's (or pack.json's) word for its kind; "" = the kind's own word
+    // Whether every byte of the pack comes from beside the setup (the pack file itself, or all its parts): nothing to
+    // download, and the window says "beside the setup".
+    bool FromBeside() const {
+        if (beside_matches || (!listed && beside)) return true;
+        if (!listed || beside_parts.empty()) return false;
+        for (auto& p : beside_parts) if (p.empty()) return false;
+        return true;
+    }
     std::wstring title;
     bool listed = false;
     ListPack lp;

@@ -31,7 +31,8 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "op
          "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_list_failed", "options_from_list",
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
-         "options_add_full", "installing_rebuilding", "done_standard", "done_full"]
+         "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "installing_add_full",
+         "installing_placing", "done_beside", "uninstall_done"]
 STRIPS = ["transition_welcome_to_checks_strip.png", "transition_options_to_installing_strip.png"]
 
 
@@ -2258,6 +2259,82 @@ def pack2_tests(W, base_exe, faf, logs, inst):
         srv.stop()
 
 
+def round4_tests(W, setup, base_exe, faf, logs, inst):
+    """Chris's first real install (2026-12-04): the set's titles and the shared pack's label (package.py packset and
+    publish), packs beside the setup said so, the program kept when it is unchanged. The window's states are the /shot=
+    pictures (options_beside, installing_add_full, installing_placing, done_beside, done_full, uninstall_done)."""
+    sys.path.insert(0, SIDE_TOOLS)
+    import test_packs2 as tp2
+    std = ["/silent", "/noregistry", "/noshortcuts"]
+    R4 = os.path.join(W, "r4")
+    os.makedirs(R4, exist_ok=True)
+    rl = os.path.join(R4, "logs")
+    os.makedirs(rl, exist_ok=True)
+    MADE = "2026-12-04 12:00 -0700"
+    work, mods, maps = tp2.make_world(os.path.join(R4, "world"))
+    sdir = os.path.join(R4, "set")
+    c, out = package("packset", "--units", work, "--units-faf", os.path.join(mods, "faf_base"), "--maps", maps, "--out", sdir, "--workers", "4", "--made", MADE)
+    want = {"maps-setons_r": "Seton's Clutch, remastered", "shared": "Ground and effects", "units-uef": "UEF units", "units-cybran": "Cybran units",
+            "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units", "units-other": "Other units",
+            "ground-ultra": "Ultra ground (8k)"}
+    titles, bad = {}, []
+    for n in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        if n.endswith(".fapack"):
+            info_, _ = tp2.listing(os.path.join(sdir, n))
+            titles[info_["name"]] = (info_.get("title"), info_.get("label"))
+    for name, (t, lab) in titles.items():
+        base = name[:-3] if name.endswith("-hd") else name
+        expect = ("Full textures: " + want[base]) if name.endswith("-hd") else want.get(name)
+        if t != expect or (lab or None) != ({"shared": "Shared"}.get(name)):
+            bad.append((name, t, lab))
+    check("r4 1: package.py packset gives every pack of the set its title (an hd pack 'Full textures: ' + its base's), and the shared pack the label 'Shared'",
+          c == 0 and len(titles) >= 10 and not bad, f"{len(titles)} packs; wrong {bad[:3]}")
+    # publish carries them into packs.json (the title when no --title is given; the label as it is)
+    pub = os.path.join(R4, "pub")
+    c, o = publish("--packs", *[os.path.join(sdir, n + ".fapack") for n in ("maps-setons_r", "shared", "shared-hd", "units-uef", "units-uef-hd")],
+                   "--out", pub, "--part-bytes", str(1 << 20))
+    doc = json.load(open(os.path.join(pub, "packs.json"), encoding="utf-8")) if c == 0 else {"packs": []}
+    by = {p["name"]: p for p in doc["packs"]}
+    check("r4 1: publish carries the titles and the label into packs.json",
+          c == 0 and by.get("shared", {}).get("title") == "Ground and effects" and by.get("shared", {}).get("label") == "Shared"
+          and by.get("units-uef-hd", {}).get("title") == "Full textures: UEF units" and by.get("maps-setons_r", {}).get("title") == "Seton's Clutch, remastered",
+          str({k: (v.get("title"), v.get("label")) for k, v in by.items()})[:300])
+    # Chris's way: the setup with the release's packs.json and parts beside it. The setup shows the titles and the label,
+    # says every pack lies beside it, and downloads nothing.
+    sd = os.path.join(R4, "setup_beside")
+    os.makedirs(sd)
+    shutil.copy(base_exe, os.path.join(sd, "FARemasteredSetup.exe"))
+    for n in os.listdir(pub):
+        os.link(os.path.join(pub, n), os.path.join(sd, n))
+    t = os.path.join(inst, "r4_beside")
+    c, _ = run(os.path.join(sd, "FARemasteredSetup.exe"), *std, "/dir=" + t, "/faf=" + faf, "/log=" + os.path.join(rl, "beside.log"))
+    lt = log_text(os.path.join(rl, "beside.log"))
+    check("r4 1-3: the list beside the setup with its parts beside it: the titles and the label in use ('Ground and effects' [Shared]), every pack's parts "
+          "beside the setup, 'from beside the setup: 3 pack(s); downloaded: 0 pack(s)' (exit 0)",
+          c == 0 and 'listed pack shared, "Ground and effects" [Shared]' in lt and lt.count("its parts lie beside the setup") == 5
+          and "from beside the setup: 3 pack(s); downloaded: 0 pack(s)" in lt, f"exit {c}")
+    # 5. The program unchanged: before 2026-12-04 a run over an install wrote every program file again (a run of the old
+    # build over the same install: "plan: 16 items ... commit: 32 renames"); now they are kept, byte for byte checked.
+    tp = os.path.join(inst, "r4_program")
+    c0, _ = run(setup, *std, "/dir=" + tp, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "prog0.log"))
+    snap = {k: v for k, v in snapshot(tp).items() if not k.startswith(("packs", "setup.json", "install.cfg", "uninstall.exe"))}
+    c1, _ = run(setup, *std, "/dir=" + tp, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "prog1.log"))
+    l1 = log_text(os.path.join(rl, "prog1.log"))
+    plan1 = re.search(r"plan: (\d+) items", l1)
+    ren1 = re.search(r"commit: (\d+) renames", l1)
+    with open(os.path.join(tp, "data", "lua", "x.lua"), "wb") as f:
+        f.write(b"changed by hand\n")
+    c2, _ = run(setup, *std, "/dir=" + tp, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "prog2.log"))
+    l2 = log_text(os.path.join(rl, "prog2.log"))
+    c3, vo = package("verify", "--folder", tp)
+    snap2 = {k: v for k, v in snapshot(tp).items() if not k.startswith(("packs", "setup.json", "install.cfg", "uninstall.exe"))}
+    check("r4 5: a run over an install with the same program keeps every program file (no write, no rename: 'program: 12 of 12 ... kept', "
+          "only the setup's own 3 files placed: 6 renames); a file changed by hand is written again alone (11 of 12 kept); verify clean",
+          c0 == 0 and c1 == 0 and "program: 12 of 12 files already in place" in l1 and plan1 and plan1.group(1) == "3" and ren1 and ren1.group(1) == "6"
+          and c2 == 0 and "program: 11 of 12 files already in place" in l2 and snap2 == snap and "missing 0, changed 0" in vo,
+          f"exits {c0} {c1} {c2}; plan {plan1.group(1) if plan1 else '?'} items, {ren1.group(1) if ren1 else '?'} renames")
+
+
 def real2_run(set_dir, rel_exe, out):
     """The real "fapack 2" packs, measured: units-faf and units-cybran beside the setup (hard links: a second name in
     `out`, never a copy and never a write in the set's folder), first STANDARD, then their hd packs on top (FULL);
@@ -2380,6 +2457,7 @@ def main():
     ap.add_argument("--real-faf", default=r"C:\ProgramData\FAForever", help="FAF's folder for --real-pack (read only)")
     ap.add_argument("--review2-only", action="store_true", help="only the second review's cases and the release build's set")
     ap.add_argument("--pack2-only", action="store_true", help="only the fapack 2 cases (base, hd, both, damage, fuzz, downloads)")
+    ap.add_argument("--round4-only", action="store_true", help="only the cases of Chris's first real install (2026-12-04)")
     ap.add_argument("--downloads-only", action="store_true", help="only the download cases (against pack_server.py on 127.0.0.1)")
     ap.add_argument("--safety-only", action="store_true", help="only the three cases of what the setup deletes (safe against an older exe)")
     ap.add_argument("--old-exe", help="also run the safety and review cases against this older exe (without payload), in a folder of "
@@ -2536,6 +2614,10 @@ def main():
         if a.no_big:
             os.environ["TEST_SETUP_NO_BIG"] = "1"
         download_tests(W, setup, dist, faf, logs, inst, rb)
+        print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
+        return 1 if FAILED else 0
+    if a.round4_only:
+        round4_tests(W, setup, base_exe, faf, logs, inst)
         print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
         return 1 if FAILED else 0
     if a.pack2_only:
@@ -2751,7 +2833,9 @@ def main():
     check("rollback: a failed install into a new folder leaves no folder at all", c == 6 and not os.path.exists(t_fresh), f"exit {c}")
 
     # ---- 5. Cancel (the same path as the Cancel button), over an install and into a new folder.
-    c, _ = run(setup, *std, "/dir=" + t1, "/faf=" + faf, "/packs=all", "/cancelafter=3000000", "/log=" + os.path.join(logs, "cancel.log"))
+    # (100 KB: the program is unchanged and kept since 2026-12-04, so a run over this install writes only the setup's own
+    # files, uninstall.exe the largest)
+    c, _ = run(setup, *std, "/dir=" + t1, "/faf=" + faf, "/packs=all", "/cancelafter=100000", "/log=" + os.path.join(logs, "cancel.log"))
     check("cancel: exit 7 and the existing install is exactly as before", c == 7 and snapshot(t1) == snap1, f"exit {c}")
     t_fc = os.path.join(inst, "fresh_cancel")
     c, _ = run(setup, *std, "/dir=" + t_fc, "/faf=" + faf, "/packs=all", "/cancelafter=8000000", "/log=" + os.path.join(logs, "fresh_cancel.log"))
@@ -2851,6 +2935,9 @@ def main():
 
     # ---- 7f. "fapack 2": filters, copies, base + hd (standard / full), damage, fuzz, downloads of a split pair.
     pack2_tests(W, base_exe, faf, logs, inst)
+
+    # ---- 7g. Chris's first real install (2026-12-04): titles, the label, "beside the setup", the program kept.
+    round4_tests(W, setup, base_exe, faf, logs, inst)
 
     # ---- 8. A setup without payload (a development build) installs the packs and its own files only.
     t3 = os.path.join(inst, "nopayload")

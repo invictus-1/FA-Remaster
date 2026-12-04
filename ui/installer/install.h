@@ -70,6 +70,8 @@ struct PackInfo {
     // hd pack's base; a base pack's hd pack.
     int format = 1;
     std::string group, base, hd_pack;
+    // pack.json's words for the player (since 2026-12-04): its title, and a label the window shows for its kind.
+    std::string title, label;
     // The pack's files (its parts, or the one file) held open by the caller without write or delete sharing, after
     // their sha256 was checked through these handles (download.h RunWithDownloads): the install reads them, not the
     // names. Not owned here.
@@ -149,6 +151,10 @@ struct Progress {
     // Everything before it in that order is done.
     std::atomic<int> source{-2};
     std::atomic<bool> rebuilding{false};  // the file now is an hd pack's: the original rebuilt ("rebuilding textures")
+    // The program's files: how many there are, and how many are at their place already, byte for byte (kept: not
+    // written again, not renamed). The commit: files put in place so far, of how many.
+    std::atomic<uint64_t> payload_files{0}, payload_kept{0};
+    std::atomic<uint64_t> placed{0}, to_place{0};
     // Downloads, before the install: which chosen pack (index as `source`), and how far (bytes asked of the net in this
     // run, of what was still to fetch). dl_state: 0 none, 1 downloading, 2 checking a part already on disk, 3 all
     // downloads done.
@@ -186,6 +192,8 @@ struct InstallResult {
     // Downloads (download.h RunWithDownloads): the packs fetched in this run, the ones still missing after a failure
     // or a Cancel, the bytes asked of the net and how long that took, and where the kept parts are.
     std::vector<std::string> fetched, missing;
+    std::vector<std::string> beside;   // the packs whose bytes all came from beside the setup (no download)
+    uint64_t payload_kept = 0;         // the program's files already at their place, byte for byte: left as they are
     uint64_t downloaded = 0;
     double download_seconds = 0;
     std::wstring parts_kept_in;
