@@ -654,6 +654,25 @@ int main(int argc, char** argv) {
       Logf(LogLevel::Info, "moho64ui: the game's files are not FAF's: FAF's units' remasters not mounted (%s)", hostfs::DisplayPath(folder).c_str());
   }
 #endif
+  // The remastered interface pictures (ours: the factions' loading screens, Chris 2026-12-04; docs/ui-options-layout.md, "Loading Screens"):
+  // <remasters root>/_ui/export/moho64 at /remaster_ui, the first root that has the folder, unless it holds a file named
+  // HOLD (the visuals track's sign, as for the units and the effects: render/remasters.h). The lab's root is
+  // visuals/work (--remasters); an installed copy's is units/ beside the program, where the shared art pack puts
+  // _ui/ (ui/tools/package.py). The interface's scripts ask for a file there and fall back to the original's when it
+  // is missing (ui/data/hook/lua/ui/game/gamemain.lua, RemasterLoadingPicture). Not inside the world's picture's
+  // switch: the interface draws these itself.
+  for (const std::string& folder : remastersFolders) {
+    const std::string ui = folder + "/_ui/export/moho64";
+    if (!hostfs::IsDirectory(ui)) continue;
+    if (hostfs::IsFile(ui + "/HOLD")) {
+      Logf(LogLevel::Info, "moho64ui: the remastered interface pictures in %s are held (HOLD): not used", hostfs::DisplayPath(ui).c_str());
+      continue;
+    }
+    if (vfs.Mount(ui, "/remaster_ui")) {
+      Logf(LogLevel::Info, "moho64ui: remastered interface pictures from %s", hostfs::DisplayPath(ui).c_str());
+      break;
+    }
+  }
   Logf(LogLevel::Info, "moho64ui: %zu search paths, %zu files", vfs.MountCount(), vfs.FileCount());
   // The game's and the mods' part of the report bundle's block (part (b), 2026-11-15: the machine's lines are at the
   // log's head, these come once the files are mounted): whose game files (FAF's, with the version its

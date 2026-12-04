@@ -462,3 +462,48 @@ switch, no levels. An option because of Chris's rule that a new look keeps the e
 Tests: `ui/tests/options_tabs.lua` (on at first, switched by the console as the row's `set` does), `device_lost.lua`
 (switched off it reaches the world's own switch, also on a world made anew), `lobby.lua` (the rows' count). What the
 shadows look like is the renderer's own proof.
+
+## "Loading Screens" (built 2026-12-04; Chris: the remastered faction loading pictures, a first-release item)
+
+A toggle in the **Interface** tab, under its header "FA Remastered", after Menu Battle Sound (`remaster_loading_screens`,
+values `remastered` / `original`; REMASTERED by default; no console command: the loading screen reads the option itself
+when a game loads; set by no preset level). Beside Menu Background, the other row for what the interface shows behind
+itself; the Remastered tab stays the world's picture (section 2's rule "Not moved: interface features").
+
+What it changes: the picture of a game's loading screen and of FAF's "IN TRANSIT" cover after it. Remastered: the
+visuals track's faction pictures (3840 x 2160, BC7, one level: `<remasters root>/_ui/export/moho64/loading/<faction>_load.dds`,
+<faction> the faction's `loadingTexture` of FAF's /lua/factions.lua in lower case). Original: the game's own, which is
+also what a faction without a remastered file shows either way.
+
+- **Where the pictures are shown** (FAF's /lua/ui/game/gamemain.lua): during the load, `LoadDialog` plays the faction's
+  film (`/movies/<faction>_load.sfd`, `Movie` + `FillParent`): the remastered still takes the film's place (a Bitmap
+  made by our maker for the chunk's `Movie`, for that one call), FAF's IN TRANSIT and tip lines and our load-step lines
+  over it as over the film. After the load, `StopLoadingDialog` lays `<faction>_load.dds` over the window, fading it from
+  1.5 s to 3.5 s: its one Bitmap gets the remastered texture (the chunk's `Bitmap`, ours for that one call). Our hook:
+  ui/data/hook/lua/ui/game/gamemain.lua (`RemasterLoadingPicture`, `RemasterCoverTexels`, `RemasterEmblemBottom`,
+  `RemasterLoadScreen` for the tests).
+- **Cover, not stretch**: a remastered picture fills the window with its shape kept, centred, the overflow cut off. Made
+  by the texels shown (`SetUV`, whole texels, texture border 0), the bitmap itself the window's size, so the graphics
+  card still takes it as the picture over the whole window (maui/control.cpp `OfferToCard`). Laid again when the window's
+  size changes (the still's and the cover's frame step). The original's pictures stay stretched, as the original has
+  them. Texels shown of 3840 x 2160: 16:9 all; 2560x1080 (21:9) 0,270-3840,1890; 1920x1200 (16:10) 192,0-3648,2160;
+  1280x1024 (5:4) 570,0-3270,2160.
+- **The screen's lines over a remastered picture** (2026-12-04, the lead's rule): none lies on the emblem, at any window
+  size and interface scale. FAF's IN TRANSIT line (on the loading screen and on the cover after it) goes 10 pixels
+  under the emblem's lowest point in the cropped picture where that is lower than FAF's place (200 below the middle;
+  the art's composition: centre y 1048, ring ticks to radius 389, the same bound for all four factions); FAF's tip line
+  follows it (FAF's CenteredBelow 40); ours keep 14 under FAF's lowest line, the second 26 under the first, never above
+  their own places. Everything stays 8 pixels inside the window's bottom: in a window too short for that the lines go
+  as low as fits (measured: 1280x720 at interface scale 200 %, IN TRANSIT then on the ring's lower edge). With the
+  original's pictures every line keeps FAF's place exactly. Places (y, scale 100 %): 1920x1080 IN TRANSIT 729 (FAF 728),
+  ours 831 / 857 as before; 2560x1080 788 / ours 888, 914; 1920x1200 809 / 909, 935; 1280x1024 700 (FAF's) / 803, 829;
+  3840x2160 1447 / 1547, 1573. `RemasterPlaceUnderEmblem` in the hook.
+- **The files**: mounted at `/remaster_ui/` from the first `--remasters` root that has `_ui/export/moho64` without a
+  HOLD file (ui/app/main.cpp); in an installed copy that root is `units/` beside the program, and the shared art pack
+  carries `_ui` (ui/tools/package.py packset: shared = _effects, _terrain, _ui). The interface's texture reader decodes
+  BC7 on the processor (ui/draw/bc7.cpp; ~75 ms for one 3840 x 2160 picture, once, in the loading screen's first
+  frame); checked texel for texel against texconv's own decoding: the four pictures and two made-up files that use all
+  eight modes, 64 of the two-subset and 61 of the three-subset partitions: no texel differs.
+
+Test: `ui/tests/loadscreen.lua` (cases cybran at five window sizes, uef, aeon, seraphim, missing: a root without the
+faction's file, off: the option on Original).

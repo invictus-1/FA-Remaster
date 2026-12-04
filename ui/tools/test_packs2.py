@@ -204,6 +204,8 @@ def make_world(top):
     put(os.path.join(work, "_terrain", "export", "moho64", "remap.json"), b'{"materials": {}}')
     put(os.path.join(work, "_effects", "export", "moho64", "env", "common", "decals", "scorch_albedo.dds"), dds("BC7", 2048, 2048, seed=96))
     put(os.path.join(work, "_effects", "export", "moho64", "textures", "particles", "spark.dds"), dds("BC3", 256, 256, dx10=False, seed=97))
+    # (the interface's own pictures, 2026-12-04: a faction's loading screen, one level, as the visuals track writes it)
+    put(os.path.join(work, "_ui", "export", "moho64", "loading", "cybran_load.dds"), dds("BC7", 2048, 1152, mips=1, seed=98))
     os.makedirs(mods, exist_ok=True)
     with open(os.path.join(mods, "MODS.json"), "w") as f:
         json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}}}, f)
@@ -329,7 +331,7 @@ def test_world():
     hinfo, hlst = listing(os.path.join(out, "all-hd.fapack"))
     paths = [f["path"] for f in lst["files"]]
     folders = {p.split("/")[1] for p in paths}
-    check(folders == {"UEL0001", "URL0001", "XSL0001", "UAL0001", "QQX0001", "_terrain", "_effects"},
+    check(folders == {"UEL0001", "URL0001", "XSL0001", "UAL0001", "QQX0001", "_terrain", "_effects", "_ui"},
           f"the selection: the private unit, the mod unit, the held unit left out ({sorted(folders)})")
     check(not any(".bak" in p for p in paths), "no *.bak_* file packed")
     check(info["format"] == "fapack 2" and info["hd_pack"] == "all-hd" and info["textures"] == "standard"
@@ -582,6 +584,11 @@ def test_packset_and_fetch(work, mods, maps):
     si, sl = listing(os.path.join(sout, "shared.fapack"))
     check(gi["group"] == "ultra" and gi["requires"] == ["shared"] and not any("_8k" in f["path"] for f in sl["files"]) and si["hd_pack"] == "shared-hd",
           "packset: ground-ultra in group ultra, requires shared; shared without the 8k files, its hd pack shared-hd")
+    _, shl_hd = listing(os.path.join(sout, "shared-hd.fapack"))
+    ui_files = [f for f in sl["files"] if f["path"].split("/")[1] == "_ui"]
+    check([f["path"] for f in ui_files] == ["units/_ui/export/moho64/loading/cybran_load.dds"] and not any("reduced" in f for f in ui_files)
+          and not any(f["path"].split("/")[1] == "_ui" for f in shl_hd["files"]),
+          "packset: the interface's pictures (_ui) in shared, whole (one level: nothing of them in shared-hd)")
     mi, ml = listing(os.path.join(sout, "maps-setons_r.fapack"))
     check(mi["kind"] == "maps" and "hd_pack" not in mi and not any("reduced" in f for f in ml["files"]), "packset: the map whole (no split)")
     # -- publish + fetch of a split pair (and the ultra pack) through pack_server on 127.0.0.1

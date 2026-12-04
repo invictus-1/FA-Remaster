@@ -27,7 +27,7 @@ do). Seven subcommands (publish and fetch at the end):
 
     py ui/tools/package.py packset --units <visuals/work> [--units-faf <visuals/work_mods/faf_base>] [--maps <visuals/maps>]
                                    --out <folder> [--workers 8] [--made <text>]
-        Today's whole set under fixed names: maps-setons_r, shared + shared-hd, ground-ultra (the ground's 8k tier,
+        Today's whole set under fixed names: maps-setons_r, shared (_effects, _terrain, _ui) + shared-hd, ground-ultra (the ground's 8k tier,
         optional, group "ultra"), units-<faction> + units-<faction>-hd for each faction that holds a unit, units-faf +
         units-faf-hd; a table of files, bytes, pack bytes, times; packset.json.
 
@@ -2548,7 +2548,11 @@ def cmd_packset(a):
     plan = []
     if a.maps:
         plan.append(("maps-setons_r", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R", **common), None))
-    plan.append(("shared", pack_args(kind="units", **{"from": units}, only="_effects,_terrain", except_files="*8k*.dds", **common),
+    # (the shared art: the effects, the ground and, once the visuals track has made it, the interface's own pictures,
+    # _ui: the factions' loading screens, 2026-12-04, which the program mounts from units/_ui/export/moho64 at
+    # /remaster_ui: ui/app/main.cpp. One level each, so whole in the base pack, nothing of them in shared-hd.)
+    shared_folders = ["_effects", "_terrain"] + (["_ui"] if os.path.isdir(os.path.join(units, "_ui")) else [])
+    plan.append(("shared", pack_args(kind="units", **{"from": units}, only=",".join(shared_folders), except_files="*8k*.dds", **common),
                  "shared-hd"))
     plan.append(("ground-ultra", pack_args(kind="units", **{"from": units}, only="_terrain", files="*8k*.dds", group="ultra",
                                            requires_pack="shared", **common), None))

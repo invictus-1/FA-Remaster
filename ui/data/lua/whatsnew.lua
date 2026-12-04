@@ -9,6 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-04", lines = {
+        "New loading screens: each faction's loading picture remade at 4K, filling any screen shape without stretching (Options > Interface > Loading Screens: Remastered or Original). Animated versions are being made.",
         "The unit spawner (Alt + F2) searches without stutter: typing in its search box is about thirty times quicker with many mods' units.",
         "Your allies' pause marks are off by default (Options > Remastered > Units & Readability > Allies' Pause Marks). An option kept from before stays as it was.",
         "Switching FSR 3 or Frame Generation in a game that needs the anti-aliasing changed now says \"from the next game\" on the option itself.",

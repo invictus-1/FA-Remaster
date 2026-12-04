@@ -1,4 +1,5 @@
-// Texture files to pixels: .dds (DXT1, DXT3, DXT5 and uncompressed formats), top mip level only,
+// Texture files to pixels: .dds (DXT1, DXT3, DXT5, BC7 (draw/bc7.h: our remastered interface pictures, 2026-12-04)
+// and uncompressed formats), top mip level only,
 // .png (FAF's newer interface pictures: 8 and 16 bits a channel, grey, colour and palette, with or
 // without alpha; interlaced files are not read), .bmp and .tga. The original hands every file to
 // D3DX (D3DXCreateTextureFromFileInMemoryEx, DeviceD3D9 0x8ecd20), which knows a file by its
@@ -17,6 +18,7 @@
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "draw/bc7.h"
 #include "draw/draw.h"
 
 // (JPEG only, from memory, its functions this file's own)
@@ -126,6 +128,14 @@ bool DecodeDds(const std::string& d, Image& img) {
   img.width = w;
   img.height = h;
   img.pixels.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+  if ((pfFlags & 4) && fourCC == 0x30315844) {  // "DX10": the format in the header's extension (ours: BC7 alone)
+    if (d.size() < 148) return false;
+    const uint32_t format = Le32(d, 128);
+    const size_t blocks = static_cast<size_t>((w + 3) / 4) * static_cast<size_t>((h + 3) / 4);
+    if ((format != 98 && format != 99) || 148 + blocks * 16 > d.size()) return false;  // (BC7_UNORM, BC7_UNORM_SRGB)
+    DecodeBc7(reinterpret_cast<const uint8_t*>(d.data()) + 148, w, h, img.pixels.data());
+    return true;
+  }
   if (pfFlags & 4) {  // DDPF_FOURCC
     int kind = fourCC == 0x31545844 ? 1 : (fourCC == 0x33545844 || fourCC == 0x32545844) ? 3
              : (fourCC == 0x35545844 || fourCC == 0x34545844) ? 5 : 0;

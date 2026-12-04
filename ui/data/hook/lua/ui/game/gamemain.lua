@@ -216,20 +216,167 @@ function RemasterLoadLineText(work, before, waited)
     return ""
 end
 
+-- FA Remastered: the remastered loading screens (Chris, 2026-12-04, a first-release item; the option "Loading
+-- Screens", Remastered by default: ui/data/hook/lua/options/options.lua; docs/ui-options-layout.md, "Loading Screens").
+-- The visuals track draws each faction's picture at 3840 x 2160 (<remasters>/_ui/export/moho64/loading/<name>.dds, at
+-- /remaster_ui/loading/ here: ui/app/main.cpp), <name> the faction's own loadingTexture in lower case (FAF's
+-- /lua/factions.lua: '/UEF_load.dds' -> uef_load.dds), so a faction without one keeps the original's.
+-- Where the original shows its faction's picture, the remastered one is shown in its place:
+--   during the load: the game's screen plays the faction's film there (LoadDialog: /movies/<faction>_load.sfd,
+--     stretched over the window); the remastered still takes the film's place, its lines over it as over the film;
+--   after the load: StopLoadingDialog's "IN TRANSIT" cover, the faction's <faction>_load.dds over the window fading
+--     out from 1.5 s to 3.5 s; the remastered picture is that cover's texture.
+-- Both are laid as a COVER: scaled to fill the window with their shape kept, centred, what lies outside the window cut
+-- off (the art keeps what matters off its outer 12 percent, so 21:9, 16:10, 4:3 and 5:4 lose nothing of it). The
+-- original's pictures stay stretched, as the original has them. The cut is made by the texels shown (Bitmap SetUV,
+-- whole texels), the bitmap itself the window's size: so the graphics card still draws it over the whole window
+-- (maui/control.cpp OfferToCard: a picture that covers exactly the window). What was shown, for the tests:
+-- RemasterLoadScreen.loading (the file shown during the load, or "film": the original's), .transit (the cover's file,
+-- or "original"), .cover (texels: the texels shown { x0, y0, x1, y1 }; window: the window's size { w, h }; at the last
+-- layout of a remastered picture).
+RemasterLoadScreen = { loading = false, transit = false, cover = false }
+
+-- The remastered picture for the profile's loading faction (as FAF's LoadDialog and StopLoadingDialog choose it), or
+-- false: the option says Original, or there is no remastered file for that faction.
+function RemasterLoadingPicture()
+    if Prefs.GetOption('remaster_loading_screens') == 'original' then return false end
+    local factions = import("/lua/factions.lua").Factions
+    local pref = Prefs.GetFromCurrentProfile('LoadingFaction')
+    local texture = factions[pref] and factions[pref].loadingTexture or '/UEF_load.dds'
+    local path = '/remaster_ui/loading/' .. string.lower(string.gsub(texture, '^.*/', ''))
+    if DiskGetFileInfo(path) then return path end
+    return false
+end
+
+-- The texels of a texW x texH picture shown to cover a winW x winH window: the window's shape, as large as the picture
+-- holds, centred (whole texels).
+function RemasterCoverTexels(texW, texH, winW, winH)
+    if texW <= 0 or texH <= 0 or winW <= 0 or winH <= 0 then return 0, 0, texW, texH end
+    local w, h = texW, texH
+    if texW * winH > texH * winW then
+        w = math.floor(texH * winW / winH + 0.5)  -- (a narrower window: the sides cut off)
+    else
+        h = math.floor(texW * winH / winW + 0.5)  -- (a taller one: the top and the bottom)
+    end
+    local x0, y0 = math.floor((texW - w) / 2), math.floor((texH - h) / 2)
+    return x0, y0, x0 + w, y0 + h
+end
+
+-- The lowest point of the emblem of a remastered picture laid as a cover on `bitmap`, in the window's pixels (the art's
+-- composition, the visuals track's, 2026-12-04: the emblem centred at x 1920, y 1048 of 3840 x 2160, its ring's ticks to
+-- radius 389; Seraphim's has no ring, its heart smaller, inside that). From the bitmap's place and the cover's rule, so
+-- that a line laid by it follows a new window size at once.
+function RemasterEmblemBottom(bitmap)
+    local tw, th = bitmap.BitmapWidth(), bitmap.BitmapHeight()
+    local top, w, h = bitmap.Top(), bitmap.Right() - bitmap.Left(), bitmap.Bottom() - bitmap.Top()
+    local _, y0, _, y1 = RemasterCoverTexels(tw, th, w, h)
+    if y1 <= y0 or th <= 0 then return top end
+    return top + ((1048 + 389) * th / 2160 - y0) * h / (y1 - y0)
+end
+
+-- The text lines below `root` (not `root` itself), in the order they were made: FAF's own on its two screens (the
+-- loading screen's IN TRANSIT line, then its tip line when the tips are on; the cover's IN TRANSIT line).
+local function RemasterTextsIn(root)
+    local found = {}
+    root:ApplyFunction(function(c)
+        if c ~= root and c.GetText and c.SetText then table.insert(found, c) end
+    end)
+    return found
+end
+
+-- FAF's ":: IN TRANSIT ::" line over a remastered picture (`bitmap`, laid as a cover over `parent`, the window): FAF lays
+-- it 200 below the window's middle (AtCenterIn, scaled by the interface's scale), which a remastered emblem can reach
+-- (21:9, 16:10, 4K at scale 1). It goes 10 pixels under the emblem's lowest point where that is lower than FAF's place;
+-- what hangs under it (`below()`: pixels: FAF's tip line, laid 40 under it by FAF, and our two lines) is kept inside the
+-- window, 8 pixels from its bottom: where the window is too short for both, the lines go as low as fits (on the emblem
+-- then). The original's pictures keep FAF's place. Its tip follows it (FAF's CenteredBelow).
+local function RemasterPlaceUnderEmblem(line, bitmap, parent, below)
+    line.Top:Set(function()
+        local scale = LayoutHelpers.GetPixelScaleFactor()
+        local top = math.floor(parent.Top() + (parent.Height() - line.Height()) * 0.5 + 200 * scale)
+        top = math.max(top, math.ceil(RemasterEmblemBottom(bitmap) + 10))
+        return math.min(top, math.floor(parent.Bottom() - 8 - line.Height() - below()))
+    end)
+end
+
+-- The cover laid on `bitmap` (made with border 0 and filling the window) for the window's size now; again only when
+-- that size changed.
+local function RemasterCover(bitmap)
+    -- (its place's own size: FillParent sets its edges; its Width and Height stay the texture's)
+    local tw, th = bitmap.BitmapWidth(), bitmap.BitmapHeight()
+    local ww, wh = bitmap.Right() - bitmap.Left(), bitmap.Bottom() - bitmap.Top()
+    local size = tw .. 'x' .. th .. ' ' .. ww .. 'x' .. wh
+    if bitmap.remasterCoverFor == size then return end
+    bitmap.remasterCoverFor = size
+    local x0, y0, x1, y1 = RemasterCoverTexels(tw, th, ww, wh)
+    bitmap:SetUV(x0 / tw, y0 / th, x1 / tw, y1 / th)
+    RemasterLoadScreen.cover = { texels = { x0, y0, x1, y1 }, window = { ww, wh } }
+end
+
 do
     local RemasterGameLoadDialog = LoadDialog
     LoadDialog = function(parent)
-        local movie = RemasterGameLoadDialog(parent)
+        -- (the remastered still in the film's place: the game's own screen made with our maker for its `Movie`, a
+        -- local of this chunk, for that one call; the still takes the film's calls, Loop and Play, as nothing)
+        local picture = RemasterLoadingPicture()
+        local movie
+        if picture then
+            local film = Movie
+            Movie = function(at, file)
+                local still = Bitmap(at)
+                still:SetTexture(picture, 0)
+                still.Loop = function(self, loop) end
+                still.Play = function(self) end
+                still:SetNeedsFrameUpdate(true)
+                still.OnFrame = function(self, delta) RemasterCover(self) end
+                return still
+            end
+            local made, why = pcall(RemasterGameLoadDialog, parent)
+            Movie = film
+            if not made then error(why, 0) end
+            movie = why
+            RemasterCover(movie)  -- (laid out by the screen now: the cover from its first frame)
+            RemasterLoadScreen.loading = picture
+        else
+            movie = RemasterGameLoadDialog(parent)
+            RemasterLoadScreen.loading = "film"
+        end
+        LOG("moho64ui: the loading screen shows " .. (picture or "the faction's film (the original's)"))
         RemasterLoadLine.text, RemasterLoadLine.looks, RemasterLoadLine.step, RemasterLoadLine.stepSeen = "", 0, "", {}
         -- (a line of the two, placed as the screen's own: its ":: IN TRANSIT ::" is 200 below the middle and its tip,
         -- one line, 40 under that; ours come under the tip)
+        -- Over a remastered picture the screen's lines never lie on its emblem: FAF's IN TRANSIT goes under it where it
+        -- reaches lower (RemasterPlaceUnderEmblem), its tip follows, and ours keep under FAF's lowest line (14 under it,
+        -- the second 26 under the first: their places under FAF's own as the screen has them at 1920 x 1080), never
+        -- above their own places unless those lie outside the window. Room for ours is kept under FAF's (60 at scale 1)
+        -- even before they are made.
+        local fafLines = picture and RemasterTextsIn(movie) or {}
+        local inTransit, tip = fafLines[1], fafLines[2]
+        if inTransit then
+            RemasterPlaceUnderEmblem(inTransit, movie, parent, function()
+                local scale = LayoutHelpers.GetPixelScaleFactor()
+                return (tip and (40 * scale + tip.Height()) or 0) + 60 * scale
+            end)
+        end
+        local lowest = tip or inTransit
         local function Line(below)
             local line = UIUtil.CreateText(movie, "", 16, UIUtil.bodyFont)
             line:SetColor('FFA0A8B0')
             line:SetDropShadow(true)
             LayoutHelpers.AtCenterIn(line, parent, below)
+            if lowest then
+                line.Top:Set(function()
+                    local scale = LayoutHelpers.GetPixelScaleFactor()
+                    local top = math.floor(parent.Top() + (parent.Height() - line.Height()) * 0.5 + below * scale)
+                    local under = math.floor(lowest.Bottom() + (14 + below - 300) * scale)
+                    -- (and inside the window: their own place too low for it gives way, never above FAF's lines)
+                    local fits = math.floor(parent.Bottom() - 8 - line.Height() - (326 - below) * scale)
+                    return math.max(under, math.min(math.max(top, under), fits))
+                end)
+            end
             return line
         end
+        RemasterLoadLine.lay = Line  -- (for the tests: a line laid as this screen lays its own; ui/tests/loadscreen.lua)
         ForkThread(function()
             local began = moho64ui_WallSeconds()
             local first = rawget(_G, 'moho64ui_ShaderWork') and moho64ui_ShaderWork()
@@ -273,5 +420,48 @@ do
             end
         end)
         return movie
+    end
+end
+
+-- FA Remastered: the "IN TRANSIT" cover after the load with the remastered picture (RemasterLoadScreen above): the
+-- game's own StopLoadingDialog, its one Bitmap (the cover; `Bitmap` a local of this chunk, ours for that one call)
+-- given the remastered texture, then laid as a cover, again whenever the window's size changes while it fades (its
+-- fade, the game's OnFrame, goes on as it was).
+do
+    local RemasterGameCreateWldUIProvider = CreateWldUIProvider
+    function CreateWldUIProvider()
+        RemasterGameCreateWldUIProvider()
+        local stop = provider.StopLoadingDialog
+        provider.StopLoadingDialog = function(self)
+            local picture = RemasterLoadingPicture()
+            if not picture then
+                RemasterLoadScreen.transit = "original"
+                return stop(self)
+            end
+            local bitmap, cover = Bitmap, false
+            Bitmap = function(parent, file, name)
+                local made = bitmap(parent, file, name)
+                if not cover then
+                    cover = made
+                    made:SetTexture(picture, 0)
+                end
+                return made
+            end
+            local done, why = pcall(stop, self)
+            Bitmap = bitmap
+            if not done then error(why, 0) end
+            RemasterLoadScreen.transit = picture
+            if cover and not IsDestroyed(cover) then
+                RemasterCover(cover)
+                -- (its IN TRANSIT line under the emblem, as on the loading screen; nothing hangs under it here)
+                local inTransit = RemasterTextsIn(cover)[1]
+                if inTransit then RemasterPlaceUnderEmblem(inTransit, cover, GetFrame(0), function() return 0 end) end
+                local fade = cover.OnFrame
+                cover.OnFrame = function(this, delta)
+                    RemasterCover(this)
+                    if fade then fade(this, delta) end
+                end
+            end
+        end
     end
 end

@@ -1359,6 +1359,24 @@ table.insert(options.ui.items, {
         },
     },
 })
+-- The factions' loading screens (Chris, 2026-12-04: the visuals track's remastered pictures; docs/ui-options-layout.md,
+-- "Loading Screens"): read by the loading screen itself when a game loads (ui/data/hook/lua/ui/game/gamemain.lua,
+-- RemasterLoadingPicture), so nothing is sent. Remastered by default (Chris's rule: a new look on, the original's way a
+-- choice); a faction whose remastered picture is not there shows the original's either way.
+table.insert(options.ui.items, {
+    title = "Loading Screens",
+    key = 'remaster_loading_screens',
+    tip = "The picture behind a game's loading screen: the remastered faction art, or the original's faction film and picture.",
+    type = 'toggle',
+    default = 'remastered',
+    set = function(key, value, startup) end,
+    custom = {
+        states = {
+            { text = "Remastered", key = 'remastered' },
+            { text = "Original", key = 'original' },
+        },
+    },
+})
 
 -- The game's own graphics settings drive the renderer (Fidelity, Shadow Fidelity, Anti-Aliasing,
 -- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (Chris, 2026-10-15), so a player
