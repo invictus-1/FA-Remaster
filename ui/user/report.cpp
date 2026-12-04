@@ -13,9 +13,10 @@
 //   dump_freeze_before.dmp, dump_freeze_now.dmp  the dump of the run before, or of this run, as it stood without a frame
 //                      (user/freeze_dump.h, 2026-11-20), masked the same way
 //   LastGame.SCFAReplay  the game being played or last played, as far as it is written (its own format, untouched)
-//   game.prefs         the preferences file
+//   game.prefs         the preferences file, the profiles' names written "<profile name>"
 // In the text files the user's own folder (C:\Users\<name>, in any case and with either slash) is written
-// "<user folder>": a report may be passed around. Nothing is sent anywhere: the file stays on the PC until the player
+// "<user folder>", and the profiles' names "<profile name>" (MaskProfileWords: Chris, 2026-12-04): a report may be
+// passed around. Nothing is sent anywhere: the file stays on the PC until the player
 // passes it on. moho64ui_Report([note [, onDesktop]]) -> the zip's file | nil, why (the same, for a script; with
 // onDesktop the zip goes onto the Desktop: the report by hand, /moho64ui/lua/report.lua, 2026-11-20).
 // moho64ui_ReportFile("list" | "open" | "opened"): the reports on the Desktop listed and opened again, their game played
@@ -402,6 +403,246 @@ size_t MaskEnvironment(std::string& data) {
   return masked;
 }
 
+// THE PROFILES' NAMES (Chris, 2026-12-04: "yeah strip the profile names from the report"). The preferences hold the
+// player's profiles, each with its own Name, and the game writes that name into its logs (the lobby, the brains, the
+// replay's folder); a report may be posted where anyone reads it. So the names are masked as the user's folder is:
+//   game.prefs      every string whose value is a profile's name becomes "<profile name>", whatever its length;
+//   the text parts  (the logs, warnings.txt, the README's note and blocks) every place a name of 3 characters or more
+//                   stands as a whole word, in its case as written, becomes <profile name>. A name of one or two letters
+//                   is masked in game.prefs only: masked as a word through a log it would wreck the log ("Al", "Jo");
+//   the dumps       as the user's name: '_' of the same length, in UTF-16 from 3 characters, in plain bytes from 4;
+//   the replay      untouched: it holds the names the game gave its players in the game's own format, and its bytes
+//                   are what its playback and its replay proof go by (a name changed there, unproven, could change
+//                   the game it plays back: a script may read a player's name).
+// The names come from the preferences' profile table, profile = { current = N, profiles = { { ..., Name = "X", ... },
+// ... } }: each entry's own Name, not a nested table's (a lobby preset's Name = "lastGame"). No such table: no names,
+// and nothing changes. Read as Lua is read (braces' depth, strings with their escapes, comments), not by a pattern.
+
+// A Lua text's tokens, as far as the profile table needs them: names, strings (with their value, the escapes read:
+// the game writes \" \\ \n \r \0), and every other character on its own (a number's run of characters as one);
+// comments skipped.
+struct LuaToken {
+  enum Kind { Word, String, Other } kind;
+  size_t begin, end;  // (the bytes it takes in the text)
+  std::string value;  // (a Word's text, a String's value, an Other's characters)
+};
+
+std::vector<LuaToken> LuaTokens(const std::string& s) {
+  std::vector<LuaToken> out;
+  const size_t n = s.size();
+  auto longOpen = [&](size_t at) -> long {  // a long bracket [[, [=[, ... at `at`: its level, else -1
+    if (at >= n || s[at] != '[') return -1;
+    size_t k = at + 1;
+    while (k < n && s[k] == '=') ++k;
+    return k < n && s[k] == '[' ? static_cast<long>(k - at - 1) : -1;
+  };
+  auto longClose = [&](size_t at, long level, size_t* contentEnd) {  // (at: the opening's first '['; returns its end)
+    const std::string close = "]" + std::string(static_cast<size_t>(level), '=') + "]";
+    const size_t e = s.find(close, at + static_cast<size_t>(level) + 2);
+    *contentEnd = e == std::string::npos ? n : e;
+    return e == std::string::npos ? n : e + close.size();
+  };
+  for (size_t i = 0; i < n;) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    if (std::isspace(c)) {
+      ++i;
+    } else if (c == '-' && i + 1 < n && s[i + 1] == '-') {  // a comment: a long one, else to its line's end
+      size_t unused = 0;
+      const long level = longOpen(i + 2);
+      if (level >= 0) {
+        i = longClose(i + 2, level, &unused);
+      } else {
+        const size_t e = s.find('\n', i);
+        i = e == std::string::npos ? n : e + 1;
+      }
+    } else if (c == '"' || c == '\'') {
+      LuaToken t{LuaToken::String, i, 0, {}};
+      size_t k = i + 1;
+      while (k < n && s[k] != static_cast<char>(c) && s[k] != '\n') {
+        if (s[k] != '\\' || k + 1 >= n) {
+          t.value += s[k++];
+          continue;
+        }
+        const char e = s[k + 1];
+        k += 2;
+        switch (e) {
+          case 'n': t.value += '\n'; break;
+          case 'r': t.value += '\r'; break;
+          case 't': t.value += '\t'; break;
+          case 'a': t.value += '\a'; break;
+          case 'b': t.value += '\b'; break;
+          case 'f': t.value += '\f'; break;
+          case 'v': t.value += '\v'; break;
+          default:
+            if (e >= '0' && e <= '9') {  // (\ddd: up to three digits)
+              int v = e - '0';
+              for (int d = 1; d < 3 && k < n && s[k] >= '0' && s[k] <= '9'; ++d) v = v * 10 + (s[k++] - '0');
+              t.value += static_cast<char>(v);
+            } else {
+              t.value += e;  // (\" \' \\, and a line's end)
+            }
+        }
+      }
+      t.end = k < n && s[k] == static_cast<char>(c) ? k + 1 : k;  // (a string not closed ends at its line)
+      i = t.end;
+      out.push_back(std::move(t));
+    } else if (const long level = longOpen(i); level >= 0) {  // a long string (the game writes none; read all the same)
+      size_t contentEnd = 0;
+      LuaToken t{LuaToken::String, i, longClose(i, level, &contentEnd), {}};
+      size_t from = std::min(i + static_cast<size_t>(level) + 2, contentEnd);
+      if (from < contentEnd && s[from] == '\r') ++from;  // (Lua skips a newline right after the opening)
+      if (from < contentEnd && s[from] == '\n') ++from;
+      t.value = s.substr(from, contentEnd - from);
+      i = t.end;
+      out.push_back(std::move(t));
+    } else if (std::isalnum(c) || c == '_') {  // a name, or a number's characters
+      size_t k = i;
+      while (k < n && (std::isalnum(static_cast<unsigned char>(s[k])) || s[k] == '_' || (!std::isalpha(c) && c != '_' && s[k] == '.'))) ++k;
+      out.push_back({std::isdigit(c) ? LuaToken::Other : LuaToken::Word, i, k, s.substr(i, k - i)});
+      i = k;
+    } else {
+      out.push_back({LuaToken::Other, i, i + 1, std::string(1, static_cast<char>(c))});
+      ++i;
+    }
+  }
+  return out;
+}
+
+// The profiles' names in the preferences' tokens (above), each once, in their order; none without a profile table.
+std::vector<std::string> ProfileNames(const std::vector<LuaToken>& t) {
+  enum Table { Profile, Profiles, Entry, Plain };
+  std::vector<Table> open;  // (the tables open where a token stands; none at the file's own level)
+  std::vector<std::string> names;
+  auto is = [&](size_t i, char ch) { return i < t.size() && t[i].kind == LuaToken::Other && t[i].value.size() == 1 && t[i].value[0] == ch; };
+  // the key of the field whose '=' stands at `eq`: X = ..., or ["X"] = ...
+  auto key = [&](size_t eq, std::string* k) {
+    if (eq >= 1 && t[eq - 1].kind == LuaToken::Word) return *k = t[eq - 1].value, true;
+    if (eq >= 3 && is(eq - 1, ']') && t[eq - 2].kind == LuaToken::String && is(eq - 3, '[')) return *k = t[eq - 2].value, true;
+    return false;
+  };
+  for (size_t i = 0; i < t.size(); ++i) {
+    std::string k;
+    if (is(i, '{')) {
+      const bool keyed = i >= 1 && is(i - 1, '=') && key(i - 1, &k);
+      Table next = Plain;
+      if (open.empty() && keyed && k == "profile") next = Profile;
+      else if (!open.empty() && open.back() == Profile && keyed && k == "profiles") next = Profiles;
+      else if (!open.empty() && open.back() == Profiles) next = Entry;  // (each profile, with a key or without)
+      open.push_back(next);
+    } else if (is(i, '}')) {
+      if (!open.empty()) open.pop_back();
+    } else if (!open.empty() && open.back() == Entry && t[i].kind == LuaToken::String && i >= 1 && is(i - 1, '=') && key(i - 1, &k) &&
+               k == "Name" && !t[i].value.empty() && std::find(names.begin(), names.end(), t[i].value) == names.end()) {
+      names.push_back(t[i].value);
+    }
+  }
+  return names;
+}
+
+// The preferences with every string whose value is a profile's name written "<profile name>" (tokens: the
+// preferences' own); `count` counts them.
+std::string MaskProfileStrings(const std::string& prefs, const std::vector<LuaToken>& t, const std::vector<std::string>& names, size_t* count) {
+  std::string out;
+  out.reserve(prefs.size());
+  size_t from = 0;
+  for (const LuaToken& k : t) {
+    if (k.kind != LuaToken::String || std::find(names.begin(), names.end(), k.value) == names.end()) continue;
+    out.append(prefs, from, k.begin - from);
+    out += "\"<profile name>\"";
+    from = k.end;
+    ++*count;
+  }
+  out.append(prefs, from, std::string::npos);
+  return out;
+}
+
+// The character (code point) of UTF-8 text that begins at byte `at` / ends just before it; 0 at the text's edge, and
+// U+FFFD for bytes that are no UTF-8.
+uint32_t CharAt(const std::string& s, size_t at) {
+  if (at >= s.size()) return 0;
+  const unsigned char c = static_cast<unsigned char>(s[at]);
+  const int more = c < 0x80 ? 0 : (c & 0xe0) == 0xc0 ? 1 : (c & 0xf0) == 0xe0 ? 2 : (c & 0xf8) == 0xf0 ? 3 : -1;
+  if (more == 0) return c;
+  if (more < 0 || at + static_cast<size_t>(more) >= s.size()) return 0xfffd;
+  uint32_t v = c & (0x3f >> more);
+  for (int k = 1; k <= more; ++k) {
+    const unsigned char b = static_cast<unsigned char>(s[at + static_cast<size_t>(k)]);
+    if ((b & 0xc0) != 0x80) return 0xfffd;
+    v = v << 6 | (b & 0x3f);
+  }
+  return v;
+}
+uint32_t CharBefore(const std::string& s, size_t at) {
+  if (at == 0 || at > s.size()) return 0;
+  size_t b = at - 1;
+  for (int k = 0; k < 3 && b > 0 && (static_cast<unsigned char>(s[b]) & 0xc0) == 0x80; ++k) --b;
+  return CharAt(s, b);
+}
+// (a letter or digit of any script, or '_': what a word goes on with)
+bool WordChar(uint32_t c) {
+  if (c == '_') return true;
+  if (c < 0x80) return std::isalnum(static_cast<int>(c)) != 0;
+  return c <= 0xffff && c != 0xfffd && std::iswalnum(static_cast<wint_t>(c)) != 0;
+}
+
+// A text part with each profile's name of 3 characters or more written <profile name> wherever it stands as a whole
+// word (no letter, digit or '_' right before it where the name begins with one, nor right after it where it ends with
+// one), in its case as written; the longest name first where two begin at one place. What is masked already
+// ("<user folder>", "<profile name>") is left as it is, so a profile named "user" or "profile" leaves the marks whole.
+// `count` counts the places.
+std::string MaskProfileWords(const std::string& text, const std::vector<std::string>& names, size_t* count) {
+  std::vector<std::string> list;
+  for (const std::string& name : names) {
+    size_t chars = 0;
+    for (unsigned char c : name) chars += (c & 0xc0) != 0x80;
+    // (one or two letters: game.prefs only, see above)
+    if (chars >= 3) list.push_back(name);
+  }
+  if (list.empty()) return text;
+  std::sort(list.begin(), list.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+  static const std::string kMarks[] = {"<user folder>", "<profile name>"};
+  std::string out;
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size();) {
+    bool done = false;
+    for (const std::string& m : kMarks)
+      if (!done && text.compare(i, m.size(), m) == 0) out += m, i += m.size(), done = true;
+    for (size_t k = 0; !done && k < list.size(); ++k) {
+      const std::string& w = list[k];
+      if (text.compare(i, w.size(), w) != 0) continue;
+      if (WordChar(CharAt(w, 0)) && WordChar(CharBefore(text, i))) continue;
+      if (WordChar(CharBefore(w, w.size())) && WordChar(CharAt(text, i + w.size()))) continue;
+      out += "<profile name>";
+      i += w.size();
+      ++*count;
+      done = true;
+    }
+    if (!done) out.push_back(text[i++]);
+  }
+  return out;
+}
+
+// The profiles' names masked in a dump as the user's name is (MaskEnvironment): '_' of the same length wherever a name
+// stands as a whole word, in UTF-16 from 3 characters, in plain bytes (UTF-8) from 4. Returns how many places.
+size_t MaskProfileNamesInDump(std::string& dump, const std::vector<std::string>& names) {
+  size_t masked = 0;
+  for (const std::string& name : names) {
+    std::string utf16;
+    size_t chars = 0;
+    for (size_t i = 0; i < name.size(); ++chars) {
+      uint32_t c = CharAt(name, i);
+      const unsigned char lead = static_cast<unsigned char>(name[i]);
+      i += lead < 0x80 ? 1 : (lead & 0xe0) == 0xc0 ? 2 : (lead & 0xf0) == 0xe0 ? 3 : (lead & 0xf8) == 0xf0 ? 4 : 1;
+      auto unit = [&](uint32_t u) { utf16.push_back(static_cast<char>(u & 0xff)), utf16.push_back(static_cast<char>((u >> 8) & 0xff)); };
+      if (c > 0xffff) c -= 0x10000, unit(0xd800 | (c >> 10)), unit(0xdc00 | (c & 0x3ff));
+      else unit(c);
+    }
+    if (chars >= 3) masked += MaskWord(dump, utf16, true);
+    if (name.size() >= 4) masked += MaskWord(dump, name, false);
+  }
+  return masked;
+}
+
 // A zip of whole files in memory (deflated by zlib where that is smaller, else stored), UTF-8 names.
 class ZipWriter {
  public:
@@ -620,12 +861,13 @@ std::string Glance(const std::string& log, const std::string& part, bool running
 }
 
 // A crashed run's log and its dump into the zip as <part>.txt and <part>.dmp, the dump masked; the README's lines
+// (`profiles`: the profiles' names, masked in both)
 void AddCrashedRun(ZipWriter& zip, const std::filesystem::path& log, const std::filesystem::path& dumpFile,
                    const std::string& logPart, const std::string& dumpPart, const std::string& which, std::string* inside,
-                   bool withLog, std::string* glance) {
+                   bool withLog, std::string* glance, const std::vector<std::string>& profiles, size_t* profileWords) {
   std::string text;
   if (withLog && ReadWhole(log, &text)) {
-    text = ShortenUserFolder(text);
+    text = MaskProfileWords(ShortenUserFolder(text), profiles, profileWords);
     *glance += Glance(text, logPart);
     zip.Add(logPart, text);
     *inside += "- " + logPart + ": the log of " + which + " (" + Name(log) + ")\n";
@@ -635,6 +877,7 @@ void AddCrashedRun(ZipWriter& zip, const std::filesystem::path& log, const std::
   // (the environment's values first: a value holding the user's folder must still match whole)
   const size_t environment = MaskEnvironment(dump);
   const size_t masked = MaskUserNameInPaths(dump);
+  const size_t names = MaskProfileNamesInDump(dump, profiles);
   zip.Add(dumpPart, dump);
   *inside += "- " + dumpPart + ": the crash dump of " + which + " (the threads' stacks" +
              " whole and their registers, a little code round each thread's place, the modules, the fault;\n"
@@ -642,8 +885,8 @@ void AddCrashedRun(ZipWriter& zip, const std::filesystem::path& log, const std::
              "  Masked with '_', every string keeping its length so the dump stays readable: the values of the\n"
              "  program's environment variables wherever a piece of that block was caught, the user's and the PC's\n"
              "  names (" + std::to_string(environment) + " place(s)), the user's name in paths (" + std::to_string(masked) +
-             " place(s)). Reading it needs\n  the moho64ui.pdb of the commit in that log's head.\n";
-  Logf(LogLevel::Info, "moho64ui: the report: a crash dump put in (%s), masked in %zu + %zu place(s)", which.c_str(), environment, masked);
+             " place(s)), the profiles'\n  names (" + std::to_string(names) + " place(s)). Reading it needs the moho64ui.pdb of the commit in that log's head.\n";
+  Logf(LogLevel::Info, "moho64ui: the report: a crash dump put in (%s), masked in %zu + %zu + %zu place(s)", which.c_str(), environment, masked, names);
 }
 
 // The freeze dump beside a log (user/freeze_dump.h: written by a second run of the program when the main loop had
@@ -659,17 +902,19 @@ std::filesystem::path FreezeDumpOf(const std::filesystem::path& log) {
 }
 
 // A freeze's dump into the zip as <part>, masked as a crash's; the README's lines
-void AddFreezeDump(ZipWriter& zip, const std::filesystem::path& dumpFile, const std::string& part, const std::string& which, std::string* inside) {
+void AddFreezeDump(ZipWriter& zip, const std::filesystem::path& dumpFile, const std::string& part, const std::string& which, std::string* inside,
+                   const std::vector<std::string>& profiles) {
   std::string dump;
   if (dumpFile.empty() || !ReadWhole(dumpFile, &dump)) return;
   const size_t environment = MaskEnvironment(dump);
   const size_t masked = MaskUserNameInPaths(dump);
+  const size_t names = MaskProfileNamesInDump(dump, profiles);
   zip.Add(part, dump);
   *inside += "- " + part + ": the dump of " + which + " as it STOOD WITHOUT A FRAME (written from outside by a second run of\n"
              "  the program after ten seconds without one; the file is of " + FileTime(dumpFile) + "): every thread's stack and\n"
              "  registers, as a crash dump, masked the same way (" + std::to_string(environment) + " + " + std::to_string(masked) +
-             " place(s)). That run's log names each thread's\n  frames under 'freeze: dump written' (places in the image, a crash's kind).\n";
-  Logf(LogLevel::Info, "moho64ui: the report: a freeze dump put in (%s), masked in %zu + %zu place(s)", which.c_str(), environment, masked);
+             " + " + std::to_string(names) + " place(s)). That run's log names each thread's\n  frames under 'freeze: dump written' (places in the image, a crash's kind).\n";
+  Logf(LogLevel::Info, "moho64ui: the report: a freeze dump put in (%s), masked in %zu + %zu + %zu place(s)", which.c_str(), environment, masked, names);
 }
 
 // The screenshot of the report by hand (Chris, 2026-11-27, the ideas' number 3: "Report a Problem" also saves a
@@ -1163,11 +1408,18 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
   std::string inside;
   std::string glance, glanceNow;  // (the logs at a glance, for the README: the earlier runs' first, this run's last)
   std::string text;
+  // (the preferences first: their profiles' names are masked in every part below; see MaskProfileWords)
+  std::string prefs;
+  const bool havePrefs = !cfg.prefsFile.empty() && ReadWhole(PathOf(cfg.prefsFile), &prefs);
+  const std::vector<LuaToken> prefsTokens = havePrefs ? LuaTokens(prefs) : std::vector<LuaToken>();
+  const std::vector<std::string> profiles = ProfileNames(prefsTokens);
+  size_t profileWords = 0, profileStrings = 0;
+  auto clean = [&](const std::string& t) { return MaskProfileWords(ShortenUserFolder(t), profiles, &profileWords); };
   const char* const freezeDumped = "moho64ui: freeze: dump written to ";  // (events.cpp's line)
   bool dumpedNow = false;
   if (!log.empty() && ReadWhole(PathOf(log), &text)) {
     dumpedNow = text.find(freezeDumped) != std::string::npos;
-    text = ShortenUserFolder(text);
+    text = clean(text);
     glanceNow = Glance(text, "log_now.txt", true);
     zip.Add("log_now.txt", text);
     inside += "- log_now.txt: this run's log so far (its head names the machine; the last 400 interface events are written\n"
@@ -1178,7 +1430,7 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
   if (!log.empty() && DefaultLogName(PathOf(log))) {
     const std::filesystem::path before = LogBefore(PathOf(log));
     if (!before.empty() && ReadWhole(before, &text)) {
-      text = ShortenUserFolder(text);
+      text = clean(text);
       glance += Glance(text, "log_before.txt");
       zip.Add("log_before.txt", text);
       inside += "- log_before.txt: the log of the run before this one (" + Name(before) + ")\n";
@@ -1192,13 +1444,13 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
     if (!crashed.empty()) {
       const bool isBefore = !before.empty() && Name(crashed) == Name(before);
       if (isBefore)
-        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_before.txt", "dump_before.dmp", "the run before this one, which CRASHED", &inside, false, &glance);
+        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_before.txt", "dump_before.dmp", "the run before this one, which CRASHED", &inside, false, &glance, profiles, &profileWords);
       else
-        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_crash.txt", "dump_crash.dmp", "the last run that crashed", &inside, true, &glance);
+        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_crash.txt", "dump_crash.dmp", "the last run that crashed", &inside, true, &glance, profiles, &profileWords);
     }
     // A freeze's dump: the run before's (it stood and was ended), and this run's own (it stood and went on).
-    if (!before.empty()) AddFreezeDump(zip, FreezeDumpOf(before), "dump_freeze_before.dmp", "the run before this one", &inside);
-    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(PathOf(log)), "dump_freeze_now.dmp", "this run", &inside);
+    if (!before.empty()) AddFreezeDump(zip, FreezeDumpOf(before), "dump_freeze_before.dmp", "the run before this one", &inside, profiles);
+    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(PathOf(log)), "dump_freeze_now.dmp", "this run", &inside, profiles);
   } else if (!log.empty()) {
     // A log named by a launcher: the run before is <name>_prev<.ext>, a crash's dump <log>.dmp beside this log.
     const std::filesystem::path now = PathOf(log);
@@ -1207,7 +1459,7 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
     if (ReadWhole(before, &text)) {
       beforeCrashed = text.find("error: crash: ") != std::string::npos;
       dumpedBefore = text.find(freezeDumped) != std::string::npos;
-      text = ShortenUserFolder(text);
+      text = clean(text);
       glance += Glance(text, "log_before.txt");
       zip.Add("log_before.txt", text);
       inside += "- log_before.txt: the log of the run before this one (" + Name(before) + ", kept by the launcher)\n";
@@ -1219,21 +1471,22 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
       const std::string when = FileTime(dump);
       if (beforeCrashed)
         AddCrashedRun(zip, before, dump, "log_before.txt", "dump_before.dmp",
-                      "the run before this one, which CRASHED (the dump's file is of " + when + ")", &inside, false, &glance);
+                      "the run before this one, which CRASHED (the dump's file is of " + when + ")", &inside, false, &glance, profiles, &profileWords);
       else
         AddCrashedRun(zip, before, dump, "log_crash.txt", "dump_crash.dmp",
-                      "an earlier run that crashed (the dump's file is of " + when + "; that run's log is no longer kept)", &inside, false, &glance);
+                      "an earlier run that crashed (the dump's file is of " + when + "; that run's log is no longer kept)", &inside, false, &glance, profiles, &profileWords);
     }
     // A freeze's dump lies beside this log under one name, written over at each freeze: this run's when this run's
     // log says it wrote one, else the run before's when that log says so (an older one is no run's in the zip: left).
-    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_now.dmp", "this run", &inside);
-    else if (dumpedBefore) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_before.dmp", "the run before this one", &inside);
+    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_now.dmp", "this run", &inside, profiles);
+    else if (dumpedBefore) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_before.dmp", "the run before this one", &inside, profiles);
   }
   const std::string replay = cfg.currentReplay ? cfg.currentReplay() : std::string();
   if (!replay.empty() && ReadWhole(PathOf(replay), &text)) {
     zip.Add("LastGame.SCFAReplay", text);
     inside += "- LastGame.SCFAReplay: the game being played or last played, as far as it is written (the game's own\n"
-              "  replay format, as written: it holds the players' names as they were in the game)\n";
+              "  replay format, as written: it holds the names the game gave its players, the player's profile name\n"
+              "  among them, as they were in the game; left as they are, so that it plays back the same game)\n";
     // (the replay proof beside it, as far as it is written: a game still running has it up to its last second; opened
     // again, the replay compares with it by itself and its timeline says whether it plays back the same game)
     if (ReadWhole(PathOf(replay + ".gfp"), &text) && !text.empty()) {
@@ -1251,13 +1504,14 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
   if (cfg.gameWarnings) {
     std::string warnings;
     WarningsParts(cfg.gameWarnings(), cfg.liveSim != nullptr, &warnings, &warningsBlock);
-    zip.Add("warnings.txt", ShortenUserFolder(warnings));
+    zip.Add("warnings.txt", clean(warnings));
     inside += "- warnings.txt: the warnings and errors of the game by kind, with the game tick each first and last came at\n";
-    warningsBlock = ShortenUserFolder(warningsBlock);
+    warningsBlock = clean(warningsBlock);
   }
-  if (!cfg.prefsFile.empty() && ReadWhole(PathOf(cfg.prefsFile), &text)) {
-    zip.Add("game.prefs", ShortenUserFolder(text));
-    inside += "- game.prefs: the preferences (the options, the key bindings, the profiles)\n";
+  if (havePrefs) {
+    zip.Add("game.prefs", ShortenUserFolder(MaskProfileStrings(prefs, prefsTokens, profiles, &profileStrings)));
+    inside += "- game.prefs: the preferences (the options, the key bindings, the profiles; the profiles' names left out,\n"
+              "  each written \"<profile name>\")\n";
   }
   // (the screenshot of the report by hand; a report written by itself has none and takes none)
   if (byItself.empty()) AddReportPicture(zip, &inside);
@@ -1266,13 +1520,18 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
                                           : into.empty() ? std::string("the console's remaster_report")
                                                          : std::string("made by hand: Report a Problem, in the game's menu, on the main menu or by its key")) +
                        "), written " + Stamp("%Y-%m-%d %H:%M:%S") + ".\nOur build: commit " + std::string(kBuildCommit) + ".\n";
-  readme += !note.empty() ? "The player's note: " + note + "\n"
+  readme += !note.empty() ? "The player's note: " + clean(note) + "\n"
             : !byItself.empty() ? std::string("The player's note: none (the console's remaster_report <a note> writes a report with one).\n")
                           : std::string("The player's note: none (remaster_report <a note> adds one).\n");
   readme += glance + glanceNow;
   readme += warningsBlock;
   readme += "\nInside:\n" + inside +
-            "\nIn the text files the user's own folder is written <user folder>; nothing else is changed.\n"
+            "\n== Left out ==\n"
+            "In the text files the user's own folder is written <user folder>, and the profiles' names <profile name>" +
+            (profiles.empty() ? std::string(" (the preferences\nname no profile)")
+                              : " (in game.prefs\nevery string that is one, " + std::to_string(profileStrings) + " place(s); in the logs, warnings.txt and this file every whole\n"
+                                "word that is one, of 3 letters or more, " + std::to_string(profileWords) + " place(s))") +
+            "; in the dumps both are masked with '_'.\nThe replay keeps the players' names (above). Nothing else is changed.\n"
             "Nothing was sent anywhere: this file stays on this PC until you pass it on yourself.\n";
   zip.Add("README.txt", readme);
 
