@@ -209,6 +209,7 @@
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
+// --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
 // --shell-start-old  [shellstart] a new shell drawn from its first place on, one step out of its muzzle, as before (not
 //           from where it was made: SimFrames::shellStart)
 // --mirror-grain <bits>  [mirrorgrain] the mirror's grain trials named by their bits (Water::mirrorGrain: 1 the rain's fade,
@@ -1145,6 +1146,7 @@ struct Options {
   bool fixedStep = false;               // --fixed-step [wakes]
   bool shellBlend = true;               // --shells-as-before (shell curve)
   bool shellStart = true;               // --shell-start-old [shellstart]
+  bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
   float farStep = -1;                   // --far-step (far step; -1: the frames' own)
   std::string unitLog;                  // --unit-log (far step)
@@ -1619,6 +1621,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fixed-step") o->fixedStep = true;  // [wakes]
     else if (a == "--shells-as-before") o->shellBlend = false;  // (shell curve)
     else if (a == "--shell-start-old") o->shellStart = false;  // [shellstart]
+    else if (a == "--shot-light-brightest") o->shotLightWhite = true;  // [shothue]
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
     else if (a == "--ocean-lift") o->oceanWaves = o->oceanLift = true;  // [lift]
@@ -3215,6 +3218,7 @@ int main(int argc, char** argv) {
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
   world.ribbons.tracersEnergy = opt.tracersEnergy;  // [tracerkinds]
   world.effects.trailStart = opt.shellStart;  // [trailstart]
+  world.effects.shotHue = !opt.shotLightWhite;  // [shothue]
   world.terrain.richGround = opt.richGround;
   world.worldBeyond = opt.worldBeyond;
   world.effectsLook = opt.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;

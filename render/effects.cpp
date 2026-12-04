@@ -18,6 +18,16 @@
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
+
+// (MOHO64_DEBUG_SHOTGLOW=1: once for each effect blueprint on a shot: whether it lights, its ramp and the light's colour)
+static void SayGlow(const char* what, const std::string& blueprint, const std::string& ramp, bool glows, Vec3 color) {
+  static const bool on = std::getenv("MOHO64_DEBUG_SHOTGLOW") != nullptr;
+  if (!on) return;
+  static std::set<std::string> said;
+  if (!said.insert(blueprint).second) return;
+  printf("render: shot glow: %s %s: %s, ramp %s, colour %.2f %.2f %.2f\n", what, blueprint.c_str(), glows ? "lights" : "no light",
+         ramp.empty() ? "(none)" : ramp.c_str(), color.x, color.y, color.z);
+}
 namespace {
 
 constexpr uint32_t kNone = 0xffffffffu;
@@ -900,6 +910,7 @@ void Effects::Update(double tick, const Frame& frame) {
                 float unused = 1;
                 e.glows = particles_->Glows(e.handle, &ramp, &unused) ? 1 : 0;
                 if (e.glows) e.glowColor = lights_->RampGlow(ramp);
+                SayGlow("emitter", e.blueprint, ramp, e.glows != 0, e.glowColor);
               }
               if (e.glows) {
                 ShotGlow& g = shotGlow_[shot->second];
@@ -921,7 +932,16 @@ void Effects::Update(double tick, const Frame& frame) {
               std::string ramp;
               Vec3 own;
               e.glows = ribbons_->Glows(e.blueprint, &ramp, &own, e.faction) ? 1 : 0;
+              // [shothue] (Chris's test of 2026-12-03: "Cybran light lasers: the light should be red, not white, since the
+              // bolt is red") the Cybran lasers' trails (cybran_laser_trail_01 / _02) take their red from the trail's
+              // picture; their colour ramp (ramp_cy_laser) is white, and the light on the ground is read from the ramp:
+              // white. Those trails' light is the bolt's red, as strong as the ramp's light was.
               if (e.glows) e.glowColor = ramp.empty() ? own : lights_->RampGlow(ramp);  // (a tracer says its colour itself)
+              if (e.glows && shotHue && e.blueprint.find("cybran_laser_trail") != std::string::npos) {
+                const float most = std::max({e.glowColor.x, e.glowColor.y, e.glowColor.z});
+                e.glowColor = Vec3{1.0f, 0.16f, 0.10f} * most;
+              }
+              SayGlow("trail", e.blueprint, ramp, e.glows != 0, e.glowColor);
               e.glowTracers = ribbons_->tracers;
             }
             if (e.glows) {

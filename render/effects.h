@@ -134,6 +134,9 @@ class Effects {
   // [trailstart] A trail starts where its thing is drawn in the frame (effects.cpp, CreateTrail); false: where the engine
   // had it when the trail was made, as before (the viewer's --shell-start-old).
   bool trailStart = true;
+  // [shothue] The Cybran lasers' trails light the ground red, as the bolt is (effects.cpp); false: white, as their colour
+  // ramp says, as before (the viewer's --shot-light-brightest).
+  bool shotHue = true;
   float shotLight = 1.0f;  // how strong those are (0: none)
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on
