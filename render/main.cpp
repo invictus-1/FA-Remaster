@@ -3210,6 +3210,7 @@ int main(int argc, char** argv) {
   world.ribbons.tracers = opt.tracers;
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
   world.ribbons.tracersEnergy = opt.tracersEnergy;  // [tracerkinds]
+  world.effects.trailStart = opt.shellStart;  // [trailstart]
   world.terrain.richGround = opt.richGround;
   world.worldBeyond = opt.worldBeyond;
   world.effectsLook = opt.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;

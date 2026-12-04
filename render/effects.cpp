@@ -674,6 +674,15 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   } else if (f == "CreateTrail") {
     e.kind = Kind::Trail;
     e.attached = true;
+    // [trailstart] (Chris's test of 2026-12-03: the Pillar's shot "starts far from barrel") a trail begins where the thing
+    // it hangs on is DRAWN in this frame, not where the engine had it when the script made the trail: a shell new in a
+    // beat is drawn from its muzzle ([shellstart], sim_frames.cpp) while the engine's place for it is already one step
+    // out (3 units for a tank's shell), and the trail's first point lay there: a gap between the barrel and the streak.
+    if (trailStart) {
+      Vec3 p;
+      Quat q;
+      if (AttachPoint(frame, e.entity, e.bone, &p, &q)) e.position = p + Rotate(q, e.offset);
+    }
     e.handle = ribbons_->StartTrail(e.blueprint, e.position, e.faction);
     if (!e.handle) return;
     e.unlisted = !Listed(frame, event.entity);  // [fogbeam] (as a beam's, below)
