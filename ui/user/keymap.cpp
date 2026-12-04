@@ -410,6 +410,9 @@ int l_LooksForTests(lua_State* L) {
   lua_pushstring(L, "alliesPauseMarks");
   lua_pushboolean(L, looks.alliesPauseMarks);
   lua_rawset(L, -3);
+  lua_pushstring(L, "pictureSamples");  // (the game's picture now drawn: LookSettings::pictureSamples)
+  lua_pushnumber(L, looks.pictureSamples);
+  lua_rawset(L, -3);
   lua_pushstring(L, "wreckPoses");
   lua_pushboolean(L, looks.wreckPoses);
   lua_rawset(L, -3);
@@ -2064,6 +2067,24 @@ void RegisterKeyMapBindings(lua_State* L) {
     const int known = Looks().rayTracingSupported;
     if (known < 0) lua_pushnil(S);
     else lua_pushboolean(S, known);
+    return 1;
+  });
+  // moho64ui_TemporalWaits(row) -> what of the Remastered tab's row `row` ("upscale": Temporal Upscaling (FSR 3);
+  // "frames": Frame Generation) waits for the next map in the game's picture now drawn (LookSettings::pictureSamples):
+  // "off" when the row switched off now stays on until the next map (the picture has one sample a pixel, the player's
+  // Anti-Aliasing asks more, the row is on in the picture and the other of the two is off by the player's choice:
+  // GameSession keeps the two as they were rather than show the picture without any anti-aliasing), "on" when switched
+  // on now it is drawn only from the next map (the picture has more samples: the renderer draws neither then), nil when
+  // a switch shows at once or no picture is drawn. The two rows say it in their choices (Chris's test of 2026-12-03: FSR switched off in a game "does nothing", the tip's
+  // "stays on until the next map" read as broken).
+  lua_register(L, "moho64ui_TemporalWaits", [](lua_State* S) -> int {
+    const LookSettings& looks = Looks();
+    const bool frames = std::string(luaL_optstring(S, 1, "upscale")) == "frames";
+    const bool drawn = frames ? looks.pictureFrames : looks.pictureTemporal;
+    const bool other = frames ? looks.temporalUpscale : looks.frameGeneration;
+    if (looks.pictureSamples == 1 && looks.sceneSamples > 1 && drawn && !other) lua_pushstring(S, "off");
+    else if (looks.pictureSamples > 1) lua_pushstring(S, "on");
+    else lua_pushnil(S);
     return 1;
   });
   // The first-start graphics check's measurement (FrameCostMeter): moho64ui_MeasureFrameCost() starts one (the last

@@ -116,20 +116,36 @@ ForkThread(function()
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
     check("61 rows on the page", lines, 61)
-    -- the two rows of 2026-11-14 (Chris's test of 11-13): Allies' Pause Marks (on: the original's way) and Head Lamp
-    -- Colour (Team at first: his "is best"); the program's settings follow the console as the rows' set does
+    -- the two rows of 2026-11-14 (Chris's test of 11-13): Allies' Pause Marks (off at first since his test of 12-03:
+    -- "should default off with on as an option"; on: the original's way) and Head Lamp Colour (Team at first: his "is
+    -- best"); the program's settings follow the console as the rows' set does
     local looks = moho64ui_Looks()
-    check("Allies' Pause Marks on and Head Lamp Colour Team at first", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "true 2")
-    ConExecute("remaster_allies_pause_marks 0")
+    check("Allies' Pause Marks off and Head Lamp Colour Team at first", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "false 2")
+    local pauseDefault
+    for _, item in O.options.remaster.items do
+        if item.key == 'remaster_allies_pause_marks' then pauseDefault = item.default end
+    end
+    check("the row's default is Off", pauseDefault, 0)
+    -- FSR 3 and Frame Generation outside a game: their plain Off and On (in a game a choice that waits for the next
+    -- game says so: ui/tests/fsr_in_game.lua)
+    local plain = true
+    for _, item in O.options.remaster.items do
+        if item.key == 'remaster_temporal_upscale' or item.key == 'remaster_frame_generation' then
+            local st = item.custom.states
+            plain = plain and st[1].text == "<LOC _Off>" and st[2].text == "<LOC _On>" and st[1].key == 0 and st[2].key == 1
+        end
+    end
+    check("outside a game FSR 3's and Frame Generation's choices are the plain Off and On", plain, true)
+    ConExecute("remaster_allies_pause_marks 1")
     ConExecute("remaster_head_lamp_colour white")
     looks = moho64ui_Looks()
-    check("switched: own units only, white lamps", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "false 0")
+    check("switched: allies' units too, white lamps", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "true 0")
     ConExecute("remaster_head_lamp_colour faction")
     check("the faction's colour", moho64ui_Looks().headLampColour, 1)
-    ConExecute("remaster_allies_pause_marks 1")
+    ConExecute("remaster_allies_pause_marks 0")
     ConExecute("remaster_head_lamp_colour team")
     looks = moho64ui_Looks()
-    check("and back", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "true 2")
+    check("and back", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "false 2")
     -- the row of 2026-11-17: Wreck Poses (on: the original's way), the program's setting following the console
     check("Wreck Poses on at first (the original's way)", moho64ui_Looks().wreckPoses, true)
     ConExecute("remaster_wreck_poses 0")

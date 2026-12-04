@@ -188,6 +188,28 @@ function RemasterLowerStep(current)
     return changes, level
 end
 
+-- The choices of Temporal Upscaling (FSR 3) and Frame Generation (`row` 'upscale' or 'frames'), worked out when the
+-- dialog reads them (it does as it opens). In a game the picture's anti-aliasing (its samples a pixel) is set when its
+-- map opens, and the two are drawn only at one sample: a switch that needs the other samples takes effect from the
+-- next game (the host's moho64ui_TemporalWaits says which), and that choice says so in its own text. Chris's test of
+-- 2026-12-03: FSR switched off in a game "does nothing"; the tip's "stays on until the next map" read as broken.
+-- Outside a game, or where a switch shows at once, the plain Off and On.
+function RemasterTemporalStates(row)
+    return setmetatable({}, {
+        __index = function(t, k)
+            if k ~= 'states' then return nil end
+            local waits = nil
+            if rawget(_G, 'SessionIsActive') and SessionIsActive() and rawget(_G, 'moho64ui_TemporalWaits') then
+                waits = moho64ui_TemporalWaits(row)
+            end
+            return {
+                { text = waits == 'off' and "Off from the next game" or "<LOC _Off>", key = 0 },
+                { text = waits == 'on' and "On from the next game" or "<LOC _On>", key = 1 },
+            }
+        end,
+    })
+end
+
 local looks = {
     {
         title = "Frame Rate",
@@ -300,16 +322,11 @@ local looks = {
         -- the next map loaded as that setting.)
         title = "Temporal Upscaling (FSR 3)",
         key = 'remaster_temporal_upscale',
-        tip = "Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. Switched off in a running game it stays on until the next map, where the game's Anti-Aliasing takes over again.",
+        tip = "Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: \"Off from the next game\" or \"On from the next game\".",
         type = 'toggle',
         default = 0,
         set = Look("remaster_temporal_upscale"),
-        custom = {
-            states = {
-                { text = "<LOC _Off>", key = 0 },
-                { text = "<LOC _On>", key = 1 },
-            },
-        },
+        custom = RemasterTemporalStates('upscale'),
     },
     -- The lighting upgrade (the renderer's request 31; Chris, 2026-10-17: all of it in, bundled to keep the
     -- menu short), each off unless chosen. Costs at 1440p in docs/render-lighting.md, "The options".
@@ -482,16 +499,11 @@ local looks = {
         -- before, with the Anti-Aliasing on it silently did nothing)
         title = "Frame Generation",
         key = 'remaster_frame_generation',
-        tip = "Shows a frame made between each two drawn ones: twice the frames shown, but it ADDS INPUT DELAY (about 12 ms more) and costs time on every real frame (about 3 ms). The upscaler (FSR) is the smoother choice. Off unless chosen; no preset turns it on. Turns anti-aliasing off while on (from the next map); switched off in a running game without FSR 3 it stays on until the next map.",
+        tip = "Shows a frame made between each two drawn ones: twice the frames shown, but it ADDS INPUT DELAY (about 12 ms more) and costs time on every real frame (about 3 ms). The upscaler (FSR) is the smoother choice. Off unless chosen; no preset turns it on. Turns anti-aliasing off while on. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game, and the choice says so: \"Off from the next game\" or \"On from the next game\".",
         type = 'toggle',
         default = 0,
         set = Look("remaster_frame_generation"),
-        custom = {
-            states = {
-                { text = "<LOC _Off>", key = 0 },
-                { text = "<LOC _On>", key = 1 },
-            },
-        },
+        custom = RemasterTemporalStates('frames'),
     },
     {
         -- the cinematic camera's lens (World::lens, render/cinecam.h; the renderer's answer of 2026-10-18): depth of
@@ -743,12 +755,14 @@ local looks = {
     },
     {
         -- ours (Chris 2026-11-13): the renderer's WorldPicture::SetAlliesPauseMarks; on = the original game's way (it
-        -- marks every allied army's paused units); set by no preset level
+        -- marks every allied army's paused units); set by no preset level. Off by default since Chris's test of
+        -- 2026-12-03: "For allie pause marks that should default off with on as an option I shouldn't be able to see
+        -- ally pause marks take up my entire screen".
         title = "Allies' Pause Marks",
         key = 'remaster_allies_pause_marks',
-        tip = "On (the original game's way): the red pause mark shows on your allies' paused or switched-off units as on your own. Off: on your own units only.",
+        tip = "Off: the red pause mark shows on your own paused or switched-off units only. On (the original game's way): on your allies' units too.",
         type = 'toggle',
-        default = 1,
+        default = 0,
         set = Look("remaster_allies_pause_marks"),
         custom = {
             states = {

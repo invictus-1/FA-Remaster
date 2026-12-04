@@ -8,6 +8,12 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-04", lines = {
+        "The unit spawner (Alt + F2) searches without stutter: typing in its search box is about thirty times quicker with many mods' units.",
+        "Your allies' pause marks are off by default (Options > Remastered > Units & Readability > Allies' Pause Marks). An option kept from before stays as it was.",
+        "Switching FSR 3 or Frame Generation in a game that needs the anti-aliasing changed now says \"from the next game\" on the option itself.",
+        "Report a Problem leaves your profile's name out of the report (the replay inside still holds the players' names, as the game wrote them).",
+    } },
     { date = "2026-11-30", lines = {
         "Adding an AI to a Skirmish slot works on older FAF versions too (on a FAF of 2024 it failed for every AI).",
     } },

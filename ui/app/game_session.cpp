@@ -681,6 +681,7 @@ struct GameSession::Picture : WorldSource {
     if (render::World* w = picture.world()) w->depositIcons = scene.resourceIcons;
     if (render::World* w = picture.world()) w->steadyFrames = GameSession::FramesByCount();  // (a stepped run: game_session.h)
     // The player's own looks (the Options menu's Remastered tab), when they change.
+    Looks().pictureSamples = render::gSceneSamples;  // (the Options' FSR 3 rows: moho64ui_TemporalWaits)
     LookSettings looks = Looks();
     // FSR 3 or Frame Generation switched off while this picture has one sample a pixel and the player's Anti-Aliasing
     // asks for more: kept on until the next picture is made (the next map), as Anti-Aliasing itself changes only
@@ -723,6 +724,7 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.worldShown != lookNow.worldShown) picture.SetWorldShown(looks.worldShown);
     lookNow = looks;
     lookApplied = true;
+    Looks().pictureTemporal = looks.temporalUpscale, Looks().pictureFrames = looks.frameGeneration;  // (moho64ui_TemporalWaits)
     if (session && session->sim_) picture.SetAllies(session->allies_);  // (as of the last beat: SetScene may come while one runs)
   }
   // The minimap's picture with the deposits' icons when the minimap view's switch (EnableResourceRendering) says so:

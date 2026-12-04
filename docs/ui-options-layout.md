@@ -378,7 +378,11 @@ The picture's half is the renderer's own check.
 
 Two rows in the Remastered tab's section Units & Readability (57 rows on the page now), set by no preset level.
 
-**Allies' Pause Marks** (`remaster_allies_pause_marks`, console the same; ON by default). Chris's picture "I don't
+**Allies' Pause Marks** (`remaster_allies_pause_marks`, console the same; OFF by default since 2026-12-04: Chris's
+test of 3 December, picture "Pause marks too big.png": "For allie pause marks that should default off with on as an
+option I shouldn't be able to see ally pause marks take up my entire screen". A profile that saved its options before
+keeps the 1 it saved; the mark's size is the renderer's: `StrategicIcons::Draw` draws a mark at twice its picture's
+size in screen pixels at every zoom). Chris's picture "I don't
 think I should be able to see what allies pause.png"; told that the original marks allies too: "yeah lets make it an
 option and have it stick closer to the unit vs floating up so high". On is the original's way: its icon pass marks
 a paused or switched-off unit of every army allied to the focus army (0x85bd99 `IArmy::IsAlly`); off, the mark is on
