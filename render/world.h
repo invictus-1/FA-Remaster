@@ -167,6 +167,16 @@ class World {
   // [hulls] A ship (its place at the water's level itself, not a hover unit above it) sits a little down in the sea, as deep as
   // a hull of its beam draws (RideWaves' own comment); `rode`: the bob it rode, `sunk`: how far it was sunk (null: not told).
   bool RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode = nullptr, float* sunk = nullptr) const;
+  // [rideseen] (the cost map of 2026-12-04: the waves summed under every floating unit of a full late game were about
+  // 5 ms of a frame, most of them under ships no view shows) Only what floats in or near one of the last frame's views
+  // rides the waves: within its own size and kRideMargin of a view's bounds, so that a hull at the picture's edge, its
+  // shadow and its mirror image stay as they were. The first frame, and after a camera's jump the frame of the jump, go
+  // by the frame before's views (a ship that comes into the picture by a jump rides from the next frame on).
+  // rideUnseen: every floating unit rides, as before (the viewer's --ride-unseen).
+  bool rideUnseen = false;
+  static constexpr float kRideMargin = 40.0f;
+  bool RideSeen(Vec3 position, float size) const;
+  std::vector<View> rideViews_;  // the last frame's views (world_picture.cpp, beside the particles' frameViews)
   // [hulls] A ship RideWaves sank into the lifted sea, listed for where the waves meet its hull (Ocean::AddHull: the water's
   // white wash round it and the hull under the surface hidden; hull_wash.h): `id` the same from frame to frame (its speed is
   // worked out from where it was), its model, its place and turn in the game (not the drawn ones), the bob it rode.

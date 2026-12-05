@@ -3363,6 +3363,7 @@ void WorldPicture::DrawViews(int width, int height) {
   for (size_t i = 1; i < m.views.size(); ++i)
     w.particles.frameViews.push_back(View::Make(m.views[i].camera, std::max(m.views[i].rect.width, 16), std::max(m.views[i].rect.height, 16),
                                                 static_cast<float>(m.lastTick * 0.1)));
+  w.rideViews_ = w.particles.frameViews;  // [rideseen] (world.h: what floats near none of them does not ride the waves next frame)
   // view 0
   const bool fills = m.Fills(m.views[0].rect, width, height);
   if (fills) {

@@ -962,9 +962,20 @@ void World::ListHull(uint32_t id, const Model* model, Vec3 position, const Quat&
   }
 }
 
+// [rideseen] (world.h) In or near one of the last frame's views; with no view kept yet (the first frame): yes.
+bool World::RideSeen(Vec3 position, float size) const {
+  if (rideViews_.empty()) return true;
+  const float r = size + kRideMargin;
+  const Vec3 lo{position.x - r, position.y - r, position.z - r}, hi{position.x + r, position.y + r, position.z + r};
+  for (const View& v : rideViews_)
+    if (v.BoxVisible(lo, hi)) return true;
+  return false;
+}
+
 bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode, float* sunk) const {
   if (!model || !model->ok || !water.ocean.Riding() || !haveMap_ || std::fabs(position->y - map.water.elevation) >= 0.5f) return false;
   const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+  if (!rideUnseen && !RideSeen(*position, std::max({size.x, size.z, 0.5f}))) return false;  // [rideseen]
   Ocean::Bob bob;
   if (!water.ocean.BobAt(position->x, position->z, std::max({size.x, size.z, 0.5f}), &bob) || (bob.rise == 0 && bob.slopeX == 0 && bob.slopeZ == 0)) return false;
   // [hulls] (a ship, at the water's level itself: a little down in the sea)
@@ -4798,6 +4809,7 @@ float World::ShotDentSize(const std::string& weapon) {
 }
 
 void World::Render() {
+  if (!extraView && !sidePicture && particles.frameViews.empty()) rideViews_.assign(1, view);  // [rideseen] (a frame of one view; of several: world_picture.cpp)
   const bool shadowed = haveMap_ && shadowsOn;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
   post.glow = bloom ? 0.5f * std::max(bloomIntensity, 0.0f) / 1.5f : 0.0f;  // (the player's bloom options)
