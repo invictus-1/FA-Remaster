@@ -122,6 +122,13 @@ Safe directions, each validated by the gate:
   looks at the logged written slots only, in the full scan's order, charged the same units (`MOHO64_GC_VERIFYLOG=1`
   checks it). What did NOT pay: changing the pace (`MOHO64_GC_PAUSE`: erratic, up to 2.7 times the memory, and it moves
   weak tables), software prefetch in the marking (8% slower on B1), skipping unchanged tables (under 1%).
+  Measured again 2026-12-05 (Chris's 40-minute game of nine M28 armies): 88% of the collector was still full
+  re-scans, 98.6% of them of ONE table: Lua 5.0's `sizes` table (`lauxlib.c` `getsizes`: every table that
+  `table.insert` / `table.remove` / `table.setn` ever touched, weak keys, numbers as values; 2,097,152 slots there),
+  written every beat and, being weak, left out of the written-slots log: 12,132 full scans, 11.4 G slots. The log
+  now covers weak tables too (the scan keeps the weak traversal's per-slot rules; a table whose mode changed since
+  its last traversal is still scanned in full): 4 full scans of that table, the same units, calls, sweeps and game,
+  the marking about a seventh of the time. The lesson: measure by table, not by kind; one table hid behind "marking".
 - **A query's order without the query.** Measured 2026-12-05 (Chris's 40-minute game of nine M28 armies, all cores):
   the weapons' candidate lists (`BlipsInRange`) spent 76% of their time gathering the entity grid over the scan box
   only to put the units they already held into the grid's order. A patrolling fighter's box is the whole map (Total

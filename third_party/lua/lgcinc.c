@@ -186,10 +186,18 @@ static void weakpush (GCInc *inc, GCObject *o) {
 ** are logged here (slot numbers, from luaC_logslot), and the re-traversal looks at those slots only, in the full
 ** scan's order (the array part from the top, then the hash part from the top), the same per-slot rules, the same
 ** units charged (so the same budget and the same cycle). Logged only while marking, from the first store into the
-** black table on (its barrier). Not logged, so scanned in full as before: a table whose last traversal was a weak
-** one; a table weak now; a table whose slots moved (resize) or whose log grew past a quarter of its slots. The log
-** is C memory (outside Lua's byte count), keyed by the table's address, and is dropped at the re-traversal, which
-** always comes in the same cycle (grayagain, at the latest at the atomic step). */
+** black table on (its barrier). Not logged, so scanned in full as before: a table whose slots moved (resize) or
+** whose log grew past a quarter of its slots; a table whose weak mode is no longer the one its last traversal had.
+** The log is C memory (outside Lua's byte count), keyed by the table's address, and is dropped at the re-traversal,
+** which always comes in the same cycle (grayagain, at the latest at the atomic step).
+** Weak tables too (2026-12-05): a weak traversal marks less per slot (no keys of a weak-keyed table, no values of a
+** weak-valued one), and what it did mark stays marked until the flip like any other child, so the log's scan with
+** the same per-slot rules gives the full scan's marks in its order. Why it matters: Lua 5.0's `sizes' table
+** (lauxlib.c getsizes: every table table.insert / table.remove / table.setn ever touched, weak keys, numbers as
+** values) is written every beat by a script AI and was re-scanned in full every beat of a cycle's marking. Chris's
+** 40-minute game of 2026-12-04 (nine M28 armies): that one table, 2,097,152 slots, 12,132 full scans, 11.4 G of the
+** 11.6 G slots all re-traversals looked at, 88% of the collector's time; with the log 4 full scans, the same units,
+** calls, sweeps and game. */
 typedef struct WLog {
   Table *t;
   int *idx;  /* >= 0: array slot; < 0: hash node -(j + 1) */
@@ -198,6 +206,7 @@ typedef struct WLog {
   Node *node;
   TObject *array;
   int full;
+  lu_byte mode;  /* KEYWEAK | VALUEWEAK as the table's last traversal had them (the log's scan marks by the same) */
 } WLog;
 
 static size_t wl_hash (GCInc *inc, Table *t) {
@@ -279,8 +288,8 @@ void luaC_inclogslot (lua_State *L, struct Table *t, const TObject *slot) {
     if (e == NULL || e->full) return;
   }
   else if (isblack(valtogco(t))) {  /* the first store since its traversal (its barrier follows) */
-    if (t->marked & (KEYWEAK | VALUEWEAK)) return;  /* (a weak traversal: scanned in full again) */
     e = wl_insert(inc, t);
+    e->mode = cast(lu_byte, t->marked & (KEYWEAK | VALUEWEAK));  /* (a black table: the bits are its traversal's) */
     e->asize = t->sizearray;
     e->lsize = t->lsizenode;
     e->node = t->node;
@@ -319,20 +328,21 @@ static int wl_cmp (const void *a, const void *b) {  /* the full scan's order: ar
 }
 
 /* (verify: the white children a scan would mark first, in order, without marking; full = every slot, else the log) */
-static size_t wl_dry (Table *h, const int *idx, unsigned int n, int full, GCObject **out, size_t cap) {
+static size_t wl_dry (Table *h, const int *idx, unsigned int n, int full, int mode, GCObject **out, size_t cap) {
   size_t k = 0, c;
   int i;
+  const int wk = (mode & KEYWEAK) != 0, wv = (mode & VALUEWEAK) != 0;
 #define DRY(o) { if (iscollectable(o) && iswhite(gcvalue(o))) { GCObject *x_ = gcvalue(o); \
     for (c = 0; c < k && out[c] != x_; c++) {} if (c == k && k < cap) out[k++] = x_; } }
   if (full) {
-    for (i = h->sizearray; i--;) DRY(&h->array[i]);
-    for (i = sizenode(h); i--;) { Node *nd = gnode(h, i); if (!ttisnil(gval(nd))) { DRY(gkey(nd)); DRY(gval(nd)); } }
+    if (!wv) for (i = h->sizearray; i--;) DRY(&h->array[i]);
+    for (i = sizenode(h); i--;) { Node *nd = gnode(h, i); if (!ttisnil(gval(nd))) { if (!wk) DRY(gkey(nd)); if (!wv) DRY(gval(nd)); } }
   }
   else {
     unsigned int m;
     for (m = 0; m < n; m++) {
-      if (idx[m] >= 0) DRY(&h->array[idx[m]])
-      else { Node *nd = gnode(h, -idx[m] - 1); if (!ttisnil(gval(nd))) { DRY(gkey(nd)); DRY(gval(nd)); } }
+      if (idx[m] >= 0) { if (!wv) DRY(&h->array[idx[m]]) }
+      else { Node *nd = gnode(h, -idx[m] - 1); if (!ttisnil(gval(nd))) { if (!wk) DRY(gkey(nd)); if (!wv) DRY(gval(nd)); } }
     }
   }
 #undef DRY
@@ -352,8 +362,8 @@ static void wl_scan (global_State *g, Table *h, WLog *e) {
     size_t cap = 4096, a, b;
     GCObject **x = (GCObject **)malloc(2 * cap * sizeof(GCObject *));
     if (x == NULL) abort();
-    a = wl_dry(h, NULL, 0, 1, x, cap);
-    b = wl_dry(h, e->idx, n, 0, x + cap, cap);
+    a = wl_dry(h, NULL, 0, 1, e->mode, x, cap);
+    b = wl_dry(h, e->idx, n, 0, e->mode, x + cap, cap);
     if (a != b || memcmp(x, x + cap, a * sizeof(GCObject *)) != 0) {
       fprintf(stderr, "moho64 gc verifylog: table (serial %u, %d + %d slots, %u logged): the full scan finds %lu white "
               "children, the log %lu, or another order (cycle %lu)\n", (unsigned)h->serial, h->sizearray, sizenode(h),
@@ -365,14 +375,17 @@ static void wl_scan (global_State *g, Table *h, WLog *e) {
     inc->vlogchildren += a;
     free(x);
   }
-  for (m = 0; m < n; m++) {
-    int x = e->idx[m];
-    if (x >= 0) markobj(g, &h->array[x])
-    else {
-      Node *nd = gnode(h, -x - 1);
-      if (!ttisnil(gval(nd))) {
-        markobj(g, gkey(nd));
-        markobj(g, gval(nd));
+  {  /* (the full scan's rules per slot: a weak-valued table's values and a weak-keyed table's keys are not marked) */
+    const int wk = (e->mode & KEYWEAK) != 0, wv = (e->mode & VALUEWEAK) != 0;
+    for (m = 0; m < n; m++) {
+      int x = e->idx[m];
+      if (x >= 0) { if (!wv) markobj(g, &h->array[x]) }
+      else {
+        Node *nd = gnode(h, -x - 1);
+        if (!ttisnil(gval(nd))) {
+          if (!wk) markobj(g, gkey(nd));
+          if (!wv) markobj(g, gval(nd));
+        }
       }
     }
   }
@@ -424,7 +437,9 @@ static lu_mem traversetable (global_State *g, Table *h) {
     }
   }
   if (e) {
-    if (!weakkey && !weakvalue) {  /* only the written slots: the same marks in the same order */
+    /* only the written slots: the same marks in the same order. The table's mode must be the one its last traversal
+    ** had (the log's): then what that traversal marked is what this one would mark, but for the written slots. */
+    if (((weakkey ? KEYWEAK : 0) | (weakvalue ? VALUEWEAK : 0)) == e->mode) {
       wl_scan(g, h, e);
       wl_remove(inc, e);
       gray2black(valtogco(h));
