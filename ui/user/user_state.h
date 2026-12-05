@@ -88,6 +88,21 @@ class NetGameLink {
   virtual void TestSwitch(const std::string& what, uint32_t beat, const std::string& arg) = 0;
 };
 
+// The units' views the beats' thread took right after a beat (the host's GameSession: UnitViews with the focus army's
+// recon, on that thread, ~1.9 ms a beat of the frames' thread at 3,000 units late in replay 42, measured 2026-12-04), for
+// that beat's sync. `fresh` is true only while the host gives that beat's sync (GameSession::FinishBeat: the simulation
+// has not changed since, and the next beat has not begun); RefreshUserUnits takes them then, once, and swaps each view
+// with the interface's old one of the same unit, so the engine's next fill reuses those views' strings and lists. Any
+// other sync (a beat run here, a jump of the timeline, the first beat, the setup's sync, a second sync given at once)
+// asks the simulation itself, as before.
+struct ReadyUnitViews {
+  std::vector<UnitView> views;
+  const Sim* sim = nullptr;  // the simulation they were taken from
+  uint32_t tick = 0;         // its tick then (after the beat)
+  int reconArmy = 0;         // each view's `recon` is for this army (1-based; 0: none, an observer's)
+  bool fresh = false;
+};
+
 class UserState {
  public:
   struct Config {
@@ -166,6 +181,9 @@ class UserState {
     Sim* liveSim = nullptr;
     // Waits until no beat runs on the beats' thread (the host's; unset: they never do).
     std::function<void()> waitForBeat;
+    // The units' views taken on the beats' thread for the beat whose sync is being given (the host's; nullptr: none;
+    // ReadyUnitViews above).
+    ReadyUnitViews* readyViews = nullptr;
     // The ground's height at a place of the map from the host's copy taken after each beat (asked
     // every frame: it does not wait for a beat); unset: none.
     std::function<float(float x, float z)> groundHeight;
@@ -316,7 +334,7 @@ class UserState {
   // `heads` 1 or 2 (a frame made already stays: GetNumRootFrames does not change within a state).
   void SetSecondHead(int heads, int width, int height);
   // A session's state made on the loading thread (main.cpp: with the simulation, before the load is through) gets
-  // the session's links when it is handed over: `links`' waitForBeat, groundHeight, beatRunning, gameTime,
+  // the session's links when it is handed over: `links`' waitForBeat, readyViews, groundHeight, beatRunning, gameTime,
   // commandSource, ownArmy, world, pace and timeline, and its head size (the window may have been resized meanwhile).
   // Until then it has only the simulation itself (liveSim, for its bindings), which it may look at on that thread.
   void LinkSession(const Config& links);

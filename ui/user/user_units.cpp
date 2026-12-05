@@ -267,6 +267,18 @@ struct UnitStore : UserState::Extra {
   bool armyRestrictedCopied = false;
   std::map<std::string, bool> builders;
   uint32_t copyRoundFrom = 0;
+  // The units' views RefreshUserUnits asks the simulation for itself when no views taken on the beats' thread are
+  // there for this sync (ReadyUnitViews): kept, so that the engine's fill reuses their memory from sync to sync.
+  std::vector<UnitView> viewsHere;
+  // MOHO64UI_VIEWS_CHECK=1 (RefreshUserUnits): its counts, said in the log every 1,000 syncs and at the end.
+  struct ViewsCheck {
+    uint64_t readySyncs = 0, hereSyncs = 0, views = 0, viewMismatches = 0, recons = 0, reconMismatches = 0, outOfOrder = 0;
+    uint32_t firstTick = 0, lastTick = 0;
+    void Say(const char* when) const;
+  } viewsCheck;
+  ~UnitStore() override {
+    if (viewsCheck.readySyncs + viewsCheck.hereSyncs) viewsCheck.Say("at the end");
+  }
 };
 
 UnitStore& Store(lua_State* L) {
@@ -5880,9 +5892,11 @@ bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint) {
 // beats (no beat running) StateOf and RestrictionsOf read the simulation as before when their copy is older.
 const uint64_t kWarmSyncs = 50;
 const size_t kCopyRound = 300;
-void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store) {
+void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconArmy) {
   const uint64_t now = UserState::From(L)->syncCount;
   const int focus = sim.focusArmy;
+  // (each unit's view of this sync holds the focus army's recon when it was taken for that army: RefreshUserUnits)
+  const bool reconInViews = focus >= 0 && viewsReconArmy == focus + 1;
   store.armyRestrictedCopy = RestrictedBlueprints(sim, focus + 1);
   store.armyRestrictedCopied = true;
   const std::set<const UserUnit*> selected(store.selection.begin(), store.selection.end());
@@ -5891,7 +5905,8 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store) {
     if (Builds(L, store, u->view.blueprint)) u->restrictedCopy = UnitRestrictedBlueprints(sim, u->view.id), u->restrictedSync = now;
   };
   for (auto& [id, u] : store.units) {
-    u->reconCopy = focus < 0 ? 0xf : ReconOf(sim, focus + 1, id);  // (as ReconOf was asked: none for an observer)
+    // (as ReconOf was asked: none for an observer)
+    u->reconCopy = focus < 0 ? 0xf : reconInViews ? u->view.recon : ReconOf(sim, focus + 1, id);
     if (u->stateSync == ~0ull || now - u->askedSync <= kWarmSyncs || now - u->restrictedAskedSync <= kWarmSyncs || selected.count(u.get()))
       copy(u.get());
   }
@@ -5907,13 +5922,67 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store) {
 }
 }  // namespace
 
+void UnitStore::ViewsCheck::Say(const char* when) const {
+  Logf(LogLevel::Info,
+       "moho64ui: views check (%s): %llu syncs with the beats' thread's views (ticks %u..%u), %llu views compared, %llu "
+       "differ; %llu recons compared, %llu differ; %llu views out of id order; %llu syncs with views taken here",
+       when, static_cast<unsigned long long>(readySyncs), firstTick, lastTick, static_cast<unsigned long long>(views),
+       static_cast<unsigned long long>(viewMismatches), static_cast<unsigned long long>(recons),
+       static_cast<unsigned long long>(reconMismatches), static_cast<unsigned long long>(outOfOrder),
+       static_cast<unsigned long long>(hereSyncs));
+}
+
+// MOHO64UI_VIEWS_CHECK=1: the views RefreshUserUnits goes by (`ready`: the beats' thread's) against the simulation's
+// now, field by field, and their recon against ReconOf; counted (UnitStore::ViewsCheck). Before the walk: it swaps them.
+void CheckViews(Sim& sim, UnitStore& store, const std::vector<UnitView>& views, int reconArmy, bool ready) {
+  UnitStore::ViewsCheck& c = store.viewsCheck;
+  for (size_t i = 1; i < views.size(); ++i)
+    if (views[i].id <= views[i - 1].id) ++c.outOfOrder;
+  if (ready) {
+    static std::vector<UnitView> fresh;
+    UnitViews(sim, reconArmy, &fresh);
+    if (!c.readySyncs) c.firstTick = sim.tick();
+    c.lastTick = sim.tick();
+    ++c.readySyncs;
+    c.views += views.size();
+    if (fresh.size() != views.size()) {
+      c.viewMismatches += std::max(fresh.size(), views.size());
+      Logf(LogLevel::Warning, "moho64ui: views check: tick %u: %zu views from the beats' thread, %zu now", sim.tick(), views.size(), fresh.size());
+    } else {
+      for (size_t i = 0; i < views.size(); ++i)
+        if (!(views[i] == fresh[i])) {
+          if (++c.viewMismatches <= 20)
+            Logf(LogLevel::Warning, "moho64ui: views check: tick %u: the view of unit %u differs from the simulation's now", sim.tick(), views[i].id);
+        }
+    }
+  } else {
+    ++c.hereSyncs;
+  }
+  if (reconArmy >= 1)
+    for (const UnitView& v : views) {
+      ++c.recons;
+      if (v.recon != ReconOf(sim, reconArmy, v.id) && ++c.reconMismatches <= 20)
+        Logf(LogLevel::Warning, "moho64ui: views check: tick %u: unit %u's recon %u, ReconOf %u", sim.tick(), v.id, v.recon,
+             ReconOf(sim, reconArmy, v.id));
+    }
+  if ((c.readySyncs + c.hereSyncs) % 1000 == 0) c.Say("so far");
+}
+
 // After a beat: the interface's units follow the simulation's.
 void RefreshUserUnits(lua_State* L) {
   Sim* sim = TheSim(L);
   if (!sim) return;
   UnitStore& store = Store(L);
-  std::vector<UnitView> views;
-  UnitViews(*sim, &views);
+  // The units' views: those the beats' thread took after this beat when they are there (ReadyUnitViews: taken once),
+  // else the simulation's now; either way with the focus army's recon (RefreshUnitCopies).
+  ReadyUnitViews* ready = UserState::From(L)->config().readyViews;
+  const bool useReady = ready && ready->fresh && ready->sim == sim && ready->tick == sim->tick();
+  if (ready) ready->fresh = false;
+  std::vector<UnitView>& views = useReady ? ready->views : store.viewsHere;
+  const int reconArmy = useReady ? ready->reconArmy : sim->focusArmy + 1;
+  if (!useReady) UnitViews(*sim, reconArmy, &views);
+  static const bool check = std::getenv("MOHO64UI_VIEWS_CHECK") != nullptr;
+  if (check) CheckViews(*sim, store, views, reconArmy, useReady);
   CategorySets(*sim, store.categorySets.size(), &store.categorySets);  // (only the new ones: the table only grows)
   for (auto& [id, u] : store.units) u->gone = true;
   // (A unit whose id went to another unit is kept aside until the selection has let go of it: the
@@ -5921,8 +5990,20 @@ void RefreshUserUnits(lua_State* L) {
   std::vector<std::unique_ptr<UserUnit>> retired;
   std::vector<UserUnit*> newCreator;  // (units whose creator changed: UserUnit::AddToSelectionSet below)
   std::vector<UserUnit*> nowAttached;  // (units that hang on something since this beat: they leave the selection, below)
-  for (const UnitView& v : views) {
-    auto& slot = store.units[v.id];
+  // Each view is swapped into its unit, not copied (the copies of its strings and lists were most of the walk's
+  // ~1.5 ms at 3,000 units, measured 2026-12-04): `views` keeps the unit's old view, whose memory the engine's next
+  // fill reuses, and is not read after the walk. The views come in id order (UnitViews: the store's order too), so the
+  // store is walked beside them instead of looked up per unit; a view out of that order is looked up.
+  auto at = store.units.begin();
+  uint32_t lastId = 0;
+  for (size_t i = 0; i < views.size(); ++i) {
+    UnitView& v = views[i];
+    if (i && v.id <= lastId) at = store.units.lower_bound(v.id);
+    lastId = v.id;
+    while (at != store.units.end() && at->first < v.id) ++at;
+    if (at == store.units.end() || at->first != v.id) at = store.units.emplace_hint(at, v.id, nullptr);
+    auto& slot = at->second;
+    ++at;
     if (slot && slot->view.blueprint != v.blueprint) {  // the id went to another unit
       slot->gone = true;
       retired.push_back(std::move(slot));
@@ -5930,15 +6011,15 @@ void RefreshUserUnits(lua_State* L) {
     uint32_t oldCreator = 0xffffffffu;
     if (!slot) {
       slot = std::make_unique<UserUnit>();
-      slot->view = v;
+      std::swap(slot->view, v);
       MakeTable(L, slot.get());
     } else {
       oldCreator = slot->view.creator;
       if (!slot->view.attached && v.attached) nowAttached.push_back(slot.get());
+      std::swap(slot->view, v);
     }
-    slot->view = v;
     slot->gone = false;
-    if (v.creator != oldCreator && v.creator != 0xffffffffu) newCreator.push_back(slot.get());
+    if (slot->view.creator != oldCreator && slot->view.creator != 0xffffffffu) newCreator.push_back(slot.get());
   }
   // A unit made by a factory joins the factory's control groups (FA exe UserUnit::UpdateUnitData 0x8c0750: when the
   // unit's creator changes and the creator is a FACTORY, UserUnit::AddToSelectionSet 0x8bff30): each of the
@@ -5996,7 +6077,7 @@ void RefreshUserUnits(lua_State* L) {
     }
   }
   // (the copies first: the shown factory's queue is then this sync's, not one sync back while a beat runs)
-  RefreshUnitCopies(L, *sim, store);
+  RefreshUnitCopies(L, *sim, store, reconArmy);
   ReportQueueChange(L);
 }
 

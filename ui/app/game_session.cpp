@@ -1688,7 +1688,22 @@ void GameSession::DrawHeld(DrawTarget& target) const {
   DrawString(target, "Arial", size, text, x, y + m.ascent, 0xffe0e8f0u);
 }
 
+// The units' views for the interface (user/user_state.h ReadyUnitViews): `filling` is the beats' thread's (UnitViews
+// fills it in place after the beat, StartBeatOnThread), `ready` the interface's, swapped at FinishBeat; so the next beat
+// never writes into what the interface reads, and both keep their views' memory from beat to beat.
+struct GameSession::BeatViews {
+  std::vector<UnitView> filling;
+  int fillingArmy = 0;  // the army their recon is for (1-based; 0: none)
+  bool taken = false;   // filled after the beat that FinishBeat finishes
+  ReadyUnitViews ready;
+};
+
 GameSession::GameSession(Vfs* vfs, std::vector<std::string> hookDirs) : vfs_(vfs), hookDirs_(std::move(hookDirs)) {}
+
+ReadyUnitViews* GameSession::readyViews() {
+  if (!beatViews_) beatViews_ = std::make_unique<BeatViews>();
+  return &beatViews_->ready;
+}
 GameSession::~GameSession() {
   StopLoadAhead();
   if (worker_) worker_->Wait();
@@ -5738,7 +5753,11 @@ void GameSession::StartBeatOnThread() {
   // (what the beats' thread needs of this one's for the beat's sounds: see DecideBeatSounds)
   const bool decideSounds = sounds != nullptr;
   if (decideSounds) loopEntities_ = sounds->LoopEntities(), seekingAtBeat_ = seekTo_ != 0;
-  worker_->Start([this, decideSounds] {
+  // (the units' views for the interface's units when there is an interface to give the beat's sync to: see
+  // ReadyUnitViews; MOHO64UI_VIEWS_HERE=1: taken on this thread at the sync, RefreshUserUnits, as before)
+  static const bool viewsHere = std::getenv("MOHO64UI_VIEWS_HERE") != nullptr;
+  BeatViews* views = onSync && !viewsHere ? (readyViews(), beatViews_.get()) : nullptr;
+  worker_->Start([this, decideSounds, views] {
     using Clock = std::chrono::steady_clock;
     const auto ts = Clock::now();
     { const moho::ui::BeatScope watched(sim_->tick() + 1); sim_->Tick(); }  // (the freeze watch: user/events.h)
@@ -5757,7 +5776,17 @@ void GameSession::StartBeatOnThread() {
     // (and the beat's sounds decided: they read the simulation, ~6-7 ms a beat late in a big game, so they too stay
     // off the frames; played here at FinishBeat)
     if (decideSounds) DecideBeatSounds(*sim_, &beatSounds_), beatSoundsDecided_ = true;
-    workerSoundSeconds_ = std::chrono::duration<double>(Clock::now() - ts2).count();
+    const auto tv = Clock::now();
+    workerSoundSeconds_ = std::chrono::duration<double>(tv - ts2).count();
+    // (and the units' views for the interface's units, with the focus army's recon: the frames' thread spent ~1.9 ms
+    // a beat on them, and ~0.8 ms on each unit's ReconOf, at the sync late in replay 42 at 3,000 units (measured
+    // 2026-12-04); the focus army as it is after the beat, whose Sync applies a change of it: Sim::ApplyFocusArmy)
+    if (views) {
+      views->fillingArmy = sim_->focusArmy + 1;
+      UnitViews(*sim_, views->fillingArmy, &views->filling);
+      views->taken = true;
+    }
+    workerViewsSeconds_ = std::chrono::duration<double>(Clock::now() - tv).count();
   });
 }
 
@@ -5801,7 +5830,7 @@ void GameSession::FinishBeat() {
   // 76 ms on the beats' thread at 95% and its share here, held the world a frame or two a beat at that; the picture
   // keeps six beats, render/sim_frames.cpp, so it may show two behind the newest).
   const double speed = std::pow(10.0, pace.rate / 10.0);
-  const double took = (workerSimSeconds_ + workerPictureSeconds_ + workerFingerprintSeconds_ + workerSoundSeconds_) * speed;
+  const double took = (workerSimSeconds_ + workerPictureSeconds_ + workerFingerprintSeconds_ + workerSoundSeconds_ + workerViewsSeconds_) * speed;
   leadBeats_ = std::max(took * 1.3, leadBeats_ * 0.9);
   // (A beat starts only in a frame: one frame's time more, or it starts up to a frame late.)
   // At most one beat. (A lead of up to two beats was tried on 2026-10-28, a switch MOHO64UI_LEAD_BEATS=2: it did not
@@ -5812,18 +5841,31 @@ void GameSession::FinishBeat() {
   static const bool beatLog = std::getenv("MOHO64UI_BEAT_LOG") != nullptr;
   const auto tHere = std::chrono::steady_clock::now();
   if (beatLog)
-    Logf(LogLevel::Info, "moho64ui: beat %u on its thread: %.1f ms (sim %.1f, picture %.1f); next starts %.1f ms early; held so far %d",
+    Logf(LogLevel::Info, "moho64ui: beat %u on its thread: %.1f ms (sim %.1f, picture %.1f, units' views %.1f); next starts %.1f ms early; held so far %d",
          sim_->tick(), (workerSimSeconds_ + workerPictureSeconds_) * 1000.0, workerSimSeconds_ * 1000.0,
-         workerPictureSeconds_ * 1000.0, lead_ / speed * 1000.0, times.heldPictures);
+         workerPictureSeconds_ * 1000.0, workerViewsSeconds_ * 1000.0, lead_ / speed * 1000.0, times.heldPictures);
   NoteBeatHere();
   LongFrames().Note("(beat: after it, here: heights, allies, sounds, shakes)",
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tHere).count());
   TakeBeatSync();
+  // The units' views taken after this beat go to the interface for its sync (ReadyUnitViews: only while it is given
+  // here, the simulation as the beat left it; the buffer they were in gets the interface's last ones, for the next
+  // beat's fill).
+  BeatViews* views = beatViews_ && beatViews_->taken ? beatViews_.get() : nullptr;
+  if (views) {
+    views->taken = false;
+    views->ready.views.swap(views->filling);
+    views->ready.sim = sim_.get();
+    views->ready.tick = sim_->tick();
+    views->ready.reconArmy = views->fillingArmy;
+    views->ready.fresh = true;
+  }
   // The sync goes to the interface's scripts here, before the next beat may begin: given while that beat ran, the
   // scripts' sync handlers waited on it (they ask the simulation: UserState::LiveSim), 3.7 -> 66.9 ms a beat at
   // 4,000 units (measured 2026-10-28, docs/ui-benchmarks.md; the switch that brought the old order back for
   // measuring, MOHO64UI_SYNC_AFTER, went on 2026-11-12).
   GiveBeatSync();
+  if (views) views->ready.fresh = false;
 }
 
 // The player's orders while a replay plays: only his pause and resume count (the messages

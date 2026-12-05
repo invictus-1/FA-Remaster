@@ -446,6 +446,7 @@ void UserState::DropPrecompiledScripts() {
 
 void UserState::LinkSession(const Config& links) {
   config_.waitForBeat = links.waitForBeat;
+  config_.readyViews = links.readyViews;
   config_.groundHeight = links.groundHeight;
   config_.beatRunning = links.beatRunning;
   config_.syncsOwed = links.syncsOwed;

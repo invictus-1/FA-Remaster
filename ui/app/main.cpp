@@ -1431,6 +1431,7 @@ int main(int argc, char** argv) {
     gameCfg.liveSim = session.sim();
     linkNetwork(gameCfg);
     gameCfg.waitForBeat = [&session]() { session.WaitForWorker(); };
+    gameCfg.readyViews = session.readyViews();
     gameCfg.groundHeight = [&session](float x, float z) { return session.TerrainHeight(x, z); };
     gameCfg.beatRunning = [&session]() { return session.BeatRunning(); };
     gameCfg.syncsOwed = [&session]() { return session.SyncsOwed(); };
