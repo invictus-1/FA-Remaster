@@ -210,6 +210,7 @@
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
 // --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
+// --ride-unseen  [rideseen] every floating unit rides the waves, also those no view shows, as before (World::rideUnseen)
 // --shell-start-old  [shellstart] a new shell drawn from its first place on, one step out of its muzzle, as before (not
 //           from where it was made: SimFrames::shellStart)
 // --mirror-grain <bits>  [mirrorgrain] the mirror's grain trials named by their bits (Water::mirrorGrain: 1 the rain's fade,
@@ -1147,6 +1148,7 @@ struct Options {
   bool fixedStep = false;               // --fixed-step [wakes]
   bool shellBlend = true;               // --shells-as-before (shell curve)
   bool shellStart = true;               // --shell-start-old [shellstart]
+  bool rideUnseen = false;              // --ride-unseen [rideseen]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
   float farStep = -1;                   // --far-step (far step; -1: the frames' own)
@@ -1623,6 +1625,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fixed-step") o->fixedStep = true;  // [wakes]
     else if (a == "--shells-as-before") o->shellBlend = false;  // (shell curve)
     else if (a == "--shell-start-old") o->shellStart = false;  // [shellstart]
+    else if (a == "--ride-unseen") o->rideUnseen = true;  // [rideseen]
     else if (a == "--shot-light-brightest") o->shotLightWhite = true;  // [shothue]
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
@@ -2946,6 +2949,7 @@ int main(int argc, char** argv) {
   world.surfRoughness = opt.surfRough;
   world.oceanWaves = opt.oceanWaves;  // [ocean]
   world.oceanLift = opt.oceanLift;    // [lift]
+  world.rideUnseen = opt.rideUnseen;  // [rideseen]
   world.water.ocean.heightScale = opt.oceanHeight;
   world.water.ocean.glint = opt.oceanGlint;
   world.water.ocean.nearSparkle = opt.oceanSparkle;  // [sparkle]
