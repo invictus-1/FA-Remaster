@@ -6050,10 +6050,12 @@ void RefreshUserUnits(lua_State* L) {
   std::vector<std::unique_ptr<UserUnit>> retired;
   std::vector<UserUnit*> newCreator;  // (units whose creator changed: UserUnit::AddToSelectionSet below)
   std::vector<UserUnit*> nowAttached;  // (units that hang on something since this beat: they leave the selection, below)
-  // Each view is swapped into its unit, not copied (the copies of its strings and lists were most of the walk's
-  // ~1.5 ms at 3,000 units, measured 2026-12-04): `views` keeps the unit's old view, whose memory the engine's next
-  // fill reuses, and is not read after the walk. The views come in id order (UnitViews: the store's order too), so the
-  // store is walked beside them instead of looked up per unit; a view out of that order is looked up.
+  // Each view is swapped into its unit, not copied: `views` keeps the unit's old view, whose memory the engine's next
+  // fill reuses, and is not read after the walk. The views come in id order (UnitViews: the store's order too; none out
+  // of it in replay 42's 23,740 ticks, the views check), so the store is walked beside them instead of looked up per
+  // unit; a view out of that order is looked up. (The walk late in replay 42, ~3,000 units, in a window on CPUs 16-31:
+  // 2.19 -> 1.82 ms median, measured 2026-12-05; INFERRED: what is left is mostly touching each unit's view where it
+  // lies in memory.)
   auto at = store.units.begin();
   uint32_t lastId = 0;
   for (size_t i = 0; i < views.size(); ++i) {

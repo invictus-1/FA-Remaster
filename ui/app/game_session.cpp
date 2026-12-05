@@ -5779,8 +5779,10 @@ void GameSession::StartBeatOnThread() {
     const auto tv = Clock::now();
     workerSoundSeconds_ = std::chrono::duration<double>(tv - ts2).count();
     // (and the units' views for the interface's units, with the focus army's recon: the frames' thread spent ~1.9 ms
-    // a beat on them, and ~0.8 ms on each unit's ReconOf, at the sync late in replay 42 at 3,000 units (measured
-    // 2026-12-04); the focus army as it is after the beat, whose Sync applies a change of it: Sim::ApplyFocusArmy)
+    // a beat on them, and ~0.8 ms on ReconOf for every unit, at the sync late in replay 42 at 3,000 units (measured
+    // 2026-12-04, headless); in a window on CPUs 16-31 on 2026-12-05: 5.7 ms there before, 3.6 ms here now (median,
+    // ticks 18000-23740); the focus army as it is after the beat, whose Sync applies a change of it:
+    // Sim::ApplyFocusArmy)
     if (views) {
       views->fillingArmy = sim_->focusArmy + 1;
       UnitViews(*sim_, views->fillingArmy, &views->filling);
