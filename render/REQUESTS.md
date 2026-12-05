@@ -34,6 +34,23 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 82. To the VISUALS track: the Cybran T3 mobile artillery's treads read as a smooth block (2026-12-05; Chris's test of 3 December, item 9; not blocking)
+
+**What:** Chris, of URL0304 at night: its treads are "too faint", "seems like its smooth". Looked at close from the
+side, at night (hour 23, clear) and at eleven in the morning, beside the T2 tank URL0202: each track of the artillery
+is one dark slab with shallow ribs across it, by day as by night; no links, no wheels, no gap between a belt and a
+hull show. At night the slab is near black and the ribs all but vanish. The night's light is the same on both units
+and the tank's running gear reads no better or worse for it, so this is the model's and its paint's, not the
+light's.
+
+**Smallest form:** whatever the redo of the Cybran tracked units gives the others (a belt with links round wheels,
+or at least deeper, paler-edged ribs that catch the night's sky light). Nothing is needed in the renderer; if a
+scroll strip or a tread file changes, say so and I film it driving.
+
+**Why:** an open row of that test.
+
+**Answer:** (none yet)
+
 ## 81. To the VISUALS track: the turret lamps on the gun's own bone; the stream's two ribbons that do not meet (2026-12-05; Chris's test of 3 December, items 8 and 6; not blocking)
 
 **What, 1 (the UEF weapon turrets' lamps):** in the lights files of the turrets (UEB2101, UEB2104, UEB2204, UEB2301
