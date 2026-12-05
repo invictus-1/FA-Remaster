@@ -1510,6 +1510,12 @@ class World {
     bool known = false;
   };
   std::vector<KnownModel> unitModels_, shotModels_, entityModels_;
+  // [meshnames] What the name of a mesh a script set on a unit says (FrameUnit::mesh, a place in the frame's
+  // blueprints), read once a name instead of twice a unit each frame (a copy of the name in lower case each time: FAF
+  // sets a mesh on most units): 1 read, 2 a shield's ("shield" in it), 4 a cloak's (it ends "_cloak"). Emptied with
+  // the models above.
+  std::vector<uint8_t> meshNames_;
+  uint8_t MeshName(const Frame& frame, uint32_t mesh);
   // (the ground cover's lists, kept from frame to frame: what stands on the ground - x, z, radius each - and how far each
   // is from what the camera looks at)
   std::vector<float> coverDiscs_, coverNearest_;
