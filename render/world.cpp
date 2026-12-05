@@ -147,6 +147,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   effects.SetBlasts(&blasts);
   effects.isProp = [this](uint32_t id) { return IsProp(id); };  // [scars] (a flash made on a prop is no explosion)
   // [fogbeam] (what hangs on a thing in no list: shown by what the army sees of its place now)
+  effects.nearView = [this](Vec3 p, float size) { return RideSeen(p, size); };  // [fxstill] (within 40 of a view of the last frame)
   effects.seenAt = [this](Vec3 p) {
     return !haveMap_ || !sight.On() || sight.SeenAt(p.x / static_cast<float>(map.width), p.z / static_cast<float>(map.height));
   };

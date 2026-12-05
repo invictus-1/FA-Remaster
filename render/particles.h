@@ -167,7 +167,11 @@ class Particles {
   // [fxlean] Running, Move and Hide with one lookup of the emitter (the effects ask all three of each of theirs every
   // frame: ten thousand late in a full game). False, and nothing done: not running. `position` and `orientation` (both
   // or neither) as Move takes them, `hidden` as Hide; null: left as they are.
-  bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden);
+  // `jumped` ([fxstill]): it was not placed for some frames and is put where it belongs now: it starts there, not along
+  // the way from where it was left (as one seen again, Hide).
+  bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped = false);
+  // [fxstill] Does that emitter throw particles only where a view sees it (its blueprint's EmitIfVisible)?
+  bool EmitsOnlySeen(uint32_t emitter) const;
   // [heldworld] How long an emitter of that blueprint has something to show, in ticks from its start: its own lifetime and
   // the longest its last particles live. Below 0: until it is stopped. 0: the blueprint cannot be read (nothing would start).
   // (Effects::QueueHeld asks before it knows whose the emitter is: the longest of the shared blueprint's and, in the

@@ -888,8 +888,37 @@ void Effects::Update(double tick, const Frame& frame) {
   }
 
   unlistedHidden = 0;  // [fogbeam]
+  stillSkipped = 0;
+  ++updates_;
+  stillNot_[0] = stillNot_[1] = stillNot_[2] = 0;
   for (auto it = effects_.begin(); it != effects_.end();) {
     Effect& e = it->second;
+    // [fxstill] (effects.h) an emitter on a unit that has not moved, far from every view: left as it is
+    if (skipStill && nearView && e.stillKnown && e.kind == Kind::Emitter && e.attached && !e.unlisted && ((updates_ + it->first) & 15u) != 0) {
+      const FrameUnit* unit = UnitOf(frame, e.entity);
+      // (as it stood: within a thousandth of a unit of length and of a turn's number; the frames blend two beats, and a
+      // unit at rest is not the same to the last bit in each)
+      auto stands = [&] {
+        for (int k = 0; k < 3; ++k)
+          if (std::fabs(unit->position[k] - e.stillAt[k]) > 1e-3f) return false;
+        for (int k = 0; k < 4; ++k)
+          if (std::fabs(unit->orientation[k] - e.stillAt[3 + k]) > 1e-3f) return false;
+        return true;
+      };
+      bool leave = unit && unit->Seen() != e.stillHidden && !nearView(V(unit->position), e.stillSize);
+      if (leave && !stands()) {
+        leave = e.stillOnlySeen == 1 && !nearView(e.position, e.stillSize);
+        if (leave) e.stillLeft = true;
+        else if (sayStill_) ++stillNot_[1];
+      } else if (unit && sayStill_ && !leave) {  // (checks: MOHO64_DEBUG_FXSTILL)
+        ++stillNot_[unit->Seen() == e.stillHidden ? 0 : 2];
+      }
+      if (leave) {
+        ++stillSkipped;
+        ++it;
+        continue;
+      }
+    }
     bool here = false;  // is what it hangs on in this frame
     if (e.attached) {
       Vec3 p;
@@ -923,7 +952,9 @@ void Effects::Update(double tick, const Frame& frame) {
         {
           bool hide = hidden, sayHide = e.attached;
           if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) hide = Hidden(frame, e.entity), sayHide = true;
-          if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr)) {
+          const bool jumped = e.stillLeft;  // [fxstill]
+          e.stillLeft = false;
+          if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped)) {
             const uint32_t id = it->first;
             ++it;
             End(id);
@@ -931,6 +962,16 @@ void Effects::Update(double tick, const Frame& frame) {
           }
         }
         if (e.attached) {
+          // [fxstill] (its unit as it is now, for the next Updates' question whether anything changed)
+          const FrameUnit* unit = skipStill && here && !e.unlisted ? UnitOf(frame, e.entity) : nullptr;
+          e.stillKnown = unit != nullptr;
+          if (unit) {
+            if (e.stillOnlySeen < 0) e.stillOnlySeen = particles_->EmitsOnlySeen(e.handle) ? 1 : 0;
+            std::memcpy(e.stillAt, unit->position, sizeof(float) * 3);
+            std::memcpy(e.stillAt + 3, unit->orientation, sizeof(float) * 4);
+            e.stillHidden = hidden;
+            e.stillSize = e.model && e.model->ok ? 0.5f * Length(e.model->boundsMax - e.model->boundsMin) * e.model->scale : 10.0f;
+          }
           // (a glow on a shot in flight: it lights what it passes)
           if (here && !hidden && shotLight > 0) {
             auto shot = projectileAt_.find(e.entity);
@@ -1069,6 +1110,30 @@ void Effects::Update(double tick, const Frame& frame) {
     ++shotLights;
   }
   live = static_cast<int>(effects_.size());
+  if (sayStill_ && updates_ % 120 == 0) {  // (checks)
+    printf("render: fxstill: not left: %d seen otherwise, %d moved, %d near a view\n", stillNot_[0], stillNot_[1], stillNot_[2]);
+    int emitters = 0, attached = 0, onUnit = 0, known = 0, left = 0, unlisted = 0, sameAt = 0, far = 0;
+    for (auto& fx : effects_) {
+      const Effect& e = fx.second;
+      if (e.kind != Kind::Emitter) continue;
+      ++emitters;
+      if (!e.attached) {
+        if (e.entity != kNone) ++left;
+        continue;
+      }
+      ++attached;
+      if (e.unlisted) ++unlisted;
+      if (e.stillKnown) ++known;
+      const FrameUnit* unit = UnitOf(frame, e.entity);
+      if (!unit) continue;
+      ++onUnit;
+      const bool same = std::memcmp(e.stillAt, unit->position, 12) == 0 && std::memcmp(e.stillAt + 3, unit->orientation, 16) == 0;
+      if (same) ++sameAt;
+      if (same && nearView && !nearView(V(unit->position), e.stillSize)) ++far;
+    }
+    printf("render: fxstill: %d effects, %d emitters: %d attached (%d on a unit, %d with a record, %d unlisted, %d unmoved, %d of those far from every view), %d left at an entity; skipped %d\n",
+           live, emitters, attached, onUnit, known, unlisted, sameAt, far, left, stillSkipped);
+  }
   const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
   cpuMs = cpuMs == 0 ? ms : cpuMs * 0.95f + ms * 0.05f;
 }

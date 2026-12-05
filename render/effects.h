@@ -138,6 +138,17 @@ class Effects {
   // ramp says, as before (the viewer's --shot-light-brightest).
   bool shotHue = true;
   float shotLight = 1.0f;  // how strong those are (0: none)
+  // [fxstill] An emitter hung on a unit that is near no view (nearView: the world says, by the last frame's views, a place
+  // and a size) and is seen or unseen by the army as when the emitter was last placed is left as it is: not placed anew
+  // from its bone, not asked whether it still runs. That is, where the unit stands as it stood then; and where it has
+  // moved, an emitter that throws only where a view sees it (EmitIfVisible), as long as the place it was left at is
+  // near no view either (it would throw there). Late in a full game most emitters are such (the lamps, smoke and
+  // exhausts beyond the picture). Each is still gone through in full every 16th Update (so one that has ended is
+  // forgotten). stillSkipped: how many were left so in the last Update. skipStill false: every emitter in full every
+  // Update, as before (the viewer's --effects-all).
+  bool skipStill = true;
+  std::function<bool(Vec3, float)> nearView;
+  int stillSkipped = 0;
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on
   int notShown = 0;    // events for kinds of effect that are not drawn yet (decals of kinds other than albedo and normals, anything new)
@@ -179,6 +190,11 @@ class Effects {
     // script hangs beams on things the frame does not list: the hubs of an adjacency's link have
     // no mesh. Its own end then stays where it was made; with a far end never found it is not drawn.)
     bool everHere = false, everEnd = false;
+    // [fxstill] its unit as it was when the emitter was last placed (place and turn as the frame gave them, hidden or
+    // not, half its model's size), stillKnown: there is such a record
+    bool stillKnown = false, stillHidden = false, stillLeft = false;  // (stillLeft: left where it was while its unit moved on)
+    int8_t stillOnlySeen = -1;  // (Particles::EmitsOnlySeen, asked once; -1: not yet)
+    float stillAt[7] = {0, 0, 0, 0, 0, 0, 0}, stillSize = 10;
     bool hasEnd = false;  // the event said where the far end was
     Vec3 end;
     // the colour it lights a shot in flight with, looked up the first time it is needed (its
@@ -217,6 +233,9 @@ class Effects {
     uint32_t entity = 0xffffffffu, index = 0xffffffffu;  // (index 0xffffffff: no unit of that id)
   };
   mutable std::vector<UnitSlot> unitSlot_;
+  uint32_t updates_ = 0;  // [fxstill]
+  bool sayStill_ = getenv("MOHO64_DEBUG_FXSTILL") != nullptr;  // (checks: why emitters were not left, counted)
+  int stillNot_[3] = {0, 0, 0};  // (its unit seen otherwise than then, moved, near a view)
   // Is that entity one the army the picture is for does not see (a unit that is not seen now, a
   // shot where it does not see)? What hangs on such a one is not shown.
   // (by this frame's lists of shots and script entities: Update makes them first)

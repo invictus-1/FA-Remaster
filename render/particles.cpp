@@ -1019,7 +1019,12 @@ void Particles::Stop(uint32_t emitter) {
   if (Emitter* e = Find(emitter)) e->stopped = true;
 }
 
-bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden) {  // [fxlean]
+bool Particles::EmitsOnlySeen(uint32_t emitter) const {  // [fxstill]
+  auto it = index_.find(emitter);
+  return it != index_.end() && emitters_[it->second].emitIfVisible;
+}
+
+bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped) {  // [fxlean]
   auto it = index_.find(emitter);
   if (it == index_.end()) return false;
   Emitter& e = emitters_[it->second];
@@ -1027,6 +1032,7 @@ bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orien
   if (position && orientation) {  // (Move)
     e.position = *position;
     e.orientation = *orientation;
+    if (jumped) e.positionBefore = e.frameBefore = e.position;  // [fxstill]
   }
   if (hidden && e.hidden != *hidden) {  // (Hide)
     e.hidden = *hidden;
