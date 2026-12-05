@@ -209,6 +209,14 @@ class Effects {
   };
   std::unordered_map<uint32_t, Drawn> drawnCache_;
   bool inUpdate_ = false;
+  // [fxlean] The frame's unit of that id (its units are in id order), null: none. Within an Update the answers are kept
+  // (unitSlot_: by the id's low bits, the last asked in each place): the ten thousand effects of a full game each ask
+  // for their unit two or three times a frame.
+  const FrameUnit* UnitOf(const Frame& frame, uint32_t entity) const;
+  struct UnitSlot {
+    uint32_t entity = 0xffffffffu, index = 0xffffffffu;  // (index 0xffffffff: no unit of that id)
+  };
+  mutable std::vector<UnitSlot> unitSlot_;
   // Is that entity one the army the picture is for does not see (a unit that is not seen now, a
   // shot where it does not see)? What hangs on such a one is not shown.
   // (by this frame's lists of shots and script entities: Update makes them first)
