@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the ui, request 61 (2026-12-04): the pause marks are too big from far up
+
+A tester: with the whole map in view the pause marks over paused units covered them. Built, render [markzoom]
+(1f2bf8fc):
+
+- A mark keeps its size up to a camera distance of `StrategicIcons::markZoom` (260) from the unit, and shrinks in
+  proportion beyond it, down to `markSmall` (0.75 of its picture, against 2.0 close up). Close up nothing changes.
+- The viewer's switch: `--mark-zoom <distance>`; `--mark-zoom 0` is the size as it was at every zoom.
+- A host that wants its own rule sets the two values on `World::icons` at any time; they are read as each mark is
+  added (`StrategicIcons::AddMark`). The strategic icons themselves keep their own sizes.
+
 ## To the ui, request 60 (2026-11-28): the ground's 8k tier as an optional pack; a "standard textures" pack
 
 **1. `--ground-ultra` with the `*_8k` files missing.** Until today: no fall back. A layer whose 8k set was missing was
