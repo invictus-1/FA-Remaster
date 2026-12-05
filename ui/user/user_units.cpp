@@ -272,7 +272,7 @@ struct UnitStore : UserState::Extra {
   std::vector<UnitView> viewsHere;
   // MOHO64UI_VIEWS_CHECK=1 (RefreshUserUnits): its counts, said in the log every 1,000 syncs and at the end.
   struct ViewsCheck {
-    uint64_t readySyncs = 0, hereSyncs = 0, views = 0, viewMismatches = 0, recons = 0, reconMismatches = 0, outOfOrder = 0;
+    uint64_t readySyncs = 0, hereSyncs = 0, views = 0, viewMismatches = 0, sameNaN = 0, recons = 0, reconMismatches = 0, outOfOrder = 0;
     uint32_t firstTick = 0, lastTick = 0;
     void Say(const char* when) const;
   } viewsCheck;
@@ -5925,11 +5925,66 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconA
 void UnitStore::ViewsCheck::Say(const char* when) const {
   Logf(LogLevel::Info,
        "moho64ui: views check (%s): %llu syncs with the beats' thread's views (ticks %u..%u), %llu views compared, %llu "
-       "differ; %llu recons compared, %llu differ; %llu views out of id order; %llu syncs with views taken here",
+       "differ (%llu the same bits with a NaN in them); %llu recons compared, %llu differ; %llu views out of id order; %llu "
+       "syncs with views taken here",
        when, static_cast<unsigned long long>(readySyncs), firstTick, lastTick, static_cast<unsigned long long>(views),
-       static_cast<unsigned long long>(viewMismatches), static_cast<unsigned long long>(recons),
+       static_cast<unsigned long long>(viewMismatches), static_cast<unsigned long long>(sameNaN), static_cast<unsigned long long>(recons),
        static_cast<unsigned long long>(reconMismatches), static_cast<unsigned long long>(outOfOrder),
        static_cast<unsigned long long>(hereSyncs));
+}
+
+// (the fields in which two views of a unit differ, named, for the check's log; "" when none does. Floats compared by
+// their bits: a NaN is the same NaN, which UnitView's operator== takes for a difference; seen 2026-12-05 in replay 42
+// from tick 21786 on, unit 5243359's workProgress a NaN in both)
+std::string ViewDifference(const UnitView& a, const UnitView& b) {
+  std::string out;
+  auto note = [&](const char* name, bool same, double x = 0, double y = 0) {
+    if (same) return;
+    char buf[96];
+    std::snprintf(buf, sizeof buf, " %s (%g / %g)", name, x, y);
+    out += buf;
+  };
+  auto bits = [](float x, float y) { return std::memcmp(&x, &y, sizeof x) == 0; };
+  auto arrays = [](const auto& x, const auto& y) { return std::memcmp(x, y, sizeof x) == 0; };
+  note("id", a.id == b.id, a.id, b.id);
+  note("blueprint", a.blueprint == b.blueprint);
+  note("army", a.army == b.army, a.army, b.army);
+  note("position", arrays(a.position, b.position), a.position[0], b.position[0]);
+  note("orientation", arrays(a.orientation, b.orientation), a.orientation[3], b.orientation[3]);
+  note("health", bits(a.health, b.health), a.health, b.health);
+  note("maxHealth", bits(a.maxHealth, b.maxHealth), a.maxHealth, b.maxHealth);
+  note("fractionComplete", bits(a.fractionComplete, b.fractionComplete), a.fractionComplete, b.fractionComplete);
+  note("workProgress", bits(a.workProgress, b.workProgress), a.workProgress, b.workProgress);
+  note("dead", a.dead == b.dead, a.dead, b.dead);
+  note("beingBuilt", a.beingBuilt == b.beingBuilt, a.beingBuilt, b.beingBuilt);
+  note("selectable", a.selectable == b.selectable, a.selectable, b.selectable);
+  note("paused", a.paused == b.paused, a.paused, b.paused);
+  note("refreshUI", a.refreshUI == b.refreshUI, a.refreshUI, b.refreshUI);
+  note("queueLength", a.queueLength == b.queueLength, a.queueLength, b.queueLength);
+  note("headCommand", a.headCommand == b.headCommand, a.headCommand, b.headCommand);
+  note("commandCaps", a.commandCaps == b.commandCaps, a.commandCaps, b.commandCaps);
+  note("toggleCaps", a.toggleCaps == b.toggleCaps, a.toggleCaps, b.toggleCaps);
+  note("scriptBits", a.scriptBits == b.scriptBits, a.scriptBits, b.scriptBits);
+  note("layer", a.layer == b.layer, a.layer, b.layer);
+  note("attached", a.attached == b.attached, a.attached, b.attached);
+  note("attachedCount", a.attachedCount == b.attachedCount, a.attachedCount, b.attachedCount);
+  note("parent", a.parent == b.parent, a.parent, b.parent);
+  note("attachedUnits", a.attachedUnits == b.attachedUnits, static_cast<double>(a.attachedUnits.size()), static_cast<double>(b.attachedUnits.size()));
+  note("creator", a.creator == b.creator, a.creator, b.creator);
+  note("mesh", a.mesh == b.mesh);
+  note("hasShield", a.hasShield == b.hasShield, a.hasShield, b.hasShield);
+  note("shieldRatio", bits(a.shieldRatio, b.shieldRatio), a.shieldRatio, b.shieldRatio);
+  note("recon", a.recon == b.recon, a.recon, b.recon);
+  note("scrollPrev", arrays(a.scrollPrev, b.scrollPrev), a.scrollPrev[0], b.scrollPrev[0]);
+  note("scroll", arrays(a.scroll, b.scroll), a.scroll[0], b.scroll[0]);
+  note("intel", arrays(a.intel, b.intel));
+  note("categoryIndex", a.categoryIndex == b.categoryIndex, a.categoryIndex, b.categoryIndex);
+  note("weapons", a.weapons.size() == b.weapons.size() && std::equal(a.weapons.begin(), a.weapons.end(), b.weapons.begin(), [&](const WeaponView& x, const WeaponView& y) {
+         return x.layerCaps == y.layerCaps && bits(x.minRadius, y.minRadius) && bits(x.maxRadius, y.maxRadius) && x.disallow == y.disallow &&
+                x.onlyAllow == y.onlyAllow;
+       }), static_cast<double>(a.weapons.size()), static_cast<double>(b.weapons.size()));
+  note("autoSurfaceMode", a.autoSurfaceMode == b.autoSurfaceMode, a.autoSurfaceMode, b.autoSurfaceMode);
+  return out;
 }
 
 // MOHO64UI_VIEWS_CHECK=1: the views RefreshUserUnits goes by (`ready`: the beats' thread's) against the simulation's
@@ -5951,8 +6006,13 @@ void CheckViews(Sim& sim, UnitStore& store, const std::vector<UnitView>& views, 
     } else {
       for (size_t i = 0; i < views.size(); ++i)
         if (!(views[i] == fresh[i])) {
-          if (++c.viewMismatches <= 20)
-            Logf(LogLevel::Warning, "moho64ui: views check: tick %u: the view of unit %u differs from the simulation's now", sim.tick(), views[i].id);
+          const std::string d = ViewDifference(views[i], fresh[i]);
+          if (d.empty()) {
+            ++c.sameNaN;  // (the same bits: a NaN in both)
+          } else if (++c.viewMismatches <= 20) {
+            Logf(LogLevel::Warning, "moho64ui: views check: tick %u: the view of unit %u differs from the simulation's now:%s", sim.tick(),
+                 views[i].id, d.c_str());
+          }
         }
     }
   } else {
