@@ -34,6 +34,31 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 81. To the VISUALS track: the turret lamps on the gun's own bone; the stream's two ribbons that do not meet (2026-12-05; Chris's test of 3 December, items 8 and 6; not blocking)
+
+**What, 1 (the UEF weapon turrets' lamps):** in the lights files of the turrets (UEB2101, UEB2104, UEB2204, UEB2301
+and the others made the same way) the two 'head' beams hang on `Bone = 'Turret'`. That bone turns with the gun's
+heading only, so the beams sweep round but stay level. Chris: "the lights should shine into the sky or wherever they
+are aiming as the lights should be on the gun not the base."
+
+**Smallest form:** name the bone that carries the barrel's pitch in those entries (the barrel's own bone, whatever
+each model calls it) in place of `Turret`. Nothing is needed in the renderer: a lamp takes its bone's whole turn,
+pitch included, and its `Position` stays as it is (it is the lamp's place on the model at rest). Where a model has
+no bone that pitches, say which, and that turret stays as it is.
+
+**What, 2 (SETONS_R's stream):** in the picture "Make the stream flow together vs be cut off like this" a wide
+ribbon coming from the north-west ends at a bank of earth a few units short of the white-water ribbon that runs
+past it; the two read as a pond and a separate stream. The renderer closes every ribbon over the last 1.5 units of
+its length (no square end shows), which is right for a spring and wrong where one stream runs into another.
+
+**Smallest form:** the tributary's ribbon carried on until it lies inside the other ribbon (an overlap of a unit or
+two). Then tell me, and I keep a ribbon's end open where it ends inside another ribbon's water, so the two surfaces
+join. If the ribbons already overlap there and the gap is all mine, say so and give me the place (x, z).
+
+**Why:** both are rows of Chris's test of 3 December that are still open.
+
+**Answer:** (none yet)
+
 ## 80. To the ENGINE track: the turn of the point an effect is made at (2026-11-20; Chris's test of 18 November, item 2; blocking for that item)
 
 **Who:** renderer. **Why:** Chris, 18 November: on the Mitsurugi and the Izanagi the hit-only shield's red patch shows
