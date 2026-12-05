@@ -202,6 +202,9 @@ class Movie : public Control {
   bool playing = false, loop = false, stopped = false;  // (the original's +0x120, +0x121, +0x122)
   bool paused = true;  // the movie itself (CRI's pause): until Play, and after Stop
   float frameRate = 0;
+  // The part of the film's picture shown (fractions of its width and height): all of it, as the original's; SetUV, the
+  // same as Bitmap's SetUV (ours: the remastered loading films laid as a cover, gamemain.lua RemasterCover).
+  float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
   MovieDecoder decoder;
   bool IsMenuFilm() const {
     std::string name = file;
@@ -266,10 +269,12 @@ class Movie : public Control {
     const Image& picture = decoder.Picture();
     if (!picture.valid()) return;
     // (The loading screen's film over the whole window: drawn by the graphics card where the renderer's picture shows
-    // the window, ui REQUESTS 38; the film's frame is handed over only when it is a new one.)
-    const Rect all{0, 0, static_cast<float>(picture.width), static_cast<float>(picture.height)};
-    if (OfferToCard(L, target, r, picture, all, alpha)) return;
-    target.DrawImage(picture, {0, 0, static_cast<float>(picture.width), static_cast<float>(picture.height)}, r, WithAlpha(0xffffffffu, alpha));
+    // the window, ui REQUESTS 38; the film's frame is handed over only when it is a new one. Its texels SetUV's part:
+    // all of it unless a script set another.)
+    const float pw = static_cast<float>(picture.width), ph = static_cast<float>(picture.height);
+    const Rect src{u0 * pw, v0 * ph, u1 * pw, v1 * ph};
+    if (OfferToCard(L, target, r, picture, src, alpha)) return;
+    target.DrawImage(picture, src, r, WithAlpha(0xffffffffu, alpha));
   }
   void MakeVars(lua_State* L) {
     AddLazyVar(L, movieWidth, "MovieWidth");
@@ -389,6 +394,16 @@ int l_Movie_Stop(lua_State* L) {
   c->paused = true;
   return 0;
 }
+// SetUV(u0, v0, u1, v1): the part of the film's picture shown, in fractions of its width and height, stretched over the
+// control (as Bitmap's SetUV). Ours: the original's movie has none (the remastered loading films laid as a cover).
+int l_Movie_SetUV(lua_State* L) {
+  Movie* c = CheckControl<Movie>(L, 1);
+  c->u0 = static_cast<float>(luaL_checknumber(L, 2));
+  c->v0 = static_cast<float>(luaL_checknumber(L, 3));
+  c->u1 = static_cast<float>(luaL_checknumber(L, 4));
+  c->v1 = static_cast<float>(luaL_checknumber(L, 5));
+  return 0;
+}
 int l_Movie_GetFrameRate(lua_State* L) {
   lua_pushnumber(L, CheckControl<Movie>(L, 1)->frameRate);
   return 1;
@@ -410,6 +425,16 @@ int l_MovieStep(lua_State* L) {
   c->decoder.Ended();  // (a big film's step runs on its own thread: waited for)
   lua_pushnumber(L, c->decoder.Converted() - before);
   lua_pushboolean(L, c->decoder.Picture().serial != serial);
+  return 2;
+}
+
+// moho64ui_MovieShown(movie) -> whether the film has a picture to show (its first is decoded when it is opened), the
+// pictures turned into pixels so far: the loading screen keeps the remastered still under a remastered film until the
+// film has one (gamemain.lua); tests.
+int l_MovieShown(lua_State* L) {
+  Movie* c = CheckControl<Movie>(L, 1);
+  lua_pushboolean(L, c->decoder.IsOpen() && c->decoder.Picture().valid());
+  lua_pushnumber(L, c->decoder.Converted());
   return 2;
 }
 
@@ -446,9 +471,11 @@ void RegisterSimpleControlBindings(lua_State* L) {
   SetMethod(L, "CMauiMovie", "Loop", l_Movie_Loop);
   SetMethod(L, "CMauiMovie", "Play", l_Movie_Play);
   SetMethod(L, "CMauiMovie", "Stop", l_Movie_Stop);
+  SetMethod(L, "CMauiMovie", "SetUV", l_Movie_SetUV);
   SetMethod(L, "CMauiMovie", "GetFrameRate", l_Movie_GetFrameRate);
   SetMethod(L, "CMauiMovie", "GetNumFrames", l_Movie_GetNumFrames);
   lua_register(L, "moho64ui_MovieStep", l_MovieStep);
+  lua_register(L, "moho64ui_MovieShown", l_MovieShown);
   SetGlobal(L, "SetMovieVolume", l_SetMovieVolume);
   SetGlobal(L, "GetMovieVolume", l_GetMovieVolume);
 }
