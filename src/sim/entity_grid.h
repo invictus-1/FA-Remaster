@@ -40,6 +40,16 @@ class EntityGrid {
   // is first met, through a table of this thread's own): what a speculative task may ask while others read the grid
   // (core/speculate.h). Writes nothing of the grid or of an entity.
   void GatherBoxNoMarks(float x0, float z0, float x1, float z1, int mask, std::vector<Entity*>* out) const;
+  // GatherBox's order without the gather, for a caller that already holds the units it wants and needs them as
+  // GatherBox (mask 1) would have given them: BoxCells is the box's cell rect (GatherBox's own), and BoxOrderKey says
+  // whether GatherBox would find the unit there and gives its place in the result: the first of the rect's cells, row
+  // by row, in whose list the unit stands (the high half) and how far from that list's head (the low half). Sorting by
+  // the key is GatherBox's order. Reads only; costs the unit's own cells instead of every cell of the box.
+  struct Box {
+    int cx0 = 0, cz0 = 0, cols = 0, rows = 0;
+  };
+  Box BoxCells(float x0, float z0, float x1, float z1) const;
+  bool BoxOrderKey(const Entity* e, const Box& b, uint64_t* key) const;
   bool ready() const { return w_ > 0; }
   // Parallel order (docs/parallel-mode.md 3.4): a cell's lists kept in creation order (by Entity::handle) instead of
   // the original's "the last registered at the head", so that what every query finds, and in what order, does not

@@ -122,6 +122,14 @@ Safe directions, each validated by the gate:
   looks at the logged written slots only, in the full scan's order, charged the same units (`MOHO64_GC_VERIFYLOG=1`
   checks it). What did NOT pay: changing the pace (`MOHO64_GC_PAUSE`: erratic, up to 2.7 times the memory, and it moves
   weak tables), software prefetch in the marking (8% slower on B1), skipping unchanged tables (under 1%).
+- **A query's order without the query.** Measured 2026-12-05 (Chris's 40-minute game of nine M28 armies, all cores):
+  the weapons' candidate lists (`BlipsInRange`) spent 76% of their time gathering the entity grid over the scan box
+  only to put the units they already held into the grid's order. A patrolling fighter's box is the whole map (Total
+  Mayhem's interceptor: reach 945, 65,536 cells walked twice to order 850 units); a turret in its own base gathered
+  450 entities to order 7. Now each kept unit gives its own place in that order (`EntityGrid::BoxOrderKey`: the first
+  cell of the box that holds it and its place in that cell's list) and the list is sorted by it: the same list in
+  the same order, at the cost of the units kept, not of the box. `MOHO64_VERIFY_UNITGRID=1` builds every list both
+  ways and counts the differences (that game: 0 in 4.4 M comparisons).
 - Every Lua change must keep float semantics, `%.14g` number formatting and table iteration order bit-identical.
 
 ### 4.2a Port Luau's techniques, not Luau

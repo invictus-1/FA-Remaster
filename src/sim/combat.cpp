@@ -1818,7 +1818,11 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
     if (a < 0 || a >= 16 || !HasBlip(t, a)) return;
     u->blipCache.push_back(t);
   });
-  std::sort(u->blipCache.begin(), u->blipCache.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });
+  // (by id only where it is the final order, no grid, or where the check below compares; the grid order below does
+  // not depend on the order the units stand in here)
+  const bool gridOrder = sim.entityGrid().ready();
+  if (!gridOrder || Sim::kVerifyUnitGrid)
+    std::sort(u->blipCache.begin(), u->blipCache.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });
   if (Sim::kVerifyUnitGrid) {  // the list the old way (every unit in the rect walked), compared
     std::vector<Unit*> old;
     sim.ForUnitsInRect(p.x - R, p.z - R, p.x + R, p.z + R, [&](Unit* t) {
@@ -1839,21 +1843,37 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
   // stalled upgrade of the extractor 0x100100 (FAF's Unit.OnStartBuild gives an upgrade SetCollisionShape('None'),
   // Unit.lua 2905): never in the original's lists (probe mp3_9469b: army 0's interceptor 0x1a, 9455-9475), ours
   // listed it after the others.
-  if (!u->blipCache.empty() && sim.entityGrid().ready()) {
-    std::vector<Entity*> grid;
-    // (parallel order's acquire on the pool: the mark-free gather, the same list in the same order, step 5.4)
-    if (tl_drawTurn) sim.entityGrid().GatherBoxNoMarks(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
-    else sim.entityGrid().GatherBox(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
-    std::vector<Unit*> ordered;
-    ordered.reserve(u->blipCache.size());
-    for (Entity* e : grid) {
-      if (e->kind != Entity::Kind::Unit) continue;
-      Unit* t = static_cast<Unit*>(e);
-      if (std::binary_search(u->blipCache.begin(), u->blipCache.end(), t,
-                             [](const Unit* x, const Unit* y) { return x->id < y->id; }))
-        ordered.push_back(t);
+  // The order is taken unit by unit (EntityGrid::BoxOrderKey: the first cell of the box that holds the unit, and its
+  // place in that cell's list), not by gathering the box: the gather walked every cell of it, and a patrolling
+  // fighter's box is the whole map (replay 42: Total Mayhem's brnat1intc, reach 945, 65,536 cells walked twice to
+  // order 850 units; 76% of the list's cost in every weapon measured, 2026-12-05). Reads only, so the pool's turns
+  // take the same path. MOHO64_VERIFY_UNITGRID compares it with the gather's list.
+  if (!u->blipCache.empty() && gridOrder) {
+    std::vector<Unit*> gathered;
+    if (Sim::kVerifyUnitGrid) {  // the gather's way (the list is sorted by id here)
+      std::vector<Entity*> grid;
+      if (tl_drawTurn) sim.entityGrid().GatherBoxNoMarks(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
+      else sim.entityGrid().GatherBox(p.x - R, p.z - R, p.x + R, p.z + R, 1, &grid);
+      for (Entity* e : grid) {
+        if (e->kind != Entity::Kind::Unit) continue;
+        Unit* t = static_cast<Unit*>(e);
+        if (std::binary_search(u->blipCache.begin(), u->blipCache.end(), t,
+                               [](const Unit* x, const Unit* y) { return x->id < y->id; }))
+          gathered.push_back(t);
+      }
     }
-    u->blipCache.swap(ordered);
+    static thread_local std::vector<std::pair<uint64_t, Unit*>> keyed;
+    keyed.clear();
+    const EntityGrid& eg = sim.entityGrid();
+    const EntityGrid::Box box = eg.BoxCells(p.x - R, p.z - R, p.x + R, p.z + R);
+    for (Unit* t : u->blipCache) {
+      uint64_t k;
+      if (eg.BoxOrderKey(t, box, &k)) keyed.push_back({k, t});
+    }
+    std::sort(keyed.begin(), keyed.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    u->blipCache.clear();
+    for (const auto& e : keyed) u->blipCache.push_back(e.second);
+    if (Sim::kVerifyUnitGrid) Sim::VerifyUnitGridList(gathered == u->blipCache);
   }
   // 0x6acf27: behind a unit whose jammer is on come the blips the army holds of it that it does not know to be
   // fakes (ReconGetJamingBlips 0x5c20c0: every blip of the unit in the army's database, the real one too). The
@@ -1869,7 +1889,16 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
   // so the held fake 0x301000bd kept its place and no new target came (the original's weapons 0 and 3 took the real
   // blip: SetTarget's aim-spot draws, 0x6d612c -> 0x5e2950).
   u->blipCacheFake.clear();
-  {
+  bool anyJammer = false;
+  for (const Unit* t : u->blipCache)
+    if (t->intel && t->intel->has[9] && t->intel->on[9]) {
+      anyJammer = true;
+      break;
+    }
+  if (!anyJammer) {  // (the usual case: the list stays as it is, every entry the unit itself)
+    u->blipCacheBlip.assign(u->blipCache.size(), 0);
+    u->blipCacheFake.assign(u->blipCache.size(), 0);
+  } else {
     std::vector<Unit*> withBlips;
     std::vector<std::pair<uint32_t, uint32_t>> bl;  // (blip id, fake ref; 0 for the real blip)
     for (Unit* t : u->blipCache) {

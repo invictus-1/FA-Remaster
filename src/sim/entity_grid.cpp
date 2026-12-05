@@ -221,6 +221,64 @@ void EntityGrid::GatherBoxNoMarks(float x0, float z0, float x1, float z1, int ma
     for (size_t i : used) seen[i] = nullptr;
 }
 
+EntityGrid::Box EntityGrid::BoxCells(float x0, float z0, float x1, float z1) const {
+  Box b;
+  if (!w_) return b;
+  auto span = [](float lo, float hi, int* c0, int* n) {  // (as GatherBox: func_AABoxToRect 0x4fcbe0)
+    int f = static_cast<int>(std::floor(lo)), c = static_cast<int>(std::ceil(hi));
+    *c0 = std::clamp(f >> 2, 0, 0xffff);
+    *n = std::clamp(((c + 3) >> 2) - *c0, 0, 0xffff - *c0);
+  };
+  int w, h;
+  span(x0, x1, &b.cx0, &w);
+  span(z0, z1, &b.cz0, &h);
+  b.cols = std::min(w, w_ - b.cx0);
+  b.rows = std::min(h, h_ - b.cz0);
+  return b;
+}
+
+bool EntityGrid::BoxOrderKey(const Entity* e, const Box& b, uint64_t* key) const {
+  if (!w_ || b.cols <= 0 || b.rows <= 0 || !e->gridW || !e->gridH || ListOf(e) != 0) return false;
+  // e's place in the list of the cell idx, counted from the head (the back), if it stands there
+  auto place = [&](size_t idx, uint64_t* k) {
+    const auto& l = lists_[0][idx];
+    uint32_t n = 0;
+    for (auto it = l.rbegin(); it != l.rend(); ++it, ++n)
+      if (*it == e) {
+        *k = (static_cast<uint64_t>(idx) << 32) | n;
+        return true;
+      }
+    return false;
+  };
+  const int x0 = e->gridX0, z0 = e->gridZ0, x1 = x0 + e->gridW, z1 = z0 + e->gridH;
+  // The usual case: the span lies on the map and a cell's index is plainly z * W + x (W and W * H powers of two, so
+  // Cell's shift and mask change nothing). Then the unit stands in its span's cells and in no other, and the rect's
+  // first cell that holds it, row by row, is the span's first cell under the rect.
+  if (x1 <= w_ && z1 <= h_ && (1 << shift_) == w_ && ((mask_ + 1u) & mask_) == 0u) {
+    const int cx = std::max(x0, b.cx0), cz = std::max(z0, b.cz0);
+    if (cx >= x1 || cz >= z1 || cx >= b.cx0 + b.cols || cz >= b.cz0 + b.rows) return false;
+    if (place(static_cast<size_t>(cz) * w_ + cx, key)) return true;
+  }
+  // Any span (off the map's edge, or a map whose index wraps): every cell it is registered in, as Place has it, and
+  // of those under the rect the one GatherBox comes to first.
+  bool found = false;
+  uint64_t best = 0;
+  for (int z = z0; z < z1; ++z)
+    for (int x = x0; x < x1; ++x) {
+      const size_t idx = Cell(x, z);
+      const int row = static_cast<int>(idx / static_cast<size_t>(w_)), col = static_cast<int>(idx % static_cast<size_t>(w_));
+      if (row < b.cz0 || row >= b.cz0 + b.rows || col < b.cx0 || col >= b.cx0 + b.cols) continue;
+      if (found && idx >= (best >> 32)) continue;
+      uint64_t k;
+      if (place(idx, &k)) {
+        best = k;
+        found = true;
+      }
+    }
+  *key = best;
+  return found;
+}
+
 void EntityGrid::GatherUnitsBox(float x0, float z0, float x1, float z1, std::vector<Entity*>* out) const {
   out->clear();
   if (!w_) return;
