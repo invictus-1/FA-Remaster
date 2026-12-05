@@ -502,11 +502,15 @@ own, which is also what a faction without a remastered file shows either way.
   1920x1200 (16:10) 192,0-3648,2160; 1280x1024 (5:4) 570,0-3270,2160; of the 2560 x 1440 film the same times 2/3
   (0,180-2560,1260; 128,0-2432,1440; 380,0-2180,1440). The lines' places take the film to have the still's composition
   at its own size (the emblem's places times 1440 / 2160).
-- **The film's cost** (2026-12-04, measured: see below): pl_mpeg decodes a 2560 x 1440 picture in ~13 ms on one
+- **The film's cost** (2026-12-04): pl_mpeg decodes a 2560 x 1440 picture in ~13 ms on one
   thread (_scratch/ui/loadfilm_2026-12-04/bench.c). A film of 640 x 480 or more is decoded on a thread of its own
   (ui/draw/movie.h `MovieDecoder`, `kAheadPixels`), but the frame thread waits for the step under way at its next
   frame (`Ended` and `Advance` call `Collect`), so a frame shorter than the decode waits for the rest of it; and the
-  file is read whole (43 MB) and its first picture decoded on the frame thread when the screen is made.
+  file is read whole (43 MB) and its first picture decoded on the frame thread when the screen is made. Measured
+  headless (side build, CPUs 16-31, the film over a 1920 x 1080 front end, 600 frames of 1/60 s): opening 71 ms; a
+  frame without a picture due 0.1 ms (median), one with a picture due waits for its decode, 17.7 ms (95th percentile),
+  22.6 ms at worst, 7.05 ms a frame on average. Not measured: a real window, where the card's copy of each new picture
+  (2560 x 1440, GameSession's CardSink) comes on top and the frame's own time overlaps the decode.
 - **The screen's lines over a remastered picture** (2026-12-04, the lead's rule): none lies on the emblem, at any window
   size and interface scale. FAF's IN TRANSIT line (on the loading screen and on the cover after it) goes 10 pixels
   under the emblem's lowest point in the cropped picture where that is lower than FAF's place (200 below the middle;
