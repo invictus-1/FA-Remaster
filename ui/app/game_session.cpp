@@ -1694,6 +1694,7 @@ void GameSession::DrawHeld(DrawTarget& target) const {
 struct GameSession::BeatViews {
   std::vector<UnitView> filling;
   int fillingArmy = 0;  // the army their recon is for (1-based; 0: none)
+  uint32_t fillingTick = 0;  // the simulation's tick they were taken at (after the beat)
   bool taken = false;   // filled after the beat that FinishBeat finishes
   ReadyUnitViews ready;
 };
@@ -5785,6 +5786,7 @@ void GameSession::StartBeatOnThread() {
     // Sim::ApplyFocusArmy)
     if (views) {
       views->fillingArmy = sim_->focusArmy + 1;
+      views->fillingTick = sim_->tick();
       UnitViews(*sim_, views->fillingArmy, &views->filling);
       views->taken = true;
     }
@@ -5858,7 +5860,7 @@ void GameSession::FinishBeat() {
     views->taken = false;
     views->ready.views.swap(views->filling);
     views->ready.sim = sim_.get();
-    views->ready.tick = sim_->tick();
+    views->ready.tick = views->fillingTick;  // (the tick they were taken at: views left over from a beat not finished here never match)
     views->ready.reconArmy = views->fillingArmy;
     views->ready.fresh = true;
   }
