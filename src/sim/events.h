@@ -34,8 +34,9 @@
 //             SetArmyOutOfGame, the first time for that army)
 //   launched  unit id, blueprint, army, "nuke" or "tactical", "x z"    a Nuke or Tactical order fires its missile
 //             (the fire-at task asks its weapon to fire, CUnitFireAtTask state 2); "x z" the order's target
-//   long_beat ms (one decimal)                                         a beat took kLongBeatMs or more (as the
-//             host measured it; the sim keeps its stages' times only under MOHO64_PROFILE, so the total alone)
+//   long_beat ms (one decimal), then up to three "stage ms"            a beat took kLongBeatMs or more (as the
+//             host measured it), with its longest stages that took a tenth of it or more, longest first (the
+//             profiler's stage names: threads = the scripts' threads, entitypass, navigators+paths, weapons, ...)
 //   warning   "error" or "warning", the count so far, the message's kind   a kind of warning or error came for the
 //             first time (core/log.h LogTallyEntries; Write switches the count on with LogTallyKeep), the setup's
 //             at tick 0

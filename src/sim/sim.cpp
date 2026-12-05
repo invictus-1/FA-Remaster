@@ -2798,6 +2798,9 @@ struct PhaseTimer {
                            "formations",  "killcleanup",      "advancecoords", "destroy+sync"};
   double total[kN] = {}, lua[kN] = {};        // since the last report
   double beatMs[kN] = {}, beatLua[kN] = {};  // this beat's (MOHO64_PROFILE_HITCH)
+  double lastBeatMs[kN] = {};                // the beat before's, kept for the host (Sim::LastBeatStages)
+  bool light = false;  // without MOHO64_PROFILE: only the stages' clock times of each beat, for the events' long_beat
+                       // (set per beat while a GameEvents list is attached: fourteen clock reads a beat, no Lua timer)
   double runTotal[kN] = {}, runLua[kN] = {};  // the whole run
   double luaBetween = 0;                      // Lua between the ticks (the command stream, the host)
   std::vector<float> tickMs;
@@ -2805,13 +2808,23 @@ struct PhaseTimer {
   bool on = getenv("MOHO64_PROFILE") != nullptr;
   std::shared_ptr<ParallelStats> parallel;  // the sim's worker pool's parallel view (core/workers.h)
   void Start() {
-    if (!on) return;
+    if (!on) {
+      if (light) t = tickStart = std::chrono::steady_clock::now();
+      return;
+    }
     if (tickMs.empty()) prof::ResetLuaTotals();  // (before the first tick: the start-up's Lua, not counted)
     luaBetween += prof::TakeLuaMs();
     t = tickStart = std::chrono::steady_clock::now();
   }
   void Lap(int i) {
-    if (!on) return;
+    if (!on) {
+      if (light) {
+        const auto n = std::chrono::steady_clock::now();
+        beatMs[i] += std::chrono::duration<double, std::milli>(n - t).count();
+        t = n;
+      }
+      return;
+    }
     auto n = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(n - t).count(), l = prof::TakeLuaMs();
     total[i] += ms;
@@ -2823,7 +2836,11 @@ struct PhaseTimer {
     t = n;
   }
   void EndTick(uint32_t tick) {
-    if (!on) return;
+    if (!on) {
+      if (light)
+        for (int i = 0; i < kN; ++i) lastBeatMs[i] = beatMs[i], beatMs[i] = 0;
+      return;
+    }
     const float ms = std::chrono::duration<float, std::milli>(t - tickStart).count();
     tickMs.push_back(ms);
     if (tickMs.size() % 3000 == 0) prof::DumpLuaTotals();  // (MOHO64_PROFILE_LUATOTAL only)
@@ -2843,7 +2860,7 @@ struct PhaseTimer {
       }
     }
     if (parallel) parallel->EndBeat();  // (the beat's parallel stages: listed by the hitch report above, now cleared)
-    for (int i = 0; i < kN; ++i) beatMs[i] = beatLua[i] = 0;
+    for (int i = 0; i < kN; ++i) lastBeatMs[i] = beatMs[i], beatMs[i] = beatLua[i] = 0;
   }
   void Report(uint32_t tick) {
     if (!on || tick % 1000 != 0) return;
@@ -3404,6 +3421,7 @@ void Sim::Tick() {
     MOHO_THREAD_NAME("sim");
   }
   PhaseTimer& phases = *phaseTimer;
+  phases.light = events != nullptr;
   phases.Start();
   MOHO_LAP(lap, "economy");
   {  // debug: MOHO64_DEBUG_RNGSHIFT=<tick>:<n> discards n raw draws at the start of that tick. When the Lua
@@ -4393,6 +4411,15 @@ void Sim::Tick() {
   // (the log's count again, with the tick the game has now: what comes between this beat and the next, an order the
   // host applies there, is counted at the coming beat's tick, not at this beat's start's)
   LogSetGameTick(static_cast<int>(tick_));
+}
+
+std::vector<std::pair<const char*, double>> Sim::LastBeatStages() const {
+  std::vector<std::pair<const char*, double>> v;
+  if (!phaseTimer || !(phaseTimer->on || phaseTimer->light)) return v;
+  for (int i = 0; i < PhaseTimer::kN; ++i)
+    if (phaseTimer->lastBeatMs[i] > 0) v.emplace_back(phaseTimer->names[i], phaseTimer->lastBeatMs[i]);
+  std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+  return v;
 }
 
 void Sim::ProfileTrackOrder(const std::vector<uint32_t>& ids, const std::string& what) {

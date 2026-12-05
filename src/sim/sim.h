@@ -532,6 +532,9 @@ class Sim {
   // (sim.cpp OrderLatency). A host calls it right after it gave them one order (src/app/main.cpp, the --orders verb
   // issuegroup). It only reads the units.
   void ProfileTrackOrder(const std::vector<uint32_t>& ids, const std::string& what);
+  // The last beat's stages and their clock times in ms, longest first (sim/sim.cpp PhaseTimer): kept under
+  // MOHO64_PROFILE and while a GameEvents list is attached (its long_beat), empty otherwise. Measuring only.
+  std::vector<std::pair<const char*, double>> LastBeatStages() const;
   // The worker pool every parallel stage runs through (core/workers.h; MOHO64_THREADS, MOHO64_PAR_CHECK).
   WorkerPool& workers() { return *workers_; }
   // The entity pass's contact searches made ahead (MOHO64_PAR_MOTION, multicore step 3; sim/steering.h

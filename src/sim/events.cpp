@@ -125,6 +125,14 @@ void GameEvents::Beat(const Sim& sim, double beatMs) {
   if (beatMs >= kLongBeatMs) {
     std::string line;
     FieldF(&line, "%.1f", beatMs);
+    // its longest stages, at most three, each a tenth of the beat or more: "threads 41.0" (Sim::LastBeatStages; the
+    // stages are the simulation's own share of the beat, so they need not add up to what the host measured)
+    int listed = 0;
+    for (const auto& [name, ms] : sim.LastBeatStages()) {
+      if (listed == 3 || ms < 0.1 * beatMs) break;
+      FieldF(&line, "%s %.1f", name, ms);
+      ++listed;
+    }
     Add(kLongBeat, 0, std::move(line));
   }
   // the kinds of warning and error that came for the first time (the count is kept by message; one that is new since

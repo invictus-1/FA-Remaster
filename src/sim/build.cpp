@@ -5158,6 +5158,13 @@ void Detach(Sim& sim, Unit* u) {
     if (u->motion.air) AirSetTargetNow(sim, u, t, 0);
     else u->motion.motionTarget = t;  // (the same SetTarget for a land, hover or naval unit's motion)
   }
+  // NotifyDetached's motion state (engine-ref transport_core.md 5.3): None for a flier, and for everything let go
+  // with skipBallistic, which is how a factory lets go (FactoryUnit.lua DetachFrom(true)), with OnMotionStateChange
+  // when it changes. Until 2026-12-04 an aircraft kept the state Attached it took on its factory's build bone for
+  // the rest of its life: no script listens (FAF 3840 and our mods have no OnMotionStateChange) and the motion step
+  // treats Attached as None, so no game changed, but the debugger described every factory-built aircraft in flight as
+  // "attached" (seen: 6v6_2, army 8's scout 0x700028 from 1869 on).
+  if (u->motion.air) AirNotifyDetached(sim, u);
   sim.SetParentId(u, 0);
   u->unitStates.Erase(US("Attached"));
   // NotifyDetached's motion+0x90 asks for a snap only where the motion step reads it: CalcMoveLand (0x6c31b7) and

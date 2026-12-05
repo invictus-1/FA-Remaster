@@ -1810,7 +1810,14 @@ int RunSim(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs,
 // of 2026-11-01, the M28 variant). Each such location whose last part is a folder of the engine's own mods (--our-mods,
 // else beside the program or one folder up, as moho64ui looks) with a mod_info.lua is mounted there, before the
 // session starts. A location the file system already holds is left as it is (the vault's mods, the original's).
-void MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>& locations) {
+// Returns how many of the session's mods are nowhere: such a game plays without them, which is another game. With a
+// fingerprint compare asked for (MOHO64_GAMEPRINT_COMPARE) that is an error and the game does not start: on
+// 2026-12-04 Chris's test game, played back without three local mod fixes, "differed" from itself 8,688 beats in, and
+// the cause was three warning lines at the start of the log.
+int MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>& locations) {
+  const char* cmp = getenv("MOHO64_GAMEPRINT_COMPARE");
+  const bool compare = cmp && *cmp;
+  int missing = 0;
   std::vector<std::string> roots;
   for (const std::string& r : o.ourMods) roots.push_back(r);
   std::string dir = hostfs::ProgramFolder();
@@ -1831,10 +1838,16 @@ void MountSessionMods(const Options& o, Vfs& vfs, const std::vector<std::string>
            mounted ? "mounted from" : "could not be mounted from", hostfs::DisplayPath(folder).c_str());
       break;
     }
-    if (!mounted)
-      Logf(LogLevel::Warning, "moho64: the session's mod %s is in no mounted folder and not among the engine's own mods: it "
-                              "plays without it (--our-mods <folder> names where they are)", loc.c_str());
+    if (!mounted) {
+      ++missing;
+      Logf(compare ? LogLevel::Error : LogLevel::Warning,
+           "moho64: the session's mod %s is in no mounted folder and not among the engine's own mods: %s (--our-mods "
+           "<folder> names where they are)", loc.c_str(),
+           compare ? "the game is not started, because without it it cannot be the game its fingerprint is of"
+                   : "it plays without it");
+    }
   }
+  return compare ? missing : 0;
 }
 
 // The session a game configuration file describes, and (without --mods) its GameMods' uids into `uids`.
@@ -1875,7 +1888,7 @@ bool LoadGameConfig(const Options& o, const std::string& file, Vfs& vfs, const s
       lua_pop(L, 2);
     }
     lua_pop(L, 1);
-    MountSessionMods(o, vfs, locations);
+    if (MountSessionMods(o, vfs, locations) > 0) return false;
   }
   const ReplayHeader& h = session.header;
   Logf(LogLevel::Info, "moho64: session %s: %zu armies, %zu command sources, focus army %d, seed %u, cheats %s",

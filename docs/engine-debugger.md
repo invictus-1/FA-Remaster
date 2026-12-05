@@ -59,7 +59,7 @@ report carries the list without a second play. One event a line, tab-separated, 
 | `given` | old unit id, new unit id, blueprint, from army, to army |
 | `army_out` | army, its name |
 | `launched` | unit id, blueprint, army, `nuke` or `tactical`, the target's "x z" |
-| `long_beat` | milliseconds (a beat of 50 ms or more) |
+| `long_beat` | milliseconds (a beat of 50 ms or more), then up to three of its longest stages as "stage ms" (each a tenth of the beat or more; `threads` is the scripts' threads, the AIs among them) |
 | `warning` | `error` or `warning`, count so far, the message's kind (the first time a kind comes) |
 | `note` | kind, text (the host's own: for example the fingerprint's parting) |
 | `end` | |
