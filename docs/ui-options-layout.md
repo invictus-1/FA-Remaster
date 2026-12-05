@@ -472,22 +472,45 @@ itself; the Remastered tab stays the world's picture (section 2's rule "Not move
 
 What it changes: the picture of a game's loading screen and of FAF's "IN TRANSIT" cover after it. Remastered: the
 visuals track's faction pictures (3840 x 2160, BC7, one level: `<remasters root>/_ui/export/moho64/loading/<faction>_load.dds`,
-<faction> the faction's `loadingTexture` of FAF's /lua/factions.lua in lower case). Original: the game's own, which is
-also what a faction without a remastered file shows either way.
+<faction> the faction's `loadingTexture` of FAF's /lua/factions.lua in lower case) and, where a faction has one, its
+film beside it (`<faction>_load.sfd`, the same name with .sfd: an MPEG-1 program stream as the game's own films; the
+first, 2026-12-04, cybran_load.sfd, 2560 x 1440, 30 pictures a second, a 12 s seamless loop). Original: the game's
+own, which is also what a faction without a remastered file shows either way.
 
 - **Where the pictures are shown** (FAF's /lua/ui/game/gamemain.lua): during the load, `LoadDialog` plays the faction's
-  film (`/movies/<faction>_load.sfd`, `Movie` + `FillParent`): the remastered still takes the film's place (a Bitmap
-  made by our maker for the chunk's `Movie`, for that one call), FAF's IN TRANSIT and tip lines and our load-step lines
-  over it as over the film. After the load, `StopLoadingDialog` lays `<faction>_load.dds` over the window, fading it from
-  1.5 s to 3.5 s: its one Bitmap gets the remastered texture (the chunk's `Bitmap`, ours for that one call). Our hook:
-  ui/data/hook/lua/ui/game/gamemain.lua (`RemasterLoadingPicture`, `RemasterCoverTexels`, `RemasterEmblemBottom`,
-  `RemasterLoadScreen` for the tests).
-- **Cover, not stretch**: a remastered picture fills the window with its shape kept, centred, the overflow cut off. Made
-  by the texels shown (`SetUV`, whole texels, texture border 0), the bitmap itself the window's size, so the graphics
-  card still takes it as the picture over the whole window (maui/control.cpp `OfferToCard`). Laid again when the window's
-  size changes (the still's and the cover's frame step). The original's pictures stay stretched, as the original has
-  them. Texels shown of 3840 x 2160: 16:9 all; 2560x1080 (21:9) 0,270-3840,1890; 1920x1200 (16:10) 192,0-3648,2160;
-  1280x1024 (5:4) 570,0-3270,2160.
+  film (`/movies/<faction>_load.sfd`, `Movie` + `FillParent`, `Loop(true)`, `Play`). Our maker for the chunk's `Movie`
+  (for that one call) puts in its place: the remastered FILM where the faction has one (the game's own Movie of our
+  file, which the screen loops and plays as its own), with the remastered still under it (a child Bitmap at the film's
+  Depth - 0.5, gone with it) until the film has its first picture: taken away in the film's first frame step
+  (`moho64ui_MovieShown`), so only one picture over the whole window is drawn after that. The film's first picture is
+  decoded as it opens (the Movie's `InternalSet`), so the still under it is never seen when the film opens; it is
+  what shows if the film does not open (a broken file, `/nomovie`: the film is destroyed and the still put in its
+  place; without a still, the original's film). Without a film, the remastered still takes the film's place (a
+  Bitmap), as before the films. FAF's IN TRANSIT and tip lines and our load-step lines lie over the film or the still
+  as over the original's film. After the load, `StopLoadingDialog` lays `<faction>_load.dds` over the window, fading
+  it from 1.5 s to 3.5 s: its one Bitmap gets the remastered texture (the chunk's `Bitmap`, ours for that one call);
+  this stays the still also for a faction with a film. Our hook: ui/data/hook/lua/ui/game/gamemain.lua
+  (`RemasterLoadingPicture`, `RemasterLoadingFilm`, `RemasterCoverTexels`, `RemasterEmblemBottom`, `RemasterLoadScreen`
+  for the tests: `.loading` the film's or the still's path, or "film" for the original's; `.under` the still laid
+  under a film; `.stillLeft` the pictures the film had when the still was taken away).
+- **Cover, not stretch**: a remastered picture or film fills the window with its shape kept, centred, the overflow cut
+  off. Made by the texels shown (`SetUV`, whole texels, texture border 0; the film by the Movie's `SetUV`, ours, the
+  same meaning as Bitmap's: maui/simple_controls.cpp), the bitmap or film itself the window's size, so the graphics
+  card still takes it as the picture over the whole window (maui/control.cpp `OfferToCard`). Laid again when the
+  window's size changes (the still's, the film's and the cover's frame step). The original's pictures and films stay
+  stretched, as the original has them. Texels shown of 3840 x 2160: 16:9 all; 2560x1080 (21:9) 0,270-3840,1890;
+  1920x1200 (16:10) 192,0-3648,2160; 1280x1024 (5:4) 570,0-3270,2160; of the 2560 x 1440 film the same times 2/3
+  (0,180-2560,1260; 128,0-2432,1440; 380,0-2180,1440). The lines' places take the film to have the still's composition
+  at its own size (the emblem's places times 1440 / 2160).
+- **The film's cost** (2026-12-04): pl_mpeg decodes a 2560 x 1440 picture in ~13 ms on one
+  thread (_scratch/ui/loadfilm_2026-12-04/bench.c). A film of 640 x 480 or more is decoded on a thread of its own
+  (ui/draw/movie.h `MovieDecoder`, `kAheadPixels`), but the frame thread waits for the step under way at its next
+  frame (`Ended` and `Advance` call `Collect`), so a frame shorter than the decode waits for the rest of it; and the
+  file is read whole (43 MB) and its first picture decoded on the frame thread when the screen is made. Measured
+  headless (side build, CPUs 16-31, the film over a 1920 x 1080 front end, 600 frames of 1/60 s): opening 71 ms; a
+  frame without a picture due 0.1 ms (median), one with a picture due waits for its decode, 17.7 ms (95th percentile),
+  22.6 ms at worst, 7.05 ms a frame on average. Not measured: a real window, where the card's copy of each new picture
+  (2560 x 1440, GameSession's CardSink) comes on top and the frame's own time overlaps the decode.
 - **The screen's lines over a remastered picture** (2026-12-04, the lead's rule): none lies on the emblem, at any window
   size and interface scale. FAF's IN TRANSIT line (on the loading screen and on the cover after it) goes 10 pixels
   under the emblem's lowest point in the cropped picture where that is lower than FAF's place (200 below the middle;
@@ -505,5 +528,7 @@ also what a faction without a remastered file shows either way.
   frame); checked texel for texel against texconv's own decoding: the four pictures and two made-up files that use all
   eight modes, 64 of the two-subset and 61 of the three-subset partitions: no texel differs.
 
-Test: `ui/tests/loadscreen.lua` (cases cybran at five window sizes, uef, aeon, seraphim, missing: a root without the
-faction's file, off: the option on Original).
+Test: `ui/tests/loadscreen.lua` (cases cybran: the film at five window sizes and a short one, the still under it until
+its first picture; cybran_still: a root with only the still, at the same sizes; cybran_nomovie: the film not opening,
+the still instead; uef, aeon, seraphim: the still, or the film where the root holds one; missing: a root without the
+faction's file; off: the option on Original).

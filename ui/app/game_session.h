@@ -52,6 +52,7 @@ namespace sound {
 class SoundSystem;
 }
 class ReplayTimelineSource;
+struct ReadyUnitViews;
 class Backdrop;
 class CardBackdrop;
 class MenuFlight;
@@ -599,6 +600,9 @@ class GameSession {
   // Only wait for it (UserState::LiveSim): its sounds and sync come in the next Advance, so no
   // script runs inside a script that asked.
   void WaitForWorker();
+  // The units' views taken on the beats' thread for the beat whose sync is being given (user/user_state.h
+  // ReadyUnitViews; the game's state's link, UserState::Config::readyViews).
+  ReadyUnitViews* readyViews();
 
   uint32_t tick() const;
   double PictureTick() const;
@@ -657,6 +661,11 @@ class GameSession {
   uint32_t beatFrom_ = 0;      // the tick the running beat started from
   std::chrono::steady_clock::time_point beatBegunAt_{}, beatFinishedAt_{};  // (MOHO64UI_HELD_LOG)
   double workerSimSeconds_ = 0, workerPictureSeconds_ = 0, workerFingerprintSeconds_ = 0, workerSoundSeconds_ = 0;  // (written there; read here after it)
+  double workerViewsSeconds_ = 0;
+  // The units' views for the interface, taken on the beats' thread after the beat (StartBeatOnThread) and handed over
+  // at FinishBeat (ReadyUnitViews): the buffer that thread fills and the one handed over, swapped there.
+  struct BeatViews;
+  std::unique_ptr<BeatViews> beatViews_;
   // How early (in game seconds) a beat starts on its thread: about as long as the last one took,
   // so the next beat is there when the picture's moment reaches it (the picture never waits).
   double lead_ = 0;

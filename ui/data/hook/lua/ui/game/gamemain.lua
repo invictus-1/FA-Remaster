@@ -223,29 +223,54 @@ end
 -- /lua/factions.lua: '/UEF_load.dds' -> uef_load.dds), so a faction without one keeps the original's.
 -- Where the original shows its faction's picture, the remastered one is shown in its place:
 --   during the load: the game's screen plays the faction's film there (LoadDialog: /movies/<faction>_load.sfd,
---     stretched over the window); the remastered still takes the film's place, its lines over it as over the film;
+--     stretched over the window, looping); the remastered film takes its place where the faction has one (<name> with
+--     .sfd for .dds beside the still: Chris, 2026-12-04, "films, as the original", the visuals track's cybran_load.sfd
+--     first), looping too, with the remastered still under it until the film has its first picture (no black frame
+--     between); else the remastered still takes the film's place; the lines over it as over the film;
 --   after the load: StopLoadingDialog's "IN TRANSIT" cover, the faction's <faction>_load.dds over the window fading
 --     out from 1.5 s to 3.5 s; the remastered picture is that cover's texture.
 -- Both are laid as a COVER: scaled to fill the window with their shape kept, centred, what lies outside the window cut
 -- off (the art keeps what matters off its outer 12 percent, so 21:9, 16:10, 4:3 and 5:4 lose nothing of it). The
 -- original's pictures stay stretched, as the original has them. The cut is made by the texels shown (Bitmap SetUV,
--- whole texels), the bitmap itself the window's size: so the graphics card still draws it over the whole window
--- (maui/control.cpp OfferToCard: a picture that covers exactly the window). What was shown, for the tests:
--- RemasterLoadScreen.loading (the file shown during the load, or "film": the original's), .transit (the cover's file,
--- or "original"), .cover (texels: the texels shown { x0, y0, x1, y1 }; window: the window's size { w, h }; at the last
--- layout of a remastered picture).
-RemasterLoadScreen = { loading = false, transit = false, cover = false }
+-- whole texels; a film's the same by the Movie's SetUV, ours: maui/simple_controls.cpp), the bitmap or the film itself
+-- the window's size: so the graphics card still draws it over the whole window (maui/control.cpp OfferToCard: a
+-- picture that covers exactly the window). What was shown, for the tests: RemasterLoadScreen.loading (the file shown
+-- during the load: the remastered film's, the remastered still's, or "film": the original's), .under (the remastered
+-- still laid under a remastered film until its first picture, or false), .stillLeft (false; once the still under a
+-- film is taken away: the pictures the film had turned into pixels by then, 1 or more), .transit (the cover's file, or
+-- "original"), .cover (texels: the texels shown { x0, y0, x1, y1 }; window: the window's size { w, h }; at the last
+-- layout of a remastered picture or film).
+RemasterLoadScreen = { loading = false, under = false, stillLeft = false, transit = false, cover = false }
 
--- The remastered picture for the profile's loading faction (as FAF's LoadDialog and StopLoadingDialog choose it), or
--- false: the option says Original, or there is no remastered file for that faction.
-function RemasterLoadingPicture()
+-- The remastered file for the profile's loading faction with the extension `ext` ('.dds' the still, '.sfd' the film),
+-- or false: the option says Original, or there is no such file for that faction.
+local function RemasterLoadingFile(ext)
     if Prefs.GetOption('remaster_loading_screens') == 'original' then return false end
     local factions = import("/lua/factions.lua").Factions
     local pref = Prefs.GetFromCurrentProfile('LoadingFaction')
     local texture = factions[pref] and factions[pref].loadingTexture or '/UEF_load.dds'
-    local path = '/remaster_ui/loading/' .. string.lower(string.gsub(texture, '^.*/', ''))
+    local name = string.lower(string.gsub(texture, '^.*/', ''))
+    local path = '/remaster_ui/loading/' .. string.gsub(name, '%.dds$', '') .. ext
     if DiskGetFileInfo(path) then return path end
     return false
+end
+
+-- The remastered picture for the profile's loading faction (as FAF's LoadDialog and StopLoadingDialog choose it), or
+-- false: the option says Original, or there is no remastered file for that faction.
+function RemasterLoadingPicture()
+    return RemasterLoadingFile('.dds')
+end
+
+-- The remastered film for the profile's loading faction (the still's name with .sfd for .dds), or false: the option
+-- says Original, or there is no remastered film for that faction.
+function RemasterLoadingFilm()
+    return RemasterLoadingFile('.sfd')
+end
+
+-- The size of what a cover is laid on: a bitmap's texture, or a film's picture.
+local function RemasterSourceSize(control)
+    if control.MovieWidth then return control.MovieWidth(), control.MovieHeight() end
+    return control.BitmapWidth(), control.BitmapHeight()
 end
 
 -- The texels of a texW x texH picture shown to cover a winW x winH window: the window's shape, as large as the picture
@@ -265,9 +290,10 @@ end
 -- The lowest point of the emblem of a remastered picture laid as a cover on `bitmap`, in the window's pixels (the art's
 -- composition, the visuals track's, 2026-12-04: the emblem centred at x 1920, y 1048 of 3840 x 2160, its ring's ticks to
 -- radius 389; Seraphim's has no ring, its heart smaller, inside that). From the bitmap's place and the cover's rule, so
--- that a line laid by it follows a new window size at once.
+-- that a line laid by it follows a new window size at once. A remastered film (`bitmap` the Movie) is taken to have
+-- the still's composition at its own size (cybran_load.sfd: 2560 x 1440, the same 16:9).
 function RemasterEmblemBottom(bitmap)
-    local tw, th = bitmap.BitmapWidth(), bitmap.BitmapHeight()
+    local tw, th = RemasterSourceSize(bitmap)
     local top, w, h = bitmap.Top(), bitmap.Right() - bitmap.Left(), bitmap.Bottom() - bitmap.Top()
     local _, y0, _, y1 = RemasterCoverTexels(tw, th, w, h)
     if y1 <= y0 or th <= 0 then return top end
@@ -299,30 +325,69 @@ local function RemasterPlaceUnderEmblem(line, bitmap, parent, below)
     end)
 end
 
--- The cover laid on `bitmap` (made with border 0 and filling the window) for the window's size now; again only when
--- that size changed.
-local function RemasterCover(bitmap)
+-- The cover laid on `bitmap` (made with border 0 and filling the window; or a remastered film, a Movie filling it) for
+-- the window's size now; again only when that size changed. `under`: the still under a film, not what the tests read
+-- (RemasterLoadScreen.cover stays the film's).
+local function RemasterCover(bitmap, under)
     -- (its place's own size: FillParent sets its edges; its Width and Height stay the texture's)
-    local tw, th = bitmap.BitmapWidth(), bitmap.BitmapHeight()
+    local tw, th = RemasterSourceSize(bitmap)
     local ww, wh = bitmap.Right() - bitmap.Left(), bitmap.Bottom() - bitmap.Top()
     local size = tw .. 'x' .. th .. ' ' .. ww .. 'x' .. wh
     if bitmap.remasterCoverFor == size then return end
     bitmap.remasterCoverFor = size
     local x0, y0, x1, y1 = RemasterCoverTexels(tw, th, ww, wh)
     bitmap:SetUV(x0 / tw, y0 / th, x1 / tw, y1 / th)
-    RemasterLoadScreen.cover = { texels = { x0, y0, x1, y1 }, window = { ww, wh } }
+    if not under then RemasterLoadScreen.cover = { texels = { x0, y0, x1, y1 }, window = { ww, wh } } end
 end
 
 do
     local RemasterGameLoadDialog = LoadDialog
     LoadDialog = function(parent)
-        -- (the remastered still in the film's place: the game's own screen made with our maker for its `Movie`, a
-        -- local of this chunk, for that one call; the still takes the film's calls, Loop and Play, as nothing)
-        local picture = RemasterLoadingPicture()
+        -- (the remastered film or still in the original film's place: the game's own screen made with our maker for its
+        -- `Movie`, a local of this chunk, for that one call. A remastered film is the game's own Movie of our file, which
+        -- the screen loops and plays as its own; the still takes the film's calls, Loop and Play, as nothing.)
+        local picture, filmFile = RemasterLoadingPicture(), RemasterLoadingFilm()
+        local shows, under = "film", false
+        RemasterLoadScreen.under, RemasterLoadScreen.stillLeft = false, false
         local movie
-        if picture then
+        if picture or filmFile then
             local film = Movie
             Movie = function(at, file)
+                if filmFile then
+                    local made = film(at, filmFile)
+                    if made:IsLoaded() then
+                        shows = filmFile
+                        -- (the still under it, a child drawn below it (a lower Depth; gone with it), until the film has
+                        -- a picture: the film's first is decoded as it opens, so in the film's first frame step; then
+                        -- taken away, so that only one picture over the whole window is drawn)
+                        if picture then
+                            under = Bitmap(made)
+                            under:SetTexture(picture, 0)
+                            LayoutHelpers.FillParent(under, made)
+                            under.Depth:Set(function() return made.Depth() - 0.5 end)
+                            under:SetNeedsFrameUpdate(true)
+                            under.OnFrame = function(self, delta) RemasterCover(self, true) end
+                            RemasterLoadScreen.under = picture
+                        end
+                        made.OnFrame = function(self, delta)
+                            RemasterCover(self)
+                            if under then
+                                local has, converted = moho64ui_MovieShown(self)
+                                if has then
+                                    if not IsDestroyed(under) then under:Destroy() end
+                                    under = false
+                                    RemasterLoadScreen.stillLeft = math.max(converted, 1)
+                                end
+                            end
+                        end
+                        return made
+                    end
+                    -- (a film that does not open: the still, else the original's film)
+                    WARN("moho64ui: the remastered loading film " .. filmFile .. " does not open: " .. (picture and "the still instead" or "the original's film"))
+                    made:Destroy()
+                    if not picture then return film(at, file) end
+                end
+                shows = picture
                 local still = Bitmap(at)
                 still:SetTexture(picture, 0)
                 still.Loop = function(self, loop) end
@@ -335,13 +400,18 @@ do
             Movie = film
             if not made then error(why, 0) end
             movie = why
-            RemasterCover(movie)  -- (laid out by the screen now: the cover from its first frame)
-            RemasterLoadScreen.loading = picture
+            if shows ~= "film" then
+                -- (laid out by the screen now: the cover from its first frame, the still's under a film too)
+                if under then RemasterCover(under, true) end
+                RemasterCover(movie)
+            end
         else
             movie = RemasterGameLoadDialog(parent)
-            RemasterLoadScreen.loading = "film"
         end
-        LOG("moho64ui: the loading screen shows " .. (picture or "the faction's film (the original's)"))
+        RemasterLoadScreen.loading = shows
+        local remastered = shows ~= "film"  -- (the lines laid under the emblem: over a remastered film or still)
+        LOG("moho64ui: the loading screen shows " .. (shows ~= "film" and shows or "the faction's film (the original's)") ..
+            (RemasterLoadScreen.under and (", over " .. RemasterLoadScreen.under .. " until its first picture") or ""))
         RemasterLoadLine.text, RemasterLoadLine.looks, RemasterLoadLine.step, RemasterLoadLine.stepSeen = "", 0, "", {}
         -- (a line of the two, placed as the screen's own: its ":: IN TRANSIT ::" is 200 below the middle and its tip,
         -- one line, 40 under that; ours come under the tip)
@@ -350,7 +420,7 @@ do
         -- the second 26 under the first: their places under FAF's own as the screen has them at 1920 x 1080), never
         -- above their own places unless those lie outside the window. Room for ours is kept under FAF's (60 at scale 1)
         -- even before they are made.
-        local fafLines = picture and RemasterTextsIn(movie) or {}
+        local fafLines = remastered and RemasterTextsIn(movie) or {}
         local inTransit, tip = fafLines[1], fafLines[2]
         if inTransit then
             RemasterPlaceUnderEmblem(inTransit, movie, parent, function()
