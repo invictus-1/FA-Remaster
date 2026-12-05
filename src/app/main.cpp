@@ -1069,6 +1069,8 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     long long bytes = 0;
     std::vector<std::string> unitBps;
     size_t nextBp = 0;
+    std::vector<UnitView> kept, keptRecon;  // filled in place beat after beat (the views' memory reused)
+    size_t viewsSame = 0, reconSame = 0;
   } vr;
   vr.on = getenv("MOHO64_VIEW_READS") && std::atoi(getenv("MOHO64_VIEW_READS")) > 0;
   vr.due = getenv("MOHO64_GC_DUE") ? std::atoi(getenv("MOHO64_GC_DUE")) : 0;
@@ -1087,6 +1089,26 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     }
     std::vector<UnitView> units;
     UnitViews(sim, &units);
+    // The views filled in place into a vector kept from beat to beat must be the fresh ones, field for field; and
+    // with an army (each in turn) each view's recon must be ReconOf's answer and everything else the same.
+    UnitViews(sim, &vr.kept);
+    const int reconArmy = sim.armies().empty() ? 0 : static_cast<int>(sim.tick() % sim.armies().size()) + 1;
+    UnitViews(sim, reconArmy, &vr.keptRecon);
+    bool same = vr.kept == units && vr.keptRecon.size() == units.size();
+    for (size_t i = 0; same && i < units.size(); ++i) {
+      UnitView r = vr.keptRecon[i];
+      same = r.recon == ReconOf(sim, reconArmy, r.id);
+      r.recon = 0;
+      same = same && r == units[i];
+    }
+    if (!same) {
+      Logf(LogLevel::Error, "moho64 MOHO64_VIEW_READS: UnitViews filled in place (or with army %d's recon) differs from "
+                            "a fresh one at beat %u (%zu units)", reconArmy, sim.tick(), units.size());
+      fprintf(stderr, "moho64 MOHO64_VIEW_READS: UnitViews in place differs at beat %u\n", sim.tick());
+      abort();
+    }
+    vr.viewsSame += units.size();
+    vr.reconSame += units.size();
     for (const UnitView& u : units) {
       UnitStateView st;
       UnitStateOf(sim, u.id, &st);
@@ -1651,8 +1673,9 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
            static_cast<unsigned long long>(s.mismatches), psc.gridPoints, psc.gridMismatches, psc.unpaired);
   }
   if (vr.on)
-    Logf(LogLevel::Info, "view reads: %zu beats read; a collection ran in the reads of %zu, the heap changed in %zu (%lld bytes)",
-         vr.beats, vr.collected, vr.changed, vr.bytes);
+    Logf(LogLevel::Info, "view reads: %zu beats read; a collection ran in the reads of %zu, the heap changed in %zu (%lld bytes); "
+                         "UnitViews in place equal to fresh ones for %zu unit views, each view's recon equal to ReconOf's for %zu",
+         vr.beats, vr.collected, vr.changed, vr.bytes, vr.viewsSame, vr.reconSame);
   for (auto& [what, n] : ordersUnhandled) Logf(LogLevel::Warning, "orders: %s not carried out (x%d)", what.c_str(), n);
   if (ok && o.view) LogView(sim, syncBeats, syncBytes, lastSync);
   if (stream_ && playStream)

@@ -2059,8 +2059,14 @@ Unit* FindBestEnemy(Sim& sim, UnitWeapon* w, const std::vector<Unit*>& list, flo
     if (s == 1 || s == 2) {
       if (!(IsMobile(u) && (w->bp->autoInitiateAttackCommand || w->bp->slavedToBody))) continue;
     }
-    if (TerrainBlocked(sim, u, ep, w->bp->ballisticArc)) continue;
+    // The terrain test (AI_TestForTerrainBlockage 0x5d6490, at this place in the original) is asked only when the
+    // candidate would be taken, below: it reads the map and the two places and changes nothing, and a candidate that
+    // is not taken leaves no trace whether the ground hides it or not, so the outcome is the same. A weapon whose
+    // TrackingRadius multiplies its range across the whole map (mods give 100 and 250 where the game has about 1.15)
+    // has every enemy on the map in its list: one acquire of such a weapon walked the ground to each of them, 4 to
+    // 100 ms a call in Chris's test game of 2026-12-03 (Antares' CT4BS: its cannons 23 ms a call on average).
     if (CB(u).needUnpack && s != 0) continue;
+    bool terrainAsked = false;
     // the angle score: the normalised copy 0x44f7e0, then its dot with the forward summed y, z, x (0x5d7e53..0x5d7e88)
     float score = d2;
     if (useAngle) {
@@ -2078,6 +2084,10 @@ Unit* FindBestEnemy(Sim& sim, UnitWeapon* w, const std::vector<Unit*>& list, flo
       if (seen) prio = i;
       const bool curIsBest = cur == best && curBlip == bestBlip && curFake == bestFake;
       bool take = prio < bestPrio || (!cur && score < bestScore) || (cur && !curIsBest && (score < bestScore || curIsE));
+      if (take && !terrainAsked) {  // (the first take: is the ground between them? then the candidate is passed over)
+        terrainAsked = true;
+        if (TerrainBlocked(sim, u, ep, w->bp->ballisticArc)) break;
+      }
       if (take) {
         best = e;
         bestBlip = blip;

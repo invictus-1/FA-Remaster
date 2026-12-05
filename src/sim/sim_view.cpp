@@ -72,16 +72,20 @@ static uint32_t ViewToggleCaps(const Unit* u) {
   return u->blueprint ? u->blueprint->toggleCaps : 0;
 }
 
-void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
-  out->clear();
-  out->reserve(sim.units().size());
+void UnitViews(const Sim& sim, std::vector<UnitView>* out) { UnitViews(sim, 0, out); }
+
+void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
+  const bool withRecon = reconArmy >= 1 && static_cast<size_t>(reconArmy) <= sim.armies().size();
+  // (the scratch lists keep their memory from call to call, per calling thread)
   // (who carries a shield: the shield entity is attached to its owner)
-  std::vector<uint32_t> shielded;
+  static thread_local std::vector<uint32_t> shielded;
+  shielded.clear();
   for (const ShieldEntity* s : sim.shields)
     if (!s->destroyQueued && s->attachParent) shielded.push_back(s->attachParent);
   std::sort(shielded.begin(), shielded.end());
   // (what hangs on whom: units on their parent, script entities and shields on theirs)
-  std::vector<uint32_t> parents;
+  static thread_local std::vector<uint32_t> parents;
+  parents.clear();
   for (const Unit* u : sim.units())
     if (!u->destroyQueued && u->parentId) parents.push_back(u->parentId);
   for (const Entity* e : sim.scriptEntities)
@@ -95,9 +99,14 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
     uint64_t seq;
     uint32_t id;
   };
-  std::vector<Kid> kids;
-  for (const Unit* u : sim.units())
-    if (!u->destroyQueued && u->parentId) kids.push_back({u->parentId, u->attachSeq, u->id});
+  static thread_local std::vector<Kid> kids;
+  kids.clear();
+  size_t live = 0;
+  for (const Unit* u : sim.units()) {
+    if (u->destroyQueued) continue;
+    ++live;
+    if (u->parentId) kids.push_back({u->parentId, u->attachSeq, u->id});
+  }
   std::sort(kids.begin(), kids.end(), [](const Kid& a, const Kid& b) {
     return a.parent != b.parent ? a.parent < b.parent : a.seq < b.seq;
   });
@@ -114,9 +123,22 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
     if (l == "Orbit") return 32;
     return 0;
   };
+  // In place: the views that are there keep their strings' and lists' memory; every other field starts from a fresh
+  // view's, so nothing of the unit that had the slot before stays.
+  out->resize(live);
+  size_t slot = 0;
   for (const Unit* u : sim.units()) {
     if (u->destroyQueued) continue;
-    UnitView v;
+    UnitView& v = (*out)[slot++];
+    {
+      std::string bp = std::move(v.blueprint), mesh = std::move(v.mesh);
+      std::vector<uint32_t> attachedUnits = std::move(v.attachedUnits);
+      std::vector<WeaponView> weapons = std::move(v.weapons);
+      v = UnitView();
+      bp.clear(), mesh.clear(), attachedUnits.clear(), weapons.clear();
+      v.blueprint = std::move(bp), v.mesh = std::move(mesh);
+      v.attachedUnits = std::move(attachedUnits), v.weapons = std::move(weapons);
+    }
     v.layer = layerBits(u->layer);
     v.attached = u->parentId != 0;
     {
@@ -178,7 +200,7 @@ void UnitViews(const Sim& sim, std::vector<UnitView>* out) {
         wv.onlyAllow = w->onlyAllowSet;
       }
     }
-    out->push_back(std::move(v));
+    if (withRecon) v.recon = ReconOfEntity(sim, reconArmy - 1, u);  // (ReconOf: the unit is not waiting to be destroyed)
   }
 }
 

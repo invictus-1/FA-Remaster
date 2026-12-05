@@ -72,6 +72,7 @@ struct WeaponView {
   // the two sets, as indices into the simulation's table of category sets (CategorySetHas, CategorySets below);
   // -1 = the empty set (no restriction)
   int disallow = -1, onlyAllow = -1;
+  bool operator==(const WeaponView&) const = default;
 };
 
 struct UnitView {
@@ -128,6 +129,10 @@ struct UnitView {
   // progress while it comes up, 0 when it is down or switched off. So hasShield with 0 is a shield that is down.
   bool hasShield = false;
   float shieldRatio = 0;
+  // What one army's recon holds on the unit: exactly ReconOf(sim, army, id), filled only by the UnitViews that is
+  // given an army (ui, 2026-12-04: the interface asked every unit one by one, 0.8 ms a beat at 3,000 units); 0 from
+  // the plain UnitViews and for army 0.
+  uint32_t recon = 0;
   // The texture scroll of its mesh (a tank's treads; AirUnit's ping-pong): the original's two offsets as the
   // simulation left them this beat (entity+0x100 / +0x104 -> scroll) and before this beat's step (+0xf8 / +0xfc
   // -> scrollPrev). Unwrapped (they grow without bound while a tank drives; the texture wraps them). The
@@ -180,6 +185,7 @@ struct UnitView {
   int categoryIndex = -1;
   std::vector<WeaponView> weapons;
   bool autoSurfaceMode = false;
+  bool operator==(const UnitView&) const = default;  // (MOHO64_VIEW_READS: a reused vector against a fresh one)
 };
 
 // An entity a script made that is neither unit, projectile nor prop (a shield bubble, a build frame, the pieces
@@ -541,7 +547,13 @@ std::vector<ArmyView> ArmyViews(const Sim& sim);
 // army: 1-based; an army that does not exist gives zeros.
 EconomyTotals EconomyTotalsOf(const Sim& sim, int army);
 // Every unit the simulation holds (those waiting to be destroyed left out), in entity-id order.
+// *out is filled in place: a view keeps the memory of its strings and lists from the call before, so a caller that
+// hands in the same vector every beat pays no allocation for the units that are still there (2026-12-04: 0.63 us a
+// unit went mostly into allocating each view's blueprint, mesh, weapons and attached units again every beat).
 void UnitViews(const Sim& sim, std::vector<UnitView>* out);
+// The same, and each view's `recon` as ReconOf(sim, reconArmy, id) answers it (reconArmy 1-based; 0 or an army that
+// does not exist: recon left 0, as the plain call).
+void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out);
 // The simulation's category sets that WeaponView::disallow / onlyAllow name (ui request 37), each distinct set
 // once: it only grows, and an index always names the same set. CategorySetHas: whether the blueprint with that
 // categoryIndex (UnitView::categoryIndex, CategoryIndexOf) is in set `set`; false for -1, an unknown set or index.
