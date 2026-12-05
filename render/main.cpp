@@ -215,6 +215,7 @@
 // --mirror-grain <bits>  [mirrorgrain] the mirror's grain trials named by their bits (Water::mirrorGrain: 1 the rain's fade,
 //           2 the Fresnel by a calmer surface, 4 by the waves' true slopes, 8 by the pixel's footprint; the default is 9;
 //           0: as before 2026-11-14); the four switches named above add theirs to none
+// --fog-frame-dark  [edgeframe] the world beyond the map's edge dimmed as unseen ground whatever the edge beside it, as before
 // --fog-frame-old  [fogframe] the fog of war's dimming outside the map let go from the edge on, as before (not held as far
 //           out as the farthest zoom shows)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
@@ -1317,6 +1318,7 @@ struct Options {
   float cloudsMix = -1;                 // [cloudmix] --clouds-mix
   bool stormCells = true;               // [stormcells] --no-storm-cells
   bool fogFrameOld = false;             // [fogframe] --fog-frame-old
+  bool fogFrameDark = false;  // --fog-frame-dark [edgeframe]
   bool pauseMarkHigh = false, pauseMarksOwn = false;  // [pausemark2] --pause-mark-high, --pause-marks-own
   uint64_t allies = 0;                  // --allies
   bool rainUnderClouds = true;          // [rainover] --rain-under-shadow
@@ -1706,6 +1708,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--clouds-full") o->clouds3d = o->cloudsFull = true;
     else if (a == "--no-storm-cells") o->stormCells = false;  // [stormcells]
     else if (a == "--fog-frame-old") o->fogFrameOld = true;  // [fogframe]
+    else if (a == "--fog-frame-dark") o->fogFrameDark = true;  // [edgeframe]
     else if (a == "--pause-mark-high") o->pauseMarkHigh = true;  // [pausemark2]
     else if (a == "--pause-marks-own") o->pauseMarksOwn = true;  // [pausemark2]
     else if (a == "--rain-under-shadow") o->rainUnderClouds = false;  // [rainover]
@@ -3158,6 +3161,7 @@ int main(int argc, char** argv) {
   if (opt.cloudsMix >= 0) world.clouds.mix = opt.cloudsMix;  // [cloudmix]
   world.stormCells = opt.stormCells;  // [stormcells]
   world.sight.holdOutside = !opt.fogFrameOld;  // [fogframe]
+  world.sight.frameByEdge = !opt.fogFrameDark;  // [edgeframe]
   world.pauseMarkAtIcon = !opt.pauseMarkHigh;  // [pausemark2]
   world.pauseMarksOnAllies = !opt.pauseMarksOwn;
   if (opt.allies) world.alliedArmies = opt.allies;  // (--allies)

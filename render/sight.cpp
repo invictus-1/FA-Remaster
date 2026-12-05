@@ -65,6 +65,12 @@ float4 PS(float4 position : SV_Position) : SV_Target {
     // (beyondland) the soft edge: going on from what the fog of war is at the edge over twice the soft edge's
     // width, not dimmed all at once there
     [branch] if (beyondLand.x > 0.5) far = lerp(SightKeeps(saturate(uv), world), far, smoothstep(0, beyondLand.y * 2, outside));
+    // [edgeframe] (Chris's Flicker.mp4, 2026-12-03: far out in a storm at night the lit map stood in a dark hard-edged
+    // frame; laid over the finished picture the dimming takes the rain's and the mist's light too, which is most of
+    // what is seen then) cover.w > 0: the world beyond goes on as the map's EDGE beside it is - lit where the army
+    // sees the edge, dark where it does not - a little dimmer (cover.w of it) so that the edge is still found, and
+    // back to its full light where the frame is let go. Never a frame darker than the map beside it.
+    [branch] if (cover.w > 0) far = lerp(SightKeeps(saturate(uv), world) * lerp(1, cover.w, smoothstep(0, max(beyondLand.y * 2, 8), outside)), 1, let);
     return float4(far, 1);
   }
   return float4(SightKeeps(uv, world), 1);
@@ -179,7 +185,7 @@ void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture scene
                                up.x, up.y, up.z, aspect,
                                back.x, back.y, back.z, camera.zNear,
                                1 / mapWidth, 1 / mapHeight, darkness, neverSeen,
-                               std::max(covered, darkness), waterLevel, held, 0,
+                               std::max(covered, darkness), waterLevel, held, frameByEdge ? edgeKeeps : 0.0f,
                                0, 0, 0, 0,
                                0, 0, 0, 0};
   device_->SetPipeline(pipeline_);

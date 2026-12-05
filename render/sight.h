@@ -45,6 +45,10 @@ class SightShade {
   // it, and comes back to its full light over as far again. Off (the viewer's --fog-frame-old): let go from the edge
   // on, as before: at the farthest zoom a paler frame of land lay round the dimmed map.
   bool holdOutside = true;
+  // [edgeframe] The world beyond the edge goes on as the map's edge beside it is seen or not, keeping edgeKeeps of that
+  // (so the edge is found); false: dimmed as unseen ground whatever the edge beside it, as before (--fog-frame-dark).
+  bool frameByEdge = true;
+  float edgeKeeps = 0.85f;
 
   float darkness = 0.5f;  // how much of the light an unseen place keeps
   // How much a place never seen keeps: the same, when the game's map is known from the start
