@@ -2998,6 +2998,20 @@ its largest level byte for byte, 7 unchanged; ZEB9501 drawn from it against the 
    ground PNGs (0.33 GB, four times the VRAM of a block format).
 Not blocking: the lossless part (identical files once, deflate with a block filter) needs none of this.
 
+### 61. The pause marks are too big from far up (2026-12-04, from Chris's test of 2026-12-03; not blocking)
+
+**DONE** (renderer, 2026-12-04, render 1f2bf8fc [markzoom], answer a12234ae, docs/render-answers.md "To the ui,
+request 61"; both in main by 42911c38 and 90f5d752): a mark keeps its size up to a camera distance of
+`StrategicIcons::markZoom` (260) from its unit and shrinks in proportion beyond it, down to `markSmall` (0.75 of its
+picture, against 2.0 close up); close up nothing changes. A host may set both on `World::icons` at any time (read as
+each mark is added). The ui keeps the renderer's values (no option row).
+
+**WAS ASKED** (by message on 2026-12-04; this entry written afterwards, the request had gone out by message only, and
+the ui's commit 47f89f74 calls it 66 by mistake): Chris's test notes (`_scratch/engine/test_2026-12-03/for_ui.md`,
+item 3): with the whole map in view the pause marks over paused units covered the units. The ui's part (allies'
+marks off by default, Options > Remastered > Units & Readability > Allies' Pause Marks) landed in 47f89f74; the
+marks' size at a far zoom is the renderer's: wanted, a mark that grows smaller as the camera goes out.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
