@@ -99,6 +99,9 @@ class StrategicIcons {
   // above the place.
   int MarkIcon(const std::string& name) { return Icon(name); }
   void AddMark(int icon, Vec3 position, float lift);
+  // [markzoom] A mark is twice its picture's size up to this zoom (Measure: about the camera's distance), then smaller in
+  // step with the zoom, never under markSmall times its picture. markZoom 0: twice at every zoom, as before.
+  float markZoom = 260.0f, markSmall = 0.75f;
   // A picture from anywhere in the game's files, for AddUnder (`path` whole); -1 when it is not there.
   // `size`: made that many pixels across first (averaged down; 0: as it is), since symbols are
   // drawn pixel for pixel.

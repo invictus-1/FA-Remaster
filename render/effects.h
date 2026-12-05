@@ -131,6 +131,12 @@ class Effects {
   // as a plume in place of the band.
   void SetExhausts(Exhausts* exhausts) { exhausts_ = exhausts; }
   int shotLights = 0;  // lights given this frame to shots in flight and to weapons' beams
+  // [trailstart] A trail starts where its thing is drawn in the frame (effects.cpp, CreateTrail); false: where the engine
+  // had it when the trail was made, as before (the viewer's --shell-start-old).
+  bool trailStart = true;
+  // [shothue] The Cybran lasers' trails light the ground red, as the bolt is (effects.cpp); false: white, as their colour
+  // ramp says, as before (the viewer's --shot-light-brightest).
+  bool shotHue = true;
   float shotLight = 1.0f;  // how strong those are (0: none)
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on
@@ -196,6 +202,13 @@ class Effects {
   // Where an entity's bone is in the frame. False when the entity is not in it.
   // `model`: where the unit's model is remembered between calls (may be null).
   bool AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** model = nullptr);
+  // [drawnonce] where the picture draws a unit (drawnAt), kept for the length of one Update
+  struct Drawn {
+    Vec3 position;
+    Quat orientation;
+  };
+  std::unordered_map<uint32_t, Drawn> drawnCache_;
+  bool inUpdate_ = false;
   // Is that entity one the army the picture is for does not see (a unit that is not seen now, a
   // shot where it does not see)? What hangs on such a one is not shown.
   // (by this frame's lists of shots and script entities: Update makes them first)

@@ -303,7 +303,12 @@ void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
   if (!OnScreen(position, &x, &y)) return;
   y -= lift;
   if (x < -100 || y < -100 || x > static_cast<float>(view_.width) + 100 || y > static_cast<float>(view_.height) + 100) return;
-  marks_.push_back({x, y, icon, 0xffffffffu, 0});
+  // [markzoom] (Chris's test of 2026-12-03, the ui's request 61: "Pause marks too big" with the camera far out, where allies'
+  // marks filled the screen) twice its picture's size up to the zoom markZoom, smaller in step with the zoom from there on,
+  // never under markSmall times its picture (kept in the entry's priority, in hundredths; markZoom 0: twice at every zoom)
+  float big = 2.0f;
+  if (markZoom > 0) big = std::clamp(2.0f * markZoom / std::max(Measure(position), 1.0f), markSmall, 2.0f);
+  marks_.push_back({x, y, icon, 0xffffffffu, static_cast<int>(big * 100.0f + 0.5f)});
 }
 
 void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
@@ -384,7 +389,7 @@ void StrategicIcons::Draw() {
   for (size_t n = 0; n < last + marks_.size(); ++n) {
     const Listed& l = n < first ? under_[n] : n < last ? listed_[order_[n - first]] : marks_[n - last];
     const Rect& r = rects_[static_cast<size_t>(l.icon)];
-    const float big = n < last ? 1.0f : 2.0f;  // (a mark at twice its picture's size: it must be seen)
+    const float big = n < last ? 1.0f : static_cast<float>(l.priority) * 0.01f;  // (a mark: up to twice its picture's size, [markzoom])
     // on whole pixels, so every pixel of the symbol covers the same number of the screen's
     const float x0 = std::floor(l.x - static_cast<float>(r.width) * pixel_ * big * 0.5f + 0.5f), y0 = std::floor(l.y - static_cast<float>(r.height) * pixel_ * big * 0.5f + 0.5f);
     const float x1 = x0 + static_cast<float>(r.width) * pixel_ * big, y1 = y0 + static_cast<float>(r.height) * pixel_ * big;

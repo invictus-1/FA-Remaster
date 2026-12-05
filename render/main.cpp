@@ -156,6 +156,8 @@
 //           simulation's state before that beat (its other verbs are not read: a benchmark's set-up, as the engine's
 //           B3 makes its two armies and orders them at each other, docs/benchmarks.md)
 // --noicons, --icon-scale <n>  strategic icons: off, or n screen pixels for each of a symbol's (key I switches them)
+// --mark-zoom <zoom>  [markzoom] a pause mark is twice its picture's size up to that zoom and smaller beyond (260 unless
+//           given; 0: twice at every zoom, as before)
 // --icon-fade <share>  [iconzoom] a symbol comes in over that share of its blueprint's IconFadeInZoom (StrategicIcons::
 //           fadeShare): 0 at once, as the original (the default), 0.1 as before 2026-11-04
 // --ao      ambient occlusion in the modern look: 0 off to 1 full (key O switches it)
@@ -207,6 +209,7 @@
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
+// --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
 // --shell-start-old  [shellstart] a new shell drawn from its first place on, one step out of its muzzle, as before (not
 //           from where it was made: SimFrames::shellStart)
 // --mirror-grain <bits>  [mirrorgrain] the mirror's grain trials named by their bits (Water::mirrorGrain: 1 the rain's fade,
@@ -1143,6 +1146,7 @@ struct Options {
   bool fixedStep = false;               // --fixed-step [wakes]
   bool shellBlend = true;               // --shells-as-before (shell curve)
   bool shellStart = true;               // --shell-start-old [shellstart]
+  bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
   float farStep = -1;                   // --far-step (far step; -1: the frames' own)
   std::string unitLog;                  // --unit-log (far step)
@@ -1403,6 +1407,7 @@ struct Options {
   std::string inspect;                  // --inspect
   float iconScale = 0;  // screen pixels for each pixel of a strategic icon; 0: by the picture's height
   float iconFade = -1;  // [iconzoom] --icon-fade (-1: StrategicIcons' own)
+  float markZoom = -1;  // [markzoom] --mark-zoom (-1: StrategicIcons' own; 0: marks twice their size at every zoom)
   Look look = Look::Modern;
   int frames = 0;
   float lodPixels = 0;
@@ -1616,6 +1621,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fixed-step") o->fixedStep = true;  // [wakes]
     else if (a == "--shells-as-before") o->shellBlend = false;  // (shell curve)
     else if (a == "--shell-start-old") o->shellStart = false;  // [shellstart]
+    else if (a == "--shot-light-brightest") o->shotLightWhite = true;  // [shothue]
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
     else if (a == "--ocean-lift") o->oceanWaves = o->oceanLift = true;  // [lift]
@@ -2073,6 +2079,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ao") o->ao = static_cast<float>(atof(v));
     else if (a == "--icon-scale") o->iconScale = static_cast<float>(atof(v));
     else if (a == "--icon-fade") o->iconFade = static_cast<float>(atof(v));  // [iconzoom]
+    else if (a == "--mark-zoom") o->markZoom = static_cast<float>(atof(v));  // [markzoom]
     else if (a == "--sun") o->sun = static_cast<float>(atof(v));
     else if (a == "--sky") o->sky = static_cast<float>(atof(v));
     else if (a == "--exposure") o->exposure = static_cast<float>(atof(v));
@@ -3210,6 +3217,8 @@ int main(int argc, char** argv) {
   world.ribbons.tracers = opt.tracers;
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
   world.ribbons.tracersEnergy = opt.tracersEnergy;  // [tracerkinds]
+  world.effects.trailStart = opt.shellStart;  // [trailstart]
+  world.effects.shotHue = !opt.shotLightWhite;  // [shothue]
   world.terrain.richGround = opt.richGround;
   world.worldBeyond = opt.worldBeyond;
   world.effectsLook = opt.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
@@ -3401,6 +3410,7 @@ int main(int argc, char** argv) {
   if (opt.levelBand >= 0) world.meshes.levelBand = std::min(opt.levelBand, 0.5f);  // (level band)
   world.icons.scale = opt.iconScale;
   if (opt.iconFade >= 0) world.icons.fadeShare = std::min(opt.iconFade, 0.9f);  // [iconzoom] --icon-fade
+  if (opt.markZoom >= 0) world.icons.markZoom = opt.markZoom;  // [markzoom] --mark-zoom
   world.ao.strength = opt.ao;
   if (opt.cineHaze >= 0) world.cinematicHaze = opt.cineHaze;  // --cine-haze
   if (opt.hazeMist >= 0) world.hazeMist = opt.hazeMist;  // --haze-mist [hazeamt]

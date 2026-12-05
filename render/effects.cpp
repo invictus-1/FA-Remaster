@@ -18,6 +18,16 @@
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
+
+// (MOHO64_DEBUG_SHOTGLOW=1: once for each effect blueprint on a shot: whether it lights, its ramp and the light's colour)
+static void SayGlow(const char* what, const std::string& blueprint, const std::string& ramp, bool glows, Vec3 color) {
+  static const bool on = std::getenv("MOHO64_DEBUG_SHOTGLOW") != nullptr;
+  if (!on) return;
+  static std::set<std::string> said;
+  if (!said.insert(blueprint).second) return;
+  printf("render: shot glow: %s %s: %s, ramp %s, colour %.2f %.2f %.2f\n", what, blueprint.c_str(), glows ? "lights" : "no light",
+         ramp.empty() ? "(none)" : ramp.c_str(), color.x, color.y, color.z);
+}
 namespace {
 
 constexpr uint32_t kNone = 0xffffffffu;
@@ -266,8 +276,17 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
       if (remembered) *remembered = model;
     };
     if (drawnMoves && drawnAt) {  // [whitecaps] (where the picture draws it: a ship riding the lifted waves)
-      loadModel();
-      drawnAt(blueprint, *unit, model, &unitPosition, &unitOrientation);
+      // [drawnonce] (the cost map of 2026-12-04: about a tenth of the frames' thread late in a full game) once a unit
+      // in an Update, not once for each of the effects hung on it: the waves' lift under the unit is the same for all
+      auto known = inUpdate_ ? drawnCache_.find(entity) : drawnCache_.end();
+      if (known != drawnCache_.end()) {
+        unitPosition = known->second.position;
+        unitOrientation = known->second.orientation;
+      } else {
+        loadModel();
+        drawnAt(blueprint, *unit, model, &unitPosition, &unitOrientation);
+        if (inUpdate_) drawnCache_[entity] = {unitPosition, unitOrientation};
+      }
     }
     *position = unitPosition;
     *orientation = unitOrientation;
@@ -674,6 +693,15 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   } else if (f == "CreateTrail") {
     e.kind = Kind::Trail;
     e.attached = true;
+    // [trailstart] (Chris's test of 2026-12-03: the Pillar's shot "starts far from barrel") a trail begins where the thing
+    // it hangs on is DRAWN in this frame, not where the engine had it when the script made the trail: a shell new in a
+    // beat is drawn from its muzzle ([shellstart], sim_frames.cpp) while the engine's place for it is already one step
+    // out (3 units for a tank's shell), and the trail's first point lay there: a gap between the barrel and the streak.
+    if (trailStart) {
+      Vec3 p;
+      Quat q;
+      if (AttachPoint(frame, e.entity, e.bone, &p, &q)) e.position = p + Rotate(q, e.offset);
+    }
     e.handle = ribbons_->StartTrail(e.blueprint, e.position, e.faction);
     if (!e.handle) return;
     e.unlisted = !Listed(frame, event.entity);  // [fogbeam] (as a beam's, below)
@@ -799,6 +827,12 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
 
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
+  drawnCache_.clear();  // [drawnonce] (AttachPoint)
+  inUpdate_ = true;
+  struct Leave {
+    Effects* self;
+    ~Leave() { self->inUpdate_ = false; }
+  } leave{this};
   projectileAt_.clear();
   beamAt_.clear();
   shotGlow_.clear();
@@ -891,6 +925,7 @@ void Effects::Update(double tick, const Frame& frame) {
                 float unused = 1;
                 e.glows = particles_->Glows(e.handle, &ramp, &unused) ? 1 : 0;
                 if (e.glows) e.glowColor = lights_->RampGlow(ramp);
+                SayGlow("emitter", e.blueprint, ramp, e.glows != 0, e.glowColor);
               }
               if (e.glows) {
                 ShotGlow& g = shotGlow_[shot->second];
@@ -912,7 +947,16 @@ void Effects::Update(double tick, const Frame& frame) {
               std::string ramp;
               Vec3 own;
               e.glows = ribbons_->Glows(e.blueprint, &ramp, &own, e.faction) ? 1 : 0;
+              // [shothue] (Chris's test of 2026-12-03: "Cybran light lasers: the light should be red, not white, since the
+              // bolt is red") the Cybran lasers' trails (cybran_laser_trail_01 / _02) take their red from the trail's
+              // picture; their colour ramp (ramp_cy_laser) is white, and the light on the ground is read from the ramp:
+              // white. Those trails' light is the bolt's red, as strong as the ramp's light was.
               if (e.glows) e.glowColor = ramp.empty() ? own : lights_->RampGlow(ramp);  // (a tracer says its colour itself)
+              if (e.glows && shotHue && e.blueprint.find("cybran_laser_trail") != std::string::npos) {
+                const float most = std::max({e.glowColor.x, e.glowColor.y, e.glowColor.z});
+                e.glowColor = Vec3{1.0f, 0.16f, 0.10f} * most;
+              }
+              SayGlow("trail", e.blueprint, ramp, e.glows != 0, e.glowColor);
               e.glowTracers = ribbons_->tracers;
             }
             if (e.glows) {
