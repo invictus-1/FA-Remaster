@@ -16,7 +16,7 @@
 -- has one; the IN TRANSIT cover the still), cybran_still (a root with only cybran_load.dds: the still as before the
 -- films, at the six sizes), cybran_nomovie (the film's root, with `-- /nomovie` given: the film does not open, the
 -- still instead), cybran_s15 and cybran_s2 (as cybran with the interface at 150 % and 200 %: the profile's ui_scale),
--- uef, aeon, seraphim (the remastered still of each at 1920x1080, or its film where the root holds one), missing (UEF
+-- uef, aeon, seraphim (each faction's remastered film at 1920x1080, all four in since 2026-12-05), missing (UEF
 -- with a remasters root that holds no uef_load.dds: the original's film and cover), off (Cybran with the option on
 -- Original: the original's). The lines (FAF's IN TRANSIT and tip, our two) over a remastered picture or film: each under
 -- the one before, the first under the emblem (or, in too short a window, all as low as fits), the last inside the
@@ -43,15 +43,15 @@ end
 local case = (GetCommandLineArg("/loadcase", 1) or {})[1] or "cybran"
 local pics = (GetCommandLineArg("/loadpics", 1) or {})[1]
 -- file: the remastered still (RemasterLoadingPicture, the IN TRANSIT cover's); film: the remastered film 'must' be there
--- (RemasterLoadingFilm), 'maybe' (where the root holds one: the factions whose films are still to come) or false;
+-- (RemasterLoadingFilm), 'maybe' (where the root holds one) or false;
 -- nomovie: the run is given /nomovie (no film opens).
 local cases = {
     cybran = { faction = 3, option = 'remastered', file = '/remaster_ui/loading/cybran_load.dds', film = 'must', sizes = 'all' },
     cybran_still = { faction = 3, option = 'remastered', file = '/remaster_ui/loading/cybran_load.dds', film = false, sizes = 'all' },
     cybran_nomovie = { faction = 3, option = 'remastered', file = '/remaster_ui/loading/cybran_load.dds', film = 'must', nomovie = true },
-    uef = { faction = 1, option = 'remastered', file = '/remaster_ui/loading/uef_load.dds', film = 'maybe' },
-    aeon = { faction = 2, option = 'remastered', file = '/remaster_ui/loading/aeon_load.dds', film = 'maybe' },
-    seraphim = { faction = 4, option = 'remastered', file = '/remaster_ui/loading/seraphim_load.dds', film = 'maybe' },
+    uef = { faction = 1, option = 'remastered', file = '/remaster_ui/loading/uef_load.dds', film = 'must' },
+    aeon = { faction = 2, option = 'remastered', file = '/remaster_ui/loading/aeon_load.dds', film = 'must' },
+    seraphim = { faction = 4, option = 'remastered', file = '/remaster_ui/loading/seraphim_load.dds', film = 'must' },
     missing = { faction = 1, option = 'remastered', file = false, film = false, original = 'uef_load.dds' },
     off = { faction = 3, option = 'original', file = false, film = false, original = 'cybran_load.dds' },
     -- (the interface at 150 % and 200 %: the profile's ui_scale, the game's state reads it; the front end's set too)
