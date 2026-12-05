@@ -54,7 +54,7 @@ cbuffer TerrainConstants : register(b1) {
   float4 kindB[10];      // dirt, hard ground (rock, concrete)
   float4 mudInfo;        // deep tracks' mud (MudInRuts): x 1 = the map's mud is drawn in the ruts; y its repeats per world unit
 #ifdef GROUND_PARALLAX
-  float4 parallax;       // [parallax] x 1 = on; y the distance from the eye it is full within; z 1 / the length it fades out over;
+  float4 parallax;       // [parallax] x 1 = on ([reliefsteep] 2 = on and kept on steep ground and at flat angles of view, as before); y the distance from the eye it is full within; z 1 / the length it fades out over;
                          // w how much the relief shades itself from the sun (albedoTile[n].z: each layer's depth)
 #endif
 #ifdef GROUND_MORE
@@ -929,6 +929,13 @@ float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2
   float pixel = max(max(length(stepX), length(stepY)), 1e-6);
   float across = deep * length(along) / pixel;
   float fade = saturate((parallax.y - dist) * parallax.z + 1) * saturate(across - 0.5);
+  // [reliefsteep] (a tester's play test: mountain edges "warp and turn weird when close", shifting and smearing as the
+  // camera turns) The pictures lie in the world's x and z. On a steep face a small way in x and z is a long way down
+  // the face, and at a flat angle of view the ray runs many times the relief's depth over the ground (`facing` is held
+  // at a tenth: ten times): there the reading place sweeps far over the stretched pictures and moves with every turn
+  // of the eye. So the relief fades out as the ground steepens (whole up to some 37 degrees, none from some 57) and as
+  // the eye looks along the surface (whole from some 20 degrees over it, none under some 7). parallax.x 2: as before.
+  if (parallax.x < 1.5) fade *= smoothstep(0.55, 0.8, base.y) * smoothstep(0.12, 0.35, -dot(V, base));
   [branch] if (fade <= 0) return world.xz;
   Relief r;
   r.tileA = albedoTile[lo].x, r.tileB = albedoTile[up].x;
@@ -3379,7 +3386,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   const bool relief = parallax && !shadowPass && materials_ && richGround && ((more && !split) || ParallaxPipeline());
   if (relief) {
     for (int i = 0; i < 9; ++i) c.albedoTile[i][2] = material_[i] ? LayerDepth(i) : 0.0f;
-    c.parallax[0] = 1;
+    c.parallax[0] = parallaxSteep ? 2.0f : 1.0f;  // [reliefsteep]
     c.parallax[1] = parallaxReach;
     c.parallax[2] = 1 / std::max(0.5f * parallaxReach, 1.0f);
     c.parallax[3] = parallaxShadows;

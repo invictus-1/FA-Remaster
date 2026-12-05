@@ -445,6 +445,8 @@
 //           remastered map): its stones stand up and its hollows sink as the eye passes, a low sun shades the hollows;
 //           --ground-parallax-tune depth[,reach[,shadows]]: the relief that many times the scans' real one (1), full
 //           within reach world units of the eye and gone by half as far again (20), its shade from the sun 0..1 (1)
+// --ground-parallax-steep  [reliefsteep] the relief close by kept on steep ground and at flat angles of view, as before
+//           (Terrain::parallaxSteep; it shifted and smeared there as the camera turned)
 // --remastered-tarmacs  [tarmac] the pads under buildings drawn in the visuals track's materials where it has remade them
 //           (World::remasteredTarmacs, tarmacs.h; modern look with the remastered effects): lit with the modern light, wet
 //           with puddles in their joints in rain, their relief close by with --ground-parallax, scuffed by --deep-tracks,
@@ -1228,6 +1230,7 @@ struct Options {
   bool noMudRuts = false;               // --no-mud-ruts [mud ruts]
   bool holesAdded = false;              // --holes-added [churn]
   bool groundParallax = false;          // [parallax] --ground-parallax
+  bool parallaxSteep = false;           // [reliefsteep] --ground-parallax-steep
   bool mudMask = false;                 // [ground mud] --mud-mask
   bool rainGround = false;              // [rain ground] --rain-ground
   bool snowGround = false;              // [snow ground] --snow-ground
@@ -1669,6 +1672,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-mud-ruts") o->noMudRuts = true;  // [mud ruts]
     else if (a == "--holes-added") o->holesAdded = true;  // [churn]
     else if (a == "--ground-parallax") o->groundParallax = true;  // [parallax]
+    else if (a == "--ground-parallax-steep") o->parallaxSteep = true;  // [reliefsteep]
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
     else if (a == "--mud-mask") o->mudMask = true;  // [ground mud]
@@ -3083,6 +3087,7 @@ int main(int argc, char** argv) {
   world.terrain.parallaxDepth = std::max(opt.parallaxTune[0], 0.0f);
   world.terrain.parallaxReach = std::max(opt.parallaxTune[1], 1.0f);
   world.terrain.parallaxShadows = std::clamp(opt.parallaxTune[2], 0.0f, 1.0f);
+  world.terrain.parallaxSteep = opt.parallaxSteep;  // [reliefsteep]
   world.remasteredTarmacs = opt.remasteredTarmacs;  // [tarmac]
   world.readAhead = opt.readAhead;  // [hitches]
   if (opt.tarmacRelief >= 0) world.decals.tarmacs.relief = opt.tarmacRelief;

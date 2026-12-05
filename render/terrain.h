@@ -55,6 +55,10 @@ class Terrain {
   // pipeline of its own (the same shader with GROUND_PARALLAX), made the first time; false: as before.
   bool parallax = false;
   float parallaxDepth = 1, parallaxReach = 20, parallaxShadows = 1;
+  // [reliefsteep] The relief close by fades out on steep ground and where the eye looks along the surface: there it
+  // read far over the pictures (which lie in the world's x and z, stretched down a steep face) and shifted and smeared
+  // as the camera turned. true: kept there, as before (the viewer's --ground-parallax-steep).
+  bool parallaxSteep = false;
   // [ground mud] The map's painted mud (World::mudMask sets it each frame): where the map's entry in remap.json names a
   // "mud_mask" (a greyscale picture over the whole map: 0 no mud .. 1 all mud), the map's mud material (the ruts' "mud")
   // laid over the layers by the mask's weight, the ground's hollows first, so that a soft weight gives an uneven edge;
