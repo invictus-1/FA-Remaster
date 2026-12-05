@@ -222,10 +222,24 @@ void Effects::ReleaseHeld() {
   heldNow_ = 0;
 }
 
+const FrameUnit* Effects::UnitOf(const Frame& frame, uint32_t entity) const {  // [fxlean]
+  auto find = [&]() -> const FrameUnit* {
+    auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+    return unit != frame.units.end() && unit->id == entity ? &*unit : nullptr;
+  };
+  if (!inUpdate_ || unitSlot_.empty()) return find();
+  UnitSlot& slot = unitSlot_[entity & (unitSlot_.size() - 1)];
+  if (slot.entity != entity) {
+    const FrameUnit* unit = find();
+    slot.entity = entity;
+    slot.index = unit ? static_cast<uint32_t>(unit - frame.units.data()) : 0xffffffffu;
+  }
+  return slot.index == 0xffffffffu ? nullptr : &frame.units[slot.index];
+}
+
 bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
-  if (unit != frame.units.end() && unit->id == entity) return !unit->Seen();
+  if (const FrameUnit* unit = UnitOf(frame, entity)) return !unit->Seen();
   auto shot = projectileAt_.find(entity);
   if (shot != projectileAt_.end()) return !frame.projectiles[shot->second].seen;
   auto made = entityAt_.find(entity);
@@ -239,8 +253,7 @@ bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
 // [fogwar] Is that entity in the frame's lists (a unit, a shot, a script's entity with a mesh), so that Hidden can say?
 bool Effects::Listed(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
-  return (unit != frame.units.end() && unit->id == entity) || projectileAt_.count(entity) || entityAt_.count(entity) || beamAt_.count(entity);
+  return UnitOf(frame, entity) || projectileAt_.count(entity) || entityAt_.count(entity) || beamAt_.count(entity);
 }
 
 bool Effects::Explosion(const FrameEffectEvent& event, const Frame& frame) const {
@@ -263,8 +276,7 @@ bool Effects::Explosion(const FrameEffectEvent& event, const Frame& frame) const
 bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* position, Quat* orientation, const Model** remembered) {
   if (entity == kNone) return false;
   // a unit: the frame's units are in entity-id order
-  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
-  if (unit != frame.units.end() && unit->id == entity) {
+  if (const FrameUnit* unit = UnitOf(frame, entity)) {
     Vec3 unitPosition = V(unit->position);
     Quat unitOrientation = Q(unit->orientation);
     const Model* model = remembered ? *remembered : nullptr;
@@ -828,6 +840,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
   drawnCache_.clear();  // [drawnonce] (AttachPoint)
+  unitSlot_.assign(8192, UnitSlot{});  // [fxlean] (UnitOf: this frame's)
   inUpdate_ = true;
   struct Leave {
     Effects* self;
@@ -904,18 +917,20 @@ void Effects::Update(double tick, const Frame& frame) {
     switch (e.kind) {
       case Kind::Emitter:
         // one that is not attached and has run out is forgotten (the particle system has ended it)
-        if (!particles_->Running(e.handle)) {
-          const uint32_t id = it->first;
-          ++it;
-          End(id);
-          continue;
-        }
         // [fogwar] (one made at a thing's bone and left there: hidden while the army does not see that thing now, as long
         // as the thing is in the frame; its particles already out live on)
-        if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) particles_->Hide(e.handle, Hidden(frame, e.entity));
+        // [fxlean] (whether it runs, where it is and whether it is hidden: said with one lookup of it, Particles::Placed)
+        {
+          bool hide = hidden, sayHide = e.attached;
+          if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) hide = Hidden(frame, e.entity), sayHide = true;
+          if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr)) {
+            const uint32_t id = it->first;
+            ++it;
+            End(id);
+            continue;
+          }
+        }
         if (e.attached) {
-          particles_->Move(e.handle, e.position, e.orientation);
-          particles_->Hide(e.handle, hidden);
           // (a glow on a shot in flight: it lights what it passes)
           if (here && !hidden && shotLight > 0) {
             auto shot = projectileAt_.find(e.entity);

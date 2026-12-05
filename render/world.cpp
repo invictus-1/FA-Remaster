@@ -587,6 +587,7 @@ void World::RestartGame() {
   // what was looked up by the blueprints' places in the frames (SetLooks empties six; the new game's first looks come later)
   iconKinds_.clear();
   unitModels_.clear();
+  meshNames_.clear();  // [meshnames]
   shotModels_.clear();
   entityModels_.clear();
   entityMeshes_.clear();
@@ -760,10 +761,25 @@ void World::Give(const Kept& kept) {
   selectionMarks = kept.selectionMarks;
 }
 
+uint8_t World::MeshName(const Frame& frame, uint32_t mesh) {  // [meshnames]
+  if (!mesh || mesh >= frame.blueprints->size()) return 0;
+  if (mesh >= meshNames_.size()) meshNames_.resize(frame.blueprints->size(), 0);
+  uint8_t& known = meshNames_[mesh];
+  if (!known) {
+    std::string set = (*frame.blueprints)[mesh];
+    for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    known = 1;
+    if (set.find("shield") != std::string::npos) known |= 2;
+    if (set.size() > 6 && set.compare(set.size() - 6, 6, "_cloak") == 0) known |= 4;
+  }
+  return known;
+}
+
 void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   if (&looks != &looksKept_) looksKept_.insert(looksKept_.end(), looks.begin(), looks.end());  // [devicelost] (Keep)
   iconKinds_.clear();  // (what was looked up before may look different now)
   unitModels_.clear();
+  meshNames_.clear();  // [meshnames]
   shotModels_.clear();
   entityModels_.clear();
   entityMeshes_.clear();
@@ -3671,12 +3687,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         if (u.dead || !u.Seen() || u.blueprint >= frame.blueprints->size()) continue;
         // (a personal shield: the script has set a shield's mesh on the unit, or the unit's blueprint has
         // a look of its own for one, Display.PersonalShield)
-        bool personal = false;
-        if (u.mesh && u.mesh < frame.blueprints->size()) {
-          std::string set = (*frame.blueprints)[u.mesh];
-          for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-          personal = set.find("shield") != std::string::npos;
-        }
+        const bool personal0 = (MeshName(frame, u.mesh) & 2) != 0;  // [meshnames]
+        bool personal = personal0;
         const std::string& id = (*frame.blueprints)[u.blueprint];
         if (!personal && u.hasShield && !id.empty()) personal = models.PersonalShield(id).any;
         if (!personal) continue;
@@ -4017,11 +4029,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // a personal shield: the script has set a shield's mesh on the unit (the name says so; FAF
       // sets other meshes on units too)
       bool shielded = false;
-      if (u.mesh && u.mesh < frame.blueprints->size() && fractionComplete >= 1 && u.Seen()) {
-        std::string set = (*frame.blueprints)[u.mesh];
-        for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        shielded = set.find("shield") != std::string::npos;
-      }
+      if (fractionComplete >= 1 && u.Seen()) shielded = (MeshName(frame, u.mesh) & 2) != 0;  // [meshnames]
       // (a shield's last hit, within the second it shows: its age rides on what is built, 3 and a
       // little more, and where it struck on the place a ghost's tint has, which a shielded unit has not)
       // (a mod's own look for its personal shield, Display.PersonalShield: only round its hits, and on a
@@ -4077,11 +4085,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // [stealthlook] cloaked: the script set its cloak mesh (FAF's '<mesh>_cloak'): its body a see-through shimmer in its
       // faction's shield colour (the original's ShieldCybran for the UEF and Cybran, ShieldAeon for the Aeon and Seraphim)
       bool cloaked = false;
-      if (cloakLook && u.mesh && u.mesh < frame.blueprints->size() && fractionComplete >= 1 && !asRemembered) {
-        std::string set = (*frame.blueprints)[u.mesh];
-        for (char& c : set) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        cloaked = set.size() > 6 && set.compare(set.size() - 6, 6, "_cloak") == 0;
-      }
+      if (cloakLook && fractionComplete >= 1 && !asRemembered) cloaked = (MeshName(frame, u.mesh) & 4) != 0;  // [meshnames]
       const std::string side = cloaked || stealthLook ? UnitFaction(blueprint) : std::string();
       if (cloaked) {
         ++cloakedNow_;
