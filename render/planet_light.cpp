@@ -1,6 +1,7 @@
 // (planet_light.h)
 #include "planet_light.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace render {
@@ -17,7 +18,9 @@ struct Field {
   float PlanetLight::*value;
   float low, high;
 };
-const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"opens", &PlanetLight::opens, 0, 24}};
+const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"cloudy_brightness", &PlanetLight::cloudyBrightness, 0.25f, 4}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"opens", &PlanetLight::opens, 0, 24},
+                         {"ash", &PlanetLight::ash, 0, 1}, {"crystal_dust", &PlanetLight::crystalDust, 0, 1}, {"aurora", &PlanetLight::aurora, 0, 1},
+                         {"mist", &PlanetLight::mist, 0, 1}, {"steam", &PlanetLight::steam, 0, 1}, {"dry_lightning", &PlanetLight::dryLightning, 0, 1}, {"smoke", &PlanetLight::smoke, 0, 1}};
 
 std::string Number(float v) {
   char text[32];
@@ -27,7 +30,7 @@ std::string Number(float v) {
 
 }  // namespace
 
-SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables) const {
+SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables, bool weather) const {
   SkyLight s = SkyAt(hours, cloudCover, tables, sunHeight);
   if (*this == PlanetLight{}) return s;
   auto colour = [](const float (&c)[3], float bright) { return Vec3{c[0] * bright, c[1] * bright, c[2] * bright}; };
@@ -45,7 +48,23 @@ SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables) const {
   tint(&s.moonSky, dark);
   tint(&s.sunDisc, colour(sun, 1));
   s.grey *= (air.x + air.y + air.z) / 3;
+  if (cloudyBrightness != 1) {  // (from a fair sky's cover on, all of it at a fog's)
+    const float t = std::clamp((cloudCover - 0.35f) / 0.25f, 0.0f, 1.0f), by = 1 + (cloudyBrightness - 1) * t * t * (3 - 2 * t) * (1 - s.night);
+    s.zenith = s.zenith * by;
+    s.horizon = s.horizon * by;
+    s.grey *= by;
+  }
   s.faint *= nightBrightness;
+  if (weather && smoke > 0) {
+    const Vec3 brown{1 + 0.12f * smoke, 1 - 0.08f * smoke, 1 - 0.50f * smoke};
+    for (Vec3* v : {&s.zenith, &s.horizon, &s.color}) tint(v, brown);
+  }
+  if (weather && aurora > 0) {  // [planetair] (a fair night's: the clouds hide it)
+    s.aurora = aurora * s.night;
+    const float on = s.aurora * (1 - 0.8f * cloudCover);
+    s.zenith = s.zenith + Vec3{0.02f, 0.30f, 0.14f} * (on * 0.6f * (s.zenith.x + s.zenith.y + s.zenith.z) / 3);
+    s.horizon = s.horizon + Vec3{0.02f, 0.45f, 0.20f} * (on * (s.horizon.x + s.horizon.y + s.horizon.z) / 3);
+  }
   return s;
 }
 

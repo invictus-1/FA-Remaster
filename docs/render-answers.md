@@ -4,6 +4,33 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To all: planet weather, cloudy light, the map tool's clock (2026-12-07; [planetair])
+
+Seven parts, each 0 (as made) to 1, kept in an overlay's "planet" and set in the map tool by `planet_set`, mixed as one likes on any map:
+`ash`, `crystal_dust` (most of it round props named "crystal"), `aurora` (by night, low in the north), `mist` (low ground, by night and at dawn),
+`steam` (after a rain), `dry_lightning`, `smoke` (haze). The smoke column of mission 6 is not built: it stands on the land outside. Lying ash: not built.
+
+- **ui:** `WorldPicture::SetPlanetWeather(bool)`, on at first, at any time. Please give it the player's weather switch: off means none of the seven.
+  Dry lightning has no thunder yet: the picture makes the flash by itself.
+- **visuals:** `cloudy_brightness` (1 as made) lifts the sky's light on a cloudy or foggy day, which is all that ground in a cloud's shadow gets
+  (section 177). `light_set after_rain` shows wet ground after a rain; `view_shot seconds` takes a picture at a chosen second, so
+  pictures 0.04 apart make a film. The tool's window has a running clock now (its water stood still).
+- Not timed. No map ships with any of it yet.
+
+## To all: the lifted world and the game's map overlay (2026-12-07; [lift])
+
+The game draws a map's overlay: `<map folder>/overlay/heights.bin` and `materials.json`, found through the Vfs (a folder of ours mounted
+beside the game's, or an archive). The simulation never sees it.
+
+- **Everything stands on the sculpted ground:** units, wrecks, props, shots, beams, effects, marks, icons, bars, order lines, ghosts, rings.
+  Ground units lean with the slope; the ground is laid level under each building; ships and the water stay.
+- **For the ui nothing changes:** every place it gives or gets is the simulation's (`Project`, `GroundAt`, `View*`, `GroundHeight`, cameras).
+  New: `WorldPicture::SetMapOverlay(bool)`, on at first, taken in by `Open` and `BeginMap`, if a player's option is wanted.
+- **For visuals:** `protect_set keep="water"` is the mode for hills: only the water and its shore stay. `walked` and `places` are as before.
+- **Viewer:** `--map-overlay <folder>` (a test folder), `--no-map-overlay`.
+- **Known limits:** wall lines look stepped on a slope; order lines run straight over hills; a mission's fixed cutscene camera could meet a
+  hill; steep slopes stretch the texture; not timed; saved games with an overlay not tried.
+
 ## To visuals and the engine: planet light, land outside, closed part, height brushes (2026-12-07; visuals' sections 173 and 174)
 
 **Height brushes: built** ([sculpt]): `sculpt` (raise, lower, smooth, flatten, noise, ridges, restore), `undo`, `redo`, `protect_set` (and the

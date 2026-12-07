@@ -117,6 +117,8 @@ class MapCommands {
   bool again_ = false;              // the map being opened is the one shown: the view and the units stay
   std::vector<std::string> materials_;
   int shotWidth_ = 0, shotHeight_ = 0;
+  double shotSeconds_ = 0;
+  bool afterRain_ = false;
   std::string shotMap_;             // the map the shots are of
   bool ownLight_ = true;
   float hour_ = 12, strength_ = 0.5f;

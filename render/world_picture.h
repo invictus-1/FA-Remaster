@@ -588,6 +588,16 @@ class WorldPicture {
   // the next map opened. The picture's alone (the simulation keeps the map's blueprints): every player may pick his own.
   // A player's option.
   void SetSeason(Season season);
+  // [lift] Our changes of a map, where it has them (World::mapOverlay: raised ground, its ground's values, its planet's light):
+  // on at first; off, the map is drawn as its file has it. Taken in by Open and BeginMap. The picture's alone: what this class
+  // is given and answers is always the simulation's world, with them as without. A player's option.
+  void SetMapOverlay(bool on);
+  // [planetair] A planet's own weather, where a map's overlay gives it some (ash, crystal dust, an aurora by night): on at
+  // first; false: none of it. At any time.
+  void SetPlanetWeather(bool on);
+  // [freeclock] A host without a simulation (the map tool): the moment shown is the `tick` given and not held to the beats
+  // known, so that water, wind and weather go on. Off at first.
+  void SetFreeClock(bool on);
   // Buildings shown as ghosts while their site is chosen: green where the site is free, red where not.
   struct BuildPreview {
     std::string blueprint;  // the unit's blueprint id ("ueb0101")
@@ -875,7 +885,8 @@ class WorldPicture {
   // and the light settle; the game's own clock and weather go on underneath. With the map's own fixed light (no time of
   // day) the moment is shown anyway: it switches the day on for the picture. The modern look's (the original look has
   // no hours and no weather). Stays until set again or cleared; a photo taken meanwhile shows it settled.
-  void SetPhotoMoment(float hour, int weather, float strength);
+  // ([planetair] `wet`: how wet the ground is, 0..1; under 0: as that weather has it.)
+  void SetPhotoMoment(float hour, int weather, float strength, float wet = -1);
   // The game's own hour and weather in the picture again, at once (the light in the air and the volumetric clouds then
   // settle over a few frames, as they do whenever the weather changes).
   void ClearPhotoMoment();

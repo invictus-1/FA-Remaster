@@ -33,7 +33,9 @@
 #include "debris.h"
 #include "motion.h"
 #include "movement_dust.h"
+#include "planet_air.h"
 #include "planet_light.h"
+#include "ground_lift.h"
 #include "ambient_occlusion.h"
 #include "shafts.h"
 #include "tracks.h"
@@ -410,6 +412,16 @@ class World {
     float heading = 0;  // radians about the upright axis
     Vec3 color{0.13f, 0.38f, 0.88f};
   };
+  // [lift] Our changes of the map, read as it opens from the folder "overlay" beside its .scmap (heights.bin, materials.json) or,
+  // where `overlayFrom` names one, from that folder on the disk. The simulation knows nothing of them: ground_lift.h. A host
+  // gives every frame and every list of effect events of the simulation's through Raise before anything else reads it
+  // (AddPropEvents, ChangeGround and AddCombat do it themselves).
+  bool mapOverlay = true;
+  std::string overlayFrom;
+  GroundLift lift;
+  void Raise(Frame* frame);
+  void Raise(std::vector<FrameEffectEvent>* events) const;
+  bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
   std::string mapDecalsWanted;  // (the map tool's: Options::mapDecals for a map opened by BeginMap; set before it opens)
   std::vector<Figure> figures;
@@ -1301,6 +1313,7 @@ class World {
   bool FramesGenerated() const { return framegenNow_; }  // this frame has a picture made before it
   Sky skyDraw;  // the computed sky behind everything
   Precipitation falling;  // rain and snow
+  PlanetAir planetAir;    // [planetair] ash, crystal dust
   GroundCover grass;      // ground cover near the camera (groundCover)
   Wildlife wildlifeDraw;  // birds and fireflies (wildlife)
   SightShade sight;       // what the army the picture is for does not see, darkened (sight.Set)
@@ -1397,6 +1410,19 @@ class World {
   // [restart] (RestartGame) the map's heights and props as Open left them, the number of the last of the map's own decals
   // then (Decals::LastAdded) and how many deposits' marks there were; the heights put back, drawn so by the next Begin
   std::vector<uint16_t> heightsAtOpen_;
+  std::vector<uint16_t> heightsFile_;  // [lift] (the map file's own, which its stored normals are of; empty: as heightsAtOpen_)
+  const std::vector<uint16_t>* FileHeights() const {
+    const std::vector<uint16_t>& h = heightsFile_.empty() ? heightsAtOpen_ : heightsFile_;
+    return h.size() == map.heights.size() ? &h : nullptr;
+  }
+  void OpenOverlay(const std::string& mapPath);
+  void LevelUnder(uint32_t id, const Model* model, Vec3 position, const Quat& orientation);
+  std::unordered_map<uint32_t, Vec3> levelled_;  // (the buildings whose ground is level, by entity id: where each stood)
+  struct Stance {
+    bool known = false, leans = false;
+    float half = 1;
+  };
+  std::vector<Stance> stances_;  // (by the frames' blueprint number)
   std::vector<PlacedProp> propsAtOpen_;
   uint32_t decalsAtOpen_ = 0;
   size_t depositsAtOpen_ = 0;
@@ -1886,6 +1912,7 @@ class World {
     uint32_t tick = 0;
     std::vector<BlueprintLook> looks;
     std::vector<uint16_t> heights;
+    GroundLift::Kept lift;  // [lift]
     struct Prop {
       FramePropEvent event;   // (what the simulation last said of it; one made in the game: as its making, at its own beat)
       bool glowKnown = true;  // ([fogglow] a wreck's)

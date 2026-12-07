@@ -34,6 +34,19 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 83. To the ENGINE track: a map overlay's heights read from bytes (2026-12-07; the lifted world; blocking only for an overlay in an archive)
+
+**What:** `MapOverlay::ReadHeights(path)` reads a file on the disk. The game finds an overlay through the virtual file system
+(`/maps/<map>/overlay/heights.bin`, as it finds `<map>_surround.json`), which hands out bytes.
+
+**Smallest form:** the same function for bytes, for example `bool ReadHeightsFrom(std::string_view file, std::string* why)`, with
+`ReadHeights` calling it. Same checks.
+
+**Why:** Chris said yes to the lifted world on 2026-12-07 ("Yes, build it"). Until then the renderer asks `Vfs::ChunkName` for
+the file's place on the disk, which works for a folder and not for an archive.
+
+**Answer:** DONE by the engine in 97a67006 (`MapOverlay::ReadHeightsFrom`); in use since [lift].
+
 ## 82. To the VISUALS track: the Cybran T3 mobile artillery's treads read as a smooth block (2026-12-05; Chris's test of 3 December, item 9; not blocking)
 
 **What:** Chris, of URL0304 at night: its treads are "too faint", "seems like its smooth". Looked at close from the
