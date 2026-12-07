@@ -264,6 +264,7 @@ class MeshRenderer {
   // under construction takes its faction's remastered build shimmer, the models being drawn by the variants of their
   // shaders built with it (made by PrepareBuild the first time the world wants them; without it the shaders as they were).
   bool remasteredBuild = false;
+  bool PrepareLooks();  // [unitlook] (unit_look.h: the map tool alone) false: they cannot be made
   bool PrepareBuild();  // false: they cannot be made (then the build look stays as it was)
   // [stream] Streams as water (stream_water.h, World::streamWater), set by the world each frame: the levels of a stream's
   // props (ModelLod::stream) are left out of every pass (the scene's, the sun's and the lamps' shadow maps), the streams'
@@ -553,6 +554,9 @@ class MeshRenderer {
   std::vector<BuildVariant> buildVariants_;
   std::string buildSource_;
   int buildMade_ = 0;  // (0 not yet, 1 made, -1 they cannot be made)
+  std::vector<BuildVariant> lookVariants_;  // [unitlook] (as buildVariants_)
+  std::string lookSource_;
+  int lookMade_ = 0;
 
   // [gpuscenery] The still scenery on the card (cardScenery; card_scenery.h): its record of the groups and its passes, whether
   // it picked this frame's, the views it picked for (the camera's first, then the cascades', in Prepare's order) and the

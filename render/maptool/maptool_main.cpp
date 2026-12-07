@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -30,7 +31,7 @@ constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: 
 
 struct Options {
   std::string fa, init, work, terrain;
-  std::vector<std::string> maps, remasters;
+  std::vector<std::string> maps, remasters, previews;
   std::string map;
   int width = 1600, height = 900;
   bool behind = false;
@@ -87,6 +88,7 @@ int Usage() {
                "                 [--init <init file>] [--work <folder>] [--map NAME] [--size WxH] [--behind]\n"
                "       moho64map --commands     the commands as JSON, and no window\n"
                "       moho64map --version\n"
+               "  --preview           <id>=<folder>: a unit's model on trial, taken before the remasters' own\n"
                "  --terrain-overlay   a folder with a remap.json and ground materials, taken before the remasters' own\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
@@ -108,6 +110,7 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--work") o->work = v;
     else if (a == "--maps") o->maps.push_back(v);
     else if (a == "--remasters") o->remasters.push_back(v);
+    else if (a == "--preview") o->previews.push_back(v);
     else if (a == "--terrain-overlay") o->terrain = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
@@ -131,6 +134,12 @@ bool MountFiles(const Options& o, moho::Vfs* vfs) {
     vfs->Mount(o.fa + "/maps", "/maps");
   }
   if (!o.terrain.empty() && !vfs->Mount(o.terrain, render::kRemasteredTerrain)) std::fprintf(stderr, "moho64map: --terrain-overlay %s: no such folder\n", o.terrain.c_str());
+  for (const std::string& p : o.previews) {  // (before the remasters: the one found)
+    const size_t eq = p.find('=');
+    std::string id = p.substr(0, eq);
+    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (eq == std::string::npos || !vfs->Mount(p.substr(eq + 1), "/preview/" + id)) std::fprintf(stderr, "moho64map: --preview %s: no such folder\n", p.c_str());
+  }
   for (const std::string& root : o.remasters) std::printf("moho64map: %d remastered units from %s\n", render::MountRemasters(vfs, root), root.c_str());
   return vfs->FileCount() > 0;
 }

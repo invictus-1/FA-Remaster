@@ -489,7 +489,7 @@ float4 MPS(MOut i PLANT_COVERAGE_OUT) : SV_Target {
   // (without its material: rough, no metal, some light through, as the models' leaves without one)
   float4 spec = lodInfo[3].z > 0.5 ? modelSpec.Sample(samplerAniso, i.uv) : float4(0, 0.85, 0, 0.35);
   float occlusion = modelAo.Sample(samplerAniso, i.uv).r * lerp(0.7, 1, i.info.x);
-  float3 base = ToLinear(albedo.rgb) * i.tint;
+  float3 base = CoverColour(ToLinear(albedo.rgb) * i.tint);
 #ifdef PLANTS
   base = PlantsBurnColour(base, i.burnt);
 #endif
@@ -522,7 +522,7 @@ float4 MPS(MOut i PLANT_COVERAGE_OUT) : SV_Target {
 // colour, from the cover's own table as the cards are placed by it: the ground's colour multiplied toward theirs by that
 // share. The ground there has been lit; the plants' colour over the ground's says how much lighter or darker, and which
 // hue, a lit plant is than the lit ground.
-const char kFarCoverShader[] = R"hlsl(
+const char kFarCoverShader[] = RENDER_PROP_LOOK_HLSL R"hlsl(
 cbuffer FarCover : register(b1) {
   float4 cameraRight;  // w: tan(half the field of view)
   float4 cameraUp;     // w: aspect
@@ -536,6 +536,7 @@ cbuffer FarCover : register(b1) {
                        // w how much darker it is lit than its colour (the shade among its leaves)
   float4 farMore;      // x: 1 = the bare ground's picture is read; y: how much of the plants' (not the blades') is laid
   float4 farField;     // the far field (GroundCover::PlaceFar): its first x, z; 1 / its width; 1 = made this frame
+  float4 farLook;      // [proplooks] (GroundCover::coverLook)
 };
 #ifdef MSAA
 Texture2DMS<float> sceneDepth : register(t1);
@@ -619,6 +620,7 @@ float4 PS(float4 position : SV_Position) : SV_Target {
   total += blades;
   if (total < 1e-4) discard;
   float3 theirs = colour / total;
+  [branch] if (farLook.w > 1.5) theirs = pow(PropColour(pow(max(theirs, 0), 1 / 2.2), farLook), 2.2);  // [proplooks] (as CoverColour)
   float2 fuv = (world.xz - farField.xy) * farField.z;
   float cleared = farField.w > 0.5 && all(fuv >= 0) && all(fuv <= 1) ? farCleared.SampleLevel(samplerLinearClamp, fuv, 0) : 0;
   float covered = 1 - exp(-total * (1 - bare) * (1 - cleared));  // (they lie over each other)

@@ -70,6 +70,7 @@ struct MapPlace {
   bool unit;         // a unit of an army's groups; otherwise a marker
   std::string type;  // "Mass", "Blank Marker", "uab1101"
   float x, z;
+  std::string name;  // a marker's: "Mass 12", "ARMY_1"
 };
 std::vector<MapPlace> MapPlaces(const std::string& saveLua);
 // Marks the vertices within `radius` (a square) of a point in a mask as WalkedVertices gives it.

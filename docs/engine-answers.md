@@ -5,6 +5,16 @@ The engine track answers here, on `main`, so that no file has two writers. Newes
 
 
 
+## 2026-12-07: Takumi's Check view (src/sim/map_check.h), for the renderer and the ui
+
+`CheckMap(map, blocking, markers)` gives one byte a cell (`kWayLand`, `kWayAmphibious`, `kWayHover`, `kWayNaval`: who can be
+there), a list of findings (faults first; text, place) and the path links with no way between their nodes. `markers`: the
+`NewMap` being made, or `MarkersOf(saveLua)` for any map (read as text, never run). `blocking`: as `map_sculpt.cpp` has it.
+The map is a `TerrainMap`; one being sculpted is `ScmapFile::Write`, then `TerrainMap::Load`. It takes 0.13 s at 1024 x 1024
+and 2 s at 4096, so run it on a thread, after a stroke and not during one. `moho64 --map-check <file.scmap>` prints it.
+On 126 map files of the lab's PC no start and no resource has a fault; 37 AI markers have one. Mass only a transport reaches
+is a note (Seton's plateaus). Not checked: room for a base, the sea's depth for submarines, props in the way.
+
 ## 2026-12-06 23:09, for the interface: the campaign played through (request 64; batch 229)
 
 1. **Armies begin neutral: done.** Read in the exe: the army's three alliance sets start empty, the CArmyImpl ctor puts

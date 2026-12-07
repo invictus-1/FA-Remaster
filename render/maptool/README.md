@@ -14,6 +14,7 @@ Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxco
 | `--work` | the tool's folder: pictures (`shots`), compiled shaders, `session.json` |
 | `--fa`, `--init` | the game's folder, or an init file that names what is mounted |
 | `--maps`, `--remasters` | more folders with maps; with remastered ground and models (each may be given several times) |
+| `--preview` | `<id>=<folder>`: a unit's model on trial (the folder with `<id>_lod0.scm`), taken before the remasters' own; may be given several times |
 | `--terrain-overlay` | ground materials on trial: a folder with a remap.json, taken before the remasters' own |
 | `--map`, `--size`, `--behind` | a map to open; the window's size (1600x900); a window that does not come to the front |
 | `--commands`, `--version` | print the list of commands; the build |
@@ -47,12 +48,25 @@ Placing props: `prop_list` names what there is (the game's, ours, the map's own)
 then not drawn). Units walk through placed props and nobody reclaims them, so trees and rocks stay off walked ground unless `keep` says otherwise. Kept in
 `<work>/overlays/<map>/props.bin`.
 
+Colouring props and plants: `prop_color` gives all trees, bushes, rocks or the ground's own grass and flowers, or single kinds, another colour (`color`, `strength`, `brightness`); of a plant
+only what is green changes, unless `part` is all. Kept in `materials.json`.
+
 A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.
 Its water colour (`water`) and what a game's changing weather draws from (`climate`: temperate, cold, dry) go with it.
 `view_shot` with `seconds` takes its picture at that moment of the water and weather: pictures 0.04 apart make a film.
 
 The light: `light_set` shows an hour and a weather of our day, `planet_set` fits that day to the map's planet (the sun's, sky's, night's and
 clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` too.
+
+One unit to look at: `unit_list` names them, `unit_show` stands one alone on level ground with the view on it (`beside`: the game's own model too) and gives its
+true size; without a unit it puts everything back.
+
+Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
+`unit_look_get` says what it wears. Nothing of it is written anywhere; undo takes it back.
+
+A unit's lights: `unit_show` or `unit_place` a unit, `light_set` hour 23, then `lights_get` gives each light's turn, tilt and opening in degrees, its reach and where it lands,
+and `lights_show` draws them (dot, arrow, cone, ring on the ground), all or one alone. `lights_reload` reads the unit's `<id>_lights.bp`
+(docs/render-unit-lights.md) again; with `trial` it takes `<work>/lights/<id>_lights.bp` instead, for any unit, and the unit's own file stays as it is.
 
 It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
 

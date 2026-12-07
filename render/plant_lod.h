@@ -29,6 +29,7 @@
 #include "gfx.h"
 #include "json.h"
 #include "linalg.h"
+#include "prop_looks.h"  // [proplooks]
 #include "textures.h"
 #include "view.h"
 

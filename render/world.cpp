@@ -1049,6 +1049,136 @@ bool World::IsStructure(uint32_t blueprint, const std::string& id) {
   return kind == 1;
 }
 
+namespace {
+// (a figure's unit by the third letter of its id, the game's own way of naming structures: "ueb0101")
+bool FigureStructure(const std::string& unit) { return unit.size() > 2 && (unit[2] == 'b' || unit[2] == 'B'); }
+
+// The edge of a cone about `along`: one of its lines, `round` (radians) from the one that points highest, by way of the right.
+Vec3 ConeEdge(Vec3 along, float half, float round) {
+  Vec3 side = Cross(along, Vec3{0, 1, 0});
+  side = Length(side) < 1e-3f ? Vec3{1, 0, 0} : Normalize(side);
+  const Vec3 up = Cross(side, along);
+  return along * std::cos(half) + (up * std::cos(round) + side * std::sin(round)) * std::sin(half);
+}
+}  // namespace
+
+// [unitlights] Along a line from a light: how far the ground or the water is (-1: not within `most`).
+static float LandsAt(const World& world, Vec3 from, Vec3 along, float most) {
+  float before = 0;
+  auto over = [&](float t) {
+    const Vec3 p = from + along * t;
+    return p.y - world.GroundHeight(Clamp(p.x, 0, static_cast<float>(world.map.width)), Clamp(p.z, 0, static_cast<float>(world.map.height)));
+  };
+  if (over(0) <= 0) return 0;
+  for (float t = 0.05f; before < most; before = t, t += std::max(0.05f, t * 0.02f)) {
+    if (over(t) > 0) continue;
+    float a = before, b = t;
+    for (int i = 0; i < 12; ++i) (over((a + b) * 0.5f) > 0 ? a : b) = (a + b) * 0.5f;
+    return b;
+  }
+  return -1;
+}
+
+std::vector<World::FigureLight> World::FigureLights(const Figure& f) {
+  std::vector<FigureLight> all;
+  const Model* model = models.Unit(f.unit, f.original);
+  if (!model->ok) return all;
+  const Quat turn{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)};
+  for (const ModelLight& light : model->lights) {
+    FigureLight l;
+    ModelBone rest{};
+    rest.rotation = Quat{0, 0, 0, 1};
+    if (light.bone >= 0) rest = model->bones[static_cast<size_t>(light.bone)];
+    l.place = rest.position + Rotate(rest.rotation, light.place);
+    l.at = f.position + Rotate(turn, l.place * model->scale);
+    l.over = l.at.y - GroundHeight(l.at.x, l.at.z);
+    l.reach = light.radius * model->scale;
+    if (light.hull) {  // (as AddLamps lights it)
+      l.reach *= hullReach;
+      if (FigureStructure(f.unit) && hullBuildings && hullShare && hullBuildingMost > 0) l.reach = std::min(l.reach, hullBuildingMost);
+    }
+    if (light.cone > 0) {
+      const Vec3 facing = l.facing = Normalize(Rotate(rest.rotation, light.direction));  // (seen from the unit: z ahead, -x to its right)
+      l.cone = std::max(light.cone, 1.0f);
+      l.turn = std::atan2(-facing.x, facing.z) * 57.29578f;
+      l.tilt = std::asin(Clamp(facing.y, -1, 1)) * 57.29578f;
+      l.along = Rotate(turn, facing);
+      const float half = l.cone * 0.5f / 57.29578f;
+      l.lands = LandsAt(*this, l.at, l.along, 400);
+      l.nearEdge = LandsAt(*this, l.at, ConeEdge(l.along, half, 3.14159265f), 400);
+      l.farEdge = LandsAt(*this, l.at, ConeEdge(l.along, half, 0), 400);
+    }
+    all.push_back(l);
+  }
+  return all;
+}
+
+// [unitlights] Over a figure's lights: a dot where each is, an arrow along its middle, its cone's outline and the ring it makes on
+// the ground (full light inside the inner ring); where it does not reach the ground, the ring hangs at the end of its reach. Drawn
+// through the unit. One of eight colours each, by its place in the list (lights_get names them: MapCommands::Lights).
+void World::DrawFigureLights(const Figure& f) {
+  static const Vec3 colours[8] = {{1, 0.25f, 0.2f}, {1, 0.6f, 0.1f}, {1, 0.95f, 0.2f}, {0.3f, 1, 0.3f}, {0.2f, 0.95f, 1}, {0.35f, 0.5f, 1}, {0.85f, 0.4f, 1}, {1, 1, 1}};
+  const Model* model = models.Unit(f.unit, f.original);
+  const std::vector<FigureLight> all = FigureLights(f);
+  const float night = look == Look::Modern ? std::clamp(lights.night, 0.0f, 1.0f) : 1.0f;  // (as the interface's lines)
+  const float pull = Length(model->boundsMax - model->boundsMin) * model->scale + 0.5f;
+  for (size_t i = 0; i < all.size(); ++i) {
+    if (lightMarks.light >= 0 && static_cast<size_t>(lightMarks.light) != i) continue;
+    const FigureLight& l = all[i];
+    // (a beam none of whose edges meets the ground within its reach: paler, so that its cone and rings do not hide the unit)
+    const bool inAir = l.cone > 0 && !(l.nearEdge >= 0 && l.nearEdge <= l.reach) && lightMarks.light < 0;
+    const Vec3 full = colours[i % 8] * (night * 255);
+    Vec3 c = full;
+    auto packed = [](Vec3 v) { return 0xff000000u | static_cast<uint32_t>(v.z) << 16 | static_cast<uint32_t>(v.y) << 8 | static_cast<uint32_t>(v.x); };
+    auto line = [&](Vec3 a, Vec3 b, float pixels) {
+      const float near = std::min(pull, std::min(Length(a - view.eye), Length(b - view.eye)) * 0.49f);  // (WideLine pulls no farther than half way)
+      draw.WideLine(a, b, packed(c * 0.15f), pixels + 2, near * 0.98f);
+      draw.WideLine(a, b, packed(c), pixels, near);
+    };
+    const float dot = Length(l.at - view.eye) * std::tan(camera.fovY * 0.5f) * 0.008f;
+    line(l.at - Vec3{0, dot, 0}, l.at + Vec3{0, dot, 0}, 9);
+    auto ground = [&](Vec3 p) {
+      p.y = std::max(p.y, GroundHeight(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height))) + 0.03f);
+      return p;
+    };
+    if (l.cone <= 0) {  // (to all sides: where the ball of its reach cuts the ground; over the ground, the ball's middle)
+      const float down = std::max(l.over, 0.0f);
+      const bool lands = down < l.reach;
+      const float r = lands ? std::sqrt(l.reach * l.reach - down * down) : l.reach;
+      Vec3 before;
+      for (int k = 0; k <= 64; ++k) {
+        const float a = static_cast<float>(k) / 64 * 6.2831853f;
+        Vec3 p{l.at.x + std::cos(a) * r, lands ? -1e9f : l.at.y, l.at.z + std::sin(a) * r};
+        p = ground(p);
+        if (k) line(before, p, 1.5f);
+        before = p;
+      }
+      continue;
+    }
+    const bool middleLands = l.lands >= 0 && l.lands <= l.reach;
+    const Vec3 tip = l.at + l.along * (middleLands ? l.lands : l.reach);
+    line(l.at, tip, 3);
+    Vec3 side = Cross(l.along, Normalize(view.eye - tip));
+    side = Length(side) < 1e-3f ? Vec3{0, 1, 0} : Normalize(side);
+    const float head = std::min(dot * 4, Length(tip - l.at) * 0.4f);
+    line(tip, tip - l.along * head + side * (head * 0.45f), 3);
+    line(tip, tip - l.along * head - side * (head * 0.45f), 3);
+    if (inAir) c = full * 0.4f;
+    for (const float share : {1.0f, 0.7f}) {  // (lights.h, AddBeam: full to seven tenths of the way out)
+      const float half = l.cone * 0.5f / 57.29578f * share;
+      Vec3 before;
+      for (int k = 0; k <= 48; ++k) {
+        const Vec3 along = ConeEdge(l.along, half, static_cast<float>(k) / 48 * 6.2831853f);
+        const float lands = LandsAt(*this, l.at, along, l.reach);
+        const Vec3 p = ground(l.at + along * (lands >= 0 ? std::min(lands, l.reach) : l.reach));
+        if (k && !(inAir && share < 1)) line(before, p, share == 1 && !inAir ? 2.5f : 1.0f);
+        if (share == 1 && k < 48 && k % (inAir ? 12 : 6) == 0) line(l.at, p, 1.0f);
+        before = p;
+      }
+    }
+  }
+}
+
 void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation, const Pose* pose, const Vec3* armyColor, uint32_t id,
                      bool structure) {
   if (lampsOn_ <= 0 || !model || model->lights.empty()) return;
@@ -1115,6 +1245,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
         }
       if (hidden) continue;
     }
+    if (lampAlone_ >= 0 && &light - model->lights.data() != lampAlone_) continue;  // [unitlights]
     const size_t index = lit++;
     if (steadyLamps ? mostLit - static_cast<float>(index) <= 0 : index >= most) break;
     const float byMost = steadyLamps ? std::min(mostLit - static_cast<float>(index), 1.0f) : 1.0f;
@@ -1169,7 +1300,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
     }
     float on = lampsOn_ * light.strength * 0.5f;  // (1 in the list: a strong lamp to an eye opened for the night)
     if (model->machinery && id) on *= machinery.LampScale(id, static_cast<size_t>(&light - model->lights.data()));  // [machinery] (its pulse)
-    if (light.blink > 0) {  // (each lamp on its own beat, by where it is)
+    if (light.blink > 0 && lampAlone_ < 0) {  // (each lamp on its own beat, by where it is)
       const float beat = time_ / light.blink + position.x * 0.37f + position.z * 0.53f;
       if (beat - std::floor(beat) > 0.5f) on *= 0.12f;
     }
@@ -2642,8 +2773,16 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]
-    const Model* model = models.Unit(f.unit);
-    if (model->ok) meshes.Add(model, Mat4::FromTRS(f.position, Quat{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)}, model->scale), f.color);
+    const Model* model = models.Unit(f.unit, f.original);
+    if (!model->ok) continue;
+    const Quat turn{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)};
+    meshes.Add(model, Mat4::FromTRS(f.position, turn, model->scale), f.color);
+    // [unitlights] its lights at night as in a game, and what lights_show draws over them
+    const bool marked = lightMarks.unit.empty() || lightMarks.unit == f.unit;
+    lampAlone_ = marked && lightMarks.alone ? lightMarks.light : -1;
+    AddLamps(model, f.position, turn, nullptr, &f.color, 0, FigureStructure(f.unit));
+    lampAlone_ = -1;
+    if (marked && lightMarks.show) DrawFigureLights(f);
   }
   // what the script places that is an ordinary model (the others are drawn after the water, placed.h)
   for (const PlacedMesh& p : placed) {
@@ -3139,6 +3278,12 @@ void World::SurroundChanged(uint32_t slot) {
   if (cell >= 0) surroundCells_[static_cast<size_t>(cell)].changed[SurroundLot(slot)] = true;
 }
 
+void World::SetPropLooks(const PropLooks& looks) {
+  rays.Recolour(models.SetPropLooks(looks));
+  const auto cover = looks.by.find("grass");
+  (cover == looks.by.end() ? PropLook() : cover->second).Shader(grass.coverLook);
+}
+
 void World::PlaceOverlayProps() {
   overlayOutsideWaits_ = false;
   HideMapProps();
@@ -3388,6 +3533,7 @@ void World::OpenOverlay(const std::string& mapPath) {
     if (ReadJson(materials, &json, &why)) {
       terrain.looks = ReadLayerLooks(json);
       planet = ReadPlanetLight(json["planet"]);
+      SetPropLooks(ReadPropLooks(json["props"]));
       printf("render: the map's overlay: its ground's values and its planet's light\n");
     } else {
       fprintf(stderr, "render: the map's overlay: materials.json: %s (not used)\n", why.c_str());
