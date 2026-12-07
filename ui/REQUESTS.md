@@ -3076,6 +3076,18 @@ too big; lod0 is right, so close up they seem to vanish. My guess is the wrecks 
 tried with `--wrecks-at-rest`. I do not know what the original does with that matrix. Of 2547 models in the stock
 and FAF packs UAA0203_lod1 is the only unit with such a scale; 14 props of env.nx2 (rocks, docks, a building) have odd ones too.
 
+### 64. The campaign's maps in a window: yellow water, blocky burn marks, the nukes' light (2026-12-07; not blocking)
+
+**OPEN.** Seen by the ui in pictures of operations 1 to 6 (a26f8de0, 1920x1080, upscale 0.59, `_scratch/ui/campaign_2026-12-07_window/`).
+None was compared with the original.
+1. **X1CA_003, the sun on the water and the foam along the shore are lemon yellow** (`look3.jpg`, the lower two; `op3/shots/0055.jpg`,
+   `0082.jpg`). As I read the map's file, its sun colour is 0.94, 0.94, 0.27, and its water block has a sun colour of its own,
+   0.00, 0.97, 1.28 (the fields' order is my reading of the format). It looks as if glare and foam take the land's sun.
+2. **A commander's burn mark fades in square blocks** on the snow of X1CA_003 (`look3.jpg`, upper right; `op3/shots/0082.jpg`),
+   a few pixels to a block at an ordinary zoom; on dark ground it hardly shows.
+3. **X1CA_002, about game second 400 to 425: several nukes at once wash the whole map pink** from far up (`look4.jpg`, pictures 3 s
+   apart). Perhaps meant as the blasts' light; is it to reach the whole map, and that strongly?
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
