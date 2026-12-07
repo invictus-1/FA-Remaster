@@ -317,7 +317,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   wet *= wet;
   float3 up = float3(0, 1, 0);
   float shadow = SunShadow(i.world, up) * CloudShadow(i.world);
-  float3 sunLight = ToLinear(sunColor) * (lightMultiplier * modern.x);
+  float3 sunLight = SunOnWater();
   float3 skyLight = skyZenith.w > 0.5 ? SkyAmbient(up) : sunLight * 0.3;
   float3 sheenDir = reflect(toPixel, up);
   sheenDir.y = max(sheenDir.y, 0.02);
@@ -641,7 +641,7 @@ float4 WhitePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
   float3 up = float3(0, 1, 0);
   float shadow = SunShadow(i.world, up) * CloudShadow(i.world);
-  float3 sunLight = ToLinear(sunColor) * (lightMultiplier * modern.x);
+  float3 sunLight = SunOnWater();
   float3 skyLight = skyZenith.w > 0.5 ? SkyAmbient(up) : sunLight * 0.3;
   float3 light = skyLight + sunLight * (saturate(sunDirection.y) * 0.6 * shadow);
 #if RAYS

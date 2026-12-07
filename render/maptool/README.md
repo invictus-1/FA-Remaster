@@ -1,0 +1,39 @@
+# The map tool (moho64map)
+
+A program of its own that opens a Supreme Commander: Forged Alliance map, shows it live in a window, and does what it is told: by mouse and
+keys, by a script, or by a language model over MCP. The game does not run, and the game's files are only read.
+
+Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxcompiler.dll` must lie beside it).
+
+## Starting it
+
+    moho64map.exe --work <a folder of its own> [--fa <the game's folder>] [--map X1CA_001]
+
+| Option | What |
+|---|---|
+| `--work` | the tool's folder: pictures (`shots`), compiled shaders, `session.json` |
+| `--fa`, `--init` | the game's folder, or an init file that names what is mounted |
+| `--maps`, `--remasters` | more folders with maps; with remastered ground and models (each may be given several times) |
+| `--map`, `--size`, `--behind` | a map to open; the window's size (1600x900); a window that does not come to the front |
+| `--commands`, `--version` | print the list of commands; the build |
+
+The first start compiles some 300 shaders (half a minute); later ones take a few seconds.
+
+Window: drag with the right button to turn and tilt, with the middle button (or WASD / arrows) to move, wheel to zoom to the pointer, Q / E to
+turn, Home for the whole map.
+
+## For a language model (MCP)
+
+`map_mcp.py` is an MCP server over stdin and stdout (Python's own library only). Its entry in a client's list of servers:
+
+    {"mcpServers": {"map-tool": {"command": "py", "args": ["-I", "<...>/map_mcp.py", "<...>/moho64map.exe", "--work", "<folder>"]}}}
+
+It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
+
+    py -I map_mcp.py moho64map.exe --work <folder> --call view_shot "{\"pitch\": 40}"
+
+## How it is made
+
+Everything goes through one table of commands (`map_commands.cpp`): `help` lists them with their values, and a wrong value is answered with what
+would be right. The channel (`map_channel.cpp`) listens on 127.0.0.1 only, at a port the system picks, and wants the key that each start writes
+into `session.json`. There are no scripts and no paths among the commands: maps, units and pictures are named.

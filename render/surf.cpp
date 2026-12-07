@@ -253,7 +253,7 @@ VOut VS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
   float g = mist ? 0.6 : 0.5, mu = dot(-sunDirection, toward);
   float phase = lerp(1, (1 - g * g) / pow(max(1 + g * g - 2 * g * mu, 1e-4), 1.5), 0.45);
   float3 skyDiffuse = skyZenith.w > 0.5 ? SkyAmbient(n) : ToLinear(environmentSky.SampleLevel(samplerLinear, n, 8).rgb);
-  float3 light = ToLinear(sunColor) * (lightMultiplier * modern.x) * (sunSide * phase * lerp(0.35, 1, sun)) +
+  float3 light = SunOnWater() * (sunSide * phase * lerp(0.35, 1, sun)) +
                  (skyDiffuse + ToLinear(shadowFill) * 0.5) * modern.y + small;
   o.colour = ThroughAirTo(albedo * light, w);
   return o;

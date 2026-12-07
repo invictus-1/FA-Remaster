@@ -444,7 +444,7 @@ float4 WetBeach(float2 pixel, float3 bed, float grain, inout uint coverage) {
   float D = a2 / (3.14159 * dd * dd);
   float F = 0.02 + 0.98 * pow(1 - saturate(dot(H, -toPixel)), 5);
   float spec = min(D * F * saturate(dot(n, sunDirection)) / (4 * max(dot(n, -toPixel), 0.05)), 20);
-  c += ThroughAirTo(ToLinear(sunColor) * (lightMultiplier * modern.x) * (spec * 0.7 * film * (1 - groundWet) * shadow), bed) - air;
+  c += ThroughAirTo(SunOnWater() * (spec * 0.7 * film * (1 - groundWet) * shadow), bed) - air;
   return float4(c, 1);
 }
 #endif
@@ -755,7 +755,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 
   // the light on the water
   float shadow = SunShadow(i.world, float3(0, 1, 0)) * CloudShadow(i.world);
-  float3 sunLight = ToLinear(sunColor) * (lightMultiplier * modern.x);
+  float3 sunLight = SunOnWater();
   float3 skyLight = skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : sunLight * 0.3;
   float3 light = skyLight + sunLight * (saturate(sunDirection.y) * 0.6 * shadow);
 #if RIPPLES

@@ -2578,6 +2578,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
     if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
   }
+  for (const Figure& f : figures) {  // [maptool]
+    const Model* model = models.Unit(f.unit);
+    if (model->ok) meshes.Add(model, Mat4::FromTRS(f.position, Quat{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)}, model->scale), f.color);
+  }
   // what the script places that is an ordinary model (the others are drawn after the water, placed.h)
   for (const PlacedMesh& p : placed) {
     if (p.hidden || PlacedMeshes::Flat(p.shader)) continue;
