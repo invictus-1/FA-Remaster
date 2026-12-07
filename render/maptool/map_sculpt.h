@@ -55,6 +55,8 @@ class Sculpture {
   // render/ground_lift.h). nothing.
   void Protect(const std::string& keep);
   const std::string& Kept() const { return keep_; }
+  // Is a place (world units) walked ground ("walked": all that Protect keeps by it), or a base, mass or hydrocarbon ("places": without the water)?
+  bool Keeps(const std::string& keep, float x, float z) const;
   float KeptShare() const;  // 0..1 of the vertices
 
   Patch Apply(const Stroke& stroke);
@@ -70,7 +72,7 @@ class Sculpture {
  private:
   size_t Index(int x, int z) const { return static_cast<size_t>(z) * static_cast<size_t>(overlay.width() + 1) + static_cast<size_t>(x); }
   std::vector<uint16_t> base_;
-  std::vector<uint8_t> walked_, places_, water_;  // (what each of the three keeps)
+  std::vector<uint8_t> walked_, places_, water_, level_;  // (what each of the three keeps; level_: places_ without the water)
   std::vector<float> away_;  // world units from each vertex to the next protected one
   float scale_ = 1.0f / 128;
   std::string keep_;

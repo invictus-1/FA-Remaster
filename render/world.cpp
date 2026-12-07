@@ -389,6 +389,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       props_.push_back({model, world});
     }
     if (lifted > 0) printf("render: %d of the map's props stored below the ground, drawn on it as the game lifts them (Prop.lua)\n", lifted);
+    PlaceOverlayProps();  // [props] (after the map's own, as its render-only ones)
     step("props' models made");
     {  // [stream] the map's streams (stream_water.h): the props whose levels are a stream's water or its white water
       streams.Forget();
@@ -1890,6 +1891,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const bool sculpted = mapSurround && surround.Usable();
     // (its scenery read the first time it is wanted; where its single trees stand, for the ground's forest)
     if (sculpted && surroundScenery && !surroundSceneryTried_) ReadSurroundScenery();
+    if (overlayOutsideWaits_ && OutsideReady()) PlaceOverlayProps();  // [props]
     const bool sceneryNow = sculpted && surroundScenery && !surroundCells_.empty();
     surround.treesFrom = sceneryNow ? surroundTrees_[0] : 0.0f;
     surround.treesTo = sceneryNow ? surroundTrees_[1] : 0.0f;
@@ -2595,10 +2597,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float reach[3] = {surroundSceneryTo, 0.5f * (surroundSceneryFrom + surroundSceneryTo), surroundSceneryFrom};
       for (int k = 0; k < 3; ++k) {
         if (cell.props[k].empty() || (surroundSceneryTo > surroundSceneryFrom && away > reach[k])) continue;
-        if (cell.group[k] == 0xffffffffu) {
-          cell.group[k] = meshes.AddGroup();
-          for (uint32_t i : cell.props[k]) meshes.AddToGroup(cell.group[k], surroundProps_[i].model, surroundProps_[i].world);
-        }
+        if (cell.group[k] == 0xffffffffu) cell.group[k] = meshes.AddGroup();
+        else if (cell.changed[k]) meshes.ClearGroup(cell.group[k]);
+        if (cell.changed[k])
+          for (uint32_t i : cell.props[k])
+            if (!surroundHidden_.count(i)) meshes.AddToGroup(cell.group[k], surroundProps_[i].model, surroundProps_[i].world);
+        cell.changed[k] = false;
         meshes.ListGroupApart(cell.group[k]);
         surroundPropsListed += static_cast<int>(cell.props[k].size());
       }
@@ -2716,7 +2720,7 @@ int World::PropCellAt(const Mat4& world) const {
 // Puts a prop that has a model into its square's list (`key`: its index in props_, or a made one's
 // entity id), and takes one out again.
 void World::ListProp(PlacedProp* prop, uint32_t key, bool made) {
-  prop->cell = prop->model ? PropCellAt(prop->world) : -1;
+  prop->cell = prop->model && (made || !propsHidden_.count(key)) ? PropCellAt(prop->world) : -1;  // ([props] not one our overlay takes away)
   if (prop->cell < 0) return;
   PropCell& cell = propCells_[static_cast<size_t>(prop->cell)];
   cell.changed = true;
@@ -2758,6 +2762,12 @@ void World::ReadSurroundScenery() {
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
   std::unordered_map<std::string, const Model*> kindModels;
   std::unordered_map<uint64_t, uint32_t> cellOf;  // (a square's number among surroundCells_, by its column and row)
+  std::unordered_map<std::string, uint32_t> kindNumbers;  // [props]
+  auto kindNumber = [&](const std::string& blueprint) {
+    const auto [it, fresh] = kindNumbers.emplace(blueprint, static_cast<uint32_t>(surroundKinds_.size()));
+    if (fresh) surroundKinds_.push_back(blueprint);
+    return it->second;
+  };
   int inside = 0, unread = 0, trees = 0;
   std::vector<int> treesIn;  // [surshadow] (checks: the trees in each square, MOHO64_DEBUG_SURROUND_TREES)
   float farthestTree = 0;
@@ -2778,28 +2788,15 @@ void World::ReadSurroundScenery() {
                                    {p.axisX.y * s.x, p.axisY.y * s.y, p.axisZ.y * s.z, y},
                                    {p.axisX.z * s.x, p.axisY.z * s.y, p.axisZ.z * s.z, p.position.z},
                                    {0, 0, 0, 1}}}};
-    const int cx = static_cast<int>(std::floor(p.position.x / kSurroundCell)), cz = static_cast<int>(std::floor(p.position.z / kSurroundCell));
-    const uint64_t key = static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32 | static_cast<uint32_t>(cz);
-    auto found = cellOf.find(key);
-    if (found == cellOf.end()) {
-      found = cellOf.emplace(key, static_cast<uint32_t>(surroundCells_.size())).first;
-      surroundCells_.push_back({{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}, {}, {0xffffffffu, 0xffffffffu, 0xffffffffu}});
-    }
-    SurroundCell& cell = surroundCells_[found->second];
-    Vec3 centre;
-    float radius;
-    Sphere(model, placed.world, &centre, &radius);
-    cell.lo = {std::min(cell.lo.x, centre.x - radius), std::min(cell.lo.y, centre.y - radius), std::min(cell.lo.z, centre.z - radius)};
-    cell.hi = {std::max(cell.hi.x, centre.x + radius), std::max(cell.hi.y, centre.y + radius), std::max(cell.hi.z, centre.z + radius)};
-    // (which lot: by its number, scattered, the same every time)
-    cell.props[(static_cast<uint32_t>(surroundProps_.size()) * 2654435761u >> 13) % 3].push_back(static_cast<uint32_t>(surroundProps_.size()));
     surroundProps_.push_back(placed);
+    surroundKind_.push_back(kindNumber(p.blueprint));
+    ListSurroundProp(static_cast<uint32_t>(surroundProps_.size() - 1), &cellOf);
     // (a tree, as the map's are told: it sways and stands a world unit high or more)
     const float tall = (model->boundsMax.y - model->boundsMin.y) * Length(Vec3{placed.world.m[0][1], placed.world.m[1][1], placed.world.m[2][1]});
     if (!model->lods.empty() && model->lods[0].sway > 0 && tall >= 1.0f) {
       ++trees;
       if (treesIn.size() < surroundCells_.size()) treesIn.resize(surroundCells_.size(), 0);  // [surshadow] (checks)
-      ++treesIn[found->second];
+      ++treesIn[static_cast<size_t>(surroundProps_.back().cell)];
       const float dx = std::max({-p.position.x, p.position.x - w, 0.0f}), dz = std::max({-p.position.z, p.position.z - h, 0.0f});
       farthestTree = std::max(farthestTree, std::sqrt(dx * dx + dz * dz));
     }
@@ -2828,6 +2825,28 @@ void World::ReadSurroundScenery() {
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
 }
 
+void World::ListSurroundProp(uint32_t slot, std::unordered_map<uint64_t, uint32_t>* cellOf) {
+  PlacedProp& placed = surroundProps_[slot];
+  const int cx = static_cast<int>(std::floor(placed.world.m[0][3] / kSurroundCell)), cz = static_cast<int>(std::floor(placed.world.m[2][3] / kSurroundCell));
+  const uint64_t key = static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32 | static_cast<uint32_t>(cz);
+  auto found = cellOf->find(key);
+  if (found == cellOf->end()) {
+    found = cellOf->emplace(key, static_cast<uint32_t>(surroundCells_.size())).first;
+    surroundCells_.emplace_back();
+    surroundCells_.back().lo = {1e30f, 1e30f, 1e30f};
+    surroundCells_.back().hi = {-1e30f, -1e30f, -1e30f};
+  }
+  SurroundCell& cell = surroundCells_[found->second];
+  Vec3 centre;
+  float radius;
+  Sphere(placed.model, placed.world, &centre, &radius);
+  cell.lo = {std::min(cell.lo.x, centre.x - radius), std::min(cell.lo.y, centre.y - radius), std::min(cell.lo.z, centre.z - radius)};
+  cell.hi = {std::max(cell.hi.x, centre.x + radius), std::max(cell.hi.y, centre.y + radius), std::max(cell.hi.z, centre.z + radius)};
+  cell.props[SurroundLot(slot)].push_back(slot);
+  cell.changed[SurroundLot(slot)] = true;
+  placed.cell = static_cast<int>(found->second);
+}
+
 // [surahead] The surround read ahead is taken (waited for, where its thread is not done): from here the surround is the
 // frame's own again. Says how long the reading took beside the load and how long this waited.
 void World::TakeSurroundAhead() {
@@ -2847,6 +2866,8 @@ void World::ForgetSurroundScenery() {
       if (group != 0xffffffffu) meshes.ClearGroup(group);
   surroundCells_.clear();
   surroundProps_.clear();
+  surroundKinds_.clear();
+  surroundKind_.clear();
   surroundSceneryTried_ = false;
   surroundTrees_[0] = surroundTrees_[1] = 0;
 }
@@ -3048,6 +3069,11 @@ void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_
     p.world.m[1][3] += moved;
     if (p.cell >= 0) propCells_[static_cast<size_t>(p.cell)].changed = true;
   }
+  for (const auto& [number, s] : overlayStanding_) {  // ([props] ours lean with the ground as it is now)
+    if (s.outside || !there(s.prop.x, s.prop.z)) continue;
+    props_[s.slot].world = OverlayPropWorld(s.prop, *s.model);
+    if (props_[s.slot].cell >= 0) propCells_[static_cast<size_t>(props_[s.slot].cell)].changed = true;
+  }
   for (Figure& f : figures)
     if (there(f.position.x, f.position.z)) f.position.y += ground(f.position.x, f.position.z);
   heightsSet_.push_back({x0, z0, x1, z1});
@@ -3063,6 +3089,189 @@ void World::SetPaint(const GroundPaint& paint, const PaintRect& samples) {  // [
     return;
   }
   paintSet_.Take(painted_.Lay(paint, samples));
+}
+
+// [props] (ground_props.h)
+void World::SetOverlayProps(const OverlayProps& props) {
+  if (!haveMap_) return;
+  overlayProps_ = props;
+  PlaceOverlayProps();
+}
+
+bool World::LandThere(float x, float z) const {
+  const float out = std::max({-x, -z, x - static_cast<float>(map.width), z - static_cast<float>(map.height)});
+  return out <= 0 || (mapSurround && surround.Usable() && out < surround.Reach());
+}
+
+std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1, float z1) const {
+  std::vector<MapPropPlace> found;
+  for (size_t i = 0; i < map.props.size() && i < props_.size(); ++i) {
+    const Vec3& at = map.props[i].position;
+    if (at.x >= x0 && at.z >= z0 && at.x <= x1 && at.z <= z1 && props_[i].model && !propsHidden_.count(static_cast<uint32_t>(i))) found.push_back({&map.props[i].blueprint, at.x, at.z});
+  }
+  if (x0 >= 0 && z0 >= 0 && x1 <= static_cast<float>(map.width) && z1 <= static_cast<float>(map.height)) return found;
+  for (size_t i = 0; i < surroundKind_.size(); ++i) {  // (ours come after them)
+    const float x = surroundProps_[i].world.m[0][3], z = surroundProps_[i].world.m[2][3];
+    if (x >= x0 && z >= z0 && x <= x1 && z <= z1 && !surroundHidden_.count(static_cast<uint32_t>(i))) found.push_back({&surroundKinds_[surroundKind_[i]], x, z});
+  }
+  return found;
+}
+
+float World::LandHeight(float x, float z) const {
+  const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
+  const float out = std::max({-x, -z, x - w, z - h});
+  if (out > 0 && mapSurround && surround.Usable() && out < surround.Reach()) return surround.HeightAt(x, z);
+  return map.Height(Clamp(x, 0, w), Clamp(z, 0, h));
+}
+
+// Where one of ours stands: on the ground there, turned, leant with the slope by its tilt.
+Mat4 World::OverlayPropWorld(const OverlayProp& p, const Model& model) const {
+  const Vec3 slope = Normalize(Vec3{LandHeight(p.x - 1, p.z) - LandHeight(p.x + 1, p.z), 2, LandHeight(p.x, p.z - 1) - LandHeight(p.x, p.z + 1)});
+  const Vec3 up = Normalize(Vec3{0, 1, 0} * (1 - p.tilt) + slope * p.tilt);
+  const Vec3 side = Normalize(Cross(up, Vec3{std::sin(p.heading), 0, std::cos(p.heading)})), ahead = Cross(side, up);
+  const float s = p.size * model.scale;
+  const float y = LandHeight(p.x, p.z) - p.sink * (model.boundsMax.y - std::min(model.boundsMin.y, 0.0f)) * s;
+  return {{{side.x * s, up.x * s, ahead.x * s, p.x}, {side.y * s, up.y * s, ahead.y * s, y}, {side.z * s, up.z * s, ahead.z * s, p.z}, {0, 0, 0, 1}}};
+}
+
+void World::SurroundChanged(uint32_t slot) {
+  const int cell = surroundProps_[slot].cell;
+  if (cell >= 0) surroundCells_[static_cast<size_t>(cell)].changed[SurroundLot(slot)] = true;
+}
+
+void World::PlaceOverlayProps() {
+  overlayOutsideWaits_ = false;
+  HideMapProps();
+  if (overlayProps_.placed.empty() && overlayStanding_.empty()) return;
+  std::vector<std::string> blueprints;
+  for (const std::string& k : overlayProps_.kinds) blueprints.push_back(terrain.SeasonOf().Prop(k));
+  if (overlayStanding_.empty()) models.PrefetchBlueprints(blueprints);
+  std::vector<const Model*> kinds(blueprints.size(), nullptr);  // (looked up when the first of its kind stands)
+  auto kind = [&](uint32_t k) {
+    if (!kinds[k]) kinds[k] = models.Blueprint(blueprints[k]);
+    return kinds[k];
+  };
+  // (gone, or changed: taken away)
+  for (auto it = overlayStanding_.begin(); it != overlayStanding_.end();) {
+    const OverlayStanding& s = it->second;
+    const OverlayProp* p = overlayProps_.Find(it->first);
+    if (p && *p == s.prop && kind(p->kind) == s.model) {
+      ++it;
+      continue;
+    }
+    if (s.outside) {
+      SurroundChanged(s.slot);
+      std::erase(surroundCells_[static_cast<size_t>(surroundProps_[s.slot].cell)].props[SurroundLot(s.slot)], s.slot);
+      surroundProps_[s.slot] = {nullptr, Mat4::Identity()};
+    } else {
+      UnlistProp(&props_[s.slot], s.slot, false);
+      props_[s.slot] = {nullptr, Mat4::Identity()};
+    }
+    overlaySlots_[s.outside].push_back(s.slot);
+    it = overlayStanding_.erase(it);
+  }
+  for (const OverlayProp& p : overlayProps_.placed) {
+    if (overlayStanding_.count(p.number)) continue;
+    const bool outside = p.x < 0 || p.z < 0 || p.x > static_cast<float>(map.width) || p.z > static_cast<float>(map.height);
+    if (outside && !OutsideReady()) {
+      overlayOutsideWaits_ = true;
+      continue;
+    }
+    const Model* model = kind(p.kind);
+    if (!model->ok) continue;
+    std::vector<PlacedProp>& list = outside ? surroundProps_ : props_;
+    std::vector<uint32_t>& slots = overlaySlots_[outside];
+    if (slots.empty()) {
+      slots.push_back(static_cast<uint32_t>(list.size()));
+      list.emplace_back();
+    }
+    const uint32_t slot = slots.back();
+    slots.pop_back();
+    list[slot] = {model, OverlayPropWorld(p, *model)};
+    if (outside) ListSurroundProp(slot, &overlayCellOf_);
+    else ListProp(&props_[slot], slot, false);
+    overlayStanding_.emplace(p.number, OverlayStanding{p, model, outside, slot});
+  }
+  textures.DropFetched();
+}
+
+// The map's own that our overlay takes away: not listed in their squares (ListProp), whatever the simulation does with them.
+void World::HideMapProps() {
+  if (overlayProps_.gone.empty() && propsHidden_.empty() && surroundHidden_.empty()) return;
+  auto place = [](float x, float z) {
+    uint32_t bits[2];
+    std::memcpy(&bits[0], &x, 4);
+    std::memcpy(&bits[1], &z, 4);
+    return static_cast<uint64_t>(bits[0]) << 32 | bits[1];
+  };
+  if (propsByPlace_.empty())
+    for (size_t i = 0; i < map.props.size(); ++i) propsByPlace_.emplace(place(map.props[i].position.x, map.props[i].position.z), static_cast<uint32_t>(i));
+  std::unordered_set<uint32_t> hidden, outside;
+  std::unordered_set<uint64_t> places;
+  for (const OverlayProps::Gone& g : overlayProps_.gone) {
+    const auto [from, to] = propsByPlace_.equal_range(place(g.x, g.z));
+    for (auto it = from; it != to; ++it)
+      if (moho::Vfs::Normalize(map.props[it->second].blueprint) == overlayProps_.kinds[g.kind]) hidden.insert(it->second);
+    if (from == to) places.insert(place(g.x, g.z));
+  }
+  if (!places.empty() && !OutsideReady()) overlayOutsideWaits_ = true;
+  if (!places.empty())  // (the land outside: by their places alone)
+    for (size_t i = 0; i < surroundKind_.size(); ++i)
+      if (places.count(place(surroundProps_[i].world.m[0][3], surroundProps_[i].world.m[2][3]))) outside.insert(static_cast<uint32_t>(i));
+  for (const uint32_t i : hidden)
+    if (!propsHidden_.count(i) && i < props_.size()) UnlistProp(&props_[i], i, false);
+  propsHidden_.swap(hidden);
+  for (const uint32_t i : hidden)
+    if (!propsHidden_.count(i) && i < props_.size()) ListProp(&props_[i], i, false);
+  surroundHidden_.swap(outside);
+  for (const auto* set : {&surroundHidden_, &outside})
+    for (const uint32_t i : *set)
+      if (surroundHidden_.count(i) != outside.count(i)) SurroundChanged(i);
+}
+
+uint32_t World::OverlayPropAt(const Ray& ray, float far) const {
+  uint32_t best = 0;
+  for (const auto& [number, s] : overlayStanding_) {
+    const Mat4& world = (s.outside ? surroundProps_ : props_)[s.slot].world;
+    Vec3 centre;
+    float radius;
+    Sphere(s.model, world, &centre, &radius);
+    const Vec3 to = centre - ray.origin;
+    const float along = Dot(to, ray.direction);
+    if (along < -radius || along > far + radius || Dot(to, to) - along * along > radius * radius) continue;
+    // (its box, in the model's own space)
+    const Mat4 back = Inverse(world);
+    auto into = [&back](Vec3 v, float w) {
+      return Vec3{back.m[0][0] * v.x + back.m[0][1] * v.y + back.m[0][2] * v.z + back.m[0][3] * w, back.m[1][0] * v.x + back.m[1][1] * v.y + back.m[1][2] * v.z + back.m[1][3] * w,
+                  back.m[2][0] * v.x + back.m[2][1] * v.y + back.m[2][2] * v.z + back.m[2][3] * w};
+    };
+    const Vec3 o = into(ray.origin, 1), d = into(ray.direction, 0);
+    float in = 0, out = far + 2 * radius;
+    for (const float* axis : {&o.x, &o.y, &o.z}) {
+      const ptrdiff_t k = axis - &o.x;
+      const float step = std::abs((&d.x)[k]) < 1e-9f ? 1e-9f : (&d.x)[k];
+      const float a = ((&s.model->boundsMin.x)[k] - *axis) / step, b = ((&s.model->boundsMax.x)[k] - *axis) / step;
+      in = std::max(in, std::min(a, b));
+      out = std::min(out, std::max(a, b));
+    }
+    if (in > out || in >= far + 0.5f) continue;
+    far = in;
+    best = number;
+  }
+  return best;
+}
+
+bool World::OverlayPropBox(uint32_t number, Vec3 corners[8]) const {
+  const auto it = overlayStanding_.find(number);
+  if (it == overlayStanding_.end()) return false;
+  const OverlayStanding& s = it->second;
+  const Mat4& m = (s.outside ? surroundProps_ : props_)[s.slot].world;
+  for (int i = 0; i < 8; ++i) {
+    const Vec3 p{i & 1 ? s.model->boundsMax.x : s.model->boundsMin.x, i & 2 ? s.model->boundsMax.y : s.model->boundsMin.y, i & 4 ? s.model->boundsMax.z : s.model->boundsMin.z};
+    corners[i] = {m.m[0][0] * p.x + m.m[0][1] * p.y + m.m[0][2] * p.z + m.m[0][3], m.m[1][0] * p.x + m.m[1][1] * p.y + m.m[1][2] * p.z + m.m[1][3],
+                  m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
+  }
+  return true;
 }
 
 void World::AddCombat(FrameCombat&& combat) {
@@ -3138,6 +3347,13 @@ void World::OpenOverlay(const std::string& mapPath) {
   levelled_.clear();
   painted_ = PaintedMasks();  // [paint]
   paintSet_ = {};
+  overlayProps_ = OverlayProps();  // [props]
+  overlayStanding_.clear();
+  for (auto& slots : overlaySlots_) slots.clear();
+  propsHidden_.clear();
+  surroundHidden_.clear();
+  propsByPlace_.clear();
+  overlayCellOf_.clear();
   if (!mapOverlay || mapPath.empty()) return;
   const std::string beside = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/";
   std::string why;
@@ -3146,7 +3362,13 @@ void World::OpenOverlay(const std::string& mapPath) {
     std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   };
-  const std::string materials = read("materials.json"), heights = read("heights.bin"), painted = read("paint.bin");
+  const std::string materials = read("materials.json"), heights = read("heights.bin"), painted = read("paint.bin"), props = read("props.bin");
+  if (!props.empty()) {  // [props] (placed with the map's own)
+    if (overlayProps_.Read(props, map.width, map.height, &why))
+      printf("render: the map's overlay: %zu props of its own, %zu of the map's not drawn\n", overlayProps_.placed.size(), overlayProps_.gone.size());
+    else
+      fprintf(stderr, "render: the map's overlay: props.bin: %s (not used)\n", why.c_str());
+  }
   if (!painted.empty()) {  // [paint] (its masks in the place of the map's own)
     GroundPaint paint;
     paint.Begin(map.width, map.height);

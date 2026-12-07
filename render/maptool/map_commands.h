@@ -17,6 +17,7 @@
 #include "../world_picture.h"
 #include "core/vfs.h"
 #include "map_paint.h"
+#include "map_props.h"
 #include "map_sculpt.h"
 
 namespace maptool {
@@ -68,9 +69,18 @@ class MapCommands {
     int weather = 1;                // of WorldPicture::WeatherKinds
     bool afterRain = false;
   };
+  // [props] What can be placed on the map shown (what prop_list lists); all that we placed; the number of the one of ours under a pixel of a
+  // picture of the window's camera (0: none); its box's corners (bit 0 of a corner's number: its far x, bit 1: y, bit 2: z); and where the land
+  // is under that pixel, outside the map too.
+  const std::vector<PropKind>& PropsThere();
+  const render::OverlayProps& Props() const { return *ground_.props; }
+  uint32_t PropAt(float px, float py, float width, float height) const;
+  bool PropBox(uint32_t number, render::Vec3 corners[8]) const;
+  bool LandAt(float px, float py, float width, float height, render::Vec3* at) const;
   Light LightNow() const { return {ownLight_, hour_, strength_, weather_, afterRain_}; }
 
  private:
+  struct Change;
   struct Job {
     std::string name;
     render::JsonValue values;
@@ -107,12 +117,17 @@ class MapCommands {
   bool ShowPatch(const Sculpture::Patch& patch);
   void ShowPaint(const render::PaintRect& samples);
   // A stroke's path: its points, or the ground under its pixels.
-  bool PathFrom(const render::JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why) const;
+  // `beyond`: the land outside the map counts too.
+  bool PathFrom(const render::JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why, bool beyond = false) const;
   // False: `again` is asked for, and the last change was no such stroke of the one who asks now.
   bool MayReplace(const render::JsonValue& v, std::string* why) const;
   std::string Protection() const;
-  // The ground under a pixel of a picture: where the line of sight meets it.
-  bool Under(const Shot& shot, float px, float py, render::Vec3* at) const;
+  // Where a line of sight meets the ground (`far`: how far along it); false: nowhere, or (not `beyond`) outside the map.
+  bool Under(const render::Ray& ray, bool beyond, render::Vec3* at, float* far = nullptr) const;
+  bool DoProps(const std::string& name, const render::JsonValue& v);  // (true: it was one of the prop commands, and is done)
+  void ChangeProps(Change change);
+  void ShowProps();
+  std::string Prop(const render::OverlayProp& p) const;
   void ApplyLooks();
 
   render::WorldPicture* picture_;
@@ -133,25 +148,30 @@ class MapCommands {
     bool unsaved = false;
     std::shared_ptr<Sculpture> sculpture;  // its heights' changes
     std::shared_ptr<render::GroundPaint> paint;  // what is painted over its layers
+    std::shared_ptr<render::OverlayProps> props;  // what we placed on it
   };
-  // What undo takes back: a stroke (of heights or of paint), the layers' values, or the planet's.
+  // What undo takes back: a stroke (of heights, paint or props), the layers' values, or the planet's.
   struct Change {
     std::string command;
     render::LayerLooks before, after;
     Sculpture::Patch patch;
     render::PlanetLight planetBefore, planetAfter;
     PaintPatch paint;
-    size_t Bytes() const { return patch.Bytes() + paint.Bytes(); }
+    PropPatch props = {};
+    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes(); }
   };
   void Remember(Change change);
   std::deque<Change> undo_, redo_;
   // The last stroke, while nothing else was changed since: what `again` takes back.
   struct LastStroke {
     bool there = false, changed = false;  // changed: undo_'s last is it (a stroke that did nothing is not in undo_)
-    std::string by, command;              // sculpt, paint
+    std::string by, command;              // sculpt, paint, prop_scatter, prop_erase
     float height = 0;                     // what flatten went to
   } stroke_;
   Last last_;
+  std::vector<PropKind> propKinds_;                   // of the map propsOf_
+  std::string propsOf_;
+  bool propsOurs_ = false;                            // the map shown has our props
   bool paintOurs_ = false;                            // the map shown has our paint
   bool heightsOurs_ = false, showProtected_ = false;  // the map shown has our heights; the protected ground is red
   Ground ground_, before_;          // as it is or is being opened; as it was, for when that fails

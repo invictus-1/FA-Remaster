@@ -42,6 +42,11 @@ strokes, paint and layer changes alike. `protect_set` says which ground no heigh
 Painting the ground: `paint` lays one of the map's layers along a path: `radius`, `hardness`, `share`, a torn edge (`ragged`), only on steep ground
 (`steep_only`), or the map's own paint again (`restore`). The grass follows. Kept in `<work>/overlays/<map>/paint.bin`, with nothing of the map's own masks.
 
+Placing props: `prop_list` names what there is (the game's, ours, the map's own), `prop_scatter` sets many along a path on the map or the land outside it,
+`prop_place` one. `prop_at`, `prop_change` and `prop_remove` are for a single one, `prop_erase` for all under a stroke (`which` all: the map's own too, which are
+then not drawn). Units walk through placed props and nobody reclaims them, so trees and rocks stay off walked ground unless `keep` says otherwise. Kept in
+`<work>/overlays/<map>/props.bin`.
+
 A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.
 Its water colour (`water`) and what a game's changing weather draws from (`climate`: temperate, cold, dry) go with it.
 `view_shot` with `seconds` takes its picture at that moment of the water and weather: pictures 0.04 apart make a film.

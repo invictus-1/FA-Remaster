@@ -136,10 +136,14 @@ bool Sculpture::Open(const moho::Vfs& vfs, const std::string& scmap, const std::
           for (int k = std::max(0, x - 3); k <= std::min(map.width(), x + 3); ++k) places_[Index(k, j)] = 1;
       }
   water_ = places_;
+  level_.assign(base_.size(), 0);
   if (const auto save = vfs.ReadFile(scmap.substr(0, scmap.rfind('.')) + "_save.lua"))
     for (const moho::MapPlace& p : moho::MapPlaces(*save)) {
       moho::ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 2.0f, &walked_);
-      if (p.unit || p.type == "Mass" || p.type == "Hydrocarbon") moho::ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 4.0f, &places_);
+      if (p.unit || p.type == "Mass" || p.type == "Hydrocarbon") {
+        moho::ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 4.0f, &places_);
+        moho::ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 4.0f, &level_);
+      }
     }
   for (const moho::TerrainMap::MapProp& p : map.props) moho::ProtectAround(map, p.position.x, p.position.z, 1, &walked_);
   Protect(keep);
@@ -168,6 +172,12 @@ void Sculpture::Protect(const std::string& keep) {
         from(x, z, s, s, 1.4142f);
         from(x, z, -s, s, 1.4142f);
       }
+}
+
+bool Sculpture::Keeps(const std::string& keep, float x, float z) const {
+  if (x < 0 || z < 0 || x > static_cast<float>(overlay.width()) || z > static_cast<float>(overlay.height())) return false;
+  const size_t at = Index(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(z)));
+  return keep == "walked" ? walked_[at] != 0 : keep == "places" && level_[at] != 0;
 }
 
 float Sculpture::KeptShare() const {
