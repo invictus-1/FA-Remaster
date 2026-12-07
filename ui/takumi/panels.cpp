@@ -56,8 +56,9 @@ constexpr unsigned char kSemibold[] = {
 };
 #pragma clang diagnostic pop
 
-enum Page { kPageMap, kPageUnit };
+enum Page { kPageMap, kPageUnit, kPageEffects };
 enum UnitTool { kUnitChoose, kUnitMaterials, kUnitLights, kUnitDeath, kUnitTools };
+enum EffectTool { kEffectUnit, kEffectWeapons, kEffectAlone, kEffectTools };
 enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kToolUnits, kTools };
 
 struct Shape {  // a way to use the height brush
@@ -199,6 +200,7 @@ struct Panels::Impl {
 
   // the Unit page
   UnitTool unitTool = kUnitChoose;
+  EffectTool effectTool = kEffectUnit;
   char unitSearch[64] = "";
   int unitFaction = 0;
   std::string unitAsked;  // the last one asked for
@@ -539,7 +541,7 @@ struct Panels::Impl {
     }
     EndPanel();
 
-    const char* pages[] = {"Map", "Unit", "Foliage", "Rocks", "Particles", "Textures"};
+    const char* pages[] = {"Map", "Unit", "Effects", "Foliage", "Rocks", "Textures"};
     float width = 12 + 2 * 5;
     for (const char* p : pages) width += TextSize(p, kText).x / look.scale + 32;
     if (w > S(2 * (kEdge + 330) + width)) {
@@ -547,7 +549,7 @@ struct Panels::Impl {
       for (int i = 0; i < IM_ARRAYSIZE(pages); ++i) {
         if (i) ImGui::SameLine(0, S(2));
         const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
-        const bool built = i <= kPageUnit, on = i == page;
+        const bool built = i <= kPageEffects, on = i == page;
         if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) Turn(static_cast<Page>(i));
         if (built && ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (!built) Tip("Not built yet");
@@ -650,19 +652,52 @@ struct Panels::Impl {
   }
 
   void Turn(Page to) {
+    const Page from = page;
     page = to;
     side = true;
     settings = tries = false;
     stroke = false;
     LetGo();
-    if (to == kPageUnit) {
-      unitTool = kUnitChoose;
-      if (!unitAsked.empty()) ShowUnit(unitAsked);
-    } else {
-      if (!commands->UnitShown().empty()) Run("lights_show", "{\"show\":false}"), Run("unit_show", "{}");
+    if (from == kPageUnit) {
+      if (!commands->UnitShown().empty()) Run("lights_show", "{\"show\":false}");
       lightsOf.clear();
       Night(false);
     }
+    if (to == kPageMap) {
+      if (!commands->UnitShown().empty()) Run("unit_show", "{}");
+      return;
+    }
+    unitTool = kUnitChoose;
+    effectTool = unitAsked.empty() ? kEffectUnit : kEffectWeapons;
+    if (!unitAsked.empty() && commands->UnitShown() != unitAsked) ShowUnit(unitAsked);
+    else NearAgain();
+  }
+  void EffectRail() {
+    BeginPanel("##effecttools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
+    const struct {
+      const char* name;
+      const char* icon;
+      const char* tip;
+    } tools[kEffectTools] = {{"Unit", icon::kUnits, "Choose the unit"}, {"Weapons", icon::kWeapons, "What the unit fires, and its death"}, {"Single", icon::kDeath, "Any effect or shot by itself"}};
+    for (int i = 0; i < kEffectTools; ++i) {
+      if (i) Gap(2);
+      const bool on = effectTool == i && side && !settings && !tries;
+      if (ToolButton(tools[i].name, tools[i].icon, on, true)) {
+        side = !on;
+        if (i == kEffectAlone && effectTool != i && !commands->UnitShown().empty()) {  // (the unit out of the way, the view as it is)
+          const auto view = commands->camera;
+          Run("unit_show", "{}", [this, view](const JsonValue&) { commands->camera = view; });
+        } else if (i != kEffectAlone && commands->UnitShown().empty() && !unitAsked.empty()) {
+          ShowUnit(unitAsked);
+        } else if (i == kEffectUnit) {
+          NearAgain();
+        }
+        effectTool = static_cast<EffectTool>(i);
+        settings = tries = false;
+      }
+      Tip(tools[i].tip);
+    }
+    EndPanel();
   }
   void UnitRail() {
     BeginPanel("##unittools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
@@ -685,6 +720,7 @@ struct Panels::Impl {
   }
   void Rail() {
     if (page == kPageUnit) return UnitRail();
+    if (page == kPageEffects) return EffectRail();
     BeginPanel("##tools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
     const struct {
       const char* name;
@@ -1033,6 +1069,7 @@ struct Panels::Impl {
   // --- the Unit page ---
 
   void ShowUnit(const std::string& id) {
+    if (id != commands->UnitShown()) armSeen = false;
     unitAsked = id;
     unitTurned = false;
     Run("unit_show", "{\"unit\":" + maptool::Quoted(id) + ",\"heading\":" + Number(unitTurn) + (unitBeside ? ",\"beside\":true}" : "}"), [this](const JsonValue& v) {
@@ -1060,6 +1097,16 @@ struct Panels::Impl {
     return text;
   }
 
+  // Each word of `wanted` somewhere in it.
+  static bool Fits(const std::string& all, const std::string& wanted) {
+    for (size_t at = 0; at < wanted.size();) {
+      const size_t end = std::min(wanted.find(' ', at), wanted.size());
+      if (all.find(wanted.substr(at, end - at)) == std::string::npos) return false;
+      at = end + 1;
+    }
+    return true;
+  }
+
   void UnitPanel() {
     Title("Unit", "Choose a unit or structure to see it by itself. The right button turns the view.");
     Gap(14);
@@ -1074,15 +1121,8 @@ struct Panels::Impl {
     int n = 0, more = 0;
     for (const maptool::UnitKind& u : commands->UnitsThere()) {
       if (unitFaction && u.faction != names[unitFaction]) continue;
-      // (each word somewhere in it)
       const std::string all = Lower(u.id + " " + u.name + " " + u.what + " " + u.kind + " " + u.faction + (u.tech ? " t" + std::to_string(u.tech) : "") + (u.ours ? " ours" : ""));
-      bool fits = true;
-      for (size_t at = 0; at < wanted.size() && fits;) {
-        const size_t end = std::min(wanted.find(' ', at), wanted.size());
-        fits = all.find(wanted.substr(at, end - at)) != std::string::npos;
-        at = end + 1;
-      }
-      if (!fits || (n >= 150 && ++more)) continue;
+      if (!Fits(all, wanted) || (n >= 150 && ++more)) continue;
       ++n;
       if (Row(u.id.c_str(), UnitName(u), u.id, u.id == shown)) ShowUnit(u.id);
       Tip(UnitName(u) + (u.ours ? " (remastered)" : u.mod ? " (from a mod)" : ""));
@@ -1098,7 +1138,7 @@ struct Panels::Impl {
     if (unitTurned && !commands->Busy()) ShowUnit(shown);
     Gap(6);
     if (unitOurs) {
-      if (SwitchCard("Beside the original", "Ours on the left, the game's own on the right.", &unitBeside)) ShowUnit(shown);
+      if (SwitchCard("Beside the original", "Ours left, the game's own right.", &unitBeside)) ShowUnit(shown);
     } else {
       Hint("Not remastered yet: this is the original.");
     }
@@ -1438,7 +1478,7 @@ struct Panels::Impl {
     }
   }
 
-  // --- what plays: a unit's death (the effects will use the same time bar and parts) ---
+  // --- what plays: a unit's death, its weapons, an effect by itself ---
 
   bool playMine = false;  // begun here, not over the channel
   float playTo = -1;  // the moment asked for and not shown yet
@@ -1446,19 +1486,24 @@ struct Panels::Impl {
   render::Particles::Try tried;
   bool blownApart = false;
   float deathSeconds = 12;
+  bool loops[2] = {false, true};  // again and again: a death, the rest
+  std::string Loops(int which) const { return std::string(",\"loop\":") + (loops[which] ? "true" : "false"); }
 
   void PlaySet(const std::string& values) { Run("play_set", "{" + values + "}"); }
   // Back, play or hold, on, again and again; the moment; the speed.
   void TimeBar() {
     const maptool::Player& play = commands->Play();
-    const bool ready = !commands->Busy();
+    const bool ready = !commands->Busy() && !play.Seeking();
     if (IconButton("##back", icon::kStepBack, "One picture back", play.On()) && ready) PlaySet("\"step\":-0.0333");
     ImGui::SameLine(0, S(8));
     if (IconButton("##play", play.paused ? icon::kPlay : icon::kPause, play.paused ? "Play" : "Hold", play.On()) && ready) PlaySet(play.paused ? "\"paused\":false" : "\"paused\":true");
     ImGui::SameLine(0, S(8));
     if (IconButton("##on", icon::kStepOn, "One picture on", play.On()) && ready) PlaySet("\"step\":0.0333");
     ImGui::SameLine(0, S(8));
-    if (IconButton("##loop", icon::kLoop, play.loop ? "It starts again at its end" : "Start again at its end", play.On(), play.loop) && ready) PlaySet(play.loop ? "\"loop\":false" : "\"loop\":true");
+    if (IconButton("##loop", icon::kLoop, play.loop ? "It starts again at its end" : "Start again at its end", play.On(), play.loop) && ready) {
+      loops[play.What().kind != maptool::Player::Wanted::Death] = !play.loop;
+      PlaySet(play.loop ? "\"loop\":false" : "\"loop\":true");
+    }
     Gap(10);
     float time = playTo >= 0 ? playTo : static_cast<float>(play.Time());
     if (Slider("Moment", &time, 0, play.Seconds(), {.unit = "s", .digits = 2, .plain = 0}).changed) playTo = time;
@@ -1475,13 +1520,17 @@ struct Panels::Impl {
   static std::string PartName(std::string s) {
     s = s.substr(s.rfind('/') + 1);
     std::replace(s.begin(), s.end(), '_', ' ');
+    // (ConcussionRing01: Concussion Ring 01)
+    auto is = [&s](size_t i, int (*kind)(int)) { return kind(static_cast<unsigned char>(s[i])) != 0; };
+    for (size_t i = s.size(); i-- > 1;)
+      if ((is(i, std::isupper) && is(i - 1, std::islower)) || (is(i, std::isdigit) && is(i - 1, std::isalpha))) s.insert(i, 1, ' ');
     if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
     return s;
   }
   // What it is made of, each to be switched off and changed.
   void PlayParts() {
     const maptool::Player& play = commands->Play();
-    const maptool::EffectTries tries = commands->TriesOf(play.Unit());
+    const maptool::EffectTries tries = commands->TriesOf(play.Key());
     Heading("Made of");
     ImGui::BeginChild("##parts", ImVec2(0, S(230)));
     auto row = [&](const std::string& name, const std::string& kind, const std::string& tip) {
@@ -1491,14 +1540,16 @@ struct Panels::Impl {
       Tip(tip);
     };
     bool there = false, emitter = false;
+    std::string kind;
     for (const auto& [name, what] : maptool::Player::Pieces()) {
+      if (!play.Has(name)) continue;
       row(name, "", what.substr(0, what.rfind(" (")));
       there = there || name == playPart;
     }
     for (const maptool::Player::Part& p : play.Parts()) {
       if (p.kind == "piece") continue;
       row(p.name, p.covered ? "in the fireball" : p.kind, p.name + (p.ours ? ", ours" : ", the game's") + ", first at " + Tenths(p.first) + " s");
-      if (p.name == playPart) there = emitter = true;
+      if (p.name == playPart) there = emitter = true, kind = p.kind;
     }
     ImGui::EndChild();
     if (there) {
@@ -1517,10 +1568,14 @@ struct Panels::Impl {
         const Slid slid = Slider(label, v, low, high, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
         Send("play_part", part + ",\"" + value + "\":" + Number(*v), slid);
       };
-      if (emitter || playPart == "fireball" || playPart == "scorch") slider("Size", "size", &tried.size, 0.05f, 5);
+      if (emitter || playPart == "fireball" || playPart == "scorch" || playPart == "shot") slider(kind == "beam" || kind == "trail" ? "Width" : "Size", "size", &tried.size, 0.05f, 5);
       if (emitter) {
-        slider("How long", "time", &tried.time, 0.1f, 5);
+        if (kind != "beam") slider("How long", "time", &tried.time, 0.1f, 5);
         slider("Strength", "strength", &tried.strength, 0, 5);
+        if (kind != "beam" && kind != "trail") {
+          slider("How many", "count", &tried.count, 0, 5);
+          slider("Thrown", "throw", &tried.speed, 0, 5);
+        }
         const float first[3] = {1, 0.6f, 0.25f};
         const Slid colour = Colour("Colour", &tried.color.x, first);
         const float linear[3] = {Linear(tried.color.x), Linear(tried.color.y), Linear(tried.color.z)};
@@ -1541,10 +1596,10 @@ struct Panels::Impl {
   }
   void PlayDeath(const std::string& unit) {
     playTo = -1, playMine = true;
-    Run("death_play", "{\"unit\":" + maptool::Quoted(unit) + ",\"beside\":" + (unitBeside && unitOurs ? "true" : "false") + ",\"overkill\":" + (blownApart ? "2" : "0.2") + ",\"seconds\":" + Number(deathSeconds) + "}");
+    Run("death_play", "{\"unit\":" + maptool::Quoted(unit) + ",\"beside\":" + (unitBeside && unitOurs ? "true" : "false") + ",\"overkill\":" + (blownApart ? "2" : "0.2") + ",\"seconds\":" + Number(deathSeconds) + Loops(0) + "}");
   }
   void DeathPanel() {
-    Title("Death", "Watch this unit die where it stands, and try changes to it.");
+    Title("Death", "Watch this unit die, and try changes to it.");
     const std::string& shown = commands->UnitShown();
     Gap(14);
     if (shown.empty()) {
@@ -1561,7 +1616,7 @@ struct Panels::Impl {
     if (SwitchCard("Blown apart", "Hit so hard that no wreck stays.", &blownApart) && on) PlayDeath(shown);
     if (unitOurs) {
       Gap(8);
-      if (SwitchCard("Beside the original", "Ours on the left, the game's own on the right.", &unitBeside)) {
+      if (SwitchCard("Beside the original", "Ours left, the game's own right.", &unitBeside)) {
         ShowUnit(shown);
         if (on) PlayDeath(shown);
       }
@@ -1573,6 +1628,256 @@ struct Panels::Impl {
     Gap(6);
     TimeBar();
     PlayParts();
+  }
+
+  // --- the Effects page ---
+
+  std::string armsOf, arm;  // the unit the weapons are of; the one played last ("all": every one that shoots at the ground)
+  std::vector<maptool::MapCommands::WeaponKind> arms;
+  bool armSeen = false;  // the view is on it
+  int armTarget = 0, effectsHow = 0;  // effectsHow: Parts, Settings
+  float armFar = -1, armTurn = 999, armSeconds = -1;  // (not chosen: what suits it)
+  char effectSearch[64] = "";
+  int effectKind = 0, effectHit = 0, effectFaction = 0;
+  std::string effectName, effectSort;
+  bool effectBeside = false;
+  float effectFar = 12, effectHigh = 0, effectSeconds = -1;
+
+  struct Target {
+    const char* name;
+    const char* unit;
+  };
+  // What a weapon can be given to fire at; the first is what it takes by itself.
+  static std::vector<Target> TargetsOf(const std::string& at) {
+    auto can = [&at](const char* what) { return at.find(what) != std::string::npos; };
+    if (can("land")) return {{"Ground", ""}, {"Tank", "url0202"}, {"Building", "urb1101"}, {"Giant", "url0402"}};
+    if (can("underwater")) return {{"Submarine", ""}, {"Ship", "urs0201"}};
+    if (can("water")) return {{"Water", ""}, {"Ship", "urs0201"}};
+    if (can("air")) return {{"Fighter", ""}, {"Gunship", "ura0203"}, {"Giant", "ura0401"}};
+    return {};
+  }
+  float Hidden() const { return std::min(S(kSideWidth + kEdge) / std::max(Window().x, 1.0f), 0.6f); }  // of the window's width, by the side panel
+  // From the middle of what the panel leaves free to the view's own middle.
+  render::Vec3 Aside() const {
+    const render::Camera& c = commands->camera;
+    const float half = c.distance * std::tan(c.fovY * 0.5f) * Window().x / std::max(Window().y, 1.0f);
+    return render::Vec3{std::cos(c.heading), 0, -std::sin(c.heading)} * (half * Hidden());
+  }
+  // The view moved and drawn back, so that the side panel hides nothing of what it was set on.
+  void MakeRoom() {
+    commands->camera.distance /= 1 - Hidden();
+    commands->camera.target = commands->camera.target + Aside();
+  }
+  // The view on the unit by itself again, after a weapon's.
+  void NearAgain() {
+    if (!armSeen || commands->UnitShown().empty()) return;
+    armSeen = false;
+    const std::string unit = commands->UnitShown();
+    Run("unit_show", "{}");
+    ShowUnit(unit);
+  }
+  void Fire(const char* see = nullptr) {
+    if (!see) see = armSeen ? "stay" : "all";
+    armSeen = true;
+    playTo = -1, playMine = true;
+    std::string at = "land";
+    for (const auto& a : arms)
+      if (a.label == arm) at = a.at;
+    const std::vector<Target> targets = TargetsOf(at);
+    std::string v = "{\"unit\":" + maptool::Quoted(armsOf) + ",\"weapon\":" + maptool::Quoted(arm) + ",\"beside\":" + (unitBeside && unitOurs ? "true" : "false") + Loops(1);
+    if (armTarget > 0 && armTarget < static_cast<int>(targets.size())) v += ",\"target\":" + maptool::Quoted(targets[static_cast<size_t>(armTarget)].unit);
+    if (armFar >= 0) v += ",\"distance\":" + Number(armFar);
+    if (armTurn < 900) v += ",\"turn\":" + Number(armTurn);
+    if (armSeconds >= 0) v += ",\"seconds\":" + Number(armSeconds);
+    const bool moved = std::strcmp(see, "stay") != 0;
+    Run("weapon_play", v + ",\"look\":\"" + see + "\"}", [this, moved](const JsonValue&) {
+      if (moved) MakeRoom();
+    });
+  }
+  void PlayAlone() {
+    playTo = -1, playMine = true;
+    const char* hits[] = {"land", "unit", "water", "shield", "air"};
+    const char* factions[] = {"", "uef", "cybran", "aeon", "seraphim"};
+    const bool shot = effectSort == "shot", big = effectSort == "entity";
+    if (const float most = big ? 300.0f : 35.0f; commands->camera.distance > most) commands->camera.distance = big ? 150.0f : 18.0f, commands->camera.pitch = 0.55f;
+    const render::Vec3 at = commands->camera.target - Aside();
+    std::string v = "{\"effect\":" + maptool::Quoted(effectName) + ",\"kind\":" + maptool::Quoted(effectSort) + ",\"beside\":" + (effectBeside ? "true" : "false") + Loops(1);
+    if (shot) v += ",\"distance\":" + Number(effectFar) + ",\"hit\":\"" + hits[effectHit] + "\"";
+    v += ",\"x\":" + Number(at.x) + ",\"z\":" + Number(at.z);
+    if (effectHigh > 0) v += ",\"height\":" + Number(effectHigh);
+    if (effectFaction) v += std::string(",\"faction\":\"") + factions[effectFaction] + "\"";
+    if (big && effectBeside) v += ",\"apart\":60";
+    if (effectSeconds >= 0) v += ",\"seconds\":" + Number(effectSeconds);
+    Run("effect_play", v + "}");
+  }
+  // Again, or no more.
+  bool AgainOrStop(const char* stop) {
+    const bool again = Button("From the start", {.icon = icon::kPlay, .width = (Room() - S(8)) / 2 / look.scale}) && !commands->Busy();
+    ImGui::SameLine(0, S(8));
+    if (Button(stop, {.width = -1})) Run("play_stop", "{}"), NearAgain();
+    return again;
+  }
+  bool PartsOrSettings() {
+    const char* words[] = {"Parts", "Settings"};
+    Gap(12);
+    Choice("##how", words, 2, &effectsHow);
+    Gap(4);
+    return effectsHow == 0;
+  }
+
+  void WeaponsPanel() {
+    Title("Weapons", "Let this unit fire, and try changes to it.");
+    const std::string shown = commands->UnitShown();
+    Gap(14);
+    if (shown.empty()) {
+      if (Button("Choose a unit", {.width = -1})) effectTool = kEffectUnit;
+      return;
+    }
+    if (armsOf != shown) armsOf = shown, arms = commands->WeaponsOf(shown), arm.clear();
+    using Wanted = maptool::Player::Wanted;
+    const maptool::Player& play = commands->Play();
+    const bool on = play.On() && play.Unit() == shown && play.What().kind != Wanted::Effect, dies = on && play.What().kind == Wanted::Death;
+    auto choose = [&](const std::string& label) {
+      arm = label;
+      armSeen = false;
+      armTarget = 0, armFar = -1, armTurn = 999, armSeconds = -1;
+      Fire();
+    };
+    int rows = 1, ground = 0;
+    for (const auto& a : arms) rows += a.plays, ground += a.plays && !a.order && a.at.find("land") != std::string::npos;
+    if (ground > 1) ++rows;
+    ImGui::BeginChild("##arms", ImVec2(0, S(34.0f * static_cast<float>(std::min(rows, 6)))));
+    if (ground > 1 && Row("all", "Everything at the ground", "", on && !dies && arm == "all")) choose("all");
+    if (Row("##death", "Its death", "", dies)) NearAgain(), PlayDeath(shown);
+    const maptool::MapCommands::WeaponKind* held = nullptr;
+    for (const auto& a : arms) {
+      if (!a.plays) continue;
+      const bool now = on && !dies && arm == a.label;
+      if (now) held = &a;
+      const auto same = std::count_if(arms.begin(), arms.end(), [&a](const auto& b) { return b.plays && b.name == a.name; });
+      if (Row(a.label.c_str(), a.name.empty() ? PartName(a.label) : a.name, same > 1 && !a.name.empty() ? PartName(a.label) : a.order ? "by order" : a.shoots == "beam" ? "beam" : TargetsOf(a.at).empty() ? "" : a.at.substr(0, a.at.find(',')), now)) choose(a.label);
+      Tip(a.label + (a.shoots.empty() || a.shoots == "beam" ? "" : ", shoots " + a.shoots) + ", reaches " + Tenths(a.reach));
+    }
+    ImGui::EndChild();
+    if (!on) {
+      if (rows == 1) Hint("It has no weapon that can fire here.");
+      return;
+    }
+    Gap(10);
+    if (AgainOrStop(dies ? "Alive again" : "Stop")) {
+      if (dies) PlayDeath(shown);
+      else Fire();
+    }
+    Gap(6);
+    TimeBar();
+    if (PartsOrSettings()) return PlayParts();
+    Gap(6);
+    if (unitOurs) {
+      if (SwitchCard("Beside the original", "Ours left, the game's own right.", &unitBeside)) {
+        ShowUnit(shown);
+        if (dies) PlayDeath(shown);
+        else Fire("all");
+      }
+      Gap(8);
+    }
+    if (dies) {
+      if (SwitchCard("Blown apart", "Hit so hard that no wreck stays.", &blownApart)) PlayDeath(shown);
+      Gap(10);
+      if (Slider("Length", &deathSeconds, 3, 90, {.unit = "s", .bySquare = true, .plain = 12}).done) PlayDeath(shown);
+      return;
+    }
+    Heading("See");
+    const float third = (Room() - S(16)) / 3 / look.scale;
+    if (Button("All", {.width = third})) Fire("all");
+    ImGui::SameLine(0, S(8));
+    if (Button("The unit", {.width = third})) Fire("unit");
+    ImGui::SameLine(0, S(8));
+    if (Button("The hit", {.width = -1})) Fire("hit");
+    const std::vector<Target> targets = TargetsOf(held ? held->at : "land");
+    if (targets.size() > 1) {
+      Heading("Fires at");
+      std::vector<const char*> words;
+      for (const Target& t : targets) words.push_back(t.name);
+      if (Choice("##target", words.data(), static_cast<int>(words.size()), &armTarget)) Fire();
+    }
+    Gap(12);
+    const render::Vec3 to = play.What().to;
+    float far_ = armFar >= 0 ? armFar : std::hypot(to.x, to.z), turn = armTurn < 900 ? armTurn : held ? held->turn : 0, seconds = armSeconds >= 0 ? armSeconds : play.Seconds();
+    float reach = 1e9f, nearest = 1;
+    for (const auto& a : arms)
+      if (a.plays && (held ? &a == held : !a.order && a.at.find("land") != std::string::npos)) reach = std::min(reach, a.reach), nearest = std::max(nearest, a.nearest);
+    const Slid far2 = Slider("How far", &far_, nearest, std::clamp(reach, nearest + 1, 500.0f), {.unit = "m", .digits = 1, .bySquare = true, .plain = far_});
+    if (far2.changed) armFar = far_;
+    const Slid turned = Slider("To its right", &turn, -180, 180, {.unit = "degrees", .plain = held ? held->turn : 0});
+    if (turned.changed) armTurn = turn;
+    const Slid length = Slider("Length", &seconds, 3, 90, {.unit = "s", .bySquare = true, .plain = 10});
+    if (length.changed) armSeconds = seconds;
+    if (far2.done || turned.done || length.done) Fire();
+  }
+
+  void AlonePanel() {
+    Title("Single effect", "It plays where you look. Choose one from the list.");
+    Gap(14);
+    Search("##alleffects", effectSearch, sizeof effectSearch, "Name, or ours");
+    Gap(10);
+    const char* words[] = {"All", "Sets", "Parts", "Shots", "Others"};
+    const char* kinds[] = {"", "group", "emitter", "shot", "entity"};
+    const char* small[] = {"", "set", "part", "shot", "other"};
+    Choice("##kinds", words, 5, &effectKind);
+    Gap(8);
+    const maptool::Player& play = commands->Play();
+    const bool on = play.On() && play.What().kind == maptool::Player::Wanted::Effect;
+    const std::string wanted = Lower(effectSearch);
+    ImGui::BeginChild("##effects", ImVec2(0, S(on ? 210.0f : 420.0f)));
+    int n = 0, more = 0;
+    for (const auto& e : commands->EffectsThere()) {
+      if (effectKind && e.kind != kinds[effectKind]) continue;
+      if (!Fits(Lower(e.name + " " + PartName(e.name) + (e.ours ? " ours" : "")), wanted) || (n >= 150 && ++more)) continue;
+      ++n;
+      int sort = 4;
+      while (sort > 0 && e.kind != kinds[sort]) --sort;
+      if (Row((e.kind + e.name).c_str(), PartName(e.name), small[sort], on && effectName == e.name && effectSort == e.kind)) {
+        effectName = e.name, effectSort = e.kind;
+        effectSeconds = -1;
+        PlayAlone();
+      }
+      Tip(e.name + (e.ours ? " (ours)" : ""));
+    }
+    if (!n) Hint("No effect by that name.");
+    if (more) Hint(("And " + std::to_string(more) + " more: search for them.").c_str());
+    ImGui::EndChild();
+    if (!on || effectName.empty()) return;
+    Heading(PartName(effectName).c_str());
+    if (AgainOrStop("Stop")) PlayAlone();
+    Gap(6);
+    TimeBar();
+    if (PartsOrSettings()) return PlayParts();
+    Gap(6);
+    if (SwitchCard("Beside the original", "Ours left, the game's own right.", &effectBeside)) PlayAlone();
+    if (effectSort == "shot") {
+      Heading("Hits");
+      const char* hits[] = {"Land", "Unit", "Water", "Shield", "Air"};
+      if (Choice("##hits", hits, 5, &effectHit)) PlayAlone();
+    }
+    Heading("As played by");
+    const char* factions[] = {"Any", "UEF", "Cybran", "Aeon", "Seraphim"};
+    if (Choice("##by", factions, 5, &effectFaction)) PlayAlone();
+    Gap(12);
+    bool again = false;
+    if (effectSort == "shot") again = Slider("Flies", &effectFar, 1, 200, {.unit = "m", .digits = 1, .bySquare = true, .plain = 12}).done;
+    again = Slider("Height", &effectHigh, 0, 100, {.unit = "m", .digits = 1, .bySquare = true, .plain = 0}).done || again;
+    float seconds = effectSeconds >= 0 ? effectSeconds : play.Seconds();
+    const Slid length = Slider("Length", &seconds, 2, 90, {.unit = "s", .bySquare = true, .plain = effectSort == "entity" ? 30.0f : 6.0f});
+    if (length.changed) effectSeconds = seconds;
+    if (again || length.done) PlayAlone();
+  }
+  // Whether what plays belongs to the panel that is open (begun here and left: it stops, and the unit stands there again).
+  bool PlaysHere() const {
+    const auto kind = commands->Play().What().kind;
+    using Wanted = maptool::Player::Wanted;
+    if (page == kPageUnit) return unitTool == kUnitDeath && kind == Wanted::Death;
+    if (page == kPageEffects) return effectTool == kEffectWeapons ? kind != Wanted::Effect : effectTool == kEffectAlone && kind == Wanted::Effect;
+    return false;
   }
 
   void UnitsPanel() {
@@ -1593,8 +1898,15 @@ struct Panels::Impl {
   void Side() {
     if (!side || settings || tries || map.empty()) return;
     char id[16];
-    std::snprintf(id, sizeof id, "##side%d", page == kPageUnit ? 100 + static_cast<int>(unitTool) : static_cast<int>(tool));
+    std::snprintf(id, sizeof id, "##side%d", page == kPageUnit ? 100 + static_cast<int>(unitTool) : page == kPageEffects ? 200 + static_cast<int>(effectTool) : static_cast<int>(tool));
     BeginPanel(id, ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0), Window().y - S(kRailTop + kEdge + (theirs.empty() ? 0 : 70)));
+    if (page == kPageEffects) {
+      if (effectTool == kEffectWeapons) WeaponsPanel();
+      else if (effectTool == kEffectAlone) AlonePanel();
+      else UnitPanel();
+      EndPanel();
+      return;
+    }
     if (page == kPageUnit) {
       if (unitTool == kUnitMaterials) UnitMaterialsPanel();
       else if (unitTool == kUnitLights) LightsPanel();
@@ -2077,7 +2389,7 @@ struct Panels::Impl {
     Drag();
     Brush(seconds);
     LightMouse();
-    if (commands->Play().On() && !(page == kPageUnit && unitTool == kUnitDeath) && playMine && mine.empty()) playMine = false, Run("play_stop", "{}");  // (the unit stands there again)
+    if (commands->Play().On() && !PlaysHere() && playMine && mine.empty()) playMine = false, Run("play_stop", "{}");  // (the unit stands there again)
     Top();
     if (!map.empty()) Rail();
     Side();

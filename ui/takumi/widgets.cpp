@@ -287,8 +287,8 @@ Slid Track(const char* id, float* value, float low, float high, float width, con
 
 Slid Slider(const char* label, float* value, float low, float high, const SliderLook& how) {
   char text[48];
-  const int digits = std::fabs(*value * how.as) < 10 ? how.digits : 0;
-  const bool zero = std::fabs(*value * how.as) < (digits ? 0.05f : 0.5f);  // (not "-0")
+  const int digits = how.digits > 1 || std::fabs(*value * how.as) < 10 ? how.digits : 0;
+  const bool zero = std::fabs(*value * how.as) < 0.5 * std::pow(10.0, -digits);  // (not "-0")
   std::snprintf(text, sizeof text, "%.*f%s%s", digits, zero ? 0.0 : static_cast<double>(*value * how.as), *how.unit ? " " : "", how.unit);
   const ImVec2 at = ImGui::GetCursorScreenPos();
   ImDrawList* list = ImGui::GetWindowDrawList();
