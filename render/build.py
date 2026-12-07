@@ -23,7 +23,7 @@ LIBS = ["-ld3d12", "-ldxgi", "-ld3dcompiler_47", "-luser32", "-lgdi32", "-lshell
 # The profiler build's settings (--tracy): tools/build_zig.py's TRACY_DEFINES, for every file (docs/profiling.md 1)
 TRACY_DEFINES = ["-DTRACY_ENABLE", "-DTRACY_ON_DEMAND", "-DTRACY_ONLY_LOCALHOST", "-DTRACY_NO_CRASH_HANDLER"]
 # The map tool's own: its command channel (sockets) and its pictures (Windows' JPEG encoder), its panels (ImGui's Windows part)
-MAP_TOOL_LIBS = ["-lws2_32", "-lole32", "-loleaut32", "-lwindowscodecs", "-ldwmapi", "-limm32"]
+MAP_TOOL_LIBS = ["-lws2_32", "-lole32", "-loleaut32", "-lwindowscodecs", "-ldwmapi", "-limm32", "-Wl,--subsystem,windows"]
 TRACY_LIBS = ["-ldbghelp", "-ladvapi32", "-lsecur32", "-lws2_32"]
 
 
@@ -145,7 +145,7 @@ def main():
     viewer = os.path.join(ROOT, "render", "main.cpp")  # (the viewer's own main; the map tool has its own)
     link(a, "moho64view", [j[1] for j in jobs if os.path.dirname(j[0]) not in map_tool], target + common, LIBS + (TRACY_LIBS if a.tracy else []))
     if a.map_tool:
-        link(a, "moho64map", [j[1] for j in jobs if j[0] != viewer], target + common, LIBS + MAP_TOOL_LIBS + (TRACY_LIBS if a.tracy else []))
+        link(a, "moho64map", [j[1] for j in jobs if j[0] != viewer], target + common, LIBS + MAP_TOOL_LIBS + (TRACY_LIBS if a.tracy else []))  # (no console: -Wl,--subsystem,windows is in them)
 
 
 def link(a, name, objects, flags, libs):
