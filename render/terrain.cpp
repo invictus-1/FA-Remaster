@@ -883,6 +883,7 @@ float ReliefAt(Relief r, float2 p) {
 // the layers' masks), and how much of the sun's light the relief's own high places leave it (`sunSeen`, parallax.w).
 // Full within parallax.y of the eye, fading out over 1 / parallax.z beyond (past that Ground does not call it: from the
 // game's usual height it costs nothing); nothing where the whole relief would cross under about a pixel.
+static float reliefRim = 1;  // [reliefrim] how much of the relief the ground round the pixel leaves (Ground: none beside a steep face)
 float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2 stepX, float2 stepY, out float sunSeen) {
   sunSeen = 1;
   // each layer's share of the pixel as the layers are laid over each other (before their heights push them), the two
@@ -935,7 +936,9 @@ float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2
   // at a tenth: ten times): there the reading place sweeps far over the stretched pictures and moves with every turn
   // of the eye. So the relief fades out as the ground steepens (whole up to some 37 degrees, none from some 57) and as
   // the eye looks along the surface (whole from some 20 degrees over it, none under some 7). parallax.x 2: as before.
-  if (parallax.x < 1.5) fade *= smoothstep(0.55, 0.8, base.y) * smoothstep(0.12, 0.35, -dot(V, base));
+  // [reliefrim] (the same test's rims: level gravel beside a cliff's edge was still pulled over the edge, a dark seam and
+  // smears under it, since a pixel knew its own slope alone) and where a steep face begins within about a unit of it.
+  if (parallax.x < 1.5) fade *= smoothstep(0.62, 0.82, base.y) * smoothstep(0.15, 0.38, -dot(V, base)) * reliefRim;
   [branch] if (fade <= 0) return world.xz;
   Relief r;
   r.tileA = albedoTile[lo].x, r.tileB = albedoTile[up].x;
@@ -1044,6 +1047,15 @@ float4 Ground(VOut i) {
     float3 surface;
     surface.xz = (under.ag * 2 - 1) * mirrored;
     surface.y = sqrt(saturate(1 - dot(surface.xz, surface.xz)));
+    [branch] if (parallax.x < 1.5) {  // [reliefrim] the steepest of eight places round it, 0.7 and 1.4 units off
+      float steepest = 0;
+      [unroll] for (int k = 0; k < 8; ++k) {
+        float2 way = float2(k & 1 ? 1 : -1, k & 2 ? 1 : -1) * (k & 4 ? 1.0 : 0.5);
+        float2 lean = normalMap.SampleLevel(samplerLinearClamp, uv + way / mapSize.xy, 0).ag * 2 - 1;
+        steepest = max(steepest, dot(lean, lean));
+      }
+      reliefRim = smoothstep(0.5, 0.75, sqrt(saturate(1 - steepest)));
+    }
     lxz = GroundParallax(i.world, surface, low, high, stepX, stepY, sunSeen) + (dentXZ - xz);
   }
   #define LXZ lxz
