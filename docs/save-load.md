@@ -1,15 +1,35 @@
 # Saved games: the design (started 2026-12-06)
 
-Status, 2026-12-06 22:25: the headless program saves and loads (MOHO64_SIMHEAP=1 with MOHO64_SAVE_AT=<tick>:<file>, then
+Status, 2026-12-06 23:55: the headless program saves and loads (MOHO64_SIMHEAP=1 with MOHO64_SAVE_AT=<tick>:<file>, then
 MOHO64_LOAD=<file>; the program's base must be fixed, see part 3). A trial behind switches: no player can reach it yet.
 
 | Game | Saved at | Played on to | Threads | Result against the same game not interrupted by a load |
 |---|---|---|---|---|
-| 4v4 pro replay (4v4_3) | tick 6000 (291 MB, 0.17 s) | 10,800 | 1 | identical on all 4,801 ticks, Lua object counts too |
-| replay 42, nine M28 armies | tick 19,000 (4.9 GB, 2.1 s) | 20,400 | 16 | identical on all 1,401 ticks, Lua object counts too |
+| 4v4 pro replay (4v4_3) | tick 6000 (49 MB, 0.3 s) | 10,800 | 1 and 4 | identical on all 4,801 ticks |
+| replay 42, nine M28 armies | tick 19,000 (307 MB, 3.3 s, 2.2 s of it the collection) | 20,400 | 16 | identical on all 1,401 ticks |
 
-Still to do: smaller files, the audit (part 4), the interface's and the renderer's side (part 6), the fixed base in the
-builds, a loaded game's own replay, the two-hour game.
+The saving run itself plays on as the run without a save does. Only the Lua object counts differ, from the collection
+before the save (MOHO64_SAVE_GC=0 leaves it out). The first form of the file was 291 MB and 4.9 GB.
+
+Still to do: the key of each install (the trial's is all zero), the fixed base in the builds, the interface's and the
+renderer's side (part 6), a load from a running game, a loaded game's own replay, the allocator's speed on a quiet
+machine, the two-hour game.
+
+## The audit's first pass (2026-12-06, 4v4_3 at tick 6000)
+
+MOHO64_SAVE_AUDIT=<file> (core/sim_heap_audit.cpp) lists the words of the block that point outside and the outside words
+that point into it. Beside it every writable variable of the compiled objects was read through once. Found and fixed:
+
+| Found | What it would have done |
+|---|---|
+| the commands' creation number was counted outside the block | after a load the count began at 1 again: a patrol leg queued then could get another place than in the unsaved game |
+| the map's height stamp likewise | a worker's kept terrain heights taken for the changed map's |
+| the scripts' io table holds the saving process's stdin, stdout, stderr | a crash when the game ends, once the PC was started again |
+| scratch lists and caches a thread keeps (simheap::Kept), tables made at their first use (simheap::Outside), the log's and the file system's lists | a load from a running game would have written into memory of the old one |
+| the file's build stamp was the linker's time stamp, size and entry point | another build's save could be taken for our own; now the hash of the program's file |
+
+Left on the list, read and harmless: old bytes behind short texts and in the padding of values. The audit has seen one
+game at one tick: it runs again on replay 42, a campaign mission and in the interface's program before saving is offered.
 
 ## What it has to do
 

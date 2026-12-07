@@ -51,10 +51,9 @@ struct Reader {
 }  // namespace
 
 // (TerrainMap::heightStamp: process-wide, so that two maps, or one address used twice, never share a stamp)
-static uint64_t NextHeightStamp() {
-  static std::atomic<uint64_t> next{0};
-  return ++next;
-}
+static std::atomic<uint64_t> g_heightStamp{0};
+static uint64_t NextHeightStamp() { return ++g_heightStamp; }
+void TerrainMap::AfterLoad() { g_heightStamp = std::max<uint64_t>(g_heightStamp, heightStamp_); }
 
 bool TerrainMap::Load(const std::string& data, std::string* error) {
   Reader r{data};

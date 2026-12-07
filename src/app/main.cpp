@@ -645,9 +645,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   const char* saveAt = getenv("MOHO64_SAVE_AT");
   // MOHO64_SIMHEAP=1 (a trial, docs/save-load.md): the run's memory in the game's own block
   std::optional<simheap::Scope> inBlock;
+  const pack::Digest saveKey{};  // (the trial's: no key; a host that saves for a player gives the install's own)
   if (const char* v = getenv("MOHO64_SIMHEAP"); v && *v == '1') {
     const char* why = "the block's address is taken";
-    if (!(loadFrom ? simheap::Read(loadFrom, &why) : simheap::Open())) {
+    if (!(loadFrom ? simheap::Read(loadFrom, saveKey, &why) : simheap::Open())) {
       Logf(LogLevel::Error, "simheap: %s", why);
       return 1;
     }
@@ -1330,13 +1331,22 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     }
     if (saveAt && inBlock && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt)) && std::strchr(saveAt, ':')) {
       const auto s0 = std::chrono::steady_clock::now();
+      // MOHO64_SAVE_GC=0: the scripts' garbage is saved too
+      if (const char* v = getenv("MOHO64_SAVE_GC"); !v || *v != '0')
+        for (int i = 0; i < 2; ++i) lua_setgcthreshold(sim.L(), 0);  // (the cycle under way ends, then a whole one)
+      const double gcS = std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count();
       sim.BeforeSave();
       simheap::SetRoot(0, &sim);
       simheap::SetRoot(1, &stream);
+      if (getenv("MOHO64_SAVE_AUDIT"))
+        if (FILE* f = std::fopen(getenv("MOHO64_SAVE_AUDIT"), "w")) {
+          simheap::Audit(f);
+          std::fclose(f);
+        }
       const char* why = "";
-      const bool saved = simheap::Write(std::strchr(saveAt, ':') + 1, &why);
-      Logf(LogLevel::Info, "simheap: tick %u saved: %s%s, %zu MB in use, %.2f s", sim.tick(), saved ? "ok" : "FAILED: ", why,
-           simheap::GetStats().spans / 16, std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count());
+      const bool saved = simheap::Write(std::strchr(saveAt, ':') + 1, saveKey, "", &why);
+      Logf(LogLevel::Info, "simheap: tick %u saved: %s%s, %zu MB in use, collection %.2f s, %.2f s in all", sim.tick(),
+           saved ? "ok" : "FAILED: ", why, simheap::GetStats().spans / 16, gcS, std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count());
     }
     if (gamePrint) gamePrint->Beat(sim);
     eventsBeat(beatMs);

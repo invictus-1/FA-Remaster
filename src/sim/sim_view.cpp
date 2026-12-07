@@ -1,4 +1,5 @@
 #include "sim/sim_view.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <chrono>
@@ -78,13 +79,15 @@ void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
   const bool withRecon = reconArmy >= 1 && static_cast<size_t>(reconArmy) <= sim.armies().size();
   // (the scratch lists keep their memory from call to call, per calling thread)
   // (who carries a shield: the shield entity is attached to its owner)
-  static thread_local std::vector<uint32_t> shielded;
+  static thread_local simheap::Kept<std::vector<uint32_t>> shieldedKept;
+  std::vector<uint32_t>& shielded = shieldedKept.Get();
   shielded.clear();
   for (const ShieldEntity* s : sim.shields)
     if (!s->destroyQueued && s->attachParent) shielded.push_back(s->attachParent);
   std::sort(shielded.begin(), shielded.end());
   // (what hangs on whom: units on their parent, script entities and shields on theirs)
-  static thread_local std::vector<uint32_t> parents;
+  static thread_local simheap::Kept<std::vector<uint32_t>> parentsKept;
+  std::vector<uint32_t>& parents = parentsKept.Get();
   parents.clear();
   for (const Unit* u : sim.units())
     if (!u->destroyQueued && u->parentId) parents.push_back(u->parentId);
@@ -99,7 +102,8 @@ void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
     uint64_t seq;
     uint32_t id;
   };
-  static thread_local std::vector<Kid> kids;
+  static thread_local simheap::Kept<std::vector<Kid>> kidsKept;
+  std::vector<Kid>& kids = kidsKept.Get();
   kids.clear();
   size_t live = 0;
   for (const Unit* u : sim.units()) {

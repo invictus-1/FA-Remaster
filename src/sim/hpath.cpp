@@ -16,6 +16,7 @@
 #include "core/log.h"
 #include "core/trace.h"
 #include "core/speculate.h"
+#include "core/sim_heap.h"
 #include "core/workers.h"
 #include "sim/navigation.h"
 #include "sim/units.h"
@@ -988,7 +989,8 @@ bool HPathTables::CanTraverse(const Search& s, const PathCell& n) const {
     // was due, and a lazy category cache it fills holds the value it computes; the search's unit, footprint and flags
     // are the call's own. (The original asks again each time and gets the same answer. A dry play's ask that throws
     // PathAheadStop keeps nothing.)
-    static thread_local CellIndex memo;
+    static thread_local simheap::Kept<CellIndex> memoKept;
+    CellIndex& memo = memoKept.Get();
     static thread_local uint64_t memoCall = ~0ull;
     if (memoCall != tl_workOnceCall) {
       memo.clear();

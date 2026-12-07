@@ -1,4 +1,5 @@
 #include "sim/blueprints.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <cctype>
@@ -283,7 +284,8 @@ int l_EntityCategoryFilterDown(lua_State* L) {
   lua_newtable(L);
   const int out = lua_gettop(L);
   const int count = ObjectCount(L, 2);
-  static thread_local std::vector<int> keep;
+  static thread_local simheap::Kept<std::vector<int>> keepKept;
+  std::vector<int>& keep = keepKept.Get();
   keep.clear();
   for (int i = 1; i <= count; ++i) {
     const int e = ListEntryIndexAt(L, 2, i);
@@ -421,7 +423,8 @@ const BlueprintInfo* SimBlueprints::FindOfName(const char* s, size_t len) const 
 }
 
 const SimBlueprints::UnitList& SimBlueprints::UnitsIn(const uint64_t* bits) const {
-  static thread_local std::string key;
+  static thread_local simheap::Kept<std::string> keyKept;
+  std::string& key = keyKept.Get();
   key.assign(reinterpret_cast<const char*>(bits), sizeof(uint64_t) * static_cast<size_t>(words_));
   if (unitListsFor_ != EntityCount() || unitLists_.size() >= 4096) {
     unitLists_.clear();

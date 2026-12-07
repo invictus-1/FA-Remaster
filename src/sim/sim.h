@@ -900,6 +900,8 @@ class Sim {
   void BeforeSave();
   void AfterLoad(Vfs* vfs);
   const void* cacheSites[kSimCacheSlots] = {};
+  uint64_t savedCommandSeq = 0;         // (CommandCreateSeq at the save)
+  void* savedFiles[3] = {};              // (the saving process's stdin, stdout, stderr: the scripts' io table holds them)
   uint64_t shellsFreed = 0;  // purged shells deleted so far (ProcessDestroyQueue); for the stats lines only
   // Keep an engine object alive for the session (objects scripts may still hold).
   ScriptObject* Own(std::unique_ptr<ScriptObject> o) {

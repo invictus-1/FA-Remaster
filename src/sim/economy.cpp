@@ -1,5 +1,6 @@
 // The economy (see economy.h for what the original does).
 #include "sim/economy.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -69,7 +70,9 @@ void PushField(lua_State* L, int t, const char* k) {
 
 int LayerBits(const char* s) {  // "Land", "Seabed", "Sub", "Water", "Air", or a decimal mask
   if (!s) return 0;
-  static const std::map<std::string, int> names = {{"Land", 1}, {"Seabed", 2}, {"Sub", 4}, {"Water", 8}, {"Air", 16}};
+  static const auto names = simheap::Outside([] {
+    return std::map<std::string, int>{{"Land", 1}, {"Seabed", 2}, {"Sub", 4}, {"Water", 8}, {"Air", 16}};
+  });
   auto it = names.find(s);
   if (it != names.end()) return it->second;
   return std::atoi(s);

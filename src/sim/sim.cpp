@@ -42,6 +42,7 @@
 #include "core/profile.h"
 #include "core/speculate.h"
 #include "core/trace.h"
+#include "core/sim_heap.h"
 #include "core/workers.h"
 #include "core/vfs.h"
 #include "ai/map_analysis.h"
@@ -1088,6 +1089,8 @@ std::unique_ptr<ScriptState> Sim::TakeRules() { return std::move(rules_); }
 
 void Sim::BeforeSave() {
   for (size_t i = 0; i < kSimCacheSlots; ++i) cacheSites[i] = caches[i] ? detail::g_cacheSites[i].load() : nullptr;
+  savedCommandSeq = CommandCreateSeq();
+  savedFiles[0] = stdin, savedFiles[1] = stdout, savedFiles[2] = stderr;
 }
 
 void Sim::AfterLoad(Vfs* vfs) {
@@ -1097,6 +1100,9 @@ void Sim::AfterLoad(Vfs* vfs) {
   skeletons_->SetVfs(vfs);
   rec_ = nullptr;
   events = nullptr;
+  CommandCreateSeqAtLeast(savedCommandSeq);
+  if (map_) map_->AfterLoad();
+  lua_gpg_refiles(L(), savedFiles);
   (void)workers_.release();  // (its threads belong to the process that saved)
   workers_ = std::make_unique<WorkerPool>(ThreadsFromEnvironment(), ParCheckFromEnvironment());
   std::shared_ptr<void> was[kSimCacheSlots];
@@ -2288,7 +2294,8 @@ void Sim::NoteOwned(ScriptObject* o) {
 // is deleted. The proof is the trap, MOHO64_DEAD_TRAP=1: a deleted task's pages are gone.
 uint32_t Sim::MarkReachedTasks() {
   const uint32_t sweep = ++taskSweep_;
-  static thread_local std::vector<BuildTask*> stack;
+  static thread_local simheap::Kept<std::vector<BuildTask*>> stackKept;
+  std::vector<BuildTask*>& stack = stackKept.Get();
   stack.clear();
   auto reach = [&](BuildTask* t) {
     if (t && t->reachedSweep != sweep) {
@@ -2643,7 +2650,10 @@ void KeepOrder(std::vector<Unit*>& order, Sim::KeptOrder& k, const std::vector<U
       order[n++] = u;
     }
     order.resize(n);
-    static thread_local std::vector<Unit*> fresh, merged;
+    static thread_local simheap::Kept<std::vector<Unit*>> freshKept;
+    std::vector<Unit*>& fresh = freshKept.Get();
+    static thread_local simheap::Kept<std::vector<Unit*>> mergedKept;
+    std::vector<Unit*>& merged = mergedKept.Get();
     fresh.clear();
     for (Unit* u : units)
       if (key(u) > k.high) fresh.push_back(u);

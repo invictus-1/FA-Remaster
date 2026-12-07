@@ -41,6 +41,8 @@ enum class CommandType : int {
 // (enable_shared_from_this: the command database keeps an emptied command until the Sync, Sim::commandsEmptied, and a
 // coordinated order points at its partners weakly)
 uint64_t NextCommandCreateSeq();  // (commands.cpp)
+uint64_t CommandCreateSeq();      // the last one given; a saved game brings its own along (Sim::AfterLoad)
+void CommandCreateSeqAtLeast(uint64_t n);
 // CUnitCommandQueue::AddCommandToQueue 0x6edd80: append c to u's queue, a Patrol / FormPatrol by the patrol rule
 struct UnitCommand;
 void AppendCommandToQueue(Unit* u, const std::shared_ptr<UnitCommand>& c);
