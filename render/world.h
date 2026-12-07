@@ -398,6 +398,15 @@ class World {
     float sizeX = 1, sizeZ = 1;
   };
   std::vector<UserDecal> userDecals;
+  // [maptool] Units standing on the map with no game, for their size beside the ground (the map tool): a photo shows them,
+  // as it does not what the interface places. Empty in a game.
+  struct Figure {
+    std::string unit;  // its blueprint id
+    Vec3 position;
+    float heading = 0;  // radians about the upright axis
+    Vec3 color{0.13f, 0.38f, 0.88f};
+  };
+  std::vector<Figure> figures;
   // Meshes the interface's script places in the world (placed.h): rally points, cursor marks,
   // the mark where an order lands.
   std::vector<PlacedMesh> placed;
