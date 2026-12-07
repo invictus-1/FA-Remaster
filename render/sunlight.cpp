@@ -72,7 +72,7 @@ struct VOut {
   float4 position : SV_Position;
 };
 // The clouds' underside over the ground's zero (as CloudShadow has it: the volumetric clouds', or the flat layer's 150).
-float ShUnder() { return cloudShadow.x > 0 ? cloudShadow.x : 150; }
+float ShUnder() { return shaftLow.w > 0 ? shaftLow.w : cloudShadow.x > 0 ? cloudShadow.x : 150; }  // ([cloudcast])
 VOut VS(uint id : SV_VertexID) {
   VOut o;
   float2 uv = float2((id << 1) & 2, id & 2);
@@ -303,6 +303,7 @@ bool Sunlight::Set(const std::string& list, std::string* why) {
     else if (name == "edge") look.edge = v;
     else if (name == "sea") look.sea = v;
     else if (name == "drift") look.drift = v;
+    else if (name == "cast") look.cast = v;  // [cloudcast]
     else if (name == "top") look.top = v;
     else if (name == "open") look.open = v;
     else if (name == "forward") look.forward = v;
@@ -341,6 +342,7 @@ void Sunlight::Begin(View* view, bool drifting, bool shafts, const Camera& placi
     c.cloudDrift[1] = std::clamp(look.shadow, 0.0f, 1.0f);
     c.cloudDrift[2] = std::max(look.edge, 0.002f);
     c.cloudDrift[3] = std::clamp(look.sea, 0.0f, 1.0f);
+    c.shaftLow[3] = std::max(look.cast, 0.0f);  // [cloudcast]
     // (the clouds' field moved on faster or slower than the sky's own drift, by the same clock: sky.cpp, SetSky)
     c.skyClouds[1] *= look.drift;
     c.skyClouds[2] *= look.drift;
@@ -504,7 +506,7 @@ bool Sunlight::Drift(View* view, gfx::Texture cloudsOwn) {
   if (!driftPipe_ || !drift_) return false;
   // round what the game's camera looks at, as far as it sees from its height (a cinematic camera: round its eye), moved
   // toward the sun to the clouds' underside (CloudShadow, view.h: the volumetric clouds' underside, or the flat layer's 150)
-  const float under = c.cloudShadow[0] > 0 ? c.cloudShadow[0] : 150.0f;
+  const float under = c.shaftLow[3] > 0 ? c.shaftLow[3] : c.cloudShadow[0] > 0 ? c.cloudShadow[0] : 150.0f;  // ([cloudcast])
   const float sy = std::max(c.sunDirection[1], 0.2f);
   const Vec3 at = placing_.cinematic ? placing_.Eye() : placing_.target;
   const float want = placing_.cinematic ? 3000.0f : std::min(placing_.distance * 2.5f + 400, 12000.0f);
@@ -561,7 +563,7 @@ void Sunlight::March(const View& view, const Camera& camera, gfx::Texture sceneD
   const bool clouded = c.skyClouds[0] > 0 && c.skyZenith[3] > 0.5f;  // (any clouds: flat or volumetric)
   float cloud[4] = {0, 0, 0, 0};
   if (clouded) {
-    const float under = c.cloudShadow[0] > 0 ? c.cloudShadow[0] : 150.0f;
+    const float under = c.shaftLow[3] > 0 ? c.shaftLow[3] : c.cloudShadow[0] > 0 ? c.cloudShadow[0] : 150.0f;  // ([cloudcast])
     const float sy = std::max(c.sunDirection[1], 0.2f), shift = under / sy;
     const float reach = std::max(c.shaftLow[2], c.shaftBand[1]);
     const float sideways = std::sqrt(c.sunDirection[0] * c.sunDirection[0] + c.sunDirection[2] * c.sunDirection[2]);
