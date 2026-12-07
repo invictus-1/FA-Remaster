@@ -83,6 +83,8 @@ struct EmitterBlueprint {
   gfx::Texture motion;
   float motionStrength = 0;
   float refractionScale = 1;
+  bool ours = false;  // [deathtest] its file is one of the visuals track's
+  Vec3 tryColor;      // (Particles::Try; 0: its own)
   bool collideGround = false, keepAtLowQuality = false;
   float lightRadius = 0, lightSeconds = 0, lightStrength = 1;
   // (volume explosions, volume_blasts.h) VolumeReplaces: what the blast's volume draws in its place (a nuke's fireball and
@@ -298,6 +300,29 @@ class Particles {
   };
   std::vector<Flash> flashes;
   double Now() const { return now_; }
+  // [deathtest] (the map tool's death test; a game has none of it) Emitters played otherwise than their files say, in the
+  // remastered look, by blueprint path as Vfs::Normalize has it: not at all, larger, slower, stronger, in another colour.
+  struct Try {
+    bool on = true;
+    float size = 1, time = 1, strength = 1;  // times its own; time 2: twice as long
+    bool colored = false;
+    Vec3 color{1, 1, 1};  // in place of its own hue, linear (its brightness stays; a simulated fire's smoke keeps its own)
+    bool Plain() const { return on && size == 1 && time == 1 && strength == 1 && !colored; }
+    bool operator==(const Try& t) const {
+      return on == t.on && size == t.size && time == t.time && strength == t.strength && colored == t.colored && color.x == t.color.x && color.y == t.color.y && color.z == t.color.z;
+    }
+  };
+  // Clears all that plays.
+  void SetTries(const std::unordered_map<std::string, Try>& tries);
+  // While set: every emitter asked for in the remastered look, in the order they first came.
+  struct Played {
+    std::string path;
+    int count = 0, blend = 0;
+    double first = 0;
+    bool ours = false;     // its file is one of the visuals track's
+    bool covered = false;  // a volume was drawn in its place (the last time)
+  };
+  std::vector<Played>* played = nullptr;
   // The modern look: how much brighter than its texture a particle that adds its light is (it is
   // light, and the picture's last pass brings it back into what a screen shows).
   float glow = 2.5f;
@@ -351,6 +376,7 @@ class Particles {
     std::vector<Pending> pending;   // [emitahead] thrown, not yet born
     Quat orientation;
     float scale = 1;
+    float trySize = 1;  // [deathtest] (beside what its script makes of it)
     float lifetime = 1, repeatTime = 1, lodCutoff = 0;  // the blueprint's, or what a script set
     bool emitIfVisible = true;
     bool attached = false;
@@ -403,6 +429,10 @@ class Particles {
   std::vector<float> heatRows_;
   int heatCount_ = 0;
   std::unordered_map<std::string, std::unique_ptr<EmitterBlueprint>> blueprints_;
+  std::unordered_map<std::string, Try> tries_;  // [deathtest]
+  std::unordered_map<const EmitterBlueprint*, std::unique_ptr<EmitterBlueprint>> tried_;  // (the files' own -> as tried)
+  std::vector<gfx::Texture> triedRamps_;
+  const EmitterBlueprint* Tried(const EmitterBlueprint* bp, const Try& t);
   std::unordered_map<std::string, bool> factionFiles_;  // "<path>|remastered|<faction>" -> has the faction its own file
   std::unordered_map<const EmitterBlueprint*, std::unique_ptr<Set>> sets_;
   std::vector<Set*> order_;  // the sets in drawing order

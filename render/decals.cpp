@@ -691,6 +691,7 @@ bool Decals::IsScar(const std::string& texture) {
 }
 
 bool Decals::Add(const std::string& texture, Vec3 centre, float sizeX, float sizeZ, float heading, float cutoff, double born, float seconds) {
+  if (scarSize != 1 && IsScar(texture)) sizeX *= scarSize, sizeZ *= scarSize;  // [deathtest]
   {  // a resource deposit's mark: remembered, for its icon from far up
     bool hydrocarbon = false;
     if (IsDepositMark(texture, &hydrocarbon) && seconds <= 0 && deposits_.size() < 4096) deposits_.push_back({centre, hydrocarbon, cutoff});

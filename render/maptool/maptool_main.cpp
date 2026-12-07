@@ -285,7 +285,7 @@ int main(int argc, char** argv) {
         (front && (GetTickCount() - input.dwTime < 1000 || held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON))))
       lively = now;
     changes = commands.LastChange().number;
-    if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, tick);  // (put away: no picture)
+    if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, commands.TickFor(seconds, tick));  // (put away: no picture)
     commands.Step(tick);
     if (commands.MapName() != title) window->SetTitle(std::string(kTitle) + " - " + (title = commands.MapName()));
     // The card is left to other programs while nothing happens: thirty pictures a second keep the water alive, ten behind

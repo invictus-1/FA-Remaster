@@ -258,6 +258,12 @@ bool FxStand::Init(moho::Vfs* vfs, const FxStandSetup& setup, std::string* error
   auto size = [](const BpValue& bp) {
     return static_cast<float>(std::max(bp["SizeX"].NumberOr(1), bp["SizeZ"].NumberOr(1)));
   };
+  if (!setup.death.empty()) {
+    BpValue bp;
+    std::string id = setup_.death;
+    if (!unitBlueprint(&id, &bp)) return false;
+    for (const BpValue& w : bp["Weapon"].items) deathFires_ = deathFires_ || (w["Label"].StringOr(std::string()) == "DeathWeapon" && w["FireOnDeath"].boolean);
+  }
   if (!setup.move.empty()) {
     BpValue bp;
     if (!unitBlueprint(&setup_.move, &bp)) return false;
@@ -514,7 +520,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
                                        [w](const std::string& id) { return w->models.Unit(id); }, &why, terrainType_,
                                        mapWidth_, mapHeight_);
     // (--fx-fire: the weapons' world on it, before the first unit)
-    if (unitsReady_ && !setup_.fire.empty()) unitsReady_ = entities_->InitWeapons(&why, mapWidth_, mapHeight_);
+    if (unitsReady_ && (!setup_.fire.empty() || deathFires_)) unitsReady_ = entities_->InitWeapons(&why, mapWidth_, mapHeight_);
     if (!unitsReady_) {
       unitsFailed_ = true;
       fprintf(stderr, "render: --fx: %s\n", why.c_str());
@@ -692,7 +698,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
             hitAt = &side.hitPoint;
           }
         }
-        world.meshes.Add(unit, Mat4::FromTRS(base, Quat{}, unit->scale), {0.2f, 0.45f, 1.0f}, built, nullptr, hitAt);
+        world.meshes.Add(unit, Mat4::FromTRS(base, Quat{}, unit->scale), setup_.color, built, nullptr, hitAt);
         if (personalShield_ && own.any && own.capsule && own.lattice) {
           const Model* shell = world.models.ShieldShell(unit, own);
           std::vector<Vec4> lit;
@@ -828,7 +834,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
     events_.clear();
     world.effects.Update(now * 10, entities_->Current());
     if (!setup_.deathUnseen)  // ([debrispile] --fx-death-unseen: none)
-      world.WatchDeaths(entities_->Current(), {{0.2f, 0.45f, 1.0f}});  // (debris from the units it kills: the colour it draws them in)
+      world.WatchDeaths(entities_->Current(), {setup_.color});  // (debris from the units it kills: the colour it draws them in)
     {  // (battle scars and snow on the stand's units: its target's hits told as they were, then the beat watched)
       std::vector<FxEntities::TargetHit> hits;
       entities_->TakeTargetHits(&hits);
@@ -879,6 +885,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
         e.blueprint = "/props/DefaultWreckage/DefaultWreckage_prop.bp";
         e.mesh = "/units/" + id + "/" + id + "_mesh_wreck";
         e.position[0] = b.position.x, e.position[1] = b.position.y, e.position[2] = b.position.z;
+        if (world.lift.On()) e.position[1] -= world.lift.Ground(b.position.x, b.position.z);  // [lift] (AddPropEvents raises it; the stand's ground is raised already)
         e.orientation[0] = b.turn.x, e.orientation[1] = b.turn.y, e.orientation[2] = b.turn.z, e.orientation[3] = b.turn.w;
         const float scale = world.models.RemasteredWreck(b.unit) ? b.scale : 1.0f;  // (as the stand draws it, below)
         e.scale[0] = e.scale[1] = e.scale[2] = scale;
@@ -932,7 +939,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
       if (model->machinery && !b.wreck && b.built >= 1)
         for (const FrameUnit& u : entities_->Current().units)
           if (u.id == b.id) belt = world.machinery.PoseUnit(u, *model, b.position, b.turn, UnitFaction(b.unit), &pose);
-      world.meshes.Add(model, at, {0.2f, 0.45f, 1.0f}, b.built, &pose, heat);
+      world.meshes.Add(model, at, setup_.color, b.built, &pose, heat);
       world.meshes.Belt(belt);
       // [machinery] (its lamps, as a game's unit's: World::AddLamps, by its pose and with their pulse; a structure's by its
       // id's third letter, as the game's)

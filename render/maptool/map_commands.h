@@ -18,6 +18,7 @@
 #include "../world_picture.h"
 #include "core/vfs.h"
 #include "map_lights.h"
+#include "map_play.h"
 #include "map_paint.h"
 #include "../prop_looks.h"
 #include "../unit_look.h"
@@ -37,7 +38,7 @@ std::string Quoted(const std::string& text);  // as a JSON string
 class MapCommands {
  public:
   // `work`: the tool's own folder; pictures are written to its "shots".
-  MapCommands(render::WorldPicture* picture, const moho::Vfs* vfs, const std::string& work);
+  MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const std::string& work);
 
   // Puts a command in the queue. Its values are checked first: a wrong one is answered at once. `by`: who asks for it, "window"
   // (a key, a panel) or "channel" (another program).
@@ -105,6 +106,14 @@ class MapCommands {
   uint32_t PropAt(float px, float py, float width, float height) const;
   bool PropBox(uint32_t number, render::Vec3 corners[8]) const;
   bool LandAt(float px, float py, float width, float height, render::Vec3* at) const;
+  // [deathtest] What plays (On: whether anything does), and what is tried on the unit it plays (by part).
+  const Player& Play() const { return player_; }
+  EffectTries TriesOf(const std::string& unit) const {
+    const auto at = effectTries_.find(unit);
+    return at == effectTries_.end() ? EffectTries() : at->second;
+  }
+  // The tick to draw: `tick`, or while something plays that play's, which goes on by `seconds`.
+  double TickFor(float seconds, double tick);
   Light LightNow() const { return {ownLight_, hour_, strength_, weather_, afterRain_}; }
 
  private:
@@ -182,6 +191,11 @@ class MapCommands {
   // What of a light falls on the unit itself (a part of lights_get's answer), and what is wrong with its place.
   std::string OnItself(size_t figure, size_t light, std::vector<std::string>* warnings) const;
   void TryLightsAgain();
+  // [deathtest] death_play and the play_ commands (*over false: it is done once the play is wound to its moment).
+  bool DoPlay(const std::string& name, const render::JsonValue& v, bool* over);
+  void StopPlay();
+  std::string PlayJson(bool parts) const;
+  bool ChangeEffects(const std::string& unit, const EffectTries& tries, bool again, std::string* why);
   void ApplyLooks();
 
   render::WorldPicture* picture_;
@@ -194,6 +208,8 @@ class MapCommands {
   std::shared_ptr<Before> beforeUnit_;
   std::map<std::string, std::string> lightTrials_;  // [unitlights] the lists tried in place of units' own
   std::map<std::string, BoneTurns> unitPoses_;
+  Player player_;  // [deathtest]
+  std::map<std::string, EffectTries> effectTries_;  // (by unit, until the tool closes or play_save)
   mutable std::string hullOf_;  // (the last one made: its unit and pose)
   mutable std::shared_ptr<const Hull> hull_;
   std::deque<Job> queue_;
@@ -225,6 +241,7 @@ class MapCommands {
     render::PropLooks looksBefore = {}, looksAfter = {};
     std::string unit = {};  // [unitlook]
     render::UnitLook unitBefore = {}, unitAfter = {};
+    EffectTries effectsBefore = {}, effectsAfter = {};  // [deathtest] (unit_effects)
     std::string lightsBefore = {}, lightsAfter = {};  // [unitlights] (unit_lights; "": its own file's)
     size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes(); }
   };

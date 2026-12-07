@@ -204,6 +204,7 @@ class Decals {
   void KeepScars(double now, std::vector<KeptScar>* out) const;
   void GiveScars(const std::vector<KeptScar>& scars) { givenScars_ = scars; }
   static bool IsScar(const std::string& texture);
+  float scarSize = 1;  // [deathtest] (the map tool's: scorches and craters laid so many times as large; 0: none)
   // Hot metal (World::hotMetal, hot_metal.h; set by the world each frame, with `heat` for its timing): a scorch or a
   // crater laid while it is on (IsScar) has its middle glowing and cooling, seconds to a minute by its size, from when
   // it was laid. ForEachHot: those glowing now, f(centre, size across, age, seconds, id).
