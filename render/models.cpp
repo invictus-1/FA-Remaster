@@ -78,6 +78,11 @@ void ReadScmBones(const std::string& file, std::vector<ModelBone>* bones) {
 // binormal), in a copy of the file. After that the composed rest is right for it, and everything read from the vertices
 // (the bounds, the bones' boxes, the hit shape, the ray scene) stands with it. Bones that agree are not touched: a file
 // that agrees with itself is used as it is, byte for byte. Returns the file to read: `file`, or `stood` when it was made.
+// [restscale] (Chris, 2026-12-07: "high up t2 aeon gun ship wrecks are massive") Nor is a bone touched whose stored inverse is
+// no plain turn (it sizes or skews: by more than a fiftieth). FAF's UAA0203_lod1 has its vertices at the right size and
+// inverses 6.179 times as large, and through them the gunship stood six times too big from afar; fourteen of FAF's props (docks, sea
+// rocks, a building) have skewed ones, and their vertices as stored fit the sizes their blueprints give. The original's
+// palette holds a turn, a place and one scale for each bone (mesh.fx, ComputePaletteMatrix): no skew can come through it.
 const std::string& StandScm(const std::string& file, std::string* stood) {
   if (file.size() < 48 || file.compare(0, 4, "MODL") != 0) return file;
   int32_t h[11];
@@ -106,11 +111,18 @@ const std::string& StandScm(const std::string& file, std::string* stood) {
     Map& map = maps[static_cast<size_t>(i)];
     std::memcpy(map.m, file.data() + boneOffset + i * 108, sizeof map.m);
     const ModelBone& b = rest[static_cast<size_t>(i)];
+    float by = 0;
     for (const Vec3 p : {Vec3{0, 0, 0}, Vec3{10, 0, 0}, Vec3{0, 10, 0}, Vec3{0, 0, 10}}) {
       const Vec3 q = b.position + Rotate(b.rotation, into(map.m, p, true));
       if (!(Length(q - p) <= 1e-3f)) map.off = true;  // (a matrix of no numbers is off too)
-      worst = std::max(worst, Length(q - p));
+      by = std::max(by, Length(q - p));
     }
+    for (int r = 0; r < 3; ++r)  // [restscale]
+      for (int s = r; s < 3; ++s) {
+        const float dot = map.m[r * 4] * map.m[s * 4] + map.m[r * 4 + 1] * map.m[s * 4 + 1] + map.m[r * 4 + 2] * map.m[s * 4 + 2];
+        if (std::fabs(dot - (r == s ? 1.0f : 0.0f)) > 0.04f) map.off = false;
+      }
+    if (map.off) worst = std::max(worst, by);
     if (map.off && off++ == 0) first = b.name;
   }
   if (off == 0) return file;
