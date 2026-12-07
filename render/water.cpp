@@ -1091,7 +1091,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 R = reflect(toPixel, N);
   R.y = max(R.y, 0.02);
   R = normalize(R);
-  float3 mirror = skyZenith.w > 0.5 ? ComputedSky(R) * (1 + planetWater.rgb) : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
+  float3 mirror = skyZenith.w > 0.5 ? ComputedSky(R) * PlanetMirror() : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
 #if RAYS
   [branch] if (rayEffects.x > 0.5) {
     // by ray tracing (ray_scene.h): what the mirrored ray meets (not the water itself: mask 1), lit as the rays light

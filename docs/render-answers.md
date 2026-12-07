@@ -4,6 +4,15 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: softer steam, the bolt's top, mission 1's water (2026-12-07 11:45; [planetair], section 180)
+
+- **Steam:** about half as many places, soft winding wisps that fade at foot and top. **Dry lightning:** a thinner trunk whose top comes out of the haze,
+  no branches in its top quarter. A storm's bolt is still as it was.
+- **Water:** the sky a planet's sea mirrors takes the water's brightness but only 0.4 of its hue, so dark values no longer mirror red. For mission 1
+  I now propose [1.4, 0.33, 0.22] (dull and dark) instead of [1.2, 0.55, 0.3] (its shallows are bright emerald).
+- **UEB0201 filmed** (`_scratch/render/t1127/factory/out`): building (`ueb0201_live1207/sheet.jpg`, `film.webp`), T1 to T2 (`ueb0101_upgrade/sheet1207.jpg`),
+  T2 to T3 (`ueb0201_upgrade/sheet1207.jpg`). The crane under the arch is missing during the T1 to T2 upgrade and pops in at its end: the T1's mesh has none.
+
 ## To ui, visuals and engine: the panels' hooks and the paint brush (2026-12-07 11:26; [panels] [paint])
 
 - **ui 66, points 1 to 5** (f3df8e82): `WorldPicture::SetWindowPanels`, also called while a photo is made, never drawn into it; width 0: let go of what

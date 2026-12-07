@@ -126,11 +126,12 @@ VOut VS(uint id : SV_VertexID) {
   } else {
     float lasts = 9 + 8 * Hash1(n), turn = time / lasts + Hash1(n + 1.3), age = frac(turn), again = floor(turn) % 64;
     float3 p = place.xyz + float3(Hash1(n + again + 2.1) - 0.5, 0, Hash1(n + again + 5.7) - 0.5) * 9;
-    p += float3(2.6 * age + 0.8 * sin(time * 0.4 + n), 0.8 + 8.5 * age * (0.7 + 0.6 * Hash1(n + 3.9)), 1.1 * age);
-    float3 toEye = normalize(cameraPosition - p), side = normalize(cross(float3(0, 1, 0), toEye)), up = cross(toEye, side);
-    float wide = 3 + 6.5 * age;
-    o.world = p + side * (uv.x * wide) + up * (uv.y * wide * 1.25);
-    float shown = saturate(age * 5) * (1 - age) * (1 - age) * 1.5;
+    float wide = 5 + 8 * age, tall = (8 + 9 * age) * (0.75 + 0.5 * Hash1(n + 3.9));
+    p += float3(2.6 * age + 0.8 * sin(time * 0.4 + n), tall * 0.55 + 4 * age, 1.1 * age);
+    float3 toEye = normalize(cameraPosition - p), side = normalize(cross(float3(0, 1, 0), toEye)), up = normalize(cross(toEye, side) + float3(0, 1, 0));
+    // (a long wisp, leaning over with the wind as it rises)
+    o.world = p + side * (uv.x * wide) + up * (uv.y * tall) + float3(1.6, 0, 0.7) * (uv.y * (1 + 2 * age));
+    float shown = smoothstep(0, 0.3, age) * (1 - smoothstep(0.45, 1, age));
     o.at.z *= shown;
   }
   o.position = mul(viewProj, float4(o.world, 1));
@@ -153,9 +154,13 @@ float4 PS(VOut i) : SV_Target {
                   CloudNoise(float3(float2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 0.19 + 1.9, time * 0.05)) * 0.13;
     a = smoothstep(0.33, 0.78, field) * saturate(1 - r) * saturate(1.6 - r) * saturate(over / 1.1) * saturate((i.position.w - 18) / 60);
   } else {
-    float2 q = i.at.xy * float2(1.5, 1.2) + i.at.w;
-    float field = CloudNoise(float3(q.x * 1.1, q.y - time * 0.35, i.at.w + time * 0.08)) * 0.6 + CloudNoise(float3(q.x * 2.7, q.y * 2.2 - time * 0.6, i.at.w * 1.7)) * 0.4;
-    a = smoothstep(0.28, 0.75, field) * saturate(1 - r) * saturate(1.4 - r) * saturate(gap / 4) * saturate((i.position.w - 10) / 30);
+    // (it winds, and fades out sideways, at its foot and at its top)
+    float across = i.at.x + 0.42 * sin(i.at.y * 2.9 + i.at.w - time * 0.35);
+    float2 q = float2(across * 1.6, i.at.y * 2.3) + i.at.w;
+    q += 0.5 * (CloudNoise(float3(q * 0.9, i.at.w + time * 0.05)) - 0.5);
+    float field = CloudNoise(float3(q.x, q.y - time * 0.22, i.at.w + time * 0.06)) * 0.6 + CloudNoise(float3(q * 2.6 - float2(0, time * 0.4), i.at.w * 1.7)) * 0.4;
+    float beside = saturate(1 - across * across * 2.4) * saturate(3 - 3 * abs(i.at.x));
+    a = smoothstep(0.36, 0.8, field) * beside * beside * smoothstep(-1, -0.2, i.at.y) * (1 - smoothstep(-0.1, 1, i.at.y)) * saturate(gap / 5) * saturate((i.position.w - 10) / 30);
   }
   return float4(tint.rgb, saturate(a * i.at.z));
 }
@@ -237,7 +242,7 @@ void PlanetAir::SetMap(const MapData& map) {
       if (y < sea + 1) continue;
       const float steep = std::hypot(ground(x + 3, z) - ground(x - 3, z), ground(x, z + 3) - ground(x, z - 3)) / 6;
       const float much = trees[static_cast<size_t>(cz * across + cx)] ? 1.0f : std::clamp(steep * 2, 0.25f, 0.9f);
-      if (jitter(cx, cz, 5) < 0.25f + 0.6f * much) steamPlaces_.push_back({{x, y, z}, much});
+      if (jitter(cx, cz, 5) < 0.12f + 0.3f * much) steamPlaces_.push_back({{x, y, z}, much});
     }
 }
 
@@ -333,7 +338,7 @@ void PlanetAir::DrawVapour(const View& view, const Camera& camera, gfx::Texture 
   };
   auto left = [&camera](float from, float to) { return 1 - std::clamp((camera.distance - from) / (to - from), 0.0f, 1.0f); };
   put(mistPlaces_, false, mist * left(700, 1300), std::clamp(camera.distance * 2.2f, 150.0f, 1500.0f), 0.13f);
-  put(steamPlaces_, true, steam * left(300, 600), std::clamp(camera.distance * 1.6f, 90.0f, 420.0f), 0.34f);
+  put(steamPlaces_, true, steam * left(300, 600), std::clamp(camera.distance * 1.6f, 90.0f, 420.0f), 0.24f);
 }
 
 void PlanetAir::DrawReactive(const View& view) {
