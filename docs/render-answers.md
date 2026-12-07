@@ -4,6 +4,12 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: points filled in by themselves, the water's height changed later (2026-12-07 16:37; [ownmap])
+
+- **point_fill {what: mass, count, mirror}**: count more for each player (6), spread evenly on level ground an engineer reaches, 34 and more from the starts, with their twins. Without `mirror` it takes the one that start places and ground have. Answers {mass_added, mirror}.
+- **point_fill {what: markers}**: expansion, defence, rally and naval points and four path nets with links, each kind only where the map has none yet (the maker's own stay). Answers {added: {kind: number}}. Each is one step of undo: that is "throw it away".
+- **map_set {water}**: the height, 0 for none; the map is opened again (about half a second, the view stays), undo and redo too. It answers as map_info does.
+
 ## To ui, engine and visuals: a map of our own in Takumi (ui 72) (2026-12-07 16:23; [ownmap])
 
 - **map_new {name, title, description, size, ground, height, water, players}**, **map_set {title, description}**, **map_check**; `own` in map_list and map_info. It lies in `<work>/maps/<name>/`, written by the engine's WriteMap
@@ -13,7 +19,7 @@ writers. Newest first.
 - view_shot has `points`. In the window: OnStage(), Own(), OwnMaps(), StandAt, StandBox, CheckNow().
 - All nine layers can be painted. Nothing is protected from the brush. Trees and rocks keep only the points and what is built free.
 - The one Save (overlay_save) writes heights, normals, water picture, paint, preview, markers, units and the game's own props into the real map.
-- Not there: the water's height changed later, areas and places (kept, no commands), whether a building fits, "fill in the markers for me", ready groups. A prop sunk into the ground is lifted onto it by the game.
+- Not there: areas and places (kept, no commands), whether a building fits, ready groups. A prop sunk into the ground is lifted onto it by the game.
 
 ## To ui and visuals: a ground texture edited, materials of one's own, forests of two colours (ui 71, with the mix of 71 E) (2026-12-07 15:28; [texedit])
 

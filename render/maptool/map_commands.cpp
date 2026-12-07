@@ -71,7 +71,17 @@ const std::vector<Command>& Commands() {
         {"height", "number", false, 0, 200, "of the level ground, world units (20)"},
         {"water", "number", false, 0, 200, "the water's height; land lower than it is sea (none)"},
         {"players", "number", false, 1, 16, "start places (2)"}}},
-      {"map_set", "The title and description of a map of our own.", {{"title", "text", false, 0, 0, "as the lobby shows it"}, {"description", "text", false, 0, 0, "for the lobby"}}},
+      {"map_set",
+       "The title, description and water of a map of our own.",
+       {{"title", "text", false, 0, 0, "as the lobby shows it"},
+        {"description", "text", false, 0, 0, "for the lobby"},
+        {"water", "number", false, 0, 200, "the water's height, world units (0: none)"}}},
+      {"point_fill",
+       "Puts points on a map of our own by itself, from where units can go: more mass, spread evenly and alike for all players, or the AI markers (expansion, naval, defence and rally points, path nodes with their links) of each kind the "
+       "map has none of yet. One step of undo. M28 needs the mass alone; the markers are for other AIs.",
+       {{"what", "text", true, 0, 0, "mass or markers"},
+        {"count", "number", false, 1, 64, "mass: so many more for each player, where there is room (6)"},
+        {"mirror", "text", false, 0, 0, "mass: none, turn, left_right, top_bottom or four (the one that start places and ground have)"}}},
       {"map_check",
        "Looks the map over as the game sees it: start places, mass and AI markers with a fault, path links with no way between their nodes, and how much of the map each kind of unit can stand on.",
        {}},
@@ -913,6 +923,7 @@ bool MapCommands::ShowGround(bool* again) {
   const render::LayerLooks looks = Shown();
   *again = world.terrain.stockGround != (ground_.shown == "game") || world.mapDecalsWanted != ground_.decals;
   for (size_t i = 0; i < looks.layers.size(); ++i) *again = *again || looks.layers[i].material != world.terrain.looks.layers[i].material;
+  if (ground_.own && served_ != ground_.own) ServeOwn(), *again = true;  // [ownmap] (other water)
   if (*again) return again_ = OpenMap(ground_.path);
   world.terrain.looks = looks;
   return true;
@@ -2306,7 +2317,7 @@ std::vector<std::string> MapCommands::OwnMaps() const {
 void MapCommands::ServeOwn() {
   if (!ground_.own) return;
   std::string file, why;
-  if (ground_.own->Write(&file, &why)) vfs_->SetMemoryFile(kOwnMap, std::move(file));
+  if (ground_.own->Write(&file, &why)) vfs_->SetMemoryFile(kOwnMap, std::move(file)), served_ = ground_.own;
 }
 
 bool MapCommands::ReadOwn(const std::string& name, std::string* why) {
@@ -2506,7 +2517,7 @@ bool MapCommands::TakeCheck() {
 std::shared_ptr<const MapCommands::Checked> MapCommands::CheckNow() {
   if (check_ && checkMap_ != ground_.map) check_ = nullptr;  // (another map's)
   if (!there_ || TakeCheck() || checkOf_ == changed_) return check_;
-  if (begun_ && queue_.front().name != "map_check") return check_;
+  if (begun_ && queue_.front().name != "map_check" && queue_.front().name != "point_fill") return check_;
   checkOf_ = changed_;
   checkMap_ = ground_.map;
   checkLinks_ = ground_.stage->links;
@@ -2627,11 +2638,33 @@ bool MapCommands::DoStage(const std::string& name, const JsonValue& v) {
     if (kind == "start" || kind == "mass" || kind == "hydrocarbon") *x = std::min(std::floor(*x), w - 1) + 0.5f, *z = std::min(std::floor(*z), h - 1) + 0.5f;
   };
 
+  if (name == "point_fill") return Lower(v["what"].text) == "mass" || Lower(v["what"].text) == "markers" ? false : failed("what is mass or markers");  // (GoOn, once the ground is looked over)
   if (name == "map_set") {
     s.title = v["title"].StringOr(s.title);
     s.description = v["description"].StringOr(s.description);
     out = "{\"title\":" + Quoted(s.title) + ",\"description\":" + Quoted(s.description) + "}";
     if (s.title != now.title || s.description != now.description) ChangeStage(name, std::move(s));
+    if (v["water"].kind == JsonValue::Number) {
+      const float water = v["water"].number > 0 ? static_cast<float>(v["water"].number) : -1;
+      auto file = std::make_shared<moho::ScmapFile>(*ground_.own);
+      if (file->hasWater == (water > 0) && (water < 0 || file->waterElevation == water)) return done(Info());
+      SetWater(file.get(), water);
+      PictureHeights(file.get());
+      Change change{name, ground_.layers, ground_.layers, {}, {}, {}, {}};
+      change.ownBefore = ground_.own, change.ownAfter = file;
+      before_ = ground_;
+      ground_.own = file;
+      ground_.shown = "ours";
+      bool opening = false;
+      if (!ShowGround(&opening)) {
+        ground_ = before_;
+        ServeOwn();
+        return failed("the map could not be opened again");
+      }
+      Remember(std::move(change));
+      ++changed_;
+      return false;
+    }
     return done(out);
   }
   if (name == "point_add" || name == "stand_add") {
@@ -3068,7 +3101,7 @@ bool MapCommands::Begin(double tick) {
   if (!HaveMap()) return failed("no map is open: map_open first");
   if (name == "map_info") return done(Info());
   if (name == "map_check") return false;  // [ownmap] (GoOn)
-  if (DoStage(name, v)) return true;
+  if (name == "map_set" || name.starts_with("point_") || name.starts_with("stand_")) return DoStage(name, v);
   if (name == "view_get") return done(View(camera));
   if (name == "view_whole") {
     WholeMap();
@@ -3430,7 +3463,10 @@ bool MapCommands::Begin(double tick) {
           ShowPaint(c.paint.rect);
         } else if (c.command == "prop_color") {
           ground_.propLooks = name == "undo" ? c.looksBefore : c.looksAfter;
-        } else if (c.stageAfter) {  // [ownmap]
+        } else if (c.ownAfter) {  // [ownmap]
+          ground_.own = name == "undo" ? c.ownBefore : c.ownAfter;
+          ++changed_;
+        } else if (c.stageAfter) {
           ground_.stage = name == "undo" ? c.stageBefore : c.stageAfter;
           ++changed_;
         } else if (c.command == "unit_look") {
@@ -3557,10 +3593,37 @@ bool MapCommands::GoOn(double tick) {
     Done("{\"found\":[" + found + "],\"links_with_no_way\":[" + bad + "],\"percent_of_the_map\":{\"tanks\":" + percent(0) + ",\"walkers\":" + percent(1) + ",\"hover\":" + percent(2) + ",\"ships\":" + percent(3) + "}}");
     return true;
   }
+  if (queue_.front().name == "point_fill") {  // [ownmap]
+    const std::shared_ptr<const Checked> c = CheckNow();
+    if (checking_.valid()) return false;
+    if (!c || c->found.ways.empty()) return Failed("the map could not be looked over"), true;
+    const JsonValue& v = queue_.front().values;
+    Stage s = *ground_.stage;
+    std::string mirror = Lower(v["mirror"].StringOr("")), json;
+    std::vector<Spot> none;
+    if (!Twins(mirror, 1, 1, {}, &none)) return Failed("mirror is none, turn, left_right, top_bottom or four"), true;
+    bool any = false;
+    if (Lower(v["what"].text) == "mass") {
+      if (mirror.empty()) mirror = FairMirror(s, c->found);
+      const int added = FillMass(&s, c->found, ground_.sculpture->Heights(ground_.sculpture->All(), true), ground_.own->heightScale, static_cast<int>(v["count"].NumberOr(6)) * s.Players(), mirror);
+      any = added > 0;
+      json = "{\"mass_added\":" + std::to_string(added) + ",\"mirror\":" + Quoted(mirror) + "}";
+    } else {
+      for (const std::string& kind : FillMarkers(&s, c->found)) {
+        const size_t n = static_cast<size_t>(std::count_if(s.points.begin(), s.points.end(), [&](const Stage::Point& p) { return p.kind == kind; }));
+        json += (any ? "," : "") + Quoted(kind) + ":" + std::to_string(n), any = true;
+      }
+      json = "{\"added\":{" + json + "}}";
+    }
+    if (s.points.size() > 5000) return Failed("a map has 5000 points at most"), true;
+    if (any) ChangeStage("point_fill", std::move(s));
+    Done(json);
+    return true;
+  }
   if (queue_.front().name != "view_shot") {  // map_open, or the map opened again for a layer's material
     if (settle_ > 0) {
       if (--settle_ > 0) return false;
-      Done(again_ ? Layers() : Info());
+      Done(again_ && queue_.front().name != "map_set" ? Layers() : Info());
       again_ = false;
       return true;
     }
