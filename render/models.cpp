@@ -1784,8 +1784,11 @@ std::vector<const ModelLod*> ModelCache::SetPropLooks(const PropLooks& looks) {
   for (auto& [key, m] : models_) {
     const size_t from = key.find('/');  // ("display:/env/...")
     if (!m || from == std::string::npos || (key.find("_prop.bp") == std::string::npos && key.find("_mesh.bp") == std::string::npos)) continue;
-    float look[4];
-    looks.Of(std::string_view(key).substr(from)).Shader(look);
+    float look[4], also[4];
+    const PropLook its = looks.Of(std::string_view(key).substr(from));
+    its.Shader(look);
+    its.AlsoShader(also);
+    for (ModelLod& lod : m->lods) std::copy(also, also + 4, lod.propAlso);
     for (ModelLod& lod : m->lods)
       if (!std::equal(look, look + 4, lod.propLook)) {
         std::copy(look, look + 4, lod.propLook);
@@ -2311,7 +2314,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     lod.plainMaterial = lod.labPbr && !lod.specular;
     if (lod.plainMaterial) lod.specular = textures_->Black();
     if (unit && m->lods.empty() && !lod.plainMaterial) m->paintMaterial = specularFile;
-    if (!propLooks_.by.empty()) propLooks_.Of(what).Shader(lod.propLook);  // [proplooks]
+    if (!propLooks_.by.empty()) propLooks_.Of(what).Shader(lod.propLook), propLooks_.Of(what).AlsoShader(lod.propAlso);  // [proplooks]
     m->lods.push_back(std::move(lod));
   }
   // a model that sways does so at every level (or it would stand still from afar and jump when

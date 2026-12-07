@@ -276,12 +276,14 @@ class World {
   // [props] Our own props on the map and outside it, and which of the map's own are not drawn (ground_props.h): what changed since the
   // last call is changed. Those outside wait until the land there is read (a map without any has none of them).
   void SetOverlayProps(const OverlayProps& props);
+  PropLooks propLooksGiven;  // [texedit] (what SetPropLooks was given last)
   void SetPropLooks(const PropLooks& looks);  // [proplooks] (prop_looks.h)
   // The land's height at a place, under the water too: the map's, or that of the land outside it (off both: the map's edge).
   float LandHeight(float x, float z) const;
   // Our prop nearest along a line of sight, 0: none (`far`: how far along it the ground is); and its box's eight corners.
   uint32_t OverlayPropAt(const Ray& ray, float far) const;
   bool OverlayPropBox(uint32_t number, Vec3 corners[8]) const;
+  const Mat4* OverlayPropPlace(uint32_t number) const;  // [ownmap] (its model's own scale in it)
   // The map's own props that are drawn (its render-only ones and those outside it too) in a rectangle: what each is and where.
   struct MapPropPlace {
     const std::string* blueprint;
@@ -438,7 +440,15 @@ class World {
     bool original = false;  // the game's own model, where there is a remastered one
     bool hidden = false;    // [deathtest] (one like it is played in its place)
     std::vector<FrameBone> pose;  // [unitlights] every bone of its model, or none: at rest
+    bool wreck = false;           // [ownmap]
   };
+  // [ownmap] What stands on a map of our own from its start (the map tool), and lines and pictures on the ground that a photo shows too.
+  std::vector<Figure> standing;
+  bool standingHidden = false;
+  std::vector<Line> photoLines;
+  std::vector<UserDecal> photoDecals;
+  int StandingAt(const Ray& ray, float far);  // the first along the ray, by its box, nearer than `far` (-1: none)
+  bool StandingBox(size_t which, Vec3 corners[8]);
   // [unitlights] A figure's lights, as it is posed, in the world: what the map tool draws over them and answers with.
   struct FigureLight {
     Vec3 at, along;          // `along`: of length 1; 0: it shines to all sides
@@ -1608,6 +1618,7 @@ class World {
   std::vector<uint32_t> rockShotsStopped_, rockShotsBefore_;
   void MakeRocks();
   static void Sphere(const Model* model, const Mat4& world, Vec3* centre, float* radius);
+  static bool MeetsBox(const Ray& ray, const Model& model, const Mat4& world, float* far);  // [ownmap] (nearer than *far: then that is where)
   bool UnderWater(Vec3 centre, float radius) const;
   // the last hits on each unit's personal shield (at most eight, the newest last): where, on the model at
   // rest (world units), and when
@@ -1619,6 +1630,8 @@ class World {
   std::unordered_map<uint32_t, double> warpSince_;  // [warpin] (each unit warping in: the clock when its phase mesh was first seen on it)
   std::vector<Vec4> shellHits_;  // (one unit's for its shell, made anew for each)
   const Model* PropModel(const std::string& blueprint, const std::string& mesh);
+  const Model* FigureModel(const Figure& f);  // [ownmap]
+  Mat4 FigurePlace(const Figure& f, const Model& model);
   void ApplyPropEvent(const FramePropEvent& event);
   std::vector<const StrategicIcons::Kind*> iconKinds_;  // by FrameUnit::blueprint; null: not looked up yet
   // The models of the frame's blueprints by their number in Frame::blueprints, looked up by name once

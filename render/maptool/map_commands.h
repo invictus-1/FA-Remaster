@@ -6,6 +6,8 @@
 #pragma once
 #include <deque>
 #include <functional>
+#include <future>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -18,6 +20,7 @@
 #include "../world_picture.h"
 #include "core/vfs.h"
 #include "map_lights.h"
+#include "map_own.h"
 #include "map_play.h"
 #include "map_paint.h"
 #include "../prop_looks.h"
@@ -25,6 +28,8 @@
 #include "map_props.h"
 #include "map_units.h"
 #include "map_sculpt.h"
+#include "map_textures.h"
+#include "sim/map_check.h"
 
 namespace maptool {
 
@@ -68,6 +73,14 @@ class MapCommands {
   const Last& LastChange() const { return last_; }
   const render::LayerLooks& LayerValues() const { return ground_.layers; }  // ("" as a material or blend: the map's own)
   const render::PlanetLight& Planet() const { return ground_.planet; }
+  // [texedit] The ground layers at a place of the map, the one seen most first: how much of it is seen (the wide tint over all left out),
+  // and its texture's own colour there (the first below 0: not known), for layer_edit's pick.
+  struct LayerThere {
+    int layer;
+    float share;
+    float color[3];
+  };
+  std::vector<LayerThere> LayersAt(float x, float z);
   const render::PropLooks& PropColours() const { return ground_.propLooks; }  // [proplooks]
   const std::string& ShownAs() const { return ground_.shown; }              // ours, map, game
   struct Light {
@@ -120,6 +133,22 @@ class MapCommands {
     bool ours = false;
   };
   const std::vector<EffectKind>& EffectsThere();
+  // [ownmap] What stands on the map shown: of a map of our own all of it (Own), of another its points, locked. Never null while a map is shown.
+  // Every change puts a new one in its place: keep the pointer, not what it points to.
+  std::shared_ptr<const Stage> OnStage() const { return ground_.stage; }
+  bool Own() const { return ground_.own != nullptr; }
+  std::vector<std::string> OwnMaps() const;  // their names
+  // The standing unit under a pixel of a picture of the window's camera (0: none); its box's corners as PropBox's.
+  uint32_t StandAt(float px, float py, float width, float height) { return there_ ? StandUnder(camera.PixelRay(px, py, width, height)) : 0; }
+  bool StandBox(uint32_t number, render::Vec3 corners[8]);
+  // The engine's check of the map as it is now (sim/map_check.h), made on a thread: asked for every frame while it is shown, it follows
+  // the changes. Null until the first one of this map is done.
+  struct Checked {
+    moho::MapCheck found;
+    std::vector<std::pair<uint32_t, uint32_t>> badLinks;  // no way between the two points, by their numbers
+    unsigned number = 0;                                  // (another check: another number)
+  };
+  std::shared_ptr<const Checked> CheckNow();
   // [deathtest] What plays (On: whether anything does), and what is tried on it (by part; of Player::Key: a death's the unit's id).
   const Player& Play() const { return player_; }
   EffectTries TriesOf(const std::string& unit) const {
@@ -185,6 +214,13 @@ class MapCommands {
   std::string UnitLookJson(const std::string& unit);
   void ShowUnitLook(const std::string& unit, const render::UnitLook& look);
   bool ColourProps(const render::JsonValue& v, std::string* why);  // [proplooks] (prop_color)
+  // [texedit] layer_edit's values into a layer's; layer_colors; material_save and material_remove. MaterialFolder: one's own materials.
+  TextureColours textures_;
+  bool EditTexture(const render::JsonValue& v, render::LayerLook* l, std::string* why);
+  bool LayerColours(const render::JsonValue& v, std::string* why, std::string* json);
+  bool KeepMaterial(const render::JsonValue& v, std::string* why, std::string* json);
+  bool IsMaterial(const std::string& name);
+  std::string MaterialFolder() const { return work_ + "/materials"; }
   void ShowProps();
   std::string Prop(const render::OverlayProp& p) const;
   bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)
@@ -210,6 +246,28 @@ class MapCommands {
   bool StartWeapon(const render::JsonValue& v, std::string* why);  // [effectspage]
   bool StartEffect(const render::JsonValue& v, std::string* why);
   std::string PlayFile() const;
+  // [ownmap] map_new, map_set and the point_ and stand_ commands (true: it was one of them, and is done).
+  bool DoStage(const std::string& name, const render::JsonValue& v);
+  bool MakeMap(const render::JsonValue& v, std::string* why);  // (map_new: written, not opened)
+  bool ReadOwn(const std::string& name, std::string* why);     // into ground_
+  bool SaveOwn(std::string* why);
+  void ServeOwn();  // the open map's file, for all that reads one
+  std::string OwnFolder() const { return work_ + "/maps"; }
+  std::string StandJson(const Stage::Unit& u) const;
+  bool Places(const render::JsonValue& v, std::vector<Spot>* places, std::string* why) const;  // points, pixels, or x and z; and their twins
+  void ChangeStage(const std::string& command, Stage stage, uint32_t of = 0, bool again = false);
+  void ShowStage();
+  void MarkPoints(bool show);  // the points and links drawn, for a picture
+  const UnitSeat& SeatOf(const std::string& unit);
+  void Seat(const Stage& s, const std::string& unit, float* x, float* z);  // onto the game's grid, or onto a resource
+  uint32_t StandUnder(const render::Ray& ray);
+  std::map<std::string, UnitSeat> seats_;
+  bool TakeCheck();   // (false: none is being made, and none is needed)
+  std::string checkMap_;
+  unsigned changed_ = 1, checkOf_ = 0;  // counts what the check depends on; which count the last check is of
+  std::vector<std::pair<uint32_t, uint32_t>> checkLinks_;
+  std::future<moho::MapCheck> checking_;
+  std::shared_ptr<const Checked> check_;
   std::vector<EffectKind> effectKinds_;
   std::string playedLast_;
   void StopPlay();
@@ -218,7 +276,7 @@ class MapCommands {
   void ApplyLooks();
 
   render::WorldPicture* picture_;
-  const moho::Vfs* vfs_;
+  moho::Vfs* vfs_;
   std::string work_;
   std::vector<UnitKind> unitKinds_;
   std::string unitShown_;      // [unitpage] and, while one is shown, the units that stood there before, and the view
@@ -248,6 +306,8 @@ class MapCommands {
     std::shared_ptr<Sculpture> sculpture;  // its heights' changes
     std::shared_ptr<render::GroundPaint> paint;  // what is painted over its layers
     std::shared_ptr<render::OverlayProps> props;  // what we placed on it
+    std::shared_ptr<const moho::ScmapFile> own;    // [ownmap] a map of our own: its file as it was opened, its props in `props`
+    std::shared_ptr<const Stage> stage;
   };
   // What undo takes back: a stroke (of heights, paint or props), the layers' values, or the planet's.
   struct Change {
@@ -262,7 +322,10 @@ class MapCommands {
     render::UnitLook unitBefore = {}, unitAfter = {};
     EffectTries effectsBefore = {}, effectsAfter = {};  // [deathtest] (unit_effects)
     std::string lightsBefore = {}, lightsAfter = {};  // [unitlights] (unit_lights; "": its own file's)
-    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes(); }
+    std::shared_ptr<const Stage> stageBefore = {}, stageAfter = {};  // [ownmap]
+    uint32_t stageOf = 0;                                            // (the unit or point it moved)
+    std::string by = {};
+    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0); }
   };
   void Remember(Change change);
   std::deque<Change> undo_, redo_;
@@ -284,6 +347,7 @@ class MapCommands {
   bool again_ = false;              // the map being opened is the one shown: the view and the units stay
   std::vector<std::string> materials_;
   int shotWidth_ = 0, shotHeight_ = 0;
+  bool shotPoints_ = false;         // [ownmap]
   double shotSeconds_ = 0;
   bool afterRain_ = false;
   std::string shotMap_;             // the map the shots are of

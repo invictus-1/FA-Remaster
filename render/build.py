@@ -119,7 +119,10 @@ def main():
         map_tool = [os.path.join(ROOT, "render", "maptool"), os.path.join(ROOT, "ui", "takumi"), imgui]
         for d in map_tool:
             for f in sorted(glob.glob(os.path.join(d, "*.cpp"))):
-                add(f, ["-std=c++20"] + (["-w"] if d == imgui else ["-Wall", "-Wextra"]) + ["-I", imgui, *includes], True)
+                add(f, ["-std=c++20"] + (["-w"] if d == imgui else ["-Wall", "-Wextra"]) + ["-I", imgui, "-I", os.path.join(ROOT, "ui"), *includes], True)
+        # (the colours of a BC7 texture for the tool, by the interface's decoder: that one file)
+        map_tool.append(os.path.join(ROOT, "ui", "draw"))
+        add(os.path.join(map_tool[-1], "bc7.cpp"), ["-std=c++20", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "ui"), *includes], True)
     if a.tracy:  # Tracy's client, unchanged (third_party/tracy), once
         add(os.path.join(ROOT, "third_party", "tracy", "TracyClient.cpp"), ["-std=c++20", "-w"], True)
 

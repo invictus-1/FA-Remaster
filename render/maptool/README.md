@@ -37,6 +37,11 @@ Changing the ground: `layer_set` (tint, brightness, contrast, saturation, repeat
 keeps it in `<work>/overlays/<map>/materials.json`, and `overlay_show` switches between ours, the map without the changes and the game's own
 ground.
 
+Editing a ground texture: `layer_colors` lists its main colours (`ground_at` gives the texture's own colour under a pixel). `layer_edit` gives one of them another colour (`pick`, `reach`, `to`, `strength`,
+`brightness`: the grass, not the stones in it), turns all of them (`hue`), or lays a second material of ours into it (`mix`, `share`, `where`: patches, hollows, tops). The texture's file stays as it is:
+the copy is made on the card when a value changes, and no frame costs more. `material_save` keeps a layer with all its changes as a material of your own, a small recipe in `<work>/materials`;
+`material_list` shows it under `mine`, `layer_set` takes it on any map, and the map's overlay carries the whole recipe itself.
+
 Shaping the ground: `sculpt` is one stroke of a brush along a path (raise, lower, smooth, flatten, noise, ridges, restore), given in world
 units or as pixels of the last picture. With `again` a stroke takes the place of your last one, as one step of undo. `undo` and `redo` go through
 strokes, paint and layer changes alike. `protect_set` says which ground no height brush touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
@@ -50,7 +55,12 @@ then not drawn). Units walk through placed props and nobody reclaims them, so tr
 `<work>/overlays/<map>/props.bin`.
 
 Colouring props and plants: `prop_color` gives all trees, bushes, rocks or the ground's own grass and flowers, or single kinds, another colour (`color`, `strength`, `brightness`); of a plant
-only what is green changes, unless `part` is all. Kept in `materials.json`.
+only what is green changes, unless `part` is all. `also` and `also_share`: some of them, one here and one there, in a second colour (null: in their own). Kept in `materials.json`.
+
+A map of your own: `map_new` makes one (256 to 2048 cells, six kinds of ground, water or none, 1 to 16 players) and opens it. On it all ground may be shaped, and sculpted land is real: the game walks on it.
+`point_add`, `point_set`, `point_remove` and `point_link` are for start places, mass, hydrocarbon and the AI's markers with their paths; `stand_add`, `stand_set`, `stand_remove` and `stand_at` for units and
+buildings of any faction, civilian ones too, whole or as wrecks, of a player, neutral or hostile. `mirror` sets the twins for the other players. `map_check` looks it over as the game sees it, and `view_shot`
+with `points` draws the points and paths. `overlay_save` writes it to `<work>/maps/<name>` as a map the game plays; the game's own props placed on it really stand there. Other maps' points can be looked at, not changed.
 
 A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.
 Its water colour (`water`) and what a game's changing weather draws from (`climate`: temperate, cold, dry) go with it.

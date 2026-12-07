@@ -100,6 +100,7 @@ struct ModelLod {
   // swing; 0 the model's beat), so that each tree sways on its own (mesh_renderer.cpp). 0: no trees of their own (a
   // single tree, a group's far card: every vertex on one bone, the model's beat as before).
   float treeStep = 0;
+  float propAlso[4] = {0, 0, 0, 0};  // [texedit] (PropLook::AlsoShader)
   float propLook[4] = {0, 0, 0, 0};  // [proplooks] its colours changed (prop_looks.h, PropLook::Shader; 0: as they are)
   std::shared_ptr<const UnitLookDraw> unitLook;  // [unitlook] what the map tool tries on it (none in a game)
   bool leaves = false;         // "LabPBRAlpha": a remastered surface with holes: seen from both sides (lit as

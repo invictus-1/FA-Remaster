@@ -9,11 +9,15 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #include "../bp_reader.h"
+#include "../remasters.h"
 #include "../world.h"
 #include "core/vfs.h"
+#include "map_textures.h"
 #include "picture_file.h"
+#include "sim/terrain.h"
 
 namespace maptool {
 
@@ -51,10 +55,87 @@ const std::vector<Command>& Commands() {
   static const std::vector<Command> commands = {
       {"help", "Every command with its values.", {}},
       {"status", "What the tool shows: the map, the view, the light, the looks, the time the card takes for a frame.", {}},
-      {"map_list", "The maps there are, by name.", {{"search", "text", false, 0, 0, "only names that contain this"}}},
+      {"map_list", "The maps there are, by name; own: those made here (map_new).", {{"search", "text", false, 0, 0, "only names that contain this"}}},
       {"map_open",
        "Opens a map and shows the whole of it. Answers when it is shown (some seconds).",
        {{"map", "text", true, 0, 0, "its name as map_list gives it, such as X1CA_001"}}},
+      // [ownmap]
+      {"map_new",
+       "Makes a map of your own and opens it: level ground with nine layers to paint with, start places in a ring, each with four mass points and a hydrocarbon. On it sculpted land is real: the game walks on it. "
+       "overlay_save writes it as a map the game plays, in <work>/maps.",
+       {{"name", "text", true, 0, 0, "letters, digits and _, at most 40"},
+        {"title", "text", false, 0, 0, "as the lobby shows it (the name)"},
+        {"description", "text", false, 0, 0, "for the lobby"},
+        {"size", "number", false, 256, 2048, "cells a side: 256 (5 km), 512 (10 km), 1024 (20 km) or 2048 (40 km) (512)"},
+        {"ground", "text", false, 0, 0, "grass, desert, snow, red, lava or crystal (grass)"},
+        {"height", "number", false, 0, 200, "of the level ground, world units (20)"},
+        {"water", "number", false, 0, 200, "the water's height; land lower than it is sea (none)"},
+        {"players", "number", false, 1, 16, "start places (2)"}}},
+      {"map_set", "The title and description of a map of our own.", {{"title", "text", false, 0, 0, "as the lobby shows it"}, {"description", "text", false, 0, 0, "for the lobby"}}},
+      {"map_check",
+       "Looks the map over as the game sees it: start places, mass and AI markers with a fault, path links with no way between their nodes, and how much of the map each kind of unit can stand on.",
+       {}},
+      {"point_list",
+       "The map's start places, mass, hydrocarbon and AI markers, and the kinds there are. Of a map that is not our own: to look at (its path links are not read).",
+       {{"kind", "text", false, 0, 0, "only these"}}},
+      {"point_add",
+       "Puts start places, resources or AI markers on a map of our own and answers with their numbers. The first start place is player 1's.",
+       {{"kind", "text", true, 0, 0, "start, mass, hydrocarbon, Expansion Area, Naval Area, Defensive Point, Rally Point, Land Path Node and more (point_list)"},
+        {"points", "points", false, 0, 8192, "where: [[x, z], ...], 1 to 200 places in world units, one at each"},
+        {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"x", "number", false, 0, 8192, "instead of points, one place: west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"mirror", "text", false, 0, 0, "twins too: none, turn (half a turn about the map's middle), left_right, top_bottom or four (all three) (none)"},
+        {"link", "yesno", false, 0, 0, "path nodes: each linked with the one before it (no)"},
+        {"from", "number", false, 1, 4294967295.0, "path nodes: the first is linked with this node, its twins with that node's twins where they stand"}}},
+      {"point_set",
+       "Moves a start place, a resource or an AI marker of a map of our own.",
+       {{"number", "number", true, 1, 4294967295.0, "which"},
+        {"x", "number", false, 0, 8192, "west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"again", "yesno", false, 0, 0, "your last move of it is taken back first (dragging: one undo)"}}},
+      {"point_remove",
+       "Takes away one, or all within a radius. A start place takes its player's units with it.",
+       {{"number", "number", false, 1, 4294967295.0, "which"},
+        {"x", "number", false, 0, 8192, "or all round a place: west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"radius", "number", false, 0.5, 4096, "world units"}}},
+      {"point_link",
+       "Links two path nodes of one kind: units may go from one to the other.",
+       {{"from", "number", true, 1, 4294967295.0, "one"}, {"to", "number", true, 1, 4294967295.0, "the other"}, {"off", "yesno", false, 0, 0, "no longer (no)"}}},
+      {"stand_list", "The units and buildings that stand on a map of our own from its start.", {{"search", "text", false, 0, 0, "only those with this in them, such as ueb or hostile"}}},
+      {"stand_add",
+       "Stands units or buildings of any faction on a map of our own, civilian ones too, whole or as wrecks; answers with their numbers. They are there in the game. Buildings go onto the game's grid, extractors onto the mass next "
+       "to them. A twin (mirror) of a player's unit belongs to the player on that side.",
+       {{"unit", "text", true, 0, 0, "its id (unit_list)"},
+        {"points", "points", false, 0, 8192, "where: [[x, z], ...], 1 to 200 places in world units, one at each"},
+        {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"x", "number", false, 0, 8192, "instead of points, one place: west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"mirror", "text", false, 0, 0, "twins too: none, turn (half a turn about the map's middle), left_right, top_bottom or four (all three) (none)"},
+        {"heading", "number", false, -360, 360, "degrees it is turned (0)"},
+        {"army", "text", false, 0, 0, "neutral, hostile, or a player's number, such as 1 (neutral)"},
+        {"wreck", "yesno", false, 0, 0, "its wreck instead (no)"}}},
+      {"stand_set",
+       "Moves, turns or gives to another army one unit of a map of our own; what is not given stays.",
+       {{"number", "number", true, 1, 4294967295.0, "which"},
+        {"x", "number", false, 0, 8192, "west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"heading", "number", false, -360, 360, "degrees"},
+        {"army", "text", false, 0, 0, "neutral, hostile, or a player's number"},
+        {"wreck", "yesno", false, 0, 0, "as a wreck"},
+        {"again", "yesno", false, 0, 0, "your last change of it is taken back first (dragging: one undo)"}}},
+      {"stand_remove",
+       "Takes away one, or all within a radius.",
+       {{"number", "number", false, 1, 4294967295.0, "which"},
+        {"x", "number", false, 0, 8192, "or all round a place: west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"radius", "number", false, 0.5, 4096, "world units"}}},
+      {"stand_at",
+       "The unit of a map of our own under a pixel of the last view_shot; number 0: none.",
+       {{"pixel_x", "number", true, 0, 7680, "from the picture's left edge"}, {"pixel_y", "number", true, 0, 4320, "from its top edge"}, {"picture", "number", false, 1, 12, "which of its pictures (1)"}}},
       {"map_info", "The map shown: its size, water, light, ground layers (texture and repeat) and counts.", {}},
       {"view_get", "The window's camera.", {}},
       {"view_set", "Moves the window's camera. What is not given stays as it is.", CameraValues()},
@@ -67,6 +148,7 @@ const std::vector<Command>& Commands() {
         {"height", "number", false, 64, 4320, "pixels (720)"},
         {"name", "text", false, 0, 0, "the files' name: letters, digits, - and _ (shot)"},
         {"seconds", "number", false, 0, 86400, "the moment of the water, wind and weather shown, in seconds; pictures at 0, 0.04, 0.08 and so on make a film (0)"},
+        {"points", "yesno", false, 0, 0, "with the start places, resources, AI markers and their links drawn on it (no)"},
         {"png", "yesno", false, 0, 0, "PNG, exact and large, instead of JPEG"}}},
       {"light_set",
        "The hour and the weather shown. Without any value, or with own: the map's own light.",
@@ -107,7 +189,7 @@ const std::vector<Command>& Commands() {
       {"layer_set",
        "Changes a ground layer, shown at once (another material: after some seconds). What is not given stays. overlay_save keeps it.",
        {{"layer", "number", true, 0, 9, "0 the ground under all others, 1 to 8 painted by masks, 9 the wide tint over all (map_info lists them)"},
-        {"material", "text", false, 0, 0, "one of material_list in the layer's place; own: the map's own again"},
+        {"material", "text", false, 0, 0, "one of material_list in the layer's place (one of your own brings its changes with it); own: the map's own again"},
         {"tint", "colour", false, 0, 4, "red, green and blue times these, such as [1.1, 1, 0.8] (1, 1, 1)"},
         {"brightness", "number", false, 0, 4, "the colour times this (1)"},
         {"contrast", "number", false, 0, 4, "0 one flat colour, 2 twice the difference to its mean (1)"},
@@ -115,6 +197,22 @@ const std::vector<Command>& Commands() {
         {"repeat", "number", false, 0, 4096, "world units one repeat of its texture is wide; 0: as the map has it"},
         {"relief", "number", false, 0, 4, "how strongly its bumps stand out, 0 flat (1)"},
         {"roughness", "number", false, -1, 1, "added to its own: -0.3 shinier, 0.3 duller (0)"}}},
+      {"layer_colors", "The main colours of a ground layer's texture as it is without changes, the commonest first, each with its share: what layer_edit's pick is chosen from.", {{"layer", "number", true, 0, 9, "which"}}},
+      {"layer_edit",
+       "Edits a ground layer's texture, shown at once: one of its colours given another (the grass, not the stones in it; light and dark stay), a second material mixed into it, all its colours turned. "
+       "What is not given stays. The texture's file stays as it is; undo takes it back, overlay_save keeps it, material_save makes it a material of your own.",
+       {{"layer", "number", true, 0, 9, "which (layer_get)"},
+        {"pick", "colour", false, 0, 1, "the colour to change, one of layer_colors; null: none"},
+        {"reach", "number", false, 0, 1, "how unlike it a colour may be and still change: 0.15 only it, 0.3 its neighbours, 1 nearly all (0.3)"},
+        {"to", "colour", false, 0, 1, "what it becomes, as it should look, such as [0.5, 0.2, 0.6]; null: its own"},
+        {"strength", "number", false, 0, 1, "how far it goes there (1)"},
+        {"brightness", "number", false, 0, 4, "the changed part's brightness, times its own (1)"},
+        {"hue", "number", false, -180, 180, "all its colours turned round the colour wheel, degrees (0)"},
+        {"mix", "text", false, 0, 0, "a second material of material_list laid into it; none: without"},
+        {"share", "number", false, 0, 1, "about how much of the ground the second covers (0.5)"},
+        {"where", "text", false, 0, 0, "patches (at first), hollows (between the stones) or tops"},
+        {"patches", "number", false, 4, 64, "how many patches lie side by side in one repeat of the texture (16); few large ones show as a pattern: paint does those better"},
+        {"mix_repeat", "number", false, 1, 8, "how often the second repeats in one repeat of the first (1)"}}},
       {"layer_reset", "A layer, or all of them, as the map has it.", {{"layer", "number", false, 0, 9, "without it: all, and the blend"}}},
       {"layer_blend", "How layers with a material of ours meet.", {{"blend", "text", true, 0, 0, "soft (they fade), height (stones stand out of sand) or own (as listed for the map)"}}},
       {"sculpt",
@@ -155,7 +253,7 @@ const std::vector<Command>& Commands() {
        {{"search", "text", false, 0, 0, "only names or kinds (tree, bush, rock, wreck, other) that contain this"}}},
       {"prop_scatter",
        "One stroke that sets props along a path, turned and sized by chance, on the map or the land outside it. Picture only: units walk through them and "
-       "nobody reclaims them, so trees and rocks stay off walked ground. Shown at once; undo takes it back; overlay_save keeps them.",
+       "nobody reclaims them, so trees and rocks stay off walked ground (on a map of our own the game's own props really stand there: only its points and buildings stay free). Shown at once; undo takes it back; overlay_save keeps them.",
        {{"props", "names", true, 0, 0, "one name of prop_list or a list of up to 50; each place gets one of them by chance (a name given twice comes twice as often)"},
         {"points", "points", false, -4096, 12288, "the path: [[x, z], ...], 1 to 200 places in world units, on the map or the land outside it; one place is a dab"},
         {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
@@ -167,7 +265,7 @@ const std::vector<Command>& Commands() {
         {"size_to", "number", false, 0.05, 20, "the largest (1.2)"},
         {"clumps", "number", false, 0, 1, "0 spread evenly, 1 in groups with bare ground between (0)"},
         {"steep", "number", false, 1, 90, "none where the ground is steeper than this, degrees (40)"},
-        {"keep", "text", false, 0, 0, "ground that stays free: walked (all that units walk on), places (bases, mass, hydrocarbon) or nothing (walked; for bushes places)"},
+        {"keep", "text", false, 0, 0, "ground that stays free: walked (all that units walk on), places (bases, mass, hydrocarbon) or nothing (walked; for bushes and on a map of our own places)"},
         {"water", "yesno", false, 0, 0, "under water too (no)"},
         {"seed", "number", false, 0, 100000, "another number, other places (1)"},
         {"again", "yesno", false, 0, 0, "your last scatter stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
@@ -209,6 +307,8 @@ const std::vector<Command>& Commands() {
         {"color", "colour", false, 0, 1, "red, green and blue as they should look, such as [0.8, 0.1, 0.05]; null: its own"},
         {"strength", "number", false, 0, 1, "0 its own colour, 1 wholly the new one (1)"},
         {"brightness", "number", false, 0, 4, "times its own (1)"},
+        {"also", "colour", false, 0, 1, "a second colour, which some of them have, one here and one there; null: their own (not for grass)"},
+        {"also_share", "number", false, 0, 1, "how many have the second one: 0 none, 0.3 about a third (0)"},
         {"part", "text", false, 0, 0, "green (only what is green; trees and bushes at first) or all (rocks at first; for plants that are not green)"},
         {"own", "yesno", false, 0, 0, "back to its own colours; without props: all of them"}}},
       {"prop_remove", "Takes away one prop placed here.", {{"number", "number", true, 1, 4294967295.0, "which"}}},
@@ -221,6 +321,10 @@ const std::vector<Command>& Commands() {
       {"material_list",
        "Our ground materials, for layer_set; with for unit: what unit_material_set takes.",
        {{"search", "text", false, 0, 0, "only names that contain this"}, {"for", "text", false, 0, 0, "ground (as without) or unit"}}},
+      {"material_save",
+       "Keeps a ground layer as it is now, its changes and its edited texture, as a material of your own beside ours; layer_set takes it on any map. A small recipe, no new picture.",
+       {{"layer", "number", true, 0, 9, "which; it must have one of our materials (layer_get: from)"}, {"name", "text", true, 0, 0, "small letters, digits and _, at most 40; one of your own of that name is replaced"}}},
+      {"material_remove", "Takes one of your own materials out of the list. Maps that use it keep their look.", {{"name", "text", true, 0, 0, "which"}}},
       {"overlay_save", "Keeps the changes to this map in the tool's own folder (the game's files are never written). Read again when the map is opened.", {}},
       {"overlay_load", "The changes last saved for this map; what was not saved is lost.", {}},
       {"overlay_show",
@@ -230,7 +334,7 @@ const std::vector<Command>& Commands() {
        "Which of the map's own decals are drawn: painted roads and stains, cracks and ruts. Takes some seconds.",
        {{"show", "text", true, 0, 0, "all, relief (bumps only), painted (colour only), off, or own (as listed for the map; relief where nothing is)"}}},
       {"ground_at",
-       "The ground at a place of the map, or under a pixel of the last view_shot: where it is, its height, the water's depth over it, its slope.",
+       "The ground at a place of the map, or under a pixel of the last view_shot: where it is, its height, the water's depth over it, its slope, and the ground layers seen there with their textures' own colour at that place (for layer_edit's pick).",
        {{"x", "number", false, 0, 8192, "west to east, world units"},
         {"z", "number", false, 0, 8192, "north to south, world units"},
         {"pixel_x", "number", false, 0, 7680, "instead of x and z: the pixel from the picture's left edge"},
@@ -455,6 +559,19 @@ std::string Lower(std::string s) {
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
 }
+constexpr char kOwnMap[] = "/maps/takumi_own/takumi_own.scmap";  // [ownmap]
+
+// A file written beside the old one, then in its place; its folder is made.
+bool WriteWhole(const std::string& to, const std::string& text, std::string* why) {
+  std::error_code error;
+  std::filesystem::create_directories(std::filesystem::path(to).parent_path(), error);
+  std::ofstream out(to + ".new", std::ios::binary);
+  out << text;
+  out.close();
+  if (out) std::filesystem::rename(to + ".new", to, error);
+  return out && !error ? true : (*why = to + " could not be written", false);
+}
+
 // "/maps/x1ca_001/x1ca_001.scmap" -> "x1ca_001"
 std::string NameOf(const std::string& path) {
   const size_t slash = path.rfind('/');
@@ -597,6 +714,7 @@ MapCommands::MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const st
     const auto info = vfs->GetFileInfo(path);
     return !info || info->size < 1024;
   });
+  vfs_->MountMemoryFile(kOwnMap, "");  // [ownmap]
   ApplyLooks();
 }
 
@@ -610,7 +728,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -621,6 +739,7 @@ void MapCommands::Done(const std::string& json) {
 void MapCommands::Failed(const std::string& why) { queue_.front().answer(false, Quoted(queue_.front().name + ": " + why)); }
 
 void MapCommands::Step(double tick) {
+  if (there_) picture_->world()->standingHidden = !unitShown_.empty();  // [ownmap] (one unit alone is looked at)
   // (what takes no frames is done at once, as many as wait)
   while (!queue_.empty() && !quit_) {
     if (!begun_ && player_.Seeking() && queue_.front().name == "view_shot") return;  // (a play being wound to its moment)
@@ -716,7 +835,8 @@ void MapCommands::ApplyLooks() {
 
 std::string MapCommands::Info() const {
   const render::MapData& m = picture_->world()->map;
-  std::string out = "{\"map\":" + Quoted(ground_.map) + ",\"width\":" + Number(m.width) + ",\"height\":" + Number(m.height) + ",\"ground_shader\":" + Quoted(m.shader);
+  const std::string own = ground_.own ? ",\"title\":" + Quoted(ground_.stage->title) + ",\"description\":" + Quoted(ground_.stage->description) : "";  // [ownmap]
+  std::string out = "{\"map\":" + Quoted(ground_.map) + ",\"own\":" + YesNo(ground_.own != nullptr) + own + ",\"players\":" + std::to_string(ground_.stage->Players()) + ",\"units\":" + std::to_string(ground_.stage->units.size()) + ",\"width\":" + Number(m.width) + ",\"height\":" + Number(m.height) + ",\"ground_shader\":" + Quoted(m.shader);
   if (!m.heights.empty()) {
     const auto ends = std::minmax_element(m.heights.begin(), m.heights.end());
     out += ",\"lowest\":" + Number(*ends.first * m.heightScale) + ",\"highest\":" + Number(*ends.second * m.heightScale);
@@ -738,9 +858,16 @@ std::string MapCommands::Info() const {
   return out + "],\"decals\":" + Number(static_cast<double>(m.decals.size())) + ",\"props\":" + Number(static_cast<double>(m.props.size())) + "}";
 }
 
-std::string MapCommands::OverlayFile(const char* name) const { return work_ + "/overlays/" + ground_.map + "/" + name; }
+std::string MapCommands::OverlayFile(const char* name) const { return ground_.own ? OwnFolder() + "/" + ground_.map + "/overlay/" + name : work_ + "/overlays/" + ground_.map + "/" + name; }
 
 bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
+  ++changed_;  // [ownmap]
+  ServeOwn();
+  if (!ground_.own) {
+    Stage others = Stage::From(moho::MarkersOf(vfs_->ReadFile(ground_.path.substr(0, ground_.path.rfind('.')) + "_save.lua").value_or("")));
+    others.locked = true;
+    ground_.stage = std::make_shared<Stage>(std::move(others));
+  }
   ground_.layers = render::LayerLooks();
   ground_.planet = render::PlanetLight();
   ground_.propLooks = {};
@@ -754,7 +881,8 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
     if (!ground_.paint->Read(file, why)) return *why = OverlayFile("paint.bin") + " cannot be read: " + *why, false;
   }
   ground_.props = std::make_shared<render::OverlayProps>();
-  if (std::ifstream props(OverlayFile("props.bin"), std::ios::binary); props) {
+  const bool ownProps = ground_.own && FileThere(OwnFolder() + "/" + ground_.map + "/takumi/props.bin");  // [ownmap] (with those that really stand there)
+  if (std::ifstream props(OverlayFile(ownProps ? "../takumi/props.bin" : "props.bin"), std::ios::binary); props) {
     const std::string file((std::istreambuf_iterator<char>(props)), std::istreambuf_iterator<char>());
     if (!ground_.props->Read(file, ground_.paint->width / ground_.paint->per, ground_.paint->height / ground_.paint->per, why)) return *why = OverlayFile("props.bin") + " cannot be read: " + *why, false;
   }
@@ -833,6 +961,7 @@ void MapCommands::ShowHeights(bool fresh) {
   if (ours != propsOurs_) ShowProps();
   world.planet = ours ? ground_.planet : render::PlanetLight();
   world.SetPropLooks(ours ? ground_.propLooks : render::PropLooks());
+  ShowStage();  // [ownmap]
   world.terrain.Mark(showProtected_ ? s.overlay.protectedVertices : std::vector<uint8_t>());
 }
 
@@ -840,6 +969,7 @@ bool MapCommands::ShowPatch(const Sculpture::Patch& patch) {
   if (patch.rect.Empty()) return false;
   const Sculpture::Rect& r = patch.rect;
   if (heightsOurs_) picture_->world()->SetHeights(r.x0, r.z0, r.x1, r.z1, ground_.sculpture->Heights(r, true));
+  if (ground_.own) ++changed_, ShowStage();  // [ownmap]
   return true;
 }
 
@@ -1670,7 +1800,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     const bool go = v["time"].kind == JsonValue::Number || v["step"].kind == JsonValue::Number;
     const bool atEnd = player_.Time() >= player_.Seconds() - 1e-6;
     player_.paused = Yes(v["paused"], go || player_.paused);
-    if (go) player_.Seek(v["time"].NumberOr(player_.Time()) + v["step"].NumberOr(0));
+    if (go) player_.Seek(v["time"].NumberOr(player_.Bound()) + v["step"].NumberOr(0));
     else if (!player_.paused && atEnd) player_.Seek(0);
     if (!player_.On()) return StopPlay(), failed("it cannot be played again");
     return go ? wait() : done(PlayJson(false));
@@ -2003,14 +2133,124 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
   return true;
 }
 
+bool MapCommands::IsMaterial(const std::string& name) {
+  if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
+  return std::find(materials_.begin(), materials_.end(), name) != materials_.end();
+}
+
+bool MapCommands::EditTexture(const JsonValue& v, render::LayerLook* l, std::string* why) {
+  auto colour = [&v](const char* name, float out[3]) {
+    for (size_t k = 0; k < v[name].items.size() && k < 3; ++k) out[k] = static_cast<float>(v[name].items[k].number);
+    if (NullGiven(v, name)) std::fill(out, out + 3, -1.0f);
+  };
+  colour("pick", l->pick);
+  colour("to", l->to);
+  const bool changed = v["to"].items.size() == 3 || v["reach"].kind == JsonValue::Number || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number;
+  if (l->pick[0] < 0 && changed) return *why = "pick is needed: which colour changes (layer_colors lists them)", false;
+  if (v["mix"].kind == JsonValue::String) {
+    const std::string mix = Lower(v["mix"].text);
+    if (mix != "none" && !IsMaterial(mix)) return *why = "there is no material \"" + v["mix"].text + "\" of ours to mix in; material_list gives the names", false;
+    l->mix = mix == "none" ? "" : mix;
+  }
+  if (v["where"].kind == JsonValue::String) {
+    const std::string where = Lower(v["where"].text);
+    if (where != "patches" && where != "hollows" && where != "tops") return *why = "where is patches, hollows or tops", false;
+    l->where = where == "patches" ? "" : where;
+  }
+  auto take = [&v](const char* name, float* value) { *value = static_cast<float>(v[name].NumberOr(*value)); };
+  take("reach", &l->reach);
+  take("strength", &l->toStrength);
+  take("brightness", &l->toBrightness);
+  take("hue", &l->hue);
+  take("share", &l->share);
+  take("patches", &l->patches);
+  take("mix_repeat", &l->mixRepeat);
+  return true;
+}
+
+std::vector<MapCommands::LayerThere> MapCommands::LayersAt(float x, float z) {
+  std::vector<LayerThere> out;
+  const render::World& world = *picture_->world();
+  const render::MapData& m = world.map;
+  render::PaintedMasks masks;
+  masks.Begin(m, *ground_.paint);
+  if (!masks.Open() || m.width < 1 || m.height < 1) return out;
+  const int per = ground_.paint->per, sx = std::clamp(static_cast<int>(x) * per, 0, ground_.paint->width - 1), sz = std::clamp(static_cast<int>(z) * per, 0, ground_.paint->height - 1);
+  if (ground_.shown == "ours") masks.Lay(*ground_.paint, {std::max(sx - 2, 0), std::max(sz - 2, 0), std::min(sx + 3, ground_.paint->width - 1), std::min(sz + 3, ground_.paint->height - 1)});
+  const int px = std::clamp(static_cast<int>(x / static_cast<float>(m.width) * static_cast<float>(masks.width)), 0, masks.width - 1);
+  const int pz = std::clamp(static_cast<int>(z / static_cast<float>(m.height) * static_cast<float>(masks.height)), 0, masks.height - 1);
+  const size_t at = (static_cast<size_t>(pz) * static_cast<size_t>(masks.width) + static_cast<size_t>(px)) * 4;
+  float share[9] = {1};
+  for (size_t i = 1; i < 9; ++i) {  // (each lies over those before it)
+    if (m.albedo[i].texture.empty() || (i > 4 && m.shader != "TTerrainXP")) continue;
+    share[i] = std::clamp(static_cast<float>(masks.pixels[(i - 1) / 4][at + (i - 1) % 4]) / 255 * 2 - 1, 0.0f, 1.0f);
+    for (size_t k = 0; k < i; ++k) share[k] *= 1 - share[i];
+  }
+  for (int i = 0; i < 9; ++i) {
+    if (share[i] < 0.02f) continue;
+    LayerThere l{i, share[i], {-1, -1, -1}};
+    const float repeat = world.terrain.LayerRepeat(i);
+    if (repeat > 0) textures_.At(world.terrain.LayerFile(i), [this](const std::string& path) { return vfs_->ReadFile(path).value_or(std::string()); }, x / repeat, z / repeat, l.color);
+    out.push_back(l);
+  }
+  std::sort(out.begin(), out.end(), [](const LayerThere& a, const LayerThere& b) { return a.share > b.share; });
+  return out;
+}
+
+bool MapCommands::LayerColours(const JsonValue& v, std::string* why, std::string* json) {
+  const render::Terrain& terrain = picture_->world()->terrain;
+  const double number = v["layer"].number;
+  const std::string file = number == std::floor(number) ? terrain.LayerFile(static_cast<int>(number)) : std::string();
+  if (file.empty()) return *why = "the map has no layer " + Number(number), false;
+  const auto text = vfs_->ReadFile(file);
+  const std::vector<TextureColour> colours = text ? MainColours(*text) : std::vector<TextureColour>();
+  if (colours.empty()) return *why = "the texture of layer " + Number(number) + " cannot be read", false;
+  std::string out;
+  for (const TextureColour& c : colours) out += (out.empty() ? "" : ",") + std::string("{\"color\":") + Triple({c.color[0], c.color[1], c.color[2]}) + ",\"share\":" + Number(c.share) + "}";
+  *json = "{\"layer\":" + Number(number) + ",\"material\":" + (terrain.LayerMaterial(static_cast<int>(number)).empty() ? std::string("null") : Quoted(terrain.LayerMaterial(static_cast<int>(number)))) + ",\"colors\":[" + out + "]}";
+  return true;
+}
+
+bool MapCommands::KeepMaterial(const JsonValue& v, std::string* why, std::string* json) {
+  const std::string name = v["name"].text;
+  if (name.empty() || name.size() > 40 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) return *why = "name takes small letters, digits and _, at most 40", false;
+  if (IsMaterial(name) || name == "own") return *why = name + " is one of ours; take another name", false;
+  const std::string file = MaterialFolder() + "/" + name + ".json";
+  std::error_code error;
+  if (v["layer"].kind != JsonValue::Number) {  // (material_remove: put aside, not deleted)
+    if (!FileThere(file)) return *why = "there is no material \"" + name + "\" of your own", false;
+    std::filesystem::rename(file, file + ".removed", error);
+    if (error) return *why = file + " could not be put aside", false;
+    *json = "{\"removed\":" + Quoted(name) + "}";
+    return true;
+  }
+  const double number = v["layer"].number;
+  if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return *why = "the map has no layer " + Number(number), false;
+  render::LayerLook look = ground_.layers.layers[static_cast<size_t>(number)];
+  if (look.material.empty()) look.material = picture_->world()->terrain.LayerMaterial(static_cast<int>(number));
+  if (look.material.empty()) return *why = "layer " + Number(number) + " has the game's own texture; give it one of our materials first (layer_set)", false;
+  std::filesystem::create_directories(MaterialFolder(), error);
+  {
+    std::ofstream out(file + ".new", std::ios::binary);
+    out << render::WriteLayerLook(look) << "\n";
+    out.close();
+    if (!out) return *why = file + " could not be written", false;
+  }
+  std::filesystem::rename(file + ".new", file, error);
+  if (error) return *why = file + " could not be written", false;
+  *json = "{\"saved\":" + Quoted(name) + ",\"from\":" + Quoted(look.material) + "}";
+  return true;
+}
+
 bool MapCommands::ColourProps(const JsonValue& v, std::string* why) {
   std::vector<std::string> names;
   if (v["props"].kind == JsonValue::String) names.push_back(Lower(v["props"].text));
   for (const JsonValue& n : v["props"].items) names.push_back(Lower(n.text));
   const bool own = Yes(v["own"], false);
-  const bool given = v["color"].items.size() == 3 || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number || v["part"].kind == JsonValue::String || NullGiven(v, "color");
+  const bool given = v["color"].items.size() == 3 || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number || v["part"].kind == JsonValue::String || NullGiven(v, "color") ||
+                     v["also"].items.size() == 3 || NullGiven(v, "also") || v["also_share"].kind == JsonValue::Number;
   if (names.empty() && given) return *why = "props is needed: tree, bush, rock, grass, or names of prop_list", false;
-  if (!names.empty() && !given && !own) return *why = "a color, strength, brightness or part is needed (or own)", false;
+  if (!names.empty() && !given && !own) return *why = "a color, strength, brightness, also or part is needed (or own)", false;
   const std::string part = Lower(v["part"].StringOr(""));
   if (!part.empty() && part != "green" && part != "all") return *why = "part is green or all", false;
   render::PropLooks looks = ground_.propLooks;
@@ -2033,6 +2273,12 @@ bool MapCommands::ColourProps(const JsonValue& v, std::string* why) {
     if (NullGiven(v, "color")) std::fill(std::begin(l.color), std::end(l.color), -1.0f);
     l.strength = static_cast<float>(v["strength"].NumberOr(l.strength));
     l.brightness = static_cast<float>(v["brightness"].NumberOr(l.brightness));
+    if (v["also"].items.size() == 3) {  // [texedit]
+      for (size_t i = 0; i < 3; ++i) l.also[i] = static_cast<float>(v["also"].items[i].number);
+      if (l.alsoShare == 0) l.alsoShare = 0.3f;
+    }
+    if (NullGiven(v, "also")) std::fill(std::begin(l.also), std::end(l.also), -1.0f);
+    l.alsoShare = static_cast<float>(v["also_share"].NumberOr(l.alsoShare));
     if (!part.empty()) l.all = part == "all";
   }
   if (looks.by.size() > 1000) return *why = "1000 coloured props are the most", false;
@@ -2042,6 +2288,497 @@ bool MapCommands::ColourProps(const JsonValue& v, std::string* why) {
   Remember(std::move(change));
   ShowHeights(false);
   return true;
+}
+
+// [ownmap] Maps of our own: their files are the engine's (sim/new_map.h), in <work>/maps; the one that is open is served to all that reads a
+// map's file from memory, at one path, so that a new one needs no new search path.
+
+std::vector<std::string> MapCommands::OwnMaps() const {
+  std::vector<std::string> names;
+  std::error_code no;
+  for (auto it = std::filesystem::directory_iterator(OwnFolder(), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
+    const std::string name = it->path().filename().string();
+    if (FileThere(OwnFolder() + "/" + name + "/" + name + ".scmap")) names.push_back(name);
+  }
+  return names;
+}
+
+void MapCommands::ServeOwn() {
+  if (!ground_.own) return;
+  std::string file, why;
+  if (ground_.own->Write(&file, &why)) vfs_->SetMemoryFile(kOwnMap, std::move(file));
+}
+
+bool MapCommands::ReadOwn(const std::string& name, std::string* why) {
+  moho::NewMap map;
+  auto file = std::make_shared<moho::ScmapFile>();
+  if (!moho::ReadMap(OwnFolder(), name, &map, file.get(), why)) return false;
+  ground_.map = name;
+  ground_.path = kOwnMap;
+  if (FileThere(OwnFolder() + "/" + name + "/takumi/props.bin")) file->props.clear();  // (they are in it, and stand as the tool's)
+  ground_.stage = std::make_shared<Stage>(Stage::From(map));
+  ground_.own = std::move(file);
+  return true;
+}
+
+bool MapCommands::MakeMap(const JsonValue& v, std::string* why) {
+  const std::string name = v["name"].text, low = Lower(name);
+  if (!Plain(name, 40, true) || name.find('-') != std::string::npos) return *why = "name may hold letters, digits and _ only, 40 at most", false;
+  std::vector<std::string> taken = OwnMaps();
+  for (const std::string& path : maps_) taken.push_back(NameOf(path));
+  for (const std::string& t : taken)
+    if (Lower(t) == low) return *why = "there is a map " + name + " already: take another name", false;
+  const int size = static_cast<int>(v["size"].NumberOr(512));
+  if (size != 256 && size != 512 && size != 1024 && size != 2048) return *why = "size is 256, 512, 1024 or 2048", false;
+  moho::ScmapFile file;
+  std::vector<std::string> materials;
+  if (!NewGround(Lower(v["ground"].StringOr("grass")), size, static_cast<float>(v["height"].NumberOr(20)), static_cast<float>(v["water"].NumberOr(-1)), &file, &materials)) {
+    std::string kinds;
+    for (const std::string& k : GroundKinds()) kinds += (kinds.empty() ? "" : ", ") + k;
+    return *why = "ground is one of " + kinds, false;
+  }
+  Stage stage = NewStage(static_cast<int>(v["players"].NumberOr(2)), static_cast<float>(file.width), static_cast<float>(file.height));
+  stage.title = v["title"].StringOr(name);
+  stage.description = v["description"].StringOr("");
+  std::error_code no;
+  std::filesystem::create_directories(OwnFolder(), no);
+  if (!moho::WriteMap(OwnFolder(), stage.Map(name), file, why)) return false;
+  // our materials for its layers, where they are there (they can be changed as any)
+  render::LayerLooks looks;
+  bool any = false;
+  JsonValue listed;  // (no world yet that could say, when this is the first map)
+  std::string none;
+  render::ReadJson(vfs_->ReadFile(std::string(render::kRemasteredTerrain) + "/remap.json").value_or("{}"), &listed, &none);
+  for (size_t i = 0; i < materials.size(); ++i)
+    if (!materials[i].empty() && listed["materials"][materials[i]].kind == JsonValue::Object) looks.layers[i].material = materials[i], any = true;
+  return !any || WriteWhole(OwnFolder() + "/" + name + "/overlay/materials.json", render::WriteLayerLooks(looks, ""), why);
+}
+
+bool MapCommands::SaveOwn(std::string* why) {
+  render::World& world = *picture_->world();
+  moho::ScmapFile file = *ground_.own;
+  file.heights = ground_.sculpture->Heights(ground_.sculpture->All(), true);
+  PictureHeights(&file);
+  if (!ground_.paint->Empty()) {
+    render::PaintedMasks masks;
+    masks.Begin(world.map, *ground_.paint);
+    masks.Lay(*ground_.paint, ground_.paint->All());
+    file.maskLow = masks.Dds(false), file.maskHigh = masks.Dds(true);
+  }
+  // the game's own props really stand there in the game; ours, and what stands outside the map, are for the eye (the overlay's)
+  const std::string shown = ground_.shown;
+  ground_.shown = "ours";
+  ShowHeights(false);  // (they stand on our ground)
+  render::OverlayProps eye = *ground_.props;
+  eye.placed.clear();
+  for (const render::OverlayProp& p : ground_.props->placed) {
+    const std::string& blueprint = ground_.props->kinds[p.kind];
+    const render::Mat4* m = world.OverlayPropPlace(p.number);
+    const bool inside = p.x >= 0 && p.z >= 0 && p.x <= static_cast<float>(file.width) && p.z <= static_cast<float>(file.height);
+    if (!m || !inside || !blueprint.starts_with("/env/")) {
+      eye.placed.push_back(p);
+      continue;
+    }
+    moho::ScmapFile::Prop out;
+    out.blueprint = blueprint;
+    for (int k = 0; k < 3; ++k) {
+      const float length = std::max(1e-6f, std::sqrt(m->m[0][k] * m->m[0][k] + m->m[1][k] * m->m[1][k] + m->m[2][k] * m->m[2][k]));
+      for (int row = 0; row < 3; ++row) out.axes[static_cast<size_t>(k * 3 + row)] = m->m[row][k] / length;
+      out.scale[static_cast<size_t>(k)] = p.size;
+      out.position[static_cast<size_t>(k)] = m->m[k][3];
+    }
+    file.props.push_back(std::move(out));
+  }
+  ground_.shown = shown;
+  ShowHeights(false);
+  if (!moho::WriteMap(OwnFolder(), ground_.stage->Map(ground_.map), file, why)) return false;
+  std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
+  if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
+  return WriteWhole(OverlayFile(), render::WriteLayerLooks(ground_.layers, more), why) && WriteWhole(OverlayFile("props.bin"), eye.Write(file.width, file.height), why) &&
+         WriteWhole(OwnFolder() + "/" + ground_.map + "/takumi/props.bin", ground_.props->Write(file.width, file.height), why);
+}
+
+const UnitSeat& MapCommands::SeatOf(const std::string& unit) {
+  const auto at = seats_.find(unit);
+  return at != seats_.end() ? at->second : seats_[unit] = ReadSeat(*vfs_, picture_->world()->models.UnitBlueprintPath(unit));
+}
+
+void MapCommands::Seat(const Stage& s, const std::string& unit, float* x, float* z) {
+  const UnitSeat& seat = SeatOf(unit);
+  if (!seat.structure) return;
+  if (seat.extractor || seat.hydrocarbon) {
+    const Stage::Point* best = nullptr;
+    float away = 4;
+    for (const Stage::Point& p : s.points)
+      if (p.kind == (seat.extractor ? "mass" : "hydrocarbon") && std::hypot(p.x - *x, p.z - *z) < away) away = std::hypot(p.x - *x, p.z - *z), best = &p;
+    if (best) return void((*x = best->x, *z = best->z));
+  }
+  auto grid = [](float at, float size) { return static_cast<int>(size) % 2 ? std::floor(at) + 0.5f : std::round(at); };
+  *x = grid(*x, seat.sizeX), *z = grid(*z, seat.sizeZ);
+}
+
+void MapCommands::ShowStage() {
+  render::World& world = *picture_->world();
+  world.standing.clear();
+  if (!ground_.stage) return;
+  // (one colour a player, then the two civilian armies')
+  static const uint32_t players[16] = {0x436eee, 0xe80a0a, 0xfafa00, 0x2e8b57, 0xff873e, 0x9161ff, 0xffffff, 0xff88ff, 0x616d7e, 0x131cd3, 0x5f01a7, 0xff32ff, 0xffbf80, 0xb76518, 0x901427, 0x40bf40};
+  for (const Stage::Unit& u : ground_.stage->units) {
+    render::World::Figure f;
+    f.unit = u.is.blueprint;
+    f.wreck = u.is.wreck;
+    f.heading = u.is.turn;
+    const UnitSeat& seat = SeatOf(f.unit);
+    const float ground = picture_->TerrainHeight(u.is.at.x, u.is.at.z);
+    f.position = {u.is.at.x, seat.seabed || f.wreck ? ground : std::max(ground, picture_->GroundHeight(u.is.at.x, u.is.at.z) - seat.under), u.is.at.z};
+    const uint32_t c = u.is.army > 0 ? players[(u.is.army - 1) % 16] : u.is.army == moho::NewMap::kHostile ? 0xa01010 : 0xb0b0a0;
+    f.color = {static_cast<float>(c >> 16 & 255) / 255, static_cast<float>(c >> 8 & 255) / 255, static_cast<float>(c & 255) / 255};
+    world.standing.push_back(std::move(f));
+  }
+}
+
+void MapCommands::MarkPoints(bool show) {
+  render::World& world = *picture_->world();
+  world.photoLines.clear();
+  world.photoDecals.clear();
+  if (!show || !ground_.stage) return;
+  auto over = [&](float x, float z) { return render::Vec3{x, picture_->GroundHeight(x, z) + 0.3f, z}; };
+  auto line = [&](float ax, float az, float bx, float bz, uint32_t color, float width) {  // (along the ground)
+    const int pieces = std::clamp(static_cast<int>(std::hypot(bx - ax, bz - az) / 4), 1, 400);
+    render::Vec3 before = over(ax, az);
+    for (int i = 1; i <= pieces; ++i) {
+      const float t = static_cast<float>(i) / static_cast<float>(pieces);
+      const render::Vec3 now = over(ax + (bx - ax) * t, az + (bz - az) * t);
+      world.photoLines.push_back({before, now, color, width});
+      before = now;
+    }
+  };
+  for (const Stage::Point& p : ground_.stage->points) {
+    const bool mass = p.kind == "mass", hydro = p.kind == "hydrocarbon", start = p.kind == "start";
+    uint32_t color = mass ? 0xff50ff50u : hydro ? 0xffffb030u : 0xffffffffu;
+    if (mass) world.photoDecals.push_back({"/env/common/splats/mass_marker.dds", p.x, p.z, 2, 2});
+    if (hydro) world.photoDecals.push_back({"/env/common/splats/hydrocarbon_marker.dds", p.x, p.z, 6, 6});
+    for (const moho::AiMarkerType& t : moho::AiMarkerTypes())
+      if (p.kind == t.type) color = static_cast<uint32_t>(std::strtoul(t.color, nullptr, 16));
+    const float radius = start ? 8.0f : mass ? 1.5f : hydro ? 4.0f : IsPath(p.kind) ? 2.0f : 5.0f;
+    const int sides = start || mass || hydro ? 24 : 4;  // (AI markers: diamonds)
+    for (int i = 0; i < sides; ++i) {
+      const float a = static_cast<float>(i) * 6.2831853f / static_cast<float>(sides), b = static_cast<float>(i + 1) * 6.2831853f / static_cast<float>(sides);
+      line(p.x + std::sin(a) * radius, p.z + std::cos(a) * radius, p.x + std::sin(b) * radius, p.z + std::cos(b) * radius, color, start ? 4.0f : 3.0f);
+    }
+  }
+  for (const auto& link : ground_.stage->links) {
+    const Stage::Point *a = ground_.stage->FindPoint(link.first), *b = ground_.stage->FindPoint(link.second);
+    const bool bad = check_ && std::find(check_->badLinks.begin(), check_->badLinks.end(), link) != check_->badLinks.end();
+    if (a && b) line(a->x, a->z, b->x, b->z, bad ? 0xffff3020u : 0xffc0e0ffu, 2);
+  }
+}
+
+uint32_t MapCommands::StandUnder(const render::Ray& ray) {
+  render::World& world = *picture_->world();
+  if (world.standing.empty() || world.standingHidden || !ground_.stage) return 0;
+  render::Vec3 at;
+  float far = 20000;
+  Under(ray, true, &at, &far);
+  const int which = world.StandingAt(ray, far);
+  return which < 0 ? 0 : ground_.stage->units[static_cast<size_t>(which)].number;
+}
+
+bool MapCommands::StandBox(uint32_t number, render::Vec3 corners[8]) {
+  if (!there_ || !ground_.stage) return false;
+  const Stage::Unit* u = ground_.stage->FindUnit(number);
+  return u && picture_->world()->StandingBox(static_cast<size_t>(u - ground_.stage->units.data()), corners);
+}
+
+bool MapCommands::TakeCheck() {
+  if (!checking_.valid()) return false;
+  if (checking_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return true;
+  auto made = std::make_shared<Checked>();
+  made->found = checking_.get();
+  for (const int i : made->found.badLinks)
+    if (i >= 0 && static_cast<size_t>(i) < checkLinks_.size()) made->badLinks.push_back(checkLinks_[static_cast<size_t>(i)]);
+  made->number = checkOf_;
+  if (checkMap_ == ground_.map) check_ = std::move(made);
+  return false;
+}
+
+// What is checked is the ground the game walks on: on a map of ours with what was sculpted, on another its file's.
+std::shared_ptr<const MapCommands::Checked> MapCommands::CheckNow() {
+  if (check_ && checkMap_ != ground_.map) check_ = nullptr;  // (another map's)
+  if (!there_ || TakeCheck() || checkOf_ == changed_) return check_;
+  if (begun_ && queue_.front().name != "map_check") return check_;
+  checkOf_ = changed_;
+  checkMap_ = ground_.map;
+  checkLinks_ = ground_.stage->links;
+  std::string data;
+  std::vector<uint16_t> heights;
+  if (ground_.own) heights = ground_.sculpture->Heights(ground_.sculpture->All(), true);
+  else data = vfs_->ReadFile(ground_.path).value_or("");
+  checking_ = std::async(std::launch::async, [own = ground_.own, heights = std::move(heights), data = std::move(data), stage = ground_.stage]() mutable {
+    std::string why;
+    if (own) {
+      moho::ScmapFile file = *own;
+      file.heights = std::move(heights);
+      if (!file.Write(&data, &why)) return moho::MapCheck();
+    }
+    moho::TerrainMap ground;
+    if (!ground.Load(data, &why)) return moho::MapCheck();
+    bool blocking[256] = {};
+    blocking[9] = blocking[230] = true;
+    return moho::CheckMap(ground, blocking, stage->Map(""));
+  });
+  return check_;
+}
+
+std::string MapCommands::StandJson(const Stage::Unit& u) const {
+  return "{\"number\":" + std::to_string(u.number) + ",\"unit\":" + Quoted(u.is.blueprint) + ",\"x\":" + Number(u.is.at.x) + ",\"z\":" + Number(u.is.at.z) + ",\"heading\":" +
+         Number(std::round(std::remainder(u.is.turn / kDegree, 360.0f) * 10) / 10) + ",\"army\":" + Quoted(u.is.army > 0 ? std::to_string(u.is.army) : u.is.army ? "hostile" : "neutral") + ",\"wreck\":" + YesNo(u.is.wreck) + "}";
+}
+static std::string PointJson(const Stage& s, const Stage::Point& p) {
+  std::string more, links;
+  if (p.kind == "start") {
+    int player = 1;
+    for (const Stage::Point& q : s.points) {
+      if (&q == &p) break;
+      player += q.kind == "start";
+    }
+    more = ",\"player\":" + std::to_string(player);
+  }
+  for (const auto& [a, b] : s.links)
+    if (a == p.number || b == p.number) links += (links.empty() ? "" : ",") + std::to_string(a == p.number ? b : a);
+  return "{\"number\":" + std::to_string(p.number) + ",\"kind\":" + Quoted(p.kind) + ",\"x\":" + Number(p.x) + ",\"z\":" + Number(p.z) + more + (links.empty() ? "" : ",\"links\":[" + links + "]") + "}";
+}
+
+bool MapCommands::Places(const JsonValue& v, std::vector<Spot>* places, std::string* why) const {
+  std::vector<std::pair<float, float>> points;
+  if (v["points"].items.empty() && v["pixels"].items.empty()) {
+    if (v["x"].kind != JsonValue::Number || v["z"].kind != JsonValue::Number) return *why = "points, pixels, or x and z are needed", false;
+    points.emplace_back(static_cast<float>(v["x"].number), static_cast<float>(v["z"].number));
+  } else if (!PathFrom(v, &points, why)) {
+    return false;
+  }
+  for (const auto& [x, z] : points) places->push_back({x, z, static_cast<float>(v["heading"].NumberOr(0)) * kDegree});
+  return true;
+}
+
+void MapCommands::ChangeStage(const std::string& command, Stage stage, uint32_t of, bool again) {
+  const std::string& by = queue_.front().by;
+  Change change{command, ground_.layers, ground_.layers, {}, {}, {}, {}};
+  change.stageBefore = ground_.stage;
+  if (again && !undo_.empty() && undo_.back().command == command && undo_.back().stageOf == of && undo_.back().by == by) {
+    change.stageBefore = undo_.back().stageBefore;
+    undo_.pop_back();
+  }
+  ground_.stage = std::make_shared<Stage>(std::move(stage));
+  change.stageAfter = ground_.stage;
+  change.stageOf = of;
+  change.by = by;
+  Remember(std::move(change));
+  ++changed_;
+  ShowStage();
+}
+
+bool MapCommands::DoStage(const std::string& name, const JsonValue& v) {
+  const bool point = name.starts_with("point_"), stand = name.starts_with("stand_");
+  if (!point && !stand && name != "map_set") return false;
+  auto done = [this](const std::string& json) { return Done(json), true; };
+  auto failed = [this](const std::string& why) { return Failed(why), true; };
+  std::string why, out;
+  const std::shared_ptr<const Stage> was = ground_.stage;
+  const Stage& now = *was;
+  float w = 0, h = 0;
+  picture_->MapSize(&w, &h);
+  const uint32_t number = static_cast<uint32_t>(v["number"].NumberOr(0));
+  if (name == "point_list") {
+    const std::string wanted = Lower(v["kind"].StringOr(""));
+    for (const Stage::Point& p : now.points)
+      if (wanted.empty() || Lower(p.kind) == wanted) out += (out.empty() ? "" : ",") + PointJson(now, p);
+    std::string kinds = "\"start\",\"mass\",\"hydrocarbon\"";
+    for (const moho::AiMarkerType& t : moho::AiMarkerTypes()) kinds += "," + Quoted(t.type);
+    return done("{\"locked\":" + std::string(YesNo(now.locked)) + ",\"points\":[" + out + "],\"kinds\":[" + kinds + "]}");
+  }
+  if (name == "stand_list") {
+    const std::string wanted = Lower(v["search"].StringOr(""));
+    int n = 0;
+    for (const Stage::Unit& u : now.units)
+      if (const std::string json = StandJson(u); json.find(wanted) != std::string::npos) out += (n++ ? "," : "") + json;
+    return done("{\"count\":" + std::to_string(n) + ",\"units\":[" + out + "]}");
+  }
+  if (name == "stand_at") {
+    const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+    if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
+    const Stage::Unit* u = now.FindUnit(StandUnder(shots_[which].camera.PixelRay(static_cast<float>(v["pixel_x"].number), static_cast<float>(v["pixel_y"].number), static_cast<float>(shotWidth_), static_cast<float>(shotHeight_))));
+    return done(u ? StandJson(*u) : "{\"number\":0}");
+  }
+  if (!ground_.own) return failed("only on a map of our own (map_new): the game's maps keep what stands on them");
+  Stage s = now;
+  const bool again = Yes(v["again"], false);
+  auto army = [&](int* to) {
+    const std::string text = Lower(v["army"].StringOr(""));
+    const int player = std::atoi(text.c_str());
+    if (text.empty()) return true;
+    if (text == "neutral") return *to = moho::NewMap::kNeutral, true;
+    if (text == "hostile") return *to = moho::NewMap::kHostile, true;
+    if (text == std::to_string(player) && player >= 1 && player <= s.Players()) return *to = player, true;
+    return why = "army is neutral, hostile or a player's number, 1 to " + std::to_string(s.Players()), false;
+  };
+  // (start places and resources stand in the middle of a cell)
+  auto onGrid = [&](const std::string& kind, float* x, float* z) {
+    if (kind == "start" || kind == "mass" || kind == "hydrocarbon") *x = std::min(std::floor(*x), w - 1) + 0.5f, *z = std::min(std::floor(*z), h - 1) + 0.5f;
+  };
+
+  if (name == "map_set") {
+    s.title = v["title"].StringOr(s.title);
+    s.description = v["description"].StringOr(s.description);
+    out = "{\"title\":" + Quoted(s.title) + ",\"description\":" + Quoted(s.description) + "}";
+    if (s.title != now.title || s.description != now.description) ChangeStage(name, std::move(s));
+    return done(out);
+  }
+  if (name == "point_add" || name == "stand_add") {
+    std::vector<Spot> places;
+    if (!Places(v, &places, &why)) return failed(why);
+    const std::string mirror = Lower(v["mirror"].StringOr("none"));
+    const std::string kind = point ? PointKind(v["kind"].text) : "", id = stand ? Lower(v["unit"].text) : "";
+    if (point && kind.empty()) return failed("there is no kind \"" + v["kind"].text + "\"; point_list gives them");
+    if (stand && (!Plain(id, 32, true) || !vfs_->GetFileInfo(picture_->world()->models.UnitBlueprintPath(id)))) return failed("there is no unit \"" + v["unit"].text + "\"; unit_list gives them");
+    const bool joined = point && Yes(v["link"], false);
+    const uint32_t fromNumber = point ? static_cast<uint32_t>(v["from"].NumberOr(0)) : 0;
+    if ((joined || fromNumber) && !IsPath(kind)) return failed("only path nodes are linked");
+    const Stage::Point* from = now.FindPoint(fromNumber);
+    if (fromNumber && (!from || from->kind != kind)) return failed("from is no " + kind);
+    moho::NewMap::Unit unit;
+    unit.blueprint = id;
+    unit.wreck = Yes(v["wreck"], false);
+    if (stand && !army(&unit.army)) return failed(why);
+    if (unit.wreck) unit.army = moho::NewMap::kNeutral;
+    // whose a twin is: the player's who starts nearest to where its own player's twin would
+    auto twinArmy = [&](const std::string& way) {
+      if (unit.army <= 0) return unit.army;
+      std::vector<const Stage::Point*> starts;
+      for (const Stage::Point& p : s.points)
+        if (p.kind == "start") starts.push_back(&p);
+      const Stage::Point& own = *starts[static_cast<size_t>(unit.army - 1)];
+      std::vector<Spot> at;
+      Twins(way, w, h, {own.x, own.z, 0}, &at);
+      if (at.empty()) return unit.army;
+      auto away = [&](const Stage::Point* p) { return std::hypot(p->x - at[0].x, p->z - at[0].z); };
+      return static_cast<int>(std::min_element(starts.begin(), starts.end(), [&](const auto* a, const auto* b) { return away(a) < away(b); }) - starts.begin()) + 1;
+    };
+    std::vector<std::string> ways = {""};
+    if (mirror == "four") ways = {"", "left_right", "top_bottom", "turn"};
+    else if (mirror != "none") ways.push_back(mirror);
+    std::vector<Spot> seen;  // (a twin on the middle line is the place itself)
+    for (const std::string& way : ways) {
+      uint32_t last = 0;
+      bool first = true;
+      for (const Spot& place : places) {
+        std::vector<Spot> twins = {place};
+        if (!way.empty() && !Twins(way, w, h, place, &twins)) return failed("mirror is none, turn, left_right, top_bottom or four");
+        if (twins.empty()) continue;
+        Spot t = twins[0];
+        if (t.x < 0 || t.z < 0 || t.x > w || t.z > h) return failed("a place lies off the map, which is " + Number(w) + " x " + Number(h));
+        if (!way.empty() && std::any_of(seen.begin(), seen.end(), [&](const Spot& k) { return std::hypot(k.x - t.x, k.z - t.z) < 1; })) continue;
+        seen.push_back(t);
+        if (point) {
+          onGrid(kind, &t.x, &t.z);
+          s.points.push_back({s.next, kind, t.x, t.z});
+          if (joined && last) s.links.emplace_back(last, s.next);
+          if (from && first) {
+            std::vector<Spot> at = {{from->x, from->z, 0}};
+            if (!way.empty()) Twins(way, w, h, {from->x, from->z, 0}, &at);
+            for (const Stage::Point& p : now.points)
+              if (p.kind == kind && !at.empty() && std::hypot(p.x - at[0].x, p.z - at[0].z) < 1 && (!way.empty() || p.number == fromNumber)) {
+                s.links.emplace_back(p.number, s.next);
+                break;
+              }
+          }
+          first = false;
+          last = s.next;
+        } else {
+          Seat(s, id, &t.x, &t.z);
+          moho::NewMap::Unit one = unit;
+          one.at = {std::clamp(t.x, 0.0f, w), std::clamp(t.z, 0.0f, h)};
+          one.turn = t.heading;
+          if (!way.empty()) one.army = twinArmy(way);
+          s.units.push_back({s.next, one});
+        }
+        out += (out.empty() ? "" : ",") + std::to_string(s.next++);
+      }
+    }
+    if (s.Players() > 16) return failed("a map has 16 start places at most");
+    if (s.units.size() > 5000) return failed("a map has 5000 units at most");
+    if (s.points.size() > 5000) return failed("a map has 5000 points at most");
+    ChangeStage(name, std::move(s));
+    return done("{\"numbers\":[" + out + "]}");
+  }
+  if (name == "point_link") {
+    const uint32_t a = static_cast<uint32_t>(v["from"].number), b = static_cast<uint32_t>(v["to"].number);
+    const Stage::Point *p = now.FindPoint(a), *q = now.FindPoint(b);
+    if (!p || !q || p == q || p->kind != q->kind || !IsPath(p->kind)) return failed("a link joins two path nodes of one kind");
+    const bool off = Yes(v["off"], false);
+    auto same = [&](const std::pair<uint32_t, uint32_t>& l) { return (l.first == a && l.second == b) || (l.first == b && l.second == a); };
+    const bool there = std::any_of(s.links.begin(), s.links.end(), same);
+    if (off) std::erase_if(s.links, same);
+    else if (!there) s.links.emplace_back(a, b);
+    if (there == off) ChangeStage(name, std::move(s));
+    return done("{\"linked\":" + std::string(YesNo(!off)) + "}");
+  }
+  if (name == "point_set") {
+    auto p = std::find_if(s.points.begin(), s.points.end(), [&](const Stage::Point& q) { return q.number == number; });
+    if (p == s.points.end()) return failed("there is no point " + std::to_string(number));
+    p->x = std::min(static_cast<float>(v["x"].NumberOr(p->x)), w), p->z = std::min(static_cast<float>(v["z"].NumberOr(p->z)), h);
+    onGrid(p->kind, &p->x, &p->z);
+    out = PointJson(s, *p);
+    ChangeStage(name, std::move(s), number, again);
+    return done(out);
+  }
+  if (name == "stand_set") {
+    auto u = std::find_if(s.units.begin(), s.units.end(), [&](const Stage::Unit& q) { return q.number == number; });
+    if (u == s.units.end()) return failed("there is no unit " + std::to_string(number));
+    if (v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number) {
+      float x = std::min(static_cast<float>(v["x"].NumberOr(u->is.at.x)), w), z = std::min(static_cast<float>(v["z"].NumberOr(u->is.at.z)), h);
+      Seat(s, u->is.blueprint, &x, &z);
+      u->is.at = {std::clamp(x, 0.0f, w), std::clamp(z, 0.0f, h)};
+    }
+    if (v["heading"].kind == JsonValue::Number) u->is.turn = static_cast<float>(v["heading"].number) * kDegree;
+    u->is.wreck = Yes(v["wreck"], u->is.wreck);
+    if (!army(&u->is.army)) return failed(why);
+    if (u->is.wreck) u->is.army = moho::NewMap::kNeutral;
+    out = StandJson(*u);
+    ChangeStage(name, std::move(s), number, again);
+    return done(out);
+  }
+  // point_remove, stand_remove: one by its number, or all within a radius
+  const bool round = v["x"].kind == JsonValue::Number && v["z"].kind == JsonValue::Number && v["radius"].kind == JsonValue::Number;
+  if (!number && !round) return failed("number, or x, z and radius, are needed");
+  auto hit = [&](uint32_t n, float x, float z) { return number ? n == number : std::hypot(x - v["x"].number, z - v["z"].number) <= v["radius"].number; };
+  size_t gone = 0, left = 0;
+  if (stand) {
+    gone = std::erase_if(s.units, [&](const Stage::Unit& u) { return hit(u.number, u.is.at.x, u.is.at.z); });
+  } else {
+    // (a start place's units go with it; the players after it move up by one)
+    int player = 0;
+    for (size_t i = 0; i < s.points.size();) {
+      const Stage::Point p = s.points[i];
+      const bool start = p.kind == "start";
+      player += start;
+      if (!hit(p.number, p.x, p.z)) {
+        ++i;
+        continue;
+      }
+      if (start && s.Players() == 1) return failed("a map needs one start place");
+      std::erase_if(s.links, [&](const auto& l) { return l.first == p.number || l.second == p.number; });
+      s.points.erase(s.points.begin() + static_cast<ptrdiff_t>(i));
+      ++gone;
+      if (!start) continue;
+      left += std::erase_if(s.units, [&](const Stage::Unit& u) { return u.is.army == player; });
+      for (Stage::Unit& u : s.units) u.is.army -= u.is.army > player;
+      --player;
+    }
+  }
+  if (!gone) return number ? failed("there is no such number: " + std::to_string(number)) : done("{\"removed\":0}");
+  ChangeStage(name, std::move(s));
+  return done("{\"removed\":" + std::to_string(gone) + (left ? ",\"units_gone_with_their_player\":" + std::to_string(left) : "") + "}");
 }
 
 bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
@@ -2114,7 +2851,14 @@ bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
         const bool wet = world.map.water.present && world.LandHeight(x, z) < world.map.water.elevation;
         if (wet && !inWater) return false;
         const std::string kept = !keep.empty() ? keep : kind.kind == "bush" ? "places" : "walked";
-        if (ground_.sculpture->Keeps(wet && kept == "walked" ? "places" : kept, x, z)) return false;
+        if (ground_.own) {  // [ownmap] (trees really stand there: only the points and what is built stay free)
+          auto close = [&](float px, float pz, float r) { return std::hypot(px - x, pz - z) < r; };
+          if (kept != "nothing" && (std::any_of(ground_.stage->points.begin(), ground_.stage->points.end(), [&](const Stage::Point& p) { return close(p.x, p.z, p.kind == "start" ? 18.0f : p.kind == "mass" ? 4.0f : p.kind == "hydrocarbon" ? 6.0f : 0.0f); }) ||
+                                    std::any_of(ground_.stage->units.begin(), ground_.stage->units.end(), [&](const Stage::Unit& u) { return close(u.is.at.x, u.is.at.z, 5); })))
+            return false;
+        } else if (ground_.sculpture->Keeps(wet && kept == "walked" ? "places" : kept, x, z)) {
+          return false;
+        }
         return std::hypot(world.LandHeight(x + 1, z) - world.LandHeight(x - 1, z), world.LandHeight(x, z + 1) - world.LandHeight(x, z - 1)) / 2 <= steepest;
       };
       if (!ScatterProps(s, ground_.props.get(), &change.props)) {
@@ -2231,7 +2975,12 @@ std::string MapCommands::Layers() const {
     out += std::string(out.empty() ? "" : ",") + "{\"layer\":" + std::to_string(i) + ",\"changed\":" + YesNo(!(l == plain)) + ",\"material\":" + Quoted(l.material.empty() ? "own" : l.material) +
            ",\"tint\":" + Triple({l.tint[0], l.tint[1], l.tint[2]}) + ",\"brightness\":" + Number(l.brightness) + ",\"contrast\":" + Number(l.contrast) +
            ",\"saturation\":" + Number(l.saturation) + ",\"repeat\":" + Number(l.repeat) + ",\"repeat_drawn\":" + Number(picture_->world()->terrain.LayerRepeat(static_cast<int>(i))) +
-           ",\"relief\":" + Number(l.relief) + ",\"roughness\":" + Number(l.roughness) + "}";
+           ",\"relief\":" + Number(l.relief) + ",\"roughness\":" + Number(l.roughness) +
+           // [texedit]
+           ",\"from\":" + (picture_->world()->terrain.LayerMaterial(static_cast<int>(i)).empty() ? std::string("null") : Quoted(picture_->world()->terrain.LayerMaterial(static_cast<int>(i)))) +
+           ",\"edit\":{\"pick\":" + (l.pick[0] < 0 ? std::string("null") : Triple({l.pick[0], l.pick[1], l.pick[2]})) + ",\"reach\":" + Number(l.reach) + ",\"to\":" + (l.to[0] < 0 ? std::string("null") : Triple({l.to[0], l.to[1], l.to[2]})) +
+           ",\"strength\":" + Number(l.toStrength) + ",\"brightness\":" + Number(l.toBrightness) + ",\"hue\":" + Number(l.hue) + ",\"mix\":" + Quoted(l.mix.empty() ? "none" : l.mix) + ",\"share\":" + Number(l.share) +
+           ",\"where\":" + Quoted(l.where.empty() ? "patches" : l.where) + ",\"patches\":" + Number(l.patches) + ",\"mix_repeat\":" + Number(l.mixRepeat) + "}}";
   }
   return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.unsaved) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
 }
@@ -2265,7 +3014,10 @@ bool MapCommands::Begin(double tick) {
       if (Lower(NameOf(path)).find(search) == std::string::npos) continue;
       out += (n++ ? "," : "") + Quoted(NameOf(path));
     }
-    return done("{\"count\":" + Number(n) + ",\"maps\":[" + out + "]}");
+    std::string own;  // [ownmap]
+    for (const std::string& o : OwnMaps())
+      if (Lower(o).find(search) != std::string::npos) own += (own.empty() ? "" : ",") + Quoted(o);
+    return done("{\"count\":" + Number(n) + ",\"maps\":[" + out + "],\"own\":[" + own + "]}");
   }
   if (name == "unit_list") {
     std::vector<std::string> words(1);
@@ -2282,13 +3034,27 @@ bool MapCommands::Begin(double tick) {
     }
     return done("{\"count\":" + Number(n) + ",\"units\":[" + out + "]}");
   }
-  if (name == "map_open") {
-    const std::string wanted = Lower(v["map"].text);
+  if (name == "map_new" && !MakeMap(v, &why)) return failed(why);  // [ownmap]
+  if (name == "map_open" || name == "map_new") {
+    const std::string wanted = Lower(v[name == "map_new" ? "name" : "map"].text);
+    const std::vector<std::string> own = OwnMaps();
+    if (const auto ours = std::find_if(own.begin(), own.end(), [&](const std::string& n) { return Lower(n) == wanted; }); ours != own.end()) {
+      before_ = ground_;
+      const bool read = ReadOwn(*ours, &why) && ReadOverlay("nothing", &why);
+      ground_.shown = "ours";
+      ground_.decals.clear();
+      again_ = false;
+      if (read && OpenMap(ground_.path)) return false;
+      ground_ = before_;
+      ServeOwn();
+      return failed(read ? "the map could not be begun" : why);
+    }
     const auto found = std::find_if(maps_.begin(), maps_.end(), [&](const std::string& path) { return Lower(NameOf(path)) == wanted; });
     if (found == maps_.end()) return failed("there is no map \"" + v["map"].text + "\"; map_list gives the names");
     before_ = ground_;
     ground_.map = NameOf(*found);
     ground_.path = *found;
+    ground_.own = nullptr;  // [ownmap]
     ground_.shown = "ours";
     again_ = false;
     const bool read = ReadOverlay("walked", &why);
@@ -2301,6 +3067,8 @@ bool MapCommands::Begin(double tick) {
 
   if (!HaveMap()) return failed("no map is open: map_open first");
   if (name == "map_info") return done(Info());
+  if (name == "map_check") return false;  // [ownmap] (GoOn)
+  if (DoStage(name, v)) return true;
   if (name == "view_get") return done(View(camera));
   if (name == "view_whole") {
     WholeMap();
@@ -2325,6 +3093,7 @@ bool MapCommands::Begin(double tick) {
     shotWidth_ = static_cast<int>(v["width"].NumberOr(1280));
     shotHeight_ = static_cast<int>(v["height"].NumberOr(720));
     shotMap_ = ground_.map;
+    shotPoints_ = Yes(v["points"], false);  // [ownmap]
     std::vector<JsonValue> views = v["views"].items;
     const bool whole = Yes(v["whole"], false);
     if (whole && !views.empty()) return failed("either whole or views");
@@ -2395,7 +3164,15 @@ bool MapCommands::Begin(double tick) {
     }
     for (const std::string& m : materials_)
       if (m.find(search) != std::string::npos) out += (out.empty() ? "" : ",") + Quoted(m);
-    return done("{\"materials\":[" + out + "]}");
+    std::string mine;  // [texedit]
+    for (const auto& [own, look] : ReadMaterials(MaterialFolder()))
+      if (own.find(search) != std::string::npos) mine += (mine.empty() ? "" : ",") + std::string("{\"name\":") + Quoted(own) + ",\"from\":" + Quoted(look.material) + "}";
+    return done("{\"materials\":[" + out + "],\"mine\":[" + mine + "]}");
+  }
+  if (name == "overlay_save" && ground_.own) {  // [ownmap]
+    if (!SaveOwn(&why)) return failed(why);
+    ground_.unsaved = false;
+    return done("{\"file\":" + Quoted(OwnFolder() + "/" + ground_.map + "/" + ground_.map + ".scmap") + "}");
   }
   if (name == "overlay_save") {
     std::error_code error;
@@ -2565,7 +3342,11 @@ bool MapCommands::Begin(double tick) {
   }
   if (DoProps(name, v) || DoLights(name, v)) return true;
   if (bool over = true; DoPlay(name, v, &over)) return over;
-  if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
+  if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
+    std::string json;
+    return (name == "layer_colors" ? LayerColours(v, &why, &json) : KeepMaterial(v, &why, &json)) ? done(json) : failed(why);
+  }
+  if (name == "layer_set" || name == "layer_edit" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
     render::LayerLooks looks = ground_.layers;
     before_ = ground_;
     const std::string show = Lower(v["show"].StringOr(""));
@@ -2576,15 +3357,22 @@ bool MapCommands::Begin(double tick) {
       if (kind == kinds.end()) return failed("show is all, relief, painted, off or own");
       ground_.decals = kind->second;
     }
-    if (name == "layer_set") {
+    if (name == "layer_edit") {  // [texedit]
+      const double number = v["layer"].number;
+      if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return failed("the map has no layer " + Number(number));
+      if (!EditTexture(v, &looks.layers[static_cast<size_t>(number)], &why)) return failed(why);
+    } else if (name == "layer_set") {
       const double number = v["layer"].number;
       if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return failed("the map has no layer " + Number(number));
       render::LayerLook& l = looks.layers[static_cast<size_t>(number)];
       if (v["material"].kind == JsonValue::String) {
         const std::string wanted = Lower(v["material"].text);
-        if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
-        if (wanted != "own" && std::find(materials_.begin(), materials_.end(), wanted) == materials_.end()) return failed("there is no material \"" + v["material"].text + "\"; material_list gives the names");
-        l.material = wanted == "own" ? "" : wanted;
+        const auto mine = ReadMaterials(MaterialFolder());
+        if (const auto it = mine.find(wanted); it != mine.end() && !IsMaterial(wanted)) {  // [texedit] (one of their own: all its changes)
+          l = it->second;
+          if (!IsMaterial(l.material)) return failed(wanted + " is made from " + l.material + ", which is not there");
+        } else if (wanted != "own" && !IsMaterial(wanted)) return failed("there is no material \"" + v["material"].text + "\"; material_list gives the names");
+        else if (const std::string before = std::exchange(l.material, wanted == "own" ? "" : wanted); before != l.material) l.Unedit();
       }
       for (size_t k = 0; k < v["tint"].items.size(); ++k) l.tint[k] = static_cast<float>(v["tint"].items[k].number);
       auto take = [&v](const char* what, float* value) { *value = static_cast<float>(v[what].NumberOr(*value)); };
@@ -2603,6 +3391,18 @@ bool MapCommands::Begin(double tick) {
       const std::string wanted = Lower(v["blend"].text);
       if (wanted != "soft" && wanted != "height" && wanted != "own") return failed("blend is soft, height or own");
       looks.blend = wanted == "own" ? "" : wanted;
+    }
+    if (name == "overlay_load" && ground_.own) {  // [ownmap] (opened again, with the view as it is)
+      const bool read = ReadOwn(ground_.map, &why) && ReadOverlay("nothing", &why);
+      if (read && OpenMap(ground_.path)) {
+        undo_.clear();
+        redo_.clear();
+        again_ = true;
+        return false;
+      }
+      ground_ = before_;
+      ServeOwn();
+      return failed(read ? "the map could not be opened again" : why);
     }
     if (name == "overlay_load") {
       const std::string shown = ground_.shown;
@@ -2630,6 +3430,9 @@ bool MapCommands::Begin(double tick) {
           ShowPaint(c.paint.rect);
         } else if (c.command == "prop_color") {
           ground_.propLooks = name == "undo" ? c.looksBefore : c.looksAfter;
+        } else if (c.stageAfter) {  // [ownmap]
+          ground_.stage = name == "undo" ? c.stageBefore : c.stageAfter;
+          ++changed_;
         } else if (c.command == "unit_look") {
           ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
         } else if (c.command == "unit_effects") {
@@ -2716,7 +3519,10 @@ bool MapCommands::Begin(double tick) {
   const render::MapData& m = picture_->world()->map;
   auto at = [&](float px, float pz) { return picture_->TerrainHeight(std::clamp(px, 0.0f, w), std::clamp(pz, 0.0f, h)); };
   const float ground = at(x, z), dx = (at(x + 1, z) - at(x - 1, z)) * 0.5f, dz = (at(x, z + 1) - at(x, z - 1)) * 0.5f;
-  return done("{\"x\":" + Number(x) + ",\"z\":" + Number(z) + ",\"height\":" + Number(ground) + ",\"water_depth\":" + Number(m.water.present ? std::max(0.0f, m.water.elevation - ground) : 0) +
+  std::string layers;  // [texedit]
+  for (const LayerThere& l : LayersAt(x, z))
+    layers += (layers.empty() ? "" : ",") + std::string("{\"layer\":") + Number(l.layer) + ",\"share\":" + Number(l.share) + ",\"color\":" + (l.color[0] < 0 ? std::string("null") : Triple({l.color[0], l.color[1], l.color[2]})) + "}";
+  return done("{\"layers\":[" + layers + "],\"x\":" + Number(x) + ",\"z\":" + Number(z) + ",\"height\":" + Number(ground) + ",\"water_depth\":" + Number(m.water.present ? std::max(0.0f, m.water.elevation - ground) : 0) +
               ",\"slope_degrees\":" + Number(std::atan(std::hypot(dx, dz)) / kDegree) + "}");
 }
 
@@ -2724,6 +3530,7 @@ bool MapCommands::NextShot(double tick) {
   // (drawn at the size asked: the scene has its samples a pixel; 16 frames for the light to settle by that camera)
   // (at the second asked, not at the window's: two pictures of one moment differ only in what the water and clouds kept of the frames before)
   (void)tick;
+  MarkPoints(shotPoints_);  // [ownmap]
   return picture_->StartPhoto(shots_[shot_].camera, shotWidth_, shotHeight_, player_.On() ? player_.TickNow() : 1 + shotSeconds_ * 10, 1, 16);
 }
 
@@ -2733,6 +3540,21 @@ bool MapCommands::GoOn(double tick) {
     if (player_.Seeking() || --settle_ > 0) return false;
     settle_ = 0;
     Done(PlayJson(queue_.front().name != "play_set"));
+    return true;
+  }
+  if (queue_.front().name == "map_check") {  // [ownmap]
+    const std::shared_ptr<const Checked> c = CheckNow();
+    if (checking_.valid()) return false;
+    if (!c || c->found.ways.empty()) return Failed("the map could not be checked"), true;
+    std::string found, bad;
+    for (const auto& f : c->found.findings)
+      found += (found.empty() ? "" : ",") + std::string("{\"fault\":") + YesNo(f.fault) + ",\"text\":" + Quoted(f.text) + ",\"x\":" + Number(f.x) + ",\"z\":" + Number(f.z) + "}";
+    for (const auto& [a, b] : c->badLinks) bad += (bad.empty() ? "" : ",") + std::string("[") + std::to_string(a) + "," + std::to_string(b) + "]";
+    size_t can[4] = {};
+    for (const uint8_t way : c->found.ways)
+      for (size_t k = 0; k < 4; ++k) can[k] += way >> k & 1;
+    auto percent = [&](size_t k) { return Number(std::round(1000.0 * static_cast<double>(can[k]) / static_cast<double>(c->found.ways.size())) / 10); };
+    Done("{\"found\":[" + found + "],\"links_with_no_way\":[" + bad + "],\"percent_of_the_map\":{\"tanks\":" + percent(0) + ",\"walkers\":" + percent(1) + ",\"hover\":" + percent(2) + ",\"ships\":" + percent(3) + "}}");
     return true;
   }
   if (queue_.front().name != "view_shot") {  // map_open, or the map opened again for a layer's material
@@ -2745,6 +3567,7 @@ bool MapCommands::GoOn(double tick) {
     if (picture_->MapFailed(&why)) {
       picture_->CancelMap();
       ground_ = before_;
+      ServeOwn();  // [ownmap]
       again_ = false;
       Failed("the map did not open: " + why);
       return true;
@@ -2770,9 +3593,11 @@ bool MapCommands::GoOn(double tick) {
   int w = 0, h = 0;
   if (!picture_->TakeDonePhoto(&pixels, &w, &h)) {
     if (picture_->PhotoAtWork()) return false;
+    MarkPoints(false);  // [ownmap]
     Failed("the card had no room for the picture: a smaller size may do");
     return true;
   }
+  MarkPoints(false);  // [ownmap]
   if (!WritePicture(shots_[shot_].file, pixels, w, h, &why)) {
     Failed("the picture could not be written: " + why);
     return true;

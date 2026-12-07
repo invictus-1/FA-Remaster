@@ -33,6 +33,17 @@ std::string PropKindOf(const std::string& path) {
   return "other";
 }
 
+void PropLook::AlsoShader(float out[4]) const {
+  out[0] = out[1] = out[2] = out[3] = 0;
+  if (!Changes() || alsoShare <= 0) return;
+  PropLook second = *this;
+  std::copy(also, also + 3, second.color);
+  second.alsoShare = 0;
+  second.Shader(out);
+  if (out[3] == 0) out[0] = -1;  // (its own colour as it is)
+  out[3] = alsoShare;
+}
+
 void PropLook::Shader(float out[4]) const {
   out[0] = out[1] = out[2] = out[3] = 0;
   if (!Changes()) return;
@@ -62,7 +73,10 @@ std::string WritePropLooks(const PropLooks& looks) {
   for (const auto& [name, l] : looks.by) {
     out += (out.empty() ? "" : ", ") + std::string("\"") + name + "\": {";
     if (l.color[0] >= 0) out += "\"color\": [" + Number(l.color[0]) + ", " + Number(l.color[1]) + ", " + Number(l.color[2]) + "], ";
-    out += "\"strength\": " + Number(l.strength) + ", \"brightness\": " + Number(l.brightness) + ", \"part\": \"" + (l.all ? "all" : "green") + "\"}";
+    out += "\"strength\": " + Number(l.strength) + ", \"brightness\": " + Number(l.brightness) + ", \"part\": \"" + (l.all ? "all" : "green") + "\"";
+    if (l.also[0] >= 0) out += ", \"also\": [" + Number(l.also[0]) + ", " + Number(l.also[1]) + ", " + Number(l.also[2]) + "]";
+    if (l.alsoShare > 0) out += ", \"also_share\": " + Number(l.alsoShare);
+    out += "}";
   }
   return "{" + out + "}";
 }
@@ -79,6 +93,9 @@ PropLooks ReadPropLooks(const JsonValue& json) {
     l.strength = Within(v["strength"], 0, 1, 1);
     l.brightness = Within(v["brightness"], 0, 4, 1);
     l.all = v["part"].StringOr("") == "all";
+    if (v["also"].items.size() == 3)
+      for (size_t k = 0; k < 3; ++k) l.also[k] = Within(v["also"].items[k], 0, 1, 1);
+    l.alsoShare = Within(v["also_share"], 0, 1, 0);
     looks.by.emplace(name, l);
   }
   return looks;
