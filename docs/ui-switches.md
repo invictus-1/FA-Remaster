@@ -66,7 +66,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `REPLAY_PROOF_WRITE` | test | `1`: a replay played WRITES its fingerprint beside itself (`<replay>.gfp`, written over) instead of comparing with it: a proof made for a replay that has none, and the cost of writing measured on a big recorded game. With `calls` in the value (`1+calls`: writing, `calls` alone: comparing as usual) every call of the proof that hashed is timed and listed in `<file>.gfp.calls.txt` at the end (`<tick> <ms>` a line; the engine's class keeps only the longest) | the replay proof's cost measure (not a suite job) |
 | `REWIND_RELOAD` | old way | a replay's jump back loads the replay again, not the held session | - (the measure's other half) |
 | `REWIND_REOPEN` | old way | a jump back opens the map again, not kept | - (the measure's other half) |
-| `SAVES` | test | `1`: games can be saved and loaded (`docs/ui-saveload.md`); a game then lies in the engine's block of memory. Off until the engine's checks are through | saved_game.sh (suite job saved_game) |
+| `SAVES` | test | `0`: no game can be saved or loaded, and none lies in the engine's block of memory (`docs/ui-saveload.md`). `taken`: that block is not free, so the game starts as an ordinary one that cannot be saved | saved_game.sh (suite job saved_game) |
 | `SCREENS` | test | a made-up list of screens (`2560x1440@240,1920x1080@60`) | suite (the screens jobs) |
 | `SECOND_CAPTURE` | test | head 1's picture as the second window shows it, saved (`<file.png>`) | tests/dualhead.lua's runs |
 | `SECOND_HEAD` | test | `1`: the second head counts as shown | suite (the screens jobs) |

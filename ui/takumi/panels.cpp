@@ -207,6 +207,18 @@ struct Panels::Impl {
   JsonValue lights;
   std::string lightsOf;  // the unit they are of
   int light = 0;         // the chosen one's number, 0: none
+  int lightsHow = 0;     // Lights, Movement, Files
+  int lightsUndo = 0, lightsRedo = 0;  // the steps there were when they were last heard
+  unsigned lightsNumber = 0;
+  bool addLight = false, holdLight = false, aimLight = false;  // the next click on the unit sets one; the chosen one is being moved, or aimed
+  ImVec2 holdAt;
+  struct {
+    float turn = 0, tilt = 0, opening = 0, reach = 1, strength = 1, glow = 0, blink = 0, color[3] = {};
+    bool all = false;  // it shines to all sides
+  } lamp;  // the chosen one, on the sliders
+  float poseTurn = 0, poseTilt = 0;
+  bool poseNew = false;
+  char copyFrom[24] = "";
 
   // props
   struct Prop {
@@ -299,9 +311,14 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      if (commands->UndoSteps() == dragSteps + 1 && commands->LastChange().number == dragNumber) Run("undo", "{}");
-      else dragSteps = commands->UndoSteps();
-      Run(dragCommand, dragValues, [this](const JsonValue&) { dragNumber = commands->LastChange().number; });
+      const bool lamp = dragCommand == "lights_set";
+      if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
+      else if (lamp) dragValues.insert(1, "\"again\":true,");
+      else Run("undo", "{}");
+      Run(dragCommand, dragValues, [this, lamp](const JsonValue& v) {
+        dragNumber = commands->LastChange().number;
+        if (lamp) TakeLights(v);
+      });
       dragCommand.clear();
     } else if (dragEnds || !ImGui::IsMouseDown(0)) {
       dragging = dragEnds = false;
@@ -1214,68 +1231,211 @@ struct Panels::Impl {
     const bool alone = lightAlone && light > 0;
     Run("lights_show", std::string("{\"show\":") + (beams ? "true" : "false") + ",\"light\":" + std::to_string(alone ? light : 0) + ",\"alone\":" + (alone ? "true}" : "false}"));
   }
+  // What the commands answered of the unit's lights.
+  void TakeLights(const JsonValue& v) {
+    lights = v;
+    lightsUndo = commands->UndoSteps(), lightsRedo = commands->RedoSteps(), lightsNumber = commands->LastChange().number;
+    if (light > static_cast<int>(lights["lights"].items.size())) light = 0;
+  }
+  void ChangeLights(const char* command, const std::string& values, int choose = 0, const char* say = nullptr) {
+    Run(command, "{\"unit\":" + maptool::Quoted(lightsOf) + values + "}", [this, choose, say](const JsonValue& v) {
+      TakeLights(v);
+      if (choose) light = choose < 0 ? static_cast<int>(lights["lights"].items.size()) : choose;
+      SendBeams();
+      if (say) Say(say);
+    });
+  }
+  const JsonValue* Chosen() const {
+    for (const JsonValue& l : lights["lights"].items)
+      if (light && static_cast<int>(l["light"].NumberOr(0)) == light) return &l;
+    return nullptr;
+  }
+  static float Shown(float linear) { return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(std::min(linear, 1.0f), 1 / 2.4f) - 0.055f; }
+  static float Linear(float shown) { return shown <= 0.04045f ? shown / 12.92f : std::pow((shown + 0.055f) / 1.055f, 2.4f); }
+
+  void OneLight(const JsonValue& l) {
+    if (!dragging && !commands->Busy()) {
+      lamp.all = l["opening"].kind != JsonValue::Number;
+      lamp.turn = static_cast<float>(l["turn"].NumberOr(0)), lamp.tilt = static_cast<float>(l["tilt"].NumberOr(0));
+      lamp.opening = static_cast<float>(l["opening"].NumberOr(0)), lamp.reach = static_cast<float>(l["reach"].NumberOr(1));
+      lamp.strength = static_cast<float>(l["strength"].NumberOr(1));
+      lamp.glow = static_cast<float>(l["glow"].NumberOr(0)), lamp.blink = static_cast<float>(l["blink"].NumberOr(0));
+      for (size_t i = 0; i < 3 && i < l["color"].items.size(); ++i) lamp.color[i] = Shown(static_cast<float>(l["color"].items[i].NumberOr(1)));
+    }
+    Heading(("Light " + std::to_string(light)).c_str());
+    for (const JsonValue& w : l["warnings"].items) {
+      const std::string& text = w.text;
+      Hint(("! " + (text.empty() ? text : static_cast<char>(std::toupper(static_cast<unsigned char>(text[0]))) + text.substr(1)) + ".").c_str());
+      Gap(6);
+    }
+    const std::string number = "\"unit\":" + maptool::Quoted(lightsOf) + ",\"light\":" + std::to_string(light);
+    auto slider = [&](const char* label, const char* value, float* v, float low, float high, const SliderLook& how) {
+      const Slid slid = Slider(label, v, low, high, how);
+      Send("lights_set", number + ",\"" + value + "\":" + Number(*v), slid);
+    };
+    if (!lamp.all) {
+      slider("Turn, + right", "turn", &lamp.turn, -180, 180, {.unit = "degrees", .plain = 0});
+      slider("Tilt, + up", "tilt", &lamp.tilt, -90, 90, {.unit = "degrees", .plain = 0});
+      slider("Opening", "opening", &lamp.opening, 1, 178, {.unit = "degrees", .plain = 70});
+    }
+    slider("Reach", "reach", &lamp.reach, 0.05f, 60, {.unit = "m", .digits = 1, .bySquare = true, .plain = 4});
+    slider("Strength", "strength", &lamp.strength, 0, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 0.6f});
+    const Slid colour = Colour("Colour", lamp.color, lamp.color);
+    const float linear[3] = {Linear(lamp.color[0]), Linear(lamp.color[1]), Linear(lamp.color[2])};
+    Send("lights_set", number + ",\"color\":" + Triple(linear), colour);
+    if (!lamp.all) slider("Glow around it", "glow", &lamp.glow, 0, 1, {.unit = "%", .as = 100, .plain = 0});
+    slider("Blinks every", "blink", &lamp.blink, 0, 10, {.unit = "s", .digits = 1, .bySquare = true, .plain = 0});
+    Gap(6);
+    bool all = lamp.all;
+    if (SwitchCard("To all sides", "A bare lamp, not a beam.", &all)) ChangeLights("lights_set", ",\"light\":" + std::to_string(light) + ",\"opening\":" + (all ? "0" : "70"));
+    Gap(8);
+    if (SwitchCard("Only this one", "The others go dark.", &lightAlone)) SendBeams();
+    Gap(10);
+    const float half = (Room() - S(8)) / 2 / look.scale;
+    if (Button("Twin on the other side", {.width = half + 14})) ChangeLights("lights_mirror", ",\"light\":" + std::to_string(light), light + 1);
+    ImGui::SameLine(0, S(8));
+    if (Button("Take it away", {.width = -1})) ChangeLights("lights_remove", ",\"light\":" + std::to_string(light)), light = 0;
+    Gap(8);
+    const std::string bone = l["bone"].StringOr("");
+    if (Button("Straight with its part", {.enabled = !bone.empty() && !lamp.all, .width = -1})) ChangeLights("lights_set", ",\"light\":" + std::to_string(light) + ",\"along\":" + maptool::Quoted(bone));
+    Tip("It points where its turret or barrel points");
+    Heading("Measured");
+    auto metres = [](const JsonValue& v) { return Tenths(v.NumberOr(0)) + " m"; };
+    Fact("Rides on", bone.empty() || Same(bone, lightsOf) ? "the unit itself" : bone);
+    Fact("Height", metres(l["height"]));
+    if (l["lands"].kind == JsonValue::Object) Fact("Lands ahead at", metres(l["lands"]["over_the_ground"]));
+    if (l["pool_width"].kind == JsonValue::Number) Fact("Lit patch, wide", metres(l["pool_width"]));
+    if (l["note"].kind == JsonValue::String) Gap(6), Hint(("Note: " + l["note"].text + ".").c_str());
+  }
+  void MovementPanel() {
+    Heading("Turrets and barrels");
+    const bool turned = Slider("Turn, + right", &poseTurn, -180, 180, {.unit = "degrees", .plain = 0}).changed;
+    const bool tilted = Slider("Raise", &poseTilt, -30, 90, {.unit = "degrees", .plain = 0}).changed;
+    poseNew = poseNew || turned || tilted;
+    const std::string unit = "{\"unit\":" + maptool::Quoted(lightsOf);
+    if (poseNew && !commands->Busy()) {
+      poseNew = false;
+      Run("unit_pose", unit + ",\"turn\":" + Number(poseTurn) + "}");
+      if (poseTilt != 0 || tilted || commands->PoseOf(lightsOf).size()) Run("unit_pose", unit + ",\"tilt\":" + Number(poseTilt) + "}");
+    }
+    Gap(6);
+    if (Button("Back to rest", {.enabled = !commands->PoseOf(lightsOf).empty(), .width = -1})) poseTurn = poseTilt = 0, Run("unit_pose", unit + ",\"rest\":true}");
+    Gap(10);
+    Hint("The lights go along. This is only for looking: it is never saved.");
+  }
+  void LightFilesPanel() {
+    const bool trial = lights["from"].StringOr("") == "trial";
+    Heading("Your trial");
+    if (Button("Keep these lights", {.primary = true, .enabled = !lights["lights"].items.empty(), .width = -1}))
+      Run("lights_save", "{\"unit\":" + maptool::Quoted(lightsOf) + "}", [this](const JsonValue&) { Say("Kept as a trial. The game's own file is unchanged."); });
+    Gap(8);
+    if (Button("Open the kept ones", {.width = -1})) ChangeLights("lights_reload", ",\"trial\":true", 0, "Your kept lights are shown.");
+    Gap(8);
+    if (Button("The unit's own again", {.width = -1})) ChangeLights("lights_reload", "", 0, "The unit's own lights are shown.");
+    Gap(8);
+    Hint(trial ? "Shown now: changed lights." : "Shown now: the unit's own lights.");
+    Heading("Take another unit's lights");
+    Search("##copyfrom", copyFrom, sizeof copyFrom, "Its id, like uel0201");
+    Gap(8);
+    if (Button("Take them over", {.enabled = copyFrom[0] != 0, .width = -1})) ChangeLights("lights_copy", ",\"from\":" + maptool::Quoted(Lower(copyFrom)), 0, "Fitted to this unit's size.");
+  }
   void LightsPanel() {
-    Title("Lights", "Where each lamp of this unit points, and how far it shines.");
+    Title("Lights", "Click a light on the unit to choose it and drag it to move it. Hold Shift and drag to aim it at the ground.");
     const std::string& shown = commands->UnitShown();
     if (shown.empty()) {
       Gap(14);
       if (Button("Choose a unit", {.width = -1})) unitTool = kUnitChoose;
       return;
     }
-    if (lightsOf != shown) {
-      lightsOf = shown;
-      light = 0;
-      lights = JsonValue();
-      Run("lights_get", "{\"unit\":" + maptool::Quoted(shown) + "}", [this](const JsonValue& v) { lights = v; });
-      SendBeams();
+    const bool fresh = lightsOf != shown;
+    if (fresh) lightsOf = shown, light = 0, lights = JsonValue(), addLight = holdLight = false, poseTurn = poseTilt = 0;
+    // (an undo, a redo, or a change over the channel: they are asked for again)
+    if (fresh || (!dragging && !commands->Busy() && (lightsUndo != commands->UndoSteps() || lightsRedo != commands->RedoSteps() || lightsNumber != commands->LastChange().number))) {
+      lightsUndo = commands->UndoSteps(), lightsRedo = commands->RedoSteps(), lightsNumber = commands->LastChange().number;
+      Run("lights_get", "{\"unit\":" + maptool::Quoted(shown) + "}", [this](const JsonValue& v) { TakeLights(v); });
+      if (fresh) SendBeams();
     }
     Gap(14);
     if (night.on && (ownLight || hour != 23 || weather != 0)) night.on = false;  // changed by hand
     if (Button(night.on ? "Back to day" : "Night", {.icon = icon::kLights, .width = (Room() - S(8)) / 2 / look.scale})) Night(!night.on);
     ImGui::SameLine(0, S(8));
-    if (Button("Read the file again", {.width = -1}))
-      Run("lights_reload", "{\"unit\":" + maptool::Quoted(shown) + "}", [this](const JsonValue& v) {
-        lights = v;
-        Say("The lights are read again.");
-      });
+    if (Button(beams ? "Hide the beams" : "Show the beams", {.width = -1})) beams = !beams, SendBeams();
     Gap(10);
-    if (SwitchCard("Show the beams", "Dot, arrow, cone and the ring on the ground.", &beams)) SendBeams();
-    if (lights["lights"].items.empty()) {
-      Gap(10);
-      Hint("This unit has no lights.");
-      return;
-    }
-    Heading("Lights");
-    const JsonValue* one = nullptr;
-    for (const JsonValue& l : lights["lights"].items) {
+    const char* ways[] = {"Lights", "Movement", "Files"};
+    Choice("##lightshow", ways, 3, &lightsHow);
+    if (lightsHow != 0) addLight = false;
+    if (lightsHow == 1) return MovementPanel();
+    if (lightsHow == 2) return LightFilesPanel();
+    Gap(12);
+    if (Button(addLight ? "Click on the unit\xE2\x80\xA6" : "Add a light", {.icon = icon::kPlus, .on = addLight, .width = -1})) addLight = !addLight;
+    Gap(10);
+    const std::vector<JsonValue>& all = lights["lights"].items;
+    if (all.empty()) return Hint("This unit has no lights.");
+    if (all.size() > 5) ImGui::BeginChild("##lightlist", ImVec2(0, S(180)));
+    for (const JsonValue& l : all) {
       const int number = static_cast<int>(l["light"].NumberOr(0));
       const std::string name = "Light " + std::to_string(number);
-      if (Row(name.c_str(), name + ", " + l["drawn"].StringOr(""), l["bone"].StringOr(""), number == light)) {
+      if (Row(name.c_str(), (l["warnings"].items.empty() ? "" : "! ") + name + ", " + l["drawn"].StringOr(""), Same(l["bone"].StringOr(""), lightsOf) ? "" : l["bone"].StringOr(""), number == light)) {
         light = number == light ? 0 : number;
         SendBeams();
       }
-      if (number == light) one = &l;
     }
-    if (!one) return;
-    const JsonValue& l = *one;
-    Gap(10);
-    if (SwitchCard("Only this one", "The others go dark.", &lightAlone)) SendBeams();
-    Heading(("Light " + std::to_string(light)).c_str());
-    auto metres = [](const JsonValue& v) { return Tenths(v.NumberOr(0)) + " m"; };
-    if (l["turn"].kind == JsonValue::Number) {
-      const double turn = l["turn"].number, tilt = l["tilt"].number;
-      Fact("Turn", std::fabs(turn) < 0.05 ? "straight ahead" : Tenths(std::fabs(turn)) + (turn > 0 ? " degrees right" : " degrees left"));
-      Fact("Tilt", std::fabs(tilt) < 0.05 ? "level" : Tenths(std::fabs(tilt)) + (tilt > 0 ? " degrees up" : " degrees down"));
-      Fact("Opening", Tenths(l["opening"].NumberOr(0)) + " degrees");
-    } else {
-      Fact("Opening", "to all sides");
+    if (all.size() > 5) ImGui::EndChild();
+    if (const JsonValue* l = Chosen()) OneLight(JsonValue(*l));
+  }
+  // The mouse on the unit: a light set, chosen, moved along the surface, or aimed at the ground.
+  void LightMouse() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (map.empty() || page != kPageUnit || unitTool != kUnitLights || lightsHow != 0 || !side || settings || tries || ask != kAskNothing || lightsOf.empty() || lightsOf != commands->UnitShown()) {
+      addLight = holdLight = false;
+      return;
     }
-    Fact("Reach", metres(l["reach"]));
-    Fact("Strength", Tenths(l["strength"].NumberOr(0)));
-    Fact("Height", metres(l["height"]));
-    if (l["lands"].kind == JsonValue::Object) Fact("Lands ahead at", metres(l["lands"]["over_the_ground"]));
-    if (l["pool_width"].kind == JsonValue::Number) Fact("Lit patch, wide", metres(l["pool_width"]));
-    if (l["note"].kind == JsonValue::String) Gap(6), Hint(("Note: " + l["note"].text + ".").c_str());
+    if (!ImGui::IsMousePosValid()) return;
+    maptool::MapCommands::HullPoint hull;
+    auto onHull = [&] { return commands->HullAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, &hull) && hull.unit == lightsOf; };
+    auto sits = [&] { return ",\"position\":" + Triple(&hull.position.x) + ",\"bone\":" + maptool::Quoted(hull.bone.empty() ? "unit" : hull.bone); };
+    if (!io.WantCaptureMouse && ImGui::IsMouseClicked(0) && !commands->Busy()) {
+      if (addLight) {
+        if (!onHull()) return Say("Click on the unit itself.");
+        addLight = false;
+        return ChangeLights("lights_add", sits() + ",\"turn\":" + Number(hull.turn) + ",\"tilt\":" + Number(hull.tilt), -1);
+      }
+      std::string of;
+      const int under = beams ? commands->LightAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, &of) : 0;
+      if (under && of == lightsOf) light = under, SendBeams();
+      aimLight = io.KeyShift;
+      holdLight = light && ((under && of == lightsOf) || aimLight);
+      holdAt = io.MousePos;
+      return;
+    }
+    if (!holdLight) return;
+    if (!ImGui::IsMouseDown(0)) {
+      holdLight = false;
+      dragEnds = dragging;
+      return;
+    }
+    if (!ImGui::IsMouseDragging(0, S(5)) || std::hypot(io.MousePos.x - holdAt.x, io.MousePos.y - holdAt.y) < 1) return;
+    holdAt = io.MousePos;
+    const std::string number = "\"unit\":" + maptool::Quoted(lightsOf) + ",\"light\":" + std::to_string(light);
+    if (!aimLight) {
+      if (onHull()) Send("lights_set", number + sits(), {true, false});
+      return;
+    }
+    Vec3 ground;
+    if (!picture->world() || !picture->GroundAt(io.MousePos.x, io.MousePos.y, &ground)) return;
+    for (const render::World::Figure& f : picture->world()->figures) {
+      if (f.original || f.unit != lightsOf) continue;
+      const std::vector<render::World::FigureLight> all = picture->world()->FigureLights(f);
+      if (light > static_cast<int>(all.size())) return;
+      const render::World::FigureLight& l = all[static_cast<size_t>(light) - 1];
+      if (l.cone <= 0) return;
+      // (as far as it has to turn in the world, its numbers turn; + is to the right, which is against atan2's way)
+      const Vec3 to = {ground.x - l.at.x, ground.y - l.at.y, ground.z - l.at.z};
+      auto way = [](const Vec3& v) { return std::atan2(v.x, v.z) * 57.29578f; };
+      auto up = [](const Vec3& v) { return std::atan2(v.y, std::hypot(v.x, v.z)) * 57.29578f; };
+      const float turn = std::remainder(l.turn - (way(to) - way(l.along)), 360.0f), tilt = std::clamp(l.tilt + up(to) - up(l.along), -90.0f, 90.0f);
+      return Send("lights_set", number + ",\"turn\":" + Number(turn) + ",\"tilt\":" + Number(tilt), {true, false});
+    }
   }
 
   void UnitsPanel() {
@@ -1681,7 +1841,8 @@ struct Panels::Impl {
     if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) Radius() = std::max(2.0f, Radius() / 1.15f);
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) Radius() = std::min(300.0f, Radius() * 1.15f);
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) mapMenu = settings = tries = false, LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && light && page == kPageUnit && unitTool == kUnitLights && !commands->Busy() && !dragging) ChangeLights("lights_remove", ",\"light\":" + std::to_string(light)), light = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = false, mapMenu = settings = tries = false, LetGo();
   }
 
   void TakeOverview(float seconds) {
@@ -1775,6 +1936,7 @@ struct Panels::Impl {
     ImGui::PushFont(look.text, S(kText));
     Drag();
     Brush(seconds);
+    LightMouse();
     Top();
     if (!map.empty()) Rail();
     Side();

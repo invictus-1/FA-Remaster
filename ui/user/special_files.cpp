@@ -405,7 +405,7 @@ int l_InternalSaveGame(lua_State* L) {
   const std::string file = luaL_checkstring(L, 1);
   luaL_checktype(L, 3, LUA_TFUNCTION);
   lua_settop(L, 3);
-  std::string sync, state, why = "FA Remastered cannot save a game yet.";
+  std::string sync, state, why = "Saving is switched off for this start (MOHO64UI_SAVES).";
   const auto& save = UserState::From(L)->config().saveGame;
   if (save) {
     if (PushSavedGameFunction(L, "Collect")) {
@@ -440,6 +440,15 @@ int l_InternalSaveGame(lua_State* L) {
   return 0;
 }
 
+// moho64ui_SaveBlocked() -> why the running game cannot be saved, or nil (ours: the Esc menu's Save row, hook tabs.lua).
+int l_SaveBlocked(lua_State* L) {
+  const auto& blocked = UserState::From(L)->config().saveBlocked;
+  const std::string why = blocked ? blocked() : std::string();
+  if (why.empty()) return 0;
+  lua_pushstring(L, why.c_str());
+  return 1;
+}
+
 }  // namespace
 
 void RestoreSavedInterface(lua_State* L, const std::string& state) {
@@ -460,6 +469,7 @@ void RegisterSpecialFileBindings(lua_State* L) {
   SetGlobal(L, "CopyCurrentReplay", l_CopyCurrentReplay);
   SetGlobal(L, "LaunchReplaySession", l_LaunchReplaySession);
   SetGlobal(L, "LoadSavedGame", l_LoadSavedGame);
+  lua_register(L, "moho64ui_SaveBlocked", l_SaveBlocked);
   lua_register(L, "moho64ui_WriteFileForTests", l_WriteFileForTests);
 }
 

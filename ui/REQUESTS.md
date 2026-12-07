@@ -3165,6 +3165,16 @@ C. `unit_material_set {part, material, size, strength, colour, roughness, metal,
    them, else the whole unit. Army colour: roughness, relief and wear only; Lamps: nothing. `material_list {for: unit}`.
 D. `unit_look_get`, `unit_look_save`: the recipe for visuals' bake, `<work>/looks/<ID>.json`, kind "look". The same undo as everything else.
 
+### 70. Takumi: one player for a unit's death and for effects (2026-12-07 13:50)
+
+**OPEN**, not blocking. Chris's wishes: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE" (D1) and "EFFECTS PAGE". One player serves both. Shapes and names are yours to change.
+
+A. `effect_list {unit}`: what can be played of it: its death, each weapon (shot, flight, hit), its other effects; and the parts of each (emitters, lights, marks, wreck).
+B. `effect_play {unit, effect, at, speed, loop, over: ground | water}`, `effect_pause`, `effect_step {seconds}` (back too, if it can be run again from the start), and where
+   it stands, for a time line (C++: length, time, playing).
+C. `effect_set {part, on, size, color, brightness, count, life, speed, delay, own}`: tried at once, the same undo; `effect_save`: a trial of our own in `<work>/effects`.
+D. `effect_play {beside}`: the game's own beside ours.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
