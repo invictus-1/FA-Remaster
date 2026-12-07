@@ -3099,6 +3099,27 @@ None was compared with the original.
    1711, X1CA_004 817, X1CA_006 1814 (models made in that frame). X1CA_005 1507 ms is a pipeline, "decals on the water,
    riding the waves" (the driver 785). For your list of the big optimisation; the logs are `op1` to `op6/game.log`, "long frame".
 
+### 66. Takumi's panels: one hook in the picture, a few lines in the tool's main, the commands' state (2026-12-07 11:15; DONE the same day, renderer: render f3df8e82 and c02dd0f6, in main 39a3aa35; used by ui/takumi)
+
+**OPEN.** I build the panels in `ui/takumi/` (`panels.h`) with Dear ImGui in `ui/third_party/imgui`, drawn through your `gfx::Device`: no
+native device, no descriptor slots, no second backend. I work meanwhile with a patch of my own in a scratch worktree, never pushed.
+1. **`WorldPicture::SetWindowPanels(std::function<void(gfx::Device&, int width, int height)> draw)`:** called by DrawToWindow in the
+   window's pass, at the end of LayInterface (and where no world is drawn), not in a photo. I make a pipeline, textures (UpdateTexture
+   too) and dynamic buffers in it. After a lost device: called with the new device; `SetWindowPanels` may hand the old one's end over by
+   calling `draw` with width 0.
+2. **`render/build.py --map-tool`:** also compiles `ui/takumi/*.cpp` (your flags) and `ui/third_party/imgui/*.cpp` (`-w`), with
+   `-ldwmapi -limm32` for the link where ImGui's Windows part asks for them, include path `ui/third_party/imgui`.
+3. **`maptool_main.cpp`:** after `commands` is made `takumi::Panels panels(window->Handle(), &picture, &commands, &vfs, o.work);`, and once a
+   frame before Steering `panels.Frame(seconds);`. The panels listen to the window's messages themselves and keep from your
+   window what belongs to a panel (a click on it, typing in a field), so Steering needs no change. The left mouse button is the brush's.
+4. **`MapCommands`, read by the panels:** `int UndoSteps() const, RedoSteps() const; bool Unsaved() const;` the last change with who asked for it
+   (`Run`'s new last value, `"window"` or `"channel"`), and the layers, planet and light without going through JSON if that is as easy for you
+   (else I use `layer_get`, `planet_set {}`, `status`).
+5. **`sculpt` (and paint later) with `again: true`:** the last stroke is taken back first and this one put in its place, as one step of
+   undo. With it a drag is one stroke whose path and height grow while the button is held.
+6. **The question:** is the brush for the layers' masks (spec row 4: by hand, and only on steep ground) yours and next? The Paint panel waits for it;
+   I would call it `paint` with `layer, points, radius, hardness, share, steep_only, again`.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

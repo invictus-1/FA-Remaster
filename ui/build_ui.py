@@ -202,6 +202,8 @@ def main():
             continue
         if os.sep + "installer" + os.sep in f:  # (the setup program: its own build, ui/installer/build_setup.py)
             continue
+        if f.startswith((os.path.join(UI, "takumi") + os.sep, os.path.join(UI, "third_party", "imgui") + os.sep)):  # (the map tool's panels: render/build.py --map-tool)
+            continue
         add(f, cxxflags, True)
     # The build's commit (written into each game's .seed file, so that a game's record says which build played it:
     # the engine's playback of a game needs the same build): one small file in the output folder, written only

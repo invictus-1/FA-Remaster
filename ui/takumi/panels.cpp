@@ -1,0 +1,1207 @@
+// (panels.h)
+#include "panels.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#undef near
+#undef far
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <set>
+#include <vector>
+
+#include "../../render/maptool/map_commands.h"
+#include "../../render/remasters.h"
+#include "../../render/world.h"
+#include "icons.h"
+#include "imgui.h"
+#include "imgui_gfx.h"
+#include "imgui_impl_win32.h"
+#include "pictures.h"
+#include "test_script.h"
+#include "widgets.h"
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+namespace takumi {
+
+using render::JsonValue;
+using render::Vec3;
+
+namespace {
+
+// Inter (fonts/OFL.txt), within the program
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+constexpr unsigned char kMedium[] = {
+#embed "fonts/Inter-Medium.ttf"
+};
+constexpr unsigned char kSemibold[] = {
+#embed "fonts/Inter-Semibold.ttf"
+};
+#pragma clang diagnostic pop
+
+enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kToolUnits, kTools };
+
+struct Shape {  // a way to use the height brush
+  const char* name;
+  const char* icon;
+  const char* tool;    // the command's
+  const char* turned;  // with Shift
+  bool height;         // by a height; else by a strength
+  float hardness;
+};
+constexpr Shape kShapes[] = {
+    {"Hill", icon::kHill, "raise", "lower", true, 0.0f},
+    {"Mountain", icon::kMountain, "ridges", "lower", true, 0.1f},
+    {"Valley", icon::kValley, "lower", "raise", true, 0.15f},
+    {"Cliff", icon::kCliff, "raise", "lower", true, 0.85f},
+    {"Flatten", icon::kFlatten, "flatten", "flatten", false, 0.4f},
+    {"Smooth", icon::kSmooth, "smooth", "smooth", false, 0.2f},
+    {"Rough", icon::kRough, "noise", "smooth", true, 0.2f},
+    {"Restore", icon::kRestore, "restore", "restore", false, 0.5f},
+};
+
+struct Weather {
+  const char* name;  // the command's
+  const char* tip;
+  const char* icon;
+  bool strength;
+};
+constexpr Weather kWeather[] = {{"fair", "Fair", icon::kSun, false}, {"overcast", "Overcast", icon::kCloud, false}, {"fog", "Fog", icon::kFog, true},
+                                {"rain", "Rain", icon::kRain, true}, {"storm", "Storm", icon::kStorm, true},         {"snow", "Snow", icon::kSnow, true}};
+constexpr int kWeathers = IM_ARRAYSIZE(kWeather);
+
+std::string Number(double v) {
+  char text[40];
+  std::snprintf(text, sizeof text, "%.6g", v);
+  return text;
+}
+std::string Triple(const float* v) { return "[" + Number(v[0]) + "," + Number(v[1]) + "," + Number(v[2]) + "]"; }
+
+std::string Lower(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+bool Same(const std::string& a, const std::string& b) { return Lower(a) == Lower(b); }
+
+// "setonsr_fab_grass_dry" -> "Grass dry 2"; "/env/evergreen/layers/eg_grass001_albedo.dds" -> "Grass001"
+std::string Friendly(std::string s) {
+  s = s.substr(s.find_last_of("/\\") + 1);
+  s = Lower(s.substr(0, s.find('.')));
+  if (const size_t at = s.rfind("_albedo"); at != std::string::npos) s.resize(at);
+  const size_t first = s.find('_');
+  if (first != std::string::npos && (first <= 3 || s.rfind("setonsr_", 0) == 0)) s = s.substr(first + 1);
+  if (s.rfind("fab_", 0) == 0) s = s.substr(4) + " 2";
+  std::replace(s.begin(), s.end(), '_', ' ');
+  if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+  return s;
+}
+
+}  // namespace
+
+struct Panels::Impl {
+  HWND window = nullptr;
+  WNDPROC before = nullptr;
+  render::WorldPicture* picture = nullptr;
+  maptool::MapCommands* commands = nullptr;
+  const moho::Vfs* vfs = nullptr;
+  std::string work;
+  ImGuiContext* context = nullptr;
+  std::unique_ptr<ImguiGfx> gfx;
+  std::unique_ptr<Pictures> pictures;
+  TestScript script;
+
+  // the settings kept
+  int theme = 0, size = 0;  // size: percent, 0 by the window
+
+  Tool tool = kToolLook;
+  bool side = true;
+  std::string map;  // as the commands had it last frame
+  unsigned heard = 0;
+  std::deque<std::string> mine;  // the commands asked for here and not answered yet
+  float busy = 0;                // seconds a command has been at work
+  bool stale = true;  // what is shown of the map is to be asked for again
+  std::string notice;
+  bool noticeBad = false;
+  float noticeLeft = 0;
+  enum Ask { kAskNothing, kAskClose, kAskOpen } ask = kAskNothing;
+  std::string askMap;
+  bool closing = false;
+  std::string theirs;  // the last step over the channel
+  int theirsUndo = 0;  // how many steps of undo there were with it
+
+  // as the commands answered
+  JsonValue layers;
+  render::LayerLook layerLooks[10];
+  render::PlanetLight planet;
+  bool ownLight = true;
+  float hour = 12, strength = 0.5f;
+  int weather = 0;
+  bool looks[5] = {true, true, true, true, true};
+  std::string keep = "walked", blend = "own";
+  bool showKept = false, keepStale = true;
+  std::vector<std::string> materials;
+  std::map<std::string, std::string> materialFiles;
+  struct MapEntry {
+    std::string id, name;
+  };
+  std::vector<MapEntry> maps;
+  bool mapsAsked = false;
+
+  // A value being dragged is one step of undo: each new value takes the last one back first.
+  bool dragging = false, dragEnds = false;
+  int dragSteps = 0;        // the steps of undo before it
+  unsigned dragNumber = 0;  // MapCommands::LastChange after its last value
+  std::string dragCommand, dragValues;  // the newest, until the one before is done
+  int layer = 0;
+  bool pickMaterial = false;
+  char materialSearch[64] = "", mapSearch[64] = "", unitId[24] = "uel0201";
+  bool mapMenu = true, settings = false;
+
+  // the brush
+  int shape = 0;
+  float radius = 36, height = 12, effect = 0.5f, grain = 0.5f;
+  int paint = -1;  // the layer painted
+  float paintRadius = 24, paintShare = 1, softEdge = 0.45f, ragged = 0.35f;
+  bool steepOnly = false;
+  bool stroke = false, strokeSent = false, strokeBusy = false, strokeLast = false, strokeTurned = false;
+  float strokeTime = 0, strokeUp = 0;
+  std::vector<std::pair<float, float>> points;
+  size_t pointsSent = 0;
+  bool grownSent = false;  // (at its full height)
+  bool Painting() const { return tool == kToolPaint; }
+  float Radius() const { return Painting() ? paintRadius : radius; }
+
+  // the whole map's picture
+  std::vector<uint32_t> overview;
+  int overviewWidth = 0, overviewHeight = 0;
+  bool overviewNew = false;
+  float overviewWait = 0;
+  render::gfx::Texture overviewTexture;
+
+  static Impl* one;
+  static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) { return one->Message(hwnd, msg, wp, lp); }
+
+  LRESULT Message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_CLOSE && commands->Unsaved() && !closing) {
+      ask = kAskClose;
+      return 0;
+    }
+    if (msg == WM_MOUSELEAVE && script.Messages()) return 0;
+    if (!script.Running() && ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return 1;
+    const ImGuiIO& io = ImGui::GetIO();
+    switch (msg) {
+      case WM_LBUTTONDOWN:
+      case WM_RBUTTONDOWN:
+      case WM_MBUTTONDOWN:
+      case WM_MOUSEWHEEL:
+        if (io.WantCaptureMouse || ask != kAskNothing) return 0;
+        break;
+      case WM_KEYDOWN:
+        if (io.WantTextInput || ask != kAskNothing || (GetKeyState(VK_CONTROL) & 0x8000)) return 0;
+        break;
+      default: break;
+    }
+    return CallWindowProcW(before, hwnd, msg, wp, lp);
+  }
+
+  // --- commands ---
+
+  void Run(const std::string& name, const std::string& values, std::function<void(const JsonValue&)> then = {}, std::function<void()> bad = {}) {
+    JsonValue v;
+    std::string why;
+    render::ReadJson(values, &v, &why);
+    mine.push_back(name);
+    commands->Run(name, v, [this, then, bad](bool ok, const std::string& json) {
+      mine.pop_front();  // (answered in their order)
+      JsonValue answer;
+      std::string wrong;
+      render::ReadJson(json, &answer, &wrong);
+      if (ok && then) then(answer);
+      if (ok) return;
+      // ("sculpt: why": without the command's name)
+      const size_t at = answer.text.find(": ");
+      Say(at != std::string::npos && answer.text.find(' ') > at ? answer.text.substr(at + 2) : answer.text, true);
+      if (bad) bad();
+    });
+  }
+  void Say(const std::string& text, bool bad = false) {
+    notice = text;
+    noticeBad = bad;
+    noticeLeft = bad ? 7.0f : 2.5f;
+  }
+  void Send(const char* command, const std::string& values, const Slid& s) {
+    if (s.changed) {
+      if (!dragging) dragging = true, dragSteps = commands->UndoSteps(), dragNumber = commands->LastChange().number;
+      dragEnds = false;
+      dragCommand = command;
+      dragValues = "{" + values + "}";
+    }
+    if (s.done) dragEnds = true;
+  }
+  void Drag() {
+    if (!dragging || commands->Busy()) return;
+    if (!dragCommand.empty()) {
+      // (only its own last value is taken back: not when something else came between, or when it changed nothing)
+      if (commands->UndoSteps() == dragSteps + 1 && commands->LastChange().number == dragNumber) Run("undo", "{}");
+      else dragSteps = commands->UndoSteps();
+      Run(dragCommand, dragValues, [this](const JsonValue&) { dragNumber = commands->LastChange().number; });
+      dragCommand.clear();
+    } else if (dragEnds || !ImGui::IsMouseDown(0)) {
+      dragging = dragEnds = false;
+      stale = true;
+    }
+  }
+
+  void Save(std::function<void()> then = {}) {
+    Run("overlay_save", "{}", [this, then](const JsonValue&) {
+      Say("Saved");
+      if (then) then();
+    });
+  }
+  void Open(const std::string& id, bool anyway = false) {
+    mapMenu = false;
+    if (commands->Unsaved() && !anyway) {
+      ask = kAskOpen;
+      askMap = id;
+      return;
+    }
+    Run("map_open", "{\"map\":" + maptool::Quoted(id) + "}", {}, [this] { mapMenu = commands->MapName().empty(); });
+  }
+  void TakeLayers(const JsonValue& v) {
+    layers = v;
+    blend = v["blend"].StringOr("own");
+    for (const JsonValue& l : v["layers"].items) {
+      const size_t i = static_cast<size_t>(l["layer"].NumberOr(0));
+      if (i >= 10) continue;
+      render::LayerLook& k = layerLooks[i];
+      const std::string material = l["material"].StringOr("own");
+      k.material = material == "own" ? "" : material;
+      for (size_t c = 0; c < 3 && c < l["tint"].items.size(); ++c) k.tint[c] = static_cast<float>(l["tint"].items[c].number);
+      k.brightness = static_cast<float>(l["brightness"].NumberOr(1));
+      k.contrast = static_cast<float>(l["contrast"].NumberOr(1));
+      k.saturation = static_cast<float>(l["saturation"].NumberOr(1));
+      k.repeat = static_cast<float>(l["repeat_drawn"].NumberOr(0));
+      k.relief = static_cast<float>(l["relief"].NumberOr(1));
+      k.roughness = static_cast<float>(l["roughness"].NumberOr(0));
+    }
+  }
+  void Refresh() {
+    stale = false;
+    Run("layer_get", "{}", [this](const JsonValue& v) { TakeLayers(v); });
+    Run("status", "{}", [this](const JsonValue& v) {
+      const JsonValue& light = v["light"];
+      ownLight = light.kind != JsonValue::Object;
+      if (!ownLight) {
+        hour = static_cast<float>(light["hour"].NumberOr(12));
+        strength = static_cast<float>(light["strength"].NumberOr(0.5));
+        weather = -1;
+        for (int i = 0; i < kWeathers; ++i)
+          if (light["weather"].text == kWeather[i].name) weather = i;
+      }
+      const char* names[5] = {"atmosphere", "soft_shadows", "ray_tracing", "weather_effects", "ground_detail"};
+      for (int i = 0; i < 5; ++i) looks[i] = v["looks"][names[i]].boolean;
+    });
+    planet = commands->Planet();
+    if (keepStale) {
+      keepStale = false;
+      Run("protect_set", "{}", [this](const JsonValue& v) {
+        keep = v["keep"].StringOr("walked");
+        showKept = v["show"].boolean;
+      });
+    }
+    if (materials.empty())
+      Run("material_list", "{}", [this](const JsonValue& v) {
+        for (const JsonValue& m : v["materials"].items)
+          if (m.text.rfind("tarmac", 0) != 0) materials.push_back(m.text);
+      });
+  }
+  void SendLight() {
+    ownLight = false;
+    Run("light_set", "{\"hour\":" + Number(hour) + ",\"weather\":\"" + kWeather[std::max(weather, 0)].name + "\",\"strength\":" + Number(strength) + "}");
+  }
+
+  // --- the settings' file ---
+
+  void ReadSettings() {
+    std::ifstream in(work + "/takumi.json", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    JsonValue v;
+    std::string why;
+    if (text.empty() || !render::ReadJson(text, &v, &why)) return;
+    for (int i = 0; i < kThemeCount; ++i)
+      if (v["theme"].text == kThemes[i].id) theme = i;
+    size = static_cast<int>(std::clamp(v["size"].NumberOr(0), 0.0, 300.0));
+  }
+  void WriteSettings() const {
+    std::ofstream out(work + "/takumi.json", std::ios::binary);
+    out << "{\"theme\": \"" << kThemes[theme].id << "\", \"size\": " << size << "}\n";
+  }
+
+  // --- names and pictures ---
+
+  void ReadMaps() {
+    mapsAsked = true;
+    Run("map_list", "{}", [this](const JsonValue& v) {
+      // (one entry a name, the first, which map_open takes. FAF's co-op missions on a map of the game hold a file of some letters
+      // in the map's place: left out)
+      std::set<std::string> known, left;
+      for (const std::string& path : vfs->FindFiles("/maps", "*.scmap")) {
+        const std::string file = path.substr(path.rfind('/') + 1), id = file.substr(0, file.rfind('.'));
+        if (!known.insert(Lower(id)).second) continue;
+        const auto info = vfs->GetFileInfo(path);
+        if (info && info->size >= 1024) continue;
+        left.insert(Lower(id));
+      }
+      known.clear();
+      for (const JsonValue& m : v["maps"].items)
+        if (!left.count(Lower(m.text)) && known.insert(Lower(m.text)).second) maps.push_back({m.text, m.text});
+      for (const std::string& path : vfs->FindFiles("/maps", "*_scenario.lua")) {
+        const auto file = vfs->ReadFile(path);
+        if (!file) continue;
+        std::string id = path.substr(path.rfind('/') + 1);
+        id.resize(id.size() - std::strlen("_scenario.lua"));
+        // (name = "Seton's Clutch", the first in the file; a text's number <LOC ...> left out)
+        size_t at = file->find("name");
+        if (at != std::string::npos) at = file->find_first_of("'\"", at);
+        if (at == std::string::npos) continue;
+        std::string name;
+        for (size_t i = at + 1; i < file->size() && (*file)[i] != (*file)[at] && name.size() < 80; ++i) {
+          if ((*file)[i] == '\\' && i + 1 < file->size()) ++i;
+          name += (*file)[i];
+        }
+        if (name.rfind("<LOC", 0) == 0) name = name.substr(std::min(name.find('>'), name.size() - 1) + 1);
+        for (MapEntry& m : maps)
+          if (!name.empty() && Same(m.id, id)) m.name = name;
+      }
+      // (the campaign's missions are named by their files)
+      const char* missions[] = {"Black Day", "Dawn", "Red Flag", "Meltdown", "Mind Games", "Overlord"};
+      for (MapEntry& m : maps) {
+        const std::string id = Lower(m.id);
+        if (id.size() == 8 && id.rfind("x1ca_00", 0) == 0 && id[7] >= '1' && id[7] <= '6') m.name = std::string("Mission ") + id[7] + ": " + missions[id[7] - '1'];
+      }
+      std::sort(maps.begin(), maps.end(), [](const MapEntry& a, const MapEntry& b) { return Lower(a.name) < Lower(b.name); });
+    });
+  }
+  std::string NameOf(const std::string& id) const {
+    for (const MapEntry& m : maps)
+      if (Same(m.id, id)) return m.name;
+    return id;
+  }
+  ImTextureID MaterialPicture(const std::string& name) {
+    if (materialFiles.empty()) {
+      materialFiles[""];
+      JsonValue remap;
+      std::string why;
+      const auto file = vfs->ReadFile(std::string(render::kRemasteredTerrain) + "/remap.json");
+      if (file && render::ReadJson(*file, &remap, &why))
+        for (const auto& m : remap["materials"].members) materialFiles[m.first] = render::kRemasteredTerrain + m.second["dir"].StringOr("") + "/" + m.first + "_albedo_4k.dds";
+    }
+    const auto at = materialFiles.find(name);
+    return at == materialFiles.end() ? ImTextureID{0} : pictures->Of(at->second);
+  }
+  const std::string& LayerFile(int i) const { return picture->world()->map.albedo[static_cast<size_t>(i)].texture; }
+  std::string LayerName(int i) const { return Friendly(layerLooks[i].material.empty() ? LayerFile(i) : layerLooks[i].material); }
+  ImTextureID LayerPicture(int i) { return layerLooks[i].material.empty() ? pictures->Of(LayerFile(i)) : MaterialPicture(layerLooks[i].material); }
+
+  // --- the panels ---
+
+  static ImVec2 Window() { return ImGui::GetIO().DisplaySize; }
+  static float Room() { return ImGui::GetContentRegionAvail().x; }
+
+  void Top() {
+    const float w = Window().x;
+    const std::string name = map.empty() ? "Choose a map" : NameOf(map);
+    const float wide = std::min(std::ceil(TextSize(name, kText, true).x / look.scale) + 1, 300.0f);
+    BeginPanel("##map", ImVec2(S(kEdge), S(kEdge)), 44 + wide + 10 + 16 + 14, kTopHeight);
+    {
+      const ImVec2 at = ImGui::GetWindowPos(), is = ImGui::GetWindowSize();
+      if (ImGui::InvisibleButton("##open", is)) mapMenu = !mapMenu;
+      if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      ImDrawList* list = ImGui::GetWindowDrawList();
+      const float y = at.y + is.y / 2;
+      PutIcon(list, ImVec2(at.x + S(24), y), icon::kSculpt, 20, look.theme->accent);
+      PutText(list, ImVec2(at.x + S(44), y), name, kText, look.theme->text, true, kLeft, S(wide));
+      PutIcon(list, ImVec2(at.x + is.x - S(22), y), icon::kDown, 16, look.theme->quiet);
+    }
+    EndPanel();
+
+    const char* pages[] = {"Map", "Foliage", "Rocks", "Particles", "Textures"};
+    float width = 12 + 2 * 4;
+    for (const char* p : pages) width += TextSize(p, kText).x / look.scale + 32;
+    if (w > S(2 * (kEdge + 330) + width)) {
+      BeginPanel("##pages", ImVec2(w / 2, S(kEdge)), width, kTopHeight, 6, ImVec2(0.5f, 0));
+      for (int i = 0; i < IM_ARRAYSIZE(pages); ++i) {
+        if (i) ImGui::SameLine(0, S(2));
+        const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
+        ImGui::InvisibleButton(pages[i], is);
+        if (i) Tip("Not built yet");
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        if (!i) list->AddRectFilled(at, ImVec2(at.x + is.x, at.y + is.y), Ink(0.078f), S(kRoundInside));
+        PutText(list, ImVec2(at.x + is.x / 2, at.y + is.y / 2), pages[i], kText, i ? Faded(look.theme->quiet, 0.55f) : look.theme->text, false, kMiddle);
+      }
+      EndPanel();
+    }
+
+    BeginPanel("##do", ImVec2(w - S(kEdge), S(kEdge)), 0, 0, 6, ImVec2(1, 0));
+    if (IconButton("##settings", icon::kSettings, "Settings", true, settings)) settings = !settings;
+    ImGui::SameLine(0, S(4));
+    if (IconButton("##undo", icon::kUndo, "Undo (Ctrl+Z)", commands->UndoSteps() > 0)) Run("undo", "{}");
+    ImGui::SameLine(0, S(4));
+    if (IconButton("##redo", icon::kRedo, "Redo (Ctrl+Y)", commands->RedoSteps() > 0)) Run("redo", "{}");
+    ImGui::SameLine(0, S(4));
+    const bool original = commands->ShownAs() != "ours";
+    if (Button("Compare", {.icon = icon::kCompare, .on = original, .enabled = !map.empty()})) Run("overlay_show", original ? "{\"show\":\"ours\"}" : "{\"show\":\"map\"}");
+    Tip(original ? "This is the map without your changes. Click to see them again." : "Shows the map without your changes");
+    ImGui::SameLine(0, S(4));
+    if (Button("Save", {.primary = true, .enabled = commands->Unsaved(), .width = 60})) Save();
+    Tip(commands->Unsaved() ? "There are changes that are not saved (Ctrl+S)" : "Everything is saved");
+    EndPanel();
+  }
+
+  void MapMenu() {
+    if (!mapMenu && (!map.empty() || commands->Busy())) return;  // (there is nothing else to do without a map)
+    const float most = Window().y / look.scale - kRailTop - kEdge;
+    const bool first = map.empty();
+    BeginPanel("##maps", first ? ImVec2(Window().x / 2, S(kRailTop)) : ImVec2(S(kEdge), S(kEdge + kTopHeight + 8)), 380, std::min(560.0f, most), 14, ImVec2(first ? 0.5f : 0.0f, 0));
+    if (ImGui::IsWindowAppearing()) ImGui::SetWindowFocus(), ImGui::SetKeyboardFocusHere();
+    Search("##search", mapSearch, sizeof mapSearch, "Search maps");
+    Gap(10);
+    ImGui::BeginChild("##list", ImVec2(0, 0), 0, ImGuiWindowFlags_NoNav);
+    const std::string wanted = Lower(mapSearch);
+    for (const MapEntry& m : maps) {
+      if (Lower(m.name).find(wanted) == std::string::npos && Lower(m.id).find(wanted) == std::string::npos) continue;
+      if (Row(m.id.c_str(), m.name, m.name == m.id ? "" : m.id, Same(m.id, map))) Open(m.id);
+    }
+    ImGui::EndChild();
+    const bool inside = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    if (!first && !inside && ImGui::IsMouseClicked(0) && ImGui::GetIO().MousePos.y > S(kEdge + kTopHeight)) mapMenu = false;
+    EndPanel();
+  }
+
+  void Settings() {
+    if (!settings) return;
+    BeginPanel("##settingspanel", ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0), Window().y - S(kRailTop + kEdge));
+    Title("Settings", nullptr);
+    Heading("Theme");
+    const float each = (Room() - S(16)) / 3;
+    for (int i = 0; i < kThemeCount; ++i) {
+      if (i % 3) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      const ImVec2 at = ImGui::GetCursorScreenPos(), is(each, S(58));
+      const Theme& t = kThemes[i];
+      if (ImGui::InvisibleButton(t.id, is)) theme = i, WriteSettings();
+      if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      ImDrawList* list = ImGui::GetWindowDrawList();
+      const ImVec2 b(at.x + is.x, at.y + is.y);
+      list->AddRectFilled(at, b, t.panel | IM_COL32_A_MASK, S(kRoundInside));
+      list->AddRect(at, b, i == theme ? look.theme->accent : Ink(0.16f), S(kRoundInside), S(i == theme ? 2.0f : 1.0f));
+      list->AddRectFilled(ImVec2(at.x + S(12), at.y + S(16)), ImVec2(b.x - S(12), at.y + S(20)), t.accent, S(2));
+      PutText(list, ImVec2((at.x + b.x) / 2, at.y + S(39)), t.name, kSmall, t.text, false, kMiddle);
+    }
+    Heading("Size of the panels");
+    const char* sizes[] = {"Auto", "100", "125", "150", "175", "200"};
+    const int percent[] = {0, 100, 125, 150, 175, 200};
+    int chosen = 0;
+    for (int i = 0; i < 6; ++i)
+      if (percent[i] == size) chosen = i;
+    if (Choice("##size", sizes, 6, &chosen)) size = percent[chosen], WriteSettings();
+    Heading("Picture");
+    const char* names[5] = {"Sky, clouds and air", "Soft shadows", "Ray tracing", "Rain, waves and surf", "Grass and fine detail"};
+    const char* values[5] = {"atmosphere", "soft_shadows", "ray_tracing", "weather_effects", "ground_detail"};
+    for (int i = 0; i < 5; ++i) {
+      if (i) Gap(6);
+      if (SwitchCard(names[i], nullptr, &looks[i])) Run("looks_set", std::string("{\"") + values[i] + "\":" + (looks[i] ? "true}" : "false}"));
+    }
+    EndPanel();
+  }
+
+  void Rail() {
+    BeginPanel("##tools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
+    const struct {
+      const char* name;
+      const char* icon;
+      bool built;
+    } tools[kTools] = {{"Look", icon::kLook, true},   {"Sculpt", icon::kSculpt, true}, {"Paint", icon::kPaint, true}, {"Materials", icon::kMaterials, true},
+                       {"Water", icon::kWater, true}, {"Place", icon::kPlace, false},  {"Units", icon::kUnits, true}};
+    for (int i = 0; i < kTools; ++i) {
+      if (i == kToolPlace) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(at.x + S(8), at.y + S(6)), ImVec2(at.x + S(kRailWidth - 20), at.y + S(6)), look.theme->line, S(1));
+        Gap(12);
+      } else if (i) {
+        Gap(2);
+      }
+      const bool on = tool == i && side && !settings;
+      if (ToolButton(tools[i].name, tools[i].icon, on, tools[i].built)) {
+        side = !on;  // (a second click puts the panel away)
+        tool = static_cast<Tool>(i);
+        settings = pickMaterial = false;
+      }
+      if (!tools[i].built) Tip("Not built yet");
+    }
+    EndPanel();
+  }
+
+  // (the planet's values show under our day's light alone)
+  void NeedsOurLight() {
+    if (!ownLight) return;
+    Gap(16);
+    Hint("The map's own light is on. The values below show in our daylight.");
+    Gap(10);
+    if (Button("Show our daylight", {.width = -1})) SendLight();
+  }
+  void PlanetColour(const char* label, const char* value, float* rgb) {
+    const Slid s = Tint(label, rgb);
+    Send("planet_set", "\"" + std::string(value) + "\":" + Triple(rgb), s);
+  }
+  void PlanetSlider(const char* label, const char* value, float* v, float low, float high, const SliderLook& how) {
+    const Slid s = Slider(label, v, low, high, how);
+    Send("planet_set", "\"" + std::string(value) + "\":" + Number(*v), s);
+  }
+
+  void LookPanel() {
+    Title("Look", "The right button turns, the middle button moves, the wheel zooms.");
+    Heading("View");
+    const float half = (Room() / look.scale - 8) / 2;
+    if (Button("Whole map", {.width = half})) Run("view_whole", "{}");
+    Tip("Home");
+    ImGui::SameLine(0, S(8));
+    if (Button("As in a game", {.width = half})) Run("view_set", "{\"distance\":90,\"pitch\":50}");
+    NeedsOurLight();
+    Heading("This planet's light");
+    PlanetColour("Sunlight", "sun", planet.sun);
+    PlanetColour("Sky and shadows", "sky", planet.sky);
+    PlanetColour("Moonlight", "night", planet.night);
+    PlanetColour("Clouds", "clouds", planet.clouds);
+    Gap(6);
+    PlanetSlider("Day", "brightness", &planet.brightness, 0, 2, {.unit = "%", .as = 100, .plain = 1});
+    PlanetSlider("Night", "night_brightness", &planet.nightBrightness, 0, 4, {.unit = "%", .as = 100, .plain = 1});
+    PlanetSlider("Cloudy days", "cloudy_brightness", &planet.cloudyBrightness, 0.25f, 4, {.unit = "%", .as = 100, .plain = 1});
+    PlanetSlider("Sun at noon", "sun_height", &planet.sunHeight, 18, 90, {.unit = "degrees", .plain = 55});
+    Heading("This planet's weather");
+    const SliderLook share{.unit = "%", .as = 100};
+    PlanetSlider("Mist at dawn", "mist", &planet.mist, 0, 1, share);
+    PlanetSlider("Steam after rain", "steam", &planet.steam, 0, 1, share);
+    PlanetSlider("Ash", "ash", &planet.ash, 0, 1, share);
+    PlanetSlider("Crystal dust", "crystal_dust", &planet.crystalDust, 0, 1, share);
+    PlanetSlider("Smoke", "smoke", &planet.smoke, 0, 1, share);
+    PlanetSlider("Dry lightning", "dry_lightning", &planet.dryLightning, 0, 1, share);
+    PlanetSlider("Aurora", "aurora", &planet.aurora, 0, 1, share);
+    Gap(4);
+    if (Button("Back to our own sky", {.width = -1})) Run("planet_set", "{\"own\":true}");
+  }
+
+  void WaterPanel() {
+    Title("Water", "The sea's own colour on this planet, and the sky it mirrors.");
+    NeedsOurLight();
+    Heading("Colour");
+    PlanetColour("Water", "water", planet.water);
+  }
+
+  void SculptPanel() {
+    const Shape& s = kShapes[shape];
+    Title("Sculpt", std::strcmp(s.tool, s.turned) ? "Drag to shape the land. Hold Shift for the opposite." : "Drag over the land.");
+    Heading("Shape");
+    const float each = (Room() - S(16)) / 3;
+    for (int i = 0; i < IM_ARRAYSIZE(kShapes); ++i) {
+      if (i % 3) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      if (ShapeButton(kShapes[i].name, kShapes[i].icon, shape == i, each)) shape = i;
+    }
+    Heading("Brush");
+    Slider("Size", &radius, 2, 300, {.unit = "m", .bySquare = true, .plain = 36});
+    if (s.height) Slider("Height", &height, 0.5f, 100, {.unit = "m", .digits = 1, .bySquare = true, .plain = 12});
+    else Slider("Strength", &effect, 0.05f, 1, {.unit = "%", .as = 100, .plain = 0.5f});
+    if (!std::strcmp(s.tool, "ridges") || !std::strcmp(s.tool, "noise")) Slider("Roughness", &grain, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f});
+    Heading("Keep as it is");
+    const char* names[] = {"Paths", "Bases", "Water", "Nothing"};
+    const char* kinds[] = {"walked", "places", "water", "nothing"};
+    const char* what[] = {"Ground that units can walk on, bases, water and shores stay as they are.", "Bases, mass points, water and shores stay. Trees and rocks move with the ground.",
+                          "Only water and shores stay. Units follow the new ground in a game.", "The brush changes everything."};
+    int chosen = 0;
+    for (int i = 0; i < 4; ++i)
+      if (keep == kinds[i]) chosen = i;
+    if (Choice("##keep", names, 4, &chosen)) keep = kinds[chosen], Run("protect_set", "{\"keep\":\"" + keep + "\"}");
+    Gap(8);
+    Hint(what[chosen]);
+    Gap(10);
+    if (SwitchCard("Show it in red", nullptr, &showKept)) Run("protect_set", showKept ? "{\"show\":true}" : "{\"show\":false}");
+  }
+
+  void PaintPanel() {
+    Title("Paint", "Pick a material, then drag over the ground. Hold Shift to bring back the map's own.");
+    if (!picture->world()) return;
+    Heading("Material");
+    const float each = (Room() - S(24)) / 4;
+    int n = 0;
+    bool there = false;
+    for (const JsonValue& l : layers["layers"].items) {
+      const int i = static_cast<int>(l["layer"].NumberOr(0));
+      if (i < 0 || i > 8 || (i > 4 && picture->world()->map.shader != "TTerrainXP")) continue;  // (9 is no paint; a map of the first game has four masks)
+      if (paint < 0) paint = i;
+      if (n % 4) ImGui::SameLine(0, S(8));
+      else if (n) Gap(10);
+      ++n;
+      if (Tile(std::to_string(i).c_str(), LayerName(i), LayerPicture(i), paint == i, each)) paint = i;
+      Tip(LayerName(i) + (i ? "" : ", the ground under all others"));
+      there = there || paint == i;
+    }
+    if (!there) paint = -1;
+    Heading("Brush");
+    Slider("Size", &paintRadius, 1, 300, {.unit = "m", .digits = 1, .bySquare = true, .plain = 24});
+    Slider("Strength", &paintShare, 0.05f, 1, {.unit = "%", .as = 100, .plain = 1});
+    Slider("Soft edge", &softEdge, 0, 1, {.unit = "%", .as = 100, .plain = 0.45f});
+    Slider("Torn edge", &ragged, 0, 1, {.unit = "%", .as = 100, .plain = 0.35f});
+    Gap(6);
+    SwitchCard("Steep ground only", "Flat ground keeps what it has.", &steepOnly);
+  }
+
+  void MaterialsPanel() {
+    Title("Materials", pickMaterial ? "Choose what lies here instead." : "The ground is made of these. Choose one to change it.");
+    if (!picture->world()) return;
+    const float each = (Room() - S(24)) / 4;
+    const std::string number = std::to_string(layer);
+    int n = 0;
+    auto next = [&n] {  // four in a row
+      if (n % 4) ImGui::SameLine(0, S(8));
+      else if (n) Gap(10);
+      ++n;
+    };
+    if (pickMaterial) {
+      Gap(14);
+      Search("##materials", materialSearch, sizeof materialSearch, "Search materials");
+      Gap(14);
+      auto tile = [&](const std::string& name, const std::string& label, ImTextureID image) {
+        next();
+        if (Tile(name.c_str(), label, image, layerLooks[layer].material == (name == "own" ? "" : name), each)) {
+          Run("layer_set", "{\"layer\":" + number + ",\"material\":" + maptool::Quoted(name) + "}");
+          pickMaterial = false;
+        }
+        Tip(name == "own" ? "The map's own texture" : name);
+      };
+      const std::string wanted = Lower(materialSearch);
+      if (wanted.empty()) tile("own", "The map's", pictures->Of(LayerFile(layer)));
+      for (const std::string& m : materials)
+        if (m.find(wanted) != std::string::npos || Lower(Friendly(m)).find(wanted) != std::string::npos) tile(m, Friendly(m), MaterialPicture(m));
+      Gap(14);
+      if (Button("Back", {.width = -1})) pickMaterial = false;
+      return;
+    }
+    Heading("Layers");
+    bool there = false;
+    for (const JsonValue& l : layers["layers"].items) {
+      const int i = std::clamp(static_cast<int>(l["layer"].NumberOr(0)), 0, 9);
+      next();
+      if (Tile(std::to_string(i).c_str(), i == 9 ? "Wide tint" : LayerName(i), LayerPicture(i), layer == i, each)) layer = i;
+      Tip((i == 0 ? "Under all others: " : i == 9 ? "Over all others: " : "Layer " + std::to_string(i) + ": ") + LayerName(i));
+      there = there || layer == i;
+    }
+    if (!there) {
+      if (!layers["layers"].items.empty()) layer = static_cast<int>(layers["layers"].items[0]["layer"].NumberOr(0));
+      return;
+    }
+    render::LayerLook& k = layerLooks[layer];
+    Heading(layer == 9 ? "Wide tint" : LayerName(layer).c_str());
+    ImGui::PushID(layer);
+    if (Button("Another material", {.width = -1})) pickMaterial = true;
+    Gap(14);
+    auto send = [&](const char* value, const std::string& to, const Slid& s) { Send("layer_set", "\"layer\":" + number + ",\"" + value + "\":" + to, s); };
+    auto slider = [&](const char* label, const char* value, float* v, float low, float high, const SliderLook& how) {
+      const Slid s = Slider(label, v, low, high, how);
+      send(value, Number(*v), s);
+    };
+    const Slid colour = Tint("Colour", k.tint);
+    send("tint", Triple(k.tint), colour);
+    slider("Brightness", "brightness", &k.brightness, 0, 2, {.unit = "%", .as = 100, .plain = 1});
+    slider("Contrast", "contrast", &k.contrast, 0, 2, {.unit = "%", .as = 100, .plain = 1});
+    slider("Saturation", "saturation", &k.saturation, 0, 2, {.unit = "%", .as = 100, .plain = 1});
+    slider("Pattern size", "repeat", &k.repeat, 1, layer == 9 ? 1024.0f : 200.0f, {.unit = "m", .digits = 1, .bySquare = true, .plain = 0});
+    slider("Relief", "relief", &k.relief, 0, 3, {.unit = "%", .as = 100, .plain = 1});
+    slider("Dullness", "roughness", &k.roughness, -0.5f, 0.5f, {.unit = "%", .as = 100, .plain = 0});
+    if (Button("Back to the map's own", {.width = -1})) Run("layer_reset", "{\"layer\":" + number + "}");
+    ImGui::PopID();
+    Heading("How layers meet");
+    const char* names[] = {"As the map", "Soft", "By height"};
+    const char* kinds[] = {"own", "soft", "height"};
+    int chosen = blend == "soft" ? 1 : blend == "height" ? 2 : 0;
+    if (Choice("##blend", names, 3, &chosen)) Run("layer_blend", std::string("{\"blend\":\"") + kinds[chosen] + "\"}");
+  }
+
+  void UnitsPanel() {
+    Title("Units", "Click on the map to stand a unit there and see its size. They are not saved.");
+    Heading("Unit");
+    const struct {
+      const char* id;
+      const char* name;
+    } units[] = {{"uel0201", "Tank"}, {"uel0001", "Commander"}, {"uel0401", "Fatboy"}, {"ueb0101", "Land factory"}, {"url0402", "Monkeylord"}, {"ues0302", "Battleship"}};
+    for (const auto& u : units)
+      if (Row(u.id, u.name, u.id, !std::strcmp(u.id, unitId))) std::snprintf(unitId, sizeof unitId, "%s", u.id);
+    Gap(10);
+    Search("##unit", unitId, sizeof unitId, "Or a unit's id");
+    Gap(14);
+    if (Button("Take them all away", {.width = -1})) Run("unit_clear", "{}");
+  }
+
+  void Side() {
+    if (!side || settings || map.empty()) return;
+    char id[16];
+    std::snprintf(id, sizeof id, "##side%d", static_cast<int>(tool));
+    BeginPanel(id, ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0), Window().y - S(kRailTop + kEdge + (theirs.empty() ? 0 : 70)));
+    switch (tool) {
+      case kToolLook: LookPanel(); break;
+      case kToolSculpt: SculptPanel(); break;
+      case kToolPaint: PaintPanel(); break;
+      case kToolMaterials: MaterialsPanel(); break;
+      case kToolWater: WaterPanel(); break;
+      case kToolUnits: UnitsPanel(); break;
+      default: break;
+    }
+    EndPanel();
+  }
+
+  void Sky() {
+    if (map.empty()) return;
+    BeginPanel("##sky", ImVec2(Window().x / 2, Window().y - S(kEdge)), 0, 0, 10, ImVec2(0.5f, 1));
+    const float top = ImGui::GetCursorPosY();
+    auto next = [top](float gap, float down) {
+      ImGui::SameLine(0, S(gap));
+      ImGui::SetCursorPosY(top + S(down));
+    };
+    if (IconButton("##own", icon::kSun, ownLight ? "The map's own light is on" : "Back to the map's own light", true, ownLight)) ownLight = true, Run("light_set", "{\"own\":true}");
+    next(12, 7);
+    if (Track("##hour", &hour, 0, 24, S(250), {.digits = 2, .plain = 12, .grey = true}).changed) SendLight();
+    next(14, 7);
+    char clock[16];
+    const int minutes = static_cast<int>(std::lround(hour * 60)) % 1440;
+    std::snprintf(clock, sizeof clock, "%02d:%02d", minutes / 60, minutes % 60);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    PutText(list, ImVec2(at.x, at.y + S(9)), ownLight ? "Map's" : clock, kText, ownLight ? look.theme->quiet : look.theme->text);
+    list->AddLine(ImVec2(at.x + S(50), at.y - S(2)), ImVec2(at.x + S(50), at.y + S(20)), look.theme->line, S(1));
+    ImGui::Dummy(ImVec2(S(50), S(18)));
+    next(12, 0);
+    for (int i = 0; i < kWeathers; ++i) {
+      if (i) next(2, 0);
+      if (IconButton(kWeather[i].name, kWeather[i].icon, kWeather[i].tip, true, !ownLight && weather == i)) weather = i, SendLight();
+    }
+    if (!ownLight && weather >= 0 && kWeather[weather].strength) {
+      next(12, 7);
+      if (Track("##strength", &strength, 0, 1, S(90), {.as = 100, .plain = 0.5f, .grey = true}).changed) SendLight();
+      Tip("How strong");
+    }
+    EndPanel();
+  }
+
+  void Overview() {
+    float w = 0, h = 0;
+    picture->MapSize(&w, &h);
+    if (map.empty() || w <= 0 || h <= 0) return;
+    BeginPanel("##overview", ImVec2(S(kEdge), Window().y - S(kEdge)), kMapSize * std::min(1.0f, w / h), kMapSize * std::min(1.0f, h / w), 0, ImVec2(0, 1));
+    const ImVec2 at = ImGui::GetWindowPos(), is = ImGui::GetWindowSize(), b(at.x + is.x, at.y + is.y);
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    if (overviewTexture) list->AddImageRounded(ImTextureID{overviewTexture.id}, at, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRound));
+    // what the window sees of the ground
+    const render::Camera& c = commands->camera;
+    ImVec2 corner[4];
+    for (int i = 0; i < 4; ++i) {
+      const render::Ray ray = c.PixelRay(i == 1 || i == 2 ? Window().x : 0, i >= 2 ? Window().y : 0, Window().x, Window().y);
+      const float most = 3 * std::max(w, h), down = ray.direction.y < -1e-4f ? (ray.origin.y - c.target.y) / -ray.direction.y : most;
+      const Vec3 p = ray.origin + ray.direction * std::clamp(down, 0.0f, most);
+      corner[i] = ImVec2(at.x + p.x / w * is.x, at.y + p.z / h * is.y);
+    }
+    list->PushClipRect(ImVec2(at.x + S(2), at.y + S(2)), ImVec2(b.x - S(2), b.y - S(2)), true);
+    list->AddConvexPolyFilled(corner, 4, IM_COL32(255, 255, 255, 34));
+    list->AddPolyline(corner, 4, IM_COL32_WHITE, S(1.6f), ImDrawFlags_Closed);
+    list->PopClipRect();
+    list->AddRect(at, b, look.theme->line, S(kRound), S(1));
+    ImGui::InvisibleButton("##go", is);
+    if (ImGui::IsItemActive()) {
+      const ImVec2 m = ImGui::GetIO().MousePos;
+      commands->camera.target.x = std::clamp((m.x - at.x) / is.x, 0.0f, 1.0f) * w;
+      commands->camera.target.z = std::clamp((m.y - at.y) / is.y, 0.0f, 1.0f) * h;
+      commands->Settle();
+    }
+    EndPanel();
+  }
+
+  // The last step a language model (or a script) made, with its own undo.
+  void Theirs() {
+    const auto& last = commands->LastChange();
+    if (last.number != heard) {
+      heard = last.number;
+      const bool asked = last.command == "protect_set" && last.by == "window";  // (Refresh's own question)
+      if (!dragging && !stroke && !asked) stale = true;
+      if (last.command == "protect_set" && !asked) keepStale = true;
+      overviewWait = std::min(overviewWait, 0.8f);
+      if (last.by == "channel") {
+        theirs.clear();
+        if (last.command == "sculpt") theirs = "Claude shaped the land";
+        else if (last.command == "paint") theirs = "Claude painted the ground";
+        else if (last.command.rfind("layer", 0) == 0) theirs = "Claude changed the ground";
+        else if (last.command == "planet_set") theirs = "Claude changed the light";
+        theirsUndo = commands->UndoSteps();
+      }
+    }
+    if (!theirs.empty() && commands->UndoSteps() != theirsUndo) theirs.clear();  // (another step since: the plain undo is that one's)
+    if (theirs.empty() || map.empty()) return;
+    BeginPanel("##theirs", ImVec2(Window().x - S(kEdge), Window().y - S(kEdge)), kSideWidth, 58, 0, ImVec2(1, 1));
+    const ImVec2 at = ImGui::GetWindowPos();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddCircleFilled(ImVec2(at.x + S(18), at.y + S(29)), S(4), kGood);
+    PutText(list, ImVec2(at.x + S(32), at.y + S(29)), theirs, kText, look.theme->text);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + S(kSideWidth - 14 - 56), at.y + S(15)));
+    if (Button("Undo", {.width = 56, .height = 28})) Run("undo", "{}");
+    EndPanel();
+  }
+
+  void Notice(float seconds) {
+    const std::string at = busy < 0.25f || stroke ? "" : mine.empty() ? "other" : mine.front();
+    std::string text;
+    bool bad = false;
+    if (at == "map_open") text = "Opening the map\xE2\x80\xA6";
+    else if (at == "other") text = "Claude is working\xE2\x80\xA6";
+    else if (!at.empty()) text = "Changing the ground\xE2\x80\xA6";
+    else if ((noticeLeft -= seconds) > 0) text = notice, bad = noticeBad;
+    if (text.empty()) return;
+    // (a long one in several lines)
+    const float room = std::min(std::ceil(TextSize(text, kText).x / look.scale) + 1, 560.0f), left = bad ? 34.0f : 18.0f;
+    const float tall = look.text->CalcTextSizeA(S(kText), FLT_MAX, S(room), text.c_str()).y / look.scale;
+    BeginPanel("##notice", ImVec2(Window().x / 2, Window().y - S(kEdge + (map.empty() ? 0 : kSkyHeight + 12))), left + room + 18, tall + 24, 0, ImVec2(0.5f, 1));
+    const ImVec2 p = ImGui::GetWindowPos();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    if (bad) PutText(list, ImVec2(p.x + S(18), p.y + S(20)), "!", kText, kWarn, true);
+    list->AddText(look.text, S(kText), ImVec2(p.x + S(left), p.y + S(12)), look.theme->text, text.c_str(), nullptr, S(room));
+    EndPanel();
+  }
+
+  // Save what is not saved first?
+  void Question() {
+    if (ask == kAskNothing) return;
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), Window(), IM_COL32(0, 0, 0, 110));
+    ImGui::SetNextWindowFocus();
+    BeginPanel("##ask", ImVec2(Window().x / 2, Window().y / 2), 372, 0, 22, ImVec2(0.5f, 0.5f));
+    ImGui::PushTextWrapPos(0);
+    Title(("Save your changes to " + NameOf(map) + "?").c_str(), "They are lost if you don't.");
+    ImGui::PopTextWrapPos();
+    Gap(20);
+    const Ask what = ask;
+    auto on = [this, what] {
+      if (what == kAskOpen) return Open(askMap, true);
+      closing = true;
+      PostMessageW(window, WM_CLOSE, 0, 0);
+    };
+    if (Button("Save", {.primary = true, .width = 104})) ask = kAskNothing, Save(on);
+    ImGui::SameLine(0, S(8));
+    if (Button("Don't save", {.width = 104})) ask = kAskNothing, on();
+    ImGui::SameLine(0, S(8));
+    if (Button("Cancel", {.width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
+    EndPanel();
+  }
+
+  // --- the brush ---
+
+  std::string Path() const {
+    std::string path;
+    for (const auto& p : points) path += (path.empty() ? "[" : ",[") + Number(p.first) + "," + Number(p.second) + "]";
+    return path;
+  }
+  void SendPaint() {
+    const std::string values = "{\"points\":[" + Path() + "],\"radius\":" + Number(paintRadius) + ",\"hardness\":" + Number(1 - softEdge) + ",\"share\":" + Number(paintShare) +
+                               ",\"ragged\":" + Number(ragged) + (strokeTurned ? ",\"restore\":true" : ",\"layer\":" + std::to_string(paint)) +
+                               (steepOnly ? ",\"steep_only\":true" : "") + (strokeSent ? ",\"again\":true}" : "}");
+    strokeBusy = true;
+    Run(
+        "paint", values,
+        [this](const JsonValue&) {
+          strokeBusy = false;
+          strokeSent = true;
+        },
+        [this] { strokeBusy = stroke = false; });
+  }
+  // What the brush did so far, in the place of what was sent of this stroke before.
+  void SendStroke() {
+    pointsSent = points.size();
+    grownSent = strokeTime >= 0.85f;
+    if (Painting()) return SendPaint();
+    const Shape& s = kShapes[shape];
+    const std::string how = strokeTurned ? s.turned : s.tool;
+    const float grown = std::clamp(0.15f + strokeTime, 0.0f, 1.0f);  // (about a second to the full effect)
+    std::string values = "{\"tool\":\"" + how + "\",\"points\":[" + Path() + "],\"radius\":" + Number(radius) + ",\"hardness\":" + Number(s.hardness);
+    if (how == "raise" || how == "lower" || how == "ridges" || how == "noise") values += ",\"amount\":" + Number((s.height ? height : 3) * grown);
+    else values += ",\"share\":" + Number((s.height ? 0.5f : effect) * grown);
+    if (how == "ridges" || how == "noise") values += ",\"grain\":" + Number(std::max(1.0f, radius * (1.1f - grain)));
+    values += strokeSent ? ",\"again\":true}" : "}";
+    strokeBusy = true;
+    Run(
+        "sculpt", values,
+        [this](const JsonValue& v) {
+          strokeBusy = false;
+          const float up = std::fabs(static_cast<float>(v["most_up"].NumberOr(0))), down = std::fabs(static_cast<float>(v["most_down"].NumberOr(0)));
+          strokeUp = up >= down ? up : -down;
+          strokeSent = true;
+          if (strokeLast && v["vertices_changed"].NumberOr(0) <= 0) Say("This ground is kept as it is. Sculpt has the choice below the brush.");
+        },
+        [this] { strokeBusy = stroke = false; });
+  }
+
+  void Brush(float seconds) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool sculpt = (tool == kToolSculpt || (Painting() && paint >= 0)) && side && !settings, units = tool == kToolUnits && side && !settings;
+    if (map.empty() || ask != kAskNothing || (!sculpt && !units)) {
+      stroke = false;
+      return;
+    }
+    Vec3 hit;
+    const bool over = !io.WantCaptureMouse && ImGui::IsMousePosValid() && (stroke || !commands->Busy()) && picture->GroundAt(io.MousePos.x, io.MousePos.y, &hit);
+    if (units) {
+      if (over && ImGui::IsMouseClicked(0)) Run("unit_place", "{\"unit\":" + maptool::Quoted(unitId) + ",\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z) + "}");
+      return;
+    }
+    if (over && ImGui::IsMouseClicked(0) && commands->ShownAs() != "ours") {  // (Compare is on: the changes first)
+      Run("overlay_show", "{\"show\":\"ours\"}");
+      Say("Your changes are shown again.");
+      return;
+    }
+    if (over && ImGui::IsMouseClicked(0) && !stroke && !strokeBusy) {
+      stroke = true;
+      strokeSent = strokeLast = false;
+      strokeTurned = io.KeyShift;
+      strokeTime = strokeUp = 0;
+      points = {{hit.x, hit.z}};
+    }
+    if (stroke) {
+      strokeTime += seconds;
+      if (over && std::hypot(hit.x - points.back().first, hit.z - points.back().second) > std::max(0.5f, Radius() * 0.2f)) {
+        if (points.size() >= 190)  // (the command takes 200: every second one left out)
+          for (size_t i = 1; i < points.size() - 1; ++i) points.erase(points.begin() + static_cast<std::ptrdiff_t>(i));
+        points.emplace_back(hit.x, hit.z);
+        pointsSent = 0;
+      }
+      if (!strokeBusy) {
+        strokeLast = !ImGui::IsMouseDown(0);
+        if (strokeLast || pointsSent != points.size() || (!Painting() && !grownSent)) SendStroke();
+        if (strokeLast) stroke = false, stale = true;
+      }
+    }
+    if (!over) return;
+    // its ring, on the ground
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    float w = 0, h = 0;
+    picture->MapSize(&w, &h);
+    auto ring = [&](float r, bool dashed) {
+      ImVec2 last;
+      bool had = false;
+      for (int i = 0; i <= 72; ++i) {
+        const float a = static_cast<float>(i) / 72 * 6.2831853f;
+        Vec3 p{hit.x + r * std::cos(a), 0, hit.z + r * std::sin(a)};
+        p.y = picture->GroundHeight(std::clamp(p.x, 0.0f, w), std::clamp(p.z, 0.0f, h));
+        ImVec2 at;
+        const bool seen = picture->Project(p, &at.x, &at.y);
+        if (seen && had && (!dashed || i % 2)) {
+          list->AddLine(last, at, IM_COL32(0, 0, 0, 70), S(dashed ? 3.0f : 4.5f));
+          list->AddLine(last, at, IM_COL32(255, 255, 255, dashed ? 150 : 255), S(dashed ? 1.5f : 2.5f));
+        }
+        last = at, had = seen;
+      }
+    };
+    ring(Radius(), false);
+    ring(Radius() * (0.5f + 0.5f * (Painting() ? 1 - softEdge : kShapes[shape].hardness)), true);
+    // how high it goes at the most: an arrow
+    const bool up = std::strcmp(stroke ? (strokeTurned ? kShapes[shape].turned : kShapes[shape].tool) : io.KeyShift ? kShapes[shape].turned : kShapes[shape].tool, "lower") != 0;
+    ImVec2 foot, tip;
+    if (!Painting() && kShapes[shape].height && picture->Project(hit, &foot.x, &foot.y) && picture->Project({hit.x, hit.y + (up ? height : -height), hit.z}, &tip.x, &tip.y) &&
+        std::fabs(tip.y - foot.y) > S(12)) {
+      const float head = S(tip.y < foot.y ? 7.0f : -7.0f);
+      const ImVec2 left(tip.x - S(7), tip.y + head), right(tip.x + S(7), tip.y + head);
+      const ImU32 white = IM_COL32_WHITE;
+      list->AddLine(foot, tip, white, S(2));
+      list->AddLine(tip, left, white, S(2));
+      list->AddLine(tip, right, white, S(2));
+    } else {
+      list->AddCircleFilled(io.MousePos, S(2.5f), IM_COL32_WHITE);
+    }
+    if (stroke && strokeSent && !Painting() && kShapes[shape].height) {
+      char text[32];
+      std::snprintf(text, sizeof text, "%+.1f m", static_cast<double>(strokeUp));
+      const ImVec2 at(io.MousePos.x + S(22), io.MousePos.y - S(52)), is(TextSize(text, kText).x + S(24), S(34));
+      list->AddRectFilled(at, ImVec2(at.x + is.x, at.y + is.y), look.theme->panel, S(kRoundInside));
+      PutText(list, ImVec2(at.x + S(12), at.y + is.y / 2), text, kText, look.theme->text);
+    }
+  }
+
+  void Keys() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput || ask != kAskNothing || map.empty() || stroke) return;
+    if (io.KeyCtrl) {
+      const bool z = ImGui::IsKeyPressed(ImGuiKey_Z), redo = ImGui::IsKeyPressed(ImGuiKey_Y) || (z && io.KeyShift);
+      if (z && !io.KeyShift && commands->UndoSteps()) Run("undo", "{}");
+      if (redo && commands->RedoSteps()) Run("redo", "{}");
+      if (ImGui::IsKeyPressed(ImGuiKey_S, false) && commands->Unsaved()) Save();
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) (Painting() ? paintRadius : radius) = std::max(2.0f, Radius() / 1.15f);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) (Painting() ? paintRadius : radius) = std::min(300.0f, Radius() * 1.15f);
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) mapMenu = settings = false;
+  }
+
+  void TakeOverview(float seconds) {
+    if (map.empty() || (overviewWait -= seconds) > 0 || stroke || dragging || commands->Busy()) return;
+    overviewWait = 1e9f;  // (until something changes)
+    float w = 0, h = 0;
+    picture->MapSize(&w, &h);
+    const float most = S(kMapSize);
+    overviewWidth = std::max(16, static_cast<int>(most * std::min(1.0f, w / h)));
+    overviewHeight = std::max(16, static_cast<int>(most * std::min(1.0f, h / w)));
+    overview = picture->DrawMinimap(overviewWidth, overviewHeight, false);
+    overviewNew = overview.size() == static_cast<size_t>(overviewWidth) * static_cast<size_t>(overviewHeight);
+  }
+
+  // within the window's pass
+  void Draw(render::gfx::Device& device, int width, int height) {
+    ImGui::SetCurrentContext(context);
+    if (width <= 0) {  // (the device goes)
+      gfx->LetGo();
+      pictures->LetGo();
+      overviewTexture = {};
+      overviewNew = !overview.empty();
+      return;
+    }
+    pictures->Make(device);
+    if (overviewNew) {
+      for (uint32_t& p : overview) p |= 0xff000000u;
+      render::gfx::TextureDesc td;
+      td.width = overviewWidth;
+      td.height = overviewHeight;
+      td.format = render::gfx::Format::BGRA8;
+      td.data = overview.data();
+      td.dataSize = overview.size() * 4;
+      const render::gfx::Texture old = overviewTexture;
+      overviewTexture = device.CreateTexture(td);
+      if (old) retired.push_back(old);
+      overviewNew = false;
+    }
+    gfx->Draw(device, ImGui::GetDrawData(), width, height);
+    for (const render::gfx::Texture& t : retired) device.Destroy(t);  // (this frame's panels were the last to show them)
+    retired.clear();
+  }
+  std::vector<render::gfx::Texture> retired;
+
+  void Style() {
+    look.theme = &kThemes[theme];
+    // (as large as the screen asks for, but in a small window not so large that the panels fill it)
+    const float fits = std::min(Window().x / 1920, Window().y / 1080);
+    const float by = std::max(fits, std::min(ImGui_ImplWin32_GetDpiScaleForHwnd(window), fits * 1.25f));
+    const float scale = size ? static_cast<float>(std::max(size, 75)) / 100 : std::round(std::clamp(by, 1.0f, 2.5f) * 20) / 20;
+    if (scale != look.scale) overviewWait = 0.3f;
+    look.scale = scale;
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.ItemSpacing = ImVec2(0, 0);
+    style.ScrollbarSize = S(6);
+    style.ScrollbarRounding = S(3);
+    auto set = [&style](ImGuiCol which, ImU32 colour) { style.Colors[which] = ImGui::ColorConvertU32ToFloat4(colour); };
+    set(ImGuiCol_Text, look.theme->text);
+    set(ImGuiCol_InputTextCursor, look.theme->text);
+    set(ImGuiCol_ScrollbarBg, 0);
+    set(ImGuiCol_ScrollbarGrab, Ink(0.16f));
+    set(ImGuiCol_ScrollbarGrabHovered, Ink(0.3f));
+    set(ImGuiCol_ScrollbarGrabActive, Ink(0.3f));
+  }
+
+  void Frame(float seconds) {
+    ImGui::SetCurrentContext(context);
+    ImGui_ImplWin32_NewFrame();
+    if (script.Running()) script.Step(picture, commands);
+    ImGui::GetIO().DeltaTime = std::max(seconds, 1e-4f);
+    if (Window().x < 1 || Window().y < 1) ImGui::GetIO().DisplaySize = ImVec2(1, 1);  // (the window put away)
+    busy = commands->Busy() ? busy + seconds : 0;
+    if (!mapsAsked) ReadMaps();
+    if (const std::string now = commands->MapName(); now != map) {
+      map = now;
+      mapMenu = map.empty();
+      stale = keepStale = true;
+      overviewWait = 0.5f;
+      layer = 0;
+      paint = -1;
+      pickMaterial = false;
+    }
+    if (stale && !map.empty() && !dragging && !stroke && mine.empty()) Refresh();
+    Style();
+    ImGui::NewFrame();
+    ImGui::PushFont(look.text, S(kText));
+    Drag();
+    Brush(seconds);
+    Top();
+    if (!map.empty()) Rail();
+    Side();
+    Settings();
+    Overview();
+    Sky();
+    Theirs();
+    MapMenu();
+    Notice(seconds);
+    Question();
+    Keys();
+    ImGui::PopFont();
+    ImGui::Render();
+    TakeOverview(seconds);
+  }
+};
+
+Panels::Impl* Panels::Impl::one = nullptr;
+
+Panels::Panels(void* window, render::WorldPicture* picture, maptool::MapCommands* commands, const moho::Vfs* vfs, const std::string& work) : impl_(new Impl) {
+  Impl& m = *impl_;
+  m.window = static_cast<HWND>(window);
+  m.picture = picture;
+  m.commands = commands;
+  m.vfs = vfs;
+  m.work = work;
+  m.ReadSettings();
+  IMGUI_CHECKVERSION();
+  m.context = ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = io.LogFilename = nullptr;
+  ImFontConfig config;
+  config.FontDataOwnedByAtlas = false;
+  look.text = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kMedium), sizeof kMedium, 0, &config);
+  look.bold = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kSemibold), sizeof kSemibold, 0, &config);
+  ImGui_ImplWin32_Init(window);
+  m.gfx = std::make_unique<ImguiGfx>();
+  m.pictures = std::make_unique<Pictures>(vfs);
+  m.script.Read();
+  Impl::one = &m;
+  m.before = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m.window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Impl::Proc)));
+  picture->SetWindowPanels([&m](render::gfx::Device& device, int width, int height) { m.Draw(device, width, height); });
+}
+
+Panels::~Panels() {
+  Impl& m = *impl_;
+  m.picture->SetWindowPanels(nullptr);
+  if (IsWindow(m.window)) SetWindowLongPtrW(m.window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(m.before));
+  ImGui::SetCurrentContext(m.context);
+  ImGui_ImplWin32_Shutdown();
+  for (ImTextureData* t : ImGui::GetPlatformIO().Textures) t->SetTexID(ImTextureID_Invalid), t->SetStatus(ImTextureStatus_Destroyed);  // (the device lets go of its own)
+  ImGui::GetIO().BackendFlags &= ~(ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset);
+  ImGui::GetIO().BackendRendererName = nullptr;
+  ImGui::DestroyContext(m.context);
+  Impl::one = nullptr;
+}
+
+void Panels::Frame(float seconds) { impl_->Frame(seconds); }
+
+}  // namespace takumi
