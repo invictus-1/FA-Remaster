@@ -430,7 +430,26 @@ class World {
     Vec3 position;
     float heading = 0;  // radians about the upright axis
     Vec3 color{0.13f, 0.38f, 0.88f};
+    bool original = false;  // the game's own model, where there is a remastered one
   };
+  // [unitlights] A figure's lights, at rest, in the world: what the map tool draws over them and answers with.
+  struct FigureLight {
+    Vec3 at, along;          // `along`: of length 1; 0: it shines to all sides
+    float cone = 0;          // its whole opening, degrees (0: to all sides)
+    float reach = 0;         // world units, as it is lit
+    float over = 0;          // how high it is over the ground or the water under it
+    float lands = -1;        // along its middle, where that meets the ground; -1: not within 400 units
+    float nearEdge = -1, farEdge = -1;  // the same for its lowest and its highest edge
+    Vec3 place, facing;                 // in the list's own terms (Position and Direction, a direction of length 1)
+    float turn = 0, tilt = 0;           // degrees, seen from the unit: 0 straight ahead, + to its right; 0 level, + up
+  };
+  std::vector<FigureLight> FigureLights(const Figure& f);
+  struct LightMarks {
+    bool show = false;
+    std::string unit;    // only this kind's ("": every figure's)
+    int light = -1;      // only this one of its lights, by its place in the list (-1: all)
+    bool alone = false;  // and the others dark
+  } lightMarks;
   // [lift] Our changes of the map, read as it opens from the folder "overlay" beside its .scmap (heights.bin, materials.json, paint.bin) or,
   // where `overlayFrom` names one, from that folder on the disk. The simulation knows nothing of them: ground_lift.h. A host
   // gives every frame and every list of effect events of the simulation's through Raise before anything else reads it
@@ -1647,6 +1666,8 @@ class World {
   float weatherTime_ = -1;  // when wet and snowLying were last moved on
   float tracksCovering_ = 0;  // this frame: how much of the trodden snow new snowfall covers again
   float lampsOn_ = 0;       // 0 by day .. 1 when it is dark
+  int lampAlone_ = -1;      // [unitlights] (a figure's: only this one of its lights is lit, and does not blink)
+  void DrawFigureLights(const Figure& f);
   // where each unit was at the frame before and how fast it went (for the wakes): by entity id
   struct Moving {
     Vec3 place;

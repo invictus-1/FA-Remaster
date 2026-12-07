@@ -377,6 +377,10 @@ class ModelCache {
   // [unit lamps] Every remastered unit's lamps this many times the strength its list gives each (1; the viewer's
   // --lamp-scale, set before models are made: to try a factor before a unit's list is changed, docs/render-unit-lights.md).
   float lampScale = 1;
+  // [unitlights] (the map tool) A unit's lights read again from its file, or (`text`) taken from that list instead. False: the list cannot
+  // be read (`*why`), and the lights are as they were. LightBones: the bone each of a model's lights names in its list.
+  bool ReloadLights(const std::string& blueprintId, const std::string* text, std::string* why);
+  const std::vector<std::string>* LightBones(const Model* model) const;
 
  private:
   struct LodSource {
@@ -455,6 +459,12 @@ class ModelCache {
     float scale = 1;
   };
   std::unordered_map<std::string, BuiltFrom> builtFrom_;
+  struct LightsFrom {  // [unitlights]
+    std::string file, mesh;
+    std::vector<std::string> bones;
+  };
+  std::unordered_map<const Model*, LightsFrom> lightsFrom_;
+  bool ReadLights(Model* m, const std::string& text, const std::string& file, const std::string& mesh, std::vector<std::string>* bones);
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
   std::vector<Ahead> ahead_;
   std::vector<std::string> aheadSeen_;  // (the kinds asked about, each once)

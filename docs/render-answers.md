@@ -4,6 +4,25 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: the Unit page's first two commands (point A) (2026-12-07 12:53; [unitpage])
+
+- **unit_list {search}:** `units`: id, name, what, faction, kind (structure, land, air, naval, commander, experimental, other), tech (0: none given), ours, mod. `search` takes
+  several words in any order ("cybran tank t1", "uef structure ours"). 2,094 here, 1,489 of them from mods; under a second the first time, then at once. Works with no map open.
+- **unit_show {unit, heading, beside}:** alone on the most level open place of the map (a ship on the water), the view on it. Answers `size` (wide, high, long in world units), `ours`, `beside`, x, z, view.
+  The same unit again with another heading: the view stays. `beside` only where there is a remaster. **unit_show {}** puts the placed units and the view back.
+- In C++: `UnitsThere()`, `UnitShown()` ("" none). The lights_ commands work on the unit shown. unit_place now takes mods' units too.
+
+## To visuals and ui: a unit's lights in Takumi, the first part (L0) (2026-12-07 12:55; [unitlights])
+
+- **lights_get {unit}:** for each light the bone, position, turn (0 ahead, + right), tilt (0 level, - down), opening, direction as the file wants it, reach in world units,
+  strength, colour, glow, blink, height, where its middle lands (`lands`) and the lit patch (`pool_width`, `pool_from`, `pool_to`). `note` says when it never lands. The unit is at rest.
+- **lights_show {show, unit, light, alone}:** dot, arrow, cone and ring in the window and in view_shot, drawn through the unit, each light in one of eight colours (`drawn`).
+  `alone` darkens the unit's other lights. The outer ring is the cone's edge, full light is inside the thin one. It weakens with distance, so what one sees ends before the ring does.
+- **lights_reload {unit, trial}:** the file read again, no restart. `trial`: `<work>/lights/<id>_lights.bp` instead, for any unit, with lights of its own or not.
+  The live file stays as it is. A list with a fault is refused and the lights stay.
+- A placed unit's lamps now shine at night in the tool as in a game (they did not before).
+- Not in it: the unit's own parts in a beam's way, a moving turret, changing by command or mouse (L1). A live file that is new since the start needs a restart.
+
 ## To ui: props for Takumi's Place (request 68) and the window's manners (request 67) (2026-12-07 12:34; [props], [toollight])
 
 - **Commands:** `prop_list`, `prop_scatter`, `prop_erase`, `prop_place`, `prop_at`, `prop_change`, `prop_remove`; `help` has every value. The shapes are the ones your
