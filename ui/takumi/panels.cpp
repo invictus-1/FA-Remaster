@@ -33,6 +33,7 @@
 #include "imgui_impl_win32.h"
 #include "pictures.h"
 #include "test_script.h"
+#include "try_game.h"
 #include "widgets.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -55,6 +56,8 @@ constexpr unsigned char kSemibold[] = {
 };
 #pragma clang diagnostic pop
 
+enum Page { kPageMap, kPageUnit };
+enum UnitTool { kUnitChoose, kUnitMaterials, kUnitLights, kUnitDeath, kUnitTools };
 enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kToolUnits, kTools };
 
 struct Shape {  // a way to use the height brush
@@ -129,6 +132,7 @@ struct Panels::Impl {
   // the settings kept
   int theme = 0, size = 0;  // size: percent, 0 by the window
 
+  Page page = kPageMap;
   Tool tool = kToolLook;
   bool side = true;
   std::string map;  // as the commands had it last frame
@@ -152,6 +156,11 @@ struct Panels::Impl {
   bool ownLight = true;
   float hour = 12, strength = 0.5f;
   int weather = 0;
+  struct {
+    bool on = false, own = true;
+    float hour = 12;
+    int weather = 0;
+  } night;  // the light before the Lights panel's Night
   bool looks[5] = {true, true, true, true, true};
   std::string keep = "walked", blend = "own";
   bool showKept = false, keepStale = true;
@@ -171,7 +180,7 @@ struct Panels::Impl {
   int layer = 0;
   bool pickMaterial = false;
   char materialSearch[64] = "", mapSearch[64] = "", unitId[24] = "uel0201";
-  bool mapMenu = true, settings = false;
+  bool mapMenu = true, settings = false, tries = false;  // (open: the list of maps, the settings, "Try in game")
 
   // the brush
   int shape = 0;
@@ -188,6 +197,17 @@ struct Panels::Impl {
   bool Scattering() const { return tool == kToolPlace && placeHow == kScatter; }
   float& Radius() { return Painting() ? paintRadius : Scattering() ? placeRadius : radius; }
 
+  // the Unit page
+  UnitTool unitTool = kUnitChoose;
+  char unitSearch[64] = "";
+  int unitFaction = 0;
+  std::string unitAsked;  // the last one asked for
+  float unitTurn = 0, unitSize[3] = {};
+  bool unitOurs = false, unitBeside = false, unitTurned = false, beams = true, lightAlone = false;
+  JsonValue lights;
+  std::string lightsOf;  // the unit they are of
+  int light = 0;         // the chosen one's number, 0: none
+
   // props
   struct Prop {
     const maptool::PropKind* kind;
@@ -195,8 +215,9 @@ struct Panels::Impl {
   };
   std::vector<Prop> props;
   bool propsAsked = false;
-  enum PlaceHow { kScatter, kOne, kChange };
-  int placeHow = kScatter, placeKind = 0, seed = 1;
+  enum PlaceHow { kScatter, kOne, kChange, kColour };
+  int placeHow = kScatter, placeKind = 0, seed = 1, colourOf = 0;
+  render::PropLook propLook;
   std::set<std::string> chosen;  // what the brush sets; "One" takes the last chosen
   std::string chosenLast;
   char propSearch[64] = "";
@@ -294,6 +315,21 @@ struct Panels::Impl {
       if (then) then();
     });
   }
+  TryGame game;
+  void TryIt(bool opponent) {
+    auto start = [this, opponent] {
+      const render::Camera& c = commands->camera;
+      std::vector<std::string> options, words = {"/map", map, "/startView", Number(c.target.x), Number(c.target.y), Number(c.target.z), Number(c.distance * 2 * std::tan(c.fovY / 2) * Window().x / Window().y)};
+      if (!ownLight) options = {"--day", Number(hour), "--day-length", "0", "--weather", weather <= 0 ? "clear" : kWeather[weather].name};
+      if (opponent) words.insert(words.end(), {"/oneAi", "/victory", "demoralization"});
+      else words.insert(words.end(), {"/noAi", "/nofog"});
+      std::string why;
+      if (game.Start(map, options, words, &why)) Say("The game is starting.");
+      else Say(why, true);
+    };
+    if (commands->Unsaved()) Save(start);
+    else start();
+  }
   void Open(const std::string& id, bool anyway = false) {
     mapMenu = false;
     if (commands->Unsaved() && !anyway) {
@@ -355,6 +391,21 @@ struct Panels::Impl {
   void SendLight() {
     ownLight = false;
     Run("light_set", "{\"hour\":" + Number(hour) + ",\"weather\":\"" + kWeather[std::max(weather, 0)].name + "\",\"strength\":" + Number(strength) + "}");
+  }
+
+  // Night for looking at lamps; the same again, or leaving the page, brings back the light of before.
+  void Night(bool on) {
+    if (on == night.on) return;
+    night.on = on;
+    if (on) {
+      night.own = ownLight, night.hour = hour, night.weather = weather;
+      hour = 23, weather = 0;
+      SendLight();
+    } else if (!ownLight && hour == 23 && weather == 0) {  // else it was changed by hand since
+      hour = night.hour, weather = night.weather;
+      if (night.own) ownLight = true, Run("light_set", "{\"own\":true}");
+      else SendLight();
+    }
   }
 
   // --- the settings' file ---
@@ -471,25 +522,27 @@ struct Panels::Impl {
     }
     EndPanel();
 
-    const char* pages[] = {"Map", "Foliage", "Rocks", "Particles", "Textures"};
-    float width = 12 + 2 * 4;
+    const char* pages[] = {"Map", "Unit", "Foliage", "Rocks", "Particles", "Textures"};
+    float width = 12 + 2 * 5;
     for (const char* p : pages) width += TextSize(p, kText).x / look.scale + 32;
     if (w > S(2 * (kEdge + 330) + width)) {
       BeginPanel("##pages", ImVec2(w / 2, S(kEdge)), width, kTopHeight, 6, ImVec2(0.5f, 0));
       for (int i = 0; i < IM_ARRAYSIZE(pages); ++i) {
         if (i) ImGui::SameLine(0, S(2));
         const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
-        ImGui::InvisibleButton(pages[i], is);
-        if (i) Tip("Not built yet");
+        const bool built = i <= kPageUnit, on = i == page;
+        if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) Turn(static_cast<Page>(i));
+        if (built && ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (!built) Tip("Not built yet");
         ImDrawList* list = ImGui::GetWindowDrawList();
-        if (!i) list->AddRectFilled(at, ImVec2(at.x + is.x, at.y + is.y), Ink(0.078f), S(kRoundInside));
-        PutText(list, ImVec2(at.x + is.x / 2, at.y + is.y / 2), pages[i], kText, i ? Faded(look.theme->quiet, 0.55f) : look.theme->text, false, kMiddle);
+        if (on) list->AddRectFilled(at, ImVec2(at.x + is.x, at.y + is.y), Ink(0.078f), S(kRoundInside));
+        PutText(list, ImVec2(at.x + is.x / 2, at.y + is.y / 2), pages[i], kText, on ? look.theme->text : Faded(look.theme->quiet, built ? 1.0f : 0.55f), false, kMiddle);
       }
       EndPanel();
     }
 
     BeginPanel("##do", ImVec2(w - S(kEdge), S(kEdge)), 0, 0, 6, ImVec2(1, 0));
-    if (IconButton("##settings", icon::kSettings, "Settings", true, settings)) settings = !settings;
+    if (IconButton("##settings", icon::kSettings, "Settings", true, settings)) settings = !settings, tries = false;
     ImGui::SameLine(0, S(4));
     if (IconButton("##undo", icon::kUndo, "Undo (Ctrl+Z)", commands->UndoSteps() > 0)) Run("undo", "{}");
     ImGui::SameLine(0, S(4));
@@ -499,6 +552,12 @@ struct Panels::Impl {
     if (Button("Compare", {.icon = icon::kCompare, .on = original, .enabled = !map.empty()})) Run("overlay_show", original ? "{\"show\":\"ours\"}" : "{\"show\":\"map\"}");
     Tip(original ? "This is the map without your changes. Click to see them again." : "Shows the map without your changes");
     ImGui::SameLine(0, S(4));
+    if (game.Has()) {
+      const bool running = game.Running();
+      if (Button("Try", {.icon = icon::kPlay, .on = tries, .enabled = !map.empty() && !running})) tries = !tries, settings = false;
+      if (!tries) Tip(running ? "The game is running" : "Starts the game on this map, at this place");
+      ImGui::SameLine(0, S(4));
+    }
     if (Button("Save", {.primary = true, .enabled = commands->Unsaved(), .width = 60})) Save();
     Tip(commands->Unsaved() ? "There are changes that are not saved (Ctrl+S)" : "Everything is saved");
     EndPanel();
@@ -524,6 +583,18 @@ struct Panels::Impl {
     EndPanel();
   }
 
+  void Tries() {
+    if (!tries || map.empty()) return;
+    BeginPanel("##tries", ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0));
+    Title("Try in game", commands->Unsaved() ? "Saves your changes, then starts the game on this map, at this place." : "Starts the game on this map, at this place.");
+    Gap(14);
+    if (Button("Look around", {.primary = true, .width = -1})) tries = false, TryIt(false);
+    Gap(8);
+    Hint("No fog and no opponent.");
+    Gap(14);
+    if (Button("Play against one AI", {.width = -1})) tries = false, TryIt(true);
+    EndPanel();
+  }
   void Settings() {
     if (!settings) return;
     BeginPanel("##settingspanel", ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0), Window().y - S(kRailTop + kEdge));
@@ -561,7 +632,42 @@ struct Panels::Impl {
     EndPanel();
   }
 
+  void Turn(Page to) {
+    page = to;
+    side = true;
+    settings = tries = false;
+    stroke = false;
+    LetGo();
+    if (to == kPageUnit) {
+      unitTool = kUnitChoose;
+      if (!unitAsked.empty()) ShowUnit(unitAsked);
+    } else {
+      if (!commands->UnitShown().empty()) Run("lights_show", "{\"show\":false}"), Run("unit_show", "{}");
+      lightsOf.clear();
+      Night(false);
+    }
+  }
+  void UnitRail() {
+    BeginPanel("##unittools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
+    const struct {
+      const char* name;
+      const char* icon;
+      bool built;
+    } tools[kUnitTools] = {{"Unit", icon::kUnits, true}, {"Materials", icon::kMaterials, true}, {"Lights", icon::kLights, true}, {"Death", icon::kDeath, false}};
+    for (int i = 0; i < kUnitTools; ++i) {
+      if (i) Gap(2);
+      const bool on = unitTool == i && side && !settings && !tries;
+      if (ToolButton(tools[i].name, tools[i].icon, on, tools[i].built)) {
+        side = !on;
+        unitTool = static_cast<UnitTool>(i);
+        settings = tries = false;
+      }
+      if (!tools[i].built) Tip("Not built yet");
+    }
+    EndPanel();
+  }
   void Rail() {
+    if (page == kPageUnit) return UnitRail();
     BeginPanel("##tools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
     const struct {
       const char* name;
@@ -577,11 +683,11 @@ struct Panels::Impl {
       } else if (i) {
         Gap(2);
       }
-      const bool on = tool == i && side && !settings;
+      const bool on = tool == i && side && !settings && !tries;
       if (ToolButton(tools[i].name, tools[i].icon, on, tools[i].built)) {
         side = !on;  // (a second click puts the panel away)
         tool = static_cast<Tool>(i);
-        settings = pickMaterial = false;
+        settings = tries = pickMaterial = false;
       }
       if (!tools[i].built) Tip("Not built yet");
     }
@@ -790,7 +896,7 @@ struct Panels::Impl {
   }
 
   void PropList() {
-    Heading(placeHow == kScatter ? "What to place, one or more" : "What to place");
+    Heading(placeHow == kScatter ? "What to place, one or more" : placeHow == kColour ? "Which" : "What to place");
     const char* kinds[] = {"This map", "Trees", "Rocks", "All"};
     Choice("##kinds", kinds, 4, &placeKind);
     Gap(10);
@@ -826,13 +932,45 @@ struct Panels::Impl {
     ImGui::EndChild();
   }
 
+  // The colours of what grows and lies on this map, the map's own too.
+  void ColourPanel() {
+    Heading("What to colour");
+    const char* words[] = {"Trees", "Bushes", "Rocks", "Grass", "One kind"};
+    const char* kinds[] = {"tree", "bush", "rock", "grass"};
+    Choice("##colourof", words, 5, &colourOf);
+    if (colourOf == 4) PropList();
+    const std::string name = colourOf < 4 ? kinds[colourOf] : chosenLast;
+    if (name.empty()) return;
+    const auto& by = commands->PropColours().by;
+    const auto set = by.find(colourOf < 4 ? name : "/" + name);
+    if (!dragging && !commands->Busy()) {
+      propLook = set == by.end() ? render::PropLook() : set->second;
+      if (set == by.end() && colourOf == 2) propLook.all = true;
+    }
+    Gap(16);
+    const std::string props = "\"props\":" + maptool::Quoted(name);
+    const float green[3] = {0.30f, 0.45f, 0.14f}, grey[3] = {0.50f, 0.47f, 0.43f};
+    const Slid colour = Colour("Colour", propLook.color, colourOf == 2 ? grey : green);
+    Send("prop_color", props + ",\"color\":" + Triple(propLook.color), colour);
+    if (propLook.color[0] >= 0) Send("prop_color", props + ",\"strength\":" + Number(propLook.strength), Slider("Strength", &propLook.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1}));
+    Send("prop_color", props + ",\"brightness\":" + Number(propLook.brightness), Slider("Brightness", &propLook.brightness, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
+    if (colourOf != 2) {
+      Gap(6);
+      if (SwitchCard("Not only the green", "Trunks and flowers too.", &propLook.all)) Run("prop_color", "{" + props + ",\"part\":\"" + (propLook.all ? "all" : "green") + "\"}");
+    }
+    Gap(10);
+    if (Button("Its own colours again", {.enabled = set != by.end(), .width = -1})) Run("prop_color", "{" + props + ",\"own\":true}");
+  }
+
   void PlacePanel() {
-    const char* hints[] = {"Drag over the ground to scatter. Hold Shift to take away.", "Click to set one down. Keep the button held to turn it.", "Click something you placed, then drag it."};
+    const char* hints[] = {"Drag over the ground to scatter. Hold Shift to take away.", "Click to set one down. Keep the button held to turn it.", "Click something you placed, then drag it.",
+                           "Colour the plants and rocks of the whole map."};
     Title("Place", hints[placeHow]);
     if (!propsAsked) ReadProps();
     Gap(14);
-    const char* ways[] = {"Scatter", "One", "Change"};
-    if (Choice("##how", ways, 3, &placeHow)) LetGo();
+    const char* ways[] = {"Scatter", "One", "Change", "Colour"};
+    if (Choice("##how", ways, 4, &placeHow)) LetGo();
+    if (placeHow == kColour) return ColourPanel();
     if (placeHow == kChange) {
       const render::OverlayProp* p = Held();
       if (!p) return;
@@ -875,6 +1013,200 @@ struct Panels::Impl {
     Hint("For the eye only: units walk through them and cannot reclaim them.");
   }
 
+  // --- the Unit page ---
+
+  void ShowUnit(const std::string& id) {
+    unitAsked = id;
+    unitTurned = false;
+    Run("unit_show", "{\"unit\":" + maptool::Quoted(id) + ",\"heading\":" + Number(unitTurn) + (unitBeside ? ",\"beside\":true}" : "}"), [this](const JsonValue& v) {
+      unitOurs = v["ours"].boolean;
+      const char* sides[] = {"wide", "high", "long"};
+      for (int i = 0; i < 3; ++i) unitSize[i] = static_cast<float>(v["size"][sides[i]].NumberOr(0));
+    });
+  }
+  const maptool::UnitKind* UnitOf(const std::string& id) const {
+    for (const maptool::UnitKind& u : commands->UnitsThere())
+      if (u.id == id) return &u;
+    return nullptr;
+  }
+  static std::string UnitName(const maptool::UnitKind& u) { return u.name.empty() ? u.what.empty() ? u.id : u.what : u.what.empty() ? u.name : u.name + ", " + u.what; }
+  void Fact(const char* label, const std::string& value) {
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float room = Room();
+    ImGui::Dummy(ImVec2(room, S(24)));
+    PutText(ImGui::GetWindowDrawList(), ImVec2(at.x, at.y + S(12)), label, kText, look.theme->quiet);
+    PutText(ImGui::GetWindowDrawList(), ImVec2(at.x + room, at.y + S(12)), value, kText, look.theme->text, false, kRight, room * 0.6f);
+  }
+  static std::string Tenths(double v) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f", v);
+    return text;
+  }
+
+  void UnitPanel() {
+    Title("Unit", "Choose a unit or structure to see it by itself. The right button turns the view.");
+    Gap(14);
+    Search("##allunits", unitSearch, sizeof unitSearch, "Name, kind or id");
+    Gap(10);
+    const char* factions[] = {"All", "UEF", "Cybran", "Aeon", "Seraphim"};
+    const char* names[] = {"", "uef", "cybran", "aeon", "seraphim"};
+    Choice("##factions", factions, 5, &unitFaction);
+    Gap(8);
+    const std::string wanted = Lower(unitSearch), &shown = commands->UnitShown();
+    ImGui::BeginChild("##units", ImVec2(0, S(shown.empty() ? 420.0f : 250.0f)));
+    int n = 0, more = 0;
+    for (const maptool::UnitKind& u : commands->UnitsThere()) {
+      if (unitFaction && u.faction != names[unitFaction]) continue;
+      // (each word somewhere in it)
+      const std::string all = Lower(u.id + " " + u.name + " " + u.what + " " + u.kind + " " + u.faction + (u.tech ? " t" + std::to_string(u.tech) : "") + (u.ours ? " ours" : ""));
+      bool fits = true;
+      for (size_t at = 0; at < wanted.size() && fits;) {
+        const size_t end = std::min(wanted.find(' ', at), wanted.size());
+        fits = all.find(wanted.substr(at, end - at)) != std::string::npos;
+        at = end + 1;
+      }
+      if (!fits || (n >= 150 && ++more)) continue;
+      ++n;
+      if (Row(u.id.c_str(), UnitName(u), u.id, u.id == shown)) ShowUnit(u.id);
+      Tip(UnitName(u) + (u.ours ? " (remastered)" : u.mod ? " (from a mod)" : ""));
+    }
+    if (!n) Hint("No unit by that name.");
+    if (more) Hint(("And " + std::to_string(more) + " more: search for them.").c_str());
+    ImGui::EndChild();
+    const maptool::UnitKind* u = shown.empty() ? nullptr : UnitOf(shown);
+    if (!u) return;
+    Heading(UnitName(*u).c_str());
+    Fact("Wide, long, high", Tenths(unitSize[0]) + ", " + Tenths(unitSize[2]) + ", " + Tenths(unitSize[1]) + " m");
+    if (Slider("Turn", &unitTurn, 0, 360, {.unit = "degrees", .plain = 0}).changed) unitTurned = true;
+    if (unitTurned && !commands->Busy()) ShowUnit(shown);
+    Gap(6);
+    if (unitOurs) {
+      if (SwitchCard("Beside the original", "The game's own model next to ours.", &unitBeside)) ShowUnit(shown);
+    } else {
+      Hint("Not remastered yet: this is the original.");
+    }
+  }
+
+  // What lies on a unit: tried on it, never part of it.
+  render::UnitLook coats;
+  int coat = -1;  // the one whose place, size and colour are shown
+  std::string coatsOf;
+  static std::string CoatValues(int kind, const render::UnitLook::Layer& l) {
+    return "\"layer\":\"" + std::string(render::UnitLook::kNames[kind]) + "\",\"strength\":" + Number(l.strength) + ",\"size\":" + Number(l.size) + ",\"where\":\"" + render::UnitLook::kWheres[l.where] +
+           "\"" + (l.color[0] >= 0 ? ",\"color\":" + Triple(l.color) : ",\"color\":null");
+  }
+  void UnitMaterialsPanel() {
+    using Look = render::UnitLook;
+    Title("Materials", "See the unit dirty, snowed on or burnt. Nothing here changes the unit itself.");
+    const std::string& shown = commands->UnitShown();
+    if (shown.empty()) {
+      Gap(14);
+      if (Button("Choose a unit", {.width = -1})) unitTool = kUnitChoose;
+      return;
+    }
+    if (coatsOf != shown) coatsOf = shown, coat = -1;
+    if (!dragging && !commands->Busy()) coats = commands->UnitLookOf(shown);  // (after an undo too)
+    Heading("On the unit");
+    const struct {
+      const char* name;
+      Look::Kind kind;
+      float first[3];
+    } kinds[Look::Kinds] = {{"Dirt", Look::Dirt, {0.30f, 0.22f, 0.15f}}, {"Dust", Look::Dust, {0.62f, 0.54f, 0.42f}}, {"Snow", Look::Snow, {0.92f, 0.94f, 0.97f}},
+                            {"Wet", Look::Wet, {0.55f, 0.60f, 0.62f}},   {"Rust", Look::Rust, {0.45f, 0.22f, 0.10f}}, {"Scorch", Look::Scorch, {0.06f, 0.055f, 0.05f}}};
+    bool any = false;
+    for (const auto& k : kinds) {
+      Look::Layer& l = coats.layers[k.kind];
+      const Slid slid = Slider(k.name, &l.strength, 0, 1, {.unit = "%", .as = 100, .plain = 0});
+      if (slid.changed) coat = k.kind;
+      Send("unit_layer_set", "\"layer\":\"" + std::string(Look::kNames[k.kind]) + "\",\"strength\":" + Number(l.strength), slid);
+      any = any || l.strength > 0;
+    }
+    for (const auto& k : kinds) {
+      Look::Layer& l = coats.layers[k.kind];
+      if (coat != k.kind || l.strength <= 0) continue;
+      Heading(k.name);
+      const char* places[Look::Wheres] = {"All over", "On top", "Gaps", "Edges", "Low"};
+      if (Choice("##where", places, Look::Wheres, &l.where)) Run("unit_layer_set", "{" + CoatValues(k.kind, l) + "}");
+      Gap(8);
+      const Slid size = Slider("Size of the patches", &l.size, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+      Send("unit_layer_set", CoatValues(k.kind, l), size);
+      const Slid colour = Colour("Colour", l.color, k.first);
+      Send("unit_layer_set", CoatValues(k.kind, l), colour);
+      if (l.color[0] >= 0 && Button("Its own colour again", {.width = -1})) l.color[0] = -1, Run("unit_layer_set", "{" + CoatValues(k.kind, l) + "}");
+    }
+    Gap(10);
+    if (Button("Clean again", {.enabled = any, .width = -1})) Run("unit_layer_set", "{\"clear\":true}");
+  }
+
+  void SendBeams() {
+    if (commands->UnitShown().empty()) return;
+    const bool alone = lightAlone && light > 0;
+    Run("lights_show", std::string("{\"show\":") + (beams ? "true" : "false") + ",\"light\":" + std::to_string(alone ? light : 0) + ",\"alone\":" + (alone ? "true}" : "false}"));
+  }
+  void LightsPanel() {
+    Title("Lights", "Where each lamp of this unit points, and how far it shines.");
+    const std::string& shown = commands->UnitShown();
+    if (shown.empty()) {
+      Gap(14);
+      if (Button("Choose a unit", {.width = -1})) unitTool = kUnitChoose;
+      return;
+    }
+    if (lightsOf != shown) {
+      lightsOf = shown;
+      light = 0;
+      lights = JsonValue();
+      Run("lights_get", "{\"unit\":" + maptool::Quoted(shown) + "}", [this](const JsonValue& v) { lights = v; });
+      SendBeams();
+    }
+    Gap(14);
+    if (night.on && (ownLight || hour != 23 || weather != 0)) night.on = false;  // changed by hand
+    if (Button(night.on ? "Back to day" : "Night", {.icon = icon::kLights, .width = (Room() - S(8)) / 2 / look.scale})) Night(!night.on);
+    ImGui::SameLine(0, S(8));
+    if (Button("Read the file again", {.width = -1}))
+      Run("lights_reload", "{\"unit\":" + maptool::Quoted(shown) + "}", [this](const JsonValue& v) {
+        lights = v;
+        Say("The lights are read again.");
+      });
+    Gap(10);
+    if (SwitchCard("Show the beams", "Dot, arrow, cone and the ring on the ground.", &beams)) SendBeams();
+    if (lights["lights"].items.empty()) {
+      Gap(10);
+      Hint("This unit has no lights.");
+      return;
+    }
+    Heading("Lights");
+    const JsonValue* one = nullptr;
+    for (const JsonValue& l : lights["lights"].items) {
+      const int number = static_cast<int>(l["light"].NumberOr(0));
+      const std::string name = "Light " + std::to_string(number);
+      if (Row(name.c_str(), name + ", " + l["drawn"].StringOr(""), l["bone"].StringOr(""), number == light)) {
+        light = number == light ? 0 : number;
+        SendBeams();
+      }
+      if (number == light) one = &l;
+    }
+    if (!one) return;
+    const JsonValue& l = *one;
+    Gap(10);
+    if (SwitchCard("Only this one", "The others go dark.", &lightAlone)) SendBeams();
+    Heading(("Light " + std::to_string(light)).c_str());
+    auto metres = [](const JsonValue& v) { return Tenths(v.NumberOr(0)) + " m"; };
+    if (l["turn"].kind == JsonValue::Number) {
+      const double turn = l["turn"].number, tilt = l["tilt"].number;
+      Fact("Turn", std::fabs(turn) < 0.05 ? "straight ahead" : Tenths(std::fabs(turn)) + (turn > 0 ? " degrees right" : " degrees left"));
+      Fact("Tilt", std::fabs(tilt) < 0.05 ? "level" : Tenths(std::fabs(tilt)) + (tilt > 0 ? " degrees up" : " degrees down"));
+      Fact("Opening", Tenths(l["opening"].NumberOr(0)) + " degrees");
+    } else {
+      Fact("Opening", "to all sides");
+    }
+    Fact("Reach", metres(l["reach"]));
+    Fact("Strength", Tenths(l["strength"].NumberOr(0)));
+    Fact("Height", metres(l["height"]));
+    if (l["lands"].kind == JsonValue::Object) Fact("Lands ahead at", metres(l["lands"]["over_the_ground"]));
+    if (l["pool_width"].kind == JsonValue::Number) Fact("Lit patch, wide", metres(l["pool_width"]));
+    if (l["note"].kind == JsonValue::String) Gap(6), Hint(("Note: " + l["note"].text + ".").c_str());
+  }
+
   void UnitsPanel() {
     Title("Units", "Click on the map to stand a unit there and see its size. They are not saved.");
     Heading("Unit");
@@ -891,10 +1223,17 @@ struct Panels::Impl {
   }
 
   void Side() {
-    if (!side || settings || map.empty()) return;
+    if (!side || settings || tries || map.empty()) return;
     char id[16];
-    std::snprintf(id, sizeof id, "##side%d", static_cast<int>(tool));
+    std::snprintf(id, sizeof id, "##side%d", page == kPageUnit ? 100 + static_cast<int>(unitTool) : static_cast<int>(tool));
     BeginPanel(id, ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0), Window().y - S(kRailTop + kEdge + (theirs.empty() ? 0 : 70)));
+    if (page == kPageUnit) {
+      if (unitTool == kUnitMaterials) UnitMaterialsPanel();
+      else if (unitTool == kUnitLights) LightsPanel();
+      else UnitPanel();
+      EndPanel();
+      return;
+    }
     switch (tool) {
       case kToolLook: LookPanel(); break;
       case kToolSculpt: SculptPanel(); break;
@@ -1093,6 +1432,7 @@ struct Panels::Impl {
   }
   // One prop: set down or taken hold of by the press, then turned or moved until the button is let go.
   void OneProp(bool over, const Vec3& hit) {
+    if (placeHow == kColour) return;
     if (over && ImGui::IsMouseClicked(0) && !commands->Busy()) {
       if (placeHow == kOne) {
         if (chosenLast.empty()) return Say("Choose what to place first.");
@@ -1182,9 +1522,9 @@ struct Panels::Impl {
 
   void Brush(float seconds) {
     const ImGuiIO& io = ImGui::GetIO();
-    const bool open = side && !settings, units = tool == kToolUnits && open, one = tool == kToolPlace && !Scattering() && open;
+    const bool open = side && !settings && !tries, units = tool == kToolUnits && open, one = tool == kToolPlace && !Scattering() && open;
     const bool brush = (tool == kToolSculpt || (Painting() && paint >= 0) || Scattering()) && open, land = tool == kToolSculpt;
-    if (map.empty() || ask != kAskNothing || (!brush && !units && !one)) {
+    if (map.empty() || page != kPageMap || ask != kAskNothing || (!brush && !units && !one)) {
       stroke = heldDrag = false;
       return;
     }
@@ -1269,8 +1609,8 @@ struct Panels::Impl {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) Radius() = std::max(2.0f, Radius() / 1.15f);
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) Radius() = std::min(300.0f, Radius() * 1.15f);
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && tool == kToolPlace && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) mapMenu = settings = false, LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) mapMenu = settings = tries = false, LetGo();
   }
 
   void TakeOverview(float seconds) {
@@ -1352,6 +1692,8 @@ struct Panels::Impl {
       layer = 0;
       paint = -1;
       pickMaterial = propsAsked = false;
+      page = kPageMap;
+      lightsOf.clear();
       chosen.clear();
       chosenLast.clear();
       LetGo();
@@ -1366,6 +1708,7 @@ struct Panels::Impl {
     if (!map.empty()) Rail();
     Side();
     Settings();
+    Tries();
     Overview();
     Sky();
     Theirs();
@@ -1401,6 +1744,7 @@ Panels::Panels(void* window, render::WorldPicture* picture, maptool::MapCommands
   m.gfx = std::make_unique<ImguiGfx>();
   m.pictures = std::make_unique<Pictures>(vfs);
   m.script.Read();
+  m.game.Read(work);
   Impl::one = &m;
   m.before = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m.window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Impl::Proc)));
   picture->SetWindowPanels([&m](render::gfx::Device& device, int width, int height) { m.Draw(device, width, height); });

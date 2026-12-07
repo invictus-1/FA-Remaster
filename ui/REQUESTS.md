@@ -3154,11 +3154,13 @@ clear. Chris said go on with it here at 12:17. Change names and shapes as you li
 
 ### 69. Takumi's Unit page: a unit by itself, then dirt, snow and materials on it (2026-12-07 12:47)
 
-**OPEN**, A is done (renderer, 98d67628 [unitpage]: unit_list, unit_show). Chris at 12:46, in the ui's chat: "Materials first" (before the death test).
+**OPEN** for the panels of C and D. A (98d67628), B (f06aad39), C and D (01fafb20) are done by the renderer; the panels of A and B landed. Chris at 12:46, in the ui's chat: "Materials first" (before the death test).
 His words on it: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE". Names and shapes are the renderer's to change.
 
 B. `unit_layer_set {layer: dirt | dust | snow | wet | rust | scorch, strength, size, where: up | recesses | edges | ground, colour}`: at once, on any unit, no
    files needed; a look that is tried, never part of the unit.
+   My panel is written for it (13:04): strength 0 to 1, 0 takes the layer off; size 1 = your own patch size (0.25 to 4); `unit_layer_set {clear: true}` takes
+   all off in one step; `unit_look_get {}` -> `layers: {dirt: {strength, size, where}, ...}` of the unit shown. Colour later.
 C. `unit_material_set {part, material, size, strength, colour, roughness, metal, relief, wear}`: by the parts of visuals/takumi/units/<ID> where a unit has
    them, else the whole unit. Army colour: roughness, relief and wear only; Lamps: nothing. `material_list {for: unit}`.
 D. `unit_look_get`, `unit_look_save`: the recipe for visuals' bake, `<work>/looks/<ID>.json`, kind "look". The same undo as everything else.

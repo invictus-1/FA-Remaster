@@ -67,6 +67,8 @@ Slid Slider(const char* label, float* value, float low, float high, const Slider
 Slid Track(const char* id, float* value, float low, float high, float width, const SliderLook& how);
 // A colour that others are multiplied by (1, 1, 1: as it is): a swatch, and its three parts when opened.
 Slid Tint(const char* label, float* rgb);
+// A colour as it should look (the first below 0: none chosen, its own): a swatch, and a picker when opened, which starts at `first`.
+Slid Colour(const char* label, float* rgb, const float* first);
 
 // A small picture with a word under it. 0: an empty place. twoLines: room for a long name.
 bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width, bool twoLines = false);

@@ -332,6 +332,36 @@ Slid Tint(const char* label, float* rgb) {
   return out;
 }
 
+Slid Colour(const char* label, float* rgb, const float* first) {
+  Slid out;
+  ImGui::PushID(label);
+  bool* open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("open"), false);
+  const Spot s = Take("##swatch", ImVec2(Room(), S(28)));
+  if (s.seen) {
+    if (s.pressed) *open = !*open;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    PutText(list, ImVec2(s.box.Min.x, s.box.GetCenter().y), label, kText, look.theme->text);
+    const ImVec2 a(s.box.Max.x - S(52), s.box.Min.y + S(4)), b(s.box.Max.x, s.box.Max.y - S(4));
+    if (rgb[0] >= 0) list->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(ImVec4(rgb[0], rgb[1], rgb[2], 1)), S(6));
+    else PutText(list, ImVec2((a.x + b.x) / 2, (a.y + b.y) / 2), "Own", kTiny, look.theme->quiet, false, kMiddle);
+    list->AddRect(a, b, Ink(*open ? 0.5f : 0.15f + 0.2f * Glow(s.id, s.hovered)), S(6), S(1));
+  }
+  if (*open) {
+    Gap(4);
+    float now[3];
+    for (int i = 0; i < 3; ++i) now[i] = rgb[0] >= 0 ? rgb[i] : first[i];
+    ImGui::SetNextItemWidth(std::min(Room(), S(190)));
+    if (ImGui::ColorPicker3("##picker", now, ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_PickerHueBar)) {
+      std::copy(now, now + 3, rgb);
+      out.changed = true;
+    }
+    out.done = ImGui::IsItemDeactivatedAfterEdit();
+  }
+  Gap(4);
+  ImGui::PopID();
+  return out;
+}
+
 bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width, bool twoLines) {
   const Spot s = Take(id, ImVec2(width, width + S(twoLines ? 36.0f : 22.0f)));
   if (!s.seen) return false;
