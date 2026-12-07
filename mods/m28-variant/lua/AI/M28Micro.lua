@@ -807,7 +807,7 @@ function DodgeShot(oTarget, oOptionalWeapon, oAttacker, iTimeToDodge)
 
     local bAdjustDodgeMicroCount = false
     local bContinue = true
-    if not(ScenarioInfo.Options.M28DodgeMicro == 1) then
+    if not((ScenarioInfo.Options.M28DodgeMicro or 1) == 1) then --FA Remastered variant: no option = no limit, as M28Overseer reads it (README 12)
         local aiBrain = oTarget:GetAIBrain()
         if bDebugMessages == true then LOG(sFunctionRef..': Considering if have too many units dodging at once, aiBrain[refiCurUnitsDodging]='..aiBrain[refiCurUnitsDodging]..'; aiBrain[refiMaxUnitsToDodgeMicroAtOnce]='..aiBrain[refiMaxUnitsToDodgeMicroAtOnce]) end
         if aiBrain[refiCurUnitsDodging] >= aiBrain[refiMaxUnitsToDodgeMicroAtOnce] then
@@ -1031,7 +1031,7 @@ function AltDodgeShot(oTarget, oWeapon, oAttacker, iTimeToDodge)
     if bDebugMessages == true then LOG(sFunctionRef..': Start of code, time='..GetGameTimeSeconds()..'; oTarget='..oTarget.UnitId..M28UnitInfo.GetUnitLifetimeCount(oTarget)..'; Is unit valid='..tostring(M28UnitInfo.IsUnitValid(oTarget))) end
     local bAdjustDodgeMicroCount = false
     local bContinue = true
-    if not(ScenarioInfo.Options.M28DodgeMicro == 1) then
+    if not((ScenarioInfo.Options.M28DodgeMicro or 1) == 1) then --FA Remastered variant: no option = no limit, as M28Overseer reads it (README 12)
         local aiBrain = oTarget:GetAIBrain()
         if bDebugMessages == true then LOG(sFunctionRef..': Considering whether have too many units dodging at once, aiBrain[refiCurUnitsDodging]='..aiBrain[refiCurUnitsDodging]..'; aiBrain[refiMaxUnitsToDodgeMicroAtOnce]='..aiBrain[refiMaxUnitsToDodgeMicroAtOnce]) end
         if aiBrain[refiCurUnitsDodging] >= aiBrain[refiMaxUnitsToDodgeMicroAtOnce] then

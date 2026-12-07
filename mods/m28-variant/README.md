@@ -115,6 +115,11 @@ the original M28AI v326 and with this variant in FA Remastered and comparing the
    (`ForgetQueuedBuildings`, M28's own lines), and those engineers keep the shield they were ordered to build
    (`VariantKeepBlueprint`).
 
+12. **Dodging without the dodge option** (2026-12-07, `lua/AI/M28Micro.lua`, `DodgeShot` and `AltDodgeShot`). M28's
+   setup takes a game without the lobby option `M28DodgeMicro` as one without a limit; the two functions did not, and
+   compared two missing numbers: an error at every shot, and no unit ever dodged that way. They now read it as the setup
+   does. With the option set (a normal lobby) nothing changes.
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)
