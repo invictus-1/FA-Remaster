@@ -88,11 +88,12 @@ bool Sculpture::Open(const moho::Vfs& vfs, const std::string& scmap, const std::
   places_.assign(base_.size(), 0);
   if (map.hasWater)
     for (size_t i = 0; i < base_.size(); ++i)
-      if (static_cast<float>(base_[i]) * scale_ <= map.waterElevation + 0.5f) {
+      if (static_cast<float>(base_[i]) * scale_ <= map.waterElevation) {  // (not by height alone: X1CA_001's base is half a unit over the sea)
         const int across = map.width() + 1, x = static_cast<int>(i) % across, z = static_cast<int>(i) / across;
-        for (int j = std::max(0, z - 2); j <= std::min(map.height(), z + 2); ++j)
-          for (int k = std::max(0, x - 2); k <= std::min(map.width(), x + 2); ++k) places_[Index(k, j)] = 1;
+        for (int j = std::max(0, z - 3); j <= std::min(map.height(), z + 3); ++j)
+          for (int k = std::max(0, x - 3); k <= std::min(map.width(), x + 3); ++k) places_[Index(k, j)] = 1;
       }
+  water_ = places_;
   if (const auto save = vfs.ReadFile(scmap.substr(0, scmap.rfind('.')) + "_save.lua"))
     for (const moho::MapPlace& p : moho::MapPlaces(*save)) {
       moho::ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 2.0f, &walked_);
@@ -106,7 +107,7 @@ bool Sculpture::Open(const moho::Vfs& vfs, const std::string& scmap, const std::
 void Sculpture::Protect(const std::string& keep) {
   keep_ = keep;
   std::vector<uint8_t>& kept = overlay.protectedVertices;
-  kept = keep == "walked" ? walked_ : keep == "places" ? places_ : std::vector<uint8_t>(base_.size(), 0);
+  kept = keep == "walked" ? walked_ : keep == "places" ? places_ : keep == "water" ? water_ : std::vector<uint8_t>(base_.size(), 0);
   // the distance to it: there and back over the map, each vertex from its neighbours
   const int w = overlay.width(), h = overlay.height();
   away_.assign(base_.size(), 1e6f);

@@ -121,7 +121,7 @@ const std::vector<Command>& Commands() {
         {"seed", "number", false, 0, 100000, "noise, ridges: another number, other bumps (1)"}}},
       {"protect_set",
        "Which ground no brush changes, and whether it is shown in red (in pictures too).",
-       {{"keep", "text", false, 0, 0, "walked (at first: all ground units can stand on, the water and its shore, everything placed), places (the water and its shore, bases, mass and hydrocarbon; trees and rocks go up and down with the ground) or nothing. In the game units do not follow changed ground yet, so only walked is safe there today"},
+       {{"keep", "text", false, 0, 0, "walked (at first: all ground units can stand on, the water and its shore, everything placed), places (the water and its shore, bases, mass and hydrocarbon; trees and rocks go up and down with the ground), water (the water and its shore alone: for hills; in the game units, shots and trees follow the ground and it is laid level under each building) or nothing"},
         {"show", "yesno", false, 0, 0, "the protected ground in red"}}},
       {"undo", "Takes back the last stroke or change of a layer or the planet's light.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
       {"redo", "Does again what undo took back.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
@@ -432,6 +432,7 @@ bool MapCommands::OpenMap(const std::string& path) {
     w.terrain.looks = looks;
     w.terrain.stockGround = stock;
     w.mapDecalsWanted = decals;
+    w.mapOverlay = false;  // (the tool shows its own)
   });
 }
 
@@ -697,7 +698,7 @@ bool MapCommands::Begin(double tick) {
   }
   if (name == "protect_set") {
     const std::string keep = Lower(v["keep"].StringOr(ground_.sculpture->Kept()));
-    if (keep != "walked" && keep != "places" && keep != "nothing") return failed("keep is walked, places or nothing");
+    if (keep != "walked" && keep != "places" && keep != "water" && keep != "nothing") return failed("keep is walked, places, water or nothing");
     if (keep != ground_.sculpture->Kept()) ground_.sculpture->Protect(keep);
     showProtected_ = Yes(v["show"], showProtected_);
     ShowHeights(false);

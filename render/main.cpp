@@ -37,6 +37,8 @@
 //           to which the map's decals are drawn
 // --props-as-game  [proplift] the map's props stored below the ground drawn on it, where every game has them (FAF's
 //           Prop.lua lifts them as a game starts; World::Options::propsAsGame): for looking at a map without a game
+// --map-overlay <folder>, --no-map-overlay  [lift] a map tool's overlay folder (heights.bin, materials.json) laid over the map;
+//           the map drawn without the one it has beside it (World::mapOverlay)
 // --decal-fade <f>  [decalfade] the decals fade out with distance as the original's (World::decalFadeFraction): <f>
 //           is its ren_DecalFadeFraction, 0.5 the stock game's, 0.25 FAF's (without it: as before, the last fifth)
 // --lod-scale <s>  [lodscale] the camera's LOD scale (Camera::lodScale, the original's cam_SetLOD): 0.7 FAF's Level of
@@ -1509,6 +1511,8 @@ struct Options {
   std::string mapDecals;  // --map-decals (empty: as the map's remap.json entry says, else normals)
   float decalTurn = 1, decalRange = 1;
   bool propsAsGame = false;  // [proplift] --props-as-game
+  bool mapOverlay = true;    // [lift] --no-map-overlay
+  std::string overlayFrom;   // [lift] --map-overlay
   float decalFade = -1, lodScale = 1;  // [decalfade] --decal-fade, [lodscale] --lod-scale
   std::string decalFilter;  // --decal-filter: only the map's decals whose texture's name holds this
   bool listBones = false;
@@ -1543,6 +1547,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--bars") o->bars = true;  // life bars on from the start (key B switches them)
     else if (a == "--paused") o->paused = true;
     else if (a == "--props-as-game") o->propsAsGame = true;  // [proplift]
+    else if (a == "--no-map-overlay") o->mapOverlay = false;  // [lift]
     else if (a == "--noshadows") o->shadows = false;
     else if (a == "--place-alone") o->placeAlone = true;  // (close-ups of a remastered unit alone)
     else if (a == "--no-lamp-shadows") o->lampShadows = false;
@@ -1831,6 +1836,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--data") o->data.push_back(v);
     else if (a == "--mods") o->mods.push_back(v);
     else if (a == "--maps") o->maps.push_back(v);
+    else if (a == "--map-overlay") o->overlayFrom = v;  // [lift]
     else if (a == "--preview") o->previews.push_back(v);
     else if (a == "--remasters") o->remasters.push_back(v);
     else if (a == "--place") o->place.push_back(v);
@@ -2792,6 +2798,7 @@ int main(int argc, char** argv) {
     }
     if (opt.map.empty()) opt.map = live.MapPath();
     if (!opt.picture.empty()) {  // the pixel interface, fed by the same simulation
+      picture.SetMapOverlay(opt.mapOverlay);
       picture.SetMinimapMeshes(opt.minimapMeshes);  // [pings] (--minimap-meshes)
       if (opt.pictureWindow) {  // (into a window of its own, as the interface's would be)
         pictureWindow = Window::Create("FA Remastered (picture into a window)", opt.width, opt.height, &error, true, false);
@@ -2898,6 +2905,8 @@ int main(int argc, char** argv) {
     wo.decalTurn = opt.decalTurn;
     wo.decalRange = opt.decalRange;
     wo.propsAsGame = opt.propsAsGame;  // [proplift]
+    world.mapOverlay = opt.mapOverlay;  // [lift]
+    world.overlayFrom = opt.overlayFrom;
     wo.verbose = opt.debug;
     world.textures.detail = opt.textureDetail;
     world.textures.unitCap = opt.unitTextureCap;  // [texcap]
@@ -3491,6 +3500,7 @@ int main(int argc, char** argv) {
   auto frameAt = [&](double tick, Frame* out) {
     if (haveLive) live.FrameAt(tick, out);
     else recording.FrameAt(tick, out);
+    world.Raise(out);  // [lift]
   };
   std::vector<Vec3> armyColors(std::begin(kArmyColors), std::end(kArmyColors));  // replaced by the game's own
   bool liveReported = false, framedLive = false, liveBusy = false;  // busy: loading, or running ahead to --tick
@@ -4740,6 +4750,11 @@ int main(int argc, char** argv) {
       break;
     }
     if (!opt.picture.empty() && playing && !liveBusy && frameCount >= 3) {
+      // [lift] (the picture is given the simulation's world: the viewer's camera and units brought back to it)
+      if (world.lift.On() && haveLive) {
+        camera.target.y -= world.lift.Ground(camera.target.x, camera.target.z);
+        live.FrameAt(playTick, &frame);
+      }
       // --picture: the world through the pixel interface, and what it says about the screen
       const int w = device->Width(), h = device->Height();
       {  // what the interface shows in the world: some units selected, a building's ghost, a line and a ring
@@ -5414,6 +5429,7 @@ int main(int argc, char** argv) {
       // ([fxmirror] --fx-mirror-blink: not for a moment's second picture, which would have a flash more than its first)
       if (blinkHeld) effectEvents.clear();
       else live.TakeEffectEvents(&effectEvents);
+      world.Raise(&effectEvents);  // [lift]
       if (!blinkHeld) {  // how the scenery changed
         std::vector<FramePropEvent> changed;
         live.TakePropEvents(&changed);

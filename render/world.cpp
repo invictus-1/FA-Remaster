@@ -12,9 +12,11 @@
 #include <cctype>  // [glitches]
 #include <cmath>
 #include <cstdio>
+#include <fstream>  // [lift]
 #include <limits>  // [nightlight]
 
 #include "core/vfs.h"
+#include "sim/map_overlay.h"  // [lift]
 #include "effect_files.h"
 #include "remasters.h"
 #include "ground.h"
@@ -215,6 +217,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
           fprintf(stderr, "render: %s: %s (not drawn)\n", decorPath.c_str(), why.c_str());
       }
     }
+    OpenOverlay(mapPath);  // [lift]
     step("map file");
     terrain.mapPath = mapPath;  // (by which the remastered ground's remap.json is looked up)
     terrain.season = season;    // [seasons] (its materials, cover and mud read for it; its props below)
@@ -534,6 +537,9 @@ void World::RestartGame() {
     map.heights = heightsAtOpen_;
     heightsRestored_ = true;
   }
+  lift.Reset();  // [lift]
+  levelled_.clear();
+  stances_.clear();
   raysGround_ = false;
   // the props: the map's as opened, each listed in its square again (each square's group kept, filled anew); nothing made
   // in the game (wreckage), nothing taken away under a structure; the snow's raster of them made again when it is wanted
@@ -664,6 +670,7 @@ void World::Keep(Kept* out, uint32_t tick) const {
   out->looks = looksKept_;
   // (the ground only where the game changed it: else the map's own, which the world made anew has)
   if (heightsAtOpen_.size() == map.heights.size() && map.heights != heightsAtOpen_) out->heights = map.heights;
+  out->lift = lift.Keep();
   out->props.reserve(propsKept_.size());
   for (const auto& [key, event] : propsKept_) {
     Kept::Prop p;
@@ -718,6 +725,7 @@ void World::Give(const Kept& kept) {
     heightsRestored_ = true;
     raysGround_ = false;
   }
+  lift.Give(kept.lift);
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
   // keeps the beat it was made at, by which it cools
   for (const Kept::Prop& p : kept.props) {
@@ -1673,12 +1681,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (heightsRestored_) {  // [restart] (RestartGame: the ground's heights as the map was opened, drawn so; within a frame)
     heightsRestored_ = false;
     // ([terraform] with the file's heights: the stored normals back to the file's, or after a lost device changed anew)
-    terrain.HeightsChanged(0, 0, map.width, map.height, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
+    terrain.HeightsChanged(0, 0, map.width, map.height, FileHeights());
     lights.GroundChanged(0, 0, static_cast<float>(map.width), static_cast<float>(map.height));  // [lightshade]
   }
   if (!heightsSet_.empty()) {  // [sculpt]
     for (const HeightRect& d : heightsSet_) {
-      terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
+      terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, FileHeights());
       lights.GroundChanged(static_cast<float>(d.x0), static_cast<float>(d.z0), static_cast<float>(d.x1), static_cast<float>(d.z1));
     }
     heightsSet_.clear();
@@ -2958,7 +2966,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
       for (int x = x0; x <= x1; ++x) {
         const float h = c.heights[static_cast<size_t>(z - c.z0) * static_cast<size_t>(across) + static_cast<size_t>(x - c.x0)];
         map.heights[static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x)] =
-            static_cast<uint16_t>(std::clamp(h / map.heightScale, 0.0f, 65535.0f));
+            static_cast<uint16_t>(std::clamp(lift.On() ? h / map.heightScale + static_cast<float>(lift.Raw(x, z)) : h / map.heightScale, 0.0f, 65535.0f));
       }
     bool joined = false;
     for (Rect& d : dirty)
@@ -2972,7 +2980,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
   }
   for (const Rect& d : dirty) {
     // ([terraform] with the file's heights: the ground's stored normals follow the change, terrain.h's normalsFollow)
-    terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
+    terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, FileHeights());
     // [lightshade] (the ground tables kept of lights that reach there are of the ground as it was)
     lights.GroundChanged(static_cast<float>(d.x0), static_cast<float>(d.z0), static_cast<float>(d.x1), static_cast<float>(d.z1));
   }
@@ -3018,6 +3026,10 @@ void World::AddCombat(FrameCombat&& combat) {
     p.impacts.clear();
     p.health.clear();
   }
+  if (lift.On()) {  // [lift]
+    for (FrameHit& h : combat.hits) lift.Raise(h.position);
+    for (FrameImpact& i : combat.impacts) lift.Raise(i.position);
+  }
   for (FrameHit& h : combat.hits) {
     if (h.killing && h.targetKind == 0) debris.Killed(h.target, h);  // [debrisstyle] (which death its baked set plays)
     p.hits.push_back(std::move(h));
@@ -3049,6 +3061,143 @@ void World::TakeDueCombat(double shown) {
 
 void World::AddPropEvents(const std::vector<FramePropEvent>& events) {
   for (const FramePropEvent& e : events) propEvents_.push_back(e);
+  if (!lift.On()) return;
+  // [lift] (with the ground exactly, as the map's own stand; what is made in the game, a wreck, leans with it too)
+  for (size_t i = propEvents_.size() - events.size(); i < propEvents_.size(); ++i) {
+    FramePropEvent& e = propEvents_[i];
+    if (e.mapIndex >= 0) {
+      e.position[1] += lift.Ground(e.position[0], e.position[2]);
+      continue;
+    }
+    for (auto [place, turn] : {std::pair{e.position, e.orientation}, std::pair{e.posePosition, e.poseOrientation}}) {
+      float up = 0;
+      const Quat q = lift.Lean(place[0], place[2], 1, {turn[0], turn[1], turn[2], turn[3]}, &up);
+      place[1] += up;
+      turn[0] = q.x, turn[1] = q.y, turn[2] = q.z, turn[3] = q.w;
+    }
+  }
+}
+
+// [lift] (world.h, mapOverlay)
+void World::OpenOverlay(const std::string& mapPath) {
+  heightsFile_.clear();
+  lift = GroundLift();
+  levelled_.clear();
+  if (!mapOverlay || mapPath.empty()) return;
+  const std::string beside = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/";
+  std::string why;
+  auto read = [&](const std::string& name) {  // ("": none)
+    if (overlayFrom.empty()) return vfs_->ReadFile(beside + name).value_or(std::string());
+    std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  };
+  const std::string materials = read("materials.json"), heights = read("heights.bin");
+  if (!materials.empty()) {
+    JsonValue json;
+    if (ReadJson(materials, &json, &why)) {
+      terrain.looks = ReadLayerLooks(json);
+      planet = ReadPlanetLight(json["planet"]);
+      printf("render: the map's overlay: its ground's values and its planet's light\n");
+    } else {
+      fprintf(stderr, "render: the map's overlay: materials.json: %s (not used)\n", why.c_str());
+    }
+  }
+  if (heights.empty()) return;
+  moho::MapOverlay overlay;
+  overlay.Begin(map.width, map.height, map.heights.data());
+  if (!overlay.ReadHeightsFrom(heights, &why)) {
+    fprintf(stderr, "render: the map's overlay: heights.bin: %s (the map's own ground is drawn)\n", why.c_str());
+    return;
+  }
+  std::vector<int16_t> differences(map.heights.size(), 0);
+  std::vector<uint16_t> ours = map.heights;
+  HeightRect changed{map.width, map.height, 0, 0};
+  size_t at = 0;
+  for (int z = 0; z <= map.height; ++z)
+    for (int x = 0; x <= map.width; ++x, ++at) {
+      const int d = overlay.Difference(x, z);
+      if (!d) continue;
+      differences[at] = static_cast<int16_t>(d);
+      ours[at] = static_cast<uint16_t>(ours[at] + d);  // (ReadHeights: the sum is in range)
+      changed = {std::min(changed.x0, x), std::min(changed.z0, z), std::max(changed.x1, x), std::max(changed.z1, z)};
+    }
+  if (changed.x0 > changed.x1) return;
+  heightsFile_.swap(map.heights);
+  map.heights.swap(ours);
+  lift.Begin(&map, std::move(differences));
+  for (MapProp& p : map.props) p.position.y += lift.Ground(p.position.x, p.position.z);
+  heightsSet_.push_back(changed);  // (the stored normals, which are the file's, brought to these heights by the first frame)
+  printf("render: the map's overlay: its ground raised or lowered within %d, %d to %d, %d\n", changed.x0, changed.z0, changed.x1, changed.z1);
+}
+
+void World::Raise(std::vector<FrameEffectEvent>* events) const {
+  if (!lift.On()) return;
+  for (FrameEffectEvent& e : *events) {
+    if (e.kind != FrameEffectEvent::Create) continue;
+    lift.Raise(e.position);
+    if (e.hasPosition2) lift.Raise(e.position2);
+  }
+}
+
+void World::Raise(Frame* frame) {
+  if (!lift.On()) return;
+  for (FrameUnit& u : frame->units) {
+    if (u.blueprint >= stances_.size()) stances_.resize(static_cast<size_t>(u.blueprint) + 1);
+    Stance& s = stances_[u.blueprint];
+    if (!s.known) {
+      s.known = true;
+      const std::string id = frame->blueprints && u.blueprint < frame->blueprints->size() ? (*frame->blueprints)[u.blueprint] : std::string();
+      BpValue bp;
+      if (!IsStructure(u.blueprint, id) && !id.empty() && dust.readBlueprint(id, &bp)) {
+        s.leans = !(bp["Physics"]["StandUpright"].kind == BpValue::Bool && bp["Physics"]["StandUpright"].boolean);
+        s.half = std::clamp(0.5f * static_cast<float>(std::min(bp["SizeX"].NumberOr(1), bp["SizeZ"].NumberOr(1))), 0.5f, 6.0f);
+      }
+    }
+    float up = lift.At({u.position[0], u.position[1], u.position[2]});
+    if (s.leans && (u.layer & (4 | 8)) == 0) {
+      // (what stands on the ground, or is about to: an aircraft landing comes to lean over its last three units)
+      const float over = u.position[1] - (map.Height(Clamp(u.position[0], 0, static_cast<float>(map.width)), Clamp(u.position[2], 0, static_cast<float>(map.height))) -
+                                          lift.Ground(u.position[0], u.position[2]));
+      const float share = Clamp(1 - over / 3, 0, 1);
+      if (share > 0) {
+        float corners = 0;
+        const Quat was{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
+        const Quat q = Nlerp(was, lift.Lean(u.position[0], u.position[2], s.half, was, &corners), share);
+        up += (corners - up) * share;
+        u.orientation[0] = q.x, u.orientation[1] = q.y, u.orientation[2] = q.z, u.orientation[3] = q.w;
+      }
+    }
+    u.position[1] += up;
+  }
+  for (FrameProjectile& p : frame->projectiles) {
+    lift.Raise(p.position);
+    if (p.hasPrevious) lift.Raise(p.previous);
+  }
+  for (FrameBeam& b : frame->beams) {
+    lift.Raise(b.start);
+    lift.Raise(b.end);
+  }
+  for (FrameEntity& e : frame->entities) lift.Raise(e.position);
+}
+
+// [lift] A building's ground laid level where the overlay slopes, the first frame it is listed: the simulation's is level there.
+void World::LevelUnder(uint32_t id, const Model* model, Vec3 position, const Quat& orientation) {
+  auto [it, fresh] = levelled_.try_emplace(id, position);
+  if (!fresh && it->second.x == position.x && it->second.z == position.z) return;
+  it->second = position;
+  const Vec3 lo = model->boundsMin * model->scale, hi = model->boundsMax * model->scale;
+  Vec3 across = Rotate(orientation, {1, 0, 0}), along = Rotate(orientation, {0, 0, 1});
+  across.y = along.y = 0;
+  const float halfAcross = std::max(std::fabs(lo.x), std::fabs(hi.x)), halfAlong = std::max(std::fabs(lo.z), std::fabs(hi.z));
+  if (std::max(halfAcross, halfAlong) < 0.75f) return;  // (a wall's piece: each stands at its own height)
+  GroundLift::Change c;
+  if (!lift.Level(position, Normalize(across), Normalize(along), std::min(halfAcross, 12.0f) + 0.5f, std::min(halfAlong, 12.0f) + 0.5f, &c)) return;
+  std::vector<uint16_t> heights;
+  size_t i = 0;
+  for (int z = c.z0; z <= c.z1; ++z)
+    for (int x = c.x0; x <= c.x1; ++x, ++i)
+      heights.push_back(static_cast<uint16_t>(std::clamp(map.heights[static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x)] + c.moved[i], 0, 65535)));
+  SetHeights(c.x0, c.z0, c.x1, c.z1, heights);
 }
 
 bool World::PileKind(const std::string& unitId) {  // [debrispile]
@@ -3918,6 +4067,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                              : Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); });
     if (freshModel && debrisWarm_ && model) debris.Warm(model);  // [groundfix] (a kind first drawn: where its paint glows, read ahead)
     // [underfoot] a structure standing or being built (seen, or as last seen): the map's decor under it taken away
+    if (building && model && model->ok && lift.On()) LevelUnder(u.id, model, position, orientation);  // [lift]
     if (building && model) ClearUnderStructure(u.id, model, position, orientation);
     // Its bars, as the original draws them (Chris's pictures of it, 2026-10-13): the life bar under
     // the unit, about as wide as the unit, black with a filling that is green, yellow at middling

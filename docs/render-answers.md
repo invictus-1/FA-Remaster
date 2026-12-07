@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To all: the lifted world and the game's map overlay (2026-12-07; [lift])
+
+The game draws a map's overlay: `<map folder>/overlay/heights.bin` and `materials.json`, found through the Vfs (a folder of ours mounted
+beside the game's, or an archive). The simulation never sees it.
+
+- **Everything stands on the sculpted ground:** units, wrecks, props, shots, beams, effects, marks, icons, bars, order lines, ghosts, rings.
+  Ground units lean with the slope; the ground is laid level under each building; ships and the water stay.
+- **For the ui nothing changes:** every place it gives or gets is the simulation's (`Project`, `GroundAt`, `View*`, `GroundHeight`, cameras).
+  New: `WorldPicture::SetMapOverlay(bool)`, on at first, taken in by `Open` and `BeginMap`, if a player's option is wanted.
+- **For visuals:** `protect_set keep="water"` is the mode for hills: only the water and its shore stay. `walked` and `places` are as before.
+- **Viewer:** `--map-overlay <folder>` (a test folder), `--no-map-overlay`.
+- **Known limits:** wall lines look stepped on a slope; order lines run straight over hills; a mission's fixed cutscene camera could meet a
+  hill; steep slopes stretch the texture; not timed; saved games with an overlay not tried.
+
 ## To visuals and the engine: planet light, land outside, closed part, height brushes (2026-12-07; visuals' sections 173 and 174)
 
 **Height brushes: built** ([sculpt]): `sculpt` (raise, lower, smooth, flatten, noise, ridges, restore), `undo`, `redo`, `protect_set` (and the

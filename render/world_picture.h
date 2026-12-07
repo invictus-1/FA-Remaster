@@ -588,6 +588,10 @@ class WorldPicture {
   // the next map opened. The picture's alone (the simulation keeps the map's blueprints): every player may pick his own.
   // A player's option.
   void SetSeason(Season season);
+  // [lift] Our changes of a map, where it has them (World::mapOverlay: raised ground, its ground's values, its planet's light):
+  // on at first; off, the map is drawn as its file has it. Taken in by Open and BeginMap. The picture's alone: what this class
+  // is given and answers is always the simulation's world, with them as without. A player's option.
+  void SetMapOverlay(bool on);
   // Buildings shown as ghosts while their site is chosen: green where the site is free, red where not.
   struct BuildPreview {
     std::string blueprint;  // the unit's blueprint id ("ueb0101")

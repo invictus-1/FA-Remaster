@@ -44,7 +44,8 @@ class Sculpture {
   bool Open(const moho::Vfs& vfs, const std::string& scmap, const std::string& keep, std::string* why);
   // What no brush changes. walked: all ground units can stand on, the water and its shore, and all that stands on the map
   // (markers, units, props). places: the water and its shore, and what must stay level: units, mass and hydrocarbon (the
-  // props go up and down with the ground). nothing.
+  // props go up and down with the ground). water: the water and its shore alone (the game lays the ground level under each building:
+  // render/ground_lift.h). nothing.
   void Protect(const std::string& keep);
   const std::string& Kept() const { return keep_; }
   float KeptShare() const;  // 0..1 of the vertices
@@ -62,7 +63,7 @@ class Sculpture {
  private:
   size_t Index(int x, int z) const { return static_cast<size_t>(z) * static_cast<size_t>(overlay.width() + 1) + static_cast<size_t>(x); }
   std::vector<uint16_t> base_;
-  std::vector<uint8_t> walked_, places_;  // (what each of the two keeps)
+  std::vector<uint8_t> walked_, places_, water_;  // (what each of the three keeps)
   std::vector<float> away_;  // world units from each vertex to the next protected one
   float scale_ = 1.0f / 128;
   std::string keep_;
