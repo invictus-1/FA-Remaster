@@ -2471,7 +2471,8 @@ bool GameSession::ServeSave() {
 bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why) {
   std::string text;
   SaveError error;
-  if (!ReadSavedGame(PathOf(file), SaveKeyFile(userDir), &text, &error)) {
+  // (the whole file is proven before a running game is left for it: 0.05 s for 40 MB)
+  if (!ReadSavedGame(PathOf(file), SaveKeyFile(userDir), &text, &error) || !CheckSavedGame(PathOf(file), SaveKeyFile(userDir), &error)) {
     *why = error.text;
     *code = error.code == SaveError::CantOpen ? "CantOpen" : error.code == SaveError::WrongVersion ? "WrongVersion"
             : error.code == SaveError::NotOurs ? "InvalidFormat" : "InternalError";

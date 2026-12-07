@@ -14,8 +14,7 @@ Remastered cannot save a game yet.
 - **In the file beside the simulation:** the replay header, the mods, the focus army and the speed (the text, read first);
   every order so far, the sync fields below, the camera, the control groups and an objective's countdown (the data).
 - **Loading** (`LoadSavedGame`, `AskLoad`, `LaunchSaved`): from the main menu, or over a running game, which ends first.
-  The first check reads the file's head only: a file damaged further in fails while loading, and the main menu comes back
-  with a notice (the running game is gone by then).
+  The whole file is checked first (the engine's CheckSavedGame), so a damaged one does not cost the running game.
 - **Records:** a loaded game's replay holds the whole game from its first beat. It has no replay proof file.
 - **The scripts' part:** `ui/data/lua/savedgame.lua`, `ui/data/hook/lua/UserSync.lua`.
 - **For anyone who sets a string or a list in a `Sim` from outside:** do it inside `simheap::InGame`, or it lies outside the

@@ -9,9 +9,8 @@
 --             save loaded through FAF's load dialog, over the running game, and played to tick 900
 --   campaign: the front end: the operation X1CA_002 launched, quick-saved 30 s after its opening film, played on for 60 s
 --   mission:  the front end: that save loaded, played on for 60 s
---   refuse:   the front end: a file that is not there and one damaged at its head are refused, each with its code
---   broken:   the front end: a save damaged in its middle: the load fails and the main menu is back (the runner
---             reads the log: a fresh front end does not run this script)
+--   refuse:   the front end: a file that is not there, one damaged at its head, one in its middle and one cut short are
+--             refused, each with its code
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
 local failed = 0
 local function check(what, got, want)
@@ -58,15 +57,13 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
             LaunchSinglePlayerSession(import("/lua/singleplayerlaunch.lua").SetupCampaignSession(s, 2, 1,
                 {opKey = "X1CA_002", campaignID = "uef", difficulty = 2}, false))
         elseif case == "refuse" then
-            for name, want in {none = "CantOpen", headdamaged = "InvalidFormat"} do
+            for name, want in {none = "CantOpen", headdamaged = "InvalidFormat", damaged = "InvalidFormat", cut = "InvalidFormat"} do
                 local ok, code, text = LoadSavedGame(File(name))
                 LOG("TEST note " .. name .. ": " .. tostring(code) .. ", " .. tostring(text))
                 check(name .. " is refused", ok and true or false, false)
                 check(name .. ": its code", code, want)
             end
             Finish()
-        elseif case == "broken" then
-            check("the damage is past what the first check reads", LoadSavedGame(File("damaged")) and true, true)
         end
     end)
     return
@@ -134,6 +131,9 @@ ForkThread(function()
     end
     if case == "ingame" then
         Tick(100)
+        local ok, code = LoadSavedGame(File("damaged"))
+        check("a damaged save does not end the running game", tostring(ok and true or false) .. " " .. tostring(code), "false InvalidFormat")
+        Tick(110)
         gamemain.QuickLoad(quick)
         WaitSeconds(20)
         check("the running game was left for the saved one", false, true)
