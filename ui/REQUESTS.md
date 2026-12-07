@@ -3088,6 +3088,17 @@ None was compared with the original.
 3. **X1CA_002, about game second 400 to 425: several nukes at once wash the whole map pink** from far up (`look4.jpg`, pictures 3 s
    apart). Perhaps meant as the blasts' light; is it to reach the whole map, and that strongly?
 
+### 65. X1CA_005's end: very thick white beams; the campaign's long frames (2026-12-07; not blocking)
+
+**OPEN.** The same run as 64. Not compared with the original.
+1. **The computer's shutdown at the end of X1CA_005 is a star of thick, burnt-out white beams** with red ends, which cover
+   the middle of the film (`look5.jpg`, the upper left two; `op5/shots/0286.jpg`, `0289.jpg`). By the script's place in the
+   mission and the look I take it for FAF's `CQaiShutdown` (`cybran_qai_shutdown_ambient_01` to `_04_emit.bp`); not proven. The
+   lines inside the pattern can be seen where it fades, so perhaps too many copies add up, or the glow is too strong.
+2. **The longest frames, each when a part of a mission begins and its units are first drawn:** X1CA_001 738 ms, X1CA_002
+   1711, X1CA_004 817, X1CA_006 1814 (models made in that frame). X1CA_005 1507 ms is a pipeline, "decals on the water,
+   riding the waves" (the driver 785). For your list of the big optimisation; the logs are `op1` to `op6/game.log`, "long frame".
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
