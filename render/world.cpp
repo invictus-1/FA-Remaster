@@ -2842,6 +2842,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     lampAlone_ = -1;
     if (marked && lightMarks.show) DrawFigureLights(f);
   }
+  if (!standingHidden)  // [ownmap]
+    for (const Figure& f : standing) {
+      const Model* model = FigureModel(f);
+      if (!model || !model->ok) continue;
+      const Quat turn{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)};
+      meshes.Add(model, FigurePlace(f, *model), f.color);
+      if (!f.wreck) AddLamps(model, f.position, turn, nullptr, &f.color, 0, FigureStructure(f.unit));
+    }
   // what the script places that is an ordinary model (the others are drawn after the water, placed.h)
   for (const PlacedMesh& p : placed) {
     if (p.hidden || PlacedMeshes::Flat(p.shader)) continue;
@@ -2856,6 +2864,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     meshes.Add(model, at, p.color);
   }
   // the interface's pictures on the ground, for this frame
+  if (!photoDecals.empty()) userDecals.insert(userDecals.end(), photoDecals.begin(), photoDecals.end());  // [ownmap] (taken off again below)
   for (const UserDecal& d : userDecals) {
     if (d.texture.empty() || d.sizeX <= 0 || d.sizeZ <= 0) continue;
     const gfx::Texture t = textures.Get(d.texture, gfx::Texture{});
@@ -2863,6 +2872,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const float y = haveMap_ ? GroundHeight(Clamp(d.x, 0, static_cast<float>(map.width)), Clamp(d.z, 0, static_cast<float>(map.height))) : 0;
     decals.AddMark(t, {d.x, y, d.z}, d.sizeX, d.sizeZ, 0);
   }
+  userDecals.resize(userDecals.size() - photoDecals.size());
   // (0xAARRGGBB to the debug drawing's 0xAABBGGRR)
   // ([ghostnight] the interface's guide lines and rings are of one strength, plain by day; in the night's picture, which
   // is shown many times brighter, a ghost's outline burned with a wide halo: the night's dimming of glowing things, as
@@ -2882,6 +2892,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     } else if (l.width > 1.25f) draw.WideLine(l.a + lift, l.b + lift, swapped(l.color), l.width);
     else draw.Line(l.a + lift, l.b + lift, swapped(l.color));
   }
+  for (const Line& l : photoLines) draw.WideLine(l.a, l.b, swapped(l.color), l.width, 1.5f);  // [ownmap]
   for (const Ring& r : rings) {
     // along the ground, in as many pieces as its size asks for
     const int pieces = std::clamp(static_cast<int>(r.radius * 2), 24, 160);
@@ -3440,48 +3451,81 @@ void World::HideMapProps() {
       if (surroundHidden_.count(i) != outside.count(i)) SurroundChanged(i);
 }
 
+// Does a ray meet a model's box, nearer than *far? Then *far is where.
+bool World::MeetsBox(const Ray& ray, const Model& model, const Mat4& world, float* far) {
+  Vec3 centre;
+  float radius;
+  Sphere(&model, world, &centre, &radius);
+  const Vec3 to = centre - ray.origin;
+  const float along = Dot(to, ray.direction);
+  if (along < -radius || along > *far + radius || Dot(to, to) - along * along > radius * radius) return false;
+  // (its box, in the model's own space)
+  const Mat4 back = Inverse(world);
+  auto into = [&back](Vec3 v, float w) {
+    return Vec3{back.m[0][0] * v.x + back.m[0][1] * v.y + back.m[0][2] * v.z + back.m[0][3] * w, back.m[1][0] * v.x + back.m[1][1] * v.y + back.m[1][2] * v.z + back.m[1][3] * w,
+                back.m[2][0] * v.x + back.m[2][1] * v.y + back.m[2][2] * v.z + back.m[2][3] * w};
+  };
+  const Vec3 o = into(ray.origin, 1), d = into(ray.direction, 0);
+  float in = 0, out = *far + 2 * radius;
+  for (const float* axis : {&o.x, &o.y, &o.z}) {
+    const ptrdiff_t k = axis - &o.x;
+    const float step = std::abs((&d.x)[k]) < 1e-9f ? 1e-9f : (&d.x)[k];
+    const float a = ((&model.boundsMin.x)[k] - *axis) / step, b = ((&model.boundsMax.x)[k] - *axis) / step;
+    in = std::max(in, std::min(a, b));
+    out = std::min(out, std::max(a, b));
+  }
+  if (in > out || in >= *far + 0.5f) return false;
+  *far = in;
+  return true;
+}
+static void BoxCorners(const Model& model, const Mat4& m, Vec3 corners[8]) {
+  for (int i = 0; i < 8; ++i) {
+    const Vec3 p{i & 1 ? model.boundsMax.x : model.boundsMin.x, i & 2 ? model.boundsMax.y : model.boundsMin.y, i & 4 ? model.boundsMax.z : model.boundsMin.z};
+    corners[i] = {m.m[0][0] * p.x + m.m[0][1] * p.y + m.m[0][2] * p.z + m.m[0][3], m.m[1][0] * p.x + m.m[1][1] * p.y + m.m[1][2] * p.z + m.m[1][3],
+                  m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
+  }
+}
+
 uint32_t World::OverlayPropAt(const Ray& ray, float far) const {
   uint32_t best = 0;
-  for (const auto& [number, s] : overlayStanding_) {
-    const Mat4& world = (s.outside ? surroundProps_ : props_)[s.slot].world;
-    Vec3 centre;
-    float radius;
-    Sphere(s.model, world, &centre, &radius);
-    const Vec3 to = centre - ray.origin;
-    const float along = Dot(to, ray.direction);
-    if (along < -radius || along > far + radius || Dot(to, to) - along * along > radius * radius) continue;
-    // (its box, in the model's own space)
-    const Mat4 back = Inverse(world);
-    auto into = [&back](Vec3 v, float w) {
-      return Vec3{back.m[0][0] * v.x + back.m[0][1] * v.y + back.m[0][2] * v.z + back.m[0][3] * w, back.m[1][0] * v.x + back.m[1][1] * v.y + back.m[1][2] * v.z + back.m[1][3] * w,
-                  back.m[2][0] * v.x + back.m[2][1] * v.y + back.m[2][2] * v.z + back.m[2][3] * w};
-    };
-    const Vec3 o = into(ray.origin, 1), d = into(ray.direction, 0);
-    float in = 0, out = far + 2 * radius;
-    for (const float* axis : {&o.x, &o.y, &o.z}) {
-      const ptrdiff_t k = axis - &o.x;
-      const float step = std::abs((&d.x)[k]) < 1e-9f ? 1e-9f : (&d.x)[k];
-      const float a = ((&s.model->boundsMin.x)[k] - *axis) / step, b = ((&s.model->boundsMax.x)[k] - *axis) / step;
-      in = std::max(in, std::min(a, b));
-      out = std::min(out, std::max(a, b));
-    }
-    if (in > out || in >= far + 0.5f) continue;
-    far = in;
-    best = number;
-  }
+  for (const auto& [number, s] : overlayStanding_)
+    if (MeetsBox(ray, *s.model, (s.outside ? surroundProps_ : props_)[s.slot].world, &far)) best = number;
   return best;
 }
 
 bool World::OverlayPropBox(uint32_t number, Vec3 corners[8]) const {
   const auto it = overlayStanding_.find(number);
   if (it == overlayStanding_.end()) return false;
-  const OverlayStanding& s = it->second;
-  const Mat4& m = (s.outside ? surroundProps_ : props_)[s.slot].world;
-  for (int i = 0; i < 8; ++i) {
-    const Vec3 p{i & 1 ? s.model->boundsMax.x : s.model->boundsMin.x, i & 2 ? s.model->boundsMax.y : s.model->boundsMin.y, i & 4 ? s.model->boundsMax.z : s.model->boundsMin.z};
-    corners[i] = {m.m[0][0] * p.x + m.m[0][1] * p.y + m.m[0][2] * p.z + m.m[0][3], m.m[1][0] * p.x + m.m[1][1] * p.y + m.m[1][2] * p.z + m.m[1][3],
-                  m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
+  BoxCorners(*it->second.model, (it->second.outside ? surroundProps_ : props_)[it->second.slot].world, corners);
+  return true;
+}
+
+// [ownmap]
+const Mat4* World::OverlayPropPlace(uint32_t number) const {
+  const auto it = overlayStanding_.find(number);
+  return it == overlayStanding_.end() ? nullptr : &(it->second.outside ? surroundProps_ : props_)[it->second.slot].world;
+}
+const Model* World::FigureModel(const Figure& f) {
+  if (!f.wreck) return models.Unit(f.unit, f.original);
+  const Model* own = models.RemasteredWreck(f.unit);  // (as PropModel's)
+  return own ? own : models.Wreck(models.Unit(f.unit), false);
+}
+Mat4 World::FigurePlace(const Figure& f, const Model& model) {
+  const Model* unit = f.wreck ? models.Unit(f.unit) : nullptr;  // (a wreck's model has no size of its own: its prop gives it the unit's)
+  return Mat4::FromTRS(f.position, Quat{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)}, unit ? unit->scale : model.scale);
+}
+int World::StandingAt(const Ray& ray, float far) {
+  int best = -1;
+  for (size_t i = 0; i < standing.size(); ++i) {
+    const Model* model = FigureModel(standing[i]);
+    if (model && model->ok && MeetsBox(ray, *model, FigurePlace(standing[i], *model), &far)) best = static_cast<int>(i);
   }
+  return best;
+}
+bool World::StandingBox(size_t which, Vec3 corners[8]) {
+  const Model* model = which < standing.size() ? FigureModel(standing[which]) : nullptr;
+  if (!model || !model->ok) return false;
+  BoxCorners(*model, FigurePlace(standing[which], *model), corners);
   return true;
 }
 

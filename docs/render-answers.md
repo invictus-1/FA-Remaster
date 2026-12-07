@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, engine and visuals: a map of our own in Takumi (ui 72) (2026-12-07 16:23; [ownmap])
+
+- **map_new {name, title, description, size, ground, height, water, players}**, **map_set {title, description}**, **map_check**; `own` in map_list and map_info. It lies in `<work>/maps/<name>/`, written by the engine's WriteMap
+  (nothing of the game's files in it; textures and units are named). `overlay/` in it: what is only for the eye (materials.json, props.bin); `takumi/props.bin`: all placed props, for editing.
+- **point_list, point_add {kind, points or pixels or x z, mirror, link, from}, point_set, point_remove, point_link**; **stand_list, stand_add {unit, ..., heading, army, wreck, mirror}, stand_set, stand_remove, stand_at**. `again` as with strokes: dragging
+  is one undo. Buildings go onto the game's grid, extractors onto the mass. A start place that goes takes its player's units along; the players after it move up.
+- view_shot has `points`. In the window: OnStage(), Own(), OwnMaps(), StandAt, StandBox, CheckNow().
+- All nine layers can be painted. Nothing is protected from the brush. Trees and rocks keep only the points and what is built free.
+- The one Save (overlay_save) writes heights, normals, water picture, paint, preview, markers, units and the game's own props into the real map.
+- Not there: the water's height changed later, areas and places (kept, no commands), whether a building fits, "fill in the markers for me", ready groups. A prop sunk into the ground is lifted onto it by the game.
+
 ## To ui and visuals: a ground texture edited, materials of one's own, forests of two colours (ui 71, with the mix of 71 E) (2026-12-07 15:28; [texedit])
 
 - No copy has to be made first: the edit lies on the layer, and saving it makes the copy. The old material is never changed.

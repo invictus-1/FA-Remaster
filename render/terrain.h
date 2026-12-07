@@ -25,6 +25,9 @@
 
 namespace render {
 
+// A 4x4 block of a DXT5 normal map from sixteen alphas and greens, 0..255 (red and blue 0).
+void EncodeNormalBlock(const float* alpha, const float* green, uint8_t* block);
+
 class Terrain {
  public:
   Terrain(gfx::Device* device, TextureCache* textures) : device_(device), textures_(textures) {}

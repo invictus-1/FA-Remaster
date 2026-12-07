@@ -2877,6 +2877,7 @@ void DecodeNormalBlock(const uint8_t* block, float* a, float* g) {
                          (static_cast<uint32_t>(block[15]) << 24);
   for (int p = 0; p < 16; ++p) g[p] = greens[(picks >> (2 * p)) & 3];
 }
+}  // namespace
 // The other way: the block that holds those sixteen alphas and greens as nearly as DXT5 can (its red and blue 0: nothing
 // reads them). Alpha's two ends are the block's lowest and highest; green's the six-bit steps just outside its lowest and
 // highest (so that a level block, 127.5, comes out a third of a step off, 0.3 degrees, not half a step).
@@ -2913,7 +2914,6 @@ void EncodeNormalBlock(const float* a, const float* g, uint8_t* block) {
   block[10] = static_cast<uint8_t>(c1), block[11] = static_cast<uint8_t>(c1 >> 8);
   for (int k = 0; k < 4; ++k) block[12 + k] = static_cast<uint8_t>(picks >> (8 * k));
 }
-}  // namespace
 
 // [terraform] (terrain.h, normalsFollow) The stored normals over the grid points [x0, x1] x [z0, z1] brought to what the
 // heights are now. What a texel holds depends only on the file's block, the file's heights and the heights now, never on
