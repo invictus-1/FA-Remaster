@@ -13,6 +13,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/pack.h"
@@ -42,6 +43,7 @@ class MapOverlay {
   // The file's whole content is checked before anything changes. False with a piece of a sentence: cannot be read, not
   // an overlay, or made for another version of the map.
   bool ReadHeights(const std::string& path, std::string* why);
+  bool ReadHeightsFrom(std::string_view file, std::string* why);  // (its content, as a Vfs gives it)
   // Written beside the old file, then in its place.
   bool WriteHeights(const std::string& path, std::string* why) const;
 
