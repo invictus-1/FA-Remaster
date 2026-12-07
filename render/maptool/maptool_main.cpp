@@ -18,6 +18,10 @@
 #include "map_channel.h"
 #include "map_commands.h"
 #include "script/mount.h"
+#if __has_include("../../ui/takumi/panels.h")  // (the tool's panels, the interface's part: built without them where they are not there)
+#include "../../ui/takumi/panels.h"
+#define MAP_TOOL_PANELS 1
+#endif
 
 namespace {
 
@@ -170,6 +174,9 @@ int main(int argc, char** argv) {
     render::ReadJson(values, &v, &why);
     commands.Run(name, v, say);
   };
+#ifdef MAP_TOOL_PANELS
+  takumi::Panels panels(window->Handle(), &picture, &commands, &vfs, o.work);
+#endif
   if (!o.map.empty()) run("map_open", "{\"map\":" + maptool::Quoted(o.map) + "}");
 
   using Clock = std::chrono::steady_clock;
@@ -187,6 +194,13 @@ int main(int argc, char** argv) {
     last = now;
     tick += seconds * 10;  // (the game's ten beats a second: the water and the wind go on)
     const bool front = GetForegroundWindow() == static_cast<HWND>(window->Handle());
+#ifdef MAP_TOOL_PANELS
+    panels.Frame(seconds);
+#endif
+    if (picture.DeviceLost() && !commands.Recover(&error)) {
+      std::fprintf(stderr, "moho64map: %s\n", error.c_str());
+      Sleep(1000);
+    }
     if (!commands.MapName().empty()) {
       if (steering.Take(*window, events, front ? seconds : 0, picture, &commands.camera)) run("view_whole", "{}");
       commands.Settle();

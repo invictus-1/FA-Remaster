@@ -16,6 +16,7 @@
 #include "../planet_light.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
+#include "map_paint.h"
 #include "map_sculpt.h"
 
 namespace maptool {
@@ -32,8 +33,9 @@ class MapCommands {
   // `work`: the tool's own folder; pictures are written to its "shots".
   MapCommands(render::WorldPicture* picture, const moho::Vfs* vfs, const std::string& work);
 
-  // Puts a command in the queue. Its values are checked first: a wrong one is answered at once.
-  void Run(const std::string& name, const render::JsonValue& values, Answer answer);
+  // Puts a command in the queue. Its values are checked first: a wrong one is answered at once. `by`: who asks for it, "window"
+  // (a key, a panel) or "channel" (another program).
+  void Run(const std::string& name, const render::JsonValue& values, Answer answer, const char* by = "window");
   // Once a frame, after the window's picture: goes on with the command at work and begins the next ones.
   void Step(double tick);
   bool Busy() const { return !queue_.empty(); }
@@ -44,12 +46,36 @@ class MapCommands {
   void Settle();
   // The map shown; empty while there is none.
   std::string MapName() const { return there_ ? ground_.map : std::string(); }
+  // The graphics device was lost (WorldPicture::DeviceLost): made again, with the map as it was shown.
+  bool Recover(std::string* why);
+
+  // What the panels show, without asking by a command (all of it as of the last Step).
+  int UndoSteps() const { return static_cast<int>(undo_.size()); }
+  int RedoSteps() const { return static_cast<int>(redo_.size()); }
+  bool Unsaved() const { return ground_.unsaved; }
+  // The last command that changed something (also the light, what is shown, another map); number: how many did so far.
+  struct Last {
+    std::string command, by;
+    unsigned number = 0;
+  };
+  const Last& LastChange() const { return last_; }
+  const render::LayerLooks& LayerValues() const { return ground_.layers; }  // ("" as a material or blend: the map's own)
+  const render::PlanetLight& Planet() const { return ground_.planet; }
+  const std::string& ShownAs() const { return ground_.shown; }              // ours, map, game
+  struct Light {
+    bool own = true;                // the map's own light: the rest is what was last asked for
+    float hour = 12, strength = 0.5f;
+    int weather = 1;                // of WorldPicture::WeatherKinds
+    bool afterRain = false;
+  };
+  Light LightNow() const { return {ownLight_, hour_, strength_, weather_, afterRain_}; }
 
  private:
   struct Job {
     std::string name;
     render::JsonValue values;
     Answer answer;
+    std::string by;
   };
   struct Shot {
     render::Camera camera;
@@ -79,6 +105,11 @@ class MapCommands {
   // The heights as ground_ says, and the protected ground's colour: on the map shown now (`fresh`: just opened, with the file's).
   void ShowHeights(bool fresh);
   bool ShowPatch(const Sculpture::Patch& patch);
+  void ShowPaint(const render::PaintRect& samples);
+  // A stroke's path: its points, or the ground under its pixels.
+  bool PathFrom(const render::JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why) const;
+  // False: `again` is asked for, and the last change was no such stroke of the one who asks now.
+  bool MayReplace(const render::JsonValue& v, std::string* why) const;
   std::string Protection() const;
   // The ground under a pixel of a picture: where the line of sight meets it.
   bool Under(const Shot& shot, float px, float py, render::Vec3* at) const;
@@ -101,16 +132,27 @@ class MapCommands {
     render::PlanetLight planet;     // under our day's light
     bool unsaved = false;
     std::shared_ptr<Sculpture> sculpture;  // its heights' changes
+    std::shared_ptr<render::GroundPaint> paint;  // what is painted over its layers
   };
-  // What undo takes back: a stroke, the layers' values, or the planet's.
+  // What undo takes back: a stroke (of heights or of paint), the layers' values, or the planet's.
   struct Change {
     std::string command;
     render::LayerLooks before, after;
     Sculpture::Patch patch;
     render::PlanetLight planetBefore, planetAfter;
+    PaintPatch paint;
+    size_t Bytes() const { return patch.Bytes() + paint.Bytes(); }
   };
   void Remember(Change change);
   std::deque<Change> undo_, redo_;
+  // The last stroke, while nothing else was changed since: what `again` takes back.
+  struct LastStroke {
+    bool there = false, changed = false;  // changed: undo_'s last is it (a stroke that did nothing is not in undo_)
+    std::string by, command;              // sculpt, paint
+    float height = 0;                     // what flatten went to
+  } stroke_;
+  Last last_;
+  bool paintOurs_ = false;                            // the map shown has our paint
   bool heightsOurs_ = false, showProtected_ = false;  // the map shown has our heights; the protected ground is red
   Ground ground_, before_;          // as it is or is being opened; as it was, for when that fails
   int settle_ = 0;                  // frames still to draw before a map just opened counts as shown (its light settles)

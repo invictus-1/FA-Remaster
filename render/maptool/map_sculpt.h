@@ -11,6 +11,13 @@
 
 namespace maptool {
 
+// For the brushes. How near a path is (its distance squared, 1e18 where it is further than `radius`) at every sample of the smallest
+// rectangle of samples that holds all within the radius, row by row: `per` samples a world unit, the first one `off` of a sample from the
+// map's corner, `across` x `down` of them. x0 > x1: none.
+std::vector<float> AwayFromPath(const std::vector<std::pair<float, float>>& points, float radius, float per, float off, int across, int down, int* x0, int* z0, int* x1, int* z1);
+// Four sizes of smooth noise on top of each other, about -1..1; ridged: 0..1, sharp crests with valleys between.
+float Bumps(float x, float z, uint32_t seed, bool ridged);
+
 class Sculpture {
  public:
   struct Rect {  // vertices, both ends in it; x0 > x1: none

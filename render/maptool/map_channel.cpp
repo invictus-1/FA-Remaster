@@ -75,7 +75,7 @@ bool MapChannel::Take(int id, Peer* peer, MapCommands* commands) {
       if (to != peers_.end()) to->second.out += "{\"id\":" + std::to_string(callId) + (ok ? ",\"ok\":true,\"result\":" : ",\"ok\":false,\"error\":") + json + "}\n";
     };
     if (!read) answer(false, Quoted("the line is not JSON: " + why));
-    else commands->Run(call["command"].StringOr(""), call["values"], std::move(answer));
+    else commands->Run(call["command"].StringOr(""), call["values"], std::move(answer), "channel");
   }
   // (a line begun: the key first, whatever its length so far)
   const size_t begins = std::min(peer->in.size(), key_.size());
