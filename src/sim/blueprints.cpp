@@ -426,6 +426,7 @@ const SimBlueprints::UnitList& SimBlueprints::UnitsIn(const uint64_t* bits) cons
   static thread_local simheap::Kept<std::string> keyKept;
   std::string& key = keyKept.Get();
   key.assign(reinterpret_cast<const char*>(bits), sizeof(uint64_t) * static_cast<size_t>(words_));
+  const simheap::InGame inGame(this);
   if (unitListsFor_ != EntityCount() || unitLists_.size() >= 4096) {
     unitLists_.clear();
     unitListsFor_ = EntityCount();

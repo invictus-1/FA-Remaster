@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <iterator>
+#include <limits>
 
 #include "core/log.h"
 
@@ -307,11 +309,13 @@ void PropEvents(Sim& sim, std::vector<PropEvent>* out) {
     for (int i = 0; i < 3; ++i) ev.scale[i] = p->scale[i];
     ev.drawScale = p->drawScale;
     out->push_back(std::move(ev));
+    p->viewChanged |= p->viewSent;
     p->viewSent = true;
     p->viewPos = p->position;
     p->viewOri = p->orientation;
     for (int i = 0; i < 3; ++i) p->viewScale[i] = p->scale[i];
     p->viewScale[3] = p->drawScale;
+    const simheap::InGame inGame(p);
     p->viewMesh = p->mesh;
   }
 }
@@ -568,6 +572,7 @@ void NoteCopiedPose(Sim& sim, const Unit* from, const Entity* to, bool withUnitT
   if (!sim.collectCopiedPoses) return;
   CopiedPose p;
   p.entityId = to->id;
+  p.ref = EntityRef(to);
   p.unitId = from->id;
   p.beat = sim.tick();
   p.withUnitTransform = withUnitTransform;
@@ -584,8 +589,52 @@ void NoteCopiedPose(Sim& sim, const Unit* from, const Entity* to, bool withUnitT
 }
 
 void CopiedPoses(Sim& sim, std::vector<CopiedPose>* out) {
-  out->clear();
-  out->swap(sim.copiedPoses);
+  if (!simheap::Contains(&sim)) {
+    out->clear();
+    out->swap(sim.copiedPoses);
+    return;
+  }
+  simheap::Outside([&] {
+    *out = sim.copiedPoses;
+    return 0;
+  });
+  const simheap::InGame inGame(&sim);
+  std::move(sim.copiedPoses.begin(), sim.copiedPoses.end(), std::back_inserter(sim.toldPoses));
+  sim.copiedPoses.clear();
+  if (sim.toldPoses.size() > 2 * sim.toldPosesStood + 512) sim.DropGonePoses();
+}
+
+void Sim::DropGonePoses() {
+  std::erase_if(toldPoses, [this](const CopiedPose& p) { return !FindEntity(p.ref); });
+  toldPosesStood = toldPoses.size();
+}
+
+void TellHostAgain(Sim& sim);  // (sim/effects.cpp: effects, decals, running sounds)
+void Sim::TellHostAgain() {
+  propsGone = mapPropsGone;
+  for (Prop* p : props) {
+    if (p->mapIndex < 0) p->viewSent = false;
+    else if (p->viewChanged) p->viewScale[3] = std::numeric_limits<float>::quiet_NaN();  // (equal to nothing: a Change)
+    p->snapSeen = p->snapIn = false;  // (the sync point's copies are made afresh)
+    p->snapCell = -1;
+  }
+  snapPropsGone.clear();
+  snapPropsTouched.clear();
+  snapUnitsMade.clear();
+  DropGonePoses();
+  std::move(copiedPoses.begin(), copiedPoses.end(), std::back_inserter(toldPoses));
+  copiedPoses.swap(toldPoses);
+  toldPoses.clear();
+  toldPosesStood = 0;
+  propsSeen.events.clear();
+  for (const auto& [id, armies] : propsSeen.armies) propsSeen.events.push_back({id, armies});
+  std::sort(propsSeen.events.begin(), propsSeen.events.end(), [](const PropSeenView& a, const PropSeenView& b) { return a.id < b.id; });
+  propsSeen.eventAt.clear();
+  for (size_t i = 0; i < propsSeen.events.size(); ++i) propsSeen.eventAt[propsSeen.events[i].id] = i;
+  hitEvents.clear();
+  impactEvents.clear();
+  healthEvents.clear();
+  moho::TellHostAgain(*this);
 }
 
 void HiddenBones(const Sim& sim, std::vector<UnitHiddenBones>* out) {

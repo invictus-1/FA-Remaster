@@ -1068,6 +1068,7 @@ const std::vector<bool>& BpCategoryMask(Sim& sim, const char* name) {
   auto& cache = g_categoryMasks.For(sim);
   auto it = cache.find(name);
   if (it == cache.end()) {
+    const simheap::InGame inGame(&cache);
     std::vector<bool> bits(static_cast<size_t>(sim.blueprints().EntityCount()), false);
     auto c = sim.blueprints().Categories().find(name);
     if (c != sim.blueprints().Categories().end())
@@ -1107,6 +1108,7 @@ const WeaponBp& GetWeaponBp(lua_State* L, int bpRef) {
     lua_settop(L, top);
     return *it->second;
   }
+  const simheap::InGame inGame(&cache);
   auto w = std::make_unique<WeaponBp>();
   w->label = lu::Str(L, t, "Label");
   std::string rc = lu::Str(L, t, "RangeCategory", "UWRC_Undefined");
@@ -1191,6 +1193,7 @@ static const CombatBpData& GetCombatBpData(Sim& sim, lua_State* L, const Bluepri
   auto& cache = cacheSlot.For(sim);
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   CombatBpData d;
   int top = lua_gettop(L);
   sim.blueprints().PushTable(L, bp);

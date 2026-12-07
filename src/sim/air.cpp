@@ -3,6 +3,7 @@
 // trajectory is a feedback loop: a last-bit difference grows. Function names and addresses refer
 // to the FA exe; the specs in engine-ref/specs/air_*.md give the details.
 #include "core/dmath.h"
+#include "core/sim_heap.h"
 #include "core/workers.h"
 #include "sim/air.h"
 #include "sim/formation.h"
@@ -1976,6 +1977,7 @@ const AirBp& GetAirBp(lua_State* L, const BlueprintInfo& bp) {
   auto& cache = cacheSlot.For(*Sim::From(L));
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   AirBp b;
   Sim* sim = Sim::From(L);
   int top = lua_gettop(L);
@@ -2594,6 +2596,7 @@ const PlatformBp& GetPlatformBp(Sim& sim, const BlueprintInfo& bp) {
   auto& cache = cacheSlot.For(sim);
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   PlatformBp r;
   lua_State* L = sim.L();
   int top = lua_gettop(L);

@@ -82,6 +82,27 @@ auto Outside(F&& f) {
   Scope outside(-1);
   return f();
 }
+// The game's memory, when `owner` (the Sim, or a part of it) lies in the block and the thread works in none yet: for the
+// calls a host makes from its own threads, between beats. A Sim outside the block: nothing changes.
+class InGame {
+ public:
+  explicit InGame(const void* owner) : scope_(tl_heap < 0 && Contains(owner) ? kSimThreadHeap : tl_heap) {}
+
+ private:
+  Scope scope_;
+};
+// A list of the game's given to the host: the host's copy lies in the host's own memory.
+template <class V>
+V HandOver(V& list) {
+  V out;
+  if (Contains(&list) && tl_heap < 0) {
+    out = list;
+    list.clear();
+  } else {
+    out.swap(list);
+  }
+  return out;
+}
 void HookLua();  // the Lua states made inside a Scope live in the block from now on
 
 // The block as a file: what is in use, packed on the machine's threads (nobody may be working in the block; Scope closed

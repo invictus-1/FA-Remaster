@@ -14,9 +14,12 @@
 #include <set>
 #include <string>
 #include <strings.h>
+#include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "core/trace.h"
 #include "sim/blueprints.h"
 #include "sim/combat.h"
@@ -123,6 +126,15 @@ struct EffectLog {
   std::vector<std::pair<uint32_t, int>> where;  // per event: the entity and bone its position follows until taken
   std::vector<std::pair<uint32_t, int>> where2;  // the same for a beam's other end (0: none)
   uint32_t nextId = 0;
+  // What a host has been told that still stands, for a saved game (kept only while the game lies in its own block): the
+  // Creates and Calls handed over, in order, and the ids ended since the list was last gone through.
+  struct Told {
+    EffectEvent ev;
+    std::pair<uint32_t, int> where, where2;
+  };
+  std::vector<Told> told;
+  std::vector<uint32_t> ended;
+  size_t toldStood = 0;  // how many were left then
 };
 }  // namespace
 
@@ -189,6 +201,7 @@ uint32_t RecordCreate(lua_State* L, const Factory& f) {
   ev.kind = EffectEvent::Create;
   ev.id = ++fx.nextId;
   ev.name = f.name;
+  ev.tick = Sim::From(L)->tick();
   Entity* e1 = nullptr;
   Entity* e2 = nullptr;
   bool fixed = false;
@@ -237,6 +250,7 @@ EffectEvent& RecordCall(lua_State* L, uint32_t id, const char* name) {
   ev.kind = EffectEvent::Call;
   ev.id = id;
   ev.name = name;
+  ev.tick = Sim::From(L)->tick();
   fx.where.push_back({0u, -1});
   fx.where2.push_back({0u, -1});
   fx.events.push_back(std::move(ev));
@@ -634,7 +648,11 @@ const char* kChainClasses[] = {"IEffect", "IAniManipulator", "CAimManipulator", 
 namespace {
 struct SoundLog {
   std::vector<SoundEvent> events;
-  std::vector<std::pair<uint32_t, uint32_t>> loops;  // the entities with a loop on: reference, id
+  struct Running {  // an entity with a loop on
+    uint32_t ref = 0;
+    SoundEvent ev;  // the call that started it (a saved game tells it again)
+  };
+  std::vector<Running> loops;
 };
 SoundLog& Snd(const Sim& sim);
 bool CollectingSounds(lua_State* L) {
@@ -666,8 +684,9 @@ int l_e_SetAmbientSound(lua_State* L) {
   const uint32_t ref = EntityRef(e);
   const bool on = !ev.cue.empty() || !ev.rumbleCue.empty();
   size_t at = 0;
-  while (at < s.loops.size() && s.loops[at].first != ref) ++at;
-  if (on && at == s.loops.size()) s.loops.push_back({ref, e->id});
+  while (at < s.loops.size() && s.loops[at].ref != ref) ++at;
+  if (on && at == s.loops.size()) s.loops.push_back({ref, ev});
+  else if (on) s.loops[at].ev = ev;
   else if (!on && at < s.loops.size()) s.loops.erase(s.loops.begin() + static_cast<std::ptrdiff_t>(at));
   else if (!on) return 0;  // (off while nothing ran: nothing to tell)
   s.events.push_back(std::move(ev));
@@ -737,27 +756,29 @@ std::vector<ShakeEvent>& Shakes(const Sim& sim) { return ES(sim).shakes; }
 }  // namespace
 
 void ShakeEvents(const Sim& sim, std::vector<ShakeEvent>* out) {
-  out->clear();
-  out->swap(Shakes(sim));
+  *out = simheap::HandOver(Shakes(sim));
 }
 
 void SoundEvents(const Sim& sim, std::vector<SoundEvent>* out) {
   SoundLog& s = Snd(sim);
-  // a loop ends with its entity
-  size_t keep = 0;
-  for (size_t i = 0; i < s.loops.size(); ++i) {
-    if (!sim.FindEntity(s.loops[i].first)) {
-      SoundEvent ev;
-      ev.kind = SoundEvent::Loop;
-      ev.entity = s.loops[i].second;
-      s.events.push_back(std::move(ev));
-    } else {
-      s.loops[keep++] = s.loops[i];
+  {
+    const simheap::InGame inGame(&sim);
+    // a loop ends with its entity
+    size_t keep = 0;
+    for (size_t i = 0; i < s.loops.size(); ++i) {
+      if (!sim.FindEntity(s.loops[i].ref)) {
+        SoundEvent ev;
+        ev.kind = SoundEvent::Loop;
+        ev.entity = s.loops[i].ev.entity;
+        s.events.push_back(std::move(ev));
+      } else {
+        if (keep != i) s.loops[keep] = std::move(s.loops[i]);
+        ++keep;
+      }
     }
+    s.loops.resize(keep);
   }
-  s.loops.resize(keep);
-  out->clear();
-  out->swap(s.events);
+  *out = simheap::HandOver(s.events);
 }
 
 // Replace the plain stubs of effect/manipulator classes by chaining stubs, and register the
@@ -972,6 +993,34 @@ void EffectObjectCounts(const Sim& sim, size_t* objects, size_t* effects, size_t
   *decals = tl.decals.size();
 }
 
+namespace {
+// (a function whose effect follows its entity)
+bool AttachedName(const std::string& name) {
+  if (name == "AttachBeamToEntity") return true;
+  for (const Factory& f : kFactories)
+    if (name == f.name) return f.attached;
+  return false;
+}
+// The told list without the effects ended since, and with a parameter's last value only.
+void DropEnded(EffectLog& fx) {
+  const std::unordered_set<uint32_t> ended(fx.ended.begin(), fx.ended.end());
+  std::set<std::tuple<uint32_t, std::string, std::string>> later;
+  std::vector<EffectLog::Told> left;
+  for (size_t i = fx.told.size(); i-- > 0;) {
+    EffectLog::Told& t = fx.told[i];
+    if (ended.count(t.ev.id)) continue;
+    if (t.ev.kind == EffectEvent::Call && t.ev.name.compare(0, 3, "Set") == 0 &&
+        !later.emplace(t.ev.id, t.ev.name, t.ev.text).second)
+      continue;
+    left.push_back(std::move(t));
+  }
+  std::reverse(left.begin(), left.end());
+  fx.told.swap(left);
+  fx.ended.clear();
+  fx.toldStood = fx.told.size();
+}
+}  // namespace
+
 void EffectEvents(const Sim& sim, std::vector<EffectEvent>* out) {
   EffectLog& fx = Fx(sim);
   // where the things made this beat are now
@@ -983,10 +1032,55 @@ void EffectEvents(const Sim& sim, std::vector<EffectEvent>* out) {
   }
   // (an effect that ends, with its entity or by its lifetime, is listed as Destroy when the sim deletes it:
   // EffectsEndOfBeat)
-  out->clear();
-  out->swap(fx.events);
+  if (!simheap::Contains(&sim)) {
+    out->clear();
+    out->swap(fx.events);
+  } else {
+    simheap::Outside([&] {
+      *out = fx.events;
+      return 0;
+    });
+    const simheap::InGame inGame(&sim);
+    for (size_t i = 0; i < fx.events.size(); ++i) {
+      EffectEvent& ev = fx.events[i];
+      if (ev.kind == EffectEvent::Destroy) fx.ended.push_back(ev.id);
+      else if (ev.name.compare(0, 19, "CreateLightParticle") != 0)  // (a flash: nothing ends it, its time does)
+        fx.told.push_back({std::move(ev), fx.where[i], fx.where2[i]});
+    }
+    fx.events.clear();
+    if (fx.told.size() > 2 * fx.toldStood + 4096) DropEnded(fx);
+  }
   fx.where.clear();
   fx.where2.clear();
+}
+
+void TellHostAgain(Sim& sim) {
+  if (!sim.effectsState) return;
+  EffectLog& fx = Fx(sim);
+  DropEnded(fx);
+  std::vector<EffectEvent> events;
+  std::vector<std::pair<uint32_t, int>> where, where2;
+  for (EffectLog::Told& t : fx.told) {
+    // (made at a place: it stays there; an attached one is where its entity is now)
+    const bool rides = AttachedName(t.ev.name);
+    events.push_back(std::move(t.ev));
+    where.push_back(rides ? t.where : std::pair<uint32_t, int>{0u, -1});
+    where2.push_back(rides ? t.where2 : std::pair<uint32_t, int>{0u, -1});
+  }
+  fx.told.clear();
+  fx.toldStood = 0;
+  // (then what the saving host had not taken yet)
+  std::move(fx.events.begin(), fx.events.end(), std::back_inserter(events));
+  where.insert(where.end(), fx.where.begin(), fx.where.end());
+  where2.insert(where2.end(), fx.where2.begin(), fx.where2.end());
+  fx.events.swap(events);
+  fx.where.swap(where);
+  fx.where2.swap(where2);
+  SoundLog& s = Snd(sim);
+  std::vector<SoundEvent> sounds;
+  for (const SoundLog::Running& r : s.loops) sounds.push_back(r.ev);
+  s.events.swap(sounds);  // (the sounds heard once of the beat that was saved were heard)
+  Shakes(sim).clear();
 }
 
 }  // namespace moho

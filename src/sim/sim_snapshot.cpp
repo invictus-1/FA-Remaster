@@ -12,6 +12,7 @@
 // a shared immutable list in the props' order: an Update makes anew only the cells where a prop came, went, moved or
 // was rescaled.
 #include "sim/sim_snapshot.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <array>
@@ -604,6 +605,7 @@ SyncSnapshots::SyncSnapshots() : b_(std::make_unique<Builder>()) {}
 SyncSnapshots::~SyncSnapshots() = default;
 
 void SyncSnapshots::Update(Sim& sim) {
+  const simheap::Scope outside(-1);  // (a host keeps these past the game; what the sim makes for itself goes to InGame)
   const auto t0 = std::chrono::steady_clock::now();
   Builder& b = *b_;
   costs_.heightBandsCopied = costs_.occBandsCopied = costs_.cellsCopied = 0;

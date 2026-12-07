@@ -323,6 +323,7 @@ const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp) {
   auto& cache = cacheSlot.For(*Sim::From(L));
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   // (a view's read of a blueprint the sim has not read yet: kept apart, ViewReadScope)
   static const SimCache<std::map<const BlueprintInfo*, UnitBpData>> viewCacheSlot;
   auto& viewCache = viewCacheSlot.For(*Sim::From(L));

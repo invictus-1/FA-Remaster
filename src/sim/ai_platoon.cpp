@@ -14,6 +14,7 @@
 // - The orders build an SSTICommandIssueData (ctor 0x552550) and call UNIT_IssueCommand 0x6f12c0 without clear,
 //   once per squad (squad classes 1..5, or the one named) or, with a formation override, once for all units.
 #include "sim/ai_platoon.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -176,6 +177,7 @@ const ThreatLevels& BlueprintThreat(Sim& sim, const BlueprintInfo* bp) {
   auto& cache = cacheSlot.For(sim);
   auto it = cache.find(bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   ThreatLevels t;
   lua_State* L = sim.L();
   const int top = lua_gettop(L);

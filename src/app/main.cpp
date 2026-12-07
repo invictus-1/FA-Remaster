@@ -50,6 +50,8 @@
 #include "sim/lockstep.h"
 #include "sim/moments.h"
 #include "sim/session.h"
+#include "app/host_model.h"
+#include "sim/saved_game.h"
 #include "sim/sim_view.h"
 #include "core/sim_heap.h"
 #include "sim/sim_snapshot.h"
@@ -655,8 +657,23 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     simheap::HookLua();
     inBlock.emplace(simheap::kSimThreadHeap);
   }
+  // =2: as a host plays a game (sim/saved_game.h), with a save and a load in the middle: MOHO64_SAVE_AT=<tick>:<file>
+  // saves there, ends the game, loads the file and plays on from it (the Sim lies where it lay). The key: <file>.key
+  const bool asHost = getenv("MOHO64_SIMHEAP") && !std::strcmp(getenv("MOHO64_SIMHEAP"), "2");
+  HostModel hostModel;
   std::unique_ptr<Sim> simOwned;
-  if (loadFrom) {
+  if (asHost && loadFrom) {  // (the same, from a file of such a run)
+    SaveError why;
+    LoadedGame game;
+    if (!LoadGame(loadFrom, std::string(loadFrom) + ".key", &vfs, &game, &why)) {
+      Logf(LogLevel::Error, "saved game: not loaded: %d %s", static_cast<int>(why.code), why.text.c_str());
+      return 1;
+    }
+    Logf(LogLevel::Info, "saved game: loaded at tick %u", game.sim->tick());
+    simOwned = std::move(game.sim);
+  } else if (asHost) {
+    simOwned = NewGameSim(&vfs, hookDirs, uids);
+  } else if (loadFrom) {
     simOwned.reset(static_cast<Sim*>(simheap::Root(0)));
     simOwned->AfterLoad(&vfs);
   } else {
@@ -709,6 +726,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   std::unique_ptr<CommandStream> streamOwned;
   if (loadFrom) {
     streamOwned.reset(static_cast<CommandStream*>(simheap::Root(1)));
+    if (asHost) {  // (the host's own)
+      const CommandStream* kept = streamOwned.release();
+      streamOwned = std::make_unique<CommandStream>(*kept);
+    }
     streamOwned->SetData(*data);
   } else {
     streamOwned = std::make_unique<CommandStream>(*data, header->streamOffset);
@@ -718,6 +739,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   int done = loadFrom ? static_cast<int>(sim.tick()) : 0, paused = 0;
   sim.collectSync = o.view;
   sim.collectEffects = o.view;
+  if (asHost) sim.collectCopiedPoses = sim.collectPropsSeen = o.view;
   sim.collectSounds = o.view;
   sim.collectProps = o.view;
   // MOHO64_DEBUG_PROPSSEEN (above): what the host side does with the sets after every beat
@@ -1328,6 +1350,48 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) {
       diverged = true;
       break;
+    }
+    if (saveAt && asHost && o.view && sim.tick() <= static_cast<uint32_t>(std::atoi(saveAt))) hostModel.Take(sim);
+    if (saveAt && asHost && std::strchr(saveAt, ':') && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt))) {
+      const std::string file = std::strchr(saveAt, ':') + 1, key = file + ".key";
+      const auto s0 = std::chrono::steady_clock::now();
+      auto secs = [&s0] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count(); };
+      SaveError why;
+      LoadedGame game;
+      {
+        const simheap::InGame inGame(&sim);
+        simheap::SetRoot(1, new CommandStream(stream));  // (for MOHO64_LOAD)
+      }
+      if (!SaveGame(sim, file, key, "text", "data", &why)) {
+        Logf(LogLevel::Error, "saved game: not saved: %s", why.text.c_str());
+        return 1;
+      }
+      const double savedS = secs();
+      simOwned.reset();
+      const double endedS = secs();
+      if (!LoadGame(file, key, &vfs, &game, &why) || game.sim.get() != &sim || game.text != "text" || game.data != "data") {
+        Logf(LogLevel::Error, "saved game: not loaded: %s", why.text.c_str());
+        return 1;
+      }
+      simOwned = std::move(game.sim);
+      size_t news = 0;
+      for (const std::string& s : game.sync) news += s.size();
+      Logf(LogLevel::Info, "saved game: tick %u: saved in %.2f s, ended in %.2f s, loaded in %.2f s; %zu bytes of news from OnPostLoad",
+           sim.tick(), savedS, endedS - savedS, secs() - endedS, news);
+      if (o.view) {
+        HostModel again;
+        again.Take(sim);
+        const std::string differs = again.Differs(hostModel);
+        Logf(LogLevel::Info, "saved game: the host knew %s", hostModel.Counts().c_str());
+        Logf(LogLevel::Info, "saved game: told again  %s: %s%s", again.Counts().c_str(), differs.empty() ? "THE SAME" : "DIFFERENT:", differs.c_str());
+        for (const auto& [id, e] : hostModel.effects) {
+          const auto it = again.effects.find(id);
+          if (it != again.effects.end() && it->second == e) continue;
+          Logf(LogLevel::Info, "saved game: the first effect that differs: %u %s (%zu calls, told again %zu)", id, e[0].c_str(), e.size(),
+               it == again.effects.end() ? size_t{0} : it->second.size());
+          break;
+        }
+      }
     }
     if (saveAt && inBlock && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt)) && std::strchr(saveAt, ':')) {
       const auto s0 = std::chrono::steady_clock::now();
