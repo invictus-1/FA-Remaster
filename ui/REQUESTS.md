@@ -3187,7 +3187,7 @@ C. `material_color_at {pixel_x, pixel_y}`: the texture's own colour under the mo
 D. `material_save`: full size, kept in `<work>/materials`; what the map then needs to carry it, so that a saved map shows it in the game too. `material_remove` for a copy no layer uses.
 E. Later, not in this one: a mix of two textures; the same for rocks and plants.
 
-### 72. Takumi: a map of our own, made, changed and saved as a real map (2026-12-07 16:05)
+### 72. Takumi: a map of our own, made, changed and saved as a real map (2026-12-07 15:57)
 
 **OPEN**, not blocking. Step 5 of Chris's approved order ("structures should be an option ... along with any other structure"; "Make sure takumi allows the adding of ai markers for maps").
 The engine has the files' side (src/sim/new_map.h: EmptyMap, ReadMap, WriteMap). Names and shapes are yours to change. Please say your hours, and which part first.
