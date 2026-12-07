@@ -62,24 +62,47 @@ function CreatePanel(parent)
     local chosen, lists = Chosen(), Lists()
 
     local panel = Bitmap(parent)
-    panel:SetSolidColor('b0101820')
-    LayoutHelpers.SetDimensions(panel, 330, 134)
+    panel:SetSolidColor('d8060c10')
+    LayoutHelpers.SetDimensions(panel, 336, 138)
     LayoutHelpers.AtRightTopIn(panel, parent, 16, 64)
     LayoutHelpers.DepthOverParent(panel, parent, 20)
     panel.combos = {}
+    -- (a frame as thin as the briefing's own bar has, and its colour)
+    local function Frame(control, colour)
+        for _, side in {'Top', 'Bottom', 'Left', 'Right'} do
+            local line = Bitmap(control)
+            line:SetSolidColor(colour)
+            line:DisableHitTest()
+            LayoutHelpers.FillParent(line, control)
+            if side == 'Top' then line.Bottom:Set(function() return control.Top() + 1 end)
+            elseif side == 'Bottom' then line.Top:Set(function() return control.Bottom() - 1 end)
+            elseif side == 'Left' then line.Right:Set(function() return control.Left() + 1 end)
+            else line.Left:Set(function() return control.Right() - 1 end) end
+        end
+    end
+    Frame(panel, 'aabadbdb')
 
     panel.switch = UIUtil.CreateCheckbox(panel, '/CHECKBOX/', 'Day, Night and Weather', true, 14)
     LayoutHelpers.AtLeftTopIn(panel.switch, panel, 10, 8)
     Tooltip.AddControlTooltipManual(panel.switch, 'Day, Night and Weather',
         'On: the sun, the night and the weather of FA Remastered. Off: the map\'s fixed light, as in the original game.', 0.5, 260)
 
-    for i, key in keys do
-        local list = lists[key]
+    for i, name in keys do
+        local key, list = name, lists[name]  -- (locals: this Lua's loop variable is one for all rounds)
         local label = UIUtil.CreateText(panel, list.label, 14, UIUtil.bodyFont)
-        LayoutHelpers.AtLeftTopIn(label, panel, 12, 14 + 30 * i)
+        LayoutHelpers.AtLeftTopIn(label, panel, 12, 12 + 30 * i)
+        local field = Bitmap(panel)
+        field:SetSolidColor('ff0c1a20')
+        field:DisableHitTest()
+        Frame(field, '66badbdb')
         local combo = Combo(panel, 14, 12, nil, nil, 'UI_Tab_Rollover_01', 'UI_Tab_Click_01')
         LayoutHelpers.SetWidth(combo, 180)
-        LayoutHelpers.AtLeftTopIn(combo, panel, 138, 11 + 30 * i)
+        LayoutHelpers.AtLeftTopIn(combo, panel, 142, 12 + 30 * i)
+        LayoutHelpers.DepthOverParent(combo, field, 5)
+        field.Left:Set(function() return combo.Left() - LayoutHelpers.ScaleNumber(4) end)
+        field.Right:Set(function() return combo.Right() + LayoutHelpers.ScaleNumber(2) end)
+        field.Top:Set(function() return combo.Top() - LayoutHelpers.ScaleNumber(3) end)
+        field.Bottom:Set(function() return combo.Bottom() + LayoutHelpers.ScaleNumber(3) end)
         combo:AddItems(list.texts, table.find(list.values, chosen[key]))
         combo.OnClick = function(self, index)
             Choose(key, list.values[index])

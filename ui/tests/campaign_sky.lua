@@ -4,6 +4,7 @@
 --            restarted: still the chosen ones
 --   off:     (the same profile after) the choices are remembered; the switch off, Launch: the map's own light
 --   on:      (the same profile after) the switch on again, for the next run
+--   old:     a mission's replay recorded without these options (/skyreplay <file>): it starts, with the map's own light
 -- The runner reads the picture's hour and weather in the log.
 local failed = 0
 local function check(what, got, want)
@@ -26,6 +27,10 @@ local function Says(o) return tostring(o.RemasterDayStart) .. " " .. tostring(o.
 if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     ForkThread(function()
         WaitSeconds(0.5)
+        if case == "old" then
+            check("the old replay starts", LaunchReplaySession(Arg("/skyreplay")) and true, true)
+            return
+        end
         local Sky = import("/moho64ui/lua/campaignsky.lua")
         local make, panel = Sky.CreatePanel, nil
         Sky.CreatePanel = function(parent) panel = make(parent) return panel end
@@ -68,6 +73,11 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     end)
 else
     ForkThread(function()
+        if case == "old" then
+            check("a replay without the options", Says(SessionGetScenarioInfo().Options), "nil nil nil")
+            WaitSeconds(4)
+            return Finish()
+        end
         failed = GetPreference(failedKey) or 0
         local again = GetPreference(restartKey)
         check("the game's options" .. (again and " after a restart" or ""), Says(SessionGetScenarioInfo().Options),

@@ -1222,6 +1222,11 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   prompt, X1CA_TUT) also reach their first objectives. Tests `tests/campaign.lua` (launch to the first objectives, then the
   operation's end as the simulation hands it: noted in the profile, the next briefing waiting) and
   `tests/briefing.lua` (the operation briefing's own Launch button).
+- Day, night and weather in the campaign (Chris, 2026-12-07; ours, a deviation from the original): a panel on the
+  briefing with a switch (off: the map's own light) and the skirmish lobby's lists, kept in the profile
+  (`ui/data/lua/campaignsky.lua`). The choices go into every campaign session's options
+  (`hook/lua/SinglePlayerLaunch.lua`), so a restart, a replay and a saved game keep them. On by default; the tutorial
+  gets them too. `tests/campaign_sky.lua`.
   Built with the renderer
   (request 27): the playable part drawn (outside it black in the original's look, dimmed in the modern
   one; the minimap shows the part), the cinematics' switches UI_NisRenderIcons, ren_SelectBoxes,
