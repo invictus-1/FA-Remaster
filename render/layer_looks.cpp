@@ -30,8 +30,8 @@ std::string Name(const std::string& s) { return s.find_first_not_of("abcdefghijk
 
 }  // namespace
 
-std::string WriteLayerLooks(const LayerLooks& looks) {
-  std::string out = "{\n  \"version\": 1";
+std::string WriteLayerLooks(const LayerLooks& looks, const std::string& more) {
+  std::string out = "{\n  \"version\": 1" + more;
   if (!looks.blend.empty()) out += ",\n  \"blend\": \"" + Name(looks.blend) + "\"";
   out += ",\n  \"layers\": {";
   bool first = true;

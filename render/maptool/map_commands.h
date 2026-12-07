@@ -6,14 +6,17 @@
 #pragma once
 #include <deque>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "../camera.h"
 #include "../json.h"
 #include "../layer_looks.h"
+#include "../planet_light.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
+#include "map_sculpt.h"
 
 namespace maptool {
 
@@ -65,13 +68,18 @@ class MapCommands {
   std::string Info() const;
   std::string Looks() const;
   std::string Layers() const;
-  std::string OverlayFile() const;  // the open map's materials.json, in the tool's "overlays"
-  bool ReadOverlay(std::string* why);
+  std::string OverlayFile(const char* name = "materials.json") const;  // of the open map, in the tool's "overlays"
+  // The changes saved for ground_'s map; its sculpture is made anew (`keep`: what is protected).
+  bool ReadOverlay(const std::string& keep, std::string* why);
   // The ground as ground_ says: at once, or (`*again`) by opening the map again, where another material, the
   // game's own ground or other decals are asked for. False: that failed.
   bool ShowGround(bool* again);
   render::LayerLooks Shown() const { return ground_.shown == "ours" ? ground_.layers : render::LayerLooks(); }
   bool OpenMap(const std::string& path);
+  // The heights as ground_ says, and the protected ground's colour: on the map shown now (`fresh`: just opened, with the file's).
+  void ShowHeights(bool fresh);
+  bool ShowPatch(const Sculpture::Patch& patch);
+  std::string Protection() const;
   // The ground under a pixel of a picture: where the line of sight meets it.
   bool Under(const Shot& shot, float px, float py, render::Vec3* at) const;
   void ApplyLooks();
@@ -90,8 +98,20 @@ class MapCommands {
     render::LayerLooks layers;      // the map's layers as the tool has them
     std::string shown = "ours";     // ours: the map with the changes; map: without them; game: the game's own ground
     std::string decals;             // which of the map's own decals (World::Options::mapDecals; empty: as listed for the map)
+    render::PlanetLight planet;     // under our day's light
     bool unsaved = false;
+    std::shared_ptr<Sculpture> sculpture;  // its heights' changes
   };
+  // What undo takes back: a stroke, the layers' values, or the planet's.
+  struct Change {
+    std::string command;
+    render::LayerLooks before, after;
+    Sculpture::Patch patch;
+    render::PlanetLight planetBefore, planetAfter;
+  };
+  void Remember(Change change);
+  std::deque<Change> undo_, redo_;
+  bool heightsOurs_ = false, showProtected_ = false;  // the map shown has our heights; the protected ground is red
   Ground ground_, before_;          // as it is or is being opened; as it was, for when that fails
   int settle_ = 0;                  // frames still to draw before a map just opened counts as shown (its light settles)
   bool again_ = false;              // the map being opened is the one shown: the view and the units stay

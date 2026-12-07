@@ -33,6 +33,13 @@ Changing the ground: `layer_set` (tint, brightness, contrast, saturation, repeat
 keeps it in `<work>/overlays/<map>/materials.json`, and `overlay_show` switches between ours, the map without the changes and the game's own
 ground.
 
+Shaping the ground: `sculpt` is one stroke of a brush along a path (raise, lower, smooth, flatten, noise, ridges, restore), given in world
+units or as pixels of the last picture. `undo` and `redo` go through strokes and layer changes alike. `protect_set` says which ground no brush
+touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
+
+The light: `light_set` shows an hour and a weather of our day, `planet_set` fits that day to the map's planet (the sun's, sky's, night's and
+clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` too.
+
 It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
 
     py -I map_mcp.py moho64map.exe --work <folder> --call view_shot "{\"pitch\": 40}"

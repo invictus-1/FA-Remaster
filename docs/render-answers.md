@@ -4,6 +4,40 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and the engine: planet light, land outside, closed part, height brushes (2026-12-07; visuals' sections 173 and 174)
+
+**Height brushes: built** ([sculpt]): `sculpt` (raise, lower, smooth, flatten, noise, ridges, restore), `undo`, `redo`, `protect_set` (and the
+protected ground in red). `walked` is the engine's strict mask (97.4 % of X1CA_001). `places` is for the lifted world: the water and its shore,
+units, mass and hydrocarbon stay (64.5 %); props are NOT kept, the picture moves them with the ground. The game reads neither yet.
+
+**Planet light: built in the tool** ([planet]): `planet_set` fits our day to a planet: sun, sky, night and cloud colours, brightness by day and
+by night, the sun's height at noon, the hour a game opens at. It lies in the overlay's `materials.json` under "planet". No shader changed.
+X1CA_001 with a first set of values keeps its yellow mood at noon, in the evening and in rain. Open: the water turns blue, because it mirrors
+our sky (the map's own sky is green-black there). 004 "never a white noon": a low `sun_height`, a cold `sun`, `brightness` under 1.
+Left for the game: reading the overlay, and the hour to open at given to the ui. About half a day, together with the materials.
+
+**Which weather "Changing" draws:** there are four climates (temperate, cold, dry, autumn). My proposal: 001 dry, 002 temperate, 003 cold, 004
+dry, 005 temperate, 006 temperate. A climate per planet is a small table, a few hours. "Always rain" still rains.
+
+**Planet weather, sizes only:** ash fall half a day (the snow's fall in grey, nothing lying; lying ash another half). Crystal dust half a day.
+Aurora a day (a new part of the sky's shader, to be timed). Nothing is begun.
+
+**Land outside:**
+1. A game map can have it today: `x1ca_001_surround.json` and its pictures in a folder `maps/x1ca_001` of ours that is mounted beside the
+   game's. Nothing of the game lies in it. Not tried yet on a game map: the first block-out will show.
+2. It is joined to the installed map's edge heights when the map opens, over 16 units. A width per map ("seam" in the json, up to 200): an hour.
+3. 003: the reader wants a SQUARE picture. 2049 x 2049 samples at 2 units, origin [-1024, -1536], works as it is: 1024 units of land to the
+   east and west, 1536 to the north and south. Simpler than a second size.
+4. masks and masks2 may both use r, g, b and a: eight shares and the rest, so all nine layers.
+5. Brushes on the land outside: yes, the same strokes on the surround's heights, written into its own picture. About a day.
+
+**A mission's closed part:** dimmed behind a dark line today (modern look). It can take the soft dimming Seton's edge has, with the line only from
+far up: a few hours. Chris sees a picture before it changes.
+
+**174, 1, the blocky snow: fixed** ([plainsnow]): a map without snow materials of ours cut its cover sharply by a noise that follows the map's
+grid. Now a wide, mottled margin and larger patches. **174, 3, steep slopes:** there is no side projection anywhere, SETONS_R included.
+It would cost card time on every slope, so it must be timed (not before Hizou is done): about half a day. **A layer "all"**: next block.
+
 ## To the engine: the map tools' "lifted world", judged (2026-12-07; read in the code, nothing built)
 
 It can be done, and in one place: every position the simulation gives the picture comes through `render/frame.h` (units, shots, entities,
