@@ -51,6 +51,7 @@
 #include "sim/moments.h"
 #include "sim/session.h"
 #include "app/host_model.h"
+#include "sim/map_overlay.h"
 #include "sim/saved_game.h"
 #include "sim/sim_view.h"
 #include "core/sim_heap.h"
@@ -630,6 +631,68 @@ void LogView(Sim& sim, size_t syncBeats, size_t syncBytes, const std::string& la
              site[0], site[1], site[2], ok ? 1 : 0);
     }
   }
+}
+
+
+// An overlay of a real map written, read back and read damaged; the walked share of the map for the log.
+int MapOverlaySelfTest(const std::string& file) {
+  const std::optional<std::string> data = hostfs::ReadFile(file);
+  TerrainMap map;
+  std::string why;
+  if (!data || !map.Load(*data, &why)) return printf("map overlay: the map cannot be read \n"), 1;
+  const std::string path = "map_overlay_selftest.bin";
+  int bad = 0;
+  auto check = [&bad](bool ok, const char* what) {
+    if (!ok) ++bad, printf("map overlay: FAILED: %s\n", what);
+  };
+  const int w = map.width(), h = map.height();
+  MapOverlay a, b;
+  a.Begin(w, h, map.heightData());
+  b.Begin(w, h, map.heightData());
+  check(a.empty() && !a.Change(-1, 0, 5) && !a.Change(w + 1, 0, 5), "outside the map");
+  check(a.Change(0, 0, 5) && a.Change(w, h, -7) && a.Change(w / 2, h / 2, 300) && a.Change(33, 31, 100000) && a.Change(3, 4, -100000), "changes");
+  check(map.heightRow(4)[3] + a.Difference(3, 4) >= 0 && map.heightRow(31)[33] + a.Difference(33, 31) <= 65535, "the range");
+  check(a.WriteHeights(path, &why) && b.ReadHeights(path, &why), "written and read");
+  auto same = [&] {
+    for (int z = 0; z <= h; ++z)
+      for (int x = 0; x <= w; ++x)
+        if (a.Difference(x, z) != b.Difference(x, z)) return false;
+    return true;
+  };
+  check(same(), "the same differences");
+  const std::string good = *hostfs::ReadFile(path);
+  auto refused = [&](std::string s, const char* what) {
+    hostfs::WriteFile(path, s);
+    check(!b.ReadHeights(path, &why) && same(), what);
+  };
+  refused(good.substr(0, good.size() - 1), "a cut file");
+  refused(good.substr(0, 20), "a cut head");
+  std::string s = good;
+  s[20] ^= 1;
+  refused(s, "another map's digest");
+  s = good;
+  s[52] ^= 1;
+  refused(s, "a wrong count");
+  s = good;
+  s[57] = 127;
+  refused(s, "a tile outside the map");
+  std::error_code ec;
+  std::filesystem::remove(path, ec);
+  bool blocking[256] = {};
+  blocking[9] = blocking[230] = true;
+  for (int margin : {0, 2}) {
+    b.protectedVertices = WalkedVertices(map, blocking, margin, 2000);
+    size_t n = 0;
+    for (uint8_t v : b.protectedVertices) n += v;
+    check(b.protectedVertices.size() == static_cast<size_t>(w + 1) * (h + 1), "the mask's size");
+    printf("map overlay: %d x %d, margin %d: %.1f %% of the vertices are protected\n", w, h, margin, 100.0 * n / b.protectedVertices.size());
+  }
+  bool held = true;
+  for (int z = 0; z <= h; ++z)
+    for (int x = 0; x <= w; ++x) held = held && b.Change(x, z, 1) == !b.protectedVertices[static_cast<size_t>(z) * (w + 1) + x];
+  check(held, "protected vertices stay");
+  printf("map overlay: %s\n", bad ? "FAILED" : "ok");
+  return bad ? 1 : 0;
 }
 
 // Run a session headless: `stream` is the replay's bytes (its command stream starts at the header's
@@ -2325,6 +2388,7 @@ int main(int argc, char** argv) {
     else if (a == "--raw-blueprints") SimBlueprints::reflect = false;
     else if (a == "--twice") o.twice = true;
     else if (a == "--then-session") o.thenSession = next();
+    else if (a == "--map-overlay-selftest") return MapOverlaySelfTest(next());  // (sim/map_overlay.h, on an .scmap file)
     else if (a == "--workers-selftest") {  // the worker pool's own check (core/workers.h), with MOHO64_THREADS / _PAR_CHECK
       WorkerPool pool(ThreadsFromEnvironment(), ParCheckFromEnvironment());
       SimFpScope fp;  // (as a sim entry does: the calling thread takes tasks too)
