@@ -1,5 +1,10 @@
 # FA Remastered
 
+> [!WARNING]
+> ## This GitHub page is the only official source
+> **I work solo. There is no official installer or website yet.** If you find FA Remastered anywhere
+> else, it isn't from me, so be careful what you install.
+
 *An open-source 64-bit engine for Supreme Commander: Forged Alliance. Bring your own game files.*
 
 FA Remastered is a new engine for **Supreme Commander: Forged Alliance** that runs the game's own
