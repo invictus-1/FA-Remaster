@@ -1506,8 +1506,9 @@ change to the mods themselves, nothing of the mods or the fixes in the public re
 player's own folder at run time).
 
 ### 64. The campaign played through: five things on the simulation's side (2026-12-06, for the campaign step; 1 and 2 block it)
-**OPEN** (2026-12-06 23:20; the engine answered the same evening: 1 to 4 are written in their build and go in with gate 229,
-5, the empty transport, is not traced yet. Not walked again by me; that comes after the gate.)
+**DONE 2026-12-07, but for 5** (1 to 4 are in main a26f8de0, batch 229. Walked again that morning with the engine's fixes in
+place of mine: 18 of 18 short walks won, 6 of 6 lost ones end as a defeat, no freeze after the load. 5, the empty
+transport: the original makes no task for it either; why it is empty is not traced.)
 
 Every stock operation was walked from its start to its end, headless, in moho64ui 54f38285 on `init_lab3840.lua` (3840 =
 3839 but for version.lua and the changelog). A lab-only hook beside a copy of `data/fixes` completes the objectives: the
