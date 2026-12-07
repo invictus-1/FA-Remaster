@@ -14,6 +14,7 @@ Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxco
 | `--work` | the tool's folder: pictures (`shots`), compiled shaders, `session.json` |
 | `--fa`, `--init` | the game's folder, or an init file that names what is mounted |
 | `--maps`, `--remasters` | more folders with maps; with remastered ground and models (each may be given several times) |
+| `--terrain-overlay` | ground materials on trial: a folder with a remap.json, taken before the remasters' own |
 | `--map`, `--size`, `--behind` | a map to open; the window's size (1600x900); a window that does not come to the front |
 | `--commands`, `--version` | print the list of commands; the build |
 
@@ -27,6 +28,10 @@ turn, Home for the whole map.
 `map_mcp.py` is an MCP server over stdin and stdout (Python's own library only). Its entry in a client's list of servers:
 
     {"mcpServers": {"map-tool": {"command": "py", "args": ["-I", "<...>/map_mcp.py", "<...>/moho64map.exe", "--work", "<folder>"]}}}
+
+Changing the ground: `layer_set` (tint, brightness, contrast, saturation, repeat, relief, roughness, another of our materials), `overlay_save`
+keeps it in `<work>/overlays/<map>/materials.json`, and `overlay_show` switches between ours, the map without the changes and the game's own
+ground.
 
 It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
 

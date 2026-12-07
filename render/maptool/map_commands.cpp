@@ -6,6 +6,9 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 
 #include "../world.h"
 #include "picture_file.h"
@@ -20,7 +23,7 @@ constexpr float kDegree = 3.14159265f / 180.0f;
 
 struct Value {
   const char* name;
-  const char* type;  // number, text, yesno, views (a list of cameras)
+  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers)
   bool needed;
   double low, high;  // a number's
   const char* what;
@@ -57,6 +60,7 @@ const std::vector<Command>& Commands() {
       {"view_shot",
        "Makes one or several pictures of the map. Without views: what the window looks at. The window stays where it is.",
        {{"views", "views", false, 0, 0, "up to 12 cameras, each with x, z, distance, pitch, heading; what is not given is the window's"},
+        {"whole", "yesno", false, 0, 0, "one picture of the whole map from above in the map's own shape, north up; width is then its longer side"},
         {"width", "number", false, 64, 7680, "pixels (1280)"},
         {"height", "number", false, 64, 4320, "pixels (720)"},
         {"name", "text", false, 0, 0, "the files' name: letters, digits, - and _ (shot)"},
@@ -74,9 +78,36 @@ const std::vector<Command>& Commands() {
         {"ray_tracing", "yesno", false, 0, 0, "bounced light by ray tracing, where the card can"},
         {"weather_effects", "yesno", false, 0, 0, "rain, waves, surf"},
         {"ground_detail", "yesno", false, 0, 0, "grass, plants and fine ground detail"}}},
+      {"layer_get", "The ground layers' values as the tool has them, with the repeat each is drawn at.", {}},
+      {"layer_set",
+       "Changes a ground layer, shown at once (another material: after some seconds). What is not given stays. overlay_save keeps it.",
+       {{"layer", "number", true, 0, 9, "0 the ground under all others, 1 to 8 painted by masks, 9 the wide tint over all (map_info lists them)"},
+        {"material", "text", false, 0, 0, "one of material_list in the layer's place; own: the map's own again"},
+        {"tint", "colour", false, 0, 4, "red, green and blue times these, such as [1.1, 1, 0.8] (1, 1, 1)"},
+        {"brightness", "number", false, 0, 4, "the colour times this (1)"},
+        {"contrast", "number", false, 0, 4, "0 one flat colour, 2 twice the difference to its mean (1)"},
+        {"saturation", "number", false, 0, 4, "0 grey, 2 twice as colourful (1)"},
+        {"repeat", "number", false, 0, 4096, "world units one repeat of its texture is wide; 0: as the map has it"},
+        {"relief", "number", false, 0, 4, "how strongly its bumps stand out, 0 flat (1)"},
+        {"roughness", "number", false, -1, 1, "added to its own: -0.3 shinier, 0.3 duller (0)"}}},
+      {"layer_reset", "A layer, or all of them, as the map has it.", {{"layer", "number", false, 0, 9, "without it: all, and the blend"}}},
+      {"layer_blend", "How layers with a material of ours meet.", {{"blend", "text", true, 0, 0, "soft (they fade), height (stones stand out of sand) or own (as listed for the map)"}}},
+      {"material_list", "Our ground materials, for layer_set.", {{"search", "text", false, 0, 0, "only names that contain this"}}},
+      {"overlay_save", "Keeps the changes to this map in the tool's own folder (the game's files are never written). Read again when the map is opened.", {}},
+      {"overlay_load", "The changes last saved for this map; what was not saved is lost.", {}},
+      {"overlay_show",
+       "Which ground is shown, to compare: take the same view_shot after each.",
+       {{"show", "text", true, 0, 0, "ours (with the changes), map (without them) or game (the game's own ground textures)"}}},
+      {"decals_set",
+       "Which of the map's own decals are drawn: painted roads and stains, cracks and ruts. Takes some seconds.",
+       {{"show", "text", true, 0, 0, "all, relief (bumps only), painted (colour only), off, or own (as listed for the map; relief where nothing is)"}}},
       {"ground_at",
-       "The ground at a place of the map: its height, the water's depth over it, its slope.",
-       {{"x", "number", true, 0, 8192, "west to east, world units"}, {"z", "number", true, 0, 8192, "north to south, world units"}}},
+       "The ground at a place of the map, or under a pixel of the last view_shot: where it is, its height, the water's depth over it, its slope.",
+       {{"x", "number", false, 0, 8192, "west to east, world units"},
+        {"z", "number", false, 0, 8192, "north to south, world units"},
+        {"pixel_x", "number", false, 0, 7680, "instead of x and z: the pixel from the picture's left edge"},
+        {"pixel_y", "number", false, 0, 4320, "the pixel from its top edge"},
+        {"picture", "number", false, 1, 12, "which of the last view_shot's pictures (1)"}}},
       {"unit_place",
        "Stands a unit on the map, to see its size beside the ground. Only a figure: it is not saved.",
        {{"unit", "text", true, 0, 0, "its blueprint id, such as uel0201 (a tank), uel0001 (a commander), ueb0101 (a factory)"},
@@ -149,6 +180,13 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
         *why = m.first + " must be true or false";
         return false;
       }
+    } else if (type == "colour") {
+      bool right = m.second.kind == JsonValue::Array && m.second.items.size() == 3;
+      for (const JsonValue& n : m.second.items) right = right && n.kind == JsonValue::Number && n.number >= known->low && n.number <= known->high;
+      if (!right) {
+        *why = m.first + " must be three numbers from " + Number(known->low) + " to " + Number(known->high) + ": [red, green, blue]";
+        return false;
+      }
     } else {  // views
       if (m.second.kind != JsonValue::Array || m.second.items.empty() || m.second.items.size() > 12) {
         *why = m.first + " must be a list of 1 to 12 cameras";
@@ -204,7 +242,7 @@ std::string CommandList() {
     std::string out = "[";
     for (const Value& v : list) {
       out += std::string(out.size() > 1 ? "," : "") + "{\"name\":" + Quoted(v.name) + ",\"type\":" + Quoted(v.type) + ",\"needed\":" + YesNo(v.needed);
-      if (std::string(v.type) == "number") out += ",\"low\":" + Number(v.low) + ",\"high\":" + Number(v.high);
+      if (std::string(v.type) == "number" || std::string(v.type) == "colour") out += ",\"low\":" + Number(v.low) + ",\"high\":" + Number(v.high);
       out += ",\"what\":" + Quoted(v.what) + "}";
     }
     return out + "]";
@@ -304,7 +342,7 @@ void MapCommands::ApplyLooks() {
 
 std::string MapCommands::Info() const {
   const render::MapData& m = picture_->world()->map;
-  std::string out = "{\"map\":" + Quoted(map_) + ",\"width\":" + Number(m.width) + ",\"height\":" + Number(m.height) + ",\"ground_shader\":" + Quoted(m.shader);
+  std::string out = "{\"map\":" + Quoted(ground_.map) + ",\"width\":" + Number(m.width) + ",\"height\":" + Number(m.height) + ",\"ground_shader\":" + Quoted(m.shader);
   if (!m.heights.empty()) {
     const auto ends = std::minmax_element(m.heights.begin(), m.heights.end());
     out += ",\"lowest\":" + Number(*ends.first * m.heightScale) + ",\"highest\":" + Number(*ends.second * m.heightScale);
@@ -326,6 +364,77 @@ std::string MapCommands::Info() const {
   return out + "],\"decals\":" + Number(static_cast<double>(m.decals.size())) + ",\"props\":" + Number(static_cast<double>(m.props.size())) + "}";
 }
 
+std::string MapCommands::OverlayFile() const { return work_ + "/overlays/" + ground_.map + "/materials.json"; }
+
+bool MapCommands::ReadOverlay(std::string* why) {
+  ground_.layers = render::LayerLooks();
+  ground_.unsaved = false;
+  std::ifstream in(OverlayFile(), std::ios::binary);
+  if (!in) return true;  // (none saved)
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  JsonValue json;
+  if (!render::ReadJson(text, &json, why)) return false;
+  ground_.layers = render::ReadLayerLooks(json);
+  return true;
+}
+
+bool MapCommands::OpenMap(const std::string& path) {
+  picture_->SetLoadBudget(12);  // (nothing is played beside it: the map's share of each frame may be large)
+  return picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals](render::World& w) {
+    w.terrain.looks = looks;
+    w.terrain.stockGround = stock;
+    w.mapDecalsWanted = decals;
+  });
+}
+
+bool MapCommands::ShowGround(bool* again) {
+  render::World& world = *picture_->world();
+  const render::LayerLooks looks = Shown();
+  *again = world.terrain.stockGround != (ground_.shown == "game") || world.mapDecalsWanted != ground_.decals;
+  for (size_t i = 0; i < looks.layers.size(); ++i) *again = *again || looks.layers[i].material != world.terrain.looks.layers[i].material;
+  if (*again) return again_ = OpenMap(ground_.path);
+  world.terrain.looks = looks;
+  return true;
+}
+
+bool MapCommands::Under(const Shot& shot, float px, float py, render::Vec3* at) const {
+  float w = 0, h = 0;
+  picture_->MapSize(&w, &h);
+  const render::Ray ray = shot.camera.PixelRay(px, py, static_cast<float>(shotWidth_), static_cast<float>(shotHeight_));
+  // (over: the ray's height over the ground; off the map the edge's)
+  auto point = [&](float s) { return ray.origin + ray.direction * s; };
+  auto over = [&](float s) {
+    const render::Vec3 p = point(s);
+    return p.y - picture_->TerrainHeight(std::clamp(p.x, 0.0f, w), std::clamp(p.z, 0.0f, h));
+  };
+  float before = 0;
+  for (float s = 0; s < 20000; s += std::max(0.25f, 0.002f * s)) {
+    if (over(s) > 0) {
+      before = s;
+      continue;
+    }
+    float behind = s;
+    for (int i = 0; i < 24; ++i) (over((before + behind) / 2) > 0 ? before : behind) = (before + behind) / 2;
+    *at = point(behind);
+    return at->x >= 0 && at->z >= 0 && at->x <= w && at->z <= h;
+  }
+  return false;
+}
+
+std::string MapCommands::Layers() const {
+  std::string out;
+  for (size_t i = 0; i < ground_.layers.layers.size(); ++i) {
+    const render::LayerLook& l = ground_.layers.layers[i];
+    const render::LayerLook plain;
+    if (picture_->world()->map.albedo[i].texture.empty()) continue;
+    out += std::string(out.empty() ? "" : ",") + "{\"layer\":" + std::to_string(i) + ",\"changed\":" + YesNo(!(l == plain)) + ",\"material\":" + Quoted(l.material.empty() ? "own" : l.material) +
+           ",\"tint\":" + Triple({l.tint[0], l.tint[1], l.tint[2]}) + ",\"brightness\":" + Number(l.brightness) + ",\"contrast\":" + Number(l.contrast) +
+           ",\"saturation\":" + Number(l.saturation) + ",\"repeat\":" + Number(l.repeat) + ",\"repeat_drawn\":" + Number(picture_->world()->terrain.LayerRepeat(static_cast<int>(i))) +
+           ",\"relief\":" + Number(l.relief) + ",\"roughness\":" + Number(l.roughness) + "}";
+  }
+  return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.unsaved) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
+}
+
 bool MapCommands::Begin(double tick) {
   const JsonValue& v = queue_.front().values;
   const std::string& name = queue_.front().name;
@@ -345,7 +454,7 @@ bool MapCommands::Begin(double tick) {
     return done("{\"closing\":true}");
   }
   if (name == "status")
-    return done("{\"map\":" + (HaveMap() ? Quoted(map_) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
+    return done("{\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
                 Number(HaveMap() ? static_cast<double>(picture_->world()->figures.size()) : 0) + ",\"card_ms\":" + Number(picture_->LastStats().gpuMs) + ",\"shots_folder\":" + Quoted(work_ + "/shots") + "}");
   if (name == "map_list") {
     const std::string search = Lower(v["search"].StringOr(""));
@@ -361,9 +470,17 @@ bool MapCommands::Begin(double tick) {
     const std::string wanted = Lower(v["map"].text);
     const auto found = std::find_if(maps_.begin(), maps_.end(), [&](const std::string& path) { return Lower(NameOf(path)) == wanted; });
     if (found == maps_.end()) return failed("there is no map \"" + v["map"].text + "\"; map_list gives the names");
-    picture_->SetLoadBudget(12);  // (nothing is played beside it: the map's share of each frame may be large)
-    if (!picture_->BeginMap(*found)) return failed("the map could not be begun");
-    opening_ = *found;
+    before_ = ground_;
+    ground_.map = NameOf(*found);
+    ground_.path = *found;
+    ground_.shown = "ours";
+    again_ = false;
+    const bool read = ReadOverlay(&why);
+    if (!read || !OpenMap(*found)) {
+      const std::string file = OverlayFile();
+      ground_ = before_;
+      return failed(read ? "the map could not be begun" : file + " cannot be read: " + why);
+    }
     return false;
   }
 
@@ -391,11 +508,26 @@ bool MapCommands::Begin(double tick) {
     shot_ = 0;
     shotWidth_ = static_cast<int>(v["width"].NumberOr(1280));
     shotHeight_ = static_cast<int>(v["height"].NumberOr(720));
+    shotMap_ = ground_.map;
     std::vector<JsonValue> views = v["views"].items;
+    const bool whole = Yes(v["whole"], false);
+    if (whole && !views.empty()) return failed("either whole or views");
     if (views.empty()) views.emplace_back();
     for (size_t i = 0; i < views.size(); ++i) {
       Shot s{camera, ""};
       if (!CameraFrom(views[i], &s.camera, &why)) return failed("view " + std::to_string(i + 1) + ": " + why);
+      if (whole) {
+        float w = 0, h = 0;
+        picture_->MapSize(&w, &h);
+        const float side = static_cast<float>(std::min(shotWidth_, 4320));
+        shotWidth_ = static_cast<int>(std::lround(side * std::min(1.0f, w / h)));
+        shotHeight_ = static_cast<int>(std::lround(side * std::min(1.0f, h / w)));
+        s.camera = render::Camera();
+        s.camera.target = {w * 0.5f, picture_->GroundHeight(w * 0.5f, h * 0.5f), h * 0.5f};
+        s.camera.pitch = 90 * kDegree;
+        s.camera.distance = 0.5f * h / std::tan(0.5f * s.camera.fovY);
+        s.camera.lodScale = 0.1f;  // (decals and props drawn as from near by)
+      }
       const std::string base = work_ + "/shots/" + label + "_" + when + (views.size() > 1 ? "_" + std::to_string(i + 1) : "");
       s.file = base + kind;
       for (int n = 2; FileThere(s.file); ++n) s.file = base + "_again" + std::to_string(n) + kind;  // (two in one second)
@@ -432,6 +564,86 @@ bool MapCommands::Begin(double tick) {
     ApplyLooks();
     return done("{" + Looks() + "}");
   }
+  if (name == "layer_get") return done(Layers());
+  if (name == "material_list") {
+    if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
+    const std::string search = Lower(v["search"].StringOr(""));
+    std::string out;
+    for (const std::string& m : materials_)
+      if (m.find(search) != std::string::npos) out += (out.empty() ? "" : ",") + Quoted(m);
+    return done("{\"materials\":[" + out + "]}");
+  }
+  if (name == "overlay_save") {
+    std::error_code error;
+    std::filesystem::create_directories(std::filesystem::path(OverlayFile()).parent_path(), error);
+    const std::string file = OverlayFile(), fresh = file + ".new";
+    {
+      std::ofstream out(fresh, std::ios::binary);
+      out << render::WriteLayerLooks(ground_.layers);
+      out.close();
+      if (!out) return failed("the overlay could not be written");
+    }
+    std::filesystem::rename(fresh, file, error);
+    if (error) return failed("the overlay could not be written: " + error.message());
+    ground_.unsaved = false;
+    return done("{\"file\":" + Quoted(file) + "}");
+  }
+  if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set") {
+    render::LayerLooks looks = ground_.layers;
+    before_ = ground_;
+    const std::string show = Lower(v["show"].StringOr(""));
+    if (name == "overlay_show" && show != "ours" && show != "map" && show != "game") return failed("show is ours, map or game");
+    if (name == "decals_set") {
+      static const std::vector<std::pair<std::string, std::string>> kinds = {{"all", "all"}, {"relief", "normals"}, {"painted", "albedo"}, {"off", "off"}, {"own", ""}};
+      const auto kind = std::find_if(kinds.begin(), kinds.end(), [&](const auto& k) { return k.first == show; });
+      if (kind == kinds.end()) return failed("show is all, relief, painted, off or own");
+      ground_.decals = kind->second;
+    }
+    if (name == "layer_set") {
+      const double number = v["layer"].number;
+      if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return failed("the map has no layer " + Number(number));
+      render::LayerLook& l = looks.layers[static_cast<size_t>(number)];
+      if (v["material"].kind == JsonValue::String) {
+        const std::string wanted = Lower(v["material"].text);
+        if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
+        if (wanted != "own" && std::find(materials_.begin(), materials_.end(), wanted) == materials_.end()) return failed("there is no material \"" + v["material"].text + "\"; material_list gives the names");
+        l.material = wanted == "own" ? "" : wanted;
+      }
+      for (size_t k = 0; k < v["tint"].items.size(); ++k) l.tint[k] = static_cast<float>(v["tint"].items[k].number);
+      auto take = [&v](const char* what, float* value) { *value = static_cast<float>(v[what].NumberOr(*value)); };
+      take("brightness", &l.brightness);
+      take("contrast", &l.contrast);
+      take("saturation", &l.saturation);
+      take("repeat", &l.repeat);
+      take("relief", &l.relief);
+      take("roughness", &l.roughness);
+    } else if (name == "layer_reset") {
+      const double number = v["layer"].NumberOr(0);
+      if (number != std::floor(number)) return failed("layer must be a whole number");
+      if (v["layer"].kind == JsonValue::Number) looks.layers[static_cast<size_t>(number)] = render::LayerLook();
+      else looks = render::LayerLooks();
+    } else if (name == "layer_blend") {
+      const std::string wanted = Lower(v["blend"].text);
+      if (wanted != "soft" && wanted != "height" && wanted != "own") return failed("blend is soft, height or own");
+      looks.blend = wanted == "own" ? "" : wanted;
+    }
+    if (name == "overlay_load") {
+      if (!ReadOverlay(&why)) {
+        ground_ = before_;
+        return failed(OverlayFile() + " cannot be read: " + why);
+      }
+    } else if (name != "overlay_show" && name != "decals_set") {
+      ground_.unsaved = ground_.unsaved || !(looks == ground_.layers);
+      ground_.layers = looks;
+    }
+    if (name != "decals_set") ground_.shown = name == "overlay_show" ? show : "ours";
+    bool again = false;
+    if (!ShowGround(&again)) {
+      ground_ = before_;
+      return failed("the map could not be opened again");
+    }
+    return again ? false : done(Layers());
+  }
   if (name == "unit_clear") {
     picture_->world()->figures.clear();
     return done("{\"units_placed\":0}");
@@ -440,7 +652,18 @@ bool MapCommands::Begin(double tick) {
   // at a place of the map: ground_at, unit_place
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  const float x = static_cast<float>(v["x"].number), z = static_cast<float>(v["z"].number);
+  float x = static_cast<float>(v["x"].number), z = static_cast<float>(v["z"].number);
+  if (v["pixel_x"].kind == JsonValue::Number && v["pixel_y"].kind == JsonValue::Number) {
+    const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+    if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
+    render::Vec3 at;
+    const float px = static_cast<float>(v["pixel_x"].number), py = static_cast<float>(v["pixel_y"].number);
+    if (px > static_cast<float>(shotWidth_) || py > static_cast<float>(shotHeight_)) return failed("that picture is " + Number(shotWidth_) + " x " + Number(shotHeight_));
+    if (!Under(shots_[which], px, py, &at)) return failed("there is no ground of the map under that pixel");
+    x = at.x, z = at.z;
+  } else if (v["x"].kind != JsonValue::Number || v["z"].kind != JsonValue::Number) {
+    return failed("x and z, or pixel_x and pixel_y, are needed");
+  }
   if (x > w || z > h) return failed("that place is off the map, which is " + Number(w) + " x " + Number(h));
   if (name == "unit_place") {
     const std::string id = Lower(v["unit"].text);
@@ -456,7 +679,7 @@ bool MapCommands::Begin(double tick) {
   const render::MapData& m = picture_->world()->map;
   auto at = [&](float px, float pz) { return picture_->TerrainHeight(std::clamp(px, 0.0f, w), std::clamp(pz, 0.0f, h)); };
   const float ground = at(x, z), dx = (at(x + 1, z) - at(x - 1, z)) * 0.5f, dz = (at(x, z + 1) - at(x, z - 1)) * 0.5f;
-  return done("{\"height\":" + Number(ground) + ",\"water_depth\":" + Number(m.water.present ? std::max(0.0f, m.water.elevation - ground) : 0) +
+  return done("{\"x\":" + Number(x) + ",\"z\":" + Number(z) + ",\"height\":" + Number(ground) + ",\"water_depth\":" + Number(m.water.present ? std::max(0.0f, m.water.elevation - ground) : 0) +
               ",\"slope_degrees\":" + Number(std::atan(std::hypot(dx, dz)) / kDegree) + "}");
 }
 
@@ -467,18 +690,29 @@ bool MapCommands::NextShot(double tick) {
 
 bool MapCommands::GoOn(double tick) {
   std::string why;
-  if (queue_.front().name == "map_open") {
+  if (queue_.front().name != "view_shot") {  // map_open, or the map opened again for a layer's material
+    if (settle_ > 0) {
+      if (--settle_ > 0) return false;
+      Done(again_ ? Layers() : Info());
+      again_ = false;
+      return true;
+    }
     if (picture_->MapFailed(&why)) {
       picture_->CancelMap();
+      ground_ = before_;
+      again_ = false;
       Failed("the map did not open: " + why);
       return true;
     }
-    if (!picture_->MapReady() || !picture_->SwapMap()) return false;
-    map_ = NameOf(opening_);
+    if (!picture_->MapReady()) return false;
+    const std::vector<render::World::Figure> figures = again_ ? picture_->world()->figures : std::vector<render::World::Figure>();
+    if (!picture_->SwapMap()) return false;
     if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_);
-    WholeMap();
-    Done(Info());
-    return true;
+    if (again_) picture_->world()->figures = figures;  // (the same map: the view and the units stay)
+    else WholeMap();
+    there_ = true;
+    settle_ = 60;
+    return false;
   }
   // view_shot
   std::vector<uint32_t> pixels;
@@ -497,7 +731,7 @@ bool MapCommands::GoOn(double tick) {
     Failed("picture " + std::to_string(shot_ + 1) + " could not be begun");
     return true;
   }
-  std::string out = "{\"map\":" + Quoted(map_) + "," + Looks() + ",\"width\":" + Number(w) + ",\"height\":" + Number(h) + ",\"pictures\":[";
+  std::string out = "{\"map\":" + Quoted(ground_.map) + "," + Looks() + ",\"width\":" + Number(w) + ",\"height\":" + Number(h) + ",\"pictures\":[";
   for (size_t i = 0; i < shots_.size(); ++i) out += std::string(i ? "," : "") + "{\"file\":" + Quoted(shots_[i].file) + ",\"view\":" + View(shots_[i].camera) + "}";
   Done(out + "]}");
   return true;
