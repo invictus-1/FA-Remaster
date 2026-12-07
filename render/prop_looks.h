@@ -14,12 +14,16 @@ struct PropLook {
   float color[3] = {-1, -1, -1};  // what it is coloured with, as on the screen; -1: its own colour
   float strength = 1;             // 0 as it was, 1 wholly
   float brightness = 1;
+  float also[3] = {-1, -1, -1};   // [texedit] some of them, one here and one there, in a second colour; -1: in their own
+  float alsoShare = 0;            // how many of them: 0 none, 1 all
   bool all = false;               // its whole texture; false: only what is green in it (leaves and needles, not trunks)
   bool operator==(const PropLook&) const = default;
-  bool Changes() const { return strength > 0 && (color[0] >= 0 || brightness != 1); }
+  bool Changes() const { return strength > 0 && (color[0] >= 0 || brightness != 1 || (alsoShare > 0 && also[0] >= 0)); }
   // What PropColour takes: 0..2 the colour, about as bright to the eye as 1, times the brightness (the first below 0: the prop's own
   // colour, times its other way round); 3: 0 not changed, 2 + the strength (3 + it: the whole texture).
   void Shader(float out[4]) const;
+  // The same for the second colour (0..2), and 3: how many of them, 0: none.
+  void AlsoShader(float out[4]) const;
 };
 
 // tree, bush, rock, wreck, other: by a prop's path.

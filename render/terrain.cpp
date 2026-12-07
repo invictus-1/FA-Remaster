@@ -14,6 +14,7 @@
 #include "dds.h"  // [ground mud]
 #include "json.h"
 #include "lighting.h"
+#include "prop_looks.h"
 #include "ray_scene.h"
 #include "remasters.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -1433,6 +1434,114 @@ RWTexture2D<float4> copy : register(u0);
 }
 )hlsl";
 
+// [texedit] One level of a layer's texture edited (Terrain::EditLayer): one of its colours given another, a second material mixed in, the
+// colour wheel turned, then as kLayerLook. The first two levels are worked out from the texture's finest one; each further one is the mean
+// of the level above it as edited, so that from afar the ground has the mean of what it is near by.
+const char kLayerEdit[] = R"hlsl(
+cbuffer EditConstants : register(b1) {
+  float4 tint;    // rgb: tint times brightness; w: the level
+  float4 more;    // x: contrast, y: saturation, z: the colour wheel's turn (radians), w: 1 = the normals
+  float4 pick;    // rgb: the colour that changes, w: how far from it (in shares of the three)
+  float4 become;  // rgb: what it becomes, about as bright to the eye as 1 (the first below 0: its own, times the other way round); w: strength
+  float4 mixing;  // x: the second material's share, y: 0 patches, 1 hollows, 2 tops; z: its repeats in one, w: patches across
+  float4 there;   // x: 1 = the third map is read
+};
+Texture2D source : register(t6);
+Texture2D second : register(t7);
+Texture2D third : register(t8);  // the first material's: b its height
+Texture2D above : register(t9);  // the levels from the second on, as edited
+RWTexture2D<float4> copy : register(u0);
+float Cell(int2 c, int n) {
+  c = (c % n + n) % n;
+  uint h = (uint)c.x * 374761393u + (uint)c.y * 668265263u + (uint)n * 2246822519u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return ((h ^ (h >> 16)) & 0xffff) / 65535.0;
+}
+float Waves(float2 uv, int n) {
+  float2 p = uv * n, f = frac(p);
+  int2 c = (int2)floor(p);
+  f = f * f * (3 - 2 * f);
+  return lerp(lerp(Cell(c, n), Cell(c + int2(1, 0), n), f.x), lerp(Cell(c + int2(0, 1), n), Cell(c + int2(1, 1), n), f.x), f.y);
+}
+float Eye(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+// How much of the second lies at a place: where `v` (about 0.5, some 0.14 to either side) is over what its share leaves.
+float Second(float2 uv, float3 c) {
+  if (mixing.x <= 0) return 0;
+  if (mixing.x >= 0.999) return 1;
+  int n = (int)mixing.w;
+  float v = Waves(uv, n) * 0.5 + Waves(uv + 0.37, n * 2) * 0.3 + Waves(uv + 0.71, n * 5) * 0.2;
+  if (mixing.y > 0.5) {
+    // (against the ground round it, not the whole texture's mean: its large shapes would show as a pattern)
+    uint tw, th, levels;
+    source.GetDimensions(0, tw, th, levels);
+    float round = max(log2(tw / mixing.w) - 1, 0);
+    float h = there.x > 0.5 ? third.SampleLevel(samplerLinear, uv, 0).b - third.SampleLevel(samplerLinear, uv, round).b
+                            : Eye(c) - Eye(source.SampleLevel(samplerLinear, uv, round).rgb);
+    v = 0.5 + (mixing.y > 1.5 ? h : -h) + (v - 0.5) * 0.35;
+  }
+  float over = 0.5 - 0.085 * log(mixing.x / (1 - mixing.x));
+  return smoothstep(over - 0.05, over + 0.05, v);
+}
+float3 Picked(float3 c) {
+  if (become.w <= 0) return c;
+  float3 a = c / (dot(c, 1) + 0.02), b = pick.rgb / (dot(pick.rgb, 1) + 0.02);
+  float part = 1 - smoothstep(pick.w * 0.5, pick.w, length(a - b));
+  float eye = Eye(c);
+  float3 to = become.x < 0 ? c * -become.x : eye * become.rgb + (c - eye) * 0.15;
+  return lerp(c, to, part * become.w);
+}
+float4 Texel(int2 at, float2 size) {
+  float4 c = source.Load(int3(at, 0));
+  float2 uv = (at + 0.5) / size;
+  uint w, h, levels;
+  second.GetDimensions(0, w, h, levels);
+  float share = Second(uv, c.rgb);
+  float4 other = mixing.x > 0 ? second.SampleLevel(samplerLinear, uv * mixing.z, max(log2(w * mixing.z / size.x), 0)) : 0;
+  if (more.w > 0.5) return lerp(c, other, share);
+  c.rgb = lerp(Picked(c.rgb), other.rgb, share);
+  float3 mean = Picked(source.SampleLevel(samplerLinear, float2(0.5, 0.5), 16).rgb);
+  if (mixing.x > 0) mean = lerp(mean, second.SampleLevel(samplerLinear, float2(0.5, 0.5), 16).rgb, mixing.x);
+  c.rgb = mean + (c.rgb - mean) * more.x;
+  float s, k;  // (turned about the greys; as bright to the eye as it was)
+  sincos(more.z, s, k);
+  float eye = Eye(c.rgb);
+  float3 turned = c.rgb * k + cross(float3(0.57735, 0.57735, 0.57735), c.rgb) * s + 0.57735 * dot(float3(0.57735, 0.57735, 0.57735), c.rgb) * (1 - k);
+  c.rgb = turned + (eye - Eye(turned));
+  c.rgb = lerp(Eye(c.rgb), c.rgb, more.y) * tint.rgb;
+  return saturate(c);
+}
+[numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {
+  uint w, h, sw, sh, levels;
+  copy.GetDimensions(w, h);
+  if (id.x >= w || id.y >= h) return;
+  source.GetDimensions(0, sw, sh, levels);
+  int level = (int)(tint.w + 0.5);
+  if (level == 0) {
+    copy[id.xy] = Texel(id.xy, float2(sw, sh));
+    return;
+  }
+  float4 sum = 0;
+  for (int k = 0; k < 4; ++k) {
+    int2 at = id.xy * 2 + int2(k & 1, k >> 1);
+    if (level == 1) sum += Texel(min(at, int2(sw, sh) - 1), float2(sw, sh));
+    else sum += above.Load(int3(min(at, max(int2(sw, sh) >> (level - 1), 1) - 1), level - 2));
+  }
+  copy[id.xy] = sum / 4;
+}
+)hlsl";
+
+// [texedit] A level as it is (EditLayer's: what it has written, to where the next level reads it).
+const char kLevelCopy[] = R"hlsl(
+cbuffer CopyConstants : register(b1) { float4 which; };
+Texture2D source : register(t6);
+RWTexture2D<float4> copy : register(u0);
+[numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {
+  uint w, h;
+  copy.GetDimensions(w, h);
+  if (id.x < w && id.y < h) copy[id.xy] = source.Load(int3(id.xy, (int)which.x));
+}
+)hlsl";
+
 // Where the plants grow (Terrain::CoverDensity): the cover table's rows blended by the layers' masks as the
 // shader blends the layers, then more or fewer near trees.
 const char kCoverDensity[] = R"hlsl(
@@ -1808,6 +1917,80 @@ int Terrain::MaterialLayers() const {
   return n;
 }
 
+// [texedit] Layer i's texture (its normals') edited as `l` says, into *copy (made where there is none). False: not done.
+bool Terrain::EditLayer(int i, const LayerLook& l, bool normals, gfx::Texture* copy) {
+  const gfx::Texture own = normals ? normalOwn_[i] : albedoOwn_[i];
+  gfx::TargetDesc td;
+  td.storage = true;
+  if (!textures_->Size(own, &td.width, &td.height, &td.mips)) return false;
+  std::string error;
+  auto pass = [&](gfx::Pipeline* p, const char* name, const char* text) {
+    if (*p) return true;
+    const std::string source = std::string(kViewShaderBlock) + text;
+    gfx::ComputeDesc cd;
+    cd.name = name;
+    cd.source = source;
+    *p = device_->CreateCompute(cd, &error);
+    if (!*p) fprintf(stderr, "render: %s\n", error.c_str());
+    return static_cast<bool>(*p);
+  };
+  if (!pass(&editPass_, "terrain: a layer edited", kLayerEdit) || !pass(&levelPass_, "terrain: a level copied", kLevelCopy)) return false;
+  gfx::Texture second, third;
+  if (l.Mixed()) {
+    JsonValue remap;
+    const auto file = textures_->ReadFile(std::string(kRemasteredTerrain) + "/remap.json");
+    if (file && ReadJson(*file, &remap, &error))
+      if (const std::string dir = remap["materials"][l.mix]["dir"].StringOr(std::string()); !dir.empty())
+        second = textures_->Get(std::string(kRemasteredTerrain) + dir + "/" + l.mix + (normals ? "_normal_4k.dds" : "_albedo_4k.dds"));
+    if (!second && normals) return false;
+    if (!second) fprintf(stderr, "render: the material %s to mix into layer %d is not there: left out\n", l.mix.c_str(), i);
+    if (second && !l.where.empty() && i < 9 && material_[i] && !arhPaths_[static_cast<size_t>(i)].empty()) third = textures_->Get(arhPaths_[static_cast<size_t>(i)]);
+  }
+  if (!*copy) *copy = device_->CreateTarget(td);
+  if (!*copy) return false;
+  // (a dispatch does not read what it writes: the levels from the second on lie here too while the next ones are made)
+  gfx::TargetDesc half = td;
+  half.width = std::max(td.width / 2, 1), half.height = std::max(td.height / 2, 1), half.mips = std::max(td.mips - 1, 1);
+  const gfx::Texture above = td.mips > 2 ? device_->CreateTarget(half) : gfx::Texture{};
+  const int levels = above ? td.mips : std::min(td.mips, 2);
+  auto run = [&](gfx::Texture to, int level, int width, int height) {
+    device_->SetStorage(0, to, level);
+    device_->Dispatch(static_cast<uint32_t>((width + 7) / 8), static_cast<uint32_t>((height + 7) / 8), 1);
+    device_->SetStorage(0, {});
+  };
+  PropLook become;  // (its way of saying a colour: prop_looks.h)
+  std::copy(l.to, l.to + 3, become.color);
+  become.brightness = l.toBrightness;
+  float b[4];
+  become.Shader(b);
+  for (int level = 0; level < levels; ++level) {
+    const int width = std::max(td.width >> level, 1), height = std::max(td.height >> level, 1);
+    const float c[24] = {l.tint[0] * l.brightness, l.tint[1] * l.brightness, l.tint[2] * l.brightness, static_cast<float>(level),
+                         l.contrast, l.saturation, l.hue * 0.0174533f, normals ? 1.0f : 0.0f,
+                         l.pick[0], l.pick[1], l.pick[2], 0.01f + 0.29f * l.reach,
+                         b[0], b[1], b[2], l.Picked() ? l.toStrength : 0.0f,
+                         second ? l.share : 0.0f, l.where == "hollows" ? 1.0f : l.where == "tops" ? 2.0f : 0.0f, std::round(l.mixRepeat), std::round(l.patches),
+                         third ? 1.0f : 0.0f, 0, 0, 0};
+    device_->SetPipeline(editPass_);
+    device_->SetConstants(1, c, sizeof c);
+    device_->SetTexture(6, own);
+    device_->SetTexture(7, second ? second : own);
+    device_->SetTexture(8, third ? third : own);
+    device_->SetTexture(9, above && level > 1 ? above : own);
+    run(*copy, level, width, height);
+    for (int t = 6; t < 10; ++t) device_->SetTexture(t, {});
+    if (level < 1 || level + 1 >= levels) continue;
+    const float which[4] = {static_cast<float>(level), 0, 0, 0};
+    device_->SetPipeline(levelPass_);
+    device_->SetConstants(1, which, sizeof which);
+    device_->SetTexture(6, *copy);
+    run(above, level - 1, width, height);
+    device_->SetTexture(6, {});
+  }
+  if (above) device_->Destroy(above);
+  return true;
+}
+
 void Terrain::ApplyLooks() {  // [layerlooks]
   if (!map_ || (looks == looksNow_ && !markChanged_)) return;
   for (int i = 0; i < 10; ++i) {
@@ -1817,6 +2000,19 @@ void Terrain::ApplyLooks() {  // [layerlooks]
     if (i < 9) normalScale_[i] = normalScaleOwn_[i] * times;
     if (l == was) continue;
     albedo_[i] = albedoOwn_[i];
+    if (i < 9) {  // [texedit] (a material of ours in one of ours: the bumps too; the game's normals lie another way)
+      normal_[i] = normalOwn_[i];
+      if (l.Mixed() && normalUp_[i] && EditLayer(i, l, true, &normalCopy_[i])) {
+        normal_[i] = normalCopy_[i];
+      } else {
+        if (normalCopy_[i]) device_->Destroy(normalCopy_[i]);
+        normalCopy_[i] = {};
+      }
+    }
+    if (l.Edited()) {
+      if (EditLayer(i, l, false, &albedoCopy_[i])) albedo_[i] = albedoCopy_[i];
+      continue;
+    }
     if (!l.Coloured()) {
       if (albedoCopy_[i]) device_->Destroy(albedoCopy_[i]);
       albedoCopy_[i] = {};
@@ -2105,6 +2301,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     if (given.empty() && name != entry["material"].StringOr(std::string()))  // [seasons]
       printf("render: the ground's layer %d in its %s material %s (%s)\n", i, SeasonName(season), name.c_str(), tierOf);
     albedo_[i] = textures_->Get(base + "albedo_" + tierOf + ".dds", albedo_[i]);
+    layerMaterial_[i] = name, layerFile_[i] = base + "albedo_4k.dds";  // [texedit]
     const double scale = entry["scale"].NumberOr(0), mul = entry["scale_mul"].NumberOr(1);
     albedoScale_[i] = scale > 0 ? static_cast<float>(scale) : m.albedo[i].scale * static_cast<float>(mul);
     const double metres = remap["materials"][name]["real_size_m"].NumberOr(0);  // [mud ruts]
@@ -2505,12 +2702,18 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     snowMaskFile_.clear();  // [snow mask] (Remaster finds it again; read again when the shelter is next made)
     snowMask_ = {};
     snowMaskTried_ = false;
+    for (int i = 0; i < 10; ++i) layerMaterial_[i].clear(), layerFile_[i] = map->albedo[i].texture;  // [texedit]
     Remaster(*map, &paths);  // (the visuals track's remastered ground, where it lists this map)
     {  // [layerlooks] (ApplyLooks starts from these)
       for (gfx::Texture& t : albedoCopy_) {
         if (t) device_->Destroy(t);
         t = {};
       }
+      for (gfx::Texture& t : normalCopy_) {  // [texedit]
+        if (t) device_->Destroy(t);
+        t = {};
+      }
+      std::copy(normal_, normal_ + 9, normalOwn_);
       std::copy(albedo_, albedo_ + 10, albedoOwn_);
       std::copy(albedoScale_, albedoScale_ + 10, albedoScaleOwn_);
       std::copy(normalScale_, normalScale_ + 9, normalScaleOwn_);
@@ -2674,6 +2877,7 @@ void DecodeNormalBlock(const uint8_t* block, float* a, float* g) {
                          (static_cast<uint32_t>(block[15]) << 24);
   for (int p = 0; p < 16; ++p) g[p] = greens[(picks >> (2 * p)) & 3];
 }
+}  // namespace
 // The other way: the block that holds those sixteen alphas and greens as nearly as DXT5 can (its red and blue 0: nothing
 // reads them). Alpha's two ends are the block's lowest and highest; green's the six-bit steps just outside its lowest and
 // highest (so that a level block, 127.5, comes out a third of a step off, 0.3 degrees, not half a step).
@@ -2710,7 +2914,6 @@ void EncodeNormalBlock(const float* a, const float* g, uint8_t* block) {
   block[10] = static_cast<uint8_t>(c1), block[11] = static_cast<uint8_t>(c1 >> 8);
   for (int k = 0; k < 4; ++k) block[12 + k] = static_cast<uint8_t>(picks >> (8 * k));
 }
-}  // namespace
 
 // [terraform] (terrain.h, normalsFollow) The stored normals over the grid points [x0, x1] x [z0, z1] brought to what the
 // heights are now. What a texel holds depends only on the file's block, the file's heights and the heights now, never on
@@ -3556,7 +3759,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
     c.more[0] = mudLaid ? 1.0f : 0.0f;
     c.more[1] = wetLaid ? 1.0f : 0.0f;
     for (int i = 0; i < 10; ++i) {
-      const bool twin = wetLaid && i < 9 && wetSlice_[i][0] >= 0;
+      const bool twin = wetLaid && i < 9 && wetSlice_[i][0] >= 0 && !looksNow_.layers[static_cast<size_t>(i)].Coloured();  // ([texedit] a recoloured layer: its twin has the old colours)
       for (int k = 0; k < 3; ++k) c.wetInfo[i][k] = twin ? static_cast<float>(wetSlice_[i][k]) : -1.0f;
       c.wetInfo[i][3] = twin ? wetSoak_[i] : 0.0f;
       c.wetTile[i][0] = twin && wetScale_[i] > 0 ? 1 / wetScale_[i] : 0.0f;

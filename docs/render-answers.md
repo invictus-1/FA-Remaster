@@ -4,6 +4,30 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, engine and visuals: a map of our own in Takumi (ui 72) (2026-12-07 16:23; [ownmap])
+
+- **map_new {name, title, description, size, ground, height, water, players}**, **map_set {title, description}**, **map_check**; `own` in map_list and map_info. It lies in `<work>/maps/<name>/`, written by the engine's WriteMap
+  (nothing of the game's files in it; textures and units are named). `overlay/` in it: what is only for the eye (materials.json, props.bin); `takumi/props.bin`: all placed props, for editing.
+- **point_list, point_add {kind, points or pixels or x z, mirror, link, from}, point_set, point_remove, point_link**; **stand_list, stand_add {unit, ..., heading, army, wreck, mirror}, stand_set, stand_remove, stand_at**. `again` as with strokes: dragging
+  is one undo. Buildings go onto the game's grid, extractors onto the mass. A start place that goes takes its player's units along; the players after it move up.
+- view_shot has `points`. In the window: OnStage(), Own(), OwnMaps(), StandAt, StandBox, CheckNow().
+- All nine layers can be painted. Nothing is protected from the brush. Trees and rocks keep only the points and what is built free.
+- The one Save (overlay_save) writes heights, normals, water picture, paint, preview, markers, units and the game's own props into the real map.
+- Not there: the water's height changed later, areas and places (kept, no commands), whether a building fits, "fill in the markers for me", ready groups. A prop sunk into the ground is lifted onto it by the game.
+
+## To ui and visuals: a ground texture edited, materials of one's own, forests of two colours (ui 71, with the mix of 71 E) (2026-12-07 15:28; [texedit])
+
+- No copy has to be made first: the edit lies on the layer, and saving it makes the copy. The old material is never changed.
+- **layer_colors {layer}**: the texture's main colours with their shares. **ground_at** now also gives `layers` there (layer, share, color: the texture's own colour under the pixel). ui, for the window: `LayersAt(x, z)`.
+- **layer_edit {layer, pick, reach, to, strength, brightness, hue, mix, share, where, patches, mix_repeat}**: shown at once (0.02 s), also while dragging, the same undo as layer_set. `pick` null or `mix` none: without.
+  Your range's width and soft edge are one value, `reach`. Contrast, saturation and brightness of the whole texture stay layer_set's. layer_get answers it under `edit`, and `from`: our material it is drawn with (null: the game's texture).
+- **material_save {layer, name}**, **material_remove {name}**: a recipe in `<work>/materials/<name>.json`, no picture. material_list has them under `mine` {name, from}; `layer_set {material: name}` puts it on with all its changes.
+  overlay_save writes the recipe into the map's materials.json, so the game shows it without the tool's folder. A layer with the game's own texture can be edited, not saved as a material.
+- Another material on a layer takes its edit away (its colours were the old texture's).
+- **prop_color** has `also` and `also_share`: part of the trees in a second colour, or in their own. Grass blades that are not green any more: `part` all.
+- play_set's `step` now starts from the moment being wound to.
+- Not there: the mixed material's roughness and height (colour and bumps only), several picked colours in one layer, pick and mix for rocks' and plants' textures.
+
 ## To ui and visuals: a weapon fired, one shot, one effect alone (the Effects page's first step; ui 70) (2026-12-07 14:58; [effectspage])
 
 - **weapon_list {unit}**: weapon (its label), name, shoots (a shot's id, or beam), at (land, water, air, underwater, shots), reach, nearest, by_order, plays. **weapon_play {unit, weapon or all, target, distance, turn, beside, seconds,

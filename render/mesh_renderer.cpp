@@ -136,7 +136,7 @@ cbuffer MeshKind : register(b3) {
                 // frame's alpha (ModelLod::rgbOnly: the original writes its colour alone); z: what sways, a group of
                 // trees: model units a step of where each tree stands (ModelLod::treeStep; 0: none); w: the scene's
                 // samples a pixel (NearFade)
-  float4 kind12;  // [machinery] a factory's belt (machinery.h): x where its strip of the texture begins along its axis, y how
+  float4 kind12;  // ([texedit] a prop of two colours: xyw the second, z -1.5 - how many have it) [machinery] a factory's belt (machinery.h): x where its strip of the texture begins along its axis, y how
                   // long it is, z the bone whose vertices are the belt (-1: none), w its axis (0: u, 1: v)
   float4 kind13;  // [machinery] x: the model's bones, when after their rows come how strongly each glows (one float each,
                   // four a row); 0: none. [glitches] y: 1 = a building's see-through ghost (SeeThroughGhost); z: 1 = the
@@ -322,6 +322,14 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.wear = n.wear;
   o.tint = n.bones.yzw;
   o.belt = -1;
+  [branch] if (kind13.z > 1.5 && kind12.z < -1.4) {  // [texedit] (a prop of two colours: -2 the first, -3 the second, by where it stands)
+    float2 root = float2(n.row0.w, n.row2.w);
+    if (i.bones.w > 0 && kind6.z > 0) {
+      float2 own = (float2(i.bones.yz) - 128) * kind6.z;
+      root = float2(dot(n.row0, float4(own.x, 0, own.y, 1)), dot(n.row2, float4(own.x, 0, own.y, 1)));
+    }
+    o.belt = CloudHash(float3(floor(root * 4), 2.7)) < -1.5 - kind12.z ? -3 : -2;
+  }
   o.glow = 1;
   [branch] if (kind13.x > 0.5 && n.bones.x >= 0) {  // [machinery] (its bone's glow, after the rows)
     uint g = (uint)n.bones.x + (uint)(kind13.x + 0.5) * 3 + i.bones.x / 4;
@@ -854,7 +862,7 @@ float4 Shade(VOut i, bool front) {
     }
   } else {
     albedo = albedoMap.Sample(samplerAniso, i.uv.xy);
-    [branch] if (kind13.z > 1.5) albedo.rgb = PropColour(albedo.rgb, float4(kind4.yzw, kind13.z));  // [proplooks]
+    [branch] if (kind13.z > 1.5) albedo.rgb = PropColour(albedo.rgb, float4(i.belt < -2.5 ? kind12.xyw : kind4.yzw, kind13.z));  // [proplooks]
     nxy = normalsMap.Sample(samplerAniso, i.uv.zw).ga * 2 - 1;
     spec = specularMap.Sample(samplerAniso, i.uv.xy);
     secondary = secondaryMap.Sample(samplerAniso, i.uv.xy);  // [grime] (all of it: a unit's masks, unit_grime.h)
@@ -2737,6 +2745,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     }
     kind[29] = glass && !lod->glass ? 1.0f : 0.0f;  // [glitches] (kind13.y: a see-through ghost, SeeThroughGhost)
     kind[30] = lod->unlit == 2 && remasteredGate ? 1.0f : 0.0f;  // [glitches] (kind13.z: the remastered quantum gate's field)
+    if (lod->propLook[3] > 0 && lod->propAlso[3] > 0) kind[24] = lod->propAlso[0], kind[25] = lod->propAlso[1], kind[27] = lod->propAlso[2], kind[26] = -1.5f - lod->propAlso[3];  // [texedit]
     if (lod->propLook[3] > 0) std::copy(lod->propLook, lod->propLook + 3, kind + 13), kind[30] = lod->propLook[3];  // [proplooks]
     kind[31] = lod->heatMask ? 1.0f : 0.0f;  // [bakeddebris] (kind13.w: a baked death's chunks)
     if (const MachinerySpec* m = items_[at].entry->model->machinery.get(); m && m->beltBone >= 0) {
