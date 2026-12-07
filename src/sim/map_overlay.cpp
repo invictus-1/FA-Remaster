@@ -23,7 +23,7 @@ constexpr size_t kHead = 8 + 4 + 4 + 32 + 4 + 4, kTileBytes = 4 + kTile * kTile 
 void Put(std::string* s, uint32_t v, int bytes) {
   for (int i = 0; i < bytes; ++i) s->push_back(static_cast<char>(v >> (8 * i)));
 }
-uint32_t Get(const std::string& s, size_t at, int bytes) {
+uint32_t Get(std::string_view s, size_t at, int bytes) {
   uint32_t v = 0;
   for (int i = 0; i < bytes; ++i) v |= static_cast<uint32_t>(static_cast<uint8_t>(s[at + i])) << (8 * i);
   return v;
@@ -62,13 +62,17 @@ bool MapOverlay::empty() const {
 }
 
 bool MapOverlay::ReadHeights(const std::string& path, std::string* why) {
+  const std::optional<std::string> file = hostfs::ReadFile(path);
+  if (file) return ReadHeightsFrom(*file, why);
+  *why = "the overlay cannot be read";
+  return false;
+}
+
+bool MapOverlay::ReadHeightsFrom(std::string_view s, std::string* why) {
   const auto fail = [why](const char* text) {
     *why = text;
     return false;
   };
-  const std::optional<std::string> file = hostfs::ReadFile(path);
-  if (!file) return fail("the overlay cannot be read");
-  const std::string& s = *file;
   if (s.size() < kHead || std::memcmp(s.data(), kMagic, sizeof kMagic) != 0) return fail("this is not a map overlay");
   if (Get(s, 8, 4) != static_cast<uint32_t>(width_) || Get(s, 12, 4) != static_cast<uint32_t>(height_) ||
       std::memcmp(s.data() + 16, map_.data(), map_.size()) != 0)
