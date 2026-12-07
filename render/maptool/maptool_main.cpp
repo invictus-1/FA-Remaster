@@ -154,6 +154,7 @@ int main(int argc, char** argv) {
   render::WorldPicture picture;
   picture.UseWindow(window->Handle());
   picture.SetShaderCache(o.work + "/shaders");
+  picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   maptool::MapCommands commands(&picture, &vfs, o.work);
   if (!picture.Open(&vfs, "", &error)) return std::fprintf(stderr, "moho64map: the picture did not open: %s\n", error.c_str()), 1;
   maptool::MapChannel channel;

@@ -37,6 +37,9 @@ Shaping the ground: `sculpt` is one stroke of a brush along a path (raise, lower
 units or as pixels of the last picture. `undo` and `redo` go through strokes and layer changes alike. `protect_set` says which ground no brush
 touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
 
+A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.
+`view_shot` with `seconds` takes its picture at that moment of the water and weather: pictures 0.04 apart make a film.
+
 The light: `light_set` shows an hour and a weather of our day, `planet_set` fits that day to the map's planet (the sun's, sky's, night's and
 clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` too.
 

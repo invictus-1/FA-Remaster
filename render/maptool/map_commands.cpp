@@ -65,12 +65,14 @@ const std::vector<Command>& Commands() {
         {"width", "number", false, 64, 7680, "pixels (1280)"},
         {"height", "number", false, 64, 4320, "pixels (720)"},
         {"name", "text", false, 0, 0, "the files' name: letters, digits, - and _ (shot)"},
+        {"seconds", "number", false, 0, 86400, "the moment of the water, wind and weather shown, in seconds; pictures at 0, 0.04, 0.08 and so on make a film (0)"},
         {"png", "yesno", false, 0, 0, "PNG, exact and large, instead of JPEG"}}},
       {"light_set",
        "The hour and the weather shown. Without any value, or with own: the map's own light.",
        {{"hour", "number", false, 0, 24, "6 sunrise, 12 noon, 18 sunset, 0 night"},
         {"weather", "text", false, 0, 0, "clear, fair, cloudy, overcast, rain, storm, fog or snow (fair)"},
         {"strength", "number", false, 0, 1, "how hard it rains or snows, how thick the fog is (0.5)"},
+        {"after_rain", "yesno", false, 0, 0, "the ground still wet from a rain that has stopped (no)"},
         {"own", "yesno", false, 0, 0, "the map's own light"}}},
       {"planet_set",
        "The planet's own light, for our day (light_set with an hour; the map's own light stays as it is). What is not given stays; without any value: what is set. overlay_save keeps it.",
@@ -80,10 +82,15 @@ const std::vector<Command>& Commands() {
         {"clouds", "colour", false, 0, 4, "the clouds', on top of the sun's"},
         {"brightness", "number", false, 0, 4, "the day's light times this (1)"},
         {"night_brightness", "number", false, 0, 8, "the night's (1)"},
+        {"cloudy_brightness", "number", false, 0.25, 4, "the sky's light on a cloudy or foggy day times this: lifts what lies in the clouds' shadow (1)"},
         {"sun_height", "number", false, 18, 90, "degrees over the horizon at noon: 25 a low sun all day (55)"},
         {"opens", "number", false, 0, 24, "the hour a game on this map begins at (kept for the game, which does not read it yet)"},
         {"ash", "number", false, 0, 1, "grey ash drifting down, nothing lying (0)"},
         {"crystal_dust", "number", false, 0, 1, "small glints in the air, most of them round the map's crystals (0)"},
+        {"mist", "number", false, 0, 1, "mist on low ground by night, most of it from 5 to 7 in the morning (0)"},
+        {"steam", "number", false, 0, 1, "steam off the wet ground after a rain (0)"},
+        {"dry_lightning", "number", false, 0, 1, "lightning without rain: a stroke every minute and a half (near 0) to every 22 seconds (1) (0)"},
+        {"smoke", "number", false, 0, 1, "smoke haze: the distance lost sooner, a browner light (0)"},
         {"aurora", "number", false, 0, 1, "green light low in the northern sky by night (0)"},
         {"own", "yesno", false, 0, 0, "everything as our own sky again"}}},
       {"looks_set",
@@ -593,6 +600,7 @@ bool MapCommands::Begin(double tick) {
     const std::string kind = Yes(v["png"], false) ? ".png" : ".jpg";
     shots_.clear();
     shot_ = 0;
+    shotSeconds_ = v["seconds"].NumberOr(0);
     shotWidth_ = static_cast<int>(v["width"].NumberOr(1280));
     shotHeight_ = static_cast<int>(v["height"].NumberOr(720));
     shotMap_ = ground_.map;
@@ -624,7 +632,7 @@ bool MapCommands::Begin(double tick) {
     return false;
   }
   if (name == "light_set") {
-    const bool given = v["hour"].kind != JsonValue::Null || v["weather"].kind != JsonValue::Null || v["strength"].kind != JsonValue::Null;
+    const bool given = v["hour"].kind != JsonValue::Null || v["weather"].kind != JsonValue::Null || v["strength"].kind != JsonValue::Null || v["after_rain"].kind != JsonValue::Null;
     if (!given || Yes(v["own"], false)) {
       ownLight_ = true;
       picture_->ClearPhotoMoment();
@@ -639,7 +647,8 @@ bool MapCommands::Begin(double tick) {
     hour_ = static_cast<float>(v["hour"].NumberOr(hour_));
     strength_ = static_cast<float>(v["strength"].NumberOr(strength_));
     ownLight_ = false;
-    picture_->SetPhotoMoment(hour_, weather_, strength_);
+    afterRain_ = Yes(v["after_rain"], false);
+    picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);
     return done("{" + Looks() + "}");
   }
   if (name == "looks_set") {
@@ -689,11 +698,16 @@ bool MapCommands::Begin(double tick) {
     colour("clouds", p.clouds);
     p.brightness = static_cast<float>(v["brightness"].NumberOr(p.brightness));
     p.nightBrightness = static_cast<float>(v["night_brightness"].NumberOr(p.nightBrightness));
+    p.cloudyBrightness = static_cast<float>(v["cloudy_brightness"].NumberOr(p.cloudyBrightness));
     p.sunHeight = static_cast<float>(v["sun_height"].NumberOr(p.sunHeight));
     p.opens = static_cast<float>(v["opens"].NumberOr(p.opens));
     p.ash = static_cast<float>(v["ash"].NumberOr(p.ash));
     p.crystalDust = static_cast<float>(v["crystal_dust"].NumberOr(p.crystalDust));
     p.aurora = static_cast<float>(v["aurora"].NumberOr(p.aurora));
+    p.mist = static_cast<float>(v["mist"].NumberOr(p.mist));
+    p.steam = static_cast<float>(v["steam"].NumberOr(p.steam));
+    p.dryLightning = static_cast<float>(v["dry_lightning"].NumberOr(p.dryLightning));
+    p.smoke = static_cast<float>(v["smoke"].NumberOr(p.smoke));
     if (!(p == ground_.planet)) {
       Change change{name, ground_.layers, ground_.layers, {}, ground_.planet, p};
       ground_.planet = p;
@@ -871,7 +885,9 @@ bool MapCommands::Begin(double tick) {
 
 bool MapCommands::NextShot(double tick) {
   // (drawn at the size asked: the scene has its samples a pixel; 16 frames for the light to settle by that camera)
-  return picture_->StartPhoto(shots_[shot_].camera, shotWidth_, shotHeight_, tick, 1, 16);
+  // (at the second asked, not at the window's: two pictures of one moment differ only in what the water and clouds kept of the frames before)
+  (void)tick;
+  return picture_->StartPhoto(shots_[shot_].camera, shotWidth_, shotHeight_, 1 + shotSeconds_ * 10, 1, 16);
 }
 
 bool MapCommands::GoOn(double tick) {
@@ -896,7 +912,7 @@ bool MapCommands::GoOn(double tick) {
     if (!picture_->SwapMap()) return false;
     ShowHeights(true);
     for (render::World::Figure& f : figures) f.position.y += picture_->GroundHeight(f.position.x, f.position.z);
-    if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_);
+    if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);
     if (again_) picture_->world()->figures = figures;  // (the same map: the view and the units stay)
     else WholeMap(), undo_.clear(), redo_.clear();
     there_ = true;

@@ -16,11 +16,16 @@ struct PlanetLight {
   float clouds[3] = {1, 1, 1};  // the clouds', on top of the sun's
   float brightness = 1;         // the day's light times this
   float nightBrightness = 1;    // the night's
+  float cloudyBrightness = 1;   // the sky's light under a cloudy or foggy day sky times this (what lies in the clouds' shadow has it alone)
   float sunHeight = 55;         // degrees over the horizon at noon
   float opens = -1;             // the hour a game on it begins at; -1: as the host says
   // [planetair] its own weather, each 0 (none, as made) to 1
   float ash = 0;          // grey flakes drifting down (planet_air.h)
   float crystalDust = 0;  // glints in the air, most of them round the map's crystals
+  float mist = 0;         // mist on low ground at night and, most of all, in the early morning (the rivers' cuts)
+  float steam = 0;        // steam off the wet ground once a rain has stopped
+  float dryLightning = 0; // lightning without rain
+  float smoke = 0;        // smoke haze: the distance lost sooner, the sky's light a little brown
   float aurora = 0;       // curtains of green light low in the northern sky by night (sky.h), and a little of it on the land
   bool operator==(const PlanetLight&) const = default;
   SkyLight Sky(float hours, float cloudCover, bool tables, bool weather = true) const;  // (`weather`: with its aurora)

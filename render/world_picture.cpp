@@ -378,6 +378,7 @@ struct WorldPicture::Impl {
   bool shownCameraKnown = false;
   bool mapOverlay = true;  // [lift] (SetMapOverlay)
   bool planetWeather = true;  // [planetair] (SetPlanetWeather)
+  bool freeClock = false;     // [freeclock]
   // [lift] What the host gives and is given is always the simulation's world; here it is brought to the drawn one and back.
   // A camera goes up with what it looks at (a free one, whose target is only a point ahead, with its own place) and stays
   // over the raised ground where it was over the simulation's.
@@ -1882,6 +1883,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   } else {
     playing = m.frames.FrameAt(shown, &m.frame);
     m.world->Raise(&m.frame);  // [lift]
+    if (m.freeClock) shown = std::max(tick - 1, 0.0);  // [freeclock]
     if (m.photoFrame) {
       m.photo.gameFrame = m.frame;
       m.photo.shown = shown;
@@ -2268,6 +2270,7 @@ void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clam
 
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetMapOverlay(bool on) { impl_->mapOverlay = on; }
+void WorldPicture::SetFreeClock(bool on) { impl_->freeClock = on; }  // [freeclock]
 void WorldPicture::SetPlanetWeather(bool on) {  // [planetair]
   impl_->planetWeather = on;
   if (impl_->world) impl_->world->planetWeather = on;
@@ -2871,7 +2874,7 @@ World::Moment WorldPicture::Impl::MomentShown(bool settled) const {
   return m;
 }
 
-void WorldPicture::SetPhotoMoment(float hour, int weather, float strength) {
+void WorldPicture::SetPhotoMoment(float hour, int weather, float strength, float wet) {
   Impl& m = *impl_;
   gfx::CardMemoryWarmUp();  // (photofix2: a photo may follow; its plan asks the card's memory)
   // what is asked: the kind's clouds, its rain, snow and fog at that strength, the ground wet or snowed on to match
@@ -2886,7 +2889,7 @@ void WorldPicture::SetPhotoMoment(float hour, int weather, float strength) {
   to.rain = kind.rain * strength;
   to.snow = kind.snow * strength;
   to.fog = kind.fog * strength;
-  to.wet = std::min(1.0f, to.rain * 2);
+  to.wet = wet >= 0 ? std::min(wet, 1.0f) : std::min(1.0f, to.rain * 2);
   to.snowLying = std::min(1.0f, to.snow * 1.25f);
   // eased from what is shown now: the moment on its way, or the game's own as last drawn (with the map's own fixed
   // light there is no hour to come from: the hour is there at once)

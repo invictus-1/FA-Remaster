@@ -1964,7 +1964,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     float flash = 0;
     uint32_t stroke = 0;
     const float dt = momentShown_ ? 0.0f : AdvanceWeather(time, clock);  // (photomode: with a moment, PutMomentIn moved it on)
-    flash = LightningAt(weatherSeed, clock, rain, &stroke);
+    // ([planetair] a planet's lightning without rain: as a storm's of that strength, a stroke every 22 s to a minute and a half)
+    flash = LightningAt(weatherSeed, clock, planetWeather && planet.dryLightning > 0 ? std::max(rain, 0.7f + 0.3f * planet.dryLightning) : rain, &stroke);
     // (the tracks in it: falling snow covers them again in about a minute and a half of heavy fall)
     tracksCovering_ = snow > 0 ? dt * snow / 90 : 0;
     decals.snowLying = snowLying;
@@ -2091,6 +2092,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
                                    : std::min(fog, 0.25f) + 0.15f * std::max(fog - 0.25f, 0.0f);
     c.weather[2] = 0.0035f * fogAll + 0.0007f * rain + 0.0010f * snow;
     c.weather[3] = 0.55f + 0.3f * fogAll;
+    if (planetWeather && planet.smoke > 0) {  // [planetair]
+      c.weather[2] += 0.0008f * planet.smoke;
+    }
     distantLand.thickAir = c.weather[2];  // (beyondland: the weather's own, before a cinematic camera's least)
     // (cinecam) a cinematic camera low over the land sees far toward the horizon: some of the air's haze then, even
     // in clear weather, so that the distance lies back as it does outdoors
@@ -2110,6 +2114,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       // ([seasons] more in autumn)
       // ([hazeamt] the hour's and the wet ground's by the player's amount; the fog's is the weather's)
       mistNow = byHour * (climateNow == Climate::Dry ? 0.25f : climateNow == Climate::Autumn ? 1.3f : 1.0f) * hazeAmount + 0.5f * (lowFog ? std::min(fog, 0.25f) : fog) + 0.4f * wet * (1 - SetIn(rain)) * hazeAmount;  // ([onset]; [weather] the low fog's below)
+      if (planetWeather) mistNow += 2 * planet.mist * byHour + 0.6f * planet.steam * wet * (1 - SetIn(rain));  // [planetair] (0 and 0 as made)
       mistNow = std::clamp(mistNow * (1 - 0.5f * rain), 0.0f, 1.0f) * (1 - SetIn(snow));
     } else if (hazeAmount != 1) {
       mistNow = std::min(mistNow * hazeAmount, std::max(mistNow, 1.0f));  // ([hazeamt] a set amount of mist too)

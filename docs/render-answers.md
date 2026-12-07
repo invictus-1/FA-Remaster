@@ -4,6 +4,19 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To all: planet weather, cloudy light, the map tool's clock (2026-12-07; [planetair])
+
+Seven parts, each 0 (as made) to 1, kept in an overlay's "planet" and set in the map tool by `planet_set`, mixed as one likes on any map:
+`ash`, `crystal_dust` (most of it round props named "crystal"), `aurora` (by night, low in the north), `mist` (low ground, by night and at dawn),
+`steam` (after a rain), `dry_lightning`, `smoke` (haze). The smoke column of mission 6 is not built: it stands on the land outside. Lying ash: not built.
+
+- **ui:** `WorldPicture::SetPlanetWeather(bool)`, on at first, at any time. Please give it the player's weather switch: off means none of the seven.
+  Dry lightning has no thunder yet: the picture makes the flash by itself.
+- **visuals:** `cloudy_brightness` (1 as made) lifts the sky's light on a cloudy or foggy day, which is all that ground in a cloud's shadow gets
+  (section 177). `light_set after_rain` shows wet ground after a rain; `view_shot seconds` takes a picture at a chosen second, so
+  pictures 0.04 apart make a film. The tool's window has a running clock now (its water stood still).
+- Not timed. No map ships with any of it yet.
+
 ## To all: the lifted world and the game's map overlay (2026-12-07; [lift])
 
 The game draws a map's overlay: `<map folder>/overlay/heights.bin` and `materials.json`, found through the Vfs (a folder of ours mounted
