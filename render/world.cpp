@@ -2038,7 +2038,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         uint32_t draw = 1000;
         auto some = [&] { return WeatherDraw(weatherSeed, stroke, ++draw) - 0.5f; };
         // (a way from a to b, broken at its middle `times` times over; drawn from `width` to `tip` of it, its light to `end`)
-        auto way = [&](Vec3 a, Vec3 b, int times, float bend, float width, float tip, float bright, float end) {
+        // (`fade`: the share of it over which it comes out of the haze, thin and faint at first)
+        auto come = [](float s, float fade) {
+          const float t = fade > 0 ? std::clamp(s / fade, 0.0f, 1.0f) : 1.0f;
+          return t * t * (3 - 2 * t);
+        };
+        auto way = [&](Vec3 a, Vec3 b, int times, float bend, float width, float tip, float bright, float end, float fade = 0) {
           std::vector<Vec3> at{a, b};
           for (int t = 0; t < times; ++t) {
             std::vector<Vec3> finer;
@@ -2052,14 +2057,16 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
           }
           for (size_t i = 0; i + 1 < at.size(); ++i) {
             const float s = static_cast<float>(i) / static_cast<float>(at.size() - 1);
-            shafts.AddBolt(at[i], at[i + 1], width * (1 + (tip - 1) * s), light * (bright * (1 + (end - 1) * s)));
+            const float in = come(s, fade);
+            shafts.AddBolt(at[i], at[i + 1], width * (1 + (tip - 1) * s) * (0.35f + 0.65f * in), light * (bright * (1 + (end - 1) * s) * in));
           }
           return at;
         };
         const float thin = std::max(0.1f, placing.distance * 0.0024f), tall = top - foot.y;
-        const std::vector<Vec3> main = way(from, foot, 7, 0.45f, thin, 0.8f, 1, 0.9f);
-        for (size_t i = 0; i + 8 < main.size(); i += 8) shafts.AddBolt(main[i], main[i + 8], thin * 6, light * 0.05f);  // (its glow in the air)
-        for (size_t i = 10; i + 12 < main.size(); i += 6 + static_cast<size_t>((some() + 0.5f) * 14)) {
+        const std::vector<Vec3> main = way(from, foot, 7, 0.45f, thin * 0.67f, 0.8f, 1, 0.9f, 0.3f);
+        for (size_t i = 0; i + 8 < main.size(); i += 8)  // (its glow in the air)
+          shafts.AddBolt(main[i], main[i + 8], thin * 6, light * (0.05f * come(static_cast<float>(i + 4) / static_cast<float>(main.size()), 0.45f)));
+        for (size_t i = 30; i + 12 < main.size(); i += 6 + static_cast<size_t>((some() + 0.5f) * 14)) {
           const float turn = some() * 6.2832f, long_ = tall * (0.10f + 0.22f * (some() + 0.5f));
           const Vec3 tip = main[i] + Vec3{std::cos(turn) * long_ * 0.8f, -long_ * 0.8f, std::sin(turn) * long_ * 0.8f};
           const std::vector<Vec3> branch = way(main[i], tip, 5, 0.42f, thin * 0.6f, 0.4f, 0.4f, 0.05f);

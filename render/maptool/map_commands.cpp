@@ -80,7 +80,7 @@ const std::vector<Command>& Commands() {
         {"sky", "colour", false, 0, 4, "the day sky's, and so the shadows'"},
         {"night", "colour", false, 0, 4, "the moon's and the night sky's"},
         {"clouds", "colour", false, 0, 4, "the clouds', on top of the sun's"},
-        {"water", "colour", false, 0, 4, "the water's own colour, shallow and deep, and the sky it mirrors, such as [1.6, 0.9, 0.35] for a dark green sea"},
+        {"water", "colour", false, 0, 4, "the water's own colour times this, shallow and deep; the sky it mirrors gets darker or brighter with it. [1.2, 0.55, 0.3] a green sea, [1.4, 0.33, 0.22] a dull dark one"},
         {"climate", "text", false, 0, 0, "what a game's changing weather draws from: temperate, cold (snow, no rain) or dry (hardly any rain); none: as the player set it"},
         {"brightness", "number", false, 0, 4, "the day's light times this (1)"},
         {"night_brightness", "number", false, 0, 8, "the night's (1)"},
