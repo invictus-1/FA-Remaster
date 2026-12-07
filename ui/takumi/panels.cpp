@@ -275,6 +275,8 @@ struct Panels::Impl {
   int standFaction = 1, standArmy = 0, standPlayer = 1, mirror = 0;  // standArmy: neutral, hostile, a player's
   float standTurn = 0;
   bool standWreck = false, moreMarkers = false;
+  float moreMass = 6;
+  bool PointShown(const std::string& kind) const { return !maptool::IsPath(kind) || kind == pointKind; }  // (of the four path nets the chosen one)
   uint32_t stood = 0, point = 0;  // the chosen one's number
   bool stoodDrag = false, pointDrag = false;
   std::string pointKind = "mass";
@@ -1053,8 +1055,18 @@ struct Panels::Impl {
     if (Button("Back to our own sky", {.width = -1})) Run("planet_set", "{\"own\":true}");
   }
 
+  float waterHeight = 0;
+  bool waterHeld = false;
   void WaterPanel() {
     Title("Water", "The sea's own colour on this planet, and the sky it mirrors.");
+    if (commands->Own() && picture->world()) {
+      Heading("Height");
+      if (!waterHeld && !commands->Busy()) waterHeight = picture->world()->map.water.present ? picture->world()->map.water.elevation : 0;
+      const Slid s = Slider("Water", &waterHeight, 0, 100, {.unit = "m", .digits = 1, .bySquare = true, .plain = 17.5f});
+      waterHeld = (waterHeld || s.changed) && !s.done;
+      if (s.done) Run("map_set", "{\"water\":" + Number(waterHeight) + "}");
+      Hint("Land that lies lower is under water. 0: none.");
+    }
     NeedsOurLight();
     Heading("Colour");
     PlanetColour("Water", "water", planet.water);
@@ -2403,7 +2415,7 @@ struct Panels::Impl {
       const int n = count[kind];
       if (!own && !n) return;
       const ImVec2 at = ImGui::GetCursorScreenPos();
-      if (Row(("##" + kind).c_str(), "      " + PointName(kind), std::to_string(n), own && pointKind == kind)) pointKind = kind, point = 0;
+      if (Row(("##" + kind).c_str(), "      " + PointName(kind), std::to_string(n), pointKind == kind)) pointKind = kind, point = 0;
       if (!ImGui::IsItemVisible()) return;
       const ImVec2 c(at.x + S(17), at.y + S(17));
       ImGui::GetWindowDrawList()->AddCircleFilled(c, S(5), PointColour(kind));
@@ -2411,8 +2423,18 @@ struct Panels::Impl {
     };
     Heading("Every map needs");
     for (const char* kind : {"start", "mass", "hydrocarbon"}) row(kind);
+    if (own && !point) {
+      Gap(8);
+      Slider("More mass for each player", &moreMass, 1, 32, {.plain = 6});
+      moreMass = std::round(moreMass);
+      if (Button("Spread it over the map", {.enabled = !commands->Busy(), .width = -1}))
+        Run("point_fill", "{\"what\":\"mass\",\"count\":" + Number(moreMass) + "}", [this](const JsonValue& v) {
+          const int n = static_cast<int>(v["mass_added"].NumberOr(0));
+          Say(n ? std::to_string(n) + " mass points added. Undo takes them away again." : "There is no room for more mass.");
+        });
+    }
     Heading("For the game's own AIs");
-    if (own) Hint("M28 finds its way without these."), Gap(4);
+    Hint(own ? "M28 finds its way without these. Choose a path to see it." : "Choose a path to see its points."), Gap(4);
     bool path = false;
     for (const moho::AiMarkerType& t : moho::AiMarkerTypes()) {
       const std::string type = t.type;
@@ -2425,7 +2447,16 @@ struct Panels::Impl {
       return Hint("A finished map keeps its markers as they are. On a map of your own you place them here.");
     }
     Gap(4);
-    if (Button(moreMarkers ? "Fewer kinds" : "More kinds", {.width = -1, .height = 28})) moreMarkers = !moreMarkers;
+    const float half = (Room() / look.scale - 8) / 2;
+    if (Button(moreMarkers ? "Fewer kinds" : "More kinds", {.width = half})) moreMarkers = !moreMarkers;
+    ImGui::SameLine(0, S(8));
+    if (Button("Fill in for me", {.enabled = !commands->Busy(), .width = half}))
+      Run("point_fill", "{\"what\":\"markers\"}", [this](const JsonValue& v) {
+        double n = 0;
+        for (const auto& kind : v["added"].members) n += kind.second.number;
+        Say(n > 0 ? Number(n) + " markers added. Undo takes them away again." : "Every kind that fits this map is there already.");
+      });
+    Tip("Sets every kind the map has none of yet");
     if (const maptool::Stage::Point* p = point ? stage->FindPoint(point) : nullptr) {
       Heading(p->kind == "start" ? ("Start place of player " + std::to_string(PlayerOf(*stage, point))).c_str() : PointName(p->kind).c_str());
       if (maptool::IsPath(p->kind)) Hint("The next one you set down is joined to it. Shift and a click on another joins the two, or parts them. Esc begins a new path."), Gap(8);
@@ -2445,7 +2476,7 @@ struct Panels::Impl {
     auto on = [this](float x, float z, ImVec2* at) { return picture->Project({x, picture->GroundHeight(x, z) + 0.1f, z}, &at->x, &at->y); };
     for (const auto& link : stage->links) {
       const maptool::Stage::Point *a = stage->FindPoint(link.first), *b = stage->FindPoint(link.second);
-      if (!a || !b) continue;
+      if (!a || !b || !PointShown(a->kind)) continue;
       const bool bad = check && std::find(check->badLinks.begin(), check->badLinks.end(), link) != check->badLinks.end();
       const ImU32 colour = bad ? IM_COL32(255, 59, 48, 255) : Faded(PointColour(a->kind), 0.75f);
       const int pieces = std::clamp(static_cast<int>(std::hypot(b->x - a->x, b->z - a->z) / 8), 1, 24);
@@ -2461,18 +2492,21 @@ struct Panels::Impl {
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     uint32_t under = 0;
     float best = S(13);
-    int player = 0;
-    for (const maptool::Stage::Point& p : stage->points) {
-      const bool start = p.kind == "start", chosenOne = p.number == point;
-      player += start;
-      ImVec2 at;
-      if (!on(p.x, p.z, &at) || at.x < -50 || at.y < -50 || at.x > Window().x + 50 || at.y > Window().y + 50) continue;
-      const float r = S(start ? 12.0f : 7.0f);
-      list->AddCircleFilled(at, r, PointColour(p.kind));
-      list->AddCircle(at, r, IM_COL32(0, 0, 0, 170), 0, S(1.5f));
-      if (chosenOne) list->AddCircle(at, r + S(4), IM_COL32_WHITE, 0, S(2));
-      if (start) PutText(list, at, std::to_string(player), kSmall, IM_COL32(20, 24, 30, 255), true, kMiddle);
-      if (const float far = std::hypot(at.x - mouse.x, at.y - mouse.y); far < best) best = far, under = p.number;
+    for (const bool starts : {false, true}) {  // (the start places last: on a large map they lie among their mass)
+      int player = 0;
+      for (const maptool::Stage::Point& p : stage->points) {
+        const bool start = p.kind == "start";
+        player += start;
+        ImVec2 at;
+        if (start != starts || !PointShown(p.kind) || !on(p.x, p.z, &at) || at.x < -50 || at.y < -50 || at.x > Window().x + 50 || at.y > Window().y + 50) continue;
+        const float r = S(start ? 12.0f : 7.0f);
+        list->AddCircleFilled(at, r, PointColour(p.kind));
+        list->AddCircle(at, r, IM_COL32(0, 0, 0, 170), 0, S(1.5f));
+        if (p.number == point) list->AddCircle(at, r + S(4), IM_COL32_WHITE, 0, S(2));
+        if (start) PutText(list, at, std::to_string(player), kSmall, IM_COL32(20, 24, 30, 255), true, kMiddle);
+        const float far = std::hypot(at.x - mouse.x, at.y - mouse.y);
+        if (far < best || (start && far < r)) best = far, under = p.number;
+      }
     }
     if (under && !ImGui::GetIO().WantCaptureMouse && !pointDrag)
       if (const maptool::Stage::Point* p = stage->FindPoint(under)) {
