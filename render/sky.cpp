@@ -202,7 +202,8 @@ float3 Aurora(float3 d, float start) {
     float high = (k + start) / steps;  // 0 the foot .. 1 the top
     float2 q = d.xz * ((1 + 1.3 * high) / (d.y + 0.03));
     float bend = 1.1 * sin(q.x * 0.33 + time * 0.021) + 0.55 * sin(q.x * 0.83 - time * 0.034 + 1.7) + 1.3 * (Noise(float3(q.x * 0.4, 3.1, time * 0.025)) - 0.5);
-    float rays = 0.35 + 1.1 * Noise(float3(q.x * 5.5 + bend, 7.7, time * 0.11));
+    float ray = Noise(float3(q.x * 8 + bend, 7.7, time * 0.11));
+    float rays = 0.2 + 2.1 * ray * ray;
     float waves = 0.2 + 0.8 * smoothstep(0.2, 0.65, Noise(float3(q.x * 0.28 + time * 0.018, 1.3, time * 0.03)));
     float a = (q.y + 5.2 + bend) * 3.2, b = (q.y + 8.2 - bend * 1.4) * 2.2;
     float curtain = exp(-a * a) + 0.55 * exp(-b * b);

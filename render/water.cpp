@@ -930,6 +930,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     own = lerp(own, lerp(float3(0.027, 0.672, 0.604), float3(0.001, 0.019, 0.058), 0.97), standing);
   }
 #endif
+  own *= 1 + planetWater.rgb;  // [planet]
   float3 color = lerp(under * kept, own * (bodyLight + lamps) * 0.6, hidden);  // ([relief] bodyLight)
 
   // foam: at the shore and round what stands in the water. Thick at the waterline and thinning to
@@ -1083,14 +1084,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float face = saturate(dot(N.xz, -lookWay) * 6);
     float glow = oceanLook.y * toward * toward * toward * up * up * face * saturate(1 - -toPixel.y * 2) * saturate(1.2 - sunDirection.y * 1.5) *
                  saturate(sunDirection.y * 6) * shadow;
-    color += float3(0.027, 0.672, 0.604) * sunLight * (glow * 0.35 * (1 - foam));
+    color += float3(0.027, 0.672, 0.604) * (1 + planetWater.rgb) * sunLight * (glow * 0.35 * (1 - foam));
   }
 #endif
   // the mirror: the sky, and what the picture shows that way
   float3 R = reflect(toPixel, N);
   R.y = max(R.y, 0.02);
   R = normalize(R);
-  float3 mirror = skyZenith.w > 0.5 ? ComputedSky(R) : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
+  float3 mirror = skyZenith.w > 0.5 ? ComputedSky(R) * PlanetMirror() : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
 #if RAYS
   [branch] if (rayEffects.x > 0.5) {
     // by ray tracing (ray_scene.h): what the mirrored ray meets (not the water itself: mask 1), lit as the rays light

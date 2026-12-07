@@ -80,6 +80,7 @@ struct WorldPicture::Impl {
   bool debug = false;                  // SetDebug
   std::string shaderCache;             // SetShaderCache
   std::vector<uint8_t>* checkCapture = nullptr;  // CaptureNextWindowFrame
+  std::function<void(gfx::Device&, int, int)> panels;  // [panels] SetWindowPanels
   std::unique_ptr<World> world;
   SimFrames frames;
   Frame frame;
@@ -897,6 +898,7 @@ void WorldPicture::Impl::LetGoForRecovery() {
     if (!m.cancelled.empty() || !m.going.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   // (the picture's own on the device: the handles mean nothing on the next one, which makes them again at need)
+  if (m.panels) m.panels(*m.device, 0, 0);  // [panels]
   m.layer = {};
   m.layerPipeline = {};
   m.layerMadeWidth = m.layerMadeHeight = 0;
@@ -1696,6 +1698,13 @@ void WorldPicture::Impl::LayInterface(int width, int height) {
     m.device->Draw(3);
   }
   m.layerPixels = nullptr;
+  if (m.panels) m.panels(*m.device, width, height);  // [panels]
+}
+
+void WorldPicture::SetWindowPanels(std::function<void(gfx::Device&, int, int)> draw) {
+  Impl& m = *impl_;
+  if (m.panels && m.device) m.panels(*m.device, 0, 0);
+  m.panels = std::move(draw);
 }
 
 void WorldPicture::CaptureNextWindowFrame(std::vector<uint8_t>* out) { impl_->checkCapture = out; }

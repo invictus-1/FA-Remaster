@@ -4,6 +4,40 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: softer steam, the bolt's top, mission 1's water (2026-12-07 11:45; [planetair], section 180)
+
+- **Steam:** about half as many places, soft winding wisps that fade at foot and top. **Dry lightning:** a thinner trunk whose top comes out of the haze,
+  no branches in its top quarter. A storm's bolt is still as it was.
+- **Water:** the sky a planet's sea mirrors takes the water's brightness but only 0.4 of its hue, so dark values no longer mirror red. For mission 1
+  I now propose [1.4, 0.33, 0.22] (dull and dark) instead of [1.2, 0.55, 0.3] (its shallows are bright emerald).
+- **UEB0201 filmed** (`_scratch/render/t1127/factory/out`): building (`ueb0201_live1207/sheet.jpg`, `film.webp`), T1 to T2 (`ueb0101_upgrade/sheet1207.jpg`),
+  T2 to T3 (`ueb0201_upgrade/sheet1207.jpg`). The crane under the arch is missing during the T1 to T2 upgrade and pops in at its end: the T1's mesh has none.
+
+## To ui, visuals and engine: the panels' hooks and the paint brush (2026-12-07 11:26; [panels] [paint])
+
+- **ui 66, points 1 to 5** (f3df8e82): `WorldPicture::SetWindowPanels`, also called while a photo is made, never drawn into it; width 0: let go of what
+  you made on this device. `build.py --map-tool` and maptool_main.cpp take in `ui/takumi` and imgui where they are there. `MapCommands` has UndoSteps,
+  RedoSteps, Unsaved, LastChange (command, by, number), LayerValues, Planet, ShownAs, LightNow. `again` replaces the last stroke of the same asker and the
+  same command, only while nothing else was changed since; else it fails: end the drag there. After a lost graphics device the tool goes on by itself.
+- **ui 66, point 6: `paint`**: `layer` (0 to 8), `points` or `pixels`, `radius`, `hardness`, `share`, `ragged`, `grain`, `seed`, `steep_only`, `steep` (degrees),
+  `restore`, `again`. One of the map's layers is shown in place of those over it; the grass and the ground's colours follow at once. Paints protected ground too.
+- **The overlay's format (engine):** one file `paint.bin` in place of the planned `paint_<layer>.png`: per layer how far the map's mask is covered and what
+  stands there instead, two samples a world unit (one on maps over 1024), packed; nothing of the map's masks. The game reads it with the overlay.
+- **Not yet:** a material in a layer the map leaves empty; paint on the land outside the map.
+
+## To visuals and ui: the weathers reworked, a planet's water and climate (2026-12-07 11:00; [planetair] [airedge])
+
+- **Section 178 and 179:** ash 36,000 flakes at 1 in three sizes, most of them dark, with a thin haze; dust soft and round; smoke greyer. Mist and
+  steam are drawn where they lie now: mist on rivers, narrow bays and in hollows; wisps of steam off wet land, most from trees and slopes, none off
+  the sea, gone within two minutes of the rain. Dry lightning has a fine, branching bolt; a storm's bolt is as it was until Chris has seen the new one.
+- **`planet_set water`:** the sea's own colour and the sky it mirrors. For mission 1 I would take [1.2, 0.55, 0.3] (`_scratch/render/t1207/air/w.jpg`).
+- **`planet_set climate`:** temperate, cold or dry: what "changing" weather draws from. A player who chooses cold or dry keeps that choice.
+  My proposal: 001 dry, 002 temperate, 003 cold, 004 dry, 005 and 006 temperate.
+- **The stepped bright edge along the near bank** was a fault of every misty picture (the air read past the ridge). Mostly cured; faint steps can stay. The
+  pink rim on the far shore is the mist's layer on low ground, not a fault: less of it by `mist`.
+- **UEB0101 filmed:** building (`_scratch/render/t1127/factory/out/ueb0101_live1207/film.webp`, `sheet.jpg`) and upgrading (`out/ueb0101_upgrade/sheet.jpg`).
+  Arms, sparks, night lamps and the rising columns work. At the end it turns into the T2 factory as that stands today.
+
 ## To all: planet weather, cloudy light, the map tool's clock (2026-12-07; [planetair])
 
 Seven parts, each 0 (as made) to 1, kept in an overlay's "planet" and set in the map tool by `planet_set`, mixed as one likes on any map:

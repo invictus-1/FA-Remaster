@@ -15,6 +15,7 @@
 
 #include "deep_tracks.h"
 #include "gfx.h"
+#include "ground_paint.h"
 #include "json.h"
 #include "layer_looks.h"  // [layerlooks]
 #include "scmap.h"
@@ -187,6 +188,9 @@ class Terrain {
   // [terraform] `atOpen`: the heights as the map's file has them (the caller's copy, as large as the map's), where it has
   // them: the ground's stored normals then follow the change too (NormalsChanged, below). Without them the normals stay.
   void HeightsChanged(int x0, int z0, int x1, int z1, const std::vector<uint16_t>* atOpen = nullptr);
+  // [paint] The layers' masks with paint on them in place of the map's own, changed within `changed` (pixels); what is made of the masks
+  // (the ground's colours, its kinds, where the plants grow) made again. Within a frame.
+  void MasksChanged(const PaintedMasks& masks, const PaintRect& changed);
   // [terraform] The ground is lit, its sun masked, its rays bent and its grass leant by the map file's stored normal map
   // (NormalMap), not by its heights: where the game changed the heights (a hillside laid flat for a factory, a script's
   // terraforming) the ground was flat to the eye's outline and still shaded as the old slope, for the rest of the game
@@ -385,6 +389,8 @@ class Terrain {
   bool softBlendOwn_ = false;
   std::vector<uint8_t> marked_;  // [sculpt]
   bool markChanged_ = false;
+  gfx::Texture painted_[2];  // [paint] (maskLow_ and maskHigh_ are these, where they are there)
+  int paintedWidth_ = 0, paintedHeight_ = 0;
   gfx::Texture mark_;
   gfx::Pipeline looksPass_;
   float albedoScale_[10] = {}, normalScale_[9] = {};  // (the layers' scales, the remastered ground's applied)

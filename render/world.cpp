@@ -1513,7 +1513,7 @@ std::vector<SnowProp> World::SnowPropList(int* trees) const {
 // spells bring snow (the cold one's; an autumn map's temperate weather draws from the autumn climate, as AdvanceWeather).
 bool World::SnowAhead() const {
   if (snow > 0 || snowLying > 0) return true;
-  const Climate climateNow = seasonOpen_ == Season::Autumn && climate == Climate::Temperate ? Climate::Autumn : climate;
+  const Climate climateNow = ClimateNow();
   return weatherAuto && ClimateSnows(climateNow);
 }
 
@@ -1578,6 +1578,13 @@ bool World::AreaMakesVolume(const FrameHit& hit) const {
   return shot.find("torpedo") == std::string::npos && shot.find("depthcharge") == std::string::npos;
 }
 
+Climate World::ClimateNow() const {
+  if (climate != Climate::Temperate) return climate;
+  if (planet.climate == "cold") return Climate::Cold;
+  if (planet.climate == "dry") return Climate::Dry;
+  return seasonOpen_ == Season::Autumn && planet.climate.empty() ? Climate::Autumn : climate;
+}
+
 float World::GroundHeight(float x, float z) const {
   if (!haveMap_) return 0;
   const float y = map.Height(x, z);
@@ -1594,7 +1601,7 @@ static float SetIn(float falling) { return std::clamp(falling * 8, 0.0f, 1.0f); 
 float World::AdvanceWeather(float time, double clock) {
   if (weatherAuto) {
     // [seasons] an autumn map's weather draws from the autumn climate where the host leaves it temperate
-    const Climate climateNow = seasonOpen_ == Season::Autumn && climate == Climate::Temperate ? Climate::Autumn : climate;
+    const Climate climateNow = ClimateNow();
     const WeatherNow now = WeatherAt(weatherSeed, clock, climateNow, weatherSpell);
     cloudCover = now.clouds;
     rain = now.rain;
@@ -1694,6 +1701,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     heightsSet_.clear();
     grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);
     raysGround_ = false;  // (the ray scene's ground made again)
+  }
+  if (!paintSet_.Empty()) {  // [paint]
+    terrain.MasksChanged(painted_, paintSet_);
+    coverA_ = coverB_ = {};  // (where the plants grow: asked for again)
+    paintSet_ = {};
   }
   // (the scene at a share of the screen's size when FSR brings it up; what is measured on the
   // screen - icons, bars, the points the interface asks about - at the screen's own)
@@ -1958,7 +1970,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // (photomode) a moment of the picture's own: this frame's hour and weather, the game's own moved on and kept aside
   if (moment.on && look == Look::Modern) PutMomentIn(time, clock);
   // [seasons] an autumn map's weather draws from the autumn climate where the host leaves it temperate (AdvanceWeather)
-  const Climate climateNow = seasonOpen_ == Season::Autumn && climate == Climate::Temperate ? Climate::Autumn : climate;
+  const Climate climateNow = ClimateNow();
   if (timeOfDay >= 0 && look == Look::Modern) {
     // the weather: what it is by itself, its clouds, and what it has done to surfaces by now
     float flash = 0;
@@ -2020,7 +2032,49 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       clouds.boltAt = Vec3{from.x, clouds.Underside(camera.Eye().y) + clouds.Thick() * 0.3f, from.z};  // (cloudzoom: where the march has the layer)
       clouds.boltReach = clouds.Thick() * 0.9f;
       clouds.boltLight = Vec3{0.8f, 0.86f, 1.0f} * (flash * 8 / skyLight.exposure);
-      const int pieces = 18;
+      // [planetair] a planet's dry lightning: a fine one, broken into ever smaller steps, its branches thinning out and fading
+      const bool fine = planetWeather && planet.dryLightning > 0;
+      if (fine) {
+        uint32_t draw = 1000;
+        auto some = [&] { return WeatherDraw(weatherSeed, stroke, ++draw) - 0.5f; };
+        // (a way from a to b, broken at its middle `times` times over; drawn from `width` to `tip` of it, its light to `end`)
+        // (`fade`: the share of it over which it comes out of the haze, thin and faint at first)
+        auto come = [](float s, float fade) {
+          const float t = fade > 0 ? std::clamp(s / fade, 0.0f, 1.0f) : 1.0f;
+          return t * t * (3 - 2 * t);
+        };
+        auto way = [&](Vec3 a, Vec3 b, int times, float bend, float width, float tip, float bright, float end, float fade = 0) {
+          std::vector<Vec3> at{a, b};
+          for (int t = 0; t < times; ++t) {
+            std::vector<Vec3> finer;
+            for (size_t i = 0; i + 1 < at.size(); ++i) {
+              const float far = Length(at[i + 1] - at[i]) * bend;
+              finer.push_back(at[i]);
+              finer.push_back((at[i] + at[i + 1]) * 0.5f + Vec3{some() * far, some() * far * 0.5f, some() * far});
+            }
+            finer.push_back(b);
+            at = std::move(finer);
+          }
+          for (size_t i = 0; i + 1 < at.size(); ++i) {
+            const float s = static_cast<float>(i) / static_cast<float>(at.size() - 1);
+            const float in = come(s, fade);
+            shafts.AddBolt(at[i], at[i + 1], width * (1 + (tip - 1) * s) * (0.35f + 0.65f * in), light * (bright * (1 + (end - 1) * s) * in));
+          }
+          return at;
+        };
+        const float thin = std::max(0.1f, placing.distance * 0.0024f), tall = top - foot.y;
+        const std::vector<Vec3> main = way(from, foot, 7, 0.45f, thin * 0.67f, 0.8f, 1, 0.9f, 0.3f);
+        for (size_t i = 0; i + 8 < main.size(); i += 8)  // (its glow in the air)
+          shafts.AddBolt(main[i], main[i + 8], thin * 6, light * (0.05f * come(static_cast<float>(i + 4) / static_cast<float>(main.size()), 0.45f)));
+        for (size_t i = 30; i + 12 < main.size(); i += 6 + static_cast<size_t>((some() + 0.5f) * 14)) {
+          const float turn = some() * 6.2832f, long_ = tall * (0.10f + 0.22f * (some() + 0.5f));
+          const Vec3 tip = main[i] + Vec3{std::cos(turn) * long_ * 0.8f, -long_ * 0.8f, std::sin(turn) * long_ * 0.8f};
+          const std::vector<Vec3> branch = way(main[i], tip, 5, 0.42f, thin * 0.6f, 0.4f, 0.4f, 0.05f);
+          const float off = turn + some() * 2.4f;
+          way(branch[14], branch[14] + Vec3{std::cos(off) * long_ * 0.35f, -long_ * 0.3f, std::sin(off) * long_ * 0.35f}, 4, 0.42f, thin * 0.4f, 0.4f, 0.2f, 0.03f);
+        }
+      }
+      const int pieces = fine ? 0 : 18;
       for (int k = 1; k <= pieces; ++k) {
         const float t = static_cast<float>(k) / pieces;
         const uint32_t n = static_cast<uint32_t>(k);
@@ -2048,7 +2102,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         }
         from = to;
       }
-      lights.Add(foot + Vec3{0, 3, 0}, 45, Vec3{0.8f, 0.86f, 1.0f} * (flash * 6 / skyLight.exposure));
+      lights.Add(foot + Vec3{0, 3, 0}, fine ? 60.0f : 45.0f, Vec3{0.8f, 0.86f, 1.0f} * (flash * 6 / skyLight.exposure));
     }
     // (volume explosions) a nuke's flash lights the sky and everything under it for a moment, as lightning does, and
     // the clouds over it from within (to an eye opened for the night less than lightning: lit as by lightning's measure,
@@ -2092,15 +2146,17 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
                                    : std::min(fog, 0.25f) + 0.15f * std::max(fog - 0.25f, 0.0f);
     c.weather[2] = 0.0035f * fogAll + 0.0007f * rain + 0.0010f * snow;
     c.weather[3] = 0.55f + 0.3f * fogAll;
-    if (planetWeather && planet.smoke > 0) {  // [planetair]
-      c.weather[2] += 0.0008f * planet.smoke;
+    if (planetWeather && planet.smoke + planet.ash > 0) {  // [planetair] (a thin haze with the ash)
+      c.weather[2] += 0.0008f * planet.smoke + 0.0004f * planet.ash;
     }
+    for (int i = 0; i < 3; ++i) c.planetWater[i] = planet.water[i] - 1;  // [planet] (as made: 0)
     distantLand.thickAir = c.weather[2];  // (beyondland: the weather's own, before a cinematic camera's least)
     // (cinecam) a cinematic camera low over the land sees far toward the horizon: some of the air's haze then, even
     // in clear weather, so that the distance lies back as it does outdoors
     if (camera.cinematic) c.weather[2] = std::max(c.weather[2], cinematicHaze * hazeAmount);  // ([hazeamt])
     // the mist on low ground
     mistNow = mist;
+    planetMist_ = planetSteam_ = 0;
     if (mistNow < 0) {
       auto rise = [](float from, float to, float h) {
         const float t = std::clamp((h - from) / (to - from), 0.0f, 1.0f);
@@ -2114,7 +2170,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       // ([seasons] more in autumn)
       // ([hazeamt] the hour's and the wet ground's by the player's amount; the fog's is the weather's)
       mistNow = byHour * (climateNow == Climate::Dry ? 0.25f : climateNow == Climate::Autumn ? 1.3f : 1.0f) * hazeAmount + 0.5f * (lowFog ? std::min(fog, 0.25f) : fog) + 0.4f * wet * (1 - SetIn(rain)) * hazeAmount;  // ([onset]; [weather] the low fog's below)
-      if (planetWeather) mistNow += 2 * planet.mist * byHour + 0.6f * planet.steam * wet * (1 - SetIn(rain));  // [planetair] (0 and 0 as made)
+      if (planetWeather) {  // [planetair] (a little of it in the air all over; the most of it drawn where it lies, planet_air.h)
+        mistNow += 0.4f * planet.mist * byHour;
+        planetMist_ = planet.mist * std::min(byHour * 2, 1.0f) * (1 - 0.7f * SetIn(rain));
+        planetSteam_ = planet.steam * std::clamp(wet * 1.6f - 0.3f, 0.0f, 1.0f) * (1 - SetIn(rain)) * (1 - SetIn(snow));
+      }
       mistNow = std::clamp(mistNow * (1 - 0.5f * rain), 0.0f, 1.0f) * (1 - SetIn(snow));
     } else if (hazeAmount != 1) {
       mistNow = std::min(mistNow * hazeAmount, std::max(mistNow, 1.0f));  // ([hazeamt] a set amount of mist too)
@@ -3019,6 +3079,18 @@ void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_
   heightsSet_.push_back({x0, z0, x1, z1});
 }
 
+void World::SetPaint(const GroundPaint& paint, const PaintRect& samples) {  // [paint]
+  if (!haveMap_) return;
+  if (!painted_.Open()) {
+    if (paint.Empty()) return;
+    painted_.Begin(map, paint);
+    paintSet_ = {0, 0, painted_.width - 1, painted_.height - 1};
+    painted_.Lay(paint, paint.All());
+    return;
+  }
+  paintSet_.Take(painted_.Lay(paint, samples));
+}
+
 void World::AddCombat(FrameCombat&& combat) {
   hitsTaken += static_cast<int>(combat.hits.size());
   impactsTaken += static_cast<int>(combat.impacts.size());
@@ -3090,6 +3162,8 @@ void World::OpenOverlay(const std::string& mapPath) {
   heightsFile_.clear();
   lift = GroundLift();
   levelled_.clear();
+  painted_ = PaintedMasks();  // [paint]
+  paintSet_ = {};
   if (!mapOverlay || mapPath.empty()) return;
   const std::string beside = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/";
   std::string why;
@@ -3098,7 +3172,21 @@ void World::OpenOverlay(const std::string& mapPath) {
     std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   };
-  const std::string materials = read("materials.json"), heights = read("heights.bin");
+  const std::string materials = read("materials.json"), heights = read("heights.bin"), painted = read("paint.bin");
+  if (!painted.empty()) {  // [paint] (its masks in the place of the map's own)
+    GroundPaint paint;
+    paint.Begin(map.width, map.height);
+    if (!paint.Read(painted, &why)) {
+      fprintf(stderr, "render: the map's overlay: paint.bin: %s (not used)\n", why.c_str());
+    } else if (!paint.Empty()) {
+      PaintedMasks masks;
+      masks.Begin(map, paint);
+      masks.Lay(paint, paint.All());
+      map.maskLow = masks.Dds(false);
+      map.maskHigh = masks.Dds(true);
+      printf("render: the map's overlay: its ground's layers painted\n");
+    }
+  }
   if (!materials.empty()) {
     JsonValue json;
     if (ReadJson(materials, &json, &why)) {
@@ -5815,6 +5903,8 @@ void World::Render() {
       volumes.Draw(view, post.Depth(), camera.zNear);
     }
     if (buildNow_ && hide.find("particles") == std::string::npos) build.Draw(view, post.Depth(), camera);  // (buildfx: the sparks)
+    if ((planetMist_ > 0 || planetSteam_ > 0) && planetWeather && look == Look::Modern && view.constants.skyZenith[3] > 0.5f)
+      planetAir.DrawVapour(view, camera, post.Depth(), planetMist_, planetSteam_);  // [planetair]
     Stage("lamp shafts");
     shafts.Draw(view, post.Depth(), camera.zNear);
     if (exhaustsNow_ && hide.find("bands") == std::string::npos) {  // (unitsfx: the real exhausts' plumes)
