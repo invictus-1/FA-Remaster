@@ -5941,6 +5941,41 @@ end
 
 
 
+--FA Remastered variant: M28's own clearing of an engineer's queued buildings (from ClearEngineerTracking), also for a build order that replaces the engineer's orders (M28Orders)
+function ForgetQueuedBuildings(oEngineer)
+    if M28Utilities.IsTableEmpty(oEngineer[reftQueuedBuildings]) == false then
+        for iEntry, tOrderDetails in oEngineer[reftQueuedBuildings] do
+            local tLZOrWZTeamData, tLZOrWZData
+            if tOrderDetails[subrefPlateauOrZero] > 0 then
+                tLZOrWZData = M28Map.tAllPlateaus[tOrderDetails[subrefPlateauOrZero]][M28Map.subrefPlateauLandZones][tOrderDetails[subrefLandOrWaterZone]]
+                tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][oEngineer:GetAIBrain().M28Team]
+            else
+                tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[tOrderDetails[subrefLandOrWaterZone]]][M28Map.subrefPondWaterZones][tOrderDetails[subrefLandOrWaterZone]]
+                tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][oEngineer:GetAIBrain().M28Team]
+            end
+            ChangeQueuedLocationsTracker(tOrderDetails[subrefBuildingLocation], tLZOrWZData, tOrderDetails[subrefBuildingRadius], false)
+
+            if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefQueuedBuildings]) == false then
+                for iLZEntry, tLZOrderDetails in tLZOrWZTeamData[M28Map.subrefQueuedBuildings] do
+                    if tLZOrderDetails[M28Map.subrefQueueRef] == tOrderDetails[subrefQueueRef] then
+                        table.remove(tLZOrWZTeamData[M28Map.subrefQueuedBuildings], iLZEntry)
+                        break
+                    end
+                end
+            end
+        end
+    end
+    oEngineer[reftQueuedBuildings] = nil
+end
+
+--FA Remastered variant: the blueprint the engineer's last build order has, where it is of the category too; otherwise sBlueprint. With mods several shields fit, and GetBlueprintThatCanBuildOfCategory picks one at random at every call
+function VariantKeepBlueprint(oEngineer, iCategory, sBlueprint)
+    local tLastOrder = oEngineer[M28Orders.reftiLastOrders][1]
+    local sLast = tLastOrder[M28Orders.subrefsOrderBlueprint]
+    if sBlueprint and sLast and tLastOrder[M28Orders.subrefiOrderType] == M28Orders.refiOrderIssueBuild and EntityCategoryContains(iCategory, sLast) then return sLast end
+    return sBlueprint
+end
+
 function ClearEngineerTracking(oEngineer)
     local bDebugMessages = false if M28Profiler.bGlobalDebugOverride == true then   bDebugMessages = true end
     local sFunctionRef = 'ClearEngineerTracking'
@@ -6026,30 +6061,7 @@ function ClearEngineerTracking(oEngineer)
     end
 
     --Clear any queued building orders
-    if M28Utilities.IsTableEmpty(oEngineer[reftQueuedBuildings]) == false then
-        if bDebugMessages == true then LOG(sFunctionRef..': removing from table of queued buildings, size of table='..table.getn(oEngineer[reftQueuedBuildings])) end
-        for iEntry, tOrderDetails in oEngineer[reftQueuedBuildings] do
-            local tLZOrWZTeamData, tLZOrWZData
-            if tOrderDetails[subrefPlateauOrZero] > 0 then
-                tLZOrWZData = M28Map.tAllPlateaus[tOrderDetails[subrefPlateauOrZero]][M28Map.subrefPlateauLandZones][tOrderDetails[subrefLandOrWaterZone]]
-                tLZOrWZTeamData = tLZOrWZData[M28Map.subrefLZTeamData][oEngineer:GetAIBrain().M28Team]
-            else
-                tLZOrWZData = M28Map.tPondDetails[M28Map.tiPondByWaterZone[tOrderDetails[subrefLandOrWaterZone]]][M28Map.subrefPondWaterZones][tOrderDetails[subrefLandOrWaterZone]]
-                tLZOrWZTeamData = tLZOrWZData[M28Map.subrefWZTeamData][oEngineer:GetAIBrain().M28Team]
-            end
-            ChangeQueuedLocationsTracker(tOrderDetails[subrefBuildingLocation], tLZOrWZData, tOrderDetails[subrefBuildingRadius], false)
-
-            if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.subrefQueuedBuildings]) == false then
-                for iLZEntry, tLZOrderDetails in tLZOrWZTeamData[M28Map.subrefQueuedBuildings] do
-                    if tLZOrderDetails[M28Map.subrefQueueRef] == tOrderDetails[subrefQueueRef] then
-                        table.remove(tLZOrWZTeamData[M28Map.subrefQueuedBuildings], iLZEntry)
-                        break
-                    end
-                end
-            end
-        end
-    end
-    oEngineer[reftQueuedBuildings] = nil
+    ForgetQueuedBuildings(oEngineer)
 
     --Clear assisting engineers
     if M28Utilities.IsTableEmpty(oEngineer[M28UnitInfo.reftoUnitsAssistingThis]) == false then
@@ -7116,6 +7128,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                                 iEngineerBuildOrderCount = iEngineerBuildOrderCount + 1
                                 --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition, oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
                                 local sBlueprintToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, iShieldCategoryToBuild, oEngineer, false,  false,          false,          nil,                                false)
+                                sBlueprintToBuild = VariantKeepBlueprint(oEngineer, iShieldCategoryToBuild, sBlueprintToBuild)
                                 if bDebugMessages == true then LOG(sFunctionRef..': Checking what shields engineer '..(oEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEngineer) or 'nil')..' can build; iOptionalFactionRequired='..(iOptionalFactionRequired or 'nil')..'; Will try and build unit '..sBlueprintToBuild..' at position '..repru(tPositionToBuild)) end
                                 --Have the 4th engineer try to build in the alt location, so if the main location is blocked we may still get construction started
                                 if iEngineerBuildOrderCount == 4 and tAltPositionToBuild then
@@ -7147,6 +7160,7 @@ function ActiveShieldMonitor(oUnitToProtect, tLZTeamData, iTeam)
                                         for iEngineer, oEngineer in toEngineersOfWrongFaction do
                                             --GetBlueprintThatCanBuildOfCategory(aiBrain, iCategoryCondition,                                   oFactory, bGetSlowest, bGetFastest, bGetCheapest, iOptionalCategoryThatMustBeAbleToBuild, bIgnoreTechDifferences)
                                             local sBlueprintToBuild = M28Factory.GetBlueprintThatCanBuildOfCategory(aiBrain, M28UnitInfo.refCategoryFixedShield * categories.TECH3, oEngineer, false,       false,          false,      nil,                                 false)
+                                            sBlueprintToBuild = VariantKeepBlueprint(oEngineer, M28UnitInfo.refCategoryFixedShield * categories.TECH3, sBlueprintToBuild)
                                             if bDebugMessages == true then LOG(sFunctionRef..': Checking what shields engineer '..(oEngineer.UnitId or 'nil')..(M28UnitInfo.GetUnitLifetimeCount(oEngineer) or 'nil')..' can build as backup as dont have right faction; iOptionalFactionRequired='..(iOptionalFactionRequired or 'nil')..'; Will try and build unit '..(sBlueprintToBuild or 'nil')..' at position '..repru(tPositionToBuild)) end
                                             if sBlueprintToBuild then
                                                 M28Orders.IssueTrackedBuild(oEngineer, tPositionToBuild, sBlueprintToBuild, false, 'SBkEBS')

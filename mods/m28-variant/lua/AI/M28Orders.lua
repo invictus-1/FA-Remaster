@@ -574,6 +574,7 @@ function IssueTrackedMoveAndBuild(oUnit, tBuildLocation, sOrderBlueprint, tMoveT
                     --LOG('IssueTrackedMoveAndBuild: Will clear commands of the unit')
                     oUnit[refiMoveAndBuildStuckCount] = (oUnit[refiMoveAndBuildStuckCount] or 0) + 1 --See also M28Conditions.refiEngineerStuckCheckCount
                     IssueTrackedClearCommands(oUnit)
+                    M28Engineer.ForgetQueuedBuildings(oUnit) --FA Remastered variant
                 end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
                 oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
@@ -614,7 +615,10 @@ function IssueTrackedBuild(oUnit, tOrderPosition, sOrderBlueprint, bAddToExistin
                 end
             end
             if not(tLastOrder[subrefiOrderType] == refiOrderIssueBuild and sOrderBlueprint == tLastOrder[subrefsOrderBlueprint] and M28Utilities.GetDistanceBetweenPositions(tOrderPosition, tLastOrder[subreftOrderPosition]) <= 0.5) then
-                if not(bAddToExistingQueue) then IssueTrackedClearCommands(oUnit) end
+                if not(bAddToExistingQueue) then
+                    IssueTrackedClearCommands(oUnit)
+                    M28Engineer.ForgetQueuedBuildings(oUnit) --FA Remastered variant
+                end
                 if not(oUnit[reftiLastOrders]) then oUnit[reftiLastOrders] = {} oUnit[refiOrderCount] = 0 end
                 oUnit[refiOrderCount] = oUnit[refiOrderCount] + 1
                 table.insert(oUnit[reftiLastOrders], {[subrefiOrderType] = refiOrderIssueBuild, [subrefsOrderBlueprint] = sOrderBlueprint, [subreftOrderPosition] = {tOrderPosition[1], tOrderPosition[2], tOrderPosition[3]}})
