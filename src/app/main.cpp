@@ -57,6 +57,7 @@
 #include "core/sim_heap.h"
 #include "sim/sim_snapshot.h"
 #include "sim/sim.h"
+#include "sim/scmap_file.h"
 #include "sim/terrain.h"
 #include "sim/units.h"
 
@@ -633,6 +634,43 @@ void LogView(Sim& sim, size_t syncBeats, size_t syncBytes, const std::string& la
   }
 }
 
+
+// A map file read whole and written back byte for byte; one prop more, seen by the simulation's reader; cut and damaged
+// files refused or read, never a crash.
+int ScmapSelfTest(const std::string& file) {
+  const std::optional<std::string> data = hostfs::ReadFile(file);
+  ScmapFile m, again;
+  std::string why, out;
+  if (!data || !m.Read(*data, &why)) return printf("scmap: FAILED: %s: %s\n", file.c_str(), data ? why.c_str() : "no such file"), 1;
+  int bad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if (!ok) ++bad, printf("scmap: FAILED: %s: %s\n", file.c_str(), what);
+  };
+  check(m.Write(&out, &why) && out == *data, "written back byte for byte");
+  const size_t props = m.props.size(), end = data->size() - m.rest.size();
+  m.props.push_back({"/env/evergreen/props/trees/pine06_s1_prop.bp", {7, 8, 9}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {1, 1, 1}});
+  check(m.Write(&out, &why) && again.Read(out, &why) && again.props.size() == props + 1, "one prop more");
+  if (TerrainMap map; m.version != 53) check(map.Load(out, &why) && map.props.size() == props + 1 && map.props.back().position.z == 9, "the simulation's reader");
+  m.heights.pop_back();
+  out = "kept";
+  check(!m.Write(&out, &why) && out == "kept", "heights of another size");
+  for (size_t i = 0; i < 40; ++i) check(!again.Read(std::string_view(*data).substr(0, end * i / 40), &why) && again.props.size() == props + 1, "a cut file");
+  check(!again.Read(std::string_view(*data).substr(0, end - 1), &why), "the last byte cut");
+  if (data->size() < 8000000) {
+    std::string hurt = *data;
+    uint32_t r = 1;
+    for (int i = 0; i < 300; ++i) {
+      r = r * 1664525 + 1013904223;
+      const size_t at = i < 150 ? hurt.size() - 1 - r % (hurt.size() / 4) : r % hurt.size();
+      const char was = std::exchange(hurt[at], static_cast<char>(r >> 24));
+      if (again.Read(hurt, &why)) check(again.Write(&out, &why) && out == hurt, "a damaged file that still reads");
+      hurt[at] = was;
+    }
+  }
+  printf("scmap: version %d, %d x %d, %zu decals, %zu props, %zu bytes after them: %s: %s\n", m.version, m.width, m.height, m.decals.size(), props,
+         m.rest.size(), bad ? "FAILED" : "ok", file.c_str());
+  return bad ? 1 : 0;
+}
 
 // An overlay of a real map written, read back and read damaged; the walked share of the map for the log.
 int MapOverlaySelfTest(const std::string& file) {
@@ -2427,6 +2465,7 @@ int main(int argc, char** argv) {
     else if (a == "--twice") o.twice = true;
     else if (a == "--then-session") o.thenSession = next();
     else if (a == "--map-overlay-selftest") return MapOverlaySelfTest(next());  // (sim/map_overlay.h, on an .scmap file)
+    else if (a == "--scmap-selftest") return ScmapSelfTest(next());  // (sim/scmap_file.h, the same)
     else if (a == "--workers-selftest") {  // the worker pool's own check (core/workers.h), with MOHO64_THREADS / _PAR_CHECK
       WorkerPool pool(ThreadsFromEnvironment(), ParCheckFromEnvironment());
       SimFpScope fp;  // (as a sim entry does: the calling thread takes tasks too)
