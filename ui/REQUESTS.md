@@ -3167,7 +3167,8 @@ D. `unit_look_get`, `unit_look_save`: the recipe for visuals' bake, `<work>/look
 
 ### 70. Takumi: one player for a unit's death and for effects (2026-12-07 13:50)
 
-**OPEN**, not blocking. Chris's wishes: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE" (D1) and "EFFECTS PAGE". One player serves both. Shapes and names are yours to change.
+**OPEN**, not blocking. The death is there (render bb9faf34: death_play, play_set, play_part, play_save) and has its panel; open: the starts of the Effects page (a weapon
+fired, one shot, one effect alone), with the same play_ commands. Chris's wishes: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE" (D1) and "EFFECTS PAGE". One player serves both. Shapes and names are yours to change.
 
 A. `effect_list {unit}`: what can be played of it: its death, each weapon (shot, flight, hit), its other effects; and the parts of each (emitters, lights, marks, wreck).
 B. `effect_play {unit, effect, at, speed, loop, over: ground | water}`, `effect_pause`, `effect_step {seconds}` (back too, if it can be run again from the start), and where
