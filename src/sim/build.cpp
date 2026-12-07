@@ -33,6 +33,7 @@
 #include <deque>
 
 #include "core/dmath.h"
+#include "core/sim_heap.h"
 #include "core/log.h"
 #include "script/script_state.h"
 #include "sim/ai_build.h"
@@ -112,6 +113,7 @@ const DepositCells* DepositIndex(const Sim& sim) {
   const TerrainMap* map = sim.map();
   if (!map || map->width() <= 0 || map->height() <= 0) return nullptr;
   DepositCells& c = slot.For(sim);
+  const simheap::InGame inGame(&c);
   auto same = [](const ResourceDeposit& a, const ResourceDeposit& b) {
     return a.x0 == b.x0 && a.z0 == b.z0 && a.x1 == b.x1 && a.z1 == b.z1 && a.type == b.type;
   };

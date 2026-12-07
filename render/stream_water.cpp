@@ -26,6 +26,14 @@ cbuffer StreamConstants : register(b1) {
   float4 mapInfo;           // x, y the map's width and height; z its height unit; w 1 for a white water ribbon
   float4 streamLook;        // x the deepest water, as a share of the half width; y how murky; z its speed, times; w a view for checking
   float4 seaInfo;           // [stream mouth] x the sea's level (below -1e8: no sea)
+  // [streamjoin] the ribbons this one runs into or that run into it (two at most), where they lie near it
+  float4 joinOwn;           // x how soon its own downstream end closes in, times (1: over the last unit and a half)
+  float4 joinInfo[2];       // x how many of the other's cross-sections follow (0: none), y 1 where this ribbon is laid over the
+                            // other; z as joinOwn.x, the other's
+  float4 joinBox[2];        // the place they lie in: its least x, z and most x, z
+  float4 joinAt[64];        // a cross-section (32 for each): x, z its middle; z its half width; w how far downstream
+  float4 joinMore[64];      // x, y from its run's start and to its run's end; z, w toward its bank at u = 1
+  float4 joinBed[64];       // x the bed's depth share ([streamuv1]); y its height
 };
 Texture2D behind : register(t0);  // (kStreamBehindSlot)
 #if SAMPLES > 1
@@ -224,6 +232,45 @@ float StandsAt(float3 p) {
   return stands;
 }
 
+// The shore's wavering along a bank (`side` -1 or 1), lapping a little.
+float ShoreWaver(float downstream, float side, float halfW) {
+  return (CloudNoise(float3(downstream * 1.3, side * 5.0, 0.5)) - 0.5) * min(0.16, halfW * 0.3) + sin(time * 1.7 + downstream * 2.3) * 0.006;
+}
+// The bed's depth across a ribbon: none at the banks, deepest in the middle; pools and shallows along it.
+float BedAcross(float across, float downstream, float halfW) {
+  float x = saturate(abs(across) / halfW);
+  return streamLook.x * halfW * (1 - x * x) * (0.7 + 0.6 * CloudNoise(float3(downstream * 0.11, 3.7, 1.3)));
+}
+
+// [streamjoin] Another ribbon's water (the join `j`) at `p`: how far in from its edge (below 0: outside it) and how deep its
+// bed is there, worked out as that ribbon's own pixels do. (Where it runs at another height, a fall over its pool, it is
+// not there.)
+void OtherWater(int j, float3 p, out float inside, out float bed) {
+  float best = -1e9, away = 0;
+  float4 at = 0, more = 0, rest = 0;
+  int count = int(joinInfo[j].x);
+  for (int n = 0; n + 1 < count; ++n) {
+    int k = j * 32 + n;
+    float2 a = joinAt[k].xy, b = joinAt[k + 1].xy;
+    float t = saturate(dot(p.xz - a, b - a) / max(dot(b - a, b - a), 1e-6));
+    float d = length(p.xz - lerp(a, b, t));
+    float4 r = lerp(joinBed[k], joinBed[k + 1], t);
+    float in_ = lerp(joinAt[k].z, joinAt[k + 1].z, t) - d - max(abs(p.y - r.y) - 0.25, 0) * 2;
+    if (in_ > best) {
+      best = in_;
+      at = lerp(joinAt[k], joinAt[k + 1], t);
+      more = lerp(joinMore[k], joinMore[k + 1], t);
+      rest = r;
+      away = d;
+    }
+  }
+  float halfW = max(at.z, 0.05);
+  float head = saturate(more.x / 2.0);
+  float ends = head * saturate(more.y * joinInfo[j].z / 1.5);
+  inside = best + ShoreWaver(at.w, dot(p.xz - at.xy, more.zw) >= 0 ? 1 : -1, halfW) - (1 - ends * (2 - ends)) * halfW;
+  bed = BedAcross(away, at.w, halfW) * rest.x * (0.3 + 0.7 * head) * saturate(inside / 0.03);
+}
+
 float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 toPixel = normalize(i.world - cameraPosition);
   float distance = length(i.world - cameraPosition);
@@ -238,14 +285,33 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 
   // the water's edge, wavering along each bank and lapping a little; `inside`: how far in from it (below 0: the bank)
   float sideOf = across >= 0 ? 1 : -1;
-  float waver = (CloudNoise(float3(downstream * 1.3, sideOf * 5.0, 0.5)) - 0.5) * min(0.16, halfW * 0.3) + sin(time * 1.7 + downstream * 2.3) * 0.006;
+  float waver = ShoreWaver(downstream, sideOf, halfW);
   float inside = halfW - abs(across) + waver;
   // [stream mouth] at both ends of its run it closes in, so no square end shows: at its head it spills out of the stone as
   // a trickle that widens over its first two units (white: StreamWater::Outlet wets the stone round it), at its end over
   // the last unit and a half
   float head = saturate(i.more.x / 2.0);
-  float ends = head * saturate(i.more.y / 1.5);
+  float ends = head * saturate(i.more.y * joinOwn.x / 1.5);
   inside -= (1 - ends * (2 - ends)) * halfW;
+  // [streamjoin] where another ribbon's water lies, the two are one water: the shore round both (the corner between them
+  // rounded a little), the bed theirs together; of the ripples and the foam each has the share that it is the farther in
+  // from its own edge, so that neither's edge or bank is drawn across the other
+  float ownInside = inside, otherBed = 0, share = 1;
+  [unroll] for (int j = 0; j < 2; ++j) {
+    [branch] if (joinInfo[j].x > 1.5 && all(i.world.xz > joinBox[j].xy) && all(i.world.xz < joinBox[j].zw)) {
+      float there, bed;
+      OtherWater(j, i.world, there, bed);
+      float corner = saturate(1 - abs(inside - there) / 0.3);
+      inside = max(inside, there) + corner * corner * (0.3 / 4);
+      otherBed = max(otherBed, bed);
+      float mine = max(ownInside, 0);
+      if (joinInfo[j].y > 0.5 && there > 0) share *= smoothstep(0, 1, mine / (mine + there));
+    }
+  }
+  if (share < 0.002) {
+    coverage = 0;
+    discard;
+  }
   // the bank it has wetted: darker, a little glossy
   float wet = saturate(1 + inside / kWetBank);
   wet *= wet;
@@ -266,11 +332,10 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     return float4(wetBank, 1);
   }
 
-  // the bed's shape across: none at the banks, deepest in the middle; pools and shallows along it
-  float x = saturate(abs(across) / halfW);
-  float pools = 0.7 + 0.6 * CloudNoise(float3(downstream * 0.11, 3.7, 1.3));
-  float bedDepth = streamLook.x * halfW * (1 - x * x) * pools * saturate(inside / 0.03) * i.lip.y;  // ([streamuv1] painted)
+  // the bed's shape across ([streamuv1] its depth painted)
+  float bedDepth = BedAcross(across, downstream, halfW) * saturate(ownInside / 0.03) * i.lip.y;
   bedDepth *= (1 - 0.85 * i.more.z) * (0.3 + 0.7 * head);  // [stream mouth] (run on over the beach toward the sea, or near its spring: thin)
+  [branch] if (otherBed > 0) bedDepth = pow(bedDepth * bedDepth * bedDepth + otherBed * otherBed * otherBed, 1.0 / 3);  // [streamjoin]
   // its speed: faster where it drops
   float speed = streamLook.z * min(0.14 + 1.5 * sqrt(slope), 2.4);
   float2 offsets;
@@ -440,14 +505,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   color += sunLight * (glint * 0.9 * shadow * (1 - foam));
   color = ThroughAirTo(color, i.world);
   [branch] if (streamLook.w > 0.5) {  // (a view for checking: its depth; or its speed, white water and what it meets)
-    if (streamLook.w < 1.5) return float4(saturate(bedDepth * 2.5).xxx, 1);
+    if (streamLook.w < 1.5) return float4(saturate(bedDepth * 2.5).xxx * share, share);
     if (streamLook.w < 2.5) return float4(saturate(speed / 2.4), foam, max(meet, wake), 1);
     if (streamLook.w < 3.5) return float4(ThroughAirTo(body, i.world), 1);  // (3: the body alone)
     if (streamLook.w < 4.5) return float4(mirror, 1);                       // (4: the mirror alone)
     return float4(fresnel.xxx, 1);                                          // (5: how much it mirrors)
   }
   // at its edge the water thins out into the wet bank
-  return float4(lerp(wetBank, color, smoothstep(0, min(0.12, halfW * 0.35), inside)), 1);
+  return float4(lerp(wetBank, color, smoothstep(0, min(0.12, halfW * 0.35), inside)) * share, share);
 }
 
 // [stream] The wet stone round a stream's outlet (StreamWater::Outlet: a box round its head, both its faces drawn): what the
@@ -595,6 +660,9 @@ struct StreamConstants {
   float mapInfo[4];
   float look[4];
   float seaInfo[4];  // [stream mouth]
+  // [streamjoin]
+  float joinOwn[4], joinInfo[2][4], joinBox[2][4];
+  float joinAt[64][4], joinMore[64][4], joinBed[64][4];
 };
 
 Vec3 Level(Vec3 v) {
@@ -626,6 +694,7 @@ void StreamWater::Forget() {
     if (p.indices) device_->Destroy(p.indices);
   }
   placed_.clear();
+  joined_ = false;
   ribbons_.clear();  // (made again for the next map's: a model of the last one may be gone)
 }
 
@@ -645,7 +714,20 @@ void StreamWater::Add(const Model* model, const Mat4& world, uint32_t key) {
   if (!ribbon->whiteWater && CarryOn(*ribbon, world, &vertices, &indices, &plume, &plumeIndices))
     printf("render: a stream runs on into the sea (%zu cross-sections carried on, a plume of %zu)\n", (vertices.size() - ribbon->vertices.size()) / 2,
            plume.size() / 2);
+  std::vector<Across> sections;  // [streamjoin] (the water's, in the world)
+  if (!ribbon->whiteWater)
+    for (const auto& bank : ribbon->banks) {
+      const Vertex &a = vertices[bank[0]], &b = vertices[bank[1]];
+      const Vec3 middle = Moved(world, {(a.position[0] + b.position[0]) * 0.5f, (a.position[1] + b.position[1]) * 0.5f, (a.position[2] + b.position[2]) * 0.5f});
+      const Vec3 side = Turned(world, {a.across[0], a.across[1], a.across[2]});
+      const float scale = std::max(std::sqrt(side.x * side.x + side.y * side.y + side.z * side.z), 1e-6f);
+      sections.push_back({middle.x, middle.y, middle.z, a.shape[2] * scale, a.shape[1] * scale, a.more[0] * scale, a.more[1] * scale, side.x / scale, side.z / scale,
+                          0.5f * (a.lip[1] + b.lip[1])});
+    }
+  const size_t ownAt = placed_.size();
   Place(std::move(vertices), indices, ribbon->texture, world, key, ribbon->whiteWater);
+  if (placed_.size() > ownAt) placed_[ownAt].sections = std::move(sections);
+  joined_ = false;
   if (!ribbon->whiteWater) {  // [stream] (its outlet's wet stone)
     std::vector<Vertex> box;
     std::vector<uint32_t> boxIndices;
@@ -695,6 +777,57 @@ void StreamWater::Place(std::vector<Vertex> vertices, const std::vector<uint32_t
   }
   p.indexCount = static_cast<uint32_t>(indices.size());
   placed_.push_back(p);
+}
+
+// [streamjoin] Which of the water's ribbons lie over each other (one runs into the other, or falls into its pool), and the
+// stretch of each that is near the other's water: what the other's pixels need to draw the two as one water.
+void StreamWater::Join() {
+  joined_ = true;
+  for (Placed& p : placed_) {
+    p.meets.clear();
+    p.endCloses = 1;
+  }
+  for (size_t i = 0; i < placed_.size(); ++i) {
+    for (size_t j = i + 1; j < placed_.size(); ++j) {
+      Placed &a = placed_[i], &b = placed_[j];
+      if (a.sections.empty() || b.sections.empty() || a.lo.x > b.hi.x || b.lo.x > a.hi.x || a.lo.z > b.hi.z || b.lo.z > a.hi.z) continue;
+      // (near: their wet banks may touch, the sections' spacing allowed for)
+      size_t lo[2] = {a.sections.size(), b.sections.size()}, hi[2] = {0, 0};
+      bool over = false;
+      for (size_t m = 0; m < a.sections.size(); ++m)
+        for (size_t n = 0; n < b.sections.size(); ++n) {
+          const Across &s = a.sections[m], &t = b.sections[n];
+          const float d = std::hypot(s.x - t.x, s.z - t.z) - s.halfW - t.halfW;
+          if (d > 1.0f || std::fabs(s.y - t.y) > 2.0f) continue;
+          over = over || (d < 0 && std::fabs(s.y - t.y) < 0.5f);
+          lo[0] = std::min(lo[0], m), hi[0] = std::max(hi[0], m);
+          lo[1] = std::min(lo[1], n), hi[1] = std::max(hi[1], n);
+        }
+      if (!over) continue;
+      Placed* both[2] = {&a, &b};
+      bool fits = a.meets.size() < 2 && b.meets.size() < 2;
+      for (int k = 0; k < 2; ++k) {
+        lo[k] = lo[k] > 0 ? lo[k] - 1 : 0;
+        hi[k] = std::min(hi[k] + 1, both[k]->sections.size() - 1);
+        fits = fits && hi[k] > lo[k] && hi[k] - lo[k] + 1 <= kJoinSections;
+      }
+      const Across& where = b.sections[(lo[1] + hi[1]) / 2];
+      printf("render: two streams meet about (%.1f, %.1f): %zu and %zu cross-sections near each other%s\n", where.x, where.z, hi[0] - lo[0] + 1,
+             hi[1] - lo[1] + 1, fits ? "" : " (too many, or a third join of one: drawn one over the other)");
+      if (!fits) continue;
+      for (int k = 0; k < 2; ++k) {
+        Placed &p = *both[k], &q = *both[1 - k];
+        p.meets.push_back({k == 0 ? j : i, k == 1, lo[1 - k], hi[1 - k] - lo[1 - k] + 1});  // (the later one is laid over the earlier)
+        // its downstream end inside the other's water closes in over as much of its length as lies in that water, not over
+        // its last unit and a half (which left a pointed tip, earth on both its sides, short of the other's water)
+        const Across& end = p.sections.front().toEnd < p.sections.back().toEnd ? p.sections.front() : p.sections.back();
+        float in = -1;
+        for (const Across& t : q.sections)
+          if (std::fabs(t.y - end.y) < 0.5f) in = std::max(in, t.halfW - std::hypot(t.x - end.x, t.z - end.z));
+        if (end.toEnd < 0.01f && in > 0) p.endCloses = std::max(p.endCloses, 1.5f / std::clamp(in, 0.3f, 1.5f));
+      }
+    }
+  }
 }
 
 // [stream] The box round a water ribbon's head, placed by `world`, in which SeepPS wets what the scene shows (its outlet's
@@ -996,6 +1129,7 @@ const StreamWater::Ribbon* StreamWater::RibbonOf(const Model* model) {
     v.more[2] = 0;
     v.more[3] = steep[s];
   }
+  for (const Section& s : sections) ribbon.banks.push_back({s.bank[0], s.bank[1]});  // [streamjoin]
   const Section& start = sign > 0 ? sections.front() : sections.back();
   ribbon.startBank[0] = start.bank[0];
   ribbon.startBank[1] = start.bank[1];
@@ -1015,7 +1149,7 @@ const StreamWater::Ribbon* StreamWater::RibbonOf(const Model* model) {
 }
 
 bool StreamWater::Prepare() {
-  if (tried_) return water_ && outlet_ && white_;
+  if (tried_) return water_ && over_ && outlet_ && white_;
   tried_ = true;
   const std::string source =
       "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGlintShaderBlock + kShader;
@@ -1040,6 +1174,12 @@ bool StreamWater::Prepare() {
   std::string why;
   water_ = device_->CreatePipeline(pd, &why);
   if (water_) {
+    pd.name = "stream water, joined";  // [streamjoin] (a ribbon laid over the one it meets, by its share)
+    pd.blend = gfx::Blend::Premultiplied;
+    over_ = device_->CreatePipeline(pd, &why);
+    pd.blend = gfx::Blend::Opaque;
+  }
+  if (over_) {
     pd.name = "stream water, outlet";  // [stream] (the wet stone round its head: the box's faces, both sides)
     pd.pixelEntry = "SeepPS";
     pd.cull = gfx::Cull::None;
@@ -1052,8 +1192,8 @@ bool StreamWater::Prepare() {
     pd.blend = gfx::Blend::Premultiplied;
     white_ = device_->CreatePipeline(pd, &why);
   }
-  if (!water_ || !outlet_ || !white_) fprintf(stderr, "render: streams cannot be drawn as water (%s)\n", why.c_str());
-  return water_ && outlet_ && white_;
+  if (!water_ || !over_ || !outlet_ || !white_) fprintf(stderr, "render: streams cannot be drawn as water (%s)\n", why.c_str());
+  return water_ && over_ && outlet_ && white_;
 }
 
 bool StreamWater::InView(const View& view, const std::function<bool(uint32_t)>& standing) const {
@@ -1066,6 +1206,7 @@ void StreamWater::Draw(const View& view, const Camera& camera, gfx::Texture behi
                        float heightUnit, float mapWidth, float mapHeight, const std::function<bool(uint32_t)>& standing, bool whiteWater) {
   if (!whiteWater) drawn = triangles = 0;
   if (placed_.empty() || (!whiteWater && !behind) || !sceneDepth || !heights || !Prepare()) return;
+  if (!joined_) Join();
   StreamConstants c = {};
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
@@ -1090,7 +1231,36 @@ void StreamWater::Draw(const View& view, const Camera& camera, gfx::Texture behi
   for (int outlets = whiteWater ? 0 : 1; outlets >= 0; --outlets) {
     for (const Placed& p : placed_) {
       if (p.whiteWater != whiteWater || p.outlet != (outlets == 1) || (standing && !standing(p.key)) || !view.BoxVisible(p.lo, p.hi)) continue;
-      const gfx::Pipeline wanted = whiteWater ? white_ : outlets ? outlet_ : water_;
+      // [streamjoin] (the ribbons it meets that still stand)
+      bool laidOver = false;
+      c.joinOwn[0] = joins ? p.endCloses : 1.0f;
+      for (size_t j = 0; j < 2; ++j) {
+        float *info = c.joinInfo[j], *box = c.joinBox[j];
+        info[0] = info[1] = 0;
+        if (!joins || j >= p.meets.size()) continue;
+        const Meets& meets = p.meets[j];
+        const Placed& other = placed_[meets.other];
+        if (standing && !standing(other.key)) continue;
+        info[0] = static_cast<float>(meets.count);
+        info[1] = meets.over ? 1.0f : 0.0f;
+        info[2] = other.endCloses;
+        laidOver = laidOver || meets.over;
+        box[0] = box[1] = 1e30f;
+        box[2] = box[3] = -1e30f;
+        for (size_t k = 0; k < meets.count; ++k) {
+          const Across& s = other.sections[meets.first + k];
+          const float at[4] = {s.x, s.z, s.halfW, s.downstream}, more[4] = {s.fromStart, s.toEnd, s.acrossX, s.acrossZ}, bed[4] = {s.depthShare, s.y, 0, 0};
+          std::memcpy(c.joinAt[j * kJoinSections + k], at, sizeof at);
+          std::memcpy(c.joinMore[j * kJoinSections + k], more, sizeof more);
+          std::memcpy(c.joinBed[j * kJoinSections + k], bed, sizeof bed);
+          const float reach = s.halfW + 0.5f;
+          box[0] = std::min(box[0], s.x - reach);
+          box[1] = std::min(box[1], s.z - reach);
+          box[2] = std::max(box[2], s.x + reach);
+          box[3] = std::max(box[3], s.z + reach);
+        }
+      }
+      const gfx::Pipeline wanted = whiteWater ? white_ : outlets ? outlet_ : laidOver ? over_ : water_;
       if (set.id != wanted.id) {
         device_->SetPipeline(wanted);
         device_->SetConstants(0, &view.constants, sizeof view.constants);

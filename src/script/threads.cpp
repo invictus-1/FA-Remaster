@@ -1,4 +1,5 @@
 #include "script/threads.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <cctype>
@@ -24,24 +25,25 @@ namespace {
 const char* const kSchedKey = "moho64.scheduler";
 // traceback captured when a coroutine fails; one per OS thread, since the sim's and the interface's schedulers
 // may run on different threads (an interface host may tick the sim on a worker)
-thread_local std::string g_threadError;
+thread_local simheap::Kept<std::string> tl_threadError;
+std::string& ThreadError() { return tl_threadError.Get(); }
 
 // Build "message\nstack traceback:\n\t..." from the failing coroutine before it unwinds.
 void OnResumeError(lua_State* co, int) {
   const char* msg = lua_isstring(co, -1) ? lua_tostring(co, -1) : "(error object is not a string)";
-  g_threadError = msg;
-  g_threadError += "\nstack traceback:";
+  ThreadError() = msg;
+  ThreadError() += "\nstack traceback:";
   lua_Debug ar;
   for (int level = 0; lua_getstack(co, level, &ar); ++level) {
     lua_getinfo(co, "Snl", &ar);
-    g_threadError += "\n        ";
-    g_threadError += ar.short_src;
-    if (ar.currentline > 0) g_threadError += "(" + std::to_string(ar.currentline) + ")";
-    g_threadError += ": in ";
-    if (ar.name) g_threadError += std::string("function `") + ar.name + "'";
-    else if (*ar.what == 'm') g_threadError += "main chunk";
-    else if (*ar.what == 'C') g_threadError += "?";
-    else g_threadError += "function <" + std::string(ar.short_src) + ":" + std::to_string(ar.linedefined) + ">";
+    ThreadError() += "\n        ";
+    ThreadError() += ar.short_src;
+    if (ar.currentline > 0) ThreadError() += "(" + std::to_string(ar.currentline) + ")";
+    ThreadError() += ": in ";
+    if (ar.name) ThreadError() += std::string("function `") + ar.name + "'";
+    else if (*ar.what == 'm') ThreadError() += "main chunk";
+    else if (*ar.what == 'C') ThreadError() += "?";
+    else ThreadError() += "function <" + std::string(ar.short_src) + ":" + std::to_string(ar.linedefined) + ">";
   }
 }
 
@@ -314,7 +316,7 @@ void ThreadScheduler::Step(Thread& t) {
   current_ = &t;
   int nargs = t.started ? 0 : t.pendingArgs;
   t.started = true;
-  g_threadError.clear();
+  ThreadError().clear();
   if (t.profSource >= 0) prof::NextSource(t.profSource);  // (MOHO64_PROFILE only)
   if (prof::Hitch() && t.profLabel) prof::NextLabel(*t.profLabel);
 #if defined(TRACY_ENABLE)
@@ -330,16 +332,16 @@ void ThreadScheduler::Step(Thread& t) {
 #endif
   current_ = prev;
   if (rc != 0) {
-    if (g_threadError.empty())  // an error that did not pass luaG_errormsg (memory, ...)
-      g_threadError = lua_isstring(t.co, -1) ? lua_tostring(t.co, -1) : "(error object is not a string)";
+    if (ThreadError().empty())  // an error that did not pass luaG_errormsg (memory, ...)
+      ThreadError() = lua_isstring(t.co, -1) ? lua_tostring(t.co, -1) : "(error object is not a string)";
     // CLuaTask::Execute 0x4c9700 logs the failed resume with Warnf: "Error running lua script: %s" (0xe09354), or,
     // when the thread was destroyed during this run (the flag the task points at, ebp-0x11), "Error running lua
     // script from destroyed thread: %s" (0xe09320). Step runs only live threads, so t.dead here = killed itself.
-    g_threadError.insert(0, t.dead ? "Error running lua script from destroyed thread: " : "Error running lua script: ");
-    for (size_t a = 0, b; a <= g_threadError.size(); a = b + 1) {
-      b = g_threadError.find('\n', a);
-      if (b == std::string::npos) b = g_threadError.size();
-      LogWrite(LogLevel::Warning, g_threadError.substr(a, b - a));
+    ThreadError().insert(0, t.dead ? "Error running lua script from destroyed thread: " : "Error running lua script: ");
+    for (size_t a = 0, b; a <= ThreadError().size(); a = b + 1) {
+      b = ThreadError().find('\n', a);
+      if (b == std::string::npos) b = ThreadError().size();
+      LogWrite(LogLevel::Warning, ThreadError().substr(a, b - a));
     }
     t.dead = true;
     return;

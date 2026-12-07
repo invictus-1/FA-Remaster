@@ -769,3 +769,21 @@ LUALIB_API int luaopen_io (lua_State *L) {
   return 1;
 }
 
+
+/* moho64 (lua.h) */
+#include "lobject.h"
+#include "lstate.h"
+LUA_API void lua_gpg_refiles (lua_State *L, void *const *was) {
+  GCObject *o;
+  const void *meta;
+  luaL_getmetatable(L, FILEHANDLE);
+  meta = lua_topointer(L, -1);
+  lua_pop(L, 1);
+  for (o = G(L)->rootudata; meta && o; o = o->gch.next) {
+    Udata *u = gcotou(o);
+    if (u->uv.metatable == meta && u->uv.len == sizeof(FILE *)) {
+      FILE **f = (FILE **)(u + 1);
+      *f = !*f ? NULL : *f == was[0] ? stdin : *f == was[1] ? stdout : *f == was[2] ? stderr : NULL;
+    }
+  }
+}

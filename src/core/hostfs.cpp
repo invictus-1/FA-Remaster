@@ -1,4 +1,5 @@
 #include "core/hostfs.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <cctype>
@@ -181,6 +182,7 @@ std::string Resolve(std::string_view path) {
   std::string resolved = ResolveCaseInsensitive(host);
   if (!resolved.empty()) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
     g_resolveCache[key] = resolved;
   }
   return resolved;
@@ -286,7 +288,7 @@ std::optional<std::string> ReadFile(std::string_view path) {
   return data;
 }
 
-std::string ProgramFolder() {
+fs::path ProgramFile() {
   std::error_code ec;
   fs::path exe;
 #if defined(_WIN32)
@@ -303,7 +305,12 @@ std::string ProgramFolder() {
 #else
   exe = fs::read_symlink("/proc/self/exe", ec);
 #endif
-  if (ec || exe.empty()) return {};
+  return ec ? fs::path() : exe;
+}
+
+std::string ProgramFolder() {
+  const fs::path exe = ProgramFile();
+  if (exe.empty()) return {};
   const std::u8string dir = exe.parent_path().generic_u8string();
   return std::string(dir.begin(), dir.end());
 }

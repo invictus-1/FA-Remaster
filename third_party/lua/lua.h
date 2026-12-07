@@ -245,6 +245,9 @@ LUA_API int  lua_resume (lua_State *L, int narg);
 LUA_API int   lua_getgcthreshold (lua_State *L);
 LUA_API int   lua_getgccount (lua_State *L);
 LUA_API unsigned int lua_getnextserial (lua_State *L);  /* moho64: objects with a serial made so far */
+/* moho64: after a saved state was read back: its file objects that held the saving process's stdin, stdout and stderr
+** (was[0..2]) hold this one's; any other open file is closed (its FILE is gone). Makes no object. */
+LUA_API void  lua_gpg_refiles (lua_State *L, void *const *was);
 LUA_API void  lua_gpg_skipserials (lua_State *L, unsigned int n);  /* moho64: n serials taken without objects */
 LUA_API void  lua_gpg_gcbytes (lua_State *L, size_t *inuse, size_t *threshold);  /* moho64: only reads */
 /* moho64 (lgcinc.c): the state's collector, chosen once right after lua_open: 0 classic (the default), 1 incremental.

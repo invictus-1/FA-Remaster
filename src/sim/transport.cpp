@@ -1,6 +1,7 @@
 // Transports (see transport.h for what the original does). Function names and addresses refer to
 // the FA exe; engine-ref/specs/transport_core.md and transport_tasks.md give the details.
 #include "core/dmath.h"
+#include "core/sim_heap.h"
 #include "sim/describe.h"
 #include "sim/events.h"
 #include "sim/transport.h"
@@ -200,6 +201,7 @@ const TransportBp& GetTransportBp(lua_State* L, const BlueprintInfo& bp) {
   auto& cache = cacheSlot.For(*Sim::From(L));
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   TransportBp b;
   b.transportClass = static_cast<int>(BpNum(L, bp, "Transport", "TransportClass", 1));
   b.classGenericUpTo = static_cast<int>(BpNum(L, bp, "Transport", "ClassGenericUpTo", 0));
@@ -1012,6 +1014,7 @@ uint32_t UnitCommandCaps(lua_State* L, const BlueprintInfo& bp) {
   auto& cache = cacheSlot.For(*Sim::From(L));
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   uint32_t v = 0;
   int top = lua_gettop(L);
   Sim::From(L)->blueprints().PushTable(L, bp);

@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "script/fastlib.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
@@ -117,7 +118,8 @@ int FullCellTotals(lua_State* L) {
   lua_pushstring(L, "ReclaimLeft");       // 2
   lua_pushstring(L, "MaxMassReclaim");    // 3
   lua_pushstring(L, "MaxEnergyReclaim");  // 4
-  static thread_local std::vector<CellEntry> entries;
+  static thread_local simheap::Kept<std::vector<CellEntry>> entriesKept;
+  std::vector<CellEntry>& entries = entriesKept.Get();
   entries.clear();
   lua_Number count = 0;
   lua_pushnil(L);
@@ -299,7 +301,8 @@ int CachedCellTotalsImpl(lua_State* L) {
   lua_settop(L, 1);
   CellMap* cells = Cells(L);
   if (!cells) return FullCellTotals(L);
-  static thread_local std::vector<lua_GpgPair> pairs;
+  static thread_local simheap::Kept<std::vector<lua_GpgPair>> pairsKept;
+  std::vector<lua_GpgPair>& pairs = pairsKept.Get();
   if (pairs.size() < 64) pairs.resize(64);
   int n = lua_gpg_tablepairs(L, 1, pairs.data(), static_cast<int>(pairs.size()));
   if (n > static_cast<int>(pairs.size())) {
@@ -319,7 +322,8 @@ int CachedCellTotalsImpl(lua_State* L) {
   const std::vector<CachedEntry>& old = cache.entries;
   // which cached entry each slot's pair may be: the same slot's first (the table's slots move only when it grows or a
   // key is added in a colliding place), else by the key's address
-  static thread_local std::vector<int32_t> match;
+  static thread_local simheap::Kept<std::vector<int32_t>> matchKept;
+  std::vector<int32_t>& match = matchKept.Get();
   match.resize(static_cast<size_t>(n));
   bool sameSlots = n == static_cast<int>(old.size());
   for (int i = 0; i < n; ++i) {
@@ -342,7 +346,8 @@ int CachedCellTotalsImpl(lua_State* L) {
     if (void** b = old[static_cast<size_t>(j)].box) __builtin_prefetch(b);
   };
   for (int i = 0; i < n && i < kAhead; ++i) fetch(i);
-  static thread_local std::vector<CachedEntry> cur;
+  static thread_local simheap::Kept<std::vector<CachedEntry>> curKept;
+  std::vector<CachedEntry>& cur = curKept.Get();
   cur.resize(static_cast<size_t>(n));
   lua_pushstring(L, "ReclaimLeft");       // 2
   lua_pushstring(L, "MaxMassReclaim");    // 3
@@ -381,7 +386,7 @@ int CachedCellTotalsImpl(lua_State* L) {
     cache.order.resize(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) cache.order[static_cast<size_t>(i)] = static_cast<uint32_t>(i);
     std::sort(cache.order.begin(), cache.order.end(),
-              [](uint32_t a, uint32_t b) { return cur[a].id < cur[b].id; });
+              [&](uint32_t a, uint32_t b) { return cur[a].id < cur[b].id; });
   }
   g_cacheStats.entries += static_cast<uint64_t>(n);
   lua_Number count = 0, totalMass = 0, totalEnergy = 0;

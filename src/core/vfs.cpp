@@ -1,4 +1,5 @@
 #include "core/vfs.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -30,6 +31,7 @@ void Vfs::AddFile(const std::string& vpath, FileRef ref) {
 }
 
 bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   std::string resolved = hostfs::Resolve(hostPath);
   std::string mp = Normalize(mountPoint);
   if (mp.back() != '/') mp += '/';
@@ -89,13 +91,14 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
 }
 
 bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   const std::string p = Normalize(vpath);
   if (files_.count(p)) return false;  // an earlier search path provides it: this one would not be seen
   Logf(LogLevel::Info, "DISK: AddSearchPath: a file in memory, mounted as '%s'", p.c_str());
   MountPoint m;
   m.mountPoint = p.substr(0, p.rfind('/') + 1);
   m.memory = true;
-  m.text = std::move(text);
+  m.text = std::string_view(text);  // (a copy: the caller's may lie in the block)
   FileRef ref;
   ref.mount = static_cast<uint32_t>(mounts_.size());
   ref.size = m.text.size();
@@ -105,10 +108,11 @@ bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
 }
 
 bool Vfs::SetMemoryFile(std::string_view vpath, std::string text) {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   auto it = files_.find(Normalize(vpath));
   if (it == files_.end() || !mounts_[it->second.mount].memory) return false;
   it->second.size = text.size();
-  mounts_[it->second.mount].text = std::move(text);
+  mounts_[it->second.mount].text = std::string_view(text);
   return true;
 }
 

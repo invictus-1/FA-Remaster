@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "sim/blueprints.h"
 #include "sim/script_object.h"
 
@@ -159,7 +160,7 @@ void ApplyPath(lua_State* L, int t, const std::vector<std::string>& seg, size_t 
 }
 
 const std::vector<std::vector<std::string>>& SplitPaths() {
-  static const std::vector<std::vector<std::string>> v = [] {  // (built once, by the first caller of any thread)
+  static const std::vector<std::vector<std::string>> v = simheap::Outside([] {  // (built once, by the first caller of any thread)
     std::vector<std::vector<std::string>> r;
     for (const auto& d : kDefaults) {
       std::vector<std::string> seg;
@@ -170,7 +171,7 @@ const std::vector<std::vector<std::string>>& SplitPaths() {
       r.push_back(seg);
     }
     return r;
-  }();
+  });
   return v;
 }
 

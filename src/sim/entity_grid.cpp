@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "core/trace.h"
+#include "core/sim_heap.h"
 #include "core/workers.h"
 #include "sim/collision.h"
 #include "sim/sim.h"
@@ -174,8 +175,10 @@ void EntityGrid::GatherBoxNoMarks(float x0, float z0, float x1, float z1, int ma
       if (mask & 12) total += lists_[2][idx].size();
     }
   if (!total) return;
-  static thread_local std::vector<const Entity*> seen;
-  static thread_local std::vector<size_t> used;
+  static thread_local simheap::Kept<std::vector<const Entity*>> seenKept;
+  std::vector<const Entity*>& seen = seenKept.Get();
+  static thread_local simheap::Kept<std::vector<size_t>> usedKept;
+  std::vector<size_t>& used = usedKept.Get();
   const bool table = total > 24;
   size_t m = 0;
   if (table) {
@@ -494,8 +497,10 @@ void GridAdvanceCoordsParallel(Sim& sim) {
       all.emplace_back(s, false);
   // (the sim's thread's list; a worker reaches it through this reference: a thread_local named in the task would be
   // the worker's own)
-  static thread_local std::vector<GridSpan> spanList;
-  static thread_local std::vector<uint8_t> movedList;
+  static thread_local simheap::Kept<std::vector<GridSpan>> spanListKept;
+  std::vector<GridSpan>& spanList = spanListKept.Get();
+  static thread_local simheap::Kept<std::vector<uint8_t>> movedListKept;
+  std::vector<uint8_t>& movedList = movedListKept.Get();
   std::vector<GridSpan>& spans = spanList;
   std::vector<uint8_t>& moved = movedList;
   spans.resize(all.size());

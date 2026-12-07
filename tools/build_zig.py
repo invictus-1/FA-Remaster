@@ -33,6 +33,9 @@ third_party/ is newer (headers are not tracked per file: touching one header reb
 """
 import argparse, concurrent.futures as cf, glob, os, subprocess, sys, time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fixed_base import fix_base
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # The profiler build's settings (--tracy; docs/profiling.md), the same for every file of the program: Tracy's client
 # compiled in, collecting only while a viewer is connected, listening on this machine only (no firewall prompt, nothing
@@ -193,6 +196,8 @@ def main():
     r = subprocess.run(link, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("build_zig: link failed\n" + r.stderr)
+    if windows:
+        fix_base(exe)  # (a saved game loads after the PC was started again: tools/fixed_base.py)
     print("build_zig: built " + exe)
 
 

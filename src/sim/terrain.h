@@ -67,6 +67,7 @@ class TerrainMap {
   // A number no other state of any map's heights in this process has: a new one at Load and at every SetHeightAt
   // (a copy keeps its source's until one of the two is written). For caches of values made from the heights.
   uint64_t heightStamp() const { return heightStamp_; }
+  void AfterLoad();  // a saved game's map: the stamps given from now on are past its own
   // Every rectangle of grid vertices whose heights were set since the map was loaded, in order (render request 25:
   // the drawn ground follows FlattenMapRect). Inclusive, clamped to the map; read between beats.
   struct HeightChange {

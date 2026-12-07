@@ -1,6 +1,7 @@
 // Formations: engine-ref/specs/formations.md (CAiFormationInstance 0x5694b0.., CAiFormationDBImpl 0x59c030..,
 // Unit::UpdateInfoCache 0x6a9810).
 #include "sim/formation.h"
+#include "core/sim_heap.h"
 #include "sim/combat.h"
 
 #include <algorithm>
@@ -974,6 +975,7 @@ const std::string& GuardFormationName(Sim& sim, const Unit* g) {
   auto& cache = cacheSlot.For(sim);
   auto it = cache.find(g->blueprint);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   std::string name = "GuardFormation";
   lua_State* L = sim.L();
   int top = lua_gettop(L);

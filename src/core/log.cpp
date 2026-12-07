@@ -1,4 +1,5 @@
 #include "core/log.h"
+#include "core/sim_heap.h"
 
 #include <algorithm>
 #include <atomic>
@@ -164,6 +165,7 @@ void LogTallyToFile(const std::string& path) {
 }
 
 void LogTallyKeep() {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_tally) g_tally = new std::map<std::string, Tallied>();
 }
@@ -197,6 +199,7 @@ void WriteLines(LogLevel level, std::string_view message);  // (the caller holds
 }
 
 void LogWrite(LogLevel level, std::string_view message) {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   WriteLock lock;
   // (the count's map only under the lock; a crashing thread without it writes its line and counts nothing)
   if (lock.locked && g_tally && tl_channel == 0 && (level == LogLevel::Warning || level == LogLevel::Error))
@@ -205,6 +208,7 @@ void LogWrite(LogLevel level, std::string_view message) {
 }
 
 void LogTripwire(std::string_view message, int times) {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   if (times <= 0) return;
   WriteLock lock;
   if (!lock.locked) {  // (a crashing thread without the lock: the line, no count, the set untouched)

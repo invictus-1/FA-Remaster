@@ -1,4 +1,5 @@
 #include "sim/effect_aliases.h"
+#include "core/sim_heap.h"
 
 namespace moho {
 
@@ -6,7 +7,7 @@ const std::vector<std::pair<std::string, std::string>>& EffectAliases() {
   // Chris, 2026-11-04: each use of /effects/emitters/small_test_fire.bp gets a fireball of its own. A "use" is one
   // table of EffectTemplates.lua that holds the file (ten distinct tables, found in a session's Lua; two of them are
   // also known by a second name, noted beside them). Who plays each:
-  static const std::vector<std::pair<std::string, std::string>> kAliases = {
+  static const auto kAliases = simheap::Outside([] { return std::vector<std::pair<std::string, std::string>>{
       // ExplosionSmall: small land unit deaths (defaultexplosions.lua)
       {"/effects/emitters/remaster/small_land_death_fire_01_emit.bp", "/effects/emitters/small_test_fire.bp"},
       // ExplosionSmallAir: air unit deaths (defaultexplosions.lua), Cybran build bots (CBuildBotUnit.lua)
@@ -27,7 +28,7 @@ const std::vector<std::pair<std::string, std::string>>& EffectAliases() {
       {"/effects/emitters/remaster/default_missile_hit01_fire_01_emit.bp", "/effects/emitters/small_test_fire.bp"},
       // CMissileHit02: Cybran missile hits (cybranprojectiles.lua)
       {"/effects/emitters/remaster/cybran_missile_hit02_fire_01_emit.bp", "/effects/emitters/small_test_fire.bp"},
-  };
+  }; });
   return kAliases;
 }
 
