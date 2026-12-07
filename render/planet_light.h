@@ -14,6 +14,8 @@ struct PlanetLight {
   float sky[3] = {1, 1, 1};     // the day sky's, and the light it gives into the shadows
   float night[3] = {1, 1, 1};   // the moon's and the night sky's
   float clouds[3] = {1, 1, 1};  // the clouds', on top of the sun's
+  float water[3] = {1, 1, 1};   // the water's own colour, shallow and deep, and the sky it mirrors
+  std::string climate;          // what changing weather draws from: "temperate", "cold", "dry"; none: as the host says
   float brightness = 1;         // the day's light times this
   float nightBrightness = 1;    // the night's
   float cloudyBrightness = 1;   // the sky's light under a cloudy or foggy day sky times this (what lies in the clouds' shadow has it alone)

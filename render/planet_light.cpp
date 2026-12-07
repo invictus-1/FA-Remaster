@@ -12,7 +12,7 @@ struct Colour {
   const char* name;
   float (PlanetLight::*value)[3];
 };
-const Colour kColours[] = {{"sun", &PlanetLight::sun}, {"sky", &PlanetLight::sky}, {"night", &PlanetLight::night}, {"clouds", &PlanetLight::clouds}};
+const Colour kColours[] = {{"sun", &PlanetLight::sun}, {"sky", &PlanetLight::sky}, {"night", &PlanetLight::night}, {"clouds", &PlanetLight::clouds}, {"water", &PlanetLight::water}};
 struct Field {
   const char* name;
   float PlanetLight::*value;
@@ -55,8 +55,9 @@ SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables, bool weath
     s.grey *= by;
   }
   s.faint *= nightBrightness;
-  if (weather && smoke > 0) {
-    const Vec3 brown{1 + 0.12f * smoke, 1 - 0.08f * smoke, 1 - 0.50f * smoke};
+  if (weather && smoke + ash > 0) {
+    const float by = std::min(smoke + 0.35f * ash, 1.0f);
+    const Vec3 brown{1 + 0.07f * by, 1 - 0.05f * by, 1 - 0.34f * by};
     for (Vec3* v : {&s.zenith, &s.horizon, &s.color}) tint(v, brown);
   }
   if (weather && aurora > 0) {  // [planetair] (a fair night's: the clouds hide it)
@@ -78,6 +79,7 @@ std::string WritePlanetLight(const PlanetLight& planet) {
   }
   for (const Field& f : kFields)
     if (planet.*f.value != plain.*f.value) add(f.name, Number(planet.*f.value));
+  if (!planet.climate.empty()) add("climate", "\"" + planet.climate + "\"");
   return "{" + in + "}";
 }
 
@@ -89,6 +91,8 @@ PlanetLight ReadPlanetLight(const JsonValue& json) {
   for (const Colour& c : kColours)
     if (json[c.name].items.size() == 3)
       for (size_t k = 0; k < 3; ++k) within(json[c.name].items[k], 0, 4, &(planet.*c.value)[k]);
+  for (const char* c : {"temperate", "cold", "dry"})
+    if (json["climate"].StringOr("") == c) planet.climate = c;
   for (const Field& f : kFields) within(json[f.name], f.low, f.high, &(planet.*f.value));
   return planet;
 }

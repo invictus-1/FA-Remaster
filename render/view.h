@@ -224,6 +224,8 @@ struct ViewConstants {
   // (as before); y [farform] how much of its form (its light and shade) the sculpted land far out keeps in the far
   // distance's tone (World::surroundFarForm; lighting.h's BeyondFar; 0: none, as before); z, w unused.
   float beyondMore[4];
+  // [planet] xyz: what the planet's water colour adds to 1 (PlanetLight::water; 0: our own sea); w unused.
+  float planetWater[4];
 };
 
 // The same block, as HLSL source: shaders start with it.
@@ -293,6 +295,7 @@ cbuffer View : register(b0) {
                           // w [surmatt] 1 = the land outside the map matt at grazing light too
   float4 beyondMore;      // [edgesea] x over how many world units past the map's edge the water dims (0: as the land, beyondLand.y);
                           // y [farform] how much of its form the sculpted land far out keeps in the far distance's tone
+  float4 planetWater;     // [planet] xyz: the water's own colour and the sky it mirrors times 1 + this
 };
 // (every texture read with Sample takes the temporal upscaler's bias: textures with levels - the art's - are
 // read as finely as the screen's size wants; pictures drawn by the renderer have one level and do not change)
@@ -736,9 +739,9 @@ float3 BeyondSea(float3 d, float3 haze) {
   float3 p = cameraPosition + d * t;
   float shadow = CloudShadow(p);
   float3 sunLight = pow(max(sunColor, 0), 2.2) * (lightMultiplier * modern.x);
-  float3 sea = float3(0.001, 0.019, 0.058) * (SkyAmbient(float3(0, 1, 0)) + sunLight * (saturate(sunDirection.y) * 0.6 * shadow)) * 0.6;
+  float3 sea = float3(0.001, 0.019, 0.058) * (1 + planetWater.rgb) * (SkyAmbient(float3(0, 1, 0)) + sunLight * (saturate(sunDirection.y) * 0.6 * shadow)) * 0.6;
   float3 R = normalize(float3(d.x, max(-d.y, 0.02), d.z));
-  sea = lerp(sea, ComputedSky(R), 0.02 + 0.98 * pow(1 - saturate(-d.y), 5));
+  sea = lerp(sea, ComputedSky(R) * (1 + planetWater.rgb), 0.02 + 0.98 * pow(1 - saturate(-d.y), 5));
   [branch] if (cloudDrift.x > 0.5) sea *= 1 - cloudDrift.w * saturate((1 - shadow) / max(cloudDrift.y, 1e-3));
   sea = lerp(sea, dot(sea, float3(0.3, 0.6, 0.1)), beyondLand.w) * abs(beyond.w);
   return lerp(haze, ThroughAirTo(sea, p), keep);

@@ -419,6 +419,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 kept = exp(-through * 0.5 * float3(1 / 3.0, 1 / 8.0, 1 / 10.0)) * exp(-bedDepth * streamLook.y * 0.25);
   float hidden = 1 - exp(-through / 4.0);
   float3 own = lerp(float3(0.027, 0.672, 0.604), float3(0.001, 0.019, 0.058), saturate(1 - exp(-through / 0.8)));
+  own *= 1 + planetWater.rgb;
   own = lerp(own, float3(0.045, 0.04, 0.03), weather.x * 0.6);
   float3 color = lerp(under * kept, own * (light + lamps) * 0.6, hidden);
   float3 body = color;

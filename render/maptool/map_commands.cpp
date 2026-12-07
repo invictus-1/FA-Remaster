@@ -80,6 +80,8 @@ const std::vector<Command>& Commands() {
         {"sky", "colour", false, 0, 4, "the day sky's, and so the shadows'"},
         {"night", "colour", false, 0, 4, "the moon's and the night sky's"},
         {"clouds", "colour", false, 0, 4, "the clouds', on top of the sun's"},
+        {"water", "colour", false, 0, 4, "the water's own colour, shallow and deep, and the sky it mirrors, such as [1.6, 0.9, 0.35] for a dark green sea"},
+        {"climate", "text", false, 0, 0, "what a game's changing weather draws from: temperate, cold (snow, no rain) or dry (hardly any rain); none: as the player set it"},
         {"brightness", "number", false, 0, 4, "the day's light times this (1)"},
         {"night_brightness", "number", false, 0, 8, "the night's (1)"},
         {"cloudy_brightness", "number", false, 0.25, 4, "the sky's light on a cloudy or foggy day times this: lifts what lies in the clouds' shadow (1)"},
@@ -696,6 +698,12 @@ bool MapCommands::Begin(double tick) {
     colour("sky", p.sky);
     colour("night", p.night);
     colour("clouds", p.clouds);
+    colour("water", p.water);
+    if (!v["climate"].text.empty()) {
+      const std::string to = Lower(v["climate"].text);
+      if (to != "temperate" && to != "cold" && to != "dry" && to != "none") return failed("climate is temperate, cold, dry or none");
+      p.climate = to == "none" ? "" : to;
+    }
     p.brightness = static_cast<float>(v["brightness"].NumberOr(p.brightness));
     p.nightBrightness = static_cast<float>(v["night_brightness"].NumberOr(p.nightBrightness));
     p.cloudyBrightness = static_cast<float>(v["cloudy_brightness"].NumberOr(p.cloudyBrightness));
