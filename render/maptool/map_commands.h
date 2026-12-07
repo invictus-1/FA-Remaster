@@ -17,6 +17,7 @@
 #include "../planet_light.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
+#include "map_lights.h"
 #include "map_paint.h"
 #include "../prop_looks.h"
 #include "../unit_look.h"
@@ -82,6 +83,20 @@ class MapCommands {
     return at == unitLooks_.end() ? render::UnitLook() : at->second;
   }
   const std::string& UnitShown() const { return unitShown_; }
+  // [unitlights] Under a pixel of a picture of the window's camera: where that is on a unit that stands there (`position`, `bone`, `turn` and `tilt`
+  // are what lights_add takes; a light there faces away from the surface); and the number of a light drawn there (0: none).
+  struct HullPoint {
+    std::string unit, bone;
+    render::Vec3 position, at;  // in the list's terms; in the world
+    float turn = 0, tilt = 0;
+  };
+  bool HullAt(float px, float py, float width, float height, HullPoint* hit) const { return there_ && HullUnder(camera.PixelRay(px, py, width, height), "", hit); }
+  int LightAt(float px, float py, float width, float height, std::string* unit) const { return there_ ? LightUnder(camera, px, py, width, height, unit) : 0; }
+  // How a unit's bones are turned (unit_pose), by bone in lower case.
+  BoneTurns PoseOf(const std::string& unit) const {
+    const auto at = unitPoses_.find(unit);
+    return at == unitPoses_.end() ? BoneTurns() : at->second;
+  }
   // [props] What can be placed on the map shown (what prop_list lists); all that we placed; the number of the one of ours under a pixel of a
   // picture of the window's camera (0: none); its box's corners (bit 0 of a corner's number: its far x, bit 1: y, bit 2: z); and where the land
   // is under that pixel, outside the map too.
@@ -155,7 +170,17 @@ class MapCommands {
   // the lights on trial of every unit that stands there put on again (a map just opened has the units' own).
   bool DoLights(const std::string& name, const render::JsonValue& v);
   std::string Lights(size_t figure) const;  // (its number in World::figures)
-  bool TryLights(const std::string& unit, std::string* why);
+  bool TrialText(const std::string& unit, std::string* text, std::string* why) const;
+  bool ShowLights(const std::string& unit, const std::string& text, std::string* why);  // ("": the unit's own file)
+  bool ChangeLights(const std::string& unit, const std::string& text, bool again, std::string* why);
+  bool EditLight(const render::JsonValue& v, const std::string& unit, LightEntry* light, std::string* why) const;
+  bool PoseUnit(const render::JsonValue& v, const std::string& unit, std::string* why, std::string* json);  // (unit_pose)
+  void PoseFigures();
+  const Hull* HullOf(size_t figure) const;  // (null: its mesh cannot be read)
+  bool HullUnder(const render::Ray& ray, const std::string& unit, HullPoint* hit) const;
+  int LightUnder(const render::Camera& c, float px, float py, float width, float height, std::string* unit) const;
+  // What of a light falls on the unit itself (a part of lights_get's answer), and what is wrong with its place.
+  std::string OnItself(size_t figure, size_t light, std::vector<std::string>* warnings) const;
   void TryLightsAgain();
   void ApplyLooks();
 
@@ -167,7 +192,10 @@ class MapCommands {
   bool unitBeside_ = false;
   struct Before;
   std::shared_ptr<Before> beforeUnit_;
-  std::set<std::string> lightTrials_;  // [unitlights] the units whose lights are those of work_/lights/<id>_lights.bp
+  std::map<std::string, std::string> lightTrials_;  // [unitlights] the lists tried in place of units' own
+  std::map<std::string, BoneTurns> unitPoses_;
+  mutable std::string hullOf_;  // (the last one made: its unit and pose)
+  mutable std::shared_ptr<const Hull> hull_;
   std::deque<Job> queue_;
   bool begun_ = false, quit_ = false;
   std::vector<std::string> maps_;  // every .scmap there is, virtual paths
@@ -197,6 +225,7 @@ class MapCommands {
     render::PropLooks looksBefore = {}, looksAfter = {};
     std::string unit = {};  // [unitlook]
     render::UnitLook unitBefore = {}, unitAfter = {};
+    std::string lightsBefore = {}, lightsAfter = {};  // [unitlights] (unit_lights; "": its own file's)
     size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes(); }
   };
   void Remember(Change change);

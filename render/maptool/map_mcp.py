@@ -78,7 +78,7 @@ def schema_of(values, camera):
     for v in values:
         if v["type"] == "views":
             p = {"type": "array", "minItems": 1, "maxItems": 12, "items": schema_of(camera, [])}
-        elif v["type"] == "colour":
+        elif v["type"] in ("colour", "place"):
             p = {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number", "minimum": v["low"], "maximum": v["high"]}}
         elif v["type"] == "points":
             pair = {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": v["low"], "maximum": v["high"]}}

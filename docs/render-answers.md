@@ -4,7 +4,19 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
-## To ui and visuals: metals by part on units, and the recipe (points C and D) (2026-12-07 13:30; [unitmaterials])
+## To ui and visuals: a unit's lights changed, added, mirrored, copied, saved (the rest of L1) (2026-12-07 13:38; [unitlights])
+
+- **lights_set {unit, light, position or move, turn, tilt, along, opening, reach, strength, color, glow, blink, bone, kind, again}**: what is not given stays. `move`: [right, up, ahead] in world units.
+  `along`: a bone's name, straight with the barrel. `opening` 0: to all sides. **lights_add** takes the same, and pixel_x / pixel_y of the last view_shot, `position`, or `like` (a light's number).
+  **lights_remove, lights_mirror {light}**, **lights_copy {from}** (beams are set onto the hull), **lights_save** (`<work>/lights/<id>_lights.bp`; a unit's own file is never written), **lights_at {pixel_x, pixel_y}**.
+  All but save, at and get are undone by undo (entries `unit_lights`). **lights_reload** without trial: the unit's own list again, now undoable too.
+- **lights_get** also answers `hits_own_unit` {share, bone, at, its_middle} and `warnings`: inside the hull, hanging in the air, shines on its own unit (not told for structures, whose lamps light their own pads),
+  none of it reaches the ground (right for a lamp straight with an anti-air barrel), two at one place.
+- **unit_pose {unit, turn, tilt, bone, rest}**: turrets and barrels by the weapons' TurretBoneYaw / TurretBonePitch, or any bone. Not in undo, never saved. No walk cycle and no swinging by itself: a slider can send it.
+- ui, for the window: `HullAt(px, py, width, height, &HullPoint)` gives unit, bone, position, turn and tilt as lights_add takes them; `LightAt(...)` the light drawn there; `PoseOf(unit)`. Dragging: lights_set with `again`.
+- Not there: a warning for lamps on bones a script hides (a commander's upgrades).
+
+## To ui and visuals: metals by part on units, and the recipe (points C and D) (2026-12-07 13:28; [unitmaterials])
 
 - Start Takumi with **--unit-library visuals/takumi** (maptool-live/map.sh does). **material_list {for: unit}**: name, what, size. **unit_look_get** also answers `parts` and `parts_there`.
 - **unit_material_set {unit, part, material, size, strength, color, roughness, metal, relief, wear, dirt, clear, again}**: without `part` the whole unit. `color` null: the metal's own. The army's colour takes

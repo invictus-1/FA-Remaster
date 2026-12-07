@@ -162,6 +162,13 @@ struct ModelLod {
 
 struct HitShape;  // (unit_wear.h)
 struct MachinerySpec;  // ([machinery] machinery.h)
+// [unitlights] A unit's finest mesh as triangles at rest, model units (the map tool's: where a click lands on it, what a lamp shines on).
+struct UnitSurface {
+  std::vector<Vec3> points, normals;
+  std::vector<uint8_t> bones;     // each point's, of Model::bones
+  std::vector<uint32_t> corners;  // three a triangle
+};
+
 struct ScmAhead;  // [spikes] (models.cpp: a mesh made ahead)
 
 struct Model {
@@ -392,6 +399,8 @@ class ModelCache {
   // be read (`*why`), and the lights are as they were. LightBones: the bone each of a model's lights names in its list.
   bool ReloadLights(const std::string& blueprintId, const std::string* text, std::string* why);
   const std::vector<std::string>* LightBones(const Model* model) const;
+  std::string LightsText(const std::string& blueprintId);                        // its own file's list ("": it has none)
+  std::shared_ptr<const UnitSurface> Surface(const std::string& blueprintId);  // (the last one asked for is kept; null: it cannot be read)
 
  private:
   struct LodSource {
@@ -486,7 +495,11 @@ class ModelCache {
   struct LightsFrom {  // [unitlights]
     std::string file, mesh;
     std::vector<std::string> bones;
+    std::string finest;  // its finest level's mesh
+    bool ours = false;
   };
+  const Model* surfaceOf_ = nullptr;
+  std::shared_ptr<const UnitSurface> surface_;
   std::unordered_map<const Model*, LightsFrom> lightsFrom_;
   bool ReadLights(Model* m, const std::string& text, const std::string& file, const std::string& mesh, std::vector<std::string>* bones);
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
