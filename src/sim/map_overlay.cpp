@@ -156,7 +156,12 @@ std::vector<MapPlace> MapPlaces(const std::string& s) {
       const bool unit = s[at] == 'P';
       const size_t from = value(at + 8, unit ? "{" : "VECTOR3");
       float x, y, z;
-      if (from != s.npos && std::sscanf(s.c_str() + from, "%f , %f , %f", &x, &y, &z) == 3) out.push_back({unit, type, x, z});
+      if (from != s.npos && std::sscanf(s.c_str() + from, "%f , %f , %f", &x, &y, &z) == 3) {
+        out.push_back({unit, type, x, z, {}});
+        const size_t table = unit ? s.npos : s.rfind('{', at), end = table == s.npos ? s.npos : s.find_last_of("'\"", table);  // ['ARMY_1'] = {
+        const size_t begin = end == s.npos || end == 0 || table - end > 12 ? s.npos : s.find_last_of("'\"", end - 1);
+        if (begin != s.npos && end - begin < 100) out.back().name = s.substr(begin + 1, end - begin - 1);
+      }
       at += 8;
     } else {
       ++at;

@@ -51,6 +51,7 @@
 #include "sim/moments.h"
 #include "sim/session.h"
 #include "app/host_model.h"
+#include "sim/map_check.h"
 #include "sim/map_overlay.h"
 #include "sim/new_map.h"
 #include "sim/saved_game.h"
@@ -686,6 +687,38 @@ int NewMapSelfTest(const std::string& folder) {
   check(!ReadMap(folder, "test_valley", &back, &backFile, &why), "a _save.lua changed by hand");
   hostfs::WriteFile(base + "_save.lua", *save);
   check(!ReadMap(folder, "no_such_map", &back, &backFile, &why) && !ReadMap(folder, "../test_valley", &back, &backFile, &why), "no such map");
+  {  // the Check view: clean, then one fault of each kind
+    bool blocking[256] = {};
+    NewMap t = n;
+    t.aiMarkers.clear(), t.links.clear();
+    check(CheckMap(map, blocking, t).findings.empty(), "nothing to say of a sound map");
+    const NewMap read = MarkersOf(*save);
+    check(read.starts.size() == 2 && read.starts[1].x == n.starts[1].x && read.mass.size() == 12 && read.aiMarkers.size() == n.aiMarkers.size(), "the markers by kind");
+    for (int z = 0; z <= 256; ++z)  // (a wall across the map north of the lake, a tower for start 1)
+      for (int x = 0; x <= 256; ++x)
+        if ((z >= 80 && z <= 84) || std::max(std::abs(x - 41), std::abs(z - 129)) == 8) map.SetHeightAt(x, z, 40);
+    int shore = 128;
+    while (map.HeightAt(shore, 128) < 17.5f) ++shore;
+    t.mass.push_back({shore + 0.5f, 128.5f});  // 13
+    t.mass.push_back({150.5f, 30.5f}), t.mass.push_back({151.5f, 30.5f});  // 14, 15
+    t.mass.push_back({0.5f, 100.5f});  // 16
+    t.aiMarkers = {{"Naval Area", {30.5f, 30.5f}}, {"Land Path Node", {30.5f, 30.5f}}, {"Land Path Node", {30.5f, 110.5f}}, {"Land Path Node", {90.5f, 110.5f}}};
+    t.links = {{2, 3}, {1, 2}};
+    const MapCheck c = CheckMap(map, blocking, t);
+    auto said = [&c](bool fault, const char* text) {
+      return std::any_of(c.findings.begin(), c.findings.end(), [&](const MapCheck::Finding& f) { return f.fault == fault && f.text.find(text) != f.text.npos; });
+    };
+    check(said(false, "Start 1 is cut off"), "a start cut off");
+    check(said(true, "Mass 13 lies half in the water"), "mass on the shore");
+    check(said(true, "Mass 15 and 14 are too close"), "mass too close");
+    check(said(true, "Mass 16 is too close to the map's edge"), "mass at the edge");
+    check(said(false, "Mass 14: no engineer"), "mass behind a wall");
+    check(said(true, "Naval Area 1 is not on water"), "a naval area on land");
+    check(c.badLinks == std::vector<int>{1} && said(true, "Land Path Node 1 is linked to Land Path Node 2"), "a link through a wall");
+    check(c.ways[128 * 256 + 128] == (kWayAmphibious | kWayHover | kWayNaval) && c.ways[40 * 256 + 20] == (kWayLand | kWayAmphibious | kWayHover) && !c.ways[79 * 256 + 20], "who can go where");
+    if (bad)
+      for (const MapCheck::Finding& f : c.findings) printf("  %d %s\n", f.fault, f.text.c_str());
+  }
   auto refused = [&](const NewMap& wrong, const char* what) { check(!WriteMap(folder, wrong, m, &why), what); };
   for (const char* name : {"", "..", "a/b", "a\b", "a b", "con", "LPT1", "a.b"}) {
     NewMap w = n;
@@ -717,6 +750,29 @@ int NewMapSelfTest(const std::string& folder) {
   check(!ec, "another's folder stays empty");
   printf("new map: %s\n", bad ? "FAILED" : "ok");
   return bad ? 1 : 0;
+}
+
+// What the map tool's Check view would say of a map file (its _save.lua beside it).
+int MapCheckPrint(const std::string& file) {
+  const std::optional<std::string> data = hostfs::ReadFile(file), save = hostfs::ReadFile(file.substr(0, file.size() < 6 ? 0 : file.size() - 6) + "_save.lua");
+  TerrainMap map;
+  std::string why = "no such file";
+  if (!data || !map.Load(*data, &why)) return printf("map check: %s: %s\n", file.c_str(), why.c_str()), 1;
+  bool blocking[256] = {};
+  blocking[9] = blocking[230] = true;
+  const NewMap n = MarkersOf(save.value_or(""));
+  const auto t0 = std::chrono::steady_clock::now();
+  const MapCheck c = CheckMap(map, blocking, n);
+  const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  size_t cells[4] = {};
+  for (uint8_t w : c.ways)
+    for (int k = 0; k < 4; ++k) cells[k] += w >> k & 1;
+  const double all = static_cast<double>(c.ways.size()) / 100;
+  printf("map check: %s: %d x %d, %.2f s; land %.1f, amphibious %.1f, hover %.1f, naval %.1f %%; %zu starts, %zu mass, %zu hydrocarbon, %zu AI markers; %zu findings\n",
+         file.c_str(), c.width, c.height, s, cells[0] / all, cells[1] / all, cells[2] / all, cells[3] / all, n.starts.size(), n.mass.size(),
+         n.hydrocarbon.size(), n.aiMarkers.size(), c.findings.size());
+  for (const MapCheck::Finding& f : c.findings) printf("  %s (%.1f, %.1f) %s\n", f.fault ? "FAULT" : "note ", f.x, f.z, f.text.c_str());
+  return 0;
 }
 
 // A map file read whole and written back byte for byte; one prop more, seen by the simulation's reader; cut and damaged
@@ -2553,6 +2609,7 @@ int main(int argc, char** argv) {
     else if (a == "--then-session") o.thenSession = next();
     else if (a == "--map-overlay-selftest") return MapOverlaySelfTest(next());  // (sim/map_overlay.h, on an .scmap file)
     else if (a == "--scmap-selftest") return ScmapSelfTest(next());  // (sim/scmap_file.h, the same)
+    else if (a == "--map-check") return MapCheckPrint(next());  // (sim/map_check.h, on an .scmap file)
     else if (a == "--new-map-selftest") return NewMapSelfTest(next());  // (sim/new_map.h, in a maps folder)
     else if (a == "--workers-selftest") {  // the worker pool's own check (core/workers.h), with MOHO64_THREADS / _PAR_CHECK
       WorkerPool pool(ThreadsFromEnvironment(), ParCheckFromEnvironment());
