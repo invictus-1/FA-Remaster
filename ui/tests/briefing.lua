@@ -16,6 +16,12 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     local UIUtil = import("/lua/ui/uiutil.lua")
     local make = UIUtil.CreateButtonStd
     local launch = nil
+    local makeText, title = UIUtil.CreateText, nil
+    UIUtil.CreateText = function(p, text, size, font, shadow)
+        local t = makeText(p, text, size, font, shadow)
+        if size == 24 and not title then title = t end  -- (the briefing's only text of that size)
+        return t
+    end
     UIUtil.CreateButtonStd = function(p, f, label, a, b, c, d, e, g)
         local button = make(p, f, label, a, b, c, d, e, g)
         if label == "<LOC opbrief_0003>Launch" then launch = button end
@@ -23,8 +29,10 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     end
     local ok, err = pcall(import("/lua/ui/campaign/operationbriefing.lua").CreateUI, nil, "/maps/X1CA_001/X1CA_001_scenario.lua")
     UIUtil.CreateButtonStd = make
+    UIUtil.CreateText = makeText
     if not ok then LOG("TEST note: " .. tostring(err)) end
     check("the operation briefing opens", ok, true)
+    check("its title is the operation's name", title and title:GetText(), LOC("<LOC OPNAME_X01>Operation: Black Day"))
     check("it has a Launch button", launch ~= nil, true)
     check("and the button is on", launch ~= nil and not launch._isDisabled, true)
     ForkThread(function()

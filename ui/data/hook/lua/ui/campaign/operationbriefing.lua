@@ -13,6 +13,15 @@ function CreateUI(parent, scenarioPath)
         scenarioPath = '/maps/' .. parent .. '/' .. parent .. '_scenario.lua'
         parent = nil
     end
+    -- FAF's briefing takes its title from opName, which only FAF's co-op maps have: the stock operations'
+    -- long_name, as the original's briefing showed it (else the title reads "[no text]")
+    local opFile = scenarioPath and string.gsub(scenarioPath, '_scenario.lua', '_operation.lua')
+    if opFile and DiskGetFileInfo(opFile) then
+        local opData = import(opFile).operationData
+        if opData and not opData.opName then
+            opData.opName = opData.long_name or opData.name
+        end
+    end
     local UIUtil = import("/lua/ui/uiutil.lua")
     local makeButton = UIUtil.CreateButtonStd
     local launch = nil
