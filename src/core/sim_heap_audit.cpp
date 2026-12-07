@@ -97,7 +97,7 @@ void Audit(FILE* out) {
   // block: within 16 GB of a fresh piece) or the exact start of a block in use in one of the process's heaps (malloc). It can
   // still be a leftover in padding or in an unused piece, so it wants reading; the proof is a load in a new process.
   const std::vector<uintptr_t> blocks = HeapBlocks();
-  size_t slots = 0, outside = 0;
+  size_t slots = 0, words = 0;
   const uintptr_t ours = reinterpret_cast<uintptr_t>(std::make_unique<char[]>(64).get()) - (size_t{16} << 30);
   ForEachUsed([&](int heap, const void* p, size_t size) {
     const uintptr_t* w = static_cast<const uintptr_t*>(p);
@@ -119,7 +119,7 @@ void Audit(FILE* out) {
       }
       const uint32_t type = heap == 0 && i ? static_cast<uint32_t>(w[i - 1]) : 0;  // (2 light userdata, 4 and up objects)
       if (heap == 0 ? type == 2 || (type >= 4 && type <= 10) : (w[i] % 8 == 0 && w[i] - ours < size_t{32} << 30 && !StringsEnd(w, i)) || std::binary_search(blocks.begin(), blocks.end(), w[i])) {
-        ++(heap == 0 ? slots : outside);
+        ++(heap == 0 ? slots : words);
         std::strcat(kind, heap == 0 ? " LIVE slot" : " OURS");
       }
       Seen& s = away[{heap, size, size > 4096 ? 0 : i * 8, vt, kind}];
@@ -146,7 +146,7 @@ void Audit(FILE* out) {
     lines.emplace_back(s.n, t);
   }
   std::stable_sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-  std::fprintf(out, "audit: %zu LIVE slots of the scripts (3 are the standard files), %zu words OURS\n", slots, outside);
+  std::fprintf(out, "audit: %zu LIVE slots of the scripts (3 are the standard files), %zu words OURS\n", slots, words);
   for (const auto& l : lines) std::fprintf(out, "%s\n", l.second.c_str());
   // into the block: this program's own variables by address; everything else by its region
   std::vector<uintptr_t> copy(8192);
