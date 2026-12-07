@@ -4132,7 +4132,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (outlinesNow_ && u.Seen() && !asRemembered && fractionComplete >= 1 && !allHidden)
         MarkOutline(model, drawAt, IconColor(u.Army(), color), building, u.id, u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr);
       if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
-        const Vec3 tint{0.35f, 0.62f, 0.78f};
+        // [violetveil] (a Cybran unit's: the original's violet crackle; the others' the pale cyan shimmer)
+        const bool violet = violetVeil && side == "cybran";
+        const Vec3 tint = violet ? Vec3{0.46f, 0.30f, 0.95f} : Vec3{0.35f, 0.62f, 0.78f};
         // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
         // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
         // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
@@ -4140,7 +4142,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         // higher, and every pixel of it carried that motion: the upscaler's history pulled from above it and the generated
         // frames drew it halfway, a shake up and down at the screen's rate. The veil is see-through and draws no motion of
         // its own (DrawMotion takes the solid models alone), so it needs no key.)
-        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, 1.375f, &pose, &tint, nullptr, 0);
+        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
       if (u.fractionComplete >= 1 && u.Seen() && !cloaked) AddLamps(model, drawAt, drawTurn, &pose, &color, u.id, building);  // ([stealthlook] a cloaked one: none)  // ([lift] riding the waves with it)

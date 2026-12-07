@@ -49,6 +49,7 @@
 //           its site round it, 4 pixels wide, as the interface sets them while it is placed (green; red when `blocked`); may
 //           be given again for more. --ghost-look <0|1>: World::ghostLook (1 see-through, 0 the solid one as before);
 //           --guide-pull <units>: World::guidePull (0: the outline in the ground cover, as before)
+// --veil-cyan  [violetveil] a Cybran unit's stealth veil pale cyan as the other factions', as before (World::violetVeil off)
 // --cloak-look <0|1>, --stealth-look <0|1>  [stealthlook] World::cloakLook, stealthLook (0: units cloaked or hidden from radar
 //           drawn as any other, as before)
 // --window-cycle  with --map and --screenshot <name>.png: one window shown by a menu's picture (the interface
@@ -1496,6 +1497,7 @@ struct Options {
   std::vector<std::string> ghosts;       // [glitches] --ghost
   int ghostLook = -1;                    // [glitches] --ghost-look
   int cloakLook = -1, stealthLook = -1;  // [stealthlook] --cloak-look, --stealth-look
+  bool veilCyan = false;                 // [violetveil] --veil-cyan
   float guidePull = -1;                  // [glitches] --guide-pull
   std::string hide;    // --hide: kinds of effect left out
   std::string picture; // --picture
@@ -1547,6 +1549,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-hull-shade") o->hullShade = false;      // [hullshade]
     else if (a == "--merge-bright") o->mergeFlux = false;        // [mergeflux]
     else if (a == "--no-tracers") o->tracers = false;
+    else if (a == "--veil-cyan") o->veilCyan = true;  // [violetveil]
     else if (a == "--contrails-hot") o->contrailVapour = false;  // [contrailvapour]
     else if (a == "--tracers-energy") o->tracersEnergy = true;  // [tracerkinds]
     else if (a == "--no-shore-soak") o->shoreSoak = false;  // [bigtest]
@@ -3230,6 +3233,7 @@ int main(int argc, char** argv) {
   if (opt.ghostLook >= 0) world.ghostLook = opt.ghostLook;  // [glitches]
   if (opt.cloakLook >= 0) world.cloakLook = opt.cloakLook != 0;  // [stealthlook]
   if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0;
+  if (opt.veilCyan) world.violetVeil = false;  // [violetveil]
   if (opt.guidePull >= 0) world.guidePull = opt.guidePull;  // [glitches]
   if (opt.airDeep > 0) world.air.deep = opt.airDeep;
   world.ribbons.tracers = opt.tracers;

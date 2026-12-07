@@ -360,6 +360,10 @@ class World {
   // original shows nothing for radar stealth): the player's own and allied units hidden from radar (their stealth on, or in an
   // allied stealth field) drawn as ever, in a faint shimmering veil, so the player sees which are. Players' options.
   bool cloakLook = true, stealthLook = true;
+  // [violetveil] (Chris, 2026-12-06, shown the original's Cybran stealth effect, violet energy threads on the commanders, under our
+  // cyan veil: "Yes, violet") a Cybran unit's stealth veil is that violet crackle, on every Cybran unit hidden from radar. false:
+  // the pale cyan veil on all, as before (viewer --veil-cyan).
+  bool violetVeil = true;
   struct StealthField {  // [stealthlook] (a radar stealth field of the player's side, this frame)
     float x, z, radius;
   };

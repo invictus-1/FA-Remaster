@@ -1327,6 +1327,32 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
         float3 colour = seen * lerp(float3(1, 1, 1), float3(0.93, 0.97, 1.03), 0.6) + tint * ((0.55 * rim * (0.6 + 0.4 * shimmer) + 0.25 * back * rim) * veilNight);
         return float4(colour, saturate(0.82 + 0.18 * rim));
       }
+      [branch] if (i.color.a > 1.4) {
+        // [violetveil] (Add's `built` 1.4375) a Cybran unit's veil: the original's Cybran stealth look is violet energy threads
+        // crackling over the body (cloak_ambient_01_emit, on the commanders); here they run on the unit's own surface (its
+        // place at rest, world units, so they go with its bones and do not slide as it moves). Two sets take turns: each
+        // flares up in a new shape and dies away, in patches, as the original's come in bursts. Seen from so far that a
+        // thread is under a pixel or so, they go over into the faint violet cast they come to on the whole.
+        float3 at = i.rest / 0.34;
+        float wide = length(fwidth(at));
+        float fine = 1 - smoothstep(0.12, 0.4, wide);
+        float threads = 0, haze = 0;
+        [unroll] for (int s = 0; s < 2; ++s) {
+          float beat = time * 0.9 + s * 0.5, turn = floor(beat), f = beat - turn;
+          float3 seed = float3(fmod(turn, 37.0) * 3.7 + s * 11.3, s * 5.9, fmod(turn, 23.0) * 2.3);
+          float flare = smoothstep(0, 0.12, f) * pow(1 - f, 1.4) * (0.75 + 0.25 * sin(time * 31 + s * 2));
+          float patches = smoothstep(0.42, 0.68, CloudNoise(at * 0.28 + seed.yzx));
+          float3 bent = at + seed + 1.3 * (float3(CloudNoise(at * 0.9 + seed), CloudNoise(at.yzx * 0.9 + seed + 4.1), CloudNoise(at.zxy * 0.9 + seed + 8.7)) - 0.5) + f * 0.25;
+          float ridge = 1 - abs(2 * (CloudNoise(bent) * 0.7 + CloudNoise(bent * 2.3 + 5.3) * 0.3) - 1);
+          threads += smoothstep(0.955 - wide * 0.3, 0.99, ridge) * flare * patches;
+          haze += smoothstep(0.6, 1, ridge) * flare * patches;
+        }
+        threads = saturate(threads) * fine;
+        haze = saturate(haze) * lerp(0.7, 1, fine);
+        float alpha = saturate(threads * 0.8 + haze * 0.13 + rim * 0.09);
+        float3 light = tint * (1.1 + 1.6 * threads) + threads * threads * 0.5;
+        return float4(light * pow(veilNight, 1.3), alpha);  // (a step darker at night than other glowing things: the armour is to read)
+      }
       return float4(tint * ((0.4 + 0.9 * rim + 0.4 * shimmer) * veilNight), saturate(0.25 * rim * (0.6 + 0.4 * shimmer) + 0.04 * shimmer));
     }
     // ([ghostfaint] Chris, 2026-11-06: a queued building's ghost "should be more transparent": 0.22 + 0.5 at the edge before)
