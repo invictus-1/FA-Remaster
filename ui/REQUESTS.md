@@ -3189,7 +3189,7 @@ E. Later, not in this one: a mix of two textures; the same for rocks and plants.
 
 ### 72. Takumi: a map of our own, made, changed and saved as a real map (2026-12-07 15:57)
 
-**OPEN**, not blocking. Step 5 of Chris's approved order ("structures should be an option ... along with any other structure"; "Make sure takumi allows the adding of ai markers for maps").
+**DONE** 2026-12-07 (render 29f2e3d9, all of A, B, C). Step 5 of Chris's approved order ("structures should be an option ... along with any other structure"; "Make sure takumi allows the adding of ai markers for maps").
 The engine has the files' side (src/sim/new_map.h: EmptyMap, ReadMap, WriteMap). Names and shapes are yours to change. Please say your hours, and which part first.
 
 A. `map_new {name, title, cells, height, water, starts}`: EmptyMap opened in the window; `map_list` says which maps are our own (`own`: true). `map_save`: WriteMap with the ground as it is
