@@ -19,6 +19,7 @@
 #include <deque>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
 #include <map>
 #include <set>
@@ -27,6 +28,8 @@
 #include "../../render/maptool/map_commands.h"
 #include "../../render/remasters.h"
 #include "../../render/world.h"
+#include "sim/map_check.h"
+#include "sim/terrain.h"
 #include "icons.h"
 #include "imgui.h"
 #include "imgui_gfx.h"
@@ -764,8 +767,127 @@ struct Panels::Impl {
     Send("planet_set", "\"" + std::string(value) + "\":" + Number(*v), s);
   }
 
+  // --- the Look panel's Check: the map looked over by the engine (sim/map_check.h) ---
+  // Of the map's own file: that is the ground the game walks on, whatever is shaped here for the eye.
+
+  int lookHow = 0, checkWho = 0;  // lookHow: Light, Check
+  std::string checkOf;            // the map it is of
+  moho::MapCheck checked;
+  std::future<moho::MapCheck> checking;
+  std::vector<uint32_t> checkPixels;  // for the small map
+  int checkShown = -1;                // whom they are of
+  bool checkNew = false;
+  render::gfx::Texture checkTexture;
+  static constexpr uint8_t kWho[] = {moho::kWayLand, moho::kWayAmphibious, moho::kWayHover, moho::kWayNaval};
+
+  bool Checking() const { return page == kPageMap && tool == kToolLook && lookHow == 1 && side && !settings && !tries && !map.empty(); }
+  void TakeCheck() {
+    if (checking.valid() && checking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) checked = checking.get(), checkShown = -1;
+    if (!Checking()) return;
+    if (checkOf != map && !checking.valid()) {
+      checkOf = map;
+      checked = {};
+      checkShown = -1;
+      for (const std::string& file : vfs->FindFiles("/maps", "*.scmap")) {
+        const size_t at = file.rfind('/') + 1;
+        if (Lower(file.substr(at, file.size() - 6 - at)) != Lower(map)) continue;
+        auto data = vfs->ReadFile(file);
+        auto save = vfs->ReadFile(file.substr(0, file.size() - 6) + "_save.lua");
+        if (!data) break;
+        checking = std::async(std::launch::async, [data = std::move(*data), save = save.value_or("")] {
+          moho::TerrainMap ground;
+          std::string why;
+          if (!ground.Load(data, &why)) return moho::MapCheck{};
+          bool blocking[256] = {};
+          blocking[9] = blocking[230] = true;
+          return moho::CheckMap(ground, blocking, moho::MarkersOf(save));
+        });
+        break;
+      }
+    }
+    if (checkShown == checkWho || checked.ways.empty()) return;
+    checkShown = checkWho;
+    checkPixels.resize(checked.ways.size());
+    for (size_t i = 0; i < checkPixels.size(); ++i) checkPixels[i] = checked.ways[i] & kWho[checkWho] ? 0 : 0x8cff3b30u;
+    checkNew = true;
+  }
+  // Over the land in the window: red where they cannot go.
+  void DrawCheck() {
+    if (!Checking() || checked.ways.empty()) return;
+    const render::Camera& c = commands->camera;
+    const float half = std::clamp(c.distance * 1.6f, 24.0f, static_cast<float>(std::max(checked.width, checked.height)));
+    int step = 1;
+    while (2 * half / static_cast<float>(step) > 140) step *= 2;
+    auto from = [&](float middle) { return std::max(0, static_cast<int>(middle - half) / step * step); };
+    const int x0 = from(c.target.x), z0 = from(c.target.z), x1 = std::min(checked.width, static_cast<int>(c.target.x + half)), z1 = std::min(checked.height, static_cast<int>(c.target.z + half));
+    const int across = std::max(0, (x1 - x0) / step) + 1;
+    struct Corner {
+      ImVec2 at;
+      bool seen = false;
+    };
+    std::vector<Corner> before(static_cast<size_t>(across)), now(static_cast<size_t>(across));
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const ImDrawFlags flags = list->Flags;
+    list->Flags &= ~ImDrawFlags_AAFill;  // (soft edges would draw a grid)
+    for (int z = z0; z <= z1; z += step) {
+      for (int i = 0; i < across; ++i) {
+        Corner& k = now[static_cast<size_t>(i)];
+        const float x = static_cast<float>(x0 + i * step);
+        k.seen = picture->Project({x, picture->GroundHeight(x, static_cast<float>(z)) + 0.05f, static_cast<float>(z)}, &k.at.x, &k.at.y);
+      }
+      for (int i = 0; z > z0 && i + 1 < across; ++i) {
+        const size_t cell = static_cast<size_t>(z - step / 2 - 1) * static_cast<size_t>(checked.width) + static_cast<size_t>(x0 + i * step + step / 2);
+        if (checked.ways[cell] & kWho[checkWho]) continue;
+        const Corner &a = before[static_cast<size_t>(i)], &b = before[static_cast<size_t>(i) + 1], &d = now[static_cast<size_t>(i)], &e = now[static_cast<size_t>(i) + 1];
+        if (!a.seen || !b.seen || !d.seen || !e.seen) continue;
+        if ((e.at.x - a.at.x) * (d.at.y - b.at.y) - (e.at.y - a.at.y) * (d.at.x - b.at.x) <= 0) continue;  // (a slope that looks away)
+        list->AddQuadFilled(a.at, b.at, e.at, d.at, IM_COL32(255, 59, 48, 80));
+      }
+      std::swap(before, now);
+    }
+    for (const auto& f : checked.findings) {
+      ImVec2 at;
+      if (!picture->Project({f.x, picture->GroundHeight(f.x, f.z), f.z}, &at.x, &at.y)) continue;
+      list->AddCircleFilled(at, S(5), f.fault ? IM_COL32(255, 59, 48, 255) : IM_COL32(255, 190, 60, 255));
+      list->AddCircle(at, S(5), IM_COL32_WHITE, 0, S(1.5f));
+    }
+    list->Flags = flags;
+  }
+  void CheckPanel() {
+    if (checking.valid() || checkOf != map) return Hint("Looking the map over\xE2\x80\xA6");
+    if (checked.ways.empty()) return Hint("This map's file cannot be read.");
+    Heading("Red: they cannot go there");
+    const char* who[] = {"Tanks", "Walkers", "Hover", "Ships"};
+    Choice("##who", who, 4, &checkWho);
+    Gap(4);
+    const char* what[] = {"Tanks and everything else that drives on land.", "The commander and all that walks on the sea bed.", "Hover units and engineers.", "Ships of a frigate's size and more."};
+    Hint(what[checkWho]);
+    const auto faults = std::count_if(checked.findings.begin(), checked.findings.end(), [](const auto& f) { return f.fault; });
+    Heading("Found");
+    if (checked.findings.empty()) Hint("Nothing wrong with its starts, mass and AI markers.");
+    else Hint(((faults ? std::to_string(faults) + (faults == 1 ? " fault" : " faults") : std::string("No faults")) + ". Click a line to go there.").c_str());
+    Gap(4);
+    ImGui::BeginChild("##found", ImVec2(0, S(34.0f * static_cast<float>(std::min<size_t>(checked.findings.size(), 12)))));
+    int i = 0;
+    for (const auto& f : checked.findings) {
+      if (Row(("##f" + std::to_string(i++)).c_str(), f.text, f.fault ? "fault" : "", false)) {
+        commands->camera.target = {f.x, picture->GroundHeight(f.x, f.z), f.z};
+        commands->camera.distance = std::min(commands->camera.distance, 60.0f);
+        commands->Settle();
+      }
+      Tip(f.text);
+    }
+    ImGui::EndChild();
+    Gap(6);
+    Hint("This is the ground the game uses. Land shaped here on a finished map is for the eye only.");
+  }
+
   void LookPanel() {
     Title("Look", "The right button turns, the middle button moves, the wheel zooms.");
+    Gap(12);
+    const char* hows[] = {"Light", "Check"};
+    Choice("##lookhow", hows, 2, &lookHow);
+    if (lookHow == 1) return CheckPanel();
     Heading("View");
     const float half = (Room() / look.scale - 8) / 2;
     if (Button("Whole map", {.width = half})) Run("view_whole", "{}");
@@ -1969,6 +2091,7 @@ struct Panels::Impl {
     const ImVec2 at = ImGui::GetWindowPos(), is = ImGui::GetWindowSize(), b(at.x + is.x, at.y + is.y);
     ImDrawList* list = ImGui::GetWindowDrawList();
     if (overviewTexture) list->AddImageRounded(ImTextureID{overviewTexture.id}, at, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRound));
+    if (checkTexture && Checking() && checkShown == checkWho) list->AddImageRounded(ImTextureID{checkTexture.id}, at, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRound));
     // what the window sees of the ground
     const render::Camera& c = commands->camera;
     ImVec2 corner[4];
@@ -2029,7 +2152,7 @@ struct Panels::Impl {
     std::string text;
     bool bad = false;
     if (at == "map_open") text = "Opening the map\xE2\x80\xA6";
-    else if (at == "death_play") text = busy > 4 ? "Getting it ready. The first time takes about a minuteâ¦" : "Getting it readyâ¦";
+    else if (at == "death_play" || at == "weapon_play" || at == "effect_play" || at == "unit_show") text = busy > 4 ? "Getting it ready. The first time takes about a minute\xE2\x80\xA6" : "Getting it ready\xE2\x80\xA6";
     else if (at == "play_set" || at == "play_part" || at == "play_load") text = "Going to that moment\xE2\x80\xA6";
     else if (at == "other") text = "Claude is working\xE2\x80\xA6";
     else if (!at.empty()) text = "Changing the ground\xE2\x80\xA6";
@@ -2315,7 +2438,8 @@ struct Panels::Impl {
     if (width <= 0) {  // (the device goes)
       gfx->LetGo();
       pictures->LetGo();
-      overviewTexture = {};
+        overviewTexture = checkTexture = {};
+      checkNew = !checkPixels.empty();
       overviewNew = !overview.empty();
       return;
     }
@@ -2332,6 +2456,17 @@ struct Panels::Impl {
       overviewTexture = device.CreateTexture(td);
       if (old) retired.push_back(old);
       overviewNew = false;
+    }
+    if (checkNew) {
+      render::gfx::TextureDesc td;
+      td.width = checked.width;
+      td.height = checked.height;
+      td.format = render::gfx::Format::BGRA8;
+      td.data = checkPixels.data();
+      td.dataSize = checkPixels.size() * 4;
+      if (checkTexture) retired.push_back(checkTexture);
+      checkTexture = device.CreateTexture(td);
+      checkNew = false;
     }
     gfx->Draw(device, ImGui::GetDrawData(), width, height);
     for (const render::gfx::Texture& t : retired) device.Destroy(t);  // (this frame's panels were the last to show them)
@@ -2389,6 +2524,8 @@ struct Panels::Impl {
     Drag();
     Brush(seconds);
     LightMouse();
+    TakeCheck();
+    DrawCheck();
     if (commands->Play().On() && !PlaysHere() && playMine && mine.empty()) playMine = false, Run("play_stop", "{}");  // (the unit stands there again)
     Top();
     if (!map.empty()) Rail();
