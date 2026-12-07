@@ -358,6 +358,41 @@ const std::vector<Command>& Commands() {
         {"tilt", "number", false, -90, 90, "degrees, + up"},
         {"bone", "text", false, 0, 0, "this bone about its own axes (the turrets and barrels its weapons name)"},
         {"rest", "yesno", false, 0, 0, "everything back to rest first"}}},
+      {"death_play",
+       "Plays a unit's death where it stands (unit_show or unit_place first), as the game plays it, by the unit's own script: alive for a second, then the explosion, the pieces, the wreck. The map and "
+       "the files stay as they are. view_shot shows the play's moment: play_set with time, then view_shot. Answers with the play's state, as play_get.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"},
+        {"beside", "yesno", false, 0, 0, "the game's own unit dying to the right of ours, where there is one of ours (as unit_show has it)"},
+        {"overkill", "number", false, 0, 10, "how far over its health the last hit went: above 1 no wreck stays (0.2)"},
+        {"seconds", "number", false, 2, 90, "how long the play is (12; a commander's explosion goes on for a minute and more)"},
+        {"speed", "number", false, 0.02, 4, "1 as in the game, 0.1 ten times slower (as it was)"},
+        {"loop", "yesno", false, 0, 0, "from the start again at its end (as it was)"},
+        {"paused", "yesno", false, 0, 0, "held at its first moment (no)"}}},
+      {"play_set",
+       "Steers what plays: hold it, slow it, go to a moment, step on or back. Going to a moment or stepping holds it there unless paused is given as no; it answers when the moment is shown.",
+       {{"paused", "yesno", false, 0, 0, "yes holds it, no lets it go on (from the start, at its end)"},
+        {"time", "number", false, 0, 90, "to this second of the play (the unit dies at 1)"},
+        {"step", "number", false, -90, 90, "seconds on, or back with a minus: 0.033 is one frame"},
+        {"speed", "number", false, 0.02, 4, "1 as in the game, 0.1 ten times slower"},
+        {"loop", "yesno", false, 0, 0, "from the start again at its end"}}},
+      {"play_get",
+       "What plays, its moment, and its parts: each explosion effect by name with its kind (glow, smoke, dark, shimmer), when it first came, how often, whether it is ours, and what is tried on it. "
+       "in_fireball: the big explosion is drawn in its place. Parts come into the list as the play reaches them.",
+       {}},
+      {"play_part",
+       "Changes a part of what plays, or switches it off, to try it: shown at once, the play wound back to its moment. The files stay as they are; undo takes it back. What is not given stays.",
+       {{"part", "text", true, 0, 0, "its name of play_get, or all: every part"},
+        {"on", "yesno", false, 0, 0, "no: without it"},
+        {"alone", "yesno", false, 0, 0, "yes: all other parts off; no: all on again"},
+        {"size", "number", false, 0.05, 10, "times its own size"},
+        {"time", "number", false, 0.1, 10, "2: twice as long, 0.5: half as long"},
+        {"strength", "number", false, 0, 10, "times its own brightness, or thickness for smoke"},
+        {"color", "colour", false, 0, 1, "another colour, linear: [red, green, blue]; null: its own again"},
+        {"reset", "yesno", false, 0, 0, "first as its file has it"},
+        {"again", "yesno", false, 0, 0, "in place of the last change of its parts (one undo for both)"}}},
+      {"play_save", "Writes what is tried on the unit that plays to <work>/effects/<id>_death.json, for the effects' files to be made by it.", {}},
+      {"play_load", "Tries what play_save wrote for the unit that plays.", {}},
+      {"play_stop", "Ends the play: the unit stands there again and the ground is clean.", {}},
       {"quit", "Closes the map tool.", {}},
   };
   return commands;
@@ -468,6 +503,10 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
 }
 
 bool Yes(const JsonValue& v, bool fallback) { return v.kind == JsonValue::Bool ? v.boolean : fallback; }
+// Was it given as null: back to its own?
+bool NullGiven(const JsonValue& v, const char* name) {
+  return std::any_of(v.members.begin(), v.members.end(), [&](const auto& m) { return m.first == name && m.second.kind == JsonValue::Null; });
+}
 
 // A name from outside that becomes part of a path: letters, digits and (`more`) - and _ only.
 bool Plain(const std::string& s, size_t most, bool more) {
@@ -512,7 +551,7 @@ std::string CommandList() {
   return "{\"commands\":[" + out + "],\"camera\":" + values(CameraValues()) + "}";  // (camera: what each of a list of views holds)
 }
 
-MapCommands::MapCommands(render::WorldPicture* picture, const moho::Vfs* vfs, const std::string& work) : picture_(picture), vfs_(vfs), work_(work) {
+MapCommands::MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const std::string& work) : picture_(picture), vfs_(vfs), work_(work), player_(picture, vfs) {
   maps_ = vfs_->FindFiles("/maps", "*.scmap");
   // (FAF's co-op missions on a map of the game hold a file of some letters in the map's place: no map)
   std::erase_if(maps_, [vfs](const std::string& path) {
@@ -532,7 +571,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -545,6 +584,7 @@ void MapCommands::Failed(const std::string& why) { queue_.front().answer(false, 
 void MapCommands::Step(double tick) {
   // (what takes no frames is done at once, as many as wait)
   while (!queue_.empty() && !quit_) {
+    if (!begun_ && player_.Seeking() && queue_.front().name == "view_shot") return;  // (a play being wound to its moment)
     const bool done = begun_ ? GoOn(tick) : Begin(tick);
     begun_ = !done;
     if (!done) return;
@@ -553,6 +593,7 @@ void MapCommands::Step(double tick) {
 }
 
 bool MapCommands::Recover(std::string* why) {
+  StopPlay();
   std::vector<render::World::Figure> figures;
   render::World::LightMarks marks;
   if (HaveMap() && picture_->world()) {
@@ -837,6 +878,7 @@ const std::vector<UnitKind>& MapCommands::UnitsThere() {
 }
 
 void MapCommands::UnitShownNoMore(bool back) {
+  StopPlay();
   if (beforeUnit_ && back) picture_->world()->figures = beforeUnit_->figures, camera = beforeUnit_->camera, Settle(), TryLightsAgain();
   beforeUnit_.reset();
   unitShown_.clear();
@@ -888,6 +930,7 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
     beforeUnit_ = std::make_shared<Before>();
     beforeUnit_->figures = world.figures, beforeUnit_->camera = camera;
   }
+  StopPlay();
   world.figures.clear();
   for (const bool original : {false, true}) {
     if (original && !beside) break;
@@ -1216,6 +1259,175 @@ std::string MapCommands::Lights(size_t figure) const {
          (all.empty() ? ",\"note\":\"it has no lights (a file made since the tool was started is seen after a restart; one on trial at once)\"" : all.size() >= 16 ? ",\"note\":\"16 are the most: any after them are left out\"" : "") + "}";
 }
 
+double MapCommands::TickFor(float seconds, double tick) {  // [deathtest]
+  if (picture_->world()) picture_->world()->grass.appearSeconds = 0;  // (the plants grow in by a clock that goes on; a picture's stands still)
+  if (!player_.On()) return tick;
+  // (a picture being made shows one moment)
+  const double shown = player_.Tick(begun_ && !queue_.empty() && queue_.front().name == "view_shot" ? 0 : seconds);
+  if (player_.On()) return shown;
+  StopPlay();
+  return tick;
+}
+
+void MapCommands::StopPlay() {
+  player_.Stop();
+  if (picture_->world())
+    for (render::World::Figure& f : picture_->world()->figures) f.hidden = false;
+}
+
+static std::string TryJson(const render::Particles::Try& t) {
+  return std::string("{\"on\":") + YesNo(t.on) + ",\"size\":" + Number(t.size) + ",\"time\":" + Number(t.time) + ",\"strength\":" + Number(t.strength) + ",\"color\":" + (t.colored ? Triple(t.color) : "null") + "}";
+}
+
+std::string MapCommands::PlayJson(bool parts) const {
+  if (!player_.On()) return "{\"playing\":null}";
+  std::string out = "{\"playing\":" + Quoted(player_.Unit()) + ",\"time\":" + Number(std::round(player_.Time() * 1000) / 1000) + ",\"seconds\":" + Number(player_.Seconds()) + ",\"dies_at\":" +
+                    Number(Player::kDiesAt) + ",\"paused\":" + YesNo(player_.paused) + ",\"speed\":" + Number(player_.speed) + ",\"loop\":" + YesNo(player_.loop) + ",\"beside\":" + YesNo(player_.What().beside) +
+                    ",\"overkill\":" + Number(player_.What().overkill);
+  if (!parts) return out + "}";
+  const EffectTries tries = TriesOf(player_.Unit());
+  auto tried = [&](const std::string& name) {
+    const auto t = tries.find(name);
+    return t == tries.end() ? std::string() : ",\"tried\":" + TryJson(t->second);
+  };
+  out += ",\"parts\":[";
+  for (const auto& [name, what] : Player::Pieces()) out += (out.back() == '[' ? "" : ",") + std::string("{\"part\":") + Quoted(name) + ",\"kind\":\"piece\",\"is\":" + Quoted(what) + tried(name) + "}";
+  for (const Player::Part& p : player_.Parts())
+    out += ",{\"part\":" + Quoted(p.name) + ",\"kind\":" + Quoted(p.kind) + ",\"first\":" + Number(std::round(p.first * 100) / 100) + ",\"count\":" + std::to_string(p.count) + ",\"ours\":" + YesNo(p.ours) +
+           (p.covered ? ",\"in_fireball\":true" : "") + tried(p.name) + "}";
+  return out + "]}";
+}
+
+bool MapCommands::ChangeEffects(const std::string& unit, const EffectTries& tries, bool again, std::string* why) {
+  EffectTries was = TriesOf(unit);
+  if (was == tries) return true;
+  if (!player_.Try(tries, why)) return StopPlay(), false;
+  effectTries_[unit] = tries;
+  if (again && !undo_.empty() && undo_.back().command == "unit_effects" && undo_.back().unit == unit) {
+    was = undo_.back().effectsBefore;
+    undo_.pop_back();
+  }
+  Change change{"unit_effects", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
+  change.effectsBefore = was, change.effectsAfter = tries;
+  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
+  Remember(std::move(change));
+  ground_.unsaved = unsaved;
+  return true;
+}
+
+bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over) {
+  if (name != "death_play" && !name.starts_with("play_")) return false;
+  auto done = [&](const std::string& json) { return Done(json), true; };
+  auto failed = [&](const std::string& wrong) { return Failed(wrong), true; };
+  auto wait = [&] { return settle_ = 2, *over = false, true; };
+  std::string why;
+  if (name == "play_get") return done(PlayJson(true));
+  if (name == "play_stop") return StopPlay(), done(PlayJson(false));
+  if (name == "death_play") {
+    render::World& world = *picture_->world();
+    std::string id;
+    if (!UnitOf(v, &id, &why)) return failed(why);
+    StopPlay();
+    const render::World::Figure* figure = nullptr;
+    const render::World::Figure* theirs = nullptr;
+    for (const render::World::Figure& f : world.figures)
+      if (f.unit == id) (f.original ? theirs : figure) = &f;
+    if (!figure) return failed("no " + id + " stands there: unit_show or unit_place first");
+    const render::Model* model = world.models.Unit(id);
+    const render::Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+    Player::Wanted w;
+    w.unit = id;
+    w.heading = figure->heading;
+    w.color = figure->color;
+    w.overkill = static_cast<float>(v["overkill"].NumberOr(0.2));
+    w.seconds = static_cast<float>(v["seconds"].NumberOr(12));
+    w.beside = Yes(v["beside"], theirs != nullptr) && vfs_->Exists("/preview/" + id + "/" + id + "_lod0.scm");
+    w.apart = theirs ? std::hypot(theirs->position.x - figure->position.x, theirs->position.z - figure->position.z) : std::max(size.x, size.z) * 1.3f + 1;
+    w.at = figure->position;
+    // (the stand's units face (-right.z, 0, right.x): as the figure does. Beside each other: along the figures' line)
+    w.right = {std::cos(figure->heading), 0, -std::sin(figure->heading)};
+    if (w.beside) {
+      w.right = {1, 0, 0};
+      w.at.x += w.apart * 0.5f;
+    }
+    if (!player_.Start(w, TriesOf(id), &why)) return StopPlay(), failed("its death cannot be played: " + why);
+    player_.paused = Yes(v["paused"], false);
+    player_.speed = static_cast<float>(v["speed"].NumberOr(player_.speed));
+    player_.loop = Yes(v["loop"], player_.loop);
+    for (render::World::Figure& f : world.figures)
+      if (&f == figure || (w.beside && &f == theirs)) f.hidden = true;
+    return done(PlayJson(false));
+  }
+  if (!player_.On()) return failed("nothing plays: death_play first");
+  if (name == "play_set") {
+    player_.speed = static_cast<float>(v["speed"].NumberOr(player_.speed));
+    player_.loop = Yes(v["loop"], player_.loop);
+    const bool go = v["time"].kind == JsonValue::Number || v["step"].kind == JsonValue::Number;
+    const bool atEnd = player_.Time() >= player_.Seconds() - 1e-6;
+    player_.paused = Yes(v["paused"], go || player_.paused);
+    if (go) player_.Seek(v["time"].NumberOr(player_.Time()) + v["step"].NumberOr(0));
+    else if (!player_.paused && atEnd) player_.Seek(0);
+    if (!player_.On()) return StopPlay(), failed("it cannot be played again");
+    return go ? wait() : done(PlayJson(false));
+  }
+  const std::string unit = player_.Unit(), file = work_ + "/effects/" + unit + "_death.json";
+  EffectTries tries = TriesOf(unit);
+  auto changed = [&](bool again) {
+    for (auto t = tries.begin(); t != tries.end();) t = t->second.Plain() ? tries.erase(t) : std::next(t);
+    if (!ChangeEffects(unit, tries, again, &why)) return failed("it cannot be played again: " + why);
+    return player_.Seeking() ? wait() : done(PlayJson(true));
+  };
+  auto read = [](const JsonValue& from, render::Particles::Try* t) {
+    t->on = Yes(from["on"], t->on);
+    t->size = static_cast<float>(from["size"].NumberOr(t->size));
+    t->time = static_cast<float>(from["time"].NumberOr(t->time));
+    t->strength = static_cast<float>(from["strength"].NumberOr(t->strength));
+    if (NullGiven(from, "color")) t->colored = false, t->color = {1, 1, 1};
+    const auto& c = from["color"].items;
+    if (c.size() == 3) t->colored = true, t->color = {static_cast<float>(c[0].number), static_cast<float>(c[1].number), static_cast<float>(c[2].number)};
+  };
+  if (name == "play_save") {
+    std::error_code error;
+    std::filesystem::create_directories(work_ + "/effects", error);
+    std::ofstream out(file + ".new", std::ios::binary);
+    out << "{\n  \"unit\": " << Quoted(unit) << ",\n  \"parts\": {";
+    for (auto t = tries.begin(); t != tries.end(); ++t) out << (t == tries.begin() ? "\n    " : ",\n    ") << Quoted(t->first) << ": " << TryJson(t->second);
+    out << "\n  }\n}\n";
+    out.close();
+    if (out) std::filesystem::rename(file + ".new", file, error);
+    if (!out || error) return failed(file + " could not be written");
+    return done("{\"saved\":" + Quoted(file) + ",\"parts\":" + std::to_string(tries.size()) + "}");
+  }
+  std::vector<std::string> names;
+  for (const auto& p : Player::Pieces()) names.push_back(p.first);
+  for (const Player::Part& p : player_.Parts()) names.push_back(p.name);
+  if (name == "play_load") {
+    std::ifstream in(file, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), {});
+    JsonValue j;
+    if (!in || !render::ReadJson(text, &j, &why)) return failed(file + (in ? " cannot be read: " + why : " is not there: play_save writes it"));
+    tries.clear();
+    for (const auto& [part, values] : j["parts"].members)
+      if (part.size() < 100 && tries.size() < 500) read(values, &tries[Lower(part)]);
+    for (auto& [part, t] : tries) t.size = std::clamp(t.size, 0.05f, 10.0f), t.time = std::clamp(t.time, 0.1f, 10.0f), t.strength = std::clamp(t.strength, 0.0f, 10.0f);
+    return changed(false);
+  }
+  // play_part
+  const std::string part = Lower(v["part"].text);
+  if (part != "all" && std::find(names.begin(), names.end(), part) == names.end() && !tries.count(part)) return failed("nothing that played so far is called \"" + part + "\": play_get gives the parts");
+  if (v["alone"].kind == JsonValue::Bool) {
+    if (part == "all") return failed("alone goes with one part");
+    for (const std::string& n : names) tries[n].on = !v["alone"].boolean || n == part;
+  }
+  for (const std::string& n : names) {
+    if (part != "all" && n != part) continue;
+    render::Particles::Try& t = tries[n];
+    if (Yes(v["reset"], false)) t = {};
+    read(v, &t);
+  }
+  return changed(Yes(v["again"], false));
+}
+
 bool MapCommands::DoLights(const std::string& name, const JsonValue& v) {
   if (!name.starts_with("lights_") && name != "unit_pose") return false;
   auto done = [this](const std::string& json) { return Done(json), true; };
@@ -1344,11 +1556,6 @@ void MapCommands::ShowUnitLook(const std::string& unit, const render::UnitLook& 
   else unitLooks_[unit] = look;
   if (look.Any()) world.meshes.PrepareLooks();
   world.models.SetUnitLook(unit, look);
-}
-
-// Was it given as null: back to its own?
-static bool NullGiven(const JsonValue& v, const char* name) {
-  return std::any_of(v.members.begin(), v.members.end(), [&](const auto& m) { return m.first == name && m.second.kind == JsonValue::Null; });
 }
 
 bool MapCommands::UnitOf(const JsonValue& v, std::string* unit, std::string* why) {
@@ -2049,6 +2256,7 @@ bool MapCommands::Begin(double tick) {
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
   if (DoProps(name, v) || DoLights(name, v)) return true;
+  if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
     render::LayerLooks looks = ground_.layers;
     before_ = ground_;
@@ -2116,6 +2324,11 @@ bool MapCommands::Begin(double tick) {
           ground_.propLooks = name == "undo" ? c.looksBefore : c.looksAfter;
         } else if (c.command == "unit_look") {
           ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
+        } else if (c.command == "unit_effects") {
+          const EffectTries& tries = name == "undo" ? c.effectsBefore : c.effectsAfter;
+          effectTries_[c.unit] = tries;
+          std::string wrong;
+          if (player_.Unit() == c.unit && !player_.Try(tries, &wrong)) std::fprintf(stderr, "moho64map: play: %s\n", wrong.c_str()), StopPlay();
         } else if (c.command == "unit_lights") {
           std::string wrong;
           if (!ShowLights(c.unit, name == "undo" ? c.lightsBefore : c.lightsAfter, &wrong)) std::fprintf(stderr, "moho64map: lights: %s\n", wrong.c_str());
@@ -2203,11 +2416,17 @@ bool MapCommands::NextShot(double tick) {
   // (drawn at the size asked: the scene has its samples a pixel; 16 frames for the light to settle by that camera)
   // (at the second asked, not at the window's: two pictures of one moment differ only in what the water and clouds kept of the frames before)
   (void)tick;
-  return picture_->StartPhoto(shots_[shot_].camera, shotWidth_, shotHeight_, 1 + shotSeconds_ * 10, 1, 16);
+  return picture_->StartPhoto(shots_[shot_].camera, shotWidth_, shotHeight_, player_.On() ? player_.TickNow() : 1 + shotSeconds_ * 10, 1, 16);
 }
 
 bool MapCommands::GoOn(double tick) {
   std::string why;
+  if (queue_.front().name.starts_with("play_")) {  // (wound to its moment, and that drawn)
+    if (player_.Seeking() || --settle_ > 0) return false;
+    settle_ = 0;
+    Done(PlayJson(queue_.front().name != "play_set"));
+    return true;
+  }
   if (queue_.front().name != "view_shot") {  // map_open, or the map opened again for a layer's material
     if (settle_ > 0) {
       if (--settle_ > 0) return false;
@@ -2223,6 +2442,7 @@ bool MapCommands::GoOn(double tick) {
       return true;
     }
     if (!picture_->MapReady()) return false;
+    StopPlay();
     std::vector<render::World::Figure> figures = again_ ? picture_->world()->figures : std::vector<render::World::Figure>();
     for (render::World::Figure& f : figures) f.position.y -= picture_->GroundHeight(f.position.x, f.position.z);
     const render::World::LightMarks marks = again_ ? picture_->world()->lightMarks : render::World::LightMarks();

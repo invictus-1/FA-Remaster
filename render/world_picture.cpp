@@ -380,6 +380,7 @@ struct WorldPicture::Impl {
   bool mapOverlay = true;  // [lift] (SetMapOverlay)
   bool planetWeather = true;  // [planetair] (SetPlanetWeather)
   bool freeClock = false;     // [freeclock]
+  std::function<void(World&, double)> play;  // [deathtest] SetPlay
   // [lift] What the host gives and is given is always the simulation's world; here it is brought to the drawn one and back.
   // A camera goes up with what it looks at (a free one, whose target is only a point ahead, with its own place) and stays
   // over the raised ground where it was over the simulation's.
@@ -1952,6 +1953,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   m.world->Begin(m.photoFrame ? camera : m.Lifted(camera), beginWidth, beginHeight, static_cast<float>(shown * 0.1), shown * 0.1);
   if (m.framegenHeld) m.world->frameGeneration = true;
   if (!m.photoFrame && !m.world->photo && !m.world->sidePicture) m.NoteLight();  // (photofix: a frame of the window's)
+  if (m.play) m.play(*m.world, shown * 0.1);  // [deathtest]
   if (playing) {
     m.frames.TakeEffectEvents(&m.events);
     m.world->Raise(&m.events);
@@ -2280,6 +2282,7 @@ void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clam
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetMapOverlay(bool on) { impl_->mapOverlay = on; }
 void WorldPicture::SetFreeClock(bool on) { impl_->freeClock = on; }  // [freeclock]
+void WorldPicture::SetPlay(std::function<void(World&, double)> play) { impl_->play = std::move(play); }  // [deathtest]
 void WorldPicture::SetPlanetWeather(bool on) {  // [planetair]
   impl_->planetWeather = on;
   if (impl_->world) impl_->world->planetWeather = on;

@@ -664,6 +664,51 @@ void World::RestartGame() {
   dyingDrawn = 0;
 }
 
+// [deathtest] (world.h)
+void World::ForgetPlay() {
+  if (!haveMap_) return;
+  for (auto& made : madeProps_) UnlistProp(&made.second, made.first, true);
+  for (auto kept = propsKept_.begin(); kept != propsKept_.end();) kept = kept->second.mapIndex < 0 ? propsKept_.erase(kept) : std::next(kept);
+  madeProps_.clear();
+  pileProps_.clear();
+  propEvents_.clear();
+  heldProps_.clear();
+  wreckPoses_.clear();
+  recentProps_.clear();
+  recentPruned_ = 0;
+  hotProps_.clear();
+  hotOn_ = hotBefore_ = false;
+  for (PropCell& cell : propCells_) cell.changed = true;  // (the rocks, each back in its group)
+  rocks.Forget();
+  rockHitsNow_.clear();
+  rockShotsStopped_.clear();
+  rockShotsBefore_.clear();
+  moving_.clear();
+  hullsSeen_.clear();
+  deaths_.clear();
+  deathsTold_.clear();
+  lampLevels_.clear();
+  lampClock_ = -1;
+  clock_ = 0;
+  time_ = 0;
+  weatherTime_ = -1;
+  debris.Clear();
+  heat.Off(&particles);
+  machinery.Forget();
+  effects.Clear();
+  particles.Clear();
+  ribbons.Clear();
+  decals.ForgetGame(decalsAtOpen_, depositsAtOpen_);
+  lights.Forget();
+  blasts.Clear();
+  volumes.Clear();
+  dust.Clear();
+  wear.Forget();
+  tracks.Forget();
+  trackField.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
+  plantLife.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
+}
+
 // [devicelost] (world.h)
 void World::Keep(Kept* out, uint32_t tick) const {
   *out = Kept{};
@@ -2780,6 +2825,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]
+    if (f.hidden) continue;  // [deathtest]
     const Model* model = models.Unit(f.unit, f.original);
     if (!model->ok) continue;
     const Quat turn{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)};

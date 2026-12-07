@@ -139,6 +139,9 @@ class World {
   // decals, props and looping effects, the sky and every setting. The host then gives the new game's frames from its start.
   // Between frames (not between a Begin and its Render). Nothing without a map.
   void RestartGame();
+  // [deathtest] (the map tool) What a play of effects left is taken away and the clock set back to 0: the emitters, explosions,
+  // pieces, wrecks and marks on the ground. The map itself, its props and its heights stay as they are. Between frames.
+  void ForgetPlay();
   // How the blueprints look as the simulation has them (a running game hands this over once it has
   // started): models and strategic icons then take their names from it instead of from .bp files.
   void SetLooks(const std::vector<BlueprintLook>& looks);
@@ -432,6 +435,7 @@ class World {
     float heading = 0;  // radians about the upright axis
     Vec3 color{0.13f, 0.38f, 0.88f};
     bool original = false;  // the game's own model, where there is a remastered one
+    bool hidden = false;    // [deathtest] (one like it is played in its place)
     std::vector<FrameBone> pose;  // [unitlights] every bone of its model, or none: at rest
   };
   // [unitlights] A figure's lights, as it is posed, in the world: what the map tool draws over them and answers with.

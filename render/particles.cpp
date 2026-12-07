@@ -39,7 +39,8 @@ cbuffer ParticleSet : register(b1) {
                         // w: brightness of what glows in the modern look
   float4 sheet;         // x: 1 / frames, y: 1 / strips, z: 1 = particles are slowed as by air,
                         // w: the camera's near distance (the scene's depth is that over the distance)
-  float4 meeting;       // x: over how many world units a particle fades where it meets something solid
+  float4 meeting;       // x: over how many world units a particle fades where it meets something solid,
+                        // yzw: [deathtest] another colour tried on it (linear, its strongest 1; 0: its own)
   float4 grid;          // x: 1 = frames run across the whole grid, y: 1 = and start again after the last,
                         // z: frames in the grid, w: 1 = each frame blends into the next
   float4 extra;         // x: 1 = lit through a normal map, y: how far it bends what is behind (x the
@@ -395,6 +396,7 @@ float SixWayLight(VOut i, float3 out_, float3 l, float3 a, float3 b) {
 }
 // What glows in it, by the second texture's alpha (how hot it is, 0..1): dark red, orange, then yellow-white.
 float3 SixWayFire(float hot) {
+  [branch] if (any(meeting.yzw > 0)) return lerp(meeting.yzw * (0.5 + 0.5 * smoothstep(0.0, 0.5, hot)), 1, 0.35 * smoothstep(0.6, 1.0, hot)) * (hot * hot);  // [deathtest]
   float3 c = lerp(lerp(float3(0.5, 0.05, 0.01), float3(1.0, 0.36, 0.06), smoothstep(0.0, 0.5, hot)), float3(1.0, 0.82, 0.55), smoothstep(0.5, 1.0, hot));
   return c * (hot * hot);
 }
@@ -412,6 +414,7 @@ float3 SixWay(VOut i, bool modern) {
   float4 a = Frame(i), b = FrameSix(i);
   float3 la = pow(max(a.rgb, 0), 2.2), lb = pow(max(b.rgb, 0), 2.2);
   float3 albedo = pow(max(rampTexture.Sample(samplerLinearClamp, i.rampUv).rgb, 0), 2.2);
+  [branch] if (six.y <= 0 && any(meeting.yzw > 0)) albedo = max(albedo.r, max(albedo.g, albedo.b)) * meeting.yzw;  // [deathtest] (what burns keeps its smoke's own)
   float sun = SixWayLight(i, out_, sunDirection, la, lb);
   float round = (la.r + la.g + la.b + lb.r + lb.g + lb.b) / 6;
   float above = lerp(round, SixWayLight(i, out_, float3(0, 1, 0), la, lb), 0.5);  // (the sky: more from above)
@@ -448,6 +451,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     return float4(behindTexture.SampleLevel(samplerLinearClamp, at, 0).rgb, shows * meets);
   }
   float4 c = Frame(i) * rampTexture.Sample(samplerLinearClamp, i.rampUv);
+  [branch] if (any(meeting.yzw > 0)) c.rgb = max(c.r, max(c.g, c.b)) * pow(meeting.yzw, 1 / 2.2);  // [deathtest]
   if (options.z > 0.5 && options.z < 1.5) return float4(saturate(c.rgb) * meets, 1);  // darkening: what is there x (1 - this)
   if (look > 0.5) {
 #if LIT_SMOKE
@@ -808,6 +812,7 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
     bp->groundDust = (has("/emitters/tt_") || has("/emitters/tti_") || has("/emitters/dust_cloud_")) && !has("water");  // [dustnight]
   }
   const std::string file = own ? FactionEffectFile(path, faction) : moho::Vfs::Normalize(EffectFile(*vfs_, path, remastered));
+  bp->ours = file.starts_with(kRemasteredEffects);
   auto text = vfs_->ReadFile(file);
   BpValue v;
   if (!text || !ReadBlueprintFile(*text, &v)) {
@@ -888,7 +893,22 @@ uint32_t Particles::Start(const std::string& blueprint, Vec3 position, const Qua
   // (volume explosions: one whose volume is drawn in its place; or, VolumeReplaces = "inside", a volume born just now over it)
   const bool covered = volumesOn && bp->volumeInside && volumeCovers && volumeCovers(position, when);
   if (VolfxLog* log = VolfxLog::Get()) log->Emitter(blueprint, *bp, position, scale, when, (volumesOn && bp->volumeReplaced) || covered);  // (MOHO64_DEBUG_VOLFX: volfx_log.h)
+  const Try* asked = nullptr;  // [deathtest]
+  if (remastered && (played || !tries_.empty())) {
+    const std::string path = moho::Vfs::Normalize(blueprint);
+    if (played) {
+      auto it = std::find_if(played->begin(), played->end(), [&](const Played& p) { return p.path == path; });
+      if (it == played->end()) it = played->insert(played->end(), {path, 0, bp->blendMode, when, bp->ours, false});
+      ++it->count;
+      it->covered = (volumesOn && bp->volumeReplaced) || covered;
+    }
+    if (const auto t = tries_.find(path); t != tries_.end()) {
+      if (!t->second.on) return 0;
+      asked = &t->second;
+    }
+  }
   if ((volumesOn && bp->volumeReplaced) || covered) return 0;  // (volume explosions: its volume is drawn in its place)
+  if (asked) bp = Tried(bp, *asked);
   std::unique_ptr<Set>& set = sets_[bp];
   if (!set) {
     set = std::make_unique<Set>();
@@ -907,6 +927,7 @@ uint32_t Particles::Start(const std::string& blueprint, Vec3 position, const Qua
   e.position = e.positionBefore = e.frameBefore = position;
   e.orientation = orientation;
   e.scale = scale;
+  if (asked) e.trySize = asked->size;
   e.lifetime = bp->lifetime;
   e.repeatTime = bp->repeatTime;
   e.lodCutoff = bp->lodCutoff;
@@ -933,6 +954,8 @@ uint32_t Particles::Start(const std::string& blueprint, Vec3 position, const Qua
     f.seconds = bp->lightSeconds > 0 ? bp->lightSeconds : std::clamp(bp->longestLife * kTick, 0.12f, 0.8f);
     f.strength = bp->lightStrength;
     f.ramp = EffectFile(*vfs_, bp->rampPath, remastered);
+    if (asked) f.radius *= asked->size;
+    if (asked && asked->colored) f.color = asked->color, f.colored = true;
     if (heat && puffs_.size() < 256) puffs_.push_back({position, e.started, f.radius});  // (and hot air, a moment longer)
     flashes.push_back(std::move(f));
   }
@@ -1075,7 +1098,7 @@ void Particles::Emit(Emitter* emitter, int tick) {
   const int count = static_cast<int>(wanted);
   emitter->carry = wanted - static_cast<float>(count);
   const double tickStart = emitter->started + static_cast<double>(tick) * kTick;
-  const float scale = emitter->scale;
+  const float scale = emitter->scale * emitter->trySize;
   const Vec3 forward = Rotate(emitter->orientation, {0, 0, 1});
   const bool animated = bp.frameCount > 1 || bp.stripCount > 1;
   for (int i = 0; i < count; ++i) {
@@ -1222,6 +1245,79 @@ void Particles::Hide(uint32_t emitter, bool hidden) {
 }
 
 // [restart] (particles.h)
+// [deathtest] A blueprint as tried: its times stretched (its way and size the same), another colour (the shader's), its ramp stronger or weaker.
+// The emitter's size is Emitter::trySize.
+const EmitterBlueprint* Particles::Tried(const EmitterBlueprint* bp, const Try& t) {
+  if (t.time == 1 && t.strength == 1 && !t.colored) return bp;
+  std::unique_ptr<EmitterBlueprint>& made = tried_[bp];
+  if (made) return made.get();
+  made = std::make_unique<EmitterBlueprint>(*bp);
+  EmitterBlueprint& b = *made;
+  auto times = [](EmitterCurve* c, float by) {
+    for (Vec3& key : c->keys) key.y *= by, key.z *= by;
+  };
+  if (t.time != 1) {
+    const float slow = 1 / std::max(t.time, 0.01f);
+    if (b.lifetime > 0) b.lifetime *= t.time;
+    b.repeatTime *= t.time;
+    b.longestLife *= t.time;
+    b.lightSeconds *= t.time;
+    for (EmitterCurve* c : {&b.xDirection, &b.yDirection, &b.zDirection, &b.emitRate, &b.particleLifetime, &b.velocity, &b.xAccel, &b.yAccel, &b.zAccel, &b.xPos, &b.yPos, &b.zPos, &b.size,
+                            &b.startSize, &b.endSize, &b.initialRotation, &b.rotationRate, &b.frameRate, &b.textureSelection, &b.rampSelection, &b.resistanceCurve}) {
+      c->xRange *= t.time;
+      for (Vec3& key : c->keys) key.x *= t.time;
+    }
+    times(&b.particleLifetime, t.time);
+    for (EmitterCurve* c : {&b.emitRate, &b.velocity, &b.rotationRate, &b.frameRate, &b.resistanceCurve}) times(c, slow);
+    for (EmitterCurve* c : {&b.xAccel, &b.yAccel, &b.zAccel}) times(c, slow * slow);
+  }
+  b.lightStrength *= t.strength;
+  b.refractionScale *= t.strength;
+  b.sixWayEmission *= t.strength;
+  if (t.colored) {
+    const float most = std::max({t.color.x, t.color.y, t.color.z});
+    b.tryColor = most > 0 ? t.color * (1 / most) : Vec3{1e-4f, 1e-4f, 1e-4f};  // (black: hardly any light)
+  }
+  if (t.strength == 1) return made.get();
+  const bool adds = b.blendMode == 2 || b.blendMode == 3;
+  DdsImage image;
+  std::vector<uint8_t> pixels;
+  std::string error;
+  const auto file = b.rampPath.empty() ? std::optional<std::string>() : vfs_->ReadFile(EffectFile(*vfs_, b.rampPath, remastered));
+  if (!file || !ParseDds(*file, &image, &error) || !DecodeRgba(image, 0, &pixels) || image.width <= 0) {  // (no ramp: white)
+    image.width = image.height = 1;
+    pixels.assign(4, 255);
+  }
+  std::vector<float> ramp(pixels.size());
+  for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
+    float c[4];
+    for (size_t k = 0; k < 4; ++k) c[k] = static_cast<float>(pixels[i + k]) / 255;
+    for (size_t k = 0; k < 3 && adds; ++k) c[k] *= t.strength;
+    if (!adds) c[3] = std::min(c[3] * t.strength, 1.0f);
+    std::copy(c, c + 4, &ramp[i]);
+  }
+  gfx::TextureDesc td;
+  td.width = image.width, td.height = image.height;
+  td.format = gfx::Format::RGBA32F;
+  td.data = ramp.data(), td.dataSize = ramp.size() * sizeof(float);
+  if (const gfx::Texture made32 = device_->CreateTexture(td)) b.ramp = made32, triedRamps_.push_back(made32);
+  return made.get();
+}
+
+void Particles::SetTries(const std::unordered_map<std::string, Try>& tries) {
+  Clear();
+  for (const auto& t : tried_) {
+    const auto set = sets_.find(t.second.get());
+    if (set == sets_.end()) continue;
+    order_.erase(std::remove(order_.begin(), order_.end(), set->second.get()), order_.end());
+    sets_.erase(set);
+  }
+  tried_.clear();
+  for (gfx::Texture t : triedRamps_) device_->Destroy(t);
+  triedRamps_.clear();
+  tries_ = tries;
+}
+
 void Particles::Clear() {
   emitters_.clear();
   index_.clear();
@@ -1486,7 +1582,7 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
                                  bp.status ? glow * std::max(statusLights, 0.0f)  // [statuslights]
                                  : bp.hoverExhaust ? glow * std::max(hoverExhaust, 0.0f) : glow,  // [hoverglow]
                                  1 / static_cast<float>(bp.frameCount), 1 / static_cast<float>(bp.stripCount), bp.resistance ? 1.0f : 0.0f, zNear,
-                                 soften, 0, 0, 0,
+                                 soften, bp.tryColor.x, bp.tryColor.y, bp.tryColor.z,  // [deathtest]
                                  bp.gridAnimate ? 1.0f : 0.0f, bp.gridLoop ? 1.0f : 0.0f,
                                  static_cast<float>(bp.frameCount * bp.stripCount), bp.frameBlend ? 1.0f : 0.0f,
                                  bp.normalPath.empty() ? 0.0f : 1.0f, bp.refractionScale, bp.collideGround ? 1.0f : 0.0f,

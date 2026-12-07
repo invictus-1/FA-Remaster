@@ -307,6 +307,7 @@ void PlantLife::SetMap(float mapWidth, float mapHeight) {
 }
 
 void PlantLife::AddBurn(float x, float z, float radius, float strength, double born) {
+  radius *= burnSize;  // [deathtest]
   if (strength <= 0.001f || radius <= 0 || x < -radius || z < -radius || x > mapWidth_ + radius || z > mapHeight_ + radius) return;
   static const bool debug = getenv("MOHO64_DEBUG_BURNS") != nullptr;  // (each burn laid: where, how large, how strong)
   if (debug && strength > 0.05f) printf("render: plants: a burn at %.1f, %.1f, radius %.2f, strength %.2f, at %.1f s\n", x, z, radius, strength, born);

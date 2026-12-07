@@ -47,6 +47,7 @@ class PlantLife {
 
   // A map opened (World::Open): its size in world units. Forgets every burn and pressing.
   void SetMap(float mapWidth, float mapHeight);
+  float burnSize = 1;  // [deathtest] (the map tool's: what burns, so many times as wide; 0: nothing does)
   // A burn at (x, z): `radius` world units, `strength` the share of a full burn laid over what is there (0..1), at
   // `born` (the effects' clock, seconds: earlier than now for one laid as if then: tests). Drawn at the next Prepare.
   void AddBurn(float x, float z, float radius, float strength, double born);

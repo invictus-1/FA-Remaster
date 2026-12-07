@@ -69,6 +69,7 @@ struct FxStandSetup {
   // kills it (OnKilled with that overkill ratio: above 1 no wreck, above 2 its chassis thrown too)
   std::string death;
   float killAt = 1.0f, overkill = 0.2f;
+  Vec3 color{0.2f, 0.45f, 1.0f};  // the army's colour its units wear
   // [debrispile] its death not told to the world's debris (as a death the picture did not see: its wreck drawn as its pile at
   // rest at once, baked_debris.h)
   bool deathUnseen = false;
@@ -192,6 +193,7 @@ class FxStand {
   // --fx-fire: the unit faces its target (a weapon of it cannot turn all round), else square to the view; the
   // log said what the orders did
   bool fireFaces_ = false, fireSaid_ = false;
+  bool deathFires_ = false;  // --fx-death: it fires a weapon as it dies (a commander's explosion): made with its weapons
   float fireLift_ = 0;  // (an aircraft: its elevation)
   // --fx-death, --fx-move, --fx-build: the map under it, and whether its world is set up
   std::function<float(float, float)> terrain_;
