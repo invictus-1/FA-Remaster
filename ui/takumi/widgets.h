@@ -68,8 +68,8 @@ Slid Track(const char* id, float* value, float low, float high, float width, con
 // A colour that others are multiplied by (1, 1, 1: as it is): a swatch, and its three parts when opened.
 Slid Tint(const char* label, float* rgb);
 
-// A small picture with a word under it. 0: an empty place.
-bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width);
+// A small picture with a word under it. 0: an empty place. twoLines: room for a long name.
+bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width, bool twoLines = false);
 bool Search(const char* id, char* text, size_t size, const char* empty);
 bool Row(const char* id, const std::string& text, const std::string& small, bool on);  // of a list
 

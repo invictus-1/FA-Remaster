@@ -332,8 +332,8 @@ Slid Tint(const char* label, float* rgb) {
   return out;
 }
 
-bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width) {
-  const Spot s = Take(id, ImVec2(width, width + S(22)));
+bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width, bool twoLines) {
+  const Spot s = Take(id, ImVec2(width, width + S(twoLines ? 36.0f : 22.0f)));
   if (!s.seen) return false;
   ImDrawList* list = ImGui::GetWindowDrawList();
   const ImVec2 b(s.box.Max.x, s.box.Min.y + width);
@@ -344,7 +344,14 @@ bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on
     const float out = S(3);
     list->AddRect(ImVec2(s.box.Min.x - out, s.box.Min.y - out), ImVec2(b.x + out, b.y + out), on ? look.theme->accent : Ink(0.35f * glow), S(kRoundInside) + out, S(2));
   }
-  PutText(list, ImVec2(s.box.GetCenter().x, b.y + S(13)), label, kTiny, on ? look.theme->text : look.theme->quiet, false, kMiddle, width + S(4));
+  // (too long for one line: cut at the last space that fits)
+  size_t cut = std::string::npos;
+  if (twoLines && TextSize(label, kTiny).x > width + S(4))
+    for (size_t at = label.find(' '); at != std::string::npos; at = label.find(' ', at + 1))
+      if (cut == std::string::npos || TextSize(label.substr(0, at), kTiny).x <= width + S(4)) cut = at;
+  const ImU32 colour = on ? look.theme->text : look.theme->quiet;
+  PutText(list, ImVec2(s.box.GetCenter().x, b.y + S(13)), label.substr(0, cut), kTiny, colour, false, kMiddle, width + S(4));
+  if (cut != std::string::npos) PutText(list, ImVec2(s.box.GetCenter().x, b.y + S(27)), label.substr(cut + 1), kTiny, colour, false, kMiddle, width + S(4));
   return s.pressed;
 }
 

@@ -350,6 +350,7 @@ struct Panels::Impl {
       Run("material_list", "{}", [this](const JsonValue& v) {
         for (const JsonValue& m : v["materials"].items)
           if (m.text.rfind("tarmac", 0) != 0) materials.push_back(m.text);
+        std::sort(materials.begin(), materials.end(), [](const std::string& a, const std::string& b) { return Friendly(a) < Friendly(b); });
       });
   }
   void SendLight() {
@@ -729,7 +730,7 @@ struct Panels::Impl {
       Gap(14);
       auto tile = [&](const std::string& name, const std::string& label, ImTextureID image) {
         next();
-        if (Tile(name.c_str(), label, image, layerLooks[layer].material == (name == "own" ? "" : name), each)) {
+        if (Tile(name.c_str(), label, image, layerLooks[layer].material == (name == "own" ? "" : name), each, true)) {
           Run("layer_set", "{\"layer\":" + number + ",\"material\":" + maptool::Quoted(name) + "}");
           pickMaterial = false;
         }
@@ -737,8 +738,24 @@ struct Panels::Impl {
       };
       const std::string wanted = Lower(materialSearch);
       if (wanted.empty()) tile("own", "The map's", pictures->Of(LayerFile(layer)));
-      for (const std::string& m : materials)
-        if (m.find(wanted) != std::string::npos || Lower(Friendly(m)).find(wanted) != std::string::npos) tile(m, Friendly(m), MaterialPicture(m));
+      const struct {
+        const char* name;
+        const char* first;
+        const char* second;
+      } kinds[] = {{"Grass and forest", "Grass", "Forest"}, {"Soil", "Soil", "Mud"}, {"Rock", "Rock", "Scree"}, {"Sand", "Sand", "Sand"}, {"Snow", "Snow", "Snow"}, {"More", "", ""}};
+      std::set<std::string> done;
+      for (const auto& kind : kinds) {
+        bool any = false;
+        for (const std::string& m : materials) {
+          const std::string label = Friendly(m);
+          if (done.count(m) || (label.rfind(kind.first, 0) != 0 && label.rfind(kind.second, 0) != 0)) continue;
+          done.insert(m);
+          if (m.find(wanted) == std::string::npos && Lower(label).find(wanted) == std::string::npos) continue;
+          if (!any) Heading(kind.name), n = 0;
+          any = true;
+          tile(m, label, MaterialPicture(m));
+        }
+      }
       Gap(14);
       if (Button("Back", {.width = -1})) pickMaterial = false;
       return;
