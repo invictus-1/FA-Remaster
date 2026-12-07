@@ -15,6 +15,7 @@ Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxco
 | `--fa`, `--init` | the game's folder, or an init file that names what is mounted |
 | `--maps`, `--remasters` | more folders with maps; with remastered ground and models (each may be given several times) |
 | `--preview` | `<id>=<folder>`: a unit's model on trial (the folder with `<id>_lod0.scm`), taken before the remasters' own; may be given several times |
+| `--unit-library` | a folder with metals for units (`materials`) and the units' part and wear maps (`units/<ID>`) |
 | `--terrain-overlay` | ground materials on trial: a folder with a remap.json, taken before the remasters' own |
 | `--map`, `--size`, `--behind` | a map to open; the window's size (1600x900); a window that does not come to the front |
 | `--commands`, `--version` | print the list of commands; the build |
@@ -63,6 +64,8 @@ true size; without a unit it puts everything back.
 
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
 `unit_look_get` says what it wears. Nothing of it is written anywhere; undo takes it back.
+`unit_material_set` gives the whole unit or one `part` (unit_look_get lists them) a metal of `material_list` with `for` unit, a `color`, more or less shine (`roughness`), `metal`, `relief`,
+worn edges (`wear`) and grime (`dirt`). The army's colour keeps its colour, lamps stay. A unit without a part map takes it as a whole. `unit_look_save` writes it as a recipe, `<work>/looks/<ID>.json`.
 
 A unit's lights: `unit_show` or `unit_place` a unit, `light_set` hour 23, then `lights_get` gives each light's turn, tilt and opening in degrees, its reach and where it lands,
 and `lights_show` draws them (dot, arrow, cone, ring on the ground), all or one alone. `lights_reload` reads the unit's `<id>_lights.bp`

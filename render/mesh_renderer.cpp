@@ -143,7 +143,7 @@ cbuffer MeshKind : register(b3) {
                   // remastered quantum gate's field (remasteredGate), [proplooks] 2 and more = a prop's colours changed (kind4.yzw; prop_looks.h); [bakeddebris] w: 1 = a baked death's chunks
                   // (ModelLod::heatMask: the heat mask in the second texture coordinates' u, the normal map on the first)
 #ifdef UNIT_LOOK
-  float4 unitLook[13];  // [unitlook] (unit_look.h, UnitLookDraw; never with PLANTS)
+  float4 unitLook[61];  // [unitlook] (unit_look.h, UnitLookDraw; never with PLANTS)
 #endif
 #ifdef PLANTS
   float4 kind7, kind8;  // [plants] (plants.h) PlantLife::Constants
@@ -1182,7 +1182,7 @@ float4 Shade(VOut i, bool front) {
     [branch] if (frac(i.wear.y * 2) > 0.1 && i.wear.x >= 0 && !building && kind4.x < 0.5 && kind2.w < 0.5 && kind.y < 0.5)
       DirtSurface(boneRows, (uint)(i.wear.x + 0.5) + (uint)i.wear.y * 3, i.rest, normalize(i.restNormal), i.world, teamMask, base, metallic, roughness, N);
 #ifdef UNIT_LOOK
-    if (!building) UnitLookSurface(i.uv.zw, i.rest, normalize(i.restNormal), i.world, vertexNormal, occlusion, teamMask, base, metallic, roughness, emission, N);
+    if (!building) UnitLookSurface(i.uv.zw, i.uv.xy, i.rest, normalize(i.restNormal), i.world, vertexNormal, occlusion, teamMask, base, metallic, roughness, emission, N);
 #endif
     // snow on units (World::unitSnow): its own share of what lies, none on what glows (engines, hot parts)
     [branch] if (i.wear.w >= 0) {
@@ -2756,6 +2756,12 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       std::copy(kind, kind + 32, more);
       std::copy(std::begin(lod->unitLook->rows), std::end(lod->unitLook->rows), more + 32);
       to.SetConstants(3, more, sizeof more);
+      const UnitLookDraw& u = *lod->unitLook;
+      to.SetTexture(17, u.parts ? u.parts : textures_->Black());
+      to.SetTexture(18, u.wear ? u.wear : textures_->Black());
+      to.SetTexture(19, u.albedo ? u.albedo : warpPatterns_);  // (any set of pictures: none of them is read)
+      to.SetTexture(20, u.normal ? u.normal : warpPatterns_);
+      to.SetTexture(21, u.arh ? u.arh : warpPatterns_);
     } else {
       to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : reacts ? 40 : 32)));
     }

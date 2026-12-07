@@ -218,7 +218,9 @@ const std::vector<Command>& Commands() {
         {"show", "yesno", false, 0, 0, "the protected ground in red"}}},
       {"undo", "Takes back the last stroke or change of a prop, a layer or the planet's light.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
       {"redo", "Does again what undo took back.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
-      {"material_list", "Our ground materials, for layer_set.", {{"search", "text", false, 0, 0, "only names that contain this"}}},
+      {"material_list",
+       "Our ground materials, for layer_set; with for unit: what unit_material_set takes.",
+       {{"search", "text", false, 0, 0, "only names that contain this"}, {"for", "text", false, 0, 0, "ground (as without) or unit"}}},
       {"overlay_save", "Keeps the changes to this map in the tool's own folder (the game's files are never written). Read again when the map is opened.", {}},
       {"overlay_load", "The changes last saved for this map; what was not saved is lost.", {}},
       {"overlay_show",
@@ -262,7 +264,26 @@ const std::vector<Command>& Commands() {
         {"color", "colour", false, 0, 1, "red, green and blue as they should look; for wet what the water tints with; null: its own"},
         {"clear", "yesno", false, 0, 0, "takes that layer off, its values as made again; without layer: all of them"},
         {"again", "yesno", false, 0, 0, "in place of the last one (a slider being dragged: one undo for all of it)"}}},
-      {"unit_look_get", "What is tried on a unit (unit_layer_set).", {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"}}},
+      {"unit_material_set",
+       "Tries a material on a part of a unit (parts_there of unit_look_get; a unit without a part map: the whole of it), its panel lines kept. The unit's files stay as they are. What is not given stays. "
+       "Army colour takes the shine, relief, wear and dirt only; lamps and glass stay. Undo takes it back.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"},
+        {"part", "text", false, 0, 0, "such as Steel, Light steel, Tracks; left out: every part without values of its own"},
+        {"material", "text", false, 0, 0, "one of material_list with for unit; own: its own paint"},
+        {"size", "number", false, 0.05, 20, "times the material's own (1)"},
+        {"strength", "number", false, 0, 1, "how much of the material or the colour (1)"},
+        {"color", "colour", false, 0, 1, "red, green and blue the material, or without one the part's own paint, is tinted with; null: none"},
+        {"roughness", "number", false, -1, 1, "-1 a mirror, 0 as it is, 1 matt"},
+        {"metal", "number", false, -1, 1, "-1 no metal, 0 as it is, 1 all metal"},
+        {"relief", "number", false, 0, 4, "the material's, times its own (1)"},
+        {"wear", "number", false, 0, 1, "paint rubbed off its edges down to bare metal (0)"},
+        {"dirt", "number", false, 0, 1, "dark dirt in its recesses (0)"},
+        {"clear", "yesno", false, 0, 0, "that part as it was; without part: all of them"},
+        {"again", "yesno", false, 0, 0, "in place of the last one (one undo for both)"}}},
+      {"unit_look_save",
+       "Keeps what a unit wears as a recipe, <work>/looks/<ID>.json, for whoever makes its textures; the unit itself stays as it is.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"}}},
+      {"unit_look_get", "What is tried on a unit (unit_layer_set, unit_material_set), and the parts it has.", {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"}}},
       {"lights_reload",
        "A placed unit's list of lights (<id>_lights.bp) read again from the disk and shown at once; answers as lights_get.",
        {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"},
@@ -452,7 +473,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "unit_list", "unit_show", "unit_look_get"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -948,20 +969,121 @@ static bool NullGiven(const JsonValue& v, const char* name) {
   return std::any_of(v.members.begin(), v.members.end(), [&](const auto& m) { return m.first == name && m.second.kind == JsonValue::Null; });
 }
 
-bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* json) {
+bool MapCommands::UnitOf(const JsonValue& v, std::string* unit, std::string* why) {
   render::World& world = *picture_->world();
-  std::string unit = Lower(v["unit"].StringOr(unitShown_));
-  if (unit.empty() && !world.figures.empty()) unit = Lower(world.figures.back().unit);
-  if (unit.empty()) return *why = "no unit is placed or shown: unit_show or unit_place first", false;
-  if (!Plain(unit, 32, true) || !vfs_->GetFileInfo(world.models.UnitBlueprintPath(unit))) return *why = "there is no unit \"" + unit + "\"; unit_list gives them", false;
+  *unit = Lower(v["unit"].StringOr(unitShown_));
+  if (unit->empty() && !world.figures.empty()) *unit = Lower(world.figures.back().unit);
+  if (unit->empty()) return *why = "no unit is placed or shown: unit_show or unit_place first", false;
+  if (!Plain(*unit, 32, true) || !vfs_->GetFileInfo(world.models.UnitBlueprintPath(*unit))) return *why = "there is no unit \"" + *unit + "\"; unit_list gives them", false;
+  return true;
+}
+
+void MapCommands::ChangeUnitLook(const std::string& unit, const render::UnitLook& look, bool again) {
   const render::UnitLook was = UnitLookOf(unit);
-  render::UnitLook look = was;
+  if (look == was) return;
+  Change change{"unit_look", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit, was, look};
+  if (again && !undo_.empty() && undo_.back().command == "unit_look" && undo_.back().unit == unit) {
+    change.unitBefore = undo_.back().unitBefore;
+    undo_.pop_back();
+  }
+  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
+  Remember(std::move(change));
+  ground_.unsaved = unsaved;
+  ShowUnitLook(unit, look);
+}
+
+std::string MapCommands::UnitLookJson(const std::string& unit) {
+  const render::UnitLook look = UnitLookOf(unit);
+  std::string there;
+  for (const render::UnitPart& p : picture_->world()->models.UnitParts(unit))
+    there += (there.empty() ? "" : ",") + std::string("{\"part\":") + Quoted(p.name) + ",\"share\":" + Number(p.share) + "}";
+  return "{\"unit\":" + Quoted(unit) + ",\"layers\":" + look.Json() + ",\"parts\":" + look.PartsJson() + ",\"parts_there\":[" + there + "]}";
+}
+
+bool MapCommands::DressUnit(const JsonValue& v, std::string* why, std::string* json) {
+  render::ModelCache& models = picture_->world()->models;
+  std::string unit;
+  if (!UnitOf(v, &unit, why)) return false;
+  render::UnitLook look = UnitLookOf(unit);
+  const bool clear = Yes(v["clear"], false);
+  std::string part = v["part"].StringOr(""), names;
+  if (!part.empty() && Lower(part) != Lower(look.kWhole)) {
+    const std::string wanted = Lower(part);
+    part.clear();
+    for (const render::UnitPart& p : models.UnitParts(unit)) {
+      if (Lower(p.name) == wanted) part = p.name;
+      names += ", " + p.name;
+    }
+    if (part.empty()) return *why = names.empty() ? unit + " has no part map: leave part out, the whole unit takes it" : "there is no such part; there are: " + names.substr(2), false;
+  } else if (!part.empty() || !clear) {
+    part = look.kWhole;
+  }
+  if (part == "Lamps" || part == "Glass") return *why = "lamps and glass stay as they are", false;
+  if (clear) {
+    if (part.empty()) look.parts.clear();
+    else look.parts.erase(part);
+  } else {
+    render::UnitLook::Part& p = look.parts[part];
+    if (v["material"].kind == JsonValue::String) {
+      const std::string wanted = Lower(v["material"].text);
+      const auto& all = models.UnitMaterials();
+      if (wanted != "own" && std::none_of(all.begin(), all.end(), [&](const render::UnitMaterial& m) { return m.name == wanted; }))
+        return *why = "there is no material \"" + v["material"].text + "\"; material_list with for unit gives the names", false;
+      p.material = wanted == "own" ? "" : wanted;
+    }
+    auto take = [&v](const char* what, float* value) { *value = static_cast<float>(v[what].NumberOr(*value)); };
+    take("size", &p.size);
+    take("strength", &p.strength);
+    take("roughness", &p.roughness);
+    take("metal", &p.metal);
+    take("relief", &p.relief);
+    take("wear", &p.wear);
+    take("dirt", &p.dirt);
+    for (size_t i = 0; i < v["color"].items.size() && i < 3; ++i) p.color[i] = static_cast<float>(v["color"].items[i].number);
+    if (NullGiven(v, "color")) std::fill(std::begin(p.color), std::end(p.color), -1.0f);
+    if (p == render::UnitLook::Part()) look.parts.erase(part);
+  }
+  std::vector<std::string> laid;
+  for (const auto& [name, p] : look.parts)
+    if (!p.material.empty() && std::find(laid.begin(), laid.end(), p.material) == laid.end()) laid.push_back(p.material);
+  if (laid.size() > 8) return *why = "eight materials on one unit are the most", false;
+  ChangeUnitLook(unit, look, Yes(v["again"], false));
+  *json = UnitLookJson(unit);
+  return true;
+}
+
+bool MapCommands::SaveUnitLook(const JsonValue& v, std::string* why, std::string* json) {
+  std::string unit;
+  if (!UnitOf(v, &unit, why)) return false;
+  const render::UnitLook look = UnitLookOf(unit);
+  if (!look.Any()) return *why = unit + " wears nothing that could be kept", false;
+  std::error_code error;
+  std::filesystem::create_directories(work_ + "/looks", error);
+  std::string id = unit;
+  for (char& c : id) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  const std::string file = work_ + "/looks/" + id + ".json", fresh = file + ".new";
+  {
+    std::ofstream out(fresh, std::ios::binary);
+    out << render::Recipe(id, look, picture_->world()->models.UnitParts(unit), picture_->world()->models.UnitMaterials());
+    out.close();
+    if (!out) return *why = file + " could not be written", false;
+  }
+  std::filesystem::rename(fresh, file, error);
+  if (error) return *why = file + " could not be written", false;
+  *json = "{\"saved\":" + Quoted(file) + "}";
+  return true;
+}
+
+bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* json) {
+  std::string unit;
+  if (!UnitOf(v, &unit, why)) return false;
+  render::UnitLook look = UnitLookOf(unit);
   const std::string layer = Lower(v["layer"].StringOr("")), where = Lower(v["where"].StringOr(""));
   const bool clear = Yes(v["clear"], false);
   if (layer.empty()) {
     for (const char* k : {"strength", "size", "where", "color"})
       if (v[k].kind != JsonValue::Null) return *why = "layer is needed: dirt, dust, snow, wet, rust or scorch", false;
-    if (clear) look = render::UnitLook();
+    if (clear) look.layers = render::UnitLook().layers;
   } else {
     const auto kind = std::find(std::begin(look.kNames), std::end(look.kNames), layer);
     if (kind == std::end(look.kNames)) return *why = "layer is dirt, dust, snow, wet, rust or scorch", false;
@@ -979,18 +1101,8 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
       l.where = static_cast<int>(place - std::begin(look.kWheres));
     }
   }
-  if (!(look == was)) {
-    Change change{"unit_layer_set", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit, was, look};
-    if (Yes(v["again"], false) && !undo_.empty() && undo_.back().command == "unit_layer_set" && undo_.back().unit == unit) {
-      change.unitBefore = undo_.back().unitBefore;
-      undo_.pop_back();
-    }
-    const bool unsaved = ground_.unsaved;  // (nothing of the map's)
-    Remember(std::move(change));
-    ground_.unsaved = unsaved;
-    ShowUnitLook(unit, look);
-  }
-  *json = "{\"unit\":" + Quoted(unit) + ",\"layers\":" + look.Json() + "}";
+  ChangeUnitLook(unit, look, Yes(v["again"], false));
+  *json = UnitLookJson(unit);
   return true;
 }
 
@@ -1375,8 +1487,15 @@ bool MapCommands::Begin(double tick) {
   if (name == "layer_get") return done(Layers());
   if (name == "material_list") {
     if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
-    const std::string search = Lower(v["search"].StringOr(""));
+    const std::string search = Lower(v["search"].StringOr("")), use = Lower(v["for"].StringOr("ground"));
     std::string out;
+    if (use != "ground" && use != "unit") return failed("for is ground or unit");
+    if (use == "unit") {
+      for (const render::UnitMaterial& m : picture_->world()->models.UnitMaterials())
+        if (m.name.find(search) != std::string::npos)
+          out += (out.empty() ? "" : ",") + std::string("{\"name\":") + Quoted(m.name) + ",\"what\":" + Quoted(m.what) + ",\"size\":" + Number(m.size) + "}";
+      return done("{\"materials\":[" + out + "]}");
+    }
     for (const std::string& m : materials_)
       if (m.find(search) != std::string::npos) out += (out.empty() ? "" : ",") + Quoted(m);
     return done("{\"materials\":[" + out + "]}");
@@ -1613,7 +1732,7 @@ bool MapCommands::Begin(double tick) {
           ShowPaint(c.paint.rect);
         } else if (c.command == "prop_color") {
           ground_.propLooks = name == "undo" ? c.looksBefore : c.looksAfter;
-        } else if (c.command == "unit_layer_set") {
+        } else if (c.command == "unit_look") {
           ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
         } else if (c.command.starts_with("prop_")) {
           PutProps(ground_.props.get(), c.props, name == "redo");
@@ -1623,7 +1742,7 @@ bool MapCommands::Begin(double tick) {
         } else {
           ground_.layers = name == "undo" ? c.before : c.after;
         }
-        if (c.command != "unit_layer_set") ground_.unsaved = true;
+        if (c.command != "unit_look") ground_.unsaved = true;
         to.push_back(std::move(c));
       }
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
@@ -1648,9 +1767,10 @@ bool MapCommands::Begin(double tick) {
     }
     return ShowUnit(v, &why, &json) ? done(json) : failed(why);
   }
-  if (name == "unit_layer_set" || name == "unit_look_get") {
+  if (name == "unit_layer_set" || name == "unit_look_get" || name == "unit_material_set" || name == "unit_look_save") {
     std::string json;
-    return LayUnit(v, &why, &json) ? done(json) : failed(why);
+    const bool fine = name == "unit_material_set" ? DressUnit(v, &why, &json) : name == "unit_look_save" ? SaveUnitLook(v, &why, &json) : LayUnit(v, &why, &json);
+    return fine ? done(json) : failed(why);
   }
   if (name == "unit_clear") {
     UnitShownNoMore(false);

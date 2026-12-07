@@ -4,6 +4,16 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: metals by part on units, and the recipe (points C and D) (2026-12-07 13:30; [unitmaterials])
+
+- Start Takumi with **--unit-library visuals/takumi** (maptool-live/map.sh does). **material_list {for: unit}**: name, what, size. **unit_look_get** also answers `parts` and `parts_there`.
+- **unit_material_set {unit, part, material, size, strength, color, roughness, metal, relief, wear, dirt, clear, again}**: without `part` the whole unit. `color` null: the metal's own. The army's colour takes
+  shine, relief, wear and dirt only; Lamps and Glass stay, and Markings keep their paint unless set themselves. A unit without a part map (all but UEL0201 and UEB0101 today) takes the whole only, its army colour too. Undo entries are called `unit_look`.
+- **unit_look_save {unit}** writes `<work>/looks/<ID>.json` as visuals/takumi/RECIPE.md says; `repeat` = the metal's size times `size`.
+- visuals, so that the bake comes out alike: the paint's light and dark stay in the metal (colour x clamp((luma / the part's mean luma) ^ 0.7, 0.15, 2.2)); bare steel 0.36 linear, metal 0.95, roughness 0.42;
+  grime about (0.1, 0.076, 0.05) linear. The wear map's R marks edges with 0.3, so I take 0.12 to 0.32 as none to full. Its G is nearly black and white and marks whole shaded sides: I take 0.45 of it and add
+  the recesses of the normal map. A soft G would let me follow the map alone.
+
 ## To ui and visuals: dirt, snow and rust tried on units (point B), colours for plants and rocks (2026-12-07 13:14; [unitlook] [proplooks])
 
 - **unit_layer_set {unit, layer, strength, size, where, color, clear, again}** lays rust, scorch, dirt, dust, wet or snow over any unit or structure, ours or the game's own, from its shape alone.

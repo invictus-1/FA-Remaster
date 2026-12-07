@@ -139,7 +139,12 @@ class MapCommands {
   bool Under(const render::Ray& ray, bool beyond, render::Vec3* at, float* far = nullptr) const;
   bool DoProps(const std::string& name, const render::JsonValue& v);  // (true: it was one of the prop commands, and is done)
   void ChangeProps(Change change);
-  bool LayUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitlook] (unit_layer_set)
+  bool LayUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitlook] (unit_layer_set, unit_look_get)
+  bool DressUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitmaterials] (unit_material_set)
+  bool SaveUnitLook(const render::JsonValue& v, std::string* why, std::string* json);  // (unit_look_save)
+  bool UnitOf(const render::JsonValue& v, std::string* unit, std::string* why);
+  void ChangeUnitLook(const std::string& unit, const render::UnitLook& look, bool again);
+  std::string UnitLookJson(const std::string& unit);
   void ShowUnitLook(const std::string& unit, const render::UnitLook& look);
   bool ColourProps(const render::JsonValue& v, std::string* why);  // [proplooks] (prop_color)
   void ShowProps();
