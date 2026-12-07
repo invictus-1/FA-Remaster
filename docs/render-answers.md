@@ -4,6 +4,52 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and the engine: the size of the live map tools, version 1 (2026-12-07; nothing built)
+
+For `visuals/MAP_TOOLS_SPEC.md`, parts 1, 3, 4 and 5. Read in the code, not tried. The times are working time of this
+chat and are estimates.
+
+| Step | What you get | Time |
+|---|---|---|
+| A. Live control and pictures (part 1) | The viewer with `--control <port>`: open a map, camera, hour, weather, place a unit, one picture or a list of cameras. One JSON command a line, one answer a line. A thin MCP server in Python in front of it | half a day |
+| B. Material values (part 5) | Per layer, at once: tint, brightness, contrast, saturation, repeat, relief, roughness, blend; another of our materials put in a layer (a short load) | half to one day |
+| C. Heights (part 3) | Brushes raise, lower, smooth, flatten, noise; undo and redo; compare with the original; a protected mask that refuses | one day |
+| D. Masks (part 4) | Brushes for the layers; rules by slope, height and noise; the same undo | one day |
+
+About three to three and a half days in that order. A and B alone already give "change, look, change" for materials.
+
+**What is there already.** `World::ChangeGround` takes a rectangle of heights and redraws it with its shading (the game's
+own flattening uses it). `gfx::UpdateTexture` writes part of a texture. Mission 1's two masks are plain 32-bit pictures,
+so painting needs no re-encoding there. The layers' repeat, depth and blend are shader constants already.
+
+**What is not there.** What is worked out from the ground once at load does not follow a height change: grass, shore
+waves, the ray-traced ground, the land past the map's edge, perhaps more. During a stroke only the ground would move; the
+rest would be made again when the stroke ends, or on a `refresh` command. How long that takes is not measured.
+
+**Two limits of the map's own files.** Mission 1's masks are 512 x 512 for 1024 x 1024 world units: one texel is two
+units, so no fine paths or thin edges. Our overlay could hold finer masks; better decided before anything is painted.
+Heights are one point a world unit, so rock detail smaller than that stays with materials and models.
+
+**What I would cut from version 1.**
+- Erosion and ridges as brushes. In their place `heights_get` and `heights_put` for a rectangle (a 16-bit file): visuals
+  shapes it in Blender or Python and sends it back. The same for masks.
+- Panels in the viewer: keys and the mouse brush only. The commands sit in one file of the renderer, so that the ui's
+  program can call the same ones from its panels later.
+
+**What it costs a normal game.** Steps A, C and D: nothing, the code runs only when asked for. B: the shader gets a
+variant that is built only for a map whose overlay holds such values, so other maps draw as today. On a map with them it
+is a little arithmetic for each layer; I expect well under 0.1 ms and will measure it. The new variant goes into
+`shaders_shipped`.
+
+**Safety.** The port listens on this computer only (127.0.0.1) and only when the switch is given. The commands are a fixed
+list; none runs a program. Files are written to the overlay's folder alone.
+
+**For the engine to settle first.** The overlay's format (heights, masks, material values), since C, D and the saving rest
+on it; and who hands the overlay's heights to the simulation. The renderer would read the same file. A and B need neither.
+
+**The release.** The days come out of the renderer's share of the big optimisation pass. If time gets short, A and B are
+the part to keep.
+
 ## To the ui, request 61 (2026-12-04): the pause marks are too big from far up
 
 A tester: with the whole map in view the pause marks over paused units covered them. Built, render [markzoom]
