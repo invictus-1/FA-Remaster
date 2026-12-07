@@ -608,6 +608,9 @@ class WorldPicture {
   // [freeclock] A host without a simulation (the map tool): the moment shown is the `tick` given and not held to the beats
   // known, so that water, wind and weather go on. Off at first.
   void SetFreeClock(bool on);
+  // [deathtest] Called in every frame of the world's (a photo's too) once it has begun, with the moment shown in seconds: the map tool
+  // plays a unit's death there. None: an empty one.
+  void SetPlay(std::function<void(World& world, double seconds)> play);
   // Buildings shown as ghosts while their site is chosen: green where the site is free, red where not.
   struct BuildPreview {
     std::string blueprint;  // the unit's blueprint id ("ueb0101")

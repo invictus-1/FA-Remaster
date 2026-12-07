@@ -750,7 +750,8 @@ void VolumeBlasts::Place(Slot* slot, const Blast& b, Sequence* s, double clock) 
   slot->share = std::clamp((age - times[static_cast<size_t>(f)]) / span, 0.0f, 1.0f);
   auto box = [&](int frame, Vec3* low, Vec3* size) {
     const float* v = &s->boxes[static_cast<size_t>(frame) * 6];
-    const Vec3 middle = b.at + Vec3{v[0], v[1], v[2]} * b.radius, half = Vec3{v[3], v[4], v[5]} * b.radius;
+    const float radius = b.radius * trySize;
+    const Vec3 middle = b.at + Vec3{v[0], v[1], v[2]} * radius, half = Vec3{v[3], v[4], v[5]} * radius;
     *low = middle - half;
     *size = half * 2;
   };
@@ -798,7 +799,7 @@ bool VolumeBlasts::Update(double clock, const Camera& camera, const View& view) 
     noiseMade_ = true;
   }
   if (!scanned_) Scan();
-  if (blasts_.empty() || !detail_) return false;
+  if (blasts_.empty() || !detail_ || tryHidden) return false;
   const Vec3 eye = camera.Eye();
   auto visible = [&](const Blast& b, Sequence* s, Slot* probe) {
     Place(probe, b, s, clock);
@@ -851,6 +852,7 @@ bool VolumeBlasts::Update(double clock, const Camera& camera, const View& view) 
 void VolumeBlasts::AddLights(Lights* lights, float night, float daylight) {
   const float byDay = 1 - 0.5f * std::clamp(daylight, 0.0f, 1.0f);  // (a blast's light is less beside the sun's)
   int added = 0;
+  if (tryHidden) return;
   for (Blast& b : blasts_) {
     const float age = static_cast<float>(clock_ - b.born);
     if (age < 0) continue;

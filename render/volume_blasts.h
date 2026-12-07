@@ -108,6 +108,10 @@ class VolumeBlasts {
   // how strongly it clears and pushes them (0..1). False: none now.
   bool CloudRing(double clock, float* x, float* z, float* radius, float* width, float* strength) const;
 
+  // [deathtest] (the map tool's) the blasts drawn so many times as large; not drawn at all (their place stays taken)
+  float trySize = 1;
+  bool tryHidden = false;
+
   // --- tuning ---
   int most = 4;                // blasts drawn at once (besides one nuke)
   float smallest = 5;          // a flash's size (its glow's) from which it is a blast

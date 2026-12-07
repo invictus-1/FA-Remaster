@@ -4,6 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: a unit's death played in Takumi (D1) (2026-12-07 14:03; [deathtest])
+
+- **death_play {unit, beside, overkill, seconds, speed, loop, paused}**: the unit shown, or placed last, dies where it stands: alive to second 1, then its own OnKilled and DeathThread (render/fx_stand.h). Every unit tried works, commanders too.
+- **play_set {paused, time, step, speed, loop}**: `time` and `step` wind there, hold, and answer once the moment is shown. Back is played again from the start with the same random numbers. **play_get**, **play_stop**.
+- **play_part {part or all, on, alone, size, time, strength, color, reset, again}**: emitters by their file's name without `_emit.bp` (a unit's own: `by_unit/url0402/...`); the pieces fireball and scorch (on, size),
+  debris, shock_wave, dust, hot_metal (on). Undone by undo (entries `unit_effects`). `color` is linear; a simulated fire's smoke keeps its own colour.
+- **play_save, play_load**: `<work>/effects/<id>_death.json`, numbers only. visuals makes the emitter files by it: size = the positions, velocity directions, accelerations and sizes times it; time = lifetimes and curve times
+  times it, rates and velocities divided by it, accelerations by its square; strength = the ramp's colour (what adds light) or alpha (smoke) times it.
+- view_shot while a death plays shows the play's moment (`seconds` is not read then).
+- **Also changed: Takumi's still pictures show the grass and small plants now.** They grow in by the clock, which stands still in a picture, so every view_shot before this one had bare ground where the game has plants.
+- Not there: which part of the model breaks off and how (D2); the original's side takes none of the changes.
+
 ## To ui and visuals: a unit's lights changed, added, mirrored, copied, saved (the rest of L1) (2026-12-07 13:38; [unitlights])
 
 - **lights_set {unit, light, position or move, turn, tilt, along, opening, reach, strength, color, glow, blink, bone, kind, again}**: what is not given stays. `move`: [right, up, ahead] in world units.
