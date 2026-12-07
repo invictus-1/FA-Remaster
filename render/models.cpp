@@ -1943,6 +1943,52 @@ const std::vector<std::string>* ModelCache::LightBones(const Model* model) const
   return from == lightsFrom_.end() ? nullptr : &from->second.bones;
 }
 
+std::string ModelCache::LightsText(const std::string& blueprintId) {
+  const auto from = lightsFrom_.find(Unit(blueprintId));
+  if (from == lightsFrom_.end() || !vfs_->Exists(from->second.file)) return {};
+  return vfs_->ReadFile(from->second.file).value_or(std::string());
+}
+
+std::shared_ptr<const UnitSurface> ModelCache::Surface(const std::string& blueprintId) {
+  const Model* m = Unit(blueprintId);
+  if (m == surfaceOf_) return surface_;
+  surfaceOf_ = m, surface_ = nullptr;
+  const auto from = lightsFrom_.find(m);
+  if (!m->ok || from == lightsFrom_.end()) return nullptr;
+  const std::optional<std::string> given = textures_->ReadFile(from->second.finest);
+  if (!given) return nullptr;
+  std::string stood;
+  const std::string& file = from->second.ours ? *given : StandScm(*given, &stood);  // (as LoadScm)
+  if (file.size() < 48 || file.compare(0, 4, "MODL") != 0) return nullptr;
+  int32_t h[11];
+  std::memcpy(h, file.data() + 4, sizeof h);
+  const int64_t points = h[5], corners = h[7], bytes = h[0] == 6 ? 4 : 2;
+  if (points <= 0 || corners <= 0 || h[3] < 0 || h[6] < 0 || h[3] + points * 68 > static_cast<int64_t>(file.size()) || h[6] + corners * bytes > static_cast<int64_t>(file.size())) return nullptr;
+  std::vector<ModelBone> own;
+  ReadScmBones(file, &own);
+  std::vector<uint8_t> to(256, 0);
+  for (size_t i = 0; i < own.size() && i < 256; ++i)
+    for (size_t k = 0; k < m->bones.size() && k < 256; ++k)
+      if (m->bones[k].name == own[i].name) {
+        to[i] = static_cast<uint8_t>(k);
+        break;
+      }
+  const auto s = std::make_shared<UnitSurface>();
+  for (int64_t i = 0; i < points; ++i) {
+    ScmVertex v;
+    std::memcpy(&v, file.data() + h[3] + i * 68, sizeof v);
+    s->points.push_back({v.position[0], v.position[1], v.position[2]});
+    s->normals.push_back({v.normal[0], v.normal[1], v.normal[2]});
+    s->bones.push_back(to[v.bones[0]]);
+  }
+  for (int64_t i = 0; i < corners; ++i) {
+    uint32_t c = 0;
+    std::memcpy(&c, file.data() + h[6] + i * bytes, static_cast<size_t>(bytes));
+    s->corners.push_back(c < points ? c : 0);
+  }
+  return surface_ = s;
+}
+
 // Loads a model's levels from their file names. `merged`: the names come from the simulation's merged
 // blueprints (mods' changes are in them already; every texture has a name, there or not).
 void ModelCache::Build(Model* m, const std::string& what, const std::string& base, std::vector<LodSource> sources, bool original, bool merged,
@@ -1983,6 +2029,8 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     LightsFrom& from = lightsFrom_[m] = {};
     from.file = previewed ? preview + own + "_lights.bp" : "/mods/labvisuals/textures/" + base + "/" + base + "_lights.bp";
     if (previewed && !sources.empty()) from.mesh = sources[0].mesh;
+    if (!sources.empty()) from.finest = sources[0].mesh;
+    from.ours = previewed;
     if (auto text = vfs_->Exists(from.file) ? vfs_->ReadFile(from.file) : std::nullopt) ReadLights(m, *text, from.file, from.mesh, &from.bones);
   }
   // a remastered unit's treads (its folder's <file>_treads.bp, Treads { Scrolling = true, Height = true }): whether they

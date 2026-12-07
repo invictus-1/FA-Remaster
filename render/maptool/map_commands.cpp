@@ -297,8 +297,67 @@ const std::vector<Command>& Commands() {
         {"alone", "yesno", false, 0, 0, "the unit's other lights go dark, and this one does not blink; with show no, nothing is drawn over it (no)"}}},
       {"lights_get",
        "A placed unit's lights in numbers, the unit at rest. turn: degrees, 0 straight ahead, + to its right; tilt: 0 level, - down; opening: the whole cone; reach, height and distances in world units; "
-       "lands: where its middle meets the ground; pool_width, pool_from, pool_to: the lit patch there. The unit's own parts in the way do not count.",
+       "lands: where its middle meets the ground; pool_width, pool_from, pool_to: the lit patch there. hits_own_unit: the share of the beam that falls on the unit itself first, on which bone and how far "
+       "ahead. warnings: what is probably wrong with it. turn and tilt are the unit's at rest, the rest as unit_pose has it.",
        {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"}}},
+      {"lights_set",
+       "Changes one light of a placed unit, shown at once; what is not given stays. Any unit, ours or not. Nothing is written before lights_save, and the unit's own file never; undo takes it back.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"},
+        {"light", "number", true, 1, 200, "its number of lights_get"},
+        {"position", "place", false, -10000, 10000, "where it is in the model's own units, as the list has it: [x, y, z], -x to its right, z ahead"},
+        {"move", "place", false, -1000, 1000, "instead: moved by [right, up, ahead] in world units"},
+        {"turn", "number", false, -360, 360, "degrees, 0 straight ahead, + to its right"},
+        {"tilt", "number", false, -90, 90, "degrees, 0 level, - down"},
+        {"along", "text", false, 0, 0, "instead of turn and tilt: as this bone points at rest (straight with a barrel)"},
+        {"opening", "number", false, 0, 178, "the whole cone, degrees; 0: it shines to all sides"},
+        {"reach", "number", false, 0.01, 500, "how far it shines, world units"},
+        {"strength", "number", false, 0, 50, "1 a strong lamp, 0.3 a marker, 3 a floodlight"},
+        {"color", "colour", false, 0, 1, "its light, linear: [red, green, blue]"},
+        {"glow", "number", false, 0, 1, "a beam's share that shines to all sides close by"},
+        {"blink", "number", false, 0, 60, "seconds for one on and off; 0: steady"},
+        {"bone", "text", false, 0, 0, "the bone it rides on; unit: the unit itself"},
+        {"kind", "text", false, 0, 0, "head, hull (its faint glow, in the army's colour), work, beacon or another word; none: no word"},
+        {"again", "yesno", false, 0, 0, "in place of the last change of its lights (one undo for both)"}}},
+      {"lights_add",
+       "A new light on a placed unit: under a pixel of the last view_shot it sits on the surface there, faces outward and rides on that bone; or at position. The other values as lights_set. "
+       "At most 16 are lit, the first ones of the list.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"},
+        {"like", "number", false, 1, 200, "with the values of this light of it"},
+        {"pixel_x", "number", false, 0, 7680, "the pixel of the last view_shot from its left edge"},
+        {"pixel_y", "number", false, 0, 4320, "from its top edge"},
+        {"picture", "number", false, 1, 12, "which of the last view_shot's pictures (1)"},
+        {"position", "place", false, -10000, 10000, "where it is in the model's own units, as the list has it: [x, y, z], -x to its right, z ahead"},
+        {"move", "place", false, -1000, 1000, "instead: moved by [right, up, ahead] in world units"},
+        {"turn", "number", false, -360, 360, "degrees, 0 straight ahead, + to its right"},
+        {"tilt", "number", false, -90, 90, "degrees, 0 level, - down"},
+        {"along", "text", false, 0, 0, "instead of turn and tilt: as this bone points at rest (straight with a barrel)"},
+        {"opening", "number", false, 0, 178, "the whole cone, degrees; 0: it shines to all sides"},
+        {"reach", "number", false, 0.01, 500, "how far it shines, world units"},
+        {"strength", "number", false, 0, 50, "1 a strong lamp, 0.3 a marker, 3 a floodlight"},
+        {"color", "colour", false, 0, 1, "its light, linear: [red, green, blue]"},
+        {"glow", "number", false, 0, 1, "a beam's share that shines to all sides close by"},
+        {"blink", "number", false, 0, 60, "seconds for one on and off; 0: steady"},
+        {"bone", "text", false, 0, 0, "the bone it rides on; unit: the unit itself"},
+        {"kind", "text", false, 0, 0, "head, hull (its faint glow, in the army's colour), work, beacon or another word; none: no word"},
+        {"again", "yesno", false, 0, 0, "in place of the last change of its lights"}}},
+      {"lights_remove", "Takes a light off a placed unit.", {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"}, {"light", "number", true, 1, 200, "its number of lights_get"}}},
+      {"lights_mirror", "Gives a light its twin on the unit's other side, on the bone there.", {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"}, {"light", "number", true, 1, 200, "its number of lights_get"}}},
+      {"lights_copy",
+       "Gives a placed unit another unit's lights in place of its own, at the same places by the two models' size. Bones it does not have: they ride on the unit itself.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"}, {"from", "text", true, 0, 0, "the other unit's blueprint id"}}},
+      {"lights_save", "Writes a unit's lights as they are now to <work>/lights/<id>_lights.bp, where lights_reload with trial finds them. Its own file stays as it is.", {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"}}},
+      {"lights_at", "What is under a pixel of the last view_shot: the number of a light drawn there (0: none), and the place on the unit's surface.",
+       {
+        {"pixel_x", "number", true, 0, 7680, "the pixel of the last view_shot from its left edge"},
+        {"pixel_y", "number", true, 0, 4320, "from its top edge"},
+        {"picture", "number", false, 1, 12, "which of the last view_shot's pictures (1)"}}},
+      {"unit_pose",
+       "Turns a placed unit's turrets, or one bone with all that hangs on it; its lights go along. It stays so until it is changed, and is never saved.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"},
+        {"turn", "number", false, -180, 180, "degrees, + to its right"},
+        {"tilt", "number", false, -90, 90, "degrees, + up"},
+        {"bone", "text", false, 0, 0, "this bone about its own axes (the turrets and barrels its weapons name)"},
+        {"rest", "yesno", false, 0, 0, "everything back to rest first"}}},
       {"quit", "Closes the map tool.", {}},
   };
   return commands;
@@ -363,11 +422,11 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
         *why = m.first + " must be true or false";
         return false;
       }
-    } else if (type == "colour") {
+    } else if (type == "colour" || type == "place") {
       bool right = m.second.kind == JsonValue::Array && m.second.items.size() == 3;
       for (const JsonValue& n : m.second.items) right = right && n.kind == JsonValue::Number && n.number >= known->low && n.number <= known->high;
       if (!right) {
-        *why = m.first + " must be three numbers from " + Number(known->low) + " to " + Number(known->high) + ": [red, green, blue]";
+        *why = m.first + " must be three numbers from " + Number(known->low) + " to " + Number(known->high) + (type == "place" ? ": [x, y, z]" : ": [red, green, blue]");
         return false;
       }
     } else if (type == "points") {
@@ -442,7 +501,7 @@ std::string CommandList() {
     std::string out = "[";
     for (const Value& v : list) {
       out += std::string(out.size() > 1 ? "," : "") + "{\"name\":" + Quoted(v.name) + ",\"type\":" + Quoted(v.type) + ",\"needed\":" + YesNo(v.needed);
-      if (std::string(v.type) == "number" || std::string(v.type) == "colour" || std::string(v.type) == "points") out += ",\"low\":" + Number(v.low) + ",\"high\":" + Number(v.high);
+      if (std::string(v.type) == "number" || std::string(v.type) == "colour" || std::string(v.type) == "place" || std::string(v.type) == "points") out += ",\"low\":" + Number(v.low) + ",\"high\":" + Number(v.high);
       out += ",\"what\":" + Quoted(v.what) + "}";
     }
     return out + "]";
@@ -473,7 +532,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -849,28 +908,259 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
     Settle();
   }
   unitShown_ = id, unitBeside_ = beside;
-  if (lightTrials_.count(id)) TryLights(id, why);
+  if (const auto trial = lightTrials_.find(id); trial != lightTrials_.end()) ShowLights(id, std::string(trial->second), why);
+  PoseFigures();
   *json = "{\"shown\":" + Quoted(id) + ",\"ours\":" + YesNo(ours) + ",\"beside\":" + YesNo(beside) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) +
           "},\"x\":" + Number(place.x) + ",\"z\":" + Number(place.z) + ",\"view\":" + View(camera) + (best >= 1000 ? std::string(",\"note\":\"the map has no ") + (ship ? "water" : "dry ground") + " with room for it\"" : "") + "}";
   return true;
 }
 
-bool MapCommands::TryLights(const std::string& unit, std::string* why) {
+bool MapCommands::TrialText(const std::string& unit, std::string* trial, std::string* why) const {
   const std::string file = work_ + "/lights/" + unit + "_lights.bp";
   std::ifstream in(file, std::ios::binary);
   if (!in) return *why = "there is no " + file, false;
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   if (text.size() > 1 << 20) return *why = file + " is too large", false;
-  return picture_->world()->models.ReloadLights(unit, &text, why);
+  *trial = text;
+  return true;
+}
+
+bool MapCommands::ShowLights(const std::string& unit, const std::string& text, std::string* why) {
+  if (!picture_->world()->models.ReloadLights(unit, text.empty() ? nullptr : &text, why)) return false;
+  if (text.empty()) lightTrials_.erase(unit);
+  else lightTrials_[unit] = text;
+  return true;
+}
+
+bool MapCommands::ChangeLights(const std::string& unit, const std::string& text, bool again, std::string* why) {
+  const auto trial = lightTrials_.find(unit);
+  std::string was = trial == lightTrials_.end() ? std::string() : trial->second;
+  if (was == text) return true;
+  if (!ShowLights(unit, text, why)) return false;
+  if (again && !undo_.empty() && undo_.back().command == "unit_lights" && undo_.back().unit == unit) {
+    was = undo_.back().lightsBefore;
+    undo_.pop_back();
+  }
+  Change change{"unit_lights", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
+  change.lightsBefore = was, change.lightsAfter = text;
+  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
+  Remember(std::move(change));
+  ground_.unsaved = unsaved;
+  return true;
+}
+
+bool MapCommands::EditLight(const JsonValue& v, const std::string& unit, LightEntry* l, std::string* why) const {
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  auto given = [&](const char* name) { return v[name].kind == JsonValue::Number; };
+  auto take = [&](const char* name, float* to) { *to = static_cast<float>(v[name].NumberOr(*to)); };
+  auto three = [&](const char* name, render::Vec3* to) {
+    const auto& n = v[name].items;
+    if (n.size() != 3) return false;
+    *to = {static_cast<float>(n[0].number), static_cast<float>(n[1].number), static_cast<float>(n[2].number)};
+    return true;
+  };
+  auto bone = [&](const std::string& name) -> const render::ModelBone* {
+    for (const render::ModelBone& b : model->bones)
+      if (Lower(b.name) == Lower(name)) return &b;
+    return nullptr;
+  };
+  auto none = [&](const std::string& name) {
+    std::string names;
+    for (const render::ModelBone& b : model->bones)
+      if (names.size() < 900) names += (names.empty() ? "" : ", ") + b.name;
+    return *why = "it has no bone \"" + name + "\"; there are: " + names, false;
+  };
+  three("position", &l->position);
+  if (render::Vec3 by; three("move", &by)) l->position = l->position + render::Vec3{-by.x, by.y, by.z} * (1 / std::max(model->scale, 1e-6f));
+  if (given("opening")) take("opening", &l->cone);
+  if (v["along"].kind == JsonValue::String || given("turn") || given("tilt") || (given("opening") && l->cone > 0)) {
+    float turn = 0, tilt = 0;
+    if (Length(l->direction) >= 0.01f) AimOf(l->direction, &turn, &tilt);
+    if (v["along"].kind == JsonValue::String) {
+      const render::ModelBone* b = bone(v["along"].text);
+      if (!b) return none(v["along"].text);
+      AimOf(Rotate(b->rotation, render::Vec3{0, 0, 1}), &turn, &tilt);
+    }
+    take("turn", &turn), take("tilt", &tilt);
+    l->direction = Facing(turn, tilt);
+    if (l->cone <= 0 && !given("opening")) l->cone = 70;
+  }
+  if (l->cone <= 0) l->direction = {};
+  if (given("reach")) l->radius = static_cast<float>(v["reach"].number) / std::max(model->scale, 1e-6f);
+  take("strength", &l->strength);
+  three("color", &l->color);
+  take("glow", &l->glow);
+  take("blink", &l->blink);
+  if (v["bone"].kind == JsonValue::String) {
+    const render::ModelBone* b = bone(v["bone"].text);
+    if (!b && !v["bone"].text.empty() && Lower(v["bone"].text) != "unit") return none(v["bone"].text);
+    l->bone = b ? b->name : "";
+  }
+  if (v["kind"].kind == JsonValue::String) {
+    const std::string kind = Lower(v["kind"].text);
+    if (!kind.empty() && !Plain(kind, 24, true)) return *why = "kind is one plain word", false;
+    l->kind = kind == "none" ? "" : kind;
+  }
+  return true;
+}
+
+void MapCommands::PoseFigures() {
+  render::World& world = *picture_->world();
+  for (render::World::Figure& f : world.figures) f.pose = Posed(*world.models.Unit(f.unit, f.original), PoseOf(f.unit));
+}
+
+bool MapCommands::PoseUnit(const JsonValue& v, const std::string& unit, std::string* why, std::string* json) {
+  render::World& world = *picture_->world();
+  const render::Model* model = world.models.Unit(unit);
+  std::set<std::string> turns, tilts;  // (the bones that turn, those that tilt)
+  auto has = [&](const std::string& name) { return std::any_of(model->bones.begin(), model->bones.end(), [&](const render::ModelBone& b) { return Lower(b.name) == name; }); };
+  if (const std::string bone = Lower(v["bone"].StringOr("")); !bone.empty()) {
+    if (!has(bone)) return *why = "it has no bone \"" + bone + "\"", false;
+    turns.insert(bone), tilts.insert(bone);
+  } else {
+    render::BpValue bp;
+    const auto text = vfs_->ReadFile(world.models.UnitBlueprintPath(unit));
+    if (text) render::ReadBlueprintFile(*text, &bp);
+    for (const render::BpValue& w : bp["Weapon"].items) {
+      const std::string yaw = Lower(w["TurretBoneYaw"].StringOr("")), pitch = Lower(w["TurretBonePitch"].StringOr(""));
+      if (has(yaw)) turns.insert(yaw);
+      if (has(pitch)) tilts.insert(pitch);
+    }
+  }
+  BoneTurns pose = Yes(v["rest"], false) ? BoneTurns() : PoseOf(unit);
+  const bool turned = v["turn"].kind == JsonValue::Number, tilted = v["tilt"].kind == JsonValue::Number;
+  if ((turned && turns.empty()) || (tilted && tilts.empty())) return *why = "its weapons name no such turret: give a bone", false;
+  if (turned)
+    for (const std::string& b : turns) pose[b].first = static_cast<float>(v["turn"].number);
+  if (tilted)
+    for (const std::string& b : tilts) pose[b].second = static_cast<float>(v["tilt"].number);
+  std::erase_if(pose, [](const auto& p) { return p.second.first == 0 && p.second.second == 0; });
+  if (pose.empty()) unitPoses_.erase(unit);
+  else unitPoses_[unit] = pose;
+  PoseFigures();
+  std::string out;
+  for (const auto& [bone, p] : pose) out += (out.empty() ? "" : ",") + Quoted(bone) + ":{\"turn\":" + Number(p.first) + ",\"tilt\":" + Number(p.second) + "}";
+  auto names = [](const std::set<std::string>& all) {
+    std::string list;
+    for (const std::string& n : all) list += (list.empty() ? "" : ",") + Quoted(n);
+    return "[" + list + "]";
+  };
+  *json = "{\"unit\":" + Quoted(unit) + ",\"turned\":{" + out + "},\"turrets\":" + names(turns) + ",\"barrels\":" + names(tilts) + "}";
+  return true;
+}
+
+const Hull* MapCommands::HullOf(size_t figure) const {
+  const render::World::Figure& f = picture_->world()->figures[figure];
+  render::ModelCache& models = picture_->world()->models;
+  const auto surface = f.original ? nullptr : models.Surface(f.unit);
+  if (!surface) return nullptr;
+  std::string key = f.unit + "\n" + std::to_string(reinterpret_cast<uintptr_t>(surface.get()));
+  for (const auto& [bone, p] : PoseOf(f.unit)) key += "\n" + bone + " " + Number(p.first) + " " + Number(p.second);
+  if (key != hullOf_) hull_ = std::make_shared<Hull>(*surface, *models.Unit(f.unit), f.pose), hullOf_ = key;
+  return hull_.get();
+}
+
+// (a figure turned back: from the world to its own frame)
+static render::Quat Back(const render::World::Figure& f) { return {0, -std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)}; }
+
+bool MapCommands::HullUnder(const render::Ray& ray, const std::string& unit, HullPoint* hit) const {
+  render::ModelCache& models = picture_->world()->models;
+  float best = 1e9f;
+  for (size_t i = 0; i < picture_->world()->figures.size(); ++i) {
+    const render::World::Figure& f = picture_->world()->figures[i];
+    if (f.original || (!unit.empty() && f.unit != unit)) continue;
+    const render::Model* model = models.Unit(f.unit);
+    const render::Vec3 from = Rotate(Back(f), ray.origin - f.position), along = Rotate(Back(f), Normalize(ray.direction));
+    // (only a unit near the line is read)
+    const float size = Length(model->boundsMax - model->boundsMin) * model->scale;
+    const render::Vec3 middle = (model->boundsMax + model->boundsMin) * (model->scale * 0.5f);
+    if (Length(Cross(middle - from, along)) > size) continue;
+    const Hull* hull = HullOf(i);
+    Hull::Hit h;
+    if (!hull || !hull->Cast(from, along, best, &h)) continue;
+    best = h.away;
+    const render::Vec3 out = h.outside ? h.normal : h.normal * -1.0f;
+    render::Vec3 at = from + along * h.away + out * (size * 0.004f), facing = out;  // (a little off the surface)
+    const size_t bone = static_cast<size_t>(h.bone);
+    hit->unit = f.unit;
+    hit->at = ray.origin + Normalize(ray.direction) * h.away;
+    hit->bone = bone < model->bones.size() ? model->bones[bone].name : "";
+    if (bone < f.pose.size() && bone < model->bones.size()) {  // (back to rest)
+      const render::FrameBone& b = f.pose[bone];
+      const render::ModelBone& rest = model->bones[bone];
+      const render::Quat undo = Conjugate(render::Quat{b.orientation[0], b.orientation[1], b.orientation[2], b.orientation[3]});
+      at = rest.position * model->scale + Rotate(rest.rotation, Rotate(undo, at - render::Vec3{b.position[0], b.position[1], b.position[2]}));
+      facing = Rotate(rest.rotation, Rotate(undo, facing));
+    }
+    hit->position = at * (1 / std::max(model->scale, 1e-6f));
+    AimOf(facing, &hit->turn, &hit->tilt);
+  }
+  return best < 1e9f;
+}
+
+int MapCommands::LightUnder(const render::Camera& c, float px, float py, float width, float height, std::string* unit) const {
+  render::World& world = *picture_->world();
+  const render::Ray ray = c.PixelRay(px, py, width, height);
+  float best = c.fovY * 14 / std::max(height, 1.0f);  // (fourteen pixels)
+  int light = 0;
+  for (const render::World::Figure& f : world.figures) {
+    if (f.original) continue;
+    const std::vector<render::World::FigureLight> all = world.FigureLights(f);
+    for (size_t i = 0; i < all.size(); ++i) {
+      const render::Vec3 to = all[i].at - ray.origin;
+      const float away = Length(Cross(Normalize(to), Normalize(ray.direction)));
+      if (Dot(to, ray.direction) > 0 && away < best) best = away, light = static_cast<int>(i) + 1, *unit = f.unit;
+    }
+  }
+  return light;
+}
+
+std::string MapCommands::OnItself(size_t figure, size_t light, std::vector<std::string>* warnings) const {
+  const render::World::Figure& f = picture_->world()->figures[figure];
+  const render::World::FigureLight l = picture_->world()->FigureLights(f)[light];
+  const Hull* hull = HullOf(figure);
+  if (!hull) return {};
+  const render::Model* model = picture_->world()->models.Unit(f.unit);
+  const render::Vec3 at = Rotate(Back(f), l.at - f.position);
+  if (l.cone <= 0) return {};
+  const float size = Length(model->boundsMax - model->boundsMin) * model->scale;
+  float nearest = 0;
+  if (hull->Inside(at, &nearest)) warnings->push_back("it sits inside the hull");
+  else if (nearest > size * 0.05f) warnings->push_back("it hangs in the air, away from the unit");
+  const render::Vec3 along = Rotate(Back(f), l.along);
+  const render::Vec3 side = Normalize(Cross(along, std::fabs(along.y) > 0.9f ? render::Vec3{1, 0, 0} : render::Vec3{0, 1, 0})), up = Cross(side, along);
+  const float start = size * 0.003f;
+  int hits = 0;
+  std::map<int, std::pair<int, float>> bones;  // (how many rays, the nearest)
+  bool middle = false;
+  for (int k = 0; k < 17; ++k) {  // (its middle, and two rings inside its full light)
+    const float half = l.cone * 0.5f * kDegree * (k == 0 ? 0 : k < 9 ? 0.3f : 0.6f), round = static_cast<float>(k) * 0.7853982f;
+    const render::Vec3 way = along * std::cos(half) + (side * std::cos(round) + up * std::sin(round)) * std::sin(half);
+    Hull::Hit h;
+    if (!hull->Cast(at + way * start, way, l.reach, &h) || !h.outside) continue;
+    if (k == 0 && l.lands >= 0 && h.away > l.lands) continue;
+    ++hits;
+    middle = middle || k == 0;
+    auto& [count, nearest] = bones.try_emplace(h.bone, 0, 1e9f).first->second;
+    ++count, nearest = std::min(nearest, h.away + start);
+  }
+  if (!hits) return {};
+  const auto most = std::max_element(bones.begin(), bones.end(), [](const auto& a, const auto& b) { return a.second.first < b.second.first; });
+  const std::string bone = static_cast<size_t>(most->first) < model->bones.size() ? model->bones[static_cast<size_t>(most->first)].name : "the unit";
+  const float share = static_cast<float>(hits) / 17;
+  if (share > 0.25f && !(f.unit.size() > 2 && f.unit[2] == 'b')) warnings->push_back("it shines on its own unit (" + bone + ")");
+  return ",\"hits_own_unit\":{\"share\":" + Number(std::round(share * 100) / 100) + ",\"bone\":" + Quoted(bone) + ",\"at\":" + Number(std::round(most->second.second * 100) / 100) +
+         ",\"its_middle\":" + YesNo(middle) + "}";
 }
 
 void MapCommands::TryLightsAgain() {
   std::string why;
   for (const auto& [unit, look] : std::map(unitLooks_)) ShowUnitLook(unit, look);  // [unitlook]
-  for (const std::string& unit : lightTrials_)
+  PoseFigures();
+  for (const auto& [unit, text] : std::map(lightTrials_))
     for (const render::World::Figure& f : picture_->world()->figures)
       if (f.unit == unit) {
-        if (!TryLights(unit, &why)) std::fprintf(stderr, "moho64map: lights on trial: %s\n", why.c_str());
+        if (!ShowLights(unit, text, &why)) std::fprintf(stderr, "moho64map: lights on trial: %s\n", why.c_str());
         break;
       }
 }
@@ -911,6 +1201,15 @@ std::string MapCommands::Lights(size_t figure) const {
         out += ",\"pool_from\":" + round(l.nearEdge * std::cos((l.tilt - half) * kDegree)) + ",\"pool_to\":" + (ends ? round(l.farEdge * std::cos((l.tilt + half) * kDegree)) : std::string("\"the end of its reach\""));
       }
     }
+    std::vector<std::string> warnings;
+    out += OnItself(figure, i, &warnings);
+    if (l.cone > 0 && !(l.nearEdge >= 0 && l.nearEdge <= l.reach)) warnings.push_back("none of it reaches the ground");
+    for (size_t k = 0; k < i; ++k)
+      if (l.cone > 0 && all[k].cone > 0 && Length(all[k].place - l.place) < Length(model->boundsMax - model->boundsMin) * 0.005f && Dot(all[k].facing, l.facing) > 0.97f)
+        warnings.push_back("light " + std::to_string(k + 1) + " is at the same place and points the same way");
+    std::string list;
+    for (const std::string& w : warnings) list += (list.empty() ? "" : ",") + Quoted(w);
+    if (!list.empty()) out += ",\"warnings\":[" + list + "]";
     out += "}";
   }
   return "{\"unit\":" + Quoted(f.unit) + ",\"from\":\"" + (lightTrials_.count(f.unit) ? "trial" : "its own file") + "\",\"lights\":[" + out + "]" +
@@ -918,14 +1217,30 @@ std::string MapCommands::Lights(size_t figure) const {
 }
 
 bool MapCommands::DoLights(const std::string& name, const JsonValue& v) {
-  if (!name.starts_with("lights_")) return false;
+  if (!name.starts_with("lights_") && name != "unit_pose") return false;
   auto done = [this](const std::string& json) { return Done(json), true; };
   auto failed = [this](const std::string& why) { return Failed(why), true; };
   render::World& world = *picture_->world();
   const std::string id = Lower(v["unit"].StringOr(""));
+  std::string why, json;
+  HullPoint hit;
+  const bool pixel = v["pixel_x"].kind == JsonValue::Number && v["pixel_y"].kind == JsonValue::Number;
+  if (pixel) {
+    const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+    if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
+    const float px = static_cast<float>(v["pixel_x"].number), py = static_cast<float>(v["pixel_y"].number), across = static_cast<float>(shotWidth_), down = static_cast<float>(shotHeight_);
+    const bool there = HullUnder(shots_[which].camera.PixelRay(px, py, across, down), id, &hit);
+    if (name == "lights_at") {
+      std::string of;
+      const int light = LightUnder(shots_[which].camera, px, py, across, down, &of);
+      return done("{\"light\":" + std::to_string(light) + (light ? ",\"of\":" + Quoted(of) : "") + ",\"surface\":" +
+                  (there ? "{\"unit\":" + Quoted(hit.unit) + ",\"bone\":" + Quoted(hit.bone) + ",\"position\":" + Triple(hit.position) + ",\"turn\":" + Number(hit.turn) + ",\"tilt\":" + Number(hit.tilt) + "}" : "null") + "}");
+    }
+    if (!there) return failed("no unit's surface is under that pixel");
+  }
   const render::World::Figure* figure = nullptr;
   for (const render::World::Figure& f : world.figures)
-    if (!f.original && (id.empty() || f.unit == id)) figure = &f;
+    if (!f.original && (!hit.unit.empty() ? f.unit == hit.unit : id.empty() || f.unit == id)) figure = &f;
   if (!figure && !(name == "lights_show" && id.empty())) return failed((id.empty() ? "no unit" : "no " + id) + " stands there: unit_place first");
   if (name == "lights_show") {
     const double light = v["light"].NumberOr(0);
@@ -946,12 +1261,79 @@ bool MapCommands::DoLights(const std::string& name, const JsonValue& v) {
     return done("{\"shown\":" + Number(m.show ? static_cast<double>(drawn) : 0) + "}");
   }
   if (name == "lights_reload") {
+    std::string text;
+    if (Yes(v["trial"], false) && !TrialText(figure->unit, &text, &why)) return failed(why);
+    // (shown again also where the list tried is the same: its own file may have changed)
+    if (!ChangeLights(figure->unit, text, false, &why) || !ShowLights(figure->unit, text, &why)) return failed(why);
+  } else if (name == "unit_pose") {
+    return PoseUnit(v, std::string(figure->unit), &why, &json) ? done(json) : failed(why);
+  } else if (name != "lights_get") {
     const std::string unit = figure->unit;
-    std::string why;
-    const bool trial = v["trial"].kind == JsonValue::Bool && v["trial"].boolean;
-    if (trial ? !TryLights(unit, &why) : !world.models.ReloadLights(unit, nullptr, &why)) return failed(why);
-    if (trial) lightTrials_.insert(unit);
-    else lightTrials_.erase(unit);
+    const render::Model* model = world.models.Unit(unit);
+    auto listOf = [&](const std::string& of, std::vector<LightEntry>* list) {
+      const auto trial = lightTrials_.find(of);
+      return ReadLightList(trial != lightTrials_.end() ? trial->second : world.models.LightsText(of), list);
+    };
+    std::vector<LightEntry> list;
+    if (!listOf(unit, &list)) return failed("its list of lights cannot be read");
+    auto number = [&](const char* value) {
+      const double n = v[value].NumberOr(0);
+      return n == std::floor(n) && n >= 1 && n <= static_cast<double>(list.size()) ? static_cast<size_t>(n) : size_t{0};
+    };
+    const char* no = "there is no such light; lights_get lists them";
+    if (name == "lights_save") {
+      std::error_code error;
+      std::filesystem::create_directories(work_ + "/lights", error);
+      const std::string file = work_ + "/lights/" + unit + "_lights.bp", fresh = file + ".new";
+      std::ofstream out(fresh, std::ios::binary);
+      out << WriteLightList(unit, list);
+      out.close();
+      if (out) std::filesystem::rename(fresh, file, error);
+      if (!out || error) return failed(file + " could not be written");
+      return done("{\"saved\":" + Quoted(file) + ",\"lights\":" + std::to_string(list.size()) + "}");
+    }
+    if (name == "lights_copy") {
+      const std::string from = Lower(v["from"].text);
+      if (!Plain(from, 32, true) || !vfs_->GetFileInfo(world.models.UnitBlueprintPath(from))) return failed("there is no unit \"" + v["from"].text + "\"");
+      const render::Model* other = world.models.Unit(from);
+      if (!other->ok || !listOf(from, &list) || list.empty()) return failed(from + " has no lights");
+      const render::Vec3 a = other->boundsMax - other->boundsMin, b = model->boundsMax - model->boundsMin;
+      const render::Vec3 am = (other->boundsMax + other->boundsMin) * 0.5f, bm = (model->boundsMax + model->boundsMin) * 0.5f;
+      auto place = [](float x, float middle, float size, float toMiddle, float toSize) { return toMiddle + (x - middle) * toSize / std::max(size, 1e-4f); };
+      const Hull* hull = figure->pose.empty() ? HullOf(static_cast<size_t>(figure - world.figures.data())) : nullptr;
+      for (LightEntry& l : list) {
+        l.position = {place(l.position.x, am.x, a.x, bm.x, b.x), place(l.position.y, am.y, a.y, bm.y, b.y), place(l.position.z, am.z, a.z, bm.z, b.z)};
+        l.radius *= Length(b) / std::max(Length(a), 1e-4f);
+        if (std::none_of(model->bones.begin(), model->bones.end(), [&](const render::ModelBone& m) { return Lower(m.name) == Lower(l.bone); })) l.bone.clear();
+        // a beam's lamp onto the hull: the first surface met straight back from ahead of it
+        Hull::Hit h;
+        const bool level = std::hypot(l.direction.x, l.direction.z) > 0.3f;
+        const render::Vec3 way = l.Beam() ? Normalize(level ? render::Vec3{l.direction.x, 0, l.direction.z} : l.direction) : render::Vec3{0, 0, 1};
+        const float most = Length(b) * model->scale, out = most * 0.5f;
+        if (!hull || !l.Beam() || !hull->Cast(l.position * model->scale + way * out, way * -1.0f, most, &h) || !h.outside) continue;
+        l.position = l.position + way * ((out - h.away + most * 0.004f) / std::max(model->scale, 1e-6f));
+      }
+    } else if (name == "lights_add") {
+      if (list.size() >= 200) return failed("it has 200 already");
+      const size_t like = number("like");
+      if (!like && v["like"].kind == JsonValue::Number) return failed(no);
+      if (!pixel && v["position"].kind != JsonValue::Array && !like) return failed("a pixel of the last view_shot, position or like is needed");
+      LightEntry l;
+      l.color = {1, 0.86f, 0.62f}, l.strength = 0.6f, l.cone = 70, l.direction = {0, 0, 1};
+      l.radius = std::max(model->boundsMax.z - model->boundsMin.z, model->boundsMax.x - model->boundsMin.x) * 1.2f;
+      if (like) l = list[like - 1];
+      if (pixel) l.position = hit.position, l.direction = Facing(hit.turn, hit.tilt), l.bone = hit.bone;
+      if (!EditLight(v, unit, &l, &why)) return failed(why);
+      list.push_back(l);
+    } else {
+      const size_t light = number("light");
+      if (!light) return failed(no);
+      if (name == "lights_remove") list.erase(list.begin() + static_cast<ptrdiff_t>(light) - 1);
+      else if (name == "lights_mirror" && std::fabs(list[light - 1].position.x) < (model->boundsMax.x - model->boundsMin.x) * 0.01f) return failed("it sits in the middle: its twin would be in the same place");
+      else if (name == "lights_mirror") list.insert(list.begin() + static_cast<ptrdiff_t>(light), Twin(LightEntry(list[light - 1]), model->bones));
+      else if (!EditLight(v, unit, &list[light - 1], &why)) return failed(why);
+    }
+    if (!ChangeLights(unit, WriteLightList(unit, list), Yes(v["again"], false), &why)) return failed(why);
   }
   return done(Lights(static_cast<size_t>(figure - world.figures.data())));
 }
@@ -1734,6 +2116,9 @@ bool MapCommands::Begin(double tick) {
           ground_.propLooks = name == "undo" ? c.looksBefore : c.looksAfter;
         } else if (c.command == "unit_look") {
           ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
+        } else if (c.command == "unit_lights") {
+          std::string wrong;
+          if (!ShowLights(c.unit, name == "undo" ? c.lightsBefore : c.lightsAfter, &wrong)) std::fprintf(stderr, "moho64map: lights: %s\n", wrong.c_str());
         } else if (c.command.starts_with("prop_")) {
           PutProps(ground_.props.get(), c.props, name == "redo");
           if (propsOurs_) ShowProps();
@@ -1742,7 +2127,7 @@ bool MapCommands::Begin(double tick) {
         } else {
           ground_.layers = name == "undo" ? c.before : c.after;
         }
-        if (c.command != "unit_look") ground_.unsaved = true;
+        if (!c.command.starts_with("unit_")) ground_.unsaved = true;
         to.push_back(std::move(c));
       }
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
@@ -1803,7 +2188,8 @@ bool MapCommands::Begin(double tick) {
     f.position = {x, picture_->GroundHeight(x, z) + static_cast<float>(v["lift"].NumberOr(0)), z};
     f.heading = static_cast<float>(v["heading"].NumberOr(0)) * kDegree;
     picture_->world()->figures.push_back(f);
-    if (lightTrials_.count(id)) TryLights(id, &why);
+    if (const auto trial = lightTrials_.find(id); trial != lightTrials_.end()) ShowLights(id, std::string(trial->second), &why);
+    PoseFigures();
     return done("{\"units_placed\":" + Number(static_cast<double>(picture_->world()->figures.size())) + "}");
   }
   const render::MapData& m = picture_->world()->map;

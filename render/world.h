@@ -432,8 +432,9 @@ class World {
     float heading = 0;  // radians about the upright axis
     Vec3 color{0.13f, 0.38f, 0.88f};
     bool original = false;  // the game's own model, where there is a remastered one
+    std::vector<FrameBone> pose;  // [unitlights] every bone of its model, or none: at rest
   };
-  // [unitlights] A figure's lights, at rest, in the world: what the map tool draws over them and answers with.
+  // [unitlights] A figure's lights, as it is posed, in the world: what the map tool draws over them and answers with.
   struct FigureLight {
     Vec3 at, along;          // `along`: of length 1; 0: it shines to all sides
     float cone = 0;          // its whole opening, degrees (0: to all sides)
@@ -441,8 +442,8 @@ class World {
     float over = 0;          // how high it is over the ground or the water under it
     float lands = -1;        // along its middle, where that meets the ground; -1: not within 400 units
     float nearEdge = -1, farEdge = -1;  // the same for its lowest and its highest edge
-    Vec3 place, facing;                 // in the list's own terms (Position and Direction, a direction of length 1)
-    float turn = 0, tilt = 0;           // degrees, seen from the unit: 0 straight ahead, + to its right; 0 level, + up
+    Vec3 place, facing;                 // at rest, in the list's own terms (Position and Direction, a direction of length 1)
+    float turn = 0, tilt = 0;           // at rest, degrees, seen from the unit: 0 straight ahead, + to its right; 0 level, + up
   };
   std::vector<FigureLight> FigureLights(const Figure& f);
   struct LightMarks {

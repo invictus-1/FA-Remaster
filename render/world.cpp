@@ -1090,7 +1090,14 @@ std::vector<World::FigureLight> World::FigureLights(const Figure& f) {
     rest.rotation = Quat{0, 0, 0, 1};
     if (light.bone >= 0) rest = model->bones[static_cast<size_t>(light.bone)];
     l.place = rest.position + Rotate(rest.rotation, light.place);
-    l.at = f.position + Rotate(turn, l.place * model->scale);
+    Vec3 bonePlace = rest.position * model->scale;
+    Quat boneTurn = rest.rotation;
+    if (light.bone >= 0 && static_cast<size_t>(light.bone) < f.pose.size()) {
+      const FrameBone& b = f.pose[static_cast<size_t>(light.bone)];
+      bonePlace = {b.position[0], b.position[1], b.position[2]};
+      boneTurn = {b.orientation[0], b.orientation[1], b.orientation[2], b.orientation[3]};
+    }
+    l.at = f.position + Rotate(turn, bonePlace + Rotate(boneTurn, light.place * model->scale));
     l.over = l.at.y - GroundHeight(l.at.x, l.at.z);
     l.reach = light.radius * model->scale;
     if (light.hull) {  // (as AddLamps lights it)
@@ -1102,7 +1109,7 @@ std::vector<World::FigureLight> World::FigureLights(const Figure& f) {
       l.cone = std::max(light.cone, 1.0f);
       l.turn = std::atan2(-facing.x, facing.z) * 57.29578f;
       l.tilt = std::asin(Clamp(facing.y, -1, 1)) * 57.29578f;
-      l.along = Rotate(turn, facing);
+      l.along = Rotate(turn, Normalize(Rotate(boneTurn, light.direction)));
       const float half = l.cone * 0.5f / 57.29578f;
       l.lands = LandsAt(*this, l.at, l.along, 400);
       l.nearEdge = LandsAt(*this, l.at, ConeEdge(l.along, half, 3.14159265f), 400);
@@ -2776,11 +2783,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const Model* model = models.Unit(f.unit, f.original);
     if (!model->ok) continue;
     const Quat turn{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)};
-    meshes.Add(model, Mat4::FromTRS(f.position, turn, model->scale), f.color);
+    Pose pose;
+    pose.now = pose.next = f.pose.data();
+    pose.nowCount = pose.nextCount = f.pose.size();
+    const bool posed = !f.pose.empty() && f.pose.size() == model->bones.size();
+    meshes.Add(model, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, posed ? &pose : nullptr);
     // [unitlights] its lights at night as in a game, and what lights_show draws over them
     const bool marked = lightMarks.unit.empty() || lightMarks.unit == f.unit;
     lampAlone_ = marked && lightMarks.alone ? lightMarks.light : -1;
-    AddLamps(model, f.position, turn, nullptr, &f.color, 0, FigureStructure(f.unit));
+    AddLamps(model, f.position, turn, posed ? &pose : nullptr, &f.color, 0, FigureStructure(f.unit));
     lampAlone_ = -1;
     if (marked && lightMarks.show) DrawFigureLights(f);
   }

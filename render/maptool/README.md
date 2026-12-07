@@ -70,6 +70,9 @@ worn edges (`wear`) and grime (`dirt`). The army's colour keeps its colour, lamp
 A unit's lights: `unit_show` or `unit_place` a unit, `light_set` hour 23, then `lights_get` gives each light's turn, tilt and opening in degrees, its reach and where it lands,
 and `lights_show` draws them (dot, arrow, cone, ring on the ground), all or one alone. `lights_reload` reads the unit's `<id>_lights.bp`
 (docs/render-unit-lights.md) again; with `trial` it takes `<work>/lights/<id>_lights.bp` instead, for any unit, and the unit's own file stays as it is.
+Changing them, on any unit: `lights_add` puts one where a pixel of the last picture shows the hull, facing outward; `lights_set` moves, turns and colours one (`along` a barrel's bone: straight with it);
+`lights_mirror`, `lights_remove`, `lights_copy` from another unit; undo takes each back. `lights_get` warns of a lamp inside the hull, in the air, shining on its own unit or never reaching the ground.
+`unit_pose` turns the turrets and barrels, and the lights go along. `lights_save` writes the list as a trial.
 
 It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
 
