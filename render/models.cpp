@@ -22,6 +22,7 @@
 #include "sim/effect_aliases.h"
 #include "hitch_log.h"  // [hitches]
 #include "machinery.h"  // [machinery]
+#include "png.h"
 #include "unit_wear.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -1798,8 +1799,122 @@ void ModelCache::SetUnitLook(const std::string& blueprintId, const UnitLook& loo
   Model* m = const_cast<Model*>(Unit(blueprintId));
   if (!m || !m->ok) return;
   std::shared_ptr<const UnitLookDraw> draw;
-  if (look.Any()) draw = std::make_shared<UnitLookDraw>(look, m->boundsMin * m->scale, m->boundsMax * m->scale);
+  if (look.Any()) {
+    const auto made = std::make_shared<UnitLookDraw>(look, m->boundsMin * m->scale, m->boundsMax * m->scale);
+    const PartMap& map = PartMapOf(blueprintId);
+    made->parts = map.map, made->wear = map.wear;
+    std::vector<UnitMaterial> slices;
+    std::string names;
+    for (const auto& [part, p] : look.parts)
+      for (const UnitMaterial& u : UnitMaterials())
+        if (u.name == p.material && std::none_of(slices.begin(), slices.end(), [&](const UnitMaterial& s) { return s.name == u.name; })) slices.push_back(u), names += u.name + "\n";
+    if (!slices.empty()) {
+      const auto [set, fresh] = materialSets_.try_emplace(names);
+      if (fresh) {
+        std::vector<std::string> files[3];
+        for (const UnitMaterial& s : slices)
+          for (int k = 0; k < 3; ++k) files[k].push_back(s.files + (k == 0 ? "albedo.dds" : k == 1 ? "normal.dds" : "arh.dds"));
+        if (slices.size() == 1)  // (a set of one is no set of layers: the same one twice)
+          for (auto& f : files) f.push_back(f[0]);
+        gfx::Texture* to[3] = {&set->second.albedo, &set->second.normal, &set->second.arh};
+        for (int k = 0; k < 3; ++k) {
+          std::vector<bool> present;
+          *to[k] = textures_->Layers(files[k], &present);
+          for (size_t i = 0; i < present.size(); ++i)
+            if (!present[i]) fprintf(stderr, "render: a unit's material: %s cannot be read with the others\n", files[k][i].c_str());
+        }
+      }
+      made->albedo = set->second.albedo, made->normal = set->second.normal, made->arh = set->second.arh;
+      if (!made->albedo || !made->normal || !made->arh) slices.clear();
+    }
+    made->SetParts(look, map.parts, slices);
+    draw = made;
+    while (materialSets_.size() > 4) {  // (the pictures of a set are large; the one just asked for stays)
+      auto old = materialSets_.begin();
+      if (old->first == names) ++old;
+      bool worn = false;
+      for (const auto& [key, model] : models_)
+        for (const ModelLod& lod : model ? model->lods : std::vector<ModelLod>())
+          if (lod.unitLook && lod.unitLook->albedo.id == old->second.albedo.id) worn = true;
+      if (worn) break;
+      for (gfx::Texture t : {old->second.albedo, old->second.normal, old->second.arh})
+        if (t) device_->Destroy(t);
+      materialSets_.erase(old);
+    }
+  }
   for (ModelLod& lod : m->lods) lod.unitLook = draw;
+}
+
+std::vector<UnitPart> ModelCache::UnitParts(const std::string& blueprintId) { return PartMapOf(blueprintId).parts; }
+
+const ModelCache::PartMap& ModelCache::PartMapOf(const std::string& blueprintId) {
+  const auto [at, fresh] = partMaps_.try_emplace(blueprintId);
+  if (!fresh) return at->second;
+  const std::string base = std::string(kUnitLibrary) + "/units/" + blueprintId + "/" + blueprintId + "_";
+  const auto json = textures_->ReadFile(base + "parts.json"), parts = textures_->ReadFile(base + "parts.png"), wear = textures_->ReadFile(base + "wear.png");
+  if (!json || !parts || !wear) return at->second;
+  JsonValue v;
+  std::string why;
+  int w = 0, h = 0, ww = 0, wh = 0;
+  std::vector<uint8_t> map, rgb;
+  if (!ReadJson(*json, &v, &why) || !ReadPng8(*parts, 1, &w, &h, &map, &why) || !ReadPng8(*wear, 3, &ww, &wh, &rgb, &why)) {
+    fprintf(stderr, "render: the part map of %s cannot be read: %s\n", blueprintId.c_str(), why.c_str());
+    return at->second;
+  }
+  for (const JsonValue& p : v["parts"].items) {
+    UnitPart part;
+    part.id = static_cast<int>(p["id"].NumberOr(0));
+    part.name = p["name"].StringOr("");
+    part.share = static_cast<float>(p["share"].NumberOr(0));
+    for (size_t i = 0; i < 3 && i < p["colour"].items.size(); ++i) part.color[i] = static_cast<float>(p["colour"].items[i].number);
+    if (part.id > 0 && part.id < UnitLookDraw::kParts && !part.name.empty()) at->second.parts.push_back(part);
+  }
+  gfx::TextureDesc d;
+  d.width = w, d.height = h;
+  d.format = gfx::Format::R8;
+  d.data = map.data(), d.dataSize = map.size();
+  at->second.map = device_->CreateTexture(d);
+  std::vector<uint8_t> rgba;  // (with its smaller sizes)
+  std::vector<uint8_t> level(static_cast<size_t>(ww) * static_cast<size_t>(wh) * 4, 255);
+  for (size_t i = 0; i < level.size() / 4; ++i)
+    for (size_t c = 0; c < 3; ++c) level[i * 4 + c] = rgb[i * 3 + c];
+  int lw = ww, lh = wh, levels = 0;
+  for (;; ++levels) {
+    rgba.insert(rgba.end(), level.begin(), level.end());
+    if (lw < 2 || lh < 2) break;
+    const int nw = lw / 2, nh = lh / 2;
+    std::vector<uint8_t> next(static_cast<size_t>(nw) * static_cast<size_t>(nh) * 4);
+    for (int y = 0; y < nh; ++y)
+      for (int x = 0; x < nw; ++x)
+        for (int c = 0; c < 4; ++c) {
+          auto of = [&](int i, int j) { return static_cast<int>(level[(static_cast<size_t>(j) * static_cast<size_t>(lw) + static_cast<size_t>(i)) * 4 + static_cast<size_t>(c)]); };
+          next[(static_cast<size_t>(y) * static_cast<size_t>(nw) + static_cast<size_t>(x)) * 4 + static_cast<size_t>(c)] =
+              static_cast<uint8_t>((of(x * 2, y * 2) + of(x * 2 + 1, y * 2) + of(x * 2, y * 2 + 1) + of(x * 2 + 1, y * 2 + 1) + 2) / 4);
+        }
+    level.swap(next);
+    lw = nw, lh = nh;
+  }
+  gfx::TextureDesc e;
+  e.width = ww, e.height = wh;
+  e.mips = levels + 1;
+  e.format = gfx::Format::RGBA8;
+  e.data = rgba.data(), e.dataSize = rgba.size();
+  at->second.wear = device_->CreateTexture(e);
+  return at->second;
+}
+
+const std::vector<UnitMaterial>& ModelCache::UnitMaterials() {
+  if (unitMaterialsRead_) return unitMaterials_;
+  unitMaterialsRead_ = true;
+  std::string why;
+  JsonValue v;
+  const std::string ours = std::string(kUnitLibrary) + "/materials/";
+  if (const auto json = textures_->ReadFile(ours + "materials.json")) {
+    if (!ReadJson(*json, &v, &why)) fprintf(stderr, "render: the units' materials cannot be read: %s\n", why.c_str());
+    for (const auto& [name, m] : v.members)
+      if (textures_->Exists(ours + name + "_albedo.dds")) unitMaterials_.push_back({name, m["what"].StringOr(""), ours + name + "_", static_cast<float>(m["size"].NumberOr(1))});
+  }
+  return unitMaterials_;
 }
 
 bool ModelCache::ReloadLights(const std::string& blueprintId, const std::string* text, std::string* why) {

@@ -30,7 +30,7 @@ constexpr const char* kTitle = "Takumi";
 constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: which --work folder it has open)
 
 struct Options {
-  std::string fa, init, work, terrain;
+  std::string fa, init, work, terrain, library;
   std::vector<std::string> maps, remasters, previews;
   std::string map;
   int width = 1600, height = 900;
@@ -90,6 +90,7 @@ int Usage() {
                "       moho64map --version\n"
                "  --preview           <id>=<folder>: a unit's model on trial, taken before the remasters' own\n"
                "  --terrain-overlay   a folder with a remap.json and ground materials, taken before the remasters' own\n"
+               "  --unit-library      a folder with materials for units (materials) and their part maps (units)\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
                "  --behind   the window opens without taking the keyboard\n");
@@ -112,6 +113,7 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--remasters") o->remasters.push_back(v);
     else if (a == "--preview") o->previews.push_back(v);
     else if (a == "--terrain-overlay") o->terrain = v;
+    else if (a == "--unit-library") o->library = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
       if (std::sscanf(v.c_str(), "%dx%d", &o->width, &o->height) != 2 || o->width < 320 || o->height < 200) return false;
@@ -134,6 +136,7 @@ bool MountFiles(const Options& o, moho::Vfs* vfs) {
     vfs->Mount(o.fa + "/maps", "/maps");
   }
   if (!o.terrain.empty() && !vfs->Mount(o.terrain, render::kRemasteredTerrain)) std::fprintf(stderr, "moho64map: --terrain-overlay %s: no such folder\n", o.terrain.c_str());
+  if (!o.library.empty() && !vfs->Mount(o.library, render::kUnitLibrary)) std::fprintf(stderr, "moho64map: --unit-library %s: no such folder\n", o.library.c_str());
   for (const std::string& p : o.previews) {  // (before the remasters: the one found)
     const size_t eq = p.find('=');
     std::string id = p.substr(0, eq);

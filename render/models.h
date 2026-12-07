@@ -386,6 +386,8 @@ class ModelCache {
   std::vector<const ModelLod*> SetPropLooks(const PropLooks& looks);
   // [unitlook] (the map tool) What is tried on a unit's model, ours where there is one (nothing in it: as it is).
   void SetUnitLook(const std::string& blueprintId, const UnitLook& look);
+  std::vector<UnitPart> UnitParts(const std::string& blueprintId);  // (by its part map; none: it has none)
+  const std::vector<UnitMaterial>& UnitMaterials();                 // the library's
   // [unitlights] (the map tool) A unit's lights read again from its file, or (`text`) taken from that list instead. False: the list cannot
   // be read (`*why`), and the lights are as they were. LightBones: the bone each of a model's lights names in its list.
   bool ReloadLights(const std::string& blueprintId, const std::string* text, std::string* why);
@@ -469,6 +471,18 @@ class ModelCache {
   };
   std::unordered_map<std::string, BuiltFrom> builtFrom_;
   PropLooks propLooks_;  // [proplooks]
+  struct PartMap {  // [unitmaterials]
+    std::vector<UnitPart> parts;
+    gfx::Texture map, wear;
+  };
+  const PartMap& PartMapOf(const std::string& blueprintId);
+  std::unordered_map<std::string, PartMap> partMaps_;
+  std::vector<UnitMaterial> unitMaterials_;
+  bool unitMaterialsRead_ = false;
+  struct MaterialSet {
+    gfx::Texture albedo, normal, arh;
+  };
+  std::map<std::string, MaterialSet> materialSets_;  // by the materials' names together
   struct LightsFrom {  // [unitlights]
     std::string file, mesh;
     std::vector<std::string> bones;
