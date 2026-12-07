@@ -106,7 +106,21 @@ class MapCommands {
   uint32_t PropAt(float px, float py, float width, float height) const;
   bool PropBox(uint32_t number, render::Vec3 corners[8]) const;
   bool LandAt(float px, float py, float width, float height, render::Vec3* at) const;
-  // [deathtest] What plays (On: whether anything does), and what is tried on the unit it plays (by part).
+  // [effectspage] What weapon_list and effect_list list: a unit's weapons (but the ones it dies with), and the effects that can be played alone.
+  struct WeaponKind {
+    std::string label, name, shoots, at;  // shoots: its shot's id, or beam; at: land, water, air, underwater, shots (what it can hit, commas between)
+    float reach = 0, nearest = 0, turn = 0;  // turn: degrees to the unit's right where its middle points (a ship's rear turret 180)
+    bool order = false;                   // fired by an order (overcharge, a nuke)
+    bool nuke = false, lobs = false;      // lobs: up a high arc (too near, its barrel cannot rise that far)
+    bool plays = true;                    // (one that shoots down shots has nothing to fire at; helpers of the scripts fire nothing)
+  };
+  std::vector<WeaponKind> WeaponsOf(const std::string& unit);
+  struct EffectKind {
+    std::string name, kind;  // kind: group (the game's name for effects that go together), emitter, shot, entity (a nuke's and its like)
+    bool ours = false;
+  };
+  const std::vector<EffectKind>& EffectsThere();
+  // [deathtest] What plays (On: whether anything does), and what is tried on it (by part; of Player::Key: a death's the unit's id).
   const Player& Play() const { return player_; }
   EffectTries TriesOf(const std::string& unit) const {
     const auto at = effectTries_.find(unit);
@@ -193,6 +207,11 @@ class MapCommands {
   void TryLightsAgain();
   // [deathtest] death_play and the play_ commands (*over false: it is done once the play is wound to its moment).
   bool DoPlay(const std::string& name, const render::JsonValue& v, bool* over);
+  bool StartWeapon(const render::JsonValue& v, std::string* why);  // [effectspage]
+  bool StartEffect(const render::JsonValue& v, std::string* why);
+  std::string PlayFile() const;
+  std::vector<EffectKind> effectKinds_;
+  std::string playedLast_;
   void StopPlay();
   std::string PlayJson(bool parts) const;
   bool ChangeEffects(const std::string& unit, const EffectTries& tries, bool again, std::string* why);

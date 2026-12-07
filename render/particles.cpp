@@ -1248,7 +1248,7 @@ void Particles::Hide(uint32_t emitter, bool hidden) {
 // [deathtest] A blueprint as tried: its times stretched (its way and size the same), another colour (the shader's), its ramp stronger or weaker.
 // The emitter's size is Emitter::trySize.
 const EmitterBlueprint* Particles::Tried(const EmitterBlueprint* bp, const Try& t) {
-  if (t.time == 1 && t.strength == 1 && !t.colored) return bp;
+  if (t.time == 1 && t.strength == 1 && t.count == 1 && t.speed == 1 && !t.colored) return bp;
   std::unique_ptr<EmitterBlueprint>& made = tried_[bp];
   if (made) return made.get();
   made = std::make_unique<EmitterBlueprint>(*bp);
@@ -1271,6 +1271,8 @@ const EmitterBlueprint* Particles::Tried(const EmitterBlueprint* bp, const Try& 
     for (EmitterCurve* c : {&b.emitRate, &b.velocity, &b.rotationRate, &b.frameRate, &b.resistanceCurve}) times(c, slow);
     for (EmitterCurve* c : {&b.xAccel, &b.yAccel, &b.zAccel}) times(c, slow * slow);
   }
+  if (t.count != 1) times(&b.emitRate, t.count);
+  if (t.speed != 1) times(&b.velocity, t.speed);
   b.lightStrength *= t.strength;
   b.refractionScale *= t.strength;
   b.sixWayEmission *= t.strength;

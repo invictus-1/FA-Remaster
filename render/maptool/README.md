@@ -74,6 +74,8 @@ Changing them, on any unit: `lights_add` puts one where a pixel of the last pict
 `lights_mirror`, `lights_remove`, `lights_copy` from another unit; undo takes each back. `lights_get` warns of a lamp inside the hull, in the air, shining on its own unit or never reaching the ground.
 `unit_pose` turns the turrets and barrels, and the lights go along. `lights_save` writes the list as a trial.
 
+`weapon_list` and `weapon_play` let the unit shown fire one of its weapons by its own script, at the ground or at a unit standing there (an aircraft, a submarine for what hits only those); `effect_list` and
+`effect_play` play one effect, shot or explosion alone. The play_ commands below steer and change all of them alike; beams and trails are parts too.
 `death_play` lets the unit shown die where it stands, by its own script, without a game: alive for a second, then the explosion, the pieces and the wreck (an aircraft comes down at the spot, a ship sinks,
 a commander goes up with its own great blast). `play_set` holds it, slows it, and winds it to any moment, back too; `view_shot` shows that moment. `play_get` lists the parts with their names,
 `play_part` switches one off, shows it alone, or changes its size, time, strength or colour; undo takes it back. `play_save` writes what was tried to `<work>/effects/<id>_death.json`. The files of the effects and the map stay as they are.

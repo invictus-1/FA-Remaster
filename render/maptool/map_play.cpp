@@ -31,8 +31,14 @@ const std::vector<std::pair<std::string, std::string>>& Player::Pieces() {
                                                                        {"shock_wave", "the wave through grass and trees (on)"},
                                                                        {"dust", "the dust the blast kicks up (on)"},
                                                                        {"scorch", "the burnt mark on the ground (on, size)"},
-                                                                       {"hot_metal", "the glow of fresh torn metal (on)"}};
+                                                                       {"hot_metal", "the glow of fresh torn metal (on)"},
+                                                                       {"shot", "the shells, missiles and bombs themselves (on, size)"}};
   return all;
+}
+
+bool Player::Has(const std::string& piece) const {
+  if (wanted_.kind == Wanted::Death) return piece != "shot";
+  return piece != "debris" && piece != "hot_metal";
 }
 
 bool Player::Start(const Wanted& wanted, const EffectTries& tries, std::string* why) {
@@ -48,9 +54,9 @@ bool Player::Start(const Wanted& wanted, const EffectTries& tries, std::string* 
   }
   picture_->SetPlay([this](render::World& world, double seconds) {
     if (!stand_) return;
-    world.particles.played = &played_;  // (only the play's own: the map has emitters too)
+    world.particles.played = world.ribbons.played = &played_;  // (only the play's own: the map has emitters too)
     stand_->Update(world, seconds, wanted_.right, [this](float x, float z) { return picture_->GroundHeight(x, z); });
-    world.particles.played = nullptr;
+    world.particles.played = world.ribbons.played = nullptr;
   });
   return true;
 }
@@ -65,8 +71,27 @@ bool Player::Again(std::string* why) {
   Show();
   const render::MapData& map = w.map;
   render::FxStandSetup s;
-  s.death = wanted_.unit;
-  s.at = {wanted_.at.x, 0, wanted_.at.z};
+  s.at = {wanted_.at.x, wanted_.kind == Wanted::Effect ? wanted_.at.y : 0, wanted_.at.z};
+  if (wanted_.kind == Wanted::Death) {
+    s.death = wanted_.unit;
+  } else if (wanted_.kind == Wanted::Weapon) {
+    s.fire = wanted_.unit;
+    s.fireWeapons = wanted_.weapons;
+    for (const std::string& w : wanted_.weapons) s.fireWeapons.push_back("+" + w);  // (switched on: fx_weapons.cpp)
+    if (wanted_.weapons.empty()) s.fireWeapons = {"-"};  // (only the ones by an order: none would be all)
+    s.manual = wanted_.orders;
+    s.target = wanted_.target;
+    s.fireAt = kDiesAt;
+    s.holdAt = wanted_.holds;
+    s.fireForward = {-wanted_.right.z, 0, wanted_.right.x};
+  } else {
+    (wanted_.shot ? s.shot : wanted_.entity ? s.entity : s.fx) = wanted_.effect;
+    s.from = s.at;
+    s.hit = wanted_.hit;
+    s.faction = wanted_.faction;
+  }
+  s.to = {wanted_.at.x + wanted_.to.x, wanted_.to.y, wanted_.at.z + wanted_.to.z};
+  s.toGiven = true;
   s.killAt = kDiesAt;
   s.overkill = wanted_.overkill;
   s.compare = wanted_.beside;
@@ -104,11 +129,13 @@ void Player::Show() {
   w.volumes.tryHidden = !of("fireball").on;
   w.volumes.trySize = of("fireball").size;
   w.decals.scarSize = w.plantLife.burnSize = of("scorch").on ? of("scorch").size : 0;
+  w.tryShot = of("shot").on ? of("shot").size : 0;
   w.litSmoke = w.smokeShadows = w.heatShimmer = w.movementDust = w.waterRipples = true;
   std::unordered_map<std::string, render::Particles::Try> emitters;
   for (const auto& [name, t] : tries_)
-    if (!t.Plain() && std::none_of(Pieces().begin(), Pieces().end(), [&](const auto& p) { return p.first == name; })) emitters[(name.starts_with("by_unit/") ? kOurs : "") + (name.starts_with("/") ? std::string() : kEmitters) + name + (name.ends_with(".bp") ? "" : "_emit.bp")] = t;
+    if (!t.Plain() && std::none_of(Pieces().begin(), Pieces().end(), [&](const auto& p) { return p.first == name; })) emitters[(name.starts_with("by_unit/") ? kOurs : "") + (name.starts_with("/") ? std::string() : kEmitters) + name + (name.ends_with(".bp") || name.ends_with(".dds") ? "" : "_emit.bp")] = t;
   w.particles.SetTries(emitters);
+  w.ribbons.SetTries(emitters);
 }
 
 void Player::Stop() {
@@ -118,6 +145,8 @@ void Player::Stop() {
   if (render::World* w = picture_->world()) {
     w->ForgetPlay();
     w->particles.SetTries({});
+    w->ribbons.SetTries({});
+    w->tryShot = 1;
     w->volumes.tryHidden = false, w->volumes.trySize = 1, w->decals.scarSize = w->plantLife.burnSize = 1;
     w->blastWaves = looks_.waves, w->blastDust = looks_.dust, w->blastDebris = looks_.debris, w->litSmoke = looks_.smoke, w->smokeShadows = looks_.shadows;
     w->heatShimmer = looks_.shimmer, w->hotMetal = looks_.hot, w->movementDust = looks_.moving, w->volumeExplosions = looks_.volumes, w->waterRipples = looks_.ripples;
@@ -172,7 +201,7 @@ std::vector<Player::Part> Player::Parts() const {
   std::vector<Part> out;
   auto add = [&](const render::Particles::Played& p) {
     static const char* const kinds[] = {"smoke", "dark", "glow", "glow", "smoke", "shimmer"};
-    out.push_back({PartName(p.path), kinds[std::clamp(p.blend, 0, 5)], p.count, std::max(0.0, p.first - kBase), p.ours, p.covered});
+    out.push_back({PartName(p.path), p.band == 1 ? "beam" : p.band == 2 ? "trail" : kinds[std::clamp(p.blend, 0, 5)], p.count, std::max(0.0, p.first - kBase), p.ours, p.covered});
   };
   for (const auto& p : played_) add(p);
   for (const auto& p : before_)
