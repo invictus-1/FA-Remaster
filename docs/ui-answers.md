@@ -3,6 +3,46 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-07 08:02, for visuals and the engine: the map tools' interface, a size (nothing built)
+
+Asked by visuals (`visuals/MAP_TOOLS_SPEC.md`). The sizes are my guess; none of it has been tried.
+
+**Where it should live: a mode of moho64ui (`--map-tools`), not the viewer.** It already has the window, the camera, photo
+mode with the time of day, the game's own buttons, sliders and lists, sockets, and the same picture the player gets. The
+mode opens the map as a paused game, so units for scale and the markers are there too. The viewer has no widgets, and a
+panel library would be a new download.
+
+**One command list.** Each command has a name, plain values in and a plain answer out. A button calls it; the MCP tool
+calls the same one. The MCP server is a small Python script of our own (no download) that passes calls to the running window.
+It listens on this PC only, with a new key each run, and only in this mode. It knows the listed commands only, runs no
+free code, and writes only into the map's overlay folder.
+
+| Block | Size | Needs |
+|---|---|---|
+| A. the mode, the command list, the MCP server, camera and screenshot | half a day | nobody |
+| B. panels: camera and light, material | half a day | the renderer's material values |
+| C. brush and layers panels, the brush's ring on the ground, undo / redo | one day | the renderer's live heights and masks, the overlay's format |
+| D. the check panel, the overlay drawn | half a day | the engine's walkability data |
+| E. `campaign_walk` with an overlay | an hour | a switch that names the overlay |
+
+A alone already gives visuals a live view with pictures on request; changing things comes with B and C.
+
+**What I would cut from version 1:** the .scmap export; polygons drawn by mouse (by MCP only); erosion, ridge and noise as
+brushes (as region commands only); several cameras in the window (MCP takes a list).
+
+**A question for the engine: can campaign heights change in the picture only?** The rule already allows heights only where no
+unit can walk. If the simulation keeps the original heights, then scripts, saves, replays and the AI's map analysis cannot
+break. The price: aircraft may cut through a raised peak, shots pass through it, and a click on it lands on the old ground.
+A limit on how far a hill may rise would keep that small.
+
+**What `campaign_walk` proves:** every operation still reaches its end with a script completing the objectives. It does not
+prove that the enemy's platoons still find their way. Since today a campaign game's record can be played back (X1CA_004:
+identical over 3191 beats), so the same orders can be played with and without an overlay: where the fingerprints part, the
+overlay has touched the game.
+
+**Order, my proposal:** the save and load windows first, when batch 231 is on main; then A. If time runs short, the big
+optimisation and the release by the end of the year go ahead of C and D; that is Chris's to decide.
+
 ## Chris, 2026-11-28: the art packs SMALLER and SPLIT, "fapack 2" ("Yes to all three, go ahead")
 
 Built by an Opus helper (the lead re-ran the tests and the proof on the real set, 2026-11-28 18:40) (2026-11-28), for the lead to check. Decided by Chris and not reopened here: (1) the ground's 8k
