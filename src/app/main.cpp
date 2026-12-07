@@ -664,6 +664,10 @@ int NewMapSelfTest(const std::string& folder) {
     for (NewMap::Point p : {at(30.5f, 118.5f), at(30.5f, 138.5f), at(50.5f, 118.5f), at(50.5f, 138.5f), at(60.5f, 40.5f), at(60.5f, 216.5f)}) n.mass.push_back(p);
     n.hydrocarbon.push_back(at(24.5f, 160.5f));
   }
+  for (const AiMarkerType& t : AiMarkerTypes()) n.aiMarkers.push_back({t.type, {70.5f, 60.5f}});
+  const int nodes = static_cast<int>(n.aiMarkers.size());
+  for (int i = 0; i < 4; ++i) n.aiMarkers.push_back({"Land Path Node", {40.5f + 50 * i, 100.5f}});
+  n.links = {{nodes, nodes + 1}, {nodes + 2, nodes + 1}, {nodes + 3, nodes + 2}, {nodes, nodes + 3}};
   std::string why;
   check(WriteMap(folder, n, m, &why) && WriteMap(folder, n, m, &why), "written, and written again");
   if (bad) printf("new map: %s\n", why.c_str());
@@ -671,11 +675,11 @@ int NewMapSelfTest(const std::string& folder) {
   const std::optional<std::string> data = hostfs::ReadFile(base + ".scmap"), save = hostfs::ReadFile(base + "_save.lua");
   TerrainMap map;
   check(data && map.Load(*data, &why) && map.width() == 256 && map.props.size() == 1, "the simulation's reader");
-  check(save && MapPlaces(*save).size() == n.starts.size() + n.mass.size() + n.hydrocarbon.size(), "the markers");
+  check(save && MapPlaces(*save).size() == n.starts.size() + n.mass.size() + n.hydrocarbon.size() + n.aiMarkers.size(), "the markers");
   NewMap back;
   ScmapFile backFile;
   check(ReadMap(folder, "test_valley", &back, &backFile, &why) && back.title == n.title && back.description == n.description && back.starts.size() == 2 &&
-            back.mass.size() == 12 && back.mass[3].x == n.mass[3].x && backFile.heights == m.heights && backFile.props.size() == 1,
+            back.mass.size() == 12 && back.mass[3].x == n.mass[3].x && back.links.size() == 4 && back.aiMarkers.size() == n.aiMarkers.size() && backFile.heights == m.heights && backFile.props.size() == 1,
         "opened again");
   check(WriteMap(folder, back, backFile, &why) && hostfs::ReadFile(base + "_save.lua") == save && hostfs::ReadFile(base + ".scmap") == data, "and written the same");
   hostfs::WriteFile(base + "_save.lua", *save + "-- mine\n");
@@ -691,6 +695,15 @@ int NewMapSelfTest(const std::string& folder) {
   NewMap w = n;
   w.mass[0].x = 300;
   refused(w, "mass outside the map");
+  w = n;
+  w.links.push_back({0, nodes});
+  refused(w, "a link from an expansion");
+  w = n;
+  w.links.push_back({nodes + 1, nodes});
+  refused(w, "a link twice");
+  w = n;
+  w.aiMarkers[0].type = "Mine' ), x = os.exit()";
+  refused(w, "an AI marker of no known kind");
   w = n;
   w.starts.clear();
   refused(w, "no start");

@@ -5,7 +5,10 @@
 //   n.name = "green_valley"; n.title = "Green Valley"; n.starts = {{50, 50}, {206, 206}}; n.mass = ...
 //   if (!WriteMap("<our maps folder>", n, m, &why)) ...
 #pragma once
+#include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "sim/scmap_file.h"
@@ -20,7 +23,25 @@ struct NewMap {
   std::string title, description;
   std::vector<Point> starts;  // 1 to 16: ARMY_1, ARMY_2, ...
   std::vector<Point> mass, hydrocarbon;
+
+  // What the AIs read beside those (M28 and our own find their ways without them; the game's and others' use them).
+  struct AiMarker {
+    std::string type;  // one of AiMarkerTypes
+    Point at;
+  };
+  std::vector<AiMarker> aiMarkers;
+  std::vector<std::pair<int, int>> links;  // two path nodes of one type each, by their places in aiMarkers
 };
+
+struct AiMarkerType {
+  const char* type;   // as the map files name it: "Expansion Area", "Land Path Node", ...
+  const char* name;   // its markers are <name>1, <name>2, ...
+  const char* color;  // aarrggbb, the map editor's
+  const char* prop;
+  const char* graph;  // path nodes: of which net; otherwise null
+  bool hint;
+};
+const std::vector<AiMarkerType>& AiMarkerTypes();
 
 // Level ground of `height` world units, a game that shows and plays it: a square of 256, 512, 1024 or 2048 cells (others:
 // the next smaller), grass on it; water at `water` (below 0: none). Its pictures (preview, normals, masks, water) are
