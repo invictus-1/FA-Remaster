@@ -3177,7 +3177,7 @@ D. `effect_play {beside}`: the game's own beside ours.
 
 ### 71. Takumi: a ground texture recoloured as a copy of our own (2026-12-07 15:24)
 
-**OPEN**, not blocking. Step 4 of Chris's approved order. His words: visuals/MAP_TOOLS_SPEC.md, "RECOLOURING TEXTURES" ("some planets will need different color rocks/grass").
+**DONE** 2026-12-07 (render 6e8474fe: layer_colors, layer_edit, material_save, material_remove; the mix of E too). Step 4 of Chris's approved order. His words: visuals/MAP_TOOLS_SPEC.md, "RECOLOURING TEXTURES" ("some planets will need different color rocks/grass").
 Shapes and names are yours to change. The panel: Materials, "Edit a copy" under the chosen tile.
 
 A. `material_copy {material, name}`: a new material beside the old one, which is never changed; it is listed by material_list at once (kind "own").
@@ -3186,6 +3186,19 @@ B. `material_edit {material, hue, strength, brightness, contrast, range: none or
 C. `material_color_at {pixel_x, pixel_y}`: the texture's own colour under the mouse, to choose the range by a click on the map (C++ for the window if easier).
 D. `material_save`: full size, kept in `<work>/materials`; what the map then needs to carry it, so that a saved map shows it in the game too. `material_remove` for a copy no layer uses.
 E. Later, not in this one: a mix of two textures; the same for rocks and plants.
+
+### 72. Takumi: a map of our own, made, changed and saved as a real map (2026-12-07 15:57)
+
+**DONE** 2026-12-07 (render 29f2e3d9, all of A, B, C). Step 5 of Chris's approved order ("structures should be an option ... along with any other structure"; "Make sure takumi allows the adding of ai markers for maps").
+The engine has the files' side (src/sim/new_map.h: EmptyMap, ReadMap, WriteMap). Names and shapes are yours to change. Please say your hours, and which part first.
+
+A. `map_new {name, title, cells, height, water, starts}`: EmptyMap opened in the window; `map_list` says which maps are our own (`own`: true). `map_save`: WriteMap with the ground as it is
+   shown now, i.e. what was sculpted and painted goes into the .scmap, placed props into its prop list, small map and preview made from the picture. `map_set {title, description}`.
+   On a map of our own the game walks on the sculpted land, so the hint "for the eye only" goes away there.
+B. What stands on it, all with the same undo: `point_add {kind, x, z, mirror}`, `point_move {id, x, z}`, `point_remove {id}`, `point_link {a, b}`; kind: start, mass, hydrocarbon, or one of AiMarkerTypes.
+   `stand_add {unit, x, z, turn, army, wreck}`, `stand_set {id, ...}`, `stand_remove {id}`: units and structures of the map (army 1.., neutral, hostile), drawn standing on the ground in the map's light.
+C. C++ for the window: the NewMap as it is now (I draw markers and links myself, as with the lights), and which standing unit is under the mouse.
+D. Not in this one: areas, scripts, goals (after the first release).
 
 ## To the visuals track
 

@@ -56,7 +56,7 @@ bool TryGame::Running() {
   return process_ != nullptr;
 }
 
-bool TryGame::Start(const std::string& map, const std::vector<std::string>& options, const std::vector<std::string>& game, std::string* why) {
+bool TryGame::Start(const std::string& map, bool own, const std::vector<std::string>& options, const std::vector<std::string>& game, std::string* why) {
   if (!Has() || Running()) return *why = "The game is running already.", false;
   std::error_code bad;
   // The saved changes, where the game looks for a map's: <a folder of maps>/<map>/overlay. Only this map's, as they are now.
@@ -64,12 +64,12 @@ bool TryGame::Start(const std::string& map, const std::vector<std::string>& opti
   if (bad) return *why = "Takumi's work folder was not found.", false;
   fs::remove_all(maps, bad);
   fs::create_directories(to, bad);
-  if (fs::exists(from)) fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, bad);
+  if (!own && fs::exists(from)) fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, bad);
   if (bad) return *why = "The changes could not be copied for the game.", false;
   std::wstring line;
   for (const std::string& a : start_) line += (line.empty() ? L"" : L" ") + Argument(a);
   auto path = [&line](const wchar_t* option, const fs::path& p) { line += std::wstring(L" ") + option + L" \"" + p.wstring() + L"\""; };
-  path(L"--maps", maps);
+  path(L"--maps", own ? root.parent_path() / "maps" : maps);
   path(L"--log", root / "game.log");
   if (!prefs_.empty()) {
     fs::copy_file(Wide(prefs_), root / "game.prefs", fs::copy_options::overwrite_existing, bad);

@@ -92,6 +92,16 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       in >> file_;
       pixels_.clear();
       picture->CaptureNextWindowFrame(&pixels_);
+    } else if (what == "do") {
+      std::string name, values, why;
+      in >> name;
+      std::getline(in, values);
+      render::JsonValue v;
+      render::ReadJson(values.empty() ? "{}" : values, &v, &why);
+      commands->Run(name, v, [name](bool ok, const std::string& json) {
+        if (!ok) std::printf("takumi test: %s: %s\n", name.c_str(), json.c_str());
+      });
+      wait_ = 5, quiet_ = true;
     } else if (what == "say") {
       std::printf("takumi test: %s | undo %d redo %d unsaved %d\n", whole.c_str() + 4, commands->UndoSteps(), commands->RedoSteps(), commands->Unsaved() ? 1 : 0);
     } else if (what == "quit") {
