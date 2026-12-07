@@ -1239,6 +1239,9 @@ static lu_mem singlestep (lua_State *L, global_State *g, lu_mem budget, int poin
         GCObject **p = &g->strt.hash[inc->sweepstr];
         lu_mem before = inc->nobjects;
         lu_mem n = 0;
+        /* (the buckets ahead: a head is fetched 8 before its turn, its slot 32 before) */
+        if (inc->sweepstr + 32 < g->strt.size) PREFETCH(&g->strt.hash[inc->sweepstr + 32]);
+        if (inc->sweepstr + 8 < g->strt.size && g->strt.hash[inc->sweepstr + 8]) PREFETCH(g->strt.hash[inc->sweepstr + 8]);
         while (sweeplist(L, p, (lu_mem)-1, &n) != NULL) {}
         g->strt.nuse -= cast(ls_nstr, before - inc->nobjects);
         done += 1 + n;
@@ -1307,9 +1310,9 @@ LUA_API int lua_gpg_setgcmode (lua_State *L, int mode) {
   ** 5 / 10 / 20 / 50 ms 716 / 42 / 2 / 0 vs 1357 / 55 / 0 / 0, longest beat 28.6 vs 19.9 ms, no step past `hard' in
   ** either. The price: peak working set 2290 vs 1954 MB (+340 MB). */
   inc->pause = envint("MOHO64_GC_PAUSE", 300);
-  inc->stepmul = envint("MOHO64_GC_STEPMUL", 1000);  /* (B1 at 9000: 200 left the heap at 699 MB, 1000 at 325 MB) */
+  inc->stepmul = envint("MOHO64_GC_STEPMUL", 500);  /* (1000 until 2026-12-07: needed while re-traversals ate the budget) */
   inc->minstep = envint("MOHO64_GC_MINSTEP", 2000);
-  inc->maxstep = envint("MOHO64_GC_MAXSTEP", 60000);  /* (B1: a marking unit ~0.13 us, a sweep unit ~0.08 us) */
+  inc->maxstep = envint("MOHO64_GC_MAXSTEP", 30000);  /* (B1: a marking unit ~0.13 us, a sweep unit ~0.08 us; was 60000) */
   inc->hard = envint("MOHO64_GC_HARD", 600);  /* (twice the pause, as 400 was to 200) */
   inc->ceiling = (lu_mem)envint("MOHO64_GC_CEILING", 64 << 20);
   inc->verify = envint("MOHO64_GC_VERIFY", 0);
