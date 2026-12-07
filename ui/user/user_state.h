@@ -192,6 +192,7 @@ class UserState {
     // The ground's height at a place of the map from the host's copy taken after each beat (asked
     // every frame: it does not wait for a beat); unset: none.
     std::function<float(float x, float z)> groundHeight;
+    std::function<float(float x, float z)> surfaceHeight;  // (the same, or the water's surface where that is higher: the cameras')
     // Whether a beat runs on its own thread now (the host's; unset: never). What asks the
     // simulation every frame for something that can be a beat old answers from before it then.
     std::function<bool()> beatRunning;

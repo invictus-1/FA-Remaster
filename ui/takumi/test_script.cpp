@@ -1,0 +1,107 @@
+// (test_script.h)
+#include "test_script.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+#include "../../render/maptool/map_commands.h"
+#include "../../render/world_picture.h"
+#include "imgui.h"
+
+namespace takumi {
+
+void TestScript::Read() {
+  const char* file = std::getenv("MOHO64MAP_SCRIPT");
+  if (!file || !*file) return;
+  messages_ = std::string(file) == "messages";
+  if (messages_) return;
+  std::ifstream in(file);
+  for (std::string line; std::getline(in, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (!line.empty() && line[0] != '#') lines_.push_back(line);
+  }
+  running_ = true;
+}
+
+void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* commands) {
+  ImGuiIO& io = ImGui::GetIO();
+  io.AddFocusEvent(true);
+  if (!file_.empty() && !pixels_.empty()) {
+    const int w = static_cast<int>(io.DisplaySize.x), h = static_cast<int>(io.DisplaySize.y);
+    std::FILE* f = pixels_.size() == static_cast<size_t>(w) * static_cast<size_t>(h) * 4 ? std::fopen(file_.c_str(), "wb") : nullptr;
+    if (f) {
+      std::vector<uint8_t> rgb;
+      rgb.reserve(pixels_.size() / 4 * 3);
+      for (size_t i = 0; i < pixels_.size(); i += 4) rgb.insert(rgb.end(), {pixels_[i], pixels_[i + 1], pixels_[i + 2]});
+      std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+      std::fwrite(rgb.data(), 1, rgb.size(), f);
+      std::fclose(f);
+      std::printf("takumi test: %s\n", file_.c_str());
+    } else {
+      std::printf("takumi test: no picture %s (%zu bytes for %d x %d)\n", file_.c_str(), pixels_.size(), w, h);
+    }
+    file_.clear();
+  }
+  if (moves_ > 0) {
+    x_ += (toX_ - x_) / static_cast<float>(moves_), y_ += (toY_ - y_) / static_cast<float>(moves_);
+    if (--moves_ == 0) wait_ = 2;
+  } else if (wait_ > 0) {
+    if (--wait_ == 0 && quiet_) {
+      if (commands->Busy()) wait_ = 5;
+      else quiet_ = false;
+    }
+  }
+  while (moves_ == 0 && wait_ == 0 && file_.empty() && !lines_.empty()) {
+    const std::string whole = lines_.front();
+    std::istringstream in(whole);
+    lines_.pop_front();
+    std::string what;
+    in >> what;
+    if (what == "wait") {
+      in >> wait_;
+    } else if (what == "ready") {
+      wait_ = 5, quiet_ = true;
+    } else if (what == "move") {
+      in >> x_ >> y_;
+      wait_ = 2;
+    } else if (what == "down" || what == "up") {
+      io.AddMousePosEvent(x_, y_);
+      io.AddMouseButtonEvent(0, what == "down");
+      wait_ = 2;
+    } else if (what == "click") {
+      in >> x_ >> y_;
+      lines_.insert(lines_.begin(), {"wait 3", "down", "up", "wait 2"});
+    } else if (what == "drag") {
+      in >> toX_ >> toY_ >> moves_;
+    } else if (what == "shift") {
+      int on = 0;
+      in >> on;
+      io.AddKeyEvent(ImGuiMod_Shift, on != 0);
+    } else if (what == "type") {
+      io.AddInputCharactersUTF8(whole.size() > 5 ? whole.c_str() + 5 : "");
+      wait_ = 3;
+    } else if (what == "key") {
+      char k = 'z';
+      in >> k;
+      const ImGuiKey key = static_cast<ImGuiKey>(ImGuiKey_A + (k - 'a'));
+      for (const bool on : {true, false}) io.AddKeyEvent(ImGuiMod_Ctrl, on), io.AddKeyEvent(key, on);
+      wait_ = 6;
+    } else if (what == "shot") {
+      in >> file_;
+      pixels_.clear();
+      picture->CaptureNextWindowFrame(&pixels_);
+    } else if (what == "say") {
+      std::printf("takumi test: %s | undo %d redo %d unsaved %d\n", whole.c_str() + 4, commands->UndoSteps(), commands->RedoSteps(), commands->Unsaved() ? 1 : 0);
+    } else if (what == "quit") {
+      commands->Run("quit", render::JsonValue(), [](bool, const std::string&) {});
+      wait_ = 1000;
+    } else {
+      std::printf("takumi test: unknown step %s\n", whole.c_str());
+    }
+  }
+  io.AddMousePosEvent(x_, y_);
+}
+
+}  // namespace takumi

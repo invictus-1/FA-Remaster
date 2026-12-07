@@ -1440,6 +1440,7 @@ int main(int argc, char** argv) {
     gameCfg.waitForBeat = [&session]() { session.WaitForWorker(); };
     gameCfg.readyViews = session.readyViews();
     gameCfg.groundHeight = [&session](float x, float z) { return session.TerrainHeight(x, z); };
+    gameCfg.surfaceHeight = [&session](float x, float z) { return session.SurfaceHeight(x, z); };
     gameCfg.beatRunning = [&session]() { return session.BeatRunning(); };
     gameCfg.syncsOwed = [&session]() { return session.SyncsOwed(); };
     gameCfg.gameTime = [&session]() { return session.PictureTick() * 0.1; };

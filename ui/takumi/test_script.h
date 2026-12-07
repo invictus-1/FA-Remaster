@@ -1,0 +1,37 @@
+// For tests: the panels driven by a file instead of the mouse (the environment's MOHO64MAP_SCRIPT), one line a step:
+//   wait <frames>   ready (until no command is at work)   move <x> <y>   down   up   click <x> <y>   drag <x> <y> <frames>
+//   shift <0 or 1>   type <text>   key <a letter, with Ctrl>   shot <file.ppm: the window with its panels>   say <text>   quit
+// "messages" instead of a file: the mouse comes as window messages sent by a test, the real one being somewhere else.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <vector>
+
+namespace render {
+class WorldPicture;
+}
+namespace maptool {
+class MapCommands;
+}
+
+namespace takumi {
+
+class TestScript {
+ public:
+  void Read();
+  bool Running() const { return running_; }
+  bool Messages() const { return messages_; }
+  void Step(render::WorldPicture* picture, maptool::MapCommands* commands);  // once a frame, before ImGui::NewFrame
+
+ private:
+  std::deque<std::string> lines_;
+  bool running_ = false, messages_ = false;
+  int wait_ = 0, moves_ = 0;
+  float x_ = -1, y_ = -1, toX_ = 0, toY_ = 0;
+  bool quiet_ = false;
+  std::vector<uint8_t> pixels_;
+  std::string file_;
+};
+
+}  // namespace takumi

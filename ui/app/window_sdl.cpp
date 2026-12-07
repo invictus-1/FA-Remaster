@@ -430,7 +430,6 @@ void Window::HoldPointer(bool hold) {
     float x = 0, y = 0;
     SDL_GetMouseState(&x, &y);
     holdX_ = static_cast<int>(x), holdY_ = static_cast<int>(y);
-    heldX_ = x, heldY_ = y;
     holding_ = true;
     SDL_SetWindowRelativeMouseMode(w, true);  // (the pointer stays and is hidden; moves come as steps)
   } else {
@@ -441,12 +440,8 @@ void Window::HoldPointer(bool hold) {
   ShowPointer(*this);
 }
 
-// (Win32's: a move while held, given as a place in the window. SDL hands the steps themselves,
-// added up in Pump.)
-bool Window::HeldMove(int, int, float* x, float* y) {
-  *x = heldX_, *y = heldY_;
-  return false;
-}
+// (Win32's: a move's step while held. SDL hands the steps themselves: Pump.)
+bool Window::HeldMove(int, int, float*, float*) { return false; }
 
 // [head2] SDL's windows by their id: each event goes to the Window it names (the second head's window has its own
 // callbacks, head 1); an event that names none, or a window not ours, to the window pumping. UNTESTED (no Linux / Mac
@@ -491,8 +486,8 @@ bool Window::Pump() {
       case SDL_EVENT_MOUSE_MOTION: {
         UiEvent e = MouseEvent(ev.motion.x, ev.motion.y);
         if (w.holding_) {
-          w.heldX_ += ev.motion.xrel, w.heldY_ += ev.motion.yrel;
-          e.x = w.heldX_, e.y = w.heldY_;
+          w.AtHeldPlace(&e);
+          e.stepX = ev.motion.xrel, e.stepY = ev.motion.yrel;
         }
         if (w.callbacks.mouseMove) w.callbacks.mouseMove(e);
         break;
@@ -501,7 +496,7 @@ bool Window::Pump() {
       case SDL_EVENT_MOUSE_BUTTON_UP: {
         const bool pressed = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
         UiEvent e = MouseEvent(ev.button.x, ev.button.y);
-        if (w.holding_) e.x = w.heldX_, e.y = w.heldY_;
+        if (w.holding_) w.AtHeldPlace(&e);
         e.left = ev.button.button == SDL_BUTTON_LEFT;  // for a button event: the button it is about
         e.middle = ev.button.button == SDL_BUTTON_MIDDLE;
         e.right = ev.button.button == SDL_BUTTON_RIGHT;
@@ -518,6 +513,7 @@ bool Window::Pump() {
       }
       case SDL_EVENT_MOUSE_WHEEL: {
         UiEvent e = MouseEvent(ev.wheel.mouse_x, ev.wheel.mouse_y);
+        if (w.holding_) w.AtHeldPlace(&e);
         const float y = ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y;
         e.wheelRotation = static_cast<int>(std::lround(y * 120.0f));  // away from the user is positive
         e.wheelDelta = 120;                                           // one notch, as Windows'

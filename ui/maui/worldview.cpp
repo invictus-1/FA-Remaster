@@ -1111,10 +1111,10 @@ class WorldView : public Control {
     TakeAspect(c);
     return ViewOf(c);
   }
-  // The camera as the picture is given it (EnsurePicture): the focus at the ground's height there.
+  // The camera as the picture is given it (EnsurePicture): the focus at the ground's height there, or the water's.
   WorldCamera PictureCameraFor(lua_State* L) {
     WorldCamera cam = CameraFor(L);
-    const auto& ground = UserState::From(L)->config().groundHeight;
+    const auto& ground = UserState::From(L)->config().surfaceHeight;
     if (ground) cam.target[1] = ground(cam.target[0], cam.target[2]);
     return cam;
   }
@@ -2152,9 +2152,10 @@ class WorldView : public Control {
     Logf(LogLevel::Debug, "moho64ui: the photo mode's focus by a click at %.0f %.0f: %.1f", x, y, d);
   }
   void DragMove(lua_State* L, const UiEvent& e) override {
+    spinX_ = e.x, spinY_ = e.y;  // (a turn with Space goes on from where this drag ends)
     if (photoTurn_) {  // (the photo mode's turn: the drag's pixels since the last frame)
       float* drag = UserState::From(L)->photoMode.drag;
-      drag[0] += e.x - lastX_, drag[1] += e.y - lastY_;
+      drag[0] += e.held ? e.stepX : e.x - lastX_, drag[1] += e.held ? e.stepY : e.y - lastY_;
       lastX_ = e.x, lastY_ = e.y;
       return;
     }
@@ -2191,7 +2192,8 @@ class WorldView : public Control {
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
     const float turn = g_invertMiddlePan ? -1.0f : 1.0f;  // (the player's option: SetInvertMidMouseButton)
-    PanCamera(L, GetCameraObject(L, cameraName), (e.x - lastX_) * turn, (e.y - lastY_) * turn, r.x1 - r.x0);
+    const float dx = e.held ? e.stepX : e.x - lastX_, dy = e.held ? e.stepY : e.y - lastY_;
+    PanCamera(L, GetCameraObject(L, cameraName), dx * turn, dy * turn, r.x1 - r.x0);
     lastX_ = e.x, lastY_ = e.y;
   }
   // The outline of the ground a building takes at a site, as lines on the ground: a rectangle of
@@ -2523,7 +2525,7 @@ class WorldView : public Control {
         if (spinning_) {
           Rect r;
           GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-          SpinCamera(L, c, e.x - spinX_, e.y - spinY_, r.x1 - r.x0);
+          SpinCamera(L, c, e.held ? e.stepX : e.x - spinX_, e.held ? e.stepY : e.y - spinY_, r.x1 - r.x0);
         }
         spinning_ = true;
         spinX_ = e.x, spinY_ = e.y;
@@ -2570,6 +2572,8 @@ class WorldView : public Control {
       UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
       return true;
     }
+    // (ours: a click or a box while Space holds the view turned: the pointer is free for it; the next turn holds it)
+    if (spinning_) UserState::From(L)->ui().holdPointer = false;
     float world[3];
     Unproject(L, e.x, e.y, world);
     if (e.right) {
@@ -2996,11 +3000,11 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
   }
   // A script's focus onto the ground along the view (ClampFocusPos 0x7a9470: the line through the
   // focus in the view's direction, met with the ground; forward only during a timed command).
-  // INFERRED: the terrain's height only (the original takes the water's surface where it is
-  // higher). Not while cam_Free is on (FAF 3840's ClampFocusPos skips it while the flag 0x10a645f is 1, so the free
-  // camera no longer snaps behind the terrain: engine-ref/specs/faf3840.md 7).
-  if (c->focusFromScript && !CameraKeys().camFree && UserState::From(L)->config().groundHeight) {
-    const auto& ground = UserState::From(L)->config().groundHeight;
+  // The ground is the water's surface where that is higher, as the original's. Not while cam_Free is on (FAF 3840's
+  // ClampFocusPos skips it while the flag 0x10a645f is 1, so the free camera no longer snaps behind the terrain:
+  // engine-ref/specs/faf3840.md 7).
+  if (c->focusFromScript && !CameraKeys().camFree && UserState::From(L)->config().surfaceHeight) {
+    const auto& ground = UserState::From(L)->config().surfaceHeight;
     const float pitch = PitchOf(c), d[3] = {std::sin(c->heading) * std::cos(pitch), -std::sin(pitch), std::cos(c->heading) * std::cos(pitch)};
     auto above = [&](float t) { return c->focus[1] + d[1] * t - ground(c->focus[0] + d[0] * t, c->focus[2] + d[2] * t); };
     const bool forwardOnly = c->moveSeconds > 0;
@@ -3025,10 +3029,11 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
       for (int i = 0; i < 3; ++i) c->focus[i] += d[i] * best;
       c->focus[1] = ground(c->focus[0], c->focus[2]);
     }
-  } else if (UserState::From(L)->config().groundHeight) {
-    // (the player's focus: on the ground below it, so GetFocusPosition tells its height as the
-    // original's, which keeps its focus on the surface)
-    c->focus[1] = UserState::From(L)->config().groundHeight(c->focus[0], c->focus[2]);
+  } else if (UserState::From(L)->config().surfaceHeight) {
+    // (the player's focus: on the ground below it or the water's surface, so GetFocusPosition tells its
+    // height as the original's. Until 2026-12-07 the sea floor over water, while the place under the mouse is on the
+    // surface: zooming in over the sea drifted off and went for the floor, github issue 14)
+    c->focus[1] = UserState::From(L)->config().surfaceHeight(c->focus[0], c->focus[2]);
   }
   // (the zoom is brought into bounds only while the camera is not held in a turn: the original's)
   if (!c->turned) c->targetZoom = ClampZoom(c, c->targetZoom);
@@ -3336,7 +3341,7 @@ bool CameraListener(lua_State* L, float eye[3], float focus[3], float right[3], 
     *zoom = 2.0f * shown.distance * std::tan(shown.fovY * 0.5f) * std::max(1.0f, c->aspect);
     return true;
   }
-  const auto& ground = user->config().groundHeight;  // (the copy after each beat: no waiting)
+  const auto& ground = user->config().surfaceHeight;  // (the copy after each beat: no waiting)
   focus[0] = c->focus[0], focus[2] = c->focus[2];
   focus[1] = ground ? ground(focus[0], focus[2]) : c->focus[1];
   // (The eye by the picture's source's rule: back from the focus by heading and pitch.)

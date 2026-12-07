@@ -583,6 +583,7 @@ class GameSession {
   // The army the player's command source belongs to, 0-based; -1 in a replay (its viewer has none).
   int OwnArmy() const;
   float TerrainHeight(float x, float z) const;
+  float SurfaceHeight(float x, float z) const;  // (the water's surface where the map has water and it is higher)
   // Run the beats that are due after `seconds` more of real time (ten beats a second).
   void Advance(double seconds);
   // For measurements (--fast-forward): the beats run as fast as they go, up to 50 a frame, until
@@ -688,6 +689,8 @@ class GameSession {
   std::vector<uint16_t> heights_;  // the ground's heights as of the last beat (TerrainHeight)
   int heightsW_ = 0, heightsH_ = 0;
   float heightsScale_ = 0;
+  bool heightsWater_ = false;  // the map has water, at heightsWaterY_ (SurfaceHeight)
+  float heightsWaterY_ = 0;
   uint64_t heightsChanges_ = ~0ull;
   void CopyHeights();
   std::vector<int> allies_;  // the focus army's allies as of the last beat (the picture's)

@@ -824,6 +824,7 @@ void StartAfresh(render::WorldPicture& p, bool looks) {
   p.SetIconColors({});
   p.SetArmyColors({});
   p.SetDayAndWeather(-1, 0, false);
+  p.SetPlanetWeather(true);
   p.SetLens(render::Lens{});
   p.ClearPhotoMoment();
   p.SetHover(0xffffffffu, 0);
@@ -5001,6 +5002,9 @@ void GameSession::DressGamePicture(Picture& pic) {
        skyNow_.edge == "frame" ? "the original's frame of machinery"
        : skyNow_.edge == "mirror" ? "no machinery, the map laid out again mirrored beyond"
                                   : "no machinery, the map's own sculpted land beyond (where it has one)");
+  // (a planet's own weather, ash or an aurora where the map's overlay has any, comes with the weather that changes by
+  // itself: none with a kind that stays, nor in the map's own light. The renderer's and the ui's agreement of 2026-12-07)
+  pic.picture.SetPlanetWeather(skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather));
   if (skyNow_.startHour >= 0) {
     pic.picture.SetDayAndWeather(skyNow_.startHour, skyNow_.dayLengthSeconds, WeatherByItself(skyNow_.weather));
     Logf(LogLevel::Info, "moho64ui: session: the day starts at %.2f h, a day takes %.0f game seconds, weather \"%s\"",
@@ -6436,6 +6440,11 @@ float GameSession::TerrainHeight(float x, float z) const {
   return TerrainHeightOf(heights_.data(), heightsW_, heightsH_, heightsScale_, x, z);
 }
 
+float GameSession::SurfaceHeight(float x, float z) const {
+  const float ground = TerrainHeight(x, z);
+  return heightsWater_ && !heights_.empty() ? std::max(ground, heightsWaterY_) : ground;
+}
+
 // The ground's heights copied from the simulation's map when they changed (a building flattens
 // ground; the engine's change counter): only between beats, never while one runs.
 // The focus army's allies (the picture's life bars and colours), worked out after each beat.
@@ -6457,6 +6466,7 @@ void GameSession::CopyHeights() {
   }
   if (map->changes() == heightsChanges_ && !heights_.empty()) return;
   heightsW_ = map->width(), heightsH_ = map->height(), heightsScale_ = map->heightScale();
+  heightsWater_ = map->hasWater, heightsWaterY_ = map->waterElevation;
   const uint16_t* raw = map->heightData();
   heights_.assign(raw, raw + static_cast<size_t>(heightsW_ + 1) * static_cast<size_t>(heightsH_ + 1));
   heightsChanges_ = map->changes();

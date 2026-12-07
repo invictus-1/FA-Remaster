@@ -403,8 +403,13 @@ int l_Resize(lua_State* L) {
                                     static_cast<int>(luaL_checknumber(L, 2)));
   return 0;
 }
+// moho64ui_MouseMove(x, y [, head [, stepX, stepY]]): the mouse moved to a place; with a step, as a window that holds
+// the pointer there tells a move (UiEvent::held)
 int l_MouseMove(lua_State* L) {
-  MouseMove(L, UserState::From(L)->ui(), EventAt(L, 1, 3));
+  UiEvent e = EventAt(L, 1, 3);
+  if (lua_isnumber(L, 4) && lua_isnumber(L, 5))
+    e.held = true, e.stepX = static_cast<float>(lua_tonumber(L, 4)), e.stepY = static_cast<float>(lua_tonumber(L, 5));
+  MouseMove(L, UserState::From(L)->ui(), e);
   return 0;
 }
 

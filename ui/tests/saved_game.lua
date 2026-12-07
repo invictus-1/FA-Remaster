@@ -24,7 +24,7 @@ end
 local function Arg(name) return (GetCommandLineArg(name, 1) or {})[1] end
 local case = Arg("/savecase")
 local campaign = case == "campaign" or case == "mission"
-local last = 900
+local last = tonumber(Arg("/savelast") or 900)  -- (a later game: /savelast <tick>, saved 600 before it)
 local function Finish()
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()
@@ -179,7 +179,7 @@ ForkThread(function()
     camera:RestoreSettings(s)
     Tick(last - 600)
     Keep()
-    check("group 1 has units", Group("1") ~= "", true)
+    if last == 900 or campaign then check("group 1 has units", Group("1") ~= "", true) end
     gamemain.QuickSave(quick)
     check("the save is written", Written(File(quick, campaign and "CampaignSave")), true)
     check("played on after the save", Tick(last), true)
