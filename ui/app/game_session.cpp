@@ -2015,6 +2015,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   lastUids_ = uids;
   lastWasReplay_ = false;
   lastWasNetwork_ = net_ != nullptr;
+  noTable_ = false;
   return true;
 }
 
@@ -2091,6 +2092,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
   lastUids_ = uids;
   lastWasReplay_ = false;
   lastWasNetwork_ = false;
+  noTable_ = true;
   return true;
 }
 
@@ -2262,28 +2264,16 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   lastUids_ = uids;
   lastWasReplay_ = true;
   lastWasNetwork_ = false;
+  noTable_ = false;
   playFile_ = file;  // (its .gfp beside it is compared with: OpenProofCompare)
   Logf(LogLevel::Info, "moho64ui: playing the replay %s (%zu bytes, %zu armies)", file.c_str(), playData_.size(), h->armies.size());
   return true;
 }
 
-// The replay file of a game being played (LastGame), the original's format (the header as the
-// engine's ReadReplayHeader reads it, sim/replay.cpp, then the command stream): so the game's
-// Replay dialog lists it and the original game could open it too.
-void GameSession::StartReplayFile(const SessionDescription& session, const Sim& sim) {
-  if (replay_) std::fclose(replay_), replay_ = nullptr;
-  if (!session.createReplay && !session.replay) currentReplay.clear();  // (a campaign's operation: none, as the original)
-  if (session.replay || !session.createReplay || userDir.empty() || profile_.empty()) return;
-  std::error_code ec;
-  const std::filesystem::path folder = PathOf(userDir) / "replays" / PathOf(profile_);
-  std::filesystem::create_directories(folder, ec);
-  const std::filesystem::path file = folder / "LastGame.SCFAReplay";
-  replay_ = OpenForWriting(file);
-  if (!replay_) {
-    Logf(LogLevel::Warning, "moho64ui: cannot write the replay %s", TextOf(file).c_str());
-    return;
-  }
-  currentReplay = TextOf(file);
+namespace {
+// A replay file's header, the original's format (as the engine's ReadReplayHeader reads it, sim/replay.cpp); the command
+// stream follows it.
+std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim) {
   const ReplayHeader& h = session.header;
   std::string out;
   auto cstr = [&](const std::string& s) { out += s, out.push_back('\0'); };
@@ -2328,6 +2318,27 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
     out.push_back(static_cast<char>(0xff));
   }
   u32(h.seed);
+  return out;
+}
+}  // namespace
+
+// The replay file of a game being played (LastGame), the original's format: so the game's
+// Replay dialog lists it and the original game could open it too.
+void GameSession::StartReplayFile(const SessionDescription& session, const Sim& sim) {
+  if (replay_) std::fclose(replay_), replay_ = nullptr;
+  if (!session.createReplay && !session.replay) currentReplay.clear();  // (a campaign's operation: none, as the original)
+  if (session.replay || !session.createReplay || userDir.empty() || profile_.empty()) return;
+  std::error_code ec;
+  const std::filesystem::path folder = PathOf(userDir) / "replays" / PathOf(profile_);
+  std::filesystem::create_directories(folder, ec);
+  const std::filesystem::path file = folder / "LastGame.SCFAReplay";
+  replay_ = OpenForWriting(file);
+  if (!replay_) {
+    Logf(LogLevel::Warning, "moho64ui: cannot write the replay %s", TextOf(file).c_str());
+    return;
+  }
+  currentReplay = TextOf(file);
+  const std::string out = ReplayHeaderBytes(session, sim);
   std::fwrite(out.data(), 1, out.size(), replay_);
   std::fflush(replay_);
   Logf(LogLevel::Info, "moho64ui: this game's replay is %s", currentReplay.c_str());
@@ -2338,6 +2349,10 @@ void GameSession::Record(const std::string& bytes) {
   if (replay_) {
     std::fwrite(bytes.data(), 1, bytes.size(), replay_);
     std::fflush(replay_);
+  }
+  if (recordReplay_) {
+    std::fwrite(bytes.data(), 1, bytes.size(), recordReplay_);
+    std::fflush(recordReplay_);
   }
   if (!stream_) return;
   std::fwrite(bytes.data(), 1, bytes.size(), stream_);
@@ -2626,6 +2641,7 @@ void GameSession::End() {
   loadSim_.reset();
   loadSession_.reset();
   if (stream_) std::fclose(stream_), stream_ = nullptr;
+  if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   if (replay_) std::fclose(replay_), replay_ = nullptr;
   play_.reset();
@@ -3211,13 +3227,14 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   StartReplayFile(session, sim);
   if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)
   if (stream_) std::fclose(stream_), stream_ = nullptr;
+  if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
   recordBase_.clear();
   if (!replayOut.empty()) {  // the game's record: see the header
     const int index = RecordIndex();
     const std::string base = Numbered(replayOut, index);
-    const std::string table = TableFile();
+    const std::string table = noTable_ ? std::string() : TableFile();
     // (a restart: no lobby wrote this game's table; it is the game before's)
-    if (tableAgain_ && table != lastTable_ && !lastTable_.empty()) {
+    if (tableAgain_ && !noTable_ && table != lastTable_ && !lastTable_.empty()) {
       std::optional<std::string> text = hostfs::ReadFile(lastTable_);
       if (!text || !hostfs::WriteFile(table, *text))
         Logf(LogLevel::Warning, "moho64ui: cannot copy %s to %s", lastTable_.c_str(), table.c_str());
@@ -3230,10 +3247,17 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
     stream_ = std::fopen((base + ".stream").c_str(), "wb");
     if (!stream_) Logf(LogLevel::Warning, "moho64ui: cannot write %s.stream", base.c_str());
     else Logf(LogLevel::Info, "moho64ui: this game is recorded in %s.stream (seed %u)", base.c_str(), h.seed);
+    if (noTable_) {  // (a campaign's operation: no lobby's table says how it was launched; a replay file's header does)
+      recordReplay_ = std::fopen((base + ".SCFAReplay").c_str(), "wb");
+      const std::string head = ReplayHeaderBytes(session, sim);
+      if (!recordReplay_) Logf(LogLevel::Warning, "moho64ui: cannot write %s.SCFAReplay", base.c_str());
+      else std::fwrite(head.data(), 1, head.size(), recordReplay_), std::fflush(recordReplay_);
+    }
     if (std::FILE* f = std::fopen((base + ".seed").c_str(), "wb")) {
       std::fprintf(f, "seed %u\nmap %s\narmies %zu\nfocus army %d\n", h.seed, h.map.c_str(), h.armies.size(), session.focusArmy + 1);
       std::fprintf(f, "build %s\n", kBuildCommit);  // (the commit this program was built from: the engine's playback picks its build by it)
       if (!table.empty()) std::fprintf(f, "session %s\n", table.c_str());
+      if (noTable_) std::fprintf(f, "replay %s.SCFAReplay\n", base.c_str());
       for (const std::string& folder : replayMaps) std::fprintf(f, "maps %s\n", folder.c_str());
       std::fclose(f);
     }
@@ -6042,6 +6066,10 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
       // (not while the replay timeline jumps: up to 50 beats a frame; the running sounds below are still followed)
       if (!seekingAtBeat_ && (ours || seen(e.entity, e.position))) act(SoundAction::Play, e.entity, e.bank, e.cue, e.position);
     } else if (ours) {
+      // (begun while its army was no friend, X1CA_002's Celene: kept below, it would start again whenever its place
+      // comes into sight, for the rest of the game)
+      foreignLoops_.erase(e.entity);
+      heardLoops_.erase(e.entity);
       act(SoundAction::Loop, e.entity, e.bank, e.cue, e.position);
       if (!e.bank.empty() && !e.cue.empty()) startedHere.push_back(e.entity);
     } else if (e.bank.empty() || e.cue.empty()) {  // another army's running sound ends

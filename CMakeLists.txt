@@ -73,10 +73,10 @@ if(MOHO64_TRACY)
 endif()
 
 add_library(mohocore STATIC
-  src/core/log.cpp src/core/profile.cpp src/core/trace.cpp src/core/workers.cpp src/core/placement.cpp src/core/speculate.cpp src/core/crash.cpp src/core/build_stamp.cpp src/core/hostfs.cpp src/core/zip.cpp src/core/vfs.cpp
+  src/core/log.cpp src/core/sim_heap.cpp src/core/sim_heap_new.cpp src/core/sim_heap_audit.cpp src/core/pack.cpp src/core/profile.cpp src/core/trace.cpp src/core/workers.cpp src/core/placement.cpp src/core/speculate.cpp src/core/crash.cpp src/core/build_stamp.cpp src/core/hostfs.cpp src/core/zip.cpp src/core/vfs.cpp
   src/script/script_state.cpp src/script/crash_lua.cpp src/script/core_bindings.cpp src/script/fastlib.cpp src/script/fastlib_reclaim.cpp src/script/mods.cpp
   src/script/threads.cpp src/script/script_handle.cpp src/script/mount.cpp src/sim/script_object.cpp src/sim/blueprints.cpp src/sim/replay.cpp
-  src/sim/terrain.cpp src/sim/sim.cpp src/sim/entities.cpp src/sim/effects.cpp src/sim/effect_aliases.cpp src/sim/bp_reflect.cpp
+  src/sim/terrain.cpp src/sim/sim.cpp src/sim/saved_game.cpp src/sim/map_overlay.cpp src/sim/entities.cpp src/sim/effects.cpp src/sim/effect_aliases.cpp src/sim/bp_reflect.cpp
   src/sim/bp_derived.cpp src/sim/skeleton.cpp src/sim/motion.cpp src/sim/air.cpp src/sim/transport.cpp src/sim/navigation.cpp src/sim/hpath.cpp src/sim/landnav.cpp src/sim/formation.cpp
   src/sim/steering.cpp
   src/sim/describe.cpp
@@ -127,6 +127,18 @@ if(WIN32)
 endif()
 if(MINGW)
   target_link_options(moho64 PRIVATE -static)
+endif()
+
+if(WIN32)  # the program always loads at its own address: a saved game needs it (tools/fixed_base.py)
+  if(MSVC)
+    target_link_options(moho64 PRIVATE /DYNAMICBASE:NO)
+  else()
+    include(CheckLinkerFlag)
+    check_linker_flag(CXX "-Wl,--disable-dynamicbase" MOHO64_HAS_FIXED_BASE)
+    if(MOHO64_HAS_FIXED_BASE)
+      target_link_options(moho64 PRIVATE -Wl,--disable-dynamicbase)
+    endif()
+  endif()
 endif()
 
 add_executable(slot_sort_test tests/slot_sort_test.cpp)

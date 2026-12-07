@@ -1,5 +1,6 @@
 // Unit commands and their Lua bindings (see commands.h).
 #include "sim/air.h"
+#include "core/sim_heap.h"
 #include "sim/commands.h"
 #include "sim/describe.h"
 #include "sim/entity_grid.h"
@@ -330,10 +331,10 @@ bool RefusesUpgradeAgain(Sim& sim, Unit* u, const std::string& bpId) {
 
 void EndMoveTaskReservation(Unit* u) { EndMoveTaskRect(u); }
 
-uint64_t NextCommandCreateSeq() {
-  static std::atomic<uint64_t> n{0};
-  return ++n;
-}
+static std::atomic<uint64_t> g_commandCreateSeq{0};
+uint64_t NextCommandCreateSeq() { return ++g_commandCreateSeq; }
+uint64_t CommandCreateSeq() { return g_commandCreateSeq; }
+void CommandCreateSeqAtLeast(uint64_t n) { g_commandCreateSeq = std::max<uint64_t>(g_commandCreateSeq, n); }
 
 // CUnitCommandQueue::AddCommandToQueue 0x6edd80 (read): the index is the queue's length, except when the queue holds
 // more than one command, the new one is a Patrol or FormPatrol (cmd+0x98 0x10 / 0x12) and so is the head
@@ -1312,6 +1313,7 @@ void StartHead(Sim& sim, Unit* u) {
                     (c.targetId ? ", entity target" : "") + "): the order is finished at once, not carried out");
       std::lock_guard<std::mutex> logLock(logMutex);
       if (dbgTasks) {
+        const simheap::Scope outside(-1);
         const int n = ++notDone[static_cast<int>(c.type)];
         if (notDoneFor.insert({static_cast<int>(c.type), bp}).second)
           Logf(LogLevel::Info, "moho64: tick %u: command %s not carried out for %s (unit %#x, %s%s; x%d for the type)",

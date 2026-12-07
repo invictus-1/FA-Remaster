@@ -4,7 +4,8 @@
 -- its upgrade, a unit given to another player, a reclaimed one, one a script destroys. For those the simulation says
 -- "this entity's running sound ends" with no army's name on it, and until 2026-11-10 the host took that for another
 -- army's sound and let its own play on: at the place, whenever the camera came near, for the rest of the game.
--- Here each of the four ways is gone through with a structure whose hum runs (ui/tests/sound_loops_sim.lua, in the
+-- And (2026-12-07) a structure of another army that became our ally while its sound ran.
+-- Here each of these ways is gone through with a structure whose hum runs (ui/tests/sound_loops_sim.lua, in the
 -- simulation), and the host's own check (GameSession::CheckLoopEntities, every tenth beat:
 -- moho64ui_SoundInfo().goneLoops) must count no running sound whose entity is gone.
 -- Run it like game.lua with a cheats session: --session session_ai_cheats.lua --game-lua ui/tests/sound_loops.lua
@@ -42,7 +43,7 @@ ForkThread(function()
     LOG("TEST note: running sounds kept: " .. before.loops .. " before, " .. info.loops .. " with the four structures and the engineer")
     check("the four structures' hums run (their scripts' ActiveLoop)", info.loops - before.loops >= 4, true)
     check("no running sound without its entity before the cases", info.goneLoops, 0)
-    for _, name in {"destroy", "upgrade", "give", "reclaim"} do
+    for _, name in {"destroy", "upgrade", "give", "reclaim", "ally"} do
         local had = moho64ui_SoundInfo().loops
         ExecLuaInSim("SoundLoopsCase", name)
         local waited = 0

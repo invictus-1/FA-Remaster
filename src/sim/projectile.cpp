@@ -19,6 +19,7 @@
 //   (Impact 0x69dec0), which never destroys it (the script does). Running out of lifetime is an
 //   'Air' (or 'Underwater') impact.
 #include "core/dmath.h"
+#include "core/sim_heap.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -119,6 +120,7 @@ const ProjBp& GetProjBp(Sim& sim, lua_State* L, const BlueprintInfo& bp) {
   auto& cache = cacheSlot.For(sim);
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   ProjBp d;
   int top = lua_gettop(L);
   sim.blueprints().PushTable(L, bp);

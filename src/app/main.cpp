@@ -50,6 +50,9 @@
 #include "sim/lockstep.h"
 #include "sim/moments.h"
 #include "sim/session.h"
+#include "app/host_model.h"
+#include "sim/map_overlay.h"
+#include "sim/saved_game.h"
 #include "sim/sim_view.h"
 #include "core/sim_heap.h"
 #include "sim/sim_snapshot.h"
@@ -630,6 +633,86 @@ void LogView(Sim& sim, size_t syncBeats, size_t syncBytes, const std::string& la
   }
 }
 
+
+// An overlay of a real map written, read back and read damaged; the walked share of the map for the log.
+int MapOverlaySelfTest(const std::string& file) {
+  const std::optional<std::string> data = hostfs::ReadFile(file);
+  TerrainMap map;
+  std::string why;
+  if (!data || !map.Load(*data, &why)) return printf("map overlay: the map cannot be read \n"), 1;
+  const std::string path = "map_overlay_selftest.bin";
+  int bad = 0;
+  auto check = [&bad](bool ok, const char* what) {
+    if (!ok) ++bad, printf("map overlay: FAILED: %s\n", what);
+  };
+  const int w = map.width(), h = map.height();
+  MapOverlay a, b;
+  a.Begin(w, h, map.heightData());
+  b.Begin(w, h, map.heightData());
+  check(a.empty() && !a.Change(-1, 0, 5) && !a.Change(w + 1, 0, 5), "outside the map");
+  check(a.Change(0, 0, 5) && a.Change(w, h, -7) && a.Change(w / 2, h / 2, 300) && a.Change(33, 31, 100000) && a.Change(3, 4, -100000), "changes");
+  check(map.heightRow(4)[3] + a.Difference(3, 4) >= 0 && map.heightRow(31)[33] + a.Difference(33, 31) <= 65535, "the range");
+  check(a.WriteHeights(path, &why) && b.ReadHeights(path, &why), "written and read");
+  auto same = [&] {
+    for (int z = 0; z <= h; ++z)
+      for (int x = 0; x <= w; ++x)
+        if (a.Difference(x, z) != b.Difference(x, z)) return false;
+    return true;
+  };
+  check(same(), "the same differences");
+  const std::string good = *hostfs::ReadFile(path);
+  auto refused = [&](std::string s, const char* what) {
+    hostfs::WriteFile(path, s);
+    check(!b.ReadHeights(path, &why) && same(), what);
+  };
+  refused(good.substr(0, good.size() - 1), "a cut file");
+  refused(good.substr(0, 20), "a cut head");
+  std::string s = good;
+  s[20] ^= 1;
+  refused(s, "another map's digest");
+  s = good;
+  s[52] ^= 1;
+  refused(s, "a wrong count");
+  s = good;
+  s[57] = 127;
+  refused(s, "a tile outside the map");
+  std::error_code ec;
+  std::filesystem::remove(path, ec);
+  bool blocking[256] = {};
+  blocking[9] = blocking[230] = true;
+  for (int margin : {0, 2}) {
+    b.protectedVertices = WalkedVertices(map, blocking, margin, 2000);
+    size_t n = 0;
+    for (uint8_t v : b.protectedVertices) n += v;
+    check(b.protectedVertices.size() == static_cast<size_t>(w + 1) * (h + 1), "the mask's size");
+    printf("map overlay: %d x %d, margin %d: %.1f %% of the vertices are protected\n", w, h, margin, 100.0 * n / b.protectedVertices.size());
+  }
+  // the markers, units and props (a _save.lua beside the map)
+  if (const std::optional<std::string> save = hostfs::ReadFile(file.substr(0, file.size() - 6) + "_save.lua")) {
+    size_t units = 0, before = 0, after = 0;
+    const std::vector<MapPlace> places = MapPlaces(*save);
+    for (uint8_t v : b.protectedVertices) before += v;
+    std::vector<uint8_t> stands(b.protectedVertices.size(), 0);
+    for (const MapPlace& p : places) {
+      units += p.unit;
+      ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 2.0f, &stands);
+    }
+    for (const TerrainMap::MapProp& p : map.props) ProtectAround(map, p.position.x, p.position.z, 1, &stands);
+    size_t under = 0;
+    for (size_t i = 0; i < stands.size(); ++i) under += stands[i], b.protectedVertices[i] |= stands[i];
+    for (uint8_t v : b.protectedVertices) after += v;
+    const double all = b.protectedVertices.size() / 100.0;
+    printf("map overlay: %zu markers, %zu units, %zu props stand on %.1f %%; protected %.1f -> %.1f %%\n", places.size() - units, units,
+           map.props.size(), under / all, before / all, after / all);
+  }
+  bool held = true;
+  for (int z = 0; z <= h; ++z)
+    for (int x = 0; x <= w; ++x) held = held && b.Change(x, z, 1) == !b.protectedVertices[static_cast<size_t>(z) * (w + 1) + x];
+  check(held, "protected vertices stay");
+  printf("map overlay: %s\n", bad ? "FAILED" : "ok");
+  return bad ? 1 : 0;
+}
+
 // Run a session headless: `stream` is the replay's bytes (its command stream starts at the header's
 // streamOffset), or null for a session launched from a game configuration, which has no commands.
 // outSuffix: --together's name for this copy's record and fingerprint; beatsDone: the beats it has played, for the
@@ -645,17 +728,33 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   const char* saveAt = getenv("MOHO64_SAVE_AT");
   // MOHO64_SIMHEAP=1 (a trial, docs/save-load.md): the run's memory in the game's own block
   std::optional<simheap::Scope> inBlock;
+  const pack::Digest saveKey{};  // (the trial's: no key; a host that saves for a player gives the install's own)
   if (const char* v = getenv("MOHO64_SIMHEAP"); v && *v == '1') {
     const char* why = "the block's address is taken";
-    if (!(loadFrom ? simheap::Read(loadFrom, &why) : simheap::Open())) {
+    if (!(loadFrom ? simheap::Read(loadFrom, saveKey, &why) : simheap::Open())) {
       Logf(LogLevel::Error, "simheap: %s", why);
       return 1;
     }
     simheap::HookLua();
     inBlock.emplace(simheap::kSimThreadHeap);
   }
+  // =2: as a host plays a game (sim/saved_game.h), with a save and a load in the middle: MOHO64_SAVE_AT=<tick>:<file>
+  // saves there, ends the game, loads the file and plays on from it (the Sim lies where it lay). The key: <file>.key
+  const bool asHost = getenv("MOHO64_SIMHEAP") && !std::strcmp(getenv("MOHO64_SIMHEAP"), "2");
+  HostModel hostModel;
   std::unique_ptr<Sim> simOwned;
-  if (loadFrom) {
+  if (asHost && loadFrom) {  // (the same, from a file of such a run)
+    SaveError why;
+    LoadedGame game;
+    if (!LoadGame(loadFrom, std::string(loadFrom) + ".key", &vfs, &game, &why)) {
+      Logf(LogLevel::Error, "saved game: not loaded: %d %s", static_cast<int>(why.code), why.text.c_str());
+      return 1;
+    }
+    Logf(LogLevel::Info, "saved game: loaded at tick %u", game.sim->tick());
+    simOwned = std::move(game.sim);
+  } else if (asHost) {
+    simOwned = NewGameSim(&vfs, hookDirs, uids);
+  } else if (loadFrom) {
     simOwned.reset(static_cast<Sim*>(simheap::Root(0)));
     simOwned->AfterLoad(&vfs);
   } else {
@@ -708,6 +807,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   std::unique_ptr<CommandStream> streamOwned;
   if (loadFrom) {
     streamOwned.reset(static_cast<CommandStream*>(simheap::Root(1)));
+    if (asHost) {  // (the host's own)
+      const CommandStream* kept = streamOwned.release();
+      streamOwned = std::make_unique<CommandStream>(*kept);
+    }
     streamOwned->SetData(*data);
   } else {
     streamOwned = std::make_unique<CommandStream>(*data, header->streamOffset);
@@ -717,6 +820,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   int done = loadFrom ? static_cast<int>(sim.tick()) : 0, paused = 0;
   sim.collectSync = o.view;
   sim.collectEffects = o.view;
+  if (asHost) sim.collectCopiedPoses = sim.collectPropsSeen = o.view;
   sim.collectSounds = o.view;
   sim.collectProps = o.view;
   // MOHO64_DEBUG_PROPSSEEN (above): what the host side does with the sets after every beat
@@ -1328,15 +1432,86 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       diverged = true;
       break;
     }
+    if (saveAt && asHost && o.view && sim.tick() <= static_cast<uint32_t>(std::atoi(saveAt))) hostModel.Take(sim);
+    if (saveAt && asHost && std::strchr(saveAt, ':') && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt))) {
+      const std::string file = std::strchr(saveAt, ':') + 1, key = file + ".key";
+      const auto s0 = std::chrono::steady_clock::now();
+      auto secs = [&s0] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count(); };
+      SaveError why;
+      LoadedGame game;
+      {
+        const simheap::InGame inGame(&sim);
+        simheap::SetRoot(1, new CommandStream(stream));  // (for MOHO64_LOAD)
+      }
+      if (!SaveGame(sim, file, key, "text", "data", &why)) {
+        Logf(LogLevel::Error, "saved game: not saved: %s", why.text.c_str());
+        return 1;
+      }
+      const double savedS = secs();
+      // the whole file proved while the game runs; a copy changed in its middle, or cut, is refused
+      const bool good = CheckSavedGame(file, key, &why);
+      const double checkS = secs() - savedS;
+      std::string copy = hostfs::ReadFile(file).value_or("");
+      const std::string bad = file + ".bad";
+      copy[copy.size() / 2] ^= 1;
+      hostfs::WriteFile(bad, copy);
+      SaveError changed, cut;
+      const bool passed = CheckSavedGame(bad, key, &changed);
+      copy[copy.size() / 2] ^= 1;
+      hostfs::WriteFile(bad, std::string_view(copy).substr(0, copy.size() - 1));
+      const bool passedCut = CheckSavedGame(bad, key, &cut);
+      std::error_code ec;
+      std::filesystem::remove(bad, ec);
+      if (!good || passed || passedCut || changed.code != SaveError::NotOurs || cut.code != SaveError::NotOurs) {
+        Logf(LogLevel::Error, "saved game: the check of the whole file FAILED: %d %d %d %s", good, passed, passedCut, why.text.c_str());
+        return 1;
+      }
+      Logf(LogLevel::Info, "saved game: checked in %.2f s; a changed and a cut copy are refused", checkS);
+      const double endS = secs();
+      simOwned.reset();
+      const double endedS = secs();
+      if (!LoadGame(file, key, &vfs, &game, &why) || game.sim.get() != &sim || game.text != "text" || game.data != "data") {
+        Logf(LogLevel::Error, "saved game: not loaded: %s", why.text.c_str());
+        return 1;
+      }
+      simOwned = std::move(game.sim);
+      size_t news = 0;
+      for (const std::string& s : game.sync) news += s.size();
+      Logf(LogLevel::Info, "saved game: tick %u: saved in %.2f s, ended in %.2f s, loaded in %.2f s; %zu bytes of news from OnPostLoad",
+           sim.tick(), savedS, endedS - endS, secs() - endedS, news);
+      if (o.view) {
+        HostModel again;
+        again.Take(sim);
+        const std::string differs = again.Differs(hostModel);
+        Logf(LogLevel::Info, "saved game: the host knew %s", hostModel.Counts().c_str());
+        Logf(LogLevel::Info, "saved game: told again  %s: %s%s", again.Counts().c_str(), differs.empty() ? "THE SAME" : "DIFFERENT:", differs.c_str());
+        for (const auto& [id, e] : hostModel.effects) {
+          const auto it = again.effects.find(id);
+          if (it != again.effects.end() && it->second == e) continue;
+          Logf(LogLevel::Info, "saved game: the first effect that differs: %u %s (%zu calls, told again %zu)", id, e[0].c_str(), e.size(),
+               it == again.effects.end() ? size_t{0} : it->second.size());
+          break;
+        }
+      }
+    }
     if (saveAt && inBlock && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt)) && std::strchr(saveAt, ':')) {
       const auto s0 = std::chrono::steady_clock::now();
+      // MOHO64_SAVE_GC=0: the scripts' garbage is saved too
+      if (const char* v = getenv("MOHO64_SAVE_GC"); !v || *v != '0')
+        for (int i = 0; i < 2; ++i) lua_setgcthreshold(sim.L(), 0);  // (the cycle under way ends, then a whole one)
+      const double gcS = std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count();
       sim.BeforeSave();
       simheap::SetRoot(0, &sim);
       simheap::SetRoot(1, &stream);
+      if (getenv("MOHO64_SAVE_AUDIT"))
+        if (FILE* f = std::fopen(getenv("MOHO64_SAVE_AUDIT"), "w")) {
+          simheap::Audit(f);
+          std::fclose(f);
+        }
       const char* why = "";
-      const bool saved = simheap::Write(std::strchr(saveAt, ':') + 1, &why);
-      Logf(LogLevel::Info, "simheap: tick %u saved: %s%s, %zu MB in use, %.2f s", sim.tick(), saved ? "ok" : "FAILED: ", why,
-           simheap::GetStats().spans / 16, std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count());
+      const bool saved = simheap::Write(std::strchr(saveAt, ':') + 1, saveKey, "", &why);
+      Logf(LogLevel::Info, "simheap: tick %u saved: %s%s, %zu MB in use, collection %.2f s, %.2f s in all", sim.tick(),
+           saved ? "ok" : "FAILED: ", why, simheap::GetStats().spans / 16, gcS, std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count());
     }
     if (gamePrint) gamePrint->Beat(sim);
     eventsBeat(beatMs);
@@ -2251,6 +2426,7 @@ int main(int argc, char** argv) {
     else if (a == "--raw-blueprints") SimBlueprints::reflect = false;
     else if (a == "--twice") o.twice = true;
     else if (a == "--then-session") o.thenSession = next();
+    else if (a == "--map-overlay-selftest") return MapOverlaySelfTest(next());  // (sim/map_overlay.h, on an .scmap file)
     else if (a == "--workers-selftest") {  // the worker pool's own check (core/workers.h), with MOHO64_THREADS / _PAR_CHECK
       WorkerPool pool(ThreadsFromEnvironment(), ParCheckFromEnvironment());
       SimFpScope fp;  // (as a sim entry does: the calling thread takes tasks too)

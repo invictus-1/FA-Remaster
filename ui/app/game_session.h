@@ -203,7 +203,8 @@ class GameSession {
   // line of text. A second game of the same run (a restart) writes `<prefix>.2.stream` and so
   // on. With the launch table (the host's --session file, or what the lobby's launch wrote:
   // `<prefix>.session.lua` unless --session-out names another place) and the seed, the engine's
-  // own program can play the stream back. Empty: nothing is written.
+  // own program can play the stream back. Empty: nothing is written. A campaign's operation has no launch table: its
+  // record is a replay file too, `<prefix>.SCFAReplay`, named in the seed file as `replay <path>`.
   // `replayTable` (the launch table's file) and `replayMaps` (the map folders beside the
   // game's own, --maps) are named in the seed file too, as lines `session <path>` and
   // `maps <folder>`, so that whoever plays the record back need not guess them.
@@ -856,6 +857,8 @@ class GameSession {
   uint32_t seed_ = 0;
   double due_ = 0;  // seconds of beats not run yet
   std::FILE* stream_ = nullptr;  // the game's record (replayOut), open while a game runs
+  std::FILE* recordReplay_ = nullptr;  // the same as a replay file, for a game with no launch table (noTable_)
+  bool noTable_ = false;         // the game launched last is a campaign's operation (LaunchSinglePlayer)
   int recorded_ = 0;             // games recorded in this run
   int lastIndex_ = 0;            // the number the last of them took (RecordIndex)
   std::string recordBase_;       // the running game's record without its extensions (<replayOut>[.n]; empty: none)

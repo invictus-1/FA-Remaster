@@ -1,8 +1,15 @@
 #include "core/sim_heap.h"
 
+#include "core/hostfs.h"
+
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -14,6 +21,14 @@
 
 namespace moho::simheap {
 namespace {
+
+inline void Relax() {
+#if defined(__x86_64__) || defined(_M_X64)
+  __builtin_ia32_pause();
+#else
+  std::this_thread::yield();
+#endif
+}
 
 constexpr size_t kSpan = 64 * 1024;
 constexpr uint32_t kSpans = static_cast<uint32_t>(kReserve / kSpan);
@@ -86,7 +101,7 @@ bool Commit(uintptr_t at, size_t n) {
 
 struct RunLock {
   RunLock() {
-    while (H().lock.exchange(1, std::memory_order_acquire)) __builtin_ia32_pause();
+    while (H().lock.exchange(1, std::memory_order_acquire)) Relax();
   }
   ~RunLock() { H().lock.store(0, std::memory_order_release); }
 };
@@ -238,6 +253,7 @@ void* Slow(int heap, int c) {
 }  // namespace
 
 bool Open() {
+  ++g_blocks;
   void* want = reinterpret_cast<void*>(kBase);
 #ifdef _WIN32
   if (VirtualAlloc(want, kReserve, MEM_RESERVE, PAGE_READWRITE) != want) return false;
@@ -262,6 +278,7 @@ bool Open() {
 }
 
 void Close() {
+  ++g_blocks;
 #ifdef _WIN32
   VirtualFree(reinterpret_cast<void*>(kBase), 0, MEM_RELEASE);
 #else
@@ -317,94 +334,340 @@ void* Realloc(int heap, void* p, size_t size) {
 void SetRoot(int i, void* p) { H().roots[i] = p; }
 void* Root(int i) { return H().roots[i]; }
 
+// ---- the file --------------------------------------------------------------------------------
+//
+// FileHead, the host's text, the parts' table (PartHead each), the seal, then the parts' packed bytes. Part 0 is the
+// Header and the span table; every other part is up to kPartSpans spans: a small span gives its blocks in use (with a bit
+// for every block when some are free), a large block its memory. The seal is the keyed hash of all that stands before it,
+// and the table holds every part's hash, so the seal covers the whole file.
+
 namespace {
+
+constexpr uint32_t kPartSpans = 256;
 struct FileHead {
   char magic[8];
   uint64_t code;   // where this program's code lies
-  uint64_t built;  // the program file's own time stamp and size (Windows) or the build's time
+  uint64_t built;  // Built()
   uint32_t top, firstSpan;
+  uint32_t parts, text;  // how many parts; the host's text in bytes
 };
-uint64_t Built() {
+struct PartHead {
+  uint64_t size, packed;
+  pack::Digest hash;  // of the packed bytes
+};
+static_assert(sizeof(FileHead) == 40 && sizeof(PartHead) == 48);
+
+FILE* OpenFile(const std::filesystem::path& path, bool write) {
 #ifdef _WIN32
-  const char* m = reinterpret_cast<const char*>(GetModuleHandleW(nullptr));
-  const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(m + reinterpret_cast<const IMAGE_DOS_HEADER*>(m)->e_lfanew);
-  return (uint64_t{nt->FileHeader.TimeDateStamp} << 32) ^ nt->OptionalHeader.SizeOfImage ^ nt->OptionalHeader.AddressOfEntryPoint;
+  return _wfopen(path.c_str(), write ? L"wb" : L"rb");
 #else
-  static const char at[] = __DATE__ __TIME__;
-  uint64_t h = 1469598103934665603ull;
-  for (char c : at) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
-  return h;
+  return std::fopen(path.c_str(), write ? "wb" : "rb");
 #endif
+}
+struct Closer {
+  void operator()(FILE* f) const { std::fclose(f); }
+};
+using File = std::unique_ptr<FILE, Closer>;
+
+// Which build this is: the hash of the program's own file (0: it cannot be read). The linker's time stamp is no measure
+// (it can be the same for two builds), nor is one source file's date.
+uint64_t Built() {
+  static const uint64_t built = [] {
+    uint64_t h = 0;
+    const File f(OpenFile(hostfs::ProgramFile(), false));
+    if (!f) return h;
+    pack::Sha256 sum;
+    std::vector<uint8_t> buf(1 << 20);
+    size_t all = 0;
+    for (size_t n; (n = std::fread(buf.data(), 1, buf.size(), f.get())) > 0; all += n) sum.Add(buf.data(), n);
+    if (!all || std::ferror(f.get())) return h;
+    const pack::Digest d = sum.Done();
+    std::memcpy(&h, d.data(), sizeof h);
+    return h;
+  }();
+  return built;
 }
 FileHead Mine() {
   FileHead f{};
-  std::memcpy(f.magic, "FARSIM1", 8);
+  std::memcpy(f.magic, "FARSIM2", 8);
   f.code = reinterpret_cast<uint64_t>(&Built);
   f.built = Built();
   return f;
 }
-// (whole spans from..to, in pieces fread and fwrite take in one call)
-template <class F>
-bool Pieces(char* at, size_t n, F&& f) {
-  for (size_t k = 0; n; at += k, n -= k) {
-    k = n < (size_t{64} << 20) ? n : (size_t{64} << 20);
-    if (!f(at, k)) return false;
-  }
-  return true;
-}
-template <class F>
-bool UsedRuns(F&& f) {  // the spans in use, as runs [from, to)
-  const Header& h = H();
-  uint32_t from = h.firstSpan;
-  for (uint32_t i = h.firstSpan; i < h.top;) {
-    const uint32_t n = S(i).state == kSmall ? 1 : S(i).run;
-    if (S(i).state == kFreeRun) {
-      if (i > from && !f(from, i)) return false;
-      from = i + n;
+
+// The spans in use, in pieces: a small span, or up to kPartSpans spans of a large block
+struct Piece {
+  uint32_t at, n;
+  bool small;
+};
+std::vector<std::vector<Piece>> PartsOf(uint32_t firstSpan, uint32_t top) {
+  std::vector<std::vector<Piece>> parts;
+  uint32_t have = kPartSpans;
+  auto add = [&](Piece p) {
+    if (have + p.n > kPartSpans) {
+      parts.emplace_back();
+      have = 0;
     }
-    i += n;
+    parts.back().push_back(p);
+    have += p.n;
+  };
+  for (uint32_t i = firstSpan; i < top;) {
+    const Span& s = S(i);
+    if (s.state == kSmall) {
+      add({i++, 1, true});
+      continue;
+    }
+    if ((s.state != kLarge && s.state != kFreeRun) || !s.run || s.run > top - i) return {};  // (a damaged table)
+    if (s.state == kLarge)
+      for (uint32_t k = 0; k < s.run; k += kPartSpans) add({i + k, s.run - k < kPartSpans ? s.run - k : kPartSpans, false});
+    i += s.run;
   }
-  return h.top == from || f(from, h.top);
+  return parts;
 }
+
+// Runs f(0) .. f(n - 1) on the machine's threads, none of them working in the block
+template <class F>
+void OnThreads(size_t n, F&& f) {
+  std::atomic<size_t> next{0};
+  auto work = [&] {
+    Scope outside(-1);
+    for (size_t i; (i = next.fetch_add(1)) < n;) f(i);
+  };
+  size_t count = std::thread::hardware_concurrency();
+  count = count > 16 ? 16 : count ? count : 1;
+  std::vector<std::thread> t;
+  for (size_t k = 1; k < count && k < n; ++k) t.emplace_back(work);
+  work();
+  for (std::thread& x : t) x.join();
+}
+
+void Gather(const std::vector<Piece>& part, std::vector<uint8_t>* out) {
+  out->clear();
+  auto put = [&](const void* p, size_t n) { out->insert(out->end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
+  for (const Piece& q : part) {
+    const Span& s = S(q.at);
+    if (!q.small) {
+      put(At(q.at), size_t{q.n} * kSpan);
+      continue;
+    }
+    const size_t size = ClassSize(s.cls);
+    if (s.used == s.fresh) {
+      put(At(q.at), size * s.fresh);
+      continue;
+    }
+    uint8_t freeBits[kSpan / 16 / 8] = {};
+    for (void* p = s.free; p; p = *static_cast<void**>(p)) {
+      const size_t k = static_cast<size_t>(static_cast<char*>(p) - At(q.at)) / size;
+      freeBits[k / 8] |= static_cast<uint8_t>(1 << (k % 8));
+    }
+    put(freeBits, (s.fresh + 7) / 8);
+    for (uint32_t k = 0; k < s.fresh; ++k)
+      if (!(freeBits[k / 8] >> (k % 8) & 1)) put(At(q.at) + size * k, size);
+  }
+}
+
+bool Scatter(const std::vector<Piece>& part, const std::vector<uint8_t>& in) {
+  size_t at = 0;
+  auto take = [&](void* p, size_t n) {
+    if (n > in.size() - at) return false;
+    if (n) std::memcpy(p, in.data() + at, n);
+    at += n;
+    return true;
+  };
+  for (const Piece& q : part) {
+    Span& s = S(q.at);
+    if (!q.small) {
+      if (!take(At(q.at), size_t{q.n} * kSpan)) return false;
+      continue;
+    }
+    if (s.cls >= kClasses || s.fresh > Capacity(s.cls) || s.used > s.fresh) return false;
+    const size_t size = ClassSize(s.cls);
+    s.free = nullptr;
+    if (s.used == s.fresh) {
+      if (!take(At(q.at), size * s.fresh)) return false;
+      continue;
+    }
+    uint8_t freeBits[kSpan / 16 / 8];
+    if (!take(freeBits, (s.fresh + 7) / 8)) return false;
+    for (uint32_t k = s.fresh; k-- > 0;) {  // (the free list again, lowest block first)
+      if (!(freeBits[k / 8] >> (k % 8) & 1)) continue;
+      void* p = At(q.at) + size * k;
+      *static_cast<void**>(p) = s.free;
+      s.free = p;
+    }
+    for (uint32_t k = 0; k < s.fresh; ++k)
+      if (!(freeBits[k / 8] >> (k % 8) & 1) && !take(At(q.at) + size * k, size)) return false;
+  }
+  return at == in.size();
+}
+
+// The file's part before the packed bytes, as it lies there (the seal after it not included)
+struct Front {
+  FileHead head{};
+  std::string text;
+  std::vector<PartHead> table;
+  std::vector<uint8_t> Bytes() const {
+    std::vector<uint8_t> b(sizeof head + text.size() + table.size() * sizeof(PartHead));
+    std::memcpy(b.data(), &head, sizeof head);
+    if (!text.empty()) std::memcpy(b.data() + sizeof head, text.data(), text.size());
+    if (!table.empty()) std::memcpy(b.data() + sizeof head + text.size(), table.data(), table.size() * sizeof(PartHead));
+    return b;
+  }
+};
+constexpr uint32_t kMaxText = 1 << 20, kMaxParts = kSpans / kPartSpans * 2 + 16;
+
+// Reads the front and proves the seal; nothing in it is believed before that but its two counts (limited here)
+const char* ReadFront(FILE* f, const pack::Digest& key, Front* out) {
+  const FileHead mine = Mine();
+  auto get = [&](void* p, size_t n) { return n == 0 || std::fread(p, 1, n, f) == n; };
+  FileHead& h = out->head;
+  if (!get(&h, sizeof h) || std::memcmp(h.magic, mine.magic, 8)) return "this is not a saved game of this version";
+  if (h.text > kMaxText || h.parts > kMaxParts || !h.parts) return "the file is damaged";
+  out->text.resize(h.text);
+  out->table.resize(h.parts);
+  pack::Digest seal;
+  if (!get(out->text.data(), h.text) || !get(out->table.data(), h.parts * sizeof(PartHead)) || !get(&seal, sizeof seal))
+    return "the file is damaged";
+  const std::vector<uint8_t> b = out->Bytes();
+  if (!pack::Same(seal, pack::Hmac(key, b.data(), b.size()))) return "the file is damaged, or was saved on another PC";
+  if (h.code != mine.code || h.built != mine.built || !mine.built) return "it was saved by another build of the program";
+  return nullptr;
+}
+
 }  // namespace
 
-bool Write(const char* path, const char** why) {
-  FILE* f = std::fopen(path, "wb");
+bool Write(const std::filesystem::path& path, const pack::Digest& key, const std::string& text, const char** why) {
+  Scope outside(-1);  // (what is made here must not land in the block being written)
+  *why = "";
+  for (int i = 0; i < kHeaps; ++i) TakeRemote(H().heaps[i]);
+  Front front;
+  front.head = Mine();
+  front.head.top = H().top;
+  front.head.firstSpan = H().firstSpan;
+  const std::vector<std::vector<Piece>> parts = PartsOf(front.head.firstSpan, front.head.top);
+  if (text.size() > kMaxText || parts.size() + 1 > kMaxParts) return *why = "there is too much to save", false;
+  front.head.parts = static_cast<uint32_t>(parts.size() + 1);
+  front.head.text = static_cast<uint32_t>(text.size());
+  front.text = text;
+  front.table.resize(front.head.parts);
+  std::vector<std::vector<uint8_t>> packed(front.head.parts);
+  std::atomic<bool> noRoom{false};
+  OnThreads(packed.size(), [&](size_t i) {
+    try {
+      std::vector<uint8_t> plain;
+      if (i) {
+        Gather(parts[i - 1], &plain);
+      } else {
+        const auto* h = reinterpret_cast<const uint8_t*>(kBase);
+        const auto* t = reinterpret_cast<const uint8_t*>(&S(0));
+        plain.assign(h, h + sizeof(Header));
+        plain.insert(plain.end(), t, t + size_t{front.head.top} * sizeof(Span));
+      }
+      pack::Pack(plain.data(), plain.size(), &packed[i]);
+      packed[i].shrink_to_fit();
+      pack::Sha256 sha;
+      sha.Add(packed[i].data(), packed[i].size());
+      front.table[i] = {plain.size(), packed[i].size(), sha.Done()};
+    } catch (const std::bad_alloc&) {
+      noRoom = true;
+    }
+  });
+  if (noRoom) return *why = "there is not enough memory", false;
+  // beside the old file, then in its place: a save that fails leaves the old one as it was
+  std::filesystem::path part = path;
+  part += ".part";
+  std::error_code ec;
+  File f(OpenFile(part, true));
   if (!f) return *why = "the file cannot be made", false;
-  FileHead head = Mine();
-  head.top = H().top;
-  head.firstSpan = H().firstSpan;
-  auto put = [&](char* p, size_t n) { return std::fwrite(p, 1, n, f) == n; };
-  bool ok = put(reinterpret_cast<char*>(&head), sizeof head) && put(reinterpret_cast<char*>(kBase), sizeof(Header)) &&
-            Pieces(reinterpret_cast<char*>(&S(0)), size_t{head.top} * sizeof(Span), put) &&
-            UsedRuns([&](uint32_t a, uint32_t b) { return Pieces(At(a), size_t{b - a} * kSpan, put); });
-  ok = std::fclose(f) == 0 && ok;
-  if (!ok) *why = "the file cannot be written (is the disk full?)";
-  return ok;
+  auto put = [&](const void* p, size_t n) { return std::fwrite(p, 1, n, f.get()) == n; };
+  const std::vector<uint8_t> b = front.Bytes();
+  const pack::Digest seal = pack::Hmac(key, b.data(), b.size());
+  bool ok = put(b.data(), b.size()) && put(&seal, sizeof seal);
+  for (size_t i = 0; ok && i < packed.size(); ++i) ok = put(packed[i].data(), packed[i].size());
+  ok = std::fclose(f.release()) == 0 && ok;
+  if (ok) std::filesystem::rename(part, path, ec);
+  if (ok && !ec) return true;
+  std::error_code ignored;
+  std::filesystem::remove(part, ignored);
+  return *why = "the file cannot be written (is the disk full?)", false;
 }
 
-bool Read(const char* path, const char** why) {
-  FILE* f = std::fopen(path, "rb");
+bool ReadText(const std::filesystem::path& path, const pack::Digest& key, std::string* text, const char** why) {
+  Scope outside(-1);
+  *why = "";
+  File f(OpenFile(path, false));
   if (!f) return *why = "the file cannot be opened", false;
-  FileHead head{};
-  const FileHead mine = Mine();
-  auto get = [&](char* p, size_t n) { return std::fread(p, 1, n, f) == n; };
-  *why = nullptr;
-  if (!get(reinterpret_cast<char*>(&head), sizeof head) || std::memcmp(head.magic, mine.magic, 8)) *why = "not a saved game";
-  else if (head.code != mine.code || head.built != mine.built) *why = "saved by another build of the program";
-  else if (!Open()) *why = "the block's address is taken";
-  if (*why) return std::fclose(f), false;
-  const size_t committed = H().committed;
-  bool ok = head.firstSpan == H().firstSpan && head.top >= head.firstSpan && head.top <= kSpans &&
-            get(reinterpret_cast<char*>(kBase), sizeof(Header)) && H().top == head.top;
-  if (ok) {
-    const size_t need = size_t{head.top} * kSpan;
-    ok = need <= committed || Commit(kBase + committed, need - committed);
-    H().committed = need > committed ? need : committed;
-    ok = ok && Pieces(reinterpret_cast<char*>(&S(0)), size_t{head.top} * sizeof(Span), get) &&
-         UsedRuns([&](uint32_t a, uint32_t b) { return Pieces(At(a), size_t{b - a} * kSpan, get); });
+  Front front;
+  const char* bad = ReadFront(f.get(), key, &front);
+  if (bad) return *why = bad, false;
+  *text = front.text;
+  return true;
+}
+
+// The whole file, every part proved; nothing of it goes into the block here
+static bool ReadParts(const std::filesystem::path& path, const pack::Digest& key, Front* front,
+                      std::vector<std::vector<uint8_t>>* parts, const char** why) {
+  *why = "";
+  File f(OpenFile(path, false));
+  if (!f) return *why = "the file cannot be opened", false;
+  if (const char* bad = ReadFront(f.get(), key, front)) return *why = bad, false;
+  std::vector<std::vector<uint8_t>>& packed = *parts;
+  packed.resize(front->table.size());
+  for (size_t i = 0; i < packed.size(); ++i) {
+    packed[i].resize(front->table[i].packed);
+    if (std::fread(packed[i].data(), 1, packed[i].size(), f.get()) != packed[i].size()) return *why = "the file is damaged", false;
   }
-  std::fclose(f);
+  std::atomic<bool> ok{true};
+  OnThreads(packed.size(), [&](size_t i) {
+    pack::Sha256 sha;
+    sha.Add(packed[i].data(), packed[i].size());
+    if (!pack::Same(sha.Done(), front->table[i].hash)) ok = false;
+  });
+  return ok || (*why = "the file is damaged", false);
+}
+
+bool Check(const std::filesystem::path& path, const pack::Digest& key, const char** why) {
+  Scope outside(-1);
+  Front front;
+  std::vector<std::vector<uint8_t>> packed;
+  return ReadParts(path, key, &front, &packed, why);
+}
+
+bool Read(const std::filesystem::path& path, const pack::Digest& key, const char** why) {
+  Scope outside(-1);
+  Front front;
+  std::vector<std::vector<uint8_t>> packed;
+  if (!ReadParts(path, key, &front, &packed, why)) return false;
+  std::atomic<bool> ok{true};
+  if (!Open()) return *why = "the block's address is taken", false;
+  const size_t committed = H().committed;
+  const FileHead& head = front.head;
+  std::vector<uint8_t> first(front.table[0].size);
+  ok = head.firstSpan == H().firstSpan && head.top >= head.firstSpan && head.top <= kSpans &&
+       first.size() == sizeof(Header) + size_t{head.top} * sizeof(Span) &&
+       pack::Unpack(packed[0].data(), packed[0].size(), first.data(), first.size());
+  if (ok) {
+    std::memcpy(reinterpret_cast<void*>(kBase), first.data(), sizeof(Header));
+    std::memcpy(static_cast<void*>(&S(0)), first.data() + sizeof(Header), size_t{head.top} * sizeof(Span));
+    const size_t need = size_t{head.top} * kSpan;
+    H().committed = need > committed ? need : committed;
+    ok = need <= committed || Commit(kBase + committed, need - committed);
+  }
+  if (ok) {
+    const std::vector<std::vector<Piece>> parts = PartsOf(head.firstSpan, head.top);
+    if (parts.size() + 1 != packed.size()) ok = false;
+    else
+      OnThreads(parts.size(), [&](size_t i) {
+        try {
+          std::vector<uint8_t> plain(front.table[i + 1].size);
+          if (!pack::Unpack(packed[i + 1].data(), packed[i + 1].size(), plain.data(), plain.size()) || !Scatter(parts[i], plain))
+            ok = false;
+          std::vector<uint8_t>().swap(packed[i + 1]);
+        } catch (const std::bad_alloc&) {
+          ok = false;
+        }
+      });
+  }
   if (!ok) {
     Close();
     *why = "the file is damaged or the memory ran out";
@@ -449,6 +712,24 @@ bool Verify() {
     i += s.run;
   }
   return freeSeen == h.freeSpans || bad("free span count", 0);
+}
+
+void ForEachUsed(const std::function<void(int, const void*, size_t)>& f) {
+  std::vector<bool> isFree;
+  for (uint32_t i = H().firstSpan; i < H().top;) {
+    const Span& s = S(i);
+    if (s.state != kSmall) {
+      if (s.state == kLarge) f(-1, At(i), size_t{s.run} * kSpan);
+      i += s.run;
+      continue;
+    }
+    const size_t size = ClassSize(s.cls);
+    isFree.assign(s.fresh, false);
+    for (void* p = s.free; p; p = *static_cast<void**>(p)) isFree[static_cast<size_t>(static_cast<char*>(p) - At(i)) / size] = true;
+    for (uint32_t k = 0; k < s.fresh; ++k)
+      if (!isFree[k]) f(s.owner, At(i) + size * k, size);
+    ++i;
+  }
 }
 
 }  // namespace moho::simheap

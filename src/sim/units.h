@@ -538,6 +538,7 @@ class Prop : public Entity {
   // the host was last told of it.
   int mapIndex = -1;
   bool viewSent = false;
+  bool viewChanged = false;  // a Change was told (a saved game tells it again)
   Vec3 viewPos;
   Quat viewOri;
   float viewScale[4] = {1, 1, 1, 1};  // scale x, y, z and the draw scale

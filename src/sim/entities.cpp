@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "core/backtrace.h"
+#include "core/sim_heap.h"
 #include "core/crash.h"
 #include "core/dmath.h"
 #include "core/log.h"
@@ -1094,7 +1095,8 @@ int UnitStateIndex(lua_State* L, const char* name) {
     std::string text;
     int index = -1;
   };
-  static thread_local Entry cache[64];
+  static thread_local simheap::Kept<std::array<Entry, 64>> cacheKept;
+  std::array<Entry, 64>& cache = cacheKept.Get();
   Entry& c = cache[(reinterpret_cast<uintptr_t>(name) >> 4) & 63];
   if (c.at == name && c.text == name) return c.index;
   const char* state = EnumNameOf(kEnumUnitState, EnumValue(L, kEnumUnitState, name));
@@ -1111,11 +1113,11 @@ int UnitStateIndex(lua_State* L, const char* name) {
 }
 // The names as std::strings, made once: unitStates.count(name) without a temporary string per call.
 const std::string& UnitStateString(int index) {
-  static const std::vector<std::string> names = [] {
+  static const std::vector<std::string> names = simheap::Outside([] {
     std::vector<std::string> v;
     for (int i = 0; i < kEnumUnitState.count; ++i) v.emplace_back(kEnumUnitState.names[i].name);
     return v;
-  }();
+  });
   return names[static_cast<size_t>(index)];
 }
 int l_IsUnitState(lua_State* L) {

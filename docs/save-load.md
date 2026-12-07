@@ -1,15 +1,69 @@
 # Saved games: the design (started 2026-12-06)
 
-Status, 2026-12-06 22:25: the headless program saves and loads (MOHO64_SIMHEAP=1 with MOHO64_SAVE_AT=<tick>:<file>, then
+Status, 2026-12-06 23:55: the headless program saves and loads (MOHO64_SIMHEAP=1 with MOHO64_SAVE_AT=<tick>:<file>, then
 MOHO64_LOAD=<file>; the program's base must be fixed, see part 3). A trial behind switches: no player can reach it yet.
 
 | Game | Saved at | Played on to | Threads | Result against the same game not interrupted by a load |
 |---|---|---|---|---|
-| 4v4 pro replay (4v4_3) | tick 6000 (291 MB, 0.17 s) | 10,800 | 1 | identical on all 4,801 ticks, Lua object counts too |
-| replay 42, nine M28 armies | tick 19,000 (4.9 GB, 2.1 s) | 20,400 | 16 | identical on all 1,401 ticks, Lua object counts too |
+| 4v4 pro replay (4v4_3) | tick 6000 (49 MB, 0.3 s) | 10,800 | 1 and 4 | identical on all 4,801 ticks |
+| replay 42, nine M28 armies | tick 19,000 (307 MB, 3.3 s, 2.2 s of it the collection) | 20,400 | 16 | identical on all 1,401 ticks |
 
-Still to do: smaller files, the audit (part 4), the interface's and the renderer's side (part 6), the fixed base in the
-builds, a loaded game's own replay, the two-hour game.
+The saving run itself plays on as the run without a save does. Only the Lua object counts differ, from the collection
+before the save (MOHO64_SAVE_GC=0 leaves it out). The first form of the file was 291 MB and 4.9 GB.
+
+The calls for a host are in src/sim/saved_game.h (2026-12-07), with a key per install. Tested as a host plays a game
+(MOHO64_SIMHEAP=2: played, saved, ended and loaded in one process, every list taken, the sync point's copies on):
+
+| Game | Saved at | Played on to | Threads | Result |
+|---|---|---|---|---|
+| 4v4_3 | tick 6000 (load 0.27 s) | 10,800 | 4 | identical on all ticks |
+| 4v4_3 | tick 10,000 | 10,800 | 4 | identical on all ticks |
+| 4v4_3, loaded in a new process at 6000 | saved and loaded again at 8000 | 10,800 | 4 | identical on all ticks |
+| replay 42, nine M28 armies | tick 19,000 (310 MB; saved in 2.2 s, loaded in 1.8 s) | 20,400 | 16 | identical on all ticks |
+
+In the three 4v4 runs (the check is younger than the run of replay 42), a host that takes only the loaded game's first lists comes to know what one that took every list since the start
+knows (app/host_model.h): effects and decals, running sounds, props gone, made and changed, wreck poses, seen sets.
+
+The builds fix the program's base (tools/fixed_base.py, 2026-12-07). Not done for Linux and macOS.
+
+Still to do: the interface's side, a loaded game's own replay, the
+audit in the interface's program and in a campaign mission, the allocator's speed on a quiet machine, the two-hour game.
+
+## For the interface
+
+1. Make the game's Sim with NewGameSim in place of make_unique<Sim>. One game lies in the block at a time: end the old Sim
+   before the new one is made (a restart, a jump back), or the new game cannot be saved (CanSaveGame says so; the log too).
+   The menu's flight stays an ordinary Sim. Whatever a host sets in that Sim by itself (a string, a list, as
+   sim->sessionMods) it sets inside `simheap::InGame inGame(sim)`: otherwise its memory lies outside the block, and the
+   loaded game crashes on it (found by the ui, 2026-12-07).
+2. Save between two beats, with the beat worker idle. text: the map, the mods' uids, the time played, what the load dialog
+   shows. data: the game's record so far (header and commands), the commands given but not yet played, the interface's own
+   state (control groups, camera).
+3. Load: ReadSavedGame gives the text and refuses another install's file; CheckSavedGame proves the whole file. Both leave a
+   running game alone, so ask them before it is ended: a damaged save then costs nothing. Then mount the saved mods, end the old Sim, LoadGame on the worker thread, sim->MakeRules() for the interface's copy
+   of the rules. No LoadRules and no Start. Hand `sync` to the interface before the first beat's.
+4. The picture opens the map's file as ever; the first lists hold what has changed since. An EffectEvent's `tick` gives an
+   effect's age (an old emitter should not begin its burst again).
+5. The record: write the saved record again, then go on appending. The loaded game goes on beat for beat as the unsaved one,
+   so the whole record plays back.
+6. ui/build_ui.py calls tools/fixed_base.py's fix_base on the linked program, before it is packed or signed.
+7. The key file belongs to the install, beside the preferences. Neither it nor a save goes into a problem report.
+
+## The audit's first pass (2026-12-06, 4v4_3 at tick 6000)
+
+MOHO64_SAVE_AUDIT=<file> (core/sim_heap_audit.cpp) lists the words of the block that point outside and the outside words
+that point into it. Beside it every writable variable of the compiled objects was read through once. Found and fixed:
+
+| Found | What it would have done |
+|---|---|
+| the commands' creation number was counted outside the block | after a load the count began at 1 again: a patrol leg queued then could get another place than in the unsaved game |
+| the map's height stamp likewise | a worker's kept terrain heights taken for the changed map's |
+| the scripts' io table holds the saving process's stdin, stdout, stderr | a crash when the game ends, once the PC was started again |
+| scratch lists and caches a thread keeps (simheap::Kept), tables made at their first use (simheap::Outside), the log's and the file system's lists | a load from a running game would have written into memory of the old one |
+| the file's build stamp was the linker's time stamp, size and entry point | another build's save could be taken for our own; now the hash of the program's file |
+
+Left on the list, read and harmless: old bytes behind short texts and in the padding of values. The audit has seen one
+game at one tick: it runs again on replay 42, a campaign mission and in the interface's program before saving is offered.
 
 ## What it has to do
 

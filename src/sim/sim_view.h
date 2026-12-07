@@ -262,6 +262,7 @@ struct CopiedPose {
   float position[3] = {0, 0, 0};        // the pose's world transform (see withUnitTransform)
   float orientation[4] = {0, 0, 0, 1};  // x, y, z, w
   std::vector<BonePose> bones;
+  uint32_t ref = 0;                     // the entity's handle, never given twice (an id is, once its entity is gone)
 };
 
 // The bones of a unit's mesh that its script has hidden now (Unit:HideBone / ShowBone): a commander's upgrades
@@ -418,6 +419,9 @@ struct EffectEvent {
   float position2[3] = {0, 0, 0};
   std::vector<float> numbers;  // the call's other numbers, in order
   std::string text, text2;     // the call's other strings, in order (a parameter's name; a second texture)
+  // the game tick of the call. The first list after a saved game was loaded begins with the effects and decals that stand
+  // in it, each as its Create and the Calls made on it since: their ticks lie in the past, so a host can tell their age.
+  uint32_t tick = 0;
 };
 
 // What the scripts did with sounds in a beat, in the order of their calls. Listed only while Sim::collectSounds

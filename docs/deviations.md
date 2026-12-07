@@ -133,7 +133,11 @@ says `the rules are loaded again with the engine's script fixes`, about one seco
   FAF's own `MergeWeaponByLabel` does: each of the mod's weapons into FAF's weapon of the same label; one
   FAF's unit no longer has is left out (8: `url0303` EMP, `urs0202` and `urs0303` Zapper, `url0402`
   DeathWeapon, `uea0303` RightBeam, `ura0303` Missiles2, and two labels GPG's file has twice, `ues0401`
-  MissileRack03 and `xaa0305` AAGun01); FAF's weapons the mod does not name keep FAF's values. The rest of the
+  MissileRack03 and `xaa0305` AAGun01); FAF's weapons the mod does not name keep FAF's values. The Colossus's two
+  claws keep FAF's `TargetRestrictDisallow` (2026-12-07): the stock script (`aeonweapons.lua`, `ADFTractorClaw`)
+  refused structures, commanders, experimentals, ships and support commanders itself, FAF's leaves that to the
+  blueprint, and the mod's value is the stock `UNTARGETABLE`. Seen in X1CA_001: the claws lifted the town's houses
+  and dropped them beside others (`StructureUnit.lua` 824 / 825); a commander could have been lifted too. The rest of the
   mod (economy, defence, intel, physics, and each weapon's values) merges as before. The fix is in the rules
   state, so `Sim::Start` loads the rules again for a game with that mod (above). The log says `moho64 fix:
   the stock campaign mod's weapons merged by label in 31 units (8 of its weapons left out)` (31 blueprints

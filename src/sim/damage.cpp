@@ -25,6 +25,7 @@
 #include <string>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "script/script_state.h"
 #include "sim/events.h"
 #include "sim/transport.h"
@@ -909,19 +910,13 @@ void RecordHealth(Sim& sim, const Entity* e, float before, float beforeMax) {
 }
 
 std::vector<HitEvent> Sim::TakeHits() const {
-  std::vector<HitEvent> out;
-  out.swap(hitEvents);
-  return out;
+  return simheap::HandOver(hitEvents);
 }
 std::vector<ImpactEvent> Sim::TakeImpacts() const {
-  std::vector<ImpactEvent> out;
-  out.swap(impactEvents);
-  return out;
+  return simheap::HandOver(impactEvents);
 }
 std::vector<HealthEvent> Sim::TakeHealth() const {
-  std::vector<HealthEvent> out;
-  out.swap(healthEvents);
-  return out;
+  return simheap::HandOver(healthEvents);
 }
 
 void RegisterDamageBindings(lua_State* L) {

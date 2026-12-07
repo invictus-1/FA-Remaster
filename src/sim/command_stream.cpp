@@ -1,6 +1,7 @@
 // The replay command stream: decoding (CDecoder 0x6e40f0..) and applying each message to the sim (the Sim's
 // command sink, 0x748650..0x74b100). Spec: engine-ref command_stream.md.
 #include "sim/command_stream.h"
+#include "core/sim_heap.h"
 
 #include "core/fpenv.h"
 
@@ -274,6 +275,7 @@ void CommandStream::CountIds(const Sim& sim, const std::vector<uint32_t>& ids) {
 }
 
 bool CommandStream::ApplyUntilAdvance(Sim& sim) {
+  const simheap::InGame inGame(&sim);
   SimFpScope fp;  // (the orders run sim code: core/fpenv.h)
   while (p_ + 3 <= d_->size()) {
     int type = static_cast<uint8_t>((*d_)[p_]);

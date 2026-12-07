@@ -7,6 +7,7 @@
 //    case-insensitive, so Linux test machines see the same files the game would.
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,6 +63,7 @@ bool RenameOver(std::string_view from, std::string_view to);
 
 // The folder of the running program (forward slashes, UTF-8), "" when the system does not say.
 std::string ProgramFolder();
+std::filesystem::path ProgramFile();  // the running program itself; empty when the system does not say
 
 std::string ToLower(std::string_view s);
 

@@ -1506,8 +1506,9 @@ change to the mods themselves, nothing of the mods or the fixes in the public re
 player's own folder at run time).
 
 ### 64. The campaign played through: five things on the simulation's side (2026-12-06, for the campaign step; 1 and 2 block it)
-**OPEN** (2026-12-06 23:20; the engine answered the same evening: 1 to 4 are written in their build and go in with gate 229,
-5, the empty transport, is not traced yet. Not walked again by me; that comes after the gate.)
+**DONE 2026-12-07, but for 5** (1 to 4 are in main a26f8de0, batch 229. Walked again that morning with the engine's fixes in
+place of mine: 18 of 18 short walks won, 6 of 6 lost ones end as a defeat, no freeze after the load. 5, the empty
+transport: the original makes no task for it either; why it is empty is not traced.)
 
 Every stock operation was walked from its start to its end, headless, in moho64ui 54f38285 on `init_lab3840.lua` (3840 =
 3839 but for version.lua and the changelog). A lab-only hook beside a copy of `data/fixes` completes the objectives: the
@@ -3053,6 +3054,50 @@ the ui's commit 47f89f74 calls it 66 by mistake): Chris's test notes (`_scratch/
 item 3): with the whole map in view the pause marks over paused units covered the units. The ui's part (allies'
 marks off by default, Options > Remastered > Units & Readability > Allies' Pause Marks) landed in 47f89f74; the
 marks' size at a far zoom is the renderer's: wanted, a mark that grows smaller as the camera goes out.
+
+### 62. From Chris: the adjacency lines flicker (2026-12-07; not blocking)
+
+**OPEN.** Chris, watching X1CA_001 in a window (a26f8de0, 1920x1080, upscale 0.59 with the temporal upscaler): "I noticed the
+adjacency lines are flickering might be a visual bug."
+Seen in 40 pictures about 65 ms apart (`_scratch/ui/campaign_2026-12-07_window/op1/adj.jpg`, two places, 16 pictures each): a
+piece of a UEF zigzag is there in one picture and gone in the next. The blueprint's line stands still
+(`adjacency_uef_beam_01_emit.bp`: UShift 0, VShift 0, Thickness 0.015).
+What I think, from reading only: `ribbons.cpp:514` draws a beam at its own half width, without the floor in pixels the
+trails have (541, 547), so 0.015 falls between the samples and the jitter moves which pieces are hit. Wanted: a line that
+stands still at every zoom (a floor of most of a pixel, its colour lowered by the same share, as your 552 does?).
+
+### 63. From Chris: wrecks of the Aeon T2 gunship are about six times too big from far up (2026-12-07; not blocking)
+
+**OPEN.** Chris: "high up t2 aeon gun ship wrecks are massive", "when zoomed in they disappear"
+(`_scratch/ui/campaign_2026-12-07_window/op1/wrecks.jpg`).
+FAF ships its own `units/UAA0203/UAA0203_lod1.scm` (units.nx2): its vertices are the stock lod1's divided by 6.18, but its
+bones' rest inverse matrices carry a scale of 6.179 (stock: 1). Whatever goes through the skeleton comes out 6.18 times
+too big; lod0 is right, so close up they seem to vanish. My guess is the wrecks in their unit's pose ([wreckpose]); not
+tried with `--wrecks-at-rest`. I do not know what the original does with that matrix. Of 2547 models in the stock
+and FAF packs UAA0203_lod1 is the only unit with such a scale; 14 props of env.nx2 (rocks, docks, a building) have odd ones too.
+
+### 64. The campaign's maps in a window: yellow water, blocky burn marks, the nukes' light (2026-12-07; not blocking)
+
+**OPEN.** Seen by the ui in pictures of operations 1 to 6 (a26f8de0, 1920x1080, upscale 0.59, `_scratch/ui/campaign_2026-12-07_window/`).
+None was compared with the original.
+1. **X1CA_003, the sun on the water and the foam along the shore are lemon yellow** (`look3.jpg`, the lower two; `op3/shots/0055.jpg`,
+   `0082.jpg`). As I read the map's file, its sun colour is 0.94, 0.94, 0.27, and its water block has a sun colour of its own,
+   0.00, 0.97, 1.28 (the fields' order is my reading of the format). It looks as if glare and foam take the land's sun.
+2. **A commander's burn mark fades in square blocks** on the snow of X1CA_003 (`look3.jpg`, upper right; `op3/shots/0082.jpg`),
+   a few pixels to a block at an ordinary zoom; on dark ground it hardly shows.
+3. **X1CA_002, about game second 400 to 425: several nukes at once wash the whole map pink** from far up (`look4.jpg`, pictures 3 s
+   apart). Perhaps meant as the blasts' light; is it to reach the whole map, and that strongly?
+
+### 65. X1CA_005's end: very thick white beams; the campaign's long frames (2026-12-07; not blocking)
+
+**OPEN.** The same run as 64. Not compared with the original.
+1. **The computer's shutdown at the end of X1CA_005 is a star of thick, burnt-out white beams** with red ends, which cover
+   the middle of the film (`look5.jpg`, the upper left two; `op5/shots/0286.jpg`, `0289.jpg`). By the script's place in the
+   mission and the look I take it for FAF's `CQaiShutdown` (`cybran_qai_shutdown_ambient_01` to `_04_emit.bp`); not proven. The
+   lines inside the pattern can be seen where it fades, so perhaps too many copies add up, or the glow is too strong.
+2. **The longest frames, each when a part of a mission begins and its units are first drawn:** X1CA_001 738 ms, X1CA_002
+   1711, X1CA_004 817, X1CA_006 1814 (models made in that frame). X1CA_005 1507 ms is a pipeline, "decals on the water,
+   riding the waves" (the driver 785). For your list of the big optimisation; the logs are `op1` to `op6/game.log`, "long frame".
 
 ## To the visuals track
 

@@ -1,5 +1,6 @@
 // Unit motion (see motion.h for what the original does and how it was checked).
 #include "core/backtrace.h"
+#include "core/sim_heap.h"
 #include "core/dmath.h"
 #include "core/workers.h"
 #include "sim/motion.h"
@@ -400,6 +401,7 @@ const MotionBlueprint& GetMotionBlueprint(lua_State* L, const BlueprintInfo& bp,
   auto& cache = cacheSlot.For(*Sim::From(L));
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   MotionBlueprint m;
   int top = lua_gettop(L);
   bps.PushTable(L, bp);

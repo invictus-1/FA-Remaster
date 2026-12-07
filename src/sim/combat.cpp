@@ -19,6 +19,7 @@
 // Intel (approximation, TODO(M4d): the original's recon grids): every tick each army's units
 // see enemies within their vision / radar / sonar / omni radii; allies share what they see.
 #include "core/dmath.h"
+#include "core/sim_heap.h"
 #include "core/workers.h"
 #include "sim/combat.h"
 #include "sim/describe.h"
@@ -274,7 +275,8 @@ static float TerrainBlockMax(const TerrainMap* map, int L, int bx, int bz) {
     uint64_t stamp = 0;
     std::unordered_map<uint64_t, uint16_t> m;
   };
-  static thread_local Kept kept;
+  static thread_local simheap::Kept<Kept> keptKept;
+  Kept& kept = keptKept.Get();
   if (kept.stamp != map->heightStamp() || kept.m.size() > 65536) {
     kept.stamp = map->heightStamp();
     kept.m.clear();
@@ -1066,6 +1068,7 @@ const std::vector<bool>& BpCategoryMask(Sim& sim, const char* name) {
   auto& cache = g_categoryMasks.For(sim);
   auto it = cache.find(name);
   if (it == cache.end()) {
+    const simheap::InGame inGame(&cache);
     std::vector<bool> bits(static_cast<size_t>(sim.blueprints().EntityCount()), false);
     auto c = sim.blueprints().Categories().find(name);
     if (c != sim.blueprints().Categories().end())
@@ -1074,7 +1077,8 @@ const std::vector<bool>& BpCategoryMask(Sim& sim, const char* name) {
     // (inside a parallel task, parallel order's phases on the pool: the mask is made for this call only, so that no
     // task writes the shared map while others read it; the next serial call keeps it. The same bits either way)
     if (InParallelTask()) {
-      static thread_local std::vector<bool> made;
+      static thread_local simheap::Kept<std::vector<bool>> madeKept;
+      std::vector<bool>& made = madeKept.Get();
       made = std::move(bits);
       return made;
     }
@@ -1104,6 +1108,7 @@ const WeaponBp& GetWeaponBp(lua_State* L, int bpRef) {
     lua_settop(L, top);
     return *it->second;
   }
+  const simheap::InGame inGame(&cache);
   auto w = std::make_unique<WeaponBp>();
   w->label = lu::Str(L, t, "Label");
   std::string rc = lu::Str(L, t, "RangeCategory", "UWRC_Undefined");
@@ -1188,6 +1193,7 @@ static const CombatBpData& GetCombatBpData(Sim& sim, lua_State* L, const Bluepri
   auto& cache = cacheSlot.For(sim);
   auto it = cache.find(&bp);
   if (it != cache.end()) return it->second;
+  const simheap::InGame inGame(&cache);  // (a host\'s thread may be the first to ask)
   CombatBpData d;
   int top = lua_gettop(L);
   sim.blueprints().PushTable(L, bp);
@@ -1862,7 +1868,8 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
           gathered.push_back(t);
       }
     }
-    static thread_local std::vector<std::pair<uint64_t, Unit*>> keyed;
+    static thread_local simheap::Kept<std::vector<std::pair<uint64_t, Unit*>>> keyedKept;
+    std::vector<std::pair<uint64_t, Unit*>>& keyed = keyedKept.Get();
     keyed.clear();
     const EntityGrid& eg = sim.entityGrid();
     const EntityGrid::Box box = eg.BoxCells(p.x - R, p.z - R, p.x + R, p.z + R);
@@ -2581,7 +2588,8 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
       wtrap::Turn trapTurn(u);
       tl_drawTurn = u;
       // (a copy: a new target wakes the weapon's fire thread, which moves it to the list's end, WakeFireThread)
-      static thread_local std::vector<std::pair<UnitWeapon*, bool>> threads;
+      static thread_local simheap::Kept<std::vector<std::pair<UnitWeapon*, bool>>> threadsKept;
+      std::vector<std::pair<UnitWeapon*, bool>>& threads = threadsKept.Get();
       threads = u->weaponThreads;
       for (const auto& [w, acquire] : threads) {
         if (!acquire || !w->bp || !w->HasLuaObject() || !AcquireOnPool(w)) continue;
@@ -3039,9 +3047,12 @@ bool MuzzlesFromLastPose(const Unit* u, const Vec3& p0, const Quat& r0, bool bon
   const auto& bones = u->skeleton->bones();
   const float s = u->meshScale * u->scale[0];
   const bool posed = u->poseQ.size() == bones.size();
-  static thread_local std::vector<Vec3> wp;
-  static thread_local std::vector<Quat> wr;
-  static thread_local std::vector<uint32_t> made;
+  static thread_local simheap::Kept<std::vector<Vec3>> wpKept;
+  std::vector<Vec3>& wp = wpKept.Get();
+  static thread_local simheap::Kept<std::vector<Quat>> wrKept;
+  std::vector<Quat>& wr = wrKept.Get();
+  static thread_local simheap::Kept<std::vector<uint32_t>> madeKept;
+  std::vector<uint32_t>& made = madeKept.Get();
   static thread_local uint32_t stamp = 0;
   if (++stamp == 0) {
     std::fill(made.begin(), made.end(), 0u);
@@ -3125,7 +3136,8 @@ void AimMuzzlesAhead(Sim& sim, const std::vector<Unit*>& order) {
   const uint32_t round = sim.tick();
   std::atomic<uint64_t> made{0};
   sim.workers().ParallelFor("aim muzzles ahead", order.size(), 16, [&](size_t b, size_t e, int) {
-    static thread_local std::vector<std::pair<Vec3, Quat>> m;
+    static thread_local simheap::Kept<std::vector<std::pair<Vec3, Quat>>> mKept;
+    std::vector<std::pair<Vec3, Quat>>& m = mKept.Get();
     uint64_t n = 0;
     for (size_t i = b; i < e; ++i) {
       Unit* u = order[i];
@@ -3207,7 +3219,8 @@ void AimReadLastPose(Sim& sim, Unit* u) {
       }
     }
     if (!ahead || st.mode == SpecMode::kVerify) {
-      static thread_local std::vector<std::pair<Vec3, Quat>> now;
+      static thread_local simheap::Kept<std::vector<std::pair<Vec3, Quat>>> nowKept;
+      std::vector<std::pair<Vec3, Quat>>& now = nowKept.Get();
       MuzzlesFromLastPose(u, p0, r0, true, &now);
       size_t k = 0;
       for (AimController* c : u->aimControllers) {
@@ -3446,7 +3459,8 @@ void UnitAimTickManipulators(Sim& sim, Unit* u, bool anims) {
   // (The list is made for every unit with manipulators every beat: it lives in a buffer kept from call to call. A
   // manipulator's step may run Lua (a builder arm's tracking callback), so a call made from inside it takes the next
   // buffer, and one nested deeper than the pool its own.)
-  static thread_local std::vector<Manip> pool[4];
+  static thread_local simheap::Kept<std::array<std::vector<Manip>, 4>> poolKept;
+  std::array<std::vector<Manip>, 4>& pool = poolKept.Get();
   static thread_local int depth = 0;
   std::vector<Manip> own;
   std::vector<Manip>& order = depth < 4 ? pool[depth] : own;
@@ -3457,7 +3471,8 @@ void UnitAimTickManipulators(Sim& sim, Unit* u, bool anims) {
     ~Nest() { --d; }
   } nest(depth);
   if (anims) {
-    static thread_local std::vector<AnimatorRef> al;  // (filled and read here, before any step runs)
+    static thread_local simheap::Kept<std::vector<AnimatorRef>> alKept;  // (filled and read here, before any step runs)
+    std::vector<AnimatorRef>& al = alKept.Get();
     al.clear();
     AnimatorsCollect(sim, u, &al);
     for (const AnimatorRef& r : al) order.push_back({r.precedence, r.seq, 0, r.a});
