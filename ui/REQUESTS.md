@@ -3175,6 +3175,18 @@ B. `effect_play {unit, effect, at, speed, loop, over: ground | water}`, `effect_
 C. `effect_set {part, on, size, color, brightness, count, life, speed, delay, own}`: tried at once, the same undo; `effect_save`: a trial of our own in `<work>/effects`.
 D. `effect_play {beside}`: the game's own beside ours.
 
+### 71. Takumi: a ground texture recoloured as a copy of our own (2026-12-07 15:24)
+
+**OPEN**, not blocking. Step 4 of Chris's approved order. His words: visuals/MAP_TOOLS_SPEC.md, "RECOLOURING TEXTURES" ("some planets will need different color rocks/grass").
+Shapes and names are yours to change. The panel: Materials, "Edit a copy" under the chosen tile.
+
+A. `material_copy {material, name}`: a new material beside the old one, which is never changed; it is listed by material_list at once (kind "own").
+B. `material_edit {material, hue, strength, brightness, contrast, range: none or {color, width, soft}, color, again}`: seen at once on the map, the same undo. With a range only
+   what is near that colour changes (the grass, not the stones). `color`: that range becomes this colour.
+C. `material_color_at {pixel_x, pixel_y}`: the texture's own colour under the mouse, to choose the range by a click on the map (C++ for the window if easier).
+D. `material_save`: full size, kept in `<work>/materials`; what the map then needs to carry it, so that a saved map shows it in the game too. `material_remove` for a copy no layer uses.
+E. Later, not in this one: a mix of two textures; the same for rocks and plants.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
