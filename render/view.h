@@ -626,18 +626,25 @@ float4 AirBetween(float4 from, float4 into, float share) {
 // far up showed the cells as soft blocks (some 24 pixels at 4K; Chris's "pixelated clouds", 2026-10-25). Not for the
 // air's own haze alone (`smooth` off: clear air, as before), where nothing changes fast across the picture; only in the
 // passes that ask for it (AIR_SMOOTH: the ground's and the water's).
-float4 AirVolumeRead(float2 uv, float layer, float2 cells, bool smooth) {
-  [branch] if (!smooth) return airVolume.SampleLevel(samplerLinearClamp, float3(uv, layer), 0);
+// [airedge] `smooth` 0..1: how much of the spline; beside a ridge's edge none of it (AirAt).
+float4 AirVolumeRead(float2 uv, float layer, float2 cells, float smooth) {
+  float4 plain = 0;
+  [branch] if (smooth < 1) {
+    plain = airVolume.SampleLevel(samplerLinearClamp, float3(uv, layer), 0);
+    if (smooth <= 0) return plain;
+  }
   float2 x = uv * cells - 0.5, i = floor(x), f = x - i;
   float2 f2 = f * f, f3 = f2 * f;
   float2 w0 = (1 - 3 * f + 3 * f2 - f3) / 6, w1 = (4 - 6 * f2 + 3 * f3) / 6, w2 = (1 + 3 * f + 3 * f2 - 3 * f3) / 6, w3 = f3 / 6;
   float2 g0 = w0 + w1, g1 = w2 + w3;
   float2 p0 = (i - 0.5 + w1 / g0) / cells, p1 = (i + 1.5 + w3 / g1) / cells;
-  return g0.y * (g0.x * airVolume.SampleLevel(samplerLinearClamp, float3(p0.x, p0.y, layer), 0) +
+  float4 spline = g0.y * (g0.x * airVolume.SampleLevel(samplerLinearClamp, float3(p0.x, p0.y, layer), 0) +
                  g1.x * airVolume.SampleLevel(samplerLinearClamp, float3(p1.x, p0.y, layer), 0)) +
          g1.y * (g0.x * airVolume.SampleLevel(samplerLinearClamp, float3(p0.x, p1.y, layer), 0) +
                  g1.x * airVolume.SampleLevel(samplerLinearClamp, float3(p1.x, p1.y, layer), 0));
+  return smooth < 1 ? lerp(plain, spline, smooth) : spline;
 }
+static const float AIR_EDGE = 0.015;  // [airedge] how far off one plane (a share of the way to the eye) the columns' ground may lie and still be smoothed over
 float4 AirAt(float3 world) {
   float4 clip = mul(viewProj, float4(world, 1));
   float2 uv = clip.w > 1e-4 ? saturate(clip.xy / clip.w * float2(0.5, -0.5) + 0.5) : float2(0.5, 0.5);
@@ -671,9 +678,22 @@ float4 AirAt(float3 world) {
   // ([weather] the ground's and the water's passes, AIR_SMOOTH, with mist, fog or rain's or snow's murk: AirVolumeRead. Not the
   // models': the blocks showed on the wide ground and sea, and the trees' many layers made it dear, 3 ms of the card at 4K)
 #ifdef AIR_SMOOTH
-  const bool smooth = mist.x > 0 || weather.z > 1e-4;
+  float smooth = mist.x > 0 || weather.z > 1e-4 ? 1 : 0;
+  // [airedge] (the spline's outer columns, seen at its four corners: where one looks past a ridge's edge, down to ground far
+  // behind, its mist came into the picture as a bright stepped line some columns inside the ridge)
+  [branch] if (smooth > 0) {
+    // (on one plane, however steeply looked along, one over the distance changes evenly across the picture: two corners
+    // across from each other and the four in the middle have the same mean)
+    float4 out_;
+    [unroll] for (int k = 0; k < 4; ++k) {
+      float2 meets = airVolume.Load(int4(clamp(corner + int2(k & 1 ? 2 : -1, k >> 1 ? 2 : -1), 0, last), cellsZ, 0)).xy;
+      out_[k] = exp(-(meets.x + meets.y / 1024) * air.z) / air.y;
+    }
+    float inner = dot(1 / ground, 0.25), off = max(abs((out_.x + out_.w) * 0.5 - inner), abs((out_.y + out_.z) * 0.5 - inner)) * away;
+    smooth = saturate(2 - off / AIR_EDGE);
+  }
 #else
-  const bool smooth = false;
+  const float smooth = 0;
 #endif
   [branch] if (byGround < 1) {
     // (the mist's banks only matter beside the weather's haze: alone, its spread is the same in them as between them)
