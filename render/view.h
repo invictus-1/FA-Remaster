@@ -404,6 +404,18 @@ float3 BounceAt(float3 P, float3 N, out float inside) {
   return sum / weights;
 }
 
+// [watersun] The falling light on water, its foam and spray (linear). By the hour (the computed sky) it is the sun's own. By a
+// map's own light it has the colour that light has on white ground in the original: what the sun's colour lacks of 1, the
+// map's fill light fills (OriginalLight, lighting.h), as bright as the sun's alone. Without it a map with a yellow sun and
+// a blue fill (X1CA_003: snow nearly white) has lemon yellow foam and glare.
+float3 SunOnWater() {
+  float3 plain = pow(max(sunColor, 0), 2.2) * (lightMultiplier * modern.x);
+  if (skyZenith.w > 0.5 || all(sunColor >= 1)) return plain;
+  float3 filled = pow(max(sunColor * lightMultiplier + saturate(1 - sunColor) * shadowFill, 1e-4), 2.2);
+  const float3 bright = float3(0.2126, 0.7152, 0.0722);
+  return filled * (dot(plain, bright) / dot(filled, bright));
+}
+
 // The computed sky's light from a direction (without the sun's and the moon's own disc). With the sky from
 // tables: the table's, greyed by the clouds and lit by the night's faint light and lightning as the fit is.
 float3 ComputedSky(float3 d) {
