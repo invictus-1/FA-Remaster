@@ -4,6 +4,11 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To all: a storm's lightning is the fine, branching bolt too (2026-12-07 12:06; [finebolt])
+
+- Chris: "Yes, storms too". Every bolt is drawn the same way now, with more glow in wet air; the old thick zigzag is gone. When and where it strikes is as before.
+- From close up the glow keeps to the trunk, and no branch reaches below the ground (both also for a planet's dry lightning).
+
 ## To visuals: softer steam, the bolt's top, mission 1's water (2026-12-07 11:45; [planetair], section 180)
 
 - **Steam:** about half as many places, soft winding wisps that fade at foot and top. **Dry lightning:** a thinner trunk whose top comes out of the haze,
