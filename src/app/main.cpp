@@ -52,6 +52,7 @@
 #include "sim/session.h"
 #include "app/host_model.h"
 #include "sim/map_overlay.h"
+#include "sim/new_map.h"
 #include "sim/saved_game.h"
 #include "sim/sim_view.h"
 #include "core/sim_heap.h"
@@ -634,6 +635,66 @@ void LogView(Sim& sim, size_t syncBeats, size_t syncBytes, const std::string& la
   }
 }
 
+
+// A small map of our own written into a maps folder (test_valley: hills, a lake, two starts), read again, written again,
+// and what WriteMap must refuse. The folder stays, to be played: --maps <folder>, /maps/test_valley/test_valley.scmap.
+int NewMapSelfTest(const std::string& folder) {
+  int bad = 0;
+  auto check = [&bad](bool ok, const char* what) {
+    if (!ok) ++bad, printf("new map: FAILED: %s\n", what);
+  };
+  ScmapFile m = EmptyMap(300, 20, 17.5f);
+  for (int z = 0; z <= m.height; ++z)
+    for (int x = 0; x <= m.width; ++x) {
+      auto hill = [&](float cx, float cz, float r, float h) {
+        const float d = std::hypot(x - cx, z - cz) / r;
+        return d < 1 ? h * (1 - d * d) * (1 - d * d) : 0;
+      };
+      const float h = 20 + hill(128, 50, 40, 18) + hill(128, 206, 40, 18) - hill(128, 128, 34, 9);
+      m.heights[static_cast<size_t>(z) * (m.width + 1) + x] = static_cast<uint16_t>(h / m.heightScale);
+    }
+  m.props.push_back({"/env/evergreen/props/trees/pine06_s1_prop.bp", {90, 20, 100}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {1, 1, 1}});
+  NewMap n;
+  n.name = "test_valley";
+  n.title = "Test \"Valley\"";
+  n.description = "Made by --new-map-selftest.\nTwo starts \\ one lake.";
+  for (float side : {0.0f, 1.0f}) {
+    auto at = [&](float x, float z) { return NewMap::Point{side ? 256 - x : x, side ? 256 - z : z}; };
+    n.starts.push_back(at(40.5f, 128.5f));
+    for (NewMap::Point p : {at(30.5f, 118.5f), at(30.5f, 138.5f), at(50.5f, 118.5f), at(50.5f, 138.5f), at(60.5f, 40.5f), at(60.5f, 216.5f)}) n.mass.push_back(p);
+    n.hydrocarbon.push_back(at(24.5f, 160.5f));
+  }
+  std::string why;
+  check(WriteMap(folder, n, m, &why) && WriteMap(folder, n, m, &why), "written, and written again");
+  if (bad) printf("new map: %s\n", why.c_str());
+  const std::string base = folder + "/test_valley/test_valley";
+  const std::optional<std::string> data = hostfs::ReadFile(base + ".scmap"), save = hostfs::ReadFile(base + "_save.lua");
+  TerrainMap map;
+  check(data && map.Load(*data, &why) && map.width() == 256 && map.props.size() == 1, "the simulation's reader");
+  check(save && MapPlaces(*save).size() == n.starts.size() + n.mass.size() + n.hydrocarbon.size(), "the markers");
+  auto refused = [&](const NewMap& wrong, const char* what) { check(!WriteMap(folder, wrong, m, &why), what); };
+  for (const char* name : {"", "..", "a/b", "a\b", "a b", "con", "LPT1", "a.b"}) {
+    NewMap w = n;
+    w.name = name;
+    refused(w, name);
+  }
+  NewMap w = n;
+  w.mass[0].x = 300;
+  refused(w, "mass outside the map");
+  w = n;
+  w.starts.clear();
+  refused(w, "no start");
+  w = n;
+  w.name = "test_not_ours";  // (a folder somebody else made)
+  std::error_code ec;
+  const std::filesystem::path other(folder + "/test_not_ours");
+  std::filesystem::create_directory(other, ec);
+  refused(w, "another's folder");
+  std::filesystem::remove(other, ec);  // (only when empty)
+  check(!ec, "another's folder stays empty");
+  printf("new map: %s\n", bad ? "FAILED" : "ok");
+  return bad ? 1 : 0;
+}
 
 // A map file read whole and written back byte for byte; one prop more, seen by the simulation's reader; cut and damaged
 // files refused or read, never a crash.
@@ -2466,6 +2527,7 @@ int main(int argc, char** argv) {
     else if (a == "--then-session") o.thenSession = next();
     else if (a == "--map-overlay-selftest") return MapOverlaySelfTest(next());  // (sim/map_overlay.h, on an .scmap file)
     else if (a == "--scmap-selftest") return ScmapSelfTest(next());  // (sim/scmap_file.h, the same)
+    else if (a == "--new-map-selftest") return NewMapSelfTest(next());  // (sim/new_map.h, in a maps folder)
     else if (a == "--workers-selftest") {  // the worker pool's own check (core/workers.h), with MOHO64_THREADS / _PAR_CHECK
       WorkerPool pool(ThreadsFromEnvironment(), ParCheckFromEnvironment());
       SimFpScope fp;  // (as a sim entry does: the calling thread takes tasks too)

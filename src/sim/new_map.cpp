@@ -1,0 +1,242 @@
+#include "sim/new_map.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "core/hostfs.h"
+
+namespace moho {
+namespace {
+
+constexpr std::string_view kOurs = "-- Made with Takumi (FA Remastered)\n";
+
+void Put32(std::string* s, size_t at, uint32_t v) {
+  for (int i = 0; i < 4; ++i) (*s)[at + i] = static_cast<char>(v >> (8 * i));
+}
+
+// A .dds file's 128 bytes of head, as the game's maps have them.
+std::string DdsHead(int width, int height, bool dxt5) {
+  std::string s(128, '\0');
+  std::memcpy(s.data(), "DDS ", 4);
+  Put32(&s, 4, 124);
+  Put32(&s, 8, 0x1007);  // caps, height, width, format
+  Put32(&s, 12, static_cast<uint32_t>(height));
+  Put32(&s, 16, static_cast<uint32_t>(width));
+  Put32(&s, 76, 32);
+  Put32(&s, 80, dxt5 ? 4 : 0x41);
+  if (dxt5) {
+    std::memcpy(s.data() + 84, "DXT5", 4);
+  } else {
+    Put32(&s, 88, 32);
+    Put32(&s, 92, 0xff0000);
+    Put32(&s, 96, 0xff00);
+    Put32(&s, 100, 0xff);
+    Put32(&s, 104, 0xff000000);
+  }
+  Put32(&s, 108, dxt5 ? 0x1000 : 0x1002);
+  return s;
+}
+
+// A Lua string, quotes included: whatever the text holds, it stays one text.
+std::string Quoted(std::string_view text) {
+  std::string s = "\"";
+  for (char c : text) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (c == '"' || c == '\\') s += '\\', s += c;
+    else if (c == '\n') s += "\\n";
+    else if (u >= 32 && u != 127) s += c;
+  }
+  return s + "\"";
+}
+
+std::string Number(float v) {
+  char b[32];
+  std::snprintf(b, sizeof b, "%.6g", static_cast<double>(v));
+  return b;
+}
+
+bool GoodName(const std::string& name) {
+  if (name.empty() || name.size() > 40) return false;
+  for (char c : name)
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
+  const std::string low = hostfs::ToLower(name);
+  for (const char* device : {"con", "prn", "aux", "nul"})
+    if (low == device) return false;
+  return !(low.size() == 4 && (low.compare(0, 3, "com") == 0 || low.compare(0, 3, "lpt") == 0));
+}
+
+// The ground between the four vertices around a point, in world units.
+float HeightAt(const ScmapFile& m, NewMap::Point p) {
+  const int x = std::clamp(static_cast<int>(p.x), 0, m.width - 1), z = std::clamp(static_cast<int>(p.z), 0, m.height - 1);
+  auto at = [&](int i, int k) { return m.heights[static_cast<size_t>(z + k) * (m.width + 1) + x + i] * m.heightScale; };
+  const float u = p.x - static_cast<float>(x), v = p.z - static_cast<float>(z);
+  return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+}
+
+std::string ScenarioLua(const NewMap& n, const ScmapFile& m) {
+  const std::string path = "/maps/" + n.name + "/" + n.name;
+  std::string s(kOurs), armies;
+  s += "version = 3\nScenarioInfo = {\n    name = " + Quoted(n.title) + ",\n    description = " + Quoted(n.description) +
+       ",\n    type = 'skirmish',\n    starts = true,\n    preview = '',\n    size = {" + std::to_string(m.width) + ", " +
+       std::to_string(m.height) + "},\n    map = '" + path + ".scmap',\n    save = '" + path + "_save.lua',\n    script = '" + path +
+       "_script.lua',\n    norushradius = 70,\n";
+  for (size_t i = 1; i <= n.starts.size(); ++i) {
+    const std::string army = "ARMY_" + std::to_string(i);
+    s += "    norushoffsetX_" + army + " = 0,\n    norushoffsetY_" + army + " = 0,\n";
+    armies += "'" + army + "',";
+  }
+  return s + "    Configurations = {\n        ['standard'] = {\n            teams = {\n                { name = 'FFA', armies = {" + armies +
+         "} },\n            },\n            customprops = {\n            },\n        },\n    }\n}\n";
+}
+
+std::string SaveLua(const NewMap& n, const ScmapFile& m) {
+  std::string s(kOurs);
+  s += "Scenario = {\n    next_area_id = '1',\n    Props = {\n    },\n    Areas = {\n    },\n    MasterChain = {\n"
+       "        ['_MASTERCHAIN_'] = {\n            Markers = {\n";
+  auto marker = [&](const std::string& name, NewMap::Point p, const char* type, const char* color, const char* prop, const char* resource) {
+    s += "                ['" + name + "'] = {\n" + resource + "                    ['color'] = STRING( '" + color +
+         "' ),\n                    ['type'] = STRING( '" + type + "' ),\n                    ['prop'] = STRING( '/env/common/props/markers/" + prop +
+         "' ),\n                    ['orientation'] = VECTOR3( 0, 0, 0 ),\n                    ['position'] = VECTOR3( " + Number(p.x) + ", " +
+         Number(HeightAt(m, p)) + ", " + Number(p.z) + " ),\n                },\n";
+  };
+  for (size_t i = 0; i < n.starts.size(); ++i) marker("ARMY_" + std::to_string(i + 1), n.starts[i], "Blank Marker", "ff800080", "M_Blank_prop.bp", "");
+  for (size_t i = 0; i < n.mass.size(); ++i)
+    marker("Mass " + std::to_string(i + 1), n.mass[i], "Mass", "ff808080", "M_Mass_prop.bp",
+           "                    ['size'] = FLOAT( 1 ),\n                    ['resource'] = BOOLEAN( true ),\n                    ['amount'] = FLOAT( 100 ),\n"
+           "                    ['editorIcon'] = STRING( '/textures/editor/marker_mass.bmp' ),\n");
+  for (size_t i = 0; i < n.hydrocarbon.size(); ++i)
+    marker("Hydrocarbon " + std::to_string(i + 1), n.hydrocarbon[i], "Hydrocarbon", "ff008000", "M_Hydrocarbon_prop.bp",
+           "                    ['size'] = FLOAT( 3 ),\n                    ['resource'] = BOOLEAN( true ),\n                    ['amount'] = FLOAT( 100 ),\n");
+  s += "            },\n        },\n    },\n    Chains = {\n    },\n    next_queue_id = '1',\n    Orders = {\n    },\n"
+       "    next_platoon_id = '1',\n    Platoons = {\n    },\n    next_army_id = '" + std::to_string(n.starts.size() + 1) +
+       "',\n    next_group_id = '1',\n    next_unit_id = '1',\n    Armies = {\n";
+  for (size_t i = 1; i <= n.starts.size(); ++i)
+    s += "        ['ARMY_" + std::to_string(i) +
+         "'] = {\n            personality = '',\n            plans = '',\n            color = 0,\n            faction = 0,\n"
+         "            Economy = {\n                mass = 0,\n                energy = 0,\n            },\n            Alliances = {\n            },\n"
+         "            ['Units'] = GROUP {\n                orders = '',\n                platoon = '',\n                Units = {\n"
+         "                    ['INITIAL'] = GROUP {\n                        orders = '',\n                        platoon = '',\n"
+         "                        Units = {\n                        },\n                    },\n                },\n            },\n"
+         "            PlatoonBuilders = {\n                next_platoon_builder_id = '0',\n                Builders = {\n                },\n"
+         "            },\n        },\n";
+  return s + "    },\n}\n";
+}
+
+constexpr std::string_view kScriptLua =
+    "local ScenarioUtils = import('/lua/sim/ScenarioUtilities.lua')\n\n"
+    "function OnPopulate()\n    ScenarioUtils.InitializeArmies()\nend\n\nfunction OnStart(self)\nend\n";
+
+}  // namespace
+
+std::string PlainDds(int width, int height, uint32_t argb) {
+  std::string s = DdsHead(width, height, false);
+  const size_t n = static_cast<size_t>(width) * height;
+  s.resize(128 + n * 4);
+  for (size_t i = 0; i < n; ++i) Put32(&s, 128 + i * 4, argb);
+  return s;
+}
+
+std::string PlainDxt5(int width, int height, uint16_t color565, uint8_t alpha) {
+  std::string s = DdsHead(width, height, true);
+  std::string block(16, '\0');
+  block[0] = block[1] = static_cast<char>(alpha);
+  Put32(&block, 8, color565 * 0x10001u);
+  for (size_t n = static_cast<size_t>((width + 3) / 4) * ((height + 3) / 4); n; --n) s += block;
+  return s;
+}
+
+ScmapFile EmptyMap(int cells, float height, float water) {
+  int n = 256;
+  while (n < 2048 && n * 2 <= cells) n *= 2;
+  ScmapFile m;
+  m.head = {2, static_cast<int32_t>(0xbeeffeed), 2};
+  m.size = {static_cast<float>(n), static_cast<float>(n)};
+  m.preview = PlainDds(256, 256, 0xff405030);
+  m.version = 56;
+  m.width = m.height = n;
+  m.heights.assign(static_cast<size_t>(n + 1) * (n + 1), static_cast<uint16_t>(std::clamp(height / m.heightScale, 0.0f, 65535.0f)));
+  m.shader = "TTerrain";
+  m.background = "/textures/environment/blackbackground.dds";
+  m.skyCubemap = "/textures/environment/skycube_evergreen01a.dds";
+  m.environments = {{"<default>", "/textures/environment/envcube_evergreen01a.dds"}};
+  m.lightingMultiplier = 1.5f;
+  m.sunDirection = {0.616f, 0.559f, 0.555f};
+  m.sunColor = {1.38f, 1.29f, 1.14f};
+  m.shadowFill = {0.54f, 0.54f, 0.7f};
+  m.specular = {0.31f, 0, 0, 0};
+  m.bloom = 0.03f;
+  m.fogColor = {0.37f, 0.49f, 0.45f};
+  m.fogEnd = 750;
+  m.hasWater = water >= 0;
+  m.waterElevation = water >= 0 ? water : -10000;
+  m.waterDeep = water >= 0 ? std::max(0.0f, water - 2.5f) : -10000;
+  m.waterAbyss = water >= 0 ? std::max(0.0f, water - 15) : -10000;
+  m.waterColor = {0, 0.7f, 1.5f};
+  m.waterColorLerp = {0.064f, 0.119f};
+  m.refraction = 0.375f;
+  m.fresnelBias = 0.15f;
+  m.fresnelPower = 1.5f;
+  m.unitReflection = 0.5f;
+  m.skyReflection = 1.5f;
+  m.sunShininess = 50;
+  m.sunStrength = 10;
+  m.waterSunDirection = {0.0995f, -0.9626f, 0.2519f};
+  m.waterSunColor = {0.81f, 0.47f, 0.33f};
+  m.sunReflection = 5;
+  m.sunGlow = 0.1f;
+  m.waterCubemap = m.skyCubemap;
+  m.waterRamp = "/textures/engine/waterramp.dds";
+  m.waveRepeat = {0.0009f, 0.009f, 0.05f, 0.5f};
+  for (ScmapFile::Wave& w : m.waves) w = {{0.005f, 0.005f}, "/textures/engine/waves.dds"};
+  m.minimap = {24, static_cast<int32_t>(0xff2b5a8c), static_cast<int32_t>(0xff707070), static_cast<int32_t>(0xff8ca3b3),
+               static_cast<int32_t>(0xff3a5c2a), static_cast<int32_t>(0xffbfb58c)};
+  m.albedo[0] = {"/env/evergreen2/layers/evgrass005_albedo.dds", 4};
+  m.albedo[9] = {"/env/evergreen/layers/macrotexture000_albedo.dds", 128};
+  m.normal[0] = {"/env/evergreen2/layers/evtrans01_normals.dds", 4};
+  m.normalMapSize = {n, n};
+  m.normalMaps = {PlainDxt5(n, n, 0x8410, 128)};
+  m.maskLow = m.maskHigh = PlainDds(n / 2, n / 2, 0);
+  m.waterMaps = {PlainDxt5(n / 2, n / 2, 0, 0)};
+  m.foam = m.depthBias = std::vector<uint8_t>(static_cast<size_t>(n / 2) * (n / 2), 0);
+  m.flatness = std::vector<uint8_t>(static_cast<size_t>(n / 2) * (n / 2), 255);
+  m.terrainTypes.assign(static_cast<size_t>(n) * n, 1);
+  return m;
+}
+
+bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m, std::string* why) {
+  if (!GoodName(n.name)) return *why = "the map's name may hold letters, digits and _ only, 40 at most", false;
+  if (n.starts.empty() || n.starts.size() > 16) return *why = "a map has 1 to 16 start places", false;
+  std::string scmap;
+  if (!m.Write(&scmap, why)) return false;
+  for (const std::vector<NewMap::Point>* points : {&n.starts, &n.mass, &n.hydrocarbon})
+    for (NewMap::Point p : *points)
+      if (!(p.x >= 0 && p.z >= 0 && p.x <= static_cast<float>(m.width) && p.z <= static_cast<float>(m.height)))
+        return *why = "a start place or a resource lies outside the map", false;
+  if (!hostfs::IsDirectory(mapsFolder)) return *why = "there is no such maps folder", false;
+
+  const std::string folder = mapsFolder + "/" + n.name, base = folder + "/" + n.name;
+  if (hostfs::Stat(folder)) {
+    const std::optional<std::string> old = hostfs::ReadFile(base + "_scenario.lua");
+    if (!old || old->compare(0, kOurs.size(), kOurs) != 0) return *why = "another map has this name", false;
+  } else {
+    std::error_code ec;
+    std::filesystem::create_directory(std::filesystem::path(std::u8string(folder.begin(), folder.end())), ec);
+    if (ec) return *why = "the map's folder cannot be made", false;
+  }
+  // each beside its old file, then all in their places (the scenario first: a half-written folder is still ours)
+  const std::pair<const char*, std::string> files[] = {
+      {"_scenario.lua", ScenarioLua(n, m)}, {"_save.lua", SaveLua(n, m)}, {"_script.lua", std::string(kScriptLua)}, {".scmap", std::move(scmap)}};
+  for (const auto& [end, text] : files)
+    if (!hostfs::WriteFile(base + end + ".new", text)) return *why = "the map cannot be written", false;
+  for (const auto& [end, text] : files)
+    if (!hostfs::RenameOver(base + end + ".new", base + end)) return *why = "the map cannot be written", false;
+  return true;
+}
+
+}  // namespace moho
