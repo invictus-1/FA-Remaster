@@ -328,6 +328,11 @@ std::string CommandList() {
 
 MapCommands::MapCommands(render::WorldPicture* picture, const moho::Vfs* vfs, const std::string& work) : picture_(picture), vfs_(vfs), work_(work) {
   maps_ = vfs_->FindFiles("/maps", "*.scmap");
+  // (FAF's co-op missions on a map of the game hold a file of some letters in the map's place: no map)
+  std::erase_if(maps_, [vfs](const std::string& path) {
+    const auto info = vfs->GetFileInfo(path);
+    return !info || info->size < 1024;
+  });
   ApplyLooks();
 }
 
@@ -470,19 +475,19 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.planet = render::PlanetLight();
   ground_.unsaved = false;
   ground_.sculpture = std::make_shared<Sculpture>();
-  if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return false;
+  if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return *why = "the map's own file cannot be read: " + *why, false;
   ground_.paint = std::make_shared<render::GroundPaint>();
   ground_.paint->Begin(ground_.sculpture->overlay.width(), ground_.sculpture->overlay.height());
   if (std::ifstream painted(OverlayFile("paint.bin"), std::ios::binary); painted) {
     const std::string file((std::istreambuf_iterator<char>(painted)), std::istreambuf_iterator<char>());
-    if (!ground_.paint->Read(file, why)) return *why = "paint.bin: " + *why, false;
+    if (!ground_.paint->Read(file, why)) return *why = OverlayFile("paint.bin") + " cannot be read: " + *why, false;
   }
-  if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = "heights.bin: " + *why, false;
+  if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = OverlayFile("heights.bin") + " cannot be read: " + *why, false;
   std::ifstream in(OverlayFile(), std::ios::binary);
   if (!in) return true;  // (none saved)
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   JsonValue json;
-  if (!render::ReadJson(text, &json, why)) return false;
+  if (!render::ReadJson(text, &json, why)) return *why = OverlayFile() + " cannot be read: " + *why, false;
   ground_.layers = render::ReadLayerLooks(json);
   ground_.planet = render::ReadPlanetLight(json["planet"]);
   return true;
@@ -655,9 +660,8 @@ bool MapCommands::Begin(double tick) {
     again_ = false;
     const bool read = ReadOverlay("walked", &why);
     if (!read || !OpenMap(*found)) {
-      const std::string file = OverlayFile();
       ground_ = before_;
-      return failed(read ? "the map could not be begun" : file + " cannot be read: " + why);
+      return failed(read ? "the map could not be begun" : why);
     }
     return false;
   }
@@ -955,7 +959,7 @@ bool MapCommands::Begin(double tick) {
       if (!ReadOverlay(ground_.sculpture->Kept(), &why)) {
         ground_ = before_;
         ShowHeights(false);
-        return failed(OverlayFile() + " cannot be read: " + why);
+        return failed(why);
       }
       undo_.clear();
       redo_.clear();

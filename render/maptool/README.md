@@ -19,6 +19,8 @@ Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxco
 | `--commands`, `--version` | print the list of commands; the build |
 
 The first start compiles some 300 shaders (half a minute); later ones take a few seconds.
+The program has no console: what it prints goes where its starter sends it, else into `<work>/log.txt`. One program a work folder: a second start
+shows the first one's window and ends (3). While nothing happens it draws 30 pictures a second in front, 10 behind another window, none when put away.
 
 Window: drag with the right button to turn and tilt, with the middle button (or WASD / arrows) to move, wheel to zoom to the pointer, Q / E to
 turn, Home for the whole map.
