@@ -6,6 +6,7 @@
 
 
 #include <stdlib.h>
+#include <string.h>
 
 #define lmem_c
 
@@ -43,6 +44,34 @@
 #endif
 
 
+/*
+** MOHO64: a state made while the host works in the game's own block of memory (src/core/sim_heap.h) takes all its
+** memory there. The host sets the three functions; without them nothing changes. LUA_BLOCK_BASE and LUA_BLOCK_SIZE
+** are simheap::kBase and kReserve (src/core/sim_heap_new.cpp checks that).
+*/
+int (*lua_gpg_block_wanted) (void) = NULL;  /* a new state goes there now */
+void *(*lua_gpg_block_realloc) (void *block, size_t size) = NULL;
+void (*lua_gpg_block_free) (void *block) = NULL;
+#define inblock(p)	((unsigned long long)(size_t)(p) - LUA_BLOCK_BASE < LUA_BLOCK_SIZE)
+
+
+void *luaM_outrealloc (void *p, size_t size) {
+  if (p ? inblock(p) : (lua_gpg_block_wanted && lua_gpg_block_wanted())) return lua_gpg_block_realloc(p, size);
+  return realloc(p, size);
+}
+
+void *luaM_outcalloc (size_t n, size_t size) {
+  void *p = luaM_outrealloc(NULL, n * size);
+  if (p) memset(p, 0, n * size);
+  return p;
+}
+
+void luaM_outfree (void *p) {
+  if (p && inblock(p)) lua_gpg_block_free(p);
+  else free(p);
+}
+
+
 #define MINSIZEARRAY	4
 
 
@@ -72,7 +101,8 @@ void *luaM_realloc (lua_State *L, void *block, lu_mem oldsize, lu_mem size) {
   lua_assert((oldsize == 0) == (block == NULL));
   if (size == 0) {
     if (block != NULL) {
-      l_free(block, oldsize);
+      if (inblock(block)) lua_gpg_block_free(block);
+      else l_free(block, oldsize);
       block = NULL;
     }
     else return NULL;  /* avoid `nblocks' computations when oldsize==size==0 */
@@ -80,7 +110,9 @@ void *luaM_realloc (lua_State *L, void *block, lu_mem oldsize, lu_mem size) {
   else if (size >= MAX_SIZET)
     luaG_runerror(L, "memory allocation error: block too big");
   else {
-    block = l_realloc(block, oldsize, size);
+    if (block ? inblock(block) : L ? inblock(L) : (lua_gpg_block_wanted && lua_gpg_block_wanted()))
+      block = lua_gpg_block_realloc(block, size);
+    else block = l_realloc(block, oldsize, size);
     if (block == NULL) {
       if (L)
         luaD_throw(L, LUA_ERRMEM);

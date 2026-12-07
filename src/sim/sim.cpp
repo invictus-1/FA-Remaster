@@ -1082,6 +1082,25 @@ Sim::Sim(Vfs* vfs, std::vector<std::string> hookDirs, std::vector<std::string> m
 
 std::unique_ptr<ScriptState> Sim::TakeRules() { return std::move(rules_); }
 
+void Sim::BeforeSave() {
+  for (size_t i = 0; i < kSimCacheSlots; ++i) cacheSites[i] = caches[i] ? detail::g_cacheSites[i].load() : nullptr;
+}
+
+void Sim::AfterLoad(Vfs* vfs) {
+  vfs_ = vfs;
+  if (rules_) rules_->SetVfs(vfs);
+  if (state_) state_->SetVfs(vfs);
+  skeletons_->SetVfs(vfs);
+  rec_ = nullptr;
+  events = nullptr;
+  (void)workers_.release();  // (its threads belong to the process that saved)
+  workers_ = std::make_unique<WorkerPool>(ThreadsFromEnvironment(), ParCheckFromEnvironment());
+  std::shared_ptr<void> was[kSimCacheSlots];
+  for (size_t i = 0; i < kSimCacheSlots; ++i) was[i] = std::move(caches[i]);
+  for (size_t i = 0; i < kSimCacheSlots; ++i)
+    if (was[i]) caches[detail::SlotOfSite(cacheSites[i])] = std::move(was[i]);
+}
+
 static bool CmdOrderCheck();  // (MOHO64_CMDORDER_CHECK: Sim::CommandOrder)
 Sim::~Sim() {
   if (surfaceSpec_ && surfaceSpec_->active()) {

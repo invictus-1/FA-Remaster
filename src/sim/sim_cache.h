@@ -24,14 +24,21 @@ void NoteLazyFillInTask(const char* what);
 constexpr size_t kSimCacheSlots = 32;  // (16 sites today)
 
 namespace detail {
-inline size_t NewSimCacheSlot() {
-  static std::atomic<size_t> next{0};
-  const size_t s = next++;
+// The sites by slot (their addresses: the same in every run of one build, the numbers are not). A loaded game's sites
+// that this process has not reached yet get their slot from SlotOfSite ahead of their first use.
+inline std::atomic<const void*> g_cacheSites[kSimCacheSlots];
+inline std::atomic<size_t> g_cacheSitesMade{0};
+inline size_t SlotOfSite(const void* site) {
+  const size_t made = g_cacheSitesMade.load();
+  for (size_t i = 0; i < made && i < kSimCacheSlots; ++i)
+    if (g_cacheSites[i].load() == site) return i;
+  const size_t s = g_cacheSitesMade++;
   if (s >= kSimCacheSlots) {
     std::fprintf(stderr, "moho64: more SimCache sites than kSimCacheSlots (%zu): raise it in sim/sim_cache.h\n",
                  kSimCacheSlots);
     std::abort();
   }
+  g_cacheSites[s].store(site);
   return s;
 }
 }  // namespace detail
@@ -39,7 +46,7 @@ inline size_t NewSimCacheSlot() {
 template <class C>
 class SimCache {
  public:
-  SimCache() : slot_(detail::NewSimCacheSlot()) {}
+  SimCache() : slot_(detail::SlotOfSite(this)) {}
   SimCache(const SimCache&) = delete;
   SimCache& operator=(const SimCache&) = delete;
   // This site's container in the sim (S: Sim, sim/sim.h), made at the first call.

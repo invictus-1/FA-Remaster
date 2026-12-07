@@ -52,6 +52,12 @@
 #include "ltable.h"
 #include "ltm.h"
 
+/* (saved games, lmem.c: the collector's own lists lie where the state does) */
+#define malloc(n)	luaM_outrealloc(NULL, n)
+#define calloc(n, s)	luaM_outcalloc(n, s)
+#define realloc(p, n)	luaM_outrealloc(p, n)
+#define free(p)	luaM_outfree(p)
+
 
 #define WHITE0		(1<<0)
 #define WHITE1		(1<<1)

@@ -11,6 +11,60 @@
 // Only in the engine's program (moho64; tools/build_zig.py and CMakeLists.txt add this file to it alone): the
 // viewer's and the interface's builds, which compile src/core, src/script and src/sim themselves, keep the C
 // runtime's new and delete unless they add it too.
+//
+// A thread that works in the game's own block of memory (core/sim_heap.h, docs/save-load.md) takes its memory there;
+// delete goes by the address, so either kind may be freed anywhere.
 #if MOHO64_MIMALLOC
-#include <mimalloc-new-delete.h>
+#include <mimalloc.h>
+
+#include <new>
+
+#include "core/sim_heap.h"
+
+using moho::simheap::Contains;
+using moho::simheap::tl_heap;
+
+static inline void* New(std::size_t n) {
+  if (tl_heap < 0) return mi_new(n);
+  if (void* p = moho::simheap::Alloc(tl_heap, n)) return p;
+  throw std::bad_alloc();
+}
+static inline void* NewAligned(std::size_t n, std::align_val_t al) {
+  if (tl_heap < 0) return mi_new_aligned(n, static_cast<std::size_t>(al));
+  if (void* p = moho::simheap::Alloc(tl_heap, n, static_cast<std::size_t>(al))) return p;
+  throw std::bad_alloc();
+}
+static inline void Delete(void* p) noexcept {
+  if (Contains(p)) moho::simheap::Free(tl_heap, p);
+  else mi_free(p);
+}
+
+void* operator new(std::size_t n) { return New(n); }
+void* operator new[](std::size_t n) { return New(n); }
+void* operator new(std::size_t n, const std::nothrow_t&) noexcept {
+  return tl_heap < 0 ? mi_new_nothrow(n) : moho::simheap::Alloc(tl_heap, n);
+}
+void* operator new[](std::size_t n, const std::nothrow_t&) noexcept {
+  return tl_heap < 0 ? mi_new_nothrow(n) : moho::simheap::Alloc(tl_heap, n);
+}
+void* operator new(std::size_t n, std::align_val_t al) { return NewAligned(n, al); }
+void* operator new[](std::size_t n, std::align_val_t al) { return NewAligned(n, al); }
+void* operator new(std::size_t n, std::align_val_t al, const std::nothrow_t&) noexcept {
+  const std::size_t a = static_cast<std::size_t>(al);
+  return tl_heap < 0 ? mi_new_aligned_nothrow(n, a) : moho::simheap::Alloc(tl_heap, n, a);
+}
+void* operator new[](std::size_t n, std::align_val_t al, const std::nothrow_t& t) noexcept { return operator new(n, al, t); }
+
+void operator delete(void* p) noexcept { Delete(p); }
+void operator delete[](void* p) noexcept { Delete(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { Delete(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { Delete(p); }
+void operator delete(void* p, std::size_t) noexcept { Delete(p); }
+void operator delete[](void* p, std::size_t) noexcept { Delete(p); }
+void operator delete(void* p, std::align_val_t) noexcept { Delete(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { Delete(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { Delete(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { Delete(p); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { Delete(p); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { Delete(p); }
 #endif

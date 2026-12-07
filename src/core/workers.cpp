@@ -1,6 +1,8 @@
 // The sim's worker pool: see workers.h.
 #include "core/workers.h"
 
+#include "core/sim_heap.h"
+
 #include "core/placement.h"
 
 #include <algorithm>
@@ -236,6 +238,7 @@ void WorkerPool::RunChunks(int worker, bool timed) {
     explicit Channel(int c) { LogTallyChannel(c); }
     ~Channel() { LogTallyChannel(prev); }
   } channel(job_.channel);
+  simheap::Scope heap(job_.block ? simheap::kSimThreadHeap + worker : -1);
   WorkerStats& st = stats_[static_cast<size_t>(worker)];
   for (;;) {
     const size_t c = nextChunk_.fetch_add(1, std::memory_order_relaxed);
@@ -324,6 +327,7 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
   job_ = Job{fn, ctx, count, grain, (count + grain - 1) / grain};
   job_.stage = stage;
   job_.channel = LogTallyChannelNow();
+  job_.block = simheap::tl_heap >= 0;
 #if defined(TRACY_ENABLE)
   job_.chunkZone = chunkZone;
 #endif
