@@ -3,10 +3,15 @@
 The answer to the engine's question 4 (what moho64ui keeps only from past Syncs and events), for `docs/save-load.md`.
 Read in FAF's scripts (3840) and in `ui/`.
 
-## Built (2026-12-07), behind `MOHO64UI_SAVES=1`
+## Built (2026-12-07), on for players
 
-Off by default until the engine's checks of the block in moho64ui are through. Off, the Save window says that FA
-Remastered cannot save a game yet.
+Chris, 2026-12-07: "Yes, switch on". `MOHO64UI_SAVES=0` switches it off for a test.
+
+- **A game that cannot be saved** (the engine's block of memory was not free as it started): it plays as an ordinary one;
+  the Esc menu's Save row is greyed and its tooltip says why (`moho64ui_SaveBlocked`, hook `tabs.lua`).
+- **A save that fails** says why in plain words after "Save failed!": the disk too full (with what is free), the folder not
+  writable, or the engine's reason. The old file stays.
+- **The Save and Load windows show each file's size** (hook `filepicker.lua`): a game of 100 minutes with eight AIs is 1 GB.
 
 - **Saving** (`InternalSaveGame`, `GameSession::AskSave`): FAF's own Save window and quick save. The game is written after
   the next beat, so the orders given before are in it; a paused game's beats count too. The write runs on the beats'

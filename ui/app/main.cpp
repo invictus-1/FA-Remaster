@@ -894,6 +894,7 @@ int main(int argc, char** argv) {
     return true;
   };
   cfg.worldLoading = [&session]() { return session.Loading(); };
+  cfg.saveBlocked = [&session]() { return session.SaveBlocked(); };
   if (ui::GameSession::SavesOn()) {  // (saved games: game_session.h)
     cfg.saveGame = [&session](const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
                               std::string* why) { return session.AskSave(file, std::move(sync), std::move(state), std::move(done), why); };

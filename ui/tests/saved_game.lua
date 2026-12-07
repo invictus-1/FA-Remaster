@@ -1,4 +1,4 @@
--- Saved games (ours: docs/ui-saveload.md; MOHO64UI_SAVES=1). The case after "--" (/savecase):
+-- Saved games (ours: docs/ui-saveload.md). The case after "--" (/savecase):
 --   save:     a live game (--stage setup --session session_ai.lua --seed 7): at tick 300 two control groups, the camera
 --             moved, FAF's quick save; the game goes on to tick 900
 --   load:     the front end (--stage frontend --lua ... --game-lua ...): the quick save loaded; the groups and the
@@ -7,6 +7,9 @@
 --   replay:   the front end: LastGame (a loaded game's record) played to tick 890
 --   dialog:   a live game (seed 8) paused at tick 100, saved through FAF's save dialog, and played on; at tick 200 that
 --             save loaded through FAF's load dialog, over the running game, and played to tick 900
+--             Before it a save that cannot be written (a folder of its name is in the way) says so
+--   blocked:  a live game with MOHO64UI_SAVES=taken (the block of memory is not free): it plays, its Esc menu's Save row
+--             is greyed and a quick save says why
 --   campaign: the front end: the operation X1CA_002 launched, quick-saved 30 s after its opening film, played on for 60 s
 --   mission:  the front end: that save loaded, played on for 60 s
 --   refuse:   the front end: a file that is not there, one damaged at its head, one in its middle and one cut short are
@@ -90,6 +93,13 @@ local function Dialog(open, name)
     check(open .. ": the dialog is open", picker ~= false, true)
     if open == "CreateLoadDialog" then
         check("the save is in the dialog's list", GetSpecialFileInfo(picker:GetProfile(), name, "SaveGame") ~= nil and true, true)
+        local sizes = {}
+        for _, line in picker._filelistObjects do
+            if line.name:GetText() ~= '' then table.insert(sizes, line.name:GetText() .. ": " .. line.size:GetText()) end
+        end
+        LOG("TEST note sizes: " .. table.concat(sizes, ", "))
+        check("each save's size is shown", sizes[1] ~= nil and string.find(sizes[1], ": %d+ MB$") ~= nil, true)
+        if Arg("/savepicture") then WaitSeconds(1) return Finish() end
     end
     picker:SetFilename(name)
     picker:DoSelectBehavior()
@@ -139,8 +149,30 @@ ForkThread(function()
         check("the running game was left for the saved one", false, true)
         return Finish()
     end
+    if case == "blocked" then
+        Tick(100)
+        local tabs = import('/lua/ui/game/tabs.lua')
+        tabs.BuildContent('main')
+        WaitSeconds(1.5)
+        check("the Save row is greyed", tabs.controls.contentGroup.Buttons[1]:IsDisabled() and true, true)
+        check("the Load row is not", tabs.controls.contentGroup.Buttons[2]:IsDisabled() or false, false)
+        check("the reason is the memory's", string.find(moho64ui_SaveBlocked() or "", "memory") ~= nil, true)
+        local said = false
+        InternalSaveGame(File("Blocked"), "Blocked", function(worked, text) said = tostring(worked) .. " " .. tostring(text) end)
+        check("a save says the same", said, "false " .. tostring(moho64ui_SaveBlocked()))
+        if Arg("/savepicture") then return Finish() end
+        tabs.CollapseWindow()
+        check("the game plays on", Tick(300), true)
+        return Finish()
+    end
     if case == "dialog" then
         Tick(100)
+        check("this game can be saved", moho64ui_SaveBlocked(), nil)
+        local said = false
+        InternalSaveGame(File("In The Way"), "In The Way", function(worked, text) said = tostring(worked) .. " " .. tostring(text) end)
+        WaitFor(function() return said end, 2000)
+        LOG("TEST note " .. tostring(said))
+        check("a save that cannot be written says so", string.find(said or "", "^false The file could not be written into ") ~= nil, true)
         SessionRequestPause()
         WaitSeconds(1)
         check("paused", SessionIsPaused(), true)

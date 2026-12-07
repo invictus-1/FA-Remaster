@@ -2405,22 +2405,37 @@ bool TakePart(const std::string& in, size_t* at, std::string* s) {
   return true;
 }
 // This install's key for its saves (sim/saved_game.h): beside the preferences, never in a report.
+// Why a save was not written, for the player (shown after "Save failed!").
+std::string SaveFailure(const SaveError& error, const std::filesystem::path& folder) {
+  if (error.code != SaveError::CantOpen) return "FA Remastered could not save this game: " + error.text + ".";
+  std::error_code ec;
+  const std::filesystem::space_info disk = std::filesystem::space(folder, ec);
+  // (a long game's save is about 1 GB; the part written before it failed is gone again by now)
+  if (ec || disk.available >= (uintmax_t{2} << 30)) return "The file could not be written into " + hostfs::DisplayPath(TextOf(folder)) + ".";
+  return "The disk is too full: " + std::to_string(disk.available >> 20) + " MB are free, and a long game needs about 1000 MB.";
+}
 std::filesystem::path SaveKeyFile(const std::string& userDir) { return PathOf(userDir.empty() ? "." : userDir) / "savegames.key"; }
 }  // namespace
 
 bool GameSession::SavesOn() {
   static const bool on = [] {
     const char* v = std::getenv("MOHO64UI_SAVES");
-    return v && v[0] == '1';
+    return !v || v[0] != '0';
   }();
   return on;
 }
 
+std::string GameSession::SaveBlocked() const {
+  if (!SavesOn()) return "Saving is switched off for this start (MOHO64UI_SAVES).";
+  if (!sim_ || !last_ || play_ || net_) return "There is no game here that can be saved.";
+  if (!CanSaveGame(*sim_)) return "The memory a saved game needs was not free when this game started. Start FA Remastered again to save your next game.";
+  return {};
+}
+
 bool GameSession::AskSave(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
                           std::string* why) {
-  if (!sim_ || !last_ || play_ || net_) return *why = "there is no game here that can be saved", false;
-  if (save_) return *why = "a save is being written already", false;
-  if (!CanSaveGame(*sim_)) return *why = "this game cannot be saved", false;
+  if (*why = SaveBlocked(); !why->empty()) return false;
+  if (save_) return *why = "A save is being written already.", false;
   save_ = std::make_shared<Saving>();
   save_->file = file, save_->sync = std::move(sync), save_->state = std::move(state), save_->done = std::move(done);
   save_->after = beatsBegun_;
@@ -2465,13 +2480,14 @@ bool GameSession::ServeSave() {
          ec ? 0.0 : mb, std::chrono::duration<double>(std::chrono::steady_clock::now() - done->from).count());
   else
     Logf(LogLevel::Warning, "moho64ui: the game could not be saved to %s: %s", hostfs::DisplayPath(done->file).c_str(), done->error.text.c_str());
-  if (done->done) done->done(done->worked, done->error.code == SaveError::CantOpen ? "nowrite" : done->error.text);
+  if (done->done) done->done(done->worked, done->worked ? std::string() : SaveFailure(done->error, PathOf(done->file).parent_path()));
   return false;
 }
 
 bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why) {
   std::string text;
   SaveError error;
+  if (!hostfs::IsFile(file)) return *code = "CantOpen", *why = "the file is not there", false;  // (before the key, which a first save makes)
   // (the whole file is proven before a running game is left for it: 0.05 s for 40 MB)
   if (!ReadSavedGame(PathOf(file), SaveKeyFile(userDir), &text, &error) || !CheckSavedGame(PathOf(file), SaveKeyFile(userDir), &error)) {
     *why = error.text;
@@ -3012,6 +3028,12 @@ void GameSession::PrepareSession(const SessionDescription& session, const std::v
   loadSession_ = std::make_unique<SessionDescription>(session);
   if (!loaded_) {  // (a saved game's comes with its file: LoadSaved)
     ThreadsOverride threads(simThreads);  // (the pool is made with the Sim)
+    static const bool taken = [] {  // (a test: the block is taken, so the engine makes an ordinary game)
+      const char* v = std::getenv("MOHO64UI_SAVES");
+      return v && std::string(v) == "taken";
+    }();
+    static std::unique_ptr<Sim> holder;
+    if (taken && !holder) holder = NewGameSim(vfs_, hookDirs_, uids);
     if (SavesOn() && !session.replay) loadSim_ = NewGameSim(vfs_, hookDirs_, uids);
     else loadSim_ = std::make_unique<Sim>(vfs_, hookDirs_, uids);
   }

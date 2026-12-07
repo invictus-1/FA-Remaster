@@ -1619,7 +1619,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `GetResourceSharing`, `LaunchGPGNet`, `PointVector`, `RenderOverlayIntel`,
   `RenderOverlayMilitary`, `UserUnit:GetFootPrintSize`. Of these FAF's own interface scripts call only the prefetch
   functions (a hint to load ahead: nothing is lost), and the splash screen's. `InternalSaveGame` is built since
-  2026-12-07 (`docs/ui-saveload.md`; it saves only with MOHO64UI_SAVES=1 for now); the lab's `suite/stub_report.py` lists the
+  2026-12-07 (`docs/ui-saveload.md`; on for players; MOHO64UI_SAVES=0 switches it off); the lab's `suite/stub_report.py` lists the
   callers. (`--list-bindings` counts them; run it with `--session` so that the in-game ones and those the script
   core adds with a game's blueprints are registered.)
 

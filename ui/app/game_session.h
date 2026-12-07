@@ -113,9 +113,10 @@ class GameSession {
   // the table FAF's SinglePlayerLaunch.lua makes, at stack index `info` (the engine's
   // SessionFromSinglePlayerInfo). False with the reason.
   bool LaunchSinglePlayer(lua_State* L, int info, std::string* why);
-  // Saved games (docs/ui-saveload.md; the engine's sim/saved_game.h). Only with MOHO64UI_SAVES=1 (SavesOn) until the
-  // engine's checks are through; then a game, not a replay, lies in the engine's block of memory.
+  // Saved games (docs/ui-saveload.md; the engine's sim/saved_game.h). On unless MOHO64UI_SAVES=0: a game, not
+  // a replay, then lies in the engine's block of memory.
   static bool SavesOn();
+  std::string SaveBlocked() const;  // why the running game cannot be saved, for the player; empty: it can
   // InternalSaveGame: the running game goes into `file` once the beat begun next is through (so the orders given before
   // are in it), written on the beats' thread while the window goes on showing its picture; then done(worked, error).
   // `sync`, `state`: what the interface's scripts keep (ui/data/lua/savedgame.lua), as bytes.
