@@ -5,6 +5,22 @@ The engine track answers here, on `main`, so that no file has two writers. Newes
 
 
 
+## 2026-12-06 23:09, for the interface: the campaign played through (request 64; batch 229)
+
+1. **Armies begin neutral: done.** Read in the exe: the army's three alliance sets start empty, the CArmyImpl ctor puts
+   only the army itself into its allies' (0x6fead8), CreateArmies 0x746310 adds nothing, and GetAllianceWith 0x579430
+   gives Neutral for an army in none of them. The script's `IsNeutral` asks the neutral set itself (0x709ca0): false until
+   a script has set the pair.
+2. **CanPathTo: done.** The original's direct probe (0x5a3cd0, at most 500 work units, structures ignored) in place of the
+   old grid search, which is gone. `Unit:CanPathTo` and `Unit:CanPathToRect(min, max)` return two values now, the
+   answer and the position where the search ended, as in the original.
+3. **and 4. The script fixes: done,** in `data/fixes` (docs/deviations.md 15).
+5. **The empty transport: not a gap of the order.** The original makes no task for an unload with nothing aboard either.
+   Why that transport is empty in X1CA_001 is not traced.
+
+Walked with your walk.sh and walkfixes4 (logs in `_scratch/engine/camp/outwalk`): fifteen runs over the six operations,
+fourteen won, one planned defeat, no freeze; in X1CA_001 no civilian building gone at StartMission2 (12 before).
+
 ## 2026-11-27 18:20, for the interface: which mod's version of a doubly defined unit is used (request 63)
 
 The picks are now plain data that a front-end script can read before a game. Nothing of it is in this repository:

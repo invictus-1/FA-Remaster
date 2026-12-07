@@ -8,8 +8,7 @@
 // at most MaxSlope; water layers need at least MinWaterDepth everywhere under it.
 //
 // Searching: moves use the original's hierarchical search and land navigator (sim/hpath.cpp,
-// sim/landnav.cpp). FindPath below (a plain A* with line-of-sight smoothing) only answers
-// CanPathTo (TODO: the original's direct probe, pathfinding.md section 6).
+// sim/landnav.cpp); so do the scripts' CanPathTo questions (LandNavCanPathTo).
 #pragma once
 #include <algorithm>
 #include <array>
@@ -101,12 +100,6 @@ class PathGrid {
     if (pendingAny_) ApplyTerrainChanges();
     return cells_[static_cast<size_t>(z) * w_ + x];
   }
-  // How many held cells (of either grid) the footprint at origin (x, z) covers (FindPath's escape test).
-  uint16_t Blocked(int x, int z) const {
-    if (x < 0 || z < 0 || x >= w_ || z >= h_) return 0;
-    const size_t i = static_cast<size_t>(z) * w_ + x;
-    return static_cast<uint16_t>(blocked_[i] + blockedWater_[i]);
-  }
   // A structure of the land / water grid overlaps the footprint at origin (x, z).
   bool BlockedLand(int x, int z) const {
     return (x >= 0 && z >= 0 && x < w_ && z < h_) ? blocked_[static_cast<size_t>(z) * w_ + x] != 0 : false;
@@ -191,9 +184,6 @@ class Navigation {
   // the land grid holds a structure (unless the footprint has IgnoreStructures) and Water where the water grid does.
   // The path clusters' occupancy (GetOccupyData 0x76b770) asks it for every cell of a cluster's block.
   uint8_t OccupyFilterCaps(const NamedFootprint& fp, int x, int z) const;
-  // Waypoints from `from` to `to` (world positions; the footprint's centre). The last waypoint is
-  // `to`, or the nearest reachable cell to it. Returns false when no path exists at all.
-  bool FindPath(const NamedFootprint& fp, const Vec3& from, const Vec3& to, std::vector<Vec3>* out);
   // Structures: their footprints block movement (and building) until they are gone. fpCaps: the footprint's
   // OccupancyCaps, which pick the occupancy grids (OccLayersOf); none: nothing is held.
   // The original's COGrid keeps one BIT per cell and layer (BitArray2D at ogrid+0x38 land / +0x48 water): occupying

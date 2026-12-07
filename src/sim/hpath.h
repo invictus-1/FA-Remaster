@@ -126,7 +126,8 @@ class HPathTables {
   // engine's fixes and more than one thread); a value given in the environment wins. Its minimum: searches played
   // ahead in a beat (all armies' together), below which none is (on:N overrides).
   void SettleSearchesAhead(bool defaultOn);
-  // Synchronous search (CanPathTo's direct probe, 500 units).
+  // Synchronous search (PathQueue::WorkImmediate 0x765dd0, CanPathTo's direct probe: 500 units); t->result holds the
+  // path to the goal, or to the nearest node found when it answers false.
   bool SearchNow(PathTraveler* t, int budget);
   // Multicore step 2a, before WorkAll: what the queued searches would make lazily, made now: the occupancy grids
   // of their cluster maps and footprints, and with margin > 0 the data of the dirty or stale clusters within

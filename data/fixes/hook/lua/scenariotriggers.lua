@@ -35,3 +35,34 @@ function AreaTriggerThread(callback, areas, category, onceOnly, lessThan, aiBrai
         WaitTicks(1)
     end
 end
+
+-- FAF's CreateUnitNearTypeTriggerThread (line 423) measures the distance to `catUnit`, a name that does not exist: the
+-- thread stopped with an error as soon as the army had such a unit, so the trigger never fired (the dialogue at
+-- X1CA_004's jammer and X1CA_005's Fletcher).
+function CreateUnitNearTypeTriggerThread(callback, unit, brain, category, distance, name)
+    while not unit.Dead do
+        local at = unit:GetPosition()
+        for _, other in brain:GetListOfUnits(category, false) do
+            if VDist3(at, other:GetPosition()) < distance and not other:IsBeingBuilt() then
+                if name then
+                    callback(TriggerManager, name, unit, other)
+                else
+                    callback(unit, other)
+                end
+                return
+            end
+        end
+        WaitSeconds(0.5)
+    end
+end
+
+-- A death trigger asked for a unit that is already gone (X1CA_001's StartMission2: a civilian building lost in the
+-- cinematic before it) stops the calling thread in FAF's Unit.AddUnitCallback (EventCallbacks is nil after OnDestroy),
+-- and with it the mission's later attacks and dialogue. Such a trigger is left out.
+do
+    local make = CreateUnitDeathTrigger
+    function CreateUnitDeathTrigger(callback, unit)
+        if not unit.EventCallbacks then return end
+        return make(callback, unit)
+    end
+end

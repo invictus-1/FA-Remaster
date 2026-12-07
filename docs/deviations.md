@@ -398,6 +398,22 @@ says `the rules are loaded again with the engine's script fixes`, about one seco
   `MOHO64_FIXES=0` the aircraft's target becomes (5, 5) at 9982 and it is at (61, 139) by 10140, as the original's;
   with `MOHO64_FIXES=1` its target stays (227, 521) and it circles there (10140: (221, 491)).
 
+### 15. The campaign's scripts: an upgrade's old spelling and two triggers (2026-12-06)
+
+Found by the interface track's walks through every Forged Alliance operation (request 64); the fixes are its own.
+
+- **What is broken:**
+  - X1CA_006 (script line 599, Normal and Hard) asks Fletcher's commander for the upgrade `DamageStablization`, the
+    stock game's spelling. FAF's uel0001 has `DamageStabilization`: CreateEnhancement raises an error and mission 2
+    never begins.
+  - `CreateUnitNearTypeTriggerThread` (FAF's `lua/scenariotriggers.lua` line 423) names `catUnit`, which does not exist:
+    the thread stops, and the dialogue at X1CA_004's jammer and X1CA_005's Fletcher never comes.
+  - `CreateUnitDeathTrigger` on a unit already gone raises an error in `Unit.AddUnitCallback` and stops the mission's
+    own thread (X1CA_001's StartMission2: its later attacks and dialogue never come).
+- **The fixes:** `data/fixes/hook/units/uel0001/UEL0001_script.lua` (the old spelling is taken for the new one) and
+  `data/fixes/hook/lua/scenariotriggers.lua` (the thread again with the right name; a death trigger for a unit that is
+  gone is left out). Off with Sim::fixes, as all of them.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

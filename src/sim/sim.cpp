@@ -650,7 +650,9 @@ int l_IsEnemy(lua_State* L) {
   return 1;
 }
 int l_IsNeutral(lua_State* L) {
-  lua_pushboolean(L, Relation(L) == 1);
+  const int r = Relation(L);
+  // (the neutral set itself, 0x707bf0: empty until a script fills it)
+  lua_pushboolean(L, r == 1 && S(L)->GetArmy(L, 1)->allianceSet[S(L)->GetArmy(L, 2)->index - 1]);
   return 1;
 }
 // EAlliance by name (sim/enum_arg.h, SCR_GetEnum 0x4d2550: 0x7096d6 / 0x709866) as our relation numbers (0 enemy,
@@ -667,6 +669,7 @@ int l_SetAlliance(lua_State* L) {
   if (!a || !b) return luaL_error(L, "Invalid army");
   a->alliance[b->index - 1] = r;
   b->alliance[a->index - 1] = r;
+  a->allianceSet[b->index - 1] = b->allianceSet[a->index - 1] = 1;
   return 0;
 }
 int l_SetAllianceOneWay(lua_State* L) {
@@ -675,6 +678,7 @@ int l_SetAllianceOneWay(lua_State* L) {
   int r = ParseRelation(L, 3);
   if (!a || !b) return luaL_error(L, "Invalid army");
   a->alliance[b->index - 1] = r;
+  a->allianceSet[b->index - 1] = 1;
   return 0;
 }
 
@@ -1861,7 +1865,13 @@ bool Sim::CreateArmies(const ReplayHeader& replay) {
   }
   lua_pop(L, 2);
   for (auto& a : armies_) {
-    a->alliance.assign(armies_.size(), 0);
+    // Neutral towards every other army until a script says otherwise: the army's base ctor (0x6fd520) makes the three
+    // alliance sets empty, the CArmyImpl ctor puts only the army itself into its allies' (0x6fead8), CreateArmies
+    // 0x746310 adds nothing, and GetAllianceWith 0x579430 gives 0 (Neutral) for an army in none of them. (A skirmish's
+    // scripts set every pair; a campaign's save lists only some: X1CA_001's UEF and Civilians are such a pair.)
+    a->alliance.assign(armies_.size(), 1);
+    a->alliance[a->index - 1] = 0;  // (its own place: never asked, every reader compares the armies first)
+    a->allianceSet.assign(armies_.size(), 0);
     a->unitCap = cap;
   }
 

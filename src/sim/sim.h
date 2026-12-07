@@ -113,6 +113,10 @@ class Army {
   std::string personality;
   std::vector<int> sources;  // command sources allowed to command this army (army+0x130, replay header)
   std::vector<int> alliance;  // per army index: 0 enemy, 1 neutral, 2 ally
+  // per army index: a script has set the alliance towards it. Until then the original's three sets (neutral, ally,
+  // enemy: army+0xc8, +0xe8, +0x108) hold nothing of it: GetAllianceWith 0x579430 says Neutral, the script's
+  // IsNeutral 0x709ca0 (which asks the neutral set itself) says false.
+  std::vector<uint8_t> allianceSet;
   std::vector<Unit*> units;   // the army's live units, by entity id
 };
 

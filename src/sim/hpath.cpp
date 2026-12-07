@@ -1599,8 +1599,7 @@ bool HPathTables::SearchNow(PathTraveler* t, int budget) {
   Search s;
   Begin(s, t);
   int r = WorkOnce(s, &budget);
-  if (r == 2) return false;
-  Finish(s, r == 1);
+  Finish(s, r == 1);  // (WorkImmediate 0x765e55: FinishQuery(r == 1), out of work units too: the best node's path)
   return r == 1;
 }
 

@@ -81,6 +81,9 @@ bool LandFreeSpot(Sim& sim, const Unit* u, Vec3* pos);
 void LandNavBackground(Sim& sim);
 // The goal as a rect of cells [x0, x1) x [z0, z1) (a 1x1 goal moves to a free spot nearby).
 void LandNavSetGoalRect(Sim& sim, Unit* u, int x0, int z0, int x1, int z1, bool speedThrough);
+// CAiNavigatorLand::CanPathTo 0x5a3cd0: can the unit get into the goal rect of cells, by a search of at most 500 work
+// units on a path finder of its own (the unit's move goes on untouched). *at: where that search's path ends.
+bool LandNavCanPathTo(Sim& sim, Unit* u, const int goal[4], Vec3* at);
 // The unit's move is aborted: the navigator forgets its goal (no event).
 void LandNavStop(Sim& sim, Unit* u);
 void LandNavGone(Sim& sim, Unit* u);  // KillCleanup deleted the navigator: its waiting search leaves the queue
