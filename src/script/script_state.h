@@ -39,6 +39,7 @@ class ScriptState {
   lua_State* L() const { return L_; }
   Kind kind() const { return kind_; }
   Vfs* vfs() const { return vfs_; }
+  void SetVfs(Vfs* vfs) { vfs_ = vfs; }  // (a loaded game: Sim::AfterLoad)
 
   // Hook directories from the init file's `hook` table (e.g. "/schook").
   void SetHookDirs(std::vector<std::string> dirs) { hookDirs_ = std::move(dirs); }

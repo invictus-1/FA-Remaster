@@ -60,6 +60,7 @@ class Skeleton {
 class SkeletonCache {
  public:
   explicit SkeletonCache(Vfs* vfs) : vfs_(vfs) {}
+  void SetVfs(Vfs* vfs) { vfs_ = vfs; }  // (a loaded game: Sim::AfterLoad)
   const Skeleton* Get(const std::string& meshFile);  // nullptr if missing or unreadable
 
  private:

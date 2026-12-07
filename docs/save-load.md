@@ -1,0 +1,79 @@
+# Saved games: the design (started 2026-12-06)
+
+Status, 2026-12-06 22:25: the headless program saves and loads (MOHO64_SIMHEAP=1 with MOHO64_SAVE_AT=<tick>:<file>, then
+MOHO64_LOAD=<file>; the program's base must be fixed, see part 3). A trial behind switches: no player can reach it yet.
+
+| Game | Saved at | Played on to | Threads | Result against the same game not interrupted by a load |
+|---|---|---|---|---|
+| 4v4 pro replay (4v4_3) | tick 6000 (291 MB, 0.17 s) | 10,800 | 1 | identical on all 4,801 ticks, Lua object counts too |
+| replay 42, nine M28 armies | tick 19,000 (4.9 GB, 2.1 s) | 20,400 | 16 | identical on all 1,401 ticks, Lua object counts too |
+
+Still to do: smaller files, the audit (part 4), the interface's and the renderer's side (part 6), the fixed base in the
+builds, a loaded game's own replay, the two-hour game.
+
+## What it has to do
+
+- Play N beats, save, load in a new process, play on: the same game as one never saved, by the fingerprint
+  (sim/fingerprint.h), beat for beat.
+- The test that counts: a long, large game with M28 (the original's 32-bit program fails there, GitHub issue 11).
+  Chris's 40-minute test game (replay 42, ten armies, nine of them M28) has 437 MB of live Lua data at tick 19800 just
+  after a collection, and up to 4.1 GB with the garbage not yet collected.
+
+## The ways considered
+
+| Way | For | Against |
+|---|---|---|
+| A. Every class writes and reads its fields | could survive an engine update, with version code | about 70,000 lines of simulation, shared tasks, std::function, the whole Lua heap with its coroutines; every later field can be forgotten; weeks |
+| B. Session + command stream, played again on load | exists today (a replay), exact | 9.5 ms a beat: about 4 minutes for a 40-minute game, far longer for two hours |
+| **C. The simulation's memory as one block, written and put back at the same address** | nothing can be forgotten; the Lua heap and its coroutines come along; loads in seconds (to be measured) | a save fits only the build that made it |
+
+Chosen: C. The save also holds B's data (session and commands so far), which the replay of a loaded game needs anyway.
+
+## Why C can work here
+
+- A beat leaves nothing on the C stack: script threads are Lua 5.0 coroutines, whose stacks are heap blocks.
+- The state lives in the Sim (multicore step 1 moved the process-wide variables into it). The mutable statics left in
+  src/ look like scratch lists, switches and log bookkeeping (a first grep, not proven: the audit below decides).
+- Nothing is computed from where an object lies (docs/two-copies.md, MOHO64_LAYOUT_SHIFT).
+
+## Parts
+
+1. **The block** (src/core/sim_heap): address space reserved at one fixed address, committed as it grows. A size-class
+   allocator whose own bookkeeping lies inside the block. One heap for Lua (one thread at a time), one per worker for
+   C++ objects, with frees from other threads handed back to the owner. Only the game's Sim uses it; any other Sim (the
+   menu's flight, the viewer) stays on today's allocators.
+2. **What goes in:** while a thread works for the Sim (its constructor, Start, Tick, PausedBeat, the command calls, the
+   worker tasks), operator new takes from the block. delete and Lua's free look at the address. Scratch lists that
+   outlive a Sim (thread_local, static) must stay out.
+3. **Links to the outside**, to be set again after a load: vtables and function pointers (the program at a fixed
+   address, or every save refused when the base differs), Vfs, WorkerPool, files, the events list, the host's flags,
+   mutexes and thread ids.
+4. **The audit, the safety net:** a check mode that walks the block for values that point into memory outside it, and
+   walks the program's statics and thread-locals for values that point into it. Each hit is fixed or listed with its
+   reason. Saving is not offered to players before the list is empty.
+5. **The file:** header (build stamp, map, mods, tick, time, the interface's own data), the block's used pages
+   compressed, the command stream so far, a checksum. Written beside the old one and then renamed, so that a failed
+   save never destroys a good one. Another build's file is refused with a plain message.
+6. **The hosts:** what the interface and the renderer keep for themselves (standing effects, decals, props gone, wrecks
+   seen, selection groups, camera) is either handed out again after a load or saved by them in the header's part.
+
+## Proof, in order
+
+1. The allocator alone: the full gate identical, and no slower than mimalloc (replay 42, B1, B3-16k, quiet machine).
+2. Save and load in one process, then in a new process: fingerprints equal to the unsaved game's to the end.
+3. The same at several ticks of the pro replays, replay 42 and a two-hour game of eight M28 on Seton's Clutch.
+4. The audit's list empty.
+
+## Signing (needed before any player gets saving)
+
+A save is raw memory with function pointers in it: a file from a stranger could run code. So each install makes a
+random key of its own, the whole file is authenticated with it, and that is checked BEFORE a byte goes into the block.
+A save made on another PC is refused with a plain message.
+
+## Open questions
+
+- A full Lua collection before the save makes the file far smaller. Scripts can see a collection through weak tables:
+  measure whether it changes a game. If it does, the garbage is saved too.
+- The speed of our allocator against mimalloc's on the Lua heap: locality after a sweep is the risk (a free list per
+  page, as mimalloc has, not one per size).
+- A save file holds the game's loaded scripts and player names: it must never go into a problem report unasked.

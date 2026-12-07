@@ -40,5 +40,16 @@ void *luaM_growaux (lua_State *L, void *block, int *size, int size_elem,
                                     cast(lu_mem, n)*cast(lu_mem, sizeof(t)))))
 
 
+/* MOHO64: the game's own block of memory (lmem.c) */
+#define LUA_BLOCK_BASE	0x200000000000ULL
+#define LUA_BLOCK_SIZE	(64ULL << 30)
+extern int (*lua_gpg_block_wanted) (void);
+extern void *(*lua_gpg_block_realloc) (void *block, size_t size);
+extern void (*lua_gpg_block_free) (void *block);
+/* realloc / free for what the collector keeps outside Lua's byte count: in the block when the state's work is */
+void *luaM_outrealloc (void *p, size_t size);
+void *luaM_outcalloc (size_t n, size_t size);
+void luaM_outfree (void *p);
+
 #endif
 

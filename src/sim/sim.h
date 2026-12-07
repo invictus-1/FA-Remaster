@@ -890,6 +890,12 @@ class Sim {
   mutable std::shared_ptr<void> caches[kSimCacheSlots];  // sim/sim_cache.h: each SimCache site's container
   // MOHO64_DEBUG_OWNED (sim.cpp): what owned_ holds, by class, live and dead; `when` names the moment. Reads only.
   void ReportOwned(const char* when) const;
+  // A saved game (docs/save-load.md): BeforeSave notes which SimCache site each slot of `caches` is; AfterLoad, in the
+  // process that has read the block back, sets every link to the outside again (the file system, the worker pool, the
+  // slots' numbers, the recorder's file) before anything else touches the sim.
+  void BeforeSave();
+  void AfterLoad(Vfs* vfs);
+  const void* cacheSites[kSimCacheSlots] = {};
   uint64_t shellsFreed = 0;  // purged shells deleted so far (ProcessDestroyQueue); for the stats lines only
   // Keep an engine object alive for the session (objects scripts may still hold).
   ScriptObject* Own(std::unique_ptr<ScriptObject> o) {

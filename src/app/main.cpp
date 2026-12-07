@@ -51,6 +51,7 @@
 #include "sim/moments.h"
 #include "sim/session.h"
 #include "sim/sim_view.h"
+#include "core/sim_heap.h"
 #include "sim/sim_snapshot.h"
 #include "sim/sim.h"
 #include "sim/terrain.h"
@@ -639,11 +640,32 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   const ReplayHeader* header = &session.header;
   static const std::string none;
   const std::string* data = stream_ ? stream_ : &none;
-  Sim sim(&vfs, hookDirs, uids);
+  // MOHO64_SAVE_AT=<tick>:<file> writes the block after that tick; MOHO64_LOAD=<file> plays on from it (same arguments)
+  const char* loadFrom = getenv("MOHO64_LOAD");
+  const char* saveAt = getenv("MOHO64_SAVE_AT");
+  // MOHO64_SIMHEAP=1 (a trial, docs/save-load.md): the run's memory in the game's own block
+  std::optional<simheap::Scope> inBlock;
+  if (const char* v = getenv("MOHO64_SIMHEAP"); v && *v == '1') {
+    const char* why = "the block's address is taken";
+    if (!(loadFrom ? simheap::Read(loadFrom, &why) : simheap::Open())) {
+      Logf(LogLevel::Error, "simheap: %s", why);
+      return 1;
+    }
+    simheap::HookLua();
+    inBlock.emplace(simheap::kSimThreadHeap);
+  }
+  std::unique_ptr<Sim> simOwned;
+  if (loadFrom) {
+    simOwned.reset(static_cast<Sim*>(simheap::Root(0)));
+    simOwned->AfterLoad(&vfs);
+  } else {
+    simOwned = std::make_unique<Sim>(&vfs, hookDirs, uids);
+  }
+  Sim& sim = *simOwned;
   sim.sessionMods = header->mods;
   sim.recordSuffix = outSuffix;
   auto t0 = std::chrono::steady_clock::now();
-  if (!sim.LoadRules()) return 1;
+  if (!loadFrom && !sim.LoadRules()) return 1;
   auto t1 = std::chrono::steady_clock::now();
   sim.collectPrints = o.view;  // the scripts' print lines, as a console host takes them (before Start: its lines too)
   // MOHO64_SNAPSHOTS=1 (a check, sim/sim_snapshot.h): the sync point's copies an interface reads (placement test,
@@ -669,7 +691,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // units at tick 0). Reads only: the game is the same with it as without.
   std::unique_ptr<GameEvents> events = GameEvents::FromEnvironment(outSuffix);
   if (events) events->Attach(sim);
-  bool ok = sim.Start(session);
+  bool ok = loadFrom || sim.Start(session);
   auto t2 = std::chrono::steady_clock::now();
   Logf(LogLevel::Info, "moho64: sim start-up %s", ok ? "ok" : "FAILED");
 #ifdef MOHO64_CALLGRIND
@@ -683,9 +705,16 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   }
   // The command stream (sim/command_stream.cpp): the messages before each Advance are applied, then the beat
   // runs (or, while paused / after EndGame, only its end-of-beat part). --ticks counts game ticks.
-  CommandStream stream(*data, header->streamOffset);
+  std::unique_ptr<CommandStream> streamOwned;
+  if (loadFrom) {
+    streamOwned.reset(static_cast<CommandStream*>(simheap::Root(1)));
+    streamOwned->SetData(*data);
+  } else {
+    streamOwned = std::make_unique<CommandStream>(*data, header->streamOffset);
+  }
+  CommandStream& stream = *streamOwned;
   bool playStream = stream_ && !getenv("MOHO64_NO_STREAM");
-  int done = 0, paused = 0;
+  int done = loadFrom ? static_cast<int>(sim.tick()) : 0, paused = 0;
   sim.collectSync = o.view;
   sim.collectEffects = o.view;
   sim.collectSounds = o.view;
@@ -1031,7 +1060,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // MOHO64_FINGERPRINT=<file>: a line per beat for comparing two copies of the game (sim/fingerprint.h); beat 0 is
   // the state Start left. With a peer, the first beat the two differ at ends the run.
   std::unique_ptr<Fingerprint> fingerprint = ok ? Fingerprint::FromEnvironment(outSuffix) : nullptr;
-  bool diverged = fingerprint && !fingerprint->Beat(sim, 0);
+  bool diverged = fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done));
   // MOHO64_GAMEPRINT=<file> / MOHO64_GAMEPRINT_COMPARE=<file>: the game's own fingerprint, the light form a played game
   // keeps and a replay of it compares with (sim/fingerprint.h, GameFingerprint). Reads only.
   std::unique_ptr<GameFingerprint> gamePrint = ok ? GameFingerprint::FromEnvironment(outSuffix) : nullptr;
@@ -1298,6 +1327,16 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) {
       diverged = true;
       break;
+    }
+    if (saveAt && inBlock && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt)) && std::strchr(saveAt, ':')) {
+      const auto s0 = std::chrono::steady_clock::now();
+      sim.BeforeSave();
+      simheap::SetRoot(0, &sim);
+      simheap::SetRoot(1, &stream);
+      const char* why = "";
+      const bool saved = simheap::Write(std::strchr(saveAt, ':') + 1, &why);
+      Logf(LogLevel::Info, "simheap: tick %u saved: %s%s, %zu MB in use, %.2f s", sim.tick(), saved ? "ok" : "FAILED: ", why,
+           simheap::GetStats().spans / 16, std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count());
     }
     if (gamePrint) gamePrint->Beat(sim);
     eventsBeat(beatMs);

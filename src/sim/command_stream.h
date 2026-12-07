@@ -14,10 +14,11 @@ class Sim;
 
 class CommandStream {
  public:
-  CommandStream(const std::string& data, size_t offset) : d_(data), p_(offset) {}
+  CommandStream(const std::string& data, size_t offset) : d_(&data), p_(offset) {}
+  void SetData(const std::string& data) { d_ = &data; }  // (a loaded game: the same stream, read again)
   // Apply messages until the next Advance (true: a beat is due) or the end of the stream (false).
   bool ApplyUntilAdvance(Sim& sim);
-  bool AtEnd() const { return p_ >= d_.size(); }
+  bool AtEnd() const { return p_ >= d_->size(); }
   uint32_t beats() const { return beats_; }        // Advances read so far
   uint32_t messages() const { return messages_; }
   bool hadError() const { return error_; }
@@ -36,7 +37,7 @@ class CommandStream {
   void Apply(Sim& sim, int type, const std::string& payload);
   bool ReplayClientPasses(Sim& sim, int type, const std::string& payload);
   void CountIds(const Sim& sim, const std::vector<uint32_t>& ids);
-  const std::string& d_;
+  const std::string* d_;
   size_t p_;
   uint32_t beats_ = 0;
   uint32_t messages_ = 0;
