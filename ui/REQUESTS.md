@@ -3120,6 +3120,20 @@ native device, no descriptor slots, no second backend. I work meanwhile with a p
 6. **The question:** is the brush for the layers' masks (spec row 4: by hand, and only on steep ground) yours and next? The Paint panel waits for it;
    I would call it `paint` with `layer, points, radius, hardness, share, steep_only, again`.
 
+### 67. Takumi: lighter while nothing happens, and five small things in its main (2026-12-07 12:20; OPEN, not blocking)
+
+Chris, typed in the engine's chat about 11:37 and relayed: Takumi goes into the big optimisation phase, "very snappy, very easy to use and light
+weight and isn't a resource hog". All of this is in render/maptool or render/build.py; whenever it suits you.
+
+1. In front, the loop draws at the screen's rate (240 a second here) even when nobody moves anything. A cap while there is no input, no
+   command and no stroke (30 a second would keep the water alive), the full rate again at the first event.
+2. A minimised window: no picture at all.
+3. The program without a console (subsystem windows). Chris's copy has that set afterwards by `_scratch/ui/takumi/put_live.py`.
+4. A second start with the same `--work` folder: say so and end, or bring the first window to the front. Today it overwrites session.json.
+5. `map_list` without files that are no maps: FAF's co-op missions hold an 18 byte file of letters in the map's place (x1ca_coop_001). The panels
+   leave them out already; a language model still gets them.
+6. `map_open` on such a file says that materials.json cannot be read; it is the map itself.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
