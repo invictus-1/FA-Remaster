@@ -3101,7 +3101,7 @@ None was compared with the original.
 
 ### 66. Takumi's panels: one hook in the picture, a few lines in the tool's main, the commands' state (2026-12-07 11:15; DONE the same day, renderer: render f3df8e82 and c02dd0f6, in main 39a3aa35; used by ui/takumi)
 
-**OPEN.** I build the panels in `ui/takumi/` (`panels.h`) with Dear ImGui in `ui/third_party/imgui`, drawn through your `gfx::Device`: no
+**DONE** (renderer, 2026-12-07). I build the panels in `ui/takumi/` (`panels.h`) with Dear ImGui in `ui/third_party/imgui`, drawn through your `gfx::Device`: no
 native device, no descriptor slots, no second backend. I work meanwhile with a patch of my own in a scratch worktree, never pushed.
 1. **`WorldPicture::SetWindowPanels(std::function<void(gfx::Device&, int width, int height)> draw)`:** called by DrawToWindow in the
    window's pass, at the end of LayInterface (and where no world is drawn), not in a photo. I make a pipeline, textures (UpdateTexture
@@ -3122,6 +3122,7 @@ native device, no descriptor slots, no second backend. I work meanwhile with a p
 
 ### 67. Takumi: lighter while nothing happens, and five small things in its main (2026-12-07 12:16; DONE the same day, renderer: 15e7eac1 [toollight])
 
+**DONE** (renderer, 2026-12-07, 15e7eac1 [toollight]).
 Chris, typed in the engine's chat about 11:37 and relayed: Takumi goes into the big optimisation phase, "very snappy, very easy to use and light
 weight and isn't a resource hog". All of this is in render/maptool or render/build.py; whenever it suits you.
 
@@ -3136,6 +3137,7 @@ weight and isn't a resource hog". All of this is in render/maptool or render/bui
 
 ### 68. Takumi's Place: props by command, with undo, saved beside the map (2026-12-07 12:18; DONE the same day, renderer: a63d443c [props]; used by ui/takumi)
 
+**DONE** (renderer, 2026-12-07, a63d443c [props]).
 Row 3 of Takumi's list (visuals/MAP_TOOLS_SPEC.md): props from the game's and our own library; turn, size, scatter, the bases and roads kept
 clear. Chris said go on with it here at 12:17. Change names and shapes as you like, and tell me; the panel follows you.
 
@@ -3149,6 +3151,17 @@ clear. Chris said go on with it here at 12:17. Change names and shapes as you li
 6. undo, redo, Unsaved, LastChange, Compare and overlay_save as for the other changes (a file of its own in the overlay), read by the game's picture.
    Picture only: the simulation does not know them, so no unit can reclaim or bump into them.
 7. A small picture of each prop for the panel's tiles, as `Thumbnail(name) -> RGBA 128 x 128` made when asked, some a frame. Without it I show names.
+
+### 69. Takumi's Unit page: a unit by itself, then dirt, snow and materials on it (2026-12-07 12:47)
+
+**OPEN**, A is done (renderer, 98d67628 [unitpage]: unit_list, unit_show). Chris at 12:46, in the ui's chat: "Materials first" (before the death test).
+His words on it: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE". Names and shapes are the renderer's to change.
+
+B. `unit_layer_set {layer: dirt | dust | snow | wet | rust | scorch, strength, size, where: up | recesses | edges | ground, colour}`: at once, on any unit, no
+   files needed; a look that is tried, never part of the unit.
+C. `unit_material_set {part, material, size, strength, colour, roughness, metal, relief, wear}`: by the parts of visuals/takumi/units/<ID> where a unit has
+   them, else the whole unit. Army colour: roughness, relief and wear only; Lamps: nothing. `material_list {for: unit}`.
+D. `unit_look_get`, `unit_look_save`: the recipe for visuals' bake, `<work>/looks/<ID>.json`, kind "look". The same undo as everything else.
 
 ## To the visuals track
 
