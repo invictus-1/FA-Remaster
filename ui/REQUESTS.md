@@ -3177,7 +3177,7 @@ D. `effect_play {beside}`: the game's own beside ours.
 
 ### 71. Takumi: a ground texture recoloured as a copy of our own (2026-12-07 15:24)
 
-**OPEN**, not blocking. Step 4 of Chris's approved order. His words: visuals/MAP_TOOLS_SPEC.md, "RECOLOURING TEXTURES" ("some planets will need different color rocks/grass").
+**DONE** 2026-12-07 (render 6e8474fe: layer_colors, layer_edit, material_save, material_remove; the mix of E too). Step 4 of Chris's approved order. His words: visuals/MAP_TOOLS_SPEC.md, "RECOLOURING TEXTURES" ("some planets will need different color rocks/grass").
 Shapes and names are yours to change. The panel: Materials, "Edit a copy" under the chosen tile.
 
 A. `material_copy {material, name}`: a new material beside the old one, which is never changed; it is listed by material_list at once (kind "own").

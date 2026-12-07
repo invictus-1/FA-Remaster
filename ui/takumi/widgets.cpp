@@ -334,7 +334,7 @@ Slid Tint(const char* label, float* rgb) {
   return out;
 }
 
-Slid Colour(const char* label, float* rgb, const float* first) {
+Slid Colour(const char* label, float* rgb, const float* first, const char* unset) {
   Slid out;
   ImGui::PushID(label);
   bool* open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("open"), false);
@@ -345,7 +345,7 @@ Slid Colour(const char* label, float* rgb, const float* first) {
     PutText(list, ImVec2(s.box.Min.x, s.box.GetCenter().y), label, kText, look.theme->text);
     const ImVec2 a(s.box.Max.x - S(52), s.box.Min.y + S(4)), b(s.box.Max.x, s.box.Max.y - S(4));
     if (rgb[0] >= 0) list->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(ImVec4(rgb[0], rgb[1], rgb[2], 1)), S(6));
-    else PutText(list, ImVec2((a.x + b.x) / 2, (a.y + b.y) / 2), "Own", kTiny, look.theme->quiet, false, kMiddle);
+    else PutText(list, ImVec2((a.x + b.x) / 2, (a.y + b.y) / 2), unset, kTiny, look.theme->quiet, false, kMiddle);
     list->AddRect(a, b, Ink(*open ? 0.5f : 0.15f + 0.2f * Glow(s.id, s.hovered)), S(6), S(1));
   }
   if (*open) {
@@ -387,8 +387,8 @@ bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on
   return s.pressed;
 }
 
-bool Search(const char* id, char* text, size_t size, const char* empty) {
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(34), S(8)));
+bool Search(const char* id, char* text, size_t size, const char* empty, bool glass) {
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(glass ? 34.0f : 12.0f), S(8)));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, S(kRoundInside));
   ImGui::PushStyleColor(ImGuiCol_FrameBg, Ink(0.063f));
   ImGui::PushStyleColor(ImGuiCol_TextDisabled, look.theme->quiet);
@@ -396,7 +396,7 @@ bool Search(const char* id, char* text, size_t size, const char* empty) {
   ImGui::SetNextItemWidth(Room());
   const bool changed = ImGui::InputTextWithHint(id, empty, text, size);
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-  PutIcon(ImGui::GetWindowDrawList(), ImVec2(a.x + S(18), (a.y + b.y) / 2), icon::kSearch, 16, look.theme->quiet);
+  if (glass) PutIcon(ImGui::GetWindowDrawList(), ImVec2(a.x + S(18), (a.y + b.y) / 2), icon::kSearch, 16, look.theme->quiet);
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar(2);
   return changed;

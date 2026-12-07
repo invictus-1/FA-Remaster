@@ -183,6 +183,39 @@ struct Panels::Impl {
   std::string dragCommand, dragValues;  // the newest, until the one before is done
   int layer = 0;
   bool pickMaterial = false;
+  bool pickMix = false, pickColour = false;  // the material chosen is mixed in; the next click on the ground takes a colour
+  int groundHow = 0;                         // All of it, One colour, Mix
+  struct Own {
+    std::string name, from;
+    float to[3] = {-1, -1, -1};  // the colour given to one of its own
+  };
+  // A recoloured one's new colour, on the corner of its tile (the picture is the texture without changes).
+  void Dot(const float to[3], ImVec2 at, float each) const {
+    if (to[0] < 0) return;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const ImVec2 c(at.x + each - S(11), at.y + each - S(11));
+    list->AddCircleFilled(c, S(7), ImGui::ColorConvertFloat4ToU32(ImVec4(to[0], to[1], to[2], 1)));
+    list->AddCircle(c, S(7), IM_COL32_WHITE, 0, S(1.5f));
+  }
+  void TakeOwns(const JsonValue& v) {
+    owns.clear();
+    for (const JsonValue& m : v["mine"].items) {
+      Own o{m["name"].text, m["from"].StringOr("")};
+      std::ifstream in(work + "/materials/" + o.name + ".json");
+      JsonValue recipe;
+      std::string why;
+      if (render::ReadJson(std::string(std::istreambuf_iterator<char>(in), {}), &recipe, &why) && recipe["to"].items.size() == 3)
+        for (size_t c = 0; c < 3; ++c) o.to[c] = static_cast<float>(recipe["to"].items[c].number);
+      owns.push_back(std::move(o));
+    }
+  }
+  std::vector<Own> owns;  // the user's own materials
+  char ownName[41] = "";
+  std::string coloursOf;  // the layer and its texture whose colours they are
+  struct Shade {
+    float color[3], share;
+  };
+  std::vector<Shade> colours;
   char materialSearch[64] = "", mapSearch[64] = "", unitId[24] = "uel0201";
   bool mapMenu = true, settings = false, tries = false;  // (open: the list of maps, the settings, "Try in game")
 
@@ -248,7 +281,7 @@ struct Panels::Impl {
   // the whole map's picture
   std::vector<uint32_t> overview;
   int overviewWidth = 0, overviewHeight = 0;
-  bool overviewNew = false;
+  bool overviewNew = false, overviewOdd = false;
   float overviewWait = 0;
   render::gfx::Texture overviewTexture;
 
@@ -377,6 +410,22 @@ struct Panels::Impl {
       k.repeat = static_cast<float>(l["repeat_drawn"].NumberOr(0));
       k.relief = static_cast<float>(l["relief"].NumberOr(1));
       k.roughness = static_cast<float>(l["roughness"].NumberOr(0));
+      const JsonValue& e = l["edit"];
+      auto colour = [&e](const char* name, float out[3]) {
+        for (size_t c = 0; c < 3; ++c) out[c] = e[name].items.size() == 3 ? static_cast<float>(e[name].items[c].number) : -1.0f;
+      };
+      colour("pick", k.pick);
+      colour("to", k.to);
+      k.reach = static_cast<float>(e["reach"].NumberOr(0.3));
+      k.toStrength = static_cast<float>(e["strength"].NumberOr(1));
+      k.toBrightness = static_cast<float>(e["brightness"].NumberOr(1));
+      k.hue = static_cast<float>(e["hue"].NumberOr(0));
+      const std::string mix = e["mix"].StringOr("none");
+      k.mix = mix == "none" ? "" : mix;
+      k.share = static_cast<float>(e["share"].NumberOr(0.5));
+      k.where = e["where"].StringOr("patches");
+      k.patches = static_cast<float>(e["patches"].NumberOr(16));
+      k.mixRepeat = static_cast<float>(e["mix_repeat"].NumberOr(1));
     }
   }
   void Refresh() {
@@ -408,7 +457,16 @@ struct Panels::Impl {
         for (const JsonValue& m : v["materials"].items)
           if (m.text.rfind("tarmac", 0) != 0) materials.push_back(m.text);
         std::sort(materials.begin(), materials.end(), [](const std::string& a, const std::string& b) { return Friendly(a) < Friendly(b); });
+        TakeOwns(v);
       });
+  }
+  void ReadOwns() {
+    Run("material_list", "{}", [this](const JsonValue& v) { TakeOwns(v); });
+  }
+  static std::string OwnName(std::string s) {
+    std::replace(s.begin(), s.end(), '_', ' ');
+    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
   }
   void SendLight() {
     ownLight = false;
@@ -983,8 +1041,102 @@ struct Panels::Impl {
     SwitchCard("Steep ground only", "Flat ground keeps what it has.", &steepOnly);
   }
 
+  // One colour of the layer's texture given another: the grass, not the stones in it.
+  void OneColour(const std::string& number, render::LayerLook& k) {
+    auto send = [&](const char* value, const std::string& to, const Slid& s) { Send("layer_edit", "\"layer\":" + number + ",\"" + value + "\":" + to, s); };
+    if (const std::string of = number + (k.material.empty() ? LayerFile(layer) : k.material); coloursOf != of && !commands->Busy() && mine.empty()) {
+      coloursOf = of;
+      colours.clear();
+      Run("layer_colors", "{\"layer\":" + number + "}", [this](const JsonValue& v) {
+        for (const JsonValue& c : v["colors"].items)
+          if (c["color"].items.size() == 3) colours.push_back({{static_cast<float>(c["color"].items[0].number), static_cast<float>(c["color"].items[1].number), static_cast<float>(c["color"].items[2].number)}, static_cast<float>(c["share"].NumberOr(0))});
+      });
+    }
+    Heading("Which of its colours");
+    const int most = std::min<int>(static_cast<int>(colours.size()), 8);
+    const float wide = most ? (Room() - S(6) * static_cast<float>(most - 1)) / static_cast<float>(most) : 0;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    for (int i = 0; i < most; ++i) {
+      const Shade& c = colours[static_cast<size_t>(i)];
+      if (i) ImGui::SameLine(0, S(6));
+      ImGui::PushID(i);
+      const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + wide, a.y + S(34));
+      if (ImGui::InvisibleButton("##shade", ImVec2(wide, S(34))) && !commands->Busy()) Run("layer_edit", "{\"layer\":" + number + ",\"pick\":" + Triple(c.color) + "}");
+      if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      const bool on = k.pick[0] >= 0 && std::fabs(c.color[0] - k.pick[0]) + std::fabs(c.color[1] - k.pick[1]) + std::fabs(c.color[2] - k.pick[2]) < 0.004f;
+      list->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(ImVec4(c.color[0], c.color[1], c.color[2], 1)), S(6));
+      list->AddRect(a, b, on ? look.theme->accent : Ink(ImGui::IsItemHovered() ? 0.5f : 0.15f), S(6), S(on ? 2.5f : 1));
+      Tip("About " + std::to_string(static_cast<int>(c.share * 100 + 0.5f)) + " % of it");
+      ImGui::PopID();
+    }
+    if (!most) Hint("Reading its colours\xE2\x80\xA6");
+    Gap(8);
+    if (Button(pickColour ? "Click on the ground" : "Take it from the ground", {.on = pickColour, .width = -1})) pickColour = !pickColour;
+    if (k.pick[0] < 0) return;
+    Gap(12);
+    const Slid to = Colour("Becomes", k.to, k.pick);
+    send("to", Triple(k.to), to);
+    auto slider = [&](const char* label, const char* value, float* v, float low, float high, float plain) {
+      const Slid s = Slider(label, v, low, high, {.unit = "%", .as = 100, .plain = plain});
+      send(value, Number(*v), s);
+    };
+    slider("Colours like it too", "reach", &k.reach, 0, 1, 0.3f);
+    slider("Strength", "strength", &k.toStrength, 0, 1, 1);
+    slider("Its brightness", "brightness", &k.toBrightness, 0, 4, 1);
+    if (Button("Its own colour again", {.width = -1})) Run("layer_edit", "{\"layer\":" + number + ",\"pick\":null,\"to\":null}");
+  }
+  // A second material laid into it.
+  void Mixed(const std::string& number, render::LayerLook& k) {
+    Gap(12);
+    if (Button(k.mix.empty() ? "Choose a second material" : "Another second material", {.width = -1})) pickMaterial = pickMix = true;
+    if (k.mix.empty()) return Hint("It is laid into this one: moss between the stones, gravel in the sand.");
+    Heading(("With " + Friendly(k.mix)).c_str());
+    const char* words[] = {"Patches", "Hollows", "Tops"};
+    const char* names[] = {"patches", "hollows", "tops"};
+    int where = k.where == "hollows" ? 1 : k.where == "tops" ? 2 : 0;
+    if (Choice("##where", words, 3, &where)) Run("layer_edit", "{\"layer\":" + number + ",\"where\":\"" + names[where] + "\"}");
+    Gap(10);
+    auto slider = [&](const char* label, const char* value, float* v, float low, float high, const SliderLook& how) {
+      const Slid s = Slider(label, v, low, high, how);
+      Send("layer_edit", "\"layer\":" + number + ",\"" + value + "\":" + Number(*v), s);
+    };
+    slider("How much of it", "share", &k.share, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f});
+    if (where == 0) slider("Number of patches", "patches", &k.patches, 4, 64, {.plain = 16});
+    slider("Finer pattern", "mix_repeat", &k.mixRepeat, 1, 8, {.unit = "x", .digits = 1, .plain = 1});
+    if (Button("Without it", {.width = -1})) Run("layer_edit", "{\"layer\":" + number + ",\"mix\":\"none\"}");
+  }
+  // The layer as it is now, as a material of one's own.
+  void KeepMaterial(const std::string& number, const render::LayerLook& k) {
+    Heading("Keep it as a new material");
+    if (k.material.empty() && layers["layers"].items.size() > 0) {
+      bool ours = false;
+      for (const JsonValue& l : layers["layers"].items) ours = ours || (static_cast<int>(l["layer"].NumberOr(-1)) == layer && l["from"].kind == JsonValue::String);
+      if (!ours) return Hint("The game's own texture cannot be kept as a new one. Choose one of our materials first.");
+    }
+    Search("##ownname", ownName, sizeof ownName, "Its name", false);
+    Gap(8);
+    std::string name;
+    for (const char c : Lower(ownName)) name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    if (Button("Keep", {.primary = true, .enabled = !name.empty(), .width = -1}))
+      Run("material_save", "{\"layer\":" + number + ",\"name\":" + maptool::Quoted(name) + "}", [this](const JsonValue&) { *ownName = 0, ReadOwns(), Say("Kept. It is under Yours when you choose a material."); });
+  }
+  void PickMouse() {
+    if (page != kPageMap || tool != kToolMaterials || groundHow != 1 || pickMaterial || !side || settings || tries || ask != kAskNothing || map.empty()) pickColour = false;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!pickColour || io.WantCaptureMouse || !ImGui::IsMousePosValid()) return;
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    Vec3 at;
+    if (!ImGui::IsMouseClicked(0) || commands->Busy() || !commands->LandAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, &at)) return;
+    for (const auto& l : commands->LayersAt(at.x, at.z))
+      if (l.layer == layer && l.share > 0.02f && l.color[0] >= 0) {
+        pickColour = false;
+        return Run("layer_edit", "{\"layer\":" + std::to_string(layer) + ",\"pick\":" + Triple(l.color) + "}");
+      }
+    Say("This material does not lie there.");
+  }
+
   void MaterialsPanel() {
-    Title("Materials", pickMaterial ? "Choose what lies here instead." : "The ground is made of these. Choose one to change it.");
+    Title("Materials", pickMaterial ? pickMix ? "Choose what is mixed in." : "Choose what lies here instead." : "The ground is made of these. Choose one to change it.");
     if (!picture->world()) return;
     const float each = (Room() - S(24)) / 4;
     const std::string number = std::to_string(layer);
@@ -1000,14 +1152,30 @@ struct Panels::Impl {
       Gap(14);
       auto tile = [&](const std::string& name, const std::string& label, ImTextureID image) {
         next();
-        if (Tile(name.c_str(), label, image, layerLooks[layer].material == (name == "own" ? "" : name), each, true)) {
-          Run("layer_set", "{\"layer\":" + number + ",\"material\":" + maptool::Quoted(name) + "}");
-          pickMaterial = false;
+        if (Tile(name.c_str(), label, image, (pickMix ? layerLooks[layer].mix : layerLooks[layer].material) == (name == "own" ? "" : name), each, true)) {
+          Run(pickMix ? "layer_edit" : "layer_set", "{\"layer\":" + number + (pickMix ? ",\"mix\":" : ",\"material\":") + maptool::Quoted(name) + "}");
+          pickMaterial = pickMix = false;
         }
         Tip(name == "own" ? "The map's own texture" : name);
       };
       const std::string wanted = Lower(materialSearch);
-      if (wanted.empty()) tile("own", "The map's", pictures->Of(LayerFile(layer)));
+      if (wanted.empty() && !pickMix) tile("own", "The map's", pictures->Of(LayerFile(layer)));
+      if (!owns.empty() && !pickMix) {
+        bool any = false;
+        for (const Own& o : owns) {
+          if (OwnName(o.name).find(wanted) == std::string::npos && o.name.find(wanted) == std::string::npos) continue;
+          if (!any) Heading("Yours"), n = 0;
+          any = true;
+          tile(o.name, OwnName(o.name), MaterialPicture(o.from));
+          const bool out = ImGui::IsItemClicked(1);
+          Dot(o.to, ImGui::GetItemRectMin(), each);
+          if (out) {
+            Run("material_remove", "{\"name\":" + maptool::Quoted(o.name) + "}", [this](const JsonValue&) { ReadOwns(), Say("Taken out of the list. Maps that use it keep their look."); });
+            break;
+          }
+        }
+        if (any) Gap(4), Hint("The right button takes one of yours out of the list.");
+      }
       const struct {
         const char* name;
         const char* first;
@@ -1027,7 +1195,7 @@ struct Panels::Impl {
         }
       }
       Gap(14);
-      if (Button("Back", {.width = -1})) pickMaterial = false;
+      if (Button("Back", {.width = -1})) pickMaterial = pickMix = false;
       return;
     }
     Heading("Layers");
@@ -1036,6 +1204,7 @@ struct Panels::Impl {
       const int i = std::clamp(static_cast<int>(l["layer"].NumberOr(0)), 0, 9);
       next();
       if (Tile(std::to_string(i).c_str(), i == 9 ? "Wide tint" : LayerName(i), LayerPicture(i), layer == i, each)) layer = i;
+      if (layerLooks[i].pick[0] >= 0) Dot(layerLooks[i].to, ImGui::GetItemRectMin(), each);
       Tip((i == 0 ? "Under all others: " : i == 9 ? "Over all others: " : "Layer " + std::to_string(i) + ": ") + LayerName(i));
       there = there || layer == i;
     }
@@ -1046,8 +1215,20 @@ struct Panels::Impl {
     render::LayerLook& k = layerLooks[layer];
     Heading(layer == 9 ? "Wide tint" : LayerName(layer).c_str());
     ImGui::PushID(layer);
-    if (Button("Another material", {.width = -1})) pickMaterial = true;
-    Gap(14);
+    if (Button("Another material", {.width = -1})) pickMaterial = true, pickMix = false;
+    Gap(10);
+    if (layer != 9) {
+      const char* hows[] = {"All of it", "One colour", "Mix"};
+      Choice("##groundhow", hows, 3, &groundHow);
+    }
+    if (layer != 9 && groundHow) {
+      if (groundHow == 1) OneColour(number, k);
+      else Mixed(number, k);
+      KeepMaterial(number, k);
+      ImGui::PopID();
+      return;
+    }
+    Gap(10);
     auto send = [&](const char* value, const std::string& to, const Slid& s) { Send("layer_set", "\"layer\":" + number + ",\"" + value + "\":" + to, s); };
     auto slider = [&](const char* label, const char* value, float* v, float low, float high, const SliderLook& how) {
       const Slid s = Slider(label, v, low, high, how);
@@ -1058,10 +1239,15 @@ struct Panels::Impl {
     slider("Brightness", "brightness", &k.brightness, 0, 2, {.unit = "%", .as = 100, .plain = 1});
     slider("Contrast", "contrast", &k.contrast, 0, 2, {.unit = "%", .as = 100, .plain = 1});
     slider("Saturation", "saturation", &k.saturation, 0, 2, {.unit = "%", .as = 100, .plain = 1});
+    if (layer != 9) {
+      const Slid hue = Slider("Colours turned", &k.hue, -180, 180, {.unit = "degrees", .plain = 0});
+      Send("layer_edit", "\"layer\":" + number + ",\"hue\":" + Number(k.hue), hue);
+    }
     slider("Pattern size", "repeat", &k.repeat, 1, layer == 9 ? 1024.0f : 200.0f, {.unit = "m", .digits = 1, .bySquare = true, .plain = 0});
     slider("Relief", "relief", &k.relief, 0, 3, {.unit = "%", .as = 100, .plain = 1});
     slider("Dullness", "roughness", &k.roughness, -0.5f, 0.5f, {.unit = "%", .as = 100, .plain = 0});
     if (Button("Back to the map's own", {.width = -1})) Run("layer_reset", "{\"layer\":" + number + "}");
+    if (layer != 9) KeepMaterial(number, k);
     ImGui::PopID();
     Heading("How layers meet");
     const char* names[] = {"As the map", "Soft", "By height"};
@@ -1127,7 +1313,13 @@ struct Panels::Impl {
     const float green[3] = {0.30f, 0.45f, 0.14f}, grey[3] = {0.50f, 0.47f, 0.43f};
     const Slid colour = Colour("Colour", propLook.color, colourOf == 2 ? grey : green);
     Send("prop_color", props + ",\"color\":" + Triple(propLook.color), colour);
-    if (propLook.color[0] >= 0) Send("prop_color", props + ",\"strength\":" + Number(propLook.strength), Slider("Strength", &propLook.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1}));
+    if (colourOf != 3) {  // (grass has one)
+      const float autumn[3] = {0.62f, 0.33f, 0.10f}, dark[3] = {0.33f, 0.28f, 0.24f};
+      const Slid second = Colour("Second colour", propLook.also, colourOf == 2 ? dark : autumn, "None");
+      Send("prop_color", props + ",\"also\":" + Triple(propLook.also), second);
+      if (propLook.also[0] >= 0) Send("prop_color", props + ",\"also_share\":" + Number(propLook.alsoShare), Slider("How many have it", &propLook.alsoShare, 0, 1, {.unit = "%", .as = 100, .plain = 0.3f}));
+    }
+    if (propLook.color[0] >= 0 || propLook.also[0] >= 0) Send("prop_color", props + ",\"strength\":" + Number(propLook.strength), Slider("Strength", &propLook.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1}));
     Send("prop_color", props + ",\"brightness\":" + Number(propLook.brightness), Slider("Brightness", &propLook.brightness, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
     if (colourOf != 2) {
       Gap(6);
@@ -2417,7 +2609,7 @@ struct Panels::Impl {
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) Radius() = std::min(300.0f, Radius() * 1.15f);
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && light && page == kPageUnit && unitTool == kUnitLights && !commands->Busy() && !dragging) ChangeLights("lights_remove", ",\"light\":" + std::to_string(light)), light = 0;
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = false, mapMenu = settings = tries = false, LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = pickColour = false, mapMenu = settings = tries = false, LetGo();
   }
 
   void TakeOverview(float seconds) {
@@ -2425,7 +2617,8 @@ struct Panels::Impl {
     overviewWait = 1e9f;  // (until something changes)
     float w = 0, h = 0;
     picture->MapSize(&w, &h);
-    const float most = S(kMapSize);
+    const float most = S(kMapSize) + (overviewOdd ? 1.0f : 0.0f);  // (the picture is kept by its size: another one is drawn anew)
+    overviewOdd = !overviewOdd;
     overviewWidth = std::max(16, static_cast<int>(most * std::min(1.0f, w / h)));
     overviewHeight = std::max(16, static_cast<int>(most * std::min(1.0f, h / w)));
     overview = picture->DrawMinimap(overviewWidth, overviewHeight, false);
@@ -2524,6 +2717,7 @@ struct Panels::Impl {
     Drag();
     Brush(seconds);
     LightMouse();
+    PickMouse();
     TakeCheck();
     DrawCheck();
     if (commands->Play().On() && !PlaysHere() && playMine && mine.empty()) playMine = false, Run("play_stop", "{}");  // (the unit stands there again)
