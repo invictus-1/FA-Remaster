@@ -1505,6 +1505,45 @@ My side, once it is there: the mods manager's row of each of the two mods says "
 change to the mods themselves, nothing of the mods or the fixes in the public repository (the list is read from the
 player's own folder at run time).
 
+### 64. The campaign played through: five things on the simulation's side (2026-12-06, for the campaign step; 1 and 2 block it)
+Every stock operation was walked from its start to its end, headless, in moho64ui 54f38285 on `init_lab3840.lua` (3840 =
+3839 but for version.lua and the changelog). A lab-only hook beside a copy of `data/fixes` completes the objectives: the
+mobile enemies in the playable area and the objective's own targets die by damage, the rest by `ManualResult(true)`.
+With 3's script fix and the first of 4's in: won in all 17 runs of that set (the six operations, difficulties 1 to 3, UEF /
+Aeon / Cybran; not every combination), and the six runs whose commander dies end as a defeat. NOT shown by this: that
+an operation plays as in the original (no comparison with it was made), or that a person can win it.
+Everything is in `_scratch\ui\campaign_2026-12-06\`: `walk.sh OP DIFF FACTION ID nil MAXSECONDS` with `FIXES=walkfixes4`
+(example: `FIXES=walkfixes4 bash ./walk.sh X1CA_002 2 1 uef nil 1800`), logs in `outwalk\`.
+
+1. **Armies begin as enemies; I think the original begins them neutral** (sim.cpp:1864, `alliance.assign(n, 0)`).
+   X1CA_001's save lists nothing between UEF and Civilians, so in mission 2 the UEF's own point defenses (ueb2101,
+   ueb2301, ueb2303, army 4) shoot down the town the player must protect: 13 of 23 buildings gone when the cinematic
+   ends, 21 by 165 s. With every pair set to Neutral before InitializeScenarioArmies (`walkfixes6`): none lost.
+   What speaks for Neutral: the armies without any list (X1CA_002 `OrderNeutral`, X1CA_006 `ControlCenter`,
+   `OptionZero`), EAlliance 0 = Neutral, and FAF's skirmish setup setting 'Enemy' itself. I have NOT read the
+   original's army constructor: that decides it. It touches X1CA_002 and X1CA_006 too.
+2. **X1CA_002 freezes: single beats of 10 to 23 s**, many times in each run from about beat 1168 (mission 2) on; all
+   difficulties. Every freeze dump I put names to (three runs): ThreadScheduler -> Lua -> l_CanPathTo
+   (commands.cpp:3220) -> Navigation::FindPath (navigation.cpp:609 / 626). Callers of `unit:CanPathTo` in FAF's Lua:
+   aiattackutilities.lua:1465, aiutilities.lua:1431 / 1435; which of them it is, and how many calls a beat makes, I
+   did not measure. The runs shared processors 16-31 with your gate, so the seconds are too high; the kind is not.
+3. **X1CA_006 stops for good on Normal and Hard**: its script (line 599) asks Fletcher's commander for the upgrade
+   `DamageStablization`, the stock spelling; FAF's uel0001 has `DamageStabilization`, so CreateEnhancement raises an
+   error and mission 2 never starts. The only such name in the stock operations' CreateEnhancement calls. A fix that
+   works, for `data/fixes`: `walkfixes4\hook\units\uel0001\UEL0001_script.lua` (9 lines, my own).
+4. **Two triggers of FAF that stop their thread**, fixes in `walkfixes4\hook\lua\scenariotriggers.lua` (my own, take or
+   rewrite them; the LOG line in the second is only for the walk):
+   - CreateUnitNearTypeTriggerThread (line 423) names `catUnit`, which does not exist: the dialogue of X1CA_004's
+     jammer and X1CA_005's Fletcher never comes.
+   - CreateUnitDeathTrigger on a unit already destroyed raises an error: X1CA_001's StartMission2 stops there and its
+     later attacks and dialogue never come. Rare once 1 is right, still possible.
+5. **X1CA_001, as mission 3 is set up: "tripwire: command TransportUnloadUnits has no task for uaa0104 (mobile)"**, once
+   in every run. Perhaps PlatoonAttackWithTransports (script lines 1655-1675 make such platoons); not traced.
+
+Seen once each, and I think caused by the walk's haste, not by us: singleevent.lua:11 in X1CA_005 (two cinematics at
+once), effectutilities.lua:918 in X1CA_006 (a unit my sweep killed while it was gating in);
+"IssueTransportLoad: Couldn't find any units to load" in X1CA_004 and 005 (in 004 the sweep had killed them that second).
+
 ## To the renderer track
 
 ### 1. The world's picture inside the interface
