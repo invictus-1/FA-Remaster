@@ -3134,7 +3134,7 @@ weight and isn't a resource hog". All of this is in render/maptool or render/bui
    leave them out already; a language model still gets them.
 6. `map_open` on such a file says that materials.json cannot be read; it is the map itself.
 
-### 68. Takumi's Place: props by command, with undo, saved beside the map (2026-12-07 12:25; OPEN, blocks the Place panel)
+### 68. Takumi's Place: props by command, with undo, saved beside the map (2026-12-07 12:18; OPEN, blocks the Place panel)
 
 Row 3 of Takumi's list (visuals/MAP_TOOLS_SPEC.md): props from the game's and our own library; turn, size, scatter, the bases and roads kept
 clear. Chris said go on with it here at 12:17. Change names and shapes as you like, and tell me; the panel follows you.

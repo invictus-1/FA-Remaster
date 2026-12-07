@@ -185,7 +185,28 @@ struct Panels::Impl {
   size_t pointsSent = 0;
   bool grownSent = false;  // (at its full height)
   bool Painting() const { return tool == kToolPaint; }
-  float Radius() const { return Painting() ? paintRadius : radius; }
+  bool Scattering() const { return tool == kToolPlace && placeHow == kScatter; }
+  float& Radius() { return Painting() ? paintRadius : Scattering() ? placeRadius : radius; }
+
+  // props
+  struct Prop {
+    std::string name, label, kind;
+    float size = 0;
+    bool here = false;  // one of this map's own
+  };
+  std::vector<Prop> props;
+  bool propsAsked = false;
+  enum PlaceHow { kScatter, kOne, kChange };
+  int placeHow = kScatter, placeKind = 0, seed = 1;
+  std::set<std::string> chosen;  // what the brush sets; "One" takes the last chosen
+  std::string chosenLast;
+  char propSearch[64] = "";
+  float placeRadius = 20, spacing = 6, sizeFrom = 0.8f, sizeTo = 1.2f, steepest = 35, oneSize = 1;
+  bool clearPaths = true, inWater = false;
+  int held = 0;  // the number of the one being changed
+  std::string heldName;
+  float heldX = 0, heldZ = 0, heldTurn = 0, heldSize = 1;
+  bool heldDrag = false;
 
   // the whole map's picture
   std::vector<uint32_t> overview;
@@ -403,6 +424,25 @@ struct Panels::Impl {
       if (Same(m.id, id)) return m.name;
     return id;
   }
+  void ReadProps() {
+    propsAsked = true;
+    Run("prop_list", "{}", [this](const JsonValue& v) {
+      props.clear();
+      for (const JsonValue& p : v["props"].items) {
+        Prop one{p["name"].StringOr(""), "", p["kind"].StringOr("other"), static_cast<float>(p["size"].NumberOr(0)), p["here"].boolean};
+        one.label = Friendly(one.name);
+        if (const size_t at = one.label.rfind(" prop"); at != std::string::npos && at + 5 == one.label.size()) one.label.resize(at);
+        props.push_back(std::move(one));
+      }
+    });
+  }
+  void LetGo() { held = 0, heldDrag = false; }
+  void Hold(const JsonValue& v) {
+    held = static_cast<int>(v["number"].NumberOr(0));
+    heldName = Friendly(v["prop"].StringOr(""));
+    heldX = static_cast<float>(v["x"].NumberOr(0)), heldZ = static_cast<float>(v["z"].NumberOr(0));
+    heldTurn = static_cast<float>(v["heading"].NumberOr(0)), heldSize = static_cast<float>(v["size"].NumberOr(1));
+  }
   ImTextureID MaterialPicture(const std::string& name) {
     if (materialFiles.empty()) {
       materialFiles[""];
@@ -538,7 +578,7 @@ struct Panels::Impl {
       const char* icon;
       bool built;
     } tools[kTools] = {{"Look", icon::kLook, true},   {"Sculpt", icon::kSculpt, true}, {"Paint", icon::kPaint, true}, {"Materials", icon::kMaterials, true},
-                       {"Water", icon::kWater, true}, {"Place", icon::kPlace, false},  {"Units", icon::kUnits, true}};
+                       {"Water", icon::kWater, true}, {"Place", icon::kPlace, true},  {"Units", icon::kUnits, true}};
     for (int i = 0; i < kTools; ++i) {
       if (i == kToolPlace) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -743,6 +783,77 @@ struct Panels::Impl {
     if (Choice("##blend", names, 3, &chosen)) Run("layer_blend", std::string("{\"blend\":\"") + kinds[chosen] + "\"}");
   }
 
+  void PropList() {
+    Heading(placeHow == kScatter ? "What to place, one or more" : "What to place");
+    const char* kinds[] = {"This map", "Trees", "Rocks", "All"};
+    Choice("##kinds", kinds, 4, &placeKind);
+    Gap(10);
+    Search("##props", propSearch, sizeof propSearch, "Search");
+    Gap(8);
+    const std::string wanted = Lower(propSearch);
+    int shown = 0, more = 0;
+    ImGui::BeginChild("##library", ImVec2(0, S(220)));
+    for (const Prop& p : props) {
+      const bool kind = placeKind == 0 ? p.here : placeKind == 1 ? p.kind == "tree" || p.kind == "bush" : placeKind == 2 ? p.kind == "rock" : true;
+      if (!kind || (!wanted.empty() && Lower(p.name).find(wanted) == std::string::npos && Lower(p.label).find(wanted) == std::string::npos)) continue;
+      if (shown >= 200 && ++more) continue;
+      ++shown;
+      char size[24];
+      std::snprintf(size, sizeof size, "%.1f m", static_cast<double>(p.size));
+      const bool on = placeHow == kScatter ? chosen.count(p.name) != 0 : chosenLast == p.name;
+      if (Row(p.name.c_str(), p.label, size, on)) {
+        if (placeHow != kScatter) chosen = {p.name};
+        else if (on) chosen.erase(p.name);
+        else chosen.insert(p.name);
+        if (chosen.count(p.name)) chosenLast = p.name;
+        else if (chosenLast == p.name) chosenLast = chosen.empty() ? "" : *chosen.begin();
+      }
+      Tip(p.name);
+    }
+    if (!shown) Hint(props.empty() ? "Reading the library." : "Nothing by that name here.");
+    if (more) Hint(("And " + std::to_string(more) + " more: search for them.").c_str());
+    ImGui::EndChild();
+  }
+
+  void PlacePanel() {
+    const char* hints[] = {"Drag over the ground to scatter. Hold Shift to take away.", "Click to set one down. Keep the button held to turn it.", "Click a tree or rock, then drag it."};
+    Title("Place", hints[placeHow]);
+    if (!propsAsked) ReadProps();
+    Gap(14);
+    const char* ways[] = {"Scatter", "One", "Change"};
+    if (Choice("##how", ways, 3, &placeHow)) LetGo();
+    if (placeHow == kChange) {
+      if (!held) return;
+      Heading(heldName.c_str());
+      const std::string number = "\"number\":" + std::to_string(held);
+      const Slid turn = Slider("Turn", &heldTurn, 0, 360, {.unit = "degrees", .plain = 0});
+      Send("prop_change", number + ",\"heading\":" + Number(heldTurn), turn);
+      const Slid size = Slider("Size", &heldSize, 0.2f, 5, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+      Send("prop_change", number + ",\"size\":" + Number(heldSize), size);
+      Gap(6);
+      if (Button("Take it away", {.width = -1})) Run("prop_remove", "{" + number + "}"), LetGo();
+      return;
+    }
+    PropList();
+    if (placeHow == kScatter) {
+      Heading("Brush");
+      Slider("Size", &placeRadius, 1, 300, {.unit = "m", .digits = 1, .bySquare = true, .plain = 20});
+      Slider("Space between", &spacing, 0.5f, 60, {.unit = "m", .digits = 1, .bySquare = true, .plain = 6});
+      Slider("Smallest", &sizeFrom, 0.2f, 5, {.unit = "%", .as = 100, .bySquare = true, .plain = 0.8f});
+      Slider("Largest", &sizeTo, 0.2f, 5, {.unit = "%", .as = 100, .bySquare = true, .plain = 1.2f});
+      Slider("Steepest ground", &steepest, 5, 90, {.unit = "degrees", .plain = 35});
+      Gap(6);
+      SwitchCard("Keep paths and bases clear", "Nothing lands where units walk or build.", &clearPaths);
+      Gap(8);
+      SwitchCard("In water too", nullptr, &inWater);
+    } else {
+      Heading("Size");
+      Slider("Size", &oneSize, 0.2f, 5, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+    }
+    Gap(10);
+    Hint("For the eye only: units walk through them and cannot reclaim them.");
+  }
+
   void UnitsPanel() {
     Title("Units", "Click on the map to stand a unit there and see its size. They are not saved.");
     Heading("Unit");
@@ -769,6 +880,7 @@ struct Panels::Impl {
       case kToolPaint: PaintPanel(); break;
       case kToolMaterials: MaterialsPanel(); break;
       case kToolWater: WaterPanel(); break;
+      case kToolPlace: PlacePanel(); break;
       case kToolUnits: UnitsPanel(); break;
       default: break;
     }
@@ -854,6 +966,7 @@ struct Panels::Impl {
         if (last.command == "sculpt") theirs = "Claude shaped the land";
         else if (last.command == "paint") theirs = "Claude painted the ground";
         else if (last.command.rfind("layer", 0) == 0) theirs = "Claude changed the ground";
+        else if (last.command.rfind("prop_", 0) == 0) theirs = "Claude placed trees or rocks";
         else if (last.command == "planet_set") theirs = "Claude changed the light";
         theirsUndo = commands->UndoSteps();
       }
@@ -934,11 +1047,70 @@ struct Panels::Impl {
         },
         [this] { strokeBusy = stroke = false; });
   }
+  void SendScatter() {
+    std::string values = "{\"points\":[" + Path() + "],\"radius\":" + Number(placeRadius);
+    if (!strokeTurned) {
+      std::string names;
+      for (const std::string& p : chosen) names += (names.empty() ? "" : ",") + maptool::Quoted(p);
+      values += ",\"props\":[" + names + "],\"spacing\":" + Number(spacing) + ",\"size_from\":" + Number(std::min(sizeFrom, sizeTo)) + ",\"size_to\":" + Number(std::max(sizeFrom, sizeTo)) +
+                ",\"steep\":" + Number(steepest) + ",\"keep\":\"" + (clearPaths ? "walked" : "nothing") + "\",\"water\":" + (inWater ? "true" : "false") + ",\"seed\":" + std::to_string(seed);
+    }
+    strokeBusy = true;
+    Run(
+        strokeTurned ? "prop_erase" : "prop_scatter", values + (strokeSent ? ",\"again\":true}" : "}"),
+        [this](const JsonValue& v) {
+          strokeBusy = false;
+          strokeSent = true;
+          if (strokeLast && !strokeTurned && v["placed"].NumberOr(1) <= 0) Say("Nothing fits here: the ground is kept clear, too steep or under water.");
+        },
+        [this] { strokeBusy = stroke = false; });
+  }
+  std::string Placed() const {
+    return "\"prop\":" + maptool::Quoted(chosenLast) + ",\"x\":" + Number(heldX) + ",\"z\":" + Number(heldZ) + ",\"heading\":" + Number(heldTurn) + ",\"size\":" + Number(oneSize);
+  }
+  // One prop: set down or taken hold of by the press, then turned or moved until the button is let go.
+  void OneProp(bool over, const Vec3& hit) {
+    if (over && ImGui::IsMouseClicked(0) && !commands->Busy()) {
+      if (placeHow == kOne) {
+        if (chosenLast.empty()) return Say("Choose what to place first.");
+        const float turn = static_cast<float>(seed = seed * 73 % 997) * 360 / 997;
+        heldX = hit.x, heldZ = hit.z, heldTurn = turn;
+        const int steps = commands->UndoSteps();
+        Run("prop_place", "{" + Placed() + "}", [this, steps](const JsonValue&) {
+          // (turning it sets it down again in the place of this: one step of undo)
+          heldDrag = dragging = ImGui::IsMouseDown(0);
+          dragEnds = false;
+          dragSteps = steps;
+          dragNumber = commands->LastChange().number;
+        });
+      } else {
+        LetGo();
+        Run("prop_at", "{\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z) + "}", [this](const JsonValue& v) {
+          Hold(v);
+          heldDrag = held && ImGui::IsMouseDown(0);
+        });
+      }
+      return;
+    }
+    if (!heldDrag) return;
+    const bool down = ImGui::IsMouseDown(0);
+    if (over && down && ImGui::IsMouseDragging(0, S(6))) {
+      if (placeHow == kOne) {  // (it looks towards the mouse)
+        const float turn = std::fmod(std::atan2(hit.x - heldX, hit.z - heldZ) * 57.29578f + 360, 360.0f);
+        if (std::fabs(turn - heldTurn) > 1) heldTurn = turn, Send("prop_place", Placed(), {true, false});
+      } else if (std::hypot(hit.x - heldX, hit.z - heldZ) > 0.1f) {
+        heldX = hit.x, heldZ = hit.z;
+        Send("prop_change", "\"number\":" + std::to_string(held) + ",\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z), {true, false});
+      }
+    }
+    if (!down) heldDrag = false, dragEnds = true;
+  }
   // What the brush did so far, in the place of what was sent of this stroke before.
   void SendStroke() {
     pointsSent = points.size();
     grownSent = strokeTime >= 0.85f;
     if (Painting()) return SendPaint();
+    if (Scattering()) return SendScatter();
     const Shape& s = kShapes[shape];
     const std::string how = strokeTurned ? s.turned : s.tool;
     const float grown = std::clamp(0.15f + strokeTime, 0.0f, 1.0f);  // (about a second to the full effect)
@@ -960,15 +1132,36 @@ struct Panels::Impl {
         [this] { strokeBusy = stroke = false; });
   }
 
+  void Ring(float x, float z, float r, bool dashed) {  // on the ground
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    float w = 0, h = 0;
+    picture->MapSize(&w, &h);
+    ImVec2 last;
+    bool had = false;
+    for (int i = 0; i <= 72; ++i) {
+      const float a = static_cast<float>(i) / 72 * 6.2831853f;
+      Vec3 p{x + r * std::cos(a), 0, z + r * std::sin(a)};
+      p.y = picture->GroundHeight(std::clamp(p.x, 0.0f, w), std::clamp(p.z, 0.0f, h));
+      ImVec2 at;
+      const bool seen = picture->Project(p, &at.x, &at.y);
+      if (seen && had && (!dashed || i % 2)) {
+        list->AddLine(last, at, IM_COL32(0, 0, 0, 70), S(dashed ? 3.0f : 4.5f));
+        list->AddLine(last, at, IM_COL32(255, 255, 255, dashed ? 150 : 255), S(dashed ? 1.5f : 2.5f));
+      }
+      last = at, had = seen;
+    }
+  }
+
   void Brush(float seconds) {
     const ImGuiIO& io = ImGui::GetIO();
-    const bool sculpt = (tool == kToolSculpt || (Painting() && paint >= 0)) && side && !settings, units = tool == kToolUnits && side && !settings;
-    if (map.empty() || ask != kAskNothing || (!sculpt && !units)) {
-      stroke = false;
+    const bool open = side && !settings, units = tool == kToolUnits && open, one = tool == kToolPlace && !Scattering() && open;
+    const bool brush = (tool == kToolSculpt || (Painting() && paint >= 0) || Scattering()) && open, land = tool == kToolSculpt;
+    if (map.empty() || ask != kAskNothing || (!brush && !units && !one)) {
+      stroke = heldDrag = false;
       return;
     }
     Vec3 hit;
-    const bool over = !io.WantCaptureMouse && ImGui::IsMousePosValid() && (stroke || !commands->Busy()) && picture->GroundAt(io.MousePos.x, io.MousePos.y, &hit);
+    const bool over = !io.WantCaptureMouse && ImGui::IsMousePosValid() && (stroke || heldDrag || !commands->Busy()) && picture->GroundAt(io.MousePos.x, io.MousePos.y, &hit);
     if (units) {
       if (over && ImGui::IsMouseClicked(0)) Run("unit_place", "{\"unit\":" + maptool::Quoted(unitId) + ",\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z) + "}");
       return;
@@ -978,7 +1171,14 @@ struct Panels::Impl {
       Say("Your changes are shown again.");
       return;
     }
+    if (one) {
+      OneProp(over, hit);
+      if (held && placeHow == kChange) Ring(heldX, heldZ, std::max(1.0f, heldSize * 2), false);
+      return;
+    }
+    if (over && ImGui::IsMouseClicked(0) && !stroke && !strokeBusy && Scattering() && !io.KeyShift && chosen.empty()) return Say("Choose what to place first.");
     if (over && ImGui::IsMouseClicked(0) && !stroke && !strokeBusy) {
+      seed = seed * 73 % 997;
       stroke = true;
       strokeSent = strokeLast = false;
       strokeTurned = io.KeyShift;
@@ -995,37 +1195,19 @@ struct Panels::Impl {
       }
       if (!strokeBusy) {
         strokeLast = !ImGui::IsMouseDown(0);
-        if (strokeLast || pointsSent != points.size() || (!Painting() && !grownSent)) SendStroke();
+        if (strokeLast || pointsSent != points.size() || (land && !grownSent)) SendStroke();
         if (strokeLast) stroke = false, stale = true;
       }
     }
     if (!over) return;
     // its ring, on the ground
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    float w = 0, h = 0;
-    picture->MapSize(&w, &h);
-    auto ring = [&](float r, bool dashed) {
-      ImVec2 last;
-      bool had = false;
-      for (int i = 0; i <= 72; ++i) {
-        const float a = static_cast<float>(i) / 72 * 6.2831853f;
-        Vec3 p{hit.x + r * std::cos(a), 0, hit.z + r * std::sin(a)};
-        p.y = picture->GroundHeight(std::clamp(p.x, 0.0f, w), std::clamp(p.z, 0.0f, h));
-        ImVec2 at;
-        const bool seen = picture->Project(p, &at.x, &at.y);
-        if (seen && had && (!dashed || i % 2)) {
-          list->AddLine(last, at, IM_COL32(0, 0, 0, 70), S(dashed ? 3.0f : 4.5f));
-          list->AddLine(last, at, IM_COL32(255, 255, 255, dashed ? 150 : 255), S(dashed ? 1.5f : 2.5f));
-        }
-        last = at, had = seen;
-      }
-    };
-    ring(Radius(), false);
-    ring(Radius() * (0.5f + 0.5f * (Painting() ? 1 - softEdge : kShapes[shape].hardness)), true);
+    Ring(hit.x, hit.z, Radius(), false);
+    if (!Scattering()) Ring(hit.x, hit.z, Radius() * (0.5f + 0.5f * (Painting() ? 1 - softEdge : kShapes[shape].hardness)), true);
     // how high it goes at the most: an arrow
     const bool up = std::strcmp(stroke ? (strokeTurned ? kShapes[shape].turned : kShapes[shape].tool) : io.KeyShift ? kShapes[shape].turned : kShapes[shape].tool, "lower") != 0;
     ImVec2 foot, tip;
-    if (!Painting() && kShapes[shape].height && picture->Project(hit, &foot.x, &foot.y) && picture->Project({hit.x, hit.y + (up ? height : -height), hit.z}, &tip.x, &tip.y) &&
+    if (land && kShapes[shape].height && picture->Project(hit, &foot.x, &foot.y) && picture->Project({hit.x, hit.y + (up ? height : -height), hit.z}, &tip.x, &tip.y) &&
         std::fabs(tip.y - foot.y) > S(12)) {
       const float head = S(tip.y < foot.y ? 7.0f : -7.0f);
       const ImVec2 left(tip.x - S(7), tip.y + head), right(tip.x + S(7), tip.y + head);
@@ -1036,7 +1218,7 @@ struct Panels::Impl {
     } else {
       list->AddCircleFilled(io.MousePos, S(2.5f), IM_COL32_WHITE);
     }
-    if (stroke && strokeSent && !Painting() && kShapes[shape].height) {
+    if (stroke && strokeSent && land && kShapes[shape].height) {
       char text[32];
       std::snprintf(text, sizeof text, "%+.1f m", static_cast<double>(strokeUp));
       const ImVec2 at(io.MousePos.x + S(22), io.MousePos.y - S(52)), is(TextSize(text, kText).x + S(24), S(34));
@@ -1054,9 +1236,10 @@ struct Panels::Impl {
       if (redo && commands->RedoSteps()) Run("redo", "{}");
       if (ImGui::IsKeyPressed(ImGuiKey_S, false) && commands->Unsaved()) Save();
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) (Painting() ? paintRadius : radius) = std::max(2.0f, Radius() / 1.15f);
-    if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) (Painting() ? paintRadius : radius) = std::min(300.0f, Radius() * 1.15f);
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) mapMenu = settings = false;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) Radius() = std::max(2.0f, Radius() / 1.15f);
+    if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) Radius() = std::min(300.0f, Radius() * 1.15f);
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && tool == kToolPlace && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) mapMenu = settings = false, LetGo();
   }
 
   void TakeOverview(float seconds) {
@@ -1137,7 +1320,10 @@ struct Panels::Impl {
       overviewWait = 0.5f;
       layer = 0;
       paint = -1;
-      pickMaterial = false;
+      pickMaterial = propsAsked = false;
+      chosen.clear();
+      chosenLast.clear();
+      LetGo();
     }
     if (stale && !map.empty() && !dragging && !stroke && mine.empty()) Refresh();
     Style();
