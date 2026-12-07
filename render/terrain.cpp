@@ -2454,6 +2454,10 @@ bool Terrain::Load(const MapData* map, std::string* error) {
       normalHeight_ = image.height;
     }
   }
+  for (gfx::Texture& t : painted_) {  // [paint] (the map before's)
+    if (t) device_->Destroy(t);
+    t = {};
+  }
   maskLow_ = embedded(map->maskLow, "the map's first layer mask", textures_->Black());
   maskHigh_ = embedded(map->maskHigh, "the map's second layer mask", textures_->Black());
   waterMap_ = embedded(map->waterMap, "the map's water map", textures_->Black());
@@ -2850,6 +2854,37 @@ void Terrain::NormalsChanged(int x0, int z0, int x1, int z1, const std::vector<u
           }
         }
       if (send) device_->UpdateTexture(normalMap_, sx * 4, sz * 4, (ex - sx) * 4, (ez - sz) * 4, out.data(), kPiece * 16);
+    }
+}
+
+void Terrain::MasksChanged(const PaintedMasks& masks, const PaintRect& changed) {  // [paint]
+  if (!map_ || !masks.Open() || changed.Empty()) return;
+  gfx::Texture* const shown[2] = {&maskLow_, &maskHigh_};
+  const size_t pitch = static_cast<size_t>(masks.width) * 4;
+  if (!painted_[0] || paintedWidth_ != masks.width || paintedHeight_ != masks.height || changed.Area() * 2 > masks.pixels[0].size() / 4) {
+    for (size_t k = 0; k < 2; ++k) {
+      gfx::TextureDesc td;
+      td.width = masks.width;
+      td.height = masks.height;
+      td.format = gfx::Format::RGBA8;
+      td.data = masks.pixels[k].data();
+      td.dataSize = masks.pixels[k].size();
+      const gfx::Texture fresh = device_->CreateTexture(td);
+      if (!fresh) return;
+      if (painted_[k]) device_->Destroy(painted_[k]);
+      *shown[k] = painted_[k] = fresh;
+    }
+    paintedWidth_ = masks.width;
+    paintedHeight_ = masks.height;
+  } else {
+    for (size_t k = 0; k < 2; ++k)
+      device_->UpdateTexture(painted_[k], changed.x0, changed.z0, changed.Across(), changed.z1 - changed.z0 + 1,
+                             masks.pixels[k].data() + static_cast<size_t>(changed.z0) * pitch + static_cast<size_t>(changed.x0) * 4, static_cast<uint32_t>(pitch));
+  }
+  for (gfx::Texture* made : {&groundColours_, &kinds_, &coverA_tex_, &coverB_tex_})
+    if (*made) {
+      device_->Destroy(*made);
+      *made = {};
     }
 }
 

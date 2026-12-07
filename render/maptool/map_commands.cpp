@@ -132,6 +132,23 @@ const std::vector<Command>& Commands() {
         {"edge", "number", false, 0, 200, "world units over which the stroke fades out toward protected ground (6)"},
         {"seed", "number", false, 0, 100000, "noise, ridges: another number, other bumps (1)"},
         {"again", "yesno", false, 0, 0, "yes: your last stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
+      {"paint",
+       "One stroke of a paint brush along a path: one of the map's layers shown there (layer_get lists them; layer_set changes what a layer looks "
+       "like), in place of those over it. Shown at once; undo takes it back. Kept beside the map, never in it. Paints everywhere, protected ground too.",
+       {{"layer", "number", false, 0, 8, "which layer is painted; 0 is the ground under all others. With restore: only this one, or every layer"},
+        {"restore", "yesno", false, 0, 0, "the map's own paint again instead"},
+        {"points", "points", false, -512, 8704, "the path: [[x, z], ...], 1 to 200 places in world units; one place is a dab"},
+        {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"radius", "number", false, 0.5, 4096, "world units from the path to where the stroke ends (10; a tank is about 1 wide)"},
+        {"hardness", "number", false, 0, 1, "the share of the radius with the full effect; 0 fades from the middle, 0.95 a sharp edge (0.5)"},
+        {"share", "number", false, 0, 1, "how much of it is laid on at the full effect; 0.3 lets the ground below show through (1)"},
+        {"ragged", "number", false, 0, 1, "how torn the edge is: 0 even, 1 long tongues; looks natural with a hardness of 0 to 0.5 (0)"},
+        {"grain", "number", false, 0.5, 512, "how wide the edge's tongues are, world units (a third of the radius)"},
+        {"seed", "number", false, 0, 100000, "ragged: another number, another edge (1)"},
+        {"steep_only", "yesno", false, 0, 0, "only where the ground is steep: rock on cliffs alone"},
+        {"steep", "number", false, 1, 89, "steep_only: from about how many degrees on (30)"},
+        {"again", "yesno", false, 0, 0, "your last paint stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
       {"protect_set",
        "Which ground no brush changes, and whether it is shown in red (in pictures too).",
        {{"keep", "text", false, 0, 0, "walked (at first: all ground units can stand on, the water and its shore, everything placed), places (the water and its shore, bases, mass and hydrocarbon; trees and rocks go up and down with the ground), water (the water and its shore alone: for hills; in the game units, shots and trees follow the ground and it is laid level under each building) or nothing"},
@@ -328,7 +345,7 @@ void MapCommands::Done(const std::string& json) {
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
-    if (job.name != "sculpt") stroke_ = {};
+    if (job.name != "sculpt" && job.name != "paint") stroke_ = {};
   }
   job.answer(true, json);
 }
@@ -454,6 +471,12 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.unsaved = false;
   ground_.sculpture = std::make_shared<Sculpture>();
   if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return false;
+  ground_.paint = std::make_shared<render::GroundPaint>();
+  ground_.paint->Begin(ground_.sculpture->overlay.width(), ground_.sculpture->overlay.height());
+  if (std::ifstream painted(OverlayFile("paint.bin"), std::ios::binary); painted) {
+    const std::string file((std::istreambuf_iterator<char>(painted)), std::istreambuf_iterator<char>());
+    if (!ground_.paint->Read(file, why)) return *why = "paint.bin: " + *why, false;
+  }
   if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = "heights.bin: " + *why, false;
   std::ifstream in(OverlayFile(), std::ios::binary);
   if (!in) return true;  // (none saved)
@@ -517,6 +540,13 @@ void MapCommands::ShowHeights(bool fresh) {
   const Sculpture::Rect r = s.Changed();
   if (ours != heightsOurs_ && !r.Empty()) world.SetHeights(r.x0, r.z0, r.x1, r.z1, s.Heights(r, ours));
   heightsOurs_ = ours;
+  if (fresh) paintOurs_ = false;
+  if (ours != paintOurs_) {
+    render::GroundPaint bare;  // (the map's own masks: paint of the same size, with nothing in it)
+    bare.width = ground_.paint->width, bare.height = ground_.paint->height, bare.per = ground_.paint->per;
+    world.SetPaint(ours ? *ground_.paint : bare, bare.All());
+  }
+  paintOurs_ = ours;
   world.planet = ours ? ground_.planet : render::PlanetLight();
   world.terrain.Mark(showProtected_ ? s.overlay.protectedVertices : std::vector<uint8_t>());
 }
@@ -528,6 +558,31 @@ bool MapCommands::ShowPatch(const Sculpture::Patch& patch) {
   return true;
 }
 
+void MapCommands::ShowPaint(const render::PaintRect& samples) {
+  if (paintOurs_) picture_->world()->SetPaint(*ground_.paint, samples);
+}
+
+bool MapCommands::PathFrom(const JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why) const {
+  for (const JsonValue& p : v["points"].items) points->emplace_back(static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number));
+  if (!points->empty()) return true;
+  const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+  if (v["pixels"].items.empty()) return *why = "points (or pixels of a picture) are needed", false;
+  if (which >= shots_.size() || shotMap_ != ground_.map) return *why = "there is no such picture of this map: view_shot first", false;
+  for (const JsonValue& p : v["pixels"].items) {
+    render::Vec3 at;
+    if (!Under(shots_[which], static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number), &at))
+      return *why = "there is no ground of the map under the pixel " + Number(p.items[0].number) + ", " + Number(p.items[1].number), false;
+    points->emplace_back(at.x, at.z);
+  }
+  return true;
+}
+
+bool MapCommands::MayReplace(const JsonValue& v, std::string* why) const {
+  const Job& job = queue_.front();
+  if (!Yes(v["again"], false) || (stroke_.there && stroke_.by == job.by && stroke_.command == job.name)) return true;
+  return *why = "there is no such stroke of yours to take back: something else was changed since", false;
+}
+
 std::string MapCommands::Protection() const {
   return "{\"keep\":" + Quoted(ground_.sculpture->Kept()) + ",\"protected_percent\":" + Number(std::round(1000 * ground_.sculpture->KeptShare()) / 10) + ",\"show\":" + YesNo(showProtected_) + "}";
 }
@@ -537,9 +592,9 @@ void MapCommands::Remember(Change change) {
   undo_.push_back(std::move(change));
   ground_.unsaved = true;
   size_t bytes = 0;
-  for (const Change& c : undo_) bytes += c.patch.Bytes();
+  for (const Change& c : undo_) bytes += c.Bytes();
   while (undo_.size() > 1000 || (bytes > (256u << 20) && undo_.size() > 1)) {
-    bytes -= undo_.front().patch.Bytes();
+    bytes -= undo_.front().Bytes();
     undo_.pop_front();
   }
 }
@@ -713,6 +768,15 @@ bool MapCommands::Begin(double tick) {
     const std::string heights = OverlayFile("heights.bin");
     const bool sculpted = !ground_.sculpture->overlay.empty();
     if ((sculpted || FileThere(heights)) && !ground_.sculpture->overlay.WriteHeights(heights, &why)) return failed("the heights could not be written: " + why);
+    if (!ground_.paint->Empty() || FileThere(OverlayFile("paint.bin"))) {
+      const std::string painted = OverlayFile("paint.bin");
+      std::ofstream out(painted + ".new", std::ios::binary);
+      out << ground_.paint->Write();
+      out.close();
+      if (!out) return failed("the paint could not be written");
+      std::filesystem::rename(painted + ".new", painted, error);
+      if (error) return failed("the paint could not be written: " + error.message());
+    }
     ground_.unsaved = false;
     return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
   }
@@ -744,7 +808,7 @@ bool MapCommands::Begin(double tick) {
     p.dryLightning = static_cast<float>(v["dry_lightning"].NumberOr(p.dryLightning));
     p.smoke = static_cast<float>(v["smoke"].NumberOr(p.smoke));
     if (!(p == ground_.planet)) {
-      Change change{name, ground_.layers, ground_.layers, {}, ground_.planet, p};
+      Change change{name, ground_.layers, ground_.layers, {}, ground_.planet, p, {}};
       ground_.planet = p;
       Remember(std::move(change));
       ShowHeights(false);
@@ -764,18 +828,7 @@ bool MapCommands::Begin(double tick) {
     Sculpture::Stroke s;
     s.tool = Lower(v["tool"].text);
     if (std::find(Sculpture::Tools().begin(), Sculpture::Tools().end(), s.tool) == Sculpture::Tools().end()) return failed("tool is raise, lower, smooth, flatten, noise, ridges or restore");
-    for (const JsonValue& p : v["points"].items) s.points.emplace_back(static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number));
-    if (s.points.empty()) {
-      const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
-      if (v["pixels"].items.empty()) return failed("points (or pixels of a picture) are needed");
-      if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
-      for (const JsonValue& p : v["pixels"].items) {
-        render::Vec3 at;
-        if (!Under(shots_[which], static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number), &at))
-          return failed("there is no ground of the map under the pixel " + Number(p.items[0].number) + ", " + Number(p.items[1].number));
-        s.points.emplace_back(at.x, at.z);
-      }
-    }
+    if (!PathFrom(v, &s.points, &why) || !MayReplace(v, &why)) return failed(why);
     float w = 0, h = 0;
     picture_->MapSize(&w, &h);
     auto take = [&v](const char* what, float fallback) { return static_cast<float>(v[what].NumberOr(fallback)); };
@@ -788,7 +841,6 @@ bool MapCommands::Begin(double tick) {
     s.seed = static_cast<int>(v["seed"].NumberOr(1));
     const bool again = Yes(v["again"], false);
     const std::string& by = queue_.front().by;
-    if (again && (!stroke_.there || stroke_.by != by)) return failed("there is no stroke of yours to take back: something else was changed since");
     s.height = take("height", again ? stroke_.height : picture_->TerrainHeight(std::clamp(s.points[0].first, 0.0f, w), std::clamp(s.points[0].second, 0.0f, h)));
     Sculpture::Patch old;  // (the stroke taken back: shown together with the one in its place)
     if (again && stroke_.changed) {
@@ -796,11 +848,11 @@ bool MapCommands::Begin(double tick) {
       undo_.pop_back();
       ground_.sculpture->Put(old, false);
     }
-    Change change{name, ground_.layers, ground_.layers, ground_.sculpture->Apply(s), {}, {}};
+    Change change{name, ground_.layers, ground_.layers, ground_.sculpture->Apply(s), {}, {}, {}};
     const Sculpture::Patch& did = change.patch;
     const std::string out = "{\"vertices_changed\":" + Number(did.changed) + ",\"vertices_protected\":" + Number(did.refused) + ",\"most_up\":" + Number(did.up) + ",\"most_down\":" + Number(did.down) +
                             (did.changed == 0 ? ",\"note\":\"nothing changed: the ground there is protected (protect_set show), or the stroke does nothing there\"" : "") + "}";
-    stroke_ = {true, did.changed > 0, by, s.height};
+    stroke_ = {true, did.changed > 0, by, name, s.height};
     if (did.changed || !old.rect.Empty()) {
       Sculpture::Patch both;
       both.rect = did.changed ? did.rect : old.rect;
@@ -811,6 +863,50 @@ bool MapCommands::Begin(double tick) {
     }
     if (did.changed) Remember(std::move(change));
     return done(out);
+  }
+  if (name == "paint") {
+    if (ground_.shown != "ours") return failed("the map is shown without the changes: overlay_show ours first");
+    const render::MapData& map = picture_->world()->map;
+    PaintStroke s;
+    s.restore = Yes(v["restore"], false);
+    for (size_t i = 0; i < 9; ++i) s.there.push_back(!map.albedo[i].texture.empty() && (i < 5 || map.shader == "TTerrainXP"));
+    const double layer = v["layer"].NumberOr(-1);
+    if (layer < 0 && !s.restore) return failed("layer is needed; layer_get lists them");
+    if (layer >= 0 && (layer != std::floor(layer) || !s.there[static_cast<size_t>(layer)])) return failed("the map has no layer " + Number(layer));
+    s.layer = static_cast<int>(layer);
+    if (!PathFrom(v, &s.points, &why) || !MayReplace(v, &why)) return failed(why);
+    auto take = [&v](const char* what, float fallback) { return static_cast<float>(v[what].NumberOr(fallback)); };
+    s.radius = take("radius", s.radius);
+    s.hardness = take("hardness", s.hardness);
+    s.share = take("share", s.share);
+    s.ragged = take("ragged", s.ragged);
+    s.grain = take("grain", std::max(s.radius / 3, 0.5f));
+    s.seed = static_cast<int>(v["seed"].NumberOr(1));
+    if (Yes(v["steep_only"], false)) {
+      const float from = take("steep", 30) - 5;
+      s.where = [&map, from](float x, float z) {
+        const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
+        auto at = [&](float px, float pz) { return map.Height(std::clamp(px, 0.0f, w), std::clamp(pz, 0.0f, h)); };
+        const float degrees = std::atan(std::hypot(at(x + 1, z) - at(x - 1, z), at(x, z + 1) - at(x, z - 1)) / 2) / kDegree;
+        const float t = std::clamp((degrees - from) / 10, 0.0f, 1.0f);
+        return t * t * (3 - 2 * t);
+      };
+    }
+    const std::string& by = queue_.front().by;
+    render::PaintRect shown;
+    if (Yes(v["again"], false) && stroke_.changed) {
+      PutPaint(ground_.paint.get(), undo_.back().paint, false);
+      shown = undo_.back().paint.rect;
+      undo_.pop_back();
+    }
+    Change change{name, ground_.layers, ground_.layers, {}, {}, {}, Paint(ground_.paint.get(), s)};
+    const size_t changed = change.paint.changed;
+    stroke_ = {true, changed > 0, by, name, 0};
+    if (changed) shown.Take(change.paint.rect);
+    ShowPaint(shown);
+    if (changed) Remember(std::move(change));
+    const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
+    return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
   if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
     render::LayerLooks looks = ground_.layers;
@@ -872,6 +968,9 @@ bool MapCommands::Begin(double tick) {
         if (c.command == "sculpt") {
           ground_.sculpture->Put(c.patch, name == "redo");
           ShowPatch(c.patch);
+        } else if (c.command == "paint") {
+          PutPaint(ground_.paint.get(), c.paint, name == "redo");
+          ShowPaint(c.paint.rect);
         } else if (c.command == "planet_set") {
           ground_.planet = name == "undo" ? c.planetBefore : c.planetAfter;
         } else {
@@ -881,7 +980,7 @@ bool MapCommands::Begin(double tick) {
       }
       ground_.unsaved = true;
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
-      Remember({name, ground_.layers, looks, {}, {}, {}});
+      Remember({name, ground_.layers, looks, {}, {}, {}, {}});
       ground_.layers = looks;
     }
     if (name != "decals_set") ground_.shown = name == "overlay_show" ? show : "ours";

@@ -4,6 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, visuals and engine: the panels' hooks and the paint brush (2026-12-07 11:26; [panels] [paint])
+
+- **ui 66, points 1 to 5** (f3df8e82): `WorldPicture::SetWindowPanels`, also called while a photo is made, never drawn into it; width 0: let go of what
+  you made on this device. `build.py --map-tool` and maptool_main.cpp take in `ui/takumi` and imgui where they are there. `MapCommands` has UndoSteps,
+  RedoSteps, Unsaved, LastChange (command, by, number), LayerValues, Planet, ShownAs, LightNow. `again` replaces the last stroke of the same asker and the
+  same command, only while nothing else was changed since; else it fails: end the drag there. After a lost graphics device the tool goes on by itself.
+- **ui 66, point 6: `paint`**: `layer` (0 to 8), `points` or `pixels`, `radius`, `hardness`, `share`, `ragged`, `grain`, `seed`, `steep_only`, `steep` (degrees),
+  `restore`, `again`. One of the map's layers is shown in place of those over it; the grass and the ground's colours follow at once. Paints protected ground too.
+- **The overlay's format (engine):** one file `paint.bin` in place of the planned `paint_<layer>.png`: per layer how far the map's mask is covered and what
+  stands there instead, two samples a world unit (one on maps over 1024), packed; nothing of the map's masks. The game reads it with the overlay.
+- **Not yet:** a material in a layer the map leaves empty; paint on the land outside the map.
+
 ## To visuals and ui: the weathers reworked, a planet's water and climate (2026-12-07 11:00; [planetair] [airedge])
 
 - **Section 178 and 179:** ash 36,000 flakes at 1 in three sizes, most of them dark, with a thin haze; dust soft and round; smoke greyer. Mist and

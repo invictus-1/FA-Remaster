@@ -27,7 +27,9 @@ float Noise(float x, float z, uint32_t seed) {
   return std::clamp(1.4142f * (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v), -1.0f, 1.0f);
 }
 
-// Four sizes of it on top of each other; ridged: 0..1, sharp crests with valleys between, the fine ones on the crests.
+}  // namespace
+
+// (ridged: the fine crests on the large ones)
 float Bumps(float x, float z, uint32_t seed, bool ridged) {
   float sum = 0, most = 0, size = 1, weight = 1;
   for (int i = 0; i < 4; ++i) {
@@ -45,6 +47,46 @@ float Bumps(float x, float z, uint32_t seed, bool ridged) {
   }
   return sum / most;
 }
+
+std::vector<float> AwayFromPath(const std::vector<std::pair<float, float>>& points, float radius, float per, float off, int across, int down, int* x0, int* z0, int* x1, int* z1) {
+  // the samples within the radius of a box, held to the map
+  struct Box {
+    int x0, z0, x1, z1;
+  };
+  auto box = [&](float ax, float az, float bx, float bz) {
+    return Box{std::max(0, static_cast<int>(std::floor((std::min(ax, bx) - radius) * per - off))), std::max(0, static_cast<int>(std::floor((std::min(az, bz) - radius) * per - off))),
+               std::min(across - 1, static_cast<int>(std::ceil((std::max(ax, bx) + radius) * per - off))), std::min(down - 1, static_cast<int>(std::ceil((std::max(az, bz) + radius) * per - off)))};
+  };
+  Box all{across, down, -1, -1};
+  if (!points.empty()) {
+    auto [ax, az] = points[0];
+    float bx = ax, bz = az;
+    for (const auto& [x, z] : points) ax = std::min(ax, x), az = std::min(az, z), bx = std::max(bx, x), bz = std::max(bz, z);
+    all = box(ax, az, bx, bz);
+  }
+  *x0 = all.x0, *z0 = all.z0, *x1 = all.x1, *z1 = all.z1;
+  if (all.x0 > all.x1 || all.z0 > all.z1) return *x0 = *z0 = 0, *x1 = *z1 = -1, std::vector<float>();
+  const size_t row = static_cast<size_t>(all.x1 - all.x0 + 1);
+  std::vector<float> out(row * static_cast<size_t>(all.z1 - all.z0 + 1), 1e18f);
+  for (size_t i = 0; i < points.size(); ++i) {  // (each piece of the path over its own surroundings)
+    if (i + 1 == points.size() && i > 0) break;
+    const auto [ax, az] = points[i];
+    const auto [bx, bz] = points[std::min(i + 1, points.size() - 1)];
+    const float dx = bx - ax, dz = bz - az, length = dx * dx + dz * dz;
+    const Box b = box(ax, az, bx, bz);
+    for (int z = b.z0; z <= b.z1; ++z)
+      for (int x = b.x0; x <= b.x1; ++x) {
+        const float px = (static_cast<float>(x) + off) / per - ax, pz = (static_cast<float>(z) + off) / per - az;
+        const float t = length > 0 ? std::clamp((px * dx + pz * dz) / length, 0.0f, 1.0f) : 0;
+        const float ox = px - dx * t, oz = pz - dz * t;
+        float& best = out[static_cast<size_t>(z - all.z0) * row + static_cast<size_t>(x - all.x0)];
+        best = std::min(best, ox * ox + oz * oz);
+      }
+  }
+  return out;
+}
+
+namespace {
 
 // The mean over (2 r + 1) x (2 r + 1), twice (a soft round shape), the edge's value going on outside.
 void Blur(std::vector<float>* picture, int w, int h, int r) {
@@ -136,26 +178,9 @@ float Sculpture::KeptShare() const {
 
 Sculpture::Patch Sculpture::Apply(const Stroke& s) {
   Patch patch;
-  float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
-  for (const auto& [x, z] : s.points) x0 = std::min(x0, x), z0 = std::min(z0, z), x1 = std::max(x1, x), z1 = std::max(z1, z);
   Rect& r = patch.rect;
-  r = {std::max(0, static_cast<int>(std::floor(x0 - s.radius))), std::max(0, static_cast<int>(std::floor(z0 - s.radius))),
-       std::min(overlay.width(), static_cast<int>(std::ceil(x1 + s.radius))), std::min(overlay.height(), static_cast<int>(std::ceil(z1 + s.radius)))};
-  if (s.points.empty() || r.Empty()) return patch.rect = Rect(), patch;
-
-  // how near the path's nearest piece is, squared
-  auto near = [&s](float x, float z) {
-    float best = 1e18f;
-    for (size_t i = 0; i < s.points.size(); ++i) {
-      const auto [ax, az] = s.points[i];
-      const auto [bx, bz] = s.points[std::min(i + 1, s.points.size() - 1)];
-      const float dx = bx - ax, dz = bz - az, length = dx * dx + dz * dz;
-      const float t = length > 0 ? std::clamp(((x - ax) * dx + (z - az) * dz) / length, 0.0f, 1.0f) : 0;
-      const float ox = x - ax - dx * t, oz = z - az - dz * t;
-      best = std::min(best, ox * ox + oz * oz);
-    }
-    return best;
-  };
+  const std::vector<float> near = AwayFromPath(s.points, s.radius, 1, 0, overlay.width() + 1, overlay.height() + 1, &r.x0, &r.z0, &r.x1, &r.z1);
+  if (r.Empty()) return patch;
 
   // smooth: the ground around it, averaged (as it is before the stroke)
   std::vector<float> mean;
@@ -169,12 +194,13 @@ Sculpture::Patch Sculpture::Apply(const Stroke& s) {
   }
 
   patch.before.reserve(static_cast<size_t>(r.Across()) * static_cast<size_t>(r.z1 - r.z0 + 1));
+  size_t i = 0;
   for (int z = r.z0; z <= r.z1; ++z)
-    for (int x = r.x0; x <= r.x1; ++x) {
+    for (int x = r.x0; x <= r.x1; ++x, ++i) {
       const int was = overlay.Difference(x, z);
       patch.before.push_back(static_cast<int16_t>(was));
       const float px = static_cast<float>(x), pz = static_cast<float>(z);
-      const float out = std::sqrt(near(px, pz)) / s.radius;
+      const float out = std::sqrt(near[i]) / s.radius;
       if (out < 1) {
         float share = std::clamp((1 - out) / std::max(1 - s.hardness, 0.001f), 0.0f, 1.0f);
         share *= share * (3 - 2 * share);

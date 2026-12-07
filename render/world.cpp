@@ -1702,6 +1702,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);
     raysGround_ = false;  // (the ray scene's ground made again)
   }
+  if (!paintSet_.Empty()) {  // [paint]
+    terrain.MasksChanged(painted_, paintSet_);
+    coverA_ = coverB_ = {};  // (where the plants grow: asked for again)
+    paintSet_ = {};
+  }
   // (the scene at a share of the screen's size when FSR brings it up; what is measured on the
   // screen - icons, bars, the points the interface asks about - at the screen's own)
   screenWidth_ = width;
@@ -3067,6 +3072,18 @@ void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_
   heightsSet_.push_back({x0, z0, x1, z1});
 }
 
+void World::SetPaint(const GroundPaint& paint, const PaintRect& samples) {  // [paint]
+  if (!haveMap_) return;
+  if (!painted_.Open()) {
+    if (paint.Empty()) return;
+    painted_.Begin(map, paint);
+    paintSet_ = {0, 0, painted_.width - 1, painted_.height - 1};
+    painted_.Lay(paint, paint.All());
+    return;
+  }
+  paintSet_.Take(painted_.Lay(paint, samples));
+}
+
 void World::AddCombat(FrameCombat&& combat) {
   hitsTaken += static_cast<int>(combat.hits.size());
   impactsTaken += static_cast<int>(combat.impacts.size());
@@ -3138,6 +3155,8 @@ void World::OpenOverlay(const std::string& mapPath) {
   heightsFile_.clear();
   lift = GroundLift();
   levelled_.clear();
+  painted_ = PaintedMasks();  // [paint]
+  paintSet_ = {};
   if (!mapOverlay || mapPath.empty()) return;
   const std::string beside = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/";
   std::string why;
@@ -3146,7 +3165,21 @@ void World::OpenOverlay(const std::string& mapPath) {
     std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   };
-  const std::string materials = read("materials.json"), heights = read("heights.bin");
+  const std::string materials = read("materials.json"), heights = read("heights.bin"), painted = read("paint.bin");
+  if (!painted.empty()) {  // [paint] (its masks in the place of the map's own)
+    GroundPaint paint;
+    paint.Begin(map.width, map.height);
+    if (!paint.Read(painted, &why)) {
+      fprintf(stderr, "render: the map's overlay: paint.bin: %s (not used)\n", why.c_str());
+    } else if (!paint.Empty()) {
+      PaintedMasks masks;
+      masks.Begin(map, paint);
+      masks.Lay(paint, paint.All());
+      map.maskLow = masks.Dds(false);
+      map.maskHigh = masks.Dds(true);
+      printf("render: the map's overlay: its ground's layers painted\n");
+    }
+  }
   if (!materials.empty()) {
     JsonValue json;
     if (ReadJson(materials, &json, &why)) {

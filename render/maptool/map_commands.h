@@ -16,6 +16,7 @@
 #include "../planet_light.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
+#include "map_paint.h"
 #include "map_sculpt.h"
 
 namespace maptool {
@@ -104,6 +105,11 @@ class MapCommands {
   // The heights as ground_ says, and the protected ground's colour: on the map shown now (`fresh`: just opened, with the file's).
   void ShowHeights(bool fresh);
   bool ShowPatch(const Sculpture::Patch& patch);
+  void ShowPaint(const render::PaintRect& samples);
+  // A stroke's path: its points, or the ground under its pixels.
+  bool PathFrom(const render::JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why) const;
+  // False: `again` is asked for, and the last change was no such stroke of the one who asks now.
+  bool MayReplace(const render::JsonValue& v, std::string* why) const;
   std::string Protection() const;
   // The ground under a pixel of a picture: where the line of sight meets it.
   bool Under(const Shot& shot, float px, float py, render::Vec3* at) const;
@@ -126,23 +132,27 @@ class MapCommands {
     render::PlanetLight planet;     // under our day's light
     bool unsaved = false;
     std::shared_ptr<Sculpture> sculpture;  // its heights' changes
+    std::shared_ptr<render::GroundPaint> paint;  // what is painted over its layers
   };
-  // What undo takes back: a stroke, the layers' values, or the planet's.
+  // What undo takes back: a stroke (of heights or of paint), the layers' values, or the planet's.
   struct Change {
     std::string command;
     render::LayerLooks before, after;
     Sculpture::Patch patch;
     render::PlanetLight planetBefore, planetAfter;
+    PaintPatch paint;
+    size_t Bytes() const { return patch.Bytes() + paint.Bytes(); }
   };
   void Remember(Change change);
   std::deque<Change> undo_, redo_;
   // The last stroke, while nothing else was changed since: what `again` takes back.
   struct LastStroke {
     bool there = false, changed = false;  // changed: undo_'s last is it (a stroke that did nothing is not in undo_)
-    std::string by;
+    std::string by, command;              // sculpt, paint
     float height = 0;                     // what flatten went to
   } stroke_;
   Last last_;
+  bool paintOurs_ = false;                            // the map shown has our paint
   bool heightsOurs_ = false, showProtected_ = false;  // the map shown has our heights; the protected ground is red
   Ground ground_, before_;          // as it is or is being opened; as it was, for when that fails
   int settle_ = 0;                  // frames still to draw before a map just opened counts as shown (its light settles)
