@@ -43,9 +43,13 @@
 //            showed hard parallel streaks from mid distance, and its foam dotted rows along the lip) Over its last units
 //            and the lip, the foam of both ribbons is froth churned up by the drop: clumps of three sizes laid in the
 //            world's own frame, not the ribbon's, carried downstream, thicker toward the lip, broken, no bands
+//   join     [streamjoin] where one stream's ribbon runs into another's (StreamWater::Join finds the two), both are drawn as
+//            one water (a fall and its pool too): one shore round them, one bed, and the ripples and foam of the one going over into the other's.
+//            (Drawn each for itself, the later one's wet bank lay as a strip of earth across the other's water.)
 // What the props are (StreamWater::Add): a level whose blueprint ShaderName is "StreamWater" (the white water's
 // "StreamFoam") (models.cpp; drawn as "LabPBR" and "LabPBRAlpha" otherwise). Off: they are drawn as before.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -105,6 +109,7 @@ class StreamWater {
   // A view for checking in place of the water (the viewer's --stream-water-view): 1 its depth (white deep), 2 its flow
   // (red its speed, green its white water, blue where it meets something), 0 off.
   int view = 0;
+  bool joins = true;  // [streamjoin] (off, the viewer's --stream-no-join: each ribbon drawn for itself, as before)
   // Numbers of the last frame: ribbons drawn, their triangles (both kinds).
   int drawn = 0, triangles = 0;
 
@@ -131,11 +136,24 @@ class StreamWater {
     bool whiteWater = false;
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+    std::vector<std::array<uint32_t, 2>> banks;  // [streamjoin] each cross-section's vertices at its banks, in order along it
     gfx::Texture texture;  // the ripples (the water's normal map) or the streaks (the white water's albedo)
     uint32_t endBank[2] = {0, 0};  // the downstream end's vertices at u = 0 and u = 1
     float endS = 0, endHalf = 0;
     uint32_t startBank[2] = {0, 0};  // the upstream start's (its head)
     float startS = 0, startHalf = 0;
+  };
+  // [streamjoin] A water ribbon's cross-section in the world: its middle, its half width, how far downstream, how far from
+  // its run's start and to its end, toward its bank at u = 1, the bed's depth share.
+  struct Across {
+    float x, y, z, halfW, downstream, fromStart, toEnd, acrossX, acrossZ, depthShare;
+  };
+  static constexpr size_t kJoinSections = 32;  // (the shader's joinAt, for each of two joins)
+  // A ribbon that another meets: its index, whether this one is laid over it, which of its sections lie near this one.
+  struct Meets {
+    size_t other;
+    bool over;
+    size_t first, count;
   };
   // Each prop as placed: its own buffers (what is carried on toward the sea depends on where it lies).
   struct Placed {
@@ -148,8 +166,14 @@ class StreamWater {
     Mat4 world;
     uint32_t key = 0;
     Vec3 lo{0, 0, 0}, hi{0, 0, 0};  // in the world, the wet bank's margin included
+    // [streamjoin] (a water ribbon's) its cross-sections, the ribbons it meets (two at most), and how soon its downstream end
+    // closes in, times (1: over the last unit and a half)
+    std::vector<Across> sections;
+    std::vector<Meets> meets;
+    float endCloses = 1;
   };
   const Ribbon* RibbonOf(const Model* model);
+  void Join();
   void Place(std::vector<Vertex> vertices, const std::vector<uint32_t>& indices, gfx::Texture texture, const Mat4& world, uint32_t key, bool whiteWater);
   // [stream mouth] Carries a water ribbon placed by `world` on from its downstream end down the ground into the sea (when
   // it ends just above it), appending to `vertices` and `indices` (the model's own space); a plume of foam on the sea
@@ -162,7 +186,8 @@ class StreamWater {
   TextureCache* textures_;
   std::unordered_map<const Model*, Ribbon> ribbons_;
   std::vector<Placed> placed_;
-  gfx::Pipeline water_, outlet_, white_;
+  gfx::Pipeline water_, over_, outlet_, white_;
+  bool joined_ = false;  // (Join has been done for what is placed)
   bool tried_ = false;
 };
 
