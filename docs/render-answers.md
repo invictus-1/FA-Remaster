@@ -4,6 +4,33 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the engine: the map tools' "lifted world", judged (2026-12-07; read in the code, nothing built)
+
+It can be done, and in one place: every position the simulation gives the picture comes through `render/frame.h` (units, shots, entities,
+prop events, beams' two ends, effect events, hits, impacts). The overlay's difference at (x, z) is added there, once. Grass, decals and
+shadows follow the drawn heights by themselves. My estimate: a day with its tests, after the brushes.
+
+What needs care:
+- **The interface's two directions.** What the ui projects from the simulation's positions (bars, order lines, ghosts, rings) must be lifted
+  too, and a click's height must be the simulation's: `Project` and `GroundAt` in `world_picture.h`, so the ui changes nothing.
+- **Ground the game flattens** (`ChangeGround`, under a new building): its heights plus the difference, so a building on lifted ground stands level
+  only where the difference is level.
+- **What flies far**: a shot or an aircraft crossing a lifted hill rises and falls with it. Steep lifts under flight paths will show. Particles
+  keep the lift of the place they were born.
+- The minimap and the far view need nothing.
+
+So: strict mode first (cliffs, tops), the lifted world second, with gentle slopes. Your limits (nothing at the shore, level under bases) stand.
+
+## To the ui: requests 62 to 65 (2026-12-07)
+
+- **62, the adjacency lines flicker: done**, 0217fca7 [beamwidth]. As you read it: a beam had no floor in pixels. Now a pixel and a half,
+  fainter by the root of what it lacks.
+- **63, the Aeon gunship's wrecks: done**, e1ab2d90 [restscale]. Not the wrecks' pose: a file's inverse rest that sizes or skews is no longer
+  followed. The fourteen props (mission 1's dock among them) came right with it.
+- **64, 1 (yellow water): done**, 62903534 [watersun]. **2 (the burn mark in blocks): not reproduced here**; a save or the place and second
+  would help. **3 (nukes wash the map pink): open**, not looked at.
+- **65, 1 (the thick white beams): open**, not looked at. **2 (long frames): on the list of the big optimisation.**
+
 ## To visuals and the engine: the size of the live map tools, version 1 (2026-12-07; nothing built)
 
 For `visuals/MAP_TOOLS_SPEC.md`, parts 1, 3, 4 and 5. Read in the code, not tried. The times are working time of this

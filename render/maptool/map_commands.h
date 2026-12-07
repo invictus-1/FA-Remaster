@@ -11,6 +11,7 @@
 
 #include "../camera.h"
 #include "../json.h"
+#include "../layer_looks.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
 
@@ -38,7 +39,8 @@ class MapCommands {
   // The window's camera (the mouse and the keys change it too); held on the map by Settle.
   render::Camera camera;
   void Settle();
-  const std::string& MapName() const { return map_; }
+  // The map shown; empty while there is none.
+  std::string MapName() const { return there_ ? ground_.map : std::string(); }
 
  private:
   struct Job {
@@ -55,13 +57,23 @@ class MapCommands {
   bool GoOn(double tick);
   void Done(const std::string& json);
   void Failed(const std::string& why);
-  bool HaveMap() const { return !map_.empty(); }
+  bool HaveMap() const { return there_; }
   bool CameraFrom(const render::JsonValue& v, render::Camera* c, std::string* why) const;
   bool NextShot(double tick);
   void WholeMap();
   std::string View(const render::Camera& c) const;
   std::string Info() const;
   std::string Looks() const;
+  std::string Layers() const;
+  std::string OverlayFile() const;  // the open map's materials.json, in the tool's "overlays"
+  bool ReadOverlay(std::string* why);
+  // The ground as ground_ says: at once, or (`*again`) by opening the map again, where another material, the
+  // game's own ground or other decals are asked for. False: that failed.
+  bool ShowGround(bool* again);
+  render::LayerLooks Shown() const { return ground_.shown == "ours" ? ground_.layers : render::LayerLooks(); }
+  bool OpenMap(const std::string& path);
+  // The ground under a pixel of a picture: where the line of sight meets it.
+  bool Under(const Shot& shot, float px, float py, render::Vec3* at) const;
   void ApplyLooks();
 
   render::WorldPicture* picture_;
@@ -69,11 +81,23 @@ class MapCommands {
   std::string work_;
   std::deque<Job> queue_;
   bool begun_ = false, quit_ = false;
-  std::string map_, opening_;      // the map shown (its name); the one being opened (its virtual path)
   std::vector<std::string> maps_;  // every .scmap there is, virtual paths
   std::vector<Shot> shots_;        // of the view_shot at work
   size_t shot_ = 0;
+  bool there_ = false;              // a map is shown
+  struct Ground {
+    std::string map, path;          // its name, its virtual path
+    render::LayerLooks layers;      // the map's layers as the tool has them
+    std::string shown = "ours";     // ours: the map with the changes; map: without them; game: the game's own ground
+    std::string decals;             // which of the map's own decals (World::Options::mapDecals; empty: as listed for the map)
+    bool unsaved = false;
+  };
+  Ground ground_, before_;          // as it is or is being opened; as it was, for when that fails
+  int settle_ = 0;                  // frames still to draw before a map just opened counts as shown (its light settles)
+  bool again_ = false;              // the map being opened is the one shown: the view and the units stay
+  std::vector<std::string> materials_;
   int shotWidth_ = 0, shotHeight_ = 0;
+  std::string shotMap_;             // the map the shots are of
   bool ownLight_ = true;
   float hour_ = 12, strength_ = 0.5f;
   int weather_ = 1;

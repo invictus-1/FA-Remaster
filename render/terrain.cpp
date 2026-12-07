@@ -44,7 +44,7 @@ cbuffer TerrainConstants : register(b1) {
                          // w: 1 = the ground goes on beyond the map's edge (the map mirrored)
   float4 specularColor;
   float4 albedoTile[10]; // x: repeats per world unit; y: 1 = the layer has its third map (materialMaps); [parallax] z: its depth
-  float4 normalTile[9];
+  float4 normalTile[9];  // x: repeats per world unit; y: 1 = +y up; [layerlooks] (albedoTile[9].y 1) z: roughness added; w: its relief times this
   float4 morph[12];      // per level: x: distance where sliding starts, y: 1 / (length of the slide)
   // deep tracks (deep_tracks.h, TrackFieldConstants): the field's levels, and per layer what kind of ground it is
   float4 tracksLevel[3];
@@ -1179,6 +1179,20 @@ float4 Ground(VOut i) {
   OVER(n, NORMAL(7), rawHigh.z);
   OVER(n, NORMAL(8), rawHigh.w);
   n.xyz = normalize(n.xyz);
+  float roughAdded = 0;
+  [branch] if (albedoTile[9].y > 0.5) {  // [layerlooks]
+    float2 own = normalTile[0].zw;
+    own = lerp(own, normalTile[1].zw, low.x);
+    own = lerp(own, normalTile[2].zw, low.y);
+    own = lerp(own, normalTile[3].zw, low.z);
+    own = lerp(own, normalTile[4].zw, low.w);
+    own = lerp(own, normalTile[5].zw, high.x);
+    own = lerp(own, normalTile[6].zw, high.y);
+    own = lerp(own, normalTile[7].zw, high.z);
+    own = lerp(own, normalTile[8].zw, high.w);
+    roughAdded = own.x;
+    n.xyz = normalize(float3(n.xy * own.y, sqrt(saturate(1 - dot(n.xy, n.xy)))));
+  }
   // the layers' normal, y up
   float3 detail = float3(n.x, sqrt(saturate(1 - dot(n.xy, n.xy))), n.y);
   // the ground's normal: x in the texture's alpha, z in its green
@@ -1206,6 +1220,7 @@ float4 Ground(VOut i) {
     float roughness = 1 - 0.5 * gloss * saturate(specularColor.x * 2);
     // (a remastered map's layers say their own; the upper, map-wide layer has none)
     roughness = lerp(roughness, matter.y, matter.z);
+    [branch] if (albedoTile[9].y > 0.5) roughness = clamp(roughness + roughAdded, 0.04, 1);  // [layerlooks]
     float creases = lerp(1, matter.x, matter.z);
 #ifdef GROUND_MORE
     [branch] if (mudWeight > 0) {  // [ground mud] the mask's mud over the layers
@@ -1388,6 +1403,26 @@ RWTexture2D<float4> colours : register(u0);
   float4 upper = albedoMaps[9].SampleLevel(samplerLinear, xz * albedoTile[9].x, max(log2(max(across, 1)), 0));
   albedo.rgb = lerp(albedo.rgb, upper.rgb, upper.a);
   colours[id.xy] = float4(albedo.rgb, grassy);
+}
+)hlsl";
+
+// [layerlooks] One level of a layer's texture in its look's colours (Terrain::ApplyLooks), as the texture stores them.
+const char kLayerLook[] = R"hlsl(
+cbuffer LookConstants : register(b1) {
+  float4 tint;  // rgb: tint times brightness; w: the level
+  float4 more;  // x: contrast, y: saturation
+};
+Texture2D source : register(t6);
+RWTexture2D<float4> copy : register(u0);
+[numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {
+  uint w, h;
+  copy.GetDimensions(w, h);
+  if (id.x >= w || id.y >= h) return;
+  float4 c = source.Load(int3(id.xy, (int)tint.w));
+  float3 mean = source.SampleLevel(samplerLinear, float2(0.5, 0.5), 16).rgb;
+  c.rgb = mean + (c.rgb - mean) * more.x;
+  c.rgb = lerp(dot(c.rgb, float3(0.299, 0.587, 0.114)), c.rgb, more.y) * tint.rgb;
+  copy[id.xy] = saturate(c);
 }
 )hlsl";
 
@@ -1764,6 +1799,67 @@ int Terrain::MaterialLayers() const {
   return n;
 }
 
+void Terrain::ApplyLooks() {  // [layerlooks]
+  if (!map_ || looks == looksNow_) return;
+  for (int i = 0; i < 10; ++i) {
+    const LayerLook &l = looks.layers[static_cast<size_t>(i)], &was = looksNow_.layers[static_cast<size_t>(i)];
+    const float times = l.repeat > 0 && albedoScaleOwn_[i] > 0 ? l.repeat / albedoScaleOwn_[i] : 1.0f;
+    albedoScale_[i] = albedoScaleOwn_[i] * times;
+    if (i < 9) normalScale_[i] = normalScaleOwn_[i] * times;
+    if (l == was) continue;
+    albedo_[i] = albedoOwn_[i];
+    if (!l.Coloured()) {
+      if (albedoCopy_[i]) device_->Destroy(albedoCopy_[i]);
+      albedoCopy_[i] = {};
+      continue;
+    }
+    gfx::TargetDesc td;
+    td.storage = true;
+    if (!textures_->Size(albedoOwn_[i], &td.width, &td.height, &td.mips)) continue;  // (no texture in this layer)
+    if (!looksPass_) {
+      const std::string source = std::string(kViewShaderBlock) + kLayerLook;
+      gfx::ComputeDesc cd;
+      cd.name = "terrain: a layer's look";
+      cd.source = source;
+      std::string error;
+      looksPass_ = device_->CreateCompute(cd, &error);
+      if (!looksPass_) {
+        fprintf(stderr, "render: %s\n", error.c_str());
+        break;
+      }
+    }
+    if (!albedoCopy_[i]) albedoCopy_[i] = device_->CreateTarget(td);
+    if (!albedoCopy_[i]) continue;
+    device_->SetPipeline(looksPass_);
+    device_->SetTexture(6, albedoOwn_[i]);
+    for (int level = 0; level < td.mips; ++level) {
+      const float c[8] = {l.tint[0] * l.brightness, l.tint[1] * l.brightness, l.tint[2] * l.brightness, static_cast<float>(level), l.contrast, l.saturation, 0, 0};
+      device_->SetConstants(1, c, sizeof c);
+      device_->SetStorage(0, albedoCopy_[i], level);
+      device_->Dispatch(static_cast<uint32_t>((std::max(td.width >> level, 1) + 7) / 8), static_cast<uint32_t>((std::max(td.height >> level, 1) + 7) / 8), 1);
+    }
+    device_->SetStorage(0, {});
+    device_->SetTexture(6, {});
+    albedo_[i] = albedoCopy_[i];
+  }
+  if (!looks.blend.empty()) softBlend_ = looks.blend == "soft";
+  else softBlend_ = softBlendOwn_;
+  looksNow_ = looks;
+  if (groundColours_) device_->Destroy(groundColours_);  // (made again by the layers as they are now)
+  groundColours_ = {};
+}
+
+std::vector<std::string> Terrain::MaterialNames() const {
+  std::vector<std::string> names;
+  JsonValue remap;
+  std::string why;
+  const auto file = textures_->ReadFile(std::string(kRemasteredTerrain) + "/remap.json");
+  if (file && ReadJson(*file, &remap, &why))
+    for (const auto& m : remap["materials"].members)
+      if (textures_->Exists(kRemasteredTerrain + m.second["dir"].StringOr("") + "/" + m.first + "_albedo_4k.dds")) names.push_back(m.first);
+  return names;
+}
+
 gfx::Texture Terrain::GroundColours() {
   if (groundColours_ || !map_ || map_->width <= 0 || map_->height <= 0 || !maskLow_) return groundColours_;
   if (!groundColoursPass_) {
@@ -1882,6 +1978,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   ultraMissing = 0;  // [groundtier]
   seasonLook_ = SeasonLook{};  // [seasons] (read again below, where the map's entry has a block for its season)
   seasonLook_.season = season;
+  if (stockGround) return;  // [layerlooks]
   auto lower = [](std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
@@ -1896,7 +1993,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     return;
   }
   const JsonValue& layers = remap["maps"][lower(mapPath)];
-  if (layers.kind != JsonValue::Object) return;
+  if (layers.kind != JsonValue::Object && !looks.Materials()) return;
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
   softBlend_ = layers["blend"].StringOr(std::string()) == "soft";  // [softblend]
   seasonLook_.Read(layers, season);  // [seasons] (nothing for summer, or where the entry has no block for the season)
@@ -1920,7 +2017,11 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     const JsonValue& entry = layers[lower(m.albedo[i].texture)];
     std::string name = entry["material"].StringOr(std::string());
     const char* tierOf = tier;
-    if (const std::string own = seasonLook_.Material(name); !own.empty()) {  // [seasons] the season's material for this one
+    const std::string& given = looks.layers[static_cast<size_t>(i)].material;  // [layerlooks]
+    if (!given.empty()) {
+      name = given;
+      tierOf = seasonTier(given);
+    } else if (const std::string own = seasonLook_.Material(name); !own.empty()) {  // [seasons] the season's material for this one
       if (remap["materials"][own]["dir"].StringOr(std::string()).empty()) {
         fprintf(stderr, "render: the %s material %s is not among remap.json's materials: %s kept\n", SeasonName(season), own.c_str(), name.c_str());
       } else {
@@ -1959,7 +2060,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
         }
       }
     }
-    if (name != entry["material"].StringOr(std::string()))  // [seasons]
+    if (given.empty() && name != entry["material"].StringOr(std::string()))  // [seasons]
       printf("render: the ground's layer %d in its %s material %s (%s)\n", i, SeasonName(season), name.c_str(), tierOf);
     albedo_[i] = textures_->Get(base + "albedo_" + tierOf + ".dds", albedo_[i]);
     const double scale = entry["scale"].NumberOr(0), mul = entry["scale_mul"].NumberOr(1);
@@ -2020,7 +2121,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
       std::string name = entry["material"].StringOr(std::string());
       if (const std::string own = seasonLook_.Material(name); !own.empty() && !remap["materials"][own]["dir"].StringOr(std::string()).empty()) name = own;
       const std::string wet = rain["materials"][name].StringOr(std::string());
-      if (name.empty() || wet.empty() || albedoScale_[i] <= 0) continue;
+      if (name.empty() || wet.empty() || albedoScale_[i] <= 0 || !looks.layers[static_cast<size_t>(i)].material.empty()) continue;
       const JsonValue& material = remap["materials"][wet];
       const std::string dir = material["dir"].StringOr(std::string());
       const std::string base = folder + dir + "/" + wet + "_";
@@ -2359,6 +2460,17 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     snowMask_ = {};
     snowMaskTried_ = false;
     Remaster(*map, &paths);  // (the visuals track's remastered ground, where it lists this map)
+    {  // [layerlooks] (ApplyLooks starts from these)
+      for (gfx::Texture& t : albedoCopy_) {
+        if (t) device_->Destroy(t);
+        t = {};
+      }
+      std::copy(albedo_, albedo_ + 10, albedoOwn_);
+      std::copy(albedoScale_, albedoScale_ + 10, albedoScaleOwn_);
+      std::copy(normalScale_, normalScale_ + 9, normalScaleOwn_);
+      softBlendOwn_ = softBlend_;
+      looksNow_ = LayerLooks{};
+    }
     if (!coverMaskGiven.empty()) coverMaskFile_ = coverMaskGiven;  // [cover] (the viewer's --cover-mask: tests)
     arhPaths_ = paths;  // [rain ground]
     std::vector<bool> present;
@@ -2373,7 +2485,8 @@ bool Terrain::Load(const MapData* map, std::string* error) {
       for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
       for (const auto& [part, kind] : groundKinds)
         if (!part.empty() && lower.find(part) != std::string::npos) given = kind;
-      GroundKindOf(map->albedo[i].texture, given, groundKind_[i]);
+      const std::string& ours = looks.layers[static_cast<size_t>(i)].material;  // [layerlooks] (its kind by its own name)
+      GroundKindOf(ours.empty() ? map->albedo[i].texture : ours, ours.empty() ? given : std::string(), groundKind_[i]);
     }
     if (kinds_) device_->Destroy(kinds_);  // (GroundKinds: made again for this map when asked for)
     kinds_ = {};
@@ -2860,7 +2973,8 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
 
 float Terrain::LayerDepth(int i) const {
   const float perMetre = layerUnitsPerMetre_[i] > 0 ? layerUnitsPerMetre_[i] : albedoScale_[i] / 2.0f;
-  return std::min({0.03f * perMetre, 0.02f * albedoScale_[i], 0.25f}) * (1 - 0.5f * groundKind_[i][3]) * parallaxDepth;
+  return std::min({0.03f * perMetre, 0.02f * albedoScale_[i], 0.25f}) * (1 - 0.5f * groundKind_[i][3]) * parallaxDepth *
+         looksNow_.layers[static_cast<size_t>(i)].relief;  // [layerlooks]
 }
 
 // [parallax] The ground's pipeline with its relief close by (GROUND_PARALLAX), made the first time it is asked for. False:
@@ -3326,6 +3440,10 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   for (int i = 0; i < 9; ++i) c.albedoTile[i][1] = richGround && material_[i] ? (softBlend_ ? 2.0f : 1.0f) : 0.0f;
   for (int i = 0; i < 9; ++i) c.normalTile[i][0] = normalScale_[i] > 0 ? 1.0f / normalScale_[i] : 0;
   for (int i = 0; i < 9; ++i) c.normalTile[i][1] = normalUp_[i] ? 1.0f : 0.0f;
+  if (looksNow_ != LayerLooks{}) {  // [layerlooks]
+    c.albedoTile[9][1] = 1;
+    for (int i = 0; i < 9; ++i) c.normalTile[i][2] = looksNow_.layers[static_cast<size_t>(i)].roughness, c.normalTile[i][3] = looksNow_.layers[static_cast<size_t>(i)].relief;
+  }
   c.tracks = tracksField;  // (deep tracks)
   for (int i = 0; i < 10; ++i) {
     std::copy(groundKind_[i], groundKind_[i] + 4, c.kindA[i]);

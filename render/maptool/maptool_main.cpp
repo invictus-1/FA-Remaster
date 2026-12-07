@@ -24,7 +24,7 @@ namespace {
 constexpr const char* kTitle = "FA Remastered map tool";
 
 struct Options {
-  std::string fa, init, work;
+  std::string fa, init, work, terrain;
   std::vector<std::string> maps, remasters;
   std::string map;
   int width = 1600, height = 900;
@@ -37,6 +37,7 @@ int Usage() {
                "                 [--init <init file>] [--work <folder>] [--map NAME] [--size WxH] [--behind]\n"
                "       moho64map --commands     the commands as JSON, and no window\n"
                "       moho64map --version\n"
+               "  --terrain-overlay   a folder with a remap.json and ground materials, taken before the remasters' own\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
                "  --behind   the window opens without taking the keyboard\n");
@@ -57,6 +58,7 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--work") o->work = v;
     else if (a == "--maps") o->maps.push_back(v);
     else if (a == "--remasters") o->remasters.push_back(v);
+    else if (a == "--terrain-overlay") o->terrain = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
       if (std::sscanf(v.c_str(), "%dx%d", &o->width, &o->height) != 2 || o->width < 320 || o->height < 200) return false;
@@ -78,6 +80,7 @@ bool MountFiles(const Options& o, moho::Vfs* vfs) {
       for (const std::string& name : moho::hostfs::Glob(o.fa + pattern)) vfs->Mount(o.fa + "/gamedata/" + name, "/");
     vfs->Mount(o.fa + "/maps", "/maps");
   }
+  if (!o.terrain.empty() && !vfs->Mount(o.terrain, render::kRemasteredTerrain)) std::fprintf(stderr, "moho64map: --terrain-overlay %s: no such folder\n", o.terrain.c_str());
   for (const std::string& root : o.remasters) std::printf("moho64map: %d remastered units from %s\n", render::MountRemasters(vfs, root), root.c_str());
   return vfs->FileCount() > 0;
 }

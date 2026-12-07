@@ -391,8 +391,15 @@ gfx::Texture TextureCache::Make(std::string_view file, const char* what, int dro
   DropLargest(&image, DropCount(image, drop, cap));
   gfx::Texture t = device_->CreateTexture(image.Desc());
   if (!t) fprintf(stderr, "render: texture %s: the device refused it\n", what);
-  else bytes += image.dataSize;
+  else bytes += image.dataSize, sides_[t.id] = {image.width, image.height, image.mips};
   return t;
+}
+
+bool TextureCache::Size(gfx::Texture texture, int* width, int* height, int* mips) const {
+  const auto at = sides_.find(texture.id);
+  if (!texture || at == sides_.end()) return false;
+  *width = at->second.width, *height = at->second.height, *mips = at->second.mips;
+  return true;
 }
 
 gfx::Texture TextureCache::Layers(const std::vector<std::string>& paths, std::vector<bool>* present) {

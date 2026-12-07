@@ -318,6 +318,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     // the map's own decals: albedo ones (pictures over the ground's colour) and normal ones (its sculpting)
     decals.hotMetal = false;  // (hot metal: the map's own scorches are no fresh marks; Begin sets it again)
     const std::string mapDecals = !options.mapDecals.empty() ? options.mapDecals
+                                  : !mapDecalsWanted.empty() ? mapDecalsWanted  // [maptool]
                                   : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string("normals");
     if (mapDecals != "off") {
       int laid = 0;
@@ -4823,6 +4824,7 @@ void World::Render() {
   if (!extraView && !sidePicture && particles.frameViews.empty()) rideViews_.assign(1, view);  // [rideseen] (a frame of one view; of several: world_picture.cpp)
   const bool shadowed = haveMap_ && shadowsOn;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
+  if (haveMap_) terrain.ApplyLooks();  // [layerlooks] (it dispatches: before any pass)
   post.glow = bloom ? 0.5f * std::max(bloomIntensity, 0.0f) / 1.5f : 0.0f;  // (the player's bloom options)
   // (and the original look's own bloom, as the original makes it: the same options, the map's Bloom)
   post.originalBloom.on = bloom && look == Look::Original;
