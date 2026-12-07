@@ -1095,17 +1095,88 @@ struct Panels::Impl {
     return "\"layer\":\"" + std::string(render::UnitLook::kNames[kind]) + "\",\"strength\":" + Number(l.strength) + ",\"size\":" + Number(l.size) + ",\"where\":\"" + render::UnitLook::kWheres[l.where] +
            "\"" + (l.color[0] >= 0 ? ",\"color\":" + Triple(l.color) : ",\"color\":null");
   }
+  // Metals on the unit's parts, kept as a recipe for whoever bakes its textures.
+  int unitHow = 0;  // Metals, Dirt and weather
+  std::string part = render::UnitLook::kWhole;
+  std::vector<render::UnitPart> unitParts;
+  std::vector<render::UnitMaterial> metals;
+  void MetalsPanel() {
+    using Look = render::UnitLook;
+    const bool army = part == "Army colour";
+    auto laid = [this](const std::string& name) {
+      const auto at = coats.parts.find(name);
+      return at == coats.parts.end() || at->second == Look::Part() ? std::string() : at->second.material.empty() ? std::string("changed") : Friendly(at->second.material + ".");
+    };
+    Heading("Part");
+    if (!unitParts.empty()) {
+      ImGui::BeginChild("##parts", ImVec2(0, S(170)));
+      if (Row("whole", "Whole unit", laid(Look::kWhole), part == Look::kWhole)) part = Look::kWhole;
+      for (const render::UnitPart& u : unitParts)
+        if (u.name != "Lamps" && u.name != "Glass" && Row(u.name.c_str(), u.name, laid(u.name), part == u.name)) part = u.name;  // (those two stay as they are)
+      ImGui::EndChild();
+    } else {
+      Hint("The whole unit. Its parts are not mapped yet.");
+    }
+    Look::Part& m = coats.parts.try_emplace(part).first->second;
+    const std::string of = "\"part\":" + maptool::Quoted(part);
+    auto slider = [&](const char* label, const char* value, float* v, float low, float high, const SliderLook& how) {
+      const Slid slid = Slider(label, v, low, high, how);
+      Send("unit_material_set", of + ",\"" + value + "\":" + Number(*v), slid);
+    };
+    if (army) {
+      Gap(10);
+      Hint("It keeps the player's colour: only its surface changes.");
+    } else {
+      Heading("Metal");
+      const float each = (Room() - S(24)) / 4;
+      if (Tile("own", "Its own", 0, m.material.empty(), each, true)) Run("unit_material_set", "{" + of + ",\"material\":\"own\"}");
+      int n = 1;
+      for (const render::UnitMaterial& u : metals) {
+        if (n % 4) ImGui::SameLine(0, S(8));
+        else Gap(6);
+        ++n;
+        if (Tile(u.name.c_str(), Friendly(u.name + "."), pictures->Of(u.files + "albedo.dds"), m.material == u.name, each, true)) Run("unit_material_set", "{" + of + ",\"material\":" + maptool::Quoted(u.name) + "}");
+        Tip(u.what);
+      }
+      Gap(12);
+      if (!m.material.empty()) slider("Size", "size", &m.size, 0.05f, 20, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+      if (!m.material.empty() || m.color[0] >= 0) slider("Strength", "strength", &m.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1});
+      const float grey[3] = {0.6f, 0.6f, 0.6f};
+      Send("unit_material_set", of + ",\"color\":" + Triple(m.color), Colour("Tint", m.color, grey));
+      if (m.color[0] >= 0 && Button("No tint", {.width = -1})) m.color[0] = -1, Run("unit_material_set", "{" + of + ",\"color\":null}");
+    }
+    Heading("Surface");
+    slider("Roughness", "roughness", &m.roughness, -1, 1, {.unit = "%", .as = 100, .plain = 0});
+    if (!army) slider("Metal", "metal", &m.metal, -1, 1, {.unit = "%", .as = 100, .plain = 0});
+    if (!m.material.empty() || army) slider("Relief", "relief", &m.relief, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+    slider("Worn edges", "wear", &m.wear, 0, 1, {.unit = "%", .as = 100, .plain = 0});
+    slider("Dirt in the gaps", "dirt", &m.dirt, 0, 1, {.unit = "%", .as = 100, .plain = 0});
+    Gap(10);
+    const Look now = commands->UnitLookOf(coatsOf);
+    if (Button("This part as it was", {.enabled = now.parts.count(part) != 0, .width = -1})) Run("unit_material_set", "{" + of + ",\"clear\":true}");
+    Gap(8);
+    if (Button("Keep as a recipe", {.primary = true, .enabled = now.Any(), .width = -1})) Run("unit_look_save", "{}", [this](const JsonValue&) { Say("Kept as a recipe for the bake."); });
+    Tip("For Blender: the unit's textures are then made with it");
+  }
   void UnitMaterialsPanel() {
     using Look = render::UnitLook;
-    Title("Materials", "See the unit dirty, snowed on or burnt. Nothing here changes the unit itself.");
+    Title("Materials", "Try metals, dirt, snow or burns. The unit's own files stay as they are.");
     const std::string& shown = commands->UnitShown();
     if (shown.empty()) {
       Gap(14);
       if (Button("Choose a unit", {.width = -1})) unitTool = kUnitChoose;
       return;
     }
-    if (coatsOf != shown) coatsOf = shown, coat = -1;
+    if (coatsOf != shown && picture->world()) {
+      coatsOf = shown, coat = -1, part = Look::kWhole;
+      unitParts = picture->world()->models.UnitParts(shown);
+      metals = picture->world()->models.UnitMaterials();
+    }
     if (!dragging && !commands->Busy()) coats = commands->UnitLookOf(shown);  // (after an undo too)
+    Gap(14);
+    const char* ways[] = {"Metals", "Dirt and weather"};
+    Choice("##unithow", ways, 2, &unitHow);
+    if (unitHow == 0) return MetalsPanel();
     Heading("On the unit");
     const struct {
       const char* name;

@@ -3154,7 +3154,7 @@ clear. Chris said go on with it here at 12:17. Change names and shapes as you li
 
 ### 69. Takumi's Unit page: a unit by itself, then dirt, snow and materials on it (2026-12-07 12:47)
 
-**OPEN** for the panels of C and D. A (98d67628), B (f06aad39), C and D (01fafb20) are done by the renderer; the panels of A and B landed. Chris at 12:46, in the ui's chat: "Materials first" (before the death test).
+**DONE** 2026-12-07: A (98d67628), B (f06aad39), C and D (01fafb20) by the renderer; the panels are in ui/takumi. Chris at 12:46, in the ui's chat: "Materials first" (before the death test).
 His words on it: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE". Names and shapes are the renderer's to change.
 
 B. `unit_layer_set {layer: dirt | dust | snow | wet | rust | scorch, strength, size, where: up | recesses | edges | ground, colour}`: at once, on any unit, no
