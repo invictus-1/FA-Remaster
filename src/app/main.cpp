@@ -883,8 +883,11 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     simOwned = std::make_unique<Sim>(&vfs, hookDirs, uids);
   }
   Sim& sim = *simOwned;
-  sim.sessionMods = header->mods;
-  sim.recordSuffix = outSuffix;
+  {
+    const simheap::InGame inGame(&sim);  // (a text too long for the string itself lies in the game's block too)
+    sim.sessionMods = header->mods;
+    sim.recordSuffix = outSuffix;
+  }
   auto t0 = std::chrono::steady_clock::now();
   if (!loadFrom && !sim.LoadRules()) return 1;
   auto t1 = std::chrono::steady_clock::now();
