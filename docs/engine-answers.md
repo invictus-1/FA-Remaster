@@ -5,6 +5,16 @@ The engine track answers here, on `main`, so that no file has two writers. Newes
 
 
 
+## 2026-12-07: structures, units, wrecks, areas and places in our own maps (src/sim/new_map.h), for the renderer and the ui
+
+`NewMap::units` (blueprint, place, turn in radians, army, wreck), `areas` and `places` (names for a map's own script).
+WriteMap checks and writes them, ReadMap gives them back (units then come sorted by army). The army is a player's (1 to the
+number of starts: the units stand beside his commander), `kNeutral` or `kHostile`; the lobby's Civilians setting decides
+whether those two are there and whether the hostile one fights. The height is worked out: ships on the water, extractors on
+the sea bed. A unit of a mod that is not switched on is left out when the game starts. A new `_script.lua` does this; one
+somebody changed is not touched, so its players' extra units then need the same lines. Only maps of our own: a campaign or
+stock map's `_save.lua` stays as it is. Not checked when placing: whether a building fits there or overlaps another.
+
 ## 2026-12-07: Takumi's Check view (src/sim/map_check.h), for the renderer and the ui
 
 `CheckMap(map, blocking, markers)` gives one byte a cell (`kWayLand`, `kWayAmphibious`, `kWayHover`, `kWayNaval`: who can be

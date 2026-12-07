@@ -17,6 +17,7 @@ namespace moho {
 namespace {
 
 constexpr std::string_view kOurs = "-- Made with Takumi (FA Remastered)\n";
+constexpr const char *kHostileArmy = "ARMY_17", *kNeutralArmy = "NEUTRAL_CIVILIAN";  // (the names the game's scripts look for)
 
 void Put32(std::string* s, size_t at, uint32_t v) {
   for (int i = 0; i < 4; ++i) (*s)[at + i] = static_cast<char>(v >> (8 * i));
@@ -115,13 +116,46 @@ std::string ScenarioLua(const NewMap& n, const ScmapFile& m) {
     armies += "'" + army + "',";
   }
   return s + "    Configurations = {\n        ['standard'] = {\n            teams = {\n                { name = 'FFA', armies = {" + armies +
-         "} },\n            },\n            customprops = {\n            },\n        },\n    }\n}\n";
+         "} },\n            },\n            customprops = {\n" +
+         (n.units.empty() ? "" : "                ['ExtraArmies'] = STRING( '" + std::string(kHostileArmy) + " " + kNeutralArmy + "' ),\n") +
+         "            },\n        },\n    }\n}\n";
+}
+
+// An army's entry: its groups by name, each with the units it takes
+std::string ArmyLua(const NewMap& n, const ScmapFile& m, const std::string& army, int number, int* units) {
+  std::string s = "        ['" + army +
+                  "'] = {\n            personality = '',\n            plans = '',\n            color = 0,\n            faction = 0,\n"
+                  "            Economy = {\n                mass = 0,\n                energy = 0,\n            },\n            Alliances = {\n            },\n"
+                  "            ['Units'] = GROUP {\n                orders = '',\n                platoon = '',\n                Units = {\n";
+  // (a player's INITIAL group stays empty: with a unit in it the game makes no commander)
+  const bool player = number > 0;
+  for (const char* group : {"INITIAL", "START", "WRECKAGE"}) {
+    const bool wrecks = group[0] == 'W';
+    std::string list;
+    for (const NewMap::Unit& u : n.units) {
+      if (u.wreck != wrecks || (wrecks ? number != NewMap::kNeutral : u.army != number || (group[0] == 'S') != player)) continue;
+      float y = HeightAt(m, u.at);
+      if (m.hasWater) y = std::max(y, m.waterElevation);
+      list += "                            ['UNIT_" + std::to_string(++*units) + "'] = {\n                                type = '" + hostfs::ToLower(u.blueprint) +
+              "',\n                                orders = '',\n                                platoon = '',\n                                Position = { " +
+              Number(u.at.x) + ", " + Number(y) + ", " + Number(u.at.z) + " },\n                                Orientation = { 0, " + Number(u.turn) +
+              ", 0 },\n                            },\n";
+    }
+    if (group[0] == 'I' || !list.empty())
+      s += std::string("                    ['") + group + "'] = GROUP {\n                        orders = '',\n                        platoon = '',\n" +
+           "                        Units = {\n" + list + "                        },\n                    },\n";
+  }
+  return s + "                },\n            },\n            PlatoonBuilders = {\n                next_platoon_builder_id = '0',\n                Builders = {\n"
+             "                },\n            },\n        },\n";
 }
 
 std::string SaveLua(const NewMap& n, const ScmapFile& m) {
   std::string s(kOurs);
-  s += "Scenario = {\n    next_area_id = '1',\n    Props = {\n    },\n    Areas = {\n    },\n    MasterChain = {\n"
-       "        ['_MASTERCHAIN_'] = {\n            Markers = {\n";
+  s += "Scenario = {\n    next_area_id = '1',\n    Props = {\n    },\n    Areas = {\n";
+  for (const NewMap::Area& a : n.areas)
+    s += "        ['" + a.name + "'] = {\n            ['rectangle'] = RECTANGLE( " + Number(a.x0) + ", " + Number(a.z0) + ", " + Number(a.x1) + ", " + Number(a.z1) +
+         " ),\n        },\n";
+  s += "    },\n    MasterChain = {\n        ['_MASTERCHAIN_'] = {\n            Markers = {\n";
   auto marker = [&](const std::string& name, NewMap::Point p, const char* type, const char* color, const char* prop, const std::string& resource) {
     s += "                ['" + name + "'] = {\n" + resource + "                    ['color'] = STRING( '" + color +
          "' ),\n                    ['type'] = STRING( '" + type + "' ),\n                    ['prop'] = STRING( '/env/common/props/markers/" + prop +
@@ -150,24 +184,29 @@ std::string SaveLua(const NewMap& n, const ScmapFile& m) {
     }
     marker(AiMarkerName(n, i), n.aiMarkers[i].at, t.type, t.color, t.prop, more);
   }
+  for (const NewMap::Place& p : n.places) marker(p.name, p.at, "Blank Marker", "ff800080", "M_Blank_prop.bp", "");
+  int units = 0;
+  std::string armies;
+  for (size_t i = 1; i <= n.starts.size(); ++i) armies += ArmyLua(n, m, "ARMY_" + std::to_string(i), static_cast<int>(i), &units);
+  if (!n.units.empty()) armies += ArmyLua(n, m, kHostileArmy, NewMap::kHostile, &units) + ArmyLua(n, m, kNeutralArmy, NewMap::kNeutral, &units);
   s += "            },\n        },\n    },\n    Chains = {\n    },\n    next_queue_id = '1',\n    Orders = {\n    },\n"
        "    next_platoon_id = '1',\n    Platoons = {\n    },\n    next_army_id = '" + std::to_string(n.starts.size() + 1) +
-       "',\n    next_group_id = '1',\n    next_unit_id = '1',\n    Armies = {\n";
-  for (size_t i = 1; i <= n.starts.size(); ++i)
-    s += "        ['ARMY_" + std::to_string(i) +
-         "'] = {\n            personality = '',\n            plans = '',\n            color = 0,\n            faction = 0,\n"
-         "            Economy = {\n                mass = 0,\n                energy = 0,\n            },\n            Alliances = {\n            },\n"
-         "            ['Units'] = GROUP {\n                orders = '',\n                platoon = '',\n                Units = {\n"
-         "                    ['INITIAL'] = GROUP {\n                        orders = '',\n                        platoon = '',\n"
-         "                        Units = {\n                        },\n                    },\n                },\n            },\n"
-         "            PlatoonBuilders = {\n                next_platoon_builder_id = '0',\n                Builders = {\n                },\n"
-         "            },\n        },\n";
+       "',\n    next_group_id = '1',\n    next_unit_id = '" + std::to_string(units + 1) + "',\n    Armies = {\n" + armies;
   return s + "    },\n}\n";
 }
 
-constexpr std::string_view kScriptLua =
+constexpr std::string_view kOldScriptLua =  // (before a map could have units; written over)
     "local ScenarioUtils = import('/lua/sim/ScenarioUtilities.lua')\n\n"
     "function OnPopulate()\n    ScenarioUtils.InitializeArmies()\nend\n\nfunction OnStart(self)\nend\n";
+constexpr std::string_view kScriptLua =
+    "local ScenarioUtils = import('/lua/sim/ScenarioUtilities.lua')\n\n"
+    "-- Units of a mod that is not switched on are left out.\n"
+    "local function KeepKnown(group)\n    for name, unit in group.Units do\n        if unit.type == 'GROUP' then\n            KeepKnown(unit)\n"
+    "        elseif not __blueprints[unit.type] then\n            group.Units[name] = nil\n        end\n    end\nend\n\n"
+    "function OnPopulate()\n    for _, army in Scenario.Armies do\n        KeepKnown(army.Units)\n    end\n    ScenarioUtils.InitializeArmies()\n"
+    "    -- what stands beside each player's commander\n    for _, name in ListArmies() do\n        local army = Scenario.Armies[name]\n"
+    "        if army and ScenarioUtils.FindUnitGroup('START', army.Units) then\n            ScenarioUtils.CreateArmyGroup(name, 'START')\n        end\n    end\nend\n\n"
+    "function OnStart(self)\nend\n";
 
 }  // namespace
 
@@ -291,6 +330,28 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
     for (NewMap::Point p : *points)
       if (!(p.x >= 0 && p.z >= 0 && p.x <= static_cast<float>(m.width) && p.z <= static_cast<float>(m.height)))
         return *why = "a start place, a resource or an AI marker lies outside the map", false;
+  auto inside = [&m](float x, float z) { return x >= 0 && z >= 0 && x <= static_cast<float>(m.width) && z <= static_cast<float>(m.height); };
+  if (n.units.size() > 5000) return *why = "a map has 5000 units at most", false;
+  for (const NewMap::Unit& u : n.units) {
+    if (!GoodName(u.blueprint)) return *why = "a unit's blueprint has no good name", false;
+    if (!inside(u.at.x, u.at.z) || !std::isfinite(u.turn)) return *why = "a unit stands outside the map", false;
+    if (!u.wreck && (u.army < NewMap::kHostile || u.army > static_cast<int>(n.starts.size()))) return *why = "a unit's army has no start place", false;
+  }
+  std::vector<std::string> names;
+  for (size_t i = 0; i < n.aiMarkers.size(); ++i) names.push_back(AiMarkerName(n, i));
+  for (const NewMap::Place& p : n.places) {
+    if (!GoodName(p.name) || p.name.compare(0, 5, "ARMY_") == 0 || std::find(names.begin(), names.end(), p.name) != names.end())
+      return *why = "a place's name is taken, or holds more than letters, digits and _", false;
+    if (!inside(p.at.x, p.at.z)) return *why = "a place lies outside the map", false;
+    names.push_back(p.name);
+  }
+  names.clear();
+  for (const NewMap::Area& a : n.areas) {
+    if (!GoodName(a.name) || std::find(names.begin(), names.end(), a.name) != names.end())
+      return *why = "an area's name is taken, or holds more than letters, digits and _", false;
+    if (!inside(a.x0, a.z0) || !inside(a.x1, a.z1) || !(a.x0 < a.x1 && a.z0 < a.z1)) return *why = "an area is empty or lies outside the map", false;
+    names.push_back(a.name);
+  }
   if (!hostfs::IsDirectory(mapsFolder)) return *why = "there is no such maps folder", false;
 
   const std::string folder = mapsFolder + "/" + n.name, base = folder + "/" + n.name;
@@ -308,7 +369,8 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
     if (!hostfs::WriteFile(base + end + ".new", text)) return *why = "the map cannot be written", false;
   for (const auto& [end, text] : files)
     if (!hostfs::RenameOver(base + end + ".new", base + end)) return *why = "the map cannot be written", false;
-  if (!hostfs::IsFile(base + "_script.lua") && !hostfs::WriteFile(base + "_script.lua", kScriptLua)) return *why = "the map cannot be written", false;
+  const std::optional<std::string> script = hostfs::ReadFile(base + "_script.lua");
+  if ((!script || *script == kOldScriptLua) && !hostfs::WriteFile(base + "_script.lua", kScriptLua)) return *why = "the map cannot be written", false;
   return true;
 }
 
@@ -325,12 +387,40 @@ bool ReadMap(const std::string& mapsFolder, const std::string& name, NewMap* map
   n.description = Unquoted(*scenario, "    description = \"");
   for (const MapPlace& p : MapPlaces(*save)) {
     std::vector<NewMap::Point>* to = p.unit                      ? nullptr
-                                     : p.type == "Blank Marker" ? &n.starts
+                                     : p.type == "Blank Marker" && p.name.compare(0, 5, "ARMY_") == 0 ? &n.starts
                                      : p.type == "Mass"         ? &n.mass
                                      : p.type == "Hydrocarbon"  ? &n.hydrocarbon
                                                                 : nullptr;
     if (to) to->push_back({p.x, p.z});
+    else if (!p.unit && p.type == "Blank Marker") n.places.push_back({p.name, {p.x, p.z}});
     else if (!p.unit && TypeOf(p.type)) n.aiMarkers.push_back({p.type, {p.x, p.z}});
+  }
+  for (size_t at = 0; (at = save->find("['rectangle'] = RECTANGLE( ", at)) != save->npos; ++at) {
+    NewMap::Area a{};
+    const size_t end = save->rfind("'] = {", at), begin = end == save->npos || end == 0 ? save->npos : save->rfind('\'', end - 1);
+    if (begin == save->npos || std::sscanf(save->c_str() + at, "['rectangle'] = RECTANGLE( %f, %f, %f, %f", &a.x0, &a.z0, &a.x1, &a.z1) != 4) break;
+    a.name = save->substr(begin + 1, end - begin - 1);
+    n.areas.push_back(std::move(a));
+  }
+  // the units, by the army and the group they stand under (as ArmyLua writes them)
+  int army = 0;
+  bool wrecks = false;
+  for (size_t at = std::min(save->find("\n    Armies = {\n"), save->size()); at < save->size(); at = std::min(save->find('\n', at + 1), save->size())) {
+    const char* line = save->c_str() + at + 1;
+    char text[64];
+    NewMap::Unit u;
+    if (std::strncmp(line, "        ['", 10) == 0) {
+      const std::string name(line + 10, std::strcspn(line + 10, "'"));
+      army = name == kNeutralArmy ? NewMap::kNeutral : name == kHostileArmy ? NewMap::kHostile : std::atoi(name.c_str() + std::min<size_t>(5, name.size()));
+    } else if (std::strncmp(line, "                    ['", 22) == 0) {
+      wrecks = line[22] == 'W';
+    } else if (std::sscanf(line, "                                type = '%60[A-Za-z0-9_]', orders = '', platoon = '', Position = { %f, %*f, %f }, Orientation = { 0, %f", text, &u.at.x,
+                           &u.at.z, &u.turn) == 4) {
+      u.blueprint = text;
+      u.army = army;
+      u.wreck = wrecks;
+      n.units.push_back(std::move(u));
+    }
   }
   // the links, from the names after each node's adjacentTo, each once
   for (size_t at = 0, node = 0; (at = save->find("['adjacentTo'] = STRING( '", at)) != save->npos; ++node) {

@@ -669,6 +669,19 @@ int NewMapSelfTest(const std::string& folder) {
   const int nodes = static_cast<int>(n.aiMarkers.size());
   for (int i = 0; i < 4; ++i) n.aiMarkers.push_back({"Land Path Node", {40.5f + 50 * i, 100.5f}});
   n.links = {{nodes, nodes + 1}, {nodes + 2, nodes + 1}, {nodes + 3, nodes + 2}, {nodes, nodes + 3}};
+  // a village of the civilians, a hostile turret, two tanks beside commander 1, a ship on the lake, an extractor under it, wrecks,
+  // and a unit of no mod
+  for (int i = 0; i < 4; ++i) n.units.push_back({"uec1301", {110.5f + 8 * static_cast<float>(i), 90.5f}, 0.5f * static_cast<float>(i)});
+  n.units.push_back({"UEB2101", {150.5f, 92.5f}, 0, NewMap::kHostile});
+  n.units.push_back({"uel0201", {46.5f, 124.5f}, 1.5f, 1});
+  n.units.push_back({"uel0201", {46.5f, 130.5f}, 1.5f, 1});
+  n.units.push_back({"ues0103", {128.5f, 128.5f}, 0, 2});
+  n.units.push_back({"ueb1103", {122.5f, 124.5f}, 0, 2});
+  n.units.push_back({"url0303", {100.5f, 150.5f}, 2, NewMap::kNeutral, true});
+  n.units.push_back({"ueb0101", {150.5f, 160.5f}, 0, 1, true});
+  n.units.push_back({"zzz9999", {100.5f, 170.5f}, 0, 1});
+  n.areas = {{"Village", 100, 80, 145, 100}, {"Lake", 100, 100, 156, 156}};
+  n.places = {{"Attack_From", {128.5f, 20.5f}}};
   std::string why;
   check(WriteMap(folder, n, m, &why) && WriteMap(folder, n, m, &why), "written, and written again");
   if (bad) printf("new map: %s\n", why.c_str());
@@ -676,11 +689,11 @@ int NewMapSelfTest(const std::string& folder) {
   const std::optional<std::string> data = hostfs::ReadFile(base + ".scmap"), save = hostfs::ReadFile(base + "_save.lua");
   TerrainMap map;
   check(data && map.Load(*data, &why) && map.width() == 256 && map.props.size() == 1, "the simulation's reader");
-  check(save && MapPlaces(*save).size() == n.starts.size() + n.mass.size() + n.hydrocarbon.size() + n.aiMarkers.size(), "the markers");
+  check(save && MapPlaces(*save).size() == n.starts.size() + n.mass.size() + n.hydrocarbon.size() + n.aiMarkers.size() + n.units.size() + n.places.size(), "the markers and units");
   NewMap back;
   ScmapFile backFile;
   check(ReadMap(folder, "test_valley", &back, &backFile, &why) && back.title == n.title && back.description == n.description && back.starts.size() == 2 &&
-            back.mass.size() == 12 && back.mass[3].x == n.mass[3].x && back.links.size() == 4 && back.aiMarkers.size() == n.aiMarkers.size() && backFile.heights == m.heights && backFile.props.size() == 1,
+            back.mass.size() == 12 && back.mass[3].x == n.mass[3].x && back.links.size() == 4 && back.aiMarkers.size() == n.aiMarkers.size() && back.units.size() == n.units.size() && back.areas.size() == 2 && back.areas[1].name == "Lake" && back.places.size() == 1 && backFile.heights == m.heights && backFile.props.size() == 1,
         "opened again");
   check(WriteMap(folder, back, backFile, &why) && hostfs::ReadFile(base + "_save.lua") == save && hostfs::ReadFile(base + ".scmap") == data, "and written the same");
   hostfs::WriteFile(base + "_save.lua", *save + "-- mine\n");
@@ -737,6 +750,21 @@ int NewMapSelfTest(const std::string& folder) {
   w = n;
   w.aiMarkers[0].type = "Mine' ), x = os.exit()";
   refused(w, "an AI marker of no known kind");
+  w = n;
+  w.units[0].blueprint = "a' ), os.exit()";
+  refused(w, "a unit of no good name");
+  w = n;
+  w.units[0].army = 3;
+  refused(w, "a unit of an army that is not there");
+  w = n;
+  w.places.push_back(w.places[0]);
+  refused(w, "a place twice");
+  w = n;
+  w.places[0].name = "LandPN18";
+  refused(w, "a place with a path node's name");
+  w = n;
+  w.areas[0].x1 = 20;
+  refused(w, "an area inside out");
   w = n;
   w.starts.clear();
   refused(w, "no start");
