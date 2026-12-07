@@ -54,6 +54,13 @@ Its water colour (`water`) and what a game's changing weather draws from (`clima
 The light: `light_set` shows an hour and a weather of our day, `planet_set` fits that day to the map's planet (the sun's, sky's, night's and
 clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` too.
 
+One unit to look at: `unit_list` names them, `unit_show` stands one alone on level ground with the view on it (`beside`: the game's own model too) and gives its
+true size; without a unit it puts everything back.
+
+A unit's lights: `unit_show` or `unit_place` a unit, `light_set` hour 23, then `lights_get` gives each light's turn, tilt and opening in degrees, its reach and where it lands,
+and `lights_show` draws them (dot, arrow, cone, ring on the ground), all or one alone. `lights_reload` reads the unit's `<id>_lights.bp`
+(docs/render-unit-lights.md) again; with `trial` it takes `<work>/lights/<id>_lights.bp` instead, for any unit, and the unit's own file stays as it is.
+
 It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
 
     py -I map_mcp.py moho64map.exe --work <folder> --call view_shot "{\"pitch\": 40}"

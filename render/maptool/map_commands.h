@@ -7,6 +7,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "core/vfs.h"
 #include "map_paint.h"
 #include "map_props.h"
+#include "map_units.h"
 #include "map_sculpt.h"
 
 namespace maptool {
@@ -69,6 +71,9 @@ class MapCommands {
     int weather = 1;                // of WorldPicture::WeatherKinds
     bool afterRain = false;
   };
+  // [unitpage] Every unit there is (what unit_list lists; read once, when first asked for); and the one unit_show shows ("": none).
+  const std::vector<UnitKind>& UnitsThere();
+  const std::string& UnitShown() const { return unitShown_; }
   // [props] What can be placed on the map shown (what prop_list lists); all that we placed; the number of the one of ours under a pixel of a
   // picture of the window's camera (0: none); its box's corners (bit 0 of a corner's number: its far x, bit 1: y, bit 2: z); and where the land
   // is under that pixel, outside the map too.
@@ -128,11 +133,25 @@ class MapCommands {
   void ChangeProps(Change change);
   void ShowProps();
   std::string Prop(const render::OverlayProp& p) const;
+  bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)
+  void UnitShownNoMore(bool back);  // (`back`: the units and the view as they were before)
+  // [unitlights] lights_reload, lights_show, lights_get (true: it was one of them, and is done); a unit's lights as they are, as the answer;
+  // the lights on trial of every unit that stands there put on again (a map just opened has the units' own).
+  bool DoLights(const std::string& name, const render::JsonValue& v);
+  std::string Lights(size_t figure) const;  // (its number in World::figures)
+  bool TryLights(const std::string& unit, std::string* why);
+  void TryLightsAgain();
   void ApplyLooks();
 
   render::WorldPicture* picture_;
   const moho::Vfs* vfs_;
   std::string work_;
+  std::vector<UnitKind> unitKinds_;
+  std::string unitShown_;      // [unitpage] and, while one is shown, the units that stood there before, and the view
+  bool unitBeside_ = false;
+  struct Before;
+  std::shared_ptr<Before> beforeUnit_;
+  std::set<std::string> lightTrials_;  // [unitlights] the units whose lights are those of work_/lights/<id>_lights.bp
   std::deque<Job> queue_;
   bool begun_ = false, quit_ = false;
   std::vector<std::string> maps_;  // every .scmap there is, virtual paths
