@@ -21,6 +21,8 @@
 #include "core/hostfs.h"
 #include "core/log.h"
 #include "script/lua.hpp"
+#include "sim/replay.h"
+#include "sim/session.h"
 #include "user/bindings.h"
 #include "user/replay_timeline.h"
 #include "user/user_state.h"
@@ -341,6 +343,18 @@ int l_LoadSavedGame(lua_State* L) {
   if (lua_gettop(L) != 1)
     return luaL_error(L, "%s\n  expected %d args, but got %d", "bool LoadSavedGame(filename)", 1, lua_gettop(L));
   const std::string file = luaL_checkstring(L, 1);
+  if (const auto& load = UserState::From(L)->config().loadSavedGame) {  // (ours: sim/saved_game.h)
+    std::string code, why;
+    if (load(L, file, &code, &why)) {
+      lua_pushboolean(L, 1);
+      return 1;
+    }
+    Logf(LogLevel::Info, "Loading save game \"%s\" failed: %s (%s)", hostfs::DisplayPath(file).c_str(), code.c_str(), why.c_str());
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, code.c_str());
+    lua_pushstring(L, why.c_str());
+    return 3;
+  }
   const auto failed = [&](const char* code, const char* text) {
     Logf(LogLevel::Info, "Loading save game \"%s\" failed: %s", file.c_str(), text);
     lua_pushboolean(L, 0);
@@ -367,9 +381,76 @@ int l_LoadSavedGame(lua_State* L) {
   return failed("InternalError", "this engine cannot load a saved game yet");
 }
 
+// savedgame.lua's function `name` on the stack; false (nothing pushed) without it.
+bool PushSavedGameFunction(lua_State* L, const char* name) {
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/moho64ui/lua/savedgame.lua");
+  if (lua_isfunction(L, -2) && lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_getfield(L, -1, name);
+    if (lua_isfunction(L, -1)) {
+      lua_insert(L, top + 1);
+      lua_settop(L, top + 1);
+      return true;
+    }
+  }
+  Logf(LogLevel::Warning, "moho64ui: savedgame.lua has no %s", name);
+  lua_settop(L, top);
+  return false;
+}
+
+// InternalSaveGame(file, friendlyName, done): the game goes into the file, then done(worked, error) (FAF's save dialog
+// and quick save: "Saving game..." shows until then). The friendly name is not kept: the file's own name is shown.
+int l_InternalSaveGame(lua_State* L) {
+  const std::string file = luaL_checkstring(L, 1);
+  luaL_checktype(L, 3, LUA_TFUNCTION);
+  lua_settop(L, 3);
+  std::string sync, state, why = "FA Remastered cannot save a game yet.";
+  const auto& save = UserState::From(L)->config().saveGame;
+  if (save) {
+    if (PushSavedGameFunction(L, "Collect")) {
+      if (lua_pcall(L, 0, 2, 0) == 0) {
+        SerializeLua(L, 4, &sync);
+        SerializeLua(L, 5, &state);
+      } else {
+        Logf(LogLevel::Warning, "moho64ui: savedgame.lua: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error");
+      }
+    }
+    lua_settop(L, 3);
+    const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    lua_State* main = UserState::From(L)->L();  // (the script's own thread may be gone by then)
+    auto done = [main, ref](bool worked, const std::string& error) {
+      lua_rawgeti(main, LUA_REGISTRYINDEX, ref);
+      luaL_unref(main, LUA_REGISTRYINDEX, ref);
+      lua_pushboolean(main, worked);
+      lua_pushstring(main, error.c_str());
+      if (lua_pcall(main, 2, 0, 0) != 0) {
+        Logf(LogLevel::Warning, "moho64ui: InternalSaveGame's callback: %s", lua_isstring(main, -1) ? lua_tostring(main, -1) : "an error");
+        lua_pop(main, 1);
+      }
+    };
+    if (save(file, std::move(sync), std::move(state), done, &why)) return 0;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    luaL_unref(L, LUA_REGISTRYINDEX, ref);
+  }
+  Logf(LogLevel::Info, "moho64ui: InternalSaveGame: %s", why.c_str());
+  lua_pushboolean(L, 0);
+  lua_pushstring(L, why.c_str());
+  lua_call(L, 2, 0);
+  return 0;
+}
+
 }  // namespace
 
+void RestoreSavedInterface(lua_State* L, const std::string& state) {
+  const int top = lua_gettop(L);
+  if (PushSavedGameFunction(L, "Restore") && PushSerializedLua(L, state) && lua_pcall(L, 1, 0, 0) != 0)
+    Logf(LogLevel::Warning, "moho64ui: savedgame.lua: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error");
+  lua_settop(L, top);
+}
+
 void RegisterSpecialFileBindings(lua_State* L) {
+  SetGlobal(L, "InternalSaveGame", l_InternalSaveGame);
   SetGlobal(L, "GetSpecialFiles", l_GetSpecialFiles);
   SetGlobal(L, "GetSpecialFolder", l_GetSpecialFolder);
   SetGlobal(L, "GetSpecialFilePath", l_GetSpecialFilePath);

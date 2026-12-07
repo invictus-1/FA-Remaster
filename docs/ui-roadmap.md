@@ -126,7 +126,7 @@ The original runs a session's interface in its own script state, separate from t
 - Leaving a game: back to the menu, restart (`ExitGame`, `RestartSession`).
 - Replays: writing one while playing (the command writer already gives the bytes), the replay list,
   playing one with the interface (`LaunchReplaySession`).
-- Saved games (`InternalSaveGame`, `LoadSavedGame`): needs the engine to save and load a simulation.
+- Saved games (`InternalSaveGame`, `LoadSavedGame`): built 2026-12-07 behind MOHO64UI_SAVES=1 (`ui-saveload.md`).
 - The campaign: operation select, briefings, `LaunchSinglePlayerSession`, objectives, cinematics.
 - The console and its commands (`ConExecute`), as far as players and mods use them.
 

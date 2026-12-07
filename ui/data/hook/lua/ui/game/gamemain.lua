@@ -144,6 +144,9 @@ end
 -- game keeps FAF's own.
 local RemasterGameStartupSequence = StartupSequence
 function StartupSequence(avatars)
+    if rawget(_G, 'moho64ui_loadedGame') then  -- (a saved game loaded: the camera as it was, nothing selected)
+        return import('/moho64ui/lua/savedgame.lua').RestoreCamera()
+    end
     local from = rawget(_G, 'moho64ui_aheadTick')
     if not from then return RemasterGameStartupSequence(avatars) end
     PlaySound(Sound { Bank = "AmbientTest", Cue = "AMB_Planet_Rumble_zoom" })

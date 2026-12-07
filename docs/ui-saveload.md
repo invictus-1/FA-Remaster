@@ -1,7 +1,29 @@
 # Saved games: the interface's side (ui, 2026-12-06)
 
 The answer to the engine's question 4 (what moho64ui keeps only from past Syncs and events), for `docs/save-load.md`.
-Read in FAF's scripts (3840) and in `ui/`; nothing is built or run yet.
+Read in FAF's scripts (3840) and in `ui/`.
+
+## Built (2026-12-07), behind `MOHO64UI_SAVES=1`
+
+Off by default until the engine's checks of the block in moho64ui are through. Off, the Save window says that FA
+Remastered cannot save a game yet.
+
+- **Saving** (`InternalSaveGame`, `GameSession::AskSave`): FAF's own Save window and quick save. The game is written after
+  the next beat, so the orders given before are in it; a paused game's beats count too. The write runs on the beats'
+  thread: the window goes on drawing and the game stands still.
+- **In the file beside the simulation:** the replay header, the mods, the focus army and the speed (the text, read first);
+  every order so far, the sync fields below, the camera, the control groups and an objective's countdown (the data).
+- **Loading** (`LoadSavedGame`, `AskLoad`, `LaunchSaved`): from the main menu, or over a running game, which ends first.
+  The first check reads the file's head only: a file damaged further in fails while loading, and the main menu comes back
+  with a notice (the running game is gone by then).
+- **Records:** a loaded game's replay holds the whole game from its first beat. It has no replay proof file.
+- **The scripts' part:** `ui/data/lua/savedgame.lua`, `ui/data/hook/lua/UserSync.lua`.
+- **For anyone who sets a string or a list in a `Sim` from outside:** do it inside `simheap::InGame`, or it lies outside the
+  block and a loaded game crashes on it (`sessionMods` did).
+
+Test: `ui/tests/saved_game.lua` (the lab's suite job `saved_game`): a loaded game's fingerprint against the same game never
+interrupted. Not kept: the selection, the chat, what the score window has drawn. Not tested: a late game, a game with
+many mods, a game saved by one start of the PC and loaded after the next.
 
 ## The main point: the game has a path for this, `OnPostLoad()`
 

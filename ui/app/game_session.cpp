@@ -40,6 +40,8 @@
 #include "sim/lockstep.h"
 #include "sim/moments.h"
 #include "sim/replay.h"
+#include "core/sim_heap.h"
+#include "sim/saved_game.h"
 #include "sim/session.h"
 #include "sim/sim.h"
 #include "sim/terrain.h"
@@ -2346,6 +2348,7 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
 
 void GameSession::Record(const std::string& bytes) {
   if (bytes.empty()) return;
+  if (SavesOn()) orders_ += bytes;
   if (replay_) {
     std::fwrite(bytes.data(), 1, bytes.size(), replay_);
     std::fflush(replay_);
@@ -2358,6 +2361,211 @@ void GameSession::Record(const std::string& bytes) {
   std::fwrite(bytes.data(), 1, bytes.size(), stream_);
   std::fflush(stream_);  // (a game that ends badly keeps what it had)
 }
+
+// --- Saved games (game_session.h; docs/ui-saveload.md) ---
+
+struct GameSession::Saving {
+  std::string file, sync, state;
+  std::function<void(bool, const std::string&)> done;
+  uint64_t after = 0;  // the beats begun when it was asked for
+  bool writing = false, worked = false;
+  SaveError error;
+  std::chrono::steady_clock::time_point from{};
+};
+
+struct GameSession::SavedGameInfo {
+  std::string file;
+  SessionDescription session;
+  std::vector<std::string> uids;
+  bool noTable = false;
+  uint32_t tick = 0;
+  // (from the save's data, once loaded)
+  std::string orders, sync, state;
+  uint32_t fpBeats = 0;
+  std::vector<std::string> news;  // the scripts' OnPostLoad, for the interface
+};
+
+namespace {
+constexpr char kSavedText[] = "FA Remastered saved game 1";
+// (a list of byte strings: each one's length, then its bytes)
+void PutPart(std::string* out, const std::string& s) {
+  const uint64_t n = s.size();
+  for (int i = 0; i < 8; ++i) out->push_back(static_cast<char>((n >> (8 * i)) & 0xff));
+  *out += s;
+}
+bool TakePart(const std::string& in, size_t* at, std::string* s) {
+  if (in.size() - *at < 8) return false;
+  uint64_t n = 0;
+  for (int i = 0; i < 8; ++i) n |= static_cast<uint64_t>(static_cast<unsigned char>(in[*at + i])) << (8 * i);
+  *at += 8;
+  if (n > in.size() - *at) return false;
+  s->assign(in, *at, n);
+  *at += n;
+  return true;
+}
+// This install's key for its saves (sim/saved_game.h): beside the preferences, never in a report.
+std::filesystem::path SaveKeyFile(const std::string& userDir) { return PathOf(userDir.empty() ? "." : userDir) / "savegames.key"; }
+}  // namespace
+
+bool GameSession::SavesOn() {
+  static const bool on = [] {
+    const char* v = std::getenv("MOHO64UI_SAVES");
+    return v && v[0] == '1';
+  }();
+  return on;
+}
+
+bool GameSession::AskSave(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
+                          std::string* why) {
+  if (!sim_ || !last_ || play_ || net_) return *why = "there is no game here that can be saved", false;
+  if (save_) return *why = "a save is being written already", false;
+  if (!CanSaveGame(*sim_)) return *why = "this game cannot be saved", false;
+  save_ = std::make_shared<Saving>();
+  save_->file = file, save_->sync = std::move(sync), save_->state = std::move(state), save_->done = std::move(done);
+  save_->after = beatsBegun_;
+  return true;
+}
+
+// (in Advance, no beat running) True while the save is being written: no beat starts and no time counts.
+bool GameSession::ServeSave() {
+  Saving& s = *save_;
+  if (!s.writing) {
+    if (beatsBegun_ == s.after) return false;  // (the orders given before it go with the next beat)
+    std::string header, text, data;
+    header = ReplayHeaderBytes(*last_, *sim_);
+    std::string uids;
+    for (const std::string& uid : lastUids_) uids += uid + "\n";
+    for (const std::string& part : {std::string(kSavedText), header, uids, std::to_string(last_->focusArmy), std::to_string(last_->gameSpeed),
+                                    std::string(last_->adjustableSpeed ? "1" : "0"), std::string(last_->createReplay ? "1" : "0"),
+                                    std::string(noTable_ ? "1" : "0"), std::to_string(sim_->tick())})
+      PutPart(&text, part);
+    for (const std::string& part : {orders_, s.sync, s.state, std::to_string(fpBeats_)}) PutPart(&data, part);
+    std::error_code ec;
+    std::filesystem::create_directories(PathOf(s.file).parent_path(), ec);
+    s.writing = true;
+    s.from = std::chrono::steady_clock::now();
+    auto write = [this, save = save_, text = std::move(text), data = std::move(data)] {
+      save->worked = SaveGame(*sim_, PathOf(save->file), SaveKeyFile(userDir), text, data, &save->error);
+    };
+    if (beatsOnThread) {
+      if (!worker_) worker_ = std::make_unique<BeatWorker>();
+      worker_->Start(std::move(write));
+      return true;
+    }
+    write();
+  }
+  const std::shared_ptr<Saving> done = std::move(save_);
+  save_.reset();
+  due_ = 0;
+  std::error_code ec;
+  const double mb = static_cast<double>(std::filesystem::file_size(PathOf(done->file), ec)) / 1048576.0;
+  if (done->worked)
+    Logf(LogLevel::Info, "moho64ui: the game is saved at beat %u: %s (%.1f MB, %.2f s)", sim_->tick(), hostfs::DisplayPath(done->file).c_str(),
+         ec ? 0.0 : mb, std::chrono::duration<double>(std::chrono::steady_clock::now() - done->from).count());
+  else
+    Logf(LogLevel::Warning, "moho64ui: the game could not be saved to %s: %s", hostfs::DisplayPath(done->file).c_str(), done->error.text.c_str());
+  if (done->done) done->done(done->worked, done->error.code == SaveError::CantOpen ? "nowrite" : done->error.text);
+  return false;
+}
+
+bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why) {
+  std::string text;
+  SaveError error;
+  if (!ReadSavedGame(PathOf(file), SaveKeyFile(userDir), &text, &error)) {
+    *why = error.text;
+    *code = error.code == SaveError::CantOpen ? "CantOpen" : error.code == SaveError::WrongVersion ? "WrongVersion"
+            : error.code == SaveError::NotOurs ? "InvalidFormat" : "InternalError";
+    return false;
+  }
+  auto info = std::make_unique<SavedGameInfo>();
+  info->file = file;
+  std::vector<std::string> parts;
+  std::string part;
+  for (size_t at = 0; TakePart(text, &at, &part);) parts.push_back(part);
+  std::optional<ReplayHeader> header;
+  if (parts.size() == 9 && parts[0] == kSavedText) header = ReadReplayHeader(parts[1], why);
+  if (!header) {
+    *code = "InvalidFormat";
+    if (why->empty()) *why = "the save's description is not ours";
+    return false;
+  }
+  SessionDescription& s = info->session;
+  s.header = *header;
+  s.header.streamOffset = 0;
+  for (size_t from = 0, to; (to = parts[2].find('\n', from)) != std::string::npos; from = to + 1) info->uids.push_back(parts[2].substr(from, to - from));
+  s.focusArmy = std::atoi(parts[3].c_str());
+  s.gameSpeed = std::atoi(parts[4].c_str());
+  s.adjustableSpeed = parts[5] == "1";
+  s.createReplay = parts[6] == "1";
+  info->noTable = parts[7] == "1";
+  info->tick = static_cast<uint32_t>(std::atoi(parts[8].c_str()));
+  if (Loading()) return *code = "InternalError", *why = "a game is loading", false;
+  loadDue_ = std::move(info);
+  if (sim_) {
+    RequestSessionSaved();
+    return true;
+  }
+  *code = "InternalError";
+  return LaunchSaved(L, why);
+}
+
+bool GameSession::LaunchSaved(lua_State* L, std::string* why) {
+  if (!loadDue_) return *why = "no saved game was chosen", false;
+  if (sim_ || Loading()) return *why = "a session is running already", false;
+  loaded_ = std::move(loadDue_);
+  const SavedGameInfo& g = *loaded_;
+  skyNow_ = sky;
+  seed_ = g.session.header.seed;
+  const int top = lua_gettop(L);
+  if (PushSerializedLua(L, g.session.header.scenario) && lua_istable(L, -1)) {  // (the look of the game, as LaunchReplay)
+    lua_getfield(L, -1, "Options");
+    if (lua_istable(L, -1)) ReadLookOptions(L, lua_gettop(L));
+  }
+  lua_settop(L, top);
+  profile_ = ProfileName(L);
+  proofOn_ = false;  // (the replay proof's file begins with the game's first beat)
+  proofOffWhy_ = "a saved game was loaded";
+  LogTallyClear();
+  aheadable_ = false;
+  playData_.clear();
+  play_.reset();
+  Logf(LogLevel::Info, "moho64ui: the saved game %s is loaded: beat %u", hostfs::DisplayPath(g.file).c_str(), g.tick);
+  PrepareSession(g.session, g.uids);
+  last_ = std::make_unique<SessionDescription>(g.session);
+  lastUids_ = g.uids;
+  lastWasReplay_ = false;
+  lastWasNetwork_ = false;
+  noTable_ = g.noTable;
+  return true;
+}
+
+// (on the loading thread: in place of the rules and the simulation's start)
+bool GameSession::LoadSaved() {
+  SavedGameInfo& g = *loaded_;
+  LoadedGame game;
+  SaveError error;
+  {
+    ThreadsOverride threads(simThreads);  // (its pool is made as it is loaded)
+    if (!LoadGame(PathOf(g.file), SaveKeyFile(userDir), vfs_, &game, &error)) {
+      loadWhy_ = "the saved game did not load (" + error.text + ")";
+      return false;
+    }
+  }
+  size_t at = 0;
+  std::string beats;
+  if (!TakePart(game.data, &at, &g.orders) || !TakePart(game.data, &at, &g.sync) || !TakePart(game.data, &at, &g.state) ||
+      !TakePart(game.data, &at, &beats)) {
+    loadWhy_ = "the saved game's own part is cut short";
+    game.sim.reset();
+    return false;
+  }
+  g.fpBeats = static_cast<uint32_t>(std::strtoul(beats.c_str(), nullptr, 10));
+  g.news = std::move(game.sync);
+  loadSim_ = std::move(game.sim);
+  return true;
+}
+
+std::string GameSession::TakeSavedState() { return loaded_ ? std::move(loaded_->state) : std::string(); }
 
 // --- The replay proof (game_session.h ReplayProof) ---
 
@@ -2628,7 +2836,10 @@ void GameSession::PushReplayProof(lua_State* L) const {
 
 void GameSession::End() {
   StopLoadAhead();  // (beats in the load: the loading thread stops at the hand-over or after its beat)
-  if (worker_) worker_->Wait();  // (a beat on its thread ends first; its sounds and sync are dropped)
+  if (worker_) worker_->Wait();  // (a beat on its thread ends first; its sounds and sync are dropped; a save is written whole)
+  save_.reset();
+  loaded_.reset();
+  orders_.clear();
   EndProof(sim_ ? sim_.get() : loadSim_.get(), relaunching_);
   // (the warnings by kind of the game that ends, kept for a report made after it: the menu's background runs a
   // simulation of its own afterwards, and its lines are counted too; GameWarnings)
@@ -2797,13 +3008,17 @@ void GameSession::PrepareSession(const SessionDescription& session, const std::v
        h.map.c_str(), h.armies.size(), h.sources.size(), session.focusArmy + 1, h.seed, uids.size());
   launchAt_ = std::chrono::steady_clock::now();
   loadSession_ = std::make_unique<SessionDescription>(session);
-  {
+  if (!loaded_) {  // (a saved game's comes with its file: LoadSaved)
     ThreadsOverride threads(simThreads);  // (the pool is made with the Sim)
-    loadSim_ = std::make_unique<Sim>(vfs_, hookDirs_, uids);
+    if (SavesOn() && !session.replay) loadSim_ = NewGameSim(vfs_, hookDirs_, uids);
+    else loadSim_ = std::make_unique<Sim>(vfs_, hookDirs_, uids);
   }
   Logf(LogLevel::Info, "moho64ui: the session's simulation made (its worker pool with it) in %.2f s",
        std::chrono::duration<double>(std::chrono::steady_clock::now() - launchAt_).count());
-  loadSim_->sessionMods = h.mods;
+  if (loadSim_) {
+    const simheap::InGame inGame(loadSim_.get());  // (a list too long for the string itself lies in the game's block too)
+    loadSim_->sessionMods = h.mods;
+  }
   loadUids_ = uids;
   loadOk_ = false;
   loadPrepared_ = false;
@@ -2851,31 +3066,50 @@ void GameSession::BeginLoad() {
     } done{loadAhead_.get()};
     Sim* sim = loadSim_.get();
     const auto t0 = std::chrono::steady_clock::now();
+    // What the host wants told of each beat (a loaded game's as well: it may have been saved by a run without a picture)
+    const auto collect = [&](Sim* sim) {
+      sim->collectSync = true;
+      sim->collectPrints = true;  // (the scripts' print, for the game's console: ui REQUESTS 41)
+#ifdef MOHO64UI_WORLD_PICTURE
+      sim->collectEffects = wantPicture;  // explosions, shots, smoke: the picture's, asked for before the first beat
+      sim->collectProps = wantPicture;    // wreckage, and trees reclaimed, burnt or knocked over (the picture takes the list)
+      // Which armies have seen each wreck (the engine's answer to ui request 61; view-side, nothing of the simulation):
+      // always kept, so that the option "Wrecks appear only once seen" can be switched on in the middle of a game
+      // (measured by the engine: 0.04 to 0.08 ms a beat in a 4v4, 0.7 ms with 5,000 wrecks nobody has seen).
+      sim->collectPropsSeen = true;
+      // (wrecks keep the pose their unit died in, as in the original: the renderer's request of 2026-11-17, render
+      // 7b30aa05; the engine's batch 173 collects the poses when this is set before the first beat)
+      sim->collectCopiedPoses = wantPicture;
+      sim->keepSnapshots = true;          // building sites and reclaimables copied at each sync point (UserState::BuildSite)
+      // hits, impacts and health changes, for the looks that answer them (marks on units, water ripples, blast waves;
+      // about 1% of a beat's time; the renderer's request of 2026-10-18: render/world_picture.h)
+      sim->collectHits = sim->collectImpacts = sim->collectHealth = wantPicture;
+      sim->collectSounds = sounds != nullptr;  // what the scripts play in the world, as a list per beat
+      sim->collectShakes = true;               // and the camera shakes they ask for (PostCameraShake)
+#endif
+    };
+    if (loaded_) {
+      loadStep_ = 2;
+      if (!LoadSaved()) return;
+      collect(loadSim_.get());
+      loadRulesSeconds_ = 0;
+      loadStartSeconds_ = secs(t0, std::chrono::steady_clock::now());
+      loadOk_ = true;
+      loadStep_ = 3;
+      const auto made = std::chrono::steady_clock::now();
+      if (prepareInterface) prepareInterface(loadSim_.get(), loadUids_, loadSession_->header.mods);
+      loadStateSeconds_ = secs(made, std::chrono::steady_clock::now());
+      loadStep_ = 5;
+      loadThreadDone_ = secs(loadBegan_, std::chrono::steady_clock::now());
+      return;
+    }
     if (!sim->LoadRules()) {
       loadWhy_ = "the game's rules (blueprints) did not load";
       return;
     }
     const auto t1 = std::chrono::steady_clock::now();
     loadStep_ = 2;
-    sim->collectSync = true;
-    sim->collectPrints = true;  // (the scripts' print, for the game's console: ui REQUESTS 41)
-#ifdef MOHO64UI_WORLD_PICTURE
-    sim->collectEffects = wantPicture;  // explosions, shots, smoke: the picture's, asked for before the first beat
-    sim->collectProps = wantPicture;    // wreckage, and trees reclaimed, burnt or knocked over (the picture takes the list)
-    // Which armies have seen each wreck (the engine's answer to ui request 61; view-side, nothing of the simulation):
-    // always kept, so that the option "Wrecks appear only once seen" can be switched on in the middle of a game
-    // (measured by the engine: 0.04 to 0.08 ms a beat in a 4v4, 0.7 ms with 5,000 wrecks nobody has seen).
-    sim->collectPropsSeen = true;
-    // (wrecks keep the pose their unit died in, as in the original: the renderer's request of 2026-11-17, render
-    // 7b30aa05; the engine's batch 173 collects the poses when this is set before the first beat)
-    sim->collectCopiedPoses = wantPicture;
-    sim->keepSnapshots = true;          // building sites and reclaimables copied at each sync point (UserState::BuildSite)
-    // hits, impacts and health changes, for the looks that answer them (marks on units, water ripples, blast waves;
-    // about 1% of a beat's time; the renderer's request of 2026-10-18: render/world_picture.h)
-    sim->collectHits = sim->collectImpacts = sim->collectHealth = wantPicture;
-    sim->collectSounds = sounds != nullptr;  // what the scripts play in the world, as a list per beat
-    sim->collectShakes = true;               // and the camera shakes they ask for (PostCameraShake)
-#endif
+    collect(sim);
     sim->keepRules = true;  // (the rules state for the interface's copy: LoadInterfaceRules, ui REQUESTS 46)
     if (!sim->Start(*loadSession_)) {
       loadWhy_ = "the simulation did not start";
@@ -3157,6 +3391,10 @@ bool GameSession::FinishLoad(std::string* why) {
   setupSync_ = sim_->TakeSync();
   PostPrints(*sim_);  // (what the scripts printed while the session started: the original's setup sync)
   pendingSync_.clear();
+  if (loaded_) {  // (what the game's start had told the interface, before its screen; then the scripts' OnPostLoad)
+    if (!loaded_->sync.empty()) setupSync_.push_back(std::move(loaded_->sync));
+    pendingSync_ = std::move(loaded_->news);
+  }
   if (session.focusArmy >= 0 && session.focusArmy < static_cast<int>(h.armies.size())) commandSource_ = h.armies[session.focusArmy].source;
   // (a network game: this client's own source, the one AssignCommandSource gave its owner, CLobby::LaunchGame 0x7c46b8 /
   // 0x7c497d; a player's is its army's, an observer's commands no army (its orders reach every sim and are dropped
@@ -3172,6 +3410,11 @@ bool GameSession::FinishLoad(std::string* why) {
   seed_ = h.seed;
   due_ = 0;
   if (!recordsOpen_) OpenRecords(session, *sim_);  // (aheadInLoad: opened at the hand-over, the beats in them)
+  if (loaded_) {  // (the record goes on from the saved one: the whole game plays back)
+    Record(loaded_->orders);
+    std::string().swap(loaded_->orders);
+    fpBeats_ = loaded_->fpBeats;
+  }
   recordsOpen_ = false;  // (the next game's are its own)
   if (loadAhead_) TakeLoadAhead();
   if (play_) OpenProofCompare(*sim_);  // (the replay proof: from the file's start at every start of the replay)
@@ -3223,6 +3466,7 @@ bool GameSession::FinishLoad(std::string* why) {
 // (aheadInLoad: each beat's advance and fingerprint line written by the loading thread as it runs).
 void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim) {
   recordsOpen_ = true;
+  orders_.clear();
   const ReplayHeader& h = session.header;
   StartReplayFile(session, sim);
   if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)
@@ -4923,7 +5167,7 @@ bool GameSession::LoadInterfaceRules(lua_State* userState, Sim* sim, const std::
   // (func_WorldSessionUserLoad 0x885e53 / 0x885fe6, Sim::Sim 0x743c05): the simulation's own load, kept for this copy
   // (Sim::keepRules, set in BeginLoad; engine 7e001be, ui REQUESTS 46), its blueprints the sim's own, the engine's
   // fixes included. Only a simulation that did not keep it has the rules loaded here once more.
-  std::unique_ptr<ScriptState> rules = sim ? sim->TakeRules() : nullptr;
+  std::unique_ptr<ScriptState> rules = sim ? loaded_ ? sim->MakeRules() : sim->TakeRules() : nullptr;
   const bool shared = rules != nullptr;
   if (!shared) {
     rules = std::make_unique<ScriptState>(ScriptState::Kind::Rules, vfs_);
@@ -5085,6 +5329,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
     } else if (takeOrders) {
       orders = takeOrders();
     }
+    ++beatsBegun_;
     BeatOrdersTaken();  // (the beat's time for maxSP from here, in every game: MaxSimRate)
     Record(orders);
     if (!orders.empty() && !ApplyCommands(*sim_, orders)) Logf(LogLevel::Warning, "moho64ui: an order was not understood by the simulation");
@@ -5709,10 +5954,11 @@ void GameSession::Advance(double seconds) {
   // a window)
   if (FrameCost().fakeMs >= 0) FrameCost().Note(FrameCost().fakeMs);
   if (BeatRunning()) {  // (the beats' thread is busy: the time counts, nothing else is done)
-    AdvanceClock(seconds);
+    if (!save_ || !save_->writing) AdvanceClock(seconds);  // (a save being written: the game stands still)
     return;
   }
   if (beatToFinish_) FinishBeat();
+  if (save_ && ServeSave()) return;
   SeekReached();
   const bool catchingUp = CatchingUp();
   if (catchingUp && back_.to && back_.aheadFrom < 0) back_.aheadFrom = BackSeconds(), back_.aheadTick = sim_->tick();

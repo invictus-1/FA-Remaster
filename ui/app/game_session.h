@@ -113,6 +113,21 @@ class GameSession {
   // the table FAF's SinglePlayerLaunch.lua makes, at stack index `info` (the engine's
   // SessionFromSinglePlayerInfo). False with the reason.
   bool LaunchSinglePlayer(lua_State* L, int info, std::string* why);
+  // Saved games (docs/ui-saveload.md; the engine's sim/saved_game.h). Only with MOHO64UI_SAVES=1 (SavesOn) until the
+  // engine's checks are through; then a game, not a replay, lies in the engine's block of memory.
+  static bool SavesOn();
+  // InternalSaveGame: the running game goes into `file` once the beat begun next is through (so the orders given before
+  // are in it), written on the beats' thread while the window goes on showing its picture; then done(worked, error).
+  // `sync`, `state`: what the interface's scripts keep (ui/data/lua/savedgame.lua), as bytes.
+  bool AskSave(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
+               std::string* why);
+  // LoadSavedGame: the file is checked first (false with the dialog's code and a text). With no game running it is
+  // launched; else the running game ends between two frames (TakeSessionRequest gives 4) and the host calls LaunchSaved.
+  bool AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why);
+  bool LaunchSaved(lua_State* L, std::string* why);
+  // The loaded game's `state`, once, for its interface's scripts; whether the game running was loaded.
+  std::string TakeSavedState();
+  bool loadedGame() const { return loaded_ != nullptr; }
   // End the running session: the simulation and its picture go. (The state of the game's
   // interface must be gone before: it looks into both.)
   void End();
@@ -865,6 +880,16 @@ class GameSession {
   std::string lastTable_;        // the table file of the game recorded last
   bool tableAgain_ = false;      // the game starting is a restart (Relaunch): its table is the last one
   void Record(const std::string& bytes);
+  // Saved games: every order and beat of the game so far (its record, for the save), the beats begun, a save asked for or
+  // being written, a load checked and due, and the game loading or running that was loaded.
+  std::string orders_;
+  uint64_t beatsBegun_ = 0;
+  struct Saving;
+  std::shared_ptr<Saving> save_;
+  bool ServeSave();
+  struct SavedGameInfo;
+  std::unique_ptr<SavedGameInfo> loadDue_, loaded_;
+  bool LoadSaved();
   // The recorded game's fingerprint beside its record (<replayOut>.fp: the engine's sim/fingerprint.h, one line per
   // beat, paused ones included, beat 0 after Start), so that a playback can name the first beat it leaves the
   // game at (tools/twocopies.py --compare). Only for a live game with --replay-out, or a replay played back with

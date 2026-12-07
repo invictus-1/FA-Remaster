@@ -134,6 +134,11 @@ class UserState {
     std::string userDir;
     std::function<bool(lua_State* L, const std::string& file, std::string* why)> launchReplay;
     std::function<std::string()> currentReplay;
+    // Saved games (GameSession::AskSave, AskLoad). Unset: this program saves and loads none.
+    std::function<bool(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
+                       std::string* why)>
+        saveGame;
+    std::function<bool(lua_State* L, const std::string& file, std::string* code, std::string* why)> loadSavedGame;
     // The replay proof as it stands (the host's GameSession::ReplayProofNow: the game's fingerprint written beside its
     // replay, or a replay compared with it), pushed as moho64ui_ReplayProof("state")'s table (replay_timeline.cpp).
     // Unset: that function returns nil.
@@ -479,6 +484,10 @@ int TakeSessionRequest();
 // The host starts the running game over between two frames, as RestartSession() asks (the replay timeline's jump
 // back: replay_timeline.h).
 void RequestSessionRestart();
+// The host leaves the running game for the saved game chosen (TakeSessionRequest gives 4: GameSession::AskLoad).
+void RequestSessionSaved();
+// A loaded game's interface gets back what its scripts kept (special_files.cpp; ui/data/lua/savedgame.lua Restore).
+void RestoreSavedInterface(lua_State* L, const std::string& state);
 // The host leaves the running game for its replay between two frames (TakeSessionRequest gives 3; the score
 // screen's "watch this moment": GameSession::AskWatchMoment keeps which replay and where).
 void RequestSessionWatch();

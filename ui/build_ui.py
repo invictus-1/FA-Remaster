@@ -192,6 +192,9 @@ def main():
         for f in sorted(glob.glob(os.path.join(ROOT, "src", d, "*.cpp"))):
             if os.path.basename(f) != "build_stamp.cpp":  # (added below, with the commit as its stamp)
                 add(f, cxxflags, True)
+    # The engine's operator new and delete (mimalloc, and the game's own block of memory: a saved game needs every object
+    # of the simulation in it, docs/save-load.md)
+    add(os.path.join(ROOT, "src", "app", "new_delete.cpp"), cxxflags + mi_inc + ["-DMOHO64_MIMALLOC=1"], True)
     if a.tracy:  # Tracy's client, unchanged (third_party/tracy), once
         add(os.path.join(ROOT, "third_party", "tracy", "TracyClient.cpp"), ["-std=c++20", "-w"], True)
     for f in sorted(glob.glob(os.path.join(UI, "**", "*.cpp"), recursive=True)):
@@ -295,6 +298,10 @@ def main():
     r = subprocess.run(link, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("build_ui: link failed\n" + r.stderr)
+    if windows:  # (a saved game loads after the PC was started again: tools/fixed_base.py)
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        from fixed_base import fix_base
+        fix_base(exe)
     if windows and sdl and a.sdl_lib:  # (the test build's SDL3.dll beside it)
         dll = os.path.join(a.sdl_lib, "..", "bin", "SDL3.dll")
         if os.path.exists(dll):

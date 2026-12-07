@@ -1,0 +1,187 @@
+-- Saved games (ours: docs/ui-saveload.md; MOHO64UI_SAVES=1). The case after "--" (/savecase):
+--   save:     a live game (--stage setup --session session_ai.lua --seed 7): at tick 300 two control groups, the camera
+--             moved, FAF's quick save; the game goes on to tick 900
+--   load:     the front end (--stage frontend --lua ... --game-lua ...): the quick save loaded; the groups and the
+--             camera are back, the tick went on; played to tick 900
+--   ingame:   another live game (seed 8): at tick 100 FAF's quick load; then as load
+--   replay:   the front end: LastGame (a loaded game's record) played to tick 890
+--   dialog:   a live game (seed 8) paused at tick 100, saved through FAF's save dialog, and played on; at tick 200 that
+--             save loaded through FAF's load dialog, over the running game, and played to tick 900
+--   campaign: the front end: the operation X1CA_002 launched, quick-saved 30 s after its opening film, played on for 60 s
+--   mission:  the front end: that save loaded, played on for 60 s
+--   refuse:   the front end: a file that is not there and one damaged at its head are refused, each with its code
+--   broken:   the front end: a save damaged in its middle: the load fails and the main menu is back (the runner
+--             reads the log: a fresh front end does not run this script)
+-- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
+local failed = 0
+local function check(what, got, want)
+    if got == want then
+        LOG("TEST ok   " .. what)
+    else
+        failed = failed + 1
+        LOG("TEST FAIL " .. what .. ": got " .. tostring(got) .. ", want " .. tostring(want))
+    end
+end
+local function Arg(name) return (GetCommandLineArg(name, 1) or {})[1] end
+local case = Arg("/savecase")
+local campaign = case == "campaign" or case == "mission"
+local last = 900
+local function Finish()
+    LOG("TEST done: " .. failed .. " failed")
+    ExitApplication()
+end
+local function WaitFor(cond, frames)
+    for i = 1, frames do
+        if cond() then return true end
+        WaitFrames(1)
+    end
+    return cond() and true or false
+end
+local function Tick(tick) return WaitFor(function() return GameTick() >= tick end, 100000) end
+local function File(name, kind)
+    return GetSpecialFilePath(import('/lua/user/prefs.lua').GetCurrentProfile().Name, name, kind or "SaveGame")
+end
+local quick = 'QuickSave'
+local key = "moho64ui_test_saved_game"
+
+if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
+    ForkThread(function()
+        WaitSeconds(0.5)
+        if case == "load" or case == "mission" then
+            local ok, code, text = LoadSavedGame(File(quick, campaign and "CampaignSave"))
+            check("the save loads", ok and true or tostring(code) .. " " .. tostring(text), true)
+            if not ok then Finish() end
+        elseif case == "replay" then
+            check("the loaded game's replay starts", LaunchReplaySession(File("LastGame", "Replay")) and true, true)
+        elseif case == "campaign" then
+            local s = import("/lua/ui/maputil.lua").LoadScenario("/maps/X1CA_002/X1CA_002_scenario.lua")
+            LaunchSinglePlayerSession(import("/lua/singleplayerlaunch.lua").SetupCampaignSession(s, 2, 1,
+                {opKey = "X1CA_002", campaignID = "uef", difficulty = 2}, false))
+        elseif case == "refuse" then
+            for name, want in {none = "CantOpen", headdamaged = "InvalidFormat"} do
+                local ok, code, text = LoadSavedGame(File(name))
+                LOG("TEST note " .. name .. ": " .. tostring(code) .. ", " .. tostring(text))
+                check(name .. " is refused", ok and true or false, false)
+                check(name .. ": its code", code, want)
+            end
+            Finish()
+        elseif case == "broken" then
+            check("the damage is past what the first check reads", LoadSavedGame(File("damaged")) and true, true)
+        end
+    end)
+    return
+end
+
+local function Group(name)
+    local ids = {}
+    for unit, _ in import('/lua/ui/game/selection.lua').selectionSets[name] or {} do table.insert(ids, unit:GetEntityId()) end
+    table.sort(ids)
+    return table.concat(ids, " ")
+end
+local function Camera()
+    local s = GetCamera('WorldCamera'):SaveSettings()
+    return string.format("%.0f %.0f %.0f", s.Focus[1], s.Focus[3], s.Zoom)
+end
+-- FAF's save or load dialog as the Esc menu opens it, the name set and OK pressed
+local function Dialog(open, name)
+    import('/lua/ui/dialogs/saveload.lua')[open](GetFrame(0), nil, "SaveGame")
+    WaitFrames(3)
+    local picker = false
+    GetFrame(0):ApplyFunction(function(control)
+        if control.DoSelectBehavior and control.SetFilename then picker = control end
+    end)
+    check(open .. ": the dialog is open", picker ~= false, true)
+    if open == "CreateLoadDialog" then
+        check("the save is in the dialog's list", GetSpecialFileInfo(picker:GetProfile(), name, "SaveGame") ~= nil and true, true)
+    end
+    picker:SetFilename(name)
+    picker:DoSelectBehavior()
+end
+local function Written(file)
+    return WaitFor(function()
+        local f = io.open(file, "rb")
+        if f then f:close() end
+        return f ~= nil
+    end, 2000)
+end
+local function Keep()
+    SetPreference(key, {tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
+        armies = table.getn(GetArmiesTable().armiesTable), objectives = table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {})})
+end
+
+ForkThread(function()
+    local gamemain = import('/lua/ui/game/gamemain.lua')
+    if case == "replay" then
+        Tick(890)
+        check("the replay played", GameTick() >= 890, true)
+        return Finish()
+    end
+    if rawget(_G, 'moho64ui_loadedGame') then
+        local was = GetPreference(key) or {tick = -100}
+        if campaign then last = was.tick + 600 end
+        Tick(1)
+        LOG("TEST note the loaded game is at tick " .. GameTick())
+        check("the game goes on from the save", GameTick() >= was.tick and GameTick() < was.tick + 40, true)
+        WaitSeconds(1.5)
+        check("group 1 is back", Group("1"), was.one)
+        check("group 2 is back", Group("2"), was.two)
+        check("the camera is back", Camera(), was.camera)
+        check("the game is not paused", SessionIsPaused(), false)
+        check("the armies are known", table.getn(GetArmiesTable().armiesTable), was.armies)
+        check("the objectives are back", table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {}), was.objectives)
+        check("played on to the end", Tick(last), true)
+        return Finish()
+    end
+    if case == "ingame" then
+        Tick(100)
+        gamemain.QuickLoad(quick)
+        WaitSeconds(20)
+        check("the running game was left for the saved one", false, true)
+        return Finish()
+    end
+    if case == "dialog" then
+        Tick(100)
+        SessionRequestPause()
+        WaitSeconds(1)
+        check("paused", SessionIsPaused(), true)
+        Keep()
+        Dialog("CreateSaveDialog", "Dialog Test")
+        check("the paused game is saved", Written(File("Dialog Test")), true)
+        WaitSeconds(1)
+        check("still paused", SessionIsPaused(), true)
+        SessionResume()
+        Tick(200)
+        Dialog("CreateLoadDialog", "Dialog Test")
+        WaitSeconds(20)
+        check("the running game was left for the saved one", false, true)
+        return Finish()
+    end
+    if campaign then
+        Tick(100)
+        WaitFor(function() return not gamemain.IsNISMode() end, 100000)
+        LOG("TEST note the opening film is over at tick " .. GameTick())
+        Tick(GameTick() + 250)
+        last = GameTick() + 650
+    else
+        Tick(250)
+    end
+    UISelectionByCategory("ALLUNITS", false, false, false, false)
+    WaitFrames(2)
+    local units = GetSelectedUnits() or {}
+    LOG("TEST note " .. table.getn(units) .. " units selected")
+    local selection = import('/lua/ui/game/selection.lua')
+    selection.AddSelectionSet("1", units)
+    selection.AddSelectionSet("2", {units[1]})
+    local camera = GetCamera('WorldCamera')
+    local s = camera:SaveSettings()
+    s.Zoom = 150
+    s.Focus = Vector(s.Focus[1] + 20, s.Focus[2], s.Focus[3] + 10)
+    camera:RestoreSettings(s)
+    Tick(last - 600)
+    Keep()
+    check("group 1 has units", Group("1") ~= "", true)
+    gamemain.QuickSave(quick)
+    check("the save is written", Written(File(quick, campaign and "CampaignSave")), true)
+    check("played on after the save", Tick(last), true)
+    Finish()
+end)

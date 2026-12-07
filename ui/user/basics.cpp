@@ -395,6 +395,7 @@ bool ExitRequested() { return g_exitRequested; }
 void RequestExit() { g_exitRequested = true; }
 void RequestSessionRestart() { g_sessionRequest = 2; }
 void RequestSessionWatch() { g_sessionRequest = 3; }
+void RequestSessionSaved() { g_sessionRequest = 4; }
 int TakeSessionRequest() {
   int request = g_sessionRequest;
   g_sessionRequest = 0;

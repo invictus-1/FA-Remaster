@@ -894,6 +894,13 @@ int main(int argc, char** argv) {
     return true;
   };
   cfg.worldLoading = [&session]() { return session.Loading(); };
+  if (ui::GameSession::SavesOn()) {  // (saved games: game_session.h)
+    cfg.saveGame = [&session](const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
+                              std::string* why) { return session.AskSave(file, std::move(sync), std::move(state), std::move(done), why); };
+    cfg.loadSavedGame = [&session](lua_State* L, const std::string& file, std::string* code, std::string* why) {
+      return session.AskLoad(L, file, code, why);
+    };
+  }
   cfg.loadStep = [&session]() { return session.LoadStep(); };
   cfg.liveClock = windowed;  // (a test run's clock goes in fixed frame steps)
   // (a live window's long frames name what ran long in them, by default: said before the first state is made, as the
@@ -1519,10 +1526,12 @@ int main(int argc, char** argv) {
       // (the first beats ran behind the loading screen: the tick the screen comes at, for gamemain's StartupSequence,
       // ui/data/hook/lua/ui/game/gamemain.lua)
       if (session.AheadRanTo()) game->RunString("moho64ui_aheadTick = " + std::to_string(session.AheadRanTo()), "=host");
+      if (session.loadedGame()) game->RunString("moho64ui_loadedGame = true", "=host");
       game->GameLoaded();
       lap("(start: CreateGameInterface)");
       game->DropPrecompiledScripts();
       for (const std::string& sync : session.TakePendingSync()) game->DeliverSync(sync);
+      if (const std::string state = session.TakeSavedState(); !state.empty()) ui::RestoreSavedInterface(game->L(), state);
       lap("(start: the first beat's sync)");
       // (the start's times: how long from the launch call to the game's screen, and how much of it came after the load)
       if (!session.Rewinding())
@@ -1619,6 +1628,18 @@ int main(int argc, char** argv) {
       if (!file.empty() && session.LaunchReplay(front->L(), file, &why)) return;
       Logf(LogLevel::Error, "moho64ui: the game's replay could not be opened: %s", why.c_str());
       ui::AddMenuNotice("The game's replay could not be opened: " + why + ".");
+      freshFrontEnd();
+      return;
+    }
+    if (request == 4) {  // (a saved game chosen in the game: GameSession::AskLoad; a front end made anew, as for a restart)
+      session.End();
+      Logf(LogLevel::Info, "moho64ui: the game is left for a saved game");
+      auto fresh = std::make_unique<ui::UserState>(&vfs, cfg);
+      if (fresh->Boot() && fresh->StartMainScript()) front = std::move(fresh), shown = front.get();
+      std::string why;
+      if (session.LaunchSaved(front->L(), &why)) return;
+      Logf(LogLevel::Error, "moho64ui: the saved game could not be loaded: %s", why.c_str());
+      ui::AddMenuNotice("The saved game could not be loaded: " + why + ".");
       freshFrontEnd();
       return;
     }
