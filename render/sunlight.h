@@ -57,6 +57,12 @@ class Sunlight {
     float edge = 0.03f;       // how soft a shadow's edge is (in the clouds' field's values either side of its outline)
     float sea = 0.3f;         // how much darker the sea goes in a cloud's shadow (its mirror of the sky as well)
     float drift = 1.0f;       // how fast the clouds drift, against the sky's own (5.5 world units a second)
+    // [cloudcast] From how high over the ground's zero the clouds' shadows are thrown (0: from the clouds' underside, 150, as
+    // before). Chris's test of 3 December: in a storm dark shadows swept over the ground, "too fast". A shadow lies off its
+    // cloud by that height over the sun's, and a game's day lasts minutes (his 1200 s): thrown from 150 the shadows slid
+    // over the land by 0.8 units a second at noon, 3.4 at 8 and 16 h, 12.7 at 17 h, where the clouds drift 0.27. Thrown
+    // from near the ground they lie about under their clouds and go with them; the shafts of light keep the sun's slant.
+    float cast = 40;
     // light shafts
     float top = 6;            // the low band's top over the ground (world units; the trees are 2.5 to 4 high)
     float open = 0.3f;        // of the band's haze, the share over open ground (the woods hold all of it: damp, still air)

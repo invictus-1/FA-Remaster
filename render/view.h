@@ -489,7 +489,7 @@ float CloudShadowAt(float2 q) {
   return 1 - 0.75 * CloudFrom(CloudField(q));
 }
 float CloudShadow(float3 world) {
-  float under = cloudShadow.x > 0 ? cloudShadow.x : 150;
+  float under = shaftLow.w > 0 ? shaftLow.w : cloudShadow.x > 0 ? cloudShadow.x : 150;  // ([cloudcast] shaftLow.w: Sunlight::Look::cast)
   return CloudShadowAt(world.xz + sunDirection.xz * ((under - world.y) / max(sunDirection.y, 0.2)));
 }
 // [rainover] How open the sky is straight above a place (1: open, as CloudShadow's): the clouds' layer read where it
