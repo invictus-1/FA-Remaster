@@ -2026,15 +2026,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       Vec3 foot = placing.target + Vec3{(WeatherDraw(weatherSeed, stroke, 71) - 0.5f) * 2 * reach, 0, (WeatherDraw(weatherSeed, stroke, 73) - 0.5f) * 2 * reach};
       foot.y = haveMap_ ? GroundHeight(foot.x, foot.z) : placing.target.y;
       const Vec3 light = Vec3{0.8f, 0.86f, 1.0f} * (flash * 22 / skyLight.exposure);
-      const float top = foot.y + 150, wide = std::max(0.3f, placing.distance * 0.009f);
-      Vec3 from{foot.x + (WeatherDraw(weatherSeed, stroke, 79) - 0.5f) * 40, top, foot.z + (WeatherDraw(weatherSeed, stroke, 83) - 0.5f) * 40};
+      const float top = foot.y + 150;
+      const Vec3 from{foot.x + (WeatherDraw(weatherSeed, stroke, 79) - 0.5f) * 40, top, foot.z + (WeatherDraw(weatherSeed, stroke, 83) - 0.5f) * 40};
       // (the volumetric clouds lit from within where the bolt leaves them, a little up in the layer)
       clouds.boltAt = Vec3{from.x, clouds.Underside(camera.Eye().y) + clouds.Thick() * 0.3f, from.z};  // (cloudzoom: where the march has the layer)
       clouds.boltReach = clouds.Thick() * 0.9f;
       clouds.boltLight = Vec3{0.8f, 0.86f, 1.0f} * (flash * 8 / skyLight.exposure);
-      // [planetair] a planet's dry lightning: a fine one, broken into ever smaller steps, its branches thinning out and fading
-      const bool fine = planetWeather && planet.dryLightning > 0;
-      if (fine) {
+      // [finebolt] a fine one, broken into ever smaller steps, its branches thinning out and fading: a planet's dry lightning
+      // and a storm's (Chris, 2026-12-07: "Yes, storms too")
+      {
         uint32_t draw = 1000;
         auto some = [&] { return WeatherDraw(weatherSeed, stroke, ++draw) - 0.5f; };
         // (a way from a to b, broken at its middle `times` times over; drawn from `width` to `tip` of it, its light to `end`)
@@ -2064,45 +2064,19 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         };
         const float thin = std::max(0.1f, placing.distance * 0.0024f), tall = top - foot.y;
         const std::vector<Vec3> main = way(from, foot, 7, 0.45f, thin * 0.67f, 0.8f, 1, 0.9f, 0.3f);
-        for (size_t i = 0; i + 8 < main.size(); i += 8)  // (its glow in the air)
-          shafts.AddBolt(main[i], main[i + 8], thin * 6, light * (0.05f * come(static_cast<float>(i + 4) / static_cast<float>(main.size()), 0.45f)));
+        // (its glow in the air, more in wet air: in stretches as long as it is wide, so that it keeps to the trunk from close up too)
+        const size_t stretch = static_cast<size_t>(std::clamp(thin * 11, 1.0f, 8.0f));
+        for (size_t i = 0; i + 1 < main.size(); i += stretch)
+          shafts.AddBolt(main[i], main[std::min(i + stretch, main.size() - 1)], thin * 6, light * (0.05f * (1 + 0.8f * rain) * come(static_cast<float>(i + stretch / 2) / static_cast<float>(main.size()), 0.45f)));
         for (size_t i = 30; i + 12 < main.size(); i += 6 + static_cast<size_t>((some() + 0.5f) * 14)) {
-          const float turn = some() * 6.2832f, long_ = tall * (0.10f + 0.22f * (some() + 0.5f));
+          const float turn = some() * 6.2832f, long_ = std::min(tall * (0.10f + 0.22f * (some() + 0.5f)), (main[i].y - foot.y) * 0.8f);  // (its ends stay over the ground)
           const Vec3 tip = main[i] + Vec3{std::cos(turn) * long_ * 0.8f, -long_ * 0.8f, std::sin(turn) * long_ * 0.8f};
           const std::vector<Vec3> branch = way(main[i], tip, 5, 0.42f, thin * 0.6f, 0.4f, 0.4f, 0.05f);
           const float off = turn + some() * 2.4f;
           way(branch[14], branch[14] + Vec3{std::cos(off) * long_ * 0.35f, -long_ * 0.3f, std::sin(off) * long_ * 0.35f}, 4, 0.42f, thin * 0.4f, 0.4f, 0.2f, 0.03f);
         }
       }
-      const int pieces = fine ? 0 : 18;
-      for (int k = 1; k <= pieces; ++k) {
-        const float t = static_cast<float>(k) / pieces;
-        const uint32_t n = static_cast<uint32_t>(k);
-        Vec3 to = from + (foot - from) * (1.0f / static_cast<float>(pieces - k + 1));
-        if (k < pieces) {  // (a zigzag, smaller toward the ground)
-          const float far = 22 * (0.35f + 0.65f * (1 - t));
-          to.x += (WeatherDraw(weatherSeed, stroke, 100 + n) - 0.5f) * far;
-          to.z += (WeatherDraw(weatherSeed, stroke, 200 + n) - 0.5f) * far;
-        }
-        shafts.AddBolt(from, to, wide, light);
-        shafts.AddBolt(from, to, wide * 5, light * 0.08f);  // (its glow in the wet air)
-        if (k < pieces - 3 && WeatherDraw(weatherSeed, stroke, 300 + n) < 0.3f) {
-          // a branch: three thinner, dimmer pieces off to one side and downward, ending in the air
-          Vec3 at = to;
-          float turn = WeatherDraw(weatherSeed, stroke, 400 + n) * 6.2832f;
-          for (uint32_t b = 0; b < 3; ++b) {
-            const float step = (top - foot.y) / pieces * 0.7f;
-            turn += (WeatherDraw(weatherSeed, stroke, 800 + n * 4 + b) - 0.5f) * 2.2f;  // (it wanders too)
-            const Vec3 next = at + Vec3{std::cos(turn) * step * (0.9f + WeatherDraw(weatherSeed, stroke, 500 + n * 4 + b)),
-                                        -step * (0.5f + 0.8f * WeatherDraw(weatherSeed, stroke, 600 + n * 4 + b)),
-                                        std::sin(turn) * step * (0.9f + WeatherDraw(weatherSeed, stroke, 700 + n * 4 + b))};
-            shafts.AddBolt(at, next, wide * (0.6f - 0.13f * static_cast<float>(b)), light * (0.45f - 0.12f * static_cast<float>(b)));
-            at = next;
-          }
-        }
-        from = to;
-      }
-      lights.Add(foot + Vec3{0, 3, 0}, fine ? 60.0f : 45.0f, Vec3{0.8f, 0.86f, 1.0f} * (flash * 6 / skyLight.exposure));
+      lights.Add(foot + Vec3{0, 3, 0}, 60.0f, Vec3{0.8f, 0.86f, 1.0f} * (flash * 6 / skyLight.exposure));
     }
     // (volume explosions) a nuke's flash lights the sky and everything under it for a moment, as lightning does, and
     // the clouds over it from within (to an eye opened for the night less than lightning: lit as by lightning's measure,
