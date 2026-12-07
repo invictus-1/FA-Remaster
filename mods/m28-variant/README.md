@@ -106,12 +106,20 @@ the original M28AI v326 and with this variant in FA Remastered and comparing the
    with `M28Utilities.bVariantVerifyNative`) runs FAF's Generate anyway and compares the two meshes;
    `bVariantNavAheadForceDrop` (a test switch) always drops the copy. M28's map setup at 1.6 to 2.1 s stays where it
    was: it reads what the first beats made and is read by M28's other threads while it runs.
+11. **Orders to build noted once** (2026-12-07, `lua/AI/M28Engineer.lua`, `lua/AI/M28Orders.lua`). This one changes
+   decisions. M28 notes every building an engineer is ordered to build, and clears the notes when the engineer gets
+   another task, but not when a new build order replaces the old one. The engineers that keep a game-ender under
+   shields ask for "a tech 3 shield" again and again, and with unit mods several fit, one picked at random each time:
+   eight M28s with 13 mods had 1.1 million notes after 84 minutes, and clearing one engineer's 10,000 took five
+   minutes in one beat. Now a build order that replaces an engineer's orders clears its notes first
+   (`ForgetQueuedBuildings`, M28's own lines), and those engineers keep the shield they were ordered to build
+   (`VariantKeepBlueprint`).
 
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)
 
-The standard is **every decision identical**: with the test switches on (`bVariantVerifyNative`,
+The standard, for changes 1 to 10, is **every decision identical**: with the test switches on (`bVariantVerifyNative`,
 `bVariantVerifyNativeUnitInfo`, `bVariantVerifyHoverLabel`, `M28VariantBuildCache.bVerify`) each changed function also
 runs the original way on every call and any different answer is logged; the proof runs need 0 of them. On top of that,
 the short and medium sessions (B9: 405 beats, b8: 6,000 beats) must play out identically, beat for beat, with the

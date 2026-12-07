@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <optional>
@@ -10,6 +11,7 @@
 #include <utility>
 
 #include "core/hostfs.h"
+#include "sim/map_overlay.h"
 
 namespace moho {
 namespace {
@@ -55,6 +57,20 @@ std::string Quoted(std::string_view text) {
   return s + "\"";
 }
 
+// The text Quoted made, after `key`.
+std::string Unquoted(const std::string& lua, const char* key) {
+  std::string s;
+  size_t at = lua.find(key);
+  if (at == lua.npos) return s;
+  for (at += std::strlen(key); at < lua.size() && lua[at] != '"'; ++at) {
+    if (lua[at] != '\\' || ++at == lua.size()) s += lua[std::min(at, lua.size() - 1)];
+    else s += lua[at] == 'n' ? '\n' : lua[at];
+  }
+  return s;
+}
+
+bool IsOurs(const std::optional<std::string>& scenario) { return scenario && scenario->compare(0, kOurs.size(), kOurs) == 0; }
+
 std::string Number(float v) {
   char b[32];
   std::snprintf(b, sizeof b, "%.6g", static_cast<double>(v));
@@ -70,6 +86,13 @@ bool GoodName(const std::string& name) {
     if (low == device) return false;
   return !(low.size() == 4 && (low.compare(0, 3, "com") == 0 || low.compare(0, 3, "lpt") == 0));
 }
+
+const AiMarkerType* TypeOf(std::string_view type) {
+  for (const AiMarkerType& t : AiMarkerTypes())
+    if (type == t.type) return &t;
+  return nullptr;
+}
+std::string AiMarkerName(const NewMap& n, size_t i) { return TypeOf(n.aiMarkers[i].type)->name + std::to_string(i + 1); }
 
 // The ground between the four vertices around a point, in world units.
 float HeightAt(const ScmapFile& m, NewMap::Point p) {
@@ -99,7 +122,7 @@ std::string SaveLua(const NewMap& n, const ScmapFile& m) {
   std::string s(kOurs);
   s += "Scenario = {\n    next_area_id = '1',\n    Props = {\n    },\n    Areas = {\n    },\n    MasterChain = {\n"
        "        ['_MASTERCHAIN_'] = {\n            Markers = {\n";
-  auto marker = [&](const std::string& name, NewMap::Point p, const char* type, const char* color, const char* prop, const char* resource) {
+  auto marker = [&](const std::string& name, NewMap::Point p, const char* type, const char* color, const char* prop, const std::string& resource) {
     s += "                ['" + name + "'] = {\n" + resource + "                    ['color'] = STRING( '" + color +
          "' ),\n                    ['type'] = STRING( '" + type + "' ),\n                    ['prop'] = STRING( '/env/common/props/markers/" + prop +
          "' ),\n                    ['orientation'] = VECTOR3( 0, 0, 0 ),\n                    ['position'] = VECTOR3( " + Number(p.x) + ", " +
@@ -113,6 +136,20 @@ std::string SaveLua(const NewMap& n, const ScmapFile& m) {
   for (size_t i = 0; i < n.hydrocarbon.size(); ++i)
     marker("Hydrocarbon " + std::to_string(i + 1), n.hydrocarbon[i], "Hydrocarbon", "ff008000", "M_Hydrocarbon_prop.bp",
            "                    ['size'] = FLOAT( 3 ),\n                    ['resource'] = BOOLEAN( true ),\n                    ['amount'] = FLOAT( 100 ),\n");
+  for (size_t i = 0; i < n.aiMarkers.size(); ++i) {
+    const AiMarkerType& t = *TypeOf(n.aiMarkers[i].type);
+    std::string more = t.hint ? "                    ['hint'] = BOOLEAN( true ),\n" : "";
+    if (t.graph) {
+      std::vector<int> others;  // (by number, whatever order the links are in: ReadMap compares)
+      for (const auto& [a, b] : n.links)
+        if (a == static_cast<int>(i) || b == static_cast<int>(i)) others.push_back(a == static_cast<int>(i) ? b : a);
+      std::sort(others.begin(), others.end());
+      std::string next;
+      for (int o : others) next += (next.empty() ? "" : " ") + AiMarkerName(n, static_cast<size_t>(o));
+      more += std::string("                    ['graph'] = STRING( '") + t.graph + "' ),\n                    ['adjacentTo'] = STRING( '" + next + "' ),\n";
+    }
+    marker(AiMarkerName(n, i), n.aiMarkers[i].at, t.type, t.color, t.prop, more);
+  }
   s += "            },\n        },\n    },\n    Chains = {\n    },\n    next_queue_id = '1',\n    Orders = {\n    },\n"
        "    next_platoon_id = '1',\n    Platoons = {\n    },\n    next_army_id = '" + std::to_string(n.starts.size() + 1) +
        "',\n    next_group_id = '1',\n    next_unit_id = '1',\n    Armies = {\n";
@@ -133,6 +170,28 @@ constexpr std::string_view kScriptLua =
     "function OnPopulate()\n    ScenarioUtils.InitializeArmies()\nend\n\nfunction OnStart(self)\nend\n";
 
 }  // namespace
+
+const std::vector<AiMarkerType>& AiMarkerTypes() {
+  static const std::vector<AiMarkerType> types = {
+      {"Expansion Area", "Expansion_", "ff008080", "M_Expansion_prop.bp", nullptr, true},
+      {"Large Expansion Area", "LargeExpansion_", "ffff0080", "M_Expansion_prop.bp", nullptr, true},
+      {"Naval Area", "NavalArea_", "ff0000FF", "M_Expansion_prop.bp", nullptr, true},
+      {"Protected Experimental Construction", "Experimental_", "ff0000AA", "M_Expansion_prop.bp", nullptr, true},
+      {"Defensive Point", "Defensive_", "ff008000", "M_Defensive_prop.bp", nullptr, true},
+      {"Naval Defensive Point", "NavalDefensive_", "ff0080FF", "M_Defensive_prop.bp", nullptr, true},
+      {"Rally Point", "Rally_", "FF808000", "M_Defensive_prop.bp", nullptr, true},
+      {"Naval Rally Point", "NavalRally_", "ff00FFFF", "M_Defensive_prop.bp", nullptr, true},
+      {"Combat Zone", "CombatZone_", "ff800000", "M_CombatZone_prop.bp", nullptr, true},
+      {"Island", "Island_", "ff0000AA", "M_CombatZone_prop.bp", nullptr, true},
+      {"Transport Marker", "Transport_", "ff80A088", "M_Blank_prop.bp", nullptr, false},
+      {"Naval Link", "NavalLink_", "ffff0000", "M_Blank_prop.bp", nullptr, false},
+      {"Land Path Node", "LandPN", "ff00ff00", "M_Path_prop.bp", "DefaultLand", true},
+      {"Amphibious Path Node", "AmphPN", "ff00ffff", "M_Path_prop.bp", "DefaultAmphibious", true},
+      {"Water Path Node", "WaterPN", "ff0000ff", "M_Path_prop.bp", "DefaultWater", true},
+      {"Air Path Node", "AirPN", "ffffffff", "M_Path_prop.bp", "DefaultAir", true},
+  };
+  return types;
+}
 
 std::string PlainDds(int width, int height, uint32_t argb) {
   std::string s = DdsHead(width, height, false);
@@ -214,16 +273,29 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
   if (n.starts.empty() || n.starts.size() > 16) return *why = "a map has 1 to 16 start places", false;
   std::string scmap;
   if (!m.Write(&scmap, why)) return false;
-  for (const std::vector<NewMap::Point>* points : {&n.starts, &n.mass, &n.hydrocarbon})
+  std::vector<NewMap::Point> ai;
+  for (const NewMap::AiMarker& a : n.aiMarkers) {
+    if (!TypeOf(a.type)) return *why = "an AI marker of no known kind", false;
+    ai.push_back(a.at);
+  }
+  std::vector<std::pair<int, int>> seen;
+  const int markers = static_cast<int>(n.aiMarkers.size());
+  for (auto [a, b] : n.links) {
+    if (a < 0 || b < 0 || a >= markers || b >= markers || a == b || n.aiMarkers[a].type != n.aiMarkers[b].type || !TypeOf(n.aiMarkers[a].type)->graph)
+      return *why = "a link joins what are not two path nodes of one kind", false;
+    if (a > b) std::swap(a, b);
+    if (std::find(seen.begin(), seen.end(), std::pair(a, b)) != seen.end()) return *why = "a link is there twice", false;
+    seen.emplace_back(a, b);
+  }
+  for (const std::vector<NewMap::Point>* points : {&n.starts, &n.mass, &n.hydrocarbon, static_cast<const std::vector<NewMap::Point>*>(&ai)})
     for (NewMap::Point p : *points)
       if (!(p.x >= 0 && p.z >= 0 && p.x <= static_cast<float>(m.width) && p.z <= static_cast<float>(m.height)))
-        return *why = "a start place or a resource lies outside the map", false;
+        return *why = "a start place, a resource or an AI marker lies outside the map", false;
   if (!hostfs::IsDirectory(mapsFolder)) return *why = "there is no such maps folder", false;
 
   const std::string folder = mapsFolder + "/" + n.name, base = folder + "/" + n.name;
   if (hostfs::Stat(folder)) {
-    const std::optional<std::string> old = hostfs::ReadFile(base + "_scenario.lua");
-    if (!old || old->compare(0, kOurs.size(), kOurs) != 0) return *why = "another map has this name", false;
+    if (!IsOurs(hostfs::ReadFile(base + "_scenario.lua"))) return *why = "another map has this name", false;
   } else {
     std::error_code ec;
     std::filesystem::create_directory(std::filesystem::path(std::u8string(folder.begin(), folder.end())), ec);
@@ -231,11 +303,53 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
   }
   // each beside its old file, then all in their places (the scenario first: a half-written folder is still ours)
   const std::pair<const char*, std::string> files[] = {
-      {"_scenario.lua", ScenarioLua(n, m)}, {"_save.lua", SaveLua(n, m)}, {"_script.lua", std::string(kScriptLua)}, {".scmap", std::move(scmap)}};
+      {"_scenario.lua", ScenarioLua(n, m)}, {"_save.lua", SaveLua(n, m)}, {".scmap", std::move(scmap)}};
   for (const auto& [end, text] : files)
     if (!hostfs::WriteFile(base + end + ".new", text)) return *why = "the map cannot be written", false;
   for (const auto& [end, text] : files)
     if (!hostfs::RenameOver(base + end + ".new", base + end)) return *why = "the map cannot be written", false;
+  if (!hostfs::IsFile(base + "_script.lua") && !hostfs::WriteFile(base + "_script.lua", kScriptLua)) return *why = "the map cannot be written", false;
+  return true;
+}
+
+bool ReadMap(const std::string& mapsFolder, const std::string& name, NewMap* map, ScmapFile* file, std::string* why) {
+  if (!GoodName(name)) return *why = "there is no such map", false;
+  const std::string base = mapsFolder + "/" + name + "/" + name;
+  const std::optional<std::string> scenario = hostfs::ReadFile(base + "_scenario.lua"), save = hostfs::ReadFile(base + "_save.lua"),
+                                   scmap = hostfs::ReadFile(base + ".scmap");
+  if (!scenario || !save || !scmap) return *why = "there is no such map", false;
+  if (!IsOurs(scenario)) return *why = "this map was not made here", false;
+  NewMap n;
+  n.name = name;
+  n.title = Unquoted(*scenario, "    name = \"");
+  n.description = Unquoted(*scenario, "    description = \"");
+  for (const MapPlace& p : MapPlaces(*save)) {
+    std::vector<NewMap::Point>* to = p.unit                      ? nullptr
+                                     : p.type == "Blank Marker" ? &n.starts
+                                     : p.type == "Mass"         ? &n.mass
+                                     : p.type == "Hydrocarbon"  ? &n.hydrocarbon
+                                                                : nullptr;
+    if (to) to->push_back({p.x, p.z});
+    else if (!p.unit && TypeOf(p.type)) n.aiMarkers.push_back({p.type, {p.x, p.z}});
+  }
+  // the links, from the names after each node's adjacentTo, each once
+  for (size_t at = 0, node = 0; (at = save->find("['adjacentTo'] = STRING( '", at)) != save->npos; ++node) {
+    while (node < n.aiMarkers.size() && !TypeOf(n.aiMarkers[node].type)->graph) ++node;
+    if (node >= n.aiMarkers.size()) break;
+    at += 26;
+    const std::string names = save->substr(at, save->find('\'', at) - at);
+    for (size_t from = 0; from < names.size();) {
+      const size_t to = std::min(names.find(' ', from), names.size()), digits = names.find_first_of("0123456789", from);
+      const int other = digits < to ? std::atoi(names.c_str() + digits) - 1 : -1;
+      if (other > static_cast<int>(node)) n.links.emplace_back(static_cast<int>(node), other);
+      from = to + 1;
+    }
+  }
+  ScmapFile m;
+  if (!m.Read(*scmap, why)) return false;
+  if (SaveLua(n, m) != *save) return *why = "its _save.lua was changed by hand, and saving would lose that", false;
+  *map = std::move(n);
+  *file = std::move(m);
   return true;
 }
 
