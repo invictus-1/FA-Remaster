@@ -15,8 +15,8 @@ class TryGame {
   void Read(const std::string& work);
   bool Has() const { return !start_.empty(); }
   bool Running();
-  // `options`: the game's options; `game`: what comes after "--". False: `why`.
-  bool Start(const std::string& map, const std::vector<std::string>& options, const std::vector<std::string>& game, std::string* why);
+  // own: a map made in Takumi, in <work>/maps. `options`: the game's options; `game`: what comes after "--". False: `why`.
+  bool Start(const std::string& map, bool own, const std::vector<std::string>& options, const std::vector<std::string>& game, std::string* why);
 
  private:
   std::string work_, prefs_;

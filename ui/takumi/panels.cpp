@@ -62,7 +62,7 @@ constexpr unsigned char kSemibold[] = {
 enum Page { kPageMap, kPageUnit, kPageEffects };
 enum UnitTool { kUnitChoose, kUnitMaterials, kUnitLights, kUnitDeath, kUnitTools };
 enum EffectTool { kEffectUnit, kEffectWeapons, kEffectAlone, kEffectTools };
-enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kToolUnits, kTools };
+enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kTools };
 
 struct Shape {  // a way to use the height brush
   const char* name;
@@ -147,7 +147,7 @@ struct Panels::Impl {
   std::string notice;
   bool noticeBad = false;
   float noticeLeft = 0;
-  enum Ask { kAskNothing, kAskClose, kAskOpen } ask = kAskNothing;
+  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew } ask = kAskNothing;
   std::string askMap;
   bool closing = false;
   std::string theirs;  // the last step over the channel
@@ -172,6 +172,7 @@ struct Panels::Impl {
   std::map<std::string, std::string> materialFiles;
   struct MapEntry {
     std::string id, name;
+    bool own = false;  // made here
   };
   std::vector<MapEntry> maps;
   bool mapsAsked = false;
@@ -216,7 +217,7 @@ struct Panels::Impl {
     float color[3], share;
   };
   std::vector<Shade> colours;
-  char materialSearch[64] = "", mapSearch[64] = "", unitId[24] = "uel0201";
+  char materialSearch[64] = "", mapSearch[64] = "";
   bool mapMenu = true, settings = false, tries = false;  // (open: the list of maps, the settings, "Try in game")
 
   // the brush
@@ -231,7 +232,7 @@ struct Panels::Impl {
   size_t pointsSent = 0;
   bool grownSent = false;  // (at its full height)
   bool Painting() const { return tool == kToolPaint; }
-  bool Scattering() const { return tool == kToolPlace && placeHow == kScatter; }
+  bool Scattering() const { return tool == kToolPlace && placeWhat == kNature && placeHow == kScatter; }
   float& Radius() { return Painting() ? paintRadius : Scattering() ? placeRadius : radius; }
 
   // the Unit page
@@ -266,6 +267,17 @@ struct Panels::Impl {
   std::vector<Prop> props;
   bool propsAsked = false;
   enum PlaceHow { kScatter, kOne, kChange, kColour };
+  enum PlaceWhat { kNature, kBuildings, kUnits, kMarkers };
+  int placeWhat = kNature;
+  // what stands on a map of our own, and its points
+  std::string standUnit[2] = {"ueb1101", "uel0201"};  // the building and the unit set down
+  char standSearch[64] = "";
+  int standFaction = 1, standArmy = 0, standPlayer = 1, mirror = 0;  // standArmy: neutral, hostile, a player's
+  float standTurn = 0;
+  bool standWreck = false, moreMarkers = false;
+  uint32_t stood = 0, point = 0;  // the chosen one's number
+  bool stoodDrag = false, pointDrag = false;
+  std::string pointKind = "mass";
   int placeHow = kScatter, placeKind = 0, seed = 1, colourOf = 0;
   render::PropLook propLook;
   std::set<std::string> chosen;  // what the brush sets; "One" takes the last chosen
@@ -349,7 +361,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -379,7 +391,7 @@ struct Panels::Impl {
       if (opponent) words.insert(words.end(), {"/oneAi", "/victory", "demoralization"});
       else words.insert(words.end(), {"/noAi", "/nofog"});
       std::string why;
-      if (game.Start(map, options, words, &why)) Say("The game is starting.");
+      if (game.Start(map, commands->Own(), options, words, &why)) Say("The game is starting.");
       else Say(why, true);
     };
     if (commands->Unsaved()) Save(start);
@@ -507,9 +519,23 @@ struct Panels::Impl {
 
   // --- names and pictures ---
 
+  // name = "Seton's Clutch", the first in the file; a text's number <LOC ...> left out
+  static std::string ScenarioName(const std::string& file) {
+    size_t at = file.find("name");
+    if (at != std::string::npos) at = file.find_first_of("'\"", at);
+    if (at == std::string::npos) return "";
+    std::string name;
+    for (size_t i = at + 1; i < file.size() && file[i] != file[at] && name.size() < 80; ++i) {
+      if (file[i] == '\\' && i + 1 < file.size()) ++i;
+      name += file[i];
+    }
+    if (name.rfind("<LOC", 0) == 0) name = name.substr(std::min(name.find('>'), name.size() - 1) + 1);
+    return name;
+  }
   void ReadMaps() {
     mapsAsked = true;
     Run("map_list", "{}", [this](const JsonValue& v) {
+      maps.clear();
       // (one entry a name, the first, which map_open takes. FAF's co-op missions on a map of the game hold a file of some letters
       // in the map's place: left out)
       std::set<std::string> known, left;
@@ -528,16 +554,7 @@ struct Panels::Impl {
         if (!file) continue;
         std::string id = path.substr(path.rfind('/') + 1);
         id.resize(id.size() - std::strlen("_scenario.lua"));
-        // (name = "Seton's Clutch", the first in the file; a text's number <LOC ...> left out)
-        size_t at = file->find("name");
-        if (at != std::string::npos) at = file->find_first_of("'\"", at);
-        if (at == std::string::npos) continue;
-        std::string name;
-        for (size_t i = at + 1; i < file->size() && (*file)[i] != (*file)[at] && name.size() < 80; ++i) {
-          if ((*file)[i] == '\\' && i + 1 < file->size()) ++i;
-          name += (*file)[i];
-        }
-        if (name.rfind("<LOC", 0) == 0) name = name.substr(std::min(name.find('>'), name.size() - 1) + 1);
+        const std::string name = ScenarioName(*file);
         for (MapEntry& m : maps)
           if (!name.empty() && Same(m.id, id)) m.name = name;
       }
@@ -547,10 +564,16 @@ struct Panels::Impl {
         const std::string id = Lower(m.id);
         if (id.size() == 8 && id.rfind("x1ca_00", 0) == 0 && id[7] >= '1' && id[7] <= '6') m.name = std::string("Mission ") + id[7] + ": " + missions[id[7] - '1'];
       }
-      std::sort(maps.begin(), maps.end(), [](const MapEntry& a, const MapEntry& b) { return Lower(a.name) < Lower(b.name); });
+      for (const JsonValue& m : v["own"].items) {
+        std::ifstream in(work + "/maps/" + m.text + "/" + m.text + "_scenario.lua", std::ios::binary);
+        const std::string name = ScenarioName(std::string(std::istreambuf_iterator<char>(in), {}));
+        maps.push_back({m.text, name.empty() ? m.text : name, true});
+      }
+      std::sort(maps.begin(), maps.end(), [](const MapEntry& a, const MapEntry& b) { return a.own != b.own ? a.own : Lower(a.name) < Lower(b.name); });
     });
   }
   std::string NameOf(const std::string& id) const {
+    if (Same(id, map) && commands->Own() && !commands->OnStage()->title.empty()) return commands->OnStage()->title;
     for (const MapEntry& m : maps)
       if (Same(m.id, id)) return m.name;
     return id;
@@ -562,7 +585,7 @@ struct Panels::Impl {
     auto rank = [](const Prop& p) { return p.kind->kind == "tree" ? 0 : p.kind->kind == "bush" ? 1 : p.kind->kind == "rock" ? 2 : 3; };
     std::stable_sort(props.begin(), props.end(), [&](const Prop& a, const Prop& b) { return rank(a) < rank(b); });
   }
-  void LetGo() { held = 0, heldDrag = false; }
+  void LetGo() { held = stood = point = 0, heldDrag = stoodDrag = pointDrag = false; }
   const render::OverlayProp* Held() const { return held ? commands->Props().Find(held) : nullptr; }
   ImTextureID MaterialPicture(const std::string& name) {
     if (materialFiles.empty()) {
@@ -643,19 +666,90 @@ struct Panels::Impl {
     EndPanel();
   }
 
+  bool newMap = false, newFocus = false;
+  char newTitle[81] = "", newText[201] = "";
+  std::shared_ptr<const maptool::Stage> titleOf;  // whose name and description the fields hold
+  char newName[41] = "";
+  int newSize = 1, newGround = 0, newWater = 0;
+  float newPlayers = 2;
+  void NewMapPanel() {
+    Title("New map", "Level ground to shape, paint and fill. The game can play it as soon as it is made.");
+    Gap(14);
+    if (newFocus) newFocus = false, ImGui::SetKeyboardFocusHere();
+    Search("##newname", newName, sizeof newName, "Its name", false);
+    Heading("Size");
+    const char* sizes[] = {"5 km", "10 km", "20 km", "40 km"};
+    Choice("##newsize", sizes, 4, &newSize);
+    Heading("Ground");
+    const char* grounds[] = {"Grass", "Desert", "Snow", "Red", "Lava", "Crystal"};
+    Choice("##newground", grounds, 6, &newGround);
+    Heading("Water");
+    const char* waters[] = {"None", "Where you dig", "Everywhere"};
+    const char* what[] = {"Dry land. It stays dry, however deep you dig.", "Land that lies 2.5 m lower than the rest is under water.", "Sea 12 m deep. Raise islands out of it with Sculpt, the start places first."};
+    Choice("##newwater", waters, 3, &newWater);
+    Gap(6);
+    Hint(what[newWater]);
+    Heading("Players");
+    Slider("Start places", &newPlayers, 1, 16, {.plain = 2});
+    newPlayers = std::round(newPlayers);
+    Hint("They stand in a ring, each with mass and hydrocarbon. Place, Markers moves them.");
+    Gap(14);
+    std::string name;
+    for (const char c : Lower(newName))
+      if (std::isalnum(static_cast<unsigned char>(c))) name += c;
+      else if (!name.empty() && name.back() != '_') name += '_';
+    while (!name.empty() && name.back() == '_') name.pop_back();
+    if (Button("Make it", {.primary = true, .enabled = !name.empty() && !commands->Busy(), .width = 170})) {
+      newValues = "{\"name\":" + maptool::Quoted(name) + ",\"title\":" + maptool::Quoted(newName) + ",\"size\":" + std::to_string(256 << newSize) + ",\"ground\":\"" + Lower(grounds[newGround]) +
+                  "\",\"players\":" + Number(newPlayers) + (newWater == 0 ? "}" : newWater == 1 ? ",\"height\":20,\"water\":17.5}" : ",\"height\":13,\"water\":25}");
+      if (commands->Unsaved()) ask = kAskNew;
+      else MakeNew();
+    }
+    ImGui::SameLine(0, S(8));
+    if (Button("Cancel", {.width = 170}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) newMap = false;
+  }
+  std::string newValues;
+  void MakeNew() {
+    Run("map_new", newValues, [this](const JsonValue&) {
+      newMap = mapMenu = false;
+      *newName = 0;
+      ReadMaps();
+    });
+  }
   void MapMenu() {
     if (!mapMenu && (!map.empty() || commands->Busy())) return;  // (there is nothing else to do without a map)
     const float most = Window().y / look.scale - kRailTop - kEdge;
     const bool first = map.empty();
     BeginPanel("##maps", first ? ImVec2(Window().x / 2, S(kRailTop)) : ImVec2(S(kEdge), S(kEdge + kTopHeight + 8)), 380, std::min(560.0f, most), 14, ImVec2(first ? 0.5f : 0.0f, 0));
-    if (ImGui::IsWindowAppearing()) ImGui::SetWindowFocus(), ImGui::SetKeyboardFocusHere();
+    if (ImGui::IsWindowAppearing()) ImGui::SetWindowFocus(), newMap = false;
+    if (newMap) {
+      NewMapPanel();
+      EndPanel();
+      return;
+    }
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     Search("##search", mapSearch, sizeof mapSearch, "Search maps");
-    Gap(10);
+    Gap(8);
+    if (Button("New map", {.icon = icon::kPlus, .width = -1})) newMap = newFocus = true;
+    if (!first && commands->Own()) {
+      Heading("This map's name and description");
+      const auto stage = commands->OnStage();
+      if (titleOf != stage) titleOf = stage, std::snprintf(newTitle, sizeof newTitle, "%s", stage->title.c_str()), std::snprintf(newText, sizeof newText, "%s", stage->description.c_str());
+      Search("##title", newTitle, sizeof newTitle, "Its name", false);
+      bool done = ImGui::IsItemDeactivatedAfterEdit();
+      Gap(6);
+      Search("##text", newText, sizeof newText, "What the lobby says about it", false);
+      done = ImGui::IsItemDeactivatedAfterEdit() || done;
+      if (done && *newTitle) Run("map_set", "{\"title\":" + maptool::Quoted(newTitle) + ",\"description\":" + maptool::Quoted(newText) + "}");
+      Heading("Maps");
+    } else {
+      Gap(8);
+    }
     ImGui::BeginChild("##list", ImVec2(0, 0), 0, ImGuiWindowFlags_NoNav);
     const std::string wanted = Lower(mapSearch);
     for (const MapEntry& m : maps) {
       if (Lower(m.name).find(wanted) == std::string::npos && Lower(m.id).find(wanted) == std::string::npos) continue;
-      if (Row(m.id.c_str(), m.name, m.name == m.id ? "" : m.id, Same(m.id, map))) Open(m.id);
+      if (Row(m.id.c_str(), m.name, m.own ? "yours" : m.name == m.id ? "" : m.id, Same(m.id, map))) Open(m.id);
     }
     ImGui::EndChild();
     const bool inside = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
@@ -716,7 +810,7 @@ struct Panels::Impl {
     const Page from = page;
     page = to;
     side = true;
-    settings = tries = false;
+    mapMenu = settings = tries = false;
     stroke = false;
     LetGo();
     if (from == kPageUnit) {
@@ -788,7 +882,7 @@ struct Panels::Impl {
       const char* icon;
       bool built;
     } tools[kTools] = {{"Look", icon::kLook, true},   {"Sculpt", icon::kSculpt, true}, {"Paint", icon::kPaint, true}, {"Materials", icon::kMaterials, true},
-                       {"Water", icon::kWater, true}, {"Place", icon::kPlace, true},  {"Units", icon::kUnits, true}};
+                       {"Water", icon::kWater, true}, {"Place", icon::kPlace, true}};
     for (int i = 0; i < kTools; ++i) {
       if (i == kToolPlace) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -826,52 +920,34 @@ struct Panels::Impl {
   }
 
   // --- the Look panel's Check: the map looked over by the engine (sim/map_check.h) ---
-  // Of the map's own file: that is the ground the game walks on, whatever is shaped here for the eye.
+  // Of the ground the game walks on: a map of our own as it is now; of another its file, whatever is shaped here for the eye.
 
   int lookHow = 0, checkWho = 0;  // lookHow: Light, Check
-  std::string checkOf;            // the map it is of
-  moho::MapCheck checked;
-  std::future<moho::MapCheck> checking;
+  std::shared_ptr<const maptool::MapCommands::Checked> check;  // (null: not done yet)
   std::vector<uint32_t> checkPixels;  // for the small map
-  int checkShown = -1;                // whom they are of
+  int checkShown = -1;                // whom they are of, and of which check
+  unsigned checkNumber = 0;
   bool checkNew = false;
   render::gfx::Texture checkTexture;
   static constexpr uint8_t kWho[] = {moho::kWayLand, moho::kWayAmphibious, moho::kWayHover, moho::kWayNaval};
 
   bool Checking() const { return page == kPageMap && tool == kToolLook && lookHow == 1 && side && !settings && !tries && !map.empty(); }
   void TakeCheck() {
-    if (checking.valid() && checking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) checked = checking.get(), checkShown = -1;
-    if (!Checking()) return;
-    if (checkOf != map && !checking.valid()) {
-      checkOf = map;
-      checked = {};
-      checkShown = -1;
-      for (const std::string& file : vfs->FindFiles("/maps", "*.scmap")) {
-        const size_t at = file.rfind('/') + 1;
-        if (Lower(file.substr(at, file.size() - 6 - at)) != Lower(map)) continue;
-        auto data = vfs->ReadFile(file);
-        auto save = vfs->ReadFile(file.substr(0, file.size() - 6) + "_save.lua");
-        if (!data) break;
-        checking = std::async(std::launch::async, [data = std::move(*data), save = save.value_or("")] {
-          moho::TerrainMap ground;
-          std::string why;
-          if (!ground.Load(data, &why)) return moho::MapCheck{};
-          bool blocking[256] = {};
-          blocking[9] = blocking[230] = true;
-          return moho::CheckMap(ground, blocking, moho::MarkersOf(save));
-        });
-        break;
-      }
-    }
-    if (checkShown == checkWho || checked.ways.empty()) return;
+    const bool links = Placing(kMarkers) && commands->Own() && !commands->OnStage()->links.empty();
+    check = Checking() || links ? commands->CheckNow() : nullptr;
+    if (!Checking() || !check || check->found.ways.empty() || (checkShown == checkWho && checkNumber == check->number)) return;
     checkShown = checkWho;
-    checkPixels.resize(checked.ways.size());
-    for (size_t i = 0; i < checkPixels.size(); ++i) checkPixels[i] = checked.ways[i] & kWho[checkWho] ? 0 : 0x8cff3b30u;
+    checkNumber = check->number;
+    checkPixels.resize(check->found.ways.size());
+    for (size_t i = 0; i < checkPixels.size(); ++i) checkPixels[i] = check->found.ways[i] & kWho[checkWho] ? 0 : 0x8cff3b30u;
+    checkWidth = check->found.width, checkHeight = check->found.height;
     checkNew = true;
   }
+  int checkWidth = 0, checkHeight = 0;
   // Over the land in the window: red where they cannot go.
   void DrawCheck() {
-    if (!Checking() || checked.ways.empty()) return;
+    if (!Checking() || !check || check->found.ways.empty()) return;
+    const moho::MapCheck& checked = check->found;
     const render::Camera& c = commands->camera;
     const float half = std::clamp(c.distance * 1.6f, 24.0f, static_cast<float>(std::max(checked.width, checked.height)));
     int step = 1;
@@ -912,7 +988,8 @@ struct Panels::Impl {
     list->Flags = flags;
   }
   void CheckPanel() {
-    if (checking.valid() || checkOf != map) return Hint("Looking the map over\xE2\x80\xA6");
+    if (!check) return Hint("Looking the map over\xE2\x80\xA6");
+    const moho::MapCheck& checked = check->found;
     if (checked.ways.empty()) return Hint("This map's file cannot be read.");
     Heading("Red: they cannot go there");
     const char* who[] = {"Tanks", "Walkers", "Hover", "Ships"};
@@ -925,7 +1002,7 @@ struct Panels::Impl {
     if (checked.findings.empty()) Hint("Nothing wrong with its starts, mass and AI markers.");
     else Hint(((faults ? std::to_string(faults) + (faults == 1 ? " fault" : " faults") : std::string("No faults")) + ". Click a line to go there.").c_str());
     Gap(4);
-    ImGui::BeginChild("##found", ImVec2(0, S(34.0f * static_cast<float>(std::min<size_t>(checked.findings.size(), 12)))));
+    ImGui::BeginChild("##found", ImVec2(0, S(std::max(1.0f, 34.0f * static_cast<float>(std::min<size_t>(checked.findings.size(), 12))))));  // (0 would be all there is)
     int i = 0;
     for (const auto& f : checked.findings) {
       if (Row(("##f" + std::to_string(i++)).c_str(), f.text, f.fault ? "fault" : "", false)) {
@@ -937,7 +1014,7 @@ struct Panels::Impl {
     }
     ImGui::EndChild();
     Gap(6);
-    Hint("This is the ground the game uses. Land shaped here on a finished map is for the eye only.");
+    Hint(commands->Own() ? "It follows what you shape and place." : "This is the ground the game uses. Land shaped here on a finished map is for the eye only.");
   }
 
   void LookPanel() {
@@ -1329,12 +1406,27 @@ struct Panels::Impl {
     if (Button("Its own colours again", {.enabled = set != by.end(), .width = -1})) Run("prop_color", "{" + props + ",\"own\":true}");
   }
 
+  bool Placing(int what) const { return page == kPageMap && tool == kToolPlace && placeWhat == what && side && !settings && !tries && !map.empty(); }
   void PlacePanel() {
+    const char* titles[] = {"Nature", "Buildings", "Units", "Markers"};
+    auto choose = [&](const char* hint) {
+      Title("Place", hint);
+      Gap(14);
+      if (Choice("##placewhat", titles, 4, &placeWhat)) LetGo();
+    };
+    if (placeWhat == kMarkers) {
+      choose(commands->Own() ? "Click to set one down, or click one to drag it." : "Where players start, the mass, and what AIs read.");
+      return MarkersPanel();
+    }
+    if (placeWhat != kNature) {
+      choose(commands->Own() ? "Click to set one down, or drag one. Shift turns it." : "Click on the map to see how large it is there. It is not saved.");
+      return StandPanel();
+    }
     const char* hints[] = {"Drag over the ground to scatter. Hold Shift to take away.", "Click to set one down. Keep the button held to turn it.", "Click something you placed, then drag it.",
                            "Colour the plants and rocks of the whole map."};
-    Title("Place", hints[placeHow]);
+    choose(hints[placeHow]);
     if (!propsAsked) ReadProps();
-    Gap(14);
+    Gap(8);
     const char* ways[] = {"Scatter", "One", "Change", "Colour"};
     if (Choice("##how", ways, 4, &placeHow)) LetGo();
     if (placeHow == kColour) return ColourPanel();
@@ -1377,7 +1469,7 @@ struct Panels::Impl {
       Slider("Size", &oneSize, 0.2f, 5, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
     }
     Gap(10);
-    Hint("For the eye only: units walk through them and cannot reclaim them.");
+    Hint(commands->Own() ? "The game's own trees and rocks are real in a game: they block and can be reclaimed. Ours are for the eye." : "For the eye only: units walk through them and cannot reclaim them.");
   }
 
   // --- the Unit page ---
@@ -1421,29 +1513,37 @@ struct Panels::Impl {
     return true;
   }
 
-  void UnitPanel() {
-    Title("Unit", "Choose a unit or structure to see it by itself. The right button turns the view.");
-    Gap(14);
-    Search("##allunits", unitSearch, sizeof unitSearch, "Name, kind or id");
+  // Search, faction and the list; which one was clicked. buildings: 1 only those, 0 none, -1 both.
+  std::string UnitRows(char* search, size_t size, int* faction, int buildings, float tall, const std::string& on) {
+    std::string clicked;
+    Search("##allunits", search, size, "Name, kind or id");
     Gap(10);
     const char* factions[] = {"All", "UEF", "Cybran", "Aeon", "Seraphim"};
     const char* names[] = {"", "uef", "cybran", "aeon", "seraphim"};
-    Choice("##factions", factions, 5, &unitFaction);
+    Choice("##factions", factions, 5, faction);
     Gap(8);
-    const std::string wanted = Lower(unitSearch), &shown = commands->UnitShown();
-    ImGui::BeginChild("##units", ImVec2(0, S(shown.empty() ? 420.0f : 250.0f)));
+    const std::string wanted = Lower(search);
+    ImGui::BeginChild("##units", ImVec2(0, S(tall)));
     int n = 0, more = 0;
     for (const maptool::UnitKind& u : commands->UnitsThere()) {
-      if (unitFaction && u.faction != names[unitFaction]) continue;
+      if ((*faction && u.faction != names[*faction]) || (buildings >= 0 && (u.kind == "structure") != (buildings == 1))) continue;
       const std::string all = Lower(u.id + " " + u.name + " " + u.what + " " + u.kind + " " + u.faction + (u.tech ? " t" + std::to_string(u.tech) : "") + (u.ours ? " ours" : ""));
       if (!Fits(all, wanted) || (n >= 150 && ++more)) continue;
       ++n;
-      if (Row(u.id.c_str(), UnitName(u), u.id, u.id == shown)) ShowUnit(u.id);
+      if (Row(u.id.c_str(), UnitName(u), u.id, u.id == on)) clicked = u.id;
       Tip(UnitName(u) + (u.ours ? " (remastered)" : u.mod ? " (from a mod)" : ""));
     }
     if (!n) Hint("No unit by that name.");
     if (more) Hint(("And " + std::to_string(more) + " more: search for them.").c_str());
     ImGui::EndChild();
+    return clicked;
+  }
+
+  void UnitPanel() {
+    Title("Unit", "Choose a unit or structure to see it by itself. The right button turns the view.");
+    Gap(14);
+    const std::string& shown = commands->UnitShown();
+    if (const std::string id = UnitRows(unitSearch, sizeof unitSearch, &unitFaction, -1, shown.empty() ? 420.0f : 250.0f, shown); !id.empty()) ShowUnit(id);
     const maptool::UnitKind* u = shown.empty() ? nullptr : UnitOf(shown);
     if (!u) return;
     Heading(UnitName(*u).c_str());
@@ -2194,19 +2294,257 @@ struct Panels::Impl {
     return false;
   }
 
-  void UnitsPanel() {
-    Title("Units", "Click on the map to stand a unit there and see its size. They are not saved.");
-    Heading("Unit");
-    const struct {
-      const char* id;
-      const char* name;
-    } units[] = {{"uel0201", "Tank"}, {"uel0001", "Commander"}, {"uel0401", "Fatboy"}, {"ueb0101", "Land factory"}, {"url0402", "Monkeylord"}, {"ues0302", "Battleship"}};
-    for (const auto& u : units)
-      if (Row(u.id, u.name, u.id, !std::strcmp(u.id, unitId))) std::snprintf(unitId, sizeof unitId, "%s", u.id);
+  // --- what stands on a map of our own: buildings, units, start places, resources, AI markers ---
+
+  const char* MirrorValue() const {
+    const char* ways[] = {"", ",\"mirror\":\"turn\"", ",\"mirror\":\"left_right\"", ",\"mirror\":\"top_bottom\"", ",\"mirror\":\"four\""};
+    return ways[mirror];
+  }
+  void MirrorChoice() {
+    Heading("Twins");
+    const char* words[] = {"Off", "Turned", "Across", "Down", "Four"};
+    const char* what[] = {"Each one by itself.", "Another on the other side, half a turn about the middle.", "Another, mirrored left to right.", "Another, mirrored top to bottom.", "Three more, one in each quarter."};
+    Choice("##mirror", words, 5, &mirror);
+    Gap(6);
+    Hint(what[mirror]);
+  }
+  std::string ArmyValue() const { return standArmy == 0 ? "\"neutral\"" : standArmy == 1 ? "\"hostile\"" : "\"" + std::to_string(standPlayer) + "\""; }
+  // Whose it is; true when that changed.
+  bool ArmyChoice(int players) {
+    const char* words[] = {"Neutral", "Hostile", "A player's"};
+    bool changed = Choice("##army", words, 3, &standArmy);
+    standPlayer = std::clamp(standPlayer, 1, std::max(players, 1));
+    if (standArmy == 2 && players > 1) {
+      Gap(6);
+      float p = static_cast<float>(standPlayer);
+      Slider("Player", &p, 1, static_cast<float>(players), {.plain = 1});
+      const int now = static_cast<int>(std::lround(p));
+      changed = changed || now != standPlayer;
+      standPlayer = now;
+    }
+    return changed;
+  }
+  void StandPanel() {
+    const int buildings = placeWhat == kBuildings;
+    std::string& unit = standUnit[buildings ? 0 : 1];
+    const bool own = commands->Own();
+    const auto stage = commands->OnStage();
+    const maptool::Stage::Unit* u = own && stood ? stage->FindUnit(stood) : nullptr;
+    if (!u) stood = 0;
     Gap(10);
-    Search("##unit", unitId, sizeof unitId, "Or a unit's id");
-    Gap(14);
-    if (Button("Take them all away", {.width = -1})) Run("unit_clear", "{}");
+    ImGui::PushID(buildings);
+    if (const std::string id = UnitRows(standSearch, sizeof standSearch, &standFaction, buildings, u ? 170.0f : own ? 240.0f : 420.0f, unit); !id.empty()) unit = id, stood = 0;
+    ImGui::PopID();
+    if (!own) {
+      Gap(10);
+      if (Button("Take them all away", {.width = -1})) Run("unit_clear", "{}");
+      Gap(8);
+      return Hint("On a map of your own they stay, and stand there in the game. The map's name, top left, has \"New map\".");
+    }
+    if (u) {
+      const maptool::UnitKind* kind = UnitOf(u->is.blueprint);
+      Heading(kind ? UnitName(*kind).c_str() : u->is.blueprint.c_str());
+      if (!dragging && !commands->Busy()) {
+        standTurn = std::fmod(u->is.turn * 57.29578f + 720, 360.0f);
+        standArmy = u->is.army > 0 ? 2 : u->is.army < 0 ? 1 : 0;
+        if (u->is.army > 0) standPlayer = u->is.army;
+        standWreck = u->is.wreck;
+      }
+    } else {
+      const maptool::UnitKind* kind = UnitOf(unit);
+      Heading(("Next: " + (kind ? UnitName(*kind) : unit)).c_str());
+    }
+    const std::string number = "\"number\":" + std::to_string(stood);
+    const Slid turn = Slider("Turn", &standTurn, 0, 360, {.unit = "degrees", .plain = 0});
+    if (u) Send("stand_set", number + ",\"heading\":" + Number(standTurn), turn);
+    Gap(6);
+    if (!standWreck && ArmyChoice(stage->Players()) && u) Run("stand_set", "{" + number + ",\"army\":" + ArmyValue() + "}");
+    Gap(8);
+    if (SwitchCard("As a wreck", nullptr, &standWreck) && u) Run("stand_set", "{" + number + ",\"wreck\":" + (standWreck ? "true}" : "false}"));
+    if (u) {
+      Gap(8);
+      if (Button("Take it away", {.width = -1})) Run("stand_remove", "{" + number + "}"), stood = 0;
+      return;
+    }
+    MirrorChoice();
+    if (standArmy < 2 && !standWreck) Gap(6), Hint("The lobby's Civilians setting decides whether neutral and hostile ones are there.");
+  }
+
+  static ImU32 PointColour(const std::string& kind) {
+    if (kind == "start") return IM_COL32(255, 255, 255, 255);
+    if (kind == "mass") return IM_COL32(80, 220, 110, 255);
+    if (kind == "hydrocarbon") return IM_COL32(255, 170, 50, 255);
+    for (const moho::AiMarkerType& t : moho::AiMarkerTypes())
+      if (kind == t.type) {
+        const unsigned long c = std::strtoul(t.color, nullptr, 16);
+        // (the editor's colours, the dark ones lighter: they lie on dark ground)
+        auto part = [c](int shift) { return static_cast<int>(80 + (c >> shift & 255) * 175 / 255); };
+        return IM_COL32(part(16), part(8), part(0), 255);
+      }
+    return IM_COL32(200, 200, 200, 255);
+  }
+  static std::string PointName(const std::string& kind) {
+    return kind == "start" ? "Start place" : kind == "mass" ? "Mass" : kind == "hydrocarbon" ? "Hydrocarbon" : kind == "Protected Experimental Construction" ? "Experimental" : kind;
+  }
+  static int PlayerOf(const maptool::Stage& stage, uint32_t number) {
+    int player = 0;
+    for (const maptool::Stage::Point& p : stage.points) {
+      player += p.kind == "start";
+      if (p.number == number) return player;
+    }
+    return 0;
+  }
+  void MarkersPanel() {
+    const bool own = commands->Own();
+    const auto stage = commands->OnStage();
+    std::map<std::string, int> count;
+    for (const maptool::Stage::Point& p : stage->points) ++count[p.kind];
+    auto row = [&](const std::string& kind) {
+      const int n = count[kind];
+      if (!own && !n) return;
+      const ImVec2 at = ImGui::GetCursorScreenPos();
+      if (Row(("##" + kind).c_str(), "      " + PointName(kind), std::to_string(n), own && pointKind == kind)) pointKind = kind, point = 0;
+      if (!ImGui::IsItemVisible()) return;
+      const ImVec2 c(at.x + S(17), at.y + S(17));
+      ImGui::GetWindowDrawList()->AddCircleFilled(c, S(5), PointColour(kind));
+      ImGui::GetWindowDrawList()->AddCircle(c, S(5), Ink(0.4f), 0, S(1));
+    };
+    Heading("Every map needs");
+    for (const char* kind : {"start", "mass", "hydrocarbon"}) row(kind);
+    Heading("For the game's own AIs");
+    if (own) Hint("M28 finds its way without these."), Gap(4);
+    bool path = false;
+    for (const moho::AiMarkerType& t : moho::AiMarkerTypes()) {
+      const std::string type = t.type;
+      path = path || (t.graph && pointKind == type);
+      const bool often = t.graph || type == "Expansion Area" || type == "Large Expansion Area" || type == "Naval Area" || type == "Defensive Point" || type == "Rally Point";
+      if (often || moreMarkers || !own) row(type);
+    }
+    if (!own) {
+      Gap(8);
+      return Hint("A finished map keeps its markers as they are. On a map of your own you place them here.");
+    }
+    Gap(4);
+    if (Button(moreMarkers ? "Fewer kinds" : "More kinds", {.width = -1, .height = 28})) moreMarkers = !moreMarkers;
+    if (const maptool::Stage::Point* p = point ? stage->FindPoint(point) : nullptr) {
+      Heading(p->kind == "start" ? ("Start place of player " + std::to_string(PlayerOf(*stage, point))).c_str() : PointName(p->kind).c_str());
+      if (maptool::IsPath(p->kind)) Hint("The next one you set down is joined to it. Shift and a click on another joins the two, or parts them. Esc begins a new path."), Gap(8);
+      if (Button("Take it away", {.width = -1})) Run("point_remove", "{\"number\":" + std::to_string(point) + "}"), point = 0;
+      if (p->kind == "start") Gap(6), Hint("Its player's buildings and units go with it.");
+    } else {
+      point = 0;
+      MirrorChoice();
+      if (path) Gap(6), Hint("Click along the way: each is joined to the one before. A red line: there is no way between the two.");
+    }
+  }
+  // The points and their links, over the land; which one is under the mouse.
+  uint32_t DrawPoints() {
+    if (!Placing(kMarkers)) return 0;
+    const auto stage = commands->OnStage();
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    auto on = [this](float x, float z, ImVec2* at) { return picture->Project({x, picture->GroundHeight(x, z) + 0.1f, z}, &at->x, &at->y); };
+    for (const auto& link : stage->links) {
+      const maptool::Stage::Point *a = stage->FindPoint(link.first), *b = stage->FindPoint(link.second);
+      if (!a || !b) continue;
+      const bool bad = check && std::find(check->badLinks.begin(), check->badLinks.end(), link) != check->badLinks.end();
+      const ImU32 colour = bad ? IM_COL32(255, 59, 48, 255) : Faded(PointColour(a->kind), 0.75f);
+      const int pieces = std::clamp(static_cast<int>(std::hypot(b->x - a->x, b->z - a->z) / 8), 1, 24);
+      ImVec2 last, at;
+      bool had = on(a->x, a->z, &last);
+      for (int i = 1; i <= pieces; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(pieces);
+        const bool seen = on(a->x + (b->x - a->x) * t, a->z + (b->z - a->z) * t, &at);
+        if (seen && had) list->AddLine(last, at, colour, S(bad ? 3.0f : 2.0f));
+        last = at, had = seen;
+      }
+    }
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    uint32_t under = 0;
+    float best = S(13);
+    int player = 0;
+    for (const maptool::Stage::Point& p : stage->points) {
+      const bool start = p.kind == "start", chosenOne = p.number == point;
+      player += start;
+      ImVec2 at;
+      if (!on(p.x, p.z, &at) || at.x < -50 || at.y < -50 || at.x > Window().x + 50 || at.y > Window().y + 50) continue;
+      const float r = S(start ? 12.0f : 7.0f);
+      list->AddCircleFilled(at, r, PointColour(p.kind));
+      list->AddCircle(at, r, IM_COL32(0, 0, 0, 170), 0, S(1.5f));
+      if (chosenOne) list->AddCircle(at, r + S(4), IM_COL32_WHITE, 0, S(2));
+      if (start) PutText(list, at, std::to_string(player), kSmall, IM_COL32(20, 24, 30, 255), true, kMiddle);
+      if (const float far = std::hypot(at.x - mouse.x, at.y - mouse.y); far < best) best = far, under = p.number;
+    }
+    if (under && !ImGui::GetIO().WantCaptureMouse && !pointDrag)
+      if (const maptool::Stage::Point* p = stage->FindPoint(under)) {
+        const std::string text = PointName(p->kind);
+        const ImVec2 at(mouse.x + S(18), mouse.y - S(36)), is(TextSize(text, kText).x + S(20), S(28));
+        list->AddRectFilled(at, ImVec2(at.x + is.x, at.y + is.y), look.theme->panel, S(kRoundInside));
+        PutText(list, ImVec2(at.x + S(10), at.y + is.y / 2), text, kText, look.theme->text);
+      }
+    return under;
+  }
+  void PointMouse(uint32_t under, bool over, const Vec3& hit) {
+    if (!commands->Own()) {
+      if (over && !under && ImGui::IsMouseClicked(0)) Say("This map keeps its markers. On a map of your own you place them.");
+      return;
+    }
+    const auto stage = commands->OnStage();
+    const std::string at = ",\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z);
+    if (over && ImGui::IsMouseClicked(0) && !commands->Busy()) {
+      const maptool::Stage::Point *from = point ? stage->FindPoint(point) : nullptr, *to = under ? stage->FindPoint(under) : nullptr;
+      if (to && from && to != from && ImGui::GetIO().KeyShift && to->kind == from->kind && maptool::IsPath(to->kind)) {
+        const bool joined = std::any_of(stage->links.begin(), stage->links.end(), [&](const auto& l) { return (l.first == point && l.second == under) || (l.first == under && l.second == point); });
+        return Run("point_link", "{\"from\":" + std::to_string(point) + ",\"to\":" + std::to_string(under) + (joined ? ",\"off\":true}" : "}"));
+      }
+      if (to) {
+        point = under, pointKind = to->kind, pointDrag = true;
+        return;
+      }
+      const bool join = from && from->kind == pointKind && maptool::IsPath(pointKind);
+      return Run("point_add", "{\"kind\":" + maptool::Quoted(pointKind) + at + (join ? ",\"from\":" + std::to_string(point) : "") + MirrorValue() + "}", [this](const JsonValue& v) {
+        // (a path goes on from it)
+        if (!v["numbers"].items.empty() && maptool::IsPath(pointKind)) point = static_cast<uint32_t>(v["numbers"].items[0].number);
+        else point = 0;
+      });
+    }
+    if (!pointDrag) return;
+    if (!ImGui::IsMouseDown(0)) pointDrag = false, dragEnds = true;
+    else if (over && ImGui::IsMouseDragging(0, S(5))) Send("point_set", "\"number\":" + std::to_string(point) + at, {true, false});
+  }
+  void StandMouse(bool over, const Vec3& hit) {
+    const std::string& unit = standUnit[placeWhat == kBuildings ? 0 : 1];
+    const std::string at = ",\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z);
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!commands->Own()) {
+      if (over && ImGui::IsMouseClicked(0)) Run("unit_place", "{\"unit\":" + maptool::Quoted(unit) + at + "}");
+      return;
+    }
+    if (over && ImGui::IsMouseClicked(0) && !commands->Busy()) {
+      uint32_t under = commands->StandAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y);
+      float best = under ? 0 : S(12);  // (a small one: the nearest to the mouse)
+      for (const maptool::Stage::Unit& u : commands->OnStage()->units) {
+        ImVec2 p;
+        if (best <= 0 || std::hypot(u.is.at.x - hit.x, u.is.at.z - hit.z) > 60 || !picture->Project({u.is.at.x, hit.y, u.is.at.z}, &p.x, &p.y)) continue;
+        if (const float far = std::hypot(p.x - io.MousePos.x, p.y - io.MousePos.y); far < best) best = far, under = u.number;
+      }
+      if (under) {
+        stood = under, stoodDrag = true;
+        if (const maptool::Stage::Unit* u = commands->OnStage()->FindUnit(stood)) heldX = u->is.at.x - hit.x, heldZ = u->is.at.z - hit.z;  // (it does not jump to the mouse)
+        return;
+      }
+      stood = 0;
+      if (io.KeyShift) return;
+      return Run("stand_add", "{\"unit\":" + maptool::Quoted(unit) + at + ",\"heading\":" + Number(standTurn) + (standWreck ? ",\"wreck\":true" : ",\"army\":" + ArmyValue()) + MirrorValue() + "}");
+    }
+    if (!stoodDrag) return;
+    if (!ImGui::IsMouseDown(0)) {
+      stoodDrag = false, dragEnds = true;
+    } else if (over && ImGui::IsMouseDragging(0, S(5)) && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
+      const std::string number = "\"number\":" + std::to_string(stood);
+      const maptool::Stage::Unit* u = commands->OnStage()->FindUnit(stood);
+      if (u && io.KeyShift) Send("stand_set", number + ",\"heading\":" + Number(std::fmod(std::atan2(hit.x - u->is.at.x, hit.z - u->is.at.z) * 57.29578f + 360, 360.0f)), {true, false});
+      else if (u) Send("stand_set", number + ",\"x\":" + Number(std::max(0.0f, hit.x + heldX)) + ",\"z\":" + Number(std::max(0.0f, hit.z + heldZ)), {true, false});
+    }
   }
 
   void Side() {
@@ -2236,7 +2574,6 @@ struct Panels::Impl {
       case kToolMaterials: MaterialsPanel(); break;
       case kToolWater: WaterPanel(); break;
       case kToolPlace: PlacePanel(); break;
-      case kToolUnits: UnitsPanel(); break;
       default: break;
     }
     EndPanel();
@@ -2283,7 +2620,7 @@ struct Panels::Impl {
     const ImVec2 at = ImGui::GetWindowPos(), is = ImGui::GetWindowSize(), b(at.x + is.x, at.y + is.y);
     ImDrawList* list = ImGui::GetWindowDrawList();
     if (overviewTexture) list->AddImageRounded(ImTextureID{overviewTexture.id}, at, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRound));
-    if (checkTexture && Checking() && checkShown == checkWho) list->AddImageRounded(ImTextureID{checkTexture.id}, at, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRound));
+    if (checkTexture && Checking() && check && checkShown == checkWho) list->AddImageRounded(ImTextureID{checkTexture.id}, at, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRound));
     // what the window sees of the ground
     const render::Camera& c = commands->camera;
     ImVec2 corner[4];
@@ -2324,6 +2661,8 @@ struct Panels::Impl {
         else if (last.command.rfind("layer", 0) == 0) theirs = "Claude changed the ground";
         else if (last.command.rfind("prop_", 0) == 0) theirs = "Claude placed trees or rocks";
         else if (last.command == "planet_set") theirs = "Claude changed the light";
+        else if (last.command.rfind("stand_", 0) == 0) theirs = "Claude placed units or buildings";
+        else if (last.command.rfind("point_", 0) == 0) theirs = "Claude changed the markers";
         theirsUndo = commands->UndoSteps();
       }
     }
@@ -2344,6 +2683,8 @@ struct Panels::Impl {
     std::string text;
     bool bad = false;
     if (at == "map_open") text = "Opening the map\xE2\x80\xA6";
+    else if (at == "map_new") text = "Making the map\xE2\x80\xA6";
+    else if (at == "overlay_save") text = "Saving\xE2\x80\xA6";
     else if (at == "death_play" || at == "weapon_play" || at == "effect_play" || at == "unit_show") text = busy > 4 ? "Getting it ready. The first time takes about a minute\xE2\x80\xA6" : "Getting it ready\xE2\x80\xA6";
     else if (at == "play_set" || at == "play_part" || at == "play_load") text = "Going to that moment\xE2\x80\xA6";
     else if (at == "other") text = "Claude is working\xE2\x80\xA6";
@@ -2374,6 +2715,7 @@ struct Panels::Impl {
     const Ask what = ask;
     auto on = [this, what] {
       if (what == kAskOpen) return Open(askMap, true);
+      if (what == kAskNew) return MakeNew();
       closing = true;
       PostMessageW(window, WM_CLOSE, 0, 0);
     };
@@ -2520,22 +2862,30 @@ struct Panels::Impl {
 
   void Brush(float seconds) {
     const ImGuiIO& io = ImGui::GetIO();
-    const bool open = side && !settings && !tries, units = tool == kToolUnits && open, one = tool == kToolPlace && !Scattering() && open;
+    const bool open = side && !settings && !tries, stands = tool == kToolPlace && placeWhat != kNature && open, one = tool == kToolPlace && placeWhat == kNature && !Scattering() && open;
     const bool brush = (tool == kToolSculpt || (Painting() && paint >= 0) || Scattering()) && open, land = tool == kToolSculpt;
-    if (map.empty() || page != kPageMap || ask != kAskNothing || (!brush && !units && !one)) {
-      stroke = heldDrag = false;
+    if (map.empty() || page != kPageMap || ask != kAskNothing || (!brush && !stands && !one)) {
+      stroke = heldDrag = stoodDrag = pointDrag = false;
       return;
     }
     Vec3 hit;
-    const bool over = !io.WantCaptureMouse && ImGui::IsMousePosValid() && (stroke || heldDrag || !commands->Busy()) && 
+    const bool over = !io.WantCaptureMouse && ImGui::IsMousePosValid() && (stroke || heldDrag || stoodDrag || pointDrag || !commands->Busy()) &&
                       (tool == kToolPlace ? commands->LandAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, &hit) : picture->GroundAt(io.MousePos.x, io.MousePos.y, &hit));
-    if (units) {
-      if (over && ImGui::IsMouseClicked(0)) Run("unit_place", "{\"unit\":" + maptool::Quoted(unitId) + ",\"x\":" + Number(hit.x) + ",\"z\":" + Number(hit.z) + "}");
+    if (stands && !commands->Own()) {
+      if (placeWhat == kMarkers) PointMouse(DrawPoints(), over, hit);
+      else StandMouse(over, hit);
       return;
     }
     if (over && ImGui::IsMouseClicked(0) && commands->ShownAs() != "ours") {  // (Compare is on: the changes first)
       Run("overlay_show", "{\"show\":\"ours\"}");
       Say("Your changes are shown again.");
+      return;
+    }
+    if (stands) {
+      if (placeWhat == kMarkers) return PointMouse(DrawPoints(), over, hit);
+      StandMouse(over, hit);
+      Vec3 c[8];
+      if (stood && commands->StandBox(stood, c)) Ring({(c[0].x + c[5].x) / 2, c[0].y, (c[0].z + c[5].z) / 2}, std::hypot(c[5].x - c[0].x, c[5].z - c[0].z) * 0.5f + 0.6f, false);
       return;
     }
     if (one) {
@@ -2607,7 +2957,11 @@ struct Panels::Impl {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) Radius() = std::max(2.0f, Radius() / 1.15f);
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) Radius() = std::min(300.0f, Radius() * 1.15f);
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !commands->Busy() && !dragging) {
+      if (stood && (Placing(kBuildings) || Placing(kUnits))) Run("stand_remove", "{\"number\":" + std::to_string(stood) + "}"), stood = 0;
+      if (point && Placing(kMarkers)) Run("point_remove", "{\"number\":" + std::to_string(point) + "}"), point = 0;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeWhat == kNature && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && light && page == kPageUnit && unitTool == kUnitLights && !commands->Busy() && !dragging) ChangeLights("lights_remove", ",\"light\":" + std::to_string(light)), light = 0;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = pickColour = false, mapMenu = settings = tries = false, LetGo();
   }
@@ -2652,8 +3006,8 @@ struct Panels::Impl {
     }
     if (checkNew) {
       render::gfx::TextureDesc td;
-      td.width = checked.width;
-      td.height = checked.height;
+      td.width = checkWidth;
+      td.height = checkHeight;
       td.format = render::gfx::Format::BGRA8;
       td.data = checkPixels.data();
       td.dataSize = checkPixels.size() * 4;
