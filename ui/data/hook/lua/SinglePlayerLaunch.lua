@@ -38,6 +38,14 @@ function StartCommandLineSession(mapName, isPerfTest)
                 end
                 table.insert(mods, m28)
                 session.scenarioMods = mods
+                local lobby = {}  -- (and its own choices, each as a lobby leaves it: without them it plays another way, and some scripts stop)
+                local file = m28.location .. '/lua/AI/LobbyOptions/lobbyoptions.lua'
+                if DiskGetFileInfo(file) then doscript(file, lobby) end
+                for _, option in ipairs(lobby.AIOpts or {}) do
+                    local value = option.values[option.default]
+                    if type(value) == 'table' then value = value.key end
+                    if options[option.key] == nil then options[option.key] = value end
+                end
             end
             return launch(session)
         end
