@@ -88,6 +88,11 @@ Texture2D waterRamp : register(t5);
 Texture2D albedoMaps[10] : register(t6);
 Texture2D normalMaps[9] : register(t16);
 Texture2DArray materialMaps : register(t25);  // per layer: r creases' shading, g roughness, b height
+// [softblend] (the visuals track, 2026-12-07, for the original maps' ground, whose masks are broad fades) A layer's share of
+// the ground where its map's remap.json entry says "blend": "soft" (albedoTile's y is 2): its mask, more on the layer's high
+// places and less in its hollows, most halfway through the fade. From afar, where its height goes to its mean, the mask itself
+// (the other way, made for masks painted for it, squeezes the whole fade between 0.37 and 0.63 there: a hard edge).
+float SoftShare(float height, float mean, float mask) { return saturate(mask + (height - mean) * 12 * mask * (1 - mask)); }
 #ifdef GROUND_MORE
 // [ground mud] [rain ground] (the pipelines "terrain, mud" and, with GROUND_WET, "terrain, mud and wet": the modern look only,
 // whose ground does not read the water's map and ramp (the modern water colours what lies under it): their registers hold
@@ -842,7 +847,8 @@ struct Relief {
   float deepA, deepB;    // depths, as faded
   float sliceA, sliceB;  // their layers of materialMaps
   float maskB;           // b's mask
-  float richB;           // 1: b's share goes by its height
+  float richB;           // 1: b's share goes by its height (2: [softblend] softly)
+  float meanB;           // [softblend] b's height's mean
   float pair;            // how much the two show together (0: the strongest alone)
   float bestB;           // 1: b is the strongest
   float2 gx, gy;         // the place's steps (world units a pixel)
@@ -870,7 +876,7 @@ float ReliefAt(Relief r, float2 p) {
     hb = materialMaps.SampleGrad(samplerLinear, float3(p * r.tileB, r.sliceB), r.gx * r.tileB, r.gy * r.tileB).b;
     zb = (hb - 0.5) * r.deepB;
   }
-  float share = r.richB > 0.5 ? saturate((hb + r.maskB * 1.35 - 1) / 0.35) : r.maskB;
+  float share = r.richB > 1.5 ? SoftShare(hb, r.meanB, r.maskB) : r.richB > 0.5 ? saturate((hb + r.maskB * 1.35 - 1) / 0.35) : r.maskB;
 #ifdef GROUND_SNOW
   float z = lerp(r.bestB > 0.5 ? zb : za, lerp(za, zb, share), r.pair);
   [branch] if (r.snowShare > 0) z = lerp(z, SnowReliefAt(r, p), r.snowShare);  // [snow ground]
@@ -946,6 +952,8 @@ float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2
   r.sliceA = lo, r.sliceB = up;
   r.maskB = a == up ? bestMask : secondMask;
   r.richB = albedoTile[up].y;
+  r.meanB = 0.5;
+  [branch] if (r.richB > 1.5) r.meanB = materialMaps.SampleLevel(samplerLinear, float3(0.5, 0.5, up), 16).b;  // [softblend]
   r.pair = pair, r.bestB = bestUp ? 1 : 0;
   r.gx = stepX * 2, r.gy = stepY * 2;  // (the relief a level less sharp than the pictures: steadier, and no thin walls)
 #ifdef GROUND_SNOW
@@ -1102,8 +1110,14 @@ float4 Ground(VOut i) {
   #define RICH(n, mask, raw) \
     [branch] if (look > 0.5 && albedoTile[n].y > 0.5 && raw > 0.002) { \
       float3 m = materialMaps.SampleGrad(samplerAniso, float3(LXZ * albedoTile[n].x, n), stepX * albedoTile[n].x, stepY * albedoTile[n].x).rgb; \
-      mask = saturate((m.b + mask * 1.35 - 1) / 0.35); \
-      raw = saturate((m.b + raw * 1.35 - 1) / 0.35); \
+      [branch] if (albedoTile[n].y > 1.5) { /* [softblend] */ \
+        float mean = materialMaps.SampleLevel(samplerLinear, float3(0.5, 0.5, n), 16).b; \
+        mask = SoftShare(m.b, mean, mask); \
+        raw = SoftShare(m.b, mean, raw); \
+      } else { \
+        mask = saturate((m.b + mask * 1.35 - 1) / 0.35); \
+        raw = saturate((m.b + raw * 1.35 - 1) / 0.35); \
+      } \
       if (groundLook.z > 0.5) raw = mask;  /* [layernormals] (below) */ \
       MORE_RICH(n, m, mask) \
       matter = lerp(matter, float3(m.r, m.g, 1), mask); \
@@ -1884,6 +1898,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   const JsonValue& layers = remap["maps"][lower(mapPath)];
   if (layers.kind != JsonValue::Object) return;
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
+  softBlend_ = layers["blend"].StringOr(std::string()) == "soft";  // [softblend]
   seasonLook_.Read(layers, season);  // [seasons] (nothing for summer, or where the entry has no block for the season)
   // the plants' card atlas and table, where the map's entry names one ([seasons] the season's, where it names its own)
   const std::string coverPath = seasonLook_.cover.empty() ? layers["cover"].StringOr(std::string()) : seasonLook_.cover;
@@ -2317,6 +2332,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     mudMetres_ = 0;
     std::fill(layerUnitsPerMetre_, layerUnitsPerMetre_ + 10, 0.0f);
     mapDecalsGiven_.clear();
+    softBlend_ = false;
     // [ground mud] [rain ground] (Remaster finds them again; their textures read again when first wanted)
     mudMaskFile_.clear();
     mudMask_ = {};
@@ -2753,7 +2769,7 @@ bool Terrain::BindLayers(LayerTiles* tiles) const {
   if (!map_ || levels_.empty()) return false;
   *tiles = LayerTiles{};
   for (int i = 0; i < 10; ++i) tiles->albedoTile[i][0] = albedoScale_[i] > 0 ? 1.0f / albedoScale_[i] : 0;
-  for (int i = 0; i < 9; ++i) tiles->albedoTile[i][1] = richGround && materials_ && material_[i] ? 1.0f : 0.0f;
+  for (int i = 0; i < 9; ++i) tiles->albedoTile[i][1] = richGround && materials_ && material_[i] ? (softBlend_ ? 2.0f : 1.0f) : 0.0f;
   for (int i = 0; i < 9; ++i) tiles->normalTile[i][0] = normalScale_[i] > 0 ? 1.0f / normalScale_[i] : 0;
   for (int i = 0; i < 9; ++i) tiles->normalTile[i][1] = normalUp_[i] ? 1.0f : 0.0f;
   tiles->xp = shaderKind_ == 1 ? 1.0f : 0.0f;
@@ -3307,7 +3323,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   c.specularColor[2] = m.lighting.specular.z;
   c.specularColor[3] = m.lighting.specular.w;
   for (int i = 0; i < 10; ++i) c.albedoTile[i][0] = albedoScale_[i] > 0 ? 1.0f / albedoScale_[i] : 0;
-  for (int i = 0; i < 9; ++i) c.albedoTile[i][1] = richGround && material_[i] ? 1.0f : 0.0f;
+  for (int i = 0; i < 9; ++i) c.albedoTile[i][1] = richGround && material_[i] ? (softBlend_ ? 2.0f : 1.0f) : 0.0f;
   for (int i = 0; i < 9; ++i) c.normalTile[i][0] = normalScale_[i] > 0 ? 1.0f / normalScale_[i] : 0;
   for (int i = 0; i < 9; ++i) c.normalTile[i][1] = normalUp_[i] ? 1.0f : 0.0f;
   c.tracks = tracksField;  // (deep tracks)
