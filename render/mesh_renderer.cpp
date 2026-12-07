@@ -22,6 +22,7 @@
 #include "ray_scene.h"
 #include "under_snow.h"  // [undersnow]
 #include "unit_grime.h"  // [grime]
+#include "unit_look.h"  // [unitlook]
 #include "unit_wear.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -79,7 +80,7 @@ constexpr size_t kMaxInstances = 640;  // per draw call (the size of the shader'
 //
 // Bones: every vertex follows one bone. A model at rest is drawn as its file holds it; for a posed
 // one the vertex is first moved by its bone's matrix (three rows in the bone buffer).
-const char kShader[] = R"hlsl(
+const char kShader[] = RENDER_PROP_LOOK_HLSL R"hlsl(
 struct Instance {
   float4 row0, row1, row2;
   float4 color;
@@ -139,8 +140,11 @@ cbuffer MeshKind : register(b3) {
                   // long it is, z the bone whose vertices are the belt (-1: none), w its axis (0: u, 1: v)
   float4 kind13;  // [machinery] x: the model's bones, when after their rows come how strongly each glows (one float each,
                   // four a row); 0: none. [glitches] y: 1 = a building's see-through ghost (SeeThroughGhost); z: 1 = the
-                  // remastered quantum gate's field (remasteredGate); [bakeddebris] w: 1 = a baked death's chunks
+                  // remastered quantum gate's field (remasteredGate), [proplooks] 2 and more = a prop's colours changed (kind4.yzw; prop_looks.h); [bakeddebris] w: 1 = a baked death's chunks
                   // (ModelLod::heatMask: the heat mask in the second texture coordinates' u, the normal map on the first)
+#ifdef UNIT_LOOK
+  float4 unitLook[13];  // [unitlook] (unit_look.h, UnitLookDraw; never with PLANTS)
+#endif
 #ifdef PLANTS
   float4 kind7, kind8;  // [plants] (plants.h) PlantLife::Constants
 #endif
@@ -850,6 +854,7 @@ float4 Shade(VOut i, bool front) {
     }
   } else {
     albedo = albedoMap.Sample(samplerAniso, i.uv.xy);
+    [branch] if (kind13.z > 1.5) albedo.rgb = PropColour(albedo.rgb, float4(kind4.yzw, kind13.z));  // [proplooks]
     nxy = normalsMap.Sample(samplerAniso, i.uv.zw).ga * 2 - 1;
     spec = specularMap.Sample(samplerAniso, i.uv.xy);
     secondary = secondaryMap.Sample(samplerAniso, i.uv.xy);  // [grime] (all of it: a unit's masks, unit_grime.h)
@@ -1176,6 +1181,9 @@ float4 Shade(VOut i, bool front) {
     // marks (a quarter in the wear's y says they are there; [grime] a half is the grime's)
     [branch] if (frac(i.wear.y * 2) > 0.1 && i.wear.x >= 0 && !building && kind4.x < 0.5 && kind2.w < 0.5 && kind.y < 0.5)
       DirtSurface(boneRows, (uint)(i.wear.x + 0.5) + (uint)i.wear.y * 3, i.rest, normalize(i.restNormal), i.world, teamMask, base, metallic, roughness, N);
+#ifdef UNIT_LOOK
+    if (!building) UnitLookSurface(i.uv.zw, i.rest, normalize(i.restNormal), i.world, vertexNormal, occlusion, teamMask, base, metallic, roughness, emission, N);
+#endif
     // snow on units (World::unitSnow): its own share of what lies, none on what glows (engines, hot parts)
     [branch] if (i.wear.w >= 0) {
       surfaceSnowShare = i.wear.w * saturate(1 - dot(emission, float3(0.3, 0.6, 0.1)) * 6);
@@ -1656,6 +1664,8 @@ bool MeshRenderer::Init(std::string* error) {
   // (buildfx: the same with the remastered build look, for while it is on: PrepareBuild makes them)
   buildSource_ = std::string("#define REMASTERED_BUILD 1\n#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                  kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kBuildShaderBlock + kOriginalShieldBlock + kShader;
+  lookSource_ = "#define UNIT_LOOK 1\n" + source;  // [unitlook] (PrepareLooks; its part after MeshKind and the normal map, which it reads)
+  lookSource_.insert(lookSource_.find("Texture2D specularMap : register(t2);"), kUnitLookBlock);
   {  // [gpuscenery] the same, reading each instance from the card's lists (card_scenery.h): made when cardScenery is first on
     const std::string card = "#define CARD_SCENERY 1\n";
     baseSource_ = source;
@@ -2654,11 +2664,13 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool reacts = plants && (lod->sway > 0 || (lod->wreck && lod->leaves));  // [plants] (and the game's burnt trees)
     const bool charred = reacts && shadowPass && lod->wreck;  // [plants] (a burnt tree's shadow: its own variant)
     const bool sinks = snowing && Sinks(lod, items_[at].entry->model);  // [undersnow] (a low plant under lying snow)
-    const int variant = (sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
+    const bool looks = lod->unitLook && lookMade_ > 0 && !shadowPass && !depthOnly && !card && !bends && !reacts && !sinks;  // [unitlook]
+    const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
     if (wanted + variant != drawing) {
       gfx::Pipeline p = wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
                         wanted == 6 ? prepass_ : wanted == 5 ? adding_ : wanted == 4 ? dome_ : wanted == 3 ? glass_ : wanted == 2 ? blended_ :
                         wanted == 1 ? leaves_ : shadowPass ? shadow_ : pipeline_;
+      const gfx::Pipeline plain = p;
       if (sinks) {  // [undersnow]
         for (const Bending& b : bending_)
           if (b.original.id == p.id && b.snow) p = b.snow;
@@ -2672,6 +2684,10 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       if (!bends && !reacts && remasteredBuild && buildMade_ > 0)  // (buildfx: the remastered build look's variant)
         for (const BuildVariant& b : buildVariants_)
           if (b.original.id == p.id && b.variant) p = b.variant;
+      if (looks) {  // [unitlook] (by the plain one's place in the list, whatever stands in for it)
+        for (const BuildVariant& b : lookVariants_)
+          if (b.original.id == plain.id) p = b.variant;
+      }
       if (card) p = CardOf(p);  // [gpuscenery] (the same, reading its instances from the card's list)
       if (card && !p) {  // ([gpuscenery] none made: CardPipelines says the card is not ready then, so never; drawn by nothing rather than the wrong one)
         drawing = -1;
@@ -2721,6 +2737,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     }
     kind[29] = glass && !lod->glass ? 1.0f : 0.0f;  // [glitches] (kind13.y: a see-through ghost, SeeThroughGhost)
     kind[30] = lod->unlit == 2 && remasteredGate ? 1.0f : 0.0f;  // [glitches] (kind13.z: the remastered quantum gate's field)
+    if (lod->propLook[3] > 0) std::copy(lod->propLook, lod->propLook + 3, kind + 13), kind[30] = lod->propLook[3];  // [proplooks]
     kind[31] = lod->heatMask ? 1.0f : 0.0f;  // [bakeddebris] (kind13.w: a baked death's chunks)
     if (const MachinerySpec* m = items_[at].entry->model->machinery.get(); m && m->beltBone >= 0) {
       kind[24] = m->beltFrom;
@@ -2734,7 +2751,14 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       if (shadowPass) kind[38] = 0;  // (shadows: bent as the plants are, but not burnt: it would cost the sun's maps too much)
     }
     if (sinks) std::copy(s.snowK, s.snowK + 12, kind + 40);  // [undersnow] (kind9..11; kind7, kind8 nought when nothing reacts)
-    to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : reacts ? 40 : 32)));
+    if (looks) {  // [unitlook]
+      float more[32 + UnitLookDraw::kRows * 4];
+      std::copy(kind, kind + 32, more);
+      std::copy(std::begin(lod->unitLook->rows), std::end(lod->unitLook->rows), more + 32);
+      to.SetConstants(3, more, sizeof more);
+    } else {
+      to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : reacts ? 40 : 32)));
+    }
     to.SetTexture(0, lod->albedo);
     if (!shadowPass) {
       to.SetTexture(1, lod->normals);
@@ -2884,6 +2908,26 @@ bool MeshRenderer::PrepareBuild() {
     }
   }
   buildMade_ = 1;
+  return true;
+}
+
+// [unitlook] The variants with what is tried on a unit, of the pipelines that draw a unit's surface, made the first time one wears it.
+bool MeshRenderer::PrepareLooks() {
+  if (lookMade_) return lookMade_ > 0;
+  lookMade_ = -1;
+  for (const BuildVariant& b : buildVariants_) {
+    if (b.desc.depthOnly || !b.desc.colorWrite) continue;
+    gfx::PipelineDesc d = b.desc;
+    d.vertexSource = d.pixelSource = lookSource_;
+    std::string error;
+    const gfx::Pipeline made = device_->CreatePipeline(d, &error);
+    if (!made) {
+      fprintf(stderr, "render: what is tried on a unit cannot be drawn (%s)\n", error.c_str());
+      return false;
+    }
+    lookVariants_.push_back({b.original, d, made});
+  }
+  lookMade_ = 1;
   return true;
 }
 

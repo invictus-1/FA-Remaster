@@ -106,6 +106,7 @@ class GroundCover {
   // ground's shelter (`snowShelter`, Terrain::SnowShelterPicture; set by the host before Draw, none: not read) deeper in
   // hollows and the wind's lee, thinner under the trees' crowns and on steep and windward ground, by `snowWind` (the way the
   // wind blows, x and z) and `snowTune` (Terrain::snowTune: its y the crowns', its w the drifts' weight).
+  float coverLook[4] = {0, 0, 0, 0};  // [proplooks] the cover's changed colours (PropLook::Shader; 0: as they are)
   float snowDepth = 0.16f;
   gfx::Texture snowShelter;
   // [plantlod] The ground lays the map's snow materials (Terrain::SnowMaterialsLaid; set by the host before Draw): the snow's
@@ -259,7 +260,7 @@ class GroundCover {
   } drawn_;
   std::vector<float> drawnConstants_[2];  // (the blades' and the plants' constants as Draw handed them)
   float away_ = 1e9f;                     // (Prepare's: the camera's distance, or a cinematic eye's height)
-  float snowConstants_[8] = {};           // (kCoverShared's CoverSnow, as Draw handed it)
+  float snowConstants_[12] = {};          // (kCoverShared's CoverSnow, as Draw handed it)
   gfx::Device* device_;
   gfx::Pipeline pipeline_, trample_;
   gfx::Texture trampled_;  // (how flat the grass is pressed over its square: 1 flat)

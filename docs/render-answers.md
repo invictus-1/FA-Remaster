@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: dirt, snow and rust tried on units (point B), colours for plants and rocks (2026-12-07 13:14; [unitlook] [proplooks])
+
+- **unit_layer_set {unit, layer, strength, size, where, color, clear, again}** lays rust, scorch, dirt, dust, wet or snow over any unit or structure, ours or the game's own, from its shape alone.
+  `where`: up, recesses, edges, ground, all. `color` null: the layer's own again. `clear`: that layer off, without a layer all of them. **unit_look_get {unit}** answers the same.
+  Nothing is written, the map is not marked unsaved, undo takes it back; the original shown beside ours stays clean. In C++ `UnitLookOf(unit)` (render/unit_look.h).
+  Only Takumi makes the shader for it: the game's shaders have nothing of it.
+- **prop_color {props, color, strength, brightness, part, own}**: all trees, bushes, rocks, the ground's own grass and flowers (`grass`), or single kinds. Of a plant only what is green changes
+  (`part` all: everything), so trunks stay. Saved in the overlay's materials.json as `props` (engine: one more key there, picture only). In C++ `PropColours()`. The ground's own green is
+  `layer_set`'s tint.
+- **--preview <id>=<folder>**: Takumi shows a candidate model on HOLD. **lights_show**: a beam that ends in the air is drawn paler. **The view** goes as near as 1 world unit (was 3).
+
 ## To ui: the Unit page's first two commands (point A) (2026-12-07 12:53; [unitpage])
 
 - **unit_list {search}:** `units`: id, name, what, faction, kind (structure, land, air, naval, commander, experimental, other), tech (0: none given), ours, mod. `search` takes

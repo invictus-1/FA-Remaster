@@ -227,6 +227,8 @@ struct Model;  // [session]
 
 class RayScene {
  public:
+  // [proplooks] Levels whose colours were changed: theirs worked out again with the next Build.
+  void Recolour(const std::vector<const ModelLod*>& levels) { recolour_.insert(recolour_.end(), levels.begin(), levels.end()); }
   explicit RayScene(gfx::Device* device) : device_(device) {}
   ~RayScene();
   // Makes its passes. False where the device has no ray tracing (nothing else then does anything).
@@ -289,6 +291,8 @@ class RayScene {
     uint32_t first, count;
   };
   std::vector<NewTable> newTables_;
+  std::vector<const ModelLod*> recolour_;  // [proplooks]
+  void Average(const ModelLod& lod, uint32_t colour);
   gfx::Structure scene_, ground_, water_;
   gfx::Buffer groundVertices_, groundIndices_, waterVertices_;
   float mapWidth_ = 1, mapHeight_ = 1;
