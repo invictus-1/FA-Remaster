@@ -25,6 +25,7 @@ cbuffer RibbonSet : register(b1) {
                    // y: brightness of what glows in the modern look, z: 1 = a trail (it ends where its age does), 2 = a trail drawn as a tracer,
                    //    3 = [contrailvapour] a contrail drawn as vapour
                    // w: 1 = adds its colour as it is, whatever its alpha (the original's beams)
+  float4 tried;    // [effectspage] (the map tool's; 0 in a game) rgb: another colour, w: 1 + how strong
 };
 Texture2D bandTexture : register(t0);
 Texture2D rampTexture : register(t1);
@@ -81,6 +82,11 @@ float4 PS(VOut i) : SV_Target {
                        float3(0.7, 0.12, 0.03) * 0.7, smoothstep(0.35, 1.0, age));
     heat += float3(1.0, 0.95, 0.85) * (6.0 * exp(-age * 45.0));  // (the bead at the shell: white hot)
     c.rgb = dot(c.rgb, float3(0.3, 0.6, 0.1)) * heat;
+  }
+  [branch] if (tried.w > 0) {
+    if (any(tried.rgb > 0)) c.rgb = max(c.r, max(c.g, c.b)) * tried.rgb;
+    if (options.x > 1.5) c.rgb *= tried.w - 1;
+    if (options.x < 0.5 || options.x > 2.5) c.a = saturate(c.a * (tried.w - 1));
   }
   [branch] if (look > 0.5 && air.x > 0.5) {  // light in the air (air.h)
     float4 a = AirAt(i.world);
@@ -168,6 +174,18 @@ bool Ribbons::Init(std::string* error) {
 // the texture per world unit; UShift and VShift slide a beam's texture, per tick.
 bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* color, const std::string& faction) {
   const Kind* kind = Blueprint(blueprint, faction);
+  if (remastered && !tries_.empty()) {  // [effectspage]
+    if (const auto t = tries_.find(moho::Vfs::Normalize(blueprint)); t != tries_.end() && (!t->second.on || t->second.colored || t->second.strength != 1)) {
+      const EffectTry tried = t->second;
+      const auto kept = std::move(tries_);
+      tries_.clear();
+      const bool glows = tried.on && tried.strength > 0 && Glows(blueprint, rampPath, color, faction);
+      tries_ = kept;
+      if (glows && tried.colored) rampPath->clear(), *color = tried.color;
+      if (glows && rampPath->empty()) *color = *color * tried.strength;
+      return glows;
+    }
+  }
   // (what adds its light glows; so does a premultiplied beam, which covers what is behind it and adds its own
   // light over it: a mod's beam made so that red over grass stays red keeps its light on the ground)
   if (!kind->ok || (kind->blend != 2 && !(kind->blend == 3 && !kind->trail))) return false;
@@ -189,6 +207,41 @@ const Ribbons::Kind* Ribbons::Blueprint(const std::string& path, const std::stri
   const Kind* found = ReadKind(path, faction);
   quick.emplace(faction, found);
   return found;
+}
+
+// [effectspage] (ribbons.h)
+const Ribbons::Kind* Ribbons::Asked(const Kind* kind, const std::string& as) {
+  const std::string path = moho::Vfs::Normalize(as);
+  if (played) {
+    auto it = std::find_if(played->begin(), played->end(), [&](const EffectPlayed& p) { return p.path == path; });
+    if (it == played->end()) {
+      EffectPlayed p;
+      p.path = path, p.blend = kind->blend, p.first = now_, p.band = kind->trail ? 2 : 1;
+      p.ours = EffectFile(*vfs_, path, true) != path;
+      it = played->insert(played->end(), p);
+    }
+    if (kind->trail || !it->count) ++it->count;  // (a beam is asked for each frame)
+  }
+  const auto t = tries_.find(path);
+  if (t == tries_.end()) return kind;
+  if (!t->second.on) return nullptr;
+  std::unique_ptr<Kind>& made = tried_[kind];
+  if (made) return made.get();
+  made = std::make_unique<Kind>(*kind);
+  made->halfWidth *= t->second.size;
+  made->life *= t->second.time;
+  const float most = std::max({t->second.color.x, t->second.color.y, t->second.color.z, 1e-4f});
+  if (t->second.colored) made->tried[0] = std::max(t->second.color.x / most, 1e-4f), made->tried[1] = t->second.color.y / most, made->tried[2] = t->second.color.z / most;
+  made->tried[3] = 1 + t->second.strength;
+  return made.get();
+}
+
+void Ribbons::SetTries(const std::unordered_map<std::string, EffectTry>& tries) {
+  trails_.clear();
+  beams_.clear();
+  batches_.clear();  // (they name kinds)
+  tried_.clear();
+  tries_ = tries;
 }
 
 const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::string& faction) {
@@ -262,6 +315,7 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
 bool Ribbons::Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std::string& faction) {
   const Kind* kind = Blueprint(blueprint, faction);
   if (!kind->ok || kind->trail) return false;
+  if (remastered && (played || !tries_.empty()) && !(kind = Asked(kind, blueprint))) return true;
   beams_.push_back({kind, start, end, {1, 1, 1}, kind->halfWidth});
   return true;
 }
@@ -269,6 +323,7 @@ bool Ribbons::Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std
 bool Ribbons::BeamAlong(const std::string& blueprint, Vec3 start, Vec3 direction, const std::string& faction) {
   const Kind* kind = Blueprint(blueprint, faction);
   if (!kind->ok || kind->trail) return false;
+  if (remastered && (played || !tries_.empty()) && !(kind = Asked(kind, blueprint))) return true;
   beams_.push_back({kind, start, start + direction * kind->length, {1, 1, 1}, kind->halfWidth});
   return true;
 }
@@ -282,7 +337,10 @@ void Ribbons::TextureBeam(const std::string& texture, Vec3 start, Vec3 end, floa
     kind->texture = textures_->Get(texture, textures_->White());
     kind->ramp = textures_->White();
   }
-  beams_.push_back({kind.get(), start, end, {1, 1, 1}, halfWidth});
+  const Kind* as = kind.get();
+  if (remastered && (played || !tries_.empty()) && !(as = Asked(as, texture))) return;
+  if (const auto t = tries_.find(moho::Vfs::Normalize(texture)); as != kind.get() && t != tries_.end()) halfWidth *= t->second.size;  // [effectspage]
+  beams_.push_back({as, start, end, {1, 1, 1}, halfWidth});
 }
 
 void Ribbons::PlainBeam(Vec3 start, Vec3 end, Vec3 color, float width) { beams_.push_back({&plain_, start, end, color, width * 0.5f}); }
@@ -290,6 +348,7 @@ void Ribbons::PlainBeam(Vec3 start, Vec3 end, Vec3 color, float width) { beams_.
 uint32_t Ribbons::StartTrail(const std::string& blueprint, Vec3 position, const std::string& faction) {
   const Kind* kind = Blueprint(blueprint, faction);
   if (!kind->ok || !kind->trail) return 0;
+  if (remastered && (played || !tries_.empty()) && !(kind = Asked(kind, blueprint))) return 0;
   Trail t;
   t.id = nextId_++;
   t.kind = kind;
@@ -457,8 +516,8 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
     device_->SetPipeline(mirrorPipelines_[blend == 0 ? 0 : blend == 2 ? 1 : 2]);
     device_->SetConstants(0, &mirrored.constants, sizeof mirrored.constants);
     mirror.Bind();
-    const float options[4] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
-                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f};
+    const float options[8] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f, b.kind->tried[0], b.kind->tried[1], b.kind->tried[2], b.kind->tried[3]};
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
     device_->SetTexture(1, b.kind->ramp);
@@ -483,8 +542,8 @@ void Ribbons::Draw(const View& view) {
     const int blend = vapour ? 0 : b.kind->blend;
     device_->SetPipeline(b.kind->trail ? trailPipelines_[blend] : pipelines_[blend]);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
-    const float options[4] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
-                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f};
+    const float options[8] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+                              !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f, b.kind->tried[0], b.kind->tried[1], b.kind->tried[2], b.kind->tried[3]};
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
     device_->SetTexture(1, b.kind->ramp);

@@ -1271,6 +1271,7 @@ struct FxEntities::Impl {
   // Where a unit of that way of moving stands at a place, and in which layer.
   // ([navstand] `onWater`: a structure built on water only, BuildOnLayerCaps: it stands on the water's surface, as the game
   // stands it, not on the sea's bottom under it)
+  float leastAim = 0;  // (LeastAimSpeed)
   float StandHeight(const std::string& motion, float elevation, float x, float z, std::string* layer, bool onWater = false) const {
     const float ground = Ground(x, z);
     const bool wet = water && ground < waterLevel;
@@ -2585,10 +2586,10 @@ int ManipSet(lua_State* L) {
       const float yawMin = a * deg, yawMax = b * deg, pitchMin = Num(L, 7) * deg, pitchMax = Num(L, 8) * deg;
       c->hCenter = WrapPi((yawMin + yawMax) / 2);
       c->hHalf = std::fabs(yawMax - yawMin) / 2;
-      c->hSlew = d * deg * 0.1f;
+      c->hSlew = (d > 0 ? std::max(d, m.leastAim) : d) * deg * 0.1f;
       c->pCenter = WrapPi((pitchMin + pitchMax) / 2);
       c->pHalf = std::fabs(pitchMax - pitchMin) / 2;
-      c->pSlew = Num(L, 9) * deg * 0.1f;
+      c->pSlew = (Num(L, 9) > 0 ? std::max(Num(L, 9), m.leastAim) : Num(L, 9)) * deg * 0.1f;
     } else if (name == "SetResetPoseTime") c->resetTicks = static_cast<int>(a * 10);
     else if (name == "SetEnabled") {
       c->enabled = lua_toboolean(L, 4) != 0;
@@ -3153,6 +3154,8 @@ void FxEntities::Kill(uint32_t unit, float overkill) {
     lua_pop(L, 1);
   }
 }
+
+void FxEntities::LeastAimSpeed(float degrees) { impl_->leastAim = degrees; }
 
 void FxEntities::SetTarget(uint32_t unit, float health) {
   Impl& m = *impl_;
