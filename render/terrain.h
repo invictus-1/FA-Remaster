@@ -362,6 +362,7 @@ class Terrain {
 
  private:
   std::string mapDecalsGiven_;
+  bool softBlend_ = false;  // [softblend] the map's entry says "blend": "soft": its layers fade into each other by their masks' own width
   gfx::Texture albedo_[10], normal_[9];
   float albedoScale_[10] = {}, normalScale_[9] = {};  // (the layers' scales, the remastered ground's applied)
   bool normalUp_[9] = {};    // (a remastered material's normal: +y up in its texture, the stock layers' turned)

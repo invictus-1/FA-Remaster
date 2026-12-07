@@ -621,6 +621,7 @@
 //           --stream-water-tune depth[,murk[,flow]]: the deepest water as a share of the half width (0.32), how much a unit
 //           of it hides of the bed as so many units of the sea's water (6), its speed times (1); --stream-water-view n: in
 //           place of the water 1 its depth, 2 its flow (red the speed, green the white water, blue what it meets)
+//           --stream-no-join: where two streams meet, each drawn for itself, the one over the other, as before 7 December 2026
 // --wildlife  life in the world (wildlife.h, World::wildlife; modern look): flocks of birds over the woods and gulls over
 //           the shores, scattered by fighting near them, and fireflies at dusk and by night. --wildlife-verbose: where
 //           the flocks are, and the nearest at the start and the end; --wildlife-noise x,z,at[,every]: a noise of fighting
@@ -1498,6 +1499,7 @@ struct Options {
   int ghostLook = -1;                    // [glitches] --ghost-look
   int cloakLook = -1, stealthLook = -1;  // [stealthlook] --cloak-look, --stealth-look
   bool veilCyan = false;                 // [violetveil] --veil-cyan
+  bool streamNoJoin = false;             // [streamjoin] --stream-no-join
   float guidePull = -1;                  // [glitches] --guide-pull
   std::string hide;    // --hide: kinds of effect left out
   std::string picture; // --picture
@@ -1550,6 +1552,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--merge-bright") o->mergeFlux = false;        // [mergeflux]
     else if (a == "--no-tracers") o->tracers = false;
     else if (a == "--veil-cyan") o->veilCyan = true;  // [violetveil]
+    else if (a == "--stream-no-join") o->streamNoJoin = true;  // [streamjoin]
     else if (a == "--contrails-hot") o->contrailVapour = false;  // [contrailvapour]
     else if (a == "--tracers-energy") o->tracersEnergy = true;  // [tracerkinds]
     else if (a == "--no-shore-soak") o->shoreSoak = false;  // [bigtest]
@@ -3099,6 +3102,7 @@ int main(int argc, char** argv) {
   if (opt.streamTune[1] >= 0) world.streams.murk = opt.streamTune[1];
   if (opt.streamTune[2] >= 0) world.streams.flow = opt.streamTune[2];
   world.streams.view = opt.streamView;
+  world.streams.joins = !opt.streamNoJoin;  // [streamjoin]
   world.plantsReact = opt.plantsReact;                                       // [plants]
   if (opt.plantsRegrow > 0) world.plantLife.regrow = opt.plantsRegrow;      // [plants]
   world.energyShields = opt.energyShields;

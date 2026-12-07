@@ -76,6 +76,8 @@ Texture2D snowShelter : register(t42);         // the snow's shelter over the ma
 Texture2D albedoMaps[10] : register(t6);
 Texture2D normalMaps[9] : register(t16);
 Texture2DArray materialMaps : register(t25);  // per layer: r creases' shading, g roughness, b height
+// [softblend] (as the ground's, terrain.cpp)
+float SoftShare(float height, float mean, float mask) { return saturate(mask + (height - mean) * 12 * mask * (1 - mask)); }
 #else
 Texture2D palette : register(t1);            // 4 x 1: the map's ground low by the water, level, high, steep (as stored)
 Texture2D mapColours : register(t2);         // Terrain::GroundColours: over the map at half its size, as stored
@@ -351,8 +353,14 @@ float4 PS(VOut i) : SV_Target {
   #define RICH(n) \
     [branch] if (albedoTile[n].y > 0.5 && raw[n] > 0.002) { \
       float3 mm = MATERIAL(n); \
-      c[n] = saturate((mm.b + c[n] * 1.35 - 1) / 0.35); \
-      raw[n] = saturate((mm.b + raw[n] * 1.35 - 1) / 0.35); \
+      [branch] if (albedoTile[n].y > 1.5) { /* [softblend] */ \
+        float mean = materialMaps.SampleLevel(samplerLinear, float3(0.5, 0.5, n), 16).b; \
+        c[n] = SoftShare(mm.b, mean, c[n]); \
+        raw[n] = SoftShare(mm.b, mean, raw[n]); \
+      } else { \
+        c[n] = saturate((mm.b + c[n] * 1.35 - 1) / 0.35); \
+        raw[n] = saturate((mm.b + raw[n] * 1.35 - 1) / 0.35); \
+      } \
       matter = lerp(matter, float3(mm.r, mm.g, 1), c[n]); \
       SNOW_RICH(n, mm) \
     } else { \

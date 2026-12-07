@@ -59,8 +59,10 @@ float4 PS(VOut i) : SV_Target {
   float shows = MirrorShows(i.world);
   if (shows <= 0) discard;
 #endif
-  float4 c = bandTexture.Sample(samplerLinear, i.uv) * rampTexture.Sample(samplerLinearClamp, i.rampUv) * i.color;
-  if (options.x > 0.5 && options.x < 1.5) return float4(saturate(c.rgb), 1);
+  // [beamwidth] a beam's vertex alpha: what a beam widened to a pixel and a half lacks in width (1: none)
+  float thin = options.z < 0.5 ? i.color.a : 1;
+  float4 c = bandTexture.Sample(samplerLinear, i.uv) * rampTexture.Sample(samplerLinearClamp, i.rampUv) * float4(i.color.rgb, options.z < 0.5 ? 1 : i.color.a);
+  if (options.x > 0.5 && options.x < 1.5) return float4(saturate(c.rgb) * thin, 1);
   [branch] if (look > 0.5 && options.z > 2.5) {
     // [contrailvapour] vapour, not light: how much of it there is from what the files' adding white gave (its colour by
     // its alpha; the vertex's alpha: what a band widened to a pixel lacks in width); its colour a thin cloud's in the
@@ -92,6 +94,8 @@ float4 PS(VOut i) : SV_Target {
     c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, MistColor(), lost);
   }
   if (options.w > 0.5) c.a = 1;  // (the device's adding blend weighs by alpha)
+  if (options.x > 2.5) c.rgb *= thin;
+  c.a *= thin;
 #if FX_MIRROR
   if (options.x > 1.5) c.rgb *= shows;  // (what adds its light, or carries its alpha in its colour)
   if (options.x < 0.5 || options.x > 2.5) c.a *= shows;
@@ -511,7 +515,20 @@ void Ribbons::Lay(const View& view) {
       colorA = Pack(k.startColor) | 0xff000000u;  // (many beams give alpha 0: they add their colour as it is)
       colorB = Pack(k.endColor) | 0xff000000u;
     }
-    Band(BatchFor(&k), view, beam.start, beam.end, beam.halfWidth, beam.halfWidth, uvA, uvB, noRamp, noRamp, colorA, colorB);
+    // [beamwidth] (Chris, 2026-12-07: "I noticed the adjacency lines are flickering") in the modern look never thinner than a
+    // pixel and a half, and the fainter for it: an adjacency's line (0.015 wide) fell between the places where the picture
+    // is sampled, and the temporal upscaler's jitter moved which pieces of it were hit
+    float half[2] = {beam.halfWidth, beam.halfWidth};
+    uint32_t* color[2] = {&colorA, &colorB};
+    if (view.constants.look > 0.5f && beam.halfWidth > 0)
+      for (int end = 0; end < 2; ++end) {
+        const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length((end ? beam.end : beam.start) - view.eye) * pixelScale;
+        half[end] = std::max(beam.halfWidth, 0.75f * pixel);
+        // (by the root of its share: by the share itself it would be gone from where one builds)
+        const float share = std::sqrt(beam.halfWidth / half[end]);
+        *color[end] = (*color[end] & 0x00ffffffu) | static_cast<uint32_t>(share * 255.0f + 0.5f) << 24;
+      }
+    Band(BatchFor(&k), view, beam.start, beam.end, half[0], half[1], uvA, uvB, noRamp, noRamp, colorA, colorB);
     ++drawnBands;
   }
   for (const Trail& t : trails_) {
