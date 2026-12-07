@@ -56,6 +56,8 @@ class TextureCache {
   // Whether a path is a unit's texture: in a remastered unit's folder (/preview/<id>/...) or under a /units/ folder
   // (the game's, a mod's).
   static bool UnitTexture(const std::string& path);
+  // [layerlooks] The size of a texture that Get made (not one made ahead). False: not known.
+  bool Size(gfx::Texture texture, int* width, int* height, int* mips) const;
   // What the textures made here take on the graphics card, in bytes (all their sizes).
   size_t bytes = 0;
 
@@ -106,6 +108,10 @@ class TextureCache {
   gfx::Device* device_;
   const moho::Vfs* vfs_;
   std::unordered_map<std::string, gfx::Texture> cache_;
+  struct Sides {
+    int width, height, mips;
+  };
+  std::unordered_map<uint32_t, Sides> sides_;  // [layerlooks] (by the texture's id)
   std::unordered_map<std::string, std::string> fetched_;  // read ahead, not yet taken
   struct Later;                   // [hitches] (FetchLater's queue and thread: textures.cpp)
   std::unique_ptr<Later> later_;  // (made the first time it is asked for)

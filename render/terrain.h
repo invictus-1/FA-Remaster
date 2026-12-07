@@ -16,6 +16,7 @@
 #include "deep_tracks.h"
 #include "gfx.h"
 #include "json.h"
+#include "layer_looks.h"  // [layerlooks]
 #include "scmap.h"
 #include "seasons.h"  // [seasons]
 #include "textures.h"
@@ -31,6 +32,19 @@ class Terrain {
   // the joints of rock) instead of fading evenly into each other. false: as a stock map is drawn.
   // Without the layers' third maps it changes nothing.
   bool richGround = true;
+  // [layerlooks] The layers' own values (the map tool's, an overlay's). Their materials are taken by Load; the rest may change
+  // at any time and is taken by ApplyLooks, once a frame before any pass: a layer's colour goes into a copy of its texture on
+  // the card, so that everything that reads the layers follows and no frame costs more.
+  LayerLooks looks;
+  bool stockGround = false;  // the game's own ground: remap.json's entry for the map not taken (Load)
+  void ApplyLooks();
+  // [sculpt] (the map tool's) Ground laid over with red: one byte a vertex of the map, not 0: marked; empty: none. Taken by the
+  // next ApplyLooks, and shown in the wide tint's place (the tenth layer).
+  void Mark(std::vector<uint8_t> vertices) { marked_ = std::move(vertices), markChanged_ = true; }
+  // World units a layer's texture repeats after, as drawn.
+  float LayerRepeat(int i) const { return looks.layers[static_cast<size_t>(i)].repeat > 0 ? looks.layers[static_cast<size_t>(i)].repeat : albedoScaleOwn_[i]; }
+  // The materials remap.json offers, by name.
+  std::vector<std::string> MaterialNames() const;
   // The picture of where lying snow is trodden away (tracks.h), set by the host each frame; none:
   // the snow lies untrodden. (With deep tracks on: their field, deep_tracks.h, and `tracksField` says where its
   // levels are; all zero: off.)
@@ -364,6 +378,15 @@ class Terrain {
   std::string mapDecalsGiven_;
   bool softBlend_ = false;  // [softblend] the map's entry says "blend": "soft": its layers fade into each other by their masks' own width
   gfx::Texture albedo_[10], normal_[9];
+  // [layerlooks] what the layers are without `looks` (Load), the coloured copies, what was last applied
+  gfx::Texture albedoOwn_[10], albedoCopy_[10];
+  float albedoScaleOwn_[10] = {}, normalScaleOwn_[9] = {};
+  LayerLooks looksNow_;
+  bool softBlendOwn_ = false;
+  std::vector<uint8_t> marked_;  // [sculpt]
+  bool markChanged_ = false;
+  gfx::Texture mark_;
+  gfx::Pipeline looksPass_;
   float albedoScale_[10] = {}, normalScale_[9] = {};  // (the layers' scales, the remastered ground's applied)
   bool normalUp_[9] = {};    // (a remastered material's normal: +y up in its texture, the stock layers' turned)
   int remasteredLayers_ = 0;
