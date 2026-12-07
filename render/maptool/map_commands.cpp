@@ -82,6 +82,9 @@ const std::vector<Command>& Commands() {
         {"night_brightness", "number", false, 0, 8, "the night's (1)"},
         {"sun_height", "number", false, 18, 90, "degrees over the horizon at noon: 25 a low sun all day (55)"},
         {"opens", "number", false, 0, 24, "the hour a game on this map begins at (kept for the game, which does not read it yet)"},
+        {"ash", "number", false, 0, 1, "grey ash drifting down, nothing lying (0)"},
+        {"crystal_dust", "number", false, 0, 1, "small glints in the air, most of them round the map's crystals (0)"},
+        {"aurora", "number", false, 0, 1, "green light low in the northern sky by night (0)"},
         {"own", "yesno", false, 0, 0, "everything as our own sky again"}}},
       {"looks_set",
        "Switches the remastered looks, all on at first. What is not given stays.",
@@ -688,6 +691,9 @@ bool MapCommands::Begin(double tick) {
     p.nightBrightness = static_cast<float>(v["night_brightness"].NumberOr(p.nightBrightness));
     p.sunHeight = static_cast<float>(v["sun_height"].NumberOr(p.sunHeight));
     p.opens = static_cast<float>(v["opens"].NumberOr(p.opens));
+    p.ash = static_cast<float>(v["ash"].NumberOr(p.ash));
+    p.crystalDust = static_cast<float>(v["crystal_dust"].NumberOr(p.crystalDust));
+    p.aurora = static_cast<float>(v["aurora"].NumberOr(p.aurora));
     if (!(p == ground_.planet)) {
       Change change{name, ground_.layers, ground_.layers, {}, ground_.planet, p};
       ground_.planet = p;

@@ -58,6 +58,7 @@ struct SkyLight {
   // [stormcells] a storm's grey the sky behind the 3D clouds is taken toward (how much: 0..1; its brightness): the cells
   // stand apart, with a storm's sky between them (World sets it)
   float storm = 0, stormGrey = 0;
+  float aurora = 0;  // [planetair] how strong an aurora stands in the north (PlanetLight; 0: none)
 };
 
 // The light at that hour (0..24; 6 sunrise, 12 noon, 18 sunset). The sun rises in the east (+x)

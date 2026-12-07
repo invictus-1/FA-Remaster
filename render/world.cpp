@@ -77,6 +77,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       framegen(device),
       skyDraw(device),
       falling(device),
+      planetAir(device),
       grass(device),
       wildlifeDraw(device),
       sight(device),
@@ -347,6 +348,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     for (const auto& cube : map.environmentCubemaps)
       if (cube.first == "<default>") environment_ = textures.Get(cube.second);
     step("water, decals, mist");
+    planetAir.SetMap(map);  // [planetair]
     // the map's props (trees, rocks, wrecks): where each stands does not change
     // ([seasons] each drawn by the season's blueprint where the season lists one: SeasonLook::Prop; the simulation keeps
     // the map's own)
@@ -1968,7 +1970,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     decals.snowLying = snowLying;
     decals.snowing = snow;
     const float cover = std::max({cloudCover, SetIn(rain) * (0.8f + 0.2f * rain), SetIn(snow) * (0.75f + 0.2f * snow), fog * 0.6f});  // ([onset])
-    skyLight = planet.Sky(timeOfDay, cover, skyTables && look == Look::Modern);
+    skyLight = planet.Sky(timeOfDay, cover, skyTables && look == Look::Modern, planetWeather);
     // [stormcells] (Chris, 2026-11-06: "lets do separate tall towers") a storm's sky dark of itself, slate grey, the sun's
     // glow round it dimmed: with the 3D clouds' cells standing apart, what shows between them is a storm's sky, not a fair one
     if (stormCells && volumetricClouds) {
@@ -5888,6 +5890,13 @@ void World::Render() {
   falling.steadyPace = fallSteadyPace;
   falling.highFade = fallFadeHigh;  // [fallhigh]
   if (view.constants.skyZenith[3] > 0.5f) falling.Draw(view, fall, rain, snow, litRain && look == Look::Modern);
+  // [planetair] (the rain washes the ash out of the air; ash comes in slow waves of some minutes, never none)
+  if (planetWeather && (planet.ash > 0 || planet.crystalDust > 0) && look == Look::Modern && view.constants.skyZenith[3] > 0.5f) {
+    planetAir.pixelScale = falling.pixelScale;
+    planetAir.windowShare = falling.windowShare;
+    const float wave = 0.75f + 0.25f * static_cast<float>(std::sin(clock_ * 0.021) * std::cos(clock_ * 0.0083));
+    planetAir.Draw(view, fall, planet.ash * wave * (1 - 0.9f * std::clamp(rain, 0.0f, 1.0f)), planet.crystalDust);
+  }
   if (rainSplashes && look == Look::Modern && view.constants.skyZenith[3] > 0.5f && rain > 0) {  // (reading the depth)
     post.BeginColorOnly();
     lights.Bind();
@@ -5919,7 +5928,7 @@ void World::Render() {
     outlines.Masks(&meshes, screenView_, post.Depth(), view.width, view.height, camera.zNear, temporalNow_);
   }
   Stage("finishing (exposure, bloom)");
-  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); }) : motion.Check(motionView, view, post.Color());
+  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); }) : motion.Check(motionView, view, post.Color());
   if (rayView && rays.Available() && !post.shown) {  // the ray tracing scene's check view (RaysReady above)
     Stage("ray tracing check view");
     lights.Bind();
@@ -5946,7 +5955,7 @@ void World::Render() {
                                     static_cast<float>(map.height), terrain.HeightUnit(), 0.5f);
       in.steady = fsr3Steady;
     }
-    in.reactive = post.Reactive([&] { falling.DrawReactive(view); });  // ([rainreactive])
+    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); });  // ([rainreactive])
     in.jitterX = motion.jitterX;
     in.jitterY = motion.jitterY;
     in.exposure = view.constants.look > 0.5f ? view.constants.modern[2] : 1.0f;

@@ -33,6 +33,7 @@
 #include "debris.h"
 #include "motion.h"
 #include "movement_dust.h"
+#include "planet_air.h"
 #include "planet_light.h"
 #include "ground_lift.h"
 #include "ambient_occlusion.h"
@@ -420,6 +421,7 @@ class World {
   GroundLift lift;
   void Raise(Frame* frame);
   void Raise(std::vector<FrameEffectEvent>* events) const;
+  bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
   std::string mapDecalsWanted;  // (the map tool's: Options::mapDecals for a map opened by BeginMap; set before it opens)
   std::vector<Figure> figures;
@@ -1311,6 +1313,7 @@ class World {
   bool FramesGenerated() const { return framegenNow_; }  // this frame has a picture made before it
   Sky skyDraw;  // the computed sky behind everything
   Precipitation falling;  // rain and snow
+  PlanetAir planetAir;    // [planetair] ash, crystal dust
   GroundCover grass;      // ground cover near the camera (groundCover)
   Wildlife wildlifeDraw;  // birds and fireflies (wildlife)
   SightShade sight;       // what the army the picture is for does not see, darkened (sight.Set)

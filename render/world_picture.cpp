@@ -377,6 +377,7 @@ struct WorldPicture::Impl {
   Camera shownCamera;
   bool shownCameraKnown = false;
   bool mapOverlay = true;  // [lift] (SetMapOverlay)
+  bool planetWeather = true;  // [planetair] (SetPlanetWeather)
   // [lift] What the host gives and is given is always the simulation's world; here it is brought to the drawn one and back.
   // A camera goes up with what it looks at (a free one, whose target is only a point ahead, with its own place) and stays
   // over the raised ground where it was over the simulation's.
@@ -590,6 +591,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   m.world->textures.detail = m.textureDetail;
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
   m.world->mapOverlay = m.mapOverlay;
+  m.world->planetWeather = m.planetWeather;
   Impl::ApplyBundlesTo(*m.world, m.BundlesNow());  // (the lighting options, as set before Open; held or not)
   if (!m.world->Open(mapPath, World::Options{}, error)) return false;
   m.frames.SetSightGrid(static_cast<float>(m.world->map.width), static_cast<float>(m.world->map.height));
@@ -690,6 +692,7 @@ bool WorldPicture::SwapMap() {
   std::unique_ptr<World> old = std::move(m.world);
   std::unique_ptr<LoadingDevice> oldDevice = std::move(m.worldDevice);
   m.world = std::move(load->world);
+  m.world->planetWeather = m.planetWeather;  // [planetair]
   m.worldDevice = std::move(load->device);
   m.worldDevice->Live();
   gRayShaders = load->rays;  // (the frames' thread's, for the world shown now: World::Begin, what it builds later)
@@ -2265,6 +2268,10 @@ void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clam
 
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetMapOverlay(bool on) { impl_->mapOverlay = on; }
+void WorldPicture::SetPlanetWeather(bool on) {  // [planetair]
+  impl_->planetWeather = on;
+  if (impl_->world) impl_->world->planetWeather = on;
+}
 void WorldPicture::SetSeason(Season season) {
   impl_->season = season;
   if (impl_->world) impl_->world->season = season;

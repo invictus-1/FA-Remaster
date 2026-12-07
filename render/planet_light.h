@@ -18,8 +18,12 @@ struct PlanetLight {
   float nightBrightness = 1;    // the night's
   float sunHeight = 55;         // degrees over the horizon at noon
   float opens = -1;             // the hour a game on it begins at; -1: as the host says
+  // [planetair] its own weather, each 0 (none, as made) to 1
+  float ash = 0;          // grey flakes drifting down (planet_air.h)
+  float crystalDust = 0;  // glints in the air, most of them round the map's crystals
+  float aurora = 0;       // curtains of green light low in the northern sky by night (sky.h), and a little of it on the land
   bool operator==(const PlanetLight&) const = default;
-  SkyLight Sky(float hours, float cloudCover, bool tables) const;
+  SkyLight Sky(float hours, float cloudCover, bool tables, bool weather = true) const;  // (`weather`: with its aurora)
 };
 
 // As a JSON object, what differs from "as made" only, and back (what is missing or out of its range: as made).

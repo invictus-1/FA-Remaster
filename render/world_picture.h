@@ -592,6 +592,9 @@ class WorldPicture {
   // on at first; off, the map is drawn as its file has it. Taken in by Open and BeginMap. The picture's alone: what this class
   // is given and answers is always the simulation's world, with them as without. A player's option.
   void SetMapOverlay(bool on);
+  // [planetair] A planet's own weather, where a map's overlay gives it some (ash, crystal dust, an aurora by night): on at
+  // first; false: none of it. At any time.
+  void SetPlanetWeather(bool on);
   // Buildings shown as ghosts while their site is chosen: green where the site is free, red where not.
   struct BuildPreview {
     std::string blueprint;  // the unit's blueprint id ("ueb0101")
