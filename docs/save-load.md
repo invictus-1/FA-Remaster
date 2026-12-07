@@ -33,7 +33,9 @@ audit in the interface's program and in a campaign mission, the allocator's spee
 
 1. Make the game's Sim with NewGameSim in place of make_unique<Sim>. One game lies in the block at a time: end the old Sim
    before the new one is made (a restart, a jump back), or the new game cannot be saved (CanSaveGame says so; the log too).
-   The menu's flight stays an ordinary Sim.
+   The menu's flight stays an ordinary Sim. Whatever a host sets in that Sim by itself (a string, a list, as
+   sim->sessionMods) it sets inside `simheap::InGame inGame(sim)`: otherwise its memory lies outside the block, and the
+   loaded game crashes on it (found by the ui, 2026-12-07).
 2. Save between two beats, with the beat worker idle. text: the map, the mods' uids, the time played, what the load dialog
    shows. data: the game's record so far (header and commands), the commands given but not yet played, the interface's own
    state (control groups, camera).

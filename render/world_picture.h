@@ -914,6 +914,8 @@ class WorldPicture {
   // How far the photo has come, 0..1 (1: done, until taken); 0 when none is being made (back to 0 with TakeDonePhoto
   // false: it could not be made, the card had no room for its picture).
   float PhotoProgress() const;
+  // [maptool] A photo is being made, or is done and waits to be taken. (PhotoProgress is 0 for a photo's first frames too.)
+  bool PhotoAtWork() const;
   // Once the photo is done: its pixels (0xAARRGGBB, rows from the top) and size, handed over (true once). Ask once a frame.
   bool TakeDonePhoto(std::vector<uint32_t>* pixels, int* width, int* height);
   // What the last photo took, for a host's numbers: the seconds its frames took (from StartPhoto to the last read back)

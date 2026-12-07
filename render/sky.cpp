@@ -739,10 +739,10 @@ constexpr float kMoonHaze = 0.2f;  // of the glow the haze would make around the
 // Everything of the light at that hour but how bright it is against noon. `strength`: what the
 // air's light is multiplied by so that the sky has the brightness the rest of the picture is made
 // for. `noonReach`: what the air leaves of the noon sun.
-SkyLight Parts(float hours, float strength, Vec3 noonReach, bool tables = false) {
+SkyLight Parts(float hours, float strength, Vec3 noonReach, bool tables = false, float sunTilt = kSunTilt) {
   const float a = (hours - 6) / 12 * kPi;
   SkyLight s;
-  s.body = OnCircle(a, kSunTilt);
+  s.body = OnCircle(a, sunTilt);
   s.moonPlace = OnCircle(a - kMoonBehind * kPi / 180, kSunTilt - 9);
   s.starTurn = a;
   const float h = s.body.y;  // the sine of the sun's height
@@ -847,7 +847,7 @@ float GroundLight(const SkyLight& s) {
 
 }  // namespace
 
-SkyLight SkyAt(float hours, float cloudCover, bool tables) {
+SkyLight SkyAt(float hours, float cloudCover, bool tables, float sunHeight) {
   // once: the strength at which the noon sky overhead is as bright as the picture is made for, what
   // the air leaves of the noon sun, and how much light there is at noon
   static const Vec3 noonSun = OnCircle(kPi * 0.5f, kSunTilt);
@@ -864,7 +864,7 @@ SkyLight SkyAt(float hours, float cloudCover, bool tables) {
     reachNow = noonReachTables;
     noonNow = noonTables;
   }
-  SkyLight s = Parts(hours, strengthNow, reachNow, tables);
+  SkyLight s = Parts(hours, strengthNow, reachNow, tables, 90 - sunHeight);
   // clouds: white in the falling light; the more of them, the more the sky's light is theirs, grey
   s.cover = std::clamp(cloudCover, 0.0f, 1.0f);
   s.cloudLight = s.color * 1.25f;

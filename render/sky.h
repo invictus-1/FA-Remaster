@@ -67,7 +67,8 @@ struct SkyLight {
 // and the more there are the greyer the sky's light is.
 // `tables`: from the tables of the atmosphere (Sky::BuildTables; World::skyTables): light scattered many times
 // over and the planet's shadow, for the fitted sky and the falling light as for the sky drawn.
-SkyLight SkyAt(float hours, float cloudCover = 0, bool tables = false);
+// `sunHeight`: degrees over the horizon at noon ([planet] planet_light.h: another planet's).
+SkyLight SkyAt(float hours, float cloudCover = 0, bool tables = false, float sunHeight = 55);
 // Puts that light into a view's values in place of the map's: the light's direction and colour,
 // the sky's values, the exposure.
 void SetSky(const SkyLight& sky, ViewConstants* constants);

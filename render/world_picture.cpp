@@ -3173,6 +3173,8 @@ float WorldPicture::PhotoProgress() const {
   return static_cast<float>(0.95 * done / frames);
 }
 
+bool WorldPicture::PhotoAtWork() const { return impl_->photo.on || impl_->photo.assembling || impl_->photo.done; }
+
 WorldPicture::PhotoNumbers WorldPicture::LastPhotoNumbers() const {
   const Impl::Photo& p = impl_->photo;
   PhotoNumbers n;

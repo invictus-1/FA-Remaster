@@ -318,6 +318,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     // the map's own decals: albedo ones (pictures over the ground's colour) and normal ones (its sculpting)
     decals.hotMetal = false;  // (hot metal: the map's own scorches are no fresh marks; Begin sets it again)
     const std::string mapDecals = !options.mapDecals.empty() ? options.mapDecals
+                                  : !mapDecalsWanted.empty() ? mapDecalsWanted  // [maptool]
                                   : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string("normals");
     if (mapDecals != "off") {
       int laid = 0;
@@ -1675,6 +1676,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     terrain.HeightsChanged(0, 0, map.width, map.height, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
     lights.GroundChanged(0, 0, static_cast<float>(map.width), static_cast<float>(map.height));  // [lightshade]
   }
+  if (!heightsSet_.empty()) {  // [sculpt]
+    for (const HeightRect& d : heightsSet_) {
+      terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, heightsAtOpen_.size() == map.heights.size() ? &heightsAtOpen_ : nullptr);
+      lights.GroundChanged(static_cast<float>(d.x0), static_cast<float>(d.z0), static_cast<float>(d.x1), static_cast<float>(d.z1));
+    }
+    heightsSet_.clear();
+    grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);
+    raysGround_ = false;  // (the ray scene's ground made again)
+  }
   // (the scene at a share of the screen's size when FSR brings it up; what is measured on the
   // screen - icons, bars, the points the interface asks about - at the screen's own)
   screenWidth_ = width;
@@ -1950,7 +1960,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     decals.snowLying = snowLying;
     decals.snowing = snow;
     const float cover = std::max({cloudCover, SetIn(rain) * (0.8f + 0.2f * rain), SetIn(snow) * (0.75f + 0.2f * snow), fog * 0.6f});  // ([onset])
-    skyLight = SkyAt(timeOfDay, cover, skyTables && look == Look::Modern);
+    skyLight = planet.Sky(timeOfDay, cover, skyTables && look == Look::Modern);
     // [stormcells] (Chris, 2026-11-06: "lets do separate tall towers") a storm's sky dark of itself, slate grey, the sun's
     // glow round it dimmed: with the 3D clouds' cells standing apart, what shows between them is a storm's sky, not a fair one
     if (stormCells && volumetricClouds) {
@@ -2578,6 +2588,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
     if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
   }
+  for (const Figure& f : figures) {  // [maptool]
+    const Model* model = models.Unit(f.unit);
+    if (model->ok) meshes.Add(model, Mat4::FromTRS(f.position, Quat{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)}, model->scale), f.color);
+  }
   // what the script places that is an ordinary model (the others are drawn after the water, placed.h)
   for (const PlacedMesh& p : placed) {
     if (p.hidden || PlacedMeshes::Flat(p.shader)) continue;
@@ -2962,6 +2976,32 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
     // [lightshade] (the ground tables kept of lights that reach there are of the ground as it was)
     lights.GroundChanged(static_cast<float>(d.x0), static_cast<float>(d.z0), static_cast<float>(d.x1), static_cast<float>(d.z1));
   }
+}
+
+void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_t>& heights) {  // [sculpt]
+  const size_t across = static_cast<size_t>(x1 - x0 + 1);
+  if (!haveMap_ || x0 < 0 || z0 < 0 || x1 > map.width || z1 > map.height || x0 > x1 || z0 > z1 || heights.size() != across * static_cast<size_t>(z1 - z0 + 1)) return;
+  // what stands there, with how high the ground under it was
+  auto there = [&](float x, float z) { return x > static_cast<float>(x0 - 1) && z > static_cast<float>(z0 - 1) && x < static_cast<float>(x1 + 1) && z < static_cast<float>(z1 + 1); };
+  auto ground = [&](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
+  std::vector<std::pair<size_t, float>> standing;
+  for (size_t i = 0; i < props_.size(); ++i)
+    if (props_[i].model && there(props_[i].world.m[0][3], props_[i].world.m[2][3])) standing.emplace_back(i, ground(props_[i].world.m[0][3], props_[i].world.m[2][3]));
+  for (Figure& f : figures)
+    if (there(f.position.x, f.position.z)) f.position.y -= ground(f.position.x, f.position.z);
+  for (int z = z0; z <= z1; ++z)
+    std::copy_n(heights.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(z - z0) * across), across,
+                map.heights.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x0)));
+  for (const auto& [i, was] : standing) {
+    PlacedProp& p = props_[i];
+    const float moved = ground(p.world.m[0][3], p.world.m[2][3]) - was;
+    if (moved == 0) continue;
+    p.world.m[1][3] += moved;
+    if (p.cell >= 0) propCells_[static_cast<size_t>(p.cell)].changed = true;
+  }
+  for (Figure& f : figures)
+    if (there(f.position.x, f.position.z)) f.position.y += ground(f.position.x, f.position.z);
+  heightsSet_.push_back({x0, z0, x1, z1});
 }
 
 void World::AddCombat(FrameCombat&& combat) {
@@ -4819,6 +4859,7 @@ void World::Render() {
   if (!extraView && !sidePicture && particles.frameViews.empty()) rideViews_.assign(1, view);  // [rideseen] (a frame of one view; of several: world_picture.cpp)
   const bool shadowed = haveMap_ && shadowsOn;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
+  if (haveMap_) terrain.ApplyLooks();  // [layerlooks] (it dispatches: before any pass)
   post.glow = bloom ? 0.5f * std::max(bloomIntensity, 0.0f) / 1.5f : 0.0f;  // (the player's bloom options)
   // (and the original look's own bloom, as the original makes it: the same options, the map's Bloom)
   post.originalBloom.on = bloom && look == Look::Original;

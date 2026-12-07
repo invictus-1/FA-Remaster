@@ -61,7 +61,7 @@ float4 PS(VOut i) : SV_Target {
   if (foam <= 0.003) discard;
   if (look < 0.5) return float4(0.92, 0.94, 0.95, foam);
   // lit like the water's foam: by the sky and the falling light
-  float3 sunLight = pow(max(sunColor, 0), 2.2) * (lightMultiplier * modern.x);
+  float3 sunLight = SunOnWater();
   float3 light = (skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : sunLight * 0.3) + sunLight * (saturate(sunDirection.y) * 0.6 * CloudShadow(i.world));
   return float4(ThroughAirTo(light * 0.85, i.world), foam);
 }
@@ -162,7 +162,7 @@ float4 PS(VOut i) : SV_Target {
   float foam = saturate(arms * 0.45 * (0.3 + 0.8 * broken) + churned) * left * i.at.z * 0.7;
   if (foam <= 0.003) discard;
   // lit like the water's foam: by the sky and the falling light (as the wake before)
-  float3 sunLight = pow(max(sunColor, 0), 2.2) * (lightMultiplier * modern.x);
+  float3 sunLight = SunOnWater();
   float3 light = (skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : sunLight * 0.3) + sunLight * (saturate(sunDirection.y) * 0.6 * CloudShadow(i.world));
   return float4(ThroughAirTo(light * 0.85, i.world), foam);
 }

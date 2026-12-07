@@ -1,0 +1,51 @@
+# The map tool (moho64map)
+
+A program of its own that opens a Supreme Commander: Forged Alliance map, shows it live in a window, and does what it is told: by mouse and
+keys, by a script, or by a language model over MCP. The game does not run, and the game's files are only read.
+
+Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxcompiler.dll` must lie beside it).
+
+## Starting it
+
+    moho64map.exe --work <a folder of its own> [--fa <the game's folder>] [--map X1CA_001]
+
+| Option | What |
+|---|---|
+| `--work` | the tool's folder: pictures (`shots`), compiled shaders, `session.json` |
+| `--fa`, `--init` | the game's folder, or an init file that names what is mounted |
+| `--maps`, `--remasters` | more folders with maps; with remastered ground and models (each may be given several times) |
+| `--terrain-overlay` | ground materials on trial: a folder with a remap.json, taken before the remasters' own |
+| `--map`, `--size`, `--behind` | a map to open; the window's size (1600x900); a window that does not come to the front |
+| `--commands`, `--version` | print the list of commands; the build |
+
+The first start compiles some 300 shaders (half a minute); later ones take a few seconds.
+
+Window: drag with the right button to turn and tilt, with the middle button (or WASD / arrows) to move, wheel to zoom to the pointer, Q / E to
+turn, Home for the whole map.
+
+## For a language model (MCP)
+
+`map_mcp.py` is an MCP server over stdin and stdout (Python's own library only). Its entry in a client's list of servers:
+
+    {"mcpServers": {"map-tool": {"command": "py", "args": ["-I", "<...>/map_mcp.py", "<...>/moho64map.exe", "--work", "<folder>"]}}}
+
+Changing the ground: `layer_set` (tint, brightness, contrast, saturation, repeat, relief, roughness, another of our materials), `overlay_save`
+keeps it in `<work>/overlays/<map>/materials.json`, and `overlay_show` switches between ours, the map without the changes and the game's own
+ground.
+
+Shaping the ground: `sculpt` is one stroke of a brush along a path (raise, lower, smooth, flatten, noise, ridges, restore), given in world
+units or as pixels of the last picture. `undo` and `redo` go through strokes and layer changes alike. `protect_set` says which ground no brush
+touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
+
+The light: `light_set` shows an hour and a weather of our day, `planet_set` fits that day to the map's planet (the sun's, sky's, night's and
+clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` too.
+
+It starts the program when the first command comes, and pictures come back as pictures. One command from a shell:
+
+    py -I map_mcp.py moho64map.exe --work <folder> --call view_shot "{\"pitch\": 40}"
+
+## How it is made
+
+Everything goes through one table of commands (`map_commands.cpp`): `help` lists them with their values, and a wrong value is answered with what
+would be right. The channel (`map_channel.cpp`) listens on 127.0.0.1 only, at a port the system picks, and wants the key that each start writes
+into `session.json`. There are no scripts and no paths among the commands: maps, units and pictures are named.

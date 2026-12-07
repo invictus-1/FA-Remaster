@@ -33,6 +33,7 @@
 #include "debris.h"
 #include "motion.h"
 #include "movement_dust.h"
+#include "planet_light.h"
 #include "ambient_occlusion.h"
 #include "shafts.h"
 #include "tracks.h"
@@ -260,6 +261,9 @@ class World {
   // How the simulation changed the ground's heights (SimFrames::TakeGroundChanges): drawn so at once.
   // Within a frame (the ground's height texture is written).
   void ChangeGround(const std::vector<FrameGroundChange>& changes);
+  // [sculpt] (the map tool's) The map's height samples x0..x1, z0..z1 (both ends in it, inside the map), row by row; the map's own
+  // props and the figures there go up and down with the ground. At any time: the card gets them at the next frame's beginning.
+  void SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_t>& heights);
   // The hits, impacts and health changes the simulation had since the last call (SimFrames::TakeCombat: render
   // REQUESTS 36), for the looks that answer them (marks on units, ripples, blast waves). A host gives them every
   // frame it takes them, before AddFrame, even when there are none (they also say whether the simulation keeps
@@ -398,6 +402,17 @@ class World {
     float sizeX = 1, sizeZ = 1;
   };
   std::vector<UserDecal> userDecals;
+  // [maptool] Units standing on the map with no game, for their size beside the ground (the map tool): a photo shows them,
+  // as it does not what the interface places. Empty in a game.
+  struct Figure {
+    std::string unit;  // its blueprint id
+    Vec3 position;
+    float heading = 0;  // radians about the upright axis
+    Vec3 color{0.13f, 0.38f, 0.88f};
+  };
+  PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
+  std::string mapDecalsWanted;  // (the map tool's: Options::mapDecals for a map opened by BeginMap; set before it opens)
+  std::vector<Figure> figures;
   // Meshes the interface's script places in the world (placed.h): rally points, cursor marks,
   // the mark where an order lands.
   std::vector<PlacedMesh> placed;
@@ -1386,6 +1401,10 @@ class World {
   uint32_t decalsAtOpen_ = 0;
   size_t depositsAtOpen_ = 0;
   bool heightsRestored_ = false;
+  struct HeightRect {
+    int x0, z0, x1, z1;
+  };
+  std::vector<HeightRect> heightsSet_;  // [sculpt] (SetHeights: not on the card yet)
   std::unordered_map<uint32_t, PlacedProp> madeProps_;  // made during the game (wreckage), by entity id
   // [debrispile] the made props drawn as their piles (PlacedProp::pile), by entity id: their units' kinds; whether the piles
   // are drawn this frame (the debris on, the modern look: else their models); each told to the debris or drawn (ListPiles)

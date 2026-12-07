@@ -759,6 +759,9 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
       albedo *= 1 - 0.45 * (1 - washed) * saturate(1 + (world.y - winterWater.y) * 3);  // (not deeper down: the water colours it)
     }
     float3 snowAt = surfaceSnowOwn ? surfaceSnowPlace : world;
+#ifdef GROUND_SNOW
+    if (snowPlain) snowAt = mul(kOffGrid, snowAt) * 0.33;  // [plainsnow] (and its patches three times as wide)
+#endif
     float patch = CloudNoise(snowAt * 0.9) * 0.55 + CloudNoise(float3(snowAt.xz * 0.21, 5.3)) * 0.45;
     float takes = patch * 0.75 + saturate((N.y - 0.35) * 1.6) * 0.25;  // how readily it lies here
 #ifdef GROUND_SNOW
