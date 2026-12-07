@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "effect_try.h"
 #include "gfx.h"
 #include "linalg.h"
 #include "textures.h"
@@ -78,6 +79,10 @@ class Ribbons {
   bool MirrorReady();
   bool Any() const { return !beams_.empty() || !trails_.empty(); }  // (anything for Draw this frame)
 
+  // [effectspage] As Particles::SetTries and Particles::played, for beams and trails (a texture's beam: by its texture's path).
+  void SetTries(const std::unordered_map<std::string, EffectTry>& tries);
+  std::vector<EffectPlayed>* played = nullptr;
+
   float glow = 2.5f;  // as Particles::glow: the modern look's brightness of what adds its light
   // Tracers (modern look): a shell's trail that the game's files give as a plain white line (a trail
   // that adds its light and whose colour ramp is one of the "ramp_white" ones: tank shells, gauss
@@ -115,6 +120,7 @@ class Ribbons {
     std::string rampPath;          // trails: the colour ramp's file
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
+    float tried[4] = {0, 0, 0, 0}; // [effectspage] rgb: another colour (0 its own), w: 1 + how strong (0: as ever)
     bool energy = false;           // [tracerkinds] trails: an energy shot's or a torpedo's by its file's name (see `tracersEnergy`)
   };
   bool Vapour(const Kind& k) const { return contrailVapour && k.trail && k.vapour; }  // [contrailvapour]
@@ -145,6 +151,9 @@ class Ribbons {
     bool stopped = false;
   };
   const Kind* Blueprint(const std::string& path, const std::string& faction = std::string());
+  const Kind* Asked(const Kind* kind, const std::string& path);  // [effectspage] as tried (null: switched off)
+  std::unordered_map<std::string, EffectTry> tries_;
+  std::unordered_map<const Kind*, std::unique_ptr<Kind>> tried_;
   const Kind* ReadKind(const std::string& path, const std::string& faction);  // (Blueprint's work, the first time it is asked)
   Trail* Find(uint32_t id);
   Batch* BatchFor(const Kind* kind);

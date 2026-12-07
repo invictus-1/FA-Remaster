@@ -5016,6 +5016,11 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       Mat4 at = Mat4::FromTRS(position, orientation, p.sized ? 1.0f : model->scale);
       for (int row = 0; row < 3 && p.sized; ++row)
         for (int k = 0; k < 3; ++k) at.m[row][k] *= std::max(p.size[k], 0.0f);
+      if (tryShot != 1 && !original) {  // [effectspage]
+        if (tryShot <= 0) continue;
+        for (int row = 0; row < 3; ++row)
+          for (int k = 0; k < 3; ++k) at.m[row][k] *= tryShot;
+      }
       if (placedDraw.TakeModel(model, at)) continue;  // [pings] (one of the CommandFeedback family: placed.h)
       // what fades with its age (the UEF's build slices: whole for two seconds, then gone at
       // 0.145 a second, the original's numbers) says how much of it is left

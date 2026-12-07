@@ -4,6 +4,21 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: a weapon fired, one shot, one effect alone (the Effects page's first step; ui 70) (2026-12-07 14:58; [effectspage])
+
+- **weapon_list {unit}**: weapon (its label), name, shoots (a shot's id, or beam), at (land, water, air, underwater, shots), reach, nearest, by_order, plays. **weapon_play {unit, weapon or all, target, distance, turn, beside, seconds,
+  speed, loop, paused, look}**: the unit shown or placed fires from second 1 to `holds_at`. `target`: a unit's id, or ground. `look`: all, unit, hit or stay (all the first time a weapon plays).
+- **effect_list {search, most}**, **effect_play {effect, kind, x, z, height, distance, hit, faction, beside, apart, seconds, speed, loop, paused}**: group, emitter, shot or entity (a nuke's `UEFNukeEffectController01`), where the view looks.
+- The same play_set, play_get, play_part, play_save, play_load, play_stop. play_get says `kind` (death, weapon, effect); a weapon's has weapons, fires_at, holds_at, target, distance, said. Parts have two kinds more, beam and trail
+  (size their width, strength, color, on; a trail's time), and a piece `shot`, the shells themselves (on, size). New in play_part: `count` (how many) and `throw` (how fast they are thrown), for emitters.
+- In the window: `WeaponsOf(unit)`, `EffectsThere()`; `TriesOf(Play().Key())` in place of Unit() (a death's key is its unit's id); `Play().What().kind`; `Play().Has(piece)`: which pieces this play has.
+- Saved by play_save as `<id>_death.json`, `<id>_<weapon>.json`, `effect_<name>.json`. For visuals: count = EmitRateCurve times it, throw = VelocityCurve times it; a beam's size = Thickness, a trail's Size, its time = TrailLength.
+- Not as in the game, on purpose: turrets turn at least 45 degrees a second (an artillery's barrel takes half a minute), and a weapon its script has switched off (an upgrade's) fires all the same.
+- 341 of the 353 weapons of the game's units that can be played fire by themselves. Not: the Colossus's tractor arms, the CZAR's two side flak guns, the Torrent's missile racks, HARMS, the Cybran commander's laser upgrade and support
+  commander's missiles, the Seraphim support commander's overcharge, the sniper bot's sniper mode. Weapons that shoot down shots have nothing to fire at.
+- unit_show puts structures that stand only on water (a naval factory, a torpedo launcher) on water now.
+- ui, the piece in the air with the fireball off: not looked at yet; with a part off the same random numbers are drawn for the pieces, so it was most likely behind the fire.
+
 ## To ui and visuals: a unit's death played in Takumi (D1) (2026-12-07 14:03; [deathtest])
 
 - **death_play {unit, beside, overkill, seconds, speed, loop, paused}**: the unit shown, or placed last, dies where it stands: alive to second 1, then its own OnKilled and DeathThread (render/fx_stand.h). Every unit tried works, commanders too.

@@ -521,6 +521,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
                                        mapWidth_, mapHeight_);
     // (--fx-fire: the weapons' world on it, before the first unit)
     if (unitsReady_ && (!setup_.fire.empty() || deathFires_)) unitsReady_ = entities_->InitWeapons(&why, mapWidth_, mapHeight_);
+    if (Length(setup_.fireForward) > 1e-3f) entities_->LeastAimSpeed(45);  // [effectspage] (an artillery's barrel takes half a minute)
     if (!unitsReady_) {
       unitsFailed_ = true;
       fprintf(stderr, "render: --fx: %s\n", why.c_str());
@@ -653,6 +654,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
         // the camera - with --fx-compare its side - so that its turrets are seen turning)
         const Vec3 way{setup_.to.x - setup_.at.x, 0, setup_.to.z - setup_.at.z};
         how.forward = fireFaces_ && Length(way) > 1e-3f ? Normalize(way) : sides_.size() == 2 ? right : Vec3{right.z, 0, -right.x};
+        if (Length(setup_.fireForward) > 1e-3f) how.forward = setup_.fireForward;  // [effectspage]
         side.unit = entities_->AddUnit(setup_.fire, at, how, &why);
         side.ordered = side.held = false;
         if (!side.unit) fprintf(stderr, "render: --fx-fire: %s\n", why.c_str());
@@ -811,6 +813,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
     if (!side.ordered && now - started_ >= setup_.fireAt) {
       side.ordered = true;
       const std::string said = entities_->Order(side.unit, target, setup_.fireWeapons, setup_.manual);
+      fireSays_ = said;
       if (!fireSaid_) printf("render: --fx-fire: %s\n", said.c_str());
       fireSaid_ = true;
     }

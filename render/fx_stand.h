@@ -101,6 +101,7 @@ struct FxStandSetup {
   std::string fire;
   std::vector<std::string> fireWeapons, manual;
   float fireAt = 1, holdAt = 0;
+  Vec3 fireForward{0, 0, 0};  // [effectspage] the way it faces (0: as above)
   bool toGiven = false;
   // with `fire`: a unit (its id) standing at `to`, facing the one firing, that its shots and beams hit (battle scars,
   // unit_wear.h): its health its blueprint's or `targetHealth`; an engineer repairs it when it is low, and whole
@@ -134,6 +135,7 @@ class FxStand {
   void Update(World& world, double now, Vec3 right, const std::function<float(float, float)>& ground);
   // What it read, for the log.
   std::string Describe() const;
+  const std::string& FireSaid() const { return fireSays_; }  // [effectspage] what its weapons were told ("": not yet)
   // How far across what it plays reaches, both sides together, for the camera to frame it (0: it says
   // nothing): --fx-build's builder and unit; --fx-move's units, which the camera follows (Focus); --fx-fire's
   // unit and its target.
@@ -193,6 +195,7 @@ class FxStand {
   // --fx-fire: the unit faces its target (a weapon of it cannot turn all round), else square to the view; the
   // log said what the orders did
   bool fireFaces_ = false, fireSaid_ = false;
+  std::string fireSays_;
   bool deathFires_ = false;  // --fx-death: it fires a weapon as it dies (a commander's explosion): made with its weapons
   float fireLift_ = 0;  // (an aircraft: its elevation)
   // --fx-death, --fx-move, --fx-build: the map under it, and whether its world is set up

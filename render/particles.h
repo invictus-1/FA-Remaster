@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "effect_try.h"
 #include "gfx.h"
 #include "linalg.h"
 #include "textures.h"
@@ -302,26 +303,11 @@ class Particles {
   double Now() const { return now_; }
   // [deathtest] (the map tool's death test; a game has none of it) Emitters played otherwise than their files say, in the
   // remastered look, by blueprint path as Vfs::Normalize has it: not at all, larger, slower, stronger, in another colour.
-  struct Try {
-    bool on = true;
-    float size = 1, time = 1, strength = 1;  // times its own; time 2: twice as long
-    bool colored = false;
-    Vec3 color{1, 1, 1};  // in place of its own hue, linear (its brightness stays; a simulated fire's smoke keeps its own)
-    bool Plain() const { return on && size == 1 && time == 1 && strength == 1 && !colored; }
-    bool operator==(const Try& t) const {
-      return on == t.on && size == t.size && time == t.time && strength == t.strength && colored == t.colored && color.x == t.color.x && color.y == t.color.y && color.z == t.color.z;
-    }
-  };
+  using Try = EffectTry;  // effect_try.h
   // Clears all that plays.
   void SetTries(const std::unordered_map<std::string, Try>& tries);
   // While set: every emitter asked for in the remastered look, in the order they first came.
-  struct Played {
-    std::string path;
-    int count = 0, blend = 0;
-    double first = 0;
-    bool ours = false;     // its file is one of the visuals track's
-    bool covered = false;  // a volume was drawn in its place (the last time)
-  };
+  using Played = EffectPlayed;
   std::vector<Played>* played = nullptr;
   // The modern look: how much brighter than its texture a particle that adds its light is (it is
   // light, and the picture's last pass brings it back into what a screen shows).

@@ -247,7 +247,7 @@ function __fxMakeWeapons(u)
   local bp = rawget(u, '__bp')
   if type(bp) ~= 'table' or type(bp.Weapon) ~= 'table' then return end
   for _, wbp in ipairs(bp.Weapon) do
-    if type(wbp) == 'table' and not wbp.DummyWeapon then
+    if type(wbp) == 'table' and not wbp.DummyWeapon and wbp.Label then  -- (one without a label only finds targets: the unit's OnCreate stops at it)
       local label = wbp.Label or ''
       local cls
       if type(u.GetWeaponClass) == 'function' then
@@ -449,6 +449,7 @@ function __fxOrder(id, x, y, z, labels, manual, stop)
     elseif namedCount == 0 and bp.CannotAttackGround then
       line = 'cannot fire at the ground (name it to make it)'
     else
+      if named['+' .. key] then f.enabled = true end  -- (the map tool's: one its script has switched off - an upgrade's, one that fires only from rest - fires all the same)
       f.wanted = Vector(t[1], t[2], t[3])
       __fxSetTarget(w, t)
       line = 'has the point as its target'

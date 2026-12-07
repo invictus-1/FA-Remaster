@@ -142,6 +142,7 @@ class World {
   // [deathtest] (the map tool) What a play of effects left is taken away and the clock set back to 0: the emitters, explosions,
   // pieces, wrecks and marks on the ground. The map itself, its props and its heights stay as they are. Between frames.
   void ForgetPlay();
+  float tryShot = 1;  // [effectspage] (the map tool's player) the shots' models, times their size
   // How the blueprints look as the simulation has them (a running game hands this over once it has
   // started): models and strategic icons then take their names from it instead of from .bp files.
   void SetLooks(const std::vector<BlueprintLook>& looks);

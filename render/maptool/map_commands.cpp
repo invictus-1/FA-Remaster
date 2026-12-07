@@ -368,6 +368,43 @@ const std::vector<Command>& Commands() {
         {"speed", "number", false, 0.02, 4, "1 as in the game, 0.1 ten times slower (as it was)"},
         {"loop", "yesno", false, 0, 0, "from the start again at its end (as it was)"},
         {"paused", "yesno", false, 0, 0, "held at its first moment (no)"}}},
+      {"weapon_list",
+       "A unit's weapons: label, name, what it shoots (a shot's id, or beam), what it can hit, its reach, whether an order fires it (overcharge, a missile).",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"}}},
+      {"weapon_play",
+       "A unit fires one of its weapons where it stands (unit_show or unit_place first), by its own script, as in the game: it gets its target at second 1. play_get then gives the parts (muzzle, shot, trail, beam, "
+       "hit), play_part changes them, play_set steers it. The map and the files stay as they are.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"},
+        {"weapon", "text", false, 0, 0, "its label of weapon_list, or all: every one that shoots at the ground (the first)"},
+        {"target", "text", false, 0, 0, "a unit's id to stand there and be hit, or ground (ground; an aircraft or a submarine for what hits only those)"},
+        {"distance", "number", false, 1, 500, "how far ahead of it (well within its reach)"},
+        {"turn", "number", false, -180, 180, "degrees to its right from straight ahead: its turret has to turn (where the weapon points by itself: 180 for a rear turret)"},
+        {"beside", "yesno", false, 0, 0, "the game's own unit and effects to the right of ours, where there is one of ours (as unit_show has it)"},
+        {"seconds", "number", false, 3, 90, "how long the play is; it stops firing 2.5 before its end (10; 16 by an order)"},
+        {"speed", "number", false, 0.02, 4, "1 as in the game, 0.1 ten times slower (as it was)"},
+        {"loop", "yesno", false, 0, 0, "from the start again at its end (as it was)"},
+        {"paused", "yesno", false, 0, 0, "held at its first moment (no)"},
+        {"look", "text", false, 0, 0, "the view from the side on: all (it and what it fires at), unit, hit, or stay: the view as it is (all the first time a weapon plays, then stay)"}}},
+      {"effect_list",
+       "The effects that effect_play plays alone: group (the game's name for effects that go together, as a flash or a hit), emitter (one effect), shot (a shell or missile, flying and hitting), entity (a nuke's "
+       "explosion and its like). Beams and trails play with their weapon or shot.",
+       {{"search", "text", false, 0, 0, "words its name or kind must contain (ours: where we made one)"}, {"most", "number", false, 1, 2000, "how many at most (200)"}}},
+      {"effect_play",
+       "Plays one effect alone on the map, where the view looks or at x, z. play_get, play_part, play_set, play_save and play_stop work on it as on a death.",
+       {{"effect", "text", true, 0, 0, "its name of effect_list"},
+        {"kind", "text", false, 0, 0, "group, emitter, shot or entity, where two have one name"},
+        {"x", "number", false, 0, 8192, "where (what the view looks at)"},
+        {"z", "number", false, 0, 8192, "where"},
+        {"height", "number", false, -20, 200, "above the ground or the water (0; a shot 1.5)"},
+        {"distance", "number", false, 1, 200, "a shot: how far it flies (12)"},
+        {"hit", "text", false, 0, 0, "a shot: what it meets: land, unit, water, underwater, shield, air or none (land)"},
+        {"faction", "text", false, 0, 0, "as that faction plays it, where we made one of its own: uef, aeon, cybran or seraphim"},
+        {"beside", "yesno", false, 0, 0, "the game's own to the right of ours (no)"},
+        {"apart", "number", false, 1, 100, "how far apart the two are (8)"},
+        {"seconds", "number", false, 2, 90, "how long the play is (6; an entity 30)"},
+        {"speed", "number", false, 0.02, 4, "1 as in the game, 0.1 ten times slower (as it was)"},
+        {"loop", "yesno", false, 0, 0, "from the start again at its end (as it was)"},
+        {"paused", "yesno", false, 0, 0, "held at its first moment (no)"}}},
       {"play_set",
        "Steers what plays: hold it, slow it, go to a moment, step on or back. Going to a moment or stepping holds it there unless paused is given as no; it answers when the moment is shown.",
        {{"paused", "yesno", false, 0, 0, "yes holds it, no lets it go on (from the start, at its end)"},
@@ -376,7 +413,7 @@ const std::vector<Command>& Commands() {
         {"speed", "number", false, 0.02, 4, "1 as in the game, 0.1 ten times slower"},
         {"loop", "yesno", false, 0, 0, "from the start again at its end"}}},
       {"play_get",
-       "What plays, its moment, and its parts: each explosion effect by name with its kind (glow, smoke, dark, shimmer), when it first came, how often, whether it is ours, and what is tried on it. "
+       "What plays, its moment, and its parts: each effect by name with its kind (glow, smoke, dark, shimmer, beam, trail), when it first came, how often, whether it is ours, and what is tried on it. "
        "in_fireball: the big explosion is drawn in its place. Parts come into the list as the play reaches them.",
        {}},
       {"play_part",
@@ -387,11 +424,13 @@ const std::vector<Command>& Commands() {
         {"size", "number", false, 0.05, 10, "times its own size"},
         {"time", "number", false, 0.1, 10, "2: twice as long, 0.5: half as long"},
         {"strength", "number", false, 0, 10, "times its own brightness, or thickness for smoke"},
+        {"count", "number", false, 0, 10, "times as many (not for beams, trails and pieces)"},
+        {"throw", "number", false, 0, 10, "how fast they are thrown, times their own speed (as count)"},
         {"color", "colour", false, 0, 1, "another colour, linear: [red, green, blue]; null: its own again"},
         {"reset", "yesno", false, 0, 0, "first as its file has it"},
         {"again", "yesno", false, 0, 0, "in place of the last change of its parts (one undo for both)"}}},
-      {"play_save", "Writes what is tried on the unit that plays to <work>/effects/<id>_death.json, for the effects' files to be made by it.", {}},
-      {"play_load", "Tries what play_save wrote for the unit that plays.", {}},
+      {"play_save", "Writes what is tried on what plays to <work>/effects (<id>_death.json, <id>_<weapon>.json, effect_<name>.json), for the effects' files to be made by it.", {}},
+      {"play_load", "Tries what play_save wrote for what plays.", {}},
       {"play_stop", "Ends the play: the unit stands there again and the ground is clean.", {}},
       {"quit", "Closes the map tool.", {}},
   };
@@ -571,7 +610,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -897,7 +936,10 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
   render::BpValue bp;
   if (const auto text = vfs_->ReadFile(world.models.UnitBlueprintPath(id))) render::ReadBlueprintFile(*text, &bp);
   const std::string motion = bp["Physics"]["MotionType"].StringOr("");
-  const bool ship = motion == "RULEUMT_Water" || motion == "RULEUMT_SurfacingSub";
+  const render::BpValue& stands = bp["Physics"]["BuildOnLayerCaps"];  // (a naval factory, a torpedo launcher: on water only)
+  const std::string layers = stands.StringOr("");
+  const bool naval = stands.IsTable() ? stands["LAYER_Water"].boolean && !stands["LAYER_Land"].boolean : layers.find("Water") != std::string::npos && layers.find("Land") == std::string::npos;
+  const bool ship = motion == "RULEUMT_Water" || motion == "RULEUMT_SurfacingSub" || (motion == "RULEUMT_None" && naval);
   // the most level place, the fewest props on it, near the map's middle rather than far
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
@@ -949,6 +991,7 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
     camera.pitch = 30 * kDegree;
     camera.distance = std::max((wide + apart * 2) * 1.45f, size.y * 2.8f);
     Settle();
+    playedLast_.clear();
   }
   unitShown_ = id, unitBeside_ = beside;
   if (const auto trial = lightTrials_.find(id); trial != lightTrials_.end()) ShowLights(id, std::string(trial->second), why);
@@ -1276,22 +1319,37 @@ void MapCommands::StopPlay() {
 }
 
 static std::string TryJson(const render::Particles::Try& t) {
-  return std::string("{\"on\":") + YesNo(t.on) + ",\"size\":" + Number(t.size) + ",\"time\":" + Number(t.time) + ",\"strength\":" + Number(t.strength) + ",\"color\":" + (t.colored ? Triple(t.color) : "null") + "}";
+  return std::string("{\"on\":") + YesNo(t.on) + ",\"size\":" + Number(t.size) + ",\"time\":" + Number(t.time) + ",\"strength\":" + Number(t.strength) + ",\"count\":" + Number(t.count) + ",\"throw\":" + Number(t.speed) + ",\"color\":" + (t.colored ? Triple(t.color) : "null") + "}";
 }
 
 std::string MapCommands::PlayJson(bool parts) const {
   if (!player_.On()) return "{\"playing\":null}";
-  std::string out = "{\"playing\":" + Quoted(player_.Unit()) + ",\"time\":" + Number(std::round(player_.Time() * 1000) / 1000) + ",\"seconds\":" + Number(player_.Seconds()) + ",\"dies_at\":" +
-                    Number(Player::kDiesAt) + ",\"paused\":" + YesNo(player_.paused) + ",\"speed\":" + Number(player_.speed) + ",\"loop\":" + YesNo(player_.loop) + ",\"beside\":" + YesNo(player_.What().beside) +
-                    ",\"overkill\":" + Number(player_.What().overkill);
+  const Player::Wanted& what = player_.What();
+  const bool death = what.kind == Player::Wanted::Death;
+  std::string out = "{\"playing\":" + Quoted(what.kind == Player::Wanted::Effect ? what.key.substr(7) : what.unit) + ",\"kind\":\"" + (death ? "death" : what.kind == Player::Wanted::Weapon ? "weapon" : "effect") + "\"" + ",\"time\":" + Number(std::round(player_.Time() * 1000) / 1000) + ",\"seconds\":" + Number(player_.Seconds()) + (death ? ",\"dies_at\":" + Number(Player::kDiesAt) : std::string()) + ",\"paused\":" + YesNo(player_.paused) + ",\"speed\":" + Number(player_.speed) + ",\"loop\":" + YesNo(player_.loop) + ",\"beside\":" + YesNo(what.beside) +
+                    (death ? ",\"overkill\":" + Number(what.overkill) : std::string());
+  if (what.kind == Player::Wanted::Weapon) {
+    std::string names;
+    for (const auto* list : {&what.weapons, &what.orders})
+      for (const std::string& w : *list) names += (names.empty() ? "" : ",") + Quoted(w);
+    std::string said;  // (of the ones that play: "MainGun: has the point as its target; ...")
+    for (std::string rest = player_.Said(); !rest.empty();) {
+      const std::string one = rest.substr(0, rest.find("; "));
+      rest.erase(0, one.size() + 2);
+      if (!one.ends_with("not named") && one.find("(--fx-manual") == std::string::npos) said += (said.empty() ? "" : "; ") + one;
+    }
+    out += ",\"weapons\":[" + names + "],\"fires_at\":" + Number(Player::kDiesAt) + ",\"holds_at\":" + Number(what.holds) + ",\"target\":" + Quoted(what.target.empty() ? "ground" : what.target) + ",\"distance\":" +
+           Number(std::round(std::hypot(what.to.x, what.to.z) * 10) / 10) + (said.empty() ? std::string() : ",\"said\":" + Quoted(said));
+  }
   if (!parts) return out + "}";
-  const EffectTries tries = TriesOf(player_.Unit());
+  const EffectTries tries = TriesOf(player_.Key());
   auto tried = [&](const std::string& name) {
     const auto t = tries.find(name);
     return t == tries.end() ? std::string() : ",\"tried\":" + TryJson(t->second);
   };
   out += ",\"parts\":[";
-  for (const auto& [name, what] : Player::Pieces()) out += (out.back() == '[' ? "" : ",") + std::string("{\"part\":") + Quoted(name) + ",\"kind\":\"piece\",\"is\":" + Quoted(what) + tried(name) + "}";
+  for (const auto& [name, is] : Player::Pieces())
+    if (player_.Has(name)) out += (out.back() == '[' ? "" : ",") + std::string("{\"part\":") + Quoted(name) + ",\"kind\":\"piece\",\"is\":" + Quoted(is) + tried(name) + "}";
   for (const Player::Part& p : player_.Parts())
     out += ",{\"part\":" + Quoted(p.name) + ",\"kind\":" + Quoted(p.kind) + ",\"first\":" + Number(std::round(p.first * 100) / 100) + ",\"count\":" + std::to_string(p.count) + ",\"ours\":" + YesNo(p.ours) +
            (p.covered ? ",\"in_fireball\":true" : "") + tried(p.name) + "}";
@@ -1315,14 +1373,260 @@ bool MapCommands::ChangeEffects(const std::string& unit, const EffectTries& trie
   return true;
 }
 
+std::string MapCommands::PlayFile() const {
+  std::string name = player_.What().kind == Player::Wanted::Death ? player_.Key() + "_death" : player_.Key();
+  for (char& c : name)
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') c = '_';
+  return work_ + "/effects/" + name + ".json";
+}
+
+// [effectspage]
+std::vector<MapCommands::WeaponKind> MapCommands::WeaponsOf(const std::string& unit) {
+  std::vector<WeaponKind> out;
+  render::BpValue bp;
+  const auto text = vfs_->ReadFile(picture_->world()->models.UnitBlueprintPath(unit));
+  if (!text || !render::ReadBlueprintFile(*text, &bp)) return out;
+  auto yes = [](const render::BpValue& b) { return b.kind == render::BpValue::Bool && b.boolean; };
+  const std::string motion = bp["Physics"]["MotionType"].StringOr("");
+  const bool ship = motion == "RULEUMT_Water" || motion == "RULEUMT_SurfacingSub";
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  auto ahead = [&](const std::string& name) {  // (the way a bone looks at rest)
+    for (const render::ModelBone& b : model->bones)
+      if (Lower(b.name) == Lower(name)) return render::Rotate(b.rotation, {0, 0, 1});
+    return render::Vec3{0, 0, 1};
+  };
+  for (const render::BpValue& w : bp["Weapon"].items) {
+    WeaponKind k;
+    k.label = w["Label"].StringOr("");
+    if (k.label.empty() || yes(w["DummyWeapon"]) || yes(w["FireOnDeath"]) || w["WeaponCategory"].StringOr("") == "Death" || Lower(k.label).find("death") != std::string::npos) continue;
+    k.name = w["DisplayName"].StringOr("");
+    if (const size_t end = k.name.find('>'); k.name.starts_with("<LOC") && end != std::string::npos) k.name.erase(0, end + 1);
+    if (k.name.empty()) k.name = k.label;
+    const std::string shot = w["ProjectileId"].StringOr("");
+    k.shoots = shot.empty() ? "beam" : shot.substr(shot.rfind('/') + 1);
+    if (k.shoots.ends_with("_proj.bp")) k.shoots.resize(k.shoots.size() - 8);
+    std::string caps;
+    for (const char* layer : {"Land", "Water", "Air", "Sub", "Seabed"})  // (from where the unit goes)
+      if ((std::string(layer) == "Air") == (motion == "RULEUMT_Air") && !(ship && std::string(layer) == "Land")) caps += w["FireTargetLayerCapsTable"][layer].StringOr("") + "|";
+    if (!w["FireTargetLayerCapsTable"].IsTable()) caps = "Land|Water";
+    const std::string type = w["TargetType"].StringOr("");
+    if (type == "RULEWTT_Projectile") k.at = "shots", k.plays = false;
+    else
+      for (const auto& [cap, is] : {std::pair<const char*, const char*>{"Land", "land"}, {"Water", "water"}, {"Air", "air"}, {"Sub", "underwater"}})
+        if (caps.find(cap) != std::string::npos && (!yes(w["CannotAttackGround"]) || std::string(cap) == "Air" || caps.find("Air") == std::string::npos)) k.at += (k.at.empty() ? "" : ",") + std::string(is);
+    k.reach = static_cast<float>(w["MaxRadius"].NumberOr(30)), k.nearest = static_cast<float>(w["MinRadius"].NumberOr(0));
+    k.order = yes(w["ManualFire"]);
+    k.nuke = yes(w["NukeWeapon"]);
+    const std::string low = Lower(k.label);
+    if (low.find("dummy") != std::string::npos || low == "guidancesystem" || low == "autoovercharge") k.plays = false;
+    const bool turret = yes(w["Turreted"]);
+    k.lobs = w["BallisticArc"].StringOr("") == "RULEUBA_HighArc";
+    // (the engine's angles go to the left. A turret that cannot turn all round: the way it looks at rest; then the arc the weapon fires in)
+    if (turret && w["TurretYawRange"].NumberOr(180) < 180) {
+      const render::Vec3 way = ahead(w["TurretBoneYaw"].StringOr(""));
+      const float rest = -std::atan2(way.x, way.z) / kDegree;
+      if (std::fabs(rest) > 45) k.turn = std::round(rest);
+    }
+    const double range = w["HeadingArcRange"].NumberOr(180), middle = std::remainder(w["HeadingArcCenter"].NumberOr(0), 360);
+    if (range < 180 && std::fabs(std::remainder(-static_cast<double>(k.turn) - middle, 360)) > range * 0.8) k.turn = static_cast<float>(-middle);
+    if (std::none_of(out.begin(), out.end(), [&](const WeaponKind& o) { return o.label == k.label; })) out.push_back(k);
+  }
+  return out;
+}
+
+const std::vector<MapCommands::EffectKind>& MapCommands::EffectsThere() {
+  if (!effectKinds_.empty()) return effectKinds_;
+  if (const auto text = vfs_->ReadFile("/lua/effecttemplates.lua")) {  // (its tables' names: each begins a line)
+    for (size_t at = 0; at < text->size();) {
+      const size_t end = std::min(text->find('\n', at), text->size());
+      size_t n = at;
+      while (n < end && (std::isalnum(static_cast<unsigned char>((*text)[n])) || (*text)[n] == '_')) ++n;
+      size_t e = n;
+      while (e < end && ((*text)[e] == ' ' || (*text)[e] == '\t')) ++e;
+      if (n > at && e < end && (*text)[e] == '=') {
+        const std::string name = text->substr(at, n - at);
+        if (name != "EmtBpPath" && name != "EmitterTempEmtBpPath" && name != "TableCat" && Lower(name).find("polytrail") == std::string::npos && Lower(name).find("beam") == std::string::npos) effectKinds_.push_back({name, "group", false});
+      }
+      at = end + 1;
+    }
+  }
+  for (const auto& [folder, kind] : {std::pair<const char*, const char*>{"/projectiles", "shot"}, {"/effects/entities", "entity"}})
+    for (const std::string& f : vfs_->FindFiles(folder, "*_proj.bp")) {
+      const std::string id = f.substr(f.rfind('/') + 1, f.size() - f.rfind('/') - 9);
+      if (Lower(f) == std::string(folder) + "/" + Lower(id) + "/" + Lower(id) + "_proj.bp") effectKinds_.push_back({id, kind, false});
+    }
+  for (const std::string& f : vfs_->FindFiles("/effects/emitters", "*_emit.bp")) {
+    const std::string name = Lower(f.substr(18, f.size() - 18 - 8));  // (as a part is named)
+    if (name.find('/') != std::string::npos || name.find("beam") != std::string::npos || name.find("polytrail") != std::string::npos) continue;  // (those hang on a shot or a weapon)
+    effectKinds_.push_back({name, "emitter", vfs_->Exists("/remastered/effects/emitters/" + name + "_emit.bp")});
+  }
+  return effectKinds_;
+}
+
+bool MapCommands::StartWeapon(const JsonValue& v, std::string* why) {
+  render::World& world = *picture_->world();
+  std::string id;
+  if (!UnitOf(v, &id, why)) return false;
+  const std::vector<WeaponKind> all = WeaponsOf(id);
+  const std::string wanted = Lower(v["weapon"].StringOr(""));
+  std::vector<WeaponKind> chosen;
+  for (const WeaponKind& k : all)
+    if (k.plays && (wanted == "all" ? !k.order && k.at.find("land") != std::string::npos : wanted.empty() ? chosen.empty() : wanted == Lower(k.label))) chosen.push_back(k);
+  if (chosen.empty()) return *why = wanted.empty() || wanted == "all" ? id + " has no weapon that can be played" : "it has no weapon \"" + v["weapon"].text + "\" that can be played: weapon_list gives them", false;
+  Player::Wanted w;
+  const std::string at = chosen[0].at;
+  float reach = 1e9f, nearest = 0;
+  for (const WeaponKind& k : chosen) (k.order ? w.orders : w.weapons).push_back(k.label), reach = std::min(reach, k.reach), nearest = std::max(nearest, k.nearest);
+  StopPlay();
+  const render::World::Figure* figure = nullptr;
+  const render::World::Figure* theirs = nullptr;
+  for (const render::World::Figure& f : world.figures)
+    if (f.unit == id) (f.original ? theirs : figure) = &f;
+  if (!figure) return *why = "no " + id + " stands there: unit_show or unit_place first", false;
+  const bool ground = at.find("land") != std::string::npos, sea = at.find("water") != std::string::npos || at.find("underwater") != std::string::npos;
+  w.kind = Player::Wanted::Weapon;
+  w.unit = id;
+  w.key = id + "_" + (wanted == "all" ? "all" : Lower(chosen[0].label));
+  w.color = figure->color;
+  w.target = Lower(v["target"].StringOr(ground ? "ground" : at.find("underwater") != std::string::npos ? "urs0203" : at == "air" ? "uea0102" : "ground"));
+  if (w.target == "ground") w.target.clear();
+  w.seconds = static_cast<float>(v["seconds"].NumberOr(chosen[0].nuke ? 45 : chosen[0].order || chosen[0].nearest > 40 ? 16 : 10));
+  w.holds = std::max(w.seconds - 2.5f, Player::kDiesAt + 0.5f);
+  const render::Model* model = world.models.Unit(id);
+  const render::Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+  const float wide = std::max(size.x, size.z);
+  w.beside = Yes(v["beside"], theirs != nullptr) && vfs_->Exists("/preview/" + id + "/" + id + "_lod0.scm");
+  w.apart = theirs ? std::hypot(theirs->position.x - figure->position.x, theirs->position.z - figure->position.z) : wide * 1.3f + 1;
+  w.at = figure->position;
+  w.right = {std::cos(figure->heading), 0, -std::sin(figure->heading)};
+  if (w.beside) w.right = {1, 0, 0}, w.at.x += w.apart * 0.5f;
+  if (w.beside && v["target"].kind != JsonValue::String && !w.target.empty()) w.apart = std::max(w.apart, 4.0f);
+  float far_ = static_cast<float>(v["distance"].NumberOr(std::max(std::min(reach * 0.6f, at == "air" ? 12.0f : chosen[0].nuke ? 120.0f : 14 + wide), std::min(nearest + 3, reach * 0.9f))));
+  const float turn = static_cast<float>(v["turn"].NumberOr(chosen[0].turn)) * kDegree;
+  if (chosen[0].lobs && v["distance"].kind != JsonValue::Number) far_ = std::max(far_, reach * 0.7f);
+  const render::Vec3 ahead{-w.right.z, 0, w.right.x};  // (its right hand is -right: it looks at the one who sees right as right)
+  float mapWidth = 0, mapHeight = 0;
+  picture_->MapSize(&mapWidth, &mapHeight);
+  for (int tried = 0; tried < 240; ++tried) {  // (a far one: where the map has room for it, then a little nearer)
+    const float by = turn + static_cast<float>(tried % 8) * 45 * kDegree;
+    w.to = ahead * (far_ * std::cos(by)) - w.right * (far_ * std::sin(by));
+    const render::Vec3 p = w.at + w.to;
+    if (far_ < 60 || (p.x > 4 && p.z > 4 && p.x < mapWidth - 4 && p.z < mapHeight - 4)) break;
+    if (tried % 8 == 7 && v["distance"].kind != JsonValue::Number) far_ *= 0.92f;
+  }
+  auto deep = [&](render::Vec3 p) { return p.x > 1 && p.z > 1 && p.x < mapWidth - 1 && p.z < mapHeight - 1 && picture_->GroundHeight(p.x, p.z) - picture_->TerrainHeight(p.x, p.z) >= 1; };
+  if (!ground && sea && unitShown_ == id && (!deep(w.at) || !deep(w.at + w.to))) {  // (one shown alone: on the nearest water with room)
+    float best = 1e30f;
+    const render::Vec3 from = w.at;
+    for (float z = 8; z < mapHeight; z += 8)
+      for (float x = 8; x < mapWidth; x += 8)
+        if (const float d = std::hypot(x - from.x, z - from.z); d < best && deep({x, 0, z}) && deep(render::Vec3{x, 0, z} + w.to) && deep({x + wide, 0, z}) && deep({x - wide, 0, z}) && deep({x, 0, z + wide}) && deep({x, 0, z - wide}))
+          best = d, w.at = {x, 0, z};
+  }
+  const render::Vec3 there = w.at + w.to;
+  if (there.x < 1 || there.z < 1 || there.x > mapWidth - 1 || there.z > mapHeight - 1) return *why = "what it would fire at lies outside the map: another distance or turn, or the unit elsewhere", false;
+  if (!ground && sea && picture_->GroundHeight(there.x, there.z) - picture_->TerrainHeight(there.x, there.z) < 1) return *why = "it fires at what is in the water, and there is none " + Number(std::round(far_)) + " ahead of it: unit_place it on deep water", false;
+  if (!w.target.empty()) {
+    render::BpValue bp;
+    const auto text = Plain(w.target, 32, true) ? vfs_->ReadFile(world.models.UnitBlueprintPath(w.target)) : std::nullopt;
+    if (!text || !render::ReadBlueprintFile(*text, &bp)) return *why = "there is no unit \"" + w.target + "\" to fire at; unit_list gives them", false;
+    const std::string motion = bp["Physics"]["MotionType"].StringOr("");
+    w.to.y = motion == "RULEUMT_SurfacingSub" ? -0.4f : motion == "RULEUMT_Air" ? static_cast<float>(bp["Physics"]["Elevation"].NumberOr(18)) : static_cast<float>(bp["SizeY"].NumberOr(1)) * 0.5f;
+  }
+  const std::string look = Lower(v["look"].StringOr(playedLast_ == w.key ? "stay" : "all"));
+  if (look != "all" && look != "unit" && look != "hit" && look != "stay") return *why = "look is all, unit, hit or stay", false;
+  float lift = 0;  // (an aircraft fires from its height)
+  render::BpValue own;
+  if (const auto text = vfs_->ReadFile(world.models.UnitBlueprintPath(id)); text && render::ReadBlueprintFile(*text, &own) && own["Physics"]["MotionType"].StringOr("") == "RULEUMT_Air")
+    lift = std::max(static_cast<float>(own["Physics"]["Elevation"].NumberOr(2)), 2.0f);
+  if (!player_.Start(w, TriesOf(w.key), why)) return StopPlay(), *why = "it cannot be played: " + *why, false;
+  playedLast_ = w.key;
+  for (render::World::Figure& f : world.figures)
+    if (&f == figure || (w.beside && &f == theirs)) f.hidden = true;
+  if (look != "stay") {  // (from the side, a little from behind it)
+    camera.target = w.at + w.to * (look == "all" ? 0.5f : look == "hit" ? 1.0f : 0.0f);
+    const float high = look == "unit" ? lift : look == "hit" ? std::max(at == "air" ? w.to.y : 0, 0.0f) : std::max(at == "air" ? w.to.y : 0, lift);  // (an aircraft over it: from low down, the sky in the picture's upper half)
+    camera.heading = std::atan2(-w.right.z, w.right.x) - (w.beside ? 60 : 115) * kDegree;  // (beside each other: ours on the left)
+    camera.pitch = (high > 0 ? 8 : 28) * kDegree;
+    camera.distance = ((look == "all" ? far_ + wide : look == "hit" ? 6 + wide : 2 + wide * 1.3f) + (w.beside ? w.apart : 0)) * 1.05f + high * 1.6f;
+    Settle();
+  }
+  return true;
+}
+
+bool MapCommands::StartEffect(const JsonValue& v, std::string* why) {
+  const std::string wanted = Lower(v["effect"].text);
+  const EffectKind* kind = nullptr;
+  for (const EffectKind& k : EffectsThere())
+    if (Lower(k.name) == wanted && (!kind || v["kind"].StringOr("") == k.kind)) kind = &k;
+  if (!kind) return *why = "there is no effect \"" + v["effect"].text + "\"; effect_list gives them", false;
+  StopPlay();
+  Player::Wanted w;
+  w.kind = Player::Wanted::Effect;
+  w.effect = kind->kind == "emitter" ? "/effects/emitters/" + kind->name + "_emit.bp" : kind->name;
+  w.shot = kind->kind == "shot", w.entity = kind->kind == "entity";
+  w.key = "effect_" + Lower(kind->name);
+  w.hit = Lower(v["hit"].StringOr("land"));
+  w.faction = Lower(v["faction"].StringOr(""));
+  if (w.hit != "land" && w.hit != "unit" && w.hit != "water" && w.hit != "underwater" && w.hit != "shield" && w.hit != "air" && w.hit != "none") return *why = "hit is land, unit, water, underwater, shield, air or none", false;
+  if (!w.faction.empty() && w.faction != "uef" && w.faction != "aeon" && w.faction != "cybran" && w.faction != "seraphim") return *why = "faction is uef, aeon, cybran or seraphim", false;
+  w.seconds = static_cast<float>(v["seconds"].NumberOr(w.entity ? 30 : 6));
+  w.beside = Yes(v["beside"], false);
+  w.apart = static_cast<float>(v["apart"].NumberOr(8));
+  w.right = {std::cos(camera.heading), 0, -std::sin(camera.heading)};
+  w.at = {static_cast<float>(v["x"].NumberOr(camera.target.x)), static_cast<float>(v["height"].NumberOr(w.shot ? 1.5 : 0)), static_cast<float>(v["z"].NumberOr(camera.target.z))};
+  float mapWidth = 0, mapHeight = 0;
+  picture_->MapSize(&mapWidth, &mapHeight);
+  if (w.at.x < 0 || w.at.z < 0 || w.at.x > mapWidth || w.at.z > mapHeight) return *why = "that place lies outside the map", false;
+  if (w.shot) {  // (across the picture; beside each other: away from the eye)
+    const float far_ = static_cast<float>(v["distance"].NumberOr(12));
+    const render::Vec3 way = w.beside ? render::Vec3{w.right.z, 0, -w.right.x} : w.right;
+    w.at = w.at - way * (far_ * 0.5f);
+    w.to = way * far_;
+  }
+  if (!player_.Start(w, TriesOf(w.key), why)) return StopPlay(), *why = "it cannot be played: " + *why, false;
+  playedLast_ = w.key;
+  return true;
+}
+
 bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over) {
-  if (name != "death_play" && !name.starts_with("play_")) return false;
+  if (name != "death_play" && name != "weapon_play" && name != "weapon_list" && !name.starts_with("effect_") && !name.starts_with("play_")) return false;
   auto done = [&](const std::string& json) { return Done(json), true; };
   auto failed = [&](const std::string& wrong) { return Failed(wrong), true; };
   auto wait = [&] { return settle_ = 2, *over = false, true; };
   std::string why;
   if (name == "play_get") return done(PlayJson(true));
   if (name == "play_stop") return StopPlay(), done(PlayJson(false));
+  if (name == "weapon_list") {
+    std::string id, out;
+    if (!UnitOf(v, &id, &why)) return failed(why);
+    for (const WeaponKind& k : WeaponsOf(id))
+      out += (out.empty() ? "" : ",") + std::string("{\"weapon\":") + Quoted(k.label) + ",\"name\":" + Quoted(k.name) + ",\"shoots\":" + Quoted(k.shoots) + ",\"at\":" + Quoted(k.at) + ",\"reach\":" + Number(k.reach) + ",\"nearest\":" +
+             Number(k.nearest) + ",\"by_order\":" + YesNo(k.order) + ",\"plays\":" + YesNo(k.plays) + "}";
+    return done("{\"unit\":" + Quoted(id) + ",\"weapons\":[" + out + "]}");
+  }
+  if (name == "effect_list") {
+    std::vector<std::string> words(1);
+    for (const char c : Lower(v["search"].StringOr("")))
+      if (c != ' ') words.back() += c;
+      else if (!words.back().empty()) words.emplace_back();
+    const int most = static_cast<int>(v["most"].NumberOr(200));
+    std::string out;
+    int n = 0;
+    for (const EffectKind& k : EffectsThere()) {
+      const std::string all = Lower(k.name) + " " + k.kind + (k.ours ? " ours" : "");
+      if (!std::all_of(words.begin(), words.end(), [&](const std::string& w) { return all.find(w) != std::string::npos; }) || ++n > most) continue;
+      out += (out.empty() ? "" : ",") + std::string("{\"effect\":") + Quoted(k.name) + ",\"kind\":\"" + k.kind + "\",\"ours\":" + YesNo(k.ours) + "}";
+    }
+    return done("{\"count\":" + std::to_string(n) + ",\"effects\":[" + out + "]}");
+  }
+  if (name == "weapon_play" || name == "effect_play") {
+    if (!(name == "weapon_play" ? StartWeapon(v, &why) : StartEffect(v, &why))) return failed(why);
+    player_.paused = Yes(v["paused"], false);
+    player_.speed = static_cast<float>(v["speed"].NumberOr(player_.speed));
+    player_.loop = Yes(v["loop"], player_.loop);
+    return done(PlayJson(false));
+  }
   if (name == "death_play") {
     render::World& world = *picture_->world();
     std::string id;
@@ -1336,7 +1640,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     const render::Model* model = world.models.Unit(id);
     const render::Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
     Player::Wanted w;
-    w.unit = id;
+    w.unit = w.key = id;
     w.heading = figure->heading;
     w.color = figure->color;
     w.overkill = static_cast<float>(v["overkill"].NumberOr(0.2));
@@ -1356,9 +1660,10 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     player_.loop = Yes(v["loop"], player_.loop);
     for (render::World::Figure& f : world.figures)
       if (&f == figure || (w.beside && &f == theirs)) f.hidden = true;
+    playedLast_ = id;
     return done(PlayJson(false));
   }
-  if (!player_.On()) return failed("nothing plays: death_play first");
+  if (!player_.On()) return failed("nothing plays: death_play, weapon_play or effect_play first");
   if (name == "play_set") {
     player_.speed = static_cast<float>(v["speed"].NumberOr(player_.speed));
     player_.loop = Yes(v["loop"], player_.loop);
@@ -1370,7 +1675,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     if (!player_.On()) return StopPlay(), failed("it cannot be played again");
     return go ? wait() : done(PlayJson(false));
   }
-  const std::string unit = player_.Unit(), file = work_ + "/effects/" + unit + "_death.json";
+  const std::string unit = player_.Key(), file = PlayFile();
   EffectTries tries = TriesOf(unit);
   auto changed = [&](bool again) {
     for (auto t = tries.begin(); t != tries.end();) t = t->second.Plain() ? tries.erase(t) : std::next(t);
@@ -1382,6 +1687,8 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     t->size = static_cast<float>(from["size"].NumberOr(t->size));
     t->time = static_cast<float>(from["time"].NumberOr(t->time));
     t->strength = static_cast<float>(from["strength"].NumberOr(t->strength));
+    t->count = static_cast<float>(from["count"].NumberOr(t->count));
+    t->speed = static_cast<float>(from["throw"].NumberOr(t->speed));
     if (NullGiven(from, "color")) t->colored = false, t->color = {1, 1, 1};
     const auto& c = from["color"].items;
     if (c.size() == 3) t->colored = true, t->color = {static_cast<float>(c[0].number), static_cast<float>(c[1].number), static_cast<float>(c[2].number)};
@@ -1390,7 +1697,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     std::error_code error;
     std::filesystem::create_directories(work_ + "/effects", error);
     std::ofstream out(file + ".new", std::ios::binary);
-    out << "{\n  \"unit\": " << Quoted(unit) << ",\n  \"parts\": {";
+    out << "{\n  \"" << (player_.Unit().empty() ? "effect" : "unit") << "\": " << Quoted(player_.Unit().empty() ? unit.substr(7) : player_.Unit()) << ",\n  \"parts\": {";
     for (auto t = tries.begin(); t != tries.end(); ++t) out << (t == tries.begin() ? "\n    " : ",\n    ") << Quoted(t->first) << ": " << TryJson(t->second);
     out << "\n  }\n}\n";
     out.close();
@@ -1399,7 +1706,8 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     return done("{\"saved\":" + Quoted(file) + ",\"parts\":" + std::to_string(tries.size()) + "}");
   }
   std::vector<std::string> names;
-  for (const auto& p : Player::Pieces()) names.push_back(p.first);
+  for (const auto& p : Player::Pieces())
+    if (player_.Has(p.first)) names.push_back(p.first);
   for (const Player::Part& p : player_.Parts()) names.push_back(p.name);
   if (name == "play_load") {
     std::ifstream in(file, std::ios::binary);
@@ -1409,7 +1717,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     tries.clear();
     for (const auto& [part, values] : j["parts"].members)
       if (part.size() < 100 && tries.size() < 500) read(values, &tries[Lower(part)]);
-    for (auto& [part, t] : tries) t.size = std::clamp(t.size, 0.05f, 10.0f), t.time = std::clamp(t.time, 0.1f, 10.0f), t.strength = std::clamp(t.strength, 0.0f, 10.0f);
+    for (auto& [part, t] : tries) t.size = std::clamp(t.size, 0.05f, 10.0f), t.time = std::clamp(t.time, 0.1f, 10.0f), t.strength = std::clamp(t.strength, 0.0f, 10.0f), t.count = std::clamp(t.count, 0.0f, 10.0f), t.speed = std::clamp(t.speed, 0.0f, 10.0f);
     return changed(false);
   }
   // play_part
@@ -2328,7 +2636,7 @@ bool MapCommands::Begin(double tick) {
           const EffectTries& tries = name == "undo" ? c.effectsBefore : c.effectsAfter;
           effectTries_[c.unit] = tries;
           std::string wrong;
-          if (player_.Unit() == c.unit && !player_.Try(tries, &wrong)) std::fprintf(stderr, "moho64map: play: %s\n", wrong.c_str()), StopPlay();
+          if (player_.Key() == c.unit && !player_.Try(tries, &wrong)) std::fprintf(stderr, "moho64map: play: %s\n", wrong.c_str()), StopPlay();
         } else if (c.command == "unit_lights") {
           std::string wrong;
           if (!ShowLights(c.unit, name == "undo" ? c.lightsBefore : c.lightsAfter, &wrong)) std::fprintf(stderr, "moho64map: lights: %s\n", wrong.c_str());

@@ -1,4 +1,5 @@
-// The map tool's player: a unit's death on the open map, by its own script (render/fx_stand.h) and without a game, on a clock
+// The map tool's player: a unit's death, its weapons firing, or one effect or shot, on the open map, by the game's scripts
+// (render/fx_stand.h) and without a game, on a clock
 // of its own: paused, slow, stepped, wound back. Going back is played again from the start, unseen frame by frame, with the
 // same random numbers. What it is made of can be switched off and changed, to try it. The game's and our files stay as they are.
 #pragma once
@@ -26,7 +27,18 @@ class Player {
   ~Player() { Stop(); }
 
   struct Wanted {
-    std::string unit;
+    enum Kind { Death, Weapon, Effect } kind = Death;
+    std::string unit;                // (an effect's: "")
+    // a weapon: which (none: all that shoot at the ground), those fired by an order, what they shoot at (a unit's id, "": the ground), and where, from `at`
+    std::vector<std::string> weapons, orders;
+    std::string target;
+    render::Vec3 to;                 // (y: above the ground or the water)
+    float holds = 0;                 // seconds into the play when it stops firing
+    // an effect: the game's name for it, emitters with commas between, an effect entity or a shot (flying by `to`, `hit` what it meets)
+    std::string effect, hit = "land", faction;
+    bool shot = false, entity = false;
+    // what is tried is kept by it, and its file named by it: a death's the unit's id
+    std::string key;
     render::Vec3 at;       // (its height: the ground's)
     float heading = 0;     // radians
     bool beside = false;   // the original's death to the right of ours as `right` goes
@@ -42,6 +54,8 @@ class Player {
   void Stop();
   bool On() const { return stand_ != nullptr; }
   const std::string& Unit() const { return wanted_.unit; }
+  const std::string& Key() const { return wanted_.key; }
+  std::string Said() const { return stand_ ? stand_->FireSaid() : std::string(); }  // (what its weapons were told)
   const Wanted& What() const { return wanted_; }
 
   bool paused = false, loop = false;
@@ -58,7 +72,7 @@ class Player {
   double TickNow() const;
 
   struct Part {
-    std::string name, kind;  // kind: glow, smoke, dark, shimmer (emitters), piece
+    std::string name, kind;  // kind: glow, smoke, dark, shimmer (emitters), beam, trail, piece
     int count = 0;
     double first = 0;        // seconds into the play
     bool ours = false, covered = false;
@@ -66,6 +80,7 @@ class Player {
   std::vector<Part> Parts() const;
   // The parts that are no emitters, with what each is.
   static const std::vector<std::pair<std::string, std::string>>& Pieces();
+  bool Has(const std::string& piece) const;  // (a weapon's play throws no debris, a death's no shots)
 
  private:
   bool Again(std::string* why);  // from the start
