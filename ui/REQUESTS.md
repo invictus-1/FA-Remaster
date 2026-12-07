@@ -3134,6 +3134,22 @@ weight and isn't a resource hog". All of this is in render/maptool or render/bui
    leave them out already; a language model still gets them.
 6. `map_open` on such a file says that materials.json cannot be read; it is the map itself.
 
+### 68. Takumi's Place: props by command, with undo, saved beside the map (2026-12-07 12:25; OPEN, blocks the Place panel)
+
+Row 3 of Takumi's list (visuals/MAP_TOOLS_SPEC.md): props from the game's and our own library; turn, size, scatter, the bases and roads kept
+clear. Chris said go on with it here at 12:17. Change names and shapes as you like, and tell me; the panel follows you.
+
+1. `prop_list {search}`: name, kind (tree, bush, rock, wreck, other), where from (game, ours), its size in world units. Those of this map first.
+2. `prop_place {prop, x, z, heading, size}`: one, standing on the ground. Answers with its number.
+3. `prop_scatter {props, points | pixels, radius, spacing, size_from, size_to, steep, seed, keep, again}`: a stroke that sets props along the path, turned by
+   chance. `keep` as in protect_set (walked ground stays free; on by default), never in water unless asked. `again` as with sculpt.
+4. `prop_erase {points | pixels, radius, prop, again}`: takes away props under the brush, our placed ones and, if you can, the map's own (hidden, not deleted).
+5. `prop_at {pixel_x, pixel_y | x, z}` and `prop_change {number, x, z, heading, size}`, `prop_remove {number}`: choose one, then move, turn, resize.
+   As C++ for the panel: the outline or box of the chosen one, to draw a ring round it.
+6. undo, redo, Unsaved, LastChange, Compare and overlay_save as for the other changes (a file of its own in the overlay), read by the game's picture.
+   Picture only: the simulation does not know them, so no unit can reclaim or bump into them.
+7. A small picture of each prop for the panel's tiles, as `Thumbnail(name) -> RGBA 128 x 128` made when asked, some a frame. Without it I show names.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
