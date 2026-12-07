@@ -25,7 +25,8 @@
 
 namespace {
 
-constexpr const char* kTitle = "FA Remastered map tool";
+constexpr const char* kTitle = "Takumi";
+constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: which --work folder it has open)
 
 struct Options {
   std::string fa, init, work, terrain;
@@ -35,7 +36,52 @@ struct Options {
   bool behind = false;
 };
 
+// The program has no console. What it prints goes where its starter sends it (a file or a pipe: map_mcp.py does), else into
+// `log`; --commands, --version and the usage go to the console it was started from.
+bool PrintsSomewhere() {
+  const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  const DWORD kind = out && out != INVALID_HANDLE_VALUE ? GetFileType(out) : FILE_TYPE_UNKNOWN;
+  return kind == FILE_TYPE_DISK || kind == FILE_TYPE_PIPE;
+}
+void PrintToConsole() {
+  if (PrintsSomewhere() || !AttachConsole(ATTACH_PARENT_PROCESS)) return;
+  std::freopen("CONOUT$", "w", stdout);
+  std::freopen("CONOUT$", "w", stderr);
+}
+void PrintToFile(const std::string& log) {
+  if (PrintsSomewhere()) return;
+  if (std::FILE* f = std::fopen(log.c_str(), "wb")) std::fclose(f);  // (begun anew)
+  std::freopen(log.c_str(), "a", stdout);
+  std::freopen(log.c_str(), "a", stderr);
+  std::setvbuf(stderr, nullptr, _IONBF, 0);
+}
+
+// The start failed: said in the log, and in a box to a person who started it by hand.
+int CannotStart(const std::string& why, bool behind) {
+  std::fprintf(stderr, "moho64map: %s\n", why.c_str());
+  if (!behind && !PrintsSomewhere()) MessageBoxA(nullptr, why.c_str(), kTitle, MB_OK | MB_ICONERROR);
+  return 1;
+}
+
+// A number for a work folder, the same for every way of writing its letters (never 0).
+unsigned FolderNumber(const std::string& folder) {
+  unsigned n = 2166136261u;
+  for (const char c : folder) n = (n ^ static_cast<unsigned char>(c >= 'A' && c <= 'Z' ? c + 32 : c)) * 16777619u;
+  return n | 1;
+}
+void ShowWindowOf(unsigned folder) {
+  EnumWindows(
+      [](HWND w, LPARAM of) -> BOOL {
+        if (reinterpret_cast<LPARAM>(GetPropA(w, kFolderMark)) != of) return TRUE;
+        if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
+        SetForegroundWindow(w);
+        return FALSE;
+      },
+      static_cast<LPARAM>(folder));
+}
+
 int Usage() {
+  PrintToConsole();
   std::fprintf(stderr,
                "usage: moho64map --fa <the game's folder> [--maps <folder of map folders>]... [--remasters <folder>]...\n"
                "                 [--init <init file>] [--work <folder>] [--map NAME] [--size WxH] [--behind]\n"
@@ -136,6 +182,7 @@ struct Steering {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc == 2) PrintToConsole();
   if (argc == 2 && std::string(argv[1]) == "--version") return std::printf("moho64map: build %s\n", moho::BuildStamp()), 0;
   if (argc == 2 && std::string(argv[1]) == "--commands") return std::printf("%s\n", maptool::CommandList().c_str()), 0;
   Options o;
@@ -148,21 +195,32 @@ int main(int argc, char** argv) {
     o.work = (std::filesystem::path(exe).parent_path() / "map-work").string();
   }
   o.work = std::filesystem::absolute(o.work, ec).generic_string();
+  while (o.work.size() > 3 && o.work.back() == '/') o.work.pop_back();
   std::filesystem::create_directories(o.work + "/shots", ec);
+  // one program a work folder: a second start shows the first one's window and ends
+  const unsigned folder = FolderNumber(o.work);
+  CreateMutexA(nullptr, FALSE, ("Local\\moho64map-" + std::to_string(folder)).c_str());  // (the system lets go of it at the program's end)
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (!o.behind) ShowWindowOf(folder);
+    return std::fprintf(stderr, "moho64map: already open with the work folder %s\n", o.work.c_str()), 3;
+  }
+  PrintToFile(o.work + "/log.txt");
 
   moho::Vfs vfs;
-  if (!MountFiles(o, &vfs)) return std::fprintf(stderr, "moho64map: no game files found (--fa, --init)\n"), 1;
+  if (!MountFiles(o, &vfs)) return CannotStart("no game files found (--fa, --init)", o.behind);
   std::string error;
   auto window = render::Window::Create(kTitle, o.width, o.height, &error, o.behind, false);
-  if (!window) return std::fprintf(stderr, "moho64map: no window: %s\n", error.c_str()), 1;
+  if (!window) return CannotStart("no window: " + error, o.behind);
+  const HWND handle = static_cast<HWND>(window->Handle());
+  SetPropA(handle, kFolderMark, reinterpret_cast<HANDLE>(static_cast<uintptr_t>(folder)));
   render::WorldPicture picture;
   picture.UseWindow(window->Handle());
   picture.SetShaderCache(o.work + "/shaders");
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   maptool::MapCommands commands(&picture, &vfs, o.work);
-  if (!picture.Open(&vfs, "", &error)) return std::fprintf(stderr, "moho64map: the picture did not open: %s\n", error.c_str()), 1;
+  if (!picture.Open(&vfs, "", &error)) return CannotStart("the picture did not open: " + error, o.behind);
   maptool::MapChannel channel;
-  if (!channel.Open(o.work + "/session.json", &error)) return std::fprintf(stderr, "moho64map: no command channel: %s\n", error.c_str()), 1;
+  if (!channel.Open(o.work + "/session.json", &error)) return CannotStart("no command channel: " + error, o.behind);
   std::printf("moho64map: ready; commands at 127.0.0.1:%d, the key in %s/session.json\n", channel.Port(), o.work.c_str());
 
   auto say = [](bool ok, const std::string& json) {
@@ -180,7 +238,8 @@ int main(int argc, char** argv) {
   if (!o.map.empty()) run("map_open", "{\"map\":" + maptool::Quoted(o.map) + "}");
 
   using Clock = std::chrono::steady_clock;
-  Clock::time_point last = Clock::now();
+  Clock::time_point last = Clock::now(), lively = last;
+  unsigned changes = 0;
   Steering steering;
   std::vector<render::InputEvent> events;
   std::string title;
@@ -193,7 +252,7 @@ int main(int argc, char** argv) {
     const float seconds = std::min(std::chrono::duration<float>(now - last).count(), 0.1f);
     last = now;
     tick += seconds * 10;  // (the game's ten beats a second: the water and the wind go on)
-    const bool front = GetForegroundWindow() == static_cast<HWND>(window->Handle());
+    const bool front = GetForegroundWindow() == handle;
 #ifdef MAP_TOOL_PANELS
     panels.Frame(seconds);
 #endif
@@ -206,11 +265,28 @@ int main(int argc, char** argv) {
       commands.Settle();
     }
     if (window->Width() > 0 && window->Height() > 0) width = window->Width(), height = window->Height();
-    picture.DrawToWindow(commands.camera, width, height, tick);
+    // somebody is at it: a command or a change, a button held, the mouse or the keys within the last second
+    LASTINPUTINFO input = {sizeof input, 0};
+    GetLastInputInfo(&input);
+    auto held = [](int button) { return (GetAsyncKeyState(button) & 0x8000) != 0; };
+    if (commands.Busy() || commands.LastChange().number != changes ||
+        (front && (GetTickCount() - input.dwTime < 1000 || held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON))))
+      lively = now;
+    changes = commands.LastChange().number;
+    if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, tick);  // (put away: no picture)
     commands.Step(tick);
     if (commands.MapName() != title) window->SetTitle(std::string(kTitle) + " - " + (title = commands.MapName()));
-    // (nobody looks and nothing is asked: ten pictures a second, so that the card is free for other programs)
-    channel.Poll(&commands, front || commands.Busy() ? 0 : 100);
+    // The card is left to other programs while nothing happens: thirty pictures a second keep the water alive, ten behind
+    // another window. The first event or command ends the wait.
+    channel.Poll(&commands, 0);
+    if (!front || now - lively > std::chrono::seconds(1)) {
+      const Clock::time_point until = now + std::chrono::milliseconds(front ? 33 : 100);
+      while (!commands.Busy()) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
+        if (left <= 0 || MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(std::min<long long>(left, 10)), QS_ALLINPUT & ~QS_PAINT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0) break;
+        channel.Poll(&commands, 0);
+      }
+    }
     if (commands.Quit()) {
       for (int i = 0; i < 10; ++i) channel.Poll(&commands, 10);  // (the last answer goes out)
       break;

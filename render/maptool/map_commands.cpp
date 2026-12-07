@@ -24,7 +24,7 @@ constexpr float kDegree = 3.14159265f / 180.0f;
 
 struct Value {
   const char* name;
-  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers), points (a list of pairs)
+  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers), points (a list of pairs), names (a name or a list of names)
   bool needed;
   double low, high;  // a number's
   const char* what;
@@ -149,11 +149,64 @@ const std::vector<Command>& Commands() {
         {"steep_only", "yesno", false, 0, 0, "only where the ground is steep: rock on cliffs alone"},
         {"steep", "number", false, 1, 89, "steep_only: from about how many degrees on (30)"},
         {"again", "yesno", false, 0, 0, "your last paint stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
+      {"prop_list",
+       "What can be placed: trees, bushes, rocks, wrecks and others, by name; from the game, ours (the remastered ones) or the open map's own. Those this map has come first (here). size: its height in world units, about.",
+       {{"search", "text", false, 0, 0, "only names or kinds (tree, bush, rock, wreck, other) that contain this"}}},
+      {"prop_scatter",
+       "One stroke that sets props along a path, turned and sized by chance, on the map or the land outside it. Picture only: units walk through them and "
+       "nobody reclaims them, so trees and rocks stay off walked ground. Shown at once; undo takes it back; overlay_save keeps them.",
+       {{"props", "names", true, 0, 0, "one name of prop_list or a list of up to 50; each place gets one of them by chance (a name given twice comes twice as often)"},
+        {"points", "points", false, -4096, 12288, "the path: [[x, z], ...], 1 to 200 places in world units, on the map or the land outside it; one place is a dab"},
+        {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"radius", "number", false, 0.5, 2048, "world units from the path to where the stroke ends (20)"},
+        {"hardness", "number", false, 0, 1, "the share of the radius that is full; from there on fewer and fewer (0.5)"},
+        {"spacing", "number", false, 0.3, 500, "world units between two (2; a single tree or bush is about 0.6 wide: 1 a thick wood, 4 loose)"},
+        {"size_from", "number", false, 0.05, 20, "the smallest, times the prop's own size (0.8)"},
+        {"size_to", "number", false, 0.05, 20, "the largest (1.2)"},
+        {"clumps", "number", false, 0, 1, "0 spread evenly, 1 in groups with bare ground between (0)"},
+        {"steep", "number", false, 1, 90, "none where the ground is steeper than this, degrees (40)"},
+        {"keep", "text", false, 0, 0, "ground that stays free: walked (all that units walk on), places (bases, mass, hydrocarbon) or nothing (walked; for bushes places)"},
+        {"water", "yesno", false, 0, 0, "under water too (no)"},
+        {"seed", "number", false, 0, 100000, "another number, other places (1)"},
+        {"again", "yesno", false, 0, 0, "your last scatter stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
+      {"prop_erase",
+       "Takes away the props under a stroke: those placed here, or the map's own too (they are only not drawn; in the game they are still there).",
+       {
+        {"points", "points", false, -4096, 12288, "the path: [[x, z], ...], 1 to 200 places in world units, on the map or the land outside it; one place is a dab"},
+        {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"radius", "number", false, 0.5, 2048, "world units from the path (10)"},
+        {"props", "names", false, 0, 0, "only these"},
+        {"which", "text", false, 0, 0, "ours (those placed here) or all (ours)"},
+        {"again", "yesno", false, 0, 0, "your last erase stroke is taken back first and this one put in its place"}}},
+      {"prop_place",
+       "Stands one prop on the ground and answers with its number.",
+       {{"prop", "text", true, 0, 0, "its name (prop_list)"},
+        {"x", "number", true, -4096, 12288, "west to east, world units"},
+        {"z", "number", true, -4096, 12288, "north to south, world units"},
+        {"heading", "number", false, -360, 360, "degrees it is turned (0)"},
+        {"size", "number", false, 0.05, 20, "times its own (1)"}}},
+      {"prop_at",
+       "The prop placed here that stands at a place or under a pixel of the last view_shot; number 0: none.",
+       {{"x", "number", false, -4096, 12288, "west to east, world units"},
+        {"z", "number", false, -4096, 12288, "north to south, world units"},
+        {"pixel_x", "number", false, 0, 7680, "instead of x and z: the pixel from the picture's left edge"},
+        {"pixel_y", "number", false, 0, 4320, "the pixel from its top edge"},
+        {"picture", "number", false, 1, 12, "which of the last view_shot's pictures (1)"}}},
+      {"prop_change",
+       "Moves, turns or resizes one prop placed here; what is not given stays. It keeps its number.",
+       {{"number", "number", true, 1, 4294967295.0, "which (prop_place, prop_at)"},
+        {"x", "number", false, -4096, 12288, "west to east, world units"},
+        {"z", "number", false, -4096, 12288, "north to south, world units"},
+        {"heading", "number", false, -360, 360, "degrees it is turned"},
+        {"size", "number", false, 0.05, 20, "times its own"}}},
+      {"prop_remove", "Takes away one prop placed here.", {{"number", "number", true, 1, 4294967295.0, "which"}}},
       {"protect_set",
        "Which ground no brush changes, and whether it is shown in red (in pictures too).",
        {{"keep", "text", false, 0, 0, "walked (at first: all ground units can stand on, the water and its shore, everything placed), places (the water and its shore, bases, mass and hydrocarbon; trees and rocks go up and down with the ground), water (the water and its shore alone: for hills; in the game units, shots and trees follow the ground and it is laid level under each building) or nothing"},
         {"show", "yesno", false, 0, 0, "the protected ground in red"}}},
-      {"undo", "Takes back the last stroke or change of a layer or the planet's light.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
+      {"undo", "Takes back the last stroke or change of a prop, a layer or the planet's light.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
       {"redo", "Does again what undo took back.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
       {"material_list", "Our ground materials, for layer_set.", {{"search", "text", false, 0, 0, "only names that contain this"}}},
       {"overlay_save", "Keeps the changes to this map in the tool's own folder (the game's files are never written). Read again when the map is opened.", {}},
@@ -260,6 +313,13 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
         *why = m.first + " must be a list of 1 to 200 pairs of numbers from " + Number(known->low) + " to " + Number(known->high) + ": [[100, 200], [120, 210]]";
         return false;
       }
+    } else if (type == "names") {
+      bool right = m.second.kind == JsonValue::String || (m.second.kind == JsonValue::Array && !m.second.items.empty() && m.second.items.size() <= 50);
+      for (const JsonValue& n : m.second.items) right = right && n.kind == JsonValue::String;
+      if (!right) {
+        *why = m.first + " must be a name or a list of 1 to 50 names";
+        return false;
+      }
     } else {  // views
       if (m.second.kind != JsonValue::Array || m.second.items.empty() || m.second.items.size() > 12) {
         *why = m.first + " must be a list of 1 to 12 cameras";
@@ -328,6 +388,11 @@ std::string CommandList() {
 
 MapCommands::MapCommands(render::WorldPicture* picture, const moho::Vfs* vfs, const std::string& work) : picture_(picture), vfs_(vfs), work_(work) {
   maps_ = vfs_->FindFiles("/maps", "*.scmap");
+  // (FAF's co-op missions on a map of the game hold a file of some letters in the map's place: no map)
+  std::erase_if(maps_, [vfs](const std::string& path) {
+    const auto info = vfs->GetFileInfo(path);
+    return !info || info->size < 1024;
+  });
   ApplyLooks();
 }
 
@@ -341,11 +406,11 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
-    if (job.name != "sculpt" && job.name != "paint") stroke_ = {};
+    if (job.name != "sculpt" && job.name != "paint" && job.name != "prop_scatter" && job.name != "prop_erase") stroke_ = {};
   }
   job.answer(true, json);
 }
@@ -470,19 +535,24 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.planet = render::PlanetLight();
   ground_.unsaved = false;
   ground_.sculpture = std::make_shared<Sculpture>();
-  if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return false;
+  if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return *why = "the map's own file cannot be read: " + *why, false;
   ground_.paint = std::make_shared<render::GroundPaint>();
   ground_.paint->Begin(ground_.sculpture->overlay.width(), ground_.sculpture->overlay.height());
   if (std::ifstream painted(OverlayFile("paint.bin"), std::ios::binary); painted) {
     const std::string file((std::istreambuf_iterator<char>(painted)), std::istreambuf_iterator<char>());
-    if (!ground_.paint->Read(file, why)) return *why = "paint.bin: " + *why, false;
+    if (!ground_.paint->Read(file, why)) return *why = OverlayFile("paint.bin") + " cannot be read: " + *why, false;
   }
-  if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = "heights.bin: " + *why, false;
+  ground_.props = std::make_shared<render::OverlayProps>();
+  if (std::ifstream props(OverlayFile("props.bin"), std::ios::binary); props) {
+    const std::string file((std::istreambuf_iterator<char>(props)), std::istreambuf_iterator<char>());
+    if (!ground_.props->Read(file, ground_.paint->width / ground_.paint->per, ground_.paint->height / ground_.paint->per, why)) return *why = OverlayFile("props.bin") + " cannot be read: " + *why, false;
+  }
+  if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = OverlayFile("heights.bin") + " cannot be read: " + *why, false;
   std::ifstream in(OverlayFile(), std::ios::binary);
   if (!in) return true;  // (none saved)
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   JsonValue json;
-  if (!render::ReadJson(text, &json, why)) return false;
+  if (!render::ReadJson(text, &json, why)) return *why = OverlayFile() + " cannot be read: " + *why, false;
   ground_.layers = render::ReadLayerLooks(json);
   ground_.planet = render::ReadPlanetLight(json["planet"]);
   return true;
@@ -508,15 +578,14 @@ bool MapCommands::ShowGround(bool* again) {
   return true;
 }
 
-bool MapCommands::Under(const Shot& shot, float px, float py, render::Vec3* at) const {
+bool MapCommands::Under(const render::Ray& ray, bool beyond, render::Vec3* at, float* far) const {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  const render::Ray ray = shot.camera.PixelRay(px, py, static_cast<float>(shotWidth_), static_cast<float>(shotHeight_));
-  // (over: the ray's height over the ground; off the map the edge's)
+  // (over: the ray's height over the ground; off the land the edge's)
   auto point = [&](float s) { return ray.origin + ray.direction * s; };
   auto over = [&](float s) {
     const render::Vec3 p = point(s);
-    return p.y - picture_->TerrainHeight(std::clamp(p.x, 0.0f, w), std::clamp(p.z, 0.0f, h));
+    return p.y - picture_->world()->LandHeight(p.x, p.z);
   };
   float before = 0;
   for (float s = 0; s < 20000; s += std::max(0.25f, 0.002f * s)) {
@@ -527,7 +596,8 @@ bool MapCommands::Under(const Shot& shot, float px, float py, render::Vec3* at) 
     float behind = s;
     for (int i = 0; i < 24; ++i) (over((before + behind) / 2) > 0 ? before : behind) = (before + behind) / 2;
     *at = point(behind);
-    return at->x >= 0 && at->z >= 0 && at->x <= w && at->z <= h;
+    if (far) *far = behind;
+    return beyond ? picture_->world()->LandThere(at->x, at->z) : at->x >= 0 && at->z >= 0 && at->x <= w && at->z <= h;
   }
   return false;
 }
@@ -547,6 +617,8 @@ void MapCommands::ShowHeights(bool fresh) {
     world.SetPaint(ours ? *ground_.paint : bare, bare.All());
   }
   paintOurs_ = ours;
+  if (fresh) propsOurs_ = false;
+  if (ours != propsOurs_) ShowProps();
   world.planet = ours ? ground_.planet : render::PlanetLight();
   world.terrain.Mark(showProtected_ ? s.overlay.protectedVertices : std::vector<uint8_t>());
 }
@@ -562,7 +634,7 @@ void MapCommands::ShowPaint(const render::PaintRect& samples) {
   if (paintOurs_) picture_->world()->SetPaint(*ground_.paint, samples);
 }
 
-bool MapCommands::PathFrom(const JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why) const {
+bool MapCommands::PathFrom(const JsonValue& v, std::vector<std::pair<float, float>>* points, std::string* why, bool beyond) const {
   for (const JsonValue& p : v["points"].items) points->emplace_back(static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number));
   if (!points->empty()) return true;
   const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
@@ -570,11 +642,210 @@ bool MapCommands::PathFrom(const JsonValue& v, std::vector<std::pair<float, floa
   if (which >= shots_.size() || shotMap_ != ground_.map) return *why = "there is no such picture of this map: view_shot first", false;
   for (const JsonValue& p : v["pixels"].items) {
     render::Vec3 at;
-    if (!Under(shots_[which], static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number), &at))
-      return *why = "there is no ground of the map under the pixel " + Number(p.items[0].number) + ", " + Number(p.items[1].number), false;
+    if (!Under(shots_[which].camera.PixelRay(static_cast<float>(p.items[0].number), static_cast<float>(p.items[1].number), static_cast<float>(shotWidth_), static_cast<float>(shotHeight_)), beyond, &at))
+      return *why = std::string("there is no ") + (beyond ? "land" : "ground of the map") + " under the pixel " + Number(p.items[0].number) + ", " + Number(p.items[1].number), false;
     points->emplace_back(at.x, at.z);
   }
   return true;
+}
+
+const std::vector<PropKind>& MapCommands::PropsThere() {
+  if (there_ && propsOf_ != ground_.map) {
+    std::vector<std::string> used;
+    for (const render::World::MapPropPlace& p : picture_->world()->MapPropsIn(-1e9f, -1e9f, 1e9f, 1e9f)) used.push_back(*p.blueprint);
+    std::sort(used.begin(), used.end());
+    used.erase(std::unique(used.begin(), used.end()), used.end());
+    propKinds_ = PropKinds(*vfs_, ground_.path.substr(0, ground_.path.rfind('/') + 1), used);
+    propsOf_ = ground_.map;
+  }
+  return propKinds_;
+}
+
+bool MapCommands::LandAt(float px, float py, float width, float height, render::Vec3* at) const { return there_ && Under(camera.PixelRay(px, py, width, height), true, at); }
+
+uint32_t MapCommands::PropAt(float px, float py, float width, float height) const {
+  if (!there_ || !propsOurs_) return 0;
+  const render::Ray ray = camera.PixelRay(px, py, width, height);
+  render::Vec3 at;
+  float far = 20000;
+  Under(ray, true, &at, &far);
+  return picture_->world()->OverlayPropAt(ray, far);
+}
+
+bool MapCommands::PropBox(uint32_t number, render::Vec3 corners[8]) const { return there_ && propsOurs_ && picture_->world()->OverlayPropBox(number, corners); }
+
+void MapCommands::ShowProps() {
+  propsOurs_ = ground_.shown == "ours";
+  picture_->world()->SetOverlayProps(propsOurs_ ? *ground_.props : render::OverlayProps());
+}
+
+void MapCommands::ChangeProps(Change change) {
+  PutProps(ground_.props.get(), change.props, true);
+  ShowProps();
+  Remember(std::move(change));
+}
+
+std::string MapCommands::Prop(const render::OverlayProp& p) const {
+  const std::string& path = ground_.props->kinds[p.kind];
+  float heading = std::fmod(p.heading / kDegree, 360.0f);
+  if (heading < 0) heading += 360;
+  return "{\"number\":" + std::to_string(p.number) + ",\"prop\":" + Quoted(path.substr(1, path.size() - 9)) + ",\"x\":" + Number(p.x) + ",\"z\":" + Number(p.z) + ",\"heading\":" + Number(heading) +
+         ",\"size\":" + Number(p.size) + "}";
+}
+
+bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
+  if (!name.starts_with("prop_")) return false;
+  auto done = [this](const std::string& json) { return Done(json), true; };
+  auto failed = [this](const std::string& why) { return Failed(why), true; };
+  render::World& world = *picture_->world();
+  if (name == "prop_list") {
+    const std::string search = Lower(v["search"].StringOr(""));
+    std::string out;
+    int n = 0;
+    for (const PropKind& k : PropsThere()) {
+      if (k.name.find(search) == std::string::npos && k.kind != search) continue;
+      out += (n++ ? "," : "") + std::string("{\"name\":") + Quoted(k.name) + ",\"kind\":" + Quoted(k.kind) + ",\"from\":" + Quoted(k.from) + ",\"size\":" + Number(k.height) + ",\"here\":" + YesNo(k.here) + "}";
+    }
+    return done("{\"count\":" + Number(n) + ",\"props\":[" + out + "]}");
+  }
+  if (ground_.shown != "ours") return failed("the map is shown without the changes: overlay_show ours first");
+  std::string why;
+  auto take = [&v](const char* what, float fallback) { return static_cast<float>(v[what].NumberOr(fallback)); };
+  auto find = [&](const std::string& wanted) {
+    const PropKind* kind = FindProp(PropsThere(), Lower(wanted));
+    if (!kind) why = "there is no prop \"" + wanted + "\" (or several end in that name); prop_list gives the names";
+    return kind;
+  };
+  std::vector<const PropKind*> kinds;
+  std::vector<std::string> names;
+  if (v["props"].kind == JsonValue::String) names.push_back(v["props"].text);
+  for (const JsonValue& n : v["props"].items) names.push_back(n.text);
+  for (const std::string& n : names) {
+    kinds.push_back(find(n));
+    if (!kinds.back()) return failed(why);
+  }
+  Change change{name, ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
+  const std::string off = "there is no land there: off the map, and no land outside it";
+
+  if (name == "prop_scatter" || name == "prop_erase") {
+    const bool scatter = name == "prop_scatter", all = Lower(v["which"].StringOr("ours")) == "all";
+    const std::string keep = Lower(v["keep"].StringOr(""));
+    if (!keep.empty() && keep != "walked" && keep != "places" && keep != "nothing") return failed("keep is walked, places or nothing");
+    if (!all && Lower(v["which"].StringOr("ours")) != "ours") return failed("which is ours or all");
+    Scatter s;
+    if (!PathFrom(v, &s.points, &why, true) || !MayReplace(v, &why)) return failed(why);
+    s.radius = take("radius", scatter ? 20.0f : 10.0f);
+    const bool replace = Yes(v["again"], false) && stroke_.changed;
+    PropPatch old;
+    if (replace) {
+      old = undo_.back().props;
+      PutProps(ground_.props.get(), old, false);
+      world.SetOverlayProps(*ground_.props);  // (the map's own that come back: they count below)
+    }
+    float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
+    for (const auto& [x, z] : s.points) x0 = std::min(x0, x - s.radius), z0 = std::min(z0, z - s.radius), x1 = std::max(x1, x + s.radius), z1 = std::max(z1, z + s.radius);
+    auto wanted = [&](const std::string& blueprint) { return kinds.empty() || std::any_of(kinds.begin(), kinds.end(), [&](const PropKind* k) { return k->blueprint == blueprint; }); };
+    if (scatter) {
+      s.kinds = kinds;
+      s.hardness = take("hardness", s.hardness);
+      s.spacing = take("spacing", s.spacing);
+      s.sizeFrom = take("size_from", std::min(s.sizeFrom, take("size_to", 1)));
+      s.sizeTo = std::max(take("size_to", std::max(s.sizeTo, s.sizeFrom)), s.sizeFrom);
+      s.clumps = take("clumps", 0);
+      s.seed = static_cast<int>(v["seed"].NumberOr(1));
+      for (const render::World::MapPropPlace& p : world.MapPropsIn(x0, z0, x1, z1)) s.taken.push_back({p.x, p.z, wanted(moho::Vfs::Normalize(*p.blueprint))});
+      for (const render::OverlayProp& p : ground_.props->placed)
+        if (p.x >= x0 && p.z >= z0 && p.x <= x1 && p.z <= z1) s.taken.push_back({p.x, p.z, wanted(ground_.props->kinds[p.kind])});
+      const float steepest = std::tan(std::min(take("steep", 40), 89.9f) * kDegree);
+      s.may = [&, inWater = Yes(v["water"], false)](const PropKind& kind, float x, float z) {
+        if (!world.LandThere(x, z)) return false;
+        const bool wet = world.map.water.present && world.LandHeight(x, z) < world.map.water.elevation;
+        if (wet && !inWater) return false;
+        const std::string kept = !keep.empty() ? keep : kind.kind == "bush" ? "places" : "walked";
+        if (ground_.sculpture->Keeps(wet && kept == "walked" ? "places" : kept, x, z)) return false;
+        return std::hypot(world.LandHeight(x + 1, z) - world.LandHeight(x - 1, z), world.LandHeight(x, z + 1) - world.LandHeight(x, z - 1)) / 2 <= steepest;
+      };
+      if (!ScatterProps(s, ground_.props.get(), &change.props)) {
+        if (replace) PutProps(ground_.props.get(), old, true);
+        ShowProps();
+        return failed("far too many props: a larger spacing or a smaller radius");
+      }
+    } else {
+      for (const render::OverlayProp& p : ground_.props->placed)
+        if (AwayFrom(s.points, p.x, p.z) <= s.radius && wanted(ground_.props->kinds[p.kind])) change.props.removed.push_back(p);
+      if (all)
+        for (const render::World::MapPropPlace& p : world.MapPropsIn(x0, z0, x1, z1)) {
+          const std::string blueprint = moho::Vfs::Normalize(*p.blueprint);
+          if (AwayFrom(s.points, p.x, p.z) <= s.radius && wanted(blueprint) && blueprint.ends_with("_prop.bp")) change.props.gone.push_back({ground_.props->Kind(blueprint), p.x, p.z});
+        }
+    }
+    if (replace) undo_.pop_back();
+    const size_t ours = scatter ? change.props.added.size() : change.props.removed.size(), maps = change.props.gone.size();
+    stroke_ = {true, !change.props.Empty(), queue_.front().by, name, 0};
+    if (!change.props.Empty()) ChangeProps(std::move(change));
+    else if (replace) ShowProps(), ground_.unsaved = true;
+    if (!scatter) return done("{\"removed\":" + Number(static_cast<double>(ours)) + ",\"map_props_hidden\":" + Number(static_cast<double>(maps)) + "}");
+    return done("{\"placed\":" + Number(static_cast<double>(ours)) +
+                (ours ? "" : ",\"note\":\"none could stand there: walked ground (keep), water, too steep, or other props in the way\"") + "}");
+  }
+  if (name == "prop_place") {
+    const PropKind* kind = find(v["prop"].text);
+    if (!kind) return failed(why);
+    if (ground_.props->placed.size() >= render::OverlayProps::kMost) return failed("there are as many props as can be kept");
+    render::OverlayProp p = Standing(*kind);
+    p.number = ground_.props->NextNumber();
+    p.kind = ground_.props->Kind(kind->blueprint);
+    p.x = take("x", 0), p.z = take("z", 0);
+    p.heading = take("heading", 0) * kDegree;
+    p.size = take("size", 1);
+    if (!world.LandThere(p.x, p.z)) return failed(off);
+    change.props.added.push_back(p);
+    ChangeProps(std::move(change));
+    return done(Prop(p));
+  }
+  if (name == "prop_at") {
+    uint32_t number = 0;
+    if (v["pixel_x"].kind == JsonValue::Number && v["pixel_y"].kind == JsonValue::Number) {
+      const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+      if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
+      const render::Ray ray = shots_[which].camera.PixelRay(take("pixel_x", 0), take("pixel_y", 0), static_cast<float>(shotWidth_), static_cast<float>(shotHeight_));
+      render::Vec3 at;
+      float far = 20000;
+      Under(ray, true, &at, &far);
+      number = world.OverlayPropAt(ray, far);
+    } else if (v["x"].kind == JsonValue::Number && v["z"].kind == JsonValue::Number) {
+      float best = 1e9f;
+      for (const render::OverlayProp& p : ground_.props->placed) {  // (the nearest whose box reaches there, or within one world unit)
+        const float away = std::hypot(p.x - take("x", 0), p.z - take("z", 0));
+        render::Vec3 box[8];
+        if (away >= best || away > 100) continue;
+        const bool stands = world.OverlayPropBox(p.number, box);
+        if (away > std::max(1.0f, stands ? std::hypot(box[5].x - box[0].x, box[5].z - box[0].z) / 2.8f : 0.0f)) continue;
+        best = away;
+        number = p.number;
+      }
+    } else {
+      return failed("x and z, or pixel_x and pixel_y, are needed");
+    }
+    return done(number ? Prop(*ground_.props->Find(number)) : "{\"number\":0}");
+  }
+  // prop_change, prop_remove
+  const render::OverlayProp* one = ground_.props->Find(static_cast<uint32_t>(v["number"].number));
+  if (!one) return failed("there is no prop " + Number(v["number"].number));
+  const render::OverlayProp was = *one;
+  change.props.removed.push_back(was);
+  if (name == "prop_remove") {
+    ChangeProps(std::move(change));
+    return done("{\"removed\":1}");
+  }
+  render::OverlayProp p = was;
+  p.x = take("x", p.x), p.z = take("z", p.z);
+  if (v["heading"].kind == JsonValue::Number) p.heading = take("heading", 0) * kDegree;
+  p.size = take("size", p.size);
+  if (!world.LandThere(p.x, p.z)) return failed(off);
+  change.props.added.push_back(p);
+  if (!(p == was)) ChangeProps(std::move(change));
+  return done(Prop(p));
 }
 
 bool MapCommands::MayReplace(const JsonValue& v, std::string* why) const {
@@ -655,9 +926,8 @@ bool MapCommands::Begin(double tick) {
     again_ = false;
     const bool read = ReadOverlay("walked", &why);
     if (!read || !OpenMap(*found)) {
-      const std::string file = OverlayFile();
       ground_ = before_;
-      return failed(read ? "the map could not be begun" : file + " cannot be read: " + why);
+      return failed(read ? "the map could not be begun" : why);
     }
     return false;
   }
@@ -776,6 +1046,15 @@ bool MapCommands::Begin(double tick) {
       if (!out) return failed("the paint could not be written");
       std::filesystem::rename(painted + ".new", painted, error);
       if (error) return failed("the paint could not be written: " + error.message());
+    }
+    if (!ground_.props->Empty() || FileThere(OverlayFile("props.bin"))) {
+      const std::string props = OverlayFile("props.bin");
+      std::ofstream out(props + ".new", std::ios::binary);
+      out << ground_.props->Write(ground_.sculpture->overlay.width(), ground_.sculpture->overlay.height());
+      out.close();
+      if (!out) return failed("the props could not be written");
+      std::filesystem::rename(props + ".new", props, error);
+      if (error) return failed("the props could not be written: " + error.message());
     }
     ground_.unsaved = false;
     return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
@@ -908,6 +1187,7 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
+  if (DoProps(name, v)) return true;
   if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
     render::LayerLooks looks = ground_.layers;
     before_ = ground_;
@@ -955,7 +1235,7 @@ bool MapCommands::Begin(double tick) {
       if (!ReadOverlay(ground_.sculpture->Kept(), &why)) {
         ground_ = before_;
         ShowHeights(false);
-        return failed(OverlayFile() + " cannot be read: " + why);
+        return failed(why);
       }
       undo_.clear();
       redo_.clear();
@@ -971,6 +1251,9 @@ bool MapCommands::Begin(double tick) {
         } else if (c.command == "paint") {
           PutPaint(ground_.paint.get(), c.paint, name == "redo");
           ShowPaint(c.paint.rect);
+        } else if (c.command.starts_with("prop_")) {
+          PutProps(ground_.props.get(), c.props, name == "redo");
+          if (propsOurs_) ShowProps();
         } else if (c.command == "planet_set") {
           ground_.planet = name == "undo" ? c.planetBefore : c.planetAfter;
         } else {
@@ -1008,7 +1291,7 @@ bool MapCommands::Begin(double tick) {
     render::Vec3 at;
     const float px = static_cast<float>(v["pixel_x"].number), py = static_cast<float>(v["pixel_y"].number);
     if (px > static_cast<float>(shotWidth_) || py > static_cast<float>(shotHeight_)) return failed("that picture is " + Number(shotWidth_) + " x " + Number(shotHeight_));
-    if (!Under(shots_[which], px, py, &at)) return failed("there is no ground of the map under that pixel");
+    if (!Under(shots_[which].camera.PixelRay(px, py, static_cast<float>(shotWidth_), static_cast<float>(shotHeight_)), false, &at)) return failed("there is no ground of the map under that pixel");
     x = at.x, z = at.z;
   } else if (v["x"].kind != JsonValue::Number || v["z"].kind != JsonValue::Number) {
     return failed("x and z, or pixel_x and pixel_y, are needed");

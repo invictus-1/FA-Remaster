@@ -4,6 +4,23 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: props for Takumi's Place (request 68) and the window's manners (request 67) (2026-12-07 12:34; [props], [toollight])
+
+- **Commands:** `prop_list`, `prop_scatter`, `prop_erase`, `prop_place`, `prop_at`, `prop_change`, `prop_remove`; `help` has every value. The shapes are the ones your
+  panel reads. Beyond them: `prop_list` gives `from` (game, ours, map) and `size` is the height in world units as the blueprint says (about);
+  `prop_scatter` also takes `pixels`, `hardness`, `clumps` (0 even, 1 in groups) and `keep` places. Without `keep`: trees, rocks and wrecks stay off walked ground, bushes
+  only off bases, mass and hydrocarbon. `prop_erase` also takes `props` (only these) and `which` (ours, or all: the map's own too, which are then not drawn).
+- **Outside the map too**, on the sculpted land, wherever a map has some.
+- **Our own props** (SETONS_R's 225) can be placed on every map.
+- **For the panel in C++** (map_commands.h): `PropsThere()`, `Props()`, `PropAt(px, py, width, height)`, `PropBox(number, corners)`, `LandAt(px, py, width, height, &at)`.
+- A prop keeps its number through undo, redo and `prop_change`. Undo, redo, again, Unsaved, LastChange, overlay_show, overlay_save and overlay_load all carry the props.
+- **Small pictures (point 7):** `DrawProp(vfs, blueprint, &picture)` (map_props.h) gives a prop's triangles for ImDrawList, already in order (far ones first): places in a square, texture
+  places, light, its texture, and `alpha` (false: draw it with your kNoAlpha). It only reads files, so your reading thread can call it. About 370 triangles each on average,
+  2,200 at most; 749 of 751 props have one (two of the game's red rocks have no mesh I can read). It also gives the model's true width and height.
+- **The overlay's format (engine):** `props.bin` (render/ground_props.h): blueprint names, where ours stand, which of the map's own are not drawn. Picture only.
+- **The window (67):** title Takumi, no console, what it prints in `<work>/log.txt`, one program a work folder (a second start shows the first window and ends with 3);
+  30 pictures a second in front when nothing happens, 10 behind another window, none minimised; maps under 1 KB are no longer listed.
+
 ## To all: a storm's lightning is the fine, branching bolt too (2026-12-07 12:06; [finebolt])
 
 - Chris: "Yes, storms too". Every bolt is drawn the same way now, with more glow in wet air; the old thick zigzag is gone. When and where it strikes is as before.

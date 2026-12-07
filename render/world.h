@@ -36,6 +36,7 @@
 #include "planet_air.h"
 #include "planet_light.h"
 #include "ground_lift.h"
+#include "ground_props.h"
 #include "ambient_occlusion.h"
 #include "shafts.h"
 #include "tracks.h"
@@ -268,6 +269,22 @@ class World {
   void SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_t>& heights);
   // [paint] (the map tool) The ground's layers with this paint over the map's own masks, changed within `samples` of it.
   void SetPaint(const GroundPaint& paint, const PaintRect& samples);
+  // [props] Our own props on the map and outside it, and which of the map's own are not drawn (ground_props.h): what changed since the
+  // last call is changed. Those outside wait until the land there is read (a map without any has none of them).
+  void SetOverlayProps(const OverlayProps& props);
+  // The land's height at a place, under the water too: the map's, or that of the land outside it (off both: the map's edge).
+  float LandHeight(float x, float z) const;
+  // Our prop nearest along a line of sight, 0: none (`far`: how far along it the ground is); and its box's eight corners.
+  uint32_t OverlayPropAt(const Ray& ray, float far) const;
+  bool OverlayPropBox(uint32_t number, Vec3 corners[8]) const;
+  // The map's own props that are drawn (its render-only ones and those outside it too) in a rectangle: what each is and where.
+  struct MapPropPlace {
+    const std::string* blueprint;
+    float x, z;
+  };
+  std::vector<MapPropPlace> MapPropsIn(float x0, float z0, float x1, float z1) const;
+  // Is there land at a place: the map's, or the land outside it?
+  bool LandThere(float x, float z) const;
   // The hits, impacts and health changes the simulation had since the last call (SimFrames::TakeCombat: render
   // REQUESTS 36), for the looks that answer them (marks on units, ripples, blast waves). A host gives them every
   // frame it takes them, before AddFrame, even when there are none (they also say whether the simulation keeps
@@ -1433,6 +1450,29 @@ class World {
     int x0, z0, x1, z1;
   };
   std::vector<HeightRect> heightsSet_;  // [sculpt] (SetHeights: not on the card yet)
+  // [props] What SetOverlayProps was given; each of ours that stands (its slot in props_, or outside the map in surroundProps_; the
+  // slots let go of); the map's own that are not drawn, by their numbers in props_ and surroundProps_; the places of the map's own
+  // (made the first time one is taken away); the squares of the land outside ours stand in (numbers of surroundCells_).
+  struct OverlayStanding {
+    OverlayProp prop;
+    const Model* model;
+    bool outside;
+    uint32_t slot;
+  };
+  OverlayProps overlayProps_;
+  std::unordered_map<uint32_t, OverlayStanding> overlayStanding_;
+  std::vector<uint32_t> overlaySlots_[2];
+  std::unordered_set<uint32_t> propsHidden_, surroundHidden_;
+  std::unordered_multimap<uint64_t, uint32_t> propsByPlace_;
+  std::unordered_map<uint64_t, uint32_t> overlayCellOf_;
+  bool overlayOutsideWaits_ = false;
+  std::vector<std::string> surroundKinds_;  // (the blueprints of the scenery outside; each piece's, by its place in surroundProps_)
+  std::vector<uint32_t> surroundKind_;
+  bool OutsideReady() const { return mapSurround && surround.Usable() && surroundSceneryTried_; }
+  void PlaceOverlayProps();
+  void HideMapProps();
+  Mat4 OverlayPropWorld(const OverlayProp& prop, const Model& model) const;
+  void SurroundChanged(uint32_t slot);
   PaintedMasks painted_;                // [paint] (SetPaint's; paintSet_: what of it is not on the card yet)
   PaintRect paintSet_;
   std::unordered_map<uint32_t, PlacedProp> madeProps_;  // made during the game (wreckage), by entity id
@@ -1856,8 +1896,11 @@ class World {
     // the third to surroundSceneryFrom; each lot's group with the model renderer)
     std::vector<uint32_t> props[3];
     uint32_t group[3] = {0xffffffffu, 0xffffffffu, 0xffffffffu};
+    bool changed[3] = {true, true, true};  // [props] (its group is filled anew)
   };
   static constexpr float kSurroundCell = 64;
+  static size_t SurroundLot(uint32_t slot) { return (slot * 2654435761u >> 13) % 3; }  // (scattered, the same every time)
+  void ListSurroundProp(uint32_t slot, std::unordered_map<uint64_t, uint32_t>* cellOf);  // (into its square, by its place)
   std::vector<PlacedProp> surroundProps_;
   std::vector<SurroundCell> surroundCells_;
   bool surroundSceneryTried_ = false;

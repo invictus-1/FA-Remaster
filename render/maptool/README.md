@@ -19,6 +19,8 @@ Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxco
 | `--commands`, `--version` | print the list of commands; the build |
 
 The first start compiles some 300 shaders (half a minute); later ones take a few seconds.
+The program has no console: what it prints goes where its starter sends it, else into `<work>/log.txt`. One program a work folder: a second start
+shows the first one's window and ends (3). While nothing happens it draws 30 pictures a second in front, 10 behind another window, none when put away.
 
 Window: drag with the right button to turn and tilt, with the middle button (or WASD / arrows) to move, wheel to zoom to the pointer, Q / E to
 turn, Home for the whole map.
@@ -39,6 +41,11 @@ strokes, paint and layer changes alike. `protect_set` says which ground no heigh
 
 Painting the ground: `paint` lays one of the map's layers along a path: `radius`, `hardness`, `share`, a torn edge (`ragged`), only on steep ground
 (`steep_only`), or the map's own paint again (`restore`). The grass follows. Kept in `<work>/overlays/<map>/paint.bin`, with nothing of the map's own masks.
+
+Placing props: `prop_list` names what there is (the game's, ours, the map's own), `prop_scatter` sets many along a path on the map or the land outside it,
+`prop_place` one. `prop_at`, `prop_change` and `prop_remove` are for a single one, `prop_erase` for all under a stroke (`which` all: the map's own too, which are
+then not drawn). Units walk through placed props and nobody reclaims them, so trees and rocks stay off walked ground unless `keep` says otherwise. Kept in
+`<work>/overlays/<map>/props.bin`.
 
 A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.
 Its water colour (`water`) and what a game's changing weather draws from (`climate`: temperate, cold, dry) go with it.
