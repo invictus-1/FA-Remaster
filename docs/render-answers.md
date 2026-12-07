@@ -4,6 +4,19 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: a ground texture edited, materials of one's own, forests of two colours (ui 71, with the mix of 71 E) (2026-12-07 15:28; [texedit])
+
+- No copy has to be made first: the edit lies on the layer, and saving it makes the copy. The old material is never changed.
+- **layer_colors {layer}**: the texture's main colours with their shares. **ground_at** now also gives `layers` there (layer, share, color: the texture's own colour under the pixel). ui, for the window: `LayersAt(x, z)`.
+- **layer_edit {layer, pick, reach, to, strength, brightness, hue, mix, share, where, patches, mix_repeat}**: shown at once (0.02 s), also while dragging, the same undo as layer_set. `pick` null or `mix` none: without.
+  Your range's width and soft edge are one value, `reach`. Contrast, saturation and brightness of the whole texture stay layer_set's. layer_get answers it under `edit`, and `from`: our material it is drawn with (null: the game's texture).
+- **material_save {layer, name}**, **material_remove {name}**: a recipe in `<work>/materials/<name>.json`, no picture. material_list has them under `mine` {name, from}; `layer_set {material: name}` puts it on with all its changes.
+  overlay_save writes the recipe into the map's materials.json, so the game shows it without the tool's folder. A layer with the game's own texture can be edited, not saved as a material.
+- Another material on a layer takes its edit away (its colours were the old texture's).
+- **prop_color** has `also` and `also_share`: part of the trees in a second colour, or in their own. Grass blades that are not green any more: `part` all.
+- play_set's `step` now starts from the moment being wound to.
+- Not there: the mixed material's roughness and height (colour and bumps only), several picked colours in one layer, pick and mix for rocks' and plants' textures.
+
 ## To ui and visuals: a weapon fired, one shot, one effect alone (the Effects page's first step; ui 70) (2026-12-07 14:58; [effectspage])
 
 - **weapon_list {unit}**: weapon (its label), name, shoots (a shot's id, or beam), at (land, water, air, underwater, shots), reach, nearest, by_order, plays. **weapon_play {unit, weapon or all, target, distance, turn, beside, seconds,

@@ -25,6 +25,7 @@
 #include "map_props.h"
 #include "map_units.h"
 #include "map_sculpt.h"
+#include "map_textures.h"
 
 namespace maptool {
 
@@ -68,6 +69,14 @@ class MapCommands {
   const Last& LastChange() const { return last_; }
   const render::LayerLooks& LayerValues() const { return ground_.layers; }  // ("" as a material or blend: the map's own)
   const render::PlanetLight& Planet() const { return ground_.planet; }
+  // [texedit] The ground layers at a place of the map, the one seen most first: how much of it is seen (the wide tint over all left out),
+  // and its texture's own colour there (the first below 0: not known), for layer_edit's pick.
+  struct LayerThere {
+    int layer;
+    float share;
+    float color[3];
+  };
+  std::vector<LayerThere> LayersAt(float x, float z);
   const render::PropLooks& PropColours() const { return ground_.propLooks; }  // [proplooks]
   const std::string& ShownAs() const { return ground_.shown; }              // ours, map, game
   struct Light {
@@ -185,6 +194,13 @@ class MapCommands {
   std::string UnitLookJson(const std::string& unit);
   void ShowUnitLook(const std::string& unit, const render::UnitLook& look);
   bool ColourProps(const render::JsonValue& v, std::string* why);  // [proplooks] (prop_color)
+  // [texedit] layer_edit's values into a layer's; layer_colors; material_save and material_remove. MaterialFolder: one's own materials.
+  TextureColours textures_;
+  bool EditTexture(const render::JsonValue& v, render::LayerLook* l, std::string* why);
+  bool LayerColours(const render::JsonValue& v, std::string* why, std::string* json);
+  bool KeepMaterial(const render::JsonValue& v, std::string* why, std::string* json);
+  bool IsMaterial(const std::string& name);
+  std::string MaterialFolder() const { return work_ + "/materials"; }
   void ShowProps();
   std::string Prop(const render::OverlayProp& p) const;
   bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)

@@ -227,6 +227,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       *error = "terrain: " + why;
       return false;
     }
+    if (!propLooksGiven.by.empty()) SetPropLooks(propLooksGiven);  // [texedit] (the season's props are known now)
     if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels;
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
     if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
@@ -3336,7 +3337,15 @@ void World::SurroundChanged(uint32_t slot) {
 }
 
 void World::SetPropLooks(const PropLooks& looks) {
-  rays.Recolour(models.SetPropLooks(looks));
+  if (&looks != &propLooksGiven) propLooksGiven = looks;
+  PropLooks all = looks;  // [texedit] (a prop's own colour also for what the season draws in its place)
+  for (const auto& [name, look] : looks.by)
+    if (name[0] == '/') {
+      std::string drawn = terrain.SeasonOf().Prop(name + "_prop.bp");
+      for (char& c : drawn) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      if (drawn.ends_with("_prop.bp")) all.by.try_emplace(drawn.substr(0, drawn.size() - 8), look);
+    }
+  rays.Recolour(models.SetPropLooks(all));
   const auto cover = looks.by.find("grass");
   (cover == looks.by.end() ? PropLook() : cover->second).Shader(grass.coverLook);
 }

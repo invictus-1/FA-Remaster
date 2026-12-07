@@ -9,10 +9,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #include "../bp_reader.h"
 #include "../world.h"
 #include "core/vfs.h"
+#include "map_textures.h"
 #include "picture_file.h"
 
 namespace maptool {
@@ -107,7 +109,7 @@ const std::vector<Command>& Commands() {
       {"layer_set",
        "Changes a ground layer, shown at once (another material: after some seconds). What is not given stays. overlay_save keeps it.",
        {{"layer", "number", true, 0, 9, "0 the ground under all others, 1 to 8 painted by masks, 9 the wide tint over all (map_info lists them)"},
-        {"material", "text", false, 0, 0, "one of material_list in the layer's place; own: the map's own again"},
+        {"material", "text", false, 0, 0, "one of material_list in the layer's place (one of your own brings its changes with it); own: the map's own again"},
         {"tint", "colour", false, 0, 4, "red, green and blue times these, such as [1.1, 1, 0.8] (1, 1, 1)"},
         {"brightness", "number", false, 0, 4, "the colour times this (1)"},
         {"contrast", "number", false, 0, 4, "0 one flat colour, 2 twice the difference to its mean (1)"},
@@ -115,6 +117,22 @@ const std::vector<Command>& Commands() {
         {"repeat", "number", false, 0, 4096, "world units one repeat of its texture is wide; 0: as the map has it"},
         {"relief", "number", false, 0, 4, "how strongly its bumps stand out, 0 flat (1)"},
         {"roughness", "number", false, -1, 1, "added to its own: -0.3 shinier, 0.3 duller (0)"}}},
+      {"layer_colors", "The main colours of a ground layer's texture as it is without changes, the commonest first, each with its share: what layer_edit's pick is chosen from.", {{"layer", "number", true, 0, 9, "which"}}},
+      {"layer_edit",
+       "Edits a ground layer's texture, shown at once: one of its colours given another (the grass, not the stones in it; light and dark stay), a second material mixed into it, all its colours turned. "
+       "What is not given stays. The texture's file stays as it is; undo takes it back, overlay_save keeps it, material_save makes it a material of your own.",
+       {{"layer", "number", true, 0, 9, "which (layer_get)"},
+        {"pick", "colour", false, 0, 1, "the colour to change, one of layer_colors; null: none"},
+        {"reach", "number", false, 0, 1, "how unlike it a colour may be and still change: 0.15 only it, 0.3 its neighbours, 1 nearly all (0.3)"},
+        {"to", "colour", false, 0, 1, "what it becomes, as it should look, such as [0.5, 0.2, 0.6]; null: its own"},
+        {"strength", "number", false, 0, 1, "how far it goes there (1)"},
+        {"brightness", "number", false, 0, 4, "the changed part's brightness, times its own (1)"},
+        {"hue", "number", false, -180, 180, "all its colours turned round the colour wheel, degrees (0)"},
+        {"mix", "text", false, 0, 0, "a second material of material_list laid into it; none: without"},
+        {"share", "number", false, 0, 1, "about how much of the ground the second covers (0.5)"},
+        {"where", "text", false, 0, 0, "patches (at first), hollows (between the stones) or tops"},
+        {"patches", "number", false, 4, 64, "how many patches lie side by side in one repeat of the texture (16); few large ones show as a pattern: paint does those better"},
+        {"mix_repeat", "number", false, 1, 8, "how often the second repeats in one repeat of the first (1)"}}},
       {"layer_reset", "A layer, or all of them, as the map has it.", {{"layer", "number", false, 0, 9, "without it: all, and the blend"}}},
       {"layer_blend", "How layers with a material of ours meet.", {{"blend", "text", true, 0, 0, "soft (they fade), height (stones stand out of sand) or own (as listed for the map)"}}},
       {"sculpt",
@@ -209,6 +227,8 @@ const std::vector<Command>& Commands() {
         {"color", "colour", false, 0, 1, "red, green and blue as they should look, such as [0.8, 0.1, 0.05]; null: its own"},
         {"strength", "number", false, 0, 1, "0 its own colour, 1 wholly the new one (1)"},
         {"brightness", "number", false, 0, 4, "times its own (1)"},
+        {"also", "colour", false, 0, 1, "a second colour, which some of them have, one here and one there; null: their own (not for grass)"},
+        {"also_share", "number", false, 0, 1, "how many have the second one: 0 none, 0.3 about a third (0)"},
         {"part", "text", false, 0, 0, "green (only what is green; trees and bushes at first) or all (rocks at first; for plants that are not green)"},
         {"own", "yesno", false, 0, 0, "back to its own colours; without props: all of them"}}},
       {"prop_remove", "Takes away one prop placed here.", {{"number", "number", true, 1, 4294967295.0, "which"}}},
@@ -221,6 +241,10 @@ const std::vector<Command>& Commands() {
       {"material_list",
        "Our ground materials, for layer_set; with for unit: what unit_material_set takes.",
        {{"search", "text", false, 0, 0, "only names that contain this"}, {"for", "text", false, 0, 0, "ground (as without) or unit"}}},
+      {"material_save",
+       "Keeps a ground layer as it is now, its changes and its edited texture, as a material of your own beside ours; layer_set takes it on any map. A small recipe, no new picture.",
+       {{"layer", "number", true, 0, 9, "which; it must have one of our materials (layer_get: from)"}, {"name", "text", true, 0, 0, "small letters, digits and _, at most 40; one of your own of that name is replaced"}}},
+      {"material_remove", "Takes one of your own materials out of the list. Maps that use it keep their look.", {{"name", "text", true, 0, 0, "which"}}},
       {"overlay_save", "Keeps the changes to this map in the tool's own folder (the game's files are never written). Read again when the map is opened.", {}},
       {"overlay_load", "The changes last saved for this map; what was not saved is lost.", {}},
       {"overlay_show",
@@ -230,7 +254,7 @@ const std::vector<Command>& Commands() {
        "Which of the map's own decals are drawn: painted roads and stains, cracks and ruts. Takes some seconds.",
        {{"show", "text", true, 0, 0, "all, relief (bumps only), painted (colour only), off, or own (as listed for the map; relief where nothing is)"}}},
       {"ground_at",
-       "The ground at a place of the map, or under a pixel of the last view_shot: where it is, its height, the water's depth over it, its slope.",
+       "The ground at a place of the map, or under a pixel of the last view_shot: where it is, its height, the water's depth over it, its slope, and the ground layers seen there with their textures' own colour at that place (for layer_edit's pick).",
        {{"x", "number", false, 0, 8192, "west to east, world units"},
         {"z", "number", false, 0, 8192, "north to south, world units"},
         {"pixel_x", "number", false, 0, 7680, "instead of x and z: the pixel from the picture's left edge"},
@@ -610,7 +634,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -1670,7 +1694,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     const bool go = v["time"].kind == JsonValue::Number || v["step"].kind == JsonValue::Number;
     const bool atEnd = player_.Time() >= player_.Seconds() - 1e-6;
     player_.paused = Yes(v["paused"], go || player_.paused);
-    if (go) player_.Seek(v["time"].NumberOr(player_.Time()) + v["step"].NumberOr(0));
+    if (go) player_.Seek(v["time"].NumberOr(player_.Bound()) + v["step"].NumberOr(0));
     else if (!player_.paused && atEnd) player_.Seek(0);
     if (!player_.On()) return StopPlay(), failed("it cannot be played again");
     return go ? wait() : done(PlayJson(false));
@@ -2003,14 +2027,124 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
   return true;
 }
 
+bool MapCommands::IsMaterial(const std::string& name) {
+  if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
+  return std::find(materials_.begin(), materials_.end(), name) != materials_.end();
+}
+
+bool MapCommands::EditTexture(const JsonValue& v, render::LayerLook* l, std::string* why) {
+  auto colour = [&v](const char* name, float out[3]) {
+    for (size_t k = 0; k < v[name].items.size() && k < 3; ++k) out[k] = static_cast<float>(v[name].items[k].number);
+    if (NullGiven(v, name)) std::fill(out, out + 3, -1.0f);
+  };
+  colour("pick", l->pick);
+  colour("to", l->to);
+  const bool changed = v["to"].items.size() == 3 || v["reach"].kind == JsonValue::Number || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number;
+  if (l->pick[0] < 0 && changed) return *why = "pick is needed: which colour changes (layer_colors lists them)", false;
+  if (v["mix"].kind == JsonValue::String) {
+    const std::string mix = Lower(v["mix"].text);
+    if (mix != "none" && !IsMaterial(mix)) return *why = "there is no material \"" + v["mix"].text + "\" of ours to mix in; material_list gives the names", false;
+    l->mix = mix == "none" ? "" : mix;
+  }
+  if (v["where"].kind == JsonValue::String) {
+    const std::string where = Lower(v["where"].text);
+    if (where != "patches" && where != "hollows" && where != "tops") return *why = "where is patches, hollows or tops", false;
+    l->where = where == "patches" ? "" : where;
+  }
+  auto take = [&v](const char* name, float* value) { *value = static_cast<float>(v[name].NumberOr(*value)); };
+  take("reach", &l->reach);
+  take("strength", &l->toStrength);
+  take("brightness", &l->toBrightness);
+  take("hue", &l->hue);
+  take("share", &l->share);
+  take("patches", &l->patches);
+  take("mix_repeat", &l->mixRepeat);
+  return true;
+}
+
+std::vector<MapCommands::LayerThere> MapCommands::LayersAt(float x, float z) {
+  std::vector<LayerThere> out;
+  const render::World& world = *picture_->world();
+  const render::MapData& m = world.map;
+  render::PaintedMasks masks;
+  masks.Begin(m, *ground_.paint);
+  if (!masks.Open() || m.width < 1 || m.height < 1) return out;
+  const int per = ground_.paint->per, sx = std::clamp(static_cast<int>(x) * per, 0, ground_.paint->width - 1), sz = std::clamp(static_cast<int>(z) * per, 0, ground_.paint->height - 1);
+  if (ground_.shown == "ours") masks.Lay(*ground_.paint, {std::max(sx - 2, 0), std::max(sz - 2, 0), std::min(sx + 3, ground_.paint->width - 1), std::min(sz + 3, ground_.paint->height - 1)});
+  const int px = std::clamp(static_cast<int>(x / static_cast<float>(m.width) * static_cast<float>(masks.width)), 0, masks.width - 1);
+  const int pz = std::clamp(static_cast<int>(z / static_cast<float>(m.height) * static_cast<float>(masks.height)), 0, masks.height - 1);
+  const size_t at = (static_cast<size_t>(pz) * static_cast<size_t>(masks.width) + static_cast<size_t>(px)) * 4;
+  float share[9] = {1};
+  for (size_t i = 1; i < 9; ++i) {  // (each lies over those before it)
+    if (m.albedo[i].texture.empty() || (i > 4 && m.shader != "TTerrainXP")) continue;
+    share[i] = std::clamp(static_cast<float>(masks.pixels[(i - 1) / 4][at + (i - 1) % 4]) / 255 * 2 - 1, 0.0f, 1.0f);
+    for (size_t k = 0; k < i; ++k) share[k] *= 1 - share[i];
+  }
+  for (int i = 0; i < 9; ++i) {
+    if (share[i] < 0.02f) continue;
+    LayerThere l{i, share[i], {-1, -1, -1}};
+    const float repeat = world.terrain.LayerRepeat(i);
+    if (repeat > 0) textures_.At(world.terrain.LayerFile(i), [this](const std::string& path) { return vfs_->ReadFile(path).value_or(std::string()); }, x / repeat, z / repeat, l.color);
+    out.push_back(l);
+  }
+  std::sort(out.begin(), out.end(), [](const LayerThere& a, const LayerThere& b) { return a.share > b.share; });
+  return out;
+}
+
+bool MapCommands::LayerColours(const JsonValue& v, std::string* why, std::string* json) {
+  const render::Terrain& terrain = picture_->world()->terrain;
+  const double number = v["layer"].number;
+  const std::string file = number == std::floor(number) ? terrain.LayerFile(static_cast<int>(number)) : std::string();
+  if (file.empty()) return *why = "the map has no layer " + Number(number), false;
+  const auto text = vfs_->ReadFile(file);
+  const std::vector<TextureColour> colours = text ? MainColours(*text) : std::vector<TextureColour>();
+  if (colours.empty()) return *why = "the texture of layer " + Number(number) + " cannot be read", false;
+  std::string out;
+  for (const TextureColour& c : colours) out += (out.empty() ? "" : ",") + std::string("{\"color\":") + Triple({c.color[0], c.color[1], c.color[2]}) + ",\"share\":" + Number(c.share) + "}";
+  *json = "{\"layer\":" + Number(number) + ",\"material\":" + (terrain.LayerMaterial(static_cast<int>(number)).empty() ? std::string("null") : Quoted(terrain.LayerMaterial(static_cast<int>(number)))) + ",\"colors\":[" + out + "]}";
+  return true;
+}
+
+bool MapCommands::KeepMaterial(const JsonValue& v, std::string* why, std::string* json) {
+  const std::string name = v["name"].text;
+  if (name.empty() || name.size() > 40 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) return *why = "name takes small letters, digits and _, at most 40", false;
+  if (IsMaterial(name) || name == "own") return *why = name + " is one of ours; take another name", false;
+  const std::string file = MaterialFolder() + "/" + name + ".json";
+  std::error_code error;
+  if (v["layer"].kind != JsonValue::Number) {  // (material_remove: put aside, not deleted)
+    if (!FileThere(file)) return *why = "there is no material \"" + name + "\" of your own", false;
+    std::filesystem::rename(file, file + ".removed", error);
+    if (error) return *why = file + " could not be put aside", false;
+    *json = "{\"removed\":" + Quoted(name) + "}";
+    return true;
+  }
+  const double number = v["layer"].number;
+  if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return *why = "the map has no layer " + Number(number), false;
+  render::LayerLook look = ground_.layers.layers[static_cast<size_t>(number)];
+  if (look.material.empty()) look.material = picture_->world()->terrain.LayerMaterial(static_cast<int>(number));
+  if (look.material.empty()) return *why = "layer " + Number(number) + " has the game's own texture; give it one of our materials first (layer_set)", false;
+  std::filesystem::create_directories(MaterialFolder(), error);
+  {
+    std::ofstream out(file + ".new", std::ios::binary);
+    out << render::WriteLayerLook(look) << "\n";
+    out.close();
+    if (!out) return *why = file + " could not be written", false;
+  }
+  std::filesystem::rename(file + ".new", file, error);
+  if (error) return *why = file + " could not be written", false;
+  *json = "{\"saved\":" + Quoted(name) + ",\"from\":" + Quoted(look.material) + "}";
+  return true;
+}
+
 bool MapCommands::ColourProps(const JsonValue& v, std::string* why) {
   std::vector<std::string> names;
   if (v["props"].kind == JsonValue::String) names.push_back(Lower(v["props"].text));
   for (const JsonValue& n : v["props"].items) names.push_back(Lower(n.text));
   const bool own = Yes(v["own"], false);
-  const bool given = v["color"].items.size() == 3 || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number || v["part"].kind == JsonValue::String || NullGiven(v, "color");
+  const bool given = v["color"].items.size() == 3 || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number || v["part"].kind == JsonValue::String || NullGiven(v, "color") ||
+                     v["also"].items.size() == 3 || NullGiven(v, "also") || v["also_share"].kind == JsonValue::Number;
   if (names.empty() && given) return *why = "props is needed: tree, bush, rock, grass, or names of prop_list", false;
-  if (!names.empty() && !given && !own) return *why = "a color, strength, brightness or part is needed (or own)", false;
+  if (!names.empty() && !given && !own) return *why = "a color, strength, brightness, also or part is needed (or own)", false;
   const std::string part = Lower(v["part"].StringOr(""));
   if (!part.empty() && part != "green" && part != "all") return *why = "part is green or all", false;
   render::PropLooks looks = ground_.propLooks;
@@ -2033,6 +2167,12 @@ bool MapCommands::ColourProps(const JsonValue& v, std::string* why) {
     if (NullGiven(v, "color")) std::fill(std::begin(l.color), std::end(l.color), -1.0f);
     l.strength = static_cast<float>(v["strength"].NumberOr(l.strength));
     l.brightness = static_cast<float>(v["brightness"].NumberOr(l.brightness));
+    if (v["also"].items.size() == 3) {  // [texedit]
+      for (size_t i = 0; i < 3; ++i) l.also[i] = static_cast<float>(v["also"].items[i].number);
+      if (l.alsoShare == 0) l.alsoShare = 0.3f;
+    }
+    if (NullGiven(v, "also")) std::fill(std::begin(l.also), std::end(l.also), -1.0f);
+    l.alsoShare = static_cast<float>(v["also_share"].NumberOr(l.alsoShare));
     if (!part.empty()) l.all = part == "all";
   }
   if (looks.by.size() > 1000) return *why = "1000 coloured props are the most", false;
@@ -2231,7 +2371,12 @@ std::string MapCommands::Layers() const {
     out += std::string(out.empty() ? "" : ",") + "{\"layer\":" + std::to_string(i) + ",\"changed\":" + YesNo(!(l == plain)) + ",\"material\":" + Quoted(l.material.empty() ? "own" : l.material) +
            ",\"tint\":" + Triple({l.tint[0], l.tint[1], l.tint[2]}) + ",\"brightness\":" + Number(l.brightness) + ",\"contrast\":" + Number(l.contrast) +
            ",\"saturation\":" + Number(l.saturation) + ",\"repeat\":" + Number(l.repeat) + ",\"repeat_drawn\":" + Number(picture_->world()->terrain.LayerRepeat(static_cast<int>(i))) +
-           ",\"relief\":" + Number(l.relief) + ",\"roughness\":" + Number(l.roughness) + "}";
+           ",\"relief\":" + Number(l.relief) + ",\"roughness\":" + Number(l.roughness) +
+           // [texedit]
+           ",\"from\":" + (picture_->world()->terrain.LayerMaterial(static_cast<int>(i)).empty() ? std::string("null") : Quoted(picture_->world()->terrain.LayerMaterial(static_cast<int>(i)))) +
+           ",\"edit\":{\"pick\":" + (l.pick[0] < 0 ? std::string("null") : Triple({l.pick[0], l.pick[1], l.pick[2]})) + ",\"reach\":" + Number(l.reach) + ",\"to\":" + (l.to[0] < 0 ? std::string("null") : Triple({l.to[0], l.to[1], l.to[2]})) +
+           ",\"strength\":" + Number(l.toStrength) + ",\"brightness\":" + Number(l.toBrightness) + ",\"hue\":" + Number(l.hue) + ",\"mix\":" + Quoted(l.mix.empty() ? "none" : l.mix) + ",\"share\":" + Number(l.share) +
+           ",\"where\":" + Quoted(l.where.empty() ? "patches" : l.where) + ",\"patches\":" + Number(l.patches) + ",\"mix_repeat\":" + Number(l.mixRepeat) + "}}";
   }
   return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.unsaved) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
 }
@@ -2395,7 +2540,10 @@ bool MapCommands::Begin(double tick) {
     }
     for (const std::string& m : materials_)
       if (m.find(search) != std::string::npos) out += (out.empty() ? "" : ",") + Quoted(m);
-    return done("{\"materials\":[" + out + "]}");
+    std::string mine;  // [texedit]
+    for (const auto& [own, look] : ReadMaterials(MaterialFolder()))
+      if (own.find(search) != std::string::npos) mine += (mine.empty() ? "" : ",") + std::string("{\"name\":") + Quoted(own) + ",\"from\":" + Quoted(look.material) + "}";
+    return done("{\"materials\":[" + out + "],\"mine\":[" + mine + "]}");
   }
   if (name == "overlay_save") {
     std::error_code error;
@@ -2565,7 +2713,11 @@ bool MapCommands::Begin(double tick) {
   }
   if (DoProps(name, v) || DoLights(name, v)) return true;
   if (bool over = true; DoPlay(name, v, &over)) return over;
-  if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
+  if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
+    std::string json;
+    return (name == "layer_colors" ? LayerColours(v, &why, &json) : KeepMaterial(v, &why, &json)) ? done(json) : failed(why);
+  }
+  if (name == "layer_set" || name == "layer_edit" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
     render::LayerLooks looks = ground_.layers;
     before_ = ground_;
     const std::string show = Lower(v["show"].StringOr(""));
@@ -2576,15 +2728,22 @@ bool MapCommands::Begin(double tick) {
       if (kind == kinds.end()) return failed("show is all, relief, painted, off or own");
       ground_.decals = kind->second;
     }
-    if (name == "layer_set") {
+    if (name == "layer_edit") {  // [texedit]
+      const double number = v["layer"].number;
+      if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return failed("the map has no layer " + Number(number));
+      if (!EditTexture(v, &looks.layers[static_cast<size_t>(number)], &why)) return failed(why);
+    } else if (name == "layer_set") {
       const double number = v["layer"].number;
       if (number != std::floor(number) || picture_->world()->map.albedo[static_cast<size_t>(number)].texture.empty()) return failed("the map has no layer " + Number(number));
       render::LayerLook& l = looks.layers[static_cast<size_t>(number)];
       if (v["material"].kind == JsonValue::String) {
         const std::string wanted = Lower(v["material"].text);
-        if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
-        if (wanted != "own" && std::find(materials_.begin(), materials_.end(), wanted) == materials_.end()) return failed("there is no material \"" + v["material"].text + "\"; material_list gives the names");
-        l.material = wanted == "own" ? "" : wanted;
+        const auto mine = ReadMaterials(MaterialFolder());
+        if (const auto it = mine.find(wanted); it != mine.end() && !IsMaterial(wanted)) {  // [texedit] (one of their own: all its changes)
+          l = it->second;
+          if (!IsMaterial(l.material)) return failed(wanted + " is made from " + l.material + ", which is not there");
+        } else if (wanted != "own" && !IsMaterial(wanted)) return failed("there is no material \"" + v["material"].text + "\"; material_list gives the names");
+        else if (const std::string before = std::exchange(l.material, wanted == "own" ? "" : wanted); before != l.material) l.Unedit();
       }
       for (size_t k = 0; k < v["tint"].items.size(); ++k) l.tint[k] = static_cast<float>(v["tint"].items[k].number);
       auto take = [&v](const char* what, float* value) { *value = static_cast<float>(v[what].NumberOr(*value)); };
@@ -2716,7 +2875,10 @@ bool MapCommands::Begin(double tick) {
   const render::MapData& m = picture_->world()->map;
   auto at = [&](float px, float pz) { return picture_->TerrainHeight(std::clamp(px, 0.0f, w), std::clamp(pz, 0.0f, h)); };
   const float ground = at(x, z), dx = (at(x + 1, z) - at(x - 1, z)) * 0.5f, dz = (at(x, z + 1) - at(x, z - 1)) * 0.5f;
-  return done("{\"x\":" + Number(x) + ",\"z\":" + Number(z) + ",\"height\":" + Number(ground) + ",\"water_depth\":" + Number(m.water.present ? std::max(0.0f, m.water.elevation - ground) : 0) +
+  std::string layers;  // [texedit]
+  for (const LayerThere& l : LayersAt(x, z))
+    layers += (layers.empty() ? "" : ",") + std::string("{\"layer\":") + Number(l.layer) + ",\"share\":" + Number(l.share) + ",\"color\":" + (l.color[0] < 0 ? std::string("null") : Triple({l.color[0], l.color[1], l.color[2]})) + "}";
+  return done("{\"layers\":[" + layers + "],\"x\":" + Number(x) + ",\"z\":" + Number(z) + ",\"height\":" + Number(ground) + ",\"water_depth\":" + Number(m.water.present ? std::max(0.0f, m.water.elevation - ground) : 0) +
               ",\"slope_degrees\":" + Number(std::atan(std::hypot(dx, dz)) / kDegree) + "}");
 }
 

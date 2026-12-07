@@ -276,6 +276,7 @@ class World {
   // [props] Our own props on the map and outside it, and which of the map's own are not drawn (ground_props.h): what changed since the
   // last call is changed. Those outside wait until the land there is read (a map without any has none of them).
   void SetOverlayProps(const OverlayProps& props);
+  PropLooks propLooksGiven;  // [texedit] (what SetPropLooks was given last)
   void SetPropLooks(const PropLooks& looks);  // [proplooks] (prop_looks.h)
   // The land's height at a place, under the water too: the map's, or that of the land outside it (off both: the map's edge).
   float LandHeight(float x, float z) const;

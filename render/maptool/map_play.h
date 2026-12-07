@@ -61,6 +61,7 @@ class Player {
   bool paused = false, loop = false;
   float speed = 1;
   double Time() const { return time_; }
+  double Bound() const { return Seeking() ? target_ : time_; }  // (the moment it is being wound to, or stands at)
   float Seconds() const { return wanted_.seconds; }
   // To that moment: over the next frames, as fast as they are drawn.
   void Seek(double to);

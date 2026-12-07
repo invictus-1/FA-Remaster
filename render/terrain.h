@@ -46,6 +46,9 @@ class Terrain {
   float LayerRepeat(int i) const { return looks.layers[static_cast<size_t>(i)].repeat > 0 ? looks.layers[static_cast<size_t>(i)].repeat : albedoScaleOwn_[i]; }
   // The materials remap.json offers, by name.
   std::vector<std::string> MaterialNames() const;
+  // [texedit] What a layer is drawn with, without `looks`' colours: our material's name (empty: the game's own texture) and its file.
+  const std::string& LayerMaterial(int i) const { return layerMaterial_[i]; }
+  const std::string& LayerFile(int i) const { return layerFile_[i]; }
   // The picture of where lying snow is trodden away (tracks.h), set by the host each frame; none:
   // the snow lies untrodden. (With deep tracks on: their field, deep_tracks.h, and `tracksField` says where its
   // levels are; all zero: off.)
@@ -384,6 +387,11 @@ class Terrain {
   gfx::Texture albedo_[10], normal_[9];
   // [layerlooks] what the layers are without `looks` (Load), the coloured copies, what was last applied
   gfx::Texture albedoOwn_[10], albedoCopy_[10];
+  // [texedit] the same for the normals (a second material mixed in), and what LayerMaterial and LayerFile say
+  gfx::Texture normalOwn_[9], normalCopy_[9];
+  std::string layerMaterial_[10], layerFile_[10];
+  gfx::Pipeline editPass_, levelPass_;
+  bool EditLayer(int i, const LayerLook& l, bool normals, gfx::Texture* copy);
   float albedoScaleOwn_[10] = {}, normalScaleOwn_[9] = {};
   LayerLooks looksNow_;
   bool softBlendOwn_ = false;
