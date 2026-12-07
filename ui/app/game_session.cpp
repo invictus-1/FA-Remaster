@@ -824,6 +824,7 @@ void StartAfresh(render::WorldPicture& p, bool looks) {
   p.SetIconColors({});
   p.SetArmyColors({});
   p.SetDayAndWeather(-1, 0, false);
+  p.SetPlanetWeather(true);
   p.SetLens(render::Lens{});
   p.ClearPhotoMoment();
   p.SetHover(0xffffffffu, 0);
@@ -5001,6 +5002,9 @@ void GameSession::DressGamePicture(Picture& pic) {
        skyNow_.edge == "frame" ? "the original's frame of machinery"
        : skyNow_.edge == "mirror" ? "no machinery, the map laid out again mirrored beyond"
                                   : "no machinery, the map's own sculpted land beyond (where it has one)");
+  // (a planet's own weather, ash or an aurora where the map's overlay has any, comes with the weather that changes by
+  // itself: none with a kind that stays, nor in the map's own light. The renderer's and the ui's agreement of 2026-12-07)
+  pic.picture.SetPlanetWeather(skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather));
   if (skyNow_.startHour >= 0) {
     pic.picture.SetDayAndWeather(skyNow_.startHour, skyNow_.dayLengthSeconds, WeatherByItself(skyNow_.weather));
     Logf(LogLevel::Info, "moho64ui: session: the day starts at %.2f h, a day takes %.0f game seconds, weather \"%s\"",
