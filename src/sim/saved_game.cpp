@@ -119,6 +119,14 @@ bool ReadSavedGame(const std::filesystem::path& file, const std::filesystem::pat
   return simheap::ReadText(file, key, text, &bad) || Fail(why, bad);
 }
 
+bool CheckSavedGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, SaveError* why) {
+  *why = {};
+  pack::Digest key{};
+  if (!InstallKey(keyFile, false, &key, why)) return false;
+  const char* bad = "";
+  return simheap::Check(file, key, &bad) || Fail(why, bad);
+}
+
 bool LoadGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, Vfs* vfs, LoadedGame* out, SaveError* why) {
   *why = {};
   pack::Digest key{};

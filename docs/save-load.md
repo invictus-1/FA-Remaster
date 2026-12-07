@@ -37,8 +37,8 @@ audit in the interface's program and in a campaign mission, the allocator's spee
 2. Save between two beats, with the beat worker idle. text: the map, the mods' uids, the time played, what the load dialog
    shows. data: the game's record so far (header and commands), the commands given but not yet played, the interface's own
    state (control groups, camera).
-3. Load: ReadSavedGame first. It proves the file is ours and gives the text, so another install's is refused while the old game still
-   runs. Then mount the saved mods, end the old Sim, LoadGame on the worker thread, sim->MakeRules() for the interface's copy
+3. Load: ReadSavedGame gives the text and refuses another install's file; CheckSavedGame proves the whole file. Both leave a
+   running game alone, so ask them before it is ended: a damaged save then costs nothing. Then mount the saved mods, end the old Sim, LoadGame on the worker thread, sim->MakeRules() for the interface's copy
    of the rules. No LoadRules and no Start. Hand `sync` to the interface before the first beat's.
 4. The picture opens the map's file as ever; the first lists hold what has changed since. An EffectEvent's `tick` gives an
    effect's age (an old emitter should not begin its burst again).

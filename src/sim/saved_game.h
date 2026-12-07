@@ -4,6 +4,7 @@
 //   std::unique_ptr<Sim> sim = NewGameSim(vfs, hookDirs, uids);       // then LoadRules, Start, Tick as ever
 //   SaveGame(*sim, file, keyFile, text, data, &why);                  // between two beats
 //   ReadSavedGame(file, keyFile, &text, &why);                        // what the host wrote, without loading
+//   CheckSavedGame(file, keyFile, &why);                              // the whole file, before a running game is ended
 //   sim.reset(); LoadGame(file, keyFile, vfs, &game, &why);           // from the menu or after a running game
 //
 // keyFile: where this install keeps its key (32 random bytes, made at the first save). A save is memory with function
@@ -38,6 +39,9 @@ bool SaveGame(Sim& sim, const std::filesystem::path& file, const std::filesystem
               const std::string& data, SaveError* why);
 
 bool ReadSavedGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, std::string* text, SaveError* why);
+
+// The whole file read and proved as LoadGame does it; a running game is not touched. False: LoadGame would refuse it.
+bool CheckSavedGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, SaveError* why);
 
 struct LoadedGame {
   std::unique_ptr<Sim> sim;       // as it stood after its last beat, with the collect flags it had

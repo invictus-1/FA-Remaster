@@ -62,4 +62,15 @@ class MapOverlay {
 // blocking: the 256 terrain types nothing may stand on (FAF: 9 and 230), or null: none, so more is protected.
 std::vector<uint8_t> WalkedVertices(const TerrainMap& map, const bool* blocking, int margin, int smallest = 1);
 
+// What stands on a map: the markers and units of its _save.lua, read as text (the file is never run, so a stranger's map
+// is safe to open), and props by the caller from TerrainMap::props. A commented-out entry counts too.
+struct MapPlace {
+  bool unit;         // a unit of an army's groups; otherwise a marker
+  std::string type;  // "Mass", "Blank Marker", "uab1101"
+  float x, z;
+};
+std::vector<MapPlace> MapPlaces(const std::string& saveLua);
+// Marks the vertices within `radius` (a square) of a point in a mask as WalkedVertices gives it.
+void ProtectAround(const TerrainMap& map, float x, float z, float radius, std::vector<uint8_t>* vertices);
+
 }  // namespace moho

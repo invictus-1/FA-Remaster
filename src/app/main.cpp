@@ -687,6 +687,24 @@ int MapOverlaySelfTest(const std::string& file) {
     check(b.protectedVertices.size() == static_cast<size_t>(w + 1) * (h + 1), "the mask's size");
     printf("map overlay: %d x %d, margin %d: %.1f %% of the vertices are protected\n", w, h, margin, 100.0 * n / b.protectedVertices.size());
   }
+  // the markers, units and props (a _save.lua beside the map)
+  if (const std::optional<std::string> save = hostfs::ReadFile(file.substr(0, file.size() - 6) + "_save.lua")) {
+    size_t units = 0, before = 0, after = 0;
+    const std::vector<MapPlace> places = MapPlaces(*save);
+    for (uint8_t v : b.protectedVertices) before += v;
+    std::vector<uint8_t> stands(b.protectedVertices.size(), 0);
+    for (const MapPlace& p : places) {
+      units += p.unit;
+      ProtectAround(map, p.x, p.z, p.unit ? 6.0f : 2.0f, &stands);
+    }
+    for (const TerrainMap::MapProp& p : map.props) ProtectAround(map, p.position.x, p.position.z, 1, &stands);
+    size_t under = 0;
+    for (size_t i = 0; i < stands.size(); ++i) under += stands[i], b.protectedVertices[i] |= stands[i];
+    for (uint8_t v : b.protectedVertices) after += v;
+    const double all = b.protectedVertices.size() / 100.0;
+    printf("map overlay: %zu markers, %zu units, %zu props stand on %.1f %%; protected %.1f -> %.1f %%\n", places.size() - units, units,
+           map.props.size(), under / all, before / all, after / all);
+  }
   bool held = true;
   for (int z = 0; z <= h; ++z)
     for (int x = 0; x <= w; ++x) held = held && b.Change(x, z, 1) == !b.protectedVertices[static_cast<size_t>(z) * (w + 1) + x];
@@ -1430,6 +1448,26 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
         return 1;
       }
       const double savedS = secs();
+      // the whole file proved while the game runs; a copy changed in its middle, or cut, is refused
+      const bool good = CheckSavedGame(file, key, &why);
+      const double checkS = secs() - savedS;
+      std::string copy = hostfs::ReadFile(file).value_or("");
+      const std::string bad = file + ".bad";
+      copy[copy.size() / 2] ^= 1;
+      hostfs::WriteFile(bad, copy);
+      SaveError changed, cut;
+      const bool passed = CheckSavedGame(bad, key, &changed);
+      copy[copy.size() / 2] ^= 1;
+      hostfs::WriteFile(bad, std::string_view(copy).substr(0, copy.size() - 1));
+      const bool passedCut = CheckSavedGame(bad, key, &cut);
+      std::error_code ec;
+      std::filesystem::remove(bad, ec);
+      if (!good || passed || passedCut || changed.code != SaveError::NotOurs || cut.code != SaveError::NotOurs) {
+        Logf(LogLevel::Error, "saved game: the check of the whole file FAILED: %d %d %d %s", good, passed, passedCut, why.text.c_str());
+        return 1;
+      }
+      Logf(LogLevel::Info, "saved game: checked in %.2f s; a changed and a cut copy are refused", checkS);
+      const double endS = secs();
       simOwned.reset();
       const double endedS = secs();
       if (!LoadGame(file, key, &vfs, &game, &why) || game.sim.get() != &sim || game.text != "text" || game.data != "data") {
@@ -1440,7 +1478,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       size_t news = 0;
       for (const std::string& s : game.sync) news += s.size();
       Logf(LogLevel::Info, "saved game: tick %u: saved in %.2f s, ended in %.2f s, loaded in %.2f s; %zu bytes of news from OnPostLoad",
-           sim.tick(), savedS, endedS - savedS, secs() - endedS, news);
+           sim.tick(), savedS, endedS - endS, secs() - endedS, news);
       if (o.view) {
         HostModel again;
         again.Take(sim);
