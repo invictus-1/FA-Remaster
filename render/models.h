@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "frame.h"
+#include "prop_looks.h"
+#include "unit_look.h"
 #include "gfx.h"
 #include "linalg.h"
 #include "textures.h"
@@ -98,6 +100,8 @@ struct ModelLod {
   // swing; 0 the model's beat), so that each tree sways on its own (mesh_renderer.cpp). 0: no trees of their own (a
   // single tree, a group's far card: every vertex on one bone, the model's beat as before).
   float treeStep = 0;
+  float propLook[4] = {0, 0, 0, 0};  // [proplooks] its colours changed (prop_looks.h, PropLook::Shader; 0: as they are)
+  std::shared_ptr<const UnitLookDraw> unitLook;  // [unitlook] what the map tool tries on it (none in a game)
   bool leaves = false;         // "LabPBRAlpha": a remastered surface with holes: seen from both sides (lit as
                                // facing whoever looks), its holes' edges smoothed, and its specular texture's
                                // alpha is how much light comes through from the far side (no team colour)
@@ -377,6 +381,11 @@ class ModelCache {
   // [unit lamps] Every remastered unit's lamps this many times the strength its list gives each (1; the viewer's
   // --lamp-scale, set before models are made: to try a factor before a unit's list is changed, docs/render-unit-lights.md).
   float lampScale = 1;
+  // [proplooks] The props' changed colours: on the models made and those made from now on (not on burnt ones made before). The levels
+  // whose colours this changed.
+  std::vector<const ModelLod*> SetPropLooks(const PropLooks& looks);
+  // [unitlook] (the map tool) What is tried on a unit's model, ours where there is one (nothing in it: as it is).
+  void SetUnitLook(const std::string& blueprintId, const UnitLook& look);
   // [unitlights] (the map tool) A unit's lights read again from its file, or (`text`) taken from that list instead. False: the list cannot
   // be read (`*why`), and the lights are as they were. LightBones: the bone each of a model's lights names in its list.
   bool ReloadLights(const std::string& blueprintId, const std::string* text, std::string* why);
@@ -459,6 +468,7 @@ class ModelCache {
     float scale = 1;
   };
   std::unordered_map<std::string, BuiltFrom> builtFrom_;
+  PropLooks propLooks_;  // [proplooks]
   struct LightsFrom {  // [unitlights]
     std::string file, mesh;
     std::vector<std::string> bones;

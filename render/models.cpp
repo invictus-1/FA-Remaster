@@ -1776,6 +1776,32 @@ bool ModelCache::ReadLights(Model* m, const std::string& text, const std::string
   return true;
 }
 
+std::vector<const ModelLod*> ModelCache::SetPropLooks(const PropLooks& looks) {
+  std::vector<const ModelLod*> changed;
+  if (looks == propLooks_) return changed;
+  propLooks_ = looks;
+  for (auto& [key, m] : models_) {
+    const size_t from = key.find('/');  // ("display:/env/...")
+    if (!m || from == std::string::npos || (key.find("_prop.bp") == std::string::npos && key.find("_mesh.bp") == std::string::npos)) continue;
+    float look[4];
+    looks.Of(std::string_view(key).substr(from)).Shader(look);
+    for (ModelLod& lod : m->lods)
+      if (!std::equal(look, look + 4, lod.propLook)) {
+        std::copy(look, look + 4, lod.propLook);
+        changed.push_back(&lod);
+      }
+  }
+  return changed;
+}
+
+void ModelCache::SetUnitLook(const std::string& blueprintId, const UnitLook& look) {
+  Model* m = const_cast<Model*>(Unit(blueprintId));
+  if (!m || !m->ok) return;
+  std::shared_ptr<const UnitLookDraw> draw;
+  if (look.Any()) draw = std::make_shared<UnitLookDraw>(look, m->boundsMin * m->scale, m->boundsMax * m->scale);
+  for (ModelLod& lod : m->lods) lod.unitLook = draw;
+}
+
 bool ModelCache::ReloadLights(const std::string& blueprintId, const std::string* text, std::string* why) {
   const Model* made = Unit(blueprintId);
   const auto from = lightsFrom_.find(made);
@@ -2122,6 +2148,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     lod.plainMaterial = lod.labPbr && !lod.specular;
     if (lod.plainMaterial) lod.specular = textures_->Black();
     if (unit && m->lods.empty() && !lod.plainMaterial) m->paintMaterial = specularFile;
+    if (!propLooks_.by.empty()) propLooks_.Of(what).Shader(lod.propLook);  // [proplooks]
     m->lods.push_back(std::move(lod));
   }
   // a model that sways does so at every level (or it would stand still from afar and jump when

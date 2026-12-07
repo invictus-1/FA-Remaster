@@ -40,7 +40,7 @@ const std::vector<Value>& CameraValues() {
   static const std::vector<Value> values = {
       {"x", "number", false, -4096, 8192, "the place looked at, west to east, world units (0: the map's west edge)"},
       {"z", "number", false, -4096, 8192, "the place looked at, north to south, world units (0: the map's north edge)"},
-      {"distance", "number", false, 3, 6000, "from the eye to that place, world units (40 close to units, 150 a base, 1100 a whole map of 1024)"},
+      {"distance", "number", false, 1, 6000, "from the eye to that place, world units (2 a tank close up, 40 close to units, 150 a base, 1100 a whole map of 1024)"},
       {"pitch", "number", false, 2, 90, "degrees above the horizon: 90 straight down, 55 a slant, 15 along the ground"},
       {"heading", "number", false, -360, 360, "degrees: 0 looks north (north is up), 90 looks west, 180 south, 270 east"},
   };
@@ -202,6 +202,15 @@ const std::vector<Command>& Commands() {
         {"z", "number", false, -4096, 12288, "north to south, world units"},
         {"heading", "number", false, -360, 360, "degrees it is turned"},
         {"size", "number", false, 0.05, 20, "times its own"}}},
+      {"prop_color",
+       "Colours a kind of prop on the whole map, the map's own and those placed here: red trees, blue ferns, darker rocks. Of a tree or a bush only what is green changes, so trunks stay; light and dark stay. "
+       "What is not given stays; without any value: what is set. Undo takes it back; overlay_save keeps it.",
+       {{"props", "names", false, 0, 0, "tree, bush or rock (all of that kind), grass (the blades, ferns and flowers the ground grows by itself; the ground's own green is layer_set's tint), or names of prop_list; a name's own colour goes before its kind's"},
+        {"color", "colour", false, 0, 1, "red, green and blue as they should look, such as [0.8, 0.1, 0.05]; null: its own"},
+        {"strength", "number", false, 0, 1, "0 its own colour, 1 wholly the new one (1)"},
+        {"brightness", "number", false, 0, 4, "times its own (1)"},
+        {"part", "text", false, 0, 0, "green (only what is green; trees and bushes at first) or all (rocks at first; for plants that are not green)"},
+        {"own", "yesno", false, 0, 0, "back to its own colours; without props: all of them"}}},
       {"prop_remove", "Takes away one prop placed here.", {{"number", "number", true, 1, 4294967295.0, "which"}}},
       {"protect_set",
        "Which ground no brush changes, and whether it is shown in red (in pictures too).",
@@ -242,6 +251,18 @@ const std::vector<Command>& Commands() {
        {{"unit", "text", false, 0, 0, "its blueprint id; left out: no more"},
         {"heading", "number", false, -360, 360, "degrees it is turned (0: it faces south, toward a view of heading 0)"},
         {"beside", "yesno", false, 0, 0, "the game's own model to the right of ours, where there is one of ours (no)"}}},
+      {"unit_layer_set",
+       "Tries dirt, dust, snow, wet, rust or scorch over a unit or structure, ours or the game's own, to see how it looks: nothing is written and the unit stays as it is. Every one of that unit "
+       "placed or shown wears it (the original beside ours stays clean). What is not given stays; without layer: what it wears. Undo takes it back.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"},
+        {"layer", "text", false, 0, 0, "dirt, dust, snow, wet, rust or scorch"},
+        {"strength", "number", false, 0, 1, "0 none, 1 all it can (0.5 the first time)"},
+        {"size", "number", false, 0.1, 10, "its patches, times their own size (1)"},
+        {"where", "text", false, 0, 0, "where it gathers first: up (what faces up), recesses, edges, ground (from the ground up), all"},
+        {"color", "colour", false, 0, 1, "red, green and blue as they should look; for wet what the water tints with; null: its own"},
+        {"clear", "yesno", false, 0, 0, "takes that layer off, its values as made again; without layer: all of them"},
+        {"again", "yesno", false, 0, 0, "in place of the last one (a slider being dragged: one undo for all of it)"}}},
+      {"unit_look_get", "What is tried on a unit (unit_layer_set).", {{"unit", "text", false, 0, 0, "its blueprint id (the one shown, else the unit placed last)"}}},
       {"lights_reload",
        "A placed unit's list of lights (<id>_lights.bp) read again from the disk and shown at once; answers as lights_get.",
        {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"},
@@ -431,7 +452,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "unit_list", "unit_show"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "unit_list", "unit_show", "unit_look_get"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -476,7 +497,7 @@ bool MapCommands::Recover(std::string* why) {
 void MapCommands::Settle() {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  camera.distance = std::clamp(camera.distance, 3.0f, 6000.0f);
+  camera.distance = std::clamp(camera.distance, 1.0f, 6000.0f);
   camera.pitch = std::clamp(camera.pitch, 2 * kDegree, 90 * kDegree);
   if (w <= 0) return;
   camera.target.x = std::clamp(camera.target.x, -0.25f * w, 1.25f * w);
@@ -562,6 +583,7 @@ std::string MapCommands::OverlayFile(const char* name) const { return work_ + "/
 bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.layers = render::LayerLooks();
   ground_.planet = render::PlanetLight();
+  ground_.propLooks = {};
   ground_.unsaved = false;
   ground_.sculpture = std::make_shared<Sculpture>();
   if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return *why = "the map's own file cannot be read: " + *why, false;
@@ -584,6 +606,7 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   if (!render::ReadJson(text, &json, why)) return *why = OverlayFile() + " cannot be read: " + *why, false;
   ground_.layers = render::ReadLayerLooks(json);
   ground_.planet = render::ReadPlanetLight(json["planet"]);
+  ground_.propLooks = render::ReadPropLooks(json["props"]);
   return true;
 }
 
@@ -649,6 +672,7 @@ void MapCommands::ShowHeights(bool fresh) {
   if (fresh) propsOurs_ = false;
   if (ours != propsOurs_) ShowProps();
   world.planet = ours ? ground_.planet : render::PlanetLight();
+  world.SetPropLooks(ours ? ground_.propLooks : render::PropLooks());
   world.terrain.Mark(showProtected_ ? s.overlay.protectedVertices : std::vector<uint8_t>());
 }
 
@@ -821,6 +845,7 @@ bool MapCommands::TryLights(const std::string& unit, std::string* why) {
 
 void MapCommands::TryLightsAgain() {
   std::string why;
+  for (const auto& [unit, look] : std::map(unitLooks_)) ShowUnitLook(unit, look);  // [unitlook]
   for (const std::string& unit : lightTrials_)
     for (const render::World::Figure& f : picture_->world()->figures)
       if (f.unit == unit) {
@@ -910,6 +935,106 @@ bool MapCommands::DoLights(const std::string& name, const JsonValue& v) {
   return done(Lights(static_cast<size_t>(figure - world.figures.data())));
 }
 
+void MapCommands::ShowUnitLook(const std::string& unit, const render::UnitLook& look) {
+  render::World& world = *picture_->world();
+  if (look == render::UnitLook()) unitLooks_.erase(unit);
+  else unitLooks_[unit] = look;
+  if (look.Any()) world.meshes.PrepareLooks();
+  world.models.SetUnitLook(unit, look);
+}
+
+// Was it given as null: back to its own?
+static bool NullGiven(const JsonValue& v, const char* name) {
+  return std::any_of(v.members.begin(), v.members.end(), [&](const auto& m) { return m.first == name && m.second.kind == JsonValue::Null; });
+}
+
+bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* json) {
+  render::World& world = *picture_->world();
+  std::string unit = Lower(v["unit"].StringOr(unitShown_));
+  if (unit.empty() && !world.figures.empty()) unit = Lower(world.figures.back().unit);
+  if (unit.empty()) return *why = "no unit is placed or shown: unit_show or unit_place first", false;
+  if (!Plain(unit, 32, true) || !vfs_->GetFileInfo(world.models.UnitBlueprintPath(unit))) return *why = "there is no unit \"" + unit + "\"; unit_list gives them", false;
+  const render::UnitLook was = UnitLookOf(unit);
+  render::UnitLook look = was;
+  const std::string layer = Lower(v["layer"].StringOr("")), where = Lower(v["where"].StringOr(""));
+  const bool clear = Yes(v["clear"], false);
+  if (layer.empty()) {
+    for (const char* k : {"strength", "size", "where", "color"})
+      if (v[k].kind != JsonValue::Null) return *why = "layer is needed: dirt, dust, snow, wet, rust or scorch", false;
+    if (clear) look = render::UnitLook();
+  } else {
+    const auto kind = std::find(std::begin(look.kNames), std::end(look.kNames), layer);
+    if (kind == std::end(look.kNames)) return *why = "layer is dirt, dust, snow, wet, rust or scorch", false;
+    const size_t k = static_cast<size_t>(kind - std::begin(look.kNames));
+    render::UnitLook::Layer& l = look.layers[k];
+    if (clear) l = render::UnitLook().layers[k];
+    else if (l == render::UnitLook().layers[k]) l.strength = 0.5f;
+    l.strength = static_cast<float>(v["strength"].NumberOr(l.strength));
+    l.size = static_cast<float>(v["size"].NumberOr(l.size));
+    for (size_t i = 0; i < v["color"].items.size() && i < 3; ++i) l.color[i] = static_cast<float>(v["color"].items[i].number);
+    if (NullGiven(v, "color")) std::fill(std::begin(l.color), std::end(l.color), -1.0f);
+    if (!where.empty()) {
+      const auto place = std::find(std::begin(look.kWheres), std::end(look.kWheres), where);
+      if (place == std::end(look.kWheres)) return *why = "where is up, recesses, edges, ground or all", false;
+      l.where = static_cast<int>(place - std::begin(look.kWheres));
+    }
+  }
+  if (!(look == was)) {
+    Change change{"unit_layer_set", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit, was, look};
+    if (Yes(v["again"], false) && !undo_.empty() && undo_.back().command == "unit_layer_set" && undo_.back().unit == unit) {
+      change.unitBefore = undo_.back().unitBefore;
+      undo_.pop_back();
+    }
+    const bool unsaved = ground_.unsaved;  // (nothing of the map's)
+    Remember(std::move(change));
+    ground_.unsaved = unsaved;
+    ShowUnitLook(unit, look);
+  }
+  *json = "{\"unit\":" + Quoted(unit) + ",\"layers\":" + look.Json() + "}";
+  return true;
+}
+
+bool MapCommands::ColourProps(const JsonValue& v, std::string* why) {
+  std::vector<std::string> names;
+  if (v["props"].kind == JsonValue::String) names.push_back(Lower(v["props"].text));
+  for (const JsonValue& n : v["props"].items) names.push_back(Lower(n.text));
+  const bool own = Yes(v["own"], false);
+  const bool given = v["color"].items.size() == 3 || v["strength"].kind == JsonValue::Number || v["brightness"].kind == JsonValue::Number || v["part"].kind == JsonValue::String || NullGiven(v, "color");
+  if (names.empty() && given) return *why = "props is needed: tree, bush, rock, grass, or names of prop_list", false;
+  if (!names.empty() && !given && !own) return *why = "a color, strength, brightness or part is needed (or own)", false;
+  const std::string part = Lower(v["part"].StringOr(""));
+  if (!part.empty() && part != "green" && part != "all") return *why = "part is green or all", false;
+  render::PropLooks looks = ground_.propLooks;
+  if (own && names.empty()) looks.by.clear();
+  for (const std::string& n : names) {
+    std::string key = n, kind = n;
+    if (n != "tree" && n != "bush" && n != "rock" && n != "grass") {
+      const PropKind* k = FindProp(PropsThere(), n);
+      if (!k) return *why = "there is no prop \"" + n + "\" (or several end in that name); prop_list gives the names", false;
+      key = "/" + k->name, kind = k->kind;
+    }
+    if (own) {
+      looks.by.erase(key);
+      continue;
+    }
+    const auto [it, fresh] = looks.by.try_emplace(key);
+    render::PropLook& l = it->second;
+    if (fresh) l.all = kind != "tree" && kind != "bush" && kind != "grass";
+    for (size_t i = 0; i < v["color"].items.size() && i < 3; ++i) l.color[i] = static_cast<float>(v["color"].items[i].number);
+    if (NullGiven(v, "color")) std::fill(std::begin(l.color), std::end(l.color), -1.0f);
+    l.strength = static_cast<float>(v["strength"].NumberOr(l.strength));
+    l.brightness = static_cast<float>(v["brightness"].NumberOr(l.brightness));
+    if (!part.empty()) l.all = part == "all";
+  }
+  if (looks.by.size() > 1000) return *why = "1000 coloured props are the most", false;
+  if (looks == ground_.propLooks) return true;
+  Change change{"prop_color", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, ground_.propLooks, looks};
+  ground_.propLooks = looks;
+  Remember(std::move(change));
+  ShowHeights(false);
+  return true;
+}
+
 bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
   if (!name.starts_with("prop_")) return false;
   auto done = [this](const std::string& json) { return Done(json), true; };
@@ -927,6 +1052,7 @@ bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
   }
   if (ground_.shown != "ours") return failed("the map is shown without the changes: overlay_show ours first");
   std::string why;
+  if (name == "prop_color") return ColourProps(v, &why) ? done("{\"colors\":" + render::WritePropLooks(ground_.propLooks) + "}") : failed(why);
   auto take = [&v](const char* what, float fallback) { return static_cast<float>(v[what].NumberOr(fallback)); };
   auto find = [&](const std::string& wanted) {
     const PropKind* kind = FindProp(PropsThere(), Lower(wanted));
@@ -1261,7 +1387,9 @@ bool MapCommands::Begin(double tick) {
     const std::string file = OverlayFile(), fresh = file + ".new";
     {
       std::ofstream out(fresh, std::ios::binary);
-      out << render::WriteLayerLooks(ground_.layers, ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet));
+      std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
+      if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
+      out << render::WriteLayerLooks(ground_.layers, more);
       out.close();
       if (!out) return failed("the overlay could not be written");
     }
@@ -1483,6 +1611,10 @@ bool MapCommands::Begin(double tick) {
         } else if (c.command == "paint") {
           PutPaint(ground_.paint.get(), c.paint, name == "redo");
           ShowPaint(c.paint.rect);
+        } else if (c.command == "prop_color") {
+          ground_.propLooks = name == "undo" ? c.looksBefore : c.looksAfter;
+        } else if (c.command == "unit_layer_set") {
+          ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
         } else if (c.command.starts_with("prop_")) {
           PutProps(ground_.props.get(), c.props, name == "redo");
           if (propsOurs_) ShowProps();
@@ -1491,9 +1623,9 @@ bool MapCommands::Begin(double tick) {
         } else {
           ground_.layers = name == "undo" ? c.before : c.after;
         }
+        if (c.command != "unit_layer_set") ground_.unsaved = true;
         to.push_back(std::move(c));
       }
-      ground_.unsaved = true;
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
       Remember({name, ground_.layers, looks, {}, {}, {}, {}});
       ground_.layers = looks;
@@ -1515,6 +1647,10 @@ bool MapCommands::Begin(double tick) {
       return done("{\"shown\":null,\"view\":" + View(camera) + "}");
     }
     return ShowUnit(v, &why, &json) ? done(json) : failed(why);
+  }
+  if (name == "unit_layer_set" || name == "unit_look_get") {
+    std::string json;
+    return LayUnit(v, &why, &json) ? done(json) : failed(why);
   }
   if (name == "unit_clear") {
     UnitShownNoMore(false);

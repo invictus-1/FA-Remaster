@@ -1125,7 +1125,10 @@ void World::DrawFigureLights(const Figure& f) {
   for (size_t i = 0; i < all.size(); ++i) {
     if (lightMarks.light >= 0 && static_cast<size_t>(lightMarks.light) != i) continue;
     const FigureLight& l = all[i];
-    const Vec3 c = colours[i % 8] * (night * 255);
+    // (a beam none of whose edges meets the ground within its reach: paler, so that its cone and rings do not hide the unit)
+    const bool inAir = l.cone > 0 && !(l.nearEdge >= 0 && l.nearEdge <= l.reach) && lightMarks.light < 0;
+    const Vec3 full = colours[i % 8] * (night * 255);
+    Vec3 c = full;
     auto packed = [](Vec3 v) { return 0xff000000u | static_cast<uint32_t>(v.z) << 16 | static_cast<uint32_t>(v.y) << 8 | static_cast<uint32_t>(v.x); };
     auto line = [&](Vec3 a, Vec3 b, float pixels) {
       const float near = std::min(pull, std::min(Length(a - view.eye), Length(b - view.eye)) * 0.49f);  // (WideLine pulls no farther than half way)
@@ -1160,6 +1163,7 @@ void World::DrawFigureLights(const Figure& f) {
     const float head = std::min(dot * 4, Length(tip - l.at) * 0.4f);
     line(tip, tip - l.along * head + side * (head * 0.45f), 3);
     line(tip, tip - l.along * head - side * (head * 0.45f), 3);
+    if (inAir) c = full * 0.4f;
     for (const float share : {1.0f, 0.7f}) {  // (lights.h, AddBeam: full to seven tenths of the way out)
       const float half = l.cone * 0.5f / 57.29578f * share;
       Vec3 before;
@@ -1167,8 +1171,8 @@ void World::DrawFigureLights(const Figure& f) {
         const Vec3 along = ConeEdge(l.along, half, static_cast<float>(k) / 48 * 6.2831853f);
         const float lands = LandsAt(*this, l.at, along, l.reach);
         const Vec3 p = ground(l.at + along * (lands >= 0 ? std::min(lands, l.reach) : l.reach));
-        if (k) line(before, p, share == 1 ? 2.5f : 1.0f);
-        if (share == 1 && k < 48 && k % 6 == 0) line(l.at, p, 1.0f);
+        if (k && !(inAir && share < 1)) line(before, p, share == 1 && !inAir ? 2.5f : 1.0f);
+        if (share == 1 && k < 48 && k % (inAir ? 12 : 6) == 0) line(l.at, p, 1.0f);
         before = p;
       }
     }
@@ -3274,6 +3278,12 @@ void World::SurroundChanged(uint32_t slot) {
   if (cell >= 0) surroundCells_[static_cast<size_t>(cell)].changed[SurroundLot(slot)] = true;
 }
 
+void World::SetPropLooks(const PropLooks& looks) {
+  rays.Recolour(models.SetPropLooks(looks));
+  const auto cover = looks.by.find("grass");
+  (cover == looks.by.end() ? PropLook() : cover->second).Shader(grass.coverLook);
+}
+
 void World::PlaceOverlayProps() {
   overlayOutsideWaits_ = false;
   HideMapProps();
@@ -3523,6 +3533,7 @@ void World::OpenOverlay(const std::string& mapPath) {
     if (ReadJson(materials, &json, &why)) {
       terrain.looks = ReadLayerLooks(json);
       planet = ReadPlanetLight(json["planet"]);
+      SetPropLooks(ReadPropLooks(json["props"]));
       printf("render: the map's overlay: its ground's values and its planet's light\n");
     } else {
       fprintf(stderr, "render: the map's overlay: materials.json: %s (not used)\n", why.c_str());

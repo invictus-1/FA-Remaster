@@ -11,6 +11,7 @@
 
 #include "../bp_reader.h"
 #include "../models.h"
+#include "../prop_looks.h"
 #include "map_sculpt.h"
 
 namespace maptool {
@@ -21,14 +22,6 @@ constexpr char kOurs[] = "/maps/setons_r/env";  // (our own props: they came wit
 
 bool Has(const std::string& text, std::initializer_list<const char*> any) {
   return std::any_of(any.begin(), any.end(), [&](const char* part) { return text.find(part) != std::string::npos; });
-}
-
-std::string KindOf(const std::string& path) {
-  if (Has(path, {"wreck"})) return "wreck";
-  if (Has(path, {"bush", "fern", "plant", "grass", "shrub", "flower", "reed", "cactus", "kelp"})) return "bush";
-  if (Has(path, {"/trees/", "tree0", "pine", "palm", "/oak"})) return "tree";
-  if (Has(path, {"/rocks/"}) || Has(path.substr(path.rfind('/')), {"rock", "stone", "boulder", "iceberg", "crystal"})) return "rock";
-  return "other";
 }
 
 // A number the blueprint gives ("SizeY = 2.5"); 0: none.
@@ -63,7 +56,7 @@ std::vector<PropKind> PropKinds(const moho::Vfs& vfs, const std::string& folder,
     if (path.size() < 10 || !path.ends_with("_prop.bp") || Has(path, {"/markers/", "/emitters/", "/devtest/", "/geysers/", "/common/props/marker", "/sphere", "deposit01", "steam0", "bubbles0", "mist0", "adjacencynode"})) continue;  // (nothing to see, or the game's own)
     const auto text = vfs.ReadFile(path);
     if (!text) continue;
-    kinds.push_back({path.substr(1, path.size() - 9), path, KindOf(path), path.starts_with(kOurs) ? "ours" : path.starts_with("/env/") ? "game" : "map", Given(*text, "SizeY"), here.count(path) > 0});
+    kinds.push_back({path.substr(1, path.size() - 9), path, render::PropKindOf(path), path.starts_with(kOurs) ? "ours" : path.starts_with("/env/") ? "game" : "map", Given(*text, "SizeY"), here.count(path) > 0});
   }
   std::stable_sort(kinds.begin(), kinds.end(), [](const PropKind& a, const PropKind& b) { return a.here && !b.here; });
   return kinds;

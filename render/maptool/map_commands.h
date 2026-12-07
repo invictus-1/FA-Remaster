@@ -18,6 +18,8 @@
 #include "../world_picture.h"
 #include "core/vfs.h"
 #include "map_paint.h"
+#include "../prop_looks.h"
+#include "../unit_look.h"
 #include "map_props.h"
 #include "map_units.h"
 #include "map_sculpt.h"
@@ -64,6 +66,7 @@ class MapCommands {
   const Last& LastChange() const { return last_; }
   const render::LayerLooks& LayerValues() const { return ground_.layers; }  // ("" as a material or blend: the map's own)
   const render::PlanetLight& Planet() const { return ground_.planet; }
+  const render::PropLooks& PropColours() const { return ground_.propLooks; }  // [proplooks]
   const std::string& ShownAs() const { return ground_.shown; }              // ours, map, game
   struct Light {
     bool own = true;                // the map's own light: the rest is what was last asked for
@@ -73,6 +76,11 @@ class MapCommands {
   };
   // [unitpage] Every unit there is (what unit_list lists; read once, when first asked for); and the one unit_show shows ("": none).
   const std::vector<UnitKind>& UnitsThere();
+  // [unitlook] What is tried on a unit (its id in lower case).
+  render::UnitLook UnitLookOf(const std::string& unit) const {
+    const auto at = unitLooks_.find(unit);
+    return at == unitLooks_.end() ? render::UnitLook() : at->second;
+  }
   const std::string& UnitShown() const { return unitShown_; }
   // [props] What can be placed on the map shown (what prop_list lists); all that we placed; the number of the one of ours under a pixel of a
   // picture of the window's camera (0: none); its box's corners (bit 0 of a corner's number: its far x, bit 1: y, bit 2: z); and where the land
@@ -131,6 +139,9 @@ class MapCommands {
   bool Under(const render::Ray& ray, bool beyond, render::Vec3* at, float* far = nullptr) const;
   bool DoProps(const std::string& name, const render::JsonValue& v);  // (true: it was one of the prop commands, and is done)
   void ChangeProps(Change change);
+  bool LayUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitlook] (unit_layer_set)
+  void ShowUnitLook(const std::string& unit, const render::UnitLook& look);
+  bool ColourProps(const render::JsonValue& v, std::string* why);  // [proplooks] (prop_color)
   void ShowProps();
   std::string Prop(const render::OverlayProp& p) const;
   bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)
@@ -164,6 +175,7 @@ class MapCommands {
     std::string shown = "ours";     // ours: the map with the changes; map: without them; game: the game's own ground
     std::string decals;             // which of the map's own decals (World::Options::mapDecals; empty: as listed for the map)
     render::PlanetLight planet;     // under our day's light
+    render::PropLooks propLooks;    // the props' changed colours
     bool unsaved = false;
     std::shared_ptr<Sculpture> sculpture;  // its heights' changes
     std::shared_ptr<render::GroundPaint> paint;  // what is painted over its layers
@@ -177,6 +189,9 @@ class MapCommands {
     render::PlanetLight planetBefore, planetAfter;
     PaintPatch paint;
     PropPatch props = {};
+    render::PropLooks looksBefore = {}, looksAfter = {};
+    std::string unit = {};  // [unitlook]
+    render::UnitLook unitBefore = {}, unitAfter = {};
     size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes(); }
   };
   void Remember(Change change);
@@ -188,6 +203,7 @@ class MapCommands {
     float height = 0;                     // what flatten went to
   } stroke_;
   Last last_;
+  std::map<std::string, render::UnitLook> unitLooks_;  // [unitlook] (by unit, until the tool closes; never saved)
   std::vector<PropKind> propKinds_;                   // of the map propsOf_
   std::string propsOf_;
   bool propsOurs_ = false;                            // the map shown has our props

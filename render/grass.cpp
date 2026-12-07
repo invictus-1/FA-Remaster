@@ -16,7 +16,7 @@ namespace {
 
 // [cover] What the blades' and the plants' shaders share (after their constants): where the ground is bare, how much of a
 // tuft or a plant is there as the cover comes in, and the meadow's colour for a blade.
-const char kCoverShared[] = R"hlsl(
+const char kCoverShared[] = RENDER_PROP_LOOK_HLSL R"hlsl(
 Texture2D<float> bareGround : register(t12);  // over the map: 1 where it is bare (GroundCover::bare, cover_bare.h)
 // How much of a tuft or a plant is there (its height's share) by how much of the cover is (`shown`, 0..1) and a number of
 // its own (0..1): nothing while `shown` is under its number, then growing to its full height as `shown` passes it. So the
@@ -47,7 +47,13 @@ cbuffer CoverSnow : register(b3) {
   float4 coverSnow;      // x: world units the snow lies at the most where all of it lies (0: the cover as without snow); y: 1 = the shelter is read;
                          // z: [plantlod] 1 = the ground lays the map's snow materials (their mottled margin: GroundCover::snowMaterials)
   float4 coverSnowWind;  // xy: the way the wind blows (unit length); z: the trees' crowns' weight, w: the drifts' (Terrain::snowTune y, w)
+  float4 coverLook;      // [proplooks] the cover's changed colours (GroundCover::coverLook; prop_looks.h)
 };
+// [proplooks] (linear colours)
+float3 CoverColour(float3 c) {
+  [branch] if (coverLook.w < 1.5) return c;
+  return pow(PropColour(pow(max(c, 0), 1 / 2.2), coverLook), 2.2);
+}
 Texture2D snowShelter : register(t13);  // (Terrain::SnowShelter) g the sky it sees, b the trees' crowns over it, a how it lies
 float CoverSnowDepth(float2 xz, float y, float3 ground, float2 map, out float share) {
   float lie = 1, less = 0;
@@ -321,7 +327,7 @@ VOut VS(uint id : SV_VertexID) {
   float3 base = MeadowColour(ToLinear(c.rgb), xz) * (0.85 + 0.3 * GrassRand(GrassHash(hb + 6)));
   float dry = GrassRand(GrassHash(hb + 7)) < 0.14 ? 1 : 0;
   float3 straw = float3(1.0, 0.86, 0.5) * (dot(base, float3(0.2126, 0.7152, 0.0722)) * 1.35 / 0.864);
-  o.colour = lerp(base * lerp(0.8, 1.35, v), straw, dry * v * 0.7);
+  o.colour = CoverColour(lerp(base * lerp(0.8, 1.35, v), straw, dry * v * 0.7));
   // lit as the ground under it, a little toward the blade's own face, [cover] folded along its middle (each edge turned a
   // little its own way: a blade is never flat, and so it shades across)
   float4 stored = groundNormals.SampleLevel(samplerLinearClamp, xz / mapInfo.xy, 0);
@@ -381,7 +387,7 @@ struct GrassConstants {
 };
 // [leftover] (kCoverShared's CoverSnow, at register b3; CoverMotion at b2)
 struct CoverSnowConstants {
-  float snow[4], wind[4];
+  float snow[4], wind[4], look[4];
 };
 struct CoverMotionConstants {
   Mat4 now, before;
@@ -748,7 +754,7 @@ VOut VS(uint id : SV_VertexID) {
     // (grass laid flat is paler, as the meadow's)
     colour *= 1 + 0.45 * sin(laid);
 #endif
-    o.tint = float4(colour, 1);
+    o.tint = float4(CoverColour(colour), 1);
     if (snowDust > 0) o.tint.w = 1 + snowDust;  // [leftover] (dusted toward its tip: the pixel's)
 #endif
     return o;
@@ -952,7 +958,7 @@ float4 PS(VOut i PLANT_COVERAGE_OUT) : SV_Target {
 #endif
   float occlusion = lerp(0.7, 1, saturate(i.shade.y));
   // (the sun's light through its leaves, World::leafLight: by the card's own way, the side the eye sees)
-  float3 albedo = ToLinear(c.rgb) * i.tint.rgb;  // ([coverdark] i.tint)
+  float3 albedo = CoverColour(ToLinear(c.rgb) * i.tint.rgb);  // ([coverdark] i.tint)
 #ifdef PLANTS
   albedo = PlantsBurnColour(albedo, i.burnt);  // [plants]
 #endif
@@ -1563,7 +1569,8 @@ void GroundCover::Draw(const View& view, const Camera& camera, gfx::Texture heig
   const bool shelter = snowing && snowShelter;
   const float wind = std::sqrt(snowWind[0] * snowWind[0] + snowWind[1] * snowWind[1]);
   const CoverSnowConstants snow{{snowing ? snowDepth : 0.0f, shelter ? 1.0f : 0.0f, snowing && snowMaterials ? 1.0f : 0.0f, 0},  // ([plantlod] z)
-                                {wind > 0 ? snowWind[0] / wind : 0.0f, wind > 0 ? snowWind[1] / wind : 0.0f, snowTune[1], snowTune[3]}};
+                                {wind > 0 ? snowWind[0] / wind : 0.0f, wind > 0 ? snowWind[1] / wind : 0.0f, snowTune[1], snowTune[3]},
+                                {coverLook[0], coverLook[1], coverLook[2], coverLook[3]}};
   device_->SetTexture(13, shelter ? snowShelter : trampled_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(3, &snow, sizeof snow);  // [leftover]
@@ -2079,6 +2086,7 @@ struct FarCoverConstants {
   float groupLook[6][4], groupSize[6][4];
   float farMore[4];
   float farField[4];
+  float farLook[4];
 };
 }  // namespace
 
@@ -2161,6 +2169,7 @@ void GroundCover::DrawFarCover(const View& view, const Camera& camera, gfx::Text
   c.farField[1] = farArea_[1];
   c.farField[2] = 1.0f / std::max(farArea_[2] * farArea_[3], 1e-3f);
   c.farField[3] = farFieldReady_ ? 1.0f : 0.0f;
+  std::copy(coverLook, coverLook + 4, c.farLook);
   device_->SetPipeline(farCover_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);
