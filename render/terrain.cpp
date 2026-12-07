@@ -775,6 +775,13 @@ void SnowMakeUp(float2 xz, float2 stepX, float2 stepY, float3 base, float3 N, fl
   float3 under = normalize(lerp(N, base, saturate(fallen * 2 - 0.4)) - float3(snowTilt.x, 0, snowTilt.y));  // (with the drifts' slopes)
   snowNormal = normalize(float3(-snowTilt.x, 1, -snowTilt.y));  // (without the materials: the one colour's snow on the drifts)
   float height = 0.5;
+  // [plainsnow] (a map without snow materials, as the game's own: the same wide, mottled margin, nothing to break it up with)
+  [branch] if (snowInfo.x < 0.5) {
+    snowPlain = true;
+    snowEdge = float2(0, 0);
+    float3 at = mul(kOffGrid, float3(xz.x, 7.1, xz.y));
+    snowMottle = CloudNoise(at * 0.8) * 0.5 + CloudNoise(at * 2.1) * 0.3 + CloudNoise(at * 5.3) * 0.2;
+  }
   [branch] if (snowInfo.x > 0.5) {
     float3 colour, arh;
     float2 n;
@@ -1512,6 +1519,8 @@ struct TerrainConstants {
 // declared before the lighting block, each at what lighting.h's snow is without them.
 const char kSnowStatics[] = R"hlsl(#define GROUND_SNOW 1
 static float snowLie = 1, snowLess = 0, snowTrodden = 0, snowSky = 1, snowBareSky = 1, snowWet = 0, snowDrift = 0, snowMottle = 0.5;
+static bool snowPlain = false;  // [plainsnow] (the patches' noise turned off the map's grid, which shows in it)
+static const float3x3 kOffGrid = {0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64};
 static float2 snowEdge = float2(-1, 0);  // (x: the heights' term, -1 none; y: how much it sharpens the edge)
 static float snowCover = -1;  // [snowthin] the thin snow's cover here (0..1; -1 none: the heights break the edge up)
 static float4 snowSurface = float4(0.50, 0.53, 0.58, 0);  // (linear; w 1 = from the materials)
@@ -1800,7 +1809,7 @@ int Terrain::MaterialLayers() const {
 }
 
 void Terrain::ApplyLooks() {  // [layerlooks]
-  if (!map_ || looks == looksNow_) return;
+  if (!map_ || (looks == looksNow_ && !markChanged_)) return;
   for (int i = 0; i < 10; ++i) {
     const LayerLook &l = looks.layers[static_cast<size_t>(i)], &was = looksNow_.layers[static_cast<size_t>(i)];
     const float times = l.repeat > 0 && albedoScaleOwn_[i] > 0 ? l.repeat / albedoScaleOwn_[i] : 1.0f;
@@ -1845,6 +1854,39 @@ void Terrain::ApplyLooks() {  // [layerlooks]
   if (!looks.blend.empty()) softBlend_ = looks.blend == "soft";
   else softBlend_ = softBlendOwn_;
   looksNow_ = looks;
+  {  // [sculpt]
+    const int side = std::max(map_->width, map_->height);
+    if (markChanged_) {
+      markChanged_ = false;
+      if (mark_) device_->Destroy(mark_);
+      mark_ = {};
+      const size_t across = static_cast<size_t>(map_->width) + 1;
+      if (marked_.size() == across * (static_cast<size_t>(map_->height) + 1)) {
+        gfx::TextureDesc td;
+        td.width = td.height = side;
+        std::vector<uint32_t> texels(static_cast<size_t>(side) * static_cast<size_t>(side), 0x000000e0u);
+        for (int z = 0; z < map_->height; ++z)
+          for (int x = 0; x < map_->width; ++x)
+            if (marked_[static_cast<size_t>(z) * across + static_cast<size_t>(x)]) texels[static_cast<size_t>(z) * static_cast<size_t>(side) + static_cast<size_t>(x)] |= 0x78000000u;
+        // (the smaller levels: each texel's alpha the mean of the four under it)
+        size_t from = 0;
+        for (int n = side / 2; n >= 1; n /= 2, ++td.mips) {
+          const size_t at = texels.size(), row = static_cast<size_t>(n) * 2;
+          for (size_t i = 0; i < static_cast<size_t>(n) * static_cast<size_t>(n); ++i) {
+            const size_t corner = from + i / static_cast<size_t>(n) * 2 * row + i % static_cast<size_t>(n) * 2;
+            const uint32_t sum = (texels[corner] >> 24) + (texels[corner + 1] >> 24) + (texels[corner + row] >> 24) + (texels[corner + row + 1] >> 24);
+            texels.push_back(0x000000e0u | (sum / 4) << 24);
+          }
+          from = at;
+        }
+        td.data = texels.data();
+        td.dataSize = texels.size() * 4;
+        mark_ = device_->CreateTexture(td);
+      }
+    }
+    albedo_[9] = mark_ ? mark_ : albedoCopy_[9] ? albedoCopy_[9] : albedoOwn_[9];
+    if (mark_) albedoScale_[9] = static_cast<float>(side);
+  }
   if (groundColours_) device_->Destroy(groundColours_);  // (made again by the layers as they are now)
   groundColours_ = {};
 }
@@ -2470,6 +2512,8 @@ bool Terrain::Load(const MapData* map, std::string* error) {
       std::copy(normalScale_, normalScale_ + 9, normalScaleOwn_);
       softBlendOwn_ = softBlend_;
       looksNow_ = LayerLooks{};
+      if (mark_) device_->Destroy(mark_);  // [sculpt]
+      mark_ = {};
     }
     if (!coverMaskGiven.empty()) coverMaskFile_ = coverMaskGiven;  // [cover] (the viewer's --cover-mask: tests)
     arhPaths_ = paths;  // [rain ground]

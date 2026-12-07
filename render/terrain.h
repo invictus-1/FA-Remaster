@@ -38,6 +38,9 @@ class Terrain {
   LayerLooks looks;
   bool stockGround = false;  // the game's own ground: remap.json's entry for the map not taken (Load)
   void ApplyLooks();
+  // [sculpt] (the map tool's) Ground laid over with red: one byte a vertex of the map, not 0: marked; empty: none. Taken by the
+  // next ApplyLooks, and shown in the wide tint's place (the tenth layer).
+  void Mark(std::vector<uint8_t> vertices) { marked_ = std::move(vertices), markChanged_ = true; }
   // World units a layer's texture repeats after, as drawn.
   float LayerRepeat(int i) const { return looks.layers[static_cast<size_t>(i)].repeat > 0 ? looks.layers[static_cast<size_t>(i)].repeat : albedoScaleOwn_[i]; }
   // The materials remap.json offers, by name.
@@ -380,6 +383,9 @@ class Terrain {
   float albedoScaleOwn_[10] = {}, normalScaleOwn_[9] = {};
   LayerLooks looksNow_;
   bool softBlendOwn_ = false;
+  std::vector<uint8_t> marked_;  // [sculpt]
+  bool markChanged_ = false;
+  gfx::Texture mark_;
   gfx::Pipeline looksPass_;
   float albedoScale_[10] = {}, normalScale_[9] = {};  // (the layers' scales, the remastered ground's applied)
   bool normalUp_[9] = {};    // (a remastered material's normal: +y up in its texture, the stock layers' turned)

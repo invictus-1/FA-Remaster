@@ -34,7 +34,8 @@ struct LayerLooks {
 };
 
 // materials.json's text, what differs from "as the map has it" only, and back (what is missing or out of its range: as made).
-std::string WriteLayerLooks(const LayerLooks& looks);
+// `more`: further members of the file, each with its comma ahead.
+std::string WriteLayerLooks(const LayerLooks& looks, const std::string& more = "");
 LayerLooks ReadLayerLooks(const JsonValue& json);
 
 }  // namespace render

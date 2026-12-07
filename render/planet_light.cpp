@@ -1,0 +1,77 @@
+// (planet_light.h)
+#include "planet_light.h"
+
+#include <cstdio>
+
+namespace render {
+
+namespace {
+
+struct Colour {
+  const char* name;
+  float (PlanetLight::*value)[3];
+};
+const Colour kColours[] = {{"sun", &PlanetLight::sun}, {"sky", &PlanetLight::sky}, {"night", &PlanetLight::night}, {"clouds", &PlanetLight::clouds}};
+struct Field {
+  const char* name;
+  float PlanetLight::*value;
+  float low, high;
+};
+const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"opens", &PlanetLight::opens, 0, 24}};
+
+std::string Number(float v) {
+  char text[32];
+  snprintf(text, sizeof text, "%.5g", static_cast<double>(v));
+  return text;
+}
+
+}  // namespace
+
+SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables) const {
+  SkyLight s = SkyAt(hours, cloudCover, tables, sunHeight);
+  if (*this == PlanetLight{}) return s;
+  auto colour = [](const float (&c)[3], float bright) { return Vec3{c[0] * bright, c[1] * bright, c[2] * bright}; };
+  auto tint = [](Vec3* v, Vec3 by) { *v = {v->x * by.x, v->y * by.y, v->z * by.z}; };
+  // (the day's and the night's go over into each other as the stars come out)
+  const Vec3 day = colour(sky, brightness), dark = colour(night, nightBrightness), air = day * (1 - s.night) + dark * s.night;
+  const Vec3 sunlight = colour(sun, brightness), own = colour(clouds, 1);
+  for (Vec3* v : {&s.zenith, &s.horizon, &s.glow}) tint(v, air);
+  tint(&s.color, s.moon ? dark : sunlight);
+  tint(&s.cloudLight, s.moon ? dark : sunlight);
+  tint(&s.cloudSun, s.cloudMoon ? dark : sunlight);
+  tint(&s.cloudLight, own);
+  tint(&s.cloudSun, own);
+  tint(&s.sunSky, day);
+  tint(&s.moonSky, dark);
+  tint(&s.sunDisc, colour(sun, 1));
+  s.grey *= (air.x + air.y + air.z) / 3;
+  s.faint *= nightBrightness;
+  return s;
+}
+
+std::string WritePlanetLight(const PlanetLight& planet) {
+  const PlanetLight plain;
+  std::string in;
+  auto add = [&in](const char* name, const std::string& value) { in += (in.empty() ? "\"" : ", \"") + std::string(name) + "\": " + value; };
+  for (const Colour& c : kColours) {
+    const float(&v)[3] = planet.*c.value;
+    if (v[0] != 1 || v[1] != 1 || v[2] != 1) add(c.name, "[" + Number(v[0]) + ", " + Number(v[1]) + ", " + Number(v[2]) + "]");
+  }
+  for (const Field& f : kFields)
+    if (planet.*f.value != plain.*f.value) add(f.name, Number(planet.*f.value));
+  return "{" + in + "}";
+}
+
+PlanetLight ReadPlanetLight(const JsonValue& json) {
+  PlanetLight planet;
+  auto within = [](const JsonValue& v, float low, float high, float* to) {
+    if (v.kind == JsonValue::Number && v.number >= low && v.number <= high) *to = static_cast<float>(v.number);
+  };
+  for (const Colour& c : kColours)
+    if (json[c.name].items.size() == 3)
+      for (size_t k = 0; k < 3; ++k) within(json[c.name].items[k], 0, 4, &(planet.*c.value)[k]);
+  for (const Field& f : kFields) within(json[f.name], f.low, f.high, &(planet.*f.value));
+  return planet;
+}
+
+}  // namespace render
