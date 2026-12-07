@@ -105,14 +105,13 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   bool SetPointer(const uint32_t* pixels, int width, int height, int hotX, int hotY);
   void HidePointer(bool hidden);
   void* pointer() const { return pointerHidden_ || holding_ ? nullptr : pointer_ ? pointer_ : arrow_; }
-  // Hold the pointer: it is hidden and stays where it is; the mouse's moves go on arriving as a
-  // place that moves on from there (past the window's edge too). Letting go shows it again where
-  // it was held.
+  // Hold the pointer: it is hidden and stays where it is; the mouse's moves go on arriving as
+  // steps (UiEvent::held), past the window's edge too. Letting go shows it again where it was held.
   void HoldPointer(bool hold);
   bool holding() const { return holding_; }
-  // (For the window's own message handling while it holds: the place the mouse's moves add up to.)
-  bool HeldMove(int clientX, int clientY, float* x, float* y);
-  void HeldPlace(float* x, float* y) const { *x = heldX_, *y = heldY_; }
+  // (For the window's own message handling while it holds: a move's step, and an event put where the pointer is held.)
+  bool HeldMove(int clientX, int clientY, float* stepX, float* stepY);
+  void AtHeldPlace(UiEvent* e) const { e->held = true, e->x = static_cast<float>(holdX_), e->y = static_cast<float>(holdY_); }
 
   Callbacks callbacks;
   bool closed = false;
@@ -127,7 +126,6 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   bool pointerHidden_ = false;
   bool holding_ = false;
   int holdX_ = 0, holdY_ = 0;      // where the pointer is held, in the window
-  float heldX_ = 0, heldY_ = 0;    // where the mouse's moves have taken its place since
   Place windowed_;                 // the window as a framed window (Windowed)
   void* icons_[2] = {nullptr, nullptr};  // the icon's two sizes (SetIconFromExe); ours to destroy
   // (The SDL build's: its window, and the renderer and texture Present shows the pixels with.)

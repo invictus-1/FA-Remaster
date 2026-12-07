@@ -31,6 +31,12 @@ struct UiEvent {
   // The head (screen) a mouse event happened on: x and y are in that head's pixels, its root frame's space from 0,0
   // (each head its own, FA exe 0x84ceae..0x84cf3d). 0 for the first; key events have none.
   int head = 0;
+  // While the window holds the pointer (a camera's drag or turn: UiManager::holdPointer) a mouse event's place stays
+  // where the pointer is held, and a move carries its step. (Before 2026-12-07 the place moved on unseen: during a turn
+  // with Space it came over a panel or past the screen's edge, the view heard that the mouse had left it, and the turn
+  // swung back: github issue 14.)
+  bool held = false;
+  float stepX = 0, stepY = 0;
 };
 
 // self:HandleEvent(event) on one control: true when the script handled it.

@@ -51,7 +51,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   auto key = [&](const UiEvent& e) { return w->callbacks.key ? w->callbacks.key(e) : false; };
   auto button = [&](bool left, bool middle, bool right, bool pressed, bool dbl) {
     UiEvent e = MouseEvent(wp, lp);
-    if (w->holding()) w->HeldPlace(&e.x, &e.y);  // a held pointer: the place its moves add up to
+    if (w->holding()) w->AtHeldPlace(&e);
     e.left = left, e.middle = middle, e.right = right;  // for a button event: the button it is about
     // [head2] A press on the second head's window (it never takes the keyboard) while no window of ours is in front: its
     // owner comes to the front, so the keys reach the game again (ours, INFERRED: the original's exclusive heads had no
@@ -110,7 +110,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         for (int bit : {1, 2, 4}) {
           if (!(held & bit) || !w->callbacks.mouseButton) continue;
           UiEvent e = MouseEvent(0, MAKELPARAM(p.x, p.y));
-          if (w->holding()) w->HeldPlace(&e.x, &e.y);
+          if (w->holding()) w->AtHeldPlace(&e);
           e.left = bit == 1, e.middle = bit == 2, e.right = bit == 4;
           w->callbacks.mouseButton(e, false, false);
         }
@@ -118,8 +118,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_MOUSEMOVE: {
       UiEvent e = MouseEvent(wp, lp);
-      // A held pointer is put back after every move; the move itself is passed on.
-      if (w->holding() && !w->HeldMove(static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)), &e.x, &e.y)) return 0;
+      // A held pointer is put back after every move; the move's step is passed on.
+      if (w->holding()) {
+        if (!w->HeldMove(static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)), &e.stepX, &e.stepY)) return 0;
+        w->AtHeldPlace(&e);
+      }
       if (w->callbacks.mouseMove) w->callbacks.mouseMove(e);
       return 0;
     }
@@ -142,6 +145,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       UiEvent e = MouseEvent(GET_KEYSTATE_WPARAM(wp), MAKELPARAM(p.x, p.y));
       e.wheelRotation = GET_WHEEL_DELTA_WPARAM(wp);  // signed: away from the user is positive
       e.wheelDelta = WHEEL_DELTA;                    // the size of one notch
+      if (to->holding()) to->AtHeldPlace(&e);
       if (to->callbacks.mouseWheel) to->callbacks.mouseWheel(e);
       return 0;
     }
@@ -343,7 +347,6 @@ void Window::HoldPointer(bool hold) {
   if (hold) {
     ScreenToClient(hwnd, &p);
     holdX_ = p.x, holdY_ = p.y;
-    heldX_ = static_cast<float>(p.x), heldY_ = static_cast<float>(p.y);
     holding_ = true;
     SetCursor(nullptr);
   } else {
@@ -355,12 +358,11 @@ void Window::HoldPointer(bool hold) {
   }
 }
 
-// A move of the mouse while the pointer is held: its step is added to the held place and the
-// pointer is put back. False for the message the putting back itself makes.
-bool Window::HeldMove(int clientX, int clientY, float* x, float* y) {
+// A move of the mouse while the pointer is held: its step, and the pointer is put back. False for
+// the message the putting back itself makes.
+bool Window::HeldMove(int clientX, int clientY, float* stepX, float* stepY) {
   if (clientX == holdX_ && clientY == holdY_) return false;
-  heldX_ += static_cast<float>(clientX - holdX_), heldY_ += static_cast<float>(clientY - holdY_);
-  *x = heldX_, *y = heldY_;
+  *stepX = static_cast<float>(clientX - holdX_), *stepY = static_cast<float>(clientY - holdY_);
   POINT back{holdX_, holdY_};
   ClientToScreen(static_cast<HWND>(hwnd_), &back);
   SetCursorPos(back.x, back.y);

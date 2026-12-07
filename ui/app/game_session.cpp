@@ -6436,6 +6436,11 @@ float GameSession::TerrainHeight(float x, float z) const {
   return TerrainHeightOf(heights_.data(), heightsW_, heightsH_, heightsScale_, x, z);
 }
 
+float GameSession::SurfaceHeight(float x, float z) const {
+  const float ground = TerrainHeight(x, z);
+  return heightsWater_ && !heights_.empty() ? std::max(ground, heightsWaterY_) : ground;
+}
+
 // The ground's heights copied from the simulation's map when they changed (a building flattens
 // ground; the engine's change counter): only between beats, never while one runs.
 // The focus army's allies (the picture's life bars and colours), worked out after each beat.
@@ -6457,6 +6462,7 @@ void GameSession::CopyHeights() {
   }
   if (map->changes() == heightsChanges_ && !heights_.empty()) return;
   heightsW_ = map->width(), heightsH_ = map->height(), heightsScale_ = map->heightScale();
+  heightsWater_ = map->hasWater, heightsWaterY_ = map->waterElevation;
   const uint16_t* raw = map->heightData();
   heights_.assign(raw, raw + static_cast<size_t>(heightsW_ + 1) * static_cast<size_t>(heightsH_ + 1));
   heightsChanges_ = map->changes();
