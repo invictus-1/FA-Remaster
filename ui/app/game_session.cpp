@@ -6042,6 +6042,10 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
       // (not while the replay timeline jumps: up to 50 beats a frame; the running sounds below are still followed)
       if (!seekingAtBeat_ && (ours || seen(e.entity, e.position))) act(SoundAction::Play, e.entity, e.bank, e.cue, e.position);
     } else if (ours) {
+      // (begun while its army was no friend, X1CA_002's Celene: kept below, it would start again whenever its place
+      // comes into sight, for the rest of the game)
+      foreignLoops_.erase(e.entity);
+      heardLoops_.erase(e.entity);
       act(SoundAction::Loop, e.entity, e.bank, e.cue, e.position);
       if (!e.bank.empty() && !e.cue.empty()) startedHere.push_back(e.entity);
     } else if (e.bank.empty() || e.cue.empty()) {  // another army's running sound ends
