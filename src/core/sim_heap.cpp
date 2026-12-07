@@ -604,27 +604,41 @@ bool ReadText(const std::filesystem::path& path, const pack::Digest& key, std::s
   return true;
 }
 
-bool Read(const std::filesystem::path& path, const pack::Digest& key, const char** why) {
-  Scope outside(-1);
+// The whole file, every part proved; nothing of it goes into the block here
+static bool ReadParts(const std::filesystem::path& path, const pack::Digest& key, Front* front,
+                      std::vector<std::vector<uint8_t>>* parts, const char** why) {
   *why = "";
   File f(OpenFile(path, false));
   if (!f) return *why = "the file cannot be opened", false;
-  Front front;
-  if (const char* bad = ReadFront(f.get(), key, &front)) return *why = bad, false;
-  // every part read and proved before a byte goes into the block
-  std::vector<std::vector<uint8_t>> packed(front.table.size());
+  if (const char* bad = ReadFront(f.get(), key, front)) return *why = bad, false;
+  std::vector<std::vector<uint8_t>>& packed = *parts;
+  packed.resize(front->table.size());
   for (size_t i = 0; i < packed.size(); ++i) {
-    packed[i].resize(front.table[i].packed);
+    packed[i].resize(front->table[i].packed);
     if (std::fread(packed[i].data(), 1, packed[i].size(), f.get()) != packed[i].size()) return *why = "the file is damaged", false;
   }
-  f.reset();
   std::atomic<bool> ok{true};
   OnThreads(packed.size(), [&](size_t i) {
     pack::Sha256 sha;
     sha.Add(packed[i].data(), packed[i].size());
-    if (!pack::Same(sha.Done(), front.table[i].hash)) ok = false;
+    if (!pack::Same(sha.Done(), front->table[i].hash)) ok = false;
   });
-  if (!ok) return *why = "the file is damaged", false;
+  return ok || (*why = "the file is damaged", false);
+}
+
+bool Check(const std::filesystem::path& path, const pack::Digest& key, const char** why) {
+  Scope outside(-1);
+  Front front;
+  std::vector<std::vector<uint8_t>> packed;
+  return ReadParts(path, key, &front, &packed, why);
+}
+
+bool Read(const std::filesystem::path& path, const pack::Digest& key, const char** why) {
+  Scope outside(-1);
+  Front front;
+  std::vector<std::vector<uint8_t>> packed;
+  if (!ReadParts(path, key, &front, &packed, why)) return false;
+  std::atomic<bool> ok{true};
   if (!Open()) return *why = "the block's address is taken", false;
   const size_t committed = H().committed;
   const FileHead& head = front.head;

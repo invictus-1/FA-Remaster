@@ -1,6 +1,9 @@
 #include "sim/map_overlay.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 
@@ -121,6 +124,50 @@ bool MapOverlay::WriteHeights(const std::string& path, std::string* why) const {
     return false;
   }
   return true;
+}
+
+std::vector<MapPlace> MapPlaces(const std::string& s) {
+  std::vector<MapPlace> out;
+  // `key`, then only blanks, quotes, brackets and "=", then `open`; the place after it, or npos
+  const auto value = [&s](size_t at, const char* open) {
+    at = s.find_first_not_of("'\"] \t=", at);
+    const size_t n = std::strlen(open);
+    if (at == s.npos || s.compare(at, n, open) != 0) return s.npos;
+    return s.find_first_not_of(" \t(", at + n);
+  };
+  std::string type;
+  for (size_t at = 0; (at = s.find_first_of("tpP", at)) != s.npos;) {
+    if (at && (std::isalnum(static_cast<unsigned char>(s[at - 1])) || s[at - 1] == '_')) {
+      ++at;
+      continue;
+    }
+    if (s.compare(at, 4, "type") == 0) {  // ['type'] = STRING( 'Mass' ), type = 'uab1101',
+      const size_t string = value(at + 4, "STRING");
+      size_t from = string != s.npos ? string : s.find('=', at + 4);
+      from = from == s.npos ? from : s.find_first_of("'\"\n", from);
+      const size_t to = from == s.npos || s[from] == '\n' ? s.npos : s.find(s[from], from + 1);
+      if (to != s.npos && to - from < 100) type = s.substr(from + 1, to - from - 1);
+      at += 4;
+    } else if (s.compare(at + 1, 7, "osition") == 0) {  // ['position'] = VECTOR3( x, y, z ), Position = { x, y, z },
+      const bool unit = s[at] == 'P';
+      const size_t from = value(at + 8, unit ? "{" : "VECTOR3");
+      float x, y, z;
+      if (from != s.npos && std::sscanf(s.c_str() + from, "%f , %f , %f", &x, &y, &z) == 3) out.push_back({unit, type, x, z});
+      at += 8;
+    } else {
+      ++at;
+    }
+  }
+  return out;
+}
+
+void ProtectAround(const TerrainMap& map, float x, float z, float radius, std::vector<uint8_t>* vertices) {
+  const int w = map.width(), h = map.height();
+  if (!(x >= 0 && z >= 0 && x <= w && z <= h)) return;
+  const int x0 = std::max(0, static_cast<int>(std::floor(x - radius))), x1 = std::min(w, static_cast<int>(std::ceil(x + radius)));
+  const int z0 = std::max(0, static_cast<int>(std::floor(z - radius))), z1 = std::min(h, static_cast<int>(std::ceil(z + radius)));
+  for (int j = z0; j <= z1; ++j)
+    for (int i = x0; i <= x1; ++i) (*vertices)[static_cast<size_t>(j) * (w + 1) + i] = 1;
 }
 
 std::vector<uint8_t> WalkedVertices(const TerrainMap& map, const bool* blocking, int margin, int smallest) {

@@ -117,6 +117,8 @@ void* Root(int i);
 bool Write(const std::filesystem::path& path, const pack::Digest& key, const std::string& text, const char** why);
 bool Read(const std::filesystem::path& path, const pack::Digest& key, const char** why);
 bool ReadText(const std::filesystem::path& path, const pack::Digest& key, std::string* text, const char** why);
+// The whole file read and proved as Read does it, the block left alone (a game may lie in it).
+bool Check(const std::filesystem::path& path, const pack::Digest& key, const char** why);
 
 struct Stats {
   size_t spans = 0;      // 64 KB each: handed out to the heaps or to large blocks
