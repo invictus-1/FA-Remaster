@@ -287,7 +287,9 @@ Slid Track(const char* id, float* value, float low, float high, float width, con
 
 Slid Slider(const char* label, float* value, float low, float high, const SliderLook& how) {
   char text[48];
-  std::snprintf(text, sizeof text, "%.*f%s%s", std::fabs(*value * how.as) < 10 ? how.digits : 0, static_cast<double>(*value * how.as), *how.unit ? " " : "", how.unit);
+  const int digits = how.digits > 1 || std::fabs(*value * how.as) < 10 ? how.digits : 0;
+  const bool zero = std::fabs(*value * how.as) < 0.5 * std::pow(10.0, -digits);  // (not "-0")
+  std::snprintf(text, sizeof text, "%.*f%s%s", digits, zero ? 0.0 : static_cast<double>(*value * how.as), *how.unit ? " " : "", how.unit);
   const ImVec2 at = ImGui::GetCursorScreenPos();
   ImDrawList* list = ImGui::GetWindowDrawList();
   const std::string shown(label, ImGui::FindRenderedTextEnd(label));
@@ -332,8 +334,38 @@ Slid Tint(const char* label, float* rgb) {
   return out;
 }
 
-bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width) {
-  const Spot s = Take(id, ImVec2(width, width + S(22)));
+Slid Colour(const char* label, float* rgb, const float* first) {
+  Slid out;
+  ImGui::PushID(label);
+  bool* open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("open"), false);
+  const Spot s = Take("##swatch", ImVec2(Room(), S(28)));
+  if (s.seen) {
+    if (s.pressed) *open = !*open;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    PutText(list, ImVec2(s.box.Min.x, s.box.GetCenter().y), label, kText, look.theme->text);
+    const ImVec2 a(s.box.Max.x - S(52), s.box.Min.y + S(4)), b(s.box.Max.x, s.box.Max.y - S(4));
+    if (rgb[0] >= 0) list->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(ImVec4(rgb[0], rgb[1], rgb[2], 1)), S(6));
+    else PutText(list, ImVec2((a.x + b.x) / 2, (a.y + b.y) / 2), "Own", kTiny, look.theme->quiet, false, kMiddle);
+    list->AddRect(a, b, Ink(*open ? 0.5f : 0.15f + 0.2f * Glow(s.id, s.hovered)), S(6), S(1));
+  }
+  if (*open) {
+    Gap(4);
+    float now[3];
+    for (int i = 0; i < 3; ++i) now[i] = rgb[0] >= 0 ? rgb[i] : first[i];
+    ImGui::SetNextItemWidth(std::min(Room(), S(190)));
+    if (ImGui::ColorPicker3("##picker", now, ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_PickerHueBar)) {
+      std::copy(now, now + 3, rgb);
+      out.changed = true;
+    }
+    out.done = ImGui::IsItemDeactivatedAfterEdit();
+  }
+  Gap(4);
+  ImGui::PopID();
+  return out;
+}
+
+bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on, float width, bool twoLines) {
+  const Spot s = Take(id, ImVec2(width, width + S(twoLines ? 36.0f : 22.0f)));
   if (!s.seen) return false;
   ImDrawList* list = ImGui::GetWindowDrawList();
   const ImVec2 b(s.box.Max.x, s.box.Min.y + width);
@@ -344,7 +376,14 @@ bool Tile(const char* id, const std::string& label, ImTextureID picture, bool on
     const float out = S(3);
     list->AddRect(ImVec2(s.box.Min.x - out, s.box.Min.y - out), ImVec2(b.x + out, b.y + out), on ? look.theme->accent : Ink(0.35f * glow), S(kRoundInside) + out, S(2));
   }
-  PutText(list, ImVec2(s.box.GetCenter().x, b.y + S(13)), label, kTiny, on ? look.theme->text : look.theme->quiet, false, kMiddle, width + S(4));
+  // (too long for one line: cut at the last space that fits)
+  size_t cut = std::string::npos;
+  if (twoLines && TextSize(label, kTiny).x > width + S(4))
+    for (size_t at = label.find(' '); at != std::string::npos; at = label.find(' ', at + 1))
+      if (cut == std::string::npos || TextSize(label.substr(0, at), kTiny).x <= width + S(4)) cut = at;
+  const ImU32 colour = on ? look.theme->text : look.theme->quiet;
+  PutText(list, ImVec2(s.box.GetCenter().x, b.y + S(13)), label.substr(0, cut), kTiny, colour, false, kMiddle, width + S(4));
+  if (cut != std::string::npos) PutText(list, ImVec2(s.box.GetCenter().x, b.y + S(27)), label.substr(cut + 1), kTiny, colour, false, kMiddle, width + S(4));
   return s.pressed;
 }
 

@@ -15,8 +15,16 @@ inline constexpr const char* kMaterials = "M10 2.5 18 6.5 10 10.500 2 6.500z M2 
 inline constexpr const char* kWater = "M2 7c2-1.800 3.300-1.800 5.300 0s3.400 1.800 5.400 0S16 5.200 18 7 M2 12.500c2-1.800 3.300-1.800 5.300 0s3.400 1.800 5.400 0 3.300-1.800 5.300 0";
 inline constexpr const char* kPlace = "M10 2 5.500 8h2L4 13h12l-3.500-5h2z M10 13v5";
 inline constexpr const char* kUnits = "M2.500 12h15l-1.500 4H4z M6 12V8.500h6V12 M12 10h6";
+inline constexpr const char* kLights = "M2.500 7.500h4.500v5H2.500z M7 8.500 17.500 3 M7 11.500 17.500 17 M10.500 10h7";
+inline constexpr const char* kDeath = "M10 1.800l1.900 4.700 4.600-2-2 4.600 4.700 1.900-4.700 1.900 2 4.600-4.600-2L10 20l-1.900-4.500-4.600 2 2-4.600L.800 11l4.700-1.900-2-4.600 4.600 2z";
+inline constexpr const char* kWeapons = "M4.500 10a5.500 5.500 0 1 0 11 0a5.500 5.500 0 1 0-11 0 M10 1.800v5 M10 13.200v5 M1.800 10h5 M13.200 10h5";
 inline constexpr const char* kUndo = "M4 8h8.500a4 4 0 0 1 0 8H8 M7 4.500 3.500 8 7 11.500";
 inline constexpr const char* kRedo = "M16 8H7.500a4 4 0 0 0 0 8H12 M13 4.500 16.500 8 13 11.500";
+inline constexpr const char* kPlay = "M6 3.500v13l10.500-6.500z";
+inline constexpr const char* kPause = "M7 4v12 M13 4v12";
+inline constexpr const char* kStepOn = "M4.500 4.500v11l8-5.500z M15.500 4.500v11";
+inline constexpr const char* kStepBack = "M15.500 4.500v11l-8-5.500z M4.500 4.500v11";
+inline constexpr const char* kLoop = "M15.500 7a6.200 6.200 0 0 0-11.200 .8 M4 3.800V8h4.200 M4.500 13a6.200 6.200 0 0 0 11.200-.8 M16 16.200V12h-4.200";
 inline constexpr const char* kCompare = "M10 2v16 M3 4.500h4 M3 15.500h4 M3 4.500v11 M17 4.500h-4 M17 15.500h-4 M17 4.500v11";
 inline constexpr const char* kSun =
     "M6.500 10a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0 M10 2v1.500 M10 16.500V18 M2 10h1.500 M16.500 10H18 M4.300 4.300l1.100 1.100 M14.600 14.600l1.100 1.100 M4.300 15.700l1.100-1.100 M14.600 5.400l1.100-1.100";

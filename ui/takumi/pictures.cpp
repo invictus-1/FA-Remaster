@@ -38,31 +38,63 @@ void Pictures::Read() {
     hold.unlock();
     Done d;
     d.path = path;
-    DdsImage image;
-    std::string error;
-    const auto file = vfs_->ReadFile(path);
-    bool good = file && ParseDds(*file, &image, &error) && image.layers == 1;
-    if (good) {
-      // the levels too large for a tile left out
-      size_t at = 0;
-      const size_t each = static_cast<size_t>(gfx::BytesPerPixelOrBlock(image.format));
-      const bool blocks = gfx::IsBlockCompressed(image.format);
-      while (image.mips > 1 && std::max(image.width, image.height) > 256) {
-        const size_t w = static_cast<size_t>(blocks ? (image.width + 3) / 4 : image.width), h = static_cast<size_t>(blocks ? (image.height + 3) / 4 : image.height);
-        at += w * h * each;
-        image.width = std::max(1, image.width / 2);
-        image.height = std::max(1, image.height / 2);
-        --image.mips;
-      }
-      good = at < image.dataSize;
-      if (good) {
-        d.data.assign(image.data + at, image.data + image.dataSize);
-        d.desc = image.Desc();
-      }
-    }
+    maptool::PropPicture prop;
+    const bool isProp = path.size() > 3 && path.compare(path.size() - 3, 3, ".bp") == 0;
+    const bool good = isProp ? maptool::DrawProp(*vfs_, path, &prop) : ReadPicture(path, &d);
     hold.lock();
-    if (good) done_.push_back(std::move(d));
+    if (good && isProp) propsDone_[path] = std::move(prop);
+    else if (good) done_.push_back(std::move(d));
   }
+}
+
+bool Pictures::ReadPicture(const std::string& path, Done* d) const {
+  DdsImage image;
+  std::string error;
+  const auto file = vfs_->ReadFile(path);
+  bool good = file && ParseDds(*file, &image, &error) && image.layers == 1;
+  if (good) {
+    // the levels too large for a tile left out
+    size_t at = 0;
+    const size_t each = static_cast<size_t>(gfx::BytesPerPixelOrBlock(image.format));
+    const bool blocks = gfx::IsBlockCompressed(image.format);
+    while (image.mips > 1 && std::max(image.width, image.height) > 256) {
+      const size_t w = static_cast<size_t>(blocks ? (image.width + 3) / 4 : image.width), h = static_cast<size_t>(blocks ? (image.height + 3) / 4 : image.height);
+      at += w * h * each;
+      image.width = std::max(1, image.width / 2);
+      image.height = std::max(1, image.height / 2);
+      --image.mips;
+    }
+    good = at < image.dataSize;
+    if (good) {
+      d->data.assign(image.data + at, image.data + image.dataSize);
+      d->desc = image.Desc();
+    }
+  }
+  return good;
+}
+
+void Pictures::DrawProp(ImDrawList* list, const std::string& blueprint, ImVec2 at, float size) {
+  const auto found = props_.find(blueprint);
+  if (found == props_.end()) {
+    Of(blueprint);
+    return;
+  }
+  const auto& part = found->second.part;
+  ImTextureID texture = Of(part.texture);
+  if (!texture || part.corners.empty()) return;
+  if (part.alpha) texture &= ~kNoAlpha;
+  list->PushTexture(texture);
+  const int n = static_cast<int>(part.corners.size() / 3 * 3);
+  // (leaves this small are mostly holes: laid over themselves they can be seen)
+  for (int pass = 0; pass < (part.alpha ? 3 : 1); ++pass) {
+    list->PrimReserve(n, n);
+    for (int i = 0; i < n; ++i) {
+      const auto& c = part.corners[static_cast<size_t>(i)];
+      const int light = static_cast<int>(std::clamp(c.light * 1.3f, 0.0f, 1.0f) * 255);
+      list->PrimVtx(ImVec2(at.x + c.x * size, at.y + c.y * size), ImVec2(c.u, c.v), IM_COL32(light, light, light, 255));
+    }
+  }
+  list->PopTexture();
 }
 
 void Pictures::Make(gfx::Device& device) {
@@ -70,6 +102,7 @@ void Pictures::Make(gfx::Device& device) {
   {
     std::lock_guard<std::mutex> hold(lock_);
     done.swap(done_);
+    props_.merge(propsDone_);
   }
   for (Done& d : done) {
     d.desc.data = d.data.data();

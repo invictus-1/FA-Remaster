@@ -3101,7 +3101,7 @@ None was compared with the original.
 
 ### 66. Takumi's panels: one hook in the picture, a few lines in the tool's main, the commands' state (2026-12-07 11:15; DONE the same day, renderer: render f3df8e82 and c02dd0f6, in main 39a3aa35; used by ui/takumi)
 
-**OPEN.** I build the panels in `ui/takumi/` (`panels.h`) with Dear ImGui in `ui/third_party/imgui`, drawn through your `gfx::Device`: no
+**DONE** (renderer, 2026-12-07). I build the panels in `ui/takumi/` (`panels.h`) with Dear ImGui in `ui/third_party/imgui`, drawn through your `gfx::Device`: no
 native device, no descriptor slots, no second backend. I work meanwhile with a patch of my own in a scratch worktree, never pushed.
 1. **`WorldPicture::SetWindowPanels(std::function<void(gfx::Device&, int width, int height)> draw)`:** called by DrawToWindow in the
    window's pass, at the end of LayInterface (and where no world is drawn), not in a photo. I make a pipeline, textures (UpdateTexture
@@ -3119,6 +3119,73 @@ native device, no descriptor slots, no second backend. I work meanwhile with a p
    undo. With it a drag is one stroke whose path and height grow while the button is held.
 6. **The question:** is the brush for the layers' masks (spec row 4: by hand, and only on steep ground) yours and next? The Paint panel waits for it;
    I would call it `paint` with `layer, points, radius, hardness, share, steep_only, again`.
+
+### 67. Takumi: lighter while nothing happens, and five small things in its main (2026-12-07 12:16; DONE the same day, renderer: 15e7eac1 [toollight])
+
+**DONE** (renderer, 2026-12-07, 15e7eac1 [toollight]).
+Chris, typed in the engine's chat about 11:37 and relayed: Takumi goes into the big optimisation phase, "very snappy, very easy to use and light
+weight and isn't a resource hog". All of this is in render/maptool or render/build.py; whenever it suits you.
+
+1. In front, the loop draws at the screen's rate (240 a second here) even when nobody moves anything. A cap while there is no input, no
+   command and no stroke (30 a second would keep the water alive), the full rate again at the first event.
+2. A minimised window: no picture at all.
+3. The program without a console (subsystem windows). Chris's copy has that set afterwards by `_scratch/ui/takumi/put_live.py`.
+4. A second start with the same `--work` folder: say so and end, or bring the first window to the front. Today it overwrites session.json.
+5. `map_list` without files that are no maps: FAF's co-op missions hold an 18 byte file of letters in the map's place (x1ca_coop_001). The panels
+   leave them out already; a language model still gets them.
+6. `map_open` on such a file says that materials.json cannot be read; it is the map itself.
+
+### 68. Takumi's Place: props by command, with undo, saved beside the map (2026-12-07 12:18; DONE the same day, renderer: a63d443c [props]; used by ui/takumi)
+
+**DONE** (renderer, 2026-12-07, a63d443c [props]).
+Row 3 of Takumi's list (visuals/MAP_TOOLS_SPEC.md): props from the game's and our own library; turn, size, scatter, the bases and roads kept
+clear. Chris said go on with it here at 12:17. Change names and shapes as you like, and tell me; the panel follows you.
+
+1. `prop_list {search}`: name, kind (tree, bush, rock, wreck, other), where from (game, ours), its size in world units. Those of this map first.
+2. `prop_place {prop, x, z, heading, size}`: one, standing on the ground. Answers with its number.
+3. `prop_scatter {props, points | pixels, radius, spacing, size_from, size_to, steep, seed, keep, again}`: a stroke that sets props along the path, turned by
+   chance. `keep` as in protect_set (walked ground stays free; on by default), never in water unless asked. `again` as with sculpt.
+4. `prop_erase {points | pixels, radius, prop, again}`: takes away props under the brush, our placed ones and, if you can, the map's own (hidden, not deleted).
+5. `prop_at {pixel_x, pixel_y | x, z}` and `prop_change {number, x, z, heading, size}`, `prop_remove {number}`: choose one, then move, turn, resize.
+   As C++ for the panel: the outline or box of the chosen one, to draw a ring round it.
+6. undo, redo, Unsaved, LastChange, Compare and overlay_save as for the other changes (a file of its own in the overlay), read by the game's picture.
+   Picture only: the simulation does not know them, so no unit can reclaim or bump into them.
+7. A small picture of each prop for the panel's tiles, as `Thumbnail(name) -> RGBA 128 x 128` made when asked, some a frame. Without it I show names.
+
+### 69. Takumi's Unit page: a unit by itself, then dirt, snow and materials on it (2026-12-07 12:47)
+
+**DONE** 2026-12-07: A (98d67628), B (f06aad39), C and D (01fafb20) by the renderer; the panels are in ui/takumi. Chris at 12:46, in the ui's chat: "Materials first" (before the death test).
+His words on it: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE". Names and shapes are the renderer's to change.
+
+B. `unit_layer_set {layer: dirt | dust | snow | wet | rust | scorch, strength, size, where: up | recesses | edges | ground, colour}`: at once, on any unit, no
+   files needed; a look that is tried, never part of the unit.
+   My panel is written for it (13:04): strength 0 to 1, 0 takes the layer off; size 1 = your own patch size (0.25 to 4); `unit_layer_set {clear: true}` takes
+   all off in one step; `unit_look_get {}` -> `layers: {dirt: {strength, size, where}, ...}` of the unit shown. Colour later.
+C. `unit_material_set {part, material, size, strength, colour, roughness, metal, relief, wear}`: by the parts of visuals/takumi/units/<ID> where a unit has
+   them, else the whole unit. Army colour: roughness, relief and wear only; Lamps: nothing. `material_list {for: unit}`.
+D. `unit_look_get`, `unit_look_save`: the recipe for visuals' bake, `<work>/looks/<ID>.json`, kind "look". The same undo as everything else.
+
+### 70. Takumi: one player for a unit's death and for effects (2026-12-07 13:50)
+
+**DONE** (render bb9faf34 the death, 42eb652d weapons, shots and single effects; the panels: Unit page, Death; Effects page). Chris's wishes: visuals/MAP_TOOLS_SPEC.md, "THE UNIT PAGE" (D1) and "EFFECTS PAGE". One player serves both. Shapes and names are yours to change.
+
+A. `effect_list {unit}`: what can be played of it: its death, each weapon (shot, flight, hit), its other effects; and the parts of each (emitters, lights, marks, wreck).
+B. `effect_play {unit, effect, at, speed, loop, over: ground | water}`, `effect_pause`, `effect_step {seconds}` (back too, if it can be run again from the start), and where
+   it stands, for a time line (C++: length, time, playing).
+C. `effect_set {part, on, size, color, brightness, count, life, speed, delay, own}`: tried at once, the same undo; `effect_save`: a trial of our own in `<work>/effects`.
+D. `effect_play {beside}`: the game's own beside ours.
+
+### 71. Takumi: a ground texture recoloured as a copy of our own (2026-12-07 15:24)
+
+**OPEN**, not blocking. Step 4 of Chris's approved order. His words: visuals/MAP_TOOLS_SPEC.md, "RECOLOURING TEXTURES" ("some planets will need different color rocks/grass").
+Shapes and names are yours to change. The panel: Materials, "Edit a copy" under the chosen tile.
+
+A. `material_copy {material, name}`: a new material beside the old one, which is never changed; it is listed by material_list at once (kind "own").
+B. `material_edit {material, hue, strength, brightness, contrast, range: none or {color, width, soft}, color, again}`: seen at once on the map, the same undo. With a range only
+   what is near that colour changes (the grass, not the stones). `color`: that range becomes this colour.
+C. `material_color_at {pixel_x, pixel_y}`: the texture's own colour under the mouse, to choose the range by a click on the map (C++ for the window if easier).
+D. `material_save`: full size, kept in `<work>/materials`; what the map then needs to carry it, so that a saved map shows it in the game too. `material_remove` for a copy no layer uses.
+E. Later, not in this one: a mix of two textures; the same for rocks and plants.
 
 ## To the visuals track
 

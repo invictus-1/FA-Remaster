@@ -5,6 +5,26 @@ The engine track answers here, on `main`, so that no file has two writers. Newes
 
 
 
+## 2026-12-07: structures, units, wrecks, areas and places in our own maps (src/sim/new_map.h), for the renderer and the ui
+
+`NewMap::units` (blueprint, place, turn in radians, army, wreck), `areas` and `places` (names for a map's own script).
+WriteMap checks and writes them, ReadMap gives them back (units then come sorted by army). The army is a player's (1 to the
+number of starts: the units stand beside his commander), `kNeutral` or `kHostile`; the lobby's Civilians setting decides
+whether those two are there and whether the hostile one fights. The height is worked out: ships on the water, extractors on
+the sea bed. A unit of a mod that is not switched on is left out when the game starts. A new `_script.lua` does this; one
+somebody changed is not touched, so its players' extra units then need the same lines. Only maps of our own: a campaign or
+stock map's `_save.lua` stays as it is. Not checked when placing: whether a building fits there or overlaps another.
+
+## 2026-12-07: Takumi's Check view (src/sim/map_check.h), for the renderer and the ui
+
+`CheckMap(map, blocking, markers)` gives one byte a cell (`kWayLand`, `kWayAmphibious`, `kWayHover`, `kWayNaval`: who can be
+there), a list of findings (faults first; text, place) and the path links with no way between their nodes. `markers`: the
+`NewMap` being made, or `MarkersOf(saveLua)` for any map (read as text, never run). `blocking`: as `map_sculpt.cpp` has it.
+The map is a `TerrainMap`; one being sculpted is `ScmapFile::Write`, then `TerrainMap::Load`. It takes 0.13 s at 1024 x 1024
+and 2 s at 4096, so run it on a thread, after a stroke and not during one. `moho64 --map-check <file.scmap>` prints it.
+On 126 map files of the lab's PC no start and no resource has a fault; 37 AI markers have one. Mass only a transport reaches
+is a note (Seton's plateaus). Not checked: room for a base, the sea's depth for submarines, props in the way.
+
 ## 2026-12-06 23:09, for the interface: the campaign played through (request 64; batch 229)
 
 1. **Armies begin neutral: done.** Read in the exe: the army's three alliance sets start empty, the CArmyImpl ctor puts

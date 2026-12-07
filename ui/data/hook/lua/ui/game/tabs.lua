@@ -22,6 +22,19 @@ do
         import("/moho64ui/lua/report.lua").Ask()
     end
 
+    -- The Save row of a game that cannot be saved: greyed, its tooltip says why.
+    local build = BuildContent
+    function BuildContent(contentID)
+        build(contentID)
+        local buttons = contentID == 'main' and controls.contentGroup and controls.contentGroup.Buttons
+        local blocked = rawget(_G, 'moho64ui_SaveBlocked')
+        local why = buttons and blocked and not SessionIsMultiplayer() and not GameMain.GetReplayState() and blocked()
+        if why and menus.main.singlePlayer[1].action == 'Save' and not HasCommandLineArg('/gpgnet') then
+            buttons[1]:Disable()
+            import('/lua/ui/game/tooltip.lua').AddControlTooltipManual(buttons[1], LOC('<LOC _Save_Game>Save Game'), why)
+        end
+    end
+
     -- (for the tests: the menu's lists and the action's function)
     function RemasterMenus() return menus end
     function RemasterMenuAction(name) return actions[name] end

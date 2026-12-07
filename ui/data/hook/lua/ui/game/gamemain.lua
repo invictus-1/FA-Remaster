@@ -147,6 +147,16 @@ function StartupSequence(avatars)
     if rawget(_G, 'moho64ui_loadedGame') then  -- (a saved game loaded: the camera as it was, nothing selected)
         return import('/moho64ui/lua/savedgame.lua').RestoreCamera()
     end
+    -- (Takumi's "Try in game": `/startView <x> <y> <z> <zoom>` after "--": the camera goes there instead of to the commander)
+    local view = GetCommandLineArg('/startView', 4)
+    if view and tonumber(view[4]) then
+        local camera = GetCamera('WorldCamera')
+        local settings = camera:SaveSettings()
+        settings.Focus = Vector(tonumber(view[1]), tonumber(view[2]), tonumber(view[3]))
+        settings.Zoom = tonumber(view[4])
+        camera:RestoreSettings(settings)
+        return
+    end
     local from = rawget(_G, 'moho64ui_aheadTick')
     if not from then return RemasterGameStartupSequence(avatars) end
     PlaySound(Sound { Bank = "AmbientTest", Cue = "AMB_Planet_Rumble_zoom" })

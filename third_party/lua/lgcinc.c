@@ -190,8 +190,10 @@ static void weakpush (GCInc *inc, GCObject *o) {
 ** B1 12000 beats: 1.6 G slots, ~85% of the marking, for ~9 M stores). After a traversal every child of the table is
 ** marked (not white) until the cycle's flip, so its white children can only be in slots written since; the stores
 ** are logged here (slot numbers, from luaC_logslot), and the re-traversal looks at those slots only, in the full
-** scan's order (the array part from the top, then the hash part from the top), the same per-slot rules, the same
-** units charged (so the same budget and the same cycle). Logged only while marking, from the first store into the
+** scan's order (the array part from the top, then the hash part from the top), the same per-slot rules. It is charged
+** for the slots it looks at. (Until 2026-12-07 it was charged as a full scan: in a long game of eight M28 the tables
+** written every beat then used up every beat's budget, a cycle's marking took thousands of beats, and the garbage
+** grew to 33 M objects with 1.3 M alive.) Logged only while marking, from the first store into the
 ** black table on (its barrier). Not logged, so scanned in full as before: a table whose slots moved (resize) or
 ** whose log grew past a quarter of its slots; a table whose weak mode is no longer the one its last traversal had.
 ** The log is C memory (outside Lua's byte count), keyed by the table's address, and is dropped at the re-traversal,
@@ -356,7 +358,7 @@ static size_t wl_dry (Table *h, const int *idx, unsigned int n, int full, int mo
 }
 
 /* traversetable's scan from the log (the caller checked it applies); its children marked as the full scan would */
-static void wl_scan (global_State *g, Table *h, WLog *e) {
+static lu_mem wl_scan (global_State *g, Table *h, WLog *e) {
   GCInc *inc = g->inc;
   unsigned int m, n = 0;
   if (e->n) {
@@ -398,6 +400,7 @@ static void wl_scan (global_State *g, Table *h, WLog *e) {
   inc->logscans++;
   inc->logslots += n;
   inc->logskipped += (lu_mem)(h->sizearray + sizenode(h));
+  return n;
 }
 
 static void wl_report (GCInc *inc) {
@@ -446,11 +449,11 @@ static lu_mem traversetable (global_State *g, Table *h) {
     /* only the written slots: the same marks in the same order. The table's mode must be the one its last traversal
     ** had (the log's): then what that traversal marked is what this one would mark, but for the written slots. */
     if (((weakkey ? KEYWEAK : 0) | (weakvalue ? VALUEWEAK : 0)) == e->mode) {
-      wl_scan(g, h, e);
+      lu_mem n = wl_scan(g, h, e);
       wl_remove(inc, e);
       gray2black(valtogco(h));
-      inc->visits += (lu_mem)(h->sizearray + sizenode(h));
-      return 1 + (lu_mem)(h->sizearray + sizenode(h)) / 16;
+      inc->visits += n;
+      return 1 + n / 16;
     }
     wl_remove(inc, e);
     inc->logfull++;

@@ -31,6 +31,31 @@ struct NewMap {
   };
   std::vector<AiMarker> aiMarkers;
   std::vector<std::pair<int, int>> links;  // two path nodes of one type each, by their places in aiMarkers
+
+  // What stands on the map from the start. A player's units come beside his commander. The lobby's Civilians setting
+  // decides about the two civilian armies (hostile ones only with "enemy"); wrecks always lie there. Units of a mod that is
+  // not switched on are left out by the map's script.
+  static constexpr int kNeutral = 0, kHostile = -1;
+  struct Unit {
+    std::string blueprint;  // "ueb5101"
+    Point at;
+    float turn = 0;       // radians
+    int army = kNeutral;  // 1 .. starts: a player's; or one of the two above
+    bool wreck = false;   // (whose it was is not kept)
+  };
+  std::vector<Unit> units;  // up to 5000
+
+  // For a script of the map's own: named rectangles and points (letters, digits and _, each name once).
+  struct Area {
+    std::string name;
+    float x0, z0, x1, z1;
+  };
+  struct Place {
+    std::string name;
+    Point at;
+  };
+  std::vector<Area> areas;
+  std::vector<Place> places;
 };
 
 struct AiMarkerType {
@@ -53,7 +78,7 @@ std::string PlainDds(int width, int height, uint32_t argb);
 std::string PlainDxt5(int width, int height, uint16_t color565, uint8_t alpha);
 
 // Writes mapsFolder/<name>/. An existing folder is written only when its _scenario.lua is one of ours (its first line).
-// Everything is checked before the first file is written; a _script.lua that is there stays. False with a piece of a
+// Everything is checked before the first file is written; a _script.lua that somebody changed stays. False with a piece of a
 // sentence.
 bool WriteMap(const std::string& mapsFolder, const NewMap& map, const ScmapFile& file, std::string* why);
 // Opens a map WriteMap wrote, to change it and write it again. Its Lua files are read as text, never run. False for
