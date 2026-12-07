@@ -1706,6 +1706,8 @@ class World {
   int pauseMark_ = -2;  // the game's pause picture among the symbols (-2: not asked for yet)
   int debugLampsTold_ = 0;
   float groundMiddle_ = 0;  // halfway between the map's lowest and highest ground
+  float planetMist_ = 0, planetSteam_ = 0;  // [planetair] this frame's, drawn where they lie (PlanetAir::DrawVapour)
+  Climate ClimateNow() const;  // the host's; where that is temperate, the map's planet's, or an autumn map's
   float mistFloor_ = 0, mistDepth_ = 3;  // where the mist lies: its floor's height, and over what height it thins to 1/e
   double clock_ = 0;
   // the temporal upscaler (temporalUpscale): this frame's, whether the frame before had it, its shaders
