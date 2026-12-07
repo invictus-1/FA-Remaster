@@ -20,6 +20,10 @@ inline constexpr const char* kDeath = "M10 1.800l1.900 4.700 4.600-2-2 4.600 4.7
 inline constexpr const char* kUndo = "M4 8h8.500a4 4 0 0 1 0 8H8 M7 4.500 3.500 8 7 11.500";
 inline constexpr const char* kRedo = "M16 8H7.500a4 4 0 0 0 0 8H12 M13 4.500 16.500 8 13 11.500";
 inline constexpr const char* kPlay = "M6 3.500v13l10.500-6.500z";
+inline constexpr const char* kPause = "M7 4v12 M13 4v12";
+inline constexpr const char* kStepOn = "M4.500 4.500v11l8-5.500z M15.500 4.500v11";
+inline constexpr const char* kStepBack = "M15.500 4.500v11l-8-5.500z M4.500 4.500v11";
+inline constexpr const char* kLoop = "M15.500 7a6.200 6.200 0 0 0-11.200 .8 M4 3.800V8h4.200 M4.500 13a6.200 6.200 0 0 0 11.200-.8 M16 16.200V12h-4.200";
 inline constexpr const char* kCompare = "M10 2v16 M3 4.500h4 M3 15.500h4 M3 4.500v11 M17 4.500h-4 M17 15.500h-4 M17 4.500v11";
 inline constexpr const char* kSun =
     "M6.500 10a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0 M10 2v1.500 M10 16.500V18 M2 10h1.500 M16.500 10H18 M4.300 4.300l1.100 1.100 M14.600 14.600l1.100 1.100 M4.300 15.700l1.100-1.100 M14.600 5.400l1.100-1.100";

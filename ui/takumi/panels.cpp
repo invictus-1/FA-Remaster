@@ -311,9 +311,9 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
-      else if (lamp) dragValues.insert(1, "\"again\":true,");
+      else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
       Run(dragCommand, dragValues, [this, lamp](const JsonValue& v) {
         dragNumber = commands->LastChange().number;
@@ -670,7 +670,7 @@ struct Panels::Impl {
       const char* name;
       const char* icon;
       bool built;
-    } tools[kUnitTools] = {{"Unit", icon::kUnits, true}, {"Materials", icon::kMaterials, true}, {"Lights", icon::kLights, true}, {"Death", icon::kDeath, false}};
+    } tools[kUnitTools] = {{"Unit", icon::kUnits, true}, {"Materials", icon::kMaterials, true}, {"Lights", icon::kLights, true}, {"Death", icon::kDeath, true}};
     for (int i = 0; i < kUnitTools; ++i) {
       if (i) Gap(2);
       const bool on = unitTool == i && side && !settings && !tries;
@@ -1098,7 +1098,7 @@ struct Panels::Impl {
     if (unitTurned && !commands->Busy()) ShowUnit(shown);
     Gap(6);
     if (unitOurs) {
-      if (SwitchCard("Beside the original", "The game's own model next to ours.", &unitBeside)) ShowUnit(shown);
+      if (SwitchCard("Beside the original", "Ours on the left, the game's own on the right.", &unitBeside)) ShowUnit(shown);
     } else {
       Hint("Not remastered yet: this is the original.");
     }
@@ -1438,6 +1438,143 @@ struct Panels::Impl {
     }
   }
 
+  // --- what plays: a unit's death (the effects will use the same time bar and parts) ---
+
+  bool playMine = false;  // begun here, not over the channel
+  float playTo = -1;  // the moment asked for and not shown yet
+  std::string playPart;
+  render::Particles::Try tried;
+  bool blownApart = false;
+  float deathSeconds = 12;
+
+  void PlaySet(const std::string& values) { Run("play_set", "{" + values + "}"); }
+  // Back, play or hold, on, again and again; the moment; the speed.
+  void TimeBar() {
+    const maptool::Player& play = commands->Play();
+    const bool ready = !commands->Busy();
+    if (IconButton("##back", icon::kStepBack, "One picture back", play.On()) && ready) PlaySet("\"step\":-0.0333");
+    ImGui::SameLine(0, S(8));
+    if (IconButton("##play", play.paused ? icon::kPlay : icon::kPause, play.paused ? "Play" : "Hold", play.On()) && ready) PlaySet(play.paused ? "\"paused\":false" : "\"paused\":true");
+    ImGui::SameLine(0, S(8));
+    if (IconButton("##on", icon::kStepOn, "One picture on", play.On()) && ready) PlaySet("\"step\":0.0333");
+    ImGui::SameLine(0, S(8));
+    if (IconButton("##loop", icon::kLoop, play.loop ? "It starts again at its end" : "Start again at its end", play.On(), play.loop) && ready) PlaySet(play.loop ? "\"loop\":false" : "\"loop\":true");
+    Gap(10);
+    float time = playTo >= 0 ? playTo : static_cast<float>(play.Time());
+    if (Slider("Moment", &time, 0, play.Seconds(), {.unit = "s", .digits = 2, .plain = 0}).changed) playTo = time;
+    if (playTo >= 0 && ready) {
+      if (std::fabs(play.Time() - playTo) > 0.01) PlaySet("\"time\":" + Number(playTo));
+      else if (!ImGui::IsMouseDown(0)) playTo = -1;
+    }
+    const char* words[] = {"Full speed", "Half", "Quarter", "Tenth"};
+    const float speeds[] = {1, 0.5f, 0.25f, 0.1f};
+    int speed = 0;
+    while (speed < 3 && play.speed < speeds[speed] * 0.99f) ++speed;
+    if (Choice("##speed", words, 4, &speed)) PlaySet("\"speed\":" + Number(speeds[speed]));
+  }
+  static std::string PartName(std::string s) {
+    s = s.substr(s.rfind('/') + 1);
+    std::replace(s.begin(), s.end(), '_', ' ');
+    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
+  }
+  // What it is made of, each to be switched off and changed.
+  void PlayParts() {
+    const maptool::Player& play = commands->Play();
+    const maptool::EffectTries tries = commands->TriesOf(play.Unit());
+    Heading("Made of");
+    ImGui::BeginChild("##parts", ImVec2(0, S(230)));
+    auto row = [&](const std::string& name, const std::string& kind, const std::string& tip) {
+      const auto t = tries.find(name);
+      const std::string small = t == tries.end() || t->second.Plain() ? kind : t->second.on ? "changed" : "off";
+      if (Row(name.c_str(), PartName(name), small, name == playPart)) playPart = name == playPart ? "" : name;
+      Tip(tip);
+    };
+    bool there = false, emitter = false;
+    for (const auto& [name, what] : maptool::Player::Pieces()) {
+      row(name, "", what.substr(0, what.rfind(" (")));
+      there = there || name == playPart;
+    }
+    for (const maptool::Player::Part& p : play.Parts()) {
+      if (p.kind == "piece") continue;
+      row(p.name, p.covered ? "in the fireball" : p.kind, p.name + (p.ours ? ", ours" : ", the game's") + ", first at " + Tenths(p.first) + " s");
+      if (p.name == playPart) there = emitter = true;
+    }
+    ImGui::EndChild();
+    if (there) {
+      const auto t = tries.find(playPart);
+      if (!dragging && !commands->Busy()) {
+        tried = t == tries.end() ? render::Particles::Try() : t->second;
+        if (!tried.colored) tried.color.x = -1;
+        else tried.color = {Shown(tried.color.x), Shown(tried.color.y), Shown(tried.color.z)};
+      }
+      Heading(PartName(playPart).c_str());
+      const std::string part = "\"part\":" + maptool::Quoted(playPart);
+      bool on = tried.on;
+      if (SwitchCard("Shown", nullptr, &on)) Run("play_part", "{" + part + ",\"on\":" + (on ? "true}" : "false}"));
+      Gap(10);
+      auto slider = [&](const char* label, const char* value, float* v, float low, float high) {
+        const Slid slid = Slider(label, v, low, high, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+        Send("play_part", part + ",\"" + value + "\":" + Number(*v), slid);
+      };
+      if (emitter || playPart == "fireball" || playPart == "scorch") slider("Size", "size", &tried.size, 0.05f, 5);
+      if (emitter) {
+        slider("How long", "time", &tried.time, 0.1f, 5);
+        slider("Strength", "strength", &tried.strength, 0, 5);
+        const float first[3] = {1, 0.6f, 0.25f};
+        const Slid colour = Colour("Colour", &tried.color.x, first);
+        const float linear[3] = {Linear(tried.color.x), Linear(tried.color.y), Linear(tried.color.z)};
+        Send("play_part", part + ",\"color\":" + Triple(linear), colour);
+      }
+      Gap(6);
+      const float half = (Room() - S(8)) / 2 / look.scale;
+      if (Button("Only this", {.width = half})) Run("play_part", "{" + part + ",\"alone\":true}");
+      ImGui::SameLine(0, S(8));
+      if (Button("As it was", {.enabled = t != tries.end(), .width = -1})) Run("play_part", "{" + part + ",\"reset\":true}");
+    }
+    Heading("Your trial");
+    if (Button("All as it was", {.enabled = !tries.empty(), .width = -1})) Run("play_part", "{\"part\":\"all\",\"reset\":true}");
+    Gap(8);
+    if (Button("Keep it", {.primary = true, .enabled = !tries.empty(), .width = (Room() - S(8)) / 2 / look.scale})) Run("play_save", "{}", [this](const JsonValue&) { Say("Kept as a trial. The game's effects are unchanged."); });
+    ImGui::SameLine(0, S(8));
+    if (Button("Open the kept one", {.width = -1})) Run("play_load", "{}");
+  }
+  void PlayDeath(const std::string& unit) {
+    playTo = -1, playMine = true;
+    Run("death_play", "{\"unit\":" + maptool::Quoted(unit) + ",\"beside\":" + (unitBeside && unitOurs ? "true" : "false") + ",\"overkill\":" + (blownApart ? "2" : "0.2") + ",\"seconds\":" + Number(deathSeconds) + "}");
+  }
+  void DeathPanel() {
+    Title("Death", "Watch this unit die where it stands, and try changes to it.");
+    const std::string& shown = commands->UnitShown();
+    Gap(14);
+    if (shown.empty()) {
+      if (Button("Choose a unit", {.width = -1})) unitTool = kUnitChoose;
+      return;
+    }
+    const bool on = commands->Play().On();
+    if (Button(on ? "From the start" : "Play its death", {.icon = icon::kPlay, .primary = !on, .width = on ? (Room() - S(8)) / 2 / look.scale : -1}) && !commands->Busy()) PlayDeath(shown);
+    if (on) {
+      ImGui::SameLine(0, S(8));
+      if (Button("Alive again", {.width = -1})) Run("play_stop", "{}");
+    }
+    Gap(10);
+    if (SwitchCard("Blown apart", "Hit so hard that no wreck stays.", &blownApart) && on) PlayDeath(shown);
+    if (unitOurs) {
+      Gap(8);
+      if (SwitchCard("Beside the original", "Ours on the left, the game's own on the right.", &unitBeside)) {
+        ShowUnit(shown);
+        if (on) PlayDeath(shown);
+      }
+    }
+    Gap(10);
+    const Slid length = Slider("Length", &deathSeconds, 3, 90, {.unit = "s", .bySquare = true, .plain = 12});
+    if (length.done && on) PlayDeath(shown);
+    if (!on) return;
+    Gap(6);
+    TimeBar();
+    PlayParts();
+  }
+
   void UnitsPanel() {
     Title("Units", "Click on the map to stand a unit there and see its size. They are not saved.");
     Heading("Unit");
@@ -1461,6 +1598,7 @@ struct Panels::Impl {
     if (page == kPageUnit) {
       if (unitTool == kUnitMaterials) UnitMaterialsPanel();
       else if (unitTool == kUnitLights) LightsPanel();
+      else if (unitTool == kUnitDeath) DeathPanel();
       else UnitPanel();
       EndPanel();
       return;
@@ -1579,6 +1717,8 @@ struct Panels::Impl {
     std::string text;
     bool bad = false;
     if (at == "map_open") text = "Opening the map\xE2\x80\xA6";
+    else if (at == "death_play") text = busy > 4 ? "Getting it ready. The first time takes about a minuteâ¦" : "Getting it readyâ¦";
+    else if (at == "play_set" || at == "play_part" || at == "play_load") text = "Going to that moment\xE2\x80\xA6";
     else if (at == "other") text = "Claude is working\xE2\x80\xA6";
     else if (!at.empty()) text = "Changing the ground\xE2\x80\xA6";
     else if ((noticeLeft -= seconds) > 0) text = notice, bad = noticeBad;
@@ -1937,6 +2077,7 @@ struct Panels::Impl {
     Drag();
     Brush(seconds);
     LightMouse();
+    if (commands->Play().On() && !(page == kPageUnit && unitTool == kUnitDeath) && playMine && mine.empty()) playMine = false, Run("play_stop", "{}");  // (the unit stands there again)
     Top();
     if (!map.empty()) Rail();
     Side();
