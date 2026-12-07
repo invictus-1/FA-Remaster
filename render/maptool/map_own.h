@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/vfs.h"
+#include "sim/map_check.h"
 #include "sim/new_map.h"
 
 namespace maptool {
@@ -67,6 +68,16 @@ std::vector<std::string> GroundKinds();
 bool NewGround(const std::string& ground, int cells, float height, float water, moho::ScmapFile* file, std::vector<std::string>* materials);
 // Its start places in a ring, each with four mass points and a hydrocarbon; players: 1 to 16.
 Stage NewStage(int players, float width, float height);
+
+// The map's water at a height (below 0: none), in its file.
+void SetWater(moho::ScmapFile* file, float water);
+
+// (map_fill.cpp) What can be put on a map by itself, from where units can go. The mirror the start places and the ground both have ("none": none).
+std::string FairMirror(const Stage& stage, const moho::MapCheck& check);
+// Up to `count` mass points more, away from the bases, spread evenly on level ground an engineer reaches, with their twins; how many.
+int FillMass(Stage* stage, const moho::MapCheck& check, const std::vector<uint16_t>& heights, float heightScale, int count, const std::string& mirror);
+// Expansion, naval, defence and rally points and the path nets, each kind only where the map has none yet; the kinds put.
+std::vector<std::string> FillMarkers(Stage* stage, const moho::MapCheck& check);
 
 // The pictures a map's file holds of its heights, made from them: normals, water, the lobby's small picture.
 void PictureHeights(moho::ScmapFile* file);
