@@ -32,7 +32,11 @@ std::string PlainDds(int width, int height, uint32_t argb);
 std::string PlainDxt5(int width, int height, uint16_t color565, uint8_t alpha);
 
 // Writes mapsFolder/<name>/. An existing folder is written only when its _scenario.lua is one of ours (its first line).
-// Everything is checked before the first file is written. False with a piece of a sentence.
+// Everything is checked before the first file is written; a _script.lua that is there stays. False with a piece of a
+// sentence.
 bool WriteMap(const std::string& mapsFolder, const NewMap& map, const ScmapFile& file, std::string* why);
+// Opens a map WriteMap wrote, to change it and write it again. Its Lua files are read as text, never run. False for
+// another's map, or where somebody added to its _save.lua what WriteMap would lose.
+bool ReadMap(const std::string& mapsFolder, const std::string& name, NewMap* map, ScmapFile* file, std::string* why);
 
 }  // namespace moho

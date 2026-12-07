@@ -672,6 +672,16 @@ int NewMapSelfTest(const std::string& folder) {
   TerrainMap map;
   check(data && map.Load(*data, &why) && map.width() == 256 && map.props.size() == 1, "the simulation's reader");
   check(save && MapPlaces(*save).size() == n.starts.size() + n.mass.size() + n.hydrocarbon.size(), "the markers");
+  NewMap back;
+  ScmapFile backFile;
+  check(ReadMap(folder, "test_valley", &back, &backFile, &why) && back.title == n.title && back.description == n.description && back.starts.size() == 2 &&
+            back.mass.size() == 12 && back.mass[3].x == n.mass[3].x && backFile.heights == m.heights && backFile.props.size() == 1,
+        "opened again");
+  check(WriteMap(folder, back, backFile, &why) && hostfs::ReadFile(base + "_save.lua") == save && hostfs::ReadFile(base + ".scmap") == data, "and written the same");
+  hostfs::WriteFile(base + "_save.lua", *save + "-- mine\n");
+  check(!ReadMap(folder, "test_valley", &back, &backFile, &why), "a _save.lua changed by hand");
+  hostfs::WriteFile(base + "_save.lua", *save);
+  check(!ReadMap(folder, "no_such_map", &back, &backFile, &why) && !ReadMap(folder, "../test_valley", &back, &backFile, &why), "no such map");
   auto refused = [&](const NewMap& wrong, const char* what) { check(!WriteMap(folder, wrong, m, &why), what); };
   for (const char* name : {"", "..", "a/b", "a\b", "a b", "con", "LPT1", "a.b"}) {
     NewMap w = n;

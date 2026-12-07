@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "core/hostfs.h"
+#include "sim/map_overlay.h"
 
 namespace moho {
 namespace {
@@ -54,6 +55,20 @@ std::string Quoted(std::string_view text) {
   }
   return s + "\"";
 }
+
+// The text Quoted made, after `key`.
+std::string Unquoted(const std::string& lua, const char* key) {
+  std::string s;
+  size_t at = lua.find(key);
+  if (at == lua.npos) return s;
+  for (at += std::strlen(key); at < lua.size() && lua[at] != '"'; ++at) {
+    if (lua[at] != '\\' || ++at == lua.size()) s += lua[std::min(at, lua.size() - 1)];
+    else s += lua[at] == 'n' ? '\n' : lua[at];
+  }
+  return s;
+}
+
+bool IsOurs(const std::optional<std::string>& scenario) { return scenario && scenario->compare(0, kOurs.size(), kOurs) == 0; }
 
 std::string Number(float v) {
   char b[32];
@@ -222,8 +237,7 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
 
   const std::string folder = mapsFolder + "/" + n.name, base = folder + "/" + n.name;
   if (hostfs::Stat(folder)) {
-    const std::optional<std::string> old = hostfs::ReadFile(base + "_scenario.lua");
-    if (!old || old->compare(0, kOurs.size(), kOurs) != 0) return *why = "another map has this name", false;
+    if (!IsOurs(hostfs::ReadFile(base + "_scenario.lua"))) return *why = "another map has this name", false;
   } else {
     std::error_code ec;
     std::filesystem::create_directory(std::filesystem::path(std::u8string(folder.begin(), folder.end())), ec);
@@ -231,11 +245,39 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
   }
   // each beside its old file, then all in their places (the scenario first: a half-written folder is still ours)
   const std::pair<const char*, std::string> files[] = {
-      {"_scenario.lua", ScenarioLua(n, m)}, {"_save.lua", SaveLua(n, m)}, {"_script.lua", std::string(kScriptLua)}, {".scmap", std::move(scmap)}};
+      {"_scenario.lua", ScenarioLua(n, m)}, {"_save.lua", SaveLua(n, m)}, {".scmap", std::move(scmap)}};
   for (const auto& [end, text] : files)
     if (!hostfs::WriteFile(base + end + ".new", text)) return *why = "the map cannot be written", false;
   for (const auto& [end, text] : files)
     if (!hostfs::RenameOver(base + end + ".new", base + end)) return *why = "the map cannot be written", false;
+  if (!hostfs::IsFile(base + "_script.lua") && !hostfs::WriteFile(base + "_script.lua", kScriptLua)) return *why = "the map cannot be written", false;
+  return true;
+}
+
+bool ReadMap(const std::string& mapsFolder, const std::string& name, NewMap* map, ScmapFile* file, std::string* why) {
+  if (!GoodName(name)) return *why = "there is no such map", false;
+  const std::string base = mapsFolder + "/" + name + "/" + name;
+  const std::optional<std::string> scenario = hostfs::ReadFile(base + "_scenario.lua"), save = hostfs::ReadFile(base + "_save.lua"),
+                                   scmap = hostfs::ReadFile(base + ".scmap");
+  if (!scenario || !save || !scmap) return *why = "there is no such map", false;
+  if (!IsOurs(scenario)) return *why = "this map was not made here", false;
+  NewMap n;
+  n.name = name;
+  n.title = Unquoted(*scenario, "    name = \"");
+  n.description = Unquoted(*scenario, "    description = \"");
+  for (const MapPlace& p : MapPlaces(*save)) {
+    std::vector<NewMap::Point>* to = p.unit                      ? nullptr
+                                     : p.type == "Blank Marker" ? &n.starts
+                                     : p.type == "Mass"         ? &n.mass
+                                     : p.type == "Hydrocarbon"  ? &n.hydrocarbon
+                                                                : nullptr;
+    if (to) to->push_back({p.x, p.z});
+  }
+  ScmapFile m;
+  if (!m.Read(*scmap, why)) return false;
+  if (SaveLua(n, m) != *save) return *why = "its _save.lua was changed by hand, and saving would lose that", false;
+  *map = std::move(n);
+  *file = std::move(m);
   return true;
 }
 
