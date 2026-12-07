@@ -39,6 +39,8 @@ function CreateUI(parent, scenarioPath)
     end
     if launch then
         launch:Enable()
+        -- (day, night and weather, as a skirmish has them: Chris, 2026-12-07; FAF's co-op lobby has its own options)
+        import('/moho64ui/lua/campaignsky.lua').CreatePanel(launch:GetParent())
     end
     return result
 end
