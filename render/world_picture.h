@@ -42,6 +42,10 @@ class Sim;
 class Vfs;
 }  // namespace moho
 
+namespace render::gfx {
+class Device;
+}
+
 namespace render {
 
 class World;
@@ -314,6 +318,12 @@ class WorldPicture {
   void WaitForNextFrame();
   // For checking: the next DrawToWindow also reads what it shows back into `out` (RGBA bytes).
   void CaptureNextWindowFrame(std::vector<uint8_t>* out);
+  // [panels] (the map tool's; the interface's request 66) What the host draws itself over everything in the window, with the
+  // picture's device: called by every DrawToWindow in the window's pass, after the interface's layer; a photo's own frames
+  // never have it. What it makes on the device is its own. With width 0 (nothing to draw): this device goes (it was lost,
+  // or another function or none is set), and what was made on it is let go of; a later call comes with another device.
+  // Set none before what the function uses goes.
+  void SetWindowPanels(std::function<void(gfx::Device& device, int width, int height)> draw);
   void GameStarted(const moho::Sim& sim);
   // [session] The game's session handed to the map being opened behind, before SwapMap: once the host's simulation is
   // loaded and before its first beat (no beat running: it reads the simulation now). The models the game's first frames

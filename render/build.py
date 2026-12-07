@@ -22,8 +22,8 @@ ZLIB = ["adler32", "crc32", "inffast", "inflate", "inftrees", "zutil"]
 LIBS = ["-ld3d12", "-ldxgi", "-ld3dcompiler_47", "-luser32", "-lgdi32", "-lshell32"]
 # The profiler build's settings (--tracy): tools/build_zig.py's TRACY_DEFINES, for every file (docs/profiling.md 1)
 TRACY_DEFINES = ["-DTRACY_ENABLE", "-DTRACY_ON_DEMAND", "-DTRACY_ONLY_LOCALHOST", "-DTRACY_NO_CRASH_HANDLER"]
-# The map tool's own: its command channel (sockets) and its pictures (Windows' JPEG encoder)
-MAP_TOOL_LIBS = ["-lws2_32", "-lole32", "-loleaut32", "-lwindowscodecs"]
+# The map tool's own: its command channel (sockets) and its pictures (Windows' JPEG encoder), its panels (ImGui's Windows part)
+MAP_TOOL_LIBS = ["-lws2_32", "-lole32", "-loleaut32", "-lwindowscodecs", "-ldwmapi", "-limm32"]
 TRACY_LIBS = ["-ldbghelp", "-ladvapi32", "-lsecur32", "-lws2_32"]
 
 
@@ -112,13 +112,22 @@ def main():
                 (['-DMOHO64_BUILD_STAMP="' + build_stamp() + '"'] if f == stamp_src else []), True)
     for f in sorted(glob.glob(os.path.join(ROOT, "render", "*.cpp"))):
         add(f, ["-std=c++20", "-Wall", "-Wextra", *includes], True)
+    # The map tool, with its panels (ui/takumi, drawn with Dear ImGui) where they are there
+    map_tool = []  # (its folders: none of them in the viewer)
     if a.map_tool:
-        for f in sorted(glob.glob(os.path.join(ROOT, "render", "maptool", "*.cpp"))):
-            add(f, ["-std=c++20", "-Wall", "-Wextra", *includes], True)
+        imgui = os.path.join(ROOT, "ui", "third_party", "imgui")
+        map_tool = [os.path.join(ROOT, "render", "maptool"), os.path.join(ROOT, "ui", "takumi"), imgui]
+        for d in map_tool:
+            for f in sorted(glob.glob(os.path.join(d, "*.cpp"))):
+                add(f, ["-std=c++20"] + (["-w"] if d == imgui else ["-Wall", "-Wextra"]) + ["-I", imgui, *includes], True)
     if a.tracy:  # Tracy's client, unchanged (third_party/tracy), once
         add(os.path.join(ROOT, "third_party", "tracy", "TracyClient.cpp"), ["-std=c++20", "-w"], True)
 
-    todo = [j for j in jobs if j[0] == stamp_src or stale(j[0], j[1])]
+    # (the map tool's main asks whether the panels are there: compiled again when they have come, which its .d cannot say)
+    panels = os.path.join(ROOT, "ui", "takumi", "panels.h")
+    tool_main = os.path.join(ROOT, "render", "maptool", "maptool_main.cpp")
+    todo = [j for j in jobs if j[0] == stamp_src or stale(j[0], j[1]) or
+            (j[0] == tool_main and os.path.exists(panels) and "panels.h" not in open(j[1] + ".d", encoding="utf-8", errors="replace").read())]
     print(f"render/build: {len(todo)} of {len(jobs)} objects to compile, {a.jobs} jobs")
     failed = []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
@@ -133,9 +142,8 @@ def main():
                 sys.stderr.write(f"--- {os.path.relpath(j[0], ROOT)}\n{r.stderr}\n")
     if failed:
         sys.exit(f"render/build: {len(failed)} file(s) failed")
-    tool = os.path.join(ROOT, "render", "maptool") + os.sep
     viewer = os.path.join(ROOT, "render", "main.cpp")  # (the viewer's own main; the map tool has its own)
-    link(a, "moho64view", [j[1] for j in jobs if not j[0].startswith(tool)], target + common, LIBS + (TRACY_LIBS if a.tracy else []))
+    link(a, "moho64view", [j[1] for j in jobs if os.path.dirname(j[0]) not in map_tool], target + common, LIBS + (TRACY_LIBS if a.tracy else []))
     if a.map_tool:
         link(a, "moho64map", [j[1] for j in jobs if j[0] != viewer], target + common, LIBS + MAP_TOOL_LIBS + (TRACY_LIBS if a.tracy else []))
 

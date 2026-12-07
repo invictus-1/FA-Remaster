@@ -130,7 +130,8 @@ const std::vector<Command>& Commands() {
         {"height", "number", false, 0, 512, "flatten: the height to go to (the ground's at the first place)"},
         {"grain", "number", false, 1, 512, "noise, ridges: the width of the largest bumps; smooth: how wide it evens out (half the radius)"},
         {"edge", "number", false, 0, 200, "world units over which the stroke fades out toward protected ground (6)"},
-        {"seed", "number", false, 0, 100000, "noise, ridges: another number, other bumps (1)"}}},
+        {"seed", "number", false, 0, 100000, "noise, ridges: another number, other bumps (1)"},
+        {"again", "yesno", false, 0, 0, "yes: your last stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
       {"protect_set",
        "Which ground no brush changes, and whether it is shown in red (in pictures too).",
        {{"keep", "text", false, 0, 0, "walked (at first: all ground units can stand on, the water and its shore, everything placed), places (the water and its shore, bases, mass and hydrocarbon; trees and rocks go up and down with the ground), water (the water and its shore alone: for hills; in the game units, shots and trees follow the ground and it is laid level under each building) or nothing"},
@@ -313,16 +314,24 @@ MapCommands::MapCommands(render::WorldPicture* picture, const moho::Vfs* vfs, co
   ApplyLooks();
 }
 
-void MapCommands::Run(const std::string& name, const JsonValue& values, Answer answer) {
+void MapCommands::Run(const std::string& name, const JsonValue& values, Answer answer, const char* by) {
   const Command* c = Find(name);
   std::string why;
   if (!c) return answer(false, Quoted("there is no command \"" + name + "\"; help lists them"));
   if (!Check(c->values, values, &why)) return answer(false, Quoted(name + ": " + why));
   if (queue_.size() >= 200) return answer(false, Quoted("200 commands are waiting already"));
-  queue_.push_back({name, values, std::move(answer)});
+  queue_.push_back({name, values, std::move(answer), by});
 }
 
-void MapCommands::Done(const std::string& json) { queue_.front().answer(true, json); }
+void MapCommands::Done(const std::string& json) {
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "material_list", "ground_at", "overlay_save"};
+  const Job& job = queue_.front();
+  if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
+    last_ = {job.name, job.by, last_.number + 1};
+    if (job.name != "sculpt") stroke_ = {};
+  }
+  job.answer(true, json);
+}
 void MapCommands::Failed(const std::string& why) { queue_.front().answer(false, Quoted(queue_.front().name + ": " + why)); }
 
 void MapCommands::Step(double tick) {
@@ -333,6 +342,24 @@ void MapCommands::Step(double tick) {
     if (!done) return;
     queue_.pop_front();
   }
+}
+
+bool MapCommands::Recover(std::string* why) {
+  std::vector<render::World::Figure> figures;
+  if (HaveMap() && picture_->world()) {
+    // (the map's own heights on it as it goes: ours are laid on again below, and what stands on the ground goes up with them)
+    const std::string shown = ground_.shown;
+    ground_.shown = "map";
+    ShowHeights(false);
+    ground_.shown = shown;
+    figures = picture_->world()->figures;
+  }
+  if (!picture_->RecoverDevice(why)) return false;
+  if (!HaveMap() || !picture_->world()) return true;
+  picture_->world()->figures = figures;
+  ShowHeights(true);
+  if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);
+  return true;
 }
 
 void MapCommands::Settle() {
@@ -759,15 +786,30 @@ bool MapCommands::Begin(double tick) {
     s.grain = take("grain", std::max(s.radius / 2, 1.0f));
     s.edge = take("edge", s.edge);
     s.seed = static_cast<int>(v["seed"].NumberOr(1));
-    s.height = take("height", picture_->TerrainHeight(std::clamp(s.points[0].first, 0.0f, w), std::clamp(s.points[0].second, 0.0f, h)));
+    const bool again = Yes(v["again"], false);
+    const std::string& by = queue_.front().by;
+    if (again && (!stroke_.there || stroke_.by != by)) return failed("there is no stroke of yours to take back: something else was changed since");
+    s.height = take("height", again ? stroke_.height : picture_->TerrainHeight(std::clamp(s.points[0].first, 0.0f, w), std::clamp(s.points[0].second, 0.0f, h)));
+    Sculpture::Patch old;  // (the stroke taken back: shown together with the one in its place)
+    if (again && stroke_.changed) {
+      old = std::move(undo_.back().patch);
+      undo_.pop_back();
+      ground_.sculpture->Put(old, false);
+    }
     Change change{name, ground_.layers, ground_.layers, ground_.sculpture->Apply(s), {}, {}};
     const Sculpture::Patch& did = change.patch;
     const std::string out = "{\"vertices_changed\":" + Number(did.changed) + ",\"vertices_protected\":" + Number(did.refused) + ",\"most_up\":" + Number(did.up) + ",\"most_down\":" + Number(did.down) +
                             (did.changed == 0 ? ",\"note\":\"nothing changed: the ground there is protected (protect_set show), or the stroke does nothing there\"" : "") + "}";
-    if (did.changed) {
-      ShowPatch(did);
-      Remember(std::move(change));
+    stroke_ = {true, did.changed > 0, by, s.height};
+    if (did.changed || !old.rect.Empty()) {
+      Sculpture::Patch both;
+      both.rect = did.changed ? did.rect : old.rect;
+      if (did.changed && !old.rect.Empty()) {
+        both.rect = {std::min(did.rect.x0, old.rect.x0), std::min(did.rect.z0, old.rect.z0), std::max(did.rect.x1, old.rect.x1), std::max(did.rect.z1, old.rect.z1)};
+      }
+      ShowPatch(both);
     }
+    if (did.changed) Remember(std::move(change));
     return done(out);
   }
   if (name == "layer_set" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {

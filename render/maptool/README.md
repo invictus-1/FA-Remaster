@@ -34,7 +34,7 @@ keeps it in `<work>/overlays/<map>/materials.json`, and `overlay_show` switches 
 ground.
 
 Shaping the ground: `sculpt` is one stroke of a brush along a path (raise, lower, smooth, flatten, noise, ridges, restore), given in world
-units or as pixels of the last picture. `undo` and `redo` go through strokes and layer changes alike. `protect_set` says which ground no brush
+units or as pixels of the last picture. With `again` a stroke takes the place of your last one, as one step of undo. `undo` and `redo` go through strokes and layer changes alike. `protect_set` says which ground no brush
 touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
 
 A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.
