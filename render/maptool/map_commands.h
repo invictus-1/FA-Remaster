@@ -264,6 +264,7 @@ class MapCommands {
   std::map<std::string, UnitSeat> seats_;
   bool TakeCheck();   // (false: none is being made, and none is needed)
   std::string checkMap_;
+  std::shared_ptr<const moho::ScmapFile> served_;  // the file ground_.path gives now
   unsigned changed_ = 1, checkOf_ = 0;  // counts what the check depends on; which count the last check is of
   std::vector<std::pair<uint32_t, uint32_t>> checkLinks_;
   std::future<moho::MapCheck> checking_;
@@ -323,6 +324,7 @@ class MapCommands {
     EffectTries effectsBefore = {}, effectsAfter = {};  // [deathtest] (unit_effects)
     std::string lightsBefore = {}, lightsAfter = {};  // [unitlights] (unit_lights; "": its own file's)
     std::shared_ptr<const Stage> stageBefore = {}, stageAfter = {};  // [ownmap]
+    std::shared_ptr<const moho::ScmapFile> ownBefore = {}, ownAfter = {};  // (map_set's water)
     uint32_t stageOf = 0;                                            // (the unit or point it moved)
     std::string by = {};
     size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0); }

@@ -237,6 +237,12 @@ Stage NewStage(int players, float w, float h) {
   return s;
 }
 
+void SetWater(moho::ScmapFile* f, float water) {
+  const moho::ScmapFile plain = moho::EmptyMap(256, 0, water);
+  f->hasWater = plain.hasWater, f->waterElevation = plain.waterElevation, f->waterDeep = plain.waterDeep, f->waterAbyss = plain.waterAbyss;
+  f->waterMaps = {moho::PlainDxt5(f->width / 2, f->height / 2, 0xffff, 0)};
+}
+
 void PictureHeights(moho::ScmapFile* f) {
   const int w = f->width, h = f->height;
   auto at = [&](int x, int z) { return static_cast<float>(f->heights[static_cast<size_t>(std::clamp(z, 0, h)) * static_cast<size_t>(w + 1) + static_cast<size_t>(std::clamp(x, 0, w))]) * f->heightScale; };
