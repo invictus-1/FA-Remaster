@@ -3055,6 +3055,27 @@ item 3): with the whole map in view the pause marks over paused units covered th
 marks off by default, Options > Remastered > Units & Readability > Allies' Pause Marks) landed in 47f89f74; the
 marks' size at a far zoom is the renderer's: wanted, a mark that grows smaller as the camera goes out.
 
+### 62. From Chris: the adjacency lines flicker (2026-12-07; not blocking)
+
+**OPEN.** Chris, watching X1CA_001 in a window (a26f8de0, 1920x1080, upscale 0.59 with the temporal upscaler): "I noticed the
+adjacency lines are flickering might be a visual bug."
+Seen in 40 pictures about 65 ms apart (`_scratch/ui/campaign_2026-12-07_window/op1/adj.jpg`, two places, 16 pictures each): a
+piece of a UEF zigzag is there in one picture and gone in the next. The blueprint's line stands still
+(`adjacency_uef_beam_01_emit.bp`: UShift 0, VShift 0, Thickness 0.015).
+What I think, from reading only: `ribbons.cpp:514` draws a beam at its own half width, without the floor in pixels the
+trails have (541, 547), so 0.015 falls between the samples and the jitter moves which pieces are hit. Wanted: a line that
+stands still at every zoom (a floor of most of a pixel, its colour lowered by the same share, as your 552 does?).
+
+### 63. From Chris: wrecks of the Aeon T2 gunship are about six times too big from far up (2026-12-07; not blocking)
+
+**OPEN.** Chris: "high up t2 aeon gun ship wrecks are massive", "when zoomed in they disappear"
+(`_scratch/ui/campaign_2026-12-07_window/op1/wrecks.jpg`).
+FAF ships its own `units/UAA0203/UAA0203_lod1.scm` (units.nx2): its vertices are the stock lod1's divided by 6.18, but its
+bones' rest inverse matrices carry a scale of 6.179 (stock: 1). Whatever goes through the skeleton comes out 6.18 times
+too big; lod0 is right, so close up they seem to vanish. My guess is the wrecks in their unit's pose ([wreckpose]); not
+tried with `--wrecks-at-rest`. I do not know what the original does with that matrix. Of 2547 models in the stock
+and FAF packs UAA0203_lod1 is the only unit with such a scale; 14 props of env.nx2 (rocks, docks, a building) have odd ones too.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
