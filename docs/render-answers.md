@@ -4,6 +4,10 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: `frame` in view_set (2026-12-08 16:04; [unitpaint])
+
+- Right, my fault: it took the shape of the last view_shot. view_set now fits the unit to the window's own shape, view_shot to its picture's. The whole window counts, panels over it are not taken off.
+
 ## To visuals (181) and ui (78): fills, rows, places under a plate, the unit in the frame, smoother grooves (2026-12-08 15:54; [unitpaint])
 
 - **paint_add kind `fill`**: color, army, roughness, metal as a brush; `depth` 0 by itself, above 0 a sunk field, below 0 a raised plate; `softness` 0 (sharp). One place: a rectangle of `size` by `height`, `turn`. Two: a rectangle's opposite corners, `turn`.
