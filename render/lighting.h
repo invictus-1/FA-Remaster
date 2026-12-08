@@ -541,8 +541,9 @@ float3 BeyondBack(float3 d) {
   if (skyZenith.w > 0.5) {  // (as sky.cpp shows the far distance under a computed sky)
     back = BeyondGrey(HorizonHaze(d)) * pow(max(skyGlow.w, 0.006), 0.43);
   } else {
-    float3 picture = environmentSky.SampleLevel(samplerLinear, d, 0).rgb;
-    back = BeyondGrey(look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture);
+    float4 far = FarPicture(d);  // [farsky]
+    float3 picture = environmentSky.SampleLevel(samplerLinear, far.xyz, far.w).rgb;
+    back = BeyondGrey(look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture) * FarTone(d);
   }
   [branch] if (air.x > 0.5) {  // (light in the air: through all of the volume, as the sky's pass shows the far distance)
     float4 a = AirAt(cameraPosition + d * (air.y * exp(air.z) * 0.999));

@@ -812,7 +812,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
     const Vec3 target = place(setup_.to, side);
     if (!side.ordered && now - started_ >= setup_.fireAt) {
       side.ordered = true;
-      const std::string said = entities_->Order(side.unit, target, setup_.fireWeapons, setup_.manual);
+      const std::string said = entities_->Order(side.unit, target, setup_.fireWeapons, setup_.manual, false, side.target);
       fireSays_ = said;
       if (!fireSaid_) printf("render: --fx-fire: %s\n", said.c_str());
       fireSaid_ = true;

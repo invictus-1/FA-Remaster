@@ -11,6 +11,7 @@ namespace render {
 
 struct PlanetLight {
   float sun[3] = {1, 1, 1};     // the sunlight's red, green and blue times this
+  float dusk[3] = {1, 1, 1};    // the low sun's on top of it, at sunrise and sunset, and the sky's round it
   float sky[3] = {1, 1, 1};     // the day sky's, and the light it gives into the shadows
   float night[3] = {1, 1, 1};   // the moon's and the night sky's
   float clouds[3] = {1, 1, 1};  // the clouds', on top of the sun's
@@ -20,6 +21,7 @@ struct PlanetLight {
   float nightBrightness = 1;    // the night's
   float cloudyBrightness = 1;   // the sky's light under a cloudy or foggy day sky times this (what lies in the clouds' shadow has it alone)
   float sunHeight = 55;         // degrees over the horizon at noon
+  float glare = 0;              // the sun's mirror image on the water at most this bright (a white surface in the sun: 1); 0: as it is. In the map's own light too
   float opens = -1;             // the hour a game on it begins at; -1: as the host says
   // [planetair] its own weather, each 0 (none, as made) to 1
   float ash = 0;          // grey flakes drifting down (planet_air.h)

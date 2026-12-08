@@ -73,6 +73,18 @@ U.IsUnitState = function(self, name) local s = rawget(self, '__states') return s
 U.GetFireState = function(self) return rawget(self, '__fireState') or 0 end
 U.SetFireState = function(self, state) rawset(self, '__fireState', state) return self end
 U.GetTargetEntity = function() return nil end
+-- ([grab] a unit held by another's bone - the Colossus's tractor arms - goes with it until it is let go)
+local attachBone = U.AttachBoneTo
+U.AttachBoneTo = function(self, bone, other, otherBone)
+  if bone ~= -1 then return attachBone(self, bone, other, otherBone) end
+  rawset(other, '__held', self)
+  return self:AttachTo(other, otherBone)
+end
+U.DetachAll = function(self)
+  local held = rawget(self, '__held')
+  rawset(self, '__held', nil)
+  if held and not IsDestroyed(held) then held:DetachFrom() end
+end
 -- (a silo always has a missile ready: the stand does not build them)
 U.GetTacticalSiloAmmoCount = function() return 1 end
 U.GetNukeSiloAmmoCount = function() return 1 end
@@ -167,7 +179,7 @@ end
 -- the weapon's methods (the engine's UnitWeapon)
 local W = moho.weapon_methods
 W.GetBlueprint = function(self) local f = F(self) return f and f.bp end
-W.GetCurrentTarget = function() return nil end  -- (the stand's targets are points on the ground)
+W.GetCurrentTarget = function(self) local f = F(self) return f and f.target and f.grabs end  -- (the stand's targets are points on the ground; [grab] but a tractor arm's is the unit there)
 W.GetCurrentTargetPos = function(self) local t = F(self).target if t then return Vector(t[1], t[2], t[3]) end return nil end
 W.WeaponHasTarget = function(self) return F(self).target ~= nil end
 W.SetTargetGround = function(self, p) if type(p) == 'table' then __fxSetTarget(self, p) end end
@@ -269,7 +281,7 @@ function __fxMakeWeapons(u)
         __fxWeaponSet(id, 'Tolerance', wbp.FiringTolerance or 0.01)
         __fxWeaponSet(id, 'Shots', wbp.MuzzleVelocity or 0, wbp.MuzzleVelocityReduceDistance or 0,
                       physics ~= nil and physics.UseGravity ~= false, physics ~= nil and physics.TrackTarget == true,
-                      wbp.BallisticArc == 'RULEUBA_HighArc')
+                      wbp.BallisticArc == 'RULEUBA_HighArc', wbp.YawOnlyOnTarget == true)
         table.insert(list, w)
         table.insert(__fxWeaponsList, w)
         local ok, why = pcall(w.OnCreate, w)
@@ -415,7 +427,16 @@ local function ShootsAt(bp, unitLayer, targetLayer)
   local c = caps[unitLayer or 'Land']
   return type(c) == 'string' and string.find(c, targetLayer, 1, true) ~= nil
 end
-function __fxOrder(id, x, y, z, labels, manual, stop)
+-- (an upgrade's weapon its script has switched off, switched on with its turret as the upgrade does)
+local function SwitchOn(u, w)
+  local f = F(w)
+  local upgrade = f.bp.EnabledByEnhancement
+  if upgrade then SimUnitEnhancements[u.EntityId] = {upgrade} end
+  if f.bp.ManualFire then return end  -- (its order does)
+  f.enabled = true
+  if type(w.AimManipulatorSetEnabled) == 'function' then w:AimManipulatorSetEnabled(true) end
+end
+function __fxOrder(id, x, y, z, labels, manual, stop, targetUnit)
   local u = __fxObjects[id]
   if type(u) ~= 'table' then return 'no unit' end
   local named, namedCount = Names(labels)
@@ -436,6 +457,7 @@ function __fxOrder(id, x, y, z, labels, manual, stop)
       f.wanted = nil
       __fxSetTarget(w, nil)
     elseif manualNamed[key] then
+      SwitchOn(u, w)
       __fxOrderFire(w, t)
       line = 'fired by an order'
     elseif bp.ManualFire then
@@ -449,7 +471,8 @@ function __fxOrder(id, x, y, z, labels, manual, stop)
     elseif namedCount == 0 and bp.CannotAttackGround then
       line = 'cannot fire at the ground (name it to make it)'
     else
-      if named['+' .. key] then f.enabled = true end  -- (the map tool's: one its script has switched off - an upgrade's, one that fires only from rest - fires all the same)
+      if bp.MuzzleSpecial then f.grabs = __fxObjects[targetUnit] end  -- ([grab])
+      if named['+' .. key] then SwitchOn(u, w) end  -- (the map tool's: one its script has switched off - an upgrade's, one that fires only from rest - fires all the same)
       f.wanted = Vector(t[1], t[2], t[3])
       __fxSetTarget(w, t)
       line = 'has the point as its target'

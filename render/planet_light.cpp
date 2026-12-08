@@ -2,6 +2,7 @@
 #include "planet_light.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace render {
@@ -12,13 +13,13 @@ struct Colour {
   const char* name;
   float (PlanetLight::*value)[3];
 };
-const Colour kColours[] = {{"sun", &PlanetLight::sun}, {"sky", &PlanetLight::sky}, {"night", &PlanetLight::night}, {"clouds", &PlanetLight::clouds}, {"water", &PlanetLight::water}};
+const Colour kColours[] = {{"sun", &PlanetLight::sun}, {"dusk", &PlanetLight::dusk}, {"sky", &PlanetLight::sky}, {"night", &PlanetLight::night}, {"clouds", &PlanetLight::clouds}, {"water", &PlanetLight::water}};
 struct Field {
   const char* name;
   float PlanetLight::*value;
   float low, high;
 };
-const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"cloudy_brightness", &PlanetLight::cloudyBrightness, 0.25f, 4}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"opens", &PlanetLight::opens, 0, 24},
+const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"cloudy_brightness", &PlanetLight::cloudyBrightness, 0.25f, 4}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"glare", &PlanetLight::glare, 0, 4}, {"opens", &PlanetLight::opens, 0, 24},
                          {"ash", &PlanetLight::ash, 0, 1}, {"crystal_dust", &PlanetLight::crystalDust, 0, 1}, {"aurora", &PlanetLight::aurora, 0, 1},
                          {"mist", &PlanetLight::mist, 0, 1}, {"steam", &PlanetLight::steam, 0, 1}, {"dry_lightning", &PlanetLight::dryLightning, 0, 1}, {"smoke", &PlanetLight::smoke, 0, 1}};
 
@@ -37,7 +38,18 @@ SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables, bool weath
   auto tint = [](Vec3* v, Vec3 by) { *v = {v->x * by.x, v->y * by.y, v->z * by.z}; };
   // (the day's and the night's go over into each other as the stars come out)
   const Vec3 day = colour(sky, brightness), dark = colour(night, nightBrightness), air = day * (1 - s.night) + dark * s.night;
-  const Vec3 sunlight = colour(sun, brightness), own = colour(clouds, 1);
+  Vec3 sunlight = colour(sun, brightness);
+  const Vec3 own = colour(clouds, 1);
+  {  // (the dusk's: all of it with the sun some 10 degrees up and lower, none from 25)
+    const float t = std::clamp((0.42f - s.body.y) / 0.25f, 0.0f, 1.0f), low = t * t * (3 - 2 * t);
+    const Vec3 by{1 + (dusk[0] - 1) * low, 1 + (dusk[1] - 1) * low, 1 + (dusk[2] - 1) * low};
+    tint(&sunlight, by);
+    if (!s.moon) {
+      tint(&s.glow, by);
+      tint(&s.horizon, {std::sqrt(by.x), std::sqrt(by.y), std::sqrt(by.z)});
+    }
+    tint(&s.sunDisc, by);
+  }
   for (Vec3* v : {&s.zenith, &s.horizon, &s.glow}) tint(v, air);
   tint(&s.color, s.moon ? dark : sunlight);
   tint(&s.cloudLight, s.moon ? dark : sunlight);
