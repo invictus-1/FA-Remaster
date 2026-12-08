@@ -1116,11 +1116,49 @@ void Sim::AfterLoad(Vfs* vfs) {
     if (was[i]) caches[detail::SlotOfSite(cacheSites[i])] = std::move(was[i]);
 }
 
+// What a loaded game's interface needs beside the scripts' OnPostLoad. Both run in a copy of the game that is thrown away.
+namespace {
+// What the scripts wait for the interface to finish: a portrait's video (ScenarioFramework.lua, waitForDialogue) and a
+// camera's move (SimCamera.lua). The interface that loads runs neither, and a mission would stand still for good. Before
+// OnPostLoad, which calls every video finished.
+constexpr char kLoadedWaits[] = R"(
+  local movies, cameras = {}, {}
+  for name, finished in ScenarioInfo.DialogueFinished or {} do
+    if not finished then table.insert(movies, name) end
+  end
+  for name, camera in (__modules['/lua/simcamera.lua'] or {}).Cameras or {} do
+    if camera._EventFun and not camera._EventSet then table.insert(cameras, name) end
+  end
+  Sync.RemasterLoaded = {movies = movies, cameras = cameras}
+)";
+// What OnPostLoad leaves to threads (the ping markers, the missions' ping groups), and the units' data, which it loses: FAF
+// imports simsync.lua a second time there, and that copy has a Sync of its own.
+constexpr char kLoadedRest[] = R"(
+  local focus = GetFocusArmy()
+  for id, unit in UnitData do
+    if unit and (unit.OwnerArmy == focus or focus == -1) then Sync.UnitData[id] = unit.Data end
+  end
+  if focus ~= -1 then import('/lua/simping.lua').RenewAllPingsTo(focus) end
+  local thread = import('/lua/simpinggroup.lua').OnPostLoadThread
+  for i = 1, 9 do
+    local name, groups = debug.getupvalue(thread, i)
+    if name == 'PingGroups' then
+      Sync.AddPingGroups = {}
+      for _, g in groups do
+        table.insert(Sync.AddPingGroups, {ID = g._id, Name = g.Name, BlueprintID = g.BlueprintID, description = g.Description, Type = g.Type})
+      end
+    end
+  end
+)";
+}  // namespace
+
 std::vector<std::string> Sim::PostLoadSync() {
   const simheap::InGame inGame(this);
   SimFpScope fp;
   pendingSync_.clear();
+  RunString(kLoadedWaits, "=loaded game, waits");
   CallGlobal("OnPostLoad", 0);
+  RunString(kLoadedRest, "=loaded game, the rest");
   SyncStep(true);
   return simheap::Outside([&] { return std::vector<std::string>(pendingSync_); });
 }

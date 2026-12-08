@@ -24,6 +24,11 @@ The calls for a host are in src/sim/saved_game.h (2026-12-07), with a key per in
 In the three 4v4 runs (the check is younger than the run of replay 42), a host that takes only the loaded game's first lists comes to know what one that took every list since the start
 knows (app/host_model.h): effects and decals, running sounds, props gone, made and changed, wreck poses, seen sets.
 
+The campaign (2026-12-07): each of the six missions, recorded while it was walked to its end in the interface's program, saved
+at tick 150, halfway and 200 ticks before the end, loaded in the same and in a new process: 36 runs, identical on every tick.
+In the interface's program itself (quick save, the program closed, loaded from the menu, played to the victory): identical,
+except after a save during a portrait's video, which then plays again from its start (Sim::PostLoadSync, kLoadedWaits).
+
 The builds fix the program's base (tools/fixed_base.py, 2026-12-07). Not done for Linux and macOS.
 
 Still to do: the interface's side, a loaded game's own replay, the
