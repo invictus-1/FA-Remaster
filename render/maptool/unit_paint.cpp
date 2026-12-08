@@ -669,19 +669,36 @@ namespace {
 const char kLay[] = R"hlsl(
 cbuffer LayConstants : register(b1) {
   float4 lay;  // x: 0 the colour, 1 the relief, 2 the material; y: 1 the remaster's textures, z: the army's colour is in the colour's alpha; w: 1 = the second level
+  float4 game;  // x: 1 Aeon, 2 Cybran: the game's own textures, whose colours the models' shader lifts (the Seraphim's alloy shows through any paint); y: 1 = material is there
 };
 Texture2D own : register(t6);
 Texture2D ink : register(t7);
 Texture2D material : register(t8);
+Texture2D gloss : register(t9);
 RWTexture2D<float4> worn : register(u0);
 float Army(float was, float ink) {
   float v = (ink * 255 - 128) / 127;
   return abs(v) < 0.005 ? was : lerp(was, v > 0 ? 1 : 0, saturate(abs(v)));
 }
+// What to put in the game's own texture for a colour to come out as it was picked (mesh_renderer.cpp, whose look it is: "faction").
+float3 Unlifted(float3 color, int2 at) {
+  if (game.x < 0.5) return color;
+  int2 own2, gloss2;
+  own.GetDimensions(own2.x, own2.y);
+  gloss.GetDimensions(gloss2.x, gloss2.y);
+  float4 g = gloss.Load(int3(at * gloss2 / own2, 0));
+  if (game.y > 0.5) {
+    float4 m = material.Load(int3(at, 0));
+    g.rg = lerp(g.rg, float2(m.g * 0.6, (1 - m.r) * 0.6), m.a);
+    g.a = Army(g.a, m.b);
+  }
+  if (game.x < 1.5) return color / (0.85 + 0.6 * saturate(g.r * 2));
+  return color / (2.2 + 0.9 * saturate(g.r + max(g.g - 0.1, 0) * 0.9 - g.a * 2));
+}
 float4 Laid(int2 at) {
   float4 b = own.Load(int3(at, 0)), i = ink.Load(int3(at, 0));
   if (lay.x < 0.5) {
-    b.rgb = lerp(b.rgb, i.rgb, i.a);
+    b.rgb = lerp(b.rgb, i.a > 0 ? Unlifted(i.rgb, at) : 0, i.a);
     if (lay.z > 0.5) b.a = Army(b.a, material.Load(int3(at, 0)).b);
     return b;
   }
@@ -820,12 +837,15 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
     };
     const bool inColor = lod.faction == 3 && !lod.labPbr && at_[PaintSheet::Material] == at_[PaintSheet::Color];
     for (int level = 0; level < std::min(td.mips, 2); ++level) {
-      const float c[4] = {static_cast<float>(k), lod.labPbr ? 1.0f : 0.0f, inColor ? 1.0f : 0.0f, static_cast<float>(level)};
+      const bool beside = at_[PaintSheet::Material] == at_[PaintSheet::Color];
+      const bool lifted = !lod.labPbr && k == PaintSheet::Color && at_[PaintSheet::Material] >= 0;
+      const float c[8] = {static_cast<float>(k), lod.labPbr ? 1.0f : 0.0f, inColor ? 1.0f : 0.0f, static_cast<float>(level), lifted && lod.faction < 3 ? static_cast<float>(lod.faction) : 0.0f, beside ? 1.0f : 0.0f, 0, 0};
       device.SetPipeline(lay_);
       device.SetConstants(1, c, sizeof c);
       device.SetTexture(6, own_[k]);
       device.SetTexture(7, ink_[k]);
-      device.SetTexture(8, inColor ? ink_[PaintSheet::Material] : ink_[k]);
+      device.SetTexture(8, inColor || (lifted && beside) ? ink_[PaintSheet::Material] : ink_[k]);
+      device.SetTexture(9, lifted ? own_[PaintSheet::Material] : ink_[k]);
       run(worn_[k], level, level);
     }
     device.SetPipeline(smaller_);
@@ -838,7 +858,7 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
       device.SetTexture(6, above_[k]);
       run(worn_[k], level + 1, level + 1);
     }
-    for (int t = 6; t < 9; ++t) device.SetTexture(t, {});
+    for (int t = 6; t < 10; ++t) device.SetTexture(t, {});
   }
   models.SetSkin(unit_, own_, worn_);
 }

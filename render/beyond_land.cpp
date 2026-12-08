@@ -96,7 +96,8 @@ float3 LandFar(float3 d) {
   if (skyZenith.w > 0.5) {
     sky = HorizonHaze(d) * pow(max(skyGlow.w, 0.006), 0.43);
   } else {
-    float3 picture = environmentSky.SampleLevel(samplerLinear, d, 0).rgb;
+    float4 from = FarPicture(d);  // [farsky]
+    float3 picture = environmentSky.SampleLevel(samplerLinear, from.xyz, from.w).rgb;
     sky = look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture;
   }
   [branch] if (air.x > 0.5) {

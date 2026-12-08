@@ -23,7 +23,7 @@ LIBS = ["-ld3d12", "-ldxgi", "-ld3dcompiler_47", "-luser32", "-lgdi32", "-lshell
 # The profiler build's settings (--tracy): tools/build_zig.py's TRACY_DEFINES, for every file (docs/profiling.md 1)
 TRACY_DEFINES = ["-DTRACY_ENABLE", "-DTRACY_ON_DEMAND", "-DTRACY_ONLY_LOCALHOST", "-DTRACY_NO_CRASH_HANDLER"]
 # The map tool's own: its command channel (sockets) and its pictures (Windows' JPEG encoder), its panels (ImGui's Windows part)
-MAP_TOOL_LIBS = ["-lws2_32", "-lole32", "-loleaut32", "-lwindowscodecs", "-ldwmapi", "-limm32", "-Wl,--subsystem,windows"]
+MAP_TOOL_LIBS = ["-lws2_32", "-lole32", "-loleaut32", "-lwindowscodecs", "-ldwmapi", "-limm32", "-lwinmm", "-Wl,--subsystem,windows"]
 TRACY_LIBS = ["-ldbghelp", "-ladvapi32", "-lsecur32", "-lws2_32"]
 
 
@@ -123,6 +123,12 @@ def main():
         # (the colours of a BC7 texture for the tool, by the interface's decoder: that one file)
         map_tool.append(os.path.join(ROOT, "ui", "draw"))
         add(os.path.join(map_tool[-1], "bc7.cpp"), ["-std=c++20", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "ui"), *includes], True)
+        # (the Sound page's: the interface's reader of the game's sound files, its mixer and its sound device)
+        takumi_sound = os.path.join(ROOT, "ui", "sound")
+        map_tool.append(takumi_sound)
+        for n in ("device_silent", "device_win", "mapped_file", "mixer", "remaster", "xact"):
+            if os.path.exists(os.path.join(takumi_sound, n + ".cpp")):
+                add(os.path.join(takumi_sound, n + ".cpp"), ["-std=c++20", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "ui"), *includes], True)
     if a.tracy:  # Tracy's client, unchanged (third_party/tracy), once
         add(os.path.join(ROOT, "third_party", "tracy", "TracyClient.cpp"), ["-std=c++20", "-w"], True)
 

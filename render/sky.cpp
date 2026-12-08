@@ -218,8 +218,18 @@ float4 PS(VOut i) : SV_Target {
   [branch] if (skyZenith.w < 0.5) {
     // the map's own light: the map's sky picture stands behind everything (in the modern look as
     // bright as the map's full light makes a white thing)
-    float3 picture = mapSky.SampleLevel(samplerLinear, d, 0).rgb;
-    return float4(look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture, 1);
+    float4 far = FarPicture(d);  // [farsky]
+    float3 picture = mapSky.SampleLevel(samplerLinear, far.xyz, far.w).rgb;
+    float3 own = look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture;
+    [branch] if (far.w > 0) {  // (the far distance, as lighting.h's BeyondBack has it)
+      float3 back = BeyondGrey(own) * FarTone(d);
+      [branch] if (air.x > 0.5) {
+        float4 a = AirAt(cameraPosition + d * (air.y * exp(air.z) * 0.999));
+        back = back * a.a + a.rgb;
+      }
+      own = lerp(own, back, far.w / 8);
+    }
+    return float4(own, 1);
   }
   float3 sun = skyBody.xyz, moon = moonPlace.xyz;
   // the air's light: the sun's until it is well below the horizon, the moon's while it is up

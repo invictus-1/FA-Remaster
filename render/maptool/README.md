@@ -59,7 +59,8 @@ only what is green changes, unless `part` is all. `also` and `also_share`: some 
 
 A map of your own: `map_new` makes one (256 to 2048 cells, six kinds of ground, water or none, 1 to 16 players) and opens it. On it all ground may be shaped, and sculpted land is real: the game walks on it.
 `point_add`, `point_set`, `point_remove` and `point_link` are for start places, mass, hydrocarbon and the AI's markers with their paths; `stand_add`, `stand_set`, `stand_remove` and `stand_at` for units and
-buildings of any faction, civilian ones too, whole or as wrecks, of a player, neutral or hostile. `mirror` sets the twins for the other players. `point_fill` puts more mass on the map by itself, alike for all players, or the AI markers with their paths; `map_set` changes the water's height. `map_check` looks it over as the game sees it, and `view_shot`
+buildings of any faction, civilian ones too, whole or as wrecks, of a player, neutral or hostile. `mirror` sets the twins for the other players. `point_fill` puts more mass on the map by itself, alike for all players, or the AI markers with their paths; `map_set` changes the water's height. `area_set` and `spot_set` make named
+areas and spots for a mission's script (`area_list`, `area_remove`, `spot_remove`). `map_check` looks it over as the game sees it, and `view_shot`
 with `points` draws the points and paths. `overlay_save` writes it to `<work>/maps/<name>` as a map the game plays; the game's own props placed on it really stand there. Other maps' points can be looked at, not changed.
 
 A planet's own weather, each from 0 to 1 and free to mix: `planet_set` with `ash`, `crystal_dust`, `aurora`, `mist`, `steam`, `dry_lightning`, `smoke`.

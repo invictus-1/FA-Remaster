@@ -1421,7 +1421,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     glintSlope -= glintBack;
     glintSpread = ocean.spread / (glintTilt * glintTilt) + glintWide;
   }
-  color += sunLight * (OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y * shadow * (1 - foam));
+  float glint = OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y;
+  [flatten] if (planetWater.w > 0) glint *= planetWater.w / (planetWater.w + glint);  // [planet] (PlanetLight::glare)
+  color += sunLight * (glint * shadow * (1 - foam));
 #else
   [branch] if (shore.x > 0.5 && grain > kGlintFrom) {  // (closer in exactly as before)
     // (the swell's long trains, which a pixel far off still shows, counted among the slopes it takes in there: their even

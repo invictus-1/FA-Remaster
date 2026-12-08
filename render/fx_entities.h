@@ -108,7 +108,7 @@ class FxEntities {
   // `stop`: the weapons lose their targets (OnLostTarget), the manual-fire ones too (as when the unit is given
   // another order: one that unpacked to fire packs up again then). Returns what it did, for the log.
   std::string Order(uint32_t unit, Vec3 target, const std::vector<std::string>& labels, const std::vector<std::string>& manual,
-                    bool stop = false);
+                    bool stop = false, uint32_t targetUnit = 0);  // (targetUnit: what a tractor arm takes)
   // A unit's blueprint file: the game's own in /units, a mod's in its folder under /mods ("": none).
   static std::string UnitBlueprintFile(const moho::Vfs* vfs, const std::string& id);
   // A unit of that blueprint id ("uel0201") made at `at` as the game makes one (its script's class:

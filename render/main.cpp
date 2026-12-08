@@ -909,6 +909,7 @@
 //           for example /meshes/game/map-border_squ_uef_mesh
 // --focus <army>  with --sim or --session: the picture is for that army (from 1): other armies' units show
 //           only as it knows them (seen, a blip on radar, or not at all)
+// --closed-soft band[,keeps]  [closedsoft] what lies outside --playable dims over that many world units to `keeps` of its light (0.72), no line (0: as before)
 // --playable x0,z0,x1,z1  only that part of the map can be played (World::playable, the campaign's
 //           SetPlayableArea): outside it black (the original's), or dimmed in the modern look with the world
 //           beyond the map's edge; nothing of the game shown there
@@ -1436,6 +1437,7 @@ struct Options {
   float fogClear = -1;                  // [mistpatch] --fog-clear
   int focus = 0;                        // --focus
   float playable[4] = {0, 0, 0, 0};     // --playable
+  float closedSoft[2] = {-1, 0.72f};    // [closedsoft] --closed-soft
   bool unexplored = false;              // --unexplored
   bool ranges = false;                  // --ranges
   bool shielded = false;                // --shielded
@@ -2307,6 +2309,9 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--reflection") o->reflection = static_cast<float>(atof(v));
     else if (a == "--heading") o->heading = static_cast<float>(atof(v));
     else if (a == "--pitch") o->pitch = static_cast<float>(atof(v));
+    else if (a == "--closed-soft") {  // [closedsoft]
+      if (sscanf(v, "%f,%f", &o->closedSoft[0], &o->closedSoft[1]) < 1) return false;
+    }
     else if (a == "--playable") {
       if (sscanf(v, "%f,%f,%f,%f", &o->playable[0], &o->playable[1], &o->playable[2], &o->playable[3]) != 4) return false;
     } else if (a == "--at") {
@@ -3315,6 +3320,10 @@ int main(int argc, char** argv) {
   if (!opt.inspect.empty() && !world.inspect) fprintf(stderr, "render: --inspect %s: expected albedo, normals, roughness, metal, occlusion, shadow or lights\n", opt.inspect.c_str());
   world.iconsOn = opt.icons;
   std::copy(opt.playable, opt.playable + 4, world.playable);
+  if (opt.closedSoft[0] >= 0) {  // [closedsoft]
+    world.sight.closedSoft = opt.closedSoft[0];
+    world.sight.closedKeeps = opt.closedSoft[1];
+  }
   world.sun = opt.sun;
   world.sky = opt.sky;
   world.exposure = opt.exposure;
