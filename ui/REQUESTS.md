@@ -3219,6 +3219,18 @@ F. C++ for the window: what is under the mouse (texture place, the ground of a s
    files of the work folder. The first unit: the Cybran T3 battleship URS0302, after its new bake (visuals says when).
 G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, markings, wear, lights, sharpening the old paint.
 
+### 74. Takumi: the Rocks page, first step: a rock made from a few values (2026-12-07)
+
+**OPEN**, row B1 of Takumi's list (visuals/MAP_TOOLS_SPEC.md: "choose a kind, size, roughness, seed; one rock out with its levels"). Not blocking; after your own running work. Names and shapes are yours to change. Please say your hours.
+
+A. `rock_open {}` / `rock_set {kind, seed, width, height, roughness, cracks, flat, material, moss}`: one rock on the ground where the view is, made again live while a slider moves. Kinds: boulder, slab, spire, cliff piece, pebbles (a group).
+B. Its surface: a ground material of the map or the library (the same list as in Materials), moss or snow on what faces up.
+C. `rock_save {name}`: the model with its levels and textures as a prop of our own in `<work>/props/<name>/`, then in Place's list under "Yours", for our own maps and for the campaign maps' outside land.
+   A map that uses one needs its files beside it (Try and the game): say how you want them found.
+D. `rock_more {count}`: several of the same kind with other seeds, saved as one set, so that a slope is not the same stone ten times.
+E. Cost: the triangles of each level as a number for the window. Undo as everywhere.
+F. Not in this one: sculpting a rock by hand, foliage (row B3).
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
