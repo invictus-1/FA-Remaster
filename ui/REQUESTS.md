@@ -3221,7 +3221,7 @@ G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, m
 
 ### 78. Takumi: filled shapes, and rows of vents and bolts by count, on the Textures page (2026-12-08)
 
-To the renderer. **OPEN**, not blocking. From visuals' first real trial (visuals/renderer_reply_lod.md section 181, points 2 and 5). Names and forms are yours to change.
+To the renderer. **DONE** (2026-12-08: his 125095a6 and 74de01d9, on main; the window: Textures, Colour or Finish > Field, Vent and Bolts > How many). From visuals' first real trial (visuals/renderer_reply_lod.md section 181, points 2 and 5). Names and forms are yours to change.
 A. `paint_add` kind `fill`: a flat field with sharp corners in a colour, the army's colour, roughness or metal (a brush's values; `softness` 0 by default), and `depth` (0 by default; above 0 the field lies
    deeper, below 0 it stands out, with `edge` as a line's). One place: a rectangle of `size` by `height`, turned by `turn`, laid as a vent is. Three places or more: the polygon between those corners, its
    sides straight on the surface. `paint_set`, the outline, the preview, `mirror` and the saved list as for the others.
