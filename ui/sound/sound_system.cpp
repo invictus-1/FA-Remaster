@@ -263,7 +263,8 @@ void SoundSystem::BringIn(const std::shared_ptr<MappedWave>& wave) {
 void SoundSystem::StartRemastered() {
   std::map<std::string, RemasteredSounds::Bank> banks;
   for (const auto& [name, b] : waveBanks_)
-    if (b->ok && !b->voice && b->file) banks[name] = {b->file, b->info};
+    if (b->ok && !b->voice)  // (one that streams is mapped for this thread alone)
+      if (auto file = b->file ? b->file : MappedFile::Open(b->hostPath)) banks[name] = {std::move(file), b->info};
   std::map<std::string, bool> loops;
   for (const auto& [name, b] : banks_)
     for (const SoundDef& s : b->info.sounds)
