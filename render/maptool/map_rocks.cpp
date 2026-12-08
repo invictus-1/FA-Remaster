@@ -35,15 +35,15 @@ std::string Number(double v) {
 std::string ValuesJson(const RockValues& v) {
   auto two = [](float f) { return Number(std::round(static_cast<double>(f) * 1000) / 1000); };
   return "{\"kind\":" + Quoted(v.kind) + ",\"seed\":" + Number(v.seed) + ",\"width\":" + two(v.width) + ",\"height\":" + two(v.height) + ",\"roughness\":" + two(v.roughness) + ",\"cracks\":" + two(v.cracks) +
-         ",\"flat\":" + two(v.flat) + ",\"moss\":" + two(v.moss) + ",\"snow\":" + two(v.snow) + ",\"material\":" + Quoted(v.material) + "}";
+         ",\"flat\":" + two(v.flat) + ",\"moss\":" + two(v.moss) + ",\"snow\":" + two(v.snow) + ",\"soil\":" + two(v.soil) + ",\"glow\":" + two(v.glow) + ",\"material\":" + Quoted(v.material) + ",\"ground\":" + Quoted(v.ground) + "}";
 }
 
 // What is given of them; the rest as it is.
 void Take(const JsonValue& v, RockValues* r) {
   auto take = [&v](const char* what, float* to) { *to = static_cast<float>(v[what].NumberOr(static_cast<double>(*to))); };
   r->seed = static_cast<int>(v["seed"].NumberOr(r->seed));
-  take("width", &r->width), take("height", &r->height), take("roughness", &r->roughness), take("cracks", &r->cracks), take("flat", &r->flat), take("moss", &r->moss), take("snow", &r->snow);
-  r->material = v["material"].StringOr(r->material);
+  take("width", &r->width), take("height", &r->height), take("roughness", &r->roughness), take("cracks", &r->cracks), take("flat", &r->flat), take("moss", &r->moss), take("snow", &r->snow), take("soil", &r->soil), take("glow", &r->glow);
+  r->material = v["material"].StringOr(r->material), r->ground = v["ground"].StringOr(r->ground);
 }
 
 std::string ReadHost(const std::string& path) {
@@ -107,15 +107,15 @@ struct MapCommands::RockTry {
 
 std::string MapCommands::OwnPropPath(const std::string& name) { return std::string(render::kOwnProps) + name + "/" + name + "_prop.bp"; }
 
-bool MapCommands::RockSurfaceOf(const std::string& material, std::string* why) {
-  if (rockSurface_ && rockSurface_->name == material) return true;
+bool MapCommands::RockSurfaceOf(const std::string& material, std::shared_ptr<const RockSurface>* kept, std::string* why) {
+  if (*kept && (*kept)->name == material) return true;
   if (!IsRockMaterial(material)) return *why = "there is no material \"" + material + "\" for a rock; material_list with for rock gives the names", false;
   JsonValue listed;
   render::ReadJson(vfs_->ReadFile(std::string(render::kRemasteredTerrain) + "/remap.json").value_or("{}"), &listed, why);
   const std::string files = render::kRemasteredTerrain + listed["materials"][material]["dir"].StringOr("") + "/" + material;
   auto surface = std::make_shared<RockSurface>();
   if (!ReadRockSurface(material, vfs_->ReadFile(files + "_albedo_4k.dds").value_or(""), vfs_->ReadFile(files + "_arh_4k.dds").value_or(""), surface.get())) return *why = "the material " + material + " cannot be read", false;
-  rockSurface_ = surface;
+  *kept = surface;
   return true;
 }
 
@@ -123,9 +123,9 @@ bool MapCommands::RockSurfaceOf(const std::string& material, std::string* why) {
 bool MapCommands::IsRockMaterial(const std::string& name) { return IsMaterial(name) && name.find("_fab_") == std::string::npos; }
 
 bool MapCommands::MakeTried(const RockValues& values, bool draft, std::string* why) {
-  if (!RockSurfaceOf(values.material, why)) return false;
+  if (!RockSurfaceOf(values.material, &rockSurface_, why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, why))) return false;
   rock_->values = values;
-  rock_->made = MakeRock(values, *rockSurface_, kTried, draft);
+  rock_->made = MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, kTried, draft);
   const std::string folder = std::string(render::kOwnProps) + kTried + "/";
   for (const auto& [name, bytes] : rock_->made.files)
     if (!vfs_->SetMemoryFile(folder + name, bytes)) vfs_->MountMemoryFile(folder + name, bytes);
@@ -178,8 +178,8 @@ void MapCommands::ServeProp(const std::string& name) {
 }
 
 bool MapCommands::SaveRock(const std::string& name, const RockValues& values, std::string* why) {
-  if (!RockSurfaceOf(values.material, why)) return false;
-  RockFiles made = MakeRock(values, *rockSurface_, name, false);
+  if (!RockSurfaceOf(values.material, &rockSurface_, why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, why))) return false;
+  RockFiles made = MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, name, false);
   made.files.emplace_back("rock.json", ValuesJson(values) + "\n");
   return WriteFiles(PropFolder() + "/" + name, made.files, why);
 }
@@ -233,6 +233,11 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     return s;
   };
   auto good = [](const std::string& n) { return !n.empty() && n.size() <= 40 && n[0] >= 'a' && n[0] <= 'z' && n.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos; };
+  auto kinds = [] {
+    std::string list;
+    for (const RockKind& k : RockKinds()) list += (list.empty() ? "kind is one of " : ", ") + std::string(k.name);
+    return list;
+  };
   const std::string called = v["name"].StringOr("");
   if (name == "rock_remove") {  // (put aside, not deleted)
     const std::vector<std::string> own = OwnProps();
@@ -268,7 +273,7 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     } else if (const RockKind* k = FindRockKind(kind)) {
       values = k->start;
     } else {
-      return failed("kind is boulder, slab, spire, cliff or pebbles");
+      return failed(kinds());
     }
     if (!IsRockMaterial(values.material)) {  // (a set without it: the first rock there is)
       IsMaterial("");
@@ -298,10 +303,10 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     RockValues values = rock_->values;
     if (v["kind"].kind == JsonValue::String) {
       const RockKind* k = FindRockKind(lower(v["kind"].text));
-      if (!k) return failed("kind is boulder, slab, spire, cliff or pebbles");
+      if (!k) return failed(kinds());
       if (values.kind != k->name) {  // (its own sizes; the surface and the seed stay)
         const RockValues was = std::exchange(values, k->start);
-        values.seed = was.seed, values.material = was.material, values.moss = was.moss, values.snow = was.snow;
+        values.seed = was.seed, values.material = was.material, values.moss = was.moss, values.snow = was.snow, values.soil = was.soil, values.glow = was.glow, values.ground = was.ground;
       }
     }
     Take(v, &values);
