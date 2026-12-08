@@ -40,13 +40,13 @@ std::vector<std::vector<PaintPoint>> Runs(const std::vector<PaintPoint>& points)
   return out;
 }
 
-// Where a path's bolts sit.
-std::vector<PaintPoint> Bolts(const std::vector<PaintPoint>& points, float spacing) {
+// Where a path's bolts, or its vents, sit.
+std::vector<PaintPoint> Bolts(const std::vector<PaintPoint>& points, float spacing, int count) {
   std::vector<PaintPoint> out;
   for (const std::vector<PaintPoint>& run : Runs(points)) {
     float length = 0;
     for (size_t i = 1; i < run.size(); ++i) length += Length(run[i].at - run[i - 1].at);
-    const int gaps = static_cast<int>(std::clamp(std::round(length / std::max(spacing, 1e-6f)), run.size() > 1 ? 1.0f : 0.0f, 2000.0f));
+    const int gaps = count > 0 ? (run.size() > 1 ? count - 1 : 0) : static_cast<int>(std::clamp(std::round(length / std::max(spacing, 1e-6f)), run.size() > 1 ? 1.0f : 0.0f, 2000.0f));
     size_t piece = 1;
     float before = 0;
     for (int k = 0; k <= gaps; ++k) {
@@ -74,7 +74,57 @@ void VentAxes(const PaintPoint& p, float turn, Vec3* across, Vec3* up) {
   *up = u * c + a * s, *across = a * c - u * s;
 }
 
-float SpacingOf(const UnitStroke& s) { return s.spacing > 0 ? s.spacing : s.size * 3; }
+// A fill laid flat: its corners along two directions from its middle.
+struct Flat {
+  Vec3 middle, normal, across, up;
+  std::vector<std::array<float, 2>> corners;
+  float round = 0, off = 0, narrow = 0;  // its radius; how far off its plane its points lie; its smaller side
+};
+Flat FlatOf(const UnitStroke& s, float scale) {
+  Flat f;
+  const std::vector<PaintPoint>& p = s.points;
+  if (p.empty()) return f;
+  Vec3 out, area;
+  for (size_t i = 0; i < p.size(); ++i) f.middle = f.middle + p[i].at * (1 / static_cast<float>(p.size())), out = out + p[i].normal;
+  for (size_t i = 0; i < p.size(); ++i) area = area + Cross(p[i].at - f.middle, p[(i + 1) % p.size()].at - f.middle);
+  f.normal = Length(area) > 1e-12f ? Normalize(area) : Normalize(out);
+  if (Dot(f.normal, out) < 0) f.normal = f.normal * -1.0f;
+  PaintPoint at;
+  at.normal = f.normal;
+  VentAxes(at, p.size() < 3 ? s.turn : 0, &f.across, &f.up);
+  auto add = [&](float x, float y) { f.corners.push_back({x, y}), f.round = std::max(f.round, std::hypot(x, y)); };
+  for (const PaintPoint& k : p) {
+    const Vec3 v = k.at - f.middle;
+    f.off = std::max(f.off, std::fabs(Dot(v, f.normal)));
+    if (p.size() > 2) add(Dot(v, f.across), Dot(v, f.up));
+  }
+  if (p.size() < 3) {
+    const Vec3 v = p.back().at - f.middle;
+    const float x = p.size() == 2 ? Dot(v, f.across) : s.size * scale * 0.5f, y = p.size() == 2 ? Dot(v, f.up) : s.height * scale * 0.5f;
+    add(-x, -y), add(x, -y), add(x, y), add(-x, y);
+  }
+  float low[2] = {1e30f, 1e30f}, high[2] = {-1e30f, -1e30f};
+  for (const auto& c : f.corners)
+    for (size_t k = 0; k < 2; ++k) low[k] = std::min(low[k], c[k]), high[k] = std::max(high[k], c[k]);
+  f.narrow = std::min(high[0] - low[0], high[1] - low[1]);
+  return f;
+}
+// How far a place is from a fill's edge (below 0: inside it), and which way is out.
+float ShapeEdge(const std::vector<std::array<float, 2>>& c, float x, float y, float out[2]) {
+  float best = 1e30f, bx = 0, by = 0;
+  bool inside = false;
+  for (size_t i = 0, j = c.size() - 1; i < c.size(); j = i++) {
+    const float ex = c[j][0] - c[i][0], ey = c[j][1] - c[i][1], wx = x - c[i][0], wy = y - c[i][1];
+    const float t = std::clamp((wx * ex + wy * ey) / std::max(ex * ex + ey * ey, 1e-20f), 0.0f, 1.0f), dx = wx - ex * t, dy = wy - ey * t;
+    if (const float d = std::hypot(dx, dy); d < best) best = d, bx = dx, by = dy;
+    if ((c[i][1] > y) != (c[j][1] > y) && x < ex * (y - c[i][1]) / ey + c[i][0]) inside = !inside;
+  }
+  const float one = (inside ? -1.0f : 1.0f) / std::max(best, 1e-12f);
+  out[0] = bx * one, out[1] = by * one;
+  return inside ? -best : best;
+}
+
+float SpacingOf(const UnitStroke& s) { return s.spacing > 0 ? s.spacing : s.size * (s.kind == "vent" ? 1.5f : 3.0f); }
 
 }  // namespace
 
@@ -119,33 +169,110 @@ std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const 
   return out;
 }
 
+// The nearest point of a triangle (its first corner's place in UnitSurface::corners): inside it, or on one of its edges. False: no area.
+static bool OnTriangle(const render::UnitSurface& s, size_t i, Vec3 place, float* u, float* v, Vec3* at) {
+  const Vec3 a = s.points[s.corners[i]], ab = s.points[s.corners[i + 1]] - a, ac = s.points[s.corners[i + 2]] - a, n = Cross(ab, ac);
+  const float nn = Dot(n, n);
+  if (nn <= 0) return false;
+  const Vec3 ap = place - a;
+  *u = Dot(Cross(ap, ac), n) / nn, *v = Dot(Cross(ab, ap), n) / nn;
+  if (*u < 0 || *v < 0 || *u + *v > 1) {
+    float edge = 1e30f, bu = 0, bv = 0;
+    const float ends[3][4] = {{0, 0, 1, 0}, {1, 0, 0, 1}, {0, 1, 0, 0}};
+    for (const auto& e : ends) {
+      const Vec3 from = a + ab * e[0] + ac * e[1], along = a + ab * e[2] + ac * e[3] - from;
+      const float t = std::clamp(Dot(place - from, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f);
+      if (const float d = Length(from + along * t - place); d < edge) edge = d, bu = e[0] + (e[2] - e[0]) * t, bv = e[1] + (e[3] - e[1]) * t;
+    }
+    *u = bu, *v = bv;
+  }
+  *at = a + ab * *u + ac * *v;
+  return true;
+}
+
+static Vec3 NormalOn(const render::UnitSurface& s, size_t i, float u, float v) {
+  return Normalize(s.normals[s.corners[i]] * (1 - u - v) + s.normals[s.corners[i + 1]] * u + s.normals[s.corners[i + 2]] * v);
+}
+
+// Every place where a straight line goes through the surface: hit(triangle, u, v, how far along).
+template <class Hit>
+static void Through(const render::UnitSurface& s, Vec3 from, Vec3 along, Hit hit) {
+  for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
+    const Vec3 a = s.points[s.corners[i]], ab = s.points[s.corners[i + 1]] - a, ac = s.points[s.corners[i + 2]] - a, p = Cross(along, ac), o = from - a;
+    const float d = Dot(ab, p);
+    if (std::fabs(d) < 1e-20f) continue;
+    const float u = Dot(o, p) / d;
+    if (u < 0 || u > 1) continue;
+    const Vec3 q = Cross(o, ab);
+    const float v = Dot(along, q) / d;
+    if (v >= 0 && u + v <= 1) hit(i, u, v, Dot(ac, q) / d);
+  }
+}
+
+bool PlaceOn(const render::UnitSurface& s, Vec3 place, const std::string& from, PaintPoint* point) {
+  if (from.empty() || from == "nearest") return NearestOn(s, place, -1, point, nullptr);
+  auto take = [&](size_t i, float u, float v) {
+    const Vec3 a = s.points[s.corners[i]];
+    point->at = a + (s.points[s.corners[i + 1]] - a) * u + (s.points[s.corners[i + 2]] - a) * v;
+    point->normal = NormalOn(s, i, u, v), point->bone = s.bones[s.corners[i]];
+  };
+  if (from != "outside") {
+    const Vec3 to = from == "front" ? Vec3{0, 0, 1} : from == "back" ? Vec3{0, 0, -1} : from == "left" ? Vec3{1, 0, 0} : from == "right" ? Vec3{-1, 0, 0} : from == "above" ? Vec3{0, 1, 0} : Vec3{0, -1, 0};
+    float far = -1e30f;
+    Through(s, place, to, [&](size_t i, float u, float v, float t) {
+      if (t > far && Dot(NormalOn(s, i, u, v), to) > 0) far = t, take(i, u, v);
+    });
+    return far > -1e30f;
+  }
+  Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
+  for (const Vec3& p : s.points) low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+  const float extent = std::max({high.x - low.x, high.y - low.y, high.z - low.z, 1e-4f});
+  struct Near {
+    float cost, u, v;
+    size_t triangle;
+  };
+  std::vector<Near> near;
+  for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
+    float u = 0, v = 0;
+    Vec3 at;
+    if (!OnTriangle(s, i, place, &u, &v, &at)) continue;
+    const Vec3 off = place - at, n = NormalOn(s, i, u, v);
+    const float over = Dot(off, n);
+    near.push_back({std::fabs(over) + 4 * Length(off - n * over), u, v, i});  // (what lies right over or under the place, before what lies beside it)
+  }
+  if (near.empty()) return false;
+  const size_t most = std::min<size_t>(near.size(), 64);
+  std::partial_sort(near.begin(), near.begin() + static_cast<ptrdiff_t>(most), near.end(), [](const Near& a, const Near& b) { return a.cost < b.cost; });
+  for (size_t k = 0; k < most && near[k].cost < near[0].cost + extent * 0.05f; ++k) {
+    take(near[k].triangle, near[k].u, near[k].v);
+    const Vec3 n = point->normal;
+    float first = 1e30f;
+    bool hidden = false, inside = false;
+    Through(s, point->at, n, [&](size_t i, float u, float v, float t) {
+      if (i == near[k].triangle || t < -extent * 0.0005f) return;
+      const bool leaves = Dot(NormalOn(s, i, u, v), n) > 0;  // (out of something solid, or into it)
+      if (leaves ? t > extent * 0.0005f && t < extent * 0.04f : t < extent * 0.003f) hidden = true;  // (a plate over it; or another face touches it)
+      if (t > extent * 0.0005f && t < first) first = t, inside = leaves;
+    });
+    if (!hidden && !inside) return true;
+  }
+  take(near[0].triangle, near[0].u, near[0].v);
+  return true;
+}
+
 bool NearestOn(const render::UnitSurface& s, Vec3 place, int bone, PaintPoint* point, float uv[2]) {
   float best = 1e30f;
   for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
     const uint32_t c[3] = {s.corners[i], s.corners[i + 1], s.corners[i + 2]};
     if (bone >= 0 && s.bones[c[0]] != bone) continue;
-    const Vec3 a = s.points[c[0]], ab = s.points[c[1]] - a, ac = s.points[c[2]] - a, n = Cross(ab, ac);
-    const float nn = Dot(n, n);
-    if (nn <= 0) continue;
-    // the nearest point of the triangle: inside it, or on one of its edges
-    const Vec3 ap = place - a;
-    float u = Dot(Cross(ap, ac), n) / nn, v = Dot(Cross(ab, ap), n) / nn;
-    if (u < 0 || v < 0 || u + v > 1) {
-      float edge = 1e30f, bu = 0, bv = 0;
-      const float ends[3][4] = {{0, 0, 1, 0}, {1, 0, 0, 1}, {0, 1, 0, 0}};
-      for (const auto& e : ends) {
-        const Vec3 from = a + ab * e[0] + ac * e[1], along = a + ab * e[2] + ac * e[3] - from;
-        const float t = std::clamp(Dot(place - from, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f);
-        if (const float d = Length(from + along * t - place); d < edge) edge = d, bu = e[0] + (e[2] - e[0]) * t, bv = e[1] + (e[3] - e[1]) * t;
-      }
-      u = bu, v = bv;
-    }
-    const Vec3 at = a + ab * u + ac * v;
+    float u = 0, v = 0;
+    Vec3 at;
+    if (!OnTriangle(s, i, place, &u, &v, &at)) continue;
     const float away = Length(at - place);
     if (away >= best) continue;
     best = away;
     point->at = at, point->bone = s.bones[c[0]];
-    point->normal = Normalize(s.normals[c[0]] * (1 - u - v) + s.normals[c[1]] * u + s.normals[c[2]] * v);
+    point->normal = NormalOn(s, i, u, v);
     for (size_t k = 0; uv && k < 2; ++k) uv[k] = s.places[c[0]][k] * (1 - u - v) + s.places[c[1]][k] * u + s.places[c[2]][k] * v;
   }
   return best < 1e30f;
@@ -186,14 +313,27 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
     for (auto s = paint.strokes.rbegin(); layer->show && s != paint.strokes.rend(); ++s) {
       if (s->layer != layer->id) continue;
       const auto sides = PaintSides(*s, model);
+      if (s->kind == "fill") {
+        const Flat f = FlatOf(*s, scale);
+        for (size_t k = 0; k < sides.size() && !f.corners.empty(); ++k) {
+          const Vec3 to = k ? Mirrored(at.at) : at.at, out = k ? Mirrored(at.normal) : at.normal, v = to - f.middle;
+          float way[2];
+          if (Dot(out, f.normal) > 0.2f && std::any_of(sides[k].begin(), sides[k].end(), [&](const PaintPoint& p) { return p.bone == at.bone; }) &&
+              std::fabs(Dot(v, f.normal)) <= f.off * 1.5f + f.narrow * 0.2f + more + 1e-4f && ShapeEdge(f.corners, Dot(v, f.across), Dot(v, f.up), way) <= more)
+            return s->id;
+        }
+        continue;
+      }
       for (const std::vector<PaintPoint>& side : sides) {
-        const std::vector<PaintPoint> points = s->kind == "bolts" ? Bolts(side, SpacingOf(*s) * scale) : side;
+        const std::vector<PaintPoint> points = s->kind == "bolts" || s->kind == "vent" ? Bolts(side, SpacingOf(*s) * scale, s->count) : side;
         for (size_t i = 0; i < points.size(); ++i) {
           const PaintPoint &a = points[i], &b = i + 1 < points.size() && !points[i + 1].starts ? points[i + 1] : a;
           if ((a.bone != at.bone && b.bone != at.bone) || (Dot(a.normal, at.normal) < 0.2f && Dot(b.normal, at.normal) < 0.2f)) continue;
           if (s->kind == "vent") {
             Vec3 across, up;
-            VentAxes(s->points[0], s->turn, &across, &up);
+            PaintPoint own = a;
+            if (&side != &sides[0]) own.normal = Mirrored(own.normal);
+            VentAxes(own, s->turn, &across, &up);
             if (&side != &sides[0]) across = Mirrored(across), up = Mirrored(up);
             const Vec3 v = at.at - a.at;
             if (std::fabs(Dot(v, across)) <= s->size * scale * 0.5f + more && std::fabs(Dot(v, up)) <= s->height * scale * 0.5f + more) return s->id;
@@ -220,18 +360,34 @@ std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const ren
   };
   const auto sides = PaintSides(s, model);
   for (size_t k = 0; k < sides.size(); ++k) {
+    if (s.kind == "fill" && !s.points.empty()) {
+      const Flat f = FlatOf(s, scale);
+      std::vector<PaintPoint> line(f.corners.size() + 1, sides[k][0]);
+      for (size_t i = 0; i < line.size(); ++i) {
+        const auto& c = f.corners[i % f.corners.size()];
+        line[i].at = f.middle + f.across * c[0] + f.up * c[1];
+        if (s.points.size() > 2) line[i].at = s.points[i % s.points.size()].at, line[i].bone = sides[k][i % s.points.size()].bone;
+        if (k) line[i].at = Mirrored(line[i].at);
+      }
+      out.push_back(line);
+      continue;
+    }
     if (s.kind == "vent" && !sides[k].empty()) {
-      Vec3 a, u;
-      VentAxes(s.points[0], s.turn, &a, &u);
-      if (k) a = Mirrored(a), u = Mirrored(u);
-      std::vector<PaintPoint> box(5, sides[k][0]);
-      const float h = s.height * scale * 0.5f, x[5] = {-r, r, r, -r, -r}, y[5] = {-h, -h, h, h, -h};
-      for (size_t i = 0; i < 5; ++i) box[i].at = box[i].at + a * x[i] + u * y[i];
-      out.push_back(box);
+      for (const PaintPoint& p : Bolts(sides[k], SpacingOf(s) * scale, s.count)) {
+        Vec3 a, u;
+        PaintPoint own = p;
+        if (k) own.normal = Mirrored(own.normal);
+        VentAxes(own, s.turn, &a, &u);
+        if (k) a = Mirrored(a), u = Mirrored(u);
+        std::vector<PaintPoint> box(5, p);
+        const float h = s.height * scale * 0.5f, x[5] = {-r, r, r, -r, -r}, y[5] = {-h, -h, h, h, -h};
+        for (size_t i = 0; i < 5; ++i) box[i].at = box[i].at + a * x[i] + u * y[i];
+        out.push_back(box);
+      }
       continue;
     }
     if (s.kind == "bolts") {
-      for (const PaintPoint& p : Bolts(sides[k], SpacingOf(s) * scale)) ring(p);
+      for (const PaintPoint& p : Bolts(sides[k], SpacingOf(s) * scale, s.count)) ring(p);
       continue;
     }
     for (const std::vector<PaintPoint>& run : Runs(sides[k])) {
@@ -356,16 +512,28 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& strok
   made->of = stroke;
   const float scale = 1 / std::max(model.scale, 1e-6f);
   made->of.size *= scale, made->of.height *= scale;
-  const float round = stroke.kind == "vent" ? std::hypot(stroke.size, stroke.height) * scale * 0.6f : stroke.kind == "brush" ? stroke.size * scale * 0.5f : stroke.size * scale * 0.9f;
+  const Flat flat = stroke.kind == "fill" ? FlatOf(stroke, scale) : Flat();
+  const float round = stroke.kind == "fill" ? flat.round + extent_ * 0.01f : stroke.kind == "vent" ? std::hypot(stroke.size, stroke.height) * scale * 0.6f : stroke.kind == "brush" ? stroke.size * scale * 0.5f : stroke.size * scale * 0.9f;
   for (const std::vector<PaintPoint>& points : PaintSides(stroke, model)) {
     Side side;
     for (const PaintPoint& p : points) side.bones.set(static_cast<size_t>(std::clamp(p.bone, 0, 255)));
-    if (stroke.kind == "vent" && !stroke.points.empty()) {
-      VentAxes(stroke.points[0], stroke.turn, &side.across, &side.up);
-      if (!made->sides.empty()) side.across = Mirrored(side.across), side.up = Mirrored(side.up);
-      side.prims.push_back({points[0].at, points[0].at, points[0].normal, points[0].normal});
+    if (stroke.kind == "fill") {
+      const bool twin = !made->sides.empty();
+      const Vec3 middle = twin ? Mirrored(flat.middle) : flat.middle, normal = twin ? Mirrored(flat.normal) : flat.normal;
+      side.axes.emplace_back(twin ? Mirrored(flat.across) : flat.across, twin ? Mirrored(flat.up) : flat.up);
+      side.corners = flat.corners, side.narrow = flat.narrow, side.slack = flat.off * 1.5f + flat.narrow * 0.2f + extent_ * 0.004f;
+      if (!flat.corners.empty()) side.prims.push_back({middle, middle, normal, normal});
+    } else if (stroke.kind == "vent" && !stroke.points.empty()) {
+      for (PaintPoint p : Bolts(points, SpacingOf(stroke) * scale, stroke.count)) {
+        Vec3 across, up;
+        side.prims.push_back({p.at, p.at, p.normal, p.normal});
+        if (!made->sides.empty()) p.normal = Mirrored(p.normal);
+        VentAxes(p, stroke.turn, &across, &up);
+        if (!made->sides.empty()) across = Mirrored(across), up = Mirrored(up);
+        side.axes.emplace_back(across, up);
+      }
     } else if (stroke.kind == "bolts") {
-      for (const PaintPoint& p : Bolts(points, SpacingOf(stroke) * scale)) side.prims.push_back({p.at, p.at, p.normal, p.normal});
+      for (const PaintPoint& p : Bolts(points, SpacingOf(stroke) * scale, stroke.count)) side.prims.push_back({p.at, p.at, p.normal, p.normal});
     } else {
       for (const std::vector<PaintPoint>& run : Runs(points)) {
         if (run.size() == 1) side.prims.push_back({run[0].at, run[0].at, run[0].normal, run[0].normal});
@@ -430,27 +598,30 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
   const UnitStroke& s = made.of;
   const Side& side = made.sides[entry.side];
   const bool own = s.color[0] >= 0;
-  const float slack = extent_ * 0.004f + (s.kind == "brush" ? s.size * 0.25f : s.kind == "vent" ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f);
+  const float slack = s.kind == "fill" ? side.slack : extent_ * 0.004f + (s.kind == "brush" ? s.size * 0.25f : s.kind == "vent" ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f);
   float d = 1e30f;
   Vec3 off;
+  size_t which = 0;
   for (uint32_t k = entry.first; k < entry.first + entry.count; ++k) {
     const Prim& prim = side.prims[made.prims[k]];
     const Vec3 along = prim.b - prim.a;
     const float t = std::clamp(Dot(p - prim.a, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f);
     if (Dot(n, Normalize(Lerp(prim.na, prim.nb, t))) < 0.3f) continue;  // (the other face of a thin plate)
     Vec3 v = p - (prim.a + along * t);
-    const float over = Dot(v, n);
+    const Vec3& flat = s.kind == "fill" ? prim.na : n;
+    const float over = Dot(v, flat);
     if (std::fabs(over) > slack) continue;
-    v = v - n * over;
-    if (const float away = Length(v); away < d) d = away, off = v;
+    v = v - flat * over;
+    if (const float away = Length(v); away < d) d = away, off = v, which = made.prims[k];
   }
   if (d > 1e29f) return false;
+  const Vec3 across = side.axes.empty() ? Vec3{} : side.axes[which].first, up = side.axes.empty() ? Vec3{} : side.axes[which].second;
   Drop o;
   const Vec3 out = d > 1e-9f ? off * (1 / d) : Vec3{};
   if (s.kind == "line") {
-    const float r = std::max(s.size * 0.5f, texel * 0.8f), wall = std::clamp(texel, r * 0.5f, r), band = std::max(r * 0.7f, texel * 1.5f);
+    const float r = std::max(s.size * 0.5f, texel * 1.3f), wall = std::clamp(texel * 1.8f, r * 0.5f, r), band = std::max(r * 0.7f, texel * 2);  // (narrower ones would step where they slant)
     if (d > r + band) return false;
-    const float u = (d - (r - wall)) / wall, in = 1 - Step(u), deep = s.depth * r * 0.9f;
+    const float u = (d - (r - wall)) / wall, in = 1 - Step(u), deep = s.depth * std::max(s.size * 0.5f, texel * 0.8f) * 0.9f;
     o.height = -deep * in;
     o.slope = out * (deep * StepSlope(u) / wall);
     const float x = (d - r) / band;
@@ -471,10 +642,10 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
     else o.Colour(in, s.color);
     o.weight = in + 0.01f, o.material = in;
   } else if (s.kind == "vent") {
-    const float x = Dot(off, side.across), y = Dot(off, side.up), rim = std::clamp(texel * 1.6f, std::min(s.size, s.height) * 0.11f, std::min(s.size, s.height) * 0.3f);
+    const float x = Dot(off, across), y = Dot(off, up), rim = std::clamp(texel * 1.6f, std::min(s.size, s.height) * 0.11f, std::min(s.size, s.height) * 0.3f);
     const float dx = std::fabs(x) - s.size * 0.5f, dy = std::fabs(y) - s.height * 0.5f, edge = std::max(dx, dy);
     if (edge > rim * 0.8f) return false;
-    const Vec3 outward = dx > dy ? side.across * (x < 0 ? -1.0f : 1.0f) : side.up * (y < 0 ? -1.0f : 1.0f);
+    const Vec3 outward = dx > dy ? across * (x < 0 ? -1.0f : 1.0f) : up * (y < 0 ? -1.0f : 1.0f);
     if (edge > 0) {  // the shade round it
       o.Colour(0.4f * (1 - edge / (rim * 0.8f)), kDark);
       o.weight = 0.01f;
@@ -489,7 +660,7 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
       const float span = std::max(s.height - rim * 2, 1e-9f), period = span / static_cast<float>(std::max(s.slats, 1)), along = (y + span * 0.5f) / period, ph = along - std::floor(along);
       const float seen = std::clamp(period / std::max(texel, 1e-9f) / 4, 0.0f, 1.0f), soft = std::max(texel / period, 0.02f);
       const float gap = Step((ph - 0.7f) / soft + 0.5f) * (1 - Step((ph - 1) / soft + 1));
-      o.slope = side.up * (-0.75f * s.depth * (1 - gap) * seen);
+      o.slope = up * (-0.75f * s.depth * (1 - gap) * seen);
       o.height = -0.25f * s.depth * period * (ph + gap);
       o.flat = 1, o.weight = 2, o.material = 1 - gap;
       const float dark = 0.5f + (0.22f + 0.2f * ph + (0.95f - 0.22f - 0.2f * ph) * gap - 0.5f) * seen;
@@ -497,6 +668,23 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
       for (int c = 0; c < 3; ++c) o.color[c] = own ? s.color[c] * (1 - gap) : kDark[c];
       if (own) o.cover = std::max(0.9f, gap);
     }
+  } else if (s.kind == "fill") {
+    float way[2];
+    const float e = ShapeEdge(side.corners, Dot(off, across), Dot(off, up), way), soft = s.softness * side.narrow * 0.5f, wall = std::max({std::min(extent_ * 0.004f, side.narrow * 0.2f), soft, texel * 1.5f}), band = std::max(wall * 0.7f, texel * 1.5f);
+    if (e > (s.depth != 0 ? band : 0)) return false;
+    const float in = e > 0 ? 0 : soft > 0 ? Step(-e / soft) : 1;  // (sharp: PaintTile takes the mean over the pixel)
+    if (s.depth != 0) {
+      const float u = e / wall + 1, down = 1 - Step(u), deep = s.depth * wall * 0.9f, x = e / band;
+      o.height = -deep * down;
+      o.slope = (across * way[0] + up * way[1]) * (deep * StepSlope(u) / wall);
+      if (own) o.Colour(in, s.color);
+      else if (s.depth > 0) o.Colour(0.62f * std::min(s.depth, 1.0f) * 4 * down * (1 - down) * in, kDark);
+      else o.Colour(s.edge * 0.4f * 4 * down * (1 - down) * in, kPale);
+      if (x > 0) o.Colour((s.depth > 0 ? s.edge * 0.4f : 0.4f) * (1 - x), s.depth > 0 ? kPale : kDark);
+    } else if (own) {
+      o.Colour(in, s.color);
+    }
+    o.army = in, o.material = in, o.weight = in + 0.01f;
   } else {  // brush
     const float r = std::max(s.size * 0.5f, texel * 0.8f), inner = std::min(r * (1 - s.softness), r - texel);
     const float in = 1 - Step((d - inner) / (r - inner));
@@ -535,7 +723,25 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
           if (b < -1e-4f || c < -1e-4f || a < -1e-4f) continue;
           auto mix = [&](const std::vector<Vec3>& of) { return of[t.corner[0]] * a + of[t.corner[1]] * b + of[t.corner[2]] * c; };
           const size_t at = static_cast<size_t>(y - top) * static_cast<size_t>(tile_) + static_cast<size_t>(x - left);
-          if (!DropAt(*made, *e, mix(s.points), Normalize(mix(s.normals)), t.texel, &drops[at])) continue;
+          // the mean of four places in the pixel: a slanted edge does not step
+          const Vec3 middle = mix(s.points), n = Normalize(mix(s.normals));
+          const Vec3 ab = s.points[t.corner[1]] - s.points[t.corner[0]], ac = s.points[t.corner[2]] - s.points[t.corner[0]];
+          const Vec3 du = (ab * (t.v[2] - t.v[0]) - ac * (t.v[1] - t.v[0])) * t.inverse, dv = (ac * (t.u[1] - t.u[0]) - ab * (t.u[2] - t.u[0])) * t.inverse;
+          static const float kIn[4][2] = {{-0.125f, -0.375f}, {0.375f, -0.125f}, {0.125f, 0.375f}, {-0.375f, 0.125f}};
+          Drop mean;
+          if (Drop d; made->of.kind != "fill" && !DropAt(*made, *e, middle, n, t.texel, &d)) continue;  // (off it)
+          mean.weight = 0;
+          for (const auto& in : kIn) {
+            Drop d;
+            if (!DropAt(*made, *e, middle + du * in[0] + dv * in[1], n, t.texel, &d)) continue;
+            for (int k = 0; k < 3; ++k) mean.color[k] += d.color[k] * d.cover;
+            mean.cover += d.cover, mean.slope = mean.slope + d.slope * 0.25f, mean.height += d.height * 0.25f, mean.flat += d.flat * 0.25f;
+            mean.material += d.material * 0.25f, mean.army += d.army * 0.25f, mean.weight += d.weight * 0.25f;
+          }
+          if (mean.weight <= 0 || mean.weight <= drops[at].weight) continue;
+          for (float& k : mean.color) k = mean.cover > 0 ? k / mean.cover : 0;
+          mean.cover *= 0.25f;
+          drops[at] = mean;
           leans[at] = {-Dot(drops[at].slope, Normalize(mix(s.tangents))), -Dot(drops[at].slope, Normalize(mix(s.binormals)))};
         }
     }

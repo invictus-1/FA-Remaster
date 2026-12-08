@@ -4,6 +4,7 @@
 // texture, the touched tiles only; UnitSkin lays those over the unit's own textures on the graphics card and has the model wear them.
 // The unit's files are only read.
 #pragma once
+#include <array>
 #include <bitset>
 #include <cstdint>
 #include <map>
@@ -27,15 +28,16 @@ struct PaintPoint {
 
 struct UnitStroke {
   uint32_t id = 0, layer = 0;
-  std::string kind;  // line, bolts, vent, brush
+  std::string kind;  // line, bolts, vent, brush, fill (its points: the corners; two: a rectangle's opposite ones; one: its middle)
   std::vector<PaintPoint> points;
   bool mirror = false;  // on the unit's other side too
-  // World units: a line's, a brush's or a bolt's width; a vent's. spacing: from bolt to bolt. height: a vent's.
+  // World units: a line's, a brush's or a bolt's width; a vent's, a fill's of one point. spacing: from bolt to bolt, from vent to vent. height: a vent's, a fill's.
   float size = 0, spacing = 0, height = 0;
-  float depth = 1;     // of its relief, times the usual; a line: in (below 0: out); bolts: out (below 0: in)
+  float depth = 1;     // of its relief, times the usual; a line, a fill: in (below 0: out); bolts: out (below 0: in)
   float edge = 0.5f;   // pale worn edges, 0..1
-  float turn = 0;      // a vent's, degrees
+  float turn = 0;      // a vent's, a rectangle's, degrees
   int slats = 5;
+  int count = 0;                 // bolts, vents in a row: so many (0: by spacing)
   float softness = 0.3f;         // a brush's
   float strength = 1;            // of all of it, 0..1
   float color[3] = {-1, -1, -1};  // as on the screen; below 0: none of its own
@@ -66,6 +68,9 @@ struct UnitPaint {
 std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model);
 // Where the surface is nearest to a place, both in model units; its texture place in `uv`. `bone`: of this one only (-1: any).
 bool NearestOn(const render::UnitSurface& surface, render::Vec3 place, int bone, PaintPoint* point, float uv[2]);
+// The same, `from` nearest, outside (nearest of what no plate covers), or a side the unit is looked at from: front, back, left, right,
+// above, below (the first of it through that place). False: nothing there.
+bool PlaceOn(const render::UnitSurface& surface, render::Vec3 place, const std::string& from, PaintPoint* point);
 // Points a straight line or a flat plate does not need left out (`least`: how far off, model units).
 std::vector<PaintPoint> Simpler(const std::vector<PaintPoint>& points, float least);
 // The newest stroke shown at a point of the surface (`more`: model units round it that count too); 0: none.
@@ -98,8 +103,10 @@ class PaintSheet {
   };
   struct Side {
     std::vector<Prim> prims;
+    std::vector<std::array<float, 2>> corners;  // a fill's, along across and up from prims[0].a
+    float narrow = 0, slack = 0;                // a fill's: its smaller side; how far off its plane the surface may be
     std::bitset<256> bones;
-    render::Vec3 across, up;  // a vent's
+    std::vector<std::pair<render::Vec3, render::Vec3>> axes;  // across and up: each vent's, a fill's
   };
   struct Entry {
     uint32_t tile = 0;

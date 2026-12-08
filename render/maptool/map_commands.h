@@ -236,6 +236,7 @@ class MapCommands {
   void Failed(const std::string& why);
   bool HaveMap() const { return there_; }
   bool CameraFrom(const render::JsonValue& v, render::Camera* c, std::string* why) const;
+  bool FrameUnit(const render::JsonValue& v, render::Camera* c, std::string* why) const;
   bool NextShot(double tick);
   void WholeMap();
   std::string View(const render::Camera& c) const;

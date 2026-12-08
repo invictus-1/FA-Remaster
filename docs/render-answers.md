@@ -4,6 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals (181) and ui (78): fills, rows, places under a plate, the unit in the frame, smoother grooves (2026-12-08 15:54; [unitpaint])
+
+- **paint_add kind `fill`**: color, army, roughness, metal as a brush; `depth` 0 by itself, above 0 a sunk field, below 0 a raised plate; `softness` 0 (sharp). One place: a rectangle of `size` by `height`, `turn`. Two: a rectangle's opposite corners, `turn`.
+  Three to 64: the polygon's corners in turn. It is laid on flat, from straight ahead: meant for a plate or a gentle curve, not round a corner. paint_set, paint_at, outline, preview, mirror and the saved list as for the others.
+- **A vent with two places or more is a row** along the path, one stroke. **`count`** for bolts and that row, the ends included; a `spacing` given later, or count null, goes back to spacing (a vent's: one and a half times its width).
+- **`from`** for places: `nearest` (as before), `outside` (the nearest surface that no plate covers: the two slots in the blue band), or `front`, `back`, `left`, `right`, `above`, `below` (the first surface met there, seen from that side of the unit).
+  `outside` on the Fatboy takes about half a second for a long line, on small units nothing to speak of.
+- **`frame`** in view_shot's views and view_set: front, back, left, right, above or corner, the whole unit as large as it fits; pitch, heading, distance may be given with it. `up` (a look-at height) was there already, the help now says so.
+- **Grooves**: each texture pixel is the mean of four places in it, and a line is at least 2.6 pixels wide: no steps on slanted ones. A very thin line so becomes a little wider than its size.
+- **visuals' questions**: all three pictures are in the unit's own texture layout (that of the files it was opened with). Relief is both: red and green the slope as a normal map has it, blue the height (128 none), alpha how much of the old relief goes.
+  The strokes are saved as places on the model in `<work>/units/<ID>/<ID>_paint.json`. After a re-bake: paint_open, then paint_save, and the pictures are there in the new layout. So keep the json, and let your script make the pictures afresh each time.
+
 ## To ui, 77: a rock being tried no longer marks the map as changed (2026-12-08 15:15; [rocks])
 
 - rock_set leaves `unsaved` as it was. rock_save and rock_more set it only when a rock of that name stands on the open map (the map keeps its own copy, which is then the old one), and rock_save with `place: true` as before.

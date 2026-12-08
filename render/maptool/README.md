@@ -78,9 +78,9 @@ clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` 
 One unit to look at: `unit_list` names them, `unit_show` stands one alone on level ground with the view on it (`beside`: the game's own model too) and gives its
 true size; without a unit it puts everything back.
 
-Painting on a unit: `paint_open` opens one, `paint_add` puts on a panel line (a real groove), a row of bolts, a vent or a brush stroke (colour, the army's colour, roughness, metal), over the
+Painting on a unit: `paint_open` opens one, `paint_add` puts on a panel line (a real groove), a row of bolts, a vent or a row of them, a brush stroke or a filled shape with sharp corners (colour, the army's colour, roughness, metal; a fill also sunk or raised), over the
 texture's seams and, with `mirror`, on the other side too. All of it lies in layers over the old paint (`paint_layer`, `paint_set`, `paint_remove`, undo); `paint_show` is before and after.
-Strokes are kept as points on the model, so they stay in place when the unit's textures are laid out afresh. The unit's files are only read. `paint_save` writes to `<work>/units/<ID>/`:
+Strokes are kept as points on the model, so they stay in place when the unit's textures are laid out afresh (paint_open and paint_save then make the pictures anew). The unit's files are only read. `paint_save` writes to `<work>/units/<ID>/`:
 - `<ID>_paint.json`: layers and strokes (bone, place, normal of each point in model units, the model at rest; sizes in world units; mirror).
 - `<ID>_paint_color.png`: the colour as on the screen; alpha how much of it.
 - `<ID>_paint_relief.png`: slope as a normal map has it, red along the texture's u, green along its v (128 none); blue the height (128 none, 127 steps are a hundredth of the unit's size); alpha how much of the old relief goes.
