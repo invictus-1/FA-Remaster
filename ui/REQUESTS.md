@@ -3057,7 +3057,7 @@ marks' size at a far zoom is the renderer's: wanted, a mark that grows smaller a
 
 ### 62. From Chris: the adjacency lines flicker (2026-12-07; not blocking)
 
-**OPEN.** Chris, watching X1CA_001 in a window (a26f8de0, 1920x1080, upscale 0.59 with the temporal upscaler): "I noticed the
+**DONE** (render 0217fca7; seen 2026-12-07 at 5db93d73: 12 frames, two zooms, every line whole). Chris, watching X1CA_001 in a window (a26f8de0, 1920x1080, upscale 0.59 with the temporal upscaler): "I noticed the
 adjacency lines are flickering might be a visual bug."
 Seen in 40 pictures about 65 ms apart (`_scratch/ui/campaign_2026-12-07_window/op1/adj.jpg`, two places, 16 pictures each): a
 piece of a UEF zigzag is there in one picture and gone in the next. The blueprint's line stands still
@@ -3068,7 +3068,7 @@ stands still at every zoom (a floor of most of a pixel, its colour lowered by th
 
 ### 63. From Chris: wrecks of the Aeon T2 gunship are about six times too big from far up (2026-12-07; not blocking)
 
-**OPEN.** Chris: "high up t2 aeon gun ship wrecks are massive", "when zoomed in they disappear"
+**DONE** (render e1ab2d90; seen 2026-12-07 at 5db93d73: four wrecks, right size at zoom 110 and 220). Chris: "high up t2 aeon gun ship wrecks are massive", "when zoomed in they disappear"
 (`_scratch/ui/campaign_2026-12-07_window/op1/wrecks.jpg`).
 FAF ships its own `units/UAA0203/UAA0203_lod1.scm` (units.nx2): its vertices are the stock lod1's divided by 6.18, but its
 bones' rest inverse matrices carry a scale of 6.179 (stock: 1). Whatever goes through the skeleton comes out 6.18 times
