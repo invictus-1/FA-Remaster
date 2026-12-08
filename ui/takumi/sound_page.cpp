@@ -7,25 +7,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
 #include <future>
-#include <iterator>
-#include <map>
 #include <mutex>
 #include <random>
 
-#include "../../render/bp_reader.h"
-#include "../../render/json.h"
-#include "../../render/maptool/map_commands.h"
-#include "../../render/maptool/map_units.h"
-#include "core/vfs.h"
 #include "icons.h"
 #include "imgui.h"
 #include "sound/device.h"
 #include "sound/mixer.h"
-#include "sound/remaster.h"
-#include "sound/xact.h"
+#include "sound_desk.h"
 #include "widgets.h"
 
 namespace takumi {
@@ -35,66 +25,43 @@ using namespace moho::ui::sound;
 namespace {
 
 constexpr int kColumns = 420, kBands = 40;
-constexpr float kListWidth = 300;
+constexpr float kListWidth = 300, kLowest = 30, kHighest = 20000;  // Hz
 
 std::string Lower(std::string s) {
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
 }
-// "UISelection" -> "UI selection", "Cannon_Sgl" -> "Cannon sgl"
-std::string Words(const std::string& s) {
-  std::string out;
-  for (size_t i = 0; i < s.size(); ++i) {
-    const unsigned char c = static_cast<unsigned char>(s[i]), next = i + 1 < s.size() ? static_cast<unsigned char>(s[i + 1]) : 0;
-    const bool afterCapital = i && std::isupper(static_cast<unsigned char>(s[i - 1]));
-    if (c == '_') {
-      if (!out.empty() && out.back() != ' ') out += ' ';
-    } else if (!out.empty() && std::isupper(c) && (!afterCapital || std::islower(next))) {
-      if (out.back() != ' ') out += ' ';
-      out += static_cast<char>(std::islower(next) ? std::tolower(c) : c);
-    } else {
-      out += static_cast<char>(c);
-    }
-  }
-  if (!out.empty()) out[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(out[0])));
-  return out;
-}
 
-// The sound files' short forms, written out.
-std::string Plainly(const std::string& name) {
-  const std::pair<const char*, const char*> longer[] = {{"sgl", "single"}, {"dbl", "double"}, {"tri", "triple"}, {"lrg", "large"}, {"lgt", "light"}, {"exp", "experimental"}, {"sml", "small"}, {"med", "medium"}};
-  std::string out;
-  const std::string words = Words(name);
-  for (size_t at = 0; at < words.size();) {
-    const size_t end = std::min(words.find(' ', at), words.size());
-    std::string word = words.substr(at, end - at);
-    for (const auto& [from, to] : longer)
-      if (Lower(word) == from) word = to;
-    out += (out.empty() ? "" : " ") + word;
-    at = end + 1;
-  }
-  return out;
-}
-
-struct Value {  // of a chain, as the file names it
-  const char* name;
-  float SoundChain::* value;
-};
-constexpr Value kValues[] = {{"clean", &SoundChain::clean}, {"crack", &SoundChain::crack},   {"weight", &SoundChain::weight}, {"weight_hz", &SoundChain::weightHz},
-                             {"air", &SoundChain::air},     {"warmth", &SoundChain::warmth}, {"tail", &SoundChain::tail},     {"tail_seconds", &SoundChain::tailSeconds},
-                             {"low", &SoundChain::low},     {"middle", &SoundChain::middle}, {"high", &SoundChain::high},     {"louder", &SoundChain::louder}};
-
-struct Recipe {  // to start from
+struct StartFrom {
   const char* name;
   const char* tip;
   SoundChain chain;
 };
-const Recipe kRecipes[] = {
-    {"Small gun", "Machine guns, light cannons", {.clean = 0.5f, .crack = 0.6f, .weight = 0.25f, .weightHz = 85, .air = 0.5f, .warmth = 0.15f, .tail = 0.2f, .tailSeconds = 0.7f}},
-    {"Cannon", "A tank's gun", {.clean = 0.5f, .crack = 0.6f, .weight = 0.5f, .weightHz = 60, .air = 0.5f, .warmth = 0.2f, .tail = 0.35f, .tailSeconds = 1.3f}},
-    {"Big gun", "Battleships, heavy artillery", {.clean = 0.5f, .crack = 0.6f, .weight = 0.7f, .weightHz = 38, .air = 0.5f, .warmth = 0.2f, .tail = 0.45f, .tailSeconds = 2.8f}},
-    {"Explosion", "Hits and deaths", {.clean = 0.4f, .crack = 0.35f, .weight = 0.7f, .weightHz = 42, .air = 0.4f, .warmth = 0.3f, .tail = 0.5f, .tailSeconds = 2.4f}},
+const StartFrom kStarts[] = {
+    {"Small gun", "Machine guns, light cannons", {.clean = 0.5f, .warmth = 0.15f, .crack = 0.6f, .weight = 0.25f, .weightHz = 85, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.7f}},
+    {"Cannon", "A tank's gun", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.5f, .weightHz = 60, .air = 0.5f, .tail = 0.35f, .tailSeconds = 1.3f}},
+    {"Big gun", "Battleships, heavy artillery", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.7f, .weightHz = 38, .air = 0.5f, .tail = 0.45f, .tailSeconds = 2.8f}},
+    {"Explosion", "Hits and deaths", {.clean = 0.4f, .warmth = 0.3f, .crack = 0.35f, .weight = 0.7f, .weightHz = 42, .air = 0.4f, .tail = 0.5f, .tailSeconds = 2.4f}},
+    {"Missile", "Launches", {.clean = 0.4f, .warmth = 0.25f, .crack = 0.3f, .weight = 0.3f, .weightHz = 50, .air = 0.6f, .tail = 0.35f, .tailSeconds = 1.8f}},
+    {"Laser", "Beams and bolts", {.clean = 0.5f, .bite = 2, .warmth = 0.1f, .crack = 0.4f, .crackLength = 0.6f, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.9f}},
 };
+
+struct Tone {  // a dot on the tone's curve
+  float SoundChain::* level;
+  float SoundChain::* hz;
+  float low, high;  // Hz
+  const char* name;
+};
+const Tone kTones[] = {{&SoundChain::low, &SoundChain::lowHz, 30, 500, "Low"},
+                       {&SoundChain::middle, &SoundChain::middleHz, 150, 3000, "Middle"},
+                       {&SoundChain::bite, &SoundChain::biteHz, 800, 10000, "Bite"},
+                       {&SoundChain::high, &SoundChain::highHz, 2500, 16000, "High"}};
+// What the four do at a pitch, nearly: for the picture.
+float ToneAt(const SoundChain& c, float hz) {
+  const auto shelf = [hz](float level, float at, float way) { return level / (1 + std::pow(hz / at, 2 * way)); };
+  const auto bell = [hz](float level, float at) { return level * std::exp(-std::pow(std::log2(hz / at), 2.0f) * 0.9f); };
+  return shelf(c.low, c.lowHz, 1) + bell(c.middle, c.middleHz) + bell(c.bite, c.biteHz) + shelf(c.high, c.highHz, -1);
+}
 
 // Both versions at once: one is heard, and the change from one to the other is a short blend.
 class PairWave : public WaveData {
@@ -145,7 +112,10 @@ struct Picture {
 };
 struct Made {
   std::string wave;
-  SoundChain chain;
+  SoundRecipe recipe;
+  bool battle = false;
+  SoundVariety variety;
+  std::shared_ptr<const Samples> one;  // the take as the game has it
   std::shared_ptr<const Samples> before, after;
   Picture pictures[2];  // both over the longer one's time
   float seconds = 0;
@@ -167,11 +137,56 @@ Picture PictureOf(const Samples& s, int64_t frames) {
   return p;
 }
 
-std::shared_ptr<const Made> Make(std::shared_ptr<const MappedFile> file, WaveEntry x, std::string wave, SoundChain chain, bool loops, std::shared_ptr<const Samples> before) {
+// Several guns at it for some seconds: the same shots in both, the new ones with their variety.
+void Battle(const std::vector<SoundDesk::Job>& jobs, Made* m) {
+  std::vector<std::shared_ptr<const Samples>> takes[2];
+  for (const SoundDesk::Job& j : jobs) {
+    takes[0].push_back(&j == &jobs[0] ? m->one : j.Before());
+    takes[1].push_back(j.After(takes[0].back()));
+  }
+  std::mt19937 dice(7);
+  const auto random = [&dice](float most) { return std::uniform_real_distribution<float>(-most, most)(dice); };
+  struct Shot {
+    float at, ear, level, pitch;
+    size_t take;
+  };
+  std::vector<Shot> shots;
+  for (int i = 0; i < 22; ++i) {
+    Shot x{};
+    x.at = 3.5f + random(3.5f), x.ear = random(0.8f), x.level = random(1), x.pitch = random(1), x.take = dice() % jobs.size();
+    shots.push_back(x);
+  }
+  for (int which = 0; which < 2; ++which) {
+    auto all = std::make_shared<Samples>();
+    all->channels = 2;
+    all->data.resize(Mixer::kRate * 10 * 2);
+    for (const Shot& x : shots) {
+      const Samples& s = *takes[which][x.take];
+      const double step = which ? std::exp2(static_cast<double>(x.pitch * m->variety.pitch) / 12) : 1.0;
+      const float by = s.gain * 0.4f * (which ? std::pow(10.0f, x.level * m->variety.level / 20) : 1.0f);
+      const int64_t from = static_cast<int64_t>(x.at * Mixer::kRate), many = s.channels;
+      for (int64_t i = 0; from + i < all->frames(); ++i) {
+        const double at = static_cast<double>(i) * step;
+        const int64_t k = static_cast<int64_t>(at);
+        if (k + 1 >= s.frames()) break;
+        const float part = static_cast<float>(at - static_cast<double>(k));
+        for (int64_t ear = 0; ear < 2; ++ear) {
+          const size_t p = static_cast<size_t>(k * many + std::min(ear, many - 1));
+          const float v = s.data[p] * (1 - part) + s.data[p + static_cast<size_t>(many)] * part;
+          all->data[static_cast<size_t>((from + i) * 2 + ear)] += v * by * (1 + (ear ? x.ear : -x.ear));
+        }
+      }
+    }
+    (which ? m->after : m->before) = all;
+  }
+}
+
+std::shared_ptr<const Made> Make(std::vector<SoundDesk::Job> jobs, bool battle, SoundVariety variety, std::shared_ptr<const Samples> one) {
   auto m = std::make_shared<Made>();
-  m->wave = std::move(wave), m->chain = chain;
-  m->before = before ? before : std::make_shared<const Samples>(Plain(reinterpret_cast<const int16_t*>(file->data() + x.offset), x.channels, x.rate, x.length / static_cast<uint32_t>(2 * x.channels)));
-  m->after = chain.Any() ? std::make_shared<const Samples>(Remaster(*m->before, chain, loops)) : m->before;
+  m->wave = jobs[0].wave, m->recipe = jobs[0].recipe, m->battle = battle, m->variety = variety;
+  m->one = one ? one : jobs[0].Before();
+  if (battle) Battle(jobs, m.get());
+  else m->before = m->one, m->after = jobs[0].After(m->one);
   const int64_t frames = std::max(m->before->frames(), m->after->frames());
   m->seconds = static_cast<float>(frames) / Mixer::kRate;
   m->pictures[0] = PictureOf(*m->before, frames);
@@ -187,58 +202,28 @@ struct SoundPage::Impl {
   const std::vector<maptool::UnitKind>* units = nullptr;
   bool aloud = true;
   std::function<void(const std::string&)>* say = nullptr;
-
-  struct WaveBank {
-    std::shared_ptr<const MappedFile> file;
-    WaveBankInfo info;
-  };
-  struct Take {
-    std::string bank;  // lower case
-    int wave = 0;
-    bool loops = false;
-    std::string Key() const { return bank + "#" + std::to_string(wave); }
-  };
-  struct Cue {
-    std::string key, name, bank;  // "uelweapon/uel0201_cannon_sgl"; as the file writes it; its bank, lower case
-    std::string label;            // "Striker, cannon single"
-    std::string all;              // what a search looks through
-    std::vector<Take> takes;
-  };
-  std::map<std::string, WaveBank> waveBanks;
-  std::map<std::string, Cue> cues;
-  bool read = false;
-
-  struct Verdict {
-    int stars = 0;
-    std::string note;
-  };
-  std::map<std::string, SoundChain> chains;  // by wave
-  std::map<std::string, Verdict> verdicts;   // by cue
-
-  struct Step {  // of undo: the waves' chains before and after
-    std::string cue;
-    std::map<std::string, SoundChain> before, after;
-  };
-  std::vector<Step> undo, redo;
-  bool dragging = false;
+  SoundDesk* desk = nullptr;  // (Open)
 
   std::string unit, chosen;
-  struct Use {  // a sound of the unit
-    std::string group, label, cue;
-  };
-  std::vector<Use> uses;
+  std::vector<std::string> group;  // what a change goes to, the chosen one among them
+  std::vector<SoundDesk::Use> uses;
   int how = 0, kind = 0;  // This unit, All sounds; which of all
-  char search[64] = "", note[400] = "";
+  char search[64] = "", note[400] = "", name[40] = "", source[200] = "", find[64] = "";
+  std::string sourceOf;
   int take = 0;
-  SoundChain copied;
-  bool hasCopy = false;
+  SoundRecipe copied;
+  bool hasCopy = false, dragging = false;
+  int tab = 0, layer = -1, adding = -1;  // Shape, Layers, Keep; the chosen layer; what is added: made, the game's, our own
+  int toneHeld = -1, layerHeld = -1;     // by the mouse
+  bool layerEnd = false;
+  float held = 0;
 
   Mixer mixer;
   std::unique_ptr<OutputDevice> device;
   std::shared_ptr<PairWave> playing;
   int voice = 0;
   double quietSince = 0;
-  bool after = true, again = false, wanted = false;  // wanted: to be played once it is made
+  bool after = true, again = false, battle = false, wanted = false;  // wanted: to be played once it is made
   std::future<std::shared_ptr<const Made>> making;
   std::shared_ptr<const Made> made;
 
@@ -247,184 +232,29 @@ struct SoundPage::Impl {
     int ours = 0, theirs = 0;
   } blind;
 
-  // --- the game's sounds ---
-
-  void ReadAll() {
-    if (read) return;
-    read = true;
-    std::map<std::string, std::string> files;
-    for (const std::string& f : vfs->FindFiles("/sounds", "*.xwb"))
-      if (f.find('/', 8) == std::string::npos) files[Lower(f.substr(8, f.size() - 12))] = f;
-    std::map<std::string, const maptool::UnitKind*> byId;
-    for (const maptool::UnitKind& u : *units) byId[u.id] = &u;
-    for (const std::string& f : vfs->FindFiles("/sounds", "*.xsb")) {
-      if (f.find('/', 8) != std::string::npos) continue;  // (the voices)
-      const std::string name = Lower(f.substr(8, f.size() - 12));
-      if (name == "music" || name == "fmv_bg" || name == "op_briefing") continue;
-      const auto data = vfs->ReadFile(f);
-      SoundBankInfo bank;
-      std::string why;
-      if (!data || !ParseSoundBank(reinterpret_cast<const uint8_t*>(data->data()), data->size(), &bank, &why)) continue;
-      for (const auto& [id, def] : bank.cues) {
-        Cue cue;
-        cue.key = name + "/" + id, cue.name = def.name, cue.bank = name;
-        for (const int s : def.sounds)
-          for (const PlayEvent& e : bank.sounds[static_cast<size_t>(s)].events)
-            for (const WaveChoice& w : e.waves) {
-              const std::string in = Lower(bank.waveBanks[static_cast<size_t>(w.bank)]);
-              const WaveBank* waves = Waves(in, files);
-              if (!waves || w.wave < 0 || w.wave >= static_cast<int>(waves->info.entries.size())) continue;
-              const WaveEntry& x = waves->info.entries[static_cast<size_t>(w.wave)];
-              if (std::any_of(cue.takes.begin(), cue.takes.end(), [&](const Take& t) { return t.bank == in && t.wave == w.wave; })) continue;
-              if (x.tag != 0 || x.bits != 16 || x.channels < 1 || x.channels > 2 || x.rate < 1000 || x.offset + x.length > waves->file->size()) continue;
-              if (x.length < 64 || x.length / static_cast<uint32_t>(2 * x.channels * x.rate) > 60) continue;
-              cue.takes.push_back({in, w.wave, e.loops == 255});
-            }
-        if (cue.takes.empty()) continue;
-        cue.label = Plainly(cue.name);
-        const auto u = byId.find(id.substr(0, 7));
-        if (u != byId.end() && id.size() > 8) {
-          const std::string& name = u->second->name.empty() ? u->second->what : u->second->name;
-          if (!name.empty()) cue.label = name + ", " + Lower(Plainly(cue.name.substr(8)));
-        }
-        cue.all = Lower(cue.name + " " + cue.label + " " + cue.bank + (u != byId.end() ? " " + u->second->what : ""));
-        cues[cue.key] = std::move(cue);
-      }
-    }
-    ReadKept();
-  }
-  const WaveBank* Waves(const std::string& name, const std::map<std::string, std::string>& files) {
-    const auto [at, fresh] = waveBanks.try_emplace(name);
-    if (const auto f = files.find(name); fresh && f != files.end()) {
-      WaveBank& bank = at->second;
-      const std::string host = vfs->ChunkName(f->second);
-      if (!host.empty()) bank.file = MappedFile::Open(host.substr(1));
-      if (!bank.file)
-        if (auto data = vfs->ReadFile(f->second)) bank.file = MappedFile::FromBytes(std::move(*data));
-      if (bank.file && !ParseWaveBank(bank.file->data(), bank.file->size(), &bank.info)) bank.file = nullptr;
-    }
-    return at->second.file ? &at->second : nullptr;
+  const SoundDesk::Sound* Now() const { return desk ? desk->Find(chosen) : nullptr; }
+  const SoundDesk::Take& TakeOf(const SoundDesk::Sound& c) const { return c.takes[static_cast<size_t>(take)]; }
+  bool Heard(const SoundDesk::Sound& c) const { return made && made->wave == TakeOf(c).Key() && made->battle == battle; }  // (what is chosen is made)
+  SoundBook::Sound WordsOf(const std::string& key) const {
+    const auto at = desk->Book().sounds.find(key);
+    return at == desk->Book().sounds.end() ? SoundBook::Sound() : at->second;
   }
 
-  // What a blueprint's Audio names; a cue that is there already is not added again.
-  void AddUses(const render::BpValue& audio, const std::string& group, const std::string& label) {
-    for (const bool fire : {true, false})  // (the shot itself first)
-      for (const auto& [event, sound] : audio.fields) {
-        const std::string key = Lower(sound["Bank"].StringOr("") + "/" + sound["Cue"].StringOr(""));
-        if ((Lower(event) == "fire") != fire || !cues.count(key) || std::any_of(uses.begin(), uses.end(), [&](const Use& u) { return u.cue == key; })) continue;
-        uses.push_back({group, label.empty() ? Words(event) : label + (fire ? "" : ", " + Lower(Words(event))), key});
-      }
-  }
-  void ReadUnit(const std::string& id) {
-    unit = id;
-    uses.clear();
-    const auto file = id.empty() ? std::nullopt : vfs->ReadFile("/units/" + id + "/" + id + "_unit.bp");
-    render::BpValue bp;
-    if (!file || !render::ReadBlueprintFile(*file, &bp)) return;
-    for (const render::BpValue& w : bp["Weapon"].items) AddUses(w["Audio"], "Weapons", w["DisplayName"].StringOr(Words(w["Label"].StringOr("Weapon"))));
-    for (const render::BpValue& w : bp["Weapon"].items) {
-      const std::string id2 = w["ProjectileId"].StringOr("");
-      const auto shot = id2.empty() ? std::nullopt : vfs->ReadFile(id2);
-      render::BpValue p;
-      if (shot && render::ReadBlueprintFile(*shot, &p)) AddUses(p["Audio"], "Its shots", w["DisplayName"].StringOr("Shot"));
-    }
-    AddUses(bp["Audio"], "The unit", "");
-  }
-
-  // --- what is kept ---
-
-  void ReadKept() {
-    std::ifstream in(work + "/sounds.json", std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    render::JsonValue v;
-    std::string why;
-    if (text.empty() || !render::ReadJson(text, &v, &why)) return;
-    for (const auto& [wave, values] : v["waves"].members) {
-      SoundChain c;
-      for (const Value& k : kValues) c.*k.value = static_cast<float>(values[k.name].NumberOr(static_cast<double>(c.*k.value)));
-      chains[wave] = c;
-    }
-    for (const auto& [cue, values] : v["sounds"].members) verdicts[cue] = {std::clamp(static_cast<int>(values["stars"].NumberOr(0)), 0, 5), values["note"].StringOr("")};
-  }
-  void Keep() const {
-    const std::string file = work + "/sounds.json";
-    {
-      std::ofstream out(file + ".new", std::ios::binary);
-      out << "{\"waves\": {";
-      const char* comma = "\n";
-      for (const auto& [wave, c] : chains) {
-        out << comma << "  " << maptool::Quoted(wave) << ": {";
-        const char* between = "";
-        for (const Value& k : kValues)
-          if (c.*k.value != SoundChain().*k.value) {
-            char number[64];
-            std::snprintf(number, sizeof number, "%s\"%s\": %.4g", between, k.name, static_cast<double>(c.*k.value));
-            out << number;
-            between = ", ";
-          }
-        out << "}";
-        comma = ",\n";
-      }
-      out << "},\n\"sounds\": {";
-      comma = "\n";
-      for (const auto& [cue, v] : verdicts) {
-        if (!v.stars && v.note.empty()) continue;
-        out << comma << "  " << maptool::Quoted(cue) << ": {\"stars\": " << v.stars << ", \"note\": " << maptool::Quoted(v.note) << "}";
-        comma = ",\n";
-      }
-      out << "}}\n";
-      if (!out.flush()) return;
-    }
-    std::error_code wrong;
-    std::filesystem::rename(file + ".new", file, wrong);
-  }
-
-  const Cue* Now() const {
-    const auto at = cues.find(chosen);
-    return at == cues.end() ? nullptr : &at->second;
-  }
-  const Take& TakeOf(const Cue& c) const { return c.takes[static_cast<size_t>(take)]; }
-  bool Heard(const Cue& c) const { return made && made->wave == TakeOf(c).Key(); }  // (what is chosen is made)
-  SoundChain ChainOf(const std::string& wave) const {
-    const auto at = chains.find(wave);
-    return at == chains.end() ? SoundChain() : at->second;
-  }
-  bool Changed(const Cue& c) const {
-    return std::any_of(c.takes.begin(), c.takes.end(), [this](const Take& t) { return chains.count(t.Key()) != 0; });
-  }
-  void Put(const std::map<std::string, SoundChain>& values) {
-    for (const auto& [wave, c] : values) {
-      if (c == SoundChain()) chains.erase(wave);
-      else chains[wave] = c;
-    }
-  }
-  // Every take of the sound gets it. One drag is one step of undo.
-  void Change(const SoundChain& to, bool done) {
-    const Cue* c = Now();
-    if (!c) return;
-    if (!dragging) {
-      Step step{.cue = c->key, .before = {}, .after = {}};
-      for (const Take& t : c->takes) step.before[t.Key()] = ChainOf(t.Key());
-      undo.push_back(std::move(step));
-      redo.clear();
-    }
-    dragging = true;
-    for (const Take& t : c->takes) undo.back().after[t.Key()] = to;
-    Put(undo.back().after);
+  // One drag is one step of undo.
+  template <class F>
+  void Change(const F& change, bool done) {
+    after = true;
+    if (desk->Change(group, change, dragging)) dragging = true;
     if (done) EndChange();
   }
   void EndChange() {
+    if (dragging) desk->Keep();
     dragging = false;
-    if (!undo.empty() && undo.back().before == undo.back().after) undo.pop_back();
-    Keep();
   }
-  void Back(std::vector<Step>& from, std::vector<Step>& to, bool isUndo) {
-    if (from.empty() || dragging) return;
-    to.push_back(std::move(from.back()));
-    from.pop_back();
-    Put(isUndo ? to.back().before : to.back().after);
-    if (chosen != to.back().cue) Choose(to.back().cue, false);
-    Keep();
+  void Back(bool isUndo) {
+    if (dragging || !desk) return;
+    const std::vector<std::string> sounds = isUndo ? desk->Undo() : desk->Redo();
+    if (!sounds.empty() && std::find(sounds.begin(), sounds.end(), chosen) == sounds.end()) Choose(sounds[0], false);
   }
 
   // --- playing ---
@@ -433,7 +263,7 @@ struct SoundPage::Impl {
   // Once a frame: what is chosen is made, on a thread; what was made is taken.
   void Work() {
     if (dragging && !ImGui::IsMouseDown(0)) EndChange();
-    const Cue* c = Now();
+    const SoundDesk::Sound* c = Now();
     if (making.valid() && making.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       made = making.get();
       if (c && Heard(*c)) {
@@ -441,10 +271,16 @@ struct SoundPage::Impl {
         else if (wanted) Start();
       }
     }
-    if (c && !making.valid() && (!Heard(*c) || !(made->chain == ChainOf(made->wave)))) {
-      const Take& t = TakeOf(*c);
-      const WaveBank& bank = waveBanks[t.bank];
-      making = std::async(std::launch::async, Make, bank.file, bank.info.entries[static_cast<size_t>(t.wave)], t.Key(), ChainOf(t.Key()), t.loops, Heard(*c) ? made->before : nullptr);
+    if (c && !making.valid()) {
+      const SoundDesk::Take& t = TakeOf(*c);
+      const SoundVariety variety = battle ? WordsOf(c->key).variety : SoundVariety();
+      if (!Heard(*c) || !(made->recipe == desk->RecipeOf(t)) || !(made->variety == variety)) {
+        std::vector<SoundDesk::Job> jobs{desk->JobOf(t)};
+        if (battle)
+          for (const SoundDesk::Take& other : c->takes)
+            if (other.Key() != t.Key()) jobs.push_back(desk->JobOf(other));
+        making = std::async(std::launch::async, Make, std::move(jobs), battle, variety, made && made->wave == t.Key() ? made->one : nullptr);
+      }
     }
     if (playing) {
       playing->after = HearsAfter();
@@ -457,11 +293,11 @@ struct SoundPage::Impl {
   }
   void Give() {
     const float most = std::max({made->pictures[0].peak, made->pictures[1].peak, 0.01f});
-    playing->Set(made->before, made->after, TakeOf(*Now()).loops ? 0 : Mixer::kRate * 2 / 5, std::min(1.0f, 0.97f / most));
+    playing->Set(made->before, made->after, TakeOf(*Now()).loops && !battle ? 0 : Mixer::kRate * 2 / 5, std::min(1.0f, 0.97f / most));
   }
   void Start() {
     Stop();
-    const Cue* c = Now();
+    const SoundDesk::Sound* c = Now();
     wanted = c && !Heard(*c);  // (Work)
     if (!c || wanted) return;
     if (!device && aloud) device = OpenOutputDevice(&mixer);
@@ -480,26 +316,45 @@ struct SoundPage::Impl {
     wanted = false;
   }
   void Choose(const std::string& cue, bool play = true) {
-    if (dragging) EndChange();
+    EndChange();
+    group = {cue};
     if (chosen != cue) {
       Stop();
       chosen = cue;
-      take = 0;
+      take = 0, layer = adding = -1, name[0] = 0;
       if (blind.on) blind.on = again = false;
-      const auto v = verdicts.find(cue);
-      std::snprintf(note, sizeof note, "%s", v == verdicts.end() ? "" : v->second.note.c_str());
+      std::snprintf(note, sizeof note, "%s", WordsOf(cue).note.c_str());
     }
     if (play) Start();
   }
+  void ChooseAlso(const std::string& cue) {  // or away with it
+    if (chosen.empty()) return Choose(cue);
+    std::vector<std::string> all = group;
+    const auto at = std::find(all.begin(), all.end(), cue);
+    if (at == all.end()) all.push_back(cue);
+    else if (all.size() > 1) all.erase(at);
+    if (std::find(all.begin(), all.end(), chosen) == all.end()) Choose(all[0], false);
+    group = all;
+  }
 
-  // --- the panels ---
+  // --- the list ---
 
-  void SoundRow(const Cue& c, const std::string& label) {
-    const auto v = verdicts.find(c.key);
-    std::string small = v != verdicts.end() && v->second.stars ? std::to_string(v->second.stars) + " of 5" : "";
-    if (Changed(c)) small += small.empty() ? "New" : ", new";
-    if (Row(c.key.c_str(), label, small, c.key == chosen)) Choose(c.key);
-    Tip(c.name + (c.takes.size() > 1 ? ", " + std::to_string(c.takes.size()) + " takes" : ""));
+  void SoundRow(const SoundDesk::Sound& c, const std::string& label) {
+    const int stars = WordsOf(c.key).stars;
+    std::string right = stars ? std::to_string(stars) + " of 5" : "";
+    if (desk->Changed(c)) right += right.empty() ? "New" : ", new";
+    if (Row(c.key.c_str(), label, right, std::find(group.begin(), group.end(), c.key) != group.end())) {
+      if (ImGui::GetIO().KeyCtrl) ChooseAlso(c.key);
+      else Choose(c.key);
+    }
+    Tip(c.name + (c.takes.size() > 1 ? ", " + std::to_string(c.takes.size()) + " takes" : "") + ". Ctrl and a click takes several at once.");
+  }
+  bool OfKind(const SoundDesk::Sound& c) const {
+    const auto in = [&c](const char* part) { return c.bank.find(part) != std::string::npos; };
+    if (kind == 1) return in("weapon");
+    if (kind == 2) return in("destroy") || in("explosion") || in("impact");
+    if (kind == 3) return in("interface") || in("select");
+    return kind == 0 || desk->Changed(c) || desk->Book().sounds.count(c.key) != 0;
   }
   void List(float most) {
     BeginPanel("##sounds", ImVec2(S(kEdge), S(kRailTop)), kListWidth, how == 0 ? 0 : most / look.scale, 14, ImVec2(0, 0), most);
@@ -508,10 +363,10 @@ struct SoundPage::Impl {
     Gap(10);
     if (how == 0) {
       if (uses.empty()) Hint(unit.empty() ? "Choose a unit at the top left to hear its sounds." : "This unit has no sounds of its own.");
-      std::string group;
-      for (const Use& u : uses) {
-        if (u.group != group) Heading((group = u.group).c_str());
-        SoundRow(cues[u.cue], u.label);
+      std::string part;
+      for (const SoundDesk::Use& u : uses) {
+        if (u.group != part) Heading((part = u.group).c_str());
+        SoundRow(*desk->Find(u.sound), u.label);
       }
       EndPanel();
       return;
@@ -521,28 +376,28 @@ struct SoundPage::Impl {
     const char* kinds[] = {"All", "Guns", "Booms", "Menu", "New"};
     Choice("##kinds", kinds, 5, &kind);
     Gap(8);
-    ImGui::BeginChild("##allsounds", ImVec2(0, 0));
+    std::vector<const SoundDesk::Sound*> shown;
     const std::string words = Lower(search);
-    int n = 0, more = 0;
-    for (const auto& [key, c] : cues) {
-      const auto in = [&c](const char* part) { return c.bank.find(part) != std::string::npos; };
-      if ((kind == 1 && !in("weapon")) || (kind == 2 && !in("destroy") && !in("explosion") && !in("impact")) || (kind == 3 && !in("interface") && !in("select"))) continue;
-      if (kind == 4 && !Changed(c) && !verdicts.count(key)) continue;
-      bool fits = true;
-      for (size_t at = 0; at < words.size() && fits;) {
-        const size_t end = std::min(words.find(' ', at), words.size());
-        fits = c.all.find(words.substr(at, end - at)) != std::string::npos;
-        at = end + 1;
-      }
-      if (!fits || (n >= 200 && ++more)) continue;
-      ++n;
-      SoundRow(c, c.label);
-    }
-    if (!n) Hint(kind == 4 ? "Nothing changed or rated yet." : "No sound by that name.");
-    if (more) Hint(("And " + std::to_string(more) + " more: search for them.").c_str());
+    for (const auto& [key, c] : desk->Sounds())
+      if (OfKind(c) && SoundDesk::Fits(c, words)) shown.push_back(&c);
+    const bool takeAll = shown.size() > 1 && shown.size() <= 60;  // (more than that are not meant)
+    ImGui::BeginChild("##allsounds", ImVec2(0, takeAll ? -S(42) : 0));
+    for (size_t i = 0; i < std::min<size_t>(shown.size(), 200); ++i) SoundRow(*shown[i], shown[i]->label);
+    if (shown.empty()) Hint(kind == 4 ? "Nothing changed or rated yet." : "No sound by that name.");
+    if (shown.size() > 200) Hint(("And " + std::to_string(shown.size() - 200) + " more: search for them.").c_str());
     ImGui::EndChild();
+    if (takeAll) {
+      Gap(8);
+      if (Button(("Take all " + std::to_string(shown.size())).c_str(), {.width = -1})) {
+        Choose(shown[0]->key, false);
+        for (size_t i = 1; i < shown.size(); ++i) group.push_back(shown[i]->key);
+      }
+      Tip("What you change is then set on all of them");
+    }
     EndPanel();
   }
+
+  // --- the player ---
 
   static void DrawShape(ImDrawList* list, ImVec2 at, ImVec2 is, const Picture& p, float most, ImU32 colour) {
     const float y = at.y + is.y / 2, each = is.x / kColumns;
@@ -552,15 +407,115 @@ struct SoundPage::Impl {
       list->AddRectFilled(ImVec2(x, y - std::max(high / most * is.y / 2, S(0.5f))), ImVec2(x + each, y - std::min(low / most * is.y / 2, -S(0.5f))), colour);
     }
   }
+  float LayerSeconds(const SoundLayer& l) {
+    for (const MadeSound& m : MadeSounds())
+      if (l.from == "made:" + std::string(m.id)) return l.length > 0 ? l.length : m.seconds;
+    float all = 0;
+    if (const auto there = desk->LayerOf(l.from)) all = std::max(0.0f, static_cast<float>(there->frames()) / Mixer::kRate - l.skip) / std::exp2(l.pitch / 12);
+    return l.length > 0 ? std::min(l.length, all) : all;
+  }
+  // The layers under the two shapes: each a bar that is moved, and made longer or shorter at its end.
+  void Lanes(const SoundDesk::Sound& c, float wide, float each) {
+    const SoundRecipe now = desk->RecipeOf(TakeOf(c));
+    const ImVec2 at = ImGui::GetCursorScreenPos(), mouse = ImGui::GetIO().MousePos;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const int count = static_cast<int>(now.layers.size());
+    ImGui::InvisibleButton("##lanes", ImVec2(wide, each * static_cast<float>(count)));
+    const bool pressed = ImGui::IsItemActivated(), over = ImGui::IsItemHovered();
+    if (!ImGui::IsItemActive()) layerHeld = -1;
+    const float seconds = std::max(made->seconds, 0.05f);
+    for (int i = 0; i < count; ++i) {
+      const SoundLayer& l = now.layers[static_cast<size_t>(i)];
+      const ImVec2 a(at.x + wide * std::min(l.at / seconds, 0.98f), at.y + each * static_cast<float>(i) + S(2));
+      const ImVec2 b(std::min(at.x + wide, std::max(a.x + S(14), at.x + wide * (l.at + LayerSeconds(l)) / seconds)), a.y + each - S(4));
+      const bool here = over && mouse.x >= a.x - S(4) && mouse.x <= b.x + S(4) && mouse.y >= a.y && mouse.y < b.y, end = here && mouse.x > b.x - S(7);
+      if (end || (layerHeld == i && layerEnd)) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+      if (pressed && here) layerHeld = layer = i, layerEnd = end, held = mouse.x - (end ? b.x : a.x), tab = 1, adding = -1;
+      list->AddRectFilled(a, b, i == layer ? look.theme->soft : Ink(here ? 0.16f : 0.1f), S(6));
+      if (i == layer) list->AddRect(a, b, look.theme->accent, S(6));
+      PutText(list, ImVec2(a.x + S(8), (a.y + b.y) / 2), desk->LayerName(l.from), kTiny, l.on ? look.theme->text : look.theme->quiet, false, kLeft, std::max(S(10), at.x + wide - a.x - S(12)));
+    }
+    if (layerHeld < 0 || layerHeld >= count || ImGui::GetIO().MouseDelta.x == 0) return;
+    const float place = std::clamp((mouse.x - held - at.x) / wide, 0.0f, 1.0f) * seconds;
+    Change([place, i = static_cast<size_t>(layerHeld), end = layerEnd](SoundRecipe& r) {
+      if (i >= r.layers.size()) return;
+      if (end) r.layers[i].length = std::clamp(place - r.layers[i].at, 0.02f, 30.0f);
+      else r.layers[i].at = place;
+    }, false);
+  }
+
+  // Deep at the left, high at the right: what both hold, and the tone's four dots.
+  void Tones(const SoundDesk::Sound& c, ImVec2 a, ImVec2 b) {
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(a, b, Ink(0.035f), S(kRoundInside));
+    const float left = a.x + S(12), wide = b.x - a.x - S(24), top = a.y + S(20), high = b.y - a.y - S(44), middle = top + high / 2;
+    const char* marks[] = {"Deep", "Middle", "High"};
+    const Align aligns[] = {kLeft, kMiddle, kRight};
+    for (int i = 0; i < 3; ++i) PutText(list, ImVec2(left + wide * static_cast<float>(i) / 2, b.y - S(11)), marks[i], kTiny, look.theme->quiet, false, aligns[i]);
+    if (blind.on || !Heard(c)) return;
+    const float loudest = *std::max_element(made->pictures[0].bands.begin(), made->pictures[0].bands.end()) + 6;
+    ImVec2 line[kBands];
+    for (int i = 0; i < 2; ++i) {
+      for (int k = 0; k < kBands; ++k)
+        line[k] = ImVec2(left + wide * static_cast<float>(k) / (kBands - 1), top + high * std::clamp((loudest - made->pictures[i].bands[static_cast<size_t>(k)]) / 60, 0.0f, 1.0f));
+      list->AddPolyline(line, kBands, i ? look.theme->accent : Ink(0.45f), S(i ? 2.0f : 1.5f));
+    }
+    const SoundChain now = desk->RecipeOf(TakeOf(c)).chain;
+    const float all = std::log(kHighest / kLowest);
+    const auto x = [&](float hz) { return left + wide * std::log(hz / kLowest) / all; };
+    const auto y = [&](float level) { return middle - level / 18 * high / 2; };
+    const auto dot = [&](int i) { return ImVec2(x(now.*kTones[i].hz), y(now.*kTones[i].level)); };
+    list->AddLine(ImVec2(left, middle), ImVec2(left + wide, middle), Ink(0.12f), S(1));
+    for (int k = 0; k < kBands; ++k) {
+      const float hz = kLowest * std::exp(all * static_cast<float>(k) / (kBands - 1));
+      line[k] = ImVec2(x(hz), std::clamp(y(ToneAt(now, hz)), top, top + high));
+    }
+    list->AddPolyline(line, kBands, Faded(look.theme->text, 0.55f), S(1.2f));
+    const ImVec2 mouse = ImGui::GetIO().MousePos, back = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(a);
+    ImGui::InvisibleButton("##tones", ImVec2(b.x - a.x, b.y - a.y));
+    if (!ImGui::IsItemActive()) toneHeld = -1;
+    int nearest = -1;
+    float closest = S(14) * S(14);
+    for (int i = 0; i < 4 && ImGui::IsItemHovered(); ++i) {
+      const ImVec2 p = dot(i);
+      const float off = (mouse.x - p.x) * (mouse.x - p.x) + (mouse.y - p.y) * (mouse.y - p.y);
+      if (off < closest) closest = off, nearest = i;
+    }
+    if (ImGui::IsItemActivated()) toneHeld = nearest;
+    const bool twice = nearest >= 0 && ImGui::IsMouseDoubleClicked(0);
+    for (int i = 0; i < 4; ++i) {
+      const bool on = i == toneHeld || (toneHeld < 0 && i == nearest);
+      list->AddCircleFilled(dot(i), S(on ? 7 : 5.5f), look.theme->panel);
+      list->AddCircle(dot(i), S(on ? 7 : 5.5f), now.*kTones[i].level != 0 || on ? look.theme->accent : look.theme->quiet, 0, S(2));
+      if (!on) continue;
+      char text[64];
+      std::snprintf(text, sizeof text, "%s  %.0f Hz  %+.1f dB", kTones[i].name, static_cast<double>(now.*kTones[i].hz), static_cast<double>(now.*kTones[i].level));
+      PutText(list, ImVec2((a.x + b.x) / 2, a.y + S(11)), text, kTiny, look.theme->text, false, kMiddle);
+    }
+    const int t = twice ? nearest : toneHeld;
+    if (t >= 0 && (twice || ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0)) {
+      const SoundChain plain;
+      const float hz = twice ? plain.*kTones[t].hz : std::clamp(kLowest * std::exp(all * (mouse.x - left) / wide), kTones[t].low, kTones[t].high);
+      float level = twice ? 0 : std::clamp((middle - mouse.y) / (high / 2) * 18, -18.0f, 18.0f);
+      if (std::fabs(level) < 0.4f) level = 0;
+      Change([=](SoundRecipe& r) { r.chain.*kTones[t].hz = hz, r.chain.*kTones[t].level = level; }, twice);
+      if (twice) toneHeld = -1;
+    }
+    ImGui::SetCursorScreenPos(back);
+  }
+
   void Player() {
-    const Cue* c = Now();
+    const SoundDesk::Sound* c = Now();
     if (!c) return;
     const bool there = Heard(*c);
     const ImVec2 window = ImGui::GetIO().DisplaySize;
     BeginPanel("##player", ImVec2(S(kEdge + kListWidth + 12), window.y - S(kEdge)), std::max(420.0f, window.x / look.scale - 2 * kEdge - kListWidth - kSideWidth - 24), 0, 14, ImVec2(0, 1));
-    const float room = ImGui::GetContentRegionAvail().x, bandsWide = room > S(760) ? S(250) : 0, wide = room - (bandsWide > 0 ? bandsWide + S(16) : 0), tall = S(64), both = tall * 2 + S(8);
+    const float room = ImGui::GetContentRegionAvail().x, bandsWide = room > S(760) ? S(290) : 0, wide = room - (bandsWide > 0 ? bandsWide + S(16) : 0), tall = S(64), both = tall * 2 + S(8);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     ImDrawList* list = ImGui::GetWindowDrawList();
+    if (bandsWide > 0) Tones(*c, ImVec2(at.x + wide + S(16), at.y), ImVec2(at.x + wide + S(16) + bandsWide, at.y + both));
+    ImGui::SetCursorScreenPos(at);
     ImGui::InvisibleButton("##place", ImVec2(wide, both));
     if (ImGui::IsItemActive() && there && (ImGui::IsItemActivated() || ImGui::GetIO().MouseDelta.x != 0)) {
       if (!playing) Start();
@@ -574,32 +529,22 @@ struct SoundPage::Impl {
       list->AddRectFilled(a, ImVec2(a.x + wide, a.y + tall), Ink(on ? 0.07f : 0.035f), S(kRoundInside));
       if (blind.on) PutText(list, ImVec2(a.x + wide / 2, a.y + tall / 2), "Hidden until you pick", kSmall, look.theme->quiet, false, kMiddle);
       else if (there) DrawShape(list, ImVec2(a.x, a.y + S(3)), ImVec2(wide, tall - S(6)), made->pictures[i], std::max({made->pictures[0].peak, made->pictures[1].peak, 0.01f}), on ? look.theme->accent : Ink(0.3f));
-      const char* name = blind.on ? letters[i] : names[i];
-      list->AddRectFilled(ImVec2(a.x + wide - S(18) - TextSize(name, kTiny).x, a.y + S(3)), ImVec2(a.x + wide - S(3), a.y + S(21)), look.theme->panel, S(6));
-      PutText(list, ImVec2(a.x + wide - S(10), a.y + S(12)), name, kTiny, on ? look.theme->chosen : look.theme->quiet, false, kRight);
+      const char* word = blind.on ? letters[i] : names[i];
+      list->AddRectFilled(ImVec2(a.x + wide - S(18) - TextSize(word, kTiny).x, a.y + S(3)), ImVec2(a.x + wide - S(3), a.y + S(21)), look.theme->panel, S(6));
+      PutText(list, ImVec2(a.x + wide - S(10), a.y + S(12)), word, kTiny, on ? look.theme->chosen : look.theme->quiet, false, kRight);
+    }
+    float under = at.y + both;
+    if (there && !blind.on && !battle && !desk->RecipeOf(TakeOf(*c)).layers.empty()) {
+      Gap(6);
+      Lanes(*c, wide, S(24));
+      under = ImGui::GetItemRectMax().y;
     }
     if (playing && there) {
       const float x = at.x + wide * std::min(static_cast<float>(playing->place) / (std::max(made->seconds, 0.01f) * Mixer::kRate), 1.0f);
-      list->AddLine(ImVec2(x, at.y), ImVec2(x, at.y + both), look.theme->text, S(1.5f));
-    }
-    if (bandsWide > 0) {  // deep at the left, high at the right
-      const ImVec2 a(at.x + wide + S(16), at.y), b(a.x + bandsWide, a.y + both);
-      list->AddRectFilled(a, b, Ink(0.035f), S(kRoundInside));
-      if (there && !blind.on) {
-        const float top = *std::max_element(made->pictures[0].bands.begin(), made->pictures[0].bands.end()) + 6, high = b.y - a.y - S(34);
-        for (int i = 0; i < 2; ++i) {
-          ImVec2 line[kBands];
-          for (int k = 0; k < kBands; ++k)
-            line[k] = ImVec2(a.x + S(10) + (bandsWide - S(20)) * static_cast<float>(k) / (kBands - 1), a.y + S(10) + high * std::clamp((top - made->pictures[i].bands[static_cast<size_t>(k)]) / 60, 0.0f, 1.0f));
-          list->AddPolyline(line, kBands, i ? look.theme->accent : Ink(0.45f), S(i ? 2.0f : 1.5f));
-        }
-      }
-      const char* marks[] = {"Deep", "Middle", "High"};
-      const Align aligns[] = {kLeft, kMiddle, kRight};
-      for (int i = 0; i < 3; ++i) PutText(list, ImVec2(a.x + S(10) + (bandsWide - S(20)) * static_cast<float>(i) / 2, b.y - S(11)), marks[i], kTiny, look.theme->quiet, false, aligns[i]);
+      list->AddLine(ImVec2(x, at.y), ImVec2(x, under), look.theme->text, S(1.5f));
     }
     Gap(10);
-    const float y = ImGui::GetCursorPosY();
+    const float y = ImGui::GetCursorPosY(), line = ImGui::GetCursorScreenPos().y;
     auto next = [y](float gap) {
       ImGui::SameLine(0, S(gap));
       ImGui::SetCursorPosY(y);
@@ -610,6 +555,8 @@ struct SoundPage::Impl {
     }
     next(4);
     if (IconButton("##again", icon::kLoop, "Again and again", true, again)) again = !again;
+    next(4);
+    if (IconButton("##battle", icon::kWeapons, "As in a battle: many of them at once", !blind.on, battle)) battle = !battle, Start();
     next(12);
     ImGui::BeginChild("##which", ImVec2(S(170), S(34)));
     int heard = (blind.on ? blind.heardB : after) ? 1 : 0;
@@ -618,7 +565,7 @@ struct SoundPage::Impl {
     Tip("The B key changes it while it plays. Both are equally loud.");
     next(12);
     if (!blind.on) {
-      if (Button("Blind test", {.enabled = there && made->chain.Any()})) {
+      if (Button("Blind test", {.enabled = there && made->recipe.Any()})) {
         static std::mt19937 dice(std::random_device{}());
         blind.on = again = true, blind.heardB = false, blind.swapped = dice() & 1;
         Start();
@@ -648,82 +595,301 @@ struct SoundPage::Impl {
     if (there && room > S(700)) {
       char text[32];
       std::snprintf(text, sizeof text, "%.1f s", static_cast<double>(made->seconds));
-      PutText(list, ImVec2(at.x + room, at.y + both + S(26)), text, kSmall, look.theme->quiet, false, kRight);
+      PutText(list, ImVec2(at.x + room, line + S(16)), text, kSmall, look.theme->quiet, false, kRight);
     }
     EndPanel();
   }
 
+  // --- the side ---
+
   void Side() {
-    const Cue* c = Now();
+    const SoundDesk::Sound* c = Now();
     if (!c) {
       Title("Sound", "Choose a sound at the left. It plays at once.");
-      if (cues.empty()) Hint("The game's sounds were not found.");
+      if (!desk || desk->Sounds().empty()) Hint("The game's sounds were not found.");
       return;
     }
     ImGui::PushID(c->key.c_str());
-    Title(c->label.c_str(), "The game's own file stays as it is. Every change is kept at once.");
-    if (const int count = std::min(6, static_cast<int>(c->takes.size())); count > 1) {
+    if (group.size() > 1) Title((std::to_string(group.size()) + " sounds").c_str(), ("You hear: " + c->label + ". What you move is set on all of them.").c_str());
+    else Title(c->label.c_str(), "Every change is kept at once.");
+    Gap(12);
+    const char* tabs[] = {"Shape", "Layers", "Keep"};
+    Choice("##tabs", tabs, 3, &tab);
+    if (tab == 0) Shape(*c);
+    else if (tab == 1) Layers(*c);
+    else Kept(*c);
+    ImGui::PopID();
+  }
+
+  void Put(const SoundRecipe& r) {
+    Change([&r](SoundRecipe& x) { x = r; }, true);
+    Start();
+  }
+
+  void Shape(const SoundDesk::Sound& c) {
+    if (const int count = std::min(6, static_cast<int>(c.takes.size())); count > 1) {
       Heading("Takes");
       const char* names[] = {"1", "2", "3", "4", "5", "6"};
       if (Choice("##takes", names, count, &take)) Start();
       Tip("The game plays one of them at random. Changes go to all of them.");
     }
-    SoundChain now = ChainOf(TakeOf(*c).Key());
+    SoundRecipe now = desk->RecipeOf(TakeOf(c));
     Heading("Start from");
     const float room = ImGui::GetContentRegionAvail().x / look.scale;
-    for (int i = 0; i < IM_ARRAYSIZE(kRecipes); ++i) {
-      if (i % 2) ImGui::SameLine(0, S(8));
-      else if (i) Gap(8);
-      if (Button(kRecipes[i].name, {.on = now == kRecipes[i].chain, .width = (room - 8) / 2})) Change(now = kRecipes[i].chain, true), after = true, Start();
-      Tip(kRecipes[i].tip);
-    }
-    auto slide = [&](const char* name, float SoundChain::* v, float low, float high, SliderLook how, const char* tip) {
-      how.plain = SoundChain().*v;
-      const Slid s = Slider(name, &(now.*v), low, high, how);
-      if (*tip) Tip(tip);
-      if (s.changed) after = true, Change(now, false);
-      if (s.done && dragging) EndChange();
+    int n = 0;
+    const auto place = [&n] {
+      if (n % 2) ImGui::SameLine(0, S(8));
+      else if (n) Gap(8);
+      ++n;
     };
-    const SliderLook share{.unit = "%", .as = 100}, decibels{.unit = "dB", .digits = 1};
+    for (const StartFrom& s : kStarts) {
+      place();
+      if (Button(s.name, {.on = now.chain == s.chain, .width = (room - 8) / 2})) {
+        Change([&s](SoundRecipe& r) { r.chain = s.chain; }, true);
+        Start();
+      }
+      Tip(s.tip);
+    }
+    for (const auto& [own, r] : desk->Book().recipes) {
+      place();
+      if (Button(own.c_str(), {.on = now == r, .width = (room - 8) / 2})) Put(SoundRecipe(r));
+      Tip("Your own, with its layers");
+    }
+    auto slide = [&](const char* label, float SoundChain::* v, float low, float high, SliderLook how, const char* tip) {
+      how.plain = SoundChain().*v;
+      const Slid s = Slider(label, &(now.chain.*v), low, high, how);
+      if (*tip) Tip(tip);
+      if (s.changed) Change([v, value = now.chain.*v](SoundRecipe& r) { r.chain.*v = value; }, false);
+      if (s.done) EndChange();
+    };
+    const SliderLook share{.unit = "%", .as = 100}, decibels{.unit = "dB", .digits = 1}, seconds{.unit = "s", .digits = 2, .bySquare = true};
+    const float lasts = made && made->one ? std::clamp(static_cast<float>(made->one->frames()) / Mixer::kRate, 0.1f, 20.0f) : 2;
     Heading("Punch");
     slide("Crack", &SoundChain::crack, 0, 1, share, "The first moment harder");
+    if (now.chain.crack > 0) slide("How full", &SoundChain::crackLength, 0.2f, 4, share, "Less is sharper, more is fuller");
     slide("Weight", &SoundChain::weight, 0, 1, share, "A deep thump under it");
-    if (now.weight > 0) slide("How deep", &SoundChain::weightHz, 25, 120, {.unit = "Hz"}, "Lower is bigger");
+    if (now.chain.weight > 0) slide("How deep", &SoundChain::weightHz, 25, 120, {.unit = "Hz"}, "Lower is bigger");
     Heading("Clarity");
     slide("Air", &SoundChain::air, 0, 1, share, "The highest tones, which the game's files do not have");
+    slide("Tight", &SoundChain::tight, 0, 1, share, "Dies away sooner: shorter, drier, clearer");
     slide("Clean", &SoundChain::clean, 0, 1, share, "Takes out the hiss");
     slide("Warmth", &SoundChain::warmth, 0, 1, share, "Thicker, a little rough");
     Heading("Space");
     slide("Echo", &SoundChain::tail, 0, 1, share, "Open land answering");
-    if (now.tail > 0) slide("How long", &SoundChain::tailSeconds, 0.2f, 5, {.unit = "s", .digits = 1}, "How long it rolls on");
+    if (now.chain.tail > 0) {
+      slide("How long", &SoundChain::tailSeconds, 0.2f, 6, {.unit = "s", .digits = 1}, "How long it rolls on");
+      slide("How bright", &SoundChain::tailTone, 0, 1, share, "Dull is far and soft, bright is near and hard");
+    }
     Heading("Tone");
-    slide("Low", &SoundChain::low, -12, 12, decibels, "");
-    slide("Middle", &SoundChain::middle, -12, 12, decibels, "");
-    slide("High", &SoundChain::high, -12, 12, decibels, "");
+    for (const Tone& t : kTones) slide(t.name, t.level, -18, 18, decibels, "Or drag its dot on the curve below, which also moves it deeper or higher");
+    Heading("The recording");
+    slide("Pitch", &SoundChain::pitch, -12, 12, {.digits = 1}, "In half tones. Lower is bigger and longer.");
+    if (!TakeOf(c).loops) {
+      slide("Cut the start", &SoundChain::cutStart, 0, lasts * 0.9f, seconds, "");
+      slide("Cut the end", &SoundChain::cutEnd, 0, lasts * 0.9f, seconds, "");
+      slide("Fade out", &SoundChain::fadeOut, 0, lasts, seconds, "");
+    }
     slide("Louder", &SoundChain::louder, -12, 12, decibels, "Than the original. At 0 both are equally loud.");
     Gap(6);
     const float third = (room - 16) / 3;
     if (Button("Copy", {.enabled = now.Any(), .width = third})) copied = now, hasCopy = true;
-    Tip("These values, for another sound");
+    Tip("All of this with its layers, for another sound");
     ImGui::SameLine(0, S(8));
-    if (Button("Paste", {.enabled = hasCopy, .width = third})) Change(copied, true), after = true, Start();
+    if (Button("Paste", {.enabled = hasCopy, .width = third})) Put(copied);
     ImGui::SameLine(0, S(8));
-    if (Button("Reset", {.enabled = !(now == SoundChain()), .width = third})) Change(SoundChain(), true);
+    if (Button("Reset", {.enabled = !(now == SoundRecipe()), .width = third})) Change([](SoundRecipe& r) { r = SoundRecipe(); }, true);
     Tip("Back to the original");
+  }
+
+  void AddLayer(const std::string& what) {
+    SoundLayer l;
+    l.from = what;
+    Change([&l](SoundRecipe& r) { r.layers.push_back(l); }, true);
+    layer = static_cast<int>(desk->RecipeOf(TakeOf(*Now())).layers.size()) - 1;
+    adding = -1;
+    Start();
+  }
+  // False: the list is another one now.
+  bool LayerRow(const SoundLayer& l, int i, float room) {
+    const float y = ImGui::GetCursorPosY();
+    const size_t at = static_cast<size_t>(i);
+    char level[16];
+    std::snprintf(level, sizeof level, "%+.0f dB", static_cast<double>(l.level));
+    ImGui::BeginChild("##row", ImVec2(S(room - 76), S(34)));
+    if (Row("##layer", desk->LayerName(l.from), level, i == layer && adding < 0)) layer = i, adding = -1;
+    ImGui::EndChild();
+    ImGui::SameLine(0, S(6));
+    ImGui::SetCursorPosY(y);
+    if (IconButton("##on", l.on ? icon::kLook : icon::kHidden, l.on ? "Leave it out" : "Let it play", true, false, 34)) {
+      Change([at](SoundRecipe& r) {
+        if (at < r.layers.size()) r.layers[at].on = !r.layers[at].on;
+      }, true);
+      return false;
+    }
+    ImGui::SameLine(0, S(2));
+    ImGui::SetCursorPosY(y);
+    if (IconButton("##gone", icon::kClose, "Take it away", true, false, 34)) {
+      Change([at](SoundRecipe& r) {
+        if (at < r.layers.size()) r.layers.erase(r.layers.begin() + static_cast<std::ptrdiff_t>(at));
+      }, true);
+      layer = -1;
+      return false;
+    }
+    return true;
+  }
+  void LayerValuesOf(SoundLayer l) {
+    auto slide = [&](const char* label, float SoundLayer::* v, float low, float high, SliderLook how, const char* tip) {
+      how.plain = SoundLayer().*v;
+      const Slid s = Slider(label, &(l.*v), low, high, how);
+      if (*tip) Tip(tip);
+      if (s.changed)
+        Change([v, value = l.*v, at = static_cast<size_t>(layer)](SoundRecipe& r) {
+          if (at < r.layers.size()) r.layers[at].*v = value;
+        }, false);
+      if (s.done) EndChange();
+    };
+    const SliderLook seconds{.unit = "s", .digits = 2, .bySquare = true};
+    Heading(desk->LayerName(l.from).c_str());
+    slide("Level", &SoundLayer::level, -36, 12, {.unit = "dB", .digits = 1}, "Against the original: at 0 it is as loud");
+    slide("Starts after", &SoundLayer::at, 0, 5, seconds, "Or drag its bar under the two shapes");
+    slide("Pitch", &SoundLayer::pitch, -24, 24, {.digits = 1}, "In half tones. Lower is bigger.");
+    slide("Length", &SoundLayer::length, 0, 10, seconds, "0 is all of it");
+    slide("Fade in", &SoundLayer::fadeIn, 0, 3, seconds, "");
+    slide("Fade out", &SoundLayer::fadeOut, 0, 5, seconds, "");
+    if (l.from.compare(0, 5, "made:") != 0) slide("Skip", &SoundLayer::skip, 0, 5, seconds, "Leaves out its start");
+    slide("Nothing below", &SoundLayer::lowCut, 20, 8000, {.unit = "Hz", .bySquare = true}, "Keeps its deep part out of the way");
+    slide("Nothing above", &SoundLayer::highCut, 100, 20000, {.unit = "Hz", .bySquare = true}, "Makes it duller");
+    if (l.from.compare(0, 4, "own:") != 0) return;
+    const std::string own = l.from.substr(4);
+    if (sourceOf != own) {
+      const auto said = desk->Book().own.find(sourceOf = own);
+      std::snprintf(source, sizeof source, "%s", said == desk->Book().own.end() ? "" : said->second.c_str());
+    }
+    Heading("Where it is from, and its licence");
+    Search("##source", source, sizeof source, "Recorded by us, or a page", false);
+    if (ImGui::IsItemDeactivatedAfterEdit()) desk->OwnFrom(own, source);
+  }
+  void Layers(const SoundDesk::Sound& c) {
+    const SoundRecipe now = desk->RecipeOf(TakeOf(c));
+    const int count = static_cast<int>(now.layers.size());
+    const float room = ImGui::GetContentRegionAvail().x / look.scale;
+    Heading("Laid over it");
+    if (!count && adding < 0) adding = 0;
+    if (!count) Hint("Nothing yet. A layer is another sound played with this one: a boom under it, sparks after it.");
+    for (int i = 0; i < count; ++i) {
+      ImGui::PushID(i);
+      const bool same = LayerRow(now.layers[static_cast<size_t>(i)], i, room);
+      ImGui::PopID();
+      if (!same) return;
+    }
+    if (layer >= 0 && layer < count && adding < 0) {
+      ImGui::PushID(layer + 100);
+      LayerValuesOf(now.layers[static_cast<size_t>(layer)]);
+      ImGui::PopID();
+    }
+    Heading("Add a layer");
+    const char* kinds[] = {"Made", "The game's", "Our own"};
+    Choice("##kinds", kinds, 3, &adding);
+    Gap(8);
+    if (adding == 0) {
+      int n = 0;
+      for (const MadeSound& m : MadeSounds()) {
+        if (n % 2) ImGui::SameLine(0, S(8));
+        else if (n) Gap(8);
+        ++n;
+        if (Button(m.name, {.width = (room - 8) / 2})) AddLayer("made:" + std::string(m.id));
+        Tip(m.what);
+      }
+    } else if (adding == 1) {
+      Search("##find", find, sizeof find, "Another sound of the game");
+      Gap(6);
+      const std::string words = Lower(find);
+      int n = 0;
+      if (words.size() > 1)
+        for (const auto& [key, s] : desk->Sounds()) {
+          if (n >= 12 || key == c.key || !SoundDesk::Fits(s, words)) continue;
+          ++n;
+          if (!Row(key.c_str(), s.label, "", false)) continue;
+          AddLayer(s.takes[0].Key());
+          break;
+        }
+      if (!n && words.size() > 1) Hint("No sound by that name.");
+    } else if (adding == 2) {
+      for (const std::string& own : desk->OwnSounds()) {
+        const auto said = desk->Book().own.find(own);
+        const bool known = said != desk->Book().own.end();
+        if (Row(own.c_str(), own, known ? "" : "No source", false)) AddLayer("own:" + own);
+        Tip(known ? said->second : "Choose it, then write down where it is from");
+      }
+      Hint("Put .wav files into the folder: only ones we may give away with the game.");
+      Gap(6);
+      if (Button("Open the folder", {.width = -1})) desk->ShowOwnFolder();
+    }
+  }
+
+  void Kept(const SoundDesk::Sound& c) {
+    SoundBook::Sound words = WordsOf(c.key);
+    const float room = ImGui::GetContentRegionAvail().x / look.scale;
     Heading("Your verdict");
-    Verdict v;
-    if (const auto at = verdicts.find(c->key); at != verdicts.end()) v = at->second;
     const char* stars[] = {"None", "1", "2", "3", "4", "5"};
-    bool said = Choice("##stars", stars, 6, &v.stars);
+    if (Choice("##stars", stars, 6, &words.stars)) desk->Say(c.key, [&words](SoundBook::Sound& s) { s.stars = words.stars; });
     Gap(8);
     Search("##note", note, sizeof note, "A note", false);
-    if (ImGui::IsItemDeactivatedAfterEdit()) v.note = note, said = true;
-    if (said) {
-      if (v.stars || !v.note.empty()) verdicts[c->key] = v;
-      else verdicts.erase(c->key);
-      Keep();
+    if (ImGui::IsItemDeactivatedAfterEdit()) desk->Say(c.key, [this](SoundBook::Sound& s) { s.note = note; });
+    Heading("Every shot a little different");
+    const auto vary = [&](const char* label, float SoundVariety::* v, float most, const SliderLook& how, const char* tip) {
+      const Slid s = Slider(label, &(words.variety.*v), 0, most, how);
+      Tip(tip);
+      if (!s.changed && !s.done) return;
+      for (const std::string& key : group) desk->Say(key, [&words, v](SoundBook::Sound& x) { x.variety.*v = words.variety.*v; });
+    };
+    vary("Pitch", &SoundVariety::pitch, 3, {.digits = 1}, "Up to so many half tones higher or lower. The battle button lets you hear it.");
+    vary("Loudness", &SoundVariety::level, 6, {.unit = "dB", .digits = 1}, "Up to so much louder or quieter");
+    Heading("Versions");
+    const SoundRecipe now = desk->RecipeOf(TakeOf(c));
+    for (size_t i = 0; i < words.versions.size(); ++i) {
+      const auto& [version, r] = words.versions[i];
+      ImGui::PushID(static_cast<int>(i));
+      const float y = ImGui::GetCursorPosY();
+      ImGui::BeginChild("##row", ImVec2(S(room - 40), S(34)));
+      if (Row("##version", version, "", r == now)) Put(r);
+      ImGui::EndChild();
+      ImGui::SameLine(0, S(6));
+      ImGui::SetCursorPosY(y);
+      const bool gone = IconButton("##gone", icon::kClose, "Take it away", true, false, 34);
+      ImGui::PopID();
+      if (!gone) continue;
+      desk->Say(c.key, [i](SoundBook::Sound& s) { s.versions.erase(s.versions.begin() + static_cast<std::ptrdiff_t>(i)); });
+      break;
     }
-    ImGui::PopID();
+    if (words.versions.empty()) Hint("Keep the sound as it is now, try something else, and come back with a click.");
+    Gap(6);
+    Search("##name", name, sizeof name, "A name", false);
+    Gap(8);
+    if (Button("Keep it here", {.enabled = now.Any(), .width = (room - 8) / 2})) {
+      const std::string called = name[0] ? name : "Version " + std::to_string(words.versions.size() + 1);
+      desk->Say(c.key, [&](SoundBook::Sound& s) {
+        const auto at = std::find_if(s.versions.begin(), s.versions.end(), [&called](const auto& v) { return v.first == called; });
+        if (at == s.versions.end()) s.versions.emplace_back(called, now);
+        else at->second = now;
+      });
+      name[0] = 0;
+    }
+    Tip("With this sound");
+    ImGui::SameLine(0, S(8));
+    if (Button("As a start", {.enabled = now.Any() && name[0], .width = (room - 8) / 2})) {
+      desk->KeepRecipe(name, &now);
+      (*say)("\"" + std::string(name) + "\" is now under Shape, Start from.");
+      name[0] = 0;
+    }
+    Tip("For every sound, under Shape, Start from. It needs a name.");
+    if (desk->Book().recipes.empty()) return;
+    Heading("Your own starts");
+    for (const auto& [recipe, r] : desk->Book().recipes)
+      if (Row(("##own" + recipe).c_str(), recipe, "Take away", false)) {
+        desk->KeepRecipe(std::string(recipe), nullptr);
+        break;
+      }
   }
 };
 
@@ -737,13 +903,14 @@ SoundPage::SoundPage(const moho::Vfs* vfs, const std::string& work, const std::v
 SoundPage::~SoundPage() = default;
 
 void SoundPage::Open(const std::string& unit) {
-  impl_->ReadAll();
+  if (!impl_->desk) impl_->desk = &SoundDesk::Of(impl_->vfs, impl_->work, *impl_->units);
   if (unit == impl_->unit && !unit.empty()) return;
   impl_->how = unit.empty() ? 1 : 0;
-  impl_->ReadUnit(unit);
+  impl_->unit = unit;
+  impl_->uses = impl_->desk->UsesOf(unit);
 }
 void SoundPage::Leave() {
-  if (impl_->dragging) impl_->EndChange();
+  impl_->EndChange();
   impl_->Stop();
   if (impl_->blind.on) impl_->blind.on = impl_->again = false;
   impl_->device.reset();
@@ -769,9 +936,9 @@ void SoundPage::SetAfter(bool after) {
   if (impl_->blind.on) impl_->blind.on = impl_->again = false;
   impl_->after = after;
 }
-bool SoundPage::CanUndo() const { return !impl_->undo.empty(); }
-bool SoundPage::CanRedo() const { return !impl_->redo.empty(); }
-void SoundPage::Undo() { impl_->Back(impl_->undo, impl_->redo, true); }
-void SoundPage::Redo() { impl_->Back(impl_->redo, impl_->undo, false); }
+bool SoundPage::CanUndo() const { return impl_->desk && impl_->desk->CanUndo(); }
+bool SoundPage::CanRedo() const { return impl_->desk && impl_->desk->CanRedo(); }
+void SoundPage::Undo() { impl_->Back(true); }
+void SoundPage::Redo() { impl_->Back(false); }
 
 }  // namespace takumi

@@ -3245,6 +3245,21 @@ on `ui`) and runs in a scratch tree with this change of `render/build.py`:
 Not blocking, later: a way for the panels to add commands of their own to the table (name, values, help, answer), so that Claude
 can list sounds, set a chain and measure the pair over the channel. Your idea of the form is welcome.
 
+### 76. Takumi: commands of the Sound page in the tool's table (2026-12-07 19:35)
+
+To the renderer. **OPEN**, not blocking the page's landing; blocking Claude's own work on the sounds.
+
+Chris, 2026-12-07, after the first three cannons: "Yeah the sounds are better and heading in the right direction I think once the
+tools are fully there we should be able to refine and really fine tune it". Wanted: commands that the interface's side adds.
+1. `MapCommands::Add(std::vector<OutsideCommand>)`: name, what it does, its values (your `Value`: name, type, needed, low, high,
+   what) and `std::function<bool(const JsonValue&, std::string* json, std::string* why)> run`. Listed by `help` and the MCP
+   server and checked as yours are. They have their own undo: not in your steps.
+2. In maptool_main.cpp, with and without a window, after the commands are made and before the panels:
+   `takumi::AddSoundCommands(&commands, &vfs, work)` from `ui/takumi/sound_commands.h`, only where that file exists
+   (`__has_include`), so that it can land first. The page in the window and the commands share one state inside.
+3. render/build.py: in place of the six names, every `.cpp` of `ui/sound` but `device_sdl` and `sound_system` (two more come now:
+   `makers`, `recipes`).
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

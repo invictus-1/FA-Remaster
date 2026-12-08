@@ -121,9 +121,9 @@ void Shape(std::vector<float>& x, const SoundChain& c) {
       }
     }
   }
-  if (c.low != 0 || c.middle != 0 || c.high != 0) {
-    Filter low = Shelf(140, c.low, false), middle = Bell(1000, 0.7f, c.middle), high = Shelf(5000, c.high, true);
-    for (float& s : x) s = high(middle(low(s)));
+  if (c.low != 0 || c.middle != 0 || c.bite != 0 || c.high != 0) {
+    Filter low = Shelf(c.lowHz, c.low, false), middle = Bell(c.middleHz, 0.8f, c.middle), bite = Bell(c.biteHz, 0.8f, c.bite), high = Shelf(c.highHz, c.high, true);
+    for (float& s : x) s = high(bite(middle(low(s))));
   }
   if (c.warmth > 0) {
     const float by = (1 + 4 * c.warmth) / std::max(Peak(x), 1e-4f), top = peak / std::tanh(1 + 4 * c.warmth);
@@ -143,6 +143,14 @@ void Shape(std::vector<float>& x, const SoundChain& c) {
       free = i + kRate / 8;
     }
   }
+  if (c.tight > 0 && !starts.empty()) {
+    size_t next = 0;
+    for (size_t i = starts[0].at; i < n; ++i) {
+      if (next + 1 < starts.size() && i >= starts[next + 1].at) ++next;
+      const float t = static_cast<float>(i - starts[next].at) / kRate;
+      x[i] *= std::exp(-std::max(0.0f, t - 0.03f) * c.tight * 9);
+    }
+  }
   if (c.air > 0) {  // noise over what the recording holds, falling as the top of it does and going sooner
     Filter band = HighPass(3000), band2 = LowPass(8000), top = HighPass(9000), slope = LowPass(11000, 0.5f);
     Follower level(0.5f, 15), longer(40, 200);
@@ -153,12 +161,13 @@ void Shape(std::vector<float>& x, const SoundChain& c) {
     }
   }
   if (c.crack > 0) {
+    const float longer = std::clamp(c.crackLength, 0.2f, 5.0f);
     std::vector<float> more(n, 1.0f);  // the first moments louder than the rest
     Noise noise;
     for (const Start& s : starts) {
       for (size_t k = s.at; k < std::min(n, s.at + kRate / 2); ++k) {
         const float t = static_cast<float>(k - s.at) / kRate;
-        more[k] = std::max(more[k], 1 + c.crack * (1.3f * std::exp(-t / 0.012f) + 0.9f * std::exp(-t / 0.07f)));
+        more[k] = std::max(more[k], 1 + c.crack * (1.3f * std::exp(-t / (0.012f * longer)) + 0.9f * std::exp(-t / (0.07f * longer))));
       }
     }
     for (size_t i = 0; i < n; ++i) x[i] *= more[i];
@@ -166,7 +175,7 @@ void Shape(std::vector<float>& x, const SoundChain& c) {
       Filter high = HighPass(1200), dull = LowPass(12000);
       for (size_t k = s.at; k < std::min(n, s.at + kRate / 10); ++k) {
         const float t = static_cast<float>(k - s.at) / kRate;
-        x[k] += dull(high(noise())) * s.strong * c.crack * (1.5f * std::exp(-t / 0.0015f) + 0.35f * std::exp(-t / 0.014f)) * std::min(1.0f, t / 0.0002f);
+        x[k] += dull(high(noise())) * s.strong * c.crack * (1.5f * std::exp(-t / (0.0015f * longer)) + 0.35f * std::exp(-t / (0.014f * longer))) * std::min(1.0f, t / 0.0002f);
       }
     }
   }
@@ -196,7 +205,7 @@ std::vector<float> Tail(const std::vector<float>& x, size_t length, const SoundC
   float dark = 0, darker = 0, sum = 0;
   for (size_t i = 0; i < answer; ++i) {
     const float t = static_cast<float>(i) / kRate, part = t / seconds;
-    const float open = 1 - std::exp(-2 * kPi * (300 + 5500 * std::exp(-5 * part)) / kRate);
+    const float open = 1 - std::exp(-2 * kPi * (300 + 5500 * std::exp(-5 * part)) * std::exp2((c.tailTone - 0.5f) * 3.2f) / kRate);
     dark += (noise() - dark) * open, darker += (dark - darker) * open;
     const float v = darker / std::sqrt(open) * std::exp(-6.9f * part) * std::min(1.0f, t / (0.06f * seconds));
     b[i] = v, sum += v * v;
@@ -220,20 +229,19 @@ std::vector<float> Tail(const std::vector<float>& x, size_t length, const SoundC
   return out;
 }
 
-}  // namespace
+int64_t Frames(float seconds) { return static_cast<int64_t>(std::max(0.0f, seconds) * kRate); }
 
-Samples Plain(const int16_t* data, int channels, int rate, int64_t frames) {
-  Samples s;
-  s.channels = channels;
-  const int64_t length = frames * kRate / std::max(rate, 1);
-  s.data.resize(static_cast<size_t>(length * channels));
-  const double step = static_cast<double>(rate) / kRate;
-  constexpr int kHalf = 16;
-  if (rate == kRate) {
-    for (size_t i = 0; i < s.data.size(); ++i) s.data[i] = static_cast<float>(data[i]) / 32768;
-    return s;
+// At another speed (`step` of its frames for each new one), by a windowed sinc; get(i): its samples, channels interleaved.
+template <class Get>
+std::vector<float> Resampled(const Get& get, int channels, int64_t frames, double step) {
+  const int64_t length = std::max<int64_t>(1, static_cast<int64_t>(static_cast<double>(frames) / step + 1e-6));
+  std::vector<float> out(static_cast<size_t>(length * channels));
+  if (step == 1) {
+    for (size_t i = 0; i < out.size(); ++i) out[i] = get(static_cast<int64_t>(i));
+    return out;
   }
-  const double cut = std::min(1.0, 1 / step);  // (a faster wave: what 48,000 cannot hold goes)
+  constexpr int kHalf = 16;
+  const double cut = std::min(1.0, 1 / step);  // (faster: what the new rate cannot hold goes)
   for (int64_t i = 0; i < length; ++i) {
     const double at = static_cast<double>(i) * step;
     const int64_t first = static_cast<int64_t>(std::floor(at)) - kHalf + 1;
@@ -246,30 +254,140 @@ Samples Plain(const int16_t* data, int channels, int rate, int64_t frames) {
     for (int c = 0; c < channels; ++c) {
       double sum = 0;
       for (int k = 0; k < 2 * kHalf; ++k)
-        if (const int64_t f = first + k; f >= 0 && f < frames) sum += weights[k] * data[f * channels + c];
-      s.data[static_cast<size_t>(i * channels + c)] = static_cast<float>(sum / 32768);
+        if (const int64_t f = first + k; f >= 0 && f < frames) sum += weights[k] * get(f * channels + c);
+      out[static_cast<size_t>(i * channels + c)] = static_cast<float>(sum);
+    }
+  }
+  return out;
+}
+void Pitch(Samples& s, float semitones) {
+  if (semitones != 0) s.data = Resampled([&s](int64_t i) { return s.data[static_cast<size_t>(i)]; }, s.channels, s.frames(), std::exp2(static_cast<double>(std::clamp(semitones, -36.0f, 36.0f)) / 12));
+}
+void Fade(Samples& s, float in, float out) {
+  const int64_t n = s.frames(), first = std::min(n, Frames(in)), last = std::min(n, Frames(out));
+  for (int64_t i = 0; i < n; ++i) {
+    float by = 1;
+    if (i < first) by *= static_cast<float>(i) / static_cast<float>(first);
+    if (n - 1 - i < last) by *= static_cast<float>(n - 1 - i) / static_cast<float>(last);
+    if (by < 1)
+      for (int c = 0; c < s.channels; ++c) s.data[static_cast<size_t>(i * s.channels + c)] *= by * by * (3 - 2 * by);
+  }
+}
+
+// A layer by its own values, but for its loudness.
+Samples LayerSound(const SoundLayer& l, const LayerSource& source) {
+  Samples s;
+  const bool made = l.from.compare(0, 5, "made:") == 0;
+  const float speed = std::exp2(std::clamp(l.pitch, -36.0f, 36.0f) / 12);
+  if (made) {
+    float seconds = l.length;
+    for (const MadeSound& m : MadeSounds())
+      if (seconds <= 0 && l.from.compare(5, std::string::npos, m.id) == 0) seconds = m.seconds;
+    s = MakeSound(l.from.substr(5), std::min(seconds, 30.0f) * speed + std::max(0.0f, l.skip));
+  } else if (const std::shared_ptr<const Samples> there = source ? source(l.from) : nullptr) {
+    s = *there;
+  }
+  if (s.data.empty()) return s;
+  const int64_t from = std::min(s.frames(), Frames(l.skip));
+  s.data.erase(s.data.begin(), s.data.begin() + static_cast<std::ptrdiff_t>(from * s.channels));
+  if (s.data.empty()) return s;
+  Pitch(s, l.pitch);
+  float out = l.fadeOut;
+  if (l.length > 0 && s.frames() > Frames(l.length)) s.data.resize(static_cast<size_t>(std::max<int64_t>(1, Frames(l.length)) * s.channels)), out = std::max(out, 0.005f);
+  Fade(s, std::max(l.fadeIn, l.skip > 0 ? 0.002f : 0), out);
+  for (int c = 0; c < s.channels; ++c) {
+    Filter low[2] = {HighPass(std::max(l.lowCut, 10.0f)), HighPass(std::max(l.lowCut, 10.0f))}, high[2] = {LowPass(std::min(l.highCut, 22000.0f)), LowPass(std::min(l.highCut, 22000.0f))};
+    for (size_t i = static_cast<size_t>(c); i < s.data.size(); i += static_cast<size_t>(s.channels)) {
+      if (l.lowCut > 20) s.data[i] = low[1](low[0](s.data[i]));
+      if (l.highCut < 20000) s.data[i] = high[1](high[0](s.data[i]));
     }
   }
   return s;
 }
 
-Samples Remaster(const Samples& plain, const SoundChain& chain, bool loops) {
-  if (!chain.Any() || plain.data.empty()) return plain;
-  const size_t n = static_cast<size_t>(plain.frames()), in = static_cast<size_t>(plain.channels);
-  // (a loop: its last time round is kept, with the ends of those before in it)
-  const size_t turns = loops ? 2 + (chain.tail > 0 ? static_cast<size_t>(kRate * chain.tailSeconds) / n : 0) : 1;
-  std::vector<std::vector<float>> ears(std::min<size_t>(in, 2), std::vector<float>(n * turns));
-  for (size_t e = 0; e < ears.size(); ++e) {
-    for (size_t i = 0; i < n * turns; ++i) ears[e][i] = plain.data[(i % n) * in + e];
-    Shape(ears[e], chain);
+}  // namespace
+
+Samples Plain(const int16_t* data, int channels, int rate, int64_t frames) {
+  Samples s;
+  s.channels = channels;
+  s.data = Resampled([data](int64_t i) { return static_cast<float>(data[i]) / 32768; }, channels, frames, static_cast<double>(rate) / kRate);
+  return s;
+}
+
+Samples AtOurRate(const std::vector<float>& data, int channels, int rate) {
+  Samples s;
+  s.channels = channels;
+  s.data = Resampled([&data](int64_t i) { return data[static_cast<size_t>(i)]; }, channels, static_cast<int64_t>(data.size()) / channels, static_cast<double>(rate) / kRate);
+  return s;
+}
+
+bool SoundChain::Any() const {
+  SoundChain none;  // (what only says how another step is done)
+  none.lowHz = lowHz, none.middleHz = middleHz, none.biteHz = biteHz, none.highHz = highHz, none.crackLength = crackLength;
+  none.weightHz = weightHz, none.tailSeconds = tailSeconds, none.tailTone = tailTone;
+  return !(*this == none);
+}
+bool SoundRecipe::Any() const {
+  return chain.Any() || std::any_of(layers.begin(), layers.end(), [](const SoundLayer& l) { return l.on; });
+}
+
+Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, const LayerSource& source) {
+  if (!recipe.Any() || plain.data.empty()) return plain;
+  const SoundChain& chain = recipe.chain;
+  Samples cut;  // the recording, cut and at its new pitch
+  const Samples* first = &plain;
+  if (chain.pitch != 0 || (!loops && (chain.cutStart > 0 || chain.cutEnd > 0 || chain.fadeOut > 0))) {
+    const int64_t all = plain.frames(), from = loops ? 0 : std::min(all - 1, Frames(chain.cutStart)), to = loops ? all : std::max(from + 1, all - Frames(chain.cutEnd));
+    cut.channels = plain.channels;
+    cut.data.assign(plain.data.begin() + static_cast<std::ptrdiff_t>(from * plain.channels), plain.data.begin() + static_cast<std::ptrdiff_t>(to * plain.channels));
+    Pitch(cut, chain.pitch);
+    if (!loops) Fade(cut, chain.cutStart > 0 ? 0.002f : 0, std::max(chain.fadeOut, chain.cutEnd > 0 ? 0.005f : 0));
+    first = &cut;
   }
+  const size_t n = static_cast<size_t>(first->frames()), in = static_cast<size_t>(first->channels);
+  const float loud = Loudness(plain), strong = Peak(plain.data);
+  struct Ready {
+    Samples sound;
+    size_t at;
+  };
+  std::vector<Ready> layers;
+  size_t whole = n;  // how long with its layers
+  bool wide = in > 1;
+  for (const SoundLayer& l : recipe.layers) {
+    if (!l.on) continue;
+    Ready x{LayerSound(l, source), static_cast<size_t>(Frames(l.at))};
+    if (x.sound.data.empty()) continue;
+    // As loud as the original and then its own level, but never a peak of four times the original's
+    float by = Linear(std::clamp(loud - Loudness(x.sound), -60.0f, 60.0f));
+    by = std::min(by, 4 * strong / std::max(Peak(x.sound.data), 1e-6f)) * Linear(l.level);
+    for (float& s : x.sound.data) s *= by;
+    whole = std::max(whole, x.at + static_cast<size_t>(x.sound.frames()));
+    wide = wide || x.sound.channels > 1;
+    layers.push_back(std::move(x));
+  }
+  // (a loop: its last time round is kept, with the ends of those before in it)
+  const size_t behind = (loops ? whole : 0) + (chain.tail > 0 ? static_cast<size_t>(Frames(chain.tailSeconds)) : 0);
+  const size_t turns = loops ? 2 + behind / n : 1, length = loops ? n * turns : whole;
+  std::vector<std::vector<float>> ears(std::min<size_t>(in, 2), std::vector<float>(loops ? length : n));
+  for (size_t e = 0; e < ears.size(); ++e) {
+    for (size_t i = 0; i < ears[e].size(); ++i) ears[e][i] = first->data[(i % n) * in + e];
+    if (chain.Any()) Shape(ears[e], chain);
+    ears[e].resize(length);
+  }
+  if (ears.size() == 1 && (wide || chain.tail > 0)) ears.push_back(ears[0]);
+  for (const Ready& x : layers)
+    for (size_t turn = 0; turn < turns; ++turn)
+      for (size_t e = 0; e < ears.size(); ++e) {
+        const size_t many = static_cast<size_t>(x.sound.channels), from = turn * (loops ? n : 0) + x.at;
+        for (size_t i = 0; i < static_cast<size_t>(x.sound.frames()) && from + i < length; ++i) ears[e][from + i] += x.sound.data[i * many + std::min(e, many - 1)];
+      }
   if (chain.tail > 0) {
-    if (ears.size() == 1) ears.push_back(ears[0]);
-    const size_t length = loops ? n * turns : n + static_cast<size_t>(kRate * chain.tailSeconds);
+    const size_t to = loops ? length : length + static_cast<size_t>(Frames(chain.tailSeconds));
     for (int e = 0; e < 2; ++e) {
-      const std::vector<float> tail = Tail(ears[static_cast<size_t>(e)], length, chain, e);
-      ears[static_cast<size_t>(e)].resize(length);
-      for (size_t i = 0; i < length; ++i) ears[static_cast<size_t>(e)][i] += tail[i] * chain.tail * 1.5f;
+      std::vector<float>& ear = ears[static_cast<size_t>(e)];
+      const std::vector<float> tail = Tail(ear, to, chain, e);
+      ear.resize(to);
+      for (size_t i = 0; i < to; ++i) ear[i] += tail[i] * chain.tail * 1.5f;
     }
   }
   const size_t from = n * (turns - 1);
@@ -279,9 +397,8 @@ Samples Remaster(const Samples& plain, const SoundChain& chain, bool loops) {
   for (size_t e = 0; e < ears.size(); ++e)
     for (size_t i = from; i < ears[e].size(); ++i) out.data[(i - from) * ears.size() + e] = ears[e][i];
   // As loud as the original; a peak more than 12 decibels over the original's is held down
-  const float wanted = Loudness(plain) + chain.louder;
-  const float most = std::max(Peak(plain.data), 1e-4f) * Linear(12 + std::max(0.0f, chain.louder));
-  const float by = Linear(std::clamp(wanted - Loudness(out), -40.0f, 40.0f));
+  const float most = std::max(strong, 1e-4f) * Linear(12 + std::max(0.0f, chain.louder));
+  const float by = Linear(std::clamp(loud + chain.louder - Loudness(out), -40.0f, 40.0f));
   for (float& s : out.data) {
     s *= by;
     const float a = std::fabs(s) / most;
@@ -320,7 +437,6 @@ std::vector<float> Bands(const Samples& s, int bands) {
   std::vector<double> power(kSize / 2);
   Wave a(kSize);
   const size_t n = static_cast<size_t>(s.frames());
-  
   for (size_t at = 0; at < std::max<size_t>(n, 1); at += kSize / 2) {
     for (size_t i = 0; i < kSize; ++i) {
       float x = 0;
