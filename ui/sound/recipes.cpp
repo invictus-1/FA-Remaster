@@ -30,6 +30,10 @@ const std::vector<NamedValue<SoundChain>>& ChainValues() {
       {"high", &C::high, -18, 18, "decibels above high_hz"},
       {"high_hz", &C::highHz, 2500, 16000, "where high begins"},
       {"warmth", &C::warmth, 0, 1, "a soft overdrive"},
+      {"snap", &C::snap, -1, 1, "every start stands out in its upper half, from what the recording holds; below 0 softer"},
+      {"detail", &C::detail, 0, 1, "what is quiet in its upper half comes up"},
+      {"smooth", &C::smooth, 0, 1, "single sharp tones that stick out above 1,500 Hz go down"},
+      {"spark", &C::spark, 0, 1, "overtones of its middle, above 5,000 Hz: a dull recording gets a top that belongs to it"},
       {"crack", &C::crack, 0, 1, "the first moment of each start harder"},
       {"crack_length", &C::crackLength, 0.2f, 5, "times: below 1 sharper, above 1 fuller"},
       {"weight", &C::weight, 0, 1, "a deep thump under each start"},
@@ -38,6 +42,7 @@ const std::vector<NamedValue<SoundChain>>& ChainValues() {
       {"tail", &C::tail, 0, 1, "an echo of open land behind it"},
       {"tail_seconds", &C::tailSeconds, 0.1f, 10, "how long that echo rolls on"},
       {"tail_tone", &C::tailTone, 0, 1, "the echo: 0 dull, 1 bright"},
+      {"strength", &C::strength, 0, 3, "times all of these but pitch, cuts, fade and louder; 1 as they are"},
       {"louder", &C::louder, -18, 18, "decibels against the original; at 0 both are equally loud"},
   };
   return all;

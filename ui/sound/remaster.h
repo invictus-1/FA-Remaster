@@ -27,12 +27,17 @@ struct SoundChain {  // 0: without that step. From 0 to 1 but where a unit is na
   float low = 0, middle = 0, bite = 0, high = 0;  // decibels
   float lowHz = 140, middleHz = 600, biteHz = 2800, highHz = 7000;
   float warmth = 0;                     // a soft overdrive
+  float snap = 0;                       // every start in its upper half stands out, from what the recording holds (-1: softer)
+  float detail = 0;                     // what is quiet in its upper half comes up, so more of it is heard
+  float smooth = 0;                     // single tones that stick out sharply in its upper half go down
+  float spark = 0;                      // overtones of its middle: a dull recording gets a top that belongs to it
   // what is made to it
   float crack = 0, crackLength = 1;     // the first moment harder; the length: times (shorter is sharper)
   float weight = 0, weightHz = 55;      // a deep thump under each start, and how deep
   float air = 0;                        // a new top: hiss and sizzle that follow the sound
   float tail = 0, tailSeconds = 1.2f;   // an echo of open land behind it
   float tailTone = 0.5f;                // 0 dull, 1 bright
+  float strength = 1;                   // all of the above but pitch, cuts and fade, times this
   float louder = 0;                     // decibels against the original: without it the two are equally loud
   bool operator==(const SoundChain&) const = default;
   bool Any() const;  // does it change anything?
@@ -75,6 +80,11 @@ using LayerSource = std::function<std::shared_ptr<const Samples>(const std::stri
 Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, const LayerSource& source);
 // How loud it is heard, in decibels: the loudest 0.4 s of it, weighted as the ear does (ITU-R BS.1770's filter). `gain` is in it.
 float Loudness(const Samples& s);
+// How much of a difference is heard between the two, 0 to about 100: both as the ear takes them, in 24 bands and steps of 10 ms.
+// The same place in both is compared, so a sound that was cut or is at another pitch reads as very different.
+float Difference(const Samples& before, const Samples& after);
+// Its energy over time: `columns` from start to `frames`, each of `rows` bands from 60 to 20,000 Hz (the lowest first), in decibels.
+std::vector<float> Spectrum(const Samples& s, int64_t frames, int columns, int rows);
 // All the energy in it (as if within a second) in `bands` bands from 30 to 20,000 Hz, each as wide to the ear, in decibels.
 std::vector<float> Bands(const Samples& s, int bands);
 

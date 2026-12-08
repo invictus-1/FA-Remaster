@@ -13,6 +13,7 @@
 
 #include "icons.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "sound/device.h"
 #include "sound/mixer.h"
 #include "sound_desk.h"
@@ -24,7 +25,7 @@ using namespace moho::ui::sound;
 
 namespace {
 
-constexpr int kColumns = 420, kBands = 40;
+constexpr int kColumns = 420, kBands = 40, kRows = 64;
 constexpr float kListWidth = 300, kLowest = 30, kHighest = 20000;  // Hz
 
 std::string Lower(std::string s) {
@@ -59,7 +60,7 @@ class PairWave : public WaveData {
     before_ = std::move(before), after_ = std::move(after), by_ = by;
     length_ = std::max<int64_t>(1, std::max(before_->frames(), after_->frames()) + pause);
   }
-  void StartAs(bool isAfter) { after = isAfter, blend_ = isAfter ? 1.0f : 0.0f; }
+  void StartAs(bool isAfter, bool isChange) { after = isAfter, blend_ = isAfter ? 1.0f : 0.0f, change = isChange, only_ = isChange ? 1.0f : 0.0f; }
   void Read(int64_t frame, int count, int16_t* out) override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (const int64_t to = seek.exchange(-1); to >= 0) begin_ = frame - to;
@@ -70,14 +71,16 @@ class PairWave : public WaveData {
       if (at < 0) at += length_;  // (the mixer reads a frame or two a second time)
       if (at >= length_) over = true;
       blend_ += (wanted - blend_) * 0.004f;
+      only_ += ((change ? 1.0f : 0.0f) - only_) * 0.004f;
       for (int ear = 0; ear < 2; ++ear) {
-        const float v = (Of(*before_, at, ear) * (1 - blend_) + Of(*after_, at, ear) * blend_) * by_;
+        const float a = Of(*before_, at, ear), b = Of(*after_, at, ear);
+        const float v = ((a * (1 - blend_) + b * blend_) * (1 - only_) + (b - a) * only_) * by_;
         out[i * 2 + ear] = static_cast<int16_t>(std::clamp(v, -1.0f, 1.0f) * 32767);
       }
     }
     place = std::clamp<int64_t>(frame + count - begin_, 0, length_);
   }
-  std::atomic<bool> after{true}, again{false}, over{false};
+  std::atomic<bool> after{true}, change{false}, again{false}, over{false};  // change: only what the two do not share
   std::atomic<int64_t> place{0}, seek{-1};
 
  private:
@@ -88,12 +91,13 @@ class PairWave : public WaveData {
   std::mutex mutex_;
   std::shared_ptr<const Samples> before_, after_;
   int64_t length_ = 1, begin_ = 0;
-  float by_ = 1, blend_ = 1;
+  float by_ = 1, blend_ = 1, only_ = 0;
 };
 
 struct Picture {
   std::vector<std::pair<float, float>> shape;  // the lowest and the highest, in kColumns pieces
   std::vector<float> bands;
+  std::vector<float> tones;  // Spectrum: kColumns by kRows
   float peak = 0;
 };
 struct Made {
@@ -104,7 +108,7 @@ struct Made {
   std::shared_ptr<const Samples> one;  // the take as the game has it
   std::shared_ptr<const Samples> before, after;
   Picture pictures[2];  // both over the longer one's time
-  float seconds = 0;
+  float seconds = 0, heard = 0;  // heard: Difference
 };
 
 Picture PictureOf(const Samples& s, int64_t frames) {
@@ -120,6 +124,7 @@ Picture PictureOf(const Samples& s, int64_t frames) {
     p.peak = std::max({p.peak, high, -low});
   }
   p.bands = Bands(s, kBands);
+  p.tones = Spectrum(s, frames, kColumns, kRows);
   return p;
 }
 
@@ -177,6 +182,7 @@ std::shared_ptr<const Made> Make(std::vector<SoundDesk::Job> jobs, bool battle, 
   m->seconds = static_cast<float>(frames) / Mixer::kRate;
   m->pictures[0] = PictureOf(*m->before, frames);
   m->pictures[1] = PictureOf(*m->after, frames);
+  if (m->recipe.Any()) m->heard = Difference(*m->before, *m->after);
   return m;
 }
 
@@ -209,7 +215,10 @@ struct SoundPage::Impl {
   std::shared_ptr<PairWave> playing;
   int voice = 0;
   double quietSince = 0;
-  bool after = true, again = false, battle = false, wanted = false;  // wanted: to be played once it is made
+  bool after = true, change = false, again = false, battle = false, wanted = false;  // change: only what is new is heard; wanted: to be played once it is made
+  bool tones = false;                                                                  // the two shapes show their tones
+  ImTextureData tonesPicture;                                                          // both, one under the other
+  const Made* tonesOf = nullptr;
   std::future<std::shared_ptr<const Made>> making;
   std::shared_ptr<const Made> made;
 
@@ -228,9 +237,9 @@ struct SoundPage::Impl {
 
   // One drag is one step of undo.
   template <class F>
-  void Change(const F& change, bool done) {
+  void Change(const F& edit, bool done) {
     after = true;
-    if (desk->Change(group, change, dragging)) dragging = true;
+    if (desk->Change(group, edit, dragging)) dragging = true;
     if (done) EndChange();
   }
   void EndChange() {
@@ -251,6 +260,7 @@ struct SoundPage::Impl {
     if (dragging && !ImGui::IsMouseDown(0)) EndChange();
     const SoundDesk::Sound* c = Now();
     if (making.valid() && making.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      tonesOf = nullptr;
       made = making.get();
       if (c && Heard(*c)) {
         if (playing) Give();
@@ -270,6 +280,7 @@ struct SoundPage::Impl {
     }
     if (playing) {
       playing->after = HearsAfter();
+      playing->change = change && !blind.on;
       playing->again = again;
       if (playing->over) Stop();
       quietSince = ImGui::GetTime();
@@ -289,7 +300,7 @@ struct SoundPage::Impl {
     if (!device && aloud) device = OpenOutputDevice(&mixer);
     if (!device) device = OpenSilentDevice(&mixer);
     playing = std::make_shared<PairWave>();
-    playing->StartAs(HearsAfter());
+    playing->StartAs(HearsAfter(), change && !blind.on);
     playing->again = again;
     Give();
     voice = mixer.Add(playing, 1, 1, 0, -1, 0);
@@ -392,6 +403,28 @@ struct SoundPage::Impl {
       const float x = at.x + each * static_cast<float>(i);
       list->AddRectFilled(ImVec2(x, y - std::max(high / most * is.y / 2, S(0.5f))), ImVec2(x + each, y - std::min(low / most * is.y / 2, -S(0.5f))), colour);
     }
+  }
+  // Their tones over time, deep at the bottom: the brighter, the stronger. White, so that the theme's colour can be laid on it.
+  void PaintTones() {
+    if (tonesOf == made.get()) return;
+    tonesOf = made.get();
+    if (!tonesPicture.Pixels) {
+      tonesPicture.Create(ImTextureFormat_RGBA32, kColumns, kRows * 2);
+      ImGui::RegisterUserTexture(&tonesPicture);
+    } else if (tonesPicture.Status == ImTextureStatus_OK) {
+      const ImTextureRect all{0, 0, kColumns, kRows * 2};
+      tonesPicture.Updates.resize(0);
+      tonesPicture.Updates.push_back(all);
+      tonesPicture.UpdateRect = all;
+      tonesPicture.SetStatus(ImTextureStatus_WantUpdates);
+    }
+    const float most = std::max(*std::max_element(made->pictures[0].tones.begin(), made->pictures[0].tones.end()), -80.0f) + 3;
+    for (int i = 0; i < 2; ++i)
+      for (int x = 0; x < kColumns; ++x)
+        for (int y = 0; y < kRows; ++y) {
+          const float strong = std::clamp(1 + (made->pictures[i].tones[static_cast<size_t>(x * kRows + kRows - 1 - y)] - most) / 66, 0.0f, 1.0f);
+          *reinterpret_cast<ImU32*>(tonesPicture.GetPixelsAt(x, y + i * kRows)) = IM_COL32(255, 255, 255, static_cast<int>(strong * strong * 255));
+        }
   }
   float LayerSeconds(const SoundLayer& l) {
     for (const MadeSound& m : MadeSounds())
@@ -507,13 +540,15 @@ struct SoundPage::Impl {
       if (!playing) Start();
       playing->seek = static_cast<int64_t>(std::clamp((ImGui::GetIO().MousePos.x - at.x) / wide, 0.0f, 0.999f) * made->seconds * Mixer::kRate);
     }
-    const char* names[] = {"Before", "After"};
+    const char* names[] = {"Before", "After", "Change"};
     const char* letters[] = {"A", "B"};
+    if (there && tones && !blind.on) PaintTones();
     for (int i = 0; i < 2; ++i) {
       const ImVec2 a(at.x, at.y + static_cast<float>(i) * (tall + S(8)));
-      const bool on = (blind.on ? blind.heardB : after) == (i == 1);
+      const bool on = (blind.on ? blind.heardB : after) == (i == 1) && (blind.on || !change);
       list->AddRectFilled(a, ImVec2(a.x + wide, a.y + tall), Ink(on ? 0.07f : 0.035f), S(kRoundInside));
       if (blind.on) PutText(list, ImVec2(a.x + wide / 2, a.y + tall / 2), "Hidden until you pick", kSmall, look.theme->quiet, false, kMiddle);
+      else if (there && tones) list->AddImage(tonesPicture.GetTexRef(), ImVec2(a.x, a.y + S(3)), ImVec2(a.x + wide, a.y + tall - S(3)), ImVec2(0, static_cast<float>(i) / 2), ImVec2(1, static_cast<float>(i + 1) / 2), on ? look.theme->accent : Ink(0.6f));
       else if (there) DrawShape(list, ImVec2(a.x, a.y + S(3)), ImVec2(wide, tall - S(6)), made->pictures[i], std::max({made->pictures[0].peak, made->pictures[1].peak, 0.01f}), on ? look.theme->accent : Ink(0.3f));
       const char* word = blind.on ? letters[i] : names[i];
       list->AddRectFilled(ImVec2(a.x + wide - S(18) - TextSize(word, kTiny).x, a.y + S(3)), ImVec2(a.x + wide - S(3), a.y + S(21)), look.theme->panel, S(6));
@@ -543,12 +578,17 @@ struct SoundPage::Impl {
     if (IconButton("##again", icon::kLoop, "Again and again", true, again)) again = !again;
     next(4);
     if (IconButton("##battle", icon::kWeapons, "As in a battle: many of them at once", !blind.on, battle)) battle = !battle, Start();
+    next(4);
+    if (IconButton("##showtones", icon::kTones, "Show its tones over time: high at the top, strong is bright", !blind.on, tones)) tones = !tones;
     next(12);
-    ImGui::BeginChild("##which", ImVec2(S(170), S(34)));
-    int heard = (blind.on ? blind.heardB : after) ? 1 : 0;
-    if (Choice("##heard", blind.on ? letters : names, 2, &heard)) (blind.on ? blind.heardB : after) = heard == 1;
+    ImGui::BeginChild("##which", ImVec2(S(blind.on ? 170.0f : 240.0f), S(34)));
+    int heard = blind.on ? blind.heardB : change ? 2 : after;
+    if (Choice("##heard", blind.on ? letters : names, blind.on ? 2 : 3, &heard)) {
+      if (blind.on) blind.heardB = heard == 1;
+      else change = heard == 2, after = heard > 0;
+    }
     ImGui::EndChild();
-    Tip("The B key changes it while it plays. Both are equally loud.");
+    Tip("The B key changes it while it plays. Both are equally loud. Change: only what is new or gone.");
     next(12);
     if (!blind.on) {
       if (Button("Blind test", {.enabled = there && made->recipe.Any()})) {
@@ -579,8 +619,10 @@ struct SoundPage::Impl {
       }
     }
     if (there && room > S(700)) {
-      char text[32];
-      std::snprintf(text, sizeof text, "%.1f s", static_cast<double>(made->seconds));
+      char text[64];
+      const char* words = made->heard < 3 ? "hardly heard" : made->heard < 5 ? "gentle" : made->heard < 15 ? "clear" : "strong";
+      if (made->recipe.Any() && !battle && !blind.on) std::snprintf(text, sizeof text, "Change %.0f, %s    %.1f s", static_cast<double>(made->heard), words, static_cast<double>(made->seconds));
+      else std::snprintf(text, sizeof text, "%.1f s", static_cast<double>(made->seconds));
       PutText(list, ImVec2(at.x + room, line + S(16)), text, kSmall, look.theme->quiet, false, kRight);
     }
     EndPanel();
@@ -650,12 +692,20 @@ struct SoundPage::Impl {
     };
     const SliderLook share{.unit = "%", .as = 100}, decibels{.unit = "dB", .digits = 1}, seconds{.unit = "s", .digits = 2, .bySquare = true};
     const float lasts = made && made->one ? std::clamp(static_cast<float>(made->one->frames()) / Mixer::kRate, 0.1f, 20.0f) : 2;
+    if (now.chain.Any()) {
+      Gap(14);
+      slide("Strength", &SoundChain::strength, 0, 2, share, "Less or more of everything below, at once");
+    }
     Heading("Punch");
+    slide("Snap", &SoundChain::snap, -1, 1, share, "Every start stands out, made of the recording itself. Below 0 is softer.");
     slide("Crack", &SoundChain::crack, 0, 1, share, "The first moment harder");
     if (now.chain.crack > 0) slide("How full", &SoundChain::crackLength, 0.2f, 4, share, "Less is sharper, more is fuller");
     slide("Weight", &SoundChain::weight, 0, 1, share, "A deep thump under it");
     if (now.chain.weight > 0) slide("How deep", &SoundChain::weightHz, 25, 120, {.unit = "Hz"}, "Lower is bigger");
     Heading("Clarity");
+    slide("Detail", &SoundChain::detail, 0, 1, share, "Brings up the fine, quiet parts");
+    slide("Sparkle", &SoundChain::spark, 0, 1, share, "Overtones made of the recording itself, for a dull one");
+    slide("Smooth", &SoundChain::smooth, 0, 1, share, "Takes down single tones that whistle or sting");
     slide("Air", &SoundChain::air, 0, 1, share, "The highest tones, which the game's files do not have");
     slide("Tight", &SoundChain::tight, 0, 1, share, "Dies away sooner: shorter, drier, clearer");
     slide("Clean", &SoundChain::clean, 0, 1, share, "Takes out the hiss");
@@ -886,7 +936,9 @@ SoundPage::SoundPage(const moho::Vfs* vfs, const std::string& work, const std::v
   impl_->aloud = aloud;
   impl_->say = &say;
 }
-SoundPage::~SoundPage() = default;
+SoundPage::~SoundPage() {
+  if (impl_->tonesPicture.Pixels && ImGui::GetCurrentContext()) ImGui::UnregisterUserTexture(&impl_->tonesPicture);
+}
 
 void SoundPage::Open(const std::string& unit) {
   if (!impl_->desk) impl_->desk = &SoundDesk::Of(impl_->vfs, impl_->work, *impl_->units);
@@ -913,6 +965,7 @@ void SoundPage::Keys() {
     else impl_->Start();
   }
   if (ImGui::IsKeyPressed(ImGuiKey_B, false)) {
+    impl_->change = false;
     bool& which = impl_->blind.on ? impl_->blind.heardB : impl_->after;
     which = !which;
   }
@@ -920,6 +973,7 @@ void SoundPage::Keys() {
 bool SoundPage::After() const { return impl_->after; }
 void SoundPage::SetAfter(bool after) {
   if (impl_->blind.on) impl_->blind.on = impl_->again = false;
+  impl_->change = false;
   impl_->after = after;
 }
 bool SoundPage::CanUndo() const { return impl_->desk && impl_->desk->CanUndo(); }

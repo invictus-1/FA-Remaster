@@ -258,7 +258,7 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                  }});
   all.push_back({"sound_measure",
                  "One take, before (the original) and after: seconds, loudness (as the ear weighs it), peak_db (over 0 the game's mixer may have to hold it down), bands (decibels in 12 bands from 30 to 20,000 Hz, each as wide to the ear; band_hz their middles) and "
-                 "course (decibels in 20 pieces from its start to its end).",
+                 "course (decibels in 20 pieces from its start to its end). heard: how much of a difference the ear gets, 0 none, about 100 another sound.",
                  {sound, take}, [desk, takeOf](const JsonValue& v, std::string* json, std::string* why) {
                    SoundDesk& d = desk();
                    const SoundDesk::Sound* s = nullptr;
@@ -268,7 +268,7 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                    const auto before = job.Before(), after = job.After(before);
                    std::string hz;
                    for (int i = 0; i < 12; ++i) Put(&hz, Number(30 * std::pow(20000 / 30.0, (i + 0.5) / 12), 0));
-                   *json = "{\"take\":" + Quoted(t->Key()) + ",\"band_hz\":[" + hz + "],\"before\":" + Measured(*before) + ",\"after\":" + Measured(*after) + "}";
+                   *json = "{\"take\":" + Quoted(t->Key()) + ",\"band_hz\":[" + hz + "],\"before\":" + Measured(*before) + ",\"after\":" + Measured(*after) + ",\"heard\":" + Number(Difference(*before, *after), 1) + "}";
                    return true;
                  }});
   all.push_back({"sound_wav", "Writes one take before and after as two .wav files into the tool's shots folder, to listen to. They hold the game's recording: never for a repository or a release.", {sound, take},

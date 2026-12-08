@@ -71,6 +71,8 @@ std::string FileText(const std::string& file) {
 
 const std::vector<SoundStart>& SoundStarts() {
   static const std::vector<SoundStart> all = {
+      {"Crisp", "As the original, only clearer", {.clean = 0.2f, .bite = 2.4f, .high = 4, .biteHz = 3500, .highHz = 6000, .crack = 0.06f, .crackLength = 0.4f, .air = 0.15f}},
+      {"Crisp, gentle", "For what runs on and on, and what is under water", {.bite = 1.2f, .high = 2, .biteHz = 3500, .highHz = 6000}},
       {"Small gun", "Machine guns, light cannons", {.clean = 0.5f, .warmth = 0.15f, .crack = 0.6f, .weight = 0.25f, .weightHz = 85, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.7f}},
       {"Cannon", "A tank's gun", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.5f, .weightHz = 60, .air = 0.5f, .tail = 0.35f, .tailSeconds = 1.3f}},
       {"Big gun", "Battleships, heavy artillery", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.7f, .weightHz = 38, .air = 0.5f, .tail = 0.45f, .tailSeconds = 2.8f}},

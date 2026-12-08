@@ -99,6 +99,86 @@ struct Start {
   float strong;  // the loudest just after it
 };
 
+// Goes over the sound in pieces of 1,024, a quarter on each time: `change` is given each piece's tones (the lower half counts).
+constexpr size_t kPiece = 1024, kHop = kPiece / 4;
+template <class F>
+void ByTones(std::vector<float>& x, const F& change) {
+  const std::vector<float> from = x;
+  std::vector<double> out(x.size() + kPiece);
+  float window[kPiece];
+  for (size_t i = 0; i < kPiece; ++i) window[i] = std::sqrt(0.5f - 0.5f * std::cos(2 * kPi * static_cast<float>(i) / kPiece));
+  Wave a(kPiece);
+  for (std::ptrdiff_t at = -static_cast<std::ptrdiff_t>(kPiece - kHop); at < static_cast<std::ptrdiff_t>(x.size()); at += kHop) {
+    for (size_t i = 0; i < kPiece; ++i) {
+      const std::ptrdiff_t k = at + static_cast<std::ptrdiff_t>(i);
+      a[i] = k >= 0 && k < static_cast<std::ptrdiff_t>(from.size()) ? from[static_cast<size_t>(k)] * window[i] : 0.0f;
+    }
+    Fourier(a, false);
+    change(a);
+    for (size_t i = 1; i < kPiece / 2; ++i) a[kPiece - i] = std::conj(a[i]);
+    Fourier(a, true);
+    for (size_t i = 0; i < kPiece; ++i) {
+      const std::ptrdiff_t k = at + static_cast<std::ptrdiff_t>(i);
+      if (k >= 0 && k < static_cast<std::ptrdiff_t>(x.size())) out[static_cast<size_t>(k)] += a[i].real() * window[i] / 2;  // (four windows over each place add up to 2)
+    }
+  }
+  for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(out[i]);
+}
+
+// What lies between neighbouring tones and stands far out of them goes down to them.
+void Smooth(std::vector<float>& x, float by) {
+  std::vector<float> held(kPiece / 2, 0.0f);  // decibels, from piece to piece
+  ByTones(x, [&](Wave& a) {
+    double sum[kPiece / 2 + 1] = {};
+    for (size_t i = 0; i < kPiece / 2; ++i) sum[i + 1] = sum[i] + std::norm(a[i]);
+    const std::vector<std::complex<double>> was(a.begin(), a.begin() + kPiece / 2);
+    for (size_t i = static_cast<size_t>(1500 * kPiece / kRate); i < kPiece / 2; ++i) {
+      const size_t lo = i * 3 / 4, hi = std::min(kPiece / 2, i * 4 / 3 + 1);
+      const double here = sum[std::min(kPiece / 2, i + 2)] - sum[i - 1], round = (sum[hi] - sum[lo] - here) / static_cast<double>(hi - lo - 3);
+      const float over = static_cast<float>(10 * std::log10((here / 3 + 1e-12) / (round + 1e-12))) - 7;
+      const float wanted = std::clamp(over, 0.0f, 18.0f) * by;
+      held[i] += (wanted - held[i]) * (wanted > held[i] ? 0.6f : 0.2f);
+      a[i] = was[i] * static_cast<double>(Linear(-held[i]));
+    }
+  });
+}
+
+// Overtones of what lies from 1,500 to 6,000 Hz, two and three times as high: they move as the recording does.
+void Spark(std::vector<float>& x, float by) {
+  Filter low = HighPass(1500), high = LowPass(6000), high2 = LowPass(6000), top = HighPass(5000), top2 = HighPass(5000), end = LowPass(17000);
+  Follower level(0.3f, 20);
+  for (float& s : x) {
+    const float b = high2(high(low(s))), strong = std::max(level(b) * 1.6f, 1e-5f), v = std::tanh(b / strong);
+    s += end(top2(top((0.8f * v * v + v * v * v) * strong))) * by * 8;
+  }
+}
+
+// Its upper half in three parts, each with its own changing level.
+void Upper(std::vector<float>& x, const SoundChain& c) {
+  const float places[] = {1800, 4500, 9500};
+  std::vector<float> rest = x, sum(x.size());
+  for (int part = 2; part >= 0; --part) {  // (what a filter leaves is the rest: without a change all of it adds up again)
+    Filter high = HighPass(places[part], 0.6f);
+    std::vector<float> band(x.size());
+    for (size_t i = 0; i < x.size(); ++i) band[i] = high(rest[i]), rest[i] -= band[i];
+    const float most = Peak(band);
+    if (most < 1e-5f) continue;
+    Follower quick(0.4f, 12), slow(22, 60), level(3, 50);
+    for (size_t i = 0; i < x.size(); ++i) {
+      const float q = quick(band[i]), s = slow(band[i]), l = level(band[i]) / most;
+      float decibels = 0;
+      if (c.snap != 0) decibels += c.snap * 14 * std::clamp((q / std::max(s, most * 0.01f) - 1.15f) / 2.2f, 0.0f, 1.0f);
+      if (c.detail > 0) {  // full between 40 and 14 decibels below its loudest; what is quieter still is hiss
+        const float under = -20 * std::log10(std::max(l, 1e-5f));
+        decibels += c.detail * 12 * std::clamp((under - 4) / 12, 0.0f, 1.0f) * std::clamp((56 - under) / 16, 0.0f, 1.0f);
+      }
+      band[i] *= Linear(decibels);
+    }
+    for (size_t i = 0; i < x.size(); ++i) sum[i] += band[i];
+  }
+  for (size_t i = 0; i < x.size(); ++i) x[i] = rest[i] + sum[i];
+}
+
 // One ear's sound without its tail.
 void Shape(std::vector<float>& x, const SoundChain& c) {
   const size_t n = x.size();
@@ -129,6 +209,9 @@ void Shape(std::vector<float>& x, const SoundChain& c) {
     const float by = (1 + 4 * c.warmth) / std::max(Peak(x), 1e-4f), top = peak / std::tanh(1 + 4 * c.warmth);
     for (float& s : x) s = std::tanh(s * by) * top;
   }
+  if (c.spark > 0) Spark(x, c.spark);
+  if (c.snap != 0 || c.detail > 0) Upper(x, c);
+  if (c.smooth > 0) Smooth(x, c.smooth);
   // The starts in it: where it grows suddenly
   std::vector<Start> starts;
   {
@@ -324,7 +407,7 @@ Samples AtOurRate(const std::vector<float>& data, int channels, int rate) {
 bool SoundChain::Any() const {
   SoundChain none;  // (what only says how another step is done)
   none.lowHz = lowHz, none.middleHz = middleHz, none.biteHz = biteHz, none.highHz = highHz, none.crackLength = crackLength;
-  none.weightHz = weightHz, none.tailSeconds = tailSeconds, none.tailTone = tailTone;
+  none.weightHz = weightHz, none.tailSeconds = tailSeconds, none.tailTone = tailTone, none.strength = strength;
   return !(*this == none);
 }
 bool SoundRecipe::Any() const {
@@ -333,7 +416,12 @@ bool SoundRecipe::Any() const {
 
 Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, const LayerSource& source) {
   if (!recipe.Any() || plain.data.empty()) return plain;
-  const SoundChain& chain = recipe.chain;
+  SoundChain chain = recipe.chain;
+  if (chain.strength != 1) {
+    using C = SoundChain;
+    for (float C::* v : {&C::low, &C::middle, &C::bite, &C::high}) chain.*v = std::clamp(chain.*v * chain.strength, -24.0f, 24.0f);
+    for (float C::* v : {&C::clean, &C::tight, &C::warmth, &C::snap, &C::detail, &C::smooth, &C::spark, &C::crack, &C::weight, &C::air, &C::tail}) chain.*v = std::clamp(chain.*v * chain.strength, -1.0f, 1.0f);
+  }
   Samples cut;  // the recording, cut and at its new pitch
   const Samples* first = &plain;
   if (chain.pitch != 0 || (!loops && (chain.cutStart > 0 || chain.cutEnd > 0 || chain.fadeOut > 0))) {
@@ -430,6 +518,53 @@ float Loudness(const Samples& s) {
     most = std::max(most, sum);
   }
   return static_cast<float>(10 * std::log10(std::max(most / (4.0 * static_cast<double>(piece)), 1e-12))) + 20 * std::log10(std::max(s.gain, 1e-6f));
+}
+
+std::vector<float> Spectrum(const Samples& s, int64_t frames, int columns, int rows) {
+  std::vector<float> out(static_cast<size_t>(columns * rows), -120.0f);
+  const int64_t size = kPiece;
+  Wave a(kPiece);
+  for (int c = 0; c < columns; ++c) {
+    const int64_t middle = frames * (2 * c + 1) / (2 * columns);
+    if (middle >= s.frames()) break;
+    for (int64_t i = 0; i < size; ++i) {
+      const int64_t k = middle - size / 2 + i;
+      float v = 0;
+      if (k >= 0 && k < s.frames())
+        for (int ear = 0; ear < s.channels; ++ear) v += s.data[static_cast<size_t>(k * s.channels + ear)] / static_cast<float>(s.channels);
+      a[static_cast<size_t>(i)] = v * s.gain * (0.5f - 0.5f * std::cos(2 * kPi * static_cast<float>(i) / kPiece));
+    }
+    Fourier(a, false);
+    for (int r = 0; r < rows; ++r) {
+      const float from = 60 * std::pow(20000.0f / 60, static_cast<float>(r) / static_cast<float>(rows)), to = 60 * std::pow(20000.0f / 60, static_cast<float>(r + 1) / static_cast<float>(rows));
+      const size_t lo = static_cast<size_t>(from * kPiece / kRate + 0.5f), hi = std::max(lo + 1, static_cast<size_t>(to * kPiece / kRate + 0.5f));
+      double most = 0;
+      for (size_t i = std::max<size_t>(lo, 1); i < std::min(std::max(hi, lo + 1), kPiece / 2); ++i) most = std::max(most, std::norm(a[i]));
+      out[static_cast<size_t>(c * rows + r)] = static_cast<float>(10 * std::log10(most / (kPiece * kPiece / 16.0) + 1e-12));
+    }
+  }
+  return out;
+}
+
+float Difference(const Samples& before, const Samples& after) {
+  // Loudness in each band as the ear has it: twice as loud for ten decibels, nothing 60 decibels below the loudest
+  constexpr int kRows = 24;
+  const int64_t frames = std::max(before.frames(), after.frames());
+  const int columns = static_cast<int>(std::clamp<int64_t>(frames / (kRate / 100), 8, 1500));
+  const std::vector<float> a = Spectrum(before, frames, columns, kRows), b = Spectrum(after, frames, columns, kRows);
+  const float most = *std::max_element(a.begin(), a.end());
+  const auto heard = [most](float decibels) { return std::max(0.0f, std::exp2((decibels - most) / 10) - 0.0156f); };
+  double other = 0, all = 1e-9;
+  for (int c = 0; c < columns; ++c) {
+    double apart = 0, is = 0;
+    for (int r = 0; r < kRows; ++r) {
+      const size_t i = static_cast<size_t>(c * kRows + r);
+      const float x = heard(a[i]), y = heard(b[i]);
+      apart += std::fabs(x - y), is += (x + y) / 2;
+    }
+    other += apart * is, all += is * is;  // (the loud moments count most)
+  }
+  return static_cast<float>(100 * other / all);
 }
 
 std::vector<float> Bands(const Samples& s, int bands) {
