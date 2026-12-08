@@ -72,6 +72,14 @@ clouds' colours, brightness, how high the sun climbs). Kept in `materials.json` 
 One unit to look at: `unit_list` names them, `unit_show` stands one alone on level ground with the view on it (`beside`: the game's own model too) and gives its
 true size; without a unit it puts everything back.
 
+Painting on a unit: `paint_open` opens one, `paint_add` puts on a panel line (a real groove), a row of bolts, a vent or a brush stroke (colour, the army's colour, roughness, metal), over the
+texture's seams and, with `mirror`, on the other side too. All of it lies in layers over the old paint (`paint_layer`, `paint_set`, `paint_remove`, undo); `paint_show` is before and after.
+Strokes are kept as points on the model, so they stay in place when the unit's textures are laid out afresh. The unit's files are only read. `paint_save` writes to `<work>/units/<ID>/`:
+- `<ID>_paint.json`: layers and strokes (bone, place, normal of each point in model units, the model at rest; sizes in world units; mirror).
+- `<ID>_paint_color.png`: the colour as on the screen; alpha how much of it.
+- `<ID>_paint_relief.png`: slope as a normal map has it, red along the texture's u, green along its v (128 none); blue the height (128 none, 127 steps are a hundredth of the unit's size); alpha how much of the old relief goes.
+- `<ID>_paint_material.png`: red roughness, green metal, alpha how much of those two; blue the army's colour (128 as it was, 255 all, 0 none).
+
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
 `unit_look_get` says what it wears. Nothing of it is written anywhere; undo takes it back.
 `unit_material_set` gives the whole unit or one `part` (unit_look_get lists them) a metal of `material_list` with `for` unit, a `color`, more or less shine (`roughness`), `metal`, `relief`,

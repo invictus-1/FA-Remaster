@@ -1,6 +1,7 @@
 // Models: a blueprint's meshes (.scm) and textures, loaded once and kept on the graphics card.
 // A model has one or more levels of detail; the blueprint says up to which distance each is used.
 #pragma once
+#include <array>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -165,7 +166,8 @@ struct HitShape;  // (unit_wear.h)
 struct MachinerySpec;  // ([machinery] machinery.h)
 // [unitlights] A unit's finest mesh as triangles at rest, model units (the map tool's: where a click lands on it, what a lamp shines on).
 struct UnitSurface {
-  std::vector<Vec3> points, normals;
+  std::vector<Vec3> points, normals, tangents, binormals;
+  std::vector<std::array<float, 4>> places;  // on its textures: the first pair, and the second (its normal map's)
   std::vector<uint8_t> bones;     // each point's, of Model::bones
   std::vector<uint32_t> corners;  // three a triangle
 };
@@ -394,6 +396,8 @@ class ModelCache {
   std::vector<const ModelLod*> SetPropLooks(const PropLooks& looks);
   // [unitlook] (the map tool) What is tried on a unit's model, ours where there is one (nothing in it: as it is).
   void SetUnitLook(const std::string& blueprintId, const UnitLook& look);
+  // [unitpaint] Every level of a unit's model that wears `from` (its albedo, normals, specular; none: left as it is) wears `to`.
+  void SetSkin(const std::string& blueprintId, const gfx::Texture (&from)[3], const gfx::Texture (&to)[3]);
   std::vector<UnitPart> UnitParts(const std::string& blueprintId);  // (by its part map; none: it has none)
   const std::vector<UnitMaterial>& UnitMaterials();                 // the library's
   // [unitlights] (the map tool) A unit's lights read again from its file, or (`text`) taken from that list instead. False: the list cannot

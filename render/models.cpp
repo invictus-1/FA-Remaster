@@ -1848,6 +1848,16 @@ void ModelCache::SetUnitLook(const std::string& blueprintId, const UnitLook& loo
   for (ModelLod& lod : m->lods) lod.unitLook = draw;
 }
 
+void ModelCache::SetSkin(const std::string& blueprintId, const gfx::Texture (&from)[3], const gfx::Texture (&to)[3]) {
+  Model* m = const_cast<Model*>(Unit(blueprintId));
+  if (!m || !m->ok) return;
+  for (ModelLod& lod : m->lods) {
+    gfx::Texture* worn[3] = {&lod.albedo, &lod.normals, &lod.specular};
+    for (int k = 0; k < 3; ++k)
+      if (from[k] && to[k] && worn[k]->id == from[k].id) *worn[k] = to[k];
+  }
+}
+
 std::vector<UnitPart> ModelCache::UnitParts(const std::string& blueprintId) { return PartMapOf(blueprintId).parts; }
 
 const ModelCache::PartMap& ModelCache::PartMapOf(const std::string& blueprintId) {
@@ -1982,6 +1992,9 @@ std::shared_ptr<const UnitSurface> ModelCache::Surface(const std::string& bluepr
     std::memcpy(&v, file.data() + h[3] + i * 68, sizeof v);
     s->points.push_back({v.position[0], v.position[1], v.position[2]});
     s->normals.push_back({v.normal[0], v.normal[1], v.normal[2]});
+    s->tangents.push_back({v.tangent[0], v.tangent[1], v.tangent[2]});
+    s->binormals.push_back({v.binormal[0], v.binormal[1], v.binormal[2]});
+    s->places.push_back({v.uv0[0], v.uv0[1], v.uv1[0], v.uv1[1]});
     s->bones.push_back(to[v.bones[0]]);
   }
   for (int64_t i = 0; i < corners; ++i) {

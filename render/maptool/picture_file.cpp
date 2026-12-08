@@ -23,7 +23,37 @@ struct Held {
   }
   T* operator->() const { return p; }
 };
+
+void StartCom() {
+  static const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // (one thread writes the pictures)
+  (void)com;
+}
+
+std::wstring Wide(const std::string& file) {
+  std::wstring wide(static_cast<size_t>(MultiByteToWideChar(CP_ACP, 0, file.c_str(), -1, nullptr, 0)), L'\0');
+  MultiByteToWideChar(CP_ACP, 0, file.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
+  return wide;
+}
 }  // namespace
+
+bool WritePngAlpha(const std::string& file, const std::vector<uint8_t>& rgba, int width, int height, std::string* why) {
+  StartCom();
+  std::vector<uint8_t> bgra(rgba);
+  for (size_t i = 0; i + 3 < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
+  Held<IWICImagingFactory> factory;
+  Held<IWICStream> stream;
+  Held<IWICBitmapEncoder> encoder;
+  Held<IWICBitmapFrameEncode> frame;
+  const UINT w = static_cast<UINT>(width), h = static_cast<UINT>(height);
+  WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, reinterpret_cast<void**>(&factory.p))) ||
+      FAILED(factory->CreateStream(&stream.p)) || FAILED(stream->InitializeFromFilename(Wide(file).c_str(), GENERIC_WRITE)) ||
+      FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder.p)) || FAILED(encoder->Initialize(stream.p, WICBitmapEncoderNoCache)) ||
+      FAILED(encoder->CreateNewFrame(&frame.p, nullptr)) || FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(w, h)) || FAILED(frame->SetPixelFormat(&format)) ||
+      !IsEqualGUID(format, GUID_WICPixelFormat32bppBGRA) || FAILED(frame->WritePixels(h, w * 4, static_cast<UINT>(bgra.size()), bgra.data())) || FAILED(frame->Commit()) || FAILED(encoder->Commit()))
+    return *why = "Windows' picture encoder failed", false;
+  return true;
+}
 
 bool FileThere(const std::string& file) { return GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
@@ -50,10 +80,8 @@ bool WritePicture(const std::string& file, const std::vector<uint32_t>& pixels, 
     bgr[i * 3 + 1] = static_cast<uint8_t>(pixels[i] >> 8);
     bgr[i * 3 + 2] = static_cast<uint8_t>(pixels[i] >> 16);
   }
-  static const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // (one thread writes the pictures)
-  (void)com;
-  std::wstring wide(static_cast<size_t>(MultiByteToWideChar(CP_ACP, 0, file.c_str(), -1, nullptr, 0)), L'\0');
-  MultiByteToWideChar(CP_ACP, 0, file.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
+  StartCom();
+  const std::wstring wide = Wide(file);
   Held<IWICImagingFactory> factory;
   Held<IWICStream> stream;
   Held<IWICBitmapEncoder> encoder;

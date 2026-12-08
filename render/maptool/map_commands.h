@@ -27,6 +27,7 @@
 #include "../unit_look.h"
 #include "map_props.h"
 #include "map_units.h"
+#include "unit_paint.h"
 #include "map_sculpt.h"
 #include "map_textures.h"
 #include "sim/map_check.h"
@@ -56,6 +57,7 @@ class MapCommands {
   // The window's camera (the mouse and the keys change it too); held on the map by Settle.
   render::Camera camera;
   void Settle();
+  float lift = 0;  // [unitpaint] how far above the ground the place it looks at is, world units
   // The map shown; empty while there is none.
   std::string MapName() const { return there_ ? ground_.map : std::string(); }
   // The graphics device was lost (WorldPicture::DeviceLost): made again, with the map as it was shown.
@@ -103,9 +105,42 @@ class MapCommands {
     std::string unit, bone;
     render::Vec3 position, at;  // in the list's terms; in the world
     float turn = 0, tilt = 0;
+    render::Vec3 on, out;  // [unitpaint] on the model at rest, model units: the place, and outward there
+    int number = -1;       // the bone's, of Model::bones
   };
   bool HullAt(float px, float py, float width, float height, HullPoint* hit) const { return there_ && HullUnder(camera.PixelRay(px, py, width, height), "", hit); }
   int LightAt(float px, float py, float width, float height, std::string* unit) const { return there_ ? LightUnder(camera, px, py, width, height, unit) : 0; }
+  // [unitpaint] The unit paint_open opened ("": none); a unit's paint (never null; every change puts a new one in its place: keep the pointer);
+  // whether it is shown, and has changes paint_save has not kept.
+  const std::string& PaintOpen() const { return paintOpen_; }
+  std::shared_ptr<const UnitPaint> PaintOf(const std::string& unit) const {
+    static const std::shared_ptr<const UnitPaint> none = std::make_shared<UnitPaint>();
+    const auto at = paints_.find(unit);
+    return at == paints_.end() ? none : at->second;
+  }
+  bool PaintShown() const { return !paintHidden_; }
+  bool PaintUnsaved(const std::string& unit) const {
+    const auto at = paintSaved_.find(unit);
+    return at == paintSaved_.end() ? !PaintOf(unit)->layers.empty() : !(*at->second == *PaintOf(unit));
+  }
+  // Under a pixel of a picture of the window's camera: the open unit's surface, its place on its texture (0..1), and the stroke there
+  // (`more`: that many world units round a stroke count as it; 0: none).
+  struct PaintSpot {
+    std::string unit, bone;
+    render::Vec3 at, on;  // in the world; on the model
+    float u = 0, v = 0;
+    uint32_t stroke = 0;
+  };
+  bool PaintAt(float px, float py, float width, float height, float more, PaintSpot* spot) { return there_ && !paintOpen_.empty() && PaintSpotOn(camera.PixelRay(px, py, width, height), more, spot); }
+  // Outlines in the world, lines to draw: of a stroke there is, and of one paint_add would make (`values`: paint_add's; `pixels`: of the
+  // window's view). Nothing is painted.
+  std::vector<std::vector<render::Vec3>> PaintLinesOf(uint32_t id) const;
+  std::vector<std::vector<render::Vec3>> PaintPreview(const render::JsonValue& values, const std::vector<std::pair<float, float>>& pixels, float width, float height) const;
+  // The open unit's texture as it is worn now, to draw as a picture (none: not there yet); `what`: PaintSheet::Color, Relief or Material.
+  render::gfx::Texture PaintedSheet(PaintSheet::Ink what = PaintSheet::Color) const {
+    const auto at = skins_.find(paintOpen_);
+    return at == skins_.end() ? render::gfx::Texture() : at->second->Worn(what);
+  }
   // How a unit's bones are turned (unit_pose), by bone in lower case.
   BoneTurns PoseOf(const std::string& unit) const {
     const auto at = unitPoses_.find(unit);
@@ -261,6 +296,23 @@ class MapCommands {
   const UnitSeat& SeatOf(const std::string& unit);
   void Seat(const Stage& s, const std::string& unit, float* x, float* z);  // onto the game's grid, or onto a resource
   uint32_t StandUnder(const render::Ray& ray);
+  // [unitpaint] the paint_ commands (*over false: GoOn answers).
+  bool DoPaint(const std::string& name, const render::JsonValue& v, bool* over);
+  bool PaintPath(const render::Camera& from, const std::vector<std::pair<float, float>>& pixels, float width, float height, const std::string& unit, const std::string& kind, std::vector<PaintPoint>* path, std::string* why) const;
+  bool NewStroke(const render::JsonValue& v, const std::string& unit, UnitStroke* stroke, std::string* why) const;  // (its points left out)
+  bool PaintSpotOn(const render::Ray& ray, float more, PaintSpot* spot);
+  std::vector<std::vector<render::Vec3>> PaintLines(const std::string& unit, const UnitStroke& stroke) const;
+  std::string PaintJson(const std::string& unit);
+  std::string PaintFile(const std::string& unit, const char* what) const;
+  bool ReadPaint(const std::string& unit, std::string* why);
+  bool SavePaint(const std::string& unit, std::string* why, std::string* json);
+  void ChangePaint(const std::string& unit, UnitPaint paint, bool again);
+  void DrawPaint(render::gfx::Device& device);
+  std::map<std::string, std::shared_ptr<const UnitPaint>> paints_, paintSaved_;
+  std::map<std::string, std::unique_ptr<UnitSkin>> skins_;  // of those that stand there
+  std::string paintOpen_;
+  bool paintHidden_ = false;
+  int paintWait_ = 0;  // frames waited for its textures
   std::map<std::string, UnitSeat> seats_;
   bool TakeCheck();   // (false: none is being made, and none is needed)
   std::string checkMap_;
@@ -325,9 +377,10 @@ class MapCommands {
     std::string lightsBefore = {}, lightsAfter = {};  // [unitlights] (unit_lights; "": its own file's)
     std::shared_ptr<const Stage> stageBefore = {}, stageAfter = {};  // [ownmap]
     std::shared_ptr<const moho::ScmapFile> ownBefore = {}, ownAfter = {};  // (map_set's water)
+    std::shared_ptr<const UnitPaint> unitPaintBefore = {}, unitPaintAfter = {};  // [unitpaint]
     uint32_t stageOf = 0;                                            // (the unit or point it moved)
     std::string by = {};
-    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0); }
+    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0) + (unitPaintAfter ? unitPaintAfter->Bytes() : 0); }
   };
   void Remember(Change change);
   std::deque<Change> undo_, redo_;
