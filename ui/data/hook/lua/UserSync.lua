@@ -10,5 +10,8 @@ function OnSync()
     if Sync.ObjectiveTimer ~= nil then
         moho64ui_keptTimer = Sync.ObjectiveTimer and {left = Sync.ObjectiveTimer, at = GameTick()}
     end
+    if Sync.PlayMFDMovie then moho64ui_keptMovie = {movie = Sync.PlayMFDMovie, text = Sync.VideoText} end
+    -- (a loaded game's news, the scripts' OnPostLoad)
+    if Sync.RemasterLoaded then import('/moho64ui/lua/savedgame.lua').News(Sync) end
     return RemasterSavedOnSync()
 end

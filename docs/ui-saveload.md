@@ -29,6 +29,10 @@ Test: `ui/tests/saved_game.lua` (the lab's suite job `saved_game`): a loaded gam
 interrupted. Not kept: the selection, the chat, what the score window has drawn. Not tested: a late game, a game with
 many mods, a game saved by one start of the PC and loaded after the next.
 
+What a loaded mission's scripts still wait for comes in `Sync.RemasterLoaded` (lua/savedgame.lua, `News`): the video that was
+playing at the save plays again from its start, any other video or camera move is reported finished. The objectives come back
+without their announcements. Suite: `campaign_walk.sh video`.
+
 ## The main point: the game has a path for this, `OnPostLoad()`
 
 The original's simulation script has a global `OnPostLoad` (simInit.lua:567, "called after loading a saved game"). It

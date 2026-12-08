@@ -3202,7 +3202,7 @@ D. Not in this one: areas, scripts, goals (after the first release).
 
 ### 73. Takumi: the Textures page, first step: a unit's paint refined on the turning model (2026-12-07)
 
-**OPEN**, row 6 of Takumi's list (visuals/MAP_TOOLS_SPEC.md, "TEXTURE PAINTER"; the drawing: visuals/review/map_tool_window/4_textures.jpg). Chris: "taking preexisting paint textures for units
+**DONE** (render 75bff4c0, and the page itself, 2026-12-07; G stays for later), row 6 of Takumi's list (visuals/MAP_TOOLS_SPEC.md, "TEXTURE PAINTER"; the drawing: visuals/review/map_tool_window/4_textures.jpg). Chris: "taking preexisting paint textures for units
 and allow for a more indepth refining and editing so we can add intricate details easier". Names and shapes are yours to change. Please say your hours, and which part first.
 
 A. The stage is the Unit page's (one unit on real ground, hour and weather). `paint_open {unit}`: ours where there is one, else the original's; `paint_list`: the layers, bottom up, the old paint locked at the bottom.
