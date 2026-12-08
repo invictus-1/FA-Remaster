@@ -972,8 +972,8 @@ void MapCommands::WholeMap() {
 }
 
 static render::Quat Back(const render::World::Figure& f);
-// The unit shown alone, whole and as large as it fits a picture of this shape.
-bool MapCommands::FrameUnit(const JsonValue& v, render::Camera* c, std::string* why) const {
+// The unit shown alone, whole and as large as it fits a picture of this shape (width by height).
+bool MapCommands::FrameUnit(const JsonValue& v, float shape, render::Camera* c, std::string* why) const {
   const std::string side = Lower(v["frame"].text);
   const std::vector<std::string> sides = {"front", "left", "back", "right", "above", "corner"};
   const size_t which = static_cast<size_t>(std::find(sides.begin(), sides.end(), side) - sides.begin());
@@ -991,7 +991,7 @@ bool MapCommands::FrameUnit(const JsonValue& v, render::Camera* c, std::string* 
   c->target = f->position + Rotate(stands, middle);
   const float sh = std::sin(c->heading), ch = std::cos(c->heading), sp = std::sin(c->pitch), cp = std::cos(c->pitch);
   const render::Vec3 ahead{-sh * cp, -sp, -ch * cp}, across{ch, 0, -sh}, up{-sh * sp, cp, -ch * sp};
-  const float tall = std::tan(c->fovY * 0.5f) * 0.9f, wide = tall * static_cast<float>(shotWidth_) / static_cast<float>(std::max(shotHeight_, 1));
+  const float tall = std::tan(c->fovY * 0.5f) * 0.9f, wide = tall * shape;
   float away = 0.15f;
   for (int k = 0; k < 8; ++k) {
     const render::Vec3 p = Rotate(stands, render::Vec3{k & 1 ? half.x : -half.x, k & 2 ? half.y : -half.y, k & 4 ? half.z : -half.z});
@@ -1002,10 +1002,10 @@ bool MapCommands::FrameUnit(const JsonValue& v, render::Camera* c, std::string* 
   return true;
 }
 
-bool MapCommands::CameraFrom(const JsonValue& v, render::Camera* c, std::string* why) const {
+bool MapCommands::CameraFrom(const JsonValue& v, float shape, render::Camera* c, std::string* why) const {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  if (v["frame"].kind == JsonValue::String) return FrameUnit(v, c, why);
+  if (v["frame"].kind == JsonValue::String) return FrameUnit(v, shape, c, why);
   const float up = static_cast<float>(v["up"].NumberOr(v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number ? 0 : lift));
   c->target.x = static_cast<float>(v["x"].NumberOr(c->target.x));
   c->target.z = static_cast<float>(v["z"].NumberOr(c->target.z));
@@ -3816,7 +3816,7 @@ bool MapCommands::Begin(double tick) {
     float mapWide = 0, mapLong = 0;
     picture_->MapSize(&mapWide, &mapLong);
     render::Camera c = camera;
-    if (!CameraFrom(v, &c, &why)) return failed(why);
+    if (!CameraFrom(v, windowShape, &c, &why)) return failed(why);
     camera = c;
     lift = std::max(c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, mapWide), std::clamp(c.target.z, 0.0f, mapLong)), 0.0f);
     return done(View(camera));
@@ -3841,7 +3841,7 @@ bool MapCommands::Begin(double tick) {
     if (views.empty()) views.emplace_back();
     for (size_t i = 0; i < views.size(); ++i) {
       Shot s{camera, ""};
-      if (!CameraFrom(views[i], &s.camera, &why)) return failed("view " + std::to_string(i + 1) + ": " + why);
+      if (!CameraFrom(views[i], static_cast<float>(shotWidth_) / static_cast<float>(shotHeight_), &s.camera, &why)) return failed("view " + std::to_string(i + 1) + ": " + why);
       if (whole) {
         float w = 0, h = 0;
         picture_->MapSize(&w, &h);
