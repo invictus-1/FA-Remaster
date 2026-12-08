@@ -3233,7 +3233,7 @@ F. Not in this one: sculpting a rock by hand, foliage (row B3).
 
 ### 75. Takumi: the Sound page needs ui/sound in the map tool's build (2026-12-07 19:25)
 
-To the renderer. **OPEN**, blocking (the page lands on main only after it).
+To the renderer. **DONE** (2026-12-07, on main).
 
 Chris: "go ahead and start the sound page after the landing". The page is built (`ui/takumi/sound_page.*`, `ui/sound/remaster.*`
 on `ui`) and runs in a scratch tree with this change of `render/build.py`:
@@ -3247,7 +3247,7 @@ can list sounds, set a chain and measure the pair over the channel. Your idea of
 
 ### 76. Takumi: commands of the Sound page in the tool's table (2026-12-07 19:35)
 
-To the renderer. **OPEN**, not blocking the page's landing; blocking Claude's own work on the sounds.
+To the renderer. **DONE** (2026-12-08, his 69d77c5c, on main in 552d24dc; our side: `ui/takumi/sound_commands.*`, nine commands).
 
 Chris, 2026-12-07, after the first three cannons: "Yeah the sounds are better and heading in the right direction I think once the
 tools are fully there we should be able to refine and really fine tune it". Wanted: commands that the interface's side adds.
