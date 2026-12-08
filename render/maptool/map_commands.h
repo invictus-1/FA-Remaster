@@ -36,15 +36,35 @@ namespace maptool {
 
 using Answer = std::function<void(bool ok, const std::string& json)>;  // json: the result's object, or the error as a JSON string
 
-// The list as JSON (each command's name, what it does, its values): what `help` answers, and --commands prints.
-std::string CommandList();
+// One of a command's values.
+struct Value {
+  const char* name;
+  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers), points (a list of pairs), names (a name or a list of names)
+  bool needed;
+  double low, high;  // a number's
+  const char* what;
+};
+// [outside] A command that another part of the tool adds (the interface's sounds): listed and its values checked as the others'.
+// run: at once, on the window's thread; `json` the result's object, or false and `why`. It is in no undo of the map's.
+struct OutsideCommand {
+  const char* name;
+  const char* what;
+  std::vector<Value> values;
+  std::function<bool(const render::JsonValue& values, std::string* json, std::string* why)> run;
+};
 
 std::string Quoted(const std::string& text);  // as a JSON string
 
 class MapCommands {
  public:
-  // `work`: the tool's own folder; pictures are written to its "shots".
+  // `work`: the tool's own folder; pictures are written to its "shots". Without a `vfs` it is good for List alone.
   MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const std::string& work);
+
+  // The list as JSON (each command's name, what it does, its values): what `help` answers, and --commands prints.
+  std::string List() const;
+  // [outside] Adds commands; one whose name is taken is left out. --commands adds them too, with no game files and no work folder:
+  // adding must open and read nothing.
+  void Add(std::vector<OutsideCommand> commands);
 
   // Puts a command in the queue. Its values are checked first: a wrong one is answered at once. `by`: who asks for it, "window"
   // (a key, a panel) or "channel" (another program).
@@ -345,6 +365,8 @@ class MapCommands {
   mutable std::string hullOf_;  // (the last one made: its unit and pose)
   mutable std::shared_ptr<const Hull> hull_;
   std::deque<Job> queue_;
+  std::vector<OutsideCommand> outside_;  // [outside]
+  const OutsideCommand* Outside(const std::string& name) const;
   bool begun_ = false, quit_ = false;
   std::vector<std::string> maps_;  // every .scmap there is, virtual paths
   std::vector<Shot> shots_;        // of the view_shot at work

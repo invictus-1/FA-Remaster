@@ -19,7 +19,7 @@ struct Field {
   float PlanetLight::*value;
   float low, high;
 };
-const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"cloudy_brightness", &PlanetLight::cloudyBrightness, 0.25f, 4}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"glare", &PlanetLight::glare, 0, 4}, {"opens", &PlanetLight::opens, 0, 24},
+const Field kFields[] = {{"brightness", &PlanetLight::brightness, 0, 4}, {"night_brightness", &PlanetLight::nightBrightness, 0, 8}, {"cloudy_brightness", &PlanetLight::cloudyBrightness, 0.25f, 4}, {"sun_height", &PlanetLight::sunHeight, 18, 90}, {"glare", &PlanetLight::glare, 0, 4}, {"dusk_pale", &PlanetLight::duskPale, 0, 1}, {"opens", &PlanetLight::opens, 0, 24},
                          {"ash", &PlanetLight::ash, 0, 1}, {"crystal_dust", &PlanetLight::crystalDust, 0, 1}, {"aurora", &PlanetLight::aurora, 0, 1},
                          {"mist", &PlanetLight::mist, 0, 1}, {"steam", &PlanetLight::steam, 0, 1}, {"dry_lightning", &PlanetLight::dryLightning, 0, 1}, {"smoke", &PlanetLight::smoke, 0, 1}};
 
@@ -44,6 +44,12 @@ SkyLight PlanetLight::Sky(float hours, float cloudCover, bool tables, bool weath
     const float t = std::clamp((0.42f - s.body.y) / 0.25f, 0.0f, 1.0f), low = t * t * (3 - 2 * t);
     const Vec3 by{1 + (dusk[0] - 1) * low, 1 + (dusk[1] - 1) * low, 1 + (dusk[2] - 1) * low};
     tint(&sunlight, by);
+    if (duskPale > 0) {
+      auto pale = [this, low](Vec3* v) { *v = *v * (1 - duskPale * low) + Vec3{1, 1, 1} * ((0.2126f * v->x + 0.7152f * v->y + 0.0722f * v->z) * duskPale * low); };
+      if (!s.moon) pale(&s.color), pale(&s.cloudLight), pale(&s.glow);
+      if (!s.cloudMoon) pale(&s.cloudSun);
+      pale(&s.sunDisc);
+    }
     if (!s.moon) {
       tint(&s.glow, by);
       tint(&s.horizon, {std::sqrt(by.x), std::sqrt(by.y), std::sqrt(by.z)});
