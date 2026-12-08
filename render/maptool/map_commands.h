@@ -80,6 +80,7 @@ class MapCommands {
   void Settle();
   std::string texconv;  // [rocks] Microsoft's texconv.exe, for the textures of what is saved ("": the one beside the program, if any)
   float lift = 0;  // [unitpaint] how far above the ground the place it looks at is, world units
+  float windowShape = 16.0f / 9.0f;  // the window's width by its height, for a unit put in its frame
   // The map shown; empty while there is none.
   std::string MapName() const { return there_ ? ground_.map : std::string(); }
   // The graphics device was lost (WorldPicture::DeviceLost): made again, with the map as it was shown.
@@ -235,7 +236,8 @@ class MapCommands {
   void Done(const std::string& json);
   void Failed(const std::string& why);
   bool HaveMap() const { return there_; }
-  bool CameraFrom(const render::JsonValue& v, render::Camera* c, std::string* why) const;
+  bool CameraFrom(const render::JsonValue& v, float shape, render::Camera* c, std::string* why) const;
+  bool FrameUnit(const render::JsonValue& v, float shape, render::Camera* c, std::string* why) const;
   bool NextShot(double tick);
   void WholeMap();
   std::string View(const render::Camera& c) const;

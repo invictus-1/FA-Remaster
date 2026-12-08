@@ -295,6 +295,7 @@ int main(int argc, char** argv) {
       commands.Settle();
     }
     if (window->Width() > 0 && window->Height() > 0) width = window->Width(), height = window->Height();
+    if (width > 0 && height > 0) commands.windowShape = static_cast<float>(width) / static_cast<float>(height);
     // somebody is at it: a command or a change, a button held, the mouse or the keys within the last second
     LASTINPUTINFO input = {sizeof input, 0};
     GetLastInputInfo(&input);
