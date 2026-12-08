@@ -54,6 +54,8 @@ struct SoundBook {
 // Only what `v` names is changed; "layers": all of them anew. False with why: a name that is none, or a value out of its range.
 bool ReadRecipe(const render::JsonValue& v, SoundRecipe* recipe, std::string* why);
 std::string RecipeText(const SoundRecipe& recipe);  // {...}, what is as it is by itself left out
+// The file of our recording that a layer's "own:name" means, in the folder "sounds" of `folder`; "": the name is a path, or none.
+std::string OwnFile(const std::string& folder, const std::string& from);
 std::string WaveHash(const void* data, size_t bytes);
 // A .wav file (16, 24 or 32 bits, or floats; one or two channels), at 48,000 samples a second.
 bool ReadWav(const std::string& bytes, Samples* out, std::string* why);

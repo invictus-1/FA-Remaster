@@ -69,6 +69,18 @@ std::string FileText(const std::string& file) {
 
 }  // namespace
 
+const std::vector<SoundStart>& SoundStarts() {
+  static const std::vector<SoundStart> all = {
+      {"Small gun", "Machine guns, light cannons", {.clean = 0.5f, .warmth = 0.15f, .crack = 0.6f, .weight = 0.25f, .weightHz = 85, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.7f}},
+      {"Cannon", "A tank's gun", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.5f, .weightHz = 60, .air = 0.5f, .tail = 0.35f, .tailSeconds = 1.3f}},
+      {"Big gun", "Battleships, heavy artillery", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.7f, .weightHz = 38, .air = 0.5f, .tail = 0.45f, .tailSeconds = 2.8f}},
+      {"Explosion", "Hits and deaths", {.clean = 0.4f, .warmth = 0.3f, .crack = 0.35f, .weight = 0.7f, .weightHz = 42, .air = 0.4f, .tail = 0.5f, .tailSeconds = 2.4f}},
+      {"Missile", "Launches", {.clean = 0.4f, .warmth = 0.25f, .crack = 0.3f, .weight = 0.3f, .weightHz = 50, .air = 0.6f, .tail = 0.35f, .tailSeconds = 1.8f}},
+      {"Laser", "Beams and bolts", {.clean = 0.5f, .bite = 2, .warmth = 0.1f, .crack = 0.4f, .crackLength = 0.6f, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.9f}},
+  };
+  return all;
+}
+
 SoundDesk& SoundDesk::Of(const moho::Vfs* vfs, const std::string& work, const std::vector<maptool::UnitKind>& units) {
   static SoundDesk d;
   if (d.vfs_) return d;
@@ -99,7 +111,7 @@ SoundDesk& SoundDesk::Of(const moho::Vfs* vfs, const std::string& work, const st
             if (std::any_of(cue.takes.begin(), cue.takes.end(), [&](const Take& t) { return t.bank == in && t.wave == w.wave; })) continue;
             if (x.tag != 0 || x.bits != 16 || x.channels < 1 || x.channels > 2 || x.rate < 1000 || x.offset + x.length > waves->file->size()) continue;
             if (x.length < 64 || x.length / static_cast<uint32_t>(2 * x.channels * x.rate) > 60) continue;
-            cue.takes.push_back({in, w.wave, e.loops == 255});
+            cue.takes.push_back({in, w.wave, e.loops != 0});
           }
       if (cue.takes.empty()) continue;
       cue.label = Plainly(cue.name);
@@ -278,7 +290,7 @@ std::shared_ptr<const Samples> SoundDesk::LayerOf(const std::string& from) {
   if (from.compare(0, 4, "own:") == 0) {
     Samples s;
     std::string why;
-    if (ReadWav(FileText(OwnFolder() + "/" + from.substr(4) + ".wav"), &s, &why)) there = std::make_shared<const Samples>(std::move(s));
+    if (ReadWav(FileText(OwnFile(work_, from)), &s, &why)) there = std::make_shared<const Samples>(std::move(s));
   } else if (const auto at = byWave_.find(from); at != byWave_.end()) {
     for (const Take& t : sounds_[at->second].takes)
       if (t.Key() == from) there = JobOf(t).Before();

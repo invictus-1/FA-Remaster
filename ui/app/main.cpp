@@ -184,6 +184,7 @@ std::string shaderCache;
 bool installed = false;
 std::string installProblem;                        // (why this installed copy cannot start; shown in a box)
 std::map<std::string, std::string> initFolders;    // (SHGetFolderPath answers for the init file alone)
+std::string soundBook;  // (--sound-book: the remastered sounds' recipes, read again whenever they change)
 std::string shippedShaders;  // (--shipped-shaders: the folder of compiled shaders that came with the build; "" = beside the program)
 std::string sessionIn;            // --session file: a recorded game configuration to start a game from at once
 std::string gameLuaFile;          // --game-lua file: a host Lua file run in a launched game's state once its interface is up
@@ -323,6 +324,7 @@ int main(int argc, char** argv) {
     else if (a == "--shader-cache") shaderCache = next();
     else if (a == "--shipped-shaders") shippedShaders = next();
     else if (a == "--no-sound") noSound = true;
+    else if (a == "--sound-book") soundBook = next();
     else if (a == "--fullscreen") fullScreen = windowed = modeGiven = true;
     else if (a == "--second-window") secondWindowArg = next();
     else if (a == "--backdrop") wantBackdrop = 1;
@@ -815,6 +817,10 @@ int main(int argc, char** argv) {
   // them aloud; a run without a window mixes them when a test asks.
   ui::sound::SoundSystem sounds(&vfs);
   cfg.sound = &sounds;
+  // The remastered sounds (the Sound tab's Sounds): by the book that comes with the program, what is made kept in the player's folder;
+  // or by a book named (Takumi's sounds.json), read again whenever it changes, what is made beside it.
+  if (!soundBook.empty()) sounds.SetRemasteredPlace({soundBook, soundBook.substr(0, soundBook.find_last_of("/\\") + 1) + "sound_cache", true});
+  else if (!ownFolder.empty()) sounds.SetRemasteredPlace({ownFolder + "/sound/sounds.json", BelowFolder("LOCAL_APPDATA", "FA Remastered/sounds"), false});
   if (windowed && !noSound && !sounds.OpenDevice()) {
     Logf(LogLevel::Warning, "moho64ui: no sound device: the run is silent");
     ui::AddMenuNotice("No sound device was found: the game is silent until one is there.");
@@ -1760,6 +1766,7 @@ int main(int argc, char** argv) {
                            if (session.Loading()) ++loadingDrawn;
                            timed("(host: the sounds)", [&] {
                              listen();
+                             sounds.SetRemastered(ui::Looks().remasteredSounds);
                              sounds.Update(static_cast<float>(seconds));
                            });
                            if (session.Rewinding()) {
@@ -1902,6 +1909,7 @@ int main(int argc, char** argv) {
       }
       ui::LongFrames().notes.clear();  // (this frame's)
       listen();
+      sounds.SetRemastered(ui::Looks().remasteredSounds);
       sounds.Update(static_cast<float>(seconds));
       leaveOrRestart();
       startGameInterface();

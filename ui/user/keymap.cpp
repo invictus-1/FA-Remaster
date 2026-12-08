@@ -321,7 +321,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
-        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows"};
+        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds"};
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
   }();
@@ -454,6 +454,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "menuBattleSound");
   lua_pushboolean(L, looks.menuBattleSound);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "remasteredSounds");
+  lua_pushboolean(L, looks.remasteredSounds);
   lua_rawset(L, -3);
   lua_pushstring(L, "colorVision");
   lua_pushnumber(L, looks.colorVision);
@@ -1697,6 +1700,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       const std::string v = Upper(value);
       if (v.rfind("OFF", 0) == 0 || v == "0") looks.menuBattleSound = false;
       else if (v.rfind("DISTANT", 0) == 0 || v == "1") looks.menuBattleSound = true;
+      return;
+    }
+    if (key == "REMASTER_SOUNDS") {  // (Sounds: the original's or the remastered; 0 / 1 too: from the next sound)
+      const std::string v = Upper(value);
+      if (v.rfind("ORIGINAL", 0) == 0 || v == "0") looks.remasteredSounds = false;
+      else if (v.rfind("REMASTERED", 0) == 0 || v == "1") looks.remasteredSounds = true;
       return;
     }
     if (key == "REMASTER_SEASON") {  // (0 summer, 1 autumn; or those words, "fall" too: from the next map opened)

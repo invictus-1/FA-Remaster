@@ -24,6 +24,7 @@
 
 #include "sound/device.h"
 #include "sound/mixer.h"
+#include "sound/remastered.h"
 #include "sound/xact.h"
 
 namespace moho {
@@ -140,6 +141,14 @@ class SoundSystem {
   int played() const { return played_; }
   const std::string& lastWave() const { return lastWave_; }
 
+  // --- (ours) the remastered sounds (sound/remastered.h) ---
+  // Where their book is and where what is made goes; nothing is read before they are switched on.
+  void SetRemasteredPlace(RemasteredSounds::Place place) { remasteredPlace_ = std::move(place); }
+  // On or off, from any thread: the sounds that begin after the next Update. The first time their thread is started.
+  void SetRemastered(bool on) { remasteredAsked_ = on; }
+  bool remastered() const { return remasteredOn_; }
+  RemasteredSounds* remasteredSounds() { return remastered_.get(); }  // (null: never switched on)
+
   // --- the waves' bytes ---
   // A wave of a mapped bank is touched (its pages brought from the disk) the first time a cue plays
   // it: with touching on a thread on (a live window), on the sound system's own thread, the wave
@@ -177,6 +186,8 @@ class SoundSystem {
   WaveBank* LoadWaveBank(const std::string& key, const std::string& path, bool quiet = false);
   void LoadFolder(const std::string& folder);  // every bank of a folder (not of folders in it) not taken yet
   std::shared_ptr<WaveData> GetWave(WaveBank* bank, int index);
+  void BringIn(const std::shared_ptr<MappedWave>& wave);  // its bytes, on the thread or here
+  void StartRemastered();
   size_t TouchWave(MappedWave& wave);  // (its pages brought in; ready after its first part; bytes touched)
   void TouchLoop();
   struct Placed {  // a playing sound of the world
@@ -233,6 +244,11 @@ class SoundSystem {
   std::string lastWave_;
   std::string language_ = "us";
   uint32_t seed_ = 0x2545f491u;
+
+  RemasteredSounds::Place remasteredPlace_;
+  std::atomic<bool> remasteredAsked_{false};
+  bool remasteredOn_ = false;
+  std::unique_ptr<RemasteredSounds> remastered_;
 
   bool touchOnThread_ = false;
   bool voicesTaken_ = false;  // the voices' banks of language_ taken (SetLanguage)

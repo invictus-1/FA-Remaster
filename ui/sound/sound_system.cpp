@@ -240,6 +240,11 @@ std::shared_ptr<WaveData> SoundSystem::GetWave(WaveBank* bank, int index) {
   auto wave = std::make_shared<MappedWave>(bank->file, e.offset, static_cast<size_t>(frames * e.channels * 2));
   wave->channels = e.channels, wave->rate = e.rate, wave->frames = frames;
   bank->waves[index] = wave;
+  BringIn(wave);
+  return wave;
+}
+
+void SoundSystem::BringIn(const std::shared_ptr<MappedWave>& wave) {
   if (!wave->mapped()) {
     wave->SetReady();
   } else if (touchOnThread_) {  // (brought in on the thread; the mixer takes it once its first part is in)
@@ -252,7 +257,20 @@ std::shared_ptr<WaveData> SoundSystem::GetWave(WaveBank* bank, int index) {
   } else {
     bytesTouchedHere_ += static_cast<int64_t>(TouchWave(*wave));
   }
-  return wave;
+}
+
+// The banks in memory and which of their waves go round, as they are now, given to the thread that makes the sounds anew.
+void SoundSystem::StartRemastered() {
+  std::map<std::string, RemasteredSounds::Bank> banks;
+  for (const auto& [name, b] : waveBanks_)
+    if (b->ok && !b->voice && b->file) banks[name] = {b->file, b->info};
+  std::map<std::string, bool> loops;
+  for (const auto& [name, b] : banks_)
+    for (const SoundDef& s : b->info.sounds)
+      for (const PlayEvent& e : s.events)
+        for (const WaveChoice& w : e.waves)
+          if (e.loops != 0 && w.bank >= 0 && w.bank < static_cast<int>(b->info.waveBanks.size())) loops[Lower(b->info.waveBanks[static_cast<size_t>(w.bank)]) + "#" + std::to_string(w.wave)] = true;
+  remastered_ = std::make_unique<RemasteredSounds>(remasteredPlace_, std::move(banks), std::move(loops));
 }
 
 // A wave's pages brought in from the disk, one read in each 4 KB; ready to be mixed once its first
@@ -495,13 +513,26 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     if (choice.bank < 0 || choice.bank >= static_cast<int>(bank->info.waveBanks.size())) continue;
     WaveBank* waves = GetWaveBank(bank->info.waveBanks[static_cast<size_t>(choice.bank)]);
     if (!waves) continue;
-    std::shared_ptr<WaveData> wave = GetWave(waves, choice.wave);
+    std::shared_ptr<WaveData> wave;
+    float gain = 1;  // (ours: the remastered wave in its place, where there is one)
+    if (RemasteredSounds::Made made; remasteredOn_ && remastered_->Find(Lower(bank->info.waveBanks[static_cast<size_t>(choice.bank)]) + "#" + std::to_string(choice.wave), &made)) {
+      if (!made.wave->Ready()) BringIn(made.wave);
+      wave = made.wave, gain = made.gain;
+    } else {
+      wave = GetWave(waves, choice.wave);
+    }
     if (!wave) continue;
     auto between = [&](float a, float b) { return a + (b - a) * static_cast<float>(Random() % 1001) / 1000.0f; };
     float decibels = sound.volume + between(e.volumeMin, e.volumeMax);
+    float more = 0;  // (ours: the remastered sound's variety, in cents)
+    if (remasteredOn_ && e.loops == 0) {
+      const SoundVariety v = remastered_->VarietyOf(Lower(bankName) + "/" + Lower(cueName));
+      if (v.pitch > 0) more = between(-v.pitch, v.pitch) * 100;
+      if (v.level > 0) decibels += between(-v.level, v.level);
+    }
     if (position && IsHumCategory(category)) decibels += kHumTrim;  // (set by ear: see kHumTrim)
     float cents = static_cast<float>(sound.pitch) + between(static_cast<float>(e.pitchMin), static_cast<float>(e.pitchMax));
-    int voice = mixer_.Add(wave, Linear(decibels), std::pow(2.0f, cents / 1200.0f), e.loops == 255 ? -1 : e.loops, category, e.timeMs,
+    int voice = mixer_.Add(wave, Linear(decibels) * gain, std::pow(2.0f, (cents + more) / 1200.0f), e.loops == 255 ? -1 : e.loops, category, e.timeMs,
                            voices.empty() ? 0 : voices.front());
     if (!voice) continue;
     if (auto t = timeCurves(e)) mixer_.SetTimeCurves(voice, std::move(t));
@@ -784,6 +815,8 @@ void SoundSystem::Update(float seconds) {
       SetLanguage(language);
     }
   }
+  remasteredOn_ = remasteredAsked_ && !remasteredPlace_.book.empty();
+  if (remasteredOn_ && !remastered_) StartRemastered();
   if (duckState_ != 0) {
     duckTime_ = std::min(duckTime_ + std::max(0.0f, seconds), duckLength_);
     const float v = duckTime_ / duckLength_;

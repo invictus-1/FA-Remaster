@@ -532,3 +532,24 @@ Test: `ui/tests/loadscreen.lua` (cases cybran: the film at five window sizes and
 its first picture; cybran_still: a root with only the still, at the same sizes; cybran_nomovie: the film not opening,
 the still instead; uef, aeon, seraphim: the still, or the film where the root holds one; missing: a root without the
 faction's file; off: the option on Original).
+
+## "Sounds" (built 2026-12-08; Chris: remaster the game's sounds, the tools in Takumi first, the fine tuning with him)
+
+A toggle in the **Sound** tab, at its end under the header "FA Remastered" (`remaster_sounds`, values `original` / `remastered`;
+ORIGINAL by default until Chris has tuned the sounds; console `remaster_sounds original|remastered`; set by no preset level). It
+counts from the next sound that begins.
+
+- **What ships** is a book of recipes (`ui/data/sound/sounds.json`, made with Takumi's Sound page) and, when there are some, our
+  own recordings (`ui/data/sound/sounds`): never a game sound, changed or not. The player's PC makes the sounds from its own game
+  files the first time the option is on, on a thread of low priority, while the originals play (`ui/sound/remastered.*`; the same
+  code as Takumi's, `remaster`, `makers`, `recipes`). They are kept in `<LOCAL_APPDATA>/FA Remastered/sounds`, each under a name
+  that says its recipe, its wave and its layers, so the next start only opens them; what no recipe names any more is removed.
+- A wave that is not the one its recipe was made for (another version of the game, a mod's bank) is left alone: by its hash.
+- Off, nothing is read, made or kept in memory.
+- `--sound-book <file>`: another book, read again whenever it changes, what is made in `sound_cache` beside it: with Takumi's
+  `<work>/sounds.json` a running game follows the Sound page.
+- Measured: the nine waves of the first three cannons in 1.4 s the first time, 4 ms after that, 6.9 MB. All 1,700 waves would be
+  about 4 minutes in the background and 1 GB.
+
+Test: `ui/tests/sound_remastered.lua`, three runs (the suite's `sound_remastered`: made, there the second time, a wave that is
+another one).

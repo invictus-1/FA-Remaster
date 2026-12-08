@@ -1377,6 +1377,22 @@ table.insert(options.ui.items, {
         },
     },
 })
+-- The Sound tab's one row of ours (docs/ui-options-layout.md, "Sounds"): under the header "FA Remastered" as in the other tabs
+table.insert(options.sound.items, Header("FA Remastered"))
+table.insert(options.sound.items, {
+    title = "Sounds",
+    key = 'remaster_sounds',
+    tip = "The original's sounds, or the remastered ones where there is one. Your PC makes them from your own game files the first time, while you play; until then the original is heard. From the next sound.",
+    type = 'toggle',
+    default = 'original',
+    set = Look("remaster_sounds"),
+    custom = {
+        states = {
+            { text = "Original", key = 'original' },
+            { text = "Remastered", key = 'remastered' },
+        },
+    },
+})
 
 -- The game's own graphics settings drive the renderer (Fidelity, Shadow Fidelity, Anti-Aliasing,
 -- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (Chris, 2026-10-15), so a player

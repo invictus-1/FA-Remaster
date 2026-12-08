@@ -201,6 +201,10 @@ std::string SoundBook::Text() const {
   return out + "}}\n";
 }
 
+std::string OwnFile(const std::string& folder, const std::string& from) {
+  if (from.compare(0, 4, "own:") != 0 || from.size() < 5 || from.find_first_of("/\:", 4) != std::string::npos) return "";
+  return folder + "/sounds/" + from.substr(4) + ".wav";
+}
 std::string WaveHash(const void* data, size_t bytes) {  // (FNV-1a, 64 bits)
   uint64_t h = 14695981039346656037ull;
   const unsigned char* p = static_cast<const unsigned char*>(data);

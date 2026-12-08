@@ -1,0 +1,13 @@
+{"waves": {
+  "uelweapon#0": {"source": "5e1aa8c74482dbb4", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.55, "air": 0.5, "tail": 0.35, "tail_seconds": 1.5},
+  "uelweapon#1": {"source": "e101f52d51d3f8b9", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.55, "air": 0.5, "tail": 0.35, "tail_seconds": 1.5},
+  "uelweapon#2": {"source": "73408f46c2977493", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.55, "air": 0.5, "tail": 0.35, "tail_seconds": 1.5},
+  "uelweapon#5": {"source": "960eb42d36868652", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.45, "weight_hz": 70, "air": 0.5, "tail": 0.3, "tail_seconds": 1},
+  "uelweapon#6": {"source": "3a2ff13818e95f97", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.45, "weight_hz": 70, "air": 0.5, "tail": 0.3, "tail_seconds": 1},
+  "uelweapon#7": {"source": "e36d39422ea73a0c", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.45, "weight_hz": 70, "air": 0.5, "tail": 0.3, "tail_seconds": 1},
+  "uesweapon#0": {"source": "d41ebd9a9b5d94b8", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.7, "weight_hz": 38, "air": 0.5, "tail": 0.45, "tail_seconds": 2.8},
+  "uesweapon#7": {"source": "d4b1b5dd12b7d592", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.7, "weight_hz": 38, "air": 0.5, "tail": 0.45, "tail_seconds": 2.8},
+  "uesweapon#8": {"source": "d7b2b2e4d25e4f6e", "clean": 0.5, "warmth": 0.2, "crack": 0.6, "weight": 0.7, "weight_hz": 38, "air": 0.5, "tail": 0.45, "tail_seconds": 2.8}},
+"sounds": {},
+"recipes": {},
+"own": {}}

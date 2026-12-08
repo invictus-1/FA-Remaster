@@ -32,20 +32,6 @@ std::string Lower(std::string s) {
   return s;
 }
 
-struct StartFrom {
-  const char* name;
-  const char* tip;
-  SoundChain chain;
-};
-const StartFrom kStarts[] = {
-    {"Small gun", "Machine guns, light cannons", {.clean = 0.5f, .warmth = 0.15f, .crack = 0.6f, .weight = 0.25f, .weightHz = 85, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.7f}},
-    {"Cannon", "A tank's gun", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.5f, .weightHz = 60, .air = 0.5f, .tail = 0.35f, .tailSeconds = 1.3f}},
-    {"Big gun", "Battleships, heavy artillery", {.clean = 0.5f, .warmth = 0.2f, .crack = 0.6f, .weight = 0.7f, .weightHz = 38, .air = 0.5f, .tail = 0.45f, .tailSeconds = 2.8f}},
-    {"Explosion", "Hits and deaths", {.clean = 0.4f, .warmth = 0.3f, .crack = 0.35f, .weight = 0.7f, .weightHz = 42, .air = 0.4f, .tail = 0.5f, .tailSeconds = 2.4f}},
-    {"Missile", "Launches", {.clean = 0.4f, .warmth = 0.25f, .crack = 0.3f, .weight = 0.3f, .weightHz = 50, .air = 0.6f, .tail = 0.35f, .tailSeconds = 1.8f}},
-    {"Laser", "Beams and bolts", {.clean = 0.5f, .bite = 2, .warmth = 0.1f, .crack = 0.4f, .crackLength = 0.6f, .air = 0.5f, .tail = 0.2f, .tailSeconds = 0.9f}},
-};
-
 struct Tone {  // a dot on the tone's curve
   float SoundChain::* level;
   float SoundChain::* hz;
@@ -642,7 +628,7 @@ struct SoundPage::Impl {
       else if (n) Gap(8);
       ++n;
     };
-    for (const StartFrom& s : kStarts) {
+    for (const SoundStart& s : SoundStarts()) {
       place();
       if (Button(s.name, {.on = now.chain == s.chain, .width = (room - 8) / 2})) {
         Change([&s](SoundRecipe& r) { r.chain = s.chain; }, true);

@@ -230,6 +230,24 @@ int l_SoundBanksRead(lua_State* L) {
   if (sound::SoundSystem* s = System(L)) s->WaitForTouches();
   return 0;
 }
+// moho64ui_SoundRemastered() -> {on, ready, made, strange}: the remastered sounds (sound/remastered.h), once the book as it is now
+// is made (tests)
+int l_SoundRemastered(lua_State* L) {
+  sound::SoundSystem* s = System(L);
+  sound::RemasteredSounds* r = s ? s->remasteredSounds() : nullptr;
+  if (r) r->Wait();
+  const sound::RemasteredSounds::Counts c = r ? r->counts() : sound::RemasteredSounds::Counts{};
+  lua_newtable(L);
+  lua_pushstring(L, "on");
+  lua_pushboolean(L, s && s->remastered());
+  lua_rawset(L, -3);
+  for (const auto& [name, value] : {std::pair{"ready", c.ready}, {"made", c.made}, {"strange", c.strange}}) {
+    lua_pushstring(L, name);
+    lua_pushnumber(L, value);
+    lua_rawset(L, -3);
+  }
+  return 1;
+}
 // moho64ui_SoundListener(eyeX, eyeY, eyeZ, focusX, focusY, focusZ, zoom): where the world's sounds
 // are heard from (a game tells this itself, from its camera); the screen's right is the map's east.
 int l_SoundListener(lua_State* L) {
@@ -394,6 +412,7 @@ void RegisterSoundBindings(lua_State* L) {
   lua_register(L, "moho64ui_SoundInfo", l_SoundInfo);
   lua_register(L, "moho64ui_SoundBanks", l_SoundBanks);
   lua_register(L, "moho64ui_SoundBanksRead", l_SoundBanksRead);
+  lua_register(L, "moho64ui_SoundRemastered", l_SoundRemastered);
   lua_register(L, "moho64ui_SoundListener", l_SoundListener);
   lua_register(L, "moho64ui_SoundAt", l_SoundAt);
   lua_register(L, "moho64ui_SoundVoices", l_SoundVoices);

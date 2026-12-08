@@ -21,6 +21,13 @@ struct UnitKind;
 
 namespace takumi {
 
+struct SoundStart {  // a recipe to start from
+  const char* name;
+  const char* tip;
+  moho::ui::sound::SoundChain chain;
+};
+const std::vector<SoundStart>& SoundStarts();
+
 class SoundDesk {
  public:
   using Samples = moho::ui::sound::Samples;

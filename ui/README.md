@@ -82,7 +82,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
          [--screenshot file.png] [--lua <file> [--lua-again]] [--list-bindings] [--log out.log] [--quiet]
          [--session-out <file>] [--session <file>] [--seed N] [--game-lua <file>] [--no-world]
          [--replay-out <prefix>]
-         [--no-sound] [--fullscreen] [--backdrop | --no-backdrop]
+         [--no-sound] [--sound-book <Takumi's sounds.json>] [--fullscreen] [--backdrop | --no-backdrop]
          [--day-weather | --day <hour>] [--day-length <seconds>] [--weather <kind>] [--no-weather]
          [--maps <folder>] [--remasters <folder>] [--own <folder>] [--shader-cache <folder>]
          [--retest <list.md>]
