@@ -3219,6 +3219,16 @@ F. C++ for the window: what is under the mouse (texture place, the ground of a s
    files of the work folder. The first unit: the Cybran T3 battleship URS0302, after its new bake (visuals says when).
 G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, markings, wear, lights, sharpening the old paint.
 
+### 78. Takumi: filled shapes, and rows of vents and bolts by count, on the Textures page (2026-12-08)
+
+To the renderer. **OPEN**, not blocking. From visuals' first real trial (visuals/renderer_reply_lod.md section 181, points 2 and 5). Names and forms are yours to change.
+A. `paint_add` kind `fill`: a flat field with sharp corners in a colour, the army's colour, roughness or metal (a brush's values; `softness` 0 by default), and `depth` (0 by default; above 0 the field lies
+   deeper, below 0 it stands out, with `edge` as a line's). One place: a rectangle of `size` by `height`, turned by `turn`, laid as a vent is. Three places or more: the polygon between those corners, its
+   sides straight on the surface. `paint_set`, the outline, the preview, `mirror` and the saved list as for the others.
+B. A vent with two places or more: vents in a row along the path, one stroke (one undo, one set of values), each laid as a single one is.
+C. `count` for bolts and for that row: so many from the first place to the last, the ends included; `spacing` as now where it is not given (a vent's: about one and a half times its width).
+The window then gets the tool "Field" (a click sets a rectangle, clicks round a shape a polygon), the row for vents as bolts have it, and a choice between "Apart" and "How many".
+
 ### 77. Takumi: trying a rock marks the map as changed (2026-12-08)
 
 To the renderer. **DONE** (2026-12-08, render ae555f3a, on main). Was: `rock_set` goes through Remember(), which sets `ground_.unsaved`: the Save button lights up, and closing Takumi asks to save, though nothing of the map changed.
