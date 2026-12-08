@@ -1297,9 +1297,9 @@ void PageDone(Draw& d) {
         FactRows(d, 150, facts, t0);
         float iy = 150 + facts.size() * 30.f + 12;
         d.Text(L"INSTALLED", D2D1::RectF(kL, iy, kR, iy + 16), F_SmallBold, C(kDim));
-        DrawRows(d, InstallRows(a, true), iy + 22, (int)((404 - iy - 22) / 27), 300, &a.done_first);
-        // First use, in three quiet lines.
-        float hy = 424;
+        DrawRows(d, InstallRows(a, true), iy + 22, (int)((381 - iy - 22) / 27), 300, &a.done_first);
+        // First use, in four quiet lines.
+        float hy = 401;
         d.Line(kL, hy - 10, kR, hy - 10, C(kLine, 0.6f), 1);
         auto help = [&](const std::wstring& head, const std::wstring& before, const std::wstring& path, const std::wstring& after) {
             d.Circle(kL + 4, hy + 10, 2.5f, C(kAccent, 0.8f));
@@ -1311,6 +1311,7 @@ void PageDone(Draw& d) {
         help(L"Report a Problem:", L"Ctrl + F1 in the game.", L"", L"");
         help(L"Settings:", L"Options in the main menu; yours are kept in ", a.args.settings, L".");
         help(L"To remove:", L"Windows Settings > Apps, or uninstall.exe in the folder.", L"", L"");
+        help(L"FA Remastered is free.", L"If you paid for it, someone tricked you. Official page: github.com/invictus-1/FA-Remaster", L"", L"");
         if (a.result.foreign_replaced)
             d.Text(Grouped(a.result.foreign_replaced) + L" files that were already in the folder were replaced; the log lists them.",
                    D2D1::RectF(kL, 496, kR, 514), F_Small, C(kWarn));
