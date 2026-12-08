@@ -373,6 +373,21 @@ def test_world():
     _, l5 = listing(os.path.join(out, "no8k.fapack"))
     check(code == 0 and not any("_8k" in f["path"] for f in l5["files"]) and any("_effects" in f["path"] for f in l5["files"]),
           "--except-files *8k*.dds: the shared folders without the 8k files")
+    # -- bought Fab grounds: refused by their name, and where one of our texts names one
+    ter = os.path.join(work, "_terrain", "export", "moho64")
+    mp = os.path.join(os.path.dirname(work), "maps")
+    bad = [("units", work, "_terrain", os.path.join(ter, "env", "remaster", "setonsr_fab_grass", "setonsr_fab_grass_albedo_4k.dds"), b"x"),
+           ("units", work, "_terrain", os.path.join(ter, "env", "remaster", "cover_setonsq", "cards.dds"), b"x"),
+           ("units", work, "_terrain", os.path.join(ter, "more.json"), b'{"materials": {"setonsr_fab_soil": {}}}'),
+           ("maps", mp, "SETONS_R", os.path.join(mp, "SETONS_R", "materials.json"), b'{"layers": {"1": {"material": "setonsr_fab_sand_dry"}}}'),
+           ("maps", mp, "SETONS_Q", os.path.join(mp, "SETONS_Q", "SETONS_Q.scmap"), b"x")]
+    for kind, src, only, path, data in bad:
+        put(path, data)
+        code, text = pkg("pack", "--kind", kind, "--from", src, "--out", os.path.join(out, "x.fapack"), "--only", only, "--made", MADE)
+        check(code != 0 and "bought Fab file" in text, f"a bought ground, {os.path.basename(path)}: refused")
+        os.remove(path)
+        if not os.listdir(os.path.dirname(path)):
+            os.rmdir(os.path.dirname(path))
     # -- the entries: filters, stored, copies
     filt = {}
     for f in lst["files"]:

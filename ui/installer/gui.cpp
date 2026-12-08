@@ -2313,7 +2313,7 @@ App ShotApp(const std::string& state) {
                 a.fake_source = 0;
                 a.fake_rebuilding = true;
                 a.fake_done = 1870700000ull * 2 / 5;
-                a.fake_item = "units/_terrain/export/moho64/env/remaster/setonsr_fab_snow_drift/setonsr_fab_snow_drift_arh_4k.dds";
+                a.fake_item = "units/_terrain/export/moho64/env/remaster/setonsr_snow_drift/setonsr_snow_drift_arh_4k.dds";
             } else {
                 a.fake_phase = 2;
                 a.fake_done = a.fake_total;

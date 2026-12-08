@@ -3219,9 +3219,14 @@ F. C++ for the window: what is under the mouse (texture place, the ground of a s
    files of the work folder. The first unit: the Cybran T3 battleship URS0302, after its new bake (visuals says when).
 G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, markings, wear, lights, sharpening the old paint.
 
+### 77. Takumi: trying a rock marks the map as changed (2026-12-08)
+
+To the renderer. **OPEN**, small, not blocking. `rock_set` goes through Remember(), which sets `ground_.unsaved`: the Save button lights up, and closing Takumi asks to save, though nothing of the map changed.
+Undo and redo leave it alone already. Wanted: only a rock that is placed counts.
+
 ### 74. Takumi: the Rocks page, first step: a rock made from a few values (2026-12-07)
 
-**OPEN**, row B1 of Takumi's list (visuals/MAP_TOOLS_SPEC.md: "choose a kind, size, roughness, seed; one rock out with its levels"). Not blocking; after your own running work. Names and shapes are yours to change. Please say your hours.
+**DONE** (2026-12-08: the renderer's commands 8cf9f6c3 and e93ed82d; the page is in ui/takumi/panels.cpp, "a rock of one's own"). Was: row B1 of Takumi's list (visuals/MAP_TOOLS_SPEC.md: "choose a kind, size, roughness, seed; one rock out with its levels"). Not blocking; after your own running work. Names and shapes are yours to change. Please say your hours.
 
 A. `rock_open {}` / `rock_set {kind, seed, width, height, roughness, cracks, flat, material, moss}`: one rock on the ground where the view is, made again live while a slider moves. Kinds: boulder, slab, spire, cliff piece, pebbles (a group).
 B. Its surface: a ground material of the map or the library (the same list as in Materials), moss or snow on what faces up.

@@ -84,6 +84,8 @@ ROOT = os.path.dirname(UI)
 PRODUCT_EXE = "FA Remastered.exe"
 CHUNK = 4 * 1024 * 1024  # (the size of each read and write while copying, packing and hashing)
 PRIVATE = "mitsurugi"    # (Chris's own faction: never in any package)
+# (bought Fab / Quixel grounds and the map made with them: never in any package; docs/engine-distribution.md 3.6, retired 2026-12-08)
+BOUGHT = re.compile(r"setonsr_fab_|setons_?q(?![a-z])", re.I)
 
 # The LICENSE file of M28AI v326 as maudlin27 ships it (the copy in the lab's offline/vault/mods/M28AI, checked
 # 2026-11-28): the sha256 of its text with its line ends as LF, so that git's CRLF checkout of the same text passes.
@@ -541,6 +543,23 @@ def faction_doubt(folder, faction):
     return None
 
 
+def refuse_bought(entries):
+    """Stops when a chosen file is one of the bought ones, or one of our texts (a map's or an overlay's materials.json, the
+    ground's remap.json, a rock.json) names one: shipped without it, that ground would be missing."""
+    for src, arc in entries:
+        if BOUGHT.search(arc):
+            fail(f"{arc}: made from a bought Fab file: never in any package")
+        if arc.lower().endswith((".json", ".lua", ".bp")):
+            if isinstance(src, bytes):
+                text = src.decode("utf-8", "replace")
+            else:
+                with open(src, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            m = re.search(r"[\w/.]*(?:" + BOUGHT.pattern + r")\w*", text, re.I)
+            if m:
+                fail(f"{arc} names {m.group(0)}, made from a bought Fab file, which is in no package: give it another material")
+
+
 def select_files(a):
     """What one pack holds, by the kind's rules (nothing refused today slips in: --except, --files, --except-files and
     --faction only narrow what those rules let through). Returns (kind, arc_root, entries [(source path or bytes,
@@ -697,6 +716,7 @@ def select_files(a):
         say(f"--files {files_in_ or '(all)'} --except-files {files_out or '(none)'}: {len(entries)} of {before} files")
         extra["files"] = files_in_
         extra["except_files"] = files_out
+    refuse_bought(entries)
     if not entries:
         fail("no files to pack")
     return kind, arc_root, entries, extra

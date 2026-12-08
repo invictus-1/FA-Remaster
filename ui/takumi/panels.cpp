@@ -22,10 +22,12 @@
 #include <future>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
 #include "../../render/maptool/map_commands.h"
+#include "../../render/maptool/rock_maker.h"
 #include "../../render/remasters.h"
 #include "../../render/world.h"
 #include "sim/map_check.h"
@@ -60,7 +62,7 @@ constexpr unsigned char kSemibold[] = {
 };
 #pragma clang diagnostic pop
 
-enum Page { kPageMap, kPageUnit, kPageEffects, kPageTextures = 5, kPageSound };  // (as they lie in the top bar)
+enum Page { kPageMap, kPageUnit, kPageEffects, kPageRocks = 4, kPageTextures, kPageSound };  // (as they lie in the top bar; Rocks is a door into the map's Place)
 enum UnitTool { kUnitChoose, kUnitMaterials, kUnitLights, kUnitDeath, kUnitTools };
 enum EffectTool { kEffectUnit, kEffectWeapons, kEffectAlone, kEffectTools };
 enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kTools };
@@ -107,14 +109,13 @@ std::string Lower(std::string s) {
 }
 bool Same(const std::string& a, const std::string& b) { return Lower(a) == Lower(b); }
 
-// "setonsr_fab_grass_dry" -> "Grass dry 2"; "/env/evergreen/layers/eg_grass001_albedo.dds" -> "Grass001"
+// "setonsr_grass_dry" -> "Grass dry"; "/env/evergreen/layers/eg_grass001_albedo.dds" -> "Grass001"
 std::string Friendly(std::string s) {
   s = s.substr(s.find_last_of("/\\") + 1);
   s = Lower(s.substr(0, s.find('.')));
   if (const size_t at = s.rfind("_albedo"); at != std::string::npos) s.resize(at);
   const size_t first = s.find('_');
   if (first != std::string::npos && (first <= 3 || s.rfind("setonsr_", 0) == 0)) s = s.substr(first + 1);
-  if (s.rfind("fab_", 0) == 0) s = s.substr(4) + " 2";
   std::replace(s.begin(), s.end(), '_', ' ');
   if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
   return s;
@@ -264,7 +265,7 @@ struct Panels::Impl {
 
   // props
   struct Prop {
-    const maptool::PropKind* kind;
+    maptool::PropKind kind;
     std::string label;
   };
   std::vector<Prop> props;
@@ -591,8 +592,8 @@ struct Panels::Impl {
   void ReadProps() {
     propsAsked = true;
     props.clear();
-    for (const maptool::PropKind& p : commands->PropsThere()) props.push_back({&p, Friendly(p.name)});
-    auto rank = [](const Prop& p) { return p.kind->kind == "tree" ? 0 : p.kind->kind == "bush" ? 1 : p.kind->kind == "rock" ? 2 : 3; };
+    for (const maptool::PropKind& p : commands->PropsThere()) props.push_back({p, Friendly(p.name)});
+    auto rank = [](const Prop& p) { return p.kind.kind == "tree" ? 0 : p.kind.kind == "bush" ? 1 : p.kind.kind == "rock" ? 2 : 3; };
     std::stable_sort(props.begin(), props.end(), [&](const Prop& a, const Prop& b) { return rank(a) < rank(b); });
   }
   void LetGo() { held = stood = point = 0, heldDrag = stoodDrag = pointDrag = false; }
@@ -622,11 +623,14 @@ struct Panels::Impl {
   bool CanRedo() const { return page == kPageSound ? sound->CanRedo() : commands->RedoSteps() > 0; }
   void Undo() {
     if (page == kPageSound) sound->Undo();
-    else Run("undo", "{}");
+    else Run("undo", "{}", [this](const JsonValue& v) { Undone(v); });
+  }
+  void Undone(const JsonValue& v) {
+    if (rocking && v["rock"].kind == JsonValue::Object) rockKept = false, TakeRock(v);
   }
   void Redo() {
     if (page == kPageSound) sound->Redo();
-    else Run("redo", "{}");
+    else Run("redo", "{}", [this](const JsonValue& v) { Undone(v); });
   }
   void Top() {
     const float w = Window().x;
@@ -659,8 +663,12 @@ struct Panels::Impl {
       for (int i = 0; i < IM_ARRAYSIZE(pages); ++i) {
         if (i) ImGui::SameLine(0, S(2));
         const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
-        const bool built = i <= kPageEffects || i >= kPageTextures, on = i == page;
-        if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) Turn(static_cast<Page>(i));
+        const bool built = i <= kPageEffects || i >= kPageRocks, on = i == (Rocking() ? kPageRocks : page);
+        if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) {
+          if (Rocking()) CloseRock();
+          if (i == kPageRocks) ToRocks();
+          else Turn(static_cast<Page>(i));
+        }
         if (built && ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (!built) Tip("Not built yet");
         ImDrawList* list = ImGui::GetWindowDrawList();
@@ -1398,8 +1406,8 @@ struct Panels::Impl {
 
   void PropList() {
     Heading(placeHow == kScatter ? "What to place, one or more" : placeHow == kColour ? "Which" : "What to place");
-    const char* kinds[] = {"This map", "Trees", "Rocks", "All"};
-    Choice("##kinds", kinds, 4, &placeKind);
+    const char* kinds[] = {"This map", "Trees", "Rocks", "Yours", "All"};
+    Choice("##kinds", kinds, 5, &placeKind);
     Gap(10);
     Search("##props", propSearch, sizeof propSearch, "Search");
     Gap(8);
@@ -1409,8 +1417,8 @@ struct Panels::Impl {
     Gap(4);
     const float each = (Room() - S(30)) / 4;
     for (const Prop& p : props) {
-      const maptool::PropKind& k = *p.kind;
-      const bool kind = placeKind == 0 ? k.here : placeKind == 1 ? k.kind == "tree" || k.kind == "bush" : placeKind == 2 ? k.kind == "rock" : true;
+      const maptool::PropKind& k = p.kind;
+      const bool kind = placeKind == 0 ? k.here : placeKind == 1 ? k.kind == "tree" || k.kind == "bush" : placeKind == 2 ? k.kind == "rock" : placeKind == 3 ? k.from == "yours" : true;
       if (!kind || (!wanted.empty() && k.name.find(wanted) == std::string::npos && Lower(p.label).find(wanted) == std::string::npos)) continue;
       if (shown >= 400 && ++more) continue;
       if (shown % 4) ImGui::SameLine(0, S(8));
@@ -1426,11 +1434,238 @@ struct Panels::Impl {
         else if (chosenLast == k.name) chosenLast = chosen.empty() ? "" : *chosen.begin();
       }
       if (ImGui::IsItemVisible()) ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + each, at.y + each), Ink(0.14f), S(kRoundInside)), pictures->DrawProp(ImGui::GetWindowDrawList(), k.blueprint, ImVec2(at.x + S(4), at.y + S(4)), each - S(8));
-      Tip(k.name);
+      Tip(k.from == "yours" ? p.label : k.name);
     }
-    if (!shown) Hint("Nothing by that name here.");
+    if (!shown) Hint(placeKind == 3 && wanted.empty() ? "None yet. Make a rock below, and it is here." : "Nothing by that name here.");
     if (more) Hint(("And " + std::to_string(more) + " more: search for them.").c_str());
     ImGui::EndChild();
+    if (placeHow == kColour) return;
+    Gap(10);
+    if (Button("Make a rock", {.icon = icon::kPlus, .enabled = !commands->Busy(), .width = -1})) OpenRock("");
+    Tip("A rock of your own from a few sliders, to place on any map");
+    if (!Yours(chosenLast)) return;
+    Gap(8);
+    const float half = (Room() / look.scale - 8) / 2;
+    if (Button("Change it", {.enabled = !commands->Busy(), .width = half})) OpenRock(RockName(chosenLast));
+    Tip(Friendly(chosenLast) + ": its sliders again");
+    ImGui::SameLine(0, S(8));
+    if (Button("Remove it", {.enabled = !commands->Busy(), .width = half})) RemoveRock(chosenLast);
+    Tip("Takes " + Friendly(chosenLast) + " out of the list. Maps that have it keep it.");
+  }
+
+  // --- a rock of one's own ---
+
+  bool rocking = false;                          // one is being made
+  std::string* rockPick = nullptr;               // rock.material or rock.ground: that one is being chosen
+  bool rockNew = false, rockEnds = false, rockBusy = false;  // a value is to be sent; the slider was let go; one is at work
+  bool rockKept = false;
+  maptool::RockValues rock;
+  std::optional<maptool::RockValues> rockLeft;   // not kept when the panel was left: the next one begins with it
+  std::string rockFacts, rockSeen;               // the kind the view was set for, and how far off it needs to be
+  float rockNeeds = 0;
+  std::vector<std::string> rockMaterials, rockSet;  // rockSet: what was kept of this one
+  char rockName[33] = "", rockSearch[64] = "";
+  float rockMore = 5;
+
+  static std::string RockName(const std::string& prop) { return prop.substr(prop.rfind('/') + 1); }
+  static std::string RockProp(const std::string& name) { return std::string(render::kOwnProps).substr(1) + name + "/" + name; }
+  bool Yours(const std::string& prop) const {
+    return std::any_of(props.begin(), props.end(), [&prop](const Prop& p) { return p.kind.name == prop && p.kind.from == "yours"; });
+  }
+  bool Rocking() const { return rocking && page == kPageMap && tool == kToolPlace && placeWhat == kNature && side && !map.empty(); }
+  std::string RockValuesText() const {
+    return "\"seed\":" + std::to_string(rock.seed) + ",\"width\":" + Number(rock.width) + ",\"height\":" + Number(rock.height) + ",\"roughness\":" + Number(rock.roughness) + ",\"cracks\":" + Number(rock.cracks) +
+           ",\"flat\":" + Number(rock.flat) + ",\"moss\":" + Number(rock.moss) + ",\"snow\":" + Number(rock.snow) + ",\"soil\":" + Number(rock.soil) + ",\"glow\":" + Number(rock.glow) + ",\"material\":" + maptool::Quoted(rock.material) + ",\"ground\":" + maptool::Quoted(rock.ground);
+  }
+  void TakeRock(const JsonValue& v) {
+    const JsonValue& r = v["rock"];
+    if (r.kind != JsonValue::Object) return;
+    if (!rockNew) {
+      rock.kind = r["kind"].text, rock.material = r["material"].text, rock.ground = r["ground"].text;
+      rock.seed = static_cast<int>(r["seed"].number);
+      const std::pair<const char*, float*> values[] = {{"width", &rock.width}, {"height", &rock.height}, {"roughness", &rock.roughness}, {"cracks", &rock.cracks}, {"flat", &rock.flat}, {"moss", &rock.moss}, {"snow", &rock.snow}, {"soil", &rock.soil}, {"glow", &rock.glow}};
+      for (const auto& [name, to] : values) *to = static_cast<float>(r[name].number);
+    }
+    // (one that grew out of the picture, or another kind: the view goes along)
+    if (const auto& is = v["size"].items; is.size() == 3) {
+      const float needs = 3.2f * static_cast<float>(std::max({is[0].number, 1.3 * is[1].number, is[2].number}));
+      float& far = commands->camera.distance;
+      if (r["kind"].text != rockSeen) far = needs;
+      else if (needs > rockNeeds * 1.02f) far = std::max(far, 0.85f * needs);
+      rockSeen = r["kind"].text, rockNeeds = needs;
+    }
+    const auto& t = v["triangles"].items;
+    if (!t.empty()) rockFacts = Number(static_cast<float>(t.front().number)) + " triangles near, " + Number(static_cast<float>(t.back().number)) + " far away. Units walk through it; a wall that stops them is sculpted land on a map of your own.";
+  }
+  void OpenRock(const std::string& name) {
+    LetGo();
+    Run("rock_open", name.empty() ? "{\"kind\":" + maptool::Quoted(rockLeft ? rockLeft->kind : "boulder") + "}" : "{\"name\":" + maptool::Quoted(name) + "}", [this, name](const JsonValue& v) {
+      rocking = true;
+      rockPick = nullptr;
+      rockNew = rockEnds = rockBusy = false;
+      rockKept = !name.empty();
+      rockSet.clear();
+      rockSeen.clear();
+      if (rockKept) rockSet = {name};
+      std::snprintf(rockName, sizeof rockName, "%s", name.c_str());
+      TakeRock(v);
+      if (name.empty() && rockLeft) rock = *rockLeft, rockNew = rockEnds = true;
+      if (name.empty()) rockLeft.reset();
+    });
+    if (rockMaterials.empty())
+      Run("material_list", "{\"for\":\"rock\"}", [this](const JsonValue& v) {
+        for (const JsonValue& m : v["materials"].items) rockMaterials.push_back(m.text);
+        std::sort(rockMaterials.begin(), rockMaterials.end(), [](const std::string& a, const std::string& b) { return Friendly(a) < Friendly(b); });
+      });
+  }
+  void ToRocks() {
+    if (page != kPageMap) Turn(kPageMap);
+    tool = kToolPlace, placeWhat = kNature;
+    side = true, mapMenu = settings = tries = false;
+    OpenRock("");
+  }
+  // Away from the panel: the rock goes, its values stay for the next time.
+  void CloseRock() {
+    if (!rockKept) rockLeft = rock;
+    rocking = rockNew = false;
+    Run("rock_close", "{}");
+  }
+  void RemoveRock(const std::string& prop) {
+    Run("rock_remove", "{\"name\":" + maptool::Quoted(RockName(prop)) + "}", [this, prop](const JsonValue&) {
+      chosen.erase(prop);
+      if (chosenLast == prop) chosenLast = chosen.empty() ? "" : *chosen.begin();
+      Say("Taken out of the list. Maps that use it keep it.");
+    });
+  }
+  // Once a frame: the newest values, one at a time; coarse while a slider moves.
+  void StepRock() {
+    if (!rocking) return;
+    if (!Rocking() || ask == kAskNew) return CloseRock();
+    if (!rockNew || rockBusy || commands->Busy()) return;
+    const bool last = rockEnds || !ImGui::IsMouseDown(0);
+    rockNew = rockEnds = false;
+    rockBusy = true;
+    Run("rock_set", "{" + RockValuesText() + (last ? "}" : ",\"draft\":true}"), [this](const JsonValue& v) { rockBusy = false, TakeRock(v); }, [this] { rockBusy = false; });
+  }
+  void KeepRock(const std::string& name) {
+    Run("rock_save", "{\"name\":" + maptool::Quoted(name) + "}", [this, name](const JsonValue&) {
+      rockKept = true;
+      rockSet = {name};
+      Say("Kept. It is in Place under Yours, for every map.");
+    });
+  }
+  void RockSlider(const char* label, float* v, float low, float high, const SliderLook& how, const char* tip) {
+    const Slid s = Slider(label, v, low, high, how);
+    Tip(tip);
+    if (s.changed) rockNew = true, rockEnds = rockKept = false;
+    if (s.done) rockNew = rockEnds = true;  // (once more, fine)
+  }
+  void RockSurface(const char* id, const char* tip, std::string* which) {
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(S(34), S(34)));
+    if (const ImTextureID p = MaterialPicture(*which)) ImGui::GetWindowDrawList()->AddImageRounded(p, at, ImVec2(at.x + S(34), at.y + S(34)), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRoundInside));
+    ImGui::SameLine(0, S(8));
+    ImGui::PushID(id);
+    if (Button(Friendly(*which).c_str(), {.width = Room() / look.scale})) rockPick = which, rockSearch[0] = 0;
+    ImGui::PopID();
+    Tip(tip);
+    Gap(8);
+  }
+  void RockPanel() {
+    if (rockPick) {
+      Title("Rock", rockPick == &rock.ground ? "Choose the ground it stands in." : "Choose what it is made of.");
+      Gap(14);
+      Search("##rocksurface", rockSearch, sizeof rockSearch, "Search");
+      const std::string wanted = Lower(rockSearch);
+      const float each = (Room() - S(24)) / 4;
+      const bool foot = rockPick == &rock.ground;
+      for (const bool stone : {!foot, foot}) {
+        int n = 0;
+        for (const std::string& m : rockMaterials) {
+          const std::string label = Friendly(m);
+          if ((label.rfind("Rock", 0) == 0 || label.rfind("Scree", 0) == 0) != stone || (m.find(wanted) == std::string::npos && Lower(label).find(wanted) == std::string::npos)) continue;
+          if (!n) Heading(stone ? "Rock" : foot ? "Ground" : "Other ground");
+          if (n % 4) ImGui::SameLine(0, S(8));
+          else if (n) Gap(10);
+          ++n;
+          if (Tile(m.c_str(), label, MaterialPicture(m), rockPick && *rockPick == m, each, true) && rockPick) *rockPick = m, rockPick = nullptr, rockNew = rockEnds = true, rockKept = false;
+          Tip(m);
+        }
+      }
+      Gap(14);
+      if (Button("Back", {.width = -1})) rockPick = nullptr;
+      return;
+    }
+    Title("Rock", "Make it from the sliders, then keep it to place.");
+    Gap(14);
+    const char* words[] = {"Boulder", "Slab", "Spire", "Cliff", "Pebbles", "Outcrop", "Group", "Scree", "Columns", "Crystal"};
+    for (const int first : {0, 5}) {
+      int kind = -1;
+      for (int i = 0; i < 5; ++i)
+        if (rock.kind == Lower(words[first + i])) kind = i;
+      if (first) Gap(8);
+      if (Choice(first ? "##rockkind2" : "##rockkind", words + first, 5, &kind) && !rockBusy) {
+        rockKept = rockNew = false;
+        Run("rock_set", "{\"kind\":\"" + Lower(words[first + kind]) + "\"}", [this](const JsonValue& v) { TakeRock(v); });
+      }
+    }
+    Gap(10);
+    if (Button("Another one like this", {.icon = icon::kLoop, .width = -1})) rock.seed = (rock.seed * 73 + 41) % 99991, rockNew = rockEnds = true, rockKept = false;
+    Tip("The same sliders, another stone");
+    Heading("Shape");
+    const SliderLook share{.unit = "%", .as = 100}, metres{.unit = "m", .digits = 1, .bySquare = true, .plain = 2};
+    RockSlider("Width", &rock.width, 0.2f, 60, metres, "A tank is about 1 m wide here");
+    RockSlider("Height", &rock.height, 0.05f, 60, metres, "Above the ground");
+    RockSlider("Weathered", &rock.roughness, 0, 1, share, "Low: smooth and sharply cut");
+    RockSlider("Cracks", &rock.cracks, 0, 1, share, "How far it is split");
+    RockSlider("Flat top", &rock.flat, 0, 1, share, "How much of its top is cut level");
+    Heading("Surface");
+    RockSurface("##rockmaterial", "What it is made of: click for another", &rock.material);
+    RockSlider("Moss", &rock.moss, 0, 1, share, "On what faces up");
+    RockSlider("Snow", &rock.snow, 0, 1, share, "On what faces up");
+    RockSlider("Glow", &rock.glow, 0, 1, share, "A crystal shines all over, other rocks in their cracks");
+    RockSlider("Ground at its foot", &rock.soil, 0, 1, share, "How far up the ground lies on it, so that it sits in the ground");
+    if (rock.soil > 0) RockSurface("##rockground", "The ground at its foot: click for another", &rock.ground);
+    Heading("Keep it");
+    Search("##rockname", rockName, sizeof rockName, "Its name", false);
+    std::string name;
+    for (const char c : Lower(rockName))
+      if (std::isalnum(static_cast<unsigned char>(c)) && (!name.empty() || std::isalpha(static_cast<unsigned char>(c)))) name += c;
+      else if (!name.empty() && name.back() != '_') name += '_';
+    while (!name.empty() && name.back() == '_') name.pop_back();
+    Gap(8);
+    const bool still = !rockNew && !rockBusy && !commands->Busy();
+    const bool there = Yours(RockProp(name)) && (rockSet.empty() || rockSet.front() != name);
+    const float room = Room() / look.scale;
+    if (Button(there ? "Replace it" : "Keep", {.primary = !rockKept, .enabled = still && !name.empty() && !rockKept, .width = (room - 8) / 2})) KeepRock(name);
+    Tip(there ? "There is one of that name already. Maps saved with it keep the old one until you save them again." : "In Place under Yours, for every map");
+    ImGui::SameLine(0, S(8));
+    if (Button(rockKept ? "Place it" : "Back", {.primary = rockKept, .width = (room - 8) / 2})) {
+      if (rockKept) {
+        chosen.clear();
+        for (const std::string& n : rockSet) chosen.insert(RockProp(n));
+        if (!rockSet.empty()) chosenLast = RockProp(rockSet.front());
+        placeKind = 3;
+      }
+      CloseRock();
+    }
+    Tip(rockKept ? "Back to the brush, with this rock and those made with it chosen" : "Not kept, but here again when you come back");
+    if (rockKept) {
+      Gap(10);
+      Slider("How many more", &rockMore, 1, 12, {.plain = 5});
+      rockMore = std::round(rockMore);
+      if (Button(("Make " + Number(rockMore) + " more like it").c_str(), {.enabled = still, .width = -1})) {
+        Say("Making them...");
+        Run("rock_more", "{\"count\":" + Number(rockMore) + "}", [this](const JsonValue& v) {
+          for (const JsonValue& n : v["saved"].items)
+            if (std::find(rockSet.begin(), rockSet.end(), n.text) == rockSet.end()) rockSet.push_back(n.text);
+          Say(std::to_string(rockSet.size()) + " rocks are ready to place together.");
+        });
+      }
+      Tip("Each another stone, a little larger or smaller, so that a slope is not the same one ten times");
+    }
+    Gap(10);
+    Hint(rockFacts.c_str());
   }
 
   // The colours of what grows and lies on this map, the map's own too.
@@ -1471,6 +1706,11 @@ struct Panels::Impl {
 
   bool Placing(int what) const { return page == kPageMap && tool == kToolPlace && placeWhat == what && side && !settings && !tries && !map.empty(); }
   void PlacePanel() {
+    if (props.size() != commands->PropsThere().size()) propsAsked = false;  // (a rock more or less, by a command too)
+    if (Rocking()) {
+      if (!propsAsked) ReadProps();
+      return RockPanel();
+    }
     const char* titles[] = {"Nature", "Buildings", "Units", "Markers"};
     auto choose = [&](const char* hint) {
       Title("Place", hint);
@@ -3491,7 +3731,7 @@ struct Panels::Impl {
     const ImGuiIO& io = ImGui::GetIO();
     const bool open = side && !settings && !tries, stands = tool == kToolPlace && placeWhat != kNature && open, one = tool == kToolPlace && placeWhat == kNature && !Scattering() && open;
     const bool brush = (tool == kToolSculpt || (Painting() && paint >= 0) || Scattering()) && open, land = tool == kToolSculpt;
-    if (map.empty() || page != kPageMap || ask != kAskNothing || (!brush && !stands && !one)) {
+    if (map.empty() || page != kPageMap || ask != kAskNothing || Rocking() || (!brush && !stands && !one)) {
       stroke = heldDrag = stoodDrag = pointDrag = false;
       return;
     }
@@ -3604,7 +3844,7 @@ struct Panels::Impl {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeWhat == kNature && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && light && page == kPageUnit && unitTool == kUnitLights && !commands->Busy() && !dragging) ChangeLights("lights_remove", ",\"light\":" + std::to_string(light)), light = 0;
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = pickColour = false, mapMenu = settings = tries = false, LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = pickColour = false, rockPick = nullptr, mapMenu = settings = tries = false, LetGo();
   }
 
   void TakeOverview(float seconds) {
@@ -3699,6 +3939,7 @@ struct Panels::Impl {
       layer = 0;
       paint = -1;
       pickMaterial = propsAsked = false;
+      rocking = false;  // (the tool put it away)
       if (page == kPageSound) sound->Leave();
       page = kPageMap;
       lightsOf.clear();
@@ -3711,6 +3952,7 @@ struct Panels::Impl {
     ImGui::NewFrame();
     ImGui::PushFont(look.text, S(kText));
     Drag();
+    StepRock();
     Brush(seconds);
     LightMouse();
     PickMouse();
