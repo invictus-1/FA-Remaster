@@ -1,6 +1,8 @@
 // (test_script.h)
 #include "test_script.h"
 
+#include <windows.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -73,6 +75,13 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
     } else if (what == "click") {
       in >> x_ >> y_;
       lines_.insert(lines_.begin(), {"wait 3", "down", "up", "wait 2"});
+    } else if (what == "twice") {  // (a double click, however slow the frames)
+      std::string at;
+      std::getline(in, at);
+      io.MouseDoubleClickTime = 5;
+      lines_.insert(lines_.begin(), {"click" + at, "down", "up", "once"});
+    } else if (what == "once") {
+      io.MouseDoubleClickTime = 0.3f;
     } else if (what == "drag") {
       in >> toX_ >> toY_ >> moves_;
     } else if (what == "shift") {
@@ -88,6 +97,17 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       const ImGuiKey key = static_cast<ImGuiKey>(ImGuiKey_A + (k - 'a'));
       for (const bool on : {true, false}) io.AddKeyEvent(ImGuiMod_Ctrl, on), io.AddKeyEvent(key, on);
       wait_ = 6;
+    } else if (what == "press") {
+      std::string k;
+      in >> k;
+      const ImGuiKey key = k == "delete" ? ImGuiKey_Delete : k == "enter" ? ImGuiKey_Enter : ImGuiKey_Escape;
+      for (const bool on : {true, false}) io.AddKeyEvent(key, on);
+      wait_ = 6;
+    } else if (what == "wheel") {
+      float by = 0;
+      in >> by;
+      io.AddMouseWheelEvent(0, by);
+      wait_ = 3;
     } else if (what == "shot") {
       in >> file_;
       pixels_.clear();
@@ -103,7 +123,10 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       });
       wait_ = 5, quiet_ = true;
     } else if (what == "say") {
-      std::printf("takumi test: %s | undo %d redo %d unsaved %d\n", whole.c_str() + 4, commands->UndoSteps(), commands->RedoSteps(), commands->Unsaved() ? 1 : 0);
+      std::printf("takumi test: %s | undo %d redo %d unsaved %d | %.0f frames a second\n", whole.c_str() + 4, commands->UndoSteps(), commands->RedoSteps(), commands->Unsaved() ? 1 : 0, static_cast<double>(io.Framerate));
+    } else if (what == "close") {
+      PostMessageW(static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw), WM_CLOSE, 0, 0);
+      wait_ = 5;
     } else if (what == "quit") {
       commands->Run("quit", render::JsonValue(), [](bool, const std::string&) {});
       wait_ = 1000;

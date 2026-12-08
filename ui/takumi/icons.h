@@ -34,6 +34,8 @@ inline constexpr const char* kStorm = "M6 12a3.400 3.400 0 0 1-.3-6.700A4.800 4.
 inline constexpr const char* kFog = "M6 10.500a3.400 3.400 0 0 1-.3-6.700A4.800 4.800 0 0 1 15 4a3.300 3.300 0 0 1-.5 6.500z M3.500 13.500h13 M5.500 16.500h9";
 inline constexpr const char* kSnow = "M10 2.500v15 M3.500 6.200l13 7.600 M16.500 6.200l-13 7.600";
 inline constexpr const char* kDown = "M6 8l4 4 4-4";
+inline constexpr const char* kUp = "M6 12l4-4 4 4";
+inline constexpr const char* kHidden = "M2 10s3-5.500 8-5.500S18 10 18 10s-3 5.500-8 5.500S2 10 2 10z M4 16.500 16 3.500";
 inline constexpr const char* kPlus = "M10 4v12 M4 10h12";
 inline constexpr const char* kClose = "M5 5l10 10 M15 5 5 15";
 inline constexpr const char* kCheck = "M4 10.500l4 4 8-9";
@@ -49,5 +51,12 @@ inline constexpr const char* kFlatten = "M2 12h36";
 inline constexpr const char* kSmooth = "M2 13c6-5 12-5 18 0s12 5 18 0";
 inline constexpr const char* kRough = "M2 13l4-4 4 5 5-7 4 6 5-5 4 6 4-5 6 4";
 inline constexpr const char* kRestore = "M13 7.500h10a4.500 4.500 0 0 1 0 9H15 M16.500 4 13 7.500 16.500 11";
+// what is drawn on a unit, 40 x 20
+inline constexpr const char* kChoose = "M14 2.500l11 7-5.500 1.500-2.500 5.500z";
+inline constexpr const char* kPanelLine = "M9 5h9l5 6v6 M23 11h8";
+inline constexpr const char* kBolts = "M13.500 10a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0 M17 10h6";
+inline constexpr const char* kVent = "M12 2.500h16v15H12z M15.500 6.500h9 M15.500 10h9 M15.500 13.500h9";
+inline constexpr const char* kDrop = "M20 2c3 4 5.500 6.700 5.500 10a5.500 5.500 0 0 1-11 0C14.500 8.700 17 6 20 2z";
+inline constexpr const char* kFinish = "M13 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M16.500 9a4 4 0 0 1 3-3";
 }  // namespace icon
 }  // namespace takumi
