@@ -2912,6 +2912,7 @@ int main(int argc, char** argv) {
     wo.propsAsGame = opt.propsAsGame;  // [proplift]
     world.mapOverlay = opt.mapOverlay;  // [lift]
     world.overlayFrom = opt.overlayFrom;
+    if (!opt.overlayFrom.empty() && moho::hostfs::IsDirectory(opt.overlayFrom + "/takumi_props")) vfs.Mount(opt.overlayFrom + "/takumi_props", kOwnProps);  // [rocks]
     wo.verbose = opt.debug;
     world.textures.detail = opt.textureDetail;
     world.textures.unitCap = opt.unitTextureCap;  // [texcap]

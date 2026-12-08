@@ -3307,6 +3307,28 @@ void World::SetOverlayProps(const OverlayProps& props) {
   PlaceOverlayProps();
 }
 
+void World::RenewProp(const std::string& blueprint) {  // [rocks]
+  const Model* model = models.Made(blueprint);
+  if (!model) return;
+  OverlayProps all = overlayProps_;
+  std::erase_if(overlayProps_.placed, [&](const OverlayProp& p) { return overlayProps_.kinds[p.kind] == blueprint; });
+  if (haveMap_) PlaceOverlayProps();
+  rays.Forget(*model);
+  models.Renew(blueprint);
+  meshes.ModelsRenewed();
+  overlayProps_ = std::move(all);
+  if (haveMap_) PlaceOverlayProps();
+}
+
+// [rocks] A player's own prop in the game: the open map's copy of it.
+std::string World::OwnProp(const std::string& blueprint) const {
+  if (ownPropsBeside.empty() || !blueprint.starts_with(kOwnProps)) return blueprint;
+  const std::string name = blueprint.substr(sizeof kOwnProps - 1);
+  for (const char* folder : {"env/takumi_props/", "overlay/takumi_props/"})
+    if (vfs_->Exists(ownPropsBeside + folder + name)) return ownPropsBeside + folder + name;
+  return blueprint;
+}
+
 bool World::LandThere(float x, float z) const {
   const float out = std::max({-x, -z, x - static_cast<float>(map.width), z - static_cast<float>(map.height)});
   return out <= 0 || (mapSurround && surround.Usable() && out < surround.Reach());
@@ -3353,7 +3375,7 @@ void World::SetPropLooks(const PropLooks& looks) {
   PropLooks all = looks;  // [texedit] (a prop's own colour also for what the season draws in its place)
   for (const auto& [name, look] : looks.by)
     if (name[0] == '/') {
-      std::string drawn = terrain.SeasonOf().Prop(name + "_prop.bp");
+      std::string drawn = terrain.SeasonOf().Prop(OwnProp(name + "_prop.bp"));
       for (char& c : drawn) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
       if (drawn.ends_with("_prop.bp")) all.by.try_emplace(drawn.substr(0, drawn.size() - 8), look);
     }
@@ -3610,7 +3632,9 @@ void World::OpenOverlay(const std::string& mapPath) {
   surroundHidden_.clear();
   propsByPlace_.clear();
   overlayCellOf_.clear();
+  ownPropsBeside.clear();
   if (!mapOverlay || mapPath.empty()) return;
+  if (overlayFrom.empty()) ownPropsBeside = moho::Vfs::Normalize(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "x"), ownPropsBeside.pop_back();
   const std::string beside = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/";
   std::string why;
   auto read = [&](const std::string& name) {  // ("": none)
@@ -3620,7 +3644,9 @@ void World::OpenOverlay(const std::string& mapPath) {
   };
   const std::string materials = read("materials.json"), heights = read("heights.bin"), painted = read("paint.bin"), props = read("props.bin");
   if (!props.empty()) {  // [props] (placed with the map's own)
-    if (overlayProps_.Read(props, map.width, map.height, &why))
+    const bool good = overlayProps_.Read(props, map.width, map.height, &why);
+    for (std::string& k : overlayProps_.kinds) k = OwnProp(k);  // [rocks]
+    if (good)
       printf("render: the map's overlay: %zu props of its own, %zu of the map's not drawn\n", overlayProps_.placed.size(), overlayProps_.gone.size());
     else
       fprintf(stderr, "render: the map's overlay: props.bin: %s (not used)\n", why.c_str());

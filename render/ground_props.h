@@ -9,6 +9,10 @@
 
 namespace render {
 
+// [rocks] A player's own props: kOwnProps<name>/<name>_prop.bp, served from the map tool's folder there. In the game they come with the
+// map that uses them: env/takumi_props/<name>/ in its folder, or takumi_props/<name>/ in its overlay (World::OpenOverlay).
+inline constexpr char kOwnProps[] = "/maps/takumi_props/";
+
 struct OverlayProp {
   uint32_t number = 0;      // its name for as long as it stands (never 0)
   uint32_t kind = 0;        // of OverlayProps::kinds

@@ -61,6 +61,8 @@ class CardScenery {
   // A group's props anew (or a new group): `order` is where the world lists it among the groups (they are drawn in that
   // order); the indices of the members the card does not take are put in `left` (the processor draws those).
   void SetGroup(uint32_t group, uint32_t order, const Member* members, size_t count, std::vector<uint32_t>* left);
+  // [rocks] A model was made anew in its place (ModelCache::Renew): its levels' numbers are told the card again.
+  void Renewed() { layoutDirty_ = true; }
   // Whether a group has been given (SetGroup) at all.
   bool Has(uint32_t group) const;
 

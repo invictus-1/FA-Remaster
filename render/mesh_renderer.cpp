@@ -3137,6 +3137,10 @@ void MeshRenderer::DrawMarked(const View& view, uint32_t mask, uint32_t want) {
 }
 
 // [gpuscenery] The still scenery on the card (card_scenery.h).
+void MeshRenderer::ModelsRenewed() {
+  if (card_) card_->Renewed();
+}
+
 MeshRenderer::~MeshRenderer() = default;  // (CardScenery is whole here)
 
 float MeshRenderer::CardPickMs() const { return card_ ? card_->pickMs : 0.0f; }

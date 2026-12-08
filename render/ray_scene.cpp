@@ -213,6 +213,18 @@ void RayScene::Average(const ModelLod& lod, uint32_t colour) {
   device_->Dispatch(1);
 }
 
+void RayScene::Forget(const Model& model) {  // [rocks]
+  for (const ModelLod& lod : model.lods) {
+    std::erase(recolour_, &lod);
+    if (const auto pre = premade_.find(lod.serial); pre != premade_.end()) device_->Destroy(pre->second), premade_.erase(pre);
+    const auto it = levels_.find(lod.serial);
+    if (it == levels_.end()) continue;
+    device_->Destroy(it->second.structure);
+    free_.push_back(it->second);
+    levels_.erase(it);
+  }
+}
+
 bool RayScene::Init(std::string* error) {
   available_ = false;
   if (!device_->RayTracing()) {
@@ -399,16 +411,22 @@ void RayScene::Build(const MeshRenderer& meshes) {
           level.structure = device_->CreateGeometry(&part, 1);
         }
         level.leaves = !part.opaque;
-        level.colour = std::min<uint32_t>(nextColour_++, kColoursWide * kColoursHigh - 1);
+        const auto room = std::find_if(free_.begin(), free_.end(), [&](const Level& f) { return f.triangles >= lod.indexCount / 3; });  // [rocks]
+        const bool reused = room != free_.end();
+        if (reused) level.colour = room->colour, level.table = room->table, level.triangles = room->triangles, free_.erase(room);
+        else level.colour = std::min<uint32_t>(nextColour_++, kColoursWide * kColoursHigh - 1);
         if (lod.albedo) {
           Average(lod, level.colour);
           averaged = true;
           // a solid level's triangles, each with its colour and the way it faces, while the table has room (leaves
           // keep their one colour: a ray takes their triangles by chance); worked out below, after the colours
           const uint32_t count = lod.indexCount / 3;
-          if (level.structure && !level.leaves && count && nextTriangle_ + count <= kTableEntries) {
+          if (reused && level.structure && !level.leaves && count) {
+            newTables_.push_back({&lod, level.table - 1, count});
+          } else if (level.structure && !level.leaves && count && nextTriangle_ + count <= kTableEntries) {
             newTables_.push_back({&lod, nextTriangle_, count});
             level.table = nextTriangle_ + 1;
+            level.triangles = count;
             nextTriangle_ += count;
           } else if (level.structure && !level.leaves && count && !tableFull_) {
             tableFull_ = true;

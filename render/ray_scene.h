@@ -228,6 +228,8 @@ struct Model;  // [session]
 class RayScene {
  public:
   // [proplooks] Levels whose colours were changed: theirs worked out again with the next Build.
+  // [rocks] A model that is about to be made anew (ModelCache::Renew): what is kept of its levels let go of, their room for others.
+  void Forget(const Model& model);
   void Recolour(const std::vector<const ModelLod*>& levels) { recolour_.insert(recolour_.end(), levels.begin(), levels.end()); }
   explicit RayScene(gfx::Device* device) : device_(device) {}
   ~RayScene();
@@ -278,6 +280,7 @@ class RayScene {
     uint32_t colour = 0;
     uint32_t table = 0;   // its first entry in the triangle table + 1 (0: it has none)
     bool leaves = false;  // (not opaque: taken by chance)
+    uint32_t triangles = 0;  // in the table
   };
   gfx::Device* device_;
   bool available_ = false;
@@ -285,6 +288,7 @@ class RayScene {
   // (what each instance is, made each frame; and the triangle table, a level's part made once: kRayShaderBlock's t37)
   gfx::Texture instancesPicture_;
   uint32_t nextTriangle_ = 0;
+  std::vector<Level> free_;  // [rocks] (Forget's: their colours and places in the table are taken first)
   bool tableFull_ = false;  // (said once)
   struct NewTable {  // a level seen the first time this frame, whose triangles go into the table at `first`
     const ModelLod* lod;

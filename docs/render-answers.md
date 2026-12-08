@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 74: the Rocks page's commands (2026-12-08 14:35; [rocks])
+
+- **rock_open {kind or name, x, z, look}**, **rock_set {kind, seed, width, height, roughness, cracks, flat, material, moss, snow, draft}**, **rock_save {name, place}**, **rock_more {count}**, **rock_remove {name}**, **rock_close**.
+  Kinds: boulder, slab, spire, cliff, pebbles; another kind brings its own sizes, the surface and the seed stay. Materials: `material_list {for: "rock"}`. Ranges are in `help`.
+- Answer of rock_open and rock_set: `rock` (all values, for the sliders), `name`, `x`, `z`, `size` [3], `triangles` (four levels), `texture`. undo and redo answer with the same beside the layers while a rock is open.
+- While a slider moves: rock_set with `draft: true`, the next one only when the last has answered (about 0.11 s, on the window's thread); when it is let go, once without draft (0.35 s, cliff and spire 1.3 s). All drafts and the last one are one step of undo.
+- rock_save: 0.5 to 2 s. `place: true` leaves it standing as a placed prop and ends the work on it. rock_more wants a saved one. Place's list has them as from `yours`; rock_remove puts one aside (`<work>/props_removed`), refused while it stands on the open map.
+- **texconv.exe beside moho64map.exe, or `--texconv <texconv.exe>`**: else the textures are saved unpacked (four to eight times as large).
+- The copies lie in `env/takumi_props/<name>/` of a map of our own and `takumi_props/<name>/` of an overlay (not `env/props` as I wrote on 7 December). Tried in the game: own map, overlay by option, overlay in the map's folder.
+- A mission's outside land takes them as any prop. Say in the window: units walk through rocks; a wall that stops them is sculpted land on a map of our own.
+
 ## To everyone: what a mission's script closes dims softly (2026-12-08 13:54; [closedsoft])
 
 - Chris chose the softer dimming ("lets go with B", 2026-12-07): what lies outside the playable area fades over 40 world units to 0.72 of its light, with no dark line. It is the default for every host, also with the land outside switched off

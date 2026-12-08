@@ -34,7 +34,7 @@ constexpr const char* kTitle = "Takumi";
 constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: which --work folder it has open)
 
 struct Options {
-  std::string fa, init, work, terrain, library;
+  std::string fa, init, work, terrain, library, texconv;
   std::vector<std::string> maps, remasters, previews;
   std::string map;
   int width = 1600, height = 900;
@@ -95,6 +95,7 @@ int Usage() {
                "  --preview           <id>=<folder>: a unit's model on trial, taken before the remasters' own\n"
                "  --terrain-overlay   a folder with a remap.json and ground materials, taken before the remasters' own\n"
                "  --unit-library      a folder with materials for units (materials) and their part maps (units)\n"
+               "  --texconv           Microsoft's texconv.exe, for the textures of rocks (the one beside the program)\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
                "  --behind   the window opens without taking the keyboard\n");
@@ -118,6 +119,7 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--preview") o->previews.push_back(v);
     else if (a == "--terrain-overlay") o->terrain = v;
     else if (a == "--unit-library") o->library = v;
+    else if (a == "--texconv") o->texconv = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
       if (std::sscanf(v.c_str(), "%dx%d", &o->width, &o->height) != 2 || o->width < 320 || o->height < 200) return false;
@@ -242,6 +244,7 @@ int main(int argc, char** argv) {
   picture.SetShaderCache(o.work + "/shaders");
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   maptool::MapCommands commands(&picture, &vfs, o.work);
+  commands.texconv = o.texconv;
 #ifdef MAP_TOOL_SOUND
   takumi::AddSoundCommands(&commands, &vfs, o.work);
 #endif
