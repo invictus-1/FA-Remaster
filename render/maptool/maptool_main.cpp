@@ -23,6 +23,10 @@
 #include "../../ui/takumi/panels.h"
 #define MAP_TOOL_PANELS 1
 #endif
+#if __has_include("../../ui/takumi/sound_commands.h")  // [outside] (the Sound page's commands)
+#include "../../ui/takumi/sound_commands.h"
+#define MAP_TOOL_SOUND 1
+#endif
 
 namespace {
 
@@ -196,7 +200,15 @@ struct Steering {
 int main(int argc, char** argv) {
   if (argc == 2) PrintToConsole();
   if (argc == 2 && std::string(argv[1]) == "--version") return std::printf("moho64map: build %s\n", moho::BuildStamp()), 0;
-  if (argc == 2 && std::string(argv[1]) == "--commands") return std::printf("%s\n", maptool::CommandList().c_str()), 0;
+  if (argc == 2 && std::string(argv[1]) == "--commands") {
+    moho::Vfs none;
+    render::WorldPicture picture;
+    maptool::MapCommands commands(&picture, nullptr, "");
+#ifdef MAP_TOOL_SOUND
+    takumi::AddSoundCommands(&commands, &none, "");
+#endif
+    return std::printf("%s\n", commands.List().c_str()), 0;
+  }
   Options o;
   if (!Parse(argc, argv, &o)) return Usage();
   std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -230,6 +242,9 @@ int main(int argc, char** argv) {
   picture.SetShaderCache(o.work + "/shaders");
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   maptool::MapCommands commands(&picture, &vfs, o.work);
+#ifdef MAP_TOOL_SOUND
+  takumi::AddSoundCommands(&commands, &vfs, o.work);
+#endif
   if (!picture.Open(&vfs, "", &error)) return CannotStart("the picture did not open: " + error, o.behind);
   maptool::MapChannel channel;
   if (!channel.Open(o.work + "/session.json", &error)) return CannotStart("no command channel: " + error, o.behind);

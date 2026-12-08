@@ -12,6 +12,7 @@ namespace render {
 struct PlanetLight {
   float sun[3] = {1, 1, 1};     // the sunlight's red, green and blue times this
   float dusk[3] = {1, 1, 1};    // the low sun's on top of it, at sunrise and sunset, and the sky's round it
+  float duskPale = 0;           // 0..1: how far the low sun loses its orange, whatever the minute, before `dusk` colours it (1: white)
   float sky[3] = {1, 1, 1};     // the day sky's, and the light it gives into the shadows
   float night[3] = {1, 1, 1};   // the moon's and the night sky's
   float clouds[3] = {1, 1, 1};  // the clouds', on top of the sun's

@@ -42,7 +42,8 @@ class SightShade {
   float outsideKeeps = 0.45f;  // `dimmed`: how much of its light what lies outside keeps
   // [closedsoft] (Chris's campaign wish, 2026-12-07: the closed part dimmed faintly, without the dark line) over how many world
   // units past the line it dims, down to closedKeeps of its light, with no shadow along the line but from far up. 0: as before.
-  float closedSoft = 0, closedKeeps = 0.72f;
+  // Chris chose this one ("lets go with B", 2026-12-07).
+  float closedSoft = 40, closedKeeps = 0.72f;
   // [fogframe] (Chris's test of 2026-11-13: "the high-up view still pulses ... look at bottom right corner and just the
   // edges") The world beyond the map's edge stays dimmed as unseen ground as far out as the game's farthest zoom shows
   // it, and comes back to its full light over as far again. Off (the viewer's --fog-frame-old): let go from the edge

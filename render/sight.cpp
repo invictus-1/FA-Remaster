@@ -94,7 +94,7 @@ float4 BoundaryPS(float4 position : SV_Position) : SV_Target {
   // [groundfix] (beyondland: World::beyondLand) the soft edge the map's own edge has (lighting.h, BeyondFar): dimmed and
   // turned toward blue little by little over beyondLand.y world units past the line, with a soft shadow along it fading
   // out over beyondLand.x pixels at any zoom, in place of the dark line
-  [branch] if (beyondLand.x > 0.5) {
+  [branch] if (beyondLand.x > 0.5 || boundary.z > 0) {  // ([closedsoft] without the land outside too: no line)
     float band = boundary.z > 0 ? boundary.z : beyondLand.y;
     float grow = smoothstep(0, band, outside);
     float3 keeps = lerp(1, float3(0.9, 0.95, 1.08) * boundary.x, grow);
