@@ -909,7 +909,7 @@
 //           for example /meshes/game/map-border_squ_uef_mesh
 // --focus <army>  with --sim or --session: the picture is for that army (from 1): other armies' units show
 //           only as it knows them (seen, a blip on radar, or not at all)
-// --closed-soft band[,keeps]  [closedsoft] what lies outside --playable dims over that many world units to `keeps` of its light (0.72), no line (0: as before)
+// --closed-soft band[,keeps]  [closedsoft] what lies outside --playable dims over that many world units to `keeps` of its light, no line (40,0.72; 0: the dark line, as before)
 // --playable x0,z0,x1,z1  only that part of the map can be played (World::playable, the campaign's
 //           SetPlayableArea): outside it black (the original's), or dimmed in the modern look with the world
 //           beyond the map's edge; nothing of the game shown there
