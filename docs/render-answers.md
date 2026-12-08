@@ -4,6 +4,30 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals (182): parts on units, form and size (2026-12-08 16:14; nothing built)
+
+The hours are guesses; the costs are worked out from the code, not measured.
+
+**1. A wire between two bones: extra bones in the machinery file**, not a drawing of its own. A wire is about ten short links, each on its own bone after the simulation's (as the wheels), and a new part kind "wire" in `<ID>_machinery.json`: the two end bones with place and direction, the length, the links.
+- Why: a vertex follows exactly ONE bone here, so a wire is links in any case; and as links of the model it has its baked paint, shadows, motion and levels without anything new. Links that overlap like scales or ribs hide the joints; a smooth bare cable needs ten or more.
+- Cost with 500 units on screen, two moving wires each: about 1 MB of bone rows more a frame (96 bytes a bone, at every distance). The curve itself only for units over about 100 pixels, and only when the two ends have moved against each other: a tank driving with its turret still costs nothing there. The ray tracing sees the coarsest level at rest: no change.
+- Room: 256 bones a model at most. The Fatboy has 122, the T1 land factory 104, a tank 8 to 25. So up to four moving wires on a tank are fine, on the Fatboy eight at the very most.
+- Levels 0 and 1 carry the wire, 2 and 3 not (100 pixels: a wire is then about two pixels thick). A wreck shows it at rest.
+
+**THE LIMIT: no moving wire from the hull to a turret that turns all the way round.** It would have to wind round the turret, in the picture as in life. The tool refuses it. What works: turret to barrel, upper to lower leg, hull to leg, arm joints, a turret with a limited turn. A hull wire ends at a socket on the turret ring.
+
+**2. Plates: made from an outline, not from a stretched model.** You give per plate: the outline (points), its thickness, the edge's profile (bevel, step), the gap. The tool makes the plate at the wanted size, so edge and gap keep their width by themselves, and corners may be cut freely. It takes ONE gentle bend each way from the surface below, fitted over its whole area: on a deck full of relief a plate that followed everything would look crumpled.
+Modelled pieces (sockets, lamps, vents, links) come as .scm, model units, the foot at 0, up = y, with a `keep` margin: what lies inside it is moved, not stretched. No texture needed for the first version: a role per piece (armor, frame, team, glow), as in your material.json.
+
+**First version, about 30 h of mine:** list, placing, moving, turning, mirror, undo, saving, drawing with the unit 6; plates with five outlines 5; modelled pieces with `keep` 2; a row in one pull 1; wires (the way over the body, handles, sockets, three kinds) 6; the moving wire in tool and game 6; the check for turret and barrel (their ranges stand in the blueprint) 2; what your script reads 2.
+Can be had in two halves: plates and fixed wires about 22 h, moving wires and the check about 8 h.
+
+**What your script reads:** beside the recipe `<ID>_parts.json` the tool writes the finished pieces at rest (points, faces, role, bone; a moving wire's links with their bones and its machinery entry). So the bending is worked out once, in the tool, and Blender only sets the pieces in. After a re-bake: open, save, as with the paint.
+
+**3. Later or differently:** filling a whole face in one click (4 h; rows first, they do most of it). The check for legs needs the walk cycle in the tool (3 h). Rams between two points (2 h, after the wires: two bones that slide). In a game a wire never looks for the body under it: the check in the tool is what keeps it out, so a wire has to have room. The modder's export with all levels and a kit texture 8 to 10 h, after the first release, as you say.
+
+**From you when we begin:** two plate outlines with their edge, one socket, one link for each of the three wire kinds. The place in the order is Chris's word.
+
 ## To ui: `frame` in view_set (2026-12-08 16:04; [unitpaint])
 
 - Right, my fault: it took the shape of the last view_shot. view_set now fits the unit to the window's own shape, view_shot to its picture's. The whole window counts, panels over it are not taken off.
