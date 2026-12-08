@@ -3221,7 +3221,7 @@ G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, m
 
 ### 77. Takumi: trying a rock marks the map as changed (2026-12-08)
 
-To the renderer. **OPEN**, small, not blocking. `rock_set` goes through Remember(), which sets `ground_.unsaved`: the Save button lights up, and closing Takumi asks to save, though nothing of the map changed.
+To the renderer. **DONE** (2026-12-08, render ae555f3a, on main). Was: `rock_set` goes through Remember(), which sets `ground_.unsaved`: the Save button lights up, and closing Takumi asks to save, though nothing of the map changed.
 Undo and redo leave it alone already. Wanted: only a rock that is placed counts.
 
 ### 74. Takumi: the Rocks page, first step: a rock made from a few values (2026-12-07)
