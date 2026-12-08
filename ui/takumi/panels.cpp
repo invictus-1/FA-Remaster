@@ -35,6 +35,7 @@
 #include "imgui_gfx.h"
 #include "imgui_impl_win32.h"
 #include "pictures.h"
+#include "sound_page.h"
 #include "test_script.h"
 #include "try_game.h"
 #include "widgets.h"
@@ -59,7 +60,7 @@ constexpr unsigned char kSemibold[] = {
 };
 #pragma clang diagnostic pop
 
-enum Page { kPageMap, kPageUnit, kPageEffects, kPageTextures = 5 };  // (as they lie in the top bar)
+enum Page { kPageMap, kPageUnit, kPageEffects, kPageTextures = 5, kPageSound };  // (as they lie in the top bar)
 enum UnitTool { kUnitChoose, kUnitMaterials, kUnitLights, kUnitDeath, kUnitTools };
 enum EffectTool { kEffectUnit, kEffectWeapons, kEffectAlone, kEffectTools };
 enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kTools };
@@ -132,6 +133,8 @@ struct Panels::Impl {
   std::unique_ptr<ImguiGfx> gfx;
   std::unique_ptr<Pictures> pictures;
   TestScript script;
+  std::unique_ptr<SoundPage> sound;  // made when its page is first opened
+  bool soundPick = false;            // its unit is being chosen
 
   // the settings kept
   int theme = 0, size = 0;  // size: percent, 0 by the window
@@ -615,37 +618,48 @@ struct Panels::Impl {
   static ImVec2 Window() { return ImGui::GetIO().DisplaySize; }
   static float Room() { return ImGui::GetContentRegionAvail().x; }
 
+  bool CanUndo() const { return page == kPageSound ? sound->CanUndo() : commands->UndoSteps() > 0; }
+  bool CanRedo() const { return page == kPageSound ? sound->CanRedo() : commands->RedoSteps() > 0; }
+  void Undo() {
+    if (page == kPageSound) sound->Undo();
+    else Run("undo", "{}");
+  }
+  void Redo() {
+    if (page == kPageSound) sound->Redo();
+    else Run("redo", "{}");
+  }
   void Top() {
     const float w = Window().x;
-    const bool paints = page == kPageTextures && !map.empty();
-    const maptool::UnitKind* unit = paints ? UnitOf(commands->UnitShown()) : nullptr;
-    const std::string name = map.empty() ? "Choose a map" : paints ? unit ? UnitName(*unit) : "Choose a unit" : NameOf(map);
+    const bool paints = page == kPageTextures && !map.empty(), sounds = page == kPageSound && !map.empty(), units = paints || sounds;
+    const maptool::UnitKind* unit = units ? UnitOf(commands->UnitShown()) : nullptr;
+    const std::string name = map.empty() ? "Choose a map" : units ? unit ? UnitName(*unit) : "Choose a unit" : NameOf(map);
     const float wide = std::min(std::ceil(TextSize(name, kText, true).x / look.scale) + 1, 300.0f);
     BeginPanel("##map", ImVec2(S(kEdge), S(kEdge)), 44 + wide + 10 + 16 + 14, kTopHeight);
     {
       const ImVec2 at = ImGui::GetWindowPos(), is = ImGui::GetWindowSize();
       if (ImGui::InvisibleButton("##open", is)) {
-        if (paints) paintPick = !side || settings || tries || !paintPick, side = true, settings = tries = false;
+        bool& pick = sounds ? soundPick : paintPick;
+        if (units) pick = !side || settings || tries || !pick, side = true, settings = tries = false;
         else mapMenu = !mapMenu;
       }
       if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       ImDrawList* list = ImGui::GetWindowDrawList();
       const float y = at.y + is.y / 2;
-      PutIcon(list, ImVec2(at.x + S(24), y), paints ? icon::kUnits : icon::kSculpt, 20, look.theme->accent);
+      PutIcon(list, ImVec2(at.x + S(24), y), units ? icon::kUnits : icon::kSculpt, 20, look.theme->accent);
       PutText(list, ImVec2(at.x + S(44), y), name, kText, look.theme->text, true, kLeft, S(wide));
       PutIcon(list, ImVec2(at.x + is.x - S(22), y), icon::kDown, 16, look.theme->quiet);
     }
     EndPanel();
 
-    const char* pages[] = {"Map", "Unit", "Effects", "Foliage", "Rocks", "Textures"};
-    float width = 12 + 2 * 5;
+    const char* pages[] = {"Map", "Unit", "Effects", "Foliage", "Rocks", "Textures", "Sound"};
+    float width = 12 + 2 * 6;
     for (const char* p : pages) width += TextSize(p, kText).x / look.scale + 32;
     if (w > S(2 * (kEdge + 330) + width)) {
       BeginPanel("##pages", ImVec2(w / 2, S(kEdge)), width, kTopHeight, 6, ImVec2(0.5f, 0));
       for (int i = 0; i < IM_ARRAYSIZE(pages); ++i) {
         if (i) ImGui::SameLine(0, S(2));
         const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
-        const bool built = i <= kPageEffects || i == kPageTextures, on = i == page;
+        const bool built = i <= kPageEffects || i >= kPageTextures, on = i == page;
         if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) Turn(static_cast<Page>(i));
         if (built && ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (!built) Tip("Not built yet");
@@ -659,16 +673,18 @@ struct Panels::Impl {
     BeginPanel("##do", ImVec2(w - S(kEdge), S(kEdge)), 0, 0, 6, ImVec2(1, 0));
     if (IconButton("##settings", icon::kSettings, "Settings", true, settings)) settings = !settings, tries = false;
     ImGui::SameLine(0, S(4));
-    if (IconButton("##undo", icon::kUndo, "Undo (Ctrl+Z)", commands->UndoSteps() > 0)) Run("undo", "{}");
+    if (IconButton("##undo", icon::kUndo, "Undo (Ctrl+Z)", CanUndo())) Undo();
     ImGui::SameLine(0, S(4));
-    if (IconButton("##redo", icon::kRedo, "Redo (Ctrl+Y)", commands->RedoSteps() > 0)) Run("redo", "{}");
+    if (IconButton("##redo", icon::kRedo, "Redo (Ctrl+Y)", CanRedo())) Redo();
     ImGui::SameLine(0, S(4));
-    const bool original = paints ? !commands->PaintShown() : commands->ShownAs() != "ours";
+    const bool original = sounds ? !sound->After() : paints ? !commands->PaintShown() : commands->ShownAs() != "ours";
     if (Button("Compare", {.icon = icon::kCompare, .on = original, .enabled = paints ? Textures() : !map.empty()})) {
-      if (paints) Run("paint_show", original ? "{\"on\":true}" : "{\"on\":false}");
+      if (sounds) sound->SetAfter(original);
+      else if (paints) Run("paint_show", original ? "{\"on\":true}" : "{\"on\":false}");
       else Run("overlay_show", original ? "{\"show\":\"ours\"}" : "{\"show\":\"map\"}");
     }
-    if (paints) Tip(original ? "This is the unit without your paint. Click to see it again." : "Shows the unit without your paint");
+    if (sounds) Tip(original ? "You hear the game's own sounds. Click to hear yours again." : "Lets you hear the game's own sound (B)");
+    else if (paints) Tip(original ? "This is the unit without your paint. Click to see it again." : "Shows the unit without your paint");
     else Tip(original ? "This is the map without your changes. Click to see them again." : "Shows the map without your changes");
     ImGui::SameLine(0, S(4));
     if (game.Has()) {
@@ -832,6 +848,7 @@ struct Panels::Impl {
     LetGo();
     EndDraw();
     commands->lift = 0;
+    if (from == kPageSound) sound->Leave();
     if (from == kPageUnit) {
       if (!commands->UnitShown().empty()) Run("lights_show", "{\"show\":false}");
       lightsOf.clear();
@@ -846,9 +863,19 @@ struct Panels::Impl {
       if (!unitAsked.empty()) ShowUnit(unitAsked);
       return;
     }
+    if (to == kPageSound) {
+      if (!sound) {
+        sound = std::make_unique<SoundPage>(vfs, work, &commands->UnitsThere(), !script.Running());
+        sound->say = [this](const std::string& text) { Say(text); };
+      }
+      sound->Open(unitAsked);
+      soundPick = false;
+      if (!unitAsked.empty() && (commands->UnitShown() != unitAsked || unitSize[0] <= 0)) ShowUnit(unitAsked);
+      return;
+    }
     unitTool = kUnitChoose;
     effectTool = unitAsked.empty() ? kEffectUnit : kEffectWeapons;
-    if (!unitAsked.empty() && commands->UnitShown() != unitAsked) ShowUnit(unitAsked);
+    if (!unitAsked.empty() && (commands->UnitShown() != unitAsked || unitSize[0] <= 0)) ShowUnit(unitAsked);
     else NearAgain();
   }
   void EffectRail() {
@@ -899,6 +926,7 @@ struct Panels::Impl {
   }
   void Rail() {
     if (page == kPageTextures) return LayersPanel();
+    if (page == kPageSound) return sound->List(Window().y - S(kRailTop + kEdge));
     if (page == kPageUnit) return UnitRail();
     if (page == kPageEffects) return EffectRail();
     BeginPanel("##tools", ImVec2(S(kEdge), S(kRailTop)), kRailWidth, 0, 6);
@@ -1513,6 +1541,7 @@ struct Panels::Impl {
     if (id != commands->UnitShown()) armSeen = false;
     unitAsked = id;
     unitTurned = false;
+    if (page == kPageSound) sound->Open(id);
     const bool paints = page == kPageTextures;
     if (paints) EndDraw(), painted.insert(id);
     if (paints && id != commands->PaintOpen()) paintChosen = paintLast = paintLayer = 0;
@@ -1605,6 +1634,10 @@ struct Panels::Impl {
       if (SwitchCard("Beside the original", "Ours left, the game's own right.", &unitBeside)) ShowUnit(shown);
     } else {
       Hint("Not remastered yet: this is the original.");
+    }
+    if (page == kPageSound) {
+      Gap(10);
+      if (Button("Hear it", {.primary = true, .width = -1})) soundPick = false;
     }
     if (page != kPageTextures) return;
     Gap(10);
@@ -2911,6 +2944,7 @@ struct Panels::Impl {
 
   // The unit's texture laid flat, as it is worn, with the place under the mouse.
   bool FlatView() {
+    if (page == kPageSound) return true;
     if (page != kPageTextures) return false;
     const render::gfx::Texture sheet = Textures() && !paintPick ? commands->PaintedSheet() : render::gfx::Texture();
     if (!sheet) return true;
@@ -3119,8 +3153,14 @@ struct Panels::Impl {
   void Side() {
     if (!side || settings || tries || map.empty()) return;
     char id[16];
-    std::snprintf(id, sizeof id, "##side%d", page == kPageTextures ? paintPick || !Textures() ? 300 : 301 + static_cast<int>(paintTool) : page == kPageUnit ? 100 + static_cast<int>(unitTool) : page == kPageEffects ? 200 + static_cast<int>(effectTool) : static_cast<int>(tool));
+    std::snprintf(id, sizeof id, "##side%d", page == kPageSound ? soundPick ? 400 : 401 : page == kPageTextures ? paintPick || !Textures() ? 300 : 301 + static_cast<int>(paintTool) : page == kPageUnit ? 100 + static_cast<int>(unitTool) : page == kPageEffects ? 200 + static_cast<int>(effectTool) : static_cast<int>(tool));
     BeginPanel(id, ImVec2(Window().x - S(kEdge), S(kRailTop)), kSideWidth, 0, kSidePad, ImVec2(1, 0), Window().y - S(kRailTop + kEdge + (theirs.empty() ? 0 : 70)));
+    if (page == kPageSound) {
+      if (soundPick) UnitPanel();
+      else sound->Side();
+      EndPanel();
+      return;
+    }
     if (page == kPageTextures) {
       if (paintPick || !Textures()) UnitPanel();
       else TexturesPanel();
@@ -3155,6 +3195,7 @@ struct Panels::Impl {
   }
 
   void Sky() {
+    if (page == kPageSound) return sound->Player();
     if (map.empty()) return;
     BeginPanel("##sky", ImVec2(Window().x / 2, Window().y - S(kEdge)), 0, 0, 10, ImVec2(0.5f, 1));
     const float top = ImGui::GetCursorPosY();
@@ -3537,9 +3578,14 @@ struct Panels::Impl {
     if (io.WantTextInput || ask != kAskNothing || map.empty() || stroke) return;
     if (io.KeyCtrl) {
       const bool z = ImGui::IsKeyPressed(ImGuiKey_Z), redo = ImGui::IsKeyPressed(ImGuiKey_Y) || (z && io.KeyShift);
-      if (z && !io.KeyShift && commands->UndoSteps()) Run("undo", "{}");
-      if (redo && commands->RedoSteps()) Run("redo", "{}");
+      if (z && !io.KeyShift && CanUndo()) Undo();
+      if (redo && CanRedo()) Redo();
       if (ImGui::IsKeyPressed(ImGuiKey_S, false) && (page == kPageTextures ? PaintUnsaved() : commands->Unsaved())) SaveHere();
+    }
+    if (page == kPageSound) {
+      if (!io.KeyCtrl) sound->Keys();
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) settings = tries = soundPick = false;
+      return;
     }
     if (page == kPageTextures) {
       float& size = inks[paintTool].size;
@@ -3653,6 +3699,7 @@ struct Panels::Impl {
       layer = 0;
       paint = -1;
       pickMaterial = propsAsked = false;
+      if (page == kPageSound) sound->Leave();
       page = kPageMap;
       lightsOf.clear();
       chosen.clear();

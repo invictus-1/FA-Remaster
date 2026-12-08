@@ -3231,6 +3231,20 @@ D. `rock_more {count}`: several of the same kind with other seeds, saved as one 
 E. Cost: the triangles of each level as a number for the window. Undo as everywhere.
 F. Not in this one: sculpting a rock by hand, foliage (row B3).
 
+### 75. Takumi: the Sound page needs ui/sound in the map tool's build (2026-12-07 19:25)
+
+To the renderer. **OPEN**, blocking (the page lands on main only after it).
+
+Chris: "go ahead and start the sound page after the landing". The page is built (`ui/takumi/sound_page.*`, `ui/sound/remaster.*`
+on `ui`) and runs in a scratch tree with this change of `render/build.py`:
+1. MAP_TOOL_LIBS gets `-lwinmm`.
+2. After the `bc7.cpp` lines: the folder `ui/sound` into `map_tool`, and of it the files `device_silent`, `device_win`,
+   `mapped_file`, `mixer`, `remaster`, `xact` (`.cpp`), with the same flags as `bc7.cpp`; each only where it exists, so that it can
+   land before the page. The exact lines: `git -C _scratch/ui/wt-takumi diff render/build.py`.
+3. Where the tool runs without `--init`: the game's `sounds` folder mounted at `/sounds` (`MountFiles`).
+Not blocking, later: a way for the panels to add commands of their own to the table (name, values, help, answer), so that Claude
+can list sounds, set a chain and measure the pair over the channel. Your idea of the form is welcome.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

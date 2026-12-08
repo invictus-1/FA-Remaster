@@ -105,7 +105,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
     } else if (what == "press") {
       std::string k;
       in >> k;
-      const ImGuiKey key = k == "delete" ? ImGuiKey_Delete : k == "enter" ? ImGuiKey_Enter : ImGuiKey_Escape;
+      const ImGuiKey key = k == "delete" ? ImGuiKey_Delete : k == "enter" ? ImGuiKey_Enter : k == "space" ? ImGuiKey_Space : k == "b" ? ImGuiKey_B : ImGuiKey_Escape;
       for (const bool on : {true, false}) io.AddKeyEvent(key, on);
       wait_ = 6;
     } else if (what == "wheel") {
