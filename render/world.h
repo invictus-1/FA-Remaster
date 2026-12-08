@@ -445,6 +445,7 @@ class World {
   // [ownmap] What stands on a map of our own from its start (the map tool), and lines and pictures on the ground that a photo shows too.
   std::vector<Figure> standing;
   bool standingHidden = false;
+  std::function<void(gfx::Device& device)> beforePasses;  // [unitpaint] (the map tool's) called in each frame before its passes; none in a game
   std::vector<Line> photoLines;
   std::vector<UserDecal> photoDecals;
   int StandingAt(const Ray& ray, float far);  // the first along the ray, by its box, nearer than `far` (-1: none)

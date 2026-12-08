@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <utility>
 
 #include "../bp_reader.h"
@@ -40,13 +41,17 @@ struct Command {
   std::vector<Value> values;
 };
 
+// [unitpaint] Very close up nothing near is cut away.
+float NearFor(float distance) { return std::min(0.25f, distance * 0.15f); }
+
 const std::vector<Value>& CameraValues() {
   static const std::vector<Value> values = {
       {"x", "number", false, -4096, 8192, "the place looked at, west to east, world units (0: the map's west edge)"},
       {"z", "number", false, -4096, 8192, "the place looked at, north to south, world units (0: the map's north edge)"},
-      {"distance", "number", false, 1, 6000, "from the eye to that place, world units (2 a tank close up, 40 close to units, 150 a base, 1100 a whole map of 1024)"},
+      {"distance", "number", false, 0.15, 6000, "from the eye to that place, world units (0.5 a plate of a tank, 2 a tank, 40 close to units, 150 a base, 1100 a whole map of 1024)"},
       {"pitch", "number", false, 2, 90, "degrees above the horizon: 90 straight down, 55 a slant, 15 along the ground"},
       {"heading", "number", false, -360, 360, "degrees: 0 looks north (north is up), 90 looks west, 180 south, 270 east"},
+      {"up", "number", false, 0, 200, "how far above the ground that place is, to look at a part of a unit (0)"},
   };
   return values;
 }
@@ -146,6 +151,84 @@ const std::vector<Command>& Commands() {
       {"stand_at",
        "The unit of a map of our own under a pixel of the last view_shot; number 0: none.",
        {{"pixel_x", "number", true, 0, 7680, "from the picture's left edge"}, {"pixel_y", "number", true, 0, 4320, "from its top edge"}, {"picture", "number", false, 1, 12, "which of its pictures (1)"}}},
+      // [unitpaint]
+      {"paint_open",
+       "Opens a unit to paint on: shows it alone as unit_show does, ours where there is one, with what paint_save kept of it. Lines, bolts, vents and colour go over its own paint in layers; the unit's "
+       "files stay as they are. Answers as paint_list.",
+       {{"unit", "text", true, 0, 0, "its blueprint id, such as urs0302 (unit_list)"},
+        {"heading", "number", false, -360, 360, "degrees it is turned (0)"},
+        {"beside", "yesno", false, 0, 0, "the game's own model to the right of ours, where there is one of ours (no)"}}},
+      {"paint_list", "A unit's layers from the bottom up, the old paint (0) locked, with their strokes and the strokes' values.", {{"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
+      {"paint_add",
+       "Paints one stroke on the unit, over its edges and onto the next plate, whatever its texture's layout. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
+       "the first place. brush: colour, the army's colour, roughness or metal along it. Between two pixels the path is straight on the picture. Answers with its id.",
+       {{"kind", "text", true, 0, 0, "line, bolts, vent or brush"},
+        {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (paint_at's place), each put on the surface nearest to it"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"layer", "number", false, 1, 4294967295.0, "on which (the top one; the first stroke makes one)"},
+        {"size", "number", false, 0.0005, 100, "world units: a line's, brush's or bolt's width, a vent's width (by the unit's size)"},
+        {"depth", "number", false, -3, 3, "of its relief, times the usual (1); below 0 a line stands out and bolts go in"},
+        {"edge", "number", false, 0, 1, "pale worn edges (0.5)"},
+        {"spacing", "number", false, 0.0005, 100, "bolts: from one to the next (three times size)"},
+        {"height", "number", false, 0.0005, 100, "a vent's"},
+        {"turn", "number", false, -360, 360, "a vent's, degrees (0: its slats level; on a deck across the unit)"},
+        {"slats", "number", false, 1, 40, "a vent's (5)"},
+        {"softness", "number", false, 0, 1, "a brush's edge (0.3)"},
+        {"strength", "number", false, 0, 1, "of all of it (1)"},
+        {"color", "colour", false, 0, 1, "red, green and blue as they should look; null: none of its own"},
+        {"army", "text", false, 0, 0, "a brush: on paints the army's colour, off takes it away, keep leaves it (keep; a colour takes its place)"},
+        {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
+        {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
+      {"paint_set",
+       "Changes a stroke's values; what is not given stays.",
+       {{"id", "number", true, 1, 4294967295.0, "which"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"layer", "number", false, 1, 4294967295.0, "onto this one"},
+        {"size", "number", false, 0.0005, 100, "world units: a line's, brush's or bolt's width, a vent's width (by the unit's size)"},
+        {"depth", "number", false, -3, 3, "of its relief, times the usual (1); below 0 a line stands out and bolts go in"},
+        {"edge", "number", false, 0, 1, "pale worn edges (0.5)"},
+        {"spacing", "number", false, 0.0005, 100, "bolts: from one to the next (three times size)"},
+        {"height", "number", false, 0.0005, 100, "a vent's"},
+        {"turn", "number", false, -360, 360, "a vent's, degrees (0: its slats level; on a deck across the unit)"},
+        {"slats", "number", false, 1, 40, "a vent's (5)"},
+        {"softness", "number", false, 0, 1, "a brush's edge (0.3)"},
+        {"strength", "number", false, 0, 1, "of all of it (1)"},
+        {"color", "colour", false, 0, 1, "red, green and blue as they should look; null: none of its own"},
+        {"army", "text", false, 0, 0, "a brush: on paints the army's colour, off takes it away, keep leaves it (keep; a colour takes its place)"},
+        {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
+        {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
+      {"paint_remove",
+       "Takes a stroke off, or all of a layer.",
+       {{"id", "number", false, 1, 4294967295.0, "which"},
+        {"layer", "number", false, 1, 4294967295.0, "or all strokes of this layer"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
+      {"paint_layer",
+       "Adds, names, hides, weakens, moves or removes a layer of a unit's paint. Answers as paint_list.",
+       {{"layer", "number", false, 1, 4294967295.0, "which"},
+        {"add", "yesno", false, 0, 0, "a new one, on top (no)"},
+        {"name", "text", false, 0, 0, "its name"},
+        {"show", "yesno", false, 0, 0, "shown"},
+        {"strength", "number", false, 0, 1, "of all its strokes (1)"},
+        {"order", "number", false, 1, 50, "its place from the bottom, 1 right over the old paint"},
+        {"remove", "yesno", false, 0, 0, "away with it and its strokes (no)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
+      {"paint_show", "All that is painted on units shown, or only their old paint: before and after. Nothing changes.", {{"on", "yesno", false, 0, 0, "shown (yes)"}}},
+      {"paint_at",
+       "What is under a pixel of the last view_shot: the stroke there (0: none), and the surface: its bone, its place on the model and on its texture.",
+       {{"pixel_x", "number", true, 0, 7680, "from the picture's left edge"}, {"pixel_y", "number", true, 0, 4320, "from its top edge"}, {"picture", "number", false, 1, 12, "which of its pictures (1)"}}},
+      {"paint_save",
+       "Keeps the open unit's paint for whoever bakes its textures: <work>/units/<ID>/<ID>_paint.json, every stroke with its values and its points on the model, and three pictures at its textures' size, "
+       "_color, _relief and _material.png. paint_open reads it again.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"map_info", "The map shown: its size, water, light, ground layers (texture and repeat) and counts.", {}},
       {"view_get", "The window's camera.", {}},
       {"view_set", "Moves the window's camera. What is not given stays as it is.", CameraValues()},
@@ -640,6 +723,16 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
         *why = m.first + " must be a list of 1 to 200 pairs of numbers from " + Number(known->low) + " to " + Number(known->high) + ": [[100, 200], [120, 210]]";
         return false;
       }
+    } else if (type == "places") {
+      bool right = m.second.kind == JsonValue::Array && !m.second.items.empty() && m.second.items.size() <= 200;
+      for (const JsonValue& three : m.second.items) {
+        right = right && three.kind == JsonValue::Array && three.items.size() == 3;
+        for (const JsonValue& n : three.items) right = right && n.kind == JsonValue::Number && n.number >= known->low && n.number <= known->high;
+      }
+      if (!right) {
+        *why = m.first + " must be a list of 1 to 200 places: [[x, y, z], [x, y, z]]";
+        return false;
+      }
     } else if (type == "names") {
       bool right = m.second.kind == JsonValue::String || (m.second.kind == JsonValue::Array && !m.second.items.empty() && m.second.items.size() <= 50);
       for (const JsonValue& n : m.second.items) right = right && n.kind == JsonValue::String;
@@ -706,7 +799,7 @@ std::string CommandList() {
     std::string out = "[";
     for (const Value& v : list) {
       out += std::string(out.size() > 1 ? "," : "") + "{\"name\":" + Quoted(v.name) + ",\"type\":" + Quoted(v.type) + ",\"needed\":" + YesNo(v.needed);
-      if (std::string(v.type) == "number" || std::string(v.type) == "colour" || std::string(v.type) == "place" || std::string(v.type) == "points") out += ",\"low\":" + Number(v.low) + ",\"high\":" + Number(v.high);
+      if (std::string(v.type) == "number" || std::string(v.type) == "colour" || std::string(v.type) == "place" || std::string(v.type) == "points" || std::string(v.type) == "places") out += ",\"low\":" + Number(v.low) + ",\"high\":" + Number(v.high);
       out += ",\"what\":" + Quoted(v.what) + "}";
     }
     return out + "]";
@@ -738,7 +831,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -750,6 +843,7 @@ void MapCommands::Failed(const std::string& why) { queue_.front().answer(false, 
 
 void MapCommands::Step(double tick) {
   if (there_) picture_->world()->standingHidden = !unitShown_.empty();  // [ownmap] (one unit alone is looked at)
+  if (there_ && !picture_->world()->beforePasses) picture_->world()->beforePasses = [this](render::gfx::Device& d) { DrawPaint(d); };  // [unitpaint]
   // (what takes no frames is done at once, as many as wait)
   while (!queue_.empty() && !quit_) {
     if (!begun_ && player_.Seeking() && queue_.front().name == "view_shot") return;  // (a play being wound to its moment)
@@ -773,6 +867,7 @@ bool MapCommands::Recover(std::string* why) {
     figures = picture_->world()->figures;
     marks = picture_->world()->lightMarks;
   }
+  skins_.clear();  // [unitpaint] (their textures went with the device)
   if (!picture_->RecoverDevice(why)) return false;
   if (!HaveMap() || !picture_->world()) return true;
   picture_->world()->figures = figures;
@@ -786,18 +881,20 @@ bool MapCommands::Recover(std::string* why) {
 void MapCommands::Settle() {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  camera.distance = std::clamp(camera.distance, 1.0f, 6000.0f);
+  camera.distance = std::clamp(camera.distance, 0.15f, 6000.0f);
+  camera.zNear = NearFor(camera.distance);
   camera.pitch = std::clamp(camera.pitch, 2 * kDegree, 90 * kDegree);
   if (w <= 0) return;
   camera.target.x = std::clamp(camera.target.x, -0.25f * w, 1.25f * w);
   camera.target.z = std::clamp(camera.target.z, -0.25f * h, 1.25f * h);
-  camera.target.y = picture_->GroundHeight(std::clamp(camera.target.x, 0.0f, w), std::clamp(camera.target.z, 0.0f, h));
+  camera.target.y = picture_->GroundHeight(std::clamp(camera.target.x, 0.0f, w), std::clamp(camera.target.z, 0.0f, h)) + lift;
 }
 
 void MapCommands::WholeMap() {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
   camera = render::Camera();
+  lift = 0;
   camera.target = {w * 0.5f, 0, h * 0.5f};
   camera.distance = 1.1f * std::max(w, h);
   camera.pitch = 90 * kDegree;
@@ -807,6 +904,7 @@ void MapCommands::WholeMap() {
 bool MapCommands::CameraFrom(const JsonValue& v, render::Camera* c, std::string* why) const {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
+  const float up = static_cast<float>(v["up"].NumberOr(v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number ? 0 : lift));
   c->target.x = static_cast<float>(v["x"].NumberOr(c->target.x));
   c->target.z = static_cast<float>(v["z"].NumberOr(c->target.z));
   c->distance = static_cast<float>(v["distance"].NumberOr(c->distance));
@@ -816,15 +914,19 @@ bool MapCommands::CameraFrom(const JsonValue& v, render::Camera* c, std::string*
     *why = "x " + Number(c->target.x) + ", z " + Number(c->target.z) + " lies far outside the map, which is " + Number(w) + " x " + Number(h);
     return false;
   }
-  c->target.y = picture_->GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h));
+  c->target.y = picture_->GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h)) + up;
+  c->zNear = NearFor(c->distance);
   return true;
 }
 
 std::string MapCommands::View(const render::Camera& c) const {
+  float w = 0, h = 0;
+  picture_->MapSize(&w, &h);
+  const float up = w > 0 ? c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, w), std::clamp(c.target.z, 0.0f, h)) : 0;
   float heading = std::fmod(c.heading / kDegree, 360.0f);
   if (heading < 0) heading += 360;
   return "{\"x\":" + Number(c.target.x) + ",\"z\":" + Number(c.target.z) + ",\"distance\":" + Number(c.distance) + ",\"pitch\":" + Number(c.pitch / kDegree) +
-         ",\"heading\":" + Number(heading) + "}";
+         ",\"heading\":" + Number(heading) + (up > 0.001f ? ",\"up\":" + Number(up) : "") + "}";
 }
 
 std::string MapCommands::Looks() const {
@@ -1059,7 +1161,7 @@ const std::vector<UnitKind>& MapCommands::UnitsThere() {
 
 void MapCommands::UnitShownNoMore(bool back) {
   StopPlay();
-  if (beforeUnit_ && back) picture_->world()->figures = beforeUnit_->figures, camera = beforeUnit_->camera, Settle(), TryLightsAgain();
+  if (beforeUnit_ && back) picture_->world()->figures = beforeUnit_->figures, camera = beforeUnit_->camera, lift = 0, Settle(), TryLightsAgain();
   beforeUnit_.reset();
   unitShown_.clear();
 }
@@ -1127,6 +1229,7 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
   }
   if (unitShown_ != id || unitBeside_ != beside) {  // (turned only: the view stays)
     camera = render::Camera();
+    lift = 0;
     camera.target = place;
     camera.heading = beside ? 0 : 30 * kDegree;
     camera.pitch = 30 * kDegree;
@@ -1310,6 +1413,7 @@ bool MapCommands::HullUnder(const render::Ray& ray, const std::string& unit, Hul
     render::Vec3 at = from + along * h.away + out * (size * 0.004f), facing = out;  // (a little off the surface)
     const size_t bone = static_cast<size_t>(h.bone);
     hit->unit = f.unit;
+    hit->number = h.bone;
     hit->at = ray.origin + Normalize(ray.direction) * h.away;
     hit->bone = bone < model->bones.size() ? model->bones[bone].name : "";
     if (bone < f.pose.size() && bone < model->bones.size()) {  // (back to rest)
@@ -1320,6 +1424,7 @@ bool MapCommands::HullUnder(const render::Ray& ray, const std::string& unit, Hul
       facing = Rotate(rest.rotation, Rotate(undo, facing));
     }
     hit->position = at * (1 / std::max(model->scale, 1e-6f));
+    hit->out = Normalize(facing), hit->on = hit->position - hit->out * (size * 0.004f / std::max(model->scale, 1e-6f));
     AimOf(facing, &hit->turn, &hit->tilt);
   }
   return best < 1e9f;
@@ -2142,6 +2247,392 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
   ChangeUnitLook(unit, look, Yes(v["again"], false));
   *json = UnitLookJson(unit);
   return true;
+}
+
+// [unitpaint] A stroke's values as JSON; `points`: where it lies too (the recipe's).
+static std::string StrokeJson(const UnitStroke& s, const render::Model& model, bool points) {
+  std::string out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":" + Quoted(s.kind) + ",\"size\":" + Number(s.size);
+  if (s.kind == "bolts") out += ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 3);
+  if (s.kind == "vent") out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn) + ",\"slats\":" + std::to_string(s.slats);
+  if (s.kind == "brush") out += ",\"softness\":" + Number(s.softness) + ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
+  else out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
+  out += ",\"strength\":" + Number(s.strength) + ",\"color\":" + (s.color[0] < 0 ? std::string("null") : Triple({s.color[0], s.color[1], s.color[2]})) + ",\"roughness\":" + (s.roughness < 0 ? "null" : Number(s.roughness)) +
+         ",\"metal\":" + (s.metal < 0 ? "null" : Number(s.metal)) + ",\"mirror\":" + YesNo(s.mirror);
+  if (!points) return out + ",\"points\":" + std::to_string(s.points.size()) + "}";
+  std::string at;
+  for (const PaintPoint& p : s.points)
+    at += std::string(at.empty() ? "" : ",") + "{\"bone\":" + Quoted(static_cast<size_t>(p.bone) < model.bones.size() ? model.bones[static_cast<size_t>(p.bone)].name : "") + ",\"at\":" + Triple(p.at) + ",\"normal\":" + Triple(p.normal) +
+          (p.starts ? ",\"starts\":true}" : "}");
+  return out + ",\"points\":[" + at + "]}";
+}
+
+// The values given, into a stroke; what is not given stays.
+static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
+  auto take = [&v](const char* what, float* value) {
+    *value = static_cast<float>(v[what].NumberOr(*value));
+    if (NullGiven(v, what)) *value = -1;
+  };
+  for (const char* what : {"size", "height", "depth", "edge", "turn", "softness", "strength"})
+    if (NullGiven(v, what)) return *why = std::string(what) + " is a number", false;
+  take("size", &s->size), take("height", &s->height), take("depth", &s->depth), take("edge", &s->edge), take("turn", &s->turn);
+  take("softness", &s->softness), take("strength", &s->strength), take("roughness", &s->roughness), take("metal", &s->metal), take("spacing", &s->spacing);
+  s->slats = static_cast<int>(v["slats"].NumberOr(s->slats));
+  s->mirror = Yes(v["mirror"], s->mirror);
+  for (size_t i = 0; i < v["color"].items.size() && i < 3; ++i) s->color[i] = static_cast<float>(v["color"].items[i].number);
+  if (NullGiven(v, "color")) std::fill(std::begin(s->color), std::end(s->color), -1.0f);
+  const std::string army = Lower(v["army"].StringOr(""));
+  if (!army.empty() && army != "on" && army != "off" && army != "keep") return *why = "army is on, off or keep", false;
+  if (!army.empty()) s->army = army == "on" ? 1 : army == "off" ? 0 : -1;
+  return true;
+}
+
+// The path between two points of the surface filled in with the surface's own, so that they are no farther apart than `least`. Where the
+// surface is nowhere near between them (`off`: in shares of their distance), the second begins a path of its own.
+static void JoinPoints(const render::UnitSurface& surface, float least, float off, PaintPoint to, int deep, std::vector<PaintPoint>* path) {
+  const PaintPoint from = path->back();
+  const float away = Length(to.at - from.at);
+  if (away <= least || deep <= 0) return path->push_back(to);
+  PaintPoint middle;
+  if (!NearestOn(surface, (from.at + to.at) * 0.5f, -1, &middle, nullptr) || Length(middle.at - (from.at + to.at) * 0.5f) > away * off) {
+    to.starts = true;
+    return path->push_back(to);
+  }
+  middle.starts = false;
+  JoinPoints(surface, least, off, middle, deep - 1, path);
+  JoinPoints(surface, least, off, to, deep - 1, path);
+}
+
+bool MapCommands::PaintPath(const render::Camera& from, const std::vector<std::pair<float, float>>& pixels, float width, float height, const std::string& unit, const std::string& kind, std::vector<PaintPoint>* path, std::string* why) const {
+  render::ModelCache& models = picture_->world()->models;
+  const auto surface = models.Surface(unit);
+  const render::Model* model = models.Unit(unit);
+  if (!surface || !model->ok) return *why = "the model of " + unit + " cannot be painted on", false;
+  path->clear();
+  const float scale = 1 / std::max(model->scale, 1e-6f), size = Length(model->boundsMax - model->boundsMin), step = std::max(height, 1.0f) / 180;
+  auto hit = [&](float x, float y) {
+    HullPoint h;
+    const render::Ray ray = from.PixelRay(x, y, width, height);
+    if (!HullUnder(ray, unit, &h) || h.number < 0) return *why = "no part of " + unit + " is under the pixel " + Number(x) + ", " + Number(y), false;
+    const PaintPoint p{h.number, h.on, h.out, path->empty()};
+    const float pixel = 2 * std::tan(from.fovY * 0.5f) * Length(h.at - ray.origin) / std::max(height, 1.0f) * scale;
+    if (path->empty()) path->push_back(p);
+    else JoinPoints(*surface, std::max(step * 3 * pixel, size * 0.002f), 0.25f, p, 5, path);
+    return true;
+  };
+  for (size_t i = 0; i < pixels.size() && (kind != "vent" || !i); ++i) {
+    if (i) {
+      const auto &a = pixels[i - 1], &b = pixels[i];
+      const int parts = static_cast<int>(std::clamp(std::hypot(b.first - a.first, b.second - a.second) / step, 1.0f, 400.0f));
+      for (int k = 1; k < parts; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(parts);
+        hit(a.first + (b.first - a.first) * t, a.second + (b.second - a.second) * t);
+      }
+    }
+    if (!hit(pixels[i].first, pixels[i].second) && kind != "brush") return false;  // (a brush may go over the unit's edge)
+  }
+  return !path->empty();
+}
+
+std::string MapCommands::PaintJson(const std::string& unit) {
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const UnitPaint paint = *PaintOf(unit);
+  std::string layers = "{\"layer\":0,\"name\":\"Old paint\",\"locked\":true}";
+  for (const PaintLayer& l : paint.layers) {
+    std::string strokes;
+    for (const UnitStroke& s : paint.strokes)
+      if (s.layer == l.id) strokes += (strokes.empty() ? "" : ",") + StrokeJson(s, *model, false);
+    layers += ",{\"layer\":" + std::to_string(l.id) + ",\"name\":" + Quoted(l.name) + ",\"show\":" + YesNo(l.show) + ",\"strength\":" + Number(l.strength) + ",\"strokes\":[" + strokes + "]}";
+  }
+  const render::Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+  const auto skin = skins_.find(unit);
+  const PaintSheet* sheet = skin == skins_.end() ? nullptr : skin->second->Sheet(PaintSheet::Color);
+  return "{\"unit\":" + Quoted(unit) + ",\"ours\":" + YesNo(vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm")) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) + "}" +
+         (sheet ? ",\"sheet\":{\"width\":" + std::to_string(sheet->Width()) + ",\"height\":" + std::to_string(sheet->Height()) + ",\"pixel\":" + Number(sheet->Texel() * model->scale) + "}" : "") +
+         ",\"shown\":" + YesNo(!paintHidden_) + ",\"unsaved\":" + YesNo(PaintUnsaved(unit)) + ",\"layers\":[" + layers + "]}";
+}
+
+std::string MapCommands::PaintFile(const std::string& unit, const char* what) const {
+  std::string id = unit;
+  for (char& c : id) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return work_ + "/units/" + id + "/" + id + "_paint" + what;
+}
+
+// The recipe paint_save wrote, where there is one and the unit has no paint yet.
+bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
+  if (paints_.contains(unit)) return true;
+  std::ifstream in(PaintFile(unit, ".json"), std::ios::binary);
+  if (!in) return true;
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  JsonValue v;
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  if (!render::ReadJson(text, &v, why)) return *why = PaintFile(unit, ".json") + " cannot be read: " + *why, false;
+  const auto paint = std::make_shared<UnitPaint>();
+  std::set<std::string> gone;
+  auto three = [](const JsonValue& t) { return render::Vec3{static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number), static_cast<float>(t.items[2].number)}; };
+  for (const JsonValue& l : v["layers"].items) {
+    paint->layers.push_back({static_cast<uint32_t>(l["layer"].NumberOr(0)), l["name"].StringOr("Layer"), Yes(l["show"], true), static_cast<float>(l["strength"].NumberOr(1))});
+    paint->next = std::max(paint->next, paint->layers.back().id + 1);
+    for (const JsonValue& s : l["strokes"].items) {
+      UnitStroke stroke;
+      stroke.id = static_cast<uint32_t>(s["id"].NumberOr(0)), stroke.layer = paint->layers.back().id, stroke.kind = s["kind"].StringOr("line");
+      if (!EditStroke(s, &stroke, why)) return false;
+      for (const JsonValue& p : s["points"].items) {
+        if (p["at"].items.size() < 3 || p["normal"].items.size() < 3) continue;
+        const std::string bone = p["bone"].StringOr("");
+        const auto at = std::find_if(model->bones.begin(), model->bones.end(), [&](const render::ModelBone& b) { return b.name == bone; });
+        if (at == model->bones.end()) gone.insert(bone);
+        else stroke.points.push_back({static_cast<int>(at - model->bones.begin()), three(p["at"]), three(p["normal"]), Yes(p["starts"], false)});
+      }
+      paint->next = std::max(paint->next, stroke.id + 1);
+      if (!stroke.points.empty()) paint->strokes.push_back(std::move(stroke));
+    }
+  }
+  for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint: %s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
+  paints_[unit] = paintSaved_[unit] = paint;
+  return true;
+}
+
+void MapCommands::ChangePaint(const std::string& unit, UnitPaint paint, bool again) {
+  std::shared_ptr<const UnitPaint> was = PaintOf(unit);
+  if (paint == *was) return;
+  if (again && !undo_.empty() && undo_.back().command == "unit_paint" && undo_.back().unit == unit) was = undo_.back().unitPaintBefore, undo_.pop_back();
+  Change change{"unit_paint", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
+  change.unitPaintBefore = was, change.unitPaintAfter = std::make_shared<const UnitPaint>(std::move(paint));
+  paints_[unit] = change.unitPaintAfter;
+  paintHidden_ = false;
+  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
+  Remember(std::move(change));
+  ground_.unsaved = unsaved;
+}
+
+// Within a frame: the painted units that stand there wear their paint.
+void MapCommands::DrawPaint(render::gfx::Device& device) {
+  render::World& world = *picture_->world();
+  static const UnitPaint none;
+  for (auto at = skins_.begin(); at != skins_.end();) {
+    const bool stands = std::any_of(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& f) { return !f.original && f.unit == at->first; });
+    if (!stands) at->second->LetGo(device, world.models);
+    at = stands ? std::next(at) : skins_.erase(at);
+  }
+  for (size_t i = 0; i < world.figures.size(); ++i) {
+    const std::string unit = world.figures[i].unit;
+    if (world.figures[i].original || (unit != paintOpen_ && PaintOf(unit)->strokes.empty() && !skins_.contains(unit))) continue;
+    std::unique_ptr<UnitSkin>& skin = skins_[unit];
+    if (!skin) skin = std::make_unique<UnitSkin>(unit);
+    skin->Draw(device, world.models, world.textures, paintHidden_ ? none : *PaintOf(unit));
+  }
+}
+
+bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::string* json) {
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const UnitPaint paint = *PaintOf(unit);
+  const UnitSkin& skin = *skins_[unit];
+  std::string layers, files;
+  for (const PaintLayer& l : paint.layers) {
+    std::string strokes;
+    for (const UnitStroke& s : paint.strokes)
+      if (s.layer == l.id) strokes += std::string(strokes.empty() ? "\n" : ",\n") + "    " + StrokeJson(s, *model, true);
+    layers += std::string(layers.empty() ? "" : ",") + "\n  {\"layer\":" + std::to_string(l.id) + ",\"name\":" + Quoted(l.name) + ",\"show\":" + YesNo(l.show) + ",\"strength\":" + Number(l.strength) + ",\"strokes\":[" + strokes + "]}";
+  }
+  std::error_code error;
+  std::filesystem::create_directories(std::filesystem::path(PaintFile(unit, "")).parent_path(), error);
+  const char* names[PaintSheet::Inks] = {"_color.png", "_relief.png", "_material.png"};
+  for (int k = 0; k < PaintSheet::Inks; ++k) {
+    const PaintSheet* sheet = skin.Sheet(static_cast<PaintSheet::Ink>(k));
+    if (!sheet) continue;
+    const std::string file = PaintFile(unit, names[k]);
+    if (!WritePngAlpha(file, sheet->Picture(static_cast<PaintSheet::Ink>(k)), sheet->Width(), sheet->Height(), why)) return *why = file + " could not be written: " + *why, false;
+    files += (files.empty() ? "" : ",") + Quoted(file);
+  }
+  const std::string recipe = "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"layers\":[" + layers + "\n]}\n";
+  if (!WriteWhole(PaintFile(unit, ".json"), recipe, why)) return false;
+  paintSaved_[unit] = PaintOf(unit);
+  *json = "{\"saved\":" + Quoted(PaintFile(unit, ".json")) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + "}";
+  return true;
+}
+
+bool MapCommands::PaintSpotOn(const render::Ray& ray, float more, PaintSpot* spot) {
+  HullPoint h;
+  if (!HullUnder(ray, paintOpen_, &h) || h.number < 0) return false;
+  render::ModelCache& models = picture_->world()->models;
+  const auto surface = models.Surface(h.unit);
+  const render::Model* model = models.Unit(h.unit);
+  const PaintPoint at{h.number, h.on, h.out, true};
+  PaintPoint on;
+  float uv[2] = {};
+  if (!surface || !NearestOn(*surface, h.on, h.number, &on, uv)) return false;
+  spot->unit = h.unit, spot->bone = h.bone, spot->at = h.at, spot->on = h.on;
+  spot->u = uv[0] - std::floor(uv[0]), spot->v = uv[1] - std::floor(uv[1]);
+  spot->stroke = paintHidden_ ? 0 : StrokeOn(*PaintOf(h.unit), *model, at, more / std::max(model->scale, 1e-6f));
+  return true;
+}
+
+std::vector<std::vector<render::Vec3>> MapCommands::PaintLines(const std::string& unit, const UnitStroke& stroke) const {
+  std::vector<std::vector<render::Vec3>> out;
+  const render::World& world = *picture_->world();
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const auto f = std::find_if(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& g) { return !g.original && g.unit == unit; });
+  if (f == world.figures.end() || !model->ok) return out;
+  for (const std::vector<PaintPoint>& line : PaintOutline(stroke, *model)) {
+    out.emplace_back();
+    for (const PaintPoint& p : line) {
+      render::Vec3 at = p.at * model->scale;
+      const size_t bone = static_cast<size_t>(p.bone);
+      if (bone < f->pose.size() && bone < model->bones.size()) {
+        const render::FrameBone& b = f->pose[bone];
+        const render::ModelBone& rest = model->bones[bone];
+        at = render::Vec3{b.position[0], b.position[1], b.position[2]} +
+             Rotate(render::Quat{b.orientation[0], b.orientation[1], b.orientation[2], b.orientation[3]}, Rotate(Conjugate(rest.rotation), at - rest.position * model->scale));
+      }
+      out.back().push_back(f->position + Rotate(Conjugate(Back(*f)), at));
+    }
+  }
+  return out;
+}
+
+std::vector<std::vector<render::Vec3>> MapCommands::PaintLinesOf(uint32_t id) const {
+  const std::shared_ptr<const UnitPaint> paint = PaintOf(paintOpen_);
+  const UnitStroke* s = there_ ? paint->Stroke(id) : nullptr;
+  return s ? PaintLines(paintOpen_, *s) : std::vector<std::vector<render::Vec3>>();
+}
+
+bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStroke* s, std::string* why) const {
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const render::Vec3 box = (model->boundsMax - model->boundsMin) * model->scale;
+  const float size = std::max({box.x, box.y, box.z});
+  s->kind = Lower(v["kind"].StringOr(""));
+  if (s->kind == "line") s->size = size * 0.005f;
+  else if (s->kind == "bolts") s->size = size * 0.01f;
+  else if (s->kind == "vent") s->size = size * 0.07f, s->height = size * 0.045f;
+  else if (s->kind == "brush") s->size = size * 0.05f;
+  else return *why = "kind is line, bolts, vent or brush", false;
+  if (!EditStroke(v, s, why)) return false;
+  if (s->kind == "brush" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0) return *why = "a brush needs color, army, roughness or metal", false;
+  return true;
+}
+
+std::vector<std::vector<render::Vec3>> MapCommands::PaintPreview(const JsonValue& values, const std::vector<std::pair<float, float>>& pixels, float width, float height) const {
+  UnitStroke s;
+  std::string why;
+  if (!there_ || paintOpen_.empty() || pixels.empty() || !NewStroke(values, paintOpen_, &s, &why) || !PaintPath(camera, pixels, width, height, paintOpen_, s.kind, &s.points, &why)) return {};
+  return PaintLines(paintOpen_, s);
+}
+
+bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* over) {
+  if (!name.starts_with("paint_")) return false;
+  auto done = [this](const std::string& json) { return Done(json), true; };
+  auto failed = [this](const std::string& why) { return Failed(why), true; };
+  std::string why, json;
+  render::ModelCache& models = picture_->world()->models;
+  if (name == "paint_open") {
+    if (!ShowUnit(v, &why, &json)) return failed(why);
+    paintOpen_ = unitShown_;
+    if (!models.Surface(paintOpen_)) return failed("the model of " + paintOpen_ + " cannot be painted on");
+    if (!ReadPaint(paintOpen_, &why)) return failed(why);
+    return *over = false, true;  // (GoOn: once its textures are there)
+  }
+  if (name == "paint_show") {
+    paintHidden_ = !Yes(v["on"], true);
+    return done("{\"shown\":" + YesNo(!paintHidden_) + "}");
+  }
+  const std::string unit = Lower(v["unit"].StringOr(paintOpen_));
+  if (unit.empty() || !Plain(unit, 32, true) || !models.Unit(unit)->ok) return failed("no unit is open: paint_open first");
+  if (!ReadPaint(unit, &why)) return failed(why);
+  if (name == "paint_list") return done(PaintJson(unit));
+  if (name == "paint_save") {
+    if (unit != paintOpen_ || !skins_.contains(unit)) return failed(unit + " is not open: paint_open first");
+    paintHidden_ = false;
+    return *over = false, true;
+  }
+  if (name == "paint_at") {
+    const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+    if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
+    PaintSpot spot;
+    const render::Ray ray = shots_[which].camera.PixelRay(static_cast<float>(v["pixel_x"].number), static_cast<float>(v["pixel_y"].number), static_cast<float>(shotWidth_), static_cast<float>(shotHeight_));
+    if (!PaintSpotOn(ray, 0, &spot)) return done("{\"stroke\":0,\"surface\":null}");
+    return done("{\"stroke\":" + std::to_string(spot.stroke) + ",\"surface\":{\"unit\":" + Quoted(spot.unit) + ",\"bone\":" + Quoted(spot.bone) + ",\"place\":" + Triple(spot.on) + ",\"sheet\":[" + Number(spot.u) + "," + Number(spot.v) + "]}}");
+  }
+  const bool again = Yes(v["again"], false), last = !undo_.empty() && undo_.back().command == "unit_paint" && undo_.back().unit == unit;
+  const render::Model* model = models.Unit(unit);
+  const uint32_t id = static_cast<uint32_t>(v["id"].NumberOr(0)), layer = static_cast<uint32_t>(v["layer"].NumberOr(0));
+  auto layerOf = [](UnitPaint& p, uint32_t of) { return std::find_if(p.layers.begin(), p.layers.end(), [of](const PaintLayer& l) { return l.id == of; }); };
+  if (name == "paint_add") {
+    // (again: the stroke this one is in place of was never there)
+    UnitPaint p = again && last ? *undo_.back().unitPaintBefore : *PaintOf(unit);
+    UnitStroke s;
+    if (!NewStroke(v, unit, &s, &why)) return failed(why);
+    const auto surface = models.Surface(unit);
+    const float size = Length(model->boundsMax - model->boundsMin);
+    if (!surface) return failed("the model of " + unit + " cannot be painted on");
+    if (!v["places"].items.empty()) {
+      for (const JsonValue& at : v["places"].items) {
+        PaintPoint point;
+        NearestOn(*surface, {static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number), static_cast<float>(at.items[2].number)}, -1, &point, nullptr);
+        point.starts = s.points.empty();
+        if (s.points.empty()) s.points.push_back(point);
+        else if (s.kind != "vent") JoinPoints(*surface, size * 0.01f, 0.6f, point, 8, &s.points);
+      }
+    } else {
+      const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+      const JsonValue& window = v["window"];
+      const bool own = window.items.size() == 3;
+      std::vector<std::pair<float, float>> pixels;
+      for (const JsonValue& at : v["pixels"].items) pixels.emplace_back(static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number));
+      if (pixels.empty()) return failed("pixels of the last view_shot, or places on the model, are needed");
+      if (!own && (which >= shots_.size() || shotMap_ != ground_.map)) return failed("there is no such picture of this map: view_shot first");
+      const float across = own ? static_cast<float>(window.items[0].number) : static_cast<float>(shotWidth_), down = own ? static_cast<float>(window.items[1].number) : static_cast<float>(shotHeight_);
+      if (!PaintPath(own ? camera : shots_[which].camera, pixels, across, down, unit, s.kind, &s.points, &why)) return failed(why);
+    }
+    s.points = Simpler(s.points, std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f));
+    if (p.strokes.size() >= 5000) return failed("a unit has 5000 strokes at most");
+    if (layer && layerOf(p, layer) == p.layers.end()) return failed("there is no layer " + std::to_string(layer) + " to paint on; paint_list gives them (the old paint, 0, is locked)");
+    if (p.layers.empty()) p.layers.push_back({p.next++, "Layer 1"});
+    s.layer = layer ? layer : p.layers.back().id;
+    s.id = p.next++;
+    p.strokes.push_back(s);
+    ChangePaint(unit, std::move(p), again);
+    return done(StrokeJson(s, *model, false));
+  }
+  UnitPaint p = *PaintOf(unit);
+  if (name == "paint_set") {
+    const auto s = std::find_if(p.strokes.begin(), p.strokes.end(), [id](const UnitStroke& k) { return k.id == id; });
+    if (s == p.strokes.end()) return failed("there is no stroke " + std::to_string(id) + "; paint_list gives them");
+    if (!EditStroke(v, &*s, &why)) return failed(why);
+    if (layer && layerOf(p, layer) == p.layers.end()) return failed("there is no layer " + std::to_string(layer));
+    if (layer) s->layer = layer;
+    json = StrokeJson(*s, *model, false);
+    ChangePaint(unit, std::move(p), again);
+    return done(json);
+  }
+  if (name == "paint_remove") {
+    if (!id && !layer) return failed("id, or layer for all of its strokes, is needed");
+    const size_t gone = std::erase_if(p.strokes, [&](const UnitStroke& s) { return id ? s.id == id : s.layer == layer; });
+    if (!gone && id) return failed("there is no stroke " + std::to_string(id) + "; paint_list gives them");
+    ChangePaint(unit, std::move(p), again);
+    return done("{\"removed\":" + std::to_string(gone) + "}");
+  }
+  // paint_layer
+  const std::string title = v["name"].StringOr("");
+  const bool add = Yes(v["add"], false);
+  if (add && p.layers.size() >= 50) return failed("a unit has 50 layers at most");
+  if (add) p.layers.push_back({p.next++, title.empty() ? "Layer " + std::to_string(p.layers.size() + 1) : title});
+  auto l = add ? std::prev(p.layers.end()) : layerOf(p, layer);
+  if (l == p.layers.end()) return failed(layer ? "there is no layer " + std::to_string(layer) + "; paint_list gives them" : "layer (the old paint, 0, is locked), or add, is needed");
+  if (Yes(v["remove"], false)) {
+    std::erase_if(p.strokes, [&](const UnitStroke& s) { return s.layer == l->id; });
+    p.layers.erase(l);
+  } else {
+    if (!title.empty()) l->name = title;
+    l->show = Yes(v["show"], l->show);
+    l->strength = static_cast<float>(v["strength"].NumberOr(l->strength));
+    if (v["order"].kind == JsonValue::Number) {
+      const PaintLayer moved = *l;
+      p.layers.erase(l);
+      p.layers.insert(p.layers.begin() + static_cast<ptrdiff_t>(std::min(static_cast<size_t>(v["order"].number) - 1, p.layers.size())), moved);
+    }
+  }
+  ChangePaint(unit, std::move(p), again);
+  return done(PaintJson(unit));
 }
 
 bool MapCommands::IsMaterial(const std::string& name) {
@@ -3108,9 +3599,12 @@ bool MapCommands::Begin(double tick) {
     return done(View(camera));
   }
   if (name == "view_set") {
+    float mapWide = 0, mapLong = 0;
+    picture_->MapSize(&mapWide, &mapLong);
     render::Camera c = camera;
     if (!CameraFrom(v, &c, &why)) return failed(why);
     camera = c;
+    lift = std::max(c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, mapWide), std::clamp(c.target.z, 0.0f, mapLong)), 0.0f);
     return done(View(camera));
   }
   if (name == "view_shot") {
@@ -3374,6 +3868,7 @@ bool MapCommands::Begin(double tick) {
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
   if (DoProps(name, v) || DoLights(name, v)) return true;
+  if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
     std::string json;
@@ -3469,6 +3964,9 @@ bool MapCommands::Begin(double tick) {
         } else if (c.stageAfter) {
           ground_.stage = name == "undo" ? c.stageBefore : c.stageAfter;
           ++changed_;
+        } else if (c.command == "unit_paint") {  // [unitpaint]
+          paints_[c.unit] = name == "undo" ? c.unitPaintBefore : c.unitPaintAfter;
+          paintHidden_ = false;
         } else if (c.command == "unit_look") {
           ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
         } else if (c.command == "unit_effects") {
@@ -3577,6 +4075,15 @@ bool MapCommands::GoOn(double tick) {
     settle_ = 0;
     Done(PlayJson(queue_.front().name != "play_set"));
     return true;
+  }
+  if (queue_.front().name == "paint_open" || queue_.front().name == "paint_save") {  // [unitpaint]
+    const auto skin = skins_.find(paintOpen_);
+    if ((skin == skins_.end() || !skin->second->Shows(paintHidden_ ? UnitPaint() : *PaintOf(paintOpen_))) && ++paintWait_ < 300) return false;
+    if (paintWait_ >= 300) return paintWait_ = 0, Failed(paintOpen_ + " could not be made ready to paint on"), true;
+    paintWait_ = 0;
+    std::string json;
+    if (queue_.front().name == "paint_open") return Done(PaintJson(paintOpen_)), true;
+    return SavePaint(paintOpen_, &why, &json) ? (Done(json), true) : (Failed(why), true);
   }
   if (queue_.front().name == "map_check") {  // [ownmap]
     const std::shared_ptr<const Checked> c = CheckNow();
