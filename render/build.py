@@ -126,17 +126,17 @@ def main():
         # (the Sound page's: the interface's reader of the game's sound files, its mixer and its sound device)
         takumi_sound = os.path.join(ROOT, "ui", "sound")
         map_tool.append(takumi_sound)
-        for n in ("device_silent", "device_win", "mapped_file", "mixer", "remaster", "xact"):
-            if os.path.exists(os.path.join(takumi_sound, n + ".cpp")):
-                add(os.path.join(takumi_sound, n + ".cpp"), ["-std=c++20", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "ui"), *includes], True)
+        for f in sorted(glob.glob(os.path.join(takumi_sound, "*.cpp"))):
+            if os.path.basename(f) not in ("device_sdl.cpp", "sound_system.cpp"):  # (the game's)
+                add(f, ["-std=c++20", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "ui"), *includes], True)
     if a.tracy:  # Tracy's client, unchanged (third_party/tracy), once
         add(os.path.join(ROOT, "third_party", "tracy", "TracyClient.cpp"), ["-std=c++20", "-w"], True)
 
-    # (the map tool's main asks whether the panels are there: compiled again when they have come, which its .d cannot say)
-    panels = os.path.join(ROOT, "ui", "takumi", "panels.h")
+    # (the map tool's main asks whether the interface's parts are there: compiled again when one has come, which its .d cannot say)
+    parts = [n for n in ("panels.h", "sound_commands.h") if os.path.exists(os.path.join(ROOT, "ui", "takumi", n))]
     tool_main = os.path.join(ROOT, "render", "maptool", "maptool_main.cpp")
     todo = [j for j in jobs if j[0] == stamp_src or stale(j[0], j[1]) or
-            (j[0] == tool_main and os.path.exists(panels) and "panels.h" not in open(j[1] + ".d", encoding="utf-8", errors="replace").read())]
+            (j[0] == tool_main and any(n not in open(j[1] + ".d", encoding="utf-8", errors="replace").read() for n in parts))]
     print(f"render/build: {len(todo)} of {len(jobs)} objects to compile, {a.jobs} jobs")
     failed = []
     with cf.ThreadPoolExecutor(a.jobs) as ex:

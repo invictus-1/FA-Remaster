@@ -28,13 +28,6 @@ namespace {
 
 constexpr float kDegree = 3.14159265f / 180.0f;
 
-struct Value {
-  const char* name;
-  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers), points (a list of pairs), names (a name or a list of names)
-  bool needed;
-  double low, high;  // a number's
-  const char* what;
-};
 struct Command {
   const char* name;
   const char* what;
@@ -277,6 +270,7 @@ const std::vector<Command>& Commands() {
        "The planet's own light, for our day (light_set with an hour; the map's own light stays as it is). What is not given stays; without any value: what is set. overlay_save keeps it.",
        {{"sun", "colour", false, 0, 4, "the sunlight's colour times this, such as [1.1, 0.95, 0.7] (1, 1, 1)"},
         {"dusk", "colour", false, 0, 4, "the low sun's at sunrise and sunset, times this on top of sun: [0.85, 1, 2.2] rose in place of orange"},
+        {"dusk_pale", "number", false, 0, 1, "how far the low sun loses its orange before dusk colours it: 1 white, so that dusk alone is its colour up to the last minute (0)"},
         {"sky", "colour", false, 0, 4, "the day sky's, and so the shadows'"},
         {"night", "colour", false, 0, 4, "the moon's and the night sky's"},
         {"clouds", "colour", false, 0, 4, "the clouds', on top of the sun's"},
@@ -819,7 +813,7 @@ std::string Quoted(const std::string& text) {
   return out + "\"";
 }
 
-std::string CommandList() {
+std::string MapCommands::List() const {
   auto values = [](const std::vector<Value>& list) {
     std::string out = "[";
     for (const Value& v : list) {
@@ -830,12 +824,14 @@ std::string CommandList() {
     return out + "]";
   };
   std::string out;
-  for (const Command& c : Commands())
-    out += std::string(out.empty() ? "" : ",") + "{\"name\":" + Quoted(c.name) + ",\"what\":" + Quoted(c.what) + ",\"values\":" + values(c.values) + "}";
+  auto add = [&](const auto& c) { out += std::string(out.empty() ? "" : ",") + "{\"name\":" + Quoted(c.name) + ",\"what\":" + Quoted(c.what) + ",\"values\":" + values(c.values) + "}"; };
+  for (const Command& c : Commands()) add(c);
+  for (const OutsideCommand& c : outside_) add(c);
   return "{\"commands\":[" + out + "],\"camera\":" + values(CameraValues()) + "}";  // (camera: what each of a list of views holds)
 }
 
 MapCommands::MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const std::string& work) : picture_(picture), vfs_(vfs), work_(work), player_(picture, vfs) {
+  if (!vfs_) return;  // (only for its list)
   maps_ = vfs_->FindFiles("/maps", "*.scmap");
   // (FAF's co-op missions on a map of the game hold a file of some letters in the map's place: no map)
   std::erase_if(maps_, [vfs](const std::string& path) {
@@ -846,11 +842,23 @@ MapCommands::MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const st
   ApplyLooks();
 }
 
+void MapCommands::Add(std::vector<OutsideCommand> commands) {
+  for (OutsideCommand& c : commands)
+    if (c.run && !Find(c.name) && !Outside(c.name)) outside_.push_back(std::move(c));
+}
+
+const OutsideCommand* MapCommands::Outside(const std::string& name) const {
+  for (const OutsideCommand& c : outside_)
+    if (name == c.name) return &c;
+  return nullptr;
+}
+
 void MapCommands::Run(const std::string& name, const JsonValue& values, Answer answer, const char* by) {
   const Command* c = Find(name);
+  const OutsideCommand* outside = c ? nullptr : Outside(name);
   std::string why;
-  if (!c) return answer(false, Quoted("there is no command \"" + name + "\"; help lists them"));
-  if (!Check(c->values, values, &why)) return answer(false, Quoted(name + ": " + why));
+  if (!c && !outside) return answer(false, Quoted("there is no command \"" + name + "\"; help lists them"));
+  if (!Check(c ? c->values : outside->values, values, &why)) return answer(false, Quoted(name + ": " + why));
   if (queue_.size() >= 200) return answer(false, Quoted("200 commands are waiting already"));
   queue_.push_back({name, values, std::move(answer), by});
 }
@@ -3634,7 +3642,13 @@ bool MapCommands::Begin(double tick) {
   };
   std::string why;
 
-  if (name == "help") return done(CommandList());
+  if (name == "help") return done(List());
+  if (const OutsideCommand* outside = Outside(name)) {
+    std::string json;
+    if (!outside->run(v, &json, &why)) return failed(why);
+    queue_.front().answer(true, json.empty() ? "{}" : json);  // (not by Done: nothing of the map changed)
+    return true;
+  }
   if (name == "quit") {
     quit_ = true;
     return done("{\"closing\":true}");
@@ -3872,6 +3886,7 @@ bool MapCommands::Begin(double tick) {
     p.nightBrightness = static_cast<float>(v["night_brightness"].NumberOr(p.nightBrightness));
     p.cloudyBrightness = static_cast<float>(v["cloudy_brightness"].NumberOr(p.cloudyBrightness));
     p.glare = static_cast<float>(v["glare"].NumberOr(p.glare));
+    p.duskPale = static_cast<float>(v["dusk_pale"].NumberOr(p.duskPale));
     p.sunHeight = static_cast<float>(v["sun_height"].NumberOr(p.sunHeight));
     p.opens = static_cast<float>(v["opens"].NumberOr(p.opens));
     p.ash = static_cast<float>(v["ash"].NumberOr(p.ash));

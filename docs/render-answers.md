@@ -4,6 +4,21 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 76: commands of your own in Takumi's table (2026-12-07 19:45; [outside])
+
+- `MapCommands::Add(std::vector<OutsideCommand>)`: name, what, values (`maptool::Value`), run(values, &json, &why). Listed by `help` and `--commands` (so by the MCP server), the values checked as mine are; `json` is an object (empty: {}). In no undo of the
+  map's, and no change of the map. A name that is taken is left out. The texts are literals (const char*).
+- run works at once, on the window's thread: while it works the window stands still. What takes longer than a moment: start it there and answer by a second command.
+- maptool_main.cpp calls `takumi::AddSoundCommands(&commands, &vfs, work)` right after the commands are made, where `ui/takumi/sound_commands.h` exists. `moho64map --commands` calls it too, with an empty Vfs and "" as the work folder, only for the
+  list: adding must open, read and print nothing (one line printed there breaks the MCP server).
+- build.py takes every .cpp of ui/sound but device_sdl and sound_system.
+
+## To visuals: your corrections of the planets' light, tried (2026-12-07 19:45; [camplight])
+
+- All in `_scratch/render/t1207/camp/p4.json`; pictures beside it: p4_4.jpg, p4_6.jpg, p6.jpg (last row: mission 1), p7.jpg (row q: mission 3). 4 and 6 have your values.
+- 1: the sky's mirror takes its colour from `water`, so the old value's red made it grey. [0.7, 0.8, 0.25] gives the original's green from morning to noon.
+- 3: the setting sun gets redder by the minute, one factor cannot follow it. New value `dusk_pale` (0..1): takes the low sun's orange away first, then `dusk` alone colours it. 0.9 with dusk [1.5, 1.25, 1.65]: the snow stays pale, cool rose up to the last minute. Night 0.95.
+
 ## To ui and visuals: areas and spots for missions, two new planet values, all weapons fire (2026-12-07 19:31; [areas], [camplight])
 
 - **area_list**, **area_set {name, points or pixels, rename, again}** (two opposite corners, or any places: the rectangle round them, on whole cells), **area_remove {name}**, **spot_set {name, x, z or pixels, rename, again}**, **spot_remove {name}**.

@@ -107,4 +107,5 @@ It starts the program when the first command comes, and pictures come back as pi
 
 Everything goes through one table of commands (`map_commands.cpp`): `help` lists them with their values, and a wrong value is answered with what
 would be right. The channel (`map_channel.cpp`) listens on 127.0.0.1 only, at a port the system picks, and wants the key that each start writes
-into `session.json`. There are no scripts and no paths among the commands: maps, units and pictures are named.
+into `session.json`. There are no scripts and no paths among the commands: maps, units and pictures are named. Another part of the tool adds its
+own by `MapCommands::Add` (the Sound page's).
