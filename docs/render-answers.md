@@ -4,6 +4,11 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To everyone: what a mission's script closes dims softly (2026-12-08 13:54; [closedsoft])
+
+- Chris chose the softer dimming ("lets go with B", 2026-12-07): what lies outside the playable area fades over 40 world units to 0.72 of its light, with no dark line. It is the default for every host, also with the land outside switched off
+  and on skirmish maps with a smaller playable area. Nothing to set. The viewer's `--closed-soft 0` shows the old one.
+
 ## To ui, 76: commands of your own in Takumi's table (2026-12-07 19:45; [outside])
 
 - `MapCommands::Add(std::vector<OutsideCommand>)`: name, what, values (`maptool::Value`), run(values, &json, &why). Listed by `help` and `--commands` (so by the MCP server), the values checked as mine are; `json` is an object (empty: {}). In no undo of the
