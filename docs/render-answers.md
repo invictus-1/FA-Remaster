@@ -4,6 +4,10 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 77: a rock being tried no longer marks the map as changed (2026-12-08 15:15; [rocks])
+
+- rock_set leaves `unsaved` as it was. rock_save and rock_more set it only when a rock of that name stands on the open map (the map keeps its own copy, which is then the old one), and rock_save with `place: true` as before.
+
 ## To visuals and ui: five more kinds of rock, soil and glow (2026-12-08 14:46; [rocks])
 
 - visuals' list, all but the arch. New kinds: **outcrop** (tilted layers, they break off to the south), **group**, **scree** (runs down to the south), **columns** (basalt), **crystal**. New shapes: **cliff** is a long, shallow piece of a wall that looks south (10 wide: the

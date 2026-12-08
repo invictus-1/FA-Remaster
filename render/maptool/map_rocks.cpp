@@ -191,6 +191,8 @@ void MapCommands::RocksSaved(const std::vector<std::string>& names) {
   for (const std::string& n : names) {
     ServeProp(n);
     picture_->world()->RenewProp(OwnPropPath(n));  // (one of that name that stands there already)
+    for (const render::OverlayProp& p : ground_.props->placed)
+      if (ground_.props->kinds[p.kind] == OwnPropPath(n)) ground_.unsaved = true;  // (the map has a copy of the old one)
   }
   propsOf_.clear();  // (prop_list has them now)
 }
@@ -320,7 +322,9 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
       if (!(*from == values)) {
         Change change{name, ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
         change.rockBefore = from, change.rockAfter = std::make_shared<RockValues>(values);
+        const bool unsaved = ground_.unsaved;  // (nothing of the map's)
         Remember(std::move(change));
+        ground_.unsaved = unsaved;
       }
     }
     return done(RockJson() + "}");
