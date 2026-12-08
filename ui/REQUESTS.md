@@ -3214,6 +3214,9 @@ D. `paint_show {layers: on / off}` for before / after; Compare beside the origin
 E. `paint_save`: a recipe of the strokes in `<work>/units/<id>/` beside the materials' one, and the maps as PNG at full size for visuals' bake chain. The unit's live files and the game's stay untouched.
 F. C++ for the window: what is under the mouse (texture place, the ground of a stroke on the model as screen points, so that I draw the line before it is set), which stroke is there, and the flat sheet as a picture for the
    small view at the bottom left.
+   From visuals (2026-12-07): yes to the recipe + PNG. EVERY STROKE KEPT IN MODEL SPACE (bone, position, normal, radius, mirror flag), not only as a texture place: each new bake packs the
+   atlas afresh, and model-space strokes can be replayed onto the new maps. PNG at the unit's own size (2048, experimentals 4096), one per channel group, as layers over the maps, never over the
+   files of the work folder. The first unit: the Cybran T3 battleship URS0302, after its new bake (visuals says when).
 G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, markings, wear, lights, sharpening the old paint.
 
 ## To the visuals track
