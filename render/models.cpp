@@ -1162,6 +1162,31 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   return m;
 }
 
+const Model* ModelCache::Made(const std::string& blueprintPath) const {  // [rocks]
+  const auto it = models_.find(moho::Vfs::Normalize(blueprintPath));
+  return it == models_.end() ? nullptr : it->second.get();
+}
+
+void ModelCache::Renew(const std::string& blueprintPath) {
+  const std::string path = moho::Vfs::Normalize(blueprintPath);
+  const auto it = models_.find(path);
+  if (it == models_.end()) return;
+  for (const ModelLod& lod : it->second->lods) device_->Destroy(lod.vertices), device_->Destroy(lod.indices);
+  std::vector<LodSource> sources;
+  float scale = 1;
+  std::string error;
+  if (ReadSources(path, &sources, &scale, &error))
+    for (const LodSource& s : sources)
+      for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary}) textures_->Drop(*f);
+  std::unique_ptr<Model> model = std::move(it->second);  // (made as any other, then put where the old one was)
+  models_.erase(it);
+  Blueprint(path);
+  std::unique_ptr<Model>& fresh = models_[path];
+  *model = std::move(*fresh);
+  lightsFrom_.erase(fresh.get());
+  fresh = std::move(model);
+}
+
 bool ModelCache::ReadSources(const std::string& path, std::vector<LodSource>* sources, float* scale, std::string* error,
                              std::string* meshBlueprint) {
   const size_t slash = path.rfind('/');

@@ -17,6 +17,7 @@ Build: `py render/build.py --map-tool` makes `build-render/moho64map.exe` (`dxco
 | `--preview` | `<id>=<folder>`: a unit's model on trial (the folder with `<id>_lod0.scm`), taken before the remasters' own; may be given several times |
 | `--unit-library` | a folder with metals for units (`materials`) and the units' part and wear maps (`units/<ID>`) |
 | `--terrain-overlay` | ground materials on trial: a folder with a remap.json, taken before the remasters' own |
+| `--texconv` | Microsoft's texconv.exe (found by itself when it lies beside the program), which packs the textures of rock_save; without it they are saved unpacked, four to eight times as large |
 | `--map`, `--size`, `--behind` | a map to open; the window's size (1600x900); a window that does not come to the front |
 | `--commands`, `--version` | print the list of commands; the build |
 
@@ -53,6 +54,10 @@ Placing props: `prop_list` names what there is (the game's, ours, the map's own)
 `prop_place` one. `prop_at`, `prop_change` and `prop_remove` are for a single one, `prop_erase` for all under a stroke (`which` all: the map's own too, which are
 then not drawn). Units walk through placed props and nobody reclaims them, so trees and rocks stay off walked ground unless `keep` says otherwise. Kept in
 `<work>/overlays/<map>/props.bin`.
+
+Rocks of your own: `rock_open` stands one on the ground (boulder, slab, spire, cliff or pebbles), `rock_set` changes it while you look (seed, width, height, roughness, cracks, flat, material, moss, snow; `draft` while a slider moves, the
+last one without it), `rock_save` keeps it in `<work>/props/<name>/` with four levels of detail, `rock_more` makes a set of the same sort. `prop_list` has them (from yours), and all `prop_` commands take them. A map that uses one gets a
+copy of its files when it is saved: `env/takumi_props/<name>/` in a map of our own, `takumi_props/<name>/` in an overlay. Only our own materials: nothing of the game's files is in a rock. Units walk through them, as through every rock of the game.
 
 Colouring props and plants: `prop_color` gives all trees, bushes, rocks or the ground's own grass and flowers, or single kinds, another colour (`color`, `strength`, `brightness`); of a plant
 only what is green changes, unless `part` is all. `also` and `also_share`: some of them, one here and one there, in a second colour (null: in their own). Kept in `materials.json`.

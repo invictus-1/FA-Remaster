@@ -276,6 +276,8 @@ class World {
   // [props] Our own props on the map and outside it, and which of the map's own are not drawn (ground_props.h): what changed since the
   // last call is changed. Those outside wait until the land there is read (a map without any has none of them).
   void SetOverlayProps(const OverlayProps& props);
+  // [rocks] A prop whose files are others now (the map tool): its model made again, and those of it that stand.
+  void RenewProp(const std::string& blueprint);
   PropLooks propLooksGiven;  // [texedit] (what SetPropLooks was given last)
   void SetPropLooks(const PropLooks& looks);  // [proplooks] (prop_looks.h)
   // The land's height at a place, under the water too: the map's, or that of the land outside it (off both: the map's edge).
@@ -474,6 +476,8 @@ class World {
   // (AddPropEvents, ChangeGround and AddCombat do it themselves).
   bool mapOverlay = true;
   std::string overlayFrom;
+  std::string OwnProp(const std::string& blueprint) const;
+  std::string ownPropsBeside;  // [rocks] (the open map's folder, where its overlay was read from it; "": not)
   GroundLift lift;
   void Raise(Frame* frame);
   void Raise(std::vector<FrameEffectEvent>* events) const;

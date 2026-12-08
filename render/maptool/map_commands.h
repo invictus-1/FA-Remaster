@@ -26,6 +26,7 @@
 #include "../prop_looks.h"
 #include "../unit_look.h"
 #include "map_props.h"
+#include "rock_maker.h"
 #include "map_units.h"
 #include "unit_paint.h"
 #include "map_sculpt.h"
@@ -77,6 +78,7 @@ class MapCommands {
   // The window's camera (the mouse and the keys change it too); held on the map by Settle.
   render::Camera camera;
   void Settle();
+  std::string texconv;  // [rocks] Microsoft's texconv.exe, for the textures of what is saved ("": the one beside the program, if any)
   float lift = 0;  // [unitpaint] how far above the ground the place it looks at is, world units
   // The map shown; empty while there is none.
   std::string MapName() const { return there_ ? ground_.map : std::string(); }
@@ -278,6 +280,27 @@ class MapCommands {
   bool IsMaterial(const std::string& name);
   std::string MaterialFolder() const { return work_ + "/materials"; }
   void ShowProps();
+  // [rocks] (map_rocks.cpp) The rock being made (null: none) stands as one more prop that is in no list; a player's own props.
+  struct RockTry;
+  std::shared_ptr<RockTry> rock_;
+  std::shared_ptr<const RockSurface> rockSurface_;  // (the last material read)
+  std::shared_ptr<const RockValues> rockFrom_;      // its values before the drafts of the slider that moves now
+  bool DoRocks(const std::string& name, const render::JsonValue& v);  // (true: it was one of them, and is done)
+  bool MakeTried(const RockValues& values, bool draft, std::string* why);
+  void AddTried(render::OverlayProps* props);
+  void CloseRock(bool back);  // (`back`: the view as it was before)
+  void UndoRock(const std::shared_ptr<const RockValues>& values);
+  std::string RockJson() const;  // (without its last bracket)
+  bool RockSurfaceOf(const std::string& material, std::string* why);
+  bool IsRockMaterial(const std::string& name);
+  bool SaveRock(const std::string& name, const RockValues& values, std::string* why);
+  void RocksSaved(const std::vector<std::string>& names);
+  std::string PropFolder() const { return work_ + "/props"; }
+  static std::string OwnPropPath(const std::string& name);
+  std::vector<std::string> OwnProps() const;  // (their names)
+  void ServeProp(const std::string& name);
+  bool CopyOwnProps(const std::string& folder, std::string* why) const;
+  void FetchOwnProps(const std::string& folder);
   std::string Prop(const render::OverlayProp& p) const;
   bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)
   void UnitShownNoMore(bool back);  // (`back`: the units and the view as they were before)
@@ -402,6 +425,7 @@ class MapCommands {
     std::shared_ptr<const Stage> stageBefore = {}, stageAfter = {};  // [ownmap]
     std::shared_ptr<const moho::ScmapFile> ownBefore = {}, ownAfter = {};  // (map_set's water)
     std::shared_ptr<const UnitPaint> unitPaintBefore = {}, unitPaintAfter = {};  // [unitpaint]
+    std::shared_ptr<const RockValues> rockBefore = {}, rockAfter = {};  // [rocks]
     uint32_t stageOf = 0;                                            // (the unit or point it moved)
     std::string by = {};
     size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0) + (unitPaintAfter ? unitPaintAfter->Bytes() : 0); }

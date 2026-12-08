@@ -45,7 +45,7 @@ std::vector<PropKind> PropKinds(const moho::Vfs& vfs, const std::string& folder,
   std::unordered_set<std::string> here;
   for (const std::string& u : used) here.insert(moho::Vfs::Normalize(u));
   std::vector<std::string> paths = vfs.FindFiles("/env", "*_prop.bp");
-  for (const std::string& from : {std::string(kOurs), folder})
+  for (const std::string& from : {std::string(kOurs), folder, std::string(render::kOwnProps)})
     for (const std::string& p : vfs.FindFiles(from, "*_prop.bp")) paths.push_back(p);
   for (std::string& p : paths) p = moho::Vfs::Normalize(p);
   paths.insert(paths.end(), here.begin(), here.end());
@@ -53,10 +53,11 @@ std::vector<PropKind> PropKinds(const moho::Vfs& vfs, const std::string& folder,
   paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
   std::vector<PropKind> kinds;
   for (const std::string& path : paths) {
-    if (path.size() < 10 || !path.ends_with("_prop.bp") || Has(path, {"/markers/", "/emitters/", "/devtest/", "/geysers/", "/common/props/marker", "/sphere", "deposit01", "steam0", "bubbles0", "mist0", "adjacencynode"})) continue;  // (nothing to see, or the game's own)
+    if (path.size() < 10 || !path.ends_with("_prop.bp") || Has(path, {"/markers/", "/emitters/", "/devtest/", "/geysers/", "/common/props/marker", "/_trying/", "/sphere", "deposit01", "steam0", "bubbles0", "mist0", "adjacencynode"})) continue;  // (nothing to see, or the game's own)
+    if (path.find("/takumi_props/") != std::string::npos && !path.starts_with(render::kOwnProps)) continue;  // [rocks] (a map's copy of one of yours)
     const auto text = vfs.ReadFile(path);
     if (!text) continue;
-    kinds.push_back({path.substr(1, path.size() - 9), path, render::PropKindOf(path), path.starts_with(kOurs) ? "ours" : path.starts_with("/env/") ? "game" : "map", Given(*text, "SizeY"), here.count(path) > 0});
+    kinds.push_back({path.substr(1, path.size() - 9), path, render::PropKindOf(path), path.starts_with(render::kOwnProps) ? "yours" : path.starts_with(kOurs) ? "ours" : path.starts_with("/env/") ? "game" : "map", Given(*text, "SizeY"), here.count(path) > 0});
   }
   std::stable_sort(kinds.begin(), kinds.end(), [](const PropKind& a, const PropKind& b) { return a.here && !b.here; });
   return kinds;
@@ -75,6 +76,7 @@ const PropKind* FindProp(const std::vector<PropKind>& kinds, const std::string& 
 
 render::OverlayProp Standing(const PropKind& kind) {
   render::OverlayProp p;
+  if (kind.from == "yours") return p.tilt = kind.height > 4 ? 0.2f : 0.7f, p;  // [rocks] (their foot is in the ground already)
   p.tilt = kind.kind == "rock" || kind.kind == "wreck" ? 0.7f : kind.kind == "bush" ? 0.4f : 0.0f;
   p.sink = kind.kind == "rock" ? 0.12f : 0.03f;
   return p;

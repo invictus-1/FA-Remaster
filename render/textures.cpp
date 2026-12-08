@@ -681,6 +681,18 @@ namespace {
 thread_local bool tOptional = false;  // [logsink] (GetOptional: a missing file is information)
 }  // namespace
 
+void TextureCache::Drop(const std::string& path) {  // [rocks]
+  const std::string key = moho::Vfs::Normalize(path);
+  fetched_.erase(key);
+  const auto it = cache_.find(key);
+  if (it == cache_.end()) return;
+  if (it->second) {
+    if (const auto sides = sides_.find(it->second.id); sides != sides_.end()) bytes -= std::min(bytes, sides->second.bytes), sides_.erase(sides);
+    device_->Destroy(it->second);
+  }
+  cache_.erase(it);
+}
+
 gfx::Texture TextureCache::GetOptional(const std::string& path, gfx::Texture fallback) {
   tOptional = true;
   const gfx::Texture t = Get(path, fallback);
@@ -721,6 +733,7 @@ gfx::Texture TextureCache::Get(const std::string& path, gfx::Texture fallback) {
   if (auto file = ReadFile(key)) {
     const auto read = std::chrono::steady_clock::now();
     t = Make(*file, key.c_str(), detail, UnitTexture(key) ? unitCap : 0);  // ([texcap])
+    if (const auto sides = t ? sides_.find(t.id) : sides_.end(); sides != sides_.end()) sides->second.bytes = bytes - before;  // [rocks]
     if (HitchLog::on) {  // [hitches] (its size, and how much of its time was reading the file)
       char size[64];
       snprintf(size, sizeof size, " (%.1f MB, read in %.1f ms)", static_cast<double>(bytes - before) / 1048576.0,

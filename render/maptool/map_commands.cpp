@@ -360,8 +360,36 @@ const std::vector<Command>& Commands() {
         {"steep_only", "yesno", false, 0, 0, "only where the ground is steep: rock on cliffs alone"},
         {"steep", "number", false, 1, 89, "steep_only: from about how many degrees on (30)"},
         {"again", "yesno", false, 0, 0, "your last paint stroke is taken back first and this one put in its place, as one step of undo (only while nothing else was changed since)"}}},
+      {"rock_open",
+       "Begins a rock of your own: one stands on the ground and is made again at every rock_set. rock_save keeps it as a prop to place. The answer has its values, its size, and the triangles of its four levels of detail.",
+       {{"kind", "text", false, 0, 0, "boulder, slab (a wide, low plate), spire (a tall needle), cliff (a piece of a wall, to set into a slope) or pebbles (a group) (boulder)"},
+        {"name", "text", false, 0, 0, "instead: one of your own, to change it"},
+        {"x", "number", false, -4096, 12288, "where it stands, world units (where the view looks, or where the last one stood)"},
+        {"z", "number", false, -4096, 12288, "the same, north to south"},
+        {"look", "yesno", false, 0, 0, "the view goes there; rock_close brings it back (yes)"}}},
+      {"rock_set",
+       "The rock's values; what is not given stays. Shown at once, undo takes it back.",
+       {{"kind", "text", false, 0, 0, "another kind, with that kind's sizes"},
+        {"seed", "number", false, 0, 1000000, "another number, another rock of the same sort"},
+        {"width", "number", false, 0.2, 60, "world units (a tank is about 1 wide)"},
+        {"height", "number", false, 0.05, 60, "world units above the ground"},
+        {"roughness", "number", false, 0, 1, "0 smooth and sharply cut, 1 weathered"},
+        {"cracks", "number", false, 0, 1, "0 none, 1 split all over"},
+        {"flat", "number", false, 0, 1, "how much of its top is cut level"},
+        {"material", "text", false, 0, 0, "its surface: material_list with for rock"},
+        {"moss", "number", false, 0, 1, "how much moss lies on what faces up"},
+        {"snow", "number", false, 0, 1, "the same for snow"},
+        {"draft", "yesno", false, 0, 0, "quicker, with coarser textures, and in no undo: while a slider moves. Send the last one without it"}}},
+      {"rock_save",
+       "Keeps the rock as a prop of your own: prop_list has it (from yours), prop_place and prop_scatter take it on every map. One of that name is replaced.",
+       {{"name", "text", true, 0, 0, "small letters, digits and _, a letter first, at most 40"}, {"place", "yesno", false, 0, 0, "it stays where it stands as a placed prop, and the work on it ends (no)"}}},
+      {"rock_more",
+       "More of the same sort, each another rock and a little larger or smaller, saved as <name>_2, <name>_3 ...: together a set for prop_scatter. rock_save first.",
+       {{"count", "number", true, 1, 12, "how many more"}}},
+      {"rock_remove", "Takes one of your own rocks out of the list (it is put aside, not deleted). Maps that have it keep their copy.", {{"name", "text", true, 0, 0, "which"}}},
+      {"rock_close", "Ends the work on the rock; what was not saved is lost.", {}},
       {"prop_list",
-       "What can be placed: trees, bushes, rocks, wrecks and others, by name; from the game, ours (the remastered ones) or the open map's own. Those this map has come first (here). size: its height in world units, about.",
+       "What can be placed: trees, bushes, rocks, wrecks and others, by name; from the game, ours (the remastered ones), yours (rock_save) or the open map's own. Those this map has come first (here). size: its height in world units, about.",
        {{"search", "text", false, 0, 0, "only names or kinds (tree, bush, rock, wreck, other) that contain this"}}},
       {"prop_scatter",
        "One stroke that sets props along a path, turned and sized by chance, on the map or the land outside it. Picture only: units walk through them and "
@@ -431,8 +459,8 @@ const std::vector<Command>& Commands() {
       {"undo", "Takes back the last stroke or change of a prop, a layer or the planet's light.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
       {"redo", "Does again what undo took back.", {{"steps", "number", false, 1, 1000, "how many (1)"}}},
       {"material_list",
-       "Our ground materials, for layer_set; with for unit: what unit_material_set takes.",
-       {{"search", "text", false, 0, 0, "only names that contain this"}, {"for", "text", false, 0, 0, "ground (as without) or unit"}}},
+       "Our ground materials, for layer_set.",
+       {{"search", "text", false, 0, 0, "only names that contain this"}, {"for", "text", false, 0, 0, "ground (as without), unit (what unit_material_set takes) or rock (what rock_set takes)"}}},
       {"material_save",
        "Keeps a ground layer as it is now, its changes and its edited texture, as a material of your own beside ours; layer_set takes it on any map. A small recipe, no new picture.",
        {{"layer", "number", true, 0, 9, "which; it must have one of our materials (layer_get: from)"}, {"name", "text", true, 0, 0, "small letters, digits and _, at most 40; one of your own of that name is replaced"}}},
@@ -832,6 +860,7 @@ std::string MapCommands::List() const {
 
 MapCommands::MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const std::string& work) : picture_(picture), vfs_(vfs), work_(work), player_(picture, vfs) {
   if (!vfs_) return;  // (only for its list)
+  for (const std::string& name : OwnProps()) ServeProp(name);  // [rocks]
   maps_ = vfs_->FindFiles("/maps", "*.scmap");
   // (FAF's co-op missions on a map of the game hold a file of some letters in the map's place: no map)
   std::erase_if(maps_, [vfs](const std::string& path) {
@@ -864,7 +893,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -1031,6 +1060,7 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
     const std::string file((std::istreambuf_iterator<char>(props)), std::istreambuf_iterator<char>());
     if (!ground_.props->Read(file, ground_.paint->width / ground_.paint->per, ground_.paint->height / ground_.paint->per, why)) return *why = OverlayFile("props.bin") + " cannot be read: " + *why, false;
   }
+  FetchOwnProps(ground_.own ? OwnFolder() + "/" + ground_.map + "/env/takumi_props" : OverlayFile("takumi_props"));  // [rocks]
   if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = OverlayFile("heights.bin") + " cannot be read: " + *why, false;
   std::ifstream in(OverlayFile(), std::ios::binary);
   if (!in) return true;  // (none saved)
@@ -1158,14 +1188,18 @@ uint32_t MapCommands::PropAt(float px, float py, float width, float height) cons
   render::Vec3 at;
   float far = 20000;
   Under(ray, true, &at, &far);
-  return picture_->world()->OverlayPropAt(ray, far);
+  const uint32_t number = picture_->world()->OverlayPropAt(ray, far);
+  return ground_.props->Find(number) ? number : 0;  // ([rocks] not the one being made)
 }
 
 bool MapCommands::PropBox(uint32_t number, render::Vec3 corners[8]) const { return there_ && propsOurs_ && picture_->world()->OverlayPropBox(number, corners); }
 
 void MapCommands::ShowProps() {
   propsOurs_ = ground_.shown == "ours";
-  picture_->world()->SetOverlayProps(propsOurs_ ? *ground_.props : render::OverlayProps());
+  if (!propsOurs_ || !rock_) return picture_->world()->SetOverlayProps(propsOurs_ ? *ground_.props : render::OverlayProps());
+  render::OverlayProps all = *ground_.props;
+  AddTried(&all);
+  picture_->world()->SetOverlayProps(all);
 }
 
 void MapCommands::ChangeProps(Change change) {
@@ -2902,7 +2936,7 @@ bool MapCommands::SaveOwn(std::string* why) {
     masks.Lay(*ground_.paint, ground_.paint->All());
     file.maskLow = masks.Dds(false), file.maskHigh = masks.Dds(true);
   }
-  // the game's own props really stand there in the game; ours, and what stands outside the map, are for the eye (the overlay's)
+  // the game's own props and the player's really stand there in the game; ours, and what stands outside the map, are for the eye (the overlay's)
   const std::string shown = ground_.shown;
   ground_.shown = "ours";
   ShowHeights(false);  // (they stand on our ground)
@@ -2912,12 +2946,13 @@ bool MapCommands::SaveOwn(std::string* why) {
     const std::string& blueprint = ground_.props->kinds[p.kind];
     const render::Mat4* m = world.OverlayPropPlace(p.number);
     const bool inside = p.x >= 0 && p.z >= 0 && p.x <= static_cast<float>(file.width) && p.z <= static_cast<float>(file.height);
-    if (!m || !inside || !blueprint.starts_with("/env/")) {
+    if (!m || !inside || !(blueprint.starts_with("/env/") || blueprint.starts_with(render::kOwnProps))) {
       eye.placed.push_back(p);
       continue;
     }
     moho::ScmapFile::Prop out;
     out.blueprint = blueprint;
+    if (blueprint.starts_with(render::kOwnProps)) out.blueprint = "/maps/" + ground_.map + "/env/takumi_props/" + blueprint.substr(sizeof render::kOwnProps - 1);  // [rocks] (the map's copy)
     for (int k = 0; k < 3; ++k) {
       const float length = std::max(1e-6f, std::sqrt(m->m[0][k] * m->m[0][k] + m->m[1][k] * m->m[1][k] + m->m[2][k] * m->m[2][k]));
       for (int row = 0; row < 3; ++row) out.axes[static_cast<size_t>(k * 3 + row)] = m->m[row][k] / length;
@@ -2928,7 +2963,7 @@ bool MapCommands::SaveOwn(std::string* why) {
   }
   ground_.shown = shown;
   ShowHeights(false);
-  if (!moho::WriteMap(OwnFolder(), ground_.stage->Map(ground_.map), file, why)) return false;
+  if (!moho::WriteMap(OwnFolder(), ground_.stage->Map(ground_.map), file, why) || !CopyOwnProps(OwnFolder() + "/" + ground_.map + "/env/takumi_props", why)) return false;
   std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
   if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
   return WriteWhole(OverlayFile(), render::WriteLayerLooks(ground_.layers, more), why) && WriteWhole(OverlayFile("props.bin"), eye.Write(file.width, file.height), why) &&
@@ -3567,7 +3602,8 @@ bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
     } else {
       return failed("x and z, or pixel_x and pixel_y, are needed");
     }
-    return done(number ? Prop(*ground_.props->Find(number)) : "{\"number\":0}");
+    const render::OverlayProp* there = ground_.props->Find(number);  // ([rocks] null: the one being made)
+    return done(there ? Prop(*there) : "{\"number\":0}");
   }
   // prop_change, prop_remove
   const render::OverlayProp* one = ground_.props->Find(static_cast<uint32_t>(v["number"].number));
@@ -3809,7 +3845,7 @@ bool MapCommands::Begin(double tick) {
     if (materials_.empty()) materials_ = picture_->world()->terrain.MaterialNames();
     const std::string search = Lower(v["search"].StringOr("")), use = Lower(v["for"].StringOr("ground"));
     std::string out;
-    if (use != "ground" && use != "unit") return failed("for is ground or unit");
+    if (use != "ground" && use != "unit" && use != "rock") return failed("for is ground, unit or rock");
     if (use == "unit") {
       for (const render::UnitMaterial& m : picture_->world()->models.UnitMaterials())
         if (m.name.find(search) != std::string::npos)
@@ -3817,10 +3853,10 @@ bool MapCommands::Begin(double tick) {
       return done("{\"materials\":[" + out + "]}");
     }
     for (const std::string& m : materials_)
-      if (m.find(search) != std::string::npos) out += (out.empty() ? "" : ",") + Quoted(m);
+      if (m.find(search) != std::string::npos && (use != "rock" || IsRockMaterial(m))) out += (out.empty() ? "" : ",") + Quoted(m);
     std::string mine;  // [texedit]
     for (const auto& [own, look] : ReadMaterials(MaterialFolder()))
-      if (own.find(search) != std::string::npos) mine += (mine.empty() ? "" : ",") + std::string("{\"name\":") + Quoted(own) + ",\"from\":" + Quoted(look.material) + "}";
+      if (use == "ground" && own.find(search) != std::string::npos) mine += (mine.empty() ? "" : ",") + std::string("{\"name\":") + Quoted(own) + ",\"from\":" + Quoted(look.material) + "}";
     return done("{\"materials\":[" + out + "],\"mine\":[" + mine + "]}");
   }
   if (name == "overlay_save" && ground_.own) {  // [ownmap]
@@ -3862,6 +3898,7 @@ bool MapCommands::Begin(double tick) {
       if (!out) return failed("the props could not be written");
       std::filesystem::rename(props + ".new", props, error);
       if (error) return failed("the props could not be written: " + error.message());
+      if (!CopyOwnProps(OverlayFile("takumi_props"), &why)) return failed(why);  // [rocks]
     }
     ground_.unsaved = false;
     return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
@@ -3997,7 +4034,7 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
-  if (DoProps(name, v) || DoLights(name, v)) return true;
+  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v)) return true;
   if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
@@ -4107,6 +4144,8 @@ bool MapCommands::Begin(double tick) {
         } else if (c.command == "unit_lights") {
           std::string wrong;
           if (!ShowLights(c.unit, name == "undo" ? c.lightsBefore : c.lightsAfter, &wrong)) std::fprintf(stderr, "moho64map: lights: %s\n", wrong.c_str());
+        } else if (c.command == "rock_set") {  // [rocks]
+          UndoRock(name == "undo" ? c.rockBefore : c.rockAfter);
         } else if (c.command.starts_with("prop_")) {
           PutProps(ground_.props.get(), c.props, name == "redo");
           if (propsOurs_) ShowProps();
@@ -4115,7 +4154,7 @@ bool MapCommands::Begin(double tick) {
         } else {
           ground_.layers = name == "undo" ? c.before : c.after;
         }
-        if (!c.command.starts_with("unit_")) ground_.unsaved = true;
+        if (!c.command.starts_with("unit_") && c.command != "rock_set") ground_.unsaved = true;
         to.push_back(std::move(c));
       }
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
@@ -4130,6 +4169,10 @@ bool MapCommands::Begin(double tick) {
       return failed("the map could not be opened again");
     }
     if (!again) ShowHeights(false);
+    if (!again && rock_ && (name == "undo" || name == "redo")) {  // [rocks] (the sliders' values after it)
+      const std::string layers = Layers();
+      return done(layers.substr(0, layers.size() - 1) + "," + RockJson().substr(1) + "}");
+    }
     return again ? false : done(Layers());
   }
   if (name == "unit_show") {
@@ -4283,7 +4326,7 @@ bool MapCommands::GoOn(double tick) {
     if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);
     if (!again_) UnitShownNoMore(false);
     if (again_) picture_->world()->figures = figures, picture_->world()->lightMarks = marks, TryLightsAgain();  // (the same map: the view and the units stay)
-    else WholeMap(), undo_.clear(), redo_.clear();
+    else rock_.reset(), rockFrom_.reset(), WholeMap(), undo_.clear(), redo_.clear();
     there_ = true;
     settle_ = 60;
     return false;

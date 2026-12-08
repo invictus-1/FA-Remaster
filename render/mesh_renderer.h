@@ -563,6 +563,9 @@ class MeshRenderer {
   // camera's motion of what sways among them (-1: none), an entry for each of its models (what a draw's model is read
   // from), and the frame's number
   std::unique_ptr<CardScenery> card_;
+ public:
+  void ModelsRenewed();  // [rocks] (World::RenewProp)
+ private:
   bool cardNow_ = false;
   std::vector<const View*> cardViews_;
   int cardSway_ = -1;

@@ -333,6 +333,10 @@ class ModelCache {
   // alias of a stock emitter (sim/effect_aliases.h) without a by_unit file of its own takes the unit's version of the
   // stock file.
   std::string EmitterByUnit(const std::string& effect, const std::string& unit);
+  // [rocks] (the map tool) A blueprint's model as it was made, null where nobody asked for it yet; and that model made again, in its
+  // place, from its files as they are now. Whoever keeps its levels lets go of them first (World::RenewProp).
+  const Model* Made(const std::string& blueprintPath) const;
+  void Renew(const std::string& blueprintPath);
   // A model from a mesh file and an albedo texture named outright, with a shader's name (what the
   // game's interface script places in the world, placed.h). One level; `uniformScale` is its scale.
   const Model* Mesh(const std::string& meshPath, const std::string& albedoPath, const std::string& shader, float uniformScale = 1);

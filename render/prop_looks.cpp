@@ -29,7 +29,7 @@ std::string PropKindOf(const std::string& path) {
   if (Has(path, {"wreck"})) return "wreck";
   if (Has(path, {"bush", "fern", "plant", "grass", "shrub", "flower", "reed", "cactus", "kelp"})) return "bush";
   if (Has(path, {"/trees/", "tree0", "pine", "palm", "/oak"})) return "tree";
-  if (Has(path, {"/rocks/"}) || Has(path.substr(path.rfind('/')), {"rock", "stone", "boulder", "iceberg", "crystal"})) return "rock";
+  if (Has(path, {"/rocks/", "/takumi_props/"}) || Has(path.substr(path.rfind('/')), {"rock", "stone", "boulder", "iceberg", "crystal"})) return "rock";
   return "other";
 }
 
@@ -61,7 +61,7 @@ PropLook PropLooks::Of(std::string_view blueprint) const {
   if (by.empty()) return {};
   size_t end = blueprint.find("_prop.bp");
   if (end == std::string_view::npos) end = blueprint.find("_mesh.bp");  // (a tree of a group once the game has broken the group up)
-  if (end == std::string_view::npos || blueprint[0] != '/' || blueprint.find("/env/") == std::string_view::npos) return {};
+  if (end == std::string_view::npos || blueprint[0] != '/' || (blueprint.find("/env/") == std::string_view::npos && blueprint.find("/takumi_props/") == std::string_view::npos)) return {};
   const std::string path(blueprint.substr(0, end));
   auto it = by.find(path);
   if (it == by.end()) it = by.find(PropKindOf(path));
