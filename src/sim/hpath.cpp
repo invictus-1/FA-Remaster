@@ -574,15 +574,19 @@ bool HPathTables::PrepareSearches(int margin, bool all, WorkerPool* pool, int co
     const uint32_t d = m.dirtiedAt[L][i];
     return cool > 0 && d != 0 && prepBeat_ - (d - 1) < static_cast<uint32_t>(cool);
   };
+  // At most `most` 8-clusters a beat with the sweep: the first search of a footprint finds its whole map stale. (Eight M28
+  // on SETONS_R, an hour: five beats of 57 to 109 ms for it, about 16,000 clusters each; the searches' own boxes above
+  // are made in full.)
+  static const size_t most = getenv("MOHO64_PATH_AHEAD_MOST") ? static_cast<size_t>(std::max(1, std::atoi(getenv("MOHO64_PATH_AHEAD_MOST")))) : 1024;
   if (all)
     for (ClusterMap* m : searched) {
-      for (int cz = 0; cz < m->hc[2]; ++cz)
-        for (int cx = 0; cx < m->wc[2]; ++cx) {
+      for (int cz = 0; cz < m->hc[2] && pick_[1].size() < most; ++cz)
+        for (int cx = 0; cx < m->wc[2] && pick_[1].size() < most; ++cx) {
           const size_t i = static_cast<size_t>(cz) * m->wc[2] + cx;
           if (m->stale[2][i] && !cooling(*m, 2, i)) PickAhead(*m, 2, cx, cz);
         }
-      for (int cz = 0; cz < m->hc[1]; ++cz)
-        for (int cx = 0; cx < m->wc[1]; ++cx) {
+      for (int cz = 0; cz < m->hc[1] && pick_[1].size() < most; ++cz)
+        for (int cx = 0; cx < m->wc[1] && pick_[1].size() < most; ++cx) {
           const size_t i = static_cast<size_t>(cz) * m->wc[1] + cx;
           if (m->stale[1][i] && !cooling(*m, 1, i)) PickAhead(*m, 1, cx, cz);
         }

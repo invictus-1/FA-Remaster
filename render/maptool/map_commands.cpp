@@ -151,6 +151,29 @@ const std::vector<Command>& Commands() {
       {"stand_at",
        "The unit of a map of our own under a pixel of the last view_shot; number 0: none.",
        {{"pixel_x", "number", true, 0, 7680, "from the picture's left edge"}, {"pixel_y", "number", true, 0, 4320, "from its top edge"}, {"picture", "number", false, 1, 12, "which of its pictures (1)"}}},
+      // [areas]
+      {"area_list",
+       "A map of our own's areas (named rectangles) and spots (named places), for a mission's script: the game's ScenarioUtils.AreaToRect(name) and ScenarioUtils.MarkerToPosition(name) find them.",
+       {}},
+      {"area_set",
+       "Makes an area on a map of our own, or changes the one of this name: where the fight begins, what a script watches, the part of the map a mission opens.",
+       {{"name", "text", true, 0, 0, "letters, digits and _, at most 40, such as NIS_Opening"},
+        {"points", "points", false, 0, 8192, "[[x, z], [x, z]]: two opposite corners in world units, or any places: the rectangle round them all"},
+        {"pixels", "points", false, 0, 7680, "instead of points: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"rename", "text", false, 0, 0, "its new name"},
+        {"again", "yesno", false, 0, 0, "your last change of it is taken back first (dragging: one undo)"}}},
+      {"spot_set",
+       "Makes a spot on a map of our own, or moves the one of this name: where a script lands units, sends them or turns the camera.",
+       {{"name", "text", true, 0, 0, "letters, digits and _, at most 40, such as Convoy_Start"},
+        {"x", "number", false, 0, 8192, "west to east"},
+        {"z", "number", false, 0, 8192, "north to south"},
+        {"pixels", "points", false, 0, 7680, "instead of x and z: [[pixel_x, pixel_y]] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"rename", "text", false, 0, 0, "its new name"},
+        {"again", "yesno", false, 0, 0, "your last change of it is taken back first (dragging: one undo)"}}},
+      {"area_remove", "Takes an area away.", {{"name", "text", true, 0, 0, "which"}}},
+      {"spot_remove", "Takes a spot away.", {{"name", "text", true, 0, 0, "which"}}},
       // [unitpaint]
       {"paint_open",
        "Opens a unit to paint on: shows it alone as unit_show does, ours where there is one, with what paint_save kept of it. Lines, bolts, vents and colour go over its own paint in layers; the unit's "
@@ -241,7 +264,7 @@ const std::vector<Command>& Commands() {
         {"height", "number", false, 64, 4320, "pixels (720)"},
         {"name", "text", false, 0, 0, "the files' name: letters, digits, - and _ (shot)"},
         {"seconds", "number", false, 0, 86400, "the moment of the water, wind and weather shown, in seconds; pictures at 0, 0.04, 0.08 and so on make a film (0)"},
-        {"points", "yesno", false, 0, 0, "with the start places, resources, AI markers and their links drawn on it (no)"},
+        {"points", "yesno", false, 0, 0, "with the start places, resources, AI markers and their links, areas and spots drawn on it (no)"},
         {"png", "yesno", false, 0, 0, "PNG, exact and large, instead of JPEG"}}},
       {"light_set",
        "The hour and the weather shown. Without any value, or with own: the map's own light.",
@@ -253,6 +276,7 @@ const std::vector<Command>& Commands() {
       {"planet_set",
        "The planet's own light, for our day (light_set with an hour; the map's own light stays as it is). What is not given stays; without any value: what is set. overlay_save keeps it.",
        {{"sun", "colour", false, 0, 4, "the sunlight's colour times this, such as [1.1, 0.95, 0.7] (1, 1, 1)"},
+        {"dusk", "colour", false, 0, 4, "the low sun's at sunrise and sunset, times this on top of sun: [0.85, 1, 2.2] rose in place of orange"},
         {"sky", "colour", false, 0, 4, "the day sky's, and so the shadows'"},
         {"night", "colour", false, 0, 4, "the moon's and the night sky's"},
         {"clouds", "colour", false, 0, 4, "the clouds', on top of the sun's"},
@@ -261,6 +285,7 @@ const std::vector<Command>& Commands() {
         {"brightness", "number", false, 0, 4, "the day's light times this (1)"},
         {"night_brightness", "number", false, 0, 8, "the night's (1)"},
         {"cloudy_brightness", "number", false, 0.25, 4, "the sky's light on a cloudy or foggy day times this: lifts what lies in the clouds' shadow (1)"},
+        {"glare", "number", false, 0, 4, "the sun's mirror image on the water at most this bright, so that it does not burn out: 0.4 soft, 1 bright; in the map's own light too (0: as it is)"},
         {"sun_height", "number", false, 18, 90, "degrees over the horizon at noon: 25 a low sun all day (55)"},
         {"opens", "number", false, 0, 24, "the hour a game on this map begins at (kept for the game, which does not read it yet)"},
         {"ash", "number", false, 0, 1, "grey ash drifting down, nothing lying (0)"},
@@ -831,7 +856,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -1663,10 +1688,12 @@ std::vector<MapCommands::WeaponKind> MapCommands::WeaponsOf(const std::string& u
     k.reach = static_cast<float>(w["MaxRadius"].NumberOr(30)), k.nearest = static_cast<float>(w["MinRadius"].NumberOr(0));
     k.order = yes(w["ManualFire"]);
     k.nuke = yes(w["NukeWeapon"]);
+    k.grabs = !w["MuzzleSpecial"].StringOr("").empty();
     const std::string low = Lower(k.label);
     if (low.find("dummy") != std::string::npos || low == "guidancesystem" || low == "autoovercharge") k.plays = false;
     const bool turret = yes(w["Turreted"]);
     k.lobs = w["BallisticArc"].StringOr("") == "RULEUBA_HighArc";
+    if (turret && motion == "RULEUMT_None" && w["TurretPitch"].NumberOr(0) + w["TurretPitchRange"].NumberOr(90) < 20) k.lobs = true;  // (HARMS on the sea floor: what it fires at is above it)
     // (the engine's angles go to the left. A turret that cannot turn all round: the way it looks at rest; then the arc the weapon fires in)
     if (turret && w["TurretYawRange"].NumberOr(180) < 180) {
       const render::Vec3 way = ahead(w["TurretBoneYaw"].StringOr(""));
@@ -1731,10 +1758,10 @@ bool MapCommands::StartWeapon(const JsonValue& v, std::string* why) {
   if (!figure) return *why = "no " + id + " stands there: unit_show or unit_place first", false;
   const bool ground = at.find("land") != std::string::npos, sea = at.find("water") != std::string::npos || at.find("underwater") != std::string::npos;
   w.kind = Player::Wanted::Weapon;
-  w.unit = id;
+  w.unit = id == "xrb2308" ? "xrb2309" : id;  // (HARMS: built, its script puts this one in its place)
   w.key = id + "_" + (wanted == "all" ? "all" : Lower(chosen[0].label));
   w.color = figure->color;
-  w.target = Lower(v["target"].StringOr(ground ? "ground" : at.find("underwater") != std::string::npos ? "urs0203" : at == "air" ? "uea0102" : "ground"));
+  w.target = Lower(v["target"].StringOr(chosen[0].grabs ? "uel0106" : ground ? "ground" : at.find("underwater") != std::string::npos ? "urs0203" : at == "air" ? "uea0102" : "ground"));
   if (w.target == "ground") w.target.clear();
   w.seconds = static_cast<float>(v["seconds"].NumberOr(chosen[0].nuke ? 45 : chosen[0].order || chosen[0].nearest > 40 ? 16 : 10));
   w.holds = std::max(w.seconds - 2.5f, Player::kDiesAt + 0.5f);
@@ -1747,7 +1774,7 @@ bool MapCommands::StartWeapon(const JsonValue& v, std::string* why) {
   w.right = {std::cos(figure->heading), 0, -std::sin(figure->heading)};
   if (w.beside) w.right = {1, 0, 0}, w.at.x += w.apart * 0.5f;
   if (w.beside && v["target"].kind != JsonValue::String && !w.target.empty()) w.apart = std::max(w.apart, 4.0f);
-  float far_ = static_cast<float>(v["distance"].NumberOr(std::max(std::min(reach * 0.6f, at == "air" ? 12.0f : chosen[0].nuke ? 120.0f : 14 + wide), std::min(nearest + 3, reach * 0.9f))));
+  float far_ = static_cast<float>(v["distance"].NumberOr(std::max(std::min(reach * 0.6f, at == "air" ? std::max(12.0f, wide * 0.5f + 10) : chosen[0].nuke ? 120.0f : 14 + wide), std::min(nearest + 3, reach * 0.9f))));
   const float turn = static_cast<float>(v["turn"].NumberOr(chosen[0].turn)) * kDegree;
   if (chosen[0].lobs && v["distance"].kind != JsonValue::Number) far_ = std::max(far_, reach * 0.7f);
   const render::Vec3 ahead{-w.right.z, 0, w.right.x};  // (its right hand is -right: it looks at the one who sees right as right)
@@ -2974,6 +3001,14 @@ void MapCommands::MarkPoints(bool show) {
     const bool bad = check_ && std::find(check_->badLinks.begin(), check_->badLinks.end(), link) != check_->badLinks.end();
     if (a && b) line(a->x, a->z, b->x, b->z, bad ? 0xffff3020u : 0xffc0e0ffu, 2);
   }
+  for (const moho::NewMap::Area& a : ground_.stage->areas) {  // [areas]
+    const float x[5] = {a.x0, a.x1, a.x1, a.x0, a.x0}, z[5] = {a.z0, a.z0, a.z1, a.z1, a.z0};
+    for (int i = 0; i < 4; ++i) line(x[i], z[i], x[i + 1], z[i + 1], 0xff40d8ffu, 3);
+  }
+  for (const moho::NewMap::Place& p : ground_.stage->places) {
+    line(p.at.x - 3, p.at.z - 3, p.at.x + 3, p.at.z + 3, 0xffff70d0u, 4);
+    line(p.at.x - 3, p.at.z + 3, p.at.x + 3, p.at.z - 3, 0xffff70d0u, 4);
+  }
 }
 
 uint32_t MapCommands::StandUnder(const render::Ray& ray) {
@@ -3078,6 +3113,83 @@ void MapCommands::ChangeStage(const std::string& command, Stage stage, uint32_t 
   Remember(std::move(change));
   ++changed_;
   ShowStage();
+}
+
+// [areas] A name the map's files can hold beside those it gives its own markers.
+static bool ScriptName(const std::string& name, bool spot, std::string* why) {
+  if (name.find('-') != std::string::npos || !Plain(name, 40, true)) return *why = "a name is 1 to 40 letters, digits and _", false;
+  const std::string low = Lower(name);
+  for (const char* device : {"con", "prn", "aux", "nul"})
+    if (low == device) return *why = "\"" + name + "\" is a name Windows keeps for itself", false;
+  if (low.size() == 4 && (low.starts_with("com") || low.starts_with("lpt"))) return *why = "\"" + name + "\" is a name Windows keeps for itself", false;
+  if (!spot) return true;
+  const std::string letters = low.substr(0, low.find_last_not_of("0123456789") + 1);
+  bool ours = low.starts_with("army_");
+  for (const moho::AiMarkerType& t : moho::AiMarkerTypes()) ours |= letters.size() < low.size() && letters == Lower(t.name);
+  return !ours || (*why = "\"" + name + "\" is one of the names the start places and AI markers get", false);
+}
+
+bool MapCommands::DoAreas(const std::string& name, const JsonValue& v) {
+  auto done = [this](const std::string& json) { return Done(json), true; };
+  auto failed = [this](const std::string& why) { return Failed(why), true; };
+  auto areaJson = [](const moho::NewMap::Area& a) {
+    return "{\"name\":" + Quoted(a.name) + ",\"from\":[" + Number(a.x0) + "," + Number(a.z0) + "],\"to\":[" + Number(a.x1) + "," + Number(a.z1) + "]}";
+  };
+  auto spotJson = [](const moho::NewMap::Place& p) { return "{\"name\":" + Quoted(p.name) + ",\"x\":" + Number(p.at.x) + ",\"z\":" + Number(p.at.z) + "}"; };
+  if (!ground_.own) return failed("only a map of our own (map_new) has areas and spots here");
+  Stage s = *ground_.stage;
+  std::string why, areas, spots;
+  if (name == "area_list") {
+    for (const moho::NewMap::Area& a : s.areas) areas += (areas.empty() ? "" : ",") + areaJson(a);
+    for (const moho::NewMap::Place& p : s.places) spots += (spots.empty() ? "" : ",") + spotJson(p);
+    return done("{\"areas\":[" + areas + "],\"spots\":[" + spots + "]}");
+  }
+  const bool spot = name.starts_with("spot_");
+  const std::string called = v["name"].text, newName = v["rename"].StringOr(called);
+  const auto area = std::find_if(s.areas.begin(), s.areas.end(), [&](const auto& a) { return a.name == called; });
+  const auto place = std::find_if(s.places.begin(), s.places.end(), [&](const auto& p) { return p.name == called; });
+  const bool there = spot ? place != s.places.end() : area != s.areas.end();
+  if (name.ends_with("_remove")) {
+    if (!there) return failed(std::string("there is no ") + (spot ? "spot" : "area") + " \"" + called + "\"; area_list gives them");
+    if (spot) s.places.erase(place);
+    else s.areas.erase(area);
+    ChangeStage(name, std::move(s));
+    return done("{\"removed\":1}");
+  }
+  // (a name there already may stay as it is)
+  if ((!there || newName != called) && !ScriptName(newName, spot, &why)) return failed(why);
+  const bool taken = spot ? std::any_of(s.places.begin(), s.places.end(), [&](const auto& p) { return p.name == newName; })
+                          : std::any_of(s.areas.begin(), s.areas.end(), [&](const auto& a) { return a.name == newName; });
+  if (newName != called && taken) return failed("\"" + newName + "\" is there already");
+  if ((spot ? s.places.size() : s.areas.size()) >= 500 && !there) return failed("a map has 500 of them at most here");
+  const bool given = !v["points"].items.empty() || !v["pixels"].items.empty() || v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number;
+  std::vector<Spot> at;
+  if ((given || !there) && !Places(v, &at, &why)) return failed(there || spot ? why : "a new area needs points (or pixels): two opposite corners");
+  float w = 0, h = 0;
+  picture_->MapSize(&w, &h);
+  for (const Spot& p : at)
+    if (p.x < 0 || p.z < 0 || p.x > w || p.z > h) return failed("a place lies off the map, which is " + Number(w) + " x " + Number(h));
+  const uint32_t of = static_cast<uint32_t>(std::hash<std::string>()(newName)) | 1;  // (its number in undo)
+  std::string out;
+  if (spot) {
+    if (at.size() > 1) return failed("a spot is one place");
+    moho::NewMap::Place& p = there ? *place : s.places.emplace_back();
+    p.name = newName;
+    if (!at.empty()) p.at = {at[0].x, at[0].z};
+    out = spotJson(p);
+  } else {
+    moho::NewMap::Area& a = there ? *area : s.areas.emplace_back();
+    a.name = newName;
+    if (!at.empty()) {
+      const auto [x0, x1] = std::minmax_element(at.begin(), at.end(), [](const Spot& p, const Spot& q) { return p.x < q.x; });
+      const auto [z0, z1] = std::minmax_element(at.begin(), at.end(), [](const Spot& p, const Spot& q) { return p.z < q.z; });
+      a.x0 = std::round(x0->x), a.z0 = std::round(z0->z), a.x1 = std::round(x1->x), a.z1 = std::round(z1->z);  // (whole cells)
+      if (a.x1 - a.x0 < 1 || a.z1 - a.z0 < 1) return failed("the area is empty: two opposite corners are needed");
+    }
+    out = areaJson(a);
+  }
+  ChangeStage(name, std::move(s), of, Yes(v["again"], false));
+  return done(out);
 }
 
 bool MapCommands::DoStage(const std::string& name, const JsonValue& v) {
@@ -3592,6 +3704,7 @@ bool MapCommands::Begin(double tick) {
   if (!HaveMap()) return failed("no map is open: map_open first");
   if (name == "map_info") return done(Info());
   if (name == "map_check") return false;  // [ownmap] (GoOn)
+  if (name.starts_with("area_") || name.starts_with("spot_")) return DoAreas(name, v);  // [areas]
   if (name == "map_set" || name.starts_with("point_") || name.starts_with("stand_")) return DoStage(name, v);
   if (name == "view_get") return done(View(camera));
   if (name == "view_whole") {
@@ -3745,6 +3858,7 @@ bool MapCommands::Begin(double tick) {
       for (size_t k = 0; k < v[what].items.size(); ++k) to[k] = static_cast<float>(v[what].items[k].number);
     };
     colour("sun", p.sun);
+    colour("dusk", p.dusk);
     colour("sky", p.sky);
     colour("night", p.night);
     colour("clouds", p.clouds);
@@ -3757,6 +3871,7 @@ bool MapCommands::Begin(double tick) {
     p.brightness = static_cast<float>(v["brightness"].NumberOr(p.brightness));
     p.nightBrightness = static_cast<float>(v["night_brightness"].NumberOr(p.nightBrightness));
     p.cloudyBrightness = static_cast<float>(v["cloudy_brightness"].NumberOr(p.cloudyBrightness));
+    p.glare = static_cast<float>(v["glare"].NumberOr(p.glare));
     p.sunHeight = static_cast<float>(v["sun_height"].NumberOr(p.sunHeight));
     p.opens = static_cast<float>(v["opens"].NumberOr(p.opens));
     p.ash = static_cast<float>(v["ash"].NumberOr(p.ash));

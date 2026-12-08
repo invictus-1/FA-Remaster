@@ -37,7 +37,7 @@ struct Stage {
   int Players() const;
   const Unit* FindUnit(uint32_t number) const;
   const Point* FindPoint(uint32_t number) const;
-  size_t Bytes() const { return units.size() * 80 + points.size() * 64 + links.size() * 8; }
+  size_t Bytes() const { return units.size() * 80 + points.size() * 64 + links.size() * 8 + (areas.size() + places.size()) * 48; }
 
   static Stage From(const moho::NewMap& map);
   moho::NewMap Map(const std::string& name) const;  // (its links in the order of ours)

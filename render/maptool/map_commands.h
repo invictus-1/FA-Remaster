@@ -159,7 +159,8 @@ class MapCommands {
     std::string label, name, shoots, at;  // shoots: its shot's id, or beam; at: land, water, air, underwater, shots (what it can hit, commas between)
     float reach = 0, nearest = 0, turn = 0;  // turn: degrees to the unit's right where its middle points (a ship's rear turret 180)
     bool order = false;                   // fired by an order (overcharge, a nuke)
-    bool nuke = false, lobs = false;      // lobs: up a high arc (too near, its barrel cannot rise that far)
+    bool nuke = false, lobs = false;      // lobs: up a high arc, or it can hardly look up (too near, its barrel cannot rise that far)
+    bool grabs = false;                   // (a tractor arm: it takes a unit)
     bool plays = true;                    // (one that shoots down shots has nothing to fire at; helpers of the scripts fire nothing)
   };
   std::vector<WeaponKind> WeaponsOf(const std::string& unit);
@@ -283,6 +284,7 @@ class MapCommands {
   std::string PlayFile() const;
   // [ownmap] map_new, map_set and the point_ and stand_ commands (true: it was one of them, and is done).
   bool DoStage(const std::string& name, const render::JsonValue& v);
+  bool DoAreas(const std::string& name, const render::JsonValue& v);  // [areas]
   bool MakeMap(const render::JsonValue& v, std::string* why);  // (map_new: written, not opened)
   bool ReadOwn(const std::string& name, std::string* why);     // into ground_
   bool SaveOwn(std::string* why);

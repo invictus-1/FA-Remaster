@@ -2049,6 +2049,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     TakeSurroundAhead();
     surroundTried_ = true;
   }
+  c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
   terrain.beyondReach = 0;
   terrain.beyondCopies = true;
   if (haveMap_ && worldBeyond && look == Look::Modern) {

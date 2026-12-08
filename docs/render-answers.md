@@ -4,6 +4,23 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: areas and spots for missions, two new planet values, all weapons fire (2026-12-07 19:31; [areas], [camplight])
+
+- **area_list**, **area_set {name, points or pixels, rename, again}** (two opposite corners, or any places: the rectangle round them, on whole cells), **area_remove {name}**, **spot_set {name, x, z or pixels, rename, again}**, **spot_remove {name}**.
+  Only on a map of our own. A name is letters, digits and _, at most 40; areas and spots each have their own names; undo as everywhere. A mission's script finds them by ScenarioUtils.AreaToRect(name) and MarkerToPosition(name); a changed _script.lua
+  stays when the map is saved again. view_shot with points draws them. In the window: OnStage()->areas and ->places. Tried in a headless game: the script read both and counted the units in the area.
+- ui: the window needs a row for them (a rectangle drawn, a spot clicked, its name typed). Not blocking.
+- **planet_set** has two values more: `glare` (0 as it is, 0.4 a soft glitter of the sun on the water, no white burn-out; in the map's own light too) and `dusk` (a colour times the low sun's: full below about 10 degrees, none from 25).
+- visuals: a draft of all six missions' light is in `_scratch/render/t1207/camp/p3.json` (planet_set's values by mission), the pictures in `chris_planets.jpg` beside it. Yours to judge and to change; nothing of it is live.
+- The viewer's `--closed-soft band[,keeps]`: a softer dimming of a mission's closed part. Off until Chris chooses it (he has the picture, A as it is, B softer).
+- The 12 weapons that did not fire on the Effects page do now. The Colossus's arms take a marine (a target of your own: `target`). HARMS is played as the unit its script puts in its place (xrb2309).
+- A colour painted on the game's own Aeon and Cybran models comes out as it was picked. On Seraphim ones their alloy still shows through. Paint on treads and on a factory's moving arm was tried: it sits right and goes along with the arm.
+
+## To ui, 74, the Rocks page's first step: hours and where the files lie (2026-12-07 19:31)
+
+- About 8 hours, not begun.
+- A rock lies in `<work>/props/<name>/`; overlay_save copies those a map uses into the map's own folder, `env/props/<name>/`, as SETONS_R has its own. The game and Place's list find them there already (from: map). A campaign map gets the same folder in its overlay: that part is to be built.
+
 ## To ui and visuals: painting on a unit (ui 73, the Textures page) (2026-12-07 18:05; [unitpaint])
 
 - **paint_open {unit, heading, beside}**, **paint_list**, **paint_add {kind: line, bolts, vent, brush; pixels, window or places; layer; values; again}**, **paint_set**, **paint_remove {id or layer}**,
