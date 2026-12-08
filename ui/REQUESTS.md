@@ -3200,6 +3200,22 @@ B. What stands on it, all with the same undo: `point_add {kind, x, z, mirror}`, 
 C. C++ for the window: the NewMap as it is now (I draw markers and links myself, as with the lights), and which standing unit is under the mouse.
 D. Not in this one: areas, scripts, goals (after the first release).
 
+### 73. Takumi: the Textures page, first step: a unit's paint refined on the turning model (2026-12-07)
+
+**OPEN**, row 6 of Takumi's list (visuals/MAP_TOOLS_SPEC.md, "TEXTURE PAINTER"; the drawing: visuals/review/map_tool_window/4_textures.jpg). Chris: "taking preexisting paint textures for units
+and allow for a more indepth refining and editing so we can add intricate details easier". Names and shapes are yours to change. Please say your hours, and which part first.
+
+A. The stage is the Unit page's (one unit on real ground, hour and weather). `paint_open {unit}`: ours where there is one, else the original's; `paint_list`: the layers, bottom up, the old paint locked at the bottom.
+B. `paint_add {layer, kind, points, again, ...}`, points on the model as pixels or as texture places. Three stamps and a brush: `line` (a chain of points; width, depth, pale edge), `bolts` (a row between two
+   points; size, spacing, depth), `vent` (a place, a turn, width, height, slats), `brush` (colour, size, softness, strength; or the army colour). A stamp writes every map it needs: colour, relief, gloss, army colour.
+   Seams: a stroke on the model goes on across the edge of a texture piece. `mirror`: the same on the unit's other side.
+C. `paint_set {id, ...}`, `paint_remove {id}`: strokes stay values, not pixels, so each can be changed later. `paint_layer {add / remove / name / show / order / strength}`. The same undo as the rest.
+D. `paint_show {layers: on / off}` for before / after; Compare beside the original as on the Unit page.
+E. `paint_save`: a recipe of the strokes in `<work>/units/<id>/` beside the materials' one, and the maps as PNG at full size for visuals' bake chain. The unit's live files and the game's stay untouched.
+F. C++ for the window: what is under the mouse (texture place, the ground of a stroke on the model as screen points, so that I draw the line before it is set), which stroke is there, and the flat sheet as a picture for the
+   small view at the bottom left.
+G. Not in this one: snapping to a plate's edges (nice if cheap), hazard lines, markings, wear, lights, sharpening the old paint.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
