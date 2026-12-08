@@ -1,0 +1,158 @@
+// [unitpaint] Painting on a unit (the paint_ commands): panel lines, bolts, vents and colour, in layers over the unit's own paint.
+// A stroke is kept as values, and its points on the MODEL at rest (bone, place, normal), never on its texture: a unit baked anew lays
+// its texture out afresh, and its strokes still lie where they were. PaintSheet works the strokes out into pictures of the unit's
+// texture, the touched tiles only; UnitSkin lays those over the unit's own textures on the graphics card and has the model wear them.
+// The unit's files are only read.
+#pragma once
+#include <bitset>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../gfx.h"
+#include "../models.h"
+#include "../textures.h"
+
+namespace maptool {
+
+struct PaintPoint {
+  int bone = 0;               // of Model::bones
+  render::Vec3 at, normal;    // model units, the model at rest
+  bool starts = false;        // not joined with the point before it
+  bool operator==(const PaintPoint& o) const;
+};
+
+struct UnitStroke {
+  uint32_t id = 0, layer = 0;
+  std::string kind;  // line, bolts, vent, brush
+  std::vector<PaintPoint> points;
+  bool mirror = false;  // on the unit's other side too
+  // World units: a line's, a brush's or a bolt's width; a vent's. spacing: from bolt to bolt. height: a vent's.
+  float size = 0, spacing = 0, height = 0;
+  float depth = 1;     // of its relief, times the usual; a line: in (below 0: out); bolts: out (below 0: in)
+  float edge = 0.5f;   // pale worn edges, 0..1
+  float turn = 0;      // a vent's, degrees
+  int slats = 5;
+  float softness = 0.3f;         // a brush's
+  float strength = 1;            // of all of it, 0..1
+  float color[3] = {-1, -1, -1};  // as on the screen; below 0: none of its own
+  int army = -1;                 // a brush's: 1 the army's colour, 0 none of it, -1 as it is
+  float roughness = -1, metal = -1;  // 0..1; below 0: as it is
+  bool operator==(const UnitStroke&) const = default;
+};
+
+struct PaintLayer {
+  uint32_t id = 0;
+  std::string name;
+  bool show = true;
+  float strength = 1;
+  bool operator==(const PaintLayer&) const = default;
+};
+
+struct UnitPaint {
+  std::vector<PaintLayer> layers;    // bottom up
+  std::vector<UnitStroke> strokes;  // within a layer, bottom up
+  uint32_t next = 1;                 // the next layer's or stroke's id
+  bool operator==(const UnitPaint&) const = default;
+  const PaintLayer* Layer(uint32_t id) const;
+  const UnitStroke* Stroke(uint32_t id) const;
+  size_t Bytes() const;
+};
+
+// The stroke's points and their twins' on the other side (two lists, or one).
+std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model);
+// Where the surface is nearest to a place, both in model units; its texture place in `uv`. `bone`: of this one only (-1: any).
+bool NearestOn(const render::UnitSurface& surface, render::Vec3 place, int bone, PaintPoint* point, float uv[2]);
+// Points a straight line or a flat plate does not need left out (`least`: how far off, model units).
+std::vector<PaintPoint> Simpler(const std::vector<PaintPoint>& points, float least);
+// The newest stroke shown at a point of the surface (`more`: model units round it that count too); 0: none.
+uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const PaintPoint& point, float more);
+// A stroke's outlines: lines of places at rest, each with its bone.
+std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& stroke, const render::Model& model);
+
+class PaintSheet {
+ public:
+  enum Ink { Color, Relief, Material, Inks };
+  // `second`: laid out by the mesh's second texture places. `inks`: a bit for each picture it makes.
+  PaintSheet(std::shared_ptr<const render::UnitSurface> surface, int width, int height, bool second, unsigned inks);
+  // The pictures as this paint has them; what was touched, in tiles (Tile() a side), as rectangles in pixels.
+  struct Rect {
+    int x = 0, y = 0, width = 0, height = 0;
+  };
+  std::vector<Rect> Paint(const UnitPaint& paint, const render::Model& model);
+  int Width() const { return width_; }
+  int Height() const { return height_; }
+  bool Second() const { return second_; }
+  // RGBA, rows from the top. Color: the colour and how much of it. Relief: the slope as a normal map has it, red along the texture's u and
+  // green along its v (128: none), blue the height (128: none; 127 steps are a hundredth of the unit's size), alpha how much of the old
+  // relief is gone. Material: roughness, metal, the army's colour (128 as it was, 255 all, 0 none), alpha how much of the first two.
+  const std::vector<uint8_t>& Picture(Ink ink) const { return pictures_[ink]; }
+  float Texel() const { return texel_; }  // a pixel's size on the model, model units (the middle one of its triangles')
+
+ private:
+  struct Prim {  // a piece of a stroke's path, or a dab (b = a)
+    render::Vec3 a, b, na, nb;
+  };
+  struct Side {
+    std::vector<Prim> prims;
+    std::bitset<256> bones;
+    render::Vec3 across, up;  // a vent's
+  };
+  struct Entry {
+    uint32_t tile = 0;
+    int tx = 0, ty = 0;  // before the texture's repeating
+    uint32_t triangle = 0, side = 0, first = 0, count = 0;
+  };
+  struct Made {
+    UnitStroke of;
+    std::vector<Side> sides;
+    std::vector<Entry> entries;  // by tile
+    std::vector<uint32_t> prims;
+  };
+  struct Triangle {
+    float u[3], v[3];       // in pixels
+    float inverse = 0;      // of twice its area there
+    float texel = 0;        // a pixel's size on it
+    uint32_t corner[3];
+  };
+  struct Drop;
+  std::shared_ptr<const Made> Make(const UnitStroke& stroke, const render::Model& model) const;
+  void PaintTile(uint32_t tile, const std::vector<std::pair<const Made*, float>>& strokes);
+  void FillGutter(uint32_t tile);
+  bool DropAt(const Made& made, const Entry& entry, render::Vec3 p, render::Vec3 n, float texel, Drop* drop) const;
+
+  std::shared_ptr<const render::UnitSurface> surface_;
+  int width_, height_, tile_ = 64, across_ = 0;
+  bool second_;
+  float extent_ = 1, texel_ = 0;
+  std::vector<Triangle> triangles_;
+  std::vector<uint16_t> near_;  // for each pixel outside the unit's pieces the way to the nearest one inside (x and y, plus 64; 0: far off)
+  std::vector<uint8_t> pictures_[Inks];
+  std::map<uint32_t, std::shared_ptr<const Made>> made_;
+  std::vector<std::pair<std::shared_ptr<const Made>, float>> now_;  // what the pictures show
+};
+
+// A painted unit's textures on the card. Draw within a frame, before its passes.
+class UnitSkin {
+ public:
+  explicit UnitSkin(std::string unit) : unit_(std::move(unit)) {}
+  void Draw(render::gfx::Device& device, render::ModelCache& models, render::TextureCache& textures, const UnitPaint& paint);
+  void LetGo(render::gfx::Device& device, render::ModelCache& models);  // the model in its own textures again
+  const PaintSheet* Sheet(PaintSheet::Ink ink) const { return sheets_.empty() || at_[ink] < 0 ? nullptr : sheets_[static_cast<size_t>(at_[ink])].get(); }
+  bool Shows(const UnitPaint& paint) const { return !sheets_.empty() && drawn_ == paint; }
+  render::gfx::Texture Worn(PaintSheet::Ink ink) const { return worn_[ink]; }
+
+ private:
+  std::string unit_;
+  std::vector<std::unique_ptr<PaintSheet>> sheets_;
+  int at_[PaintSheet::Inks] = {-1, -1, -1};  // each picture's sheet
+  render::gfx::Texture own_[PaintSheet::Inks], worn_[PaintSheet::Inks], ink_[PaintSheet::Inks], above_[PaintSheet::Inks];
+  int levels_[PaintSheet::Inks] = {};
+  render::gfx::Pipeline lay_, smaller_;
+  UnitPaint drawn_;
+};
+
+}  // namespace maptool

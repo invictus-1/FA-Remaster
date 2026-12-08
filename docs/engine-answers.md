@@ -4,6 +4,17 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-07: what a loaded mission's screen was missing (Sim::PostLoadSync), for the ui
+
+A mission saved while a portrait's video played stood still for good after the load: the scripts wait for the interface's
+OnMovieFinished, and the interface that loads never played the video (X1CA_005 saved at 354 s). `LoadedGame::sync` now has
+`Sync.RemasterLoaded = {movies = {names}, cameras = {names}}` on every load: what the scripts still wait for. Answer each with
+its SimCallback (OnMovieFinished, OnCameraFinish); it is recorded as any order, so the replay stays whole.
+The same news now carries the ping markers, the missions' ping groups (the buttons that direct allies; with their description)
+and the units' data. FAF's OnPostLoad leaves the first two to threads and loses the third: it imports simsync.lua a second
+time, and that copy has a Sync of its own. `Sync.IsSavedGame` goes the same way and never arrives.
+
+
 
 ## 2026-12-07: structures, units, wrecks, areas and places in our own maps (src/sim/new_map.h), for the renderer and the ui
 

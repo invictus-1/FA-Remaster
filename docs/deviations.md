@@ -142,6 +142,9 @@ says `the rules are loaded again with the engine's script fixes`, about one seco
   state, so `Sim::Start` loads the rules again for a game with that mod (above). The log says `moho64 fix:
   the stock campaign mod's weapons merged by label in 31 units (8 of its weapons left out)` (31 blueprints
   of the mod, 37 with the support commander's presets made from one of them).
+  The turret's bones (`TurretBone*`) stay FAF's too (2026-12-07): they name the model, not the balance. Eight units differ;
+  the Cybran battleship's two anti-missile zappers had a muzzle bone its model lacks, so FAF's `weapon.lua` set up no
+  turret for them.
 - **Why it is safe, what it changes:** every unit keeps FAF's weapon list, labels and order (each of the
   675 unit blueprints of a game without the mod has the same weapon labels; the mod adds 5 spawn dummies of
   its own), with GPG's campaign values on the weapons the two have in common, as GPG meant the mod. Only a

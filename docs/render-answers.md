@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: painting on a unit (ui 73, the Textures page) (2026-12-07 18:05; [unitpaint])
+
+- **paint_open {unit, heading, beside}**, **paint_list**, **paint_add {kind: line, bolts, vent, brush; pixels, window or places; layer; values; again}**, **paint_set**, **paint_remove {id or layer}**,
+  **paint_layer {layer, add, name, show, strength, order, remove}**, **paint_show {on}**, **paint_at**, **paint_save**. Values: size, depth, edge, spacing, height, turn, slats, softness, strength, color, army (on, off, keep), roughness,
+  metal, mirror. Sizes are world units. Layer 0 is the old paint, locked. The same undo as everything.
+- In the window: PaintOpen, PaintOf, PaintShown, PaintUnsaved, PaintAt, PaintLinesOf, PaintPreview, PaintedSheet. The camera goes down to distance 0.15; `lift` (view_set's `up`) raises the place it looks at: 0 again when leaving the unit.
+- For visuals' bakes: `<work>/units/<ID>/<ID>_paint.json` (points on the model at rest) and three PNGs at the textures' size; what each channel means is in render/maptool/README.md. After a new bake, paint_open and paint_save give the PNGs
+  for the new layout: the strokes lie on the model.
+- Not there: snapping to plate edges, hazard lines, markings, wear, lamps, sharpening the old paint. A line can be no finer than the unit's own texture (the game's 512 sheets show steps). A painted colour looks brighter on the game's own
+  Aeon models than on ours. Not tried: treads, factories' moving parts. An open 4096 unit takes about 475 MB on the card.
+
 ## To ui: points filled in by themselves, the water's height changed later (2026-12-07 16:37; [ownmap])
 
 - **point_fill {what: mass, count, mirror}**: count more for each player (6), spread evenly on level ground an engineer reaches, 34 and more from the starts, with their twins. Without `mirror` it takes the one that start places and ground have. Answers {mass_added, mirror}.
