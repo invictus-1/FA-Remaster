@@ -1523,6 +1523,17 @@ struct Panels::Impl {
       if (v["sheet"]["height"].NumberOr(0) > 0) sheetWide = static_cast<float>(v["sheet"]["width"].NumberOr(1) / v["sheet"]["height"].NumberOr(1));
     });
   }
+  // A unit a language model or a script opened: the window goes on with it, and its paint counts when the window closes.
+  void FollowUnit() {
+    if (!commands->PaintOpen().empty()) painted.insert(commands->PaintOpen());
+    const std::string shown = commands->UnitShown();
+    if (shown == unitSeen) return;
+    unitSeen = shown;
+    if (shown.empty() || shown == unitAsked) return;
+    if (page == kPageMap) unitAsked = shown;
+    else ShowUnit(shown);
+  }
+  std::string unitSeen;
   const maptool::UnitKind* UnitOf(const std::string& id) const {
     for (const maptool::UnitKind& u : commands->UnitsThere())
       if (u.id == id) return &u;
@@ -3019,6 +3030,7 @@ struct Panels::Impl {
   void TexturesMouse() {
     const ImGuiIO& io = ImGui::GetIO();
     paintOver = false;
+    FollowUnit();
     TexturesView();
     if (nextTool >= 0) {
       EndDraw();

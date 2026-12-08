@@ -82,6 +82,11 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       lines_.insert(lines_.begin(), {"click" + at, "down", "up", "once"});
     } else if (what == "once") {
       io.MouseDoubleClickTime = 0.3f;
+    } else if (what == "middle") {
+      int on = 0;
+      in >> on;
+      io.AddMousePosEvent(x_, y_);
+      io.AddMouseButtonEvent(2, on != 0);
     } else if (what == "drag") {
       in >> toX_ >> toY_ >> moves_;
     } else if (what == "shift") {
