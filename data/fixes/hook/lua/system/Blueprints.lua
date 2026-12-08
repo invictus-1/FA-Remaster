@@ -18,6 +18,9 @@
 -- One value is left out: the Colossus's claws keep FAF's TargetRestrictDisallow. The stock script itself refused to lift
 -- structures, commanders, experimentals, ships and support commanders; FAF's leaves that to the blueprint, where the
 -- mod has the stock value ('UNTARGETABLE'), so the claws lifted houses and could have lifted the player's commander.
+-- And the turret's bones (TurretBoneYaw, ...Pitch, ...Muzzle and the dual ones) stay FAF's: they name the model, not the
+-- balance, and FAF's weapon.lua sets up no turret with a bone the model lacks (the Cybran battleship's two zappers: the
+-- stock value Left_Muzzle02 / Right_Muzzle02 is not in its model, FAF's is ..01).
 do
     local CampaignBranchUid = '6AAFE20A-E851-11DB-B8BE-ECC755D89593'
     local fixedUnits, leftOut = 0, 0
@@ -39,6 +42,11 @@ do
                 if at then
                     if weapon.Label == 'RightArmTractor' or weapon.Label == 'LeftArmTractor' then
                         weapon.TargetRestrictDisallow = nil
+                    end
+                    for key, value in base.Weapon[at] do
+                        if type(key) == 'string' and string.sub(key, 1, 10) == 'TurretBone' and weapon[key] ~= nil and weapon[key] ~= value then
+                            weapon[key] = nil
+                        end
                     end
                     taken[at] = true
                     byLabel[at] = weapon
