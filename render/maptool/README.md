@@ -55,7 +55,7 @@ Placing props: `prop_list` names what there is (the game's, ours, the map's own)
 then not drawn). Units walk through placed props and nobody reclaims them, so trees and rocks stay off walked ground unless `keep` says otherwise. Kept in
 `<work>/overlays/<map>/props.bin`.
 
-Rocks of your own: `rock_open` stands one on the ground (boulder, slab, spire, cliff or pebbles), `rock_set` changes it while you look (seed, width, height, roughness, cracks, flat, material, moss, snow; `draft` while a slider moves, the
+Rocks of your own: `rock_open` stands one on the ground (boulder, slab, spire, cliff, outcrop, group, pebbles, scree, columns or crystal), `rock_set` changes it while you look (seed, width, height, roughness, cracks, flat, material, moss, snow, soil with the ground's material at its foot, glow; `draft` while a slider moves, the
 last one without it), `rock_save` keeps it in `<work>/props/<name>/` with four levels of detail, `rock_more` makes a set of the same sort. `prop_list` has them (from yours), and all `prop_` commands take them. A map that uses one gets a
 copy of its files when it is saved: `env/takumi_props/<name>/` in a map of our own, `takumi_props/<name>/` in an overlay. Only our own materials: nothing of the game's files is in a rock. Units walk through them, as through every rock of the game.
 

@@ -283,7 +283,7 @@ class MapCommands {
   // [rocks] (map_rocks.cpp) The rock being made (null: none) stands as one more prop that is in no list; a player's own props.
   struct RockTry;
   std::shared_ptr<RockTry> rock_;
-  std::shared_ptr<const RockSurface> rockSurface_;  // (the last material read)
+  std::shared_ptr<const RockSurface> rockSurface_, rockGround_;  // (the last materials read: its stone, what lies at its foot)
   std::shared_ptr<const RockValues> rockFrom_;      // its values before the drafts of the slider that moves now
   bool DoRocks(const std::string& name, const render::JsonValue& v);  // (true: it was one of them, and is done)
   bool MakeTried(const RockValues& values, bool draft, std::string* why);
@@ -291,7 +291,7 @@ class MapCommands {
   void CloseRock(bool back);  // (`back`: the view as it was before)
   void UndoRock(const std::shared_ptr<const RockValues>& values);
   std::string RockJson() const;  // (without its last bracket)
-  bool RockSurfaceOf(const std::string& material, std::string* why);
+  bool RockSurfaceOf(const std::string& material, std::shared_ptr<const RockSurface>* kept, std::string* why);
   bool IsRockMaterial(const std::string& name);
   bool SaveRock(const std::string& name, const RockValues& values, std::string* why);
   void RocksSaved(const std::vector<std::string>& names);

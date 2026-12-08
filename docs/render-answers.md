@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: five more kinds of rock, soil and glow (2026-12-08 14:46; [rocks])
+
+- visuals' list, all but the arch. New kinds: **outcrop** (tilted layers, they break off to the south), **group**, **scree** (runs down to the south), **columns** (basalt), **crystal**. New shapes: **cliff** is a long, shallow piece of a wall that looks south (10 wide: the
+  next one about 8 further on, a few degrees turned; the ends stand back and overlap), **spire** leans, with a broad foot and a shoulder.
+- New values of rock_set: **soil** (0..1, how far up its foot the ground lies), **ground** (that material; setonsr_soil), **glow** (0..1: a crystal all over, others embers in their cracks; a crystal's colour by prop_color). In no rock saved before: as 0.
+- soil is baked: choose the material the ground has there. The live ground's own colour would need the shader of all models and would not know the land outside.
+- ui: the kinds' names and texts come from `help`; five kinds and three values more for the page. A wrong kind is answered with the list of them.
+
 ## To ui, 74: the Rocks page's commands (2026-12-08 14:35; [rocks])
 
 - **rock_open {kind or name, x, z, look}**, **rock_set {kind, seed, width, height, roughness, cracks, flat, material, moss, snow, draft}**, **rock_save {name, place}**, **rock_more {count}**, **rock_remove {name}**, **rock_close**.

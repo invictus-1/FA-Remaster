@@ -33,9 +33,14 @@ const std::vector<RockKind>& RockKinds() {
   static const std::vector<RockKind> kinds = {
       {"boulder", "a round, cut block", values("boulder", 2, 1.4f, 0.5f, 0.3f, 0.15f)},
       {"slab", "a wide, low plate in layers", values("slab", 3.5f, 0.7f, 0.4f, 0.4f, 0.7f)},
-      {"spire", "a tall needle", values("spire", 2.2f, 6, 0.5f, 0.3f, 0.1f)},
-      {"cliff", "a piece of a rock wall with ledges, to set into a slope", values("cliff", 8, 4.5f, 0.5f, 0.35f, 0.6f)},
+      {"spire", "a leaning tooth with a lower shoulder", values("spire", 3.6f, 6, 0.5f, 0.3f, 0.1f)},
+      {"cliff", "a piece of a rock wall, long and shallow; several overlap to a cliff", values("cliff", 10, 4.5f, 0.5f, 0.25f, 0.3f)},
+      {"outcrop", "tilted layers that come out of the ground", values("outcrop", 6, 1.8f, 0.45f, 0.35f, 0.4f)},
+      {"group", "a large rock with smaller ones round it", values("group", 4.5f, 1.8f, 0.5f, 0.3f, 0.15f)},
       {"pebbles", "a group of small stones", values("pebbles", 1.6f, 0.22f, 0.35f, 0.1f, 0.1f)},
+      {"scree", "a fan of broken stones for the foot of a cliff", values("scree", 8, 1.2f, 0.4f, 0.2f, 0.1f)},
+      {"columns", "basalt: six-sided columns side by side", values("columns", 6, 3, 0.2f, 0.1f, 0.4f)},
+      {"crystal", "shards that lean out from one foot", values("crystal", 3, 2.6f, 0.05f, 0.1f, 0)},
   };
   return kinds;
 }
@@ -124,19 +129,32 @@ struct Stone {
   float edge = 30;        // how sharp the cuts meet
   Vec3 half{1, 1, 1};     // its half sizes, world units
   Vec3 centre;            // its middle, the ground at 0
-  float turn = 0;
+  Vec3 ways[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // where its own x, y and z point
+  Vec3 fit{1, 1, 1};                                  // the whole rock's sizes put right (FitAll)
   uint32_t seed = 1;
   float rough = 0.5f, cracks = 0.3f;
   float layers = 0, layerDepth = 0;  // world units: a layer's height, how far one stands back
   Vec3 layerUp{0, 1, 0};
+  uint32_t layerSeed = 0;  // (not 0: the same for stones whose layers run on from one to the next)
+  float layerFrom = 0;     // where its middle lies in them, world units
   float crackSize = 1;           // world units between two cracks
   float crackTall = 1;           // a block between cracks is so many times as tall as wide
   float blocks = 0;              // world units: how far a block stands out or back
   float texture[3] = {0, 0, 1};  // its cell of the texture: left, top, side
+  bool twin = false;             // another has its shape and its cell
+  bool small = false;            // left out of the last level
+  int grid = 36;                 // how fine its mesh begins
+  float share = 1;               // of the rock's triangles
   float Size() const { return std::cbrt(half.x * half.y * half.z); }
   Vec3 Turned(Vec3 p) const {
-    const float c = std::cos(turn), s = std::sin(turn);
-    return {c * p.x + s * p.z, p.y, c * p.z - s * p.x};
+    return ways[0] * p.x + ways[1] * p.y + ways[2] * p.z;
+  }
+  // `turn` round the upright, then the top leaned by `over` toward the direction `toward`
+  void Stand(float turn, float over = 0, float toward = 0) {
+    const Vec3 axis{std::sin(toward), 0, -std::cos(toward)};  // (turned round: the upright goes toward (cos, sin))
+    const float c = std::cos(over), s = std::sin(over);
+    const Vec3 flat[3] = {{std::cos(turn), 0, -std::sin(turn)}, {0, 1, 0}, {std::sin(turn), 0, std::cos(turn)}};
+    for (int i = 0; i < 3; ++i) ways[i] = flat[i] * c + Cross(axis, flat[i]) * s + axis * (Dot(axis, flat[i]) * (1 - c));
   }
   // about the way its surface looks along a direction
   Vec3 Out(Vec3 dir) const { return Normalize(Vec3{dir.x / half.x, dir.y / half.y, dir.z / half.z}); }
@@ -152,17 +170,17 @@ struct Place {
 // The stone's surface along a direction. `fine`: with what only the textures show.
 Place Surface(const Stone& s, Vec3 dir, bool fine) {
   // the ball, cut: a soft minimum over the cuts' distances
-  float sum = std::exp(-s.edge), nearest = 1, next = 1.3f;
-  for (const Stone::Cut& c : s.cuts) {
-    const float along = Dot(c.n, dir);
-    if (along < 0.05f) continue;
-    const float r = c.d / along;
-    if (r > 1.7f) continue;
-    sum += std::exp(-s.edge * r);
-    if (r < nearest) next = nearest, nearest = r;
-    else if (r < next) next = r;
-  }
-  const float r = -std::log(sum) / s.edge;
+  float nearest = 1, next = 1.3f;
+  for (const Stone::Cut& c : s.cuts)
+    if (const float along = Dot(c.n, dir); along >= 0.05f) {
+      const float r = c.d / along;
+      if (r < nearest) next = nearest, nearest = r;
+      else if (r < next) next = r;
+    }
+  float sum = std::exp(-s.edge * (1 - nearest));  // (told from the nearest: a sharp stone's numbers would be too small else)
+  for (const Stone::Cut& c : s.cuts)
+    if (const float along = Dot(c.n, dir); along >= 0.05f && c.d < 1.7f * along) sum += std::exp(-s.edge * (c.d / along - nearest));
+  const float r = nearest - std::log(sum) / s.edge;
   Place p;
   p.edge = 1 - Smooth(0, 0.07f, next - nearest);
   Vec3 at{dir.x * r * s.half.x, dir.y * r * s.half.y, dir.z * r * s.half.z};
@@ -177,9 +195,9 @@ Place Surface(const Stone& s, Vec3 dir, bool fine) {
   move *= size;
   if (s.layers > 0) {  // ledges: each layer stands back by its own lot
     const Vec3 bent = at + s.layerUp * (0.45f * s.layers * Fbm(q * 0.9f, s.seed + 40, 2));
-    const float h = Dot(bent, s.layerUp) / s.layers + 100;
+    const float h = (Dot(bent, s.layerUp) + s.layerFrom) / s.layers + 100;
     const int n = static_cast<int>(std::floor(h));
-    auto lot = [&](int k) { return Unit(Hash(static_cast<uint32_t>(k), s.seed, 5)); };
+    auto lot = [&](int k) { return Unit(Hash(static_cast<uint32_t>(k), s.layerSeed ? s.layerSeed : s.seed, 5)); };
     const float back = lot(n) + (lot(n + 1) - lot(n)) * Smooth(0.78f, 0.97f, h - static_cast<float>(n));
     const float side = Smooth(0.15f, 0.6f, 1 - std::fabs(Dot(out, s.layerUp)));
     move -= s.layerDepth * back * side;
@@ -207,6 +225,7 @@ Place Surface(const Stone& s, Vec3 dir, bool fine) {
   }
   at += out * std::max(move, -0.6f * std::min({s.half.x, s.half.y, s.half.z}));
   p.at = s.centre + s.Turned(at);
+  p.at = {p.at.x * s.fit.x, p.at.y * s.fit.y, p.at.z * s.fit.z};
   return p;
 }
 
@@ -260,7 +279,8 @@ std::vector<Stone> Stones(const RockValues& v) {
         if (std::none_of(there.begin(), there.end(), [&](const auto& o) { return std::hypot(o[0] - p.centre.x, o[1] - p.centre.z) < (o[2] + r) * 0.9f; })) break;
       }
       there.push_back({p.centre.x, p.centre.z, r});
-      p.turn = random(0, 2 * kPi);
+      p.Stand(random(0, 2 * kPi));
+      p.grid = 12;
       p.crackSize = v.height * big;
       p.texture[0] = static_cast<float>(i % 3) / 3, p.texture[1] = static_cast<float>(i / 3) / 3, p.texture[2] = 1.0f / 3;
       all.push_back(std::move(p));
@@ -274,32 +294,228 @@ std::vector<Stone> Stones(const RockValues& v) {
     s.layers = std::max(v.height * 0.38f, 0.08f), s.layerDepth = 0.045f * v.width, s.layerUp = lean(0.1f);
     s.crackSize = 0.4f * v.width, s.crackTall = 0.5f, s.blocks = 0.02f * v.width;
   } else if (v.kind == "spire") {
-    for (int i = 0; i < 7; ++i) {  // its sides lean in towards the top
-      const float a = 2 * kPi * (static_cast<float>(i) + random(0.1f, 0.9f)) / 7, up = random(0.22f, 0.5f);
-      cut(&s, {std::cos(a), up, std::sin(a)}, random(0.42f, 0.62f));
+    // the tooth, a lower one at its shoulder, and blocks at their foot
+    const float toward = random(0, 2 * kPi), over = random(0.06f, 0.16f), beside = toward + kPi + random(-0.7f, 0.7f);
+    static const float cells[5][3] = {{0, 0, 2 / 3.0f}, {2 / 3.0f, 0, 1 / 3.0f}, {2 / 3.0f, 1 / 3.0f, 1 / 3.0f}, {2 / 3.0f, 2 / 3.0f, 1 / 3.0f}, {0, 2 / 3.0f, 1 / 3.0f}};
+    for (int i = 0; i < 5; ++i) {
+      Stone p = s;
+      p.seed = Hash(s.seed, static_cast<uint32_t>(i)) & 0xFFFFFF;
+      std::copy(cells[i], cells[i] + 3, p.texture);
+      if (i < 2) {
+        for (int k = 0; k < 7; ++k) {  // its sides lean in towards the top
+          const float a = 2 * kPi * (static_cast<float>(k) + random(0.1f, 0.9f)) / 7, up = random(0.3f, 0.6f);
+          cut(&p, {std::cos(a), up, std::sin(a)}, random(0.5f, 0.68f));
+        }
+        for (int k = 0; k < 4; ++k) {
+          const float a = random(0, 2 * kPi), up = random(0.8f, 1.5f);
+          cut(&p, {std::cos(a), up, std::sin(a)}, random(0.55f, 0.75f));
+        }
+        level(&p, 0.4f, 0.95f - 0.45f * flat);
+        cut(&p, {0, -1, 0}, 0.6f);
+        const float tall = v.height * (i ? random(0.42f, 0.62f) : 1), wide = v.width * (i ? random(0.6f, 0.75f) : 0.85f);
+        p.half = {0.5f * wide, tall / 1.45f, 0.5f * wide * random(0.75f, 1)};
+        p.centre = {i ? 0.24f * v.width * std::cos(beside) : 0, 0.45f * p.half.y, i ? 0.24f * v.width * std::sin(beside) : 0};
+        p.Stand(random(0, 2 * kPi), i ? 0.6f * over : over, i ? beside : toward);
+        p.grid = i ? 32 : 48, p.share = i ? 0.3f : 1;
+        p.layers = std::max(v.height * 0.14f, 0.1f), p.layerDepth = 0.04f * v.width, p.layerUp = lean(0.25f);
+        p.crackSize = 0.3f * v.width, p.crackTall = 2, p.blocks = 0.07f * v.width;
+      } else {
+        block(&p, 11, 0.66f, 0.92f, 1);
+        cut(&p, {0, -1, 0}, 0.6f);
+        const float wide = v.width * random(0.3f, 0.5f), a = beside + kPi + (static_cast<float>(i) - 3) * 1.5f + random(-0.4f, 0.4f);
+        p.half = {0.5f * wide, 0.4f * wide * random(0.7f, 1.2f), 0.5f * wide * random(0.7f, 1)};
+        p.centre = {0.3f * v.width * std::cos(a), 0.2f * p.half.y, 0.3f * v.width * std::sin(a)};
+        p.Stand(random(0, 2 * kPi), random(0, 0.3f), a);
+        p.grid = 18, p.share = 0.1f, p.small = true;
+        p.crackSize = 0.6f * wide, p.blocks = 0.04f * wide;
+      }
+      all.push_back(std::move(p));
     }
-    for (int i = 0; i < 4; ++i) {
-      const float a = random(0, 2 * kPi), up = random(0.8f, 1.5f);
-      cut(&s, {std::cos(a), up, std::sin(a)}, random(0.55f, 0.75f));
-    }
-    level(&s, 0.3f, 0.95f - 0.45f * flat);
-    stand(&s, v.width * 1.25f, v.width * 1.25f * random(0.75f, 1), -0.45f, 0.6f);
-    s.layers = std::max(v.height * 0.14f, 0.1f), s.layerDepth = 0.05f * v.width, s.layerUp = lean(0.25f);
-    s.crackSize = 0.5f * v.width, s.crackTall = 2.2f, s.blocks = 0.16f * v.width;
+    return all;
   } else if (v.kind == "cliff") {
-    for (int i = 0; i < 9; ++i) {  // an upright, broken face to all sides
-      const float a = 2 * kPi * (static_cast<float>(i) + random(0.15f, 0.85f)) / 9, up = random(0.12f, 0.36f);  // (wider at the foot)
-      cut(&s, {std::cos(a), up, std::sin(a)}, random(0.5f, 0.7f));
+    // upright blocks side by side, their faces about in one wall (it looks along z), the layers running on through all of them
+    const Vec3 up = lean(0.05f);
+    const float deep = 0.3f * v.width;
+    for (int i = 0; i < 4; ++i) {
+      Stone p = s;
+      p.seed = Hash(s.seed, static_cast<uint32_t>(i)) & 0xFFFFFF;
+      p.texture[0] = 0.5f * static_cast<float>(i % 2), p.texture[1] = 0.5f * static_cast<float>(i / 2), p.texture[2] = 0.5f;
+      const bool end = i == 0 || i == 3;
+      for (int k = 0; k < 4; ++k) {  // its four sides
+        const float a = 0.5f * kPi * static_cast<float>(k) + random(-0.2f, 0.2f), rise = random(0.04f, 0.2f);
+        cut(&p, {std::cos(a), rise, std::sin(a)}, random(0.58f, 0.66f));
+      }
+      for (int k = 0; k < 5; ++k) {  // corners broken off
+        const float a = 0.5f * kPi * (static_cast<float>(k) + 0.5f) + random(-0.4f, 0.4f), rise = random(0.1f, 1);
+        cut(&p, {std::cos(a), rise, std::sin(a)}, random(0.7f, 0.84f));
+      }
+      level(&p, 0.35f * (1 - 0.7f * flat), 0.7f);
+      cut(&p, {0, -1, 0}, 0.7f);
+      const float tall = v.height * (1 - (1 - flat) * random(0, 0.38f)) * (end ? 0.86f : 1), wide = 0.36f * v.width * random(0.85f, 1.2f);
+      p.half = {0.5f * wide / 0.62f, tall / 1.05f, 0.5f * deep / 0.62f};
+      p.centre = {v.width * ((static_cast<float>(i) - 1.5f) * 0.235f + random(-0.02f, 0.02f)), 0.35f * p.half.y, deep * ((end ? -0.16f : 0) + random(-0.1f, 0.1f))};
+      p.Stand(random(-0.14f, 0.14f), random(0, 0.05f), -0.5f * kPi);
+      p.edge = 60 - 26 * v.roughness;
+      p.grid = 34;
+      p.layers = v.height * 0.2f, p.layerDepth = 0.03f * v.width, p.layerUp = up, p.layerSeed = s.seed | 1, p.layerFrom = Dot(p.centre, up);
+      p.crackSize = 0.16f * v.width, p.crackTall = 1.6f, p.blocks = 0.035f * v.width;
+      all.push_back(std::move(p));
     }
-    for (int i = 0; i < 3; ++i) {  // corners broken off
-      const float a = random(0, 2 * kPi), up = random(0.5f, 1.1f);
-      cut(&s, {std::cos(a), up, std::sin(a)}, random(0.66f, 0.8f));
+    return all;
+  } else if (v.kind == "outcrop") {
+    // beds one on the other, all tilted the same way: they rise toward +z and break off there
+    const float over = 0.66f - 0.42f * flat + random(-0.05f, 0.05f);
+    const float step = 0.3f * v.height / std::cos(over);
+    for (int i = 0; i < 4; ++i) {
+      Stone p = s;
+      p.seed = Hash(s.seed, static_cast<uint32_t>(i)) & 0xFFFFFF;
+      p.texture[0] = 0.5f * static_cast<float>(i % 2), p.texture[1] = 0.5f * static_cast<float>(i / 2), p.texture[2] = 0.5f;
+      for (int k = 0; k < 8; ++k) {  // a broken outline
+        const float a = 0.25f * kPi * static_cast<float>(k) + random(-0.25f, 0.25f);
+        cut(&p, {std::cos(a), random(-0.1f, 0.15f), std::sin(a)}, random(0.6f, 0.82f));
+      }
+      level(&p, 0.07f, 0.6f);
+      cut(&p, {0, -1, 0}, 0.6f);
+      const float wide = v.width * (i == 1 ? 1 : random(0.6f, 0.95f)), deep = 0.62f * v.width * random(0.85f, 1.1f);
+      p.half = {0.68f * wide, 0.95f * step * random(0.85f, 1.15f), 0.68f * deep};
+      p.Stand(random(-0.12f, 0.12f), over, -0.5f * kPi);  // (the top leans away from the broken side)
+      const float from = (static_cast<float>(i) - 0.5f) * step, back = -0.11f * v.width * static_cast<float>(i);
+      p.centre = p.ways[1] * from + p.ways[2] * back + Vec3{v.width * random(-0.12f, 0.12f), 0.02f * v.height, 0};
+      p.edge = 60 - 26 * v.roughness;
+      p.grid = 30;
+      p.layers = 0.6f * step, p.layerDepth = 0.12f * step;
+      p.crackSize = 0.2f * v.width, p.crackTall = 0.8f, p.blocks = 0.012f * v.width;
+      all.push_back(std::move(p));
     }
-    level(&s, 0.15f, 0.8f - 0.25f * flat);
-    stand(&s, v.width * 1.5f, v.width * 1.5f * random(0.5f, 0.7f), -0.45f, 0.62f);
-    s.edge = 60 - 26 * v.roughness;
-    s.layers = v.height * 0.27f, s.layerDepth = 0.045f * v.width, s.layerUp = lean(0.12f);
-    s.crackSize = 0.24f * v.width, s.crackTall = 1.5f, s.blocks = 0.065f * v.width;
+    return all;
+  } else if (v.kind == "group") {
+    // a large one, two middle ones leaning on it, small ones round them (some of them twice)
+    static const float cells[7][3] = {{0, 0, 0.5f}, {0.5f, 0, 0.5f}, {0, 0.5f, 0.5f}, {0.5f, 0.5f, 0.25f}, {0.75f, 0.5f, 0.25f}, {0.5f, 0.75f, 0.25f}, {0.75f, 0.75f, 0.25f}};
+    const float start = random(0, 2 * kPi);
+    for (int i = 0; i < 12; ++i) {
+      const bool twin = i >= 7;
+      Stone p = twin ? all[static_cast<size_t>(i - 4)] : s;
+      if (!twin) {
+        p.seed = Hash(s.seed, static_cast<uint32_t>(i)) & 0xFFFFFF;
+        std::copy(cells[i], cells[i] + 3, p.texture);
+        block(&p, 13, 0.66f, 0.92f, 1);
+        level(&p, 0.3f, 0.98f - 0.45f * flat);
+        cut(&p, {0, -1, 0}, 0.7f);
+        const float big = i == 0 ? 1 : i < 3 ? random(0.5f, 0.68f) : random(0.14f, 0.28f), wide = 0.56f * v.width * big;
+        p.half = {0.5f * wide, v.height * big / 1.4f, 0.5f * wide * random(0.7f, 1)};
+        p.grid = i == 0 ? 36 : i < 3 ? 26 : 12, p.share = i == 0 ? 1 : i < 3 ? 0.5f : 0.08f, p.small = i >= 3;
+        p.crackSize = 0.6f * wide, p.blocks = 0.05f * wide;
+      }
+      p.twin = twin;
+      const float a = i < 3 ? start + static_cast<float>(i) * random(1.8f, 2.6f) : start + 2.39996f * static_cast<float>(i) + random(-0.3f, 0.3f);
+      const float far = i == 0 ? 0 : i < 3 ? 0.27f * v.width : v.width * random(0.3f, 0.46f);
+      p.centre = {far * std::cos(a), 0.4f * p.half.y, far * std::sin(a)};
+      p.Stand(random(0, 2 * kPi), i == 0 ? 0 : random(0, 0.35f), a + kPi);
+      all.push_back(std::move(p));
+    }
+    return all;
+  } else if (v.kind == "scree") {
+    // a fan that runs down toward +z: a rough heap, and broken stones all over it, the larger ones at its foot
+    const float long_ = 0.8f * v.width;
+    auto heap = [&](float x, float t) { return v.height * 0.8f * std::pow(std::max(0.0f, 1 - t), 1.4f) * std::max(0.0f, 1 - x * x); };  // x: -1..1 across, t: 0 the wall, 1 the foot
+    for (int i = 0; i < 61; ++i) {
+      const bool twin = i > 12;
+      Stone p = twin ? all[static_cast<size_t>(1 + (i - 1) % 12)] : s;
+      if (i == 0) {
+        p.texture[2] = 0.5f;
+        for (int k = 0; k < 10; ++k) {  // a cone down to the ground on the side it runs to, steep behind
+          const float a = kPi / 5 * static_cast<float>(k) + random(-0.15f, 0.15f), c = std::cos(a), z = std::sin(a), rise = z > -0.4f ? 1 : 0.3f;
+          cut(&p, {c, rise, z}, (0.94f - 0.12f * rise) / std::sqrt(1 + rise * rise) * (rise < 1 ? 0.55f : random(0.94f, 1.04f)));
+        }
+        cut(&p, {0, -1, 0}, 0.5f);
+        p.half = {0.46f * v.width, 0.9f * v.height, 0.85f * long_};
+        p.centre = {0, 0.1f * v.height, -0.3f * long_};
+        p.rough = 1, p.cracks = 1, p.edge = 14, p.grid = 30, p.share = 3;
+        p.crackSize = 0.09f * v.width, p.blocks = 0.02f * v.width;
+        all.push_back(std::move(p));
+        continue;
+      }
+      if (!twin) {
+        const int k = i - 1;  // the twelve cells of a quarter's side that the heap leaves
+        static const int at[12][2] = {{2, 0}, {3, 0}, {2, 1}, {3, 1}, {0, 2}, {1, 2}, {2, 2}, {3, 2}, {0, 3}, {1, 3}, {2, 3}, {3, 3}};
+        p.seed = Hash(s.seed, static_cast<uint32_t>(i)) & 0xFFFFFF;
+        p.texture[0] = 0.25f * static_cast<float>(at[k][0]), p.texture[1] = 0.25f * static_cast<float>(at[k][1]), p.texture[2] = 0.25f;
+        block(&p, 10, 0.62f, 0.9f, 1);
+        const float wide = v.width * (0.05f + 0.075f * static_cast<float>(i) / 12 * random(0.7f, 1));
+        p.half = {0.5f * wide, 0.5f * wide * random(0.45f, 0.8f), 0.5f * wide * random(0.6f, 1)};
+        p.edge = 55, p.grid = 9, p.share = 1, p.small = i < 9;
+        p.crackSize = wide;
+      }
+      p.twin = twin;
+      const float large = static_cast<float>(1 + (i - 1) % 12) / 12;
+      const float t = Clamp(std::sqrt(random()) * 0.75f + 0.3f * large * random(), 0.03f, 1), x = random(-1, 1);
+      const float across = x * v.width * (0.2f + 0.3f * t);
+      p.centre = {across, heap(x * (0.4f + 0.6f * t), t) + p.half.y * random(0, 0.35f), long_ * (t - 0.5f)};
+      p.Stand(random(0, 2 * kPi), random(0, 0.5f), random(0, 2 * kPi));
+      all.push_back(std::move(p));
+    }
+    return all;
+  } else if (v.kind == "columns") {
+    // six-sided columns in a honeycomb, the tallest inside
+    const float r = v.width / 10.2f, tall = 1.3f * v.height, ox = random(-1.2f, 1.2f), oz = random(-1.2f, 1.2f);
+    const Vec3 slope = lean(0.06f);
+    int made = 0;
+    for (int j = -2; j <= 2; ++j)
+      for (int i = -2; i <= 2; ++i) {
+        if (std::abs(i + j) > 2) continue;
+        const float x = 2 * r * (static_cast<float>(i) + 0.5f * static_cast<float>(j)), z = 1.7320508f * r * static_cast<float>(j);
+        const float out = std::hypot(x - ox * r, z - oz * r) / (4.4f * r);
+        const float high = (1 - (1 - 0.55f * flat) * Clamp(out * out, 0, 1) * 0.85f) * (1 - (0.3f - 0.22f * flat) * random());
+        if (out > 1 && random() < 0.5f) continue;  // (an uneven outline)
+        Stone p = s;
+        p.seed = Hash(s.seed, static_cast<uint32_t>(made)) & 0xFFFFFF;
+        p.texture[0] = 0.2f * static_cast<float>(made % 5), p.texture[1] = 0.2f * static_cast<float>(made / 5), p.texture[2] = 0.2f;
+        for (int k = 0; k < 6; ++k) cut(&p, {std::cos(kPi / 3 * static_cast<float>(k)), 0, std::sin(kPi / 3 * static_cast<float>(k))}, 0.6f * random(0.97f, 1.04f));
+        level(&p, 0.12f, 0.7f);
+        cut(&p, {0, -1, 0}, 0.7f);
+        p.half = {r / 0.6f, tall / 1.4f, r / 0.6f};
+        p.rough = 0.35f * v.roughness, p.edge = 90 - 40 * v.roughness, p.grid = 24;
+        p.layers = 1.6f * r, p.layerDepth = 0.09f * r;
+        p.crackSize = 1.9f * r, p.crackTall = 0.8f, p.blocks = 0.03f * r;
+        p.Stand(kPi / 3 * std::floor(random(0, 6)), std::acos(Clamp(slope.y, -1, 1)), std::atan2(slope.z, slope.x));
+        p.centre = {x, v.height * std::max(high, 0.08f) - 0.5f * tall, z};
+        all.push_back(std::move(p));
+        ++made;
+      }
+    return all;
+  } else if (v.kind == "crystal") {
+    // a tall shard, others round it that lean out, small ones at the foot
+    static const float cells[7][3] = {{0, 0, 0.5f}, {0.5f, 0, 0.5f}, {0, 0.5f, 0.5f}, {0.5f, 0.5f, 0.25f}, {0.75f, 0.5f, 0.25f}, {0.5f, 0.75f, 0.25f}, {0.75f, 0.75f, 0.25f}};
+    const float start = random(0, 2 * kPi);
+    for (int i = 0; i < 14; ++i) {
+      const bool twin = i >= 7;
+      Stone p = twin ? all[static_cast<size_t>(1 + (i - 1) % 6)] : s;
+      if (!twin) {
+        p.seed = Hash(s.seed, static_cast<uint32_t>(i)) & 0xFFFFFF;
+        std::copy(cells[i], cells[i] + 3, p.texture);
+        const int sides = 5 + static_cast<int>(random(0, 1.99f));
+        const float first = random(0, 2 * kPi);
+        for (int k = 0; k < sides; ++k) {
+          const float a = first + 2 * kPi * static_cast<float>(k) / static_cast<float>(sides) + random(-0.16f, 0.16f);
+          cut(&p, {std::cos(a), random(-0.02f, 0.06f), std::sin(a)}, random(0.34f, 0.44f));
+          const float steep = random(0.8f, 1.7f);  // its point: each side bent in
+          cut(&p, {std::cos(a), steep, std::sin(a)}, random(0.86f, 0.95f) * steep / std::sqrt(1 + steep * steep));
+        }
+        cut(&p, {0, -1, 0}, 0.6f);
+        const float big = i == 0 ? 1 : i < 3 ? random(0.6f, 0.8f) : random(0.28f, 0.5f);
+        const float thick = 0.2f * v.width * (0.35f + 0.65f * big);
+        p.half = {0.5f * thick / 0.4f, v.height * big / 1.25f, 0.5f * thick / 0.4f};
+        p.edge = 130, p.grid = i < 3 ? 24 : 14, p.share = i < 3 ? 1 : 0.4f, p.small = i >= 3;
+        p.crackSize = 0.5f * v.height, p.crackTall = 1.4f;
+      }
+      p.twin = twin;
+      const float a = start + 2.39996f * static_cast<float>(i) + random(-0.3f, 0.3f), over = i == 0 ? random(0, 0.12f) : random(0.25f, 0.75f);
+      const float far = i == 0 ? 0 : v.width * random(0.08f, 0.2f);
+      p.Stand(random(0, 2 * kPi), over, a);
+      p.centre = Vec3{far * std::cos(a), -0.12f * v.height, far * std::sin(a)} + p.ways[1] * (0.3f * p.half.y);
+      all.push_back(std::move(p));
+    }
+    return all;
   } else {
     block(&s, 13, 0.66f, 0.92f, 1);
     level(&s, 0.25f, 0.98f - 0.45f * flat);
@@ -322,6 +538,22 @@ void Fit(Stone* s, const RockValues& v) {
     const float wide = Clamp(v.width / std::max(0.01f, std::max(hi.x - lo.x, hi.z - lo.z)), 0.5f, 2), tall = Clamp(v.height / std::max(0.01f, hi.y), 0.4f, 2.5f);
     s->half = {s->half.x * wide, s->half.y * tall, s->half.z * wide};
     s->centre = {s->centre.x - 0.5f * (lo.x + hi.x), s->centre.y * tall, s->centre.z - 0.5f * (lo.z + hi.z)};
+  }
+}
+
+// The same for a rock of several stones: all of it made wider and taller about the place it stands on.
+void FitAll(std::vector<Stone>* stones, const RockValues& v) {
+  Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+  for (const Stone& s : *stones)
+    for (int i = 0; i < 300; ++i) {
+      const float y = 1 - 2 * (static_cast<float>(i) + 0.5f) / 300, r = std::sqrt(1 - y * y), a = 2.39996f * static_cast<float>(i);
+      const Vec3 p = Surface(s, {r * std::cos(a), y, r * std::sin(a)}, false).at;
+      lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}, hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+  const float wide = Clamp(v.width / std::max(0.01f, std::max(hi.x - lo.x, hi.z - lo.z)), 0.4f, 2.5f), tall = Clamp(v.height / std::max(0.01f, hi.y), 0.4f, 2.5f);
+  for (Stone& s : *stones) {
+    s.centre.x -= 0.5f * (lo.x + hi.x), s.centre.z -= 0.5f * (lo.z + hi.z);
+    s.fit = {wide, tall, wide};
   }
 }
 
@@ -627,9 +859,9 @@ struct Frame {
 
 // The finest level's own frame at every texel of the whole texture (what the normals are told against): its triangles drawn into it.
 // A frame without a normal: no triangle there.
-std::vector<Frame> Frames(const Level& finest, int size) {
+std::vector<Frame> Frames(const Level& finest, size_t indices, int size) {  // (`indices`: the first so many; twins come after them)
   std::vector<Frame> frames(static_cast<size_t>(size) * static_cast<size_t>(size));
-  for (size_t i = 0; i < finest.indices.size(); i += 3) {
+  for (size_t i = 0; i < indices; i += 3) {
     const render::ScmVertex* p[3];
     float x[3], y[3];
     for (size_t k = 0; k < 3; ++k) p[k] = &finest.vertices[finest.indices[i + k]], x[k] = p[k]->uv0[0] * static_cast<float>(size) - 0.5f, y[k] = p[k]->uv0[1] * static_cast<float>(size) - 0.5f;
@@ -654,7 +886,7 @@ std::vector<Frame> Frames(const Level& finest, int size) {
   return frames;
 }
 
-void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValues& v, const RockSurface& surface, int size, Baked* out) {
+void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValues& v, const RockSurface& surface, const RockSurface* ground, int size, Baked* out) {
   const Sheet sheet = SheetOf(s);
   const float whole = static_cast<float>(size), stone = s.Size();
   const Vec3 shift{Unit(Hash(s.seed, 61)) * 50, Unit(Hash(s.seed, 62)) * 50, Unit(Hash(s.seed, 63)) * 50};
@@ -663,7 +895,11 @@ void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValue
   size_t pick = 0;
   while (pick + 1 < surface.levels.size() && surface.tile / static_cast<float>(surface.levels[pick].size) < 0.7f * across) ++pick;
   const RockSurface::Level& material = surface.levels[pick];
-  const float relief = std::min(0.012f * surface.tile, 0.05f * stone) * (0.6f + 0.8f * v.roughness);
+  const RockSurface::Level* soil = nullptr;
+  if (ground && v.soil > 0)
+    for (const RockSurface::Level& l : ground->levels)
+      if (soil = &l; ground->tile / static_cast<float>(l.size) >= 0.7f * across) break;
+  const float relief = std::min(0.012f * surface.tile, 0.05f * stone) * (v.kind == "crystal" ? 0.1f : 0.6f + 0.8f * v.roughness);
   const int gutter = static_cast<int>(std::ceil(kGutter * whole));
   for (int side = 0; side < 6; ++side) {
     const Sheet::Box& k = sheet.box[side];
@@ -717,6 +953,11 @@ void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValue
         const float foot = Smooth(-0.1f * v.height, 0.35f * v.height, p.at.y);
         const float shade = (1 + 0.16f * soft) * (1 - 0.5f * p.crack) * (1 + 0.16f * p.edge * v.roughness * (1 - p.crack)) * (1 - 0.1f * p.ledge) * (0.8f + 0.2f * foot);
         float colour[3] = {c->look[0] * shade, c->look[1] * shade, c->look[2] * shade}, rough = Clamp(c->look[3], 0.45f, 1);
+        if (v.kind == "crystal") {  // clear and smooth: little of the stone's grain, paler toward its points and along its edges
+          const float light = 0.3f * (c->look[0] + c->look[1] + c->look[2]), high = Clamp(p.at.y / v.height, 0, 1);
+          for (int i = 0; i < 3; ++i) colour[i] = (0.3f * colour[i] + 0.7f * light) * (0.75f + 0.6f * high + 0.5f * p.edge + 0.25f * soft);
+          rough = Clamp(0.16f + 0.25f * v.roughness + 0.1f * soft + 0.3f * p.crack, 0.08f, 1);
+        }
         if (moss > 0) {
           const float t = Clamp(0.5f + 0.5f * Fbm(p.at * 6.0f, s.seed + 100, 3) + 0.2f * grain, 0, 1);
           const float dark[3] = {0.155f, 0.20f, 0.075f}, light[3] = {0.36f, 0.40f, 0.16f};
@@ -730,6 +971,17 @@ void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValue
           rough += (0.72f - rough) * snow;
           n = Normalize(n + (f.n - n) * (0.75f * snow) + Vec3{grain, 0, -grain} * (0.04f * snow));
         }
+        if (soil) {  // the ground's own material, thrown and washed up its foot: highest in hollows and on what faces up
+          const float most = v.soil * std::min(0.7f * v.height, 0.35f * v.width);
+          const float high = most * (0.55f + 0.5f * patch + 0.5f * hollow + 0.35f * std::max(0.0f, n.y)) + 0.1f * most * grain;
+          if (const float t = 0.95f * (1 - Smooth(0.35f * high, high + 0.001f, p.at.y)); t > 0.003f) {
+            float g[5] = {};
+            Texel(*soil, p.at.x / ground->tile, p.at.z / ground->tile, 0.5f, g), Texel(*soil, (p.at.x + p.at.z) / ground->tile, p.at.y / ground->tile, 0.5f, g);
+            for (int i = 0; i < 3; ++i) colour[i] += (g[i] - colour[i]) * t;
+            rough += (Clamp(g[3], 0.5f, 1) - rough) * t;
+            n = Normalize(n + (f.n - n) * (0.5f * t));
+          }
+        }
         // the normal told as the shader puts it together: so much of the binormal, of the tangent, of the normal
         const float det = Dot(f.b, Cross(f.t, f.n));
         Vec3 told{0, 0, 1};
@@ -739,8 +991,13 @@ void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValue
         const float open = (1 - 0.75f * p.crack * (1 - 0.6f * snow)) * (1 - 0.25f * p.ledge) * (0.6f + 0.4f * foot) * (0.9f + 0.1f * c->look[4]);
         auto byte = [](float f01) { return static_cast<uint8_t>(Clamp(f01, 0, 1) * 255 + 0.5f); };
         const size_t to = static_cast<size_t>(((y0 + y) * size + x0 + x) * 4);
+        const float light = v.glow <= 0 ? 0 : v.glow * (v.kind == "crystal" ? 0.35f + 0.3f * soft + 0.35f * p.edge : p.crack * Smooth(0.45f, 0.95f, p.crack) * Clamp(0.75f + 0.6f * soft, 0, 1));
+        if (light > 0 && v.kind != "crystal") {  // (embers in its cracks)
+          const float hot[3] = {1, 0.33f, 0.06f}, t = std::min(1.0f, 1.3f * light);
+          for (int i = 0; i < 3; ++i) colour[i] += (hot[i] - colour[i]) * t;
+        }
         const uint8_t albedo[4] = {byte(colour[2]), byte(colour[1]), byte(colour[0]), 255}, normal[4] = {0, byte(told.x * 0.5f + 0.5f), 0, byte(told.y * 0.5f + 0.5f)};
-        const uint8_t spec[4] = {0, byte(rough), 0, 0}, ao[4] = {byte(open), byte(open), byte(open), 255};
+        const uint8_t spec[4] = {byte(light), byte(rough), 0, 0}, ao[4] = {byte(open), byte(open), byte(open), 255};
         std::copy(albedo, albedo + 4, &out->albedo[to]);
         std::copy(normal, normal + 4, &out->normal[to]);
         std::copy(spec, spec + 4, &out->spec[to]);
@@ -807,7 +1064,7 @@ std::string Dds(std::vector<uint8_t> bgra, int size) {  // 32 bits a texel, all 
 
 std::string Blueprint(const RockValues& v, const std::string& name, Vec3 lo, Vec3 hi) {
   const float wide = hi.x - lo.x, deep = hi.z - lo.z, tall = hi.y, far = Clamp(std::max({wide, deep, tall}) / 1.6f, 0.5f, 4);
-  const bool small = v.kind == "pebbles";  // (nothing to build round or to take the mass of)
+  const bool small = v.kind == "pebbles" || v.kind == "scree";  // (nothing to build round or to take the mass of)
   const float cutoffs[4] = {60 * far, 140 * far, 320 * far, far > 2 ? 1800.0f : 700 * far};
   char line[600];
   std::string t = "PropBlueprint {\n    Categories = {\n";
@@ -883,25 +1140,51 @@ bool ReadRockSurface(const std::string& name, const std::string& albedo, const s
   return true;
 }
 
-RockFiles MakeRock(const RockValues& v, const RockSurface& surface, const std::string& name, bool draft) {
+RockFiles MakeRock(const RockValues& v, const RockSurface& surface, const RockSurface* ground, const std::string& name, bool draft) {
   std::vector<Stone> stones = Stones(v);
-  const bool many = stones.size() > 1, large = v.kind == "cliff" || v.kind == "spire";
-  if (!many) Fit(&stones[0], v);
-  const int texture = draft ? 512 : large ? 2048 : 1024;
-  static const int wanted[3][4] = {{2500, 800, 200, 60}, {6000, 2000, 500, 120}, {1800, 630, 252, 126}};
+  if (stones.size() == 1) Fit(&stones[0], v);
+  else if (v.kind != "pebbles") FitAll(&stones, v);
+  std::stable_partition(stones.begin(), stones.end(), [](const Stone& s) { return !s.twin; });
+  const bool plain = v.kind == "boulder" || v.kind == "slab" || v.kind == "pebbles";
+  const int texture = draft ? 512 : plain ? 1024 : 2048;
+  static const struct {
+    const char* kind;
+    int wanted[4];
+  } budgets[] = {{"pebbles", {1800, 630, 252, 126}}, {"boulder", {2500, 800, 200, 60}}, {"slab", {2500, 800, 200, 60}}, {"group", {5000, 1700, 560, 130}}, {"scree", {7000, 3000, 1300, 320}}, {"columns", {5000, 2000, 800, 380}}, {"crystal", {3000, 1300, 560, 150}}, {"", {6000, 2000, 560, 140}}};
+  const int* wanted = budgets[0].wanted;
+  for (const auto& b : budgets)
+    if (wanted = b.wanted; v.kind == b.kind) break;
+  // (each stone by itself, all at once)
+  struct Part {
+    Mesh mesh;
+    std::vector<Mesh::Triangle> triangles[4];
+  };
+  std::vector<Part> parts(stones.size());
+  render::Jobs::Shared().Run(static_cast<int>(stones.size()), [&](int i) {
+    const Stone& s = stones[static_cast<size_t>(i)];
+    Part& part = parts[static_cast<size_t>(i)];
+    Thinner thin(FineMesh(s, draft ? std::max(6, s.grid / 2) : s.grid));
+    for (int k = 0; k < 4; ++k) {
+      float all = 0;
+      for (const Stone& o : stones) all += k == 3 && o.small ? 0 : o.share;
+      thin.To(std::max(12, static_cast<int>(static_cast<float>(wanted[k]) * s.share / all)));
+      part.triangles[k] = thin.Triangles();
+      if (k == 3) part.mesh = thin.Whole();
+    }
+  });
   Level levels[4];
+  size_t own = 0;  // the first level's indices that are no twin's
   for (size_t i = 0; i < stones.size(); ++i) {
     const Sheet sheet = SheetOf(stones[i]);
-    Thinner thin(FineMesh(stones[i], many ? (draft ? 9 : 12) : draft ? (large ? 24 : 18) : large ? 56 : 36));  // (a draft: quick, while a slider moves)
-    for (int k = 0; k < 4; ++k) {
-      thin.To(wanted[large ? 1 : many ? 2 : 0][k] / static_cast<int>(stones.size()));
-      AddTo(&levels[k], stones[i], sheet, thin.Whole(), thin.Triangles());
-    }
+    for (int k = 0; k < 4; ++k)
+      if (k < 3 || !stones[i].small) AddTo(&levels[k], stones[i], sheet, parts[i].mesh, parts[i].triangles[k]);
+    if (!stones[i].twin) own = levels[0].indices.size();
   }
   Baked baked;
   for (std::vector<uint8_t>* b : {&baked.albedo, &baked.normal, &baked.spec, &baked.ao}) b->assign(static_cast<size_t>(texture) * static_cast<size_t>(texture) * 4, 128);
-  const std::vector<Frame> frames = Frames(levels[0], texture);
-  for (const Stone& s : stones) BakeStone(s, frames, v, surface, texture, &baked);
+  const std::vector<Frame> frames = Frames(levels[0], own, texture);
+  for (const Stone& s : stones)
+    if (!s.twin) BakeStone(s, frames, v, surface, ground, texture, &baked);
   RockFiles out;
   out.texture = texture;
   Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};

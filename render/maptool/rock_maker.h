@@ -14,7 +14,8 @@ struct RockValues {
   int seed = 1;
   float width = 2, height = 1.4f;  // world units; height: above the ground
   float roughness = 0.5f, cracks = 0.3f, flat = 0.2f, moss = 0, snow = 0;  // 0..1
-  std::string material = "setonsr_rock_pale";
+  float soil = 0, glow = 0;                                                // 0..1: how far up the ground's material lies on it; its light (crystal: all of it, else its cracks)
+  std::string material = "setonsr_rock_pale", ground = "setonsr_soil";  // its stone; what lies at its foot
   bool operator==(const RockValues&) const = default;
 };
 
@@ -46,6 +47,7 @@ struct RockFiles {
 };
 // `name`: what the files are called by. `draft`: smaller textures, for while a value moves. The textures come uncompressed (texconv
 // makes the kept ones smaller).
-RockFiles MakeRock(const RockValues& values, const RockSurface& surface, const std::string& name, bool draft);
+// `ground`: the material of `values.ground` (null: no soil).
+RockFiles MakeRock(const RockValues& values, const RockSurface& surface, const RockSurface* ground, const std::string& name, bool draft);
 
 }  // namespace maptool
