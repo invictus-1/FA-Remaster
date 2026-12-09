@@ -369,7 +369,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -3609,7 +3609,7 @@ struct Panels::Impl {
 
   int partHow = 0;               // Add, Change, Check
   std::string partsOf, partKit, partPiece;
-  maptool::UnitPart partInks[3], partEdit;  // what is added next: a plate, a piece, a wire; the chosen one
+  maptool::UnitPart partInks[5], partEdit;  // what is added next, by its kind; the chosen one
   uint32_t partChosen = 0;
   std::vector<std::pair<float, float>> partPixels;  // the first place of the one being set
   Vec3 partFirst;                                   // that place in the world
@@ -3642,8 +3642,8 @@ struct Panels::Impl {
       if (k.name == name) return &k;
     return nullptr;
   }
-  enum { kPlate, kPiece, kWire, kArmor };
-  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : kPiece; }
+  enum { kPlate, kPiece, kWire, kArmor, kBarrel };
+  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : kPiece; }
   ImTextureID PartPicture(const maptool::Kit& kit, const maptool::KitPiece& piece) {
     std::unique_ptr<ImTextureData>& t = partPictures[kit.name + "/" + piece.name];
     if (!t) {
@@ -3690,6 +3690,9 @@ struct Panels::Impl {
       return out + own("slack", p.slack, p.slack >= 0) + own("stiff", p.stiff, p.stiff >= 0) + own("sag", p.sag, p.sag >= 0) + ",\"strands\":" + std::to_string(p.strands) + ",\"twist\":" + Number(p.twist) + word("socket", p.socket) +
              ",\"socket_size\":" + Number(p.socketSize) + word("armor", p.armor) + ",\"armor_size\":" + Number(p.armorSize) + ",\"armor_length\":" + Number(p.armorLength) + own("armor_gap", p.armorGap, p.armorGap > -1) +
              ",\"armor_turn\":" + Number(p.armorTurn) + word("armor_tone", p.armorTone);
+    if (kind == kBarrel)
+      return out + own("thickness", p.thickness, p.thickness > 0) + own("length", p.length, p.length > 0) + ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + own("count", static_cast<float>(p.count), p.count > 1) + own("spacing", p.spacing, p.spacing > 0) +
+             word("layout", p.layout) + (p.weapon ? ",\"keep_old\":" + std::string(p.keepOld ? "true" : "false") + own("clear", p.clear, p.clear > 0) : word("aim", p.aim)) + own("bore", p.bore, p.bore >= 0) + word("bore_tone", p.boreTone);
     return out + own("height", p.height, p.height > 0) + own("thickness", p.thickness, p.thickness > 0) + ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + own("count", static_cast<float>(p.count), p.count > 0) +
            own("gap", p.gap, p.gap >= 0) + (kind == kPlate ? word("fill", p.fill) + ",\"columns\":" + std::to_string(p.columns) + ",\"rows\":" + std::to_string(p.rows) : "");
   }
@@ -3918,6 +3921,203 @@ struct Panels::Impl {
       if (Button("Forget this one", {.width = -1})) Run("part_style", "{\"name\":" + maptool::Quoted(partStyle) + ",\"remove\":true}"), partStyle.clear();
     }
   }
+  // --- barrels: rows of sections, in place of a weapon's old ones or put there by hand ---
+
+  struct OldGun {  // a weapon's old barrels (part_barrels), world units
+    int number = 0;
+    std::string name;
+    size_t count = 0;
+    float length = 0, thick = 0;
+  };
+  std::vector<OldGun> partWeapons;
+  std::string weaponsOf;
+  int barrelTab = 0, section = 0, sectionHeld = -1;  // the chosen one; the one being dragged along the row
+  uint32_t sectionOf = 0;
+  maptool::BarrelSection sectionEdit;
+  const OldGun* OldOf(int weapon) {
+    if (weaponsOf != partsOf) {
+      weaponsOf = partsOf, partWeapons.clear();
+      Run("part_barrels", "{\"unit\":" + maptool::Quoted(partsOf) + "}", [this](const JsonValue& v) {
+        for (const JsonValue& w : v["weapons"].items)
+          if (const std::vector<JsonValue>& all = w["barrels"].items; !all.empty() && all[0]["long"].NumberOr(0) > 0)
+            partWeapons.push_back({static_cast<int>(w["weapon"].NumberOr(0)), w["name"].StringOr(""), all.size(), static_cast<float>(all[0]["long"].number), static_cast<float>(all[0]["thick"].NumberOr(0))});
+      });
+    }
+    for (const OldGun& w : partWeapons)
+      if (w.number == weapon) return &w;
+    return nullptr;
+  }
+  void OldGunsPanel() {
+    OldOf(0);
+    if (partWeapons.empty()) return Gap(12), Hint("Click on the unit to set one.");
+    Heading("Put it in place of");
+    maptool::UnitPart as = partInks[kBarrel];
+    as.size = 1, as.length = as.thickness = as.spacing = 0;  // (the old one's)
+    for (const OldGun& w : partWeapons)
+      if (Row(("##weapon" + std::to_string(w.number)).c_str(), w.name, w.count > 1 ? std::to_string(w.count) + " barrels" : "1 barrel", false))
+        Run("part_add", "{\"kit\":" + maptool::Quoted(partKit) + ",\"piece\":" + maptool::Quoted(partPiece) + ",\"weapon\":" + std::to_string(w.number) + "," + PartValues(as, kBarrel) + "}",
+            [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)), partHow = 1; });
+    Gap(6);
+    Hint("Or click on the unit to set one by hand.");
+  }
+  // The barrel as a whole.
+  Slid BarrelSliders(const maptool::Kit& kit, const maptool::KitPiece& piece, maptool::UnitPart* p) {
+    Slid all;
+    const OldGun* old = p->weapon ? OldOf(p->weapon) : nullptr;
+    auto times = [&](const char* label, float* v, float plain, float low, float high) {
+      float by = *v > 0 && plain > 0 ? *v / plain : 1;
+      const Slid s = Slider(label, &by, low, high, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+      if (s.changed) *v = std::fabs(by - 1) < 0.005f ? 0 : by * plain;
+      Both(&all, s);
+    };
+    if (!p->weapon) {
+      const char* names[] = {"Out of it", "Ahead", "Up"};
+      const char* words[] = {"", "ahead", "up"};
+      int aim = p->aim == "ahead" ? 1 : p->aim == "up" ? 2 : 0;
+      if (Choice("##aim", names, 3, &aim)) p->aim = words[aim], all = {true, true};
+      Tip("Where it points");
+      Gap(10);
+      Both(&all, Slider("Size", &p->size, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
+    }
+    times("Length", &p->length, old ? old->length : piece.size[1] * p->size, 0.2f, 4);
+    times("Thickness", &p->thickness, old ? old->thick : piece.size[0] * p->size, 0.2f, 4);
+    float bore = p->bore >= 0 ? p->bore : piece.bore;
+    const Slid opening = Slider("Opening", &bore, 0, 0.95f, {.unit = "%", .as = 100, .plain = piece.bore});
+    if (opening.changed) p->bore = std::fabs(bore - piece.bore) < 0.003f ? -1 : bore;
+    Both(&all, opening);
+    float many = static_cast<float>(std::max(p->count, 1));
+    const Slid counted = Slider("How many", &many, 1, 9, {.plain = 1});
+    if (counted.changed) p->count = many < 1.5f ? 0 : static_cast<int>(std::lround(many));
+    Both(&all, counted);
+    if (p->count > 1) {
+      const char* names[] = {"Side by side", "Stacked", "In a ring"};
+      const char* words[] = {"", "stack", "ring"};
+      int layout = p->layout == "stack" ? 1 : p->layout == "ring" ? 2 : 0;
+      if (Choice("##layout", names, 3, &layout)) p->layout = words[layout], all = {true, true};
+      Gap(8);
+      const float thick = p->thickness > 0 ? p->thickness : old ? old->thick : piece.size[0] * p->size;
+      times("Apart", &p->spacing, thick * 1.2f, 0.3f, 4);
+    }
+    Both(&all, Slider("Turn", &p->turn, -180, 180, {.unit = "\xC2\xB0"}));
+    if (old) {
+      times("Old parts cleared", &p->clear, std::max(old->thick, 0.001f), 0.5f, 8);
+      Tip("More takes away what sits beside the old barrel too");
+      Gap(6);
+      if (SwitchCard("Keep the old barrel", "It stays to be seen too", &p->keepOld)) all = {true, true};
+    }
+    Heading("Inside it");
+    const char* names[] = {"Dark", "Glowing", "Colour"};
+    float rgb[3] = {-1, -1, -1};
+    const std::string is = p->boreTone.empty() ? piece.boreTone : p->boreTone;
+    int inside = HexColour(is, rgb) ? 2 : is == "glow" ? 1 : 0;
+    if (Choice("##inside", names, 3, &inside)) p->boreTone = inside == 2 ? "#2080ff" : inside ? "glow" : "dark", all = {true, true};
+    if (inside == 2 && HexColour(p->boreTone, rgb)) {
+      Gap(8);
+      const Slid s = Colour("Colour", rgb, rgb, "Dark");
+      if (s.changed) p->boreTone = rgb[0] < 0 ? "dark" : Hex(rgb);
+      Both(&all, s);
+    }
+    Both(&all, ToneOf(kit, "Tone", &p->tone));
+    return all;
+  }
+  // Its sections as a row, the muzzle's on the right: a click chooses one, a drag moves it.
+  void SectionsPanel(const maptool::Kit& kit, const maptool::KitPiece& piece, const maptool::UnitPart& p) {
+    const std::vector<maptool::BarrelSection>& all = p.sections.empty() ? piece.sections : p.sections;
+    const int count = static_cast<int>(all.size());
+    if (!count) return;
+    if (sectionOf != p.id) sectionOf = p.id, section = count - 1, sectionHeld = -1;
+    section = std::clamp(section, 0, count - 1);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float wide = Room(), high = S(64), gap = S(3);
+    float sum = 0, most = 0.1f;
+    for (const maptool::BarrelSection& s : all) sum += std::sqrt(std::max(s.length, 0.05f)), most = std::max({most, s.thick, s.thickEnd});
+    ImGui::InvisibleButton("##sections", ImVec2(wide, high));
+    const bool held = ImGui::IsItemActive(), over = ImGui::IsItemHovered();
+    const float mouse = ImGui::GetIO().MousePos.x;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(at, ImVec2(at.x + wide, at.y + high), Ink(0.05f), S(kRoundInside));
+    const float room = wide - S(16) - gap * static_cast<float>(count - 1), least = std::min(S(9), room / static_cast<float>(count)), share = (room - least * static_cast<float>(count)) / sum;
+    float x = at.x + S(8);
+    int under = -1;
+    for (int i = 0; i < count; ++i) {
+      const maptool::BarrelSection& s = all[static_cast<size_t>(i)];
+      const float w = least + share * std::sqrt(std::max(s.length, 0.05f)), middle = at.y + high / 2, end = s.thickEnd > 0 ? s.thickEnd : s.shape == "cone" ? s.thick * 0.75f : s.thick;
+      if (mouse < x + w + gap / 2 && under < 0) under = i;
+      const float a = std::max(s.thick / most, 0.12f) * (high / 2 - S(8)), b = std::max(end / most, 0.12f) * (high / 2 - S(8));
+      const ImU32 fill = s.shape == "light" ? look.theme->accent : Ink(i == under && over ? 0.4f : 0.25f);
+      list->AddQuadFilled(ImVec2(x, middle - a), ImVec2(x + w, middle - b), ImVec2(x + w, middle + b), ImVec2(x, middle + a), fill);
+      if (i == section) list->AddRect(ImVec2(x - S(2), at.y + S(3)), ImVec2(x + w + S(2), at.y + high - S(3)), look.theme->accent, S(4), S(2));
+      x += w + gap;
+    }
+    if (under < 0) under = count - 1;
+    const std::string id = "\"id\":" + std::to_string(p.id);
+    auto one = [&](const char* more) { Run("part_section", "{" + id + ",\"section\":" + std::to_string(section + 1) + more + "}"); };
+    if (ImGui::IsItemActivated()) section = sectionHeld = under;
+    if (!held && sectionHeld >= 0) {
+      if (under != sectionHeld) one((",\"to\":" + std::to_string(under + 1)).c_str()), section = under;
+      sectionHeld = -1;
+    }
+    Tip("From its foot to its muzzle. Drag one to another place");
+    Gap(8);
+    const float third = (Room() / look.scale - 16) / 3;
+    if (Button("Add", {.enabled = count < 40, .width = third})) one(",\"insert\":true,\"shape\":\"collar\""), ++section;
+    ImGui::SameLine(0, S(8));
+    if (Button("Copy", {.enabled = count < 40, .width = third})) one(",\"copy\":true"), ++section;
+    ImGui::SameLine(0, S(8));
+    if (Button("Drop", {.enabled = count > 1, .width = -1})) one(",\"drop\":true"), section = std::max(section - 1, 0);
+    if (section >= count) return;
+    if (!dragging && !commands->Busy()) sectionEdit = all[static_cast<size_t>(section)];
+    maptool::BarrelSection& s = sectionEdit;
+    Slid slid;
+    Heading("This section");
+    const struct {
+      const char *shape, *name;
+    } shapes[] = {{"tube", "Tube"}, {"jacket", "Jacket"}, {"cone", "Cone"}, {"collar", "Collar"}, {"ribs", "Ribs"}, {"light", "Light"}, {"vents", "Vents"}, {"brake", "Brake"}};
+    const float fourth = (Room() / look.scale - 24) / 4;
+    for (int i = 0; i < 8; ++i) {
+      if (i % 4) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      if (Button(shapes[i].name, {.on = s.shape == shapes[i].shape, .width = fourth}) && s.shape != shapes[i].shape) s.shape = shapes[i].shape, s.tone.clear(), s.count = s.sides = 0, s.bevel = -1, slid = {true, true};
+    }
+    Gap(10);
+    const SliderLook share2{.unit = "%", .as = 100, .bySquare = true, .plain = 1};
+    Both(&slid, Slider("Length", &s.length, 0.05f, 20, share2));
+    Both(&slid, Slider("Thick", &s.thick, 0.1f, 4, share2));
+    float end = s.thickEnd > 0 ? s.thickEnd : s.shape == "cone" ? s.thick * 0.75f : s.thick;
+    if (const Slid e = Slider("Thick at its end", &end, 0.1f, 4, share2); e.changed || e.done) s.thickEnd = e.changed ? end : s.thickEnd, Both(&slid, e);
+    auto whole = [&](const char* label, int* v, int high2, const char* tip) {
+      float is = static_cast<float>(*v);
+      const Slid w = Slider(label, &is, 0, static_cast<float>(high2), {.plain = 0});
+      if (w.changed) *v = static_cast<int>(std::lround(is));
+      Tip(tip);
+      Both(&slid, w);
+    };
+    if (s.shape == "ribs" || s.shape == "light" || s.shape == "vents" || s.shape == "brake") whole("How many", &s.count, 24, "0: as many as usual");
+    whole("Sides", &s.sides, 32, "0: round, or a jacket's eight. 4 is square");
+    if (s.sides > 0 && s.sides < 4) s.sides = 4;
+    Gap(6);
+    if (SwitchCard("Slides with the recoil", "It moves back when the gun fires", &s.moves)) slid = {true, true};
+    if (s.shape == "light") {
+      Heading("Its light");
+      const char* ways[] = {"Its own", "Colour", "Army", "Off"};
+      float rgb[3] = {-1, -1, -1};
+      int way = s.tone == "army" ? 2 : s.tone == "off" ? 3 : HexColour(s.tone, rgb) ? 1 : 0;
+      if (Choice("##sectionlight", ways, 4, &way)) s.tone = way == 0 ? "" : way == 1 ? "#2080ff" : way == 2 ? "army" : "off", slid = {true, true};
+      if (way == 1 && HexColour(s.tone, rgb)) {
+        Gap(8);
+        const Slid c = Colour("Colour", rgb, rgb, "Own");
+        if (c.changed) s.tone = rgb[0] < 0 ? "" : Hex(rgb);
+        Both(&slid, c);
+      }
+    } else {
+      Both(&slid, ToneOf(kit, "Tone of this section", &s.tone));
+    }
+    Send("part_section",
+         id + ",\"section\":" + std::to_string(section + 1) + ",\"shape\":" + maptool::Quoted(s.shape) + ",\"length\":" + Number(s.length) + ",\"thick\":" + Number(s.thick) + ",\"thick_end\":" + Number(s.thickEnd) + ",\"tone\":" + (s.tone.empty() ? "null" : maptool::Quoted(s.tone)) +
+             ",\"sides\":" + std::to_string(s.sides) + ",\"count\":" + std::to_string(s.count) + ",\"moves\":" + (s.moves ? "true" : "false") + (s.bevel >= 0 ? ",\"bevel\":" + Number(s.bevel) : ""),
+         slid);
+  }
+
   void PartsPanel() {
     Title("Parts", "Plates, ready-made pieces and wires for this unit. Its own files stay as they are.");
     const std::string shown = commands->UnitShown();
@@ -3954,13 +4154,19 @@ struct Panels::Impl {
     }
     const maptool::Kit& kit = *KitNamed(partKit);
     if (!kit.Piece(partPiece) && !kit.pieces.empty()) partPiece = kit.pieces[0].name;
-    const char* kinds[] = {"Plates", "Pieces", "Wires"};
-    for (int k = 0; k < 3; ++k)
-      if (Pieces(kit, kinds[k], &partPiece, [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) partPixels.clear(), partStyle.clear();
+    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels"};
+    for (int k = 0; k <= kBarrel; ++k)
+      if (k != kArmor && Pieces(kit, kinds[k], &partPiece, [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) partPixels.clear(), partStyle.clear();
     OwnStyles();
     const maptool::KitPiece* piece = kit.Piece(partPiece);
     if (!piece) return;
     const int kind = KindOf(*piece);
+    if (kind == kBarrel) {
+      OldGunsPanel();
+      Heading(piece->title.c_str());
+      BarrelSliders(kit, *piece, &partInks[kind]);
+      return PartsRoom();
+    }
     Heading(piece->title.c_str());
     Hint(kind == kWire ? "Click where it starts, then where it ends." : !partInks[kind].fill.empty() ? "Click on a flat face of the unit." : "Click on the unit to set one. Drag for a row.");
     Gap(8);
@@ -3993,10 +4199,16 @@ struct Panels::Impl {
     Heading(piece->title.c_str());
     if (made)
       for (const std::string& note : made->notes) Hint(note.c_str());
-    Hint(kind == kWire ? "Drag its dots. A double click on the wire adds one, a double click on a dot takes it away." : !p->fill.empty() ? "Drag it to another flat face." : p->points.size() > 1 ? "Drag its dots to move the row." : "Drag it on the unit to move it.");
+    Hint(p->weapon ? "It is in place of the old one." : kind == kWire ? "Drag its dots. A double click on the wire adds one, a double click on a dot takes it away." : !p->fill.empty() ? "Drag it to another flat face." : p->points.size() > 1 ? "Drag its dots to move the row." : "Drag it on the unit to move it.");
     Gap(8);
-    const Slid slid = PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
-    Send("part_set", id + "," + PartValues(partEdit, kind), slid);
+    if (kind == kBarrel) {
+      const char* tabs[] = {"The barrel", "Its sections"};
+      Choice("##barreltab", tabs, 2, &barrelTab);
+      Gap(10);
+      if (barrelTab) SectionsPanel(*kit, *piece, *p);
+    }
+    const Slid slid = kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
+    if (kind != kBarrel || !barrelTab) Send("part_set", id + "," + PartValues(partEdit, kind), slid);
     Heading("Moves with");
     const render::Model* model = picture->world()->models.Unit(partsOf);
     const int first = p->bone >= 0 ? p->bone : p->points.front().bone, last = p->bone >= 0 ? p->bone : p->points.back().bone;
@@ -4008,7 +4220,7 @@ struct Panels::Impl {
     ImGui::SameLine(0, S(8));
     if (Button("Where it lies", {.enabled = p->bone >= 0, .width = -1})) Run("part_set", "{" + id + ",\"bone\":null}");
     std::string other = p->piece;
-    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run("part_set", "{" + id + ",\"piece\":" + maptool::Quoted(other) + "}");
+    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run("part_set", "{" + id + ",\"piece\":" + maptool::Quoted(other) + (kind == kBarrel ? ",\"sections\":null}" : "}"));
     Heading("Keep its look");
     Search("##stylename", styleName, sizeof styleName, "A name, like Blue hose", false);
     Gap(8);
@@ -4087,7 +4299,7 @@ struct Panels::Impl {
     if (partPressed && !ImGui::IsMouseDown(0)) partPressed = false, sets = kind != kWire || (far && over);
     if (!over && partPixels.empty()) return;
     std::vector<std::pair<float, float>> pixels = partPixels;
-    if (over && (pixels.empty() || (far && (kind != kPlate || partInks[kind].fill.empty())))) pixels.emplace_back(m.x, m.y);
+    if (over && (pixels.empty() || (far && kind != kBarrel && (kind != kPlate || partInks[kind].fill.empty())))) pixels.emplace_back(m.x, m.y);
     std::string places;
     for (const auto& [x, y] : pixels) places += (places.empty() ? "" : ",") + Pixel(x, y);
     const std::string values = "{\"kit\":" + maptool::Quoted(partKit) + ",\"piece\":" + maptool::Quoted(partPiece) + "," + PartValues(partInks[kind], kind);
@@ -4124,7 +4336,7 @@ struct Panels::Impl {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     std::vector<ImVec2> dots;
     int nearest = -1;
-    if (p) {
+    if (p && !p->weapon) {
       float closest = S(11);
       for (const Vec3& at : commands->PartHandles(partsOf, p->id)) {
         ImVec2 d;
