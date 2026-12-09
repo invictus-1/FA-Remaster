@@ -84,6 +84,10 @@ def schema_of(values, camera):
             each = 2 if v["type"] == "points" else 3
             pair = {"type": "array", "minItems": each, "maxItems": each, "items": {"type": "number", "minimum": v["low"], "maximum": v["high"]}}
             p = {"type": "array", "minItems": 1, "maxItems": 200, "items": pair}
+        elif v["type"] == "names":
+            p = {"anyOf": [{"type": "string"}, {"type": "array", "minItems": 1, "maxItems": 50, "items": {"type": "string"}}]}
+        elif v["type"] == "sections":
+            p = {"type": "array", "minItems": 1, "maxItems": 40, "items": {"type": "object"}}
         else:
             p = {"type": kinds[v["type"]]}
             if "low" in v:

@@ -31,8 +31,23 @@ struct KitMesh {
   std::vector<std::array<uint32_t, 3>> triangles;
   std::vector<int> roles;  // of the kit's, one a triangle
 };
+// [barrels] A barrel is a row of sections along a line, the muzzle's last. Lengths and thicknesses in barrels' thicknesses (1: as thick as the barrel).
+struct BarrelSection {
+  std::string shape = "tube";  // tube, jacket (flat sides), cone, collar, ribs, light (lit rings sunk between collars), vents, brake
+  float length = 1, thick = 1, thickEnd = 0;  // (0: as thick as it begins; a cone's: three quarters)
+  std::string tone;   // one of the kit's, or a colour; a light's: the light's colour, army or off ("": its own)
+  float bevel = -1;   // (below 0: the shape's)
+  int sides = 0, count = 0;  // (0: the shape's) count: ribs, lit rings, vents round it, a brake's openings along it
+  bool moves = false;        // it slides with the recoil
+  bool operator==(const BarrelSection&) const = default;
+};
+bool ReadSection(const render::JsonValue& v, BarrelSection* section, std::string* why);  // what is not given stays
+bool ReadSections(const render::JsonValue& v, std::vector<BarrelSection>* out, std::string* why);
+std::string SectionsJson(const std::vector<BarrelSection>& sections);
+float LengthOf(const std::vector<BarrelSection>& sections);
+
 struct KitPiece {
-  std::string name, title, kind;  // plate, piece, wire, armor (over a wire: links of its own, y along the wire, z away from the hull)
+  std::string name, title, kind;  // plate, piece, wire, armor (over a wire: links of its own, y along the wire, z away from the hull), barrel
   int role = 0;                   // the one `tone` changes
   std::vector<std::array<float, 2>> outline;  // a plate's, anticlockwise; its middle at 0, 0
   std::vector<std::array<float, 2>> edge;     // inset and height, from foot to top
@@ -44,7 +59,10 @@ struct KitPiece {
   float fits = 0;              // an armor's: how thick a wire it is made for
   std::string armor;           // a wire's own, a piece of the same kit ("": none)
   std::string socket;          // at both of a wire's ends: a piece of the same kit ("": none)
-  float size[3] = {0, 0, 0};   // wide, high, thick (a wire's: its link's, its pitch, its thickness)
+  float size[3] = {0, 0, 0};   // wide, high, thick (a wire's: its link's, its pitch, its thickness; a barrel's: thick, long, thick)
+  std::vector<BarrelSection> sections;  // a barrel's
+  float bore = 0;                       // its muzzle's opening, a share of its end (0: closed)
+  std::string boreTone;                 // ("": dark)
 };
 struct Kit {
   std::string name, title;  // name: its folder
@@ -82,6 +100,16 @@ struct UnitPart {
   std::string socket, armor, armorTone;    // a wire's: pieces of the kit, or none ("": the kit's)
   float socketSize = 1, armorSize = 1, armorLength = 1, armorTurn = 0;  // times the kit's; degrees round the wire
   float armorGap = -9;                     // between two, in lengths of one; below 0 they overlap (-9: the kit's)
+  // a barrel's. `weapon` (from 1; 0: put there by hand, one place each): in place of that weapon's old ones; its points are then pairs, where
+  // it begins and its muzzle, their normals along it
+  int weapon = 0;
+  std::vector<BarrelSection> sections;     // (none: the kit's)
+  float length = 0, spacing = 0;           // world units; 0: the old one's, the kit's; as much as they need
+  std::string layout, aim;                 // several (count): side (""), stack, ring; by hand: out (""), ahead, up
+  float bore = -1;                         // (below 0: the kit's)
+  std::string boreTone;
+  bool keepOld = false;                    // the old one stays to be seen
+  float clear = 0;                         // what lies this near its line goes with the old one, world units (0: as thick as it was)
   bool operator==(const UnitPart&) const = default;
 };
 struct UnitParts {
@@ -114,6 +142,11 @@ struct MadePart {
   std::vector<std::string> notes;
   int pieces = 0;
   float length = 0, slack = 0;  // a wire's
+  std::vector<uint32_t> body;   // a triangle's: which of its plates or barrels it belongs to
+  std::vector<uint32_t> like;   // a body's: those with the same number are the same shape, made the same way round
+  std::vector<uint32_t> hides;  // triangles of the unit's own (UnitSurface::corners / 3) that are not drawn
+  float thick = 0, gone = 0;    // a barrel's thickness and how far the old one reached, world units
+  std::vector<float> ends;      // where its sections end along it, from 0, world units
 };
 
 // What a part is made of before its edges are known: places and their bones; triangles, anticlockwise seen from outside.
@@ -122,11 +155,30 @@ struct RawPart {
   std::vector<int> bone;
   std::vector<std::array<uint32_t, 3>> triangles;
   std::vector<int> role;  // of the kit's
+  std::vector<uint32_t> body;  // (MadePart::body)
+  uint32_t now = 0;
   std::vector<render::Vec3> normal;  // a place's, where it is known (the triangles' own decide elsewhere)
   uint32_t Add(render::Vec3 p, int b) { return at.push_back(p), bone.push_back(b), static_cast<uint32_t>(at.size() - 1); }
   void Face(uint32_t a, uint32_t b, uint32_t c, int r, bool flip) {
-    triangles.push_back(flip ? std::array<uint32_t, 3>{a, c, b} : std::array<uint32_t, 3>{a, b, c}), role.push_back(r);
+    triangles.push_back(flip ? std::array<uint32_t, 3>{a, c, b} : std::array<uint32_t, 3>{a, b, c}), role.push_back(r), body.push_back(now);
   }
+};
+
+struct BarrelTones {  // a section's, places of the palette
+  int own = 0, light = 0, dark = 0, bore = 0;
+};
+struct BarrelLine {
+  render::Vec3 from, along, across, up;
+  float length = 1, thick = 1, bore = 0;
+  int fixed = 0, moving = 0;  // bones
+};
+// `level`: 0 all of it, 1 half the sides, 2 and 3 plain tubes. `ends`: where each section ends.
+void AddBarrel(const std::vector<BarrelSection>& sections, const std::vector<BarrelTones>& tones, const BarrelLine& line, int level, RawPart* raw, std::vector<float>* ends);
+
+struct OldBarrel {  // one of a weapon's, as the unit has it
+  bool found = false;
+  PaintPoint base, end;
+  float length = 0, thick = 0, reach = 0;  // world units; reach: how far its widest lies from its line
 };
 
 struct Turret {  // a weapon's
@@ -142,6 +194,9 @@ class PartMaker {
   std::shared_ptr<const MadePart> Make(const Kit& kit, const UnitPart& part, bool rough, std::string* why) const;
   const std::shared_ptr<const render::UnitSurface>& Surface() const { return surface_; }
   std::vector<Turret> turrets;  // the unit's
+  int level = 0;                // (a barrel's, AddBarrel)
+  // The old barrel behind a muzzle: what lies round its line from there back to its turret. `room`: how near the next muzzle is, halved.
+  OldBarrel Old(int muzzle, int fixed, int moving, float room) const;
 
  private:
   struct Frame {  // where a plate or a piece sits
@@ -155,6 +210,8 @@ class PartMaker {
   bool Under(const Frame& f, float x, float y, float from, float most, float* height) const;
   void AddPlate(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, int role, RawPart* raw, MadePart* made, const std::vector<FlatPoint>* shape = nullptr) const;
   bool AddFaces(const KitPiece& piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, int role, RawPart* raw, MadePart* made, std::string* why) const;
+  void HideOld(const PaintPoint& base, const PaintPoint& end, float reach, std::vector<uint32_t>* hides) const;
+  bool AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   const UnitFaces& Faces() const;
   void AddPiece(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, const std::vector<int>& roles, RawPart* raw, MadePart* made) const;
   bool AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const;

@@ -106,7 +106,7 @@ void Finish(const RawPart& raw, const std::vector<KitRole>& roles, bool turned, 
       corners[k] = where->second;
     }
     if (turned) std::swap(corners[1], corners[2]);  // (the order the unit's own triangles have)
-    made->triangles.push_back(corners), made->role.push_back(static_cast<uint8_t>(r));
+    made->triangles.push_back(corners), made->role.push_back(static_cast<uint8_t>(r)), made->body.push_back(raw.body[t]);
   }
 }
 
@@ -350,6 +350,16 @@ bool PartMaker::AddFaces(const KitPiece& piece, const UnitPart& part, const std:
   for (const Flat& e : piece.edge) deepest = std::max(deepest, e[0]);
   const float gap = part.gap >= 0 ? part.gap : piece.gap * part.size, thick = part.thickness > 0 ? part.thickness : piece.size[2] * part.size, c = std::cos(part.turn * kDegree), s = std::sin(part.turn * kDegree);
   size_t covered = 0, narrow = 0, holes = 0;
+  std::vector<std::vector<Flat>> shapes;
+  auto cellOf = [&](const std::vector<Flat>& one, float wide, float tall) {
+    for (size_t k = 0; k < shapes.size(); ++k) {
+      bool same = shapes[k].size() == one.size();
+      for (size_t n = 0; n < one.size() && same; ++n) same = std::hypot(shapes[k][n][0] - one[n][0], shapes[k][n][1] - one[n][1]) < std::min(wide, tall) * 0.03f;
+      if (same) return static_cast<uint32_t>(k);
+    }
+    shapes.push_back(one);
+    return static_cast<uint32_t>(shapes.size() - 1);
+  };
   for (size_t i = 0; i < all.size(); ++i) {
     const UnitFace& face = Faces().All()[static_cast<size_t>(all[i])];
     if (i) {  // (one found by itself, with other things on it or against another part of the unit: left as it is)
@@ -393,7 +403,9 @@ bool PartMaker::AddFaces(const KitPiece& piece, const UnitPart& part, const std:
         Frame f;
         f.at = face.Place(m), f.across = face.across, f.up = face.up, f.out = face.normal;
         AddPlate(piece, part, f, wide, tall, face.bone, false, role, raw, made, &one);
-        ++made->pieces, ++made0;
+        // (the cells of faces alike: the same shape)
+        ++made->pieces, ++made0, ++raw->now;
+        made->like.push_back(cellOf(one, wide, tall));
       }
     narrow += made0 == 0;
   }
@@ -401,6 +413,80 @@ bool PartMaker::AddFaces(const KitPiece& piece, const UnitPart& part, const std:
   if (part.fill == "alike") made->notes.push_back("on " + std::to_string(all.size() - covered - narrow) + (all.size() - covered - narrow == 1 ? " face" : " faces") + (covered ? "; " + std::to_string(covered) + " more like it have something on them" : ""));
   if (narrow) made->notes.push_back(std::to_string(narrow) + " faces are too narrow for it");
   if (holes) made->notes.push_back("things stand on " + std::to_string(holes) + " of the faces: look whether the plate goes through them");
+  return true;
+}
+
+bool PartMaker::AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const {
+  const std::vector<BarrelSection>& sections = part.sections.empty() ? piece.sections : part.sections;
+  auto lightest = [&](bool lit) {  // (its light; or what its openings show)
+    int best = -1;
+    for (size_t i = 0; i < kit.roles.size(); ++i) {
+      const KitRole &r = kit.roles[i], *b = best < 0 ? nullptr : &kit.roles[static_cast<size_t>(best)];
+      if (lit ? r.glow > 0 && (!b || r.glow > b->glow) : r.glow <= 0 && !r.army && (!b || r.color[0] + r.color[1] + r.color[2] < b->color[0] + b->color[1] + b->color[2])) best = static_cast<int>(i);
+    }
+    return best;
+  };
+  const int dark = std::max(lightest(false), 0), glow = lightest(true);
+  auto toned = [&](const std::string& tone, int own) {
+    float color[3];
+    if (tone.empty()) return roles[static_cast<size_t>(own)];
+    KitRole now = (*palette)[static_cast<size_t>(roles[static_cast<size_t>(own)])];
+    if (now.glow > 0 && tone == "army") now.name += " army", now.army = true;
+    else if (now.glow > 0 && tone == "off") now.name += " off", now.glow = 0, now.roughness = 0.4f, now.color[0] *= 0.15f, now.color[1] *= 0.15f, now.color[2] *= 0.15f;
+    else if (ColorOf(tone, color)) now.name += " " + tone, now.army = false, std::copy(color, color + 3, now.color);
+    else if (const int k = kit.Role(tone); k >= 0) return roles[static_cast<size_t>(k)];
+    else return *why = "the kit " + kit.name + " has no tone \"" + tone + "\", and a colour is #rrggbb", -1;
+    if (const auto at = std::find(palette->begin(), palette->end(), now); at != palette->end()) return static_cast<int>(at - palette->begin());
+    palette->push_back(now);
+    return static_cast<int>(palette->size()) - 1;
+  };
+  std::vector<BarrelTones> tones;
+  const std::string& boreTone = part.boreTone.empty() ? piece.boreTone : part.boreTone;
+  for (const BarrelSection& s : sections) {
+    BarrelTones t;
+    const bool light = s.shape == "light";
+    t.own = toned(light ? "" : s.tone, piece.role), t.dark = roles[static_cast<size_t>(dark)];
+    t.light = glow < 0 ? t.own : toned(light ? s.tone : "", glow);
+    t.bore = boreTone == "glow" && glow >= 0 ? roles[static_cast<size_t>(glow)] : toned(boreTone, boreTone.starts_with("#") && glow >= 0 ? glow : dark);
+    if (t.own < 0 || t.light < 0 || t.bore < 0) return false;
+    tones.push_back(t);
+  }
+  float widest = 0;
+  for (const BarrelSection& s : sections) widest = std::max({widest, s.thick, s.thickEnd});
+  if (part.weapon && points.size() % 2) return *why = "a barrel in place of an old one has two places", false;
+  if (!part.layout.empty() && part.layout != "side" && part.layout != "stack" && part.layout != "ring") return *why = "layout is side, stack or ring", false;
+  if (!part.aim.empty() && part.aim != "out" && part.aim != "ahead" && part.aim != "up") return *why = "aim is out, ahead or up", false;
+  if (part.count > 12) return *why = "12 barrels at most", false;
+  const int count = std::max(part.count, 1);
+  for (size_t i = 0; i < points.size(); i += part.weapon ? 2 : 1) {
+    BarrelLine line;
+    line.thick = part.thickness > 0 ? part.thickness : piece.size[2] * part.size, line.bore = part.bore >= 0 ? part.bore : piece.bore;
+    const PaintPoint &base = points[i], &end = points[part.weapon ? i + 1 : i];
+    line.fixed = base.bone, line.moving = end.bone;
+    line.along = part.weapon ? end.normal : part.aim == "ahead" ? Vec3{0, 0, 1} : part.aim == "up" ? Vec3{0, 1, 0} : base.normal;
+    SurfaceAxes(line.along, part.turn, &line.across, &line.up);
+    // (round the line the way AddBarrel goes)
+    if (Dot(Cross(line.across, line.up), line.along) < 0) line.across = line.across * -1.0f;
+    const float own = LengthOf(sections) * line.thick;
+    // an old one's: its muzzle stays where it was, its length goes back from there
+    line.length = part.length > 0 ? part.length : part.weapon ? Dot(end.at - base.at, line.along) * scale_ : own;
+    if (line.length < line.thick * 0.1f) return *why = "it is too short", false;
+    const Vec3 from = part.weapon ? end.at * scale_ - line.along * line.length : base.at * scale_ - line.along * (line.thick * 0.1f);
+    const float apart = part.spacing > 0 ? part.spacing : widest * line.thick * 1.06f, ring = apart * 0.5f / std::max(std::sin(3.14159265f / static_cast<float>(std::max(count, 2))), 1e-3f);
+    for (int k = 0; k < count; ++k) {
+      const float off = static_cast<float>(k) - static_cast<float>(count - 1) * 0.5f, a = 3.14159265f * (0.5f + 2 * static_cast<float>(k) / static_cast<float>(count));
+      line.from = from + line.along * part.lift + (count == 1 ? Vec3{} : part.layout == "ring" ? line.across * (ring * std::cos(a)) + line.up * (ring * std::sin(a)) : (part.layout == "stack" ? line.up : line.across) * (apart * off));
+      AddBarrel(sections, tones, line, level, raw, &made->ends);
+      ++raw->now, ++made->pieces, made->like.push_back(0);
+      for (int side = 0; side < 2; ++side) {  // (its outline from the side and from above)
+        made->lines.emplace_back();
+        const Vec3 out = (side ? line.up : line.across) * (line.thick * 0.5f), far = line.along * line.length, corner[5] = {line.from - out, line.from + out, line.from + far + out, line.from + far - out, line.from - out};
+        for (int c = 0; c < 5; ++c) made->lines.back().push_back({line.moving, corner[c] * (1 / scale_), line.up, c == 0});
+      }
+    }
+    made->thick = line.thick, made->length = line.length;
+    if (part.weapon && !part.keepOld) HideOld(base, end, part.clear > 0 ? part.clear : line.thick * 0.6f, &made->hides);
+  }
   return true;
 }
 
@@ -463,6 +549,10 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       points.pop_back();
       for (PaintPoint& p : points) p.bone = side.back().bone;
     }
+    if (piece->kind == "barrel") {
+      if (!AddBarrels(kit, *piece, part, points, roles, &palette, &raw, made.get(), why)) return nullptr;
+      continue;
+    }
     if (piece->kind == "wire") {
       if (!AddWire(kit, *piece, part, points, flip, roles, armorRoles, plain, rough, &raw, made.get(), why)) return nullptr;
       continue;
@@ -485,7 +575,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       const Frame f = Seat(p, across, up, wide, high, thick, piece->kind == "plate");
       if (piece->kind == "plate") AddPlate(*piece, part, f, wide, high, p.bone, flip, roles[static_cast<size_t>(piece->role)], &raw, made.get());
       else AddPiece(*piece, part, f, wide, high, p.bone, flip, roles, &raw, made.get());
-      ++made->pieces;
+      ++made->pieces, ++raw.now, made->like.push_back(flip);
     };
     if (points.size() == 1) {
       place(points[0], {}, wide0);
@@ -538,10 +628,30 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
 }
 
 std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int width, int height, const float army[3]) {
+  std::vector<KitRole> palette = kit.roles;
   std::vector<Vec3> at;
   std::vector<std::array<uint32_t, 3>> triangles;
   std::vector<int> role;
-  if (piece.kind == "plate") {
+  if (piece.kind == "barrel") {
+    RawPart raw;
+    std::vector<BarrelTones> tones;
+    int glow = piece.role, dark = piece.role;
+    for (size_t i = 0; i < kit.roles.size(); ++i) {
+      if (kit.roles[i].glow > 0) glow = static_cast<int>(i);
+      else if (!kit.roles[i].army && kit.roles[i].color[0] < kit.roles[static_cast<size_t>(dark)].color[0]) dark = static_cast<int>(i);
+    }
+    for (const BarrelSection& s : piece.sections) {
+      const int own = s.tone.empty() || s.shape == "light" || kit.Role(s.tone) < 0 ? piece.role : kit.Role(s.tone);
+      int light = glow;
+      if (float c[3]; s.shape == "light" && ColorOf(s.tone, c)) palette.push_back(kit.roles[static_cast<size_t>(glow)]), std::copy(c, c + 3, palette.back().color), light = static_cast<int>(palette.size()) - 1;
+      tones.push_back({own, light, dark, piece.boreTone == "glow" ? glow : dark});
+    }
+    BarrelLine line;
+    line.along = Normalize(Vec3{0.8f, 0.45f, 0.55f}), line.across = Normalize(Cross(Vec3{0, 1, 0}, line.along)), line.up = Cross(line.along, line.across);
+    line.thick = piece.size[2], line.length = piece.size[1], line.bore = piece.bore;
+    AddBarrel(piece.sections, tones, line, 0, &raw, nullptr);
+    at = raw.at, triangles = raw.triangles, role = raw.role;
+  } else if (piece.kind == "plate") {
     const uint32_t n = static_cast<uint32_t>(piece.outline.size());
     std::vector<Flat> top;
     for (size_t k = 0; k < piece.edge.size(); ++k) {
@@ -597,7 +707,7 @@ std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int wid
     if (std::fabs(area) < 1e-6f) continue;
     Vec3 n = Normalize(Cross(b - a, c - a));
     if (n.z < 0) n = n * -1;
-    const KitRole& r = kit.roles[static_cast<size_t>(role[t])];
+    const KitRole& r = palette[static_cast<size_t>(role[t])];
     const Vec3 half = Normalize(lit + Vec3{0, 0, 1});
     const float shade = 0.5f + 1.0f * std::max(Dot(n, lit), 0.0f), shine = 0.3f * r.metal * std::pow(std::max(Dot(n, half), 0.0f), 24.0f);
     std::array<float, 3> now;

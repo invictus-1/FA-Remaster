@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 #include "../bp_reader.h"
 #include "../world.h"
@@ -23,6 +24,16 @@ struct MapCommands::PartBench {
   std::map<uint32_t, std::shared_ptr<const MadePart>> made;
   std::shared_ptr<const void> now = std::make_shared<int>(0);  // (another one after every change)
   BoneTurns posed;
+  std::vector<uint32_t> hides;  // [barrels] the unit's own triangles its parts are in place of (in order)
+};
+
+// [barrels] A model drawn without some of its triangles.
+struct MapCommands::HiddenFaces {
+  const render::Model* model = nullptr;
+  std::shared_ptr<const PartMaker> maker;
+  std::vector<uint32_t> hides;
+  render::gfx::Buffer mine;
+  std::vector<render::ModelLod> was;
 };
 
 namespace {
@@ -70,6 +81,11 @@ bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::stri
   take("strength", &p->strength, -1), take("twist", &p->twist, 0), take("socket_size", &p->socketSize, 1), take("armor_size", &p->armorSize, 1), take("armor_length", &p->armorLength, 1);
   take("armor_turn", &p->armorTurn, 0), take("armor_gap", &p->armorGap, -9);
   p->strands = NullGiven(v, "strands") ? 1 : static_cast<int>(v["strands"].NumberOr(p->strands));
+  take("length", &p->length, 0), take("spacing", &p->spacing, 0), take("bore", &p->bore, -1), take("clear", &p->clear, 0);
+  text("layout", &p->layout), text("aim", &p->aim), text("bore_tone", &p->boreTone);
+  p->keepOld = Yes(v["keep_old"], p->keepOld);
+  if (NullGiven(v, "sections")) p->sections.clear();
+  else if (v["sections"].kind == JsonValue::Array && !ReadSections(v["sections"], &p->sections, why)) return false;
   text("tone", &p->tone), text("glow", &p->glow), text("socket", &p->socket), text("armor", &p->armor), text("armor_tone", &p->armorTone);
   if (!model) return true;
   if (NullGiven(v, "bone")) p->bone = -1;
@@ -87,6 +103,11 @@ std::string ValuesJson(const UnitPart& p, const render::Model* model) {
   put("columns", static_cast<float>(p.columns), p.columns > 1), put("rows", static_cast<float>(p.rows), p.rows > 1);
   for (const auto& [name, value] : {std::pair{"fill", &p.fill}, std::pair{"tone", &p.tone}, std::pair{"glow", &p.glow}, std::pair{"socket", &p.socket}, std::pair{"armor", &p.armor}, std::pair{"armor_tone", &p.armorTone}})
     if (!value->empty()) out += ",\"" + std::string(name) + "\":" + Quoted(*value);
+  put("length", p.length, p.length > 0), put("spacing", p.spacing, p.spacing > 0), put("bore", p.bore, p.bore >= 0), put("clear", p.clear, p.clear > 0), put("weapon", static_cast<float>(p.weapon), p.weapon > 0);
+  for (const auto& [name, value] : {std::pair{"layout", &p.layout}, std::pair{"aim", &p.aim}, std::pair{"bore_tone", &p.boreTone}})
+    if (!value->empty()) out += ",\"" + std::string(name) + "\":" + Quoted(*value);
+  if (p.keepOld) out += ",\"keep_old\":true";
+  if (!p.sections.empty()) out += ",\"sections\":" + SectionsJson(p.sections);
   if (model && p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(*model, p.bone));
   return out + ",\"mirror\":" + YesNo(p.mirror);
 }
@@ -180,6 +201,112 @@ std::vector<Turret> MapCommands::TurretsOf(const std::string& unit) const {
   return out;
 }
 
+// [barrels] The weapons' old barrels, as the unit has them: each weapon with a muzzle that something round lies behind.
+std::vector<MapCommands::WeaponBarrels> MapCommands::BarrelsOf(const std::string& unit) {
+  std::vector<WeaponBarrels> out;
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  PartBench* bench = BenchOf(unit);
+  render::BpValue bp;
+  if (const auto text = vfs_->ReadFile(picture_->world()->models.UnitBlueprintPath(unit))) render::ReadBlueprintFile(*text, &bp);
+  if (!bench) return out;
+  auto under = [&](int bone, int root) {
+    for (int at = bone, k = 0; at >= 0 && k < 300; at = model->bones[static_cast<size_t>(at)].parent, ++k)
+      if (at == root) return true;
+    return false;
+  };
+  struct Muzzle {
+    int bone, moving, fixed;
+  };
+  std::vector<std::vector<Muzzle>> all;
+  std::vector<Vec3> places;
+  const float near = Length(model->boundsMax - model->boundsMin) * 0.004f;
+  for (const render::BpValue& w : bp["Weapon"].items) {
+    all.emplace_back();
+    const int pitch = BoneOf(*model, w["TurretBonePitch"].StringOr(""));
+    for (const render::BpValue& rack : w["RackBones"].items) {
+      const int held = BoneOf(*model, rack["RackBone"].StringOr(""));
+      for (const render::BpValue& m : rack["MuzzleBones"].items) {
+        const int bone = BoneOf(*model, m.StringOr(""));
+        if (bone < 0) continue;
+        const Vec3 at = model->bones[static_cast<size_t>(bone)].position;
+        if (std::any_of(all.back().begin(), all.back().end(), [&](const Muzzle& o) { return Length(model->bones[static_cast<size_t>(o.bone)].position - at) < near; })) continue;
+        const int moving = held >= 0 && w["RackRecoilDistance"].NumberOr(0) != 0 ? held : pitch >= 0 ? pitch : held >= 0 ? held : bone;
+        all.back().push_back({bone, moving, pitch >= 0 && under(moving, pitch) ? pitch : moving});
+        places.push_back(at);
+      }
+    }
+  }
+  for (size_t i = 0; i < all.size(); ++i) {
+    WeaponBarrels b;
+    const render::BpValue& w = bp["Weapon"].items[i];
+    b.number = static_cast<int>(i) + 1, b.name = w["DisplayName"].StringOr(w["Label"].StringOr(""));
+    for (const Muzzle& m : all[i]) {
+      const render::ModelBone& bone = model->bones[static_cast<size_t>(m.bone)];
+      const Vec3 along = Rotate(bone.rotation, Vec3{0, 0, 1});
+      float room = 1e9f;
+      for (Vec3 p : places) {
+        const Vec3 to = p - bone.position, off = to - along * Dot(to, along);
+        if (Length(to) > near && Length(off) > near) room = std::min(room, Length(off) * model->scale * 0.5f);
+      }
+      const OldBarrel old = bench->maker->Old(m.bone, m.fixed, m.moving, room);
+      if (old.found) b.barrels.push_back(old), b.muzzles.push_back(bone.name);
+    }
+    if (b.barrels.empty()) continue;
+    // (a weapon's are alike: the middle one's size for all, so that one with something in its way comes out right too)
+    std::vector<float> longs, thicks;
+    for (const OldBarrel& o : b.barrels) longs.push_back(o.length), thicks.push_back(o.thick);
+    std::sort(longs.begin(), longs.end()), std::sort(thicks.begin(), thicks.end());
+    for (OldBarrel& o : b.barrels) o.length = longs[longs.size() / 2], o.thick = thicks[thicks.size() / 2], o.base.at = o.end.at - o.end.normal * (o.length / model->scale);
+    out.push_back(std::move(b));
+  }
+  return out;
+}
+
+// Before a frame's passes: the units that stand there drawn without what their parts are in place of. Levels with the same textures are drawn as the finest.
+void MapCommands::HideFaces(render::gfx::Device& device) {
+  render::World& world = *picture_->world();
+  for (const auto& [unit, bench] : benches_) {
+    const render::Model* model = world.models.Unit(unit);
+    if (!bench || !bench->maker || !model->ok) continue;
+    const std::vector<uint32_t> hides = partsHidden_ || !Standing(world, unit) ? std::vector<uint32_t>() : bench->hides;
+    std::shared_ptr<HiddenFaces>& now = hiddenFaces_[unit];
+    if (!now || now->model != model || now->maker != bench->maker) now = std::make_shared<HiddenFaces>(), now->model = model, now->maker = bench->maker;
+    if (hides == now->hides) continue;
+    std::vector<render::ModelLod>& lods = const_cast<render::Model*>(model)->lods;
+    world.rays.Forget(*model);
+    auto shape = [](const render::ModelLod& from, render::ModelLod* to) { to->vertices = from.vertices, to->indices = from.indices, to->indexCount = from.indexCount, to->vertexCount = from.vertexCount, to->indexBytes = from.indexBytes; };
+    for (size_t i = 0; i < now->was.size() && i < lods.size(); ++i) shape(now->was[i], &lods[i]);
+    if (now->mine) device.Destroy(now->mine);
+    now->mine = {}, now->was.clear(), now->hides = hides;
+    if (!hides.empty() && !lods.empty()) {
+      const std::vector<uint32_t>& corners = now->maker->Surface()->corners;
+      std::vector<uint32_t> left;
+      for (size_t t = 0, h = 0; t * 3 + 2 < corners.size(); ++t) {
+        if (h < hides.size() && hides[h] == t) ++h;
+        else left.insert(left.end(), corners.begin() + static_cast<ptrdiff_t>(t * 3), corners.begin() + static_cast<ptrdiff_t>(t * 3 + 3));
+      }
+      render::gfx::BufferDesc d;
+      d.kind = render::gfx::BufferKind::Index, d.stride = 4, d.size = static_cast<uint32_t>(left.size() * 4), d.data = left.data();
+      now->mine = left.empty() ? render::gfx::Buffer() : device.CreateBuffer(d);
+      if (now->mine) {
+        now->was = lods;
+        for (size_t i = 0; i < lods.size(); ++i) {
+          if (i && (lods[i].albedo.id != lods[0].albedo.id || lods[i].specular.id != lods[0].specular.id)) continue;
+          shape(now->was[0], &lods[i]);
+          lods[i].indices = now->mine, lods[i].indexCount = static_cast<uint32_t>(left.size()), lods[i].indexBytes = 4;
+        }
+      }
+    }
+    world.meshes.ModelsRenewed();
+  }
+}
+
+// What of a unit is not drawn: a click goes through it.
+std::vector<uint32_t> MapCommands::HiddenOf(const std::string& unit) const {
+  const auto at = benches_.find(unit);
+  return at == benches_.end() || !at->second || partsHidden_ ? std::vector<uint32_t>() : at->second->hides;
+}
+
 MapCommands::PartBench* MapCommands::BenchOf(const std::string& unit) {
   const auto surface = picture_->world()->models.Surface(unit);
   const render::Model* model = picture_->world()->models.Unit(unit);
@@ -266,6 +393,7 @@ void MapCommands::ShowParts() {
     const bool there = shown != world.figureParts.end() && shown->second.model.ok;
     if (partsHidden_ || parts->parts.empty() || !Standing(world, unit)) {
       if (there) world.SetFigureParts(unit, nullptr, {}, {}, {}, {}, {});
+      if (const auto b = benches_.find(unit); parts->parts.empty() && b != benches_.end() && b->second) b->second->hides.clear();
       continue;
     }
     PartBench* bench = BenchOf(unit);
@@ -280,6 +408,7 @@ void MapCommands::ShowParts() {
       std::vector<KitRole> roles;
       std::vector<std::array<uint32_t, 3>> corners;
       std::vector<size_t> roleOf;  // a vertex's
+      std::set<uint32_t> hides;
       for (const UnitPart& p : parts->parts) {
         std::string why;
         const auto made = MakePart(unit, p, false, &why);
@@ -287,6 +416,7 @@ void MapCommands::ShowParts() {
           std::fprintf(stderr, "moho64map: parts: %s: %s\n", unit.c_str(), why.c_str());
           continue;
         }
+        hides.insert(made->hides.begin(), made->hides.end());
         std::vector<int> links;
         for (const MadePart::Wire& w : made->wires) {
           links.push_back(static_cast<int>(bones.size()));
@@ -312,6 +442,7 @@ void MapCommands::ShowParts() {
           }
         }
       }
+      bench->hides.assign(hides.begin(), hides.end());
       for (size_t i = 0; i < vertices.size(); ++i) {
         vertices[i].uv0[0] = vertices[i].uv1[0] = (static_cast<float>(roleOf[i]) + 0.5f) / static_cast<float>(roles.size());
         vertices[i].uv0[1] = vertices[i].uv1[1] = 0.5f;
@@ -350,7 +481,9 @@ std::string MapCommands::PartJson(const std::string& unit, const UnitPart& p, bo
   out += ",\"points\":" + std::to_string(p.points.size()) + ",\"on\":" + Quoted(BoneName(*model, p.bone >= 0 ? p.bone : p.points.front().bone));
   if (const auto made = MadeOf(unit, p.id)) {
     out += ",\"triangles\":" + std::to_string(made->triangles.size()) + ",\"pieces\":" + std::to_string(made->pieces);
-    if (made->length > 0) out += ",\"to\":" + Quoted(BoneName(*model, p.bone >= 0 ? p.bone : p.points.back().bone)) + ",\"length\":" + Number(made->length) + (p.slack < 0 ? ",\"slack\":" + Number(made->slack) : "") + ",\"moves\":" + YesNo(!made->wires.empty());
+    if (piece && piece->kind == "barrel") {  // (as it is: a list to change and give back)
+      out += ",\"long\":" + Number(made->length) + ",\"thick\":" + Number(made->thick) + ",\"hides\":" + std::to_string(made->hides.size()) + (p.sections.empty() ? ",\"sections\":" + SectionsJson(piece->sections) : "");
+    } else if (made->length > 0) out += ",\"to\":" + Quoted(BoneName(*model, p.bone >= 0 ? p.bone : p.points.back().bone)) + ",\"length\":" + Number(made->length) + (p.slack < 0 ? ",\"slack\":" + Number(made->slack) : "") + ",\"moves\":" + YesNo(!made->wires.empty());
     if (!made->notes.empty()) out += ",\"notes\":" + Listed(made->notes);
   }
   return out + "}";
@@ -393,6 +526,7 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
   for (const JsonValue& one : v["parts"].items) {
     UnitPart p;
     std::string wrong;
+    p.weapon = static_cast<int>(one["weapon"].NumberOr(0));
     p.id = static_cast<uint32_t>(one["id"].NumberOr(0)), p.kit = one["kit"].StringOr(""), p.piece = one["piece"].StringOr("");
     bool whole = Edit(one, model, &p, &wrong);
     for (const JsonValue& at : one["points"].items) {
@@ -416,10 +550,13 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
   std::map<std::string, bool> told;
   size_t triangles = 0;
   std::vector<std::string> bones;
+  std::set<uint32_t> hides;
+  std::string coarser;
   for (const UnitPart& p : parts->parts) {
     recipe += (recipe.empty() ? "\n  " : ",\n  ") + PartJson(unit, p, true);
     const auto made = MakePart(unit, p, false, why);
     if (!made) return false;
+    hides.insert(made->hides.begin(), made->hides.end());
     for (const KitRole& r : made->roles)
       if (told.try_emplace(p.kit + "/" + r.name, true).second)
         tones += (tones.empty() ? "\n  " : ",\n  ") + Quoted(p.kit + "/" + r.name) + ":{\"color\":[" + Number(r.color[0]) + "," + Number(r.color[1]) + "," + Number(r.color[2]) + "],\"roughness\":" + Number(r.roughness) + ",\"metal\":" + Number(r.metal) + ",\"glow\":" + Number(r.glow) +
@@ -438,10 +575,13 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
                ",\"to_at\":" + Triple(wire.rest.b) + ",\"to_way\":" + Triple(wire.rest.wayB) + ",\"side\":" + Triple(wire.rest.side) + ",\"length\":" + Number(wire.length) + ",\"sag\":" + Number(wire.sag) + ",\"bones\":" + Listed(links) + "}";
     }
     // (in whole pieces of one bone each, so that a modeller's program takes each as an object of its own)
+    auto pieces = [&](const MadePart& from, std::string* mesh, const std::string& more) {
+    const MadePart* made = &from;
     std::map<int, std::vector<size_t>> byBone;
     for (size_t t = 0; t < made->triangles.size(); ++t) byBone[made->corners[made->triangles[t][0]].bone].push_back(t);
     for (const auto& [bone, list] : byBone) {
-      std::string at, normals, faces, roles;
+      std::string at, normals, faces, roles, bodies;
+      std::map<uint32_t, uint32_t> like;
       std::map<uint32_t, size_t> known;
       for (size_t t : list) {
         std::string face;
@@ -451,16 +591,32 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
           face += (face.empty() ? "" : ",") + std::to_string(k->second);
         }
         faces += (faces.empty() ? "[" : ",[") + face + "]", roles += (roles.empty() ? "" : ",") + Quoted(made->roles[made->role[t]].name);
+        if (const uint32_t b = made->body[t]; b < made->like.size()) bodies += (bodies.empty() ? "" : ",") + std::to_string(b), like[b] = made->like[b];
       }
-      triangles += list.size();
+      std::string alike;
+      for (const auto& [b, l] : like) alike += (alike.empty() ? "\"" : ",\"") + std::to_string(b) + "\":" + std::to_string(l);
+      if (more.empty()) triangles += list.size();
       const std::string on = bone >= MadePart::kLink ? names[static_cast<size_t>(bone - MadePart::kLink) / 64] + "_" + std::to_string((bone - MadePart::kLink) % 64 + 1) : BoneName(*model, bone);
-      mesh += (mesh.empty() ? "\n  " : ",\n  ") + std::string("{\"part\":") + std::to_string(p.id) + ",\"kit\":" + Quoted(p.kit) + ",\"piece\":" + Quoted(p.piece) + ",\"bone\":" + Quoted(on) + ",\"points\":[" + at + "],\"normals\":[" + normals + "],\"faces\":[" + faces +
-              "],\"roles\":[" + roles + "]}";
+      *mesh += (mesh->empty() ? "\n  " : ",\n  ") + std::string("{\"part\":") + std::to_string(p.id) + ",\"kit\":" + Quoted(p.kit) + ",\"piece\":" + Quoted(p.piece) + ",\"bone\":" + Quoted(on) + ",\"points\":[" + at + "],\"normals\":[" + normals + "],\"faces\":[" + faces +
+              "],\"roles\":[" + roles + "]" + (bodies.empty() ? "" : ",\"bodies\":[" + bodies + "],\"like\":{" + alike + "}") + more + "}";
     }
+    };
+    pieces(*made, &mesh, "");
+    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && kit->Piece(p.piece)->kind == "barrel")  // [barrels] its coarser levels
+      for (int level = 1; level <= 3; ++level) {
+        PartMaker& maker = *BenchOf(unit)->maker;
+        maker.level = level;
+        const auto less = maker.Make(*kit, p, false, why);
+        maker.level = 0;
+        if (!less) return false;
+        pieces(*less, &coarser, ",\"level\":" + std::to_string(level));
+      }
   }
+  std::string gone;
+  for (uint32_t t : hides) gone += (gone.empty() ? "" : ",") + std::to_string(t);
   if (!WriteFile(PiecesFile(unit, ".json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"parts\":[" + recipe + "\n]}\n", why)) return false;
-  if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json; roles: kit/role\",\"roles\":{" + tones + "},\"bones\":" +
-                                                     Listed(bones, false) + ",\"wires\":[" + wires + "],\"pieces\":[" + mesh + "\n]}\n", why))
+  if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json; roles: kit/role; bodies: a face's plate or barrel, like: those with the same number are the same shape; hides: triangles of the unit's finest mesh, from 0, that a part is in place of; levels: the coarser ones, of what has any\",\"roles\":{" + tones + "},\"bones\":" +
+                                                     Listed(bones, false) + ",\"wires\":[" + wires + "],\"hides\":[" + gone + "],\"levels\":[" + coarser + "],\"pieces\":[" + mesh + "\n]}\n", why))
     return false;
   partsSaved_[unit] = parts;
   *json = "{\"saved\":" + Quoted(PiecesFile(unit, ".json")) + ",\"mesh\":" + Quoted(PiecesFile(unit, "_mesh.json")) + ",\"parts\":" + std::to_string(parts->parts.size()) + ",\"triangles\":" + std::to_string(triangles) + ",\"wire_bones\":" + std::to_string(bones.size()) + "}";
@@ -521,7 +677,8 @@ bool MapCommands::KeepStyle(const std::string& name, const UnitPart* part, std::
   if (!part && !styles.erase(name)) return *why = "there is no style \"" + name + "\"; part_kits gives them", false;
   if (part) {
     UnitPart p = *part;  // (what it looks like, not where it is)
-    p.id = 0, p.points.clear(), p.bone = -1, p.count = 0, p.mirror = false;
+    p.id = 0, p.points.clear(), p.bone = -1, p.count = p.sections.empty() ? 0 : p.count, p.mirror = false;
+    p.weapon = 0, p.clear = 0, p.keepOld = false;
     styles[name] = p;
   }
   std::string all;
@@ -549,7 +706,7 @@ bool MapCommands::NewPart(const JsonValue& v, const std::string& unit, UnitPart*
   std::string names;
   for (const KitPiece& k : kit->pieces) names += (names.empty() ? "" : ", ") + k.name;
   if (!piece) return *why = "piece is one of: " + names, false;
-  *wire = piece->kind == "wire";
+  *wire = piece->kind == "wire" || piece->kind == "barrel";  // (places, no path)
   return Edit(v, picture_->world()->models.Unit(unit), p, why);
 }
 
@@ -577,7 +734,7 @@ std::vector<std::vector<Vec3>> MapCommands::PartPreview(const std::string& unit,
   std::string why;
   if (!f || pixels.empty() || !NewPart(values, unit, &p, &wire, &why) || !PaintPath(camera, pixels, width, height, unit, wire || !p.fill.empty() ? "fill" : "line", &p.points, &why)) return {};
   if (!wire && p.fill.empty()) p.points = Simpler(p.points, Length(picture_->world()->models.Unit(unit)->boundsMax - picture_->world()->models.Unit(unit)->boundsMin) * 0.0005f);
-  if (wire && p.points.size() == 1) {  // (its first end alone: the socket's place)
+  if (wire && KitOf(p.kit)->Piece(p.piece)->kind == "wire" && p.points.size() == 1) {  // (its first end alone: the socket's place)
     if (const KitPiece* piece = KitOf(p.kit)->Piece(p.piece); piece->socket.empty()) return {};
     else p.piece = piece->socket;
   }
@@ -665,6 +822,18 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
   const render::Model* model = models.Unit(unit);
   if (name == "part_list") return done(PartsJson(unit));
   if (name == "part_save") return SaveParts(unit, &why, &json) ? done(json) : failed(why);
+  if (name == "part_barrels") {
+    std::vector<std::string> all;
+    for (const WeaponBarrels& w : BarrelsOf(unit)) {
+      std::vector<std::string> each;
+      for (size_t i = 0; i < w.barrels.size(); ++i) {
+        const OldBarrel& b = w.barrels[i];
+        each.push_back("{\"muzzle\":" + Quoted(w.muzzles[i]) + ",\"long\":" + Number(b.length) + ",\"thick\":" + Number(b.thick) + ",\"on\":" + Quoted(BoneName(*model, b.base.bone)) + ",\"moves\":" + Quoted(BoneName(*model, b.end.bone)) + ",\"begins\":" + Triple(b.base.at) + ",\"ends\":" + Triple(b.end.at) + "}");
+      }
+      all.push_back("{\"weapon\":" + std::to_string(w.number) + ",\"name\":" + Quoted(w.name) + ",\"barrels\":" + Listed(each, false) + "}");
+    }
+    return done("{\"unit\":" + Quoted(unit) + ",\"weapons\":" + Listed(all, false) + "}");
+  }
   if (name == "part_at") {
     const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
     if (which >= shots_.size() || shotMap_ != ground_.map) return failed("there is no such picture of this map: view_shot first");
@@ -703,7 +872,20 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     UnitParts parts = again && last ? *undo_.back().unitPartsBefore : *PartsOf(unit);  // (again: the one this is in place of was never there)
     UnitPart p;
     bool wire = false;
-    if (!NewPart(v, unit, &p, &wire, &why) || !PartPlaces(v, unit, wire || !p.fill.empty(), &p.points, &why)) return failed(why);
+    if (!NewPart(v, unit, &p, &wire, &why)) return failed(why);
+    if (const int weapon = static_cast<int>(v["weapon"].NumberOr(0)); weapon) {  // [barrels] in place of its old ones
+      if (KitOf(p.kit)->Piece(p.piece)->kind != "barrel") return failed("weapon is for barrels");
+      for (const WeaponBarrels& w : BarrelsOf(unit))
+        if (w.number == weapon) {
+          p.weapon = weapon;
+          std::vector<float> thick;
+          for (const OldBarrel& b : w.barrels) p.points.push_back(b.base), p.points.push_back(b.end), thick.push_back(b.thick), p.clear = std::max(p.clear, b.reach);
+          std::sort(thick.begin(), thick.end());
+          if (v["thickness"].kind != JsonValue::Number) p.thickness = thick[thick.size() / 2] * p.size;
+          if (v["clear"].kind == JsonValue::Number) p.clear = static_cast<float>(v["clear"].number);
+        }
+      if (!p.weapon) return failed("there are no old barrels of weapon " + std::to_string(weapon) + "; part_barrels gives them");
+    } else if (!PartPlaces(v, unit, wire || !p.fill.empty(), &p.points, &why)) return failed(why);
     if (parts.parts.size() >= 500) return failed("a unit has 500 parts at most");
     p.id = parts.next++;
     parts.parts.push_back(p);
@@ -725,17 +907,53 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     else parts.parts.erase(p);
     return ChangeParts(unit, std::move(parts), again, &why) ? done("{\"removed\":" + std::to_string(gone) + "}") : failed(why);
   }
-  // part_set
   if (p == parts.parts.end()) return failed("there is no part " + std::to_string(id) + "; part_list gives them");
+  if (name == "part_section") {  // [barrels]
+    const Kit* kit = KitOf(p->kit);
+    const KitPiece* piece = kit ? kit->Piece(p->piece) : nullptr;
+    if (!piece || piece->kind != "barrel") return failed("part " + std::to_string(id) + " is no barrel");
+    if (p->sections.empty()) p->sections = piece->sections;
+    std::vector<BarrelSection>& all = p->sections;
+    size_t at = static_cast<size_t>(v["section"].NumberOr(1));
+    if (at > all.size() || (!at && !Yes(v["insert"], false))) return failed("it has sections 1 to " + std::to_string(all.size()) + (at ? "" : "; 0 is for insert: before the first"));
+    if (Yes(v["drop"], false)) {
+      if (all.size() < 2) return failed("a barrel needs a section");
+      all.erase(all.begin() + static_cast<ptrdiff_t>(at - 1));
+    } else {
+      if (Yes(v["insert"], false) || Yes(v["copy"], false)) {
+        BarrelSection fresh = at ? all[at - 1] : all[0];
+        if (!Yes(v["copy"], false)) fresh = {"tube", 0.5f, fresh.thickEnd > 0 && at ? fresh.thickEnd : fresh.thick, 0, "", -1, 0, 0, fresh.moves};
+        all.insert(all.begin() + static_cast<ptrdiff_t>(at), fresh), ++at;
+      }
+      JsonValue values;
+      values.kind = JsonValue::Object;
+      for (const auto& m : v.members)
+        for (const char* n : {"shape", "length", "thick", "thick_end", "tone", "bevel", "sides", "count", "moves"})
+          if (m.first == n) values.members.push_back(m);
+      if (!ReadSection(values, &all[at - 1], &why)) return failed(why);
+      if (NullGiven(v, "tone")) all[at - 1].tone.clear();
+      if (const size_t to = static_cast<size_t>(v["to"].NumberOr(0)); to) {
+        if (to > all.size()) return failed("to is 1 to " + std::to_string(all.size()));
+        const BarrelSection moved = all[at - 1];
+        all.erase(all.begin() + static_cast<ptrdiff_t>(at - 1)), all.insert(all.begin() + static_cast<ptrdiff_t>(to - 1), moved);
+      }
+    }
+    if (all.size() > 40) return failed("a barrel has 40 sections at most");
+    const UnitPart now = *p;
+    return ChangeParts(unit, std::move(parts), again, &why) ? done(PartJson(unit, now, false)) : failed(why);
+  }
+  // part_set
   if (const std::string piece = v["piece"].StringOr(p->piece); piece != p->piece) {
     const Kit* kit = KitOf(p->kit);
     const KitPiece *from = kit ? kit->Piece(p->piece) : nullptr, *to = kit ? kit->Piece(piece) : nullptr;
     if (!to) return failed("the kit " + p->kit + " has no piece \"" + piece + "\"");
-    if (from && (from->kind == "wire") != (to->kind == "wire")) return failed("a wire stays a wire, and a plate or a piece is none");
+    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel"))) return failed("a wire stays a wire and a barrel a barrel");
+    if (to->kind == "barrel" && v["sections"].kind != JsonValue::Array) p->sections.clear();  // (the new one's own)
     p->piece = piece;
   }
   if (!Edit(v, model, &*p, &why)) return failed(why);
-  const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && KitOf(p->kit)->Piece(p->piece)->kind == "wire";
+  const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && (KitOf(p->kit)->Piece(p->piece)->kind == "wire" || KitOf(p->kit)->Piece(p->piece)->kind == "barrel");
+  if (p->weapon && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("it is in place of an old barrel: length, thickness and lift change it");
   const size_t point = static_cast<size_t>(v["point"].NumberOr(0));
   if (point > p->points.size()) return failed("it has " + std::to_string(p->points.size()) + " places");
   if (Yes(v["drop"], false)) {
