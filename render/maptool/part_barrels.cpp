@@ -196,7 +196,7 @@ void AddBarrel(const std::vector<BarrelSection>& sections, const std::vector<Bar
     const float length = s.length * thick * (Long(s) ? grow : keep), to = at + length, r0 = first(s) * thick * 0.5f, r1 = last(s) * thick * 0.5f;
     const bool end = i + 1 == sections.size(), slides = i && s.moves != sections[i - 1].moves && first(s) < last(sections[i - 1]);
     const float from = slides ? std::max(at - thick * 0.3f, 0.0f) : at;  // (what slides begins within what it slides in)
-    const float bevel = std::min({(s.bevel >= 0 ? s.bevel : s.shape == "collar" ? 0.05f : 0.035f) * thick, length * 0.3f, std::min(r0, r1) * 0.4f});
+    const float bevel = std::min({(s.bevel >= 0 ? s.bevel : s.shape == "collar" ? 0.05f : 0.035f) * thick, length * 0.3f, std::min(r0, r1) * 0.4f}) * (line.detail < 0.6f && s.shape != "collar" && s.shape != "jacket" ? 0.0f : 1.0f);
     loft.bone = s.moves ? line.moving : line.fixed, loft.dark = tone.dark;
     std::vector<Station> round;
     std::vector<Row> rows;
@@ -204,11 +204,15 @@ void AddBarrel(const std::vector<BarrelSection>& sections, const std::vector<Bar
       round = Round(level == 2 ? 8 : 6);
       rows = {{from, r0, 1, s.shape == "light" ? tone.light : tone.own}, {to, r1, 1, tone.own}};
     } else {
-      const int sides = std::max(s.sides ? s.sides : s.shape == "jacket" ? 8 : 20, 4);
-      round = s.shape == "jacket" ? Flats(level ? std::max(sides / 2, 4) : sides, !level) : s.shape == "vents" ? Vented(s.count ? std::clamp(s.count, 2, 12) : 8, level ? 1 : 2) : s.shape == "brake" ? Ported() : sides <= 10 ? Flats(sides, false) : Round(level ? std::max(sides / 2, 6) : sides);
+      const int sides = std::max(s.sides ? s.sides : s.shape == "jacket" ? 8 : std::max(static_cast<int>(std::lround(20 * line.detail / 2)) * 2, 10), 4);
+      round = s.shape == "jacket" ? Flats(level ? std::max(sides / 2, 4) : sides, !level && line.detail >= 0.6f) : s.shape == "vents" ? Vented(s.count ? std::clamp(s.count, 2, 12) : 8, level || line.detail < 0.6f ? 1 : 2) : s.shape == "brake" ? Ported() : s.sides && sides <= 10 ? Flats(sides, false) : Round(level ? std::max(sides / 2, 6) : sides);
       auto add = [&](float x, float wide, int role, float open = 1) { rows.push_back({x, wide, open, role}); };
       auto block = [&](float a, float b, float ra, float rb, int after) {  // with its two edges cut
         const float cut = std::min(bevel, (b - a) * 0.3f);
+        if (cut <= 0) {
+          add(a, ra, tone.own), add(b, rb, after);
+          return;
+        }
         add(a, ra - cut, tone.own), add(a + cut, ra, tone.own), add(b - cut, rb, tone.own), add(b, rb - cut, after);
       };
       if (s.shape == "ribs" || s.shape == "light") {

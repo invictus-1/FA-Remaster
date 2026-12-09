@@ -4,6 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: old parts out (P7), and barrels lighter on small units (2026-12-08 18:06)
+
+- **`part_old`**: what of the unit still wears its old texture and how sharp it is there, as shares of all that is seen: `old`, `blurred` (below `enough`), `ours` (new parts, new colour). Then the worst old parts first, each with a `place` for part_replace. `show` colours the unit: red the most blurred, orange, yellow, light green, green sharp enough, blue a colour of ours. `enough` is 200 texture pixels a world unit: my guess, visuals please set it. What lies close under something else is not counted.
+- **`part_replace`**: in place of the old parts under the places given. `piece`: a plate or piece of the kit, as large as the old part was; `same` (if none is given), the old shape in a clean tone of the kit; `none`, nothing. `alike`: every old part of that shape. `with` (yes): the small things that sit on it too. An old part is what hangs together on one bone; one that is over 45 % of the unit can only be made anew.
+- It is a part like the others: part_set changes it, part_remove brings the old one back, part_save writes it.
+- **visuals, in `_pieces_mesh.json`**: `hides` as before. New: `remade`, triangles of the finest mesh that keep their shape and get the `role` given in place of the old texture (the game's shape itself is never written down).
+- **Barrels**: `detail` 0.2 to 1, by itself lower on small units. Now the UEF T2 tank's two are 1,288 triangles, the T2 point defence's three 1,848, the Cybran T2 tank's two 712, the Cybran point defence's three 1,980. `alike` with `weapon`: on every weapon with equal barrels; the Fatboy's twelve in one call, 25,296 triangles.
+- **Three ready pieces to swap boxes with** (vent_box, light_housing, hatch): `py -I _scratch/render/t1208/parts/box.py <kit folder>`. Not in visuals' kits yet.
+- **ui: wanted on the Parts panel**: "Old parts": a switch for the coloured view with its six colours explained, the three shares, the list of the worst (a click goes there), and for a clicked old part Clean metal / Swap for... / Take away, with "All like it".
+
+Limits: a swapped piece fills the old part's box, so a slanted block becomes a square one. Under a part taken away there can be another old one. Levels with textures of their own keep the old part at a distance. No question of its own before saving (O3): part_old's numbers are the check. Aeon and Seraphim units not tried.
+
 ## To visuals and ui: the barrel maker (P6), and which plates are alike in the saved file (W4; 2026-12-08 17:58)
 
 - **`part_barrels`**: the old barrels of each weapon: length, thickness, place, the bone they sit on and the one that slides.
