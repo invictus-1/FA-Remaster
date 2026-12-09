@@ -841,6 +841,20 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
         if (run.size() == 1) side.prims.push_back({run[0].at, run[0].at, run[0].normal, run[0].normal});
         for (size_t i = 1; i < run.size(); ++i) side.prims.push_back({run[i - 1].at, run[i].at, run[i - 1].normal, run[i].normal});
       }
+      if (stroke.kind == "heat") {  // (how far along its path each piece is)
+        side.along.assign(side.prims.size(), {0.0f, 0.0f});
+        for (size_t i = 0, first = 0; i <= side.prims.size(); ++i) {
+          if (i < side.prims.size() && (i == first || Same(side.prims[i - 1].b, side.prims[i].a))) continue;
+          float total = 0, at = 0;
+          for (size_t k = first; k < i; ++k) total += Length(side.prims[k].b - side.prims[k].a);
+          for (size_t k = first; k < i; ++k) {
+            const float len = Length(side.prims[k].b - side.prims[k].a);
+            side.along[k] = {total > 0 ? at / total : 0.0f, total > 0 ? (at + len) / total : 1.0f};
+            at += len;
+          }
+          first = i;
+        }
+      }
       if (stroke.kind == "contour") {  // (where its path begins and ends: its raised sides fade out past there)
         side.ends.assign(side.prims.size(), 0);
         for (size_t i = 0; i < side.prims.size(); ++i) {
@@ -1111,6 +1125,25 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
       o.Colour(in, s.color);
     }
     o.army = in, o.material = in, o.weight = in + 0.01f, o.flat = s.plain * in;
+  } else if (s.kind == "heat") {
+    // Metal stained by heat: from the nozzle (its first place) out, soot, then the colours a hot plate takes as it cools, blue, purple,
+    // straw, fading to nothing at its last place.
+    const float r = std::max(s.size * 0.5f, texel * 0.8f), inner = std::min(r * (1 - s.softness), r - texel);
+    const float in = 1 - Step((d - inner) / (r - inner));
+    if (in <= 0) return false;
+    const Prim& prim = side.prims[which];
+    const Vec3 way = prim.b - prim.a;
+    const float t = std::clamp(Dot(p - prim.a, way) / std::max(Dot(way, way), 1e-20f), 0.0f, 1.0f);
+    const float far = which < side.along.size() ? side.along[which].first + (side.along[which].second - side.along[which].first) * t : 0;
+    static const float kStops[6][5] = {{0, 0.03f, 0.03f, 0.035f, 0.92f}, {0.15f, 0.06f, 0.08f, 0.16f, 0.88f}, {0.35f, 0.10f, 0.17f, 0.44f, 0.82f},
+                                        {0.55f, 0.36f, 0.15f, 0.40f, 0.78f}, {0.76f, 0.60f, 0.43f, 0.17f, 0.7f}, {1, 0.60f, 0.43f, 0.17f, 0}};
+    size_t k = 0;
+    while (k < 4 && far > kStops[k + 1][0]) ++k;
+    const float m = std::clamp((far - kStops[k][0]) / (kStops[k + 1][0] - kStops[k][0]), 0.0f, 1.0f);
+    float rgb[3];
+    for (int c = 0; c < 3; ++c) rgb[c] = kStops[k][c + 1] + (kStops[k + 1][c + 1] - kStops[k][c + 1]) * m;
+    o.Colour((kStops[k][4] + (kStops[k + 1][4] - kStops[k][4]) * m) * in * std::clamp(s.amount * 1.5f, 0.0f, 1.0f), rgb);
+    o.army = in, o.material = in, o.weight = in;
   } else {  // brush
     const float r = std::max(s.size * 0.5f, texel * 0.8f), inner = std::min(r * (1 - s.softness), r - texel);
     const float in = 1 - Step((d - inner) / (r - inner));
@@ -1334,8 +1367,8 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
         p.material = p.material * (1 - m) + m;
       }
       // (a colour painted over the army's colour takes its place)
-      if (const int army = of.army >= 0 ? of.army : of.color[0] >= 0 ? 0 : -1; army >= 0) {
-        const float m = (of.kind == "brush" ? d.army : d.material) * part;
+      if (const int army = of.kind == "heat" ? 0 : of.army >= 0 ? of.army : of.color[0] >= 0 ? 0 : -1; army >= 0) {  // (a heat stain: where it covers)
+        const float m = (of.kind == "brush" ? d.army : of.kind == "heat" ? d.cover : d.material) * part;
         p.army = p.army * (1 - m) + static_cast<float>(army) * m;
         p.armyCover = p.armyCover * (1 - m) + m;
       }

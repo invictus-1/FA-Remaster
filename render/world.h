@@ -479,6 +479,10 @@ class World {
                       const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials, const FigureBelts* belts = nullptr);
   std::function<void(gfx::Device& device)> beforePasses;  // [unitpaint] (the map tool's) called in each frame before its passes; none in a game
   std::vector<Line> photoLines;
+  // [outline] The map tool's lines over a unit (the original's outline): drawn toolPull world units nearer the eye, so that they show through
+  // the unit. None in a game.
+  std::vector<Line> toolLines;
+  float toolPull = 4;
   std::vector<UserDecal> photoDecals;
   int StandingAt(const Ray& ray, float far);  // the first along the ray, by its box, nearer than `far` (-1: none)
   bool StandingBox(size_t which, Vec3 corners[8]);

@@ -29,7 +29,7 @@ struct PaintPoint {
 
 struct UnitStroke {
   uint32_t id = 0, layer = 0;
-  std::string kind;  // line, bolts, vent, brush, fill, mark (unit_marks.h), wear (more or less of the finish's wear where it goes), contour (an armour joint: a groove, each side raised its own height), plating (an area of small raised plates on a dark bed) (its points: the corners; two: a rectangle's opposite ones; one: its middle)
+  std::string kind;  // line, bolts, vent, brush, fill, mark (unit_marks.h), wear (more or less of the finish's wear where it goes), contour (an armour joint: a groove, each side raised its own height), plating (an area of small raised plates on a dark bed), heat (metal stained by heat along its path, from the nozzle out: soot, blue, purple, straw) (its points: the corners; two: a rectangle's opposite ones; one: its middle)
   std::vector<PaintPoint> points;
   std::vector<std::vector<PaintPoint>> more;  // and the same on other faces like the one it is on
   bool mirror = false;  // on the unit's other side too
@@ -54,7 +54,7 @@ struct UnitStroke {
   float wear = 0.35f;                // a mark's, 0..1
   int stripes = 5;                   // a mark's stripes or chevrons
   bool stencil = true;               // a mark's letters with the stencil's gap
-  float amount = 0.5f;               // a wear brush's: more of the finish's wear (up to 1) or less (down to -1, clean)
+  float amount = 0.5f;               // a wear brush's: more of the finish's wear (up to 1) or less (down to -1, clean); a heat stain's strength, 0..1
   // A contour's (its size: the joint's width; lines and spacing: so many side by side): each side of its joint raised, left and right of its
   // way seen from outside, world units. Plating: raise[0] its plates'.
   float raise[2] = {0, 0};
@@ -64,7 +64,7 @@ struct UnitStroke {
   std::string style = "cybran";               // plating: uef (rows of rectangles, rivets) or cybran (chamfered, some L and stepped plates)
   bool Lined() const { return kind == "line" || kind == "contour"; }  // a groove along its path
   bool Area() const { return kind == "fill" || kind == "plating"; }   // its points the corners of a shape
-  bool Brushed() const { return kind == "brush" || kind == "wear"; }  // laid along its path with a soft edge
+  bool Brushed() const { return kind == "brush" || kind == "wear" || kind == "heat"; }  // laid along its path with a soft edge
   bool Boxed() const { return kind == "vent" || kind == "mark"; }  // laid in a box of size by height at each point
   bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
   int& On() { return kind == "seams" ? seams.on : finish.on; }
@@ -152,6 +152,7 @@ class PaintSheet {
     std::bitset<256> bones;
     std::vector<std::pair<render::Vec3, render::Vec3>> axes;  // across and up: each vent's, a fill's
     std::vector<uint8_t> ends;  // a contour's, by piece: 1 its path begins there, 2 ends there
+    std::vector<std::pair<float, float>> along;  // a heat stain's, by piece: how far along its path it begins and ends, 0..1
     bool twin = false;          // the mirrored one
   };
   struct Entry {

@@ -179,10 +179,10 @@ const std::vector<Command>& Commands() {
         {"beside", "yesno", false, 0, 0, "the game's own model to the right of ours, where there is one of ours (no)"}}},
       {"paint_list", "A unit's layers from the bottom up, the old paint (0) locked, with their strokes and the strokes' values.", {{"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"paint_add",
-       "Paints one stroke on the unit (where the texture there is shared with other places of the unit, the answer says so: shared, note), over its edges and onto the next plate, whatever its texture's layout. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
+       "Paints one stroke on the unit (where the texture there is shared with other places of the unit, the answer says so: shared, note), over its edges and onto the next plate, whatever its texture's layout. contour: an armour joint along the path, a groove with each side raised its own height (one at 0: a step); snap 45 for jogs, ends to run on to the plate's edge, outline to follow the plate's edge. plating: an area (as a fill's) of small raised plates on a dark bed, uef or cybran. heat: metal stained by heat, from the nozzle (the first place) out to the last: soot, blue, purple, straw. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
        "the first place, or a row of them along the path. brush: colour, the army's colour, roughness or metal along it. fill: the same, filled in with sharp corners: one place is the middle of a rectangle of size by height, two are its "
        "opposite corners, more are the corners of any shape in turn; with depth a sunk field or (below 0) a raised plate. mark: a marking in a box of size by height at the first place (a row along the path): stencilled letters, stripes, chevrons, a band, an arrow or a ring, worn like old paint; a text's height is its letters'. wear: more or less of the metal finish's wear along the path (chips, scratches, grime), soft-edged as a brush; it needs a finish (paint_finish). Between two pixels the path is straight on the picture. Answers with its id.",
-       {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill, mark, wear, contour or plating"},
+       {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill, mark, wear, contour, plating or heat"},
         {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
         {"picture", "number", false, 1, 12, "which of its pictures (1)"},
         {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
@@ -206,7 +206,7 @@ const std::vector<Command>& Commands() {
         {"army", "text", false, 0, 0, "a brush, fill or mark: on paints the army's colour, off takes it away, keep leaves it (keep; a colour takes its place)"},
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
-        {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5)"},
+        {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5); heat: how strong the stain is, 0 to 1 (0.6)"},
         {"shape", "text", false, 0, 0, "mark: text, stripes, chevrons, band, arrow or ring (text)"},
         {"text", "text", false, 0, 0, "mark: its letters, A to Z, 0 to 9, space, - . / (32 at most); height is theirs, the width follows"},
         {"color2", "colour", false, 0, 1, "mark: the second colour of stripes and chevrons, a ring's middle; null: none (none)"},
@@ -252,7 +252,7 @@ const std::vector<Command>& Commands() {
         {"army", "text", false, 0, 0, "a brush, fill or mark: on paints the army's colour, off takes it away, keep leaves it (keep; a colour takes its place)"},
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
-        {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5)"},
+        {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5); heat: how strong the stain is, 0 to 1 (0.6)"},
         {"shape", "text", false, 0, 0, "mark: text, stripes, chevrons, band, arrow or ring (text)"},
         {"text", "text", false, 0, 0, "mark: its letters, A to Z, 0 to 9, space, - . / (32 at most); height is theirs, the width follows"},
         {"color2", "colour", false, 0, 1, "mark: the second colour of stripes and chevrons, a ring's middle; null: none (none)"},
@@ -1144,6 +1144,10 @@ const std::vector<Command>& Commands() {
         {"pixel_x", "number", true, 0, 7680, "the pixel of the last view_shot from its left edge"},
         {"pixel_y", "number", true, 0, 4320, "from its top edge"},
         {"picture", "number", false, 1, 12, "which of the last view_shot's pictures (1)"}}},
+      {"unit_outline",
+       "The game's own model's outline over the unit shown, as lines, from wherever the view is (pictures too), and how far our shape has gone from it, both at rest: seen from above, from the side and from the front, "
+       "how much of ours lies outside the original's outline (outside) and how much of the original's ours leaves bare (missing), per cent of the original's area there; and both sizes.",
+       {{"show", "yesno", false, 0, 0, "the lines on, or off (as they are)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"unit_pose",
        "Turns a placed unit's turrets, or one bone with all that hangs on it; its lights go along. It stays so until it is changed, and is never saved.",
        {{"unit", "text", false, 0, 0, "its blueprint id (the unit placed last)"},
@@ -1460,6 +1464,7 @@ void MapCommands::Failed(const std::string& why) { queue_.front().answer(false, 
 void MapCommands::Step(double tick) {
   if (there_) picture_->world()->standingHidden = !unitShown_.empty();  // [ownmap] (one unit alone is looked at)
   if (there_) picture_->world()->unitFineMetal = fineMetal_;  // [finemetal]
+  if (there_ && !picture_->PhotoAtWork()) LayOutline(camera);  // [outline]
   if (there_ && !picture_->world()->beforePasses) picture_->world()->beforePasses = [this](render::gfx::Device& d) { DrawPaint(d); };  // [unitpaint]
   // (what takes no frames is done at once, as many as wait)
   while (!quit_) {
@@ -2935,7 +2940,7 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
            ",\"stencil\":" + YesNo(s.stencil) + ",\"color2\":" + (s.color2[0] < 0 ? std::string("null") : Triple({s.color2[0], s.color2[1], s.color2[2]})) + ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
   if (s.kind == "line" && s.lines > 1) out += ",\"lines\":" + std::to_string(s.lines) + ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 3);
   if (s.Area() && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
-  if (s.kind == "wear") out += ",\"amount\":" + Number(s.amount);
+  if (s.kind == "wear" || s.kind == "heat") out += ",\"amount\":" + Number(s.amount);
   if (s.Brushed() || s.kind == "fill") out += ",\"softness\":" + Number(s.softness);
   if (s.kind == "brush" || s.Area()) out += ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
   if (!s.Brushed() && s.kind != "mark" && !s.Over()) out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
@@ -3000,6 +3005,7 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   if (!army.empty() && army != "on" && army != "off" && army != "keep") return *why = "army is on, off or keep", false;
   if (!army.empty()) s->army = army == "on" ? 1 : army == "off" ? 0 : -1;
   if (s->kind == "wear") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), -1.0f, 1.0f);
+  if (s->kind == "heat") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), 0.0f, 1.0f);
   if (s->kind == "contour") {
     if (v["gap"].kind == JsonValue::Number) s->size = static_cast<float>(v["gap"].number);
     s->raise[0] = std::clamp(static_cast<float>(v["raise_left"].NumberOr(s->raise[0])), 0.0f, 10.0f), s->raise[1] = std::clamp(static_cast<float>(v["raise_right"].NumberOr(s->raise[1])), 0.0f, 10.0f);
@@ -3274,7 +3280,7 @@ bool MapCommands::PaintPath(const render::Camera& from, const std::vector<std::p
         hit(a.first + (b.first - a.first) * t, a.second + (b.second - a.second) * t);
       }
     }
-    if (!hit(pixels[i].first, pixels[i].second) && kind != "brush" && kind != "wear") return false;  // (a brush may go over the unit's edge)
+    if (!hit(pixels[i].first, pixels[i].second) && kind != "brush" && kind != "wear" && kind != "heat") return false;  // (a brush may go over the unit's edge)
   }
   return !path->empty();
 }
@@ -3458,6 +3464,7 @@ bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStr
   else if (s->kind == "vent") s->size = size * 0.07f, s->height = size * 0.045f;
   else if (s->kind == "brush") s->size = size * 0.05f;
   else if (s->kind == "wear") s->size = size * 0.05f, s->softness = 0.6f, s->depth = 0;
+  else if (s->kind == "heat") s->size = size * 0.06f, s->softness = 0.7f, s->depth = 0, s->amount = 0.6f;
   else if (s->kind == "fill") s->size = size * 0.07f, s->height = size * 0.045f, s->depth = 0, s->softness = 0;
   else if (s->kind == "contour") s->size = size * 0.004f, s->raise[0] = size * 0.003f;
   else if (s->kind == "plating") {  // (by the unit's faction: its id's second letter)
@@ -3467,7 +3474,7 @@ bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStr
   else if (s->kind == "mark") {  // pale worn paint, matt
     s->size = size * 0.1f, s->height = size * 0.03f, s->depth = 0, s->edge = 0, s->roughness = 0.55f, s->metal = 0.05f;
     s->color[0] = 0.78f, s->color[1] = 0.8f, s->color[2] = 0.8f;
-  } else return *why = "kind is line, bolts, vent, brush, fill, mark, wear, contour or plating", false;
+  } else return *why = "kind is line, bolts, vent, brush, fill, mark, wear, contour, plating or heat", false;
   if (!EditStroke(v, s, why)) return false;
   if (s->kind == "brush" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0) return *why = "a brush needs color, army, roughness or metal", false;
   if (s->kind == "mark" && s->color[0] < 0 && s->color2[0] < 0 && s->army != 1) return *why = "a mark needs color, color2 or army on", false;
@@ -3566,7 +3573,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     if (!OnFaces(v, *model, surface, &s, &why)) return failed(why);
     if (!ContourWay(v, *model, surface, &s, &why)) return failed(why);
     if (s.Area() && s.points.size() > 64) return failed("a " + s.kind + " has 64 corners at most");
-    if (s.kind == "contour" && s.points.size() < 2) return failed("a contour needs two places at least");
+    if ((s.kind == "contour" || s.kind == "heat") && s.points.size() < 2) return failed("a " + s.kind + " needs two places at least" + (s.kind == "heat" ? ": the nozzle's, then where the stain ends" : ""));
     if (!s.Area() && v["inside"].kind != JsonValue::Number && !Yes(v["outline"], false)) {
       const float least = std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f);
       s.points = Simpler(s.points, least);
@@ -3581,7 +3588,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     ChangePaint(unit, std::move(p), again);
     std::string json = StrokeJson(s, *model, false);
     if (s.kind == "plating") json.insert(json.size() - 1, ",\"plates\":" + std::to_string(PlateCount(s, *model)));
-    if (s.kind == "mark" || s.kind == "wear" || s.kind == "vent" || s.Area() || s.kind == "brush") {
+    if (s.kind == "mark" || s.Brushed() || s.kind == "vent" || s.Area()) {
       bool folds = false;
       const int n = SharedPlaces(*surface, s, *model, &folds);
       std::string note;
@@ -5021,7 +5028,7 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
-  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v)) return true;
+  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v)) return true;
   if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
@@ -5228,6 +5235,7 @@ bool MapCommands::NextShot(double tick) {
   // (at the second asked, not at the window's: two pictures of one moment differ only in what the water and clouds kept of the frames before)
   (void)tick;
   MarkPoints(shotPoints_);  // [ownmap]
+  LayOutline(shots_[shot_].camera);  // [outline]
   return picture_->StartPhoto(shots_[shot_].camera, shotWidth_, shotHeight_, player_.On() ? player_.TickNow() : 1 + shotSeconds_ * 10, 1, 16);
 }
 

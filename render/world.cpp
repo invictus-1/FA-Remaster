@@ -2903,6 +2903,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     else draw.Line(l.a + lift, l.b + lift, swapped(l.color));
   }
   for (const Line& l : photoLines) draw.WideLine(l.a, l.b, swapped(l.color), l.width, 1.5f);  // [ownmap]
+  for (const Line& l : toolLines) draw.WideLine(l.a, l.b, swapped(l.color), l.width, toolPull);  // [outline]
   for (const Ring& r : rings) {
     // along the ground, in as many pieces as its size asks for
     const int pieces = std::clamp(static_cast<int>(r.radius * 2), 24, 160);

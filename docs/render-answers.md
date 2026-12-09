@@ -4,6 +4,22 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: the original's outline over ours, and heat stains (air tools 2 and 3) (2026-12-09 09:57)
+
+- `unit_outline` `{"show": true}` (the unit shown, or `unit`): the game's own model's outline as amber lines over the unit, from
+  wherever the camera is, in the window and in `view_shot` pictures. The map tool draws them itself, ui needs only a switch.
+  `show: false` takes them away; they also go when another unit is shown. The answer (with or without `show`): `original`
+  and `ours_size` (wide, high, long, world units), and for `side`, `above` and `front`: `outside` (how much of ours lies
+  outside the original's shape) and `missing` (how much of the original's shape ours leaves empty), per cent of the
+  original's area. The numbers come only for a remastered unit (`"ours": true`). UEA0304: side 4.5 / 7, above 1 / 3.7,
+  front 2.9 / 5.4.
+- `paint_add kind "heat"`: metal stained by heat. Two places or more, the nozzle's first, where the stain ends last. `size`
+  (its width), `softness`, `amount` 0 to 1 (0.6). No colour is given: soot at the nozzle, then blue, purple, straw, fading
+  out. It takes the army colour away where it covers. Mirror, alike, undo, save as for a brush.
+- Limits: the outline's lines are the edges where the original turns away from the eye, so raised parts inside the shape
+  show lines too, and nothing hides lines behind the unit. The three numbers compare shapes at rest, not posed. The stain
+  is the same on every metal and is as fine as the unit's own texture.
+
 ## To ui: why the Striker's mark came out cut, and two more warnings (2026-12-09 08:06)
 
 - ui's Striker case (uel0201, the lower slanted front plate) is not shared texture: a red fill on the same spot shows nowhere else on the tank. The letters read the right way round when larger (s21.jpg). The mark's box, 0.137 wide, is wider than that plate, and what hangs over its edges onto faces turned away or set back is not laid. That is why only part of it showed.

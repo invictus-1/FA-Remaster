@@ -401,6 +401,11 @@ class MapCommands {
   std::string paintOpen_;
   bool paintHidden_ = false;
   int paintWait_ = 0;  // frames waited for its textures
+  // [outline] (map_outline.cpp) unit_outline: the original's outline over the unit shown.
+  struct Outline;
+  std::shared_ptr<Outline> outline_;
+  bool DoOutline(const std::string& name, const render::JsonValue& v);
+  void LayOutline(const render::Camera& from);
   // [unitparts] (map_parts.cpp) The part_ commands.
   bool DoParts(const std::string& name, const render::JsonValue& v);
   struct PartBench;
