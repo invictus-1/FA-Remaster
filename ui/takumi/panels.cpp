@@ -3002,6 +3002,132 @@ struct Panels::Impl {
     return Field() ? "fill" : kinds[paintTool];
   }
 
+  // --- the metal finish: a metal's fine look on the whole unit, a part or a plate in one go (paint_finish) ---
+
+  bool metalOn = false;  // of the Finish tool: this, in place of a brush or a field
+  bool Metal() const { return paintTool == kPaintFinish && metalOn; }
+  uint32_t metalId = 0;  // the one being changed (0: a new one)
+  maptool::MetalFinish metal, metalSeen;
+  float metalStrength = 1, metalStrengthSeen = 1;
+  bool metalMirror = false, metalAlike = false;
+  std::string metalPreset, metalUnit;  // the faction's; the unit they are for
+  int metalTab = 0;
+  std::string MetalValues() const {
+    const maptool::MetalFinish& f = metal;
+    std::string out = "\"preset\":" + maptool::Quoted(metalPreset);
+    const std::pair<const char*, float> all[] = {{"blotches", f.blotches}, {"hue", f.hue}, {"grain", f.grain}, {"chips", f.chips}, {"width", f.width}, {"grime", f.grime}, {"scratches", f.scratches}, {"shine", f.shine}, {"relief", f.relief}, {"scale", f.scale}, {"seed", static_cast<float>(f.seed)}, {"strength", metalStrength}};
+    for (const auto& [name, v] : all) out += ",\"" + std::string(name) + "\":" + Number(v);
+    return out + ",\"steel\":" + Triple(f.steel);
+  }
+  void NewMetal(const std::string& where) {
+    EndDraw();
+    Run("paint_finish", "{" + MetalValues() + where + "}", [this](const JsonValue& v) { metalId = static_cast<uint32_t>(v["id"].NumberOr(0)); });
+  }
+  void MetalPanel() {
+    const std::string unit = commands->PaintOpen();
+    const std::shared_ptr<const maptool::UnitPaint> now = commands->PaintOf(unit);
+    const maptool::UnitStroke* s = unit == metalUnit ? now->Stroke(metalId) : nullptr;
+    if (s && s->kind != "finish") s = nullptr;
+    if (unit != metalUnit) {
+      metalUnit = unit, metalStrength = 1, metal = {};
+      const maptool::UnitKind* u = UnitOf(unit);
+      metalPreset = u && maptool::FinishPreset(u->faction, &metal) ? u->faction : "uef";
+      for (const maptool::UnitStroke& k : now->strokes)
+        if (k.kind == "finish") s = &k;  // (the newest)
+      metalSeen = {}, metalSeen.seed = 0;
+    }
+    metalId = s && !commands->Busy() ? s->id : metalId;
+    if (!s && !commands->Busy()) metalId = 0;
+    const struct {
+      const char *preset, *name;
+    } kinds[] = {{"uef", "UEF"}, {"cybran", "Cybran"}, {"aeon", "Aeon"}, {"seraphim", "Seraphim"}};
+    if (s && (!(s->finish == metalSeen) || s->strength != metalStrengthSeen)) {  // (chosen, undone)
+      metal = metalSeen = s->finish, metalStrength = metalStrengthSeen = s->strength;
+      for (const auto& k : kinds)
+        if (maptool::MetalFinish f; maptool::FinishPreset(k.preset, &f) && std::equal(f.cast, f.cast + 3, metal.cast)) metalPreset = k.preset;
+    }
+    int there = 0;
+    for (const maptool::UnitStroke& k : now->strokes) {
+      if (k.kind != "finish") continue;
+      if (!there++) Heading("On this unit");
+      const char* names[] = {"The whole unit", "A part", "Plates"};
+      if (Row(("##metal" + std::to_string(k.id)).c_str(), names[std::clamp(k.finish.on, 0, 2)], "", s && s->id == k.id)) metalId = k.id, metalSeen.seed = 0;
+    }
+    if (there && Row("##metalnew", "A new one", "", !s) && s) metalId = 0, s = nullptr;
+    if (!s) {
+      Heading("Where");
+      const char* wheres[] = {"Whole unit", "A part", "A plate"};
+      Choice("##where", wheres, 3, &metal.on);
+    }
+    Heading("Metal");
+    bool done = false;
+    const char* names[4];
+    int kind = -1;
+    for (int i = 0; i < 4; ++i) {
+      names[i] = kinds[i].name;
+      if (metalPreset == kinds[i].preset) kind = i;
+    }
+    if (Choice("##preset", names, 4, &kind)) metalPreset = kinds[kind].preset, maptool::FinishPreset(metalPreset, &metal), done = true;
+    Gap(10);
+    if (!s && metal.on == 0) {
+      if (Button("Lay it on the unit", {.primary = true, .width = -1})) NewMetal(",\"on\":\"unit\"");
+      Gap(12);
+    } else if (!s) {
+      Hint(metal.on == 1 ? "Click on a part of the unit." : "Click on a flat plate of the unit.");
+      Gap(10);
+    }
+    maptool::MetalFinish usual;
+    maptool::FinishPreset(metalPreset, &usual);
+    auto share = [&](const char* label, float maptool::MetalFinish::*v) { done = Slider(label, &(metal.*v), 0, 3, {.unit = "%", .as = 100, .plain = usual.*v}).done || done; };
+    const char* tabs[] = {"Surface", "Wear"};
+    Choice("##metaltab", tabs, 2, &metalTab);
+    Gap(10);
+    if (metalTab == 0) {
+      share("Patches", &maptool::MetalFinish::blotches);
+      share("Colour in them", &maptool::MetalFinish::hue);
+      share("Brushed grain", &maptool::MetalFinish::grain);
+      share("Depth of the grain", &maptool::MetalFinish::relief);
+      share("Uneven shine", &maptool::MetalFinish::shine);
+      done = Slider("Size of it all", &metal.scale, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}).done || done;
+    } else {
+      share("Worn edges", &maptool::MetalFinish::chips);
+      share("Their width", &maptool::MetalFinish::width);
+      share("Dirt", &maptool::MetalFinish::grime);
+      share("Scratches", &maptool::MetalFinish::scratches);
+      done = Colour("Bare metal", metal.steel, usual.steel).done || done;
+    }
+    done = Slider("Strength", &metalStrength, 0, 1, {.unit = "%", .as = 100, .plain = 1}).done || done;
+    Gap(6);
+    if (Button("Another pattern", {.width = -1})) metal.seed = metal.seed % 9999 + 1, done = true;
+    if (s) {
+      if (done) Run("paint_finish", "{\"id\":" + std::to_string(s->id) + "," + MetalValues() + "}");  // (a second on a big unit: not while a slider moves)
+      Gap(8);
+      if (Button("Remove it", {.width = -1})) Run("paint_remove", "{\"id\":" + std::to_string(s->id) + "}"), metalId = 0;
+      return;
+    }
+    if (metal.on == 0) return;
+    Gap(8);
+    SwitchCard("Mirror", "The same on the unit's other side.", &metalMirror);
+    if (metal.on == 1) return;
+    Gap(8);
+    SwitchCard("All plates like it", "The same on every flat plate of that shape.", &metalAlike);
+  }
+  // A click lays a new one on the part, or the plate, under the mouse.
+  void MetalMouse(ImVec2 m, bool over, bool clicked) {
+    const maptool::UnitStroke* s = commands->PaintOf(commands->PaintOpen())->Stroke(metalId);
+    if (s || metal.on == 0 || (!over && !clicked)) return;
+    if (!over) return Say("Click on the unit itself.");
+    const std::string sides = std::string(",\"mirror\":") + (metalMirror ? "true" : "false") + (metal.on == 2 && metalAlike ? ",\"alike\":true" : "");
+    if (clicked) return NewMetal(std::string(",\"on\":\"") + (metal.on == 1 ? "part" : "face") + "\",\"pixels\":[" + Pixel(m.x, m.y) + "]" + PartWindow() + sides);
+    if (metal.on == 2) {
+      JsonValue v;
+      std::string why;
+      const std::string values = "{\"kind\":\"fill\",\"inside\":0,\"metal\":1" + sides + "}";
+      if (render::ReadJson(values, &v, &why)) DrawLines(commands->PaintPreview(v, {{m.x, m.y}}, Window().x, Window().y), IM_COL32(255, 255, 255, 220));
+    }
+    ImGui::GetBackgroundDrawList()->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
+  }
+
   // A stroke's values; whether one was changed, and let go of.
   Slid InkPanel(PaintTool t, Stroke& k) {
     Slid all;
@@ -3016,9 +3142,15 @@ struct Panels::Impl {
     const SliderLook percent{.unit = "%", .as = 100, .plain = 1};
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (brush && !k.places) {
-      const char* shapes[] = {"Brush", "Field"};
-      if (Choice("##shape", shapes, 2, &k.field)) EndDraw();
-      Tip("A field has sharp corners");
+      const char* shapes[] = {"Brush", "Field", "Metal"};
+      int shape = Metal() ? 2 : k.field;
+      if (Choice("##shape", shapes, t == kPaintFinish ? 3 : 2, &shape)) {
+        EndDraw();
+        if (t == kPaintFinish) metalOn = shape == 2;
+        if (shape < 2) k.field = shape;
+      }
+      Tip(t == kPaintFinish ? "A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go" : "A field has sharp corners");
+      if (Metal()) return MetalPanel(), all;
       Gap(8);
     }
     if (!k.places && (t == kPaintLine || t == kPaintBolts || (brush && k.field))) {
@@ -3119,7 +3251,7 @@ struct Panels::Impl {
                             {"Vent", icon::kVent, "Click where it should sit, or drag for a row."},
                             {"Colour", icon::kDrop, "Drag over the unit to paint it."},
                             {"Finish", icon::kFinish, "Drag to make it bare metal, glossy or matt."}};
-    Title(tools[paintTool].name, RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
+    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
     for (int i = 0; i < kPaintTools; ++i) {
@@ -3420,6 +3552,7 @@ struct Panels::Impl {
       return;
     }
     const ImVec2 m = io.MousePos;
+    if (Metal() && !draw.on) return MetalMouse(m, over, clicked);
     const bool field = Field() && !RoundPlate(), snaps = paintTool == kPaintLine && !RoundPlate() && inks[kPaintLine].corners, closes = field && draw.on && draw.pixels.size() > 2 && std::hypot(m.x - draw.pixels[0].first, m.y - draw.pixels[0].second) < S(9);
     if (clicked && draw.on && draw.path && !draw.ends) {  // one more place of the line
       if (ImGui::IsMouseDoubleClicked(0) || closes) EndDraw();
