@@ -150,7 +150,7 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                      const auto said = d.Book().own.find(o);
                      Put(&own, "{\"from\":" + Quoted("own:" + o) + ",\"licence\":" + Quoted(said == d.Book().own.end() ? "" : said->second) + "}");
                    }
-                   for (const SoundStart& s : SoundStarts()) Put(&starts, "{\"name\":" + Quoted(s.name) + ",\"recipe\":" + RecipeText({s.chain, {}}) + "}");
+                   for (const SoundStart& s : SoundStarts()) Put(&starts, "{\"name\":" + Quoted(s.name) + ",\"recipe\":" + RecipeText({s.chain, {}, {}}) + "}");
                    for (const auto& [name, r] : d.Book().recipes) Put(&starts, "{\"name\":" + Quoted(name) + ",\"recipe\":" + RecipeText(r) + "}");
                    *json = "{\"made\":[" + made + "],\"own\":[" + own + "],\"starts\":[" + starts + "]}";
                    return true;
@@ -176,7 +176,7 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                      whole = own != d.Book().recipes.end();
                      if (whole) first = own->second;
                      for (const SoundStart& s : SoundStarts())
-                       if (!whole && start == s.name) whole = true, first = {s.chain, {}};
+                       if (!whole && start == s.name) whole = true, first = {s.chain, {}, {}};
                      if (!whole) return *why = "there is no recipe \"" + start + "\"; sound_parts lists them", false;
                    }
                    if (v["like"].kind == JsonValue::String) {
@@ -230,6 +230,33 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                    *json = Told(d, named);
                    return true;
                  }});
+  std::vector<maptool::Value> spot = {sounds, {"spot", "number", false, 1, 32, "which one of the recipe's spots, the first is 1; without it a new one"}, {"remove", "yesno", false, 0, 0, "away with it (no)"}};
+  for (const NamedValue<SoundSpot>& s : SpotValues()) spot.push_back({s.name, "number", false, s.low, s.high, s.what});
+  all.push_back({"sound_spot", "Adds, changes or removes a spot: a place in the recording, from one time to another and from a low tone to a high one, that becomes louder or quieter. One step of the sounds' undo; kept at once. Answers as sound_get.", spot,
+                 [desk](const JsonValue& v, std::string* json, std::string* why) {
+                   SoundDesk& d = desk();
+                   const std::vector<std::string> named = Named(d, v["sounds"], why);
+                   if (named.empty()) return false;
+                   const size_t n = static_cast<size_t>(v["spot"].NumberOr(0));
+                   if (!n && v["remove"].boolean) return *why = "remove needs its spot", false;
+                   const auto put = [&v](SoundSpot s) {
+                     for (const NamedValue<SoundSpot>& x : SpotValues()) s.*x.value = static_cast<float>(v[x.name].NumberOr(s.*x.value));
+                     return s;
+                   };
+                   for (const std::string& name : named)
+                     for (const SoundDesk::Take& t : d.Find(name)->takes) {
+                       const std::vector<SoundSpot> has = d.RecipeOf(t).spots;
+                       if (n > has.size() || (!n && has.size() >= 32)) return *why = name + " has " + std::to_string(has.size()) + " spots", false;
+                       if (const SoundSpot s = put(n ? has[n - 1] : SoundSpot()); !v["remove"].boolean && !(s.to > s.from && s.high > s.low)) return *why = "a spot needs from below to and low below high", false;
+                     }
+                   d.Change(named, [&](SoundRecipe& r) {
+                     if (v["remove"].boolean) return void(r.spots.erase(r.spots.begin() + static_cast<std::ptrdiff_t>(n - 1)));
+                     if (n) r.spots[n - 1] = put(r.spots[n - 1]);
+                     else r.spots.push_back(put(SoundSpot()));
+                   });
+                   *json = Told(d, named);
+                   return true;
+                 }});
   all.push_back({"sound_version", "Keeps a sound's recipe as it is now under a name, or puts a kept one back (one step of undo). Answers as sound_get.",
                  {sound, {"name", "text", true, 0, 0, "the version's name; one of that name is written over"}, {"put", "yesno", false, 0, 0, "back to that version (no: keep it)"}},
                  [desk](const JsonValue& v, std::string* json, std::string* why) {
@@ -258,7 +285,7 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                  }});
   all.push_back({"sound_measure",
                  "One take, before (the original) and after: seconds, loudness (as the ear weighs it), peak_db (over 0 the game's mixer may have to hold it down), bands (decibels in 12 bands from 30 to 20,000 Hz, each as wide to the ear; band_hz their middles) and "
-                 "course (decibels in 20 pieces from its start to its end). heard: how much of a difference the ear gets, 0 none, about 100 another sound.",
+                 "course (decibels in 20 pieces from its start to its end). heard: how much of a difference the ear gets, 0 none, about 100 another sound. cut_peaks: how much of the original was cut off at its top when it was made, 0 none, 1 a lot (sound_set's peaks brings it back).",
                  {sound, take}, [desk, takeOf](const JsonValue& v, std::string* json, std::string* why) {
                    SoundDesk& d = desk();
                    const SoundDesk::Sound* s = nullptr;
@@ -268,7 +295,7 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                    const auto before = job.Before(), after = job.After(before);
                    std::string hz;
                    for (int i = 0; i < 12; ++i) Put(&hz, Number(30 * std::pow(20000 / 30.0, (i + 0.5) / 12), 0));
-                   *json = "{\"take\":" + Quoted(t->Key()) + ",\"band_hz\":[" + hz + "],\"before\":" + Measured(*before) + ",\"after\":" + Measured(*after) + ",\"heard\":" + Number(Difference(*before, *after), 1) + "}";
+                   *json = "{\"take\":" + Quoted(t->Key()) + ",\"band_hz\":[" + hz + "],\"before\":" + Measured(*before) + ",\"after\":" + Measured(*after) + ",\"heard\":" + Number(Difference(*before, *after), 1) + ",\"cut_peaks\":" + Number(CutPeaks(*before), 2) + "}";
                    return true;
                  }});
   all.push_back({"sound_wav", "Writes one take before and after as two .wav files into the tool's shots folder, to listen to. They hold the game's recording: never for a repository or a release.", {sound, take},

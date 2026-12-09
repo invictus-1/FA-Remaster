@@ -20,6 +20,10 @@ const std::vector<NamedValue<SoundChain>>& ChainValues() {
       {"cut_end", &C::cutEnd, 0, 60, "seconds cut off at the end (not of a loop)"},
       {"fade_out", &C::fadeOut, 0, 60, "seconds (not of a loop)"},
       {"clean", &C::clean, 0, 1, "the hiss between and after what sounds goes"},
+      {"peaks", &C::peaks, 0, 1, "tops that were cut off when it was recorded come back: more punch; nothing where none were (sound_measure's cut_peaks)"},
+      {"hit", &C::hit, -24, 12, "decibels of what strikes in it"},
+      {"tone", &C::tone, -24, 12, "decibels of what rings, hums or sings in it"},
+      {"grain", &C::grain, -24, 12, "decibels of the rest: rush, rubble, hiss"},
       {"tight", &C::tight, 0, 1, "the recording dies away sooner after each start"},
       {"low", &C::low, -18, 18, "decibels below low_hz"},
       {"low_hz", &C::lowHz, 30, 500, "where low ends"},
@@ -42,7 +46,7 @@ const std::vector<NamedValue<SoundChain>>& ChainValues() {
       {"tail", &C::tail, 0, 1, "an echo of open land behind it"},
       {"tail_seconds", &C::tailSeconds, 0.1f, 10, "how long that echo rolls on"},
       {"tail_tone", &C::tailTone, 0, 1, "the echo: 0 dull, 1 bright"},
-      {"strength", &C::strength, 0, 3, "times all of these but pitch, cuts, fade and louder; 1 as they are"},
+      {"strength", &C::strength, 0, 3, "times all of these but pitch, cuts, fade, peaks, spots and louder; 1 as they are"},
       {"louder", &C::louder, -18, 18, "decibels against the original; at 0 both are equally loud"},
   };
   return all;
@@ -59,6 +63,13 @@ const std::vector<NamedValue<SoundLayer>>& LayerValues() {
       {"fade_out", &L::fadeOut, 0, 30, "seconds"},
       {"low_cut", &L::lowCut, 20, 20000, "Hz: nothing of it below"},
       {"high_cut", &L::highCut, 20, 20000, "Hz: nothing of it above"},
+  };
+  return all;
+}
+const std::vector<NamedValue<SoundSpot>>& SpotValues() {
+  using S = SoundSpot;
+  static const std::vector<NamedValue<SoundSpot>> all = {
+      {"from", &S::from, 0, 60, "seconds"}, {"to", &S::to, 0, 60, "seconds"}, {"low", &S::low, 0, 24000, "Hz"}, {"high", &S::high, 0, 24000, "Hz"}, {"level", &S::level, -48, 18, "decibels"},
   };
   return all;
 }
@@ -121,6 +132,16 @@ bool ReadRecipe(const JsonValue& v, SoundRecipe* recipe, std::string* why) {
         if (l.from.empty()) return *why = "a layer needs its from", false;
         r.layers.push_back(std::move(l));
       }
+    } else if (name == "spots") {
+      if (value.kind != JsonValue::Array || value.items.size() > 32) return *why = "spots is a list of at most 32", false;
+      r.spots.clear();
+      for (const JsonValue& item : value.items) {
+        SoundSpot s;
+        for (const auto& [part, x] : item.members)
+          if (const int got = Take(part, x, SpotValues(), &s, why); got <= 0) return got ? false : (*why = "a spot has no value " + part, false);
+        if (!(s.to > s.from && s.high > s.low)) return *why = "a spot needs from below to and low below high", false;
+        r.spots.push_back(s);
+      }
     } else if (const int got = Take(name, value, ChainValues(), &r.chain, why); got <= 0) {
       return got ? false : (*why = "there is no value " + name, false);
     }
@@ -137,6 +158,11 @@ std::string RecipeText(const SoundRecipe& recipe) {
       const std::string values = Values(l, LayerValues());
       out += (&l == &recipe.layers[0] ? "{\"from\": " : ", {\"from\": ") + Quoted(l.from) + (l.on ? "" : ", \"on\": false") + (values.empty() ? "" : ", ") + values + "}";
     }
+    out += "]";
+  }
+  if (!recipe.spots.empty()) {
+    out += out.empty() ? "\"spots\": [" : ", \"spots\": [";
+    for (const SoundSpot& s : recipe.spots) out += (&s == &recipe.spots[0] ? "{" : ", {") + Values(s, SpotValues()) + "}";
     out += "]";
   }
   return "{" + out + "}";

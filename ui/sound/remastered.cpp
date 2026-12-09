@@ -23,7 +23,7 @@ namespace moho::ui::sound {
 namespace {
 
 constexpr char kEnding[] = ".farsound";
-constexpr char kWay[] = "way 1";  // another number whenever remaster.cpp or makers.cpp sound different: all is made again
+constexpr char kWay[] = "way 2";  // another number whenever remaster.cpp or makers.cpp sound different: all is made again
 
 std::filesystem::path PathOf(const std::string& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); }
 

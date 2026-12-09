@@ -23,6 +23,7 @@ struct NamedValue {  // of a chain or a layer, as the file and Takumi's commands
 };
 const std::vector<NamedValue<SoundChain>>& ChainValues();
 const std::vector<NamedValue<SoundLayer>>& LayerValues();
+const std::vector<NamedValue<SoundSpot>>& SpotValues();
 
 struct SoundVariety {  // each playing a little different, up to this much either way
   float pitch = 0;     // semitones
@@ -51,7 +52,7 @@ struct SoundBook {
   std::string Text() const;
 };
 
-// Only what `v` names is changed; "layers": all of them anew. False with why: a name that is none, or a value out of its range.
+// Only what `v` names is changed; "layers", "spots": all of them anew. False with why: a name that is none, or a value out of its range.
 bool ReadRecipe(const render::JsonValue& v, SoundRecipe* recipe, std::string* why);
 std::string RecipeText(const SoundRecipe& recipe);  // {...}, what is as it is by itself left out
 // The file of our recording that a layer's "own:name" means, in the folder "sounds" of `folder`; "": the name is a path, or none.

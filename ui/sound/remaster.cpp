@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <functional>
 
 namespace moho::ui::sound {
 
@@ -99,7 +100,8 @@ struct Start {
   float strong;  // the loudest just after it
 };
 
-// Goes over the sound in pieces of 1,024, a quarter on each time: `change` is given each piece's tones (the lower half counts).
+// Goes over the sound in pieces of 1,024, a quarter on each time: `change` is given each piece's tones (the lower half counts)
+// and where its middle is.
 constexpr size_t kPiece = 1024, kHop = kPiece / 4;
 template <class F>
 void ByTones(std::vector<float>& x, const F& change) {
@@ -114,7 +116,7 @@ void ByTones(std::vector<float>& x, const F& change) {
       a[i] = k >= 0 && k < static_cast<std::ptrdiff_t>(from.size()) ? from[static_cast<size_t>(k)] * window[i] : 0.0f;
     }
     Fourier(a, false);
-    change(a);
+    change(a, at + static_cast<std::ptrdiff_t>(kPiece / 2));
     for (size_t i = 1; i < kPiece / 2; ++i) a[kPiece - i] = std::conj(a[i]);
     Fourier(a, true);
     for (size_t i = 0; i < kPiece; ++i) {
@@ -125,10 +127,125 @@ void ByTones(std::vector<float>& x, const F& change) {
   for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(out[i]);
 }
 
+// Where its tops were cut off: many of them at one height near its loudest, few below. 0: nowhere. `share`: how many, to the rest.
+float Ceiling(const std::vector<float>& x, float* share) {
+  constexpr int kSteps = 60;
+  const float most = Peak(x);
+  *share = 0;
+  if (most < 0.01f) return 0;
+  int tops[kSteps + 2] = {}, all = 0;
+  for (size_t i = 1; i + 1 < x.size(); ++i) {
+    const float a = std::fabs(x[i]);
+    if (a > std::fabs(x[i - 1]) && a >= std::fabs(x[i + 1])) ++tops[static_cast<int>(a / most * kSteps)], all += a > most / 2;
+  }
+  tops[kSteps - 1] += tops[kSteps];
+  int at = kSteps / 2;
+  for (int i = at; i < kSteps; ++i)
+    if (tops[i] > tops[at]) at = i;
+  int below = 0;
+  for (int i = at - 10; i < at - 2; ++i) below += tops[i];
+  const float more = static_cast<float>(tops[at]) / (static_cast<float>(below) / 8 + 1);
+  if (at < kSteps * 5 / 6 || tops[at] < 10 || more < 2) return 0;
+  *share = static_cast<float>(tops[at]) / static_cast<float>(all) * 3;
+  return most * (static_cast<float>(at) + 0.5f) / kSteps;
+}
+
+// The tops above a ceiling anew: of all that could have been there, what needs the fewest tones (the idea of S. Kitic, N. Bertin and
+// R. Gribonval, 2015). What lies below the ceiling stays; what is at it only goes further out, to at most 2.2 times as far.
+void RestorePeaks(std::vector<float>& x, float by) {
+  float share;
+  const float top = Ceiling(x, &share) * 0.97f;
+  if (top <= 0) return;
+  const std::vector<float> from = x;
+  std::vector<float> window(kPiece), z(kPiece), u(kPiece), was(kPiece), strong(kPiece / 2 + 1);
+  for (size_t i = 0; i < kPiece; ++i) window[i] = std::sqrt(0.5f - 0.5f * std::cos(2 * kPi * static_cast<float>(i) / kPiece));
+  std::vector<double> sum(x.size());
+  Wave a(kPiece);
+  for (std::ptrdiff_t at = -static_cast<std::ptrdiff_t>(kPiece - kHop); at < static_cast<std::ptrdiff_t>(x.size()); at += kHop) {
+    bool cut = false;
+    for (size_t i = 0; i < kPiece; ++i) {
+      const std::ptrdiff_t k = at + static_cast<std::ptrdiff_t>(i);
+      was[i] = k >= 0 && k < static_cast<std::ptrdiff_t>(x.size()) ? from[static_cast<size_t>(k)] : 0;
+      z[i] = was[i] * window[i], u[i] = 0;
+      cut = cut || std::fabs(was[i]) > top;
+    }
+    for (size_t turn = 1; cut && turn <= 30; ++turn) {  // (each time some more tones are let through)
+      for (size_t i = 0; i < kPiece; ++i) a[i] = z[i] + u[i];
+      Fourier(a, false);
+      for (size_t i = 0; i <= kPiece / 2; ++i) strong[i] = static_cast<float>(std::norm(a[i]));
+      std::vector<float> order = strong;
+      std::nth_element(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(4 * turn - 1), order.end(), std::greater<float>());
+      const float least = order[4 * turn - 1];
+      for (size_t i = 0; i < kPiece; ++i)
+        if (strong[std::min(i, kPiece - i)] < least) a[i] = 0;
+      Fourier(a, true);
+      for (size_t i = 0; i < kPiece; ++i) {
+        const float tones = static_cast<float>(a[i].real()), here = was[i] * window[i];
+        float next = here;
+        if (was[i] > top) next = std::max(here, tones - u[i]);
+        else if (was[i] < -top) next = std::min(here, tones - u[i]);
+        u[i] += next - tones, z[i] = next;
+      }
+    }
+    for (size_t i = 0; i < kPiece; ++i)
+      if (const std::ptrdiff_t k = at + static_cast<std::ptrdiff_t>(i); k >= 0 && k < static_cast<std::ptrdiff_t>(x.size())) sum[static_cast<size_t>(k)] += z[i] * window[i] / 2;
+  }
+  for (size_t i = 0; i < x.size(); ++i)
+    if (std::fabs(from[i]) > top) x[i] += (std::clamp(static_cast<float>(sum[i]), -2.2f * top, 2.2f * top) - from[i]) * by;
+}
+
+// Its three parts by how they look in its tones over time: a hit stands upright (all tones for a moment), a tone lies flat (one tone
+// for long), the rest is grain (D. FitzGerald's medians, 2010, with the third part of later works). The three always add up to it.
+void Parts(std::vector<float>& x, const SoundChain& c) {
+  constexpr size_t kRows = kPiece / 2, kNear = 8;
+  std::vector<float> strong;
+  ByTones(x, [&strong](Wave& a, std::ptrdiff_t) {
+    for (size_t i = 0; i < kRows; ++i) strong.push_back(static_cast<float>(std::abs(a[i])));
+  });
+  const size_t columns = strong.size() / kRows;
+  const float hit = Linear(c.hit), tone = Linear(c.tone), grain = Linear(c.grain);
+  size_t column = 0;
+  ByTones(x, [&](Wave& a, std::ptrdiff_t) {
+    for (size_t i = 0; i < kRows; ++i) {
+      float around[2 * kNear + 1];
+      size_t n = 0;
+      for (size_t k = i - std::min(i, kNear); k <= std::min(kRows - 1, i + kNear); ++k) around[n++] = strong[column * kRows + k];
+      std::nth_element(around, around + n / 2, around + n);
+      const float upright = around[n / 2] * around[n / 2];
+      n = 0;
+      for (size_t k = column - std::min(column, kNear); k <= std::min(columns - 1, column + kNear); ++k) around[n++] = strong[k * kRows + i];
+      std::nth_element(around, around + n / 2, around + n);
+      const float flat = around[n / 2] * around[n / 2], part = upright / (upright + flat + 1e-20f);
+      const float isHit = std::clamp((part - 0.65f) / 0.2f, 0.0f, 1.0f), isTone = std::clamp((0.35f - part) / 0.2f, 0.0f, 1.0f);
+      a[i] *= static_cast<double>(1 + isHit * (hit - 1) + isTone * (tone - 1) + (1 - isHit - isTone) * (grain - 1));
+    }
+    ++column;
+  });
+}
+
+// `round`: how long one time round of a loop is, 0: it does not go round.
+void Spots(std::vector<float>& x, const std::vector<SoundSpot>& spots, size_t round) {
+  ByTones(x, [&](Wave& a, std::ptrdiff_t at) {
+    if (round && at >= 0) at %= static_cast<std::ptrdiff_t>(round);
+    const float t = static_cast<float>(at) / kRate;
+    float decibels[kPiece / 2] = {};
+    for (const SoundSpot& s : spots) {
+      const float soft = static_cast<float>(kHop) / kRate, in = std::clamp(std::min(t - s.from, s.to - t) / soft + 0.5f, 0.0f, 1.0f);
+      if (in <= 0) continue;
+      for (size_t i = 0; i < kPiece / 2; ++i) {
+        const float hz = static_cast<float>(i) * kRate / kPiece, wide = 1.5f * kRate / kPiece;
+        decibels[i] += s.level * in * std::clamp(std::min(hz - s.low, s.high - hz) / wide + 0.5f, 0.0f, 1.0f);
+      }
+    }
+    for (size_t i = 0; i < kPiece / 2; ++i)
+      if (decibels[i] != 0) a[i] *= static_cast<double>(Linear(std::clamp(decibels[i], -60.0f, 24.0f)));
+  });
+}
+
 // What lies between neighbouring tones and stands far out of them goes down to them.
 void Smooth(std::vector<float>& x, float by) {
   std::vector<float> held(kPiece / 2, 0.0f);  // decibels, from piece to piece
-  ByTones(x, [&](Wave& a) {
+  ByTones(x, [&](Wave& a, std::ptrdiff_t) {
     double sum[kPiece / 2 + 1] = {};
     for (size_t i = 0; i < kPiece / 2; ++i) sum[i + 1] = sum[i] + std::norm(a[i]);
     const std::vector<std::complex<double>> was(a.begin(), a.begin() + kPiece / 2);
@@ -182,6 +299,8 @@ void Upper(std::vector<float>& x, const SoundChain& c) {
 // One ear's sound without its tail.
 void Shape(std::vector<float>& x, const SoundChain& c) {
   const size_t n = x.size();
+  if (c.peaks > 0) RestorePeaks(x, c.peaks);
+  if (c.hit != 0 || c.tone != 0 || c.grain != 0) Parts(x, c);
   const float peak = std::max(Peak(x), 1e-4f);
   if (c.clean > 0) {  // what is near the quietest tenth of it goes down
     const size_t piece = kRate / 100;
@@ -411,7 +530,7 @@ bool SoundChain::Any() const {
   return !(*this == none);
 }
 bool SoundRecipe::Any() const {
-  return chain.Any() || std::any_of(layers.begin(), layers.end(), [](const SoundLayer& l) { return l.on; });
+  return chain.Any() || !spots.empty() || std::any_of(layers.begin(), layers.end(), [](const SoundLayer& l) { return l.on; });
 }
 
 Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, const LayerSource& source) {
@@ -419,7 +538,7 @@ Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, co
   SoundChain chain = recipe.chain;
   if (chain.strength != 1) {
     using C = SoundChain;
-    for (float C::* v : {&C::low, &C::middle, &C::bite, &C::high}) chain.*v = std::clamp(chain.*v * chain.strength, -24.0f, 24.0f);
+    for (float C::* v : {&C::low, &C::middle, &C::bite, &C::high, &C::hit, &C::tone, &C::grain}) chain.*v = std::clamp(chain.*v * chain.strength, -24.0f, 24.0f);
     for (float C::* v : {&C::clean, &C::tight, &C::warmth, &C::snap, &C::detail, &C::smooth, &C::spark, &C::crack, &C::weight, &C::air, &C::tail}) chain.*v = std::clamp(chain.*v * chain.strength, -1.0f, 1.0f);
   }
   Samples cut;  // the recording, cut and at its new pitch
@@ -459,7 +578,10 @@ Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, co
   std::vector<std::vector<float>> ears(std::min<size_t>(in, 2), std::vector<float>(loops ? length : n));
   for (size_t e = 0; e < ears.size(); ++e) {
     for (size_t i = 0; i < ears[e].size(); ++i) ears[e][i] = first->data[(i % n) * in + e];
+    if (!recipe.spots.empty()) Spots(ears[e], recipe.spots, loops ? n : 0);
     if (chain.Any()) Shape(ears[e], chain);
+    if (!loops && n > 400 && std::fabs(first->data[(n - 1) * in + e]) > strong * 0.02f)  // (it was cut off in the middle of it: no click)
+      for (size_t i = 0; i < 200; ++i) ears[e][n - 1 - i] *= static_cast<float>(i) / 200;
     ears[e].resize(length);
   }
   if (ears.size() == 1 && (wide || chain.tail > 0)) ears.push_back(ears[0]);
@@ -497,6 +619,14 @@ Samples Remaster(const Samples& plain, const SoundRecipe& recipe, bool loops, co
     for (float& s : out.data) s /= out.gain;
   }
   return out;
+}
+
+float CutPeaks(const Samples& s) {
+  std::vector<float> ear(static_cast<size_t>(s.frames()));
+  for (size_t i = 0; i < ear.size(); ++i) ear[i] = s.data[i * static_cast<size_t>(s.channels)];
+  float share;
+  Ceiling(ear, &share);
+  return share;
 }
 
 float Loudness(const Samples& s) {

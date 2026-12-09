@@ -23,6 +23,8 @@ struct SoundChain {  // 0: without that step. From 0 to 1 but where a unit is na
   float cutStart = 0, cutEnd = 0;       // seconds left out (not of a loop)
   float fadeOut = 0;                    // seconds (not of a loop)
   float clean = 0;                      // the hiss between and after what sounds goes
+  float peaks = 0;                      // tops that were cut off when it was recorded come back (nothing where none were)
+  float hit = 0, tone = 0, grain = 0;   // decibels of its three parts: what strikes, what rings or hums, and the rest
   float tight = 0;                      // it dies away sooner after each start
   float low = 0, middle = 0, bite = 0, high = 0;  // decibels
   float lowHz = 140, middleHz = 600, biteHz = 2800, highHz = 7000;
@@ -56,9 +58,17 @@ struct SoundLayer {  // another sound, with it
   bool operator==(const SoundLayer&) const = default;
 };
 
+struct SoundSpot {  // a place in the recording, in time and in pitch, louder or quieter
+  float from = 0, to = 0;         // seconds (after the cut and at the new pitch)
+  float low = 60, high = 20000;   // Hz
+  float level = 0;                // decibels
+  bool operator==(const SoundSpot&) const = default;
+};
+
 struct SoundRecipe {
   SoundChain chain;
   std::vector<SoundLayer> layers;
+  std::vector<SoundSpot> spots;
   bool operator==(const SoundRecipe&) const = default;
   bool Any() const;
 };
@@ -83,6 +93,8 @@ float Loudness(const Samples& s);
 // How much of a difference is heard between the two, 0 to about 100: both as the ear takes them, in 24 bands and steps of 10 ms.
 // The same place in both is compared, so a sound that was cut or is at another pitch reads as very different.
 float Difference(const Samples& before, const Samples& after);
+// How much of it stands against a ceiling, its tops cut off there: 0 none, 1 and more a lot.
+float CutPeaks(const Samples& s);
 // Its energy over time: `columns` from start to `frames`, each of `rows` bands from 60 to 20,000 Hz (the lowest first), in decibels.
 std::vector<float> Spectrum(const Samples& s, int64_t frames, int columns, int rows);
 // All the energy in it (as if within a second) in `bands` bands from 30 to 20,000 Hz, each as wide to the ear, in decibels.

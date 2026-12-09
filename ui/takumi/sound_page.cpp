@@ -108,7 +108,7 @@ struct Made {
   std::shared_ptr<const Samples> one;  // the take as the game has it
   std::shared_ptr<const Samples> before, after;
   Picture pictures[2];  // both over the longer one's time
-  float seconds = 0, heard = 0;  // heard: Difference
+  float seconds = 0, heard = 0, cut = 0;  // heard: Difference; cut: CutPeaks of the original
 };
 
 Picture PictureOf(const Samples& s, int64_t frames) {
@@ -182,6 +182,7 @@ std::shared_ptr<const Made> Make(std::vector<SoundDesk::Job> jobs, bool battle, 
   m->seconds = static_cast<float>(frames) / Mixer::kRate;
   m->pictures[0] = PictureOf(*m->before, frames);
   m->pictures[1] = PictureOf(*m->after, frames);
+  m->cut = CutPeaks(*m->one);
   if (m->recipe.Any()) m->heard = Difference(*m->before, *m->after);
   return m;
 }
@@ -207,6 +208,9 @@ struct SoundPage::Impl {
   bool hasCopy = false, dragging = false;
   int tab = 0, layer = -1, adding = -1;  // Shape, Layers, Keep; the chosen layer; what is added: made, the game's, our own
   int toneHeld = -1, layerHeld = -1;     // by the mouse
+  int spot = -1;                         // the chosen one
+  bool drawing = false;                  // a new one, from drawnFrom on
+  ImVec2 drawnFrom;
   bool layerEnd = false;
   float held = 0;
 
@@ -318,7 +322,7 @@ struct SoundPage::Impl {
     if (chosen != cue) {
       Stop();
       chosen = cue;
-      take = 0, layer = adding = -1, name[0] = 0;
+      take = 0, layer = adding = spot = -1, name[0] = 0;
       if (blind.on) blind.on = again = false;
       std::snprintf(note, sizeof note, "%s", WordsOf(cue).note.c_str());
     }
@@ -425,6 +429,51 @@ struct SoundPage::Impl {
           const float strong = std::clamp(1 + (made->pictures[i].tones[static_cast<size_t>(x * kRows + kRows - 1 - y)] - most) / 66, 0.0f, 1.0f);
           *reinterpret_cast<ImU32*>(tonesPicture.GetPixelsAt(x, y + i * kRows)) = IM_COL32(255, 255, 255, static_cast<int>(strong * strong * 255));
         }
+  }
+  // The places in the tones picture that are louder or quieter: a drag draws one, a click chooses it. True: the mouse is theirs.
+  bool DrawSpots(const SoundDesk::Sound& c, ImVec2 at, float wide, float tall, bool pressed, bool active) {
+    const SoundRecipe now = desk->RecipeOf(TakeOf(c));
+    if (spot >= static_cast<int>(now.spots.size())) spot = -1;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const float below = at.y + tall + S(8), seconds = std::max(made->seconds, 0.02f), all = std::log(20000.0f / 60);  // (both pictures show them)
+    const auto y = [&](float hz) { return S(3) + (tall - S(6)) * (1 - std::clamp(std::log(std::max(hz, 1.0f) / 60) / all, 0.0f, 1.0f)); };
+    const auto x = [&](float t) { return at.x + wide * std::clamp(t / seconds, 0.0f, 1.0f); };
+    const float top = mouse.y >= below - S(4) ? below : at.y, my = mouse.y - top;
+    int under = -1;
+    for (int i = 0; i < static_cast<int>(now.spots.size()); ++i) {
+      const SoundSpot& s = now.spots[static_cast<size_t>(i)];
+      if (mouse.x >= x(s.from) && mouse.x <= x(s.to) && my >= y(s.high) && my <= y(s.low)) under = i;
+      const ImVec2 a(x(s.from), below + y(s.high)), b(x(s.to), below + y(s.low));
+      list->AddRectFilled(a, b, Faded(look.theme->accent, i == spot ? 0.22f : 0.1f), S(3));
+      list->AddRect(a, b, i == spot ? look.theme->text : Ink(0.5f), S(3), S(1.5f));
+    }
+    if (pressed) drawnFrom = mouse, drawing = false;
+    if (active && (std::fabs(mouse.x - drawnFrom.x) > S(6) && std::fabs(mouse.y - drawnFrom.y) > S(4))) drawing = true;
+    const float from = drawnFrom.y >= below - S(4) ? below : at.y;
+    const float y0 = std::clamp(drawnFrom.y - from, S(3), tall - S(3)), y1 = std::clamp(mouse.y - from, S(3), tall - S(3));
+    const float x0 = std::clamp(std::min(drawnFrom.x, mouse.x), at.x, at.x + wide), x1 = std::clamp(std::max(drawnFrom.x, mouse.x), at.x, at.x + wide);
+    if (drawing && active) list->AddRect(ImVec2(x0, from + std::min(y0, y1)), ImVec2(x1, from + std::max(y0, y1)), look.theme->text, S(3), S(1.5f));
+    if (ImGui::IsItemDeactivated()) {
+      if (drawing && now.spots.size() < 32) {
+        const auto hz = [&](float v) { return 60 * std::exp(all * (1 - (v - S(3)) / (tall - S(6)))); };
+        SoundSpot s{(x0 - at.x) / wide * seconds, (x1 - at.x) / wide * seconds, hz(std::max(y0, y1)), hz(std::min(y0, y1)), -9};
+        if (s.low < 70) s.low = 0;
+        if (s.high > 19000) s.high = 24000;
+        spot = static_cast<int>(now.spots.size()), tab = 0;
+        Change([&s](SoundRecipe& r) { r.spots.push_back(s); }, true);
+        if (!playing) Start();
+      } else if (!drawing) {
+        spot = under;
+        if (under >= 0) tab = 0;
+      }
+      drawing = false;
+    }
+    return drawing || under >= 0;
+  }
+  void RemoveSpot() {
+    if (spot >= 0) Change([i = static_cast<size_t>(spot)](SoundRecipe& r) { if (i < r.spots.size()) r.spots.erase(r.spots.begin() + static_cast<std::ptrdiff_t>(i)); }, true);
+    spot = -1;
   }
   float LayerSeconds(const SoundLayer& l) {
     for (const MadeSound& m : MadeSounds())
@@ -536,7 +585,8 @@ struct SoundPage::Impl {
     if (bandsWide > 0) Tones(*c, ImVec2(at.x + wide + S(16), at.y), ImVec2(at.x + wide + S(16) + bandsWide, at.y + both));
     ImGui::SetCursorScreenPos(at);
     ImGui::InvisibleButton("##place", ImVec2(wide, both));
-    if (ImGui::IsItemActive() && there && (ImGui::IsItemActivated() || ImGui::GetIO().MouseDelta.x != 0)) {
+    const bool spots = there && tones && !blind.on && !battle, pressed = ImGui::IsItemActivated(), active = ImGui::IsItemActive(), left = ImGui::IsItemDeactivated();
+    if (there && (spots ? left && !drawing : active && (pressed || ImGui::GetIO().MouseDelta.x != 0))) {  // (with spots a drag draws one)
       if (!playing) Start();
       playing->seek = static_cast<int64_t>(std::clamp((ImGui::GetIO().MousePos.x - at.x) / wide, 0.0f, 0.999f) * made->seconds * Mixer::kRate);
     }
@@ -554,6 +604,7 @@ struct SoundPage::Impl {
       list->AddRectFilled(ImVec2(a.x + wide - S(18) - TextSize(word, kTiny).x, a.y + S(3)), ImVec2(a.x + wide - S(3), a.y + S(21)), look.theme->panel, S(6));
       PutText(list, ImVec2(a.x + wide - S(10), a.y + S(12)), word, kTiny, on ? look.theme->chosen : look.theme->quiet, false, kRight);
     }
+    if (spots) DrawSpots(*c, at, wide, tall, pressed, active);
     float under = at.y + both;
     if (there && !blind.on && !battle && !desk->RecipeOf(TakeOf(*c)).layers.empty()) {
       Gap(6);
@@ -579,7 +630,7 @@ struct SoundPage::Impl {
     next(4);
     if (IconButton("##battle", icon::kWeapons, "As in a battle: many of them at once", !blind.on, battle)) battle = !battle, Start();
     next(4);
-    if (IconButton("##showtones", icon::kTones, "Show its tones over time: high at the top, strong is bright", !blind.on, tones)) tones = !tones;
+    if (IconButton("##showtones", icon::kTones, "Its tones over time: high at the top, strong is bright. Drag a box on it to make that place quieter or louder.", !blind.on, tones)) tones = !tones;
     next(12);
     ImGui::BeginChild("##which", ImVec2(S(blind.on ? 170.0f : 240.0f), S(34)));
     int heard = blind.on ? blind.heardB : change ? 2 : after;
@@ -683,6 +734,16 @@ struct SoundPage::Impl {
       if (Button(own.c_str(), {.on = now == r, .width = (room - 8) / 2})) Put(SoundRecipe(r));
       Tip("Your own, with its layers");
     }
+    if (spot >= 0 && spot < static_cast<int>(now.spots.size())) {
+      Heading("The box you chose");
+      SoundSpot& s = now.spots[static_cast<size_t>(spot)];
+      const Slid slid = Slider("Its loudness", &s.level, -36, 12, {.unit = "dB", .digits = 1});
+      if (slid.changed) Change([i = static_cast<size_t>(spot), level = s.level](SoundRecipe& r) { if (i < r.spots.size()) r.spots[i].level = level; }, false);
+      if (slid.done) EndChange();
+      Gap(4);
+      if (Button("Remove it", {.width = room})) RemoveSpot();
+      Tip("The Delete key does it too");
+    }
     auto slide = [&](const char* label, float SoundChain::* v, float low, float high, SliderLook how, const char* tip) {
       how.plain = SoundChain().*v;
       const Slid s = Slider(label, &(now.chain.*v), low, high, how);
@@ -695,6 +756,10 @@ struct SoundPage::Impl {
     if (now.chain.Any()) {
       Gap(14);
       slide("Strength", &SoundChain::strength, 0, 2, share, "Less or more of everything below, at once");
+    }
+    if (now.chain.peaks > 0 || (made && made->wave == TakeOf(c).Key() && made->cut > 0)) {
+      Heading("Repair");
+      slide("Restore peaks", &SoundChain::peaks, 0, 1, share, "The tops of this recording were cut off when it was made. This brings them back: more punch.");
     }
     Heading("Punch");
     slide("Snap", &SoundChain::snap, -1, 1, share, "Every start stands out, made of the recording itself. Below 0 is softer.");
@@ -710,6 +775,10 @@ struct SoundPage::Impl {
     slide("Tight", &SoundChain::tight, 0, 1, share, "Dies away sooner: shorter, drier, clearer");
     slide("Clean", &SoundChain::clean, 0, 1, share, "Takes out the hiss");
     slide("Warmth", &SoundChain::warmth, 0, 1, share, "Thicker, a little rough");
+    Heading("Its parts");
+    slide("Hits", &SoundChain::hit, -24, 12, decibels, "What strikes: the bang, the clank, the click");
+    slide("Ringing", &SoundChain::tone, -24, 12, decibels, "What rings, hums or sings");
+    slide("Grain", &SoundChain::grain, -24, 12, decibels, "The rest: rush, rubble, hiss");
     Heading("Space");
     slide("Echo", &SoundChain::tail, 0, 1, share, "Open land answering");
     if (now.chain.tail > 0) {
@@ -964,6 +1033,7 @@ void SoundPage::Keys() {
     if (impl_->playing) impl_->Stop();
     else impl_->Start();
   }
+  if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) impl_->RemoveSpot();
   if (ImGui::IsKeyPressed(ImGuiKey_B, false)) {
     impl_->change = false;
     bool& which = impl_->blind.on ? impl_->blind.heardB : impl_->after;
