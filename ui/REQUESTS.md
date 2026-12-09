@@ -3290,6 +3290,10 @@ tools are fully there we should be able to refine and really fine tune it". Want
      dark bed, laid along the area's main direction. Values: smallest and largest plate, gap, raise, how uneven, seed.
 - **Reference:** visuals' fine2/a3b_parts.py, Sec3 with bent cuts ("L", points...; "L-" / "-L" / "-L-"), split() + offl()
   for the gap; visuals says it is free to read or copy the idea.
+- **Added 12-09 from visuals/AIR_TOOLS_SPEC.md section 1:** "follow outline" runs parallel to a chosen edge and turns
+  where it turns (the Revenant's chevron); one side may stay low (a step, not only a groove); small plating: Cybran
+  chamfered corners with some L / stepped plates, UEF rectangles in rows with rivet lines. The air kinds of that spec
+  (thruster, wing, fan, flame preview, six small tools) are visuals' section 184 to you; ui makes their panels after.
 - **Answer:** (none yet)
 
 ## To the visuals track
