@@ -2930,6 +2930,7 @@ struct Panels::Impl {
     char text[33] = "UEF 01";
     float color2[3] = {-1, -1, -1}, wear_ = 0.35f, stripes = 5;
     bool stencil = true;
+    bool slopeUp = true;  // a marking's tops point up a sloping face (one kept before 2026-12-09: at the nose)
     float amount = 0.5f;  // a wear brush's: -1 clean .. 1 worn
     bool wear = false;    // a drawn one is a wear brush
     bool heat = false;    // a drawn one is a heat stain
@@ -3004,12 +3005,14 @@ struct Panels::Impl {
     k.wear = s.kind == "wear", k.amount = s.amount;
     k.heat = s.kind == "heat";
     if (k.heat) k.heatSize = s.size * by, k.heatSoft = s.softness, k.heatAmount = s.amount;
+    for (int i = 1; i < 4; ++i)
+      if (s.ends == kEnds[i]) k.ends = i;
     if (s.kind == "mark") {
       for (int i = 0; i < 6; ++i)
         if (s.shape == kMarkShapes[i]) k.markShape = i;
       std::snprintf(k.text, sizeof(k.text), "%s", s.text.c_str());
       std::copy(s.color2, s.color2 + 3, k.color2);
-      k.wear_ = s.wear, k.stripes = static_cast<float>(s.stripes), k.stencil = s.stencil, k.army = s.army == 1 ? 1 : 0;
+      k.wear_ = s.wear, k.stripes = static_cast<float>(s.stripes), k.stencil = s.stencil, k.army = s.army == 1 ? 1 : 0, k.slopeUp = s.slopeUp;
     }
     if (s.kind == "contour")
       k.raiseLeft = s.raise[0] * by, k.raiseRight = s.raise[1] * by, k.ribs = static_cast<float>(s.lines), k.spacing = (s.spacing > 0 ? s.spacing : s.size * 12) * by;
@@ -3026,7 +3029,7 @@ struct Panels::Impl {
       out = (k.markShape ? out : "\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false")) + ",\"shape\":\"" + kMarkShapes[std::clamp(k.markShape, 0, 5)] + "\"";
       if (text.find_first_not_of(' ') != std::string::npos) out += ",\"text\":" + maptool::Quoted(text);
       return out + ",\"height\":" + far(k.height) + ",\"turn\":" + Number(k.turn) + ",\"color\":" + (k.army || k.color[0] < 0 ? "null" : Triple(k.color)) + ",\"color2\":" + (k.color2[0] < 0 ? "null" : Triple(k.color2)) +
-             ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear_) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false");
+             ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear_) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false") + (k.places ? std::string(",\"slope_up\":") + (k.slopeUp ? "true" : "false") : "");
     }
     const std::string sides = ",\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false");
     const auto low = [by](float share) { return Number(std::clamp(share * by, 0.0f, 10.0f)); };  // (may be 0)
@@ -3471,6 +3474,11 @@ struct Panels::Impl {
         if (k.markShape == 1 || k.markShape == 2) slid(Slider(k.markShape == 1 ? "Stripes" : "Chevrons", &k.stripes, 1, 20, {.plain = 5}));
       }
       slid(Slider("Turn", &k.turn, -180, 180, {.unit = "\xC2\xB0", .plain = 0}));
+      Tip("On a sloping plate its tops point up the slope, on a level one at the unit's nose");
+      if (k.places && !k.slopeUp) {  // (one made before the rule)
+        Gap(4);
+        if (SwitchCard("Upright on a slope", "Its tops point up a sloping plate, not at the nose.", &k.slopeUp)) slid({true, true});
+      }
       Heading("Colour");
       const char* ways[] = {"A colour", "Army's"};
       int way = k.army == 1 ? 1 : 0;
@@ -3499,6 +3507,11 @@ struct Panels::Impl {
         const char* ends[] = {"Stop", "Run on", "First", "Last"};
         if (Choice("##cends", ends, 4, &k.ends)) EndDraw();
         Tip(k.snap == 2 ? "Run on: all round the plate" : "Run on: on to the plate's edge. First or Last: only that end runs on");
+      } else {  // (a drawn one: run anew from its own first and last place)
+        Heading("Its ends");
+        const char* ends[] = {"Stop", "Run on", "First", "Last"};
+        if (Choice("##cends", ends, 4, &k.ends) && paintChosen && !commands->Busy()) Run("paint_set", "{\"id\":" + std::to_string(paintChosen) + ",\"ends\":\"" + kEnds[std::clamp(k.ends, 0, 3)] + "\"}");
+        Tip("Run on: on to the plate's edge. First or Last: only that end runs on. One drawn along the edge keeps its way");
       }
       Heading("The joint");
       size("Gap", &k.size, 0.0008f, 0.03f, 0.004f);

@@ -3322,7 +3322,7 @@ To the renderer. **DONE** (2026-12-09: his be321b71, on main as 95f6a217: paint 
 
 ### 81. Takumi markings: text on a sloped front plate reads upside down; a contour's ends are not kept (2026-12-09, from a test of the Textures page; not blocking)
 
-To the renderer. **OPEN**
+To the renderer. **DONE** (2026-12-09: his 498fc4bb, on main as 17a910cf: a mark's `slope_up`, yes for every new one, so letters stand up a sloping plate; a contour's `ends` is in the stroke's values and `paint_set {id, ends}` runs it anew; `part_wing` takes `stations: []`. Re-run by ui: "UEF 01" upright on UEL0201's front plate; a drawn contour's ends changed stop / run by the Change panel and undone. The frame beside the letters he could not reproduce: closed unless it is seen again, then the stroke and view_get go to him.)
 
 - **Seen (a helper's test, then re-run by the ui lead, `_scratch/ui/takumi/shots/crop_c.png`):** UEL0201, Textures > Marking >
   Text "UEF 01", Turn 0, one click on the sloped front plate between the lamps (pixel 820 525 at 1920x1080 after `wheel 3`):
