@@ -2931,6 +2931,8 @@ struct Panels::Impl {
     bool stencil = true;
     float amount = 0.5f;  // a wear brush's: -1 clean .. 1 worn
     bool wear = false;    // a drawn one is a wear brush
+    bool heat = false;    // a drawn one is a heat stain
+    float heatSize = 0.06f, heatSoft = 0.7f, heatAmount = 0.6f;  // a heat stain's width, edge and how hot (the renderer's)
     int snap = 0, ends = 0;  // a contour's: free, 45, along the plate's edge; stop, run on (both ends), only the first, only the last
     float raiseLeft = 0.003f, raiseRight = 0.003f, ribs = 1;  // a contour's sides (0: that side stays low, a step); so many side by side
     float smallest = 0.012f, largest = 0.035f, raise = 0.002f, uneven = 0.5f, seed = 1;  // small plating (size: the gap between its plates)
@@ -2984,6 +2986,7 @@ struct Panels::Impl {
     if (s.kind == "vent") return kPaintVent;
     if (s.kind == "mark") return kPaintMark;
     if (s.kind == "contour") return kPaintContour;
+    if (s.kind == "heat" || s.kind == "wear") return kPaintFinish;
     if (s.kind == "plating") return kPaintPlating;
     return s.color[0] < 0 && s.army < 0 ? kPaintFinish : kPaintColour;
   }
@@ -2998,6 +3001,8 @@ struct Panels::Impl {
     k.army = s.color[0] >= 0 || s.army < 0 ? 0 : s.army ? 1 : 2;
     k.roughness = std::max(s.roughness, 0.0f), k.metal = std::max(s.metal, 0.0f), k.mirror = s.mirror;
     k.wear = s.kind == "wear", k.amount = s.amount;
+    k.heat = s.kind == "heat";
+    if (k.heat) k.heatSize = s.size * by, k.heatSoft = s.softness, k.heatAmount = s.amount;
     if (s.kind == "mark") {
       for (int i = 0; i < 6; ++i)
         if (s.shape == kMarkShapes[i]) k.markShape = i;
@@ -3034,6 +3039,7 @@ struct Panels::Impl {
       return "\"smallest\":" + far(k.smallest) + ",\"largest\":" + far(std::max(k.largest, k.smallest)) + ",\"gap\":" + low(k.size) + ",\"raise\":" + low(k.raise) + ",\"uneven\":" + Number(k.uneven) +
              ",\"seed\":" + Number(k.seed) + (k.style < 0 ? std::string() : std::string(",\"style\":\"") + (k.style ? "cybran" : "uef") + "\"") + sides;
     const bool brush = t == kPaintColour || t == kPaintFinish;
+    if (t == kPaintFinish && (k.places ? k.heat : Heat())) return "\"size\":" + far(k.heatSize) + ",\"softness\":" + Number(k.heatSoft) + ",\"amount\":" + Number(k.heatAmount) + sides;
     if (t == kPaintFinish && (k.places ? k.wear : Wear())) return out + ",\"softness\":" + Number(k.softness) + ",\"amount\":" + Number(k.amount);
     if (brush) out += ",\"softness\":" + Number(k.field ? k.sharp : k.softness);
     if (!brush || k.field) out += ",\"depth\":" + Number(k.depth) + ",\"edge\":" + Number(k.edge);
@@ -3061,7 +3067,7 @@ struct Panels::Impl {
   }
   const char* PaintKind() const {
     const char* kinds[kPaintTools] = {"", "line", "bolts", "vent", "brush", "brush", "mark", "contour", "plating"};
-    return Wear() ? "wear" : Field() ? "fill" : kinds[paintTool];
+    return Heat() ? "heat" : Wear() ? "wear" : Field() ? "fill" : kinds[paintTool];
   }
 
   // --- the metal finish: a metal's fine look on the whole unit, a part or a plate in one go (paint_finish) ---
@@ -3198,6 +3204,8 @@ struct Panels::Impl {
   bool Seams() const { return paintTool == kPaintFinish && seamsOn; }
   bool wearOn = false;  // of the Finish tool: a brush that makes the metal finish more or less worn
   bool Wear() const { return paintTool == kPaintFinish && wearOn; }
+  bool heatOn = false;  // of the Finish tool: metal stained by heat, from a nozzle to where the stain ends
+  bool Heat() const { return paintTool == kPaintFinish && heatOn; }
   bool HasFinish() const {
     for (const maptool::UnitStroke& k : commands->PaintOf(commands->PaintOpen())->strokes)
       if (k.kind == "finish") return true;
@@ -3375,16 +3383,30 @@ struct Panels::Impl {
     const SliderLook percent{.unit = "%", .as = 100, .plain = 1};
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (brush && !k.places) {
-      const char* shapes[] = {"Brush", "Field", "Metal", "Seams", "Wear"};
-      int shape = Wear() ? 4 : Seams() ? 3 : Metal() ? 2 : k.field;
-      if (Choice("##shape", shapes, t == kPaintFinish ? 5 : 2, &shape)) {
+      int shape = Heat() ? 5 : Wear() ? 4 : Seams() ? 3 : Metal() ? 2 : k.field;
+      bool picked = false;
+      if (t == kPaintFinish) {  // (six: in two rows)
+        const char* first[] = {"Brush", "Field", "Metal"};
+        const char* second[] = {"Seams", "Wear", "Heat"};
+        int a = shape < 3 ? shape : -1, b = shape >= 3 ? shape - 3 : -1;
+        if (Choice("##shape", first, 3, &a)) shape = a, picked = true;
+        Tip("A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go");
+        Gap(6);
+        if (Choice("##shape2", second, 3, &b)) shape = 3 + b, picked = true;
+        Tip("Seams: panel seams and rivets in one go. Wear: more or less of the metal's wear by hand. Heat: metal stained by heat behind a nozzle");
+      } else {
+        const char* shapes[] = {"Brush", "Field"};
+        picked = Choice("##shape", shapes, 2, &shape);
+        Tip("A field has sharp corners");
+      }
+      if (picked) {
         EndDraw();
-        if (t == kPaintFinish) metalOn = shape == 2, seamsOn = shape == 3, wearOn = shape == 4;
+        if (t == kPaintFinish) metalOn = shape == 2, seamsOn = shape == 3, wearOn = shape == 4, heatOn = shape == 5;
         if (shape < 2) k.field = shape;
-        if (shape == 4) k.field = 0, k.softness = k.softness == 0.3f ? 0.6f : k.softness;  // (the wear brush's own edge)
+        if (shape >= 4) k.field = 0;
+        if (shape == 4) k.softness = k.softness == 0.3f ? 0.6f : k.softness;  // (the wear brush's own edge)
         else if (k.softness == 0.6f) k.softness = 0.3f;
       }
-      Tip(t == kPaintFinish ? "A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go. Seams: panel seams and rivets in one go. Wear: more or less of the metal's wear by hand" : "A field has sharp corners");
       if (Metal()) return MetalPanel(), all;
       if (Seams()) return SeamsPanel(), all;
       if (Wear() && !HasFinish()) {
@@ -3402,6 +3424,15 @@ struct Panels::Impl {
       slid(amount);
       size("Size", &k.size, 0.003f, 0.4f, 0.05f);
       slid(Slider("Soft edge", &k.softness, 0, 1, {.unit = "%", .as = 100, .plain = 0.6f}));
+      slid(Slider("Strength", &k.strength, 0, 1, percent));
+      Gap(6);
+      if (SwitchCard("Mirror", "The same on the unit's other side.", &k.mirror)) slid({true, true});
+      return all;
+    }
+    if (t == kPaintFinish && (k.places ? k.heat : Heat())) {  // a heat stain: soot at the nozzle, then blue, purple, straw, fading out
+      slid(Slider("How hot", &k.heatAmount, 0, 1, {.unit = "%", .as = 100, .plain = 0.6f}));
+      size("Width", &k.heatSize, 0.005f, 0.4f, 0.06f);
+      slid(Slider("Soft edge", &k.heatSoft, 0, 1, {.unit = "%", .as = 100, .plain = 0.7f}));
       slid(Slider("Strength", &k.strength, 0, 1, percent));
       Gap(6);
       if (SwitchCard("Mirror", "The same on the unit's other side.", &k.mirror)) slid({true, true});
@@ -3604,7 +3635,7 @@ struct Panels::Impl {
                             {"Marking", icon::kMark, "Click where it should sit, or drag for a row of them."},
                             {"Contour", icon::kContour, "Click along a plate; a double click ends it. Drag for a straight one."},
                             {"Plating", icon::kPlating, "Drag a box, or click round a shape."}};
-    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
+    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : Heat() ? "Drag from the nozzle to where the stain ends, or click along its way; a double click ends it." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
     for (int i = 0; i < kPaintTools; ++i) {
@@ -3809,7 +3840,7 @@ struct Panels::Impl {
   void SendDraw() {
     if (!draw.on || !draw.dirty || draw.waits || commands->Busy()) return;
     draw.dirty = false;
-    if (draw.pixels.size() < (RoundPlate() ? 1u : Shaped() ? draw.ends ? 2u : 3u : paintTool == kPaintLine || paintTool == kPaintContour ? 2u : 1u)) {  // (a line of one place is none yet)
+    if (draw.pixels.size() < (RoundPlate() ? 1u : Shaped() ? draw.ends ? 2u : 3u : paintTool == kPaintLine || paintTool == kPaintContour || Heat() ? 2u : 1u)) {  // (a line of one place is none yet)
       if (draw.ends) draw.on = false;
       return;
     }
@@ -3835,7 +3866,7 @@ struct Panels::Impl {
   void BeginDraw(const Vec3& place, ImVec2 at) {
     draw = {};
     draw.on = draw.dirty = true;
-    draw.path = paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintVent || paintTool == kPaintMark || paintTool == kPaintContour || Shaped();
+    draw.path = paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintVent || paintTool == kPaintMark || paintTool == kPaintContour || Heat() || Shaped();
     draw.pixels = {{at.x, at.y}};
     draw.view = commands->camera;
     draw.last = place;
@@ -5531,8 +5562,33 @@ struct Panels::Impl {
     ImGui::PopID();
     PartsRoom();
   }
+  bool outlineOn = false;  // the game's own model's outline over the unit shown (unit_outline)
+  std::string outlineOf;
+  JsonValue outline;
+  void OutlineCard() {
+    if (outlineOn && outlineOf != partsOf) outlineOn = false, outline = JsonValue();  // (the lines went with the other unit)
+    bool on = outlineOn;
+    if (SwitchCard("The original's outline", "The game's own model as amber lines over this one, from any side.", &on) && !commands->Busy()) {
+      outlineOn = on, outlineOf = partsOf;
+      Run("unit_outline", std::string("{\"show\":") + (on ? "true" : "false") + "}", [this](const JsonValue& v) { outline = v; }, [this] { outlineOn = false; });
+    }
+    if (!outlineOn || outline["side"].kind != JsonValue::Object) return;
+    Gap(6);
+    const struct {
+      const char* key;
+      const char* name;
+    } views[] = {{"above", "From above"}, {"side", "From the side"}, {"front", "From the front"}};
+    for (const auto& view : views) {
+      char text[96];
+      std::snprintf(text, sizeof(text), "%s: %.1f %% outside, %.1f %% missing", view.name, outline[view.key]["outside"].NumberOr(0), outline[view.key]["missing"].NumberOr(0));
+      Hint(text);
+    }
+    Tip("Outside: how much of this unit lies beyond the original's shape. Missing: how much of the original's shape it leaves empty. Per cent of the original's area, both at rest");
+  }
   void PartsCheckPanel() {
     Gap(12);
+    OutlineCard();
+    Gap(14);
     Hint("Turns every turret and barrel as far as it goes and looks for wires that get too short and parts that go into something.");
     Gap(10);
     if (Button("Check now", {.primary = true, .enabled = !commands->PartsOf(partsOf)->parts.empty() && !commands->Busy(), .width = -1}))
