@@ -126,7 +126,16 @@ constexpr uint32_t kRound[64] = {
 inline uint32_t Rot(uint32_t x, int n) { return x >> n | x << (32 - n); }
 }  // namespace
 
-Sha256::Sha256() : h_{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19} {}
+void Wipe(void* p, size_t n) {
+  volatile uint8_t* v = static_cast<volatile uint8_t*>(p);
+  while (n--) *v++ = 0;
+}
+
+Sha256::Sha256(bool secret)
+    : h_{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19}, secret_(secret) {}
+Sha256::~Sha256() {
+  if (secret_) Wipe(h_, sizeof h_), Wipe(buf_, sizeof buf_);
+}
 
 void Sha256::Block(const uint8_t* p) {
   uint32_t w[64];
@@ -145,6 +154,7 @@ void Sha256::Block(const uint8_t* p) {
     s[0] = t1 + t2;
   }
   for (int i = 0; i < 8; ++i) h_[i] += s[i];
+  if (secret_) Wipe(w, sizeof w), Wipe(s, sizeof s);  // (the first 16 words of w are the block itself)
 }
 
 void Sha256::Add(const void* data, size_t n) {
@@ -183,13 +193,17 @@ Digest Hmac(const Digest& key, const void* data, size_t n) {
     in[i] = k ^ 0x36;
     outer[i] = k ^ 0x5c;
   }
-  Sha256 a, b;
+  // The key's two blocks, the two hashes' states after them (either pair is enough to seal a file) and the inner hash
+  // are wiped before this returns (ui request 80).
+  Sha256 a(true), b(true);
   a.Add(in, 64);
   a.Add(data, n);
-  const Digest d = a.Done();
+  Digest d = a.Done();
   b.Add(outer, 64);
   b.Add(d.data(), d.size());
-  return b.Done();
+  const Digest seal = b.Done();
+  Wipe(in, sizeof in), Wipe(outer, sizeof outer), Wipe(d.data(), d.size());
+  return seal;
 }
 
 bool Same(const Digest& a, const Digest& b) {

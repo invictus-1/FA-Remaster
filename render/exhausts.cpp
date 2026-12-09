@@ -267,6 +267,7 @@ Vec3 Strongest1(Vec3 c) {  // (its strongest channel made 1)
 
 void Exhausts::Begin(double clock, bool on) {
   on_ = on;
+  own_ = false;
   clock_ = clock;
   step_ = lastClock_ < 0 ? 0.0f : static_cast<float>(std::clamp(clock - lastClock_, 0.0, 0.1));
   lastClock_ = clock;
@@ -435,8 +436,29 @@ void Exhausts::Add(uint64_t key, const std::string& blueprint, const std::string
   d.fresh = true;
 }
 
+// [flames]
+const Exhausts::Look* Exhausts::BeamLook(const std::string& blueprint, const std::string& faction, bool remastered) {
+  const Look& look = LookOf(blueprint, faction, remastered);
+  return look.ok ? &look : nullptr;
+}
+
+void Exhausts::AddOwn(uint64_t key, const Look& look, Vec3 start, Vec3 forward, float throttle, Vec3 origin) {
+  own_ = true;
+  Look& kept = ownLooks_[key];
+  kept = look, kept.read = kept.ok = true;
+  Drive& d = drives_[key];
+  if (d.seen < 0) d = Drive{}, d.seed = static_cast<uint32_t>((key * 0x9E3779B97F4A7C15ull) >> 40);
+  const float full = std::fabs(look.length) * look.lengthScale;
+  d.longest = full;
+  d.drawn = d.target = full * std::clamp(throttle, 0.02f, 1.0f);
+  d.radius = d.targetRadius = look.halfWidth * look.widthScale;
+  d.dim = 1, d.fadeIn = 1;
+  d.start = start, d.axis = Normalize(forward), d.origin = origin;
+  d.look = &kept, d.seen = clock_, d.fresh = true;
+}
+
 void Exhausts::AddLights(Lights* lights, float night) {
-  if (!on_ || lightStrength <= 0) return;
+  if ((!on_ && !own_) || lightStrength <= 0) return;
   int count = 0;
   for (const auto& [key, d] : drives_) {
     if (!d.fresh || d.drawn <= 0 || !d.look) continue;
@@ -484,7 +506,7 @@ bool Exhausts::Ready() {
 
 void Exhausts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) {
   drawn = 0;
-  if (!on_ || drives_.empty() || !Ready()) return;
+  if ((!on_ && !own_) || drives_.empty() || !Ready()) return;
   rows_.clear();
   for (const auto& [key, d] : drives_) {
     if (!d.fresh || d.drawn <= 1e-3f || !d.look || static_cast<size_t>(drawn) >= kMostDrives) continue;
@@ -529,7 +551,7 @@ void Exhausts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) {
 
 bool Exhausts::PrepareHaze(const View& view) {
   hazeCount_ = 0;
-  if (!on_ || hazeStrength <= 0 || drives_.empty() || !Ready()) return false;
+  if ((!on_ && !own_) || hazeStrength <= 0 || drives_.empty() || !Ready()) return false;
   hazeRows_.clear();
   const float perPixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1));  // (world units a pixel at distance 1)
   for (const auto& [key, d] : drives_) {

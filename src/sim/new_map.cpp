@@ -307,11 +307,11 @@ ScmapFile EmptyMap(int cells, float height, float water) {
   return m;
 }
 
-bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m, std::string* why) {
+// What a map must be to be written, and to be taken from a file (the same rules both ways: what ReadMap gives, SaveLua
+// and the Check view index and measure without asking again).
+static bool SoundMap(const NewMap& n, const ScmapFile& m, std::string* why) {
   if (!GoodName(n.name)) return *why = "the map's name may hold letters, digits and _ only, 40 at most", false;
   if (n.starts.empty() || n.starts.size() > 16) return *why = "a map has 1 to 16 start places", false;
-  std::string scmap;
-  if (!m.Write(&scmap, why)) return false;
   std::vector<NewMap::Point> ai;
   for (const NewMap::AiMarker& a : n.aiMarkers) {
     if (!TypeOf(a.type)) return *why = "an AI marker of no known kind", false;
@@ -352,6 +352,13 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
     if (!inside(a.x0, a.z0) || !inside(a.x1, a.z1) || !(a.x0 < a.x1 && a.z0 < a.z1)) return *why = "an area is empty or lies outside the map", false;
     names.push_back(a.name);
   }
+  return true;
+}
+
+bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m, std::string* why) {
+  if (!SoundMap(n, m, why)) return false;
+  std::string scmap;
+  if (!m.Write(&scmap, why)) return false;
   if (!hostfs::IsDirectory(mapsFolder)) return *why = "there is no such maps folder", false;
 
   const std::string folder = mapsFolder + "/" + n.name, base = folder + "/" + n.name;
@@ -431,12 +438,15 @@ bool ReadMap(const std::string& mapsFolder, const std::string& name, NewMap* map
     for (size_t from = 0; from < names.size();) {
       const size_t to = std::min(names.find(' ', from), names.size()), digits = names.find_first_of("0123456789", from);
       const int other = digits < to ? std::atoi(names.c_str() + digits) - 1 : -1;
-      if (other > static_cast<int>(node)) n.links.emplace_back(static_cast<int>(node), other);
+      // (a name of no marker there is: no link, and the compare below refuses the file. Until 2026-12-09 SaveLua read
+      // past the markers for it.)
+      if (other > static_cast<int>(node) && static_cast<size_t>(other) < n.aiMarkers.size()) n.links.emplace_back(static_cast<int>(node), other);
       from = to + 1;
     }
   }
   ScmapFile m;
   if (!m.Read(*scmap, why)) return false;
+  if (!SoundMap(n, m, why)) return false;  // (a file made or changed elsewhere: WriteMap's rules, before anything is indexed by it)
   if (SaveLua(n, m) != *save) return *why = "its _save.lua was changed by hand, and saving would lose that", false;
   *map = std::move(n);
   *file = std::move(m);

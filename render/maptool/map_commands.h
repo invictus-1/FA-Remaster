@@ -473,6 +473,13 @@ class MapCommands {
   render::Vec3 exhaustLow_, exhaustHigh_;  // its surface at rest, world units
   void LayExhausts();
   bool DoThruster(const std::string& name, const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
+  bool DoWing(const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);  // [wings]
+  // [flames]
+  std::string flamesShown_;  // the unit whose engines' flames are drawn
+  float flamePower_ = 1;     // 0 at rest (idle) to 1 full
+  std::string FlameOf(const std::string& unit, const UnitPart& engine, FlameLook* look);  // its flame with every value said; the preset's name it came from
+  void LayFlames();
+  bool DoFlame(const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
   struct HiddenFaces;
   void HideFaces(render::gfx::Device& device);
   std::vector<uint32_t> HiddenOf(const std::string& unit) const;
