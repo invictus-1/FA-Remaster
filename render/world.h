@@ -453,11 +453,21 @@ class World {
     Model model;                     // its bones: the unit's, then the wires' links
     std::vector<FrameBone> pose;     // every one of them, or none: at rest
     gfx::Texture colors, materials;
+    // [treads] the belts among them: drawn as a game's treads are, with a sheet of their own whose strips slide by `treads` (texture widths, the +x side's first)
+    Model belts;
+    std::shared_ptr<const FigureSheet> sheet;
+    gfx::Texture sheetColors, sheetMaterials, sheetNormals;
+    float treads[2] = {0, 0};
   };
   std::map<std::string, FigureParts> figureParts;
+  struct FigureBelts {
+    std::vector<ScmVertex> vertices;
+    std::vector<uint32_t> indices;
+    std::shared_ptr<const FigureSheet> sheet;
+  };
   // `colors`, `materials`: RGBA, a texel for each thing they are made of (ModelLod::labPbr says what they mean). No indices: taken off.
   void SetFigureParts(const std::string& unit, std::shared_ptr<const void> of, const std::vector<ScmVertex>& vertices, const std::vector<uint32_t>& indices, std::vector<ModelBone> bones,
-                      const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials);
+                      const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials, const FigureBelts* belts = nullptr);
   std::function<void(gfx::Device& device)> beforePasses;  // [unitpaint] (the map tool's) called in each frame before its passes; none in a game
   std::vector<Line> photoLines;
   std::vector<UserDecal> photoDecals;

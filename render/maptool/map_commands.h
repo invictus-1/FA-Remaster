@@ -436,6 +436,23 @@ class MapCommands {
   const PartMaker& PartMakerOf(const std::string& unit);
   std::string TurretPreset(const std::string& unit, const Kit& kit, const OldTurret& turret) const;
   bool DoTurret(const std::string& name, const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
+  // [treads] The strip of links the parts of a unit have on their belts, as it is drawn; and how far the unit has driven here, world units (each side: +x first).
+  struct Belt {
+    UnitPart of;
+    std::vector<KitRole> tones;
+    int links = 1;
+    float linkLength = 1;
+    std::shared_ptr<const render::FigureSheet> sheet;
+  };
+  std::map<std::string, Belt> belts_;
+  double driven_[2] = {0, 0}, drivenAlong_ = 0, driveSeen_ = 0;
+  float driveSpeed_ = 0, driveTurn_ = 0, driveApart_ = 1;  // world units a second; degrees a second; its treads' middles apart
+  std::shared_ptr<const render::FigureSheet> BeltSheet(const std::string& unit, const UnitPart& part);
+  bool SaveStrip(const std::string& unit, const UnitPart& part, std::string* json, std::string* why);
+  void DriveOn();
+  bool TreadsRun(const std::string& unit) const;
+  std::string TreadPreset(const std::string& unit, const Kit& kit, const char* kind) const;
+  bool DoTread(const std::string& name, const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
   struct HiddenFaces;
   void HideFaces(render::gfx::Device& device);
   std::vector<uint32_t> HiddenOf(const std::string& unit) const;

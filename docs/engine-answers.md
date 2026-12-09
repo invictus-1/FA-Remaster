@@ -4,6 +4,16 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-08: the game's own Fatboy, Atlantis and Megalith with Savers Unitspack on (render request 84), for the renderer and the ui
+
+A local fix mod `savers-unitspack-fix` (the lab's `local_mod_fixes`, uid `33b0f399-c0b1-414d-abe4-38a93bb5e12a`) never registers
+the pack's uel0401, ues0401 and xrl0403. Headless, in both load orders, the three have the game's own file, mesh, weapons and
+bones; the pack's own units stay. Until the mod versions are made on our models (Chris): taking a unit's entry out of the
+fix's `duplicates.lua` gives it back to the pack.
+**ui:** on with the mod `51705a9a-a569-424a-80af-264222051555v37`, as the other fixes (a row in `data/hook/lua/mods.lua`, the name in
+`app/main.cpp`'s list). In its `duplicates.lua` `kept.uid` is `'game'`, the game itself and no mod: the mods manager's "With both
+mods on ... the stronger or newer one" needs other words there, for example "always left out of this mod, the game's own are used".
+
 ## 2026-12-07: what a loaded mission's screen was missing (Sim::PostLoadSync), for the ui
 
 A mission saved while a portrait's video played stood still for good after the load: the scripts wait for the interface's

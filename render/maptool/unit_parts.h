@@ -14,6 +14,7 @@
 #include "core/vfs.h"
 #include "map_lights.h"
 #include "part_space.h"
+#include "part_treads.h"
 #include "part_turrets.h"
 #include "unit_faces.h"
 #include "unit_paint.h"
@@ -65,6 +66,8 @@ struct KitPiece {
   float bore = 0;                       // its muzzle's opening, a share of its end (0: closed)
   std::string boreTone;                 // ("": dark)
   TurretShape turret;                   // [turrets] a turret's
+  TreadShape tread;                     // [treads] a tread's, a wheel's
+  WheelShape wheel;
 };
 struct Kit {
   std::string name, title;  // name: its folder
@@ -75,6 +78,13 @@ struct Kit {
 };
 // Every kit there is; what cannot be read is left out, and said in `wrong`.
 std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong);
+
+// A tone of the kit, army or #rrggbb ("": the role `own`), as a place of the palette that `roles` gives the kit's roles; -1 and why.
+int ToneOf(const Kit& kit, const std::string& tone, int own, const std::vector<int>& roles, std::vector<KitRole>* palette, std::string* why);
+int DarkOf(const Kit& kit);  // its darkest role
+struct RawPart;
+// [treads] A wheel or a tread of the kit, for its picture.
+void TreadPicture(const Kit& kit, const KitPiece& piece, std::vector<KitRole>* palette, RawPart* raw);
 
 // A small picture of a piece, for a list: RGBA, rows from the top, clear round it (a wire: a bow of its links). `army`: the army's colour, 0..1.
 std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int width, int height, const float army[3]);
@@ -120,6 +130,10 @@ struct UnitPart {
   // its muzzle. thickness: the barrels'; aim down: it hangs. A barrel that belongs to one: that one's id
   TurretShape turret;
   uint32_t inTurret = 0;
+  // [treads] A tread's points: for each, the middle of its place on the ground (normal: to its outer side). Wheels': the middle of each
+  // (normal: the same). What of the unit was there is no longer drawn (keepOld: it is)
+  TreadShape tread;
+  WheelShape wheel;
   bool operator==(const UnitPart&) const = default;
 };
 struct UnitParts {
@@ -129,13 +143,27 @@ struct UnitParts {
   const UnitPart* Part(uint32_t id) const;
 };
 
+// [treads] A corner of a belt that runs: which side's it is (0: no belt; 1: +x; 2: -x), how many links along it, its place across a column, which
+// way its links run (ahead along the ground) and which way `across` grows.
+struct BeltPoint {
+  int side = 0;
+  float links = 0, across = 0;
+  render::Vec3 along, over;
+};
 // A part as it was made.
 struct MadePart {
   struct Corner {
     render::Vec3 at, normal;
-    int bone = 0;  // of the unit's, or (kLink and on) a link of `wires`: kLink + wire * 64 + link
+    int bone = 0;  // of the unit's, or (kLink and on) a link of `wires`: kLink + wire * 64 + link; kWheel and on: of `wheels`
+    BeltPoint belt;  // [treads]
   };
-  static constexpr int kLink = 1024;
+  static constexpr int kLink = 1024, kWheel = 1 << 20;
+  struct Wheel {  // [treads] one that turns as the unit drives: model units
+    int bone = 0;  // it sits on
+    render::Vec3 at;
+    float radius = 1, way = 1;  // way: -1 it turns backwards as the unit drives ahead
+  };
+  std::vector<Wheel> wheels;
   UnitPart of;
   std::vector<Corner> corners;
   std::vector<std::array<uint32_t, 3>> triangles;
@@ -169,6 +197,7 @@ struct RawPart {
   std::vector<uint32_t> body;  // (MadePart::body)
   uint32_t now = 0;
   std::vector<render::Vec3> normal;  // a place's, where it is known (the triangles' own decide elsewhere)
+  std::vector<BeltPoint> belt;       // the same
   uint32_t Add(render::Vec3 p, int b) { return at.push_back(p), bone.push_back(b), static_cast<uint32_t>(at.size() - 1); }
   void Face(uint32_t a, uint32_t b, uint32_t c, int r, bool flip) {
     triangles.push_back(flip ? std::array<uint32_t, 3>{a, c, b} : std::array<uint32_t, 3>{a, b, c}), role.push_back(r), body.push_back(now);
@@ -219,6 +248,17 @@ struct OldFace {  // a triangle of the unit's own that is still drawn
   bool seen = false;                        // nothing lies close over it
 };
 
+struct OldTread {  // [treads] of the unit's own, one belt with what is inside it; model units
+  PaintPoint place;                           // (UnitPart::points)
+  render::Vec3 low, high;
+  std::vector<std::array<float, 2>> outline;  // from the side: z, y
+  std::vector<uint32_t> faces;
+};
+struct OldWheel {
+  PaintPoint place;
+  float radius = 0, width = 0;
+  std::vector<uint32_t> faces;
+};
 struct Turret {  // a weapon's
   std::string yaw, pitch;  // bones, lower case ("": none)
   float yawFrom = 0, yawTo = 0, pitchFrom = 0, pitchTo = 0;  // degrees, against rest
@@ -234,6 +274,7 @@ class PartMaker {
   const std::shared_ptr<const render::UnitSurface>& Surface() const { return surface_; }
   std::vector<Turret> turrets;  // the unit's
   int level = 0;                // (a barrel's, AddBarrel)
+  bool treadsRun = false;       // [treads] the foot of its texture slides as it drives
   // The old barrel behind a muzzle: what lies round its line from there back to its turret. `room`: how near the next muzzle is, halved.
   const UnitBodies& Bodies() const;
   // `hides`: those left out, in order; `width`, `height`: the texture's.
@@ -246,6 +287,8 @@ class PartMaker {
   float TurretShare(const std::vector<PaintPoint>& place, float reach) const;  // of the unit's surface, without its barrels
   // [oldparts] The edges of the old parts that `part` (old: its points, alike, mirror, with) is in place of: two points each, model units.
   std::vector<std::vector<PaintPoint>> OldLines(const UnitPart& part) const;
+  const std::vector<OldTread>& OldTreads() const;  // [treads] those whose texture runs; and the round wheels that are in none of them
+  const std::vector<OldWheel>& OldWheels() const;
 
  private:
   struct Frame {  // where a plate or a piece sits
@@ -271,6 +314,7 @@ class PartMaker {
   std::vector<int> OldGone(const UnitPart& part, int body) const;  // it, and what goes with it
   bool Turned() const;
   bool AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
+  bool AddTreads(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   const UnitFaces& Faces() const;
   void AddPiece(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, const std::vector<int>& roles, RawPart* raw, MadePart* made) const;
   bool AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const;
@@ -285,6 +329,9 @@ class PartMaker {
   mutable std::shared_ptr<const PartSpace> whole_, last_;
   mutable std::shared_ptr<const UnitFaces> faces_;
   mutable std::shared_ptr<const UnitBodies> bodies_;
+  mutable std::shared_ptr<std::vector<OldTread>> oldTreads_;
+  mutable std::vector<OldWheel> runningWheels_;
+  mutable std::shared_ptr<const std::vector<OldWheel>> oldWheels_;
 };
 
 // A wire's joints, or a part's corners, with the unit posed so: world units, the unit not turned.
@@ -294,6 +341,9 @@ std::vector<render::Vec3> PosedWire(const MadePart::Wire& wire, const render::Mo
 // A moving wire's links: their bones at rest (model units; named name_1 and on), and as the unit is posed (as Posed gives its bones).
 std::vector<render::ModelBone> LinkBones(const MadePart::Wire& wire, const std::string& name);
 std::vector<render::FrameBone> PosedLinks(const MadePart::Wire& wire, const render::Model& model, const std::vector<render::FrameBone>& pose);
+
+// [treads] A wheel as its unit is posed, turned by so far a drive ahead.
+render::FrameBone RolledWheel(const MadePart::Wheel& wheel, const render::Model& model, const std::vector<render::FrameBone>& pose, float ahead);
 
 // What is wrong as the unit's turrets and barrels turn through all they can.
 struct PartTrouble {
