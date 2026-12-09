@@ -29,7 +29,7 @@ struct PaintPoint {
 
 struct UnitStroke {
   uint32_t id = 0, layer = 0;
-  std::string kind;  // line, bolts, vent, brush, fill (its points: the corners; two: a rectangle's opposite ones; one: its middle)
+  std::string kind;  // line, bolts, vent, brush, fill, mark (unit_marks.h) (its points: the corners; two: a rectangle's opposite ones; one: its middle)
   std::vector<PaintPoint> points;
   std::vector<std::vector<PaintPoint>> more;  // and the same on other faces like the one it is on
   bool mirror = false;  // on the unit's other side too
@@ -49,6 +49,12 @@ struct UnitStroke {
   float roughness = -1, metal = -1;  // 0..1; below 0: as it is
   MetalFinish finish;               // a finish's (its points: none on the whole unit; roughness, metal: what its play is about)
   PanelSeams seams;                 // of kind seams; its points as a finish's
+  std::string shape = "text", text;  // a mark's: text, stripes, chevrons, band, arrow, ring; its letters
+  float color2[3] = {-1, -1, -1};    // a mark's second colour (stripes', chevrons', a ring's middle); below 0: none
+  float wear = 0.35f;                // a mark's, 0..1
+  int stripes = 5;                   // a mark's stripes or chevrons
+  bool stencil = true;               // a mark's letters with the stencil's gap
+  bool Boxed() const { return kind == "vent" || kind == "mark"; }  // laid in a box of size by height at each point
   bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
   int& On() { return kind == "seams" ? seams.on : finish.on; }
   int On() const { return kind == "seams" ? seams.on : finish.on; }

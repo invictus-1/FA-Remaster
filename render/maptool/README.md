@@ -89,6 +89,8 @@ Strokes are kept as points on the model, so they stay in place when the unit's t
 
 Panel seams and rivets: `paint_seams` lays them on the flat plates of a unit, a part or one plate by a pattern (bricks, grid, rows, edge), faint, the same on both sides. What is drawn on a plate parts it: no seam runs across a groove. They are in the tint and relief pictures.
 
+Markings: `paint_add` with kind `mark` lays stencilled letters and numbers, stripes, chevrons, a band, an arrow or a ring at a place, worn like old paint. The letters are drawn in unit_marks.cpp; no font is read.
+
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
 `unit_look_get` says what it wears. Nothing of it is written anywhere; undo takes it back.
 `unit_material_set` gives the whole unit or one `part` (unit_look_get lists them) a metal of `material_list` with `for` unit, a `color`, more or less shine (`roughness`), `metal`, `relief`,
