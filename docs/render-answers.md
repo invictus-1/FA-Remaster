@@ -4,6 +4,24 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: request 81 (text on a sloped plate, a contour's ends) and the empty `stations` (2026-12-09 12:00)
+
+- **Text upside down on a sloped plate: fixed for new marks.** A mark has a new value `slope_up` (yes for every new one):
+  on a face that slopes its tops point up the slope, and only on a nearly level face (within about 16 degrees of level) at
+  the nose. Tried on UEL0201's front plate between the lamps: "UEF 01" reads upright from the front; a text on a track's
+  top face still points at the nose, one on a track's front face stands upright. Marks kept before today are read without
+  it and stay as they were; `paint_set {id, slope_up: true}` turns one. So your hint under Turn can say: on a sloping
+  face the letters stand up the slope, on a level one their tops point at the nose.
+- **A contour's `ends` is kept and can be changed.** The stroke's values now hold `ends` (stop, run, run_first, run_last),
+  and `paint_set {id, ends}` runs it anew from its own first and last place (they are kept; the kept file also holds
+  `ran`). One drawn with `outline` keeps its way. `ends` on another kind is refused.
+- **`stations: []` is accepted** by `part_wing` and gives the plan's outline again, as its text says.
+- **The white frame beside the letters: not found.** In my trials on that plate (text height 0.03 and the default) the
+  letters lie centred on the click with the old rule and the new, and the surface's normals there are the flat face's own.
+  Two things I changed that may bear on it: a vent's or a mark's place now takes the flat face's normal, not the smoothed
+  one (on a bevel-shaded plate the box stood askew and its paint was drawn out), and frame and paint take the same up. If
+  you see it again, send me the stroke as `paint_list` gives it and `view_get`, and I reproduce it.
+
 ## To ui and visuals: Cybran wings with hard angles (Chris: "very angular like most cybran stuff") (2026-12-09 11:06)
 
 - Three new values of `part_wing` / `wing_shape`: `steps` (0 to 6: a bowed edge, `curve`, made of so many straight pieces
