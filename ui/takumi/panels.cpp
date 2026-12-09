@@ -36,6 +36,7 @@
 #include "imgui.h"
 #include "imgui_gfx.h"
 #include "imgui_impl_win32.h"
+#include "imgui_internal.h"
 #include "pictures.h"
 #include "sound_page.h"
 #include "test_script.h"
@@ -63,7 +64,7 @@ constexpr unsigned char kSemibold[] = {
 #pragma clang diagnostic pop
 
 enum Page { kPageMap, kPageUnit, kPageEffects, kPageRocks = 4, kPageTextures, kPageSound };  // (as they lie in the top bar; Rocks is a door into the map's Place)
-enum UnitTool { kUnitChoose, kUnitMaterials, kUnitLights, kUnitDeath, kUnitTools };
+enum UnitTool { kUnitChoose, kUnitMaterials, kUnitParts, kUnitLights, kUnitDeath, kUnitTools };
 enum EffectTool { kEffectUnit, kEffectWeapons, kEffectAlone, kEffectTools };
 enum Tool { kToolLook, kToolSculpt, kToolPaint, kToolMaterials, kToolWater, kToolPlace, kTools };
 
@@ -307,7 +308,7 @@ struct Panels::Impl {
   static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) { return one->Message(hwnd, msg, wp, lp); }
 
   LRESULT Message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved()) && !closing) {
+    if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !closing) {
       ask = kAskClose;
       return 0;
     }
@@ -320,7 +321,7 @@ struct Panels::Impl {
       case WM_MBUTTONDOWN:
       case WM_MOUSEWHEEL:
         if (io.WantCaptureMouse || ask != kAskNothing) return 0;
-        if (Textures() && (msg == WM_MBUTTONDOWN || msg == WM_MOUSEWHEEL)) return 0;  // (TexturesView)
+        if ((Textures() || Parts()) && (msg == WM_MBUTTONDOWN || msg == WM_MOUSEWHEEL)) return 0;  // (TexturesView)
         break;
       case WM_KEYDOWN:
         if (io.WantTextInput || ask != kAskNothing || (GetKeyState(VK_CONTROL) & 0x8000)) return 0;
@@ -368,7 +369,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -390,8 +391,9 @@ struct Panels::Impl {
     });
   }
   void SaveHere() {
-    if (page == kPageTextures) SavePaint();
-    else Save();
+    if (page == kPageTextures) return SavePaint();
+    if (page != kPageUnit || !PartsUnsaved()) return Save();
+    SaveParts(commands->Unsaved() ? std::function<void()>([this] { Save(); }) : nullptr);
   }
   TryGame game;
   void TryIt(bool opponent) {
@@ -685,14 +687,16 @@ struct Panels::Impl {
     ImGui::SameLine(0, S(4));
     if (IconButton("##redo", icon::kRedo, "Redo (Ctrl+Y)", CanRedo())) Redo();
     ImGui::SameLine(0, S(4));
-    const bool original = sounds ? !sound->After() : paints ? !commands->PaintShown() : commands->ShownAs() != "ours";
+    const bool parts = Parts();
+    const bool original = sounds ? !sound->After() : paints ? !commands->PaintShown() : parts ? !commands->PartsShown() : commands->ShownAs() != "ours";
     if (Button("Compare", {.icon = icon::kCompare, .on = original, .enabled = paints ? Textures() : !map.empty()})) {
       if (sounds) sound->SetAfter(original);
-      else if (paints) Run("paint_show", original ? "{\"on\":true}" : "{\"on\":false}");
+      else if (paints || parts) Run(paints ? "paint_show" : "part_show", original ? "{\"on\":true}" : "{\"on\":false}");
       else Run("overlay_show", original ? "{\"show\":\"ours\"}" : "{\"show\":\"map\"}");
     }
     if (sounds) Tip(original ? "You hear the game's own sounds. Click to hear yours again." : "Lets you hear the game's own sound (B)");
     else if (paints) Tip(original ? "This is the unit without your paint. Click to see it again." : "Shows the unit without your paint");
+    else if (parts) Tip(original ? "This is the unit without your parts. Click to see them again." : "Shows the unit without your parts");
     else Tip(original ? "This is the map without your changes. Click to see them again." : "Shows the map without your changes");
     ImGui::SameLine(0, S(4));
     if (game.Has()) {
@@ -701,7 +705,7 @@ struct Panels::Impl {
       if (!tries) Tip(running ? "The game is running" : "Starts the game on this map, at this place");
       ImGui::SameLine(0, S(4));
     }
-    const bool unsaved = paints ? PaintUnsaved() : commands->Unsaved();
+    const bool unsaved = paints ? PaintUnsaved() : commands->Unsaved() || (page == kPageUnit && PartsUnsaved());
     if (Button("Save", {.primary = true, .enabled = unsaved, .width = 60})) SaveHere();
     Tip(unsaved ? "There are changes that are not saved (Ctrl+S)" : "Everything is saved");
     EndPanel();
@@ -919,7 +923,7 @@ struct Panels::Impl {
       const char* name;
       const char* icon;
       bool built;
-    } tools[kUnitTools] = {{"Unit", icon::kUnits, true}, {"Materials", icon::kMaterials, true}, {"Lights", icon::kLights, true}, {"Death", icon::kDeath, true}};
+    } tools[kUnitTools] = {{"Unit", icon::kUnits, true}, {"Materials", icon::kMaterials, true}, {"Parts", icon::kParts, true}, {"Lights", icon::kLights, true}, {"Death", icon::kDeath, true}};
     for (int i = 0; i < kUnitTools; ++i) {
       if (i) Gap(2);
       const bool on = unitTool == i && side && !settings && !tries;
@@ -3309,13 +3313,15 @@ struct Panels::Impl {
   // The wheel goes to the place on the unit under the mouse; the middle button moves the view up and down too.
   void TexturesView() {
     const ImGuiIO& io = ImGui::GetIO();
-    if (!Textures() || ask != kAskNothing || io.WantCaptureMouse || !ImGui::IsMousePosValid()) return;
+    if ((!Textures() && !Parts()) || ask != kAskNothing || io.WantCaptureMouse || !ImGui::IsMousePosValid()) return;
     render::Camera& c = commands->camera;
     const bool moves = ImGui::IsMouseDown(2) && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0);
     if (io.MouseWheel == 0 && !moves) return;
     if (io.MouseWheel != 0) {
       maptool::MapCommands::PaintSpot spot;
-      const Vec3 hit = commands->PaintAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, 0, &spot) ? spot.at : c.target;
+      maptool::MapCommands::HullPoint hull;
+      const bool over = Parts() ? commands->HullAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, &hull) : commands->PaintAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, 0, &spot);
+      const Vec3 hit = !over ? c.target : Parts() ? hull.at : spot.at;
       const float by = std::clamp(c.distance * std::pow(0.85f, io.MouseWheel), 0.15f, std::max(PaintSize() * 8, 20.0f)) / c.distance;
       c.target = hit + (c.target - hit) * by;
       c.distance *= by;
@@ -3425,6 +3431,576 @@ struct Panels::Impl {
     if (paintTool == kPaintLine || paintTool == kPaintBolts || field) list->AddCircle(m, S(9), IM_COL32_WHITE, 0, S(1.8f));
   }
 
+  // --- parts on a unit: plates, pieces, wires (the part_ commands) ---
+
+  int partHow = 0;               // Add, Change, Check
+  std::string partsOf, partKit, partPiece;
+  maptool::UnitPart partInks[3], partEdit;  // what is added next: a plate, a piece, a wire; the chosen one
+  uint32_t partChosen = 0;
+  std::vector<std::pair<float, float>> partPixels;  // the first place of the one being set
+  Vec3 partFirst;                                   // that place in the world
+  render::Camera partView;
+  bool partPressed = false, partMoves = false, pickBone = false;
+  int partPoint = -1;  // which of its places the mouse holds
+  std::set<std::string> parted;
+  std::map<std::string, std::unique_ptr<ImTextureData>> partPictures;
+  std::vector<std::vector<Vec3>> partPreview;
+  std::string partPreviewOf;
+  JsonValue partCheck;
+  uint64_t partCheckOf = 0;
+  int partTrouble = -1;
+  int partTabs[3] = {0, 0, 0};  // of a plate's, a piece's, a wire's values
+  std::string partStyle;        // the kept look chosen last
+  char styleName[40] = "";
+
+  bool Parts() const { return page == kPageUnit && unitTool == kUnitParts && side && !settings && !tries && !map.empty() && !commands->UnitShown().empty() && partsOf == commands->UnitShown(); }
+  bool PartsUnsaved() const {
+    return std::any_of(parted.begin(), parted.end(), [this](const std::string& u) { return commands->PartsUnsaved(u); });
+  }
+  void SaveParts(std::function<void()> then = {}) {
+    for (const std::string& u : parted)
+      if (commands->PartsUnsaved(u)) return Run("part_save", "{\"unit\":" + maptool::Quoted(u) + "}", [this, then](const JsonValue&) { SaveParts(then); });
+    Say("Saved");
+    if (then) then();
+  }
+  const maptool::Kit* KitNamed(const std::string& name) const {
+    for (const maptool::Kit& k : commands->Kits())
+      if (k.name == name) return &k;
+    return nullptr;
+  }
+  enum { kPlate, kPiece, kWire, kArmor };
+  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : kPiece; }
+  ImTextureID PartPicture(const maptool::Kit& kit, const maptool::KitPiece& piece) {
+    std::unique_ptr<ImTextureData>& t = partPictures[kit.name + "/" + piece.name];
+    if (!t) {
+      constexpr int kEach = 160;
+      const float army[3] = {0.15f, 0.35f, 0.9f};
+      const std::vector<uint8_t> pixels = maptool::PiecePicture(kit, piece, kEach, kEach, army);
+      t = std::make_unique<ImTextureData>();
+      t->Create(ImTextureFormat_RGBA32, kEach, kEach);
+      std::copy(pixels.begin(), pixels.end(), t->Pixels);
+      ImGui::RegisterUserTexture(t.get());
+    }
+    return t->TexID;
+  }
+  // The pieces of a kit that `wanted` takes, with their pictures. True: one was clicked.
+  template <class F>
+  bool Pieces(const maptool::Kit& kit, const char* heading, std::string* chosen, const F& wanted) {
+    const float each = (Room() - S(32)) / 5;
+    bool clicked = false;
+    int n = 0;
+    ImGui::PushID(heading);
+    for (const maptool::KitPiece& p : kit.pieces) {
+      if (!wanted(p)) continue;
+      if (!n) Heading(heading);
+      if (n % 5) ImGui::SameLine(0, S(8));
+      else if (n) Gap(8);
+      ++n;
+      const ImVec2 at = ImGui::GetCursorScreenPos(), end(at.x + each, at.y + each);
+      if (ImGui::InvisibleButton(p.name.c_str(), ImVec2(each, each))) *chosen = p.name, clicked = true;
+      const bool over = ImGui::IsItemHovered();
+      Tip(p.title);
+      ImDrawList* list = ImGui::GetWindowDrawList();
+      list->AddRectFilled(at, end, Ink(over ? 0.1f : 0.063f), S(kRoundInside));
+      if (const ImTextureID image = PartPicture(kit, p)) list->AddImage(image, ImVec2(at.x + S(3), at.y + S(3)), ImVec2(end.x - S(3), end.y - S(3)));
+      if (*chosen == p.name) list->AddRect(ImVec2(at.x - S(2), at.y - S(2)), ImVec2(end.x + S(2), end.y + S(2)), look.theme->accent, S(kRoundInside + 2), S(2));
+    }
+    ImGui::PopID();
+    return clicked;
+  }
+  static std::string PartValues(const maptool::UnitPart& p, int kind) {
+    auto own = [](const char* name, float v, bool there) { return ",\"" + std::string(name) + "\":" + (there ? Number(v) : "null"); };
+    auto word = [](const char* name, const std::string& v) { return ",\"" + std::string(name) + "\":" + (v.empty() ? "null" : maptool::Quoted(v)); };
+    const std::string out = "\"size\":" + Number(p.size) + own("width", p.width, p.width > 0) + word("tone", p.tone) + word("glow", p.glow) + own("strength", p.strength, p.strength >= 0) + ",\"mirror\":" + (p.mirror ? "true" : "false");
+    if (kind == kWire)
+      return out + own("slack", p.slack, p.slack >= 0) + own("stiff", p.stiff, p.stiff >= 0) + own("sag", p.sag, p.sag >= 0) + ",\"strands\":" + std::to_string(p.strands) + ",\"twist\":" + Number(p.twist) + word("socket", p.socket) +
+             ",\"socket_size\":" + Number(p.socketSize) + word("armor", p.armor) + ",\"armor_size\":" + Number(p.armorSize) + ",\"armor_length\":" + Number(p.armorLength) + own("armor_gap", p.armorGap, p.armorGap > -1) +
+             ",\"armor_turn\":" + Number(p.armorTurn) + word("armor_tone", p.armorTone);
+    return out + own("height", p.height, p.height > 0) + own("thickness", p.thickness, p.thickness > 0) + ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + own("count", static_cast<float>(p.count), p.count > 0) +
+           own("gap", p.gap, p.gap >= 0) + (kind == kPlate ? word("fill", p.fill) + ",\"columns\":" + std::to_string(p.columns) + ",\"rows\":" + std::to_string(p.rows) : "");
+  }
+  static bool HexColour(const std::string& text, float* rgb) {
+    unsigned v = 0;
+    if (text.size() != 7 || std::sscanf(text.c_str(), "#%6x", &v) != 1) return false;
+    for (int i = 0; i < 3; ++i) rgb[i] = static_cast<float>(v >> (16 - 8 * i) & 255) / 255;
+    return true;
+  }
+  static std::string Hex(const float* rgb) {
+    char text[8];
+    const auto byte = [](float v) { return static_cast<unsigned>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
+    std::snprintf(text, sizeof text, "#%02x%02x%02x", byte(rgb[0]), byte(rgb[1]), byte(rgb[2]));
+    return text;
+  }
+  static void Both(Slid* all, const Slid& s) { all->changed = all->changed || s.changed, all->done = all->done || s.done; }
+  // One of the kit's tones, or any colour.
+  Slid ToneOf(const maptool::Kit& kit, const char* heading, std::string* tone) {
+    Slid all;
+    Heading(heading);
+    ImGui::PushID(heading);
+    const float third = (Room() / look.scale - 16) / 3;
+    const struct {
+      const char* role;
+      const char* name;
+    } words[] = {{"", "Its own"}, {"armor", "Armour"}, {"armor2", "Lighter"}, {"frame", "Steel"}, {"dark", "Dark"}, {"team", "Army"}, {"glow", "Glowing"}};
+    for (size_t i = 0; i <= kit.roles.size(); ++i) {
+      const std::string role = i ? kit.roles[i - 1].name : "";
+      std::string name = role;
+      for (const auto& w : words)
+        if (role == w.role) name = w.name;
+      if (i % 3) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      if (Button((name + "##" + role).c_str(), {.on = *tone == role, .width = third})) *tone = role, all = {true, true};
+    }
+    Gap(10);
+    float rgb[3] = {-1, -1, -1};
+    HexColour(*tone, rgb);
+    const float first[3] = {0.45f, 0.47f, 0.52f};
+    const Slid slid = Colour("Any colour", rgb, first, "Off");
+    if (slid.changed) *tone = rgb[0] < 0 ? "" : Hex(rgb);
+    Both(&all, slid);
+    ImGui::PopID();
+    return all;
+  }
+  Slid LightOf(maptool::UnitPart* p) {
+    Slid all;
+    Heading("Its light");
+    const char* ways[] = {"Its own", "Colour", "Army", "Off"};
+    float rgb[3] = {-1, -1, -1};
+    int way = p->glow == "army" ? 2 : p->glow == "off" ? 3 : HexColour(p->glow, rgb) ? 1 : 0;
+    if (Choice("##light", ways, 4, &way)) p->glow = way == 0 ? "" : way == 1 ? "#2080ff" : way == 2 ? "army" : "off", all = {true, true};
+    if (way == 1 && HexColour(p->glow, rgb)) {
+      Gap(8);
+      const Slid slid = Colour("Colour", rgb, rgb, "Own");
+      if (slid.changed) p->glow = rgb[0] < 0 ? "" : Hex(rgb);
+      Both(&all, slid);
+    }
+    if (way == 3) return all;
+    Gap(8);
+    float strength = p->strength >= 0 ? p->strength : 1;
+    const Slid slid = Slider("Brightness", &strength, 0, 1, {.unit = "%", .as = 100, .plain = 1});
+    if (slid.changed) p->strength = strength > 0.995f ? -1 : strength;
+    Both(&all, slid);
+    return all;
+  }
+  static bool Shines(const maptool::Kit& kit, const maptool::KitPiece& piece, const std::string& tone) {
+    const auto lit = [&kit](int role) { return role >= 0 && role < static_cast<int>(kit.roles.size()) && kit.roles[static_cast<size_t>(role)].glow > 0; };
+    return KindOf(piece) == kWire || lit(tone.empty() ? piece.role : kit.Role(tone)) || std::any_of(piece.mesh.roles.begin(), piece.mesh.roles.end(), lit);
+  }
+  // Its values. `row`: it has several places, or may get them; `slack`: a wire's, when none is set.
+  Slid PartSliders(const maptool::Kit& kit, const maptool::KitPiece& piece, maptool::UnitPart* p, bool row, float slack) {
+    Slid all;
+    auto took = [&all](const Slid& s) { return Both(&all, s), s.changed; };
+    const int kind = KindOf(piece);
+    int& tab = partTabs[std::min<int>(kind, kWire)];
+    const char* wires[] = {"Wire", "Armour", "Light", "Ends"};
+    const char* others[] = {"Shape", "Colour"};
+    Choice("##values", kind == kWire ? wires : others, kind == kWire ? 4 : 2, &tab);
+    Gap(10);
+    const SliderLook share{.unit = "%", .as = 100, .bySquare = true, .plain = 1};
+    auto measure = [&](const char* label, float* v, int which) {
+      const float plain = piece.size[which] * p->size;
+      float by = *v > 0 && plain > 0 ? *v / plain : 1;
+      if (plain > 0 && took(Slider(label, &by, 0.2f, 5, share))) *v = std::fabs(by - 1) < 0.005f ? 0 : by * plain;
+    };
+    auto size = [&](const char* label) {
+      const float before = p->size;
+      if (took(Slider(label, &p->size, 0.1f, 10, share)))
+        for (float* v : {&p->width, &p->height, &p->thickness}) *v *= p->size / before;  // (each keeps its share of it)
+    };
+    auto whole = [&](const char* label, int* v, int low, int high) {
+      float is = static_cast<float>(*v);
+      if (took(Slider(label, &is, static_cast<float>(low), static_cast<float>(high), {.plain = static_cast<float>(low)}))) *v = static_cast<int>(std::lround(is));
+    };
+    auto orNot = [&](const char* none, const char* own, std::string* v) {  // the kit's, or none of them
+      Gap(8);
+      const float half = (Room() - S(8)) / 2 / look.scale;
+      if (Button(own, {.on = v->empty(), .width = half})) v->clear(), all = {true, true};
+      ImGui::SameLine(0, S(8));
+      if (Button(none, {.on = *v == "none", .width = -1})) *v = "none", all = {true, true};
+    };
+    if (kind != kWire && tab == 1) {
+      Both(&all, ToneOf(kit, "Tone", &p->tone));
+      if (Shines(kit, piece, p->tone)) Both(&all, LightOf(p));
+    } else if (kind != kWire) {
+      if (kind == kPlate) {
+        const char* fills[] = {"Own shape", "This face", "All like it"};
+        const char* words[] = {"", "face", "alike"};
+        int fill = p->fill == "face" ? 1 : p->fill == "alike" ? 2 : 0;
+        if (Choice("##fill", fills, 3, &fill)) p->fill = words[fill], all = {true, true};
+        Tip("This face: the plate takes the shape of the unit's flat face under the mouse. All like it: on every face like that one too.");
+        Gap(10);
+      }
+      const bool fills = kind == kPlate && !p->fill.empty();
+      const float gapPlain = piece.gap * p->size;
+      auto gap = [&](const char* label) {
+        float is = p->gap >= 0 ? p->gap : gapPlain;
+        if (took(Slider(label, &is, 0, std::max(piece.size[0] * p->size, 0.02f), {.digits = 3, .bySquare = true, .plain = gapPlain}))) p->gap = is == gapPlain ? -1 : is;
+      };
+      size(fills ? "Edge and bevel" : "Size");
+      if (!fills) measure("Wider", &p->width, 0), measure("Longer", &p->height, 1);
+      measure("Thicker", &p->thickness, 2);
+      took(Slider("Turn", &p->turn, -180, 180, {.unit = "\xC2\xB0"}));
+      const float most = std::max(0.02f, piece.size[2] * p->size * 4);
+      took(Slider("Farther out", &p->lift, -most, most, {.digits = 3}));
+      if (fills) {
+        gap("Gap");
+        whole("Side by side", &p->columns, 1, 24);
+        whole("Above each other", &p->rows, 1, 24);
+      } else if (row) {
+        whole("How many in a row", &p->count, 0, 40);
+        Tip("0: as many as fit");
+        gap("Gap in a row");
+      }
+    } else if (tab == 0) {
+      size("Size");
+      measure("Thickness", &p->width, 0);
+      auto given = [&](const char* label, float* v, float plain, const char* tip) {
+        float is = *v >= 0 ? *v : plain;
+        if (took(Slider(label, &is, 0, 1, {.unit = "%", .as = 100, .plain = plain}))) *v = std::fabs(is - plain) < 0.003f ? -1 : is;
+        Tip(tip);
+      };
+      given("Slack", &p->slack, slack, "How much longer it is than its shortest way");
+      given("Stiff", &p->stiff, piece.stiff, "0 is limp, 100 bends in wide bows");
+      given("Hangs", &p->sag, piece.sag, "100 hangs down by its weight, 0 bows outward");
+      whole("Strands", &p->strands, 1, 7);
+      if (p->strands > 1) took(Slider("Twisted", &p->twist, 0, 12, {.digits = 1}));
+      Both(&all, ToneOf(kit, "Tone", &p->tone));
+    } else if (tab == 1) {
+      std::string armor = p->armor.empty() ? piece.armor : p->armor;
+      if (Pieces(kit, "Over the wire", &armor, [](const maptool::KitPiece& k) { return KindOf(k) == kArmor; })) p->armor = armor, all = {true, true};
+      orNot("None", "The wire's own", &p->armor);
+      if (armor.empty() || armor == "none") {
+        Gap(10);
+        Hint(std::any_of(kit.pieces.begin(), kit.pieces.end(), [](const maptool::KitPiece& k) { return KindOf(k) == kArmor; }) ? "This wire wears none. Choose one above." : "This set has no armour for wires yet.");
+      } else {
+        Gap(10);
+        took(Slider("Stands out", &p->armorSize, 0.3f, 5, share));
+        took(Slider("Length of one", &p->armorLength, 0.1f, 10, share));
+        float gap = p->armorGap > -1 ? p->armorGap : 0;
+        if (took(Slider("Gap between two", &gap, -0.8f, 5, {.unit = "%", .as = 100}))) p->armorGap = gap;
+        Tip("Below 0 they overlap. More of the light shows with more gap.");
+        took(Slider("Turned round the wire", &p->armorTurn, -180, 180, {.unit = "\xC2\xB0"}));
+        Both(&all, ToneOf(kit, "Tone of the armour", &p->armorTone));
+      }
+    } else if (tab == 2) {
+      Both(&all, LightOf(p));
+    } else {
+      std::string socket = p->socket.empty() ? piece.socket : p->socket;
+      if (Pieces(kit, "At both ends", &socket, [](const maptool::KitPiece& k) { return KindOf(k) == kPiece && k.mouth > 0; })) p->socket = socket, all = {true, true};
+      orNot("None", "The wire's own", &p->socket);
+      Gap(10);
+      if (socket != "none") took(Slider("Size of the ends", &p->socketSize, 0.1f, 10, share));
+    }
+    Gap(10);
+    if (SwitchCard("On both sides", "The same on the unit's other side", &p->mirror)) all = {true, true};
+    return all;
+  }
+  void RemovePart() {
+    if (partChosen) Run("part_remove", "{\"id\":" + std::to_string(partChosen) + "}");
+    partChosen = 0;
+  }
+  // The triangles there are, against what its class may have (visuals/BUDGETS.md).
+  void PartsRoom() {
+    size_t parts = 0;
+    for (const maptool::UnitPart& p : commands->PartsOf(partsOf)->parts)
+      if (const auto made = commands->MadeOf(partsOf, p.id)) parts += made->triangles.size();
+    const auto surface = picture->world()->models.Surface(partsOf);
+    const size_t all = parts + (surface ? surface->corners.size() / 3 : 0);
+    const maptool::UnitKind* u = UnitOf(partsOf);
+    size_t most = 0;
+    if (u && u->kind == "commander") most = 120000;
+    else if (u && u->kind == "experimental") most = 90000;
+    else if (u && u->tech >= 1 && u->tech <= 3) {
+      const size_t moves[] = {25000, 35000, 60000}, stands[] = {10000, 15000, 20000};
+      most = (u->kind == "structure" && Lower(u->what).find("factory") == std::string::npos ? stands : moves)[u->tech - 1];
+    }
+    auto thousands = [](size_t n) { return n < 1000 ? std::to_string(n) : Tenths(static_cast<float>(n) / 1000) + "k"; };
+    Heading("Triangles");
+    Fact("Your parts", thousands(parts));
+    Fact("The whole unit", thousands(all) + (most ? " of " + thousands(most) : ""));
+    if (most && all > most) Hint("That is more than a unit of its class should have.");
+  }
+  // The looks he kept, to be set again on any unit.
+  void OwnStyles() {
+    const std::map<std::string, maptool::UnitPart>& all = commands->PartStyles();
+    int n = 0;
+    for (const auto& [name, p] : all) {
+      const maptool::Kit* kit = KitNamed(p.kit);
+      const maptool::KitPiece* piece = kit ? kit->Piece(p.piece) : nullptr;
+      if (!piece || p.kit != partKit || KindOf(*piece) == kArmor) continue;
+      if (!n) Heading("Your own");
+      if (n % 2) ImGui::SameLine(0, S(8));
+      else if (n) Gap(8);
+      ++n;
+      if (Button((name + "##style").c_str(), {.on = partStyle == name, .width = (Room() / look.scale - (n % 2 ? 8 : 0)) / (n % 2 ? 2 : 1)})) {
+        partStyle = name, partPiece = p.piece;
+        partInks[KindOf(*piece)] = p;
+        partInks[KindOf(*piece)].points.clear();
+        partPixels.clear();
+      }
+    }
+    if (all.count(partStyle)) {
+      Gap(8);
+      if (Button("Forget this one", {.width = -1})) Run("part_style", "{\"name\":" + maptool::Quoted(partStyle) + ",\"remove\":true}"), partStyle.clear();
+    }
+  }
+  void PartsPanel() {
+    Title("Parts", "Plates, ready-made pieces and wires for this unit. Its own files stay as they are.");
+    const std::string shown = commands->UnitShown();
+    if (shown.empty()) {
+      Gap(14);
+      if (Button("Choose a unit", {.width = -1})) unitTool = kUnitChoose;
+      return;
+    }
+    if (partsOf != shown) {
+      partsOf = shown, partChosen = 0, partPixels.clear(), partCheck = JsonValue(), partTrouble = -1, pickBone = false;
+      parted.insert(shown);
+      Run("part_list", "{\"unit\":" + maptool::Quoted(shown) + "}");  // (reads what was saved)
+      if (const maptool::UnitKind* u = UnitOf(shown); u && KitNamed(u->faction)) partKit = u->faction;
+      for (maptool::UnitPart& p : partInks) p = {}, p.size = std::clamp(std::round(PaintSize() * 8) / 20, 0.2f, 4.0f);  // (a size that fits the unit)
+      partStyle.clear();
+    }
+    const std::vector<maptool::Kit>& kits = commands->Kits();
+    Gap(14);
+    if (kits.empty()) return Hint("There are no parts here yet.");
+    if (!KitNamed(partKit)) partKit = kits[0].name;
+    const char* ways[] = {"Add", "Change", "Check"};
+    if (Choice("##partshow", ways, 3, &partHow)) partPixels.clear(), pickBone = false;
+    if (partHow == 2) return PartsCheckPanel();
+    if (partHow == 1) return PartChangePanel();
+    if (kits.size() > 1) {
+      Heading("Set");
+      std::vector<const char*> names;
+      int which = 0;
+      for (const maptool::Kit& k : kits) {
+        if (k.name == partKit) which = static_cast<int>(names.size());
+        names.push_back(k.title.c_str());
+      }
+      if (Choice("##kits", names.data(), static_cast<int>(names.size()), &which)) partKit = kits[static_cast<size_t>(which)].name;
+    }
+    const maptool::Kit& kit = *KitNamed(partKit);
+    if (!kit.Piece(partPiece) && !kit.pieces.empty()) partPiece = kit.pieces[0].name;
+    const char* kinds[] = {"Plates", "Pieces", "Wires"};
+    for (int k = 0; k < 3; ++k)
+      if (Pieces(kit, kinds[k], &partPiece, [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) partPixels.clear(), partStyle.clear();
+    OwnStyles();
+    const maptool::KitPiece* piece = kit.Piece(partPiece);
+    if (!piece) return;
+    const int kind = KindOf(*piece);
+    Heading(piece->title.c_str());
+    Hint(kind == kWire ? "Click where it starts, then where it ends." : !partInks[kind].fill.empty() ? "Click on a flat face of the unit." : "Click on the unit to set one. Drag for a row.");
+    Gap(8);
+    PartSliders(kit, *piece, &partInks[kind], kind != kWire, 0.06f);
+    PartsRoom();
+  }
+  void PartChangePanel() {
+    const std::shared_ptr<const maptool::UnitParts> now = commands->PartsOf(partsOf);
+    Gap(12);
+    if (now->parts.empty()) return Hint("Nothing is on this unit yet.");
+    const bool many = now->parts.size() > 6;
+    if (many) ImGui::BeginChild("##partlist", ImVec2(0, S(190)));
+    for (const maptool::UnitPart& p : now->parts) {
+      const maptool::Kit* kit = KitNamed(p.kit);
+      const maptool::KitPiece* piece = kit ? kit->Piece(p.piece) : nullptr;
+      const auto made = commands->MadeOf(partsOf, p.id);
+      const std::string small = made && !made->wires.empty() ? "moves" : made && made->pieces > 1 ? std::to_string(made->pieces) : "";
+      if (Row(("##part" + std::to_string(p.id)).c_str(), (made && !made->notes.empty() ? "! " : "") + (piece ? piece->title : p.piece), small, p.id == partChosen)) partChosen = p.id == partChosen ? 0 : p.id;
+    }
+    if (many) ImGui::EndChild();
+    const maptool::UnitPart* p = now->Part(partChosen);
+    const maptool::Kit* kit = p ? KitNamed(p->kit) : nullptr;
+    const maptool::KitPiece* piece = kit ? kit->Piece(p->piece) : nullptr;
+    if (!piece) return Gap(10), Hint("Click on one, here or on the unit.");
+    const auto made = commands->MadeOf(partsOf, p->id);
+    if (!dragging && !commands->Busy()) partEdit = *p;
+    const int kind = KindOf(*piece);
+    const std::string id = "\"id\":" + std::to_string(p->id);
+    ImGui::PushID(static_cast<int>(p->id));
+    Heading(piece->title.c_str());
+    if (made)
+      for (const std::string& note : made->notes) Hint(note.c_str());
+    Hint(kind == kWire ? "Drag its dots. A double click on the wire adds one, a double click on a dot takes it away." : !p->fill.empty() ? "Drag it to another flat face." : p->points.size() > 1 ? "Drag its dots to move the row." : "Drag it on the unit to move it.");
+    Gap(8);
+    const Slid slid = PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
+    Send("part_set", id + "," + PartValues(partEdit, kind), slid);
+    Heading("Moves with");
+    const render::Model* model = picture->world()->models.Unit(partsOf);
+    const int first = p->bone >= 0 ? p->bone : p->points.front().bone, last = p->bone >= 0 ? p->bone : p->points.back().bone;
+    auto name = [&](int b) { return b >= 0 && b < static_cast<int>(model->bones.size()) && !Same(model->bones[static_cast<size_t>(b)].name, partsOf) ? PartName(model->bones[static_cast<size_t>(b)].name) : std::string("The body"); };
+    Hint((name(first) + (last != first ? " and " + name(last) : "") + (p->bone >= 0 ? ", chosen by you" : "")).c_str());
+    Gap(8);
+    if (Button(pickBone ? "Click on it\xE2\x80\xA6" : "Choose", {.on = pickBone, .width = (Room() - S(8)) / 2 / look.scale})) pickBone = !pickBone;
+    Tip("Then click on the part of the unit it has to move with");
+    ImGui::SameLine(0, S(8));
+    if (Button("Where it lies", {.enabled = p->bone >= 0, .width = -1})) Run("part_set", "{" + id + ",\"bone\":null}");
+    std::string other = p->piece;
+    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run("part_set", "{" + id + ",\"piece\":" + maptool::Quoted(other) + "}");
+    Heading("Keep its look");
+    Search("##stylename", styleName, sizeof styleName, "A name, like Blue hose", false);
+    Gap(8);
+    if (Button("Keep it as your own", {.enabled = styleName[0] != 0, .width = -1})) Run("part_style", "{\"name\":" + maptool::Quoted(styleName) + "," + id + "}", [this](const JsonValue&) { styleName[0] = 0, Say("Kept. You find it under Add."); });
+    Gap(12);
+    if (Button("Remove it", {.width = -1})) RemovePart();
+    Tip("The Delete key does it too");
+    ImGui::PopID();
+    PartsRoom();
+  }
+  void PartsCheckPanel() {
+    Gap(12);
+    Hint("Turns every turret and barrel as far as it goes and looks for wires that get too short and parts that go into something.");
+    Gap(10);
+    if (Button("Check now", {.primary = true, .enabled = !commands->PartsOf(partsOf)->parts.empty() && !commands->Busy(), .width = -1}))
+      Run("part_check", "{}", [this](const JsonValue& v) { partCheck = v, partTrouble = -1, partCheckOf = commands->LastChange().number; });
+    if (partCheck["unit"].StringOr("") != partsOf) return;
+    const std::vector<JsonValue>& all = partCheck["troubles"].items;
+    const std::string count = std::to_string(all.size()) + (all.size() == 1 ? " fault" : " faults");
+    Heading(all.empty() ? "All is well" : count.c_str());
+    if (partCheckOf != commands->LastChange().number) return Hint("Something has changed since. Check again.");
+    for (size_t i = 0; i < all.size(); ++i) {
+      std::string what = all[i]["what"].StringOr("");
+      const maptool::UnitPart* p = commands->PartsOf(partsOf)->Part(static_cast<uint32_t>(all[i]["part"].NumberOr(0)));
+      const maptool::Kit* kit = p ? KitNamed(p->kit) : nullptr;
+      if (const maptool::KitPiece* piece = kit ? kit->Piece(p->piece) : nullptr) what = piece->title + ": " + what;
+      if (Row(("##trouble" + std::to_string(i)).c_str(), what, "", partTrouble == static_cast<int>(i))) {
+        partTrouble = static_cast<int>(i), partChosen = static_cast<uint32_t>(all[i]["part"].NumberOr(0));
+        Run("part_check", "{\"show\":" + std::to_string(i + 1) + "}");
+      }
+      Tip(what);
+    }
+    if (partTrouble < 0) return;
+    Gap(10);
+    if (Button("Back to rest", {.width = -1})) partTrouble = -1, Run("unit_pose", "{\"unit\":" + maptool::Quoted(partsOf) + ",\"rest\":true}");
+  }
+  void PartsMouse() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!Parts() || ask != kAskNothing) {
+      partPixels.clear(), partPressed = pickBone = partMoves = false, partPoint = -1;
+      return;
+    }
+    TexturesView();
+    if (partHow != 0 && partChosen) DrawLines(commands->PartLinesOf(partsOf, partChosen), IM_COL32_WHITE);
+    const bool free = !io.WantCaptureMouse && ImGui::IsMousePosValid() && !ImGui::IsMouseDown(1) && !ImGui::IsMouseDown(2), clicked = free && ImGui::IsMouseClicked(0);
+    if (clicked && !commands->PartsShown()) {  // (Compare is on)
+      Run("part_show", "{\"on\":true}");
+      return Say("Your parts are shown again.");
+    }
+    if (partHow == 0) AddPartMouse(io.MousePos, free, clicked);
+    else if (partHow == 1) ChangePartMouse(io.MousePos, free, clicked);
+  }
+  static std::string Pixel(float x, float y) { return "[" + Number(x) + "," + Number(y) + "]"; }
+  std::string PartWindow() const { return ",\"window\":[" + Number(Window().x) + "," + Number(Window().y) + ",0]"; }
+  // A click sets a plate or a piece, a drag a row of them; a wire: two clicks, or a drag.
+  void AddPartMouse(ImVec2 m, bool free, bool clicked) {
+    const maptool::Kit* kit = KitNamed(partKit);
+    const maptool::KitPiece* piece = kit ? kit->Piece(partPiece) : nullptr;
+    if (!piece) return;
+    const int kind = KindOf(*piece);
+    if (!partPixels.empty() && !SameView(partView, commands->camera)) {  // (the first place stays where it is on the unit)
+      ImVec2 at;
+      if (picture->Project(partFirst, &at.x, &at.y)) partPixels[0] = {at.x, at.y}, partView = commands->camera;
+      else partPixels.clear();
+    }
+    maptool::MapCommands::HullPoint hull;
+    const bool over = free && commands->HullAt(m.x, m.y, Window().x, Window().y, &hull) && hull.unit == partsOf;
+    bool sets = false;
+    if (clicked && !over) Say("Click on the unit itself.");
+    if (clicked && over) {
+      if (partPixels.empty()) partPixels = {{m.x, m.y}}, partView = commands->camera, partFirst = hull.at, partPressed = true;
+      else sets = true;
+    }
+    const bool far = !partPixels.empty() && std::hypot(m.x - partPixels[0].first, m.y - partPixels[0].second) > S(8);
+    if (partPressed && !ImGui::IsMouseDown(0)) partPressed = false, sets = kind != kWire || (far && over);
+    if (!over && partPixels.empty()) return;
+    std::vector<std::pair<float, float>> pixels = partPixels;
+    if (over && (pixels.empty() || (far && (kind != kPlate || partInks[kind].fill.empty())))) pixels.emplace_back(m.x, m.y);
+    std::string places;
+    for (const auto& [x, y] : pixels) places += (places.empty() ? "" : ",") + Pixel(x, y);
+    const std::string values = "{\"kit\":" + maptool::Quoted(partKit) + ",\"piece\":" + maptool::Quoted(partPiece) + "," + PartValues(partInks[kind], kind);
+    if (sets && (kind != kWire || pixels.size() > 1)) {
+      partPixels.clear(), partPreview.clear(), partPreviewOf.clear();
+      return Run("part_add", values + ",\"pixels\":[" + places + "]" + PartWindow() + "}", [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)); });
+    }
+    const render::Camera& c = commands->camera;
+    std::string of = partsOf + values + places;
+    for (const float f : {c.heading, c.pitch, c.distance, c.target.x, c.target.y, c.target.z}) of += " " + Number(f);
+    if (of != partPreviewOf) {
+      partPreviewOf = of;
+      JsonValue v;
+      std::string why;
+      partPreview.clear();
+      if (render::ReadJson(values + "}", &v, &why)) partPreview = commands->PartPreview(partsOf, v, pixels, Window().x, Window().y);
+    }
+    DrawLines(partPreview, IM_COL32(255, 255, 255, 220));
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    if (!partPixels.empty()) list->AddCircleFilled(ImVec2(partPixels[0].first, partPixels[0].second), S(4), IM_COL32_WHITE);
+    if (over) list->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
+  }
+  // A click chooses one; its places are dots to drag (one place: the part itself).
+  void ChangePartMouse(ImVec2 m, bool free, bool clicked) {
+    const std::shared_ptr<const maptool::UnitParts> now = commands->PartsOf(partsOf);
+    const maptool::UnitPart* p = now->Part(partChosen);
+    maptool::MapCommands::HullPoint hull;
+    const bool over = free && commands->HullAt(m.x, m.y, Window().x, Window().y, &hull) && hull.unit == partsOf;
+    if (pickBone && p) {
+      if (clicked && !over) Say("Click on the unit itself.");
+      if (clicked && over) pickBone = false, Run("part_set", "{\"id\":" + std::to_string(p->id) + ",\"bone\":" + maptool::Quoted(hull.bone.empty() ? partsOf : hull.bone) + "}");
+      return;
+    }
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    std::vector<ImVec2> dots;
+    int nearest = -1;
+    if (p) {
+      float closest = S(11);
+      for (const Vec3& at : commands->PartHandles(partsOf, p->id)) {
+        ImVec2 d;
+        if (!picture->Project(at, &d.x, &d.y)) d = ImVec2(-1e4f, -1e4f);
+        if (const float off = std::hypot(m.x - d.x, m.y - d.y); free && off < closest) closest = off, nearest = static_cast<int>(dots.size());
+        dots.push_back(d);
+      }
+      for (int i = 0; i < static_cast<int>(dots.size()); ++i) {
+        const float big = S(i == (partPoint >= 0 ? partPoint : nearest) ? 7.0f : 5.0f);
+        list->AddCircleFilled(dots[static_cast<size_t>(i)], big, look.theme->accent);
+        list->AddCircle(dots[static_cast<size_t>(i)], big, IM_COL32_WHITE, 0, S(1.8f));
+      }
+    }
+    const std::string id = p ? "\"id\":" + std::to_string(p->id) : "";
+    uint32_t under = free && partPoint < 0 && nearest < 0 ? commands->PartAt(partsOf, m.x, m.y, Window().x, Window().y) : 0;
+    if (clicked && nearest < 0)  // (a thin wire need not be hit exactly)
+      for (const ImVec2 by : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1)})
+        if (!under) under = commands->PartAt(partsOf, m.x + S(6) * by.x, m.y + S(6) * by.y, Window().x, Window().y);
+    const maptool::Kit* kit = p ? KitNamed(p->kit) : nullptr;
+    const maptool::KitPiece* piece = kit ? kit->Piece(p->piece) : nullptr;
+    if (piece && KindOf(*piece) == kWire && free && ImGui::IsMouseDoubleClicked(0) && !commands->Busy() && !dragging) {
+      if (nearest > 0 && nearest + 1 < static_cast<int>(dots.size())) return Run("part_set", "{" + id + ",\"point\":" + std::to_string(nearest + 1) + ",\"drop\":true}");
+      if (nearest < 0 && under == p->id) {
+        size_t after = 0;
+        float best = 1e9f;
+        for (size_t i = 0; i + 1 < dots.size(); ++i) {
+          const ImVec2 along(dots[i + 1].x - dots[i].x, dots[i + 1].y - dots[i].y);
+          const float share = std::clamp(((m.x - dots[i].x) * along.x + (m.y - dots[i].y) * along.y) / std::max(along.x * along.x + along.y * along.y, 1.0f), 0.0f, 1.0f);
+          if (const float off = std::hypot(m.x - dots[i].x - along.x * share, m.y - dots[i].y - along.y * share); off < best) best = off, after = i;
+        }
+        return Run("part_set", "{" + id + ",\"point\":" + std::to_string(after + 1) + ",\"insert\":true,\"pixels\":[" + Pixel(m.x, m.y) + "]" + PartWindow() + "}");
+      }
+    }
+    if (clicked && !dragging) {
+      if (nearest < 0) partChosen = under;
+      const maptool::UnitPart* held = now->Part(partChosen);
+      partPoint = nearest >= 0 ? nearest : held && held->points.size() == 1 ? 0 : -1;
+      partMoves = false, holdAt = m;
+      return;
+    }
+    if (partPoint >= 0 && !ImGui::IsMouseDown(0)) {
+      if (partMoves) dragEnds = dragging;
+      partPoint = -1, partMoves = false;
+    }
+    if (partPoint >= 0 && p && over && ImGui::IsMouseDragging(0, S(4)) && std::hypot(m.x - holdAt.x, m.y - holdAt.y) >= 1) {
+      holdAt = m, partMoves = true;
+      Send("part_set", id + ",\"point\":" + std::to_string(partPoint + 1) + ",\"pixels\":[" + Pixel(m.x, m.y) + "]" + PartWindow(), {true, false});
+    }
+    if (under && under != partChosen) DrawLines(commands->PartLinesOf(partsOf, under), IM_COL32(255, 255, 255, 130));
+  }
+
   void Side() {
     if (!side || settings || tries || map.empty()) return;
     char id[16];
@@ -3451,6 +4027,7 @@ struct Panels::Impl {
     }
     if (page == kPageUnit) {
       if (unitTool == kUnitMaterials) UnitMaterialsPanel();
+      else if (unitTool == kUnitParts) PartsPanel();
       else if (unitTool == kUnitLights) LightsPanel();
       else if (unitTool == kUnitDeath) DeathPanel();
       else UnitPanel();
@@ -3604,8 +4181,8 @@ struct Panels::Impl {
     ImGui::SetNextWindowFocus();
     BeginPanel("##ask", ImVec2(Window().x / 2, Window().y / 2), 372, 0, 22, ImVec2(0.5f, 0.5f));
     ImGui::PushTextWrapPos(0);
-    const bool land = commands->Unsaved(), unit = ask == kAskClose && PaintUnsaved();
-    Title((land && unit ? "Save your changes and your paint?" : unit ? "Save what you painted on the unit?" : "Save your changes to " + NameOf(map) + "?").c_str(), unit && !land ? "It is lost if you don't." : "They are lost if you don't.");
+    const bool land = commands->Unsaved(), unit = ask == kAskClose && (PaintUnsaved() || PartsUnsaved());
+    Title((land && unit ? "Save your changes to the map and the unit?" : unit ? "Save what you made on the unit?" : "Save your changes to " + NameOf(map) + "?").c_str(), unit && !land ? "It is lost if you don't." : "They are lost if you don't.");
     ImGui::PopTextWrapPos();
     Gap(20);
     const Ask what = ask;
@@ -3618,7 +4195,7 @@ struct Panels::Impl {
     if (Button("Save", {.primary = true, .width = 104})) {
       ask = kAskNothing;
       std::function<void()> then = on;
-      if (unit) then = [this, on] { SavePaint(on); };
+      if (unit) then = [this, on] { SavePaint([this, on] { SaveParts(on); }); };
       if (land) Save(then);
       else then();
     }
@@ -3855,7 +4432,7 @@ struct Panels::Impl {
       const bool z = ImGui::IsKeyPressed(ImGuiKey_Z), redo = ImGui::IsKeyPressed(ImGuiKey_Y) || (z && io.KeyShift);
       if (z && !io.KeyShift && CanUndo()) Undo();
       if (redo && CanRedo()) Redo();
-      if (ImGui::IsKeyPressed(ImGuiKey_S, false) && (page == kPageTextures ? PaintUnsaved() : commands->Unsaved())) SaveHere();
+      if (ImGui::IsKeyPressed(ImGuiKey_S, false) && (page == kPageTextures ? PaintUnsaved() : commands->Unsaved() || (page == kPageUnit && PartsUnsaved()))) SaveHere();
     }
     if (page == kPageSound) {
       if (!io.KeyCtrl) sound->Keys();
@@ -3878,6 +4455,8 @@ struct Panels::Impl {
       if (point && Placing(kMarkers)) Run("point_remove", "{\"number\":" + std::to_string(point) + "}"), point = 0;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && held && page == kPageMap && tool == kToolPlace && placeWhat == kNature && placeHow == kChange) Run("prop_remove", "{\"number\":" + std::to_string(held) + "}"), LetGo();
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && Parts() && partHow == 1 && !commands->Busy() && !dragging) RemovePart();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) partPixels.clear(), pickBone = false;
     if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && light && page == kPageUnit && unitTool == kUnitLights && !commands->Busy() && !dragging) ChangeLights("lights_remove", ",\"light\":" + std::to_string(light)), light = 0;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) addLight = pickColour = false, rockPick = nullptr, mapMenu = settings = tries = false, LetGo();
   }
@@ -3992,6 +4571,7 @@ struct Panels::Impl {
     LightMouse();
     PickMouse();
     TexturesMouse();
+    PartsMouse();
     TakeCheck();
     DrawCheck();
     if (commands->Play().On() && !PlaysHere() && playMine && mine.empty()) playMine = false, Run("play_stop", "{}");  // (the unit stands there again)
