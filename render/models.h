@@ -173,6 +173,12 @@ struct UnitSurface {
   std::vector<uint32_t> corners;  // three a triangle
 };
 
+// [treads] The sheet of the belts among a figure's parts (World::SetFigureParts): RGBA, rows from v = 0; smaller copies are made of it down to a 32nd.
+struct FigureSheet {
+  int width = 0, height = 0;
+  std::vector<uint32_t> colors, materials, normals;
+};
+
 struct ScmAhead;  // [spikes] (models.cpp: a mesh made ahead)
 
 struct Model {

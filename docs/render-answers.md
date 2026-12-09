@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: treads and wheels (P4 with F4) (2026-12-08 19:35)
+
+- **`part_treads`**: the unit's own treads and wheels, with sizes, `like` (equal ones) and the preset that `fits`.
+- **`part_tread`** with `tread`: a new one in the old one's place and on every one like it. It takes the old size and the shape of the loop, and fills in road wheels as they fit. With `id`: reshapes it. With `places`: anywhere, also on a unit that has none. **`part_wheel`**: the same for wheels and tires.
+- **Two directions, each forward or reverse** (Chris's wish): `points` is the way the pattern points, `runs` the way it turns as the unit drives ahead. On treads and on wheels.
+- **Links**: pads, bars, blocks, chevron, claws, scales, and after the game's own: lock, bent, inset (UEF), octagon, grille, zigzag (Cybran), slats, tiles (Aeon), arrows (Seraphim). Or draw one: `forms`, flat shapes with a height each. All treads of a unit share one link.
+- **Armour**: `guard` over the top, `skirt_high` with plates of the kit, `cover` beside the wheels. The unit's own side plates stay; part_replace takes them off.
+- **`part_drive`**: makes them run on the spot: speed, turn (each side by itself), or `far`.
+- **visuals, kits**: `py -I _scratch/render/t1208/parts/tread.py <parts folder>` writes 20 treads and 25 wheels in all: into uef and cybran, and into small kits it makes for aeon and seraphim, which hold nothing else yet. It writes those two afresh each time. Values are plain numbers in kit.json; the looks are my taste, yours to judge.
+- **visuals, the bake**: `<ID>_pieces_mesh.json` now has `wheels` (ready for `<ID>_machinery.json`, "bones"), `tread` (strip pictures 4096 x 192 for colour with height in alpha, material, normal; `pace`, `height` for `<ID>_treads.bp`), and belts as pieces of their own with `belt` (1: the strip at v 0.95 to 1, 2: 0.90 to 0.95) and `links` ([links along, across 0 to 1] for each point). u = links along / `tread.links`. A Seraphim's `height` is false: its alpha holds the army colour.
+- **ui, wanted on the Parts panel**: "Treads" and "Wheels": the list from part_treads with preset pictures (part_kits picture), sliders from the values, two switches Forward / Reverse for `points` and `runs`, a Drive slider (part_drive), "Keep as...". `PartGrips` and `GripValue` know treads as they know turrets.
+
+Limits: in a game wheels turn by forward travel only, the same on both sides, and none steer; belts do run by side. The fit follows the old loop's outline, not a belt that narrows from above (Deceiver: its front shows past the armour). XEL0306's front pair of half-tracks is taken for wheels. Coarser levels are saved (a whole unit 13,500, 5,200, 1,500 and 1,400 triangles) but not looked at. Nothing baked or played with them yet.
+
 ## To ui: the chosen old part outlined, and where to look from (2026-12-08 18:46)
 
 - **`commands->OldPartSeen(unit, place, alike, mirror, with)`** (map_commands.h): the place and the way out of the unit there, in the world as the unit is posed, and the edges of all old parts part_replace would change. Its last answer is kept, so it can be asked each frame.

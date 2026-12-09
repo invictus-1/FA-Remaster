@@ -121,6 +121,8 @@ A barrel is a row of sections from its foot to its muzzle: tube, jacket (flat si
 
 Turrets: `part_turrets` lists the unit's own with their sizes and the preset that fits. `part_turret` puts a new one, with housings and barrels, in an old one's place and on every one like it, and reshapes it; `part_fitting` puts hatches, sights, vents and lights on it. A preset is a piece of kind `turret` in kit.json: `shape` holds the values part_turret takes.
 
+Treads and wheels: `part_treads` lists the unit's own. `part_tread` and `part_wheel` put new ones in their place and on every one like them, put them anywhere (`places`), or reshape one (`id`). `points` and `runs` (forward or reverse) say which way the pattern points and which way it turns. `forms` draws a link of your own. `part_drive` makes them run on the spot.
+
 Old parts: `part_old` says how much of the unit still wears its old texture and how sharp that is, lists the worst places and can colour them on the unit. `part_replace` puts a piece of the kit in an old part's place, gives the old shape a clean tone (`same`) or takes it away (`none`), on every part like it with `alike`. The saved file names the unit's triangles by number only (`hides`, `remade`).
 
 A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (lengths in world units):

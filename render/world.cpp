@@ -2841,6 +2841,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       own.now = own.next = parts->second.pose.data();
       own.nowCount = own.nextCount = parts->second.pose.size();
       meshes.Add(&parts->second.model, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, parts->second.pose.size() == parts->second.model.bones.size() ? &own : nullptr);
+      if (parts->second.belts.ok) meshes.Add(&parts->second.belts, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, parts->second.pose.size() == parts->second.belts.bones.size() ? &own : nullptr, nullptr, parts->second.treads);  // [treads]
     }
     // [unitlights] its lights at night as in a game, and what lights_show draws over them
     const bool marked = lightMarks.unit.empty() || lightMarks.unit == f.unit;
@@ -3327,24 +3328,22 @@ void World::RenewProp(const std::string& blueprint) {  // [rocks]
 }
 
 void World::SetFigureParts(const std::string& unit, std::shared_ptr<const void> of, const std::vector<ScmVertex>& vertices, const std::vector<uint32_t>& indices, std::vector<ModelBone> bones,
-                           const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials) {  // [unitparts]
+                           const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials, const FigureBelts* belts) {  // [unitparts]
   FigureParts& parts = figureParts[unit];
   if (parts.model.ok) {
     rays.Forget(parts.model);
     device_->Destroy(parts.model.lods[0].vertices), device_->Destroy(parts.model.lods[0].indices);
     device_->Destroy(parts.colors), device_->Destroy(parts.materials);
+    if (parts.belts.ok) rays.Forget(parts.belts), device_->Destroy(parts.belts.lods[0].vertices), device_->Destroy(parts.belts.lods[0].indices);
     meshes.ModelsRenewed();
   }
-  parts.of = std::move(of), parts.model = Model(), parts.pose.clear(), parts.colors = parts.materials = {};
+  if (parts.sheet && (!belts || belts->sheet != parts.sheet)) {
+    device_->Destroy(parts.sheetColors), device_->Destroy(parts.sheetMaterials), device_->Destroy(parts.sheetNormals);
+    parts.sheetColors = parts.sheetMaterials = parts.sheetNormals = {}, parts.sheet = nullptr;
+  }
+  parts.of = std::move(of), parts.model = parts.belts = Model(), parts.pose.clear(), parts.colors = parts.materials = {};
   const Model* wearer = models.Unit(unit);
   if (indices.empty() || vertices.empty() || !wearer->ok) return;
-  Model& m = parts.model;
-  m.bones = std::move(bones), m.scale = wearer->scale;
-  m.boundsMin = {1e30f, 1e30f, 1e30f}, m.boundsMax = m.boundsMin * -1.0f;
-  for (const ScmVertex& v : vertices) {
-    m.boundsMin = {std::min(m.boundsMin.x, v.position[0]), std::min(m.boundsMin.y, v.position[1]), std::min(m.boundsMin.z, v.position[2])};
-    m.boundsMax = {std::max(m.boundsMax.x, v.position[0]), std::max(m.boundsMax.y, v.position[1]), std::max(m.boundsMax.z, v.position[2])};
-  }
   auto texture = [this](const std::vector<uint32_t>& texels) {
     gfx::TextureDesc t;
     t.width = static_cast<int>(texels.size()), t.height = 1;
@@ -3352,7 +3351,13 @@ void World::SetFigureParts(const std::string& unit, std::shared_ptr<const void> 
     return device_->CreateTexture(t);
   };
   parts.colors = texture(colors), parts.materials = texture(materials);
-  ModelLod lod;
+  auto build = [&](Model& m, const std::vector<ScmVertex>& vertices, const std::vector<uint32_t>& indices, ModelLod lod) {
+  m.scale = wearer->scale;
+  m.boundsMin = {1e30f, 1e30f, 1e30f}, m.boundsMax = m.boundsMin * -1.0f;
+  for (const ScmVertex& v : vertices) {
+    m.boundsMin = {std::min(m.boundsMin.x, v.position[0]), std::min(m.boundsMin.y, v.position[1]), std::min(m.boundsMin.z, v.position[2])};
+    m.boundsMax = {std::max(m.boundsMax.x, v.position[0]), std::max(m.boundsMax.y, v.position[1]), std::max(m.boundsMax.z, v.position[2])};
+  }
   lod.serial = NextLodSerial();
   gfx::BufferDesc vb;
   vb.stride = sizeof(ScmVertex);
@@ -3366,11 +3371,45 @@ void World::SetFigureParts(const std::string& unit, std::shared_ptr<const void> 
   ib.data = indices.data();
   lod.indices = device_->CreateBuffer(ib);
   lod.indexCount = static_cast<uint32_t>(indices.size()), lod.vertexCount = static_cast<uint32_t>(vertices.size()), lod.indexBytes = 4;
-  lod.albedo = parts.colors, lod.specular = parts.materials, lod.normals = textures.FlatNormal(), lod.secondary = textures.White();
+  lod.secondary = textures.White();
   lod.labPbr = true;
-  lod.shaderName = wearer->lods[0].shaderName, lod.faction = wearer->lods[0].faction;
+  lod.shaderName = wearer->lods[0].shaderName, lod.faction = wearer->lods[0].faction == 3 ? 0 : wearer->lods[0].faction;  // (a Seraphim's army colour lies in its colours' alpha; the parts' in their materials')
   m.lods.push_back(lod);
-  m.ok = static_cast<bool>(lod.vertices) && static_cast<bool>(lod.indices) && parts.colors && parts.materials;
+  m.ok = static_cast<bool>(lod.vertices) && static_cast<bool>(lod.indices) && lod.albedo && lod.specular && lod.normals;
+  };
+  parts.model.bones = std::move(bones);
+  ModelLod plain;
+  plain.albedo = parts.colors, plain.specular = parts.materials, plain.normals = textures.FlatNormal();
+  build(parts.model, vertices, indices, plain);
+  if (!belts || belts->indices.empty() || !belts->sheet) return;
+  if (!parts.sheet) {  // [treads]
+    parts.sheet = belts->sheet;
+    auto sheet = [&](const std::vector<uint32_t>& texels) {
+      std::vector<uint32_t> all = texels;
+      gfx::TextureDesc t;
+      t.width = parts.sheet->width, t.height = parts.sheet->height;
+      size_t from = 0;
+      for (int w = t.width, h = t.height; t.mips < 6 && w % 2 == 0 && h % 2 == 0; ++t.mips, w /= 2, h /= 2) {
+        const size_t wide = static_cast<size_t>(w);
+        for (size_t y = 0; y + 1 < static_cast<size_t>(h); y += 2)
+          for (size_t x = 0; x + 1 < wide; x += 2) {
+            const uint32_t k[4] = {all[from + y * wide + x], all[from + y * wide + x + 1], all[from + (y + 1) * wide + x], all[from + (y + 1) * wide + x + 1]};
+            uint32_t out = 0;
+            for (int c = 0; c < 32; c += 8) out |= ((((k[0] >> c) & 255) + ((k[1] >> c) & 255) + ((k[2] >> c) & 255) + ((k[3] >> c) & 255) + 2) / 4) << c;
+            all.push_back(out);
+          }
+        from += wide * static_cast<size_t>(h);
+      }
+      t.data = all.data(), t.dataSize = all.size() * 4;
+      return device_->CreateTexture(t);
+    };
+    parts.sheetColors = sheet(parts.sheet->colors), parts.sheetMaterials = sheet(parts.sheet->materials), parts.sheetNormals = sheet(parts.sheet->normals);
+  }
+  ModelLod strip;
+  strip.albedo = parts.sheetColors, strip.specular = parts.sheetMaterials, strip.normals = parts.sheetNormals;
+  strip.scrolling = true, strip.treadDepth = 0.007f;  // (as in a game: --tread-depth)
+  parts.belts.bones = parts.model.bones, parts.belts.scrolls = true;
+  build(parts.belts, belts->vertices, belts->indices, strip);
 }
 
 // [rocks] A player's own prop in the game: the open map's copy of it.

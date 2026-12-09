@@ -24,6 +24,7 @@ struct MapCommands::PartBench {
   std::map<uint32_t, std::shared_ptr<const MadePart>> made;
   std::shared_ptr<const void> now = std::make_shared<int>(0);  // (another one after every change)
   BoneTurns posed;
+  float rolled = 0;  // [treads]
   std::vector<uint32_t> hides;  // [barrels] the unit's own triangles its parts are in place of (in order)
 };
 
@@ -86,6 +87,8 @@ bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::stri
   p->keepOld = Yes(v["keep_old"], p->keepOld);
   p->alike = Yes(v["alike"], p->alike), p->with = Yes(v["with"], p->with);
   if (v["turret_shape"].kind == JsonValue::Object && !ReadTurret(v["turret_shape"], &p->turret, why)) return false;
+  if (v["tread_shape"].kind == JsonValue::Object && !ReadTread(v["tread_shape"], &p->tread, why)) return false;
+  if (v["wheel_shape"].kind == JsonValue::Object && !ReadWheel(v["wheel_shape"], &p->wheel, why)) return false;
   if (NullGiven(v, "sections")) p->sections.clear();
   else if (v["sections"].kind == JsonValue::Array && !ReadSections(v["sections"], &p->sections, why)) return false;
   text("tone", &p->tone), text("glow", &p->glow), text("socket", &p->socket), text("armor", &p->armor), text("armor_tone", &p->armorTone);
@@ -111,6 +114,8 @@ std::string ValuesJson(const UnitPart& p, const render::Model* model) {
   if (p.old) out += ",\"old\":true,\"alike\":" + YesNo(p.alike) + ",\"with\":" + YesNo(p.with);
   if (p.keepOld) out += ",\"keep_old\":true";
   if (p.turret.length > 0) out += ",\"turret_shape\":" + TurretJson(p.turret);
+  if (p.tread.length > 0) out += ",\"tread_shape\":" + TreadJson(p.tread);
+  if (p.wheel.radius > 0) out += ",\"wheel_shape\":" + WheelJson(p.wheel);
   if (p.inTurret) out += ",\"in_turret\":" + std::to_string(p.inTurret);
   if (!p.sections.empty()) out += ",\"sections\":" + SectionsJson(p.sections);
   if (model && p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(*model, p.bone));
@@ -394,6 +399,7 @@ MapCommands::PartBench* MapCommands::BenchOf(const std::string& unit) {
   if (!bench->maker || bench->maker->Surface() != surface) {  // (another map: the unit was read again)
     bench->maker = std::make_shared<PartMaker>(surface, *model);
     bench->maker->turrets = TurretsOf(unit);
+    bench->maker->treadsRun = TreadsRun(unit);
     bench->made.clear();
     bench->now = std::make_shared<int>(0);
   }
@@ -443,9 +449,10 @@ bool MapCommands::ChangeParts(const std::string& unit, UnitParts parts, bool aga
     const auto made = MakePart(unit, p, false, why);
     if (!made) return false;
     for (const MadePart::Wire& w : made->wires) bones += static_cast<size_t>(w.links);
+    bones += made->wheels.size();
     triangles += made->triangles.size();
   }
-  if (bones > kMostBones) return *why = "that would be " + std::to_string(bones) + " bones, and a model has " + std::to_string(kMostBones) + " at most: fewer or shorter wires between parts that move", false;
+  if (bones > kMostBones) return *why = "that would be " + std::to_string(bones) + " bones, and a model has " + std::to_string(kMostBones) + " at most: fewer wheels, or fewer and shorter wires between parts that move", false;
   if (triangles > 2000000) return *why = "two million triangles are the most", false;
   if (again && !undo_.empty() && undo_.back().command == "unit_parts" && undo_.back().unit == unit) was = undo_.back().unitPartsBefore, undo_.pop_back();
   Change change{"unit_parts", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
@@ -467,6 +474,7 @@ void MapCommands::PutParts(const std::string& unit, const std::shared_ptr<const 
 // Once a frame: the units that stand there wear their parts, posed as they are.
 void MapCommands::ShowParts() {
   if (!there_ || parts_.empty()) return;
+  DriveOn();
   render::World& world = *picture_->world();
   for (const auto& [unit, parts] : parts_) {
     const auto shown = world.figureParts.find(unit);
@@ -489,6 +497,8 @@ void MapCommands::ShowParts() {
       std::vector<std::array<uint32_t, 3>> corners;
       std::vector<size_t> roleOf;  // a vertex's
       std::set<uint32_t> hides;
+      render::World::FigureBelts belts;  // [treads]
+      const UnitPart* belt = nullptr;
       if (parts->parts.empty() || partsHidden_) bench->hides.clear();
       for (const UnitPart& p : partsHidden_ ? std::vector<UnitPart>() : parts->parts) {
         std::string why;
@@ -503,8 +513,23 @@ void MapCommands::ShowParts() {
           links.push_back(static_cast<int>(bones.size()));
           for (const render::ModelBone& b : LinkBones(w, "link")) bones.push_back(b);
         }
+        const int wheels = static_cast<int>(bones.size());
+        for (const MadePart::Wheel& w : made->wheels) bones.push_back({"wheel", w.bone, w.at, {}});
+        if (!belt && p.tread.length > 0) belt = &*std::find_if(parts->parts.begin(), parts->parts.end(), [&](const UnitPart& k) { return k.id == p.id; });
         std::map<std::pair<uint32_t, size_t>, uint32_t> known;  // (a corner between two roles: one for each)
         for (size_t t = 0; t < made->triangles.size(); ++t) {
+          if (made->corners[made->triangles[t][0]].belt.side) {  // (its links are counted here: its sheet says where they lie)
+            for (uint32_t c : made->triangles[t]) {
+              const MadePart::Corner& k = made->corners[c];
+              const Vec3 place = k.at * (1 / model->scale);
+              render::ScmVertex s = {};
+              for (int i = 0; i < 3; ++i) s.position[i] = (&place.x)[i], s.normal[i] = (&k.normal.x)[i], s.tangent[i] = (&k.belt.along.x)[i], s.binormal[i] = (&k.belt.over.x)[i];
+              s.uv0[0] = s.uv1[0] = k.belt.links, s.uv0[1] = s.uv1[1] = (k.belt.side == 1 ? 0.951f : 0.901f) + 0.048f * k.belt.across;
+              s.bones[0] = static_cast<uint8_t>(k.bone);
+              belts.indices.push_back(static_cast<uint32_t>(belts.vertices.size())), belts.vertices.push_back(s);
+            }
+            continue;
+          }
           const KitRole& role = made->roles[made->role[t]];
           const size_t r = static_cast<size_t>(std::find(roles.begin(), roles.end(), role) - roles.begin());
           if (r == roles.size()) roles.push_back(role);
@@ -513,7 +538,7 @@ void MapCommands::ShowParts() {
             if (first) {
               const MadePart::Corner& k = made->corners[c];
               const Vec3 place = k.at * (1 / model->scale), side = Normalize(Cross(k.normal, std::fabs(k.normal.y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0})), other = Cross(k.normal, side);
-              const int bone = k.bone >= MadePart::kLink ? links[static_cast<size_t>(k.bone - MadePart::kLink) / 64] + (k.bone - MadePart::kLink) % 64 : k.bone;
+              const int bone = k.bone >= MadePart::kWheel ? wheels + k.bone - MadePart::kWheel : k.bone >= MadePart::kLink ? links[static_cast<size_t>(k.bone - MadePart::kLink) / 64] + (k.bone - MadePart::kLink) % 64 : k.bone;
               render::ScmVertex s = {};
               for (int i = 0; i < 3; ++i) s.position[i] = (&place.x)[i], s.normal[i] = (&k.normal.x)[i], s.tangent[i] = (&side.x)[i], s.binormal[i] = (&other.x)[i];
               s.bones[0] = static_cast<uint8_t>(bone);
@@ -555,16 +580,32 @@ void MapCommands::ShowParts() {
         return out;
       };
       for (const KitRole& r : roles) colors.push_back(texel(r.color[0], r.color[1], r.color[2], 1)), materials.push_back(texel(r.metal, r.roughness, r.glow, r.army ? 1.0f : 0.0f));
-      world.SetFigureParts(unit, bench->now, vertices, indices, std::move(bones), colors, materials);
+      if (belt) {
+        belts.sheet = BeltSheet(unit, *belt);
+        for (render::ScmVertex& s : belts.vertices) s.uv0[0] = s.uv1[0] = s.uv0[0] / static_cast<float>(belts_[unit].links);
+      }
+      world.SetFigureParts(unit, bench->now, vertices, indices, std::move(bones), colors, materials, belt ? &belts : nullptr);
     }
-    if (!fresh && pose == bench->posed) continue;
-    bench->posed = pose;
+    if (const auto run = belts_.find(unit); run != belts_.end())  // [treads] (so many of its links have passed)
+      for (int i = 0; i < 2; ++i) {
+        const double passed = driven_[i] / run->second.linkLength / run->second.links;
+        world.figureParts[unit].treads[i] = static_cast<float>(passed - std::floor(passed));
+      }
+    const float rolled = static_cast<float>(drivenAlong_);
+    if (!fresh && pose == bench->posed && rolled == bench->rolled) continue;
+    bench->posed = pose, bench->rolled = rolled;
     std::vector<render::FrameBone> all = Posed(*model, pose);
+    if (all.empty() && rolled != 0) all = Posed(*model, {{"-", {}}});  // (as it rests)
     if (!all.empty())
       for (const UnitPart& p : parts->parts)
-        if (const auto made = MadeOf(unit, p.id))
+        if (const auto made = MadeOf(unit, p.id)) {
+          std::vector<render::FrameBone> more;
+          const std::vector<render::FrameBone> body(all.begin(), all.begin() + static_cast<ptrdiff_t>(model->bones.size()));
           for (const MadePart::Wire& w : made->wires)
-            for (render::FrameBone b : PosedLinks(w, *model, all)) b.bone = static_cast<uint32_t>(all.size()), all.push_back(b);
+            for (const render::FrameBone& b : PosedLinks(w, *model, body)) more.push_back(b);
+          for (const MadePart::Wheel& w : made->wheels) more.push_back(RolledWheel(w, *model, body, rolled));
+          for (render::FrameBone& b : more) b.bone = static_cast<uint32_t>(all.size()), all.push_back(b);
+        }
     world.figureParts[unit].pose = std::move(all);
   }
 }
@@ -652,7 +693,8 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
   size_t triangles = 0;
   std::vector<std::string> bones;
   std::set<uint32_t> hides;
-  std::string coarser, remade;
+  std::string coarser, remade, rolling, strip;
+  const UnitPart* belted = nullptr;
   for (const UnitPart& p : parts->parts) {
     recipe += (recipe.empty() ? "\n  " : ",\n  ") + PartJson(unit, p, true);
     const auto made = MakePart(unit, p, false, why);
@@ -677,10 +719,11 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
     // (in whole pieces of one bone each, so that a modeller's program takes each as an object of its own)
     auto pieces = [&](const MadePart& from, std::string* mesh, const std::string& more) {
     const MadePart* made = &from;
-    std::map<int, std::vector<size_t>> byBone;
-    for (size_t t = 0; t < made->triangles.size(); ++t) byBone[made->corners[made->triangles[t][0]].bone].push_back(t);
-    for (const auto& [bone, list] : byBone) {
-      std::string at, normals, faces, roles, bodies;
+    std::map<std::pair<int, int>, std::vector<size_t>> byBone;  // (a belt that runs: one of its own for each side)
+    for (size_t t = 0; t < made->triangles.size(); ++t) byBone[{made->corners[made->triangles[t][0]].bone, made->corners[made->triangles[t][0]].belt.side}].push_back(t);
+    for (const auto& [where, list] : byBone) {
+      const int bone = where.first, belt = where.second;
+      std::string at, normals, faces, roles, bodies, places;
       std::map<uint32_t, uint32_t> like;
       std::map<uint32_t, size_t> known;
       for (size_t t : list) {
@@ -688,6 +731,7 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
         for (uint32_t c : made->triangles[t]) {
           const auto [k, first] = known.try_emplace(c, known.size());
           if (first) at += (at.empty() ? "" : ",") + Triple(made->corners[c].at * (1 / model->scale)), normals += (normals.empty() ? "" : ",") + Triple(made->corners[c].normal);
+          if (first && belt) places += (places.empty() ? "[" : ",[") + Number(made->corners[c].belt.links) + "," + Number(made->corners[c].belt.across) + "]";
           face += (face.empty() ? "" : ",") + std::to_string(k->second);
         }
         faces += (faces.empty() ? "[" : ",[") + face + "]", roles += (roles.empty() ? "" : ",") + Quoted(made->roles[made->role[t]].name);
@@ -696,11 +740,15 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
       std::string alike;
       for (const auto& [b, l] : like) alike += (alike.empty() ? "\"" : ",\"") + std::to_string(b) + "\":" + std::to_string(l);
       if (more.empty()) triangles += list.size();
-      const std::string on = bone >= MadePart::kLink ? names[static_cast<size_t>(bone - MadePart::kLink) / 64] + "_" + std::to_string((bone - MadePart::kLink) % 64 + 1) : BoneName(*model, bone);
+      const std::string on = bone >= MadePart::kWheel ? "wheel" + std::to_string(p.id) + "_" + std::to_string(bone - MadePart::kWheel + 1) : bone >= MadePart::kLink ? names[static_cast<size_t>(bone - MadePart::kLink) / 64] + "_" + std::to_string((bone - MadePart::kLink) % 64 + 1) : BoneName(*model, bone);
       *mesh += (mesh->empty() ? "\n  " : ",\n  ") + std::string("{\"part\":") + std::to_string(p.id) + ",\"kit\":" + Quoted(p.kit) + ",\"piece\":" + Quoted(p.piece) + ",\"bone\":" + Quoted(on) + ",\"points\":[" + at + "],\"normals\":[" + normals + "],\"faces\":[" + faces +
-              "],\"roles\":[" + roles + "]" + (bodies.empty() ? "" : ",\"bodies\":[" + bodies + "],\"like\":{" + alike + "}") + more + "}";
+              "],\"roles\":[" + roles + "]" + (bodies.empty() ? "" : ",\"bodies\":[" + bodies + "],\"like\":{" + alike + "}") + (belt ? ",\"belt\":" + std::to_string(belt) + ",\"links\":[" + places + "]" : "") + more + "}";
     }
     };
+    for (size_t w = 0; w < made->wheels.size(); ++w)  // [treads] (as <ID>_machinery.json has them)
+      rolling += (rolling.empty() ? "\n  " : ",\n  ") + std::string("{\"bone\":") + Quoted("wheel" + std::to_string(p.id) + "_" + std::to_string(w + 1)) + ",\"parent\":" + Quoted(BoneName(*model, made->wheels[w].bone)) + ",\"head\":" + Triple(made->wheels[w].at) +
+                 ",\"mode\":\"wheel\",\"axis\":[" + (made->wheels[w].way < 0 ? "-1" : "1") + ",0,0],\"radius\":" + Number(made->wheels[w].radius) + "}";
+    if (!belted && p.tread.length > 0) belted = &p;
     if (p.old && p.piece == "same") {  // (the unit's own shape is not written down: which of its triangles, and their tone)
       std::string list;
       for (uint32_t t : made->hides) list += (list.empty() ? "" : ",") + std::to_string(t);
@@ -709,7 +757,7 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
     }
     hides.insert(made->hides.begin(), made->hides.end());
     pieces(*made, &mesh, "");
-    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && (kit->Piece(p.piece)->kind == "barrel" || kit->Piece(p.piece)->kind == "turret"))  // [barrels] its coarser levels
+    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && (kit->Piece(p.piece)->kind == "barrel" || kit->Piece(p.piece)->kind == "turret" || kit->Piece(p.piece)->kind == "tread" || kit->Piece(p.piece)->kind == "wheel"))  // [barrels] its coarser levels
       for (int level = 1; level <= 3; ++level) {
         PartMaker& maker = *BenchOf(unit)->maker;
         maker.level = level;
@@ -719,11 +767,12 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
         pieces(*less, &coarser, ",\"level\":" + std::to_string(level));
       }
   }
+  if (belted && !SaveStrip(unit, *belted, &strip, why)) return false;
   std::string gone;
   for (uint32_t t : hides) gone += (gone.empty() ? "" : ",") + std::to_string(t);
   if (!WriteFile(PiecesFile(unit, ".json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"parts\":[" + recipe + "\n]}\n", why)) return false;
   if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json; roles: kit/role; bodies: a face's plate or barrel, like: those with the same number are the same shape; hides: triangles of the unit's finest mesh, from 0, that a part is in place of; remade: those that keep their shape and get a tone of ours in place of the old texture; levels: the coarser ones, of what has any\",\"roles\":{" + tones + "},\"bones\":" +
-                                                     Listed(bones, false) + ",\"wires\":[" + wires + "],\"hides\":[" + gone + "],\"remade\":[" + remade + "],\"levels\":[" + coarser + "],\"pieces\":[" + mesh + "\n]}\n", why))
+                                                     Listed(bones, false) + ",\"wires\":[" + wires + "],\"hides\":[" + gone + "],\"remade\":[" + remade + "],\"wheels\":[" + rolling + "]" + (strip.empty() ? "" : ",\"tread\":" + strip) + ",\"levels\":[" + coarser + "],\"pieces\":[" + mesh + "\n]}\n", why))
     return false;
   partsSaved_[unit] = parts;
   *json = "{\"saved\":" + Quoted(PiecesFile(unit, ".json")) + ",\"mesh\":" + Quoted(PiecesFile(unit, "_mesh.json")) + ",\"parts\":" + std::to_string(parts->parts.size()) + ",\"triangles\":" + std::to_string(triangles) + ",\"wire_bones\":" + std::to_string(bones.size()) + "}";
@@ -814,6 +863,7 @@ bool MapCommands::NewPart(const JsonValue& v, const std::string& unit, UnitPart*
   for (const KitPiece& k : kit->pieces) names += (names.empty() ? "" : ", ") + k.name;
   if (!piece) return *why = "piece is one of: " + names, false;
   if (piece->kind == "turret") return *why = "part_turret puts a turret in place", false;
+  if (piece->kind == "tread" || piece->kind == "wheel") return *why = "part_" + piece->kind + " puts a " + piece->kind + " in place", false;
   *wire = piece->kind == "wire" || piece->kind == "barrel";  // (places, no path)
   return Edit(v, picture_->world()->models.Unit(unit), p, why);
 }
@@ -968,6 +1018,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     return done("{\"unit\":" + Quoted(unit) + ",\"weapons\":" + Listed(all, false) + "}");
   }
   if (name == "part_turrets" || name == "part_turret" || name == "part_fitting") return DoTurret(name, v, unit, &json, &why) ? done(json) : failed(why);
+  if (name == "part_treads" || name == "part_tread" || name == "part_wheel" || name == "part_drive") return DoTread(name, v, unit, &json, &why) ? done(json) : failed(why);
   if (name == "part_old") {  // [oldparts]
     oldEnough_ = static_cast<float>(v["enough"].NumberOr(oldEnough_));
     if (v["show"].kind == JsonValue::Bool) oldShown_ = v["show"].boolean ? unit : "";
@@ -1108,13 +1159,15 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     const Kit* kit = KitOf(p->kit);
     const KitPiece *from = kit ? kit->Piece(p->piece) : nullptr, *to = kit ? kit->Piece(piece) : nullptr;
     if (!to) return failed("the kit " + p->kit + " has no piece \"" + piece + "\"");
-    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel") || from->kind == "turret" || to->kind == "turret")) return failed("a wire stays a wire, a barrel a barrel; part_turret changes a turret");
+    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel") || from->kind == "turret" || to->kind == "turret" || ((from->kind == "tread" || to->kind == "tread" || from->kind == "wheel" || to->kind == "wheel") && from->kind != to->kind)))
+      return failed("a wire stays a wire, a barrel a barrel; part_turret, part_tread and part_wheel change theirs");
     if (to->kind == "barrel" && v["sections"].kind != JsonValue::Array) p->sections.clear();  // (the new one's own)
     p->piece = piece;
   }
   if (!Edit(v, model, &*p, &why)) return failed(why);
   const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && (KitOf(p->kit)->Piece(p->piece)->kind == "wire" || KitOf(p->kit)->Piece(p->piece)->kind == "barrel");
   if (p->turret.length > 0 && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("a turret stays on its joint: ahead and lift of part_turret move its shell");
+  if ((p->tread.length > 0 || p->wheel.radius > 0) && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("part_tread and part_wheel move it");
   if (p->weapon && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("it is in place of an old barrel: length, thickness and lift change it");
   const bool stops = wire || p->old || !p->fill.empty();
   const size_t point = static_cast<size_t>(v["point"].NumberOr(0));
