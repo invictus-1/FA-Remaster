@@ -34,6 +34,10 @@ extern void (*lua_gpg_task_used_hook)(lua_State* L);  // (MOHO64_PAR_LUACHECK=lo
 namespace moho {
 
 namespace {
+// The most threads a pool has. A game in its own block of memory (core/sim_heap.h) gives every thread of the pool a heap
+// of its own, simheap::kSimThreadHeap + its number: a pool larger than the block's heaps would work past them.
+constexpr int kMostThreads = 128;
+static_assert(simheap::kSimThreadHeap + kMostThreads <= simheap::kHeaps, "a heap of the block for every thread of the pool");
 thread_local int t_threads = 0;  // ThreadsOverride (0: none)
 
 // A ParallelFor task runs on this thread (lua_gpg_in_task, lstate.h): every Lua API entry tests it inline.
@@ -64,7 +68,7 @@ double Ms() { return std::chrono::duration<double, std::milli>(std::chrono::stea
 }  // namespace
 
 ThreadsOverride::ThreadsOverride(int n) : was_(t_threads) {
-  if (n > 0) t_threads = std::clamp(n, 1, 256);
+  if (n > 0) t_threads = std::clamp(n, 1, kMostThreads);
 }
 ThreadsOverride::~ThreadsOverride() { t_threads = was_; }
 
@@ -86,7 +90,7 @@ int ThreadsFromEnvironment() {
   if (!v || !*v) return 1;
   int n = std::strcmp(v, "cores") == 0 ? 0 : std::atoi(v);
   if (n <= 0) n = static_cast<int>(std::thread::hardware_concurrency());
-  return std::clamp(n, 1, 256);
+  return std::clamp(n, 1, kMostThreads);
 }
 
 namespace {
@@ -175,7 +179,7 @@ std::string ParallelStats::Summary(double tickMs) const {
 
 // (core/placement.h: in MOHO64_PLACE=all the pool takes at most the big-cache processors' count, and each worker pins
 // itself there; the results do not depend on the pool's size, docs/multicore.md 1)
-WorkerPool::WorkerPool(int threads, ParCheck check) : threads_(std::max(1, place::PoolThreads(threads))), check_(check) {
+WorkerPool::WorkerPool(int threads, ParCheck check) : threads_(std::clamp(place::PoolThreads(threads), 1, kMostThreads)), check_(check) {
   stats_.resize(static_cast<size_t>(threads_));
   if (check_.mode != ParCheck::kOff) return;  // (the order check runs every task on the calling thread)
   seats_.reset(new Seat[static_cast<size_t>(threads_)]);

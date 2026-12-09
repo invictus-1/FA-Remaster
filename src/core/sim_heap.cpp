@@ -400,8 +400,10 @@ struct Piece {
   uint32_t at, n;
   bool small;
 };
-std::vector<std::vector<Piece>> PartsOf(uint32_t firstSpan, uint32_t top) {
-  std::vector<std::vector<Piece>> parts;
+// False: the span table is damaged (nothing of it may be saved or loaded).
+bool PartsOf(uint32_t firstSpan, uint32_t top, std::vector<std::vector<Piece>>* out) {
+  std::vector<std::vector<Piece>>& parts = *out;
+  parts.clear();
   uint32_t have = kPartSpans;
   auto add = [&](Piece p) {
     if (have + p.n > kPartSpans) {
@@ -417,12 +419,12 @@ std::vector<std::vector<Piece>> PartsOf(uint32_t firstSpan, uint32_t top) {
       add({i++, 1, true});
       continue;
     }
-    if ((s.state != kLarge && s.state != kFreeRun) || !s.run || s.run > top - i) return {};  // (a damaged table)
+    if ((s.state != kLarge && s.state != kFreeRun) || !s.run || s.run > top - i) return false;
     if (s.state == kLarge)
       for (uint32_t k = 0; k < s.run; k += kPartSpans) add({i + k, s.run - k < kPartSpans ? s.run - k : kPartSpans, false});
     i += s.run;
   }
-  return parts;
+  return true;
 }
 
 // Runs f(0) .. f(n - 1) on the machine's threads, none of them working in the block
@@ -544,7 +546,9 @@ bool Write(const std::filesystem::path& path, const pack::Digest& key, const std
   front.head = Mine();
   front.head.top = H().top;
   front.head.firstSpan = H().firstSpan;
-  const std::vector<std::vector<Piece>> parts = PartsOf(front.head.firstSpan, front.head.top);
+  // (a damaged table was taken for "no parts" until 2026-12-09: the header alone would have replaced the last good save)
+  std::vector<std::vector<Piece>> parts;
+  if (!PartsOf(front.head.firstSpan, front.head.top, &parts)) return *why = "the game's memory is out of order, nothing was saved", false;
   if (text.size() > kMaxText || parts.size() + 1 > kMaxParts) return *why = "there is too much to save", false;
   front.head.parts = static_cast<uint32_t>(parts.size() + 1);
   front.head.text = static_cast<uint32_t>(text.size());
@@ -654,8 +658,8 @@ bool Read(const std::filesystem::path& path, const pack::Digest& key, const char
     ok = need <= committed || Commit(kBase + committed, need - committed);
   }
   if (ok) {
-    const std::vector<std::vector<Piece>> parts = PartsOf(head.firstSpan, head.top);
-    if (parts.size() + 1 != packed.size()) ok = false;
+    std::vector<std::vector<Piece>> parts;
+    if (!PartsOf(head.firstSpan, head.top, &parts) || parts.size() + 1 != packed.size()) ok = false;
     else
       OnThreads(parts.size(), [&](size_t i) {
         try {

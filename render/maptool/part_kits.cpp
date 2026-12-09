@@ -126,6 +126,14 @@ static std::string ReadRollingPiece(const JsonValue& p, KitPiece* k) {  // [trea
   return "";
 }
 
+static std::string ReadThrusterPiece(const JsonValue& p, KitPiece* k) {  // [thrusters]
+  std::string why;
+  if (!ReadThruster(p["shape"], &k->thruster, &why)) return why;
+  if (k->thruster.sections.empty()) return "it has no sections";
+  k->size[0] = k->size[1] = k->size[2] = 1;
+  return "";
+}
+
 static std::string ReadLightPiece(const JsonValue& p, KitPiece* k) {  // [smalllights]
   std::string why;
   if (!ReadLight(p["shape"], &k->light, &why)) return why;
@@ -165,10 +173,17 @@ std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong)
       k.role = role.empty() ? 0 : kit.Role(role), k.gap = std::max(Read(p["gap"], 0), k.kind == "armor" ? -1e3f : 0.0f);
       why = k.name.empty() || kit.Piece(k.name) ? "a name of its own is needed" : k.role < 0 ? "the kit has no role \"" + role + "\"" : k.kind == "plate" ? ReadPlate(p, &k)
           : k.kind == "piece" || k.kind == "wire" || k.kind == "armor" ? ReadPiece(p, vfs, folder, kit, &k) : k.kind == "barrel" ? ReadBarrel(p, &k) : k.kind == "turret" ? ReadTurretPiece(p, &k)
-          : k.kind == "tread" || k.kind == "wheel" ? ReadRollingPiece(p, &k) : k.kind == "light" ? ReadLightPiece(p, &k) : "kind is plate, piece, wire, armor, barrel, turret, tread, wheel or light";
+          : k.kind == "tread" || k.kind == "wheel" ? ReadRollingPiece(p, &k) : k.kind == "light" ? ReadLightPiece(p, &k) : k.kind == "thruster" ? ReadThrusterPiece(p, &k) : "kind is plate, piece, wire, armor, barrel, turret, tread, wheel, light or thruster";
       if (why.empty() && (k.size[0] < 1e-4f || k.size[1] < 1e-4f || k.size[2] < 1e-5f)) why = "it has no size";
       if (why.empty()) kit.pieces.push_back(std::move(k));
       else wrong->push_back(kit.name + "/" + k.name + ": " + why);
+    }
+    for (ThrusterPreset& own : OwnThrusters(kit.name)) {  // [thrusters] the engines every kit has, where it has none of that name
+      if (kit.Piece(own.name)) continue;
+      KitPiece k;
+      k.name = own.name, k.title = own.title, k.kind = "thruster", k.role = std::max(kit.Role("armor"), 0), k.thruster = std::move(own.shape);
+      k.size[0] = k.size[1] = k.size[2] = 1;
+      kit.pieces.push_back(std::move(k));
     }
     for (KitPiece& p : kit.pieces)
       if (!p.socket.empty() && (!kit.Piece(p.socket) || kit.Piece(p.socket)->kind != "piece")) {

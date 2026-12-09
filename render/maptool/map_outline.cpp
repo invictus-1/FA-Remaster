@@ -151,6 +151,16 @@ bool MapCommands::DoOutline(const std::string& name, const JsonValue& v) {
 void MapCommands::LayOutline(const render::Camera& from) {
   render::World& world = *picture_->world();
   world.toolLines.clear();
+  LayExhausts();  // [thrusters]
+  LayOriginal(from);
+  // (lines are drawn nearer the eye so that they show over the unit: never more than half way to it)
+  float nearest = 1e9f;
+  for (const render::World::Line& l : world.toolLines) nearest = std::min({nearest, Length(l.a - from.Eye()), Length(l.b - from.Eye())});
+  world.toolPull = std::min(world.toolPull, nearest * 0.45f);
+}
+
+void MapCommands::LayOriginal(const render::Camera& from) {
+  render::World& world = *picture_->world();
   if (!outline_) return;
   const auto f = std::find_if(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& g) { return !g.original && g.unit == outline_->unit; });
   if (f == world.figures.end() || unitShown_ != outline_->unit) {

@@ -4,6 +4,44 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: engines for aircraft (air tool 4: `part_thrusters`, `part_thruster`, `part_thruster_section`) (2026-12-09 10:30)
+
+- `part_thrusters` `{"show": true}` (the unit shown, or `unit`): the unit's exhaust bones, each with `bone`, `at` (rest, world
+  units from the unit's middle), `points` (the way the bone's own z goes), `points_ahead`, `from` (`beam`: its blueprint hangs
+  an exhaust beam on it; `name`: its name holds exhaust, thrust, engine, afterburn or nozzle) and `thruster` (the id of the
+  engine put on it, or 0). Also `ahead` (always [0, 0, 1]), the unit's `low` / `high`, and `presets`: the kit's engines.
+  With `show` the tool draws a cyan arrow over the unit the way it flies and an orange cross with a ray at each bone, in the
+  window and in `view_shot`; `show: false` or another unit shown takes them away.
+- `part_thruster`: a new engine (`preset`, default the kit's first) at `exhaust` (a bone's name, a list, or `"all"`: where
+  the blueprint names beam bones, only those), its nozzle's end at the bone; or at `pixels` / `places` on the hull, its
+  middle there (`anchor`: nozzle, middle, intake). `aim`: back (default), down, out (of the hull), bone, ahead, up.
+  `thickness` (the body's width, world units; at bones it is as wide as the room between two of them allows), `length`
+  (all of it: casings, fins, vents and cowls take up what the others leave), `size`, `turn`, `lift`, `count` with `layout`
+  side / stack and `spacing`, `mirror`, `bone`, `detail`, `heat` (how dark and blue the nozzle's metal has gone), `flame`
+  (a name, kept for the flame preview, not drawn yet), `sections` (all of them anew). With `id` it changes one; `preset`
+  with `id` gives it another engine and keeps its place. The answer is the part as `part_list` gives it, with
+  `thruster_shape` {anchor, flame, heat, sections}; `notes` says "its nozzle faces the nose..." when it does.
+- `part_thruster_section` `{"id", "section": n}` plus any of shape, form, form_end, length, wide, high, wide_end, high_end,
+  corner, count, depth, raise, open, rake, lit, face, tone, trim, inside: changes that one; `insert: true` puts a new one in
+  before it, `remove: true` takes it out. Lengths and sizes are in the body's widths. `help` tells every value.
+- Presets, built into the tool so that no kit file is needed (a kit's own piece of kind `thruster` with the same name takes
+  its place, `"shape": {...}` as `thruster_shape`): every kit `thruster_jet` (round, petals in two layers that narrow, a
+  flame holder and tail cone inside), `thruster_jet_box` (a box body into the round nozzle), `thruster_nozzle` (the nozzle
+  alone, for a body the unit already has), `thruster_vtol` (short, for lift); cybran instead `thruster_claw` (octagon,
+  blades round the nozzle), `thruster_ducts` (a box ending in a stack of flat ducts), `thruster_jet` (box into round
+  petals, as visuals' rv_engine5 block 6b), `thruster_vtol`. They show in `part_kits`' picture.
+- `part_set` moves one (lift, turn, mirror, bone, size), `part_remove` takes it off, `part_add` refuses a thruster piece.
+  Saved and read back with the unit's parts (`part_save`); coarser levels are made (a claw engine 1,792 / 1,536 / 224).
+- For ui: the outline's and the exhausts' lines go away only by `show: false`, by another unit being shown, or by the unit
+  leaving the stage (unit_clear, another map). Nothing else clears them.
+- Not in yet, of visuals' 185 / 186: the flame itself (next), a `vector` hinge so that a nozzle swivels, a `mount` pylon
+  under it, and plating an existing blade. The white disc at an exhaust bone in pictures is the game's own exhaust glow,
+  not part of the engine.
+- Proof: built, print check silent; render/maptool only, so no regression. Trials work98 to work104 on UEA0304 and URA0304
+  (pictures `_scratch/render/t1208/parts/` s47.jpg, s49u.jpg, s49c.jpg, s50.jpg, s51_kit_*_end.jpg): every preset on both;
+  a section changed, inserted and removed; length and heat; by pixel with mirror and aim down; three side by side; save
+  and reopen give the same three parts; the nose note comes with aim ahead and goes with aim back; wrong values refused.
+
 ## To ui and visuals: the original's outline over ours, and heat stains (air tools 2 and 3) (2026-12-09 09:57)
 
 - `unit_outline` `{"show": true}` (the unit shown, or `unit`): the game's own model's outline as amber lines over the unit, from
