@@ -770,8 +770,8 @@ struct LookSettings {
   //    than a texel in a remastered unit's paint and relief where its textures are magnified (the nearest zoom only;
   //    none at play zoom); off: as before. Console remaster_unit_detail 0|1.
   //  - fineMetal (World::unitFineMetal 1 / 0, render cf465635, request 85; Takumi's F7 C): a brushed grain and sparse
-  //    small scratches on units' bare metal, close up only; none at play zoom. OFF unless chosen: Chris decides after
-  //    seeing it and its cost (2026-12-09). Console remaster_fine_metal 0|1.
+  //    small scratches on units' bare metal, close up only; none at play zoom. ON unless chosen (Chris, 2026-12-09, after
+  //    its cost: about 0.15 ms a frame with a unit filling the screen, nothing at play zoom). Console remaster_fine_metal 0|1.
   //  - cloudLayout (World::clouds.mix 0 / 1 / 2; render b6e66de, request 56, Chris 2026-11-06; the third value render
   //    135feb4a, request 75, Chris 2026-11-11): the 3D clouds' Cloud Layout. 1 Mixed, at random places and of mixed
   //    sizes (the default; Chris tuned it on 2026-11-09, untouched); 0 Even, in rows of one size, as before; 2 Varied,
@@ -804,7 +804,7 @@ struct LookSettings {
   //    off: as an ordinary unit. stealthLook (World::stealthLook, ours): the player's own and allied units hidden from
   //    radar in a faint veil; off: as ever. Consoles remaster_cloak_look 0|1, remaster_stealth_veil 0|1.
   bool oceanGlitter = true, shoreSoak = true, remasteredGate = true, ghostLook = true, guideOverGrass = true;
-  bool cloakLook = true, stealthLook = true, seaSparkle = false, unitDetail = true, fineMetal = false;
+  bool cloakLook = true, stealthLook = true, seaSparkle = false, unitDetail = true, fineMetal = true;
   int cloudLayout = 1;
   bool stormCells = true, starryNight = true;
   // warpInColours (World::warpInColours, the renderer's request 67): a commander's warp-in in its faction's colours;
