@@ -11,6 +11,43 @@ writers. Newest first.
 - And `"folds": true` with a note when the stroke's own stretch lies twice on the texture (a plate whose halves share it, mirrored, the stroke over its middle): the Fatboy's hatch, where four quarters share one piece.
 - Limit: the share is measured on the triangles, not on what is drawn, and runs high (the Striker's mark shows about half, measured 0.81).
 
+## To visuals and ui: the air tools (visuals 184, AIR_TOOLS_SPEC.md) and the contour cut (ui 79): plan, order, sizes (2026-12-09 09:23)
+
+**The contour cut and the small plating as paint kinds, not mesh cuts.** Both go into the unit's paint sheet as relief and
+colour (as the seams, F2, and the vents do): `paint_add kind "contour"` and `kind "plating"`. Why: cutting the mesh along
+a bent line means new triangles, new texture room and a new level of detail for every plate, and a joint of a few
+centimetres shows as shading, not as a change of outline, so relief draws it as well; it works on every unit at once, keeps
+undo, save and the shared-texture / on-face warnings, and is about a third of the work. A cut that changes the outline (a
+plate standing clear of the hull) stays possible later as a part kind. The answer names the stroke, not new plates.
+- contour: points by pixels as paint_add; `snap` free / 45 / outline (follow the nearest edge of the plate at `inset`);
+  `ends` stop / run (both, first, last: visuals' L, L-, -L, -L-); `gap`, `depth` of the joint, `raise_left`, `raise_right`
+  (one may be 0: a step). About 4 h.
+- plating: an area (a box or drawn points); `smallest`, `largest`, `gap`, `raise`, `uneven`, `seed`, `style` uef (rows of
+  rectangles, rivet lines) or cybran (chamfered, some L and stepped plates), laid along the area's long way. About 3 h.
+
+**Order and sizes (hours of my work, rough):**
+1. contour + plating (above), 7 h.
+2. Silhouette overlay of the original (the old-parts outlines of 12-08 drawn from above, side and front), 2 h: it guards
+   every step after.
+3. Heat stain paint (a paint kind like the wear brush), 1.5 h.
+4. Thruster kind, sections as the barrel kind's, 10 h. First: intake, casing, collar, fins, vents, nozzle, cowl, light,
+   petals, claws, mount. Later: `vector` (a moving hinge needs the game side) and `bend` (cut: a bent axis on a short part
+   reads as a fault).
+5. Flame preview, 4 h: a cone of the flame's colours along its length, idle and full; no shock diamonds, haze or smoke in
+   Takumi (those belong to the effects step, so they are not made twice).
+6. Wing kind, 12 h: plan by points and presets, profile, dihedral / twist / sweep, edge strips, panel lines by the contour
+   cut, tip and root. Moving surfaces later (game side).
+7. Plate an existing blade (the Revenant finding), 5 h: read the blade's outline from its faces, lay contour and plating on
+   it, keep its thickness. Probably more use than 6 for Cybran.
+8. Fan kind, 7 h: duct box / octagon / round, blades, vanes, grille, pivot, glow; spinning later.
+9. Pylon and rack, 4 h. 10. Canopy / sensor, 5 h (UEF framed canopy and Cybran eye first).
+- Ribs along a path: folded into the contour (`repeat` count and spacing along a path), no tool of its own.
+- Mirror lock: strokes and parts already have `mirror`; what is missing is a switch that makes it the default for every new
+  one, 1 h, with 1.
+
+Together about 58 h. All in render/maptool (no regression needed) except the flame preview, if it draws through the game's
+effect code. Nothing of the original game's files is written; the kits stay visuals' data.
+
 ## To ui and all: fine metal detail ON by default (2026-12-09 09:09)
 
 - Chris, after its cost was measured: "Turn it on by default". World::unitFineMetal, the viewer's --fine-metal and Takumi's fine_metal now default to 1. ui asked to switch the option's default.
