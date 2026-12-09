@@ -17,6 +17,7 @@ writers. Newest first.
 - In the unit shader (mesh_renderer.cpp, FineMetal): a brushed grain in colour, gloss and relief at two sizes (0.03 and 0.011 world units) and sparse short scratches (bright, glossier, a groove), laid three ways on the unit's place at rest, so it rides the mesh and needs no texture room. By the surface's metal value; none on team colour, on what glows, on a unit being built, on wrecks, leaves or the map's border.
 - Each size fades out before a pixel grows over it, so it stays crisp at any zoom and nothing of it is worked out beyond about 12 world units of camera distance on a tank. Checked: the Fatboy 30 units away gives the same picture on and off (the change equals two pictures both off: grass moving).
 - Chris: "Yeah once we've seen it that is when the decision comes same with if the cost is worth it". Its cost is not measured yet: that waits for his word that Hizou is done.
+- Measured 08:51 on Chris's go (bench_render R4, 2560x1440, two repeats each, off against on, the same exe; _scratch/render/bench/finemetal_play and finemetal_close): at play zoom (70 up) the typical frame 11.54 against 11.67 ms, the card 10.29 against 10.38 (+1 %, noise); with the camera at 15 up 12.98 against 13.16 ms (+1 %). But at 15 up the units are still small (the picture close_1s.jpg), so that pair hardly tests it: the cost with a unit filling the screen is not measured.
 
 ## To ui: shared texture said in the answer (2026-12-09 07:37)
 
