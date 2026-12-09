@@ -2920,11 +2920,10 @@ struct Panels::Impl {
     float amount = 0.5f;  // a wear brush's: -1 clean .. 1 worn
     bool wear = false;    // a drawn one is a wear brush
     int snap = 0, ends = 0;  // a contour's: free, 45, along the plate's edge; stop, run on (both ends), only the first, only the last
-    float raiseLeft = 0.5f, raiseRight = 0.5f, ribs = 1;  // a contour's sides (0: that side stays low, a step); ribs along its path
-    float smallest = 0.02f, largest = 0.06f, raise = 0.5f, uneven = 0.5f, seed = 1;  // small plating (size: the gap)
-    int style = 0;  // plating: uef, cybran
+    float raiseLeft = 0.003f, raiseRight = 0.003f, ribs = 1;  // a contour's sides (0: that side stays low, a step); so many side by side
+    float smallest = 0.012f, largest = 0.035f, raise = 0.002f, uneven = 0.5f, seed = 1;  // small plating (size: the gap between its plates)
+    int style = -1;  // plating: uef, cybran (-1: by the unit's faction)
   };
-  static constexpr const char* kSnaps[3] = {"free", "45", "outline"};
   static constexpr const char* kEnds[4] = {"stop", "run", "run_first", "run_last"};
   static constexpr const char* kMarkShapes[6] = {"text", "stripes", "chevrons", "band", "arrow", "ring"};
   static Stroke First(PaintTool t) {
@@ -2932,11 +2931,11 @@ struct Panels::Impl {
     if (t == kPaintVent) k.spacing = 0.105f;
     if (t == kPaintLine) k.spacing = 0.012f;
     if (t == kPaintColour || t == kPaintFinish) k.depth = 0;  // (a field's)
-    const float sizes[kPaintTools] = {0.005f, 0.005f, 0.01f, 0.07f, 0.05f, 0.05f, 0.2f, 0.004f, 0.003f};
+    const float sizes[kPaintTools] = {0.005f, 0.005f, 0.01f, 0.07f, 0.05f, 0.05f, 0.2f, 0.004f, 0.002f};
     k.size = sizes[t];
     if (t == kPaintColour) k.color[0] = 0.75f, k.color[1] = 0.60f, k.color[2] = 0.08f;
     if (t == kPaintLine || t == kPaintContour) k.color[0] = k.color[1] = k.color[2] = 0.07f;  // (as the painted ones are)
-    if (t == kPaintContour) k.inside = 0.01f;
+    if (t == kPaintContour) k.inside = 0.016f, k.spacing = 0.048f;  // (four and twelve times its gap, as the renderer's)
     if (t == kPaintMark) k.height = 0.04f, k.color[0] = 0.85f, k.color[1] = 0.83f, k.color[2] = 0.76f;  // (pale worn paint)
     return k;
   }
@@ -2994,6 +2993,10 @@ struct Panels::Impl {
       std::copy(s.color2, s.color2 + 3, k.color2);
       k.wear_ = s.wear, k.stripes = static_cast<float>(s.stripes), k.stencil = s.stencil, k.army = s.army == 1 ? 1 : 0;
     }
+    if (s.kind == "contour")
+      k.raiseLeft = s.raise[0] * by, k.raiseRight = s.raise[1] * by, k.ribs = static_cast<float>(s.lines), k.spacing = (s.spacing > 0 ? s.spacing : s.size * 12) * by;
+    if (s.kind == "plating")
+      k.size = s.gap * by, k.raise = s.raise[0] * by, k.smallest = s.smallest * by, k.largest = s.largest * by, k.uneven = s.uneven, k.seed = static_cast<float>(s.seed), k.style = s.style == "uef" ? 0 : 1;
     return k;
   }
   std::string InkValues(PaintTool t, const Stroke& k) const {
@@ -3008,13 +3011,16 @@ struct Panels::Impl {
              ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear_) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false");
     }
     const std::string sides = ",\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false");
-    if (t == kPaintContour)
-      return "\"gap\":" + far(k.size) + ",\"depth\":" + Number(k.depth) + ",\"raise_left\":" + Number(k.raiseLeft) + ",\"raise_right\":" + Number(k.raiseRight) + ",\"snap\":\"" + kSnaps[std::clamp(k.snap, 0, 2)] +
-             "\"" + (k.snap == 2 ? ",\"inset\":" + far(k.inside) : "") + ",\"ends\":\"" + kEnds[std::clamp(k.ends, 0, 3)] + "\",\"repeat\":" + Number(std::round(k.ribs)) + (k.ribs > 1.5f ? ",\"spacing\":" + far(k.spacing) : "") +
-             ",\"color\":" + (k.color[0] < 0 ? "null" : Triple(k.color)) + sides;
+    const auto low = [by](float share) { return Number(std::clamp(share * by, 0.0f, 10.0f)); };  // (may be 0)
+    if (t == kPaintContour) {
+      std::string drawn;  // (how its path is laid: only when it is drawn)
+      if (!k.places) drawn = std::string(k.snap == 1 ? ",\"snap\":45" : "") + (k.snap == 2 ? ",\"outline\":true,\"inset\":" + low(k.inside) : "") + ",\"ends\":\"" + kEnds[std::clamp(k.ends, 0, 3)] + "\"";
+      return "\"gap\":" + far(k.size) + ",\"depth\":" + Number(k.depth) + ",\"edge\":" + Number(k.edge) + ",\"raise_left\":" + low(k.raiseLeft) + ",\"raise_right\":" + low(k.raiseRight) +
+             ",\"repeat\":" + Number(std::clamp(std::round(k.ribs), 1.0f, 5.0f)) + (k.ribs > 1.5f ? ",\"spacing\":" + far(k.spacing) : "") + ",\"color\":" + (k.color[0] < 0 ? "null" : Triple(k.color)) + drawn + sides;
+    }
     if (t == kPaintPlating)
-      return "\"smallest\":" + far(k.smallest) + ",\"largest\":" + far(std::max(k.largest, k.smallest)) + ",\"gap\":" + far(k.size) + ",\"raise\":" + Number(k.raise) + ",\"uneven\":" + Number(k.uneven) +
-             ",\"seed\":" + Number(k.seed) + ",\"style\":\"" + (k.style ? "cybran" : "uef") + "\"" + sides;
+      return "\"smallest\":" + far(k.smallest) + ",\"largest\":" + far(std::max(k.largest, k.smallest)) + ",\"gap\":" + low(k.size) + ",\"raise\":" + low(k.raise) + ",\"uneven\":" + Number(k.uneven) +
+             ",\"seed\":" + Number(k.seed) + (k.style < 0 ? std::string() : std::string(",\"style\":\"") + (k.style ? "cybran" : "uef") + "\"") + sides;
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (t == kPaintFinish && (k.places ? k.wear : Wear())) return out + ",\"softness\":" + Number(k.softness) + ",\"amount\":" + Number(k.amount);
     if (brush) out += ",\"softness\":" + Number(k.field ? k.sharp : k.softness);
@@ -3437,24 +3443,27 @@ struct Panels::Impl {
       return all;
     }
     if (t == kPaintContour) {  // an armour contour: a joint along a bent line, the plate raised on either side
-      const char* snaps[] = {"Free", "45\xC2\xB0", "Along the edge"};
-      if (Choice("##csnap", snaps, 3, &k.snap)) EndDraw(), slid({true, true});
-      Tip("Along the edge: it follows the plate's nearest edge and turns where the edge turns");
-      Gap(8);
-      if (k.snap == 2) size("From the edge", &k.inside, 0, 0.1f, 0.01f);
-      Heading("Its ends");
-      const char* ends[] = {"Stop", "Run on", "First", "Last"};
-      if (Choice("##cends", ends, 4, &k.ends)) slid({true, true});
-      Tip("Run on: to the plate's edge. First or Last: only that end runs on");
+      if (!k.places) {  // (how its path is laid: when it is drawn)
+        const char* snaps[] = {"Free", "45\xC2\xB0", "Along the edge"};
+        if (Choice("##csnap", snaps, 3, &k.snap)) EndDraw();
+        Tip("Along the edge: from your first click to your last along the plate's outline, the way your middle clicks go");
+        Gap(8);
+        if (k.snap == 2) size("From the edge", &k.inside, 0, 0.1f, 0.016f);
+        Heading("Its ends");
+        const char* ends[] = {"Stop", "Run on", "First", "Last"};
+        if (Choice("##cends", ends, 4, &k.ends)) EndDraw();
+        Tip(k.snap == 2 ? "Run on: all round the plate" : "Run on: on to the plate's edge. First or Last: only that end runs on");
+      }
       Heading("The joint");
       size("Gap", &k.size, 0.0008f, 0.03f, 0.004f);
       slid(Slider("Depth", &k.depth, 0, 3, percent));
-      slid(Slider("Raise left", &k.raiseLeft, 0, 3, {.unit = "%", .as = 100, .plain = 0.5f}));
-      slid(Slider("Raise right", &k.raiseRight, 0, 3, {.unit = "%", .as = 100, .plain = 0.5f}));
-      Tip("0 on one side: a step, not a groove");
-      slid(Slider("Ribs", &k.ribs, 1, 20, {.plain = 1}));
-      Tip("More than one: ribs side by side along the path");
-      if (k.ribs > 1.5f) size("Apart", &k.spacing, 0.003f, 0.1f, 0.03f);
+      slid(Slider("Pale edge", &k.edge, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
+      size("Raise left", &k.raiseLeft, 0, 0.02f, 0.003f);
+      size("Raise right", &k.raiseRight, 0, 0.02f, 0.003f);
+      Tip("Left and right seen from outside, the way you clicked. 0 on one side: a step, not a groove");
+      slid(Slider("Side by side", &k.ribs, 1, 5, {.plain = 1}));
+      Tip("More than one: joints side by side along the path, like ribs");
+      if (k.ribs > 1.5f) size("Apart", &k.spacing, 0.003f, 0.1f, 0.048f);
       slid(Slider("Strength", &k.strength, 0, 1, percent));
       const float dark[3] = {0.07f, 0.07f, 0.07f};
       slid(Colour("Joint's colour", k.color, dark));
@@ -3464,14 +3473,16 @@ struct Panels::Impl {
     }
     if (t == kPaintPlating) {  // small raised plates on a dark bed, along the area's long way
       const char* styles[] = {"UEF", "Cybran"};
-      if (Choice("##pstyle", styles, 2, &k.style)) slid({true, true});
+      const std::string& unit = commands->PaintOpen();
+      int style = k.style >= 0 ? k.style : unit.size() > 1 && (unit[1] == 'e' || unit[1] == 'E') ? 0 : 1;  // (by the unit's faction, as the renderer's)
+      if (Choice("##pstyle", styles, 2, &style)) k.style = style, slid({true, true});
       Tip("UEF: rectangles in rows with rivet lines. Cybran: chamfered corners, some L-shaped and stepped plates");
       Gap(8);
-      size("Smallest", &k.smallest, 0.003f, 0.2f, 0.02f);
-      size("Largest", &k.largest, 0.005f, 0.4f, 0.06f);
+      size("Smallest", &k.smallest, 0.002f, 0.2f, 0.012f);
+      size("Largest", &k.largest, 0.003f, 0.4f, 0.035f);
       if (k.largest < k.smallest) k.largest = k.smallest;
-      size("Gap", &k.size, 0.0005f, 0.02f, 0.003f);
-      slid(Slider("Raise", &k.raise, 0, 3, {.unit = "%", .as = 100, .plain = 0.5f}));
+      size("Gap", &k.size, 0, 0.02f, 0.002f);
+      size("Raise", &k.raise, 0, 0.02f, 0.002f);
       slid(Slider("Uneven", &k.uneven, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
       slid(Slider("Strength", &k.strength, 0, 1, percent));
       Gap(6);
