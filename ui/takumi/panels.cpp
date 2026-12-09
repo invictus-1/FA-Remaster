@@ -348,9 +348,21 @@ struct Panels::Impl {
       if (ok) return;
       // ("sculpt: why": without the command's name)
       const size_t at = answer.text.find(": ");
-      Say(at != std::string::npos && answer.text.find(' ') > at ? answer.text.substr(at + 2) : answer.text, true);
+      std::string why = at != std::string::npos && answer.text.find(' ') > at ? answer.text.substr(at + 2) : answer.text;
+      if (why.find("too narrow for inset") != std::string::npos) {  // (a contour along the edge: in the window's words, not world units)
+        char far[96];
+        std::snprintf(far, sizeof(far), "That plate is too narrow to run %.1f cm from its edge. Lower \"From the edge\"", static_cast<double>(inks[kPaintContour].inside * PaintSize() * 100));
+        why = far;
+      }
+      Say(Sentence(why), true);
       if (bad) bad();
     });
+  }
+  static std::string Sentence(std::string text) {  // (a command's words: begun with a capital, ended with a full stop)
+    if (text.empty()) return text;
+    text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+    const char last = text.back();
+    return last == '.' || last == '?' || last == '!' ? text : text + ".";
   }
   void Say(const std::string& text, bool bad = false) {
     notice = text;
@@ -3814,9 +3826,7 @@ struct Panels::Impl {
           draw.id = paintLast = static_cast<uint32_t>(v["id"].NumberOr(0));
           paintLayer = static_cast<uint32_t>(v["layer"].NumberOr(0));
           if (v["note"].kind == JsonValue::String && !v["note"].text.empty()) {  // (shared texture, hanging over the face's edges, folded: as a sentence)
-            std::string note = v["note"].text;
-            note[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(note[0])));
-            Say(note.back() == '.' ? note : note + ".", true);
+            Say(Sentence(v["note"].text), true);
           }
           if (draw.ends && !draw.dirty) draw.on = false;
         },

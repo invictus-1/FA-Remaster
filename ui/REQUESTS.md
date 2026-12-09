@@ -3277,7 +3277,7 @@ tools are fully there we should be able to refine and really fine tune it". Want
 
 ### 79. Takumi: armour contour lines and small plating (from Chris via visuals, 2026-12-09 08:08; not blocking)
 
-To the renderer. **OPEN** (he takes it after his fine-metal measure and names the commands before he builds).
+To the renderer. **DONE** (2026-12-09: his be321b71, on main as 95f6a217: paint kinds `contour` and `plating`, relief and colour in the sheet, not mesh cuts; the window: Textures > Contour and Plating).
 
 - **Why:** Chris on the Cybran T3 aircraft (relayed by visuals, 12-09): "our wings are too straight like the lines. Cybran
   typically have more angles in their armor lines maybe a tool for armor contours might help too", and "cybran have a mix
