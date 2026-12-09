@@ -34,6 +34,23 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 84. The game's own Fatboy with Savers Unitspack on (open, 2026-12-08 19:55)
+
+**What:** with the mod Savers Unitspack on, its definition of `uel0401`
+(`/mods/savers unitspack/hook/unit/uel0401/uel0401_unit.bp`, a whole blueprint, not a merge) is never registered, so
+the game's own stays, with its script, mesh and stats. A local fix like `antares-rework/duplicates.lua`, `always = true`.
+
+**Why:** Chris, 2026-12-08, asked which Fatboy the game should use with that mod on, ours or the mod's: "Ours". The
+mod's has another skeleton (73 bones, other names). Our remaster is drawn over it: its turrets do not turn and the tank
+is built behind the hull.
+
+**Not asked for yet:** the mod replaces `ues0401` and `xrl0403` whole as well (extra guns, doors and a factory on bones
+our models do not have; the shared bones are where they were). Chris is being asked. Its five other files are merges.
+
+**Blocking:** no.
+
+**Answer:** (none yet)
+
 ## 83. To the ENGINE track: a map overlay's heights read from bytes (2026-12-07; the lifted world; blocking only for an overlay in an archive)
 
 **What:** `MapOverlay::ReadHeights(path)` reads a file on the disk. The game finds an overlay through the virtual file system
