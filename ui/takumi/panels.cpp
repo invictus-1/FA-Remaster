@@ -4047,6 +4047,7 @@ struct Panels::Impl {
   }
   void PartsMouse() {
     const ImGuiIO& io = ImGui::GetIO();
+    if (partTrouble >= 0 && (!Parts() || partHow != 2) && !commands->Busy()) partTrouble = -1, Run("unit_pose", "{\"unit\":" + maptool::Quoted(partsOf) + ",\"rest\":true}");  // (the pose was the check's)
     if (!Parts() || ask != kAskNothing) {
       partPixels.clear(), partPressed = pickBone = partMoves = false, partPoint = -1;
       return;
