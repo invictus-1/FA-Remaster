@@ -224,6 +224,26 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
       emitter.state = StateNamed(e["state"].StringOr(""), MachinerySpec::State::Building);
       if (!emitter.blueprint.empty() && emitter.of >= 0) spec->parts[i].emitters.push_back(emitter);
     }
+  for (const JsonValue& l : root["wires"].items) {  // [wires]
+    MachinerySpec::Wire wire;
+    const std::string name = l["name"].StringOr("a wire");
+    wire.from = BoneNamed(bones, l["from"].StringOr("")), wire.to = BoneNamed(bones, l["to"].StringOr(""));
+    wire.rest.a = Vector(l["from_at"]), wire.rest.wayA = Vector(l["from_way"], {0, 1, 0});
+    wire.rest.b = Vector(l["to_at"]), wire.rest.wayB = Vector(l["to_way"], {0, 1, 0});
+    wire.rest.side = Vector(l["side"], {1, 0, 0});
+    wire.length = static_cast<float>(l["length"].NumberOr(0)), wire.sag = std::clamp(static_cast<float>(l["sag"].NumberOr(0)), 0.0f, 1.0f);
+    for (const JsonValue& b : l["bones"].items) wire.bones.push_back(BoneNamed(bones, b.StringOr("")));
+    if (wire.from < 0 || wire.to < 0 || wire.bones.empty() || wire.length <= 0 || Length(wire.rest.wayA) < 1e-5f || Length(wire.rest.wayB) < 1e-5f || Length(wire.rest.side) < 1e-5f ||
+        !std::is_sorted(wire.bones.begin(), wire.bones.end()) || wire.bones[0] <= std::max(wire.from, wire.to)) {
+      *why = name + ": its two bones, or its links' after them, are not in the model, or it has no length";
+      return nullptr;
+    }
+    wire.rest.wayA = Normalize(wire.rest.wayA), wire.rest.wayB = Normalize(wire.rest.wayB), wire.rest.side = Normalize(wire.rest.side);
+    wire.joints.resize(wire.bones.size());
+    WireJoints(wire.rest, wire.length, wire.sag, wire.joints.size(), wire.joints.data());
+    spec->simBones = std::min(spec->simBones, static_cast<size_t>(wire.bones[0]));
+    spec->wires.push_back(std::move(wire));
+  }
   for (const JsonValue& l : root["lamps"].items) {
     MachinerySpec::Lamp lamp;
     lamp.index = static_cast<int>(l["lamp"].NumberOr(-1));
@@ -248,11 +268,20 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
   for (const MachinerySpec::Part& part : spec->parts)
     for (const MachinerySpec::Motion* m : {&part.work, &part.idle})
       for (const MachinerySpec::Key& k : m->keys) spec->scales = spec->scales || k.scale.x != 1 || k.scale.y != 1 || k.scale.z != 1;
-  if (spec->parts.empty() && spec->lamps.empty() && spec->glowParts.empty()) {
-    *why = "no bones, lamps or glows";
+  if (spec->parts.empty() && spec->lamps.empty() && spec->glowParts.empty() && spec->wires.empty()) {
+    *why = "no bones, lamps, glows or wires";
     return nullptr;
   }
   return spec;
+}
+
+WireEnds WireNow(const MachinerySpec::Wire& wire, const std::vector<ModelBone>& bones, Vec3 fromAt, const Quat& fromTurn, Vec3 toAt, const Quat& toTurn) {
+  const ModelBone &from = bones[static_cast<size_t>(wire.from)], &to = bones[static_cast<size_t>(wire.to)];
+  const Quat out = Mul(toTurn, Conjugate(to.rotation)), in = Mul(from.rotation, Conjugate(fromTurn));
+  WireEnds now = wire.rest;
+  now.b = from.position + Rotate(in, toAt + Rotate(out, wire.rest.b - to.position) - fromAt);
+  now.wayB = Rotate(in, Rotate(out, wire.rest.wayB));
+  return now;
 }
 
 float Machinery::LampScale(uint32_t unit, size_t lamp) const {
@@ -407,6 +436,55 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     }
   }
 
+  std::vector<FrameBone> links;  // [wires]
+  if (!spec.wires.empty()) {
+    const bool near = Length(at - eye_) <= kWiresTo * std::max(Length(model.boundsMax - model.boundsMin) * model.scale, 1.0f);
+    s.wires.resize(spec.wires.size());
+    for (size_t k = 0; k < spec.wires.size(); ++k) {
+      const MachinerySpec::Wire& wire = spec.wires[k];
+      Vec3 p[2];
+      Quat q[2];
+      bool gone = !near;
+      for (int end = 0; end < 2; ++end) {
+        const int bone = end ? wire.to : wire.from;
+        size_t of = 0;
+        while (of < spec.parts.size() && spec.parts[of].bone != bone) ++of;
+        if (of < spec.parts.size()) p[end] = placed[of], q[end] = turned[of], gone = gone || hidden[of];
+        else simPose(static_cast<size_t>(bone), &p[end], &q[end]);
+        for (size_t i = 0; i < pose->nowCount; ++i) gone = gone || (pose->now[i].bone == static_cast<uint32_t>(bone) && pose->now[i].hidden);
+      }
+      UnitState::Laid& laid = s.wires[k];
+      if (!gone) {
+        const WireEnds ends = WireNow(wire, model.bones, p[0], q[0], p[1], q[1]);
+        if (laid.joints.empty() || Length(ends.b - laid.b) > wire.length * 1e-4f || Length(ends.wayB - laid.wayB) > 1e-3f) {
+          laid.b = ends.b, laid.wayB = ends.wayB;
+          laid.joints.resize(wire.bones.size());
+          WireJoints(ends, wire.length, wire.sag, laid.joints.size(), laid.joints.data());
+        }
+      }
+      const ModelBone& from = model.bones[static_cast<size_t>(wire.from)];
+      const Quat by = Mul(q[0], Conjugate(from.rotation));
+      for (size_t i = 0; i < wire.bones.size(); ++i) {
+        const ModelBone& rest = model.bones[static_cast<size_t>(wire.bones[i])];
+        FrameBone f;
+        f.bone = static_cast<uint32_t>(wire.bones[i]);
+        f.hidden = gone;
+        Vec3 to = p[0];
+        Quat turn2 = q[0];
+        if (!gone) {  // (its joint now, against its joint at rest)
+          const WireJoint &now = laid.joints[i], &was = wire.joints[i];
+          const Quat r = Mul(now.turn, Conjugate(was.turn));
+          to = p[0] + Rotate(by, now.at + Rotate(r, rest.position - was.at) - from.position);
+          turn2 = Mul(by, Mul(r, rest.rotation));
+        }
+        to = to * model.scale;
+        f.position[0] = to.x, f.position[1] = to.y, f.position[2] = to.z;
+        f.orientation[0] = turn2.x, f.orientation[1] = turn2.y, f.orientation[2] = turn2.z, f.orientation[3] = turn2.w;
+        links.push_back(f);
+      }
+    }
+  }
+
   // the lists: the simulation's bones, then the parts' (rising bone order: the parts' bones come after the simulation's)
   for (int which = 0; which < 2; ++which) {
     const FrameBone* src = which == 0 ? pose->now : pose->next;
@@ -427,6 +505,10 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
       f.orientation[0] = turned[i].x, f.orientation[1] = turned[i].y, f.orientation[2] = turned[i].z, f.orientation[3] = turned[i].w;
       f.hidden = hidden[i];
       out.push_back(f);
+    }
+    if (!links.empty()) {  // [wires]
+      out.insert(out.end(), links.begin(), links.end());
+      std::stable_sort(out.begin(), out.end(), [](const FrameBone& a, const FrameBone& b) { return a.bone < b.bone; });
     }
     if (out.empty() && spec.glows && !model.bones.empty()) {  // (posed all the same, at rest: its glows ride on its rows)
       FrameBone f;

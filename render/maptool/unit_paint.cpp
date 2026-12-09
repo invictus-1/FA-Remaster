@@ -67,12 +67,7 @@ std::vector<PaintPoint> Bolts(const std::vector<PaintPoint>& points, float spaci
 }
 
 // A vent's own directions: up the unit (on what faces up or down: ahead), then turned.
-void VentAxes(const PaintPoint& p, float turn, Vec3* across, Vec3* up) {
-  const Vec3 to = std::fabs(p.normal.y) < 0.7f ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
-  const Vec3 u = Normalize(to - p.normal * Dot(to, p.normal)), a = Cross(u, p.normal);
-  const float c = std::cos(turn * kDegree), s = std::sin(turn * kDegree);
-  *up = u * c + a * s, *across = a * c - u * s;
-}
+void VentAxes(const PaintPoint& p, float turn, Vec3* across, Vec3* up) { SurfaceAxes(p.normal, turn, across, up); }
 
 // A fill laid flat: its corners along two directions from its middle.
 struct Flat {
@@ -142,6 +137,13 @@ size_t UnitPaint::Bytes() const {
   size_t n = sizeof *this + layers.size() * sizeof(PaintLayer);
   for (const UnitStroke& s : strokes) n += sizeof s + s.points.size() * sizeof(PaintPoint);
   return n;
+}
+
+void SurfaceAxes(Vec3 normal, float turn, Vec3* across, Vec3* up) {
+  const Vec3 to = std::fabs(normal.y) < 0.7f ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
+  const Vec3 u = Normalize(to - normal * Dot(to, normal)), a = Cross(u, normal);
+  const float c = std::cos(turn * kDegree), s = std::sin(turn * kDegree);
+  *up = u * c + a * s, *across = a * c - u * s;
 }
 
 std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model) {

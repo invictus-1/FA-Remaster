@@ -2836,6 +2836,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     pose.nowCount = pose.nextCount = f.pose.size();
     const bool posed = !f.pose.empty() && f.pose.size() == model->bones.size();
     meshes.Add(model, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, posed ? &pose : nullptr);
+    if (const auto parts = figureParts.find(f.unit); parts != figureParts.end() && parts->second.model.ok && !f.original) {  // [unitparts]
+      Pose own;
+      own.now = own.next = parts->second.pose.data();
+      own.nowCount = own.nextCount = parts->second.pose.size();
+      meshes.Add(&parts->second.model, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, parts->second.pose.size() == parts->second.model.bones.size() ? &own : nullptr);
+    }
     // [unitlights] its lights at night as in a game, and what lights_show draws over them
     const bool marked = lightMarks.unit.empty() || lightMarks.unit == f.unit;
     lampAlone_ = marked && lightMarks.alone ? lightMarks.light : -1;
@@ -3318,6 +3324,53 @@ void World::RenewProp(const std::string& blueprint) {  // [rocks]
   meshes.ModelsRenewed();
   overlayProps_ = std::move(all);
   if (haveMap_) PlaceOverlayProps();
+}
+
+void World::SetFigureParts(const std::string& unit, std::shared_ptr<const void> of, const std::vector<ScmVertex>& vertices, const std::vector<uint32_t>& indices, std::vector<ModelBone> bones,
+                           const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials) {  // [unitparts]
+  FigureParts& parts = figureParts[unit];
+  if (parts.model.ok) {
+    rays.Forget(parts.model);
+    device_->Destroy(parts.model.lods[0].vertices), device_->Destroy(parts.model.lods[0].indices);
+    device_->Destroy(parts.colors), device_->Destroy(parts.materials);
+    meshes.ModelsRenewed();
+  }
+  parts.of = std::move(of), parts.model = Model(), parts.pose.clear(), parts.colors = parts.materials = {};
+  const Model* wearer = models.Unit(unit);
+  if (indices.empty() || vertices.empty() || !wearer->ok) return;
+  Model& m = parts.model;
+  m.bones = std::move(bones), m.scale = wearer->scale;
+  m.boundsMin = {1e30f, 1e30f, 1e30f}, m.boundsMax = m.boundsMin * -1.0f;
+  for (const ScmVertex& v : vertices) {
+    m.boundsMin = {std::min(m.boundsMin.x, v.position[0]), std::min(m.boundsMin.y, v.position[1]), std::min(m.boundsMin.z, v.position[2])};
+    m.boundsMax = {std::max(m.boundsMax.x, v.position[0]), std::max(m.boundsMax.y, v.position[1]), std::max(m.boundsMax.z, v.position[2])};
+  }
+  auto texture = [this](const std::vector<uint32_t>& texels) {
+    gfx::TextureDesc t;
+    t.width = static_cast<int>(texels.size()), t.height = 1;
+    t.data = texels.data(), t.dataSize = texels.size() * 4;
+    return device_->CreateTexture(t);
+  };
+  parts.colors = texture(colors), parts.materials = texture(materials);
+  ModelLod lod;
+  lod.serial = NextLodSerial();
+  gfx::BufferDesc vb;
+  vb.stride = sizeof(ScmVertex);
+  vb.size = static_cast<uint32_t>(vertices.size() * sizeof(ScmVertex));
+  vb.data = vertices.data();
+  lod.vertices = device_->CreateBuffer(vb);
+  gfx::BufferDesc ib;
+  ib.kind = gfx::BufferKind::Index;
+  ib.stride = 4;
+  ib.size = static_cast<uint32_t>(indices.size() * sizeof(uint32_t));
+  ib.data = indices.data();
+  lod.indices = device_->CreateBuffer(ib);
+  lod.indexCount = static_cast<uint32_t>(indices.size()), lod.vertexCount = static_cast<uint32_t>(vertices.size()), lod.indexBytes = 4;
+  lod.albedo = parts.colors, lod.specular = parts.materials, lod.normals = textures.FlatNormal(), lod.secondary = textures.White();
+  lod.labPbr = true;
+  lod.shaderName = wearer->lods[0].shaderName, lod.faction = wearer->lods[0].faction;
+  m.lods.push_back(lod);
+  m.ok = static_cast<bool>(lod.vertices) && static_cast<bool>(lod.indices) && parts.colors && parts.materials;
 }
 
 // [rocks] A player's own prop in the game: the open map's copy of it.

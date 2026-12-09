@@ -20,6 +20,11 @@
 // "axis", its axle in the model's axes at rest, [1, 0, 0] when left out): it turns about its head by how far its unit
 // has travelled forward over the ground, travel / radius, back again as the unit backs; a mobile unit's wheels, each on a
 // bone of its own after the simulation's. No state, no period: a standing unit's wheels stand, a paused game's too.
+// [wires] A wire between two bones that move against each other ("wires", beside "bones"): {"name", "from", "from_at", "from_way",
+// "to", "to_at", "to_way", "side", "length", "sag", "bones": [...]}, places and length in the model's units, at rest; the ways out of
+// its sockets, and its links' x at `from`. Each of "bones" (its links, from end to end, after the simulation's; their parent `from`) is
+// laid along the wire as its two ends stand now (wire_curve.h): its length stays. Seen from afar (kWiresTo times the model's size)
+// the links are hidden. The map tool's part_save writes this entry.
 // Building is the unit's work going on (0 < workProgress < 1, its progress moving within the last half second); the
 // parts blend between their rest and their work over the file's blend (0.5 s), on the game's clock: a paused game stops
 // them. The simulation never sees any of it.
@@ -35,6 +40,7 @@
 #include "linalg.h"
 #include "mesh_renderer.h"
 #include "models.h"
+#include "wire_curve.h"
 
 namespace render {
 
@@ -110,6 +116,14 @@ struct MachinerySpec {
     Lamp timing;
   };
   std::vector<Glow> glowParts;
+  struct Wire {  // [wires]
+    int from = -1, to = -1;  // in Model::bones
+    WireEnds rest;           // the model at rest
+    float length = 0, sag = 0;
+    std::vector<int> bones;         // rising
+    std::vector<WireJoint> joints;  // theirs at rest
+  };
+  std::vector<Wire> wires;
   bool glows = false;  // (glowParts not empty: the rows carry each bone's glow, MeshRenderer)
   bool scales = false;      // a key of a part scales it
   bool wheels = false;      // [wheels] a part is a wheel
@@ -123,6 +137,9 @@ struct MachinerySpec {
 
 // Reads a side file against the model's bones (the extras appended). Null, with why, when nothing in it can be used.
 std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, const std::vector<ModelBone>& bones, std::string* why);
+
+// [wires] A wire's ends with its two bones posed so (model units), in `from`'s frame as it stands at rest; and its joints there.
+WireEnds WireNow(const MachinerySpec::Wire& wire, const std::vector<ModelBone>& bones, Vec3 fromAt, const Quat& fromTurn, Vec3 toAt, const Quat& toTurn);
 
 class Machinery {
  public:
@@ -138,6 +155,7 @@ class Machinery {
     clock_ = 0;
   }
   static constexpr float kFar = 250;
+  static constexpr float kWiresTo = 30;  // [wires]
   // A unit drawn with a model that has machinery, standing at `at`, turned `turn`, of that faction (its emitters'): its
   // parts posed into `pose` (the simulation's bones and then the parts', in lists kept until the frame's last draw); its
   // emitters started, moved and stopped (the first view only). Returns how far its belt has moved along its strip
@@ -162,6 +180,11 @@ class Machinery {
     bool hasStood = false;
     std::vector<uint32_t> emitters;  // per part's emitter, flattened (0: none playing)
     std::vector<float> lamps;        // per lamp of the model's lights: its strength this frame (1: as listed)
+    struct Laid {  // [wires] a wire as it was last worked out, in `from`'s frame: again only once its ends move against each other
+      Vec3 b, wayB;
+      std::vector<WireJoint> joints;
+    };
+    std::vector<Laid> wires;
   };
   Particles* particles_;
   Ribbons* ribbons_;      // [buildarms] (the beams' line)
