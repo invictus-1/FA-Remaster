@@ -103,6 +103,7 @@ struct UnitPart {
   // a barrel's. `weapon` (from 1; 0: put there by hand, one place each): in place of that weapon's old ones; its points are then pairs, where
   // it begins and its muzzle, their normals along it
   int weapon = 0;
+  float detail = 0;                        // 1 all of it, less: fewer sides and edges (0: by the unit's size)
   std::vector<BarrelSection> sections;     // (none: the kit's)
   float length = 0, spacing = 0;           // world units; 0: the old one's, the kit's; as much as they need
   std::string layout, aim;                 // several (count): side (""), stack, ring; by hand: out (""), ahead, up
@@ -110,6 +111,9 @@ struct UnitPart {
   std::string boreTone;
   bool keepOld = false;                    // the old one stays to be seen
   float clear = 0;                         // what lies this near its line goes with the old one, world units (0: as thick as it was)
+  // [oldparts] In place of old parts of the unit: those its points lie on, as large as they were. piece: one of the kit's; same: their own
+  // shape in the kit's tone; none: only taken away. alike: every one of that shape; with: what sits on them goes too
+  bool old = false, alike = false, with = true;
   bool operator==(const UnitPart&) const = default;
 };
 struct UnitParts {
@@ -169,7 +173,7 @@ struct BarrelTones {  // a section's, places of the palette
 };
 struct BarrelLine {
   render::Vec3 from, along, across, up;
-  float length = 1, thick = 1, bore = 0;
+  float length = 1, thick = 1, bore = 0, detail = 1;
   int fixed = 0, moving = 0;  // bones
 };
 // `level`: 0 all of it, 1 half the sides, 2 and 3 plain tubes. `ends`: where each section ends.
@@ -179,6 +183,33 @@ struct OldBarrel {  // one of a weapon's, as the unit has it
   bool found = false;
   PaintPoint base, end;
   float length = 0, thick = 0, reach = 0;  // world units; reach: how far its widest lies from its line
+};
+
+struct UnitBody {  // triangles that hang together, on one bone; world units
+  int bone = 0;
+  std::vector<uint32_t> triangles;
+  render::Vec3 low, high, middle;
+  float area = 0, spread = 0;  // spread: how far its surface lies from its middle
+};
+class UnitBodies {
+ public:
+  UnitBodies(const render::UnitSurface& surface, float scale, float extent);
+  const std::vector<UnitBody>& All() const { return all_; }
+  int Of(uint32_t triangle) const { return of_[triangle]; }
+  float Area() const { return area_; }
+  std::vector<int> Alike(int body) const;  // of its size and shape; itself the first
+  std::vector<int> On(int body) const;     // what sits on it
+
+ private:
+  std::vector<UnitBody> all_;
+  std::vector<int> of_;
+  float area_ = 0;
+};
+
+struct OldFace {  // a triangle of the unit's own that is still drawn
+  uint32_t triangle = 0;
+  float area = 0, sharp = 0, u = 0, v = 0;  // world units; its texture's pixels a world unit; its middle there
+  bool seen = false;                        // nothing lies close over it
 };
 
 struct Turret {  // a weapon's
@@ -196,6 +227,9 @@ class PartMaker {
   std::vector<Turret> turrets;  // the unit's
   int level = 0;                // (a barrel's, AddBarrel)
   // The old barrel behind a muzzle: what lies round its line from there back to its turret. `room`: how near the next muzzle is, halved.
+  const UnitBodies& Bodies() const;
+  // `hides`: those left out, in order; `width`, `height`: the texture's.
+  std::vector<OldFace> OldFaces(const std::vector<uint32_t>& hides, int width, int height) const;
   OldBarrel Old(int muzzle, int fixed, int moving, float room) const;
 
  private:
@@ -212,6 +246,8 @@ class PartMaker {
   bool AddFaces(const KitPiece& piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, int role, RawPart* raw, MadePart* made, std::string* why) const;
   void HideOld(const PaintPoint& base, const PaintPoint& end, float reach, std::vector<uint32_t>* hides) const;
   bool AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
+  bool AddOld(const KitPiece* piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, const std::vector<int>& roles, int role, RawPart* raw, MadePart* made, std::string* why) const;
+  bool Turned() const;
   const UnitFaces& Faces() const;
   void AddPiece(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, const std::vector<int>& roles, RawPart* raw, MadePart* made) const;
   bool AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const;
@@ -225,6 +261,7 @@ class PartMaker {
   Hull hull_;
   mutable std::shared_ptr<const PartSpace> whole_, last_;
   mutable std::shared_ptr<const UnitFaces> faces_;
+  mutable std::shared_ptr<const UnitBodies> bodies_;
 };
 
 // A wire's joints, or a part's corners, with the unit posed so: world units, the unit not turned.
