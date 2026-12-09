@@ -458,6 +458,7 @@ class World {
     std::shared_ptr<const FigureSheet> sheet;
     gfx::Texture sheetColors, sheetMaterials, sheetNormals;
     float treads[2] = {0, 0};
+    std::vector<float> glows;  // [smalllights] how strongly each bone's lights shine (none: as they are; its machinery says so)
   };
   std::map<std::string, FigureParts> figureParts;
   struct FigureBelts {

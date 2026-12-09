@@ -2840,6 +2840,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       Pose own;
       own.now = own.next = parts->second.pose.data();
       own.nowCount = own.nextCount = parts->second.pose.size();
+      if (!parts->second.glows.empty()) own.glows = parts->second.glows.data(), own.glowCount = static_cast<uint32_t>(parts->second.glows.size());  // [smalllights]
       meshes.Add(&parts->second.model, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, parts->second.pose.size() == parts->second.model.bones.size() ? &own : nullptr);
       if (parts->second.belts.ok) meshes.Add(&parts->second.belts, Mat4::FromTRS(f.position, turn, model->scale), f.color, 1, parts->second.pose.size() == parts->second.belts.bones.size() ? &own : nullptr, nullptr, parts->second.treads);  // [treads]
     }

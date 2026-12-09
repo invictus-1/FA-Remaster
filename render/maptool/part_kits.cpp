@@ -126,6 +126,13 @@ static std::string ReadRollingPiece(const JsonValue& p, KitPiece* k) {  // [trea
   return "";
 }
 
+static std::string ReadLightPiece(const JsonValue& p, KitPiece* k) {  // [smalllights]
+  std::string why;
+  if (!ReadLight(p["shape"], &k->light, &why)) return why;
+  k->size[0] = k->size[1] = k->size[2] = 1;
+  return "";
+}
+
 std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong) {
   std::vector<Kit> kits;
   const std::string root = std::string(render::kUnitLibrary) + "/parts/";
@@ -158,7 +165,7 @@ std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong)
       k.role = role.empty() ? 0 : kit.Role(role), k.gap = std::max(Read(p["gap"], 0), k.kind == "armor" ? -1e3f : 0.0f);
       why = k.name.empty() || kit.Piece(k.name) ? "a name of its own is needed" : k.role < 0 ? "the kit has no role \"" + role + "\"" : k.kind == "plate" ? ReadPlate(p, &k)
           : k.kind == "piece" || k.kind == "wire" || k.kind == "armor" ? ReadPiece(p, vfs, folder, kit, &k) : k.kind == "barrel" ? ReadBarrel(p, &k) : k.kind == "turret" ? ReadTurretPiece(p, &k)
-          : k.kind == "tread" || k.kind == "wheel" ? ReadRollingPiece(p, &k) : "kind is plate, piece, wire, armor, barrel, turret, tread or wheel";
+          : k.kind == "tread" || k.kind == "wheel" ? ReadRollingPiece(p, &k) : k.kind == "light" ? ReadLightPiece(p, &k) : "kind is plate, piece, wire, armor, barrel, turret, tread, wheel or light";
       if (why.empty() && (k.size[0] < 1e-4f || k.size[1] < 1e-4f || k.size[2] < 1e-5f)) why = "it has no size";
       if (why.empty()) kit.pieces.push_back(std::move(k));
       else wrong->push_back(kit.name + "/" + k.name + ": " + why);

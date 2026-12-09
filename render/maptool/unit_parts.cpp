@@ -715,6 +715,10 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       if (!AddBarrels(kit, *piece, part, points, roles, &palette, &raw, made.get(), why)) return nullptr;
       continue;
     }
+    if (piece->kind == "light") {  // [smalllights]
+      if (!AddLightRows(kit, *piece, part, points, flip, roles, &palette, &raw, made.get(), why)) return nullptr;
+      continue;
+    }
     if (piece->kind == "wire") {
       if (!AddWire(kit, *piece, part, points, flip, roles, armorRoles, plain, rough, &raw, made.get(), why)) return nullptr;
       continue;
@@ -844,6 +848,10 @@ std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int wid
   } else if (piece.kind == "tread" || piece.kind == "wheel") {  // [treads]
     RawPart raw;
     TreadPicture(kit, piece, &palette, &raw);
+    at = raw.at, triangles = raw.triangles, role = raw.role;
+  } else if (piece.kind == "light") {  // [smalllights]
+    RawPart raw;
+    LightPicture(kit, piece, &palette, &raw);
     at = raw.at, triangles = raw.triangles, role = raw.role;
   } else if (piece.kind == "plate") {
     const uint32_t n = static_cast<uint32_t>(piece.outline.size());

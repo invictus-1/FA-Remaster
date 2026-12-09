@@ -123,6 +123,8 @@ Turrets: `part_turrets` lists the unit's own with their sizes and the preset tha
 
 Treads and wheels: `part_treads` lists the unit's own. `part_tread` and `part_wheel` put new ones in their place and on every one like them, put them anywhere (`places`), or reshape one (`id`). `points` and `runs` (forward or reverse) say which way the pattern points and which way it turns. `forms` draws a link of your own. `part_drive` makes them run on the spot.
 
+Windows and small lights: `part_light` lays a lit field in its own frame along a line or at a point (window row, dots, strip, landing lights), from a preset or from values, or changes one (`id`). `play` is steady, pulse, blink, run or alternate; `runs` (forward or reverse) goes by the drawn line.
+
 Old parts: `part_old` says how much of the unit still wears its old texture and how sharp that is, lists the worst places and can colour them on the unit. `part_replace` puts a piece of the kit in an old part's place, gives the old shape a clean tone (`same`) or takes it away (`none`), on every part like it with `alike`. The saved file names the unit's triangles by number only (`hides`, `remade`).
 
 A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (lengths in world units):
