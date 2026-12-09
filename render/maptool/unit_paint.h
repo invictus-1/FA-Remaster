@@ -48,6 +48,10 @@ struct UnitStroke {
   int army = -1;                 // a brush's: 1 the army's colour, 0 none of it, -1 as it is
   float roughness = -1, metal = -1;  // 0..1; below 0: as it is
   MetalFinish finish;               // a finish's (its points: none on the whole unit; roughness, metal: what its play is about)
+  PanelSeams seams;                 // of kind seams; its points as a finish's
+  bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
+  int& On() { return kind == "seams" ? seams.on : finish.on; }
+  int On() const { return kind == "seams" ? seams.on : finish.on; }
   bool operator==(const UnitStroke&) const = default;
 };
 
@@ -88,6 +92,8 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& stroke, const render::Model& model);
 
 class UnitFaces;
+struct FaceSeams;
+struct SeamMarks;
 
 class PaintSheet {
  public:
@@ -131,6 +137,7 @@ class PaintSheet {
     std::vector<Entry> entries;  // by tile
     float slack = 0, measure = 1;  // measure: a finish's
     std::vector<uint32_t> prims;
+    std::map<int, std::shared_ptr<const FaceSeams>> seams;  // by face
   };
   struct Triangle {
     float u[3], v[3];       // in pixels
@@ -144,6 +151,8 @@ class PaintSheet {
   template <class F>
   void Each(const Entry& entry, F&& pixel) const;
   void LayFinish(const Made& made, uint32_t tile, float strength, std::vector<Pixel>* pixels) const;
+  void LaySeams(const Made& made, uint32_t tile, float strength, std::vector<Pixel>* pixels) const;
+  std::map<int, SeamMarks> MarksOn(const Made& seams, const std::vector<std::pair<std::shared_ptr<const Made>, float>>& strokes) const;
   const UnitFaces& Faces() const;
   mutable std::shared_ptr<const UnitFaces> faces_;
   std::shared_ptr<const Made> Make(const UnitStroke& stroke, const render::Model& model) const;
