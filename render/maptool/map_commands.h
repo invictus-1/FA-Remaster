@@ -42,7 +42,7 @@ using Answer = std::function<void(bool ok, const std::string& json)>;  // json: 
 // One of a command's values.
 struct Value {
   const char* name;
-  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers), points (a list of pairs), names (a name or a list of names)
+  const char* type;  // number, text, yesno, views (a list of cameras), colour (three numbers), points (a list of pairs), sections (a list of objects), names (a name or a list of names)
   bool needed;
   double low, high;  // a number's
   const char* what;
@@ -402,6 +402,17 @@ class MapCommands {
   bool ChangeParts(const std::string& unit, UnitParts parts, bool again, std::string* why);
   void PutParts(const std::string& unit, const std::shared_ptr<const UnitParts>& parts);
   void ShowParts();
+  struct WeaponBarrels {  // [barrels]
+    int number = 0;  // of the blueprint's weapons, from 1
+    std::string name;
+    std::vector<OldBarrel> barrels;
+    std::vector<std::string> muzzles;
+  };
+  std::vector<WeaponBarrels> BarrelsOf(const std::string& unit);
+  struct HiddenFaces;
+  void HideFaces(render::gfx::Device& device);
+  std::vector<uint32_t> HiddenOf(const std::string& unit) const;
+  std::map<std::string, std::shared_ptr<HiddenFaces>> hiddenFaces_;
   bool ReadParts(const std::string& unit, std::string* why);
   bool SaveParts(const std::string& unit, std::string* why, std::string* json);
   uint32_t PartUnder(const render::Ray& ray, const std::string& unit) const;

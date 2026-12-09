@@ -117,6 +117,8 @@ With both ends on one part of the unit it is laid round what is in its way. Betw
 A wire may have armour over it (shape, size, length, gap, which side, tone), several strands twisted round each other, its own sockets; every tone may be a colour of one's own, and its lights any colour, the army's, or off. `part_style` keeps such a look under a name, for any unit.
 A wire across a turret that turns all round is refused: it would be wound up.
 
+A barrel is a row of sections from its foot to its muzzle: tube, jacket (flat sides), cone, collar, ribs, light (lit rings sunk between collars), vents, brake. Their lengths and thicknesses are in barrels' thicknesses; tubes, jackets and cones take up what length is left, the others keep their shape. `part_barrels` lists the old barrels of a unit's weapons. `part_add` with `weapon` puts new ones in their place: on their line, as long and thick, the muzzle where it was, what `moves` on the bone that slides with the recoil; the old ones are no longer drawn. `part_section` changes, adds, copies, moves or drops one section. Put there by hand, a barrel stands out of the surface, or points ahead or up; `count` with `layout` makes a twin, a stack or a ring of them.
+
 A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (lengths in world units):
 
 - `title`; `roles`: by name, each `color` (0 to 1, as on the screen), `roughness`, `metal`, `glow`, or `army` true for the army's colour.
@@ -125,9 +127,10 @@ A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (leng
   - `piece`: `mesh`, a file beside kit.json; x across, y up, z out of the surface, its foot at z 0; `keep` [x, y, z]: so much at its rims keeps its size; `mouth`: how high a wire leaves it.
   - `wire`: `mesh`, one link from 0 to y = `pitch`; `socket`, a piece of the kit; `armor`, one of kind armor (none); `stiff`, `sag` (0 to 1).
   - `armor`, over a wire: `mesh`, one link from 0 to y = `pitch` (it may reach past both), z away from the hull; `fits`, how thick a wire it is made for; `gap`, below 0 they overlap.
+  - `barrel`: `thickness`; `sections`, each `shape`, `length`, `thick`, and if wanted `thick_end`, `tone`, `bevel`, `sides`, `count`, `moves`; `bore` (its opening, a share of its end; 0.55), `bore_tone`.
 - A mesh file: `points` [[x, y, z], ...], `faces`, three or four points each, anticlockwise from outside; `roles`, a name for each face.
 
-`part_save` writes to `<work>/units/<ID>/`: `<ID>_pieces.json`, the recipe (part_list reads it again), and `<ID>_pieces_mesh.json`, the finished pieces at rest in the model's own units: points, normals and faces by bone and role, the moving wires' extra bones, and `wires`, their entry for the unit's `_machinery.json`. The unit's files are only read.
+`part_save` writes to `<work>/units/<ID>/`: `<ID>_pieces.json`, the recipe (part_list reads it again), and `<ID>_pieces_mesh.json`, the finished pieces at rest in the model's own units: points, normals and faces by bone and role, the moving wires' extra bones, and `wires`, their entry for the unit's `_machinery.json`. `bodies` says which plate or barrel a face belongs to, `like` which of them have the same shape; `hides` lists the triangles of the unit's finest mesh that barrels are in place of; `levels` holds the barrels' three coarser levels. The unit's files are only read.
 
 ## How it is made
 
