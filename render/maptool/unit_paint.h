@@ -97,8 +97,12 @@ std::vector<PaintPoint> Simpler(const std::vector<PaintPoint>& points, float lea
 // The newest stroke shown at a point of the surface (`more`: model units round it that count too); 0: none.
 uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const PaintPoint& point, float more);
 // How many other places of the unit wear the same piece of texture as where the stroke lies: what is painted there shows on them too
-// (mirrored, maybe). Its own twin on the other side does not count. 0: none, or the stroke is too long to tell.
-int SharedPlaces(const render::UnitSurface& surface, const UnitStroke& stroke, const render::Model& model);
+// (mirrored, maybe). Its own twin on the other side does not count. 0: none, or the stroke is too long to tell. folds: set when
+// the stroke's own stretch lies twice on the texture (a plate whose halves share it mirrored, the stroke over its middle).
+int SharedPlaces(const render::UnitSurface& surface, const UnitStroke& stroke, const render::Model& model, bool* folds = nullptr);
+// How much of a boxed stroke (a mark, a vent) lies on the face it was put on, 0 .. 1: the rest hangs over the face's edges onto
+// faces turned away or set back, where it is not laid (it is cut). 1 for other kinds.
+float BoxOnFace(const render::UnitSurface& surface, const UnitStroke& stroke, const render::Model& model);
 // A stroke's outlines: lines of places at rest, each with its bone.
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& stroke, const render::Model& model);
 

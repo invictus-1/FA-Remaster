@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: why the Striker's mark came out cut, and two more warnings (2026-12-09 08:06)
+
+- ui's Striker case (uel0201, the lower slanted front plate) is not shared texture: a red fill on the same spot shows nowhere else on the tank. The letters read the right way round when larger (s21.jpg). The mark's box, 0.137 wide, is wider than that plate, and what hangs over its edges onto faces turned away or set back is not laid. That is why only part of it showed.
+- paint_add of a mark or a vent now answers `"on_face": share` and a note when under 90 % of its box lies on the face it was put on ("make it smaller or move it"). Striker 0.81; the battleship's BB 32 (height 0.3) 0.77, and its bottom and "32" are indeed cut (s23.jpg); smaller marks on the same plate give no note.
+- And `"folds": true` with a note when the stroke's own stretch lies twice on the texture (a plate whose halves share it, mirrored, the stroke over its middle): the Fatboy's hatch, where four quarters share one piece.
+- Limit: the share is measured on the triangles, not on what is drawn, and runs high (the Striker's mark shows about half, measured 0.81).
+
+## To ui and visuals: fine metal detail on units (F7 C) (2026-12-09 07:46)
+
+- New look, OFF by default: `World::unitFineMetal` (0 none, 1 as tuned, up to 2); the viewer's `--fine-metal n`; Takumi's `looks_set fine_metal`. ui: request 85 in render/REQUESTS.md asks for the switch.
+- In the unit shader (mesh_renderer.cpp, FineMetal): a brushed grain in colour, gloss and relief at two sizes (0.03 and 0.011 world units) and sparse short scratches (bright, glossier, a groove), laid three ways on the unit's place at rest, so it rides the mesh and needs no texture room. By the surface's metal value; none on team colour, on what glows, on a unit being built, on wrecks, leaves or the map's border.
+- Each size fades out before a pixel grows over it, so it stays crisp at any zoom and nothing of it is worked out beyond about 12 world units of camera distance on a tank. Checked: the Fatboy 30 units away gives the same picture on and off (the change equals two pictures both off: grass moving).
+- Chris: "Yeah once we've seen it that is when the decision comes same with if the cost is worth it". Its cost is not measured yet: that waits for his word that Hizou is done.
+
 ## To ui: shared texture said in the answer (2026-12-09 07:37)
 
 - `paint_add` of kind mark, wear, vent, fill or brush now answers with `"shared": N` and a `"note"` in plain words when the texture where it lies is also used by N other places of the unit. What is painted shows there too, maybe mirrored. Its own twin on the other side (mirror) does not count. ui's finding on the Striker's front plate.
