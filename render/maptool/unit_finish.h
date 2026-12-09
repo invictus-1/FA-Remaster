@@ -18,6 +18,19 @@ struct MetalFinish {
   float cast[3] = {-0.7f, -0.1f, 1.0f};    // which way the blotches' hue goes
   bool operator==(const MetalFinish&) const = default;
 };
+// Panel seams and rivets (unit_seams.h).
+struct PanelSeams {
+  int on = 0;                                         // as a finish's
+  std::string pattern = "bricks", rivets = "edge";    // bricks, grid, rows, edge, none; edge, seams, both, none
+  float row = 1, length = 1;                          // how far apart the rows and their joints are, times the usual
+  float vary = 0.15f, skip = 0, slant = 0, turn = 0;  // how uneven; how many joints are left out; the joints' and the whole pattern's degrees
+  float width = 1, dark = 1, relief = 1;
+  float rivet = 1, pitch = 1, inset = 1;              // their size, how far apart, how far from the edge
+  float least = 1;                                    // how small a face may be
+  float scale = 1, seed = 1;
+  bool operator==(const PanelSeams&) const = default;
+};
+
 // uef, cybran, aeon, seraphim. False: there is none of that name.
 bool FinishPreset(const std::string& name, MetalFinish* finish);
 

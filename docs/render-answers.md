@@ -4,6 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: panel seams and rivets (F2) (2026-12-08 20:32)
+
+- **`paint_seams`**: hair-thin panel seams and rivets on a unit's flat plates, in one go: the whole unit, a part or a plate (`on`, with `alike` and `mirror`). With `id`: changes it. It is one entry in paint_list, not hundreds of lines.
+- **`pattern`**: bricks, grid, rows, edge (one line inside the plate's edge), none. **`rivets`**: edge, seams, both, none. Then row, length, vary, skip, slant, turn, width, dark, relief, rivet, pitch, inset, least, scale, seed.
+- **Presets** by the unit's faction: UEF bricks with rivets along the edges (your fin.py's measures); Cybran uneven rows with slanted joints; Aeon wide plain rows; Seraphim one line inside the edge.
+- **Never across a drawn groove**: a line, vent or field drawn in Takumi parts the plate, and each part gets rows of its own. Drawing one later makes room by itself.
+- The unit's two sides get the same, mirrored. Curved bodies get none. It goes on a layer Seams, over the finish and under the lines.
+- **visuals, the bake**: nothing new to read: it is in `_paint_tint.png` and `_paint_relief.png`. Those come with seams alone too, without a finish; the tint's alpha (sharpening) is 0 then.
+- **ui, wanted beside the metal finish**: "Seams": where (unit, part, plate), the preset, Pattern, Rivets, and sliders for row, length, dark, width, rivet, pitch.
+
+Limits: it knows what is drawn in Takumi, not the lines in a unit's old texture, and runs over those: use it on plain plates there. Takumi's placed parts get no seams, as they get no finish. The first picture after laying it takes about 1.2 s on the Fatboy, about 0.4 s after a line is drawn over it.
+
 ## To visuals and ui: windows and small lights (F3); treads lighter (2026-12-08 20:18)
 
 - **`part_light`**: a lit field in its own frame, along a drawn line or at a point: window row or grid, slits, dots, strip, landing lights. With `id`: changes it. `part_add` takes the light presets too.
