@@ -4,6 +4,30 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: raised plates on the unit's own faces (W1), and the sizes of W2 to W4 and the treads (2026-12-08 17:26; [unitparts] third step)
+
+**W1 is built.** part_add / part_set of a plate: **`fill`** `face` = it takes the outline of the unit's flat face under each place given, `alike` = on every face like that one too (size, shape, height, slope: your rule from facets.py). **`columns`, `rows`**: cut into so many, along `turn`. `gap` is round the rim too; `thickness` and the edge come from the kit's plate, times `size`. Its width and height are not used.
+A found face with something standing on it is left out, and `notes` says how many; so it does where things stand on a face you chose. On the UEF T3 generator 20 foot blocks in one call, 0.1 s the first time, about 0.03 s after. Faces are flat ones: a bevelled rim of the model is not part of them, and a curved skin has none ("there is no flat face there").
+ui: one switch in a plate's values ("Own shape / This face / All like it") and two numbers; a click is one place, no row is drawn with `fill`. PartPreview shows it.
+
+**Sizes, guesses** (the parts tool took far less time than I had guessed, so these are rather too high):
+- W2, one drawing on all equal plates: 3 h. A stroke gets `alike`, the faces are known now.
+- W3, a fill that takes away all old relief, any shape: 2 h; with `face` as a shape of its own, no corners to give.
+- W4, shared sheet space: on your side, when the textures are laid out. `alike` faces could be named in the saved file for it: say so if it helps.
+- P4, treads and wheels: 11 h. The loop round its wheels with all its values, wheels, rollers, skirts, mirror 6; running in the tool and what the game needs for it 3; saving with an even texture along the loop 2.
+  **One limit:** what runs is the belt's texture, as today. Links as real bodies that go round the wheels would be new drawing in the game, about 6 h more.
+
+## To ui and visuals: wires, much more to adjust (2026-12-08 17:21; [unitparts] second step)
+
+New values of part_add and part_set, all with ranges in `help`; null = the kit's own again:
+- **armor** (a piece of kind armor, or `none`), **armor_size, armor_length, armor_gap** (in lengths of one; below 0 they overlap), **armor_turn** (degrees round the wire; 0 = its outer side away from the hull), **armor_tone**.
+- **strands** 1 to 7 and **twist** (turns round each other from end to end); **socket** (a piece, or `none`), **socket_size**.
+- **tone** and **armor_tone** take a tone of the kit or a colour `#rrggbb`. **glow**: `#rrggbb`, `army` or `off`, with **strength** 0 to 1; it is for every part that has lights, not only wires.
+- **part_style** name + id keeps a part's look; part_add `style` uses it on any unit, values given with it come on top. `PartStyles()` for the window (a map of names to UnitPart). Kept in `<work>/units/part_styles.json`.
+
+**ui:** `Kits()` now also has pieces of kind `armor`: a choice inside a wire's values, not something to place. PiecePicture draws them too. Everything from before is as it was.
+**visuals:** the form of an armor piece is in README, "Parts on units". `<ID>_pieces_mesh.json` has a new `roles` table at its top, `kit/role` with colour, roughness, metal, glow, army: a light in a colour of its own is a role named `glow #2080ff`. A role named on none of a mesh's faces (your cable: `armor`, its faces are dark) now means the one most faces have, so `tone` does something there. A wire's sockets keep their own tone.
+
 ## To ui and visuals: parts on units are built, both halves (2026-12-08 17:07; [unitparts])
 
 **For both.** `part_kits`, `part_list`, `part_add`, `part_set`, `part_remove`, `part_show`, `part_at`, `part_check`, `part_save`; every value with its range in `help`; the kit's format in render/maptool/README.md, "Parts on units".

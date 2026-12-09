@@ -111,8 +111,9 @@ It starts the program when the first command comes, and pictures come back as pi
 ## Parts on units
 
 Plates, ready-made pieces and wires from a faction's kit, put on any unit (the `part_` commands; `part_kits` lists them, with `picture` as a picture too).
-A plate lies on the surface and bends with it; its edges, corners and gaps keep their width at every size. A wire has a start, places it passes over, and an end, with a socket at both.
+A plate lies on the surface and bends with it; its edges, corners and gaps keep their width at every size. A plate with `fill` takes the shape of the unit's own flat face there, or of every face like it, whole or cut into columns and rows. A wire has a start, places it passes over, and an end, with a socket at both.
 With both ends on one part of the unit it is laid round what is in its way. Between two parts that move against each other (turret and barrel) it moves with them, in the game as here, and picks its own length from what its turrets may turn. `part_check` turns every turret and barrel through its range and names what gets too short or goes into something.
+A wire may have armour over it (shape, size, length, gap, which side, tone), several strands twisted round each other, its own sockets; every tone may be a colour of one's own, and its lights any colour, the army's, or off. `part_style` keeps such a look under a name, for any unit.
 A wire across a turret that turns all round is refused: it would be wound up.
 
 A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (lengths in world units):
@@ -121,7 +122,8 @@ A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (leng
 - `pieces`: each with `name`, `title`, `kind`, `role` (the one `tone` changes), `gap` (between two in a row).
   - `plate`: `outline` [[x, y], ...]; `edge` [[inset, height], ...] from its foot to its top.
   - `piece`: `mesh`, a file beside kit.json; x across, y up, z out of the surface, its foot at z 0; `keep` [x, y, z]: so much at its rims keeps its size; `mouth`: how high a wire leaves it.
-  - `wire`: `mesh`, one link from 0 to y = `pitch`; `socket`, a piece of the kit; `stiff`, `sag` (0 to 1).
+  - `wire`: `mesh`, one link from 0 to y = `pitch`; `socket`, a piece of the kit; `armor`, one of kind armor (none); `stiff`, `sag` (0 to 1).
+  - `armor`, over a wire: `mesh`, one link from 0 to y = `pitch` (it may reach past both), z away from the hull; `fits`, how thick a wire it is made for; `gap`, below 0 they overlap.
 - A mesh file: `points` [[x, y, z], ...], `faces`, three or four points each, anticlockwise from outside; `roles`, a name for each face.
 
 `part_save` writes to `<work>/units/<ID>/`: `<ID>_pieces.json`, the recipe (part_list reads it again), and `<ID>_pieces_mesh.json`, the finished pieces at rest in the model's own units: points, normals and faces by bone and role, the moving wires' extra bones, and `wires`, their entry for the unit's `_machinery.json`. The unit's files are only read.
