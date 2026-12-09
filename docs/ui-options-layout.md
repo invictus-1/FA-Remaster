@@ -548,8 +548,11 @@ counts from the next sound that begins.
 - Off, nothing is read, made or kept in memory.
 - `--sound-book <file>`: another book, read again whenever it changes, what is made in `sound_cache` beside it: with Takumi's
   `<work>/sounds.json` a running game follows the Sound page.
-- Measured: the nine waves of the first three cannons in 1.4 s the first time, 4 ms after that, 6.9 MB. All 1,700 waves would be
-  about 4 minutes in the background and 1 GB.
+- The book of 2026-12-08: 1,620 waves, all factions' and the shared ones (not the voices, the music, the menu's clicks, the mods').
+  The values beyond tone and air: snap (the hit), detail (the quiet part between), spark (new overtones), smooth (single sharp tones
+  tamed), strength (all of it more or less), peaks (tops cut off when it was recorded brought back), hit / tone / grain (its three
+  parts louder or quieter), spots (boxes in time and pitch); `ui/sound/remaster.*`.
+- Measured with that book: about 3 minutes in the background the first time, under a second after that, 449 MB on the disk.
 
 Test: `ui/tests/sound_remastered.lua`, three runs (the suite's `sound_remastered`: made, there the second time, a wave that is
 another one).
