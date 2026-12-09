@@ -588,7 +588,7 @@ class MapCommands {
   float hour_ = 12, strength_ = 0.5f;
   int weather_ = 1;
   bool atmosphere_ = true, softShadows_ = true, rayTracing_ = true, weatherEffects_ = true, groundDetail_ = true;
-  float fineMetal_ = 0;  // [finemetal] (World::unitFineMetal)
+  float fineMetal_ = 1;  // [finemetal] (World::unitFineMetal; on, as the game's default)
 };
 
 }  // namespace maptool

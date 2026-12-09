@@ -11,6 +11,11 @@ writers. Newest first.
 - And `"folds": true` with a note when the stroke's own stretch lies twice on the texture (a plate whose halves share it, mirrored, the stroke over its middle): the Fatboy's hatch, where four quarters share one piece.
 - Limit: the share is measured on the triangles, not on what is drawn, and runs high (the Striker's mark shows about half, measured 0.81).
 
+## To ui and all: fine metal detail ON by default (2026-12-09 09:09)
+
+- Chris, after its cost was measured: "Turn it on by default". World::unitFineMetal, the viewer's --fine-metal and Takumi's fine_metal now default to 1. ui asked to switch the option's default.
+- Regression reg33 (merges/finemetal_on against lights1): all 18 pictures 0 px, exit 0, no shader errors on Direct3D 12 or Vulkan; its scenes are at play zoom, where nothing of it is drawn.
+
 ## To ui and visuals: fine metal detail on units (F7 C) (2026-12-09 07:46)
 
 - New look, OFF by default: `World::unitFineMetal` (0 none, 1 as tuned, up to 2); the viewer's `--fine-metal n`; Takumi's `looks_set fine_metal`. ui: request 85 in render/REQUESTS.md asks for the switch.

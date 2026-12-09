@@ -819,7 +819,7 @@ const std::vector<Command>& Commands() {
         {"ray_tracing", "yesno", false, 0, 0, "bounced light by ray tracing, where the card can"},
         {"weather_effects", "yesno", false, 0, 0, "rain, waves, surf"},
         {"ground_detail", "yesno", false, 0, 0, "grass, plants and fine ground detail"},
-        {"fine_metal", "number", false, 0, 2, "a fine tiling detail on units' metal close up (grain, scratches): 0 none (the game's default), 1 as tuned"}}},
+        {"fine_metal", "number", false, 0, 2, "a fine tiling detail on units' metal close up (grain, scratches): 0 none, 1 as tuned (the game's default)"}}},
       {"layer_get", "The ground layers' values as the tool has them, with the repeat each is drawn at.", {}},
       {"layer_set",
        "Changes a ground layer, shown at once (another material: after some seconds). What is not given stays. overlay_save keeps it.",
