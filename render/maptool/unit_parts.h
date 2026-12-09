@@ -244,6 +244,8 @@ class PartMaker {
   // How large the old one is without its barrels, from its joint along its axes (x right, y up, z ahead), world units.
   bool MeasureTurret(const std::vector<PaintPoint>& place, float reach, bool down, render::Vec3* low, render::Vec3* high) const;
   float TurretShare(const std::vector<PaintPoint>& place, float reach) const;  // of the unit's surface, without its barrels
+  // [oldparts] The edges of the old parts that `part` (old: its points, alike, mirror, with) is in place of: two points each, model units.
+  std::vector<std::vector<PaintPoint>> OldLines(const UnitPart& part) const;
 
  private:
   struct Frame {  // where a plate or a piece sits
@@ -260,6 +262,13 @@ class PartMaker {
   void HideOld(const PaintPoint& base, const PaintPoint& end, float reach, std::vector<uint32_t>* hides) const;
   bool AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   bool AddOld(const KitPiece* piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, const std::vector<int>& roles, int role, RawPart* raw, MadePart* made, std::string* why) const;
+  struct OldOne {
+    int body;
+    PaintPoint at;
+    bool seat;  // (a place of its own for the piece)
+  };
+  bool OldOnes(const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, std::vector<OldOne>* all, std::string* why) const;
+  std::vector<int> OldGone(const UnitPart& part, int body) const;  // it, and what goes with it
   bool Turned() const;
   bool AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   const UnitFaces& Faces() const;

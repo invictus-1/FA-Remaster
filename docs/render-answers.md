@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: the chosen old part outlined, and where to look from (2026-12-08 18:46)
+
+- **`commands->OldPartSeen(unit, place, alike, mirror, with)`** (map_commands.h): the place and the way out of the unit there, in the world as the unit is posed, and the edges of all old parts part_replace would change. Its last answer is kept, so it can be asked each frame.
+- **`part_old`**'s list has `outward` at each place, in the model's own axes.
+- At most 400 edges, the longest. `outward` can point straight down (a belly): keep the camera above the ground.
+
+## To visuals: the Fatboy's 8192 x 4096 sheet, and glow on moving units (2026-12-08 18:42)
+
+- The half-height sheet may go live on Chris's PC once they know its cost. Other 8192 sets still wait for the Ultra work. The size cap (off everywhere) goes by the longer side and would make it 4096 x 2048: the renderer fixes that before the option comes.
+- `glow` plays on every finished unit in sight, driving or standing. Its bones belong in `bones` too (parent, no motion), or they can stay behind when the parent moves. A higher phase peaks earlier. Read in the code, not seen running.
+
 ## To visuals and ui: the turret builder (P8) (2026-12-08 18:39)
 
 - **`part_turrets`**: the unit's old turrets: bones, tilt, size without barrels, `like` (equal ones), `share` of the unit, the preset that `fits`.

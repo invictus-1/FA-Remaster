@@ -115,15 +115,10 @@ bool PartMaker::Turned() const {
   return same * 2 < all;
 }
 
-bool PartMaker::AddOld(const KitPiece* piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, const std::vector<int>& roles, int role, RawPart* raw, MadePart* made, std::string* why) const {
+bool PartMaker::OldOnes(const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, std::vector<OldOne>* ones, std::string* why) const {
   const render::UnitSurface& s = *surface_;
-  struct One {
-    int body;
-    PaintPoint at;
-    bool seat;  // (a place of its own for the piece)
-  };
-  std::vector<One> all;
-  auto known = [&all](int b) { return std::any_of(all.begin(), all.end(), [b](const One& o) { return o.body == b; }); };
+  std::vector<OldOne>& all = *ones;
+  auto known = [&all](int b) { return std::any_of(all.begin(), all.end(), [b](const OldOne& o) { return o.body == b; }); };
   for (const std::vector<PaintPoint>& side : sides)
     for (const PaintPoint& p : side) {
       const int t = TriangleAt(s, p), b = t < 0 ? -1 : Bodies().Of(static_cast<uint32_t>(t));
@@ -146,15 +141,74 @@ bool PartMaker::AddOld(const KitPiece* piece, const UnitPart& part, const std::v
         all.push_back({o, f == faces.end() ? p : Faces().Moved(p, face, f->second), f != faces.end()});
       }
     }
-  if (all.size() > 400) return *why = std::to_string(all.size()) + " old parts are alike there: 400 are the most", false;
-  size_t unseated = 0;
-  for (const One& one : all) {
-    const UnitBody& body = Bodies().All()[static_cast<size_t>(one.body)];
-    std::vector<int> gone = {one.body};
-    if (part.with) {
-      const std::vector<int> on = Bodies().On(one.body);
-      gone.insert(gone.end(), on.begin(), on.end());
+  return all.size() <= 400 || (*why = std::to_string(all.size()) + " old parts are alike there: 400 are the most", false);
+}
+
+std::vector<int> PartMaker::OldGone(const UnitPart& part, int body) const {
+  std::vector<int> gone = {body};
+  if (part.with) {
+    const std::vector<int> on = Bodies().On(body);
+    gone.insert(gone.end(), on.begin(), on.end());
+  }
+  return gone;
+}
+
+std::vector<std::vector<PaintPoint>> PartMaker::OldLines(const UnitPart& part) const {
+  constexpr size_t kMost = 400;  // (the longest: more hide the part)
+  const render::UnitSurface& s = *surface_;
+  UnitStroke both;
+  both.points = part.points, both.mirror = part.mirror;
+  std::vector<OldOne> ones;
+  std::string why;
+  if (!OldOnes(part, PaintSides(both, *model_), &ones, &why)) return {};
+  std::vector<int> bodies;
+  for (const OldOne& one : ones)
+    for (int b : OldGone(part, one.body)) bodies.push_back(b);
+  std::sort(bodies.begin(), bodies.end());
+  bodies.erase(std::unique(bodies.begin(), bodies.end()), bodies.end());
+  // an edge shows where one face alone has it, or where two meet at 35 degrees or more
+  struct Edge {
+    uint32_t from, to;
+    Vec3 normal;
+    bool sharp;
+  };
+  using Place = std::array<int64_t, 3>;
+  const float least = extent_ * 2e-6f;
+  std::vector<Edge> shown;
+  for (int b : bodies) {
+    std::map<std::pair<Place, Place>, Edge> edges;
+    for (uint32_t t : Bodies().All()[static_cast<size_t>(b)].triangles) {
+      const uint32_t* c = &s.corners[t * 3];
+      const Vec3 n = Cross(s.points[c[1]] - s.points[c[0]], s.points[c[2]] - s.points[c[0]]);
+      if (Dot(n, n) <= 0) continue;
+      for (size_t k = 0; k < 3; ++k) {
+        auto place = [&](uint32_t i) { return Place{std::llround(s.points[i].x * scale_ / least), std::llround(s.points[i].y * scale_ / least), std::llround(s.points[i].z * scale_ / least)}; };
+        const uint32_t i = c[k], j = c[(k + 1) % 3];
+        const Place p = place(i), q = place(j);
+        const auto [at, fresh] = edges.try_emplace(p < q ? std::pair(p, q) : std::pair(q, p), Edge{i, j, Normalize(n), true});
+        if (!fresh) at->second.sharp = Dot(at->second.normal, Normalize(n)) < 0.82f;
+      }
     }
+    for (const auto& [at, e] : edges)
+      if (e.sharp) shown.push_back(e);
+  }
+  if (shown.size() > kMost) {
+    std::nth_element(shown.begin(), shown.begin() + kMost, shown.end(), [&s](const Edge& a, const Edge& b) { return Length(s.points[a.to] - s.points[a.from]) > Length(s.points[b.to] - s.points[b.from]); });
+    shown.resize(kMost);
+  }
+  std::vector<std::vector<PaintPoint>> out;
+  for (const Edge& e : shown) out.push_back({{s.bones[e.from], s.points[e.from], s.normals[e.from], true}, {s.bones[e.to], s.points[e.to], s.normals[e.to], false}});
+  return out;
+}
+
+bool PartMaker::AddOld(const KitPiece* piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, const std::vector<int>& roles, int role, RawPart* raw, MadePart* made, std::string* why) const {
+  const render::UnitSurface& s = *surface_;
+  std::vector<OldOne> all;
+  if (!OldOnes(part, sides, &all, why)) return false;
+  size_t unseated = 0;
+  for (const OldOne& one : all) {
+    const UnitBody& body = Bodies().All()[static_cast<size_t>(one.body)];
+    const std::vector<int> gone = OldGone(part, one.body);
     if (piece && !one.seat) {  // (no such face on it: it stays)
       ++unseated;
       continue;
