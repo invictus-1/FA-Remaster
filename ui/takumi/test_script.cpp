@@ -124,7 +124,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       render::JsonValue v;
       render::ReadJson(values.empty() ? "{}" : values, &v, &why);
       commands->Run(name, v, [name](bool ok, const std::string& json) {
-        std::printf("takumi test: %s%s: %.600s\n", name.c_str(), ok ? "" : " failed", json.c_str());
+        std::printf("takumi test: %s%s: %.6000s\n", name.c_str(), ok ? "" : " failed", json.c_str());
       });
       wait_ = 5, quiet_ = true;
     } else if (what == "say") {

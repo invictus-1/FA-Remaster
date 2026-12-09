@@ -4005,7 +4005,7 @@ struct Panels::Impl {
 
   int partHow = 0;               // Add, Change, Check, Old
   std::string partsOf, partKit, partPiece;
-  maptool::UnitPart partInks[9], partEdit;  // what is added next, by its kind; the chosen one
+  maptool::UnitPart partInks[10], partEdit;  // what is added next, by its kind; the chosen one
   uint32_t partChosen = 0;
   std::vector<std::pair<float, float>> partPixels;  // the first place of the one being set
   Vec3 partFirst;                                   // that place in the world
@@ -4038,8 +4038,8 @@ struct Panels::Impl {
       if (k.name == name) return &k;
     return nullptr;
   }
-  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel, kLight };
-  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : p.kind == "light" ? kLight : kPiece; }
+  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel, kLight, kThruster };
+  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : p.kind == "light" ? kLight : p.kind == "thruster" ? kThruster : kPiece; }
   ImTextureID PartPicture(const maptool::Kit& kit, const maptool::KitPiece& piece) {
     std::unique_ptr<ImTextureData>& t = partPictures[kit.name + "/" + piece.name];
     if (!t) {
@@ -4516,6 +4516,268 @@ struct Panels::Impl {
          id + ",\"section\":" + std::to_string(section + 1) + ",\"shape\":" + maptool::Quoted(s.shape) + ",\"length\":" + Number(s.length) + ",\"thick\":" + Number(s.thick) + ",\"thick_end\":" + Number(s.thickEnd) + ",\"tone\":" + (s.tone.empty() ? "null" : maptool::Quoted(s.tone)) +
              ",\"sides\":" + std::to_string(s.sides) + ",\"count\":" + std::to_string(s.count) + ",\"moves\":" + (s.moves ? "true" : "false") + (s.bevel >= 0 ? ",\"bevel\":" + Number(s.bevel) : ""),
          slid);
+  }
+
+  // --- engines: rows of sections from an intake to a nozzle, at the unit's exhaust bones or set by hand ---
+
+  struct Exhaust {  // one of the unit's exhaust bones (part_thrusters)
+    std::string bone;
+    bool ahead = false;   // it points at the nose
+    uint32_t engine = 0;  // the engine put on it
+  };
+  std::vector<Exhaust> exhausts;
+  std::string exhaustsOf, exhaustsDrawn;  // the unit they were asked for; the unit whose marks are drawn
+  uint64_t exhaustsAt = 0;               // the change they were asked after
+  int engineTab = 0, engineSection = 0;
+  uint32_t engineSectionOf = 0;
+  maptool::ThrusterSection engineEdit;
+  bool AddsEngine() const {
+    const maptool::Kit* kit = KitNamed(partKit);
+    const maptool::KitPiece* piece = kit ? kit->Piece(partPiece) : nullptr;
+    return Parts() && partHow == 0 && piece && KindOf(*piece) == kThruster && !partsOf.empty() && commands->UnitShown() == partsOf;
+  }
+  // The exhausts' marks and the arrow of flight are drawn while an engine is being added; asked again after every change.
+  void ExhaustsKeep() {
+    const std::string wanted = AddsEngine() ? partsOf : "";
+    if (commands->Busy() || dragging) return;
+    if (exhaustsDrawn != wanted && wanted.empty()) {
+      const std::string was = std::exchange(exhaustsDrawn, "");
+      if (commands->UnitShown() == was) Run("part_thrusters", "{\"show\":false,\"unit\":" + maptool::Quoted(was) + "}");
+      return;
+    }
+    if (wanted.empty() || (exhaustsDrawn == wanted && exhaustsOf == wanted && exhaustsAt == commands->LastChange().number)) return;
+    exhaustsDrawn = exhaustsOf = wanted, exhaustsAt = commands->LastChange().number;
+    Run("part_thrusters", "{\"show\":true,\"unit\":" + maptool::Quoted(wanted) + "}", [this](const JsonValue& v) {
+      exhausts.clear();
+      for (const JsonValue& e : v["exhausts"].items) exhausts.push_back({e["bone"].StringOr(""), e["points_ahead"].kind == JsonValue::Bool && e["points_ahead"].boolean, static_cast<uint32_t>(e["thruster"].NumberOr(0))});
+      exhaustsAt = commands->LastChange().number;  // (asked once for this state, whatever the command counts as)
+    });
+  }
+  // What part_thruster takes of an engine. fresh: one not yet set (its heat and what lies at its place are the preset's and the tool's own).
+  static std::string EngineValues(const maptool::UnitPart& p, bool fresh) {
+    return "\"size\":" + Number(p.size) + ",\"thickness\":" + Number(std::max(p.thickness, 0.0f)) + ",\"length\":" + Number(std::max(p.length, 0.0f)) + ",\"aim\":" + maptool::Quoted(p.aim.empty() ? "back" : p.aim) +
+           ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + ",\"count\":" + std::to_string(std::max(p.count, 0)) + ",\"layout\":" + maptool::Quoted(p.layout == "stack" ? "stack" : "side") +
+           ",\"spacing\":" + Number(std::max(p.spacing, 0.0f)) + ",\"detail\":" + Number(std::max(p.detail, 0.0f)) + ",\"mirror\":" + (p.mirror ? "true" : "false") +
+           (fresh ? std::string() : ",\"heat\":" + Number(p.thruster.heat) + ",\"anchor\":" + maptool::Quoted(p.thruster.anchor.empty() ? "nozzle" : p.thruster.anchor));
+  }
+  // The engine as a whole.
+  Slid EngineSliders(const maptool::KitPiece& piece, maptool::UnitPart* p, bool fresh, float madeThick = 0) {
+    Slid all;
+    Heading("Its flame goes");
+    const char* first[] = {"Back", "Down", "Out of it"};
+    const char* second[] = {"As its bone", "Ahead", "Up"};
+    const char* words[] = {"", "down", "out", "bone", "ahead", "up"};
+    int aim = 0;
+    for (int i = 1; i < 6; ++i)
+      if (p->aim == words[i]) aim = i;
+    int a = aim < 3 ? aim : -1, b = aim >= 3 ? aim - 3 : -1;
+    if (Choice("##engineaim", first, 3, &a)) p->aim = words[a], all = {true, true};
+    Gap(6);
+    if (Choice("##engineaim2", second, 3, &b)) p->aim = words[3 + b], all = {true, true};
+    Tip("Out of it: straight out of the hull where it sits. As its bone: the way the unit's own exhaust points");
+    Gap(10);
+    Both(&all, Slider("Size", &p->size, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
+    // (its body's width where none is given: as the tool made it, else as it takes it of a unit's size, unit_thrusters.cpp)
+    const float times = std::max(p->size, 0.05f), byUnit = madeThick > 0 && p->thickness <= 0 ? madeThick / times : std::clamp(PaintSize() * 0.045f, 0.03f, 0.8f);
+    const float thick = (p->thickness > 0 ? p->thickness : byUnit) * times;
+    if (!fresh) {
+      float is = p->thickness > 0 ? p->thickness : byUnit;
+      const Slid wider = Slider("Thickness", &is, 0.01f, 3, {.unit = "cm", .as = 100, .digits = 1, .bySquare = true, .plain = byUnit});
+      if (wider.changed) p->thickness = is;
+      Tip("How wide its body is");
+      Both(&all, wider);
+      const maptool::ThrusterShape& shape = p->thruster.sections.empty() ? piece.thruster : p->thruster;
+      const float own = std::max(maptool::ThrusterLength(shape) * thick, 0.001f);
+      float by = p->length > 0 ? p->length / own : 1;
+      const Slid longer = Slider("Length", &by, 0.3f, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+      if (longer.changed) p->length = std::fabs(by - 1) < 0.005f ? 0 : by * own;
+      Tip("Its casings take up what the other sections leave");
+      Both(&all, longer);
+    }
+    float many = static_cast<float>(std::max(p->count, 1));
+    const Slid counted = Slider("How many", &many, 1, 8, {.plain = 1});
+    if (counted.changed) p->count = many < 1.5f ? 0 : static_cast<int>(std::lround(many));
+    Both(&all, counted);
+    if (p->count > 1) {
+      const char* names[] = {"Side by side", "Stacked"};
+      int layout = p->layout == "stack" ? 1 : 0;
+      if (Choice("##enginelayout", names, 2, &layout)) p->layout = layout ? "stack" : "", all = {true, true};
+      Gap(8);
+      if (!fresh) {
+        float by = p->spacing > 0 ? p->spacing / (thick * 1.2f) : 1;
+        const Slid apart = Slider("Apart", &by, 0.3f, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+        if (apart.changed) p->spacing = std::fabs(by - 1) < 0.005f ? 0 : by * thick * 1.2f;
+        Both(&all, apart);
+      }
+    }
+    if (!fresh) {
+      Both(&all, Slider("Turn", &p->turn, -180, 180, {.unit = "\xC2\xB0"}));
+      Both(&all, Slider("Lift", &p->lift, -thick * 4, thick * 4, {.unit = "cm", .as = 100, .digits = 1, .plain = 0}));
+      Tip("Up from its bone, or out of the hull");
+      Both(&all, Slider("Heat", &p->thruster.heat, 0, 1, {.unit = "%", .as = 100, .plain = 0.3f}));
+      Tip("How dark and blue its nozzle's metal has gone");
+      Heading("At its place lies");
+      const char* names[] = {"Its nozzle", "Its middle", "Its intake"};
+      int anchor = p->thruster.anchor == "middle" ? 1 : p->thruster.anchor == "intake" ? 2 : 0;
+      if (Choice("##engineanchor", names, 3, &anchor)) p->thruster.anchor = anchor == 1 ? "middle" : anchor == 2 ? "intake" : "", all = {true, true};
+      Gap(10);
+    }
+    Both(&all, DetailOf(&p->detail));
+    Gap(10);
+    if (SwitchCard("Mirror", "The same on the unit's other side.", &p->mirror)) all = {true, true};
+    return all;
+  }
+  // Adding one: at an exhaust of the unit (its nozzle's end there), at all that have none, or by a click on the hull.
+  void EnginesPanel(const maptool::KitPiece& piece) {
+    const std::string start = "{\"kit\":" + maptool::Quoted(partKit) + ",\"preset\":" + maptool::Quoted(partPiece) + "," + EngineValues(partInks[kThruster], true);
+    const auto chosen = [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)), partHow = 1, engineTab = 0; };
+    if (exhaustsOf == partsOf && !exhausts.empty()) {
+      Heading("Put it at");
+      std::string free;
+      for (const Exhaust& e : exhausts) {
+        if (!e.engine) free += (free.empty() ? "" : ",") + maptool::Quoted(e.bone);
+        if (!Row(("##exhaust" + e.bone).c_str(), PartName(e.bone), e.engine ? "Has one" : e.ahead ? "Points ahead" : "", false) || commands->Busy()) continue;
+        if (e.engine) partChosen = e.engine, partHow = 1, engineTab = 0;
+        else Run("part_thruster", start + ",\"exhaust\":" + maptool::Quoted(e.bone) + "}", chosen);
+      }
+      Gap(8);
+      if (Button("At every exhaust without one", {.enabled = !free.empty() && !commands->Busy(), .width = -1})) Run("part_thruster", start + ",\"exhaust\":[" + free + "]}", chosen);
+      Gap(6);
+      Hint("Or click on the unit to set one by hand. The marks show its exhausts, the arrow the way it flies.");
+    } else {
+      Gap(12);
+      Hint("Click on the unit to set one.");
+    }
+    Heading(piece.title.c_str());
+    EngineSliders(piece, &partInks[kThruster], true);
+  }
+  // Its sections as a row, the nozzle's on the right: a click chooses one.
+  void EngineSections(const maptool::Kit& kit, const maptool::KitPiece& piece, const maptool::UnitPart& p) {
+    const std::vector<maptool::ThrusterSection>& all = p.thruster.sections.empty() ? piece.thruster.sections : p.thruster.sections;
+    const int count = static_cast<int>(all.size());
+    if (!count) return;
+    if (engineSectionOf != p.id) engineSectionOf = p.id, engineSection = count - 1;
+    engineSection = std::clamp(engineSection, 0, count - 1);
+    const auto endOf = [](const maptool::ThrusterSection& s) { return s.wideEnd > 0 ? s.wideEnd : s.shape == "petals" ? s.wide * (0.55f + 0.45f * s.open) : s.wide; };
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float wide = Room(), high = S(64), gap = S(3);
+    float sum = 0, most = 0.1f;
+    for (const maptool::ThrusterSection& s : all) sum += std::sqrt(std::max(s.length, 0.05f)), most = std::max({most, s.wide, endOf(s)});
+    ImGui::InvisibleButton("##enginesections", ImVec2(wide, high));
+    const bool over = ImGui::IsItemHovered();
+    const float mouse = ImGui::GetIO().MousePos.x;
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(at, ImVec2(at.x + wide, at.y + high), Ink(0.05f), S(kRoundInside));
+    const float room = wide - S(16) - gap * static_cast<float>(count - 1), least = std::min(S(9), room / static_cast<float>(count)), share = (room - least * static_cast<float>(count)) / sum;
+    float x = at.x + S(8);
+    int under = -1;
+    for (int i = 0; i < count; ++i) {
+      const maptool::ThrusterSection& s = all[static_cast<size_t>(i)];
+      const float w = least + share * std::sqrt(std::max(s.length, 0.05f)), middle = at.y + high / 2;
+      if (mouse < x + w + gap / 2 && under < 0) under = i;
+      const float a = std::max(s.wide / most, 0.12f) * (high / 2 - S(8)), b = std::max(endOf(s) / most, 0.12f) * (high / 2 - S(8));
+      const ImU32 fill = s.shape == "light" ? look.theme->accent : Ink(i == under && over ? 0.4f : 0.25f);
+      list->AddQuadFilled(ImVec2(x, middle - a), ImVec2(x + w, middle - b), ImVec2(x + w, middle + b), ImVec2(x, middle + a), fill);
+      if (i == engineSection) list->AddRect(ImVec2(x - S(2), at.y + S(3)), ImVec2(x + w + S(2), at.y + high - S(3)), look.theme->accent, S(4), S(2));
+      x += w + gap;
+    }
+    if (under < 0) under = count - 1;
+    if (ImGui::IsItemActivated()) engineSection = under;
+    Tip("From its intake to its nozzle");
+    const std::string id = "\"id\":" + std::to_string(p.id);
+    auto one = [&](const char* more) { Run("part_thruster_section", "{" + id + ",\"section\":" + std::to_string(engineSection + 1) + more + "}"); };
+    Gap(8);
+    const float half = (Room() / look.scale - 8) / 2;
+    if (Button("Add one before it", {.enabled = count < 24 && !commands->Busy(), .width = half})) one(",\"insert\":true,\"shape\":\"collar\"");
+    ImGui::SameLine(0, S(8));
+    if (Button("Drop it", {.enabled = count > 1 && !commands->Busy(), .width = -1})) one(",\"remove\":true"), engineSection = std::max(engineSection - 1, 0);
+    if (engineSection >= count) return;
+    if (!dragging && !commands->Busy()) engineEdit = all[static_cast<size_t>(engineSection)];
+    maptool::ThrusterSection& s = engineEdit;
+    Slid slid;
+    Heading("This section");
+    const struct {
+      const char *shape, *name;
+    } shapes[] = {{"intake", "Intake"}, {"casing", "Casing"}, {"collar", "Collar"}, {"light", "Light"}, {"fins", "Fins"}, {"vents", "Vents"}, {"cowl", "Cowl"}, {"nozzle", "Nozzle"}, {"petals", "Petals"}, {"claws", "Claws"}, {"ducts", "Ducts"}};
+    const float fourth = (Room() / look.scale - 24) / 4;
+    for (int i = 0; i < 11; ++i) {
+      if (i % 4) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      if (Button(shapes[i].name, {.on = s.shape == shapes[i].shape, .width = fourth}) && s.shape != shapes[i].shape) s.shape = shapes[i].shape, s.face.clear(), s.count = s.depth = s.raise = 0, slid = {true, true};
+    }
+    const bool intake = s.shape == "intake", opening = s.shape == "nozzle" || s.shape == "petals" || s.shape == "claws" || s.shape == "ducts";
+    Heading("Its cross-section");
+    const char* forms[] = {"As before", "Round", "Box", "Octagon"};
+    const char* formWords[] = {"", "round", "box", "octagon"};
+    auto formOf = [&](const std::string& word) {
+      for (int i = 1; i < 4; ++i)
+        if (word == formWords[i]) return i;
+      return 0;
+    };
+    int form = formOf(s.form), formEnd = formOf(s.formEnd);
+    if (Choice("##engineform", forms, 4, &form)) s.form = formWords[form], slid = {true, true};
+    Gap(6);
+    const char* ends[] = {"The same", "Round", "Box", "Octagon"};
+    if (Choice("##engineformend", ends, 4, &formEnd)) s.formEnd = formWords[formEnd], slid = {true, true};
+    Tip("At its end, so that a box can run into a round");
+    Gap(10);
+    const SliderLook widths{.unit = "%", .as = 100, .bySquare = true, .plain = 1};
+    Both(&slid, Slider("Length", &s.length, 0.02f, 20, widths));
+    Tip("In the body's widths");
+    Both(&slid, Slider("Wide", &s.wide, 0.05f, 10, widths));
+    auto orAs = [&](const char* label, float* v, float as, const char* tip) {  // (0: as something else is)
+      float is = *v > 0 ? *v : as;
+      const Slid e = Slider(label, &is, 0.05f, 10, widths);
+      if (e.changed) *v = is;
+      Tip(tip);
+      Both(&slid, e);
+    };
+    orAs("High", &s.high, s.wide, "As high as wide until you change it");
+    orAs("Wide at its end", &s.wideEnd, endOf(s), "As it begins until you change it; petals: by how open they are");
+    orAs("High at its end", &s.highEnd, s.wideEnd > 0 ? s.wideEnd : s.high > 0 ? s.high : s.wide, "As it begins until you change it");
+    if (s.form == "box" || s.formEnd == "box") Both(&slid, Slider("Cut corners", &s.corner, 0, 0.95f, {.unit = "%", .as = 100, .plain = 0.3f}));
+    if (s.shape != "nozzle" && s.shape != "light" && s.shape != "cowl") {
+      Both(&slid, Slider("How many", &s.count, 0, 48, {.plain = 0}));
+      if (s.count > 0) s.count = std::round(s.count);
+      Tip(intake ? "Its fan's blades or its grille's bars. 0: as many as usual" : "Ribs, bands, fins, vents, petals, claws or ducts. 0: as many as usual");
+    }
+    if (intake || opening || s.shape == "fins" || s.shape == "cowl") {
+      Both(&slid, Slider(s.shape == "fins" ? "Standing out" : s.shape == "claws" ? "Reach past its end" : s.shape == "cowl" ? "Reach back" : "Depth", &s.depth, 0, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 0}));
+      Tip("In the body's widths. 0: as usual");
+    }
+    if (s.shape == "casing" || s.shape == "cowl" || s.shape == "collar") {
+      Both(&slid, Slider(s.shape == "collar" ? "Grooves" : "Raised", &s.raise, 0, 1, {.unit = "%", .as = 100, .plain = 0}));
+      Tip("0: as usual");
+    }
+    if (s.shape == "petals" || s.shape == "claws") Both(&slid, Slider(s.shape == "petals" ? "Open" : "Tips curl in", &s.open, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
+    if (intake || s.shape == "ducts") {
+      Both(&slid, Slider("Rake", &s.rake, -2, 2, {.unit = "%", .as = 100, .plain = 0}));
+      Tip(intake ? "Its top reaches so far ahead of its foot" : "Each duct reaches so far past the one below");
+    }
+    if (intake || s.shape == "vents") {
+      Gap(6);
+      bool lit = s.lit > 0.5f;
+      if (SwitchCard("Lit", intake ? "Its well glows." : "The bed under its louvres glows.", &lit)) s.lit = lit ? 1.0f : 0.0f, slid = {true, true};
+    }
+    if (intake || opening) {
+      Heading("Its opening shows");
+      const char* first[] = {"Its own", "Dark", "Glow"};
+      const char* second[] = {intake ? "Fan" : "Vanes", intake ? "Grille" : "Holder", "Cone"};
+      const char* faces[] = {"", "dark", "glow", intake ? "fan" : "vanes", intake ? "grille" : "holder", "cone"};
+      int face = 0;
+      for (int i = 1; i < (intake ? 6 : 5); ++i)
+        if (s.face == faces[i]) face = i;
+      int a = face < 3 ? face : -1, b = face >= 3 ? face - 3 : -1;
+      if (Choice("##engineface", first, 3, &a)) s.face = faces[a], slid = {true, true};
+      Gap(6);
+      if (Choice("##engineface2", second, intake ? 3 : 2, &b)) s.face = faces[3 + b], slid = {true, true};
+      Tip(intake ? "What stands in its mouth" : "Holder: a flame holder and a tail cone");
+    }
+    Both(&slid, ToneOf(kit, "Tone of this section", &s.tone));
+    Both(&slid, ToneOf(kit, "Its ribs, fins and rims", &s.trim));
+    if (intake || opening) Both(&slid, ToneOf(kit, "Its opening's walls", &s.inside));
+    const std::string values = maptool::ThrusterSectionJson(s);  // ({...})
+    if (values.size() > 2) Send("part_thruster_section", id + ",\"section\":" + std::to_string(engineSection + 1) + "," + values.substr(1, values.size() - 2), slid);
   }
 
   // --- old parts: what of the unit still wears its old texture, and something new in its place ---
@@ -5448,10 +5710,10 @@ struct Panels::Impl {
     }
     const maptool::Kit& kit = *KitNamed(partKit);
     if (!kit.Piece(partPiece) && !kit.pieces.empty()) partPiece = kit.pieces[0].name;
-    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels", "Lights"};
+    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels", "Lights", "Engines"};
     std::vector<int> there;
     const int shows = kit.Piece(partPiece) ? KindOf(*kit.Piece(partPiece)) : kPlate;
-    for (int k = 0; k <= kLight; ++k)
+    for (int k = 0; k <= kThruster; ++k)
       if (k != kArmor && std::any_of(kit.pieces.begin(), kit.pieces.end(), [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) there.push_back(k);
     Gap(12);
     const size_t across = there.size() == 5 || there.size() == 6 ? 3 : 4;
@@ -5475,6 +5737,7 @@ struct Panels::Impl {
     const int kind = KindOf(*piece);
     if (kind == kTurret) return TurretsPanel(), PartsRoom();
     if (kind == kTread || kind == kWheel) return RunnersPanel(kind == kTread), PartsRoom();
+    if (kind == kThruster) return EnginesPanel(*piece), PartsRoom();
     if (kind == kBarrel) {
       OldGunsPanel();
       Heading(piece->title.c_str());
@@ -5540,8 +5803,15 @@ struct Panels::Impl {
       Gap(10);
       if (barrelTab) SectionsPanel(*kit, *piece, *p);
     }
-    const Slid slid = kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
+    if (kind == kThruster) {
+      const char* tabs[] = {"The engine", "Its sections"};
+      Choice("##enginetab", tabs, 2, &engineTab);
+      Gap(10);
+      if (engineTab) EngineSections(*kit, *piece, *p);
+    }
+    const Slid slid = kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kThruster ? engineTab ? Slid() : EngineSliders(*piece, &partEdit, false, made ? made->thick : 0) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
     if (kind == kLight) Send("part_light", id + "," + LightValues(partEdit), slid);
+    else if (kind == kThruster) Send("part_thruster", id + "," + EngineValues(partEdit, false), engineTab ? Slid() : slid);
     else if (kind != kBarrel || !barrelTab) Send("part_set", id + "," + PartValues(partEdit, kind), slid);
     Heading("Moves with");
     const render::Model* model = picture->world()->models.Unit(partsOf);
@@ -5554,7 +5824,7 @@ struct Panels::Impl {
     ImGui::SameLine(0, S(8));
     if (Button("Where it lies", {.enabled = p->bone >= 0, .width = -1})) Run("part_set", "{" + id + ",\"bone\":null}");
     std::string other = p->piece;
-    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run("part_set", "{" + id + ",\"piece\":" + maptool::Quoted(other) + (kind == kBarrel ? ",\"sections\":null}" : "}"));
+    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run(kind == kThruster ? "part_thruster" : "part_set", kind == kThruster ? "{" + id + ",\"preset\":" + maptool::Quoted(other) + "}" : "{" + id + ",\"piece\":" + maptool::Quoted(other) + (kind == kBarrel ? ",\"sections\":null}" : "}"));
     KeepLook(id);
     Gap(12);
     if (Button("Remove it", {.width = -1})) RemovePart();
@@ -5616,6 +5886,7 @@ struct Panels::Impl {
   void PartsMouse() {
     const ImGuiIO& io = ImGui::GetIO();
     OldKeep();
+    ExhaustsKeep();
     if (!Parts() || partHow != 1 || !partChosen) StopDrive();
     if (partTrouble >= 0 && (!Parts() || partHow != 2) && !commands->Busy()) partTrouble = -1, Run("unit_pose", "{\"unit\":" + maptool::Quoted(partsOf) + ",\"rest\":true}");  // (the pose was the check's)
     if (!Parts() || ask != kAskNothing) {
@@ -5635,12 +5906,23 @@ struct Panels::Impl {
   }
   static std::string Pixel(float x, float y) { return "[" + Number(x) + "," + Number(y) + "]"; }
   std::string PartWindow() const { return ",\"window\":[" + Number(Window().x) + "," + Number(Window().y) + ",0]"; }
+  // A click on the hull sets an engine, its middle there.
+  void AddEngineMouse(ImVec2 m, bool free, bool clicked) {
+    maptool::MapCommands::HullPoint hull;
+    const bool over = free && commands->HullAt(m.x, m.y, Window().x, Window().y, &hull) && hull.unit == partsOf;
+    if (clicked && !over) Say("Click on the unit itself.");
+    if (clicked && over && !commands->Busy())
+      Run("part_thruster", "{\"kit\":" + maptool::Quoted(partKit) + ",\"preset\":" + maptool::Quoted(partPiece) + "," + EngineValues(partInks[kThruster], true) + ",\"pixels\":[" + Pixel(m.x, m.y) + "]" + PartWindow() + "}",
+          [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)), partHow = 1, engineTab = 0; });
+    if (over) ImGui::GetBackgroundDrawList()->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
+  }
   // A click sets a plate or a piece, a drag a row of them; a wire: two clicks, or a drag.
   void AddPartMouse(ImVec2 m, bool free, bool clicked) {
     const maptool::Kit* kit = KitNamed(partKit);
     const maptool::KitPiece* piece = kit ? kit->Piece(partPiece) : nullptr;
     const int kind = piece ? KindOf(*piece) : kTurret;
     if (kind == kTurret || kind == kTread || kind == kWheel || (kind == kLight && partInks[kind].light.height < 0)) return;
+    if (kind == kThruster) return AddEngineMouse(m, free, clicked);
     if (!partPixels.empty() && !SameView(partView, commands->camera)) {  // (the first place stays where it is on the unit)
       ImVec2 at;
       if (picture->Project(partFirst, &at.x, &at.y)) partPixels[0] = {at.x, at.y}, partView = commands->camera;
