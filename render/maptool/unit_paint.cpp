@@ -97,7 +97,7 @@ std::vector<PaintPoint> Bundle(const std::vector<PaintPoint>& points, int lines,
 }
 
 // A vent's own directions: up the unit (on what faces up or down: ahead), then turned.
-void VentAxes(const PaintPoint& p, float turn, Vec3* across, Vec3* up) { SurfaceAxes(p.normal, turn, across, up); }
+void VentAxes(const PaintPoint& p, float turn, Vec3* across, Vec3* up, bool slope = false) { SurfaceAxes(p.normal, turn, across, up, slope ? 0.96f : 0.7f); }
 
 // A fill laid flat: its corners along two directions from its middle.
 struct Flat {
@@ -116,7 +116,7 @@ Flat FlatOf(const UnitStroke& s, float scale) {
   if (Dot(f.normal, out) < 0) f.normal = f.normal * -1.0f;
   PaintPoint at;
   at.normal = f.normal;
-  VentAxes(at, p.size() < 3 ? s.turn : 0, &f.across, &f.up);
+  VentAxes(at, p.size() < 3 ? s.turn : 0, &f.across, &f.up, s.slopeUp);
   auto add = [&](float x, float y) { f.corners.push_back({x, y}), f.round = std::max(f.round, std::hypot(x, y)); };
   for (const PaintPoint& k : p) {
     const Vec3 v = k.at - f.middle;
@@ -222,8 +222,8 @@ size_t UnitPaint::Bytes() const {
   return n;
 }
 
-void SurfaceAxes(Vec3 normal, float turn, Vec3* across, Vec3* up) {
-  const Vec3 to = std::fabs(normal.y) < 0.7f ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
+void SurfaceAxes(Vec3 normal, float turn, Vec3* across, Vec3* up, float level) {
+  const Vec3 to = std::fabs(normal.y) < level ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
   const Vec3 u = Normalize(to - normal * Dot(to, normal)), a = Cross(u, normal);
   const float c = std::cos(turn * kDegree), s = std::sin(turn * kDegree);
   *up = u * c + a * s, *across = a * c - u * s;
@@ -287,6 +287,21 @@ static bool OnTriangle(const render::UnitSurface& s, size_t i, Vec3 place, float
 
 static Vec3 NormalOn(const render::UnitSurface& s, size_t i, float u, float v) {
   return Normalize(s.normals[s.corners[i]] * (1 - u - v) + s.normals[s.corners[i + 1]] * u + s.normals[s.corners[i + 2]] * v);
+}
+
+Vec3 FlatNormalAt(const render::UnitSurface& s, const PaintPoint& point) {
+  Vec3 best = point.normal;
+  float nearest = 1e30f;
+  for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
+    const Vec3 a = s.points[s.corners[i]], n = Cross(s.points[s.corners[i + 1]] - a, s.points[s.corners[i + 2]] - a);
+    const float facing = Length(n) > 1e-14f ? Dot(Normalize(n), point.normal) : 0;
+    if (std::fabs(facing) < 0.2f) continue;
+    float u = 0, v = 0;
+    Vec3 at;
+    if (!OnTriangle(s, i, point.at, &u, &v, &at)) continue;
+    if (const float off = Length(at - point.at); off < nearest) nearest = off, best = Normalize(n) * (facing < 0 ? -1.0f : 1.0f);
+  }
+  return best;
 }
 
 // Every place where a straight line goes through the surface: hit(triangle, u, v, how far along).
@@ -433,7 +448,7 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
             Vec3 across, up;
             PaintPoint own = a;
             if (&side != &sides[0]) own.normal = Mirrored(own.normal);
-            VentAxes(own, s->turn, &across, &up);
+            VentAxes(own, s->turn, &across, &up, s->slopeUp);
             if (&side != &sides[0]) across = Mirrored(across), up = Mirrored(up);
             const Vec3 v = at.at - a.at;
             if (std::fabs(Dot(v, across)) <= s->size * scale * 0.5f + more && std::fabs(Dot(v, up)) <= s->height * scale * 0.5f + more) return s->id;
@@ -567,7 +582,7 @@ float BoxOnFace(const render::UnitSurface& s, const UnitStroke& stroke, const re
   // (as PaintSheet::DropAt lays it: within this of the box's plane, on a face turned within 72 degrees of it)
   const float slack = std::min(stroke.size, stroke.height) * scale * 0.12f + std::max(half, high) * 0.01f;
   Vec3 across, up;
-  VentAxes(at, stroke.turn, &across, &up);
+  VentAxes(at, stroke.turn, &across, &up, stroke.slopeUp);
   const Vec3 n = at.normal;
   const float reach = std::hypot(half, high) + slack;
   std::vector<size_t> near;
@@ -638,7 +653,7 @@ std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const ren
         Vec3 a, u;
         PaintPoint own = p;
         if (k) own.normal = Mirrored(own.normal);
-        VentAxes(own, s.turn, &a, &u);
+        VentAxes(own, s.turn, &a, &u, s.slopeUp);
         if (k) a = Mirrored(a), u = Mirrored(u);
         std::vector<PaintPoint> box(5, p);
         const float h = s.height * scale * 0.5f, x[5] = {-r, r, r, -r, -r}, y[5] = {-h, -h, h, h, -h};
@@ -829,7 +844,7 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
         Vec3 across, up;
         side.prims.push_back({p.at, p.at, p.normal, p.normal});
         if (made->sides.size() > before) p.normal = Mirrored(p.normal);
-        VentAxes(p, stroke.turn, &across, &up);
+        VentAxes(p, stroke.turn, &across, &up, stroke.slopeUp);
         if (made->sides.size() > before) across = Mirrored(across), up = Mirrored(up);
         if (made->sides.size() > before && stroke.kind == "mark" && stroke.shape == "text") across = across * -1.0f;  // (letters read the right way round on both sides)
         side.axes.emplace_back(across, up);

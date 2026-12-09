@@ -65,6 +65,11 @@ struct UnitStroke {
   bool Lined() const { return kind == "line" || kind == "contour"; }  // a groove along its path
   bool Area() const { return kind == "fill" || kind == "plating"; }   // its points the corners of a shape
   bool Brushed() const { return kind == "brush" || kind == "wear" || kind == "heat"; }  // laid along its path with a soft edge
+  // A mark's: on a face that slopes its tops point up the slope, and only on a nearly level one at the nose (new ones; those kept before 2026-12-09 are without it).
+  bool slopeUp = false;
+  // A contour's: run on past its first / last place to the flat face's edge: run, run_first, run_last ("": no). ran: 1 its first point, 2 its last is that run's.
+  std::string ends;
+  int ran = 0;
   bool Boxed() const { return kind == "vent" || kind == "mark"; }  // laid in a box of size by height at each point
   bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
   int& On() { return kind == "seams" ? seams.on : finish.on; }
@@ -95,7 +100,9 @@ std::vector<UnitStroke> PaintCopies(const UnitStroke& stroke);
 // The stroke's points and their twins' on the other side (two lists, or one).
 std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model);
 // Across and up on a surface of that normal: up as high as it goes (on a deck: ahead), then turned by so many degrees.
-void SurfaceAxes(render::Vec3 normal, float turn, render::Vec3* across, render::Vec3* up);
+// `level`: how nearly straight up a face looks (its normal's y) before its up is the unit's nose and no longer up the face.
+void SurfaceAxes(render::Vec3 normal, float turn, render::Vec3* across, render::Vec3* up, float level = 0.7f);
+render::Vec3 FlatNormalAt(const render::UnitSurface& surface, const PaintPoint& point);  // the flat face's own there, not the smoothed one
 // Where the surface is nearest to a place, both in model units; its texture place in `uv`. `bone`: of this one only (-1: any).
 bool NearestOn(const render::UnitSurface& surface, render::Vec3 place, int bone, PaintPoint* point, float uv[2]);
 // The same, `from` nearest, outside (nearest of what no plate covers), or a side the unit is looked at from: front, back, left, right,
