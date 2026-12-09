@@ -382,7 +382,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -4780,6 +4780,130 @@ struct Panels::Impl {
     if (values.size() > 2) Send("part_thruster_section", id + ",\"section\":" + std::to_string(engineSection + 1) + "," + values.substr(1, values.size() - 2), slid);
   }
 
+  // --- an engine's flame: shown at its nozzles while its tab is open, kept with the engine (part_flame) ---
+
+  struct FlameEdit {  // one engine's flame, every value said (the answer's)
+    std::string preset;
+    float core[3] = {1, 1, 1}, edge[3] = {0.4f, 0.6f, 1}, tip[3] = {1, 0.5f, 0.2f};
+    float length = 6, width = 1, shock = 0, flicker = 1, haze = 1, light = 1, idle = 0.35f, bright = 1, mouth = 0;
+    bool own = false;  // it has values of its own beside its preset's
+  };
+  JsonValue flames;                    // part_flame's last answer
+  std::string flamesOf, flamesDrawn;   // the unit it was asked for; the unit whose flames are drawn
+  uint64_t flamesAt = 0;               // the change it was asked after
+  bool flamesOn = true;                // drawn while the tab is open
+  float flamePower = 1, flamePowerSent = 1;
+  FlameEdit flameEdit;
+  uint32_t flameEditOf = 0;
+  // The engine chosen under Change, with its flame's tab open.
+  bool FlameTab() const {
+    if (!Parts() || partHow != 1 || engineTab != 2 || !partChosen) return false;
+    const std::shared_ptr<const maptool::UnitParts> now = commands->PartsOf(partsOf);
+    const maptool::UnitPart* p = now->Part(partChosen);
+    const maptool::Kit* kit = p && !p->old ? KitNamed(p->kit) : nullptr;
+    const maptool::KitPiece* piece = kit ? kit->Piece(p->piece) : nullptr;
+    return piece && KindOf(*piece) == kThruster;
+  }
+  void TakeFlames(const JsonValue& v) {
+    flames = v, flamesAt = commands->LastChange().number;  // (asked once for this state, whatever the command counts as)
+    if (!dragging) flameEditOf = 0;
+  }
+  // The flames are drawn while an engine's flame tab is open and its switch is on; their values are asked again after every change.
+  void FlamesKeep() {
+    if (commands->Busy() || dragging) return;
+    const bool tab = FlameTab();
+    const std::string wanted = tab && flamesOn ? partsOf : "";
+    const auto took = [this](const JsonValue& v) { TakeFlames(v); };
+    if (flamesDrawn != wanted) {
+      const std::string was = std::exchange(flamesDrawn, wanted);
+      if (!wanted.empty()) flamesOf = wanted, flamePowerSent = flamePower, Run("part_flame", "{\"show\":true,\"power\":" + Number(flamePower) + ",\"unit\":" + maptool::Quoted(wanted) + "}", took);
+      else if (commands->UnitShown() == was) Run("part_flame", "{\"show\":false,\"unit\":" + maptool::Quoted(was) + "}");
+      return;
+    }
+    if (!tab) return;
+    if (!wanted.empty() && flamePowerSent != flamePower) return flamePowerSent = flamePower, Run("part_flame", "{\"power\":" + Number(flamePower) + ",\"unit\":" + maptool::Quoted(partsOf) + "}", took);
+    if (flamesOf == partsOf && flamesAt == commands->LastChange().number) return;
+    flamesOf = partsOf, flamesAt = commands->LastChange().number;
+    Run("part_flame", "{\"unit\":" + maptool::Quoted(partsOf) + "}", took);
+  }
+  static std::string FlameName(const std::string& preset) {  // "uef_lift": "UEF lift"
+    if (preset == "own") return "The unit's own";
+    const size_t cut = preset.find('_');
+    std::string faction = preset.substr(0, cut), rest = cut == std::string::npos ? "" : preset.substr(cut + 1);
+    if (faction == "uef") faction = "UEF";
+    else if (!faction.empty()) faction[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(faction[0])));
+    std::replace(rest.begin(), rest.end(), '_', ' ');
+    return rest.empty() ? faction : faction + " " + rest;
+  }
+  void EngineFlame(const maptool::UnitPart& p) {
+    if (SwitchCard("Show the flames", "At every engine of the unit, while this tab is open.", &flamesOn)) flameEditOf = 0;
+    if (flamesOn) {
+      Gap(8);
+      Slider("Power", &flamePower, 0, 1, {.unit = "%", .as = 100, .plain = 1});
+      Tip("From at rest to full power. It is only how they are shown");
+    }
+    if (flamesOf != partsOf) return Gap(10), Hint("One moment.");
+    if (flameEditOf != p.id) {
+      const JsonValue* mine = nullptr;
+      for (const JsonValue& f : flames["flames"].items)
+        if (static_cast<uint32_t>(f["id"].NumberOr(0)) == p.id) mine = &f;
+      if (!mine) return Gap(10), Hint("One moment.");
+      const JsonValue& f = *mine;
+      FlameEdit e;
+      e.preset = f["preset"].StringOr("own");
+      HexColour(f["core"].StringOr(""), e.core), HexColour(f["edge"].StringOr(""), e.edge), HexColour(f["tip"].StringOr(""), e.tip);
+      const auto number = [&f](const char* name, float otherwise) { return static_cast<float>(f[name].NumberOr(otherwise)); };
+      e.length = number("length", 6), e.width = number("width", 1), e.shock = number("shock", 0), e.flicker = number("flicker", 1), e.haze = number("haze", 1), e.light = number("light", 1), e.idle = number("idle", 0.35f), e.bright = number("bright", 1);
+      e.mouth = number("nozzle_wide", 0);
+      const JsonValue& own = f["own"];
+      for (const char* name : {"core", "edge", "tip"}) e.own = e.own || !own[name].StringOr("").empty();
+      for (const char* name : {"length", "width"}) e.own = e.own || own[name].NumberOr(0) > 0;
+      for (const char* name : {"shock", "flicker", "haze", "light", "idle", "bright"}) e.own = e.own || own[name].NumberOr(-1) >= 0;
+      flameEdit = e, flameEditOf = p.id;
+    }
+    FlameEdit& e = flameEdit;
+    const std::string id = "\"id\":" + std::to_string(p.id);
+    Heading("It burns as");
+    const std::vector<JsonValue>& presets = flames["presets"].items;
+    const float third = (Room() / look.scale - 16) / 3;
+    for (size_t i = 0; i < presets.size(); ++i) {
+      const std::string name = presets[i].StringOr("");
+      if (i % 3) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      const bool on = e.preset == name;
+      if (Button(FlameName(name).c_str(), {.on = on, .enabled = !commands->Busy(), .width = third}) && (!on || e.own)) Run("part_flame", "{" + id + ",\"preset\":" + maptool::Quoted(name) + "}", [this](const JsonValue& v) { TakeFlames(v); });
+      if (name == "own") Tip("The colours of this unit's own exhaust in the game");
+      else if (on && e.own) Tip("Click to take its own values away again");
+    }
+    Heading("Its colours");
+    const auto colour = [&](const char* label, const char* name, float* rgb, const char* tip) {
+      const Slid c = Colour(label, rgb, rgb, "");
+      Tip(tip);
+      if (rgb[0] >= 0) Send("part_flame", id + ",\"" + name + "\":" + maptool::Quoted(Hex(rgb)), c);
+    };
+    colour("Its hot middle", "core", e.core, "The core, where it leaves the nozzle");
+    colour("Its body", "edge", e.edge, "The flame round the core");
+    colour("Its far end", "tip", e.tip, "The fringe it fades into");
+    Heading("Its shape");
+    const auto value = [&](const char* label, const char* name, float* v, float low, float high, const SliderLook& how, const char* tip) {
+      const Slid s = Slider(label, v, low, high, how);
+      if (tip[0]) Tip(tip);
+      Send("part_flame", id + ",\"" + name + "\":" + Number(*v), s);
+    };
+    // (lengths in the nozzle's widths; shown as they are on the unit)
+    const bool sized = e.mouth > 0;
+    value("Length", "length", &e.length, 0.5f, 40, {.unit = sized ? "cm" : "", .as = sized ? e.mouth * 100 : 1, .digits = sized ? 0 : 1, .bySquare = true, .plain = 6}, "At full power");
+    value("Width", "width", &e.width, 0.2f, 4, {.unit = sized ? "cm" : "", .as = sized ? e.mouth * 100 : 1, .digits = 1, .bySquare = true, .plain = 1}, "");
+    value("At rest", "idle", &e.idle, 0, 1, {.unit = "%", .as = 100, .plain = 0.35f}, "How much of its length is left when the engine idles");
+    value("Shock diamonds", "shock", &e.shock, 0, 1, {.unit = "%", .as = 100, .plain = 0}, "The bright knots of a jet at full power");
+    Heading("Its life");
+    value("Brightness", "bright", &e.bright, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}, "");
+    value("Flicker", "flicker", &e.flicker, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}, "");
+    value("Heat haze", "haze", &e.haze, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}, "How much the air behind it bends");
+    value("Its light", "light", &e.light, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}, "On the hull and the ground");
+    Gap(10);
+  }
+
   // --- old parts: what of the unit still wears its old texture, and something new in its place ---
 
   JsonValue oldSeen;       // part_old's answer
@@ -5804,10 +5928,11 @@ struct Panels::Impl {
       if (barrelTab) SectionsPanel(*kit, *piece, *p);
     }
     if (kind == kThruster) {
-      const char* tabs[] = {"The engine", "Its sections"};
-      Choice("##enginetab", tabs, 2, &engineTab);
+      const char* tabs[] = {"The engine", "Its sections", "Its flame"};
+      Choice("##enginetab", tabs, 3, &engineTab);
       Gap(10);
-      if (engineTab) EngineSections(*kit, *piece, *p);
+      if (engineTab == 1) EngineSections(*kit, *piece, *p);
+      else if (engineTab == 2) EngineFlame(*p);
     }
     const Slid slid = kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kThruster ? engineTab ? Slid() : EngineSliders(*piece, &partEdit, false, made ? made->thick : 0) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
     if (kind == kLight) Send("part_light", id + "," + LightValues(partEdit), slid);
@@ -5887,6 +6012,7 @@ struct Panels::Impl {
     const ImGuiIO& io = ImGui::GetIO();
     OldKeep();
     ExhaustsKeep();
+    FlamesKeep();
     if (!Parts() || partHow != 1 || !partChosen) StopDrive();
     if (partTrouble >= 0 && (!Parts() || partHow != 2) && !commands->Busy()) partTrouble = -1, Run("unit_pose", "{\"unit\":" + maptool::Quoted(partsOf) + ",\"rest\":true}");  // (the pose was the check's)
     if (!Parts() || ask != kAskNothing) {
