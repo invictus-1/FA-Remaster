@@ -112,6 +112,13 @@ static std::string ReadBarrel(const JsonValue& p, KitPiece* k) {  // [barrels]
   return "";
 }
 
+static std::string ReadTurretPiece(const JsonValue& p, KitPiece* k) {  // [turrets]
+  std::string why;
+  if (!ReadTurret(p["shape"], &k->turret, &why)) return why;
+  k->size[0] = k->size[1] = k->size[2] = 1;
+  return "";
+}
+
 std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong) {
   std::vector<Kit> kits;
   const std::string root = std::string(render::kUnitLibrary) + "/parts/";
@@ -143,7 +150,7 @@ std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong)
       k.name = p["name"].StringOr(""), k.title = p["title"].StringOr(k.name), k.kind = p["kind"].StringOr("plate");
       k.role = role.empty() ? 0 : kit.Role(role), k.gap = std::max(Read(p["gap"], 0), k.kind == "armor" ? -1e3f : 0.0f);
       why = k.name.empty() || kit.Piece(k.name) ? "a name of its own is needed" : k.role < 0 ? "the kit has no role \"" + role + "\"" : k.kind == "plate" ? ReadPlate(p, &k)
-          : k.kind == "piece" || k.kind == "wire" || k.kind == "armor" ? ReadPiece(p, vfs, folder, kit, &k) : k.kind == "barrel" ? ReadBarrel(p, &k) : "kind is plate, piece, wire, armor or barrel";
+          : k.kind == "piece" || k.kind == "wire" || k.kind == "armor" ? ReadPiece(p, vfs, folder, kit, &k) : k.kind == "barrel" ? ReadBarrel(p, &k) : k.kind == "turret" ? ReadTurretPiece(p, &k) : "kind is plate, piece, wire, armor, barrel or turret";
       if (why.empty() && (k.size[0] < 1e-4f || k.size[1] < 1e-4f || k.size[2] < 1e-5f)) why = "it has no size";
       if (why.empty()) kit.pieces.push_back(std::move(k));
       else wrong->push_back(kit.name + "/" + k.name + ": " + why);
@@ -158,6 +165,12 @@ std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong)
         wrong->push_back(kit.name + "/" + p.name + ": there is no armor \"" + p.armor + "\"");
         p.armor.clear();
       }
+    for (const KitPiece& p : kit.pieces) {
+      if (p.kind != "turret") continue;
+      if (const KitPiece* b = kit.Piece(p.turret.barrel); !p.turret.barrel.empty() && p.turret.barrel != "old" && (!b || b->kind != "barrel")) wrong->push_back(kit.name + "/" + p.name + ": there is no barrel \"" + p.turret.barrel + "\"");
+      for (const TurretFitting& f : p.turret.fittings)
+        if (const KitPiece* on = kit.Piece(f.piece); !on || on->kind != "piece") wrong->push_back(kit.name + "/" + p.name + ": there is no fitting \"" + f.piece + "\"");
+    }
     kits.push_back(std::move(kit));
   }
   return kits;
