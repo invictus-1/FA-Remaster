@@ -34,6 +34,28 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 84. The game's own Fatboy with Savers Unitspack on (done, 2026-12-08)
+
+**What:** with the mod Savers Unitspack on, its definition of `uel0401`
+(`/mods/savers unitspack/hook/unit/uel0401/uel0401_unit.bp`, a whole blueprint, not a merge) is never registered, so
+the game's own stays, with its script, mesh and stats. A local fix like `antares-rework/duplicates.lua`, `always = true`.
+
+**Why:** Chris, 2026-12-08, asked which Fatboy the game should use with that mod on, ours or the mod's: "Ours". The
+mod's has another skeleton (73 bones, other names). Our remaster is drawn over it: its turrets do not turn and the tank
+is built behind the hull.
+
+**The same for `ues0401` and `xrl0403`** (added 19:56; Chris: "Yes, ours too"): the mod replaces both whole as well, with
+extra guns, doors and a factory on bones our models do not have. Its five other files are merges and stay.
+
+**For now, easy to lift again:** Chris: "when the time comes for the mod variants we will use our model as a base and make the
+mod versions till then we just use ours".
+
+**Blocking:** no.
+
+**Answer:** done by the engine (the local mod savers-unitspack-fix), switched on by the ui (625edf04). Seen in game films with the
+pack and the fix on: the Fatboy's turrets swing and fire, its tank is built in the bay and rolls out; the Atlantis sails, the
+Megalith walks.
+
 ## 83. To the ENGINE track: a map overlay's heights read from bytes (2026-12-07; the lifted world; blocking only for an overlay in an archive)
 
 **What:** `MapOverlay::ReadHeights(path)` reads a file on the disk. The game finds an overlay through the virtual file system

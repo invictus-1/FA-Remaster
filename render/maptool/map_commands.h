@@ -453,6 +453,9 @@ class MapCommands {
   bool TreadsRun(const std::string& unit) const;
   std::string TreadPreset(const std::string& unit, const Kit& kit, const char* kind) const;
   bool DoTread(const std::string& name, const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
+  double lightsAt_ = -1;  // [smalllights] (0 and on: they stand still at that second)
+  bool EditPart(const render::JsonValue& v, const std::string& unit, UnitPart* p, std::string* why) const;
+  bool DoLight(const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
   struct HiddenFaces;
   void HideFaces(render::gfx::Device& device);
   std::vector<uint32_t> HiddenOf(const std::string& unit) const;
