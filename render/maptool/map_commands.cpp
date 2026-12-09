@@ -306,6 +306,7 @@ const std::vector<Command>& Commands() {
         {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (part_at's place)"},
         {"from", "text", false, 0, 0, "places: outside (the nearest surface nothing covers), nearest, or front, back, left, right, above, below: the first surface met there, seen from that side (outside)"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
+        {"alike", "yesno", false, 0, 0, "a barrel with weapon: on every weapon with equal barrels too (no)"},
         {"weapon", "number", false, 1, 100, "a barrel: in place of the old ones of this weapon (part_barrels), no places needed: their line, length, thickness and bones are taken, and they are no longer drawn"},
         {"size", "number", false, 0.02, 50, "all of it, times the kit's (1)"},
         {"width", "number", false, 0.0005, 100, "world units; edges, corners and bolts keep their size; a wire's: how thick it is (the kit's, times size; null: that again)"},
@@ -336,6 +337,7 @@ const std::vector<Command>& Commands() {
         {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
         {"length", "number", false, 0.001, 1000, "a barrel: world units; in place of an old one it goes back from its muzzle (the old one's, or the kit's); null: that again"},
         {"sections", "sections", false, 0, 0, "a barrel: all its sections from its foot to its muzzle, each {shape, length, thick, thick_end, tone, bevel, sides, count, moves} (the kit's; part_section changes one); null: the kit's again"},
+        {"detail", "number", false, 0.2, 1, "a barrel: 1 all of it, less: fewer sides and cut edges (by the unit's size); null: that again"},
         {"spacing", "number", false, 0.001, 100, "a barrel, count of them side by side: world units between two (as near as they go)"},
         {"layout", "text", false, 0, 0, "a barrel, count of them: side, stack or ring (side)"},
         {"aim", "text", false, 0, 0, "a barrel put there by hand: out of the surface, ahead or up (out)"},
@@ -388,9 +390,12 @@ const std::vector<Command>& Commands() {
         {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
         {"length", "number", false, 0.001, 1000, "a barrel: world units; in place of an old one it goes back from its muzzle (the old one's, or the kit's); null: that again"},
         {"sections", "sections", false, 0, 0, "a barrel: all its sections from its foot to its muzzle, each {shape, length, thick, thick_end, tone, bevel, sides, count, moves} (the kit's; part_section changes one); null: the kit's again"},
+        {"detail", "number", false, 0.2, 1, "a barrel: 1 all of it, less: fewer sides and cut edges (by the unit's size); null: that again"},
         {"spacing", "number", false, 0.001, 100, "a barrel, count of them side by side: world units between two (as near as they go)"},
         {"layout", "text", false, 0, 0, "a barrel, count of them: side, stack or ring (side)"},
         {"aim", "text", false, 0, 0, "a barrel put there by hand: out of the surface, ahead or up (out)"},
+        {"alike", "yesno", false, 0, 0, "in place of old parts (part_replace): every one of that shape"},
+        {"with", "yesno", false, 0, 0, "the same: what sits on them too"},
         {"bore", "number", false, 0, 0.95, "a barrel: its muzzle's opening, a share of its end, 0 closed (the kit's)"},
         {"bore_tone", "text", false, 0, 0, "a barrel: inside it: a tone, glow, or #rrggbb lit in that colour (dark)"},
         {"keep_old", "yesno", false, 0, 0, "a barrel with weapon: the old one stays to be seen too (no)"},
@@ -420,6 +425,34 @@ const std::vector<Command>& Commands() {
         {"moves", "yesno", false, 0, 0, "it slides with the recoil"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
+      {"part_replace",
+       "In place of old parts of the unit, under the places given: a plate or a piece of the kit as large as the old part was, or (same) the old part's own shape in a clean tone of the kit, without its old texture, or (none) nothing. "
+       "An old part is what hangs together. It is a part like the others: part_set changes it, part_remove brings the old one back.",
+       {{"piece", "text", false, 0, 0, "a plate or piece of the kit, same or none (same)"},
+        {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot, each on an old part, on the side that looks out"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (part_old's place)"},
+        {"from", "text", false, 0, 0, "places: as part_add's (outside)"},
+        {"alike", "yesno", false, 0, 0, "every old part of that shape too (no)"},
+        {"with", "yesno", false, 0, 0, "what sits on it too, bolts and small boxes (yes)"},
+        {"mirror", "yesno", false, 0, 0, "the one on the unit's other side too (no)"},
+        {"kit", "text", false, 0, 0, "a faction's (the unit's own)"},
+        {"tone", "text", false, 0, 0, "a tone of the kit or #rrggbb"},
+        {"size", "number", false, 0.02, 50, "of its edges and rims, times the kit's (1)"},
+        {"width", "number", false, 0.0005, 100, "world units (as wide as the old one)"},
+        {"height", "number", false, 0.0005, 100, "the same"},
+        {"thickness", "number", false, 0.0005, 100, "the same"},
+        {"turn", "number", false, -360, 360, "quarters, 90, 180 or 270: its top end to another side (0)"},
+        {"lift", "number", false, -10, 10, "world units farther out (0)"},
+        {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army or off"},
+        {"strength", "number", false, 0, 1, "of its lights"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (one undo)"}}},
+      {"part_old",
+       "What of the unit still wears its old texture and how sharp it is there: shares of all that is seen (old; blurred, below enough; ours, new parts and new colour), and the worst old parts first, each with a place for part_replace. "
+       "show colours them on the unit: red the most blurred, then orange, yellow, light green, green sharp enough; blue in a colour of ours.",
+       {{"show", "yesno", false, 0, 0, "coloured, or no longer"}, {"enough", "number", false, 1, 100000, "texture pixels a world unit that are sharp enough (200, or the last given)"}, {"most", "number", false, 0, 500, "so many old parts listed (12)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"part_remove",
        "Takes a part off, or all of them.",
        {{"id", "number", false, 1, 4294967295.0, "which"}, {"all", "yesno", false, 0, 0, "all of them (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}, {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
@@ -1096,7 +1129,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_barrels", "part_show", "part_at", "part_check", "part_save", "part_style"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_old", "part_barrels", "part_show", "part_at", "part_check", "part_save", "part_style"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};

@@ -461,6 +461,7 @@ bool PartMaker::AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart
   for (size_t i = 0; i < points.size(); i += part.weapon ? 2 : 1) {
     BarrelLine line;
     line.thick = part.thickness > 0 ? part.thickness : piece.size[2] * part.size, line.bore = part.bore >= 0 ? part.bore : piece.bore;
+    line.detail = part.detail > 0 ? part.detail : std::clamp(extent_ / 7, 0.45f, 1.0f);
     const PaintPoint &base = points[i], &end = points[part.weapon ? i + 1 : i];
     line.fixed = base.bone, line.moving = end.bone;
     line.along = part.weapon ? end.normal : part.aim == "ahead" ? Vec3{0, 0, 1} : part.aim == "up" ? Vec3{0, 1, 0} : base.normal;
@@ -492,6 +493,10 @@ bool PartMaker::AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart
 
 std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& part, bool rough, std::string* why) const {
   const KitPiece* piece = kit.Piece(part.piece);
+  const bool plainOld = part.old && (part.piece == "same" || part.piece == "none");
+  static const KitPiece bare;
+  if (part.old && piece && piece->kind != "plate" && piece->kind != "piece") return *why = "in place of an old part goes a plate or a piece, same or none", nullptr;
+  if (plainOld) piece = &bare;
   if (!piece) return *why = "the kit " + kit.name + " has no piece \"" + part.piece + "\"", nullptr;
   if (part.points.empty()) return *why = "it has no place on the unit", nullptr;
   if (piece->kind == "armor") return *why = "\"" + piece->name + "\" goes over a wire: a wire's value armor", nullptr;
@@ -537,12 +542,13 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
   const std::vector<std::vector<PaintPoint>> sides = PaintSides(both, *model_);
   const float wide0 = part.width > 0 ? part.width : piece->size[0] * part.size, high = part.height > 0 ? part.height : piece->size[1] * part.size;
   const float thick = part.thickness > 0 ? part.thickness : piece->size[2] * part.size;
-  if (!part.fill.empty()) {
+  if (part.old && !AddOld(plainOld ? nullptr : piece, part, sides, roles, part.tone.empty() ? roles[0] : lit(tone), &raw, made.get(), why)) return nullptr;
+  if (!part.old && !part.fill.empty()) {
     if (piece->kind != "plate") return *why = "fill is for plates", nullptr;
     if (!AddFaces(*piece, part, sides, roles[static_cast<size_t>(piece->role)], &raw, made.get(), why)) return nullptr;
   }
   for (const std::vector<PaintPoint>& side : sides) {
-    if (!part.fill.empty()) break;
+    if (part.old || !part.fill.empty()) break;
     const bool flip = &side != &sides[0];
     std::vector<PaintPoint> points = side;
     if (part.bone >= 0) {
@@ -616,14 +622,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
     }
   }
   if (raw.triangles.size() > 400000) return *why = "that would be " + std::to_string(raw.triangles.size()) + " triangles: fewer or larger ones", nullptr;
-  // (which way round the unit's own triangles go)
-  size_t same = 0, all = 0;
-  const render::UnitSurface& s = *surface_;
-  for (size_t i = 0; i + 2 < s.corners.size(); i += 3 * std::max<size_t>(s.corners.size() / 3000, 1), ++all) {
-    const Vec3 a = s.points[s.corners[i]];
-    same += Dot(Cross(s.points[s.corners[i + 1]] - a, s.points[s.corners[i + 2]] - a), s.normals[s.corners[i]]) > 0;
-  }
-  Finish(raw, palette, same * 2 < all, extent_ * 2e-6f, made.get());
+  Finish(raw, palette, Turned(), extent_ * 2e-6f, made.get());
   return made;
 }
 

@@ -412,6 +412,15 @@ class MapCommands {
   struct HiddenFaces;
   void HideFaces(render::gfx::Device& device);
   std::vector<uint32_t> HiddenOf(const std::string& unit) const;
+  struct ShownFace {  // [oldparts]
+    OldFace face;
+    float share = 0;       // of what is sharp enough
+    bool painted = false;  // in a colour of ours
+  };
+  std::vector<ShownFace> OldFacesOf(const std::string& unit);
+  std::string OldJson(const std::string& unit, size_t most);
+  std::string oldShown_;  // the unit shown so
+  float oldEnough_ = 200;
   std::map<std::string, std::shared_ptr<HiddenFaces>> hiddenFaces_;
   bool ReadParts(const std::string& unit, std::string* why);
   bool SaveParts(const std::string& unit, std::string* why, std::string* json);
