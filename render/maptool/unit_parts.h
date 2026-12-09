@@ -15,6 +15,7 @@
 #include "map_lights.h"
 #include "part_lights.h"
 #include "part_space.h"
+#include "part_thrusters.h"
 #include "part_treads.h"
 #include "part_turrets.h"
 #include "unit_faces.h"
@@ -70,6 +71,7 @@ struct KitPiece {
   TreadShape tread;                     // [treads] a tread's, a wheel's
   WheelShape wheel;
   LightShape light;                     // [smalllights] a light's
+  ThrusterShape thruster;               // [thrusters] an engine's
 };
 struct Kit {
   std::string name, title;  // name: its folder
@@ -88,6 +90,7 @@ struct RawPart;
 // [treads] A wheel or a tread of the kit, for its picture.
 void TreadPicture(const Kit& kit, const KitPiece& piece, std::vector<KitRole>* palette, RawPart* raw);
 void LightPicture(const Kit& kit, const KitPiece& piece, std::vector<KitRole>* palette, RawPart* raw);  // [smalllights]
+void ThrusterPicture(const Kit& kit, const KitPiece& piece, std::vector<KitRole>* palette, RawPart* raw);  // [thrusters]
 
 // A small picture of a piece, for a list: RGBA, rows from the top, clear round it (a wire: a bow of its links). `army`: the army's colour, 0..1.
 std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int width, int height, const float army[3]);
@@ -139,6 +142,9 @@ struct UnitPart {
   WheelShape wheel;
   // [smalllights] A row of lights, on one place or along a path (height below 0: none of its own, the kit's)
   LightShape light = [] { LightShape s; s.height = -1; return s; }();
+  // [thrusters] An engine's points: one each, where its nozzle ends (anchor: its middle, its intake). thickness: its body's width; length: all of it;
+  // aim: which way its flame goes, back (""), down, out, bone (as its bone points), ahead, up; count, layout, spacing: several side by side
+  ThrusterShape thruster;
   bool operator==(const UnitPart&) const = default;
 };
 struct UnitParts {
@@ -324,6 +330,7 @@ class PartMaker {
   bool AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   bool AddTreads(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   bool AddLightRows(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
+  bool AddThrusters(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;  // [thrusters]
   const UnitFaces& Faces() const;
   void AddPiece(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, const std::vector<int>& roles, RawPart* raw, MadePart* made) const;
   bool AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const;

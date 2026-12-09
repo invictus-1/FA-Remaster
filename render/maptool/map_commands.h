@@ -405,7 +405,8 @@ class MapCommands {
   struct Outline;
   std::shared_ptr<Outline> outline_;
   bool DoOutline(const std::string& name, const render::JsonValue& v);
-  void LayOutline(const render::Camera& from);
+  void LayOutline(const render::Camera& from);  // all the tool's own lines
+  void LayOriginal(const render::Camera& from);
   // [unitparts] (map_parts.cpp) The part_ commands.
   bool DoParts(const std::string& name, const render::JsonValue& v);
   struct PartBench;
@@ -462,6 +463,16 @@ class MapCommands {
   double lightsAt_ = -1;  // [smalllights] (0 and on: they stand still at that second)
   bool EditPart(const render::JsonValue& v, const std::string& unit, UnitPart* p, std::string* why) const;
   bool DoLight(const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
+  // [thrusters]
+  struct Exhaust {
+    int bone = 0;
+    std::string from;  // beam: its blueprint hangs an exhaust beam on it; name: its name says so
+  };
+  std::vector<Exhaust> ExhaustsOf(const std::string& unit);
+  std::string exhaustsShown_;  // the unit whose exhaust bones are drawn
+  render::Vec3 exhaustLow_, exhaustHigh_;  // its surface at rest, world units
+  void LayExhausts();
+  bool DoThruster(const std::string& name, const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
   struct HiddenFaces;
   void HideFaces(render::gfx::Device& device);
   std::vector<uint32_t> HiddenOf(const std::string& unit) const;
