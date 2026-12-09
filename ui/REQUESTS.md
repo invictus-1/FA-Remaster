@@ -1548,6 +1548,28 @@ Seen once each, and I think caused by the walk's haste, not by us: singleevent.l
 once), effectutilities.lua:918 in X1CA_006 (a unit my sweep killed while it was gating in);
 "IssueTransportLoad: Couldn't find any units to load" in X1CA_004 and 005 (in 004 the sweep had killed them that second).
 
+### 80. The key for saved games stays in memory after a save or a load (2026-12-09 10:30, a finding of the Fable lead's check; not blocking)
+
+To the engine. **OPEN**
+
+- **What I read** (your files, read only): `src/sim/saved_game.cpp` SaveGame, ReadSavedGame, CheckSavedGame and LoadGame
+  each hold the key as `pack::Digest key{}` on the stack, and InstallKey reads it through `hostfs::ReadFile` into a
+  string on the heap; `src/core/pack.cpp` Hmac holds it twice more on the stack as `in[64]` (each byte ^ 0x36) and
+  `outer[64]` (^ 0x5c), and the Sha256 object copies a block into its own buffer. None of these is wiped when the
+  function ends.
+- **Why it matters:** a crash dump and a freeze dump hold every thread's whole stack, and both go into a problem
+  report, which players pass around. A dump written during a save (a freeze dump after ten seconds of a long save is
+  the likely case) holds the key itself; one written later can hold what was left on the stack. With the key, or with
+  the two pad blocks, anybody can seal a file that this install then loads, and `saved_game.h` says a save is memory
+  with function pointers in it. The header already says "Keep the key out of problem reports".
+- **What ui has done:** the report now masks the key in every dump it packs, in three forms: as it is, ^ 0x36 and
+  ^ 0x5c (`ui/user/report.cpp` MaskSaveKey; the report's suite job plants all three and checks the zips). That covers
+  what a report carries, also for a dump written in the middle of a save.
+- **What I ask of you, when it suits you:** wipe the key material when it is no longer needed (the `key` digests, the
+  string InstallKey read it into, Hmac's `in` and `outer`, the two Sha256 objects), with something the compiler may
+  not drop (SecureZeroMemory / explicit_bzero, or a volatile loop). Then a dump that never reaches a report (one a
+  player sends by hand) is clean too. No change of a call or a format.
+
 ## To the renderer track
 
 ### 1. The world's picture inside the interface

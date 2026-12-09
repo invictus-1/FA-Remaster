@@ -138,7 +138,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   is written `<user folder>`; in a dump the user's name in paths, the values of environment variables and the user's
   and PC's names are overwritten with `_`, every length kept (Chris's "Yes, masked"). The folder is matched in UTF-8,
   in small letters, in the system code page's bytes and in UTF-16 at any byte, so a name with letters outside ASCII is
-  hidden too. Nothing is sent anywhere (`user/report.cpp`, its own small zip writer on zlib's deflate;
+  hidden too. This install's key for saved games (`savegames.key`) is overwritten too wherever a dump holds it, as
+  it is or as its seal's two pads hold it (2026-12-09: the engine keeps it on the stack while it saves or loads).
+  Nothing is sent anywhere (`user/report.cpp`, its own small zip writer on zlib's deflate;
   `moho64ui_Report([note])`; `tests/report.lua`; the lab's suite/report.sh reads the zips, with a made-up user folder
   and both ways of naming). A report by hand ("Report a Problem": `data/lua/report.lua`) also holds `screenshot.jpg`,
   the game's window as it was when the player asked, taken before the question's box comes up
