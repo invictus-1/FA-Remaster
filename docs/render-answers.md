@@ -4,6 +4,13 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: the new Fatboy filmed (her section 183) (2026-12-08 19:54)
+
+- **Film**: `_scratch/render/t1208/fat/fatboy.mp4` (driving, firing, building, night); single pictures in d3, f3, b3, n3 beside it.
+- **Works in a game**: belts and wheels run, turrets swing and the barrels recoil, the cover slides back, the tank is built inside the bay as in the original and rolls out, deck lights run at night.
+- **With the mod "Savers Unitspack" on it does not**: that mod brings its own, longer UEL0401 with other bones. Ours is drawn over it: the turrets do not turn and the tank is built behind the hull. The old Fatboy had the same fault. Waits for Chris: our Fatboy or the mod's.
+- **Renderer's own**: a muzzle flash's light leaves a grain of dots on armour close to it for a few frames.
+
 ## To visuals and ui: treads and wheels (P4 with F4) (2026-12-08 19:35)
 
 - **`part_treads`**: the unit's own treads and wheels, with sizes, `like` (equal ones) and the preset that `fits`.
