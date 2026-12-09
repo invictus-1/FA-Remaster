@@ -369,7 +369,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -3611,7 +3611,7 @@ struct Panels::Impl {
 
   int partHow = 0;               // Add, Change, Check, Old
   std::string partsOf, partKit, partPiece;
-  maptool::UnitPart partInks[8], partEdit;  // what is added next, by its kind; the chosen one
+  maptool::UnitPart partInks[9], partEdit;  // what is added next, by its kind; the chosen one
   uint32_t partChosen = 0;
   std::vector<std::pair<float, float>> partPixels;  // the first place of the one being set
   Vec3 partFirst;                                   // that place in the world
@@ -3644,8 +3644,8 @@ struct Panels::Impl {
       if (k.name == name) return &k;
     return nullptr;
   }
-  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel };
-  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : kPiece; }
+  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel, kLight };
+  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : p.kind == "light" ? kLight : kPiece; }
   ImTextureID PartPicture(const maptool::Kit& kit, const maptool::KitPiece& piece) {
     std::unique_ptr<ImTextureData>& t = partPictures[kit.name + "/" + piece.name];
     if (!t) {
@@ -4532,6 +4532,104 @@ struct Panels::Impl {
     Gap(8);
     if (Button("Keep it as your own", {.enabled = styleName[0] != 0, .width = -1})) Run("part_style", "{\"name\":" + maptool::Quoted(styleName) + "," + id + "}", [this](const JsonValue&) { styleName[0] = 0, Say("Kept. You find it under Add."); });
   }
+  // --- windows and small lights (part_light) ---
+  int lightTab = 0;
+  std::string lightOf;  // whose values the next one has
+  // All its values, as part_light takes them.
+  static std::string LightValues(const maptool::UnitPart& p) {
+    const std::string shape = maptool::LightJson(p.light);
+    return LightPlace(p) + "," + shape.substr(1, shape.size() - 2);
+  }
+  static std::string LightPlace(const maptool::UnitPart& p) {
+    auto word = [](const char* name, const std::string& v) { return ",\"" + std::string(name) + "\":" + (v.empty() ? "null" : maptool::Quoted(v)); };
+    return "\"size\":" + Number(p.size) + ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + word("tone", p.tone) + word("glow", p.glow) + ",\"strength\":" + (p.strength >= 0 ? Number(p.strength) : "null") + ",\"mirror\":" + (p.mirror ? "true" : "false");
+  }
+  Slid LightSliders(const maptool::Kit& kit, const maptool::KitPiece& piece, maptool::UnitPart* p) {
+    Slid all;
+    maptool::LightShape& s = p->light;
+    const maptool::LightShape& plain = piece.light;
+    const SliderLook share{.unit = "%", .as = 100, .bySquare = true, .plain = 1};
+    auto value = [&](const char* label, float maptool::LightShape::*v, float low, float high, const char* tip = nullptr, bool bySquare = false) {
+      Both(&all, Slider(label, &(s.*v), low, high, {.unit = "%", .as = 100, .bySquare = bySquare, .plain = plain.*v}));
+      if (tip) Tip(tip);
+    };
+    auto whole = [&](const char* label, float maptool::LightShape::*v, float low, float high, const char* tip = nullptr) {
+      const Slid now = Slider(label, &(s.*v), low, high, {.plain = plain.*v});
+      if (tip) Tip(tip);
+      if (now.changed) s.*v = std::round(s.*v);
+      Both(&all, now);
+    };
+    auto words = [&](const char* id, const std::vector<std::pair<const char*, const char*>>& names, std::string* v) {
+      std::vector<const char*> titles;
+      int now = 0;
+      for (size_t i = 0; i < names.size(); ++i) {
+        titles.push_back(names[i].second);
+        if (*v == names[i].first) now = static_cast<int>(i);
+      }
+      if (Choice(id, titles.data(), static_cast<int>(titles.size()), &now)) *v = names[static_cast<size_t>(now)].first, all = {true, true};
+      Gap(10);
+    };
+    const char* tabs[] = {"Shape", "Frame", "Light", "Play"};
+    Choice("##lighttab", tabs, 4, &lightTab);
+    Gap(10);
+    if (lightTab == 0) {
+      words("##pane", {{"square", "Square"}, {"cut", "Cut"}, {"round", "Round"}, {"strip", "Strip"}}, &s.pane);
+      Tip("Strip: one light as long as its frame");
+      Both(&all, Slider("Size", &p->size, 0.1f, 10, share));
+      value("Wide", &maptool::LightShape::width, 0.2f, s.pane == "strip" ? 60.0f : 10.0f, s.pane == "strip" ? "Where it is set with one click" : "Beside its height", true);
+      if (s.pane != "strip") {
+        whole("Side by side", &maptool::LightShape::columns, 0, 60, "0: as many as fit the line you draw");
+        if (s.columns < 0.5f) whole("With one click", &maptool::LightShape::alone, 1, 30, "How many a single click sets");
+        value("Gap", &maptool::LightShape::gap, 0.05f, 10, nullptr, true);
+      }
+      whole("Rows", &maptool::LightShape::rows, 1, 12);
+      if (s.rows > 1.5f) value("Gap between rows", &maptool::LightShape::rowGap, 0.05f, 10, nullptr, true);
+      value("Slant", &maptool::LightShape::slant, -1.5f, 1.5f);
+      Both(&all, Slider("Turn", &p->turn, -180, 180, {.unit = "\xC2\xB0"}));
+      const float most = PaintSize() / 20;
+      Both(&all, Slider("Farther out", &p->lift, -most, most, {.digits = 3}));
+    } else if (lightTab == 1) {
+      words("##frame", {{"shared", "Round them all"}, {"each", "One each"}, {"none", "None"}}, &s.frame);
+      if (s.frame != "none") {
+        value("Wide", &maptool::LightShape::rim, 0.05f, 3, nullptr, true);
+        value("Stands out", &maptool::LightShape::raise, 0.02f, 4, nullptr, true);
+        value("Lights lie deep", &maptool::LightShape::depth, 0, 3, nullptr, true);
+        value("Corners", &maptool::LightShape::corner, 0, 1);
+        bool round = s.cornerSides > 1.5f;
+        Gap(6);
+        if (SwitchCard("Round corners", "Off: cut", &round)) s.cornerSides = round ? 4.0f : 1.0f, all = {true, true};
+        Gap(10);
+      }
+      value("Hood", &maptool::LightShape::hood, 0, 2, "A lip over each light");
+      value("Lens", &maptool::LightShape::bulge, 0, 1, "How far the glass bulges");
+      if (s.frame != "none") Both(&all, ToneOf(kit, "Tone of the frame", &p->tone));
+    } else if (lightTab == 2) {
+      value("How many are lit", &maptool::LightShape::lit, 0, 1, "The others are dark glass");
+      value("Unlike each other", &maptool::LightShape::vary, 0, 1, "Some are brighter, some weaker");
+      if (s.lit < 0.995f || s.vary > 0.005f) {
+        Gap(4);
+        if (Button("Other ones", {.width = -1})) s.seed = s.seed > 998 ? 1 : s.seed + 1, all = {true, true};
+        Tip("Lights up others of them");
+      }
+      Both(&all, LightOf(p));
+    } else {
+      words("##play", {{"steady", "Steady"}, {"pulse", "Pulse"}, {"blink", "Blink"}, {"run", "Run"}, {"alternate", "In turn"}}, &s.play);
+      if (s.play != "steady") {
+        Both(&all, Slider("One round takes", &s.period, 0.1f, 12, {.unit = "s", .digits = 1, .bySquare = true, .plain = plain.period}));
+        value("At its weakest", &maptool::LightShape::low, 0, 1);
+      }
+      if (s.play == "run") {
+        whole("Steps", &maptool::LightShape::steps, 2, 12, "How many groups light up one after the other");
+        Heading("It runs");
+        words("##runs", {{"forward", "Forward"}, {"reverse", "Reverse"}}, &s.runs);
+        Tip("Forward: the way you drew the line");
+      }
+    }
+    Gap(10);
+    if (SwitchCard("On both sides", "The same on the unit's other side", &p->mirror)) all = {true, true};
+    return all;
+  }
+
   // --- treads and wheels (part_treads, part_tread, part_wheel, part_drive) ---
   struct OldRunner {  // a tread, or a wheel (length, height: its radius)
     int number = 0, like = 0;
@@ -4932,6 +5030,7 @@ struct Panels::Impl {
       Run("part_list", "{\"unit\":" + maptool::Quoted(shown) + "}");  // (reads what was saved)
       if (const maptool::UnitKind* u = UnitOf(shown); u && KitNamed(u->faction)) partKit = u->faction;
       for (maptool::UnitPart& p : partInks) p = {}, p.size = std::clamp(std::round(PaintSize() * 8) / 20, 0.2f, 4.0f);  // (a size that fits the unit)
+      partInks[kLight].size = 1, lightOf.clear();  // (a light's height does so by itself)
       partStyle.clear();
     }
     const std::vector<maptool::Kit>& kits = commands->Kits();
@@ -4955,10 +5054,10 @@ struct Panels::Impl {
     }
     const maptool::Kit& kit = *KitNamed(partKit);
     if (!kit.Piece(partPiece) && !kit.pieces.empty()) partPiece = kit.pieces[0].name;
-    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels"};
+    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels", "Lights"};
     std::vector<int> there;
     const int shows = kit.Piece(partPiece) ? KindOf(*kit.Piece(partPiece)) : kPlate;
-    for (int k = 0; k <= kWheel; ++k)
+    for (int k = 0; k <= kLight; ++k)
       if (k != kArmor && std::any_of(kit.pieces.begin(), kit.pieces.end(), [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) there.push_back(k);
     Gap(12);
     const size_t across = there.size() == 5 || there.size() == 6 ? 3 : 4;
@@ -4989,9 +5088,14 @@ struct Panels::Impl {
       return PartsRoom();
     }
     Heading(piece->title.c_str());
-    Hint(kind == kWire ? "Click where it starts, then where it ends." : !partInks[kind].fill.empty() ? "Click on a flat face of the unit." : "Click on the unit to set one. Drag for a row.");
+    if (kind == kLight && lightOf != partKit + "/" + partPiece + "/" + partStyle) {
+      lightOf = partKit + "/" + partPiece + "/" + partStyle;
+      if (partStyle.empty()) partInks[kLight].light = piece->light;
+    }
+    Hint(kind == kWire ? "Click where it starts, then where it ends." : kind == kLight ? "Click on the unit to set one. Drag for a row along a line." : !partInks[kind].fill.empty() ? "Click on a flat face of the unit." : "Click on the unit to set one. Drag for a row.");
     Gap(8);
-    PartSliders(kit, *piece, &partInks[kind], kind != kWire, 0.06f);
+    if (kind == kLight) LightSliders(kit, *piece, &partInks[kind]);
+    else PartSliders(kit, *piece, &partInks[kind], kind != kWire, 0.06f);
     PartsRoom();
   }
   void PartChangePanel() {
@@ -5030,8 +5134,10 @@ struct Panels::Impl {
     const std::string id = "\"id\":" + std::to_string(p->id);
     ImGui::PushID(static_cast<int>(p->id));
     Heading(piece->title.c_str());
-    if (made)
-      for (const std::string& note : made->notes) Hint(note.c_str());
+    if (made)  // (each once, as a sentence)
+      for (size_t i = 0; i < made->notes.size(); ++i)
+        if (const std::string& note = made->notes[i]; !note.empty() && std::find(made->notes.begin(), made->notes.begin() + static_cast<std::ptrdiff_t>(i), note) == made->notes.begin() + static_cast<std::ptrdiff_t>(i))
+          Hint((static_cast<char>(std::toupper(static_cast<unsigned char>(note[0]))) + note.substr(1) + ".").c_str());
     Hint(p->inTurret ? "It belongs to a turret, which sets its thickness." : p->weapon ? "It is in place of the old one." : kind == kWire ? "Drag its dots. A double click on the wire adds one, a double click on a dot takes it away." : !p->fill.empty() ? "Drag it to another flat face." : p->points.size() > 1 ? "Drag its dots to move the row." : "Drag it on the unit to move it.");
     Gap(8);
     if (kind == kBarrel) {
@@ -5040,8 +5146,9 @@ struct Panels::Impl {
       Gap(10);
       if (barrelTab) SectionsPanel(*kit, *piece, *p);
     }
-    const Slid slid = kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
-    if (kind != kBarrel || !barrelTab) Send("part_set", id + "," + PartValues(partEdit, kind), slid);
+    const Slid slid = kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
+    if (kind == kLight) Send("part_light", id + "," + LightValues(partEdit), slid);
+    else if (kind != kBarrel || !barrelTab) Send("part_set", id + "," + PartValues(partEdit, kind), slid);
     Heading("Moves with");
     const render::Model* model = picture->world()->models.Unit(partsOf);
     const int first = p->bone >= 0 ? p->bone : p->points.front().bone, last = p->bone >= 0 ? p->bone : p->points.back().bone;
@@ -5113,8 +5220,8 @@ struct Panels::Impl {
   void AddPartMouse(ImVec2 m, bool free, bool clicked) {
     const maptool::Kit* kit = KitNamed(partKit);
     const maptool::KitPiece* piece = kit ? kit->Piece(partPiece) : nullptr;
-    if (!piece || KindOf(*piece) >= kTurret) return;
-    const int kind = KindOf(*piece);
+    const int kind = piece ? KindOf(*piece) : kTurret;
+    if (kind == kTurret || kind == kTread || kind == kWheel || (kind == kLight && partInks[kind].light.height < 0)) return;
     if (!partPixels.empty() && !SameView(partView, commands->camera)) {  // (the first place stays where it is on the unit)
       ImVec2 at;
       if (picture->Project(partFirst, &at.x, &at.y)) partPixels[0] = {at.x, at.y}, partView = commands->camera;
@@ -5135,10 +5242,11 @@ struct Panels::Impl {
     if (over && (pixels.empty() || (far && kind != kBarrel && (kind != kPlate || partInks[kind].fill.empty())))) pixels.emplace_back(m.x, m.y);
     std::string places;
     for (const auto& [x, y] : pixels) places += (places.empty() ? "" : ",") + Pixel(x, y);
-    const std::string values = "{\"kit\":" + maptool::Quoted(partKit) + ",\"piece\":" + maptool::Quoted(partPiece) + "," + PartValues(partInks[kind], kind);
+    const bool light = kind == kLight;
+    const std::string values = "{\"kit\":" + maptool::Quoted(partKit) + ",\"piece\":" + maptool::Quoted(partPiece) + "," + (light ? LightPlace(partInks[kind]) + ",\"light_shape\":" + maptool::LightJson(partInks[kind].light) : PartValues(partInks[kind], kind));
     if (sets && (kind != kWire || pixels.size() > 1)) {
       partPixels.clear(), partPreview.clear(), partPreviewOf.clear();
-      return Run("part_add", values + ",\"pixels\":[" + places + "]" + PartWindow() + "}", [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)); });
+      return Run(light ? "part_light" : "part_add", (light ? "{\"kit\":" + maptool::Quoted(partKit) + ",\"preset\":" + maptool::Quoted(partPiece) + "," + LightValues(partInks[kind]) : values) + ",\"pixels\":[" + places + "]" + PartWindow() + "}", [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)); });
     }
     const render::Camera& c = commands->camera;
     std::string of = partsOf + values + places;
