@@ -207,6 +207,7 @@ const std::vector<Command>& Commands() {
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
         {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5); heat: how strong the stain is, 0 to 1 (0.6)"},
+        {"slope_up", "yesno", false, 0, 0, "mark: on a face that slopes its tops point up the slope, and only on a nearly level one at the nose (a new one: yes; no: at the nose on every face that looks more up than sideways, as marks kept before were)"},
         {"shape", "text", false, 0, 0, "mark: text, stripes, chevrons, band, arrow or ring (text)"},
         {"text", "text", false, 0, 0, "mark: its letters, A to Z, 0 to 9, space, - . / (32 at most); height is theirs, the width follows"},
         {"color2", "colour", false, 0, 1, "mark: the second colour of stripes and chevrons, a ring's middle; null: none (none)"},
@@ -242,6 +243,7 @@ const std::vector<Command>& Commands() {
         {"spacing", "number", false, 0.0005, 100, "bolts, vents in a row, lines side by side: from one to the next (three times size; vents one and a half times)"},
         {"count", "number", false, 1, 2000, "bolts, vents in a row: so many from the first place to the last, instead of spacing"},
         {"height", "number", false, 0.0005, 100, "a vent's, a fill's, a mark's (a text's: its letters')"},
+        {"ends", "text", false, 0, 0, "contour: stop at its first and last place, or run on to the flat face's edge, anew from its own places: run, run_first, run_last, stop (one drawn with outline keeps its way)"},
         {"turn", "number", false, -360, 360, "a vent's, a mark's or a rectangle's, degrees (0: level; on a deck across the unit)"},
         {"slats", "number", false, 1, 40, "a vent's (5)"},
         {"lines", "number", false, 1, 5, "a line: so many side by side, spacing from one to the next (1)"},
@@ -253,6 +255,7 @@ const std::vector<Command>& Commands() {
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
         {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5); heat: how strong the stain is, 0 to 1 (0.6)"},
+        {"slope_up", "yesno", false, 0, 0, "mark: on a face that slopes its tops point up the slope, and only on a nearly level one at the nose (a new one: yes; no: at the nose on every face that looks more up than sideways, as marks kept before were)"},
         {"shape", "text", false, 0, 0, "mark: text, stripes, chevrons, band, arrow or ring (text)"},
         {"text", "text", false, 0, 0, "mark: its letters, A to Z, 0 to 9, space, - . / (32 at most); height is theirs, the width follows"},
         {"color2", "colour", false, 0, 1, "mark: the second colour of stripes and chevrons, a ring's middle; null: none (none)"},
@@ -1475,7 +1478,7 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
         return false;
       }
     } else if (type == "sections") {  // (what each holds: ReadSections)
-      if (m.second.kind != JsonValue::Array || m.second.items.empty() || m.second.items.size() > 40) {
+      if (m.second.kind != JsonValue::Array || (m.second.items.empty() && m.first != "stations") || m.second.items.size() > 40) {  // (a wing's stations: none is its plan's again)
         *why = m.first + " must be a list of 1 to 40 objects";
         return false;
       }
@@ -3071,14 +3074,14 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
   if (s.kind == "vent") out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn) + ",\"slats\":" + std::to_string(s.slats);
   if (s.Area()) out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn);
   if (s.kind == "contour")
-    out += ",\"gap\":" + Number(s.size) + ",\"raise_left\":" + Number(s.raise[0]) + ",\"raise_right\":" + Number(s.raise[1]) + ",\"repeat\":" + std::to_string(s.lines) +
+    out += ",\"ends\":" + Quoted(s.ends.empty() ? "stop" : s.ends) + (points && s.ran ? ",\"ran\":" + std::to_string(s.ran) : "") + ",\"gap\":" + Number(s.size) + ",\"raise_left\":" + Number(s.raise[0]) + ",\"raise_right\":" + Number(s.raise[1]) + ",\"repeat\":" + std::to_string(s.lines) +
            (s.lines > 1 ? ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 12) : "");
   if (s.kind == "plating")
     out += ",\"gap\":" + Number(s.gap) + ",\"raise\":" + Number(s.raise[0]) + ",\"smallest\":" + Number(s.smallest) + ",\"largest\":" + Number(s.largest) + ",\"uneven\":" + Number(s.uneven) +
            ",\"seed\":" + std::to_string(s.seed) + ",\"style\":" + Quoted(s.style);
   if (s.kind == "mark")
     out += ",\"shape\":" + Quoted(s.shape) + ",\"text\":" + Quoted(s.text) + ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn) + ",\"wear\":" + Number(s.wear) + ",\"stripes\":" + std::to_string(s.stripes) +
-           ",\"stencil\":" + YesNo(s.stencil) + ",\"color2\":" + (s.color2[0] < 0 ? std::string("null") : Triple({s.color2[0], s.color2[1], s.color2[2]})) + ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
+           ",\"stencil\":" + YesNo(s.stencil) + ",\"slope_up\":" + YesNo(s.slopeUp) + ",\"color2\":" + (s.color2[0] < 0 ? std::string("null") : Triple({s.color2[0], s.color2[1], s.color2[2]})) + ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
   if (s.kind == "line" && s.lines > 1) out += ",\"lines\":" + std::to_string(s.lines) + ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 3);
   if (s.Area() && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
   if (s.kind == "wear" || s.kind == "heat") out += ",\"amount\":" + Number(s.amount);
@@ -3148,6 +3151,8 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   if (s->kind == "wear") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), -1.0f, 1.0f);
   if (s->kind == "heat") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), 0.0f, 1.0f);
   if (s->kind == "contour") {
+    if (v["ends"].kind == JsonValue::String) s->ends = Lower(v["ends"].text) == "stop" ? "" : Lower(v["ends"].text);
+    if (v["ran"].kind == JsonValue::Number) s->ran = static_cast<int>(v["ran"].number) & 3;  // (a kept one's)
     if (v["gap"].kind == JsonValue::Number) s->size = static_cast<float>(v["gap"].number);
     s->raise[0] = std::clamp(static_cast<float>(v["raise_left"].NumberOr(s->raise[0])), 0.0f, 10.0f), s->raise[1] = std::clamp(static_cast<float>(v["raise_right"].NumberOr(s->raise[1])), 0.0f, 10.0f);
     if (v["repeat"].kind == JsonValue::Number) s->lines = std::clamp(static_cast<int>(v["repeat"].number), 1, 5);
@@ -3163,7 +3168,7 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   }
   if (s->kind == "mark") {
     s->text = v["text"].StringOr(s->text), s->shape = Lower(v["shape"].StringOr(s->shape)), s->wear = std::clamp(static_cast<float>(v["wear"].NumberOr(s->wear)), 0.0f, 1.0f);
-    s->stripes = std::clamp(static_cast<int>(v["stripes"].NumberOr(s->stripes)), 1, 40), s->stencil = Yes(v["stencil"], s->stencil);
+    s->stripes = std::clamp(static_cast<int>(v["stripes"].NumberOr(s->stripes)), 1, 40), s->stencil = Yes(v["stencil"], s->stencil), s->slopeUp = Yes(v["slope_up"], s->slopeUp);
     for (size_t i = 0; i < v["color2"].items.size() && i < 3; ++i) s->color2[i] = static_cast<float>(v["color2"].items[i].number);
     if (NullGiven(v, "color2")) std::fill(std::begin(s->color2), std::end(s->color2), -1.0f);
     for (char& c : s->text) c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c;
@@ -3183,6 +3188,7 @@ bool MapCommands::ContourWay(const JsonValue& v, const render::Model& model, con
   const std::string ends = Lower(v["ends"].StringOr("stop"));
   if (ends != "stop" && ends != "run" && ends != "run_first" && ends != "run_last") return *why = "ends is stop, run, run_first or run_last", false;
   if (s->kind != "contour") return outline || ends != "stop" ? (*why = "outline and ends are a contour's", false) : true;
+  s->ends = ends == "stop" ? "" : ends, s->ran = 0;
   if ((!outline && ends == "stop") || s->points.size() < 2) return true;
   if (faces_.first != surface) faces_ = {surface, std::make_shared<const UnitFaces>(*surface, model.scale, Length(model.boundsMax - model.boundsMin) * model.scale)};
   const UnitFaces& faces = *faces_.second;
@@ -3256,10 +3262,10 @@ bool MapCommands::ContourWay(const JsonValue& v, const render::Model& model, con
     return true;
   };
   PaintPoint more;
-  if ((ends == "run" || ends == "run_last") && onward(s->points.back(), s->points[s->points.size() - 2], &more)) s->points.push_back(more);
+  if ((ends == "run" || ends == "run_last") && onward(s->points.back(), s->points[s->points.size() - 2], &more)) s->points.push_back(more), s->ran |= 2;
   if ((ends == "run" || ends == "run_first") && onward(s->points.front(), s->points[1], &more)) {
     s->points.front().starts = false, more.starts = true;
-    s->points.insert(s->points.begin(), more);
+    s->points.insert(s->points.begin(), more), s->ran |= 1;
   }
   return true;
 }
@@ -3362,6 +3368,8 @@ std::vector<std::pair<float, float>> MapCommands::SnapPixels(const render::Camer
 // A stroke put round, or on, the flat face it is on (`inside`), and on those like it (`alike`).
 bool MapCommands::OnFaces(const JsonValue& v, const render::Model& model, const std::shared_ptr<const render::UnitSurface>& surface, UnitStroke* s, std::string* why) const {
   const bool round = v["inside"].kind == JsonValue::Number, alike = Yes(v["alike"], false);
+  if (s->Boxed() && surface)  // (a box lies in the flat face's plane: with the smoothed normal of a bevelled plate it stood askew and its paint was drawn out)
+    for (PaintPoint& p : s->points) p.normal = FlatNormalAt(*surface, p);
   if ((!round && !alike) || s->points.empty()) return true;
   if (faces_.first != surface) faces_ = {surface, std::make_shared<const UnitFaces>(*surface, model.scale, Length(model.boundsMax - model.boundsMin) * model.scale)};
   const UnitFaces& faces = *faces_.second;
@@ -3616,6 +3624,7 @@ bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStr
     s->size = size * 0.1f, s->height = size * 0.03f, s->depth = 0, s->edge = 0, s->roughness = 0.55f, s->metal = 0.05f;
     s->color[0] = 0.78f, s->color[1] = 0.8f, s->color[2] = 0.8f;
   } else return *why = "kind is line, bolts, vent, brush, fill, mark, wear, contour, plating or heat", false;
+  if (s->kind == "mark") s->slopeUp = true;
   if (!EditStroke(v, s, why)) return false;
   if (s->kind == "brush" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0) return *why = "a brush needs color, army, roughness or metal", false;
   if (s->kind == "mark" && s->color[0] < 0 && s->color2[0] < 0 && s->army != 1) return *why = "a mark needs color, color2 or army on", false;
@@ -3717,7 +3726,15 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     if ((s.kind == "contour" || s.kind == "heat") && s.points.size() < 2) return failed("a " + s.kind + " needs two places at least" + (s.kind == "heat" ? ": the nozzle's, then where the stain ends" : ""));
     if (!s.Area() && v["inside"].kind != JsonValue::Number && !Yes(v["outline"], false)) {
       const float least = std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f);
+      // (a contour run on to the face's edge keeps its own first and last place, so that paint_set can run it anew)
+      const PaintPoint first = s.points.front(), last = s.points.back();
+      const bool both = s.points.size() > 2 + ((s.ran & 1) ? 1u : 0u) + ((s.ran & 2) ? 1u : 0u);
+      if ((s.ran & 2) && both) s.points.pop_back();
+      if ((s.ran & 1) && both) s.points.erase(s.points.begin()), s.points.front().starts = true;
+      if (!both) s.ran = 0;
       s.points = Simpler(s.points, least);
+      if (s.ran & 2) s.points.push_back(last);
+      if (s.ran & 1) s.points.front().starts = false, s.points.insert(s.points.begin(), first);
       for (std::vector<PaintPoint>& m : s.more) m = Simpler(m, least);
     }
     if (p.strokes.size() >= 5000) return failed("a unit has 5000 strokes at most");
@@ -3800,7 +3817,14 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
   if (name == "paint_set") {
     const auto s = std::find_if(p.strokes.begin(), p.strokes.end(), [id](const UnitStroke& k) { return k.id == id; });
     if (s == p.strokes.end()) return failed("there is no stroke " + std::to_string(id) + "; paint_list gives them");
+    const int ran = s->ran;
     if (!EditStroke(v, &*s, &why)) return failed(why);
+    if (v["ends"].kind == JsonValue::String) {  // a contour run on anew from its own places
+      if (s->kind != "contour") return failed("ends is a contour's");
+      if ((ran & 2) && s->points.size() > 2) s->points.pop_back();
+      if ((ran & 1) && s->points.size() > 2) s->points.erase(s->points.begin()), s->points.front().starts = true;
+      if (!ContourWay(v, *model, models.Surface(unit), &*s, &why)) return failed(why);
+    }
     if (layer && layerOf(p, layer) == p.layers.end()) return failed("there is no layer " + std::to_string(layer));
     if (layer) s->layer = layer;
     json = StrokeJson(*s, *model, false);
