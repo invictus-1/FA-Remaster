@@ -44,8 +44,8 @@ the game's own stays, with its script, mesh and stats. A local fix like `antares
 mod's has another skeleton (73 bones, other names). Our remaster is drawn over it: its turrets do not turn and the tank
 is built behind the hull.
 
-**Not asked for yet:** the mod replaces `ues0401` and `xrl0403` whole as well (extra guns, doors and a factory on bones
-our models do not have; the shared bones are where they were). Chris is being asked. Its five other files are merges.
+**The same for `ues0401` and `xrl0403`** (added 19:56; Chris: "Yes, ours too"): the mod replaces both whole as well, with
+extra guns, doors and a factory on bones our models do not have. Its five other files are merges and stay.
 
 **Blocking:** no.
 
