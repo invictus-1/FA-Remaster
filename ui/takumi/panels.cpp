@@ -3738,6 +3738,7 @@ struct Panels::Impl {
           draw.number = commands->LastChange().number;
           draw.id = paintLast = static_cast<uint32_t>(v["id"].NumberOr(0));
           paintLayer = static_cast<uint32_t>(v["layer"].NumberOr(0));
+          if (v["note"].kind == JsonValue::String && !v["note"].text.empty()) Say(v["note"].text, true);  // (texture shared with other places: it shows there too)
           if (draw.ends && !draw.dirty) draw.on = false;
         },
         [this] { draw.waits = draw.on = false; });
