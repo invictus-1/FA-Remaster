@@ -4,6 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: markings (F5) (2026-12-09 07:05)
+
+- **`paint_add` kind `mark`**: a marking in a box at the place given (or a row of them along a path), worn like old paint. `shape`: text, stripes, chevrons, band, arrow, ring.
+- **Text**: stencilled letters A to Z, 0 to 9, space, - . / (32 at most). `height` is the letters' height and the width follows. `stencil` (yes) gives the gap through their middle, as on visuals' hull number. Our own letters, drawn as lines in the code: no font file is read or shipped.
+- **Values**: `color` (pale paint by default), `color2` (stripes' and chevrons' second colour, a ring's middle; none by default), `army` on (in the army's colour), `wear` (0.35), `stripes` (5), `turn`. Matt by default: roughness 0.55, metal 0.05.
+- With `mirror`, letters read the right way round on the unit's other side. Arrows and chevrons are mirrored, so they point the same way on both sides (forward, say).
+- Seams pass under a mark, as a groove shows under paint.
+- **visuals, the bake**: nothing new: it is in `_paint_color.png` and `_paint_material.png`.
+- **ui, wanted**: a "Markings" kind beside vent and fill: shape, text, the two colours, wear, stripes.
+
+Limits: where a unit's texture is shared by several plates (the Fatboy's deck hatch: four quarters, mirrored), a mark shows on all of them, letters mirrored, until the unit is baked with its own layout. Use plates with their own texture space, such as the battleship's bridge. The wear is noise, not read from the old paint round it.
+
 ## To visuals and ui: panel seams and rivets (F2) (2026-12-08 20:32)
 
 - **`paint_seams`**: hair-thin panel seams and rivets on a unit's flat plates, in one go: the whole unit, a part or a plate (`on`, with `alike` and `mirror`). With `id`: changes it. It is one entry in paint_list, not hundreds of lines.

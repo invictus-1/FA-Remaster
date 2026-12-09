@@ -14,6 +14,7 @@
 #include "../view.h"
 #include "map_lights.h"
 #include "unit_faces.h"
+#include "unit_marks.h"
 #include "unit_seams.h"
 
 namespace maptool {
@@ -148,7 +149,7 @@ float ShapeEdge(const std::vector<std::array<float, 2>>& c, float x, float y, fl
   return inside ? -best : best;
 }
 
-float SpacingOf(const UnitStroke& s) { return s.spacing > 0 ? s.spacing : s.size * (s.kind == "vent" ? 1.5f : 3.0f); }
+float SpacingOf(const UnitStroke& s) { return s.spacing > 0 ? s.spacing : s.size * (s.Boxed() ? 1.5f : 3.0f); }
 // How far off a curved skin the outer ones of lines side by side may lie.
 float BundleSlack(const UnitStroke& s) { return s.kind == "line" && s.lines > 1 ? SpacingOf(s) * static_cast<float>(s.lines - 1) * 0.15f : 0; }
 
@@ -373,11 +374,11 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
         continue;
       }
       for (const std::vector<PaintPoint>& side : sides) {
-        const std::vector<PaintPoint> points = s->kind == "bolts" || s->kind == "vent" ? Bolts(side, SpacingOf(*s) * scale, s->count) : side;
+        const std::vector<PaintPoint> points = s->kind == "bolts" || s->Boxed() ? Bolts(side, SpacingOf(*s) * scale, s->count) : side;
         for (size_t i = 0; i < points.size(); ++i) {
           const PaintPoint &a = points[i], &b = i + 1 < points.size() && !points[i + 1].starts ? points[i + 1] : a;
           if ((a.bone != at.bone && b.bone != at.bone) || (Dot(a.normal, at.normal) < 0.2f && Dot(b.normal, at.normal) < 0.2f)) continue;
-          if (s->kind == "vent") {
+          if (s->Boxed()) {
             Vec3 across, up;
             PaintPoint own = a;
             if (&side != &sides[0]) own.normal = Mirrored(own.normal);
@@ -425,7 +426,7 @@ std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const ren
       out.push_back(line);
       continue;
     }
-    if (s.kind == "vent" && !sides[k].empty()) {
+    if (s.Boxed() && !sides[k].empty()) {
       for (const PaintPoint& p : Bolts(sides[k], SpacingOf(s) * scale, s.count)) {
         Vec3 a, u;
         PaintPoint own = p;
@@ -600,7 +601,7 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
   for (const UnitStroke& stroke : PaintCopies(whole)) {
   const size_t before = made->sides.size();
   const Flat flat = stroke.kind == "fill" ? FlatOf(stroke, scale) : Flat();
-  const float round = stroke.kind == "fill" ? flat.round + extent_ * 0.01f : stroke.kind == "vent" ? std::hypot(stroke.size, stroke.height) * scale * 0.6f : stroke.kind == "brush" ? stroke.size * scale * 0.5f : stroke.size * scale * 0.9f + BundleSlack(stroke) * scale;
+  const float round = stroke.kind == "fill" ? flat.round + extent_ * 0.01f : stroke.Boxed() ? std::hypot(stroke.size, stroke.height) * scale * 0.6f : stroke.kind == "brush" ? stroke.size * scale * 0.5f : stroke.size * scale * 0.9f + BundleSlack(stroke) * scale;
   for (const std::vector<PaintPoint>& points : PaintSides(stroke, model)) {
     Side side;
     for (const PaintPoint& p : points) side.bones.set(static_cast<size_t>(std::clamp(p.bone, 0, 255)));
@@ -610,13 +611,14 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
       side.axes.emplace_back(twin ? Mirrored(flat.across) : flat.across, twin ? Mirrored(flat.up) : flat.up);
       side.corners = flat.corners, side.narrow = flat.narrow, side.slack = flat.off * 1.5f + flat.narrow * 0.2f + extent_ * 0.004f;
       if (!flat.corners.empty()) side.prims.push_back({middle, middle, normal, normal});
-    } else if (stroke.kind == "vent" && !stroke.points.empty()) {
+    } else if (stroke.Boxed() && !stroke.points.empty()) {
       for (PaintPoint p : Bolts(points, SpacingOf(stroke) * scale, stroke.count)) {
         Vec3 across, up;
         side.prims.push_back({p.at, p.at, p.normal, p.normal});
         if (made->sides.size() > before) p.normal = Mirrored(p.normal);
         VentAxes(p, stroke.turn, &across, &up);
         if (made->sides.size() > before) across = Mirrored(across), up = Mirrored(up);
+        if (made->sides.size() > before && stroke.kind == "mark" && stroke.shape == "text") across = across * -1.0f;  // (letters read the right way round on both sides)
         side.axes.emplace_back(across, up);
       }
     } else if (stroke.kind == "bolts") {
@@ -686,7 +688,7 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
   const UnitStroke& s = made.of;
   const Side& side = made.sides[entry.side];
   const bool own = s.color[0] >= 0;
-  const float slack = s.kind == "fill" ? side.slack : extent_ * 0.004f + (s.kind == "brush" ? s.size * 0.25f : s.kind == "vent" ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f + made.slack);
+  const float slack = s.kind == "fill" ? side.slack : extent_ * 0.004f + (s.kind == "brush" ? s.size * 0.25f : s.Boxed() ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f + made.slack);
   float d = 1e30f;
   Vec3 off;
   size_t which = 0;
@@ -756,6 +758,13 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
       for (int c = 0; c < 3; ++c) o.color[c] = own ? s.color[c] * (1 - gap) : kDark[c];
       if (own) o.cover = std::max(0.9f, gap);
     }
+  } else if (s.kind == "mark") {
+    const float x = Dot(off, across), y = Dot(off, up);
+    if (std::fabs(x) > s.size * 0.5f + texel * 1.5f || std::fabs(y) > s.height * 0.5f + texel * 1.5f) return false;
+    const MarkInk ink = MarkAt(s, x, y, extent_ * 0.0022f);
+    const float* rgb = ink.second ? s.color2 : s.color;
+    if (ink.cover > 0 && rgb[0] >= 0) o.Colour(ink.cover, rgb);
+    o.material = o.army = ink.cover, o.weight = 0.01f + ink.cover;
   } else if (s.kind == "fill") {
     float way[2];
     const float e = ShapeEdge(side.corners, Dot(off, across), Dot(off, up), way), soft = s.softness * side.narrow * 0.5f, wall = std::max({std::min(extent_ * 0.004f, side.narrow * 0.2f), soft, texel * 1.5f}), band = std::max(wall * 0.7f, texel * 1.5f);
@@ -884,7 +893,7 @@ std::map<int, SeamMarks> PaintSheet::MarksOn(const Made& seams, const std::vecto
   std::map<int, SeamMarks> out;
   for (const auto& [made, strength] : strokes) {
     const UnitStroke& s = made->of;
-    if (s.Over() || s.kind == "brush" || (s.kind == "fill" && s.depth == 0 && s.plain < 0.5f)) continue;
+    if (s.Over() || s.kind == "brush" || s.kind == "mark" || (s.kind == "fill" && s.depth == 0 && s.plain < 0.5f)) continue;
     for (const Side& side : made->sides)
       for (size_t i = 0; i < side.prims.size(); ++i) {
         const Prim& prim = side.prims[i];
