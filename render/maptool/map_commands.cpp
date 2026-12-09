@@ -521,7 +521,7 @@ const std::vector<Command>& Commands() {
         {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (one undo)"}}},
       {"part_old",
-       "What of the unit still wears its old texture and how sharp it is there: shares of all that is seen (old; blurred, below enough; ours, new parts and new colour), and the worst old parts first, each with a place for part_replace. "
+       "What of the unit still wears its old texture and how sharp it is there: shares of all that is seen (old; blurred, below enough; ours, new parts and new colour), and the worst old parts first, each with a place for part_replace and the way out of the unit there (outward). "
        "show colours them on the unit: red the most blurred, then orange, yellow, light green, green sharp enough; blue in a colour of ours.",
        {{"show", "yesno", false, 0, 0, "coloured, or no longer"}, {"enough", "number", false, 1, 100000, "texture pixels a world unit that are sharp enough (400, or the last given)"}, {"most", "number", false, 0, 500, "so many old parts listed (12)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"part_remove",

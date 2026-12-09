@@ -371,7 +371,8 @@ std::string MapCommands::OldJson(const std::string& unit, size_t most) {
     const UnitBody& b = bodies.All()[static_cast<size_t>(body)];
     const Sum& sum = sums[body];
     const uint32_t* c = &s.corners[sum.largest * 3];
-    worst.push_back("{\"place\":" + Triple((s.points[c[0]] + s.points[c[1]] + s.points[c[2]]) * (1.0f / 3)) + ",\"bone\":" + Quoted(BoneName(*model, b.bone)) + ",\"share\":" + Number(std::round(sum.area / all * 1000) / 1000) + ",\"sharp\":" + Number(std::round(sum.sharp / sum.area)) +
+    const Vec3 out = Normalize(s.normals[c[0]] + s.normals[c[1]] + s.normals[c[2]]);
+    worst.push_back("{\"place\":" + Triple((s.points[c[0]] + s.points[c[1]] + s.points[c[2]]) * (1.0f / 3)) + ",\"outward\":" + Triple(out) + ",\"bone\":" + Quoted(BoneName(*model, b.bone)) + ",\"share\":" + Number(std::round(sum.area / all * 1000) / 1000) + ",\"sharp\":" + Number(std::round(sum.sharp / sum.area)) +
                     ",\"size\":" + Triple(b.high - b.low) + "}");
   }
   auto share = [all](float v) { return Number(std::round(v / all * 1000) / 1000); };
@@ -831,6 +832,31 @@ std::vector<Vec3> MapCommands::PartHandles(const std::string& unit, uint32_t id)
   if (!f) return out;
   const render::Model* model = picture_->world()->models.Unit(unit);
   for (const PaintPoint& at : p->points) out.push_back(Now(*f, *model, p->bone >= 0 ? p->bone : at.bone, at.at * model->scale));
+  return out;
+}
+
+MapCommands::OldSeen MapCommands::OldPartSeen(const std::string& unit, Vec3 place, bool alike, bool mirror, bool with) {
+  const render::World::Figure* f = there_ ? Standing(*picture_->world(), unit) : nullptr;
+  PartBench* bench = f ? BenchOf(unit) : nullptr;
+  if (!bench) return {};
+  const auto& surface = bench->maker->Surface();
+  OldKept& k = oldKept_;
+  if (k.of != surface || k.place.x != place.x || k.place.y != place.y || k.place.z != place.z || k.part.alike != alike || k.part.mirror != mirror || k.part.with != with) {
+    k = {surface, {}, place, {}};
+    k.part.old = true, k.part.piece = "same", k.part.alike = alike, k.part.mirror = mirror, k.part.with = with;
+    PaintPoint at;
+    if (PlaceOn(*surface, place, "nearest", &at)) k.part.points = {at}, k.lines = bench->maker->OldLines(k.part);
+  }
+  if (k.part.points.empty()) return {};
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const PaintPoint& p = k.part.points[0];
+  auto now = [&](int bone, Vec3 at) { return Now(*f, *model, bone, at * model->scale); };
+  OldSeen out;
+  out.there = true, out.at = now(p.bone, p.at), out.outward = Normalize(now(p.bone, p.at + Normalize(p.normal)) - out.at);
+  for (const auto& line : k.lines) {
+    out.lines.emplace_back();
+    for (const PaintPoint& q : line) out.lines.back().push_back(now(q.bone, q.at));
+  }
   return out;
 }
 
