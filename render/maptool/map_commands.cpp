@@ -254,6 +254,7 @@ const std::vector<Command>& Commands() {
         {"scratches", "number", false, 0, 3, "times the usual (the preset's)"},
         {"shine", "number", false, 0, 3, "how much the roughness plays, times the usual (the preset's)"},
         {"relief", "number", false, 0, 3, "how deep the grain is to the light, times the usual (the preset's)"},
+        {"sharpen", "number", false, 0, 3, "crisper: a grain as fine as the texture's pixels, and small differences in colour made stronger, the unit's own too; times the usual, 0 none (the preset's)"},
         {"scale", "number", false, 0.1, 10, "of all its patterns (1)"},
         {"seed", "number", false, 1, 9999, "another one: other patterns of the same kind (1)"},
         {"steel", "colour", false, 0, 1, "the bare metal's colour (the preset's)"},
@@ -452,7 +453,7 @@ const std::vector<Command>& Commands() {
       {"part_old",
        "What of the unit still wears its old texture and how sharp it is there: shares of all that is seen (old; blurred, below enough; ours, new parts and new colour), and the worst old parts first, each with a place for part_replace. "
        "show colours them on the unit: red the most blurred, then orange, yellow, light green, green sharp enough; blue in a colour of ours.",
-       {{"show", "yesno", false, 0, 0, "coloured, or no longer"}, {"enough", "number", false, 1, 100000, "texture pixels a world unit that are sharp enough (200, or the last given)"}, {"most", "number", false, 0, 500, "so many old parts listed (12)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
+       {{"show", "yesno", false, 0, 0, "coloured, or no longer"}, {"enough", "number", false, 1, 100000, "texture pixels a world unit that are sharp enough (400, or the last given)"}, {"most", "number", false, 0, 500, "so many old parts listed (12)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"part_remove",
        "Takes a part off, or all of them.",
        {{"id", "number", false, 1, 4294967295.0, "which"}, {"all", "yesno", false, 0, 0, "all of them (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}, {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
@@ -2598,7 +2599,7 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
 
 // [unitpaint] A stroke's values as JSON; `points`: where it lies too (the recipe's).
 static const std::pair<const char*, float MetalFinish::*> kFinish[] = {{"blotches", &MetalFinish::blotches}, {"hue", &MetalFinish::hue}, {"grain", &MetalFinish::grain}, {"chips", &MetalFinish::chips}, {"width", &MetalFinish::width}, {"grime", &MetalFinish::grime},
-                                                                  {"scratches", &MetalFinish::scratches}, {"shine", &MetalFinish::shine}, {"relief", &MetalFinish::relief}, {"scale", &MetalFinish::scale}};
+                                                                  {"scratches", &MetalFinish::scratches}, {"shine", &MetalFinish::shine}, {"relief", &MetalFinish::relief}, {"sharpen", &MetalFinish::sharpen}, {"scale", &MetalFinish::scale}};
 
 static std::string StrokeJson(const UnitStroke& s, const render::Model& model, bool points) {
   std::string out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":" + Quoted(s.kind) + ",\"size\":" + Number(s.size);
