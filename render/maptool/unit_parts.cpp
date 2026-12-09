@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <numeric>
 
 namespace maptool {
 
@@ -491,6 +492,148 @@ bool PartMaker::AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart
   return true;
 }
 
+// [turrets]
+std::vector<uint32_t> PartMaker::TurretFaces(const std::vector<PaintPoint>& place, float reach, bool barrels) const {
+  const render::UnitSurface& s = *surface_;
+  std::vector<int> turns(model_->bones.size(), -1);  // 1: with it
+  std::vector<bool> other(model_->bones.size(), false);
+  for (size_t i = 0; i < other.size(); ++i) {
+    std::string name = model_->bones[i].name;
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    other[i] = static_cast<int>(i) != place[0].bone && static_cast<int>(i) != place[1].bone && std::any_of(turrets.begin(), turrets.end(), [&](const Turret& t) { return t.yaw == name; });
+  }
+  for (size_t i = 0; i < turns.size(); ++i)
+    for (int at = static_cast<int>(i), k = 0; at >= 0 && k < 300; at = model_->bones[static_cast<size_t>(at)].parent, ++k) {
+      if (other[static_cast<size_t>(at)]) break;
+      if (at == place[0].bone) {
+        turns[i] = 1;
+        break;
+      }
+    }
+  std::vector<uint32_t> out, guns;
+  if (!barrels)
+    for (size_t i = 2; i + 1 < place.size(); i += 2) HideOld(place[i], place[i + 1], reach, &guns);
+  std::sort(guns.begin(), guns.end());
+  for (uint32_t t = 0; t * 3 + 2 < s.corners.size(); ++t)
+    if (turns[s.bones[s.corners[t * 3]]] == 1 && !std::binary_search(guns.begin(), guns.end(), t)) out.push_back(t);
+  return out;
+}
+
+static void TurretAxes(const PaintPoint& joint, bool down, Vec3* right, Vec3* up, Vec3* ahead) {
+  *up = down ? Vec3{0, -1, 0} : Vec3{0, 1, 0};
+  const Vec3 flat{joint.normal.x, 0, joint.normal.z};
+  *ahead = Length(flat) > 0.05f ? Normalize(flat) : Vec3{0, 0, 1};
+  *right = Cross(*up, *ahead);
+}
+
+bool PartMaker::MeasureTurret(const std::vector<PaintPoint>& place, float reach, bool down, Vec3* low, Vec3* high) const {
+  Vec3 axes[3];
+  TurretAxes(place[0], down, &axes[0], &axes[1], &axes[2]);
+  const render::UnitSurface& s = *surface_;
+  std::vector<std::pair<float, float>> seen[3];  // (where, how much of its surface)
+  float all = 0, body = 0, bodyEnds = -1e9f;  // (what turns but does not tilt: how far ahead it goes)
+  for (uint32_t t : TurretFaces(place, reach, false)) {
+    const uint32_t* c = &s.corners[t * 3];
+    const float area = Length(Cross(s.points[c[1]] - s.points[c[0]], s.points[c[2]] - s.points[c[0]]));
+    all += area;
+    if (s.bones[c[0]] == static_cast<uint32_t>(place[0].bone)) {
+      body += area;
+      for (size_t k = 0; k < 3; ++k) bodyEnds = std::max(bodyEnds, Dot(s.points[c[k]] - place[0].at, axes[2]) * scale_);
+    }
+    for (size_t k = 0; k < 3; ++k)
+      for (size_t a = 0; a < 3; ++a) seen[a].emplace_back(Dot(s.points[c[k]] - place[0].at, axes[a]) * scale_, area / 3);
+  }
+  if (all <= 0) return false;
+  for (size_t a = 0; a < 3; ++a) {  // (an aerial or a hook does not count)
+    std::sort(seen[a].begin(), seen[a].end());
+    float gone = 0;
+    for (const auto& [at, area] : seen[a]) {
+      if (gone <= all * 0.015f) (&low->x)[a] = at;
+      if (gone <= all * 0.985f) (&high->x)[a] = at;
+      gone += area;
+    }
+  }
+  if (place.size() > 2 && place[0].bone != place[1].bone && body > all * 0.2f && bodyEnds > low->z + (high->z - low->z) * 0.2f) high->z = std::min(high->z, bodyEnds);
+  return high->x - low->x > extent_ * 0.004f && high->y - low->y > extent_ * 0.004f && high->z - low->z > extent_ * 0.004f;
+}
+
+float PartMaker::TurretShare(const std::vector<PaintPoint>& place, float reach) const {
+  auto area = [&](uint32_t t) {
+    const uint32_t* c = &surface_->corners[t * 3];
+    return Length(Cross(surface_->points[c[1]] - surface_->points[c[0]], surface_->points[c[2]] - surface_->points[c[0]]));
+  };
+  float part = 0, whole = 0;
+  for (uint32_t t : TurretFaces(place, reach, false)) part += area(t);
+  for (uint32_t t = 0; t * 3 + 2 < surface_->corners.size(); ++t) whole += area(t);
+  return whole > 0 ? part / whole : 0;
+}
+
+bool PartMaker::AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const {
+  const TurretShape& s = part.turret;
+  if (s.length <= 0 || s.width <= 0 || s.height <= 0) return *why = "a turret needs a length, a width and a height", false;
+  int dark = 0;
+  auto sum = [&](int i) { return kit.roles[static_cast<size_t>(i)].color[0] + kit.roles[static_cast<size_t>(i)].color[1] + kit.roles[static_cast<size_t>(i)].color[2]; };
+  for (int i = 1; i < static_cast<int>(kit.roles.size()); ++i)
+    if (const KitRole& r = kit.roles[static_cast<size_t>(i)]; r.glow <= 0 && !r.army && sum(i) < sum(dark)) dark = i;
+  auto toned = [&](const std::string& tone, int own) {
+    float color[3];
+    if (tone.empty()) return roles[static_cast<size_t>(own)];
+    if (const int k = kit.Role(tone); k >= 0) return roles[static_cast<size_t>(k)];
+    for (size_t i = 0; i < kit.roles.size() && tone == "army"; ++i)
+      if (kit.roles[i].army) return static_cast<int>(i);
+    if (!ColorOf(tone, color)) return *why = "the kit " + kit.name + " has no tone \"" + tone + "\", and a colour is #rrggbb", -1;
+    KitRole now = (*palette)[static_cast<size_t>(roles[static_cast<size_t>(own)])];
+    now.name += " " + tone, now.army = false, std::copy(color, color + 3, now.color);
+    if (const auto at = std::find(palette->begin(), palette->end(), now); at != palette->end()) return static_cast<int>(at - palette->begin());
+    palette->push_back(now);
+    return static_cast<int>(palette->size()) - 1;
+  };
+  const int own = piece.role;
+  TurretTones tones{toned("", own), toned(s.sideTone, own), toned(s.cheekTone, own), toned(s.roofTone, own), toned(s.roofFrontTone, own), toned(s.rearTone, own), toned(s.housingTone, own), roles[static_cast<size_t>(dark)], {}};
+  if (std::min({tones.own, tones.side, tones.cheek, tones.roof, tones.roofFront, tones.rear, tones.housing}) < 0) return false;
+  for (const TurretFitting& f : s.fittings) {
+    const KitPiece* on = kit.Piece(f.piece);
+    if (!on || on->kind != "piece") return *why = "the kit " + kit.name + " has no fitting \"" + f.piece + "\"", false;
+    tones.fittings.push_back(roles);
+    if (!f.tone.empty() && (tones.fittings.back()[static_cast<size_t>(on->role)] = toned(f.tone, on->role)) < 0) return false;
+  }
+  std::vector<std::vector<PaintPoint>> places;
+  for (const PaintPoint& p : part.points) {
+    if (places.empty() || p.starts) places.emplace_back();
+    places.back().push_back(p);
+  }
+  TurretMade all;
+  float tiltFrom = 0, tiltTo = 0;
+  for (const std::vector<PaintPoint>& place : places) {
+    if (place.size() < 2 || place.size() % 2) return *why = "a turret's places are not whole", false;
+    TurretSeat seat;
+    TurretAxes(place[0], part.aim == "down", &seat.right, &seat.up, &seat.ahead);
+    seat.at = place[0].at * scale_, seat.tilts = place[1].at * scale_, seat.bone = place[0].bone, seat.tiltBone = place[1].bone, seat.thick = part.thickness > 0 ? part.thickness : s.width * 0.12f;
+    seat.flip = seat.at.x < -extent_ * 0.01f;
+    std::string tilts = model_->bones[static_cast<size_t>(seat.tiltBone)].name;
+    for (char& c : tilts) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const Turret& t : turrets)
+      if (t.pitch == tilts) seat.tiltFrom = t.steep ? t.pitchFrom : std::max(t.pitchFrom, -10.0f), seat.tiltTo = t.steep ? t.pitchTo : std::min(t.pitchTo, 14.0f);  // (a low gun hardly uses more)
+    if (part.aim == "down") seat.tiltFrom = -std::exchange(seat.tiltTo, -seat.tiltFrom);
+    for (size_t i = 2; i + 1 < place.size(); i += 2) seat.guns.push_back({place[i].at * scale_, place[i + 1].normal, place[i].bone});
+    TurretMade one;
+    AddTurret(kit, s, tones, seat, part.detail > 0 ? part.detail : std::clamp(extent_ / 7, 0.45f, 1.0f), level, raw, &one);
+    made->like.insert(made->like.end(), one.like.begin(), one.like.end());
+    for (const std::vector<Vec3>& l : one.lines) {
+      made->lines.emplace_back();
+      for (Vec3 p : l) made->lines.back().push_back({seat.bone, p * (1 / scale_), seat.up, made->lines.back().empty()});
+    }
+    if (!made->pieces) made->grips = one.grips, all = one, tiltFrom = seat.tiltFrom, tiltTo = seat.tiltTo;
+    ++made->pieces;
+    if (part.keepOld) continue;
+    const std::vector<uint32_t> gone = TurretFaces(place, part.clear, s.barrel != "old");
+    made->hides.insert(made->hides.end(), gone.begin(), gone.end());
+  }
+  if (tiltTo > all.most + 2) made->notes.push_back("its guns tilt up to " + std::to_string(std::lround(tiltTo)) + " degrees and go through the roof from " + std::to_string(std::lround(all.most)) + " on: form open, or more slope");
+  if (tiltFrom < all.least - 2) made->notes.push_back("its guns tilt down to " + std::to_string(std::lround(tiltFrom)) + " degrees and go through its foot from " + std::to_string(std::lround(all.least)) + " on");
+  return true;
+}
+
 std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& part, bool rough, std::string* why) const {
   const KitPiece* piece = kit.Piece(part.piece);
   const bool plainOld = part.old && (part.piece == "same" || part.piece == "none");
@@ -499,6 +642,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
   if (plainOld) piece = &bare;
   if (!piece) return *why = "the kit " + kit.name + " has no piece \"" + part.piece + "\"", nullptr;
   if (part.points.empty()) return *why = "it has no place on the unit", nullptr;
+  if (part.old && piece->kind == "turret") return *why = "part_turret puts a turret in place", nullptr;
   if (piece->kind == "armor") return *why = "\"" + piece->name + "\" goes over a wire: a wire's value armor", nullptr;
   const KitPiece* armor = piece->kind != "wire" || part.armor == "none" ? nullptr : kit.Piece(part.armor.empty() ? piece->armor : part.armor);
   if (piece->kind == "wire" && !part.armor.empty() && part.armor != "none" && (!armor || armor->kind != "armor")) return *why = "the kit " + kit.name + " has no armor \"" + part.armor + "\"", nullptr;
@@ -543,12 +687,14 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
   const float wide0 = part.width > 0 ? part.width : piece->size[0] * part.size, high = part.height > 0 ? part.height : piece->size[1] * part.size;
   const float thick = part.thickness > 0 ? part.thickness : piece->size[2] * part.size;
   if (part.old && !AddOld(plainOld ? nullptr : piece, part, sides, roles, part.tone.empty() ? roles[0] : lit(tone), &raw, made.get(), why)) return nullptr;
-  if (!part.old && !part.fill.empty()) {
+  const bool turret = piece->kind == "turret";
+  if (turret && !AddTurrets(kit, *piece, part, roles, &palette, &raw, made.get(), why)) return nullptr;
+  if (!part.old && !turret && !part.fill.empty()) {
     if (piece->kind != "plate") return *why = "fill is for plates", nullptr;
     if (!AddFaces(*piece, part, sides, roles[static_cast<size_t>(piece->role)], &raw, made.get(), why)) return nullptr;
   }
   for (const std::vector<PaintPoint>& side : sides) {
-    if (part.old || !part.fill.empty()) break;
+    if (part.old || turret || !part.fill.empty()) break;
     const bool flip = &side != &sides[0];
     std::vector<PaintPoint> points = side;
     if (part.bone >= 0) {
@@ -649,6 +795,41 @@ std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int wid
     line.along = Normalize(Vec3{0.8f, 0.45f, 0.55f}), line.across = Normalize(Cross(Vec3{0, 1, 0}, line.along)), line.up = Cross(line.along, line.across);
     line.thick = piece.size[2], line.length = piece.size[1], line.bore = piece.bore;
     AddBarrel(piece.sections, tones, line, 0, &raw, nullptr);
+    at = raw.at, triangles = raw.triangles, role = raw.role;
+  } else if (piece.kind == "turret") {  // [turrets] with two guns, or as many as its housing is wide for
+    RawPart raw;
+    TurretMade made;
+    TurretShape s = piece.turret;
+    s.length = 1.3f, s.width = 1, s.height = s.form == "ball" ? 0.8f : 0.5f;
+    int dark = piece.role, glow = piece.role, own = piece.role;
+    for (size_t i = 0; i < kit.roles.size(); ++i) {
+      if (kit.roles[i].glow > 0) glow = static_cast<int>(i);
+      else if (!kit.roles[i].army && kit.roles[i].color[0] < kit.roles[static_cast<size_t>(dark)].color[0]) dark = static_cast<int>(i);
+    }
+    auto toned = [&](const std::string& tone) {
+      for (size_t i = 0; i < kit.roles.size() && tone == "army"; ++i)
+        if (kit.roles[i].army) return static_cast<int>(i);
+      return tone.empty() || kit.Role(tone) < 0 ? own : kit.Role(tone);
+    };
+    TurretTones tones{own, toned(s.sideTone), toned(s.cheekTone), toned(s.roofTone), toned(s.roofFrontTone), toned(s.rearTone), toned(s.housingTone), dark, {}};
+    std::vector<int> all(kit.roles.size());
+    std::iota(all.begin(), all.end(), 0);
+    tones.fittings.assign(s.fittings.size(), all);
+    TurretSeat seat;
+    seat.ahead = Normalize(Vec3{0.75f, 0, 0.66f}), seat.up = {0, 1, 0}, seat.right = Cross(seat.up, seat.ahead), seat.thick = 0.11f, seat.tiltTo = 20;
+    seat.tilts = seat.ahead * 0.25f + seat.up * 0.24f;
+    const KitPiece* barrel = kit.Piece(s.barrel);
+    const bool guns = barrel && barrel->kind == "barrel" && s.housing != "launcher";
+    for (float x : {-0.13f, 0.13f})
+      if (guns) seat.guns.push_back({seat.tilts + seat.right * x + seat.ahead * 0.3f, seat.ahead, 0});
+    AddTurret(kit, s, tones, seat, 1, 0, &raw, &made);
+    for (const TurretGun& g : seat.guns) {
+      BarrelLine line;
+      line.from = g.from, line.along = g.along, line.across = seat.right, line.up = seat.up, line.thick = seat.thick, line.length = 0.95f, line.bore = barrel->bore;
+      std::vector<BarrelTones> barrelTones;
+      for (const BarrelSection& b : barrel->sections) barrelTones.push_back({b.shape == "light" ? barrel->role : b.tone.empty() || kit.Role(b.tone) < 0 ? barrel->role : kit.Role(b.tone), glow, dark, dark});
+      AddBarrel(barrel->sections, barrelTones, line, 0, &raw, nullptr);
+    }
     at = raw.at, triangles = raw.triangles, role = raw.role;
   } else if (piece.kind == "plate") {
     const uint32_t n = static_cast<uint32_t>(piece.outline.size());

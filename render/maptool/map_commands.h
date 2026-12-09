@@ -188,6 +188,10 @@ class MapCommands {
   uint32_t PartAt(const std::string& unit, float px, float py, float width, float height) const { return there_ ? PartUnder(camera.PixelRay(px, py, width, height), unit) : 0; }
   std::vector<std::vector<render::Vec3>> PartLinesOf(const std::string& unit, uint32_t id) const;
   std::vector<render::Vec3> PartHandles(const std::string& unit, uint32_t id) const;
+  // [turrets] What of a turret can be taken hold of, where it is now; and what its value becomes as the mouse drags it from a pixel to another (for part_turret, with again).
+  std::vector<TurretGrip> PartGrips(const std::string& unit, uint32_t id) const;
+  float GripValue(const std::string& unit, uint32_t id, const std::string& grip, float startValue, std::pair<float, float> from, std::pair<float, float> to, float width, float height) const { return GripValue(camera, unit, id, grip, startValue, from, to, width, height); }
+  float GripValue(const render::Camera& seen, const std::string& unit, uint32_t id, const std::string& grip, float startValue, std::pair<float, float> from, std::pair<float, float> to, float width, float height) const;
   std::vector<std::vector<render::Vec3>> PartPreview(const std::string& unit, const render::JsonValue& values, const std::vector<std::pair<float, float>>& pixels, float width, float height);
   // How a unit's bones are turned (unit_pose), by bone in lower case.
   BoneTurns PoseOf(const std::string& unit) const {
@@ -409,6 +413,21 @@ class MapCommands {
     std::vector<std::string> muzzles;
   };
   std::vector<WeaponBarrels> BarrelsOf(const std::string& unit);
+  struct OldTurret {  // [turrets]
+    std::string yaw, pitch;
+    std::vector<int> weapons;
+    std::string name;
+    std::vector<PaintPoint> place;  // (UnitPart::points)
+    float thick = 0, reach = 0, pitchFrom = 0, pitchTo = 0;
+    bool down = false, steep = false, air = false, missiles = false;
+    float share = 0;  // of the unit's surface
+    render::Vec3 low, high;
+    bool Like(const OldTurret& o) const;
+  };
+  std::vector<OldTurret> OldTurretsOf(const std::string& unit);
+  const PartMaker& PartMakerOf(const std::string& unit);
+  std::string TurretPreset(const std::string& unit, const Kit& kit, const OldTurret& turret) const;
+  bool DoTurret(const std::string& name, const render::JsonValue& v, const std::string& unit, std::string* json, std::string* why);
   struct HiddenFaces;
   void HideFaces(render::gfx::Device& device);
   std::vector<uint32_t> HiddenOf(const std::string& unit) const;
