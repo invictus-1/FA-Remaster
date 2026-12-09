@@ -261,7 +261,8 @@ const std::vector<Command>& Commands() {
        "Puts a part on the unit shown (unit_show or paint_open first) and answers with its id. A plate or a piece: one place, or several: a row along that path; it lies on the surface there and bends with it. A wire: its start, places it "
        "passes over if any, its end; a socket sits at each end. With both ends on one part of the unit it is laid round what is in its way; between two that move against each other (hull and barrel) it moves with them, in the game too. "
        "The unit's files stay as they are.",
-       {{"piece", "text", true, 0, 0, "of the kit (part_kits)"},
+       {{"piece", "text", false, 0, 0, "of the kit (part_kits); needed without a style"},
+        {"style", "text", false, 0, 0, "begins with the values kept under this name (part_style)"},
         {"kit", "text", false, 0, 0, "a faction's (the unit's own)"},
         {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
         {"picture", "number", false, 1, 12, "which of its pictures (1)"},
@@ -275,7 +276,7 @@ const std::vector<Command>& Commands() {
         {"thickness", "number", false, 0.0005, 100, "the same, out of the surface"},
         {"turn", "number", false, -360, 360, "degrees on the surface (0: its top end up; on a deck ahead)"},
         {"lift", "number", false, -10, 10, "world units farther out (0)"},
-        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits); null: its own"},
+        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits), or a colour, #rrggbb; null: its own"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
         {"count", "number", false, 1, 400, "a row: so many from the first place to the last; plates fill it from end to end (as many as fit)"},
         {"gap", "number", false, 0, 100, "a row: between two, world units (the kit's)"},
@@ -283,6 +284,18 @@ const std::vector<Command>& Commands() {
         {"slack", "number", false, 0, 2, "a wire: how much longer than its shortest way, 0.1 a tenth (0.06; one that moves: as much as its turrets' turns ask for); null: that again"},
         {"stiff", "number", false, 0, 1, "a wire: 0 limp, 1 in wide bows (the kit's)"},
         {"sag", "number", false, 0, 1, "a wire: 1 hangs down by its weight, 0 bows outward (the kit's)"},
+        {"strands", "number", false, 1, 7, "a wire: so many side by side (1)"},
+        {"twist", "number", false, -100, 100, "strands: so many turns round each other from end to end (0)"},
+        {"socket", "text", false, 0, 0, "a wire: the piece at its ends, or none; null: the kit's"},
+        {"socket_size", "number", false, 0.1, 10, "times the usual (1)"},
+        {"armor", "text", false, 0, 0, "a wire: what goes over it, a piece of kind armor, or none; null: the kit's"},
+        {"armor_size", "number", false, 0.3, 5, "how far it stands out, times the usual (1)"},
+        {"armor_length", "number", false, 0.1, 10, "along the wire, times the usual (1)"},
+        {"armor_gap", "number", false, -0.8, 20, "between two, in lengths of one; below 0 they overlap; null: the kit's"},
+        {"armor_turn", "number", false, -360, 360, "degrees round the wire; 0: its outer side away from the hull"},
+        {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
+        {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army (the army's) or off; null: the kit's"},
+        {"strength", "number", false, 0, 1, "of its lights; null: the kit's"},
         {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
       {"part_set",
        "Changes a part; what is not given stays. With pixels or places it is put elsewhere, or (point) one of its places is: a wire's end or what it passes over.",
@@ -303,7 +316,7 @@ const std::vector<Command>& Commands() {
         {"thickness", "number", false, 0.0005, 100, "the same, out of the surface"},
         {"turn", "number", false, -360, 360, "degrees on the surface (0: its top end up; on a deck ahead)"},
         {"lift", "number", false, -10, 10, "world units farther out (0)"},
-        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits); null: its own"},
+        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits), or a colour, #rrggbb; null: its own"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
         {"count", "number", false, 1, 400, "a row: so many from the first place to the last; plates fill it from end to end (as many as fit)"},
         {"gap", "number", false, 0, 100, "a row: between two, world units (the kit's)"},
@@ -311,10 +324,25 @@ const std::vector<Command>& Commands() {
         {"slack", "number", false, 0, 2, "a wire: how much longer than its shortest way, 0.1 a tenth (0.06; one that moves: as much as its turrets' turns ask for); null: that again"},
         {"stiff", "number", false, 0, 1, "a wire: 0 limp, 1 in wide bows (the kit's)"},
         {"sag", "number", false, 0, 1, "a wire: 1 hangs down by its weight, 0 bows outward (the kit's)"},
+        {"strands", "number", false, 1, 7, "a wire: so many side by side (1)"},
+        {"twist", "number", false, -100, 100, "strands: so many turns round each other from end to end (0)"},
+        {"socket", "text", false, 0, 0, "a wire: the piece at its ends, or none; null: the kit's"},
+        {"socket_size", "number", false, 0.1, 10, "times the usual (1)"},
+        {"armor", "text", false, 0, 0, "a wire: what goes over it, a piece of kind armor, or none; null: the kit's"},
+        {"armor_size", "number", false, 0.3, 5, "how far it stands out, times the usual (1)"},
+        {"armor_length", "number", false, 0.1, 10, "along the wire, times the usual (1)"},
+        {"armor_gap", "number", false, -0.8, 20, "between two, in lengths of one; below 0 they overlap; null: the kit's"},
+        {"armor_turn", "number", false, -360, 360, "degrees round the wire; 0: its outer side away from the hull"},
+        {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
+        {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army (the army's) or off; null: the kit's"},
+        {"strength", "number", false, 0, 1, "of its lights; null: the kit's"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider or a dot being dragged: one undo)"}}},
       {"part_remove",
        "Takes a part off, or all of them.",
        {{"id", "number", false, 1, 4294967295.0, "which"}, {"all", "yesno", false, 0, 0, "all of them (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}, {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
+      {"part_style",
+       "Keeps a part's looks under a name, to be used again on any unit (part_add's style; part_kits lists them).",
+       {{"name", "text", true, 0, 0, "the style's"}, {"id", "number", false, 1, 4294967295.0, "the part"}, {"remove", "yesno", false, 0, 0, "that style away (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"part_show", "The parts shown on the units, or not: before and after. Nothing changes.", {{"on", "yesno", false, 0, 0, "shown (yes)"}}},
       {"part_at",
        "The part under a pixel of the last view_shot (0: none), and the unit's surface there: its bone and its place on the model.",
@@ -980,7 +1008,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_show", "part_at", "part_check", "part_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_show", "part_at", "part_check", "part_save", "part_style"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};

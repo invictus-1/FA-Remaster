@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: wires, much more to adjust (2026-12-08 17:21; [unitparts] second step)
+
+New values of part_add and part_set, all with ranges in `help`; null = the kit's own again:
+- **armor** (a piece of kind armor, or `none`), **armor_size, armor_length, armor_gap** (in lengths of one; below 0 they overlap), **armor_turn** (degrees round the wire; 0 = its outer side away from the hull), **armor_tone**.
+- **strands** 1 to 7 and **twist** (turns round each other from end to end); **socket** (a piece, or `none`), **socket_size**.
+- **tone** and **armor_tone** take a tone of the kit or a colour `#rrggbb`. **glow**: `#rrggbb`, `army` or `off`, with **strength** 0 to 1; it is for every part that has lights, not only wires.
+- **part_style** name + id keeps a part's look; part_add `style` uses it on any unit, values given with it come on top. `PartStyles()` for the window (a map of names to UnitPart). Kept in `<work>/units/part_styles.json`.
+
+**ui:** `Kits()` now also has pieces of kind `armor`: a choice inside a wire's values, not something to place. PiecePicture draws them too. Everything from before is as it was.
+**visuals:** the form of an armor piece is in README, "Parts on units". `<ID>_pieces_mesh.json` has a new `roles` table at its top, `kit/role` with colour, roughness, metal, glow, army: a light in a colour of its own is a role named `glow #2080ff`. A role named on none of a mesh's faces (your cable: `armor`, its faces are dark) now means the one most faces have, so `tone` does something there. A wire's sockets keep their own tone.
+
 ## To ui and visuals: parts on units are built, both halves (2026-12-08 17:07; [unitparts])
 
 **For both.** `part_kits`, `part_list`, `part_add`, `part_set`, `part_remove`, `part_show`, `part_at`, `part_check`, `part_save`; every value with its range in `help`; the kit's format in render/maptool/README.md, "Parts on units".

@@ -159,15 +159,60 @@ std::vector<Vec3> PartMaker::FixedWire(const render::WireEnds& ends, const std::
   return line;
 }
 
-bool PartMaker::AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, bool rough, RawPart* raw, MadePart* made, std::string* why) const {
-  const float own = part.width > 0 ? part.width / piece.size[0] : part.size, pitch = piece.pitch * own, thick = std::max(piece.size[0], piece.size[2]) * own * 0.5f;
+// At each place of a wire the way off the hull, square to the wire and without a sudden turn.
+std::vector<Vec3> PartMaker::Outward(const std::vector<Vec3>& line, const std::vector<Vec3>& ways, const render::WireEnds& ends, float thick, bool rough) const {
+  const size_t n = line.size();
+  std::vector<Vec3> out(n);
+  std::shared_ptr<const PartSpace> space;
+  if (!rough) {
+    Vec3 low = line[0], high = low;
+    for (Vec3 p : line) low = Least(low, p), high = Most(high, p);
+    const float round = std::max(Length(high - low) * 0.1f, thick * 6);
+    low = low - Vec3{round, round, round}, high = high + Vec3{round, round, round};
+    const Vec3 box = high - low;
+    space = last_ && last_->Holds(low, high) ? last_ : SpaceIn(low, high, std::max(std::max({box.x, box.y, box.z}) / 110, thick * 0.6f));
+  }
+  const Vec3 both = ends.wayA + ends.wayB;
+  for (size_t i = 0; i < n; ++i) {
+    Vec3 off = space ? space->Out(line[i]) : Lerp(ends.wayA, ends.wayB, static_cast<float>(i) / static_cast<float>(n - 1));
+    off = off + both * 0.15f;
+    out[i] = off - ways[i] * Dot(off, ways[i]);
+  }
+  const size_t reach = std::max<size_t>(n / 16, 2);
+  for (int pass = 0; pass < 3; ++pass) {
+    std::vector<Vec3> now(n);
+    for (size_t i = 0; i < n; ++i) {
+      Vec3 sum;
+      for (size_t j = i > reach ? i - reach : 0; j <= std::min(i + reach, n - 1); ++j) sum += out[j];
+      now[i] = sum - ways[i] * Dot(sum, ways[i]);
+      const float long0 = Length(now[i]);
+      if (long0 > 1e-6f && pass == 2) now[i] = now[i] * (1 / long0);
+    }
+    out = std::move(now);
+  }
+  for (size_t i = 0; i < n; ++i)
+    if (Length(out[i]) < 0.5f) out[i] = i ? out[i - 1] : ends.side;
+  return out;
+}
+
+bool PartMaker::AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const {
+  const float own = part.width > 0 ? part.width / piece.size[0] : part.size, pitch = piece.pitch * own, one = std::max(piece.size[0], piece.size[2]) * own * 0.5f;
+  // several strands lie in a ring, the armour goes round all of them
+  const KitPiece* armor = part.armor == "none" ? nullptr : kit.Piece(part.armor.empty() ? piece.armor : part.armor);
+  const int strands = std::clamp(part.strands, 1, 7);
+  const float ring = strands > 1 ? one * 0.97f / std::sin(3.14159265f / static_cast<float>(strands)) : 0, bundle = ring + one;
+  const float fit = armor ? bundle * 2 / armor->fits * part.armorSize : 0, thick = armor ? std::max(bundle, std::max(armor->size[0], armor->size[2]) * 0.5f * fit) : bundle;
+  const float foot0 = own * (bundle / one) * part.socketSize;
   const float stiff = part.stiff >= 0 ? part.stiff : piece.stiff, sag = part.sag >= 0 ? part.sag : piece.sag;
   const PaintPoint &first = points.front(), &last = points.back();
   if (points.size() < 2 || Length(last.at - first.at) * scale_ < thick * 2) return *why = "a wire needs two places apart from each other: its start and its end", false;
   const bool moves = first.bone != last.bone;
-  const KitPiece* socket = piece.socket.empty() ? nullptr : kit.Piece(piece.socket);
+  const std::string plug = part.socket.empty() ? piece.socket : part.socket;
+  const KitPiece* socket = plug.empty() || plug == "none" ? nullptr : kit.Piece(plug);
+  if (!socket && !part.socket.empty() && plug != "none") return *why = "the kit " + kit.name + " has no piece \"" + plug + "\"", false;
+  if (socket && socket->kind != "piece") return *why = "\"" + plug + "\" is no piece a wire can end in", false;
   UnitPart base;
-  base.size = own, base.lift = part.lift;
+  base.size = foot0, base.lift = part.lift;
   render::WireEnds ends;
   for (int end = 0; end < 2; ++end) {
     const PaintPoint& p = end ? last : first;
@@ -176,10 +221,10 @@ bool PartMaker::AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& p
     if (Length(up) < Length(to) * 1e-3f) up = Cross(p.normal, std::fabs(p.normal.x) < 0.9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0});
     up = Normalize(up);
     const KitPiece& foot = socket ? *socket : piece;
-    const float wide = foot.size[0] * own, high = socket ? foot.size[1] * own : wide, tall = foot.size[2] * own * (socket ? 1.0f : 0.5f);
+    const float by = socket ? foot0 : own, wide = foot.size[0] * by, high = socket ? foot.size[1] * by : wide, tall = foot.size[2] * by * (socket ? 1.0f : 0.5f);
     const Frame f = Seat(p, Cross(up, p.normal) * (flip ? -1.0f : 1.0f), up, wide, high, tall, false);
-    if (socket) AddPiece(*socket, base, f, wide, high, p.bone, flip, roles, raw, nullptr);
-    const Vec3 at = f.Place(0, 0, part.lift + (socket ? socket->mouth * own : thick * 0.2f)), way = Normalize(f.Place(0, 0, 1) - f.Place(0, 0, 0));
+    if (socket) AddPiece(*socket, base, f, wide, high, p.bone, flip, socketRoles, raw, nullptr);
+    const Vec3 at = f.Place(0, 0, part.lift + (socket ? socket->mouth * foot0 : thick * 0.2f)), way = Normalize(f.Place(0, 0, 1) - f.Place(0, 0, 0));
     if (end) ends.b = at, ends.wayB = way;
     else ends.a = at, ends.wayA = way, ends.side = Normalize(f.across - way * Dot(f.across, way));
   }
@@ -242,20 +287,35 @@ bool PartMaker::AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& p
     xs[i] = Length(x) < 1e-6f ? Normalize(Cross(ys[i], std::fabs(ys[i].y) < 0.9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0})) : Normalize(x);
   }
   const float real = length / static_cast<float>(links), stretch = real / piece.pitch, apart = length / static_cast<float>(steps - 1);
-  for (int link = 0; link < links; ++link) {
-    const int bone = moves ? MadePart::kLink + wire * 64 + std::min(link * bones / links, bones - 1) : first.bone;
-    const uint32_t from = static_cast<uint32_t>(raw->at.size());
-    for (Vec3 p : piece.mesh.points) {
-      const float at = (static_cast<float>(link) * real + p.y * stretch) / apart;
+  auto lay = [&](const KitMesh& mesh, float from, float stretch, float by, const std::vector<Vec3>& side, bool outward, const std::vector<int>& of, int bone, float angle, float turns, float off) {
+    const uint32_t start = static_cast<uint32_t>(raw->at.size());
+    for (Vec3 p : mesh.points) {
+      const float at = (from + p.y * stretch) / apart;
       const size_t i = static_cast<size_t>(std::clamp(std::floor(at), 0.0f, static_cast<float>(steps - 2)));
       const float t = at - static_cast<float>(i), w = std::clamp(t, 0.0f, 1.0f);
-      const Vec3 y = Normalize(Lerp(ys[i], ys[i + 1], w)), side = Lerp(xs[i], xs[i + 1], w), x = Normalize(side - y * Dot(side, y)), z = Cross(x, y) * (flip ? -1.0f : 1.0f);
-      raw->Add(Lerp(even[i], even[i + 1], w) + y * ((t - w) * apart) + x * (p.x * own) + z * (p.z * own), bone);
+      const Vec3 y = Normalize(Lerp(ys[i], ys[i + 1], w)), along = Lerp(side[i], side[i + 1], w), a = Normalize(along - y * Dot(along, y));
+      const Vec3 x = outward ? Cross(y, a) * (flip ? -1.0f : 1.0f) : a, z = outward ? a : Cross(a, y) * (flip ? -1.0f : 1.0f);
+      const float round = angle + turns * 6.2831853f * at / static_cast<float>(steps - 1), c = std::cos(round), s = std::sin(round), px = p.x * by + (outward ? 0 : off), pz = p.z * by;
+      raw->Add(Lerp(even[i], even[i + 1], w) + y * ((t - w) * apart) + x * (px * c + pz * s) + z * (pz * c - px * s), bone);
     }
-    for (size_t t = 0; t < piece.mesh.triangles.size(); ++t) {
-      const auto& c = piece.mesh.triangles[t];
-      raw->Face(from + c[0], from + c[1], from + c[2], roles[static_cast<size_t>(piece.mesh.roles[t])], flip);
+    for (size_t t = 0; t < mesh.triangles.size(); ++t) {
+      const auto& c = mesh.triangles[t];
+      raw->Face(start + c[0], start + c[1], start + c[2], of[static_cast<size_t>(mesh.roles[t])], flip);
     }
+  };
+  auto boneAt = [&](float far) { return moves ? MadePart::kLink + wire * 64 + std::clamp(static_cast<int>(far / length * static_cast<float>(bones)), 0, bones - 1) : first.bone; };
+  for (int link = 0; link < links; ++link)
+    for (int k = 0; k < strands; ++k)
+      lay(piece.mesh, static_cast<float>(link) * real, stretch, own, xs, false, roles, moves ? MadePart::kLink + wire * 64 + std::min(link * bones / links, bones - 1) : first.bone,
+          6.2831853f * static_cast<float>(k) / static_cast<float>(strands), strands > 1 ? part.twist : 0, ring);
+  if (armor) {
+    const std::vector<Vec3> out = Outward(even, ys, ends, thick, rough);
+    const float each = armor->pitch * fit * part.armorLength, gap = std::clamp(part.armorGap > -8 ? part.armorGap : armor->gap / armor->pitch, -0.8f, 20.0f);
+    const int count = std::clamp(static_cast<int>(std::lround(length / (each * (1 + gap)))), 1, 1500);
+    const float step = length / static_cast<float>(count), now = std::min(step / (1 + gap), each * 1.5f);
+    for (int i = 0; i < count; ++i)
+      lay(armor->mesh, (static_cast<float>(i) + 0.5f) * step - now * 0.5f, now / armor->pitch, fit, out, true, armorRoles, boneAt((static_cast<float>(i) + 0.5f) * step), part.armorTurn * 3.14159265f / 180, 0, 0);
+    made->pieces += count;
   }
   if (moves) {
     MadePart::Wire w;
@@ -266,7 +326,7 @@ bool PartMaker::AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& p
   made->lines.emplace_back();
   for (size_t i = 0; i < steps; i += std::max<size_t>(steps / 48, 1)) made->lines.back().push_back({first.bone, even[i] * (1 / scale_), ends.wayA, i == 0});
   made->lines.back().push_back({last.bone, even.back() * (1 / scale_), ends.wayB, false});
-  made->pieces += links;
+  made->pieces += links * strands;
   made->length = std::max(made->length, length);
   return true;
 }

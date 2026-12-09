@@ -19,6 +19,12 @@ Vec3 Mirrored(Vec3 v) { return {-v.x, v.y, v.z}; }
 using Flat = std::array<float, 2>;
 float Turn2(Flat a, Flat b, Flat c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
 
+bool ColorOf(const std::string& text, float color[3]) {
+  if (text.size() != 7 || text[0] != '#' || text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos) return false;
+  for (size_t i = 0; i < 3; ++i) color[i] = static_cast<float>(std::stoi(text.substr(1 + i * 2, 2), nullptr, 16)) / 255;
+  return true;
+}
+
 // A flat outline (anticlockwise) as triangles.
 std::vector<std::array<uint32_t, 3>> Ears(const std::vector<Flat>& p) {
   std::vector<uint32_t> left(p.size());
@@ -70,7 +76,7 @@ float Grown(float v, float half, float to, float keep) {
 }
 
 // Adds it to the part, with its normals: soft over gentle edges, hard over sharp ones.
-void Finish(const RawPart& raw, const Kit& kit, bool turned, float least, MadePart* made) {
+void Finish(const RawPart& raw, const std::vector<KitRole>& roles, bool turned, float least, MadePart* made) {
   std::map<std::array<int64_t, 3>, uint32_t> places;
   std::vector<uint32_t> place(raw.at.size());
   for (size_t i = 0; i < raw.at.size(); ++i)
@@ -88,7 +94,7 @@ void Finish(const RawPart& raw, const Kit& kit, bool turned, float least, MadePa
   for (size_t t = 0; t < raw.triangles.size(); ++t) {
     const Vec3 n = normal[t];
     if (Dot(n, n) < 0.5f) continue;
-    const KitRole& role = kit.roles[static_cast<size_t>(raw.role[t])];
+    const KitRole& role = roles[static_cast<size_t>(raw.role[t])];
     const size_t r = static_cast<size_t>(std::find(made->roles.begin(), made->roles.end(), role) - made->roles.begin());
     if (r == made->roles.size()) made->roles.push_back(role);
     std::array<uint32_t, 3> corners{};
@@ -335,10 +341,40 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
   const KitPiece* piece = kit.Piece(part.piece);
   if (!piece) return *why = "the kit " + kit.name + " has no piece \"" + part.piece + "\"", nullptr;
   if (part.points.empty()) return *why = "it has no place on the unit", nullptr;
-  const int tone = part.tone.empty() ? piece->role : kit.Role(part.tone);
-  if (tone < 0) return *why = "the kit " + kit.name + " has no role \"" + part.tone + "\"", nullptr;
+  if (piece->kind == "armor") return *why = "\"" + piece->name + "\" goes over a wire: a wire's value armor", nullptr;
+  const KitPiece* armor = piece->kind != "wire" || part.armor == "none" ? nullptr : kit.Piece(part.armor.empty() ? piece->armor : part.armor);
+  if (piece->kind == "wire" && !part.armor.empty() && part.armor != "none" && (!armor || armor->kind != "armor")) return *why = "the kit " + kit.name + " has no armor \"" + part.armor + "\"", nullptr;
+  // the kit's roles, and after them the colours this part has of its own
+  std::vector<KitRole> palette = kit.roles;
+  auto toned = [&](const std::string& tone, int own) {
+    float color[3];
+    if (tone.empty()) return own;
+    if (!ColorOf(tone, color)) return kit.Role(tone);
+    KitRole now = kit.roles[static_cast<size_t>(own)];
+    now.name += " " + tone, now.army = false, std::copy(color, color + 3, now.color);
+    palette.push_back(now);
+    return static_cast<int>(palette.size()) - 1;
+  };
+  const int tone = toned(part.tone, piece->role), armorTone = armor ? toned(part.armorTone, armor->role) : 0;
+  if (tone < 0 || armorTone < 0) return *why = "the kit " + kit.name + " has no tone \"" + (tone < 0 ? part.tone : part.armorTone) + "\", and a colour is #rrggbb", nullptr;
+  float light[3] = {};
+  if (!part.glow.empty() && part.glow != "army" && part.glow != "off" && !ColorOf(part.glow, light)) return *why = "glow is #rrggbb, army or off", nullptr;
   std::vector<int> roles(kit.roles.size());
-  for (size_t i = 0; i < roles.size(); ++i) roles[i] = static_cast<int>(i) == piece->role ? tone : static_cast<int>(i);
+  for (size_t i = 0; i < roles.size(); ++i) {
+    roles[i] = static_cast<int>(i);
+    if (kit.roles[i].glow <= 0 || (part.glow.empty() && part.strength < 0)) continue;
+    KitRole now = kit.roles[i];
+    if (!part.glow.empty()) now.name += " " + part.glow, now.army = part.glow == "army";
+    if (part.glow == "off") now.glow = 0, now.roughness = 0.4f, now.color[0] *= 0.15f, now.color[1] *= 0.15f, now.color[2] *= 0.15f;
+    else if (!part.glow.empty() && !now.army) std::copy(light, light + 3, now.color);
+    if (part.strength >= 0 && part.glow != "off") now.glow = part.strength, now.name += " " + std::to_string(std::lround(part.strength * 100)) + "%";
+    palette.push_back(now), roles[i] = static_cast<int>(palette.size()) - 1;
+  }
+  std::vector<int> armorRoles = roles;
+  const std::vector<int> plain = roles;  // (a wire's sockets)
+  auto lit = [lights = roles](int role) { return static_cast<size_t>(role) < lights.size() ? lights[static_cast<size_t>(role)] : role; };
+  if (armor && !part.armorTone.empty()) armorRoles[static_cast<size_t>(armor->role)] = lit(armorTone);
+  if (!part.tone.empty()) roles[static_cast<size_t>(piece->role)] = lit(tone);
   auto made = std::make_shared<MadePart>();
   made->of = part;
   RawPart raw;
@@ -356,7 +392,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       for (PaintPoint& p : points) p.bone = side.back().bone;
     }
     if (piece->kind == "wire") {
-      if (!AddWire(kit, *piece, part, points, flip, roles, rough, &raw, made.get(), why)) return nullptr;
+      if (!AddWire(kit, *piece, part, points, flip, roles, armorRoles, plain, rough, &raw, made.get(), why)) return nullptr;
       continue;
     }
     auto place = [&](const PaintPoint& p, Vec3 along, float wide) {
@@ -375,7 +411,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       }
       if (flip) across = Mirrored(across), up = Mirrored(up);
       const Frame f = Seat(p, across, up, wide, high, thick, piece->kind == "plate");
-      if (piece->kind == "plate") AddPlate(*piece, part, f, wide, high, p.bone, flip, tone, &raw, made.get());
+      if (piece->kind == "plate") AddPlate(*piece, part, f, wide, high, p.bone, flip, roles[static_cast<size_t>(piece->role)], &raw, made.get());
       else AddPiece(*piece, part, f, wide, high, p.bone, flip, roles, &raw, made.get());
       ++made->pieces;
     };
@@ -425,7 +461,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
     const Vec3 a = s.points[s.corners[i]];
     same += Dot(Cross(s.points[s.corners[i + 1]] - a, s.points[s.corners[i + 2]] - a), s.normals[s.corners[i]]) > 0;
   }
-  Finish(raw, kit, same * 2 < all, extent_ * 2e-6f, made.get());
+  Finish(raw, palette, same * 2 < all, extent_ * 2e-6f, made.get());
   return made;
 }
 
@@ -450,13 +486,15 @@ std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int wid
     role.assign(triangles.size(), piece.role);
   } else {
     // (a wire: so many of its links round a bow)
-    const int links = piece.kind == "wire" ? std::clamp(static_cast<int>(std::lround(std::max(piece.size[0], piece.size[2]) * 9 / std::max(piece.pitch, 1e-6f))), 4, 60) : 1;
-    const float all = static_cast<float>(links) * piece.pitch, round = 2.4f, radius = all / round;
+    const float step = std::max(piece.pitch + (piece.kind == "armor" ? piece.gap : 0.0f), piece.pitch * 0.2f + 1e-6f);
+    const int links = piece.kind != "piece" ? std::clamp(static_cast<int>(std::lround(std::max(piece.size[0], piece.size[2]) * 9 / step)), 4, 60) : 1;
+    const float all = static_cast<float>(links) * step, round = 2.4f, radius = all / round;
     for (int i = 0; i < links; ++i) {
       const uint32_t first = static_cast<uint32_t>(at.size());
       for (Vec3 p : piece.mesh.points) {
-        if (piece.kind == "wire") {
-          const float a = (static_cast<float>(i) * piece.pitch + p.y) / radius - round * 0.5f;
+        if (piece.kind != "piece") {
+          if (piece.kind == "armor") p = {-p.z, p.y, p.x};  // (its outer side up)
+          const float a = (static_cast<float>(i) * step + p.y) / radius - round * 0.5f;
           p = {std::sin(a) * (radius + p.x), -std::cos(a) * (radius + p.x), p.z};
         }
         at.push_back(p);

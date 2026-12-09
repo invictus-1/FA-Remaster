@@ -58,25 +58,33 @@ int BoneOf(const render::Model& model, const std::string& name) {
 std::string BoneName(const render::Model& model, int bone) { return bone >= 0 && static_cast<size_t>(bone) < model.bones.size() ? model.bones[static_cast<size_t>(bone)].name : std::string(); }
 
 // The values given, into a part; what is not given stays, null is the kit's own again.
-bool Edit(const JsonValue& v, const render::Model& model, UnitPart* p, std::string* why) {
+bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::string* why) {
+  auto text = [&v](const char* what, std::string* value) { *value = NullGiven(v, what) ? "" : v[what].StringOr(*value); };
   auto take = [&v](const char* what, float* value, float none) { *value = NullGiven(v, what) ? none : static_cast<float>(v[what].NumberOr(*value)); };
   take("size", &p->size, 1), take("width", &p->width, 0), take("height", &p->height, 0), take("thickness", &p->thickness, 0), take("turn", &p->turn, 0), take("lift", &p->lift, 0);
   take("gap", &p->gap, -1), take("slack", &p->slack, -1), take("stiff", &p->stiff, -1), take("sag", &p->sag, -1);
   p->count = NullGiven(v, "count") ? 0 : static_cast<int>(v["count"].NumberOr(p->count));
   p->mirror = Yes(v["mirror"], p->mirror);
-  p->tone = NullGiven(v, "tone") ? "" : v["tone"].StringOr(p->tone);
+  take("strength", &p->strength, -1), take("twist", &p->twist, 0), take("socket_size", &p->socketSize, 1), take("armor_size", &p->armorSize, 1), take("armor_length", &p->armorLength, 1);
+  take("armor_turn", &p->armorTurn, 0), take("armor_gap", &p->armorGap, -9);
+  p->strands = NullGiven(v, "strands") ? 1 : static_cast<int>(v["strands"].NumberOr(p->strands));
+  text("tone", &p->tone), text("glow", &p->glow), text("socket", &p->socket), text("armor", &p->armor), text("armor_tone", &p->armorTone);
+  if (!model) return true;
   if (NullGiven(v, "bone")) p->bone = -1;
-  if (const std::string bone = v["bone"].StringOr(""); !bone.empty() && (p->bone = BoneOf(model, bone)) < 0) return *why = "it has no bone \"" + bone + "\"", false;
+  if (const std::string bone = v["bone"].StringOr(""); !bone.empty() && (p->bone = BoneOf(*model, bone)) < 0) return *why = "it has no bone \"" + bone + "\"", false;
   return true;
 }
 
-std::string ValuesJson(const UnitPart& p, const render::Model& model) {
+std::string ValuesJson(const UnitPart& p, const render::Model* model) {
   std::string out = "\"id\":" + std::to_string(p.id) + ",\"kit\":" + Quoted(p.kit) + ",\"piece\":" + Quoted(p.piece) + ",\"size\":" + Number(p.size);
   auto put = [&out](const char* name, float v, bool there) { out += there ? ",\"" + std::string(name) + "\":" + Number(v) : ""; };
   put("width", p.width, p.width > 0), put("height", p.height, p.height > 0), put("thickness", p.thickness, p.thickness > 0), put("turn", p.turn, p.turn != 0), put("lift", p.lift, p.lift != 0);
   put("count", static_cast<float>(p.count), p.count > 0), put("gap", p.gap, p.gap >= 0), put("slack", p.slack, p.slack >= 0), put("stiff", p.stiff, p.stiff >= 0), put("sag", p.sag, p.sag >= 0);
-  if (!p.tone.empty()) out += ",\"tone\":" + Quoted(p.tone);
-  if (p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(model, p.bone));
+  put("strength", p.strength, p.strength >= 0), put("strands", static_cast<float>(p.strands), p.strands > 1), put("twist", p.twist, p.twist != 0), put("socket_size", p.socketSize, p.socketSize != 1);
+  put("armor_size", p.armorSize, p.armorSize != 1), put("armor_length", p.armorLength, p.armorLength != 1), put("armor_turn", p.armorTurn, p.armorTurn != 0), put("armor_gap", p.armorGap, p.armorGap > -8);
+  for (const auto& [name, value] : {std::pair{"tone", &p.tone}, std::pair{"glow", &p.glow}, std::pair{"socket", &p.socket}, std::pair{"armor", &p.armor}, std::pair{"armor_tone", &p.armorTone}})
+    if (!value->empty()) out += ",\"" + std::string(name) + "\":" + Quoted(*value);
+  if (model && p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(*model, p.bone));
   return out + ",\"mirror\":" + YesNo(p.mirror);
 }
 
@@ -330,7 +338,7 @@ std::string MapCommands::PartJson(const std::string& unit, const UnitPart& p, bo
   const render::Model* model = picture_->world()->models.Unit(unit);
   const Kit* kit = KitOf(p.kit);
   const KitPiece* piece = kit ? kit->Piece(p.piece) : nullptr;
-  std::string out = "{" + ValuesJson(p, *model) + (piece ? ",\"kind\":" + Quoted(piece->kind) : "");
+  std::string out = "{" + ValuesJson(p, model) + (piece ? ",\"kind\":" + Quoted(piece->kind) : "");
   if (points) {
     std::vector<std::string> all;
     for (const PaintPoint& at : p.points) all.push_back("{\"bone\":" + Quoted(BoneName(*model, at.bone)) + ",\"at\":" + Triple(at.at) + ",\"normal\":" + Triple(at.normal) + (at.starts ? ",\"starts\":true}" : "}"));
@@ -383,7 +391,7 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
     UnitPart p;
     std::string wrong;
     p.id = static_cast<uint32_t>(one["id"].NumberOr(0)), p.kit = one["kit"].StringOr(""), p.piece = one["piece"].StringOr("");
-    bool whole = Edit(one, *model, &p, &wrong);
+    bool whole = Edit(one, model, &p, &wrong);
     for (const JsonValue& at : one["points"].items) {
       const int bone = BoneOf(*model, at["bone"].StringOr(""));
       if (bone < 0 || at["at"].items.size() < 3 || at["normal"].items.size() < 3) whole = false, wrong = "it has no bone " + at["bone"].StringOr("") + " any more";
@@ -401,13 +409,18 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
 bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::string* json) {
   const render::Model* model = picture_->world()->models.Unit(unit);
   const std::shared_ptr<const UnitParts> parts = PartsOf(unit);
-  std::string recipe, mesh, wires;
+  std::string recipe, mesh, wires, tones;
+  std::map<std::string, bool> told;
   size_t triangles = 0;
   std::vector<std::string> bones;
   for (const UnitPart& p : parts->parts) {
     recipe += (recipe.empty() ? "\n  " : ",\n  ") + PartJson(unit, p, true);
     const auto made = MakePart(unit, p, false, why);
     if (!made) return false;
+    for (const KitRole& r : made->roles)
+      if (told.try_emplace(p.kit + "/" + r.name, true).second)
+        tones += (tones.empty() ? "\n  " : ",\n  ") + Quoted(p.kit + "/" + r.name) + ":{\"color\":[" + Number(r.color[0]) + "," + Number(r.color[1]) + "," + Number(r.color[2]) + "],\"roughness\":" + Number(r.roughness) + ",\"metal\":" + Number(r.metal) + ",\"glow\":" + Number(r.glow) +
+                 ",\"army\":" + YesNo(r.army) + "}";
     std::vector<std::string> names;
     for (size_t w = 0; w < made->wires.size(); ++w) {
       const MadePart::Wire& wire = made->wires[w];
@@ -443,7 +456,7 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
     }
   }
   if (!WriteFile(PiecesFile(unit, ".json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"parts\":[" + recipe + "\n]}\n", why)) return false;
-  if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json\",\"bones\":" +
+  if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json; roles: kit/role\",\"roles\":{" + tones + "},\"bones\":" +
                                                      Listed(bones, false) + ",\"wires\":[" + wires + "],\"pieces\":[" + mesh + "\n]}\n", why))
     return false;
   partsSaved_[unit] = parts;
@@ -484,21 +497,57 @@ bool MapCommands::PartPlaces(const JsonValue& v, const std::string& unit, bool w
   return true;
 }
 
+const std::map<std::string, UnitPart>& MapCommands::PartStyles() {
+  if (partStyles_) return *partStyles_;
+  partStyles_ = std::make_shared<std::map<std::string, UnitPart>>();
+  std::ifstream in(std::filesystem::path(work_ + "/units/part_styles.json"), std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  JsonValue v;
+  std::string why;
+  if (!text.empty() && render::ReadJson(text, &v, &why))
+    for (const auto& [name, one] : v["styles"].members) {
+      UnitPart p;
+      p.kit = one["kit"].StringOr(""), p.piece = one["piece"].StringOr("");
+      if (Edit(one, nullptr, &p, &why)) (*partStyles_)[name] = p;
+    }
+  return *partStyles_;
+}
+
+bool MapCommands::KeepStyle(const std::string& name, const UnitPart* part, std::string* why) {
+  std::map<std::string, UnitPart> styles = PartStyles();
+  if (!part && !styles.erase(name)) return *why = "there is no style \"" + name + "\"; part_kits gives them", false;
+  if (part) {
+    UnitPart p = *part;  // (what it looks like, not where it is)
+    p.id = 0, p.points.clear(), p.bone = -1, p.count = 0, p.mirror = false;
+    styles[name] = p;
+  }
+  std::string all;
+  for (const auto& [n, p] : styles) all += (all.empty() ? "\n  " : ",\n  ") + Quoted(n) + ":{" + ValuesJson(p, nullptr) + "}";
+  if (!WriteFile(work_ + "/units/part_styles.json", "{\"styles\":{" + all + "\n}}\n", why)) return false;
+  *partStyles_ = std::move(styles);
+  return true;
+}
+
 bool MapCommands::NewPart(const JsonValue& v, const std::string& unit, UnitPart* p, bool* wire, std::string* why) {
   std::string kits;
   for (const Kit& k : Kits()) kits += (kits.empty() ? "" : ", ") + k.name;
   if (kits.empty()) return *why = "there are no kits: they come with --unit-library", false;
-  p->kit = Lower(v["kit"].StringOr(""));
+  if (const std::string style = v["style"].StringOr(""); !style.empty()) {
+    const auto at = PartStyles().find(style);
+    if (at == PartStyles().end()) return *why = "there is no style \"" + style + "\"; part_kits gives them", false;
+    *p = at->second;
+  }
+  p->kit = Lower(v["kit"].StringOr(p->kit));
   if (p->kit.empty()) p->kit = FactionOf(unit);
   const Kit* kit = KitOf(p->kit);
   if (!kit) return *why = "there is no kit for \"" + p->kit + "\"; kit is one of: " + kits, false;
-  p->piece = v["piece"].StringOr("");
+  p->piece = v["piece"].StringOr(p->piece);
   const KitPiece* piece = kit->Piece(p->piece);
   std::string names;
   for (const KitPiece& k : kit->pieces) names += (names.empty() ? "" : ", ") + k.name;
   if (!piece) return *why = "piece is one of: " + names, false;
   *wire = piece->kind == "wire";
-  return Edit(v, *picture_->world()->models.Unit(unit), p, why);
+  return Edit(v, picture_->world()->models.Unit(unit), p, why);
 }
 
 std::vector<std::vector<Vec3>> MapCommands::PartLinesOf(const std::string& unit, uint32_t id) const {
@@ -596,10 +645,12 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
       for (const KitRole& r : k.roles) roles.push_back(r.name);
       for (const KitPiece& p : k.pieces)
         pieces.push_back("{\"piece\":" + Quoted(p.name) + ",\"title\":" + Quoted(p.title) + ",\"kind\":" + Quoted(p.kind) + ",\"tone\":" + Quoted(k.roles[static_cast<size_t>(p.role)].name) + ",\"wide\":" + Number(p.size[0]) + ",\"high\":" + Number(p.size[1]) + ",\"thick\":" + Number(p.size[2]) +
-                         (p.kind == "wire" ? ",\"stiff\":" + Number(p.stiff) + ",\"sag\":" + Number(p.sag) : "") + "}");
+                         (p.kind == "wire" ? ",\"stiff\":" + Number(p.stiff) + ",\"sag\":" + Number(p.sag) + ",\"socket\":" + Quoted(p.socket) + ",\"armor\":" + Quoted(p.armor) : "") + "}");
       all.push_back("{\"kit\":" + Quoted(k.name) + ",\"title\":" + Quoted(k.title) + ",\"tones\":" + Listed(roles) + ",\"pieces\":" + Listed(pieces, false) + sheet(k) + "}");
     }
-    return done("{\"kits\":" + Listed(all, false) + (kitsWrong_.empty() ? "" : ",\"wrong\":" + Listed(kitsWrong_)) + "}");
+    std::string styles;
+    for (const auto& [n, p] : PartStyles()) styles += (styles.empty() ? "" : ",") + Quoted(n) + ":{" + ValuesJson(p, nullptr) + "}";
+    return done("{\"kits\":" + Listed(all, false) + ",\"styles\":{" + styles + "}" + (kitsWrong_.empty() ? "" : ",\"wrong\":" + Listed(kitsWrong_)) + "}");
   }
   if (name == "part_show") return partsHidden_ = !Yes(v["on"], true), done("{\"shown\":" + YesNo(!partsHidden_) + "}");
   const std::string unit = Lower(v["unit"].StringOr(unitShown_));
@@ -658,6 +709,12 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
   UnitParts parts = *PartsOf(unit);
   const uint32_t id = static_cast<uint32_t>(v["id"].NumberOr(0));
   const auto p = std::find_if(parts.parts.begin(), parts.parts.end(), [id](const UnitPart& k) { return k.id == id; });
+  if (name == "part_style") {
+    const std::string style = v["name"].StringOr("");
+    if (style.empty() || style.size() > 60) return failed("name is 1 to 60 letters");
+    if (!Yes(v["remove"], false) && p == parts.parts.end()) return failed("id says which part is kept; part_list gives them");
+    return KeepStyle(style, Yes(v["remove"], false) ? nullptr : &*p, &why) ? done("{\"styles\":" + std::to_string(PartStyles().size()) + "}") : failed(why);
+  }
   if (name == "part_remove") {
     const size_t gone = Yes(v["all"], false) ? parts.parts.size() : p != parts.parts.end() ? 1 : 0;
     if (!gone && !Yes(v["all"], false)) return failed(id ? "there is no part " + std::to_string(id) + "; part_list gives them" : "id, or all, is needed");
@@ -674,7 +731,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     if (from && (from->kind == "wire") != (to->kind == "wire")) return failed("a wire stays a wire, and a plate or a piece is none");
     p->piece = piece;
   }
-  if (!Edit(v, *model, &*p, &why)) return failed(why);
+  if (!Edit(v, model, &*p, &why)) return failed(why);
   const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && KitOf(p->kit)->Piece(p->piece)->kind == "wire";
   const size_t point = static_cast<size_t>(v["point"].NumberOr(0));
   if (point > p->points.size()) return failed("it has " + std::to_string(p->points.size()) + " places");
