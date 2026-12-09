@@ -93,6 +93,10 @@ Markings: `paint_add` with kind `mark` lays stencilled letters and numbers, stri
 
 Wear brush: `paint_add` with kind `wear` paints more (amount up to 1) or less (down to -1, clean) of the metal finish's chips, scratches and grime along a path, soft-edged. It needs a finish.
 
+Armour and heat: kind `contour` is an armour joint along a path (a groove, each side raised its own height; `snap` 45 for jogs, `ends` run on to the plate's edge, `outline` follows the plate's edge at an `inset`, `repeat` lays several side by side). Kind `plating` fills an area with small raised plates on a dark bed (`style` uef: rows with rivets; cybran: chamfered, some L-shaped or stepped). Kind `heat` stains metal along a path from a nozzle out: soot, blue, purple, straw.
+
+`unit_outline` draws the game's own model's outline as lines over the unit shown, from any view, and answers how much of ours lies outside it or is missing against it from the side, above and the front (map_outline.cpp).
+
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
 `unit_look_get` says what it wears. Nothing of it is written anywhere; undo takes it back.
 `unit_material_set` gives the whole unit or one `part` (unit_look_get lists them) a metal of `material_list` with `for` unit, a `color`, more or less shine (`roughness`), `metal`, `relief`,

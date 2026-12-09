@@ -1994,13 +1994,19 @@ std::string ModelCache::LightsText(const std::string& blueprintId) {
 std::shared_ptr<const UnitSurface> ModelCache::Surface(const std::string& blueprintId) {
   const Model* m = Unit(blueprintId);
   if (m == surfaceOf_) return surface_;
-  surfaceOf_ = m, surface_ = nullptr;
+  surfaceOf_ = m;
+  return surface_ = ReadSurface(m);
+}
+
+std::shared_ptr<const UnitSurface> ModelCache::ReadSurface(const Model* m) const {
   const auto from = lightsFrom_.find(m);
-  if (!m->ok || from == lightsFrom_.end()) return nullptr;
-  const std::optional<std::string> given = textures_->ReadFile(from->second.finest);
+  const auto old = oldMesh_.find(m);
+  if (!m->ok || (from == lightsFrom_.end() && old == oldMesh_.end())) return nullptr;
+  const bool ours = from != lightsFrom_.end() && from->second.ours;
+  const std::optional<std::string> given = textures_->ReadFile(from != lightsFrom_.end() ? from->second.finest : old->second);
   if (!given) return nullptr;
   std::string stood;
-  const std::string& file = from->second.ours ? *given : StandScm(*given, &stood);  // (as LoadScm)
+  const std::string& file = ours ? *given : StandScm(*given, &stood);  // (as LoadScm)
   if (file.size() < 48 || file.compare(0, 4, "MODL") != 0) return nullptr;
   int32_t h[11];
   std::memcpy(h, file.data() + 4, sizeof h);
@@ -2031,7 +2037,7 @@ std::shared_ptr<const UnitSurface> ModelCache::Surface(const std::string& bluepr
     std::memcpy(&c, file.data() + h[6] + i * bytes, static_cast<size_t>(bytes));
     s->corners.push_back(c < points ? c : 0);
   }
-  return surface_ = s;
+  return s;
 }
 
 // Loads a model's levels from their file names. `merged`: the names come from the simulation's merged
@@ -2069,6 +2075,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (!m->machinery) fprintf(stderr, "render: model %s: its machinery cannot be used: %s\n", what.c_str(), why.c_str());
     else printf("render: model %s: machinery, %zu parts on bones %zu-%zu\n", what.c_str(), m->machinery->parts.size(), m->machinery->simBones, m->bones.size() - 1);
   }
+  if (original && stem.empty() && !sources.empty()) oldMesh_[m] = sources[0].mesh;  // [outline]
   // a remastered unit's lamps: a list beside its meshes (docs/render-unit-lights.md); a wreck has none
   if (!original && stem.empty()) {
     LightsFrom& from = lightsFrom_[m] = {};
