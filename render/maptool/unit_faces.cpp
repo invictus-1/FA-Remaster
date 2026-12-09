@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <unordered_map>
+
+#include "../jobs.h"
 
 namespace maptool {
 
@@ -57,12 +60,14 @@ UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent) : 
     float area;
     int bone;
     bool done;
+    uint32_t number;
   };
   std::vector<Triangle> all;
+  of_.assign(s.corners.size() / 3, -1);
   std::map<std::pair<uint32_t, uint32_t>, std::vector<uint32_t>> beside;  // an edge's triangles
   std::map<std::array<uint32_t, 3>, bool> twice;
   for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
-    Triangle t = {{of[s.corners[i]], of[s.corners[i + 1]], of[s.corners[i + 2]]}, {}, 0, s.bones[s.corners[i]], false};
+    Triangle t = {{of[s.corners[i]], of[s.corners[i + 1]], of[s.corners[i + 2]]}, {}, 0, s.bones[s.corners[i]], false, static_cast<uint32_t>(i / 3)};
     std::array<uint32_t, 3> sorted = t.c;
     std::sort(sorted.begin(), sorted.end());
     if (sorted[0] == sorted[1] || sorted[1] == sorted[2] || !twice.try_emplace(sorted, true).second) continue;
@@ -101,6 +106,7 @@ UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent) : 
     std::multimap<uint32_t, uint32_t> rim;
     for (const auto& [e, count] : edges)
       if (!edges.contains({e.second, e.first})) rim.insert(e);
+    const std::multimap<uint32_t, uint32_t> every = rim;
     std::vector<uint32_t> outer;
     float longest = 0;
     size_t loops = 0;
@@ -131,9 +137,80 @@ UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent) : 
     const FlatPoint m = {(low[0] + high[0]) * 0.5f, (low[1] + high[1]) * 0.5f};
     for (FlatPoint& p : face.outline) p = {p[0] - m[0], p[1] - m[1]};
     face.middle = from + face.across * m[0] + face.up * m[1];
+    for (const auto& [a, b] : every) {
+      auto flat = [&](uint32_t i) { return FlatPoint{Dot(at[i] - face.middle, face.across), Dot(at[i] - face.middle, face.up)}; };
+      face.rims.emplace_back(flat(a), flat(b));
+    }
     Simplify(&face.outline, std::max(face.wide, face.high) * 0.004f);
-    if (AreaOf(face.outline) > 0) faces_.push_back(std::move(face));
+    if (AreaOf(face.outline) <= 0) continue;
+    for (uint32_t g : group) of_[all[g].number] = static_cast<int>(faces_.size());
+    faces_.push_back(std::move(face));
   }
+}
+
+static Vec3 Closest(Vec3 p, Vec3 a, Vec3 b, Vec3 c) {
+  const Vec3 ab = b - a, ac = c - a, n = Cross(ab, ac), ap = p - a;
+  const float area = std::max(Dot(n, n), 1e-30f), v = Dot(Cross(ap, ac), n) / area, w = Dot(Cross(ab, ap), n) / area;
+  if (v >= 0 && w >= 0 && v + w <= 1) return a + ab * v + ac * w;
+  Vec3 best;
+  float nearest = 1e30f;
+  for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}}) {
+    const Vec3 q = x + (y - x) * std::clamp(Dot(p - x, y - x) / std::max(Dot(y - x, y - x), 1e-30f), 0.0f, 1.0f);
+    if (const float d = Dot(q - p, q - p); d < nearest) nearest = d, best = q;
+  }
+  return best;
+}
+
+// Where a face's rim is an edge one sees: another surface close by stands at 40 degrees or more to it (a bevel's far side counts, the next facet of a round body does not).
+void UnitFaces::FindEdges(const render::UnitSurface& s) {
+  const float reach = extent_ * 0.005f, cell = reach * 3;
+  auto key = [](int64_t x, int64_t y, int64_t z) { return (x + 4096) << 40 | (y + 4096) << 20 | (z + 4096); };
+  auto in = [cell](float v) { return static_cast<int64_t>(std::floor(v / cell)); };
+  std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+  auto corner = [&](uint32_t t, size_t k) { return s.points[s.corners[t * 3 + k]] * scale_; };
+  std::vector<Vec3> normals(s.corners.size() / 3);
+  for (uint32_t t = 0; t < normals.size(); ++t) {
+    const Vec3 a = corner(t, 0), b = corner(t, 1), c = corner(t, 2);
+    Vec3 n = Cross(b - a, c - a);
+    if (Length(n) < extent_ * extent_ * 1e-9f) continue;
+    n = Normalize(n);
+    normals[t] = Dot(n, s.normals[s.corners[t * 3]] + s.normals[s.corners[t * 3 + 1]] + s.normals[s.corners[t * 3 + 2]]) < 0 ? n * -1.0f : n;
+    for (int64_t x = in(std::min({a.x, b.x, c.x})); x <= in(std::max({a.x, b.x, c.x})); ++x)
+      for (int64_t y = in(std::min({a.y, b.y, c.y})); y <= in(std::max({a.y, b.y, c.y})); ++y)
+        for (int64_t z = in(std::min({a.z, b.z, c.z})); z <= in(std::max({a.z, b.z, c.z})); ++z) {
+          const Vec3 m = Vec3{static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, static_cast<float>(z) + 0.5f} * cell;
+          if (std::fabs(Dot(m - a, n)) < cell * 0.9f && Length(Closest(m, a, b, c) - m) < cell * 0.9f) grid[key(x, y, z)].push_back(t);
+        }
+  }
+  render::Jobs::Shared().Run(static_cast<int>(faces_.size()), [&](int number) {
+    UnitFace& f = faces_[static_cast<size_t>(number)];
+    f.edges.clear();
+    for (const auto& [a, b] : f.rims) {
+      const float length = std::hypot(b[0] - a[0], b[1] - a[1]);
+      const int parts = static_cast<int>(std::clamp(length / (reach * 4), 1.0f, 12.0f));
+      for (int i = 0, last = 0; i < parts; ++i) {  // (last: 1 stands out, 2 rises, 0 neither)
+        auto along = [&](float t) { return FlatPoint{a[0] + (b[0] - a[0]) * t / static_cast<float>(parts), a[1] + (b[1] - a[1]) * t / static_cast<float>(parts)}; };
+        const Vec3 p = f.Place(along(static_cast<float>(i) + 0.5f));
+        int kind = 0;
+        for (int64_t x = in(p.x - reach); x <= in(p.x + reach); ++x)
+          for (int64_t y = in(p.y - reach); y <= in(p.y + reach); ++y)
+            for (int64_t z = in(p.z - reach); z <= in(p.z + reach); ++z) {
+              const auto there = grid.find(key(x, y, z));
+              if (there == grid.end() || kind == 2) continue;
+              for (uint32_t t : there->second) {
+                if (Dot(normals[t], f.normal) > 0.766f || s.bones[s.corners[t * 3]] != f.bone) continue;
+                const Vec3 c0 = corner(t, 0), c1 = corner(t, 1), c2 = corner(t, 2);
+                if (Length(Closest(p, c0, c1, c2) - p) > reach) continue;
+                const float most = std::max({Dot(c0 - p, f.normal), Dot(c1 - p, f.normal), Dot(c2 - p, f.normal)});
+                kind = std::max(kind, most > reach * 0.6f ? 2 : 1);
+              }
+            }
+        if (kind && kind == last) f.edges.back().b = along(static_cast<float>(i) + 1);
+        else if (kind) f.edges.push_back({along(static_cast<float>(i)), along(static_cast<float>(i) + 1), kind == 1});
+        last = kind;
+      }
+    }
+  });
 }
 
 int UnitFaces::At(const PaintPoint& p) const {

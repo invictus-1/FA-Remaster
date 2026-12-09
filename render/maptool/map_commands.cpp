@@ -232,6 +232,35 @@ const std::vector<Command>& Commands() {
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
+      {"paint_finish",
+       "Lays a metal's fine look on a unit, a part of it or a plate, in one go: patches, brushed grain along each plate, worn pale edges, grime in corners, scratches, in colour, relief and shine together. "
+       "It keeps the colours there and leaves lamps alone; it knows the model's real edges. It goes on a layer Finish under the drawn lines. With id: changes that one. Answers with its id and values.",
+       {{"id", "number", false, 1, 4294967295.0, "change this one; what is not given stays"},
+        {"preset", "text", false, 0, 0, "uef, cybran, aeon or seraphim: all values below as that faction's metal has them (by the unit's faction)"},
+        {"on", "text", false, 0, 0, "unit; part, what moves with the place given; face, the flat plate there (unit; with a place: face)"},
+        {"pixels", "points", false, 0, 7680, "part, face: where, [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"alike", "yesno", false, 0, 0, "face: on every plate like it too (no)"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"blotches", "number", false, 0, 3, "lighter and darker patches, times the usual (the preset's)"},
+        {"hue", "number", false, 0, 3, "how far their hue plays, times the usual (the preset's)"},
+        {"grain", "number", false, 0, 3, "brushed grain along each plate, times the usual (the preset's)"},
+        {"chips", "number", false, 0, 3, "pale bare metal at edges that stand out, and spots of it, times the usual (the preset's)"},
+        {"width", "number", false, 0, 3, "of those edges, times the usual (the preset's)"},
+        {"grime", "number", false, 0, 3, "dark dirt along edges and where surfaces meet, times the usual (the preset's)"},
+        {"scratches", "number", false, 0, 3, "times the usual (the preset's)"},
+        {"shine", "number", false, 0, 3, "how much the roughness plays, times the usual (the preset's)"},
+        {"relief", "number", false, 0, 3, "how deep the grain is to the light, times the usual (the preset's)"},
+        {"scale", "number", false, 0.1, 10, "of all its patterns (1)"},
+        {"seed", "number", false, 1, 9999, "another one: other patterns of the same kind (1)"},
+        {"steel", "colour", false, 0, 1, "the bare metal's colour (the preset's)"},
+        {"roughness", "number", false, 0, 1, "what the shine plays about; null: near the unit's own"},
+        {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: near the unit's own"},
+        {"strength", "number", false, 0, 1, "of all of it (1)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
       {"paint_remove",
        "Takes a stroke off, or all of a layer.",
        {{"id", "number", false, 1, 4294967295.0, "which"},
@@ -2481,6 +2510,9 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
 }
 
 // [unitpaint] A stroke's values as JSON; `points`: where it lies too (the recipe's).
+static const std::pair<const char*, float MetalFinish::*> kFinish[] = {{"blotches", &MetalFinish::blotches}, {"hue", &MetalFinish::hue}, {"grain", &MetalFinish::grain}, {"chips", &MetalFinish::chips}, {"width", &MetalFinish::width}, {"grime", &MetalFinish::grime},
+                                                                  {"scratches", &MetalFinish::scratches}, {"shine", &MetalFinish::shine}, {"relief", &MetalFinish::relief}, {"scale", &MetalFinish::scale}};
+
 static std::string StrokeJson(const UnitStroke& s, const render::Model& model, bool points) {
   std::string out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":" + Quoted(s.kind) + ",\"size\":" + Number(s.size);
   if (s.kind == "bolts" || s.kind == "vent") out += ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * (s.kind == "vent" ? 1.5f : 3.0f)) + (s.count > 0 ? ",\"count\":" + std::to_string(s.count) : "");
@@ -2490,7 +2522,13 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
   if (s.kind == "fill" && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
   if (s.kind == "brush" || s.kind == "fill") out += ",\"softness\":" + Number(s.softness);
   if (s.kind == "brush" || s.kind == "fill") out += ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
-  if (s.kind != "brush") out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
+  if (s.kind != "brush" && s.kind != "finish") out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
+  if (s.kind == "finish") {
+    const MetalFinish& f = s.finish;
+    out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":\"finish\",\"on\":" + Quoted(f.on == 0 ? "unit" : f.on == 1 ? "part" : "face") + ",\"seed\":" + std::to_string(f.seed) +
+          ",\"steel\":" + Triple({f.steel[0], f.steel[1], f.steel[2]}) + ",\"cast\":" + Triple({f.cast[0], f.cast[1], f.cast[2]});
+    for (const auto& [name, value] : kFinish) out += ",\"" + std::string(name) + "\":" + Number(f.*value);
+  }
   out += ",\"strength\":" + Number(s.strength) + ",\"color\":" + (s.color[0] < 0 ? std::string("null") : Triple({s.color[0], s.color[1], s.color[2]})) + ",\"roughness\":" + (s.roughness < 0 ? "null" : Number(s.roughness)) +
          ",\"metal\":" + (s.metal < 0 ? "null" : Number(s.metal)) + ",\"mirror\":" + YesNo(s.mirror);
   if (!points) return out + ",\"points\":" + std::to_string(s.points.size()) + (s.more.empty() ? "" : ",\"faces\":" + std::to_string(s.more.size() + 1)) + "}";
@@ -2506,12 +2544,25 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
   return out + "}";
 }
 
+static bool EditFinish(const JsonValue& v, MetalFinish* f, std::string* why) {
+  const std::string preset = Lower(v["preset"].StringOr("")), on = Lower(v["on"].StringOr(""));
+  if (!preset.empty() && !FinishPreset(preset, f)) return *why = "preset is uef, cybran, aeon or seraphim", false;
+  if (!on.empty() && on != "unit" && on != "part" && on != "face") return *why = "on is unit, part or face", false;
+  if (!on.empty()) f->on = on == "unit" ? 0 : on == "part" ? 1 : 2;
+  for (const auto& [name, value] : kFinish) f->*value = static_cast<float>(v[name].NumberOr(f->*value));
+  f->seed = static_cast<int>(v["seed"].NumberOr(f->seed));
+  for (size_t i = 0; i < 3 && v["steel"].items.size() == 3; ++i) f->steel[i] = static_cast<float>(v["steel"].items[i].number);
+  for (size_t i = 0; i < 3 && v["cast"].items.size() == 3; ++i) f->cast[i] = static_cast<float>(v["cast"].items[i].number);
+  return true;
+}
+
 // The values given, into a stroke; what is not given stays.
 static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   auto take = [&v](const char* what, float* value) {
     *value = static_cast<float>(v[what].NumberOr(*value));
     if (NullGiven(v, what)) *value = -1;
   };
+  if (s->kind == "finish" && !EditFinish(v, &s->finish, why)) return false;
   for (const char* what : {"size", "height", "depth", "edge", "turn", "softness", "strength"})
     if (NullGiven(v, what)) return *why = std::string(what) + " is a number", false;
   take("size", &s->size), take("height", &s->height), take("depth", &s->depth), take("edge", &s->edge), take("turn", &s->turn);
@@ -2745,7 +2796,7 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       for (const JsonValue& face : s["more"].items)
         if (read(face, &stroke.more.emplace_back()); stroke.more.back().empty()) stroke.more.pop_back();
       paint->next = std::max(paint->next, stroke.id + 1);
-      if (!stroke.points.empty()) paint->strokes.push_back(std::move(stroke));
+      if (!stroke.points.empty() || (stroke.kind == "finish" && stroke.finish.on == 0)) paint->strokes.push_back(std::move(stroke));
     }
   }
   for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint: %s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
@@ -2797,10 +2848,10 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
   }
   std::error_code error;
   std::filesystem::create_directories(std::filesystem::path(PaintFile(unit, "")).parent_path(), error);
-  const char* names[PaintSheet::Inks] = {"_color.png", "_relief.png", "_material.png"};
+  const char* names[PaintSheet::Inks] = {"_color.png", "_relief.png", "_material.png", "_tint.png"};
   for (int k = 0; k < PaintSheet::Inks; ++k) {
     const PaintSheet* sheet = skin.Sheet(static_cast<PaintSheet::Ink>(k));
-    if (!sheet) continue;
+    if (!sheet || sheet->Picture(static_cast<PaintSheet::Ink>(k)).empty()) continue;
     const std::string file = PaintFile(unit, names[k]);
     if (!WritePngAlpha(file, sheet->Picture(static_cast<PaintSheet::Ink>(k)), sheet->Width(), sheet->Height(), why)) return *why = file + " could not be written: " + *why, false;
     files += (files.empty() ? "" : ",") + Quoted(file);
@@ -2975,6 +3026,48 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     p.strokes.push_back(s);
     ChangePaint(unit, std::move(p), again);
     return done(StrokeJson(s, *model, false));
+  }
+  if (name == "paint_finish") {
+    UnitPaint p = *PaintOf(unit);
+    auto s = std::find_if(p.strokes.begin(), p.strokes.end(), [id](const UnitStroke& k) { return id && k.id == id; });
+    if (id && (s == p.strokes.end() || s->kind != "finish")) return failed("there is no finish " + std::to_string(id) + "; paint_list gives them");
+    const bool places = !v["places"].items.empty() || !v["pixels"].items.empty();
+    if (!id) {
+      if (p.strokes.size() >= 5000) return failed("a unit has 5000 strokes at most");
+      UnitStroke fresh;
+      fresh.kind = "finish", fresh.finish.on = places ? 2 : 0;
+      const char of = unit.size() > 1 ? unit[1] : 'e';
+      FinishPreset(of == 'r' ? "cybran" : of == 'a' ? "aeon" : of == 's' ? "seraphim" : "uef", &fresh.finish);
+      auto l = std::find_if(p.layers.begin(), p.layers.end(), [](const PaintLayer& k) { return k.name == "Finish"; });
+      if (l == p.layers.end()) {  // over what is only colour, under the first lines
+        l = std::find_if(p.layers.begin(), p.layers.end(), [&](const PaintLayer& k) { return std::any_of(p.strokes.begin(), p.strokes.end(), [&](const UnitStroke& q) { return q.layer == k.id && q.kind != "fill" && q.kind != "brush"; }); });
+        l = p.layers.insert(l, {p.next++, "Finish"});
+      }
+      fresh.layer = l->id, fresh.id = p.next++;
+      s = p.strokes.insert(p.strokes.end(), fresh);
+    }
+    if (!EditStroke(v, &*s, &why)) return failed(why);
+    const auto surface = models.Surface(unit);
+    if (!surface) return failed("the model of " + unit + " cannot be painted on");
+    if (places) {
+      s->points.clear(), s->more.clear();
+      for (const JsonValue& at : v["places"].items) {
+        PaintPoint point;
+        if (PlaceOn(*surface, {static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number), static_cast<float>(at.items[2].number)}, "nearest", &point)) s->points.push_back(point);
+      }
+      const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+      const bool own = v["window"].items.size() == 3;
+      std::vector<std::pair<float, float>> pixels;
+      for (const JsonValue& at : v["pixels"].items) pixels.emplace_back(static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number));
+      if (!pixels.empty() && !own && (which >= shots_.size() || shotMap_ != ground_.map)) return failed("there is no such picture of this map: view_shot first");
+      const float across = own ? static_cast<float>(v["window"].items[0].number) : static_cast<float>(shotWidth_), down = own ? static_cast<float>(v["window"].items[1].number) : static_cast<float>(shotHeight_);
+      if (!pixels.empty() && !PaintPath(own ? camera : shots_[which].camera, pixels, across, down, unit, "fill", &s->points, &why)) return failed(why);
+      if (s->finish.on == 2 && !OnFaces(v, *model, surface, &*s, &why)) return failed(why);
+    }
+    if (s->finish.on && s->points.empty()) return failed("a part or a face needs a place: pixels or places");
+    json = StrokeJson(*s, *model, false);
+    ChangePaint(unit, std::move(p), again);
+    return done(json);
   }
   UnitPaint p = *PaintOf(unit);
   if (name == "paint_set") {
