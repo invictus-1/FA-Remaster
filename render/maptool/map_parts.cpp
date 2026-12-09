@@ -94,6 +94,7 @@ bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::stri
   if (v["wheel_shape"].kind == JsonValue::Object && !ReadWheel(v["wheel_shape"], &p->wheel, why)) return false;
   if (v["light_shape"].kind == JsonValue::Object && !ReadLight(v["light_shape"], &p->light, why)) return false;
   if (v["thruster_shape"].kind == JsonValue::Object && !ReadThruster(v["thruster_shape"], &p->thruster, why)) return false;  // [thrusters]
+  if (v["wing_shape"].kind == JsonValue::Object && !ReadWing(v["wing_shape"], &p->wing, why)) return false;  // [wings]
   if (NullGiven(v, "sections")) p->sections.clear();
   else if (v["sections"].kind == JsonValue::Array && !ReadSections(v["sections"], &p->sections, why)) return false;
   text("tone", &p->tone), text("glow", &p->glow), text("socket", &p->socket), text("armor", &p->armor), text("armor_tone", &p->armorTone);
@@ -123,6 +124,7 @@ std::string ValuesJson(const UnitPart& p, const render::Model* model) {
   if (p.wheel.radius > 0) out += ",\"wheel_shape\":" + WheelJson(p.wheel);
   if (p.light.height >= 0) out += ",\"light_shape\":" + LightJson(p.light);
   if (!p.thruster.sections.empty()) out += ",\"thruster_shape\":" + ThrusterJson(p.thruster);
+  if (!p.wing.plan.empty()) out += ",\"wing_shape\":" + WingJson(p.wing);
   if (p.inTurret) out += ",\"in_turret\":" + std::to_string(p.inTurret);
   if (!p.sections.empty()) out += ",\"sections\":" + SectionsJson(p.sections);
   if (model && p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(*model, p.bone));
@@ -798,7 +800,7 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
     }
     hides.insert(made->hides.begin(), made->hides.end());
     pieces(*made, &mesh, "");
-    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && (kit->Piece(p.piece)->kind == "barrel" || kit->Piece(p.piece)->kind == "turret" || kit->Piece(p.piece)->kind == "tread" || kit->Piece(p.piece)->kind == "wheel" || kit->Piece(p.piece)->kind == "light" || kit->Piece(p.piece)->kind == "thruster"))  // [barrels] its coarser levels
+    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && (kit->Piece(p.piece)->kind == "barrel" || kit->Piece(p.piece)->kind == "turret" || kit->Piece(p.piece)->kind == "tread" || kit->Piece(p.piece)->kind == "wheel" || kit->Piece(p.piece)->kind == "light" || kit->Piece(p.piece)->kind == "thruster" || kit->Piece(p.piece)->kind == "wing"))  // [barrels] its coarser levels
       for (int level = 1; level <= 3; ++level) {
         PartMaker& maker = *BenchOf(unit)->maker;
         maker.level = level;
@@ -909,7 +911,8 @@ bool MapCommands::NewPart(const JsonValue& v, const std::string& unit, UnitPart*
   if (piece->kind == "tread" || piece->kind == "wheel") return *why = "part_" + piece->kind + " puts a " + piece->kind + " in place", false;
   if (piece->kind == "light" && p->light.height < 0) p->light = piece->light;  // [smalllights]
   if (piece->kind == "thruster" && p->thruster.sections.empty()) p->thruster = piece->thruster;  // [thrusters]
-  *wire = piece->kind == "wire" || piece->kind == "barrel" || piece->kind == "thruster";  // (places, no path)
+  if (piece->kind == "wing" && p->wing.plan.empty()) p->wing = piece->wing;  // [wings]
+  *wire = piece->kind == "wire" || piece->kind == "barrel" || piece->kind == "thruster" || piece->kind == "wing";  // (places, no path)
   return Edit(v, picture_->world()->models.Unit(unit), p, why);
 }
 
@@ -1066,6 +1069,8 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
   if (name == "part_treads" || name == "part_tread" || name == "part_wheel" || name == "part_drive") return DoTread(name, v, unit, &json, &why) ? done(json) : failed(why);
   if (name == "part_light") return DoLight(v, unit, &json, &why) ? done(json) : failed(why);
   if (name == "part_thrusters" || name == "part_thruster" || name == "part_thruster_section") return DoThruster(name, v, unit, &json, &why) ? done(json) : failed(why);  // [thrusters]
+  if (name == "part_flame") return DoFlame(v, unit, &json, &why) ? done(json) : failed(why);  // [flames]
+  if (name == "part_wing") return DoWing(v, unit, &json, &why) ? done(json) : failed(why);  // [wings]
   if (name == "part_old") {  // [oldparts]
     oldEnough_ = static_cast<float>(v["enough"].NumberOr(oldEnough_));
     if (v["show"].kind == JsonValue::Bool) oldShown_ = v["show"].boolean ? unit : "";
@@ -1112,6 +1117,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     bool wire = false;
     if (!NewPart(v, unit, &p, &wire, &why)) return failed(why);
     if (KitOf(p.kit)->Piece(p.piece)->kind == "thruster") return failed("part_thruster puts an engine in place");  // [thrusters]
+    if (KitOf(p.kit)->Piece(p.piece)->kind == "wing") return failed("part_wing puts a wing in place");  // [wings]
     if (const int weapon = static_cast<int>(v["weapon"].NumberOr(0)); weapon) {  // [barrels] in place of its old ones
       if (KitOf(p.kit)->Piece(p.piece)->kind != "barrel") return failed("weapon is for barrels");
       const std::vector<WeaponBarrels> weapons = BarrelsOf(unit);
@@ -1207,15 +1213,16 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     const Kit* kit = KitOf(p->kit);
     const KitPiece *from = kit ? kit->Piece(p->piece) : nullptr, *to = kit ? kit->Piece(piece) : nullptr;
     if (!to) return failed("the kit " + p->kit + " has no piece \"" + piece + "\"");
-    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel") || from->kind == "turret" || to->kind == "turret" || ((from->kind == "tread" || to->kind == "tread" || from->kind == "wheel" || to->kind == "wheel" || from->kind == "light" || to->kind == "light" || from->kind == "thruster" || to->kind == "thruster") && from->kind != to->kind)))
+    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel") || from->kind == "turret" || to->kind == "turret" || ((from->kind == "tread" || to->kind == "tread" || from->kind == "wheel" || to->kind == "wheel" || from->kind == "light" || to->kind == "light" || from->kind == "thruster" || to->kind == "thruster" || from->kind == "wing" || to->kind == "wing") && from->kind != to->kind)))
       return failed("a wire stays a wire, a barrel a barrel; part_turret, part_tread, part_wheel, part_light and part_thruster change theirs");
     if (to->kind == "thruster") return failed("part_thruster's preset gives it another engine");
+    if (to->kind == "wing") return failed("part_wing's preset gives it another wing");
     if (to->kind == "light") p->light = to->light;
     if (to->kind == "barrel" && v["sections"].kind != JsonValue::Array) p->sections.clear();  // (the new one's own)
     p->piece = piece;
   }
   if (!Edit(v, model, &*p, &why)) return failed(why);
-  const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && (KitOf(p->kit)->Piece(p->piece)->kind == "wire" || KitOf(p->kit)->Piece(p->piece)->kind == "barrel" || KitOf(p->kit)->Piece(p->piece)->kind == "thruster");
+  const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && (KitOf(p->kit)->Piece(p->piece)->kind == "wire" || KitOf(p->kit)->Piece(p->piece)->kind == "barrel" || KitOf(p->kit)->Piece(p->piece)->kind == "thruster" || KitOf(p->kit)->Piece(p->piece)->kind == "wing");
   if (p->turret.length > 0 && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("a turret stays on its joint: ahead and lift of part_turret move its shell");
   if ((p->tread.length > 0 || p->wheel.radius > 0) && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("part_tread and part_wheel move it");
   if (p->weapon && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("it is in place of an old barrel: length, thickness and lift change it");

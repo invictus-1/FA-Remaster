@@ -715,6 +715,10 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       if (!AddBarrels(kit, *piece, part, points, roles, &palette, &raw, made.get(), why)) return nullptr;
       continue;
     }
+    if (piece->kind == "wing") {  // [wings]
+      if (!AddWings(kit, *piece, part, points, roles, &palette, &raw, made.get(), why)) return nullptr;
+      continue;
+    }
     if (piece->kind == "thruster") {  // [thrusters]
       if (!AddThrusters(kit, *piece, part, points, flip, roles, &palette, &raw, made.get(), why)) return nullptr;
       continue;
@@ -860,6 +864,10 @@ std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int wid
   } else if (piece.kind == "thruster") {  // [thrusters]
     RawPart raw;
     ThrusterPicture(kit, piece, &palette, &raw);
+    at = raw.at, triangles = raw.triangles, role = raw.role;
+  } else if (piece.kind == "wing") {  // [wings]
+    RawPart raw;
+    WingPicture(kit, piece, &palette, &raw);
     at = raw.at, triangles = raw.triangles, role = raw.role;
   } else if (piece.kind == "plate") {
     const uint32_t n = static_cast<uint32_t>(piece.outline.size());

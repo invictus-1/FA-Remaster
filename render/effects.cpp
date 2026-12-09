@@ -1047,7 +1047,7 @@ void Effects::Update(double tick, const Frame& frame) {
           const Vec3 forward = Rotate(e.orientation, {0, 0, 1});
           if (e.kind == Kind::Beam) {
             // (unitsfx) an engine's exhaust while the real exhausts are on: a plume (exhausts.h) in place of the band
-            if (exhausts_ && exhausts_->On() && !e.original && exhausts_->Takes(e.blueprint, e.faction, ribbons_->remastered)) {
+            if (exhausts_ && (exhausts_->On() || exhausts_->hideBeams) && !e.original && exhausts_->Takes(e.blueprint, e.faction, ribbons_->remastered)) {  // ([flames] hideBeams: none at all; Add takes none while the look is off)
               Vec3 origin = e.position;
               Quat turn;
               AttachPoint(frame, e.entity, -1, &origin, &turn);

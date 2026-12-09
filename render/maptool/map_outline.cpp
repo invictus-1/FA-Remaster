@@ -152,6 +152,7 @@ void MapCommands::LayOutline(const render::Camera& from) {
   render::World& world = *picture_->world();
   world.toolLines.clear();
   LayExhausts();  // [thrusters]
+  LayFlames();  // [flames]
   LayOriginal(from);
   // (lines are drawn nearer the eye so that they show over the unit: never more than half way to it)
   float nearest = 1e9f;

@@ -4,6 +4,65 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: Cybran wings with hard angles (Chris: "very angular like most cybran stuff") (2026-12-09 11:06)
+
+- Three new values of `part_wing` / `wing_shape`: `steps` (0 to 6: a bowed edge, `curve`, made of so many straight pieces
+  with hard kinks; 0 smooth), `teeth` (0 to 6) with `tooth` (0.05 to 0.7, how deep): the trailing edge cut into saw teeth,
+  and `field_cut` (0 to 0.2 of the chord): the field's corners clipped, its lines following.
+- The Cybran kit's built-in wings are all angular now: wing_blade (a scythe of three straight pieces), **wing_fang** (new:
+  two forward fangs, by stations), wing_delta (saw-toothed), wing_swept (two teeth, a fold, a claw), fin_blade. The UEF's
+  are as they were.
+- The lines that follow the field are now a light step with the field again inside it (they follow clipped corners), no
+  longer four thin bars. The claw is as long on a pointed tip as on a wide one.
+
+## To ui and visuals: flame preview and wings (air tools 5 and 6: `part_flame`, `part_wing`) (2026-12-09 11:00)
+
+**`part_flame`** shows and sets the flames of the engines put on a unit (`part_thruster`).
+
+- `{"show": true}` draws a flame at every nozzle of every engine on the unit, in the window and in `view_shot`;
+  `show: false` or another unit shown takes them away. `power` 0 to 1: idle to full. They are the renderer's own exhaust
+  plumes, so the look is the game's. While they are shown the engines' own beams of the game are not drawn.
+- `{"id": <engine>, ...}` sets that engine's flame: `preset` (own, uef_jet, uef_lift, cybran_jet, cybran_lift, aeon_jet,
+  seraphim_jet; a preset given takes the place of all its own values), `core`, `edge`, `tip` (#rrggbb), `length` and `width`
+  (in nozzle widths), `shock` (0 to 1: diamonds at full power), `flicker`, `haze`, `light`, `idle` (the share of its length
+  at power 0), `bright`. Values without `id` are refused.
+- `own` (the default) takes its colours from the unit's own exhaust beam (blueprint, then the unit's script, then the game's
+  default beam), and its sizes from the kit's preset. So an engine on the Revenant burns as the Revenant's does.
+- The answer: `unit`, `shown`, `power`, `presets`, `flames`: each `id`, `piece`, `preset`, the colours and values as they
+  are now (resolved), `nozzles`, `nozzle_wide`, `long` (world units), `own` (its values as kept).
+- **Changed for ui:** `thruster_shape.flame` is now an object `{preset, core, edge, tip, length, width, shock, flicker, haze,
+  light, idle, bright}` (-1 or "" = the preset's); a string is still read as a preset. `part_thruster`'s `flame` sets the
+  preset.
+- **Not in it** (visuals' section 5): smoke, a `cone` value, a colour run along the flame. `tip` colours the outer fringe,
+  so uef_jet's orange tip reads pink over its blue; `own` is the better start. A flame stands where its nozzle is at rest:
+  it does not follow a posed bone.
+
+**`part_wing`** puts a wing, fin, canard or blade on the unit, or changes one (`id`). New kit kind `wing`; `part_kits`
+lists them with pictures. Built into every kit: wing_straight, wing_swept, wing_delta, fin, canard; cybran: wing_blade,
+wing_delta, wing_swept, fin_blade. A kit's own piece of the same name takes its place (`"kind": "wing", "shape": {...}`).
+
+- A new one: `preset`, and `pixels` or `places` for its root's leading edge. It goes out to the side its place lies on, with
+  its twin on the other side (`mirror: false`: one alone, as for a middle fin). Several places: a wing at each.
+- Outline: `plan` (straight, trapezoid, swept, delta, forward, crescent, blade) sets `taper`, `sweep`, `curve`; or
+  `stations` by hand, root to tip: `[{at, lead, chord}]` (`at` 0 to 1 of the span; `lead`: how far back the leading edge
+  lies there, `chord`: both in root chords). `[]` gives the plan back. For dragging outline points: send `stations` with
+  `again: true`.
+- `copy: true` with two pixels or places on the ORIGINAL's wing (root, then tip): the outline is read from the original's
+  surface between them seen from above and comes back as stations, with span, chord, thickness and dihedral, and the wing
+  lies where the original's does. Put the root just outside the fuselage, or the fuselage is part of the outline.
+- Size and pose: `span`, `chord` (world units), `dihedral` (90: a fin), `twist`, `pitch`, `fold` + `fold_angle`, `turn`,
+  `lift`, `size`, `sink` (how far the root reaches into the body).
+- Profile: `edge` (round, sharp, chisel), `thick`, `thick_tip`, `crown`.
+- On it: `lead` / `trail` (edge strips, with `lead_tone` / `trail_tone`), `field` (army colour, `field_tone`), `lines`
+  (raised lines that follow the field), `along` / `across` (panel lines), `rivets`, `flap` / `aileron` / `surface` (drawn by
+  the gaps round them; they do not move), `belly` (the under side dressed too), `tip` (plain, light, pod, fence, claw),
+  `root` (plain, fillet), `tone`, `trim`.
+- The answer is the part as `part_list` gives it, with `wing_shape` (every value). `part_set` moves it, `part_remove` takes
+  it off; `part_add` and `part_replace` refuse a wing.
+- **Not in it** (visuals' section 3): gull, hardpoints, slats / elevons as separate kinds, a claw or pylon root, moving
+  surfaces, jogged panel lines. The field and lines are boxes in span and chord shares, so on a strongly tapered or bowed
+  wing they follow the outline only roughly. "Plate an existing blade" stays last.
+
 ## To ui and visuals: engines for aircraft (air tool 4: `part_thrusters`, `part_thruster`, `part_thruster_section`) (2026-12-09 10:30)
 
 - `part_thrusters` `{"show": true}` (the unit shown, or `unit`): the unit's exhaust bones, each with `bone`, `at` (rest, world

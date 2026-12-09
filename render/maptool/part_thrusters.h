@@ -31,10 +31,28 @@ struct ThrusterSection {
   float lit = 0;                         // 1: its vents' bed, its intake's well glow
   bool operator==(const ThrusterSection&) const = default;
 };
+// [flames] The flame at an engine's nozzle, as the tool shows it and keeps it with the engine (the effects step reads it later).
+struct ThrusterFlame {
+  std::string preset;           // own (the colours of the unit's own exhaust beam), uef_jet, uef_lift, cybran_jet, cybran_lift, aeon_jet, seraphim_jet ("": own where the unit has a beam, else its kit's)
+  std::string core, edge, tip;  // #rrggbb: its hot middle, its body, its far end ("": the preset's)
+  float length = 0, width = 0;  // in the nozzle's widths (0: the preset's)
+  float shock = -1, flicker = -1, haze = -1, light = -1, idle = -1, bright = -1;  // (below 0: the preset's) shock diamonds at full power 0..1; idle: its length at rest, a share of all
+  bool operator==(const ThrusterFlame&) const = default;
+};
+struct FlameLook {  // a flame with every value said: colours as on the screen
+  float core[3] = {1, 1, 1}, edge[3] = {0.4f, 0.6f, 1}, tip[3] = {1, 0.5f, 0.2f};
+  float length = 6, width = 1, shock = 0, flicker = 1, haze = 1, light = 1, idle = 0.35f, bright = 1;
+};
+bool ReadFlame(const render::JsonValue& v, ThrusterFlame* f, std::string* why);  // its values, or a preset's name alone
+std::string FlameJson(const ThrusterFlame& f);
+const std::vector<std::string>& FlamePresets();
+bool FlameColour(const std::string& text, float color[3]);  // #rrggbb
+bool FlamePreset(const std::string& name, FlameLook* out);  // (own: its colours are the caller's to set)
+
 struct ThrusterShape {
   std::vector<ThrusterSection> sections;
   std::string anchor;  // what lies at its place: nozzle (""), middle, intake
-  std::string flame;   // a flame's name
+  ThrusterFlame flame;
   float heat = 0.3f;   // 0..1: the nozzle's metal darkened and blued
   bool operator==(const ThrusterShape&) const = default;
 };
@@ -44,6 +62,7 @@ std::string ThrusterSectionJson(const ThrusterSection& s);
 std::string ThrusterJson(const ThrusterShape& shape);
 float ThrusterLength(const ThrusterShape& shape);  // base widths
 float ThrusterWidest(const ThrusterShape& shape);
+float NozzleWide(const ThrusterShape& shape);  // [flames] its last opening's width, in the body's widths
 bool NozzleEnd(const ThrusterSection& s);  // it ends in an opening that a flame leaves
 
 struct ThrusterTones {  // a section's, places of the palette
