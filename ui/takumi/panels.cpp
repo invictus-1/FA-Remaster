@@ -2902,7 +2902,7 @@ struct Panels::Impl {
 
   // --- the Textures page: lines, bolts, vents and paint on a unit, in layers over its own ---
 
-  enum PaintTool { kPaintChoose, kPaintLine, kPaintBolts, kPaintVent, kPaintColour, kPaintFinish, kPaintMark, kPaintTools };
+  enum PaintTool { kPaintChoose, kPaintLine, kPaintBolts, kPaintVent, kPaintColour, kPaintFinish, kPaintMark, kPaintContour, kPaintPlating, kPaintTools };
   struct Stroke {  // sizes as shares of the unit's own size
     float size = 0.05f, spacing = 0.03f, height = 0.045f, depth = 1, edge = 0.5f, turn = 0, slats = 5, softness = 0.3f, strength = 1, color[3] = {-1, -1, -1}, roughness = 0.35f, metal = 1;
     int army = 0;  // the colour brush's: a colour, the army's, none of the army's
@@ -2919,21 +2919,28 @@ struct Panels::Impl {
     bool stencil = true;
     float amount = 0.5f;  // a wear brush's: -1 clean .. 1 worn
     bool wear = false;    // a drawn one is a wear brush
+    int snap = 0, ends = 0;  // a contour's: free, 45, along the plate's edge; stop, run on (both ends), only the first, only the last
+    float raiseLeft = 0.5f, raiseRight = 0.5f, ribs = 1;  // a contour's sides (0: that side stays low, a step); ribs along its path
+    float smallest = 0.02f, largest = 0.06f, raise = 0.5f, uneven = 0.5f, seed = 1;  // small plating (size: the gap)
+    int style = 0;  // plating: uef, cybran
   };
+  static constexpr const char* kSnaps[3] = {"free", "45", "outline"};
+  static constexpr const char* kEnds[4] = {"stop", "run", "run_first", "run_last"};
   static constexpr const char* kMarkShapes[6] = {"text", "stripes", "chevrons", "band", "arrow", "ring"};
   static Stroke First(PaintTool t) {
     Stroke k;
     if (t == kPaintVent) k.spacing = 0.105f;
     if (t == kPaintLine) k.spacing = 0.012f;
     if (t == kPaintColour || t == kPaintFinish) k.depth = 0;  // (a field's)
-    const float sizes[kPaintTools] = {0.005f, 0.005f, 0.01f, 0.07f, 0.05f, 0.05f, 0.2f};
+    const float sizes[kPaintTools] = {0.005f, 0.005f, 0.01f, 0.07f, 0.05f, 0.05f, 0.2f, 0.004f, 0.003f};
     k.size = sizes[t];
     if (t == kPaintColour) k.color[0] = 0.75f, k.color[1] = 0.60f, k.color[2] = 0.08f;
-    if (t == kPaintLine) k.color[0] = k.color[1] = k.color[2] = 0.07f;  // (as the painted ones are)
+    if (t == kPaintLine || t == kPaintContour) k.color[0] = k.color[1] = k.color[2] = 0.07f;  // (as the painted ones are)
+    if (t == kPaintContour) k.inside = 0.01f;
     if (t == kPaintMark) k.height = 0.04f, k.color[0] = 0.85f, k.color[1] = 0.83f, k.color[2] = 0.76f;  // (pale worn paint)
     return k;
   }
-  Stroke inks[kPaintTools] = {First(kPaintChoose), First(kPaintLine), First(kPaintBolts), First(kPaintVent), First(kPaintColour), First(kPaintFinish), First(kPaintMark)};
+  Stroke inks[kPaintTools] = {First(kPaintChoose), First(kPaintLine), First(kPaintBolts), First(kPaintVent), First(kPaintColour), First(kPaintFinish), First(kPaintMark), First(kPaintContour), First(kPaintPlating)};
   Stroke paintEdit;  // the chosen stroke's
   PaintTool paintTool = kPaintLine;
   bool paintPick = true;  // the panel with the units
@@ -2965,6 +2972,8 @@ struct Panels::Impl {
     if (s.kind == "bolts") return kPaintBolts;
     if (s.kind == "vent") return kPaintVent;
     if (s.kind == "mark") return kPaintMark;
+    if (s.kind == "contour") return kPaintContour;
+    if (s.kind == "plating") return kPaintPlating;
     return s.color[0] < 0 && s.army < 0 ? kPaintFinish : kPaintColour;
   }
   Stroke InkOf(const maptool::UnitStroke& s) const {
@@ -2998,6 +3007,14 @@ struct Panels::Impl {
       return out + ",\"height\":" + far(k.height) + ",\"turn\":" + Number(k.turn) + ",\"color\":" + (k.army || k.color[0] < 0 ? "null" : Triple(k.color)) + ",\"color2\":" + (k.color2[0] < 0 ? "null" : Triple(k.color2)) +
              ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear_) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false");
     }
+    const std::string sides = ",\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false");
+    if (t == kPaintContour)
+      return "\"gap\":" + far(k.size) + ",\"depth\":" + Number(k.depth) + ",\"raise_left\":" + Number(k.raiseLeft) + ",\"raise_right\":" + Number(k.raiseRight) + ",\"snap\":\"" + kSnaps[std::clamp(k.snap, 0, 2)] +
+             "\"" + (k.snap == 2 ? ",\"inset\":" + far(k.inside) : "") + ",\"ends\":\"" + kEnds[std::clamp(k.ends, 0, 3)] + "\",\"repeat\":" + Number(std::round(k.ribs)) + (k.ribs > 1.5f ? ",\"spacing\":" + far(k.spacing) : "") +
+             ",\"color\":" + (k.color[0] < 0 ? "null" : Triple(k.color)) + sides;
+    if (t == kPaintPlating)
+      return "\"smallest\":" + far(k.smallest) + ",\"largest\":" + far(std::max(k.largest, k.smallest)) + ",\"gap\":" + far(k.size) + ",\"raise\":" + Number(k.raise) + ",\"uneven\":" + Number(k.uneven) +
+             ",\"seed\":" + Number(k.seed) + ",\"style\":\"" + (k.style ? "cybran" : "uef") + "\"" + sides;
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (t == kPaintFinish && (k.places ? k.wear : Wear())) return out + ",\"softness\":" + Number(k.softness) + ",\"amount\":" + Number(k.amount);
     if (brush) out += ",\"softness\":" + Number(k.field ? k.sharp : k.softness);
@@ -3014,6 +3031,7 @@ struct Panels::Impl {
     return out;
   }
   bool Field() const { return (paintTool == kPaintColour || paintTool == kPaintFinish) && inks[paintTool].field; }
+  bool Shaped() const { return Field() || paintTool == kPaintPlating; }  // (drawn as an area: a box dragged, or clicked round)
   bool RoundPlate() const { return inks[paintTool].round && (paintTool == kPaintLine || paintTool == kPaintBolts || Field()); }
   // Where a new one goes, beside its values (a drawn one stays where it is).
   std::string PlaceValues() const {
@@ -3024,7 +3042,7 @@ struct Panels::Impl {
     return out + (k.alike ? ",\"alike\":true" : "");
   }
   const char* PaintKind() const {
-    const char* kinds[kPaintTools] = {"", "line", "bolts", "vent", "brush", "brush", "mark"};
+    const char* kinds[kPaintTools] = {"", "line", "bolts", "vent", "brush", "brush", "mark", "contour", "plating"};
     return Wear() ? "wear" : Field() ? "fill" : kinds[paintTool];
   }
 
@@ -3418,6 +3436,50 @@ struct Panels::Impl {
       if (SwitchCard("Mirror", "The same on the unit's other side. Letters read the right way there too.", &k.mirror)) slid({true, true});
       return all;
     }
+    if (t == kPaintContour) {  // an armour contour: a joint along a bent line, the plate raised on either side
+      const char* snaps[] = {"Free", "45\xC2\xB0", "Along the edge"};
+      if (Choice("##csnap", snaps, 3, &k.snap)) EndDraw(), slid({true, true});
+      Tip("Along the edge: it follows the plate's nearest edge and turns where the edge turns");
+      Gap(8);
+      if (k.snap == 2) size("From the edge", &k.inside, 0, 0.1f, 0.01f);
+      Heading("Its ends");
+      const char* ends[] = {"Stop", "Run on", "First", "Last"};
+      if (Choice("##cends", ends, 4, &k.ends)) slid({true, true});
+      Tip("Run on: to the plate's edge. First or Last: only that end runs on");
+      Heading("The joint");
+      size("Gap", &k.size, 0.0008f, 0.03f, 0.004f);
+      slid(Slider("Depth", &k.depth, 0, 3, percent));
+      slid(Slider("Raise left", &k.raiseLeft, 0, 3, {.unit = "%", .as = 100, .plain = 0.5f}));
+      slid(Slider("Raise right", &k.raiseRight, 0, 3, {.unit = "%", .as = 100, .plain = 0.5f}));
+      Tip("0 on one side: a step, not a groove");
+      slid(Slider("Ribs", &k.ribs, 1, 20, {.plain = 1}));
+      Tip("More than one: ribs side by side along the path");
+      if (k.ribs > 1.5f) size("Apart", &k.spacing, 0.003f, 0.1f, 0.03f);
+      slid(Slider("Strength", &k.strength, 0, 1, percent));
+      const float dark[3] = {0.07f, 0.07f, 0.07f};
+      slid(Colour("Joint's colour", k.color, dark));
+      Gap(6);
+      if (SwitchCard("Mirror", "The same on the unit's other side.", &k.mirror)) slid({true, true});
+      return all;
+    }
+    if (t == kPaintPlating) {  // small raised plates on a dark bed, along the area's long way
+      const char* styles[] = {"UEF", "Cybran"};
+      if (Choice("##pstyle", styles, 2, &k.style)) slid({true, true});
+      Tip("UEF: rectangles in rows with rivet lines. Cybran: chamfered corners, some L-shaped and stepped plates");
+      Gap(8);
+      size("Smallest", &k.smallest, 0.003f, 0.2f, 0.02f);
+      size("Largest", &k.largest, 0.005f, 0.4f, 0.06f);
+      if (k.largest < k.smallest) k.largest = k.smallest;
+      size("Gap", &k.size, 0.0005f, 0.02f, 0.003f);
+      slid(Slider("Raise", &k.raise, 0, 3, {.unit = "%", .as = 100, .plain = 0.5f}));
+      slid(Slider("Uneven", &k.uneven, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
+      slid(Slider("Strength", &k.strength, 0, 1, percent));
+      Gap(6);
+      if (Button("Lay them otherwise", {.width = -1})) k.seed = std::fmod(k.seed, 9999.0f) + 1, slid({true, true});
+      Gap(6);
+      if (SwitchCard("Mirror", "The same on the unit's other side.", &k.mirror)) slid({true, true});
+      return all;
+    }
     if (!k.places && (t == kPaintLine || t == kPaintBolts || (brush && k.field))) {
       const char* ways[] = {"As you draw it", brush ? "The whole plate" : "Round a plate"};
       if (Choice("##round", ways, 2, &k.round)) EndDraw();
@@ -3516,7 +3578,9 @@ struct Panels::Impl {
                             {"Vent", icon::kVent, "Click where it should sit, or drag for a row."},
                             {"Colour", icon::kDrop, "Drag over the unit to paint it."},
                             {"Finish", icon::kFinish, "Drag to make it bare metal, glossy or matt."},
-                            {"Marking", icon::kMark, "Click where it should sit, or drag for a row of them."}};
+                            {"Marking", icon::kMark, "Click where it should sit, or drag for a row of them."},
+                            {"Contour", icon::kContour, "Click along a plate; a double click ends it. Drag for a straight one."},
+                            {"Plating", icon::kPlating, "Drag a box, or click round a shape."}};
     Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
@@ -3573,7 +3637,7 @@ struct Panels::Impl {
     const PaintTool kind = s ? ToolOf(*s) : kPaintChoose;
     const bool colour = s && s->color[0] >= 0;
     list->AddRectFilled(at, ImVec2(at.x + is, at.y + is), colour ? ImGui::ColorConvertFloat4ToU32(ImVec4(s->color[0], s->color[1], s->color[2], 1)) : Ink(0.08f), S(6));
-    const char* icons[kPaintTools] = {nullptr, icon::kPanelLine, icon::kBolts, icon::kVent, icon::kDrop, icon::kFinish, icon::kMark};
+    const char* icons[kPaintTools] = {nullptr, icon::kPanelLine, icon::kBolts, icon::kVent, icon::kDrop, icon::kFinish, icon::kMark, icon::kContour, icon::kPlating};
     if (icons[kind] && !(colour && kind == kPaintColour)) DrawPath(list, icons[kind], ImVec2(at.x + is / 2 - S(17), at.y + is / 2 - S(8.5f)), S(0.85f), look.theme->text, 1.6f);
   }
 
@@ -3722,7 +3786,7 @@ struct Panels::Impl {
   void SendDraw() {
     if (!draw.on || !draw.dirty || draw.waits || commands->Busy()) return;
     draw.dirty = false;
-    if (draw.pixels.size() < (RoundPlate() ? 1u : Field() ? draw.ends ? 2u : 3u : paintTool == kPaintLine ? 2u : 1u)) {  // (a line of one place is none yet)
+    if (draw.pixels.size() < (RoundPlate() ? 1u : Shaped() ? draw.ends ? 2u : 3u : paintTool == kPaintLine || paintTool == kPaintContour ? 2u : 1u)) {  // (a line of one place is none yet)
       if (draw.ends) draw.on = false;
       return;
     }
@@ -3750,7 +3814,7 @@ struct Panels::Impl {
   void BeginDraw(const Vec3& place, ImVec2 at) {
     draw = {};
     draw.on = draw.dirty = true;
-    draw.path = paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintVent || paintTool == kPaintMark || Field();
+    draw.path = paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintVent || paintTool == kPaintMark || paintTool == kPaintContour || Shaped();
     draw.pixels = {{at.x, at.y}};
     draw.view = commands->camera;
     draw.last = place;
@@ -3832,7 +3896,7 @@ struct Panels::Impl {
     const ImVec2 m = io.MousePos;
     if (Metal() && !draw.on) return MetalMouse(m, over, clicked);
     if (Seams() && !draw.on) return SeamsMouse(m, over, clicked);
-    const bool field = Field() && !RoundPlate(), snaps = paintTool == kPaintLine && !RoundPlate() && inks[kPaintLine].corners, closes = field && draw.on && draw.pixels.size() > 2 && std::hypot(m.x - draw.pixels[0].first, m.y - draw.pixels[0].second) < S(9);
+    const bool field = Shaped() && !RoundPlate(), snaps = (paintTool == kPaintLine && !RoundPlate() && inks[kPaintLine].corners) || paintTool == kPaintContour, closes = field && draw.on && draw.pixels.size() > 2 && std::hypot(m.x - draw.pixels[0].first, m.y - draw.pixels[0].second) < S(9);
     if (clicked && draw.on && draw.path && !draw.ends) {  // one more place of the line
       if (ImGui::IsMouseDoubleClicked(0) || closes) EndDraw();
       else if (over && draw.pixels.size() < (field ? 64 : 200)) draw.pixels.emplace_back(m.x, m.y), draw.dirty = true, draw.last = paintSpot.at, draw.pressed = m;
@@ -3882,7 +3946,7 @@ struct Panels::Impl {
     if (goes && !snaps && (!field || !shown)) list->AddLine(ImVec2(draw.pixels.back().first, draw.pixels.back().second), m, IM_COL32_WHITE, S(2));  // (the path is straight on the picture)
     if (goes && field && draw.pixels.size() > 2) list->AddCircle(ImVec2(draw.pixels[0].first, draw.pixels[0].second), S(closes ? 9 : 5), IM_COL32_WHITE, 0, S(1.8f));  // (a click there closes it)
     list->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
-    if (paintTool == kPaintLine || paintTool == kPaintBolts || field) list->AddCircle(m, S(9), IM_COL32_WHITE, 0, S(1.8f));
+    if (paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintContour || field) list->AddCircle(m, S(9), IM_COL32_WHITE, 0, S(1.8f));
   }
 
   // --- parts on a unit: plates, pieces, wires (the part_ commands) ---
