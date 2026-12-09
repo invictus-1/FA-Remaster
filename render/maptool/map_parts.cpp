@@ -85,6 +85,7 @@ bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::stri
   text("layout", &p->layout), text("aim", &p->aim), text("bore_tone", &p->boreTone);
   p->keepOld = Yes(v["keep_old"], p->keepOld);
   p->alike = Yes(v["alike"], p->alike), p->with = Yes(v["with"], p->with);
+  if (v["turret_shape"].kind == JsonValue::Object && !ReadTurret(v["turret_shape"], &p->turret, why)) return false;
   if (NullGiven(v, "sections")) p->sections.clear();
   else if (v["sections"].kind == JsonValue::Array && !ReadSections(v["sections"], &p->sections, why)) return false;
   text("tone", &p->tone), text("glow", &p->glow), text("socket", &p->socket), text("armor", &p->armor), text("armor_tone", &p->armorTone);
@@ -109,6 +110,8 @@ std::string ValuesJson(const UnitPart& p, const render::Model* model) {
     if (!value->empty()) out += ",\"" + std::string(name) + "\":" + Quoted(*value);
   if (p.old) out += ",\"old\":true,\"alike\":" + YesNo(p.alike) + ",\"with\":" + YesNo(p.with);
   if (p.keepOld) out += ",\"keep_old\":true";
+  if (p.turret.length > 0) out += ",\"turret_shape\":" + TurretJson(p.turret);
+  if (p.inTurret) out += ",\"in_turret\":" + std::to_string(p.inTurret);
   if (!p.sections.empty()) out += ",\"sections\":" + SectionsJson(p.sections);
   if (model && p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(*model, p.bone));
   return out + ",\"mirror\":" + YesNo(p.mirror);
@@ -196,9 +199,10 @@ std::vector<Turret> MapCommands::TurretsOf(const std::string& unit) const {
     const float yaw = std::min(static_cast<float>(w["TurretYawRange"].NumberOr(0)), 180.0f), pitch = static_cast<float>(w["TurretPitch"].NumberOr(0)), by = static_cast<float>(w["TurretPitchRange"].NumberOr(0));
     if (!t.yaw.empty()) t.yawFrom = -yaw, t.yawTo = yaw;
     if (!t.pitch.empty()) t.pitchFrom = std::max(pitch - by, -90.0f), t.pitchTo = std::min(pitch + by, 90.0f);
+    t.steep = w["RangeCategory"].StringOr("") == "UWRC_AntiAir" || w["BallisticArc"].StringOr("") == "RULEUBA_HighArc" || w["WeaponCategory"].StringOr("") == "Anti Air";
     const auto same = std::find_if(out.begin(), out.end(), [&](const Turret& o) { return o.yaw == t.yaw && o.pitch == t.pitch; });
     if (same == out.end()) out.push_back(t);
-    else same->yawFrom = std::min(same->yawFrom, t.yawFrom), same->yawTo = std::max(same->yawTo, t.yawTo), same->pitchFrom = std::min(same->pitchFrom, t.pitchFrom), same->pitchTo = std::max(same->pitchTo, t.pitchTo);
+    else same->steep = same->steep || t.steep, same->yawFrom = std::min(same->yawFrom, t.yawFrom), same->yawTo = std::max(same->yawTo, t.yawTo), same->pitchFrom = std::min(same->pitchFrom, t.pitchFrom), same->pitchTo = std::max(same->pitchTo, t.pitchTo);
   }
   return out;
 }
@@ -232,7 +236,7 @@ std::vector<MapCommands::WeaponBarrels> MapCommands::BarrelsOf(const std::string
         if (bone < 0) continue;
         const Vec3 at = model->bones[static_cast<size_t>(bone)].position;
         if (std::any_of(all.back().begin(), all.back().end(), [&](const Muzzle& o) { return Length(model->bones[static_cast<size_t>(o.bone)].position - at) < near; })) continue;
-        const int moving = held >= 0 && w["RackRecoilDistance"].NumberOr(0) != 0 ? held : pitch >= 0 ? pitch : held >= 0 ? held : bone;
+        const int moving = held >= 0 && w["RackRecoilDistance"].NumberOr(0) != 0 ? held : pitch >= 0 && under(bone, pitch) ? pitch : pitch >= 0 && model->bones[static_cast<size_t>(bone)].parent >= 0 ? model->bones[static_cast<size_t>(bone)].parent : held >= 0 ? held : bone;  // (a second gun its script turns: what holds its muzzle)
         all.back().push_back({bone, moving, pitch >= 0 && under(moving, pitch) ? pitch : moving});
         places.push_back(at);
       }
@@ -367,7 +371,8 @@ std::string MapCommands::OldJson(const std::string& unit, size_t most) {
     const UnitBody& b = bodies.All()[static_cast<size_t>(body)];
     const Sum& sum = sums[body];
     const uint32_t* c = &s.corners[sum.largest * 3];
-    worst.push_back("{\"place\":" + Triple((s.points[c[0]] + s.points[c[1]] + s.points[c[2]]) * (1.0f / 3)) + ",\"bone\":" + Quoted(BoneName(*model, b.bone)) + ",\"share\":" + Number(std::round(sum.area / all * 1000) / 1000) + ",\"sharp\":" + Number(std::round(sum.sharp / sum.area)) +
+    const Vec3 out = Normalize(s.normals[c[0]] + s.normals[c[1]] + s.normals[c[2]]);
+    worst.push_back("{\"place\":" + Triple((s.points[c[0]] + s.points[c[1]] + s.points[c[2]]) * (1.0f / 3)) + ",\"outward\":" + Triple(out) + ",\"bone\":" + Quoted(BoneName(*model, b.bone)) + ",\"share\":" + Number(std::round(sum.area / all * 1000) / 1000) + ",\"sharp\":" + Number(std::round(sum.sharp / sum.area)) +
                     ",\"size\":" + Triple(b.high - b.low) + "}");
   }
   auto share = [all](float v) { return Number(std::round(v / all * 1000) / 1000); };
@@ -394,6 +399,8 @@ MapCommands::PartBench* MapCommands::BenchOf(const std::string& unit) {
   }
   return bench.get();
 }
+
+const PartMaker& MapCommands::PartMakerOf(const std::string& unit) { return *BenchOf(unit)->maker; }
 
 std::shared_ptr<const MadePart> MapCommands::MakePart(const std::string& unit, const UnitPart& part, bool rough, std::string* why) {
   PartBench* bench = BenchOf(unit);
@@ -620,7 +627,7 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
   for (const JsonValue& one : v["parts"].items) {
     UnitPart p;
     std::string wrong;
-    p.weapon = static_cast<int>(one["weapon"].NumberOr(0)), p.old = Yes(one["old"], false);
+    p.weapon = static_cast<int>(one["weapon"].NumberOr(0)), p.old = Yes(one["old"], false), p.inTurret = static_cast<uint32_t>(one["in_turret"].NumberOr(0));
     p.id = static_cast<uint32_t>(one["id"].NumberOr(0)), p.kit = one["kit"].StringOr(""), p.piece = one["piece"].StringOr("");
     bool whole = Edit(one, model, &p, &wrong);
     for (const JsonValue& at : one["points"].items) {
@@ -702,7 +709,7 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
     }
     hides.insert(made->hides.begin(), made->hides.end());
     pieces(*made, &mesh, "");
-    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && kit->Piece(p.piece)->kind == "barrel")  // [barrels] its coarser levels
+    if (const Kit* kit = KitOf(p.kit); kit && kit->Piece(p.piece) && (kit->Piece(p.piece)->kind == "barrel" || kit->Piece(p.piece)->kind == "turret"))  // [barrels] its coarser levels
       for (int level = 1; level <= 3; ++level) {
         PartMaker& maker = *BenchOf(unit)->maker;
         maker.level = level;
@@ -778,7 +785,7 @@ bool MapCommands::KeepStyle(const std::string& name, const UnitPart* part, std::
   if (part) {
     UnitPart p = *part;  // (what it looks like, not where it is)
     p.id = 0, p.points.clear(), p.bone = -1, p.count = p.sections.empty() ? 0 : p.count, p.mirror = false;
-    p.weapon = 0, p.clear = 0, p.keepOld = false;
+    p.weapon = 0, p.clear = 0, p.keepOld = false, p.inTurret = 0;
     styles[name] = p;
   }
   std::string all;
@@ -806,6 +813,7 @@ bool MapCommands::NewPart(const JsonValue& v, const std::string& unit, UnitPart*
   std::string names;
   for (const KitPiece& k : kit->pieces) names += (names.empty() ? "" : ", ") + k.name;
   if (!piece) return *why = "piece is one of: " + names, false;
+  if (piece->kind == "turret") return *why = "part_turret puts a turret in place", false;
   *wire = piece->kind == "wire" || piece->kind == "barrel";  // (places, no path)
   return Edit(v, picture_->world()->models.Unit(unit), p, why);
 }
@@ -824,6 +832,31 @@ std::vector<Vec3> MapCommands::PartHandles(const std::string& unit, uint32_t id)
   if (!f) return out;
   const render::Model* model = picture_->world()->models.Unit(unit);
   for (const PaintPoint& at : p->points) out.push_back(Now(*f, *model, p->bone >= 0 ? p->bone : at.bone, at.at * model->scale));
+  return out;
+}
+
+MapCommands::OldSeen MapCommands::OldPartSeen(const std::string& unit, Vec3 place, bool alike, bool mirror, bool with) {
+  const render::World::Figure* f = there_ ? Standing(*picture_->world(), unit) : nullptr;
+  PartBench* bench = f ? BenchOf(unit) : nullptr;
+  if (!bench) return {};
+  const auto& surface = bench->maker->Surface();
+  OldKept& k = oldKept_;
+  if (k.of != surface || k.place.x != place.x || k.place.y != place.y || k.place.z != place.z || k.part.alike != alike || k.part.mirror != mirror || k.part.with != with) {
+    k = {surface, {}, place, {}};
+    k.part.old = true, k.part.piece = "same", k.part.alike = alike, k.part.mirror = mirror, k.part.with = with;
+    PaintPoint at;
+    if (PlaceOn(*surface, place, "nearest", &at)) k.part.points = {at}, k.lines = bench->maker->OldLines(k.part);
+  }
+  if (k.part.points.empty()) return {};
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const PaintPoint& p = k.part.points[0];
+  auto now = [&](int bone, Vec3 at) { return Now(*f, *model, bone, at * model->scale); };
+  OldSeen out;
+  out.there = true, out.at = now(p.bone, p.at), out.outward = Normalize(now(p.bone, p.at + Normalize(p.normal)) - out.at);
+  for (const auto& line : k.lines) {
+    out.lines.emplace_back();
+    for (const PaintPoint& q : line) out.lines.back().push_back(now(q.bone, q.at));
+  }
   return out;
 }
 
@@ -934,6 +967,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     }
     return done("{\"unit\":" + Quoted(unit) + ",\"weapons\":" + Listed(all, false) + "}");
   }
+  if (name == "part_turrets" || name == "part_turret" || name == "part_fitting") return DoTurret(name, v, unit, &json, &why) ? done(json) : failed(why);
   if (name == "part_old") {  // [oldparts]
     oldEnough_ = static_cast<float>(v["enough"].NumberOr(oldEnough_));
     if (v["show"].kind == JsonValue::Bool) oldShown_ = v["show"].boolean ? unit : "";
@@ -1029,7 +1063,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     const size_t gone = Yes(v["all"], false) ? parts.parts.size() : p != parts.parts.end() ? 1 : 0;
     if (!gone && !Yes(v["all"], false)) return failed(id ? "there is no part " + std::to_string(id) + "; part_list gives them" : "id, or all, is needed");
     if (Yes(v["all"], false)) parts.parts.clear();
-    else parts.parts.erase(p);
+    else parts.parts.erase(p), std::erase_if(parts.parts, [id](const UnitPart& k) { return k.inTurret == id; });  // (a turret's barrels go with it)
     return ChangeParts(unit, std::move(parts), again, &why) ? done("{\"removed\":" + std::to_string(gone) + "}") : failed(why);
   }
   if (p == parts.parts.end()) return failed("there is no part " + std::to_string(id) + "; part_list gives them");
@@ -1074,12 +1108,13 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     const Kit* kit = KitOf(p->kit);
     const KitPiece *from = kit ? kit->Piece(p->piece) : nullptr, *to = kit ? kit->Piece(piece) : nullptr;
     if (!to) return failed("the kit " + p->kit + " has no piece \"" + piece + "\"");
-    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel"))) return failed("a wire stays a wire and a barrel a barrel");
+    if (from && ((from->kind == "wire") != (to->kind == "wire") || (from->kind == "barrel") != (to->kind == "barrel") || from->kind == "turret" || to->kind == "turret")) return failed("a wire stays a wire, a barrel a barrel; part_turret changes a turret");
     if (to->kind == "barrel" && v["sections"].kind != JsonValue::Array) p->sections.clear();  // (the new one's own)
     p->piece = piece;
   }
   if (!Edit(v, model, &*p, &why)) return failed(why);
   const bool wire = KitOf(p->kit) && KitOf(p->kit)->Piece(p->piece) && (KitOf(p->kit)->Piece(p->piece)->kind == "wire" || KitOf(p->kit)->Piece(p->piece)->kind == "barrel");
+  if (p->turret.length > 0 && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("a turret stays on its joint: ahead and lift of part_turret move its shell");
   if (p->weapon && (!v["pixels"].items.empty() || !v["places"].items.empty() || Yes(v["drop"], false))) return failed("it is in place of an old barrel: length, thickness and lift change it");
   const bool stops = wire || p->old || !p->fill.empty();
   const size_t point = static_cast<size_t>(v["point"].NumberOr(0));

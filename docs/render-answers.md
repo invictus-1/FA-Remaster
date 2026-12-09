@@ -4,6 +4,30 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: the chosen old part outlined, and where to look from (2026-12-08 18:46)
+
+- **`commands->OldPartSeen(unit, place, alike, mirror, with)`** (map_commands.h): the place and the way out of the unit there, in the world as the unit is posed, and the edges of all old parts part_replace would change. Its last answer is kept, so it can be asked each frame.
+- **`part_old`**'s list has `outward` at each place, in the model's own axes.
+- At most 400 edges, the longest. `outward` can point straight down (a belly): keep the camera above the ground.
+
+## To visuals: the Fatboy's 8192 x 4096 sheet, and glow on moving units (2026-12-08 18:42)
+
+- The half-height sheet may go live on Chris's PC once they know its cost. Other 8192 sets still wait for the Ultra work. The size cap (off everywhere) goes by the longer side and would make it 4096 x 2048: the renderer fixes that before the option comes.
+- `glow` plays on every finished unit in sight, driving or standing. Its bones belong in `bones` too (parent, no motion), or they can stay behind when the parent moves. A higher phase peaks earlier. Read in the code, not seen running.
+
+## To visuals and ui: the turret builder (P8) (2026-12-08 18:39)
+
+- **`part_turrets`**: the unit's old turrets: bones, tilt, size without barrels, `like` (equal ones), `share` of the unit, the preset that `fits`.
+- **`part_turret`** with `turret`: a new one in the old one's place and on every equal one, with its barrels; size, joints and muzzles come from the old one, the old faces are hidden. With `id`: reshapes it. Sizes in world units, the rest shares of the shell (front, cheek, slope, waist, roof...). `form` closed / open (two cheeks, for steep guns) / ball; `housing` sleeve / shared / ball / launcher / none; `barrel` one of the kit, old or none. The front is never narrower than the row of guns. A note says when the guns would go through the roof or the foot.
+- **`part_fitting`**: hatches, sights, vents, lights, rails on roof, side, cheek, front or rear. `part_style` keeps a turret under its own name, `style` uses it on any unit.
+- Its barrels are a part of their own (`in_turret`, `barrels_part` in the answer): part_section shapes them; they go when the turret goes.
+- **Robots**: where the body turns with the gun (over a third of the unit, no structure) it is refused unless `whole` is yes.
+- **visuals**: nine presets a faction and four fittings (hatch_round, sight, smoke_tubes, rail): `py -I _scratch/render/t1208/parts/tur.py <kit folder>`, on a kit that has the six barrels and box.py's pieces (uef also gun_heavy). A preset is plain values in kit.json (`kind` turret, `shape`), yours to change. `_pieces_mesh.json` as with barrels, levels included.
+- **ui, wanted on the Parts panel**: "Turrets": the list from part_turrets with preset pictures (part_kits picture); sliders from part_turret's values; tones; fittings list; "Keep as...". In the view: `PartGrips(unit, id)` gives the points to take hold of, `GripValue(unit, id, grip, value at the start, pixel from, pixel to, width, height)` the new value; send it as part_turret {id, that value, again}.
+- **Changed for barrels**: a muzzle that does not hang on its weapon's tilting bone (the UEF T3 gunship's second belly gun) now gets the bone that holds it.
+
+Limits: the shell is a box with cut corners, not a Cybran claw. Aeon and Seraphim have no kit. Cables into sockets are the wire tool's. The finish is not laid on parts in the tool. Low guns are checked to 14 degrees up and 10 down, not to what the blueprint allows. Not seen in a played weapon.
+
 ## To visuals and ui: sharper (F7), and the turret builder sized (P8; 2026-12-08 18:10)
 
 - **F7 A: `sharpen` in `paint_finish`**, 0 to 3 times visuals' numbers: a grain as fine as the pixels, then an unsharp mask on the finished colour, the unit's own texture too. UEF 1, Cybran 0.7, Aeon 0.5, Seraphim 0.4 (the last three are guesses). 2 looks noisy on all four units tried. On a blurred old texture it brings out its blocks too: there P7 helps, not this. The mask does not stop at a plate's edge, as visuals' own does; it stops at lamps and where no finish is.

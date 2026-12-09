@@ -14,6 +14,7 @@
 #include "core/vfs.h"
 #include "map_lights.h"
 #include "part_space.h"
+#include "part_turrets.h"
 #include "unit_faces.h"
 #include "unit_paint.h"
 
@@ -63,6 +64,7 @@ struct KitPiece {
   std::vector<BarrelSection> sections;  // a barrel's
   float bore = 0;                       // its muzzle's opening, a share of its end (0: closed)
   std::string boreTone;                 // ("": dark)
+  TurretShape turret;                   // [turrets] a turret's
 };
 struct Kit {
   std::string name, title;  // name: its folder
@@ -114,6 +116,10 @@ struct UnitPart {
   // [oldparts] In place of old parts of the unit: those its points lie on, as large as they were. piece: one of the kit's; same: their own
   // shape in the kit's tone; none: only taken away. alike: every one of that shape; with: what sits on them goes too
   bool old = false, alike = false, with = true;
+  // [turrets] A turret's points, for each place: its joint (normal: ahead), the joint its guns tilt about, then where each old barrel begins and
+  // its muzzle. thickness: the barrels'; aim down: it hangs. A barrel that belongs to one: that one's id
+  TurretShape turret;
+  uint32_t inTurret = 0;
   bool operator==(const UnitPart&) const = default;
 };
 struct UnitParts {
@@ -151,6 +157,7 @@ struct MadePart {
   std::vector<uint32_t> hides;  // triangles of the unit's own (UnitSurface::corners / 3) that are not drawn
   float thick = 0, gone = 0;    // a barrel's thickness and how far the old one reached, world units
   std::vector<float> ends;      // where its sections end along it, from 0, world units
+  std::vector<TurretGrip> grips;  // [turrets]
 };
 
 // What a part is made of before its edges are known: places and their bones; triangles, anticlockwise seen from outside.
@@ -215,6 +222,7 @@ struct OldFace {  // a triangle of the unit's own that is still drawn
 struct Turret {  // a weapon's
   std::string yaw, pitch;  // bones, lower case ("": none)
   float yawFrom = 0, yawTo = 0, pitchFrom = 0, pitchTo = 0;  // degrees, against rest
+  bool steep = false;  // it shoots at aircraft or in a high arc: the whole of its tilt is used
 };
 
 // The unit the parts are made for: its surface at rest, read once.
@@ -231,6 +239,13 @@ class PartMaker {
   // `hides`: those left out, in order; `width`, `height`: the texture's.
   std::vector<OldFace> OldFaces(const std::vector<uint32_t>& hides, int width, int height) const;
   OldBarrel Old(int muzzle, int fixed, int moving, float room) const;
+  // [turrets] The unit's own triangles that turn with a turret (one place's points): all but what another turret on it turns, and (`barrels` no) but its barrels.
+  std::vector<uint32_t> TurretFaces(const std::vector<PaintPoint>& place, float reach, bool barrels) const;
+  // How large the old one is without its barrels, from its joint along its axes (x right, y up, z ahead), world units.
+  bool MeasureTurret(const std::vector<PaintPoint>& place, float reach, bool down, render::Vec3* low, render::Vec3* high) const;
+  float TurretShare(const std::vector<PaintPoint>& place, float reach) const;  // of the unit's surface, without its barrels
+  // [oldparts] The edges of the old parts that `part` (old: its points, alike, mirror, with) is in place of: two points each, model units.
+  std::vector<std::vector<PaintPoint>> OldLines(const UnitPart& part) const;
 
  private:
   struct Frame {  // where a plate or a piece sits
@@ -247,7 +262,15 @@ class PartMaker {
   void HideOld(const PaintPoint& base, const PaintPoint& end, float reach, std::vector<uint32_t>* hides) const;
   bool AddBarrels(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   bool AddOld(const KitPiece* piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, const std::vector<int>& roles, int role, RawPart* raw, MadePart* made, std::string* why) const;
+  struct OldOne {
+    int body;
+    PaintPoint at;
+    bool seat;  // (a place of its own for the piece)
+  };
+  bool OldOnes(const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, std::vector<OldOne>* all, std::string* why) const;
+  std::vector<int> OldGone(const UnitPart& part, int body) const;  // it, and what goes with it
   bool Turned() const;
+  bool AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const;
   const UnitFaces& Faces() const;
   void AddPiece(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, const std::vector<int>& roles, RawPart* raw, MadePart* made) const;
   bool AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const;
