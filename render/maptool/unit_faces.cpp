@@ -161,6 +161,24 @@ std::vector<int> UnitFaces::Alike(int face) const {
   return out;
 }
 
+PaintPoint UnitFaces::Moved(const PaintPoint& point, int from, int to) const {
+  const UnitFace &a = faces_[static_cast<size_t>(from)], &b = faces_[static_cast<size_t>(to)];
+  float fit = 1e30f, sx = 1, sy = 1;
+  for (const FlatPoint way : {FlatPoint{1, 1}, FlatPoint{-1, 1}, FlatPoint{-1, -1}, FlatPoint{1, -1}}) {
+    float off = 0;
+    for (const FlatPoint& p : a.outline) {
+      float nearest = 1e30f;
+      for (const FlatPoint& q : b.outline) nearest = std::min(nearest, std::hypot(q[0] - p[0] * way[0], q[1] - p[1] * way[1]));
+      off += nearest;
+    }
+    if (off < fit * 0.9f - extent_ * 1e-4f) fit = off, sx = way[0], sy = way[1];
+  }
+  auto turned = [&](Vec3 v) { return b.across * (Dot(v, a.across) * sx) + b.up * (Dot(v, a.up) * sy) + b.normal * Dot(v, a.normal); };
+  PaintPoint p = point;
+  p.bone = b.bone, p.at = (b.middle + turned(point.at * scale_ - a.middle)) * (1 / scale_), p.normal = turned(point.normal);
+  return p;
+}
+
 std::vector<FlatPoint> DrawnIn(const std::vector<FlatPoint>& p, float by) {
   std::vector<FlatPoint> out(p.size());
   for (size_t i = 0; i < p.size(); ++i) {

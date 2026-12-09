@@ -30,6 +30,7 @@ struct UnitStroke {
   uint32_t id = 0, layer = 0;
   std::string kind;  // line, bolts, vent, brush, fill (its points: the corners; two: a rectangle's opposite ones; one: its middle)
   std::vector<PaintPoint> points;
+  std::vector<std::vector<PaintPoint>> more;  // and the same on other faces like the one it is on
   bool mirror = false;  // on the unit's other side too
   // World units: a line's, a brush's or a bolt's width; a vent's, a fill's of one point. spacing: from bolt to bolt, from vent to vent. height: a vent's, a fill's.
   float size = 0, spacing = 0, height = 0;
@@ -37,6 +38,8 @@ struct UnitStroke {
   float edge = 0.5f;   // pale worn edges, 0..1
   float turn = 0;      // a vent's, a rectangle's, degrees
   int slats = 5;
+  int lines = 1;                 // a line's: so many side by side, spacing apart
+  float plain = 0;               // a fill's: how much of the old relief under it goes
   int count = 0;                 // bolts, vents in a row: so many (0: by spacing)
   float softness = 0.3f;         // a brush's
   float strength = 1;            // of all of it, 0..1
@@ -64,6 +67,8 @@ struct UnitPaint {
   size_t Bytes() const;
 };
 
+// The stroke on each of its faces, one by one.
+std::vector<UnitStroke> PaintCopies(const UnitStroke& stroke);
 // The stroke's points and their twins' on the other side (two lists, or one).
 std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model);
 // Across and up on a surface of that normal: up as high as it goes (on a deck: ahead), then turned by so many degrees.
@@ -119,6 +124,7 @@ class PaintSheet {
     UnitStroke of;
     std::vector<Side> sides;
     std::vector<Entry> entries;  // by tile
+    float slack = 0;
     std::vector<uint32_t> prims;
   };
   struct Triangle {

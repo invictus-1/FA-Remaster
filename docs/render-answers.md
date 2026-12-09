@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: flow lines, edge lines, one drawing on all equal plates, plain plates (W2, W3, W5, W7; 2026-12-08 17:35)
+
+All in `paint_add`; the first two also in `paint_set`:
+- **`lines`** 1 to 5: a line is so many side by side, `spacing` apart (W5). Their corners are sharp. One stroke, so spacing and number can be changed later.
+- **`plain`** 0 to 1, a fill: so much of the old relief under it goes, any shape, concave too (W3). The old colour goes with `color`.
+- **`snap`** degrees, 45 or 90 (W5): corners turn by that or a multiple of it. A shaky line drawn by hand becomes straight pieces. Its first piece goes level or upright where it nearly does, otherwise it stays as drawn. The path runs on over the next plates.
+- **`inside`**, world units (W7): a line or bolts all round the flat face under the first place, so far in from its edge; a fill fills that face.
+- **`alike`** yes (W2): the same on every flat face like the one under the first place, turned over where that fits better. It stays ONE stroke: changed, hidden, removed as one; paint_list says on how many `faces`. The saved file has their points under `more`.
+
+Limits: a vent's or rectangle's `turn` is not turned over with it; a stroke that goes past its face does so on every copy.
+**W8** is there: layers (`paint_layer` add, name, show) are the groups, named Plates, Lines, Vents, Marks. **W9** is there: `unit_show` with `beside`.
+**Wire armour**, Chris's wish of today (chevrons, scales and more): eight shapes, `py -I _scratch/render/t1208/parts/arm.py <kit folder>` writes them into a kit (pieces `armor_*`, any made by it before are replaced). A kit piece's `gap` is in world units.
+**ui:** PaintPreview knows all of it. With `snap` send the drawn path or only its corners, both work.
+
 ## To visuals and ui: raised plates on the unit's own faces (W1), and the sizes of W2 to W4 and the treads (2026-12-08 17:26; [unitparts] third step)
 
 **W1 is built.** part_add / part_set of a plate: **`fill`** `face` = it takes the outline of the unit's flat face under each place given, `alike` = on every face like that one too (size, shape, height, slope: your rule from facets.py). **`columns`, `rows`**: cut into so many, along `turn`. `gap` is round the rim too; `thickness` and the edge come from the kit's plate, times `size`. Its width and height are not used.
