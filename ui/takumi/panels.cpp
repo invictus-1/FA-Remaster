@@ -3609,7 +3609,7 @@ struct Panels::Impl {
 
   // --- parts on a unit: plates, pieces, wires (the part_ commands) ---
 
-  int partHow = 0;               // Add, Change, Check
+  int partHow = 0;               // Add, Change, Check, Old
   std::string partsOf, partKit, partPiece;
   maptool::UnitPart partInks[5], partEdit;  // what is added next, by its kind; the chosen one
   uint32_t partChosen = 0;
@@ -3694,7 +3694,7 @@ struct Panels::Impl {
              ",\"armor_turn\":" + Number(p.armorTurn) + word("armor_tone", p.armorTone);
     if (kind == kBarrel)
       return out + own("thickness", p.thickness, p.thickness > 0) + own("length", p.length, p.length > 0) + ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + own("count", static_cast<float>(p.count), p.count > 1) + own("spacing", p.spacing, p.spacing > 0) +
-             word("layout", p.layout) + (p.weapon ? ",\"keep_old\":" + std::string(p.keepOld ? "true" : "false") + own("clear", p.clear, p.clear > 0) : word("aim", p.aim)) + own("bore", p.bore, p.bore >= 0) + word("bore_tone", p.boreTone);
+             word("layout", p.layout) + (p.weapon ? ",\"keep_old\":" + std::string(p.keepOld ? "true" : "false") + own("clear", p.clear, p.clear > 0) : word("aim", p.aim)) + own("bore", p.bore, p.bore >= 0) + word("bore_tone", p.boreTone) + own("detail", p.detail, p.detail > 0) + (p.weapon ? p.alike ? ",\"alike\":true" : ",\"alike\":false" : "");
     return out + own("height", p.height, p.height > 0) + own("thickness", p.thickness, p.thickness > 0) + ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + own("count", static_cast<float>(p.count), p.count > 0) +
            own("gap", p.gap, p.gap >= 0) + (kind == kPlate ? word("fill", p.fill) + ",\"columns\":" + std::to_string(p.columns) + ",\"rows\":" + std::to_string(p.rows) : "");
   }
@@ -4001,10 +4001,17 @@ struct Panels::Impl {
       times("Apart", &p->spacing, thick * 1.2f, 0.3f, 4);
     }
     Both(&all, Slider("Turn", &p->turn, -180, 180, {.unit = "\xC2\xB0"}));
+    const char* details[] = {"Detail by size", "Half", "Full"};
+    int detail = p->detail <= 0 ? 0 : p->detail < 0.75f ? 1 : 2;
+    if (Choice("##detail", details, 3, &detail)) p->detail = detail ? static_cast<float>(detail) * 0.5f : 0, all = {true, true};
+    Tip("More detail takes more triangles");
+    Gap(10);
     if (old) {
       times("Old parts cleared", &p->clear, std::max(old->thick, 0.001f), 0.5f, 8);
       Tip("More takes away what sits beside the old barrel too");
       Gap(6);
+      if (SwitchCard("All guns like it", "On every weapon with the same barrels", &p->alike)) all = {true, true};
+      Gap(8);
       if (SwitchCard("Keep the old barrel", "It stays to be seen too", &p->keepOld)) all = {true, true};
     }
     Heading("Inside it");
@@ -4120,6 +4127,171 @@ struct Panels::Impl {
          slid);
   }
 
+  // --- old parts: what of the unit still wears its old texture, and something new in its place ---
+
+  JsonValue oldSeen;       // part_old's answer
+  std::string oldColoured;  // the unit shown in colours
+  uint64_t oldSeenOf = 0;  // the change it was made after
+  bool oldColours = true, oldHas = false, oldAlike = false, oldMirror = false;
+  Vec3 oldPlace;  // the chosen one, on the model
+  // Asked again after every change; the colours go when the tab is left.
+  void OldKeep() {
+    const bool here = Parts() && partHow == 3 && !partsOf.empty() && commands->UnitShown() == partsOf;
+    if (!here) oldHas = false;
+    const std::string wanted = here && oldColours ? partsOf : "";
+    if (commands->Busy()) return;
+    if (oldColoured != wanted && wanted.empty()) {
+      const std::string was = std::exchange(oldColoured, "");
+      if (UnitOf(was)) Run("part_old", "{\"show\":false,\"most\":0,\"unit\":" + maptool::Quoted(was) + "}");
+      return;
+    }
+    const uint64_t change = commands->LastChange().number;
+    if (!here || dragging || (oldColoured == wanted && oldSeenOf == change && oldSeen["unit"].StringOr("") == partsOf)) return;
+    oldColoured = wanted, oldSeenOf = change;
+    oldSeen = JsonValue();
+    oldSeen.kind = JsonValue::Object;
+    oldSeen.members.emplace_back("unit", JsonValue());
+    oldSeen.members[0].second.kind = JsonValue::String, oldSeen.members[0].second.text = partsOf;  // (asked once, whatever the answer)
+    Run("part_old", std::string("{\"show\":") + (wanted.empty() ? "false" : "true") + ",\"most\":8}", [this](const JsonValue& v) { oldSeen = v; });
+  }
+  Vec3 OldInWorld(const Vec3& place) const {
+    const render::Model* model = picture->world()->models.Unit(partsOf);
+    for (const render::World::Figure& f : picture->world()->figures)
+      if (model && !f.original && f.unit == partsOf) return f.position + render::Rotate(render::Quat{0, std::sin(f.heading * 0.5f), 0, std::cos(f.heading * 0.5f)}, place * model->scale);
+    return commands->camera.target;
+  }
+  void Replace(const std::string& piece) {
+    Run("part_replace", "{\"kit\":" + maptool::Quoted(partKit) + ",\"piece\":" + maptool::Quoted(piece) + ",\"places\":[[" + Number(oldPlace.x) + "," + Number(oldPlace.y) + "," + Number(oldPlace.z) + "]],\"from\":\"nearest\",\"alike\":" + (oldAlike ? "true" : "false") +
+                            ",\"mirror\":" + (oldMirror ? "true" : "false") + "}",
+        [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)), oldHas = false; });
+  }
+  static bool CanReplace(const maptool::KitPiece& k) { return KindOf(k) == kPlate || KindOf(k) == kPiece; }
+  void OldPartsPanel() {
+    Gap(12);
+    if (oldHas) {
+      Heading("This old part");
+      const float half = (Room() - S(8)) / 2 / look.scale;
+      if (Button("Clean metal", {.primary = true, .enabled = !commands->Busy(), .width = half})) Replace("same");
+      Tip("Its own shape, without the old texture");
+      ImGui::SameLine(0, S(8));
+      if (Button("Take it away", {.enabled = !commands->Busy(), .width = -1})) Replace("none");
+      std::string piece;
+      if (Pieces(*KitNamed(partKit), "Swap it for", &piece, CanReplace) && !commands->Busy()) Replace(piece);
+      Gap(10);
+      SwitchCard("All like it", "Every old part of this shape", &oldAlike);
+      Gap(8);
+      SwitchCard("On both sides", "The one on the unit's other side too", &oldMirror);
+    } else if (const maptool::UnitPart* p = commands->PartsOf(partsOf)->Part(partChosen); p && p->old) {
+      Heading("Done");
+      Hint("Change shows it, with its tone and what else it can be.");
+      Gap(8);
+      const float half = (Room() - S(8)) / 2 / look.scale;
+      if (Button("Change it", {.width = half})) partHow = 1;
+      ImGui::SameLine(0, S(8));
+      if (Button("Old one back", {.width = -1})) RemovePart();
+    } else {
+      Hint("Click on an old part of the unit, or choose one from the list.");
+    }
+    Gap(12);
+    SwitchCard("Show it in colours", "How sharp the old texture is", &oldColours);
+    if (oldColours) {
+      const struct {
+        ImU32 colour;
+        const char* name;
+      } all[] = {{IM_COL32(230, 45, 45, 255), "Very blurred"}, {IM_COL32(242, 130, 40, 255), "Blurred"}, {IM_COL32(235, 210, 50, 255), "Soft"}, {IM_COL32(150, 200, 70, 255), "Nearly sharp"}, {IM_COL32(40, 205, 65, 255), "Sharp"}, {IM_COL32(85, 125, 215, 255), "New"}};
+      Gap(10);
+      const ImVec2 at = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(ImVec2(Room(), S(66)));
+      for (int i = 0; i < 6; ++i) {
+        const ImVec2 to(at.x + static_cast<float>(i % 2) * Room() / 2, at.y + S(11) + static_cast<float>(i / 2) * S(22));
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(to.x, to.y - S(6)), ImVec2(to.x + S(12), to.y + S(6)), all[i].colour, S(3));
+        PutText(ImGui::GetWindowDrawList(), ImVec2(to.x + S(20), to.y), all[i].name, kText, look.theme->quiet);
+      }
+    }
+    if (oldSeen["worst"].kind != JsonValue::Array || oldSeen["unit"].StringOr("") != partsOf) return;
+    auto share = [](const JsonValue& v) {
+      const double is = v.NumberOr(0) * 100;
+      return (is > 0 && is < 1 ? std::string("under 1") : std::to_string(std::lround(is))) + " %";
+    };
+    Heading("The whole unit");
+    Fact("Old texture", share(oldSeen["old"]));
+    Fact("Blurred", share(oldSeen["blurred"]));
+    Fact("New", share(oldSeen["ours"]));
+    const std::vector<JsonValue>& worst = oldSeen["worst"].items;
+    if (worst.empty()) return Gap(8), Hint("Nothing blurred is left.");
+    Heading("The worst first");
+    for (size_t i = 0; i < worst.size(); ++i) {
+      const std::vector<JsonValue>& at = worst[i]["place"].items;
+      if (at.size() != 3) continue;
+      const Vec3 place{static_cast<float>(at[0].number), static_cast<float>(at[1].number), static_cast<float>(at[2].number)};
+      const std::string bone = worst[i]["bone"].StringOr("");
+      const bool on = oldHas && Length(place - oldPlace) < 1e-5f;
+      if (Row(("##old" + std::to_string(i)).c_str(), bone.empty() || Same(bone, partsOf) ? "The body" : PartName(bone), share(worst[i]["share"]), on)) {
+        oldHas = true, oldPlace = place;
+        commands->camera.target = OldInWorld(place);
+        commands->lift = std::clamp(commands->camera.target.y - picture->GroundHeight(commands->camera.target.x, commands->camera.target.z), 0.0f, PaintSize() * 1.5f);
+        commands->Settle();
+      }
+    }
+  }
+  // What is in place of an old part, on Change.
+  void OldChangePanel(const maptool::Kit& kit, const maptool::UnitPart& p) {
+    const std::string id = "\"id\":" + std::to_string(p.id);
+    const maptool::KitPiece* piece = kit.Piece(p.piece);
+    ImGui::PushID(static_cast<int>(p.id));
+    Heading(OldTitle(p).c_str());
+    if (const auto made = commands->MadeOf(partsOf, p.id))
+      for (const std::string& note : made->notes) Hint(note.c_str());
+    const char* ways[] = {"Clean metal", "Nothing"};
+    int way = p.piece == "same" ? 0 : p.piece == "none" ? 1 : -1;
+    if (Choice("##oldway", ways, 2, &way)) Run("part_set", "{" + id + ",\"piece\":" + (way ? "\"none\"}" : "\"same\"}"));
+    std::string other = p.piece;
+    if (Pieces(kit, "Or a piece", &other, CanReplace) && other != p.piece) Run("part_set", "{" + id + ",\"piece\":" + maptool::Quoted(other) + "}");
+    Gap(10);
+    bool alike = p.alike, with = p.with, mirror = p.mirror;
+    if (SwitchCard("All like it", "Every old part of this shape", &alike)) Run("part_set", "{" + id + ",\"alike\":" + (alike ? "true}" : "false}"));
+    Gap(8);
+    if (SwitchCard("On both sides", "The one on the unit's other side too", &mirror)) Run("part_set", "{" + id + ",\"mirror\":" + (mirror ? "true}" : "false}"));
+    Gap(8);
+    if (SwitchCard("With what sits on it", "Its bolts and small boxes go too", &with)) Run("part_set", "{" + id + ",\"with\":" + (with ? "true}" : "false}"));
+    if (p.piece != "none") {
+      Slid slid;
+      if (piece) {
+        Gap(10);
+        float quarter = std::round(p.turn / 90);
+        const char* turns[] = {"0\xC2\xB0", "90\xC2\xB0", "180\xC2\xB0", "270\xC2\xB0"};
+        int turn = (static_cast<int>(quarter) % 4 + 4) % 4;
+        if (Choice("##oldturn", turns, 4, &turn)) Run("part_set", "{" + id + ",\"turn\":" + std::to_string(turn * 90) + "}");
+        Tip("Its top end to another side");
+      }
+      Both(&slid, ToneOf(kit, "Tone", &partEdit.tone));
+      Send("part_set", id + ",\"tone\":" + (partEdit.tone.empty() ? "null" : maptool::Quoted(partEdit.tone)), slid);
+    }
+    Gap(12);
+    if (Button("Bring the old one back", {.width = -1})) RemovePart();
+    Tip("The Delete key does it too");
+    ImGui::PopID();
+    PartsRoom();
+  }
+  std::string OldTitle(const maptool::UnitPart& p) const {
+    const maptool::Kit* kit = KitNamed(p.kit);
+    const maptool::KitPiece* piece = kit ? kit->Piece(p.piece) : nullptr;
+    return p.piece == "same" ? "Clean metal" : p.piece == "none" ? "Taken away" : piece ? piece->title : p.piece;
+  }
+  // A click chooses the old part under the mouse.
+  void OldPartMouse(ImVec2 m, bool clicked) {
+    maptool::MapCommands::HullPoint hull;
+    if (clicked) {
+      if (const uint32_t under = commands->PartAt(partsOf, m.x, m.y, Window().x, Window().y)) partChosen = under, oldHas = false, partHow = 1;
+      else if (commands->HullAt(m.x, m.y, Window().x, Window().y, &hull) && hull.unit == partsOf) oldHas = true, oldPlace = hull.on, partChosen = 0;
+      else oldHas = false;
+    }
+    ImVec2 at;
+    if (!oldHas || !picture->Project(OldInWorld(oldPlace), &at.x, &at.y)) return;
+    ImGui::GetBackgroundDrawList()->AddCircleFilled(at, S(6), look.theme->accent);
+    ImGui::GetBackgroundDrawList()->AddCircle(at, S(6), IM_COL32_WHITE, 0, S(1.8f));
+  }
+
   void PartsPanel() {
     Title("Parts", "Plates, ready-made pieces and wires for this unit. Its own files stay as they are.");
     const std::string shown = commands->UnitShown();
@@ -4140,8 +4312,9 @@ struct Panels::Impl {
     Gap(14);
     if (kits.empty()) return Hint("There are no parts here yet.");
     if (!KitNamed(partKit)) partKit = kits[0].name;
-    const char* ways[] = {"Add", "Change", "Check"};
-    if (Choice("##partshow", ways, 3, &partHow)) partPixels.clear(), pickBone = false;
+    const char* ways[] = {"Add", "Change", "Check", "Old"};
+    if (Choice("##partshow", ways, 4, &partHow)) partPixels.clear(), pickBone = false;
+    if (partHow == 3) return OldPartsPanel();
     if (partHow == 2) return PartsCheckPanel();
     if (partHow == 1) return PartChangePanel();
     if (kits.size() > 1) {
@@ -4186,12 +4359,16 @@ struct Panels::Impl {
       const maptool::KitPiece* piece = kit ? kit->Piece(p.piece) : nullptr;
       const auto made = commands->MadeOf(partsOf, p.id);
       const std::string small = made && !made->wires.empty() ? "moves" : made && made->pieces > 1 ? std::to_string(made->pieces) : "";
-      if (Row(("##part" + std::to_string(p.id)).c_str(), (made && !made->notes.empty() ? "! " : "") + (piece ? piece->title : p.piece), small, p.id == partChosen)) partChosen = p.id == partChosen ? 0 : p.id;
+      if (Row(("##part" + std::to_string(p.id)).c_str(), (made && !made->notes.empty() ? "! " : "") + (p.old ? OldTitle(p) : piece ? piece->title : p.piece), small, p.id == partChosen)) partChosen = p.id == partChosen ? 0 : p.id;
     }
     if (many) ImGui::EndChild();
     const maptool::UnitPart* p = now->Part(partChosen);
     const maptool::Kit* kit = p ? KitNamed(p->kit) : nullptr;
     const maptool::KitPiece* piece = kit ? kit->Piece(p->piece) : nullptr;
+    if (p && p->old && kit) {
+      if (!dragging && !commands->Busy()) partEdit = *p;
+      return OldChangePanel(*kit, *p);
+    }
     if (!piece) return Gap(10), Hint("Click on one, here or on the unit.");
     const auto made = commands->MadeOf(partsOf, p->id);
     if (!dragging && !commands->Busy()) partEdit = *p;
@@ -4261,6 +4438,7 @@ struct Panels::Impl {
   }
   void PartsMouse() {
     const ImGuiIO& io = ImGui::GetIO();
+    OldKeep();
     if (partTrouble >= 0 && (!Parts() || partHow != 2) && !commands->Busy()) partTrouble = -1, Run("unit_pose", "{\"unit\":" + maptool::Quoted(partsOf) + ",\"rest\":true}");  // (the pose was the check's)
     if (!Parts() || ask != kAskNothing) {
       partPixels.clear(), partPressed = pickBone = partMoves = false, partPoint = -1;
@@ -4275,6 +4453,7 @@ struct Panels::Impl {
     }
     if (partHow == 0) AddPartMouse(io.MousePos, free, clicked);
     else if (partHow == 1) ChangePartMouse(io.MousePos, free, clicked);
+    else if (partHow == 3) OldPartMouse(io.MousePos, clicked);
   }
   static std::string Pixel(float x, float y) { return "[" + Number(x) + "," + Number(y) + "]"; }
   std::string PartWindow() const { return ",\"window\":[" + Number(Window().x) + "," + Number(Window().y) + ",0]"; }
@@ -4338,7 +4517,7 @@ struct Panels::Impl {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     std::vector<ImVec2> dots;
     int nearest = -1;
-    if (p && !p->weapon) {
+    if (p && !p->weapon && !p->old) {
       float closest = S(11);
       for (const Vec3& at : commands->PartHandles(partsOf, p->id)) {
         ImVec2 d;
@@ -4375,7 +4554,7 @@ struct Panels::Impl {
     if (clicked && !dragging) {
       if (nearest < 0) partChosen = under;
       const maptool::UnitPart* held = now->Part(partChosen);
-      partPoint = nearest >= 0 ? nearest : held && held->points.size() == 1 ? 0 : -1;
+      partPoint = nearest >= 0 ? nearest : held && !held->old && held->points.size() == 1 ? 0 : -1;
       partMoves = false, holdAt = m;
       return;
     }
