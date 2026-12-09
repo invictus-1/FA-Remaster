@@ -139,6 +139,11 @@ SCENES = {
            "reflections, the glint near the eye)",
            GROUND + ["--map", "/maps/SETONS_R/SETONS_R.scmap", "--time-of-day", "12", "--ocean", "--ocean-lift", "--mist", "0",
                      "--place", "UES0302", "--place", "UES0203", "--at", "440,640", "--cam", "440,640,20,15,270"], 900, 60),
+    # (a unit's surface close: not in the default set; asked for by --scenes F1. The worst case of what is laid on units'
+    # surfaces close up, the fine metal detail first (World::unitFineMetal, 2026-12-09))
+    "F1": ("a unit filling the screen: the Fatboy on Seton's shore at noon, 5 up",
+           GROUND + ["--map", "/maps/SETONS_R/SETONS_R.scmap", "--time-of-day", "12", "--mist", "0", "--place", "UEL0401",
+                     "--at", "390,846", "--cam", "390,846,5,30,30"], 900, 60),
     "W2": ("the lifted ocean at the game's height: the same ships and sea at noon, 80 up",
            GROUND + ["--map", "/maps/SETONS_R/SETONS_R.scmap", "--time-of-day", "12", "--ocean", "--ocean-lift", "--mist", "0",
                      "--place", "UES0302", "--place", "UES0203", "--at", "440,640", "--cam", "440,640,80,55,270"], 900, 60),
