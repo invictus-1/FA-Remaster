@@ -14,6 +14,7 @@
 #include "../view.h"
 #include "map_lights.h"
 #include "unit_faces.h"
+#include "unit_seams.h"
 
 namespace maptool {
 
@@ -354,7 +355,7 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
   for (auto layer = paint.layers.rbegin(); layer != paint.layers.rend(); ++layer)
     for (auto s = paint.strokes.rbegin(); layer->show && s != paint.strokes.rend(); ++s) {
       if (s->layer != layer->id) continue;
-      if (s->kind == "finish") continue;  // (it is all over the place: the list picks it)
+      if (s->Over()) continue;  // (it is all over the place: the list picks it)
       if (!s->more.empty()) {
         if (StrokeOn({{*layer}, PaintCopies(*s)}, model, at, more)) return s->id;
         continue;
@@ -397,7 +398,7 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
 
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const render::Model& model) {
   std::vector<std::vector<PaintPoint>> out;
-  if (s.kind == "finish") return out;
+  if (s.Over()) return out;
   if (!s.more.empty()) {
     for (const UnitStroke& one : PaintCopies(s)) std::ranges::move(PaintOutline(one, model), std::back_inserter(out));
     return out;
@@ -565,7 +566,7 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
   made->of = whole;
   const float scale = 1 / std::max(model.scale, 1e-6f);
   made->of.size *= scale, made->of.height *= scale, made->slack = BundleSlack(whole) * scale;
-  if (whole.kind == "finish") {
+  if (whole.Over()) {
     const UnitFaces& faces = Faces();
     made->measure = extent_ * 0.026f / std::sqrt(std::max(extent_ * model.scale, 1e-3f) / 8.27f);  // (patterns grow less than the unit does)
     std::bitset<256> bones;
@@ -573,9 +574,16 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
     for (const UnitStroke& one : PaintCopies(whole))
       for (const auto& points : PaintSides(one, model))
         for (const PaintPoint& p : points) bones.set(static_cast<size_t>(std::clamp(p.bone, 0, 255))), on.insert(faces.At(p));
+    if (whole.kind == "seams")
+      for (size_t k = 0; k < faces.All().size(); ++k) {
+        const UnitFace& face = faces.All()[k];
+        if ((whole.On() == 1 && !bones[static_cast<size_t>(std::clamp(face.bone, 0, 255))]) || (whole.On() == 2 && !on.contains(static_cast<int>(k)))) continue;
+        if (auto laid = std::make_shared<FaceSeams>(SeamsOn(whole.seams, face, made->measure, {})); !laid->pieces.empty()) made->seams[static_cast<int>(k)] = std::move(laid);
+      }
     for (size_t i = 0; i < triangles_.size(); ++i) {
       const Triangle& t = triangles_[i];
-      if ((whole.finish.on == 1 && !bones[surface_->bones[t.corner[0]]]) || (whole.finish.on == 2 && (faces.Of(t.number) < 0 || !on.contains(faces.Of(t.number))))) continue;
+      if (whole.kind == "seams" && !made->seams.contains(faces.Of(t.number))) continue;
+      if ((whole.On() == 1 && !bones[surface_->bones[t.corner[0]]]) || (whole.On() == 2 && (faces.Of(t.number) < 0 || !on.contains(faces.Of(t.number))))) continue;
       const auto [u0, u1] = std::minmax({t.u[0], t.u[1], t.u[2]});
       const auto [v0, v1] = std::minmax({t.v[0], t.v[1], t.v[2]});
       if (u1 - u0 > static_cast<float>(width_) * 4 || v1 - v0 > static_cast<float>(height_) * 4) continue;
@@ -844,6 +852,73 @@ void PaintSheet::LayFinish(const Made& made, uint32_t tile, float strength, std:
   }
 }
 
+void PaintSheet::LaySeams(const Made& made, uint32_t tile, float strength, std::vector<Pixel>* pixels) const {
+  auto e = std::lower_bound(made.entries.begin(), made.entries.end(), tile, [](const Entry& a, uint32_t t) { return a.tile < t; });
+  std::vector<bool> done(pixels->size(), false);
+  const float part = strength * made.of.strength;
+  for (; e != made.entries.end() && e->tile == tile; ++e) {
+    const Triangle& t = triangles_[e->triangle];
+    const render::UnitSurface& s = *surface_;
+    const int number = faces_->Of(t.number);
+    const UnitFace& face = faces_->All()[static_cast<size_t>(number)];
+    const FaceSeams& laid = *made.seams.at(number);
+    if (laid.pieces.empty()) continue;
+    Each(*e, [&](size_t at, float a, float b, float c) {
+      if (done[at]) return;
+      done[at] = true;
+      auto mix = [&](const std::vector<Vec3>& of) { return of[t.corner[0]] * a + of[t.corner[1]] * b + of[t.corner[2]] * c; };
+      const Vec3 v = mix(s.points) - face.middle;
+      const SeamSpot o = SeamsAt(made.of.seams, laid, Dot(v, face.across), Dot(v, face.up), t.texel, made.measure);
+      if (o.tint == 1 && o.slope[0] == 0 && o.slope[1] == 0) return;
+      Pixel& p = (*pixels)[at];
+      const float tint = 1 + (o.tint - 1) * part;
+      for (size_t k = 0; k < 3; ++k) p.tint[k] = std::min(p.tint[k] * tint, 1.99f), p.color[k] *= tint;
+      const Vec3 slope = face.across * o.slope[0] + face.up * o.slope[1];
+      p.slope[0] -= Dot(slope, Normalize(mix(s.tangents))) * part, p.slope[1] -= Dot(slope, Normalize(mix(s.binormals))) * part;
+    });
+  }
+}
+
+// What the strokes have drawn on the faces that have seams: grooves, bolts, vents, sunk, raised and plain fields.
+std::map<int, SeamMarks> PaintSheet::MarksOn(const Made& seams, const std::vector<std::pair<std::shared_ptr<const Made>, float>>& strokes) const {
+  std::map<int, SeamMarks> out;
+  for (const auto& [made, strength] : strokes) {
+    const UnitStroke& s = made->of;
+    if (s.Over() || s.kind == "brush" || (s.kind == "fill" && s.depth == 0 && s.plain < 0.5f)) continue;
+    for (const Side& side : made->sides)
+      for (size_t i = 0; i < side.prims.size(); ++i) {
+        const Prim& prim = side.prims[i];
+        const float r = s.size * 0.5f, off = extent_ * 0.004f + (s.kind == "fill" ? side.slack : r), wide = s.kind == "fill" ? extent_ : s.kind == "vent" ? std::hypot(s.size, s.height) : r;
+        for (const auto& [number, laid] : seams.seams) {
+          const UnitFace& face = faces_->All()[static_cast<size_t>(number)];
+          if (!side.bones[static_cast<size_t>(std::clamp(face.bone, 0, 255))] || Dot(prim.na, face.normal) < 0.8f) continue;
+          const Vec3 a = prim.a - face.middle, b = prim.b - face.middle;
+          if (std::min(std::fabs(Dot(a, face.normal)), std::fabs(Dot(b, face.normal))) > off) continue;
+          const FlatPoint p = {Dot(a, face.across), Dot(a, face.up)}, q = {Dot(b, face.across), Dot(b, face.up)};
+          if (std::min(p[0], q[0]) > face.wide * 0.5f + wide || std::max(p[0], q[0]) < face.wide * -0.5f - wide || std::min(p[1], q[1]) > face.high * 0.5f + wide || std::max(p[1], q[1]) < face.high * -0.5f - wide) continue;
+          SeamMarks& m = out[number];
+          if (side.axes.empty()) {
+            m.bars.push_back({p, q, r});
+            continue;
+          }
+          std::vector<FlatPoint> field;
+          const auto& [across, up] = side.axes[i];
+          auto corner = [&, &across = across, &up = up](float x, float y) {
+            const Vec3 at = a + across * x + up * y;
+            field.push_back({Dot(at, face.across), Dot(at, face.up)});
+          };
+          if (s.kind == "fill")
+            for (const auto& c : side.corners) corner(c[0], c[1]);
+          else
+            for (int k = 0; k < 4; ++k) corner(k == 0 || k == 3 ? s.size * -0.5f : s.size * 0.5f, k < 2 ? s.height * -0.5f : s.height * 0.5f);
+          for (size_t k = 0; k < field.size(); ++k) m.bars.push_back({field[k], field[(k + 1) % field.size()], extent_ * 0.0005f});
+          m.fields.push_back(std::move(field));
+        }
+      }
+  }
+  return out;
+}
+
 void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made*, float>>& strokes) {
   const size_t count = static_cast<size_t>(tile_) * static_cast<size_t>(tile_);
   std::vector<Pixel> pixels(count);
@@ -854,6 +929,10 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
     if (e == made->entries.end() || e->tile != tile) continue;
     if (made->of.kind == "finish") {
       LayFinish(*made, tile, strength, &pixels);
+      continue;
+    }
+    if (made->of.kind == "seams") {
+      LaySeams(*made, tile, strength, &pixels);
       continue;
     }
     std::fill(drops.begin(), drops.end(), Drop());
@@ -970,14 +1049,43 @@ std::vector<PaintSheet::Rect> PaintSheet::Paint(const UnitPaint& paint, const re
       kept[s.id] = made;
       if (layer.show && layer.strength > 0) next.emplace_back(made, layer.strength);
     }
+  if (next == now_) return made_.swap(kept), std::vector<Rect>();
+  std::set<uint32_t> dirty;
+  // seams keep clear of what is drawn: only the faces where that changed are laid anew
+  for (auto& [made, strength] : next) {
+    if (made->of.kind != "seams") continue;
+    const std::map<int, SeamMarks> marks = MarksOn(*made, next);
+    std::vector<std::pair<int, SeamMarks>> other;
+    for (const auto& [number, laid] : made->seams) {
+      const auto m = marks.find(number);
+      const SeamMarks is = m == marks.end() ? SeamMarks() : m->second;
+      if (!(laid->marks == is)) other.emplace_back(number, is);
+    }
+    if (other.empty()) continue;
+    const auto fresh = std::make_shared<Made>(*made);
+    std::vector<std::shared_ptr<const FaceSeams>> laid(other.size());
+    const Made& old = *made;
+    render::Jobs::Shared().Run(static_cast<int>(other.size()), [&](int i) {
+      const auto& one = other[static_cast<size_t>(i)];
+      laid[static_cast<size_t>(i)] = std::make_shared<FaceSeams>(SeamsOn(old.of.seams, faces_->All()[static_cast<size_t>(one.first)], old.measure, one.second));
+    });
+    std::set<int> changed;
+    for (size_t i = 0; i < other.size(); ++i) {
+      if (laid[i]->pieces != old.seams.at(other[i].first)->pieces) changed.insert(other[i].first);
+      fresh->seams[other[i].first] = laid[i];
+    }
+    for (const Entry& e : old.entries)
+      if (changed.contains(faces_->Of(triangles_[e.triangle].number))) dirty.insert(e.tile);
+    for (auto& [was, f] : now_)
+      if (was == made) was = fresh;
+    made = fresh, kept[fresh->of.id] = fresh;
+  }
   made_.swap(kept);
-  if (next == now_) return {};
-  if (pictures_[Tint].empty() && !pictures_[Color].empty() && std::any_of(next.begin(), next.end(), [](const auto& m) { return m.first->of.kind == "finish"; })) {
+  if (pictures_[Tint].empty() && !pictures_[Color].empty() && std::any_of(next.begin(), next.end(), [](const auto& m) { return m.first->of.Over(); })) {
     pictures_[Tint].assign(pictures_[Color].size(), 128);
     for (size_t i = 3; i < pictures_[Tint].size(); i += 4) pictures_[Tint][i] = 0;  // (how much is sharpened)
   }
   // the tiles of what is new, gone, stronger or weaker; or, where the order changed, of everything
-  std::set<uint32_t> dirty;
   auto add = [&](const Made& m) {
     for (const Entry& e : m.entries) dirty.insert(e.tile);
   };
