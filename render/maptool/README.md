@@ -84,6 +84,7 @@ Strokes are kept as points on the model, so they stay in place when the unit's t
 - `<ID>_paint.json`: layers and strokes (bone, place, normal of each point in model units, the model at rest; sizes in world units; mirror).
 - `<ID>_paint_color.png`: the colour as on the screen; alpha how much of it.
 - `<ID>_paint_relief.png`: slope as a normal map has it, red along the texture's u, green along its v (128 none); blue the height (128 none, 127 steps are a hundredth of the unit's size); alpha how much of the old relief goes.
+- `<ID>_paint_tint.png`, only with a finish: the unit's own colour times this, 128 = as it is; before the colour goes over it, not where lamps are, 55 % of it on the army's colour.
 - `<ID>_paint_material.png`: red roughness, green metal, alpha how much of those two; blue the army's colour (128 as it was, 255 all, 0 none).
 
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),

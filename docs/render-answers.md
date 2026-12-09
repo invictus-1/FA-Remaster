@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: the finish (P5 F1; 2026-12-08 17:43)
+
+**`paint_finish`** lays a metal's fine look on the whole unit (no other value needed), on a part or on a plate (`on`, with a place; `alike`, `mirror`). It is worked out on the model itself, so it has no seams and stays when the texture is laid out anew.
+- `preset` uef, cybran, aeon, seraphim (by itself from the unit's id). Then each times the usual, 0 to 3: `blotches, hue, grain, chips, width, grime, scratches, shine, relief`; `scale`, `seed`, `steel`, `roughness`, `metal`, `strength`. With `id` it changes one that is there.
+- It knows the model's edges: pale chips where one stands out (a bevel counts, the facets of a round body do not), grime there and where another surface rises.
+- It keeps the colours under it. Lamps keep their colour, except where bare metal falls on one. Army paint takes about half of the patches and grime; the chips show steel there in full.
+- It goes on a layer of its own, Finish: over layers with only fills and brushes, under the first lines. Any other order by `paint_layer`.
+- Saved: a fourth picture, `<ID>_paint_tint.png` (README, "Painting a unit"). **visuals: your bake of the paint needs it**: own colour x tint x 255 / 128 (none of it where the lamp channel is lit, 55 % of it on army paint), then `_color.png` over it as before.
+- Time, with the picture taken too: Fatboy 1.9 s, T3 generator 1.2 s, T2 tank 0.7 s at each change of a slider. Making that quick belongs to the big optimisation. ui: send a slider's value when it is let go.
+
+The UEF numbers are from visuals' fin.py; the other three presets are my first guess. All wait for Chris's judgement of the Fatboy.
+Not in it yet: F2 seams and rivets, F3 windows and lights, F5 markings, F6 wear brush.
+**Known limit of everything on faces** (`fill`, `inside`, `alike`): a side of an old model that is bent by 2 degrees or more counts as two faces.
+
 ## To visuals and ui: flow lines, edge lines, one drawing on all equal plates, plain plates (W2, W3, W5, W7; 2026-12-08 17:35)
 
 All in `paint_add`; the first two also in `paint_set`:

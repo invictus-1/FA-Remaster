@@ -16,6 +16,7 @@
 #include "../gfx.h"
 #include "../models.h"
 #include "../textures.h"
+#include "unit_finish.h"
 
 namespace maptool {
 
@@ -46,6 +47,7 @@ struct UnitStroke {
   float color[3] = {-1, -1, -1};  // as on the screen; below 0: none of its own
   int army = -1;                 // a brush's: 1 the army's colour, 0 none of it, -1 as it is
   float roughness = -1, metal = -1;  // 0..1; below 0: as it is
+  MetalFinish finish;               // a finish's (its points: none on the whole unit; roughness, metal: what its play is about)
   bool operator==(const UnitStroke&) const = default;
 };
 
@@ -85,9 +87,11 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
 // A stroke's outlines: lines of places at rest, each with its bone.
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& stroke, const render::Model& model);
 
+class UnitFaces;
+
 class PaintSheet {
  public:
-  enum Ink { Color, Relief, Material, Inks };
+  enum Ink { Color, Relief, Material, Tint, Inks, Worn = Tint };  // (Worn: those that have a texture of the unit's own)
   // `second`: laid out by the mesh's second texture places. `inks`: a bit for each picture it makes.
   PaintSheet(std::shared_ptr<const render::UnitSurface> surface, int width, int height, bool second, unsigned inks);
   // The pictures as this paint has them; what was touched, in tiles (Tile() a side), as rectangles in pixels.
@@ -102,6 +106,7 @@ class PaintSheet {
   // green along its v (128: none), blue the height (128: none; 127 steps are a hundredth of the unit's size), alpha how much of the old
   // relief is gone. Material: roughness, metal, the army's colour (128 as it was, 255 all, 0 none), alpha how much of the first two.
   const std::vector<uint8_t>& Picture(Ink ink) const { return pictures_[ink]; }
+  // Tint (empty without a finish): red, green, blue times 2 is what the unit's own colour is taken times, before the colour goes over it.
   float Texel() const { return texel_; }  // a pixel's size on the model, model units (the middle one of its triangles')
 
  private:
@@ -124,7 +129,7 @@ class PaintSheet {
     UnitStroke of;
     std::vector<Side> sides;
     std::vector<Entry> entries;  // by tile
-    float slack = 0;
+    float slack = 0, measure = 1;  // measure: a finish's
     std::vector<uint32_t> prims;
   };
   struct Triangle {
@@ -132,8 +137,15 @@ class PaintSheet {
     float inverse = 0;      // of twice its area there
     float texel = 0;        // a pixel's size on it
     uint32_t corner[3];
+    uint32_t number = 0;    // of UnitSurface::corners
   };
   struct Drop;
+  struct Pixel;
+  template <class F>
+  void Each(const Entry& entry, F&& pixel) const;
+  void LayFinish(const Made& made, uint32_t tile, float strength, std::vector<Pixel>* pixels) const;
+  const UnitFaces& Faces() const;
+  mutable std::shared_ptr<const UnitFaces> faces_;
   std::shared_ptr<const Made> Make(const UnitStroke& stroke, const render::Model& model) const;
   void PaintTile(uint32_t tile, const std::vector<std::pair<const Made*, float>>& strokes);
   void FillGutter(uint32_t tile);
@@ -163,9 +175,9 @@ class UnitSkin {
  private:
   std::string unit_;
   std::vector<std::unique_ptr<PaintSheet>> sheets_;
-  int at_[PaintSheet::Inks] = {-1, -1, -1};  // each picture's sheet
-  render::gfx::Texture own_[PaintSheet::Inks], worn_[PaintSheet::Inks], ink_[PaintSheet::Inks], above_[PaintSheet::Inks];
-  int levels_[PaintSheet::Inks] = {};
+  int at_[PaintSheet::Inks] = {-1, -1, -1, -1};  // each picture's sheet
+  render::gfx::Texture own_[PaintSheet::Worn], worn_[PaintSheet::Worn], ink_[PaintSheet::Inks], above_[PaintSheet::Worn];
+  int levels_[PaintSheet::Worn] = {};
   render::gfx::Pipeline lay_, smaller_;
   UnitPaint drawn_;
 };
