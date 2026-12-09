@@ -81,7 +81,7 @@ void Finish(const RawPart& raw, const std::vector<KitRole>& roles, bool turned, 
     normal[t] = Normalize(n);
     for (uint32_t k : c) at[place[k]].push_back(static_cast<uint32_t>(t));
   }
-  std::map<std::array<int64_t, 6>, uint32_t> known;
+  std::map<std::array<int64_t, 9>, uint32_t> known;
   for (size_t t = 0; t < raw.triangles.size(); ++t) {
     const Vec3 n = normal[t];
     if (Dot(n, n) < 0.5f) continue;
@@ -101,9 +101,10 @@ void Finish(const RawPart& raw, const std::vector<KitRole>& roles, bool turned, 
       }
       soft = Length(soft) < 1e-6f ? n : Normalize(soft);
       if (i < raw.normal.size() && Length(raw.normal[i]) > 0.5f) soft = raw.normal[i];
-      const std::array<int64_t, 6> same = {place[i], std::lround(soft.x * 500), std::lround(soft.y * 500), std::lround(soft.z * 500), raw.bone[i], static_cast<int64_t>(r)};
+      const BeltPoint belt = i < raw.belt.size() ? raw.belt[i] : BeltPoint();
+      const std::array<int64_t, 9> same = {place[i], std::lround(soft.x * 500), std::lround(soft.y * 500), std::lround(soft.z * 500), raw.bone[i], static_cast<int64_t>(r), belt.side, std::lround(belt.links * 1000), std::lround(belt.across * 1000)};
       const auto [where, fresh] = known.try_emplace(same, static_cast<uint32_t>(made->corners.size()));
-      if (fresh) made->corners.push_back({raw.at[i], soft, raw.bone[i]});
+      if (fresh) made->corners.push_back({raw.at[i], soft, raw.bone[i], belt});
       corners[k] = where->second;
     }
     if (turned) std::swap(corners[1], corners[2]);  // (the order the unit's own triangles have)
@@ -568,26 +569,33 @@ float PartMaker::TurretShare(const std::vector<PaintPoint>& place, float reach) 
   return whole > 0 ? part / whole : 0;
 }
 
-bool PartMaker::AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const {
-  const TurretShape& s = part.turret;
-  if (s.length <= 0 || s.width <= 0 || s.height <= 0) return *why = "a turret needs a length, a width and a height", false;
+int DarkOf(const Kit& kit) {
   int dark = 0;
   auto sum = [&](int i) { return kit.roles[static_cast<size_t>(i)].color[0] + kit.roles[static_cast<size_t>(i)].color[1] + kit.roles[static_cast<size_t>(i)].color[2]; };
   for (int i = 1; i < static_cast<int>(kit.roles.size()); ++i)
     if (const KitRole& r = kit.roles[static_cast<size_t>(i)]; r.glow <= 0 && !r.army && sum(i) < sum(dark)) dark = i;
-  auto toned = [&](const std::string& tone, int own) {
-    float color[3];
-    if (tone.empty()) return roles[static_cast<size_t>(own)];
-    if (const int k = kit.Role(tone); k >= 0) return roles[static_cast<size_t>(k)];
-    for (size_t i = 0; i < kit.roles.size() && tone == "army"; ++i)
-      if (kit.roles[i].army) return static_cast<int>(i);
-    if (!ColorOf(tone, color)) return *why = "the kit " + kit.name + " has no tone \"" + tone + "\", and a colour is #rrggbb", -1;
-    KitRole now = (*palette)[static_cast<size_t>(roles[static_cast<size_t>(own)])];
-    now.name += " " + tone, now.army = false, std::copy(color, color + 3, now.color);
-    if (const auto at = std::find(palette->begin(), palette->end(), now); at != palette->end()) return static_cast<int>(at - palette->begin());
-    palette->push_back(now);
-    return static_cast<int>(palette->size()) - 1;
-  };
+  return dark;
+}
+
+int ToneOf(const Kit& kit, const std::string& tone, int own, const std::vector<int>& roles, std::vector<KitRole>* palette, std::string* why) {
+  float color[3];
+  if (tone.empty()) return roles[static_cast<size_t>(own)];
+  if (const int k = kit.Role(tone); k >= 0) return roles[static_cast<size_t>(k)];
+  for (size_t i = 0; i < kit.roles.size() && tone == "army"; ++i)
+    if (kit.roles[i].army) return static_cast<int>(i);
+  if (!ColorOf(tone, color)) return *why = "the kit " + kit.name + " has no tone \"" + tone + "\", and a colour is #rrggbb", -1;
+  KitRole now = (*palette)[static_cast<size_t>(roles[static_cast<size_t>(own)])];
+  now.name += " " + tone, now.army = false, std::copy(color, color + 3, now.color);
+  if (const auto at = std::find(palette->begin(), palette->end(), now); at != palette->end()) return static_cast<int>(at - palette->begin());
+  palette->push_back(now);
+  return static_cast<int>(palette->size()) - 1;
+}
+
+bool PartMaker::AddTurrets(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const {
+  const TurretShape& s = part.turret;
+  if (s.length <= 0 || s.width <= 0 || s.height <= 0) return *why = "a turret needs a length, a width and a height", false;
+  const int dark = DarkOf(kit);
+  auto toned = [&](const std::string& tone, int own) { return ToneOf(kit, tone, own, roles, palette, why); };
   const int own = piece.role;
   TurretTones tones{toned("", own), toned(s.sideTone, own), toned(s.cheekTone, own), toned(s.roofTone, own), toned(s.roofFrontTone, own), toned(s.rearTone, own), toned(s.housingTone, own), roles[static_cast<size_t>(dark)], {}};
   if (std::min({tones.own, tones.side, tones.cheek, tones.roof, tones.roofFront, tones.rear, tones.housing}) < 0) return false;
@@ -688,13 +696,15 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
   const float thick = part.thickness > 0 ? part.thickness : piece->size[2] * part.size;
   if (part.old && !AddOld(plainOld ? nullptr : piece, part, sides, roles, part.tone.empty() ? roles[0] : lit(tone), &raw, made.get(), why)) return nullptr;
   const bool turret = piece->kind == "turret";
+  const bool rolls = piece->kind == "tread" || piece->kind == "wheel";  // [treads]
   if (turret && !AddTurrets(kit, *piece, part, roles, &palette, &raw, made.get(), why)) return nullptr;
-  if (!part.old && !turret && !part.fill.empty()) {
+  if (rolls && !AddTreads(kit, *piece, part, roles, &palette, &raw, made.get(), why)) return nullptr;
+  if (!part.old && !turret && !rolls && !part.fill.empty()) {
     if (piece->kind != "plate") return *why = "fill is for plates", nullptr;
     if (!AddFaces(*piece, part, sides, roles[static_cast<size_t>(piece->role)], &raw, made.get(), why)) return nullptr;
   }
   for (const std::vector<PaintPoint>& side : sides) {
-    if (part.old || turret || !part.fill.empty()) break;
+    if (part.old || turret || rolls || !part.fill.empty()) break;
     const bool flip = &side != &sides[0];
     std::vector<PaintPoint> points = side;
     if (part.bone >= 0) {
@@ -830,6 +840,10 @@ std::vector<uint8_t> PiecePicture(const Kit& kit, const KitPiece& piece, int wid
       for (const BarrelSection& b : barrel->sections) barrelTones.push_back({b.shape == "light" ? barrel->role : b.tone.empty() || kit.Role(b.tone) < 0 ? barrel->role : kit.Role(b.tone), glow, dark, dark});
       AddBarrel(barrel->sections, barrelTones, line, 0, &raw, nullptr);
     }
+    at = raw.at, triangles = raw.triangles, role = raw.role;
+  } else if (piece.kind == "tread" || piece.kind == "wheel") {  // [treads]
+    RawPart raw;
+    TreadPicture(kit, piece, &palette, &raw);
     at = raw.at, triangles = raw.triangles, role = raw.role;
   } else if (piece.kind == "plate") {
     const uint32_t n = static_cast<uint32_t>(piece.outline.size());

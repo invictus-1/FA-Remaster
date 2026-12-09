@@ -354,6 +354,12 @@ float MapCommands::GripValue(const render::Camera& seen, const std::string& unit
       return under < 0.01f ? 0.0f : (Dot(w, g.along) - k * Dot(w, d)) / under;
     };
     float v = start + (along(to) - along(from)) * g.per;
+    const auto made = MadeOf(unit, id);
+    if (made && made->of.tread.length > 0) {  // [treads]
+      for (const auto& t : kTreadValues)
+        if (grip == t.name) v = std::clamp(v, t.name == grip && t.low <= 0 && (grip == "length" || grip == "width" || grip == "height") ? 0.01f : t.low, t.high);
+      return v;
+    }
     for (const TurretValue& t : kTurretValues)
       if (grip == t.name) v = std::clamp(v, grip == "length" || grip == "width" || grip == "height" ? 0.01f : t.low, t.high);
     return v;

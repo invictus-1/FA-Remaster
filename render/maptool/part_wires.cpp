@@ -375,7 +375,8 @@ std::vector<Vec3> PosedCorners(const MadePart& part, const render::Model& model,
   }
   for (const MadePart::Corner& c : part.corners) {
     const Vec3 p = c.at * (1 / model.scale);
-    if (c.bone >= MadePart::kLink) {
+    const int own = c.bone >= MadePart::kWheel ? part.wheels[static_cast<size_t>(c.bone - MadePart::kWheel)].bone : c.bone;  // [treads]
+    if (own >= MadePart::kLink) {
       const size_t w = static_cast<size_t>(c.bone - MadePart::kLink) / 64, link = static_cast<size_t>(c.bone - MadePart::kLink) % 64;
       const Laid& k = wires[w];
       const Vec3 q = k.now[link].at + Rotate(Mul(k.now[link].turn, Conjugate(k.rest[link].turn)), p - k.rest[link].at);
@@ -384,8 +385,8 @@ std::vector<Vec3> PosedCorners(const MadePart& part, const render::Model& model,
     }
     Vec3 at;
     render::Quat turn;
-    BoneNow(model, pose, c.bone, &at, &turn);
-    const render::ModelBone& rest = model.bones[static_cast<size_t>(std::clamp(c.bone, 0, static_cast<int>(model.bones.size()) - 1))];
+    BoneNow(model, pose, own, &at, &turn);
+    const render::ModelBone& rest = model.bones[static_cast<size_t>(std::clamp(own, 0, static_cast<int>(model.bones.size()) - 1))];
     out.push_back((at + Rotate(turn, Rotate(Conjugate(rest.rotation), p - rest.position))) * model.scale);
   }
   return out;
