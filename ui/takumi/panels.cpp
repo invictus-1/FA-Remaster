@@ -3015,7 +3015,7 @@ struct Panels::Impl {
   std::string MetalValues() const {
     const maptool::MetalFinish& f = metal;
     std::string out = "\"preset\":" + maptool::Quoted(metalPreset);
-    const std::pair<const char*, float> all[] = {{"blotches", f.blotches}, {"hue", f.hue}, {"grain", f.grain}, {"chips", f.chips}, {"width", f.width}, {"grime", f.grime}, {"scratches", f.scratches}, {"shine", f.shine}, {"relief", f.relief}, {"scale", f.scale}, {"seed", static_cast<float>(f.seed)}, {"strength", metalStrength}};
+    const std::pair<const char*, float> all[] = {{"blotches", f.blotches}, {"hue", f.hue}, {"grain", f.grain}, {"chips", f.chips}, {"width", f.width}, {"grime", f.grime}, {"scratches", f.scratches}, {"shine", f.shine}, {"relief", f.relief}, {"sharpen", f.sharpen}, {"scale", f.scale}, {"seed", static_cast<float>(f.seed)}, {"strength", metalStrength}};
     for (const auto& [name, v] : all) out += ",\"" + std::string(name) + "\":" + Number(v);
     return out + ",\"steel\":" + Triple(f.steel);
   }
@@ -3088,6 +3088,8 @@ struct Panels::Impl {
       share("Brushed grain", &maptool::MetalFinish::grain);
       share("Depth of the grain", &maptool::MetalFinish::relief);
       share("Uneven shine", &maptool::MetalFinish::shine);
+      share("Sharper own paint", &maptool::MetalFinish::sharpen);
+      Tip("Makes the unit's own old paint crisper");
       done = Slider("Size of it all", &metal.scale, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}).done || done;
     } else {
       share("Worn edges", &maptool::MetalFinish::chips);
