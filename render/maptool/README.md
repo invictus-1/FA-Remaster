@@ -95,6 +95,8 @@ Wear brush: `paint_add` with kind `wear` paints more (amount up to 1) or less (d
 
 Armour and heat: kind `contour` is an armour joint along a path (a groove, each side raised its own height; `snap` 45 for jogs, `ends` run on to the plate's edge, `outline` follows the plate's edge at an `inset`, `repeat` lays several side by side). Kind `plating` fills an area with small raised plates on a dark bed (`style` uef: rows with rivets; cybran: chamfered, some L-shaped or stepped). Kind `heat` stains metal along a path from a nozzle out: soot, blue, purple, straw.
 
+Engines: a kit piece of kind `thruster` is a row of sections from its intake to its nozzle (intake, casing, collar, light, fins, vents, cowl, nozzle, petals, claws, ducts; each round, a box or an octagon, and one runs into another). Every kit has four built in (part_thrusters.cpp, `OwnThrusters`); a kit's own piece of the same name takes its place. `part_thrusters` lists a unit's exhaust bones (those its blueprint hangs its exhaust beams on, and those named so) and draws them with the way it flies; `part_thruster` puts an engine at a bone (its nozzle's end there) or at a place on the hull, and says when its nozzle faces the nose; `part_thruster_section` changes, adds or takes out one section (map_thrusters.cpp, unit_thrusters.cpp).
+
 `unit_outline` draws the game's own model's outline as lines over the unit shown, from any view, and answers how much of ours lies outside it or is missing against it from the side, above and the front (map_outline.cpp).
 
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
