@@ -369,7 +369,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -3611,7 +3611,7 @@ struct Panels::Impl {
 
   int partHow = 0;               // Add, Change, Check, Old
   std::string partsOf, partKit, partPiece;
-  maptool::UnitPart partInks[6], partEdit;  // what is added next, by its kind; the chosen one
+  maptool::UnitPart partInks[8], partEdit;  // what is added next, by its kind; the chosen one
   uint32_t partChosen = 0;
   std::vector<std::pair<float, float>> partPixels;  // the first place of the one being set
   Vec3 partFirst;                                   // that place in the world
@@ -3644,8 +3644,8 @@ struct Panels::Impl {
       if (k.name == name) return &k;
     return nullptr;
   }
-  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret };
-  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : kPiece; }
+  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel };
+  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : kPiece; }
   ImTextureID PartPicture(const maptool::Kit& kit, const maptool::KitPiece& piece) {
     std::unique_ptr<ImTextureData>& t = partPictures[kit.name + "/" + piece.name];
     if (!t) {
@@ -4001,10 +4001,7 @@ struct Panels::Impl {
       times("Apart", &p->spacing, thick * 1.2f, 0.3f, 4);
     }
     Both(&all, Slider("Turn", &p->turn, -180, 180, {.unit = "\xC2\xB0"}));
-    const char* details[] = {"Detail by size", "Half", "Full"};
-    int detail = p->detail <= 0 ? 0 : p->detail < 0.75f ? 1 : 2;
-    if (Choice("##detail", details, 3, &detail)) p->detail = detail ? static_cast<float>(detail) * 0.5f : 0, all = {true, true};
-    Tip("More detail takes more triangles");
+    Both(&all, DetailOf(&p->detail));
     Gap(10);
     if (old && !p->inTurret) {
       times("Old parts cleared", &p->clear, std::max(old->thick, 0.001f), 0.5f, 8);
@@ -4535,11 +4532,351 @@ struct Panels::Impl {
     Gap(8);
     if (Button("Keep it as your own", {.enabled = styleName[0] != 0, .width = -1})) Run("part_style", "{\"name\":" + maptool::Quoted(styleName) + "," + id + "}", [this](const JsonValue&) { styleName[0] = 0, Say("Kept. You find it under Add."); });
   }
-  // A turret's dots: each drags one of its values. True: the mouse is at one.
+  // --- treads and wheels (part_treads, part_tread, part_wheel, part_drive) ---
+  struct OldRunner {  // a tread, or a wheel (length, height: its radius)
+    int number = 0, like = 0;
+    bool first = true;  // of those like it
+    Vec3 at;
+    float length = 0, width = 0, height = 0;
+  };
+  std::vector<OldRunner> oldTreads, oldWheels;
+  std::string treadsOf, treadFits, wheelFits;
+  int treadTab = 0, wheelTab = 0, gearOf = 0, treadTone = 0;
+  float driveSpeed = 0, driveTurn = 0;
+  std::map<std::string, std::unique_ptr<ImTextureData>> linkPictures;
+  void AskTreads() {
+    if (treadsOf == partsOf) return;
+    treadsOf = partsOf, oldTreads.clear(), oldWheels.clear(), treadFits.clear(), wheelFits.clear();
+    Run("part_treads", "{\"unit\":" + maptool::Quoted(partsOf) + "}", [this](const JsonValue& v) {
+      auto number = [](const JsonValue& n) { return static_cast<float>(n.NumberOr(0)); };
+      for (const char* kind : {"tread", "wheel"}) {
+        const bool tread = kind[0] == 't';
+        for (const JsonValue& t : v[tread ? "treads" : "wheels"].items) {
+          OldRunner o;
+          o.number = static_cast<int>(t[kind].NumberOr(0)), o.like = static_cast<int>(t["like"].items.size());
+          for (const JsonValue& l : t["like"].items) o.first = o.first && l.NumberOr(0) > o.number;
+          if (const std::vector<JsonValue>& at = t["place"].items; at.size() == 3) o.at = {number(at[0]), number(at[1]), number(at[2])};
+          o.width = number(t["width"]), o.length = number(t[tread ? "length" : "radius"]), o.height = tread ? number(t["height"]) : o.length;
+          (tread ? oldTreads : oldWheels).push_back(o);
+        }
+      }
+      treadFits = v["fits"]["tread"].StringOr(""), wheelFits = v["fits"]["wheel"].StringOr("");
+      const maptool::Kit* kit = KitNamed(partKit);
+      const maptool::KitPiece* piece = kit ? kit->Piece(partPiece) : nullptr;
+      if (piece && partStyle.empty()) FitRunner(*kit, KindOf(*piece));
+    });
+  }
+  // The one that fits this unit is chosen first.
+  void FitRunner(const maptool::Kit& kit, int kind) {
+    const std::string& fits = kind == kTread ? treadFits : wheelFits;
+    if ((kind == kTread || kind == kWheel) && treadsOf == partsOf && kit.Piece(fits)) partPiece = fits;
+  }
+  const OldRunner* RunnerOf(const maptool::UnitPart& p) const {
+    for (const OldRunner& o : p.tread.length > 0 ? oldTreads : oldWheels)
+      if (!p.points.empty() && Length(o.at - p.points[0].at) < 0.01f * std::max(1.0f, Length(o.at))) return &o;
+    return nullptr;
+  }
+  void RunnersPanel(bool tread) {
+    AskTreads();
+    const std::vector<OldRunner>& all = tread ? oldTreads : oldWheels;
+    if (all.empty()) return Gap(12), Hint(tread ? "This unit has no treads of its own." : "This unit has no wheels outside its treads. A tread's wheels are chosen with the tread.");
+    const auto groups = std::count_if(all.begin(), all.end(), [](const OldRunner& o) { return o.first; });
+    Heading("Put it in place of");
+    for (const OldRunner& o : all) {
+      if (!o.first) continue;
+      const std::string title = (groups == 1 ? "The old " : "Old ") + std::string(tread ? "tread" : "wheel") + (o.like ? "s" : "") + (groups > 1 ? " " + std::to_string(o.number) : ""), small = (o.like ? std::to_string(o.like + 1) + " alike, " : "") + Number(std::round(o.length * (tread ? 100 : 200)) / 100) + (tread ? " long" : " high");
+      if (Row(("##runner" + std::to_string(o.number)).c_str(), title, small, false) && !commands->Busy())
+        Run(tread ? "part_tread" : "part_wheel", std::string(tread ? "{\"tread\":" : "{\"wheel\":") + std::to_string(o.number) + ",\"kit\":" + maptool::Quoted(partKit) + "," + (partStyle.empty() ? "\"preset\":" + maptool::Quoted(partPiece) : "\"style\":" + maptool::Quoted(partStyle)) + "}",
+            [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)), partHow = 1; });
+    }
+    Gap(6);
+    Hint(tread ? "It takes the old one's size and shape, on both sides." : "They take the old ones' size, on both sides.");
+  }
+  // Words to choose from, three in a row. True: another one.
+  bool Words(const char* heading, const std::vector<std::pair<const char*, const char*>>& all, std::string* now) {
+    bool changed = false;
+    Heading(heading);
+    ImGui::PushID(heading);
+    const float third = (Room() / look.scale - 16) / 3;
+    for (size_t i = 0; i < all.size(); ++i) {
+      if (i % 3) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      if (Button(all[i].second, {.on = *now == all[i].first, .width = third}) && *now != all[i].first) *now = all[i].first, changed = true;
+    }
+    ImGui::PopID();
+    return changed;
+  }
+  // A picture of each pattern of links. True: another one was clicked.
+  bool LinkPatterns(std::string* pattern) {
+    const std::pair<const char*, const char*> all[] = {{"pads", "Pads"}, {"bars", "Bars"}, {"blocks", "Rubber blocks"}, {"chevron", "Chevrons"}, {"claws", "Claws"}, {"scales", "Scales"}, {"lock", "Locked (UEF)"}, {"bent", "Bent (UEF)"}, {"inset", "Inset (UEF)"}, {"octagon", "Octagons (Cybran)"}, {"grille", "Grille (Cybran)"}, {"zigzag", "Zigzag (Cybran)"}, {"slats", "Slats (Aeon)"}, {"tiles", "Tiles (Aeon)"}, {"arrows", "Arrows (Seraphim)"}};
+    const float each = (Room() - S(32)) / 5;
+    bool clicked = false;
+    Heading("Its links");
+    ImGui::PushID("links");
+    for (int n = 0; n < 15; ++n) {
+      const auto& [word, title] = all[n];
+      if (n % 5) ImGui::SameLine(0, S(8));
+      else if (n) Gap(8);
+      std::unique_ptr<ImTextureData>& t = linkPictures[word];
+      if (!t) {
+        constexpr int kEach = 96;
+        maptool::TreadShape shape;
+        shape.pattern = word, shape.length = 8, shape.width = 1, shape.height = 2, shape.link = 0.34f, shape.relief = 0.25f, shape.lit = word == std::string("grille") ? 0.5f : 0;
+        maptool::KitRole link, pad, lit;
+        for (int i = 0; i < 3; ++i) link.color[i] = 0.3f, pad.color[i] = 0.5f, lit.color[i] = i ? 0.2f : 1;
+        const maptool::Strip strip = maptool::DrawStrip(shape, link, pad, lit, kEach, kEach, 3);
+        t = std::make_unique<ImTextureData>();
+        t->Create(ImTextureFormat_RGBA32, kEach, kEach);
+        uint8_t* out = t->Pixels;
+        for (size_t i = 0; i < strip.colors.size() && i < kEach * kEach; ++i, out += 4) {
+          const uint32_t c = strip.colors[i], normal = strip.normals[i];
+          const float along = static_cast<float>(normal >> 24) / 127.5f - 1, across = static_cast<float>((normal >> 8) & 255) / 127.5f - 1, light = (0.5f + 0.7f * static_cast<float>(c >> 24) / 255) * std::clamp(1 - 0.7f * along - 0.5f * across, 0.3f, 1.8f);
+          for (int k = 0; k < 3; ++k) out[k] = static_cast<uint8_t>(std::clamp(static_cast<float>((c >> (8 * k)) & 255) * light, 0.0f, 255.0f));
+          out[3] = 255;
+        }
+        ImGui::RegisterUserTexture(t.get());
+      }
+      const ImVec2 at = ImGui::GetCursorScreenPos(), end(at.x + each, at.y + each);
+      if (ImGui::InvisibleButton(word, ImVec2(each, each)) && *pattern != word) *pattern = word, clicked = true;
+      const bool over = ImGui::IsItemHovered();
+      Tip(title);
+      ImDrawList* list = ImGui::GetWindowDrawList();
+      list->AddRectFilled(at, end, Ink(over ? 0.1f : 0.063f), S(kRoundInside));
+      if (t->TexID) list->AddImageRounded(t->TexID, ImVec2(at.x + S(3), at.y + S(3)), ImVec2(end.x - S(3), end.y - S(3)), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, S(kRoundInside - 2));
+      if (*pattern == word) list->AddRect(ImVec2(at.x - S(2), at.y - S(2)), ImVec2(end.x + S(2), end.y + S(2)), look.theme->accent, S(kRoundInside + 2), S(2));
+    }
+    ImGui::PopID();
+    return clicked;
+  }
+  // Forward or reverse: the way the pattern points, and the way it turns.
+  void Ways(const char* command, const std::string& id, const std::string& points, const std::string& runs) {
+    const char* ways[] = {"Forward", "Reverse"};
+    const struct {
+      const char *heading, *name;
+      const std::string& now;
+    } both[] = {{"The pattern points", "points", points}, {"It turns", "runs", runs}};
+    for (const auto& b : both) {
+      Heading(b.heading);
+      int way = b.now == "reverse";
+      ImGui::PushID(b.name);
+      if (Choice("##way", ways, 2, &way)) Run(command, "{" + id + ",\"" + b.name + "\":" + (way ? "\"reverse\"}" : "\"forward\"}"));
+      ImGui::PopID();
+    }
+  }
+  void DriveSliders() {
+    Heading("Let it drive");
+    Slid slid = Slider("Speed", &driveSpeed, -8, 8, {.digits = 1});
+    Tip("It stays where it is. A double click stops it");
+    Both(&slid, Slider("Turning", &driveTurn, -180, 180, {.unit = "\xC2\xB0"}));
+    Send("part_drive", "\"speed\":" + Number(driveSpeed) + ",\"turn\":" + Number(driveTurn), slid);
+  }
+  void StopDrive() {
+    if ((driveSpeed == 0 && driveTurn == 0) || commands->Busy() || dragging) return;
+    driveSpeed = driveTurn = 0;
+    if (!partsOf.empty() && partsOf == commands->UnitShown()) Run("part_drive", "{\"speed\":0,\"turn\":0}");
+  }
+  Slid DetailOf(float* detail) {
+    const char* details[] = {"Detail by size", "Half", "Full"};
+    int now = *detail <= 0 ? 0 : *detail < 0.75f ? 1 : 2;
+    const bool changed = Choice("##detail", details, 3, &now);
+    Tip("More detail takes more triangles");
+    if (changed) *detail = now ? static_cast<float>(now) * 0.5f : 0;
+    return {changed, changed};
+  }
+  void TreadChangePanel(const maptool::Kit& kit, const maptool::KitPiece& piece, const maptool::UnitPart& p) {
+    AskTreads();
+    const bool tread = p.tread.length > 0;
+    const char* command = tread ? "part_tread" : "part_wheel";
+    const std::string id = "\"id\":" + std::to_string(p.id);
+    maptool::TreadShape& s = partEdit.tread;
+    maptool::WheelShape& w = partEdit.wheel;
+    const OldRunner* old = RunnerOf(p);
+    Slid slid;
+    std::string sent;
+    ImGui::PushID(static_cast<int>(p.id));
+    Heading(piece.title.c_str());
+    if (const auto made = commands->MadeOf(partsOf, p.id))
+      for (const std::string& note : made->notes) Hint(note.c_str());
+    if (tread) Hint("Drag its dots to shape it.");
+    Gap(8);
+    auto one = [&](const Slid& now, const char* name, float v) {
+      if (now.changed || now.done) sent = std::string(",\"") + name + "\":" + Number(v);
+      Both(&slid, now);
+    };
+    // One of its values, as a share, a number (whole) or degrees.
+    enum { kShare, kWhole, kDegrees };
+    auto value = [&](const char* label, const char* name, int how = kShare, const char* tip = nullptr) {
+      auto show = [&](float* v, float low, float high, float plain) {
+        SliderLook as{.plain = plain};
+        if (how == kShare) as.unit = "%", as.as = 100;
+        if (how == kDegrees) as.unit = "\xC2\xB0";
+        const Slid now = Slider(label, v, low, high, as);
+        if (tip) Tip(tip);
+        if (now.changed && how == kWhole) *v = std::round(*v);
+        one(now, name, *v);
+      };
+      for (const auto& t : maptool::kTreadValues)
+        if (tread && !std::strcmp(t.name, name)) show(&(s.*t.value), t.low, t.high, piece.tread.*t.value);
+      for (const auto& t : maptool::kWheelValues)
+        if (!tread && !std::strcmp(t.name, name)) show(&(w.*t.value), t.low, t.high, piece.wheel.*t.value);
+    };
+    auto size = [&](const char* label, const char* name, float* v, float plain) {  // (beside the old one)
+      if (plain <= 0) plain = std::max(*v, 0.01f);
+      float by = *v / plain;
+      const Slid now = Slider(label, &by, 0.2f, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+      if (now.changed) *v = by * plain;
+      one(now, name, *v);
+    };
+    auto moved = [&](const char* label, const char* name, float* v, float most) { one(Slider(label, v, -most, most, {.digits = 2}), name, *v); };
+    auto detail = [&] {
+      if (DetailOf(&partEdit.detail).changed) Run("part_set", "{" + id + ",\"detail\":" + (partEdit.detail > 0 ? Number(partEdit.detail) : "null") + "}");
+    };
+    auto word = [&](const char* name, const std::string& now) { Run(command, "{" + id + ",\"" + name + "\":" + maptool::Quoted(now) + "}"); };
+    struct Tone {
+      const char *title, *name;
+      std::string* tone;
+    };
+    auto tones = [&](const std::vector<Tone>& all) {
+      Heading("Colour of");
+      treadTone = std::min(treadTone, static_cast<int>(all.size()) - 1);
+      const float third = (Room() / look.scale - 16) / 3;
+      for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+        if (i % 3) ImGui::SameLine(0, S(8));
+        else if (i) Gap(8);
+        if (Button((std::string(all[static_cast<size_t>(i)].title) + "##tone").c_str(), {.on = treadTone == i, .width = third})) treadTone = i;
+      }
+      const Tone& t = all[static_cast<size_t>(treadTone)];
+      const Slid now = ToneOf(kit, "Tone", t.tone);
+      if (now.changed || now.done) sent = std::string(",\"") + t.name + "\":" + maptool::Quoted(*t.tone);
+      Both(&slid, now);
+    };
+    if (tread) {
+      const char* tabs[] = {"Shape", "Links", "Wheels", "Armour", "Drive"};
+      if (Choice("##treadtab", tabs, 5, &treadTab)) treadTone = 0;
+      Gap(10);
+      const float most = std::max(old ? old->height : s.height, 0.1f);
+      if (treadTab == 0) {
+        size("Length", "length", &s.length, old ? old->length : 0);
+        size("Width", "width", &s.width, old ? old->width : 0);
+        size("Height", "height", &s.height, old ? old->height : 0);
+        moved("Farther ahead", "ahead", &s.ahead, most * 2);
+        moved("Higher up", "lift", &s.lift, most);
+        moved("Farther out", "out", &s.out, most);
+        Heading("Its loop");
+        value("Front wheel", "front", kShare, "How high the belt stands round it");
+        value("Front off the ground", "front_lift");
+        value("Front slope", "road_front", kShare, "Where the belt leaves the ground");
+        value("Rear wheel", "rear");
+        value("Rear off the ground", "rear_lift");
+        value("Rear slope", "road_rear");
+        value("Upper run", "top", kShare, "How high the belt runs back");
+        value("Sag", "sag", kShare, "How far it hangs between the rollers");
+        value("Belt's thickness", "thick");
+        Gap(6);
+        detail();
+      } else if (treadTab == 1) {
+        std::string pattern = s.pattern;
+        if (LinkPatterns(&pattern)) word("pattern", pattern);
+        Gap(6);
+        Hint("All treads of a unit have the same links.");
+        Gap(8);
+        value("Link's length", "link", kShare, "Beside the belt's width");
+        value("Side by side", "columns", kWhole);
+        if (s.columns > 1) value("Staggered", "stagger");
+        value("Gap", "link_gap");
+        value("Raised part", "bar");
+        value("Depth", "relief");
+        value("Worn edges", "wear");
+        value("Light between", "lit");
+        value("Bolts", "bolts", kWhole);
+        tones({{"Links", "link_tone", &s.linkTone}, {"Raised", "pad_tone", &s.padTone}, {"Light", "lit_tone", &s.litTone}});
+      } else if (treadTab == 2) {
+        value("Road wheels", "roads", kWhole);
+        value("Their size", "road_size");
+        value("Rollers", "rollers", kWhole, "The small ones under the upper run");
+        value("How wide", "wheels", kShare, "All of them, beside the belt");
+        Heading("The driving wheel is");
+        const char* ends[] = {"At the front", "At the rear"};
+        int end = s.driveAt != "front";
+        if (Choice("##driveat", ends, 2, &end)) word("drive_at", end ? "rear" : "front");
+        Heading("Look of");
+        const char* gears[] = {"Driving", "Other end", "Road", "Rollers"};
+        const char* names[] = {"drive", "idler", "road", "roller"};
+        Choice("##gear", gears, 4, &gearOf);
+        std::string now = gearOf == 0 ? s.drive : gearOf == 1 ? s.idler : gearOf == 2 ? s.road : s.roller;
+        if (Pieces(kit, "Choose a wheel", &now, [](const maptool::KitPiece& k) { return KindOf(k) == kWheel; })) word(names[gearOf], now);
+        Gap(8);
+        if (Button("None there", {.on = now.empty(), .width = -1}) && !now.empty()) word(names[gearOf], "none");
+      } else if (treadTab == 3) {
+        value("Guard over it", "guard", kShare, "How thick it is. 0: none");
+        if (s.guard > 0) value("Round the front", "guard_front", kDegrees), value("Round the rear", "guard_rear", kDegrees), value("Over the side", "guard_out");
+        value("Skirt", "skirt_high", kShare, "Plates beside the belt, how far down. 0: none");
+        if (s.skirtHigh > 0) value("Skirt plates", "skirt_plates", kWhole), value("Gap between them", "skirt_gap"), value("Their thickness", "skirt_thick");
+        value("Cover", "cover", kShare, "A panel beside the wheels, how far out. 0: none");
+        if (s.cover > 0) value("Cover's rim", "cover_in");
+        if (s.skirtHigh > 0) {
+          std::string plate = s.skirt;
+          if (Pieces(kit, "Plates of the skirt", &plate, [](const maptool::KitPiece& k) { return KindOf(k) == kPlate; })) word("skirt", plate);
+          Gap(8);
+          if (Button("Plain plates", {.on = plate.empty(), .width = -1}) && !plate.empty()) word("skirt", "none");
+        }
+        tones({{"Guard", "guard_tone", &s.guardTone}, {"Skirt", "skirt_tone", &s.skirtTone}, {"Cover", "cover_tone", &s.coverTone}});
+      }
+    } else {
+      const char* tabs[] = {"Tire", "Face", "Colours", "Drive"};
+      if (Choice("##wheeltab", tabs, 4, &wheelTab)) treadTone = 0;
+      Gap(10);
+      if (wheelTab == 0) {
+        size("Size", "radius", &w.radius, old ? old->length : 0);
+        size("Width", "width", &w.width, old ? old->width : 0);
+        moved("Farther out", "lift", &partEdit.lift, std::max(w.width, 0.05f) * 2);
+        std::string pattern = w.pattern;
+        if (Words("Its pattern", {{"none", "None"}, {"blocks", "Blocks"}, {"chevron", "Chevrons"}, {"zigzag", "Zigzag"}, {"ribs", "Ribs"}, {"paddles", "Paddles"}}, &pattern)) word("pattern", pattern);
+        Gap(10);
+        if (w.pattern != "none") value("Round it", "blocks", kWhole, "How many there are"), value("Their height", "block_height");
+        value("Tire", "tire", kShare, "How thick it is. 0: none");
+        value("Round edges", "shoulder");
+        value("Gap in the middle", "split", kShare, "Makes it a double wheel");
+        Gap(6);
+        detail();
+      } else if (wheelTab == 1) {
+        std::string face = w.face;
+        if (Words("Its face", {{"disc", "Disc"}, {"spokes", "Spokes"}, {"dish", "Dish"}, {"armor", "Armour"}, {"rings", "Rings"}}, &face)) word("face", face);
+        Gap(10);
+        if (w.face == "spokes" || w.face == "armor") value(w.face == "armor" ? "Plates" : "Spokes", "spokes", kWhole);
+        value("How deep", "dish");
+        value("Hub", "hub");
+        value("Hub stands out", "hub_out");
+        value("Bolts", "bolts", kWhole);
+        value("Armour cap", "cap", kShare, "0: none");
+        if (w.cap > 0) value("Cap's corners", "cap_sides", kWhole);
+        value("Light ring", "ring", kShare, "0: none");
+        value("Blocks round the hub", "lugs", kWhole);
+        if (w.lugs > 0) value("Their size", "lug");
+        value("Teeth", "teeth", kWhole);
+        if (w.teeth > 0) value("Teeth's length", "tooth");
+      } else if (wheelTab == 2) {
+        tones({{"Tire", "tire_tone", &w.tireTone}, {"Rim", "rim_tone", &w.rimTone}, {"Hub", "hub_tone", &w.hubTone}, {"Cap", "cap_tone", &w.capTone}, {"Light", "ring_tone", &w.ringTone}, {"Blocks", "lug_tone", &w.lugTone}});
+      }
+    }
+    if (!sent.empty()) Send(command, id + sent, slid);
+    if (tread ? treadTab == 4 : wheelTab == 3) Ways(command, id, tread ? s.points : w.points, tread ? s.runs : w.runs), DriveSliders();
+    std::string other = p.piece;
+    const int kind = tread ? kTread : kWheel;
+    if ((tread ? treadTab : wheelTab) == 0 && Pieces(kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p.piece) word("preset", other);
+    KeepLook(id);
+    Gap(12);
+    if (Button(old ? "Bring the old one back" : "Remove it", {.width = -1})) RemovePart();
+    Tip("The Delete key does it too");
+    ImGui::PopID();
+    PartsRoom();
+  }
+  // A turret's or a tread's dots: each drags one of its values. True: the mouse is at one.
   bool TurretMouse(const maptool::UnitPart& p, ImVec2 m, bool free, bool clicked) {
     const struct {
       const char *name, *title;
-    } titles[] = {{"length", "Length"}, {"width", "Width"}, {"height", "Height"}, {"front", "Front"}, {"rear", "Rear"}, {"cheek", "Front corners"}, {"rear_cheek", "Rear corners"}, {"waist", "Widest at"}, {"roof", "Roof"}, {"slope", "Front slope"}, {"rear_slope", "Rear slope"}, {"tilt", "Roof falls ahead"}, {"foot", "Foot"}, {"ahead", "Farther ahead"}};
+    } titles[] = {{"length", "Length"}, {"width", "Width"}, {"height", "Height"}, {"front", "Front"}, {"rear", "Rear"}, {"cheek", "Front corners"}, {"rear_cheek", "Rear corners"}, {"waist", "Widest at"}, {"roof", "Roof"}, {"slope", "Front slope"}, {"rear_slope", "Rear slope"}, {"tilt", "Roof falls ahead"}, {"foot", "Foot"}, {"ahead", "Farther ahead"}, {"front_lift", "Front off the ground"}, {"rear_lift", "Rear off the ground"}, {"road_front", "Front slope"}, {"road_rear", "Rear slope"}, {"skirt_high", "Skirt"}};
+    const bool tread = p.tread.length > 0;
     if (!grip.empty() && !ImGui::IsMouseDown(0)) {
       if (dragging) dragEnds = true;
       grip.clear();
@@ -4565,13 +4902,18 @@ struct Panels::Impl {
         list->AddRectFilled(ImVec2(to.x - S(9), to.y - S(12)), ImVec2(to.x - S(9) + wide, to.y + S(12)), IM_COL32(16, 18, 24, 225), S(6));
         PutText(list, to, t.title, kText, IM_COL32_WHITE);
       }
-    if (clicked && grip.empty() && !dragging && !commands->Busy())
+    if (clicked && grip.empty() && !dragging && !commands->Busy()) {
+      auto hold = [&](const char* name, float now) {
+        if (grips[nearest].name == name) grip = name, gripValue = now, gripFrom = holdAt = m;
+      };
       for (const maptool::TurretValue& t : maptool::kTurretValues)
-        if (grips[nearest].name == t.name) grip = t.name, gripValue = p.turret.*t.value, gripFrom = holdAt = m;
+        if (!tread) hold(t.name, p.turret.*t.value);
+      for (const auto& t : maptool::kTreadValues)
+        if (tread) hold(t.name, p.tread.*t.value);
+    }
     if (!grip.empty() && ImGui::IsMouseDown(0) && std::hypot(m.x - holdAt.x, m.y - holdAt.y) >= 1) {
       holdAt = m;
-      for (const maptool::TurretValue& t : maptool::kTurretValues)
-        if (grip == t.name) Send("part_turret", "\"id\":" + std::to_string(p.id) + ",\"" + grip + "\":" + Number(std::clamp(commands->GripValue(partsOf, p.id, grip, gripValue, {gripFrom.x, gripFrom.y}, {m.x, m.y}, Window().x, Window().y), t.low, t.high)), {true, false});
+      Send(tread ? "part_tread" : "part_turret", "\"id\":" + std::to_string(p.id) + ",\"" + grip + "\":" + Number(commands->GripValue(partsOf, p.id, grip, gripValue, {gripFrom.x, gripFrom.y}, {m.x, m.y}, Window().x, Window().y)), {true, false});
     }
     return true;
   }
@@ -4613,30 +4955,33 @@ struct Panels::Impl {
     }
     const maptool::Kit& kit = *KitNamed(partKit);
     if (!kit.Piece(partPiece) && !kit.pieces.empty()) partPiece = kit.pieces[0].name;
-    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets"};
-    std::vector<const char*> names;
+    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels"};
     std::vector<int> there;
-    int group = 0;
     const int shows = kit.Piece(partPiece) ? KindOf(*kit.Piece(partPiece)) : kPlate;
-    for (int k = 0; k <= kTurret; ++k)
-      if (k != kArmor && std::any_of(kit.pieces.begin(), kit.pieces.end(), [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) {
-        if (k == shows) group = static_cast<int>(names.size());
-        names.push_back(kinds[k]), there.push_back(k);
-      }
+    for (int k = 0; k <= kWheel; ++k)
+      if (k != kArmor && std::any_of(kit.pieces.begin(), kit.pieces.end(), [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) there.push_back(k);
     Gap(12);
-    if (names.size() > 1 && Choice("##partgroup", names.data(), static_cast<int>(names.size()), &group))
+    const size_t across = there.size() == 5 || there.size() == 6 ? 3 : 4;
+    const float each = (Room() / look.scale - 8 * static_cast<float>(across - 1)) / static_cast<float>(across);
+    for (size_t i = 0; i < there.size() && there.size() > 1; ++i) {
+      if (i % across) ImGui::SameLine(0, S(8));
+      else if (i) Gap(8);
+      if (!Button((std::string(kinds[there[i]]) + "##group").c_str(), {.on = there[i] == shows, .width = each}) || there[i] == shows) continue;
       for (const maptool::KitPiece& p : kit.pieces)
-        if (KindOf(p) == there[static_cast<size_t>(group)]) {
+        if (KindOf(p) == there[i]) {
           partPiece = p.name, partPixels.clear(), partStyle.clear();
           break;
         }
-    const int only = there.empty() ? kPlate : there[static_cast<size_t>(group)];
+      FitRunner(kit, there[i]);
+    }
+    const int only = kit.Piece(partPiece) ? KindOf(*kit.Piece(partPiece)) : kPlate;
     if (Pieces(kit, "Choose one", &partPiece, [only](const maptool::KitPiece& p) { return KindOf(p) == only; })) partPixels.clear(), partStyle.clear();
     OwnStyles(only);
     const maptool::KitPiece* piece = kit.Piece(partPiece);
     if (!piece) return;
     const int kind = KindOf(*piece);
     if (kind == kTurret) return TurretsPanel(), PartsRoom();
+    if (kind == kTread || kind == kWheel) return RunnersPanel(kind == kTread), PartsRoom();
     if (kind == kBarrel) {
       OldGunsPanel();
       Heading(piece->title.c_str());
@@ -4674,6 +5019,10 @@ struct Panels::Impl {
     if (p->turret.length > 0) {
       if (!dragging && !commands->Busy()) partEdit = *p;
       return TurretChangePanel(*kit, *piece, *p);
+    }
+    if (p->tread.length > 0 || p->wheel.radius > 0) {
+      if (!dragging && !commands->Busy()) partEdit = *p;
+      return TreadChangePanel(*kit, *piece, *p);
     }
     const auto made = commands->MadeOf(partsOf, p->id);
     if (!dragging && !commands->Busy()) partEdit = *p;
@@ -4741,6 +5090,7 @@ struct Panels::Impl {
   void PartsMouse() {
     const ImGuiIO& io = ImGui::GetIO();
     OldKeep();
+    if (!Parts() || partHow != 1 || !partChosen) StopDrive();
     if (partTrouble >= 0 && (!Parts() || partHow != 2) && !commands->Busy()) partTrouble = -1, Run("unit_pose", "{\"unit\":" + maptool::Quoted(partsOf) + ",\"rest\":true}");  // (the pose was the check's)
     if (!Parts() || ask != kAskNothing) {
       partPixels.clear(), partPressed = pickBone = partMoves = false, partPoint = -1;
@@ -4763,7 +5113,7 @@ struct Panels::Impl {
   void AddPartMouse(ImVec2 m, bool free, bool clicked) {
     const maptool::Kit* kit = KitNamed(partKit);
     const maptool::KitPiece* piece = kit ? kit->Piece(partPiece) : nullptr;
-    if (!piece || KindOf(*piece) == kTurret) return;
+    if (!piece || KindOf(*piece) >= kTurret) return;
     const int kind = KindOf(*piece);
     if (!partPixels.empty() && !SameView(partView, commands->camera)) {  // (the first place stays where it is on the unit)
       ImVec2 at;
@@ -4819,8 +5169,8 @@ struct Panels::Impl {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     std::vector<ImVec2> dots;
     int nearest = -1;
-    if (p && p->turret.length > 0 && TurretMouse(*p, m, free, clicked)) return;
-    if (p && !p->weapon && !p->old && p->turret.length <= 0) {
+    if (p && (p->turret.length > 0 || p->tread.length > 0) && TurretMouse(*p, m, free, clicked)) return;
+    if (p && !p->weapon && !p->old && p->turret.length <= 0 && p->tread.length <= 0 && p->wheel.radius <= 0) {
       float closest = S(11);
       for (const Vec3& at : commands->PartHandles(partsOf, p->id)) {
         ImVec2 d;
@@ -4857,7 +5207,7 @@ struct Panels::Impl {
     if (clicked && !dragging) {
       if (nearest < 0) partChosen = under;
       const maptool::UnitPart* held = now->Part(partChosen);
-      partPoint = nearest >= 0 ? nearest : held && !held->old && held->turret.length <= 0 && held->points.size() == 1 ? 0 : -1;
+      partPoint = nearest >= 0 ? nearest : held && !held->old && held->turret.length <= 0 && held->tread.length <= 0 && held->wheel.radius <= 0 && held->points.size() == 1 ? 0 : -1;
       partMoves = false, holdAt = m;
       return;
     }
