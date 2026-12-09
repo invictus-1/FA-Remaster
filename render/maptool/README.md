@@ -91,6 +91,8 @@ Panel seams and rivets: `paint_seams` lays them on the flat plates of a unit, a 
 
 Markings: `paint_add` with kind `mark` lays stencilled letters and numbers, stripes, chevrons, a band, an arrow or a ring at a place, worn like old paint. The letters are drawn in unit_marks.cpp; no font is read.
 
+Wear brush: `paint_add` with kind `wear` paints more (amount up to 1) or less (down to -1, clean) of the metal finish's chips, scratches and grime along a path, soft-edged. It needs a finish.
+
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
 `unit_look_get` says what it wears. Nothing of it is written anywhere; undo takes it back.
 `unit_material_set` gives the whole unit or one `part` (unit_look_get lists them) a metal of `material_list` with `for` unit, a `color`, more or less shine (`roughness`), `metal`, `relief`,
