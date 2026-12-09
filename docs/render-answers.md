@@ -4,6 +4,58 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: the finish (P5 F1; 2026-12-08 17:43)
+
+**`paint_finish`** lays a metal's fine look on the whole unit (no other value needed), on a part or on a plate (`on`, with a place; `alike`, `mirror`). It is worked out on the model itself, so it has no seams and stays when the texture is laid out anew.
+- `preset` uef, cybran, aeon, seraphim (by itself from the unit's id). Then each times the usual, 0 to 3: `blotches, hue, grain, chips, width, grime, scratches, shine, relief`; `scale`, `seed`, `steel`, `roughness`, `metal`, `strength`. With `id` it changes one that is there.
+- It knows the model's edges: pale chips where one stands out (a bevel counts, the facets of a round body do not), grime there and where another surface rises.
+- It keeps the colours under it. Lamps keep their colour, except where bare metal falls on one. Army paint takes about half of the patches and grime; the chips show steel there in full.
+- It goes on a layer of its own, Finish: over layers with only fills and brushes, under the first lines. Any other order by `paint_layer`.
+- Saved: a fourth picture, `<ID>_paint_tint.png` (README, "Painting a unit"). **visuals: your bake of the paint needs it**: own colour x tint x 255 / 128 (none of it where the lamp channel is lit, 55 % of it on army paint), then `_color.png` over it as before.
+- Time, with the picture taken too: Fatboy 1.9 s, T3 generator 1.2 s, T2 tank 0.7 s at each change of a slider. Making that quick belongs to the big optimisation. ui: send a slider's value when it is let go.
+
+The UEF numbers are from visuals' fin.py; the other three presets are my first guess. All wait for Chris's judgement of the Fatboy.
+Not in it yet: F2 seams and rivets, F3 windows and lights, F5 markings, F6 wear brush.
+**Known limit of everything on faces** (`fill`, `inside`, `alike`): a side of an old model that is bent by 2 degrees or more counts as two faces.
+
+## To visuals and ui: flow lines, edge lines, one drawing on all equal plates, plain plates (W2, W3, W5, W7; 2026-12-08 17:35)
+
+All in `paint_add`; the first two also in `paint_set`:
+- **`lines`** 1 to 5: a line is so many side by side, `spacing` apart (W5). Their corners are sharp. One stroke, so spacing and number can be changed later.
+- **`plain`** 0 to 1, a fill: so much of the old relief under it goes, any shape, concave too (W3). The old colour goes with `color`.
+- **`snap`** degrees, 45 or 90 (W5): corners turn by that or a multiple of it. A shaky line drawn by hand becomes straight pieces. Its first piece goes level or upright where it nearly does, otherwise it stays as drawn. The path runs on over the next plates.
+- **`inside`**, world units (W7): a line or bolts all round the flat face under the first place, so far in from its edge; a fill fills that face.
+- **`alike`** yes (W2): the same on every flat face like the one under the first place, turned over where that fits better. It stays ONE stroke: changed, hidden, removed as one; paint_list says on how many `faces`. The saved file has their points under `more`.
+
+Limits: a vent's or rectangle's `turn` is not turned over with it; a stroke that goes past its face does so on every copy.
+**W8** is there: layers (`paint_layer` add, name, show) are the groups, named Plates, Lines, Vents, Marks. **W9** is there: `unit_show` with `beside`.
+**Wire armour**, Chris's wish of today (chevrons, scales and more): eight shapes, `py -I _scratch/render/t1208/parts/arm.py <kit folder>` writes them into a kit (pieces `armor_*`, any made by it before are replaced). A kit piece's `gap` is in world units.
+**ui:** PaintPreview knows all of it. With `snap` send the drawn path or only its corners, both work.
+
+## To visuals and ui: raised plates on the unit's own faces (W1), and the sizes of W2 to W4 and the treads (2026-12-08 17:26; [unitparts] third step)
+
+**W1 is built.** part_add / part_set of a plate: **`fill`** `face` = it takes the outline of the unit's flat face under each place given, `alike` = on every face like that one too (size, shape, height, slope: your rule from facets.py). **`columns`, `rows`**: cut into so many, along `turn`. `gap` is round the rim too; `thickness` and the edge come from the kit's plate, times `size`. Its width and height are not used.
+A found face with something standing on it is left out, and `notes` says how many; so it does where things stand on a face you chose. On the UEF T3 generator 20 foot blocks in one call, 0.1 s the first time, about 0.03 s after. Faces are flat ones: a bevelled rim of the model is not part of them, and a curved skin has none ("there is no flat face there").
+ui: one switch in a plate's values ("Own shape / This face / All like it") and two numbers; a click is one place, no row is drawn with `fill`. PartPreview shows it.
+
+**Sizes, guesses** (the parts tool took far less time than I had guessed, so these are rather too high):
+- W2, one drawing on all equal plates: 3 h. A stroke gets `alike`, the faces are known now.
+- W3, a fill that takes away all old relief, any shape: 2 h; with `face` as a shape of its own, no corners to give.
+- W4, shared sheet space: on your side, when the textures are laid out. `alike` faces could be named in the saved file for it: say so if it helps.
+- P4, treads and wheels: 11 h. The loop round its wheels with all its values, wheels, rollers, skirts, mirror 6; running in the tool and what the game needs for it 3; saving with an even texture along the loop 2.
+  **One limit:** what runs is the belt's texture, as today. Links as real bodies that go round the wheels would be new drawing in the game, about 6 h more.
+
+## To ui and visuals: wires, much more to adjust (2026-12-08 17:21; [unitparts] second step)
+
+New values of part_add and part_set, all with ranges in `help`; null = the kit's own again:
+- **armor** (a piece of kind armor, or `none`), **armor_size, armor_length, armor_gap** (in lengths of one; below 0 they overlap), **armor_turn** (degrees round the wire; 0 = its outer side away from the hull), **armor_tone**.
+- **strands** 1 to 7 and **twist** (turns round each other from end to end); **socket** (a piece, or `none`), **socket_size**.
+- **tone** and **armor_tone** take a tone of the kit or a colour `#rrggbb`. **glow**: `#rrggbb`, `army` or `off`, with **strength** 0 to 1; it is for every part that has lights, not only wires.
+- **part_style** name + id keeps a part's look; part_add `style` uses it on any unit, values given with it come on top. `PartStyles()` for the window (a map of names to UnitPart). Kept in `<work>/units/part_styles.json`.
+
+**ui:** `Kits()` now also has pieces of kind `armor`: a choice inside a wire's values, not something to place. PiecePicture draws them too. Everything from before is as it was.
+**visuals:** the form of an armor piece is in README, "Parts on units". `<ID>_pieces_mesh.json` has a new `roles` table at its top, `kit/role` with colour, roughness, metal, glow, army: a light in a colour of its own is a role named `glow #2080ff`. A role named on none of a mesh's faces (your cable: `armor`, its faces are dark) now means the one most faces have, so `tone` does something there. A wire's sockets keep their own tone.
+
 ## To ui and visuals: parts on units are built, both halves (2026-12-08 17:07; [unitparts])
 
 **For both.** `part_kits`, `part_list`, `part_add`, `part_set`, `part_remove`, `part_show`, `part_at`, `part_check`, `part_save`; every value with its range in `help`; the kit's format in render/maptool/README.md, "Parts on units".

@@ -191,11 +191,13 @@ const std::vector<Command>& Commands() {
         {"size", "number", false, 0.0005, 100, "world units: a line's, brush's or bolt's width, a vent's or a fill's width (by the unit's size)"},
         {"depth", "number", false, -3, 3, "of its relief, times the usual (1; a fill 0, only paint); below 0 a line or a fill stands out and bolts go in"},
         {"edge", "number", false, 0, 1, "pale worn edges (0.5)"},
-        {"spacing", "number", false, 0.0005, 100, "bolts, vents in a row: from one to the next (three times size; vents one and a half times)"},
+        {"spacing", "number", false, 0.0005, 100, "bolts, vents in a row, lines side by side: from one to the next (three times size; vents one and a half times)"},
         {"count", "number", false, 1, 2000, "bolts, vents in a row: so many from the first place to the last, instead of spacing"},
         {"height", "number", false, 0.0005, 100, "a vent's, a fill's"},
         {"turn", "number", false, -360, 360, "a vent's or a rectangle's, degrees (0: level; on a deck across the unit)"},
         {"slats", "number", false, 1, 40, "a vent's (5)"},
+        {"lines", "number", false, 1, 5, "a line: so many side by side, spacing from one to the next (1)"},
+        {"plain", "number", false, 0, 1, "a fill: how much of the old relief under it goes (0)"},
         {"softness", "number", false, 0, 1, "a brush's edge (0.3), a fill's (0: sharp)"},
         {"strength", "number", false, 0, 1, "of all of it (1)"},
         {"color", "colour", false, 0, 1, "red, green and blue as they should look; null: none of its own"},
@@ -203,6 +205,9 @@ const std::vector<Command>& Commands() {
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"snap", "number", false, 0, 90, "corners turn by this many degrees or a multiple of it (45, 90), and the path is straight between them; its first piece goes level or upright where it nearly does (0: as given)"},
+        {"inside", "number", false, 0, 100, "a line or bolts: all round the flat face under the first place, so far in from its edge, world units; a fill: that face filled"},
+        {"alike", "yesno", false, 0, 0, "the same on every flat face like the one under the first place; it stays one stroke (no)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
       {"paint_set",
        "Changes a stroke's values; what is not given stays.",
@@ -212,11 +217,13 @@ const std::vector<Command>& Commands() {
         {"size", "number", false, 0.0005, 100, "world units: a line's, brush's or bolt's width, a vent's or a fill's width (by the unit's size)"},
         {"depth", "number", false, -3, 3, "of its relief, times the usual (1; a fill 0, only paint); below 0 a line or a fill stands out and bolts go in"},
         {"edge", "number", false, 0, 1, "pale worn edges (0.5)"},
-        {"spacing", "number", false, 0.0005, 100, "bolts, vents in a row: from one to the next (three times size; vents one and a half times)"},
+        {"spacing", "number", false, 0.0005, 100, "bolts, vents in a row, lines side by side: from one to the next (three times size; vents one and a half times)"},
         {"count", "number", false, 1, 2000, "bolts, vents in a row: so many from the first place to the last, instead of spacing"},
         {"height", "number", false, 0.0005, 100, "a vent's, a fill's"},
         {"turn", "number", false, -360, 360, "a vent's or a rectangle's, degrees (0: level; on a deck across the unit)"},
         {"slats", "number", false, 1, 40, "a vent's (5)"},
+        {"lines", "number", false, 1, 5, "a line: so many side by side, spacing from one to the next (1)"},
+        {"plain", "number", false, 0, 1, "a fill: how much of the old relief under it goes (0)"},
         {"softness", "number", false, 0, 1, "a brush's edge (0.3), a fill's (0: sharp)"},
         {"strength", "number", false, 0, 1, "of all of it (1)"},
         {"color", "colour", false, 0, 1, "red, green and blue as they should look; null: none of its own"},
@@ -224,6 +231,35 @@ const std::vector<Command>& Commands() {
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
+      {"paint_finish",
+       "Lays a metal's fine look on a unit, a part of it or a plate, in one go: patches, brushed grain along each plate, worn pale edges, grime in corners, scratches, in colour, relief and shine together. "
+       "It keeps the colours there and leaves lamps alone; it knows the model's real edges. It goes on a layer Finish under the drawn lines. With id: changes that one. Answers with its id and values.",
+       {{"id", "number", false, 1, 4294967295.0, "change this one; what is not given stays"},
+        {"preset", "text", false, 0, 0, "uef, cybran, aeon or seraphim: all values below as that faction's metal has them (by the unit's faction)"},
+        {"on", "text", false, 0, 0, "unit; part, what moves with the place given; face, the flat plate there (unit; with a place: face)"},
+        {"pixels", "points", false, 0, 7680, "part, face: where, [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"alike", "yesno", false, 0, 0, "face: on every plate like it too (no)"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"blotches", "number", false, 0, 3, "lighter and darker patches, times the usual (the preset's)"},
+        {"hue", "number", false, 0, 3, "how far their hue plays, times the usual (the preset's)"},
+        {"grain", "number", false, 0, 3, "brushed grain along each plate, times the usual (the preset's)"},
+        {"chips", "number", false, 0, 3, "pale bare metal at edges that stand out, and spots of it, times the usual (the preset's)"},
+        {"width", "number", false, 0, 3, "of those edges, times the usual (the preset's)"},
+        {"grime", "number", false, 0, 3, "dark dirt along edges and where surfaces meet, times the usual (the preset's)"},
+        {"scratches", "number", false, 0, 3, "times the usual (the preset's)"},
+        {"shine", "number", false, 0, 3, "how much the roughness plays, times the usual (the preset's)"},
+        {"relief", "number", false, 0, 3, "how deep the grain is to the light, times the usual (the preset's)"},
+        {"scale", "number", false, 0.1, 10, "of all its patterns (1)"},
+        {"seed", "number", false, 1, 9999, "another one: other patterns of the same kind (1)"},
+        {"steel", "colour", false, 0, 1, "the bare metal's colour (the preset's)"},
+        {"roughness", "number", false, 0, 1, "what the shine plays about; null: near the unit's own"},
+        {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: near the unit's own"},
+        {"strength", "number", false, 0, 1, "of all of it (1)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
       {"paint_remove",
        "Takes a stroke off, or all of a layer.",
@@ -261,7 +297,8 @@ const std::vector<Command>& Commands() {
        "Puts a part on the unit shown (unit_show or paint_open first) and answers with its id. A plate or a piece: one place, or several: a row along that path; it lies on the surface there and bends with it. A wire: its start, places it "
        "passes over if any, its end; a socket sits at each end. With both ends on one part of the unit it is laid round what is in its way; between two that move against each other (hull and barrel) it moves with them, in the game too. "
        "The unit's files stay as they are.",
-       {{"piece", "text", true, 0, 0, "of the kit (part_kits)"},
+       {{"piece", "text", false, 0, 0, "of the kit (part_kits); needed without a style"},
+        {"style", "text", false, 0, 0, "begins with the values kept under this name (part_style)"},
         {"kit", "text", false, 0, 0, "a faction's (the unit's own)"},
         {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
         {"picture", "number", false, 1, 12, "which of its pictures (1)"},
@@ -275,14 +312,29 @@ const std::vector<Command>& Commands() {
         {"thickness", "number", false, 0.0005, 100, "the same, out of the surface"},
         {"turn", "number", false, -360, 360, "degrees on the surface (0: its top end up; on a deck ahead)"},
         {"lift", "number", false, -10, 10, "world units farther out (0)"},
-        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits); null: its own"},
+        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits), or a colour, #rrggbb; null: its own"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
         {"count", "number", false, 1, 400, "a row: so many from the first place to the last; plates fill it from end to end (as many as fit)"},
-        {"gap", "number", false, 0, 100, "a row: between two, world units (the kit's)"},
+        {"gap", "number", false, 0, 100, "a row: between two, world units; fill: round the plate too (the kit's)"},
+        {"fill", "text", false, 0, 0, "a plate: face, it takes the shape of the unit's flat face under each place; alike, on every face like that one too; null: its own shape"},
+        {"columns", "number", false, 1, 60, "fill: cut into so many side by side, along turn (1)"},
+        {"rows", "number", false, 1, 60, "fill: and so many above each other (1)"},
         {"bone", "text", false, 0, 0, "it rides on this bone (the one it lies on); null: that again"},
         {"slack", "number", false, 0, 2, "a wire: how much longer than its shortest way, 0.1 a tenth (0.06; one that moves: as much as its turrets' turns ask for); null: that again"},
         {"stiff", "number", false, 0, 1, "a wire: 0 limp, 1 in wide bows (the kit's)"},
         {"sag", "number", false, 0, 1, "a wire: 1 hangs down by its weight, 0 bows outward (the kit's)"},
+        {"strands", "number", false, 1, 7, "a wire: so many side by side (1)"},
+        {"twist", "number", false, -100, 100, "strands: so many turns round each other from end to end (0)"},
+        {"socket", "text", false, 0, 0, "a wire: the piece at its ends, or none; null: the kit's"},
+        {"socket_size", "number", false, 0.1, 10, "times the usual (1)"},
+        {"armor", "text", false, 0, 0, "a wire: what goes over it, a piece of kind armor, or none; null: the kit's"},
+        {"armor_size", "number", false, 0.3, 5, "how far it stands out, times the usual (1)"},
+        {"armor_length", "number", false, 0.1, 10, "along the wire, times the usual (1)"},
+        {"armor_gap", "number", false, -0.8, 20, "between two, in lengths of one; below 0 they overlap; null: the kit's"},
+        {"armor_turn", "number", false, -360, 360, "degrees round the wire; 0: its outer side away from the hull"},
+        {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
+        {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army (the army's) or off; null: the kit's"},
+        {"strength", "number", false, 0, 1, "of its lights; null: the kit's"},
         {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
       {"part_set",
        "Changes a part; what is not given stays. With pixels or places it is put elsewhere, or (point) one of its places is: a wire's end or what it passes over.",
@@ -303,18 +355,36 @@ const std::vector<Command>& Commands() {
         {"thickness", "number", false, 0.0005, 100, "the same, out of the surface"},
         {"turn", "number", false, -360, 360, "degrees on the surface (0: its top end up; on a deck ahead)"},
         {"lift", "number", false, -10, 10, "world units farther out (0)"},
-        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits); null: its own"},
+        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits), or a colour, #rrggbb; null: its own"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
         {"count", "number", false, 1, 400, "a row: so many from the first place to the last; plates fill it from end to end (as many as fit)"},
-        {"gap", "number", false, 0, 100, "a row: between two, world units (the kit's)"},
+        {"gap", "number", false, 0, 100, "a row: between two, world units; fill: round the plate too (the kit's)"},
+        {"fill", "text", false, 0, 0, "a plate: face, it takes the shape of the unit's flat face under each place; alike, on every face like that one too; null: its own shape"},
+        {"columns", "number", false, 1, 60, "fill: cut into so many side by side, along turn (1)"},
+        {"rows", "number", false, 1, 60, "fill: and so many above each other (1)"},
         {"bone", "text", false, 0, 0, "it rides on this bone (the one it lies on); null: that again"},
         {"slack", "number", false, 0, 2, "a wire: how much longer than its shortest way, 0.1 a tenth (0.06; one that moves: as much as its turrets' turns ask for); null: that again"},
         {"stiff", "number", false, 0, 1, "a wire: 0 limp, 1 in wide bows (the kit's)"},
         {"sag", "number", false, 0, 1, "a wire: 1 hangs down by its weight, 0 bows outward (the kit's)"},
+        {"strands", "number", false, 1, 7, "a wire: so many side by side (1)"},
+        {"twist", "number", false, -100, 100, "strands: so many turns round each other from end to end (0)"},
+        {"socket", "text", false, 0, 0, "a wire: the piece at its ends, or none; null: the kit's"},
+        {"socket_size", "number", false, 0.1, 10, "times the usual (1)"},
+        {"armor", "text", false, 0, 0, "a wire: what goes over it, a piece of kind armor, or none; null: the kit's"},
+        {"armor_size", "number", false, 0.3, 5, "how far it stands out, times the usual (1)"},
+        {"armor_length", "number", false, 0.1, 10, "along the wire, times the usual (1)"},
+        {"armor_gap", "number", false, -0.8, 20, "between two, in lengths of one; below 0 they overlap; null: the kit's"},
+        {"armor_turn", "number", false, -360, 360, "degrees round the wire; 0: its outer side away from the hull"},
+        {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
+        {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army (the army's) or off; null: the kit's"},
+        {"strength", "number", false, 0, 1, "of its lights; null: the kit's"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider or a dot being dragged: one undo)"}}},
       {"part_remove",
        "Takes a part off, or all of them.",
        {{"id", "number", false, 1, 4294967295.0, "which"}, {"all", "yesno", false, 0, 0, "all of them (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}, {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
+      {"part_style",
+       "Keeps a part's looks under a name, to be used again on any unit (part_add's style; part_kits lists them).",
+       {{"name", "text", true, 0, 0, "the style's"}, {"id", "number", false, 1, 4294967295.0, "the part"}, {"remove", "yesno", false, 0, 0, "that style away (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"part_show", "The parts shown on the units, or not: before and after. Nothing changes.", {{"on", "yesno", false, 0, 0, "shown (yes)"}}},
       {"part_at",
        "The part under a pixel of the last view_shot (0: none), and the unit's surface there: its bone and its place on the model.",
@@ -980,7 +1050,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_show", "part_at", "part_check", "part_save"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_show", "part_at", "part_check", "part_save", "part_style"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -2440,22 +2510,50 @@ bool MapCommands::LayUnit(const JsonValue& v, std::string* why, std::string* jso
 }
 
 // [unitpaint] A stroke's values as JSON; `points`: where it lies too (the recipe's).
+static const std::pair<const char*, float MetalFinish::*> kFinish[] = {{"blotches", &MetalFinish::blotches}, {"hue", &MetalFinish::hue}, {"grain", &MetalFinish::grain}, {"chips", &MetalFinish::chips}, {"width", &MetalFinish::width}, {"grime", &MetalFinish::grime},
+                                                                  {"scratches", &MetalFinish::scratches}, {"shine", &MetalFinish::shine}, {"relief", &MetalFinish::relief}, {"scale", &MetalFinish::scale}};
+
 static std::string StrokeJson(const UnitStroke& s, const render::Model& model, bool points) {
   std::string out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":" + Quoted(s.kind) + ",\"size\":" + Number(s.size);
   if (s.kind == "bolts" || s.kind == "vent") out += ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * (s.kind == "vent" ? 1.5f : 3.0f)) + (s.count > 0 ? ",\"count\":" + std::to_string(s.count) : "");
   if (s.kind == "vent") out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn) + ",\"slats\":" + std::to_string(s.slats);
   if (s.kind == "fill") out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn);
+  if (s.kind == "line" && s.lines > 1) out += ",\"lines\":" + std::to_string(s.lines) + ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 3);
+  if (s.kind == "fill" && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
   if (s.kind == "brush" || s.kind == "fill") out += ",\"softness\":" + Number(s.softness);
   if (s.kind == "brush" || s.kind == "fill") out += ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
-  if (s.kind != "brush") out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
+  if (s.kind != "brush" && s.kind != "finish") out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
+  if (s.kind == "finish") {
+    const MetalFinish& f = s.finish;
+    out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":\"finish\",\"on\":" + Quoted(f.on == 0 ? "unit" : f.on == 1 ? "part" : "face") + ",\"seed\":" + std::to_string(f.seed) +
+          ",\"steel\":" + Triple({f.steel[0], f.steel[1], f.steel[2]}) + ",\"cast\":" + Triple({f.cast[0], f.cast[1], f.cast[2]});
+    for (const auto& [name, value] : kFinish) out += ",\"" + std::string(name) + "\":" + Number(f.*value);
+  }
   out += ",\"strength\":" + Number(s.strength) + ",\"color\":" + (s.color[0] < 0 ? std::string("null") : Triple({s.color[0], s.color[1], s.color[2]})) + ",\"roughness\":" + (s.roughness < 0 ? "null" : Number(s.roughness)) +
          ",\"metal\":" + (s.metal < 0 ? "null" : Number(s.metal)) + ",\"mirror\":" + YesNo(s.mirror);
-  if (!points) return out + ",\"points\":" + std::to_string(s.points.size()) + "}";
+  if (!points) return out + ",\"points\":" + std::to_string(s.points.size()) + (s.more.empty() ? "" : ",\"faces\":" + std::to_string(s.more.size() + 1)) + "}";
+  auto list = [&model](const std::vector<PaintPoint>& points) {
   std::string at;
-  for (const PaintPoint& p : s.points)
+  for (const PaintPoint& p : points)
     at += std::string(at.empty() ? "" : ",") + "{\"bone\":" + Quoted(static_cast<size_t>(p.bone) < model.bones.size() ? model.bones[static_cast<size_t>(p.bone)].name : "") + ",\"at\":" + Triple(p.at) + ",\"normal\":" + Triple(p.normal) +
           (p.starts ? ",\"starts\":true}" : "}");
-  return out + ",\"points\":[" + at + "]}";
+  return "[" + at + "]";
+  };
+  out += ",\"points\":" + list(s.points);
+  for (size_t i = 0; i < s.more.size(); ++i) out += (i ? "," : ",\"more\":[") + list(s.more[i]) + (i + 1 == s.more.size() ? "]" : "");
+  return out + "}";
+}
+
+static bool EditFinish(const JsonValue& v, MetalFinish* f, std::string* why) {
+  const std::string preset = Lower(v["preset"].StringOr("")), on = Lower(v["on"].StringOr(""));
+  if (!preset.empty() && !FinishPreset(preset, f)) return *why = "preset is uef, cybran, aeon or seraphim", false;
+  if (!on.empty() && on != "unit" && on != "part" && on != "face") return *why = "on is unit, part or face", false;
+  if (!on.empty()) f->on = on == "unit" ? 0 : on == "part" ? 1 : 2;
+  for (const auto& [name, value] : kFinish) f->*value = static_cast<float>(v[name].NumberOr(f->*value));
+  f->seed = static_cast<int>(v["seed"].NumberOr(f->seed));
+  for (size_t i = 0; i < 3 && v["steel"].items.size() == 3; ++i) f->steel[i] = static_cast<float>(v["steel"].items[i].number);
+  for (size_t i = 0; i < 3 && v["cast"].items.size() == 3; ++i) f->cast[i] = static_cast<float>(v["cast"].items[i].number);
+  return true;
 }
 
 // The values given, into a stroke; what is not given stays.
@@ -2464,11 +2562,12 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
     *value = static_cast<float>(v[what].NumberOr(*value));
     if (NullGiven(v, what)) *value = -1;
   };
+  if (s->kind == "finish" && !EditFinish(v, &s->finish, why)) return false;
   for (const char* what : {"size", "height", "depth", "edge", "turn", "softness", "strength"})
     if (NullGiven(v, what)) return *why = std::string(what) + " is a number", false;
   take("size", &s->size), take("height", &s->height), take("depth", &s->depth), take("edge", &s->edge), take("turn", &s->turn);
   take("softness", &s->softness), take("strength", &s->strength), take("roughness", &s->roughness), take("metal", &s->metal), take("spacing", &s->spacing);
-  s->slats = static_cast<int>(v["slats"].NumberOr(s->slats));
+  s->slats = static_cast<int>(v["slats"].NumberOr(s->slats)), s->lines = static_cast<int>(v["lines"].NumberOr(s->lines)), s->plain = static_cast<float>(v["plain"].NumberOr(s->plain));
   s->count = static_cast<int>(v["count"].NumberOr(v["spacing"].kind == JsonValue::Number || NullGiven(v, "count") ? 0 : s->count));
   s->mirror = Yes(v["mirror"], s->mirror);
   for (size_t i = 0; i < v["color"].items.size() && i < 3; ++i) s->color[i] = static_cast<float>(v["color"].items[i].number);
@@ -2493,6 +2592,120 @@ static void JoinPoints(const render::UnitSurface& surface, const std::string& si
   middle.starts = false;
   JoinPoints(surface, side, least, off, middle, deep - 1, path);
   JoinPoints(surface, side, least, off, to, deep - 1, path);
+}
+
+// Where `to` goes for the path from `from` on to turn by a multiple of so many degrees (`before`: the way it came; none yet: level and upright count, and only where it is near one).
+static render::Vec3 Snapped(const PaintPoint& from, const render::Vec3* before, const PaintPoint& to, float degrees) {
+  const render::Vec3 n = Normalize(from.normal + to.normal), v = to.at - from.at;
+  if (Dot(from.normal, to.normal) < -0.5f || Length(v) < 1e-9f) return to.at;
+  render::Vec3 one, up;
+  SurfaceAxes(n, 0, &one, &up);
+  if (before && Length(*before - n * Dot(*before, n)) > 1e-9f) one = Normalize(*before - n * Dot(*before, n));
+  const render::Vec3 two = Cross(n, one);
+  const float x = Dot(v, one), y = Dot(v, two), angle = std::atan2(y, x), step = degrees * 0.017453293f;
+  float to1 = std::round(angle / step) * step;
+  if (!before && std::fabs(angle - to1) > 0.14f) to1 = angle;
+  return from.at + (one * std::cos(to1) + two * std::sin(to1)) * (std::hypot(x, y) * std::cos(angle - to1)) + n * Dot(v, n);
+}
+
+// A drawn path's corners only (its points at either end stay), no farther off than `least`.
+static std::vector<std::pair<float, float>> CornersOf(const std::vector<std::pair<float, float>>& p, float least) {
+  std::vector<bool> keep(p.size(), false);
+  std::vector<std::pair<size_t, size_t>> open = {{0, p.size() - 1}};
+  keep.front() = keep.back() = true;
+  while (!open.empty()) {
+    const auto [a, b] = open.back();
+    open.pop_back();
+    size_t far = a;
+    float most = least;
+    for (size_t i = a + 1; i < b; ++i) {
+      const float ex = p[b].first - p[a].first, ey = p[b].second - p[a].second, wx = p[i].first - p[a].first, wy = p[i].second - p[a].second;
+      const float t = std::clamp((wx * ex + wy * ey) / std::max(ex * ex + ey * ey, 1e-9f), 0.0f, 1.0f), d = std::hypot(wx - ex * t, wy - ey * t);
+      if (d > most) most = d, far = i;
+    }
+    if (far != a) keep[far] = true, open.push_back({a, far}), open.push_back({far, b});
+  }
+  std::vector<std::pair<float, float>> out;
+  for (size_t i = 0; i < p.size(); ++i)
+    if (keep[i]) out.push_back(p[i]);
+  return out;
+}
+
+// [unitpaint] A place of the model at rest, where it is in the world as the unit stands there.
+static render::Vec3 OnFigure(const render::World::Figure& f, const render::Model& model, const PaintPoint& p) {
+  render::Vec3 at = p.at * model.scale;
+  const size_t bone = static_cast<size_t>(p.bone);
+  if (bone >= f.pose.size() || bone >= model.bones.size()) return at;
+  const render::FrameBone& b = f.pose[bone];
+  const render::ModelBone& rest = model.bones[bone];
+  return render::Vec3{b.position[0], b.position[1], b.position[2]} + Rotate(render::Quat{b.orientation[0], b.orientation[1], b.orientation[2], b.orientation[3]}, Rotate(Conjugate(rest.rotation), at - rest.position * model.scale));
+}
+
+std::vector<std::pair<float, float>> MapCommands::SnapPixels(const render::Camera& from, const std::vector<std::pair<float, float>>& drawn, float width, float height, const std::string& unit, float degrees) const {
+  if (degrees <= 0 || drawn.size() < 2) return drawn;
+  const std::vector<render::World::Figure>& figures = picture_->world()->figures;
+  const render::Model* model = picture_->world()->models.Unit(unit);
+  const auto f = std::find_if(figures.begin(), figures.end(), [&](const render::World::Figure& g) { return !g.original && g.unit == unit; });
+  if (f == figures.end() || !model->ok) return drawn;
+  render::Vec3 right, up, back;
+  from.Axes(&right, &up, &back);
+  const float t = std::tan(from.fovY * 0.5f);
+  auto hit = [&](const std::pair<float, float>& at, PaintPoint* p) {
+    HullPoint h;
+    if (!HullUnder(from.PixelRay(at.first, at.second, width, height), unit, &h) || h.number < 0) return false;
+    return *p = {h.number, h.on, h.out, false}, true;
+  };
+  std::vector<std::pair<float, float>> out = CornersOf(drawn, height * 0.012f);
+  const bool closed = out.size() > 3 && drawn.front() == drawn.back();
+  PaintPoint last, next;
+  render::Vec3 way;
+  if (!hit(out[0], &last)) return drawn;
+  for (size_t i = 1; i < out.size() - closed; ++i) {
+    if (!hit(out[i], &next)) continue;
+    PaintPoint to = next;
+    to.at = Snapped(last, i > 1 ? &way : nullptr, next, degrees);
+    const render::Vec3 v = OnFigure(*f, *model, to) - from.Eye();
+    const float deep = std::max(-Dot(v, back), 1e-6f);
+    const std::pair<float, float> there = {(Dot(v, right) / deep / (t * width / height) + 1) * 0.5f * width, (1 - Dot(v, up) / deep / t) * 0.5f * height};
+    if (hit(there, &to)) next = to, out[i] = there;
+    way = next.at - last.at, last = next;
+  }
+  return out;
+}
+
+// A stroke put round, or on, the flat face it is on (`inside`), and on those like it (`alike`).
+bool MapCommands::OnFaces(const JsonValue& v, const render::Model& model, const std::shared_ptr<const render::UnitSurface>& surface, UnitStroke* s, std::string* why) const {
+  const bool round = v["inside"].kind == JsonValue::Number, alike = Yes(v["alike"], false);
+  if ((!round && !alike) || s->points.empty()) return true;
+  if (faces_.first != surface) faces_ = {surface, std::make_shared<const UnitFaces>(*surface, model.scale, Length(model.boundsMax - model.boundsMin) * model.scale)};
+  const UnitFaces& faces = *faces_.second;
+  const int on = faces.At(s->points[0]);
+  if (on < 0) return *why = "there is no flat face there", false;
+  auto add = [&](int which, std::vector<PaintPoint>* points) {
+    const UnitFace& f = faces.All()[static_cast<size_t>(which)];
+    const float in = static_cast<float>(v["inside"].number);
+    const std::vector<FlatPoint> line = DrawnIn(RoomFor(f.outline, in), in);
+    points->clear();
+    for (size_t i = 0; i < line.size(); ++i) {
+      auto at = [&](size_t k, bool starts) { points->push_back({f.bone, f.Place(line[k % line.size()]) * (1 / model.scale), f.normal, starts}); };
+      at(i, i == 0 || s->kind == "bolts");
+      if (s->kind == "bolts" || (s->kind == "line" && i + 1 == line.size())) at(i + 1, false);
+    }
+    return !points->empty();
+  };
+  if (round && s->kind != "line" && s->kind != "bolts" && s->kind != "fill") return *why = "inside is for a line, bolts or a fill", false;
+  const std::vector<PaintPoint> own = s->points;
+  if (round && !add(on, &s->points)) return *why = "that face is too narrow for inside " + Number(v["inside"].number), false;
+  if (!alike) return true;
+  const std::vector<int> all = faces.Alike(on);
+  if (all.size() > 600) return *why = std::to_string(all.size()) + " faces are alike there: 600 are the most", false;
+  for (size_t i = 1; i < all.size(); ++i) {
+    std::vector<PaintPoint> there;
+    if (round && !add(all[i], &there)) continue;
+    for (size_t k = 0; !round && k < own.size(); ++k) there.push_back(faces.Moved(own[k], on, all[i]));
+    s->more.push_back(std::move(there));
+  }
+  return true;
 }
 
 bool MapCommands::PaintPath(const render::Camera& from, const std::vector<std::pair<float, float>>& pixels, float width, float height, const std::string& unit, const std::string& kind, std::vector<PaintPoint>* path, std::string* why) const {
@@ -2570,15 +2783,20 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       UnitStroke stroke;
       stroke.id = static_cast<uint32_t>(s["id"].NumberOr(0)), stroke.layer = paint->layers.back().id, stroke.kind = s["kind"].StringOr("line");
       if (!EditStroke(s, &stroke, why)) return false;
-      for (const JsonValue& p : s["points"].items) {
+      auto read = [&](const JsonValue& list, std::vector<PaintPoint>* points) {
+      for (const JsonValue& p : list.items) {
         if (p["at"].items.size() < 3 || p["normal"].items.size() < 3) continue;
         const std::string bone = p["bone"].StringOr("");
         const auto at = std::find_if(model->bones.begin(), model->bones.end(), [&](const render::ModelBone& b) { return b.name == bone; });
         if (at == model->bones.end()) gone.insert(bone);
-        else stroke.points.push_back({static_cast<int>(at - model->bones.begin()), three(p["at"]), three(p["normal"]), Yes(p["starts"], false)});
+        else points->push_back({static_cast<int>(at - model->bones.begin()), three(p["at"]), three(p["normal"]), Yes(p["starts"], false)});
       }
+      };
+      read(s["points"], &stroke.points);
+      for (const JsonValue& face : s["more"].items)
+        if (read(face, &stroke.more.emplace_back()); stroke.more.back().empty()) stroke.more.pop_back();
       paint->next = std::max(paint->next, stroke.id + 1);
-      if (!stroke.points.empty()) paint->strokes.push_back(std::move(stroke));
+      if (!stroke.points.empty() || (stroke.kind == "finish" && stroke.finish.on == 0)) paint->strokes.push_back(std::move(stroke));
     }
   }
   for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint: %s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
@@ -2630,10 +2848,10 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
   }
   std::error_code error;
   std::filesystem::create_directories(std::filesystem::path(PaintFile(unit, "")).parent_path(), error);
-  const char* names[PaintSheet::Inks] = {"_color.png", "_relief.png", "_material.png"};
+  const char* names[PaintSheet::Inks] = {"_color.png", "_relief.png", "_material.png", "_tint.png"};
   for (int k = 0; k < PaintSheet::Inks; ++k) {
     const PaintSheet* sheet = skin.Sheet(static_cast<PaintSheet::Ink>(k));
-    if (!sheet) continue;
+    if (!sheet || sheet->Picture(static_cast<PaintSheet::Ink>(k)).empty()) continue;
     const std::string file = PaintFile(unit, names[k]);
     if (!WritePngAlpha(file, sheet->Picture(static_cast<PaintSheet::Ink>(k)), sheet->Width(), sheet->Height(), why)) return *why = file + " could not be written: " + *why, false;
     files += (files.empty() ? "" : ",") + Quoted(file);
@@ -2703,14 +2921,16 @@ bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStr
   else return *why = "kind is line, bolts, vent, brush or fill", false;
   if (!EditStroke(v, s, why)) return false;
   if (s->kind == "brush" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0) return *why = "a brush needs color, army, roughness or metal", false;
-  if (s->kind == "fill" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0 && s->depth == 0) return *why = "a fill needs color, army, roughness, metal or depth", false;
+  if (s->kind == "fill" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0 && s->depth == 0 && s->plain == 0) return *why = "a fill needs color, army, roughness, metal, depth or plain", false;
   return true;
 }
 
 std::vector<std::vector<render::Vec3>> MapCommands::PaintPreview(const JsonValue& values, const std::vector<std::pair<float, float>>& pixels, float width, float height) const {
   UnitStroke s;
   std::string why;
-  if (!there_ || paintOpen_.empty() || pixels.empty() || !NewStroke(values, paintOpen_, &s, &why) || !PaintPath(camera, pixels, width, height, paintOpen_, s.kind, &s.points, &why)) return {};
+  if (!there_ || paintOpen_.empty() || pixels.empty() || !NewStroke(values, paintOpen_, &s, &why) || !PaintPath(camera, SnapPixels(camera, pixels, width, height, paintOpen_, static_cast<float>(values["snap"].NumberOr(0))), width, height, paintOpen_, s.kind, &s.points, &why) ||
+      !OnFaces(values, *picture_->world()->models.Unit(paintOpen_), picture_->world()->models.Surface(paintOpen_), &s, &why))
+    return {};
   return PaintLines(paintOpen_, s);
 }
 
@@ -2764,10 +2984,17 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     const std::vector<std::string> sides = {"nearest", "outside", "front", "back", "left", "right", "above", "below"};
     if (std::find(sides.begin(), sides.end(), side) == sides.end()) return failed("from is nearest, outside, front, back, left, right, above or below");
     if (!v["places"].items.empty()) {
+      std::vector<PaintPoint> corners;
       for (const JsonValue& at : v["places"].items) {
         PaintPoint point;
         if (!PlaceOn(*surface, {static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number), static_cast<float>(at.items[2].number)}, side, &point))
           return failed("nothing of " + unit + " is at " + Number(at.items[0].number) + ", " + Number(at.items[1].number) + ", " + Number(at.items[2].number) + (side == "nearest" || side == "outside" ? "" : " seen from its " + side));
+        if (const float snap = static_cast<float>(v["snap"].NumberOr(0)); snap > 0 && !corners.empty()) {
+          const render::Vec3 way = corners.size() > 1 ? corners.back().at - corners[corners.size() - 2].at : render::Vec3{};
+          PaintPoint snapped;
+          if (PlaceOn(*surface, Snapped(corners.back(), corners.size() > 1 ? &way : nullptr, point, snap), side, &snapped)) point = snapped;
+        }
+        corners.push_back(point);
         point.starts = s.points.empty();
         if (s.points.empty() || s.kind == "fill") s.points.push_back(point);
         else JoinPoints(*surface, side, size * 0.01f, 0.6f, point, 8, &s.points);
@@ -2781,10 +3008,16 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
       if (pixels.empty()) return failed("pixels of the last view_shot, or places on the model, are needed");
       if (!own && (which >= shots_.size() || shotMap_ != ground_.map)) return failed("there is no such picture of this map: view_shot first");
       const float across = own ? static_cast<float>(window.items[0].number) : static_cast<float>(shotWidth_), down = own ? static_cast<float>(window.items[1].number) : static_cast<float>(shotHeight_);
+      pixels = SnapPixels(own ? camera : shots_[which].camera, pixels, across, down, unit, static_cast<float>(v["snap"].NumberOr(0)));
       if (!PaintPath(own ? camera : shots_[which].camera, pixels, across, down, unit, s.kind, &s.points, &why)) return failed(why);
     }
+    if (!OnFaces(v, *model, surface, &s, &why)) return failed(why);
     if (s.kind == "fill" && s.points.size() > 64) return failed("a fill has 64 corners at most");
-    if (s.kind != "fill") s.points = Simpler(s.points, std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f));
+    if (s.kind != "fill" && v["inside"].kind != JsonValue::Number) {
+      const float least = std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f);
+      s.points = Simpler(s.points, least);
+      for (std::vector<PaintPoint>& m : s.more) m = Simpler(m, least);
+    }
     if (p.strokes.size() >= 5000) return failed("a unit has 5000 strokes at most");
     if (layer && layerOf(p, layer) == p.layers.end()) return failed("there is no layer " + std::to_string(layer) + " to paint on; paint_list gives them (the old paint, 0, is locked)");
     if (p.layers.empty()) p.layers.push_back({p.next++, "Layer 1"});
@@ -2793,6 +3026,48 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     p.strokes.push_back(s);
     ChangePaint(unit, std::move(p), again);
     return done(StrokeJson(s, *model, false));
+  }
+  if (name == "paint_finish") {
+    UnitPaint p = *PaintOf(unit);
+    auto s = std::find_if(p.strokes.begin(), p.strokes.end(), [id](const UnitStroke& k) { return id && k.id == id; });
+    if (id && (s == p.strokes.end() || s->kind != "finish")) return failed("there is no finish " + std::to_string(id) + "; paint_list gives them");
+    const bool places = !v["places"].items.empty() || !v["pixels"].items.empty();
+    if (!id) {
+      if (p.strokes.size() >= 5000) return failed("a unit has 5000 strokes at most");
+      UnitStroke fresh;
+      fresh.kind = "finish", fresh.finish.on = places ? 2 : 0;
+      const char of = unit.size() > 1 ? unit[1] : 'e';
+      FinishPreset(of == 'r' ? "cybran" : of == 'a' ? "aeon" : of == 's' ? "seraphim" : "uef", &fresh.finish);
+      auto l = std::find_if(p.layers.begin(), p.layers.end(), [](const PaintLayer& k) { return k.name == "Finish"; });
+      if (l == p.layers.end()) {  // over what is only colour, under the first lines
+        l = std::find_if(p.layers.begin(), p.layers.end(), [&](const PaintLayer& k) { return std::any_of(p.strokes.begin(), p.strokes.end(), [&](const UnitStroke& q) { return q.layer == k.id && q.kind != "fill" && q.kind != "brush"; }); });
+        l = p.layers.insert(l, {p.next++, "Finish"});
+      }
+      fresh.layer = l->id, fresh.id = p.next++;
+      s = p.strokes.insert(p.strokes.end(), fresh);
+    }
+    if (!EditStroke(v, &*s, &why)) return failed(why);
+    const auto surface = models.Surface(unit);
+    if (!surface) return failed("the model of " + unit + " cannot be painted on");
+    if (places) {
+      s->points.clear(), s->more.clear();
+      for (const JsonValue& at : v["places"].items) {
+        PaintPoint point;
+        if (PlaceOn(*surface, {static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number), static_cast<float>(at.items[2].number)}, "nearest", &point)) s->points.push_back(point);
+      }
+      const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+      const bool own = v["window"].items.size() == 3;
+      std::vector<std::pair<float, float>> pixels;
+      for (const JsonValue& at : v["pixels"].items) pixels.emplace_back(static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number));
+      if (!pixels.empty() && !own && (which >= shots_.size() || shotMap_ != ground_.map)) return failed("there is no such picture of this map: view_shot first");
+      const float across = own ? static_cast<float>(v["window"].items[0].number) : static_cast<float>(shotWidth_), down = own ? static_cast<float>(v["window"].items[1].number) : static_cast<float>(shotHeight_);
+      if (!pixels.empty() && !PaintPath(own ? camera : shots_[which].camera, pixels, across, down, unit, "fill", &s->points, &why)) return failed(why);
+      if (s->finish.on == 2 && !OnFaces(v, *model, surface, &*s, &why)) return failed(why);
+    }
+    if (s->finish.on && s->points.empty()) return failed("a part or a face needs a place: pixels or places");
+    json = StrokeJson(*s, *model, false);
+    ChangePaint(unit, std::move(p), again);
+    return done(json);
   }
   UnitPaint p = *PaintOf(unit);
   if (name == "paint_set") {

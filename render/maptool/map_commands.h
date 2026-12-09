@@ -28,6 +28,7 @@
 #include "map_props.h"
 #include "rock_maker.h"
 #include "map_units.h"
+#include "unit_faces.h"
 #include "unit_paint.h"
 #include "unit_parts.h"
 #include "map_sculpt.h"
@@ -173,6 +174,8 @@ class MapCommands {
     const auto at = parts_.find(unit);
     return at == parts_.end() ? none : at->second;
   }
+  // Styles: parts' values kept under a name (part_style), for part_add's `style`; their points are empty.
+  const std::map<std::string, UnitPart>& PartStyles();
   std::shared_ptr<const MadePart> MadeOf(const std::string& unit, uint32_t id) const;
   bool PartsShown() const { return !partsHidden_; }
   bool PartsUnsaved(const std::string& unit) const {
@@ -368,6 +371,9 @@ class MapCommands {
   // [unitpaint] the paint_ commands (*over false: GoOn answers).
   bool DoPaint(const std::string& name, const render::JsonValue& v, bool* over);
   bool PaintPath(const render::Camera& from, const std::vector<std::pair<float, float>>& pixels, float width, float height, const std::string& unit, const std::string& kind, std::vector<PaintPoint>* path, std::string* why) const;
+  std::vector<std::pair<float, float>> SnapPixels(const render::Camera& from, const std::vector<std::pair<float, float>>& drawn, float width, float height, const std::string& unit, float degrees) const;
+  bool OnFaces(const render::JsonValue& v, const render::Model& model, const std::shared_ptr<const render::UnitSurface>& surface, UnitStroke* s, std::string* why) const;
+  mutable std::pair<std::shared_ptr<const render::UnitSurface>, std::shared_ptr<const UnitFaces>> faces_;
   bool NewStroke(const render::JsonValue& v, const std::string& unit, UnitStroke* stroke, std::string* why) const;  // (its points left out)
   bool PaintSpotOn(const render::Ray& ray, float more, PaintSpot* spot);
   std::vector<std::vector<render::Vec3>> PaintLines(const std::string& unit, const UnitStroke& stroke) const;
@@ -385,6 +391,7 @@ class MapCommands {
   // [unitparts] (map_parts.cpp) The part_ commands.
   bool DoParts(const std::string& name, const render::JsonValue& v);
   struct PartBench;
+  bool KeepStyle(const std::string& name, const UnitPart* part, std::string* why);  // (null: that one away)
   PartBench* BenchOf(const std::string& unit);  // (null: its mesh cannot be read)
   const Kit* KitOf(const std::string& name);
   std::string FactionOf(const std::string& unit) const;
@@ -403,6 +410,7 @@ class MapCommands {
   std::string PiecesFile(const std::string& unit, const char* what) const;
   std::shared_ptr<const std::vector<Kit>> kits_;
   std::vector<std::string> kitsWrong_;
+  std::shared_ptr<std::map<std::string, UnitPart>> partStyles_;
   std::map<std::string, std::shared_ptr<const UnitParts>> parts_, partsSaved_;
   std::map<std::string, std::shared_ptr<PartBench>> benches_;
   bool partsHidden_ = false;

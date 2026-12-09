@@ -84,6 +84,7 @@ Strokes are kept as points on the model, so they stay in place when the unit's t
 - `<ID>_paint.json`: layers and strokes (bone, place, normal of each point in model units, the model at rest; sizes in world units; mirror).
 - `<ID>_paint_color.png`: the colour as on the screen; alpha how much of it.
 - `<ID>_paint_relief.png`: slope as a normal map has it, red along the texture's u, green along its v (128 none); blue the height (128 none, 127 steps are a hundredth of the unit's size); alpha how much of the old relief goes.
+- `<ID>_paint_tint.png`, only with a finish: the unit's own colour times this, 128 = as it is; before the colour goes over it, not where lamps are, 55 % of it on the army's colour.
 - `<ID>_paint_material.png`: red roughness, green metal, alpha how much of those two; blue the army's colour (128 as it was, 255 all, 0 none).
 
 Trying things on it: `unit_layer_set` lays dirt, dust, snow, wet, rust or scorch over any unit or structure (`strength`, `size`, `where`: up, recesses, edges, ground, all; `color`),
@@ -111,8 +112,9 @@ It starts the program when the first command comes, and pictures come back as pi
 ## Parts on units
 
 Plates, ready-made pieces and wires from a faction's kit, put on any unit (the `part_` commands; `part_kits` lists them, with `picture` as a picture too).
-A plate lies on the surface and bends with it; its edges, corners and gaps keep their width at every size. A wire has a start, places it passes over, and an end, with a socket at both.
+A plate lies on the surface and bends with it; its edges, corners and gaps keep their width at every size. A plate with `fill` takes the shape of the unit's own flat face there, or of every face like it, whole or cut into columns and rows. A wire has a start, places it passes over, and an end, with a socket at both.
 With both ends on one part of the unit it is laid round what is in its way. Between two parts that move against each other (turret and barrel) it moves with them, in the game as here, and picks its own length from what its turrets may turn. `part_check` turns every turret and barrel through its range and names what gets too short or goes into something.
+A wire may have armour over it (shape, size, length, gap, which side, tone), several strands twisted round each other, its own sockets; every tone may be a colour of one's own, and its lights any colour, the army's, or off. `part_style` keeps such a look under a name, for any unit.
 A wire across a turret that turns all round is refused: it would be wound up.
 
 A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (lengths in world units):
@@ -121,7 +123,8 @@ A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (leng
 - `pieces`: each with `name`, `title`, `kind`, `role` (the one `tone` changes), `gap` (between two in a row).
   - `plate`: `outline` [[x, y], ...]; `edge` [[inset, height], ...] from its foot to its top.
   - `piece`: `mesh`, a file beside kit.json; x across, y up, z out of the surface, its foot at z 0; `keep` [x, y, z]: so much at its rims keeps its size; `mouth`: how high a wire leaves it.
-  - `wire`: `mesh`, one link from 0 to y = `pitch`; `socket`, a piece of the kit; `stiff`, `sag` (0 to 1).
+  - `wire`: `mesh`, one link from 0 to y = `pitch`; `socket`, a piece of the kit; `armor`, one of kind armor (none); `stiff`, `sag` (0 to 1).
+  - `armor`, over a wire: `mesh`, one link from 0 to y = `pitch` (it may reach past both), z away from the hull; `fits`, how thick a wire it is made for; `gap`, below 0 they overlap.
 - A mesh file: `points` [[x, y, z], ...], `faces`, three or four points each, anticlockwise from outside; `roles`, a name for each face.
 
 `part_save` writes to `<work>/units/<ID>/`: `<ID>_pieces.json`, the recipe (part_list reads it again), and `<ID>_pieces_mesh.json`, the finished pieces at rest in the model's own units: points, normals and faces by bone and role, the moving wires' extra bones, and `wires`, their entry for the unit's `_machinery.json`. The unit's files are only read.

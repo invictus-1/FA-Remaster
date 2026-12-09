@@ -88,10 +88,16 @@ static std::string ReadPiece(const JsonValue& p, const moho::Vfs& vfs, const std
     low = {std::min(low.x, q.x), std::min(low.y, q.y), std::min(low.z, q.z)};
     high = {std::max(high.x, q.x), std::max(high.y, q.y), std::max(high.z, q.z)};
   }
+  // (`tone` changes what it is mostly made of, where the role named is on none of its faces)
+  std::vector<size_t> faces(kit.roles.size(), 0);
+  for (int role : k->mesh.roles) ++faces[static_cast<size_t>(role)];
+  if (!faces[static_cast<size_t>(k->role)]) k->role = static_cast<int>(std::max_element(faces.begin(), faces.end()) - faces.begin());
   for (size_t i = 0; i < 3 && i < p["keep"].items.size(); ++i) k->keep[i] = std::max(Read(p["keep"].items[i], 0), 0.0f);
   k->mouth = Read(p["mouth"], high.z), k->pitch = Read(p["pitch"], high.y - low.y), k->socket = p["socket"].StringOr("");
   k->stiff = std::clamp(Read(p["stiff"], 0.3), 0.0f, 1.0f), k->sag = std::clamp(Read(p["sag"], 0), 0.0f, 1.0f);
-  const bool wire = k->kind == "wire";
+  const bool wire = k->kind != "piece";
+  k->armor = p["armor"].StringOr(""), k->fits = std::max(Read(p["fits"], 0), 0.0f);
+  if (k->kind == "armor" && k->fits <= 0) return "fits says how thick a wire it is made for";
   k->size[0] = std::max(high.x, -low.x) * 2, k->size[1] = wire ? k->pitch : std::max(high.y, -low.y) * 2, k->size[2] = wire ? std::max(high.z, -low.z) * 2 : high.z;
   return "";
 }
@@ -125,9 +131,9 @@ std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong)
       KitPiece k;
       const std::string role = p["role"].StringOr("");
       k.name = p["name"].StringOr(""), k.title = p["title"].StringOr(k.name), k.kind = p["kind"].StringOr("plate");
-      k.role = role.empty() ? 0 : kit.Role(role), k.gap = std::max(Read(p["gap"], 0), 0.0f);
+      k.role = role.empty() ? 0 : kit.Role(role), k.gap = std::max(Read(p["gap"], 0), k.kind == "armor" ? -1e3f : 0.0f);
       why = k.name.empty() || kit.Piece(k.name) ? "a name of its own is needed" : k.role < 0 ? "the kit has no role \"" + role + "\"" : k.kind == "plate" ? ReadPlate(p, &k)
-          : k.kind == "piece" || k.kind == "wire" ? ReadPiece(p, vfs, folder, kit, &k) : "kind is plate, piece or wire";
+          : k.kind == "piece" || k.kind == "wire" || k.kind == "armor" ? ReadPiece(p, vfs, folder, kit, &k) : "kind is plate, piece, wire or armor";
       if (why.empty() && (k.size[0] < 1e-4f || k.size[1] < 1e-4f || k.size[2] < 1e-5f)) why = "it has no size";
       if (why.empty()) kit.pieces.push_back(std::move(k));
       else wrong->push_back(kit.name + "/" + k.name + ": " + why);
@@ -136,6 +142,11 @@ std::vector<Kit> ReadKits(const moho::Vfs& vfs, std::vector<std::string>* wrong)
       if (!p.socket.empty() && (!kit.Piece(p.socket) || kit.Piece(p.socket)->kind != "piece")) {
         wrong->push_back(kit.name + "/" + p.name + ": there is no socket \"" + p.socket + "\"");
         p.socket.clear();
+      }
+    for (KitPiece& p : kit.pieces)
+      if (!p.armor.empty() && (!kit.Piece(p.armor) || kit.Piece(p.armor)->kind != "armor")) {
+        wrong->push_back(kit.name + "/" + p.name + ": there is no armor \"" + p.armor + "\"");
+        p.armor.clear();
       }
     kits.push_back(std::move(kit));
   }
