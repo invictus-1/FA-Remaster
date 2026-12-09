@@ -457,6 +457,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   Look (`remaster_cloak_look`) and Stealth Veil (`remaster_stealth_veil`). Haze & Mist (`remaster_haze_mist`, a slider
   0..200, 100 = as made, 0 = clear air; the renderer's `World::hazeMist`, 2026-11-09): the clear weather's haze and
   mist, a taste setting no preset level sets; the menu's flight follows it.
+  Fine Metal Detail (`remaster_fine_metal`, the renderer's `World::unitFineMetal`, 2026-12-09): a brushed grain and
+  small scratches on units' bare metal, close up only; OFF unless chosen and in no preset level, until Chris has seen it
+  and its cost.
   Effects Mirrored in Water (`remaster_water_mirror`, the renderer's `World::waterFxMirror`, 2026-11-10): the water
   mirrors blasts, fire, beams, tracers, trails and shield shells; on from the Medium preset up, Off = none of them.
   Warp-in in Faction Colours (`remaster_warpin_colours`, `World::warpInColours`): on from Low up, Off = the earlier warp-in.

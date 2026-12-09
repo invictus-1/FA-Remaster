@@ -318,7 +318,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
-        "remaster_sea_sparkle", "remaster_unit_detail", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
+        "remaster_sea_sparkle", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds"};
@@ -393,17 +393,17 @@ int l_FlushEvents(lua_State*) { return 0; }
 int l_LooksForTests(lua_State* L) {
   const LookSettings& looks = Looks();
   lua_newtable(L);
-  const char* names[34] = {"remasteredEffects", "tracers", "richGround", "snowTracks", "vulkan", "originalLook", "temporalUpscale",
+  const char* names[35] = {"remasteredEffects", "tracers", "richGround", "snowTracks", "vulkan", "originalLook", "temporalUpscale",
                            "atmosphere", "softShadows", "rayTracing", "weatherEffects", "groundDetail", "frameGeneration",
                            "waterRipples", "lens", "battleEffects", "energyShields", "hiddenOutlines", "lampsTeamColour", "softScorch",
                            "oceanGlitter", "shoreSoak", "remasteredGate", "ghostLook", "guideOverGrass", "cloakLook", "stealthLook",
-                           "seaSparkle", "unitDetail", "cloudMix", "stormCells", "starryNight", "warpInColours", "waterFxMirror"};
-  const bool values[34] = {looks.remasteredEffects, looks.tracers, looks.richGround, looks.snowTracks, looks.vulkan,
+                           "seaSparkle", "unitDetail", "cloudMix", "stormCells", "starryNight", "warpInColours", "waterFxMirror", "fineMetal"};
+  const bool values[35] = {looks.remasteredEffects, looks.tracers, looks.richGround, looks.snowTracks, looks.vulkan,
                            looks.originalLook, looks.temporalUpscale, looks.atmosphere, looks.softShadows, looks.rayTracing,
                            looks.weatherEffects, looks.groundDetail, looks.frameGeneration, looks.waterRipples, looks.lens,
                            looks.battleEffects, looks.energyShields, looks.hiddenOutlines, looks.lampsTeamColour,
                            looks.softScorch, looks.oceanGlitter, looks.shoreSoak, looks.remasteredGate, looks.ghostLook,
-                           looks.guideOverGrass, looks.cloakLook, looks.stealthLook, looks.seaSparkle, looks.unitDetail, looks.cloudLayout != 0, looks.stormCells, looks.starryNight, looks.warpInColours, looks.waterFxMirror};
+                           looks.guideOverGrass, looks.cloakLook, looks.stealthLook, looks.seaSparkle, looks.unitDetail, looks.cloudLayout != 0, looks.stormCells, looks.starryNight, looks.warpInColours, looks.waterFxMirror, looks.fineMetal};
   lua_pushstring(L, "wrecksOnceSeen");
   lua_pushboolean(L, looks.wrecksOnceSeen);
   lua_rawset(L, -3);
@@ -1590,7 +1590,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         key == "REMASTER_OCEAN_GLITTER" || key == "REMASTER_SHORE_SOAK" || key == "REMASTER_GATEWAY" ||
         key == "REMASTER_WARPIN_COLOURS" || key == "REMASTER_WATER_MIRROR" ||
         key == "REMASTER_GHOST_LOOK" || key == "REMASTER_GUIDE" || key == "REMASTER_CLOAK_LOOK" ||
-        key == "REMASTER_STEALTH_VEIL" || key == "REMASTER_SEA_SPARKLE" || key == "REMASTER_UNIT_DETAIL" ||
+        key == "REMASTER_STEALTH_VEIL" || key == "REMASTER_SEA_SPARKLE" || key == "REMASTER_UNIT_DETAIL" || key == "REMASTER_FINE_METAL" ||
         key == "REMASTER_STORM_CLOUDS" || key == "REMASTER_WRECKS_ONCE_SEEN" || key == "REMASTER_ALLIES_PAUSE_MARKS" ||
         key == "REMASTER_WRECK_POSES" || key == "REMASTER_LAND_MIRROR" || key == "REMASTER_CONTRAIL_VAPOUR" ||
         key == "REMASTER_OUTSIDE_SHADOWS" ||
@@ -1616,6 +1616,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
                  : key == "REMASTER_STEALTH_VEIL"     ? looks.stealthLook
                  : key == "REMASTER_SEA_SPARKLE"      ? looks.seaSparkle
                  : key == "REMASTER_UNIT_DETAIL"      ? looks.unitDetail
+                 : key == "REMASTER_FINE_METAL"       ? looks.fineMetal
                  : key == "REMASTER_STORM_CLOUDS"     ? looks.stormCells
                  : key == "REMASTER_NIGHT_SKY"        ? looks.starryNight
                  : key == "REMASTER_WRECKS_ONCE_SEEN" ? looks.wrecksOnceSeen

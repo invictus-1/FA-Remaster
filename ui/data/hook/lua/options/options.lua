@@ -835,6 +835,22 @@ local looks = {
         },
     },
     {
+        -- the renderer's World::unitFineMetal (render cf465635, request 85; Takumi's F7 C). Off unless chosen: Chris
+        -- decides after seeing it and its cost (2026-12-09). In no preset level.
+        title = "Fine Metal Detail",
+        key = 'remaster_fine_metal',
+        tip = "Fine grain and small scratches on units' bare metal, seen only close up; none at play zoom. Off: as before.",
+        type = 'toggle',
+        default = 0,
+        set = Look("remaster_fine_metal"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's Water::shoreSoak
         title = "Shore Soak",
         key = 'remaster_shore_soak',
@@ -1072,7 +1088,7 @@ local remasterSections = {
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
                             'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_gateway',
                             'remaster_warpin_colours' } },
-    { "Units & Readability", { 'remaster_unit_detail', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
+    { "Units & Readability", { 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
                                'remaster_hidden_outlines', 'remaster_ghost_look', 'remaster_guide', 'remaster_cloak_look',
                                'remaster_stealth_veil', 'remaster_wrecks_once_seen', 'remaster_wreck_poses',
                                'remaster_allies_pause_marks' } },

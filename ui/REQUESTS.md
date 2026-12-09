@@ -3275,6 +3275,23 @@ tools are fully there we should be able to refine and really fine tune it". Want
 3. render/build.py: in place of the six names, every `.cpp` of `ui/sound` but `device_sdl` and `sound_system` (two more come now:
    `makers`, `recipes`).
 
+### 79. Takumi: armour contour lines and small plating (from Chris via visuals, 2026-12-09 08:08; not blocking)
+
+- **Why:** Chris on the Cybran T3 aircraft (relayed by visuals, 12-09): "our wings are too straight like the lines. Cybran
+  typically have more angles in their armor lines maybe a tool for armor contours might help too", and "cybran have a mix
+  of smaller platting and larger angular armor lines ... ensure the lines and plating flow properly".
+- **What, two commands for the Parts page (ui makes the panel):**
+  1. A contour cut: on a part or a plate, a bent line from a few clicked places (pixels + window, as paint_add): straight
+     runs with 45-degree jogs, or snapped to follow the part's outline at a set inset (parallel to its edge). It splits the
+     plate along the line with a set gap (a dark joint) and raises the plate on either side a set amount. Values: gap,
+     depth of the joint, raise of each side, inset, snap (free / 45 / outline), ends (stop at first / last place or run to
+     the edge, as visuals' "L-", "-L", "-L-"). Undo in one step; the answer names the new plates.
+  2. A small-plating fill: an area on a part (a drawn field or a plate) filled with small raised plates of a size range on a
+     dark bed, laid along the area's main direction. Values: smallest and largest plate, gap, raise, how uneven, seed.
+- **Reference:** visuals' fine2/a3b_parts.py, Sec3 with bent cuts ("L", points...; "L-" / "-L" / "-L-"), split() + offl()
+  for the gap; visuals says it is free to read or copy the idea.
+- **Answer:** (none yet)
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

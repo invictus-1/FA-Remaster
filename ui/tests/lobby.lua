@@ -114,7 +114,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("61 rows: Go to Section, 8 headers, 52 options", table.getn(items), 61)
+    check("62 rows: Go to Section, 8 headers, 53 options", table.getn(items), 62)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -203,6 +203,17 @@ for _, key in {'remaster_atmosphere', 'remaster_soft_shadows', 'remaster_weather
 end
 check("Frame Generation off unless chosen", video.remaster_frame_generation.default, 0)
 check("Sea Sparkle off unless chosen (Chris, 2026-11-06: the sea is better without it)", video.remaster_sea_sparkle and video.remaster_sea_sparkle.default, 0)
+do  -- Fine Metal Detail (render request 85, 2026-12-09): off unless chosen and in no preset level; Chris decides after seeing it
+    local O = import('/lua/options/options.lua')
+    check("Fine Metal Detail off unless chosen, set by no preset level, off in the program",
+        tostring(video.remaster_fine_metal and video.remaster_fine_metal.default) .. " " .. tostring(O.RemasterPresetValues(4).remaster_fine_metal) .. " " ..
+        tostring(O.RemasterPresetValues(0).remaster_fine_metal) .. " " .. tostring(moho64ui_Looks().fineMetal), "0 nil nil false")
+    video.remaster_fine_metal.set('remaster_fine_metal', 1, false)
+    check("Fine Metal Detail chosen in the menu reaches the program", moho64ui_Looks().fineMetal, true)
+    ConExecute("remaster_fine_metal 0")
+    check("and the console's remaster_fine_metal 0 turns it off", moho64ui_Looks().fineMetal, false)
+    video.remaster_fine_metal.set('remaster_fine_metal', 0, false)
+end
 do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
     local O, on = import('/lua/options/options.lua'), false
     for level = 0, 4 do on = on or (O.RemasterPresetValues(level).remaster_frame_generation or 0) ~= 0 end
