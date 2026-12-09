@@ -24,6 +24,7 @@ class UnitFaces {
   UnitFaces(const render::UnitSurface& surface, float scale, float extent);
   const std::vector<UnitFace>& All() const { return faces_; }
   int At(const PaintPoint& point) const;       // the one this place (model units) is on; -1: none, or it is no flat one
+  PaintPoint Moved(const PaintPoint& point, int from, int to) const;  // the same place on a face like it, turned over where that fits better
   std::vector<int> Alike(int face) const;      // of its size and shape, as high up and as steep; itself the first
 
  private:
