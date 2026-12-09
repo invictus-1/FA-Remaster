@@ -818,7 +818,8 @@ const std::vector<Command>& Commands() {
         {"soft_shadows", "yesno", false, 0, 0, "soft shadows"},
         {"ray_tracing", "yesno", false, 0, 0, "bounced light by ray tracing, where the card can"},
         {"weather_effects", "yesno", false, 0, 0, "rain, waves, surf"},
-        {"ground_detail", "yesno", false, 0, 0, "grass, plants and fine ground detail"}}},
+        {"ground_detail", "yesno", false, 0, 0, "grass, plants and fine ground detail"},
+        {"fine_metal", "number", false, 0, 2, "a fine tiling detail on units' metal close up (grain, scratches): 0 none (the game's default), 1 as tuned"}}},
       {"layer_get", "The ground layers' values as the tool has them, with the repeat each is drawn at.", {}},
       {"layer_set",
        "Changes a ground layer, shown at once (another material: after some seconds). What is not given stays. overlay_save keeps it.",
@@ -1435,6 +1436,7 @@ void MapCommands::Failed(const std::string& why) { queue_.front().answer(false, 
 
 void MapCommands::Step(double tick) {
   if (there_) picture_->world()->standingHidden = !unitShown_.empty();  // [ownmap] (one unit alone is looked at)
+  if (there_) picture_->world()->unitFineMetal = fineMetal_;  // [finemetal]
   if (there_ && !picture_->world()->beforePasses) picture_->world()->beforePasses = [this](render::gfx::Device& d) { DrawPaint(d); };  // [unitpaint]
   // (what takes no frames is done at once, as many as wait)
   while (!quit_) {
@@ -1560,7 +1562,7 @@ std::string MapCommands::Looks() const {
   if (!ownLight_)
     light = "{\"hour\":" + Number(hour_) + ",\"weather\":" + Quoted(render::WorldPicture::WeatherKinds()[static_cast<size_t>(weather_)]) + ",\"strength\":" + Number(strength_) + "}";
   return "\"light\":" + light + ",\"looks\":{\"atmosphere\":" + YesNo(atmosphere_) + ",\"soft_shadows\":" + YesNo(softShadows_) + ",\"ray_tracing\":" +
-         YesNo(rayTracing_ && picture_->RayTracingSupported()) + ",\"weather_effects\":" + YesNo(weatherEffects_) + ",\"ground_detail\":" + YesNo(groundDetail_) + "}";
+         YesNo(rayTracing_ && picture_->RayTracingSupported()) + ",\"weather_effects\":" + YesNo(weatherEffects_) + ",\"ground_detail\":" + YesNo(groundDetail_) + ",\"fine_metal\":" + Number(fineMetal_) + "}";
 }
 
 void MapCommands::ApplyLooks() {
@@ -3439,11 +3441,23 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     p.strokes.push_back(s);
     ChangePaint(unit, std::move(p), again);
     std::string json = StrokeJson(s, *model, false);
-    if (s.kind == "mark" || s.kind == "wear" || s.kind == "vent" || s.kind == "fill" || s.kind == "brush")
-      if (const int n = SharedPlaces(*surface, s, *model); n > 0)
-        json.insert(json.size() - 1, ",\"shared\":" + std::to_string(n) + ",\"note\":" +
-                                         Quoted("its piece of the texture is shared with " + std::to_string(n) + " other place" + (n > 1 ? "s" : "") +
-                                                " of the unit: it shows there too, maybe mirrored; a plate with texture of its own takes it alone"));
+    if (s.kind == "mark" || s.kind == "wear" || s.kind == "vent" || s.kind == "fill" || s.kind == "brush") {
+      bool folds = false;
+      const int n = SharedPlaces(*surface, s, *model, &folds);
+      std::string note;
+      if (folds) note = "the texture under it is laid twice here, mirrored (the plate's halves share it): it comes out split and reversed; move it to one side of the middle";
+      const float onFace = BoxOnFace(*surface, s, *model);
+      if (onFace < 0.9f) {
+        json.insert(json.size() - 1, ",\"on_face\":" + Number(std::round(onFace * 100) / 100));
+        note += (note.empty() ? "" : "; and ") + std::string("only ") + std::to_string(static_cast<int>(std::round(onFace * 100))) +
+                " % of it lies on the face it was put on: the rest hangs over its edges and is cut; make it smaller or move it";
+      }
+      if (n > 0)
+        note += (note.empty() ? "" : "; and ") + std::string("its piece of the texture is shared with ") + std::to_string(n) + " other place" + (n > 1 ? "s" : "") +
+                " of the unit: it shows there too, maybe mirrored; a plate with texture of its own takes it alone";
+      if (!note.empty())
+        json.insert(json.size() - 1, (n > 0 ? ",\"shared\":" + std::to_string(n) : std::string()) + (folds ? ",\"folds\":true" : "") + ",\"note\":" + Quoted(note));
+    }
     return done(json);
   }
   if (name == "paint_finish" || name == "paint_seams") {
@@ -4669,6 +4683,7 @@ bool MapCommands::Begin(double tick) {
     rayTracing_ = Yes(v["ray_tracing"], rayTracing_);
     weatherEffects_ = Yes(v["weather_effects"], weatherEffects_);
     groundDetail_ = Yes(v["ground_detail"], groundDetail_);
+    fineMetal_ = static_cast<float>(v["fine_metal"].NumberOr(fineMetal_));
     ApplyLooks();
     return done("{" + Looks() + "}");
   }
