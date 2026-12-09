@@ -47,6 +47,9 @@ is built behind the hull.
 **The same for `ues0401` and `xrl0403`** (added 19:56; Chris: "Yes, ours too"): the mod replaces both whole as well, with
 extra guns, doors and a factory on bones our models do not have. Its five other files are merges and stay.
 
+**For now, easy to lift again:** Chris: "when the time comes for the mod variants we will use our model as a base and make the
+mod versions till then we just use ours".
+
 **Blocking:** no.
 
 **Answer:** (none yet)
