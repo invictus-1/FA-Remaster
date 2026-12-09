@@ -420,7 +420,7 @@ class MapCommands {
   std::vector<ShownFace> OldFacesOf(const std::string& unit);
   std::string OldJson(const std::string& unit, size_t most);
   std::string oldShown_;  // the unit shown so
-  float oldEnough_ = 200;
+  float oldEnough_ = 400;
   std::map<std::string, std::shared_ptr<HiddenFaces>> hiddenFaces_;
   bool ReadParts(const std::string& unit, std::string* why);
   bool SaveParts(const std::string& unit, std::string* why, std::string* json);

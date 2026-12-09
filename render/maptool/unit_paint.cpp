@@ -778,7 +778,7 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
 }
 
 struct PaintSheet::Pixel {
-  float color[4] = {}, slope[2] = {}, height = 0, flat = 0, rough = 0, metal = 0, material = 0, army = 0, armyCover = 0, tint[3] = {1, 1, 1};
+  float color[4] = {}, slope[2] = {}, height = 0, flat = 0, rough = 0, metal = 0, material = 0, army = 0, armyCover = 0, tint[3] = {1, 1, 1}, sharpen = 0;
 };
 
 // The pixels of a triangle within a tile: which one there, and the shares of its three corners.
@@ -821,7 +821,13 @@ void PaintSheet::LayFinish(const Made& made, uint32_t tile, float strength, std:
       if (done[at]) return;
       done[at] = true;
       auto mix = [&](const std::vector<Vec3>& of) { return of[t.corner[0]] * a + of[t.corner[1]] * b + of[t.corner[2]] * c; };
-      const FinishSpot o = FinishAt(f, face, number, mix(s.points), Normalize(mix(s.normals)), t.texel, made.measure, made.of.roughness, made.of.metal);
+      FinishSpot o = FinishAt(f, face, number, mix(s.points), Normalize(mix(s.normals)), t.texel, made.measure, made.of.roughness, made.of.metal);
+      if (f.sharpen > 0) {  // a grain as fine as the pixels; the rest of the sharpening is done on the finished colour (kLay)
+        const uint32_t h = (static_cast<uint32_t>(at) * 0x9E3779B1u ^ (tile + 1) * 0x85EBCA77u ^ static_cast<uint32_t>(f.seed) * 0x27D4EB2Fu), q = (h ^ h >> 15) * 0x2C1B3C6Du, k = (q ^ q >> 12) * 0x297A2D39u;
+        const float fine = (static_cast<float>(k & 255) + static_cast<float>(k >> 8 & 255) + static_cast<float>(k >> 16 & 255) - 382.5f) / 128 * f.sharpen;  // (about 1 strong)
+        for (float& c : o.tint) c = std::clamp(c * (1 + 0.04f * fine), 0.0f, 1.99f);
+        o.rough = std::clamp(o.rough + 0.022f * fine, 0.12f, 0.9f);
+      }
       Pixel& p = (*pixels)[at];
       const float bare = o.bare * part, m = o.cover * part;
       for (size_t k = 0; k < 3; ++k) {
@@ -830,6 +836,7 @@ void PaintSheet::LayFinish(const Made& made, uint32_t tile, float strength, std:
         p.color[k] = p.color[k] * tint * (1 - bare) + f.steel[k] * bare;
       }
       p.color[3] = p.color[3] * (1 - bare) + bare;
+      p.sharpen = std::max(p.sharpen, f.sharpen * part);
       p.slope[0] -= Dot(o.slope, Normalize(mix(s.tangents))) * part, p.slope[1] -= Dot(o.slope, Normalize(mix(s.binormals))) * part;
       p.rough = p.rough * (1 - m) + o.rough * m, p.metal = p.metal * (1 - m) + o.metal * m, p.material = p.material * (1 - m) + m;
       p.army *= 1 - bare, p.armyCover = p.armyCover * (1 - bare) + bare;
@@ -915,7 +922,7 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
       std::memcpy(&pictures_[Color][to], v, 4);
     }
     if (!pictures_[Tint].empty()) {
-      const uint8_t v[4] = {byte(p.tint[0] * 0.50196f), byte(p.tint[1] * 0.50196f), byte(p.tint[2] * 0.50196f), 255};
+      const uint8_t v[4] = {byte(p.tint[0] * 0.50196f), byte(p.tint[1] * 0.50196f), byte(p.tint[2] * 0.50196f), byte(p.sharpen / 3)};
       std::memcpy(&pictures_[Tint][to], v, 4);
     }
     if (!pictures_[Relief].empty()) {
@@ -965,7 +972,10 @@ std::vector<PaintSheet::Rect> PaintSheet::Paint(const UnitPaint& paint, const re
     }
   made_.swap(kept);
   if (next == now_) return {};
-  if (pictures_[Tint].empty() && !pictures_[Color].empty() && std::any_of(next.begin(), next.end(), [](const auto& m) { return m.first->of.kind == "finish"; })) pictures_[Tint].assign(pictures_[Color].size(), 128);
+  if (pictures_[Tint].empty() && !pictures_[Color].empty() && std::any_of(next.begin(), next.end(), [](const auto& m) { return m.first->of.kind == "finish"; })) {
+    pictures_[Tint].assign(pictures_[Color].size(), 128);
+    for (size_t i = 3; i < pictures_[Tint].size(); i += 4) pictures_[Tint][i] = 0;  // (how much is sharpened)
+  }
   // the tiles of what is new, gone, stronger or weaker; or, where the order changed, of everything
   std::set<uint32_t> dirty;
   auto add = [&](const Made& m) {
@@ -1040,7 +1050,7 @@ float3 Unlifted(float3 color, int2 at) {
   if (game.x < 1.5) return color / (0.85 + 0.6 * saturate(g.r * 2));
   return color / (2.2 + 0.9 * saturate(g.r + max(g.g - 0.1, 0) * 0.9 - g.a * 2));
 }
-float4 Laid(int2 at) {
+float4 Plain(int2 at) {
   float4 b = own.Load(int3(at, 0)), i = ink.Load(int3(at, 0));
   if (lay.x < 0.5) {
     if (game.z > 0.5) {  // (lamps stay as they are, the army's paint wears less)
@@ -1063,6 +1073,32 @@ float4 Laid(int2 at) {
   float2 own2 = lay.y > 0.5 ? i.gr : float2(i.g * 0.6, (1 - i.r) * 0.6);
   b.rg = lerp(b.rg, own2, i.a);
   if (lay.z < 0.5) b.a = Army(b.a, i.b);
+  return b;
+}
+float Lit(int2 at) {
+  if (game.w < 0.5) return 0;
+  int2 own2, gloss2;
+  own.GetDimensions(own2.x, own2.y);
+  gloss.GetDimensions(gloss2.x, gloss2.y);
+  return saturate(gloss.Load(int3(at * gloss2 / own2, 0)).b * 4 - 0.1);
+}
+// The finish's sharpening: the colour away from the mean round it, lamps left out.
+float4 Laid(int2 at) {
+  float4 b = Plain(at);
+  if (lay.x > 0.5 || game.z < 0.5) return b;
+  float much = tint.Load(int3(at, 0)).a * 3 * 0.85 * (1 - Lit(at));
+  if (much <= 0.004) return b;
+  int2 size;
+  own.GetDimensions(size.x, size.y);
+  float4 sum = float4(b.rgb, 1);
+  for (int y = -2; y <= 2; ++y)
+    for (int x = -2; x <= 2; ++x) {
+      int2 to = at + int2(x, y);
+      if ((!x && !y) || any(to < 0) || any(to >= size) || tint.Load(int3(to, 0)).a <= 0) continue;
+      float w = exp(-(x * x + y * y) / 2.88) * (1 - Lit(to));
+      sum += float4(Plain(to).rgb, 1) * w;
+    }
+  b.rgb = saturate(b.rgb + (b.rgb - sum.rgb / sum.w) * much);
   return b;
 }
 [numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {

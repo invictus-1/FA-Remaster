@@ -18,15 +18,15 @@ bool FinishPreset(const std::string& name, MetalFinish* f) {
   auto set = [](float* to, float r, float g, float b) { to[0] = r, to[1] = g, to[2] = b; };
   if (name == "uef") return true;  // worn blue steel
   if (name == "cybran") {          // black armour, cleaner, its edges dark steel with a little warmth
-    f->blotches = 0.9f, f->hue = 0.5f, f->grain = 0.8f, f->chips = 0.75f, f->width = 0.8f, f->grime = 0.8f, f->scratches = 1.2f;
+    f->blotches = 0.9f, f->hue = 0.5f, f->grain = 0.8f, f->chips = 0.75f, f->width = 0.8f, f->grime = 0.8f, f->scratches = 1.2f, f->sharpen = 0.7f;
     return set(f->steel, 0.42f, 0.41f, 0.42f), set(f->cast, 1, -0.2f, -0.3f), true;
   }
   if (name == "aeon") {  // polished, hardly worn
-    f->blotches = 0.5f, f->hue = 0.7f, f->grain = 0.4f, f->chips = 0.25f, f->grime = 0.5f, f->scratches = 0.3f;
+    f->blotches = 0.5f, f->hue = 0.7f, f->grain = 0.4f, f->chips = 0.25f, f->grime = 0.5f, f->scratches = 0.3f, f->sharpen = 0.5f;
     return set(f->steel, 0.80f, 0.82f, 0.80f), set(f->cast, -0.4f, 0.8f, 0.1f), true;
   }
   if (name == "seraphim") {  // a smooth alloy that plays in colour
-    f->blotches = 0.6f, f->hue = 1.8f, f->grain = 0.2f, f->chips = 0.1f, f->grime = 0.4f, f->scratches = 0.15f, f->shine = 1.4f;
+    f->blotches = 0.6f, f->hue = 1.8f, f->grain = 0.2f, f->chips = 0.1f, f->grime = 0.4f, f->scratches = 0.15f, f->shine = 1.4f, f->sharpen = 0.4f;
     return set(f->steel, 0.75f, 0.78f, 0.86f), set(f->cast, 0.7f, -0.6f, 1), true;
   }
   return false;
