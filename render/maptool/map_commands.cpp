@@ -179,7 +179,7 @@ const std::vector<Command>& Commands() {
         {"beside", "yesno", false, 0, 0, "the game's own model to the right of ours, where there is one of ours (no)"}}},
       {"paint_list", "A unit's layers from the bottom up, the old paint (0) locked, with their strokes and the strokes' values.", {{"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"paint_add",
-       "Paints one stroke on the unit, over its edges and onto the next plate, whatever its texture's layout. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
+       "Paints one stroke on the unit (where the texture there is shared with other places of the unit, the answer says so: shared, note), over its edges and onto the next plate, whatever its texture's layout. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
        "the first place, or a row of them along the path. brush: colour, the army's colour, roughness or metal along it. fill: the same, filled in with sharp corners: one place is the middle of a rectangle of size by height, two are its "
        "opposite corners, more are the corners of any shape in turn; with depth a sunk field or (below 0) a raised plate. mark: a marking in a box of size by height at the first place (a row along the path): stencilled letters, stripes, chevrons, a band, an arrow or a ring, worn like old paint; a text's height is its letters'. wear: more or less of the metal finish's wear along the path (chips, scratches, grime), soft-edged as a brush; it needs a finish (paint_finish). Between two pixels the path is straight on the picture. Answers with its id.",
        {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill, mark or wear"},
@@ -3438,7 +3438,13 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     s.id = p.next++;
     p.strokes.push_back(s);
     ChangePaint(unit, std::move(p), again);
-    return done(StrokeJson(s, *model, false));
+    std::string json = StrokeJson(s, *model, false);
+    if (s.kind == "mark" || s.kind == "wear" || s.kind == "vent" || s.kind == "fill" || s.kind == "brush")
+      if (const int n = SharedPlaces(*surface, s, *model); n > 0)
+        json.insert(json.size() - 1, ",\"shared\":" + std::to_string(n) + ",\"note\":" +
+                                         Quoted("its piece of the texture is shared with " + std::to_string(n) + " other place" + (n > 1 ? "s" : "") +
+                                                " of the unit: it shows there too, maybe mirrored; a plate with texture of its own takes it alone"));
+    return done(json);
   }
   if (name == "paint_finish" || name == "paint_seams") {
     const std::string kind = name.substr(6);
