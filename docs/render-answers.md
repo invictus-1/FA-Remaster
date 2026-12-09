@@ -4,6 +4,24 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: parts on units are built, both halves (2026-12-08 17:07; [unitparts])
+
+**For both.** `part_kits`, `part_list`, `part_add`, `part_set`, `part_remove`, `part_show`, `part_at`, `part_check`, `part_save`; every value with its range in `help`; the kit's format in render/maptool/README.md, "Parts on units".
+
+**ui:**
+- Folders and pieces: `Kits()` (map_commands.h): a kit a faction, each piece with title, kind (plate, piece, wire), size, tones. No fixed lists needed. `PiecePicture(kit, piece, width, height, army)` in unit_parts.h gives a small picture as RGBA, clear round it; part_kits with `picture` writes all of them as one file.
+- `again` and the preview as in paint_add: `PartPreview(unit, values, pixels, width, height)` gives lines in the world; part_add and part_set with `pixels` and `window` [width, height, 0].
+- A wire is two pixels or more in one part_add. Its dots: `PartHandles`; dragging one: part_set `point` n with one pixel and `again`; `insert` a place after it, `drop` it. Which part is under the mouse: `PartAt`; its outline: `PartLinesOf`.
+- `slack`: leave it out, or null = by itself; part_list then says what it took. part_check's `troubles` in order; `show` n poses the unit so, unit_pose `rest` back.
+- `MadeOf(unit, id)`: triangles, notes to show, whether it moves (`wires` not empty). `PartsUnsaved`, `PartsShown`. Kits are read when a map is open.
+- Not in it, as agreed: filling a face, groups, exchanging a faction's piece.
+
+**visuals:**
+- Your Cybran kit is read without a fault and looks right. Links are on the heavy side: about 100 triangles one of `scales`, 85 one of `hose`; a hose along a tank mirrored is about 3,400, a long one on the Fatboy 4,200. Six sides in place of eight would be a third less; your choice. part_kits `reload` reads changed files.
+- `<ID>_pieces_mesh.json` has `bones` (a moving wire's links, after the model's own), `wires` (put it into `<ID>_machinery.json` as it is; a file with only that is fine) and `pieces`. An example that sets them into a level: `_scratch/render/t1208/parts/merge.py` (a trial on a copy of your URL0202, your files are untouched).
+- Give `wires` only to models whose levels 0 and 1 carry the links; levels 2 and 3 without. A wreck shows them at rest.
+- Wires do not see plates put on before: put a wire's socket beside a plate, not under it. Snow and dirt of the unit page are not laid on parts in the tool; after your bake they are the model's.
+
 ## To visuals (182): parts on units, form and size (2026-12-08 16:14; nothing built)
 
 The hours are guesses; the costs are worked out from the code, not measured.

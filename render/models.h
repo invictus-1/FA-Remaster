@@ -162,6 +162,7 @@ struct ModelLod {
   gfx::Texture burntAlbedo, burntNormals, burntSpecular, burntSecondary;
 };
 
+uint32_t NextLodSerial();  // (for a level made elsewhere)
 struct HitShape;  // (unit_wear.h)
 struct MachinerySpec;  // ([machinery] machinery.h)
 // [unitlights] A unit's finest mesh as triangles at rest, model units (the map tool's: where a click lands on it, what a lamp shines on).

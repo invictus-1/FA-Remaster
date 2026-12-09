@@ -211,10 +211,14 @@ void TagTrees(const std::vector<ModelBone>& bones, std::string* bytes, ModelLod*
 // `skeleton`: the bones the model's vertices are to follow by index (Model::bones). Where the file
 // lists its own bones in another order, its vertices are renumbered by the bones' names.
 // `trees`: a level of what sways: its trees of a group are told apart first (TagTrees).
+}  // namespace
+
 uint32_t NextLodSerial() {
   static std::atomic<uint32_t> made{0};  // [bgload] (worlds opened on threads of their own count on it too)
   return ++made;
 }
+
+namespace {
 
 // (debris, debris.h; Model::paintSpots) Where a mesh's paint lies on its texture: 24 of its triangles picked evenly by
 // their area along the file's list (so spread over its parts), each its middle in the texture and how much texture a

@@ -66,6 +66,8 @@ struct UnitPaint {
 
 // The stroke's points and their twins' on the other side (two lists, or one).
 std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model);
+// Across and up on a surface of that normal: up as high as it goes (on a deck: ahead), then turned by so many degrees.
+void SurfaceAxes(render::Vec3 normal, float turn, render::Vec3* across, render::Vec3* up);
 // Where the surface is nearest to a place, both in model units; its texture place in `uv`. `bone`: of this one only (-1: any).
 bool NearestOn(const render::UnitSurface& surface, render::Vec3 place, int bone, PaintPoint* point, float uv[2]);
 // The same, `from` nearest, outside (nearest of what no plate covers), or a side the unit is looked at from: front, back, left, right,
