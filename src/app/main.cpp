@@ -641,6 +641,33 @@ void LogView(Sim& sim, size_t syncBeats, size_t syncBytes, const std::string& la
   }
 }
 
+// --new-map-read <maps folder>: every map in it opened as the map tool opens its own (sim/new_map.h ReadMap); a line each.
+// Exit 1 when one made here is refused.
+int NewMapReadAll(const std::string& folder) {
+  std::error_code ec;
+  int read = 0, refused = 0, others = 0;
+  std::vector<std::string> names;
+  for (const auto& e : std::filesystem::directory_iterator(folder, ec))
+    if (e.is_directory(ec)) names.push_back(e.path().filename().string());
+  std::sort(names.begin(), names.end());
+  for (const std::string& name : names) {
+    NewMap map;
+    ScmapFile file;
+    std::string why;
+    if (ReadMap(folder, name, &map, &file, &why)) {
+      ++read;
+      continue;
+    }
+    if (why == "this map was not made here" || why == "there is no such map") {
+      ++others;
+      continue;
+    }
+    ++refused;
+    printf("new map: %s refused: %s\n", name.c_str(), why.c_str());
+  }
+  printf("new map: %d read, %d refused, %d not made here\n", read, refused, others);
+  return refused ? 1 : 0;
+}
 
 // A small map of our own written into a maps folder (test_valley: hills, a lake, two starts), read again, written again,
 // and what WriteMap must refuse. The folder stays, to be played: --maps <folder>, /maps/test_valley/test_valley.scmap.
@@ -703,6 +730,15 @@ int NewMapSelfTest(const std::string& folder) {
   check(WriteMap(folder, back, backFile, &why) && hostfs::ReadFile(base + "_save.lua") == save && hostfs::ReadFile(base + ".scmap") == data, "and written the same");
   hostfs::WriteFile(base + "_save.lua", *save + "-- mine\n");
   check(!ReadMap(folder, "test_valley", &back, &backFile, &why), "a _save.lua changed by hand");
+  {  // a link to a path node that is not there: refused, and nothing read past the markers
+    std::string wrong = *save;
+    const char* const key = "['adjacentTo'] = STRING( '";
+    const size_t at = wrong.find(key);
+    check(at != wrong.npos, "a path node with links in the test map");
+    if (at != wrong.npos) wrong.insert(at + std::strlen(key), "LandPN999999 ");
+    hostfs::WriteFile(base + "_save.lua", wrong);
+    check(!ReadMap(folder, "test_valley", &back, &backFile, &why), "a link to a path node that is not there");
+  }
   hostfs::WriteFile(base + "_save.lua", *save);
   check(!ReadMap(folder, "no_such_map", &back, &backFile, &why) && !ReadMap(folder, "../test_valley", &back, &backFile, &why), "no such map");
   {  // the Check view: clean, then one fault of each kind
@@ -2702,6 +2738,7 @@ int main(int argc, char** argv) {
     else if (a == "--scmap-selftest") return ScmapSelfTest(next());  // (sim/scmap_file.h, the same)
     else if (a == "--map-check") return MapCheckPrint(next());  // (sim/map_check.h, on an .scmap file)
     else if (a == "--new-map-selftest") return NewMapSelfTest(next());  // (sim/new_map.h, in a maps folder)
+    else if (a == "--new-map-read") return NewMapReadAll(next());  // (every map of a maps folder opened as the map tool opens it)
     else if (a == "--workers-selftest") {  // the worker pool's own check (core/workers.h), with MOHO64_THREADS / _PAR_CHECK
       WorkerPool pool(ThreadsFromEnvironment(), ParCheckFromEnvironment());
       SimFpScope fp;  // (as a sim entry does: the calling thread takes tasks too)
