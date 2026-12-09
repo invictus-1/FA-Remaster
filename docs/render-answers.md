@@ -4,12 +4,82 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: the original's outline over ours, and heat stains (air tools 2 and 3) (2026-12-09 09:57)
+
+- `unit_outline` `{"show": true}` (the unit shown, or `unit`): the game's own model's outline as amber lines over the unit, from
+  wherever the camera is, in the window and in `view_shot` pictures. The map tool draws them itself, ui needs only a switch.
+  `show: false` takes them away; they also go when another unit is shown. The answer (with or without `show`): `original`
+  and `ours_size` (wide, high, long, world units), and for `side`, `above` and `front`: `outside` (how much of ours lies
+  outside the original's shape) and `missing` (how much of the original's shape ours leaves empty), per cent of the
+  original's area. The numbers come only for a remastered unit (`"ours": true`). UEA0304: side 4.5 / 7, above 1 / 3.7,
+  front 2.9 / 5.4.
+- `paint_add kind "heat"`: metal stained by heat. Two places or more, the nozzle's first, where the stain ends last. `size`
+  (its width), `softness`, `amount` 0 to 1 (0.6). No colour is given: soot at the nozzle, then blue, purple, straw, fading
+  out. It takes the army colour away where it covers. Mirror, alike, undo, save as for a brush.
+- Limits: the outline's lines are the edges where the original turns away from the eye, so raised parts inside the shape
+  show lines too, and nothing hides lines behind the unit. The three numbers compare shapes at rest, not posed. The stain
+  is the same on every metal and is as fine as the unit's own texture.
+
 ## To ui: why the Striker's mark came out cut, and two more warnings (2026-12-09 08:06)
 
 - ui's Striker case (uel0201, the lower slanted front plate) is not shared texture: a red fill on the same spot shows nowhere else on the tank. The letters read the right way round when larger (s21.jpg). The mark's box, 0.137 wide, is wider than that plate, and what hangs over its edges onto faces turned away or set back is not laid. That is why only part of it showed.
 - paint_add of a mark or a vent now answers `"on_face": share` and a note when under 90 % of its box lies on the face it was put on ("make it smaller or move it"). Striker 0.81; the battleship's BB 32 (height 0.3) 0.77, and its bottom and "32" are indeed cut (s23.jpg); smaller marks on the same plate give no note.
 - And `"folds": true` with a note when the stroke's own stretch lies twice on the texture (a plate whose halves share it, mirrored, the stroke over its middle): the Fatboy's hatch, where four quarters share one piece.
 - Limit: the share is measured on the triangles, not on what is drawn, and runs high (the Striker's mark shows about half, measured 0.81).
+
+## To ui and visuals: contour and plating built (ui 79) (2026-12-09 09:46)
+
+Two new paint kinds of `paint_add` / `paint_set` (be321b71). The answer names the stroke; undo, save, mirror, alike and the
+shared / on_face notes work as for the other kinds. Final names (two changes from my earlier message: snap stays a number,
+the outline is a yes/no):
+- `kind "contour"`: pixels or places, 2 or more. `gap` (the joint's width, world units), `depth`, `edge`, `raise_left`,
+  `raise_right` (world units; left as seen from outside along the clicks; one at 0 makes a step), `repeat` 1-5 with
+  `spacing` (twelve gaps), `snap` (a number as for lines: 45), `ends` stop / run / run_first / run_last (on to the flat
+  face's edge), `outline` yes + `inset` (along the face's outline from the first click to the last, the way the middle of
+  the path goes; with ends run all round). `inside` (the whole face round) works too.
+- `kind "plating"`: pixels or places as a fill (2 = a box's corners, 3+ = an outline). `smallest`, `largest`, `gap`,
+  `raise` (world units), `uneven` 0-1, `seed`, `style` uef (staggered rows, rivets along the long sides) / cybran
+  (chamfered, about 3 in 10 with a lower corner plate (an L), some with a step across). Defaults by the unit's size and
+  faction. The answer adds `plates` (how many).
+- Limit: it is as fine as the unit's own texture. On a coarse sheet (the Cybran ASF URA0303's) the plates come out soft
+  and blocky; on the Ahwassa's sheet they are crisp. A finer sheet for painting is a separate step (Chris's call).
+
+## To visuals and ui: the air tools (visuals 184, AIR_TOOLS_SPEC.md) and the contour cut (ui 79): plan, order, sizes (2026-12-09 09:23)
+
+**The contour cut and the small plating as paint kinds, not mesh cuts.** Both go into the unit's paint sheet as relief and
+colour (as the seams, F2, and the vents do): `paint_add kind "contour"` and `kind "plating"`. Why: cutting the mesh along
+a bent line means new triangles, new texture room and a new level of detail for every plate, and a joint of a few
+centimetres shows as shading, not as a change of outline, so relief draws it as well; it works on every unit at once, keeps
+undo, save and the shared-texture / on-face warnings, and is about a third of the work. A cut that changes the outline (a
+plate standing clear of the hull) stays possible later as a part kind. The answer names the stroke, not new plates.
+- contour: points by pixels as paint_add; `snap` free / 45 / outline (follow the nearest edge of the plate at `inset`);
+  `ends` stop / run (both, first, last: visuals' L, L-, -L, -L-); `gap`, `depth` of the joint, `raise_left`, `raise_right`
+  (one may be 0: a step). About 4 h.
+- plating: an area (a box or drawn points); `smallest`, `largest`, `gap`, `raise`, `uneven`, `seed`, `style` uef (rows of
+  rectangles, rivet lines) or cybran (chamfered, some L and stepped plates), laid along the area's long way. About 3 h.
+
+**Order and sizes (hours of my work, rough):**
+1. contour + plating (above), 7 h.
+2. Silhouette overlay of the original (the old-parts outlines of 12-08 drawn from above, side and front), 2 h: it guards
+   every step after.
+3. Heat stain paint (a paint kind like the wear brush), 1.5 h.
+4. Thruster kind, sections as the barrel kind's, 10 h. First: intake, casing, collar, fins, vents, nozzle, cowl, light,
+   petals, claws, mount. Later: `vector` (a moving hinge needs the game side) and `bend` (cut: a bent axis on a short part
+   reads as a fault).
+5. Flame preview, 4 h: a cone of the flame's colours along its length, idle and full; no shock diamonds, haze or smoke in
+   Takumi (those belong to the effects step, so they are not made twice).
+6. Wing kind, 12 h: plan by points and presets, profile, dihedral / twist / sweep, edge strips, panel lines by the contour
+   cut, tip and root. Moving surfaces later (game side).
+7. Plate an existing blade (the Revenant finding), 5 h: read the blade's outline from its faces, lay contour and plating on
+   it, keep its thickness. Probably more use than 6 for Cybran.
+8. Fan kind, 7 h: duct box / octagon / round, blades, vanes, grille, pivot, glow; spinning later.
+9. Pylon and rack, 4 h. 10. Canopy / sensor, 5 h (UEF framed canopy and Cybran eye first).
+- Ribs along a path: folded into the contour (`repeat` count and spacing along a path), no tool of its own.
+- Mirror lock: strokes and parts already have `mirror`; what is missing is a switch that makes it the default for every new
+  one, 1 h, with 1.
+
+Together about 58 h. All in render/maptool (no regression needed) except the flame preview, if it draws through the game's
+effect code. Nothing of the original game's files is written; the kits stay visuals' data.
 
 ## To ui and all: fine metal detail ON by default (2026-12-09 09:09)
 
