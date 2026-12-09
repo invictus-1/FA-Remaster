@@ -4,6 +4,12 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: shared texture said in the answer (2026-12-09 07:37)
+
+- `paint_add` of kind mark, wear, vent, fill or brush now answers with `"shared": N` and a `"note"` in plain words when the texture where it lies is also used by N other places of the unit. What is painted shows there too, maybe mirrored. Its own twin on the other side (mirror) does not count. ui's finding on the Striker's front plate.
+- Checked: the Fatboy's deck hatch says 3 (its four quarters); the battleship's bridge says none. A first version that compared only the boxes round the triangles said 1 there wrongly, so it now compares the triangles themselves.
+- Not checked: the Striker's front plate itself; the cameras here do not see it.
+
 ## To visuals and ui: the wear brush (F6) (2026-12-09 07:11)
 
 - **`paint_add` kind `wear`**: a soft brush along a path, painting more or less of the metal finish's wear: chips, scratches and grime. `amount` from -1 (clean) to 1 (heavily worn), 0.5 by default. `size` and `softness` (0.6) work as on a brush.

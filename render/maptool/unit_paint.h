@@ -96,6 +96,9 @@ bool PlaceOn(const render::UnitSurface& surface, render::Vec3 place, const std::
 std::vector<PaintPoint> Simpler(const std::vector<PaintPoint>& points, float least);
 // The newest stroke shown at a point of the surface (`more`: model units round it that count too); 0: none.
 uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const PaintPoint& point, float more);
+// How many other places of the unit wear the same piece of texture as where the stroke lies: what is painted there shows on them too
+// (mirrored, maybe). Its own twin on the other side does not count. 0: none, or the stroke is too long to tell.
+int SharedPlaces(const render::UnitSurface& surface, const UnitStroke& stroke, const render::Model& model);
 // A stroke's outlines: lines of places at rest, each with its bone.
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& stroke, const render::Model& model);
 

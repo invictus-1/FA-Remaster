@@ -397,6 +397,85 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
   return 0;
 }
 
+int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const render::Model& model) {
+  const float scale = 1 / std::max(model.scale, 1e-6f);
+  const float reach = (stroke.Boxed() || stroke.kind == "fill" ? std::hypot(stroke.size, stroke.height) * 0.5f : stroke.size * 0.5f) * scale;
+  std::vector<PaintPoint> at;
+  for (const UnitStroke& one : PaintCopies(stroke))
+    for (const auto& side : PaintSides(one, model)) at.insert(at.end(), side.begin(), side.end());
+  if (at.empty() || at.size() > 400 || s.places.size() != s.points.size()) return 0;
+  struct Box {
+    float u0 = 1e30f, v0 = 1e30f, u1 = -1e30f, v1 = -1e30f;
+    float Area() const { return std::max(u1 - u0, 0.0f) * std::max(v1 - v0, 0.0f); }
+  };
+  const size_t count = s.corners.size() / 3;
+  auto box = [&](size_t t) {
+    Box b;
+    for (size_t k = 0; k < 3; ++k) {
+      const auto& q = s.places[s.corners[t * 3 + k]];
+      b.u0 = std::min(b.u0, q[0]), b.v0 = std::min(b.v0, q[1]), b.u1 = std::max(b.u1, q[0]), b.v1 = std::max(b.v1, q[1]);
+    }
+    return b;
+  };
+  auto middle = [&](size_t t) { return (s.points[s.corners[t * 3]] + s.points[s.corners[t * 3 + 1]] + s.points[s.corners[t * 3 + 2]]) * (1.0f / 3); };
+  auto near = [&](Vec3 p, float r, Vec3 n) {
+    for (const PaintPoint& q : at)
+      if (Length(q.at - p) < r && (Length(n) == 0 || Dot(n, q.normal) > 0.5f)) return true;
+    return false;
+  };
+  using Flat3 = std::array<std::array<float, 2>, 3>;
+  auto flat = [&](size_t t) {
+    Flat3 f;
+    for (size_t k = 0; k < 3; ++k) f[k] = {s.places[s.corners[t * 3 + k]][0], s.places[s.corners[t * 3 + k]][1]};
+    return f;
+  };
+  auto inside = [](const Flat3& f, float x, float y) {
+    float sign[3];
+    for (size_t k = 0; k < 3; ++k) {
+      const auto &a = f[k], &b = f[(k + 1) % 3];
+      sign[k] = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+    }
+    return (sign[0] >= 0 && sign[1] >= 0 && sign[2] >= 0) || (sign[0] <= 0 && sign[1] <= 0 && sign[2] <= 0);
+  };
+  auto overlap = [&](const Flat3& a, const Flat3& b) {  // (a point well inside one lies in the other)
+    for (int k = 0; k < 2; ++k) {
+      const Flat3 &p = k ? b : a, &q = k ? a : b;
+      const float mx = (p[0][0] + p[1][0] + p[2][0]) / 3, my = (p[0][1] + p[1][1] + p[2][1]) / 3;
+      if (inside(q, mx, my)) return true;
+      for (size_t c = 0; c < 3; ++c)
+        if (inside(q, mx + (p[c][0] - mx) * 0.7f, my + (p[c][1] - my) * 0.7f)) return true;
+    }
+    return false;
+  };
+  std::vector<Box> under;
+  std::vector<Flat3> shapes;
+  Box all;
+  for (size_t t = 0; t < count; ++t) {
+    const Vec3 a = s.points[s.corners[t * 3]], n = Cross(s.points[s.corners[t * 3 + 1]] - a, s.points[s.corners[t * 3 + 2]] - a);
+    if (Length(n) < 1e-12f || !near(middle(t), reach, Normalize(n))) continue;
+    const Box b = box(t);
+    if (b.Area() <= 0) continue;
+    under.push_back(b), shapes.push_back(flat(t));
+    all.u0 = std::min(all.u0, b.u0), all.v0 = std::min(all.v0, b.v0), all.u1 = std::max(all.u1, b.u1), all.v1 = std::max(all.v1, b.v1);
+    if (under.size() > 4000) return 0;
+  }
+  std::vector<Vec3> places;  // one for each other place found
+  for (size_t t = 0; t < count && !under.empty(); ++t) {
+    const Box b = box(t);
+    if (b.u1 <= all.u0 || b.u0 >= all.u1 || b.v1 <= all.v0 || b.v0 >= all.v1 || b.Area() <= 0) continue;
+    const Vec3 m = middle(t);
+    if (near(m, reach * 2, {})) continue;
+    const Flat3 own = flat(t);
+    for (size_t k = 0; k < under.size(); ++k) {
+      const Box& u = under[k];
+      if (b.u1 <= u.u0 || b.u0 >= u.u1 || b.v1 <= u.v0 || b.v0 >= u.v1 || !overlap(own, shapes[k])) continue;
+      if (std::none_of(places.begin(), places.end(), [&](Vec3 p) { return Length(p - m) < reach * 2; })) places.push_back(m);
+      break;
+    }
+  }
+  return static_cast<int>(places.size());
+}
+
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const render::Model& model) {
   std::vector<std::vector<PaintPoint>> out;
   if (s.Over()) return out;
