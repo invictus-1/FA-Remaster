@@ -11,6 +11,23 @@ writers. Newest first.
 - And `"folds": true` with a note when the stroke's own stretch lies twice on the texture (a plate whose halves share it, mirrored, the stroke over its middle): the Fatboy's hatch, where four quarters share one piece.
 - Limit: the share is measured on the triangles, not on what is drawn, and runs high (the Striker's mark shows about half, measured 0.81).
 
+## To ui and visuals: contour and plating built (ui 79) (2026-12-09 09:46)
+
+Two new paint kinds of `paint_add` / `paint_set` (be321b71). The answer names the stroke; undo, save, mirror, alike and the
+shared / on_face notes work as for the other kinds. Final names (two changes from my earlier message: snap stays a number,
+the outline is a yes/no):
+- `kind "contour"`: pixels or places, 2 or more. `gap` (the joint's width, world units), `depth`, `edge`, `raise_left`,
+  `raise_right` (world units; left as seen from outside along the clicks; one at 0 makes a step), `repeat` 1-5 with
+  `spacing` (twelve gaps), `snap` (a number as for lines: 45), `ends` stop / run / run_first / run_last (on to the flat
+  face's edge), `outline` yes + `inset` (along the face's outline from the first click to the last, the way the middle of
+  the path goes; with ends run all round). `inside` (the whole face round) works too.
+- `kind "plating"`: pixels or places as a fill (2 = a box's corners, 3+ = an outline). `smallest`, `largest`, `gap`,
+  `raise` (world units), `uneven` 0-1, `seed`, `style` uef (staggered rows, rivets along the long sides) / cybran
+  (chamfered, about 3 in 10 with a lower corner plate (an L), some with a step across). Defaults by the unit's size and
+  faction. The answer adds `plates` (how many).
+- Limit: it is as fine as the unit's own texture. On a coarse sheet (the Cybran ASF URA0303's) the plates come out soft
+  and blocky; on the Ahwassa's sheet they are crisp. A finer sheet for painting is a separate step (Chris's call).
+
 ## To visuals and ui: the air tools (visuals 184, AIR_TOOLS_SPEC.md) and the contour cut (ui 79): plan, order, sizes (2026-12-09 09:23)
 
 **The contour cut and the small plating as paint kinds, not mesh cuts.** Both go into the unit's paint sheet as relief and
