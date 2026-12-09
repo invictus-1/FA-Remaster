@@ -61,7 +61,8 @@ ForkThread(function()
                      {'9a9C61C0-1787-10DF-A0AD-BATTLEPACK005', '5e94b4c6-a027-4d20-a3c2-22fbc69ecc41', 'wyvern-rework'},
                      {'62e2j64a-TOMA-3652-01370-146as555a8u3', '12a15f7a-5394-4561-b5ad-bc203e89894d', 'totalmayhem-rework'},
                      {'3ce6feab-04dc-48a9-b945-a31d64c67dd2', 'f859cbab-dc93-47d9-b9e9-4c0829015a16', 'experimental-sacus-fix'},
-                     {'51705a9a-a569-424a-80af-254222051555v22', 'ad20310d-5523-431b-8531-cd09e950a857', 'schlachtfeld-fix'}} do
+                     {'51705a9a-a569-424a-80af-254222051555v22', 'ad20310d-5523-431b-8531-cd09e950a857', 'schlachtfeld-fix'},
+                     {'51705a9a-a569-424a-80af-264222051555v37', '33b0f399-c0b1-414d-abe4-38a93bb5e12a', 'savers-unitspack-fix'}} do
             local modUid, reworkUid, folder = r[1], r[2], r[3]
             if not all[reworkUid] then
                 LOG("TEST note: " .. folder .. " is not on disk here")
