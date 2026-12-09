@@ -29,7 +29,7 @@ struct PaintPoint {
 
 struct UnitStroke {
   uint32_t id = 0, layer = 0;
-  std::string kind;  // line, bolts, vent, brush, fill, mark (unit_marks.h) (its points: the corners; two: a rectangle's opposite ones; one: its middle)
+  std::string kind;  // line, bolts, vent, brush, fill, mark (unit_marks.h), wear (more or less of the finish's wear where it goes) (its points: the corners; two: a rectangle's opposite ones; one: its middle)
   std::vector<PaintPoint> points;
   std::vector<std::vector<PaintPoint>> more;  // and the same on other faces like the one it is on
   bool mirror = false;  // on the unit's other side too
@@ -54,6 +54,8 @@ struct UnitStroke {
   float wear = 0.35f;                // a mark's, 0..1
   int stripes = 5;                   // a mark's stripes or chevrons
   bool stencil = true;               // a mark's letters with the stencil's gap
+  float amount = 0.5f;               // a wear brush's: more of the finish's wear (up to 1) or less (down to -1, clean)
+  bool Brushed() const { return kind == "brush" || kind == "wear"; }  // laid along its path with a soft edge
   bool Boxed() const { return kind == "vent" || kind == "mark"; }  // laid in a box of size by height at each point
   bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
   int& On() { return kind == "seams" ? seams.on : finish.on; }
@@ -156,7 +158,7 @@ class PaintSheet {
   struct Pixel;
   template <class F>
   void Each(const Entry& entry, F&& pixel) const;
-  void LayFinish(const Made& made, uint32_t tile, float strength, std::vector<Pixel>* pixels) const;
+  void LayFinish(const Made& made, uint32_t tile, float strength, const std::vector<float>& worn, std::vector<Pixel>* pixels) const;
   void LaySeams(const Made& made, uint32_t tile, float strength, std::vector<Pixel>* pixels) const;
   std::map<int, SeamMarks> MarksOn(const Made& seams, const std::vector<std::pair<std::shared_ptr<const Made>, float>>& strokes) const;
   const UnitFaces& Faces() const;

@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: the wear brush (F6) (2026-12-09 07:11)
+
+- **`paint_add` kind `wear`**: a soft brush along a path, painting more or less of the metal finish's wear: chips, scratches and grime. `amount` from -1 (clean) to 1 (heavily worn), 0.5 by default. `size` and `softness` (0.6) work as on a brush.
+- It changes the finish where it goes, whatever layer it is on. Without a finish it is refused with "paint_finish first".
+- More wear makes new chips and wider worn edges, not just stronger old ones. Measured on the battleship's bridge with amount 1: pale chips on that stretch went from 13 % to 19.5 %. With -1 the chips along the edges under the brush are gone.
+- **visuals, the bake**: nothing new: it changes `_paint_tint.png`, `_paint_color.png` and `_paint_material.png` as the finish does.
+- **ui, wanted**: "Wear" beside the brush, with one slider from clean to worn, plus size and softness.
+
+This closes P5 layer 5's tools (F1, F3, F2, F5, F6). Left: F7 C (fine metal detail in the game's unit shader) waits for Chris's yes and a cost measure after Hizou.
+Limits: on texture shared between plates the brush acts on all of them, and two opposite strokes there cancel out. The wear brush does not touch the unit's old painted wear, only the finish's.
+
 ## To visuals and ui: markings (F5) (2026-12-09 07:05)
 
 - **`paint_add` kind `mark`**: a marking in a box at the place given (or a row of them along a path), worn like old paint. `shape`: text, stripes, chevrons, band, arrow, ring.
