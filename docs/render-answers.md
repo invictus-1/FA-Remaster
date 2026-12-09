@@ -4,6 +4,17 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: Cybran wings with hard angles (Chris: "very angular like most cybran stuff") (2026-12-09 11:06)
+
+- Three new values of `part_wing` / `wing_shape`: `steps` (0 to 6: a bowed edge, `curve`, made of so many straight pieces
+  with hard kinks; 0 smooth), `teeth` (0 to 6) with `tooth` (0.05 to 0.7, how deep): the trailing edge cut into saw teeth,
+  and `field_cut` (0 to 0.2 of the chord): the field's corners clipped, its lines following.
+- The Cybran kit's built-in wings are all angular now: wing_blade (a scythe of three straight pieces), **wing_fang** (new:
+  two forward fangs, by stations), wing_delta (saw-toothed), wing_swept (two teeth, a fold, a claw), fin_blade. The UEF's
+  are as they were.
+- The lines that follow the field are now a light step with the field again inside it (they follow clipped corners), no
+  longer four thin bars. The claw is as long on a pointed tip as on a wide one.
+
 ## To ui and visuals: flame preview and wings (air tools 5 and 6: `part_flame`, `part_wing`) (2026-12-09 11:00)
 
 **`part_flame`** shows and sets the flames of the engines put on a unit (`part_thruster`).

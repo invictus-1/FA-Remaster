@@ -36,6 +36,9 @@ struct WingShape {
   float flap = 0, aileron = 0, surface = 0.24f;  // a flap inboard and an aileron outboard, each so much of its span, their chord a share of its
   float belly = 0;  // 1: its field and lines on its under side too
   float sink = 0.04f;  // how far its root reaches into the body, a share of its span
+  float steps = 0;     // a bowed edge made of so many straight pieces (0: smooth)
+  float teeth = 0, tooth = 0.25f;  // its trailing edge cut into so many saw teeth, each so deep (a share of its chord there)
+  float fieldCut = 0;  // its field's corners clipped so far, a share of its chord
   std::vector<WingStation> stations;
   bool operator==(const WingShape&) const = default;
 };

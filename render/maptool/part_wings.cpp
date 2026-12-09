@@ -25,12 +25,13 @@ const std::vector<ShapeValue<WingShape>> kValues = {
     {"fold_angle", &WingShape::foldAngle, -80, 80}, {"lead", &WingShape::lead, 0, 0.4f},  {"trail", &WingShape::trail, 0, 0.4f},    {"field", &WingShape::field, 0, 0.3f},
     {"lines", &WingShape::lines, 0, 3},        {"along", &WingShape::along, 0, 8},        {"across", &WingShape::across, 0, 12},    {"rivets", &WingShape::rivets, 0, 1},
     {"flap", &WingShape::flap, 0, 0.8f},       {"aileron", &WingShape::aileron, 0, 0.8f}, {"surface", &WingShape::surface, 0.08f, 0.5f}, {"belly", &WingShape::belly, 0, 1},
-    {"sink", &WingShape::sink, 0, 0.5f}};
+    {"sink", &WingShape::sink, 0, 0.5f},     {"steps", &WingShape::steps, 0, 6},       {"teeth", &WingShape::teeth, 0, 6},     {"tooth", &WingShape::tooth, 0.05f, 0.7f},
+    {"field_cut", &WingShape::fieldCut, 0, 0.2f}};
 const std::vector<ShapeWord<WingShape>> kWords = {{"plan", &WingShape::plan},          {"edge", &WingShape::edge},           {"tip", &WingShape::tip},
                                                   {"root", &WingShape::root},          {"tone", &WingShape::tone},           {"trim", &WingShape::trim},
                                                   {"lead_tone", &WingShape::leadTone}, {"trail_tone", &WingShape::trailTone}, {"field_tone", &WingShape::fieldTone}};
 const char kAll[] = "plan, edge, tip, root, tone, trim, lead_tone, trail_tone, field_tone, span, chord, taper, sweep, curve, thick, thick_tip, crown, dihedral, twist, pitch, fold, fold_angle, lead, trail, field, lines, along, "
-                    "across, rivets, flap, aileron, surface, belly, sink, stations";
+                    "across, rivets, flap, aileron, surface, belly, sink, steps, teeth, tooth, field_cut, stations";
 
 bool OneOf(const std::string& word, std::initializer_list<const char*> all) {
   return word.empty() || std::any_of(all.begin(), all.end(), [&](const char* w) { return word == w; });
@@ -60,21 +61,54 @@ struct Maker {
   int level;
   Profile profile;
   std::vector<float> ts, ks;  // where its skin has edges: shares of its span, of its chord
+  std::vector<WingStation> outline;
   float fillet = 0;
 
-  // its outline: how far back its leading edge lies and its chord, world units, at a share of its span
+  // Its outline as straight pieces from root to tip, in root chords: its stations, or its plan's with a bow made of `steps` pieces, and
+  // its trailing edge cut into saw teeth.
+  void Outline(bool plain) {
+    std::vector<float> at{0, 1};
+    if (s.stations.size() >= 2) {
+      at.clear();
+      for (const WingStation& st : s.stations) at.push_back(st.at);
+      at.front() = 0, at.back() = 1;
+    } else if (std::fabs(s.curve) > 1e-3f) {
+      const int n = s.steps >= 1 ? static_cast<int>(s.steps + 0.5f) : plain ? 3 : f.detail < 0.7f ? 5 : 8;
+      at.clear();
+      for (int i = 0; i <= n; ++i) at.push_back(static_cast<float>(i) / static_cast<float>(n));
+    }
+    std::vector<WingStation> base;
+    for (const float u : at)
+      base.push_back({u, WingLead(s, f.span, f.chord, u) / f.chord,
+                      s.stations.size() >= 2 ? Lerp(u, &WingStation::chord, s.stations) : 1 - (1 - s.taper) * (s.plan == "delta" ? u : std::pow(u, 1 + 0.5f * std::max(s.curve, 0.0f)))});
+    const int teeth = static_cast<int>(s.teeth + 0.5f);
+    constexpr float kFrom = 0.12f, kJump = 0.006f;
+    std::vector<float> all = at;
+    for (int i = 0; i < teeth; ++i) {
+      const float from = kFrom + (1 - kFrom) * static_cast<float>(i) / static_cast<float>(teeth);
+      all.push_back(from), all.push_back(from + kJump);
+    }
+    std::sort(all.begin(), all.end());
+    all.erase(std::unique(all.begin(), all.end(), [](float p, float q) { return q - p < 0.002f; }), all.end());
+    outline.clear();
+    for (const float u : all) {
+      float share = 1;  // of its chord: a tooth is short at its inner end and whole at its outer one
+      if (teeth > 0 && u > kFrom) {
+        const float wide = (1 - kFrom) / static_cast<float>(teeth), in = std::fmod(u - kFrom, wide);
+        share = u > 1 - 1e-4f ? 1 : in < kJump ? 1 - s.tooth * in / kJump : 1 - s.tooth * (1 - (in - kJump) / (wide - kJump));
+      }
+      outline.push_back({u, Lerp(u, &WingStation::lead, base), std::max(Lerp(u, &WingStation::chord, base) * share, 0.02f)});
+    }
+  }
+  static float Lerp(float u, float WingStation::*value, const std::vector<WingStation>& all) {
+    size_t i = 1;
+    while (i + 1 < all.size() && u > all[i].at) ++i;
+    return all[i - 1].*value + (all[i].*value - all[i - 1].*value) * std::clamp((u - all[i - 1].at) / std::max(all[i].at - all[i - 1].at, 1e-5f), 0.0f, 1.0f);
+  }
+  // how far back its leading edge lies and its chord, world units, at a share of its span
   void Plan(float t, float* lead, float* chord) const {
     const float u = std::clamp(t, 0.0f, 1.0f);
-    if (s.stations.size() >= 2) {
-      size_t i = 1;
-      while (i + 1 < s.stations.size() && u > s.stations[i].at) ++i;
-      const WingStation &a = s.stations[i - 1], &b = s.stations[i];
-      const float w = std::clamp((u - a.at) / std::max(b.at - a.at, 1e-5f), 0.0f, 1.0f);
-      *lead = (a.lead + (b.lead - a.lead) * w) * f.chord, *chord = std::max((a.chord + (b.chord - a.chord) * w) * f.chord, f.chord * 0.02f);
-    } else {
-      *lead = WingLead(s, f.span, f.chord, u);
-      *chord = f.chord * (1 - (1 - s.taper) * (s.plan == "delta" ? u : std::pow(u, 1 + 0.5f * std::max(s.curve, 0.0f))));
-    }
+    *lead = Lerp(u, &WingStation::lead, outline) * f.chord, *chord = std::max(Lerp(u, &WingStation::chord, outline) * f.chord, f.chord * 0.02f);
     const float wide = fillet * (1 - std::clamp(t / 0.08f, 0.0f, 1.0f));  // (wider where it meets the body)
     *lead -= *chord * 0.1f * wide, *chord *= 1 + 0.2f * wide;
   }
@@ -97,8 +131,9 @@ struct Maker {
   void Quad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Vec3 out, int role) const {
     const Vec3 n = Cross(raw->at[c] - raw->at[a], raw->at[d] - raw->at[b]);
     const bool flip = Dot(n, out) < 0;
-    if (Length(raw->at[b] - raw->at[a]) > 1e-7f && Length(raw->at[c] - raw->at[b]) > 1e-7f) raw->Face(a, b, c, role, flip);
-    if (Length(raw->at[d] - raw->at[c]) > 1e-7f && Length(raw->at[a] - raw->at[d]) > 1e-7f) raw->Face(a, c, d, role, flip);
+    auto flat = [&](uint32_t p, uint32_t q, uint32_t w) { return Length(Cross(raw->at[q] - raw->at[p], raw->at[w] - raw->at[p])) < 1e-12f; };
+    if (!flat(a, b, c)) raw->Face(a, b, c, role, flip);
+    if (!flat(a, c, d)) raw->Face(a, c, d, role, flip);
   }
   void Tri(uint32_t a, uint32_t b, uint32_t c, Vec3 out, int role) const { raw->Face(a, b, c, role, Dot(Cross(raw->at[b] - raw->at[a], raw->at[c] - raw->at[a]), out) < 0); }
   static std::vector<float> Cut(const std::vector<float>& all, float from, float to) {
@@ -109,24 +144,34 @@ struct Maker {
     return out;
   }
   // A plate lying on its skin over a part of it, standing `high` proud of `base` (both off the skin), with walls down to `base`.
-  void Plate(float t0, float t1, float k0, float k1, int side, float base, float high, int role, bool walls) const {
+  // `cut`: its corners clipped so far, a share of its chord.
+  void Plate(float t0, float t1, float k0, float k1, int side, float base, float high, int role, bool walls, float cut = 0) const {
     if (t1 - t0 < 1e-4f || k1 - k0 < 1e-4f) return;
-    const std::vector<float> tt = Cut(ts, t0, t1), kk = Cut(ks, k0, k1);
+    std::vector<float> tt = Cut(ts, t0, t1);
+    const std::vector<float> kk = Cut(ks, k0, k1);
+    const float across = cut * f.chord / std::max(f.span, 1e-4f);
+    if (cut < 0.004f || t1 - t0 < across * 2.2f || k1 - k0 < cut * 2.2f) cut = 0;
+    if (cut > 0) tt.push_back(t0 + across), tt.push_back(t1 - across), std::sort(tt.begin(), tt.end());
+    auto in = [&](float t, float k) {  // (a place past a clipped corner lies on its cut)
+      if (cut <= 0) return k;
+      const float off = cut * std::max({0.0f, 1 - (t - t0) / across, 1 - (t1 - t) / across});
+      return std::clamp(k, k0 + off, k1 - off);
+    };
     const Vec3 facing = f.up * static_cast<float>(side);
     std::vector<std::vector<uint32_t>> top(tt.size(), std::vector<uint32_t>(kk.size()));
     for (size_t i = 0; i < tt.size(); ++i)
-      for (size_t j = 0; j < kk.size(); ++j) top[i][j] = Add(On(tt[i], kk[j], side, base + high));
+      for (size_t j = 0; j < kk.size(); ++j) top[i][j] = Add(On(tt[i], in(tt[i], kk[j]), side, base + high));
     for (size_t i = 0; i + 1 < tt.size(); ++i)
       for (size_t j = 0; j + 1 < kk.size(); ++j) Quad(top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1], facing, role);
     if (!walls) return;
     for (size_t i = 0; i + 1 < tt.size(); ++i)
       for (const size_t j : {size_t{0}, kk.size() - 1}) {
-        const uint32_t a = Add(On(tt[i], kk[j], side, base)), b = Add(On(tt[i + 1], kk[j], side, base));
+        const uint32_t a = Add(On(tt[i], in(tt[i], kk[j]), side, base)), b = Add(On(tt[i + 1], in(tt[i + 1], kk[j]), side, base));
         Quad(a, b, top[i + 1][j], top[i][j], f.back * (j ? 1.0f : -1.0f), role);
       }
     for (size_t j = 0; j + 1 < kk.size(); ++j)
       for (const size_t i : {size_t{0}, tt.size() - 1}) {
-        const uint32_t a = Add(On(tt[i], kk[j], side, base)), b = Add(On(tt[i], kk[j + 1], side, base));
+        const uint32_t a = Add(On(tt[i], in(tt[i], kk[j]), side, base)), b = Add(On(tt[i], in(tt[i], kk[j + 1]), side, base));
         Quad(a, b, top[i][j + 1], top[i][j], f.out * (i ? 1.0f : -1.0f), role);
       }
   }
@@ -154,16 +199,14 @@ struct Maker {
     fillet = s.root == "fillet" ? 1.0f : 0.0f;
     const bool plain = level >= 2, fine = level == 0;
     // where its skin has edges
+    Outline(plain);
     ts = {-s.sink, 0, 1};
-    if (s.stations.size() >= 2)
-      for (const WingStation& st : s.stations) ts.push_back(st.at);
-    else if (std::fabs(s.curve) > 1e-3f)
-      for (int i = 1, n = plain ? 3 : f.detail < 0.7f ? 5 : 8; i < n; ++i) ts.push_back(static_cast<float>(i) / static_cast<float>(n));
+    for (const WingStation& st : outline) ts.push_back(st.at);
     if (s.fold > 0.02f) ts.push_back(s.fold);
     if (fillet > 0 && !plain) ts.push_back(0.04f), ts.push_back(0.08f);
     if (std::fabs(s.twist) > 1 && !plain) ts.push_back(0.5f);
     std::sort(ts.begin(), ts.end());
-    ts.erase(std::unique(ts.begin(), ts.end(), [](float a, float b) { return b - a < 0.012f; }), ts.end());
+    ts.erase(std::unique(ts.begin(), ts.end(), [](float a, float b) { return b - a < 0.003f; }), ts.end());
     if (ts.back() < 1) ts.back() = 1;
     ks = profile.at;
     const float lead = std::min(s.lead, 0.4f), trail = std::min(s.trail, 0.4f);
@@ -195,7 +238,8 @@ struct Maker {
     Plan(1, &tipLead, &tipChord);
     const float tipThick = Thick(1, tipChord), bend = s.fold > 0 ? -(1 - s.fold) * f.span * std::tan(s.foldAngle * kDegree) : 0;
     if (claw) {  // its tip drawn out into a hook that reaches ahead
-      const uint32_t apex = Add(At(f.span + tipChord * 0.3f, bend - tipThick * 0.3f, tipLead - tipChord * 0.95f));
+      const float reach = std::max(tipChord, f.chord * 0.22f);  // (a hook as long on a pointed tip)
+      const uint32_t apex = Add(At(f.span + reach * 0.3f, bend - tipThick * 0.3f, tipLead - reach * 0.95f));
       for (size_t j = 0; j + 1 < ks.size(); ++j) Tri(skin[0][end][j], skin[0][end][j + 1], apex, f.up, tones.trim), Tri(skin[1][end][j], skin[1][end][j + 1], apex, f.up * -1.0f, tones.trim);
       Tri(skin[0][end][last], skin[1][end][last], apex, f.back, tones.trim);
     } else
@@ -227,20 +271,22 @@ struct Maker {
     for (int side = 1; side >= -1; side -= 2) {
       const bool dressed = side > 0 || s.belly > 0.5f;
       const bool on = field && dressed;
-      if (on) Plate(f0, f1, g0, g1, side, 0, fieldHigh, tones.field, !plain);
+      if (on) Plate(f0, f1, g0, g1, side, 0, fieldHigh, tones.field, !plain, s.fieldCut);
       if (plain) continue;
-      const float base = on ? fieldHigh : 0, t0 = on ? f0 : 0.03f, t1 = on ? f1 : 0.97f, k0 = on ? g0 : kBegin, k1 = on ? g1 : kEnd;
+      float base = on ? fieldHigh : 0, t0 = on ? f0 : 0.03f, t1 = on ? f1 : 0.97f, k0 = on ? g0 : kBegin, k1 = on ? g1 : kEnd;
       if (fine && on)
-        for (int n = 1; n <= static_cast<int>(s.lines + 0.5f); ++n) {  // lines that follow the field
+        for (int n = 1; n <= static_cast<int>(s.lines + 0.5f); ++n) {  // lines that follow the field: a light step, and the field again inside it
           const float d = 0.04f * static_cast<float>(n), dt = d * f.chord / std::max(f.span, 1e-4f);
-          if (t1 - t0 < 2 * dt + 0.05f || k1 - k0 < 2 * d + 0.05f) break;
-          Plate(t0 + dt, t1 - dt, k0 + d, k0 + d + lineWide, side, base, lineHigh, tones.trim, false), Plate(t0 + dt, t1 - dt, k1 - d - lineWide, k1 - d, side, base, lineHigh, tones.trim, false);
-          Plate(t0 + dt, t0 + dt + lineSpan, k0 + d, k1 - d, side, base, lineHigh, tones.trim, false), Plate(t1 - dt - lineSpan, t1 - dt, k0 + d, k1 - d, side, base, lineHigh, tones.trim, false);
+          if (f1 - f0 < 2 * (dt + lineSpan) + 0.05f || g1 - g0 < 2 * (d + lineWide) + 0.05f) break;
+          Plate(f0 + dt, f1 - dt, g0 + d, g1 - d, side, base, lineHigh * 0.5f, tones.trim, false, std::max(s.fieldCut - d * 0.586f, 0.0f)), base += lineHigh * 0.5f;
+          Plate(f0 + dt + lineSpan, f1 - dt - lineSpan, g0 + d + lineWide, g1 - d - lineWide, side, base, lineHigh * 0.5f, tones.field, false, std::max(s.fieldCut - (d + lineWide) * 0.586f, 0.0f)), base += lineHigh * 0.5f;
+          t0 = f0 + dt + lineSpan * 1.8f, t1 = f1 - dt - lineSpan * 1.8f, k0 = g0 + d + lineWide * 1.8f, k1 = g1 - d - lineWide * 1.8f;
         }
+      const float clip = on ? s.fieldCut * f.chord / std::max(f.span, 1e-4f) : 0;  // (lines from root to tip end before a clipped corner)
       if (fine && dressed) {
         for (int n = 1, all = static_cast<int>(s.along + 0.5f); n <= all; ++n) {  // panel lines from root to tip
           const float k = k0 + (k1 - k0) * static_cast<float>(n) / static_cast<float>(all + 1);
-          Plate(t0, t1, k - lineWide * 0.4f, k + lineWide * 0.4f, side, base, lineHigh * 0.6f, tones.dark, false);
+          Plate(t0 + clip, t1 - clip, k - lineWide * 0.4f, k + lineWide * 0.4f, side, base, lineHigh * 0.6f, tones.dark, false);
         }
         for (int n = 1, all = static_cast<int>(s.across + 0.5f); n <= all; ++n) {  // and from front to back
           const float t = t0 + (t1 - t0) * static_cast<float>(n) / static_cast<float>(all + 1);
@@ -330,7 +376,7 @@ std::string WingJson(const WingShape& shape) {
 }
 
 void AddWing(const WingShape& shape, const WingTones& tones, const WingFrame& frame, int level, RawPart* raw) {
-  Maker m{shape, tones, frame, raw, level, {}, {}, {}, 0};
+  Maker m{shape, tones, frame, raw, level, {}, {}, {}, {}, 0};
   m.Make();
 }
 
@@ -342,10 +388,13 @@ std::vector<WingPreset> OwnWings(const std::string& kit) {
   };
   using W = WingShape;
   if (kit == "cybran")
-    return {{"wing_blade", "Blade wing, hooked forward", made(W{.plan = "blade", .edge = "chisel", .tip = "claw", .thick = 0.1f, .lead = 0.14f, .field = 0.05f, .lines = 1, .across = 3})},
-            {"wing_delta", "Delta wing, stepped lines", made(W{.plan = "delta", .edge = "chisel", .thick = 0.07f, .lead = 0.08f, .field = 0.05f, .lines = 2, .across = 2, .flap = 0.5f})},
-            {"wing_swept", "Swept wing with a fold", made(W{.plan = "swept", .edge = "chisel", .tip = "claw", .thick = 0.09f, .fold = 0.55f, .foldAngle = 18, .lead = 0.1f, .field = 0.05f, .lines = 1, .across = 3})},
-            {"fin_blade", "Blade fin", made(W{.plan = "crescent", .edge = "sharp", .thick = 0.1f, .dihedral = 75, .lead = 0.12f, .field = 0.06f, .lines = 1})}};
+    // (hard angles: a bow is a few straight pieces, trailing edges are saw teeth, fields have clipped corners)
+    return {{"wing_blade", "Blade wing, hooked forward", made(W{.plan = "blade", .edge = "chisel", .tip = "claw", .thick = 0.1f, .lead = 0.14f, .field = 0.05f, .lines = 1, .across = 2, .steps = 3, .fieldCut = 0.09f})},
+            {"wing_fang", "Fanged wing", W{.plan = "swept", .edge = "chisel", .tip = "claw", .thick = 0.09f, .lead = 0.1f, .field = 0.05f, .lines = 1, .fieldCut = 0.08f,
+                                          .stations = {{0, 0, 1}, {0.3f, 0.12f, 1}, {0.31f, -0.3f, 1.45f}, {0.62f, 0.05f, 0.9f}, {0.63f, -0.3f, 1.1f}, {1, 0.1f, 0.3f}}}},
+            {"wing_delta", "Delta wing, saw-toothed", made(W{.plan = "delta", .edge = "chisel", .thick = 0.07f, .lead = 0.08f, .field = 0.05f, .lines = 1, .teeth = 3, .tooth = 0.3f, .fieldCut = 0.09f})},
+            {"wing_swept", "Swept wing with a fold", made(W{.plan = "swept", .edge = "chisel", .tip = "claw", .thick = 0.09f, .fold = 0.55f, .foldAngle = 18, .lead = 0.1f, .field = 0.05f, .lines = 1, .across = 2, .teeth = 2, .tooth = 0.28f, .fieldCut = 0.08f})},
+            {"fin_blade", "Blade fin", made(W{.plan = "crescent", .edge = "chisel", .tip = "claw", .thick = 0.1f, .dihedral = 75, .lead = 0.12f, .field = 0.06f, .lines = 1, .steps = 2, .fieldCut = 0.08f})}};
   return {{"wing_straight", "Tapered wing with flap and aileron", made(W{.plan = "trapezoid", .tip = "light", .root = "fillet", .thick = 0.11f, .lead = 0.07f, .field = 0.06f, .lines = 2, .across = 4, .rivets = 1, .flap = 0.4f, .aileron = 0.3f})},
           {"wing_swept", "Swept wing", made(W{.plan = "swept", .tip = "pod", .root = "fillet", .thick = 0.09f, .lead = 0.07f, .field = 0.06f, .lines = 2, .across = 3, .rivets = 1, .flap = 0.4f, .aileron = 0.3f})},
           {"wing_delta", "Delta wing", made(W{.plan = "delta", .edge = "sharp", .thick = 0.06f, .lead = 0.06f, .field = 0.06f, .lines = 1, .across = 2, .flap = 0.6f})},
