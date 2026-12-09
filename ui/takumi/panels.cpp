@@ -3738,7 +3738,11 @@ struct Panels::Impl {
           draw.number = commands->LastChange().number;
           draw.id = paintLast = static_cast<uint32_t>(v["id"].NumberOr(0));
           paintLayer = static_cast<uint32_t>(v["layer"].NumberOr(0));
-          if (v["note"].kind == JsonValue::String && !v["note"].text.empty()) Say(v["note"].text, true);  // (texture shared with other places: it shows there too)
+          if (v["note"].kind == JsonValue::String && !v["note"].text.empty()) {  // (shared texture, hanging over the face's edges, folded: as a sentence)
+            std::string note = v["note"].text;
+            note[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(note[0])));
+            Say(note.back() == '.' ? note : note + ".", true);
+          }
           if (draw.ends && !draw.dirty) draw.on = false;
         },
         [this] { draw.waits = draw.on = false; });
