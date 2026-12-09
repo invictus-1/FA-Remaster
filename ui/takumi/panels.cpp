@@ -28,6 +28,7 @@
 
 #include "../../render/maptool/map_commands.h"
 #include "../../render/maptool/rock_maker.h"
+#include "../../render/maptool/unit_seams.h"
 #include "../../render/remasters.h"
 #include "../../render/world.h"
 #include "sim/map_check.h"
@@ -3130,6 +3131,168 @@ struct Panels::Impl {
     ImGui::GetBackgroundDrawList()->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
   }
 
+  // --- panel seams and rivets on the whole unit, a part or a plate in one go (paint_seams) ---
+
+  bool seamsOn = false;  // of the Finish tool, as metalOn
+  bool Seams() const { return paintTool == kPaintFinish && seamsOn; }
+  uint32_t seamsId = 0;
+  maptool::PanelSeams seams, seamsSeen;
+  float seamsStrength = 1, seamsStrengthSeen = 1;
+  bool seamsMirror = true, seamsAlike = false;
+  std::string seamsPreset, seamsUnit;
+  int seamsTab = 0;
+  std::string SeamsValues() const {
+    const maptool::PanelSeams& f = seams;
+    std::string out = "\"preset\":" + maptool::Quoted(seamsPreset) + ",\"pattern\":" + maptool::Quoted(f.pattern) + ",\"rivets\":" + maptool::Quoted(f.rivets);
+    const std::pair<const char*, float> all[] = {{"row", f.row}, {"length", f.length}, {"vary", f.vary}, {"skip", f.skip}, {"slant", f.slant}, {"turn", f.turn}, {"width", f.width}, {"dark", f.dark}, {"relief", f.relief}, {"rivet", f.rivet}, {"pitch", f.pitch}, {"inset", f.inset}, {"least", f.least}, {"scale", f.scale}, {"seed", f.seed}, {"strength", seamsStrength}};
+    for (const auto& [name, v] : all) out += ",\"" + std::string(name) + "\":" + Number(v);
+    return out;
+  }
+  void NewSeams(const std::string& where) {
+    EndDraw();
+    Run("paint_seams", "{" + SeamsValues() + where + "}", [this](const JsonValue& v) { seamsId = static_cast<uint32_t>(v["id"].NumberOr(0)); });
+  }
+  void SeamsPanel() {
+    const std::string unit = commands->PaintOpen();
+    const std::shared_ptr<const maptool::UnitPaint> now = commands->PaintOf(unit);
+    const maptool::UnitStroke* s = unit == seamsUnit ? now->Stroke(seamsId) : nullptr;
+    if (s && s->kind != "seams") s = nullptr;
+    const struct {
+      const char *preset, *name;
+    } kinds[] = {{"uef", "UEF"}, {"cybran", "Cybran"}, {"aeon", "Aeon"}, {"seraphim", "Seraphim"}};
+    if (unit != seamsUnit) {
+      seamsUnit = unit, seamsStrength = 1, seams = {};
+      const maptool::UnitKind* u = UnitOf(unit);
+      seamsPreset = u && maptool::SeamsPreset(u->faction, &seams) ? u->faction : "uef";
+      if (seamsPreset == "uef") maptool::SeamsPreset("uef", &seams);
+      for (const maptool::UnitStroke& k : now->strokes)
+        if (k.kind == "seams") s = &k;  // (the newest)
+      seamsSeen = {}, seamsSeen.seed = 0;
+    }
+    seamsId = s && !commands->Busy() ? s->id : seamsId;
+    if (!s && !commands->Busy()) seamsId = 0;
+    if (s && (!(s->seams == seamsSeen) || s->strength != seamsStrengthSeen)) {  // (chosen, undone)
+      seams = seamsSeen = s->seams, seamsStrength = seamsStrengthSeen = s->strength;
+      for (const auto& k : kinds)
+        if (maptool::PanelSeams f; maptool::SeamsPreset(k.preset, &f) && f.pattern == seams.pattern && f.rivets == seams.rivets && f.slant == seams.slant) seamsPreset = k.preset;
+    }
+    int there = 0;
+    for (const maptool::UnitStroke& k : now->strokes) {
+      if (k.kind != "seams") continue;
+      if (!there++) Heading("On this unit");
+      const char* names[] = {"The whole unit", "A part", "Plates"};
+      if (Row(("##seams" + std::to_string(k.id)).c_str(), names[std::clamp(k.seams.on, 0, 2)], "", s && s->id == k.id)) seamsId = k.id, seamsSeen.seed = 0;
+    }
+    if (there && Row("##seamsnew", "A new one", "", !s) && s) seamsId = 0, s = nullptr;
+    if (!s) {
+      Heading("Where");
+      const char* wheres[] = {"Whole unit", "A part", "A plate"};
+      Choice("##seamswhere", wheres, 3, &seams.on);
+    }
+    Heading("Style");
+    bool done = false;
+    const char* names[4];
+    int kind = -1;
+    for (int i = 0; i < 4; ++i) {
+      names[i] = kinds[i].name;
+      if (seamsPreset == kinds[i].preset) kind = i;
+    }
+    if (Choice("##seamspreset", names, 4, &kind)) {
+      const int on = seams.on;
+      seamsPreset = kinds[kind].preset, maptool::SeamsPreset(seamsPreset, &seams), seams.on = on, done = true;
+    }
+    Gap(10);
+    if (!s && seams.on == 0) {
+      if (Button("Lay them on the unit", {.primary = true, .width = -1})) NewSeams(",\"on\":\"unit\",\"mirror\":" + std::string(seamsMirror ? "true" : "false"));
+      Gap(12);
+    } else if (!s) {
+      Hint(seams.on == 1 ? "Click on a part of the unit." : "Click on a flat plate of the unit.");
+      Gap(10);
+    }
+    maptool::PanelSeams usual;
+    maptool::SeamsPreset(seamsPreset, &usual);
+    auto words = [&](const char* id, const std::vector<std::pair<const char*, const char*>>& all, std::string* v) {
+      std::vector<const char*> titles;
+      int at = 0;
+      for (size_t i = 0; i < all.size(); ++i) {
+        titles.push_back(all[i].second);
+        if (*v == all[i].first) at = static_cast<int>(i);
+      }
+      if (Choice(id, titles.data(), static_cast<int>(titles.size()), &at)) *v = all[static_cast<size_t>(at)].first, done = true;
+      Gap(10);
+    };
+    auto times = [&](const char* label, float maptool::PanelSeams::*v, float low, float high, const char* tip = nullptr) {
+      done = Slider(label, &(seams.*v), low, high, {.unit = "%", .as = 100, .bySquare = true, .plain = usual.*v}).done || done;
+      if (tip) Tip(tip);
+    };
+    auto share = [&](const char* label, float maptool::PanelSeams::*v, const char* tip = nullptr) {
+      done = Slider(label, &(seams.*v), 0, 1, {.unit = "%", .as = 100, .plain = usual.*v}).done || done;
+      if (tip) Tip(tip);
+    };
+    auto degrees = [&](const char* label, float maptool::PanelSeams::*v, float most) { done = Slider(label, &(seams.*v), -most, most, {.unit = "\xC2\xB0", .plain = usual.*v}).done || done; };
+    const char* tabs[] = {"Seams", "Rivets"};
+    Choice("##seamstab", tabs, 2, &seamsTab);
+    Gap(10);
+    if (seamsTab == 0) {
+      Heading("Pattern");
+      words("##pattern", {{"bricks", "Bricks"}, {"grid", "Grid"}, {"rows", "Rows"}, {"edge", "Edge"}, {"none", "None"}}, &seams.pattern);
+      Tip("Bricks: joints staggered. Edge: one line inside the plate's edge");
+      if (seams.pattern != "none") {
+        times(seams.pattern == "edge" ? "From the edge" : "Rows apart", &maptool::PanelSeams::row, 0.2f, 10);
+        if (seams.pattern == "bricks" || seams.pattern == "grid") {
+          times("Joints apart", &maptool::PanelSeams::length, 0.2f, 10);
+          share("Joints left out", &maptool::PanelSeams::skip);
+          degrees("Joints lean", &maptool::PanelSeams::slant, 60);
+        }
+        if (seams.pattern != "edge") {
+          share("Uneven", &maptool::PanelSeams::vary);
+          degrees("Turn", &maptool::PanelSeams::turn, 180);
+        }
+        times("Width", &maptool::PanelSeams::width, 0.2f, 10);
+        done = Slider("Dark", &seams.dark, 0, 1.8f, {.unit = "%", .as = 100, .plain = usual.dark}).done || done;
+        done = Slider("Depth", &seams.relief, 0, 3, {.unit = "%", .as = 100, .plain = usual.relief}).done || done;
+        Tip("How deep they look to the light");
+      }
+    } else {
+      Heading("Rivets");
+      words("##rivets", {{"edge", "Edges"}, {"seams", "Seams"}, {"both", "Both"}, {"none", "None"}}, &seams.rivets);
+      if (seams.rivets != "none") {
+        times("Size", &maptool::PanelSeams::rivet, 0.2f, 10);
+        times("Apart", &maptool::PanelSeams::pitch, 0.3f, 10);
+        times("From the edge", &maptool::PanelSeams::inset, 0.2f, 10);
+      }
+      times("Smallest plate", &maptool::PanelSeams::least, 0.1f, 20, "Plates smaller than this get none");
+    }
+    done = Slider("Size of it all", &seams.scale, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}).done || done;
+    done = Slider("Strength", &seamsStrength, 0, 1, {.unit = "%", .as = 100, .plain = 1}).done || done;
+    Gap(6);
+    if (Button("Lay them otherwise", {.width = -1})) seams.seed = std::fmod(seams.seed, 9999.0f) + 1, done = true;
+    if (s) {
+      if (done) Run("paint_seams", "{\"id\":" + std::to_string(s->id) + "," + SeamsValues() + "}");  // (a second on a big unit: when the slider is let go)
+      Gap(8);
+      if (Button("Remove them", {.width = -1})) Run("paint_remove", "{\"id\":" + std::to_string(s->id) + "}"), seamsId = 0;
+      return;
+    }
+    Gap(8);
+    SwitchCard("Mirror", "The same on the unit's other side.", &seamsMirror);
+    if (seams.on != 2) return;
+    Gap(8);
+    SwitchCard("All plates like it", "The same on every flat plate of that shape.", &seamsAlike);
+  }
+  void SeamsMouse(ImVec2 m, bool over, bool clicked) {
+    const maptool::UnitStroke* s = commands->PaintOf(commands->PaintOpen())->Stroke(seamsId);
+    if (s || seams.on == 0 || (!over && !clicked)) return;
+    if (!over) return Say("Click on the unit itself.");
+    const std::string sides = std::string(",\"mirror\":") + (seamsMirror ? "true" : "false") + (seams.on == 2 && seamsAlike ? ",\"alike\":true" : "");
+    if (clicked) return NewSeams(std::string(",\"on\":\"") + (seams.on == 1 ? "part" : "face") + "\",\"pixels\":[" + Pixel(m.x, m.y) + "]" + PartWindow() + sides);
+    if (seams.on == 2) {
+      JsonValue v;
+      std::string why;
+      if (render::ReadJson("{\"kind\":\"fill\",\"inside\":0,\"metal\":1" + sides + "}", &v, &why)) DrawLines(commands->PaintPreview(v, {{m.x, m.y}}, Window().x, Window().y), IM_COL32(255, 255, 255, 220));
+    }
+    ImGui::GetBackgroundDrawList()->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
+  }
+
   // A stroke's values; whether one was changed, and let go of.
   Slid InkPanel(PaintTool t, Stroke& k) {
     Slid all;
@@ -3144,15 +3307,16 @@ struct Panels::Impl {
     const SliderLook percent{.unit = "%", .as = 100, .plain = 1};
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (brush && !k.places) {
-      const char* shapes[] = {"Brush", "Field", "Metal"};
-      int shape = Metal() ? 2 : k.field;
-      if (Choice("##shape", shapes, t == kPaintFinish ? 3 : 2, &shape)) {
+      const char* shapes[] = {"Brush", "Field", "Metal", "Seams"};
+      int shape = Seams() ? 3 : Metal() ? 2 : k.field;
+      if (Choice("##shape", shapes, t == kPaintFinish ? 4 : 2, &shape)) {
         EndDraw();
-        if (t == kPaintFinish) metalOn = shape == 2;
+        if (t == kPaintFinish) metalOn = shape == 2, seamsOn = shape == 3;
         if (shape < 2) k.field = shape;
       }
-      Tip(t == kPaintFinish ? "A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go" : "A field has sharp corners");
+      Tip(t == kPaintFinish ? "A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go. Seams: panel seams and rivets in one go" : "A field has sharp corners");
       if (Metal()) return MetalPanel(), all;
+      if (Seams()) return SeamsPanel(), all;
       Gap(8);
     }
     if (!k.places && (t == kPaintLine || t == kPaintBolts || (brush && k.field))) {
@@ -3253,7 +3417,7 @@ struct Panels::Impl {
                             {"Vent", icon::kVent, "Click where it should sit, or drag for a row."},
                             {"Colour", icon::kDrop, "Drag over the unit to paint it."},
                             {"Finish", icon::kFinish, "Drag to make it bare metal, glossy or matt."}};
-    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
+    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
     for (int i = 0; i < kPaintTools; ++i) {
@@ -3555,6 +3719,7 @@ struct Panels::Impl {
     }
     const ImVec2 m = io.MousePos;
     if (Metal() && !draw.on) return MetalMouse(m, over, clicked);
+    if (Seams() && !draw.on) return SeamsMouse(m, over, clicked);
     const bool field = Field() && !RoundPlate(), snaps = paintTool == kPaintLine && !RoundPlate() && inks[kPaintLine].corners, closes = field && draw.on && draw.pixels.size() > 2 && std::hypot(m.x - draw.pixels[0].first, m.y - draw.pixels[0].second) < S(9);
     if (clicked && draw.on && draw.path && !draw.ends) {  // one more place of the line
       if (ImGui::IsMouseDoubleClicked(0) || closes) EndDraw();
