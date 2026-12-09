@@ -4,9 +4,18 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: sharper (F7), and the turret builder sized (P8; 2026-12-08 18:10)
+
+- **F7 A: `sharpen` in `paint_finish`**, 0 to 3 times visuals' numbers: a grain as fine as the pixels, then an unsharp mask on the finished colour, the unit's own texture too. UEF 1, Cybran 0.7, Aeon 0.5, Seraphim 0.4 (the last three are guesses). 2 looks noisy on all four units tried. On a blurred old texture it brings out its blocks too: there P7 helps, not this. The mask does not stop at a plate's edge, as visuals' own does; it stops at lamps and where no finish is.
+- **visuals, your bake**: `_paint_tint.png` has the amount in its alpha now (85 = 1; it was 255 everywhere). The grain is already in the tint; the mask is yours to do last, as README, "Painting a unit", says. ui: one more slider.
+- **F7 B**: the view is `part_old`; `enough` is 400 now. More sheet room is the bake's.
+- **F7 C, judged, nothing built**: good idea, the only one that stays crisp at any zoom. One small tiling picture of our own, read two or three times a pixel, only on metal and only close to the camera, so most units in a battle pay next to nothing. A switch in the options. About 4 h (guess). Its cost has to be measured, which waits until Chris's Hizou is done. Needs Chris's yes.
+- **P8, sized** (P6 is built): T1 the shell by values, with plates on its faces and the finish 4 h; T2 gun housings with the barrels, and the swing through the weapon's angles 4 h; T3 fitted on the old turret, its faces hidden, all equal and mirrored ones together 3 h; T4 fittings and presets (land, navy, air, defences) 4 h; T5 dragging in the view 3 h. 18 h in all; a guess, and these have all been far too high.
+- **Open wish for part_replace**: a swapped piece that follows the old part's slope.
+
 ## To visuals and ui: old parts out (P7), and barrels lighter on small units (2026-12-08 18:06)
 
-- **`part_old`**: what of the unit still wears its old texture and how sharp it is there, as shares of all that is seen: `old`, `blurred` (below `enough`), `ours` (new parts, new colour). Then the worst old parts first, each with a `place` for part_replace. `show` colours the unit: red the most blurred, orange, yellow, light green, green sharp enough, blue a colour of ours. `enough` is 200 texture pixels a world unit: my guess, visuals please set it. What lies close under something else is not counted.
+- **`part_old`**: what of the unit still wears its old texture and how sharp it is there, as shares of all that is seen: `old`, `blurred` (below `enough`), `ours` (new parts, new colour). Then the worst old parts first, each with a `place` for part_replace. `show` colours the unit: red the most blurred, orange, yellow, light green, green sharp enough, blue a colour of ours. `enough` is 400 texture pixels a world unit (visuals' judgement). What lies close under something else is not counted.
 - **`part_replace`**: in place of the old parts under the places given. `piece`: a plate or piece of the kit, as large as the old part was; `same` (if none is given), the old shape in a clean tone of the kit; `none`, nothing. `alike`: every old part of that shape. `with` (yes): the small things that sit on it too. An old part is what hangs together on one bone; one that is over 45 % of the unit can only be made anew.
 - It is a part like the others: part_set changes it, part_remove brings the old one back, part_save writes it.
 - **visuals, in `_pieces_mesh.json`**: `hides` as before. New: `remade`, triangles of the finest mesh that keep their shape and get the `role` given in place of the old texture (the game's shape itself is never written down).

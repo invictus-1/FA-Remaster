@@ -11,7 +11,7 @@ struct UnitFace;
 
 struct MetalFinish {
   int on = 0;  // 0 the whole unit, 1 the part (bone) its points are on, 2 the flat faces they are on
-  float blotches = 1, hue = 1, grain = 1, chips = 1, width = 1, grime = 1, scratches = 1, shine = 1, relief = 1;  // each times the usual
+  float blotches = 1, hue = 1, grain = 1, chips = 1, width = 1, grime = 1, scratches = 1, shine = 1, relief = 1, sharpen = 1;  // each times the usual
   float scale = 1;  // of all its patterns
   int seed = 1;
   float steel[3] = {0.58f, 0.60f, 0.67f};  // where the paint is off
