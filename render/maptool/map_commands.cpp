@@ -181,8 +181,8 @@ const std::vector<Command>& Commands() {
       {"paint_add",
        "Paints one stroke on the unit, over its edges and onto the next plate, whatever its texture's layout. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
        "the first place, or a row of them along the path. brush: colour, the army's colour, roughness or metal along it. fill: the same, filled in with sharp corners: one place is the middle of a rectangle of size by height, two are its "
-       "opposite corners, more are the corners of any shape in turn; with depth a sunk field or (below 0) a raised plate. mark: a marking in a box of size by height at the first place (a row along the path): stencilled letters, stripes, chevrons, a band, an arrow or a ring, worn like old paint; a text's height is its letters'. Between two pixels the path is straight on the picture. Answers with its id.",
-       {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill or mark"},
+       "opposite corners, more are the corners of any shape in turn; with depth a sunk field or (below 0) a raised plate. mark: a marking in a box of size by height at the first place (a row along the path): stencilled letters, stripes, chevrons, a band, an arrow or a ring, worn like old paint; a text's height is its letters'. wear: more or less of the metal finish's wear along the path (chips, scratches, grime), soft-edged as a brush; it needs a finish (paint_finish). Between two pixels the path is straight on the picture. Answers with its id.",
+       {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill, mark or wear"},
         {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
         {"picture", "number", false, 1, 12, "which of its pictures (1)"},
         {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
@@ -200,12 +200,13 @@ const std::vector<Command>& Commands() {
         {"slats", "number", false, 1, 40, "a vent's (5)"},
         {"lines", "number", false, 1, 5, "a line: so many side by side, spacing from one to the next (1)"},
         {"plain", "number", false, 0, 1, "a fill: how much of the old relief under it goes (0)"},
-        {"softness", "number", false, 0, 1, "a brush's edge (0.3), a fill's (0: sharp)"},
+        {"softness", "number", false, 0, 1, "a brush's edge (0.3; wear 0.6), a fill's (0: sharp)"},
         {"strength", "number", false, 0, 1, "of all of it (1)"},
         {"color", "colour", false, 0, 1, "red, green and blue as they should look; null: none of its own"},
         {"army", "text", false, 0, 0, "a brush, fill or mark: on paints the army's colour, off takes it away, keep leaves it (keep; a colour takes its place)"},
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
+        {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5)"},
         {"shape", "text", false, 0, 0, "mark: text, stripes, chevrons, band, arrow or ring (text)"},
         {"text", "text", false, 0, 0, "mark: its letters, A to Z, 0 to 9, space, - . / (32 at most); height is theirs, the width follows"},
         {"color2", "colour", false, 0, 1, "mark: the second colour of stripes and chevrons, a ring's middle; null: none (none)"},
@@ -232,12 +233,13 @@ const std::vector<Command>& Commands() {
         {"slats", "number", false, 1, 40, "a vent's (5)"},
         {"lines", "number", false, 1, 5, "a line: so many side by side, spacing from one to the next (1)"},
         {"plain", "number", false, 0, 1, "a fill: how much of the old relief under it goes (0)"},
-        {"softness", "number", false, 0, 1, "a brush's edge (0.3), a fill's (0: sharp)"},
+        {"softness", "number", false, 0, 1, "a brush's edge (0.3; wear 0.6), a fill's (0: sharp)"},
         {"strength", "number", false, 0, 1, "of all of it (1)"},
         {"color", "colour", false, 0, 1, "red, green and blue as they should look; null: none of its own"},
         {"army", "text", false, 0, 0, "a brush, fill or mark: on paints the army's colour, off takes it away, keep leaves it (keep; a colour takes its place)"},
         {"roughness", "number", false, 0, 1, "0 a mirror, 1 matt; null: as it is"},
         {"metal", "number", false, 0, 1, "0 paint, 1 bare metal; null: as it is"},
+        {"amount", "number", false, -1, 1, "wear: more of the finish's wear (up to 1) or less (down to -1: clean) (0.5)"},
         {"shape", "text", false, 0, 0, "mark: text, stripes, chevrons, band, arrow or ring (text)"},
         {"text", "text", false, 0, 0, "mark: its letters, A to Z, 0 to 9, space, - . / (32 at most); height is theirs, the width follows"},
         {"color2", "colour", false, 0, 1, "mark: the second colour of stripes and chevrons, a ring's middle; null: none (none)"},
@@ -2902,9 +2904,10 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
            ",\"stencil\":" + YesNo(s.stencil) + ",\"color2\":" + (s.color2[0] < 0 ? std::string("null") : Triple({s.color2[0], s.color2[1], s.color2[2]})) + ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
   if (s.kind == "line" && s.lines > 1) out += ",\"lines\":" + std::to_string(s.lines) + ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 3);
   if (s.kind == "fill" && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
-  if (s.kind == "brush" || s.kind == "fill") out += ",\"softness\":" + Number(s.softness);
+  if (s.kind == "wear") out += ",\"amount\":" + Number(s.amount);
+  if (s.Brushed() || s.kind == "fill") out += ",\"softness\":" + Number(s.softness);
   if (s.kind == "brush" || s.kind == "fill") out += ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
-  if (s.kind != "brush" && s.kind != "mark" && !s.Over()) out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
+  if (!s.Brushed() && s.kind != "mark" && !s.Over()) out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
   if (s.kind == "finish") {
     const MetalFinish& f = s.finish;
     out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":\"finish\",\"on\":" + Quoted(f.on == 0 ? "unit" : f.on == 1 ? "part" : "face") + ",\"seed\":" + std::to_string(f.seed) +
@@ -2965,6 +2968,7 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   const std::string army = Lower(v["army"].StringOr(""));
   if (!army.empty() && army != "on" && army != "off" && army != "keep") return *why = "army is on, off or keep", false;
   if (!army.empty()) s->army = army == "on" ? 1 : army == "off" ? 0 : -1;
+  if (s->kind == "wear") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), -1.0f, 1.0f);
   if (s->kind == "mark") {
     s->text = v["text"].StringOr(s->text), s->shape = Lower(v["shape"].StringOr(s->shape)), s->wear = std::clamp(static_cast<float>(v["wear"].NumberOr(s->wear)), 0.0f, 1.0f);
     s->stripes = std::clamp(static_cast<int>(v["stripes"].NumberOr(s->stripes)), 1, 40), s->stencil = Yes(v["stencil"], s->stencil);
@@ -3137,7 +3141,7 @@ bool MapCommands::PaintPath(const render::Camera& from, const std::vector<std::p
         hit(a.first + (b.first - a.first) * t, a.second + (b.second - a.second) * t);
       }
     }
-    if (!hit(pixels[i].first, pixels[i].second) && kind != "brush") return false;  // (a brush may go over the unit's edge)
+    if (!hit(pixels[i].first, pixels[i].second) && kind != "brush" && kind != "wear") return false;  // (a brush may go over the unit's edge)
   }
   return !path->empty();
 }
@@ -3320,11 +3324,12 @@ bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStr
   else if (s->kind == "bolts") s->size = size * 0.01f;
   else if (s->kind == "vent") s->size = size * 0.07f, s->height = size * 0.045f;
   else if (s->kind == "brush") s->size = size * 0.05f;
+  else if (s->kind == "wear") s->size = size * 0.05f, s->softness = 0.6f, s->depth = 0;
   else if (s->kind == "fill") s->size = size * 0.07f, s->height = size * 0.045f, s->depth = 0, s->softness = 0;
   else if (s->kind == "mark") {  // pale worn paint, matt
     s->size = size * 0.1f, s->height = size * 0.03f, s->depth = 0, s->edge = 0, s->roughness = 0.55f, s->metal = 0.05f;
     s->color[0] = 0.78f, s->color[1] = 0.8f, s->color[2] = 0.8f;
-  } else return *why = "kind is line, bolts, vent, brush, fill or mark", false;
+  } else return *why = "kind is line, bolts, vent, brush, fill, mark or wear", false;
   if (!EditStroke(v, s, why)) return false;
   if (s->kind == "brush" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0) return *why = "a brush needs color, army, roughness or metal", false;
   if (s->kind == "mark" && s->color[0] < 0 && s->color2[0] < 0 && s->army != 1) return *why = "a mark needs color, color2 or army on", false;
@@ -3384,6 +3389,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     UnitPaint p = again && last ? *undo_.back().unitPaintBefore : *PaintOf(unit);
     UnitStroke s;
     if (!NewStroke(v, unit, &s, &why)) return failed(why);
+    if (s.kind == "wear" && std::none_of(p.strokes.begin(), p.strokes.end(), [](const UnitStroke& k) { return k.kind == "finish"; })) return failed("a wear brush changes the metal finish's wear: paint_finish first");
     const auto surface = models.Surface(unit);
     const float size = Length(model->boundsMax - model->boundsMin);
     if (!surface) return failed("the model of " + unit + " cannot be painted on");
