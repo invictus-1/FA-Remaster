@@ -10,8 +10,6 @@
 
 namespace maptool {
 
-std::string Quoted(const std::string& text);  // (map_commands.h)
-
 using render::JsonValue;
 using render::Vec3;
 
@@ -42,23 +40,6 @@ constexpr float kPi = 3.14159265f;
 
 bool OneOf(const std::string& what, std::initializer_list<const char*> all) {
   return std::any_of(all.begin(), all.end(), [&](const char* a) { return what == a; });
-}
-
-template <class T>
-void ReadShape(const JsonValue& v, const std::vector<ShapeValue<T>>& values, const std::vector<ShapeWord<T>>& words, T* s) {
-  for (const auto& w : words) s->*w.value = v[w.name].kind == JsonValue::Null ? s->*w.value : v[w.name].StringOr("");
-  for (const auto& t : values) s->*t.value = std::clamp(static_cast<float>(v[t.name].NumberOr(s->*t.value)), t.low, t.high);
-}
-template <class T>
-std::string ShapeJson(const T& s, const std::vector<ShapeValue<T>>& values, const std::vector<ShapeWord<T>>& words) {
-  std::string out = "{";
-  for (const auto& w : words) out += (out.size() > 1 ? "," : "") + Quoted(w.name) + ":" + Quoted(s.*w.value);
-  for (const auto& t : values) {
-    char text[32];
-    std::snprintf(text, sizeof text, "%.5g", static_cast<double>(s.*t.value));
-    out += "," + Quoted(t.name) + ":" + text;
-  }
-  return out + "}";
 }
 
 float Smooth(float a, float b, float x) {
@@ -215,7 +196,7 @@ void AddWheel(const WheelShape& s, const WheelTones& tones, const WheelSeat& sea
       make.Quad(at(-half, r, a), at(half, r, a), at(half, r, b), at(-half, r, b), seat.ahead * std::cos((a + b) * 0.5f) + up * std::sin((a + b) * 0.5f), tread);
       make.Quad(at(half, r, a), at(half, in, a), at(half, in, b), at(half, r, b), seat.out, tread);
       make.Face(at(half, in, a), at(half, in, b), at(half, 0, 0), seat.out, s.cap > 0 ? tones.cap : tones.rim);
-      make.Face(at(-half, r, a), at(-half, r, b), at(-half, 0, 0), seat.out * -1.0f, tread);
+      if (seat.back) make.Face(at(-half, r, a), at(-half, r, b), at(-half, 0, 0), seat.out * -1.0f, tread);
     }
     return;
   }
@@ -256,6 +237,7 @@ void AddWheel(const WheelShape& s, const WheelTones& tones, const WheelSeat& sea
     path.push_back({gap, outer, tones.dark}), path.push_back({gap, in, tones.dark}), path.push_back({-gap, in, tones.dark}), path.push_back({-gap, outer, s.tire > 0 ? tones.tire : tones.rim});
   }
   std::vector<Step> back = side(-1, false);
+  if (!seat.back) back = {back.back()};
   std::reverse(back.begin(), back.end());
   for (size_t i = 0; i < back.size(); ++i) {  // (a step's role is of what comes after it: one on, the other way)
     const int role = i + 1 < back.size() ? back[i + 1].role : tones.hub;

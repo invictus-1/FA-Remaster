@@ -1,6 +1,7 @@
 // [treads] A unit's own treads and wheels, found on its mesh; new ones in their place (part_treads.h has their shapes).
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <numeric>
 
@@ -323,7 +324,8 @@ const std::vector<OldWheel>& PartMaker::OldWheels() const {
 }
 
 // One tread at a place of its own: its ground middle, `out` to its outer side, `ahead`, `up`.
-static bool LayTread(const Kit& kit, const KitPiece& piece, const TreadShape& s, Vec3 at, Vec3 out, Vec3 ahead, Vec3 up, int bone, int side, float detail, int level, float scale, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) {
+static bool LayTread(const Kit& kit, const KitPiece& piece, const TreadShape& s, Vec3 at, Vec3 out, Vec3 ahead, Vec3 up, int bone, int side, float detail, int level, float scale, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why,
+                     const std::function<float(Vec3 at, float radius, float skirt)>& seen = {}) {
   const int own = piece.role;
   auto toned = [&](const std::string& tone) { return ToneOf(kit, tone, own, roles, palette, why); };
   const TreadTones tones{toned(""), toned(s.linkTone), toned(s.guardTone), toned(s.skirtTone), roles[static_cast<size_t>(DarkOf(kit))], toned(s.coverTone)};
@@ -462,7 +464,9 @@ static bool LayTread(const Kit& kit, const KitPiece& piece, const TreadShape& s,
     seat.at = place(outer - wide1 * 0.5f, w.z, w.y), seat.out = out, seat.ahead = ahead, seat.radius = w.radius, seat.width = wide1;
     seat.bone = MadePart::kWheel + static_cast<int>(made->wheels.size());
     made->wheels.push_back({bone, seat.at * (1 / scale), w.radius / scale, run});
-    AddWheel(wheel->wheel, wt, seat, detail * std::clamp(w.radius / h * 2.6f, 0.35f, 1.0f), level, raw);
+    seat.back = false;  // (the wall is behind it)
+    const float skirt = s.skirtHigh > 0 ? h * (1 - s.skirtHigh) : h * 9, share = seen ? seen(seat.at + out * (wide1 * 0.5f), w.radius, skirt - w.y) : 1;
+    AddWheel(wheel->wheel, wt, seat, detail * std::clamp(w.radius / h * 2.6f, 0.35f, 1.0f), std::max(level, share <= 0 ? 2 : share < 0.2f ? 1 : 0), raw);
     next();
   }
   TreadShape tight = s;
@@ -591,12 +595,52 @@ bool PartMaker::AddTreads(const Kit& kit, const KitPiece& piece, const UnitPart&
   if (tread && (part.tread.length <= 0 || part.tread.width <= 0 || part.tread.height <= 0)) return *why = "a tread needs a length, a width and a height", false;
   if (!tread && (part.wheel.radius <= 0 || part.wheel.width <= 0)) return *why = "a wheel needs a radius and a width", false;
   const float detail = part.detail > 0 ? part.detail : std::clamp(extent_ / 7, 0.4f, 1.0f);
+  // how much of a wheel's face is seen past what stays of the unit, from its side, above, ahead and behind
+  std::vector<bool> gone(surface_->corners.size() / 3);
+  if (tread && !part.keepOld) {
+    OldWheels();
+    for (const OldTread& o : OldTreads())
+      for (const PaintPoint& p : part.points)
+        if (Length(o.place.at - p.at) < extent_ / scale_ * 0.004f)
+          for (uint32_t f : o.faces) gone[f] = true;
+  }
+  auto seenFrom = [&](Vec3 out) {
+    return [&, out](Vec3 at, float radius, float skirt) {
+      struct Near {
+        Vec3 a, ab, ac;
+      };
+      std::vector<Near> near_;
+      for (size_t f = 0; f < gone.size(); ++f) {
+        if (gone[f]) continue;
+        const Vec3 a = surface_->points[surface_->corners[f * 3]] * scale_, b = surface_->points[surface_->corners[f * 3 + 1]] * scale_, c = surface_->points[surface_->corners[f * 3 + 2]] * scale_;
+        if (std::max({Dot(a - at, out), Dot(b - at, out), Dot(c - at, out)}) > 0) near_.push_back({a, b - a, c - a});
+      }
+      const Vec3 up{0, 1, 0}, ahead{0, 0, 1};
+      int free = 0, all = 0;
+      for (int k = 0; k < 13; ++k) {
+        const float far = k ? radius * (k < 7 ? 0.5f : 0.92f) : 0, angle = static_cast<float>(k) * kPi / 3 + (k < 7 ? 0 : kPi / 6), y = far * std::sin(angle);
+        for (Vec3 to : {out, out + up * 0.5f, out + up, out + up * 0.5f + ahead, out + up * 0.5f - ahead}) {
+          ++all;
+          if (y > skirt) continue;
+          const Vec3 from = at + out * (radius * 0.02f) + up * y + ahead * (far * std::cos(angle));
+          free += std::none_of(near_.begin(), near_.end(), [&](const Near& t) {
+            const Vec3 n = Cross(to, t.ac), s = from - t.a, q = Cross(s, t.ab);
+            const float d = Dot(t.ab, n);
+            if (std::fabs(d) < 1e-14f) return false;
+            const float u = Dot(s, n) / d, w = Dot(to, q) / d;
+            return u >= 0 && w >= 0 && u + w <= 1 && Dot(t.ac, q) / d > 0;
+          });
+        }
+      }
+      return static_cast<float>(free) / static_cast<float>(all);
+    };
+  };
   for (const PaintPoint& p : part.points) {
     const Vec3 out = {p.normal.x < 0 ? -1.0f : 1.0f, 0, 0}, ahead{0, 0, 1}, up{0, 1, 0};
     const int bone = part.bone >= 0 ? part.bone : p.bone;
     if (tread) {
       const TreadShape& s = part.tread;
-      if (!LayTread(kit, piece, s, p.at * scale_ + out * s.out + ahead * s.ahead + up * s.lift, out, ahead, up, bone, p.normal.x < 0 ? 2 : 1, detail, level, scale_, roles, palette, raw, made, why)) return false;
+      if (!LayTread(kit, piece, s, p.at * scale_ + out * s.out + ahead * s.ahead + up * s.lift, out, ahead, up, bone, p.normal.x < 0 ? 2 : 1, detail, level, scale_, roles, palette, raw, made, why, level < 2 ? seenFrom(out) : std::function<float(Vec3, float, float)>())) return false;
     } else {
       const WheelTones tones = TonesOf(kit, piece, part.wheel, roles, palette, why);
       if (tones.own < 0) return false;

@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: windows and small lights (F3); treads lighter (2026-12-08 20:18)
+
+- **`part_light`**: a lit field in its own frame, along a drawn line or at a point: window row or grid, slits, dots, strip, landing lights. With `id`: changes it. `part_add` takes the light presets too.
+- **Values**: `pane` (square, cut, round, strip), `frame` (shared, each, none), rows, columns (0: as many as fit), gaps, rim, hood, slant, `lit` (the share that is on), `vary`, tone, strength.
+- **`play`**: steady, pulse, blink, run, alternate; `runs` forward or reverse along the drawn line; `period`, `low`. `second` holds it still for a picture, -1 plays.
+- It follows the hull: a long row is split into frames where the hull steps or bends, and is lifted where the hull would stand through it.
+- **visuals, kits**: `py -I _scratch/render/t1208/parts/light.py <parts folder>` writes 24 light presets into uef, cybran, aeon and seraphim (after tread.py, which makes the last two). Plain numbers in kit.json: change them as you like.
+- **visuals, the bake**: lights that play are on bones of their own, `light<id>_<n>`. `<ID>_pieces_mesh.json` has `light_bones` (for "bones") and `glow` (for "glow") of `<ID>_machinery.json`.
+- **ui, wanted on the Parts panel**: "Lights": the presets with pictures, Play, a Forward / Reverse switch, period, lit, rows, size, tone.
+- **Treads lighter** (ui's remark): a tread's wheels have no inner side, and those that the hull or a skirt hides are plain. New treads' triangles: Striker 4,268 (ui measured +11.3k), Pillar 9,818 (+17.1k).
+- **The T2 Engineer's wheels** (ui's question): the size. The front two have radius 0.083, the other four 0.1, so they are two sorts: `wheel` 1, then `wheel` 3.
+
+Limits: lamps with a frame each (slits) can tilt or sink where the line runs right over a lip of the hull: draw it beside the lip. A thin edge of the hull can still show in a pane. Not baked and not seen in a played game. The glow groups play in Takumi through the game's own drawing. Coarser levels counted, not looked at.
+
 ## To visuals: the new Fatboy filmed (her section 183) (2026-12-08 19:54)
 
 - **Film**: `_scratch/render/t1208/fat/fatboy.mp4` (driving, firing, building, night); single pictures in d3, f3, b3, n3 beside it.

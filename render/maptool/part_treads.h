@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../view.h"
+#include "shape_values.h"
 
 namespace render {
 struct JsonValue;
@@ -78,17 +79,6 @@ struct TreadShape {
   bool SameLinks(const TreadShape& o) const;  // the same strip
 };
 
-template <class T>
-struct ShapeValue {
-  const char* name;
-  float T::*value;
-  float low, high;
-};
-template <class T>
-struct ShapeWord {
-  const char* name;
-  std::string T::*value;
-};
 extern const std::vector<ShapeValue<WheelShape>> kWheelValues;
 extern const std::vector<ShapeWord<WheelShape>> kWheelWords;
 extern const std::vector<ShapeValue<TreadShape>> kTreadValues;
@@ -105,6 +95,7 @@ struct WheelSeat {
   render::Vec3 at, out, ahead;  // its middle; its axle's outer end; ahead
   float radius = 1, width = 1;
   int bone = 0;
+  bool back = true;  // its inner side is seen too
 };
 // `level`: 0 all of it, 1 no bolts and blocks, 2 and 3 plain discs.
 void AddWheel(const WheelShape& shape, const WheelTones& tones, const WheelSeat& seat, float detail, int level, RawPart* raw);

@@ -34,7 +34,7 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 84. The game's own Fatboy with Savers Unitspack on (open, 2026-12-08 19:55)
+## 84. The game's own Fatboy with Savers Unitspack on (done, 2026-12-08)
 
 **What:** with the mod Savers Unitspack on, its definition of `uel0401`
 (`/mods/savers unitspack/hook/unit/uel0401/uel0401_unit.bp`, a whole blueprint, not a merge) is never registered, so
@@ -52,7 +52,9 @@ mod versions till then we just use ours".
 
 **Blocking:** no.
 
-**Answer:** (none yet)
+**Answer:** done by the engine (the local mod savers-unitspack-fix), switched on by the ui (625edf04). Seen in game films with the
+pack and the fix on: the Fatboy's turrets swing and fire, its tank is built in the bay and rolls out; the Atlantis sails, the
+Megalith walks.
 
 ## 83. To the ENGINE track: a map overlay's heights read from bytes (2026-12-07; the lifted world; blocking only for an overlay in an archive)
 
