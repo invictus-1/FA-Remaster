@@ -1550,7 +1550,7 @@ once), effectutilities.lua:918 in X1CA_006 (a unit my sweep killed while it was 
 
 ### 80. The key for saved games stays in memory after a save or a load (2026-12-09 10:30, a finding of the Fable lead's check; not blocking)
 
-To the engine. **OPEN**
+To the engine. **DONE** (2026-12-09: the engine's batch 236, on main as f4713da6: pack::Wipe, Hmac and a secret Sha256 wipe their blocks, the four save / load calls hold the key in a holder that wipes, the key file is read without the C library's buffer; answer in docs/engine-answers.md. The report's mask stays for a dump taken while a save or load is at work.)
 
 - **What I read** (your files, read only): `src/sim/saved_game.cpp` SaveGame, ReadSavedGame, CheckSavedGame and LoadGame
   each hold the key as `pack::Digest key{}` on the stack, and InstallKey reads it through `hostfs::ReadFile` into a
