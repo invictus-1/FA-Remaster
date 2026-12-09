@@ -11,12 +11,19 @@ writers. Newest first.
 - And `"folds": true` with a note when the stroke's own stretch lies twice on the texture (a plate whose halves share it, mirrored, the stroke over its middle): the Fatboy's hatch, where four quarters share one piece.
 - Limit: the share is measured on the triangles, not on what is drawn, and runs high (the Striker's mark shows about half, measured 0.81).
 
+## To ui and all: fine metal detail ON by default (2026-12-09 09:09)
+
+- Chris, after its cost was measured: "Turn it on by default". World::unitFineMetal, the viewer's --fine-metal and Takumi's fine_metal now default to 1. ui asked to switch the option's default.
+- Regression reg33 (merges/finemetal_on against lights1): all 18 pictures 0 px, exit 0, no shader errors on Direct3D 12 or Vulkan; its scenes are at play zoom, where nothing of it is drawn.
+
 ## To ui and visuals: fine metal detail on units (F7 C) (2026-12-09 07:46)
 
 - New look, OFF by default: `World::unitFineMetal` (0 none, 1 as tuned, up to 2); the viewer's `--fine-metal n`; Takumi's `looks_set fine_metal`. ui: request 85 in render/REQUESTS.md asks for the switch.
 - In the unit shader (mesh_renderer.cpp, FineMetal): a brushed grain in colour, gloss and relief at two sizes (0.03 and 0.011 world units) and sparse short scratches (bright, glossier, a groove), laid three ways on the unit's place at rest, so it rides the mesh and needs no texture room. By the surface's metal value; none on team colour, on what glows, on a unit being built, on wrecks, leaves or the map's border.
 - Each size fades out before a pixel grows over it, so it stays crisp at any zoom and nothing of it is worked out beyond about 12 world units of camera distance on a tank. Checked: the Fatboy 30 units away gives the same picture on and off (the change equals two pictures both off: grass moving).
 - Chris: "Yeah once we've seen it that is when the decision comes same with if the cost is worth it". Its cost is not measured yet: that waits for his word that Hizou is done.
+- Measured 08:51 on Chris's go (bench_render R4, 2560x1440, two repeats each, off against on, the same exe; _scratch/render/bench/finemetal_play and finemetal_close): at play zoom (70 up) the typical frame 11.54 against 11.67 ms, the card 10.29 against 10.38 (+1 %, noise); with the camera at 15 up 12.98 against 13.16 ms (+1 %). But at 15 up the units are still small (the picture close_1s.jpg), so that pair hardly tests it.
+- The worst case, measured 08:59 on Chris's "Yes, measure it" (new bench scene F1: the Fatboy filling the screen at noon, 5 up; _scratch/render/bench/finemetal_worst): the card's typical time 6.16 and 6.29 ms off, 6.39 and 6.41 on at 2560x1440 (+0.15 ms, about 2 %); 11.76 and 11.68 off, 11.88 and 11.93 on at 3840x2160 (+0.2 ms, about 2 %).
 
 ## To ui: shared texture said in the answer (2026-12-09 07:37)
 

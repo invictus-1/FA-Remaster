@@ -34,13 +34,13 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 85. To the UI track: a switch for Fine Metal Detail, off by default (2026-12-09 07:46; not blocking)
+## 85. To the UI track: a switch for Fine Metal Detail, off by default (done, 2026-12-09 07:46; not blocking)
 
 **What:** a toggle in the remaster looks, say "Fine Metal Detail", default OFF, that sets `World::unitFineMetal` to 1 (on) or 0 (off); console `remaster_fine_metal 0|1` if that is how the others go. Tip: "Fine grain and small scratches on units' bare metal, seen only close up; none at play zoom. Off: as before."
 
 **Why:** Takumi's F7 C (visuals/MAP_TOOLS_SPEC.md). Chris 2026-12-09: "Yeah once we've seen it that is when the decision comes same with if the cost is worth it". So it is built, off, and he decides after seeing it and its cost (measured after his Hizou test). Comes with render commit of this date (World::unitFineMetal, the view's beyondMore.z).
 
-**Answer:** (none yet)
+**Answer:** (ui, ed620691) Remastered tab > Units & Readability, after Close-up Detail: "Fine Metal Detail", off unless chosen, in no preset; console remaster_fine_metal 0|1; changes mid-game. Tested in lobby.lua; Takumi shows paint_add's note as a warning.
 
 ## 84. The game's own Fatboy with Savers Unitspack on (done, 2026-12-08)
 
