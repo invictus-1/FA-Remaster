@@ -552,6 +552,68 @@ float DetailNoise(float2 q) {
   f = f * f * (3 - 2 * f);
   return lerp(lerp(DetailHash(c), DetailHash(c + float2(1, 0)), f.x), lerp(DetailHash(c + float2(0, 1)), DetailHash(c + 1), f.x), f.y);
 }
+// [finemetal] (World::unitFineMetal) one plane of the fine metal detail, p its place on it in world units, foot a pixel's
+// width there: x the brushed grain's light and dark (about -0.5 .. 0.5), y the scratches' share (0 .. 1), zw the height's
+// slope along the plane's two ways (the grain a hollow or a rise of 4% of its size, a scratch a groove)
+float FineScratches(float2 p, float size, float foot, inout float2 slope) {
+  float2 q = p / size, c = floor(q), f = q - c;
+  [branch] if (DetailHash(c + 3.1) > 0.3) return 0;  // (most cells clean)
+  float turn = DetailHash(c + 7.7) * 6.2831853;
+  float2 along = float2(cos(turn), sin(turn)), across = float2(-along.y, along.x);
+  float2 from = f - (float2(DetailHash(c + 1.9), DetailHash(c + 5.3)) * 0.5 + 0.25);
+  float a = dot(from, along), d = dot(from, across) * size;
+  float width = 0.0012 * (0.6 + 0.8 * DetailHash(c + 4.4)), seen = max(width, foot);
+  float cover = saturate(1 - abs(d) / seen) * (width / seen) * smoothstep(0.25, 0.12, abs(a)) * saturate(0.35 + DetailHash(c + 9.1));
+  slope += across * sign(d) * (abs(d) < seen ? 0.35 * width / seen : 0);
+  return cover;
+}
+float4 FineMetalPlane(float2 p, float foot) {
+  float grain = 0;
+  float2 slope = 0;
+  // the grain: two sizes, stretched four times along the plane's first way (brushed), each faded out before a pixel covers
+  // a third of it
+  [unroll] for (int o = 0; o < 2; ++o) {
+    float size = o == 0 ? 0.03 : 0.011, keep = saturate((size * 0.4 - foot) / (size * 0.25));
+    [branch] if (keep > 0) {
+      float2 q = p / size * float2(0.25, 1) + o * 7.3;
+      float a = DetailNoise(q), b = DetailNoise(q + float2(0.05, 0)), c = DetailNoise(q + float2(0, 0.05));
+      grain += (a - 0.5) * keep * (o == 0 ? 1 : 0.6);
+      slope += float2((b - a) * 0.25, c - a) / 0.05 * 0.04 * keep * (o == 0 ? 1 : 0.6);
+    }
+  }
+  // the scratches: two grids of cells a little apart, one short line in some cells, faded out as a cell shrinks to 10 pixels
+  float scratch = 0;
+  [unroll] for (int k = 0; k < 2; ++k) {
+    float size = k == 0 ? 0.06 : 0.037, keep = saturate((size * 0.1 - foot) / (size * 0.05));
+    [branch] if (keep > 0) scratch = max(scratch, FineScratches(p + k * float2(0.371, 0.513), size, foot, slope) * keep);
+  }
+  return float4(grain, scratch, slope);
+}
+// The fine metal detail on a surface: its place at rest (world units) and its normal there, a pixel's width there, the share
+// it is laid by; its colour, gloss and (rest-space) slope of the height
+void FineMetal(float3 rest, float3 restNormal, float foot, float share, inout float3 base, inout float roughness, out float3 slope) {
+  float3 w = pow(abs(restNormal), 4);
+  w /= dot(w, 1);
+  float grain = 0, scratch = 0;
+  slope = 0;
+  [branch] if (w.x > 0.02) {
+    float4 d = FineMetalPlane(rest.zy, foot);
+    grain += d.x * w.x, scratch += d.y * w.x, slope += float3(0, d.w, d.z) * w.x;
+  }
+  [branch] if (w.y > 0.02) {
+    float4 d = FineMetalPlane(rest.xz, foot);
+    grain += d.x * w.y, scratch += d.y * w.y, slope += float3(d.z, 0, d.w) * w.y;
+  }
+  [branch] if (w.z > 0.02) {
+    float4 d = FineMetalPlane(rest.xy, foot);
+    grain += d.x * w.z, scratch += d.y * w.z, slope += float3(d.z, d.w, 0) * w.z;
+  }
+  base *= 1 + grain * 0.2 * share;
+  roughness = clamp(roughness * (1 + grain * 0.35 * share), 0.04, 1);
+  base = lerp(base, saturate(base * 1.5 + 0.02), scratch * 0.45 * share);
+  roughness = lerp(roughness, roughness * 0.5, scratch * share);
+  slope *= share;
+}
 // [rockhits] A rock under fire (rock_hits.h, World::rockHits), its scars from the instance's tint (RockHits::Tint), in its
 // own frame (`shape`: its place on the model in heights of the model, 0 at its foot; `restNormal`, `side`: the way out
 // to the side it was struck on). `soot` darkens it in patches, more on the struck side and on top, in streaks running out
@@ -1192,6 +1254,21 @@ float4 Shade(VOut i, bool front) {
 #ifdef UNIT_LOOK
     if (!building) UnitLookSurface(i.uv.zw, i.uv.xy, i.rest, normalize(i.restNormal), i.world, vertexNormal, occlusion, teamMask, base, metallic, roughness, emission, N);
 #endif
+    // [finemetal] (World::unitFineMetal, the view's beyondMore.z) a small tiling detail on a unit's metal close to the camera
+    // (FineMetal); its relief tilts the normal by the height's change from pixel to pixel (the surface's gradient, Mikkelsen's)
+    [branch] if (beyondMore.z > 0 && !building && kind4.x < 0.5 && kind2.w < 0.5 && kind.y < 0.5 && kind2.y < 0.5) {
+      float3 restX = ddx(i.rest), restY = ddy(i.rest), worldX = ddx(i.world), worldY = ddy(i.world);
+      float foot = max(length(restX), length(restY));
+      float share = saturate(metallic * 1.4) * (1 - saturate(teamMask * 1.5)) * saturate(1 - dot(emission, float3(0.3, 0.6, 0.1)) * 6) * beyondMore.z;
+      [branch] if (share > 0.01 && foot < 0.012) {
+        float3 slope;
+        FineMetal(i.rest, normalize(i.restNormal), foot, share, base, roughness, slope);
+        float hx = dot(slope, restX), hy = dot(slope, restY);
+        float3 r1 = cross(worldY, N), r2 = cross(N, worldX);
+        float det = dot(worldX, r1);
+        [flatten] if (abs(det) > 1e-12) N = normalize(abs(det) * N - sign(det) * (hx * r1 + hy * r2));
+      }
+    }
     // snow on units (World::unitSnow): its own share of what lies, none on what glows (engines, hot parts)
     [branch] if (i.wear.w >= 0) {
       surfaceSnowShare = i.wear.w * saturate(1 - dot(emission, float3(0.3, 0.6, 0.1)) * 6);

@@ -397,12 +397,17 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
   return 0;
 }
 
-int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const render::Model& model) {
+int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const render::Model& model, bool* folds) {
+  if (folds) *folds = false;
   const float scale = 1 / std::max(model.scale, 1e-6f);
   const float reach = (stroke.Boxed() || stroke.kind == "fill" ? std::hypot(stroke.size, stroke.height) * 0.5f : stroke.size * 0.5f) * scale;
   std::vector<PaintPoint> at;
+  std::vector<int> sideOf;  // (which copy or side of the stroke each point is of)
   for (const UnitStroke& one : PaintCopies(stroke))
-    for (const auto& side : PaintSides(one, model)) at.insert(at.end(), side.begin(), side.end());
+    for (const auto& side : PaintSides(one, model)) {
+      at.insert(at.end(), side.begin(), side.end());
+      sideOf.insert(sideOf.end(), side.size(), static_cast<int>(sideOf.empty() ? 0 : sideOf.back() + 1));
+    }
   if (at.empty() || at.size() > 400 || s.places.size() != s.points.size()) return 0;
   struct Box {
     float u0 = 1e30f, v0 = 1e30f, u1 = -1e30f, v1 = -1e30f;
@@ -422,6 +427,12 @@ int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const r
     for (const PaintPoint& q : at)
       if (Length(q.at - p) < r && (Length(n) == 0 || Dot(n, q.normal) > 0.5f)) return true;
     return false;
+  };
+  auto sidesNear = [&](Vec3 p, float r) {  // (a bit for each of the first 32 sides it lies near)
+    uint32_t bits = 0;
+    for (size_t k = 0; k < at.size(); ++k)
+      if (Length(at[k].at - p) < r) bits |= 1u << std::min(sideOf[k], 31);
+    return bits;
   };
   using Flat3 = std::array<std::array<float, 2>, 3>;
   auto flat = [&](size_t t) {
@@ -449,16 +460,27 @@ int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const r
   };
   std::vector<Box> under;
   std::vector<Flat3> shapes;
+  std::vector<uint32_t> sides;
   Box all;
   for (size_t t = 0; t < count; ++t) {
     const Vec3 a = s.points[s.corners[t * 3]], n = Cross(s.points[s.corners[t * 3 + 1]] - a, s.points[s.corners[t * 3 + 2]] - a);
     if (Length(n) < 1e-12f || !near(middle(t), reach, Normalize(n))) continue;
     const Box b = box(t);
     if (b.Area() <= 0) continue;
-    under.push_back(b), shapes.push_back(flat(t));
+    under.push_back(b), shapes.push_back(flat(t)), sides.push_back(sidesNear(middle(t), reach));
     all.u0 = std::min(all.u0, b.u0), all.v0 = std::min(all.v0, b.v0), all.u1 = std::max(all.u1, b.u1), all.v1 = std::max(all.v1, b.v1);
     if (under.size() > 4000) return 0;
   }
+  // the stroke's own stretch twice on the texture: two of its triangles of one side, apart, over each other on the sheet
+  if (folds && under.size() <= 1500)
+    for (size_t i = 0; i < under.size() && !*folds; ++i)
+      for (size_t k = i + 1; k < under.size(); ++k) {
+        const Box &a = under[i], &b = under[k];
+        if ((sides[i] & sides[k]) == 0) continue;
+        if (a.u1 <= b.u0 || a.u0 >= b.u1 || a.v1 <= b.v0 || a.v0 >= b.v1 || !overlap(shapes[i], shapes[k])) continue;
+        *folds = true;
+        break;
+      }
   std::vector<Vec3> places;  // one for each other place found
   for (size_t t = 0; t < count && !under.empty(); ++t) {
     const Box b = box(t);
@@ -474,6 +496,52 @@ int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const r
     }
   }
   return static_cast<int>(places.size());
+}
+
+float BoxOnFace(const render::UnitSurface& s, const UnitStroke& stroke, const render::Model& model) {
+  if (!stroke.Boxed() || stroke.points.size() > 2) return 1;
+  const auto sides = PaintSides(stroke, model);
+  if (sides.empty() || sides[0].empty()) return 1;
+  const PaintPoint& at = sides[0][0];
+  const float scale = 1 / std::max(model.scale, 1e-6f), half = stroke.size * scale * 0.5f, high = stroke.height * scale * 0.5f;
+  // (as PaintSheet::DropAt lays it: within this of the box's plane, on a face turned within 72 degrees of it)
+  const float slack = std::min(stroke.size, stroke.height) * scale * 0.12f + std::max(half, high) * 0.01f;
+  Vec3 across, up;
+  VentAxes(at, stroke.turn, &across, &up);
+  const Vec3 n = at.normal;
+  const float reach = std::hypot(half, high) + slack;
+  std::vector<size_t> near;
+  for (size_t t = 0; t + 2 < s.corners.size(); t += 3) {
+    const Vec3 a = s.points[s.corners[t]], b = s.points[s.corners[t + 1]], c = s.points[s.corners[t + 2]];
+    const Vec3 f = Cross(b - a, c - a);
+    if (Length(f) < 1e-14f || Dot(Normalize(f), n) < 0.3f) continue;
+    const Vec3 q{std::clamp(at.at.x, std::min({a.x, b.x, c.x}), std::max({a.x, b.x, c.x})), std::clamp(at.at.y, std::min({a.y, b.y, c.y}), std::max({a.y, b.y, c.y})),
+                 std::clamp(at.at.z, std::min({a.z, b.z, c.z}), std::max({a.z, b.z, c.z}))};  // (the nearest point of its box)
+    if (Length(q - at.at) <= reach) near.push_back(t);
+  }
+  const int nx = 16, ny = std::clamp(static_cast<int>(16 * high / std::max(half, 1e-9f)), 3, 16);
+  int on = 0;
+  for (int j = 0; j < ny; ++j)
+    for (int i = 0; i < nx; ++i) {
+      const Vec3 q = at.at + across * (half * ((i + 0.5f) / nx * 2 - 1)) + up * (high * ((j + 0.5f) / ny * 2 - 1));
+      for (size_t t : near) {  // (Moller and Trumbore: the line through q along the normal meets the triangle within the slack)
+        const Vec3 a = s.points[s.corners[t]], e1 = s.points[s.corners[t + 1]] - a, e2 = s.points[s.corners[t + 2]] - a;
+        const Vec3 h = Cross(n, e2);
+        const float det = Dot(e1, h);
+        if (std::fabs(det) < 1e-14f) continue;
+        const Vec3 w = q - a;
+        const float u = Dot(w, h) / det;
+        if (u < 0 || u > 1) continue;
+        const Vec3 k = Cross(w, e1);
+        const float v = Dot(n, k) / det;
+        if (v < 0 || u + v > 1) continue;
+        if (std::fabs(Dot(e2, k) / det) <= slack) {
+          ++on;
+          break;
+        }
+      }
+    }
+  return static_cast<float>(on) / static_cast<float>(nx * ny);
 }
 
 std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const render::Model& model) {

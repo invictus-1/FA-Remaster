@@ -387,6 +387,13 @@ class World {
   // two pixels: only at the nearest zoom), in the paint's light and dark and in its relief, fading in with the magnification,
   // none at play zoom. 0: none (as before); 1 the default; the viewer's --unit-detail.
   float unitDetail = 1.0f;
+  // [finemetal] (Takumi's F7 C, MAP_TOOLS_SPEC.md; Chris 2026-12-09: built to be seen, off until he decides, the cost too) A
+  // unit's metal gains a small tiling detail of its own close to the camera, sized in world units and laid on its place at
+  // rest (so it rides the mesh): a brushed grain in its colour, gloss and relief, and sparse fine scratches, bright and glossy,
+  // by how much metal the surface is (none on team colour, on what glows, on a unit being built, on wrecks). Each scale fades
+  // out before a pixel grows over it, so it is crisp at any zoom and none of it is worked out at play zoom. 0: none (as before,
+  // the default); 1 as tuned; up to 2. The viewer's --fine-metal, Takumi's looks_set fine_metal.
+  float unitFineMetal = 0.0f;
   // [stealthlook] (Chris's big test: "Stealth on and off works though we have no effect for when a unit is stealthed ... in game
   // cybran has all units look a specific way") cloakLook: a cloaked unit (its script set FAF's cloak mesh, '<mesh>_cloak', the
   // shield shader of its faction: Blueprints.lua ExtractCloakMeshBlueprint) drawn as the original draws it, its body a
