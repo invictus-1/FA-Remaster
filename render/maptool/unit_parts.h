@@ -14,6 +14,7 @@
 #include "core/vfs.h"
 #include "map_lights.h"
 #include "part_space.h"
+#include "unit_faces.h"
 #include "unit_paint.h"
 
 namespace maptool {
@@ -72,6 +73,8 @@ struct UnitPart {
   int bone = -1;                           // it rides on this one (-1: the one it lies on)
   int count = 0;                           // a row's: so many (0: as many as fit)
   float gap = -1;                          // a row's, world units (below 0: the kit's)
+  std::string fill;                        // a plate's: face (it takes the shape of the flat face under each of its places), alike (on every one like it too)
+  int columns = 1, rows = 1;               // and is cut into so many
   float slack = -1;                        // a wire's: how much longer than its shortest way (below 0: 0.06; one that moves, what its turrets' turns ask for)
   float stiff = -1, sag = -1;              // a wire's, 0..1 (below 0: the kit's)
   int strands = 1;                         // a wire's: so many side by side
@@ -150,7 +153,9 @@ class PartMaker {
   };
   Frame Seat(const PaintPoint& at, render::Vec3 across, render::Vec3 up, float wide, float high, float thick, bool bends) const;
   bool Under(const Frame& f, float x, float y, float from, float most, float* height) const;
-  void AddPlate(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, int role, RawPart* raw, MadePart* made) const;
+  void AddPlate(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, int role, RawPart* raw, MadePart* made, const std::vector<FlatPoint>* shape = nullptr) const;
+  bool AddFaces(const KitPiece& piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, int role, RawPart* raw, MadePart* made, std::string* why) const;
+  const UnitFaces& Faces() const;
   void AddPiece(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, const std::vector<int>& roles, RawPart* raw, MadePart* made) const;
   bool AddWire(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, const std::vector<int>& armorRoles, const std::vector<int>& socketRoles, bool rough, RawPart* raw, MadePart* made, std::string* why) const;
   std::vector<render::Vec3> FixedWire(const render::WireEnds& ends, const std::vector<PaintPoint>& points, const UnitPart& part, float thick, float stiff, float sag, MadePart* made) const;
@@ -162,6 +167,7 @@ class PartMaker {
   float scale_ = 1, extent_ = 1;
   Hull hull_;
   mutable std::shared_ptr<const PartSpace> whole_, last_;
+  mutable std::shared_ptr<const UnitFaces> faces_;
 };
 
 // A wire's joints, or a part's corners, with the unit posed so: world units, the unit not turned.

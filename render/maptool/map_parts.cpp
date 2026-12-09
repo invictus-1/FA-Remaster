@@ -63,6 +63,8 @@ bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::stri
   auto take = [&v](const char* what, float* value, float none) { *value = NullGiven(v, what) ? none : static_cast<float>(v[what].NumberOr(*value)); };
   take("size", &p->size, 1), take("width", &p->width, 0), take("height", &p->height, 0), take("thickness", &p->thickness, 0), take("turn", &p->turn, 0), take("lift", &p->lift, 0);
   take("gap", &p->gap, -1), take("slack", &p->slack, -1), take("stiff", &p->stiff, -1), take("sag", &p->sag, -1);
+  p->columns = NullGiven(v, "columns") ? 1 : static_cast<int>(v["columns"].NumberOr(p->columns)), p->rows = NullGiven(v, "rows") ? 1 : static_cast<int>(v["rows"].NumberOr(p->rows));
+  text("fill", &p->fill);
   p->count = NullGiven(v, "count") ? 0 : static_cast<int>(v["count"].NumberOr(p->count));
   p->mirror = Yes(v["mirror"], p->mirror);
   take("strength", &p->strength, -1), take("twist", &p->twist, 0), take("socket_size", &p->socketSize, 1), take("armor_size", &p->armorSize, 1), take("armor_length", &p->armorLength, 1);
@@ -82,7 +84,8 @@ std::string ValuesJson(const UnitPart& p, const render::Model* model) {
   put("count", static_cast<float>(p.count), p.count > 0), put("gap", p.gap, p.gap >= 0), put("slack", p.slack, p.slack >= 0), put("stiff", p.stiff, p.stiff >= 0), put("sag", p.sag, p.sag >= 0);
   put("strength", p.strength, p.strength >= 0), put("strands", static_cast<float>(p.strands), p.strands > 1), put("twist", p.twist, p.twist != 0), put("socket_size", p.socketSize, p.socketSize != 1);
   put("armor_size", p.armorSize, p.armorSize != 1), put("armor_length", p.armorLength, p.armorLength != 1), put("armor_turn", p.armorTurn, p.armorTurn != 0), put("armor_gap", p.armorGap, p.armorGap > -8);
-  for (const auto& [name, value] : {std::pair{"tone", &p.tone}, std::pair{"glow", &p.glow}, std::pair{"socket", &p.socket}, std::pair{"armor", &p.armor}, std::pair{"armor_tone", &p.armorTone}})
+  put("columns", static_cast<float>(p.columns), p.columns > 1), put("rows", static_cast<float>(p.rows), p.rows > 1);
+  for (const auto& [name, value] : {std::pair{"fill", &p.fill}, std::pair{"tone", &p.tone}, std::pair{"glow", &p.glow}, std::pair{"socket", &p.socket}, std::pair{"armor", &p.armor}, std::pair{"armor_tone", &p.armorTone}})
     if (!value->empty()) out += ",\"" + std::string(name) + "\":" + Quoted(*value);
   if (model && p.bone >= 0) out += ",\"bone\":" + Quoted(BoneName(*model, p.bone));
   return out + ",\"mirror\":" + YesNo(p.mirror);
@@ -572,8 +575,8 @@ std::vector<std::vector<Vec3>> MapCommands::PartPreview(const std::string& unit,
   UnitPart p;
   bool wire = false;
   std::string why;
-  if (!f || pixels.empty() || !NewPart(values, unit, &p, &wire, &why) || !PaintPath(camera, pixels, width, height, unit, wire ? "fill" : "line", &p.points, &why)) return {};
-  if (!wire) p.points = Simpler(p.points, Length(picture_->world()->models.Unit(unit)->boundsMax - picture_->world()->models.Unit(unit)->boundsMin) * 0.0005f);
+  if (!f || pixels.empty() || !NewPart(values, unit, &p, &wire, &why) || !PaintPath(camera, pixels, width, height, unit, wire || !p.fill.empty() ? "fill" : "line", &p.points, &why)) return {};
+  if (!wire && p.fill.empty()) p.points = Simpler(p.points, Length(picture_->world()->models.Unit(unit)->boundsMax - picture_->world()->models.Unit(unit)->boundsMin) * 0.0005f);
   if (wire && p.points.size() == 1) {  // (its first end alone: the socket's place)
     if (const KitPiece* piece = KitOf(p.kit)->Piece(p.piece); piece->socket.empty()) return {};
     else p.piece = piece->socket;
@@ -700,7 +703,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     UnitParts parts = again && last ? *undo_.back().unitPartsBefore : *PartsOf(unit);  // (again: the one this is in place of was never there)
     UnitPart p;
     bool wire = false;
-    if (!NewPart(v, unit, &p, &wire, &why) || !PartPlaces(v, unit, wire, &p.points, &why)) return failed(why);
+    if (!NewPart(v, unit, &p, &wire, &why) || !PartPlaces(v, unit, wire || !p.fill.empty(), &p.points, &why)) return failed(why);
     if (parts.parts.size() >= 500) return failed("a unit has 500 parts at most");
     p.id = parts.next++;
     parts.parts.push_back(p);
@@ -741,7 +744,7 @@ bool MapCommands::DoParts(const std::string& name, const JsonValue& v) {
     p->points.front().starts = true;
   } else if (!v["pixels"].items.empty() || !v["places"].items.empty()) {
     std::vector<PaintPoint> to;
-    if (!PartPlaces(v, unit, wire || point, &to, &why)) return failed(why);
+    if (!PartPlaces(v, unit, wire || point || !p->fill.empty(), &to, &why)) return failed(why);
     if (!point) p->points = std::move(to);
     else if (Yes(v["insert"], false)) to[0].starts = false, p->points.insert(p->points.begin() + static_cast<ptrdiff_t>(point), to[0]);
     else to[0].starts = p->points[point - 1].starts, p->points[point - 1] = to[0];

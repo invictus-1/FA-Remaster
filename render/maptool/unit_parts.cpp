@@ -54,17 +54,7 @@ std::vector<std::array<uint32_t, 3>> Ears(const std::vector<Flat>& p) {
 }
 
 // An outline drawn in by `inset`.
-std::vector<Flat> Inset(const std::vector<Flat>& p, float inset) {
-  std::vector<Flat> out(p.size());
-  for (size_t i = 0; i < p.size(); ++i) {
-    const Flat a = p[(i + p.size() - 1) % p.size()], b = p[i], c = p[(i + 1) % p.size()];
-    const float l0 = std::max(std::hypot(b[0] - a[0], b[1] - a[1]), 1e-9f), l1 = std::max(std::hypot(c[0] - b[0], c[1] - b[1]), 1e-9f);
-    const Flat m = {-(b[1] - a[1]) / l0 - (c[1] - b[1]) / l1, (b[0] - a[0]) / l0 + (c[0] - b[0]) / l1};
-    const float half = std::max((m[0] * m[0] + m[1] * m[1]) * 0.5f, 0.2f);  // (1 + the cosine between its two sides)
-    out[i] = {b[0] + m[0] / half * inset, b[1] + m[1] / half * inset};
-  }
-  return out;
-}
+std::vector<Flat> Inset(const std::vector<Flat>& p, float inset) { return DrawnIn(p, inset); }
 
 // Along one side of a piece, from `half` to `to`: `keep` at its rim stays as it is.
 float Grown(float v, float half, float to, float keep) {
@@ -228,9 +218,9 @@ PartMaker::Frame PartMaker::Seat(const PaintPoint& p, Vec3 across, Vec3 up, floa
   return f;
 }
 
-void PartMaker::AddPlate(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, int role, RawPart* raw, MadePart* made) const {
+void PartMaker::AddPlate(const KitPiece& piece, const UnitPart& part, const Frame& f, float wide, float high, int bone, bool flip, int role, RawPart* raw, MadePart* made, const std::vector<FlatPoint>* shape) const {
   const float own = part.size, x0 = piece.size[0] * own * 0.5f, y0 = piece.size[1] * own * 0.5f, x1 = wide * 0.5f, y1 = high * 0.5f;
-  const float thick = part.thickness > 0 ? part.thickness : piece.size[2] * own, tall = thick / piece.size[2], kept = std::min({1.0f, x1 / x0, y1 / y0});
+  const float thick = part.thickness > 0 ? part.thickness : piece.size[2] * own, tall = thick / piece.size[2], kept = shape ? 1.0f : std::min({1.0f, x1 / x0, y1 / y0});
   // its corners keep their shape, what lies between them stretches
   auto grow = [kept](float v, float half, float to) {
     const float off = std::min(std::fabs(v), half), u = off / half, w = std::clamp((u - 0.15f) / 0.4f, 0.0f, 1.0f);
@@ -244,7 +234,8 @@ void PartMaker::AddPlate(const KitPiece& piece, const UnitPart& part, const Fram
     const Flat m = {(a[0] + b[0]) * 0.5f, (a[1] + b[1]) * 0.5f};
     self(self, a, m, deep - 1), self(self, m, b, deep - 1);
   };
-  for (size_t i = 0; i < piece.outline.size(); ++i) {
+  if (shape) outline = *shape;
+  for (size_t i = 0; i < piece.outline.size() && !shape; ++i) {
     const Flat a = piece.outline[i], b = piece.outline[(i + 1) % piece.outline.size()];
     put(put, {grow(a[0] * own, x0, x1), grow(a[1] * own, y0, y1)}, {grow(b[0] * own, x0, x1), grow(b[1] * own, y0, y1)}, 4);
   }
@@ -337,6 +328,82 @@ void PartMaker::AddPiece(const KitPiece& piece, const UnitPart& part, const Fram
   for (size_t i = 0; i < 5; ++i) made->lines.back().push_back({bone, f.Place(xs[i], ys[i], part.lift + thick * 0.5f) * (1 / scale_), f.out, i == 0});
 }
 
+const UnitFaces& PartMaker::Faces() const {
+  if (!faces_) faces_ = std::make_shared<const UnitFaces>(*surface_, scale_, extent_);
+  return *faces_;
+}
+
+// Plates in the shape of the unit's own flat faces.
+bool PartMaker::AddFaces(const KitPiece& piece, const UnitPart& part, const std::vector<std::vector<PaintPoint>>& sides, int role, RawPart* raw, MadePart* made, std::string* why) const {
+  if (part.fill != "face" && part.fill != "alike") return *why = "fill is face or alike", false;
+  std::vector<int> all;
+  for (const std::vector<PaintPoint>& side : sides)
+    for (const PaintPoint& p : side) {
+      const int face = Faces().At(p);
+      if (face < 0 && &side == &sides[0]) return *why = "there is no flat face there", false;
+      if (face < 0) continue;
+      for (int f : part.fill == "alike" ? Faces().Alike(face) : std::vector<int>{face})
+        if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
+    }
+  if (all.size() > 600) return *why = std::to_string(all.size()) + " faces are alike there: 600 are the most", false;
+  float deepest = 0;
+  for (const Flat& e : piece.edge) deepest = std::max(deepest, e[0]);
+  const float gap = part.gap >= 0 ? part.gap : piece.gap * part.size, thick = part.thickness > 0 ? part.thickness : piece.size[2] * part.size, c = std::cos(part.turn * kDegree), s = std::sin(part.turn * kDegree);
+  size_t covered = 0, narrow = 0, holes = 0;
+  for (size_t i = 0; i < all.size(); ++i) {
+    const UnitFace& face = Faces().All()[static_cast<size_t>(all[i])];
+    if (i) {  // (one found by itself, with other things on it or against another part of the unit: left as it is)
+      size_t hit = 0, looked = 0;
+      for (const auto& t : Ears(face.outline)) {
+        Hull::Hit h;
+        const Flat a = face.outline[t[0]], b = face.outline[t[1]], d = face.outline[t[2]];
+        hit += hull_.Cast(face.Place({(a[0] + b[0] + d[0]) / 3, (a[1] + b[1] + d[1]) / 3}) + face.normal * (extent_ * 0.0005f), face.normal, std::max(thick * 2, extent_ * 0.01f), &h), ++looked;
+      }
+      if (hit * 2 > looked && ++covered) continue;
+    }
+    const std::vector<Flat> whole = RoomFor(face.outline, gap);
+    if (whole.empty() && ++narrow) continue;
+    holes += face.holes;
+    const std::vector<Flat> inside = DrawnIn(whole, gap);
+    // cut into columns and rows, along its turned axes
+    float low[2] = {1e30f, 1e30f}, high[2] = {-1e30f, -1e30f};
+    const float axes[2][2] = {{c, -s}, {s, c}};
+    for (const Flat& p : inside)
+      for (int k = 0; k < 2; ++k) low[k] = std::min(low[k], p[0] * axes[k][0] + p[1] * axes[k][1]), high[k] = std::max(high[k], p[0] * axes[k][0] + p[1] * axes[k][1]);
+    const int count[2] = {std::clamp(part.columns, 1, 60), std::clamp(part.rows, 1, 60)};
+    const float step[2] = {(high[0] - low[0] + gap) / static_cast<float>(count[0]), (high[1] - low[1] + gap) / static_cast<float>(count[1])};
+    size_t made0 = 0;
+    for (int x = 0; x < count[0]; ++x)
+      for (int y = 0; y < count[1]; ++y) {
+        std::vector<Flat> one = inside;
+        const int at[2] = {x, y};
+        for (int k = 0; k < 2; ++k) {
+          const float from = low[k] + step[k] * static_cast<float>(at[k]);
+          if (at[k]) one = CutOff(one, -axes[k][0], -axes[k][1], -from);
+          if (at[k] + 1 < count[k]) one = CutOff(one, axes[k][0], axes[k][1], from + step[k] - gap);
+        }
+        if (one.size() < 3 || AreaOf(one) < step[0] * step[1] * 0.03f) continue;
+        Flat least = {1e30f, 1e30f}, most = {-1e30f, -1e30f};
+        for (const Flat& p : one) least = {std::min(least[0], p[0]), std::min(least[1], p[1])}, most = {std::max(most[0], p[0]), std::max(most[1], p[1])};
+        const float wide = most[0] - least[0], tall = most[1] - least[1], inset = std::min(part.size, 0.42f * std::min(wide, tall) / std::max(deepest, 1e-6f));
+        one = RoomFor(one, deepest * inset);
+        if (one.empty()) continue;
+        const Flat m = {(least[0] + most[0]) * 0.5f, (least[1] + most[1]) * 0.5f};
+        for (Flat& p : one) p = {p[0] - m[0], p[1] - m[1]};
+        Frame f;
+        f.at = face.Place(m), f.across = face.across, f.up = face.up, f.out = face.normal;
+        AddPlate(piece, part, f, wide, tall, face.bone, false, role, raw, made, &one);
+        ++made->pieces, ++made0;
+      }
+    narrow += made0 == 0;
+  }
+  if (!made->pieces) return *why = "the face is too narrow for this plate's edge and gap: smaller size or gap", false;
+  if (part.fill == "alike") made->notes.push_back("on " + std::to_string(all.size() - covered - narrow) + (all.size() - covered - narrow == 1 ? " face" : " faces") + (covered ? "; " + std::to_string(covered) + " more like it have something on them" : ""));
+  if (narrow) made->notes.push_back(std::to_string(narrow) + " faces are too narrow for it");
+  if (holes) made->notes.push_back("things stand on " + std::to_string(holes) + " of the faces: look whether the plate goes through them");
+  return true;
+}
+
 std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& part, bool rough, std::string* why) const {
   const KitPiece* piece = kit.Piece(part.piece);
   if (!piece) return *why = "the kit " + kit.name + " has no piece \"" + part.piece + "\"", nullptr;
@@ -384,7 +451,12 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
   const std::vector<std::vector<PaintPoint>> sides = PaintSides(both, *model_);
   const float wide0 = part.width > 0 ? part.width : piece->size[0] * part.size, high = part.height > 0 ? part.height : piece->size[1] * part.size;
   const float thick = part.thickness > 0 ? part.thickness : piece->size[2] * part.size;
+  if (!part.fill.empty()) {
+    if (piece->kind != "plate") return *why = "fill is for plates", nullptr;
+    if (!AddFaces(*piece, part, sides, roles[static_cast<size_t>(piece->role)], &raw, made.get(), why)) return nullptr;
+  }
   for (const std::vector<PaintPoint>& side : sides) {
+    if (!part.fill.empty()) break;
     const bool flip = &side != &sides[0];
     std::vector<PaintPoint> points = side;
     if (part.bone >= 0) {

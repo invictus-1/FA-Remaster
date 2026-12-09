@@ -111,7 +111,7 @@ It starts the program when the first command comes, and pictures come back as pi
 ## Parts on units
 
 Plates, ready-made pieces and wires from a faction's kit, put on any unit (the `part_` commands; `part_kits` lists them, with `picture` as a picture too).
-A plate lies on the surface and bends with it; its edges, corners and gaps keep their width at every size. A wire has a start, places it passes over, and an end, with a socket at both.
+A plate lies on the surface and bends with it; its edges, corners and gaps keep their width at every size. A plate with `fill` takes the shape of the unit's own flat face there, or of every face like it, whole or cut into columns and rows. A wire has a start, places it passes over, and an end, with a socket at both.
 With both ends on one part of the unit it is laid round what is in its way. Between two parts that move against each other (turret and barrel) it moves with them, in the game as here, and picks its own length from what its turrets may turn. `part_check` turns every turret and barrel through its range and names what gets too short or goes into something.
 A wire may have armour over it (shape, size, length, gap, which side, tone), several strands twisted round each other, its own sockets; every tone may be a colour of one's own, and its lights any colour, the army's, or off. `part_style` keeps such a look under a name, for any unit.
 A wire across a turret that turns all round is refused: it would be wound up.

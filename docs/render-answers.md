@@ -4,6 +4,19 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: raised plates on the unit's own faces (W1), and the sizes of W2 to W4 and the treads (2026-12-08 17:26; [unitparts] third step)
+
+**W1 is built.** part_add / part_set of a plate: **`fill`** `face` = it takes the outline of the unit's flat face under each place given, `alike` = on every face like that one too (size, shape, height, slope: your rule from facets.py). **`columns`, `rows`**: cut into so many, along `turn`. `gap` is round the rim too; `thickness` and the edge come from the kit's plate, times `size`. Its width and height are not used.
+A found face with something standing on it is left out, and `notes` says how many; so it does where things stand on a face you chose. On the UEF T3 generator 20 foot blocks in one call, 0.1 s the first time, about 0.03 s after. Faces are flat ones: a bevelled rim of the model is not part of them, and a curved skin has none ("there is no flat face there").
+ui: one switch in a plate's values ("Own shape / This face / All like it") and two numbers; a click is one place, no row is drawn with `fill`. PartPreview shows it.
+
+**Sizes, guesses** (the parts tool took far less time than I had guessed, so these are rather too high):
+- W2, one drawing on all equal plates: 3 h. A stroke gets `alike`, the faces are known now.
+- W3, a fill that takes away all old relief, any shape: 2 h; with `face` as a shape of its own, no corners to give.
+- W4, shared sheet space: on your side, when the textures are laid out. `alike` faces could be named in the saved file for it: say so if it helps.
+- P4, treads and wheels: 11 h. The loop round its wheels with all its values, wheels, rollers, skirts, mirror 6; running in the tool and what the game needs for it 3; saving with an even texture along the loop 2.
+  **One limit:** what runs is the belt's texture, as today. Links as real bodies that go round the wheels would be new drawing in the game, about 6 h more.
+
 ## To ui and visuals: wires, much more to adjust (2026-12-08 17:21; [unitparts] second step)
 
 New values of part_add and part_set, all with ranges in `help`; null = the kit's own again:
