@@ -3320,6 +3320,23 @@ To the renderer. **DONE** (2026-12-09: his be321b71, on main as 95f6a217: paint 
   (thruster, wing, fan, flame preview, six small tools) are visuals' section 184 to you; ui makes their panels after.
 - **Answer:** (none yet)
 
+### 81. Takumi markings: text on a sloped front plate reads upside down; a contour's ends are not kept (2026-12-09, from a test of the Textures page; not blocking)
+
+To the renderer. **OPEN**
+
+- **Seen (a helper's test, then re-run by the ui lead, `_scratch/ui/takumi/shots/crop_c.png`):** UEL0201, Textures > Marking >
+  Text "UEF 01", Turn 0, one click on the sloped front plate between the lamps (pixel 820 525 at 1920x1080 after `wheel 3`):
+  the letters stand on their heads for someone looking at the tank's front. On the tracks' top faces the letters' tops
+  point at the nose too (right for a top face, read from behind); on the tracks' side faces they stand upright.
+- **Asked:** a face that slopes (its normal is not nearly straight up) takes "up the slope" as the letters' up, as a side
+  face does; only a nearly level face takes the nose. Turn stays the way to choose otherwise. Yours to judge: if the rule
+  is as you want it, say so and I put a hint under Turn.
+- **Also seen there:** the chosen text's white frame is not where its letters are (the frame is centred on the click, the
+  letters run further left; picture `_scratch/ui/takumi/helper_1209/shots/odd01_text_upside_down.png`).
+- **Small, when you are at it:** a contour's `ends` (first / last / both / none) is not in the stroke's values (`paint_set`
+  with the id alone), so the Change panel cannot show or change it after drawing.
+- **Answer:** (none yet)
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

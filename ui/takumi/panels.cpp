@@ -2926,6 +2926,7 @@ struct Panels::Impl {
     bool alike = false;          // on all plates like it
     int places = 0;              // a drawn one's (0: to be drawn)
     int markShape = 0;           // a marking's: text, stripes, chevrons, band, arrow, ring
+    float markHigh[6] = {0.04f, 0.06f, 0.06f, 0.06f, 0.08f, 0.2f};  // each shape's own height while drawing (letters are small, a ring is as high as wide)
     char text[33] = "UEF 01";
     float color2[3] = {-1, -1, -1}, wear_ = 0.35f, stripes = 5;
     bool stencil = true;
@@ -3419,7 +3420,7 @@ struct Panels::Impl {
       Gap(8);
     }
     if (t == kPaintFinish && (k.places ? k.wear : Wear())) {  // the wear brush
-      const Slid amount = Slider("Clean to worn", &k.amount, -1, 1, {.unit = "%", .as = 100, .plain = 0.5f});
+      const Slid amount = Slider("Wear", &k.amount, -1, 1, {.unit = "%", .as = 100, .plain = 0.5f});
       Tip("Below 0 it cleans the metal, above 0 it wears it more");
       slid(amount);
       size("Size", &k.size, 0.003f, 0.4f, 0.05f);
@@ -3442,9 +3443,11 @@ struct Panels::Impl {
       const char* first[] = {"Text", "Stripes", "Chevrons"};
       const char* second[] = {"Band", "Arrow", "Ring"};
       int a = k.markShape < 3 ? k.markShape : -1, b = k.markShape >= 3 ? k.markShape - 3 : -1;
+      const int shapeWas = k.markShape;
       if (Choice("##markshape1", first, 3, &a)) k.markShape = a, slid({true, true});
       Gap(6);
       if (Choice("##markshape2", second, 3, &b)) k.markShape = 3 + b, slid({true, true});
+      if (k.markShape != shapeWas && !k.places) k.markHigh[shapeWas] = k.height, k.height = k.markHigh[k.markShape];  // (a drawn one keeps its height)
       Gap(10);
       if (k.markShape == 0) {
         if (Search("##marktext", k.text, sizeof(k.text), "Letters, like UEF 401", false)) {
@@ -4005,7 +4008,7 @@ struct Panels::Impl {
 
   int partHow = 0;               // Add, Change, Check, Old
   std::string partsOf, partKit, partPiece;
-  maptool::UnitPart partInks[10], partEdit;  // what is added next, by its kind; the chosen one
+  maptool::UnitPart partInks[11], partEdit;  // what is added next, by its kind; the chosen one
   uint32_t partChosen = 0;
   std::vector<std::pair<float, float>> partPixels;  // the first place of the one being set
   Vec3 partFirst;                                   // that place in the world
@@ -4038,8 +4041,8 @@ struct Panels::Impl {
       if (k.name == name) return &k;
     return nullptr;
   }
-  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel, kLight, kThruster };
-  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : p.kind == "light" ? kLight : p.kind == "thruster" ? kThruster : kPiece; }
+  enum { kPlate, kPiece, kWire, kArmor, kBarrel, kTurret, kTread, kWheel, kLight, kThruster, kWing };
+  static int KindOf(const maptool::KitPiece& p) { return p.kind == "plate" ? kPlate : p.kind == "wire" ? kWire : p.kind == "armor" ? kArmor : p.kind == "barrel" ? kBarrel : p.kind == "turret" ? kTurret : p.kind == "tread" ? kTread : p.kind == "wheel" ? kWheel : p.kind == "light" ? kLight : p.kind == "thruster" ? kThruster : p.kind == "wing" ? kWing : kPiece; }
   ImTextureID PartPicture(const maptool::Kit& kit, const maptool::KitPiece& piece) {
     std::unique_ptr<ImTextureData>& t = partPictures[kit.name + "/" + piece.name];
     if (!t) {
@@ -4902,6 +4905,266 @@ struct Panels::Impl {
     value("Heat haze", "haze", &e.haze, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}, "How much the air behind it bends");
     value("Its light", "light", &e.light, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}, "On the hull and the ground");
     Gap(10);
+  }
+
+  // --- wings, fins, canards and blades: a planform with a profile (part_wing) ---
+
+  int wingTab = 0, wingFrom = 0;  // wingFrom: a new one takes its piece's shape, or the original's outline between two clicks
+  maptool::WingShape wingEdit;
+  bool wingTwin = true;
+  std::vector<ImVec2> wingClicks;  // the root clicked, while the original's outline is copied
+  render::Camera wingView;
+  int wingGrab = -1;               // the outline's dot held: station * 2, + 1 its trailing one
+  // What part_wing takes of a wing's shape: all of it, so that it is what the panel shows.
+  static std::string WingValues(const maptool::WingShape& s) {
+    std::string all = maptool::WingJson(s);
+    all = all.substr(1, all.size() - 2);
+    // (an empty list of stations is refused; its plan, sent with it, takes them away)
+    if (const size_t none = all.rfind(",\"stations\":[]"); s.stations.empty() && none != std::string::npos) all.erase(none);
+    return all;
+  }
+  // Adding one: a click where its root's front corner lies; or two on the original's own wing, whose outline it takes.
+  void WingsPanel(const maptool::KitPiece& piece) {
+    Heading(piece.title.c_str());
+    const char* ways[] = {"Its own shape", "The original's"};
+    if (Choice("##wingfrom", ways, 2, &wingFrom)) wingClicks.clear();
+    Tip("The original's: it takes the outline, the size and the place of a wing the unit already has");
+    Gap(8);
+    Hint(wingFrom == 0 ? "Click on the unit where the front corner of its root lies. It goes out to that side."
+         : wingClicks.empty() ? "Click on the original's wing where it leaves the body, a little outside it."
+                              : "Now click on that wing's tip.");
+    Gap(8);
+    SwitchCard("Its twin too", "The same on the unit's other side. Off for a fin in the middle.", &wingTwin);
+  }
+  void AddWingMouse(ImVec2 m, bool free, bool clicked) {
+    maptool::MapCommands::HullPoint hull;
+    const bool over = free && commands->HullAt(m.x, m.y, Window().x, Window().y, &hull) && hull.unit == partsOf;
+    if (!wingClicks.empty() && !SameView(wingView, commands->camera)) wingClicks.clear(), Say("The view moved: click its root again.");
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const ImVec2& c : wingClicks) list->AddCircleFilled(c, S(4), IM_COL32_WHITE), list->AddLine(c, m, IM_COL32(255, 255, 255, 150), S(1.5f));
+    if (over) list->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE);
+    if (!clicked) return;
+    if (!over) return Say("Click on the unit itself.");
+    if (commands->Busy()) return;
+    const std::string start = "{\"kit\":" + maptool::Quoted(partKit) + ",\"preset\":" + maptool::Quoted(partPiece) + ",\"mirror\":" + (wingTwin ? "true" : "false");
+    const auto chosen = [this](const JsonValue& v) { partChosen = static_cast<uint32_t>(v["id"].NumberOr(0)), partHow = 1, wingTab = 0; };
+    if (wingFrom == 0) return Run("part_wing", start + ",\"pixels\":[" + Pixel(m.x, m.y) + "]" + PartWindow() + "}", chosen);
+    if (wingClicks.empty()) return wingView = commands->camera, wingClicks.push_back(m);
+    const ImVec2 root = wingClicks[0];
+    wingClicks.clear();
+    Run("part_wing", start + ",\"copy\":true,\"pixels\":[" + Pixel(root.x, root.y) + "," + Pixel(m.x, m.y) + "]" + PartWindow() + "}", chosen);
+  }
+  // Its outline seen from above, its root on the left and its leading edge at the top: the dots are dragged, a double click adds or takes one.
+  Slid WingOutline(maptool::WingShape* s, float span, float chord) {
+    Slid slid;
+    std::vector<maptool::WingStation> shown = s->stations;
+    const bool own = shown.size() >= 2;
+    if (!own) {  // (its plan's, at five places)
+      shown.clear();
+      for (int i = 0; i < 5; ++i) {
+        const float u = static_cast<float>(i) / 4;
+        shown.push_back({u, maptool::WingLead(*s, span, chord, u) / std::max(chord, 1e-4f), 1 - (1 - s->taper) * (s->plan == "delta" ? u : std::pow(u, 1 + 0.5f * std::max(s->curve, 0.0f)))});
+      }
+    }
+    float low = 0, high = 1;
+    for (const maptool::WingStation& t : shown) low = std::min(low, t.lead), high = std::max(high, t.lead + t.chord);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float wide = Room(), tall = S(150), edge = S(12);
+    ImGui::InvisibleButton("##wingoutline", ImVec2(wide, tall));
+    const bool hovered = ImGui::IsItemHovered(), pressed = ImGui::IsItemActivated(), held = ImGui::IsItemActive();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(at, ImVec2(at.x + wide, at.y + tall), Ink(0.05f), S(kRoundInside));
+    // (true to its shape: one scale for its span and its chords)
+    const float each = std::min((wide - edge * 2) / std::max(span, 1e-4f), (tall - edge * 2) / std::max((high - low) * chord, 1e-4f));
+    const float left = at.x + (wide - span * each) / 2, top = at.y + (tall - (high - low) * chord * each) / 2;
+    const auto place = [&](float u, float back) { return ImVec2(left + u * span * each, top + (back - low) * chord * each); };
+    std::vector<ImVec2> line;
+    for (const maptool::WingStation& t : shown) line.push_back(place(t.at, t.lead));
+    for (size_t i = shown.size(); i-- > 0;) line.push_back(place(shown[i].at, shown[i].lead + shown[i].chord));
+    list->AddConvexPolyFilled(line.data(), static_cast<int>(line.size()), Ink(0.16f));  // (a hooked one is not convex: its fill is only a hint)
+    list->AddPolyline(line.data(), static_cast<int>(line.size()), Ink(0.6f), S(1.5f), ImDrawFlags_Closed);
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    int under = -1;
+    float nearest = S(11) * S(11);
+    for (size_t i = 0; i < shown.size(); ++i)
+      for (int e = 0; e < 2; ++e) {
+        const ImVec2 dot = place(shown[i].at, shown[i].lead + (e ? shown[i].chord : 0));
+        const float far = (dot.x - mouse.x) * (dot.x - mouse.x) + (dot.y - mouse.y) * (dot.y - mouse.y);
+        if (hovered && far < nearest) nearest = far, under = static_cast<int>(i) * 2 + e;
+      }
+    if (pressed) wingGrab = under;
+    if (!held && !ImGui::IsItemDeactivated()) wingGrab = -1;
+    const int lit = held ? wingGrab : under;
+    for (size_t i = 0; i < shown.size(); ++i)
+      for (int e = 0; e < 2; ++e) {
+        const ImVec2 dot = place(shown[i].at, shown[i].lead + (e ? shown[i].chord : 0));
+        const bool on = lit == static_cast<int>(i) * 2 + e;
+        list->AddCircleFilled(dot, S(on ? 5 : 3.5f), on ? look.theme->accent : IM_COL32_WHITE);
+      }
+    const float u = std::clamp((mouse.x - left) / std::max(span * each, 1e-4f), 0.0f, 1.0f), back = low + (mouse.y - top) / std::max(chord * each, 1e-4f);
+    if (hovered && ImGui::IsMouseDoubleClicked(0)) {
+      wingGrab = -1;
+      if (under >= 0 && own && shown.size() > 2 && under / 2 > 0 && under / 2 + 1 < static_cast<int>(shown.size())) shown.erase(shown.begin() + under / 2);  // (its root and its tip stay)
+      else if (under < 0 && shown.size() < 24) {  // one more, where the outline is there
+        size_t next = 1;
+        while (next + 1 < shown.size() && shown[next].at < u) ++next;
+        const maptool::WingStation &a = shown[next - 1], &b = shown[next];
+        const float t = std::clamp((u - a.at) / std::max(b.at - a.at, 1e-4f), 0.05f, 0.95f);
+        shown.insert(shown.begin() + static_cast<std::ptrdiff_t>(next), {a.at + (b.at - a.at) * t, a.lead + (b.lead - a.lead) * t, a.chord + (b.chord - a.chord) * t});
+      } else return slid;
+      s->stations = shown;
+      return {true, true};
+    }
+    if (held && wingGrab >= 0 && wingGrab / 2 < static_cast<int>(shown.size()) && ImGui::IsMouseDragging(0, S(2))) {
+      const size_t i = static_cast<size_t>(wingGrab / 2);
+      maptool::WingStation& t = shown[i];
+      if (i > 0 && i + 1 < shown.size()) t.at = std::clamp(u, shown[i - 1].at + 0.02f, shown[i + 1].at - 0.02f);
+      if (wingGrab % 2) t.chord = std::clamp(back - t.lead, 0.02f, 10.0f);
+      else if (i > 0) {  // (its trailing edge stays where it is; its root's front corner is where the wing begins)
+        const float end = t.lead + t.chord;
+        t.lead = std::clamp(back, -20.0f, end - 0.02f), t.chord = end - t.lead;
+      }
+      s->stations = shown, slid.changed = true;
+    }
+    if (ImGui::IsItemDeactivated() && wingGrab >= 0) slid.done = true, wingGrab = -1;
+    Gap(4);
+    Hint("Its root is on the left, its front at the top. Drag a dot. A double click on the outline adds one, on a dot takes it away.");
+    return slid;
+  }
+  // A wing chosen: its shape, its profile, and what is on it.
+  Slid WingChange(const maptool::Kit& kit, const maptool::KitPiece& piece, const maptool::UnitPart& p, maptool::UnitPart* edit, float madeSpan, float madeChord) {
+    Slid all;
+    if (!dragging && !commands->Busy()) wingEdit = p.wing.plan.empty() ? piece.wing : p.wing;
+    maptool::WingShape& s = wingEdit;
+    const char* tabs[] = {"Its shape", "Its profile", "On it"};
+    Choice("##wingtab", tabs, 3, &wingTab);
+    Gap(10);
+    const SliderLook percent{.unit = "%", .as = 100}, degrees{.unit = "\xC2\xB0"};
+    const auto whole = [&](const char* label, float* v, float most, const char* tip) {
+      const Slid w = Slider(label, v, 0, most, {.plain = 0});
+      if (w.changed) *v = std::round(*v);
+      if (tip[0]) Tip(tip);
+      Both(&all, w);
+    };
+    const auto words = [&](const char* id, const char* const* names, const char* const* values, int count, std::string* word) {
+      int now = 0;
+      for (int i = 1; i < count; ++i)
+        if (*word == values[i]) now = i;
+      if (Choice(id, names, count, &now)) *word = values[now], all = {true, true};
+    };
+    const float times = std::max(edit->size, 0.05f), span = s.span > 0 ? s.span : madeSpan > 0 ? madeSpan / times : PaintSize() * 0.25f, chord = s.chord > 0 ? s.chord : madeChord > 0 ? madeChord / times : span * 0.45f;
+    if (wingTab == 0) {
+      Both(&all, WingOutline(&s, span, chord));
+      Gap(8);
+      const struct {
+        const char *plan, *name;
+      } plans[] = {{"straight", "Straight"}, {"trapezoid", "Trapezoid"}, {"swept", "Swept"}, {"delta", "Delta"}, {"forward", "Forward"}, {"crescent", "Crescent"}, {"blade", "Blade"}};
+      const bool byHand = s.stations.size() >= 2;
+      const float fourth = (Room() / look.scale - 24) / 4;
+      for (int i = 0; i < 7; ++i) {
+        if (i % 4) ImGui::SameLine(0, S(8));
+        else if (i) Gap(8);
+        const bool on = !byHand && s.plan == plans[i].plan;
+        if (Button(plans[i].name, {.on = on, .enabled = !commands->Busy(), .width = fourth}) && !on) Run("part_wing", "{\"id\":" + std::to_string(p.id) + ",\"plan\":" + maptool::Quoted(plans[i].plan) + "}");
+      }
+      if (byHand) Gap(6), Hint("Its outline is drawn by hand. A plan takes its place.");
+      Gap(10);
+      float is = span;
+      const Slid longer = Slider("Span", &is, 0.02f, std::max(PaintSize() * 1.5f, span * 2), {.unit = "cm", .as = 100, .bySquare = true, .plain = PaintSize() * 0.25f});
+      if (longer.changed) s.span = is;
+      Tip("From its root to its tip");
+      Both(&all, longer);
+      is = chord;
+      const Slid deeper = Slider("Chord", &is, 0.02f, std::max(PaintSize() * 1.5f, chord * 2), {.unit = "cm", .as = 100, .bySquare = true, .plain = span * 0.45f});
+      if (deeper.changed) s.chord = is;
+      Tip("Its root, from front to back");
+      Both(&all, deeper);
+      if (!byHand) {
+        Both(&all, Slider("Taper", &s.taper, 0.02f, 3, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
+        Tip("Its tip's chord against its root's");
+        Both(&all, Slider("Sweep", &s.sweep, -70, 75, {.unit = "\xC2\xB0", .plain = 0}));
+        Tip("Its leading edge, back; below 0 forward");
+        Both(&all, Slider("Bow", &s.curve, -3, 3, {.digits = 1, .plain = 0}));
+        Tip("How its leading edge bows: 1 a crescent, 2 with a forward sweep a blade");
+        whole("Straight pieces", &s.steps, 6, "A bowed edge made of so many straight pieces, as the Cybran build. 0: smooth");
+      }
+      whole("Saw teeth", &s.teeth, 6, "Cut into its trailing edge");
+      if (s.teeth > 0.5f) Both(&all, Slider("Their depth", &s.tooth, 0.05f, 0.7f, percent));
+      Heading("How it stands");
+      Both(&all, Slider("Rise", &s.dihedral, -90, 90, {.unit = "\xC2\xB0", .plain = 0}));
+      Tip("Up from level. 90: it stands, a fin");
+      Both(&all, Slider("Twist", &s.twist, -30, 30, {.unit = "\xC2\xB0", .plain = 0}));
+      Tip("Its tip's nose up");
+      Both(&all, Slider("Pitch", &s.pitch, -45, 45, {.unit = "\xC2\xB0", .plain = 0}));
+      Tip("All of it nose up");
+      Both(&all, Slider("Fold at", &s.fold, 0, 0.95f, {.unit = "%", .as = 100, .plain = 0}));
+      Tip("From this share of its span on it bends. 0: no fold");
+      if (s.fold > 0) Both(&all, Slider("Fold", &s.foldAngle, -80, 80, {.unit = "\xC2\xB0", .plain = 30})), Tip("Down; below 0 up");
+      Both(&all, Slider("Swing", &edit->turn, -180, 180, {.unit = "\xC2\xB0", .plain = 0}));
+      Tip("All of it swung back round its root");
+      Both(&all, Slider("Lift", &edit->lift, -span, span, {.unit = "cm", .as = 100, .digits = 1, .plain = 0}));
+      Both(&all, Slider("Into the body", &s.sink, 0, 0.5f, {.unit = "%", .as = 100, .plain = 0.04f}));
+      Tip("How far its root reaches into the body, of its span");
+      Both(&all, Slider("Size", &edit->size, 0.1f, 10, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
+      Gap(6);
+      if (SwitchCard("Its twin too", "The same on the unit's other side.", &edit->mirror)) all = {true, true};
+    } else if (wingTab == 1) {
+      Heading("Its edges");
+      const char* edges[] = {"Round", "Sharp", "Chisel"};
+      const char* edgeWords[] = {"", "sharp", "chisel"};
+      words("##wingedge", edges, edgeWords, 3, &s.edge);
+      Tip("Sharp: a diamond. Chisel: flat, with a bevel up from its under side's front");
+      Gap(10);
+      Both(&all, Slider("Thickness", &s.thick, 0.01f, 0.6f, {.unit = "%", .as = 100, .bySquare = true, .plain = 0.09f}));
+      Tip("A share of its chord");
+      Both(&all, Slider("At its tip", &s.thickTip, 0, 0.6f, {.unit = "%", .as = 100, .bySquare = true, .plain = 0}));
+      Tip("0: as at its root");
+      Both(&all, Slider("Thickest at", &s.crown, 0.15f, 0.7f, {.unit = "%", .as = 100, .plain = 0.35f}));
+      Tip("How far back from its leading edge");
+      Heading("Its tip");
+      const char* tips[] = {"Plain", "Light", "Pod", "Fence", "Claw"};
+      const char* tipWords[] = {"", "light", "pod", "fence", "claw"};
+      words("##wingtip", tips, tipWords, 5, &s.tip);
+      Tip("Light: a lamp in a housing. Fence: a small fin across it. Claw: drawn out into a hook");
+      Heading("Its root");
+      const char* roots[] = {"Plain", "Fillet"};
+      const char* rootWords[] = {"", "fillet"};
+      words("##wingroot", roots, rootWords, 2, &s.root);
+      Tip("Fillet: wider and thicker where it meets the body");
+      Gap(10);
+      Both(&all, DetailOf(&edit->detail));
+    } else {
+      Heading("Along its edges");
+      Both(&all, Slider("Leading strip", &s.lead, 0, 0.4f, {.unit = "%", .as = 100, .plain = 0}));
+      Both(&all, Slider("Trailing strip", &s.trail, 0, 0.4f, {.unit = "%", .as = 100, .plain = 0}));
+      Heading("Its field");
+      Both(&all, Slider("From the outline", &s.field, 0, 0.3f, {.unit = "%", .as = 100, .digits = 1, .plain = 0}));
+      Tip("A field in the army's colour, so far inside its outline. 0: none");
+      if (s.field > 0) {
+        Both(&all, Slider("Corners cut", &s.fieldCut, 0, 0.2f, {.unit = "%", .as = 100, .digits = 1, .plain = 0}));
+        whole("Lines in it", &s.lines, 3, "Raised lines that follow the field");
+        bool under = s.belly > 0.5f;
+        if (SwitchCard("On its under side too", "The field and its lines.", &under)) s.belly = under ? 1.0f : 0.0f, all = {true, true};
+      }
+      Heading("Its panels");
+      whole("Lines along", &s.along, 8, "From root to tip");
+      whole("Lines across", &s.across, 12, "From front to back");
+      bool rivets = s.rivets > 0.5f;
+      if (SwitchCard("Rivets", "Round its outline.", &rivets)) s.rivets = rivets ? 1.0f : 0.0f, all = {true, true};
+      Gap(8);
+      Both(&all, Slider("Flap", &s.flap, 0, 0.8f, {.unit = "%", .as = 100, .plain = 0}));
+      Tip("Inboard, over so much of its span. It is drawn, it does not move");
+      Both(&all, Slider("Aileron", &s.aileron, 0, 0.8f, {.unit = "%", .as = 100, .plain = 0}));
+      Tip("Outboard, the same");
+      if (s.flap > 0 || s.aileron > 0) Both(&all, Slider("Their chord", &s.surface, 0.08f, 0.5f, {.unit = "%", .as = 100, .plain = 0.24f}));
+      Both(&all, ToneOf(kit, "Its tone", &s.tone));
+      Both(&all, ToneOf(kit, "Its lines and rivets", &s.trim));
+      if (s.lead > 0) Both(&all, ToneOf(kit, "Its leading strip", &s.leadTone));
+      if (s.trail > 0) Both(&all, ToneOf(kit, "Its trailing strip", &s.trailTone));
+      if (s.field > 0) Both(&all, ToneOf(kit, "Its field", &s.fieldTone));
+    }
+    Send("part_wing", "\"id\":" + std::to_string(p.id) + ",\"size\":" + Number(edit->size) + ",\"turn\":" + Number(edit->turn) + ",\"lift\":" + Number(edit->lift) + ",\"detail\":" + Number(std::max(edit->detail, 0.0f)) + ",\"mirror\":" + (edit->mirror ? "true" : "false") + "," + WingValues(s), all);
+    return all;
   }
 
   // --- old parts: what of the unit still wears its old texture, and something new in its place ---
@@ -5834,10 +6097,10 @@ struct Panels::Impl {
     }
     const maptool::Kit& kit = *KitNamed(partKit);
     if (!kit.Piece(partPiece) && !kit.pieces.empty()) partPiece = kit.pieces[0].name;
-    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels", "Lights", "Engines"};
+    const char* kinds[] = {"Plates", "Pieces", "Wires", "", "Barrels", "Turrets", "Treads", "Wheels", "Lights", "Engines", "Wings"};
     std::vector<int> there;
     const int shows = kit.Piece(partPiece) ? KindOf(*kit.Piece(partPiece)) : kPlate;
-    for (int k = 0; k <= kThruster; ++k)
+    for (int k = 0; k <= kWing; ++k)
       if (k != kArmor && std::any_of(kit.pieces.begin(), kit.pieces.end(), [k](const maptool::KitPiece& p) { return KindOf(p) == k; })) there.push_back(k);
     Gap(12);
     const size_t across = there.size() == 5 || there.size() == 6 ? 3 : 4;
@@ -5862,6 +6125,7 @@ struct Panels::Impl {
     if (kind == kTurret) return TurretsPanel(), PartsRoom();
     if (kind == kTread || kind == kWheel) return RunnersPanel(kind == kTread), PartsRoom();
     if (kind == kThruster) return EnginesPanel(*piece), PartsRoom();
+    if (kind == kWing) return WingsPanel(*piece), PartsRoom();
     if (kind == kBarrel) {
       OldGunsPanel();
       Heading(piece->title.c_str());
@@ -5934,8 +6198,9 @@ struct Panels::Impl {
       if (engineTab == 1) EngineSections(*kit, *piece, *p);
       else if (engineTab == 2) EngineFlame(*p);
     }
-    const Slid slid = kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kThruster ? engineTab ? Slid() : EngineSliders(*piece, &partEdit, false, made ? made->thick : 0) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
-    if (kind == kLight) Send("part_light", id + "," + LightValues(partEdit), slid);
+    const Slid slid = kind == kWing ? WingChange(*kit, *piece, *p, &partEdit, made ? made->length : 0, made ? made->thick : 0) : kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kThruster ? engineTab ? Slid() : EngineSliders(*piece, &partEdit, false, made ? made->thick : 0) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
+    if (kind == kWing) {  // (sent by its own panel)
+    } else if (kind == kLight) Send("part_light", id + "," + LightValues(partEdit), slid);
     else if (kind == kThruster) Send("part_thruster", id + "," + EngineValues(partEdit, false), engineTab ? Slid() : slid);
     else if (kind != kBarrel || !barrelTab) Send("part_set", id + "," + PartValues(partEdit, kind), slid);
     Heading("Moves with");
@@ -5949,7 +6214,7 @@ struct Panels::Impl {
     ImGui::SameLine(0, S(8));
     if (Button("Where it lies", {.enabled = p->bone >= 0, .width = -1})) Run("part_set", "{" + id + ",\"bone\":null}");
     std::string other = p->piece;
-    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run(kind == kThruster ? "part_thruster" : "part_set", kind == kThruster ? "{" + id + ",\"preset\":" + maptool::Quoted(other) + "}" : "{" + id + ",\"piece\":" + maptool::Quoted(other) + (kind == kBarrel ? ",\"sections\":null}" : "}"));
+    if (Pieces(*kit, "Another in its place", &other, [kind](const maptool::KitPiece& k) { return KindOf(k) == kind; }) && other != p->piece) Run(kind == kThruster ? "part_thruster" : kind == kWing ? "part_wing" : "part_set", kind == kThruster || kind == kWing ? "{" + id + ",\"preset\":" + maptool::Quoted(other) + "}" : "{" + id + ",\"piece\":" + maptool::Quoted(other) + (kind == kBarrel ? ",\"sections\":null}" : "}"));
     KeepLook(id);
     Gap(12);
     if (Button("Remove it", {.width = -1})) RemovePart();
@@ -6049,6 +6314,7 @@ struct Panels::Impl {
     const int kind = piece ? KindOf(*piece) : kTurret;
     if (kind == kTurret || kind == kTread || kind == kWheel || (kind == kLight && partInks[kind].light.height < 0)) return;
     if (kind == kThruster) return AddEngineMouse(m, free, clicked);
+    if (kind == kWing) return AddWingMouse(m, free, clicked);
     if (!partPixels.empty() && !SameView(partView, commands->camera)) {  // (the first place stays where it is on the unit)
       ImVec2 at;
       if (picture->Project(partFirst, &at.x, &at.y)) partPixels[0] = {at.x, at.y}, partView = commands->camera;
