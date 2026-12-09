@@ -10,6 +10,11 @@
 //   moho64 --init <init.lua> [--mods uids.txt] [--maps folder] --scan-moments <replay> [--scan-out file] [--ticks N]
 //          [--scan-off] [--scan-threads N] [--scan-cancel-at tick] [--scan-mount <folder> <mount point>]...
 //          [--scan-skip <folder>]...
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -923,6 +928,48 @@ int MapOverlaySelfTest(const std::string& file) {
 // streamOffset), or null for a session launched from a game configuration, which has no commands.
 // outSuffix: --together's name for this copy's record and fingerprint; beatsDone: the beats it has played, for the
 // other copy to wait on (RunTimes).
+// The save test's check of ui request 80. This install's key in its three forms: as it is, and the two 64-byte blocks
+// the seal makes of it (RFC 2104: every byte ^ 0x36, ^ 0x5c; their first 32 bytes are looked for). Read without the C
+// library's buffer into memory that is not the stack's.
+std::vector<uint8_t> KeyForms(const std::string& keyFile) {
+  std::vector<uint8_t> forms(96);
+  std::FILE* f = std::fopen(keyFile.c_str(), "rb");
+  if (!f) return {};
+  std::setvbuf(f, nullptr, _IONBF, 0);
+  const bool got = std::fread(forms.data(), 1, 32, f) == 32;
+  std::fclose(f);
+  if (!got) return {};
+  for (size_t i = 0; i < 32; ++i) forms[32 + i] = forms[i] ^ 0x36, forms[64 + i] = forms[i] ^ 0x5c;
+  return forms;
+}
+// How often one of them lies in this thread's stack, the part no longer in use included. -1: cannot be told here. It
+// calls nothing, so that its own work writes over as little of that part as can be.
+[[gnu::noinline]] int KeyOnStack(const std::vector<uint8_t>& forms) {
+#ifdef _WIN32
+  if (forms.size() != 96) return -1;
+  const NT_TIB* tib = reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+  const uint8_t* lo = static_cast<const uint8_t*>(tib->StackLimit);
+  const uint8_t* hi = static_cast<const uint8_t*>(tib->StackBase);
+  const uint8_t* f = forms.data();
+  int found = 0;
+  for (const uint8_t* p = lo; p + 32 <= hi; ++p)
+    for (size_t k = 0; k < 96; k += 32) {
+      size_t same = 0;
+      while (same < 32 && p[same] == f[k + same]) ++same;
+      if (same == 32) ++found;
+    }
+  return found;
+#else
+  (void)forms;
+  return -1;
+#endif
+}
+// (to see that the search sees: the three forms left in a part of the stack that is given back)
+[[gnu::noinline]] void PlantKeyOnStack(const std::vector<uint8_t>& forms) {
+  volatile uint8_t left[1024];
+  for (size_t i = 0; i < sizeof left; ++i) left[i] = forms.empty() ? 0 : forms[i % forms.size()];
+}
+
 int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs,
                const std::vector<std::string>& uids, const SessionDescription& session, const std::string* stream_,
                const std::string& outSuffix = std::string(), std::atomic<int>* beatsDone = nullptr) {
@@ -1657,6 +1704,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
         return 1;
       }
       const double savedS = secs();
+      const std::vector<uint8_t> keyForms = KeyForms(key);  // (read here: what reading it leaves in the stack, the checks write over)
       // the whole file proved while the game runs; a copy changed in its middle, or cut, is refused
       const bool good = CheckSavedGame(file, key, &why);
       const double checkS = secs() - savedS;
@@ -1669,13 +1717,28 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       copy[copy.size() / 2] ^= 1;
       hostfs::WriteFile(bad, std::string_view(copy).substr(0, copy.size() - 1));
       const bool passedCut = CheckSavedGame(bad, key, &cut);
+      // (ui request 80) Nothing of the key may lie in this thread's stack behind ReadSavedGame, which reads the key, proves
+      // the seal with it and returns at once (the whole file's check goes on to work that writes over what the seal left;
+      // with pack::Wipe taken out for a trial, this search found the key once here and not at all behind the checks).
+      // MOHO64_SAVE_KEYTEST=plant: one is left there first, to see that the search sees.
+      std::string readText;
+      SaveError readWhy;
+      const bool readOk = ReadSavedGame(file, key, &readText, &readWhy);
+      if (const char* v = getenv("MOHO64_SAVE_KEYTEST"); v && !std::strcmp(v, "plant")) PlantKeyOnStack(keyForms);
+      const int keyFound = KeyOnStack(keyForms);
       std::error_code ec;
       std::filesystem::remove(bad, ec);
-      if (!good || passed || passedCut || changed.code != SaveError::NotOurs || cut.code != SaveError::NotOurs) {
+      if (!good || !readOk || readText != "text" || passed || passedCut || changed.code != SaveError::NotOurs || cut.code != SaveError::NotOurs) {
         Logf(LogLevel::Error, "saved game: the check of the whole file FAILED: %d %d %d %s", good, passed, passedCut, why.text.c_str());
         return 1;
       }
       Logf(LogLevel::Info, "saved game: checked in %.2f s; a changed and a cut copy are refused", checkS);
+      if (keyFound > 0) {
+        Logf(LogLevel::Error, "saved game: the key lies in this thread's stack %d time(s)", keyFound);
+        if (!getenv("MOHO64_SAVE_KEYTEST")) return 1;
+      } else if (keyFound == 0) {
+        Logf(LogLevel::Info, "saved game: nothing of the key lies in this thread's stack");
+      }
       const double endS = secs();
       simOwned.reset();
       const double endedS = secs();
