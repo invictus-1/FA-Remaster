@@ -2902,7 +2902,7 @@ struct Panels::Impl {
 
   // --- the Textures page: lines, bolts, vents and paint on a unit, in layers over its own ---
 
-  enum PaintTool { kPaintChoose, kPaintLine, kPaintBolts, kPaintVent, kPaintColour, kPaintFinish, kPaintTools };
+  enum PaintTool { kPaintChoose, kPaintLine, kPaintBolts, kPaintVent, kPaintColour, kPaintFinish, kPaintMark, kPaintTools };
   struct Stroke {  // sizes as shares of the unit's own size
     float size = 0.05f, spacing = 0.03f, height = 0.045f, depth = 1, edge = 0.5f, turn = 0, slats = 5, softness = 0.3f, strength = 1, color[3] = {-1, -1, -1}, roughness = 0.35f, metal = 1;
     int army = 0;  // the colour brush's: a colour, the army's, none of the army's
@@ -2913,19 +2913,25 @@ struct Panels::Impl {
     int corners = 0, round = 0;  // corners: free, 45, 90; round: all round the plate under the mouse (a field: that plate)
     bool alike = false;          // on all plates like it
     int places = 0;              // a drawn one's (0: to be drawn)
+    int markShape = 0;           // a marking's: text, stripes, chevrons, band, arrow, ring
+    char text[33] = "UEF 01";
+    float color2[3] = {-1, -1, -1}, wear = 0.35f, stripes = 5;
+    bool stencil = true;
   };
+  static constexpr const char* kMarkShapes[6] = {"text", "stripes", "chevrons", "band", "arrow", "ring"};
   static Stroke First(PaintTool t) {
     Stroke k;
     if (t == kPaintVent) k.spacing = 0.105f;
     if (t == kPaintLine) k.spacing = 0.012f;
     if (t == kPaintColour || t == kPaintFinish) k.depth = 0;  // (a field's)
-    const float sizes[kPaintTools] = {0.005f, 0.005f, 0.01f, 0.07f, 0.05f, 0.05f};
+    const float sizes[kPaintTools] = {0.005f, 0.005f, 0.01f, 0.07f, 0.05f, 0.05f, 0.2f};
     k.size = sizes[t];
     if (t == kPaintColour) k.color[0] = 0.75f, k.color[1] = 0.60f, k.color[2] = 0.08f;
     if (t == kPaintLine) k.color[0] = k.color[1] = k.color[2] = 0.07f;  // (as the painted ones are)
+    if (t == kPaintMark) k.height = 0.04f, k.color[0] = 0.85f, k.color[1] = 0.83f, k.color[2] = 0.76f;  // (pale worn paint)
     return k;
   }
-  Stroke inks[kPaintTools] = {First(kPaintChoose), First(kPaintLine), First(kPaintBolts), First(kPaintVent), First(kPaintColour), First(kPaintFinish)};
+  Stroke inks[kPaintTools] = {First(kPaintChoose), First(kPaintLine), First(kPaintBolts), First(kPaintVent), First(kPaintColour), First(kPaintFinish), First(kPaintMark)};
   Stroke paintEdit;  // the chosen stroke's
   PaintTool paintTool = kPaintLine;
   bool paintPick = true;  // the panel with the units
@@ -2956,6 +2962,7 @@ struct Panels::Impl {
     if (s.kind == "line") return kPaintLine;
     if (s.kind == "bolts") return kPaintBolts;
     if (s.kind == "vent") return kPaintVent;
+    if (s.kind == "mark") return kPaintMark;
     return s.color[0] < 0 && s.army < 0 ? kPaintFinish : kPaintColour;
   }
   Stroke InkOf(const maptool::UnitStroke& s) const {
@@ -2968,12 +2975,26 @@ struct Panels::Impl {
     std::copy(s.color, s.color + 3, k.color);
     k.army = s.color[0] >= 0 || s.army < 0 ? 0 : s.army ? 1 : 2;
     k.roughness = std::max(s.roughness, 0.0f), k.metal = std::max(s.metal, 0.0f), k.mirror = s.mirror;
+    if (s.kind == "mark") {
+      for (int i = 0; i < 6; ++i)
+        if (s.shape == kMarkShapes[i]) k.markShape = i;
+      std::snprintf(k.text, sizeof(k.text), "%s", s.text.c_str());
+      std::copy(s.color2, s.color2 + 3, k.color2);
+      k.wear = s.wear, k.stripes = static_cast<float>(s.stripes), k.stencil = s.stencil, k.army = s.army == 1 ? 1 : 0;
+    }
     return k;
   }
   std::string InkValues(PaintTool t, const Stroke& k) const {
     const float by = PaintSize();
     const auto far = [by](float share) { return Number(std::clamp(share * by, 0.0005f, 100.0f)); };
     std::string out = "\"size\":" + far(k.size) + ",\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false");
+    if (t == kPaintMark) {
+      const std::string text = k.text;
+      out = (k.markShape ? out : "\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false")) + ",\"shape\":\"" + kMarkShapes[std::clamp(k.markShape, 0, 5)] + "\"";
+      if (text.find_first_not_of(' ') != std::string::npos) out += ",\"text\":" + maptool::Quoted(text);
+      return out + ",\"height\":" + far(k.height) + ",\"turn\":" + Number(k.turn) + ",\"color\":" + (k.army || k.color[0] < 0 ? "null" : Triple(k.color)) + ",\"color2\":" + (k.color2[0] < 0 ? "null" : Triple(k.color2)) +
+             ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false");
+    }
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (brush) out += ",\"softness\":" + Number(k.field ? k.sharp : k.softness);
     if (!brush || k.field) out += ",\"depth\":" + Number(k.depth) + ",\"edge\":" + Number(k.edge);
@@ -2999,7 +3020,7 @@ struct Panels::Impl {
     return out + (k.alike ? ",\"alike\":true" : "");
   }
   const char* PaintKind() const {
-    const char* kinds[kPaintTools] = {"", "line", "bolts", "vent", "brush", "brush"};
+    const char* kinds[kPaintTools] = {"", "line", "bolts", "vent", "brush", "brush", "mark"};
     return Field() ? "fill" : kinds[paintTool];
   }
 
@@ -3319,6 +3340,53 @@ struct Panels::Impl {
       if (Seams()) return SeamsPanel(), all;
       Gap(8);
     }
+    if (t == kPaintMark) {  // a marking: letters, stripes, chevrons, a band, an arrow or a ring
+      const char* first[] = {"Text", "Stripes", "Chevrons"};
+      const char* second[] = {"Band", "Arrow", "Ring"};
+      int a = k.markShape < 3 ? k.markShape : -1, b = k.markShape >= 3 ? k.markShape - 3 : -1;
+      if (Choice("##markshape1", first, 3, &a)) k.markShape = a, slid({true, true});
+      Gap(6);
+      if (Choice("##markshape2", second, 3, &b)) k.markShape = 3 + b, slid({true, true});
+      Gap(10);
+      if (k.markShape == 0) {
+        if (Search("##marktext", k.text, sizeof(k.text), "Letters, like UEF 401", false)) {
+          std::string kept;
+          for (const char* c = k.text; *c; ++c) {
+            const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+            if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == ' ' || u == '-' || u == '.' || u == '/') kept += u;
+          }
+          std::snprintf(k.text, sizeof(k.text), "%s", kept.c_str());
+          if (kept.find_first_not_of(' ') != std::string::npos) slid({true, true});
+        }
+        Tip("A to Z, 0 to 9, space and - . /");
+        Gap(8);
+        size("Letters' height", &k.height, 0.005f, 0.3f, 0.04f);
+        Gap(4);
+        if (SwitchCard("Stencil", "A gap through the letters' middle, as stencilled paint has.", &k.stencil)) slid({true, true});
+        Gap(8);
+      } else {
+        size("Wide", &k.size, 0.01f, 1, 0.2f);
+        size("High", &k.height, 0.005f, 0.5f, 0.06f);
+        if (k.markShape == 1 || k.markShape == 2) slid(Slider(k.markShape == 1 ? "Stripes" : "Chevrons", &k.stripes, 1, 20, {.plain = 5}));
+      }
+      slid(Slider("Turn", &k.turn, -180, 180, {.unit = "\xC2\xB0", .plain = 0}));
+      Heading("Colour");
+      const char* ways[] = {"A colour", "Army's"};
+      int way = k.army == 1 ? 1 : 0;
+      if (Choice("##markarmy", ways, 2, &way)) k.army = way, slid({true, true});
+      Gap(8);
+      const float pale[3] = {0.85f, 0.83f, 0.76f}, dark[3] = {0.08f, 0.08f, 0.09f};
+      if (!k.army) slid(Colour("Colour", k.color, pale));
+      if (k.markShape == 1 || k.markShape == 2 || k.markShape == 5) {
+        slid(Colour(k.markShape == 5 ? "Its middle" : "Second colour", k.color2, dark, "None"));
+        Tip("None: the unit's own paint shows between them");
+      }
+      slid(Slider("Worn", &k.wear, 0, 1, {.unit = "%", .as = 100, .plain = 0.35f}));
+      slid(Slider("Strength", &k.strength, 0, 1, percent));
+      Gap(6);
+      if (SwitchCard("Mirror", "The same on the unit's other side. Letters read the right way there too.", &k.mirror)) slid({true, true});
+      return all;
+    }
     if (!k.places && (t == kPaintLine || t == kPaintBolts || (brush && k.field))) {
       const char* ways[] = {"As you draw it", brush ? "The whole plate" : "Round a plate"};
       if (Choice("##round", ways, 2, &k.round)) EndDraw();
@@ -3416,7 +3484,8 @@ struct Panels::Impl {
                             {"Bolts", icon::kBolts, "Click along a plate, or drag. A double click ends the row."},
                             {"Vent", icon::kVent, "Click where it should sit, or drag for a row."},
                             {"Colour", icon::kDrop, "Drag over the unit to paint it."},
-                            {"Finish", icon::kFinish, "Drag to make it bare metal, glossy or matt."}};
+                            {"Finish", icon::kFinish, "Drag to make it bare metal, glossy or matt."},
+                            {"Marking", icon::kMark, "Click where it should sit, or drag for a row of them."}};
     Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
@@ -3435,6 +3504,13 @@ struct Panels::Impl {
     if (!s) {
       Gap(14);
       return Hint(now->strokes.empty() ? "Nothing is drawn on this unit yet." : "Nothing is chosen.");
+    }
+    if (s->Over()) {  // a finish or seams laid by values: changed in their own panel
+      const bool seamsOf = s->kind == "seams";
+      nextTool = kPaintFinish, metalOn = !seamsOf, seamsOn = seamsOf;
+      if (seamsOf) seamsUnit = commands->PaintOpen(), seamsId = s->id, seamsSeen.seed = 0;
+      else metalUnit = commands->PaintOpen(), metalId = s->id, metalSeen.seed = 0;
+      return;
     }
     const PaintTool kind = ToolOf(*s);
     Heading(tools[kind].name);
@@ -3466,7 +3542,7 @@ struct Panels::Impl {
     const PaintTool kind = s ? ToolOf(*s) : kPaintChoose;
     const bool colour = s && s->color[0] >= 0;
     list->AddRectFilled(at, ImVec2(at.x + is, at.y + is), colour ? ImGui::ColorConvertFloat4ToU32(ImVec4(s->color[0], s->color[1], s->color[2], 1)) : Ink(0.08f), S(6));
-    const char* icons[kPaintTools] = {nullptr, icon::kPanelLine, icon::kBolts, icon::kVent, icon::kDrop, icon::kFinish};
+    const char* icons[kPaintTools] = {nullptr, icon::kPanelLine, icon::kBolts, icon::kVent, icon::kDrop, icon::kFinish, icon::kMark};
     if (icons[kind] && !(colour && kind == kPaintColour)) DrawPath(list, icons[kind], ImVec2(at.x + is / 2 - S(17), at.y + is / 2 - S(8.5f)), S(0.85f), look.theme->text, 1.6f);
   }
 
@@ -3638,7 +3714,7 @@ struct Panels::Impl {
   void BeginDraw(const Vec3& place, ImVec2 at) {
     draw = {};
     draw.on = draw.dirty = true;
-    draw.path = paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintVent || Field();
+    draw.path = paintTool == kPaintLine || paintTool == kPaintBolts || paintTool == kPaintVent || paintTool == kPaintMark || Field();
     draw.pixels = {{at.x, at.y}};
     draw.view = commands->camera;
     draw.last = place;
@@ -3734,7 +3810,7 @@ struct Panels::Impl {
       }
     } else if (draw.on && draw.path && !draw.ends) {  // pressed, dragged and let go of: a straight one
       const bool far = draw.pressed.x > -1e3f && std::hypot(m.x - draw.pressed.x, m.y - draw.pressed.y) > S(8);
-      if (ImGui::IsMouseReleased(0) && (far ? !field || draw.pixels.size() == 1 : paintTool == kPaintVent)) {
+      if (ImGui::IsMouseReleased(0) && (far ? !field || draw.pixels.size() == 1 : paintTool == kPaintVent || paintTool == kPaintMark)) {
         if (over && far) draw.pixels.emplace_back(m.x, m.y), draw.dirty = true, draw.last = paintSpot.at;
         EndDraw();
       }
