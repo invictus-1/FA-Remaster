@@ -2915,8 +2915,10 @@ struct Panels::Impl {
     int places = 0;              // a drawn one's (0: to be drawn)
     int markShape = 0;           // a marking's: text, stripes, chevrons, band, arrow, ring
     char text[33] = "UEF 01";
-    float color2[3] = {-1, -1, -1}, wear = 0.35f, stripes = 5;
+    float color2[3] = {-1, -1, -1}, wear_ = 0.35f, stripes = 5;
     bool stencil = true;
+    float amount = 0.5f;  // a wear brush's: -1 clean .. 1 worn
+    bool wear = false;    // a drawn one is a wear brush
   };
   static constexpr const char* kMarkShapes[6] = {"text", "stripes", "chevrons", "band", "arrow", "ring"};
   static Stroke First(PaintTool t) {
@@ -2975,12 +2977,13 @@ struct Panels::Impl {
     std::copy(s.color, s.color + 3, k.color);
     k.army = s.color[0] >= 0 || s.army < 0 ? 0 : s.army ? 1 : 2;
     k.roughness = std::max(s.roughness, 0.0f), k.metal = std::max(s.metal, 0.0f), k.mirror = s.mirror;
+    k.wear = s.kind == "wear", k.amount = s.amount;
     if (s.kind == "mark") {
       for (int i = 0; i < 6; ++i)
         if (s.shape == kMarkShapes[i]) k.markShape = i;
       std::snprintf(k.text, sizeof(k.text), "%s", s.text.c_str());
       std::copy(s.color2, s.color2 + 3, k.color2);
-      k.wear = s.wear, k.stripes = static_cast<float>(s.stripes), k.stencil = s.stencil, k.army = s.army == 1 ? 1 : 0;
+      k.wear_ = s.wear, k.stripes = static_cast<float>(s.stripes), k.stencil = s.stencil, k.army = s.army == 1 ? 1 : 0;
     }
     return k;
   }
@@ -2993,9 +2996,10 @@ struct Panels::Impl {
       out = (k.markShape ? out : "\"strength\":" + Number(k.strength) + ",\"mirror\":" + (k.mirror ? "true" : "false")) + ",\"shape\":\"" + kMarkShapes[std::clamp(k.markShape, 0, 5)] + "\"";
       if (text.find_first_not_of(' ') != std::string::npos) out += ",\"text\":" + maptool::Quoted(text);
       return out + ",\"height\":" + far(k.height) + ",\"turn\":" + Number(k.turn) + ",\"color\":" + (k.army || k.color[0] < 0 ? "null" : Triple(k.color)) + ",\"color2\":" + (k.color2[0] < 0 ? "null" : Triple(k.color2)) +
-             ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false");
+             ",\"army\":" + (k.army ? "\"on\"" : "\"keep\"") + ",\"wear\":" + Number(k.wear_) + ",\"stripes\":" + Number(std::round(k.stripes)) + ",\"stencil\":" + (k.stencil ? "true" : "false");
     }
     const bool brush = t == kPaintColour || t == kPaintFinish;
+    if (t == kPaintFinish && (k.places ? k.wear : Wear())) return out + ",\"softness\":" + Number(k.softness) + ",\"amount\":" + Number(k.amount);
     if (brush) out += ",\"softness\":" + Number(k.field ? k.sharp : k.softness);
     if (!brush || k.field) out += ",\"depth\":" + Number(k.depth) + ",\"edge\":" + Number(k.edge);
     if (t == kPaintVent || (brush && k.field)) out += ",\"height\":" + far(k.height) + ",\"turn\":" + Number(k.turn);
@@ -3021,7 +3025,7 @@ struct Panels::Impl {
   }
   const char* PaintKind() const {
     const char* kinds[kPaintTools] = {"", "line", "bolts", "vent", "brush", "brush", "mark"};
-    return Field() ? "fill" : kinds[paintTool];
+    return Wear() ? "wear" : Field() ? "fill" : kinds[paintTool];
   }
 
   // --- the metal finish: a metal's fine look on the whole unit, a part or a plate in one go (paint_finish) ---
@@ -3156,6 +3160,13 @@ struct Panels::Impl {
 
   bool seamsOn = false;  // of the Finish tool, as metalOn
   bool Seams() const { return paintTool == kPaintFinish && seamsOn; }
+  bool wearOn = false;  // of the Finish tool: a brush that makes the metal finish more or less worn
+  bool Wear() const { return paintTool == kPaintFinish && wearOn; }
+  bool HasFinish() const {
+    for (const maptool::UnitStroke& k : commands->PaintOf(commands->PaintOpen())->strokes)
+      if (k.kind == "finish") return true;
+    return false;
+  }
   uint32_t seamsId = 0;
   maptool::PanelSeams seams, seamsSeen;
   float seamsStrength = 1, seamsStrengthSeen = 1;
@@ -3328,17 +3339,37 @@ struct Panels::Impl {
     const SliderLook percent{.unit = "%", .as = 100, .plain = 1};
     const bool brush = t == kPaintColour || t == kPaintFinish;
     if (brush && !k.places) {
-      const char* shapes[] = {"Brush", "Field", "Metal", "Seams"};
-      int shape = Seams() ? 3 : Metal() ? 2 : k.field;
-      if (Choice("##shape", shapes, t == kPaintFinish ? 4 : 2, &shape)) {
+      const char* shapes[] = {"Brush", "Field", "Metal", "Seams", "Wear"};
+      int shape = Wear() ? 4 : Seams() ? 3 : Metal() ? 2 : k.field;
+      if (Choice("##shape", shapes, t == kPaintFinish ? 5 : 2, &shape)) {
         EndDraw();
-        if (t == kPaintFinish) metalOn = shape == 2, seamsOn = shape == 3;
+        if (t == kPaintFinish) metalOn = shape == 2, seamsOn = shape == 3, wearOn = shape == 4;
         if (shape < 2) k.field = shape;
+        if (shape == 4) k.field = 0, k.softness = k.softness == 0.3f ? 0.6f : k.softness;  // (the wear brush's own edge)
+        else if (k.softness == 0.6f) k.softness = 0.3f;
       }
-      Tip(t == kPaintFinish ? "A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go. Seams: panel seams and rivets in one go" : "A field has sharp corners");
+      Tip(t == kPaintFinish ? "A field has sharp corners. Metal: patches, grain, worn edges and dirt in one go. Seams: panel seams and rivets in one go. Wear: more or less of the metal's wear by hand" : "A field has sharp corners");
       if (Metal()) return MetalPanel(), all;
       if (Seams()) return SeamsPanel(), all;
+      if (Wear() && !HasFinish()) {
+        Gap(4);
+        Hint("The wear brush changes the metal finish's chips, scratches and dirt. Lay a finish first with Metal.");
+        Gap(8);
+        if (Button("Metal", {.primary = true, .width = -1})) metalOn = true, wearOn = false;
+        return all;
+      }
       Gap(8);
+    }
+    if (t == kPaintFinish && (k.places ? k.wear : Wear())) {  // the wear brush
+      const Slid amount = Slider("Clean to worn", &k.amount, -1, 1, {.unit = "%", .as = 100, .plain = 0.5f});
+      Tip("Below 0 it cleans the metal, above 0 it wears it more");
+      slid(amount);
+      size("Size", &k.size, 0.003f, 0.4f, 0.05f);
+      slid(Slider("Soft edge", &k.softness, 0, 1, {.unit = "%", .as = 100, .plain = 0.6f}));
+      slid(Slider("Strength", &k.strength, 0, 1, percent));
+      Gap(6);
+      if (SwitchCard("Mirror", "The same on the unit's other side.", &k.mirror)) slid({true, true});
+      return all;
     }
     if (t == kPaintMark) {  // a marking: letters, stripes, chevrons, a band, an arrow or a ring
       const char* first[] = {"Text", "Stripes", "Chevrons"};
@@ -3381,7 +3412,7 @@ struct Panels::Impl {
         slid(Colour(k.markShape == 5 ? "Its middle" : "Second colour", k.color2, dark, "None"));
         Tip("None: the unit's own paint shows between them");
       }
-      slid(Slider("Worn", &k.wear, 0, 1, {.unit = "%", .as = 100, .plain = 0.35f}));
+      slid(Slider("Worn", &k.wear_, 0, 1, {.unit = "%", .as = 100, .plain = 0.35f}));
       slid(Slider("Strength", &k.strength, 0, 1, percent));
       Gap(6);
       if (SwitchCard("Mirror", "The same on the unit's other side. Letters read the right way there too.", &k.mirror)) slid({true, true});
@@ -3804,6 +3835,7 @@ struct Panels::Impl {
       const maptool::PaintLayer* l = now->Layer(paintLayer);
       if (!over) Say("Click on the unit itself.");
       else if (l && !l->show) Say("That layer is hidden. Click on its eye first.");
+      else if (Wear() && !HasFinish()) Say("Lay a metal finish first.");
       else {
         BeginDraw(paintSpot.at, m);
         if (RoundPlate()) EndDraw();
