@@ -182,7 +182,7 @@ const std::vector<Command>& Commands() {
        "Paints one stroke on the unit (where the texture there is shared with other places of the unit, the answer says so: shared, note), over its edges and onto the next plate, whatever its texture's layout. line: a panel line, a real groove along the path. bolts: a row of them along it. vent: one at "
        "the first place, or a row of them along the path. brush: colour, the army's colour, roughness or metal along it. fill: the same, filled in with sharp corners: one place is the middle of a rectangle of size by height, two are its "
        "opposite corners, more are the corners of any shape in turn; with depth a sunk field or (below 0) a raised plate. mark: a marking in a box of size by height at the first place (a row along the path): stencilled letters, stripes, chevrons, a band, an arrow or a ring, worn like old paint; a text's height is its letters'. wear: more or less of the metal finish's wear along the path (chips, scratches, grime), soft-edged as a brush; it needs a finish (paint_finish). Between two pixels the path is straight on the picture. Answers with its id.",
-       {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill, mark or wear"},
+       {{"kind", "text", true, 0, 0, "line, bolts, vent, brush, fill, mark, wear, contour or plating"},
         {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
         {"picture", "number", false, 1, 12, "which of its pictures (1)"},
         {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
@@ -214,6 +214,19 @@ const std::vector<Command>& Commands() {
         {"stripes", "number", false, 1, 40, "mark: how many stripes or chevrons (5)"},
         {"stencil", "yesno", false, 0, 0, "mark: letters with the stencil's gap through their middle (yes)"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"gap", "number", false, 0, 10, "contour: the joint's width (its size); plating: between its plates; world units"},
+        {"raise_left", "number", false, 0, 10, "contour: its left side raised so far (seen from outside along its way), world units"},
+        {"raise_right", "number", false, 0, 10, "contour: its right side raised so far (0: a step, that side stays low)"},
+        {"repeat", "number", false, 1, 5, "contour: so many side by side, spacing apart (1; spacing twelve times its gap)"},
+        {"raise", "number", false, 0, 10, "plating: how far its plates stand out, world units"},
+        {"smallest", "number", false, 0.0005, 100, "plating: its plates' smallest side, world units"},
+        {"largest", "number", false, 0.0005, 100, "plating: its plates' largest side, world units"},
+        {"uneven", "number", false, 0, 1, "plating: how much its plates differ in size and height (0.5)"},
+        {"seed", "number", false, 0, 1000000, "plating: another one of the same sizes (1)"},
+        {"style", "text", false, 0, 0, "plating: cybran (chamfered, some L and stepped plates) or uef (rows of rectangles with rivets) (by the unit's faction)"},
+        {"ends", "text", false, 0, 0, "contour: stop at its first and last place, or run on to the flat face's edge: run, run_first, run_last (stop)"},
+        {"outline", "yesno", false, 0, 0, "contour: along the flat face's outline from the first place to the last, inset from it (the way the middle of the path goes); with ends run all round (no)"},
+        {"inset", "number", false, 0, 100, "contour with outline: so far in from the face's edge, world units (four times its gap)"},
         {"snap", "number", false, 0, 90, "corners turn by this many degrees or a multiple of it (45, 90), and the path is straight between them; its first piece goes level or upright where it nearly does (0: as given)"},
         {"inside", "number", false, 0, 100, "a line or bolts: all round the flat face under the first place, so far in from its edge, world units; a fill: that face filled"},
         {"alike", "yesno", false, 0, 0, "the same on every flat face like the one under the first place; it stays one stroke (no)"},
@@ -246,6 +259,16 @@ const std::vector<Command>& Commands() {
         {"wear", "number", false, 0, 1, "mark: how worn its paint is (0.35)"},
         {"stripes", "number", false, 1, 40, "mark: how many stripes or chevrons (5)"},
         {"stencil", "yesno", false, 0, 0, "mark: letters with the stencil's gap through their middle (yes)"},
+        {"gap", "number", false, 0, 10, "contour: the joint's width (its size); plating: between its plates; world units"},
+        {"raise_left", "number", false, 0, 10, "contour: its left side raised so far (seen from outside along its way), world units"},
+        {"raise_right", "number", false, 0, 10, "contour: its right side raised so far (0: a step, that side stays low)"},
+        {"repeat", "number", false, 1, 5, "contour: so many side by side, spacing apart (1; spacing twelve times its gap)"},
+        {"raise", "number", false, 0, 10, "plating: how far its plates stand out, world units"},
+        {"smallest", "number", false, 0.0005, 100, "plating: its plates' smallest side, world units"},
+        {"largest", "number", false, 0.0005, 100, "plating: its plates' largest side, world units"},
+        {"uneven", "number", false, 0, 1, "plating: how much its plates differ in size and height (0.5)"},
+        {"seed", "number", false, 0, 1000000, "plating: another one of the same sizes (1)"},
+        {"style", "text", false, 0, 0, "plating: cybran (chamfered, some L and stepped plates) or uef (rows of rectangles with rivets) (by the unit's faction)"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
       {"paint_finish",
@@ -2900,15 +2923,21 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
   std::string out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":" + Quoted(s.kind) + ",\"size\":" + Number(s.size);
   if (s.kind == "bolts" || s.kind == "vent" || (s.kind == "mark" && (s.spacing > 0 || s.count > 0))) out += ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * (s.Boxed() ? 1.5f : 3.0f)) + (s.count > 0 ? ",\"count\":" + std::to_string(s.count) : "");
   if (s.kind == "vent") out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn) + ",\"slats\":" + std::to_string(s.slats);
-  if (s.kind == "fill") out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn);
+  if (s.Area()) out += ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn);
+  if (s.kind == "contour")
+    out += ",\"gap\":" + Number(s.size) + ",\"raise_left\":" + Number(s.raise[0]) + ",\"raise_right\":" + Number(s.raise[1]) + ",\"repeat\":" + std::to_string(s.lines) +
+           (s.lines > 1 ? ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 12) : "");
+  if (s.kind == "plating")
+    out += ",\"gap\":" + Number(s.gap) + ",\"raise\":" + Number(s.raise[0]) + ",\"smallest\":" + Number(s.smallest) + ",\"largest\":" + Number(s.largest) + ",\"uneven\":" + Number(s.uneven) +
+           ",\"seed\":" + std::to_string(s.seed) + ",\"style\":" + Quoted(s.style);
   if (s.kind == "mark")
     out += ",\"shape\":" + Quoted(s.shape) + ",\"text\":" + Quoted(s.text) + ",\"height\":" + Number(s.height) + ",\"turn\":" + Number(s.turn) + ",\"wear\":" + Number(s.wear) + ",\"stripes\":" + std::to_string(s.stripes) +
            ",\"stencil\":" + YesNo(s.stencil) + ",\"color2\":" + (s.color2[0] < 0 ? std::string("null") : Triple({s.color2[0], s.color2[1], s.color2[2]})) + ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
   if (s.kind == "line" && s.lines > 1) out += ",\"lines\":" + std::to_string(s.lines) + ",\"spacing\":" + Number(s.spacing > 0 ? s.spacing : s.size * 3);
-  if (s.kind == "fill" && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
+  if (s.Area() && s.plain > 0) out += ",\"plain\":" + Number(s.plain);
   if (s.kind == "wear") out += ",\"amount\":" + Number(s.amount);
   if (s.Brushed() || s.kind == "fill") out += ",\"softness\":" + Number(s.softness);
-  if (s.kind == "brush" || s.kind == "fill") out += ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
+  if (s.kind == "brush" || s.Area()) out += ",\"army\":" + Quoted(s.army < 0 ? "keep" : s.army ? "on" : "off");
   if (!s.Brushed() && s.kind != "mark" && !s.Over()) out += ",\"depth\":" + Number(s.depth) + ",\"edge\":" + Number(s.edge);
   if (s.kind == "finish") {
     const MetalFinish& f = s.finish;
@@ -2971,6 +3000,20 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   if (!army.empty() && army != "on" && army != "off" && army != "keep") return *why = "army is on, off or keep", false;
   if (!army.empty()) s->army = army == "on" ? 1 : army == "off" ? 0 : -1;
   if (s->kind == "wear") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), -1.0f, 1.0f);
+  if (s->kind == "contour") {
+    if (v["gap"].kind == JsonValue::Number) s->size = static_cast<float>(v["gap"].number);
+    s->raise[0] = std::clamp(static_cast<float>(v["raise_left"].NumberOr(s->raise[0])), 0.0f, 10.0f), s->raise[1] = std::clamp(static_cast<float>(v["raise_right"].NumberOr(s->raise[1])), 0.0f, 10.0f);
+    if (v["repeat"].kind == JsonValue::Number) s->lines = std::clamp(static_cast<int>(v["repeat"].number), 1, 5);
+    if (s->size <= 0) return *why = "a contour's gap is above 0", false;
+  }
+  if (s->kind == "plating") {
+    s->gap = std::clamp(static_cast<float>(v["gap"].NumberOr(s->gap)), 0.0f, 10.0f), s->raise[0] = std::clamp(static_cast<float>(v["raise"].NumberOr(s->raise[0])), 0.0f, 10.0f);
+    s->smallest = static_cast<float>(v["smallest"].NumberOr(s->smallest)), s->largest = static_cast<float>(v["largest"].NumberOr(s->largest));
+    s->uneven = std::clamp(static_cast<float>(v["uneven"].NumberOr(s->uneven)), 0.0f, 1.0f), s->seed = static_cast<int>(v["seed"].NumberOr(s->seed)), s->style = Lower(v["style"].StringOr(s->style));
+    if (s->style != "uef" && s->style != "cybran") return *why = "style is uef or cybran", false;
+    if (s->smallest <= 0) return *why = "a plating's smallest is above 0", false;
+    if (s->largest < s->smallest) return *why = "a plating's largest is at least its smallest", false;
+  }
   if (s->kind == "mark") {
     s->text = v["text"].StringOr(s->text), s->shape = Lower(v["shape"].StringOr(s->shape)), s->wear = std::clamp(static_cast<float>(v["wear"].NumberOr(s->wear)), 0.0f, 1.0f);
     s->stripes = std::clamp(static_cast<int>(v["stripes"].NumberOr(s->stripes)), 1, 40), s->stencil = Yes(v["stencil"], s->stencil);
@@ -2982,6 +3025,94 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
     if (!MarkTextOk(s->text, why)) return false;
     if (s->shape == "text" && s->text.find_first_not_of(' ') == std::string::npos) return *why = "a text mark needs text", false;
     if (s->shape == "text") s->size = MarkTextWidth(s->text) * s->height;  // (as wide as its letters)
+  }
+  return true;
+}
+
+// A contour's way: along the flat face's outline from its first place to its last, the way the middle of its path goes (outline; with ends run
+// all round), or on past its first and last place to the edge of the flat face there (ends).
+bool MapCommands::ContourWay(const JsonValue& v, const render::Model& model, const std::shared_ptr<const render::UnitSurface>& surface, UnitStroke* s, std::string* why) const {
+  const bool outline = Yes(v["outline"], false);
+  const std::string ends = Lower(v["ends"].StringOr("stop"));
+  if (ends != "stop" && ends != "run" && ends != "run_first" && ends != "run_last") return *why = "ends is stop, run, run_first or run_last", false;
+  if (s->kind != "contour") return outline || ends != "stop" ? (*why = "outline and ends are a contour's", false) : true;
+  if ((!outline && ends == "stop") || s->points.size() < 2) return true;
+  if (faces_.first != surface) faces_ = {surface, std::make_shared<const UnitFaces>(*surface, model.scale, Length(model.boundsMax - model.boundsMin) * model.scale)};
+  const UnitFaces& faces = *faces_.second;
+  const float scale = model.scale;
+  auto flat = [&](const UnitFace& f, render::Vec3 at) {
+    const render::Vec3 q = at * scale - f.middle;
+    return FlatPoint{Dot(q, f.across), Dot(q, f.up)};
+  };
+  auto back = [&](const UnitFace& f, FlatPoint p, bool starts) { return PaintPoint{f.bone, f.Place(p) * (1 / scale), f.normal, starts}; };
+  if (outline) {
+    const int on = faces.At(s->points.front());
+    if (on < 0) return *why = "there is no flat face under the first place to follow", false;
+    const UnitFace& f = faces.All()[static_cast<size_t>(on)];
+    const float in = static_cast<float>(v["inset"].NumberOr(s->size * 4));
+    const std::vector<FlatPoint> loop = DrawnIn(RoomFor(f.outline, in), in);
+    if (loop.size() < 3) return *why = "that face is too narrow for inset " + Number(in), false;
+    const size_t n = loop.size();
+    std::vector<float> at(n + 1, 0);
+    for (size_t i = 0; i < n; ++i) at[i + 1] = at[i] + std::hypot(loop[(i + 1) % n][0] - loop[i][0], loop[(i + 1) % n][1] - loop[i][1]);
+    const float total = std::max(at[n], 1e-9f);
+    auto where = [&](FlatPoint p) {  // (how far along the loop the place nearest to p is)
+      float best = 1e30f, pos = 0;
+      for (size_t i = 0; i < n; ++i) {
+        const FlatPoint a = loop[i], b = loop[(i + 1) % n];
+        const float ex = b[0] - a[0], ey = b[1] - a[1], t = std::clamp(((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / std::max(ex * ex + ey * ey, 1e-20f), 0.0f, 1.0f);
+        if (const float d = std::hypot(a[0] + ex * t - p[0], a[1] + ey * t - p[1]); d < best) best = d, pos = at[i] + (at[i + 1] - at[i]) * t;
+      }
+      return pos;
+    };
+    auto point = [&](float pos) {
+      pos = std::fmod(std::fmod(pos, total) + total, total);
+      size_t i = 0;
+      while (i + 1 < n && at[i + 1] <= pos) ++i;
+      const float t = (pos - at[i]) / std::max(at[i + 1] - at[i], 1e-20f);
+      const FlatPoint a = loop[i], b = loop[(i + 1) % n];
+      return FlatPoint{a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t};
+    };
+    const float from = where(flat(f, s->points.front().at)), to = where(flat(f, s->points.back().at)), middle = where(flat(f, s->points[s->points.size() / 2].at));
+    const float ahead = std::fmod(to - from + total, total), mid = std::fmod(middle - from + total, total);
+    const bool forward = mid <= ahead;
+    const float length = ends == "run" ? total : forward ? ahead : total - ahead, sign = ends == "run" || forward ? 1.0f : -1.0f;
+    std::vector<std::pair<float, size_t>> corners;  // (how far on, which)
+    for (size_t k = 0; k < n; ++k)
+      if (const float on2 = std::fmod((at[k] - from) * sign + total * 2, total); on2 > 1e-6f && on2 < length - 1e-6f) corners.emplace_back(on2, k);
+    std::sort(corners.begin(), corners.end());
+    std::vector<PaintPoint> path = {back(f, point(from), true)};
+    for (const auto& [on2, k] : corners) path.push_back(back(f, loop[k], false));
+    path.push_back(back(f, point(from + sign * length), false));
+    s->points = std::move(path);
+    return true;
+  }
+  auto onward = [&](const PaintPoint& end, const PaintPoint& before, PaintPoint* to) {  // (to the face's edge, the way from before to end)
+    const int on = faces.At(end);
+    if (on < 0) return false;
+    const UnitFace& f = faces.All()[static_cast<size_t>(on)];
+    const FlatPoint p = flat(f, end.at), q = flat(f, before.at);
+    float dx = p[0] - q[0], dy = p[1] - q[1];
+    const float len = std::hypot(dx, dy);
+    if (len < 1e-9f) return false;
+    dx /= len, dy /= len;
+    float best = 1e30f;
+    for (const auto& [a, b] : f.rims) {
+      const float ex = b[0] - a[0], ey = b[1] - a[1], den = dx * ey - dy * ex;
+      if (std::fabs(den) < 1e-12f) continue;
+      const float t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / den, u = ((a[0] - p[0]) * dy - (a[1] - p[1]) * dx) / den;
+      if (t > 1e-6f && u >= 0 && u <= 1) best = std::min(best, t);
+    }
+    if (best > 1e29f) return false;
+    *to = back(f, {p[0] + dx * best * 0.999f, p[1] + dy * best * 0.999f}, false);
+    to->bone = end.bone;
+    return true;
+  };
+  PaintPoint more;
+  if ((ends == "run" || ends == "run_last") && onward(s->points.back(), s->points[s->points.size() - 2], &more)) s->points.push_back(more);
+  if ((ends == "run" || ends == "run_first") && onward(s->points.front(), s->points[1], &more)) {
+    s->points.front().starts = false, more.starts = true;
+    s->points.insert(s->points.begin(), more);
   }
   return true;
 }
@@ -3097,11 +3228,11 @@ bool MapCommands::OnFaces(const JsonValue& v, const render::Model& model, const 
     for (size_t i = 0; i < line.size(); ++i) {
       auto at = [&](size_t k, bool starts) { points->push_back({f.bone, f.Place(line[k % line.size()]) * (1 / model.scale), f.normal, starts}); };
       at(i, i == 0 || s->kind == "bolts");
-      if (s->kind == "bolts" || (s->kind == "line" && i + 1 == line.size())) at(i + 1, false);
+      if (s->kind == "bolts" || (s->Lined() && i + 1 == line.size())) at(i + 1, false);
     }
     return !points->empty();
   };
-  if (round && s->kind != "line" && s->kind != "bolts" && s->kind != "fill") return *why = "inside is for a line, bolts or a fill", false;
+  if (round && !s->Lined() && s->kind != "bolts" && !s->Area()) return *why = "inside is for a line, contour, bolts, a fill or plating", false;
   const std::vector<PaintPoint> own = s->points;
   if (round && !add(on, &s->points)) return *why = "that face is too narrow for inside " + Number(v["inside"].number), false;
   if (!alike) return true;
@@ -3130,12 +3261,12 @@ bool MapCommands::PaintPath(const render::Camera& from, const std::vector<std::p
     const PaintPoint p{h.number, h.on, h.out, path->empty()};
     const float pixel = 2 * std::tan(from.fovY * 0.5f) * Length(h.at - ray.origin) / std::max(height, 1.0f) * scale;
     if (path->empty()) path->push_back(p);
-    else if (kind == "fill") path->push_back(p);
+    else if (kind == "fill" || kind == "plating") path->push_back(p);
     else JoinPoints(*surface, "", std::max(step * 3 * pixel, size * 0.002f), 0.25f, p, 5, path);
     return true;
   };
   for (size_t i = 0; i < pixels.size(); ++i) {
-    if (i && kind != "fill") {
+    if (i && kind != "fill" && kind != "plating") {
       const auto &a = pixels[i - 1], &b = pixels[i];
       const int parts = static_cast<int>(std::clamp(std::hypot(b.first - a.first, b.second - a.second) / step, 1.0f, 400.0f));
       for (int k = 1; k < parts; ++k) {
@@ -3328,10 +3459,15 @@ bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStr
   else if (s->kind == "brush") s->size = size * 0.05f;
   else if (s->kind == "wear") s->size = size * 0.05f, s->softness = 0.6f, s->depth = 0;
   else if (s->kind == "fill") s->size = size * 0.07f, s->height = size * 0.045f, s->depth = 0, s->softness = 0;
+  else if (s->kind == "contour") s->size = size * 0.004f, s->raise[0] = size * 0.003f;
+  else if (s->kind == "plating") {  // (by the unit's faction: its id's second letter)
+    s->size = size * 0.07f, s->height = size * 0.045f, s->depth = 0.5f, s->softness = 0, s->plain = 1;
+    s->smallest = size * 0.012f, s->largest = size * 0.035f, s->gap = size * 0.002f, s->raise[0] = size * 0.002f, s->style = unit.size() > 1 && (unit[1] == 'e' || unit[1] == 'E') ? "uef" : "cybran";
+  }
   else if (s->kind == "mark") {  // pale worn paint, matt
     s->size = size * 0.1f, s->height = size * 0.03f, s->depth = 0, s->edge = 0, s->roughness = 0.55f, s->metal = 0.05f;
     s->color[0] = 0.78f, s->color[1] = 0.8f, s->color[2] = 0.8f;
-  } else return *why = "kind is line, bolts, vent, brush, fill, mark or wear", false;
+  } else return *why = "kind is line, bolts, vent, brush, fill, mark, wear, contour or plating", false;
   if (!EditStroke(v, s, why)) return false;
   if (s->kind == "brush" && s->color[0] < 0 && s->army < 0 && s->roughness < 0 && s->metal < 0) return *why = "a brush needs color, army, roughness or metal", false;
   if (s->kind == "mark" && s->color[0] < 0 && s->color2[0] < 0 && s->army != 1) return *why = "a mark needs color, color2 or army on", false;
@@ -3343,7 +3479,8 @@ std::vector<std::vector<render::Vec3>> MapCommands::PaintPreview(const JsonValue
   UnitStroke s;
   std::string why;
   if (!there_ || paintOpen_.empty() || pixels.empty() || !NewStroke(values, paintOpen_, &s, &why) || !PaintPath(camera, SnapPixels(camera, pixels, width, height, paintOpen_, static_cast<float>(values["snap"].NumberOr(0))), width, height, paintOpen_, s.kind, &s.points, &why) ||
-      !OnFaces(values, *picture_->world()->models.Unit(paintOpen_), picture_->world()->models.Surface(paintOpen_), &s, &why))
+      !OnFaces(values, *picture_->world()->models.Unit(paintOpen_), picture_->world()->models.Surface(paintOpen_), &s, &why) ||
+      !ContourWay(values, *picture_->world()->models.Unit(paintOpen_), picture_->world()->models.Surface(paintOpen_), &s, &why))
     return {};
   return PaintLines(paintOpen_, s);
 }
@@ -3411,7 +3548,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
         }
         corners.push_back(point);
         point.starts = s.points.empty();
-        if (s.points.empty() || s.kind == "fill") s.points.push_back(point);
+        if (s.points.empty() || s.Area()) s.points.push_back(point);
         else JoinPoints(*surface, side, size * 0.01f, 0.6f, point, 8, &s.points);
       }
     } else {
@@ -3427,8 +3564,10 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
       if (!PaintPath(own ? camera : shots_[which].camera, pixels, across, down, unit, s.kind, &s.points, &why)) return failed(why);
     }
     if (!OnFaces(v, *model, surface, &s, &why)) return failed(why);
-    if (s.kind == "fill" && s.points.size() > 64) return failed("a fill has 64 corners at most");
-    if (s.kind != "fill" && v["inside"].kind != JsonValue::Number) {
+    if (!ContourWay(v, *model, surface, &s, &why)) return failed(why);
+    if (s.Area() && s.points.size() > 64) return failed("a " + s.kind + " has 64 corners at most");
+    if (s.kind == "contour" && s.points.size() < 2) return failed("a contour needs two places at least");
+    if (!s.Area() && v["inside"].kind != JsonValue::Number && !Yes(v["outline"], false)) {
       const float least = std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f);
       s.points = Simpler(s.points, least);
       for (std::vector<PaintPoint>& m : s.more) m = Simpler(m, least);
@@ -3441,7 +3580,8 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     p.strokes.push_back(s);
     ChangePaint(unit, std::move(p), again);
     std::string json = StrokeJson(s, *model, false);
-    if (s.kind == "mark" || s.kind == "wear" || s.kind == "vent" || s.kind == "fill" || s.kind == "brush") {
+    if (s.kind == "plating") json.insert(json.size() - 1, ",\"plates\":" + std::to_string(PlateCount(s, *model)));
+    if (s.kind == "mark" || s.kind == "wear" || s.kind == "vent" || s.Area() || s.kind == "brush") {
       bool folds = false;
       const int n = SharedPlaces(*surface, s, *model, &folds);
       std::string note;

@@ -149,9 +149,60 @@ float ShapeEdge(const std::vector<std::array<float, 2>>& c, float x, float y, fl
   return inside ? -best : best;
 }
 
-float SpacingOf(const UnitStroke& s) { return s.spacing > 0 ? s.spacing : s.size * (s.Boxed() ? 1.5f : 3.0f); }
+float SpacingOf(const UnitStroke& s) { return s.spacing > 0 ? s.spacing : s.size * (s.Boxed() ? 1.5f : s.kind == "contour" ? 12.0f : 3.0f); }
 // How far off a curved skin the outer ones of lines side by side may lie.
-float BundleSlack(const UnitStroke& s) { return s.kind == "line" && s.lines > 1 ? SpacingOf(s) * static_cast<float>(s.lines - 1) * 0.15f : 0; }
+float BundleSlack(const UnitStroke& s) { return s.Lined() && s.lines > 1 ? SpacingOf(s) * static_cast<float>(s.lines - 1) * 0.15f : 0; }
+
+// How far a contour's raised sides reach from its path, world units (as its size).
+float ContourReach(const UnitStroke& s) { return s.kind == "contour" ? std::max(s.raise[0], s.raise[1]) * 3.5f + s.size * 0.5f : 0; }
+
+uint32_t Mix(uint32_t a, uint32_t b) {
+  uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u + (a << 6) + (a >> 2));
+  h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
+  return h;
+}
+float Share(uint32_t h) { return static_cast<float>(h >> 8) * (1.0f / 16777216.0f); }  // 0..1
+
+// A plating's plates over its flat's corners (model units): rows across its long way, each cut into plates along it, of the stroke's sizes
+// (`scale`: world units to model units), 40000 at most (past that all of them larger).
+struct PlateRows {
+  int longWay = 0;
+  std::vector<float> rows;
+  std::vector<std::vector<float>> cuts;
+};
+PlateRows LayPlates(const UnitStroke& s, const std::vector<std::array<float, 2>>& corners, float scale) {
+  PlateRows p;
+  if (corners.empty()) return p;
+  float low[2] = {1e30f, 1e30f}, high[2] = {-1e30f, -1e30f};
+  for (const auto& c : corners)
+    for (size_t k = 0; k < 2; ++k) low[k] = std::min(low[k], c[k]), high[k] = std::max(high[k], c[k]);
+  p.longWay = high[1] - low[1] > high[0] - low[0] ? 1 : 0;
+  const size_t L = static_cast<size_t>(p.longWay), S = 1 - L;
+  float a = std::max(s.smallest * scale, 1e-6f), b = std::max(s.largest * scale, a);
+  auto mix = [](float x, float y, float t) { return x + (y - x) * t; };
+  const float count = (high[0] - low[0]) * (high[1] - low[1]) / std::max(mix(a, b, 0.3f) * mix(a, b, 0.65f), 1e-20f);
+  if (count > 40000) a *= std::sqrt(count / 40000), b *= std::sqrt(count / 40000);
+  const float u = std::clamp(s.uneven, 0.0f, 1.0f);
+  auto pick = [&](float lo, float hi, uint32_t h) { return mix((lo + hi) * 0.5f, mix(lo, hi, Share(h)), u); };
+  const uint32_t seed = Mix(static_cast<uint32_t>(s.seed), 0x51A7u);
+  for (float at = low[S]; at < high[S] && p.rows.size() < 4000;) {
+    p.rows.push_back(at);
+    at += std::max(pick(a, mix(a, b, 0.6f), Mix(seed, static_cast<uint32_t>(p.rows.size()))), 1e-6f);
+    if (at >= high[S]) p.rows.push_back(at);
+  }
+  for (size_t r = 0; r + 1 < p.rows.size(); ++r) {
+    const uint32_t h = Mix(seed ^ 0xC0FFEEu, static_cast<uint32_t>(r));
+    const float mean = mix(a, b, 0.65f), stagger = s.style == "uef" ? (r % 2 ? 0.5f : 0.0f) * mean + Share(h) * mean * 0.3f * u : Share(h) * mean;
+    std::vector<float> cut;
+    for (float at = low[L] - stagger; at < high[L] && cut.size() < 4000;) {
+      cut.push_back(at);
+      at += std::max(pick(mix(a, b, 0.3f), b, Mix(h, static_cast<uint32_t>(cut.size()))), 1e-6f);
+      if (at >= high[L]) cut.push_back(at);
+    }
+    p.cuts.push_back(std::move(cut));
+  }
+  return p;
+}
 
 }  // namespace
 
@@ -188,7 +239,7 @@ std::vector<UnitStroke> PaintCopies(const UnitStroke& stroke) {
 }
 
 std::vector<std::vector<PaintPoint>> PaintSides(const UnitStroke& stroke, const render::Model& model) {
-  std::vector<std::vector<PaintPoint>> out = {stroke.kind == "line" && stroke.lines > 1 ? Bundle(stroke.points, stroke.lines, SpacingOf(stroke) / std::max(model.scale, 1e-6f)) : stroke.points};
+  std::vector<std::vector<PaintPoint>> out = {stroke.Lined() && stroke.lines > 1 ? Bundle(stroke.points, stroke.lines, SpacingOf(stroke) / std::max(model.scale, 1e-6f)) : stroke.points};
   if (!stroke.mirror) return out;
   const float wide = std::max(model.boundsMax.x - model.boundsMin.x, 1e-4f);
   std::map<int, int> twins;
@@ -362,7 +413,7 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
         continue;
       }
       const auto sides = PaintSides(*s, model);
-      if (s->kind == "fill") {
+      if (s->Area()) {
         const Flat f = FlatOf(*s, scale);
         for (size_t k = 0; k < sides.size() && !f.corners.empty(); ++k) {
           const Vec3 to = k ? Mirrored(at.at) : at.at, out = k ? Mirrored(at.normal) : at.normal, v = to - f.middle;
@@ -400,7 +451,7 @@ uint32_t StrokeOn(const UnitPaint& paint, const render::Model& model, const Pain
 int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const render::Model& model, bool* folds) {
   if (folds) *folds = false;
   const float scale = 1 / std::max(model.scale, 1e-6f);
-  const float reach = (stroke.Boxed() || stroke.kind == "fill" ? std::hypot(stroke.size, stroke.height) * 0.5f : stroke.size * 0.5f) * scale;
+  const float reach = (stroke.Boxed() || stroke.Area() ? std::hypot(stroke.size, stroke.height) * 0.5f : stroke.size * 0.5f) * scale;
   std::vector<PaintPoint> at;
   std::vector<int> sideOf;  // (which copy or side of the stroke each point is of)
   for (const UnitStroke& one : PaintCopies(stroke))
@@ -498,6 +549,15 @@ int SharedPlaces(const render::UnitSurface& s, const UnitStroke& stroke, const r
   return static_cast<int>(places.size());
 }
 
+int PlateCount(const UnitStroke& s, const render::Model& model) {
+  if (s.kind != "plating") return 0;
+  const float scale = 1 / std::max(model.scale, 1e-6f);
+  const PlateRows laid = LayPlates(s, FlatOf(s, scale).corners, scale);
+  int n = 0;
+  for (const auto& c : laid.cuts) n += std::max(static_cast<int>(c.size()) - 1, 0);
+  return n;
+}
+
 float BoxOnFace(const render::UnitSurface& s, const UnitStroke& stroke, const render::Model& model) {
   if (!stroke.Boxed() || stroke.points.size() > 2) return 1;
   const auto sides = PaintSides(stroke, model);
@@ -561,7 +621,7 @@ std::vector<std::vector<PaintPoint>> PaintOutline(const UnitStroke& s, const ren
   };
   const auto sides = PaintSides(s, model);
   for (size_t k = 0; k < sides.size(); ++k) {
-    if (s.kind == "fill" && !s.points.empty()) {
+    if (s.Area() && !s.points.empty()) {
       const Flat f = FlatOf(s, scale);
       std::vector<PaintPoint> line(f.corners.size() + 1, sides[k][0]);
       for (size_t i = 0; i < line.size(); ++i) {
@@ -714,6 +774,7 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
   made->of = whole;
   const float scale = 1 / std::max(model.scale, 1e-6f);
   made->of.size *= scale, made->of.height *= scale, made->slack = BundleSlack(whole) * scale;
+  made->of.raise[0] *= scale, made->of.raise[1] *= scale, made->of.gap *= scale, made->of.smallest *= scale, made->of.largest *= scale;
   if (whole.Over()) {
     const UnitFaces& faces = Faces();
     made->measure = extent_ * 0.026f / std::sqrt(std::max(extent_ * model.scale, 1e-3f) / 8.27f);  // (patterns grow less than the unit does)
@@ -747,12 +808,17 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
   }
   for (const UnitStroke& stroke : PaintCopies(whole)) {
   const size_t before = made->sides.size();
-  const Flat flat = stroke.kind == "fill" ? FlatOf(stroke, scale) : Flat();
-  const float round = stroke.kind == "fill" ? flat.round + extent_ * 0.01f : stroke.Boxed() ? std::hypot(stroke.size, stroke.height) * scale * 0.6f : stroke.Brushed() ? stroke.size * scale * 0.5f : stroke.size * scale * 0.9f + BundleSlack(stroke) * scale;
+  const Flat flat = stroke.Area() ? FlatOf(stroke, scale) : Flat();
+  if (stroke.kind == "plating" && made->rows.empty()) {
+    PlateRows laid = LayPlates(stroke, flat.corners, scale);
+    made->longWay = laid.longWay, made->rows = std::move(laid.rows), made->cuts = std::move(laid.cuts);
+  }
+  const float round = stroke.Area() ? flat.round + extent_ * 0.01f : stroke.Boxed() ? std::hypot(stroke.size, stroke.height) * scale * 0.6f : stroke.Brushed() ? stroke.size * scale * 0.5f : stroke.size * scale * 0.9f + (BundleSlack(stroke) + ContourReach(stroke)) * scale;
   for (const std::vector<PaintPoint>& points : PaintSides(stroke, model)) {
     Side side;
     for (const PaintPoint& p : points) side.bones.set(static_cast<size_t>(std::clamp(p.bone, 0, 255)));
-    if (stroke.kind == "fill") {
+    side.twin = made->sides.size() > before;
+    if (stroke.Area()) {
       const bool twin = made->sides.size() > before;
       const Vec3 middle = twin ? Mirrored(flat.middle) : flat.middle, normal = twin ? Mirrored(flat.normal) : flat.normal;
       side.axes.emplace_back(twin ? Mirrored(flat.across) : flat.across, twin ? Mirrored(flat.up) : flat.up);
@@ -774,6 +840,14 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
       for (const std::vector<PaintPoint>& run : Runs(points)) {
         if (run.size() == 1) side.prims.push_back({run[0].at, run[0].at, run[0].normal, run[0].normal});
         for (size_t i = 1; i < run.size(); ++i) side.prims.push_back({run[i - 1].at, run[i].at, run[i - 1].normal, run[i].normal});
+      }
+      if (stroke.kind == "contour") {  // (where its path begins and ends: its raised sides fade out past there)
+        side.ends.assign(side.prims.size(), 0);
+        for (size_t i = 0; i < side.prims.size(); ++i) {
+          bool before = false, after = false;
+          for (const Prim& o : side.prims) before = before || Same(o.b, side.prims[i].a), after = after || Same(o.a, side.prims[i].b);
+          side.ends[i] = static_cast<uint8_t>((before ? 0 : 1) | (after ? 0 : 2));
+        }
       }
     }
     Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
@@ -835,7 +909,7 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
   const UnitStroke& s = made.of;
   const Side& side = made.sides[entry.side];
   const bool own = s.color[0] >= 0;
-  const float slack = s.kind == "fill" ? side.slack : extent_ * 0.004f + (s.Brushed() ? s.size * 0.25f : s.Boxed() ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f + made.slack);
+  const float slack = s.Area() ? side.slack : extent_ * 0.004f + (s.Brushed() ? s.size * 0.25f : s.Boxed() ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f + made.slack);
   float d = 1e30f;
   Vec3 off;
   size_t which = 0;
@@ -845,7 +919,7 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
     const float t = std::clamp(Dot(p - prim.a, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f);
     if (Dot(n, Normalize(Lerp(prim.na, prim.nb, t))) < 0.3f) continue;  // (the other face of a thin plate)
     Vec3 v = p - (prim.a + along * t);
-    const Vec3& flat = s.kind == "fill" ? prim.na : n;
+    const Vec3& flat = s.Area() ? prim.na : n;
     const float over = Dot(v, flat);
     if (std::fabs(over) > slack) continue;
     v = v - flat * over;
@@ -855,7 +929,115 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
   const Vec3 across = side.axes.empty() ? Vec3{} : side.axes[which].first, up = side.axes.empty() ? Vec3{} : side.axes[which].second;
   Drop o;
   const Vec3 out = d > 1e-9f ? off * (1 / d) : Vec3{};
-  if (s.kind == "line") {
+  if (s.kind == "contour") {
+    // An armour joint: a groove of its size, and from its edges each side rises to its own height over a bevel (a step where one stays low),
+    // the low side shaded by the high one; past the ends of its path the rises fade.
+    const Prim& prim = side.prims[which];
+    const Vec3 along = prim.b - prim.a;
+    const float span = Length(along), t = Dot(p - prim.a, along) / std::max(span * span, 1e-20f);
+    const Vec3 lateral = Normalize(Cross(n, span > 1e-9f ? along * (1 / span) : out));
+    const float lat = Dot(off, lateral), x0 = std::fabs(lat);
+    const Vec3 away = lateral * (lat < 0 ? -1.0f : 1.0f);
+    const bool left = (lat >= 0) != side.twin;  // (mirrored, its left is the other side's right)
+    const uint8_t end = which < side.ends.size() ? side.ends[which] : 0;
+    const float beyond = (end & 1) && t < 0 ? -t * span : (end & 2) && t > 1 ? (t - 1) * span : 0;
+    const float r = std::max(s.size * 0.5f, texel * 1.3f), wall = std::clamp(texel * 1.8f, r * 0.5f, r), deep = s.depth * r * 0.9f;
+    const float mine = left ? s.raise[0] : s.raise[1], theirs = left ? s.raise[1] : s.raise[0];
+    const float bevel = std::max({mine, r * 0.8f, texel * 1.5f}), shade = std::max({theirs * 2.5f, r * 2, texel * 3});  // (a chamfer of about 45 degrees)
+    const float fade = 1 - Step(beyond / std::max(std::max(bevel, shade) * 1.5f, texel * 3));
+    if (x0 > r + std::max({mine > 0 ? bevel * 1.3f : 0.0f, theirs > mine ? shade : 0.0f, r * 0.7f}) + texel * 2 || (fade <= 0 && d > r + texel * 2)) return false;
+    const float u = (d - (r - wall)) / wall, in = 1 - Step(u), x = std::max(x0 - r, 0.0f);
+    o.height = -deep * in;
+    o.slope = out * (deep * StepSlope(u) / wall);
+    if (mine > 0) {
+      const float k = x / bevel, high = mine * fade;
+      o.height += high * Step(k);
+      o.slope = o.slope + away * (high * StepSlope(k) / bevel);
+      o.Colour(s.edge * 0.4f * Step((k - 0.45f) / 0.45f) * (1 - Step((k - 1) / 0.35f)) * fade, kPale);  // (a thin worn line along its top)
+    }
+    if (theirs > mine) o.Colour(0.4f * std::min((theirs - mine) / r, 1.0f) * (1 - Step(x / shade)) * fade * (1 - in), kDark);
+    if (own) o.Colour(in, s.color);
+    else o.Colour(0.62f * std::min(std::fabs(s.depth), 1.0f) * in, kDark);
+    o.weight = std::max(in, mine > 0 ? 0.3f * fade : 0.0f) + 0.01f, o.material = in;
+  } else if (s.kind == "plating") {
+    // Small raised plates on a dark bed, in rows along the area's long way (made.rows, made.cuts); cybran: chamfered, some with a corner
+    // stepped down (an L) or a step across; uef: rectangles with a row of rivets along each long side.
+    float way[2];
+    const float fx = Dot(off, across), fy = Dot(off, up), e = ShapeEdge(side.corners, fx, fy, way);
+    if (e > 0 || made.rows.size() < 2) return false;
+    const bool lup = made.longWay == 1;
+    const float l = lup ? fy : fx, w = lup ? fx : fy;
+    const Vec3 axisL = lup ? up : across, axisW = lup ? across : up;
+    const long row = std::upper_bound(made.rows.begin(), made.rows.end(), w) - made.rows.begin() - 1;
+    if (row < 0 || row + 1 >= static_cast<long>(made.rows.size())) return false;
+    const std::vector<float>& cut = made.cuts[static_cast<size_t>(row)];
+    const long j = std::upper_bound(cut.begin(), cut.end(), l) - cut.begin() - 1;
+    if (j < 0 || j + 1 >= static_cast<long>(cut.size())) return false;
+    const float l0 = cut[static_cast<size_t>(j)], l1 = cut[static_cast<size_t>(j) + 1], w0 = made.rows[static_cast<size_t>(row)], w1 = made.rows[static_cast<size_t>(row) + 1];
+    const uint32_t h = Mix(Mix(static_cast<uint32_t>(s.seed), static_cast<uint32_t>(row)), static_cast<uint32_t>(j));
+    const float half = std::max(s.gap * 0.5f, texel * 0.75f);
+    struct Edge {
+      float d;
+      Vec3 out;
+    };
+    auto box = [&](float a0, float a1, float b0, float b1, float inset, float chamfer) {  // (how far out of it, and which way is out)
+      const float cl = (a0 + a1) * 0.5f, cw = (b0 + b1) * 0.5f, dl = std::fabs(l - cl) - ((a1 - a0) * 0.5f - inset), dw = std::fabs(w - cw) - ((b1 - b0) * 0.5f - inset);
+      const float sl = l < cl ? -1.0f : 1.0f, sw = w < cw ? -1.0f : 1.0f;
+      Edge o2 = dl > dw ? Edge{dl, axisL * sl} : Edge{dw, axisW * sw};
+      if (chamfer > 0)
+        if (const float c = (dl + dw + chamfer) * 0.7071f; c > o2.d) o2 = {c, (axisL * sl + axisW * sw) * 0.7071f};
+      return o2;
+    };
+    const bool cyb = s.style != "uef";
+    const float small = std::min(l1 - l0, w1 - w0), chamfer = cyb ? small * (0.2f + 0.2f * Share(Mix(h, 7))) : 0;
+    float lift = 1 - std::clamp(s.uneven, 0.0f, 1.0f) * 0.6f * Share(Mix(h, 3));
+    Edge edge = box(l0, l1, w0, w1, half, chamfer);
+    if (cyb && Share(Mix(h, 1)) < 0.3f) {  // a corner of it a plate of its own, lower: an L
+      const uint32_t q = Mix(h, 2);
+      const float nl = (l1 - l0) * (0.3f + 0.25f * Share(Mix(h, 4))), nw = (w1 - w0) * (0.4f + 0.2f * Share(Mix(h, 5)));
+      const float a0 = q & 1 ? l1 - nl : l0, a1 = q & 1 ? l1 : l0 + nl, b0 = q & 2 ? w1 - nw : w0, b1 = q & 2 ? w1 : w0 + nw;
+      if (l >= a0 && l <= a1 && w >= b0 && w <= b1) {
+        edge = box(a0, a1, b0, b1, half, chamfer * 0.5f), lift *= 0.45f;
+      } else {
+        const Edge notch = box(a0 - half * 2, a1 + half * 2, b0 - half * 2, b1 + half * 2, half, 0);
+        if (-notch.d > edge.d) edge = {-notch.d, notch.out * -1.0f};
+      }
+    }
+    if (const float a = e + half; a > edge.d) edge = {a, across * way[0] + up * way[1]};  // (cut by the area's edge)
+    const float bevel = std::max({s.raise[0] * lift, s.gap * 0.6f, texel * 1.5f}), raise = s.raise[0] * lift;
+    if (edge.d > 0) {  // the bed between them
+      o.height = -s.depth * half;
+      o.Colour(0.6f, kDark);
+    } else {
+      const float k = -edge.d / bevel;
+      o.height = raise * Step(k);
+      o.slope = edge.out * (-raise * StepSlope(k) / bevel);
+      if (cyb && Share(Mix(h, 1)) >= 0.3f && Share(Mix(h, 6)) < 0.3f) {  // a step across it
+        const float at = l0 + (l1 - l0) * (0.3f + 0.4f * Share(Mix(h, 8))), side2 = Share(Mix(h, 9)) < 0.5f ? 1.0f : -1.0f, q = ((l - at) * side2) / bevel + 0.5f;
+        o.height += raise * 0.6f * Step(q);
+        o.slope = o.slope + axisL * (side2 * raise * 0.6f * StepSlope(q) / bevel);
+      }
+      const float rr = std::max(s.gap * 0.6f, texel * 1.2f);
+      if (!cyb && w1 - w0 > half * 2 + rr * 7) {  // rivets along its long sides
+        const float from = l0 + half + rr * 2.5f, to = l1 - half - rr * 2.5f;
+        if (to > from) {
+          const int n2 = std::max(static_cast<int>((to - from) / (rr * 5)), 0);
+          const float step = n2 ? (to - from) / static_cast<float>(n2) : 0, at = n2 ? from + std::round(std::clamp((l - from) / step, 0.0f, static_cast<float>(n2))) * step : (from + to) * 0.5f;
+          const float rw = std::fabs(w - (w0 + half + rr * 2.2f)) < std::fabs(w - (w1 - half - rr * 2.2f)) ? w0 + half + rr * 2.2f : w1 - half - rr * 2.2f;
+          const float dl = l - at, dw = w - rw, dd = std::sqrt(dl * dl + dw * dw);
+          if (dd < rr) {
+            o.height += rr * 0.5f * (1 - dd * dd / (rr * rr));
+            o.slope = o.slope - (axisL * dl + axisW * dw) * (1.0f / rr);
+            o.Colour(s.edge * 0.3f, kPale);
+          }
+        }
+      }
+      o.Colour(s.edge * 0.35f * Step((k - 0.45f) / 0.45f) * (1 - Step((k - 1) / 0.35f)), kPale);
+      if (own) o.Colour(0.9f, s.color);
+      else o.Colour(0.08f * std::clamp(s.uneven, 0.0f, 1.0f) * Share(Mix(h, 10)), kDark);
+    }
+    o.army = 1, o.material = 1, o.weight = 1.01f, o.flat = s.plain;
+  } else if (s.kind == "line") {
     const float r = std::max(s.size * 0.5f, texel * 1.3f), wall = std::clamp(texel * 1.8f, r * 0.5f, r), band = std::max(r * 0.7f, texel * 2);  // (narrower ones would step where they slant)
     if (d > r + band) return false;
     const float u = (d - (r - wall)) / wall, in = 1 - Step(u), deep = s.depth * std::max(s.size * 0.5f, texel * 0.8f) * 0.9f;
@@ -1050,7 +1232,7 @@ std::map<int, SeamMarks> PaintSheet::MarksOn(const Made& seams, const std::vecto
     for (const Side& side : made->sides)
       for (size_t i = 0; i < side.prims.size(); ++i) {
         const Prim& prim = side.prims[i];
-        const float r = s.size * 0.5f, off = extent_ * 0.004f + (s.kind == "fill" ? side.slack : r), wide = s.kind == "fill" ? extent_ : s.kind == "vent" ? std::hypot(s.size, s.height) : r;
+        const float r = s.size * 0.5f, off = extent_ * 0.004f + (s.Area() ? side.slack : r), wide = s.Area() ? extent_ : s.kind == "vent" ? std::hypot(s.size, s.height) : r;
         for (const auto& [number, laid] : seams.seams) {
           const UnitFace& face = faces_->All()[static_cast<size_t>(number)];
           if (!side.bones[static_cast<size_t>(std::clamp(face.bone, 0, 255))] || Dot(prim.na, face.normal) < 0.8f) continue;
@@ -1069,7 +1251,7 @@ std::map<int, SeamMarks> PaintSheet::MarksOn(const Made& seams, const std::vecto
             const Vec3 at = a + across * x + up * y;
             field.push_back({Dot(at, face.across), Dot(at, face.up)});
           };
-          if (s.kind == "fill")
+          if (s.Area())
             for (const auto& c : side.corners) corner(c[0], c[1]);
           else
             for (int k = 0; k < 4; ++k) corner(k == 0 || k == 3 ? s.size * -0.5f : s.size * 0.5f, k < 2 ? s.height * -0.5f : s.height * 0.5f);
@@ -1112,7 +1294,7 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
           const Vec3 du = (ab * (t.v[2] - t.v[0]) - ac * (t.v[1] - t.v[0])) * t.inverse, dv = (ac * (t.u[1] - t.u[0]) - ab * (t.u[2] - t.u[0])) * t.inverse;
           static const float kIn[4][2] = {{-0.125f, -0.375f}, {0.375f, -0.125f}, {0.125f, 0.375f}, {-0.375f, 0.125f}};
           Drop mean;
-          if (Drop d; made->of.kind != "fill" && !DropAt(*made, *e, middle, n, t.texel, &d)) return;  // (off it)
+          if (Drop d; !made->of.Area() && !DropAt(*made, *e, middle, n, t.texel, &d)) return;  // (off it)
           mean.weight = 0;
           for (const auto& in : kIn) {
             Drop d;

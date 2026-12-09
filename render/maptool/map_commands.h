@@ -385,6 +385,7 @@ class MapCommands {
   bool PaintPath(const render::Camera& from, const std::vector<std::pair<float, float>>& pixels, float width, float height, const std::string& unit, const std::string& kind, std::vector<PaintPoint>* path, std::string* why) const;
   std::vector<std::pair<float, float>> SnapPixels(const render::Camera& from, const std::vector<std::pair<float, float>>& drawn, float width, float height, const std::string& unit, float degrees) const;
   bool OnFaces(const render::JsonValue& v, const render::Model& model, const std::shared_ptr<const render::UnitSurface>& surface, UnitStroke* s, std::string* why) const;
+  bool ContourWay(const render::JsonValue& v, const render::Model& model, const std::shared_ptr<const render::UnitSurface>& surface, UnitStroke* s, std::string* why) const;
   mutable std::pair<std::shared_ptr<const render::UnitSurface>, std::shared_ptr<const UnitFaces>> faces_;
   bool NewStroke(const render::JsonValue& v, const std::string& unit, UnitStroke* stroke, std::string* why) const;  // (its points left out)
   bool PaintSpotOn(const render::Ray& ray, float more, PaintSpot* spot);
