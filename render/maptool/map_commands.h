@@ -29,6 +29,7 @@
 #include "rock_maker.h"
 #include "map_units.h"
 #include "unit_paint.h"
+#include "unit_parts.h"
 #include "map_sculpt.h"
 #include "map_textures.h"
 #include "sim/map_check.h"
@@ -164,6 +165,27 @@ class MapCommands {
     const auto at = skins_.find(paintOpen_);
     return at == skins_.end() ? render::gfx::Texture() : at->second->Worn(what);
   }
+  // [unitparts] The kits there are (read once); a unit's parts (never null; every change puts a new one in its place: keep the pointer), one as
+  // it was made (null: none), whether they are shown, and have changes part_save has not kept (part_list first reads what it kept).
+  const std::vector<Kit>& Kits();
+  std::shared_ptr<const UnitParts> PartsOf(const std::string& unit) const {
+    static const std::shared_ptr<const UnitParts> none = std::make_shared<UnitParts>();
+    const auto at = parts_.find(unit);
+    return at == parts_.end() ? none : at->second;
+  }
+  std::shared_ptr<const MadePart> MadeOf(const std::string& unit, uint32_t id) const;
+  bool PartsShown() const { return !partsHidden_; }
+  bool PartsUnsaved(const std::string& unit) const {
+    const auto at = partsSaved_.find(unit);
+    return at == partsSaved_.end() ? !PartsOf(unit)->parts.empty() : !(at->second->parts == PartsOf(unit)->parts);
+  }
+  // The part under a pixel of a picture of the window's camera (0: none, or the unit itself is nearer). In the world, as the unit is posed: a
+  // part's outlines, lines to draw (a wire's: its middle); its places (`point` of part_set, from 1), for dots to drag; and the outlines of one
+  // part_add would make (`values`: part_add's; `pixels`: of the window's view; a wire's first place alone: its socket). Nothing is changed.
+  uint32_t PartAt(const std::string& unit, float px, float py, float width, float height) const { return there_ ? PartUnder(camera.PixelRay(px, py, width, height), unit) : 0; }
+  std::vector<std::vector<render::Vec3>> PartLinesOf(const std::string& unit, uint32_t id) const;
+  std::vector<render::Vec3> PartHandles(const std::string& unit, uint32_t id) const;
+  std::vector<std::vector<render::Vec3>> PartPreview(const std::string& unit, const render::JsonValue& values, const std::vector<std::pair<float, float>>& pixels, float width, float height);
   // How a unit's bones are turned (unit_pose), by bone in lower case.
   BoneTurns PoseOf(const std::string& unit) const {
     const auto at = unitPoses_.find(unit);
@@ -360,6 +382,30 @@ class MapCommands {
   std::string paintOpen_;
   bool paintHidden_ = false;
   int paintWait_ = 0;  // frames waited for its textures
+  // [unitparts] (map_parts.cpp) The part_ commands.
+  bool DoParts(const std::string& name, const render::JsonValue& v);
+  struct PartBench;
+  PartBench* BenchOf(const std::string& unit);  // (null: its mesh cannot be read)
+  const Kit* KitOf(const std::string& name);
+  std::string FactionOf(const std::string& unit) const;
+  std::vector<Turret> TurretsOf(const std::string& unit) const;
+  std::shared_ptr<const MadePart> MakePart(const std::string& unit, const UnitPart& part, bool rough, std::string* why);
+  bool NewPart(const render::JsonValue& v, const std::string& unit, UnitPart* part, bool* wire, std::string* why);  // (its points left out)
+  bool PartPlaces(const render::JsonValue& v, const std::string& unit, bool wire, std::vector<PaintPoint>* points, std::string* why) const;
+  bool ChangeParts(const std::string& unit, UnitParts parts, bool again, std::string* why);
+  void PutParts(const std::string& unit, const std::shared_ptr<const UnitParts>& parts);
+  void ShowParts();
+  bool ReadParts(const std::string& unit, std::string* why);
+  bool SaveParts(const std::string& unit, std::string* why, std::string* json);
+  uint32_t PartUnder(const render::Ray& ray, const std::string& unit) const;
+  std::string PartJson(const std::string& unit, const UnitPart& part, bool points);
+  std::string PartsJson(const std::string& unit);
+  std::string PiecesFile(const std::string& unit, const char* what) const;
+  std::shared_ptr<const std::vector<Kit>> kits_;
+  std::vector<std::string> kitsWrong_;
+  std::map<std::string, std::shared_ptr<const UnitParts>> parts_, partsSaved_;
+  std::map<std::string, std::shared_ptr<PartBench>> benches_;
+  bool partsHidden_ = false;
   std::map<std::string, UnitSeat> seats_;
   bool TakeCheck();   // (false: none is being made, and none is needed)
   std::string checkMap_;
@@ -427,6 +473,7 @@ class MapCommands {
     std::shared_ptr<const Stage> stageBefore = {}, stageAfter = {};  // [ownmap]
     std::shared_ptr<const moho::ScmapFile> ownBefore = {}, ownAfter = {};  // (map_set's water)
     std::shared_ptr<const UnitPaint> unitPaintBefore = {}, unitPaintAfter = {};  // [unitpaint]
+    std::shared_ptr<const UnitParts> unitPartsBefore = {}, unitPartsAfter = {};  // [unitparts]
     std::shared_ptr<const RockValues> rockBefore = {}, rockAfter = {};  // [rocks]
     uint32_t stageOf = 0;                                            // (the unit or point it moved)
     std::string by = {};

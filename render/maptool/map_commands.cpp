@@ -250,6 +250,85 @@ const std::vector<Command>& Commands() {
        "Keeps the open unit's paint for whoever bakes its textures: <work>/units/<ID>/<ID>_paint.json, every stroke with its values and its points on the model, and three pictures at its textures' size, "
        "_color, _relief and _material.png. paint_open reads it again.",
        {{"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
+      // [unitparts]
+      {"part_kits",
+       "The kits of parts for units, one for each faction: plates and ready-made pieces that sit on a unit's surface, and wires. Sizes in world units.",
+       {{"kit", "text", false, 0, 0, "only this one"}, {"reload", "yesno", false, 0, 0, "their files read again, and what is on the units made again (no)"}, {"picture", "yesno", false, 0, 0, "a picture of each kit's pieces too, in their order, five in a row (no)"}}},
+      {"part_list",
+       "The parts on a unit with their values, and the triangles of the unit and of the parts. First reads what part_save kept of it.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
+      {"part_add",
+       "Puts a part on the unit shown (unit_show or paint_open first) and answers with its id. A plate or a piece: one place, or several: a row along that path; it lies on the surface there and bends with it. A wire: its start, places it "
+       "passes over if any, its end; a socket sits at each end. With both ends on one part of the unit it is laid round what is in its way; between two that move against each other (hull and barrel) it moves with them, in the game too. "
+       "The unit's files stay as they are.",
+       {{"piece", "text", true, 0, 0, "of the kit (part_kits)"},
+        {"kit", "text", false, 0, 0, "a faction's (the unit's own)"},
+        {"pixels", "points", false, 0, 7680, "where: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (part_at's place)"},
+        {"from", "text", false, 0, 0, "places: outside (the nearest surface nothing covers), nearest, or front, back, left, right, above, below: the first surface met there, seen from that side (outside)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
+        {"size", "number", false, 0.02, 50, "all of it, times the kit's (1)"},
+        {"width", "number", false, 0.0005, 100, "world units; edges, corners and bolts keep their size; a wire's: how thick it is (the kit's, times size; null: that again)"},
+        {"height", "number", false, 0.0005, 100, "the same, to its top end"},
+        {"thickness", "number", false, 0.0005, 100, "the same, out of the surface"},
+        {"turn", "number", false, -360, 360, "degrees on the surface (0: its top end up; on a deck ahead)"},
+        {"lift", "number", false, -10, 10, "world units farther out (0)"},
+        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits); null: its own"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"count", "number", false, 1, 400, "a row: so many from the first place to the last; plates fill it from end to end (as many as fit)"},
+        {"gap", "number", false, 0, 100, "a row: between two, world units (the kit's)"},
+        {"bone", "text", false, 0, 0, "it rides on this bone (the one it lies on); null: that again"},
+        {"slack", "number", false, 0, 2, "a wire: how much longer than its shortest way, 0.1 a tenth (0.06; one that moves: as much as its turrets' turns ask for); null: that again"},
+        {"stiff", "number", false, 0, 1, "a wire: 0 limp, 1 in wide bows (the kit's)"},
+        {"sag", "number", false, 0, 1, "a wire: 1 hangs down by its weight, 0 bows outward (the kit's)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
+      {"part_set",
+       "Changes a part; what is not given stays. With pixels or places it is put elsewhere, or (point) one of its places is: a wire's end or what it passes over.",
+       {{"id", "number", true, 1, 4294967295.0, "which"},
+        {"piece", "text", false, 0, 0, "another piece of its kit in its place"},
+        {"point", "number", false, 1, 100000, "which of its places, from 1"},
+        {"insert", "yesno", false, 0, 0, "a new place after that one (no)"},
+        {"drop", "yesno", false, 0, 0, "that place away (no)"},
+        {"pixels", "points", false, 0, 7680, "where to: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (part_at's place)"},
+        {"from", "text", false, 0, 0, "places: outside (the nearest surface nothing covers), nearest, or front, back, left, right, above, below: the first surface met there, seen from that side (outside)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
+        {"size", "number", false, 0.02, 50, "all of it, times the kit's (1)"},
+        {"width", "number", false, 0.0005, 100, "world units; edges, corners and bolts keep their size; a wire's: how thick it is (the kit's, times size; null: that again)"},
+        {"height", "number", false, 0.0005, 100, "the same, to its top end"},
+        {"thickness", "number", false, 0.0005, 100, "the same, out of the surface"},
+        {"turn", "number", false, -360, 360, "degrees on the surface (0: its top end up; on a deck ahead)"},
+        {"lift", "number", false, -10, 10, "world units farther out (0)"},
+        {"tone", "text", false, 0, 0, "another of the kit's tones for it (part_kits); null: its own"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side (no)"},
+        {"count", "number", false, 1, 400, "a row: so many from the first place to the last; plates fill it from end to end (as many as fit)"},
+        {"gap", "number", false, 0, 100, "a row: between two, world units (the kit's)"},
+        {"bone", "text", false, 0, 0, "it rides on this bone (the one it lies on); null: that again"},
+        {"slack", "number", false, 0, 2, "a wire: how much longer than its shortest way, 0.1 a tenth (0.06; one that moves: as much as its turrets' turns ask for); null: that again"},
+        {"stiff", "number", false, 0, 1, "a wire: 0 limp, 1 in wide bows (the kit's)"},
+        {"sag", "number", false, 0, 1, "a wire: 1 hangs down by its weight, 0 bows outward (the kit's)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider or a dot being dragged: one undo)"}}},
+      {"part_remove",
+       "Takes a part off, or all of them.",
+       {{"id", "number", false, 1, 4294967295.0, "which"}, {"all", "yesno", false, 0, 0, "all of them (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}, {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
+      {"part_show", "The parts shown on the units, or not: before and after. Nothing changes.", {{"on", "yesno", false, 0, 0, "shown (yes)"}}},
+      {"part_at",
+       "The part under a pixel of the last view_shot (0: none), and the unit's surface there: its bone and its place on the model.",
+       {{"pixel_x", "number", true, 0, 7680, "from the picture's left edge"},
+        {"pixel_y", "number", true, 0, 4320, "from its top edge"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
+      {"part_check",
+       "Turns every turret and barrel of the unit through all its weapons let it and looks where a wire gets too short or goes into the unit, or a part goes into another: each fault with the pose where it is worst (unit_pose's turns).",
+       {{"show", "number", false, 1, 1000, "poses the unit as this one of the faults has it (unit_pose with rest: back again)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
+      {"part_save",
+       "Keeps the unit's parts for whoever builds its model: <work>/units/<ID>/<ID>_pieces.json, every part with its values and places, and <ID>_pieces_mesh.json, the finished pieces at rest, each on its bone, with the moving wires' bones "
+       "and their entry for the unit's machinery file. part_list reads the first again.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
       {"map_info", "The map shown: its size, water, light, ground layers (texture and repeat) and counts.", {}},
       {"view_get", "The window's camera.", {}},
       {"view_set", "Moves the window's camera. What is not given stays as it is.", CameraValues()},
@@ -901,7 +980,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_show", "part_at", "part_check", "part_save"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -915,7 +994,9 @@ void MapCommands::Step(double tick) {
   if (there_) picture_->world()->standingHidden = !unitShown_.empty();  // [ownmap] (one unit alone is looked at)
   if (there_ && !picture_->world()->beforePasses) picture_->world()->beforePasses = [this](render::gfx::Device& d) { DrawPaint(d); };  // [unitpaint]
   // (what takes no frames is done at once, as many as wait)
-  while (!queue_.empty() && !quit_) {
+  while (!quit_) {
+    ShowParts();  // [unitparts] (a change before the picture that shows it)
+    if (queue_.empty()) return;
     if (!begun_ && player_.Seeking() && queue_.front().name == "view_shot") return;  // (a play being wound to its moment)
     const bool done = begun_ ? GoOn(tick) : Begin(tick);
     begun_ = !done;
@@ -4085,7 +4166,7 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
-  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v)) return true;
+  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v)) return true;
   if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
@@ -4185,6 +4266,9 @@ bool MapCommands::Begin(double tick) {
         } else if (c.command == "unit_paint") {  // [unitpaint]
           paints_[c.unit] = name == "undo" ? c.unitPaintBefore : c.unitPaintAfter;
           paintHidden_ = false;
+        } else if (c.command == "unit_parts") {  // [unitparts]
+          PutParts(c.unit, name == "undo" ? c.unitPartsBefore : c.unitPartsAfter);
+          partsHidden_ = false;
         } else if (c.command == "unit_look") {
           ShowUnitLook(c.unit, name == "undo" ? c.unitBefore : c.unitAfter);
         } else if (c.command == "unit_effects") {

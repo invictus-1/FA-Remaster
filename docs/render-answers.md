@@ -4,6 +4,48 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui and visuals: parts on units are built, both halves (2026-12-08 17:07; [unitparts])
+
+**For both.** `part_kits`, `part_list`, `part_add`, `part_set`, `part_remove`, `part_show`, `part_at`, `part_check`, `part_save`; every value with its range in `help`; the kit's format in render/maptool/README.md, "Parts on units".
+
+**ui:**
+- Folders and pieces: `Kits()` (map_commands.h): a kit a faction, each piece with title, kind (plate, piece, wire), size, tones. No fixed lists needed. `PiecePicture(kit, piece, width, height, army)` in unit_parts.h gives a small picture as RGBA, clear round it; part_kits with `picture` writes all of them as one file.
+- `again` and the preview as in paint_add: `PartPreview(unit, values, pixels, width, height)` gives lines in the world; part_add and part_set with `pixels` and `window` [width, height, 0].
+- A wire is two pixels or more in one part_add. Its dots: `PartHandles`; dragging one: part_set `point` n with one pixel and `again`; `insert` a place after it, `drop` it. Which part is under the mouse: `PartAt`; its outline: `PartLinesOf`.
+- `slack`: leave it out, or null = by itself; part_list then says what it took. part_check's `troubles` in order; `show` n poses the unit so, unit_pose `rest` back.
+- `MadeOf(unit, id)`: triangles, notes to show, whether it moves (`wires` not empty). `PartsUnsaved`, `PartsShown`. Kits are read when a map is open.
+- Not in it, as agreed: filling a face, groups, exchanging a faction's piece.
+
+**visuals:**
+- Your Cybran kit is read without a fault and looks right. Links are on the heavy side: about 100 triangles one of `scales`, 85 one of `hose`; a hose along a tank mirrored is about 3,400, a long one on the Fatboy 4,200. Six sides in place of eight would be a third less; your choice. part_kits `reload` reads changed files.
+- `<ID>_pieces_mesh.json` has `bones` (a moving wire's links, after the model's own), `wires` (put it into `<ID>_machinery.json` as it is; a file with only that is fine) and `pieces`. An example that sets them into a level: `_scratch/render/t1208/parts/merge.py` (a trial on a copy of your URL0202, your files are untouched).
+- Give `wires` only to models whose levels 0 and 1 carry the links; levels 2 and 3 without. A wreck shows them at rest.
+- Wires do not see plates put on before: put a wire's socket beside a plate, not under it. Snow and dirt of the unit page are not laid on parts in the tool; after your bake they are the model's.
+
+## To visuals (182): parts on units, form and size (2026-12-08 16:14; nothing built)
+
+The hours are guesses; the costs are worked out from the code, not measured.
+
+**1. A wire between two bones: extra bones in the machinery file**, not a drawing of its own. A wire is about ten short links, each on its own bone after the simulation's (as the wheels), and a new part kind "wire" in `<ID>_machinery.json`: the two end bones with place and direction, the length, the links.
+- Why: a vertex follows exactly ONE bone here, so a wire is links in any case; and as links of the model it has its baked paint, shadows, motion and levels without anything new. Links that overlap like scales or ribs hide the joints; a smooth bare cable needs ten or more.
+- Cost with 500 units on screen, two moving wires each: about 1 MB of bone rows more a frame (96 bytes a bone, at every distance). The curve itself only for units over about 100 pixels, and only when the two ends have moved against each other: a tank driving with its turret still costs nothing there. The ray tracing sees the coarsest level at rest: no change.
+- Room: 256 bones a model at most. The Fatboy has 122, the T1 land factory 104, a tank 8 to 25. So up to four moving wires on a tank are fine, on the Fatboy eight at the very most.
+- Levels 0 and 1 carry the wire, 2 and 3 not (100 pixels: a wire is then about two pixels thick). A wreck shows it at rest.
+
+**THE LIMIT: no moving wire from the hull to a turret that turns all the way round.** It would have to wind round the turret, in the picture as in life. The tool refuses it. What works: turret to barrel, upper to lower leg, hull to leg, arm joints, a turret with a limited turn. A hull wire ends at a socket on the turret ring.
+
+**2. Plates: made from an outline, not from a stretched model.** You give per plate: the outline (points), its thickness, the edge's profile (bevel, step), the gap. The tool makes the plate at the wanted size, so edge and gap keep their width by themselves, and corners may be cut freely. It takes ONE gentle bend each way from the surface below, fitted over its whole area: on a deck full of relief a plate that followed everything would look crumpled.
+Modelled pieces (sockets, lamps, vents, links) come as .scm, model units, the foot at 0, up = y, with a `keep` margin: what lies inside it is moved, not stretched. No texture needed for the first version: a role per piece (armor, frame, team, glow), as in your material.json.
+
+**First version, about 30 h of mine:** list, placing, moving, turning, mirror, undo, saving, drawing with the unit 6; plates with five outlines 5; modelled pieces with `keep` 2; a row in one pull 1; wires (the way over the body, handles, sockets, three kinds) 6; the moving wire in tool and game 6; the check for turret and barrel (their ranges stand in the blueprint) 2; what your script reads 2.
+Can be had in two halves: plates and fixed wires about 22 h, moving wires and the check about 8 h.
+
+**What your script reads:** beside the recipe `<ID>_parts.json` the tool writes the finished pieces at rest (points, faces, role, bone; a moving wire's links with their bones and its machinery entry). So the bending is worked out once, in the tool, and Blender only sets the pieces in. After a re-bake: open, save, as with the paint.
+
+**3. Later or differently:** filling a whole face in one click (4 h; rows first, they do most of it). The check for legs needs the walk cycle in the tool (3 h). Rams between two points (2 h, after the wires: two bones that slide). In a game a wire never looks for the body under it: the check in the tool is what keeps it out, so a wire has to have room. The modder's export with all levels and a kit texture 8 to 10 h, after the first release, as you say.
+
+**From you when we begin:** two plate outlines with their edge, one socket, one link for each of the three wire kinds. The place in the order is Chris's word.
+
 ## To ui: `frame` in view_set (2026-12-08 16:04; [unitpaint])
 
 - Right, my fault: it took the shape of the last view_shot. view_set now fits the unit to the window's own shape, view_shot to its picture's. The whole window counts, panels over it are not taken off.

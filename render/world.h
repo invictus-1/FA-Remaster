@@ -447,6 +447,17 @@ class World {
   // [ownmap] What stands on a map of our own from its start (the map tool), and lines and pictures on the ground that a photo shows too.
   std::vector<Figure> standing;
   bool standingHidden = false;
+  // [unitparts] What the map tool puts on a unit: one more mesh, drawn with every figure of that unit (not with the game's own model).
+  struct FigureParts {
+    std::shared_ptr<const void> of;  // what it was made from (the tool's)
+    Model model;                     // its bones: the unit's, then the wires' links
+    std::vector<FrameBone> pose;     // every one of them, or none: at rest
+    gfx::Texture colors, materials;
+  };
+  std::map<std::string, FigureParts> figureParts;
+  // `colors`, `materials`: RGBA, a texel for each thing they are made of (ModelLod::labPbr says what they mean). No indices: taken off.
+  void SetFigureParts(const std::string& unit, std::shared_ptr<const void> of, const std::vector<ScmVertex>& vertices, const std::vector<uint32_t>& indices, std::vector<ModelBone> bones,
+                      const std::vector<uint32_t>& colors, const std::vector<uint32_t>& materials);
   std::function<void(gfx::Device& device)> beforePasses;  // [unitpaint] (the map tool's) called in each frame before its passes; none in a game
   std::vector<Line> photoLines;
   std::vector<UserDecal> photoDecals;
