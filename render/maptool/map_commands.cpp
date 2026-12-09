@@ -306,6 +306,7 @@ const std::vector<Command>& Commands() {
         {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (part_at's place)"},
         {"from", "text", false, 0, 0, "places: outside (the nearest surface nothing covers), nearest, or front, back, left, right, above, below: the first surface met there, seen from that side (outside)"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
+        {"weapon", "number", false, 1, 100, "a barrel: in place of the old ones of this weapon (part_barrels), no places needed: their line, length, thickness and bones are taken, and they are no longer drawn"},
         {"size", "number", false, 0.02, 50, "all of it, times the kit's (1)"},
         {"width", "number", false, 0.0005, 100, "world units; edges, corners and bolts keep their size; a wire's: how thick it is (the kit's, times size; null: that again)"},
         {"height", "number", false, 0.0005, 100, "the same, to its top end"},
@@ -333,6 +334,15 @@ const std::vector<Command>& Commands() {
         {"armor_gap", "number", false, -0.8, 20, "between two, in lengths of one; below 0 they overlap; null: the kit's"},
         {"armor_turn", "number", false, -360, 360, "degrees round the wire; 0: its outer side away from the hull"},
         {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
+        {"length", "number", false, 0.001, 1000, "a barrel: world units; in place of an old one it goes back from its muzzle (the old one's, or the kit's); null: that again"},
+        {"sections", "sections", false, 0, 0, "a barrel: all its sections from its foot to its muzzle, each {shape, length, thick, thick_end, tone, bevel, sides, count, moves} (the kit's; part_section changes one); null: the kit's again"},
+        {"spacing", "number", false, 0.001, 100, "a barrel, count of them side by side: world units between two (as near as they go)"},
+        {"layout", "text", false, 0, 0, "a barrel, count of them: side, stack or ring (side)"},
+        {"aim", "text", false, 0, 0, "a barrel put there by hand: out of the surface, ahead or up (out)"},
+        {"bore", "number", false, 0, 0.95, "a barrel: its muzzle's opening, a share of its end, 0 closed (the kit's)"},
+        {"bore_tone", "text", false, 0, 0, "a barrel: inside it: a tone, glow, or #rrggbb lit in that colour (dark)"},
+        {"keep_old", "yesno", false, 0, 0, "a barrel with weapon: the old one stays to be seen too (no)"},
+        {"clear", "number", false, 0.001, 100, "a barrel with weapon: what of the old one lies this near its line is taken away, world units (as thick as it was)"},
         {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army (the army's) or off; null: the kit's"},
         {"strength", "number", false, 0, 1, "of its lights; null: the kit's"},
         {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
@@ -376,9 +386,40 @@ const std::vector<Command>& Commands() {
         {"armor_gap", "number", false, -0.8, 20, "between two, in lengths of one; below 0 they overlap; null: the kit's"},
         {"armor_turn", "number", false, -360, 360, "degrees round the wire; 0: its outer side away from the hull"},
         {"armor_tone", "text", false, 0, 0, "as tone, for the armour"},
+        {"length", "number", false, 0.001, 1000, "a barrel: world units; in place of an old one it goes back from its muzzle (the old one's, or the kit's); null: that again"},
+        {"sections", "sections", false, 0, 0, "a barrel: all its sections from its foot to its muzzle, each {shape, length, thick, thick_end, tone, bevel, sides, count, moves} (the kit's; part_section changes one); null: the kit's again"},
+        {"spacing", "number", false, 0.001, 100, "a barrel, count of them side by side: world units between two (as near as they go)"},
+        {"layout", "text", false, 0, 0, "a barrel, count of them: side, stack or ring (side)"},
+        {"aim", "text", false, 0, 0, "a barrel put there by hand: out of the surface, ahead or up (out)"},
+        {"bore", "number", false, 0, 0.95, "a barrel: its muzzle's opening, a share of its end, 0 closed (the kit's)"},
+        {"bore_tone", "text", false, 0, 0, "a barrel: inside it: a tone, glow, or #rrggbb lit in that colour (dark)"},
+        {"keep_old", "yesno", false, 0, 0, "a barrel with weapon: the old one stays to be seen too (no)"},
+        {"clear", "number", false, 0.001, 100, "a barrel with weapon: what of the old one lies this near its line is taken away, world units (as thick as it was)"},
         {"glow", "text", false, 0, 0, "the colour of its lights: #rrggbb, army (the army's) or off; null: the kit's"},
         {"strength", "number", false, 0, 1, "of its lights; null: the kit's"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider or a dot being dragged: one undo)"}}},
+      {"part_barrels",
+       "The old barrels of the unit's weapons: how long and thick each is, where it begins and ends, the bone it sits on and the one that slides with the recoil. part_add's weapon puts a new barrel in their place.",
+       {{"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}}},
+      {"part_section",
+       "Changes one section of a barrel; what is not given stays. Lengths and thicknesses are in barrels' thicknesses. Tubes, jackets and cones take up what length the others leave.",
+       {{"id", "number", true, 1, 4294967295.0, "the barrel"},
+        {"section", "number", false, 0, 40, "which, from its foot, 1 the first (1)"},
+        {"insert", "yesno", false, 0, 0, "a new one after that one; after 0: before the first (no)"},
+        {"copy", "yesno", false, 0, 0, "the same: a copy of it after it (no)"},
+        {"drop", "yesno", false, 0, 0, "that one away (no)"},
+        {"to", "number", false, 1, 40, "moved to this place in the row"},
+        {"shape", "text", false, 0, 0, "tube, jacket (flat sides), cone, collar, ribs, light (lit rings between collars), vents or brake"},
+        {"length", "number", false, 0.01, 100, ""},
+        {"thick", "number", false, 0.05, 10, "1: as thick as the barrel"},
+        {"thick_end", "number", false, 0, 10, "at its other end (0: the same)"},
+        {"tone", "text", false, 0, 0, "a tone of the kit or #rrggbb; a light's: #rrggbb, army or off; null: its own"},
+        {"bevel", "number", false, 0, 1, "how much its edges are cut"},
+        {"sides", "number", false, 0, 32, "4 to 32 (0: round 20, a jacket 8)"},
+        {"count", "number", false, 0, 24, "ribs, lit rings, vents round it, a brake's openings (0: the shape's)"},
+        {"moves", "yesno", false, 0, 0, "it slides with the recoil"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"}}},
       {"part_remove",
        "Takes a part off, or all of them.",
        {{"id", "number", false, 1, 4294967295.0, "which"}, {"all", "yesno", false, 0, 0, "all of them (no)"}, {"unit", "text", false, 0, 0, "its blueprint id (the one shown)"}, {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
@@ -937,6 +978,11 @@ bool Check(const std::vector<Value>& values, const JsonValue& v, std::string* wh
         *why = m.first + " must be a list of 1 to 200 places: [[x, y, z], [x, y, z]]";
         return false;
       }
+    } else if (type == "sections") {  // (what each holds: ReadSections)
+      if (m.second.kind != JsonValue::Array || m.second.items.empty() || m.second.items.size() > 40) {
+        *why = m.first + " must be a list of 1 to 40 objects";
+        return false;
+      }
     } else if (type == "names") {
       bool right = m.second.kind == JsonValue::String || (m.second.kind == JsonValue::Array && !m.second.items.empty() && m.second.items.size() <= 50);
       for (const JsonValue& n : m.second.items) right = right && n.kind == JsonValue::String;
@@ -1050,7 +1096,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_show", "part_at", "part_check", "part_save", "part_style"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_barrels", "part_show", "part_at", "part_check", "part_save", "part_style"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -1644,7 +1690,15 @@ const Hull* MapCommands::HullOf(size_t figure) const {
   if (!surface) return nullptr;
   std::string key = f.unit + "\n" + std::to_string(reinterpret_cast<uintptr_t>(surface.get()));
   for (const auto& [bone, p] : PoseOf(f.unit)) key += "\n" + bone + " " + Number(p.first) + " " + Number(p.second);
-  if (key != hullOf_) hull_ = std::make_shared<Hull>(*surface, *models.Unit(f.unit), f.pose), hullOf_ = key;
+  const std::vector<uint32_t> gone = HiddenOf(f.unit);  // [barrels]
+  for (uint32_t t : gone) key += "\n" + std::to_string(t);
+  if (key == hullOf_) return hull_.get();
+  render::UnitSurface left;
+  if (!gone.empty()) {
+    left = *surface;
+    for (uint32_t t : gone) left.corners[t * 3 + 1] = left.corners[t * 3 + 2] = left.corners[t * 3];
+  }
+  hull_ = std::make_shared<Hull>(gone.empty() ? *surface : left, *models.Unit(f.unit), f.pose), hullOf_ = key;
   return hull_.get();
 }
 
@@ -2820,6 +2874,7 @@ void MapCommands::ChangePaint(const std::string& unit, UnitPaint paint, bool aga
 // Within a frame: the painted units that stand there wear their paint.
 void MapCommands::DrawPaint(render::gfx::Device& device) {
   render::World& world = *picture_->world();
+  HideFaces(device);  // [barrels]
   static const UnitPaint none;
   for (auto at = skins_.begin(); at != skins_.end();) {
     const bool stands = std::any_of(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& f) { return !f.original && f.unit == at->first; });

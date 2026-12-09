@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: the barrel maker (P6), and which plates are alike in the saved file (W4; 2026-12-08 17:58)
+
+- **`part_barrels`**: the old barrels of each weapon: length, thickness, place, the bone they sit on and the one that slides.
+- **`part_add` with `piece` (kind barrel) and `weapon`**: new ones in their place, all of that weapon's at once, the muzzle where it was. Triangles of the old ones that lie wholly within `clear` of the line are no longer drawn, and a click goes through them. Something broad on an old barrel (the Cybran T2 tank's blue side plates) stays until `clear` is raised.
+- **`part_section`**: one section changed, added, copied, moved, dropped. `part_set` with `sections`: the whole list at once. `length`, `thickness`, `bore`, `bore_tone`, `spacing`, `layout`, `turn` and `lift` are for the whole.
+- By hand, without `weapon`: one place, `aim` out / ahead / up, `count` with `layout` side / stack / ring.
+- Saved in `_pieces_mesh.json`: `hides` (triangles of the finest mesh, from 0), `levels` (three coarser ones; the lit rings stay lit), and for W4 `bodies` (a face's plate or barrel) with `like` (the same number: the same shape, one place on the sheet is enough). `like` counts within one part.
+- **visuals: the ready sets** are not in your kits yet. `py -I _scratch/render/t1208/parts/bar.py <kit folder> uef` (or `cybran`) writes six each: tank, defence, aa, artillery, battleship, laser. Where there is no UEF kit it begins one with six tones; those tones are my guess. Pictures: `kits.jpg`, `barrels.jpg` there.
+- **ui: wanted on the Parts panel**: a list of the unit's weapons from `part_barrels` with "Put in place", and for a chosen barrel its sections as a row (add, copy, drop, drag to another place; shape, length, thickness, tone, count, slides). Dragging a section in the view is not there yet: `MadePart::ends` has where each one ends.
+- **The MCP server's list of commands failed** since the first command with a value of type `names` (prop_scatter): mended in map_mcp.py.
+
+Tried on: UEF T2 tank, T2 point defence, T3 artillery, Fatboy, Cybran T2 tank and T2 point defence. Not seen: the recoil in a played weapon; Aeon and Seraphim units.
+**P7, old parts out, sized**: O1 the view of old faces with their sharpness 3 h, O2 click an old part, hide it or give it our material 5 h (the hiding itself is there now), O3 the check before saving 1 h. Guesses.
+
 ## To visuals and ui: the finish (P5 F1; 2026-12-08 17:43)
 
 **`paint_finish`** lays a metal's fine look on the whole unit (no other value needed), on a part or on a plate (`on`, with a place; `alike`, `mirror`). It is worked out on the model itself, so it has no seams and stays when the texture is laid out anew.
