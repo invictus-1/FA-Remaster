@@ -482,6 +482,15 @@ class World {
   // [outline] The map tool's lines over a unit (the original's outline): drawn toolPull world units nearer the eye, so that they show through
   // the unit. None in a game.
   std::vector<Line> toolLines;
+  // [flames] The map tool's flame previews: plumes of its own (Exhausts::AddOwn), drawn every frame as they are while there are
+  // any; engines' own beams are not drawn meanwhile.
+  struct ToolFlame {
+    uint64_t key = 0;
+    Exhausts::Look look;
+    Vec3 start, forward, origin;
+    float throttle = 1;
+  };
+  std::vector<ToolFlame> toolFlames;
   float toolPull = 4;
   std::vector<UserDecal> photoDecals;
   int StandingAt(const Ray& ray, float far);  // the first along the ray, by its box, nearer than `far` (-1: none)
@@ -1873,6 +1882,7 @@ class World {
   float ShotDentSize(const std::string& weapon);
   bool buildNow_ = false;  // (buildfx: the remastered build look this frame)
   bool exhaustsNow_ = false;  // (unitsfx: the real exhausts this frame)
+  bool exhaustsDrawn_ = false;  // [flames] (those, or the map tool's flame previews)
   void PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation);
   bool wildlifeNow_ = false;  // (wildlife: something of it drawn this frame)
   // (the ground cover's plants: the map's cover read; where its trees stand; where the plants grow, Terrain's)

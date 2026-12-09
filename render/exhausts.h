@@ -98,7 +98,6 @@ class Exhausts {
   float brightness = 1, lightStrength = 1, hazeStrength = 1;
   int drawn = 0;  // drives drawn in the last frame
 
- private:
   struct Look {  // a beam blueprint's, as a plume
     bool read = false, ok = false;
     int exhaust = -1;  // its own field Exhaust: -1 none, 0 false, 1 true or a table
@@ -106,6 +105,16 @@ class Exhausts {
     Vec3 sheath{0.45f, 0.65f, 1.0f}, core{-1, -1, -1}, fringe{-1, -1, -1};  // (core and fringe below 0: from the sheath)
     float brightness = 1, lengthScale = 1, widthScale = 1, diamonds = -1, light = 1, haze = 1, flow = 1, flicker = 1;
   };
+  // [flames] (the map tool's flame preview) What a beam blueprint's plume would be; null: it is no beam that can be read.
+  const Look* BeamLook(const std::string& blueprint, const std::string& faction, bool remastered);
+  // [flames] A plume of the caller's own this frame, drawn whether the look is on or not: `look` as a beam's (length: the
+  // whole plume's, halfWidth: the bell's radius, world units; colours as light), at `throttle` (0..1) of its length, as it
+  // is at once (no easing). `key` the same from frame to frame.
+  void AddOwn(uint64_t key, const Look& look, Vec3 start, Vec3 forward, float throttle, Vec3 origin);
+  bool Draws() const { return on_ || own_; }
+  bool hideBeams = false;  // [flames] engines' beams are not drawn at all (effects.cpp: the caller's own plumes stand there)
+
+ private:
   struct Drive {  // one beam's bone on one thing, kept from frame to frame
     Vec3 start, axis, origin;
     float drawn = 0, longest = 0, radius = 0.1f, fadeIn = 0;
@@ -123,6 +132,8 @@ class Exhausts {
   gfx::Device* device_;
   const moho::Vfs* vfs_;
   bool on_ = false;
+  bool own_ = false;  // [flames] (AddOwn this frame)
+  std::unordered_map<uint64_t, Look> ownLooks_;
   double clock_ = 0, lastClock_ = -1;
   float step_ = 0;  // seconds since the last frame
   std::unordered_map<std::string, Look> looks_;

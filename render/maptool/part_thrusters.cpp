@@ -228,6 +228,79 @@ bool ReadThrusterSection(const JsonValue& v, ThrusterSection* s, std::string* wh
   return true;
 }
 
+// [flames]
+namespace {
+const std::vector<ShapeValue<ThrusterFlame>> kFlameValues = {{"length", &ThrusterFlame::length, 0, 60},   {"width", &ThrusterFlame::width, 0, 5},   {"shock", &ThrusterFlame::shock, -1, 1}, {"flicker", &ThrusterFlame::flicker, -1, 4},
+                                                             {"haze", &ThrusterFlame::haze, -1, 4},       {"light", &ThrusterFlame::light, -1, 4}, {"idle", &ThrusterFlame::idle, -1, 1},   {"bright", &ThrusterFlame::bright, -1, 4}};
+const std::vector<ShapeWord<ThrusterFlame>> kFlameWords = {{"preset", &ThrusterFlame::preset}, {"core", &ThrusterFlame::core}, {"edge", &ThrusterFlame::edge}, {"tip", &ThrusterFlame::tip}};
+struct NamedFlame {
+  const char* name;
+  FlameLook look;
+};
+const NamedFlame kFlames[] = {
+    // (blue-white, an orange end, two faint shock diamonds; short and pale for lift; red-orange and short; a red glow; the others by their factions' lights)
+    {"uef_jet", {{0.9f, 0.95f, 1}, {0.4f, 0.65f, 1}, {1, 0.6f, 0.3f}, 6, 1, 0.5f, 1, 1, 1, 0.35f, 1}},
+    {"uef_lift", {{0.88f, 0.94f, 1}, {0.55f, 0.78f, 1}, {0.5f, 0.65f, 1}, 2, 1.15f, 0, 1, 1.2f, 1, 0.6f, 0.9f}},
+    {"cybran_jet", {{1, 0.82f, 0.62f}, {1, 0.38f, 0.16f}, {0.6f, 0.1f, 0.06f}, 4, 1, 0, 1.3f, 1.2f, 1, 0.35f, 1}},
+    {"cybran_lift", {{1, 0.7f, 0.5f}, {1, 0.3f, 0.12f}, {0.65f, 0.08f, 0.05f}, 1.3f, 1.15f, 0, 1.3f, 1.8f, 1, 0.6f, 0.9f}},
+    {"aeon_jet", {{0.92f, 1, 0.96f}, {0.4f, 0.95f, 0.75f}, {0.3f, 0.7f, 0.95f}, 5, 1, 0, 0.8f, 1, 1, 0.35f, 1}},
+    {"seraphim_jet", {{1, 1, 0.95f}, {0.45f, 0.82f, 1}, {0.95f, 0.75f, 0.35f}, 5, 1, 0, 0.8f, 1, 1, 0.35f, 1}},
+};
+}  // namespace
+
+bool FlameColour(const std::string& text, float color[3]) {
+  if (text.size() != 7 || text[0] != '#' || text.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos) return false;
+  for (size_t i = 0; i < 3; ++i) color[i] = static_cast<float>(std::stoi(text.substr(1 + i * 2, 2), nullptr, 16)) / 255;
+  return true;
+}
+
+const std::vector<std::string>& FlamePresets() {
+  static const std::vector<std::string> all = [] {
+    std::vector<std::string> out{"own"};
+    for (const NamedFlame& f : kFlames) out.push_back(f.name);
+    return out;
+  }();
+  return all;
+}
+
+bool FlamePreset(const std::string& name, FlameLook* out) {
+  for (const NamedFlame& f : kFlames)
+    if (name == f.name) return *out = f.look, true;
+  if (name == "own") return *out = kFlames[0].look, true;
+  return false;
+}
+
+bool ReadFlame(const JsonValue& v, ThrusterFlame* f, std::string* why) {
+  ThrusterFlame now = *f;
+  if (v.kind == JsonValue::String) now = ThrusterFlame(), now.preset = v.text;
+  else if (v.kind == JsonValue::Object) {
+    for (const auto& m : v.members) {
+      const bool known = std::any_of(kFlameValues.begin(), kFlameValues.end(), [&](const auto& k) { return m.first == k.name; }) || std::any_of(kFlameWords.begin(), kFlameWords.end(), [&](const auto& k) { return m.first == k.name; });
+      if (!known) return *why = "a flame has no \"" + m.first + "\"; there are: preset, core, edge, tip, length, width, shock, flicker, haze, light, idle, bright", false;
+    }
+    ReadShape(v, kFlameValues, kFlameWords, &now);
+  } else return *why = "flame is a preset's name or its values", false;
+  FlameLook look;
+  if (!now.preset.empty() && !FlamePreset(now.preset, &look)) {
+    std::string all;
+    for (const std::string& n : FlamePresets()) all += (all.empty() ? "" : ", ") + n;
+    return *why = "there is no flame \"" + now.preset + "\"; there are: " + all, false;
+  }
+  float c[3];
+  for (const std::string* colour : {&now.core, &now.edge, &now.tip})
+    if (!colour->empty() && !FlameColour(*colour, c)) return *why = "a flame's core, edge and tip are colours #rrggbb", false;
+  *f = now;
+  return true;
+}
+
+std::string FlameJson(const ThrusterFlame& f) { return ShapeJson(f, kFlameValues, kFlameWords); }
+
+float NozzleWide(const ThrusterShape& shape) {
+  if (shape.sections.empty()) return 1;
+  const ThrusterSection& s = shape.sections.back();
+  return s.wideEnd > 0 ? s.wideEnd : s.shape == "petals" ? s.wide * (0.62f + 0.33f * s.open) : s.wide;
+}
+
 bool ReadThruster(const JsonValue& v, ThrusterShape* shape, std::string* why) {
   if (v["sections"].kind == JsonValue::Array) {
     if (v["sections"].items.empty() || v["sections"].items.size() > 24) return *why = "an engine has 1 to 24 sections", false;
@@ -240,7 +313,7 @@ bool ReadThruster(const JsonValue& v, ThrusterShape* shape, std::string* why) {
     shape->sections = std::move(all);
   }
   shape->anchor = v["anchor"].kind == JsonValue::Null ? shape->anchor : v["anchor"].StringOr("");
-  shape->flame = v["flame"].kind == JsonValue::Null ? shape->flame : v["flame"].StringOr("");
+  if (v["flame"].kind != JsonValue::Null && !ReadFlame(v["flame"], &shape->flame, why)) return false;
   shape->heat = std::clamp(static_cast<float>(v["heat"].NumberOr(shape->heat)), 0.0f, 1.0f);
   if (shape->anchor == "nozzle") shape->anchor.clear();
   if (!shape->anchor.empty() && shape->anchor != "middle" && shape->anchor != "intake") return *why = "anchor is nozzle, middle or intake", false;
@@ -254,7 +327,7 @@ std::string ThrusterJson(const ThrusterShape& shape) {
   for (const ThrusterSection& s : shape.sections) all += (all.empty() ? "" : ",") + ThrusterSectionJson(s);
   char heat[32];
   std::snprintf(heat, sizeof heat, "%.4g", static_cast<double>(shape.heat));
-  return "{\"anchor\":" + Quoted(shape.anchor.empty() ? "nozzle" : shape.anchor) + ",\"flame\":" + Quoted(shape.flame) + ",\"heat\":" + heat + ",\"sections\":[" + all + "]}";
+  return "{\"anchor\":" + Quoted(shape.anchor.empty() ? "nozzle" : shape.anchor) + ",\"flame\":" + FlameJson(shape.flame) + ",\"heat\":" + heat + ",\"sections\":[" + all + "]}";
 }
 
 void AddThruster(const ThrusterShape& shape, const std::vector<ThrusterTones>& tones, const ThrusterLine& line, int level, RawPart* raw, std::vector<float>* ends) {

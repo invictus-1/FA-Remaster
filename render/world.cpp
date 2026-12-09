@@ -2566,6 +2566,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // (unitsfx) the real exhausts (exhausts.h): the effects hand this frame's engines' beams to them while they are on
   exhaustsNow_ = realExhausts && look == Look::Modern && !sidePicture;
   exhausts.Begin(clock, exhaustsNow_);
+  exhaustsDrawn_ = exhaustsNow_ || (!toolFlames.empty() && !sidePicture);  // [flames]
+  exhausts.hideBeams = !toolFlames.empty();
+  if (!sidePicture)
+    for (const ToolFlame& f : toolFlames) exhausts.AddOwn(f.key, f.look, f.start, f.forward, f.throttle, f.origin);
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
@@ -5798,7 +5802,7 @@ void World::Render() {
     volumes.CloudRing(clock_, &clouds.ringX, &clouds.ringZ, &clouds.ringRadius, &clouds.ringWidth, &clouds.ringStrength);
   }
   if (buildNow_) build.AddLights(&lights, lights.night);  // (buildfx: the build beams' lights, the sparks thrown)
-  if (exhaustsNow_) exhausts.AddLights(&lights, lights.night);  // (unitsfx: a light per drive)
+  if (exhaustsDrawn_) exhausts.AddLights(&lights, lights.night);  // (unitsfx: a light per drive)
   lights.shade = lightShade && look == Look::Modern;  // [lightshade] (the larger lights behind the map's ridges)
   lights.ground = haveMap_ ? &map : nullptr;
   // [hullshade] what stands on the ground this frame, as boxes (units and buildings: not scenery, not what is in the
@@ -6487,7 +6491,7 @@ void World::Render() {
       planetAir.DrawVapour(view, camera, post.Depth(), planetMist_, planetSteam_);  // [planetair]
     Stage("lamp shafts");
     shafts.Draw(view, post.Depth(), camera.zNear);
-    if (exhaustsNow_ && hide.find("bands") == std::string::npos) {  // (unitsfx: the real exhausts' plumes)
+    if (exhaustsDrawn_ && hide.find("bands") == std::string::npos) {  // (unitsfx: the real exhausts' plumes)
       Stage("exhausts");
       exhausts.Draw(view, post.Depth(), camera.zNear);
     }
@@ -6531,7 +6535,7 @@ void World::Render() {
         }
       }
     }
-    if (exhaustsNow_ && exhausts.PrepareHaze(view)) {  // (unitsfx: the heat haze behind the drives, bending the picture as it is now)
+    if (exhaustsDrawn_ && exhausts.PrepareHaze(view)) {  // (unitsfx: the heat haze behind the drives, bending the picture as it is now)
       Stage("exhausts' haze");
       if (post.CopyBehind()) {
         post.BeginColorOnly();
