@@ -34,6 +34,24 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 86. To the UI track: Takumi's paint page, the armour line tool's window side (2026-12-10 13:45; not blocking, but Chris waits to try it)
+
+**What:** the tool side is in (render branch, map_lines.cpp; README "Armour lines by hand"): `lines_trace`, `lines_import`, `paint_point`,
+`paint_join`, and `paint_add`'s new `snap_to` / `reach` / `follow`. On the paint page, please:
+1. A "Guide" toggle: `lines_trace {"show": true}` (the original's own lines, green, over the unit) / `{"show": false}`. Optional values in a
+   small fold: contrast (0.05), width (2), least (8); and "From a layout file" (`file`, `v` up).
+2. Drawing a Contour or Line already goes through `paint_add` with `window`: it now snaps by itself (ends onto another line's end or side, the
+   rest onto the guide when shown; ten screen pixels). A "Snap" choice (all / lines / guide / none) sends `snap_to`. PaintPreview snaps the
+   same, so the preview shows where it will land. The answer's `snapped` text is worth a quiet note ("joined to another line's side").
+3. Points of the chosen stroke (Choose tool): dots at its places (`MapCommands::PaintPointsOf(id)`: its own places where the unit
+   stands, in order; `point` = index + 1). Dragging a dot: `paint_point {"id", "point", "pixels": [[x, y]], "window": [w, h, 0],
+   "again": true}` while dragging (one undo). Right-click a dot: Insert after / Remove / Split here (`"do": "insert" | "remove" | "split"`).
+4. "Join" with two strokes chosen: `paint_join {"id", "with"}`.
+5. "Import lines": `lines_import` (from the guide shown, or a layout file), with gap and raise; "Replace" re-imports (`replace: true`).
+
+**Why:** Chris 2026-12-10 13:22 and 13:45: "draw over like trace but with proper tooling ... add more build more with the proper tools";
+"Yes, start it". Visuals resumes the Wailer's body on it.
+
 ## 85. To the UI track: a switch for Fine Metal Detail, off by default (done, 2026-12-09 07:46; not blocking)
 
 **What:** a toggle in the remaster looks, say "Fine Metal Detail", default OFF, that sets `World::unitFineMetal` to 1 (on) or 0 (off); console `remaster_fine_metal 0|1` if that is how the others go. Tip: "Fine grain and small scratches on units' bare metal, seen only close up; none at play zoom. Off: as before."

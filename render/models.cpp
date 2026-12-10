@@ -1143,6 +1143,7 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
           *m = *of;  // (the same buffers and textures)
           m->scale = scale;
           if (const auto old = oldMesh_.find(of); old != oldMesh_.end()) oldMesh_[m] = old->second;  // [outline]
+          if (const auto old = oldTextures_.find(of); old != oldTextures_.end()) oldTextures_[m] = old->second;  // [lines]
           // (a level's number stands for the level AND the model's scale wherever a drawn thing is kept by it: its own here,
           // as FromDisplay gives a model made from another's levels)
           for (ModelLod& lod : m->lods) lod.serial = NextLodSerial();
@@ -1999,6 +2000,11 @@ std::shared_ptr<const UnitSurface> ModelCache::Surface(const std::string& bluepr
   return surface_ = ReadSurface(m);
 }
 
+std::string ModelCache::OriginalTexture(const Model* m, bool normals) const {
+  const auto old = oldTextures_.find(m);
+  return old == oldTextures_.end() ? std::string() : old->second[normals ? 1 : 0];
+}
+
 std::shared_ptr<const UnitSurface> ModelCache::ReadSurface(const Model* m) const {
   const auto from = lightsFrom_.find(m);
   const auto old = oldMesh_.find(m);
@@ -2077,6 +2083,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     else printf("render: model %s: machinery, %zu parts on bones %zu-%zu\n", what.c_str(), m->machinery->parts.size(), m->machinery->simBones, m->bones.size() - 1);
   }
   if (original && stem.empty() && !sources.empty()) oldMesh_[m] = sources[0].mesh;  // [outline]
+  if (original && stem.empty() && !sources.empty()) oldTextures_[m] = {sources[0].albedo, sources[0].normals};  // [lines]
   // a remastered unit's lamps: a list beside its meshes (docs/render-unit-lights.md); a wreck has none
   if (!original && stem.empty()) {
     LightsFrom& from = lightsFrom_[m] = {};

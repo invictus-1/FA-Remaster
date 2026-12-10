@@ -154,6 +154,7 @@ void MapCommands::LayOutline(const render::Camera& from) {
   LayExhausts();  // [thrusters]
   LayFlames();  // [flames]
   LayOriginal(from);
+  LayTrace(from);  // [lines]
   // (lines are drawn nearer the eye so that they show over the unit: never more than half way to it)
   float nearest = 1e9f;
   for (const render::World::Line& l : world.toolLines) nearest = std::min({nearest, Length(l.a - from.Eye()), Length(l.b - from.Eye())});
