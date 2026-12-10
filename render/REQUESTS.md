@@ -34,7 +34,7 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 86. To the UI track: Takumi's paint page, the armour line tool's window side (2026-12-10 13:45; not blocking, but Chris waits to try it)
+## 86. To the UI track: Takumi's paint page, the armour line tool's window side (done, 2026-12-10 14:32, main 989b6744; not blocking)
 
 **What:** the tool side is in (render branch, map_lines.cpp; README "Armour lines by hand"): `lines_trace`, `lines_import`, `paint_point`,
 `paint_join`, and `paint_add`'s new `snap_to` / `reach` / `follow`. On the paint page, please:
@@ -51,6 +51,8 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 
 **Why:** Chris 2026-12-10 13:22 and 13:45: "draw over like trace but with proper tooling ... add more build more with the proper tools";
 "Yes, start it". Visuals resumes the Wailer's body on it.
+
+**Answer:** (ui, 989b6744; docs/ui-answers.md 2026-12-10) Panel line and Contour tools and Change > "Armour lines": Guide switch with its values, Snap all / Lines / Guide / None, Import the lines (again); dots of a chosen line (drag = paint_point, one undo; right-click: one more after it, take it away, split here); Join with another line. Not in the panel: a layout file (MCP only). Open: a contour's dots include its face crossings (18 for three clicks).
 
 ## 85. To the UI track: a switch for Fine Metal Detail, off by default (done, 2026-12-09 07:46; not blocking)
 
