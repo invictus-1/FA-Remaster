@@ -406,6 +406,39 @@ const std::vector<Command>& Commands() {
         {"near", "number", false, 0, 32, "under: a line counts within so many of the paint pictures' pixels of a groove (0: the lines' width)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
+      {"lines_generate",
+       "Makes armour lines by a faction's own rules on the plates named, or on every plate (whole), as contours like those drawn by hand: a border inside the plate's edge with cut corners, traces along it that step "
+       "sideways, tabs, steep cuts, some in threes, broad bands. Every line ends on another, none cross. Lines that are there already stay and are built round: draw one or two first and the rest joins them. "
+       "Kept as a set: with set its values change and it is made again (again: one undo while dragging); another seed gives another layout. A line of it changed by hand leaves the set and stays. Naming a plate "
+       "that a set has lines on makes that plate anew. One undo. Answers with the set, its lines and plates.",
+       {{"set", "number", false, 1, 4294967295.0, "this one again with the values given (none: a new one)"},
+        {"remove", "yesno", false, 0, 0, "set: taken away (no)"},
+        {"keep", "yesno", false, 0, 0, "set: its lines become ones drawn by hand, the set is gone (no)"},
+        {"pixels", "points", false, 0, 7680, "a place on each plate: [[pixel_x, pixel_y], ...] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
+        {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units, each on the plate nearest to it"},
+        {"section", "yesno", false, 0, 0, "the places (three or more) are the corners of a part of one plate: lines only within them (no)"},
+        {"whole", "yesno", false, 0, 0, "every plate of the unit that is large enough; those another set has stay as they are, and of plates that wear the same part of the texture only the largest is taken (no)"},
+        {"least", "number", false, 0.005, 1, "whole: the narrowest plate, in shares of the unit's longest side (0.025)"},
+        {"faction", "text", false, 0, 0, "whose rules: cybran (the only ones yet)"},
+        {"pattern", "text", false, 0, 0, "full, traces (the border and what runs along), cuts (the border, tabs and cuts) or border (full)"},
+        {"density", "number", false, 0, 1, "how many lines: 0 few and wide apart, 1 many (0.5)"},
+        {"inset", "number", false, 0, 10, "how far the border lies from the plate's edge, world units (0: by the plate's width)"},
+        {"border", "number", false, 0, 2, "lines of the border: 0 none, 1, or 2 side by side (1)"},
+        {"corners", "number", false, 0, 2, "how much of the border's sharp corners is cut off, 0 none (1)"},
+        {"angle", "number", false, 10, 80, "the angle a trace steps sideways at, degrees to the plate's long way (30)"},
+        {"cut", "number", false, 20, 90, "the angle the cuts stand at, degrees to the plate's long way (60)"},
+        {"bands", "number", false, 0, 6, "broad bands on a plate, at most (1)"},
+        {"gap", "number", false, 0.0005, 10, "each joint's width, world units (by the unit's size)"},
+        {"raise", "number", false, 0, 10, "each side raised so far, world units (half the gap)"},
+        {"seed", "number", false, 1, 1000000, "another layout of the same values (1)"},
+        {"next", "yesno", false, 0, 0, "set: the next seed (no)"},
+        {"bend", "number", false, 1, 60, "surfaces that turn no more than so many degrees are one plate (20)"},
+        {"mirror", "yesno", false, 0, 0, "the same on the unit's other side; a plate across the middle is made the same on both its halves (yes)"},
+        {"layer", "text", false, 0, 0, "the layer's name (Lines; made on top when there is none)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"lines_import",
        "Makes contours of lines: of the guide shown (lines_trace), the original's own lines (from original) or a layout of plates (file), one contour a line, both its sides raised, on a layer of their own "
        "(Lines). Each is marked origin import; then they are lines like any other (paint_point, paint_set). One undo. Answers how many.",
@@ -3169,6 +3202,7 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
     out.pop_back();
   }
   if (!s.origin.empty()) out += ",\"origin\":" + Quoted(s.origin);  // [lines]
+  if (s.set) out += ",\"set\":" + std::to_string(s.set);  // [generate]
   out += ",\"strength\":" + Number(s.strength) + ",\"color\":" + (s.color[0] < 0 ? std::string("null") : Triple({s.color[0], s.color[1], s.color[2]})) + ",\"roughness\":" + (s.roughness < 0 ? "null" : Number(s.roughness)) +
          ",\"metal\":" + (s.metal < 0 ? "null" : Number(s.metal)) + ",\"mirror\":" + YesNo(s.mirror);
   if (!points) return out + ",\"points\":" + std::to_string(s.points.size()) + (s.more.empty() ? "" : ",\"faces\":" + std::to_string(s.more.size() + 1)) + "}";
@@ -3522,7 +3556,7 @@ std::string MapCommands::PaintJson(const std::string& unit) {
   return "{\"unit\":" + Quoted(unit) + ",\"ours\":" + YesNo(vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm")) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) + "}" +
          (sheet ? ",\"sheet\":{\"width\":" + std::to_string(sheet->Width()) + ",\"height\":" + std::to_string(sheet->Height()) + ",\"pixel\":" + Number(sheet->Texel() * model->scale) + "}" : "") +
          ",\"shown\":" + YesNo(!paintHidden_) + ",\"unsaved\":" + YesNo(PaintUnsaved(unit)) +
-         (paint.wipe > 0 ? ",\"wipe\":{\"strength\":" + Number(paint.wipe) + ",\"contrast\":" + Number(paint.wipeContrast) + ",\"width\":" + std::to_string(paint.wipeWidth) + ",\"near\":" + std::to_string(paint.wipeNear) + ",\"where\":" + (paint.wipeAll ? "\"all\"" : "\"under\"") + "}" : "") + ",\"layers\":[" + layers + "]}";
+         (paint.wipe > 0 ? ",\"wipe\":{\"strength\":" + Number(paint.wipe) + ",\"contrast\":" + Number(paint.wipeContrast) + ",\"width\":" + std::to_string(paint.wipeWidth) + ",\"near\":" + std::to_string(paint.wipeNear) + ",\"where\":" + (paint.wipeAll ? "\"all\"" : "\"under\"") + "}" : "") + (paint.sets.empty() ? "" : ",\"sets\":" + LineSetsJson(paint, *model, false)) + ",\"layers\":[" + layers + "]}";
 }
 
 std::string MapCommands::PaintFile(const std::string& unit, const char* what) const {
@@ -3550,6 +3584,7 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       UnitStroke stroke;
       stroke.id = static_cast<uint32_t>(s["id"].NumberOr(0)), stroke.layer = paint->layers.back().id, stroke.kind = s["kind"].StringOr("line");
       if (!EditStroke(s, &stroke, why)) return false;
+      stroke.set = static_cast<uint32_t>(s["set"].NumberOr(0));  // [generate]
       auto read = [&](const JsonValue& list, std::vector<PaintPoint>* points) {
       for (const JsonValue& p : list.items) {
         if (p["at"].items.size() < 3 || p["normal"].items.size() < 3) continue;
@@ -3573,7 +3608,8 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
     paint->wipeAll = v["wipe"]["where"].StringOr("under") == "all";
     paint->wipeNear = static_cast<int>(v["wipe"]["near"].NumberOr(0));
   }
-  for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint: %s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
+  ReadLineSets(v["sets"], *model, paint.get());  // [generate]
+  for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint:%s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
   paints_[unit] = paintSaved_[unit] = paint;
   return true;
 }
@@ -3650,7 +3686,7 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
       files += (files.empty() ? "" : ",") + Quoted(file);
     }
   }
-  const std::string recipe = "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\"" + wipe + ",\"layers\":[" + layers + "\n]}\n";
+  const std::string recipe = "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\"" + wipe + (paint.sets.empty() ? "" : ",\n\"sets\":" + LineSetsJson(paint, *model, true)) + ",\"layers\":[" + layers + "\n]}\n";
   if (!WriteWhole(PaintFile(unit, ".json"), recipe, why)) return false;
   paintSaved_[unit] = PaintOf(unit);
   *json = "{\"saved\":" + Quoted(PaintFile(unit, ".json")) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + "}";
@@ -3950,6 +3986,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     if (s == p.strokes.end()) return failed("there is no stroke " + std::to_string(id) + "; paint_list gives them");
     const int ran = s->ran;
     if (!EditStroke(v, &*s, &why)) return failed(why);
+    s->set = 0;  // [generate] (one's own now)
     if (v["ends"].kind == JsonValue::String) {  // a contour run on anew from its own places
       if (s->kind != "contour") return failed("ends is a contour's");
       if ((ran & 2) && s->points.size() > 2) s->points.pop_back();
@@ -5324,7 +5361,7 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
-  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v) || DoLines(name, v)) return true;
+  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v) || DoLines(name, v) || DoGenerate(name, v)) return true;
   if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]

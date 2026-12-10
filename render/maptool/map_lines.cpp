@@ -856,6 +856,7 @@ bool MapCommands::DoLines(const std::string& name, const JsonValue& v) {
   if (!id || s == p.strokes.end()) return Failed("there is no stroke " + std::to_string(id) + "; paint_list gives them"), true;
   if (s->Over() || s->points.empty()) return Failed("stroke " + std::to_string(id) + " has no places of its own to change"), true;
   const bool again = YesOf(v["again"], false);
+  s->set = 0;  // [generate] (one's own now)
   const float together = std::max(size * 1e-4f, 1e-6f);
 
   if (name == "paint_join") {

@@ -72,6 +72,7 @@ struct UnitStroke {
   int ran = 0;
   // [lines] Where it came from: "" drawn (by hand or by a command), import (lines_import: a layout of plates or the original's own lines), gen (made by a recipe).
   std::string origin;
+  uint32_t set = 0;  // [generate] of which LineSet (0: none; one changed by hand leaves its set and stays as it is)
   bool Boxed() const { return kind == "vent" || kind == "mark"; }  // laid in a box of size by height at each point
   bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
   int& On() { return kind == "seams" ? seams.on : finish.on; }
@@ -87,6 +88,27 @@ struct PaintLayer {
   bool operator==(const PaintLayer&) const = default;
 };
 
+// [generate] (line_maker.h) How lines are made on a plate; world units.
+struct LineRule {
+  // pattern: full, traces, cuts, border. inset 0: by the plate. angle: how a trace steps aside, cut: how cuts stand, degrees to the plate's long way.
+  std::string faction = "cybran", pattern = "full";
+  float density = 0.5f, inset = 0, angle = 30, cut = 60, corners = 1;
+  float gap = 0.01f, raise = 0.005f;
+  int border = 1, bands = 1, seed = 1;
+  bool operator==(const LineRule&) const = default;
+};
+
+// Lines made together (lines_generate), kept so that they can be made again with other values.
+struct LineSet {
+  uint32_t id = 0, layer = 0;
+  LineRule rule;
+  bool whole = false, mirror = true;  // every plate of the unit of `least` (its width, a share of the unit's) and more; on the other side too
+  float bend = 20, least = 0.025f;     // what turns no more than so many degrees from a plate's largest triangle is one with it
+  std::vector<PaintPoint> plates;     // a place on each (none: `whole`)
+  std::vector<PaintPoint> section;    // only within these corners, on the first one's plate (none: all of it)
+  bool operator==(const LineSet&) const = default;
+};
+
 struct UnitPaint {
   std::vector<PaintLayer> layers;    // bottom up
   std::vector<UnitStroke> strokes;  // within a layer, bottom up
@@ -98,6 +120,7 @@ struct UnitPaint {
   float wipe = 0, wipeContrast = 0.05f;
   int wipeWidth = 0, wipeNear = 0;  // wipeNear: how near a groove, in the texture's pixels (0: wipeWidth's)
   bool wipeAll = false;
+  std::vector<LineSet> sets;  // [generate]
   bool operator==(const UnitPaint&) const = default;
   const PaintLayer* Layer(uint32_t id) const;
   const UnitStroke* Stroke(uint32_t id) const;
