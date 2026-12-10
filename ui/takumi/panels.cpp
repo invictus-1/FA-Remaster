@@ -2976,7 +2976,8 @@ struct Panels::Impl {
   float guideContrast = 0.05f, guideWidth = 2, guideLeast = 8;
   // Generate (the renderer's [generate], request 88), the Contour tool's second way: a faction's lines on plates, kept as sets
   bool genOn = false, genMore = false, genSized = false, genMirror = true;  // (sized: its gap and raise were set; else by the unit's size)
-  int genWhere = 0;                                   // plates, a section, the whole unit
+  enum { kGenPlates, kGenCell, kGenSection, kGenWhole };
+  int genWhere = kGenPlates;
   maptool::LineRule gen;                              // the chosen set's values, or the next one's
   float genLeast = 0.025f, genBend = 20;
   uint32_t genSet = 0;                                // the chosen set
@@ -3793,12 +3794,14 @@ struct Panels::Impl {
   void Generate(const std::string& where, uint32_t set = 0) {
     std::string values = set ? "\"set\":" + std::to_string(set) : "\"faction\":" + maptool::Quoted(gen.faction) + ",\"pattern\":" + maptool::Quoted(gen.pattern) + ",\"density\":" + Number(gen.density) + ",\"angle\":" + Number(gen.angle) +
                                                                     ",\"cut\":" + Number(gen.cut) + ",\"corners\":" + Number(gen.corners) + ",\"border\":" + std::to_string(gen.border) + ",\"bands\":" + std::to_string(gen.bands) +
+                                                                    ",\"open\":" + Number(gen.open) + ",\"slots\":" + std::to_string(gen.slots) + ",\"grilles\":" + std::to_string(gen.grilles) +
                                                                     ",\"inset\":" + Number(gen.inset) + ",\"bend\":" + Number(genBend) + ",\"mirror\":" + (genMirror ? "true" : "false") +
                                                                     (genSized ? ",\"gap\":" + Number(gen.gap) + ",\"raise\":" + Number(gen.raise) : "");
     Run("lines_generate", "{" + values + "," + where + "}", [this](const JsonValue& v) {
       genSet = static_cast<uint32_t>(v["set"].NumberOr(0));
       const int lines = static_cast<int>(v["lines"].NumberOr(0)), plates = static_cast<int>(v["plates"].NumberOr(0)), small = static_cast<int>(v["too_small"].NumberOr(0));
-      Say(std::to_string(lines) + (lines == 1 ? " line on " : " lines on ") + std::to_string(plates) + (plates == 1 ? " plate" : " plates") + (small ? "; " + std::to_string(small) + " too small for any" : ""));
+      const bool cells = genWhere == kGenCell;
+      Say(std::to_string(lines) + (lines == 1 ? " line " : " lines ") + (cells ? "in " : "on ") + std::to_string(plates) + (cells ? " cell" : " plate") + (plates == 1 ? "" : "s") + (small ? "; " + std::to_string(small) + " too small for any" : ""));
     });
   }
   void GeneratePanel() {
@@ -3808,12 +3811,14 @@ struct Panels::Impl {
     if (!set && !commands->Busy()) genSet = 0;  // (undone)
     if (set && !dragging && !commands->Busy() && !ImGui::IsAnyItemActive()) gen = set->rule, genBend = set->bend, genLeast = set->least, genMirror = set->mirror, genSized = true;
     const std::string id = "\"set\":" + std::to_string(genSet);
-    if (set) genWhere = set->whole ? 2 : set->section.empty() ? 0 : 1;
-    const char* places[] = {"Plates", "A section", "Whole unit"};
-    if (Choice("##genwhere", places, 3, &genWhere)) ForgetSet(), set = nullptr;  // (another way: a new set)
+    if (set) genWhere = set->whole ? kGenWhole : set->cell ? kGenCell : set->section.empty() ? kGenPlates : kGenSection;
+    const char* places[] = {"Plates", "Cells", "Section", "Whole unit"};
+    if (Choice("##genwhere", places, 4, &genWhere)) ForgetSet(), set = nullptr;  // (another way: a new set)
+    Tip("Cells: the closed parts between the lines that are there. Section: corners you click yourself");
     Gap(6);
-    if (genWhere == 0) Hint("Click a plate. Shift and a click: one more plate with the same values.");
-    else if (genWhere == 1) Hint("Click three corners or more on one plate; a double click ends it.");
+    if (genWhere == kGenPlates) Hint("Click a plate. Shift and a click: one more plate with the same values.");
+    else if (genWhere == kGenCell) Hint("Click between the lines that are there: only that closed part gets lines. Shift and a click: one more.");
+    else if (genWhere == kGenSection) Hint("Click three corners or more on one plate; a double click ends it.");
     // (a chosen set takes each change as it is dragged; one of the whole unit when the slider is let go: it is painted anew whole)
     auto take = [&](const char* name, const std::string& value, Slid d) {
       if (!set) return;
@@ -3822,23 +3827,23 @@ struct Panels::Impl {
     };
     // (by reference: the value is read after its slider has moved it, whichever argument the compiler takes first)
     auto slide = [&](const char* name, const float& value, Slid d) { take(name, Number(value), d); };
-    if (genWhere == 2) {
+    if (genWhere == kGenWhole) {
       const Slid d = Slider("Smallest plate", &genLeast, 0.005f, 0.2f, {.unit = "%", .as = 100, .digits = 1, .bySquare = true, .plain = 0.025f});
       Tip("Narrower plates get none. As a share of the unit's size");
       slide("least", genLeast, d);
     }
-    if (!set && genWhere == 2) {
+    if (!set && genWhere == kGenWhole) {
       Gap(6);
       if (Button("Generate on the whole unit", {.width = -1}) && !commands->Busy()) Generate("\"whole\":true,\"least\":" + Number(genLeast));
     }
     Heading("The lines");
-    static constexpr const char* patterns[] = {"full", "traces", "cuts", "border"};
-    const char* names[] = {"All", "Traces", "Cuts", "Border"};
+    static constexpr const char* patterns[] = {"full", "traces", "cuts", "border", "web"};
+    const char* names[] = {"All", "Traces", "Cuts", "Border", "Web"};
     int pattern = 0;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
       if (gen.pattern == patterns[i]) pattern = i;
-    if (Choice("##genpattern", names, 4, &pattern)) gen.pattern = patterns[pattern], take("pattern", maptool::Quoted(gen.pattern), {true, true});
-    Tip("Traces run along the plate, cuts stand across it. Border: only the line inside its edge");
+    if (Choice("##genpattern", names, 5, &pattern)) gen.pattern = patterns[pattern], take("pattern", maptool::Quoted(gen.pattern), {true, true});
+    Tip("Traces run along the plate, cuts stand across it. Border: only the line inside its edge. Web: cells of five and six sides");
     Gap(6);
     auto whole = [&](const char* label, const char* name, int* value, int high, int plain) {
       float shown = static_cast<float>(*value);
@@ -3851,7 +3856,14 @@ struct Panels::Impl {
     if (gen.pattern == "full" || gen.pattern == "cuts") slide("cut", gen.cut, Slider("Cuts at", &gen.cut, 20, 90, {.unit = "degrees", .digits = 0, .plain = 60}));
     whole("Border lines", "border", &gen.border, 2, 1);
     if (gen.border) slide("corners", gen.corners, Slider("Cut corners", &gen.corners, 0, 2, {.unit = "%", .as = 100, .plain = 1})), Tip("How much of the border's sharp corners is cut off");
-    if (gen.pattern == "full") whole("Broad bands", "bands", &gen.bands, 6, 1);
+    if (gen.border) slide("open", gen.open, Slider("Borders left open", &gen.open, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f})), Tip("How often a border is missing, open on a side or keeps its corners. 0: every plate alike");
+    if (gen.pattern == "full") {
+      whole("Broad bands", "bands", &gen.bands, 6, 1);
+      whole("Slot rows", "slots", &gen.slots, 4, 1);
+      Tip("Rows of short bars, at most so many on a plate");
+      whole("Grilles", "grilles", &gen.grilles, 4, 1);
+      Tip("At most so many on a plate, on large ones only");
+    }
     if (Row("##genmore", "More values", genMore ? "Hide" : "Show", false)) genMore = !genMore;
     if (genMore) {
       const float size = PaintSize();
@@ -3886,7 +3898,7 @@ struct Panels::Impl {
       Heading("Made so far");
       for (const maptool::LineSet& k : now->sets) {
         const auto lines = std::count_if(now->strokes.begin(), now->strokes.end(), [&k](const maptool::UnitStroke& t) { return t.set == k.id; });
-        const std::string where = k.whole ? "Whole unit" : !k.section.empty() ? "A section" : k.plates.size() == 1 ? "A plate" : std::to_string(k.plates.size()) + " plates";
+        const std::string where = k.whole ? "Whole unit" : k.cell ? (k.plates.size() == 1 ? "A cell" : std::to_string(k.plates.size()) + " cells") : !k.section.empty() ? "A section" : k.plates.size() == 1 ? "A plate" : std::to_string(k.plates.size()) + " plates";
         if (Row(("##set" + std::to_string(k.id)).c_str(), where, std::to_string(lines) + (lines == 1 ? " line" : " lines"), k.id == genSet)) {
           const uint32_t to = k.id == genSet ? 0 : k.id;
           ForgetSet(), genSet = to;
@@ -3910,7 +3922,8 @@ struct Panels::Impl {
     if (closes) list->AddCircle(seen[0], S(9), IM_COL32_WHITE, 0, S(1.8f));
     if (over) list->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE), list->AddCircle(m, S(9), IM_COL32_WHITE, 0, S(1.8f));
     if (!clicked || dragging || commands->Busy()) return;
-    const bool section = genWhere == 1;
+    const bool section = genWhere == kGenSection;
+    const std::string cell = genWhere == kGenCell ? ",\"cell\":true" : "";
     if (section && genOnModel.size() > 2 && (closes || ImGui::IsMouseDoubleClicked(0))) {
       const std::vector<Vec3> corners = std::exchange(genOnModel, {});
       genAt.clear();
@@ -3923,11 +3936,12 @@ struct Panels::Impl {
       std::vector<Vec3> places;
       for (const maptool::PaintPoint& q : chosen->plates) places.push_back(q.at);
       places.push_back(paintSpot.on);
-      return Generate(PlacesText(places), genSet);
+      return Generate(PlacesText(places) + cell, genSet);
     }
     const maptool::UnitStroke* under = now.Stroke(paintSpot.stroke);
-    if (under && under->set) return ForgetSet(), void(genSet = under->set);
-    if (genWhere == 0) Generate(PlacesText({paintSpot.on}));
+    const auto its = std::find_if(now.sets.begin(), now.sets.end(), [under](const maptool::LineSet& k) { return under && under->set && k.id == under->set; });
+    if (its != now.sets.end() && (genWhere != kGenCell || its->cell)) return ForgetSet(), void(genSet = its->id);  // (a cell is clicked close to the lines round it: those choose nothing)
+    if (genWhere != kGenWhole) Generate(PlacesText({paintSpot.on}) + cell);
     else Say("The whole unit: the button does it. Choose Plates to click one.");
   }
   // The original's own painted lines wiped (not on a remastered unit: its textures are ours). The paint keeps the values, so an undo shows here too.
