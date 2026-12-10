@@ -638,14 +638,71 @@ void MapCommands::LayTrace(const render::Camera& from) {
   if (alone) world.toolPull = std::max(trace_->texel * scale * 1.5f, trace_->round * 0.002f);  // (just over the surface: what lies under another part stays hidden)
 }
 
+// The original's own painted lines in its colour texture, one pixel wider all round (their soft edges), found once for these values.
+std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::string& unit, float contrast, int width) {
+  const auto had = oldLines_.find(unit);
+  if (had != oldLines_.end() && had->second->contrast == contrast && had->second->width == width) return had->second;
+  auto made = std::make_shared<OldLines>();
+  made->contrast = contrast, made->width = width;
+  render::ModelCache& models = picture_->world()->models;
+  const render::Model* old = models.Unit(unit, true);
+  const std::string file = old->ok ? models.OriginalTexture(old, false) : std::string();
+  const std::optional<std::string> bytes = file.empty() ? std::nullopt : vfs_->ReadFile(file);
+  render::DdsImage image;
+  std::vector<uint8_t> rgba;
+  std::string why;
+  if (vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm")) {
+    made->why = unit + " is remastered: its own textures are not the game's, wipe their lines where they are made";
+  } else if (!bytes || !render::ParseDds(*bytes, &image, &why) || !render::DecodeRgba(image, 0, &rgba)) {
+    made->why = "the game's own texture of " + unit + " (" + file + ") cannot be read" + (why.empty() ? "" : ": " + why);
+  } else {
+    made->w = image.width, made->h = image.height;
+    const int reach = width > 0 ? std::clamp(width, 1, 8) : made->w >= 2048 ? 3 : 2;
+    std::vector<uint8_t> lines = DarkLines(rgba, made->w, made->h, reach, contrast, 1);
+    for (size_t i = 0; i < lines.size(); ++i) {  // (painted lines are grey: a coloured pixel is a lamp or a marking, and stays)
+      const uint8_t* c = &rgba[i * 4];
+      if (std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}) > 48) lines[i] = 0;
+    }
+    std::vector<float> f(lines.begin(), lines.end());
+    f = Spread(f, made->w, made->h, 1, true);
+    made->mask.resize(f.size());
+    for (size_t i = 0; i < f.size(); ++i) made->mask[i] = f[i] > 0 ? 255 : 0;
+    made->reach = reach;
+  }
+  oldLines_[unit] = made;
+  return made;
+}
+
 bool MapCommands::DoLines(const std::string& name, const JsonValue& v) {
-  if (name != "lines_trace" && name != "lines_import" && name != "paint_point" && name != "paint_join") return false;
+  if (name != "lines_trace" && name != "lines_import" && name != "paint_point" && name != "paint_join" && name != "lines_wipe") return false;
   render::ModelCache& models = picture_->world()->models;
   const std::string unit = LowerOf(v["unit"].StringOr(name == "lines_trace" ? (paintOpen_.empty() ? unitShown_ : paintOpen_) : paintOpen_));
   if (unit.empty() || !PlainId(unit) || !models.Unit(unit)->ok) return Failed("no unit is open: paint_open first"), true;
   const render::Model* own = models.Unit(unit);
   const float size = Length(own->boundsMax - own->boundsMin);  // (model units)
   std::string why;
+
+  if (name == "lines_wipe") {
+    UnitPaint paint = *PaintOf(unit);
+    paint.wipe = std::clamp(static_cast<float>(v["strength"].NumberOr(1)), 0.0f, 1.0f);
+    if (v["contrast"].kind == JsonValue::Number) paint.wipeContrast = std::clamp(static_cast<float>(v["contrast"].number), 0.005f, 1.0f);
+    if (v["width"].kind == JsonValue::Number) paint.wipeWidth = std::clamp(static_cast<int>(v["width"].number), 0, 8);
+    if (v["near"].kind == JsonValue::Number) paint.wipeNear = std::clamp(static_cast<int>(v["near"].number), 0, 32);
+    if (v["where"].kind == JsonValue::String) {
+      const std::string where = LowerOf(v["where"].text);
+      if (where != "under" && where != "all") return Failed("where is under or all"), true;
+      paint.wipeAll = where == "all";
+    }
+    size_t count = 0;
+    const std::shared_ptr<const OldLines> old = OldLinesOf(unit, paint.wipeContrast, paint.wipeWidth);
+    if (paint.wipe > 0) {
+      if (old->mask.empty()) return Failed(old->why), true;
+      count = static_cast<size_t>(std::count(old->mask.begin(), old->mask.end(), uint8_t(255)));
+    }
+    ChangePaint(unit, paint, YesOf(v["again"], false));
+    return Done("{\"unit\":" + Quoted(unit) + ",\"wipe\":" + Num(paint.wipe) + ",\"contrast\":" + Num(paint.wipeContrast) + ",\"width\":" + std::to_string(paint.wipeWidth) + ",\"near\":" + std::to_string(paint.wipeNear) + ",\"where\":" + (paint.wipeAll ? "\"all\"" : "\"under\"") +
+                ",\"line_pixels\":" + std::to_string(count) + (old->mask.empty() ? std::string() : ",\"picture\":[" + std::to_string(old->w) + "," + std::to_string(old->h) + "]") + "}"), true;
+  }
 
   if (name == "lines_trace" || name == "lines_import") {
     // (the guide anew when its source or values are given or it is of another unit)

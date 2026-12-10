@@ -91,6 +91,13 @@ struct UnitPaint {
   std::vector<PaintLayer> layers;    // bottom up
   std::vector<UnitStroke> strokes;  // within a layer, bottom up
   uint32_t next = 1;                 // the next layer's or stroke's id
+  // [lines] The original's own painted lines wiped out (lines_wipe): how much, 0..1 (0: none), and how they are found in its texture: darker by
+  // `wipeContrast` than what is round them within `wipeWidth` pixels (0: 2; 3 at 2048 pixels and more). Where they are, the unit's own colour,
+  // relief and material are those of the plain plate beside them; what is painted lies over that.
+  // Only those under what is drawn (within a line's width of a groove sunk here: a contour's joint, a line), or all of them (`wipeAll`).
+  float wipe = 0, wipeContrast = 0.05f;
+  int wipeWidth = 0, wipeNear = 0;  // wipeNear: how near a groove, in the texture's pixels (0: wipeWidth's)
+  bool wipeAll = false;
   bool operator==(const UnitPaint&) const = default;
   const PaintLayer* Layer(uint32_t id) const;
   const UnitStroke* Stroke(uint32_t id) const;
@@ -221,8 +228,16 @@ class UnitSkin {
   const PaintSheet* Sheet(PaintSheet::Ink ink) const { return sheets_.empty() || at_[ink] < 0 ? nullptr : sheets_[static_cast<size_t>(at_[ink])].get(); }
   bool Shows(const UnitPaint& paint) const { return !sheets_.empty() && drawn_ == paint; }
   render::gfx::Texture Worn(PaintSheet::Ink ink) const { return worn_[ink]; }
+  // [lines] Where the old painted lines are (a byte a pixel of the unit's own colour texture, 0 none, 255 all; empty: none) and how far round
+  // a pixel of it the plain plate is looked for, in its pixels. Laid with the paint's `wipe` at the next Draw.
+  void SetWipe(std::vector<uint8_t> mask, int width, int height, int reach);
+  const std::vector<uint8_t>& WipeShown() const { return wipeShown_; }  // where the old lines are wiped now (the mask's size; empty: nowhere)
 
  private:
+  std::vector<uint8_t> wipeMask_, wipeShown_;  // all the old lines; those wiped now (under what is drawn, or all)
+  int wipeWidth_ = 0, wipeHeight_ = 0, wipeReach_ = 2;
+  bool wipeNew_ = false;
+  render::gfx::Texture wipe_;
   std::string unit_;
   std::vector<std::unique_ptr<PaintSheet>> sheets_;
   int at_[PaintSheet::Inks] = {-1, -1, -1, -1};  // each picture's sheet
