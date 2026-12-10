@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -25,11 +26,19 @@ void TestScript::Read() {
     if (!line.empty() && line[0] != '#') lines_.push_back(line);
   }
   running_ = true;
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  start_ = last_ = lastClock_ = now.QuadPart;
 }
 
 void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* commands) {
   ImGuiIO& io = ImGui::GetIO();
   io.AddFocusEvent(true);
+  LARGE_INTEGER now, hz;
+  QueryPerformanceCounter(&now), QueryPerformanceFrequency(&hz);
+  if (start_) longest_ = std::max(longest_, now.QuadPart - last_), ++frames_;
+  last_ = now.QuadPart;
+  const auto ms = [&hz](int64_t ticks) { return static_cast<double>(ticks) * 1000.0 / static_cast<double>(hz.QuadPart); };
   if (!file_.empty() && !pixels_.empty()) {
     const int w = static_cast<int>(io.DisplaySize.x), h = static_cast<int>(io.DisplaySize.y);
     std::FILE* f = pixels_.size() == static_cast<size_t>(w) * static_cast<size_t>(h) * 4 ? std::fopen(file_.c_str(), "wb") : nullptr;
@@ -63,6 +72,16 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
     in >> what;
     if (what == "wait") {
       in >> wait_;
+    } else if (what == "clock") {  // (the frame counted is the one before this step; frames: since the last clock)
+      std::string label;
+      std::getline(in >> std::ws, label);
+      FILETIME ft;
+      GetSystemTimePreciseAsFileTime(&ft);
+      const long long wall = static_cast<long long>(((static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / 10000 - 11644473600000ULL);  // (Unix ms, to line up with samples taken outside)
+      std::printf("takumi test: clock: {\"label\":\"%s\",\"wall\":%lld,\"ms\":%.1f,\"since\":%.1f,\"frames\":%lld,\"longest\":%.2f,\"mean\":%.2f}\n", label.c_str(), wall, ms(now.QuadPart - start_),
+                  ms(now.QuadPart - lastClock_), static_cast<long long>(frames_), ms(longest_), frames_ ? ms(now.QuadPart - lastClock_) / static_cast<double>(frames_) : 0.0);
+      std::fflush(stdout);
+      lastClock_ = now.QuadPart, frames_ = 0, longest_ = 0;
     } else if (what == "ready") {
       wait_ = 5, quiet_ = true;
     } else if (what == "move") {

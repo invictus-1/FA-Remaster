@@ -1,5 +1,6 @@
 // For tests: the panels driven by a file instead of the mouse (the environment's MOHO64MAP_SCRIPT), one line a step:
 //   wait <frames>   ready (until no command is at work)   move <x> <y>   down   up   click <x> <y>   twice <x> <y>   drag <x> <y> <frames>
+//   clock <label> (the time since the start and the last clock, frames, the longest and mean frame since it; for costs)
 //   shift <0 or 1>   type <text>   key <a letter, with Ctrl>   press <delete, enter or escape>   wheel <steps>   middle <0 or 1>   right <0 or 1>   shot <file.ppm: the window with its panels>   say <text>   do <command> <values as JSON>   close (the window)   quit
 // "messages" instead of a file: the mouse comes as window messages sent by a test, the real one being somewhere else.
 #pragma once
@@ -32,6 +33,8 @@ class TestScript {
   bool quiet_ = false;
   std::vector<uint8_t> pixels_;
   std::string file_;
+  int64_t start_ = 0, last_ = 0, lastClock_ = 0;  // (QueryPerformanceCounter: the script's start, the frame before, the last clock)
+  int64_t frames_ = 0, longest_ = 0;               // (since the last clock)
 };
 
 }  // namespace takumi

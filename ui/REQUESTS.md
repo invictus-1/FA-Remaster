@@ -3337,6 +3337,21 @@ To the renderer. **DONE** (2026-12-09: his 498fc4bb, on main as 17a910cf: a mark
   with the id alone), so the Change panel cannot show or change it after drawing.
 - **Answer:** (none yet)
 
+### 82. Takumi: after "Import the lines" every change on the unit stops the window for 0.7 s (2026-12-10; not blocking, but felt by hand)
+
+To the renderer. **OPEN.**
+
+- **Measured** (main 63894d45, UEL0201, SETONS_R; docs/ui-takumi-costs.md, scripts s2 to s4 in `_scratch/ui/costs/`): `lines_import`
+  of 970 lines is one frame of 2.0 to 2.4 s. After it a line drawn, an undo or a redo is one frame of 0.67 to 0.70 s each;
+  without the 970 lines no frame is longer than the idle step. A dot dragged over 22 frames takes 7.8 s instead of 2.4.
+- **Read in your code, not profiled:** the import asks `NearestOn` for each of 2,873 places, and that walks every triangle.
+  For the changes: `PaintSheet::Paint` compares a copy of every stroke and hands all strokes to `PaintTile` for each tile;
+  whether that, the upload or the passes in `UnitSkin::Draw` take the time I do not know.
+- **Asked:** a change on one line costs about the same with 970 others as without. The import itself matters less.
+- **To re-run:** `LIB=_scratch/ui/takumi/lib bash _scratch/ui/takumi/go.sh _scratch/ui/costs/s4.txt --map SETONS_R --size 1920x1080`, then
+  the `clock` lines in `_scratch/ui/takumi/run.log` (the clock step is on `ui`, not on main yet).
+- **Answer:** (none yet)
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
