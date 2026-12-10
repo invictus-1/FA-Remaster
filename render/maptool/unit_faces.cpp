@@ -125,8 +125,16 @@ UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent, fl
       if (now == begin && length > longest) longest = length, outer = loop;
     }
     if (outer.size() < 3) continue;
-    face.holes = loops > 1, face.bone = all[first].bone, face.normal = n;
-    SurfaceAxes(n, 0, &face.across, &face.up);
+    Vec3 facing_ = n;
+    if (bend > 0) {  // (a ridge across the unit's middle lies level, not as its one slope does)
+      Vec3 sum{};
+      float left = 1e30f, right = -1e30f;
+      for (uint32_t g : group) sum = sum + all[g].normal * all[g].area;
+      for (uint32_t i : outer) left = std::min(left, at[i].x), right = std::max(right, at[i].x);
+      if (std::fabs(left + right) < extent * 0.01f && right > extent * 0.01f && std::fabs(sum.x) < face.area * 0.03f) facing_ = Normalize(Vec3{0, sum.y, sum.z});
+    }
+    face.holes = loops > 1, face.bone = all[first].bone, face.normal = facing_;
+    SurfaceAxes(facing_, 0, &face.across, &face.up);
     const Vec3 from = at[outer[0]];
     FlatPoint low = {1e30f, 1e30f}, high = {-1e30f, -1e30f};
     for (uint32_t i : outer) {

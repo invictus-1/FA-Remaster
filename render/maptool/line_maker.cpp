@@ -1,11 +1,13 @@
 // (line_maker.h) The Cybran's: a border inside the plate's edge, its corners cut; traces along the plate that step sideways at a shallow angle and
 // run on, side by side; trapezoid tabs on the border; cuts at a steep angle, leaning one way on each side of the first trace; some of them in
-// threes; broad bands beside them. Every line but a band ends on another one, none cross. The angles: the originals' lines measured on their
+// threes; broad bands beside them; slot rows and grilles; or a web of cells in their place. Every line but a band and a slot ends on another one
+// or on the plate's edge, none cross. Borders differ from plate to plate: left out, open on a side, some corners cut. The angles: the originals' lines measured on their
 // models (opus55/renderer.md, 2026-12-10): along and across, then 25 to 35 and 60 to 65 degrees. The motifs: visuals/line_study.
 #include "line_maker.h"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace maptool {
 
@@ -35,7 +37,8 @@ struct Dice {
 
 struct Piece {
   FlatPoint a, b;
-  enum Kind { Border, Trace, Tab, Cut, There, Open } kind;  // (Open: the middle of a plate made as a half: lines end on it, nothing is drawn there)
+  enum Kind { Border, Trace, Tab, Cut, There, Open, Bare, Slots } kind;  // (Open: the middle of a plate made as a half: lines end on it, nothing is drawn there. Bare: a side without its border: lines go on to the
+                                                                           // edge. Slots: round a row of them: no line ends there)
 };
 
 float ToPiece(FlatPoint p, const Piece& s) {
@@ -44,19 +47,30 @@ float ToPiece(FlatPoint p, const Piece& s) {
   return Far(p, Add(s.a, d, t));
 }
 
+}  // namespace
+
+bool InOutline(const std::vector<FlatPoint>& outline, FlatPoint p) {
+  bool in = false;
+  for (size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++)
+    if ((outline[i][1] > p[1]) != (outline[j][1] > p[1]) && p[0] < (outline[j][0] - outline[i][0]) * (p[1] - outline[i][1]) / (outline[j][1] - outline[i][1]) + outline[i][0]) in = !in;
+  return in;
+}
+
+namespace {
+
 struct Net {
   std::vector<Piece> all;
   std::vector<FlatPoint> room;
+  std::vector<std::vector<FlatPoint>> holes;
+  float gap = 0;
 
   bool Inside(FlatPoint p) const {
-    bool in = false;
-    for (size_t i = 0, j = room.size() - 1; i < room.size(); j = i++)
-      if ((room[i][1] > p[1]) != (room[j][1] > p[1]) && p[0] < (room[j][0] - room[i][0]) * (p[1] - room[i][1]) / (room[j][1] - room[i][1]) + room[i][0]) in = !in;
-    return in;
+    return InOutline(room, p) && std::none_of(holes.begin(), holes.end(), [&](const auto& h) { return InOutline(h, p); });
   }
   // The first piece met from p that way. `steep`: the sine of the angle it is met at.
   float Shoot(FlatPoint p, FlatPoint way, float* steep = nullptr, float from = 1e-5f) const {
     float best = 1e30f;
+    bool no = false;
     for (const Piece& s : all) {
       const FlatPoint e = Less(s.b, s.a);
       const float den = Turned(way, e);
@@ -64,11 +78,11 @@ struct Net {
       const FlatPoint o = Less(s.a, p);
       const float t = Turned(o, e) / den, u = Turned(o, way) / den;
       if (t > from && t < best && u >= -1e-4f && u <= 1.0001f) {
-        best = t;
+        best = t, no = s.kind == Piece::Slots;
         if (steep) *steep = std::fabs(den) / std::max(std::hypot(e[0], e[1]), 1e-12f);
       }
     }
-    return best;
+    return no ? 1e30f : best;
   }
   // The least way from a path to the lines there; near its ends (`ends`) the lines those lie on left out. 0: it leaves the plate.
   float Clear(const std::vector<FlatPoint>& path, float ends) const {
@@ -85,7 +99,11 @@ struct Net {
         const FlatPoint p = Add(path[i - 1], Less(path[i], path[i - 1]), t);
         if (at > on * 4 && at < total - on * 4 && !Inside(p)) return 0;
         for (size_t n = 0; n < all.size(); ++n)
-          if (!(first[n] && at < ends) && !(last[n] && at > total - ends)) least = std::min(least, ToPiece(p, all[n]));
+          if (!(first[n] && at < ends) && !(last[n] && at > total - ends)) {
+            const float d = ToPiece(p, all[n]);
+            if (all[n].kind == Piece::There && d < gap * 3) return 0;  // (a sliver beside a line of one's own)
+            least = std::min(least, d);
+          }
       }
       gone += l;
     }
@@ -175,6 +193,11 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
       const float cost = (b[1] - b[0]) * (b[3] - b[2]) * (1 - 0.05f * std::hypot(e[0], e[1]) / std::max(b[1] - b[0], b[3] - b[2]));
       if (cost < least) least = cost, u = way;
     }
+    if (std::hypot(plate.lead[0], plate.lead[1]) > 0.5f) {
+      const FlatPoint way = Unit(plate.lead);
+      box(whole, way, b);
+      if ((b[1] - b[0]) * (b[3] - b[2]) * 0.82f < least) u = way;
+    }
   }
   box(whole, u, b);
   if (b[3] - b[2] > b[1] - b[0]) u = {-u[1], u[0]}, box(whole, u, b);
@@ -182,9 +205,10 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
 
   const float longSide = b[1] - b[0], area = AreaOf(whole), wide = area / std::max(longSide, 1e-9f);
   float cell = plate.unit * (0.16f * std::pow(0.2f, density));  // (how large the parts between lines are to be)
-  if (plate.picked) cell = std::min(cell, wide * (0.95f - 0.6f * density));
+  if (plate.picked) cell = std::min(cell, (plate.whole > 0 ? plate.whole : wide) * (0.95f - 0.6f * density));
   cell = std::max(cell, gap * 5);
   const float in = rule.inset > 0 ? std::max(std::min(rule.inset, wide * 0.25f), gap * 1.5f) : std::clamp(wide * 0.09f, gap * 2.0f, std::max(cell * 0.3f, gap * 2.0f));
+  if (plate.whole > 0 && wide * (plate.halved ? 2.0f : 1.0f) < std::max(cell * 0.75f, gap * 9)) return out;
   if (wide < in * 2 + gap * 3 || longSide < in * 2 + gap * 6) return out;
   std::vector<FlatPoint> room = DrawnIn(RoomFor(plate.outline, in), in);
   if (room.size() < 3) return out;
@@ -192,35 +216,88 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
   if (room.size() < 3 || AreaOf(room) < area * 0.25f) return out;
   auto open = [&](FlatPoint p) { return plate.halved && std::fabs(p[0] * plate.middle[0] + p[1] * plate.middle[1] - plate.middle[2]) < plate.unit * 1e-4f; };
 
-  // the border, its sharp corners cut
-  std::vector<FlatPoint> rim;
-  for (size_t i = 0; i < room.size(); ++i) {
-    const FlatPoint p = room[i], a = room[(i + room.size() - 1) % room.size()], c = room[(i + 1) % room.size()];
-    const float la = Far(a, p), lc = Far(c, p), turn = Along(Unit(Less(p, a)), Unit(Less(c, p)));
-    const float by = std::min({cell * 0.28f, la * 0.22f, lc * 0.22f}) * rule.corners;
-    if (open(p) || Turned(Less(p, a), Less(c, p)) <= 0 || turn > 0.45f || by < gap * 1.5f) rim.push_back(p);
-    else rim.push_back(Add(p, Unit(Less(a, p)), by)), rim.push_back(Add(p, Unit(Less(c, p)), by));
+  // the border: which sides have one, which of its sharp corners are cut (by dice of its own: the same whatever the density, and at every try)
+  Dice rimDice{plate.seed * 2246822519u + static_cast<uint32_t>(rule.seed) * 374761393u};
+  const size_t sides = room.size();
+  const float middling = std::max(plate.picked ? std::min(plate.unit * 0.0716f, (plate.whole > 0 ? plate.whole : wide) * 0.65f) : plate.unit * 0.0716f, gap * 5);  // (a cell at density 0.5)
+  const bool small = AreaOf(room) < middling * middling * 5;
+  const float loose = std::clamp(rule.open, 0.0f, 1.0f);
+  std::vector<bool> middle(sides), bare(sides);
+  for (size_t i = 0; i < sides; ++i) {
+    const FlatPoint a = room[i], c = room[(i + 1) % sides], way = Unit(Less(c, a)), half = Add(a, Less(c, a), 0.5f);
+    middle[i] = open(a) && open(c);
+    const bool drawn = std::any_of(plate.there.begin(), plate.there.end(), [&](const auto& t) { return ToPiece(half, {t[0], t[1], Piece::There}) < in * 1.4f && std::fabs(Turned(Unit(Less(t[1], t[0])), way)) < 0.2f; });
+    if (const float p = rimDice(); drawn && p < 0.45f + 0.5f * loose) bare[i] = true;  // (one's own line is border enough)
   }
-  std::vector<bool> middle(rim.size());  // (the edge from there on is the middle's)
-  for (size_t i = 0; i < rim.size(); ++i) middle[i] = open(rim[i]) && open(rim[(i + 1) % rim.size()]);
+  for (size_t i = 0; i < sides; ++i)  // (nor one over lines of one's own that go across there)
+    for (const auto& t : plate.there) {
+      const FlatPoint a = room[i], d = Less(room[(i + 1) % sides], a), e = Less(t[1], t[0]), o = Less(t[0], a);
+      const float den = Turned(d, e);
+      if (std::fabs(den) < 0.2f * std::hypot(d[0], d[1]) * std::hypot(e[0], e[1])) continue;
+      if (const float x = Turned(o, e) / den, y = Turned(o, d) / den; x > 0.02f && x < 0.98f && y >= 0 && y <= 1) bare[i] = true;
+    }
+  if (const float p = rimDice(), none = loose * (small ? 0.6f : 0.16f); p < none) bare.assign(sides, true);
+  else if (p < none + loose * (small ? 0.7f : 0.6f))
+    for (int k = rimDice() < 0.35f && sides > 3 ? 2 : 1; k > 0; --k) bare[std::min(static_cast<size_t>(rimDice() * static_cast<float>(sides)), sides - 1)] = true;
+  const float cuts_ = small ? 1 - loose : 1 - loose * 0.5f;  // (so many of its corners)
+  std::vector<FlatPoint> rim;
+  std::vector<Piece::Kind> kinds;  // (the edge from there on)
+  for (size_t i = 0; i < sides; ++i) {
+    const size_t before = (i + sides - 1) % sides;
+    const FlatPoint p = room[i], a = room[before], c = room[(i + 1) % sides];
+    const float la = Far(a, p), lc = Far(c, p), turn = Along(Unit(Less(p, a)), Unit(Less(c, p)));
+    const float by = std::min({middling * 0.28f, la * 0.22f, lc * 0.22f}) * rule.corners * rimDice.In(0.75f, 1.15f), chance = rimDice();
+    const Piece::Kind kind = middle[i] ? Piece::Open : bare[i] ? Piece::Bare : Piece::Border;
+    if (open(p) || bare[i] || bare[before] || Turned(Less(p, a), Less(c, p)) <= 0 || turn > 0.45f || by < gap * 1.5f || chance > cuts_) rim.push_back(p), kinds.push_back(kind);
+    else rim.push_back(Add(p, Unit(Less(a, p)), by)), kinds.push_back(Piece::Border), rim.push_back(Add(p, Unit(Less(c, p)), by)), kinds.push_back(kind);
+  }
 
   Net net;
+  net.gap = gap;
+  for (const auto& h : plate.holes) net.holes.push_back(Spun(h, u));
   net.room = Spun(rim, u);
-  for (size_t i = 0; i < rim.size(); ++i) net.all.push_back({net.room[i], net.room[(i + 1) % rim.size()], middle[i] ? Piece::Open : Piece::Border});
+  for (size_t i = 0; i < rim.size(); ++i) net.all.push_back({net.room[i], net.room[(i + 1) % rim.size()], kinds[i]});
+  std::vector<Piece> walls;  // (what a line goes on to where its side has no border)
+  {
+    const std::vector<FlatPoint> edge = Spun(plate.outline, u);
+    for (size_t i = 0; i < edge.size(); ++i) walls.push_back({edge[i], edge[(i + 1) % edge.size()], Piece::Open});
+  }
   for (const auto& t : plate.there) {
     const std::vector<FlatPoint> s = Spun({t[0], t[1]}, u);
-    if (net.Inside(s[0]) || net.Inside(s[1]) || net.Inside(Add(s[0], Less(s[1], s[0]), 0.5f))) net.all.push_back({s[0], s[1], Piece::There});
+    walls.push_back({s[0], s[1], Piece::There});
+    for (int k = 0; k <= 8; ++k)
+      if (net.Inside(Add(s[0], Less(s[1], s[0]), static_cast<float>(k) / 8))) {
+        net.all.push_back({s[0], s[1], Piece::There});
+        break;
+      }
   }
-  auto keep = [&](const std::vector<FlatPoint>& path, float times) {
+  std::function<bool(FlatPoint, FlatPoint)> doubled;
+  std::vector<Piece> rims;  // (the sides as they were laid, the inner ones too)
+  auto onward = [&](FlatPoint end, FlatPoint from) {  // (an end on a side without a border goes on to the edge, or to one's own line)
+    const FlatPoint way = Unit(Less(end, from));
+    const bool no = std::any_of(rims.begin(), rims.end(), [&](const Piece& s) { return ToPiece(end, s) < gap * 0.1f && (s.kind == Piece::Bare || (s.kind == Piece::Border && doubled(end, Unit(Less(s.b, s.a))))); });
+    if (!no) return end;
+    float best = 1e30f;
+    for (const Piece& s : walls) {
+      const FlatPoint e = Less(s.b, s.a), o = Less(s.a, end);
+      const float den = Turned(way, e);
+      if (std::fabs(den) < 0.2f * std::hypot(e[0], e[1])) continue;
+      const float t = Turned(o, e) / den, at = Turned(o, way) / den;
+      if (t > 0 && t < best && at >= -1e-3f && at <= 1.001f) best = t;
+    }
+    return best < in * 3.5f + gap * 4 ? Add(end, way, best) : end;
+  };
+  auto keep = [&](std::vector<FlatPoint> path, float times, bool ends = true) {
     MadeLine line{{}, times};
+    if (ends && path.size() > 1 && Far(path.front(), path.back()) > gap * 0.01f) path.front() = onward(path.front(), path[1]), path.back() = onward(path.back(), path[path.size() - 2]);
     for (const FlatPoint& p : path) line.at.push_back({p[0] * u[0] - p[1] * u[1], p[0] * u[1] + p[1] * u[0]});
     out.push_back(std::move(line));
   };
   // (where a line of one's own already runs along the edge no second one is laid beside it)
-  auto doubled = [&](FlatPoint p, FlatPoint way) {
-    return std::any_of(net.all.begin(), net.all.end(), [&](const Piece& s) { return s.kind == Piece::There && ToPiece(p, s) < in * 0.8f + gap * 2 && std::fabs(Turned(Unit(Less(s.b, s.a)), way)) < 0.35f; });
+  doubled = [&](FlatPoint p, FlatPoint way) {
+    return std::any_of(net.all.begin(), net.all.end(), [&](const Piece& s) { return s.kind == Piece::There && ToPiece(p, s) < std::max(in * 0.8f + gap * 2, gap * 3.5f) && std::fabs(Turned(Unit(Less(s.b, s.a)), way)) < 0.35f; });
   };
-  auto border = [&](const std::vector<FlatPoint>& loop, const std::vector<bool>& not_) {
+  auto border = [&](const std::vector<FlatPoint>& loop, const std::vector<Piece::Kind>& kind) {
     const size_t n = loop.size();
     std::vector<std::vector<FlatPoint>> runs;
     bool going = false;
@@ -229,7 +306,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
       const int parts = plate.there.empty() ? 1 : std::clamp(static_cast<int>(Far(a, c) / (gap * 4)) + 1, 1, 100);
       for (int k = 0; k < parts; ++k) {
         auto at = [&](int j) { return Add(a, Less(c, a), static_cast<float>(j) / static_cast<float>(parts)); };
-        if (not_[i] || doubled(at(k), way) || doubled(at(k + 1), way)) {
+        if (kind[i] != Piece::Border || doubled(at(k), way) || doubled(at(k + 1), way)) {
           going = false;
           continue;
         }
@@ -244,19 +321,27 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
     }
     for (const auto& r : runs) keep(r, 1);
   };
-  if (rule.border > 0) border(net.room, middle);
+  rims = net.all;
+  if (rule.border > 0) border(net.room, kinds);
   if (rule.border > 1) {  // (and a second one inside it: the lines end on that one)
     const float by = gap * 3.2f;
     std::vector<FlatPoint> inner = DrawnIn(RoomFor(plate.outline, in + by), in + by);
     if (plate.halved && inner.size() > 2) inner = CutOff(inner, plate.middle[0], plate.middle[1], plate.middle[2]);
     if (inner.size() > 2 && AreaOf(inner) > area * 0.2f) {
-      std::vector<bool> none(inner.size());
-      for (size_t i = 0; i < inner.size(); ++i) none[i] = open(inner[i]) && open(inner[(i + 1) % inner.size()]);
       const std::vector<FlatPoint> spun = Spun(inner, u);
-      border(spun, none);
-      std::erase_if(net.all, [](const Piece& s) { return s.kind == Piece::Border || s.kind == Piece::Open; });
+      std::vector<Piece::Kind> second(inner.size());
+      for (size_t i = 0; i < inner.size(); ++i) {
+        const FlatPoint half = Add(spun[i], Less(spun[(i + 1) % spun.size()], spun[i]), 0.5f);
+        const auto beside = std::min_element(rims.begin(), rims.end(), [&](const Piece& a, const Piece& c) { return ToPiece(half, a) < ToPiece(half, c); });
+        second[i] = open(inner[i]) && open(inner[(i + 1) % inner.size()]) ? Piece::Open : beside->kind == Piece::Bare ? Piece::Bare : Piece::Border;
+      }
+      std::vector<Piece> laid;
+      for (size_t i = 0; i < spun.size(); ++i) laid.push_back({spun[i], spun[(i + 1) % spun.size()], second[i]});
+      rims.insert(rims.end(), laid.begin(), laid.end());
+      border(spun, second);
+      std::erase_if(net.all, [](const Piece& s) { return s.kind == Piece::Border || s.kind == Piece::Open || s.kind == Piece::Bare; });
       net.room = spun;
-      for (size_t i = 0; i < spun.size(); ++i) net.all.push_back({spun[i], spun[(i + 1) % spun.size()], none[i] ? Piece::Open : Piece::Border});
+      net.all.insert(net.all.end(), laid.begin(), laid.end());
     }
   }
   if (rule.pattern == "border") return out;
@@ -269,6 +354,55 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
   const float shallow = std::clamp(rule.angle, 10.0f, 80.0f) * kDegree, steep = std::clamp(rule.cut, 20.0f, 90.0f) * kDegree;
   const bool traces = rule.pattern != "cuts", cuts = rule.pattern != "traces";
   const float apart = std::max(cell * 0.28f, gap * 3);
+
+  // a web: cells of five and six sides, three lines at each joint, instead of the rest
+  if (rule.pattern == "web") {
+    const float s = std::max(cell * 0.62f, gap * 6), wideStep = s * 1.9f, highStep = s * 1.5f;
+    const uint32_t salt = dice.state;
+    auto corner = [&](int x, int y, int which) {  // (a hexagon lattice's two kinds of corner, each moved a little)
+      Dice d{salt ^ static_cast<uint32_t>(x * 92821 + y * 68917 + which * 283)};
+      const float left = low[0] + (static_cast<float>(x) + ((y & 1) ? 0.5f : 0.0f)) * wideStep, up = low[1] + static_cast<float>(y) * highStep;
+      return FlatPoint{left + d.In(-0.3f, 0.3f) * s, up + (which ? s * 0.5f : 0) + d.In(-0.24f, 0.24f) * s};
+    };
+    struct Thread { FlatPoint a, b; };
+    std::vector<Thread> threads;
+    auto thread = [&](FlatPoint a, FlatPoint c) {
+      const FlatPoint way = Unit(Less(c, a));
+      const float l = Far(a, c);
+      const bool in_[2] = {net.Inside(a), net.Inside(c)};
+      const float t = in_[0] ? net.Shoot(a, way) : 0, back = in_[1] ? net.Shoot(c, {-way[0], -way[1]}) : 0;
+      if (in_[0] && t >= l) threads.push_back({a, c});
+      else {
+        if (in_[0] && t > 0) threads.push_back({a, Add(a, way, t)});
+        if (in_[1] && back > 0) threads.push_back({c, Add(c, way, -back)});
+      }
+    };
+    const int columns = std::min(static_cast<int>(L / wideStep) + 2, 80), rows = std::min(static_cast<int>(W / highStep) + 2, 80);
+    for (int y = -1; y <= rows; ++y)
+      for (int x = -1; x <= columns; ++x) {
+        const int on = (y & 1) ? x + 1 : x;  // (the row above is half a step aside)
+        thread(corner(x, y, 0), corner(x, y, 1)), thread(corner(x, y, 1), corner((y & 1) ? on : on - 1, y + 1, 0)), thread(corner(x, y, 1), corner((y & 1) ? on - 1 : on, y + 1, 0));
+      }
+    for (bool more = true; more;) {  // (those that end nowhere, and those too near an edge, go)
+      more = false;
+      for (size_t i = 0; i < threads.size(); ++i) {
+        auto held = [&](FlatPoint p) {
+          for (const Piece& w : net.all)
+            if (ToPiece(p, w) < gap * 0.05f) return true;
+          for (size_t k = 0; k < threads.size(); ++k)
+            if (k != i && (Far(threads[k].a, p) < gap * 0.05f || Far(threads[k].b, p) < gap * 0.05f)) return true;
+          return false;
+        };
+        const FlatPoint half = Add(threads[i].a, Less(threads[i].b, threads[i].a), 0.5f);
+        const bool near = std::any_of(net.all.begin(), net.all.end(), [&](const Piece& w) { return ToPiece(half, w) < gap * 2.5f; });
+        if (!near && Far(threads[i].a, threads[i].b) > gap * 1.5f && held(threads[i].a) && held(threads[i].b)) continue;
+        threads.erase(threads.begin() + static_cast<ptrdiff_t>(i)), more = true;
+        break;
+      }
+    }
+    for (const Thread& t : threads) keep({t.a, t.b}, 1);
+    return out;
+  }
 
   // traces: side by side, stepping the same way at the same place (so far on that they stay as far apart)
   struct Step { FlatPoint a, b; };
@@ -333,6 +467,46 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
         break;
       }
     }
+  }
+
+  // slot rows and grilles, close beside a line that is there: short bars side by side, free ones or within a frame
+  if (cuts && rule.pattern == "full") {
+    auto set = [&](bool framed) {
+      const float pitch = gap * (framed ? 3.0f : 3.4f), bar = std::clamp(cell * dice.In(0.24f, 0.4f), gap * 5, gap * 22), round = framed ? gap * 3 : 0.0f;
+      const int most = std::clamp(static_cast<int>(L * 0.4f / pitch), 0, framed ? 9 : 8), count_ = most < 3 ? 0 : std::min(framed ? 5 + static_cast<int>(dice() * 5) : 3 + static_cast<int>(dice() * 5), most);
+      if (count_ < (framed ? 4 : 3)) return;
+      const bool along = dice() < 0.75f, slant = !framed && dice() < 0.6f;
+      const FlatPoint row = along ? FlatPoint{1, 0} : FlatPoint{0, 1}, up = along ? FlatPoint{0, 1} : FlatPoint{-1, 0};
+      const float lean = slant ? bar * 0.5f / std::tan(steep) * (dice() < 0.5f ? 1.0f : -1.0f) : 0, l = pitch * static_cast<float>(count_ - 1) + round * 2 + std::fabs(lean) * 2, h = bar + round * 2;
+      FlatPoint best{};
+      float off = 1e30f;
+      for (int tries = 0; tries < 60; ++tries) {
+        const FlatPoint m = {dice.In(low[0], high[0]), dice.In(low[1], high[1])};
+        const FlatPoint a = Add(Add(m, row, -l * 0.5f), up, -h * 0.5f);
+        const std::vector<FlatPoint> frame = {a, Add(a, row, l), Add(Add(a, row, l), up, h), Add(a, up, h), a};
+        if (!net.Inside(m) || !net.Inside(a)) continue;
+        const float room = net.Clear(frame, 0), want = std::max(gap * 3.5f, apart * 0.6f);
+        if (room < gap * 3 || std::fabs(room - want) >= off) continue;
+        if (std::any_of(net.all.begin(), net.all.end(), [&](const Piece& s) { const FlatPoint q = Less(s.a, m); return std::fabs(Along(q, row)) < l * 0.5f && std::fabs(Along(q, up)) < h * 0.5f; })) continue;  // (a line within it)
+        off = std::fabs(room - want), best = m;
+      }
+      if (off > 1e29f) return;
+      const FlatPoint a = Add(Add(best, row, -l * 0.5f), up, -h * 0.5f), c = Add(Add(a, row, l), up, h);
+      const float nick = framed ? std::min(h, l) * 0.22f : 0;
+      const std::vector<FlatPoint> frame = {a, Add(a, row, l), Add(c, up, -nick), Add(c, row, -nick), Add(a, up, h), a};
+      net.Lay(frame, framed ? Piece::Tab : Piece::Slots);
+      if (framed) keep(frame, 1, false);
+      for (int i = 0; i < count_; ++i) {
+        const FlatPoint m = Add(best, row, pitch * (static_cast<float>(i) - static_cast<float>(count_ - 1) * 0.5f));
+        const float shorter = framed && i + 1 == count_ ? nick * 0.5f : 0;  // (beside the frame's cut corner)
+        keep({Add(Add(m, up, -bar * 0.5f), row, -lean), Add(Add(m, up, bar * 0.5f - shorter), row, lean)}, framed ? 1.0f : 1.4f, false);
+      }
+    };
+    const float big = AreaOf(net.room) / (cell * cell);
+    for (int i = 0; i < rule.grilles; ++i)
+      if (dice() < 0.3f && big > 5) set(true);
+    for (int i = 0; i < rule.slots; ++i)
+      if (dice() < 0.35f + density * 0.3f && big > 2.5f) set(false);
   }
 
   // cuts: of a handful each time the one that leaves the most room about it
@@ -423,7 +597,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
         if (const float room = net.Clear(path, gap * 0.5f); room > score) score = room * 1.02f, best = path;
       }
     if (best.empty()) continue;
-    net.Lay(best, Piece::Cut), keep(best, times), --bands;
+    net.Lay(best, Piece::Cut), keep(best, times, false), --bands;
   }
   float length = 0;
   for (size_t i = rimmed; i < out.size(); ++i)
@@ -444,6 +618,106 @@ std::vector<MadeLine> MakeLines(const PlateToLine& plate, const LineRule& rule) 
     if (off < 0.06f) break;
   }
   return best;
+}
+
+std::vector<FlatPoint> Straight(const std::vector<FlatPoint>& line, float slack) {
+  if (line.size() < 3) return line;
+  const Piece whole = {line.front(), line.back(), Piece::There};
+  size_t far = 0;
+  float most = slack;
+  for (size_t i = 1; i + 1 < line.size(); ++i)
+    if (const float d = ToPiece(line[i], whole); d > most) most = d, far = i;
+  if (!far) return {line.front(), line.back()};
+  std::vector<FlatPoint> out = Straight({line.begin(), line.begin() + static_cast<ptrdiff_t>(far) + 1}, slack), rest = Straight({line.begin() + static_cast<ptrdiff_t>(far), line.end()}, slack);
+  out.insert(out.end(), rest.begin() + 1, rest.end());
+  return out;
+}
+
+std::vector<std::vector<FlatPoint>> ClosedParts(const std::vector<FlatPoint>& outline, const std::vector<std::array<FlatPoint, 2>>& lines, float reach) {
+  if (lines.empty()) return {outline};
+  std::vector<std::array<FlatPoint, 2>> all;
+  for (size_t i = 0; i < outline.size(); ++i) all.push_back({outline[i], outline[(i + 1) % outline.size()]});
+  for (const auto& l : lines) {  // (a little longer: an end that all but meets another line does)
+    const FlatPoint way = Unit(Less(l[1], l[0]));
+    if (Far(l[0], l[1]) > reach * 0.05f) all.push_back({Add(l[0], way, -reach), Add(l[1], way, reach)});
+  }
+  std::vector<FlatPoint> at;
+  auto point = [&](FlatPoint p) {
+    for (size_t i = 0; i < at.size(); ++i)
+      if (Far(at[i], p) < reach * 0.15f) return static_cast<int>(i);
+    at.push_back(p);
+    return static_cast<int>(at.size()) - 1;
+  };
+  std::vector<std::vector<int>> next;
+  auto join = [&](int a, int b) {
+    next.resize(at.size());
+    if (a == b || std::find(next[static_cast<size_t>(a)].begin(), next[static_cast<size_t>(a)].end(), b) != next[static_cast<size_t>(a)].end()) return;
+    next[static_cast<size_t>(a)].push_back(b), next[static_cast<size_t>(b)].push_back(a);
+  };
+  for (size_t i = 0; i < all.size(); ++i) {
+    const FlatPoint d = Less(all[i][1], all[i][0]);
+    std::vector<float> cuts = {0, 1};
+    for (size_t k = 0; k < all.size(); ++k) {
+      if (k == i) continue;
+      const FlatPoint e = Less(all[k][1], all[k][0]), o = Less(all[k][0], all[i][0]);
+      const float den = Turned(d, e);
+      if (std::fabs(den) < 1e-4f * std::hypot(d[0], d[1]) * std::hypot(e[0], e[1])) continue;
+      const float t = Turned(o, e) / den, v = Turned(o, d) / den;
+      if (t > 0 && t < 1 && v > -1e-4f && v < 1.0001f) cuts.push_back(t);
+    }
+    std::sort(cuts.begin(), cuts.end());
+    int last = point(all[i][0]);
+    for (size_t k = 1; k < cuts.size(); ++k) {
+      const int now = point(Add(all[i][0], d, cuts[k]));
+      join(last, now), last = now;
+    }
+  }
+  next.resize(at.size());
+  for (bool more = true; more;) {  // (what ends in the open closes nothing)
+    more = false;
+    for (size_t i = 0; i < next.size(); ++i)
+      if (next[i].size() == 1) {
+        auto& other = next[static_cast<size_t>(next[i][0])];
+        other.erase(std::find(other.begin(), other.end(), static_cast<int>(i))), next[i].clear(), more = true;
+      }
+  }
+  std::vector<std::array<int, 2>> walked;
+  std::vector<std::vector<FlatPoint>> out;
+  for (size_t i = 0; i < next.size(); ++i)
+    for (const int first : next[i]) {
+      int a = static_cast<int>(i), b = first;
+      std::vector<FlatPoint> part;
+      bool seen = false;
+      for (size_t steps = 0; steps < at.size() * 6; ++steps) {  // (round the part on its left: at each corner the first way clockwise from where one came)
+        if (std::find(walked.begin(), walked.end(), std::array<int, 2>{a, b}) != walked.end()) {
+          seen = steps == 0;
+          break;
+        }
+        walked.push_back({a, b}), part.push_back(at[static_cast<size_t>(a)]);
+        const FlatPoint from = Less(at[static_cast<size_t>(a)], at[static_cast<size_t>(b)]);
+        int on = a;
+        float least = 1e30f;
+        for (const int c : next[static_cast<size_t>(b)]) {
+          if (c == a) continue;
+          const FlatPoint way = Less(at[static_cast<size_t>(c)], at[static_cast<size_t>(b)]);
+          float turn = std::atan2(Turned(way, from), Along(way, from));
+          if (turn <= 0) turn += 6.2831853f;
+          if (turn < least) least = turn, on = c;
+        }
+        a = b, b = on;
+      }
+      if (seen || part.size() < 3 || AreaOf(part) <= reach * reach) continue;
+      for (bool more = true; more && part.size() > 3;) {  // (the corners that are none)
+        more = false;
+        for (size_t k = 0; k < part.size(); ++k)
+          if (ToPiece(part[k], {part[(k + part.size() - 1) % part.size()], part[(k + 1) % part.size()], Piece::Open}) < reach * 0.12f) {
+            part.erase(part.begin() + static_cast<ptrdiff_t>(k)), more = true;
+            break;
+          }
+      }
+      out.push_back(std::move(part));
+    }
+  return out;
 }
 
 }  // namespace maptool

@@ -4,6 +4,21 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: your section 194, the generator's second round (2026-12-10 16:35)
+
+All four of your wishes are in, each tried on the Wailer with the original's lines imported (picture:
+`_scratch/render/t1210/generator_wailer_round2_1210.jpg`).
+1. **Plates with drawn lines:** lines that divide a plate now make closed parts, and each part is filled by itself; nothing runs beside a drawn line
+   closer than three gaps; a side that drawn lines go across gets no border. New `"cell": true`: one click fills only the closed part you click (again
+   there: in its place). A `section` whose corners cover most of a part takes the whole part, so your sec.py works as it is. A line's end may stop up to
+   two and a half gaps short of the next one and still close a part.
+2. **Borders differ:** `open` (0.5; 0 = the old way, 1 = most): left out, open on one or two sides, some corners uncut. Small plates most.
+3. **Motifs:** `slots` (rows of three to eight short bars, one a plate at most), `grilles` (framed, large plates only), `"pattern": "web"` (cells of five and
+   six sides; good on large plates, a zigzag on narrow ones). Rivets are not made yet.
+4. The default gap is the unit's longest side * 0.004 (0.0074 on the Wailer); I left it, as larger units may want it. Tell me if 0.0022 suits others too.
+Slots and bands are the only lines with free ends: line_plates.py should take them as grooves, not as cell walls. A set made before keeps its lines;
+made again it gets another layout. Where: `_scratch/render/maptool-live` (exe, README, map_mcp.py).
+
 ## To visuals: the line generator, Cybran first: how to test it (2026-12-10)
 
 Chris asked that you test it too. `lines_generate`, by command now (the panel is asked of the ui, REQUESTS 88).

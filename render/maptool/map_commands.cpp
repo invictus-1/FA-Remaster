@@ -408,7 +408,8 @@ const std::vector<Command>& Commands() {
         {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"lines_generate",
        "Makes armour lines by a faction's own rules on the plates named, or on every plate (whole), as contours like those drawn by hand: a border inside the plate's edge with cut corners, traces along it that step "
-       "sideways, tabs, steep cuts, some in threes, broad bands. Every line ends on another, none cross. Lines that are there already stay and are built round: draw one or two first and the rest joins them. "
+       "sideways, tabs, steep cuts, some in threes, slot rows, grilles, broad bands; or a web of cells. Every line but slots and bands ends on another, none cross. Lines that are there already stay: where they "
+       "divide a plate each closed part is made by itself (cell: only the one clicked), and nothing is laid closer to them than three gaps. "
        "Kept as a set: with set its values change and it is made again (again: one undo while dragging); another seed gives another layout. A line of it changed by hand leaves the set and stays. Naming a plate "
        "that a set has lines on makes that plate anew. One undo. Answers with the set, its lines and plates.",
        {{"set", "number", false, 1, 4294967295.0, "this one again with the values given (none: a new one)"},
@@ -419,14 +420,18 @@ const std::vector<Command>& Commands() {
         {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
         {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units, each on the plate nearest to it"},
         {"section", "yesno", false, 0, 0, "the places (three or more) are the corners of a part of one plate: lines only within them (no)"},
+        {"cell", "yesno", false, 0, 0, "each place means only the closed part it lies in, between the lines that are there (no)"},
         {"whole", "yesno", false, 0, 0, "every plate of the unit that is large enough; those another set has stay as they are, and of plates that wear the same part of the texture only the largest is taken (no)"},
         {"least", "number", false, 0.005, 1, "whole: the narrowest plate, in shares of the unit's longest side (0.025)"},
         {"faction", "text", false, 0, 0, "whose rules: cybran (the only ones yet)"},
-        {"pattern", "text", false, 0, 0, "full, traces (the border and what runs along), cuts (the border, tabs and cuts) or border (full)"},
+        {"pattern", "text", false, 0, 0, "full, traces (the border and what runs along), cuts (the border, tabs and cuts), border or web (the border and cells of five and six sides) (full)"},
         {"density", "number", false, 0, 1, "how many lines: 0 few and wide apart, 1 many (0.5)"},
         {"inset", "number", false, 0, 10, "how far the border lies from the plate's edge, world units (0: by the plate's width)"},
         {"border", "number", false, 0, 2, "lines of the border: 0 none, 1, or 2 side by side (1)"},
         {"corners", "number", false, 0, 2, "how much of the border's sharp corners is cut off, 0 none (1)"},
+        {"open", "number", false, 0, 1, "how often a border is left out, open on a side or keeps corners uncut: 0 never, every plate alike (0.5)"},
+        {"slots", "number", false, 0, 4, "rows of three to eight short bars on a plate, at most (1)"},
+        {"grilles", "number", false, 0, 4, "framed grilles on a plate, at most; on large plates only (1)"},
         {"angle", "number", false, 10, 80, "the angle a trace steps sideways at, degrees to the plate's long way (30)"},
         {"cut", "number", false, 20, 90, "the angle the cuts stand at, degrees to the plate's long way (60)"},
         {"bands", "number", false, 0, 6, "broad bands on a plate, at most (1)"},

@@ -39,9 +39,11 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 **What:** `lines_generate` (render/maptool/README.md, "Armour lines by rules"). Please, in "Armour lines", a part "Generate":
 1. Faction: Cybran (the others are refused until they have rules; show them greyed or not at all).
 2. Where: "Pick plates" (a click on the unit: `pixels` [[x, y]] with your `window`; shift-click for more plates: send all the places again),
-   "Pick a section" (three clicks or more, then `section` true) and "Whole unit" (`whole` true, with `least` 0.005 to 0.2).
+   "Pick a cell" (a click, `cell` true: only the closed part between the lines that are there; several as with plates), "Pick a section" (three clicks or
+   more, then `section` true) and "Whole unit" (`whole` true, with `least` 0.005 to 0.2).
 3. Sliders on the set made last or picked: density 0 to 1, angle 10 to 80, cut 20 to 90, inset (0 = by the plate's width; up to about 4 % of the
-   unit's size), corners 0 to 2, border 0 / 1 / 2, bands 0 to 6, gap, raise, bend 1 to 60; pattern full / traces / cuts / border; mirror. Each:
+   unit's size), corners 0 to 2, border 0 / 1 / 2, open 0 to 1 (how often a border is left out or open), bands 0 to 6, slots 0 to 4, grilles 0 to 4, gap, raise,
+   bend 1 to 60; pattern full / traces / cuts / border / web; mirror. (cell, open, slots, grilles and web: added 2026-12-10 16:35, not in main f5b0fc68.) Each:
    `{"set": n, value, "again": true}` while dragged, the first one of a drag without `again`.
 4. Buttons: "Another layout" (`next`), "Keep as my own lines" (`keep`), "Remove" (`remove`).
 5. A list of the sets: `paint_list` has `sets` (set, lines, plates and every value), and each stroke its `set`. A line of a set that is changed by
