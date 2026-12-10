@@ -1711,10 +1711,17 @@ struct Panels::Impl {
       const float autumn[3] = {0.62f, 0.33f, 0.10f}, dark[3] = {0.33f, 0.28f, 0.24f};
       const Slid second = Colour("Second colour", propLook.also, colourOf == 2 ? dark : autumn, "None");
       Send("prop_color", props + ",\"also\":" + Triple(propLook.also), second);
-      if (propLook.also[0] >= 0) Send("prop_color", props + ",\"also_share\":" + Number(propLook.alsoShare), Slider("How many have it", &propLook.alsoShare, 0, 1, {.unit = "%", .as = 100, .plain = 0.3f}));
+      if (propLook.also[0] >= 0) {  // (each slider before its value is read: an argument may be read first)
+        const Slid share = Slider("How many have it", &propLook.alsoShare, 0, 1, {.unit = "%", .as = 100, .plain = 0.3f});
+        Send("prop_color", props + ",\"also_share\":" + Number(propLook.alsoShare), share);
+      }
     }
-    if (propLook.color[0] >= 0 || propLook.also[0] >= 0) Send("prop_color", props + ",\"strength\":" + Number(propLook.strength), Slider("Strength", &propLook.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1}));
-    Send("prop_color", props + ",\"brightness\":" + Number(propLook.brightness), Slider("Brightness", &propLook.brightness, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
+    if (propLook.color[0] >= 0 || propLook.also[0] >= 0) {
+      const Slid strength = Slider("Strength", &propLook.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1});
+      Send("prop_color", props + ",\"strength\":" + Number(propLook.strength), strength);
+    }
+    const Slid brightness = Slider("Brightness", &propLook.brightness, 0, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
+    Send("prop_color", props + ",\"brightness\":" + Number(propLook.brightness), brightness);
     if (colourOf != 2) {
       Gap(6);
       if (SwitchCard("Not only the green", "Trunks and flowers too.", &propLook.all)) Run("prop_color", "{" + props + ",\"part\":\"" + (propLook.all ? "all" : "green") + "\"}");
@@ -1958,7 +1965,8 @@ struct Panels::Impl {
       if (!m.material.empty()) slider("Size", "size", &m.size, 0.05f, 20, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
       if (!m.material.empty() || m.color[0] >= 0) slider("Strength", "strength", &m.strength, 0, 1, {.unit = "%", .as = 100, .plain = 1});
       const float grey[3] = {0.6f, 0.6f, 0.6f};
-      Send("unit_material_set", of + ",\"color\":" + Triple(m.color), Colour("Tint", m.color, grey));
+      const Slid tint = Colour("Tint", m.color, grey);  // (before its value is read)
+      Send("unit_material_set", of + ",\"color\":" + Triple(m.color), tint);
       if (m.color[0] >= 0 && Button("No tint", {.width = -1})) m.color[0] = -1, Run("unit_material_set", "{" + of + ",\"color\":null}");
     }
     Heading("Surface");
@@ -3812,10 +3820,12 @@ struct Panels::Impl {
       if (set->whole) d.changed = d.done;
       Send("lines_generate", id + ",\"" + name + "\":" + value, d);
     };
+    // (by reference: the value is read after its slider has moved it, whichever argument the compiler takes first)
+    auto slide = [&](const char* name, const float& value, Slid d) { take(name, Number(value), d); };
     if (genWhere == 2) {
       const Slid d = Slider("Smallest plate", &genLeast, 0.005f, 0.2f, {.unit = "%", .as = 100, .digits = 1, .bySquare = true, .plain = 0.025f});
       Tip("Narrower plates get none. As a share of the unit's size");
-      take("least", Number(genLeast), d);
+      slide("least", genLeast, d);
     }
     if (!set && genWhere == 2) {
       Gap(6);
@@ -3836,11 +3846,11 @@ struct Panels::Impl {
       if (d.changed) *value = static_cast<int>(std::lround(shown));
       take(name, std::to_string(*value), d);
     };
-    take("density", Number(gen.density), Slider("How many", &gen.density, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
-    if (gen.pattern == "full" || gen.pattern == "traces") take("angle", Number(gen.angle), Slider("Steps at", &gen.angle, 10, 80, {.unit = "degrees", .digits = 0, .plain = 30})), Tip("The angle a trace steps sideways at");
-    if (gen.pattern == "full" || gen.pattern == "cuts") take("cut", Number(gen.cut), Slider("Cuts at", &gen.cut, 20, 90, {.unit = "degrees", .digits = 0, .plain = 60}));
+    slide("density", gen.density, Slider("How many", &gen.density, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
+    if (gen.pattern == "full" || gen.pattern == "traces") slide("angle", gen.angle, Slider("Steps at", &gen.angle, 10, 80, {.unit = "degrees", .digits = 0, .plain = 30})), Tip("The angle a trace steps sideways at");
+    if (gen.pattern == "full" || gen.pattern == "cuts") slide("cut", gen.cut, Slider("Cuts at", &gen.cut, 20, 90, {.unit = "degrees", .digits = 0, .plain = 60}));
     whole("Border lines", "border", &gen.border, 2, 1);
-    if (gen.border) take("corners", Number(gen.corners), Slider("Cut corners", &gen.corners, 0, 2, {.unit = "%", .as = 100, .plain = 1})), Tip("How much of the border's sharp corners is cut off");
+    if (gen.border) slide("corners", gen.corners, Slider("Cut corners", &gen.corners, 0, 2, {.unit = "%", .as = 100, .plain = 1})), Tip("How much of the border's sharp corners is cut off");
     if (gen.pattern == "full") whole("Broad bands", "bands", &gen.bands, 6, 1);
     if (Row("##genmore", "More values", genMore ? "Hide" : "Show", false)) genMore = !genMore;
     if (genMore) {
@@ -3852,12 +3862,12 @@ struct Panels::Impl {
         l.plain = plain;
         return l;
       };
-      take("inset", Number(gen.inset), Slider("From the edge", &gen.inset, 0, size * 0.04f, look(0)));
+      slide("inset", gen.inset, Slider("From the edge", &gen.inset, 0, size * 0.04f, look(0)));
       Tip("How far the border lies inside the plate's edge. 0: by the plate's width");
       const Slid gap = Slider("Gap", &gen.gap, size * 0.0008f, size * 0.03f, look(size * 0.004f)), raise = Slider("Raised", &gen.raise, 0, size * 0.02f, look(size * 0.002f));
       genSized = genSized || gap.changed || raise.changed;
-      take("gap", Number(gen.gap), gap), take("raise", Number(gen.raise), raise);
-      take("bend", Number(genBend), Slider("One plate up to", &genBend, 1, 60, {.unit = "degrees", .digits = 0, .plain = 20}));
+      slide("gap", gen.gap, gap), slide("raise", gen.raise, raise);
+      slide("bend", genBend, Slider("One plate up to", &genBend, 1, 60, {.unit = "degrees", .digits = 0, .plain = 20}));
       Tip("Surfaces that turn no more than this count as one plate");
     }
     Gap(6);

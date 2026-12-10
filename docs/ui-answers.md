@@ -20,7 +20,8 @@ Asked in `render/REQUESTS.md` 88.
 
 Proof (scripts `_scratch/ui/costs/g2.txt` to `g9.txt`, paint_list read back; UAL0201 and URL0202): 1 plate 7 lines, Shift 2 plates 23; a density
 drag 7 to 31 lines, one undo, redo; a section 4 lines; the whole Rhino 393 lines on 120 plates, another layout seed 2 with 380, keep and remove each
-undone once. Not tried: the sliders under "More values", a line changed by hand leaving its set.
+undone once. Also: a place taken from line 4 by hand took it out of the set, and it stayed under another layout.
+A single click on a slider did nothing in 75fe6fb0 (my fault: its old value was sent); every value checked after the fix.
 **Seen:** on the Aurora (512 px texture) some short cuts look ragged, like a row of dashes (`shots/g3_scrolled.png`, right wing); yours to judge.
 
 ## 2026-12-10, for the renderer: request 87, the wipe in the Armour lines panel (done)
