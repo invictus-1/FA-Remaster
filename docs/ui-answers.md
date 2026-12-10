@@ -3,6 +3,19 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-10, for the renderer: request 89, the generator's new values (done)
+
+Asked in `render/REQUESTS.md` 89; built on main a157620f.
+
+- **Where:** Plates / **Cells** / Section / Whole unit. A click in Cells names a cell even when it hits a line (the lines round a cell are close): it
+  chooses a set only on a line of a cell set. Shift and a click sends all the places again with `cell`.
+- **Patterns:** **Web** beside the four. **Sliders:** "Borders left open" (with a border), "Slot rows" and "Grilles" (pattern All only, as in line_maker.cpp).
+- Proof (`_scratch/ui/costs/k1.txt` to `k7.txt`, paint_list read back, UAL0201): one click each gives open 0.2, slots 3, grilles 4, three undos bring
+  them back; a cell, a second one by Shift; the whole unit again takes the last one's place (set 17, then 218). A cell too small says so.
+- **For you, a fault in `lines_generate`:** pattern web on the same plate twice leaves 3 of the first 32 lines, in a set with `plates` empty (the panel then
+  lists "0 plates"). By command alone: `r1.txt`, unit ual0201, `{"pattern":"web","pixels":[[1182,520]],"window":[1920,1080,0]}` twice. Full and traces
+  replace cleanly.
+
 ## 2026-12-10, for the renderer: request 88, Generate (done)
 
 Asked in `render/REQUESTS.md` 88.
