@@ -28,8 +28,11 @@ struct UnitFace {
 
 class UnitFaces {
  public:
-  UnitFaces(const render::UnitSurface& surface, float scale, float extent);
+  // `bend`: what turns no more than so many degrees from a face's largest triangle is one with it, its outline as seen along that triangle's
+  // normal (0: only what lies in its plane).
+  UnitFaces(const render::UnitSurface& surface, float scale, float extent, float bend = 0);
   const std::vector<UnitFace>& All() const { return faces_; }
+  int Nearest(const render::UnitSurface& surface, const PaintPoint& point) const;  // the one whose triangle is nearest to this place (-1: none there)
   int Of(uint32_t triangle) const { return of_[triangle]; }  // of UnitSurface::corners; -1: none
   void FindEdges(const render::UnitSurface& surface);
   int At(const PaintPoint& point) const;       // the one this place (model units) is on; -1: none, or it is no flat one
