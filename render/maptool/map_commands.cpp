@@ -434,7 +434,7 @@ const std::vector<Command>& Commands() {
         {"grilles", "number", false, 0, 4, "framed grilles on a plate, at most; on large plates only (1)"},
         {"angle", "number", false, 10, 80, "the angle a trace steps sideways at, degrees to the plate's long way (30)"},
         {"cut", "number", false, 20, 90, "the angle the cuts stand at, degrees to the plate's long way (60)"},
-        {"bands", "number", false, 0, 6, "broad bands on a plate, at most (1)"},
+        {"bands", "number", false, 0, 6, "broad bands on a plate, at most (1: about one plate in three has one)"},
         {"gap", "number", false, 0.0005, 10, "each joint's width, world units (by the unit's size)"},
         {"raise", "number", false, 0, 10, "each side raised so far, world units (half the gap)"},
         {"seed", "number", false, 1, 1000000, "another layout of the same values (1)"},
