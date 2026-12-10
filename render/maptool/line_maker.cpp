@@ -295,11 +295,13 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
     std::vector<FlatPoint> at;
     float times;
     bool ends;
+    int group;  // (the bars and the frame of one row, or a band)
   };
   std::vector<Laid> laidAll;
+  int group = 0;
   auto keep = [&](std::vector<FlatPoint> path, float times, bool ends = true) {
     if (ends && path.size() > 1 && Far(path.front(), path.back()) > gap * 0.01f) path.front() = onward(path.front(), path[1]), path.back() = onward(path.back(), path[path.size() - 2]);
-    laidAll.push_back({std::move(path), times, ends});
+    laidAll.push_back({std::move(path), times, ends, group});
   };
   // Every line but a band and a slot ends on another one or on the edge: one that does not goes on to the next that way, or goes.
   auto tied = [&] {
@@ -318,6 +320,24 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
           for (size_t k = 1; k < laidAll[i].at.size(); ++k) meet({laidAll[i].at[k - 1], laidAll[i].at[k], Piece::Cut});
       return best;
     };
+    // (two that went on to the edge through each other at an open corner: the later one ends on the other)
+    for (size_t i = laidAll.size(); i-- > 0;)
+      for (int side = 0; side < 2 && laidAll[i].ends && laidAll[i].at.size() > 1; ++side) {
+        std::vector<FlatPoint>& l = laidAll[i].at;
+        FlatPoint& end = side ? l.back() : l.front();
+        const FlatPoint from = side ? l[l.size() - 2] : l[1], d = Less(end, from);
+        const float long_ = std::hypot(d[0], d[1]);
+        float cut = 1;
+        for (size_t j = 0; j < laidAll.size(); ++j)
+          for (size_t k = 1; j != i && laidAll[j].ends && k < laidAll[j].at.size(); ++k) {
+            const FlatPoint o = Less(laidAll[j].at[k - 1], from), e = Less(laidAll[j].at[k], laidAll[j].at[k - 1]);
+            const float den = Turned(d, e);
+            if (std::fabs(den) < 1e-12f) continue;
+            const float t = Turned(o, e) / den, v = Turned(o, d) / den, little = gap * 0.2f / std::max(std::hypot(e[0], e[1]), 1e-9f);
+            if (v > little && v < 1 - little && t > 0 && t < cut && (1 - t) * long_ > gap * 0.2f && (1 - t) * long_ < in * 3.5f + gap * 4) cut = t;
+          }
+        if (cut < 1) end = Add(from, d, cut);
+      }
     for (bool more = true; more;) {
       more = false;
       for (size_t i = 0; i < laidAll.size() && !more; ++i) {
@@ -333,6 +353,21 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
         }
       }
     }
+    // (a row or a band that a line now runs through or close by goes)
+    std::vector<int> gone;
+    for (const Laid& d : laidAll) {
+      if (d.ends) continue;
+      const float least = gap * (d.times * 0.5f + 1.5f);
+      for (const Laid& l : laidAll)
+        for (size_t i = 1; l.ends && i < l.at.size(); ++i)
+          for (size_t k = 1; k < d.at.size(); ++k) {
+            const Piece a = {l.at[i - 1], l.at[i], Piece::Cut}, c = {d.at[k - 1], d.at[k], Piece::Cut};
+            const FlatPoint e = Less(a.b, a.a), f = Less(c.b, c.a);
+            const bool across = Turned(e, Less(c.a, a.a)) * Turned(e, Less(c.b, a.a)) < 0 && Turned(f, Less(a.a, c.a)) * Turned(f, Less(a.b, c.a)) < 0;
+            if (across || std::min({ToPiece(a.a, c), ToPiece(a.b, c), ToPiece(c.a, a), ToPiece(c.b, a)}) < least) gone.push_back(d.group);
+          }
+    }
+    std::erase_if(laidAll, [&](const Laid& l) { return !l.ends && std::find(gone.begin(), gone.end(), l.group) != gone.end(); });
     for (const Laid& l : laidAll) {
       MadeLine line{{}, l.times};
       for (const FlatPoint& p : l.at) line.at.push_back({p[0] * u[0] - p[1] * u[1], p[0] * u[1] + p[1] * u[0]});
@@ -541,6 +576,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
       const float nick = framed ? std::min(h, l) * 0.22f : 0;
       const std::vector<FlatPoint> frame = {a, Add(a, row, l), Add(c, up, -nick), Add(c, row, -nick), Add(a, up, h), a};
       net.Lay(frame, framed ? Piece::Tab : Piece::Slots);
+      ++group;
       if (framed) keep(frame, 1, false);
       for (int i = 0; i < count_; ++i) {
         const FlatPoint m = Add(best, row, pitch * (static_cast<float>(i) - static_cast<float>(count_ - 1) * 0.5f));
@@ -565,7 +601,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
       std::vector<FlatPoint> best;
       float score = apart;
       std::vector<float> sum(net.all.size() + 1, 0);
-      for (size_t i = 0; i < net.all.size(); ++i) sum[i + 1] = sum[i] + (net.all[i].kind == Piece::Open ? 0.0f : Far(net.all[i].a, net.all[i].b));
+      for (size_t i = 0; i < net.all.size(); ++i) sum[i + 1] = sum[i] + (net.all[i].kind == Piece::Open || net.all[i].kind == Piece::Slots ? 0.0f : Far(net.all[i].a, net.all[i].b));
       for (int tries = 0; tries < 90; ++tries) {
         const float pick = dice() * sum.back();
         const size_t i = std::min<size_t>(static_cast<size_t>(std::upper_bound(sum.begin(), sum.end(), pick) - sum.begin()) - 1, net.all.size() - 1);
@@ -627,8 +663,8 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
   for (const Cut& c : cutsMade)
     if (c.at.size() == 2) hosts.emplace_back(c.at[0], c.at[1]);
   std::stable_sort(hosts.begin(), hosts.end(), [](const auto& a, const auto& c) { return Far(a.first, a.second) > Far(c.first, c.second); });
-  int bands = 0;  // (about one plate in three has one)
-  for (int i = 0; i < rule.bands; ++i) bands += rimDice() < 0.36f;
+  int bands = 0;  // (about one plate in three has one; a small one none: alone beside a line or two it looks lost)
+  for (int i = 0; i < rule.bands; ++i) bands += rimDice() < 0.36f && AreaOf(room) > middling * middling * 8;
   for (const auto& [p, q] : hosts) {
     if (bands <= 0) break;
     const float l = Far(p, q), times = std::clamp(cell * 0.11f / gap, 2.0f, 4.0f), off = gap * (times * 0.5f + 2.5f);
@@ -644,7 +680,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
         if (const float room = net.Clear(path, gap * 0.5f); room > score) score = room * 1.02f, best = path;
       }
     if (best.empty()) continue;
-    net.Lay(best, Piece::Cut), keep(best, times, false), --bands;
+    ++group, net.Lay(best, Piece::Cut), keep(best, times, false), --bands;
   }
   float length = 0;
   for (size_t i = rimmed; i < laidAll.size(); ++i)
