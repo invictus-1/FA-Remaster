@@ -378,6 +378,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           const int f = PlateOf(*faces, *surface, q);
           return std::any_of(on.begin(), on.end(), [&](int o) { return o == f || (s.mirror && set.mirror && TwinOf(*faces, o, extent) == f); });
         });
+        if (s.plates.empty()) std::erase_if(p.strokes, [&](const UnitStroke& k) { return k.set == s.id; });  // (all its plates are named: all its lines go)
       }
     if (plain)
       std::erase_if(p.strokes, [&](const UnitStroke& s) {
