@@ -393,6 +393,7 @@ const std::vector<Command>& Commands() {
         {"darkest", "number", false, 0, 1, "original: no line is brighter than this, 0 to 1 (1: any)"},
         {"width", "number", false, 1, 32, "original: the widest line, pixels each side (2; 3 on a texture of 2048); file: how wide the line between plates is, pixels (6 at 2048)"},
         {"least", "number", false, 0, 1000, "a line shorter than so many pixels of the texture is left out (8)"},
+        {"save", "text", false, 0, 0, "a file: the guide's lines written there as JSON, each place on our model at rest with its face's outward normal (x, y, z, nx, ny, nz)"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one open, or shown)"}}},
       {"lines_wipe",
        "Wipes the original's own painted lines off the open unit (the game's model and texture; not on a remastered one): those under what is painted here (within a line's width, or `near`, of a "

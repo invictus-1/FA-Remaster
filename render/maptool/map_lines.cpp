@@ -761,6 +761,22 @@ bool MapCommands::DoLines(const std::string& name, const JsonValue& v) {
     if (name == "lines_trace") {
       traceShown_ = YesOf(v["show"], true) && trace_ && trace_->unit == unit;
       if (!trace_ || trace_->unit != unit) return Done("{\"unit\":" + Quoted(unit) + ",\"shown\":false,\"lines\":0}"), true;
+      if (const std::string save = v["save"].StringOr(""); !save.empty()) {  // (the lines as they lie on the model, for a study of them)
+        std::ofstream out(save, std::ios::binary);
+        if (!out) return Failed("cannot write " + save), true;
+        out << "{\"unit\":" << Quoted(unit) << ",\"from\":" << Quoted(trace_->from) << ",\"round\":" << Num(trace_->round) << ",\"texel\":" << Num(trace_->texel)
+            << ",\"picture\":[" << trace_->width << "," << trace_->height << "],\"lines\":[";
+        for (size_t c = 0; c < trace_->chains.size(); ++c) {
+          out << (c ? ",\n" : "\n") << "{\"closed\":" << (c < trace_->closed.size() && trace_->closed[c] ? "true" : "false") << ",\"at\":[";
+          for (size_t i = 0; i < trace_->chains[c].size(); ++i) {
+            const Vec3 p = trace_->chains[c][i], n = i < trace_->normals[c].size() ? trace_->normals[c][i] : Vec3{};
+            out << (i ? "," : "") << "[" << Num(p.x) << "," << Num(p.y) << "," << Num(p.z) << "," << Num(n.x) << "," << Num(n.y) << "," << Num(n.z) << "]";
+          }
+          out << "]}";
+        }
+        out << "\n]}\n";
+        if (!out) return Failed("cannot write " + save), true;
+      }
       float length = 0;
       size_t points = 0;
       for (const std::vector<Vec3>& c : trace_->chains) {
