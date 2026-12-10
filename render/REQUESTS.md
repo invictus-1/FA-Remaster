@@ -38,7 +38,8 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 
 **What:** `lines_wipe` (main 63894d45) in "Armour lines": a switch "Wipe the old lines" (strength 1 / 0), where: under our grooves / all of
 them, and a slider "near", 0 to 32 pixels (how far from a groove an old line still goes; 5 took the Wailer wing's offset lines too). One
-undo each; `again` while a slider is dragged. The paint's JSON has the values under `wipe`.
+undo each; `again` while a slider is dragged (main 63894d45 refuses `again` here: wait for the next merge of render). Refused on a remastered
+unit (its textures are not the game's): show the answer's reason. The paint's JSON has the values under `wipe`.
 
 **Why:** Chris 2026-12-10 13:22: the old lines gone, ours inlaid in their place; today it runs by command only.
 
