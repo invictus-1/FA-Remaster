@@ -136,6 +136,8 @@ struct Panels::Impl {
   std::unique_ptr<ImguiGfx> gfx;
   std::unique_ptr<Pictures> pictures;
   TestScript script;
+  bool unitsRead = false;
+  int busyFrames = 0;
   std::unique_ptr<SoundPage> sound;  // made when its page is first opened
   bool soundPick = false;            // its unit is being chosen
 
@@ -7147,6 +7149,8 @@ struct Panels::Impl {
   void Frame(float seconds) {
     ImGui::SetCurrentContext(context);
     ImGui_ImplWin32_NewFrame();
+    // (the unit list is read at its first use, about 0.4 s: while a map loads, not at the first click on Unit)
+    if (!unitsRead && commands->Busy() && ++busyFrames > 5) unitsRead = true, commands->UnitsThere();
     if (script.Running()) script.Step(picture, commands);
     ImGui::GetIO().DeltaTime = std::max(seconds, 1e-4f);
     if (Window().x < 1 || Window().y < 1) ImGui::GetIO().DisplaySize = ImVec2(1, 1);  // (the window put away)

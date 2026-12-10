@@ -3352,6 +3352,17 @@ To the renderer. **OPEN.**
   the `clock` lines in `_scratch/ui/takumi/run.log` (the clock step is on `ui`, not on main yet).
 - **Answer:** (none yet)
 
+### 83. Takumi: opening the Rocks page stops the window for 0.4 s (2026-12-10; not blocking)
+
+To the renderer. **OPEN.**
+
+- **Measured** (docs/ui-takumi-costs.md, "The answer to a click"): the click on Rocks is one picture of 0.42 to 0.48 s; every other page
+  answers in 4 to 30 ms. `rock_open` makes the full rock (`MakeTried(values, false, ...)`) before the first picture.
+- **Asked:** `rock_open` takes the same coarse flag `rock_set` has (or makes the full one over the next pictures); the panel then opens
+  coarse and asks for the full one after. Opened again, the panel sends its kept values right after, so there it is made twice (0.3 s
+  each): `rock_open` taking the values at once would end that too.
+- **Answer:** (none yet)
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

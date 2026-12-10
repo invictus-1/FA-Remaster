@@ -37,8 +37,20 @@ Nothing was made faster yet.
 4. **Idle behind another window:** small on the processor; 10 pictures a second could be fewer behind other windows.
 5. The start: 6.4 s of the 7.4 are the map.
 
+## The answer to a click (2026-12-10 15:42, window in front, Chris's yes)
+
+Script `_scratch/ui/costs/t1.txt`, log `t1_front.log`, one run; nothing of ours beside it. Takumi drew without a wait, as under a
+moving hand (4.4 ms a picture on the map). "Next picture": from the button's release until the picture after it is drawn.
+
+| Click | Next picture |
+|---|---|
+| Map, Unit, Effects, Textures (opened before), the tools, a line's point, undo, redo, Compare | 4 to 20 ms |
+| Sound, first time | 29 ms |
+| Textures of a unit, first time | 20 ms, then one picture of 0.12 s |
+| A colour stroke, 120 pictures | 8 ms a picture, the longest 24 |
+| **Unit, first time** | **410 ms; now 5 to 7 ms** (two runs, behind): the unit list is read while the map loads, the map is not ready later |
+| **Rocks** | **437 ms** (0.3 s twice when opened again): a full rock is made before the first picture; request 83 |
+
 ## Not covered
 
-- **The answer to a click.** Behind other windows Takumi draws every 110 ms, so nothing shorter can be seen here. It
-  needs the window in front, so a quiet moment of Chris's PC.
 - Idle in front (30 pictures a second), other maps and units, long sessions (does memory grow), the Sound and Rocks pages.
