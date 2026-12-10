@@ -415,6 +415,15 @@ class MapCommands {
   std::shared_ptr<const Trace> trace_;
   bool traceShown_ = false;
   bool DoLines(const std::string& name, const render::JsonValue& v);
+  // [lines] The original's own painted lines in its colour texture (a byte a pixel, 255 on a line), as the paint's wipe finds them; kept by unit.
+  struct OldLines {
+    float contrast = 0;
+    int width = -1, w = 0, h = 0, reach = 2;
+    std::vector<uint8_t> mask;
+    std::string why;
+  };
+  std::map<std::string, std::shared_ptr<const OldLines>> oldLines_;
+  std::shared_ptr<const OldLines> OldLinesOf(const std::string& unit, float contrast, int width);
   void LayTrace(const render::Camera& from);
   // A drawn line's or contour's points moved onto the lines there within `reach` (model units): its ends onto another line's end or side, the
   // rest onto the guide; a path whose ends lie on one guide line follows it between them. Answers what it did ("": nothing).

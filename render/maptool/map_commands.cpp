@@ -394,6 +394,16 @@ const std::vector<Command>& Commands() {
         {"width", "number", false, 1, 32, "original: the widest line, pixels each side (2; 3 on a texture of 2048); file: how wide the line between plates is, pixels (6 at 2048)"},
         {"least", "number", false, 0, 1000, "a line shorter than so many pixels of the texture is left out (8)"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one open, or shown)"}}},
+      {"lines_wipe",
+       "Wipes the original's own painted lines off the open unit (the game's model and texture; not on a remastered one): those under what is painted here (within a line's width, or `near`, of a "
+       "groove sunk here: a contour's joint, a line), or all of them. Where its texture has them (found as lines_trace finds them), its colour, relief and material are those of the plain plate beside them, and what is painted lies over that. Kept in the paint (paint_save: the values, and _wipe.png where they are). One undo. "
+       "Answers how many pixels of lines.",
+       {{"strength", "number", false, 0, 1, "how much (1); 0: none, the old lines back"},
+        {"contrast", "number", false, 0.005, 1, "a line is darker than what is round it by so much, 0..1 (0.05)"},
+        {"width", "number", false, 0, 8, "lines as wide as twice this, in the texture's pixels (0: 2; 3 at 2048 pixels and more)"},
+        {"where", "text", false, 0, 0, "under (the old lines under what is painted here) or all (under)"},
+        {"near", "number", false, 0, 32, "under: a line counts within so many of the paint pictures' pixels of a groove (0: the lines' width)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"lines_import",
        "Makes contours of lines: of the guide shown (lines_trace), the original's own lines (from original) or a layout of plates (file), one contour a line, both its sides raised, on a layer of their own "
        "(Lines). Each is marked origin import; then they are lines like any other (paint_point, paint_set). One undo. Answers how many.",
@@ -3509,7 +3519,8 @@ std::string MapCommands::PaintJson(const std::string& unit) {
   const PaintSheet* sheet = skin == skins_.end() ? nullptr : skin->second->Sheet(PaintSheet::Color);
   return "{\"unit\":" + Quoted(unit) + ",\"ours\":" + YesNo(vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm")) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) + "}" +
          (sheet ? ",\"sheet\":{\"width\":" + std::to_string(sheet->Width()) + ",\"height\":" + std::to_string(sheet->Height()) + ",\"pixel\":" + Number(sheet->Texel() * model->scale) + "}" : "") +
-         ",\"shown\":" + YesNo(!paintHidden_) + ",\"unsaved\":" + YesNo(PaintUnsaved(unit)) + ",\"layers\":[" + layers + "]}";
+         ",\"shown\":" + YesNo(!paintHidden_) + ",\"unsaved\":" + YesNo(PaintUnsaved(unit)) +
+         (paint.wipe > 0 ? ",\"wipe\":{\"strength\":" + Number(paint.wipe) + ",\"contrast\":" + Number(paint.wipeContrast) + ",\"width\":" + std::to_string(paint.wipeWidth) + ",\"near\":" + std::to_string(paint.wipeNear) + ",\"where\":" + (paint.wipeAll ? "\"all\"" : "\"under\"") + "}" : "") + ",\"layers\":[" + layers + "]}";
 }
 
 std::string MapCommands::PaintFile(const std::string& unit, const char* what) const {
@@ -3553,6 +3564,13 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       if (!stroke.points.empty() || (stroke.Over() && stroke.On() == 0)) paint->strokes.push_back(std::move(stroke));
     }
   }
+  if (v["wipe"].kind == JsonValue::Object) {  // [lines]
+    paint->wipe = std::clamp(static_cast<float>(v["wipe"]["strength"].NumberOr(0)), 0.0f, 1.0f);
+    paint->wipeContrast = static_cast<float>(v["wipe"]["contrast"].NumberOr(0.05));
+    paint->wipeWidth = static_cast<int>(v["wipe"]["width"].NumberOr(0));
+    paint->wipeAll = v["wipe"]["where"].StringOr("under") == "all";
+    paint->wipeNear = static_cast<int>(v["wipe"]["near"].NumberOr(0));
+  }
   for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint: %s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
   paints_[unit] = paintSaved_[unit] = paint;
   return true;
@@ -3586,6 +3604,12 @@ void MapCommands::DrawPaint(render::gfx::Device& device) {
     if (world.figures[i].original || (unit != paintOpen_ && PaintOf(unit)->strokes.empty() && !skins_.contains(unit))) continue;
     std::unique_ptr<UnitSkin>& skin = skins_[unit];
     if (!skin) skin = std::make_unique<UnitSkin>(unit);
+    {  // [lines] the old painted lines' mask, for the paint's wipe
+      const UnitPaint& p = paintHidden_ ? none : *PaintOf(unit);
+      const std::shared_ptr<const OldLines> old = p.wipe > 0 ? OldLinesOf(unit, p.wipeContrast, p.wipeWidth) : nullptr;
+      if (old && !old->mask.empty()) skin->SetWipe(old->mask, old->w, old->h, old->reach);
+      else skin->SetWipe({}, 0, 0, 2);
+    }
     skin->Draw(device, world.models, world.textures, paintHidden_ ? none : *PaintOf(unit));
   }
 }
@@ -3611,7 +3635,20 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
     if (!WritePngAlpha(file, sheet->Picture(static_cast<PaintSheet::Ink>(k)), sheet->Width(), sheet->Height(), why)) return *why = file + " could not be written: " + *why, false;
     files += (files.empty() ? "" : ",") + Quoted(file);
   }
-  const std::string recipe = "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"layers\":[" + layers + "\n]}\n";
+  std::string wipe;  // [lines] the old lines wiped: its values, and where they are (_wipe.png, the colour texture's size: white on a line)
+  if (paint.wipe > 0) {
+    wipe = ",\"wipe\":{\"strength\":" + Number(paint.wipe) + ",\"contrast\":" + Number(paint.wipeContrast) + ",\"width\":" + std::to_string(paint.wipeWidth) + ",\"near\":" + std::to_string(paint.wipeNear) + ",\"where\":" + (paint.wipeAll ? "\"all\"" : "\"under\"") + "}";
+    const std::shared_ptr<const OldLines> old = OldLinesOf(unit, paint.wipeContrast, paint.wipeWidth);
+    const std::vector<uint8_t>& shown = skin.WipeShown();
+    if (old && !old->mask.empty() && shown.size() == old->mask.size()) {
+      std::vector<uint8_t> rgba(shown.size() * 4, 255);
+      for (size_t i = 0; i < shown.size(); ++i) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = shown[i];
+      const std::string file = PaintFile(unit, "_wipe.png");
+      if (!WritePngAlpha(file, rgba, old->w, old->h, why)) return *why = file + " could not be written: " + *why, false;
+      files += (files.empty() ? "" : ",") + Quoted(file);
+    }
+  }
+  const std::string recipe = "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\"" + wipe + ",\"layers\":[" + layers + "\n]}\n";
   if (!WriteWhole(PaintFile(unit, ".json"), recipe, why)) return false;
   paintSaved_[unit] = PaintOf(unit);
   *json = "{\"saved\":" + Quoted(PaintFile(unit, ".json")) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + "}";
