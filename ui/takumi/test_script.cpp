@@ -36,8 +36,10 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
   io.AddFocusEvent(true);
   LARGE_INTEGER now, hz;
   QueryPerformanceCounter(&now), QueryPerformanceFrequency(&hz);
-  if (start_) longest_ = std::max(longest_, now.QuadPart - last_), ++frames_;
+  const int64_t frame = now.QuadPart - last_;
+  if (start_) longest_ = std::max(longest_, frame), ++frames_;
   last_ = now.QuadPart;
+  if (awake_) PostMessageA(static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw), WM_NULL, 0, 0);  // (ends the main loop's wait)
   const auto ms = [&hz](int64_t ticks) { return static_cast<double>(ticks) * 1000.0 / static_cast<double>(hz.QuadPart); };
   if (!file_.empty() && !pixels_.empty()) {
     const int w = static_cast<int>(io.DisplaySize.x), h = static_cast<int>(io.DisplaySize.y);
@@ -55,7 +57,22 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
     }
     file_.clear();
   }
-  if (moves_ > 0) {
+  if (tap_) {
+    if (tap_ == 1) io.AddMouseButtonEvent(0, true), tap_ = 2;
+    else if (tap_ == 2) io.AddMouseButtonEvent(0, false), tap_ = 3, tapUp_ = now.QuadPart, tapFirst_ = tapLongest_ = 0, tapFrames_ = 0, tapIdle_ = false;
+    else {  // (this step is the start of the frame after: the one before has been drawn)
+      ++tapFrames_;
+      tapLongest_ = std::max(tapLongest_, frame);
+      if (!tapFirst_) tapFirst_ = now.QuadPart;
+      // (a panel may send its command a frame or two after the click: three quiet pictures at least)
+      if (tapIdle_ && !commands->Busy() && tapFrames_ >= 4) {
+        std::printf("takumi test: tap: {\"label\":\"%s\",\"first\":%.1f,\"done\":%.1f,\"frames\":%d,\"longest\":%.1f}\n", tapLabel_.c_str(), ms(tapFirst_ - tapUp_), ms(now.QuadPart - tapUp_), tapFrames_, ms(tapLongest_));
+        std::fflush(stdout);
+        tap_ = 0, wait_ = 20;
+      }
+      tapIdle_ = !commands->Busy();
+    }
+  } else if (moves_ > 0) {
     x_ += (toX_ - x_) / static_cast<float>(moves_), y_ += (toY_ - y_) / static_cast<float>(moves_);
     if (--moves_ == 0) wait_ = 2;
   } else if (wait_ > 0) {
@@ -64,7 +81,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       else quiet_ = false;
     }
   }
-  while (moves_ == 0 && wait_ == 0 && file_.empty() && !lines_.empty()) {
+  while (moves_ == 0 && wait_ == 0 && tap_ == 0 && file_.empty() && !lines_.empty()) {
     const std::string whole = lines_.front();
     std::istringstream in(whole);
     lines_.pop_front();
@@ -91,6 +108,14 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       io.AddMousePosEvent(x_, y_);
       io.AddMouseButtonEvent(0, what == "down");
       wait_ = 2;
+    } else if (what == "awake") {
+      int on = 0;
+      in >> on;
+      awake_ = on != 0;
+    } else if (what == "tap") {
+      in >> x_ >> y_;
+      std::getline(in >> std::ws, tapLabel_);
+      tap_ = 1;
     } else if (what == "click") {
       in >> x_ >> y_;
       lines_.insert(lines_.begin(), {"wait 3", "down", "up", "wait 2"});
