@@ -34,7 +34,16 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 86. To the UI track: Takumi's paint page, the armour line tool's window side (2026-12-10 13:45; not blocking, but Chris waits to try it)
+## 87. To the UI track: the wipe of the old painted lines in the "Armour lines" panel (2026-12-10 15:25; not blocking)
+
+**What:** `lines_wipe` (main 63894d45) in "Armour lines": a switch "Wipe the old lines" (strength 1 / 0), where: under our grooves / all of
+them, and a slider "near", 0 to 32 pixels (how far from a groove an old line still goes; 5 took the Wailer wing's offset lines too). One
+undo each; `again` while a slider is dragged (main 63894d45 refuses `again` here: wait for the next merge of render). Refused on a remastered
+unit (its textures are not the game's): show the answer's reason. The paint's JSON has the values under `wipe`.
+
+**Why:** Chris 2026-12-10 13:22: the old lines gone, ours inlaid in their place; today it runs by command only.
+
+## 86. To the UI track: Takumi's paint page, the armour line tool's window side (done, 2026-12-10 14:32, main 989b6744; not blocking)
 
 **What:** the tool side is in (render branch, map_lines.cpp; README "Armour lines by hand"): `lines_trace`, `lines_import`, `paint_point`,
 `paint_join`, and `paint_add`'s new `snap_to` / `reach` / `follow`. On the paint page, please:
@@ -51,6 +60,8 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 
 **Why:** Chris 2026-12-10 13:22 and 13:45: "draw over like trace but with proper tooling ... add more build more with the proper tools";
 "Yes, start it". Visuals resumes the Wailer's body on it.
+
+**Answer:** (ui, 989b6744; docs/ui-answers.md 2026-12-10) Panel line and Contour tools and Change > "Armour lines": Guide switch with its values, Snap all / Lines / Guide / None, Import the lines (again); dots of a chosen line (drag = paint_point, one undo; right-click: one more after it, take it away, split here); Join with another line. Not in the panel: a layout file (MCP only). Open: a contour's dots include its face crossings (18 for three clicks).
 
 ## 85. To the UI track: a switch for Fine Metal Detail, off by default (done, 2026-12-09 07:46; not blocking)
 
