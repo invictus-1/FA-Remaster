@@ -418,6 +418,7 @@ class ModelCache {
   std::string LightsText(const std::string& blueprintId);                        // its own file's list ("": it has none)
   std::shared_ptr<const UnitSurface> Surface(const std::string& blueprintId);  // (the last one asked for is kept; null: it cannot be read)
   std::shared_ptr<const UnitSurface> ReadSurface(const Model* m) const;         // [outline] any model's (the original's too); not kept
+  std::string OriginalTexture(const Model* m, bool normals) const;             // [lines] a game's own model's finest albedo (or normal map) file ("": not one)
 
  private:
   struct LodSource {
@@ -519,6 +520,7 @@ class ModelCache {
   std::shared_ptr<const UnitSurface> surface_;
   std::unordered_map<const Model*, LightsFrom> lightsFrom_;
   std::map<const Model*, std::string> oldMesh_;  // [outline] the game's own models' finest meshes (ReadSurface)
+  std::map<const Model*, std::array<std::string, 2>> oldTextures_;  // [lines] their finest albedo and normal map files (OriginalTexture)
   bool ReadLights(Model* m, const std::string& text, const std::string& file, const std::string& mesh, std::vector<std::string>* bones);
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
   std::vector<Ahead> ahead_;

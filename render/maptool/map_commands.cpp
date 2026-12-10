@@ -231,6 +231,9 @@ const std::vector<Command>& Commands() {
         {"snap", "number", false, 0, 90, "corners turn by this many degrees or a multiple of it (45, 90), and the path is straight between them; its first piece goes level or upright where it nearly does (0: as given)"},
         {"inside", "number", false, 0, 100, "a line or bolts: all round the flat face under the first place, so far in from its edge, world units; a fill: that face filled"},
         {"alike", "yesno", false, 0, 0, "the same on every flat face like the one under the first place; it stays one stroke (no)"},
+        {"snap_to", "text", false, 0, 0, "a line or contour: all, its ends onto another line's end or side, else onto the guide (lines_trace) where it is shown; lines: the other lines only; guide: the guide only; none (all)"},
+        {"reach", "number", false, 0, 100, "how near a line or the guide must be to be snapped to, world units (ten pixels of the view; places: about a 160th of the unit)"},
+        {"follow", "yesno", false, 0, 0, "a line or contour whose ends both lie on one guide line follows it between them (yes)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
       {"paint_set",
        "Changes a stroke's values; what is not given stays.",
@@ -357,6 +360,55 @@ const std::vector<Command>& Commands() {
       {"paint_at",
        "What is under a pixel of the last view_shot: the stroke there (0: none), and the surface: its bone, its place on the model and on its texture.",
        {{"pixel_x", "number", true, 0, 7680, "from the picture's left edge"}, {"pixel_y", "number", true, 0, 4320, "from its top edge"}, {"picture", "number", false, 1, 12, "which of its pictures (1)"}}},
+      // [lines]
+      {"paint_point",
+       "Changes one place of a stroke: moves it, puts a new one after it, takes it out, or splits a line or contour in two there. A line's end moved snaps as a drawn one's does (snap_to); the ends of other "
+       "lines that met it, at that place or on a piece next to it, go with it. Answers with the stroke's id (split: the new one's too).",
+       {{"id", "number", true, 1, 4294967295.0, "which stroke"},
+        {"point", "number", true, 0, 100000, "which of its places, from 1 (insert: after it; 0 before the first)"},
+        {"do", "text", false, 0, 0, "move, insert, remove or split (move)"},
+        {"places", "places", false, -10000, 10000, "move, insert: to where, [[x, y, z]] in the model's own units"},
+        {"pixels", "points", false, 0, 7680, "or [[pixel_x, pixel_y]] on a picture of the last view_shot"},
+        {"picture", "number", false, 1, 12, "which of its pictures (1)"},
+        {"window", "place", false, 0, 16384, "(the window's own: the pixel is of its view, [width, height, 0])"},
+        {"snap_to", "text", false, 0, 0, "all, lines, guide or none (all)"},
+        {"reach", "number", false, 0, 100, "snapping: how near, world units (ten pixels of the view)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (dragging: one undo)"}}},
+      {"paint_join",
+       "Joins two lines, or two contours, into one: the second's places go on from the first's end nearest them (turned round if need be); the second is taken away. Answers with the id kept.",
+       {{"id", "number", true, 1, 4294967295.0, "the one kept, its values too"},
+        {"with", "number", true, 1, 4294967295.0, "the one joined on"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"},
+        {"again", "yesno", false, 0, 0, "one undo with the change before it"}}},
+      {"lines_trace",
+       "The original's own painted lines over the unit as a guide, green, the faces turned away left out: thin dark strokes found in the game's own texture (darker than what is round them, so wide "
+       "dark fields and shading are none), thinned, followed, and laid on the game's own model wherever that texture is worn (both sides where it is shared), on ours too. Or from a layout of plates (file): "
+       "the lines between them. A line or contour drawn while it is shown snaps to it (paint_add snap_to) and follows it. Nothing of the paint changes. Answers how many lines, their length.",
+       {{"show", "yesno", false, 0, 0, "shown (yes); no: hidden, kept"},
+        {"from", "text", false, 0, 0, "original (the game's own texture) or file (file given: file)"},
+        {"file", "text", false, 0, 0, "a layout of plates: JSON {H: its picture's side, cells: [{uv: [[u, v], ...], holes: [[[u, v], ...], ...]}, ...]} on the game's own texture"},
+        {"v", "text", false, 0, 0, "the layout's v: up (from the picture's foot, as Blender has it) or down (from its top, as the game) (up)"},
+        {"contrast", "number", false, 0.005, 1, "original: how much darker than round it a line is, 0 to 1 (0.05)"},
+        {"darkest", "number", false, 0, 1, "original: no line is brighter than this, 0 to 1 (1: any)"},
+        {"width", "number", false, 1, 32, "original: the widest line, pixels each side (2; 3 on a texture of 2048); file: how wide the line between plates is, pixels (6 at 2048)"},
+        {"least", "number", false, 0, 1000, "a line shorter than so many pixels of the texture is left out (8)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open, or shown)"}}},
+      {"lines_import",
+       "Makes contours of lines: of the guide shown (lines_trace), the original's own lines (from original) or a layout of plates (file), one contour a line, both its sides raised, on a layer of their own "
+       "(Lines). Each is marked origin import; then they are lines like any other (paint_point, paint_set). One undo. Answers how many.",
+       {{"from", "text", false, 0, 0, "shown, original or file (the guide shown; file given: file)"},
+        {"file", "text", false, 0, 0, "a layout of plates, as lines_trace's"},
+        {"v", "text", false, 0, 0, "the layout's v: up or down (up)"},
+        {"contrast", "number", false, 0.005, 1, "original: as lines_trace's (0.05)"},
+        {"darkest", "number", false, 0, 1, "original: as lines_trace's (1)"},
+        {"width", "number", false, 1, 32, "as lines_trace's"},
+        {"least", "number", false, 0, 1000, "as lines_trace's (8)"},
+        {"layer", "text", false, 0, 0, "the layer's name (Lines; made on top when there is none)"},
+        {"replace", "yesno", false, 0, 0, "what was imported on that layer before goes first (no)"},
+        {"gap", "number", false, 0.0005, 10, "each contour's joint width, world units (as wide as the lines: a layout's width, the original's a pixel and a half)"},
+        {"raise", "number", false, 0, 10, "each side raised so far, world units (half the gap)"},
+        {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"paint_save",
        "Keeps the open unit's paint for whoever bakes its textures: <work>/units/<ID>/<ID>_paint.json, every stroke with its values and its points on the model, and three pictures at its textures' size, "
        "_color, _relief and _material.png. paint_open reads it again.",
@@ -1601,7 +1653,7 @@ void MapCommands::Run(const std::string& name, const JsonValue& values, Answer a
 }
 
 void MapCommands::Done(const std::string& json) {
-  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "paint_show", "paint_open", "part_kits", "part_list", "part_old", "part_turrets", "part_treads", "part_drive", "part_barrels", "part_show", "part_at", "part_check", "part_save", "part_style"};
+  static const std::vector<std::string> quiet = {"help", "quit", "status", "map_list", "map_check", "point_list", "area_list", "stand_list", "stand_at", "map_info", "view_get", "view_whole", "view_set", "view_shot", "layer_get", "layer_colors", "material_list", "material_save", "material_remove", "rock_save", "rock_more", "rock_remove", "ground_at", "overlay_save", "prop_list", "prop_at", "lights_reload", "lights_show", "lights_get", "lights_at", "lights_save", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_set", "play_get", "play_save", "play_stop", "unit_list", "unit_show", "unit_look_get", "unit_look_save", "paint_list", "paint_at", "paint_save", "lines_trace", "paint_show", "paint_open", "part_kits", "part_list", "part_old", "part_turrets", "part_treads", "part_drive", "part_barrels", "part_show", "part_at", "part_check", "part_save", "part_style"};
   const Job& job = queue_.front();
   if (std::find(quiet.begin(), quiet.end(), job.name) == quiet.end()) {
     last_ = {job.name, job.by, last_.number + 1};
@@ -3104,6 +3156,7 @@ static std::string StrokeJson(const UnitStroke& s, const render::Model& model, b
     out = "{\"id\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"kind\":\"seams\",\"on\":" + Quoted(s.seams.on == 0 ? "unit" : s.seams.on == 1 ? "part" : "face") + "," + SeamsJson(s.seams).substr(1);
     out.pop_back();
   }
+  if (!s.origin.empty()) out += ",\"origin\":" + Quoted(s.origin);  // [lines]
   out += ",\"strength\":" + Number(s.strength) + ",\"color\":" + (s.color[0] < 0 ? std::string("null") : Triple({s.color[0], s.color[1], s.color[2]})) + ",\"roughness\":" + (s.roughness < 0 ? "null" : Number(s.roughness)) +
          ",\"metal\":" + (s.metal < 0 ? "null" : Number(s.metal)) + ",\"mirror\":" + YesNo(s.mirror);
   if (!points) return out + ",\"points\":" + std::to_string(s.points.size()) + (s.more.empty() ? "" : ",\"faces\":" + std::to_string(s.more.size() + 1)) + "}";
@@ -3156,6 +3209,7 @@ static bool EditStroke(const JsonValue& v, UnitStroke* s, std::string* why) {
   if (!army.empty()) s->army = army == "on" ? 1 : army == "off" ? 0 : -1;
   if (s->kind == "wear") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), -1.0f, 1.0f);
   if (s->kind == "heat") s->amount = std::clamp(static_cast<float>(v["amount"].NumberOr(s->amount)), 0.0f, 1.0f);
+  if (v["origin"].kind == JsonValue::String) s->origin = Lower(v["origin"].text);  // [lines]
   if (s->kind == "contour") {
     if (v["ends"].kind == JsonValue::String) s->ends = Lower(v["ends"].text) == "stop" ? "" : Lower(v["ends"].text);
     if (v["ran"].kind == JsonValue::Number) s->ran = static_cast<int>(v["ran"].number) & 3;  // (a kept one's)
@@ -3609,6 +3663,30 @@ std::vector<std::vector<render::Vec3>> MapCommands::PaintLinesOf(uint32_t id) co
   return s ? PaintLines(paintOpen_, *s) : std::vector<std::vector<render::Vec3>>();
 }
 
+// [lines] A stroke's own places where the unit stands now, in order (paint_point's `point` is the index plus 1); empty: no such stroke.
+std::vector<render::Vec3> MapCommands::PaintPointsOf(uint32_t id) const {
+  const std::shared_ptr<const UnitPaint> paint = PaintOf(paintOpen_);
+  const UnitStroke* s = there_ ? paint->Stroke(id) : nullptr;
+  if (!s || s->points.empty()) return {};
+  std::vector<render::Vec3> out;
+  const render::World& world = *picture_->world();
+  const render::Model* model = picture_->world()->models.Unit(paintOpen_);
+  const auto f = std::find_if(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& g) { return !g.original && g.unit == paintOpen_; });
+  if (f == world.figures.end() || !model->ok) return out;
+  for (const PaintPoint& p : s->points) {
+    render::Vec3 at = p.at * model->scale;
+    const size_t bone = static_cast<size_t>(p.bone);
+    if (bone < f->pose.size() && bone < model->bones.size()) {
+      const render::FrameBone& b = f->pose[bone];
+      const render::ModelBone& rest = model->bones[bone];
+      at = render::Vec3{b.position[0], b.position[1], b.position[2]} +
+           Rotate(render::Quat{b.orientation[0], b.orientation[1], b.orientation[2], b.orientation[3]}, Rotate(Conjugate(rest.rotation), at - rest.position * model->scale));
+    }
+    out.push_back(f->position + Rotate(Conjugate(Back(*f)), at));
+  }
+  return out;
+}
+
 bool MapCommands::NewStroke(const JsonValue& v, const std::string& unit, UnitStroke* s, std::string* why) const {
   const render::Model* model = picture_->world()->models.Unit(unit);
   const render::Vec3 box = (model->boundsMax - model->boundsMin) * model->scale;
@@ -3645,6 +3723,7 @@ std::vector<std::vector<render::Vec3>> MapCommands::PaintPreview(const JsonValue
       !OnFaces(values, *picture_->world()->models.Unit(paintOpen_), picture_->world()->models.Surface(paintOpen_), &s, &why) ||
       !ContourWay(values, *picture_->world()->models.Unit(paintOpen_), picture_->world()->models.Surface(paintOpen_), &s, &why))
     return {};
+  SnapToLines(values, paintOpen_, SnapReach(values, camera, height, paintOpen_), &s);  // [lines]
   return PaintLines(paintOpen_, s);
 }
 
@@ -3728,6 +3807,12 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     }
     if (!OnFaces(v, *model, surface, &s, &why)) return failed(why);
     if (!ContourWay(v, *model, surface, &s, &why)) return failed(why);
+    // [lines] onto the lines there and the guide
+    const bool ownView = v["window"].items.size() == 3;
+    const render::Camera& view = ownView || shots_.empty() ? camera : shots_[std::min<size_t>(static_cast<size_t>(std::max(v["picture"].NumberOr(1), 1.0)) - 1, shots_.size() - 1)].camera;
+    const float tall = !v["places"].items.empty() ? 0.0f : ownView ? static_cast<float>(v["window"].items[1].number) : static_cast<float>(shotHeight_);
+    const float reach = SnapReach(v, view, tall, unit);
+    const std::string snapped = SnapToLines(v, unit, reach, &s);
     if (s.Area() && s.points.size() > 64) return failed("a " + s.kind + " has 64 corners at most");
     if ((s.kind == "contour" || s.kind == "heat") && s.points.size() < 2) return failed("a " + s.kind + " needs two places at least" + (s.kind == "heat" ? ": the nozzle's, then where the stain ends" : ""));
     if (!s.Area() && v["inside"].kind != JsonValue::Number && !Yes(v["outline"], false)) {
@@ -3751,6 +3836,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     p.strokes.push_back(s);
     ChangePaint(unit, std::move(p), again);
     std::string json = StrokeJson(s, *model, false);
+    if (!snapped.empty()) json.insert(json.size() - 1, ",\"snapped\":" + Quoted(snapped));  // [lines]
     if (s.kind == "plating") json.insert(json.size() - 1, ",\"plates\":" + std::to_string(PlateCount(s, *model)));
     if (s.kind == "mark" || s.Brushed() || s.kind == "vent" || s.Area()) {
       bool folds = false;
@@ -5199,7 +5285,7 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
-  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v)) return true;
+  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v) || DoLines(name, v)) return true;
   if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]

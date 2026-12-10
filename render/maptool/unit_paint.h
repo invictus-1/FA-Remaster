@@ -70,6 +70,8 @@ struct UnitStroke {
   // A contour's: run on past its first / last place to the flat face's edge: run, run_first, run_last ("": no). ran: 1 its first point, 2 its last is that run's.
   std::string ends;
   int ran = 0;
+  // [lines] Where it came from: "" drawn (by hand or by a command), import (lines_import: a layout of plates or the original's own lines), gen (made by a recipe).
+  std::string origin;
   bool Boxed() const { return kind == "vent" || kind == "mark"; }  // laid in a box of size by height at each point
   bool Over() const { return kind == "finish" || kind == "seams"; }  // laid over faces by values, not drawn
   int& On() { return kind == "seams" ? seams.on : finish.on; }

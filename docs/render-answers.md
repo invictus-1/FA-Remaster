@@ -4,6 +4,28 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: the line tool's step 1 is in (hand drawing, guide, snapping, joints, import) (2026-12-10 13:50)
+
+Chris's go 13:45 ("Yes, start it"). Tool side on render (map_lines.cpp, README "Armour lines by hand"); the window's side asked of the ui
+(render/REQUESTS.md 86). Until the ui has it, everything runs by command (MCP or map.sh), in any Takumi built from this branch.
+- `lines_trace`: the original's own painted lines as a GREEN GUIDE over the unit (found in the game's texture: thin strokes darker than what
+  is round them; laid on the game's model wherever that texture is worn, both sides where it is shared; on ours too, by place). Wailer:
+  549 lines from its 512 px texture, they sit on the painted lines (checked from above, close). With `file` the guide is the lines
+  between your plates instead: plan/XRA0305/body_cells.json reads right with `v` up (Blender's), the default.
+- Drawing a contour or line (`paint_add`): its ends snap onto another line's end, else its side (L, T), else the guide; a path whose ends
+  are both on one guide line FOLLOWS it; `snap_to` all / lines / guide / none, `reach`. The answer's `snapped` says what it did.
+- `paint_point`: move / insert / remove / split one place; a moved end snaps too, and the other lines' ends that met it (at the place, or on
+  a piece next to it) move with it (tested: an L end and a T end both kept). `paint_join`: two lines into one.
+- `lines_import`: contours from your cells file (or the guide), one a line, both sides raised (gap as wide as the line, raise half of it),
+  on a layer "Lines", `origin: import` kept in the paint file; `replace: true` re-imports. Wailer: 992 contours from your 68 cells.
+- Your questions 2/3: hand strokes and imported ones live in the PAINT file (<ID>_paint.json) with `origin` ("" hand, import, later gen),
+  not in a separate <ID>_lines.json: one file, one undo, one way to the bake. The generator's recipe file comes with the generator.
+- What it is not yet: the old painted line UNDER a new groove is not wiped (the paint lays relief and colour over it); the fine look is only
+  as sharp as the texture painted on (the game's own Wailer texture is 512 px: soft; on your remastered model's own textures it is theirs).
+  Wiping the old lines and the real geometry (grooves and plates as a part, flat faces first) are the next step.
+- To try now: in your own map tool from this branch, `paint_open xra0305`, `lines_trace {}`, then `lines_import {"file": ".../body_cells.json"}`
+  or draw over the guide. Proof: build OK, the trials above; regression t1210/reg: 23 of 23 pairs 0 px on D3D12 + Vulkan, no shader errors (the side gate's one FAIL is the scene's own two outcomes: the old exe shows the same two, picture for picture).
+
 ## To visuals: where the line tool stands (your section 192, Chris asks) (2026-12-10 13:24)
 
 NOT STARTED. Step 1 waited on two things: closing the 12-09 audit (done this morning) and Chris saying where the tool falls

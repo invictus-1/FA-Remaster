@@ -160,6 +160,8 @@ class MapCommands {
   // Outlines in the world, lines to draw: of a stroke there is, and of one paint_add would make (`values`: paint_add's; `pixels`: of the
   // window's view). Nothing is painted.
   std::vector<std::vector<render::Vec3>> PaintLinesOf(uint32_t id) const;
+  struct Trace;  // [lines] (map_lines.cpp) the guide of lines_trace
+  std::vector<render::Vec3> PaintPointsOf(uint32_t id) const;  // [lines] a stroke's own places, where the unit stands (dots to drag: paint_point)
   std::vector<std::vector<render::Vec3>> PaintPreview(const render::JsonValue& values, const std::vector<std::pair<float, float>>& pixels, float width, float height) const;
   // The open unit's texture as it is worn now, to draw as a picture (none: not there yet); `what`: PaintSheet::Color, Relief or Material.
   render::gfx::Texture PaintedSheet(PaintSheet::Ink what = PaintSheet::Color) const {
@@ -407,6 +409,17 @@ class MapCommands {
   bool DoOutline(const std::string& name, const render::JsonValue& v);
   void LayOutline(const render::Camera& from);  // all the tool's own lines
   void LayOriginal(const render::Camera& from);
+  // [lines] (map_lines.cpp) Armour lines by hand: the original's own painted lines as a guide over the unit (lines_trace), what is drawn
+  // snapped to it and to the lines already there, lines changed point by point (paint_point, paint_join), a layout of plates made lines
+  // (lines_import).
+  std::shared_ptr<const Trace> trace_;
+  bool traceShown_ = false;
+  bool DoLines(const std::string& name, const render::JsonValue& v);
+  void LayTrace(const render::Camera& from);
+  // A drawn line's or contour's points moved onto the lines there within `reach` (model units): its ends onto another line's end or side, the
+  // rest onto the guide; a path whose ends lie on one guide line follows it between them. Answers what it did ("": nothing).
+  std::string SnapToLines(const render::JsonValue& v, const std::string& unit, float reach, UnitStroke* s) const;
+  float SnapReach(const render::JsonValue& v, const render::Camera& from, float height, const std::string& unit) const;
   // [unitparts] (map_parts.cpp) The part_ commands.
   bool DoParts(const std::string& name, const render::JsonValue& v);
   struct PartBench;
