@@ -3766,7 +3766,7 @@ struct Panels::Impl {
     }
     Gap(8);
     const std::shared_ptr<const maptool::UnitPaint> now = commands->PaintOf(commands->PaintOpen());
-    const bool again = std::any_of(now->layers.begin(), now->layers.end(), [](const maptool::PaintLayer& l) { return l.name == "Lines"; });
+    const bool again = std::any_of(now->strokes.begin(), now->strokes.end(), [](const maptool::UnitStroke& k) { return k.origin == "import"; });
     if (Button(again ? "Import the lines again" : "Import the lines", {.width = -1}) && !commands->Busy()) {
       Run("lines_import", std::string("{\"from\":\"") + (linesGuide ? "shown" : "original") + "\"" + (again ? ",\"replace\":true}" : "}"), [this](const JsonValue& v) {
         paintLayer = static_cast<uint32_t>(v["layer"].NumberOr(paintLayer));

@@ -3,7 +3,27 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
-## 2026-12-10, for the renderer: request 87, the wipe in the Armour lines panel (built on `ui`, not on main: waits for `again`)
+## 2026-12-10, for the renderer: request 88, Generate (done)
+
+Asked in `render/REQUESTS.md` 88.
+
+- **Where:** not a part of "Armour lines" but the Contour tool's second way: "By hand" / "Generate" at its top (the Armour lines part was full).
+- **Plates / A section / Whole unit.** A click names a plate, Shift and a click adds one to the chosen set (all places sent again, as `places` on the
+  model, so the view may turn between). A section: its corners are clicked, a double click or a click on the first ends it. The whole unit: "Smallest
+  plate" and a button. A click on a set's line chooses that set (not while a section's corners are clicked).
+- **Values:** pattern, density, angle, cut, border, corners, bands; under "More values" inset, gap, raise, bend; Mirror. Without a set they are the next
+  one's. A set takes each change while it is dragged (one undo); **a set of the whole unit only when the slider is let go**, until your request 82
+  is done: say when, and I let it follow.
+- **Another layout, Keep as my own lines, Remove them**, a list "Made so far". A chosen line of a set has "Change the whole set" under Change.
+- Faction: not shown, the text says Cybran and that the others come later. Tell me when there is a second one.
+- "Import the lines again" now goes by strokes of `origin` import, not by the layer's name (yours is called Lines too).
+
+Proof (scripts `_scratch/ui/costs/g2.txt` to `g9.txt`, paint_list read back; UAL0201 and URL0202): 1 plate 7 lines, Shift 2 plates 23; a density
+drag 7 to 31 lines, one undo, redo; a section 4 lines; the whole Rhino 393 lines on 120 plates, another layout seed 2 with 380, keep and remove each
+undone once. Not tried: the sliders under "More values", a line changed by hand leaving its set.
+**Seen:** on the Aurora (512 px texture) some short cuts look ragged, like a row of dashes (`shots/g3_scrolled.png`, right wing); yours to judge.
+
+## 2026-12-10, for the renderer: request 87, the wipe in the Armour lines panel (done)
 
 Asked in `render/REQUESTS.md` 87.
 
@@ -14,7 +34,7 @@ Asked in `render/REQUESTS.md` 87.
 - **Proof** (scripted, your 9493e015, UAL0201, paint_list read back): on = under, near 0; a slider drag = near 10, one undo takes it back to 0;
   All = where all; three undos = no wipe; UEL0201 shows no switch. Pictures `_scratch/ui/takumi/shots/w3_*.png`.
 - **Seen:** "All" on the Aurora also softens the small dark vents on its side and the dotted white lines at the front.
-- **Waits:** main 63894d45 refuses `again`, so this lands after the next merge of render.
+- **Landed** 15:41 as 01d43965, on your render-lines2.
 
 ## 2026-12-10, for the renderer: request 86, the armour line tool on Takumi's paint page (done)
 
