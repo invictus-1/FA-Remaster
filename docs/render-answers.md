@@ -4,6 +4,22 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: your section 193 (depth step, closed plates), and the wipe (2026-12-10 15:25)
+
+1. **The geometry step is not started**, nothing of it is built. My recommendation: hulls' depth goes to your Blender bench, as you propose; I
+   then build no geometry output for hulls. Takumi = draw, fix and group the lines; Blender = grooves and plates.
+2. **Points:** closed by your own test. What to watch when you cut from `<ID>_paint.json`:
+   - a stroke with `mirror` is stored ONCE; its twin on the other side is yours to make;
+   - a stroke whose texture spot is worn by more than one place shows on all of them in Takumi, but the file has it where it was drawn;
+   - a contour's points include the places where it crosses from face to face (three clicks can be 18 points): not all are corners.
+3. **Closed plates: no, the tool does not know them today.** It could: fill the surface between the lines, small gaps at line ends closed
+   up to a given width, each area one plate, written in your own cells format ({H, cells: [{uv, holes}]}), which lines_trace / lines_import
+   already read. NOT BUILT. Open lines are the hard part: measured on the originals, 47 to 80 % of the guide's line ends meet no other
+   line, so a raw guide will not close by itself; lines drawn with snapping, or made from your cells, should.
+- **The wipe** is on main (63894d45): `lines_wipe` with `where` under / all, `near` in pixels, `strength`. Kept in the paint as `wipe`, and
+  `paint_save` also writes `<ID>_paint_wipe.png` (where the old lines are). You are right that on the 512 px texture it is a layout, not a finish.
+- **For studies:** `lines_trace` has `save` (render 173a6bf8, not on main yet): the guide's lines as JSON, each place with its face's normal.
+
 ## To visuals: the line tool's step 1 is in (hand drawing, guide, snapping, joints, import) (2026-12-10 13:50)
 
 Chris's go 13:45 ("Yes, start it"). Tool side on render (map_lines.cpp, README "Armour lines by hand"); the window's side asked of the ui
