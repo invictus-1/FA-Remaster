@@ -384,7 +384,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe" || dragCommand == "lines_generate";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -1803,7 +1803,7 @@ struct Panels::Impl {
     if (page == kPageSound) sound->Open(id);
     const bool paints = page == kPageTextures;
     if (paints) EndDraw(), painted.insert(id);
-    if (paints && id != commands->PaintOpen()) paintChosen = paintLast = paintLayer = 0, linesGuide = joinPick = false, dotDrag = -1;
+    if (paints && id != commands->PaintOpen()) paintChosen = paintLast = paintLayer = 0, linesGuide = joinPick = false, dotDrag = -1, ForgetSet(), gen.inset = 0, genSized = false;
     Run(paints ? "paint_open" : "unit_show", "{\"unit\":" + maptool::Quoted(id) + ",\"heading\":" + Number(unitTurn) + (unitBeside ? ",\"beside\":true}" : "}"), [this](const JsonValue& v) {
       unitOurs = v["ours"].boolean;
       const char* sides[] = {"wide", "high", "long"};
@@ -2966,6 +2966,15 @@ struct Panels::Impl {
   bool linesGuide = false, guideMore = false, guideTuned = false, joinPick = false;  // (tuned: its values are sent; else the renderer's own, by the texture's size)
   int lineSnap = 0;                                   // all, lines, guide, none
   float guideContrast = 0.05f, guideWidth = 2, guideLeast = 8;
+  // Generate (the renderer's [generate], request 88), the Contour tool's second way: a faction's lines on plates, kept as sets
+  bool genOn = false, genMore = false, genSized = false, genMirror = true;  // (sized: its gap and raise were set; else by the unit's size)
+  int genWhere = 0;                                   // plates, a section, the whole unit
+  maptool::LineRule gen;                              // the chosen set's values, or the next one's
+  float genLeast = 0.025f, genBend = 20;
+  uint32_t genSet = 0;                                // the chosen set
+  std::vector<Vec3> genOnModel, genAt;                // the section's corners so far: on the model, in the world
+  bool Generates() const { return paintTool == kPaintContour && genOn; }
+  void ForgetSet() { genSet = 0, genOnModel.clear(), genAt.clear(); }
   int dotDrag = -1, dotMenu = -1;                     // the chosen line's dot being dragged; the one the menu is of
   bool dotSent = false;
   uint64_t dotNumber = 0;
@@ -3665,7 +3674,7 @@ struct Panels::Impl {
                             {"Marking", icon::kMark, "Click where it should sit, or drag for a row of them."},
                             {"Contour", icon::kContour, "Click along a plate; a double click ends it. Drag for a straight one."},
                             {"Plating", icon::kPlating, "Drag a box, or click round a shape."}};
-    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : Heat() ? "Drag from the nozzle to where the stain ends, or click along its way; a double click ends it." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
+    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : Heat() ? "Drag from the nozzle to where the stain ends, or click along its way; a double click ends it." : Generates() ? "Cybran lines by that faction's own rules, to build on. The other factions come later." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
     for (int i = 0; i < kPaintTools; ++i) {
@@ -3675,6 +3684,14 @@ struct Panels::Impl {
     }
     if (paintTool != kPaintChoose) {
       Heading(tools[paintTool].name);
+      if (paintTool == kPaintContour) {
+        const char* ways[] = {"By hand", "Generate"};
+        int way = genOn ? 1 : 0;
+        if (Choice("##genway", ways, 2, &way)) EndDraw(), ForgetSet(), genOn = way == 1;
+        Tip("Generate: a faction's kind of lines made on the plates you choose, to build on by hand");
+        Gap(8);
+        if (genOn) return GeneratePanel();
+      }
       if (InkPanel(paintTool, inks[paintTool]).changed && draw.on && draw.sent) draw.dirty = true;  // (the line being drawn takes them)
       if (paintTool == kPaintLine || paintTool == kPaintContour) LinesPanel(true);
       return;
@@ -3712,6 +3729,11 @@ struct Panels::Impl {
       Tip("Makes the two lines one. Click here again to leave it");
       Gap(6);
       Hint("Drag its dots to move its places. Right-click a dot to put one more after it, take it away, or split the line there.");
+      if (s->set) {
+        Gap(8);
+        if (Button("Change the whole set", {.width = -1})) nextTool = kPaintContour, genOn = true, ForgetSet(), genSet = s->set;
+        Tip("This line was generated. Changed by hand it leaves its set and stays as it is");
+      }
       LinesPanel(false);
     }
     Gap(10);
@@ -3753,6 +3775,150 @@ struct Panels::Impl {
     }
     Tip(again ? "Makes the layer Lines anew from the guide: what was imported before goes" : "The guide's lines as contours on a layer of their own, Lines");
     if (!unitOurs) WipePanel(*now);
+  }
+  static std::string PlacesText(const std::vector<Vec3>& places) {
+    std::string out = "\"places\":[";
+    for (size_t i = 0; i < places.size(); ++i) out += (i ? ",[" : "[") + Number(places[i].x) + "," + Number(places[i].y) + "," + Number(places[i].z) + "]";
+    return out + "]";
+  }
+  // A new set with the panel's values, or (`set`) that one on these plates.
+  void Generate(const std::string& where, uint32_t set = 0) {
+    std::string values = set ? "\"set\":" + std::to_string(set) : "\"faction\":" + maptool::Quoted(gen.faction) + ",\"pattern\":" + maptool::Quoted(gen.pattern) + ",\"density\":" + Number(gen.density) + ",\"angle\":" + Number(gen.angle) +
+                                                                    ",\"cut\":" + Number(gen.cut) + ",\"corners\":" + Number(gen.corners) + ",\"border\":" + std::to_string(gen.border) + ",\"bands\":" + std::to_string(gen.bands) +
+                                                                    ",\"inset\":" + Number(gen.inset) + ",\"bend\":" + Number(genBend) + ",\"mirror\":" + (genMirror ? "true" : "false") +
+                                                                    (genSized ? ",\"gap\":" + Number(gen.gap) + ",\"raise\":" + Number(gen.raise) : "");
+    Run("lines_generate", "{" + values + "," + where + "}", [this](const JsonValue& v) {
+      genSet = static_cast<uint32_t>(v["set"].NumberOr(0));
+      const int lines = static_cast<int>(v["lines"].NumberOr(0)), plates = static_cast<int>(v["plates"].NumberOr(0)), small = static_cast<int>(v["too_small"].NumberOr(0));
+      Say(std::to_string(lines) + (lines == 1 ? " line on " : " lines on ") + std::to_string(plates) + (plates == 1 ? " plate" : " plates") + (small ? "; " + std::to_string(small) + " too small for any" : ""));
+    });
+  }
+  void GeneratePanel() {
+    const std::shared_ptr<const maptool::UnitPaint> now = commands->PaintOf(commands->PaintOpen());
+    const auto at = std::find_if(now->sets.begin(), now->sets.end(), [this](const maptool::LineSet& k) { return k.id == genSet; });
+    const maptool::LineSet* set = at == now->sets.end() ? nullptr : &*at;
+    if (!set && !commands->Busy()) genSet = 0;  // (undone)
+    if (set && !dragging && !commands->Busy() && !ImGui::IsAnyItemActive()) gen = set->rule, genBend = set->bend, genLeast = set->least, genMirror = set->mirror, genSized = true;
+    const std::string id = "\"set\":" + std::to_string(genSet);
+    if (set) genWhere = set->whole ? 2 : set->section.empty() ? 0 : 1;
+    const char* places[] = {"Plates", "A section", "Whole unit"};
+    if (Choice("##genwhere", places, 3, &genWhere)) ForgetSet(), set = nullptr;  // (another way: a new set)
+    Gap(6);
+    if (genWhere == 0) Hint("Click a plate. Shift and a click: one more plate with the same values.");
+    else if (genWhere == 1) Hint("Click three corners or more on one plate; a double click ends it.");
+    // (a chosen set takes each change as it is dragged; one of the whole unit when the slider is let go: it is painted anew whole)
+    auto take = [&](const char* name, const std::string& value, Slid d) {
+      if (!set) return;
+      if (set->whole) d.changed = d.done;
+      Send("lines_generate", id + ",\"" + name + "\":" + value, d);
+    };
+    if (genWhere == 2) {
+      const Slid d = Slider("Smallest plate", &genLeast, 0.005f, 0.2f, {.unit = "%", .as = 100, .digits = 1, .bySquare = true, .plain = 0.025f});
+      Tip("Narrower plates get none. As a share of the unit's size");
+      take("least", Number(genLeast), d);
+    }
+    if (!set && genWhere == 2) {
+      Gap(6);
+      if (Button("Generate on the whole unit", {.width = -1}) && !commands->Busy()) Generate("\"whole\":true,\"least\":" + Number(genLeast));
+    }
+    Heading("The lines");
+    static constexpr const char* patterns[] = {"full", "traces", "cuts", "border"};
+    const char* names[] = {"All", "Traces", "Cuts", "Border"};
+    int pattern = 0;
+    for (int i = 0; i < 4; ++i)
+      if (gen.pattern == patterns[i]) pattern = i;
+    if (Choice("##genpattern", names, 4, &pattern)) gen.pattern = patterns[pattern], take("pattern", maptool::Quoted(gen.pattern), {true, true});
+    Tip("Traces run along the plate, cuts stand across it. Border: only the line inside its edge");
+    Gap(6);
+    auto whole = [&](const char* label, const char* name, int* value, int high, int plain) {
+      float shown = static_cast<float>(*value);
+      const Slid d = Slider(label, &shown, 0, static_cast<float>(high), {.digits = 0, .plain = static_cast<float>(plain)});
+      if (d.changed) *value = static_cast<int>(std::lround(shown));
+      take(name, std::to_string(*value), d);
+    };
+    take("density", Number(gen.density), Slider("How many", &gen.density, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
+    if (gen.pattern == "full" || gen.pattern == "traces") take("angle", Number(gen.angle), Slider("Steps at", &gen.angle, 10, 80, {.unit = "degrees", .digits = 0, .plain = 30})), Tip("The angle a trace steps sideways at");
+    if (gen.pattern == "full" || gen.pattern == "cuts") take("cut", Number(gen.cut), Slider("Cuts at", &gen.cut, 20, 90, {.unit = "degrees", .digits = 0, .plain = 60}));
+    whole("Border lines", "border", &gen.border, 2, 1);
+    if (gen.border) take("corners", Number(gen.corners), Slider("Cut corners", &gen.corners, 0, 2, {.unit = "%", .as = 100, .plain = 1})), Tip("How much of the border's sharp corners is cut off");
+    if (gen.pattern == "full") whole("Broad bands", "bands", &gen.bands, 6, 1);
+    if (Row("##genmore", "More values", genMore ? "Hide" : "Show", false)) genMore = !genMore;
+    if (genMore) {
+      const float size = PaintSize();
+      if (!set && !genSized) gen.gap = size * 0.004f, gen.raise = gen.gap * 0.5f;  // (the renderer's own)
+      const SliderLook cm{.unit = "cm", .as = 100, .digits = 1, .bySquare = true};
+      auto look = [cm](float plain) {
+        SliderLook l = cm;
+        l.plain = plain;
+        return l;
+      };
+      take("inset", Number(gen.inset), Slider("From the edge", &gen.inset, 0, size * 0.04f, look(0)));
+      Tip("How far the border lies inside the plate's edge. 0: by the plate's width");
+      const Slid gap = Slider("Gap", &gen.gap, size * 0.0008f, size * 0.03f, look(size * 0.004f)), raise = Slider("Raised", &gen.raise, 0, size * 0.02f, look(size * 0.002f));
+      genSized = genSized || gap.changed || raise.changed;
+      take("gap", Number(gen.gap), gap), take("raise", Number(gen.raise), raise);
+      take("bend", Number(genBend), Slider("One plate up to", &genBend, 1, 60, {.unit = "degrees", .digits = 0, .plain = 20}));
+      Tip("Surfaces that turn no more than this count as one plate");
+    }
+    Gap(6);
+    if (SwitchCard("Mirror", "The same on the unit's other side.", &genMirror)) take("mirror", genMirror ? "true" : "false", {true, true});
+    if (set) {
+      Gap(8);
+      if (Button("Another layout", {.width = -1}) && !commands->Busy()) Run("lines_generate", "{" + id + ",\"next\":true}");
+      Tip("The same values, laid otherwise");
+      Gap(6);
+      if (Button("Keep as my own lines", {.width = -1}) && !commands->Busy()) Run("lines_generate", "{" + id + ",\"keep\":true}", [this](const JsonValue&) { ForgetSet(), Say("They are your own lines now, each changed by hand."); });
+      Tip("Its lines stay, and no longer change together");
+      Gap(6);
+      if (Button("Remove them", {.width = -1}) && !commands->Busy()) Run("lines_generate", "{" + id + ",\"remove\":true}", [this](const JsonValue&) { ForgetSet(); });
+    }
+    if (!now->sets.empty()) {
+      Heading("Made so far");
+      for (const maptool::LineSet& k : now->sets) {
+        const auto lines = std::count_if(now->strokes.begin(), now->strokes.end(), [&k](const maptool::UnitStroke& t) { return t.set == k.id; });
+        const std::string where = k.whole ? "Whole unit" : !k.section.empty() ? "A section" : k.plates.size() == 1 ? "A plate" : std::to_string(k.plates.size()) + " plates";
+        if (Row(("##set" + std::to_string(k.id)).c_str(), where, std::to_string(lines) + (lines == 1 ? " line" : " lines"), k.id == genSet)) {
+          const uint32_t to = k.id == genSet ? 0 : k.id;
+          ForgetSet(), genSet = to;
+        }
+      }
+    }
+    if (!unitOurs) WipePanel(*now);
+  }
+  // Generate on the unit: a click names a plate (on a set's line: chooses that set), a section's corners are clicked one by one.
+  void GenerateMouse(const maptool::UnitPaint& now, ImVec2 m, bool over, bool clicked) {
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    std::vector<ImVec2> seen;
+    for (const Vec3& p : genAt)
+      if (ImVec2 q; picture->Project(p, &q.x, &q.y)) seen.push_back(q);
+    const bool closes = seen.size() > 2 && std::hypot(m.x - seen[0].x, m.y - seen[0].y) < S(10);
+    for (size_t i = 0; i < seen.size(); ++i) {
+      if (i) list->AddLine(seen[i - 1], seen[i], IM_COL32_WHITE, S(2));
+      list->AddCircleFilled(seen[i], S(3), IM_COL32_WHITE);
+    }
+    if (!seen.empty()) list->AddLine(seen.back(), m, IM_COL32(255, 255, 255, 150), S(1.5f));
+    if (closes) list->AddCircle(seen[0], S(9), IM_COL32_WHITE, 0, S(1.8f));
+    if (over) list->AddCircleFilled(m, S(2.5f), IM_COL32_WHITE), list->AddCircle(m, S(9), IM_COL32_WHITE, 0, S(1.8f));
+    if (!clicked || dragging || commands->Busy()) return;
+    const bool section = genWhere == 1;
+    if (section && genOnModel.size() > 2 && (closes || ImGui::IsMouseDoubleClicked(0))) {
+      const std::vector<Vec3> corners = std::exchange(genOnModel, {});
+      genAt.clear();
+      return Generate(PlacesText(corners) + ",\"section\":true");
+    }
+    if (!over) return Say("Click on the unit itself.");
+    if (section) return genOnModel.push_back(paintSpot.on), genAt.push_back(paintSpot.at);
+    const auto chosen = std::find_if(now.sets.begin(), now.sets.end(), [this](const maptool::LineSet& k) { return k.id == genSet; });
+    if (ImGui::GetIO().KeyShift && chosen != now.sets.end() && !chosen->whole && chosen->section.empty()) {
+      std::vector<Vec3> places;
+      for (const maptool::PaintPoint& q : chosen->plates) places.push_back(q.at);
+      places.push_back(paintSpot.on);
+      return Generate(PlacesText(places), genSet);
+    }
+    const maptool::UnitStroke* under = now.Stroke(paintSpot.stroke);
+    if (under && under->set) return ForgetSet(), void(genSet = under->set);
+    if (genWhere == 0) Generate(PlacesText({paintSpot.on}));
+    else Say("The whole unit: the button does it. Choose Plates to click one.");
   }
   // The original's own painted lines wiped (not on a remastered unit: its textures are ours). The paint keeps the values, so an undo shows here too.
   void WipePanel(const maptool::UnitPaint& now) {
@@ -4088,6 +4254,7 @@ struct Panels::Impl {
       if (!draw.on) {
         paintChosen = nextTool == kPaintChoose ? paintLast : 0;
         paintTool = static_cast<PaintTool>(nextTool);
+        genOnModel.clear(), genAt.clear();
         nextTool = -1;
       }
     }
@@ -4112,7 +4279,7 @@ struct Panels::Impl {
     const render::Camera& c = commands->camera;
     const float pixel = c.distance * 2 * std::tan(c.fovY * 0.5f) / std::max(Window().y, 1.0f);
     const bool free = !io.WantCaptureMouse && ImGui::IsMousePosValid() && !ImGui::IsMouseDown(1) && !ImGui::IsMouseDown(2), clicked = free && ImGui::IsMouseClicked(0);
-    const bool over = paintOver = free && commands->PaintAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, paintTool == kPaintChoose ? S(5) * pixel : 0, &paintSpot);
+    const bool over = paintOver = free && commands->PaintAt(io.MousePos.x, io.MousePos.y, Window().x, Window().y, paintTool == kPaintChoose || Generates() ? S(5) * pixel : 0, &paintSpot);
     if (clicked && !commands->PaintShown()) {  // (Compare is on: the paint first)
       Run("paint_show", "{\"on\":true}");
       Say("Your paint is shown again.");
@@ -4131,6 +4298,7 @@ struct Panels::Impl {
       return;
     }
     const ImVec2 m = io.MousePos;
+    if (Generates() && !draw.on) return GenerateMouse(*now, m, over, clicked);
     if (Metal() && !draw.on) return MetalMouse(m, over, clicked);
     if (Seams() && !draw.on) return SeamsMouse(m, over, clicked);
     const bool field = Shaped() && !RoundPlate(), snaps = (paintTool == kPaintLine && !RoundPlate() && inks[kPaintLine].corners) || paintTool == kPaintContour, closes = field && draw.on && draw.pixels.size() > 2 && std::hypot(m.x - draw.pixels[0].first, m.y - draw.pixels[0].second) < S(9);
@@ -7053,7 +7221,7 @@ struct Panels::Impl {
       if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) size = std::max(0.001f, size / 1.15f);
       if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) size = std::min(0.4f, size * 1.15f);
       if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && paintTool == kPaintChoose && !commands->Busy()) RemoveStroke();
-      if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) EndDraw();
+      if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) EndDraw(), genOnModel.clear(), genAt.clear();
       if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) settings = tries = false;
       return;
     }
