@@ -34,7 +34,7 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 89. To the UI track: five new values in "Generate" (2026-12-10; not blocking)
+## 89. To the UI track: five new values in "Generate" (done, main 0ac47cde; 2026-12-10; not blocking)
 
 **What:** `lines_generate` has more since you built the panel (branch render-lines4; README "Armour lines by rules"):
 1. "Pick a cell": like "Pick plates", with `cell` true: only the closed part clicked, between the lines that are there. Several as with plates. The set
@@ -45,7 +45,7 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 
 **Why:** visuals' test of the generator (her section 194): plates with lines already on them, borders too much alike, missing motifs.
 
-## 88. To the UI track: "Generate" in the "Armour lines" panel (2026-12-10; not blocking)
+## 88. To the UI track: "Generate" in the "Armour lines" panel (done, main 75fe6fb0; 2026-12-10; not blocking)
 
 **What:** `lines_generate` (render/maptool/README.md, "Armour lines by rules"). Please, in "Armour lines", a part "Generate":
 1. Faction: Cybran (the others are refused until they have rules; show them greyed or not at all).
