@@ -90,11 +90,11 @@ struct PaintLayer {
 
 // [generate] (line_maker.h) How lines are made on a plate; world units.
 struct LineRule {
-  // pattern: full, traces, cuts, border. inset 0: by the plate. angle: how a trace steps aside, cut: how cuts stand, degrees to the plate's long way.
+  // pattern: full, traces, cuts, border, web. open: how often a border is left out, open on a side or has corners uncut, 0 never. slots, grilles: on a plate, at most. inset 0: by the plate. angle: how a trace steps aside, cut: how cuts stand, degrees to the plate's long way.
   std::string faction = "cybran", pattern = "full";
-  float density = 0.5f, inset = 0, angle = 30, cut = 60, corners = 1;
+  float density = 0.5f, inset = 0, angle = 30, cut = 60, corners = 1, open = 0.5f;
   float gap = 0.01f, raise = 0.005f;
-  int border = 1, bands = 1, seed = 1;
+  int border = 1, bands = 1, slots = 1, grilles = 1, seed = 1;
   bool operator==(const LineRule&) const = default;
 };
 
@@ -102,6 +102,7 @@ struct LineRule {
 struct LineSet {
   uint32_t id = 0, layer = 0;
   LineRule rule;
+  bool cell = false;                  // only the closed part, between the lines that are there, each place lies in
   bool whole = false, mirror = true;  // every plate of the unit of `least` (its width, a share of the unit's) and more; on the other side too
   float bend = 20, least = 0.025f;     // what turns no more than so many degrees from a plate's largest triangle is one with it
   std::vector<PaintPoint> plates;     // a place on each (none: `whole`)
