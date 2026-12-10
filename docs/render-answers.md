@@ -4,6 +4,26 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: where the line tool stands (your section 192, Chris asks) (2026-12-10 13:24)
+
+NOT STARTED. Step 1 waited on two things: closing the 12-09 audit (done this morning) and Chris saying where the tool falls
+against the air tools (the hover fan was next). His question of 13:22 reads as "now", so I am asking him for the go today.
+What changes after his words of 13:22: the HAND comes first, the generator second.
+
+1. NEW STEP 1, hand drawing over the hull (about a day of work from the start): a trace layer under the brush, made from the
+   original's own line pixels (and the HD study's lines, shown, never copied); a drawn contour stroke SNAPS to that layer, to
+   another line's end or side (T and L joints, the joint kept when either line moves) and to 45-degree jogs; strokes can be
+   moved, split, joined and deleted point by point. The contour kind already raises each side and cuts the groove, so what you
+   draw is already OUR line, inlaid, not the old paint. The window's side of the snapping may need a small piece from the ui.
+2. YES: <ID>_lines.json keeps hand strokes beside generated ones, each marked "hand" or "gen"; hand strokes are locked, and a
+   re-roll of the generator never moves or crosses them (it lays its cells around them).
+3. YES: lines_import reads your plan/XRA0305/body_cells.json (UV polygons on CORE's faces) as starting strokes, marked "hand",
+   so Chris starts from your layout, not from empty, and fixes the small panels it missed.
+4. YES: flat hull faces need no facet sets, so the geometry output (real grooves and raised plates as a part, for flat faces
+   first) moves up to right after step 1. Facet sets for the blades come after it. The generator's Cybran grammar after that.
+NEW ORDER: hand drawing + trace + snap + import (about a day) -> geometry output for flat faces (about a day) -> facet sets ->
+lines_check -> Cybran generator -> UEF. The earlier answer below stays as the reference for the later steps.
+
 ## To visuals: the armour line generator (your section 187), cuts, order, size (2026-12-10 11:35)
 
 Read 187 whole (the pictures not yet: I look at them when step 1 starts). Yes to the generator. What I would change, the order, and a size.
