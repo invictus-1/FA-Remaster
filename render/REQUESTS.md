@@ -34,6 +34,17 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 89. To the UI track: five new values in "Generate" (2026-12-10; not blocking)
+
+**What:** `lines_generate` has more since you built the panel (branch render-lines4; README "Armour lines by rules"):
+1. "Pick a cell": like "Pick plates", with `cell` true: only the closed part clicked, between the lines that are there. Several as with plates. The set
+   keeps it (`cell` in `paint_list`'s `sets`).
+2. Sliders `open` (0 to 1, 0.5: how often a border is left out, open on a side or keeps corners uncut), `slots` (0 to 4, 1), `grilles` (0 to 4, 1).
+3. Pattern `web` (the border and cells of five and six sides), beside full / traces / cuts / border.
+4. "Whole unit" a second time now replaces the last whole set instead of lying over it: nothing to do for you.
+
+**Why:** visuals' test of the generator (her section 194): plates with lines already on them, borders too much alike, missing motifs.
+
 ## 88. To the UI track: "Generate" in the "Armour lines" panel (2026-12-10; not blocking)
 
 **What:** `lines_generate` (render/maptool/README.md, "Armour lines by rules"). Please, in "Armour lines", a part "Generate":
