@@ -183,7 +183,16 @@ std::vector<uint32_t> CellsOf(const render::UnitSurface& s, const UnitFaces& fac
   return cells;
 }
 
-// What a stroke of the set covers: its first place's plate.
+// The middle of a line's longest piece: well within its plate (its ends lie on the edge, where two plates are as near).
+PaintPoint MiddleOf(const UnitStroke& s) {
+  PaintPoint out = s.points.front();
+  float most = 0;
+  for (size_t i = 1; i < s.points.size(); ++i)
+    if (const float l = Length(s.points[i].at - s.points[i - 1].at); !s.points[i].starts && l > most) most = l, out = s.points[i], out.at = (s.points[i].at + s.points[i - 1].at) * 0.5f;
+  return out;
+}
+
+// The plate a place is on.
 int PlateOf(const UnitFaces& faces, const render::UnitSurface& surface, const PaintPoint& at) { return faces.Nearest(surface, at); }
 
 }  // namespace
@@ -369,13 +378,14 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           const int f = PlateOf(*faces, *surface, q);
           return std::any_of(on.begin(), on.end(), [&](int o) { return o == f || (s.mirror && set.mirror && TwinOf(*faces, o, extent) == f); });
         });
+        if (s.plates.empty()) std::erase_if(p.strokes, [&](const UnitStroke& k) { return k.set == s.id; });  // (all its plates are named: all its lines go)
       }
     if (plain)
       std::erase_if(p.strokes, [&](const UnitStroke& s) {
         if (!s.set || s.points.empty()) return false;
         const auto of = std::find_if(p.sets.begin(), p.sets.end(), [&](const LineSet& k) { return k.id == s.set; });
         if (of != p.sets.end() && (of->cell || !of->section.empty())) return false;
-        const int f = PlateOf(*faces, *surface, s.points[s.points.size() / 2]);
+        const int f = PlateOf(*faces, *surface, MiddleOf(s));
         return std::any_of(on.begin(), on.end(), [&](int o) { return o == f || (s.mirror && set.mirror && TwinOf(*faces, o, extent) == f); });
       });
   }
@@ -410,17 +420,20 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
         run.clear();
       };
       FlatPoint last{};
-      bool lastHere = false;
+      bool lastHere = false, lastUnder = false;
       for (size_t i = 0; i < t.size(); ++i) {
         float h = 0, z = 0;
         const FlatPoint a = sheet.Flat(t[i].at, &h);
-        const bool here = Dot(t[i].normal, sheet.Face().normal) > 0.5f && sheet.Lift(a, slack, nullptr, &z) && std::fabs(z - h) < tall;
+        PaintPoint on;
+        const bool over_ = sheet.Lift(a, slack, &on, &z);
+        const bool here = over_ && Dot(t[i].normal, sheet.Face().normal) > 0.5f && std::fabs(z - h) < (Dot(t[i].normal, on.normal) > 0.85f ? tall : slack);
+        const bool under = over_ && !here && std::fabs(z - h) > slack;  // (on a surface that only comes close to this one)
         if (t[i].starts || !i) end();
-        else if (here || lastHere) {
+        else if ((here && !lastUnder) || (lastHere && !under)) {
           if (run.empty()) run.push_back(last);
           run.push_back(a);
         } else end();
-        last = a, lastHere = here;
+        last = a, lastHere = here, lastUnder = under;
       }
       end();
     }
@@ -445,7 +458,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
         std::erase_if(k.plates, [&](const PaintPoint& o) { return within(o.at, parts[static_cast<size_t>(mine)]) || (both && within(Over(o.at), parts[static_cast<size_t>(mine)])); });
         std::erase_if(p.strokes, [&](const UnitStroke& s) {
           if (s.set != k.id || s.points.empty()) return false;
-          const Vec3 half = (s.points[s.points.size() / 2].at + s.points[(s.points.size() - 1) / 2].at) * 0.5f;
+          const Vec3 half = MiddleOf(s).at;
           return within(half, parts[static_cast<size_t>(mine)]) || (both && within(Over(half), parts[static_cast<size_t>(mine)]));
         });
       }

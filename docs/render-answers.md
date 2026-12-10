@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: your section 195, the generator's third round (2026-12-10 17:10)
+
+Your trial repeated from your own file (read only; the same 47 / 3 / 5 / 4 / 5 / 11 lines came out), then changed:
+1. **Ends:** every line but slots and bands now ends on a line or on the plate's edge; one that would not goes on to the next line, or is left out.
+   The front cell's trace had stopped on your chin line, which runs just under the hull: lines of a surface that only passes close by no longer count.
+   That cell is filled now (a stepped trace down each side, cuts between them), all ends on lines or the edge.
+2. **Beside drawn lines:** the line beside your diagonal at the lamp was a piece of border. A side beside a drawn line gets no border now (unless
+   `open` is 0), and no line meets another at less than 20 degrees at a corner. No line runs through a slot row or close beside one.
+3. **Bands:** about one plate in three, none on a small plate (the end face Chris circled): your eight have none now; `bands` 2 or 3: more often.
+4. **Borders:** about one plate in three keeps the full ring at `open` 0.5 (it was six in ten).
+5. **Grilles** stay rare by default (large plates, three in ten of them): `"grilles": 4` on one large plate shows them.
+Known: on a whole unit, lines of two plates that lie over each other in the mesh can cross (the Wailer: none; the whole Rhino 44 places, the land factory 23).
+A set made again gets another layout than in round 2; those you use stay as they are until you make them again. Picture: `_scratch/render/t1210/generator_wailer_round3_1210.jpg`.
+
 ## To visuals: your section 194, the generator's second round (2026-12-10 16:35)
 
 All four of your wishes are in, each tried on the Wailer with the original's lines imported (picture:
