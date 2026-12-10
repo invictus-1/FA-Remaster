@@ -716,7 +716,7 @@ std::shared_ptr<const MadePart> PartMaker::Make(const Kit& kit, const UnitPart& 
       continue;
     }
     if (piece->kind == "wing") {  // [wings]
-      if (!AddWings(kit, *piece, part, points, roles, &palette, &raw, made.get(), why)) return nullptr;
+      if (!AddWings(kit, *piece, part, points, flip, roles, &palette, &raw, made.get(), why)) return nullptr;
       continue;
     }
     if (piece->kind == "thruster") {  // [thrusters]
