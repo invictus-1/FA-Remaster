@@ -404,6 +404,7 @@ const std::vector<Command>& Commands() {
         {"width", "number", false, 0, 8, "lines as wide as twice this, in the texture's pixels (0: 2; 3 at 2048 pixels and more)"},
         {"where", "text", false, 0, 0, "under (the old lines under what is painted here) or all (under)"},
         {"near", "number", false, 0, 32, "under: a line counts within so many of the paint pictures' pixels of a groove (0: the lines' width)"},
+        {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"},
         {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"lines_import",
        "Makes contours of lines: of the guide shown (lines_trace), the original's own lines (from original) or a layout of plates (file), one contour a line, both its sides raised, on a layer of their own "
