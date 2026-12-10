@@ -39,7 +39,7 @@ bool TonesOf(const Kit& kit, const KitPiece& piece, const WingShape& s, const st
 
 }  // namespace
 
-bool PartMaker::AddWings(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const {
+bool PartMaker::AddWings(const Kit& kit, const KitPiece& piece, const UnitPart& part, const std::vector<PaintPoint>& points, bool flip, const std::vector<int>& roles, std::vector<KitRole>* palette, RawPart* raw, MadePart* made, std::string* why) const {
   const WingShape& s = part.wing.plan.empty() ? piece.wing : part.wing;
   WingTones tones;
   if (!TonesOf(kit, piece, s, roles, !part.wing.plan.empty(), palette, &tones, why)) return false;
@@ -50,7 +50,10 @@ bool PartMaker::AddWings(const Kit& kit, const KitPiece& piece, const UnitPart& 
     f.chord = s.chord > 0 ? s.chord * part.size : s.aspect > 0.05f ? f.span / s.aspect : f.span * (s.plan == "delta" && s.stations.empty() ? 0.9f : 0.45f);
     f.detail = part.detail > 0 ? part.detail : std::clamp(extent_ / 5, 0.5f, 1.0f);
     // (made as the right side's: out to +x, up, back; the left side's is its mirror image)
-    const float left = p.at.x * scale_ < -1e-4f ? -1.0f : 1.0f;
+    // (the side its place lies on; on the middle line the mirrored copy is the left one, and a fin standing there is made once)
+    const bool middle = std::fabs(p.at.x * scale_) <= 1e-4f;
+    if (middle && flip && std::fabs(s.dihedral) >= 45) continue;
+    const float left = middle ? (flip ? -1.0f : 1.0f) : p.at.x * scale_ < 0 ? -1.0f : 1.0f;
     const float d = s.dihedral * kDegree, turn = part.turn * kDegree, pitch = s.pitch * kDegree;
     Vec3 out{std::cos(d), std::sin(d), 0}, up{-std::sin(d), std::cos(d), 0}, back{0, 0, -1};
     const Vec3 swung = out * std::cos(turn) + back * std::sin(turn), behind = back * std::cos(turn) - out * std::sin(turn);

@@ -104,10 +104,10 @@ bool MapCommands::DoOutline(const std::string& name, const JsonValue& v) {
   const bool ours = vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm");
   const std::shared_ptr<const render::UnitSurface> now = ours ? models.ReadSurface(own) : nullptr;
   if (v["show"].kind == JsonValue::Bool) {
+    if (v["show"].boolean && unit != unitShown_) return Failed(unit + " is not shown: unit_show first"), true;
     outline_.reset();
     picture_->world()->toolLines.clear();
     if (v["show"].boolean) {
-      if (unit != unitShown_) return Failed(unit + " is not shown: unit_show first"), true;
       const auto o = std::make_shared<Outline>();
       o->unit = unit, o->round = Length(old->boundsMax - old->boundsMin) * old->scale;
       const float fine = std::max(o->round * 2e-5f, 1e-7f);

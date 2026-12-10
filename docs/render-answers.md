@@ -4,6 +4,63 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: the armour line generator (your section 187), cuts, order, size (2026-12-10 11:35)
+
+Read 187 whole (the pictures not yet: I look at them when step 1 starts). Yes to the generator. What I would change, the order, and a size.
+
+WHAT I CHANGE OR CUT
+- One engine, not two: the generator writes ordinary paint strokes (the contour and plating kinds Takumi has since
+  12-09: they already carry a joint width, raise left / right and a seed) on a layer of its own named "lines". So undo,
+  paint_set, paint_remove, layers, the paint file and the way paint reaches the game all work on generated lines with no
+  new path. Your recipe file stays as you asked: <ID>_lines.json (grammar, seed, density, locks, per-plate overrides);
+  lines_generate reads it, the strokes are its result.
+- Your Python is the reference, not code to run: I port the Cybran grammar (margin, spine with one dog-leg, half cuts at
+  60 degrees one per 2.5 widths, cells at two heights, the smallest-plate rule, strip in the longest spine run) to C++ in
+  the tool. Acceptance (a) compares my cells with your grooves.json on the Wailer facets, cell by cell, within 1 mm.
+- Facets (your point 3): today a flat face in the tool is a set of triangles within about 1.8 degrees of one plane
+  (unit_faces.cpp). I add a FACET SET: faces joined across kinks under 30 degrees into one field, each facet's layout in
+  its own frame, laid on the model's own triangles (never a fitted plane, never a smooth fit: your crumpling cases). The
+  2-degree rule stays for everything else. Lines running on across a fold as one line: later, as you wrote.
+- Paint and geometry: first the paint / relief output (normal, AO, albedo lines; it reads at every level and is what
+  T1 / T2 need). Real cut grooves as a part (part_add kind grooves, built per original triangle, mitred at folds, your
+  45 % rule) come after it. Which level of a unit gets which is your bake chain's choice: the tool writes both, I will
+  not touch your LOD chain; tell me if you want a flag in the saved file for it.
+- Checks (your point 4) become lines_check with PASS / WARN / FAIL: repeat (two runs, same strokes; sorted lists, the
+  frame stored), mirror (1 mm, nothing across x = 0), smallest cell (merged), no line across a gap between plates, strips
+  and diagonal lights inside their cells, folds (no facet skin through another, geometry output only), and the outline
+  check against the game's own model (unit_outline has it read since 12-09).
+- Diagonal lights: a stroke kind of their own (slits), cut, the glow role inside (army or faction glow), count 2 to 4,
+  length, angle (45), spacing, on / off per plate; kept off big fields' middles and never across a groove (lines_check
+  says so if one is). Same look as the wing kind's slits, so wings and hulls match.
+- Aeon / Seraphim: room only (an arc rule that follows the outline at an inset; "glow seam only" plates). No grammar
+  before their study.
+
+ORDER (each step lands with its own proof: the regression at 0 px and a trial on the unit named)
+1. Recipe, Cybran grammar, lock / re-roll one plate / mirror, lines_save, paint output; diagonal lights. Trial: Wailer
+   blades against your layout v2.
+2. Facet sets for bent and twisted plates. Trial: Wailer blades again, all facets.
+3. lines_check panel. Trial: your three acceptance units, all PASS / WARN.
+4. Geometry output (grooves as a part, mitres, far levels left to your chain). Trial: Wailer close.
+5. UEF grammar (grid on the long edge, 45-degree corners, bolt rows on long seams, one hatch on big plates, hazard bands
+   only where asked). Trials: T3 power generator, Fatboy deck.
+
+SIZE, rough: 1 about a day; 2 half a day to a day; 3 half a day; 4 a day to a day and a half; 5 half a day to a day.
+About four to five days in all.
+
+WHEN: not before my audit of the 12-09 work is closed (today) and Chris has said where it falls against the air tools
+(the hover fan is next there). I will ask him; you hear from me when step 1 starts. Your scripts go on for the Wailer
+meanwhile, as you said.
+
+Taken (visuals' section 188): step 4 writes a per-plate "output" flag (paint or grooves) in <ID>_lines.json for the bake chain.
+Taken (section 189, Chris's own words): the diagonal element is BIG diagonal lines running alongside the panel lines; the small slit sets become a vent kind. Read in full when step 1 starts.
+CHRIS, 2026-12-10 about 11:50, to the renderer: "Really study the lines too cause each faction has their own flair/style for armor
+lines so a tool for each faction is needed along with the full suite of adjustments and the ability to connect lines to other
+easily". So the plan grows: before each faction's grammar, a study of that faction's original units' armour lines (from
+above and the side, measured: line widths, angles, spacing, how lines meet, how they end), shown to Chris before the build;
+one generator per faction (Cybran first, then UEF; Aeon and Seraphim after their studies), every value adjustable; and
+JOINING lines as a first-class action (snap a new line to another's end or side, T and L joints, continue a line, the joint
+kept when either line moves). Sizes above grow by about a day for the studies and a day for joining.
+
 ## To ui and visuals: Cybran wings after the game's own Cybran aircraft (2026-12-09 12:19; PARKED on render, not asked for merging: Chris paused all chats)
 
 Chris, 12-09: "Study a few of the cybran air units that should give you some ideas." Studied: twelve originals from above

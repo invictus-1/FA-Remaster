@@ -1142,6 +1142,7 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
         if (of->ok) {
           *m = *of;  // (the same buffers and textures)
           m->scale = scale;
+          if (const auto old = oldMesh_.find(of); old != oldMesh_.end()) oldMesh_[m] = old->second;  // [outline]
           // (a level's number stands for the level AND the model's scale wherever a drawn thing is kept by it: its own here,
           // as FromDisplay gives a model made from another's levels)
           for (ModelLod& lod : m->lods) lod.serial = NextLodSerial();

@@ -724,7 +724,7 @@ const std::vector<Command>& Commands() {
         {"window", "place", false, 0, 16384, "(the window's own: the pixels are of its view, [width, height, 0])"},
         {"places", "places", false, -10000, 10000, "instead of pixels: [[x, y, z], ...] in the model's own units (part_at's place)"},
         {"from", "text", false, 0, 0, "places: as part_add's (outside)"},
-        {"copy", "yesno", false, 0, 0, "yes with two pixels or places on the original's own wing, its root and its tip: its outline (as stations), span, chord, thickness and rise are read from the original between them, seen from above, and it lies where the original's does"},
+        {"copy", "yesno", false, 0, 0, "yes with two pixels or places on the shown model's own wing (ours where there is one), its root and its tip: its outline (as stations), span, chord, thickness and rise are read from the original between them, seen from above, and it lies where the original's does"},
         {"plan", "text", false, 0, 0, "straight, trapezoid, swept, delta (its trailing edge stays straight; its chord is 0.9 of its span unless said), forward, crescent (bowed back) or blade (hooked forward): sets its taper, sweep and curve and takes your stations away"},
         {"span", "number", false, 0, 200, "root to tip, world units (0: a quarter of the unit's size)"},
         {"chord", "number", false, 0, 200, "its root's, front to back, world units (0: by aspect)"},
@@ -3734,7 +3734,7 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
       const float least = std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f);
       // (a contour run on to the face's edge keeps its own first and last place, so that paint_set can run it anew)
       const PaintPoint first = s.points.front(), last = s.points.back();
-      const bool both = s.points.size() > 2 + ((s.ran & 1) ? 1u : 0u) + ((s.ran & 2) ? 1u : 0u);
+      const bool both = s.points.size() >= 2 + ((s.ran & 1) ? 1u : 0u) + ((s.ran & 2) ? 1u : 0u);  // (two own places at least)
       if ((s.ran & 2) && both) s.points.pop_back();
       if ((s.ran & 1) && both) s.points.erase(s.points.begin()), s.points.front().starts = true;
       if (!both) s.ran = 0;
