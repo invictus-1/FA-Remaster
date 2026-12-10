@@ -3672,7 +3672,7 @@ struct Panels::Impl {
     }
     if (s->Over()) {  // a finish or seams laid by values: changed in their own panel
       const bool seamsOf = s->kind == "seams";
-      nextTool = kPaintFinish, metalOn = !seamsOf, seamsOn = seamsOf;
+      nextTool = kPaintFinish, metalOn = !seamsOf, seamsOn = seamsOf, wearOn = heatOn = false;
       if (seamsOf) seamsUnit = commands->PaintOpen(), seamsId = s->id, seamsSeen.seed = 0;
       else metalUnit = commands->PaintOpen(), metalId = s->id, metalSeen.seed = 0;
       return;
@@ -4571,7 +4571,8 @@ struct Panels::Impl {
   }
   // What part_thruster takes of an engine. fresh: one not yet set (its heat and what lies at its place are the preset's and the tool's own).
   static std::string EngineValues(const maptool::UnitPart& p, bool fresh) {
-    return "\"size\":" + Number(p.size) + ",\"thickness\":" + Number(std::max(p.thickness, 0.0f)) + ",\"length\":" + Number(std::max(p.length, 0.0f)) + ",\"aim\":" + maptool::Quoted(p.aim.empty() ? "back" : p.aim) +
+    // (a new one without a width of its own sends none: at several exhausts the renderer fits it to the room between them)
+    return "\"size\":" + Number(p.size) + (fresh && p.thickness <= 0 ? std::string() : ",\"thickness\":" + Number(std::max(p.thickness, 0.0f))) + ",\"length\":" + Number(std::max(p.length, 0.0f)) + ",\"aim\":" + maptool::Quoted(p.aim.empty() ? "back" : p.aim) +
            ",\"turn\":" + Number(p.turn) + ",\"lift\":" + Number(p.lift) + ",\"count\":" + std::to_string(std::max(p.count, 0)) + ",\"layout\":" + maptool::Quoted(p.layout == "stack" ? "stack" : "side") +
            ",\"spacing\":" + Number(std::max(p.spacing, 0.0f)) + ",\"detail\":" + Number(std::max(p.detail, 0.0f)) + ",\"mirror\":" + (p.mirror ? "true" : "false") +
            (fresh ? std::string() : ",\"heat\":" + Number(p.thruster.heat) + ",\"anchor\":" + maptool::Quoted(p.thruster.anchor.empty() ? "nozzle" : p.thruster.anchor));
@@ -4928,6 +4929,7 @@ struct Panels::Impl {
   std::vector<ImVec2> wingClicks;  // the root clicked, while the original's outline is copied
   render::Camera wingView;
   int wingGrab = -1;               // the outline's dot held: station * 2, + 1 its trailing one
+  float wingMost[2] = {1, 1};      // the Span and Chord sliders' right ends, held while one is dragged (else they ran away with it)
   // What part_wing takes of a wing's shape: all of it, so that it is what the panel shows.
   static std::string WingValues(const maptool::WingShape& s) {
     std::string all = maptool::WingJson(s);
@@ -5031,7 +5033,7 @@ struct Panels::Impl {
     if (held && wingGrab >= 0 && wingGrab / 2 < static_cast<int>(shown.size()) && ImGui::IsMouseDragging(0, S(2))) {
       const size_t i = static_cast<size_t>(wingGrab / 2);
       maptool::WingStation& t = shown[i];
-      if (i > 0 && i + 1 < shown.size()) t.at = std::clamp(u, shown[i - 1].at + 0.02f, shown[i + 1].at - 0.02f);
+      if (i > 0 && i + 1 < shown.size()) t.at = std::clamp(u, std::min(shown[i - 1].at + 0.02f, t.at), std::max(shown[i + 1].at - 0.02f, t.at));  // (stations closer than that stay)
       if (wingGrab % 2) t.chord = std::clamp(back - t.lead, 0.02f, 10.0f);
       else if (i > 0) {  // (its trailing edge stays where it is; its root's front corner is where the wing begins)
         const float end = t.lead + t.chord;
@@ -5082,13 +5084,14 @@ struct Panels::Impl {
       }
       if (byHand) Gap(6), Hint("Its outline is drawn by hand. A plan takes its place.");
       Gap(10);
+      if (!dragging) wingMost[0] = std::max(PaintSize() * 1.5f, span * 2), wingMost[1] = std::max(PaintSize() * 1.5f, chord * 2);
       float is = span;
-      const Slid longer = Slider("Span", &is, 0.02f, std::max(PaintSize() * 1.5f, span * 2), {.unit = "cm", .as = 100, .bySquare = true, .plain = PaintSize() * 0.25f});
+      const Slid longer = Slider("Span", &is, 0.02f, wingMost[0], {.unit = "cm", .as = 100, .bySquare = true, .plain = PaintSize() * 0.25f});
       if (longer.changed) s.span = is;
       Tip("From its root to its tip");
       Both(&all, longer);
       is = chord;
-      const Slid deeper = Slider("Chord", &is, 0.02f, std::max(PaintSize() * 1.5f, chord * 2), {.unit = "cm", .as = 100, .bySquare = true, .plain = span * 0.45f});
+      const Slid deeper = Slider("Chord", &is, 0.02f, wingMost[1], {.unit = "cm", .as = 100, .bySquare = true, .plain = span * 0.45f});
       if (deeper.changed) s.chord = is;
       Tip("Its root, from front to back");
       Both(&all, deeper);
@@ -5110,7 +5113,9 @@ struct Panels::Impl {
       Tip("Its tip's nose up");
       Both(&all, Slider("Pitch", &s.pitch, -45, 45, {.unit = "\xC2\xB0", .plain = 0}));
       Tip("All of it nose up");
+      const bool folded = s.fold > 0;
       Both(&all, Slider("Fold at", &s.fold, 0, 0.95f, {.unit = "%", .as = 100, .plain = 0}));
+      if (!folded && s.fold > 0 && s.foldAngle == 0) s.foldAngle = 30;  // (a fold begun bends at once, by the Fold slider's own first value)
       Tip("From this share of its span on it bends. 0: no fold");
       if (s.fold > 0) Both(&all, Slider("Fold", &s.foldAngle, -80, 80, {.unit = "\xC2\xB0", .plain = 30})), Tip("Down; below 0 up");
       Both(&all, Slider("Swing", &edit->turn, -180, 180, {.unit = "\xC2\xB0", .plain = 0}));

@@ -1432,8 +1432,8 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
   // (the preferences first: their profiles' names are masked in every part below; see MaskProfileWords)
   std::string prefs;
   const bool havePrefs = !cfg.prefsFile.empty() && ReadWhole(PathOf(cfg.prefsFile), &prefs);
-  // (where the game keeps its key for saved games: app/game_session.cpp SaveKeyFile, beside the preferences)
-  const std::filesystem::path keyFile = cfg.prefsFile.empty() ? std::filesystem::path() : PathOf(cfg.prefsFile).parent_path() / "savegames.key";
+  // (where the game keeps its key for saved games: app/game_session.cpp SaveKeyFile, in the player's folder, else the current one)
+  const std::filesystem::path keyFile = PathOf(cfg.userDir.empty() ? "." : cfg.userDir) / "savegames.key";
   const std::vector<LuaToken> prefsTokens = havePrefs ? LuaTokens(prefs) : std::vector<LuaToken>();
   const std::vector<std::string> profiles = ProfileNames(prefsTokens);
   size_t profileWords = 0, profileStrings = 0;
