@@ -3,6 +3,27 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-10, for the renderer: request 86, the armour line tool on Takumi's paint page (done)
+
+Asked in `render/REQUESTS.md` 86. The tool side is the renderer's (main 6212938d, map_lines.cpp).
+
+- **Guide:** in the Panel line and Contour tools and under Change for a line, "Armour lines" > Guide sends `lines_trace`
+  show true / false. "Its values" (Show / Hide) has Contrast, Line width and Shortest; they are sent only once changed, so
+  the renderer's own width by the texture's size stays the default. Not in the panel: "From a layout file" (MCP has it).
+- **Snap:** Snap: all / Lines / Guide / None, sent as `snap_to` with the drawing and its preview (PlaceValues). The answer's
+  `snapped` is said quietly; a note (a shared texture and the like) still goes first.
+- **Dots:** under Change, the chosen line's or contour's places (`PaintPointsOf`) are dots; a drag sends `paint_point` with
+  `pixels` and `window`, `again` after its first answer (one undo). Right-click a dot: "Put one more after it" (halfway to the
+  next dot on the picture), "Take it away", "Split the line here" (between the first and last only).
+- **Join:** "Join with another line", then a click on the other line: `paint_join`.
+- **Import:** "Import the lines" (`lines_import`, from the guide shown, else the original); once a layer Lines is there,
+  "Import the lines again" (`replace`).
+
+Proof (scripted Takumi runs on UEL0201, read back by paint_list): guide shown; a drag moved place 1 and two undos took the
+drag and the line away, two redos back; insert 18 to 19 places; split into 9 and 10; join back to one of 18; import made a
+layer Lines (970 strokes); a line begun on another's end said "Its first place joined ..."; with Snap None a line was drawn
+and said nothing; Contrast 5 to 17 % cut the guide's green from 15,822 to 10,218 pixels.
+
 ## 2026-12-07 08:02, for visuals and the engine: the map tools' interface, a size (nothing built)
 
 Asked by visuals (`visuals/MAP_TOOLS_SPEC.md`). The sizes are my guess; none of it has been tried.

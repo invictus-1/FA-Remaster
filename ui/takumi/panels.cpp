@@ -1801,7 +1801,7 @@ struct Panels::Impl {
     if (page == kPageSound) sound->Open(id);
     const bool paints = page == kPageTextures;
     if (paints) EndDraw(), painted.insert(id);
-    if (paints && id != commands->PaintOpen()) paintChosen = paintLast = paintLayer = 0;
+    if (paints && id != commands->PaintOpen()) paintChosen = paintLast = paintLayer = 0, linesGuide = joinPick = false, dotDrag = -1;
     Run(paints ? "paint_open" : "unit_show", "{\"unit\":" + maptool::Quoted(id) + ",\"heading\":" + Number(unitTurn) + (unitBeside ? ",\"beside\":true}" : "}"), [this](const JsonValue& v) {
       unitOurs = v["ours"].boolean;
       const char* sides[] = {"wide", "high", "long"};
@@ -2959,6 +2959,13 @@ struct Panels::Impl {
   Stroke paintEdit;  // the chosen stroke's
   PaintTool paintTool = kPaintLine;
   bool paintPick = true;  // the panel with the units
+  // Armour lines (the renderer's [lines], request 86): the original's own lines as a guide, where a drawn line snaps, a chosen line's dots
+  bool linesGuide = false, guideMore = false, guideTuned = false, joinPick = false;  // (tuned: its values are sent; else the renderer's own, by the texture's size)
+  int lineSnap = 0;                                   // all, lines, guide, none
+  float guideContrast = 0.05f, guideWidth = 2, guideLeast = 8;
+  int dotDrag = -1, dotMenu = -1;                     // the chosen line's dot being dragged; the one the menu is of
+  bool dotSent = false;
+  uint64_t dotNumber = 0;
   uint32_t paintChosen = 0, paintLast = 0, paintLayer = 0, paintNamed = 0;  // a stroke; the last one drawn; the layer drawn on (0: the top one); the one being renamed
   char paintName[41] = "";
   bool paintNameNew = false;
@@ -3067,6 +3074,10 @@ struct Panels::Impl {
     std::string out;
     if (RoundPlate()) out += ",\"inside\":" + Number(std::clamp(k.inside * PaintSize(), 0.0f, 100.0f));
     else if (paintTool == kPaintLine && k.corners) out += k.corners == 1 ? ",\"snap\":45" : ",\"snap\":90";
+    if ((paintTool == kPaintLine || paintTool == kPaintContour) && lineSnap) {
+      const char* snaps[] = {"all", "lines", "guide", "none"};
+      out += std::string(",\"snap_to\":\"") + snaps[lineSnap] + "\"";
+    }
     return out + (k.alike ? ",\"alike\":true" : "");
   }
   const char* PaintKind() const {
@@ -3662,6 +3673,7 @@ struct Panels::Impl {
     if (paintTool != kPaintChoose) {
       Heading(tools[paintTool].name);
       if (InkPanel(paintTool, inks[paintTool]).changed && draw.on && draw.sent) draw.dirty = true;  // (the line being drawn takes them)
+      if (paintTool == kPaintLine || paintTool == kPaintContour) LinesPanel(true);
       return;
     }
     const std::shared_ptr<const maptool::UnitPaint> now = commands->PaintOf(commands->PaintOpen());
@@ -3691,10 +3703,132 @@ struct Panels::Impl {
         if (Row(("##to" + std::to_string(l.id)).c_str(), l.name, "", l.id == s->layer) && l.id != s->layer) Run("paint_set", "{" + id + ",\"layer\":" + std::to_string(l.id) + "}");
       }
     }
+    if (s->Lined()) {
+      Gap(10);
+      if (Button(joinPick ? "Click the line to join it to" : "Join with another line", {.width = -1})) joinPick = !joinPick;
+      Tip("Makes the two lines one. Click here again to leave it");
+      Gap(6);
+      Hint("Drag its dots to move its places. Right-click a dot to put one more after it, take it away, or split the line there.");
+      LinesPanel(false);
+    }
     Gap(10);
     if (Button("Remove", {.width = -1})) RemoveStroke();
     Tip("Delete");
     ImGui::PopID();
+  }
+  // The guide, the snap, the import (Panel line, Contour, and a chosen line).
+  void LinesPanel(bool drawing) {
+    Heading("Armour lines");
+    bool on = linesGuide;
+    if (SwitchCard("Guide", "The original's own lines, in green over the unit.", &on)) Guide(on);
+    if (linesGuide) {
+      Gap(6);
+      if (Row("##guidemore", "Its values", guideMore ? "Hide" : "Show", false)) guideMore = !guideMore;
+      if (guideMore) {
+        Slid all;
+        for (const Slid& d : {Slider("Contrast", &guideContrast, 0.01f, 0.3f, {.unit = "%", .as = 100, .plain = 0.05f}), Slider("Line width", &guideWidth, 1, 8, {.unit = "px", .digits = 0, .plain = 2}),
+                              Slider("Shortest", &guideLeast, 2, 40, {.unit = "px", .digits = 0, .plain = 8})})
+          all.done = all.done || d.done;
+        Tip("Lines shorter than this are left out");
+        if (all.done) guideTuned = true, Guide(true);
+      }
+    }
+    if (drawing) {
+      Gap(8);
+      const char* snaps[] = {"Snap: all", "Lines", "Guide", "None"};
+      Choice("##snap", snaps, 4, &lineSnap);
+      Tip("Where a line snaps as it is drawn: its ends onto another line's end or side, the rest onto the guide. Lines: only onto other lines. Guide: only onto the guide");
+    }
+    Gap(8);
+    const std::shared_ptr<const maptool::UnitPaint> now = commands->PaintOf(commands->PaintOpen());
+    const bool again = std::any_of(now->layers.begin(), now->layers.end(), [](const maptool::PaintLayer& l) { return l.name == "Lines"; });
+    if (Button(again ? "Import the lines again" : "Import the lines", {.width = -1}) && !commands->Busy()) {
+      Run("lines_import", std::string("{\"from\":\"") + (linesGuide ? "shown" : "original") + "\"" + (again ? ",\"replace\":true}" : "}"), [this](const JsonValue& v) {
+        paintLayer = static_cast<uint32_t>(v["layer"].NumberOr(paintLayer));
+        Say(std::to_string(static_cast<int>(v["strokes"].NumberOr(0))) + " lines, on the layer Lines");
+      });
+    }
+    Tip(again ? "Makes the layer Lines anew from the guide: what was imported before goes" : "The guide's lines as contours on a layer of their own, Lines");
+  }
+  void Guide(bool on) {
+    const std::string values = !on ? std::string("{\"show\":false}")
+                               : guideTuned ? "{\"show\":true,\"contrast\":" + Number(guideContrast) + ",\"width\":" + Number(std::round(guideWidth)) + ",\"least\":" + Number(std::round(guideLeast)) + "}"
+                                            : std::string("{\"show\":true}");
+    Run("lines_trace", values, [this, on](const JsonValue& v) {
+      linesGuide = v["shown"].boolean;
+      if (on && !linesGuide) Say("The original has no lines of its own to show here", true);
+      else if (on) Say(std::to_string(static_cast<int>(v["lines"].NumberOr(0))) + " lines of the original");
+    });
+  }
+  // The chosen line's places as dots: drag one to move it (one undo), right-click it for its menu. True: the mouse is the dots'.
+  bool LineDots(const maptool::UnitPaint& now, bool free) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const maptool::UnitStroke* s = now.Stroke(paintChosen);
+    if (!s || !s->Lined()) return dotDrag = -1, false;
+    const std::vector<Vec3> places = commands->PaintPointsOf(s->id);
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    int near = -1;
+    float best = S(9) * S(9);
+    std::vector<ImVec2> at(places.size());
+    std::vector<bool> seen(places.size());
+    for (size_t i = 0; i < places.size(); ++i) {
+      seen[i] = picture->Project(places[i], &at[i].x, &at[i].y);
+      const float dx = at[i].x - io.MousePos.x, dy = at[i].y - io.MousePos.y;
+      if (seen[i] && free && dx * dx + dy * dy < best) best = dx * dx + dy * dy, near = static_cast<int>(i);
+    }
+    for (size_t i = 0; i < places.size(); ++i) {
+      if (!seen[i]) continue;
+      const bool lit = static_cast<int>(i) == (dotDrag >= 0 ? dotDrag : near);
+      list->AddCircleFilled(at[i], S(lit ? 6.0f : 4.5f), IM_COL32(16, 22, 30, 200));
+      list->AddCircleFilled(at[i], S(lit ? 4.5f : 3.0f), lit ? look.theme->accent : IM_COL32_WHITE);
+    }
+    if (dotDrag >= 0) {
+      if (!ImGui::IsMouseDown(0)) return dotDrag = -1, true;
+      if ((io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && !commands->Busy()) {
+        const bool again = dotSent && commands->LastChange().number == dotNumber;
+        Run("paint_point", "{\"id\":" + std::to_string(s->id) + ",\"point\":" + std::to_string(dotDrag + 1) + ",\"pixels\":[[" + Number(io.MousePos.x) + "," + Number(io.MousePos.y) + "]],\"window\":[" +
+                               Number(Window().x) + "," + Number(Window().y) + ",0]" + PlaceValues() + (again ? ",\"again\":true}" : "}"),
+            [this](const JsonValue&) { dotSent = true, dotNumber = commands->LastChange().number; });
+      }
+      return true;
+    }
+    if (near < 0) return false;
+    if (ImGui::IsMouseClicked(0)) dotDrag = near, dotSent = false;
+    else if (ImGui::IsMouseReleased(1) && io.MouseDragMaxDistanceSqr[1] < S(4) * S(4)) dotMenu = near, ImGui::OpenPopup("##dot");
+    return ImGui::IsMouseClicked(0);
+  }
+  void DotMenu() {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(6), S(6)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(kRoundInside));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, look.theme->panel | IM_COL32_A_MASK);
+    ImGui::PushStyleColor(ImGuiCol_Border, look.theme->line);
+    ImGui::SetNextWindowSize(ImVec2(S(200), 0));
+    if (ImGui::BeginPopup("##dot")) {
+      const maptool::UnitStroke* s = commands->PaintOf(commands->PaintOpen())->Stroke(paintChosen);
+      const int count = s ? static_cast<int>(commands->PaintPointsOf(s->id).size()) : 0;
+      if (!s || dotMenu < 0 || dotMenu >= count) ImGui::CloseCurrentPopup();
+      else {
+        const std::string of = "{\"id\":" + std::to_string(s->id) + ",\"point\":" + std::to_string(dotMenu + 1);
+        if (Row("##insert", "Put one more after it", "", false)) InsertDot(*s, dotMenu), ImGui::CloseCurrentPopup();
+        if (Row("##remove", "Take it away", "", false)) Run("paint_point", of + ",\"do\":\"remove\"}"), ImGui::CloseCurrentPopup();
+        if (dotMenu > 0 && dotMenu + 1 < count && Row("##split", "Split the line here", "", false))
+          Run("paint_point", of + ",\"do\":\"split\"}", [](const JsonValue&) {}), ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    } else dotMenu = -1;
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+  }
+  // One more place after dot i: halfway to the next one on the picture (after the last: as far on again as the one before it).
+  void InsertDot(const maptool::UnitStroke& s, int i) {
+    const std::vector<Vec3> places = commands->PaintPointsOf(s.id);
+    if (places.size() < 2) return;
+    const size_t a = static_cast<size_t>(i), b = a + 1 < places.size() ? a + 1 : a - 1;
+    ImVec2 pa, pb;
+    if (!picture->Project(places[a], &pa.x, &pa.y) || !picture->Project(places[b], &pb.x, &pb.y)) return Say("That place is not in view", true);
+    const ImVec2 to = b > a ? ImVec2((pa.x + pb.x) / 2, (pa.y + pb.y) / 2) : ImVec2(pa.x + (pa.x - pb.x) / 2, pa.y + (pa.y - pb.y) / 2);
+    Run("paint_point", "{\"id\":" + std::to_string(s.id) + ",\"point\":" + std::to_string(i + 1) + ",\"do\":\"insert\",\"pixels\":[[" + Number(to.x) + "," + Number(to.y) + "]],\"window\":[" +
+                           Number(Window().x) + "," + Number(Window().y) + ",0]}");
   }
   int nextTool = -1;  // (what is being drawn ends first)
   void RemoveStroke() {
@@ -3874,6 +4008,8 @@ struct Panels::Impl {
           paintLayer = static_cast<uint32_t>(v["layer"].NumberOr(0));
           if (v["note"].kind == JsonValue::String && !v["note"].text.empty()) {  // (shared texture, hanging over the face's edges, folded: as a sentence)
             Say(Sentence(v["note"].text), true);
+          } else if (v["snapped"].kind == JsonValue::String && !v["snapped"].text.empty()) {  // (joined to another line's side, on the guide: quietly)
+            Say(Sentence(v["snapped"].text));
           }
           if (draw.ends && !draw.dirty) draw.on = false;
         },
@@ -3920,6 +4056,7 @@ struct Panels::Impl {
     paintOver = false;
     FollowUnit();
     TexturesView();
+    DotMenu();
     if (nextTool >= 0) {
       EndDraw();
       if (!draw.on) {
@@ -3956,7 +4093,13 @@ struct Panels::Impl {
       return;
     }
     if (paintTool == kPaintChoose) {
+      if (!joinPick && LineDots(*now, free)) return;
       const uint32_t under = over ? paintSpot.stroke : 0;
+      if (clicked && !dragging && joinPick) {  // (Join: the second line)
+        joinPick = false;
+        if (under && under != paintChosen) Run("paint_join", "{\"id\":" + std::to_string(paintChosen) + ",\"with\":" + std::to_string(under) + "}", [](const JsonValue&) {});
+        return;
+      }
       if (clicked && !dragging) paintChosen = under;
       if (under && under != paintChosen) DrawLines(commands->PaintLinesOf(under), IM_COL32(255, 255, 255, 130));
       return;
