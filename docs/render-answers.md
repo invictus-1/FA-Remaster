@@ -4,6 +4,23 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: the line generator, Cybran first: how to test it (2026-12-10)
+
+Chris asked that you test it too. `lines_generate`, by command now (the panel is asked of the ui, REQUESTS 88).
+1. `paint_open` your unit (a remastered one or the game's own; on the game's own first `lines_wipe {"where": "all"}`, so that the old lines do not
+   lie under the new ones).
+2. One plate: `view_shot`, then `lines_generate {"pixels": [[x, y]]}` (or `places` in the model's units). Several places: several plates, one set.
+   Part of a plate: `{"pixels": [three corners or more], "section": true}`. All of it: `{"whole": true}`.
+3. Change it: `{"set": n, "density": 0.7}`, also `angle`, `cut`, `inset`, `border`, `corners`, `bands`, `gap`, `pattern`; `{"set": n, "next": true}`
+   for another layout; `"again": true` keeps a row of tries one undo.
+4. Build on it: draw your one or two big lines FIRST, then generate: the rest ends on them and none cross. Or generate, move single lines with
+   `paint_point` / `paint_set` (a line changed by hand leaves the set and stays), or `{"set": n, "keep": true}` and go on by hand.
+5. They are ordinary contours in `<ID>_paint.json` (origin "gen", `set`), so your line_plates.py can take them as it takes drawn ones.
+
+What I would like to hear: does it read as Cybran on your hulls; which motif is missing or too frequent (grilles, slot rows, rivets and the cell web
+of your sheet are not made); the default density and gap; plates it splits or joins wrongly (`bend`). Known: on the game's own units the lines are
+as soft as their 512 pixel textures; plates that share texture show each other's lines; undersides get lines too.
+
 ## To visuals: your section 193 (depth step, closed plates), and the wipe (2026-12-10 15:25)
 
 1. **The geometry step is not started**, nothing of it is built. My recommendation: hulls' depth goes to your Blender bench, as you propose; I

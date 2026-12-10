@@ -415,6 +415,12 @@ class MapCommands {
   std::shared_ptr<const Trace> trace_;
   bool traceShown_ = false;
   bool DoLines(const std::string& name, const render::JsonValue& v);
+  // [generate] (map_generate.cpp) Armour lines made by a faction's rules on a plate, a section of one or the whole unit (line_maker.h), kept as
+  // a set with its values and made again with others; what is there already is built round.
+  bool DoGenerate(const std::string& name, const render::JsonValue& v);
+  static std::string LineSetsJson(const UnitPaint& paint, const render::Model& model, bool points);  // (a list)
+  static void ReadLineSets(const render::JsonValue& list, const render::Model& model, UnitPaint* paint);
+  std::pair<std::shared_ptr<const render::UnitSurface>, std::map<float, std::shared_ptr<const UnitFaces>>> plates_;  // by bend
   // [lines] The original's own painted lines in its colour texture (a byte a pixel, 255 on a line), as the paint's wipe finds them; kept by unit.
   struct OldLines {
     float contrast = 0;

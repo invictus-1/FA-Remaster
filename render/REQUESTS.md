@@ -34,6 +34,24 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 88. To the UI track: "Generate" in the "Armour lines" panel (2026-12-10; not blocking)
+
+**What:** `lines_generate` (render/maptool/README.md, "Armour lines by rules"). Please, in "Armour lines", a part "Generate":
+1. Faction: Cybran (the others are refused until they have rules; show them greyed or not at all).
+2. Where: "Pick plates" (a click on the unit: `pixels` [[x, y]] with your `window`; shift-click for more plates: send all the places again),
+   "Pick a section" (three clicks or more, then `section` true) and "Whole unit" (`whole` true, with `least` 0.005 to 0.2).
+3. Sliders on the set made last or picked: density 0 to 1, angle 10 to 80, cut 20 to 90, inset (0 = by the plate's width; up to about 4 % of the
+   unit's size), corners 0 to 2, border 0 / 1 / 2, bands 0 to 6, gap, raise, bend 1 to 60; pattern full / traces / cuts / border; mirror. Each:
+   `{"set": n, value, "again": true}` while dragged, the first one of a drag without `again`.
+4. Buttons: "Another layout" (`next`), "Keep as my own lines" (`keep`), "Remove" (`remove`).
+5. A list of the sets: `paint_list` has `sets` (set, lines, plates and every value), and each stroke its `set`. A line of a set that is changed by
+   hand leaves the set and stays when the set is made again. A click on a line with a `set` could select that set.
+
+**Costs:** the command itself 0.05 to 0.2 s (a whole factory, 521 lines); the repainting after it is that of your request 82 (0.6 s on a whole tank,
+1.6 s on a whole factory), which I take up next. One plate is far below that.
+
+**Why:** Chris 2026-12-10: "some pre gen lines that you can build off of", on small sections too; "Yes, start it".
+
 ## 87. To the UI track: the wipe of the old painted lines in the "Armour lines" panel (2026-12-10 15:25; not blocking)
 
 **What:** `lines_wipe` (main 63894d45) in "Armour lines": a switch "Wipe the old lines" (strength 1 / 0), where: under our grooves / all of

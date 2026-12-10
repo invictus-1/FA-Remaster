@@ -42,7 +42,8 @@ static void Simplify(std::vector<FlatPoint>* p, float slack) {
   }
 }
 
-UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent) : scale_(scale), extent_(extent) {
+UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent, float bend) : scale_(scale), extent_(extent) {
+  const float facing = bend > 0 ? std::cos(bend * 0.017453293f) : 0.9995f, off = bend > 0 ? 1e30f : extent * 0.0006f;
   // its points welded, each bone for itself
   std::map<std::array<int64_t, 4>, uint32_t> known;
   std::vector<Vec3> at;
@@ -95,7 +96,7 @@ UnitFaces::UnitFaces(const render::UnitSurface& s, float scale, float extent) : 
       for (size_t k = 0; k < 3; ++k)
         for (uint32_t o : beside[std::minmax(t.c[k], t.c[(k + 1) % 3])]) {
           Triangle& other = all[o];
-          if (other.done || Dot(other.normal, n) < 0.9995f || std::any_of(other.c.begin(), other.c.end(), [&](uint32_t c) { return std::fabs(Dot(n, at[c]) - plane) > extent * 0.0006f; })) continue;
+          if (other.done || Dot(other.normal, n) < facing || std::any_of(other.c.begin(), other.c.end(), [&](uint32_t c) { return std::fabs(Dot(n, at[c]) - plane) > off; })) continue;
           other.done = true, group.push_back(o);
         }
     }
@@ -211,6 +212,17 @@ void UnitFaces::FindEdges(const render::UnitSurface& s) {
       }
     }
   });
+}
+
+int UnitFaces::Nearest(const render::UnitSurface& s, const PaintPoint& p) const {
+  int best = -1;
+  float nearest = 1e30f;
+  for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
+    const int on = of_[i / 3];
+    if (on < 0 || s.bones[s.corners[i]] != p.bone || Dot(faces_[static_cast<size_t>(on)].normal, p.normal) < 0.2f) continue;
+    if (const float d = Length(Closest(p.at, s.points[s.corners[i]], s.points[s.corners[i + 1]], s.points[s.corners[i + 2]]) - p.at); d < nearest) nearest = d, best = on;
+  }
+  return nearest * scale_ < extent_ * 0.01f ? best : -1;
 }
 
 int UnitFaces::At(const PaintPoint& p) const {
