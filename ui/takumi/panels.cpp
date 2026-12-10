@@ -382,7 +382,7 @@ struct Panels::Impl {
     if (!dragging || commands->Busy()) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing";
+      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe";
       if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
@@ -2960,6 +2960,7 @@ struct Panels::Impl {
   PaintTool paintTool = kPaintLine;
   bool paintPick = true;  // the panel with the units
   // Armour lines (the renderer's [lines], request 86): the original's own lines as a guide, where a drawn line snaps, a chosen line's dots
+  float wipeNear = 0;  // (the slider's, while it is dragged)
   bool linesGuide = false, guideMore = false, guideTuned = false, joinPick = false;  // (tuned: its values are sent; else the renderer's own, by the texture's size)
   int lineSnap = 0;                                   // all, lines, guide, none
   float guideContrast = 0.05f, guideWidth = 2, guideLeast = 8;
@@ -3749,6 +3750,29 @@ struct Panels::Impl {
       });
     }
     Tip(again ? "Makes the layer Lines anew from the guide: what was imported before goes" : "The guide's lines as contours on a layer of their own, Lines");
+    if (!unitOurs) WipePanel(*now);
+  }
+  // The original's own painted lines wiped (not on a remastered unit: its textures are ours). The paint keeps the values, so an undo shows here too.
+  void WipePanel(const maptool::UnitPaint& now) {
+    Gap(8);
+    const bool on = now.wipe > 0;
+    bool wanted = on;
+    if (SwitchCard("Wipe the old lines", "The lines painted on the original go; yours stay.", &wanted) && !commands->Busy())
+      Run("lines_wipe", wanted ? "{\"strength\":1}" : "{\"strength\":0}", [this, wanted](const JsonValue& v) {
+        if (wanted && v["line_pixels"].NumberOr(0) == 0) Say("The original has no painted lines to wipe here", true);
+      });
+    if (!on) return;
+    Gap(6);
+    const char* where[] = {"Under yours", "All of them"};
+    int all = now.wipeAll ? 1 : 0;
+    if (Choice("##wipewhere", where, 2, &all) && !commands->Busy()) Run("lines_wipe", std::string("{\"strength\":") + Number(now.wipe) + ",\"where\":\"" + (all ? "all" : "under") + "\"}");
+    Tip("Under yours: only the old lines beneath a line or contour you drew");
+    if (now.wipeAll) return;
+    Gap(6);
+    if (!dragging && !commands->Busy()) wipeNear = static_cast<float>(now.wipeNear);
+    const Slid near = Slider("Reach", &wipeNear, 0, 32, {.unit = "px", .digits = 0, .plain = 0});
+    Tip("How far from your line an old one still goes. 0: as wide as the old lines are");
+    Send("lines_wipe", "\"strength\":" + Number(now.wipe) + ",\"near\":" + Number(std::round(wipeNear)), near);
   }
   void Guide(bool on) {
     const std::string values = !on ? std::string("{\"show\":false}")

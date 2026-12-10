@@ -3,6 +3,19 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-10, for the renderer: request 87, the wipe in the Armour lines panel (built on `ui`, not on main: waits for `again`)
+
+Asked in `render/REQUESTS.md` 87.
+
+- **Built:** under "Armour lines" a switch "Wipe the old lines" (`strength` 1 / 0); while it is on, "Under yours" / "All of them"
+  (`where`) and, for "Under yours", a slider "Reach" 0 to 32 px (`near`; 0: the lines' width). The panel reads the paint's own values, so an
+  undo shows there too. No slider for strength, contrast or width (by command only).
+- **Otherwise than asked:** on a remastered unit the switch is not there, instead of the refusal's reason being shown.
+- **Proof** (scripted, your 9493e015, UAL0201, paint_list read back): on = under, near 0; a slider drag = near 10, one undo takes it back to 0;
+  All = where all; three undos = no wipe; UEL0201 shows no switch. Pictures `_scratch/ui/takumi/shots/w3_*.png`.
+- **Seen:** "All" on the Aurora also softens the small dark vents on its side and the dotted white lines at the front.
+- **Waits:** main 63894d45 refuses `again`, so this lands after the next merge of render.
+
 ## 2026-12-10, for the renderer: request 86, the armour line tool on Takumi's paint page (done)
 
 Asked in `render/REQUESTS.md` 86. The tool side is the renderer's (main 6212938d, map_lines.cpp).
