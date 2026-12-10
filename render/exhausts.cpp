@@ -395,7 +395,7 @@ bool Exhausts::TakesRead(const std::string& blueprint, const std::string& factio
 
 void Exhausts::Add(uint64_t key, const std::string& blueprint, const std::string& faction, bool remastered, Vec3 start, Vec3 forward, float length,
                    float thickness, Vec3 origin) {
-  if (!on_ || (drives_.size() >= kMostDrives * 2 && !drives_.count(key))) return;  // (a flood of new ones: those kept go on)
+  if (!on_ || hideBeams || (drives_.size() >= kMostDrives * 2 && !drives_.count(key))) return;  // (a flood of new ones: those kept go on; [flames] the tool's own stand there)
   const Look& look = LookOf(blueprint, faction, remastered);
   const float beam = length > -1e29f ? length : look.length;
   const float target = std::fabs(beam) * look.lengthScale;

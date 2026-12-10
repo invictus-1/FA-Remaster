@@ -90,7 +90,7 @@ void MapCommands::LayFlames() {
     return;
   }
   const render::Model* model = world.models.Unit(flamesShown_);
-  const render::Quat turn{0, -std::sin(f->heading * 0.5f), 0, std::cos(f->heading * 0.5f)};
+  const render::Quat turn{0, std::sin(f->heading * 0.5f), 0, std::cos(f->heading * 0.5f)};  // (as World::FigurePlace turns it)
   const std::shared_ptr<const UnitParts> parts = PartsOf(flamesShown_);
   for (const UnitPart& p : parts->parts) {
     const Kit* kit = KitOf(p.kit);

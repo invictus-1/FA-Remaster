@@ -2101,8 +2101,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // [edgesea] the water's surface over a band of its own (never narrower than the land's)
     if (beyondLand && sculpted && surroundEdgeBandWater > 0) c.beyondMore[0] = std::max(surroundEdgeBandWater, c.beyondLand[1]);
     if (sculpted) c.beyondMore[1] = std::clamp(surroundFarForm, 0.0f, 1.0f);  // [farform]
-    c.beyondMore[2] = look == Look::Modern ? std::clamp(unitFineMetal, 0.0f, 2.0f) : 0.0f;  // [finemetal]
   }
+  // [finemetal] (on every map and without one, the land beyond the map on or off: it is the units' own; until 12-10 it
+  // was set only inside the block above, so --map-ends or no map turned it off)
+  c.beyondMore[2] = look == Look::Modern ? std::clamp(unitFineMetal, 0.0f, 2.0f) : 0.0f;
   set(c.sunDirection, sunDirection);
   set(c.sunColor, haveMap_ ? map.lighting.sunColor : Vec3{1, 1, 1});
   set(c.sunAmbience, haveMap_ ? map.lighting.sunAmbience : Vec3{0.2f, 0.2f, 0.2f});

@@ -65,7 +65,7 @@ void MapCommands::LayExhausts() {
   }
   const render::Model* model = world.models.Unit(exhaustsShown_);
   const float size = Length(exhaustHigh_ - exhaustLow_);
-  const render::Quat turn{0, -std::sin(f->heading * 0.5f), 0, std::cos(f->heading * 0.5f)};  // (as the outline's)
+  const render::Quat turn{0, std::sin(f->heading * 0.5f), 0, std::cos(f->heading * 0.5f)};  // (as World::FigurePlace turns it)
   auto line = [&](Vec3 a, Vec3 b, uint32_t color) { world.toolLines.push_back({f->position + Rotate(turn, a), f->position + Rotate(turn, b), color, 2.0f}); };
   const float top = exhaustHigh_.y + size * 0.012f, back = exhaustLow_.z * 0.5f, nose = exhaustHigh_.z * 0.9f, head = size * 0.05f;
   line({0, top, back}, {0, top, nose}, 0xff30d0ffu), line({0, top, nose}, {head * 0.6f, top, nose - head}, 0xff30d0ffu), line({0, top, nose}, {-head * 0.6f, top, nose - head}, 0xff30d0ffu);
@@ -124,6 +124,7 @@ bool MapCommands::DoThruster(const std::string& name, const JsonValue& v, const 
     const bool insert = yes("insert", false);
     if (at < 1 || at > static_cast<int>(all.size()) + (insert ? 1 : 0)) return *why = "it has sections 1 to " + std::to_string(all.size()), false;
     if (yes("remove", false)) {
+      if (insert) return *why = "insert or remove, not both", false;
       if (all.size() < 2) return *why = "its last section stays", false;
       all.erase(all.begin() + (at - 1));
     } else {
