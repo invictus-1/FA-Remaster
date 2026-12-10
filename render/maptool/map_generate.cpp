@@ -1,0 +1,470 @@
+// [generate] lines_generate (map_commands.h): armour lines made by rules (line_maker.h) on the plates of the open unit. A plate here: the surface
+// that turns no more than `bend` degrees from its largest triangle, flattened along that one's normal; what is made there is laid back on it.
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <set>
+
+#include "../jobs.h"
+#include "../world.h"
+#include "line_maker.h"
+#include "map_commands.h"
+
+namespace maptool {
+
+using render::JsonValue;
+using render::Vec3;
+
+namespace {
+
+std::string Num(double v) {
+  char text[40];
+  std::snprintf(text, sizeof text, "%.6g", std::isfinite(v) ? v : 0.0);
+  return text;
+}
+std::string LowerOf(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+bool YesOf(const JsonValue& v, bool fallback) { return v.kind == JsonValue::Bool ? v.boolean : fallback; }
+Vec3 Over(Vec3 v) { return {-v.x, v.y, v.z}; }
+
+// One plate's triangles in its own plane, to lay what was made flat back on it.
+class Sheet {
+ public:
+  Sheet(const render::UnitSurface& s, const UnitFaces& faces, int which, float scale) : face_(faces.All()[static_cast<size_t>(which)]), scale_(scale) {
+    for (uint32_t t = 0; t * 3 + 2 < s.corners.size(); ++t) {
+      if (faces.Of(t) != which) continue;
+      Corner c[3];
+      Vec3 at[3], n{};
+      for (size_t k = 0; k < 3; ++k) {
+        const uint32_t i = s.corners[t * 3 + k];
+        at[k] = s.points[i] * scale, n = n + s.normals[i];
+        const Vec3 q = at[k] - face_.middle;
+        c[k] = {Dot(q, face_.across), Dot(q, face_.up), Dot(q, face_.normal)};
+      }
+      Vec3 flat = Normalize(Cross(at[1] - at[0], at[2] - at[0]));
+      if (Dot(flat, n) < 0) flat = flat * -1.0f;
+      if (std::fabs((c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y)) > 1e-14f) triangles_.push_back({{c[0], c[1], c[2]}, flat});
+    }
+  }
+  const UnitFace& Face() const { return face_; }
+  // `slack`: how far beside it a place still counts (its nearest triangle's plane goes on so far).
+  bool Lift(FlatPoint p, float slack, PaintPoint* out, float* height = nullptr) const {
+    float best = slack;
+    bool found = false;
+    for (const Triangle& t : triangles_) {
+      const float ax = t.c[1].x - t.c[0].x, ay = t.c[1].y - t.c[0].y, bx = t.c[2].x - t.c[0].x, by = t.c[2].y - t.c[0].y, den = ax * by - bx * ay;
+      const float px = p[0] - t.c[0].x, py = p[1] - t.c[0].y, u = (px * by - bx * py) / den, v = (ax * py - px * ay) / den;
+      float off = 0;
+      if (u < 0 || v < 0 || u + v > 1) {
+        off = 1e30f;
+        for (size_t k = 0; k < 3; ++k) {
+          const Corner &a = t.c[k], &b = t.c[(k + 1) % 3];
+          const float ex = b.x - a.x, ey = b.y - a.y, f = std::clamp(((p[0] - a.x) * ex + (p[1] - a.y) * ey) / std::max(ex * ex + ey * ey, 1e-20f), 0.0f, 1.0f);
+          off = std::min(off, std::hypot(a.x + ex * f - p[0], a.y + ey * f - p[1]));
+        }
+      }
+      if (off > best || (found && off >= best)) continue;
+      best = off, found = true;
+      const float z = t.c[0].z + (t.c[1].z - t.c[0].z) * u + (t.c[2].z - t.c[0].z) * v;
+      if (height) *height = z;
+      if (out) *out = {face_.bone, (face_.Place(p) + face_.normal * z) * (1 / scale_), t.normal, false};
+      if (off <= 0) break;
+    }
+    return found;
+  }
+  FlatPoint Flat(Vec3 at, float* height = nullptr) const {  // (model units)
+    const Vec3 q = at * scale_ - face_.middle;
+    if (height) *height = Dot(q, face_.normal);
+    return {Dot(q, face_.across), Dot(q, face_.up)};
+  }
+
+ private:
+  struct Corner {
+    float x, y, z;
+  };
+  struct Triangle {
+    Corner c[3];
+    Vec3 normal;
+  };
+  UnitFace face_;
+  float scale_;
+  std::vector<Triangle> triangles_;
+};
+
+float ToOutline(const std::vector<FlatPoint>& outline, FlatPoint p) {
+  float best = 1e30f;
+  for (size_t i = 0; i < outline.size(); ++i) {
+    const FlatPoint a = outline[i], b = outline[(i + 1) % outline.size()];
+    const float ex = b[0] - a[0], ey = b[1] - a[1], t = std::clamp(((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / std::max(ex * ex + ey * ey, 1e-20f), 0.0f, 1.0f);
+    best = std::min(best, std::hypot(a[0] + ex * t - p[0], a[1] + ey * t - p[1]));
+  }
+  return best;
+}
+
+// A plate across the unit's middle whose two halves are alike.
+bool HalvesAlike(const UnitFace& f, float extent) {
+  const Vec3 m = f.middle;
+  if (std::fabs(m.x) > extent * 0.01f || std::fabs(f.normal.x) > 0.05f) return false;
+  for (const FlatPoint& p : f.outline) {
+    const Vec3 q = Over(f.Place(p)) - f.middle;
+    if (ToOutline(f.outline, {Dot(q, f.across), Dot(q, f.up)}) > std::max(std::max(f.wide, f.high) * 0.02f, extent * 0.002f)) return false;
+  }
+  return true;
+}
+
+// The face that is this one's on the unit's other side (-1: none).
+int TwinOf(const UnitFaces& faces, int which, float extent) {
+  const UnitFace& f = faces.All()[static_cast<size_t>(which)];
+  int best = -1;
+  float nearest = extent * 0.012f;
+  for (size_t i = 0; i < faces.All().size(); ++i) {
+    const UnitFace& g = faces.All()[i];
+    if (static_cast<int>(i) == which || std::fabs(g.area - f.area) > f.area * 0.1f || Dot(Over(f.normal), g.normal) < 0.97f) continue;
+    if (const float d = Length(g.middle - Over(f.middle)); d < nearest) nearest = d, best = static_cast<int>(i);
+  }
+  return best;
+}
+
+std::vector<FlatPoint> ConvexOf(std::vector<FlatPoint> p) {  // (anticlockwise)
+  std::sort(p.begin(), p.end());
+  std::vector<FlatPoint> h;
+  auto side = [](FlatPoint a, FlatPoint b, FlatPoint c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); };
+  for (int way = 0; way < 2; ++way) {
+    const size_t begin = h.size();
+    for (const FlatPoint& q : p) {
+      while (h.size() >= begin + 2 && side(h[h.size() - 2], h.back(), q) <= 0) h.pop_back();
+      h.push_back(q);
+    }
+    h.pop_back();
+    std::reverse(p.begin(), p.end());
+  }
+  return h;
+}
+
+// The cells of the texture (256 by 256) a face wears.
+std::vector<uint32_t> CellsOf(const render::UnitSurface& s, const UnitFaces& faces, int which) {
+  constexpr float n = 256;
+  std::vector<uint32_t> cells;
+  for (uint32_t t = 0; t * 3 + 2 < s.corners.size(); ++t) {
+    if (faces.Of(t) != which) continue;
+    const auto &a = s.places[s.corners[t * 3]], &b = s.places[s.corners[t * 3 + 1]], &c = s.places[s.corners[t * 3 + 2]];
+    const int parts = std::clamp(static_cast<int>(std::max({std::fabs(b[0] - a[0]), std::fabs(b[1] - a[1]), std::fabs(c[0] - a[0]), std::fabs(c[1] - a[1])}) * n * 2) + 1, 1, 512);
+    for (int i = 0; i < parts; ++i)
+      for (int k = 0; k < parts - i; ++k) {
+        const float u = (static_cast<float>(i) + 0.33f) / static_cast<float>(parts), v = (static_cast<float>(k) + 0.33f) / static_cast<float>(parts);
+        float x = a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v, y = a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v;
+        x -= std::floor(x), y -= std::floor(y);
+        cells.push_back(static_cast<uint32_t>(std::min(y * n, n - 1)) * 256 + static_cast<uint32_t>(std::min(x * n, n - 1)));
+      }
+  }
+  std::sort(cells.begin(), cells.end());
+  cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+  return cells;
+}
+
+// What a stroke of the set covers: its first place's plate.
+int PlateOf(const UnitFaces& faces, const render::UnitSurface& surface, const PaintPoint& at) { return faces.Nearest(surface, at); }
+
+}  // namespace
+
+std::string MapCommands::LineSetsJson(const UnitPaint& paint, const render::Model& model, bool points) {
+  auto list = [&](const std::vector<PaintPoint>& of) {
+    std::string out;
+    for (const PaintPoint& p : of)
+      out += std::string(out.empty() ? "" : ",") + "{\"bone\":" + Quoted(static_cast<size_t>(p.bone) < model.bones.size() ? model.bones[static_cast<size_t>(p.bone)].name : "") + ",\"at\":[" + Num(p.at.x) + "," + Num(p.at.y) + "," + Num(p.at.z) +
+             "],\"normal\":[" + Num(p.normal.x) + "," + Num(p.normal.y) + "," + Num(p.normal.z) + "]}";
+    return "[" + out + "]";
+  };
+  std::string json;
+  for (const LineSet& s : paint.sets) {
+    const LineRule& r = s.rule;
+    const auto lines = std::count_if(paint.strokes.begin(), paint.strokes.end(), [&](const UnitStroke& k) { return k.set == s.id; });
+    json += std::string(json.empty() ? "" : ",") + "{\"set\":" + std::to_string(s.id) + ",\"layer\":" + std::to_string(s.layer) + ",\"lines\":" + std::to_string(lines) + ",\"faction\":" + Quoted(r.faction) + ",\"pattern\":" + Quoted(r.pattern) +
+            ",\"density\":" + Num(r.density) + ",\"inset\":" + Num(r.inset) + ",\"border\":" + std::to_string(r.border) + ",\"corners\":" + Num(r.corners) + ",\"angle\":" + Num(r.angle) + ",\"cut\":" + Num(r.cut) + ",\"bands\":" + std::to_string(r.bands) +
+            ",\"gap\":" + Num(r.gap) + ",\"raise\":" + Num(r.raise) + ",\"seed\":" + std::to_string(r.seed) + ",\"bend\":" + Num(s.bend) + ",\"least\":" + Num(s.least) + ",\"whole\":" + (s.whole ? "true" : "false") + ",\"mirror\":" + (s.mirror ? "true" : "false") +
+            ",\"section\":" + (points ? list(s.section) : s.section.empty() ? "false" : "true") + (points ? ",\"plates\":" + list(s.plates) : ",\"plates\":" + std::to_string(s.plates.size())) + "}";
+  }
+  return "[" + json + "]";
+}
+
+void MapCommands::ReadLineSets(const JsonValue& list, const render::Model& model, UnitPaint* paint) {
+  for (const JsonValue& v : list.items) {
+    LineSet s;
+    s.id = static_cast<uint32_t>(v["set"].NumberOr(0)), s.layer = static_cast<uint32_t>(v["layer"].NumberOr(0));
+    if (!s.id) continue;
+    LineRule& r = s.rule;
+    auto number = [&](const char* name, float was) { return static_cast<float>(v[name].NumberOr(was)); };
+    r.faction = v["faction"].StringOr(r.faction), r.pattern = v["pattern"].StringOr(r.pattern);
+    r.density = number("density", r.density), r.inset = number("inset", r.inset), r.corners = number("corners", r.corners), r.angle = number("angle", r.angle), r.cut = number("cut", r.cut);
+    r.gap = number("gap", r.gap), r.raise = number("raise", r.raise), r.border = static_cast<int>(number("border", 1)), r.bands = static_cast<int>(number("bands", 1)), r.seed = static_cast<int>(number("seed", 1));
+    s.bend = number("bend", s.bend), s.least = number("least", s.least), s.whole = YesOf(v["whole"], false), s.mirror = YesOf(v["mirror"], true);
+    auto read = [&](const JsonValue& of, std::vector<PaintPoint>* to) {
+      for (const JsonValue& p : of.items) {
+        if (p["at"].items.size() < 3 || p["normal"].items.size() < 3) continue;
+        const std::string bone = p["bone"].StringOr("");
+        const auto at = std::find_if(model.bones.begin(), model.bones.end(), [&](const render::ModelBone& b) { return b.name == bone; });
+        auto three = [](const JsonValue& t) { return Vec3{static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number), static_cast<float>(t.items[2].number)}; };
+        if (at != model.bones.end()) to->push_back({static_cast<int>(at - model.bones.begin()), three(p["at"]), three(p["normal"]), false});
+      }
+    };
+    read(v["plates"], &s.plates), read(v["section"], &s.section);
+    paint->next = std::max(paint->next, s.id + 1);
+    paint->sets.push_back(std::move(s));
+  }
+}
+
+bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
+  if (name != "lines_generate") return false;
+  render::ModelCache& models = picture_->world()->models;
+  const std::string unit = LowerOf(v["unit"].StringOr(paintOpen_));
+  if (unit.empty() || paintOpen_ != unit) return Failed(unit.empty() ? "no unit is open: paint_open first" : unit + " is not open: paint_open first"), true;
+  std::string why;
+  if (!ReadPaint(unit, &why)) return Failed(why), true;
+  const render::Model* model = models.Unit(unit);
+  const auto surface = models.Surface(unit);
+  if (!surface) return Failed("the model of " + unit + " cannot be painted on"), true;
+  const Vec3 box = (model->boundsMax - model->boundsMin) * model->scale;
+  const float size = std::max({box.x, box.y, box.z}), extent = Length(box), scale = model->scale;
+  const uint32_t id = static_cast<uint32_t>(v["set"].NumberOr(0));
+  const bool again = YesOf(v["again"], false), last = !undo_.empty() && undo_.back().command == "unit_paint" && undo_.back().unit == unit;
+  UnitPaint p = again && last && !id ? *undo_.back().unitPaintBefore : *PaintOf(unit);  // (as paint_add: the set this one is in place of was never there)
+
+  // the set: a new one, or that one with the values given
+  LineSet set;
+  auto at = std::find_if(p.sets.begin(), p.sets.end(), [id](const LineSet& s) { return s.id == id; });
+  if (id && at == p.sets.end()) return Failed("there is no set " + std::to_string(id) + "; paint_list gives them"), true;
+  if (id) set = *at;
+  else set.rule.gap = size * 0.004f, set.rule.raise = set.rule.gap * 0.5f;
+  if (id && (YesOf(v["remove"], false) || YesOf(v["keep"], false))) {
+    const bool keep = YesOf(v["keep"], false);
+    size_t count = 0;
+    for (UnitStroke& s : p.strokes)
+      if (s.set == id && keep) s.set = 0, ++count;
+    if (!keep) count = std::erase_if(p.strokes, [id](const UnitStroke& s) { return s.set == id; });
+    p.sets.erase(at);
+    ChangePaint(unit, std::move(p), again);
+    return Done("{\"set\":" + std::to_string(id) + (keep ? ",\"kept\":" : ",\"removed\":") + std::to_string(count) + "}"), true;
+  }
+  LineRule& r = set.rule;
+  auto number = [&](const char* value, float was) { return static_cast<float>(v[value].NumberOr(was)); };
+  r.faction = LowerOf(v["faction"].StringOr(r.faction)), r.pattern = LowerOf(v["pattern"].StringOr(r.pattern));
+  if (r.faction != "cybran") return Failed("faction is cybran: the others' rules are not made yet"), true;
+  if (r.pattern != "full" && r.pattern != "traces" && r.pattern != "cuts" && r.pattern != "border") return Failed("pattern is full, traces, cuts or border"), true;
+  const bool half = std::fabs(r.raise - r.gap * 0.5f) < r.gap * 1e-3f;
+  r.density = number("density", r.density), r.inset = number("inset", r.inset), r.corners = number("corners", r.corners), r.angle = number("angle", r.angle), r.cut = number("cut", r.cut);
+  r.gap = number("gap", r.gap), r.raise = number("raise", half ? r.gap * 0.5f : r.raise), r.border = static_cast<int>(number("border", static_cast<float>(r.border))), r.bands = static_cast<int>(number("bands", static_cast<float>(r.bands)));
+  r.seed = static_cast<int>(v["seed"].NumberOr(r.seed)) + (id && YesOf(v["next"], false) ? 1 : 0);
+  set.bend = number("bend", set.bend), set.least = number("least", set.least), set.mirror = YesOf(v["mirror"], set.mirror), set.whole = YesOf(v["whole"], set.whole);
+
+  // where
+  std::vector<PaintPoint> named;
+  if (!v["places"].items.empty()) {
+    for (const JsonValue& t : v["places"].items) {
+      PaintPoint q;
+      if (t.items.size() < 3 || !PlaceOn(*surface, {static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number), static_cast<float>(t.items[2].number)}, "nearest", &q)) return Failed("nothing of " + unit + " is at that place"), true;
+      named.push_back(q);
+    }
+  } else if (!v["pixels"].items.empty()) {
+    const size_t which = static_cast<size_t>(v["picture"].NumberOr(1)) - 1;
+    const bool own = v["window"].items.size() == 3;
+    if (!own && (which >= shots_.size() || shotMap_ != ground_.map)) return Failed("there is no such picture of this map: view_shot first"), true;
+    const float across = own ? static_cast<float>(v["window"].items[0].number) : static_cast<float>(shotWidth_), down = own ? static_cast<float>(v["window"].items[1].number) : static_cast<float>(shotHeight_);
+    for (const JsonValue& t : v["pixels"].items) {
+      std::vector<PaintPoint> one;
+      if (t.items.size() < 2 || !PaintPath(own ? camera : shots_[which].camera, {{static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number)}}, across, down, unit, "fill", &one, &why)) return Failed(why), true;
+      named.push_back(one.front());
+    }
+  }
+  for (PaintPoint& q : named) q.normal = FlatNormalAt(*surface, q), q.starts = false;
+  const bool section = YesOf(v["section"], false);
+  if (section && named.size() < 3) return Failed("a section has three corners or more: pixels or places"), true;
+  if (!named.empty()) {
+    set.whole = false;
+    if (section) set.section = named, set.plates = {named[0]};
+    else set.section.clear(), set.plates = named;
+  }
+  if (!id && named.empty() && !set.whole) return Failed("pixels or places of the plates, or whole, are needed"), true;
+
+  if (plates_.first != surface) plates_ = {surface, {}};
+  std::shared_ptr<const UnitFaces>& kept = plates_.second[set.bend];
+  if (!kept) kept = std::make_shared<const UnitFaces>(*surface, scale, extent, set.bend);
+  const std::shared_ptr<const UnitFaces> faces = kept;
+
+  // its lines before go; and those of other sets on a plate named now (whole plates of theirs and of this one)
+  if (!id) set.id = p.next++;
+  std::erase_if(p.strokes, [&](const UnitStroke& s) { return s.set == set.id; });
+  std::vector<int> on;  // the plates
+  size_t shared = 0;
+  if (set.whole) {
+    std::set<int> theirs;
+    for (const LineSet& s : p.sets)
+      if (s.id != set.id)
+        for (const PaintPoint& q : s.plates)
+          if (const int f = PlateOf(*faces, *surface, q); f >= 0) {
+            theirs.insert(f);
+            if (const int t = TwinOf(*faces, f, extent); s.mirror && t >= 0) theirs.insert(t);
+          }
+    std::vector<int> order(faces->All().size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return faces->All()[static_cast<size_t>(a)].area > faces->All()[static_cast<size_t>(b)].area; });
+    std::vector<uint8_t> worn(256 * 256);  // (where plates wear the same part of the texture the largest gets the lines, the others show them too: two layouts there would cross)
+    for (const int i : order) {
+      const UnitFace& f = faces->All()[static_cast<size_t>(i)];
+      if (f.area / std::max({f.wide, f.high, 1e-9f}) < set.least * size || theirs.contains(i)) continue;
+      const int twin = set.mirror ? TwinOf(*faces, i, extent) : -1;
+      if (f.middle.x < -extent * 0.01f && twin >= 0) continue;  // (its twin wears the lines for both)
+      const std::vector<uint32_t> cells = CellsOf(*surface, *faces, i);
+      if (static_cast<size_t>(std::count_if(cells.begin(), cells.end(), [&](uint32_t c) { return worn[c]; })) > cells.size() / 3) {
+        ++shared;
+        continue;
+      }
+      for (const uint32_t c : cells) worn[c] = 1;
+      if (twin >= 0)
+        for (const uint32_t c : CellsOf(*surface, *faces, twin)) worn[c] = 1;
+      on.push_back(i);
+    }
+    if (on.empty()) return Failed("no plate of " + unit + " is as wide as that: a smaller least, or a larger bend"), true;
+  } else {
+    for (const PaintPoint& q : set.plates)
+      if (const int f = PlateOf(*faces, *surface, q); f >= 0 && std::find(on.begin(), on.end(), f) == on.end()) on.push_back(f);
+    if (on.empty()) return Failed("there is no plate there"), true;
+    if (set.section.empty())
+      for (LineSet& s : p.sets) {
+        if (s.id == set.id || s.whole || !s.section.empty()) continue;
+        std::erase_if(s.plates, [&](const PaintPoint& q) {
+          const int f = PlateOf(*faces, *surface, q);
+          return std::any_of(on.begin(), on.end(), [&](int o) { return o == f || (s.mirror && set.mirror && TwinOf(*faces, o, extent) == f); });
+        });
+      }
+    if (set.section.empty())
+      std::erase_if(p.strokes, [&](const UnitStroke& s) {
+        if (!s.set || s.points.empty()) return false;
+        const auto of = std::find_if(p.sets.begin(), p.sets.end(), [&](const LineSet& k) { return k.id == s.set; });
+        if (of != p.sets.end() && !of->section.empty()) return false;
+        const int f = PlateOf(*faces, *surface, s.points[s.points.size() / 2]);
+        return std::any_of(on.begin(), on.end(), [&](int o) { return o == f || (s.mirror && set.mirror && TwinOf(*faces, o, extent) == f); });
+      });
+  }
+
+  const std::string layerName = v["layer"].StringOr("Lines");
+  auto layer = v["layer"].kind != JsonValue::String && set.layer ? std::find_if(p.layers.begin(), p.layers.end(), [&](const PaintLayer& l) { return l.id == set.layer; }) : p.layers.end();
+  if (layer == p.layers.end()) layer = std::find_if(p.layers.begin(), p.layers.end(), [&](const PaintLayer& l) { return l.name == layerName; });
+  if (layer == p.layers.end()) p.layers.push_back({p.next++, layerName}), layer = p.layers.end() - 1;
+  set.layer = layer->id;
+
+  // the lines already there, both sides of a mirrored one
+  std::vector<std::vector<PaintPoint>> there;
+  for (const UnitStroke& s : p.strokes) {
+    const PaintLayer* l = p.Layer(s.layer);
+    if (!s.Lined() || (l && !l->show)) continue;
+    for (const UnitStroke& copy : PaintCopies(s))
+      for (std::vector<PaintPoint>& side : PaintSides(copy, *model)) there.push_back(std::move(side));
+  }
+
+  JsonValue values;
+  values.kind = JsonValue::Object;
+  JsonValue kind;
+  kind.kind = JsonValue::String, kind.text = "contour";
+  values.members.push_back({"kind", kind});
+  UnitStroke own;
+  if (!NewStroke(values, unit, &own, &why)) return Failed(why), true;
+  own.origin = "gen", own.layer = set.layer, own.set = set.id;
+  own.raise[0] = own.raise[1] = r.raise;
+  size_t lines = 0, plates = 0, bare = 0;
+  float length = 0;
+  struct PlateMade {
+    std::vector<UnitStroke> strokes;
+    bool bare = false;
+  };
+  std::vector<PlateMade> done(on.size());
+  render::Jobs::Shared().Run(static_cast<int>(on.size()), [&](int number) {  // (each plate by itself: the same lines whatever order they are made in)
+    const int which = on[static_cast<size_t>(number)];
+    PlateMade& mine = done[static_cast<size_t>(number)];
+    const Sheet sheet(*surface, *faces, which, scale);
+    const UnitFace& f = sheet.Face();
+    PlateToLine plate;
+    plate.outline = f.outline, plate.unit = size, plate.picked = !set.whole;
+    plate.seed = static_cast<uint32_t>(std::lround((f.middle.x + 77) / extent * 900) * 73856093 ^ std::lround((f.middle.y + 77) / extent * 900) * 19349663 ^ std::lround((f.middle.z + 77) / extent * 900) * 83492791);
+    bool mirror = set.mirror;
+    if (!set.section.empty()) {
+      std::vector<FlatPoint> corners;
+      bool left = false, right = false;
+      for (const PaintPoint& q : set.section) corners.push_back(sheet.Flat(q.at)), (q.at.x < 0 ? left : right) = true;
+      const std::vector<FlatPoint> hull = ConvexOf(corners);
+      for (size_t i = 0; i < hull.size() && plate.outline.size() > 2; ++i) {
+        const FlatPoint a = hull[i], b = hull[(i + 1) % hull.size()];
+        plate.outline = CutOff(plate.outline, b[1] - a[1], a[0] - b[0], (b[1] - a[1]) * a[0] - (b[0] - a[0]) * a[1]);
+      }
+      if (left && right) mirror = false;
+    } else if (mirror && HalvesAlike(f, extent)) {
+      plate.halved = true, plate.middle[0] = -f.across.x, plate.middle[1] = -f.up.x, plate.middle[2] = f.middle.x;
+      const float l = std::max(std::hypot(plate.middle[0], plate.middle[1]), 1e-9f);
+      for (float& m : plate.middle) m /= l;
+    } else if (mirror && TwinOf(*faces, which, extent) < 0) mirror = false;
+    const float slack = std::max(r.gap * 0.5f, extent * 0.0005f), tall = extent * 0.006f;
+    for (const std::vector<PaintPoint>& t : there)
+      for (size_t i = 1; i < t.size(); ++i) {
+        if (t[i].starts) continue;
+        float h[2], z[2];
+        const FlatPoint a = sheet.Flat(t[i - 1].at, &h[0]), b = sheet.Flat(t[i].at, &h[1]);
+        const bool here[2] = {sheet.Lift(a, slack, nullptr, &z[0]) && std::fabs(z[0] - h[0]) < tall, sheet.Lift(b, slack, nullptr, &z[1]) && std::fabs(z[1] - h[1]) < tall};
+        if ((here[0] || here[1]) && Dot(t[here[0] ? i - 1 : i].normal, f.normal) > 0.5f) plate.there.push_back({a, b});
+      }
+    const std::vector<MadeLine> made = MakeLines(plate, r);
+    if (made.empty()) {
+      mine.bare = true;
+      return;
+    }
+    const float step = std::max(extent * 0.006f, r.gap), least = std::max(r.gap * 0.05f, extent * 2e-4f) / scale;
+    for (const MadeLine& line : made) {
+      UnitStroke s = own;
+      s.size = r.gap * line.wide, s.mirror = mirror;
+      bool going = false;
+      for (size_t i = 0; i + 1 < line.at.size(); ++i) {
+        const FlatPoint a = line.at[i], b = line.at[i + 1];
+        const int parts = std::clamp(static_cast<int>(std::hypot(b[0] - a[0], b[1] - a[1]) / step) + 1, 1, 400);
+        for (int k = i ? 1 : 0; k <= parts; ++k) {
+          const float t = static_cast<float>(k) / static_cast<float>(parts);
+          PaintPoint q;
+          if (!sheet.Lift({a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t}, slack, &q)) {  // (a hole in the plate)
+            going = false;
+            continue;
+          }
+          q.starts = !going, going = true;
+          s.points.push_back(q);
+        }
+      }
+      // (a place alone makes no line)
+      std::vector<PaintPoint> whole;
+      for (size_t i = 0; i < s.points.size(); ++i)
+        if (!s.points[i].starts || (i + 1 < s.points.size() && !s.points[i + 1].starts)) whole.push_back(s.points[i]);
+      s.points = Simpler(whole, least);
+      if (s.points.size() >= 2) mine.strokes.push_back(std::move(s));
+    }
+  });
+  for (PlateMade& d : done) {
+    ++(d.bare ? bare : plates);
+    for (UnitStroke& s : d.strokes) {
+      for (size_t i = 1; i < s.points.size(); ++i)
+        if (!s.points[i].starts) length += Length(s.points[i].at - s.points[i - 1].at) * scale;
+      if (p.strokes.size() >= 5000) return Failed("a unit has 5000 strokes at most: fewer plates (least), or less density"), true;
+      s.id = p.next++;
+      p.strokes.push_back(std::move(s));
+      ++lines;
+    }
+  }
+  if (!lines && !id) return Failed("that plate is too small or too narrow for lines of this gap and inset"), true;
+  std::erase_if(p.sets, [&](const LineSet& s) { return s.id != set.id && std::none_of(p.strokes.begin(), p.strokes.end(), [&](const UnitStroke& k) { return k.set == s.id; }); });  // (those that have none left)
+  at = std::find_if(p.sets.begin(), p.sets.end(), [&](const LineSet& s) { return s.id == set.id; });
+  if (at == p.sets.end()) p.sets.push_back(set);
+  else *at = set;
+  ChangePaint(unit, std::move(p), again);
+  return Done("{\"set\":" + std::to_string(set.id) + ",\"layer\":" + std::to_string(set.layer) + ",\"lines\":" + std::to_string(lines) + ",\"plates\":" + std::to_string(plates) + (bare ? ",\"too_small\":" + std::to_string(bare) : "") + (shared ? ",\"shared\":" + std::to_string(shared) : "") + ",\"length\":" + Num(length) +
+              ",\"density\":" + Num(r.density) + ",\"gap\":" + Num(r.gap) + ",\"raise\":" + Num(r.raise) + ",\"seed\":" + std::to_string(r.seed) + "}"),
+         true;
+}
+
+}  // namespace maptool
