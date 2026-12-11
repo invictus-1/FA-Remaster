@@ -5815,7 +5815,8 @@ void World::Render() {
   float large[4];
   if (lights.shade && hullShade && haveMap_ && lights.LargeReach(&large[0], &large[1], &large[2], &large[3])) {
     const float waterAt = map.water.present ? map.water.elevation : -1e30f;
-    meshes.ForEachAdded([&](const Model* model, const float* row0, const float* row1, const float* row2, const float* color, bool scenery) {
+    // ([standswalk] the frame's own list alone: every model of the listed groups is scenery, which stands for no light)
+    meshes.ForEachAddedOwn([&](const Model* model, const float* row0, const float* row1, const float* row2, const float* color, bool scenery) {
       if (scenery || !model || !model->ok || model->lods.empty()) return;
       if (row0[3] < large[0] - 24 || row2[3] < large[1] - 24 || row0[3] > large[2] + 24 || row2[3] > large[3] + 24) return;  // (no large light reaches it)
       const ModelLod& l = model->lods[0];
