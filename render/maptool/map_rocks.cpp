@@ -1,6 +1,7 @@
 // [rocks] The rock_ commands: a rock tried on the ground, made again at every change of its values (rock_maker.h), and the player's own
 // rocks: <work>/props/<name>/, served at kOwnProps/<name>/, placed as any prop, and copied to each map that uses them.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -102,7 +103,8 @@ struct MapCommands::RockTry {
   render::Camera before;
   float liftBefore = 0;
   RockFiles made;
-  std::string name;  // saved as, the last time
+  bool whole = false;  // (a draft: not)
+  std::string name;    // saved as, the last time
   bool look = true;  // the view goes there
 };
 
@@ -118,13 +120,73 @@ struct MapCommands::RockBytes {
   }
 };
 
+// What rock_open, rock_set, undo and redo wait for is one rock to be shown; rock_save and rock_more wait for files to be kept.
 struct MapCommands::RockWork {
+  struct Kept {
+    std::string name;
+    RockValues values;
+  };
   RockValues values;
-  std::shared_ptr<RockTry> opened;  // rock_open's (null: rock_set)
-  RockBytes stone, ground;          // (the other thread's until `made` is there)
+  std::shared_ptr<RockTry> opened;  // rock_open's
+  std::string answer;               // undo's and redo's, without its last bracket
+  std::vector<Kept> keep;           // rock_save's, rock_more's
+  bool place = false;               // rock_save's
+  std::shared_ptr<const RockTry> there;  // the rock that stands there, if `keep`'s one is just that
+  std::string making, props, packer;     // the folder they are written and packed in, the one they are kept in; texconv
+  RockBytes stone, ground;               // (the other thread's until `made` is there)
   std::string why;
   RockFiles files;
-  std::future<bool> made;  // (last: the first to go, so that the rest outlives the thread)
+  size_t ready = 0;  // of `keep`: packed, to be put in their place
+  std::atomic<bool> stop = false;
+  std::future<bool> made;
+
+  // Closed in between: what is ready is kept, the rest of a set is not begun.
+  ~RockWork() {
+    stop = true;
+    if (made.valid()) made.wait();
+    std::string lost;
+    if (!PutInPlace(&lost)) std::fprintf(stderr, "moho64map: rock: %s\n", lost.c_str());
+  }
+  bool Make() {
+    for (RockBytes* b : {&stone, &ground})
+      if (!b->material.empty() && !b->Unpack()) return why = "the material " + b->material + " cannot be read", false;
+    if (keep.empty()) return files = MakeRock(values, *stone.surface, ground.surface.get(), kTried, false), true;
+    for (const Kept& k : keep) {
+      if (stop && ready) break;
+      const std::string folder = making + "/" + k.name;
+      RockFiles its = there ? Called(there->made, k.name) : MakeRock(k.values, *stone.surface, ground.surface.get(), k.name, false);
+      its.files.emplace_back("rock.json", ValuesJson(k.values) + "\n");
+      if (!WriteFiles(folder, its.files, &why)) return false;
+      Pack(packer, {folder});
+      ++ready;
+    }
+    return true;
+  }
+  bool PutInPlace(std::string* wrong) {
+    std::error_code error;
+    for (; ready; --ready, keep.erase(keep.begin())) {
+      const std::filesystem::path from(making + "/" + keep.front().name), to(props + "/" + keep.front().name);
+      std::filesystem::create_directories(to, error);
+      std::vector<std::filesystem::path> files;
+      for (auto it = std::filesystem::directory_iterator(from, error); !error && it != std::filesystem::directory_iterator(); it.increment(error)) files.push_back(it->path());
+      for (const std::filesystem::path& f : files)
+        if (!error) std::filesystem::rename(f, to / f.filename(), error);
+      if (error) return ready = 0, *wrong = to.string() + " could not be written", false;
+      std::error_code no;
+      std::filesystem::remove(from, no);  // (empty now)
+    }
+    return true;
+  }
+  // The same rock under another name: its files' names and the ones its blueprint gives.
+  static RockFiles Called(const RockFiles& rock, const std::string& name) {
+    RockFiles out = rock;
+    for (auto& [file, bytes] : out.files) {
+      file = name + file.substr(std::strlen(kTried));
+      if (!file.ends_with(".bp")) continue;
+      for (size_t at = 0; (at = bytes.find(kTried, at)) != std::string::npos; at += name.size()) bytes.replace(at, std::strlen(kTried), name);
+    }
+    return out;
+  }
 };
 
 std::string MapCommands::OwnPropPath(const std::string& name) { return std::string(render::kOwnProps) + name + "/" + name + "_prop.bp"; }
@@ -153,12 +215,13 @@ bool MapCommands::IsRockMaterial(const std::string& name) { return IsMaterial(na
 
 bool MapCommands::MakeTried(const RockValues& values, bool draft, std::string* why) {
   if (!RockSurfaceOf(values.material, &rockSurface_, why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, why))) return false;
-  ShowTried(values, MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, kTried, draft));
+  ShowTried(values, MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, kTried, draft), !draft);
   return true;
 }
 
-void MapCommands::ShowTried(const RockValues& values, RockFiles made) {
+void MapCommands::ShowTried(const RockValues& values, RockFiles made, bool whole) {
   rock_->values = values;
+  rock_->whole = whole;
   rock_->made = std::move(made);
   const std::string folder = std::string(render::kOwnProps) + kTried + "/";
   for (const auto& [name, bytes] : rock_->made.files)
@@ -167,31 +230,67 @@ void MapCommands::ShowTried(const RockValues& values, RockFiles made) {
   ShowProps();
 }
 
-bool MapCommands::BeginRock(const RockValues& values, const std::shared_ptr<RockTry>& opened, std::string* why) {
-  auto work = std::make_shared<RockWork>();
+bool MapCommands::BeginRock(const RockValues& values, const std::shared_ptr<RockWork>& work, std::string* why) {
   if (!RockBytesOf(values.material, rockSurface_, &work->stone, why) || (values.soil > 0 && !RockBytesOf(values.ground, rockGround_, &work->ground, why))) return false;
-  work->values = values, work->opened = opened;
-  work->made = std::async(std::launch::async, [w = work.get()] {
-    for (RockBytes* b : {&w->stone, &w->ground})
-      if (!b->material.empty() && !b->Unpack()) return w->why = "the material " + b->material + " cannot be read", false;
-    w->files = MakeRock(w->values, *w->stone.surface, w->ground.surface.get(), kTried, false);
-    return true;
-  });
-  rockWork_ = std::move(work);
+  work->values = values;
+  work->making = work_ + "/props_making", work->props = PropFolder(), work->packer = TexconvThere(texconv);
+  work->made = std::async(std::launch::async, [w = work.get()] { return w->Make(); });
+  rockWork_ = work;
   return true;
+}
+
+bool MapCommands::BeginUndoneRock(const RockValues& values, const std::string& answer) {
+  const auto work = std::make_shared<RockWork>();
+  work->answer = answer;
+  std::string why;
+  return BeginRock(values, work, &why) || (Failed(why), true);
 }
 
 // (no other command runs in between: the rock that stands there is the one it was begun from)
 bool MapCommands::GoOnRock() {
   if (rockWork_->made.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
   const std::shared_ptr<RockWork> work = std::exchange(rockWork_, nullptr);
-  if (!work->made.get()) return Failed(work->why), true;
+  if (!work->made.get()) return propsOf_.clear(), Failed(work->why), true;
   rockSurface_ = work->stone.surface;
   if (work->ground.surface) rockGround_ = work->ground.surface;
+  if (!work->keep.empty()) return RocksKept(work.get()), true;
   if (work->opened) CloseRock(false), rock_ = work->opened;
-  ShowTried(work->values, std::move(work->files));
-  Done(work->opened ? RockOpened(work->opened) : RockWasSet(work->values));
+  ShowTried(work->values, std::move(work->files), true);
+  Done(work->opened ? RockOpened(work->opened) : !work->answer.empty() ? work->answer + "," + RockJson().substr(1) + "}" : RockWasSet(work->values));
   return true;
+}
+
+void MapCommands::RocksKept(RockWork* work) {
+  std::vector<std::string> names;
+  for (const RockWork::Kept& k : work->keep) names.push_back(k.name);
+  std::string why;
+  if (!work->PutInPlace(&why)) return Failed(why);
+  for (const std::string& n : names) {
+    ServeProp(n);
+    picture_->world()->RenewProp(OwnPropPath(n));  // (one of that name that stands there already)
+    for (const render::OverlayProp& p : ground_.props->placed)
+      if (ground_.props->kinds[p.kind] == OwnPropPath(n)) ground_.unsaved = true;  // (the map has a copy of the old one)
+  }
+  propsOf_.clear();  // (prop_list has them now)
+  if (queue_.front().name == "rock_more") {
+    std::string list = Quoted(rock_->name);
+    for (const std::string& n : names) list += "," + Quoted(n);
+    return Done("{\"saved\":[" + list + "]}");
+  }
+  rock_->name = names.front();
+  const std::string kind = OwnPropPath(names.front());
+  std::string json = "{\"saved\":" + Quoted(names.front()) + ",\"prop\":" + Quoted(kind.substr(1, kind.size() - 9));
+  if (work->place) {  // it stays where it stands, as a prop; the one being made is put away
+    Change change{"prop_place", ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
+    render::OverlayProp p = rock_->at;
+    p.number = ground_.props->NextNumber();
+    p.kind = ground_.props->Kind(kind);
+    change.props.added.push_back(p);
+    CloseRock(false);
+    ChangeProps(std::move(change));
+    json += ",\"number\":" + std::to_string(p.number);
+  }
+  Done(json + "}");
 }
 
 // The view comes near, if it is asked to.
@@ -260,26 +359,6 @@ std::vector<std::string> MapCommands::OwnProps() const {
 
 void MapCommands::ServeProp(const std::string& name) {
   if (!vfs_->Exists(OwnPropPath(name))) vfs_->Mount(PropFolder() + "/" + name, render::kOwnProps + name);
-}
-
-bool MapCommands::SaveRock(const std::string& name, const RockValues& values, std::string* why) {
-  if (!RockSurfaceOf(values.material, &rockSurface_, why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, why))) return false;
-  RockFiles made = MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, name, false);
-  made.files.emplace_back("rock.json", ValuesJson(values) + "\n");
-  return WriteFiles(PropFolder() + "/" + name, made.files, why);
-}
-
-void MapCommands::RocksSaved(const std::vector<std::string>& names) {
-  std::vector<std::string> folders;
-  for (const std::string& n : names) folders.push_back(PropFolder() + "/" + n);
-  Pack(TexconvThere(texconv), folders);
-  for (const std::string& n : names) {
-    ServeProp(n);
-    picture_->world()->RenewProp(OwnPropPath(n));  // (one of that name that stands there already)
-    for (const render::OverlayProp& p : ground_.props->placed)
-      if (ground_.props->kinds[p.kind] == OwnPropPath(n)) ground_.unsaved = true;  // (the map has a copy of the old one)
-  }
-  propsOf_.clear();  // (prop_list has them now)
 }
 
 // The player's own props that stand on the open map, copied to it: `folder` gets one folder each.
@@ -375,7 +454,11 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     fresh->name = called;
     if (!picture_->world()->LandThere(fresh->at.x, fresh->at.z)) return failed("there is no land there: off the map, and no land outside it");
     fresh->look = v["look"].kind != JsonValue::Bool || v["look"].boolean;
-    if (v["draft"].kind != JsonValue::Bool || !v["draft"].boolean) return BeginRock(values, fresh, &why) || failed(why);
+    if (v["draft"].kind != JsonValue::Bool || !v["draft"].boolean) {
+      const auto work = std::make_shared<RockWork>();
+      work->opened = fresh;
+      return BeginRock(values, work, &why) || failed(why);
+    }
     if (!RockSurfaceOf(values.material, &rockSurface_, &why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, &why))) return failed(why);  // (before the one that stands there goes)
     CloseRock(false);
     rock_ = fresh;
@@ -395,35 +478,25 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     }
     Take(v, &values);
     if (!rockFrom_) rockFrom_ = std::make_shared<RockValues>(rock_->values);  // (what undo goes back to: from before the first draft)
-    if (v["draft"].kind != JsonValue::Bool || !v["draft"].boolean) return BeginRock(values, nullptr, &why) || failed(why);
+    if (v["draft"].kind != JsonValue::Bool || !v["draft"].boolean) return BeginRock(values, std::make_shared<RockWork>(), &why) || failed(why);
     if (!MakeTried(values, true, &why)) return failed(why);
     return done(RockJson() + "}");
   }
   if (name == "rock_save") {
     if (!good(called)) return failed("name takes small letters, digits and _, a letter first, at most 40");
-    if (!SaveRock(called, rock_->values, &why)) return failed(why);
-    RocksSaved({called});
-    rock_->name = called;
-    const std::string prop = OwnPropPath(called).substr(1, OwnPropPath(called).size() - 9);
-    if (v["place"].kind == JsonValue::Bool && v["place"].boolean) {  // it stays where it stands, as a prop; the one being made is put away
-      Change change{"prop_place", ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
-      render::OverlayProp p = rock_->at;
-      p.number = ground_.props->NextNumber();
-      p.kind = ground_.props->Kind(OwnPropPath(called));
-      change.props.added.push_back(p);
-      CloseRock(false);
-      ChangeProps(std::move(change));
-      return done("{\"saved\":" + Quoted(called) + ",\"prop\":" + Quoted(prop) + ",\"number\":" + std::to_string(p.number) + "}");
-    }
-    return done("{\"saved\":" + Quoted(called) + ",\"prop\":" + Quoted(prop) + "}");
+    const auto work = std::make_shared<RockWork>();
+    work->keep.push_back({called, rock_->values});
+    work->place = v["place"].kind == JsonValue::Bool && v["place"].boolean;
+    if (rock_->whole) work->there = rock_;
+    return BeginRock(rock_->values, work, &why) || failed(why);
   }
   // rock_more
   if (rock_->name.empty()) return failed("rock_save first: the others are named after it");
-  std::string base = rock_->name;
+  const std::string base = rock_->name;
   const std::vector<std::string> own = OwnProps();
-  std::vector<std::string> names;
+  const auto work = std::make_shared<RockWork>();
   RockValues values = rock_->values;
-  for (int n = 2; names.size() < static_cast<size_t>(v["count"].number); ++n) {
+  for (int n = 2; work->keep.size() < static_cast<size_t>(v["count"].number); ++n) {
     const std::string next = base + "_" + std::to_string(n);
     if (std::find(own.begin(), own.end(), next) != own.end()) continue;
     if (!good(next)) return failed("the name is too long for a set: rock_save with a shorter one first");
@@ -431,13 +504,9 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     // (no two of a set the same size)
     const float by = 0.8f + 0.1f * static_cast<float>(n * 7 % 5);
     values.width = rock_->values.width * by, values.height = rock_->values.height * by;
-    if (!SaveRock(next, values, &why)) return failed(why);
-    names.push_back(next);
+    work->keep.push_back({next, values});
   }
-  RocksSaved(names);
-  std::string list = Quoted(base);
-  for (const std::string& n : names) list += "," + Quoted(n);
-  return done("{\"saved\":[" + list + "]}");
+  return BeginRock(rock_->values, work, &why) || failed(why);
 }
 
 }  // namespace maptool

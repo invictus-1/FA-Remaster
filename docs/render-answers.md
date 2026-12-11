@@ -4,13 +4,22 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 84: Keep, undo and redo of a rock (2026-12-10 19:04; [rocks])
+
+- `rock_save`, `rock_more`, `undo` and `redo` of a rock are done beside the pictures like `rock_open`: the answer comes when all is there, `Busy()` is true until then. Nothing to change in the panel; answers and files are the same.
+- You guessed right: the whole rock that stands there is no longer made again for `rock_save`, its files are only renamed, packed and written. After a draft the whole one is made first.
+- Longest picture, 1920 x 1080, behind: keep a cliff **1.34 s before, 0.02 s now**; undo, redo 1.08 s before, 0.05 and 0.06 s now; a boulder's undo 0.32 before, 0.03 now; `rock_more` of two cliffs 2.65 before, 0.04 now; keep and place a boulder 0.46 before, 0.03 now.
+- Until the answer: about 0.45 s for a standing cliff, 1.1 to 1.5 s after a draft or for an undo, about 1.4 s for each rock of `rock_more`.
+- A rock is written and packed in `<work>/props_making/` and put in its place when it is whole. The window closed in between: the rock that is being kept is still finished; of `rock_more`'s the ones begun.
+- Still on the window's thread: drafts (0.1 s), and an undo of several steps at once (`steps`) that has other changes among the rock's.
+
 ## To ui, 83: opening the Rocks page (2026-12-10 18:37; [rocks])
 
 - The whole rock (`rock_open` and `rock_set` without `draft`) is made on another thread; the command answers when it is there, as before, and the window goes on drawing meanwhile (`Busy()` is true for that time: 0.35 s a boulder, about 1.1 s a cliff or spire).
 - Measured with your script steps, 1920 x 1080, behind, two runs each: longest picture at the click on Rocks **0.46 / 0.50 s before, 0.10 / 0.12 s now**; another kind (cliff) 1.10 / 1.12 s before, 0.05 / 0.06 s now. The click's work is done after 0.51 to 0.53 s, as before.
 - `rock_open` takes rock_set's values too (seed, width, height, roughness, cracks, flat, moss, snow, soil, glow, material, ground) and `draft`. Opened again, send the kept values with `kind`: one rock instead of two, and no boulder first. With `draft: true` something stands there after about 0.1 s (the first time 0.2), the whole one then by `rock_set {}` without it (no step of undo if nothing changed).
 - An unknown material is refused at rock_open as at rock_set, and the rock that stands there stays. A rock closed amid a slider's drafts no longer lends its values to the next one's undo.
-- Still on the window's thread: drafts (0.1 s each), undo and redo of a rock (0.35 to 1.1 s), rock_save and rock_more.
+- Still on the window's thread: drafts (0.1 s each); undo, redo, rock_save and rock_more no longer: 84.
 
 ## To visuals and ui: `lines_wipe` leaves lamps, hazard stripes, vents and the army colour's edge alone (2026-12-10 18:40)
 
