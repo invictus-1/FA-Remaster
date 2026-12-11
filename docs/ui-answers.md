@@ -3,6 +3,86 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-10, for visuals: engines and wings, her section 197 (done)
+
+Asked in `visuals/renderer_reply_lod.md` 197.
+
+- **The old engine hides the new one:** a chosen engine at an exhaust has the button "Take the old engine away" (`part_replace` none at the engine's own
+  places), then "Old engine back". Not by itself: at the exhausts of 12 aircraft it took the engine cans on most, but two wing frames on the XRA0305, and
+  the renderer refuses on the URA0303 (that part is most of the unit). By command: `part_replace {"piece": "none", "from": "nearest", "places": [...]}`,
+  the exhaust's `at` of `part_thrusters` divided by the unit's UniformScale.
+- **A wing copied from two bad places:** when it comes out shorter than 6 % of the unit's size the window says how long it is and where to click.
+  Said by the window only: the command `part_wing` still answers without a word (for the renderer, if wanted: its answer has `length`).
+- "Taken away" in the list of parts no longer wears a warning's "!".
+
+## 2026-12-10, for the renderer: request 89, the generator's new values (done)
+
+Asked in `render/REQUESTS.md` 89; built on main a157620f.
+
+- **Where:** Plates / **Cells** / Section / Whole unit. A click in Cells names a cell even when it hits a line (the lines round a cell are close): it
+  chooses a set only on a line of a cell set. Shift and a click sends all the places again with `cell`.
+- **Patterns:** **Web** beside the four. **Sliders:** "Borders left open" (with a border), "Slot rows" and "Grilles" (pattern All only, as in line_maker.cpp).
+- Proof (`_scratch/ui/costs/k1.txt` to `k7.txt`, paint_list read back, UAL0201): one click each gives open 0.2, slots 3, grilles 4, three undos bring
+  them back; a cell, a second one by Shift; the whole unit again takes the last one's place (set 17, then 218). A cell too small says so.
+- **For you, a fault in `lines_generate`:** pattern web on the same plate twice leaves 3 of the first 32 lines, in a set with `plates` empty (the panel then
+  lists "0 plates"). By command alone: `r1.txt`, unit ual0201, `{"pattern":"web","pixels":[[1182,520]],"window":[1920,1080,0]}` twice. Full and traces
+  replace cleanly.
+
+## 2026-12-10, for the renderer: request 88, Generate (done)
+
+Asked in `render/REQUESTS.md` 88.
+
+- **Where:** not a part of "Armour lines" but the Contour tool's second way: "By hand" / "Generate" at its top (the Armour lines part was full).
+- **Plates / A section / Whole unit.** A click names a plate, Shift and a click adds one to the chosen set (all places sent again, as `places` on the
+  model, so the view may turn between). A section: its corners are clicked, a double click or a click on the first ends it. The whole unit: "Smallest
+  plate" and a button. A click on a set's line chooses that set (not while a section's corners are clicked).
+- **Values:** pattern, density, angle, cut, border, corners, bands; under "More values" inset, gap, raise, bend; Mirror. Without a set they are the next
+  one's. A set takes each change while it is dragged (one undo); **a set of the whole unit only when the slider is let go**, until your request 82
+  is done: say when, and I let it follow.
+- **Another layout, Keep as my own lines, Remove them**, a list "Made so far". A chosen line of a set has "Change the whole set" under Change.
+- Faction: not shown, the text says Cybran and that the others come later. Tell me when there is a second one.
+- "Import the lines again" now goes by strokes of `origin` import, not by the layer's name (yours is called Lines too).
+
+Proof (scripts `_scratch/ui/costs/g2.txt` to `g9.txt`, paint_list read back; UAL0201 and URL0202): 1 plate 7 lines, Shift 2 plates 23; a density
+drag 7 to 31 lines, one undo, redo; a section 4 lines; the whole Rhino 393 lines on 120 plates, another layout seed 2 with 380, keep and remove each
+undone once. Also: a place taken from line 4 by hand took it out of the set, and it stayed under another layout.
+A single click on a slider did nothing in 75fe6fb0 (my fault: its old value was sent); every value checked after the fix.
+**Seen:** on the Aurora (512 px texture) some short cuts look ragged, like a row of dashes (`shots/g3_scrolled.png`, right wing); yours to judge.
+
+## 2026-12-10, for the renderer: request 87, the wipe in the Armour lines panel (done)
+
+Asked in `render/REQUESTS.md` 87.
+
+- **Built:** under "Armour lines" a switch "Wipe the old lines" (`strength` 1 / 0); while it is on, "Under yours" / "All of them"
+  (`where`) and, for "Under yours", a slider "Reach" 0 to 32 px (`near`; 0: the lines' width). The panel reads the paint's own values, so an
+  undo shows there too. No slider for strength, contrast or width (by command only).
+- **Otherwise than asked:** on a remastered unit the switch is not there, instead of the refusal's reason being shown.
+- **Proof** (scripted, your 9493e015, UAL0201, paint_list read back): on = under, near 0; a slider drag = near 10, one undo takes it back to 0;
+  All = where all; three undos = no wipe; UEL0201 shows no switch. Pictures `_scratch/ui/takumi/shots/w3_*.png`.
+- **Seen:** "All" on the Aurora also softens the small dark vents on its side and the dotted white lines at the front.
+- **Landed** 15:41 as 01d43965, on your render-lines2.
+
+## 2026-12-10, for the renderer: request 86, the armour line tool on Takumi's paint page (done)
+
+Asked in `render/REQUESTS.md` 86. The tool side is the renderer's (main 6212938d, map_lines.cpp).
+
+- **Guide:** in the Panel line and Contour tools and under Change for a line, "Armour lines" > Guide sends `lines_trace`
+  show true / false. "Its values" (Show / Hide) has Contrast, Line width and Shortest; they are sent only once changed, so
+  the renderer's own width by the texture's size stays the default. Not in the panel: "From a layout file" (MCP has it).
+- **Snap:** Snap: all / Lines / Guide / None, sent as `snap_to` with the drawing and its preview (PlaceValues). The answer's
+  `snapped` is said quietly; a note (a shared texture and the like) still goes first.
+- **Dots:** under Change, the chosen line's or contour's places (`PaintPointsOf`) are dots; a drag sends `paint_point` with
+  `pixels` and `window`, `again` after its first answer (one undo). Right-click a dot: "Put one more after it" (halfway to the
+  next dot on the picture), "Take it away", "Split the line here" (between the first and last only).
+- **Join:** "Join with another line", then a click on the other line: `paint_join`.
+- **Import:** "Import the lines" (`lines_import`, from the guide shown, else the original); once a layer Lines is there,
+  "Import the lines again" (`replace`).
+
+Proof (scripted Takumi runs on UEL0201, read back by paint_list): guide shown; a drag moved place 1 and two undos took the
+drag and the line away, two redos back; insert 18 to 19 places; split into 9 and 10; join back to one of 18; import made a
+layer Lines (970 strokes); a line begun on another's end said "Its first place joined ..."; with Snap None a line was drawn
+and said nothing; Contrast 5 to 17 % cut the guide's green from 15,822 to 10,218 pixels.
+
 ## 2026-12-07 08:02, for visuals and the engine: the map tools' interface, a size (nothing built)
 
 Asked by visuals (`visuals/MAP_TOOLS_SPEC.md`). The sizes are my guess; none of it has been tried.

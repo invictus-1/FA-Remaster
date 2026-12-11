@@ -49,6 +49,17 @@ ForkThread(function()
     check("a mod that shares nothing keeps its description", Dups.Describe({ uid = 'uid-z', description = "Plain." }, entries), "Plain.")
     check("no description at all: the note alone", string.sub(Dups.Describe({ uid = C }, entries), 1, 14), "FA Remastered:")
 
+    -- a mod that changes the game's own units
+    local D = 'uid-d'
+    local own = {
+        { id = 'uel0401', always = true, leftOut = { uid = D, mod = "Pack D", unit = "Fatboy" }, kept = { uid = 'game', mod = "the game itself", unit = "Fatboy" } },
+        { id = 'ues0401', always = true, leftOut = { uid = D, mod = "Pack D", unit = "Atlantis" }, kept = { uid = 'game', mod = "the game itself", unit = "Atlantis" } },
+    }
+    check("the game's own units stay: the note", Dups.NoteFor(D, own), "FA Remastered: 2 units of this mod are the game's own, changed. The game's versions are used: Atlantis, Fatboy")
+    check("the game's own units stay: the row", Dups.Short(D, own), "2 units left to the game")
+    table.insert(own, { id = 'xxl0009', always = false, leftOut = { uid = D, mod = "Pack D", unit = "Tank" }, kept = { uid = B, mod = "Pack B", unit = "Tank" } })
+    check("and one shared with another mod", Dups.Short(D, own), "2 units left to the game, 1 unit shared with Pack B")
+
     -- the picks of the planted fix mod, read through the mods list
     local mods = import("/lua/mods.lua").AllMods()
     local read = Dups.Load(mods)

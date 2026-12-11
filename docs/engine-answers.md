@@ -4,6 +4,38 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-09: the key for saved games is wiped from memory (ui request 80), for the ui
+
+Batch 236. Nothing of this install's key stays in memory behind a call of `sim/saved_game.h`:
+- `pack::Wipe` (`core/pack.h`) zeroes memory in a way the compiler may not leave out. `pack::Hmac` wipes the two 64-byte
+  blocks it makes of the key (every byte ^ 0x36, ^ 0x5c), both hashes' states and the inner hash before it returns; a
+  `Sha256` made as secret wipes its working values after every block.
+- `SaveGame`, `ReadSavedGame`, `CheckSavedGame` and `LoadGame` hold the key in a holder that wipes it when the call ends.
+- The key's file is read and written without the C library's buffer, straight into that holder, and no longer through
+  `hostfs` (its 64 KB read buffer on the stack and the string it returned both held the key). It is opened by the path as
+  given, as the saved game's own file is. On Windows a folder with letters outside ASCII is now opened rightly; a key that an
+  earlier build wrote under a wrongly spelled name there is not found again (no such install exists outside the lab).
+**What a wipe cannot cover, so the report's mask stays needed:** a dump taken while a save, a check or a load is at work
+holds the live key; the system's own file cache is not ours to wipe.
+**Proof:** moho64's save test (`MOHO64_SIMHEAP=2`, `MOHO64_SAVE_AT`) now searches the whole stack of its thread, the part no
+longer in use included, for the key's three forms behind `ReadSavedGame`. With `pack::Wipe` taken out for a trial build: found
+once. With it: "nothing of the key lies in this thread's stack". With `MOHO64_SAVE_KEYTEST=plant`: found 32 times (the search
+sees). A save at beat 3000 loaded in a new process: 0 of 3,001 beats differ; a changed and a cut copy refused. 4v4_3 the same
+game over 10,801 beats, the 22 pro replays as before, gate 236: all 37 runs passed, 22 compares identical.
+**Not covered by the search:** the path that makes a new key, and threads other than the calling one (none of them is given
+the key: the parts are hashed there without it). No call or format changed; a save of batch 235's program is another build's.
+
+
+## 2026-12-08: the game's own Fatboy, Atlantis and Megalith with Savers Unitspack on (render request 84), for the renderer and the ui
+
+A local fix mod `savers-unitspack-fix` (the lab's `local_mod_fixes`, uid `33b0f399-c0b1-414d-abe4-38a93bb5e12a`) never registers
+the pack's uel0401, ues0401 and xrl0403. Headless, in both load orders, the three have the game's own file, mesh, weapons and
+bones; the pack's own units stay. Until the mod versions are made on our models (Chris): taking a unit's entry out of the
+fix's `duplicates.lua` gives it back to the pack.
+**ui:** on with the mod `51705a9a-a569-424a-80af-264222051555v37`, as the other fixes (a row in `data/hook/lua/mods.lua`, the name in
+`app/main.cpp`'s list). In its `duplicates.lua` `kept.uid` is `'game'`, the game itself and no mod: the mods manager's "With both
+mods on ... the stronger or newer one" needs other words there, for example "always left out of this mod, the game's own are used".
+
 ## 2026-12-07: what a loaded mission's screen was missing (Sim::PostLoadSync), for the ui
 
 A mission saved while a portrait's video played stood still for good after the load: the scripts wait for the interface's

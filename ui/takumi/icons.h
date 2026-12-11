@@ -59,6 +59,9 @@ inline constexpr const char* kPanelLine = "M9 5h9l5 6v6 M23 11h8";
 inline constexpr const char* kBolts = "M13.500 10a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0 M17 10h6";
 inline constexpr const char* kVent = "M12 2.500h16v15H12z M15.500 6.500h9 M15.500 10h9 M15.500 13.500h9";
 inline constexpr const char* kDrop = "M20 2c3 4 5.500 6.700 5.500 10a5.500 5.500 0 0 1-11 0C14.500 8.700 17 6 20 2z";
+inline constexpr const char* kMark = "M13 4.500l6 5.500-6 5.500 M20 4.500l6 5.500-6 5.500";
+inline constexpr const char* kContour = "M10 16h7l5-5h8 M10 12h5.500l5-5h9.500";
+inline constexpr const char* kPlating = "M11 3h8v6h-8z M21 3h8v6h-8z M11 11h11v6H11z M24 11h5v6h-5z";
 inline constexpr const char* kFinish = "M13 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M16.500 9a4 4 0 0 1 3-3";
 }  // namespace icon
 }  // namespace takumi

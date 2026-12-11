@@ -1548,6 +1548,28 @@ Seen once each, and I think caused by the walk's haste, not by us: singleevent.l
 once), effectutilities.lua:918 in X1CA_006 (a unit my sweep killed while it was gating in);
 "IssueTransportLoad: Couldn't find any units to load" in X1CA_004 and 005 (in 004 the sweep had killed them that second).
 
+### 80. The key for saved games stays in memory after a save or a load (2026-12-09 10:30, a finding of the Fable lead's check; not blocking)
+
+To the engine. **DONE** (2026-12-09: the engine's batch 236, on main as f4713da6: pack::Wipe, Hmac and a secret Sha256 wipe their blocks, the four save / load calls hold the key in a holder that wipes, the key file is read without the C library's buffer; answer in docs/engine-answers.md. The report's mask stays for a dump taken while a save or load is at work.)
+
+- **What I read** (your files, read only): `src/sim/saved_game.cpp` SaveGame, ReadSavedGame, CheckSavedGame and LoadGame
+  each hold the key as `pack::Digest key{}` on the stack, and InstallKey reads it through `hostfs::ReadFile` into a
+  string on the heap; `src/core/pack.cpp` Hmac holds it twice more on the stack as `in[64]` (each byte ^ 0x36) and
+  `outer[64]` (^ 0x5c), and the Sha256 object copies a block into its own buffer. None of these is wiped when the
+  function ends.
+- **Why it matters:** a crash dump and a freeze dump hold every thread's whole stack, and both go into a problem
+  report, which players pass around. A dump written during a save (a freeze dump after ten seconds of a long save is
+  the likely case) holds the key itself; one written later can hold what was left on the stack. With the key, or with
+  the two pad blocks, anybody can seal a file that this install then loads, and `saved_game.h` says a save is memory
+  with function pointers in it. The header already says "Keep the key out of problem reports".
+- **What ui has done:** the report now masks the key in every dump it packs, in three forms: as it is, ^ 0x36 and
+  ^ 0x5c (`ui/user/report.cpp` MaskSaveKey; the report's suite job plants all three and checks the zips). That covers
+  what a report carries, also for a dump written in the middle of a save.
+- **What I ask of you, when it suits you:** wipe the key material when it is no longer needed (the `key` digests, the
+  string InstallKey read it into, Hmac's `in` and `outer`, the two Sha256 objects), with something the compiler may
+  not drop (SecureZeroMemory / explicit_bzero, or a volatile loop). Then a dump that never reaches a report (one a
+  player sends by hand) is clean too. No change of a call or a format.
+
 ## To the renderer track
 
 ### 1. The world's picture inside the interface
@@ -3274,6 +3296,73 @@ tools are fully there we should be able to refine and really fine tune it". Want
    (`__has_include`), so that it can land first. The page in the window and the commands share one state inside.
 3. render/build.py: in place of the six names, every `.cpp` of `ui/sound` but `device_sdl` and `sound_system` (two more come now:
    `makers`, `recipes`).
+
+### 79. Takumi: armour contour lines and small plating (from Chris via visuals, 2026-12-09 08:08; not blocking)
+
+To the renderer. **DONE** (2026-12-09: his be321b71, on main as 95f6a217: paint kinds `contour` and `plating`, relief and colour in the sheet, not mesh cuts; the window: Textures > Contour and Plating).
+
+- **Why:** Chris on the Cybran T3 aircraft (relayed by visuals, 12-09): "our wings are too straight like the lines. Cybran
+  typically have more angles in their armor lines maybe a tool for armor contours might help too", and "cybran have a mix
+  of smaller platting and larger angular armor lines ... ensure the lines and plating flow properly".
+- **What, two commands for the Parts page (ui makes the panel):**
+  1. A contour cut: on a part or a plate, a bent line from a few clicked places (pixels + window, as paint_add): straight
+     runs with 45-degree jogs, or snapped to follow the part's outline at a set inset (parallel to its edge). It splits the
+     plate along the line with a set gap (a dark joint) and raises the plate on either side a set amount. Values: gap,
+     depth of the joint, raise of each side, inset, snap (free / 45 / outline), ends (stop at first / last place or run to
+     the edge, as visuals' "L-", "-L", "-L-"). Undo in one step; the answer names the new plates.
+  2. A small-plating fill: an area on a part (a drawn field or a plate) filled with small raised plates of a size range on a
+     dark bed, laid along the area's main direction. Values: smallest and largest plate, gap, raise, how uneven, seed.
+- **Reference:** visuals' fine2/a3b_parts.py, Sec3 with bent cuts ("L", points...; "L-" / "-L" / "-L-"), split() + offl()
+  for the gap; visuals says it is free to read or copy the idea.
+- **Added 12-09 from visuals/AIR_TOOLS_SPEC.md section 1:** "follow outline" runs parallel to a chosen edge and turns
+  where it turns (the Revenant's chevron); one side may stay low (a step, not only a groove); small plating: Cybran
+  chamfered corners with some L / stepped plates, UEF rectangles in rows with rivet lines. The air kinds of that spec
+  (thruster, wing, fan, flame preview, six small tools) are visuals' section 184 to you; ui makes their panels after.
+- **Answer:** (none yet)
+
+### 81. Takumi markings: text on a sloped front plate reads upside down; a contour's ends are not kept (2026-12-09, from a test of the Textures page; not blocking)
+
+To the renderer. **DONE** (2026-12-09: his 498fc4bb, on main as 17a910cf: a mark's `slope_up`, yes for every new one, so letters stand up a sloping plate; a contour's `ends` is in the stroke's values and `paint_set {id, ends}` runs it anew; `part_wing` takes `stations: []`. Re-run by ui: "UEF 01" upright on UEL0201's front plate; a drawn contour's ends changed stop / run by the Change panel and undone. The frame beside the letters he could not reproduce: closed unless it is seen again, then the stroke and view_get go to him.)
+
+- **Seen (a helper's test, then re-run by the ui lead, `_scratch/ui/takumi/shots/crop_c.png`):** UEL0201, Textures > Marking >
+  Text "UEF 01", Turn 0, one click on the sloped front plate between the lamps (pixel 820 525 at 1920x1080 after `wheel 3`):
+  the letters stand on their heads for someone looking at the tank's front. On the tracks' top faces the letters' tops
+  point at the nose too (right for a top face, read from behind); on the tracks' side faces they stand upright.
+- **Asked:** a face that slopes (its normal is not nearly straight up) takes "up the slope" as the letters' up, as a side
+  face does; only a nearly level face takes the nose. Turn stays the way to choose otherwise. Yours to judge: if the rule
+  is as you want it, say so and I put a hint under Turn.
+- **Also seen there:** the chosen text's white frame is not where its letters are (the frame is centred on the click, the
+  letters run further left; picture `_scratch/ui/takumi/helper_1209/shots/odd01_text_upside_down.png`).
+- **Small, when you are at it:** a contour's `ends` (first / last / both / none) is not in the stroke's values (`paint_set`
+  with the id alone), so the Change panel cannot show or change it after drawing.
+- **Answer:** (none yet)
+
+### 82. Takumi: after "Import the lines" every change on the unit stops the window for 0.7 s (2026-12-10; not blocking, but felt by hand)
+
+To the renderer. **DONE** 2026-12-10 (833f46cd, main f57cc084; docs/render-answers.md).
+
+- **Measured** (main 63894d45, UEL0201, SETONS_R; docs/ui-takumi-costs.md, scripts s2 to s4 in `_scratch/ui/costs/`): `lines_import`
+  of 970 lines is one frame of 2.0 to 2.4 s. After it a line drawn, an undo or a redo is one frame of 0.67 to 0.70 s each;
+  without the 970 lines no frame is longer than the idle step. A dot dragged over 22 frames takes 7.8 s instead of 2.4.
+- **Read in your code, not profiled:** the import asks `NearestOn` for each of 2,873 places, and that walks every triangle.
+  For the changes: `PaintSheet::Paint` compares a copy of every stroke and hands all strokes to `PaintTile` for each tile;
+  whether that, the upload or the passes in `UnitSkin::Draw` take the time I do not know.
+- **Asked:** a change on one line costs about the same with 970 others as without. The import itself matters less.
+- **To re-run:** `LIB=_scratch/ui/takumi/lib bash _scratch/ui/takumi/go.sh _scratch/ui/costs/s4.txt --map SETONS_R --size 1920x1080`, then
+  the `clock` lines in `_scratch/ui/takumi/run.log` (the clock step is on `ui`, not on main yet).
+- **Answer:** every stroke was compared in other units than its kept copy, so all were painted again. Re-run here with s4.txt: the dot's drag
+  takes 2.4 s with the 970 lines as without (9.1 before), the import one frame of 0.41 s.
+
+### 83. Takumi: opening the Rocks page stops the window for 0.4 s (2026-12-10; not blocking)
+
+To the renderer. **OPEN.**
+
+- **Measured** (docs/ui-takumi-costs.md, "The answer to a click"): the click on Rocks is one picture of 0.42 to 0.48 s; every other page
+  answers in 4 to 30 ms. `rock_open` makes the full rock (`MakeTried(values, false, ...)`) before the first picture.
+- **Asked:** `rock_open` takes the same coarse flag `rock_set` has (or makes the full one over the next pictures); the panel then opens
+  coarse and asks for the full one after. Opened again, the panel sends its kept values right after, so there it is made twice (0.3 s
+  each): `rock_open` taking the values at once would end that too.
+- **Answer:** (none yet)
 
 ## To the visuals track
 

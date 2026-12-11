@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string_view>
@@ -33,21 +34,52 @@ bool Fail(SaveError* why, const char* text) {  // (core/sim_heap.cpp's reasons)
   return Fail(why, code, text);
 }
 
+// This install's key in memory: wiped when its holder goes (ui request 80: a crash or freeze dump holds the stacks, and
+// a dump goes into a problem report).
+struct Key {
+  pack::Digest k{};
+  Key() = default;
+  Key(const Key&) = delete;
+  Key& operator=(const Key&) = delete;
+  ~Key() { pack::Wipe(k.data(), k.size()); }
+};
+
+// The key's file, opened as the saved game's own (core/sim_heap.cpp) and without the C library's buffer, so that the
+// key passes through no memory but the holder's.
+struct KeyFileCloser {
+  void operator()(std::FILE* f) const { std::fclose(f); }
+};
+std::unique_ptr<std::FILE, KeyFileCloser> OpenKeyFile(const std::filesystem::path& file, bool write) {
+#ifdef _WIN32
+  std::FILE* f = _wfopen(file.c_str(), write ? L"wb" : L"rb");
+#else
+  std::FILE* f = std::fopen(file.c_str(), write ? "wb" : "rb");
+#endif
+  if (f) std::setvbuf(f, nullptr, _IONBF, 0);
+  return std::unique_ptr<std::FILE, KeyFileCloser>(f);
+}
+
 // This install's key. make: a new one when there is none yet.
-bool InstallKey(const std::filesystem::path& file, bool make, pack::Digest* key, SaveError* why) {
-  const auto u8 = file.u8string();
-  const std::string name(u8.begin(), u8.end());
-  if (const std::optional<std::string> have = hostfs::ReadFile(name); have && have->size() == key->size()) {
-    std::memcpy(key->data(), have->data(), key->size());
-    return true;
+bool InstallKey(const std::filesystem::path& file, bool make, Key* out, SaveError* why) {
+  pack::Digest* const key = &out->k;
+  if (auto f = OpenKeyFile(file, false)) {
+    uint8_t more;
+    if (std::fread(key->data(), 1, key->size(), f.get()) == key->size() && std::fread(&more, 1, 1, f.get()) == 0 && !std::ferror(f.get()))
+      return true;
+    pack::Wipe(key->data(), key->size());
+    return Fail(why, SaveError::CantOpen, "this install's key cannot be read");
   }
   std::error_code ec;
   if (std::filesystem::exists(file, ec) || ec) return Fail(why, SaveError::CantOpen, "this install's key cannot be read");
   if (!make) return Fail(why, SaveError::NotOurs, "this install has no key yet, so the file is another one's");
   std::random_device random;  // (the system's own source: rand_s, getrandom)
   for (size_t i = 0; i < key->size(); ++i) (*key)[i] = static_cast<uint8_t>(random());
-  if (!hostfs::WriteFile(name, std::string_view(reinterpret_cast<const char*>(key->data()), key->size())))
+  auto f = OpenKeyFile(file, true);
+  const bool wrote = f && std::fwrite(key->data(), 1, key->size(), f.get()) == key->size();
+  if (!(f && std::fclose(f.release()) == 0 && wrote)) {
+    std::filesystem::remove(file, ec);  // (a key written in part would be "cannot be read" for good)
     return Fail(why, SaveError::CantOpen, "this install's key cannot be written");
+  }
   return true;
 }
 
@@ -91,7 +123,7 @@ bool SaveGame(Sim& sim, const std::filesystem::path& file, const std::filesystem
               const std::string& data, SaveError* why) {
   *why = {};
   if (!CanSaveGame(sim)) return Fail(why, SaveError::Busy, "this game does not lie in the block");
-  pack::Digest key{};
+  Key key;
   if (!InstallKey(keyFile, true, &key, why)) return false;
   const simheap::InGame inGame(&sim);
   // (the scripts' garbage stays out of the file: the cycle under way ends, then a whole one)
@@ -105,7 +137,7 @@ bool SaveGame(Sim& sim, const std::filesystem::path& file, const std::filesystem
       std::fclose(f);
     }
   const char* bad = "";
-  const bool ok = simheap::Write(file, key, text, &bad);
+  const bool ok = simheap::Write(file, key.k, text, &bad);
   simheap::SetRoot(kRootData, nullptr);
   delete kept;
   return ok || Fail(why, bad);
@@ -113,33 +145,33 @@ bool SaveGame(Sim& sim, const std::filesystem::path& file, const std::filesystem
 
 bool ReadSavedGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, std::string* text, SaveError* why) {
   *why = {};
-  pack::Digest key{};
+  Key key;
   if (!InstallKey(keyFile, false, &key, why)) return false;
   const char* bad = "";
-  return simheap::ReadText(file, key, text, &bad) || Fail(why, bad);
+  return simheap::ReadText(file, key.k, text, &bad) || Fail(why, bad);
 }
 
 bool CheckSavedGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, SaveError* why) {
   *why = {};
-  pack::Digest key{};
+  Key key;
   if (!InstallKey(keyFile, false, &key, why)) return false;
   const char* bad = "";
-  return simheap::Check(file, key, &bad) || Fail(why, bad);
+  return simheap::Check(file, key.k, &bad) || Fail(why, bad);
 }
 
 bool LoadGame(const std::filesystem::path& file, const std::filesystem::path& keyFile, Vfs* vfs, LoadedGame* out, SaveError* why) {
   *why = {};
-  pack::Digest key{};
+  Key key;
   if (!ReadSavedGame(file, keyFile, &out->text, why) || !InstallKey(keyFile, false, &key, why)) return false;
   if (!Vacate()) return Fail(why, SaveError::Busy, "a game still lies in the block");
   // Twice: the first copy runs the scripts' OnPostLoad for the interface's news and is thrown away.
-  Sim* sim = ReadSim(file, key, vfs, why);
+  Sim* sim = ReadSim(file, key.k, vfs, why);
   if (!sim) return false;
   out->sync = sim->PostLoadSync();
   sim->LeaveBlock();
   simheap::SetRoot(kRootSim, nullptr);
   Vacate();
-  if (!(sim = ReadSim(file, key, vfs, why))) return false;
+  if (!(sim = ReadSim(file, key.k, vfs, why))) return false;
   out->sim.reset(sim);
   const simheap::InGame inGame(sim);
   if (auto* kept = static_cast<std::string*>(simheap::Root(kRootData))) {

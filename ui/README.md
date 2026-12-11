@@ -138,7 +138,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   is written `<user folder>`; in a dump the user's name in paths, the values of environment variables and the user's
   and PC's names are overwritten with `_`, every length kept (Chris's "Yes, masked"). The folder is matched in UTF-8,
   in small letters, in the system code page's bytes and in UTF-16 at any byte, so a name with letters outside ASCII is
-  hidden too. Nothing is sent anywhere (`user/report.cpp`, its own small zip writer on zlib's deflate;
+  hidden too. This install's key for saved games (`savegames.key`) is overwritten too wherever a dump holds it, as
+  it is or as its seal's two pads hold it (2026-12-09: the engine keeps it on the stack while it saves or loads).
+  Nothing is sent anywhere (`user/report.cpp`, its own small zip writer on zlib's deflate;
   `moho64ui_Report([note])`; `tests/report.lua`; the lab's suite/report.sh reads the zips, with a made-up user folder
   and both ways of naming). A report by hand ("Report a Problem": `data/lua/report.lua`) also holds `screenshot.jpg`,
   the game's window as it was when the player asked, taken before the question's box comes up
@@ -457,6 +459,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   Look (`remaster_cloak_look`) and Stealth Veil (`remaster_stealth_veil`). Haze & Mist (`remaster_haze_mist`, a slider
   0..200, 100 = as made, 0 = clear air; the renderer's `World::hazeMist`, 2026-11-09): the clear weather's haze and
   mist, a taste setting no preset level sets; the menu's flight follows it.
+  Fine Metal Detail (`remaster_fine_metal`, the renderer's `World::unitFineMetal`, 2026-12-09): a brushed grain and
+  small scratches on units' bare metal, close up only; ON by default (Chris, after its cost of about 0.15 ms a frame with
+  a unit filling the screen), in the preset levels as Close-up Detail.
   Effects Mirrored in Water (`remaster_water_mirror`, the renderer's `World::waterFxMirror`, 2026-11-10): the water
   mirrors blasts, fire, beams, tracers, trails and shield shells; on from the Medium preset up, Off = none of them.
   Warp-in in Faction Colours (`remaster_warpin_colours`, `World::warpInColours`): on from Low up, Off = the earlier warp-in.

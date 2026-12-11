@@ -9,7 +9,7 @@
 
 -- The entries of every fix mod among `mods` (/lua/mods.lua AllMods(): uid -> mod info with its location) that carries
 -- a duplicates.lua: { { id, leftOut = { uid, mod, unit }, kept = { uid, mod, unit }, always, fix = <the fix mod's
--- name> }, ... }. An entry that lacks a part is left out.
+-- name> }, ... }. An entry that lacks a part is left out. kept.uid 'game': the game's own unit, which the mod defines anew.
 function Load(mods)
     local out = {}
     for _, mod in mods or {} do
@@ -70,6 +70,11 @@ function NoteFor(uid, entries)
     local lines = {}
     for _, other in order do
         local o = others[other]
+        if other == 'game' then
+            table.insert(lines, "FA Remastered: " .. o.count .. (o.count == 1 and " unit of this mod is one of the game's own, changed. The game's version is used: " or " units of this mod are the game's own, changed. The game's versions are used: ")
+                .. Names(table.getn(o.never) > 0 and o.never or o.there))
+            continue
+        end
         table.insert(lines, "FA Remastered: " .. o.count .. (o.count == 1 and " unit of this mod is" or " units of this mod are") .. " also in " .. o.mod
             .. ". With both mods on, one version of each is used, the stronger or newer one:")
         if table.getn(o.here) > 0 then table.insert(lines, "- " .. table.getn(o.here) .. " from this mod: " .. Names(o.here)) end
@@ -82,11 +87,13 @@ end
 -- The few words for the mod's row itself: "18 units shared with Wyvern Battle Pack" (with two mods or more: "... and
 -- 1 other mod"); nil when it shares none.
 function Short(uid, entries)
-    local count, others, first = 0, 0, nil
+    local count, others, first, game = 0, 0, nil, 0
     local seen = {}
     for _, e in entries or {} do
         local other = e.kept.uid == uid and e.leftOut or (e.leftOut.uid == uid and e.kept or nil)
-        if other then
+        if other and other.uid == 'game' then
+            game = game + 1
+        elseif other then
             count = count + 1
             if not seen[other.uid] then
                 seen[other.uid] = true
@@ -95,8 +102,9 @@ function Short(uid, entries)
             end
         end
     end
-    if count == 0 then return nil end
-    return count .. (count == 1 and " unit" or " units") .. " shared with " .. first
+    local kept = game > 0 and (game .. (game == 1 and " unit" or " units") .. " left to the game") or nil
+    if count == 0 then return kept end
+    return (kept and kept .. ", " or "") .. count .. (count == 1 and " unit" or " units") .. " shared with " .. first
         .. (others > 1 and (" and " .. (others - 1) .. (others == 2 and " other mod" or " other mods")) or "")
 end
 

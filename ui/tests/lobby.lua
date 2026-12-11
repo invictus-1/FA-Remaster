@@ -114,7 +114,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("61 rows: Go to Section, 8 headers, 52 options", table.getn(items), 61)
+    check("62 rows: Go to Section, 8 headers, 53 options", table.getn(items), 62)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -203,6 +203,19 @@ for _, key in {'remaster_atmosphere', 'remaster_soft_shadows', 'remaster_weather
 end
 check("Frame Generation off unless chosen", video.remaster_frame_generation.default, 0)
 check("Sea Sparkle off unless chosen (Chris, 2026-11-06: the sea is better without it)", video.remaster_sea_sparkle and video.remaster_sea_sparkle.default, 0)
+do  -- Fine Metal Detail (render request 85; Chris 2026-12-09 after its cost: "Turn it on by default"): in the presets as Close-up Detail
+    local O = import('/lua/options/options.lua')
+    local levels = {}
+    for level = 0, 4 do table.insert(levels, tostring(O.RemasterPresetValues(level).remaster_fine_metal)) end
+    check("Fine Metal Detail on unless chosen, on in the program, in the presets as Close-up Detail (Off: off)",
+        tostring(video.remaster_fine_metal and video.remaster_fine_metal.default) .. " " .. tostring(moho64ui_Looks().fineMetal) .. " " ..
+        table.concat(levels, " "), "1 true 0 1 1 1 1")
+    video.remaster_fine_metal.set('remaster_fine_metal', 0, false)
+    check("Fine Metal Detail switched off in the menu reaches the program", moho64ui_Looks().fineMetal, false)
+    ConExecute("remaster_fine_metal 1")
+    check("and the console's remaster_fine_metal 1 turns it on", moho64ui_Looks().fineMetal, true)
+    video.remaster_fine_metal.set('remaster_fine_metal', 1, false)
+end
 do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
     local O, on = import('/lua/options/options.lua'), false
     for level = 0, 4 do on = on or (O.RemasterPresetValues(level).remaster_frame_generation or 0) ~= 0 end

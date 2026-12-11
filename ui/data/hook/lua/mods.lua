@@ -54,6 +54,7 @@ do
             ['62e2j64a-TOMA-3652-01370-146as555a8u3'] = '12a15f7a-5394-4561-b5ad-bc203e89894d',  -- Total Mayhem: totalmayhem-rework (local)
             ['3ce6feab-04dc-48a9-b945-a31d64c67dd2'] = 'f859cbab-dc93-47d9-b9e9-4c0829015a16',  -- Experimental SACUs: experimental-sacus-fix (local; UEL8301 out of the build menus, Chris 2026-11-05)
             ['51705a9a-a569-424a-80af-254222051555v22'] = 'ad20310d-5523-431b-8531-cd09e950a857',  -- Savers Schlachtfeld: schlachtfeld-fix (local; BlackOps' T2/T3 hydrocarbon plants out of the build menus where Savers' X2000/X3000 line is stronger)
+            ['51705a9a-a569-424a-80af-264222051555v37'] = '33b0f399-c0b1-414d-abe4-38a93bb5e12a',  -- Savers Unitspack: savers-unitspack-fix (local; the game's own Fatboy, Atlantis and Megalith stay, Chris 2026-12-08)
         }
         if type(selected) == 'table' then
             local onDisk = {}

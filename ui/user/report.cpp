@@ -643,6 +643,24 @@ size_t MaskProfileNamesInDump(std::string& dump, const std::vector<std::string>&
   return masked;
 }
 
+// This install's key for saved games (savegames.key beside the preferences; sim/saved_game.h: "Keep the key out of
+// problem reports") masked in a dump with '_': its 32 bytes as they are, and as its seal's two pads hold them (each
+// byte ^ 0x36 and ^ 0x5c: Hmac's blocks, core/pack.cpp). The engine keeps the key and those blocks on the stack while
+// it saves, reads or loads a game and does not wipe them after, so the dump of a crash or of a freeze during or after
+// one can hold them, and with them anybody could seal a file that this install then loads (the Fable lead's check,
+// 2026-12-09, of a doubt of 2026-12-07). The whole file is searched, not only the stacks. Returns how many places.
+size_t MaskSaveKey(std::string& dump, const std::filesystem::path& keyFile) {
+  std::string key;
+  if (keyFile.empty() || !ReadWhole(keyFile, &key) || key.size() != 32) return 0;
+  size_t masked = 0;
+  for (const unsigned pad : {0x00u, 0x36u, 0x5cu}) {
+    std::string form = key;
+    for (char& c : form) c = static_cast<char>(static_cast<unsigned char>(c) ^ pad);
+    for (size_t at = dump.find(form); at != std::string::npos; at = dump.find(form, at + form.size())) dump.replace(at, form.size(), form.size(), '_'), ++masked;
+  }
+  return masked;
+}
+
 // A zip of whole files in memory (deflated by zlib where that is smaller, else stored), UTF-8 names.
 class ZipWriter {
  public:
@@ -864,7 +882,7 @@ std::string Glance(const std::string& log, const std::string& part, bool running
 // (`profiles`: the profiles' names, masked in both)
 void AddCrashedRun(ZipWriter& zip, const std::filesystem::path& log, const std::filesystem::path& dumpFile,
                    const std::string& logPart, const std::string& dumpPart, const std::string& which, std::string* inside,
-                   bool withLog, std::string* glance, const std::vector<std::string>& profiles, size_t* profileWords) {
+                   bool withLog, std::string* glance, const std::vector<std::string>& profiles, size_t* profileWords, const std::filesystem::path& keyFile) {
   std::string text;
   if (withLog && ReadWhole(log, &text)) {
     text = MaskProfileWords(ShortenUserFolder(text), profiles, profileWords);
@@ -874,6 +892,7 @@ void AddCrashedRun(ZipWriter& zip, const std::filesystem::path& log, const std::
   }
   std::string dump;
   if (!ReadWhole(dumpFile, &dump)) return;
+  const size_t keys = MaskSaveKey(dump, keyFile);  // (first: its bytes whole)
   // (the environment's values first: a value holding the user's folder must still match whole)
   const size_t environment = MaskEnvironment(dump);
   const size_t masked = MaskUserNameInPaths(dump);
@@ -885,8 +904,9 @@ void AddCrashedRun(ZipWriter& zip, const std::filesystem::path& log, const std::
              "  Masked with '_', every string keeping its length so the dump stays readable: the values of the\n"
              "  program's environment variables wherever a piece of that block was caught, the user's and the PC's\n"
              "  names (" + std::to_string(environment) + " place(s)), the user's name in paths (" + std::to_string(masked) +
-             " place(s)), the profiles'\n  names (" + std::to_string(names) + " place(s)). Reading it needs the moho64ui.pdb of the commit in that log's head.\n";
-  Logf(LogLevel::Info, "moho64ui: the report: a crash dump put in (%s), masked in %zu + %zu + %zu place(s)", which.c_str(), environment, masked, names);
+             " place(s)), the profiles'\n  names (" + std::to_string(names) + " place(s)), this install's key for saved games (" + std::to_string(keys) +
+             " place(s)). Reading it needs the moho64ui.pdb of the commit in that log's head.\n";
+  Logf(LogLevel::Info, "moho64ui: the report: a crash dump put in (%s), masked in %zu + %zu + %zu + %zu place(s)", which.c_str(), environment, masked, names, keys);
 }
 
 // The freeze dump beside a log (user/freeze_dump.h: written by a second run of the program when the main loop had
@@ -903,9 +923,10 @@ std::filesystem::path FreezeDumpOf(const std::filesystem::path& log) {
 
 // A freeze's dump into the zip as <part>, masked as a crash's; the README's lines
 void AddFreezeDump(ZipWriter& zip, const std::filesystem::path& dumpFile, const std::string& part, const std::string& which, std::string* inside,
-                   const std::vector<std::string>& profiles) {
+                   const std::vector<std::string>& profiles, const std::filesystem::path& keyFile) {
   std::string dump;
   if (dumpFile.empty() || !ReadWhole(dumpFile, &dump)) return;
+  const size_t keys = MaskSaveKey(dump, keyFile);
   const size_t environment = MaskEnvironment(dump);
   const size_t masked = MaskUserNameInPaths(dump);
   const size_t names = MaskProfileNamesInDump(dump, profiles);
@@ -913,8 +934,8 @@ void AddFreezeDump(ZipWriter& zip, const std::filesystem::path& dumpFile, const 
   *inside += "- " + part + ": the dump of " + which + " as it STOOD WITHOUT A FRAME (written from outside by a second run of\n"
              "  the program after ten seconds without one; the file is of " + FileTime(dumpFile) + "): every thread's stack and\n"
              "  registers, as a crash dump, masked the same way (" + std::to_string(environment) + " + " + std::to_string(masked) +
-             " + " + std::to_string(names) + " place(s)). That run's log names each thread's\n  frames under 'freeze: dump written' (places in the image, a crash's kind).\n";
-  Logf(LogLevel::Info, "moho64ui: the report: a freeze dump put in (%s), masked in %zu + %zu + %zu place(s)", which.c_str(), environment, masked, names);
+             " + " + std::to_string(names) + " + " + std::to_string(keys) + " place(s)). That run's log names each thread's\n  frames under 'freeze: dump written' (places in the image, a crash's kind).\n";
+  Logf(LogLevel::Info, "moho64ui: the report: a freeze dump put in (%s), masked in %zu + %zu + %zu + %zu place(s)", which.c_str(), environment, masked, names, keys);
 }
 
 // The screenshot of the report by hand (Chris, 2026-11-27, the ideas' number 3: "Report a Problem" also saves a
@@ -1411,6 +1432,8 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
   // (the preferences first: their profiles' names are masked in every part below; see MaskProfileWords)
   std::string prefs;
   const bool havePrefs = !cfg.prefsFile.empty() && ReadWhole(PathOf(cfg.prefsFile), &prefs);
+  // (where the game keeps its key for saved games: app/game_session.cpp SaveKeyFile, in the player's folder, else the current one)
+  const std::filesystem::path keyFile = PathOf(cfg.userDir.empty() ? "." : cfg.userDir) / "savegames.key";
   const std::vector<LuaToken> prefsTokens = havePrefs ? LuaTokens(prefs) : std::vector<LuaToken>();
   const std::vector<std::string> profiles = ProfileNames(prefsTokens);
   size_t profileWords = 0, profileStrings = 0;
@@ -1444,13 +1467,13 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
     if (!crashed.empty()) {
       const bool isBefore = !before.empty() && Name(crashed) == Name(before);
       if (isBefore)
-        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_before.txt", "dump_before.dmp", "the run before this one, which CRASHED", &inside, false, &glance, profiles, &profileWords);
+        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_before.txt", "dump_before.dmp", "the run before this one, which CRASHED", &inside, false, &glance, profiles, &profileWords, keyFile);
       else
-        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_crash.txt", "dump_crash.dmp", "the last run that crashed", &inside, true, &glance, profiles, &profileWords);
+        AddCrashedRun(zip, crashed, DumpOf(crashed), "log_crash.txt", "dump_crash.dmp", "the last run that crashed", &inside, true, &glance, profiles, &profileWords, keyFile);
     }
     // A freeze's dump: the run before's (it stood and was ended), and this run's own (it stood and went on).
-    if (!before.empty()) AddFreezeDump(zip, FreezeDumpOf(before), "dump_freeze_before.dmp", "the run before this one", &inside, profiles);
-    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(PathOf(log)), "dump_freeze_now.dmp", "this run", &inside, profiles);
+    if (!before.empty()) AddFreezeDump(zip, FreezeDumpOf(before), "dump_freeze_before.dmp", "the run before this one", &inside, profiles, keyFile);
+    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(PathOf(log)), "dump_freeze_now.dmp", "this run", &inside, profiles, keyFile);
   } else if (!log.empty()) {
     // A log named by a launcher: the run before is <name>_prev<.ext>, a crash's dump <log>.dmp beside this log.
     const std::filesystem::path now = PathOf(log);
@@ -1471,15 +1494,15 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
       const std::string when = FileTime(dump);
       if (beforeCrashed)
         AddCrashedRun(zip, before, dump, "log_before.txt", "dump_before.dmp",
-                      "the run before this one, which CRASHED (the dump's file is of " + when + ")", &inside, false, &glance, profiles, &profileWords);
+                      "the run before this one, which CRASHED (the dump's file is of " + when + ")", &inside, false, &glance, profiles, &profileWords, keyFile);
       else
         AddCrashedRun(zip, before, dump, "log_crash.txt", "dump_crash.dmp",
-                      "an earlier run that crashed (the dump's file is of " + when + "; that run's log is no longer kept)", &inside, false, &glance, profiles, &profileWords);
+                      "an earlier run that crashed (the dump's file is of " + when + "; that run's log is no longer kept)", &inside, false, &glance, profiles, &profileWords, keyFile);
     }
     // A freeze's dump lies beside this log under one name, written over at each freeze: this run's when this run's
     // log says it wrote one, else the run before's when that log says so (an older one is no run's in the zip: left).
-    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_now.dmp", "this run", &inside, profiles);
-    else if (dumpedBefore) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_before.dmp", "the run before this one", &inside, profiles);
+    if (dumpedNow) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_now.dmp", "this run", &inside, profiles, keyFile);
+    else if (dumpedBefore) AddFreezeDump(zip, FreezeDumpOf(now), "dump_freeze_before.dmp", "the run before this one", &inside, profiles, keyFile);
   }
   const std::string replay = cfg.currentReplay ? cfg.currentReplay() : std::string();
   if (!replay.empty() && ReadWhole(PathOf(replay), &text)) {

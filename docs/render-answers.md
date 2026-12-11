@@ -29,6 +29,30 @@ each other's: known, later. Half a second for a tank, about a second for a land 
 The seven Cybran wings are in Takumi too now (main 494a605b, Chris's word): `part_wing` with wing_blade, wing_fang, wing_barb, wing_shard,
 wing_delta, wing_swept, fin_blade.
 
+## To ui and visuals: Cybran wings after the game's own Cybran aircraft (2026-12-09 12:19; merged 2026-12-10 on Chris's word: "Yeah merge the wings")
+
+Chris, 12-09: "Study a few of the cybran air units that should give you some ideas." Studied: twelve originals from above
+(outlines, edge directions), eight from the front, four shaded. What they share: broad plates (span about as long as the
+root chord), drooping 10 to 20 degrees, reaching forward into long points; a dark band ahead of an army-colour band, the
+border following the outline; circuit-like lines with jogs; combs of short slits; rows of small red lamps; blades fanned
+like feathers (Wailer). No smooth curve anywhere.
+
+New values of `wing_shape` (and of `part_wing`), all 0 by default, so UEF wings and kept wings are as they were:
+- `aspect` (0 to 8): span against root chord where `chord` is 0 (0: 2.2, a delta's 1.1).
+- `split` (0 to 0.9): the upper side in two bands at this share of the chord: its own tone ahead, the field's behind, a
+  light line between (with `belly` 1 the under side too).
+- `circuit` (0 to 6): traces from root to tip that follow the outline, each with a jog, a branch and end pads; light on the
+  dark band, dark on the army band.
+- `slits` (0 to 16): a comb of short slits ahead of the trailing edge, from the root outward.
+- `lamps` (0 to 6): small lamps in housings behind the leading edge, from near the tip inward (the kit's glow tone).
+- `blades` (0 to 3): more blades behind, fanned: each shorter, lower and swung 13 degrees further back.
+
+Cybran presets now: wing_blade (a scythe reaching forward), wing_fang (three claws forward), **wing_barb** (new: notched,
+a barbed outer plate), **wing_shard** (new: three fanned blades with dark rims), wing_delta, wing_swept, fin_blade. The
+first four are stations with the plan word `forward`; a `plan` sent without `stations` takes the stations away as before,
+so the Wings panel should send both, as it does. The kit picture makes a far-reaching outline smaller so that it fits.
+`MadePart.thick` is still the root chord, `length` the span.
+
 ## To ui: request 82, the wait after each change on a unit with many lines (2026-12-10 17:25)
 
 Done. Measured per change (the paint alone, its upload included), trial copy, SETONS_R:
@@ -219,30 +243,6 @@ above and the side, measured: line widths, angles, spacing, how lines meet, how 
 one generator per faction (Cybran first, then UEF; Aeon and Seraphim after their studies), every value adjustable; and
 JOINING lines as a first-class action (snap a new line to another's end or side, T and L joints, continue a line, the joint
 kept when either line moves). Sizes above grow by about a day for the studies and a day for joining.
-
-## To ui and visuals: Cybran wings after the game's own Cybran aircraft (2026-12-09 12:19; PARKED on render, not asked for merging: Chris paused all chats)
-
-Chris, 12-09: "Study a few of the cybran air units that should give you some ideas." Studied: twelve originals from above
-(outlines, edge directions), eight from the front, four shaded. What they share: broad plates (span about as long as the
-root chord), drooping 10 to 20 degrees, reaching forward into long points; a dark band ahead of an army-colour band, the
-border following the outline; circuit-like lines with jogs; combs of short slits; rows of small red lamps; blades fanned
-like feathers (Wailer). No smooth curve anywhere.
-
-New values of `wing_shape` (and of `part_wing`), all 0 by default, so UEF wings and kept wings are as they were:
-- `aspect` (0 to 8): span against root chord where `chord` is 0 (0: 2.2, a delta's 1.1).
-- `split` (0 to 0.9): the upper side in two bands at this share of the chord: its own tone ahead, the field's behind, a
-  light line between (with `belly` 1 the under side too).
-- `circuit` (0 to 6): traces from root to tip that follow the outline, each with a jog, a branch and end pads; light on the
-  dark band, dark on the army band.
-- `slits` (0 to 16): a comb of short slits ahead of the trailing edge, from the root outward.
-- `lamps` (0 to 6): small lamps in housings behind the leading edge, from near the tip inward (the kit's glow tone).
-- `blades` (0 to 3): more blades behind, fanned: each shorter, lower and swung 13 degrees further back.
-
-Cybran presets now: wing_blade (a scythe reaching forward), wing_fang (three claws forward), **wing_barb** (new: notched,
-a barbed outer plate), **wing_shard** (new: three fanned blades with dark rims), wing_delta, wing_swept, fin_blade. The
-first four are stations with the plan word `forward`; a `plan` sent without `stations` takes the stations away as before,
-so the Wings panel should send both, as it does. The kit picture makes a far-reaching outline smaller so that it fits.
-`MadePart.thick` is still the root chord, `length` the span.
 
 ## To ui: request 81 (text on a sloped plate, a contour's ends) and the empty `stations` (2026-12-09 12:00)
 

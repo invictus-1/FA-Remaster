@@ -556,3 +556,18 @@ counts from the next sound that begins.
 
 Test: `ui/tests/sound_remastered.lua`, three runs (the suite's `sound_remastered`: made, there the second time, a wave that is
 another one).
+
+## "Fine Metal Detail" (built 2026-12-09; the renderer's request 85, render cf465635)
+
+A toggle in the Remastered tab's section Units & Readability, after Close-up Detail (`remaster_fine_metal`, console the
+same; ON by default since Chris's word of 2026-12-09; in the preset levels as Close-up Detail: off at Off, on from Low).
+The tab has 62 rows with it.
+
+On: a brushed grain and sparse small scratches on units' bare metal, seen only close up, none at play zoom (Takumi's
+F7 C). Off is the picture as before. The renderer's switch is `World::unitFineMetal` (0 or 1 from here; it takes up to
+2); the interface sets it in `WorldLooks` from `LookSettings::fineMetal`. First off unless chosen, as Chris wanted to decide after
+seeing it and its cost; the renderer measured about 0.15 ms a frame with a unit filling the screen and nothing at play
+zoom, and Chris said (2026-12-09): "Turn it on by default".
+
+Tests: `lobby.lua` (on unless chosen, on in the program at the start, the five preset levels; switched off in the menu
+it reaches the program, the console's `remaster_fine_metal 1` turns it on; the rows' count).
