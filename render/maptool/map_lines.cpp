@@ -748,6 +748,42 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
       if (slot || std::max(x1 - x0, y1 - y0) + 1 < reach * 5)
         for (const size_t i : part) vent[i] = 1;
     }
+    // what is three pixels thick stays whole where a good part of it stays (a vent's outer bars, with the thin panel lines that run into them)
+    std::vector<uint8_t> thick(all, 0);
+    for (int y = 1; y + 1 < h; ++y)
+      for (int x = 1; x + 1 < w; ++x) {
+        const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+        bool full = true;
+        for (int dy = -1; dy <= 1 && full; ++dy)
+          for (int dx = -1; dx <= 1 && full; ++dx) full = lines[at + static_cast<size_t>(dy * w + dx)] != 0;
+        for (int dy = -1; dy <= 1 && full; ++dy)
+          for (int dx = -1; dx <= 1; ++dx) thick[at + static_cast<size_t>(dy * w + dx)] = 1;
+      }
+    const std::vector<float> stays = vent;
+    for (size_t first = 0; first < all; ++first) {
+      if (thick[first] != 1) continue;
+      part.assign(1, first), thick[first] = 2;
+      int x0 = w, x1 = 0, y0 = h, y1 = 0;
+      size_t kept = 0;
+      auto around = [&](size_t i, auto&& each) {
+        const int x = static_cast<int>(i % static_cast<size_t>(w)), y = static_cast<int>(i / static_cast<size_t>(w));
+        for (int b = std::max(y - 1, 0); b <= std::min(y + 1, h - 1); ++b)
+          for (int a = std::max(x - 1, 0); a <= std::min(x + 1, w - 1); ++a) each(static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a));
+      };
+      for (size_t k = 0; k < part.size(); ++k) {
+        const int x = static_cast<int>(part[k] % static_cast<size_t>(w)), y = static_cast<int>(part[k] / static_cast<size_t>(w));
+        x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        kept += stays[part[k]] > 0;
+        around(part[k], [&](size_t to) {
+          if (thick[to] == 1) thick[to] = 2, part.push_back(to);
+        });
+      }
+      if (kept * 10 < part.size() * 3 || std::max(x1 - x0, y1 - y0) + 1 >= reach * 20) continue;
+      for (const size_t i : part)
+        around(i, [&](size_t to) {
+          if (lines[to]) vent[to] = 1;
+        });
+    }
     std::vector<float> f(all);
     for (size_t i = 0; i < all; ++i) f[i] = !lines[i] ? 0.0f : vent[i] > 0 ? 1.0f : 2.0f;
     f = Spread(f, w, h, 1, true);
