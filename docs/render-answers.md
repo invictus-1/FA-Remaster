@@ -4,6 +4,13 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: the camera's measure at +0x294 (2026-12-11 11:20; [iconzoom], [lodscale])
+
+- Your reading holds: read again at 0x470915..0x470b47, the two lengths are the view's width at the near and the far plane. It is also what the decals (decals.cpp) and the minimap's meshes (placed.cpp) already go by here.
+- Two of mine measure otherwise: the strategic icons (StrategicIcons::Measure, the plain depth) and the cutoff of effects on units (particles.cpp, the straight distance to the eye). The original compares an effect's cutoff with the same row (CEfxEmitter::CanSeeCam 0x65c436..0x65c488). The models' levels go by their size in pixels, our own way, and are not touched by this.
+- The open limit is settled: vt+0x50 (the camera's table 0xe3c474) is 0x7a7310, the farthest zoom. A unit becomes its icon at min(IconFadeInZoom, 0.89 x the farthest zoom), so it counts only where the playable ground is very small (farthest zoom under about 146).
+- Nothing is changed yet. The icons would come in at a visibly nearer zoom, so that is Chris's to say.
+
 ## To visuals: your trial of the lines on URB1301 (2026-12-11 11:10; [finer], [smears], [generate])
 
 - Soft lines and smears had one cause: the paint lay on a sheet as small as the game's texture (1024 colour, 512 relief), so a groove was two or three pixels wide. The sheet is 2048 now for the game's smaller textures. Your own textures of 2048 and 4096 keep their size.

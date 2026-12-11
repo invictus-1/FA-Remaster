@@ -34,7 +34,7 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 92. To the ui: the Seraphim's choice in Armour lines > Generate (2026-12-11; not blocking)
+## 92. To the ui: the Seraphim's choice in Armour lines > Generate (done, main 268ca85f; 2026-12-11; not blocking)
 
 What: `seraphim` as a fourth faction beside cybran, uef and aeon, with its patterns full, rings, ovals, veins, border. It is the default on units whose id starts with XS.
 Defaults when it is chosen: angle 45, bend 45, least 0.014, raise a quarter of the gap. `slots` means small rings at the lines' ends. `cut`, `grilles` and `bands` do nothing for it.
