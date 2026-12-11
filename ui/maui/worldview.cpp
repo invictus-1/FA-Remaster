@@ -1270,7 +1270,8 @@ class WorldView : public Control {
     // StandingSitesForWorld). Each in d800d800 (DrawUnitSkirt 0x85abd0); in ff00ff00 where its skirt touches that of a
     // ghost that can stand and is not lit yet (the ghost's colour still d800d800, 0x854da0; SkirtsTouch) and gamemain's
     // OnDetectAdjacencyBonus(the unit, the ghost's blueprint) says yes (0x83eec0): that ghost is then drawn ff00ff00
-    // too (0x854e5b, 0x854ee0). Left out: a cut by a camera plane at 0x854d7c ([view+0xfc]+0x70; INFERRED a distance).
+    // too (0x854e5b, 0x854ee0). Not round a building the view shows as its icon (0x854d7c: LodAt against the mesh's
+    // IconFadeInZoom, as the economy overlay).
     // Chris, 2026-11-04: "No green building outline for existing buildings like og game".
     std::vector<char> adjacent(scene.ghosts.size(), 0);
     if (building) {
@@ -1284,6 +1285,7 @@ class WorldView : public Control {
       std::vector<StandingSite> standing;
       StandingSitesForWorld(L, inView, &standing);
       for (const StandingSite& s : standing) {
+        if (!(LodIn(cam, w, h, s.site.position) < s.iconFrom)) continue;
         uint32_t color = 0xd800d800u;
         for (size_t i = 0; i < scene.ghosts.size(); ++i) {
           if (!scene.ghosts[i].free || adjacent[i] || !SkirtsTouch(L, s.site, scene.ghosts[i])) continue;
@@ -1432,15 +1434,15 @@ class WorldView : public Control {
   // gives the width of the world the view spans across at a place's depth, in world units; +0x294 is
   // it times the camera's LOD scale (+0x280: cam_DefaultLOD, 1, when the camera is made, 0x46ff46; cam_SetLOD
   // sets it: Camera::lodScale), +0x2a4 it over the view's width in pixels (+0x2bc; so the world units a pixel spans,
-  // which the order lines' widths go by). INFERRED: the steps from those widths to the plane are not
-  // read one by one; for the picture's perspective camera the width at a depth is depth x 2 tan(fovY / 2)
-  // x the view's aspect.
-  float LodAt(const float p[3]) const {
-    const WorldCamera& c = pictureCamera_;
+  // which the order lines' widths go by). (READ 2026-12-11, 0x47066e..0x470b47: the left and right middle points of the
+  // view unprojected on the near and the far plane, their two distances interpolated along the depth.) For the
+  // picture's perspective camera that width is depth x 2 tan(fovY / 2) x the view's aspect.
+  float LodAt(const float p[3]) const { return LodIn(pictureCamera_, pictureW_, pictureH_, p); }
+  float LodIn(const WorldCamera& c, int w, int h, const float p[3]) const {
     const float sh = std::sin(c.heading), ch = std::cos(c.heading), sp = std::sin(c.pitch), cp = std::cos(c.pitch);
     const float back[3] = {sh * cp, sp, ch * cp};  // (from the focus to the eye, as render::Camera::Axes)
     const float depth = c.distance + (c.target[0] - p[0]) * back[0] + (c.target[1] - p[1]) * back[1] + (c.target[2] - p[2]) * back[2];
-    const float aspect = pictureH_ > 0 ? static_cast<float>(pictureW_) / static_cast<float>(pictureH_) : 1.0f;
+    const float aspect = h > 0 ? static_cast<float>(w) / static_cast<float>(h) : 1.0f;
     return depth * 2.0f * std::tan(c.fovY * 0.5f) * aspect * pictureLodScale_;
   }
   // The player's option "Show Waypoint ETAs" (display_eta; /lua/options/options.lua's default is on) as
@@ -1464,12 +1466,13 @@ class WorldView : public Control {
 
   // The names players give their units, under their life bars as the original draws them (FA exe
   // sub_85E0A0, only for units in the life bars' list, never in the minimap; read by a helper,
-  // REQUESTS 23): centred, floor(x - width / 2), a line's height below the bars' lower edge
-  // (INFERRED: that this y is the text's top; the exe's font routine 0x426470 is not read), a black
+  // REQUESTS 23): centred, floor(x - width / 2), its BASELINE a line's height (the font's +0x10, GDI's
+  // tmHeight: 0x42559e) below the bars' lower edge (READ 2026-12-11: CD3DFont::Render2D 0x426580 draws from the
+  // baseline, 0x85e251 adds the height alone; ours put the text's top there, an ascent too low), a black
   // shadow one pixel right and down, then the text in its colour. The picture gives the bars of
   // the frame about to be shown (WorldPicture::LifeBarAnchors), so the names are of that moment.
   // Then a unit's selection sets ("1 3 ", sub_85E3A0, read by a helper): centred a line below the
-  // point the custom name's routine gives back, which is the name's LEFT edge and top (so with a
+  // point the custom name's routine gives back, which is the name's LEFT edge and baseline (so with a
   // name the sets are centred on its left edge: the original's own way), or below the bars' anchor
   // when the unit has no name; the same font, shadow and rule of the life bars' list.
   void DrawCustomNames(lua_State* L, DrawTarget& target, const Rect& r) {
@@ -1480,24 +1483,24 @@ class WorldView : public Control {
     std::vector<WorldSource::BarAnchor> anchors;
     UserState::From(L)->config().world->ViewLifeBarAnchors(ViewNumber(), &anchors);  // ([views] this view's own)
     const FontMetrics m = GetFontMetrics(style.font, style.size);
-    auto line = [&](const std::string& text, float px, float py, uint32_t color, float* left, float* top) {
+    auto line = [&](const std::string& text, float px, float py, uint32_t color, float* left, float* baseline) {
       const float w = StringAdvance(style.font, style.size, text);
-      *left = std::floor(px - w * 0.5f), *top = std::floor(py + m.height);
-      DrawString(target, style.font, style.size, text, r.x0 + *left + 1, r.y0 + *top + 1 + m.ascent, 0xff000000u);
-      DrawString(target, style.font, style.size, text, r.x0 + *left, r.y0 + *top + m.ascent, color);
+      *left = std::floor(px - w * 0.5f), *baseline = std::floor(py + m.height);
+      DrawString(target, style.font, style.size, text, r.x0 + *left + 1, r.y0 + *baseline + 1, 0xff000000u);
+      DrawString(target, style.font, style.size, text, r.x0 + *left, r.y0 + *baseline, color);
     };
     for (const WorldSource::BarAnchor& a : anchors) {
       float px = a.x, py = a.y;
       if (const std::string* name = names ? CustomNameOf(L, a.unit) : nullptr) {
-        float left = 0, top = 0;
-        line(*name, a.x, a.y, style.color, &left, &top);
-        px = left, py = top;  // (what the name's routine returns: the sets go under it)
+        float left = 0, baseline = 0;
+        line(*name, a.x, a.y, style.color, &left, &baseline);
+        px = left, py = baseline;  // (what the name's routine returns: the sets go under it)
       }
       if (!sets) continue;
       const std::string text = SelectionSetsText(L, a.unit);
       if (text.empty()) continue;
-      float left = 0, top = 0;
-      line(text, px, py, style.setsColor, &left, &top);
+      float left = 0, baseline = 0;
+      line(text, px, py, style.setsColor, &left, &baseline);
     }
   }
 
@@ -1507,9 +1510,12 @@ class WorldView : public Control {
   // red what it uses, each line with a black shadow a pixel down and right. The look is the game's
   // /lua/ui/game/econoverlayparams.lua (read once, as the original's 0x858850): the colours, the
   // plate's three textures, the font and the lines' offsets (mass above energy). Text as the
-  // original's: "%+4.1f" between -10 and 10, else "%+4i". INFERRED: the plate's layout round the
-  // text, its place against the unit (centred over it), and the unit's place: the last beat's, not
-  // the frame's (the original's is interpolated).
+  // original's: "%+4.1f" between -10 and 10, else "%+4i". The layout READ 2026-12-11 (0x8592f4..0x859961): the plate's
+  // middle piece is as wide as the wider text and as high as its picture, centred on the unit's place, its corner on a
+  // whole pixel; the two ends stand outside it; each line's baseline is its offset and the font's height (+0x10) below
+  // the corner. Only over a unit the view shows as a model: the width the view spans at it (+0x294, LodAt) is under its
+  // mesh's IconFadeInZoom (0x8590be), where its strategic icon takes over. (The unit's place is the last beat's, not the
+  // frame's: the original's is interpolated.)
   struct EconParams {
     bool read = false;
     uint32_t positive = 0xff00d000u, negative = 0xffff0000u;
@@ -1578,11 +1584,12 @@ class WorldView : public Control {
       if (!SrcProject(source, mark.position, &x, &y)) continue;
       x += r.x0, y += r.y0;
       if (x < r.x0 - 64 || x > r.x1 + 64 || y < r.y0 - 64 || y > r.y1 + 64) continue;  // (in the camera's view only)
+      if (!(LodAt(mark.position) < mark.iconFrom)) continue;                           // (an icon by now)
       const std::string energy = format(mark.energy, true), mass = format(mark.mass, false);
       const float textW = std::max(StringAdvance(econ_.font, econ_.size, energy), StringAdvance(econ_.font, econ_.size, mass));
       const float lw = left.valid() ? static_cast<float>(left.width) : 0, rw = right.valid() ? static_cast<float>(right.width) : 0;
       const float plateH = mid.valid() ? static_cast<float>(mid.height) : econ_.energyTop + m.height + 2;
-      const float x0 = std::floor(x - (lw + textW + rw) * 0.5f), y0 = std::floor(y - plateH * 0.5f);
+      const float x0 = std::floor(x - textW * 0.5f) - lw, y0 = std::floor(y - plateH * 0.5f);
       if (left.valid()) target.DrawImage(left, {0, 0, lw, static_cast<float>(left.height)}, {x0, y0, x0 + lw, y0 + plateH}, 0xffffffffu);
       if (mid.valid())
         target.DrawImage(mid, {0, 0, static_cast<float>(mid.width), static_cast<float>(mid.height)}, {x0 + lw, y0, x0 + lw + textW, y0 + plateH},
@@ -1591,7 +1598,7 @@ class WorldView : public Control {
         target.DrawImage(right, {0, 0, rw, static_cast<float>(right.height)}, {x0 + lw + textW, y0, x0 + lw + textW + rw, y0 + plateH},
                          0xffffffffu);
       auto line = [&](const std::string& text, float v, float offset) {
-        const float baseline = y0 + offset + m.ascent;
+        const float baseline = y0 + std::floor(offset) + m.height;
         DrawString(target, econ_.font, econ_.size, text, x0 + lw + 1, baseline + 1, 0xff000000u);
         DrawString(target, econ_.font, econ_.size, text, x0 + lw, baseline, v >= 0 ? econ_.positive : econ_.negative);
       };
@@ -3991,11 +3998,11 @@ uint32_t UnitUnderMouse(lua_State* L) {
 //   s * d + q * (d.z, 0, -d.x): back and forth toward the blast, a little sideways;
 // - the shift is added to the camera's position before its view is made (UpdateCoords 0x7aa828),
 //   so the whole view moves by it.
-// INFERRED: which point "where the camera is" is (the exe's camera +0x360; here the place it looks
-// at); that every army's blasts shake it (the simulation lists them all); and where the player's
-// "Shake intensity" (the game's option, the console's cam_ShakeMult, "How much camera shake to
-// allow.") goes in: here it scales the whole shift, so 0 is no shake. Which cameras: the world's
-// own ("WorldCamera..."), not the minimap's (the original asks the world view, CanShake).
+// "Where the camera is" is the place it looks at (+0x360: TargetLocation 0x7a8393 sets it, ClampFocusPos keeps it on the
+// ground), and the player's "Shake intensity" (the game's option, the console's cam_ShakeMult, [0xf57ff0]) scales the
+// whole shift at the end (0x7a6957), so 0 is no shake (both READ 2026-12-11). INFERRED: that every army's blasts shake
+// it (the simulation lists them all). Which cameras: the world's own ("WorldCamera..."), not the minimap's (the
+// original asks the world view, CanShake).
 namespace {
 struct PendingShake {
   float at[3], radius, max, min, seconds;

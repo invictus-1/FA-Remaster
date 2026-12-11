@@ -48,6 +48,7 @@ struct WorldGhost {
 struct StandingSite {
   WorldGhost site;
   uint32_t unit = 0;
+  float iconFrom = 130;  // its mesh's IconFadeInZoom (EconomyMark::iconFrom)
 };
 struct WorldLine {
   float a[3], b[3];
