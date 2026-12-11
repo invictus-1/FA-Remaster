@@ -1612,8 +1612,8 @@ float3 Unlifted(float3 color, int2 at) {
   return color / (2.2 + 0.9 * saturate(g.r + max(g.g - 0.1, 0) * 0.9 - g.a * 2));
 }
 // [lines] The unit's own texture, its old painted lines wiped: a pixel of them takes the mean of the plain plate round it (nearer, more).
-float Gone(int2 at, int2 own2, int2 mask2) {
-  return wiped.Load(int3(clamp(at * mask2 / own2, 0, mask2 - 1), 0)).r;
+float2 Gone(int2 at, int2 own2, int2 mask2) {  // (y: its side of the army's colour)
+  return wiped.Load(int3(clamp(at * mask2 / own2, 0, mask2 - 1), 0)).rg;
 }
 float4 Own(int2 at) {
   float4 b = own.Load(int3(at, 0));
@@ -1621,8 +1621,8 @@ float4 Own(int2 at) {
   int2 own2, mask2;
   own.GetDimensions(own2.x, own2.y);
   wiped.GetDimensions(mask2.x, mask2.y);
-  float gone = Gone(at, own2, mask2);
-  if (gone <= 0) return b;
+  float2 gone = Gone(at, own2, mask2);
+  if (gone.x <= 0) return b;
   int reach = clamp((int)ceil((wipe.y + 2) * own2.x / mask2.x), 1, 8);
   float4 sum = 0;
   float weight = 0;
@@ -1630,10 +1630,11 @@ float4 Own(int2 at) {
     for (int x = -reach; x <= reach; ++x) {
       int2 to = at + int2(x, y);
       if ((!x && !y) || any(to < 0) || any(to >= own2)) continue;
-      float w = (1 - Gone(to, own2, mask2)) / (x * x + y * y);
+      float2 there = Gone(to, own2, mask2);
+      float w = (1 - there.x) * (abs(there.y - gone.y) < 0.5 ? 1 : 0.002) / (x * x + y * y);
       sum += own.Load(int3(to, 0)) * w, weight += w;
     }
-  return weight > 0 ? lerp(b, sum / weight, saturate(gone * wipe.x)) : b;
+  return weight > 0 ? lerp(b, sum / weight, saturate(gone.x * wipe.x)) : b;
 }
 float4 Plain(int2 at) {
   float4 b = Own(at), i = ink.Load(int3(at, 0));
@@ -1733,9 +1734,9 @@ void UnitSkin::LetGo(gfx::Device& device, render::ModelCache& models) {
   drawn_ = {};
 }
 
-void UnitSkin::SetWipe(std::vector<uint8_t> mask, int width, int height, int reach) {
-  if (mask == wipeMask_ && width == wipeWidth_ && height == wipeHeight_ && reach == wipeReach_) return;
-  wipeMask_ = std::move(mask), wipeWidth_ = width, wipeHeight_ = height, wipeReach_ = reach;
+void UnitSkin::SetWipe(std::vector<uint8_t> mask, std::vector<uint8_t> side, int width, int height, int reach) {
+  if (mask == wipeMask_ && side == wipeSide_ && width == wipeWidth_ && height == wipeHeight_ && reach == wipeReach_) return;
+  wipeMask_ = std::move(mask), wipeSide_ = std::move(side), wipeWidth_ = width, wipeHeight_ = height, wipeReach_ = reach;
   wipeNew_ = true;
 }
 
@@ -1793,7 +1794,7 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
     const PaintSheet* relief = at_[PaintSheet::Relief] >= 0 ? sheets_[static_cast<size_t>(at_[PaintSheet::Relief])].get() : nullptr;
     if (paint.wipe > 0 && !wipeMask_.empty()) {
       shown = wipeMask_;
-      if (!paint.wipeAll) {
+      {
         const std::vector<uint8_t>& r = relief ? relief->Picture(PaintSheet::Relief) : std::vector<uint8_t>();
         const int w = wipeWidth_, h = wipeHeight_, rw = relief ? relief->Width() : 0, rh = relief ? relief->Height() : 0;
         std::vector<uint8_t> near(shown.size(), 0);
@@ -1816,7 +1817,8 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
           for (int x = 0; x < w; ++x) {
             uint8_t any = 0;
             for (int k = std::max(y - reach, 0); k <= std::min(y + reach, h - 1) && !any; ++k) any = grown[static_cast<size_t>(k) * static_cast<size_t>(w) + static_cast<size_t>(x)];
-            if (!any) shown[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 0;
+            uint8_t& here = shown[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+            here = here && (any || (paint.wipeAll && here == 255)) ? 255 : 0;
           }
       }
       if (std::none_of(shown.begin(), shown.end(), [](uint8_t b) { return b != 0; })) shown.clear();
@@ -1828,7 +1830,7 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
       wipe_ = {};
       if (!wipeShown_.empty()) {
         std::vector<uint8_t> rgba(wipeShown_.size() * 4, 255);
-        for (size_t i = 0; i < wipeShown_.size(); ++i) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = wipeShown_[i];
+        for (size_t i = 0; i < wipeShown_.size(); ++i) rgba[i * 4] = wipeShown_[i], rgba[i * 4 + 1] = i < wipeSide_.size() ? wipeSide_[i] : 0;
         gfx::TextureDesc d;
         d.width = wipeWidth_, d.height = wipeHeight_;
         d.data = rgba.data(), d.dataSize = rgba.size();

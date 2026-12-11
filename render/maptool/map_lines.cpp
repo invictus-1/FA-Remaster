@@ -639,7 +639,26 @@ void MapCommands::LayTrace(const render::Camera& from) {
   if (alone) world.toolPull = std::max(trace_->texel * scale * 1.5f, trace_->round * 0.002f);  // (just over the surface: what lies under another part stays hidden)
 }
 
-// The original's own painted lines in its colour texture, one pixel wider all round (their soft edges), found once for these values.
+constexpr float kVentCrowd = 0.42f;  // a vent: so much of the square round it is dark strokes
+
+// Of a picture's marked pixels, those within r pixels each way: a share of the square, 0..1.
+static std::vector<float> Crowd(const std::vector<uint8_t>& m, int w, int h, int r) {
+  std::vector<uint32_t> sum(static_cast<size_t>(w + 1) * static_cast<size_t>(h + 1), 0);
+  auto at = [&](int x, int y) -> uint32_t& { return sum[static_cast<size_t>(y) * static_cast<size_t>(w + 1) + static_cast<size_t>(x)]; };
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) at(x + 1, y + 1) = at(x, y + 1) + at(x + 1, y) - at(x, y) + (m[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] ? 1u : 0u);
+  std::vector<float> share(m.size());
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const int x0 = std::max(x - r, 0), x1 = std::min(x + r + 1, w), y0 = std::max(y - r, 0), y1 = std::min(y + r + 1, h);
+      share[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = static_cast<float>(at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1)) / static_cast<float>((x1 - x0) * (y1 - y0));
+    }
+  return share;
+}
+
+// The original's own painted lines in its colour texture, one pixel wider all round (their soft edges), found once for these values. 255: a line
+// on a plain plate. 128: one of many side by side (a vent, a tread) or a speck: wiped only under what is drawn. Never near a lamp or a marking's
+// colour (the black between a hazard's yellow too). `side`: where the army's colour lies, the lines across it filled.
 std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::string& unit, float contrast, int width) {
   const auto had = oldLines_.find(unit);
   if (had != oldLines_.end() && had->second->contrast == contrast && had->second->width == width) return had->second;
@@ -664,10 +683,71 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
       const uint8_t* c = &rgba[i * 4];
       if (std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}) > 48) lines[i] = 0;
     }
-    std::vector<float> f(lines.begin(), lines.end());
-    f = Spread(f, made->w, made->h, 1, true);
-    made->mask.resize(f.size());
-    for (size_t i = 0; i < f.size(); ++i) made->mask[i] = f[i] > 0 ? 255 : 0;
+    const int w = made->w, h = made->h;
+    const size_t all = lines.size();
+    render::DdsImage second;  // (glow in blue, the army's colour in alpha; a Seraphim's in its colour's)
+    std::vector<uint8_t> shine;
+    const std::string low = LowerOf(file);
+    const size_t tail = low.rfind("_albedo.dds");
+    const std::optional<std::string> more = tail == std::string::npos ? std::nullopt : vfs_->ReadFile(file.substr(0, tail) + "_SpecTeam.dds");
+    std::string no;
+    if (!more || !render::ParseDds(*more, &second, &no) || !render::DecodeRgba(second, 0, &shine)) shine.clear();
+    auto shineAt = [&](size_t i, int channel) -> int {
+      if (shine.empty()) return 0;
+      const int x = static_cast<int>(i % static_cast<size_t>(w)) * second.width / w, y = static_cast<int>(i / static_cast<size_t>(w)) * second.height / h;
+      return shine[(static_cast<size_t>(y) * static_cast<size_t>(second.width) + static_cast<size_t>(x)) * 4 + static_cast<size_t>(channel)];
+    };
+    const bool inColor = !old->lods.empty() && old->lods[0].faction == 3;
+    std::vector<float> lamp(all), army(all);
+    std::vector<uint8_t> marked(all);
+    for (size_t i = 0; i < all; ++i) {
+      const uint8_t* c = &rgba[i * 4];
+      const int most = std::max({c[0], c[1], c[2]}), least = std::min({c[0], c[1], c[2]});
+      lamp[i] = shineAt(i, 2) > 8 || most > 200 ? 1.0f : 0.0f;
+      marked[i] = most - least > 48 && c[2] < most - 24;  // (yellow, red, orange; not the blue of steel)
+      army[i] = (inColor ? c[3] : shineAt(i, 3)) > 24 ? 1.0f : 0.0f;
+    }
+    const std::vector<float> colour = Crowd(marked, w, h, reach);
+    std::vector<float> marking(all);
+    for (size_t i = 0; i < all; ++i) marking[i] = colour[i] > 0.2f ? 1.0f : 0.0f;
+    lamp = Spread(lamp, w, h, reach + 2, true), marking = Spread(marking, w, h, reach * 3 + 1, true);
+    for (size_t i = 0; i < all; ++i)
+      if (lamp[i] > 0 || marking[i] > 0) lines[i] = 0;
+    army = Spread(Spread(army, w, h, reach + 1, true), w, h, reach + 1, false);
+    // what stands close together is a vent or a tread
+    const int wide = reach * 4;
+    const std::vector<float> crowd = Crowd(lines, w, h, wide);
+    std::vector<float> vent(all);
+    for (size_t i = 0; i < all; ++i) vent[i] = crowd[i] > kVentCrowd ? 1.0f : 0.0f;
+    vent = Spread(vent, w, h, wide / 2, true);
+    // what hangs together and is nowhere longer than a few line widths is a speck or a bolt
+    std::vector<uint8_t> seen(all, 0);
+    std::vector<size_t> part;
+    for (size_t first = 0; first < all; ++first) {
+      if (!lines[first] || seen[first]) continue;
+      part.assign(1, first), seen[first] = 1;
+      int x0 = w, x1 = 0, y0 = h, y1 = 0;
+      for (size_t k = 0; k < part.size(); ++k) {
+        const int x = static_cast<int>(part[k] % static_cast<size_t>(w)), y = static_cast<int>(part[k] / static_cast<size_t>(w));
+        x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        for (int dy = -1; dy <= 1; ++dy)
+          for (int dx = -1; dx <= 1; ++dx) {
+            if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) continue;
+            const size_t to = static_cast<size_t>(y + dy) * static_cast<size_t>(w) + static_cast<size_t>(x + dx);
+            if (lines[to] && !seen[to]) seen[to] = 1, part.push_back(to);
+          }
+      }
+      if (std::max(x1 - x0, y1 - y0) + 1 < reach * 5)
+        for (const size_t i : part) vent[i] = 1;
+    }
+    std::vector<float> f(all);
+    for (size_t i = 0; i < all; ++i) f[i] = !lines[i] ? 0.0f : vent[i] > 0 ? 1.0f : 2.0f;
+    f = Spread(f, w, h, 1, true);
+    made->mask.resize(all), made->side.resize(all);
+    for (size_t i = 0; i < all; ++i) {
+      made->mask[i] = lamp[i] > 0 || marking[i] > 0 ? 0 : f[i] > 1 ? 255 : f[i] > 0 ? 128 : 0;
+      made->side[i] = army[i] > 0 ? 255 : 0;
+    }
     made->reach = reach;
   }
   oldLines_[unit] = made;

@@ -117,6 +117,7 @@ struct UnitPaint {
   // [lines] The original's own painted lines wiped out (lines_wipe): how much, 0..1 (0: none), and how they are found in its texture: darker by
   // `wipeContrast` than what is round them within `wipeWidth` pixels (0: 2; 3 at 2048 pixels and more). Where they are, the unit's own colour,
   // relief and material are those of the plain plate beside them; what is painted lies over that.
+  // Lamps and coloured markings stay; vents, treads and bolts go only under what is drawn.
   // Only those under what is drawn (within a line's width of a groove sunk here: a contour's joint, a line), or all of them (`wipeAll`).
   float wipe = 0, wipeContrast = 0.05f;
   int wipeWidth = 0, wipeNear = 0;  // wipeNear: how near a groove, in the texture's pixels (0: wipeWidth's)
@@ -258,11 +259,12 @@ class UnitSkin {
   render::gfx::Texture Worn(PaintSheet::Ink ink) const { return worn_[ink]; }
   // [lines] Where the old painted lines are (a byte a pixel of the unit's own colour texture, 0 none, 255 all; empty: none) and how far round
   // a pixel of it the plain plate is looked for, in its pixels. Laid with the paint's `wipe` at the next Draw.
-  void SetWipe(std::vector<uint8_t> mask, int width, int height, int reach);
+  // (128: only under what is drawn, never by `wipeAll` alone). side: where the army's colour lies; a wiped pixel takes its plate from its own side.
+  void SetWipe(std::vector<uint8_t> mask, std::vector<uint8_t> side, int width, int height, int reach);
   const std::vector<uint8_t>& WipeShown() const { return wipeShown_; }  // where the old lines are wiped now (the mask's size; empty: nowhere)
 
  private:
-  std::vector<uint8_t> wipeMask_, wipeShown_;  // all the old lines; those wiped now (under what is drawn, or all)
+  std::vector<uint8_t> wipeMask_, wipeSide_, wipeShown_;  // all the old lines; those wiped now (under what is drawn, or all)
   int wipeWidth_ = 0, wipeHeight_ = 0, wipeReach_ = 2;
   bool wipeNew_ = false;
   render::gfx::Texture wipe_;
