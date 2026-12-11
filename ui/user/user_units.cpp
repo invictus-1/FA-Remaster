@@ -3304,8 +3304,13 @@ int l_GetStatNow(lua_State* L) {
 // GetRolloverInfo() (FA exe 0x842920; a unit's table 0x8421f0): what the mouse is over in the
 // world, nil for nothing. A unit: blueprintId, health, maxHealth, kills, the economy and silo
 // numbers, fuelRatio, shieldRatio, workProgress, userUnit, entityId (a string), armyIndex (from
-// 0), teamColor, customName; and `focus`, the same table for what it works on. (The original
-// also tells of things that are not units, and of `focusUpgrade` / `focusProp`.)
+// 0), teamColor, customName; and of what it is at, the first there is (READ 2026-12-11, 0x8429eb .. 0x842b27):
+// - `focus`, a small one (0x8427e0: blueprintId, health, maxHealth; "unknown" alone for a thing not made out): what its
+//   weapon aims at (Unit::SetTargetBlipEntity 0x6a7680; the first weapon that can attack it). OPEN: the engine's view has no such field yet, request 92;
+// - `focusUpgrade`, the same table as the unit's for the building an upgrade puts up (the unit in state 6, Upgrading);
+// - `focus`, the same table for what else it works on;
+// - `focusProp` for a prop (0x842770: blueprintId, fractionComplete): not built, no script of the game asks for it;
+// - `guarded`, the same table for the unit it guards.
 void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
   UnitStateView s;
   StateOf(L, u, &s);
@@ -3346,9 +3351,9 @@ void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
   num("armyIndex", u->view.army - 1);
   str("teamColor", ArmyColorOf(L, u->view.army));
   if (!u->customName.empty()) str("customName", u->customName);
-  // A unit that works on itself (a commander's enhancement: work under way and nothing it works
-  // on): `focusUpgrade`, by which the game's unit panel shows the work's per cent. INFERRED: the
-  // original's table for it is not read (0x8421f0); the script only asks whether it is there.
+  // A unit that works on itself (a commander's enhancement: work under way and nothing it works on). OURS: the original
+  // gives `focusUpgrade` only for a building's upgrade (0x842a9a); so the game's unit panel shows an enhancement's per
+  // cent too.
   if (withFocus && s.focus == 0xffffffffu && u->view.workProgress > 0) {
     lua_pushstring(L, "focusUpgrade");
     lua_newtable(L);
@@ -3361,7 +3366,16 @@ void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
     UnitStore& store = Store(L);
     auto it = store.units.find(s.focus);
     if (it != store.units.end() && !it->second->gone) {
-      lua_pushstring(L, "focus");
+      lua_pushstring(L, it->second->view.creator == u->view.id && BeingUpgraded(L, nullptr, it->second.get()) ? "focusUpgrade"
+                                                                                                              : "focus");
+      PushRollover(L, it->second.get(), false);
+      lua_rawset(L, -3);
+    }
+  } else if (withFocus && s.guarded != 0xffffffffu) {
+    UnitStore& store = Store(L);
+    auto it = store.units.find(s.guarded);
+    if (it != store.units.end() && !it->second->gone) {
+      lua_pushstring(L, "guarded");
       PushRollover(L, it->second.get(), false);
       lua_rawset(L, -3);
     }

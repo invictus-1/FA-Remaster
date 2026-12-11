@@ -3416,6 +3416,17 @@ its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question
   one for every army's units.
 - **Please look:** whether the name counts in the simulation's checksum or goes into a saved game in the original; not read by me.
 
+### 92. What a unit's weapon aims at, in the unit's view (2026-12-11; not blocking)
+
+**OPEN.** (engine: accepted 2026-12-11, its own batch 238 after 87)
+- **What:** `uint32_t weaponTarget = 0xffffffff;` in `UnitStateView`: the entity id of the unit its weapon aims at, as
+  `focus` and `guarded` give theirs.
+- **Why:** in the original the unit panel over a unit that shoots shows its target's icon and health in per cent; ours
+  shows only its order ("Attacking").
+- **Read:** `GetRolloverInfo` 0x8429eb takes UserUnit+0x218 first, before the focus; `UnitWeapon::SetTarget` 0x6d5f30 sets
+  it through `Unit::SetTargetBlipEntity` 0x6a7680 (unit+0x4d8). By the engine's reading: the first weapon that can attack
+  the target, else weapon 0; a target the shooter's army has no blip of, a prop or a projectile: none.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
