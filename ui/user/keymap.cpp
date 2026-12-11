@@ -2045,6 +2045,12 @@ bool KeyIsDown(lua_State* L, int mauiCode) {
   return !blocked && mauiCode >= 0 && Map(L).down.count(KeycodeMauiToMSW(mauiCode)) != 0;
 }
 
+static std::atomic<bool>& FrameStatsRestart() {
+  static std::atomic<bool> asked{false};
+  return asked;
+}
+bool TakeFrameStatsRestart() { return FrameStatsRestart().exchange(false); }
+
 FrameCostMeter& FrameCost() {
   static FrameCostMeter meter;
   return meter;
@@ -2143,6 +2149,15 @@ void RegisterKeyMapBindings(lua_State* L) {
       return 1;
     }
     FrameCost().fakeMs = lua_isnumber(S, 1) ? static_cast<float>(lua_tonumber(S, 1)) : -1.0f;
+    lua_pushboolean(S, 1);
+    return 1;
+  });
+  lua_register(L, "moho64ui_RestartFrameStats", [](lua_State* S) -> int {  // (user_state.h TakeFrameStatsRestart)
+    if (!TestFileWritesAllowed()) {
+      lua_pushboolean(S, 0);
+      return 1;
+    }
+    FrameStatsRestart().store(true);
     lua_pushboolean(S, 1);
     return 1;
   });

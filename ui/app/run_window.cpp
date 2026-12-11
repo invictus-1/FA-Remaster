@@ -706,6 +706,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     if (hooks.catchingUp && hooks.catchingUp()) steadyFrames = 0;
     else ++steadyFrames;
     if (&current() != countedState) countedState = &current(), steadyFrames = 0;  // (a new state shown: its warm-up again)
+    if (TakeFrameStatsRestart()) steadyFrames = 0;  // (a test's script asked: the totals start again after the warm-up)
     if (warmUp && steadyFrames == warmUp) {
       start = Clock::now();
       drawSeconds = presentSeconds = frameSeconds = renderSeconds = hostSeconds = 0;

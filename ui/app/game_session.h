@@ -767,6 +767,7 @@ class GameSession {
   void SeekReached();  // after beats: a jump that got there (or to the replay's end) is over
   void ReadLookOptions(lua_State* L, int options);  // the lobby's Remaster... options into skyNow_
   void StartReplayFile(const SessionDescription& session, const Sim& sim);
+  void WriteReplayFromStream(const SessionDescription& session, const Sim& sim);  // (MOHO64UI_STREAM_TO_REPLAY)
   void OpenPicture();
   bool pictureDue_ = false;
   std::string captureTo_;  // (the next shown frame is saved here: CaptureWindow)

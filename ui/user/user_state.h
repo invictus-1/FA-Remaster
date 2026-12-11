@@ -1116,6 +1116,11 @@ struct FrameCostMeter {
   void Note(float gpuMs);  // a frame of the game's picture, the card's milliseconds (0: not known, left out)
 };
 FrameCostMeter& FrameCost();
+// moho64ui_RestartFrameStats() (a test run's script only, TestFileWritesAllowed): the window's per-frame totals of the
+// run (its "window: per frame" and "frame to frame" lines at the end) start again, after the usual warm-up, as when
+// another state is shown: a measurement of one part of a game (replay 42's late part, reached at a higher speed).
+// The window's loop takes the request (TakeFrameStatsRestart: true once per request).
+bool TakeFrameStatsRestart();
 // The unit under the mouse in the main world view (0xffffffff: none, or the mouse is over
 // something else), by the picture last drawn (worldview.cpp); an army's colour as scripts take
 // colours, "aarrggbb" (session_bindings.cpp; army counted from 1).

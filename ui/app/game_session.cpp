@@ -2349,6 +2349,37 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
   Logf(LogLevel::Info, "moho64ui: this game's replay is %s", currentReplay.c_str());
 }
 
+// MOHO64UI_STREAM_TO_REPLAY=<stream>;<out.SCFAReplay> (a tool switch): a game recorded before the record wrote its
+// .SCFAReplay (only <base>.stream, .seed, .session.lua: Chris's game of 2026-12-03, "replay 42") made into one. Launched
+// from its table and seed (--session, --seed, its maps and mods), the game's header is the one this game writes
+// (ReplayHeaderBytes, as StartReplayFile writes it), and the body is the stream: Record writes the same bytes to the
+// stream and to a replay file. The file is written as the game starts, and the program ends.
+void GameSession::WriteReplayFromStream(const SessionDescription& session, const Sim& sim) {
+  static const char* const v = std::getenv("MOHO64UI_STREAM_TO_REPLAY");
+  if (!v || session.replay) return;
+  const std::string arg = v;
+  const size_t bar = arg.find(';');
+  if (bar == std::string::npos) {
+    Logf(LogLevel::Error, "moho64ui: MOHO64UI_STREAM_TO_REPLAY wants <stream>;<out.SCFAReplay>");
+    RequestExit();
+    return;
+  }
+  const std::string streamFile = arg.substr(0, bar), out = arg.substr(bar + 1);
+  const std::optional<std::string> body = hostfs::ReadFile(streamFile);
+  if (!body) {
+    Logf(LogLevel::Error, "moho64ui: cannot read %s", streamFile.c_str());
+    RequestExit();
+    return;
+  }
+  const std::string file = ReplayHeaderBytes(session, sim) + *body;
+  if (hostfs::WriteFile(out, file))
+    Logf(LogLevel::Info, "moho64ui: %s written from %s (%zu bytes of header, %zu of stream; seed %u)", out.c_str(),
+         streamFile.c_str(), file.size() - body->size(), body->size(), session.header.seed);
+  else
+    Logf(LogLevel::Error, "moho64ui: cannot write %s", out.c_str());
+  RequestExit();
+}
+
 void GameSession::Record(const std::string& bytes) {
   if (bytes.empty()) return;
   if (SavesOn()) orders_ += bytes;
@@ -3500,6 +3531,7 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   orders_.clear();
   const ReplayHeader& h = session.header;
   StartReplayFile(session, sim);
+  WriteReplayFromStream(session, sim);
   if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)
   if (stream_) std::fclose(stream_), stream_ = nullptr;
   if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
