@@ -166,6 +166,12 @@ struct OrderGraph {
 struct UnitStore : UserState::Extra {
   std::map<uint32_t, std::unique_ptr<UserUnit>> units;
   std::vector<UserUnit*> selection;
+  // UI_SelectByCategory +idle +goto: the units it took last, and whether its next use shows them from close by.
+  struct IdleSteps {
+    std::vector<uint32_t> units;
+    bool close = false;
+  };
+  std::optional<IdleSteps> idleSteps;
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
   int rolloverRef = LUA_NOREF;
@@ -396,6 +402,12 @@ void ReportSelection(lua_State* L, const std::vector<UserUnit*>& before, const s
 // SelectionListener among them: 0x869060 calls OnSelectionChanged), and only the set of ids it hands the simulation
 // (0x8964cf) and UI_EndCommandMode (0x8964d1) wait for something added or removed (0x89638d); ours keeps its other
 // callers' old way (nothing when nothing changes).
+std::vector<uint32_t> IdsOf(const std::vector<UserUnit*>& units) {
+  std::vector<uint32_t> ids;
+  for (const UserUnit* u : units) ids.push_back(u->view.id);
+  std::sort(ids.begin(), ids.end());
+  return ids;
+}
 void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false) {
   UnitStore& store = Store(L);
   if (now == store.selection && !always) {
@@ -404,6 +416,8 @@ void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false)
   }
   std::vector<UserUnit*> before = store.selection;
   store.selection = std::move(now);
+  // (IdleUnitSelector::OnEvent 0x865540: another selection, and +idle +goto begins anew)
+  if (store.idleSteps && store.idleSteps->units != IdsOf(store.selection)) store.idleSteps.reset();
   store.selectionSetSize = store.selection.size();  // (0x89637b .. 0x896387)
   ReportSelection(L, before, store.selection);
 }
@@ -736,8 +750,9 @@ void ShowUnit(lua_State* L, const UserUnit* u, float seconds) {
 //   is selected);
 // - the command's two more: without engineers and commanders (+excludeengineers), and the world
 //   camera goes to what was selected (+goto: one unit as UISelectAndZoomTo shows it, several by
-//   the box around them all). With +idle the original's camera goes from one idle unit to the
-//   next with each use (0x865590, not read): here it goes to the selection as without.
+//   the box around them all). With +idle as well the steps of one selection
+//   (READ, IdleUnitSelector::CycleCameraFocus 0x865590): the first use only selects; the next goes to it at the zoom
+//   there is; the one after shows it from close by; then these two in turn. Another selection begins anew.
 // False when the expression cannot be read.
 bool SelectUnitsByCategory(lua_State* L, const char* expr, bool add, bool inView, bool nearest, bool idle, bool goTo,
                            bool noEngineers) {
@@ -787,7 +802,19 @@ bool SelectUnitsByCategory(lua_State* L, const char* expr, bool add, bool inView
     }
   }
   if (best && std::find(now.begin(), now.end(), best) == now.end()) now.push_back(best);
-  if (goTo && now.size() == 1) {
+  if (goTo && idle && !now.empty()) {
+    if (!store.idleSteps) {
+      store.idleSteps = UnitStore::IdleSteps{IdsOf(now), false};
+    } else if (!store.idleSteps->close) {
+      WorldCameraGoTo(L, IdsOf(now));
+      store.idleSteps->close = true;
+    } else {
+      float lo[3], hi[3];
+      UnitBox(L, now[0], lo, hi);
+      WorldCameraShowBox(L, lo, hi, 0);
+      store.idleSteps->close = false;
+    }
+  } else if (goTo && now.size() == 1) {
     ShowUnit(L, now[0], 0);
   } else if (goTo && !now.empty()) {
     float lo[3], hi[3];
@@ -1023,8 +1050,9 @@ int l_ListFalse(lua_State* L) {
   return 1;
 }
 // GetIsPaused(units), GetIsAutoMode(units), GetIsAutoSurfaceMode(units), GetScriptBit(units, bit):
-// what the order buttons show as switched on: true when any of the units has it (INFERRED: any,
-// not all; the original's functions are not read).
+// what the order buttons show as switched on: true when any of the units has it (READ: the loops of
+// 0x8baa70 and 0x8bbc10, and the original's own help, "See if anyone in the list is auto building"); a script bit
+// counts only for a unit that has that toggle now (its attributes' caps, 0x8bbd5e).
 template <bool UnitStateView::*Field>
 int l_ListSwitch(lua_State* L) {
   std::vector<UserUnit*> list;
@@ -1044,7 +1072,7 @@ int l_GetScriptBit(lua_State* L) {
   bool any = false;
   for (UserUnit* u : list) {
     UnitStateView s;
-    if (!u->gone && bit >= 0 && bit < 32 && StateOf(L, u, &s) && (s.scriptBits & (1u << bit))) any = true;
+    if (!u->gone && bit >= 0 && bit < 32 && (u->view.toggleCaps & (1u << bit)) && StateOf(L, u, &s) && (s.scriptBits & (1u << bit))) any = true;
   }
   lua_pushboolean(L, any);
   return 1;
@@ -1277,10 +1305,6 @@ int l_GetCustomName(lua_State* L) {
   if (u->customName.empty()) lua_pushnil(L);
   else lua_pushstring(L, u->customName.c_str());
   return 1;
-}
-int l_SetCustomName(lua_State* L) {
-  CheckUnit(L, 1)->customName = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
-  return 0;
 }
 // GetStat(name [, default]): a statistic the unit's script keeps; {Value = default} without a
 // simulation to read them from (with one: l_GetStatNow).
@@ -2734,6 +2758,19 @@ int l_UnitProcessInfo(lua_State* L) {
   const std::string key = luaL_checkstring(L, 2), value = luaL_checkstring(L, 3);
   if (!UserState::From(L)->HasSim() || u->gone || u->view.dead || u->view.army != FocusArmyNow(L) + 1) return 0;
   Writer(L).ProcessInfoPair(u->view.id, key, value);
+  return 0;
+}
+// SetCustomName(name) (FA exe 0x8c3600, READ): the name goes to the simulation as the info pair "CustomName" (so it is
+// in the replay, and the others see it), and nothing is written here. Ours writes it at once as well, so that it
+// shows without waiting for a beat; the simulation takes it for the player's own units only, so here too.
+int l_SetCustomName(lua_State* L) {
+  UserUnit* u = CheckUnit(L, 1);
+  const std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+  if (UserState::From(L)->HasSim()) {
+    if (u->gone || u->view.dead || u->view.army != FocusArmyNow(L) + 1) return 0;
+    Writer(L).ProcessInfoPair(u->view.id, "CustomName", name);
+  }
+  u->customName = name;
   return 0;
 }
 // SetPaused(units, paused), SetAutoMode(units, on), SetFireState(units, state),

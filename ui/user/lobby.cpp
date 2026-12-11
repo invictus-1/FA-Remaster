@@ -360,10 +360,10 @@ int l_SendData(lua_State* L) {
   return 0;
 }
 
-// MakeValidGameName(name): as it is (INFERRED: the original's 0x7c1510 only trims what a game name may not hold).
+// MakeValidGameName(name): its first 32 characters (READ, 0x7c1510).
 int l_MakeValidGameName(lua_State* L) {
   Self(L);
-  lua_pushstring(L, luaL_checkstring(L, 2));
+  lua_pushstring(L, std::string(luaL_checkstring(L, 2)).substr(0, 32).c_str());
   return 1;
 }
 // MakeValidPlayerName(uid, name): unlike the other players' names (0x7c1720).

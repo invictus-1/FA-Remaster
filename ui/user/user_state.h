@@ -903,6 +903,10 @@ struct LookSettings {
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,
   // SetSelectionMarks, SetWorldShown (renderer request 27).
   bool strategicIcons = true, selectionMarks = true, worldShown = true;
+  // ui_RenderIcons (0xf57b27, on at first; the key action Render_Icons): off, no strategic icon is drawn for a unit that
+  // is neither selected nor under the mouse (READ 0x85c0b1: those two, bytes +0x55 and +0x56 of the icon's record, still
+  // are: which is which is INFERRED). Here off leaves them all out, as the cinematics' switch does.
+  bool iconsDrawn = true;
   bool bloom = true;
   // ren_MinimapRanges (FAF 3840: the minimap's range rings drawn only while on, Cartographic::Render 0x7d19ff): kept
   // for the scripts that set it; our minimap draws no range rings (the renderer, ui request 44), so it changes nothing.
@@ -1122,6 +1126,8 @@ std::string ArmyColorOf(lua_State* L, int army);
 // view's picture (false without a picture; then PlaceInCameraView says roughly whether a place
 // is in view); the place of the world under the mouse (false without a world view).
 void WorldCameraShowBox(lua_State* L, const float lo[3], const float hi[3], float seconds);
+// The world camera goes to the first living one of these units at once, at the zoom it has.
+void WorldCameraGoTo(lua_State* L, const std::vector<uint32_t>& ids);
 // The cinematic camera for replays and the photo (worldview.cpp; ours, not the original's: the renderer's
 // CineCamera and TakePhoto, Chris's approval of 2026-10-17). The console's remaster_cinecam [on|off] (no word:
 // it turns over), in a replay only (in a game one plays it says so and does nothing): on, it takes over from the
@@ -1130,6 +1136,8 @@ void WorldCameraShowBox(lua_State* L, const float lo[3], const float hi[3], floa
 // <the preferences' folder>/screenshots, named by the PC clock's date and time (in any game).
 void CineCameraCommand(lua_State* L, const std::string& value);
 void CinePhotoCommand(lua_State* L, const std::string& rest = std::string());
+// Dump_Frame, the game's "Take a screen shot" (Ctrl-F): the window as it shows, interface and all, as a PNG beside the photos.
+void ScreenshotCommand(lua_State* L);
 // cam_SetLOD <camera> <scale> (worldview.cpp): the LOD scale of a camera, as the original's console command sets it.
 void CameraLodCommand(lua_State* L, const std::string& rest);
 // UI_TrackUnit <camera> ... (worldview.cpp): each named camera follows the selection, or lets go (the original's).

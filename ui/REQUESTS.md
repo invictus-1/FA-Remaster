@@ -3390,7 +3390,8 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
 
 ### 86. Takumi, Generate by cells: lines for an outer cell take away those of a cell inside it (2026-12-11; not blocking, but work is lost)
 
-**OPEN.**
+**DONE** (970e9445, main 56541f4d, in Takumi 2026-12-11). Run again in the window (h6.txt): the inner cell's line is there after a click outside it, a change of
+its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question: not meant; a cell's lines go to the other side only where the same cell is.
 
 - **Seen** (UEB0101, its dark floor from above, `_scratch/ui/costs/h6.txt`): a section with its border only, then Cells: a click inside that border (set 4, two
   lines), then a click outside it on the same floor (set 7). The second click takes set 4's lines and set 4 itself away. One undo brings them back.
@@ -3401,6 +3402,19 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
   mirrored to the other side all the same, where there is no such cell: they lie on the bare floor outside the border
   (`_scratch/ui/takumi/shots/cells_outer_1211.png`, left picture). Is that meant (lines there count on both halves)? If not: a cell's lines mirrored only where
   the other side has the same cell drawn.
+
+### 87. A unit's own name: the simulation drops it (2026-12-11; not blocking)
+
+**OPEN.**
+- **Seen:** the rename key (Ctrl-N) is built now. It sends the info pair `CustomName`, the replay file holds it, and `command_stream.cpp` (479) hands it to
+  `Unit:SetCustomName`. That call is a stub (`src/sim/entities.cpp`, `{"Unit", "SetCustomName", nullptr, 0, 0}`), so the name ends there. The same goes for names
+  the simulation's scripts give: every commander's, after its player (`ScenarioUtilities.lua` 648, the AI brains), and a mission's (`ScenarioFramework.lua` 895).
+- **What the player misses:** with "Always Show Custom Names" on, the other players' and the AI's commanders have no name, and in a replay no unit has. The player's own names
+  show, as the interface keeps them itself.
+- **Read:** the script call 0x6cdb80 (it goes on to the unit's method at vtable +0x68); the interface's side 0x8c3600 (the info pair).
+- **Asked:** the simulation keeps the name, and `UnitStateView` (src/sim/sim_view.h) gives it (`std::string customName`, empty = none). The interface then shows that
+  one for every army's units.
+- **Please look:** whether the name counts in the simulation's checksum or goes into a saved game in the original; not read by me.
 
 ## To the visuals track
 

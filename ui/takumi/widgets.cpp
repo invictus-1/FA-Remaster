@@ -231,15 +231,28 @@ bool Choice(const char* id, const char* const* words, int count, int* chosen) {
   ImGui::PushID(id);
   const ImVec2 at = ImGui::GetCursorScreenPos();
   const float room = Room(), each = room / static_cast<float>(count);
+  // Equal parts; where a word needs more than its part, each gets its word's width and the same room around it.
+  ImGui::PushFont(look.text, S(kSmall));
+  float most = 0, all = 0;
+  for (int i = 0; i < count; ++i) {
+    const float w = ImGui::CalcTextSize(words[i]).x;
+    most = std::max(most, w), all += w;
+  }
+  const float around = (room - all) / static_cast<float>(count);
+  std::vector<float> widths(static_cast<size_t>(count), each);
+  if (most > each - S(6) && around > 0)
+    for (int i = 0; i < count; ++i) widths[static_cast<size_t>(i)] = ImGui::CalcTextSize(words[i]).x + around;
+  ImGui::PopFont();
   ImDrawList* list = ImGui::GetWindowDrawList();
   list->AddRectFilled(at, ImVec2(at.x + room, at.y + S(32)), Ink(0.063f), S(kRoundInside));
   for (int i = 0; i < count; ++i) {
     if (i) ImGui::SameLine(0, 0);
-    const Spot s = Take(words[i], ImVec2(each, S(32)));
+    const float part = widths[static_cast<size_t>(i)];
+    const Spot s = Take(words[i], ImVec2(part, S(32)));
     if (!s.seen) continue;
     const bool on = i == *chosen;
     if (on) list->AddRectFilled(ImVec2(s.box.Min.x + S(2), s.box.Min.y + S(2)), ImVec2(s.box.Max.x - S(2), s.box.Max.y - S(2)), look.theme->soft, S(6));
-    PutText(list, s.box.GetCenter(), words[i], kSmall, on ? look.theme->chosen : Between(look.theme->quiet, look.theme->text, Glow(s.id, s.hovered)), false, kMiddle, each - S(6));
+    PutText(list, s.box.GetCenter(), words[i], kSmall, on ? look.theme->chosen : Between(look.theme->quiet, look.theme->text, Glow(s.id, s.hovered)), false, kMiddle, part - S(2));
     if (s.pressed && !on) *chosen = i, changed = true;
   }
   ImGui::PopID();

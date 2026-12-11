@@ -472,7 +472,7 @@ void SoftwareTarget::DrawGlyph(const GlyphMask& gl, int x, int y, uint32_t color
   }
 }
 
-// A PNG with the pixels stored uncompressed (deflate "stored" blocks): simple, and every viewer reads it.
+// A PNG, packed without loss (SavePngPixels).
 bool SoftwareTarget::SavePng(const std::string& hostPath) const { return SavePngPixels(hostPath, pixels_.data(), width_, height_); }
 
 bool SavePngPixels(const std::string& hostPath, const uint32_t* pixels, int width, int height) {
@@ -485,29 +485,39 @@ bool SavePngPixels(const std::string& hostPath, const uint32_t* pixels, int widt
     out += body;
     be32(out, static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef*>(body.data()), static_cast<uInt>(body.size()))));
   };
-  std::string raw;  // filter byte 0 + RGB per row
-  raw.reserve(static_cast<size_t>(height) * (static_cast<size_t>(width) * 3 + 1));
+  // (the rows' differences to the row above, the PNG's filter 2: a game's picture packs to about half with them)
+  std::string raw(static_cast<size_t>(height) * (static_cast<size_t>(width) * 3 + 1), '\0');
+  char* to = raw.data();
   for (int y = 0; y < height; ++y) {
-    raw += '\0';
+    const uint32_t* row = pixels + static_cast<size_t>(y) * static_cast<size_t>(width);
+    const uint32_t* above = y ? row - width : nullptr;
+    *to++ = 2;
     for (int x = 0; x < width; ++x) {
-      uint32_t c = pixels[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
-      raw += static_cast<char>(R(c));
-      raw += static_cast<char>(G(c));
-      raw += static_cast<char>(B(c));
+      const uint32_t c = row[x], a = above ? above[x] : 0;
+      *to++ = static_cast<char>(R(c) - R(a));
+      *to++ = static_cast<char>(G(c) - G(a));
+      *to++ = static_cast<char>(B(c) - B(a));
     }
   }
-  std::string z = "\x78\x01";
-  for (size_t off = 0; off < raw.size();) {
-    size_t n = std::min<size_t>(65535, raw.size() - off);
-    z += static_cast<char>(off + n == raw.size() ? 1 : 0);
-    z += static_cast<char>(n & 0xff);
-    z += static_cast<char>(n >> 8);
-    z += static_cast<char>(~n & 0xff);
-    z += static_cast<char>((~n >> 8) & 0xff);
-    z.append(raw, off, n);
-    off += n;
+  // (in pieces: a photo of four times a 4K screen is 400 MB, and zlib counts a call's bytes in 32 bits)
+  std::string z;
+  z_stream pack = {};
+  if (deflateInit(&pack, 1) != Z_OK) return false;
+  std::vector<Bytef> piece(1 << 20);
+  size_t given = 0;
+  int state = Z_OK;
+  while (state == Z_OK) {
+    if (pack.avail_in == 0 && given < raw.size()) {
+      const size_t n = std::min<size_t>(size_t{1} << 24, raw.size() - given);
+      pack.next_in = reinterpret_cast<Bytef*>(raw.data() + given), pack.avail_in = static_cast<uInt>(n);
+      given += n;
+    }
+    pack.next_out = piece.data(), pack.avail_out = static_cast<uInt>(piece.size());
+    state = deflate(&pack, given == raw.size() ? Z_FINISH : Z_NO_FLUSH);
+    z.append(reinterpret_cast<const char*>(piece.data()), piece.size() - pack.avail_out);
   }
-  be32(z, static_cast<uint32_t>(adler32(1, reinterpret_cast<const Bytef*>(raw.data()), static_cast<uInt>(raw.size()))));
+  deflateEnd(&pack);
+  if (state != Z_STREAM_END) return false;
   std::string out = "\x89PNG\r\n\x1a\n";
   std::string ihdr;
   be32(ihdr, static_cast<uint32_t>(width));

@@ -103,8 +103,10 @@ local function photo(k)
     local s = moho64ui_PhotoMode()
     LOG(string.format("TEST note: the %dx photo took %.1f s of frames: %s (%s)", k, waited, s.photo, s.note))
     local line = take()
-    local path = string.match(line, "Photo saved: (.+) %(%d+x%d+%)$")
-    check(k .. "x: a console line says where the photo is", path ~= nil and path == s.photo, true)
+    local name = string.match(line, "Photo saved: (.+) %(%d+x%d+%)$")
+    -- (the line has the file's name in screenshots only, not the player's folders)
+    check(k .. "x: a console line says where the photo is", name ~= nil and name == string.sub(s.photo, -string.len(name)), true)
+    local path = name and s.photo
     if not path then
         LOG("TEST note: the console said \"" .. line .. "\"")
         return
@@ -114,7 +116,7 @@ local function photo(k)
     local info = moho64ui_PngInfo(path)
     check(k .. "x: the file is a PNG", info ~= nil, true)
     check(k .. "x: at " .. k .. " times the view's size", info and (info.width .. "x" .. info.height), string.format("%dx%d", k * view.Width(), k * view.Height()))
-    check(k .. "x: and holds the pixels (stored: 3 bytes each)", info and info.bytes > info.width * info.height * 3, true)
+    check(k .. "x: and holds the pixels, packed", info and info.bytes > info.width * info.height / 4 and info.bytes < info.width * info.height * 3, true)
     if info then LOG(string.format("TEST note: the %dx photo: %dx%d, %d bytes", k, info.width, info.height, info.bytes)) end
     local name = string.gsub(path, "^.*/", "")
     check(k .. "x: the panel's line names the file", s.note, "Saved " .. name)
