@@ -720,16 +720,19 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
     std::vector<float> vent(all);
     for (size_t i = 0; i < all; ++i) vent[i] = crowd[i] > kVentCrowd ? 1.0f : 0.0f;
     vent = Spread(vent, w, h, wide / 2, true);
-    // what hangs together and is nowhere longer than a few line widths is a speck or a bolt
+    // what hangs together and is nowhere longer than a few line widths is a speck or a bolt; a short, thick, straight stroke a slot or a spoke
     std::vector<uint8_t> seen(all, 0);
     std::vector<size_t> part;
     for (size_t first = 0; first < all; ++first) {
       if (!lines[first] || seen[first]) continue;
       part.assign(1, first), seen[first] = 1;
       int x0 = w, x1 = 0, y0 = h, y1 = 0;
+      double sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
       for (size_t k = 0; k < part.size(); ++k) {
         const int x = static_cast<int>(part[k] % static_cast<size_t>(w)), y = static_cast<int>(part[k] / static_cast<size_t>(w));
         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        const double px = x - static_cast<int>(first % static_cast<size_t>(w)), py = y - static_cast<int>(first / static_cast<size_t>(w));
+        sx += px, sy += py, xx += px * px, yy += py * py, xy += px * py;
         for (int dy = -1; dy <= 1; ++dy)
           for (int dx = -1; dx <= 1; ++dx) {
             if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) continue;
@@ -737,7 +740,12 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
             if (lines[to] && !seen[to]) seen[to] = 1, part.push_back(to);
           }
       }
-      if (std::max(x1 - x0, y1 - y0) + 1 < reach * 5)
+      // (the sides of the rectangle with the same spread as these pixels, and how much of it they fill: a bent or branching line fills little)
+      const double n = static_cast<double>(part.size()), a = xx / n - sx * sx / n / n, c = yy / n - sy * sy / n / n, b = xy / n - sx * sy / n / n;
+      const double middle = (a + c) / 2, off = std::sqrt((a - c) * (a - c) / 4 + b * b);
+      const double along = std::sqrt(12 * std::max(middle + off, 1.0 / 12)), across = std::sqrt(12 * std::max(middle - off, 1.0 / 12));
+      const bool slot = across >= 2.2 && along >= reach * 2 && along < across * 14 && n > along * across * 0.66;
+      if (slot || std::max(x1 - x0, y1 - y0) + 1 < reach * 5)
         for (const size_t i : part) vent[i] = 1;
     }
     std::vector<float> f(all);
