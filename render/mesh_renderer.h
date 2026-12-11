@@ -287,6 +287,14 @@ class MeshRenderer {
     for (const Entry& e : entries_)
       if (!(e.flags & kGhost)) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery);  // ([glitches])
   }
+  // [standswalk] (the optimisation pass, 2026-12-11) The frame's own list alone, as ForEachAdded gives it after the listed
+  // groups (each of whose models is scenery): for a walk that leaves all scenery out, so as not to go through the groups'
+  // thousands of models for nothing.
+  template <class F>
+  void ForEachAddedOwn(F&& f) const {
+    for (const Entry& e : entries_)
+      if (!(e.flags & kGhost)) f(e.model, e.instance.row0, e.instance.row1, e.instance.row2, e.instance.color, e.scenery);  // ([glitches])
+  }
   // [mcrec] The same list in pieces, for going through it on several threads: AddedPieces() of them in the list's order
   // (each listed group, then the frame's own list in stretches of kPieceModels); ForEachAddedIn(k, f) goes through the k-th.
   size_t AddedPieces() const { return groupsListed_.size() + (entries_.size() + kPieceModels - 1) / kPieceModels; }
