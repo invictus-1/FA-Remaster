@@ -963,7 +963,7 @@ float PaintSheet::Far2(const Made& made, const Side& side, float texel) const {
   return (most * most + slack * slack) * 1.01f;
 }
 
-// The stroke at a place of the surface. False: nothing of it there.
+// The stroke at a place of the surface. False: nothing of it there. (Whoever changes how wide a kind reaches here changes it in Far2 above too.)
 bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, float texel, float far2, Drop* drop) const {
   static const float kDark[3] = {0.02f, 0.02f, 0.022f}, kPale[3] = {0.86f, 0.87f, 0.88f};
   const UnitStroke& s = made.of;
