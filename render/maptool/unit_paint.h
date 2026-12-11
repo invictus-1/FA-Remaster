@@ -142,6 +142,14 @@ bool NearestOn(const render::UnitSurface& surface, render::Vec3 place, int bone,
 // The same, `from` nearest, outside (nearest of what no plate covers), or a side the unit is looked at from: front, back, left, right,
 // above, below (the first of it through that place). False: nothing there.
 bool PlaceOn(const render::UnitSurface& surface, render::Vec3 place, const std::string& from, PaintPoint* point);
+// [lines] Where a path, its points close together, leaves the part its longest run lies on: onto one more than `least` above it (over > 0) or
+// under it, or where it breaks off, nothing being near in between (over 0). Edges and bends it goes round are no such place. Model units.
+struct PaintStray {
+  render::Vec3 from, to;
+  float over = 0;
+  int bone = 0;
+};
+std::vector<PaintStray> StraysOf(const render::UnitSurface& surface, const std::vector<PaintPoint>& path, float least);
 // Points a straight line or a flat plate does not need left out (`least`: how far off, model units).
 std::vector<PaintPoint> Simpler(const std::vector<PaintPoint>& points, float least);
 // The newest stroke shown at a point of the surface (`more`: model units round it that count too); 0: none.

@@ -4,6 +4,13 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals, 196 point 1: `paint_add` says when part of a line lands on another part (2026-12-10 20:49; [lines])
+
+- A line, contour, brush, wear or heat stroke: the answer has `stray`, a list of the stretches that lie on another surface than the longest stretch (`from`, `to` in the model's units; `over`: how far above it, below 0 under it, world units; `part`: the bone), or where it `breaks` off because the unit has no surface in between. `note` says the first in words.
+- With `places` (nearest, outside): `note` says when a place you gave is farther from the surface it was put on than 0.6 % of the unit's size. The same measure counts for `stray`; going round an edge or a bend is not reported.
+- Tried: your 265 contours on the Wailer, 0 reported; 200 random long lines on five units, 92 reported, all over a gap or a step. Not tried: your chin line as it was, I do not have its old places.
+- Drawn by hand in the window there is no note for it: one sees it there.
+
 ## To ui, 84: Keep, undo and redo of a rock (2026-12-10 19:04; [rocks])
 
 - `rock_save`, `rock_more`, `undo` and `redo` of a rock are done beside the pictures like `rock_open`: the answer comes when all is there, `Busy()` is true until then. Nothing to change in the panel; answers and files are the same.
