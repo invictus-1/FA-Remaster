@@ -546,6 +546,7 @@ bool DescribeUnit(const Sim& sim, uint32_t unitId, UnitDescription* out) {
       d.factoryQueue.push_back(std::move(cd));
     }
   d.repeatQueue = u->repeatQueue;
+  d.customName = u->customName;
   d.hasRallyPoint = u->hasRallyPoint;
   Put(d.rallyPoint, u->rallyPoint);
   // 3. tasks
@@ -600,6 +601,7 @@ std::string DescribeUnitText(const UnitDescription& d) {
   Text t;
   t.F("unit %s %s army %d tick %u (describe v%d)\n", Hex(d.id).c_str(), d.blueprint.c_str(), d.army, d.tick,
       d.version);
+  if (!d.customName.empty()) t.F("  named '%s'\n", d.customName.c_str());
   t.F("  at %.2f %.2f %.2f heading %.3f layer %s health %.0f/%.0f built %.3f\n", d.position[0], d.position[1],
       d.position[2], d.heading, d.layer.c_str(), d.health, d.maxHealth, d.fractionComplete);
   t.F("  states:");

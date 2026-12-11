@@ -1196,7 +1196,6 @@ const Attr kAttrs[] = {
     {"Unit", "SetConsumptionActive", nullptr, 0, 0},
     {"Unit", "SetAutoMode", nullptr, 0, 0},
     {"Unit", "SetCreator", nullptr, 0, 0},
-    {"Unit", "SetCustomName", nullptr, 0, 0},
     {"Unit", "SetRegenRate", nullptr, 0, 0},
     {"Unit", "SetElevation", nullptr, 0, 0},
     {"Unit", "SetSpeedMult", nullptr, 0, 0},
@@ -1241,6 +1240,13 @@ int l_SetStat(lua_State* L) {
   SetObjectValue(L, o, key.c_str(), 3);
   lua_pushboolean(L, 1);
   return 1;
+}
+
+// Unit:SetCustomName(name) 0x6cdb80: two arguments, the name a string (else "string expected"); kept on the unit as it is.
+int l_SetCustomName(lua_State* L) {
+  Unit* u = CheckObject<Unit>(L, 1);
+  u->customName = luaL_checkstring(L, 2);
+  return 0;
 }
 
 int l_c_CreateEntity(lua_State* L) {
@@ -1499,6 +1505,7 @@ void RegisterEntityBindings(lua_State* L) {
   SetMethod(L, "Unit", "IsBeingBuilt", l_IsBeingBuilt);
   SetMethod(L, "Unit", "GetStat", l_GetStat);
   SetMethod(L, "Unit", "SetStat", l_SetStat);
+  SetMethod(L, "Unit", "SetCustomName", l_SetCustomName);
   for (const auto& a : kAttrs) {
     PushClassTable(L, a.cls);
     lua_pushstring(L, a.setter);
