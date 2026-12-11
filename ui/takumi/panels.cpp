@@ -364,6 +364,7 @@ struct Panels::Impl {
   static std::string Sentence(std::string text) {  // (a command's words: begun with a capital, ended with a full stop)
     if (text.empty()) return text;
     if (text.starts_with("a wire needs two places apart")) return "Its two ends are too near each other for a wire that thick.";
+    if (text.starts_with("that plate is too small or too narrow")) return "No lines fit there: it is too small or too narrow.";
     text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
     const char last = text.back();
     return last == '.' || last == '?' || last == '!' ? text : text + ".";
@@ -7125,7 +7126,13 @@ struct Panels::Impl {
     BeginPanel("##ask", ImVec2(Window().x / 2, Window().y / 2), 372, 0, 22, ImVec2(0.5f, 0.5f));
     ImGui::PushTextWrapPos(0);
     const bool land = commands->Unsaved(), unit = ask == kAskClose && (PaintUnsaved() || PartsUnsaved());
-    Title((land && unit ? "Save your changes to the map and the unit?" : unit ? "Save what you made on the unit?" : "Save your changes to " + NameOf(map) + "?").c_str(), unit && !land ? "It is lost if you don't." : "They are lost if you don't.");
+    std::set<std::string> units;
+    for (const std::string& u : painted)
+      if (commands->PaintUnsaved(u)) units.insert(u);
+    for (const std::string& u : parted)
+      if (commands->PartsUnsaved(u)) units.insert(u);
+    const std::string which = units.size() > 1 ? std::to_string(units.size()) + " units" : "the unit";
+    Title((land && unit ? "Save your changes to the map and " + which + "?" : unit ? "Save what you made on " + which + "?" : "Save your changes to " + NameOf(map) + "?").c_str(), unit && !land ? "It is lost if you don't." : "They are lost if you don't.");
     ImGui::PopTextWrapPos();
     Gap(20);
     const Ask what = ask;

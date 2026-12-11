@@ -3378,7 +3378,7 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
 
 ### 85. Takumi: every change repaints all strokes of that place, so one with many strokes gets slow (2026-12-10; not blocking)
 
-**OPEN.**
+**DONE** (6ac5ddb0, main b43ac866, in Takumi 2026-12-11 06:49). Measured again with long3.txt: Depth dragged 7.3 ms a picture, the longest 16 (50 and 140 before).
 
 - **Measured** (UEL0202, 1920 x 1080, window behind, `_scratch/ui/costs/long3.txt`, one run): twelve rounds of a line, a row of bolts, a contour and a
   colour stroke on the same plate, 48 strokes. The longest picture of a round grows from 30 ms (round 1) to 148 ms (round 12). With all 48 there, a
@@ -3387,6 +3387,20 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
 - **Read as:** since 82 only the place that changed is painted again, but there all its strokes are, in order. Which of them cost most is not measured.
 - **Asked:** while one stroke is being dragged or drawn, what lies under it kept as a picture, so that a step costs the stroke itself and those above it.
   An undo or a click can stay as it is. A plate with about 50 strokes is rare today; it is what careful work by hand leads to.
+
+### 86. Takumi, Generate by cells: lines for an outer cell take away those of a cell inside it (2026-12-11; not blocking, but work is lost)
+
+**OPEN.**
+
+- **Seen** (UEB0101, its dark floor from above, `_scratch/ui/costs/h6.txt`): a section with its border only, then Cells: a click inside that border (set 4, two
+  lines), then a click outside it on the same floor (set 7). The second click takes set 4's lines and set 4 itself away. One undo brings them back.
+- **Read:** map_generate.cpp, "a part named again: the lines that another set made in it go": `within` asks whether a place lies in the outline of
+  `parts[mine]`. The inner cell lies in the outer one's outline too. Where the lines are made, the smaller parts inside count as holes (`m.plate.holes`); here not.
+- **Asked:** what lies in a smaller closed part inside the clicked one stays.
+- **A question, same place:** with mirror on, that section goes across the unit's middle, so its border is on one side only. The inner click's two lines are then
+  mirrored to the other side all the same, where there is no such cell: they lie on the bare floor outside the border
+  (`_scratch/ui/takumi/shots/cells_outer_1211.png`, left picture). Is that meant (lines there count on both halves)? If not: a cell's lines mirrored only where
+  the other side has the same cell drawn.
 
 ## To the visuals track
 
