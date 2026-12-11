@@ -3,6 +3,7 @@
 // threes; broad bands beside them; slot rows and grilles; or a web of cells in their place. Every line but a band and a slot ends on another one
 // or on the plate's edge, none cross. Borders differ from plate to plate: left out, open on a side, some corners cut. The angles: the originals' lines measured on their
 // models (opus55/renderer.md, 2026-12-10): along and across, then 25 to 35 and 60 to 65 degrees. The motifs: visuals/line_study.
+// The Aeon's (AeonWork): no border, lines along the plate's long sides, short ones to its edge, brackets, long curves, marks; or a maze.
 // The UEF's (UefWork): the same border, then the plate divided by straight lines along and across, in three with the outer two alike or in two, a
 // divider stepping at 45 degrees at times; its panels plain, framed, hatched, ribbed, with a framed vent or with broad slots.
 #include "line_maker.h"
@@ -425,6 +426,382 @@ struct UefWork {
 };
 
 // One try at a plate. `full`: how full of lines it is inside its border, 1 as its density asks for.
+// The Aeon's: plates mostly smooth. A line follows a long side of the plate, round its bends, and steps aside at 45 degrees now and then; short
+// lines run from it to the edge, some of them in pairs; open brackets with cut corners stand on an edge or on such a line; a long curve sweeps
+// over a large plate; two or three thick short marks, or dots in a row, beside a step. No border. `circuit`: the maze on its dark parts, lines that
+// turn square and at 45 degrees until they meet another.
+struct AeonWork {
+  const LineRule& rule;
+  Net& net;
+  Dice& dice;
+  float cell, gap;
+  std::function<void(std::vector<FlatPoint>, float, bool)> keep;  // (line, times the gap, it ends on others)
+  std::function<void()> group;
+  float drawn = 0;
+  static constexpr float kFull = 0.95f;  // (so much line on a plate of a cell's size, at density's own cell)
+
+  using Shape = std::vector<FlatPoint>;
+  struct Side {  // a run of the plate's edge that bends little
+    Shape at, in;                // places, the way inward at each
+    std::vector<float> gone;     // how far along
+    float Long() const { return gone.back(); }
+    FlatPoint Place(float s, float off, FlatPoint* inward = nullptr) const {
+      size_t i = 1;
+      while (i + 1 < gone.size() && gone[i] < s) ++i;
+      const float t = (s - gone[i - 1]) / std::max(gone[i] - gone[i - 1], 1e-9f), k = std::clamp(t, 0.0f, 1.0f);
+      const FlatPoint n = Unit(Add(in[i - 1], Less(in[i], in[i - 1]), k));
+      if (inward) *inward = n;
+      return Add(Add(at[i - 1], Less(at[i], at[i - 1]), t), n, off);
+    }
+  };
+  struct Step {  // where a line along a side is how far from it
+    float s, off;
+  };
+  struct Run {
+    size_t side;
+    std::vector<Step> steps;
+  };
+  std::vector<Side> sides, inner;  // (inner: a half's, along the plate's middle)
+  std::vector<Run> runs;
+
+  static float Length(const Shape& p) {
+    float l = 0;
+    for (size_t i = 1; i < p.size(); ++i) l += Far(p[i - 1], p[i]);
+    return l;
+  }
+  bool Draw(const Shape& path, float room) {
+    if (path.size() < 2 || net.Clear(path, room * 1.5f) < room * 0.8f) return false;
+    net.Lay(path, Piece::Tab), keep(path, 1, true), drawn += Length(path);
+    return true;
+  }
+  void FindSides() {
+    const Shape& r = net.room;
+    const size_t n = r.size();
+    auto middle = [&](size_t i) { return net.all[i].kind == Piece::Open; };
+    auto sharp = [&](size_t i) {  // (at its i-th corner)
+      const size_t b = (i + n - 1) % n;
+      return middle(i) != middle(b) || Along(Unit(Less(r[i], r[b])), Unit(Less(r[(i + 1) % n], r[i]))) < 0.8f;
+    };
+    size_t first = 0;
+    while (first < n && !sharp(first)) ++first;
+    if (first == n) first = 0;
+    for (size_t k = 0; k < n;) {
+      const size_t begin = (first + k) % n;
+      Side s;
+      s.at.push_back(r[begin]);
+      do s.at.push_back(r[(first + ++k) % n]);
+      while (k < n && !sharp((first + k) % n));
+      for (int round = 0; round < 2 && s.at.size() > 2; ++round) {  // (a bend of few corners made round)
+        Shape smooth = {s.at.front()};
+        for (size_t i = 1; i + 1 < s.at.size(); ++i) smooth.push_back(Add(s.at[i], Less(s.at[i - 1], s.at[i]), 0.25f)), smooth.push_back(Add(s.at[i], Less(s.at[i + 1], s.at[i]), 0.25f));
+        smooth.push_back(s.at.back()), s.at = std::move(smooth);
+      }
+      Shape clean = {s.at.front()};
+      for (const FlatPoint& p : s.at)
+        if (Far(p, clean.back()) > gap * 0.05f) clean.push_back(p);
+      if (clean.size() < 2) continue;
+      s.at = std::move(clean), s.gone = {0};
+      for (size_t i = 0; i < s.at.size(); ++i) {
+        if (i) s.gone.push_back(s.gone.back() + Far(s.at[i - 1], s.at[i]));
+        FlatPoint way{};
+        if (i) way = Add(way, Unit(Less(s.at[i], s.at[i - 1])));
+        if (i + 1 < s.at.size()) way = Add(way, Unit(Less(s.at[i + 1], s.at[i])));
+        way = Unit(way), s.in.push_back({-way[1], way[0]});
+      }
+      (middle(begin) ? inner : sides).push_back(std::move(s));
+    }
+    std::stable_sort(sides.begin(), sides.end(), [](const Side& a, const Side& b) { return a.Long() > b.Long() * 1.001f; });
+  }
+  float Room(const Side& side, float s) const {  // (how far it is across the plate there)
+    FlatPoint n;
+    const FlatPoint p = side.Place(s, gap * 0.1f, &n);
+    return net.Shoot(p, n, nullptr, gap * 0.2f);
+  }
+  static float Off(const Run& run, float s) {
+    size_t i = 1;
+    while (i + 1 < run.steps.size() && run.steps[i].s < s) ++i;
+    const Step &a = run.steps[i - 1], &b = run.steps[i];
+    return a.off + (b.off - a.off) * std::clamp((s - a.s) / std::max(b.s - a.s, 1e-9f), 0.0f, 1.0f);
+  }
+  Shape Path(const Run& run) const {
+    const Side& side = sides[run.side];
+    std::vector<float> places;
+    for (const Step& t : run.steps) places.push_back(t.s);
+    for (const float g : side.gone)
+      if (g > run.steps.front().s && g < run.steps.back().s) places.push_back(g);
+    std::sort(places.begin(), places.end());
+    Shape out;
+    for (const float s : places)
+      if (const FlatPoint p = side.Place(s, Off(run, s)); out.empty() || Far(p, out.back()) > gap * 0.1f) out.push_back(p);
+    return out;
+  }
+  // A line along a side. Each end goes on to what it meets, or turns back to its own side by a cut corner.
+  bool Follow(size_t which) {
+    const Side& side = sides[which];
+    const float l = side.Long(), wide = std::min({Room(side, l * 0.3f), Room(side, l * 0.5f), Room(side, l * 0.7f)});
+    if (l < cell * 1.2f || wide > 1e20f || wide < gap * 9) return false;
+    Run run{which, {}};
+    const float most = std::min(wide * 0.46f, cell * 1.5f), least = std::min(std::max({gap * 3.5f, wide * 0.15f, std::min(cell * 0.35f, wide * 0.3f)}), most);
+    if (most < gap * 3.5f) return false;
+    float off = dice.In(least, least + (most - least) * 0.7f), s = std::min(l * 0.12f, cell * 0.4f) * dice.In(0.4f, 1.4f);
+    const float end = l - std::min(l * 0.12f, cell * 0.4f) * dice.In(0.4f, 1.4f);
+    run.steps.push_back({s, off});
+    const int jogs = std::min(static_cast<int>((end - s) / (cell * 2.2f) * dice.In(0.5f, 1.3f) + 0.5f), 4);
+    for (int i = 0; i < jogs; ++i) {
+      const float at = s + (end - s) * (static_cast<float>(i) + dice.In(0.35f, 0.65f)) / static_cast<float>(jogs);
+      float by = std::max(cell * dice.In(0.16f, 0.38f), gap * 2.5f) * (dice() < 0.5f ? -1.0f : 1.0f);
+      if (off + by > most || off + by < least) by = -by;
+      if (off + by > most || off + by < least || at + std::fabs(by) > end - gap * 4) continue;
+      run.steps.push_back({at, off}), run.steps.push_back({at + std::fabs(by), off + by}), off += by;
+    }
+    run.steps.push_back({end, off});
+    const bool backs[2] = {dice() < 0.45f, dice() < 0.45f};
+    if (!Lay(run, backs)) return false;
+    // (a side as long as this one wears the same turned over)
+    for (size_t k = 0; k < sides.size(); ++k) {
+      const float other = sides[k].Long();
+      if (k == which || std::fabs(other - l) > l * 0.12f || std::any_of(runs.begin(), runs.end(), [&](const Run& o) { return o.side == k; }) || dice() > 0.85f) continue;
+      Run twin{k, {}};
+      for (size_t i = run.steps.size(); i-- > 0;) twin.steps.push_back({(l - run.steps[i].s) * other / l, run.steps[i].off});
+      const bool turned[2] = {backs[1], backs[0]};
+      Lay(twin, turned);
+      break;
+    }
+    return true;
+  }
+  bool Lay(const Run& run, const bool backs[2]) {
+    const Side& side = sides[run.side];
+    const float s = run.steps.front().s, end = run.steps.back().s;
+    Shape path = Path(run);
+    if (path.size() < 2) return false;
+    auto finish = [&](bool last) {  // (the end there)
+      const float at = last ? end : s, d = last ? run.steps.back().off : run.steps.front().off, cut = std::min(d * 0.5f, cell * 0.3f), on = last ? cut : -cut;
+      const bool back = backs[last];
+      Shape more;
+      if (back) more = {side.Place(at + on, d - cut), side.Place(at + on, 0)};
+      else {
+        const FlatPoint p = last ? path.back() : path.front(), way = Unit(Less(p, last ? path[path.size() - 2] : path[1]));
+        const float far = net.Shoot(p, way);
+        if (far > cell * 2.5f) return false;
+        more = {Add(p, way, far)};
+      }
+      if (last) path.insert(path.end(), more.begin(), more.end());
+      else path.insert(path.begin(), more.rbegin(), more.rend());
+      return true;
+    };
+    if (!finish(true) || !finish(false) || !Draw(path, gap * 2.6f)) return false;
+    runs.push_back(run);
+    return true;
+  }
+  // Straight across the plate from a long side, often two side by side, at times with a step.
+  bool Across() {
+    const Side& side = sides[static_cast<size_t>(dice() * dice() * static_cast<float>(sides.size())) % sides.size()];
+    const float s = side.Long() * dice.In(0.15f, 0.85f);
+    FlatPoint n;
+    const FlatPoint p = side.Place(s, 0, &n);
+    const float far = net.Shoot(p, n, nullptr, gap * 0.2f);
+    float b[4] = {1e30f, -1e30f, 1e30f, -1e30f};
+    for (const FlatPoint& q : net.room) b[0] = std::min(b[0], q[0]), b[1] = std::max(b[1], q[0]), b[2] = std::min(b[2], q[1]), b[3] = std::max(b[3], q[1]);
+    const float wide = AreaOf(net.room) / std::max({b[1] - b[0], b[3] - b[2], 1e-9f});  // (not lengthways)
+    if (far > std::min(cell * 5, wide * 2.2f) || far < gap * 5) return false;
+    const float at = far * dice.In(0.3f, 0.6f), by = std::min(cell * dice.In(0.2f, 0.4f), far * 0.22f), turn = dice() < 0.5f ? 1.0f : -1.0f;
+    const bool step = far > cell && dice() < 0.5f;
+    auto line = [&](float shift) {
+      const FlatPoint along = {n[1], -n[0]}, a = Add(p, along, shift);
+      const float back = net.Shoot(Add(a, n, far * 0.1f), {-n[0], -n[1]});
+      const FlatPoint from = Add(Add(a, n, far * 0.1f), n, -back);
+      if (back > far * 0.4f) return Shape{};
+      if (!step) return Shape{from, Add(a, n, net.Shoot(Add(a, n, far * 0.1f), n) + far * 0.1f)};
+      const FlatPoint b = Add(a, n, at - shift * turn * 0.414f), c = Add(Add(b, n, by), along, by * turn);
+      const float on = net.Shoot(c, n);
+      return on > cell * 5 ? Shape{} : Shape{from, b, c, Add(c, n, on)};
+    };
+    if (!Draw(line(0), std::max(cell * 0.4f, gap * 3))) return false;
+    if (dice() < 0.5f)
+      if (const Shape twin = line(std::max(gap * 3.6f, cell * 0.12f) * (dice() < 0.5f ? 1.0f : -1.0f)); twin.size() > 1 && net.Clear(twin, gap * 2) > gap * 2.2f) net.Lay(twin, Piece::Tab), keep(twin, 1, true), drawn += Length(twin) * 0.5f;
+    return true;
+  }
+  // Short ones from such a line to its side, at a step if there is one; some in pairs.
+  bool Short() {
+    if (runs.empty()) return false;
+    const Run& run = runs[static_cast<size_t>(dice() * static_cast<float>(runs.size())) % runs.size()];
+    const Side& side = sides[run.side];
+    const size_t steps = run.steps.size() - 2;
+    const float s = steps && dice() < 0.6f ? run.steps[1 + static_cast<size_t>(dice() * static_cast<float>(steps)) % steps].s : dice.In(run.steps.front().s, run.steps.back().s), off = Off(run, s);
+    const bool inner = dice() < 0.35f;  // (across the plate from it)
+    FlatPoint n;
+    const FlatPoint p = side.Place(s, off, &n);
+    const FlatPoint way = inner ? n : FlatPoint{-n[0], -n[1]};
+    const float far = net.Shoot(p, way, nullptr, gap * 0.2f);
+    if (far > cell * 3.2f || far < gap * 3) return false;
+    Shape path = {p, Add(p, way, far)};
+    if (inner && far > cell && dice() < 0.65f) {  // (it steps aside on its way)
+      const float from = far * dice.In(0.25f, 0.6f), by = std::min(cell * dice.In(0.2f, 0.45f), far * 0.25f);
+      const float turn = dice() < 0.5f ? 1.0f : -1.0f;
+      const FlatPoint b = Add(p, way, from), c = Add(Add(b, way, by), {-way[1] * turn, way[0] * turn}, by);
+      const float on = net.Shoot(c, way);
+      if (on > cell * 3.2f) return false;
+      path = {p, b, c, Add(c, way, on)};
+    }
+    if (!Draw(path, std::max(cell * 0.3f, gap * 3))) return false;
+    if (path.size() == 2 && dice() < 0.4f) {
+      const float by = std::max(gap * 3.4f, cell * 0.11f) * (dice() < 0.5f ? 1.0f : -1.0f);
+      if (s + by > run.steps.front().s && s + by < run.steps.back().s) {
+        const FlatPoint q = side.Place(s + by, Off(run, s + by));
+        if (const float f = net.Shoot(q, way, nullptr, gap * 0.2f); std::fabs(f - far) < cell * 0.3f) {
+          const Shape twin = {q, Add(q, way, f)};
+          if (net.Clear(twin, gap) > gap * 2.2f) net.Lay(twin, Piece::Tab), keep(twin, 1, true), drawn += f;
+        }
+      }
+    }
+    return true;
+  }
+  // An open bracket with cut corners on a side, or on a line along one, at times a step in its back.
+  bool Bracket() {
+    const bool onRun = !runs.empty() && dice() < 0.5f;
+    const Run* run = onRun ? &runs[static_cast<size_t>(dice() * static_cast<float>(runs.size())) % runs.size()] : nullptr;
+    const size_t which = run ? run->side : static_cast<size_t>(dice() * dice() * static_cast<float>(sides.size())) % sides.size();
+    const Side& side = sides[which];
+    const float from = run ? run->steps.front().s : 0, to = run ? run->steps.back().s : side.Long();
+    const bool flat = dice() < (run ? 0.6f : 0.25f);  // (long and low: a second line beside the first)
+    const float w = flat ? std::min(cell * dice.In(1.5f, 4.0f), (to - from) * 0.7f) : cell * dice.In(0.7f, 1.7f);
+    if (to - from < w * 1.15f || w < gap * 12) return false;
+    const float a = dice.In(from, to - w), c = a + w, oa = run ? Off(*run, a) : 0, oc = run ? Off(*run, c) : 0, ob = run ? std::max({oa, oc, Off(*run, (a + c) * 0.5f)}) : 0;
+    const float far = std::min(Room(side, a), Room(side, c)), high = ob + std::min(flat ? std::max(cell * dice.In(0.12f, 0.25f), gap * 4) : cell * dice.In(0.35f, 0.8f), (run ? far - ob : far) * 0.6f);
+    if (run && (std::fabs(oa - oc) > gap * 0.1f || std::fabs(ob - oa) > gap * 0.1f)) return false;  // (over a step: no)
+    if (high - ob < gap * 4) return false;
+    const float cut = std::min((high - ob) * dice.In(0.3f, 0.6f), w * 0.25f);
+    Run back{which, {{a + cut, high}, {c - cut, high}}};
+    if (dice() < 0.35f && w > cell) {
+      const float by = cut * 0.8f, at = dice.In(a + cut + by, c - cut - by * 2);
+      back.steps = {{a + cut, high}, {at, high}, {at + by, high - by}, {c - cut, high - by}};
+    }
+    Shape path = Path(back);
+    path.insert(path.begin(), side.Place(a, high - cut)), path.insert(path.begin(), side.Place(a, oa));
+    const float last = back.steps.back().off;
+    path.push_back(side.Place(c, last - cut)), path.push_back(side.Place(c, oc));
+    if (last - cut < oc + gap) return false;
+    return Draw(path, flat ? gap * 3 : std::max(cell * 0.26f, gap * 3));
+  }
+  // A long curve from one side to another.
+  bool Sweep() {
+    if (sides.size() < 2) return false;
+    const size_t i = static_cast<size_t>(dice() * static_cast<float>(std::min<size_t>(sides.size(), 3))), k = static_cast<size_t>(dice() * static_cast<float>(sides.size()));
+    if (i == k || i >= sides.size() || k >= sides.size()) return false;
+    auto curve = [&](float s, float t) {
+      FlatPoint n, m;
+      const FlatPoint p = sides[i].Place(sides[i].Long() * s, 0, &n), q = sides[k].Place(sides[k].Long() * t, 0, &m);
+      const float by = Far(p, q) * 0.42f;
+      const FlatPoint a = Add(p, n, by), c = Add(q, m, by);
+      Shape out;
+      for (int j = 0; j <= 14; ++j) {
+        const float x = static_cast<float>(j) / 14, y = 1 - x;
+        out.push_back(Add(Add(Add({p[0] * y * y * y, p[1] * y * y * y}, a, 3 * y * y * x), c, 3 * y * x * x), q, x * x * x));
+      }
+      return out;
+    };
+    const float s = dice.In(0.2f, 0.8f), t = dice.In(0.2f, 0.8f);
+    FlatPoint n, m;
+    sides[i].Place(sides[i].Long() * s, 0, &n), sides[k].Place(sides[k].Long() * t, 0, &m);
+    if (Along(n, m) < -0.85f) return false;  // (between two that face each other it would be an S)
+    const Shape path = curve(s, t);
+    if (Length(path) < cell * 2.5f || !Draw(path, std::max(cell * 0.4f, gap * 4))) return false;
+    if (dice() < 0.45f) {  // (a second one beside it)
+      const float off = std::max(gap * 4, cell * 0.16f);
+      for (const float way : {1.0f, -1.0f}) {
+        const Shape twin = curve(s + way * off / sides[i].Long(), t - way * off / sides[k].Long());
+        if (net.Clear(twin, off * 1.5f) > gap * 2.5f) {
+          net.Lay(twin, Piece::Tab), keep(twin, 1, true), drawn += Length(twin);
+          break;
+        }
+      }
+    }
+    return true;
+  }
+  // Two or three thick marks across, or dots in a row, between a line and its side.
+  bool Marks() {
+    const Run* run = runs.empty() ? nullptr : &runs[static_cast<size_t>(dice() * static_cast<float>(runs.size())) % runs.size()];
+    const Side& side = sides[run ? run->side : 0];
+    const bool dots = dice() < 0.3f;
+    const int count = dots ? 3 + static_cast<int>(dice() * 2) : 2 + static_cast<int>(dice() * 2);
+    const float pitch = gap * (dots ? 5.5f : 3.6f), wide = pitch * static_cast<float>(count - 1), s = dice.In(side.Long() * 0.1f, side.Long() * 0.9f - wide), half = dots ? gap * 0.9f : std::clamp(cell * 0.09f, gap * 2.0f, gap * 4.5f);
+    const float off = run && s > run->steps.front().s && s < run->steps.back().s ? Off(*run, s) : cell * 0.6f, at = off * 0.5f + (dice() < 0.3f ? off * 0.5f + half + gap * 4 : 0);
+    std::vector<Shape> bars;
+    for (int i = 0; i < count; ++i) {
+      const float x = s + pitch * static_cast<float>(i);
+      bars.push_back({side.Place(x, at - half), side.Place(x, at + half)});
+      if (net.Clear(bars.back(), 0) < gap * 2.6f) return false;
+    }
+    group();
+    for (const Shape& b : bars) net.Lay(b, Piece::Slots), keep(b, dots ? 1.8f : 1.6f, false);
+    return true;
+  }
+  void Circuit() {
+    const float step = std::max(cell * 0.3f, gap * 4);
+    const int tries = std::clamp(static_cast<int>(AreaOf(net.room) / (step * step) * 5), 20, 3000);
+    static const FlatPoint ways[4] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    for (int i = 0; i < tries; ++i) {
+      const Piece on = net.all[static_cast<size_t>(dice() * static_cast<float>(net.all.size())) % net.all.size()];
+      if (on.kind == Piece::Slots || Far(on.a, on.b) < step * 0.5f) continue;
+      const FlatPoint p = Add(on.a, Less(on.b, on.a), dice.In(0.1f, 0.9f)), along = Unit(Less(on.b, on.a));
+      size_t way = static_cast<size_t>(dice() * 4) % 4;
+      if (std::fabs(Turned(along, ways[way])) < 0.5f) way = (way + 1) % 4;
+      if (!net.Inside(Add(p, ways[way], gap * 0.5f))) way = (way + 2) % 4;
+      Shape path = {p};
+      for (int k = 0; k < 6; ++k) {
+        const float want = step * dice.In(1.0f, 3.5f), far = net.Shoot(path.back(), ways[way], nullptr, gap * 0.1f);
+        if (far < want * 1.35f || k == 5) {
+          if (far < step * 5) path.push_back(Add(path.back(), ways[way], far));
+          else path.clear();
+          break;
+        }
+        path.push_back(Add(path.back(), ways[way], want));
+        const size_t turn = (way + (dice() < 0.5f ? 1 : 3)) % 4;
+        if (dice() < 0.4f) {  // (a step aside at 45 degrees, then on the same way; or a square turn)
+          const float by = step * 0.5f;
+          path.push_back(Add(Add(path.back(), ways[way], by), ways[turn], by));
+          if (dice() < 0.4f) way = turn;
+        } else way = turn;
+      }
+      if (path.size() > 1) Draw(path, step * 0.75f);
+    }
+  }
+  void All() {
+    if (rule.pattern == "circuit") return Circuit();
+    FindSides();
+    if (sides.empty()) return;
+    const std::string& p = rule.pattern;
+    const bool full = p == "full";
+    const float area = AreaOf(net.room), want = area / cell * kFull;
+    if (full || p == "flow") {
+      auto follow = [&](size_t i) {
+        for (int t = 0; t < 6; ++t)
+          if (Follow(i)) return true;
+        return false;
+      };
+      for (size_t i = 0, made = 0; i < sides.size() && made < (full ? 2u : 4u) && drawn < want * (full ? 0.75f : 1.4f); ++i) made += follow(i);
+      if (runs.empty() && !inner.empty()) {  // (no side long enough: a pair down the plate's middle, one to each half)
+        sides.push_back(inner.front());
+        if (!follow(sides.size() - 1)) sides.pop_back();
+      }
+    }
+    if (full && area > cell * cell * 9 && dice() < 0.3f) Sweep();
+    int across = 1 + static_cast<int>(area / (cell * cell * 5));  // (few: many side by side are a ladder)
+    for (int i = 0; i < 60 && drawn < want && p != "flow"; ++i) {
+      if (p == "sweeps") Sweep();
+      else if (p == "brackets") Bracket();
+      else if (const float k = dice(); k < 0.34f) Short();
+      else if (k < 0.56f) across -= across > 0 && Across();
+      else if (k < 0.93f || area < cell * cell * 9) Bracket();
+      else Sweep();
+    }
+    if (!full) return;
+    for (int i = 0; i < rule.slots; ++i)
+      if (area > cell * cell * 2 && dice() < 0.6f)
+        for (int t = 0; t < 12 && !Marks(); ++t) {}
+  }
+};
+
 std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uint32_t which, float* full) {
   std::vector<MadeLine> out;
   *full = 1;
@@ -483,6 +860,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
   const size_t sides = room.size();
   const float middling = std::max(plate.picked ? std::min(plate.unit * 0.0716f, (plate.whole > 0 ? plate.whole : wide) * 0.65f) : plate.unit * 0.0716f, gap * 5);  // (a cell at density 0.5)
   const bool small = AreaOf(room) < middling * middling * 5;
+  const bool aeon = rule.faction == "aeon";
   const float loose = std::clamp(rule.open, 0.0f, 1.0f) * (rule.faction == "uef" ? 0.4f : 1.0f);  // (the UEF's panels are nearly all framed)
   std::vector<bool> middle(sides), bare(sides);
   for (size_t i = 0; i < sides; ++i) {
@@ -498,7 +876,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
       if (std::fabs(den) < 0.2f * std::hypot(d[0], d[1]) * std::hypot(e[0], e[1])) continue;
       if (const float x = Turned(o, e) / den, y = Turned(o, d) / den; x > 0.02f && x < 0.98f && y >= 0 && y <= 1) bare[i] = true;
     }
-  if (const float p = rimDice(), none = loose * (small ? 0.6f : 0.3f); p < none) bare.assign(sides, true);
+  if (const float p = rimDice(), none = aeon && rule.pattern != "border" ? loose * 2 : loose * (small ? 0.6f : 0.3f); p < none) bare.assign(sides, true);
   else if (p < none + loose * (small ? 0.8f : 1.1f))
     for (int k = rimDice() < 0.5f && sides > 3 ? 2 : 1; k > 0; --k) bare[std::min(static_cast<size_t>(rimDice() * static_cast<float>(sides)), sides - 1)] = true;
   const float cuts_ = small ? 1 - loose : 1 - loose * 0.5f;  // (so many of its corners)
@@ -688,6 +1066,12 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
     UefWork work{rule, net, dice, cell, gap, [&](std::vector<FlatPoint> path, float times, bool ends) { keep(std::move(path), times, ends); }, [&] { ++group; }};
     for (int i = 0; i < rule.bands; ++i) work.broad += rimDice() < 0.4f;
     work.Part(net.room, 0, Dice{dice.state}, false);
+    return tied(), out;
+  }
+  if (rule.faction == "aeon") {
+    AeonWork work{rule, net, dice, cell, gap, [&](std::vector<FlatPoint> path, float times, bool ends) { keep(std::move(path), times, ends); }, [&] { ++group; }};
+    work.All();
+    if (rule.pattern != "circuit") *full = work.drawn * cell / std::max(AreaOf(net.room) * AeonWork::kFull, 1e-12f);
     return tied(), out;
   }
   const size_t rimmed = laidAll.size();

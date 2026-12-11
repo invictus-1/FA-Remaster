@@ -90,7 +90,7 @@ struct PaintLayer {
 
 // [generate] (line_maker.h) How lines are made on a plate; world units.
 struct LineRule {
-  // faction: cybran or uef. pattern: full, border; cybran's traces, cuts, web; uef's panels, ribs. open: how often a border is left out, open on a side or has corners uncut, 0 never. slots, grilles: on a plate, at most. inset 0: by the plate. angle: how a trace steps aside, cut: how cuts stand, degrees to the plate's long way.
+  // faction: cybran, uef or aeon. pattern: full, border; cybran's traces, cuts, web; uef's panels, ribs; aeon's flow, brackets, sweeps, circuit. open: how often a border is left out, open on a side or has corners uncut, 0 never. slots, grilles: on a plate, at most. inset 0: by the plate. angle: how a trace steps aside, cut: how cuts stand, degrees to the plate's long way.
   std::string faction = "cybran", pattern = "full";
   float density = 0.5f, inset = 0, angle = 30, cut = 60, corners = 1, open = 0.5f;
   float gap = 0.01f, raise = 0.005f;
