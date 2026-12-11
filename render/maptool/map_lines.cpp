@@ -656,8 +656,78 @@ static std::vector<float> Crowd(const std::vector<uint8_t>& m, int w, int h, int
   return share;
 }
 
+// Rows of equal straight strokes side by side, four and more at even steps, along the texture's axes: a grille's slats, a ladder, also where a frame
+// joins them. Marks in `keep` what of `lines` lies in such a row, its frame too.
+static void KeepSlats(const std::vector<uint8_t>& lines, int w, int h, int reach, std::vector<float>* keep) {
+  struct Stroke {
+    int from, to, first, last;  // along it; across it
+  };
+  for (const bool across : {false, true}) {  // (strokes along x, then along y)
+    const int L = across ? h : w, N = across ? w : h;
+    auto at = [&](int along, int line) { return across ? static_cast<size_t>(along) * static_cast<size_t>(w) + static_cast<size_t>(line) : static_cast<size_t>(line) * static_cast<size_t>(w) + static_cast<size_t>(along); };
+    std::vector<Stroke> all, open;  // (open: they reach into the line before)
+    for (int n = 0; n < N; ++n) {
+      std::vector<Stroke> now;
+      for (int a = 0; a < L; ++a) {
+        if (!lines[at(a, n)]) continue;
+        int b = a;
+        while (b < L && lines[at(b, n)]) ++b;
+        if (b - a >= reach * 4) {
+          Stroke s{a, b, n, n + 1};
+          for (size_t i = 0; i < open.size();)
+            if (open[i].from <= b && open[i].to >= a) s.from = std::min(s.from, open[i].from), s.to = std::max(s.to, open[i].to), s.first = std::min(s.first, open[i].first), open.erase(open.begin() + static_cast<long>(i));
+            else ++i;
+          now.push_back(s);
+        }
+        a = b;
+      }
+      all.insert(all.end(), open.begin(), open.end());
+      open = std::move(now);
+    }
+    all.insert(all.end(), open.begin(), open.end());
+    std::erase_if(all, [&](const Stroke& s) { return s.last - s.first > reach * 3 || s.to - s.from >= reach * 40; });
+    std::sort(all.begin(), all.end(), [](const Stroke& a, const Stroke& b) { return a.first != b.first ? a.first < b.first : a.from < b.from; });
+    std::vector<int> next(all.size(), -1);
+    std::vector<uint8_t> follows(all.size(), 0);
+    for (size_t i = 0; i < all.size(); ++i) {
+      const Stroke& a = all[i];
+      const float l = static_cast<float>(a.to - a.from);
+      for (size_t j = i + 1; j < all.size(); ++j) {
+        const Stroke& b = all[j];
+        const int gap = b.first - a.last;
+        const float other = static_cast<float>(b.to - b.from);
+        if (static_cast<float>(gap) > std::min(l * 0.6f, static_cast<float>(reach * 9))) break;
+        if (gap < 1 || other < l * 0.7f || other > l * 1.43f || std::abs(a.from + a.to - b.from - b.to) > 0.3f * l) continue;
+        next[i] = static_cast<int>(j), follows[j] = 1;
+        break;
+      }
+    }
+    auto close = [&](const std::vector<size_t>& row) {
+      if (row.size() < 4) return;
+      int from = L, to = 0;
+      for (const size_t i : row) from = std::min(from, all[i].from), to = std::max(to, all[i].to);
+      const int out = reach + 1;
+      for (int n = std::max(all[row.front()].first - out, 0); n < std::min(all[row.back()].last + out, N); ++n)
+        for (int a = std::max(from - out, 0); a < std::min(to + out, L); ++a)
+          if (lines[at(a, n)]) (*keep)[at(a, n)] = 1;
+    };
+    for (size_t i = 0; i < all.size(); ++i) {
+      if (follows[i]) continue;
+      std::vector<size_t> row = {i};
+      for (int j = next[i]; j >= 0; j = next[static_cast<size_t>(j)]) {
+        if (row.size() > 1) {
+          const int was = all[row.back()].first - all[row[row.size() - 2]].first, step = all[static_cast<size_t>(j)].first - all[row.back()].first;
+          if (std::abs(step - was) > std::max(1.5f, 0.25f * static_cast<float>(was))) close(row), row = {row.back()};  // (the steps change: another row)
+        }
+        row.push_back(static_cast<size_t>(j));
+      }
+      close(row);
+    }
+  }
+}
+
 // The original's own painted lines in its colour texture, one pixel wider all round (their soft edges), found once for these values. 255: a line
-// on a plain plate. 128: one of many side by side (a vent, a tread) or a speck: wiped only under what is drawn. Never near a lamp or a marking's
+// on a plain plate. 128: one of many side by side (a vent, a tread), a mark or a speck: wiped only where a line is drawn along it. Never near a lamp or a marking's
 // colour (the black between a hazard's yellow too). `side`: where the army's colour lies, the lines across it filled.
 std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::string& unit, float contrast, int width) {
   const auto had = oldLines_.find(unit);
@@ -760,11 +830,17 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
           for (int dx = -1; dx <= 1; ++dx) thick[at + static_cast<size_t>(dy * w + dx)] = 1;
       }
     const std::vector<float> stays = vent;
+    struct Bar {
+      double x, y, ux, uy, along, across;
+      std::vector<size_t> pixels;
+    };
+    std::vector<Bar> bars;  // (the thick parts that are straight and slim)
     for (size_t first = 0; first < all; ++first) {
       if (thick[first] != 1) continue;
       part.assign(1, first), thick[first] = 2;
       int x0 = w, x1 = 0, y0 = h, y1 = 0;
       size_t kept = 0;
+      double sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
       auto around = [&](size_t i, auto&& each) {
         const int x = static_cast<int>(i % static_cast<size_t>(w)), y = static_cast<int>(i / static_cast<size_t>(w));
         for (int b = std::max(y - 1, 0); b <= std::min(y + 1, h - 1); ++b)
@@ -774,16 +850,38 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
         const int x = static_cast<int>(part[k] % static_cast<size_t>(w)), y = static_cast<int>(part[k] / static_cast<size_t>(w));
         x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
         kept += stays[part[k]] > 0;
+        sx += x, sy += y, xx += double(x) * x, yy += double(y) * y, xy += double(x) * y;
         around(part[k], [&](size_t to) {
           if (thick[to] == 1) thick[to] = 2, part.push_back(to);
         });
       }
+      const double n = static_cast<double>(part.size()), a = xx / n - sx * sx / n / n, c = yy / n - sy * sy / n / n, b = xy / n - sx * sy / n / n, turn = 0.5 * std::atan2(2 * b, a - c);
+      const double middle = (a + c) / 2, off = std::sqrt((a - c) * (a - c) / 4 + b * b), along = std::sqrt(12 * std::max(middle + off, 1.0 / 12)), across = std::sqrt(12 * std::max(middle - off, 1.0 / 12));
+      if (along >= reach * 3 && along < reach * 40 && across < along * 0.45) bars.push_back({sx / n, sy / n, std::cos(turn), std::sin(turn), along, across, part});
       if (kept * 10 < part.size() * 3 || std::max(x1 - x0, y1 - y0) + 1 >= reach * 20) continue;
       for (const size_t i : part)
         around(i, [&](size_t to) {
           if (lines[to]) vent[to] = 1;
         });
     }
+    // four and more equal thick bars side by side (a track's ribs), also where thin lines join them
+    for (const Bar& a : bars) {
+      int mates = 0;
+      for (const Bar& b : bars) {
+        const double dx = b.x - a.x, dy = b.y - a.y, near = a.along * 2.2 + reach * 4;
+        if (&a == &b || std::abs(dx) > near || std::abs(dy) > near || std::abs(a.ux * b.ux + a.uy * b.uy) < 0.96) continue;
+        if (b.along < a.along * 0.75 || b.along > a.along * 1.34 || b.across < a.across * 0.6 || b.across > a.across * 1.67) continue;
+        mates += std::abs(dx * a.ux + dy * a.uy) < a.along * 0.2;
+      }
+      if (mates < 3) continue;
+      for (const size_t i : a.pixels) {
+        const int x = static_cast<int>(i % static_cast<size_t>(w)), y = static_cast<int>(i / static_cast<size_t>(w));
+        for (int d = std::max(y - 1, 0); d <= std::min(y + 1, h - 1); ++d)
+          for (int e = std::max(x - 1, 0); e <= std::min(x + 1, w - 1); ++e)
+            if (const size_t to = static_cast<size_t>(d) * static_cast<size_t>(w) + static_cast<size_t>(e); lines[to]) vent[to] = 1;
+      }
+    }
+    KeepSlats(lines, w, h, reach, &vent);
     std::vector<float> f(all);
     for (size_t i = 0; i < all; ++i) f[i] = !lines[i] ? 0.0f : vent[i] > 0 ? 1.0f : 2.0f;
     f = Spread(f, w, h, 1, true);
