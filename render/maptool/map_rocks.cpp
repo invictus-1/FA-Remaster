@@ -250,21 +250,27 @@ bool MapCommands::BeginUndoneRock(const RockValues& values, const std::string& a
 bool MapCommands::GoOnRock() {
   if (rockWork_->made.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
   const std::shared_ptr<RockWork> work = std::exchange(rockWork_, nullptr);
-  if (!work->made.get()) return propsOf_.clear(), Failed(work->why), true;
+  const bool made = work->made.get();
+  if (!work->keep.empty()) return RocksKept(work.get(), made), true;
+  if (!made) return Failed(work->why), true;
   rockSurface_ = work->stone.surface;
   if (work->ground.surface) rockGround_ = work->ground.surface;
-  if (!work->keep.empty()) return RocksKept(work.get()), true;
   if (work->opened) CloseRock(false), rock_ = work->opened;
   ShowTried(work->values, std::move(work->files), true);
   Done(work->opened ? RockOpened(work->opened) : !work->answer.empty() ? work->answer + "," + RockJson().substr(1) + "}" : RockWasSet(work->values));
   return true;
 }
 
-void MapCommands::RocksKept(RockWork* work) {
+void MapCommands::RocksKept(RockWork* work, bool made) {
+  if (made) {
+    rockSurface_ = work->stone.surface;
+    if (work->ground.surface) rockGround_ = work->ground.surface;
+  }
   std::vector<std::string> names;
   for (const RockWork::Kept& k : work->keep) names.push_back(k.name);
-  std::string why;
-  if (!work->PutInPlace(&why)) return Failed(why);
+  std::string why = work->why;
+  const bool put = work->PutInPlace(&why);
+  if (!made || !put) names.resize(names.size() - work->keep.size());  // (those of a set that came before it are there)
   for (const std::string& n : names) {
     ServeProp(n);
     picture_->world()->RenewProp(OwnPropPath(n));  // (one of that name that stands there already)
@@ -272,6 +278,7 @@ void MapCommands::RocksKept(RockWork* work) {
       if (ground_.props->kinds[p.kind] == OwnPropPath(n)) ground_.unsaved = true;  // (the map has a copy of the old one)
   }
   propsOf_.clear();  // (prop_list has them now)
+  if (!made || !put) return Failed(why);
   if (queue_.front().name == "rock_more") {
     std::string list = Quoted(rock_->name);
     for (const std::string& n : names) list += "," + Quoted(n);
