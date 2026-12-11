@@ -5389,7 +5389,7 @@ struct Panels::Impl {
     std::vector<ImVec2> line;
     for (const maptool::WingStation& t : shown) line.push_back(place(t.at, t.lead));
     for (size_t i = shown.size(); i-- > 0;) line.push_back(place(shown[i].at, shown[i].lead + shown[i].chord));
-    list->AddConvexPolyFilled(line.data(), static_cast<int>(line.size()), Ink(0.16f));  // (a hooked one is not convex: its fill is only a hint)
+    list->AddConcavePolyFilled(line.data(), static_cast<int>(line.size()), Ink(0.16f));  // (a hooked one is not convex)
     list->AddPolyline(line.data(), static_cast<int>(line.size()), Ink(0.6f), S(1.5f), ImDrawFlags_Closed);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     int under = -1;
@@ -5488,6 +5488,11 @@ struct Panels::Impl {
       if (deeper.changed) s.chord = is;
       Tip("Its root, from front to back");
       Both(&all, deeper);
+      is = span / std::max(chord, 0.001f);
+      const Slid slimmer = Slider("Span to chord", &is, 0.3f, 8, {.digits = 1, .bySquare = true, .plain = s.plan == "delta" ? 1.1f : 2.2f});
+      if (slimmer.changed) s.aspect = is, s.chord = 0;  // (the chord then follows the span)
+      Tip("How slim it is: its span against its chord. About 1: a broad Cybran plate");
+      Both(&all, slimmer);
       if (!byHand) {
         Both(&all, Slider("Taper", &s.taper, 0.02f, 3, {.unit = "%", .as = 100, .bySquare = true, .plain = 1}));
         Tip("Its tip's chord against its root's");
@@ -5499,6 +5504,7 @@ struct Panels::Impl {
       }
       whole("Saw teeth", &s.teeth, 6, "Cut into its trailing edge");
       if (s.teeth > 0.5f) Both(&all, Slider("Their depth", &s.tooth, 0.05f, 0.7f, percent));
+      whole("More blades", &s.blades, 3, "Fanned behind it, each shorter, lower and swung further back");
       Heading("How it stands");
       Both(&all, Slider("Rise", &s.dihedral, -90, 90, {.unit = "\xC2\xB0", .plain = 0}));
       Tip("Up from level. 90: it stands, a fin");
@@ -5558,8 +5564,13 @@ struct Panels::Impl {
         if (SwitchCard("On its under side too", "The field and its lines.", &under)) s.belly = under ? 1.0f : 0.0f, all = {true, true};
       }
       Heading("Its panels");
+      Both(&all, Slider("Second tone from", &s.split, 0, 0.9f, {.unit = "%", .as = 100, .plain = 0}));
+      Tip("Its upper side in two bands: behind this share of its chord it wears its field's tone. 0: one tone");
       whole("Lines along", &s.along, 8, "From root to tip");
       whole("Lines across", &s.across, 12, "From front to back");
+      whole("Circuit traces", &s.circuit, 6, "From root to tip along its outline, each with a jog, a branch and pads at its ends");
+      whole("Slits", &s.slits, 16, "A comb of short ones ahead of its trailing edge");
+      whole("Lamps", &s.lamps, 6, "Small ones in housings behind its leading edge, from its tip inward");
       bool rivets = s.rivets > 0.5f;
       if (SwitchCard("Rivets", "Round its outline.", &rivets)) s.rivets = rivets ? 1.0f : 0.0f, all = {true, true};
       Gap(8);
@@ -5572,7 +5583,7 @@ struct Panels::Impl {
       Both(&all, ToneOf(kit, "Its lines and rivets", &s.trim));
       if (s.lead > 0) Both(&all, ToneOf(kit, "Its leading strip", &s.leadTone));
       if (s.trail > 0) Both(&all, ToneOf(kit, "Its trailing strip", &s.trailTone));
-      if (s.field > 0) Both(&all, ToneOf(kit, "Its field", &s.fieldTone));
+      if (s.field > 0 || s.split > 0) Both(&all, ToneOf(kit, s.field > 0 ? "Its field" : "Its second tone", &s.fieldTone));
     }
     Send("part_wing", "\"id\":" + std::to_string(p.id) + ",\"size\":" + Number(edit->size) + ",\"turn\":" + Number(edit->turn) + ",\"lift\":" + Number(edit->lift) + ",\"detail\":" + Number(std::max(edit->detail, 0.0f)) + ",\"mirror\":" + (edit->mirror ? "true" : "false") + "," + WingValues(s), all);
     return all;
