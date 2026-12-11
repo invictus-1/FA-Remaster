@@ -252,13 +252,13 @@ int l_AddKeyMapTable(lua_State* L) {
   AddTable(L, 1, false);
   return 0;
 }
-// IN_RemoveKeyMapTable(keyMapTable): the table's keys leave the key map (0x839270; inferred from
-// its name and use: not read).
+// IN_RemoveKeyMapTable(keyMapTable): the table's keys leave the key map (READ,
+// 0x839270: out of the actions and of the repeating ones).
 int l_RemoveKeyMapTable(lua_State* L) {
   AddTable(L, 1, true);
   return 0;
 }
-// IN_ClearKeyMap(): no key is bound any more (0x839440; inferred from its name: not read).
+// IN_ClearKeyMap(): no key is bound any more (READ, 0x839440).
 int l_ClearKeyMap(lua_State* L) {
   KeyMap& map = Map(L);
   map.actions.clear();

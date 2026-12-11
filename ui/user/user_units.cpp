@@ -1023,8 +1023,9 @@ int l_ListFalse(lua_State* L) {
   return 1;
 }
 // GetIsPaused(units), GetIsAutoMode(units), GetIsAutoSurfaceMode(units), GetScriptBit(units, bit):
-// what the order buttons show as switched on: true when any of the units has it (INFERRED: any,
-// not all; the original's functions are not read).
+// what the order buttons show as switched on: true when any of the units has it (READ: the loops of
+// 0x8baa70 and 0x8bbc10, and the original's own help, "See if anyone in the list is auto building"); a script bit
+// counts only for a unit that has that toggle now (its attributes' caps, 0x8bbd5e).
 template <bool UnitStateView::*Field>
 int l_ListSwitch(lua_State* L) {
   std::vector<UserUnit*> list;
@@ -1044,7 +1045,7 @@ int l_GetScriptBit(lua_State* L) {
   bool any = false;
   for (UserUnit* u : list) {
     UnitStateView s;
-    if (!u->gone && bit >= 0 && bit < 32 && StateOf(L, u, &s) && (s.scriptBits & (1u << bit))) any = true;
+    if (!u->gone && bit >= 0 && bit < 32 && (u->view.toggleCaps & (1u << bit)) && StateOf(L, u, &s) && (s.scriptBits & (1u << bit))) any = true;
   }
   lua_pushboolean(L, any);
   return 1;

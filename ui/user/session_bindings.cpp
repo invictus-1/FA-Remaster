@@ -420,7 +420,7 @@ int l_GetGameTime(lua_State* L) {
   lua_pushstring(L, TimeText(SecondsNow(L)).c_str());
   return 1;
 }
-// FormatTime(seconds): hours, minutes and seconds as "HH:MM:SS". (Inferred form.)
+// FormatTime(seconds): hours, minutes and seconds as "HH:MM:SS" (READ, 0x843750: "%H:%M:%S").
 int l_FormatTime(lua_State* L) {
   lua_pushstring(L, TimeText(luaL_checknumber(L, 1)).c_str());
   return 1;
