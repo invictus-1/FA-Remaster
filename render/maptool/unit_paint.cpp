@@ -734,6 +734,7 @@ PaintSheet::PaintSheet(std::shared_ptr<const render::UnitSurface> surface, int w
     : surface_(std::move(surface)), width_(width), height_(height), second_(second) {
   while (tile_ > 1 && (width_ % tile_ || height_ % tile_)) tile_ /= 2;
   across_ = width_ / tile_;
+  kept_.resize(static_cast<size_t>(across_) * static_cast<size_t>(height_ / tile_));
   const size_t count = static_cast<size_t>(width_) * static_cast<size_t>(height_);
   for (int k = 0; k < Inks; ++k)
     if (inks >> k & 1) {
@@ -817,7 +818,7 @@ PaintSheet::PaintSheet(std::shared_ptr<const render::UnitSurface> surface, int w
 
 std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole, const render::Model& model) const {
   const auto made = std::make_shared<Made>();
-  made->of = made->from = whole, made->scale = model.scale;
+  made->of = made->from = whole, made->scale = model.scale, made->number = ++numbers_;
   const float scale = 1 / std::max(model.scale, 1e-6f);
   made->of.size *= scale, made->of.height *= scale, made->slack = BundleSlack(whole) * scale;
   made->of.raise[0] *= scale, made->of.raise[1] *= scale, made->of.gap *= scale, made->of.smallest *= scale, made->of.largest *= scale;
@@ -1379,11 +1380,68 @@ std::map<int, SeamMarks> PaintSheet::MarksOn(const Made& seams, const std::vecto
   return out;
 }
 
+// What a stroke leaves in a tile, whatever lies under or over it.
+void PaintSheet::Work(const Made& made, uint32_t tile, std::vector<Drop>* scratch, std::vector<Laid>* laid) const {
+  const size_t count = static_cast<size_t>(tile_) * static_cast<size_t>(tile_);
+  std::vector<Drop>& drops = *scratch;
+  drops.assign(count, Drop());
+  for (auto e = std::lower_bound(made.entries.begin(), made.entries.end(), tile, [](const Entry& a, uint32_t t) { return a.tile < t; }); e != made.entries.end() && e->tile == tile; ++e) {
+    const Triangle& t = triangles_[e->triangle];
+    const render::UnitSurface& s = *surface_;
+    const Side& side = made.sides[e->side];
+    const float far2 = Far2(made, side, t.texel);
+    auto off = [&](Vec3 p) {
+      for (uint32_t k = e->first; k < e->first + e->count; ++k) {
+        const Prim& prim = side.prims[made.prims[k]];
+        const Vec3 along = prim.b - prim.a, v = p - (prim.a + along * std::clamp(Dot(p - prim.a, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f));
+        if (Dot(v, v) <= far2) return false;
+      }
+      return true;
+    };
+    Each(*e, [&](size_t at, float a, float b, float c) {
+        auto mix = [&](const std::vector<Vec3>& of) { return of[t.corner[0]] * a + of[t.corner[1]] * b + of[t.corner[2]] * c; };
+        // the mean of four places in the pixel: a slanted edge does not step
+        const Vec3 middle = mix(s.points);
+        if (far2 < 1e29f && off(middle)) return;
+        const Vec3 n = Normalize(mix(s.normals));
+        const Vec3 ab = s.points[t.corner[1]] - s.points[t.corner[0]], ac = s.points[t.corner[2]] - s.points[t.corner[0]];
+        const Vec3 du = (ab * (t.v[2] - t.v[0]) - ac * (t.v[1] - t.v[0])) * t.inverse, dv = (ac * (t.u[1] - t.u[0]) - ab * (t.u[2] - t.u[0])) * t.inverse;
+        static const float kIn[4][2] = {{-0.125f, -0.375f}, {0.375f, -0.125f}, {0.125f, 0.375f}, {-0.375f, 0.125f}};
+        Drop mean;
+        if (Drop d; !made.of.Area() && !DropAt(made, *e, middle, n, t.texel, far2, &d)) return;  // (off it)
+        mean.weight = 0;
+        for (const auto& in : kIn) {
+          Drop d;
+          if (!DropAt(made, *e, middle + du * in[0] + dv * in[1], n, t.texel, far2, &d)) continue;
+          for (int k = 0; k < 3; ++k) mean.color[k] += d.color[k] * d.cover;
+          mean.cover += d.cover, mean.slope = mean.slope + d.slope * 0.25f, mean.height += d.height * 0.25f, mean.flat += d.flat * 0.25f;
+          mean.material += d.material * 0.25f, mean.army += d.army * 0.25f, mean.weight += d.weight * 0.25f;
+        }
+        if (mean.weight <= 0 || mean.weight <= drops[at].weight) return;
+        for (float& k : mean.color) k = mean.cover > 0 ? k / mean.cover : 0;
+        mean.cover *= 0.25f;
+        drops[at] = mean;
+        drops[at].slope = {-Dot(mean.slope, Normalize(mix(s.tangents))), -Dot(mean.slope, Normalize(mix(s.binormals))), 0};  // (from here along the texture's u and v)
+    });
+  }
+  laid->clear();
+  laid->reserve(static_cast<size_t>(std::count_if(drops.begin(), drops.end(), [](const Drop& d) { return d.weight > 0; })));
+  for (size_t i = 0; i < count; ++i)
+    if (const Drop& d = drops[i]; d.weight > 0) laid->push_back({static_cast<uint32_t>(i), d.cover, {d.color[0], d.color[1], d.color[2]}, d.slope.x, d.slope.y, d.height, d.flat, d.material, d.army});
+}
+
 void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made*, float>>& strokes) {
   const size_t count = static_cast<size_t>(tile_) * static_cast<size_t>(tile_);
   std::vector<Pixel> pixels(count);
-  std::vector<Drop> drops(count);
-  std::vector<std::pair<float, float>> leans(count);  // a drop's slope along the texture's u and v
+  std::vector<Drop> scratch;
+  std::vector<Laid> once;
+  // [kept] Worked out again and again, a stroke drawn or dragged over many others would wait for all of them at each step. From the second time a
+  // tile is painted on (a unit only opened and looked at keeps nothing) each stroke's part of it is kept, for as long as the stroke is as it is.
+  Kept& kept = kept_[tile];
+  const bool keep = kept.painted++ > 0;
+  kept.when = round_;
+  std::map<uint64_t, std::vector<Laid>> had;
+  had.swap(kept.strokes);
   std::vector<float> worn(count, 0.0f);  // the wear brushes' first, wherever they are: more (up to 1) or less (down to -1) of the finish's wear
   for (int pass = 0; pass < 2; ++pass)
   for (const auto& [made, strength] : strokes) {
@@ -1398,61 +1456,26 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
       LaySeams(*made, tile, strength, &pixels);
       continue;
     }
-    std::fill(drops.begin(), drops.end(), Drop());
-    for (; e != made->entries.end() && e->tile == tile; ++e) {
-      const Triangle& t = triangles_[e->triangle];
-      const render::UnitSurface& s = *surface_;
-      const Side& side = made->sides[e->side];
-      const float far2 = Far2(*made, side, t.texel);
-      auto off = [&](Vec3 p) {
-        for (uint32_t k = e->first; k < e->first + e->count; ++k) {
-          const Prim& prim = side.prims[made->prims[k]];
-          const Vec3 along = prim.b - prim.a, v = p - (prim.a + along * std::clamp(Dot(p - prim.a, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f));
-          if (Dot(v, v) <= far2) return false;
-        }
-        return true;
-      };
-      Each(*e, [&](size_t at, float a, float b, float c) {
-          auto mix = [&](const std::vector<Vec3>& of) { return of[t.corner[0]] * a + of[t.corner[1]] * b + of[t.corner[2]] * c; };
-          // the mean of four places in the pixel: a slanted edge does not step
-          const Vec3 middle = mix(s.points);
-          if (far2 < 1e29f && off(middle)) return;
-          const Vec3 n = Normalize(mix(s.normals));
-          const Vec3 ab = s.points[t.corner[1]] - s.points[t.corner[0]], ac = s.points[t.corner[2]] - s.points[t.corner[0]];
-          const Vec3 du = (ab * (t.v[2] - t.v[0]) - ac * (t.v[1] - t.v[0])) * t.inverse, dv = (ac * (t.u[1] - t.u[0]) - ab * (t.u[2] - t.u[0])) * t.inverse;
-          static const float kIn[4][2] = {{-0.125f, -0.375f}, {0.375f, -0.125f}, {0.125f, 0.375f}, {-0.375f, 0.125f}};
-          Drop mean;
-          if (Drop d; !made->of.Area() && !DropAt(*made, *e, middle, n, t.texel, far2, &d)) return;  // (off it)
-          mean.weight = 0;
-          for (const auto& in : kIn) {
-            Drop d;
-            if (!DropAt(*made, *e, middle + du * in[0] + dv * in[1], n, t.texel, far2, &d)) continue;
-            for (int k = 0; k < 3; ++k) mean.color[k] += d.color[k] * d.cover;
-            mean.cover += d.cover, mean.slope = mean.slope + d.slope * 0.25f, mean.height += d.height * 0.25f, mean.flat += d.flat * 0.25f;
-            mean.material += d.material * 0.25f, mean.army += d.army * 0.25f, mean.weight += d.weight * 0.25f;
-          }
-          if (mean.weight <= 0 || mean.weight <= drops[at].weight) return;
-          for (float& k : mean.color) k = mean.cover > 0 ? k / mean.cover : 0;
-          mean.cover *= 0.25f;
-          drops[at] = mean;
-          leans[at] = {-Dot(drops[at].slope, Normalize(mix(s.tangents))), -Dot(drops[at].slope, Normalize(mix(s.binormals)))};
-      });
+    std::vector<Laid>* laid = &once;
+    if (keep) {
+      laid = &kept.strokes[made->number];
+      if (const auto was = had.find(made->number); was != had.end()) laid->swap(was->second);
+      else Work(*made, tile, &scratch, laid);
+    } else {
+      Work(*made, tile, &scratch, laid);
     }
     const UnitStroke& of = made->of;
     if (pass == 0) {
-      for (size_t i = 0; i < count; ++i)
-        if (drops[i].weight > 0) worn[i] = std::clamp(worn[i] + of.amount * drops[i].material * strength * of.strength, -1.0f, 1.0f);
+      for (const Laid& d : *laid) worn[d.at] = std::clamp(worn[d.at] + of.amount * d.material * strength * of.strength, -1.0f, 1.0f);
       continue;
     }
-    for (size_t i = 0; i < count; ++i) {
-      const Drop& d = drops[i];
-      if (d.weight < 0) continue;
-      Pixel& p = pixels[i];
+    for (const Laid& d : *laid) {
+      Pixel& p = pixels[d.at];
       const float part = strength * of.strength, cover = d.cover * part, flat = d.flat * part;
       for (int c = 0; c < 4; ++c) p.color[c] = p.color[c] * (1 - cover) + (c < 3 ? d.color[c] : 1.0f) * cover;
       for (float& t : p.tint) t = t * (1 - cover) + cover;
-      p.slope[0] = p.slope[0] * (1 - flat) + leans[i].first * part;
-      p.slope[1] = p.slope[1] * (1 - flat) + leans[i].second * part;
+      p.slope[0] = p.slope[0] * (1 - flat) + d.leanU * part;
+      p.slope[1] = p.slope[1] * (1 - flat) + d.leanV * part;
       p.height = p.height * (1 - flat) + d.height * part;
       p.flat = p.flat * (1 - flat) + flat;
       if (of.roughness >= 0 || of.metal >= 0) {
@@ -1469,6 +1492,8 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
       }
     }
   }
+  kept.bytes = 0;
+  for (const auto& [number, laid] : kept.strokes) kept.bytes += laid.capacity() * sizeof(Laid) + 64;
   auto byte = [](float v) { return static_cast<uint8_t>(std::clamp(v * 255 + 0.5f, 0.0f, 255.0f)); };
   auto about = [](float v) { return static_cast<uint8_t>(std::clamp(128 + v * 127 + (v < 0 ? -0.5f : 0.5f), 1.0f, 255.0f)); };
   const size_t x0 = tile % static_cast<uint32_t>(across_) * static_cast<size_t>(tile_), y0 = tile / static_cast<uint32_t>(across_) * static_cast<size_t>(tile_);
@@ -1494,6 +1519,23 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
       const uint8_t v[4] = {byte(p.rough * one), byte(p.metal * one), about(2 * p.army - p.armyCover), byte(p.material)};
       std::memcpy(&pictures_[Material][to], v, 4);
     }
+  }
+}
+
+// Past so much of it what was painted longest ago is let go, down to three quarters.
+void PaintSheet::LetKeptGo() {
+  constexpr size_t kMost = size_t{256} << 20;
+  size_t bytes = 0;
+  for (const Kept& k : kept_) bytes += k.bytes;
+  if (bytes <= kMost) return;
+  std::vector<Kept*> old;
+  for (Kept& k : kept_)
+    if (k.bytes) old.push_back(&k);
+  std::sort(old.begin(), old.end(), [](const Kept* a, const Kept* b) { return a->when < b->when; });
+  for (Kept* k : old) {
+    if (bytes <= kMost / 4 * 3) break;
+    bytes -= k->bytes;
+    k->strokes.clear(), k->bytes = 0;
   }
 }
 
@@ -1586,7 +1628,9 @@ std::vector<PaintSheet::Rect> PaintSheet::Paint(const UnitPaint& paint, const re
   std::vector<std::pair<const Made*, float>> strokes;
   for (const auto& [m, f] : now_) strokes.emplace_back(m.get(), f);
   const std::vector<uint32_t> tiles(dirty.begin(), dirty.end());
+  ++round_;
   render::Jobs::Shared().Run(static_cast<int>(tiles.size()), [&](int i) { PaintTile(tiles[static_cast<size_t>(i)], strokes); });
+  LetKeptGo();
   const int down = height_ / tile_;
   for (const uint32_t t : tiles)
     for (int k = 0; k < 9; ++k) {
