@@ -149,6 +149,17 @@ class Effects {
   bool skipStill = true;
   std::function<bool(Vec3, float)> nearView;
   int stillSkipped = 0;
+  // [fxthreads] (the optimisation pass, 2026-12-11) On how many threads Update moves the kept effects: 1 on the frames' thread
+  // alone, as before (the default until it is timed); 0 the work pool's (its workers and the frames' thread); n in that many
+  // runs. The same frame to the bit either way (Effects::StepOnPool says why; StateHash checks it). Under kStepAloneFrom kept
+  // effects always one thread. steppedAlone: how many stepped on the pool in the last Update.
+  int stepThreads = 1;
+  int steppedAlone = 0;
+  static constexpr size_t kStepAloneFrom = 256;
+  // [fxthreads] (checks) A number for all Update leaves behind: every kept effect's state in the table's order, the shots'
+  // glows in theirs, the counts, the emitters, trails, beams and lights. Two runs that differ only in stepThreads give the
+  // same numbers frame by frame (the viewer's MOHO64_DEBUG_FXHASH).
+  uint64_t StateHash() const;
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on
   int notShown = 0;    // events for kinds of effect that are not drawn yet (decals of kinds other than albedo and normals, anything new)
@@ -233,6 +244,35 @@ class Effects {
     uint32_t entity = 0xffffffffu, index = 0xffffffffu;  // (index 0xffffffff: no unit of that id)
   };
   mutable std::vector<UnitSlot> unitSlot_;
+  // [fxthreads] (Update's loop on the work pool: Step, Finish, StepsAlone, StepOnPool in effects.cpp)
+  struct StepCounts {
+    int stillSkipped = 0, unlistedHidden = 0;
+    int stillNot[3] = {0, 0, 0};
+  };
+  static constexpr uint32_t kNoShot = 0xffffffffu;
+  struct StepOut {  // what one Step leaves for the frames' thread
+    bool ended = false;
+    uint32_t glowShot = kNoShot;  // its glow goes to that shot's (its place in the frame's list)
+    Vec3 glowColor{0, 0, 0};
+    float glowScale = 0;
+    bool glowScaled = false;  // (an emitter's: its scale counts too)
+  };
+  struct StepAt {
+    uint32_t id;
+    Effect* effect;
+    bool alone;  // steps on a worker
+  };
+  void Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out);
+  void Finish(uint32_t id, const StepOut& out);
+  bool StepsAlone(const Effect& e, const Frame& frame) const;
+  void StepOnPool(const Frame& frame, int pieces, StepCounts* counts);
+  std::vector<StepAt> steps_;
+  std::vector<StepOut> stepOut_;
+  std::vector<StepCounts> pieceCounts_;
+  std::unordered_map<uint32_t, Drawn> drawnAhead_;  // the units' places on the waves, worked out before the workers start
+  std::unordered_map<uint32_t, const Model*> modelOn_;  // (StepOnPool: the model all of a unit's effects remember, or null)
+  std::vector<std::vector<UnitSlot>> pieceSlots_;     // (StepOnPool: each piece's UnitOf table)
+  inline static thread_local std::vector<UnitSlot>* slotsHere_ = nullptr;  // a worker's own UnitOf table while it steps
   uint32_t updates_ = 0;  // [fxstill]
   bool sayStill_ = getenv("MOHO64_DEBUG_FXSTILL") != nullptr;  // (checks: why emitters were not left, counted)
   int stillNot_[3] = {0, 0, 0};  // (its unit seen otherwise than then, moved, near a view)
