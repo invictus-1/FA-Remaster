@@ -153,9 +153,8 @@ const std::string& StandScm(const std::string& file, std::string* stood) {
 // [machinery] A remastered factory's parts (machinery.h): its finest level's own bones that the skeleton has not (by name)
 // appended to the skeleton, their parents by name, so that every level's vertices on them keep them (LoadScm matches its
 // file's bones to the skeleton's by name; those it does not find fall to the first). Bones already there are left.
-void AppendOwnBones(const std::string& finest, std::vector<ModelBone>* bones) {
-  std::vector<ModelBone> own;
-  ReadScmBones(finest, &own);
+// ([sidefiles] the finest mesh's own bones read already, on the meshes' thread: AppendOwnBonesFrom)
+void AppendOwnBonesFrom(const std::vector<ModelBone>& own, std::vector<ModelBone>* bones) {
   auto named = [&](const std::string& name) {
     for (size_t k = 0; k < bones->size(); ++k)
       if ((*bones)[k].name == name) return static_cast<int>(k);
@@ -167,6 +166,12 @@ void AppendOwnBones(const std::string& finest, std::vector<ModelBone>* bones) {
     extra.parent = b.parent >= 0 ? named(own[static_cast<size_t>(b.parent)].name) : -1;
     bones->push_back(extra);
   }
+}
+
+void AppendOwnBones(const std::string& finest, std::vector<ModelBone>* bones) {
+  std::vector<ModelBone> own;
+  ReadScmBones(finest, &own);
+  AppendOwnBonesFrom(own, bones);
 }
 
 // Trees of a group (ModelLod::treeStep), for a level of what sways: `bytes` its vertices as the file has them, `bones`
@@ -1405,6 +1410,10 @@ struct ModelCache::MeshesAhead {
   std::unordered_map<std::string, Kept> scms;  // (by ScmKey)
   std::unordered_map<std::string, std::pair<std::string, std::vector<ModelBone>>> bones;  // (by skeleton mesh: whose, its bones)
   std::unordered_map<std::string, std::vector<std::string>> textures;  // (a wreck's blueprint's textures, by `what`)
+  // [sidefiles] the small files beside a remastered model Build reads (SideFilesOf), by path: whose, and the text (none:
+  // not there); and a factory's finest mesh's own bones ([machinery]), by that mesh: whose, and the bones
+  std::unordered_map<std::string, std::pair<std::string, std::optional<std::string>>> side;
+  std::unordered_map<std::string, std::pair<std::string, std::vector<ModelBone>>> ownBones;
   size_t held = 0;  // (the bytes of the buffers prepared and not taken)
   static constexpr size_t kMostHeld = 256u << 20;
   bool stop = false;
@@ -1412,6 +1421,39 @@ struct ModelCache::MeshesAhead {
 };
 
 ModelCache::ModelCache(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures) : device_(device), vfs_(vfs), textures_(textures) {}
+
+// [modelcheck] (models.h)
+void ModelCache::WriteForCheck(FILE* out) const {
+  std::vector<const std::pair<const std::string, std::unique_ptr<Model>>*> all;
+  for (const auto& kept : models_) all.push_back(&kept);
+  std::sort(all.begin(), all.end(), [](auto* a, auto* b) { return a->first < b->first; });
+  auto v = [&](Vec3 p) { fprintf(out, " %a %a %a", p.x, p.y, p.z); };
+  for (const auto* kept : all) {
+    fflush(out);
+    if (!kept->second) {
+      fprintf(out, "model %s none\n", kept->first.c_str());
+      continue;
+    }
+    const Model& m = *kept->second;
+    fprintf(out, "model %s ok %d scrolls %d pace %a scale %a deck %a", kept->first.c_str(), m.ok, m.scrolls, m.treadPace, m.scale, m.deckHeight);
+    v(m.boundsMin), v(m.boundsMax);
+    fprintf(out, "\n  bones %zu:", m.bones.size());
+    for (const ModelBone& b : m.bones) fprintf(out, " %s/%d %a %a %a %a %a %a %a", b.name.c_str(), b.parent, b.position.x, b.position.y, b.position.z, b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w);
+    fprintf(out, "\n  machinery %d", m.machinery ? static_cast<int>(m.machinery->parts.size()) : -1);
+    fprintf(out, "\n  lamps %zu:", m.lights.size());
+    for (const ModelLight& l : m.lights) {
+      fprintf(out, " [%d", l.bone), v(l.place), v(l.color), v(l.direction);
+      fprintf(out, " %a %a %a %a %a %d %d]", l.radius, l.strength, l.blink, l.cone, l.glow, l.hull, l.head);
+    }
+    fprintf(out, "\n  prints %s %a %a %s %a %a %s %a %a", m.prints.tread.texture.c_str(), m.prints.tread.width, m.prints.tread.length, m.prints.tyre.texture.c_str(),
+            m.prints.tyre.width, m.prints.tyre.length, m.prints.foot.texture.c_str(), m.prints.foot.width, m.prints.foot.length);
+    fprintf(out, "\n  contrails");
+    for (const std::string& c : m.contrailBones) fprintf(out, " %s", c.c_str());
+    fprintf(out, "\n  levels %zu:", m.lods.size());
+    for (const ModelLod& l : m.lods) fprintf(out, " [%u %u %d %a]", l.indexCount, l.vertexCount, l.scrolling, l.treadDepth);
+    fprintf(out, "\n");
+  }
+}
 
 ModelCache::~ModelCache() {
   if (!meshesAhead_) return;
@@ -1465,6 +1507,42 @@ bool ModelCache::TakeBones(const std::string& skeletonMesh, std::vector<ModelBon
   return true;
 }
 
+// [sidefiles] (models.h)
+std::vector<std::string> ModelCache::SideFilesOf(const BuildPlan& plan, const std::string& base, const std::string& stem) {
+  std::vector<std::string> out;
+  if (!stem.empty()) return out;  // (a wreck: none of these)
+  if (plan.previewed) {
+    for (const char* end : {"_machinery.json", "_treads.bp", "_contrails.bp", "_prints.bp"}) out.push_back(plan.preview + plan.file + end);
+    out.push_back(plan.preview + plan.own + "_lights.bp");
+  } else {
+    out.push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lights.bp");
+  }
+  return out;
+}
+
+std::optional<std::string> ModelCache::SideFile(const std::string& path) {
+  if (meshesAhead_) {
+    std::lock_guard<std::mutex> lock(meshesAhead_->mutex);
+    auto it = meshesAhead_->side.find(path);
+    if (it != meshesAhead_->side.end()) {
+      std::optional<std::string> text = std::move(it->second.second);
+      meshesAhead_->side.erase(it);
+      return text;
+    }
+  }
+  return vfs_->Exists(path) ? vfs_->ReadFile(path) : std::nullopt;
+}
+
+bool ModelCache::TakeOwnBones(const std::string& finest, std::vector<ModelBone>* out) {
+  if (!meshesAhead_ || finest.empty()) return false;
+  std::lock_guard<std::mutex> lock(meshesAhead_->mutex);
+  auto it = meshesAhead_->ownBones.find(finest);
+  if (it == meshesAhead_->ownBones.end()) return false;
+  *out = std::move(it->second.second);
+  meshesAhead_->ownBones.erase(it);
+  return true;
+}
+
 std::vector<std::string> ModelCache::MeshesTextures(const std::string& what) {
   std::vector<std::string> out;
   if (!meshesAhead_) return out;
@@ -1500,6 +1578,8 @@ void ModelCache::DropMeshes(const std::string& what) {
     it = h.scms.erase(it);
   }
   for (auto it = h.bones.begin(); it != h.bones.end();) it = it->second.first == what ? h.bones.erase(it) : std::next(it);
+  for (auto it = h.side.begin(); it != h.side.end();) it = it->second.first == what ? h.side.erase(it) : std::next(it);  // [sidefiles]
+  for (auto it = h.ownBones.begin(); it != h.ownBones.end();) it = it->second.first == what ? h.ownBones.erase(it) : std::next(it);
   h.textures.erase(what);
   h.wake.notify_all();
 }
@@ -1549,9 +1629,18 @@ void ModelCache::MeshesWork(const MeshJob& job) {
   BuildPlan plan = PlanBuild(job.base, std::move(sources), false, job.stem);
   std::optional<std::string> skeletonFile = plan.skeletonMesh.empty() ? std::nullopt : read(plan.skeletonMesh);
   if (skeletonFile) ReadScmBones(*skeletonFile, &bones);
+  std::vector<ModelBone> own;  // [sidefiles]
+  bool ownRead = false;
   if (plan.previewed && job.stem.empty() && !bones.empty() && !plan.sources.empty() &&  // [machinery]
       vfs_->Exists(plan.preview + plan.file + "_machinery.json"))
-    if (std::optional<std::string> finest = read(plan.sources[0].mesh)) AppendOwnBones(*finest, &bones);
+    if (std::optional<std::string> finest = read(plan.sources[0].mesh)) {
+      ReadScmBones(*finest, &own);
+      ownRead = true;
+      AppendOwnBonesFrom(own, &bones);
+    }
+  // [sidefiles] the small files beside it Build reads, read here: no frame waits for the disk for them
+  std::vector<std::pair<std::string, std::optional<std::string>>> side;
+  for (const std::string& path : SideFilesOf(plan, job.base, job.stem)) side.emplace_back(path, vfs_->Exists(path) ? vfs_->ReadFile(path) : std::nullopt);
   const bool unit = job.stem.empty() && (job.what.find('/') == std::string::npos ||
                                          (job.what.size() > 8 && job.what.compare(job.what.size() - 8, 8, "_unit.bp") == 0));
   bool firstSways = false, shaped = false;
@@ -1596,6 +1685,9 @@ void ModelCache::MeshesWork(const MeshJob& job) {
   }
   if (skeletonFile && !plan.skeletonMesh.empty() && !h.bones.count(plan.skeletonMesh))
     h.bones.emplace(plan.skeletonMesh, std::make_pair(job.what, std::move(bones)));
+  for (auto& [path, text] : side)  // [sidefiles]
+    if (!h.side.count(path)) h.side.emplace(path, std::make_pair(job.what, std::move(text)));
+  if (ownRead && !h.ownBones.count(plan.sources[0].mesh)) h.ownBones.emplace(plan.sources[0].mesh, std::make_pair(job.what, std::move(own)));
   if (!wreckTextures.empty()) h.textures[job.what] = std::move(wreckTextures);
 }
 
@@ -2075,9 +2167,13 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   // [machinery] a remastered factory's parts: their bones after the skeleton's (made ahead too: TakeBones gives them),
   // and how they move
   if (previewed && stem.empty() && !m->bones.empty() && !sources.empty() && vfs_->Exists(preview + file + "_machinery.json")) {
-    if (std::optional<std::string> finest = textures_->ReadFile(sources[0].mesh)) AppendOwnBones(*finest, &m->bones);
+    std::vector<ModelBone> ownBones;  // [sidefiles] (read ahead on the meshes' thread, else read here)
+    if (TakeOwnBones(sources[0].mesh, &ownBones)) {
+      AppendOwnBonesFrom(ownBones, &m->bones);
+      textures_->LetGoFetched(sources[0].mesh);  // (as the read here did: a copy Prefetch read is not kept on)
+    } else if (std::optional<std::string> finest = textures_->ReadFile(sources[0].mesh)) AppendOwnBones(*finest, &m->bones);
     std::string why;
-    if (std::optional<std::string> text = textures_->ReadFile(preview + file + "_machinery.json"))
+    if (std::optional<std::string> text = SideFile(preview + file + "_machinery.json"))
       m->machinery = ReadMachinery(*text, m->bones, &why);
     if (!m->machinery) fprintf(stderr, "render: model %s: its machinery cannot be used: %s\n", what.c_str(), why.c_str());
     else printf("render: model %s: machinery, %zu parts on bones %zu-%zu\n", what.c_str(), m->machinery->parts.size(), m->machinery->simBones, m->bones.size() - 1);
@@ -2091,7 +2187,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (previewed && !sources.empty()) from.mesh = sources[0].mesh;
     if (!sources.empty()) from.finest = sources[0].mesh;
     from.ours = previewed;
-    if (auto text = vfs_->Exists(from.file) ? vfs_->ReadFile(from.file) : std::nullopt) ReadLights(m, *text, from.file, from.mesh, &from.bones);
+    if (auto text = SideFile(from.file)) ReadLights(m, *text, from.file, from.mesh, &from.bones);  // [sidefiles]
   }
   // a remastered unit's treads (its folder's <file>_treads.bp, Treads { Scrolling = true, Height = true }): whether they
   // scroll on the strips at the foot of its texture as the original's do, on every level (they share the texture), and
@@ -2100,7 +2196,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   float ownTreadsPace = 1;  // [treadpace]
   if (previewed && stem.empty()) {
     const std::string treads = preview + file + "_treads.bp";
-    auto text = vfs_->Exists(treads) ? vfs_->ReadFile(treads) : std::nullopt;
+    auto text = SideFile(treads);  // [sidefiles]
     BpValue t;
     if (text && !ReadBlueprintFile(*text, &t)) fprintf(stderr, "render: %s: cannot be read\n", treads.c_str());
     ownTreadsScroll = t["Scrolling"].kind == BpValue::Bool && t["Scrolling"].boolean;
@@ -2110,7 +2206,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   // [wingtips] its own contrails besides its blueprint's (its folder's <file>_contrails.bp: Model::contrailBones)
   if (previewed && stem.empty()) {
     const std::string contrails = preview + file + "_contrails.bp";
-    auto text = vfs_->Exists(contrails) ? vfs_->ReadFile(contrails) : std::nullopt;
+    auto text = SideFile(contrails);  // [sidefiles]
     BpValue t;
     if (text && !ReadBlueprintFile(*text, &t)) fprintf(stderr, "render: %s: cannot be read\n", contrails.c_str());
     for (const BpValue& b : t["Bones"].items) {
@@ -2122,7 +2218,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   // without a folder lies in the unit's folder
   if (previewed && stem.empty()) {
     const std::string printsFile = preview + file + "_prints.bp";
-    auto text = vfs_->Exists(printsFile) ? vfs_->ReadFile(printsFile) : std::nullopt;
+    auto text = SideFile(printsFile);  // [sidefiles]
     BpValue t;
     if (text && !ReadBlueprintFile(*text, &t)) fprintf(stderr, "render: %s: cannot be read\n", printsFile.c_str());
     auto print = [&](const char* kind, Model::Print* out) {
