@@ -22,6 +22,8 @@ class Jobs {
   // The program's one set of workers, started on first use: as many as the processor has threads,
   // less two (the caller's and the simulation's), at most `kMostWorkers`.
   static Jobs& Shared();
+  // A second set, started on first use, for long work that runs beside the pictures (the map tool's rocks): the pictures keep theirs.
+  static Jobs& Aside();
   static constexpr int kMostWorkers = 8;
   // [mcrec] How long a worker waits awake after a job for the next before it sleeps, in microseconds (a frame hands over
   // its jobs one soon after another; one woken from its sleep comes tens of microseconds late). 0 (the default): it sleeps

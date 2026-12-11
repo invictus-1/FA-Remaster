@@ -5,6 +5,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 
 #include "../remasters.h"
@@ -102,20 +103,48 @@ struct MapCommands::RockTry {
   float liftBefore = 0;
   RockFiles made;
   std::string name;  // saved as, the last time
-  unsigned shown = 0;
+  bool look = true;  // the view goes there
+};
+
+struct MapCommands::RockBytes {
+  std::string material, albedo, arh;
+  std::shared_ptr<const RockSurface> surface;  // (the one read last is kept: no bytes then)
+  bool Unpack() {
+    if (surface) return true;
+    auto read = std::make_shared<RockSurface>();
+    if (!ReadRockSurface(material, albedo, arh, read.get())) return false;
+    surface = read;
+    return true;
+  }
+};
+
+struct MapCommands::RockWork {
+  RockValues values;
+  std::shared_ptr<RockTry> opened;  // rock_open's (null: rock_set)
+  RockBytes stone, ground;          // (the other thread's until `made` is there)
+  std::string why;
+  RockFiles files;
+  std::future<bool> made;  // (last: the first to go, so that the rest outlives the thread)
 };
 
 std::string MapCommands::OwnPropPath(const std::string& name) { return std::string(render::kOwnProps) + name + "/" + name + "_prop.bp"; }
 
-bool MapCommands::RockSurfaceOf(const std::string& material, std::shared_ptr<const RockSurface>* kept, std::string* why) {
-  if (*kept && (*kept)->name == material) return true;
+bool MapCommands::RockBytesOf(const std::string& material, const std::shared_ptr<const RockSurface>& kept, RockBytes* out, std::string* why) {
+  out->material = material;
+  if (kept && kept->name == material) return out->surface = kept, true;
   if (!IsRockMaterial(material)) return *why = "there is no material \"" + material + "\" for a rock; material_list with for rock gives the names", false;
   JsonValue listed;
   render::ReadJson(vfs_->ReadFile(std::string(render::kRemasteredTerrain) + "/remap.json").value_or("{}"), &listed, why);
   const std::string files = render::kRemasteredTerrain + listed["materials"][material]["dir"].StringOr("") + "/" + material;
-  auto surface = std::make_shared<RockSurface>();
-  if (!ReadRockSurface(material, vfs_->ReadFile(files + "_albedo_4k.dds").value_or(""), vfs_->ReadFile(files + "_arh_4k.dds").value_or(""), surface.get())) return *why = "the material " + material + " cannot be read", false;
-  *kept = surface;
+  out->albedo = vfs_->ReadFile(files + "_albedo_4k.dds").value_or(""), out->arh = vfs_->ReadFile(files + "_arh_4k.dds").value_or("");
+  return true;
+}
+
+bool MapCommands::RockSurfaceOf(const std::string& material, std::shared_ptr<const RockSurface>* kept, std::string* why) {
+  RockBytes bytes;
+  if (!RockBytesOf(material, *kept, &bytes, why)) return false;
+  if (!bytes.Unpack()) return *why = "the material " + material + " cannot be read", false;
+  *kept = bytes.surface;
   return true;
 }
 
@@ -124,14 +153,70 @@ bool MapCommands::IsRockMaterial(const std::string& name) { return IsMaterial(na
 
 bool MapCommands::MakeTried(const RockValues& values, bool draft, std::string* why) {
   if (!RockSurfaceOf(values.material, &rockSurface_, why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, why))) return false;
+  ShowTried(values, MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, kTried, draft));
+  return true;
+}
+
+void MapCommands::ShowTried(const RockValues& values, RockFiles made) {
   rock_->values = values;
-  rock_->made = MakeRock(values, *rockSurface_, values.soil > 0 ? rockGround_.get() : nullptr, kTried, draft);
+  rock_->made = std::move(made);
   const std::string folder = std::string(render::kOwnProps) + kTried + "/";
   for (const auto& [name, bytes] : rock_->made.files)
     if (!vfs_->SetMemoryFile(folder + name, bytes)) vfs_->MountMemoryFile(folder + name, bytes);
   picture_->world()->RenewProp(OwnPropPath(kTried));
   ShowProps();
+}
+
+bool MapCommands::BeginRock(const RockValues& values, const std::shared_ptr<RockTry>& opened, std::string* why) {
+  auto work = std::make_shared<RockWork>();
+  if (!RockBytesOf(values.material, rockSurface_, &work->stone, why) || (values.soil > 0 && !RockBytesOf(values.ground, rockGround_, &work->ground, why))) return false;
+  work->values = values, work->opened = opened;
+  work->made = std::async(std::launch::async, [w = work.get()] {
+    for (RockBytes* b : {&w->stone, &w->ground})
+      if (!b->material.empty() && !b->Unpack()) return w->why = "the material " + b->material + " cannot be read", false;
+    w->files = MakeRock(w->values, *w->stone.surface, w->ground.surface.get(), kTried, false);
+    return true;
+  });
+  rockWork_ = std::move(work);
   return true;
+}
+
+// (no other command runs in between: the rock that stands there is the one it was begun from)
+bool MapCommands::GoOnRock() {
+  if (rockWork_->made.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+  const std::shared_ptr<RockWork> work = std::exchange(rockWork_, nullptr);
+  if (!work->made.get()) return Failed(work->why), true;
+  rockSurface_ = work->stone.surface;
+  if (work->ground.surface) rockGround_ = work->ground.surface;
+  if (work->opened) CloseRock(false), rock_ = work->opened;
+  ShowTried(work->values, std::move(work->files));
+  Done(work->opened ? RockOpened(work->opened) : RockWasSet(work->values));
+  return true;
+}
+
+// The view comes near, if it is asked to.
+std::string MapCommands::RockOpened(const std::shared_ptr<RockTry>& fresh) {
+  if (fresh->look) {
+    camera.target.x = rock_->at.x, camera.target.z = rock_->at.z;
+    camera.distance = 3.2f * std::max({rock_->made.size[0], 1.3f * rock_->made.size[1], rock_->made.size[2]});
+    camera.pitch = 0.45f;
+    lift = 0.4f * rock_->made.size[1];
+    Settle();
+  }
+  return RockJson() + ",\"view\":" + View(camera) + "}";
+}
+
+// All drafts and the whole one after them are one step of undo.
+std::string MapCommands::RockWasSet(const RockValues& values) {
+  const std::shared_ptr<const RockValues> from = std::exchange(rockFrom_, nullptr);
+  if (from && !(*from == values)) {
+    Change change{"rock_set", ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
+    change.rockBefore = from, change.rockAfter = std::make_shared<RockValues>(values);
+    const bool unsaved = ground_.unsaved;  // (nothing of the map's)
+    Remember(std::move(change));
+    ground_.unsaved = unsaved;
+  }
+  return RockJson() + "}";
 }
 
 void MapCommands::AddTried(render::OverlayProps* props) {
@@ -145,7 +230,7 @@ void MapCommands::AddTried(render::OverlayProps* props) {
 void MapCommands::CloseRock(bool back) {
   if (!rock_) return;
   if (back) camera = rock_->before, lift = rock_->liftBefore, Settle();
-  rock_.reset();
+  rock_.reset(), rockFrom_.reset();
   for (std::deque<Change>* list : {&undo_, &redo_}) std::erase_if(*list, [](const Change& c) { return c.command == "rock_set"; });
 }
 
@@ -282,23 +367,20 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
       for (const std::string& m : materials_)
         if (IsRockMaterial(m) && (m.find("rock") != std::string::npos || !IsRockMaterial(values.material))) values.material = m;
     }
+    Take(v, &values);
     auto fresh = std::make_shared<RockTry>();
     fresh->before = rock_ ? rock_->before : camera;
     fresh->liftBefore = rock_ ? rock_->liftBefore : lift;
     fresh->at.x = static_cast<float>(v["x"].NumberOr(rock_ ? rock_->at.x : camera.target.x)), fresh->at.z = static_cast<float>(v["z"].NumberOr(rock_ ? rock_->at.z : camera.target.z));
     fresh->name = called;
     if (!picture_->world()->LandThere(fresh->at.x, fresh->at.z)) return failed("there is no land there: off the map, and no land outside it");
+    fresh->look = v["look"].kind != JsonValue::Bool || v["look"].boolean;
+    if (v["draft"].kind != JsonValue::Bool || !v["draft"].boolean) return BeginRock(values, fresh, &why) || failed(why);
+    if (!RockSurfaceOf(values.material, &rockSurface_, &why) || (values.soil > 0 && !RockSurfaceOf(values.ground, &rockGround_, &why))) return failed(why);  // (before the one that stands there goes)
     CloseRock(false);
     rock_ = fresh;
-    if (!MakeTried(values, false, &why)) return rock_.reset(), ShowProps(), failed(why);
-    if (v["look"].kind != JsonValue::Bool || v["look"].boolean) {  // the view comes near
-      camera.target.x = rock_->at.x, camera.target.z = rock_->at.z;
-      camera.distance = 3.2f * std::max({rock_->made.size[0], 1.3f * rock_->made.size[1], rock_->made.size[2]});
-      camera.pitch = 0.45f;
-      lift = 0.4f * rock_->made.size[1];
-      Settle();
-    }
-    return done(RockJson() + ",\"view\":" + View(camera) + "}");
+    if (!MakeTried(values, true, &why)) return rock_.reset(), ShowProps(), failed(why);
+    return done(RockOpened(fresh));
   }
   if (!rock_) return failed("no rock is being made: rock_open first");
   if (name == "rock_set") {
@@ -312,21 +394,9 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
       }
     }
     Take(v, &values);
-    const bool draft = v["draft"].kind == JsonValue::Bool && v["draft"].boolean;
-    if (!rockFrom_ || !draft) {
-      if (!rockFrom_) rockFrom_ = std::make_shared<RockValues>(rock_->values);  // (what undo goes back to: from before the first draft)
-    }
-    if (!MakeTried(values, draft, &why)) return failed(why);
-    if (!draft) {
-      const std::shared_ptr<const RockValues> from = std::exchange(rockFrom_, nullptr);
-      if (!(*from == values)) {
-        Change change{name, ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
-        change.rockBefore = from, change.rockAfter = std::make_shared<RockValues>(values);
-        const bool unsaved = ground_.unsaved;  // (nothing of the map's)
-        Remember(std::move(change));
-        ground_.unsaved = unsaved;
-      }
-    }
+    if (!rockFrom_) rockFrom_ = std::make_shared<RockValues>(rock_->values);  // (what undo goes back to: from before the first draft)
+    if (v["draft"].kind != JsonValue::Bool || !v["draft"].boolean) return BeginRock(values, nullptr, &why) || failed(why);
+    if (!MakeTried(values, true, &why)) return failed(why);
     return done(RockJson() + "}");
   }
   if (name == "rock_save") {
