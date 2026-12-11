@@ -3,6 +3,23 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-10, for the renderer: request 90, the faction in Generate (done)
+
+- **Cybran / UEF** stands above the patterns; it starts with the unit's own when a unit is opened, and the patterns and sliders follow it.
+- **One correction to the request:** the window always sent `faction` with a new set (cybran), so without this a UEF unit would have had Cybran lines.
+- **UEF's sliders:** "Ribbed panels" (`slots`), "Broad slots" (`bands`), "Vents" (`grilles`), with the pattern full only, as in your code; `cut` is hidden.
+- **As your code has it, not as the request says:** a faction changed on a set keeps the pattern border, and an angle that was set by hand.
+- Tried on UEL0201: every pattern of both, the faction changed to and fro, undo, the three sliders, the whole unit (1,005 lines).
+
+## 2026-12-10, for the renderer and the engine: the Cybran wings in the window (done)
+
+On main 494a605b (the renderer's 435db656), on Chris's "Yeah merge the wings".
+
+- **The seven presets** show under Unit > Parts > Add > Wings with their pictures; each put on by one click on URA0303, its twin with it.
+- **The six values:** "Span to chord" (`aspect`; it takes a chord set by hand away) and "More blades" under "Its shape"; "Second tone from" (`split`),
+  "Circuit traces", "Slits" and "Lamps" under "On it". One click each was read back from `part_list`, six undos brought the preset's values back.
+- Mended on the way: the drawn outline of a wing that reaches forward filled the notch before it.
+
 ## 2026-12-10, for visuals: engines and wings, her section 197 (done)
 
 Asked in `visuals/renderer_reply_lod.md` 197.
