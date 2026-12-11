@@ -401,30 +401,35 @@ unchanged. Details: [ui/README.md](ui/README.md); what is left and in which orde
 **Processor:** any 64-bit processor from about 2009 on (Intel Nehalem, AMD Bulldozer or newer). The
 program is built for the `x86-64-v2` level (SSE4.2, POPCNT) and will not start on older ones.
 
-It has only ever been played on one PC (a 16-core processor and a high-end graphics card at 3840 x 2160).
+We have only ever played it on one PC (a 16-core processor and a high-end graphics card at 3840 x 2160).
 How it runs on an ordinary machine is not known yet; a test on a mid-range PC is planned before anything
 is called ready for others.
 
-**Linux and macOS: support exists in parts, untested on real hardware.** Nobody working on the project has
-a Linux machine or a Mac, so read this as "may work, expect problems":
+**Linux and macOS: support exists in parts.** Nobody working on the project has a Linux machine or a Mac, so
+we have tested neither on real hardware. Read this as "may work, expect problems". A proper Mac version is
+planned after the first Windows release.
 
+- **A Mac player's report** (December 2026, [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17),
+  by axisrow, who also found and fixed what kept the game from building there): on an M5 Pro with 24 GB the game
+  builds, opens its window and plays, with sound. That was a session of less than a minute; a longer game has not
+  been reported. Saving a game does not work on a Mac yet.
 - The headless simulation (`moho64`) builds for Linux (x86-64) and for macOS on Apple Silicon
   (`py tools/build_zig.py --target x86_64-linux-gnu` or `--target aarch64-macos`; on Linux
   itself see [Build](#linux-and-macos)). On 14 November 2026 the Linux build, run in Ubuntu 24.04 under Windows
   (WSL 2), played all sixteen test replays, games with our own AI and with M28, on one thread and on
-  sixteen, and the parallel order, each beat for beat as on Windows. It has never run on macOS.
+  sixteen, and the parallel order, each beat for beat as on Windows. Whether a Mac plays a replay
+  beat for beat as Windows does is not known.
 - The renderer's Vulkan backend has code for Linux (X11 and Wayland) and macOS (through MoltenVK).
   It compiles for both. Its first run off Windows was on 14 November, in the game's window on Linux under
-  WSL 2 with a software driver; it has never run on a real Linux graphics driver or on a Mac.
+  WSL 2 with a software driver. We have never run it on a real Linux graphics driver or on a Mac.
 - The game itself (`moho64ui`) has its Linux and macOS parts written: the window, keys, mouse, sound
   and clipboard through SDL 3, the game's fonts through stb_truetype, and the world drawn by the
   renderer's Vulkan backend on the window. Cross-built from Windows it compiles for both; built on
   Linux or a Mac it links to the system's SDL 3 (`py ui/build_ui.py`). On 14 November it ran in the same
   Ubuntu under WSL 2: its front-end and game tests with the results it has on Windows (46 of 47), and a
-  window with the main menu over the map, drawn by the Vulkan backend on a software driver (slowly). It
-  has never run on real Linux hardware or on a Mac.
-  Some of these parts were tried on Windows through the same code (the SDL input, the stb fonts),
-  but a first run on each system is still to come. Details: [docs/ui-platforms.md](docs/ui-platforms.md).
+  window with the main menu over the map, drawn by the Vulkan backend on a software driver (slowly).
+  Some of these parts were tried on Windows through the same code (the SDL input, the stb fonts).
+  Details: [docs/ui-platforms.md](docs/ui-platforms.md).
 
 ## Multiplayer
 
@@ -486,7 +491,9 @@ simulation without a picture is built with one of these:
 Linux program with Zig; it has not been tried with GCC or Clang on Linux itself.
 
 The game with its interface needs SDL 3 and is built with `python3 ui/build_ui.py`; details are in
-[docs/ui-platforms.md](docs/ui-platforms.md).
+[docs/ui-platforms.md](docs/ui-platforms.md). What the Mac player installed for it (SDL 3, the Vulkan loader, MoltenVK and
+a shader compiler) is listed in [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17); we have
+not tried those steps ourselves.
 
 ## Run
 

@@ -24,7 +24,10 @@ public headers (zlib licence, `ui/third_party/SDL3`) and stb_truetype 1.26 (publ
   x86_64-linux-gnu, aarch64-macos), `--headless` links without SDL.
 - Tried on Windows, the only system here: a test build draws the text with stb_truetype
   (`--define MOHO64UI_STB_FONTS`): the front end's text-measuring tests pass as with GDI and the
-  main menu's text lies on the same pixels. A test build runs through SDL (`--sdl --sdl-lib <the
+  main menu's text lies on the same pixels. A character the game's face has not (Cyrillic in the menu's
+  faces) comes from the game's Arial there (reported and fixed by axisrow, pull request 17; tried here
+  2026-12-11 with that build: `ui/tests/font_fallback.lua -- /fontfiles`, 0 failed, 5 without the fix,
+  and 13 front-end tests green). A test build runs through SDL (`--sdl --sdl-lib <the
   SDL3 mingw package's lib>`): `ui/tests/sdl_input.lua` puts events into SDL's own queue and checks
   what the interface hears (keys, characters, modifiers, clicks, double clicks, the wheel).
 - A Mac's Cmd is the game's Ctrl (Chris, 2026-10-16: "that should be fine"): the Cmd key's events carry

@@ -15,7 +15,10 @@
 // descent from the font's OS/2 table, advances rounded to whole pixels. Checked on Windows against
 // GDI: the front end's tests that measure text pass unchanged, and the main menu's text lies on
 // the same pixels, only its edges a little lighter. A family the game's files lack comes from the
-// system (fontconfig on Linux, the font folders on a Mac).
+// system (fontconfig on Linux, the font folders on a Mac). A character the face has not (a Cyrillic
+// letter in the game's decorative faces, which have Latin letters only) comes from the game's Arial,
+// bold when the face is bold, its picture set on the face's own baseline: the stand-in that GDI's
+// font linking gives on Windows.
 #pragma once
 #include <cstdint>
 #include <string>

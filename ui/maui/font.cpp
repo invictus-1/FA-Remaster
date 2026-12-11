@@ -192,6 +192,8 @@ std::vector<std::unique_ptr<std::string>>& FontFiles() {
 struct FileFont {
   stbtt_fontinfo info{};
   bool ok = false;
+  int size = 0;       // a stand-in for a character the face has not is taken at the same size
+  bool bold = false;  // (the head table's style): the stand-in is bold then
   float scale = 0;  // font units to pixels: the em is `size` pixels high, as GDI's CreateFont(-size)
   FontMetrics metrics;
   std::unordered_map<wchar_t, float> advances;
@@ -278,6 +280,8 @@ FileFont& Font(const std::string& family, int size) {
   }
   if (data && offset >= 0 && stbtt_InitFont(&f.info, data, offset)) {
     f.ok = true;
+    f.size = size;
+    f.bold = (U16(f.info.data + f.info.head + 44) & 1) != 0;  // (macStyle's first bit)
     f.scale = stbtt_ScaleForMappingEmToPixels(&f.info, static_cast<float>(size));
     // GDI's text metrics of a TrueType font: ascent and descent from the OS/2 table's Windows
     // values (the hhea table's without one), the external leading what the hhea line gap adds
@@ -298,14 +302,31 @@ FileFont& Font(const std::string& family, int size) {
   return cache.emplace(key, std::move(f)).first->second;
 }
 
+// Whether a face has a character: stb_truetype answers glyph 0 (.notdef) for one it has not. (A face that did
+// not load has none: the search reads its tables.)
+bool Has(FileFont& f, wchar_t ch) { return f.ok && stbtt_FindGlyphIndex(&f.info, static_cast<int>(ch)) != 0; }
+
+// The face a character is taken from: the font's own, else a stand-in for a character that face has not (a
+// Cyrillic letter in one of the game's decorative faces, which have Latin letters only): the game's Arial, bold
+// when the face is bold, as GDI's font linking draws such a face on Windows (2026-12-11: with the game in
+// Russian the main menu's captions were blank on a Mac). A character Arial has not either stays the face's own.
+FileFont& FaceFor(FileFont& f, wchar_t ch) {
+  if (Has(f, ch)) return f;
+  FileFont& standIn = Font(f.bold ? "Arial Bold" : "Arial", f.size);
+  return Has(standIn, ch) ? standIn : f;
+}
+
+// A character's advance, cached with its font's (a stand-in's with them: which face a character comes
+// from depends on the font and the character only).
 float CharAdvance(FileFont& f, wchar_t ch) {
   auto it = f.advances.find(ch);
   if (it != f.advances.end()) return it->second;
   float adv = 0;
-  if (f.ok) {
+  FileFont& face = FaceFor(f, ch);
+  if (face.ok) {
     int advance = 0, bearing = 0;
-    stbtt_GetCodepointHMetrics(&f.info, static_cast<int>(ch), &advance, &bearing);
-    adv = std::floor(static_cast<float>(advance) * f.scale + 0.5f);
+    stbtt_GetCodepointHMetrics(&face.info, static_cast<int>(ch), &advance, &bearing);
+    adv = std::floor(static_cast<float>(advance) * face.scale + 0.5f);
   }
   f.advances.emplace(ch, adv);
   return adv;
@@ -316,6 +337,12 @@ float CharAdvance(FileFont& f, wchar_t ch) {
 const GlyphMask& Glyph(FileFont& f, wchar_t ch) {
   auto it = f.glyphs.find(ch);
   if (it != f.glyphs.end()) return it->second;
+  FileFont& face = FaceFor(f, ch);
+  if (&face != &f) {  // (a stand-in's picture, kept with this font's and set on this font's baseline)
+    GlyphMask standIn = Glyph(face, ch);
+    standIn.top += static_cast<int>(f.metrics.ascent) - static_cast<int>(face.metrics.ascent);
+    return f.glyphs.emplace(ch, std::move(standIn)).first->second;
+  }
   GlyphMask mask;
   if (f.ok) {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;

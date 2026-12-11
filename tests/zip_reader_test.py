@@ -9,7 +9,7 @@ small valid one (a stored a.txt, a deflated b.lua) with one thing wrong; the lis
 The exit code is the test's (0 = ok), or 2 when the build failed. `--cases-only <folder>` writes the archives and
 stops (tests/zip_malformed_extra_field.zip in the repository is the case "extra_field_overrun" from here).
 """
-import os, struct, subprocess, sys, zlib
+import os, platform, struct, subprocess, sys, zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 A_TEXT = b"a stored file of the test of the archive reader\n" * 3
@@ -125,7 +125,10 @@ def main():
         print("zip reader test FAILED: tests/zip_malformed_extra_field.zip is not the case extra_field_overrun")
         return 1
     target = ["-target", "x86_64-windows-gnu"] if os.name == "nt" else []
-    common = ["-O2", "-mcpu=x86_64_v2", "-ffp-contract=off", "-fno-fast-math", "-g"]
+    # Only where the target is x86-64 (a Mac on Apple Silicon builds for its own processor): elsewhere the name is not
+    # one the compiler knows (2026-12-11: every file failed with "unknown CPU: 'x86_64_v2'"). As tools/build_zig.py.
+    x86 = target[1].startswith("x86_64") if target else platform.machine().lower() in ("x86_64", "amd64")
+    common = ["-O2"] + (["-mcpu=x86_64_v2"] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math", "-g"]
     zlib_inc = ["-I", os.path.join(ROOT, "third_party", "zlib")]
     objs = []
     for n in ("adler32", "crc32", "deflate", "inffast", "inflate", "inftrees", "trees", "zutil"):
