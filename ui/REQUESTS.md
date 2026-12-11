@@ -3403,6 +3403,19 @@ its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question
   (`_scratch/ui/takumi/shots/cells_outer_1211.png`, left picture). Is that meant (lines there count on both halves)? If not: a cell's lines mirrored only where
   the other side has the same cell drawn.
 
+### 87. A unit's own name: the simulation drops it (2026-12-11; not blocking)
+
+**OPEN.**
+- **Seen:** the rename key (Ctrl-N) is built now. It sends the info pair `CustomName`, the replay file holds it, and `command_stream.cpp` (479) hands it to
+  `Unit:SetCustomName`. That call is a stub (`src/sim/entities.cpp`, `{"Unit", "SetCustomName", nullptr, 0, 0}`), so the name ends there. The same goes for names
+  the simulation's scripts give: every commander's, after its player (`ScenarioUtilities.lua` 648, the AI brains), and a mission's (`ScenarioFramework.lua` 895).
+- **What the player misses:** with "Always Show Custom Names" on, the other players' and the AI's commanders have no name, and in a replay no unit has. The player's own names
+  show, as the interface keeps them itself.
+- **Read:** the script call 0x6cdb80 (it goes on to the unit's method at vtable +0x68); the interface's side 0x8c3600 (the info pair).
+- **Asked:** the simulation keeps the name, and `UnitStateView` (src/sim/sim_view.h) gives it (`std::string customName`, empty = none). The interface then shows that
+  one for every army's units.
+- **Please look:** whether the name counts in the simulation's checksum or goes into a saved game in the original; not read by me.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

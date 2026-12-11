@@ -83,7 +83,7 @@ ForkThread(function()
     check("Alt-Up: another layout", UIUtil.currentLayout ~= layout, true)
     LOG("TEST note: layout " .. tostring(layout) .. " -> " .. tostring(UIUtil.currentLayout))
     local view = import("/lua/ui/game/unitview.lua").controls
-    check("no empty ability box is left behind", view.bg:GetAlpha() == 0 and view.abilityBG.m:GetAlpha(), 0)
+    check("no empty ability box is left behind", view.bg:GetAlpha() == 0 and view.abilityBG.center:GetAlpha(), 0)
     moho64ui_Key(DOWN, "Alt")
     WaitSeconds(0.5)
     check("Alt-Down: the layout before", UIUtil.currentLayout, layout)
