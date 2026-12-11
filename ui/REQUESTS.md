@@ -3427,6 +3427,21 @@ its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question
   it through `Unit::SetTargetBlipEntity` 0x6a7680 (unit+0x4d8). By the engine's reading: the first weapon that can attack
   the target, else weapon 0; a target the shooter's army has no blip of, a prop or a projectile: none.
 
+### 93. Transports that carry the land units selected with them: the order AssistMove (2026-12-11; not blocking, low)
+
+**OPEN.**
+- **What:** in the original, air transports and land units selected together and told to unload at a place (the Transport
+  button, a left click on the ground) get ONE order for all of them, type 37 `AssistMove`: the transports pick the land units
+  up, carry them there and set them down. Ours sends `TransportUnloadUnits` instead, and nothing happens.
+- **Read:** the interface's side, `SCommandModeData::HandleEvent` 0x8213a7..0x8214de (the split 0x81e700: TRANSPORTATION
+  and AIR without AIRSTAGINGPLATFORM / LAND; both must have units). The simulation's: `DispatchTask` 0x608ef0, type 37 at
+  0x609000: the order's units split into TRANSPORTATION and MOBILE LAND; both there: a transport gets
+  `CUnitAssistMoveTask` (0x5f19d0), a land unit a plain move task (0x6190a0 with 1, 0, 0).
+- **Ours:** `commands.cpp` has type 37 among the moves (`MoveLike`); there is no such task in `src/sim`.
+- **How much it matters:** none of the lab's 259 readable replays of the original holds one, so the oracle cannot show it,
+  and a save or a replay never needed it. It is a convenience few players know. When the simulation has it, the interface
+  sends it (one line, `IssueOrder`).
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)

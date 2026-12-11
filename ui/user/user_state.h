@@ -538,9 +538,9 @@ bool IssueToSelectionAt(lua_State* L, const std::string& order, uint32_t entity,
                         bool form = false, float heading = NAN, uint32_t coordWith = 0xffffffffu);
 // The right click's transport orders on a unit ("CallTransport", "Transport": RightClickOrder's answers).
 bool IssueTransportOrderAt(lua_State* L, const std::string& order, uint32_t entity, bool clear);
-// A Script order at a place for the selected units, as the game's own script allows it
+// A Script order at a place, or at a unit (0xffffffff: none), for the selected units, as the game's own script allows it
 // (VerifyScriptCommand): FAF's attack-move, an ability. True when the click is used up.
-bool IssueScriptAt(lua_State* L, float x, float y, float z, bool clear);
+bool IssueScriptAt(lua_State* L, float x, float y, float z, uint32_t entity, bool clear);
 // Where the main camera listens from, for the world's sounds (worldview.cpp): its eye, the place
 // it looks at, the direction to the screen's right along the ground, and its zoom. False before
 // the camera is placed.

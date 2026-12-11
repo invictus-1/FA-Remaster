@@ -1671,10 +1671,10 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
                  {"Patrol", CommandType::Patrol, false},
                  {"AggressiveMove", CommandType::AggressiveMove, false},
                  {"BuildMobile", CommandType::BuildMobile, false},
-                 // (orders of their buttons alone: the commander's overcharge, a missile or a
-                 // nuke at a place, a teleport; they go out as the order with its target, what
-                 // the unit does with it is the simulation's)
-                 {"OverCharge", CommandType::OverCharge, false},
+                 // (orders of their buttons alone: the commander's overcharge, only on a unit (0x821842); a missile or
+                 // a nuke at a unit or a place, a teleport; they go out as the order with its target, what the unit
+                 // does with it is the simulation's)
+                 {"OverCharge", CommandType::OverCharge, true},
                  {"Tactical", CommandType::Tactical, false},
                  {"Nuke", CommandType::Nuke, false},
                  {"Teleport", CommandType::Teleport, false},
@@ -1686,7 +1686,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
                  {"Transport", CommandType::TransportUnloadUnits, false},
                  {"Ferry", CommandType::Ferry, false},
                  {"Sacrifice", CommandType::Sacrifice, true},
-                 {"Guard", CommandType::Guard, true},
+                 {"Guard", CommandType::Guard, false},  // (a unit, or a place: below)
                  {"Repair", CommandType::Repair, true},
                  {"Reclaim", CommandType::Reclaim, true},
                  {"Capture", CommandType::Capture, true}};
@@ -1707,6 +1707,39 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   std::vector<UserUnit*> units;
   for (UserUnit* u : Store(L).selection)
     if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1) ids.push_back(u->view.id), units.push_back(u);
+  auto keepOnly = [&](auto&& keep) {
+    units.erase(std::remove_if(units.begin(), units.end(), [&](UserUnit* u) { return !keep(u); }), units.end());
+    ids.clear();
+    for (UserUnit* u : units) ids.push_back(u->view.id);
+  };
+  // A Ferry goes to the selection's air transports alone (the split 0x81e700: TRANSPORTATION and AIR, no
+  // AIRSTAGINGPLATFORM; its case 0x8215fd tests that there are any).
+  if (type == CommandType::Ferry)
+    keepOnly([&](UserUnit* u) { return InCategory(L, u, "TRANSPORTATION") && InCategory(L, u, "AIR") && !InCategory(L, u, "AIRSTAGINGPLATFORM"); });
+  // A Guard of a place (no unit under the mouse: 0x8203ce) goes to the mobile units alone; more than one get it with
+  // a formation, as a Move (0x8204b2; real replays hold it so), one without (0x82058c).
+  if (type == CommandType::Guard && entity == 0xffffffffu) keepOnly([&](UserUnit* u) { return InCategory(L, u, "MOBILE"); });
+  // Unload at a place with cargo picked in the construction panel (its buttons of the units on board put them on the
+  // session's extra list, AddToSessionExtraSelectList): only those are set down. The order is then
+  // TransportUnloadSpecificUnits for the selection and the picked units together (0x821174..0x82139d; about a third
+  // of the unload orders of the lab's real replays are this one), or a Move when every one picked is a POD.
+  bool podsLeave = false;
+  if (type == CommandType::TransportUnloadUnits && entity == 0xffffffffu && !ids.empty()) {
+    bool any = false, allPods = true;
+    for (uint32_t id : Store(L).extraSelect) {
+      auto it = Store(L).units.find(id);
+      if (it == Store(L).units.end() || it->second->gone || it->second->view.dead || it->second->view.army != focusArmy + 1) continue;
+      UserUnit* u = it->second.get();
+      any = true;
+      allPods = allPods && InCategory(L, u, "POD");
+      if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id), units.push_back(u);
+    }
+    if (any) {
+      podsLeave = allPods;
+      type = allPods ? CommandType::Move : CommandType::TransportUnloadSpecificUnits;
+      name = allPods ? "Move" : "TransportUnloadSpecificUnits";
+    }
+  }
   // A building order goes out with the selection as it stands, an empty one too (READ 2026-10-20): the build
   // dragger's release (FA exe 0x823220) gives each site that passes its test to ISSUE_Command (0x8b05e0 ->
   // 0x8b0180) with the session's selection (+0x4a0), and neither looks at the set's size; the client writes the
@@ -1736,7 +1769,8 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // (An AggressiveMove, FAF's attack-move by Alt and a right click, too: the 468 of the three FAF replays in
   // replays/mp all carry formation 0, the heading and scale 1, one unit alone as well, and none is a
   // FormAggressiveMove.)
-  const bool forms = type == CommandType::Move || type == CommandType::AggressiveMove ||
+  const bool forms = (type == CommandType::Move && !podsLeave) || type == CommandType::AggressiveMove ||
+                     (type == CommandType::Guard && entity == 0xffffffffu && units.size() > 1) ||
                      (type == CommandType::Patrol && units.size() > 1) || (type == CommandType::Attack && entity != 0xffffffffu);
   // Where the units are, or with Shift (an order queued) where each one's last queued order is (CFormation
   // ChooseFormation 0x8384c0 takes the end of each unit's queue when it has one): the mean is the formation's
@@ -1764,7 +1798,9 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
           at[0] = q.back().position[0], at[1] = q.back().position[2];
           hasEnd = true;
         }
-        endsInPatrol = !q.empty() && (q.back().type == static_cast<int>(CommandType::Patrol) || q.back().type == static_cast<int>(CommandType::FormPatrol));
+        endsInPatrol = !q.empty() && (type == CommandType::Ferry ? q.back().type == static_cast<int>(CommandType::Ferry)
+                                                                 : q.back().type == static_cast<int>(CommandType::Patrol) ||
+                                                                       q.back().type == static_cast<int>(CommandType::FormPatrol));
       }
     }
     if (endsInPatrol) {
@@ -1777,6 +1813,11 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   }
   if (!units.empty()) mean[0] /= static_cast<float>(units.size()), mean[1] /= static_cast<float>(units.size());
   if (startCount > 0) startMean[0] /= static_cast<float>(startCount), startMean[1] /= static_cast<float>(startCount);
+  // A Ferry is a route too (0x8216bd): the first click gives its two ends, where the transports are (or their last
+  // queued orders end) and the place clicked; only when every transport's queue ends in a Ferry is the click one more
+  // point (0x81e2e0, the whole selection at once). (OURS: without Shift it is always two. The original asks the queue
+  // then as well, though the order clears it: a route given anew over an old one was left with a single point.)
+  if (type == CommandType::Ferry && patrolEnds.size() < units.size()) patrolEnds.clear();
   // Ctrl with more than one unit: an attack on a unit goes as FormAttack (SCommandModeData::HandleEvent 0x81fe4c;
   // FAF's exe leaves a Move as it is: its 0x82074d skips the original's FormMove).
   if (ctrl && units.size() > 1 && type == CommandType::Attack && entity != 0xffffffffu) {
@@ -1850,18 +1891,19 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // units are (on the ground), clearing the queue unless Shift; then the target, queued. With Shift, a unit whose
   // queue ends in a patrol gets only the target (per unit: the note at patrolEnds above).
   std::vector<uint32_t> startOthers, startFactories;
-  if (type == CommandType::Patrol || type == CommandType::FormPatrol) {
+  const bool route = type == CommandType::Patrol || type == CommandType::FormPatrol || type == CommandType::Ferry;
+  if (route) {
     auto fresh = [&](uint32_t id) { return std::find(patrolEnds.begin(), patrolEnds.end(), id) == patrolEnds.end(); };
     for (uint32_t id : others)
       if (fresh(id)) startOthers.push_back(id);
     for (uint32_t id : factories)
       if (fresh(id)) startFactories.push_back(id);
   }
-  if ((type == CommandType::Patrol || type == CommandType::FormPatrol) && (patrolEnds.empty() || !startOthers.empty() || !startFactories.empty())) {
+  if (route && (patrolEnds.empty() || !startOthers.empty() || !startFactories.empty())) {
     StreamIssueData start = d, startRally = rally;
     float ground = y;
     // (hasStartEnd only with Shift; without, startMean = the mean of the units' places, as `mean`)
-    const float* from = hasStartEnd ? startEnd : startCount > 0 ? startMean : mean;
+    const float* from = type == CommandType::Ferry ? mean : hasStartEnd ? startEnd : startCount > 0 ? startMean : mean;
     if (const auto& height = UserState::From(L)->config().groundHeight) ground = height(from[0], from[1]);
     start.target.type = startRally.target.type = 2;
     start.target.pos.x = startRally.target.pos.x = from[0];
@@ -1903,7 +1945,8 @@ bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float 
   return IssueOrder(L, order, x, y, z, entity, clear, std::string(), ctrl, form, heading);
 }
 
-// A Script order at a place: what a left click does while the script's order mode is
+// A Script order at a place, or at the unit under the mouse (0x821acf; real replays hold both, with the unit's own place
+// as the table's Location): what a left click does while the script's order mode is
 // RULEUCC_Script (FAF's attack-move, an ability). The game's own script decides whether and with
 // what the order goes out: `/lua/user/userscriptcommand.lua` VerifyScriptCommand(command) answers
 // with the order's Lua value ({TaskName, Location, UserValidated, ...}) and the units it may go to
@@ -1911,8 +1954,13 @@ bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float 
 // replays hold the order so: type Script, the place as its target, the table as its Lua value,
 // no formation. (How the original builds the table it hands the script is not read: it gets the
 // same one OnCommandIssued gets.)
-bool IssueScriptAt(lua_State* L, float x, float y, float z, bool clear) {
+bool IssueScriptAt(lua_State* L, float x, float y, float z, uint32_t entity, bool clear) {
   if (!UserState::From(L)->HasSim()) return false;
+  if (entity != 0xffffffffu) {
+    auto it = Store(L).units.find(entity);
+    if (it == Store(L).units.end() || it->second->gone) entity = 0xffffffffu;
+    else x = it->second->view.position[0], y = it->second->view.position[1], z = it->second->view.position[2];
+  }
   const int focusArmy = FocusArmyNow(L);
   std::vector<uint32_t> ids;
   std::vector<UserUnit*> units;
@@ -1942,8 +1990,13 @@ bool IssueScriptAt(lua_State* L, float x, float y, float z, bool clear) {
   lua_pushstring(L, "Target");
   lua_newtable(L);
   lua_pushstring(L, "Type");
-  lua_pushstring(L, "Position");
+  lua_pushstring(L, entity != 0xffffffffu ? "Entity" : "Position");
   lua_rawset(L, -3);
+  if (entity != 0xffffffffu) {
+    lua_pushstring(L, "EntityId");
+    lua_pushstring(L, std::to_string(entity).c_str());
+    lua_rawset(L, -3);
+  }
   lua_pushstring(L, "Position");
   PushVector(L, x, y, z);
   lua_rawset(L, -3);
@@ -1982,11 +2035,12 @@ bool IssueScriptAt(lua_State* L, float x, float y, float z, bool clear) {
   }
   StreamIssueData d;
   d.type = static_cast<int>(CommandType::Script);
-  d.target.type = 2;
+  d.target.type = entity != 0xffffffffu ? 1 : 2;
+  if (entity != 0xffffffffu) d.target.entity = entity;
   d.target.pos.x = x, d.target.pos.y = y, d.target.pos.z = z;
   SerializeLua(L, result, &d.lua);
   IssueToUnits(L, ids, d, clear);
-  ReportCommandIssued(L, "Script", units, x, y, z, clear, std::string(), 0xffffffffu, result);
+  ReportCommandIssued(L, "Script", units, x, y, z, clear, std::string(), entity, result);
   lua_settop(L, top);
   return true;
 }
@@ -2036,8 +2090,8 @@ uint32_t UnitNearPlace(lua_State* L, float x, float z, float radius) {
 // The right click's transport orders, issued as the original issues them:
 // - "CallTransport" (FA exe 0x820e01): TransportLoadUnits aimed at the hovered unit, the factories among the
 //   selection (RALLYPOINT, split by 0x81e610) as their factory order, the rest as theirs; the hovered transport
-//   is added to the units ordered (INFERRED: so that it comes to meet them) unless it is an air staging platform
-//   or a ferry beacon that is no carrier.
+//   is added to each of the two that has any (0x820f53, 0x820f9a; INFERRED why: so that it comes to meet them),
+//   unless it is an air staging platform or a ferry beacon; a carrier always is.
 // - "Transport" (0x821014): a teleport beacon with a TELEPORTATION unit selected: TransportUnloadUnits aimed at
 //   the beacon; else TransportReverseLoadUnits aimed at the hovered unit, for the whole selection.
 // The queue is cleared unless Shift is held.
@@ -2062,9 +2116,9 @@ bool IssueTransportOrderAt(lua_State* L, const std::string& order, uint32_t enti
     d.type = static_cast<int>(CommandType::TransportLoadUnits);
     name = "TransportLoadUnits";
     for (UserUnit* u : units) (InCategory(L, u, "RALLYPOINT") ? factories : others).push_back(u->view.id);
-    const bool joins = !InCategory(L, hover, "AIRSTAGINGPLATFORM") &&
-                       !(InCategory(L, hover, "FERRYBEACON") && !InCategory(L, hover, "CARRIER"));
-    if (joins && std::find(others.begin(), others.end(), entity) == others.end()) others.push_back(entity);
+    if (InCategory(L, hover, "CARRIER") || (!InCategory(L, hover, "AIRSTAGINGPLATFORM") && !InCategory(L, hover, "FERRYBEACON")))
+      for (std::vector<uint32_t>* ordered : {&others, &factories})
+        if (!ordered->empty() && std::find(ordered->begin(), ordered->end(), entity) == ordered->end()) ordered->push_back(entity);
   } else if (order == "Transport") {
     bool teleporter = false;
     for (UserUnit* u : units) teleporter = teleporter || InCategory(L, u, "TELEPORTATION");

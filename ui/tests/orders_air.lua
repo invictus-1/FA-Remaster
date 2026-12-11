@@ -8,11 +8,12 @@
 --   ui/user/user_units.cpp CommandTypeOfCap reads it). Checked: the transport's queue, the tanks standing at the
 --   place attached to nothing.
 -- FERRY: a transport's ferry button (orders.lua 1132 RULEUCC_Ferry, StandardOrderBehavior; FAF's key 'F' gives
---   'StartCommandMode order RULEUCC_Ferry', keyactions.lua 1414) and two clicks, Shift held: the pick-up point, then
---   the drop point (the ferry route is the transport's own queue of Ferry orders, its first the beacon's place:
+--   'StartCommandMode order RULEUCC_Ferry', keyactions.lua 1414) and two clicks, Shift held: a place on the way, then
+--   the drop point; the first click puts the route's start, the pick-up point, where the transport is (0x8216bd; real
+--   replays hold the pair) (the ferry route is the transport's own queue of Ferry orders, its first the beacon's place:
 --   engine-ref/specs/ferry_tasks.md 1.1 and 1.6, CUnitFerryTask 0x60dd70 / GetUnitCommands 0x60eb50). Then a tank's
 --   right click on the ferry beacon (TransportLoadUnits aimed at the beacon: it waits there for the ferry). Checked:
---   the transport's queue (two Ferry orders at the two places), the beacon, the tank's order, the tank carried to the
+--   the transport's queue (three Ferry orders), the beacon, the tank's order, the tank carried to the
 --   drop point and set down there.
 -- Units made in the simulation by ui/tests/orders_sim.lua (cheats on).
 -- Run it like the other cheat tests (session_ai_cheats.lua, seed 7, headless):
@@ -231,6 +232,7 @@ ForkThread(function()
         local mode = commandmode.GetCommandMode()
         check("the ferry button's mode", tostring(mode[1]) .. " " .. tostring((mode[2] or {}).name), "order RULEUCC_Ferry")
         local before = table.getn(issued)
+        local T = ferry:GetPosition()
         moho64ui_Key(306, "Shift", "down")
         WaitSeconds(0.2)
         hover(view, A)
@@ -245,8 +247,9 @@ ForkThread(function()
             tostring(ask("OrdersQueue", ferry:GetEntityId(), "queue_" .. ferry:GetEntityId())) .. "; the script heard: " .. table.concat(heard, " "))
         check("two clicks: the script hears two Ferry orders", table.concat(heard, " "), "Ferry Ferry")
         local q = ferry:GetCommandQueue() or {}
-        check("the transport's queue: Ferry Ferry", tostring((q[1] or {}).type) .. " " .. tostring((q[2] or {}).type), "Ferry Ferry")
-        check("at the pick-up point and the drop point", tostring(near((q[1] or {}).position, A[1], A[3], 3)) .. " " .. tostring(near((q[2] or {}).position, B[1], B[3], 3)), "true true")
+        check("the transport's queue: Ferry Ferry Ferry", tostring((q[1] or {}).type) .. " " .. tostring((q[2] or {}).type) .. " " .. tostring((q[3] or {}).type), "Ferry Ferry Ferry")
+        check("where it was, at the first place and at the drop point", tostring(near((q[1] or {}).position, T[1], T[3], 4)) .. " " ..
+            tostring(near((q[2] or {}).position, A[1], A[3], 3)) .. " " .. tostring(near((q[3] or {}).position, B[1], B[3], 3)), "true true true")
         -- the ferry beacon at the pick-up point (CreateFerryBeacon 0x6e8720, made when the ferry task begins)
         local beacon
         waitFor(headType(ferry) == "Ferry" and 5 or 1, function()
@@ -257,7 +260,7 @@ ForkThread(function()
             return beacon ~= nil
         end)
         LOG("TEST note: the army's ferry beacons: " .. tostring(facts.beacons))
-        check("a ferry beacon stands at the pick-up point", beacon ~= nil and near(beacon.at, A[1], A[3], 3), true)
+        check("a ferry beacon stands at the pick-up point", beacon ~= nil and near(beacon.at, T[1], T[3], 4), true)
         if beacon then
             frame(view, {tank:GetPosition(), beacon.at})
             selectNow({tank})

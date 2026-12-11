@@ -1890,23 +1890,29 @@ class WorldView : public Control {
   bool IssueLeftOrder(lua_State* L, bool dbl) {
     const std::string& order = leftOrder_;
     const bool clear = !leftShift_;
-    if (order == "Script") return IssueScriptAt(L, leftAt_[0], leftAt_[1], leftAt_[2], clear);
+    if (order == "Script") return IssueScriptAt(L, leftAt_[0], leftAt_[1], leftAt_[2], leftUnder_, clear);
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2).
     if (order == "Move" && ConvertMovesToPatrol(L, leftHovered_, leftX_, leftY_)) return true;
     // An Attack: on a double click the first click's goes, and one on a unit may join the hovered attack (0x81fdad).
     if (order == "Attack" && AttackClick(L, leftUnder_, leftAt_, leftHovered_, dbl, clear, leftCtrl_, false, NAN, leftX_, leftY_)) return true;
-    // An order chosen by its button or key: for the unit under the cursor when there is one
-    // (attack it, guard it, repair, reclaim, capture it), else for the place. (INFERRED: the
-    // original's rule for which of the two an order mode takes is not read.)
-    // (a transport's Unload and Ferry are orders for a place: a unit under the cursor there is not their target.
-    // INFERRED with the rule above.)
-    if (leftUnder_ != 0xffffffffu && order != "Move" && order != "Patrol" && order != "Transport" && order != "Ferry" &&
-        IssueToSelectionAt(L, order, leftUnder_, clear, leftCtrl_))
+    // An order chosen by its button or key, READ 2026-12-11 (the cases of SCommandModeData::HandleEvent 0x81fcd0, by
+    // the order's command cap; checked against the orders of 280 real replays):
+    // - Repair, Capture, Overcharge (0x821842), Sacrifice (0x8217cf), Call Transport (0x820e01): the unit under the
+    //   mouse; over empty ground nothing is ordered;
+    // - Reclaim (0x8218a9): what is reclaimable under the mouse; else nothing;
+    // - Attack, Guard (0x82012f), Nuke, Tactical and the special action (0x821cff): the unit, else the place;
+    // - Transport, the unload (0x821014): a teleport beacon or a transport under the mouse (IssueTransportOrderAt),
+    //   else the place;
+    // - Move, Patrol, Ferry, Teleport and the rest (0x821a30): the place, whatever is under the mouse.
+    const bool placeOnly = order == "Move" || order == "Patrol" || order == "Ferry" || order == "Teleport";
+    if (order == "CallTransport" || order == "Transport") {
+      if (leftUnder_ != 0xffffffffu && IssueTransportOrderAt(L, order, leftUnder_, clear)) return true;
+      if (order == "CallTransport") return true;
+    } else if (leftUnder_ != 0xffffffffu && !placeOnly && IssueToSelectionAt(L, order, leftUnder_, clear, leftCtrl_)) {
       return true;
+    }
     // Reclaim by its button on what is not a unit: the tree, rock or wreck nearest the click,
-    // with more room than a right click gets (the player has said what is meant). With nothing
-    // there the order still goes out with the place, as the original sends it; the simulation
-    // makes no task of it (IssueReclaimTask 0x61ef60 needs a live entity: engine main 1dded52).
+    // with more room than a right click gets (the player has said what is meant).
     if (order == "Reclaim" && !miniMap && IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
   }
@@ -2662,7 +2668,7 @@ class WorldView : public Control {
       // An order chosen by its button or key (the original's action kind 1, 0x81f91c), given at the press
       // (IssueLeftOrder) and kept for a double click after it.
       leftOrder_ = name.substr(8);
-      leftUnder_ = miniMap || leftOrder_ == "Script" ? 0xffffffffu : UnitUnder(L, e.x, e.y);
+      leftUnder_ = miniMap ? 0xffffffffu : UnitUnder(L, e.x, e.y);
       for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
       leftShift_ = e.shift, leftCtrl_ = e.ctrl;
       leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
