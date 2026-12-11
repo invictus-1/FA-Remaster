@@ -4,6 +4,16 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 85: a place with many strokes (2026-12-10 22:10; [kept])
+
+- Measured first, 47 strokes on your plate: of about 120 ms a change, 113 went into working out all strokes of that place anew (brushes most, then contours, bolts, lines); laying them over each other is 4 % of that work, the card about 5 ms.
+- What a stroke leaves on the texture does not depend on the others, so each one's part is now kept, not only a picture of what lies under the one being dragged. A change costs that stroke itself, and undo, layers and strokes further down gain the same.
+- Your `long3.txt`, old and new build one after the other, twice: Depth dragged **49 and 50 ms a picture before, 8 and 10 now** (longest 134 and 156, now 17 and 26); the colour stroke 36, now 9 and 11 (longest 34); an undo's longest 124 and 133, now 12 and 20. The twelfth round is as quick as the first.
+- Same pictures: 277 changes of every kind of stroke, layers, finish, seams, undo and redo on UEL0202, URL0202, UEL0401, old and new byte for byte the same.
+- The first change at a place after a unit was opened still works everything out once. Memory: 17 MB with your 48 strokes; past 256 MB a texture size the places painted longest ago are let go.
+- Not made quicker: a finish or seams in that place are laid anew each time (Fatboy with both: 38 ms a change).
+- Nothing to change in the panel.
+
 ## To visuals, 196 point 1: `paint_add` says when part of a line lands on another part (2026-12-10 20:49; [lines])
 
 - A line, contour, brush, wear or heat stroke: the answer has `stray`, a list of the stretches that lie on another surface than the longest stretch (`from`, `to` in the model's units; `over`: how far above it, below 0 under it, world units; `part`: the bone), or where it `breaks` off because the unit has no surface in between. `note` says the first in words.

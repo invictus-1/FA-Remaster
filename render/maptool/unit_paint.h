@@ -212,6 +212,7 @@ class PaintSheet {
   struct Made {
     UnitStroke of;            // its sizes in model units
     UnitStroke from;          // as it is in the paint
+    uint64_t number = 0;      // [kept] this making's own
     float scale = 1;          // the model's then
     std::vector<Side> sides;
     std::vector<Entry> entries;  // by tile
@@ -231,6 +232,17 @@ class PaintSheet {
   };
   struct Drop;
   struct Pixel;
+  struct Laid {  // what a stroke leaves at one pixel of a tile
+    uint32_t at;
+    float cover, color[3], leanU, leanV, height, flat, material, army;
+  };
+  struct Kept {  // [kept] of a tile: each stroke's part, by its number
+    std::map<uint64_t, std::vector<Laid>> strokes;
+    size_t bytes = 0;
+    uint32_t painted = 0, when = 0;
+  };
+  void Work(const Made& made, uint32_t tile, std::vector<Drop>* scratch, std::vector<Laid>* laid) const;
+  void LetKeptGo();
   template <class F>
   void Each(const Entry& entry, F&& pixel) const;
   void LayFinish(const Made& made, uint32_t tile, float strength, const std::vector<float>& worn, std::vector<Pixel>* pixels) const;
@@ -254,6 +266,9 @@ class PaintSheet {
   std::vector<uint8_t> pictures_[Inks];
   std::map<uint32_t, std::shared_ptr<const Made>> made_;
   std::vector<std::pair<std::shared_ptr<const Made>, float>> now_;  // what the pictures show
+  std::vector<Kept> kept_;                                          // [kept] by tile
+  mutable uint64_t numbers_ = 0;
+  uint32_t round_ = 0;
 };
 
 // A painted unit's textures on the card. Draw within a frame, before its passes.
