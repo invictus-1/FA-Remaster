@@ -2,13 +2,13 @@
 
 #include <algorithm>
 #include <array>
-#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <string>
 #include <utility>
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -628,7 +628,7 @@ void FrameGeneration::Run(const Inputs& in, gfx::Texture output, int displayWidt
   c.opticalFlowBlockSize = kBlockSize;
   c.dispatchFlags = 0;  // (no debug drawing)
   c.cameraNear = in.cameraNear;
-  c.cameraFar = FLT_MAX;  // (the far plane at infinity: AMD reads it only for a finite one)
+  c.cameraFar = std::numeric_limits<float>::max();  // (the far plane at infinity: AMD reads it only for a finite one)
   c.interpolationRectBase[0] = c.interpolationRectBase[1] = 0;
   c.interpolationRectSize[0] = W;
   c.interpolationRectSize[1] = H;
@@ -641,7 +641,7 @@ void FrameGeneration::Run(const Inputs& in, gfx::Texture output, int displayWidt
   // setupDeviceDepthToViewSpaceDepthParams, reversed with the far plane at infinity (no metres given: AMD's 1):
   // distance = near / (depth + e)
   const float cotHalfFovY = std::cos(0.5f * in.fovY) / std::sin(0.5f * in.fovY);
-  c.deviceToViewDepth[0] = -1.0f * (0.0f + FLT_EPSILON);
+  c.deviceToViewDepth[0] = -1.0f * (0.0f + std::numeric_limits<float>::epsilon());
   c.deviceToViewDepth[1] = std::min(in.cameraNear, c.cameraFar) * 1.0f;
   c.deviceToViewDepth[2] = 1.0f / (cotHalfFovY / aspect);
   c.deviceToViewDepth[3] = 1.0f / cotHalfFovY;

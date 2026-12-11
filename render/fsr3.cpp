@@ -2,13 +2,13 @@
 
 #include <algorithm>
 #include <array>
-#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <string>
 #include <utility>
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -508,7 +508,7 @@ void Fsr3::Run(const Inputs& in, gfx::Texture output, int displayWidth, int disp
   c.viewSpaceToMetersFactor = 1.0f;  // (not given: AMD's default, a world unit taken as a metre)
   // setupDeviceDepthToViewSpaceDepthParams, reversed with the far plane at infinity: distance = near / (depth + e)
   const float cotHalfFovY = std::cos(0.5f * in.fovY) / std::sin(0.5f * in.fovY);
-  c.deviceToViewDepth[0] = -1.0f * (0.0f + FLT_EPSILON);
+  c.deviceToViewDepth[0] = -1.0f * (0.0f + std::numeric_limits<float>::epsilon());
   c.deviceToViewDepth[1] = in.cameraNear;
   c.deviceToViewDepth[2] = 1.0f / (cotHalfFovY / aspect);
   c.deviceToViewDepth[3] = 1.0f / cotHalfFovY;
