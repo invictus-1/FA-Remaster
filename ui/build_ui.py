@@ -38,7 +38,7 @@ with are not the ones it was compiled with (kept beside the objects, obj/flags.j
                                           from a shell it runs the same, but what it prints to the console (the
                                           usage, an unknown option, the log's echo) is not seen: read its --log.
 """
-import argparse, concurrent.futures as cf, glob, json, os, subprocess, sys
+import argparse, concurrent.futures as cf, glob, json, os, platform, subprocess, sys
 
 UI = os.path.abspath(os.path.dirname(__file__))
 ROOT = os.path.dirname(UI)
@@ -141,7 +141,10 @@ def main():
     # -mcpu=x86_64_v2, as the engine's own build has it since 2026-11-09 (tools/build_zig.py; Chris's word, the README
     # names it): SSE4.2 and POPCNT, every processor since about 2009. The interface compiles its own copy of the
     # simulation (src/): with the same level it is the same code the engine's gate proves against the original.
-    common = ["-O2", "-mcpu=x86_64_v2", "-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
+    # Only where the target is x86-64 (a Mac on Apple Silicon builds for its own processor): elsewhere the name is not
+    # one the compiler knows (2026-12-11: every file failed with "unknown CPU: 'x86_64_v2'").
+    x86 = target.startswith("x86_64") if target else platform.machine().lower() in ("x86_64", "amd64")
+    common = ["-O2"] + (["-mcpu=x86_64_v2"] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
     # The profiler build (--tracy): tools/build_zig.py's TRACY_DEFINES on EVERY file (C and C++, Lua's VM and the
     # shared src/ files included: the settings change Tracy's types' layout), Tracy's headers, its client once below.
     if a.tracy:
@@ -234,7 +237,7 @@ def main():
     # a crash's "crash: build" line): this build's commit, "-dirty" with uncommitted changes. Without the build's
     # time, unlike tools/build_zig.py's: the option would then differ at every build and the object be compiled each
     # time (Flags); the exe's own time says when it was built.
-    add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + ', moho64ui, x86-64-v2' + (", LTO" if a.lto else "") + '"'], True)
+    add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + (', moho64ui, x86-64-v2' if x86 else ', moho64ui') + (", LTO" if a.lto else "") + '"'], True)
 
     newest_header = max(os.path.getmtime(h)
                         for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/**/*.h", "ui/**/*.inc", "render/*.h")
