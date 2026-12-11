@@ -3034,6 +3034,7 @@ struct Panels::Impl {
   bool GenAeon() const { return gen.faction == "aeon"; }
   float GenAngle() const { return gen.faction == "cybran" ? 30.0f : 45.0f; }  // (the renderer's own, and the next two)
   float GenBend() const { return GenAeon() ? 45.0f : 20.0f; }
+  float GenRaise() const { return GenGap() * (GenAeon() ? 0.25f : 0.5f); }  // (the renderer's usual share, by faction)
   float GenGap() const { return PaintSize() * (GenAeon() ? 0.0035f : GenUef() ? 0.003f : 0.004f); }
   // Another faction's: its own first values where the old one's were not changed (as the renderer does it for a set).
   void GenFaction(const char* faction) {
@@ -3962,7 +3963,7 @@ struct Panels::Impl {
     if (Row("##genmore", "More values", genMore ? "Hide" : "Show", false)) genMore = !genMore;
     if (genMore) {
       const float size = PaintSize();
-      if (!set && !genSized) gen.gap = GenGap(), gen.raise = gen.gap * 0.5f;
+      if (!set && !genSized) gen.gap = GenGap(), gen.raise = GenRaise();
       const SliderLook cm{.unit = "cm", .as = 100, .digits = 1, .bySquare = true};
       auto look = [cm](float plain) {
         SliderLook l = cm;
@@ -3971,7 +3972,7 @@ struct Panels::Impl {
       };
       slide("inset", gen.inset, Slider("From the edge", &gen.inset, 0, size * 0.04f, look(0)));
       Tip("How far the border lies inside the plate's edge. 0: by the plate's width");
-      const Slid gap = Slider("Gap", &gen.gap, size * 0.0008f, size * 0.03f, look(GenGap())), raise = Slider("Raised", &gen.raise, 0, size * 0.02f, look(GenGap() * 0.5f));
+      const Slid gap = Slider("Gap", &gen.gap, size * 0.0008f, size * 0.03f, look(GenGap())), raise = Slider("Raised", &gen.raise, 0, size * 0.02f, look(GenRaise()));
       genSized = genSized || gap.changed || raise.changed;
       slide("gap", gen.gap, gap), slide("raise", gen.raise, raise);
       slide("bend", genBend, Slider("One plate up to", &genBend, 1, 60, {.unit = "degrees", .digits = 0, .plain = GenBend()}));
