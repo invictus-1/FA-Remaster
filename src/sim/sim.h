@@ -625,6 +625,21 @@ class Sim {
           if (p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1) f(u);
         }
   }
+  // The same units, until f says true (then true); f also gets the unit's cell of the grid.
+  template <class F>
+  bool AnyUnitInRect(float x0, float z0, float x1, float z1, F&& f) {
+    if (gridDirty_) RebuildUnitGrid();
+    if (x1 < 0 || z1 < 0) return false;
+    const int cx0 = std::max(0, static_cast<int>(x0) >> 4), cz0 = std::max(0, static_cast<int>(z0) >> 4);
+    const int cx1 = std::min(gridW_ - 1, static_cast<int>(x1) >> 4), cz1 = std::min(gridH_ - 1, static_cast<int>(z1) >> 4);
+    for (int cz = cz0; cz <= cz1; ++cz)
+      for (int cx = cx0; cx <= cx1; ++cx)
+        for (const UnitGridEntry& e : grid_[static_cast<size_t>(cz) * gridW_ + cx]) {
+          const Vec3& p = SeenPos(e.u);
+          if (p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1 && f(e.u, cx, cz)) return true;
+        }
+    return false;
+  }
   // One unit in that grid, with its army and the end of its run: the index after the cell's consecutive entries of the
   // same army (a cell is filled in id order, and ids are army-major, so each army's units in a cell are one run). A unit
   // keeps its army for life, so the copy is the unit's own (MOHO64_VERIFY_UNITGRID checks it at every entry looked at).

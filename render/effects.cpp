@@ -12,6 +12,7 @@
 
 #include "blasts.h"
 #include "build_effects.h"
+#include "cpu_times.h"  // [fxparts]
 #include "effect_files.h"
 #include "exhausts.h"  // (unitsfx)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
@@ -842,10 +843,18 @@ void Effects::Update(double tick, const Frame& frame) {
   drawnCache_.clear();  // [drawnonce] (AttachPoint)
   unitSlot_.assign(8192, UnitSlot{});  // [fxlean] (UnitOf: this frame's)
   inUpdate_ = true;
+  // [fxparts] (the optimisation pass, 2026-12-11) the work below in four parts for --timings, ended with the part it
+  // began in: the frame's lookups, the events of these beats started, the kept effects moved, the shots' lights
+  const char* outer = CpuTimes::Current();
+  CpuTimes::Part("effects: the frame's lookups");
   struct Leave {
     Effects* self;
-    ~Leave() { self->inUpdate_ = false; }
-  } leave{this};
+    const char* outer;
+    ~Leave() {
+      self->inUpdate_ = false;
+      CpuTimes::Part(outer);
+    }
+  } leave{this, outer};
   projectileAt_.clear();
   beamAt_.clear();
   shotGlow_.clear();
@@ -857,6 +866,7 @@ void Effects::Update(double tick, const Frame& frame) {
   if (VolfxLog* log = VolfxLog::Get()) log->SeeShots(frame);  // (MOHO64_DEBUG_VOLFX: an impact's shot, once it is gone)
   if (build_ && build_->On()) build_->TakeSites(frame, models_);  // (buildfx: the units under construction)
 
+  CpuTimes::Part("effects: events started");  // [fxparts]
   if (!held_.empty() || !heldLater_.empty()) ReleaseHeld();  // [heldworld] (the world is shown again)
   while (!pending_.empty() && static_cast<double>(pending_.front().tick) <= tick) {
     FrameEffectEvent& event = pending_.front();
@@ -887,6 +897,7 @@ void Effects::Update(double tick, const Frame& frame) {
     pending_.pop_front();
   }
 
+  CpuTimes::Part("effects: kept ones moved");  // [fxparts]
   unlistedHidden = 0;  // [fogbeam]
   stillSkipped = 0;
   ++updates_;
@@ -1092,6 +1103,7 @@ void Effects::Update(double tick, const Frame& frame) {
   // Only what flies: the slices of light the UEF builds with are "projectiles" too, dozens standing
   // in one place, and would pile their lights on a building site until it is white. And of shots
   // flying close together (a salvo) one light to a pace of ground, the others' being the same light.
+  CpuTimes::Part("effects: shots' lights");  // [fxparts]
   shotCells_.clear();
   for (const auto& g : shotGlow_) {
     if (shotLights >= 400 || g.first >= frame.projectiles.size()) break;

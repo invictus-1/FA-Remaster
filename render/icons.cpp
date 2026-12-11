@@ -307,7 +307,7 @@ void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
   // marks filled the screen) twice its picture's size up to the zoom markZoom, smaller in step with the zoom from there on,
   // never under markSmall times its picture (kept in the entry's priority, in hundredths; markZoom 0: twice at every zoom)
   float big = 2.0f;
-  if (markZoom > 0) big = std::clamp(2.0f * markZoom / std::max(Measure(position), 1.0f), markSmall, 2.0f);
+  if (markZoom > 0) big = std::clamp(2.0f * markZoom / std::max(Depth(position), 1.0f), markSmall, 2.0f);
   marks_.push_back({x, y, icon, 0xffffffffu, static_cast<int>(big * 100.0f + 0.5f)});
 }
 
@@ -339,9 +339,16 @@ void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selec
 // (STIMap::GetElevation 0x44fb90; the water's where that is higher), plus two small heights read from the unit (+0xb0 of
 // one of its objects and +0x2dc of another: not identified, taken as 0 here), dotted with the camera's scaled view row
 // (+0x294..+0x2a0, the one 0x85ba52 reads too) and compared with the mesh blueprint's IconFadeInZoom (+0x70): below it,
-// no symbol. Here the view's depth is the projection's w row (Mat4::Perspective: the distance along the view), scaled
-// as the original's row by the camera's LOD scale ([lodscale]).
+// no symbol. That row gives the width of the world the view spans at the place's depth, times the camera's LOD scale
+// ([lodscale]; GeomCamera3::Init 0x470915..0x470b4f: the distance between the view's left and right middle points on the
+// near and the far plane, linear in the depth between). The blueprint's zoom counts up to 0.89 times the camera's farthest
+// (0x85c15f: its vt+0x50, 0x7a7310), so that on a very small playable ground the symbols come in at all.
 float StrategicIcons::Measure(Vec3 position) const {
+  return Depth(position) * 2 * std::tan(view_.fovY * 0.5f) * static_cast<float>(view_.width) / static_cast<float>(std::max(view_.height, 1));
+}
+
+// The view's depth is the projection's w row (Mat4::Perspective: the distance along the view).
+float StrategicIcons::Depth(Vec3 position) const {
   if (groundHeight) position.y = groundHeight(position.x, position.z);
   const Mat4& m = view_.constants.viewProj;
   return (m.m[3][0] * position.x + m.m[3][1] * position.y + m.m[3][2] * position.z + m.m[3][3]) * view_.lodScale;
@@ -350,8 +357,9 @@ float StrategicIcons::Measure(Vec3 position) const {
 float StrategicIcons::ComeIn(const Kind* kind, Vec3 position) const {
   // nothing below (1 - fadeShare) of its zoom, all of it from the zoom on (fadeShare 0: all or nothing at the zoom)
   const float zoom = Measure(position);
-  const float from = kind->fadeIn * (1 - fadeShare);
-  const float alpha = kind->fadeIn > from ? (zoom - from) / (kind->fadeIn - from) : (zoom >= kind->fadeIn ? 1.0f : 0.0f);
+  const float whole = view_.farthestZoom > 0 ? std::min(kind->fadeIn, 0.89f * view_.farthestZoom) : kind->fadeIn;
+  const float from = whole * (1 - fadeShare);
+  const float alpha = whole > from ? (zoom - from) / (whole - from) : (zoom >= whole ? 1.0f : 0.0f);
   return std::clamp(alpha, 0.0f, 1.0f);
 }
 

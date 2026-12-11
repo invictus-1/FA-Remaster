@@ -647,25 +647,43 @@ bool IsWithin(Sim& sim, const Unit* u, const Vec3& p, float m) {
 // other than u whose box touches [x0, x1] x [z0, z1]; carried units never block. A transport (u has
 // a transport object) ignores moving non-transport units, and all non-transport units while it is
 // TransportLoading; other transports always block (strict).
-bool NoBlockingUnits(Sim& sim, Unit* u, float x0, float z0, float x1, float z1) {
-  bool blocked = false;
-  const bool selfTransport = u->transport != nullptr;
-  const bool loading = selfTransport && State(u, US("TransportLoading"));
-  // (the candidates come by their centre here, the original's by their grid cells (GatherUnmarkedUnitsInBox 0x721c00):
-  // the margin has to cover half the longest hull, as in the formation spots' CanMoveAt. Seen (probe mp1_18437b): MP1
-  // 18431, army 1's carrier 0x10019b (uas0303) sails at (77.90, 298.35), its box reaching down to z 289.96; about
-  // 35 of army 1's engineers guarding 0x1001ce re-pick their anchors on the row z 289 every beat: the original refuses
-  // the cells x 72..82 under the carrier and sends 0x100157 to (88,289), 0x100165 to (90,289) and the rest to the
-  // column x 92; ours, looking only 8 around the cell, missed the carrier and kept the row.)
-  sim.ForUnitsInRect(x0 - 32, z0 - 32, x1 + 32, z1 + 32, [&](Unit* o) {
-    if (blocked || o == u || o->dead || o->destroyQueued || o->fractionComplete < 1.0f) return;
-    if (SeenLayer(o) == "Air") return;
-    if (u->layer == "Sub" && SeenLayer(o) != "Sub") return;
-    if (!o->transport || InCategory(sim, o, "PODSTAGINGPLATFORM")) {
+// The tests of one unit only read, so their order is free: the cheap ones by numbers come first (2026-12-11: in a
+// two-hour game of eight M28 armies the guards' search for a free spot was a quarter of the whole simulation).
+//
+// Can this unit's collision box touch the square at all, however it is turned? Its shape lies within its offset plus its
+// half diagonal (or radius) of the place GetWorldShape puts it at; widened, for the box's own rounding. Only for a turn by a
+// quaternion of length 1 or less: a script's SetOrientation keeps the four numbers it is given, and a longer one stretches
+// the box (BoxAxes, RotateM: by up to 2|q|^2 - 1; batch 240's review). A number that is none (or an endless place) leaves
+// the answer to the full test.
+bool ShapeOutOfReach(const Unit* o, float x0, float z0, float x1, float z1) {
+  const CollisionShape& s = o->shape;
+  if (s.type == ShapeType::None) return false;
+  const Quat& q = o->shapeHeld ? o->shapeOri : o->orientation;
+  const float qq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+  if (!(qq <= 1.001f)) return false;
+  const float offs = std::sqrt(s.center.x * s.center.x + s.center.y * s.center.y + s.center.z * s.center.z);
+  const float half = s.type == ShapeType::Box ? std::sqrt(s.half.x * s.half.x + s.half.y * s.half.y + s.half.z * s.half.z)
+                                              : std::fabs(s.radius);
+  const float reach = (offs + half) * 1.05f + 0.5f;
+  const Vec3& p = o->shapeHeld ? o->shapePos : o->position;
+  if (!std::isfinite(p.x) || !std::isfinite(p.z) || !std::isfinite(reach)) return false;
+  return p.x + reach < x0 || p.x - reach > x1 || p.z + reach < z0 || p.z - reach > z1;
+}
+// What of a unit does not depend on the spot: may it block u at all?
+struct SpotAsker {
+  Sim& sim;
+  Unit* u;
+  bool selfTransport, loading;
+  SpotAsker(Sim& s, Unit* unit)
+      : sim(s), u(unit), selfTransport(unit->transport != nullptr), loading(selfTransport && State(unit, US("TransportLoading"))) {}
+  bool MayBlock(Unit* o) const {
+    if (o == u || o->dead || o->destroyQueued || o->fractionComplete < 1.0f) return false;
+    if (SeenLayer(o) == "Air") return false;
+    if (u->layer == "Sub" && SeenLayer(o) != "Sub") return false;
+    if (selfTransport && (!o->transport || InCategory(sim, o, "PODSTAGINGPLATFORM"))) {
       // (0x721231..0x72124f: GetVelocity, vt+0x3c, against zero by a memcmp of 12 bytes: UnitVelocityBitsSet; the
       // test the formation spots use too, as the same function with strict 0)
-      const bool moving = UnitVelocityBitsSet(o);
-      if (selfTransport && (moving || loading)) return;
+      if (loading || UnitVelocityBitsSet(o)) return false;
     }
     // (0x7211bf..0x7211cc: unit state Attached (IsUnitState 0xe, vt+0x3c) lets a candidate off, not a parent link: a
     // unit without a motion hung on something never takes that state (SetAttachedState) and blocks. Seen (probe
@@ -674,37 +692,130 @@ bool NoBlockingUnits(Sim& sim, Unit* u, float x0, float z0, float x1, float z1) 
     // at 994.0, 568.39) stands on it: the original's SetGoal gives 0x6000f7 (1000,564) and each guard after it the
     // next spot down the east column (0x600102 (1000,562), 0x600017 (1000,558) ...); ours (994,568) and the column
     // one spot early.)
-    if (State(o, US("Attached"))) return;
-    // GatherUnmarkedUnitsInBox 0x721c00: the unit's collision AABB (Entity::UpdateAABox, from its collision
-    // shape as it stands, turned and tilted) against the box, inclusive. A tank lying across reaches further in
-    // x than its SizeX: the blueprint's sizes around the position are not it.
-    WorldShape s;
-    if (GetWorldShape(o, &s)) {
-      Vec3 mn, mx;
-      ShapeBounds(s, &mn, &mx);
-      if (x0 > mx.x || mn.x > x1 || z0 > mx.z || mn.z > z1) return;
-      // (the gather 0x721c00 takes its candidates from the entity grid first, the box's cells by 0x4fcbe0, y from
-      // -1000 to 1000: a unit whose box only touches the square on a multiple of 4 is in other cells and is not
-      // found. Seen: MP3 7778, army 0's engineer 0x3e looks for a spot beside a wall it is to build; the wall 0x18 at
-      // (215.5, 319.5) reaches z 320, the edge of the candidate (215,320): the original takes that cell, ours called
-      // it blocked and sent the engineer to (215,317), round the far side of the walls.)
-      // The cells are the ones the grid has the unit in (its span as of the last AdvanceCoords, skirt-wide for a unit:
-      // Unit::UpdateCollision), not its collision box's own. Seen (probe mp1_13985): MP1 13983, army 5's three T3
-      // engineers (uel0309) look for spots beside a ueb1301 site; the energy storage 0x5000e5 (ueb1105 at 344.5, 846.5,
-      // box x 344..345, skirt from 343.25) is registered from cell 85 and its box touches the candidate (343,846): the
-      // original refuses that cell and gives 0x50011d (342,846), 0x500097 (341,846) and 0x50010a (346,846); ours, with
-      // the box's cells (from 86), took (343,846) and handed the others the next ones.
-      if (!GridFindsInBox(sim, o, x0, z0, x1, z1)) return;
-    } else {
-      const MotionBlueprint* ob = o->motion.bp;
-      float hx = (ob ? ob->sizeX : 1) * 0.5f, hz = (ob ? ob->sizeZ : 1) * 0.5f;
-      if (o->position.x + hx < x0 || o->position.x - hx > x1 || o->position.z + hz < z0 || o->position.z - hz > z1)
-        return;
-    }
-    blocked = true;
-  });
-  return !blocked;
+    return !State(o, US("Attached"));
+  }
+};
+// The square a unit covers: its collision box (or its blueprint's size when it has none).
+struct SpotBox {
+  float x0, z0, x1, z1;
+  bool shape;
+};
+SpotBox SpotBoxOf(const Unit* o) {
+  WorldShape s;
+  if (GetWorldShape(o, &s)) {
+    Vec3 mn, mx;
+    ShapeBounds(s, &mn, &mx);
+    return {mn.x, mn.z, mx.x, mx.z, true};
+  }
+  const MotionBlueprint* ob = o->motion.bp;
+  const float hx = (ob ? ob->sizeX : 1) * 0.5f, hz = (ob ? ob->sizeZ : 1) * 0.5f;
+  return {o->position.x - hx, o->position.z - hz, o->position.x + hx, o->position.z + hz, false};
 }
+// Does it touch the square [x0, x1] x [z0, z1]? (True for a square stays true for every square around it: FreeSpots.)
+bool SpotBoxTouches(Sim& sim, const Unit* o, const SpotBox& b, float x0, float z0, float x1, float z1) {
+  // GatherUnmarkedUnitsInBox 0x721c00: the unit's collision AABB (Entity::UpdateAABox, from its collision
+  // shape as it stands, turned and tilted) against the box, inclusive. A tank lying across reaches further in
+  // x than its SizeX: the blueprint's sizes around the position are not it.
+  if (x0 > b.x1 || b.x0 > x1 || z0 > b.z1 || b.z0 > z1) return false;
+  // (the gather 0x721c00 takes its candidates from the entity grid first, the box's cells by 0x4fcbe0, y from
+  // -1000 to 1000: a unit whose box only touches the square on a multiple of 4 is in other cells and is not
+  // found. Seen: MP3 7778, army 0's engineer 0x3e looks for a spot beside a wall it is to build; the wall 0x18 at
+  // (215.5, 319.5) reaches z 320, the edge of the candidate (215,320): the original takes that cell, ours called
+  // it blocked and sent the engineer to (215,317), round the far side of the walls.)
+  // The cells are the ones the grid has the unit in (its span as of the last AdvanceCoords, skirt-wide for a unit:
+  // Unit::UpdateCollision), not its collision box's own. Seen (probe mp1_13985): MP1 13983, army 5's three T3
+  // engineers (uel0309) look for spots beside a ueb1301 site; the energy storage 0x5000e5 (ueb1105 at 344.5, 846.5,
+  // box x 344..345, skirt from 343.25) is registered from cell 85 and its box touches the candidate (343,846): the
+  // original refuses that cell and gives 0x50011d (342,846), 0x500097 (341,846) and 0x50010a (346,846); ours, with
+  // the box's cells (from 86), took (343,846) and handed the others the next ones.
+  return !b.shape || GridFindsInBox(sim, o, x0, z0, x1, z1);
+}
+
+bool NoBlockingUnits(Sim& sim, Unit* u, float x0, float z0, float x1, float z1) {
+  const SpotAsker ask(sim, u);
+  // (the candidates come by their centre here, the original's by their grid cells (GatherUnmarkedUnitsInBox 0x721c00):
+  // the margin has to cover half the longest hull, as in the formation spots' CanMoveAt. Seen (probe mp1_18437b): MP1
+  // 18431, army 1's carrier 0x10019b (uas0303) sails at (77.90, 298.35), its box reaching down to z 289.96; about
+  // 35 of army 1's engineers guarding 0x1001ce re-pick their anchors on the row z 289 every beat: the original refuses
+  // the cells x 72..82 under the carrier and sends 0x100157 to (88,289), 0x100165 to (90,289) and the rest to the
+  // column x 92; ours, looking only 8 around the cell, missed the carrier and kept the row.)
+  return !sim.AnyUnitInRect(x0 - 32, z0 - 32, x1 + 32, z1 + 32, [&](Unit* o, int, int) {
+    return !ShapeOutOfReach(o, x0, z0, x1, z1) && ask.MayBlock(o) && SpotBoxTouches(sim, o, SpotBoxOf(o), x0, z0, x1, z1);
+  });
+}
+
+// NoBlockingUnits for the many squares of one spot search (GroundPrepareMove's rings): the units that can block any
+// square of an area around the first one are gathered once, with their boxes; nothing moves during a search. Each
+// square then asks exactly what NoBlockingUnits asks: the same cells of the unit grid, the same 32 around it by
+// position, the same box and entity-grid tests.
+class FreeSpots {
+ public:
+  FreeSpots(Sim& sim, Unit* u) : ask_(sim, u) {}
+  // `around`: how far beyond this square the next ones are expected (the rings' reach)
+  bool Free(float x0, float z0, float x1, float z1, float around) {
+    if (!made_ || x0 < ax0_ || z0 < az0_ || x1 > ax1_ || z1 > az1_) Gather(x0 - around, z0 - around, x1 + around, z1 + around);
+    const bool free = Ask(x0, z0, x1, z1);
+    if (kVerify) [[unlikely]] Verify(free, x0, z0, x1, z1);
+    return free;
+  }
+
+ private:
+  struct Entry {
+    float px, pz;  // (by position: ForUnitsInRect's test)
+    int cx, cz;    // its cell of the unit grid
+    SpotBox box;
+    Unit* o;
+  };
+  void Gather(float x0, float z0, float x1, float z1) {
+    ax0_ = x0, az0_ = z0, ax1_ = x1, az1_ = z1;
+    made_ = true;
+    list_.clear();
+    ask_.sim.AnyUnitInRect(x0 - 32, z0 - 32, x1 + 32, z1 + 32, [&](Unit* o, int cx, int cz) {
+      if (ShapeOutOfReach(o, x0, z0, x1, z1) || !ask_.MayBlock(o)) return false;
+      const SpotBox b = SpotBoxOf(o);
+      if (!SpotBoxTouches(ask_.sim, o, b, x0, z0, x1, z1)) return false;
+      const Vec3& p = SeenPos(o);
+      list_.push_back({p.x, p.z, cx, cz, b, o});
+      return false;
+    });
+  }
+  bool Ask(float x0, float z0, float x1, float z1) const {
+    const float rx0 = x0 - 32, rz0 = z0 - 32, rx1 = x1 + 32, rz1 = z1 + 32;
+    if (rx1 < 0 || rz1 < 0) return true;  // (as ForUnitsInRect)
+    const int cx0 = static_cast<int>(rx0) >> 4, cz0 = static_cast<int>(rz0) >> 4;
+    const int cx1 = static_cast<int>(rx1) >> 4, cz1 = static_cast<int>(rz1) >> 4;
+    for (const Entry& e : list_) {
+      if (x0 > e.box.x1 || e.box.x0 > x1 || z0 > e.box.z1 || e.box.z0 > z1) continue;
+      if (e.cx < cx0 || e.cx > cx1 || e.cz < cz0 || e.cz > cz1) continue;
+      if (!(e.px >= rx0 && e.px <= rx1 && e.pz >= rz0 && e.pz <= rz1)) continue;
+      if (SpotBoxTouches(ask_.sim, e.o, e.box, x0, z0, x1, z1)) return false;
+    }
+    return true;
+  }
+  // MOHO64_VERIFY_FREESPOT: every answer against the full tests of every unit near, without the short cuts
+  void Verify(bool free, float x0, float z0, float x1, float z1) {
+    static uint64_t asked = 0, wrong = 0;
+    bool blocked = false;
+    ask_.sim.ForUnitsInRect(x0 - 32, z0 - 32, x1 + 32, z1 + 32, [&](Unit* o) {
+      if (ask_.MayBlock(o) && SpotBoxTouches(ask_.sim, o, SpotBoxOf(o), x0, z0, x1, z1)) blocked = true;
+    });
+    const bool quick = NoBlockingUnits(ask_.sim, ask_.u, x0, z0, x1, z1);
+    ++asked;
+    if (free == blocked || quick == blocked) {
+      ++wrong;
+      Logf(LogLevel::Warning, "freespot WRONG %u unit %u (%.1f,%.1f) full %d quick %d list %d", ask_.sim.tick(), ask_.u->id, x0, z0,
+           !blocked, quick, free);
+    }
+    if (asked % 100000 == 0)
+      Logf(LogLevel::Info, "freespot verify: %llu asked, %llu wrong, tick %u, list %zu", static_cast<unsigned long long>(asked),
+           static_cast<unsigned long long>(wrong), ask_.sim.tick(), list_.size());
+  }
+  static inline const bool kVerify = std::getenv("MOHO64_VERIFY_FREESPOT") != nullptr;
+  SpotAsker ask_;
+  std::vector<Entry> list_;
+  float ax0_ = 0, az0_ = 0, ax1_ = 0, az1_ = 0;
+  bool made_ = false;
+};
 
 // One PrepareMove candidate (air_extra.md 3.1): bounds, terrain for the modified footprint fp'
 // (S x S, Land (+Water), the blueprint's MaxSlope / MinWaterDepth, MaxWaterDepth 0), structures,
@@ -796,8 +907,9 @@ bool PrepDbgOn(const Unit* u) {
   static const long v = getenv("MOHO64_DEBUG_PREPMOVE") ? atol(getenv("MOHO64_DEBUG_PREPMOVE")) : -1;
   return v == -2 || v == static_cast<long>(u->id);
 }
+// (`rings`: the search's gathered units, null for a single spot; `around`: FreeSpots::Free's)
 bool GroundSpotOkImpl(Sim& sim, Unit* u, const NamedFootprint& fp, int cx, int cz, const Vec3& w, const float* excl,
-                      const char** why) {
+                      FreeSpots* rings, float around, const char** why) {
   if (excl && excl[2] > excl[0] && excl[3] > excl[1] && cx <= excl[2] && excl[0] <= cx + 1 && cz <= excl[3] &&
       excl[1] <= cz + 1) {  // closed: a cell touching the rect is out
     *why = "excluded";
@@ -822,16 +934,18 @@ bool GroundSpotOkImpl(Sim& sim, Unit* u, const NamedFootprint& fp, int cx, int c
   }
   // (COORDS_CanMoveAt 0x720f70 squares the footprint: x0 + max(SizeX, SizeZ) on both axes, 0x721016..0x721076)
   float x0 = static_cast<float>(cx), z0 = static_cast<float>(cz);
-  if (!NoBlockingUnits(sim, u, x0, z0, x0 + static_cast<float>(S), z0 + static_cast<float>(S))) {
+  const float x1 = x0 + static_cast<float>(S), z1 = z0 + static_cast<float>(S);
+  if (!(rings ? rings->Free(x0, z0, x1, z1, around) : NoBlockingUnits(sim, u, x0, z0, x1, z1))) {
     *why = "unit";
     return false;
   }
   *why = "ok";
   return true;
 }
-bool GroundSpotOk(Sim& sim, Unit* u, const NamedFootprint& fp, int cx, int cz, const Vec3& w, const float* excl) {
+bool GroundSpotOk(Sim& sim, Unit* u, const NamedFootprint& fp, int cx, int cz, const Vec3& w, const float* excl,
+                  FreeSpots* rings = nullptr, float around = 0) {
   const char* why = "";
-  const bool ok = GroundSpotOkImpl(sim, u, fp, cx, cz, w, excl, &why);
+  const bool ok = GroundSpotOkImpl(sim, u, fp, cx, cz, w, excl, rings, around, &why);
   if (PrepDbgOn(u))
     Logf(LogLevel::Info, "prepmove %u unit %u spot (%d,%d) %s", sim.tick(), u->id, cx, cz, why);
   return ok;
@@ -849,17 +963,21 @@ bool GroundPrepareMoveImpl(Sim& sim, Unit* u, Vec3* pos, const float excl[4], in
   if (GroundSpotOk(sim, u, fp, cx, cz, *pos, excl)) return true;
   int step = spacing > 0 ? spacing : 2 * std::max(fp.sizeX, fp.sizeZ);
   int tested = 0;
+  FreeSpots rings(sim, u);
   for (int r = 1;; ++r) {
     bool found = false;
     Vec3 best;
     float bestD = kInf;
+    // (the area gathered: from any square of ring r to the far side of ring 2 r + 2, but not more than 64 around one square:
+    // a wide footprint's rings would otherwise gather most of the map and ask every square against all of it)
+    const float around = std::min(static_cast<float>(step * (3 * r + 2)), 64.0f);
     for (int i = -r; i <= r; ++i) {
       int jStep = (i == -r || i == r) ? 1 : 2 * r;
       for (int j = -r; j <= r; j += jStep) {
         ++tested;
         int x = cx + step * i, z = cz + step * j;
         Vec3 w{x + fp.sizeX * 0.5f, 0.0f, z + fp.sizeZ * 0.5f};
-        if (GroundSpotOk(sim, u, fp, x, z, w, excl)) {
+        if (GroundSpotOk(sim, u, fp, x, z, w, excl, &rings, around)) {
           float dx = w.x - u->position.x, dy = w.y - u->position.y, dz = w.z - u->position.z;
           float d = (dx * dx + dy * dy) + dz * dz;
           if (d < bestD) {
