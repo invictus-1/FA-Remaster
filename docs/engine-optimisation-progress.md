@@ -5,6 +5,58 @@ it changed after each fix ("I'd love to see the gradual progress"). So every lan
 with the same measures each time. The engine keeps this file; the renderer and the ui send their rows (or keep the same
 table in docs/render-optimisation.md / docs/ui-roadmap.md and the engine copies them in).
 
+## The plan and where we are (kept current by every chat)
+
+Chris, 2026-12-11: "is there I guess a roadmap of what is needed for each chat and how far along we are?" This is it:
+every item of the pass, by chat, with its state. **done** = landed with the three proofs (a row below), **dropped** =
+measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
+writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
+
+Where we are (2026-12-11 16:30): engine 1 done, 1 dropped, 5 open; renderer 1 done, 1 working, 5 open; ui 1 done, 1 not
+reproduced, 1 next; plus the shared measures. Roughly the first quarter of the pass.
+
+**Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
+batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
+83 % of a beat still runs on one core)
+
+| # | item | state |
+|---|---|---|
+| E1 | The guards' spot search (batch 240): units near gathered once | done (row 1: 64.9 -> 50.5 ms a beat) |
+| E2 | Lua: remembered field reads (batch 241) | dropped: correct, not faster |
+| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine | next |
+| E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | later |
+| E5 | More of the beat on several cores (83 % serial): the next stages to split | later |
+| E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
+| E7 | The original against ours, the same replay: start and end of the pass (quiet window) | waits for the window |
+
+**Renderer** (frames: R2-R4 at 1440p and 4K, processor and card ms; the processor is the limit today)
+
+| # | item | state |
+|---|---|---|
+| R1 | Recording the drawing on several cores | open |
+| R2 | Listing on several cores (effects 2.1 ms, units 1.9, lights 1.2, ...; effects threads 3db1b7a9 landed OFF until measured) | working |
+| R3 | The ground at 4K | open |
+| R4 | Card scenery on (trees and rocks kept on the card) | open |
+| R5 | The card's small stages at 4K (looks: Chris asked first) | open |
+| R6 | First-model spikes: side files off the frame thread (eb08b618) | done (row 4); left: projectiles made ahead, ueb0103's first second |
+| R7 | Effects' cutoff by the original's measure + texture streaming | open |
+
+**Interface** (the late part of replay 42, now an .SCFAReplay proven the same game; and 4K)
+
+| # | item | state |
+|---|---|---|
+| U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); notes in place name the next one |
+| U2 | The beat's frames on the frame thread | next |
+| U3 | The mouse asked 3 times a frame: world views without walking the control tree | done (row 2) |
+| U4 | Measures on replay 42's late part and at 4K; memory | working |
+
+**Shared**
+
+| # | item | state |
+|---|---|---|
+| S1 | One quiet window from Chris: renderer R2-R4 before/after, the ui's frames, the original against ours | to ask Chris |
+| S2 | The end: a page with all the numbers and charts, original -> start -> each fix -> end | at the end |
+
 ## Yardsticks
 
 - **Engine, M28x8:** the two-hour game of eight M28 armies on SETONS_R with Chris's mods (seed 20261207, 72,000 beats,
