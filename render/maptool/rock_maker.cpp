@@ -639,7 +639,7 @@ Mesh FineMesh(const Stone& s, int grid) {
         p.sides = static_cast<uint8_t>(p.sides | 1 << side);
         p.ab[side][0] = a, p.ab[side][1] = b;
       }
-  render::Jobs::Shared().Run(32, [&](int piece) {
+  render::Jobs::Aside().Run(32, [&](int piece) {
     for (size_t i = static_cast<size_t>(piece); i < m.points.size(); i += 32) {
       Mesh::Point& p = m.points[i];
       int side = 0;
@@ -912,7 +912,7 @@ void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValue
       float look[5];
     };
     std::vector<Cell> cells(static_cast<size_t>(row) * static_cast<size_t>(h + 2));
-    render::Jobs::Shared().Run(h + 2, [&](int y) {
+    render::Jobs::Aside().Run(h + 2, [&](int y) {
       for (int x = 0; x < row; ++x) {
         float a, b;
         FromTexture(s, sheet, side, (static_cast<float>(x0 + x) - 0.5f) / whole, (static_cast<float>(y0 + y) - 0.5f) / whole, &a, &b);
@@ -932,7 +932,7 @@ void BakeStone(const Stone& s, const std::vector<Frame>& frames, const RockValue
         c.at = c.place.at + n * (relief * (c.look[4] - 0.5f));
       }
     });
-    render::Jobs::Shared().Run(h, [&](int y) {
+    render::Jobs::Aside().Run(h, [&](int y) {
       for (int x = 0; x < w; ++x) {
         const Cell* c = &cells[static_cast<size_t>((y + 1) * row + x + 1)];
         const Vec3 du = c[1].at - c[-1].at, dv = c[row].at - c[-row].at;
@@ -1160,7 +1160,7 @@ RockFiles MakeRock(const RockValues& v, const RockSurface& surface, const RockSu
     std::vector<Mesh::Triangle> triangles[4];
   };
   std::vector<Part> parts(stones.size());
-  render::Jobs::Shared().Run(static_cast<int>(stones.size()), [&](int i) {
+  render::Jobs::Aside().Run(static_cast<int>(stones.size()), [&](int i) {
     const Stone& s = stones[static_cast<size_t>(i)];
     Part& part = parts[static_cast<size_t>(i)];
     Thinner thin(FineMesh(s, draft ? std::max(6, s.grid / 2) : s.grid));
@@ -1198,7 +1198,7 @@ RockFiles MakeRock(const RockValues& v, const RockSurface& surface, const RockSu
     out.triangles.push_back(static_cast<int>(levels[k].indices.size() / 3));
   }
   std::string textures[4];
-  render::Jobs::Shared().Run(4, [&](int i) {
+  render::Jobs::Aside().Run(4, [&](int i) {
     textures[i] = i == 0 ? Dds(std::move(baked.albedo), texture) : i == 1 ? Dds(std::move(baked.normal), texture) : Dds(Half(i == 2 ? baked.spec : baked.ao, texture), texture / 2);
   });
   static const char* const kinds[4] = {"_albedo.dds", "_normal.dds", "_spec.dds", "_ao.dds"};

@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 83: opening the Rocks page (2026-12-10 18:37; [rocks])
+
+- The whole rock (`rock_open` and `rock_set` without `draft`) is made on another thread; the command answers when it is there, as before, and the window goes on drawing meanwhile (`Busy()` is true for that time: 0.35 s a boulder, about 1.1 s a cliff or spire).
+- Measured with your script steps, 1920 x 1080, behind, two runs each: longest picture at the click on Rocks **0.46 / 0.50 s before, 0.10 / 0.12 s now**; another kind (cliff) 1.10 / 1.12 s before, 0.05 / 0.06 s now. The click's work is done after 0.51 to 0.53 s, as before.
+- `rock_open` takes rock_set's values too (seed, width, height, roughness, cracks, flat, moss, snow, soil, glow, material, ground) and `draft`. Opened again, send the kept values with `kind`: one rock instead of two, and no boulder first. With `draft: true` something stands there after about 0.1 s (the first time 0.2), the whole one then by `rock_set {}` without it (no step of undo if nothing changed).
+- An unknown material is refused at rock_open as at rock_set, and the rock that stands there stays. A rock closed amid a slider's drafts no longer lends its values to the next one's undo.
+- Still on the window's thread: drafts (0.1 s each), undo and redo of a rock (0.35 to 1.1 s), rock_save and rock_more.
+
 ## To visuals and ui: `lines_wipe` leaves lamps, hazard stripes, vents and the army colour's edge alone (2026-12-10 18:40)
 
 Seen by the engine on the UEF picture: the Striker's headlamps shrank, the factory's window bars became blobs, its hazard stripes smeared, the
@@ -721,7 +729,7 @@ Can be had in two halves: plates and fixed wires about 22 h, moving wires and th
 - **rock_open {kind or name, x, z, look}**, **rock_set {kind, seed, width, height, roughness, cracks, flat, material, moss, snow, draft}**, **rock_save {name, place}**, **rock_more {count}**, **rock_remove {name}**, **rock_close**.
   Kinds: boulder, slab, spire, cliff, pebbles; another kind brings its own sizes, the surface and the seed stay. Materials: `material_list {for: "rock"}`. Ranges are in `help`.
 - Answer of rock_open and rock_set: `rock` (all values, for the sliders), `name`, `x`, `z`, `size` [3], `triangles` (four levels), `texture`. undo and redo answer with the same beside the layers while a rock is open.
-- While a slider moves: rock_set with `draft: true`, the next one only when the last has answered (about 0.11 s, on the window's thread); when it is let go, once without draft (0.35 s, cliff and spire 1.3 s). All drafts and the last one are one step of undo.
+- While a slider moves: rock_set with `draft: true`, the next one only when the last has answered (about 0.11 s, on the window's thread); when it is let go, once without draft (0.35 s, cliff and spire 1.1 s; beside the pictures since 2026-12-10, see the top). All drafts and the last one are one step of undo.
 - rock_save: 0.5 to 2 s. `place: true` leaves it standing as a placed prop and ends the work on it. rock_more wants a saved one. Place's list has them as from `yours`; rock_remove puts one aside (`<work>/props_removed`), refused while it stands on the open map.
 - **texconv.exe beside moho64map.exe, or `--texconv <texconv.exe>`**: else the textures are saved unpacked (four to eight times as large).
 - The copies lie in `env/takumi_props/<name>/` of a map of our own and `takumi_props/<name>/` of an overlay (not `env/props` as I wrote on 7 December). Tried in the game: own map, overlay by option, overlay in the map's folder.

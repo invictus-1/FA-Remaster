@@ -328,6 +328,16 @@ class MapCommands {
   std::shared_ptr<const RockValues> rockFrom_;      // its values before the drafts of the slider that moves now
   bool DoRocks(const std::string& name, const render::JsonValue& v);  // (true: it was one of them, and is done)
   bool MakeTried(const RockValues& values, bool draft, std::string* why);
+  // The whole one takes up to a second: rock_open and rock_set have it made beside the pictures and answer once it is there.
+  struct RockWork;
+  std::shared_ptr<RockWork> rockWork_;  // (null: none is being made)
+  struct RockBytes;  // (a material's two files as they are, to be unpacked beside the pictures)
+  bool RockBytesOf(const std::string& material, const std::shared_ptr<const RockSurface>& kept, RockBytes* out, std::string* why);
+  bool BeginRock(const RockValues& values, const std::shared_ptr<RockTry>& opened, std::string* why);
+  bool GoOnRock();  // false: not done yet
+  void ShowTried(const RockValues& values, RockFiles made);
+  std::string RockOpened(const std::shared_ptr<RockTry>& fresh);  // (its answer)
+  std::string RockWasSet(const RockValues& values);
   void AddTried(render::OverlayProps* props);
   void CloseRock(bool back);  // (`back`: the view as it was before)
   void UndoRock(const std::shared_ptr<const RockValues>& values);
