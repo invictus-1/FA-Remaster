@@ -278,6 +278,7 @@ class UnitSkin {
   void Draw(render::gfx::Device& device, render::ModelCache& models, render::TextureCache& textures, const UnitPaint& paint);
   void LetGo(render::gfx::Device& device, render::ModelCache& models);  // the model in its own textures again
   const PaintSheet* Sheet(PaintSheet::Ink ink) const { return sheets_.empty() || at_[ink] < 0 ? nullptr : sheets_[static_cast<size_t>(at_[ink])].get(); }
+  int Finer(PaintSheet::Ink ink) const { return finer_[ink]; }  // [finer] how many times finer than its own texture its sheet is
   bool Shows(const UnitPaint& paint) const { return !sheets_.empty() && drawn_ == paint; }
   render::gfx::Texture Worn(PaintSheet::Ink ink) const { return worn_[ink]; }
   // [lines] Where the old painted lines are (a byte a pixel of the unit's own colour texture, 0 none, 255 all; empty: none) and how far round
@@ -295,8 +296,9 @@ class UnitSkin {
   std::vector<std::unique_ptr<PaintSheet>> sheets_;
   int at_[PaintSheet::Inks] = {-1, -1, -1, -1};  // each picture's sheet
   render::gfx::Texture own_[PaintSheet::Worn], worn_[PaintSheet::Worn], ink_[PaintSheet::Inks], above_[PaintSheet::Worn];
-  int levels_[PaintSheet::Worn] = {};
-  render::gfx::Pipeline lay_, smaller_;
+  render::gfx::Texture base_[PaintSheet::Worn];  // [finer] its own in the sheet's size, the old lines wiped (none where it is painted as it is)
+  int levels_[PaintSheet::Worn] = {}, finer_[PaintSheet::Worn] = {1, 1, 1};
+  render::gfx::Pipeline lay_, smaller_, fine_;
   UnitPaint drawn_;
 };
 
