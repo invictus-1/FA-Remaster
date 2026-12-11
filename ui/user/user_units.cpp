@@ -4099,6 +4099,29 @@ void BuildSpacingOf(lua_State* L, const std::string& blueprint, float* alongX, f
   *alongX = size[0], *alongZ = size[1];
 }
 
+void FootprintOf(lua_State* L, const std::string& blueprint, float* sizeX, float* sizeZ) {
+  float* out[2] = {sizeX, sizeZ};
+  const char* fields[2] = {"SizeX", "SizeZ"};
+  *sizeX = *sizeZ = 1;
+  PushBlueprint(L, blueprint);
+  if (lua_istable(L, -1)) {
+    lua_getfield(L, -1, "Footprint");
+    for (int i = 0; i < 2; ++i) {
+      for (int from : {-1, -2}) {  // (the Footprint table, then the blueprint)
+        if (!lua_istable(L, from)) continue;
+        lua_getfield(L, from, fields[i]);
+        const float size = lua_isnumber(L, -1) ? std::ceil(static_cast<float>(lua_tonumber(L, -1))) : 0.0f;
+        lua_pop(L, 1);
+        if (size < 1) continue;
+        *out[i] = size;
+        break;
+      }
+    }
+    lua_pop(L, 1);
+  }
+  lua_pop(L, 1);
+}
+
 const BuildTemplate* ActiveBuildTemplate(lua_State* L) {
   UserState* user = UserState::From(L);
   if (!user->units) return nullptr;

@@ -1466,9 +1466,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   building of it round the map cell under the mouse and a click orders them all, in the
   template's order; a drag orders a row of whole templates, the template's width or depth
   apart. Read from the original: the table's shape, the sort, the box of the skirts, the cell
-  plus each building's place (0x852eee). INFERRED and marked: which selected units count
-  (buildings that are finished), what the order number is (the entity id stands in), and that
-  the cell's point is its middle. `ui/tests/templates.lua` (21 checks; a game with cheats on,
+  plus each building's place (0x852eee), the cell by the first building's footprint (0x579300).
+  INFERRED and marked: which selected units count (buildings that are finished), and what the
+  order number is (the entity id stands in). `ui/tests/templates.lua` (21 checks; a game with cheats on,
   as victory.lua).
   Small ones with it: `AddToSessionExtraSelectList` and its two kin (units that show the
   selection's mark without being selected), `HasLocalizedVO` (whether the game has the

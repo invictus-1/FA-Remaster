@@ -1293,6 +1293,9 @@ const BuildTemplate* ActiveBuildTemplate(lua_State* L);
 // How far apart buildings of a kind stand in a row (along x and along z, map units): the larger
 // of the blueprint's footprint and its skirt, at least 1.
 void BuildSpacingOf(lua_State* L, const std::string& blueprint, float* alongX, float* alongZ);
+// Its footprint alone, in whole cells: the blueprint's Footprint.SizeX / SizeZ, else its SizeX / SizeZ rounded up (the
+// game's build_templates.lua asks it so).
+void FootprintOf(lua_State* L, const std::string& blueprint, float* sizeX, float* sizeZ);
 // Whether a building of that kind at that site would lie over a building the player's units
 // have been ordered to build and have not begun (the ground of the two meets; edges may
 // touch). `adding`: the new order comes after the selected units' orders (Shift); without it
