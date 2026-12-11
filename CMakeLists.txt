@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(moho64 C CXX)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  message(FATAL_ERROR "Visual Studio's compiler cannot build this code (it uses GCC's and Clang's built-in functions). "
+    "On Windows use:  py -m pip install ziglang==0.16.0  and then  py tools/build_zig.py  (README.md, Build)")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 99)
