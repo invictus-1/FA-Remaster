@@ -36,10 +36,19 @@ mainly for me, shared in case it's useful or fun for someone else.
 3. **The same game, sharper, and your choice.** The original's artwork, icons, interface and sounds.
    Every new look is an option: you can switch between old and new, and pick and choose what you want.
 
-FA Remastered is for solo play: skirmishes against AI, replays, mods and, later, the campaign. For online
+FA Remastered is for solo play: skirmishes against AI, the campaign, replays and mods. For online
 games, use FAF (see Multiplayer below).
 
-## Where it stands (November 2026)
+## Where it stands (December 2026)
+
+**There is no ready-made download yet.** A Windows installer is planned for the first release; until then
+the programs are built from source, see [Build](#build).
+
+**New in December:** games can be **saved and loaded** (the game's own Save and Load windows and quick save;
+a save works only with the build that made it), and the **campaign** of Forged Alliance runs: each of its six
+operations has been run to its end by test scripts on every difficulty and with every faction. Nobody has
+played it through by hand yet, so expect rough edges. There is also a first version of a map and unit texture
+tool, Takumi ([render/maptool/README.md](render/maptool/README.md)).
 
 All sixteen test replays play out **identically to the original, to their last beat**: every unit
 on every beat, every army's economy, and every random draw in the same order. Thirteen of them are
@@ -62,9 +71,7 @@ A skirmish can be started from the game's own main menu and lobby. It runs in th
 drawn by the new renderer inside the game's own interface, and can be played: select, order, build,
 with the game's sounds, and every game is recorded as a replay that plays back. The simulation uses
 several processor cores in big battles, and the lobby offers our own AI (Remastered AI) beside the
-game's AIs and mod AIs such as M28. It is not a finished game yet: there is no saving, and the
-campaign does not play yet (early groundwork only, from before much of today's engine; an operation
-can hang on its loading screen). It comes after the skirmish work. The game's own stock
+game's AIs and mod AIs such as M28. It is not a finished game yet. The game's own stock
 AI opponents build and fight in a first version that is not yet checked against the original.
 
 Late November brought two things a player does not see but benefits from. **Speed:** the simulation's
@@ -384,7 +391,8 @@ unchanged. Details: [ui/README.md](ui/README.md); what is left and in which orde
   world (the original's split screen) and a follow camera, a window that keeps its place and size, and
   the remaster's options in a tab of their own.
 
-Not yet: the campaign (it does not play today; it comes after the skirmish work) and saved games.
+- **Since December:** saving and loading a game, and the campaign's screens (operation select, briefing,
+  objectives). Design of the saves: [docs/save-load.md](docs/save-load.md).
 
 ## Platforms
 
@@ -401,8 +409,8 @@ is called ready for others.
 a Linux machine or a Mac, so read this as "may work, expect problems":
 
 - The headless simulation (`moho64`) builds for Linux (x86-64) and for macOS on Apple Silicon
-  (`py tools/build_zig.py --target x86_64-linux-gnu` or `--target aarch64-macos`; CMake or
-  `./build.sh` on Linux itself). On 14 November 2026 the Linux build, run in Ubuntu 24.04 under Windows
+  (`py tools/build_zig.py --target x86_64-linux-gnu` or `--target aarch64-macos`; on Linux
+  itself see [Build](#linux-and-macos)). On 14 November 2026 the Linux build, run in Ubuntu 24.04 under Windows
   (WSL 2), played all sixteen test replays, games with our own AI and with M28, on one thread and on
   sixteen, and the parallel order, each beat for beat as on Windows. It has never run on macOS.
 - The renderer's Vulkan backend has code for Linux (X11 and Wayland) and macOS (through MoltenVK).
@@ -430,17 +438,55 @@ simulation stays exactly repeatable all the same, because replays, the tests and
 
 The engine is MIT licensed, and anyone who wants to build on it is welcome to.
 
-## Build (Windows)
+## Build
 
-    py -m pip install ziglang        (once: the compiler, no Visual Studio or SDK needed)
-    py tools/build_zig.py            -> build-zig/moho64.exe          the simulation, headless
-    py render/build.py               -> build-render/moho64view.exe   viewer: replays, recordings, new games
-    py ui/build_ui.py                -> build-ui/moho64ui.exe         the game with its interface
+### Windows
 
-The simulation alone also builds with CMake (`cmake -B build -G Ninja && cmake --build build`) or
-`./build.sh`. `py tools/build_zig.py --tracy` (CMake `-DMOHO64_TRACY=ON`) is the profiler build, which
-times every part of a beat in the Tracy viewer: [docs/profiling.md](docs/profiling.md). For the Vulkan backend, put `dxcompiler.dll` beside the program; see
-[docs/render-vulkan.md](docs/render-vulkan.md).
+You need [Python 3](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). The compiler
+is Zig 0.16.0, which comes as a Python package; no Visual Studio and no Windows SDK. In a terminal:
+
+    git clone https://github.com/invictus-1/FA-Remaster.git
+    cd FA-Remaster
+    py -m pip install ziglang==0.16.0
+    py tools/build_zig.py
+    py render/build.py
+    py ui/build_ui.py
+
+| Command | Makes | What it is |
+|---|---|---|
+| `py tools/build_zig.py` | `build-zig/moho64.exe` | the simulation, without a picture |
+| `py render/build.py` | `build-render/moho64view.exe` | the viewer: replays, recordings, new games |
+| `py ui/build_ui.py` | `build-ui/moho64ui.exe` | **the game with its interface** |
+
+Each command stands on its own: to play, the last one is enough. Checked on 11 December 2026 from a fresh copy
+of the repository: all three together took about three minutes on a 16-core processor.
+
+**If it does not build:**
+
+- **Many errors such as `C3861: '__builtin_ctzll': identifier not found`:** that is Visual Studio's compiler,
+  which cannot build this code. CMake on Windows may pick it by itself. Use the commands above instead.
+- **Another version of Zig:** `py -m ziglang version` must say `0.16.0`; newer ones are not tested.
+  `py -m pip install ziglang==0.16.0` puts the right one in place.
+- **Warnings are normal.** Only a line that says `failed` or `error` matters.
+- **Still stuck?** Open an issue with the command you typed and the first error it printed.
+
+For the Vulkan backend, put `dxcompiler.dll` beside the program; see [docs/render-vulkan.md](docs/render-vulkan.md).
+`py tools/build_zig.py --tracy` is the profiler build ([docs/profiling.md](docs/profiling.md)).
+
+### Linux and macOS
+
+Nobody on the project has a Linux machine or a Mac, so expect problems (see [Platforms](#platforms)). The
+simulation without a picture is built with one of these:
+
+    python3 -m pip install ziglang==0.16.0 && python3 tools/build_zig.py     makes build-zig/moho64
+    cmake -B build -G Ninja && cmake --build build                           makes build/moho64 (GCC or Clang)
+    ./build.sh                                                               makes build-sh/moho64, without CMake
+
+`build.sh` was rewritten on 11 December 2026. So far it has only been checked from Windows, where it makes the
+Linux program with Zig; it has not been tried with GCC or Clang on Linux itself.
+
+The game with its interface needs SDL 3 and is built with `python3 ui/build_ui.py`; details are in
+[docs/ui-platforms.md](docs/ui-platforms.md).
 
 ## Run
 

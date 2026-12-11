@@ -1,17 +1,36 @@
 #!/bin/sh
-# Plain build without CMake (Linux/macOS with g++ or clang++). Output: build-sh/moho64
+# The headless simulation without CMake or Zig, for Linux and macOS with g++ or clang++. Output: build-sh/moho64
+# The same sources and flags as CMakeLists.txt and tools/build_zig.py. On Windows use py tools/build_zig.py.
+# Another compiler: CC=clang CXX=clang++ ./build.sh      fewer files at once: JOBS=4 ./build.sh
 set -e
 cd "$(dirname "$0")"
 CC=${CC:-cc}; CXX=${CXX:-c++}; OUT=build-sh
-mkdir -p $OUT/obj
-for f in third_party/lua/*.c third_party/zlib/adler32.c third_party/zlib/crc32.c third_party/zlib/inffast.c \
-         third_party/zlib/inflate.c third_party/zlib/inftrees.c third_party/zlib/zutil.c; do
-  o=$OUT/obj/$(basename $f .c).o
-  [ "$o" -nt "$f" ] || $CC -O2 -w -Ithird_party/lua -Ithird_party/zlib -c "$f" -o "$o"
-done
-for f in src/core/*.cpp src/script/*.cpp src/sim/*.cpp src/app/main.cpp; do
-  o=$OUT/obj/$(basename $f .cpp).o
-  $CXX -std=c++20 -O2 -Isrc -Ithird_party/lua -Ithird_party/zlib -c "$f" -o "$o"
-done
-$CXX -o $OUT/moho64 $OUT/obj/*.o -lm
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+rm -rf "$OUT/obj"
+mkdir -p "$OUT/obj"
+
+# No contraction and no fast-math: the simulation gives the same bits on every compiler.
+case "$(uname -m)" in x86_64|amd64) ARCH=${ARCH--march=x86-64-v2} ;; esac
+COMMON="-O2 -ffp-contract=off -fno-fast-math $ARCH"
+LIB="-std=gnu99 -w -Ithird_party/lua -Ithird_party/zlib -Ithird_party/mimalloc/include"
+CPP="-std=c++20 -Isrc -Iui -Ithird_party/lua -Ithird_party/zlib -Ithird_party/mimalloc/include"
+
+compile() { echo "$1|$2|$OUT/obj/$(echo "$2" | tr '/' '_').o"; }
+{
+  compile "$CC $COMMON $LIB -DMI_SECURE=0 -DMI_STAT=0 -DMI_DEBUG=0 -DNDEBUG" third_party/mimalloc/src/static.c
+  for f in third_party/lua/*.c; do compile "$CC $COMMON $LIB -DMOHO64_MIMALLOC=1" "$f"; done
+  for n in adler32 crc32 deflate inffast inflate inftrees trees zutil; do compile "$CC $COMMON $LIB" "third_party/zlib/$n.c"; done
+  for f in src/core/*.cpp src/script/*.cpp src/sim/*.cpp src/ai/*.cpp src/app/main.cpp; do compile "$CXX $COMMON $CPP" "$f"; done
+  compile "$CXX $COMMON $CPP -DMOHO64_MIMALLOC=1" src/app/new_delete.cpp
+  for n in socket message connector_tcp connector_udp beat_exchange_net; do compile "$CXX $COMMON $CPP" "ui/net/$n.cpp"; done
+} > "$OUT/obj/list"
+
+echo "compiling $(wc -l < "$OUT/obj/list" | tr -d ' ') files, $JOBS at a time"
+tr '\n' '\0' < "$OUT/obj/list" | xargs -0 -n 1 -P "$JOBS" sh -c '
+  IFS="|" read -r how src obj <<LINE
+$0
+LINE
+  $how -c "$src" -o "$obj" || { echo "FAILED: $src" >&2; exit 255; }'
+
+$CXX -o "$OUT/moho64" "$OUT"/obj/*.o -lm -lpthread
 echo "built $OUT/moho64"
