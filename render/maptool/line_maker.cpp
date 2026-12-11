@@ -3,6 +3,8 @@
 // threes; broad bands beside them; slot rows and grilles; or a web of cells in their place. Every line but a band and a slot ends on another one
 // or on the plate's edge, none cross. Borders differ from plate to plate: left out, open on a side, some corners cut. The angles: the originals' lines measured on their
 // models (opus55/renderer.md, 2026-12-10): along and across, then 25 to 35 and 60 to 65 degrees. The motifs: visuals/line_study.
+// The UEF's (UefWork): the same border, then the plate divided by straight lines along and across, in three with the outer two alike or in two, a
+// divider stepping at 45 degrees at times; its panels plain, framed, hatched, ribbed, with a framed vent or with broad slots.
 #include "line_maker.h"
 
 #include <algorithm>
@@ -166,6 +168,262 @@ std::vector<FlatPoint> Spun(std::vector<FlatPoint> p, FlatPoint u) {  // (into t
   return p;
 }
 
+// The UEF's, within the border: a plate divided straight along and across into rectangular panels (sometimes the dividing line steps aside at 45
+// degrees), the same on both sides of its middle where it can be, and a few of the panels filled: a frame with cut corners, two or three hatches,
+// a row of ribs, a framed vent, broad slots. The rest stay plain. Nothing else slants (its originals' lines: 97 of 100 lie along or across).
+struct UefWork {
+  const LineRule& rule;
+  Net& net;
+  Dice& dice;
+  float cell, gap;
+  std::function<void(std::vector<FlatPoint>, float, bool)> keep;  // (line, times the gap, it ends on others)
+  std::function<void()> group;
+  int ribs = 0, vents = 0, slots = 0, work = 0, broad = 0;  // (broad: so many rows of broad slots at most)
+
+  using Shape = std::vector<FlatPoint>;
+  static void Box(const Shape& p, float b[4]) {
+    b[0] = b[2] = 1e30f, b[1] = b[3] = -1e30f;
+    for (const FlatPoint& q : p) b[0] = std::min(b[0], q[0]), b[1] = std::max(b[1], q[0]), b[2] = std::min(b[2], q[1]), b[3] = std::max(b[3], q[1]);
+  }
+  // Where a line along an axis (0: x = at, 1: y = at) lies within a shape: from, to, in pairs.
+  static std::vector<float> Meets(const Shape& p, int axis, float at) {
+    std::vector<float> out;
+    const size_t a = static_cast<size_t>(axis), b = 1 - a;
+    for (size_t i = 0; i < p.size(); ++i) {
+      const FlatPoint x = p[i], y = p[(i + 1) % p.size()];
+      if ((x[a] > at) != (y[a] > at)) out.push_back(x[b] + (y[b] - x[b]) * (at - x[a]) / (y[a] - x[a]));
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  bool OpenSide(FlatPoint a, FlatPoint b) const {  // (the plate's middle: the other half goes on there)
+    const float near = gap * 0.05f;
+    return std::any_of(net.all.begin(), net.all.end(), [&](const Piece& s) { return s.kind == Piece::Open && ToPiece(a, s) < near && ToPiece(b, s) < near; });
+  }
+  // The shape drawn in by so much, its corners cut. Empty: too narrow. A side on the plate's middle stays where it is; `from`: the line begins after it.
+  Shape Inner(const Shape& p, float by, float corner, size_t* from) const {
+    size_t side = p.size();
+    for (size_t i = 0; i < p.size(); ++i)
+      if (Far(p[i], p[(i + 1) % p.size()]) > gap && OpenSide(p[i], p[(i + 1) % p.size()])) side = i;
+    Shape whole = p;
+    FlatPoint n{};
+    float c = 0;
+    if (side < p.size()) {  // (both halves, then this one of it)
+      const FlatPoint a = p[side], way = Unit(Less(p[(side + 1) % p.size()], a));
+      n = {way[1], -way[0]}, c = Along(n, a);  // (outward)
+      whole.clear();
+      for (size_t i = 1; i <= p.size(); ++i) whole.push_back(p[(side + i) % p.size()]);
+      for (size_t i = p.size() - 1; i-- > 1;) whole.push_back(Add(whole[i], n, (c - Along(n, whole[i])) * 2));
+    }
+    Shape in = RoomFor(whole, by);
+    if (in.size() < 3) return {};
+    in = DrawnIn(in, by);
+    Shape cut;
+    for (size_t i = 0; i < in.size(); ++i) {
+      const FlatPoint q = in[i], a = in[(i + in.size() - 1) % in.size()], b = in[(i + 1) % in.size()];
+      const float l = std::min({corner, Far(a, q) * 0.34f, Far(b, q) * 0.34f});
+      if (l < gap * 1.2f || Turned(Less(q, a), Less(b, q)) <= 0 || Along(Unit(Less(q, a)), Unit(Less(b, q))) > 0.5f) cut.push_back(q);
+      else cut.push_back(Add(q, Unit(Less(a, q)), l)), cut.push_back(Add(q, Unit(Less(b, q)), l));
+    }
+    *from = cut.size();
+    if (side == p.size()) return cut;
+    cut = CutOff(cut, n[0], n[1], c);
+    for (size_t i = 0; i < cut.size(); ++i)
+      if (std::fabs(Along(n, cut[i]) - c) < gap * 0.02f && std::fabs(Along(n, cut[(i + 1) % cut.size()]) - c) < gap * 0.02f) *from = i + 1;
+    return cut;
+  }
+  static Shape Loop(const Shape& p, size_t from) {
+    Shape out;
+    if (from == p.size()) out = p, out.push_back(p.front());
+    else
+      for (size_t i = 0; i < p.size(); ++i) out.push_back(p[(from + i) % p.size()]);
+    return out;
+  }
+  bool Draw(const Shape& path, float room, Piece::Kind kind = Piece::Tab, bool ends = true) {
+    if (path.size() < 2 || net.Clear(path, room * 1.5f) < room * 0.8f) return false;
+    net.Lay(path, kind), keep(path, 1, ends);
+    return true;
+  }
+
+  // Bars side by side across the long way of a shape. `broad`: a few wide ones.
+  bool Bars(const Shape& p, float off, float broad, int least, int most, bool on) {
+    float b[4];
+    Box(p, b);
+    const size_t axis = b[1] - b[0] >= b[3] - b[2] ? 0 : 1;
+    const float from = b[axis * 2], to = b[axis * 2 + 1], pitch = std::max(gap * (broad > 1 ? broad + 2.6f : 3.4f), cell * (on ? 0.2f : 0.14f)), room = to - from - off * 2;
+    const bool open = OpenEnd(p, axis, from), far = OpenEnd(p, axis, to);  // (beside the plate's middle: half a step from it)
+    const int count = std::min(static_cast<int>(room / pitch) + 1, most);
+    if (count < least) return false;
+    const float run = pitch * static_cast<float>(count - 1), begin = open ? from + pitch * 0.5f : far ? to - pitch * 0.5f - run : (from + to - run) * 0.5f;
+    std::vector<Shape> bars;
+    float longest = 0;
+    for (int i = 0; i < count; ++i) {
+      const float at = begin + pitch * static_cast<float>(i);
+      const std::vector<float> meets = Meets(p, static_cast<int>(axis), at);
+      if (meets.size() != 2) continue;
+      const bool low = OpenEnd(p, 1 - axis, meets[0]), high = OpenEnd(p, 1 - axis, meets[1]);
+      const float a = meets[0] + (on || low ? 0 : off), c = meets[1] - (on || high ? 0 : off);
+      if (c - a < gap * 3.5f) continue;
+      longest = std::max(longest, c - a);
+      bars.push_back(axis ? Shape{{a, at}, {c, at}} : Shape{{at, a}, {at, c}});
+    }
+    std::erase_if(bars, [&](const Shape& s) { return Far(s[0], s[1]) < longest * 0.5f || net.Clear(s, on ? gap * 2.5f : 0) < gap * (broad * 0.5f + 1.2f); });
+    if (static_cast<int>(bars.size()) < least) return false;
+    group();
+    for (const Shape& s : bars) net.Lay(s, Piece::Slots), keep(s, broad > 1 ? broad : on ? 1.0f : 1.25f, on);
+    return true;
+  }
+  bool OpenEnd(const Shape& p, size_t axis, float at) const {
+    for (size_t i = 0; i < p.size(); ++i)
+      if (const FlatPoint a = p[i], c = p[(i + 1) % p.size()]; std::fabs(a[axis] - at) < gap * 0.05f && std::fabs(c[axis] - at) < gap * 0.05f && Far(a, c) > gap && OpenSide(a, c)) return true;
+    return false;
+  }
+
+  // What a panel is filled with. `with`: dice of its own, the same for the two on each side of the middle.
+  void Fill(const Shape& p, Dice with) {
+    float b[4];
+    Box(p, b);
+    const float w = b[1] - b[0], h = b[3] - b[2], area = AreaOf(p), low = std::min(w, h), high = std::max(w, h), off = std::max(cell * 0.14f, gap * 3), corner = std::min(low * 0.13f, cell * 0.2f) * rule.corners;
+    if (p.size() < 3 || low < gap * 9 || area < w * h * 0.35f) return;
+    const bool panels = rule.pattern == "panels", full = rule.pattern == "full";
+    const float pick = with(), big = area / (cell * cell), plain = 0.46f - 0.3f * std::clamp(rule.density, 0.0f, 1.0f) - (big > 5 ? 0.2f : 0.0f);
+    if (pick < plain) return;
+    const float kind = with();
+    if (!panels && ribs < (full ? rule.slots * 2 : 8) && kind < (full ? 0.34f : 1.0f) && high > gap * 14) {
+      const bool on = with() < 0.35f;
+      if (Bars(p, off, 1, 4, on ? 9 : 14, on)) {
+        ++ribs;
+        return;
+      }
+    }
+    if (full && vents < rule.grilles && kind > 0.82f && low > gap * 16) {  // (a vent: a frame and its ribs)
+      size_t from = 0;
+      const Shape in = Inner(p, off, corner, &from);
+      if (in.size() > 2 && Draw(Loop(in, from), gap * 2)) {
+        ++vents, Bars(in, gap * 3, 1, 3, 16, false);
+        return;
+      }
+    }
+    if (full && slots < broad && kind > 0.7f && big < 5 && low > gap * 12) {
+      if (Bars(p, off * 1.4f, std::clamp(cell * 0.1f / gap, 2.0f, 4.0f), 2, 3, false)) {
+        ++slots;
+        return;
+      }
+    }
+    if (kind > 0.34f && kind < 0.56f && high > low * 1.25f && low > gap * 12) {  // (hatches side by side)
+      const size_t axis = w >= h ? 0 : 1;
+      const int count = high > low * 2.6f ? 3 : 2;
+      const float from = b[axis * 2] + off * 0.5f, step = (high - off) / static_cast<float>(count);
+      bool any = false;
+      for (int i = 0; i < count; ++i) {
+        const float a = from + step * static_cast<float>(i);
+        Shape part = axis ? CutOff(CutOff(p, 0, -1, -a), 0, 1, a + step) : CutOff(CutOff(p, -1, 0, -a), 1, 0, a + step);
+        size_t begin = 0;
+        const Shape in = part.size() > 2 ? Inner(part, std::max(off * 0.5f, gap * 1.6f), corner * 0.7f, &begin) : Shape();
+        if (in.size() > 2 && AreaOf(in) > gap * gap * 30) any |= Draw(Loop(in, begin), gap * 2);
+      }
+      if (any) return;
+    }
+    size_t from = 0;
+    const Shape in = Inner(p, off, corner, &from);
+    if (in.size() < 3 || AreaOf(in) < area * 0.25f || !Draw(Loop(in, from), gap * 2)) return;
+    if (full && big > 2.5f && vents < rule.grilles * 2 && with() < 0.5f) {  // (a large one is not left empty: ribs in one end of it)
+      float c[4];
+      Box(in, c);
+      const size_t axis = c[1] - c[0] >= c[3] - c[2] ? 0 : 1;
+      const float span = (c[axis * 2 + 1] - c[axis * 2]) * 0.4f, side = with() < 0.5f ? 1.0f : -1.0f, at = side > 0 ? c[axis * 2 + 1] - span : c[axis * 2] + span;
+      const Shape end = axis ? CutOff(in, 0, -side, -side * at) : CutOff(in, -side, 0, -side * at);
+      if (end.size() > 2 && Bars(end, gap * 3, 1, 4, 12, false)) ++vents;
+    }
+  }
+
+  // A line straight through a shape (axis 0: at x = at); false: it would come too near another one.
+  bool Divide(const Shape& p, int axis, float at) {
+    const std::vector<float> m = Meets(p, axis, at);
+    if (m.size() < 2 || m.size() % 2) return false;
+    std::vector<Shape> lines;
+    for (size_t i = 0; i + 1 < m.size(); i += 2) lines.push_back(axis ? Shape{{m[i], at}, {m[i + 1], at}} : Shape{{at, m[i]}, {at, m[i + 1]}});
+    const float near = std::max(cell * 0.24f, gap * 3);
+    for (const Shape& l : lines)
+      if (net.Clear(l, std::min(near * 1.6f, Far(l[0], l[1]) * 0.4f)) < near || net.Grazes(l[0], l[1]) || net.Grazes(l[1], l[0])) return false;
+    for (const Shape& l : lines) net.Lay(l, Piece::Cut), keep(l, 1, true);
+    return true;
+  }
+  static Shape Side(const Shape& p, int axis, float at, bool more) {
+    const float s = more ? -1.0f : 1.0f;
+    return axis ? CutOff(p, 0, s, s * at) : CutOff(p, s, 0, s * at);
+  }
+
+  // `with`: the dice this part and its likeness on the other side of the middle share; `flip`: it is that likeness (its places run the other way).
+  void Part(const Shape& p, int depth, Dice with, bool flip) {
+    if (p.size() < 3 || ++work > 200) return;
+    float b[4];
+    Box(p, b);
+    const float w = b[1] - b[0], h = b[3] - b[2], area = AreaOf(p);
+    const float most = cell * (rule.pattern == "ribs" ? 2.6f : 2.1f);
+    if (area < gap * gap * 60) return;
+    if (depth > 6 || (w < most * 1.15f && h < most * 1.15f) || area < cell * cell * 2) return Fill(p, with);
+    for (int tries = 0; tries < 6; ++tries) {
+      const int axis = (w >= h) != (tries > 3) ? 0 : 1;  // (across its longer way)
+      const float from = b[axis * 2], l = axis ? h : w, over = axis ? w : h;
+      const bool open = OpenEnd(p, static_cast<size_t>(axis), from), far = OpenEnd(p, static_cast<size_t>(axis), from + l);
+      const float least = std::max(cell * 0.6f, gap * 10), how = with();
+      if (l < least * 2) continue;
+      if (how < 0.55f && !open && !far && l > least * 3.2f) {  // (in three, the outer two alike)
+        const float side = std::clamp(l * with.In(0.18f, 0.34f), least, l / 3);
+        const float a = from + side, c = from + l - side;
+        // now and then a panel line that steps aside between two others
+        if (axis == 1 && over > cell * 3 && with() < 0.4f && Stepped(p, b, a, c, with)) return;
+        if (!Divide(p, axis, a)) continue;
+        const bool both = Divide(p, axis, c);
+        const Dice outer{with.state ^ 0x51ED270Bu}, inner{with.state ^ 0x2545F491u};
+        Part(Side(p, axis, a, false), depth + 1, outer, axis ? flip : false);
+        if (both) Part(Side(Side(p, axis, a, true), axis, c, false), depth + 1, inner, flip), Part(Side(p, axis, c, true), depth + 1, outer, axis ? flip : true);
+        else Part(Side(p, axis, a, true), depth + 1, inner, flip);
+        return;
+      }
+      static constexpr float kShares[] = {0.5f, 0.38f, 0.62f, 0.33f, 0.67f, 0.28f, 0.72f};
+      float share = kShares[std::min<size_t>(static_cast<size_t>(with() * 7), 6)];
+      if (flip && axis == 0) share = 1 - share;
+      const float at = from + std::clamp(l * share, least, l - least);
+      if (!Divide(p, axis, at)) continue;
+      const Dice one{with.state ^ 0x51ED270Bu}, two{with.state ^ 0x2545F491u};
+      const bool turned = flip && axis == 0;
+      Part(Side(p, axis, at, false), depth + 1, turned ? two : one, flip), Part(Side(p, axis, at, true), depth + 1, turned ? one : two, flip);
+      return;
+    }
+    Fill(p, with);
+  }
+  // Two lines along a wide part, nearer to its edges on one end and stepping in at 45 degrees (as far as `angle` says).
+  bool Stepped(const Shape& p, const float b[4], float a, float c, Dice& with) {
+    const float w = b[1] - b[0], by = std::min((c - a) * 0.2f, cell * 0.5f), run = by / std::tan(std::clamp(rule.angle, 10.0f, 80.0f) * kDegree);
+    if (by < gap * 5 || run > w * 0.3f) return false;
+    const bool left = with() < 0.5f;
+    const float x = b[0] + w * with.In(0.36f, 0.64f), begin = x - run * 0.5f, end = x + run * 0.5f;
+    const float al = left ? a : a + by, ar = left ? a + by : a, cl = left ? c : c - by, cr = left ? c - by : c;
+    auto edge = [&](float y, bool high) {
+      const std::vector<float> m = Meets(p, 1, y);
+      return m.size() == 2 ? m[high ? 1 : 0] : 1e30f;
+    };
+    const Shape low = {{edge(al, false), al}, {begin, al}, {end, ar}, {edge(ar, true), ar}}, high = {{edge(cl, false), cl}, {begin, cl}, {end, cr}, {edge(cr, true), cr}};
+    const float near = std::max(cell * 0.24f, gap * 3);
+    for (const Shape* l : {&low, &high})
+      for (const FlatPoint& q : *l)
+        if (std::fabs(q[0]) > 1e29f) return false;
+    if (low[0][0] > begin || low[3][0] < end || high[0][0] > begin || high[3][0] < end) return false;
+    if (net.Clear(low, near * 1.6f) < near || net.Clear(high, near * 1.6f) < near || net.Grazes(low[0], low[1]) || net.Grazes(low[3], low[2]) || net.Grazes(high[0], high[1]) || net.Grazes(high[3], high[2])) return false;
+    net.Lay(low, Piece::Cut), keep(low, 1, true), net.Lay(high, Piece::Cut), keep(high, 1, true);
+    const Dice one{with.state ^ 0x51ED270Bu}, two{with.state ^ 0x2545F491u}, three{with.state ^ 0x9E3779B9u}, four{with.state ^ 0x7F4A7C15u};
+    for (int side = 0; side < 2; ++side) {
+      const Shape half = Side(p, 0, side ? end : begin, side == 1);
+      const float u = side ? ar : al, v = side ? cr : cl;
+      Part(Side(half, 1, u, false), 3, side ? two : one, false), Part(Side(half, 1, v, true), 3, side ? two : one, false);
+      Part(Side(Side(half, 1, u, true), 1, v, false), 3, side ? four : three, false);
+    }
+    return true;
+  }
+};
+
 // One try at a plate. `full`: how full of lines it is inside its border, 1 as its density asks for.
 std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uint32_t which, float* full) {
   std::vector<MadeLine> out;
@@ -225,7 +483,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
   const size_t sides = room.size();
   const float middling = std::max(plate.picked ? std::min(plate.unit * 0.0716f, (plate.whole > 0 ? plate.whole : wide) * 0.65f) : plate.unit * 0.0716f, gap * 5);  // (a cell at density 0.5)
   const bool small = AreaOf(room) < middling * middling * 5;
-  const float loose = std::clamp(rule.open, 0.0f, 1.0f);
+  const float loose = std::clamp(rule.open, 0.0f, 1.0f) * (rule.faction == "uef" ? 0.4f : 1.0f);  // (the UEF's panels are nearly all framed)
   std::vector<bool> middle(sides), bare(sides);
   for (size_t i = 0; i < sides; ++i) {
     const FlatPoint a = room[i], c = room[(i + 1) % sides], way = Unit(Less(c, a)), half = Add(a, Less(c, a), 0.5f);
@@ -250,7 +508,7 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
     const size_t before = (i + sides - 1) % sides;
     const FlatPoint p = room[i], a = room[before], c = room[(i + 1) % sides];
     const float la = Far(a, p), lc = Far(c, p), turn = Along(Unit(Less(p, a)), Unit(Less(c, p)));
-    const float by = std::min({middling * 0.28f, la * 0.22f, lc * 0.22f}) * rule.corners * rimDice.In(0.75f, 1.15f), chance = rimDice();
+    const float by = std::min({middling * (rule.faction == "uef" ? 0.2f : 0.28f), la * 0.22f, lc * 0.22f}) * rule.corners * rimDice.In(0.75f, 1.15f), chance = rimDice();
     const Piece::Kind kind = middle[i] ? Piece::Open : bare[i] ? Piece::Bare : Piece::Border;
     if (open(p) || bare[i] || bare[before] || Turned(Less(p, a), Less(c, p)) <= 0 || turn > 0.45f || by < gap * 1.5f || chance > cuts_) rim.push_back(p), kinds.push_back(kind);
     else rim.push_back(Add(p, Unit(Less(a, p)), by)), kinds.push_back(Piece::Border), rim.push_back(Add(p, Unit(Less(c, p)), by)), kinds.push_back(kind);
@@ -426,6 +684,12 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
     }
   }
   if (rule.pattern == "border") return tied(), out;
+  if (rule.faction == "uef") {
+    UefWork work{rule, net, dice, cell, gap, [&](std::vector<FlatPoint> path, float times, bool ends) { keep(std::move(path), times, ends); }, [&] { ++group; }};
+    for (int i = 0; i < rule.bands; ++i) work.broad += rimDice() < 0.4f;
+    work.Part(net.room, 0, Dice{dice.state}, false);
+    return tied(), out;
+  }
   const size_t rimmed = laidAll.size();
 
   float low[2] = {1e30f, 1e30f}, high[2] = {-1e30f, -1e30f};
@@ -654,6 +918,31 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
         ++made;
         break;
       }
+    }
+  }
+
+  // what is still wide open: a panel of six sides there, its ends at the steep angle, as large as it may be; three bars in a large one
+  if (cuts && rule.pattern == "full") {
+    Dice openDice{plate.seed * 3266489917u + static_cast<uint32_t>(rule.seed) * 668265263u + which * 7919u};  // (dice of its own: the other lines stay as they are)
+    for (int k = 0; k < 4; ++k) {
+      FlatPoint best{};
+      float room = cell * 0.58f;
+      for (int tries = 0; tries < 500; ++tries) {
+        const FlatPoint p = {openDice.In(low[0], high[0]), openDice.In(low[1], high[1])};
+        if (!net.Inside(p)) continue;
+        float least = 1e30f;
+        for (const Piece& s : net.all) least = std::min(least, ToPiece(p, s) * (s.kind == Piece::There ? 0.7f : 1.0f));
+        if (least > room) room = least, best = p;
+      }
+      if (room <= cell * 0.58f) break;
+      const float h = room * 0.4f, l = room * 0.8f, in_ = h / std::tan(steep);
+      const std::vector<FlatPoint> six = {Add(best, {-l, 0}), Add(best, {in_ - l, -h}), Add(best, {l - in_, -h}), Add(best, {l, 0}), Add(best, {l - in_, h}), Add(best, {in_ - l, h}), Add(best, {-l, 0})};
+      if (net.Clear(six, 0) < gap * 3) break;
+      net.Lay(six, Piece::Tab), keep(six, 1);
+      const float pitch = std::max(h * 0.45f, gap * 3.4f), bar = h - gap * 3.5f;
+      if (bar < gap * 3 || openDice() < 0.4f) continue;
+      ++group;
+      for (int i = -1; i < 2; ++i) keep({Add(best, {pitch * static_cast<float>(i) - bar / std::tan(steep), -bar}), Add(best, {pitch * static_cast<float>(i) + bar / std::tan(steep), bar})}, 1.4f, false);
     }
   }
 

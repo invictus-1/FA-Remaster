@@ -4,6 +4,31 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: the line generator knows the UEF; facing plates; fuller middles (2026-12-10 17:55)
+
+`lines_generate` has `faction` cybran or uef; without it the unit's own by its id (second letter e: uef, any other: cybran).
+
+**The UEF's rules** (line_maker.cpp, `UefWork`): a border, then the plate divided by straight lines along and across: in three with the
+outer two alike, or in two; a divider steps at 45 degrees at times (`angle`). Its panels are plain, framed, hatched, ribbed, with a framed
+vent or with broad slots. `pattern`: full, panels (nothing in them), ribs (more of them ribbed), border. `slots`: panels with ribs or broad
+slots; `bands`: how many of those have broad slots; `grilles`: framed vents. `cut` and the Cybran's patterns do nothing there. The gap is
+finer than the Cybran's (0.0030 of the unit's size): nearer to the originals' thin lines.
+Changing `faction` on a set puts its pattern to full and its angle to that faction's (30 / 45).
+
+**Your two points, visuals** (section 196):
+1. Plates that face each other (a pod's two sides, the same bone, not the unit's own middle) get the same lines mirrored. On your two pairs
+   of the Wailer: 0.0 off. Not for a section or a cell.
+2. The middles: what stays wide open on a plate after borders, traces, tabs and cuts gets a panel of six sides as large as it fits, at times
+   with three bars. The other lines of that plate are chosen among the same tries, so some plates have another layout than before with the
+   same seed; a set you have saved stays as it is until it is made again.
+
+Checked: 7 UEF units whole, every pattern and the ends of every value on the Striker: no line crosses another on its own plate, every end on
+a line or an edge on the Titan. Plates that lie over each other (the Fatboy's belly, the Ambassador's wing) can still have lines that cross
+each other's: known, later. Half a second for a tank, about a second for a land factory.
+
+The seven Cybran wings are in Takumi too now (main 494a605b, Chris's word): `part_wing` with wing_blade, wing_fang, wing_barb, wing_shard,
+wing_delta, wing_swept, fin_blade.
+
 ## To ui and visuals: Cybran wings after the game's own Cybran aircraft (2026-12-09 12:19; merged 2026-12-10 on Chris's word: "Yeah merge the wings")
 
 Chris, 12-09: "Study a few of the cybran air units that should give you some ideas." Studied: twelve originals from above

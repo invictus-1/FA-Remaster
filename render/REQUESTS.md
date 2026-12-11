@@ -34,6 +34,18 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 90. To the UI track: "Generate" needs the faction (2026-12-10; not blocking)
+
+**What:** `lines_generate` has `faction` cybran or uef now (README "Armour lines by rules"). In the panel:
+1. A choice Cybran / UEF. Leave `faction` out for a new set: the unit's own by its id is taken; the set's answer and `paint_list`'s `sets` say
+   which (`faction`). A choice made by hand is sent with the set.
+2. The patterns by faction: Cybran full / traces / cuts / border / web; UEF full / panels / ribs / border. A faction changed on a set puts
+   its `pattern` to full and its `angle` to 30 (Cybran) or 45 (UEF) unless sent with it: read them back from the answer or `sets`.
+3. UEF: `cut` does nothing (hide or grey it). `slots` = panels with ribs or broad slots, `grilles` = framed vents, `bands` = how many of the bar
+   panels have broad slots.
+
+**Why:** the UEF's rules are built; without the choice the window makes the unit's own faction's, which is right most of the time.
+
 ## 89. To the UI track: five new values in "Generate" (done, main 0ac47cde; 2026-12-10; not blocking)
 
 **What:** `lines_generate` has more since you built the panel (branch render-lines4; README "Armour lines by rules"):
