@@ -5390,6 +5390,7 @@ bool MapCommands::Begin(double tick) {
   if (name == "layer_set" || name == "layer_edit" || name == "layer_reset" || name == "layer_blend" || name == "overlay_load" || name == "overlay_show" || name == "decals_set" || name == "undo" || name == "redo") {
     render::LayerLooks looks = ground_.layers;
     before_ = ground_;
+    std::shared_ptr<const RockValues> rockTo;  // [rocks]
     const std::string show = Lower(v["show"].StringOr(""));
     if (name == "overlay_show" && show != "ours" && show != "map" && show != "game") return failed("show is ours, map or game");
     if (name == "decals_set") {
@@ -5460,6 +5461,8 @@ bool MapCommands::Begin(double tick) {
     } else if (name == "undo" || name == "redo") {
       std::deque<Change>&from = name == "undo" ? undo_ : redo_, &to = name == "undo" ? redo_ : undo_;
       if (from.empty()) return failed("there is nothing to " + name);
+      const size_t steps = std::min(from.size(), static_cast<size_t>(std::max(0.0, v["steps"].NumberOr(1))));
+      const bool rocks = ground_.shown == "ours" && std::all_of(from.end() - static_cast<std::ptrdiff_t>(steps), from.end(), [](const Change& c) { return c.command == "rock_set"; });  // [rocks]
       for (int n = static_cast<int>(v["steps"].NumberOr(1)); n > 0 && !from.empty(); --n) {
         Change c = std::move(from.back());
         from.pop_back();
@@ -5494,7 +5497,8 @@ bool MapCommands::Begin(double tick) {
           std::string wrong;
           if (!ShowLights(c.unit, name == "undo" ? c.lightsBefore : c.lightsAfter, &wrong)) std::fprintf(stderr, "moho64map: lights: %s\n", wrong.c_str());
         } else if (c.command == "rock_set") {  // [rocks]
-          UndoRock(name == "undo" ? c.rockBefore : c.rockAfter);
+          rockTo = name == "undo" ? c.rockBefore : c.rockAfter;
+          if (!rocks) UndoRock(rockTo), rockTo = nullptr;  // (at once: the map may have to be opened anew)
         } else if (c.command.starts_with("prop_")) {
           PutProps(ground_.props.get(), c.props, name == "redo");
           if (propsOurs_) ShowProps();
@@ -5519,8 +5523,9 @@ bool MapCommands::Begin(double tick) {
     }
     if (!again) ShowHeights(false);
     if (!again && rock_ && (name == "undo" || name == "redo")) {  // [rocks] (the sliders' values after it)
-      const std::string layers = Layers();
-      return done(layers.substr(0, layers.size() - 1) + "," + RockJson().substr(1) + "}");
+      const std::string layers = Layers(), most = layers.substr(0, layers.size() - 1);
+      if (rockTo) return BeginUndoneRock(*rockTo, most) && rockWork_ == nullptr;
+      return done(most + "," + RockJson().substr(1) + "}");
     }
     return again ? false : done(Layers());
   }

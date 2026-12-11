@@ -328,14 +328,17 @@ class MapCommands {
   std::shared_ptr<const RockValues> rockFrom_;      // its values before the drafts of the slider that moves now
   bool DoRocks(const std::string& name, const render::JsonValue& v);  // (true: it was one of them, and is done)
   bool MakeTried(const RockValues& values, bool draft, std::string* why);
-  // The whole one takes up to a second: rock_open and rock_set have it made beside the pictures and answer once it is there.
+  // The whole one takes up to a second: rock_open, rock_set, undo and redo have it made beside the pictures, rock_save and rock_more
+  // also written and packed there, and answer once it is there.
   struct RockWork;
   std::shared_ptr<RockWork> rockWork_;  // (null: none is being made)
   struct RockBytes;  // (a material's two files as they are, to be unpacked beside the pictures)
   bool RockBytesOf(const std::string& material, const std::shared_ptr<const RockSurface>& kept, RockBytes* out, std::string* why);
-  bool BeginRock(const RockValues& values, const std::shared_ptr<RockTry>& opened, std::string* why);
+  bool BeginRock(const RockValues& values, const std::shared_ptr<RockWork>& work, std::string* why);
+  bool BeginUndoneRock(const RockValues& values, const std::string& answer);  // (true: begun, or answered that it cannot be)
   bool GoOnRock();  // false: not done yet
-  void ShowTried(const RockValues& values, RockFiles made);
+  void ShowTried(const RockValues& values, RockFiles made, bool whole);
+  void RocksKept(RockWork* work);
   std::string RockOpened(const std::shared_ptr<RockTry>& fresh);  // (its answer)
   std::string RockWasSet(const RockValues& values);
   void AddTried(render::OverlayProps* props);
@@ -344,8 +347,6 @@ class MapCommands {
   std::string RockJson() const;  // (without its last bracket)
   bool RockSurfaceOf(const std::string& material, std::shared_ptr<const RockSurface>* kept, std::string* why);
   bool IsRockMaterial(const std::string& name);
-  bool SaveRock(const std::string& name, const RockValues& values, std::string* why);
-  void RocksSaved(const std::vector<std::string>& names);
   std::string PropFolder() const { return work_ + "/props"; }
   static std::string OwnPropPath(const std::string& name);
   std::vector<std::string> OwnProps() const;  // (their names)
