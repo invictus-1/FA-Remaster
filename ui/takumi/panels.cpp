@@ -5005,6 +5005,30 @@ struct Panels::Impl {
     if (SwitchCard("Mirror", "The same on the unit's other side.", &p->mirror)) all = {true, true};
     return all;
   }
+  // The unit's old engine where this one is: taken away (what hangs together there), or back.
+  void OldEngine(const maptool::UnitPart& p, float thick) {
+    const render::Model* model = picture->world()->models.Unit(partsOf);
+    const int on = p.points.empty() ? -1 : p.points.front().bone;
+    if (!model || on < 0 || on >= static_cast<int>(model->bones.size()) || Same(model->bones[static_cast<size_t>(on)].name, partsOf)) return;  // (set on the hull by hand: what is there is no engine)
+    uint32_t away = 0;
+    for (const maptool::UnitPart& q : commands->PartsOf(partsOf)->parts) {
+      if (!q.old || q.piece != "none" || q.points.size() != p.points.size()) continue;
+      bool here = true;
+      for (size_t i = 0; i < p.points.size(); ++i) {
+        const Vec3 d = q.points[i].at - p.points[i].at;
+        here = here && std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) * model->scale < std::max(thick, 0.01f) * 1.5f;
+      }
+      if (here) away = q.id;
+    }
+    if (Button(away ? "Old engine back" : "Take the old engine away", {.enabled = !commands->Busy(), .width = -1})) {
+      std::vector<Vec3> places;
+      for (const maptool::PaintPoint& q : p.points) places.push_back(q.at);
+      if (away) Run("part_remove", "{\"id\":" + std::to_string(away) + "}");
+      else Run("part_replace", "{\"piece\":\"none\",\"from\":\"nearest\",\"mirror\":" + std::string(p.mirror ? "true" : "false") + "," + PlacesText(places) + "}");
+    }
+    Tip(away ? "The part of the unit that was here before" : "The unit's own part here goes, with what sits on it, so that the new one shows. Look at the result: on some units more hangs on it");
+    Gap(10);
+  }
   // Adding one: at an exhaust of the unit (its nozzle's end there), at all that have none, or by a click on the hull.
   void EnginesPanel(const maptool::KitPiece& piece) {
     const std::string start = "{\"kit\":" + maptool::Quoted(partKit) + ",\"preset\":" + maptool::Quoted(partPiece) + "," + EngineValues(partInks[kThruster], true);
@@ -5328,7 +5352,11 @@ struct Panels::Impl {
     if (wingClicks.empty()) return wingView = commands->camera, wingClicks.push_back(m);
     const ImVec2 root = wingClicks[0];
     wingClicks.clear();
-    Run("part_wing", start + ",\"copy\":true,\"pixels\":[" + Pixel(root.x, root.y) + "," + Pixel(m.x, m.y) + "]" + PartWindow() + "}", chosen);
+    Run("part_wing", start + ",\"copy\":true,\"pixels\":[" + Pixel(root.x, root.y) + "," + Pixel(m.x, m.y) + "]" + PartWindow() + "}", [this, chosen](const JsonValue& v) {
+      chosen(v);
+      const float span = static_cast<float>(v["length"].NumberOr(0));
+      if (span < PaintSize() * 0.06f) Say("This wing came out only " + std::to_string(std::max(1L, std::lround(span * 100))) + " cm long. Undo, and click the old wing itself: where it leaves the body, then its tip.", true);
+    });
   }
   // Its outline seen from above, its root on the left and its leading edge at the top: the dots are dragged, a double click adds or takes one.
   Slid WingOutline(maptool::WingShape* s, float span, float chord) {
@@ -6533,7 +6561,7 @@ struct Panels::Impl {
       const maptool::KitPiece* piece = kit ? kit->Piece(p.piece) : nullptr;
       const auto made = commands->MadeOf(partsOf, p.id);
       const std::string small = made && !made->wires.empty() ? "moves" : made && made->pieces > 1 ? std::to_string(made->pieces) : "";
-      if (Row(("##part" + std::to_string(p.id)).c_str(), (made && !made->notes.empty() ? "! " : "") + (p.old ? OldTitle(p) : piece ? piece->title : p.piece), small, p.id == partChosen)) partChosen = p.id == partChosen ? 0 : p.id;
+      if (Row(("##part" + std::to_string(p.id)).c_str(), (made && std::any_of(made->notes.begin(), made->notes.end(), [](const std::string& n) { return !n.ends_with(" old parts"); }) ? "! " : "") + (p.old ? OldTitle(p) : piece ? piece->title : p.piece), small, p.id == partChosen)) partChosen = p.id == partChosen ? 0 : p.id;
     }
     if (many) ImGui::EndChild();
     const maptool::UnitPart* p = now->Part(partChosen);
@@ -6576,6 +6604,7 @@ struct Panels::Impl {
       Gap(10);
       if (engineTab == 1) EngineSections(*kit, *piece, *p);
       else if (engineTab == 2) EngineFlame(*p);
+      else OldEngine(*p, made ? made->thick : p->thickness);
     }
     const Slid slid = kind == kWing ? WingChange(*kit, *piece, *p, &partEdit, made ? made->length : 0, made ? made->thick : 0) : kind == kLight ? LightSliders(*kit, *piece, &partEdit) : kind == kThruster ? engineTab ? Slid() : EngineSliders(*piece, &partEdit, false, made ? made->thick : 0) : kind == kBarrel ? barrelTab ? Slid() : BarrelSliders(*kit, *piece, &partEdit) : PartSliders(*kit, *piece, &partEdit, p->points.size() > 1, p->slack < 0 && made ? made->slack : 0.06f);
     if (kind == kWing) {  // (sent by its own panel)

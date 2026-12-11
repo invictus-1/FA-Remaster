@@ -3,6 +3,18 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-10, for visuals: engines and wings, her section 197 (done)
+
+Asked in `visuals/renderer_reply_lod.md` 197.
+
+- **The old engine hides the new one:** a chosen engine at an exhaust has the button "Take the old engine away" (`part_replace` none at the engine's own
+  places), then "Old engine back". Not by itself: at the exhausts of 12 aircraft it took the engine cans on most, but two wing frames on the XRA0305, and
+  the renderer refuses on the URA0303 (that part is most of the unit). By command: `part_replace {"piece": "none", "from": "nearest", "places": [...]}`,
+  the exhaust's `at` of `part_thrusters` divided by the unit's UniformScale.
+- **A wing copied from two bad places:** when it comes out shorter than 6 % of the unit's size the window says how long it is and where to click.
+  Said by the window only: the command `part_wing` still answers without a word (for the renderer, if wanted: its answer has `length`).
+- "Taken away" in the list of parts no longer wears a warning's "!".
+
 ## 2026-12-10, for the renderer: request 89, the generator's new values (done)
 
 Asked in `render/REQUESTS.md` 89; built on main a157620f.
