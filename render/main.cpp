@@ -5822,6 +5822,12 @@ int main(int argc, char** argv) {
       wantScreenshot = false;
     }
     if (lastFrame) {
+      if (const char* check = getenv("MOHO64_DEBUG_MODELS")) {  // [modelcheck] every model made, as text (ModelCache::WriteForCheck)
+        if (FILE* out = fopen(check, "w")) {
+          models.WriteForCheck(out);
+          fclose(out);
+        }
+      }
       // (with a simulation: the time from the first counted frame, so loading and running ahead stay out)
       const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - (haveLive ? countedFrom : start)).count();
       const int timed = haveLive ? std::max(1, frameCount - 1) : frameCount;

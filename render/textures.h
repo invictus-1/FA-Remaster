@@ -72,6 +72,9 @@ class TextureCache {
   std::optional<std::string> ReadFile(const std::string& path);
   // Lets go of what was read ahead and not taken.
   void DropFetched() { fetched_.clear(); }
+  // [sidefiles] Lets go of one file read ahead (Fetch) and not taken, as a ReadFile of it would, nothing read: for a file
+  // whose contents were had another way.
+  void LetGoFetched(const std::string& path);
   // [hitches] Files read ahead without waiting: on a thread of their own, one after another, for what will be wanted in a
   // while (the next tier of a structure that has appeared, the material of a remastered pad laid somewhere), so that its
   // making later takes no reading. ReadFile takes them (waiting for the one being read, reading itself one still queued);

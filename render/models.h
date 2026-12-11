@@ -2,6 +2,7 @@
 // A model has one or more levels of detail; the blueprint says up to which distance each is used.
 #pragma once
 #include <array>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -279,6 +280,10 @@ class ModelCache {
  public:
   ModelCache(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures);  // ([spikes] in models.cpp: meshesAhead_)
   ~ModelCache();  // [spikes] (stops the meshes' thread of MakeAhead)
+  // [modelcheck] (checks) Every model made so far, as text, by its key in order: what its files gave it (bones, lamps,
+  // treads, contrails, prints, machinery, levels' sizes; numbers exact), for comparing two builds' models after the same
+  // run. The viewer writes it at its end where MOHO64_DEBUG_MODELS names a file.
+  void WriteForCheck(std::FILE* out) const;
 
   // The model of a unit blueprint id ("uel0201"). Never null: a unit whose files cannot be read gets
   // a model with ok == false (reported once).
@@ -459,6 +464,13 @@ class ModelCache {
   bool MeshesPending(const std::string& what) const;
   std::unique_ptr<ScmAhead> TakeScm(const std::string& key);
   bool TakeBones(const std::string& skeletonMesh, std::vector<ModelBone>* out);
+  // [sidefiles] (the optimisation pass, 2026-12-11) The small files beside a remastered model that Build reads (its
+  // machinery, treads, contrails, prints, lamps; none for a wreck), read on the meshes' thread for a kind made ahead, as
+  // Build would read them, and the finest mesh's own bones a factory's machinery adds: Build takes them (SideFile,
+  // TakeOwnBones) and reads from the disk itself only what was not read ahead. The same bytes either way.
+  static std::vector<std::string> SideFilesOf(const BuildPlan& plan, const std::string& base, const std::string& stem);
+  std::optional<std::string> SideFile(const std::string& path);
+  bool TakeOwnBones(const std::string& finest, std::vector<ModelBone>* out);
   std::vector<std::string> MeshesTextures(const std::string& what);  // (taken: asked once)
   void DropMeshes(const std::string& what);  // (what was made for it and not taken let go of; a job not begun dropped)
   void MeshesRun();                          // (the meshes' thread)
