@@ -338,7 +338,7 @@ class MapCommands {
   bool BeginUndoneRock(const RockValues& values, const std::string& answer);  // (true: begun, or answered that it cannot be)
   bool GoOnRock();  // false: not done yet
   void ShowTried(const RockValues& values, RockFiles made, bool whole);
-  void RocksKept(RockWork* work);
+  void RocksKept(RockWork* work, bool made);
   std::string RockOpened(const std::shared_ptr<RockTry>& fresh);  // (its answer)
   std::string RockWasSet(const RockValues& values);
   void AddTried(render::OverlayProps* props);
