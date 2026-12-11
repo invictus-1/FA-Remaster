@@ -45,7 +45,7 @@ class UserUnit : public ScriptObject {
  public:
   UnitView view;
   bool gone = false;  // the simulation no longer has it
-  std::string customName;
+  std::string customName;  // the simulation's (TakeCustomNames), or the one the player has just typed
   std::vector<std::string> selectionSets;
   // Its blueprint's record as last looked up, and for which blueprint (BlueprintOf): a category
   // test over thousands of units looks each up once, not each time.
@@ -166,6 +166,14 @@ struct OrderGraph {
 struct UnitStore : UserState::Extra {
   std::map<uint32_t, std::unique_ptr<UserUnit>> units;
   std::vector<UserUnit*> selection;
+  // The units the simulation gives names (NamedUnits) at this sync and the one before; and the names the player has
+  // typed which it has not taken yet: shown at once, for ten syncs at most (then the simulation turned them down).
+  std::vector<std::pair<uint32_t, std::string>> named, namedBefore;
+  struct Typed {
+    std::string name;
+    uint64_t until = 0;
+  };
+  std::map<uint32_t, Typed> typedNames;
   // UI_SelectByCategory +idle +goto: the units it took last, and whether its next use shows them from close by.
   struct IdleSteps {
     std::vector<uint32_t> units;
@@ -2771,6 +2779,7 @@ int l_SetCustomName(lua_State* L) {
     Writer(L).ProcessInfoPair(u->view.id, "CustomName", name);
   }
   u->customName = name;
+  if (UserState::From(L)->HasSim()) Store(L).typedNames[u->view.id] = {name, UserState::From(L)->syncCount + 10};
   return 0;
 }
 // SetPaused(units, paused), SetAutoMode(units, on), SetFireState(units, state),
@@ -3306,7 +3315,7 @@ int l_GetStatNow(lua_State* L) {
 // numbers, fuelRatio, shieldRatio, workProgress, userUnit, entityId (a string), armyIndex (from
 // 0), teamColor, customName; and of what it is at, the first there is (READ 2026-12-11, 0x8429eb .. 0x842b27):
 // - `focus`, a small one (0x8427e0: blueprintId, health, maxHealth; "unknown" alone for a thing not made out): what its
-//   weapon aims at (Unit::SetTargetBlipEntity 0x6a7680; the first weapon that can attack it). OPEN: the engine's view has no such field yet, request 92;
+//   weapon aims at (Unit::SetTargetBlipEntity 0x6a7680; the first weapon that can attack it). A moving thing is made out while it is seen, a building once seen;
 // - `focusUpgrade`, the same table as the unit's for the building an upgrade puts up (the unit in state 6, Upgrading);
 // - `focus`, the same table for what else it works on;
 // - `focusProp` for a prop (0x842770: blueprintId, fractionComplete): not built, no script of the game asks for it;
@@ -3354,6 +3363,30 @@ void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
   // A unit that works on itself (a commander's enhancement: work under way and nothing it works on). OURS: the original
   // gives `focusUpgrade` only for a building's upgrade (0x842a9a); so the game's unit panel shows an enhancement's per
   // cent too.
+  if (withFocus && s.weaponTarget != 0xffffffffu) {
+    auto& units = Store(L).units;
+    auto it = units.find(s.weaponTarget);
+    if (it != units.end() && !it->second->gone) {
+      const UserUnit* t = it->second.get();
+      const uint32_t recon = ReconBitsOf(L, t);
+      const bool known = (recon & (MotionTypeOf(L, t->view.blueprint) != 0 ? kReconSeenNow : kReconSeenNow | kReconSeenEver)) != 0;
+      lua_pushstring(L, "focus");
+      lua_newtable(L);
+      lua_pushstring(L, "blueprintId");
+      lua_pushstring(L, known ? t->view.blueprint.c_str() : "unknown");
+      lua_rawset(L, -3);
+      if (known) {
+        lua_pushstring(L, "health");
+        lua_pushnumber(L, t->view.health);
+        lua_rawset(L, -3);
+        lua_pushstring(L, "maxHealth");
+        lua_pushnumber(L, t->view.maxHealth);
+        lua_rawset(L, -3);
+      }
+      lua_rawset(L, -3);
+      return;
+    }
+  }
   if (withFocus && s.focus == 0xffffffffu && u->view.workProgress > 0) {
     lua_pushstring(L, "focusUpgrade");
     lua_newtable(L);
@@ -6079,6 +6112,31 @@ void CheckViews(Sim& sim, UnitStore& store, const std::vector<UnitView>& views, 
   if ((c.readySyncs + c.hereSyncs) % 1000 == 0) c.Say("so far");
 }
 
+// After a beat: the units' names as the simulation has them, every army's (FAF's script names each commander after its
+// player). A unit that died keeps the name it had.
+void TakeCustomNames(lua_State* L, const Sim& sim, UnitStore& store) {
+  std::swap(store.named, store.namedBefore);
+  NamedUnits(sim, &store.named);
+  if (store.named.empty() && store.namedBefore.empty() && store.typedNames.empty()) return;
+  auto alive = [&](uint32_t id) -> UserUnit* {
+    auto it = store.units.find(id);
+    return it == store.units.end() || it->second->gone || it->second->view.dead ? nullptr : it->second.get();
+  };
+  for (const auto& [id, name] : store.namedBefore)
+    if (UserUnit* u = alive(id)) u->customName.clear();
+  for (const auto& [id, name] : store.named)
+    if (UserUnit* u = alive(id)) u->customName = name;
+  const uint64_t now = UserState::From(L)->syncCount;
+  for (auto it = store.typedNames.begin(); it != store.typedNames.end();) {
+    const uint32_t id = it->first;
+    auto has = std::find_if(store.named.begin(), store.named.end(), [&](const auto& n) { return n.first == id; });
+    const std::string theirs = has == store.named.end() ? std::string() : has->second;
+    const bool waits = theirs != it->second.name && now < it->second.until;
+    if (UserUnit* u = alive(id)) u->customName = waits ? it->second.name : theirs;
+    it = waits ? std::next(it) : store.typedNames.erase(it);
+  }
+}
+
 // After a beat: the interface's units follow the simulation's.
 void RefreshUserUnits(lua_State* L) {
   Sim* sim = TheSim(L);
@@ -6134,6 +6192,7 @@ void RefreshUserUnits(lua_State* L) {
     slot->gone = false;
     if (slot->view.creator != oldCreator && slot->view.creator != 0xffffffffu) newCreator.push_back(slot.get());
   }
+  TakeCustomNames(L, *sim, store);
   // A unit made by a factory joins the factory's control groups (FA exe UserUnit::UpdateUnitData 0x8c0750: when the
   // unit's creator changes and the creator is a FACTORY, UserUnit::AddToSelectionSet 0x8bff30): each of the
   // factory's selection sets is added to the unit, then the game's script hears of it,

@@ -3405,7 +3405,7 @@ its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question
 
 ### 87. A unit's own name: the simulation drops it (2026-12-11; not blocking)
 
-**OPEN.**
+**DONE** (engine batch 237 and 238 `NamedUnits`; in use since 2026-12-11: `TakeCustomNames` in user_units.cpp, tests panel_target and keycommands).
 - **Seen:** the rename key (Ctrl-N) is built now. It sends the info pair `CustomName`, the replay file holds it, and `command_stream.cpp` (479) hands it to
   `Unit:SetCustomName`. That call is a stub (`src/sim/entities.cpp`, `{"Unit", "SetCustomName", nullptr, 0, 0}`), so the name ends there. The same goes for names
   the simulation's scripts give: every commander's, after its player (`ScenarioUtilities.lua` 648, the AI brains), and a mission's (`ScenarioFramework.lua` 895).
@@ -3418,7 +3418,7 @@ its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question
 
 ### 92. What a unit's weapon aims at, in the unit's view (2026-12-11; not blocking)
 
-**OPEN.** (engine: accepted 2026-12-11, its own batch 238 after 87)
+**DONE** (engine batch 238; in use since 2026-12-11: GetRolloverInfo, test panel_target).
 - **What:** `uint32_t weaponTarget = 0xffffffff;` in `UnitStateView`: the entity id of the unit its weapon aims at, as
   `focus` and `guarded` give theirs.
 - **Why:** in the original the unit panel over a unit that shoots shows its target's icon and health in per cent; ours
