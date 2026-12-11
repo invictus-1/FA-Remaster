@@ -65,6 +65,8 @@ void ConsolePrintf(lua_State* L, const char* fmt, ...)
 // strings give as "No currently active session". INFERRED: that the engine's Loc (0x8c65b0) gives
 // what the scripts' LOC gives; here the scripts' LOC is asked.
 void ConsoleNoSession(lua_State* L);
+// A line of the engine's own in the player's language ("<LOC id>text") to the console.
+void ConsolePrintLoc(lua_State* L, std::string text);
 // From any thread, without a Lua state: the line waits for the main thread's next frame.
 void ConsolePost(const std::string& text);
 // On the main thread, once a frame (UserState::Frame): the lines other threads posted.

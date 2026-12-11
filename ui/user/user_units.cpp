@@ -1278,10 +1278,6 @@ int l_GetCustomName(lua_State* L) {
   else lua_pushstring(L, u->customName.c_str());
   return 1;
 }
-int l_SetCustomName(lua_State* L) {
-  CheckUnit(L, 1)->customName = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
-  return 0;
-}
 // GetStat(name [, default]): a statistic the unit's script keeps; {Value = default} without a
 // simulation to read them from (with one: l_GetStatNow).
 int l_GetStat(lua_State* L) {
@@ -2734,6 +2730,19 @@ int l_UnitProcessInfo(lua_State* L) {
   const std::string key = luaL_checkstring(L, 2), value = luaL_checkstring(L, 3);
   if (!UserState::From(L)->HasSim() || u->gone || u->view.dead || u->view.army != FocusArmyNow(L) + 1) return 0;
   Writer(L).ProcessInfoPair(u->view.id, key, value);
+  return 0;
+}
+// SetCustomName(name) (FA exe 0x8c3600, READ): the name goes to the simulation as the info pair "CustomName" (so it is
+// in the replay, and the others see it), and nothing is written here. Ours writes it at once as well, so that it
+// shows without waiting for a beat; the simulation takes it for the player's own units only, so here too.
+int l_SetCustomName(lua_State* L) {
+  UserUnit* u = CheckUnit(L, 1);
+  const std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+  if (UserState::From(L)->HasSim()) {
+    if (u->gone || u->view.dead || u->view.army != FocusArmyNow(L) + 1) return 0;
+    Writer(L).ProcessInfoPair(u->view.id, "CustomName", name);
+  }
+  u->customName = name;
   return 0;
 }
 // SetPaused(units, paused), SetAutoMode(units, on), SetFireState(units, state),

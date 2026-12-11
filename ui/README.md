@@ -319,7 +319,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   comes back as the player had it (`ui/maui/worldview.cpp`, TakeCameraBack). `remaster_photo`, the key action "Take
   a photo of the world at twice the screen size" (Ctrl-Alt-F12 at first), in any game: the world from the cinematic
   camera while it is on, else from the game's camera, at twice the view's size without the interface, as
-  `<the preferences' folder>/screenshots/photo_<date>_<time>.png` (stored uncompressed: some 25 MB at 3840x2160);
+  `<the preferences' folder>/screenshots/photo_<date>_<time>.png` (packed without loss);
   the console says where. `moho64ui_CineCamera()`, `moho64ui_PngInfo(path)`: for the tests (`ui/tests/cinecam.lua`).
   The photo mode (ours, not the original's: Chris, 2026-10-18, the visuals session's look 7; the renderer's free camera,
   moment, lens and photos, docs/render-answers.md "To ui: the photo mode's calls are in"): the console's

@@ -1074,8 +1074,9 @@ void ConsolePrint(lua_State* L, const std::string& text) {
   printing = false;
 }
 
-void ConsoleNoSession(lua_State* L) {
-  std::string text = "<LOC _No_session>";
+void ConsoleNoSession(lua_State* L) { ConsolePrintLoc(L, "<LOC _No_session>"); }
+
+void ConsolePrintLoc(lua_State* L, std::string text) {
   const int top = lua_gettop(L);
   lua_getglobal(L, "LOC");
   lua_pushstring(L, text.c_str());
@@ -1275,6 +1276,7 @@ ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   else if (key == "UI_STRATEGICICONSCALE") set("ui_StrategicIconScale", 'f', looks.iconScale);
   else if (key == "UI_ALWAYSRENDERSTRATEGICICONS") set("ui_AlwaysRenderStrategicIcons", 'b', looks.iconsAlways);
   else if (key == "UI_NISRENDERICONS") set("ui_NisRenderIcons", 'b', looks.strategicIcons);
+  else if (key == "UI_RENDERICONS") set("ui_RenderIcons", 'b', looks.iconsDrawn);
   else if (key == "REN_SELECTBOXES") set("ren_SelectBoxes", 'b', looks.selectionMarks);
   else if (key == "REN_MINIMAPRANGES") set("ren_MinimapRanges", 'b', looks.minimapRanges);
   else if (key == "REN_OBLIVION") set("ren_Oblivion", 'b', !looks.worldShown);  // (true: no world)
@@ -1425,6 +1427,27 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (!UserState::From(L)->gameInterface) return ConsoleNoSession(L);
     return CallScript(L, "/moho64ui/lua/followcam.lua", "Command", rest);
   }
+  // UI_ShowRenameDialog (FA exe 0x835830, READ; Ctrl-N): without a session, with nothing selected or with more than one
+  // unit a line to the console and nothing else; with one, rename.lua's ShowRenameDialog(<its custom name, "" for none>)
+  // (0x83eaf0). Its answer is the unit's SetCustomName.
+  if (Upper(name) == "UI_SHOWRENAMEDIALOG") {
+    if (!UserState::From(L)->gameInterface) return ConsoleNoSession(L);
+    std::vector<uint32_t> selected;
+    UserUnitIds(L, true, &selected);
+    if (selected.empty()) return ConsolePrintLoc(L, "<LOC Engine0024>You must have a unit selected to rename.");
+    if (selected.size() > 1)
+      return ConsolePrintLoc(L, "<LOC Engine0025>You may only name one unit at a time, please limit your selection to one unit.");
+    const std::string* now = CustomNameOf(L, selected[0]);
+    return CallScript(L, "/lua/ui/game/rename.lua", "ShowRenameDialog", now ? *now : std::string());
+  }
+  // UI_RotateSkin and UI_RotateLayout (FA exe 0x834700 and 0x834860, READ: each is uiutil.lua's RotateSkin / RotateLayout
+  // with the first word after the name, "+" without one; what may not turn when is the scripts' own).
+  if (Upper(name) == "UI_ROTATESKIN" || Upper(name) == "UI_ROTATELAYOUT") {
+    const size_t at = rest.find_first_not_of(" \t");
+    const std::string way = at == std::string::npos ? "+" : rest.substr(at, rest.find_first_of(" \t", at) - at);
+    return CallScript(L, "/lua/ui/uiutil.lua", Upper(name) == "UI_ROTATESKIN" ? "RotateSkin" : "RotateLayout", way);
+  }
+  if (Upper(name) == "DUMP_FRAME") return ScreenshotCommand(L);  // (Ctrl-F, "Take a screen shot": worldview.cpp)
   // UI_ToggleGamePanels (FA exe 0x8349d0, READ: its whole body is import("/lua/ui/game/gamemain.lua").HideGameUI()
   // called without an argument, which turns the game's panels over; no session check of its own). FAF's UserSync runs
   // it for Sync.ToggleGamePanels.
@@ -1555,6 +1578,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "UI_ALWAYSRENDERSTRATEGICICONS") return void(looks.iconsAlways = value.empty() ? !looks.iconsAlways : on);
     if (key == "UI_NISRENDERICONS") return void(looks.strategicIcons = value.empty() ? !looks.strategicIcons : on);
+    if (key == "UI_RENDERICONS") return void(looks.iconsDrawn = value.empty() ? !looks.iconsDrawn : on);
     if (key == "REN_SELECTBOXES") return void(looks.selectionMarks = value.empty() ? !looks.selectionMarks : on);
     if (key == "REN_MINIMAPRANGES") return void(looks.minimapRanges = value.empty() ? !looks.minimapRanges : on);
     if (key == "REN_OBLIVION") return void(looks.worldShown = value.empty() ? !looks.worldShown : !on);  // (true: no world)

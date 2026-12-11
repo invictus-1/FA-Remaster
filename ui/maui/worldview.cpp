@@ -3369,9 +3369,10 @@ bool SessionReplay(lua_State* L) {
   return replay;
 }
 std::string g_lastPhoto;  // (the last photo's file: moho64ui_CineCamera, moho64ui_PhotoMode)
-// The next photo's file: <the preferences' folder>/screenshots/photo_<date>_<time>.png by the PC clock (a second one in
+// The next photo's file: <the preferences' folder>/screenshots/photo_<date>_<time>.png by the PC clock (`kind` "photo";
+// "screen" for a screenshot of the whole window; a second one in
 // the same second gets _2, _3, ...); the folder is made.
-std::string NextPhotoPath(lua_State* L) {
+std::string NextPhotoPath(lua_State* L, const char* kind) {
   UserState* user = UserState::From(L);
   namespace fs = std::filesystem;
   const std::string folder = (user->config().userDir.empty() ? std::string(".") : user->config().userDir) + "/screenshots";
@@ -3385,12 +3386,12 @@ std::string NextPhotoPath(lua_State* L) {
   localtime_r(&now, &local);
 #endif
   char stamp[64];
-  std::strftime(stamp, sizeof stamp, "photo_%Y-%m-%d_%H-%M-%S", &local);
+  std::strftime(stamp, sizeof stamp, (std::string(kind) + "_%Y-%m-%d_%H-%M-%S").c_str(), &local);
   std::string path = folder + "/" + stamp + ".png";
   for (int n = 2; hostfs::IsFile(path) && n < 1000; ++n) path = folder + "/" + stamp + "_" + std::to_string(n) + ".png";
   return path;
 }
-// The photo being saved (one at a time): on a thread of its own, as a large one takes a while (a stored PNG of 4 times
+// The photo being saved (one at a time): on a thread of its own, as a large one takes a while (its pixels of 4 times
 // a 4K screen is some 400 MB; remaster_photo's, twice a 4K view, held its frame for about a second: the review of
 // 2026-11-09, Chris 2026-11-13); the frame tells of it once it is written (PhotoModeFrame). Joined at the program's end.
 // `command`: whose photo it is, for the console's lines.
@@ -3410,10 +3411,10 @@ PhotoSaver& Saver() {
   return saver;
 }
 // The pixels handed to the saver's thread (not while it is busy: ask Saver().busy first).
-void SavePhotoOnThread(lua_State* L, std::vector<uint32_t> pixels, int width, int height, const char* command) {
+void SavePhotoOnThread(std::string path, std::vector<uint32_t> pixels, int width, int height, const char* command) {
   PhotoSaver& saver = Saver();
   saver.busy = true, saver.ok = false, saver.written = false;
-  saver.path = NextPhotoPath(L), saver.width = width, saver.height = height, saver.command = command;
+  saver.path = std::move(path), saver.width = width, saver.height = height, saver.command = command;
   saver.worker = std::thread([&saver, pixels = std::move(pixels)] {
     saver.ok = SavePngPixels(saver.path, pixels.data(), saver.width, saver.height);
     saver.written = true;
@@ -3424,6 +3425,24 @@ std::string FileNameOf(const std::string& path) {
   return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 }  // namespace
+
+// Dump_Frame (the game's "Take a screen shot", Ctrl-F). READ 0x7f5840: the original writes the frames shown next as
+// <its screenshots folder>\SCFrame_<time>_<number>.bmp and says nothing. Ours: the window's next shown frame, with the
+// interface, as <the preferences' folder>/screenshots/screen_<date>_<time>.png, beside the photos; the console says
+// where once the file is written. The words after the name (a folder, or 1 and a folder) are not taken.
+void ScreenshotCommand(lua_State* L) {
+  if (Saver().busy) return ConsolePrint(L, "The last picture is still being saved");
+  const UserState::Config& cfg = UserState::From(L)->config();
+  const bool coming = cfg.captureWindow && cfg.captureWindow([path = NextPhotoPath(L, "screen")](const std::vector<uint8_t>& rgba, int w, int h) {
+    const size_t n = static_cast<size_t>(std::max(w, 0)) * static_cast<size_t>(std::max(h, 0));
+    if (n == 0 || rgba.size() != n * 4 || Saver().busy) return ConsolePost("The screenshot could not be taken");
+    std::vector<uint32_t> pixels(n);
+    for (size_t i = 0; i < n; ++i)
+      pixels[i] = 0xff000000u | static_cast<uint32_t>(rgba[i * 4]) << 16 | static_cast<uint32_t>(rgba[i * 4 + 1]) << 8 | rgba[i * 4 + 2];
+    SavePhotoOnThread(path, std::move(pixels), w, h, "Dump_Frame");
+  });
+  if (!coming) ConsolePrint(L, "The screenshot could not be taken");
+}
 
 // cam_SetLOD <camera> <scale> (user_state.h; FA exe 0x7adfc0, READ): with fewer than two words after its name nothing
 // happens (0x7adfe5: three tokens wanted); else the camera of the first word's name (RCamManager::GetCamera 0x7aaaf0:
@@ -3697,7 +3716,9 @@ void PhotoModeFrame(lua_State* L, float seconds) {
       g_lastPhoto = saver.path;
       settings.note = "Saved " + FileNameOf(saver.path);
       Logf(LogLevel::Info, "moho64ui: a photo of %dx%d: %s", saver.width, saver.height, saver.path.c_str());
-      ConsolePrintf(L, "Photo saved: %s (%dx%d)", saver.path.c_str(), saver.width, saver.height);
+      // (the file's name only: the whole path would stand, with the player's user name in it, in the next screenshot)
+      ConsolePrintf(L, "%s saved: screenshots/%s (%dx%d)", std::strcmp(saver.command, "Dump_Frame") == 0 ? "Screenshot" : "Photo",
+                    FileNameOf(saver.path).c_str(), saver.width, saver.height);
     } else {
       settings.note = "The photo could not be saved";
       ConsolePrintf(L, "%s: cannot write %s", saver.command, saver.path.c_str());
@@ -3722,7 +3743,7 @@ void PhotoModeFrame(lua_State* L, float seconds) {
            "moho64ui: the photo's frames: %d in %.2f s (%.0f ms a frame; %dx%d drawn %d time(s) as large, %d x %d tile(s)), put together in %.2f s",
            cost.frames, cost.drawSeconds, cost.frames > 0 ? cost.drawSeconds * 1000.0 / cost.frames : 0.0, w, h, cost.by, cost.columns, cost.rows,
            cost.assembleSeconds);
-      SavePhotoOnThread(L, std::move(pixels), w, h, p.takingFor);
+      SavePhotoOnThread(NextPhotoPath(L, "photo"), std::move(pixels), w, h, p.takingFor);
     } else if (progress >= 1) {  // (done, and nothing handed over: the card had no room for it)
       p.taking = false;
       settings.progress = 0;
