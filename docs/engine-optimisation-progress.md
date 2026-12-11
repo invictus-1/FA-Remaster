@@ -13,7 +13,7 @@ measured, no gain (noted below), **working** = being built or checked now, **nex
 writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
 
 Where we are (2026-12-11 16:30): engine 1 done, 1 dropped, 5 open; renderer 1 done, 1 working, 5 open; ui 1 done, 1 not
-reproduced, 1 next; plus the shared measures. Roughly the first quarter of the pass.
+reproduced, 1 working, 6 open; plus the shared measures. Roughly the first quarter of the pass.
 
 **Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
 batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
@@ -45,10 +45,15 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 
 | # | item | state |
 |---|---|---|
-| U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); notes in place name the next one |
-| U2 | The beat's frames on the frame thread | next |
-| U3 | The mouse asked 3 times a frame: world views without walking the control tree | done (row 2) |
-| U4 | Measures on replay 42's late part and at 4K; memory | working |
+| U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); two diagnostics landed (3ff8e615): the next freeze names itself |
+| U2 | The beat's frames on the frame thread (~6 ms) | next |
+| U3 | The mouse asked ~3 times a frame: world views without walking the control tree | done (row 2, 5fc4f07b) |
+| U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | working (the replay done, 5fd143e0; late-part pairs running) |
+| U5 | The interface's drawing (1.41 ms a frame) | later |
+| U6 | Idle cost at 5,000 units | later |
+| U7 | The load / Host Game (325 ms) | later |
+| U8 | Memory over a long game | later |
+| U9 | The GetPreference cache | later |
 
 **Shared**
 
