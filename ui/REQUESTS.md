@@ -3367,13 +3367,14 @@ To the renderer. **DONE** 2026-12-10 (b6a0dbdd, main 51f6d117; docs/render-answe
 
 ### 84. Takumi: Keep, undo and redo of a rock stop the window for 0.4 to 1.4 s (2026-12-10; not blocking)
 
-To the renderer. **OPEN.**
+To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answers.md).
 
 - **Measured** (docs/ui-takumi-costs.md, scripts r3 and r7.txt): `rock_save` of a cliff is one picture of 1.35 to 1.38 s; undo and redo of a step on a cliff
   1.14 to 1.18 s, of one on a boulder 0.36 s. Everything else on the page is 0.1 s or less since request 83.
 - **Asked:** the same way as `rock_open`: made beside the pictures, the command answers when it is there. For `rock_save`: if the whole rock that stands there
   has the same values, its files could be written without making it again (a guess: I did not read why it is made anew).
-- **Answer:** (none yet)
+- **Answer:** as asked. In the window (k1 to k3.txt): the longest picture at undo and redo is 0.02 to 0.07 s, at Keep 0.08 and 0.16 s (two runs),
+  at five more cliffs 0.16 s (7 s in all). Two quick undos count as two; a page left while a rock is made keeps it for the next time.
 
 ## To the visuals track
 

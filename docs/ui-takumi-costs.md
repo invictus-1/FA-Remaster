@@ -44,7 +44,8 @@ for 459 lines, from 695).
 | Another kind (cliff), "Another one like this" | 0.10 to 0.11 s, coarse | 1.2 s |
 | A slider dragged on a cliff | 0.10 to 0.11 s a step | 1.2 s after the release (2.3 before: it was made twice) |
 | Another material | 0.05 s | 1.2 s a cliff |
-| **Keep, undo, redo** (still on the window's thread) | **0.4 s a boulder, 1.1 to 1.4 s a cliff** | |
+| Undo, redo (request 84; 0.4 to 1.2 s before) | 0.02 to 0.07 s | 0.4 s a boulder, 1.3 s a cliff |
+| Keep (request 84; 1.4 s before, a cliff) | 0.08 and 0.16 s | 0.4 to 0.6 s |
 
 One run beside other programs had pictures of up to 0.6 s; three quiet ones had none.
 
