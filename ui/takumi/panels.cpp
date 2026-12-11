@@ -684,7 +684,7 @@ struct Panels::Impl {
       for (int i = 0; i < IM_ARRAYSIZE(pages); ++i) {
         if (i) ImGui::SameLine(0, S(2));
         const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
-        const bool built = i <= kPageEffects || i >= kPageRocks, on = i == (Rocking() ? kPageRocks : page);
+        const bool built = i <= kPageEffects || i >= kPageRocks, on = i == (Rocking() || rockOpening ? kPageRocks : page);
         if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) {
           if (Rocking()) CloseRock();
           if (i == kPageRocks) ToRocks();
@@ -1481,6 +1481,9 @@ struct Panels::Impl {
   bool rocking = false;                          // one is being made
   std::string* rockPick = nullptr;               // rock.material or rock.ground: that one is being chosen
   bool rockNew = false, rockEnds = false, rockBusy = false;  // a value is to be sent; the slider was let go; one is at work
+  bool rockOpening = false;                      // the first one is on its way
+  bool rockCoarse = false, rockWhole = false;    // a coarse one stands there; the whole one (0.4 to 1.1 s, beside the pictures) is still to be asked for
+  std::string rockStone, rockSoil;               // the materials that are read: only with them is a coarse one quick
   bool rockKept = false;
   maptool::RockValues rock;
   std::optional<maptool::RockValues> rockLeft;   // not kept when the panel was left: the next one begins with it
@@ -1496,13 +1499,16 @@ struct Panels::Impl {
     return std::any_of(props.begin(), props.end(), [&prop](const Prop& p) { return p.kind.name == prop && p.kind.from == "yours"; });
   }
   bool Rocking() const { return rocking && page == kPageMap && tool == kToolPlace && placeWhat == kNature && side && !map.empty(); }
-  std::string RockValuesText() const {
+  bool RockRead(const maptool::RockValues& v) const { return v.material == rockStone && (v.soil <= 0 || v.ground == rockSoil); }
+  static std::string RockValuesText(const maptool::RockValues& rock) {
     return "\"seed\":" + std::to_string(rock.seed) + ",\"width\":" + Number(rock.width) + ",\"height\":" + Number(rock.height) + ",\"roughness\":" + Number(rock.roughness) + ",\"cracks\":" + Number(rock.cracks) +
            ",\"flat\":" + Number(rock.flat) + ",\"moss\":" + Number(rock.moss) + ",\"snow\":" + Number(rock.snow) + ",\"soil\":" + Number(rock.soil) + ",\"glow\":" + Number(rock.glow) + ",\"material\":" + maptool::Quoted(rock.material) + ",\"ground\":" + maptool::Quoted(rock.ground);
   }
   void TakeRock(const JsonValue& v) {
     const JsonValue& r = v["rock"];
     if (r.kind != JsonValue::Object) return;
+    rockStone = r["material"].text;
+    if (r["soil"].number > 0) rockSoil = r["ground"].text;
     if (!rockNew) {
       rock.kind = r["kind"].text, rock.material = r["material"].text, rock.ground = r["ground"].text;
       rock.seed = static_cast<int>(r["seed"].number);
@@ -1520,20 +1526,27 @@ struct Panels::Impl {
     const auto& t = v["triangles"].items;
     if (!t.empty()) rockFacts = Number(static_cast<float>(t.front().number)) + " triangles near, " + Number(static_cast<float>(t.back().number)) + " far away. Units walk through it; a wall that stops them is sculpted land on a map of your own.";
   }
+  // Coarse first where its stone is read already: it stands there at once, the whole one follows.
   void OpenRock(const std::string& name) {
     LetGo();
-    Run("rock_open", name.empty() ? "{\"kind\":" + maptool::Quoted(rockLeft ? rockLeft->kind : "boulder") + "}" : "{\"name\":" + maptool::Quoted(name) + "}", [this, name](const JsonValue& v) {
-      rocking = true;
+    const std::string which = !name.empty() ? "\"name\":" + maptool::Quoted(name) : "\"kind\":" + maptool::Quoted(rockLeft ? rockLeft->kind : "boulder") + (rockLeft ? "," + RockValuesText(*rockLeft) : "");
+    const bool draft = name.empty() && rockLeft && RockRead(*rockLeft);
+    rockOpening = true;
+    Run("rock_open", "{" + which + (draft ? ",\"draft\":true}" : "}"), [this, name, draft](const JsonValue& v) {
+      rocking = true, rockOpening = false;
       rockPick = nullptr;
       rockNew = rockEnds = rockBusy = false;
+      rockCoarse = rockWhole = draft;
       rockKept = !name.empty();
       rockSet.clear();
       rockSeen.clear();
       if (rockKept) rockSet = {name};
       std::snprintf(rockName, sizeof rockName, "%s", name.c_str());
       TakeRock(v);
-      if (name.empty() && rockLeft) rock = *rockLeft, rockNew = rockEnds = true;
       if (name.empty()) rockLeft.reset();
+    }, [this, name] {
+      rockOpening = false;
+      if (name.empty() && rockLeft) rockLeft.reset(), OpenRock("");  // (its material is gone: a new one)
     });
     if (rockMaterials.empty())
       Run("material_list", "{\"for\":\"rock\"}", [this](const JsonValue& v) {
@@ -1550,7 +1563,7 @@ struct Panels::Impl {
   // Away from the panel: the rock goes, its values stay for the next time.
   void CloseRock() {
     if (!rockKept) rockLeft = rock;
-    rocking = rockNew = false;
+    rocking = rockNew = rockWhole = false;
     Run("rock_close", "{}");
   }
   void RemoveRock(const std::string& prop) {
@@ -1560,15 +1573,22 @@ struct Panels::Impl {
       Say("Taken out of the list. Maps that use it keep it.");
     });
   }
-  // Once a frame: the newest values, one at a time; coarse while a slider moves.
+  // Once a frame: the newest values, one at a time; coarse while a slider moves and at a click, then the whole one.
   void StepRock() {
     if (!rocking) return;
     if (!Rocking() || ask == kAskNew) return CloseRock();
-    if (!rockNew || rockBusy || commands->Busy()) return;
+    if (!(rockNew || rockWhole) || rockBusy || commands->Busy()) return;
+    if (rockNew && !rockEnds && ImGui::IsMouseReleased(0)) return;  // (its slider says so later in this frame: one whole rock, not two)
     const bool last = rockEnds || !ImGui::IsMouseDown(0);
+    if (!rockNew) return rockWhole = false, SetRock("", false);
     rockNew = rockEnds = false;
+    const bool draft = !last || (!rockCoarse && RockRead(rock));
+    rockWhole = last && draft;
+    SetRock(RockValuesText(rock), draft);
+  }
+  void SetRock(const std::string& values, bool draft) {
     rockBusy = true;
-    Run("rock_set", "{" + RockValuesText() + (last ? "}" : ",\"draft\":true}"), [this](const JsonValue& v) { rockBusy = false, TakeRock(v); }, [this] { rockBusy = false; });
+    Run("rock_set", "{" + values + (draft ? ",\"draft\":true}" : "}"), [this, draft](const JsonValue& v) { rockBusy = false, rockCoarse = draft, TakeRock(v); }, [this] { rockBusy = false; });
   }
   void KeepRock(const std::string& name) {
     Run("rock_save", "{\"name\":" + maptool::Quoted(name) + "}", [this, name](const JsonValue&) {
@@ -1628,8 +1648,8 @@ struct Panels::Impl {
         if (rock.kind == Lower(words[first + i])) kind = i;
       if (first) Gap(8);
       if (Choice(first ? "##rockkind2" : "##rockkind", words + first, 5, &kind) && !rockBusy) {
-        rockKept = rockNew = false;
-        Run("rock_set", "{\"kind\":\"" + Lower(words[first + kind]) + "\"}", [this](const JsonValue& v) { TakeRock(v); });
+        rockKept = rockNew = false, rockWhole = true;
+        SetRock("\"kind\":\"" + Lower(words[first + kind]) + "\"", true);
       }
     }
     Gap(10);
@@ -1657,7 +1677,7 @@ struct Panels::Impl {
       else if (!name.empty() && name.back() != '_') name += '_';
     while (!name.empty() && name.back() == '_') name.pop_back();
     Gap(8);
-    const bool still = !rockNew && !rockBusy && !commands->Busy();
+    const bool still = !rockNew && !rockWhole && !rockBusy && !commands->Busy();
     const bool there = Yours(RockProp(name)) && (rockSet.empty() || rockSet.front() != name);
     const float room = Room() / look.scale;
     if (Button(there ? "Replace it" : "Keep", {.primary = !rockKept, .enabled = still && !name.empty() && !rockKept, .width = (room - 8) / 2})) KeepRock(name);
@@ -1740,6 +1760,11 @@ struct Panels::Impl {
     if (Rocking()) {
       if (!propsAsked) ReadProps();
       return RockPanel();
+    }
+    if (rockOpening && placeWhat == kNature) {
+      Title("Rock", "Make it from the sliders, then keep it to place.");
+      Gap(14);
+      return Hint("Making the first one...");
     }
     const char* titles[] = {"Nature", "Buildings", "Units", "Markers"};
     auto choose = [&](const char* hint) {

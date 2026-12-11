@@ -3355,14 +3355,15 @@ To the renderer. **DONE** 2026-12-10 (833f46cd, main f57cc084; docs/render-answe
 
 ### 83. Takumi: opening the Rocks page stops the window for 0.4 s (2026-12-10; not blocking)
 
-To the renderer. **OPEN.**
+To the renderer. **DONE** 2026-12-10 (b6a0dbdd, main 51f6d117; docs/render-answers.md).
 
 - **Measured** (docs/ui-takumi-costs.md, "The answer to a click"): the click on Rocks is one picture of 0.42 to 0.48 s; every other page
   answers in 4 to 30 ms. `rock_open` makes the full rock (`MakeTried(values, false, ...)`) before the first picture.
 - **Asked:** `rock_open` takes the same coarse flag `rock_set` has (or makes the full one over the next pictures); the panel then opens
   coarse and asks for the full one after. Opened again, the panel sends its kept values right after, so there it is made twice (0.3 s
   each): `rock_open` taking the values at once would end that too.
-- **Answer:** (none yet)
+- **Answer:** the whole rock is made on another thread, and rock_open takes the values and `draft`. Measured here with the panel using both
+  (docs/ui-takumi-costs.md): the longest picture at the click is 0.09 to 0.13 s, and opened again the rock stands there in that one picture.
 
 ## To the visuals track
 
