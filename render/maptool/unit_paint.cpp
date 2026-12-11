@@ -392,6 +392,33 @@ bool NearestOn(const render::UnitSurface& s, Vec3 place, int bone, PaintPoint* p
   return best < 1e30f;
 }
 
+std::vector<PaintStray> StraysOf(const render::UnitSurface& surface, const std::vector<PaintPoint>& path, float least) {
+  struct Run {
+    size_t first, last;
+    float level, length;
+  };
+  std::vector<PaintStray> out;
+  std::vector<Run> runs = {{0, 0, 0, 0}};
+  for (size_t i = 1; i < path.size(); ++i) {
+    const PaintPoint &a = path[i - 1], &b = path[i];
+    const Vec3 way = b.at - a.at;
+    float over = 0;
+    if (b.starts) {
+      out.push_back({a.at, b.at, 0, b.bone});
+    } else if (std::max(std::fabs(Dot(way, a.normal)), std::fabs(Dot(way, b.normal))) > least * 0.5f) {
+      // (round an edge, out or in, it leaves the one face forward and comes to the other from behind: only a step has both the same way)
+      const float from = Dot(way, FlatNormalAt(surface, a)), to = Dot(way, FlatNormalAt(surface, b));
+      if (from * to > 0 && std::min(std::fabs(from), std::fabs(to)) > least) over = (from + to) / 2;
+    }
+    if (over != 0) runs.push_back({i, i, runs.back().level + over, 0});
+    else runs.back().last = i, runs.back().length += b.starts ? 0 : Length(way);
+  }
+  const float level = std::max_element(runs.begin(), runs.end(), [](const Run& a, const Run& b) { return a.length < b.length; })->level;
+  for (const Run& r : runs)
+    if (std::fabs(r.level - level) > least) out.push_back({path[r.first].at, path[r.last].at, r.level - level, path[r.first].bone});
+  return out;
+}
+
 std::vector<PaintPoint> Simpler(const std::vector<PaintPoint>& points, float least) {
   std::vector<PaintPoint> out;
   for (const std::vector<PaintPoint>& run : Runs(points)) {
