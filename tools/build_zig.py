@@ -31,7 +31,7 @@ Same sources and flags as CMakeLists.txt (C++20, -ffp-contract=off -fno-fast-mat
 static link on Windows). Incremental: an object is rebuilt when its source or any header under src/ or
 third_party/ is newer (headers are not tracked per file: touching one header rebuilds everything).
 """
-import argparse, concurrent.futures as cf, glob, os, subprocess, sys, time
+import argparse, concurrent.futures as cf, glob, os, platform, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fixed_base import fix_base
@@ -48,8 +48,8 @@ def zig(*args):
     return [sys.executable, "-m", "ziglang", *args]
 
 
-def build_stamp():
-    """The commit ("+changes" with uncommitted changes), the build's time and the processor level, for the exe."""
+def build_stamp(x86):
+    """The commit ("+changes" with uncommitted changes), the build's time and the processor level where there is one, for the exe."""
     def git(*args):
         try:
             r = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, timeout=30)
@@ -59,7 +59,7 @@ def build_stamp():
     commit = git("rev-parse", "--short=8", "HEAD") or "no commit"
     if commit != "no commit" and git("status", "--porcelain", "--untracked-files=no"):
         commit += "+changes"
-    return commit + ", built " + time.strftime("%Y-%m-%d %H:%M") + ", x86-64-v2"
+    return commit + ", built " + time.strftime("%Y-%m-%d %H:%M") + (", x86-64-v2" if x86 else "")
 
 
 def main():
@@ -98,7 +98,10 @@ def main():
     os.makedirs(objdir, exist_ok=True)
     # -mcpu=x86_64_v2: SSE4.2 and POPCNT, every processor since about 2009 (Chris, 2026-11-09; the README names it).
     # The results are the same as the plain x86-64 build's (the gate), the sim's beat about 2.7% shorter.
-    common = ["-O2", "-mcpu=x86_64_v2", "-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
+    # Only where the target is x86-64 (a Mac on Apple Silicon builds for its own processor): elsewhere the name is not
+    # one the compiler knows (2026-12-11: every file failed with "unknown CPU: 'x86_64_v2'").
+    x86 = target.startswith("x86_64") if target else platform.machine().lower() in ("x86_64", "amd64")
+    common = ["-O2"] + (["-mcpu=x86_64_v2"] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
     lua_inc = ["-I", os.path.join(ROOT, "third_party", "lua")]
     zlib_inc = ["-I", os.path.join(ROOT, "third_party", "zlib")]
     mi_inc = ["-I", os.path.join(ROOT, "third_party", "mimalloc", "include")]
@@ -149,7 +152,7 @@ def main():
     for d in ("core", "script", "sim", "ai"):
         for f in sorted(glob.glob(os.path.join(ROOT, "src", d, "*.cpp"))):
             # the build's identity (core/build_stamp.h): that one file is compiled on every build
-            add(f, cxxflags + (['-DMOHO64_BUILD_STAMP="' + build_stamp() + (", LTO" if a.lto else "") + (", PGO training" if a.pgo_generate else "")
+            add(f, cxxflags + (['-DMOHO64_BUILD_STAMP="' + build_stamp(x86) + (", LTO" if a.lto else "") + (", PGO training" if a.pgo_generate else "")
                                 + ((", PGO " + os.path.basename(a.pgo_use)) if a.pgo_use else "") + '"'] if f == stamp_src else []), True)
     # the interface's network transport (ui/net/: no interface dependencies), for --net's two-copy lockstep tests
     netflags = cxxflags + ["-I", os.path.join(ROOT, "ui")]
