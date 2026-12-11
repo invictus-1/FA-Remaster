@@ -2985,6 +2985,18 @@ struct Panels::Impl {
   maptool::LineRule gen;                              // the chosen set's values, or the next one's
   float genLeast = 0.025f, genBend = 20;
   uint32_t genSet = 0;                                // the chosen set
+  std::string genFor;                                 // the unit whose own faction gen started with
+  bool GenUef() const { return gen.faction == "uef"; }
+  float GenGap() const { return PaintSize() * (GenUef() ? 0.003f : 0.004f); }  // (the renderer's own)
+  // Another faction's: its own first values where the old one's were not changed (as the renderer does it for a set).
+  void GenFaction(const char* faction) {
+    if (gen.faction == faction) return;
+    const bool angle = std::fabs(gen.angle - (GenUef() ? 45 : 30)) < 1e-3f, gap = std::fabs(gen.gap - GenGap()) < GenGap() * 1e-2f;
+    gen.faction = faction;
+    if (gen.pattern != "border") gen.pattern = "full";
+    if (angle) gen.angle = GenUef() ? 45.0f : 30.0f;
+    if (gap) genSized = false;
+  }
   std::vector<Vec3> genOnModel, genAt;                // the section's corners so far: on the model, in the world
   bool Generates() const { return paintTool == kPaintContour && genOn; }
   void ForgetSet() { genSet = 0, genOnModel.clear(), genAt.clear(); }
@@ -3687,7 +3699,7 @@ struct Panels::Impl {
                             {"Marking", icon::kMark, "Click where it should sit, or drag for a row of them."},
                             {"Contour", icon::kContour, "Click along a plate; a double click ends it. Drag for a straight one."},
                             {"Plating", icon::kPlating, "Drag a box, or click round a shape."}};
-    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : Heat() ? "Drag from the nozzle to where the stain ends, or click along its way; a double click ends it." : Generates() ? "Cybran lines by that faction's own rules, to build on. The other factions come later." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
+    Title(tools[paintTool].name, Metal() ? "A metal's fine look in one go. Your colours stay." : Seams() ? "Hair-thin seams and rivets on its flat plates. None runs across a line you drew." : Heat() ? "Drag from the nozzle to where the stain ends, or click along its way; a double click ends it." : Generates() ? "Cybran or UEF lines by that faction's own rules, to build on. Aeon and Seraphim come later." : RoundPlate() ? "Click on a flat plate of the unit." : Field() ? "Drag a rectangle, or click round a shape." : tools[paintTool].hint);
     Heading("Detail");
     const float each = (Room() - S(16)) / 3;
     for (int i = 0; i < kPaintTools; ++i) {
@@ -3814,6 +3826,10 @@ struct Panels::Impl {
     const maptool::LineSet* set = at == now->sets.end() ? nullptr : &*at;
     if (!set && !commands->Busy()) genSet = 0;  // (undone)
     if (set && !dragging && !commands->Busy() && !ImGui::IsAnyItemActive()) gen = set->rule, genBend = set->bend, genLeast = set->least, genMirror = set->mirror, genSized = true;
+    if (const std::string open = commands->PaintOpen(); genFor != open) {
+      genFor = open;
+      if (!set) GenFaction(open.size() > 1 && (open[1] == 'e' || open[1] == 'E') ? "uef" : "cybran");  // (UEL0201: the UEF's)
+    }
     const std::string id = "\"set\":" + std::to_string(genSet);
     if (set) genWhere = set->whole ? kGenWhole : set->cell ? kGenCell : set->section.empty() ? kGenPlates : kGenSection;
     const char* places[] = {"Plates", "Cells", "Section", "Whole unit"};
@@ -3841,13 +3857,20 @@ struct Panels::Impl {
       if (Button("Generate on the whole unit", {.width = -1}) && !commands->Busy()) Generate("\"whole\":true,\"least\":" + Number(genLeast));
     }
     Heading("The lines");
-    static constexpr const char* patterns[] = {"full", "traces", "cuts", "border", "web"};
-    const char* names[] = {"All", "Traces", "Cuts", "Border", "Web"};
+    const char* factions[] = {"Cybran", "UEF"};
+    if (int faction = GenUef(); Choice("##genfaction", factions, 2, &faction)) GenFaction(faction ? "uef" : "cybran"), take("faction", maptool::Quoted(gen.faction), {true, true});
+    Tip("Whose kind of lines. It starts with the unit's own");
+    Gap(8);
+    const bool uef = GenUef();
+    static constexpr const char *cybrans[] = {"full", "traces", "cuts", "border", "web"}, *uefs[] = {"full", "panels", "ribs", "border"};
+    const char *cybranNames[] = {"All", "Traces", "Cuts", "Border", "Web"}, *uefNames[] = {"All", "Panels", "Ribs", "Border"};
+    const char* const* patterns = uef ? uefs : cybrans;
+    const int count = uef ? 4 : 5;
     int pattern = 0;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < count; ++i)
       if (gen.pattern == patterns[i]) pattern = i;
-    if (Choice("##genpattern", names, 5, &pattern)) gen.pattern = patterns[pattern], take("pattern", maptool::Quoted(gen.pattern), {true, true});
-    Tip("Traces run along the plate, cuts stand across it. Border: only the line inside its edge. Web: cells of five and six sides");
+    if (Choice(uef ? "##genpatternuef" : "##genpattern", uef ? uefNames : cybranNames, count, &pattern)) gen.pattern = patterns[pattern], take("pattern", maptool::Quoted(gen.pattern), {true, true});
+    Tip(uef ? "Panels: nothing in them. Ribs: more of them ribbed. Border: only the line inside the plate's edge" : "Traces run along the plate, cuts stand across it. Border: only the line inside its edge. Web: cells of five and six sides");
     Gap(6);
     auto whole = [&](const char* label, const char* name, int* value, int high, int plain) {
       float shown = static_cast<float>(*value);
@@ -3856,12 +3879,19 @@ struct Panels::Impl {
       take(name, std::to_string(*value), d);
     };
     slide("density", gen.density, Slider("How many", &gen.density, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f}));
-    if (gen.pattern == "full" || gen.pattern == "traces") slide("angle", gen.angle, Slider("Steps at", &gen.angle, 10, 80, {.unit = "degrees", .digits = 0, .plain = 30})), Tip("The angle a trace steps sideways at");
-    if (gen.pattern == "full" || gen.pattern == "cuts") slide("cut", gen.cut, Slider("Cuts at", &gen.cut, 20, 90, {.unit = "degrees", .digits = 0, .plain = 60}));
+    if (uef ? gen.pattern != "border" : gen.pattern == "full" || gen.pattern == "traces") slide("angle", gen.angle, Slider("Steps at", &gen.angle, 10, 80, {.unit = "degrees", .digits = 0, .plain = uef ? 45.0f : 30.0f})), Tip("The angle a line steps sideways at");
+    if (!uef && (gen.pattern == "full" || gen.pattern == "cuts")) slide("cut", gen.cut, Slider("Cuts at", &gen.cut, 20, 90, {.unit = "degrees", .digits = 0, .plain = 60}));
     whole("Border lines", "border", &gen.border, 2, 1);
     if (gen.border) slide("corners", gen.corners, Slider("Cut corners", &gen.corners, 0, 2, {.unit = "%", .as = 100, .plain = 1})), Tip("How much of the border's sharp corners is cut off");
     if (gen.border) slide("open", gen.open, Slider("Borders left open", &gen.open, 0, 1, {.unit = "%", .as = 100, .plain = 0.5f})), Tip("How often a border is missing, open on a side or keeps its corners. 0: every plate alike");
-    if (gen.pattern == "full") {
+    if (uef && gen.pattern == "full") {
+      whole("Ribbed panels", "slots", &gen.slots, 4, 1);
+      Tip("How many of a plate's panels get ribs");
+      whole("Broad slots", "bands", &gen.bands, 6, 1);
+      Tip("Panels with a few broad slots, at most so many on a plate");
+      whole("Vents", "grilles", &gen.grilles, 4, 1);
+      Tip("Framed ones, at most so many on a plate");
+    } else if (gen.pattern == "full") {
       whole("Broad bands", "bands", &gen.bands, 6, 1);
       whole("Slot rows", "slots", &gen.slots, 4, 1);
       Tip("Rows of short bars, at most so many on a plate");
@@ -3871,7 +3901,7 @@ struct Panels::Impl {
     if (Row("##genmore", "More values", genMore ? "Hide" : "Show", false)) genMore = !genMore;
     if (genMore) {
       const float size = PaintSize();
-      if (!set && !genSized) gen.gap = size * 0.004f, gen.raise = gen.gap * 0.5f;  // (the renderer's own)
+      if (!set && !genSized) gen.gap = GenGap(), gen.raise = gen.gap * 0.5f;
       const SliderLook cm{.unit = "cm", .as = 100, .digits = 1, .bySquare = true};
       auto look = [cm](float plain) {
         SliderLook l = cm;
@@ -3880,7 +3910,7 @@ struct Panels::Impl {
       };
       slide("inset", gen.inset, Slider("From the edge", &gen.inset, 0, size * 0.04f, look(0)));
       Tip("How far the border lies inside the plate's edge. 0: by the plate's width");
-      const Slid gap = Slider("Gap", &gen.gap, size * 0.0008f, size * 0.03f, look(size * 0.004f)), raise = Slider("Raised", &gen.raise, 0, size * 0.02f, look(size * 0.002f));
+      const Slid gap = Slider("Gap", &gen.gap, size * 0.0008f, size * 0.03f, look(GenGap())), raise = Slider("Raised", &gen.raise, 0, size * 0.02f, look(GenGap() * 0.5f));
       genSized = genSized || gap.changed || raise.changed;
       slide("gap", gen.gap, gap), slide("raise", gen.raise, raise);
       slide("bend", genBend, Slider("One plate up to", &genBend, 1, 60, {.unit = "degrees", .digits = 0, .plain = 20}));
