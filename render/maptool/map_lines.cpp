@@ -890,6 +890,58 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
       made->mask[i] = lamp[i] > 0 || marking[i] > 0 ? 0 : f[i] > 1 ? 255 : f[i] > 0 ? 128 : 0;
       made->side[i] = army[i] > 0 ? 255 : 0;
     }
+    // [generate] what a made line keeps off: the lamps, and what stays of the strokes where it stands out from its plate (not a circuit's grey on grey)
+    std::vector<float> plain(all);
+    for (size_t i = 0; i < all; ++i) plain[i] = (rgba[i * 4] * 0.299f + rgba[i * 4 + 1] * 0.587f + rgba[i * 4 + 2] * 0.114f) / 255;
+    const std::vector<float> closed = Spread(Spread(plain, w, h, reach + 1, true), w, h, reach + 1, false);
+    made->marks.resize(all);
+    for (size_t i = 0; i < all; ++i) made->marks[i] = (shineAt(i, 2) > 60 || (lines[i] && vent[i] > 0 && closed[i] - plain[i] > 0.12f)) ? 1 : 0;
+    std::vector<uint8_t> met(all, 0);
+    for (size_t first = 0; first < all; ++first) {  // (a speck is no mark)
+      if (!made->marks[first] || met[first]) continue;
+      part.assign(1, first), met[first] = 1;
+      for (size_t k = 0; k < part.size(); ++k) {
+        const int x = static_cast<int>(part[k] % static_cast<size_t>(w)), y = static_cast<int>(part[k] / static_cast<size_t>(w));
+        for (int b = std::max(y - 1, 0); b <= std::min(y + 1, h - 1); ++b)
+          for (int a = std::max(x - 1, 0); a <= std::min(x + 1, w - 1); ++a)
+            if (const size_t to = static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a); made->marks[to] && !met[to]) met[to] = 1, part.push_back(to);
+      }
+      if (part.size() < static_cast<size_t>(reach * reach * 3))
+        for (const size_t i : part) made->marks[i] = 0;
+    }
+    if (!old->lods.empty() && old->lods[0].faction == 1) {
+      // the painted colour fields: the army's colour, light plates, dark works; a small one counts to what is round it
+      std::vector<uint8_t>& field = made->field;
+      field.resize(all);
+      std::array<std::vector<float>, 3> share;
+      for (uint8_t k = 0; k < 3; ++k) {
+        std::vector<uint8_t> of(all);
+        for (size_t i = 0; i < all; ++i) of[i] = (army[i] > 0 ? 2 : closed[i] > 0.28f ? 1 : 0) == k;
+        share[k] = Crowd(of, w, h, reach);
+      }
+      for (size_t i = 0; i < all; ++i) field[i] = share[2][i] >= share[1][i] && share[2][i] >= share[0][i] ? 2 : share[1][i] >= share[0][i] ? 1 : 0;
+      for (uint8_t k = 0; k < 3; ++k) {
+        std::fill(met.begin(), met.end(), uint8_t(0));
+        for (size_t first = 0; first < all; ++first) {
+          if (field[first] != k || met[first]) continue;
+          part.assign(1, first), met[first] = 1;
+          std::array<size_t, 3> round{};
+          for (size_t n = 0; n < part.size(); ++n) {
+            const int x = static_cast<int>(part[n] % static_cast<size_t>(w)), y = static_cast<int>(part[n] / static_cast<size_t>(w));
+            for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+              if (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h) continue;
+              const size_t to = static_cast<size_t>(y + dy) * static_cast<size_t>(w) + static_cast<size_t>(x + dx);
+              if (field[to] != k) ++round[field[to]];
+              else if (!met[to]) met[to] = 1, part.push_back(to);
+            }
+          }
+          if (part.size() >= static_cast<size_t>(reach * reach * 25)) continue;
+          const uint8_t to = static_cast<uint8_t>(std::max_element(round.begin(), round.end()) - round.begin());
+          if (round[to])
+            for (const size_t i : part) field[i] = to;
+        }
+      }
+    }
     made->reach = reach;
   }
   oldLines_[unit] = made;

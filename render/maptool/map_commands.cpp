@@ -397,7 +397,7 @@ const std::vector<Command>& Commands() {
         {"unit", "text", false, 0, 0, "its blueprint id (the one open, or shown)"}}},
       {"lines_wipe",
        "Wipes the original's own painted lines off the open unit (the game's model and texture; not on a remastered one): those under what is painted here (within a line's width, or `near`, of a "
-       "groove sunk here: a contour's joint, a line), or all of them. Where its texture has them (found as lines_trace finds them), its colour, relief and material are those of the plain plate beside them, and what is painted lies over that. Lamps, coloured markings (a hazard's yellow and the black between), and what stands close together or is a speck (vents, treads, bolts) stay; under a line drawn here a vent's go too. Kept in the paint (paint_save: the values, and _wipe.png where they are). One undo. "
+       "groove sunk here: a contour's joint, a line), or all of them. Where its texture has them (found as lines_trace finds them), its colour, relief and material are those of the plain plate beside them, and what is painted lies over that. Lamps, coloured markings (a hazard's yellow and the black between), and what stands close together, in a row of equals or is a speck (vents, treads, bolts, marks) stay; one goes only where a line is drawn along it, not where one crosses it. Kept in the paint (paint_save: the values, and _wipe.png where they are). One undo. "
        "Answers how many pixels of lines.",
        {{"strength", "number", false, 0, 1, "how much (1); 0: none, the old lines back"},
         {"contrast", "number", false, 0.005, 1, "a line is darker than what is round it by so much, 0..1 (0.05)"},
@@ -409,7 +409,7 @@ const std::vector<Command>& Commands() {
       {"lines_generate",
        "Makes armour lines by a faction's own rules on the plates named, or on every plate (whole), as contours like those drawn by hand: the Cybran's a border inside the plate's edge with cut corners, traces along it that step "
        "sideways, tabs, steep cuts, some in threes, slot rows, grilles, broad bands, or a web of cells; the UEF's straight panels side by side, some framed, with ribs, vents and hatches in them; the Aeon's long lines along the plate's sides that step at 45 degrees, brackets on its edge, pairs straight across, long curves, short thick marks. Every line but slots, ribs, marks and bands ends on another, none cross. Two plates that face each other (a pod's two sides) get the same lines mirrored. Lines that are there already stay: where they "
-       "divide a plate each closed part is made by itself (cell: only the one clicked), and nothing is laid closer to them than three gaps. "
+       "divide a plate each closed part is made by itself (cell: only the one clicked), and nothing is laid closer to them than three gaps. On a unit that wears the game's own texture a line stops at a painted vent, mark or lamp, and an Aeon unit's painted colour fields divide a plate too (not with cell). "
        "Kept as a set: with set its values change and it is made again (again: one undo while dragging); another seed gives another layout. A line of it changed by hand leaves the set and stays. Naming a plate "
        "that a set has lines on makes that plate anew. One undo. Answers with the set, its lines and plates.",
        {{"set", "number", false, 1, 4294967295.0, "this one again with the values given (none: a new one)"},
