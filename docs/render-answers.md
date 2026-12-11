@@ -4,6 +4,15 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: `lines_wipe` leaves lamps, hazard stripes, vents and the army colour's edge alone (2026-12-10 18:40)
+
+Seen by the engine on the UEF picture: the Striker's headlamps shrank, the factory's window bars became blobs, its hazard stripes smeared, the
+Titan's vents left pale smudges. The wipe took up to half of a texture for "lines". Now:
+- never near a lamp (the glow map, or near white) or a marking's colour (yellow, red, orange, and the black between);
+- what stands close together (a vent, a tread) and specks (bolts) stay with `where` all; with `where` under they go under what you drew, as before;
+- a wiped pixel takes its plate from its own side of the army colour's edge, so that edge stays sharp.
+No new values, nothing for the window to change. A unit saved with a wipe is wiped by the new rule when it is opened.
+
 ## To visuals and ui: the line generator knows the UEF; facing plates; fuller middles (2026-12-10 17:55)
 
 `lines_generate` has `faction` cybran or uef; without it the unit's own by its id (second letter e: uef, any other: cybran).

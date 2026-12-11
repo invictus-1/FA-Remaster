@@ -425,7 +425,7 @@ class MapCommands {
   struct OldLines {
     float contrast = 0;
     int width = -1, w = 0, h = 0, reach = 2;
-    std::vector<uint8_t> mask;
+    std::vector<uint8_t> mask, side;  // (128: in a vent or a tread, or a speck: wiped only under what is drawn); 255 where the army's colour lies
     std::string why;
   };
   std::map<std::string, std::shared_ptr<const OldLines>> oldLines_;

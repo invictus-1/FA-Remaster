@@ -34,7 +34,7 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 90. To the UI track: "Generate" needs the faction (2026-12-10; not blocking)
+## 90. To the UI track: "Generate" needs the faction (done, main 6c60739f; 2026-12-10; not blocking)
 
 **What:** `lines_generate` has `faction` cybran or uef now (README "Armour lines by rules"). In the panel:
 1. A choice Cybran / UEF. Leave `faction` out for a new set: the unit's own by its id is taken; the set's answer and `paint_list`'s `sets` say

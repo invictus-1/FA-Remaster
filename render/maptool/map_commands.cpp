@@ -397,7 +397,7 @@ const std::vector<Command>& Commands() {
         {"unit", "text", false, 0, 0, "its blueprint id (the one open, or shown)"}}},
       {"lines_wipe",
        "Wipes the original's own painted lines off the open unit (the game's model and texture; not on a remastered one): those under what is painted here (within a line's width, or `near`, of a "
-       "groove sunk here: a contour's joint, a line), or all of them. Where its texture has them (found as lines_trace finds them), its colour, relief and material are those of the plain plate beside them, and what is painted lies over that. Kept in the paint (paint_save: the values, and _wipe.png where they are). One undo. "
+       "groove sunk here: a contour's joint, a line), or all of them. Where its texture has them (found as lines_trace finds them), its colour, relief and material are those of the plain plate beside them, and what is painted lies over that. Lamps, coloured markings (a hazard's yellow and the black between), and what stands close together or is a speck (vents, treads, bolts) stay; under a line drawn here a vent's go too. Kept in the paint (paint_save: the values, and _wipe.png where they are). One undo. "
        "Answers how many pixels of lines.",
        {{"strength", "number", false, 0, 1, "how much (1); 0: none, the old lines back"},
         {"contrast", "number", false, 0.005, 1, "a line is darker than what is round it by so much, 0..1 (0.05)"},
@@ -3650,8 +3650,8 @@ void MapCommands::DrawPaint(render::gfx::Device& device) {
     {  // [lines] the old painted lines' mask, for the paint's wipe
       const UnitPaint& p = paintHidden_ ? none : *PaintOf(unit);
       const std::shared_ptr<const OldLines> old = p.wipe > 0 ? OldLinesOf(unit, p.wipeContrast, p.wipeWidth) : nullptr;
-      if (old && !old->mask.empty()) skin->SetWipe(old->mask, old->w, old->h, old->reach);
-      else skin->SetWipe({}, 0, 0, 2);
+      if (old && !old->mask.empty()) skin->SetWipe(old->mask, old->side, old->w, old->h, old->reach);
+      else skin->SetWipe({}, {}, 0, 0, 2);
     }
     skin->Draw(device, world.models, world.textures, paintHidden_ ? none : *PaintOf(unit));
   }
