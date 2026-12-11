@@ -496,14 +496,18 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   LineRule& r = set.rule;
   auto number = [&](const char* value, float was) { return static_cast<float>(v[value].NumberOr(was)); };
   const std::string was = r.faction;
-  r.faction = LowerOf(v["faction"].StringOr(id ? r.faction : unit.size() > 1 && LowerOf(unit)[1] == 'e' ? "uef" : unit.size() > 1 && LowerOf(unit)[1] == 'a' ? "aeon" : "cybran"));  // (UEL0201)
-  if (r.faction != "cybran" && r.faction != "uef" && r.faction != "aeon") return Failed("faction is cybran, uef or aeon: the Seraphim's rules are not made yet"), true;
-  const bool uef = r.faction == "uef", aeon = r.faction == "aeon";
-  if (!id && (uef || aeon)) r.gap = size * (aeon ? 0.0035f : 0.003f), r.raise = r.gap * (aeon ? 0.25f : 0.5f);  // (finer ones)
+  r.faction = LowerOf(v["faction"].StringOr(id ? r.faction : unit.size() > 1 && LowerOf(unit)[1] == 'e' ? "uef" : unit.size() > 1 && LowerOf(unit)[1] == 'a' ? "aeon" : unit.size() > 1 && LowerOf(unit).substr(0, 2) == "xs" ? "seraphim" : "cybran"));  // (UEL0201)
+  if (r.faction != "cybran" && r.faction != "uef" && r.faction != "aeon" && r.faction != "seraphim") return Failed("faction is cybran, uef, aeon or seraphim"), true;
+  const bool uef = r.faction == "uef", aeon = r.faction == "aeon", sera = r.faction == "seraphim", round = aeon || sera;  // (round: their hulls are)
+  if (!id && (uef || round)) r.gap = size * (sera ? std::clamp(0.0075f * std::pow(2 / std::max(size, 0.1f), 0.45f), 0.003f, 0.0075f) : aeon ? 0.0035f : 0.003f), r.raise = r.gap * (round ? 0.25f : 0.5f);
   if (was != r.faction && std::fabs(r.angle - (was == "cybran" ? 30.0f : 45.0f)) < 1e-3f) r.angle = r.faction == "cybran" ? 30.0f : 45.0f;
-  if ((!id || (was == "aeon") != aeon) && std::fabs(set.bend - (id && was == "aeon" ? 45.0f : 20.0f)) < 1e-3f) set.bend = aeon ? 45.0f : 20.0f;  // (the Aeon's hulls are round)
+  const bool wasRound = was == "aeon" || was == "seraphim";
+  if ((!id || wasRound != round) && std::fabs(set.bend - (id && wasRound ? 45.0f : 20.0f)) < 1e-3f) set.bend = round ? 45.0f : 20.0f;
+  if ((!id || (was == "seraphim") != sera) && std::fabs(set.least - (id && was == "seraphim" ? 0.014f : 0.025f)) < 1e-4f) set.least = sera ? 0.014f : 0.025f;  // (their pointed hulls have narrow sides)
   r.pattern = LowerOf(v["pattern"].StringOr(was != r.faction && r.pattern != "border" ? "full" : r.pattern));
-  if (aeon ? r.pattern != "full" && r.pattern != "flow" && r.pattern != "brackets" && r.pattern != "sweeps" && r.pattern != "circuit" && r.pattern != "border"
+  if (sera && r.pattern != "full" && r.pattern != "rings" && r.pattern != "ovals" && r.pattern != "veins" && r.pattern != "border") return Failed("pattern is full, rings, ovals, veins or border"), true;
+  if (sera) {
+  } else if (aeon ? r.pattern != "full" && r.pattern != "flow" && r.pattern != "brackets" && r.pattern != "sweeps" && r.pattern != "circuit" && r.pattern != "border"
       : uef ? r.pattern != "full" && r.pattern != "panels" && r.pattern != "ribs" && r.pattern != "border" : r.pattern != "full" && r.pattern != "traces" && r.pattern != "cuts" && r.pattern != "border" && r.pattern != "web")
     return Failed(aeon ? "pattern is full, flow, brackets, sweeps, circuit or border" : uef ? "pattern is full, panels, ribs or border" : "pattern is full, traces, cuts, border or web"), true;
   const float rises = std::fabs(r.raise - r.gap * 0.5f) < r.gap * 1e-3f ? 0.5f : std::fabs(r.raise - r.gap * 0.25f) < r.gap * 1e-3f ? 0.25f : 0.0f;  // (the usual share of the gap: it goes with it)
@@ -706,7 +710,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
     if (fielded) out = BordersOf(sheet, paint->w, paint->h, fieldAt, grain);
     return out;
   };
-  const int reachOfMark = paint->reach / 2;
+  const int reachOfMark = sera ? 0 : paint->reach / 2;
   auto marked = [&](FlatPoint worn) {
     if (paint->marks.empty()) return false;
     const auto [x, y] = pixelOf(worn);
@@ -726,6 +730,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   own.origin = "gen", own.layer = set.layer, own.set = set.id;
   own.raise[0] = own.raise[1] = r.raise;
   if (aeon) own.edge = 0.2f, own.color[0] = own.color[1] = 0.05f, own.color[2] = 0.055f;  // (its lines are thin and dark, not pale cuts)
+  if (sera) own.army = 1, own.depth = 0.5f, own.edge = 0.8f;  // (its lines are inlaid in the army's colour)
   size_t lines = 0, plates = 0, bare = 0;
   float length = 0;
   struct PlateMade {
@@ -1017,7 +1022,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           size_t end = i + 1;
           float l = 0;
           for (; end < whole.size() && !whole[end].starts; ++end) l += Length(whole[end].at - whole[end - 1].at) * scale;
-          if (l < shortest * (met ? 4.0f : 1.0f)) whole.erase(whole.begin() + static_cast<std::ptrdiff_t>(i), whole.begin() + static_cast<std::ptrdiff_t>(end));
+          if (l < shortest * (met && !sera ? 4.0f : 1.0f)) whole.erase(whole.begin() + static_cast<std::ptrdiff_t>(i), whole.begin() + static_cast<std::ptrdiff_t>(end));
           else i = end;
         }
       s.points = Simpler(whole, least);

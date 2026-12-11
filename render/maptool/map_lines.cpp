@@ -732,6 +732,60 @@ static void KeepSlats(const std::vector<uint8_t>& lines, int w, int h, int reach
   }
 }
 
+// A Seraphim's lines are strokes of the army's colour (`army`, 0..255): `bands`, the strokes no wider than about 2k + 1 pixels, with the small
+// rings and dots they run into; `fields`, its wide areas.
+static void BandsOf(const std::vector<uint8_t>& army, int w, int h, int k, std::vector<uint8_t>* bands, std::vector<uint8_t>* fields) {
+  auto disc = [&](const std::vector<uint8_t>& in, int r, uint8_t look) {  // (the pixels with one of `look` within r of them)
+    std::vector<std::array<int, 2>> round;
+    for (int y = -r; y <= r; ++y)
+      for (int x = -r; x <= r; ++x)
+        if (x * x + y * y <= r * r + r) round.push_back({x, y});
+    std::vector<uint8_t> out(in.size(), 0);
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        const size_t i = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+        if (in[i] == look) {
+          out[i] = 1;
+          continue;
+        }
+        for (const auto& [a, b] : round)
+          if (x + a >= 0 && y + b >= 0 && x + a < w && y + b < h && in[static_cast<size_t>(y + b) * static_cast<size_t>(w) + static_cast<size_t>(x + a)] == look) {
+            out[i] = 1;
+            break;
+          }
+      }
+    return out;
+  };
+  // what hangs together, in either of two: too small, it goes
+  auto drop = [&](std::vector<uint8_t>* of, int least) {
+    std::vector<uint8_t> met(of->size(), 0);
+    std::vector<size_t> part;
+    for (size_t first = 0; first < of->size(); ++first) {
+      if (!(*of)[first] || met[first]) continue;
+      part.assign(1, first), met[first] = 1;
+      int x0 = w, x1 = 0, y0 = h, y1 = 0;
+      for (size_t n = 0; n < part.size(); ++n) {
+        const int x = static_cast<int>(part[n] % static_cast<size_t>(w)), y = static_cast<int>(part[n] / static_cast<size_t>(w));
+        x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        for (int b = std::max(y - 1, 0); b <= std::min(y + 1, h - 1); ++b)
+          for (int a = std::max(x - 1, 0); a <= std::min(x + 1, w - 1); ++a)
+            if (const size_t to = static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a); (*of)[to] && !met[to]) met[to] = 1, part.push_back(to);
+      }
+      if (std::max(x1 - x0, y1 - y0) + 1 < least)
+        for (const size_t i : part) (*of)[i] = 0;
+    }
+  };
+  std::vector<uint8_t> full(army.size());
+  for (size_t i = 0; i < army.size(); ++i) full[i] = army[i] > 70;
+  std::vector<uint8_t> in = disc(full, k, 0);  // (its wide areas: what a disc of k fits in)
+  for (uint8_t& b : in) b = !b;
+  *fields = disc(in, k, 1);
+  drop(fields, k * 7);  // (a dot at a line's end, a ring's middle)
+  const std::vector<uint8_t> by = disc(*fields, 2, 1);
+  bands->resize(army.size());
+  for (size_t i = 0; i < army.size(); ++i) (*bands)[i] = army[i] > 24 && !by[i];
+}
+
 // The original's own painted lines in its colour texture, one pixel wider all round (their soft edges), found once for these values. 255: a line
 // on a plain plate. 128: one of many side by side (a vent, a tread), a mark or a speck: wiped only where a line is drawn along it. Never near a lamp or a marking's
 // colour (the black between a hazard's yellow too). `side`: where the army's colour lies, the lines across it filled.
@@ -774,12 +828,28 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
       return shine[(static_cast<size_t>(y) * static_cast<size_t>(second.width) + static_cast<size_t>(x)) * 4 + static_cast<size_t>(channel)];
     };
     const bool inColor = !old->lods.empty() && old->lods[0].faction == 3;
+    std::vector<uint8_t> bands, fields;  // (a Seraphim's: its lines by the army's colour; the grain of its metal stays)
+    int band = 0;
+    if (inColor) {
+      std::vector<uint8_t> own(all);
+      for (size_t i = 0; i < all; ++i) own[i] = rgba[i * 4 + 3];
+      band = width > 0 ? std::clamp(width, 1, 6) : w >= 2048 ? 6 : w >= 1024 ? 4 : w >= 512 ? 3 : 2;
+      BandsOf(own, w, h, band, &bands, &fields), lines = bands;
+      const std::vector<float> near = Spread(std::vector<float>(bands.begin(), bands.end()), w, h, 2, true);  // (their faint glow, spilt a pixel or two over their sides)
+      for (size_t i = 0; i < all; ++i) lines[i] = bands[i] || (near[i] > 0 && shineAt(i, 2) > 16 && !fields[i]);
+    }
+    std::vector<uint8_t> shines(all);
+    for (size_t i = 0; i < all; ++i) shines[i] = shineAt(i, 2) > (inColor ? 60 : 8);
+    if (inColor) {  // (its lines glow a little themselves: a lamp is an area)
+      const std::vector<float> round = Crowd(shines, w, h, reach * 2);
+      for (size_t i = 0; i < all; ++i) shines[i] = shines[i] && round[i] > 0.7f;
+    }
     std::vector<float> lamp(all), army(all);
     std::vector<uint8_t> marked(all);
     for (size_t i = 0; i < all; ++i) {
       const uint8_t* c = &rgba[i * 4];
       const int most = std::max({c[0], c[1], c[2]}), least = std::min({c[0], c[1], c[2]});
-      lamp[i] = shineAt(i, 2) > 8 || most > 200 ? 1.0f : 0.0f;
+      lamp[i] = shines[i] || most > 200 ? 1.0f : 0.0f;
       marked[i] = most - least > 48 && c[2] < most - 24;  // (yellow, red, orange; not the blue of steel)
       army[i] = (inColor ? c[3] : shineAt(i, 3)) > 24 ? 1.0f : 0.0f;
     }
@@ -887,21 +957,32 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
             if (const size_t to = static_cast<size_t>(d) * static_cast<size_t>(w) + static_cast<size_t>(e); lines[to]) vent[to] = 1;
       }
     }
-    KeepSlats(lines, w, h, reach, &vent);
+    if (inColor) std::fill(vent.begin(), vent.end(), 0.0f);
+    else KeepSlats(lines, w, h, reach, &vent);
     std::vector<float> f(all);
     for (size_t i = 0; i < all; ++i) f[i] = !lines[i] ? 0.0f : vent[i] > 0 ? 1.0f : 2.0f;
     f = Spread(f, w, h, 1, true);
     made->mask.resize(all), made->side.resize(all);
     for (size_t i = 0; i < all; ++i) {
       made->mask[i] = lamp[i] > 0 || marking[i] > 0 ? 0 : f[i] > 1 ? 255 : f[i] > 0 ? 128 : 0;
-      made->side[i] = army[i] > 0 ? 255 : 0;
+      made->side[i] = (inColor ? fields[i] > 0 : army[i] > 0) ? 255 : 0;
     }
     // [generate] what a made line keeps off: the lamps, and what stays of the strokes where it stands out from its plate (not a circuit's grey on grey)
     std::vector<float> plain(all);
     for (size_t i = 0; i < all; ++i) plain[i] = (rgba[i * 4] * 0.299f + rgba[i * 4 + 1] * 0.587f + rgba[i * 4 + 2] * 0.114f) / 255;
     const std::vector<float> closed = Spread(Spread(plain, w, h, reach + 1, true), w, h, reach + 1, false);
     made->marks.resize(all);
-    for (size_t i = 0; i < all; ++i) made->marks[i] = (shineAt(i, 2) > 60 || (lines[i] && vent[i] > 0 && closed[i] - plain[i] > 0.12f)) ? 1 : 0;
+    std::vector<float> pale(inColor ? all : 0);  // (glass, pale inlays and treads between a Seraphim's dark metal)
+    if (inColor) {
+      auto bright = [&](size_t i) { return std::max({rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]}); };
+      std::array<size_t, 256> many{};
+      for (size_t i = 0; i < all; ++i) ++many[bright(i)];
+      int middle = 0;
+      for (size_t n = many[0]; n * 2 < all && middle < 255;) n += many[static_cast<size_t>(++middle)];
+      for (size_t i = 0; i < all; ++i) pale[i] = bright(i) > std::max(75, middle * 4) ? 1.0f : 0.0f;
+    }
+    if (inColor) pale = Spread(Spread(pale, w, h, reach * 5, true), w, h, reach * 4, false);
+    for (size_t i = 0; i < all; ++i) made->marks[i] = ((inColor ? shines[i] > 0 : shineAt(i, 2) > 60) || (inColor && pale[i] > 0) || (lines[i] && vent[i] > 0 && closed[i] - plain[i] > 0.12f) || (inColor && fields[i])) ? 1 : 0;
     std::vector<uint8_t> met(all, 0);
     for (size_t first = 0; first < all; ++first) {  // (a speck is no mark)
       if (!made->marks[first] || met[first]) continue;
@@ -948,7 +1029,7 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
         }
       }
     }
-    made->reach = reach;
+    made->reach = std::max(reach, band + 1);
   }
   oldLines_[unit] = made;
   return made;
