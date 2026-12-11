@@ -3410,6 +3410,21 @@ static void JoinPoints(const render::UnitSurface& surface, const std::string& si
   JoinPoints(surface, side, least, off, to, deep - 1, path);
 }
 
+// [lines] The stretches of a stroke on another part than the rest of it, for its answer (`json` gets them, each with its ends) and in words.
+static std::string StrayNote(const std::vector<PaintStray>& strays, const render::Model& model, std::string* json) {
+  std::string list, note;
+  for (const PaintStray& s : strays) {
+    const std::string part = static_cast<size_t>(s.bone) < model.bones.size() ? model.bones[static_cast<size_t>(s.bone)].name : "";
+    const float over = std::round(s.over * model.scale * 1e4f) / 1e4f;
+    list += (list.empty() ? "" : ",") + std::string("{\"from\":") + Triple(s.from) + ",\"to\":" + Triple(s.to) + (s.over == 0 ? ",\"breaks\":true" : ",\"over\":" + Number(over)) + ",\"part\":" + Quoted(part) + "}";
+    if (!note.empty()) continue;
+    note = s.over == 0 ? std::string("it breaks off: the unit has no surface in between") : "a piece of it lies on another surface (" + part + "), " + Number(std::fabs(over)) + (over > 0 ? " above" : " under") + " the rest";
+  }
+  if (strays.empty()) return "";
+  json->insert(json->size() - 1, ",\"stray\":[" + list + "]");
+  return note + (strays.size() > 1 ? ", and " + std::to_string(strays.size() - 1) + " more such" : "") + "; stray gives where";
+}
+
 // Where `to` goes for the path from `from` on to turn by a multiple of so many degrees (`before`: the way it came; none yet: level and upright count, and only where it is near one).
 static render::Vec3 Snapped(const PaintPoint& from, const render::Vec3* before, const PaintPoint& to, float degrees) {
   const render::Vec3 n = Normalize(from.normal + to.normal), v = to.at - from.at;
@@ -3868,14 +3883,19 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     const float size = Length(model->boundsMax - model->boundsMin);
     if (!surface) return failed("the model of " + unit + " cannot be painted on");
     const std::string side = Lower(v["from"].StringOr("nearest"));
+    constexpr float kStray = 0.006f;  // [lines] of the unit's size: what is farther from where it should lie is said
+    size_t farOff = 0, farPlace = 0;
+    float farBy = 0;
     const std::vector<std::string> sides = {"nearest", "outside", "front", "back", "left", "right", "above", "below"};
     if (std::find(sides.begin(), sides.end(), side) == sides.end()) return failed("from is nearest, outside, front, back, left, right, above or below");
     if (!v["places"].items.empty()) {
       std::vector<PaintPoint> corners;
       for (const JsonValue& at : v["places"].items) {
         PaintPoint point;
+        const render::Vec3 asked{static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number), static_cast<float>(at.items[2].number)};
         if (!PlaceOn(*surface, {static_cast<float>(at.items[0].number), static_cast<float>(at.items[1].number), static_cast<float>(at.items[2].number)}, side, &point))
           return failed("nothing of " + unit + " is at " + Number(at.items[0].number) + ", " + Number(at.items[1].number) + ", " + Number(at.items[2].number) + (side == "nearest" || side == "outside" ? "" : " seen from its " + side));
+        if (const float off = Length(point.at - asked); (side == "nearest" || side == "outside") && off > size * kStray && ++farOff == 1) farPlace = corners.size() + 1, farBy = off;
         if (const float snap = static_cast<float>(v["snap"].NumberOr(0)); snap > 0 && !corners.empty()) {
           const render::Vec3 way = corners.size() > 1 ? corners.back().at - corners[corners.size() - 2].at : render::Vec3{};
           PaintPoint snapped;
@@ -3908,7 +3928,9 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     const std::string snapped = SnapToLines(v, unit, reach, &s);
     if (s.Area() && s.points.size() > 64) return failed("a " + s.kind + " has 64 corners at most");
     if ((s.kind == "contour" || s.kind == "heat") && s.points.size() < 2) return failed("a " + s.kind + " needs two places at least" + (s.kind == "heat" ? ": the nozzle's, then where the stain ends" : ""));
+    std::vector<PaintStray> strays;
     if (!s.Area() && v["inside"].kind != JsonValue::Number && !Yes(v["outline"], false)) {
+      if (s.Lined() || s.Brushed()) strays = StraysOf(*surface, s.points, size * kStray);
       const float least = std::max(s.size / std::max(model->scale, 1e-6f) * 0.03f, size * 0.0002f);
       // (a contour run on to the face's edge keeps its own first and last place, so that paint_set can run it anew)
       const PaintPoint first = s.points.front(), last = s.points.back();
@@ -3931,11 +3953,16 @@ bool MapCommands::DoPaint(const std::string& name, const JsonValue& v, bool* ove
     std::string json = StrokeJson(s, *model, false);
     if (!snapped.empty()) json.insert(json.size() - 1, ",\"snapped\":" + Quoted(snapped));  // [lines]
     if (s.kind == "plating") json.insert(json.size() - 1, ",\"plates\":" + std::to_string(PlateCount(s, *model)));
-    if (s.kind == "mark" || s.Brushed() || s.kind == "vent" || s.Area()) {
+    std::string note = StrayNote(strays, *model, &json);
+    if (v["window"].items.size() == 3) note.clear();  // (drawn by hand: seen there)
+    if (farOff)
+      note = "place " + std::to_string(farPlace) + (farOff > 1 ? " and " + std::to_string(farOff - 1) + " more" : "") + " of those given is " + Number(std::round(farBy * model->scale * 1e4) / 1e4) + " away from the unit's surface, where it was put" + (note.empty() ? "" : "; and ") + note;
+    if (s.kind != "mark" && !s.Brushed() && s.kind != "vent" && !s.Area()) {
+      if (!note.empty()) json.insert(json.size() - 1, ",\"note\":" + Quoted(note));
+    } else {
       bool folds = false;
       const int n = SharedPlaces(*surface, s, *model, &folds);
-      std::string note;
-      if (folds) note = "the texture under it is laid twice here, mirrored (the plate's halves share it): it comes out split and reversed; move it to one side of the middle";
+      if (folds) note += (note.empty() ? "" : "; and ") + std::string("the texture under it is laid twice here, mirrored (the plate's halves share it): it comes out split and reversed; move it to one side of the middle");
       const float onFace = BoxOnFace(*surface, s, *model);
       if (onFace < 0.9f) {
         json.insert(json.size() - 1, ",\"on_face\":" + Number(std::round(onFace * 100) / 100));
