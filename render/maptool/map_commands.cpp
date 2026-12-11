@@ -408,7 +408,7 @@ const std::vector<Command>& Commands() {
         {"unit", "text", false, 0, 0, "its blueprint id (the one open)"}}},
       {"lines_generate",
        "Makes armour lines by a faction's own rules on the plates named, or on every plate (whole), as contours like those drawn by hand: the Cybran's a border inside the plate's edge with cut corners, traces along it that step "
-       "sideways, tabs, steep cuts, some in threes, slot rows, grilles, broad bands, or a web of cells; the UEF's straight panels side by side, some framed, with ribs, vents and hatches in them. Every line but slots, ribs and bands ends on another, none cross. Two plates that face each other (a pod's two sides) get the same lines mirrored. Lines that are there already stay: where they "
+       "sideways, tabs, steep cuts, some in threes, slot rows, grilles, broad bands, or a web of cells; the UEF's straight panels side by side, some framed, with ribs, vents and hatches in them; the Aeon's long lines along the plate's sides that step at 45 degrees, brackets on its edge, pairs straight across, long curves, short thick marks. Every line but slots, ribs, marks and bands ends on another, none cross. Two plates that face each other (a pod's two sides) get the same lines mirrored. Lines that are there already stay: where they "
        "divide a plate each closed part is made by itself (cell: only the one clicked), and nothing is laid closer to them than three gaps. "
        "Kept as a set: with set its values change and it is made again (again: one undo while dragging); another seed gives another layout. A line of it changed by hand leaves the set and stays. Naming a plate "
        "that a set has lines on makes that plate anew. One undo. Answers with the set, its lines and plates.",
@@ -423,23 +423,23 @@ const std::vector<Command>& Commands() {
         {"cell", "yesno", false, 0, 0, "each place means only the closed part it lies in, between the lines that are there (no)"},
         {"whole", "yesno", false, 0, 0, "every plate of the unit that is large enough; those another set has stay as they are, and of plates that wear the same part of the texture only the largest is taken (no)"},
         {"least", "number", false, 0.005, 1, "whole: the narrowest plate, in shares of the unit's longest side (0.025)"},
-        {"faction", "text", false, 0, 0, "whose rules: cybran or uef (the unit's own by its id; cybran for any other). Changed on a set: pattern and angle become that faction's"},
-        {"pattern", "text", false, 0, 0, "cybran: full, traces (the border and what runs along), cuts (the border, tabs and cuts), border or web (the border and cells of five and six sides); uef: full, panels (the border and panels, nothing in them), ribs (more of them ribbed), border (full)"},
+        {"faction", "text", false, 0, 0, "whose rules: cybran, uef or aeon (the unit's own by its id; cybran for any other, the Seraphim's are not made yet). Changed on a set: pattern, angle and bend become that faction's"},
+        {"pattern", "text", false, 0, 0, "cybran: full, traces (the border and what runs along), cuts (the border, tabs and cuts), border or web (the border and cells of five and six sides); uef: full, panels (the border and panels, nothing in them), ribs (more of them ribbed), border; aeon: full, flow (the long lines alone), brackets, sweeps (the curves), circuit (a close maze), border (full)"},
         {"density", "number", false, 0, 1, "how many lines: 0 few and wide apart, 1 many (0.5)"},
         {"inset", "number", false, 0, 10, "how far the border lies from the plate's edge, world units (0: by the plate's width)"},
         {"border", "number", false, 0, 2, "lines of the border: 0 none, 1, or 2 side by side (1)"},
         {"corners", "number", false, 0, 2, "how much of the border's sharp corners is cut off, 0 none (1)"},
         {"open", "number", false, 0, 1, "how often a border is left out, open on a side or keeps corners uncut: 0 never, every plate alike (0.5)"},
-        {"slots", "number", false, 0, 4, "rows of three to eight short bars on a plate, at most; uef: panels with ribs or broad slots (1)"},
+        {"slots", "number", false, 0, 4, "rows of three to eight short bars on a plate, at most; uef: panels with ribs or broad slots; aeon: groups of two to four short marks (1)"},
         {"grilles", "number", false, 0, 4, "framed grilles on a plate, at most; on large plates only; uef: framed vents (1)"},
-        {"angle", "number", false, 10, 80, "the angle a trace steps sideways at, degrees to the plate's long way (30; uef 45)"},
+        {"angle", "number", false, 10, 80, "the angle a trace steps sideways at, degrees to the plate's long way (30; uef and aeon 45)"},
         {"cut", "number", false, 20, 90, "cybran: the angle the cuts stand at, degrees to the plate's long way (60)"},
         {"bands", "number", false, 0, 6, "broad bands on a plate, at most (1: about one plate in three has one); uef: how many of the bar panels have broad slots instead of ribs"},
         {"gap", "number", false, 0.0005, 10, "each joint's width, world units (by the unit's size)"},
         {"raise", "number", false, 0, 10, "each side raised so far, world units (half the gap)"},
         {"seed", "number", false, 1, 1000000, "another layout of the same values (1)"},
         {"next", "yesno", false, 0, 0, "set: the next seed (no)"},
-        {"bend", "number", false, 1, 60, "surfaces that turn no more than so many degrees are one plate (20)"},
+        {"bend", "number", false, 1, 60, "surfaces that turn no more than so many degrees are one plate (20; aeon 45: their hulls are round)"},
         {"mirror", "yesno", false, 0, 0, "the same on the unit's other side; a plate across the middle is made the same on both its halves (yes)"},
         {"layer", "text", false, 0, 0, "the layer's name (Lines; made on top when there is none)"},
         {"again", "yesno", false, 0, 0, "in place of the last change (a slider being dragged: one undo)"},

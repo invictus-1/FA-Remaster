@@ -34,6 +34,16 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 91. To the ui: the Aeon's choice in Armour lines > Generate (2026-12-11)
+
+**Why:** `lines_generate` has `faction` aeon now (docs/render-answers.md, "armour lines by the Aeon's rules"). Not blocking: by command it works.
+**What:** in the panel's Generate part:
+- The faction choice: Cybran, UEF, Aeon; on a unit with second letter a Aeon is the first value.
+- Its patterns: full, flow, brackets, sweeps, circuit, border.
+- First values for Aeon: angle 45, bend ("One plate up to") 45, gap 0.0035 of the unit's size. The panel sends `bend` always, so with 20 it would undo the Aeon's own.
+- Hidden or greyed for Aeon: Cuts (`cut`), Bands, Grilles. `slots`: "Short marks".
+- The Seraphim are refused for now ("the Seraphim's rules are not made yet").
+
 ## 90. To the UI track: "Generate" needs the faction (done, main 6c60739f; 2026-12-10; not blocking)
 
 **What:** `lines_generate` has `faction` cybran or uef now (README "Armour lines by rules"). In the panel:

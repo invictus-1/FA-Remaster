@@ -368,14 +368,16 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   LineRule& r = set.rule;
   auto number = [&](const char* value, float was) { return static_cast<float>(v[value].NumberOr(was)); };
   const std::string was = r.faction;
-  r.faction = LowerOf(v["faction"].StringOr(id ? r.faction : unit.size() > 1 && LowerOf(unit)[1] == 'e' ? "uef" : "cybran"));  // (UEL0201)
-  if (r.faction != "cybran" && r.faction != "uef") return Failed("faction is cybran or uef: the others' rules are not made yet"), true;
-  const bool uef = r.faction == "uef";
-  if (!id && uef) r.gap = size * 0.003f, r.raise = r.gap * 0.5f;  // (finer ones)
-  if (was != r.faction && std::fabs(r.angle - (uef ? 30.0f : 45.0f)) < 1e-3f) r.angle = uef ? 45.0f : 30.0f;
+  r.faction = LowerOf(v["faction"].StringOr(id ? r.faction : unit.size() > 1 && LowerOf(unit)[1] == 'e' ? "uef" : unit.size() > 1 && LowerOf(unit)[1] == 'a' ? "aeon" : "cybran"));  // (UEL0201)
+  if (r.faction != "cybran" && r.faction != "uef" && r.faction != "aeon") return Failed("faction is cybran, uef or aeon: the Seraphim's rules are not made yet"), true;
+  const bool uef = r.faction == "uef", aeon = r.faction == "aeon";
+  if (!id && (uef || aeon)) r.gap = size * (aeon ? 0.0035f : 0.003f), r.raise = r.gap * 0.5f;  // (finer ones)
+  if (was != r.faction && std::fabs(r.angle - (was == "cybran" ? 30.0f : 45.0f)) < 1e-3f) r.angle = r.faction == "cybran" ? 30.0f : 45.0f;
+  if ((!id || (was == "aeon") != aeon) && std::fabs(set.bend - (id && was == "aeon" ? 45.0f : 20.0f)) < 1e-3f) set.bend = aeon ? 45.0f : 20.0f;  // (the Aeon's hulls are round)
   r.pattern = LowerOf(v["pattern"].StringOr(was != r.faction && r.pattern != "border" ? "full" : r.pattern));
-  if (uef ? r.pattern != "full" && r.pattern != "panels" && r.pattern != "ribs" && r.pattern != "border" : r.pattern != "full" && r.pattern != "traces" && r.pattern != "cuts" && r.pattern != "border" && r.pattern != "web")
-    return Failed(uef ? "pattern is full, panels, ribs or border" : "pattern is full, traces, cuts, border or web"), true;
+  if (aeon ? r.pattern != "full" && r.pattern != "flow" && r.pattern != "brackets" && r.pattern != "sweeps" && r.pattern != "circuit" && r.pattern != "border"
+      : uef ? r.pattern != "full" && r.pattern != "panels" && r.pattern != "ribs" && r.pattern != "border" : r.pattern != "full" && r.pattern != "traces" && r.pattern != "cuts" && r.pattern != "border" && r.pattern != "web")
+    return Failed(aeon ? "pattern is full, flow, brackets, sweeps, circuit or border" : uef ? "pattern is full, panels, ribs or border" : "pattern is full, traces, cuts, border or web"), true;
   const bool half = std::fabs(r.raise - r.gap * 0.5f) < r.gap * 1e-3f;
   r.density = number("density", r.density), r.inset = number("inset", r.inset), r.corners = number("corners", r.corners), r.angle = number("angle", r.angle), r.cut = number("cut", r.cut);
   r.gap = number("gap", r.gap), r.raise = number("raise", half ? r.gap * 0.5f : r.raise), r.border = static_cast<int>(number("border", static_cast<float>(r.border))), r.bands = static_cast<int>(number("bands", static_cast<float>(r.bands)));
@@ -437,7 +439,11 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           }
     std::vector<int> order(faces->All().size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return faces->All()[static_cast<size_t>(a)].area > faces->All()[static_cast<size_t>(b)].area; });
+    auto seen = [&](int i) {  // (of two alike that wear the same part, a wing's top and its underside, the upper one)
+      const UnitFace& f = faces->All()[static_cast<size_t>(i)];
+      return f.area * (aeon && f.normal.y > 0.3f ? 1.1f : 1.0f);
+    };
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return seen(a) > seen(b); });
     std::vector<uint8_t> worn(256 * 256);  // (where plates wear the same part of the texture the largest gets the lines, the others show them too: two layouts there would cross)
     for (const int i : order) {
       const UnitFace& f = faces->All()[static_cast<size_t>(i)];

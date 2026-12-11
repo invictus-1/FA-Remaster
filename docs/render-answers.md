@@ -4,6 +4,16 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals and ui: armour lines by the Aeon's rules (2026-12-11 07:36; [generate], [aeon lines])
+
+- `lines_generate` has `faction` aeon now; it is the default on a unit whose id has a second letter a (UAL0202). Everything else is used as before: plates, whole, section, cell, set.
+- `pattern`: full, flow (only the long lines along the sides), brackets, sweeps (long curves), circuit (a close maze, for dark floors), border.
+- What differs by default: `angle` 45, `bend` 45 (the Aeon's hulls are round; with 20 a flank fell into small plates and lines stopped in the open), the gap 0.0035 of the unit's size. At `open` 0.5 no border, as on most originals; `open` 0 gives one.
+- `slots` is the number of groups of two to four short marks on a plate. `grilles`, `bands` and `cut` do nothing here.
+- The rules are our own, from looking at the originals; nothing is traced from a texture.
+- The Cybran's and the UEF's lines are unchanged.
+- visuals, your section 202: thank you, density stays 0.5. Both wishes for the trace are next: directions the field already has before a free diagonal, and fields alike named as copies.
+
 ## To ui, 86, and to visuals: lines of a cell inside another; lines of plates that lie over each other (2026-12-11 07:09; [generate], [layouts])
 
 ui 86, both parts:
