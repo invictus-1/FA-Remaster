@@ -17,6 +17,7 @@
 #include <optional>
 
 #include "../dds.h"
+#include "../jobs.h"
 #include "../world.h"
 #include "map_commands.h"
 
@@ -818,20 +819,26 @@ bool MapCommands::DoLines(const std::string& name, const JsonValue& v) {
     model.layer = layer->id;
     const float off = size * 0.03f;  // (a guide place further than this from our model is not on it)
     size_t made2 = 0, points = 0, dropped = 0;
-    for (size_t k = 0; k < made->chains.size(); ++k) {
-      UnitStroke s = model;
+    std::vector<std::vector<PaintPoint>> lain(made->chains.size());
+    std::vector<size_t> astray(made->chains.size(), 0);
+    render::Jobs::Shared().Run(static_cast<int>(lain.size()), [&](int n) {
+      const size_t k = static_cast<size_t>(n);
       for (size_t i = 0; i <= made->chains[k].size(); ++i) {
         if (i == made->chains[k].size() && !made->closed[k]) break;
         PaintPoint q;
         float uv[2];
         const Vec3 at = made->chains[k][i % made->chains[k].size()];
         if (!NearestOn(*surface, at, -1, &q, uv) || Length(q.at - at) > off) {
-          ++dropped;
+          ++astray[k];
           continue;
         }
-        q.starts = s.points.empty();
-        s.points.push_back(q);
+        q.starts = lain[k].empty();
+        lain[k].push_back(q);
       }
+    });
+    for (size_t k = 0; k < made->chains.size(); ++k) {
+      UnitStroke s = model;
+      s.points = std::move(lain[k]), dropped += astray[k];
       if (s.points.size() < 2) continue;
       if (p.strokes.size() >= 5000) return Failed("a unit has 5000 strokes at most: " + std::to_string(made2) + " made before that"), true;
       s.id = p.next++;

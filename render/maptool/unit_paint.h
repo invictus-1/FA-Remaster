@@ -201,7 +201,9 @@ class PaintSheet {
     uint32_t triangle = 0, side = 0, first = 0, count = 0;
   };
   struct Made {
-    UnitStroke of;
+    UnitStroke of;            // its sizes in model units
+    UnitStroke from;          // as it is in the paint
+    float scale = 1;          // the model's then
     std::vector<Side> sides;
     std::vector<Entry> entries;  // by tile
     float slack = 0, measure = 1;  // measure: a finish's
@@ -230,7 +232,9 @@ class PaintSheet {
   std::shared_ptr<const Made> Make(const UnitStroke& stroke, const render::Model& model) const;
   void PaintTile(uint32_t tile, const std::vector<std::pair<const Made*, float>>& strokes);
   void FillGutter(uint32_t tile);
-  bool DropAt(const Made& made, const Entry& entry, render::Vec3 p, render::Vec3 n, float texel, Drop* drop) const;
+  bool DropAt(const Made& made, const Entry& entry, render::Vec3 p, render::Vec3 n, float texel, float far2, Drop* drop) const;
+  float Slack(const Made& made, const Side& side) const;  // how far over a face a piece may lie and still be on it
+  float Far2(const Made& made, const Side& side, float texel) const;  // past this from a piece, squared, DropAt finds nothing of it
 
   std::shared_ptr<const render::UnitSurface> surface_;
   int width_, height_, tile_ = 64, across_ = 0;
