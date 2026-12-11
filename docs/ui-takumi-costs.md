@@ -49,6 +49,12 @@ for 459 lines, from 695).
 
 One run beside other programs had pictures of up to 0.6 s; three quiet ones had none.
 
+**A long session (2026-12-10 21:15, `long.txt`, `long2.txt`, window behind):** ten rounds of six units, Textures, Parts with a turret set and
+taken back, Lights, Sound, Effects, the Map's tools and Rocks, about 50 s a round. Private memory 3.60 GB at the start, 4.10 after the first six units,
+4.38 after the second round, then 4.44 to 4.47 at the same point of rounds 3 to 10: it does not grow. No page's longest picture grows either
+(units 0.12 s, Textures 0.12, Parts 0.08, Sound 0.01, Map 0.01, Rocks 0.10). Twelve rounds of drawing on one plate (48 strokes): 4.4 GB after the first, 4.3
+after the last. The pictures there get slower, 30 to 148 ms the longest: every stroke of the place is painted again (request 85).
+
 ## The ranking
 
 1. **Every change on a unit with many strokes (renderer, `PaintSheet::Paint` / `UnitSkin::Draw`).** It is what a hand
@@ -75,4 +81,4 @@ moving hand (4.4 ms a picture on the map). "Next picture": from the button's rel
 
 ## Not covered
 
-- Idle in front (30 pictures a second), other maps and units, long sessions (does memory grow), the Sound and Rocks pages.
+- Idle in front (30 pictures a second), other maps, sessions of hours, sounds played one after the other.

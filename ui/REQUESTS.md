@@ -3376,6 +3376,16 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
 - **Answer:** as asked. In the window (k1 to k3.txt): the longest picture at undo and redo is 0.02 to 0.07 s, at Keep 0.08 and 0.16 s (two runs),
   at five more cliffs 0.16 s (7 s in all). Two quick undos count as two; a page left while a rock is made keeps it for the next time.
 
+### 85. Takumi: every change repaints all strokes of that place, so one with many strokes gets slow (2026-12-10; not blocking)
+
+- **Measured** (UEL0202, 1920 x 1080, window behind, `_scratch/ui/costs/long3.txt`, one run): twelve rounds of a line, a row of bolts, a contour and a
+  colour stroke on the same plate, 48 strokes. The longest picture of a round grows from 30 ms (round 1) to 148 ms (round 12). With all 48 there, a
+  contour's Depth dragged: 50 ms a picture on average, the longest 140; a colour stroke: 35 ms, the longest 142; an undo: one of 125. The pictures
+  between are 4 ms.
+- **Read as:** since 82 only the place that changed is painted again, but there all its strokes are, in order. Which of them cost most is not measured.
+- **Asked:** while one stroke is being dragged or drawn, what lies under it kept as a picture, so that a step costs the stroke itself and those above it.
+  An undo or a click can stay as it is. A plate with about 50 strokes is rare today; it is what careful work by hand leads to.
+
 ## To the visuals track
 
 ### 1. The rebuilt UEF commander for the stock commander too (UEL0001)
