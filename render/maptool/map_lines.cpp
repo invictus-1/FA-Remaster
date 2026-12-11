@@ -20,6 +20,7 @@
 #include "../jobs.h"
 #include "../world.h"
 #include "map_commands.h"
+#include "map_textures.h"
 
 namespace maptool {
 
@@ -732,6 +733,55 @@ static void KeepSlats(const std::vector<uint8_t>& lines, int w, int h, int reach
   }
 }
 
+// [smears] Nothing goes by halves: of `lines`, a short piece that goes and hangs on something larger that stays (a grille's frame, its outermost
+// slat) stays with it; a crumb that stays in the midst of a line that goes, goes; and a band wider than any line (a dark seam between two) stays.
+static void WholeParts(const std::vector<uint8_t>& lines, int w, int h, int reach, std::vector<float>* keep) {
+  const size_t all = lines.size();
+  const std::vector<float> core = Spread(Spread(std::vector<float>(lines.begin(), lines.end()), w, h, reach + 1, false), w, h, reach + 1, true);
+  for (size_t i = 0; i < all; ++i)
+    if (lines[i] && core[i] > 0) (*keep)[i] = 1;
+  std::vector<int> of(all, -1);
+  struct Part {
+    bool stays;
+    int wide;
+    std::vector<size_t> pixels;
+  };
+  std::vector<Part> parts;
+  auto around = [&](size_t i, int far, auto&& each) {
+    const int x = static_cast<int>(i % static_cast<size_t>(w)), y = static_cast<int>(i / static_cast<size_t>(w));
+    for (int b = std::max(y - far, 0); b <= std::min(y + far, h - 1); ++b)
+      for (int a = std::max(x - far, 0); a <= std::min(x + far, w - 1); ++a) each(static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a));
+  };
+  for (size_t first = 0; first < all; ++first) {
+    if (!lines[first] || of[first] >= 0) continue;
+    const int number = static_cast<int>(parts.size());
+    Part p{(*keep)[first] > 0, 0, {first}};
+    of[first] = number;
+    int x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (size_t k = 0; k < p.pixels.size(); ++k) {
+      const int x = static_cast<int>(p.pixels[k] % static_cast<size_t>(w)), y = static_cast<int>(p.pixels[k] / static_cast<size_t>(w));
+      x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+      around(p.pixels[k], 1, [&](size_t to) {
+        if (lines[to] && of[to] < 0 && ((*keep)[to] > 0) == p.stays) of[to] = number, p.pixels.push_back(to);
+      });
+    }
+    p.wide = std::max(x1 - x0, y1 - y0) + 1;
+    parts.push_back(std::move(p));
+  }
+  for (const bool crumbs : {true, false})  // (first what would stay alone, then what hangs on what still stays)
+    for (Part& p : parts) {
+      if (p.stays != crumbs || p.wide > reach * (crumbs ? 5 : 12) || (crumbs && p.pixels.size() > static_cast<size_t>(reach * reach * 10))) continue;
+      size_t largest = 0;
+      for (const size_t i : p.pixels)
+        around(i, 2, [&](size_t to) {  // (a wiped pixel takes its neighbours along)
+          if (const int o = of[to]; o >= 0 && parts[static_cast<size_t>(o)].stays != p.stays) largest = std::max(largest, parts[static_cast<size_t>(o)].pixels.size());
+        });
+      if (largest < p.pixels.size() * (crumbs ? 2 : 3)) continue;
+      p.stays = !p.stays;
+      for (const size_t i : p.pixels) (*keep)[i] = p.stays ? 1.0f : 0.0f;
+    }
+}
+
 // A Seraphim's lines are strokes of the army's colour (`army`, 0..255): `bands`, the strokes no wider than about 2k + 1 pixels, with the small
 // rings and dots they run into; `fields`, its wide areas.
 static void BandsOf(const std::vector<uint8_t>& army, int w, int h, int k, std::vector<uint8_t>* bands, std::vector<uint8_t>* fields) {
@@ -803,6 +853,14 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
   std::string why;
   if (vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm")) {
     made->why = unit + " is remastered: its own textures are not the game's, wipe their lines where they are made";
+    // [generate] its lamps, for made lines to keep off: the glow in its own pictures (_lab_spec's blue)
+    const std::string from = "/preview/" + unit + "/", glow = from + (vfs_->Exists(from + "textures/" + unit + "_lab_spec.dds") ? "textures/" : "") + unit + "_lab_spec.dds";
+    const std::optional<std::string> spec = vfs_->ReadFile(glow);
+    if (spec && DdsPixels(*spec, 1024, &rgba, &made->w, &made->h)) {
+      made->marks.resize(rgba.size() / 4);
+      for (size_t i = 0; i < made->marks.size(); ++i) made->marks[i] = rgba[i * 4 + 2] > 60 ? 1 : 0;
+      if (std::find(made->marks.begin(), made->marks.end(), 1) == made->marks.end()) made->marks.clear();
+    }
   } else if (!bytes || !render::ParseDds(*bytes, &image, &why) || !render::DecodeRgba(image, 0, &rgba)) {
     made->why = "the game's own texture of " + unit + " (" + file + ") cannot be read" + (why.empty() ? "" : ": " + why);
   } else {
@@ -958,7 +1016,7 @@ std::shared_ptr<const MapCommands::OldLines> MapCommands::OldLinesOf(const std::
       }
     }
     if (inColor) std::fill(vent.begin(), vent.end(), 0.0f);
-    else KeepSlats(lines, w, h, reach, &vent);
+    else KeepSlats(lines, w, h, reach, &vent), WholeParts(lines, w, h, reach, &vent);
     std::vector<float> f(all);
     for (size_t i = 0; i < all; ++i) f[i] = !lines[i] ? 0.0f : vent[i] > 0 ? 1.0f : 2.0f;
     f = Spread(f, w, h, 1, true);

@@ -329,7 +329,7 @@ std::vector<MapCommands::ShownFace> MapCommands::OldFacesOf(const std::string& u
   int width = 0, height = 0, mips = 0;
   if (!bench || model->lods.empty()) return out;
   if (const auto was = hiddenFaces_.find(unit); !picture_->world()->textures.Size(model->lods[0].albedo, &width, &height, &mips) && was != hiddenFaces_.end()) width = height = 0;
-  if (const auto skin = skins_.find(unit); skin != skins_.end() && skin->second->Sheet(PaintSheet::Color)) width = skin->second->Sheet(PaintSheet::Color)->Width(), height = skin->second->Sheet(PaintSheet::Color)->Height();
+  if (const auto skin = skins_.find(unit); skin != skins_.end() && skin->second->Sheet(PaintSheet::Color)) width = skin->second->Sheet(PaintSheet::Color)->Width() / skin->second->Finer(PaintSheet::Color), height = skin->second->Sheet(PaintSheet::Color)->Height() / skin->second->Finer(PaintSheet::Color);  // (its own texture's)
   if (width <= 0) width = height = 1024;
   const auto skin = skins_.find(unit);
   const PaintSheet* sheet = skin == skins_.end() ? nullptr : skin->second->Sheet(PaintSheet::Color);
@@ -338,7 +338,7 @@ std::vector<MapCommands::ShownFace> MapCommands::OldFacesOf(const std::string& u
     ShownFace one{f, f.sharp < 1 ? 1 : f.sharp / oldEnough_, false};  // (all of it on one pixel: a plain colour)
     if (sheet && !sheet->Second() && !sheet->Picture(PaintSheet::Color).empty()) {
       auto wrap = [](float v, int size) { return std::clamp(static_cast<int>((v - std::floor(v)) * static_cast<float>(size)), 0, size - 1); };
-      const size_t at = (static_cast<size_t>(wrap(f.v, height)) * static_cast<size_t>(width) + static_cast<size_t>(wrap(f.u, width))) * 4 + 3;
+      const size_t at = (static_cast<size_t>(wrap(f.v, sheet->Height())) * static_cast<size_t>(sheet->Width()) + static_cast<size_t>(wrap(f.u, sheet->Width()))) * 4 + 3;
       one.painted = at < sheet->Picture(PaintSheet::Color).size() && sheet->Picture(PaintSheet::Color)[at] >= 128;
     }
     out.push_back(one);

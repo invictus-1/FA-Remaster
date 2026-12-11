@@ -11,6 +11,9 @@
 
 namespace maptool {
 
+// A .dds as RGBA, BC7 too: its first level no more than `most` pixels a side.
+bool DdsPixels(const std::string& dds, int most, std::vector<uint8_t>* out, int* width, int* height);
+
 struct TextureColour {
   float color[3];  // as the texture has it
   float share;     // of the texture

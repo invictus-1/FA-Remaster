@@ -13,15 +13,12 @@
 
 namespace maptool {
 
-namespace {
-
-// A level about 512 wide as RGBA: fine enough that a stone and the grass beside it are two colours.
-bool Pixels(const std::string& dds, std::vector<uint8_t>* out, int* width = nullptr, int* height = nullptr) {
+bool DdsPixels(const std::string& dds, int most, std::vector<uint8_t>* out, int* width, int* height) {
   render::DdsImage image;
   std::string why;
   if (!render::ParseDds(dds, &image, &why) || image.cube) return false;
   const bool bc7 = image.format == render::gfx::Format::BC7;
-  while (image.mips > 1 && std::max(image.width, image.height) > 512) {
+  while (image.mips > 1 && std::max(image.width, image.height) > most) {
     const size_t w = static_cast<size_t>(image.width), h = static_cast<size_t>(image.height);
     const size_t size = render::gfx::IsBlockCompressed(image.format) ? (w + 3) / 4 * ((h + 3) / 4) * static_cast<size_t>(render::gfx::BytesPerPixelOrBlock(image.format)) : w * h * static_cast<size_t>(render::gfx::BytesPerPixelOrBlock(image.format));
     if (size >= image.dataSize) return false;
@@ -38,6 +35,11 @@ bool Pixels(const std::string& dds, std::vector<uint8_t>* out, int* width = null
     for (const int shift : {16, 8, 0, 24}) out->push_back(static_cast<uint8_t>(t >> shift));
   return true;
 }
+
+namespace {
+
+// About 512 wide: fine enough that a stone and the grass beside it are two colours.
+bool Pixels(const std::string& dds, std::vector<uint8_t>* out, int* width = nullptr, int* height = nullptr) { return DdsPixels(dds, 512, out, width, height); }
 
 struct Point {
   float at[4];  // which colour it is counts more than how bright: the three's shares of their sum, then a little of the brightness
