@@ -3,6 +3,7 @@
 // (FA exe: key handling 0x791780, clicks 0x7915c0, dragging 0x7913a0, drawing 0x78f820, starting
 // values 0x78f040). Positions (caret, selection, window) count characters, not bytes.
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "maui/clipboard.h"
@@ -53,11 +54,11 @@ std::string Utf8Encode(unsigned code) {
 }
 
 // Word boundaries for Ctrl with the arrow keys and for a double click. The original asks its
-// string library (0x9384a0, 0x938570) with a set of separating characters that is filled in at
-// run time; inferred: blanks separate words.
+// string library (0x9384a0, 0x938570) with a set of separating characters (READ: 0xf32308, filled
+// at the start, 0xbea9d0, from 0xd479b4): blank, tab and the two line ends.
 bool IsSeparator(const std::string& s, int index) {
   size_t o = Utf8Offset(s, index);
-  return o < s.size() && (s[o] == ' ' || s[o] == '\t');
+  return o < s.size() && (s[o] == ' ' || s[o] == '\t' || s[o] == '\r' || s[o] == '\n');
 }
 // The start of the word at or before `pos`.
 int WordStart(const std::string& s, int pos) {
@@ -284,8 +285,8 @@ class Edit : public Control {
   }
 
   // SetText (0x78f380): the text is cut to the maximum length, the caret goes to its end, and
-  // the script hears self:OnTextChanged(newText, oldText), also when nothing changed. Inferred:
-  // the selection goes and the window shows the text's end.
+  // the script hears self:OnTextChanged(newText, oldText), also when nothing changed. The
+  // window shows the text's end (READ). The selection goes: ours, the original leaves its old places, past the new text's end too.
   void SetText(lua_State* L, const std::string& value) {
     std::string old = text;
     text = Utf8Sub(value, 0, maxChars);
@@ -565,10 +566,10 @@ int l_SetNewFont(lua_State* L) {
   c->ClipLeft(c->clipOffset);
   return 0;
 }
-// int GetFontHeight(): the font's height (inferred: the same height an item list's rows use).
+// int GetFontHeight(): the font's height as a whole number (READ, 0x7947e8: the font's +0x10, cut).
 int l_GetFontHeight(lua_State* L) {
   Edit* c = Self(L);
-  lua_pushnumber(L, c->family.empty() ? 0 : GetFontMetrics(c->family, c->size).height);
+  lua_pushnumber(L, c->family.empty() ? 0 : std::trunc(GetFontMetrics(c->family, c->size).height));
   return 1;
 }
 int l_GetStringAdvance(lua_State* L) {
@@ -634,10 +635,10 @@ int l_SetCaretCycle(lua_State* L) {
   return 0;
 }
 
-// AcquireFocus(): the field takes the keyboard focus and shows its caret (inferred from what a
-// click does, 0x7915f2). AbandonFocus(): it gives the focus up and hides the caret.
+// AcquireFocus(): the field takes the keyboard focus and shows its caret, unless its input is off (READ, 0x794948). AbandonFocus(): it gives the focus up and hides the caret.
 int l_AcquireFocus(lua_State* L) {
   Edit* c = Self(L);
+  if (!c->enabled) return 0;
   c->showCaret = true;
   UserState::From(L)->ui().SetFocus(L, c, true);
   return 0;

@@ -258,38 +258,39 @@ int l_AddItem(lua_State* L) {
   return ReturnSelf(L);
 }
 
-// Inferred: a row outside the list is an error for ModifyItem and DeleteItem, and nil for GetItem.
-int Row(lua_State* L, ItemList* c, int idx) {
-  int row = static_cast<int>(luaL_checknumber(L, idx));
-  if (row < 0 || row >= c->Count()) luaL_error(L, "ItemList: row %d is out of range (the list has %d items)", row, c->Count());
-  return row;
-}
-
+// ModifyItem(row, string) (READ, 0x79b3f0, 0x799780): a negative row changes nothing, one past the end is an error.
 int l_ModifyItem(lua_State* L) {
   ItemList* c = Self(L);
-  c->items[static_cast<size_t>(Row(L, c, 2))] = luaL_checkstring(L, 3);
+  const int row = static_cast<int>(luaL_checknumber(L, 2));
+  if (row < 0) return ReturnSelf(L);
+  const char* text = luaL_checkstring(L, 3);
+  if (row >= c->Count()) luaL_error(L, "ModifyItem: index %d out of range; must be < %d", row, c->Count());
+  c->items[static_cast<size_t>(row)] = text;
   return ReturnSelf(L);
 }
 
-// Inferred: deleting the selected row clears the selection; rows after it move up with their selection.
+// DeleteItem(row) (READ, 0x79b5e0, 0x799940): a row outside the list changes nothing. A selection below it moves up with its
+// row; when the selected row itself goes, the one after it is selected, and none when it was the last.
 int l_DeleteItem(lua_State* L) {
   ItemList* c = Self(L);
-  int row = Row(L, c, 2);
+  const int row = static_cast<int>(luaL_checknumber(L, 2));
+  if (row < 0 || row >= c->Count()) return ReturnSelf(L);
   c->items.erase(c->items.begin() + row);
-  if (c->selection == row) c->selection = -1;
-  else if (c->selection > row) --c->selection;
-  c->SetTop(c->top);
+  if (c->selection > row) --c->selection;
+  else if (c->selection == c->Count()) c->selection = -1;
   return ReturnSelf(L);
 }
 
+// DeleteAllItems() (READ, 0x79b7e8): no items, no selection. The first shown row stays, so a list emptied and filled again in
+// one go keeps its place (LinesVisible brings it back into range when the list is drawn or asked).
 int l_DeleteAllItems(lua_State* L) {
   ItemList* c = Self(L);
   c->items.clear();
   c->selection = -1;
-  c->top = 0;
   return ReturnSelf(L);
 }
 
+// GetItem(row): the original looks at no bounds (0x79b18d); nil for a row outside the list is ours.
 int l_GetItem(lua_State* L) {
   ItemList* c = Self(L);
   int row = static_cast<int>(luaL_checknumber(L, 2));
@@ -344,7 +345,7 @@ int l_GetStringAdvance(lua_State* L) {
   lua_pushnumber(L, StringAdvance(c->family, c->size, luaL_checkstring(L, 2)));
   return 1;
 }
-// NeedsScrollBar(): more rows than fit (inferred from its name; FA exe 0x79a8f0 not read).
+// NeedsScrollBar(): more rows than fit (READ, 0x79a8f0).
 int l_NeedsScrollBar(lua_State* L) {
   ItemList* c = Self(L);
   lua_pushboolean(L, c->Count() > c->LinesVisible());

@@ -21,12 +21,20 @@ class MapPreview : public Control {
   void Describe(std::string& out) const override {
     out += source.empty() ? "no picture" : source + " " + std::to_string(image.width) + "x" + std::to_string(image.height);
   }
-  // Inferred (the original's 0x850b10 is not read yet): the whole picture stretched over the
-  // control's rectangle, opaque.
+  // READ (0x850b10): the whole picture as large as fits in the control's rectangle with its own shape kept, in the middle.
+  // (The original draws it at full strength whatever the control's alpha; ours follows the alpha.)
   void Draw(lua_State*, DrawTarget& target) override {
     if (!image.valid()) return;
     Rect dst;
     GetRect(&dst.x0, &dst.y0, &dst.x1, &dst.y1);
+    const float wide = dst.x1 - dst.x0, high = dst.y1 - dst.y0, across = wide / static_cast<float>(image.width), down = high / static_cast<float>(image.height);
+    if (down > across) {
+      const float bare = (high - static_cast<float>(image.height) * across) * 0.5f;
+      dst.y0 += bare, dst.y1 -= bare;
+    } else {
+      const float bare = (wide - static_cast<float>(image.width) * down) * 0.5f;
+      dst.x0 += bare, dst.x1 -= bare;
+    }
     target.DrawImage(image, Rect{0, 0, static_cast<float>(image.width), static_cast<float>(image.height)}, dst,
                      WithAlpha(0xffffffffu, alpha));
   }

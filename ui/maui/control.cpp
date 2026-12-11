@@ -117,8 +117,8 @@ bool Control::HitTest(float x, float y) const {
   return x >= left.Get() && x < right.Get() && y >= top.Get() && y < bottom.Get();
 }
 
-// Inferred: the control joins the new parent's children as the newest and takes its root frame;
-// its hidden state stays as it is. Read (0x786ad0): a destroyed control leaves the dead list for the new parent's
+// READ (0x786ad0): the control joins the new parent's children as the newest, and nothing else of it changes, so its
+// hidden state stays as it is (its root frame taken with it is ours: the original leaves it). A destroyed control leaves the dead list for the new parent's
 // children (control.h).
 void Control::SetParent(Control* parent) {
   if (parent == parent_ || !parent) return;
@@ -187,9 +187,10 @@ int l_ClearChildren(lua_State* L) {
   return 0;
 }
 
-int l_SetParent(lua_State* L) {
+int l_SetParent(lua_State* L) {  // (gives the control back, 0x787f7d)
   CheckControl(L, 1)->SetParent(CheckControl(L, 2));
-  return 0;
+  lua_pushvalue(L, 1);
+  return 1;
 }
 
 int l_DisableHitTest(lua_State* L) {
