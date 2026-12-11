@@ -21,7 +21,9 @@ Done. Measured per change (the paint alone, its upload included), trial copy, SE
 3. **A fault found on the way and mended:** past a sharp corner, and where a line leaves a face steeply, a contour's pale raised
    side ran straight on as a ghost ridge where nobody drew a line. Both sides meet at the corner now. This changes the picture of
    imported or drawn contours with sharp corners (only their pale sides; the dark joints stay). Everything else is the same to the pixel.
-4. So whole-unit sets may follow the slider while it is dragged. `lines_generate` itself on a whole unit was not timed again.
+4. Sets may follow the slider while it is dragged, with a limit: a whole-unit set made again (`set`, `density`, `again`) takes, with its
+   repaint, 0.15 to 0.2 s on the Wailer (115 to 271 lines), 0.15 to 0.5 s on the Rhino (291 to 746), but 0.7 to 1.2 s on the land
+   factory (694 to 1,520). So one call at a time while it is dragged, and for a set of more than about 500 lines at the release.
 5. `docs/ui-takumi-costs.md` can be measured anew; I timed inside the tool, not your frames.
 
 ## To visuals: your sections 196 and 197 (2026-12-10 17:25)
