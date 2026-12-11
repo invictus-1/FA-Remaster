@@ -9,6 +9,11 @@ Jobs& Jobs::Shared() {
   return jobs;
 }
 
+Jobs& Jobs::Aside() {
+  static Jobs jobs(std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 2, 0, kMostWorkers));
+  return jobs;
+}
+
 Jobs::Jobs(int workers) {
   for (int i = 0; i < workers; ++i) threads_.emplace_back([this] { Work(); });
 }

@@ -1164,7 +1164,20 @@ const std::vector<Command>& Commands() {
         {"name", "text", false, 0, 0, "instead: one of your own, to change it"},
         {"x", "number", false, -4096, 12288, "where it stands, world units (where the view looks, or where the last one stood)"},
         {"z", "number", false, -4096, 12288, "the same, north to south"},
-        {"look", "yesno", false, 0, 0, "the view goes there; rock_close brings it back (yes)"}}},
+        {"look", "yesno", false, 0, 0, "the view goes there; rock_close brings it back (yes)"},
+        {"seed", "number", false, 0, 1000000, "as rock_set's (the kind's own)"},
+        {"width", "number", false, 0.2, 60, "as rock_set's (the kind's own)"},
+        {"height", "number", false, 0.05, 60, "as rock_set's (the kind's own)"},
+        {"roughness", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"cracks", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"flat", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"moss", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"snow", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"soil", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"glow", "number", false, 0, 1, "as rock_set's (the kind's own)"},
+        {"material", "text", false, 0, 0, "as rock_set's"},
+        {"ground", "text", false, 0, 0, "as rock_set's"},
+        {"draft", "yesno", false, 0, 0, "quicker, with coarser textures: a rock_set without it makes the whole one (no)"}}},
       {"rock_set",
        "The rock's values; what is not given stays. Shown at once, undo takes it back.",
        {{"kind", "text", false, 0, 0, "another kind, with that kind's sizes"},
@@ -5366,7 +5379,8 @@ bool MapCommands::Begin(double tick) {
     const double area = static_cast<double>(changed) / (ground_.paint->per * ground_.paint->per);
     return done("{\"area_changed\":" + Number(area) + (changed ? "" : ",\"note\":\"nothing changed there\"") + "}");
   }
-  if (DoProps(name, v) || DoRocks(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v) || DoLines(name, v) || DoGenerate(name, v)) return true;
+  if (DoRocks(name, v)) return rockWork_ == nullptr;  // [rocks] (one that is still being made: GoOnRock)
+  if (DoProps(name, v) || DoLights(name, v) || DoParts(name, v) || DoOutline(name, v) || DoLines(name, v) || DoGenerate(name, v)) return true;
   if (bool over = true; DoPaint(name, v, &over)) return over;
   if (bool over = true; DoPlay(name, v, &over)) return over;
   if (name == "layer_colors" || name == "material_save" || name == "material_remove") {  // [texedit]
@@ -5579,6 +5593,7 @@ bool MapCommands::NextShot(double tick) {
 
 bool MapCommands::GoOn(double tick) {
   std::string why;
+  if (rockWork_) return GoOnRock();  // [rocks]
   if (queue_.front().name.starts_with("play_")) {  // (wound to its moment, and that drawn)
     if (player_.Seeking() || --settle_ > 0) return false;
     settle_ = 0;
