@@ -224,7 +224,18 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `tabs.lua` clears its mode texts whenever the focus army changes before the game is over, which took the button
   away a moment after the defeat had put it up; the one change the hook makes itself is not passed on to that
   handler (`tests/draw.lua` case together, `tests/watch_defeat.lua`).
-- A transport's Unload and Ferry buttons give their orders (2026-11-11). Both buttons, and their keys, gave NO order until then: the table an order mode's click is issued from (`IssueOrder`, `user/user_units.cpp`) had neither `Transport` (the button's name for the order to unload: the command type TransportUnloadUnits, `UnitCommandCapToCommandType` 0x821f50) nor `Ferry`. Found by the first test that pressed them (`tests/orders_air.lua`, written with `orders_work.lua` and `orders_missiles.lua` for the eight orders no test gave: reclaim, sacrifice, overcharge, unload, ferry, nuke, tactical missile, teleport; `tests/orders_sim.lua` makes their units in the simulation). The other six worked. Both are orders for a place: a unit under the cursor is not their target (INFERRED).
+- A transport's Unload and Ferry buttons give their orders (2026-11-11). Both buttons, and their keys, gave NO order until then: the table an order mode's click is issued from (`IssueOrder`, `user/user_units.cpp`) had neither `Transport` (the button's name for the order to unload: the command type TransportUnloadUnits, `UnitCommandCapToCommandType` 0x821f50) nor `Ferry`. Found by the first test that pressed them (`tests/orders_air.lua`, written with `orders_work.lua` and `orders_missiles.lua` for the eight orders no test gave: reclaim, sacrifice, overcharge, unload, ferry, nuke, tactical missile, teleport; `tests/orders_sim.lua` makes their units in the simulation). The other six worked. 
+  What such an order goes to is READ since 2026-12-11 (next point).
+- An order chosen by its button or key goes where the original's does (2026-12-11; the cases of
+  `SCommandModeData::HandleEvent` 0x81fcd0 by the order's command cap, checked against the orders of 280 real
+  replays; `IssueLeftOrder` in `maui/worldview.cpp`, `IssueOrder` in `user/user_units.cpp`, `tests/order_targets.lua`):
+  Repair, Capture, Overcharge, Sacrifice and Call Transport want a unit under the mouse and do nothing over empty
+  ground; Attack, Guard, the missiles and a script's order take the unit, else the place; Teleport, Move, Patrol and
+  Ferry always the place. A Guard of a place goes to the mobile units, several as a formation. Unload sets down only
+  the cargo picked in the construction panel, when any is (TransportUnloadSpecificUnits). One Ferry click gives the
+  whole route, from where the transports are to the place. Not built: transports and land units selected together
+  and told to unload get AssistMove in the original (0x8213a7); our simulation has no task for it yet (REQUESTS.md,
+  engine 93).
 - A lost graphics device (a driver reset, the card taken away for a moment): every picture is made anew and the game
   goes on (`GameSession::ServeDevice`, the renderer's request 71 B). While that takes its seconds the player reads a
   small panel in the middle of a dark screen, "Restoring the picture ..." and under it "The graphics device was
@@ -1466,9 +1477,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   building of it round the map cell under the mouse and a click orders them all, in the
   template's order; a drag orders a row of whole templates, the template's width or depth
   apart. Read from the original: the table's shape, the sort, the box of the skirts, the cell
-  plus each building's place (0x852eee). INFERRED and marked: which selected units count
-  (buildings that are finished), what the order number is (the entity id stands in), and that
-  the cell's point is its middle. `ui/tests/templates.lua` (21 checks; a game with cheats on,
+  plus each building's place (0x852eee), the cell by the first building's footprint (0x579300).
+  INFERRED and marked: which selected units count (buildings that are finished), and what the
+  order number is (the entity id stands in). `ui/tests/templates.lua` (21 checks; a game with cheats on,
   as victory.lua).
   Small ones with it: `AddToSessionExtraSelectList` and its two kin (units that show the
   selection's mark without being selected), `HasLocalizedVO` (whether the game has the

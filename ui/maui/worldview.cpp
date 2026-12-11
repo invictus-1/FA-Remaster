@@ -1890,23 +1890,29 @@ class WorldView : public Control {
   bool IssueLeftOrder(lua_State* L, bool dbl) {
     const std::string& order = leftOrder_;
     const bool clear = !leftShift_;
-    if (order == "Script") return IssueScriptAt(L, leftAt_[0], leftAt_[1], leftAt_[2], clear);
+    if (order == "Script") return IssueScriptAt(L, leftAt_[0], leftAt_[1], leftAt_[2], leftUnder_, clear);
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2).
     if (order == "Move" && ConvertMovesToPatrol(L, leftHovered_, leftX_, leftY_)) return true;
     // An Attack: on a double click the first click's goes, and one on a unit may join the hovered attack (0x81fdad).
     if (order == "Attack" && AttackClick(L, leftUnder_, leftAt_, leftHovered_, dbl, clear, leftCtrl_, false, NAN, leftX_, leftY_)) return true;
-    // An order chosen by its button or key: for the unit under the cursor when there is one
-    // (attack it, guard it, repair, reclaim, capture it), else for the place. (INFERRED: the
-    // original's rule for which of the two an order mode takes is not read.)
-    // (a transport's Unload and Ferry are orders for a place: a unit under the cursor there is not their target.
-    // INFERRED with the rule above.)
-    if (leftUnder_ != 0xffffffffu && order != "Move" && order != "Patrol" && order != "Transport" && order != "Ferry" &&
-        IssueToSelectionAt(L, order, leftUnder_, clear, leftCtrl_))
+    // An order chosen by its button or key, READ 2026-12-11 (the cases of SCommandModeData::HandleEvent 0x81fcd0, by
+    // the order's command cap; checked against the orders of 280 real replays):
+    // - Repair, Capture, Overcharge (0x821842), Sacrifice (0x8217cf), Call Transport (0x820e01): the unit under the
+    //   mouse; over empty ground nothing is ordered;
+    // - Reclaim (0x8218a9): what is reclaimable under the mouse; else nothing;
+    // - Attack, Guard (0x82012f), Nuke, Tactical and the special action (0x821cff): the unit, else the place;
+    // - Transport, the unload (0x821014): a teleport beacon or a transport under the mouse (IssueTransportOrderAt),
+    //   else the place;
+    // - Move, Patrol, Ferry, Teleport and the rest (0x821a30): the place, whatever is under the mouse.
+    const bool placeOnly = order == "Move" || order == "Patrol" || order == "Ferry" || order == "Teleport";
+    if (order == "CallTransport" || order == "Transport") {
+      if (leftUnder_ != 0xffffffffu && IssueTransportOrderAt(L, order, leftUnder_, clear)) return true;
+      if (order == "CallTransport") return true;
+    } else if (leftUnder_ != 0xffffffffu && !placeOnly && IssueToSelectionAt(L, order, leftUnder_, clear, leftCtrl_)) {
       return true;
+    }
     // Reclaim by its button on what is not a unit: the tree, rock or wreck nearest the click,
-    // with more room than a right click gets (the player has said what is meant). With nothing
-    // there the order still goes out with the place, as the original sends it; the simulation
-    // makes no task of it (IssueReclaimTask 0x61ef60 needs a live entity: engine main 1dded52).
+    // with more room than a right click gets (the player has said what is meant).
     if (order == "Reclaim" && !miniMap && IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
   }
@@ -2245,10 +2251,7 @@ class WorldView : public Control {
   }
   // Building in a row: a left press in a build mode marks the first site; let go on the spot, the
   // building is ordered there; let go elsewhere, one is ordered on every free site of the row
-  // from the first site to the pointer. The sites follow the line between the two, one building's
-  // room apart along the direction the line mostly runs (BuildSpacingOf), each snapped as the
-  // simulation snaps a site. As players know it from the original; how the original spaces the
-  // row is not read: INFERRED.
+  // from the first site to the pointer (BuildRow).
   bool buildDrag_ = false, buildShift_ = false;
   // The right button's order is given when it is let go, as the original's (CUIWorldView::HandleEvent: the press
   // stores the action 0x870f1b, the release issues it 0x870ff7). Held half a second (the interface clock), the group's
@@ -2305,60 +2308,62 @@ class WorldView : public Control {
   }
   std::string buildName_;
   float buildFrom_[3] = {0, 0, 0};
-  // The sites of a build template put at a place. As the original draws them (FA exe 0x852eee
-  // .. 0x853024): the place is the map cell under the mouse, and each building stands at that
-  // cell plus its own place in the template; nothing is snapped per building (the template's
-  // places are already on the grid: the game's script shifts them by half a cell where the
-  // first building's footprint is even). INFERRED: that the cell's point is its middle (the
-  // routine at 0x50b0f0 that makes the point is not read; with the middle, a template made
-  // from buildings that stand comes back on their own grid). Each site is still put through
-  // the simulation's test, which says whether the building can stand there.
-  void TemplateSites(lua_State* L, const BuildTemplate& t, const float at[3], std::vector<WorldGhost>* out, bool adding) {
-    const float baseX = std::floor(at[0]) + 0.5f, baseZ = std::floor(at[2]) + 0.5f;
+  // The cell of a place for something `size` cells wide, as the original's (0x579300): its near side's cell, the
+  // nearest one, so that the thing stands round the mouse.
+  static float CellOf(float place, float size) { return std::nearbyint(place - size * 0.5f); }
+  // The sites of a build template put at a cell, as the original's (FA exe 0x852eee .. 0x853024 drawn, 0x823460 ..
+  // 0x82376c ordered): each building at the cell's middle (0x50b0f0 with a size of 1 x 1) plus its own place in the
+  // template; nothing is snapped per building (the template's places are already on the grid: the game's script shifts
+  // them by half a cell where the first building's footprint is even). Each site is put through the simulation's test,
+  // which says whether the building can stand there.
+  void TemplateSites(lua_State* L, const BuildTemplate& t, float cellX, float y, float cellZ, std::vector<WorldGhost>* out, bool adding) {
     for (const BuildTemplate::Building& b : t.buildings) {
-      const float want[3] = {baseX + b.x, at[1], baseZ + b.z};
+      const float want[3] = {cellX + 0.5f + b.x, y, cellZ + 0.5f + b.z};
       WorldGhost ghost;
       if (!UserState::From(L)->BuildSite(b.blueprint, want, ghost.position, &ghost.free)) continue;
-      bool twice = false;  // (two wholes of a row may meet: the later building gives way)
-      for (const WorldGhost& g : *out) {
-        float w = 1, h = 1, gw = 1, gh = 1;
-        BuildSpacingOf(L, b.blueprint, &w, &h);
-        BuildSpacingOf(L, g.blueprint, &gw, &gh);
-        twice = twice || (std::fabs(g.position[0] - ghost.position[0]) < (w + gw) * 0.5f - 0.01f &&
-                          std::fabs(g.position[2] - ghost.position[2]) < (h + gh) * 0.5f - 0.01f);
-      }
-      if (twice) continue;
       if (ghost.free && SiteMeetsOrdered(L, b.blueprint, ghost.position, adding)) ghost.free = false;
       ghost.blueprint = b.blueprint;
       out->push_back(ghost);
     }
   }
+  // The sites of a row (the original's, READ 2026-12-11: ordered 0x823220, drawn 0x852c10, the steps 0x40dad0). The
+  // row runs from the cell of the press to the mouse's cell, both by the footprint of the building the mode is for (a
+  // template's first, so a template hangs at the mouse by that building's near corner). It goes in steps of one
+  // length, the larger of the building's two skirt sides, measured along the side the row mostly runs along, so a row
+  // at an angle is as close as a straight one that way; a template's step is its width when the row runs more along x,
+  // else its depth. As many as whole steps fit, and the first; each at the nearest cell. The drawn row ends at the
+  // edge of the map; there is no other limit (kMostInRow is ours, a map's length of walls).
+  static constexpr int kMostInRow = 1024;
   void BuildRow(lua_State* L, const std::string& name, const float from[3], const float to[3], std::vector<WorldGhost>* row,
                 bool adding) {
-    const float dx = to[0] - from[0], dz = to[2] - from[2];
-    if (const BuildTemplate* t = ActiveBuildTemplate(L)) {
-      // A template: the whole of it at the place, and in a row one whole beside the next, as
-      // far apart as the template is wide (a row that mostly runs along x) or deep (FA exe
-      // 0x852e63: the larger of the two distances picks the template's width or height).
-      const float steps = std::fabs(dx) > std::fabs(dz) ? std::fabs(dx) / std::max(1.0f, t->width) : std::fabs(dz) / std::max(1.0f, t->height);
-      const int count = std::min(static_cast<int>(steps + 0.5f), 30);
-      for (int k = 0; k <= count; ++k) {
-        const float s = steps > 0 ? static_cast<float>(k) / steps : 0.0f;
-        const float at[3] = {from[0] + dx * s, from[1], from[2] + dz * s};
-        TemplateSites(L, *t, at, row, adding);
-      }
-      return;
+    float sizeX = 1, sizeZ = 1;
+    FootprintOf(L, name, &sizeX, &sizeZ);
+    float x = CellOf(from[0], sizeX), z = CellOf(from[2], sizeZ);
+    const float dx = CellOf(to[0], sizeX) - x, dz = CellOf(to[2], sizeZ) - z;
+    const BuildTemplate* t = ActiveBuildTemplate(L);
+    float step = 1;
+    if (t) {
+      step = std::max(1.0f, std::fabs(dx) > std::fabs(dz) ? t->width : t->height);
+    } else {
+      float alongX = 1, alongZ = 1;
+      BuildSpacingOf(L, name, &alongX, &alongZ);
+      step = std::max(alongX, alongZ);
     }
-    float alongX = 1, alongZ = 1;
-    BuildSpacingOf(L, name, &alongX, &alongZ);
-    const float steps = std::max(std::fabs(dx) / alongX, std::fabs(dz) / alongZ);
-    const int count = std::min(static_cast<int>(steps + 0.5f), 99);
-    for (int k = 0; k <= count; ++k) {
-      const float t = steps > 0 ? static_cast<float>(k) / steps : 0.0f;
-      const float at[3] = {from[0] + dx * t, from[1], from[2] + dz * t};
+    const float length = std::max(std::fabs(dx), std::fabs(dz));
+    const int count = std::min(static_cast<int>(std::floor(length / step)) + 1, kMostInRow);
+    const float stepX = length > 0 ? dx / length * step : 0.0f, stepZ = length > 0 ? dz / length * step : 0.0f;
+    float play[4];
+    PlayRect(GetCameraObject(L, cameraName), &play[0], &play[1], &play[2], &play[3]);
+    for (int k = 0; k < count; ++k, x += stepX, z += stepZ) {
+      const float cellX = std::nearbyint(x), cellZ = std::nearbyint(z);
+      if (t) {
+        TemplateSites(L, *t, cellX, from[1], cellZ, row, adding);
+        continue;
+      }
+      const float at[3] = {cellX + sizeX * 0.5f, from[1], cellZ + sizeZ * 0.5f};
+      if (k && play[2] > play[0] && (at[0] < play[0] || at[0] >= play[2] || at[2] < play[1] || at[2] >= play[3])) return;
       WorldGhost ghost;
       if (!UserState::From(L)->BuildSite(name, at, ghost.position, &ghost.free)) return;
-      if (!row->empty() && row->back().position[0] == ghost.position[0] && row->back().position[2] == ghost.position[2]) continue;
       // (not over a building that is ordered and not begun either: see SiteMeetsOrdered)
       if (ghost.free && SiteMeetsOrdered(L, name, ghost.position, adding)) ghost.free = false;
       ghost.blueprint = name;
@@ -2663,7 +2668,7 @@ class WorldView : public Control {
       // An order chosen by its button or key (the original's action kind 1, 0x81f91c), given at the press
       // (IssueLeftOrder) and kept for a double click after it.
       leftOrder_ = name.substr(8);
-      leftUnder_ = miniMap || leftOrder_ == "Script" ? 0xffffffffu : UnitUnder(L, e.x, e.y);
+      leftUnder_ = miniMap ? 0xffffffffu : UnitUnder(L, e.x, e.y);
       for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
       leftShift_ = e.shift, leftCtrl_ = e.ctrl;
       leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
