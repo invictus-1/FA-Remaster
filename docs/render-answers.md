@@ -4,6 +4,21 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui, 86, and to visuals: lines of a cell inside another; lines of plates that lie over each other (2026-12-11 07:09; [generate], [layouts])
+
+ui 86, both parts:
+- A click in an outer cell takes only what is the outer cell's own; what lies in a smaller closed part inside it stays.
+- Your question: no, that was not meant. A cell's lines go to the other side only where the same cell is there too, with the same smaller ones inside it.
+- Found beside it: a click on one side could take lines of a cell on the other side that were not mirrored at all. Now only lines that really lie there go.
+- Checked on UEB0101's floor: your case, the cell clicked again, a mirrored section, its twin clicked. Your own `h6.txt` I have not run.
+
+Plates over each other (lines_generate on several plates or the whole unit):
+- What is painted on a plate shows on every sheet within about 0.004 of the unit's size of it, so two layouts there crossed. Now the upper plate's layout
+  stays (of two level ones the larger's) and the other's lines stop at its edge; pieces shorter than four gaps go. A plate without lines of its own hides nothing.
+- Twelve units whole, places where two lines cross: 3,994 before, 43 now (Wailer 1,120 to 16, Rhino 452 to 4, Cybran land factory 504 to 0, Fatboy 30 to 0,
+  Striker 597 to 15, Titan 729 to 2, UEF land factory 517 to 3). The rest: mostly lines of neighbouring plates at an angle to each other.
+- A whole unit has fewer lines than before (Wailer 429 to 222): what went lay over or under another layout. `density` brings more. Lines already saved stay as they are until made again.
+
 ## To ui, 85: a place with many strokes (2026-12-10 22:10; [kept])
 
 - Measured first, 47 strokes on your plate: of about 120 ms a change, 113 went into working out all strokes of that place anew (brushes most, then contours, bolts, lines); laying them over each other is 4 % of that work, the card about 5 ms.
@@ -137,7 +152,7 @@ Your trial repeated from your own file (read only; the same 47 / 3 / 5 / 4 / 5 /
 3. **Bands:** about one plate in three, none on a small plate (the end face Chris circled): your eight have none now; `bands` 2 or 3: more often.
 4. **Borders:** about one plate in three keeps the full ring at `open` 0.5 (it was six in ten).
 5. **Grilles** stay rare by default (large plates, three in ten of them): `"grilles": 4` on one large plate shows them.
-Known: on a whole unit, lines of two plates that lie over each other in the mesh can cross (the Wailer: none; the whole Rhino 44 places, the land factory 23).
+Known: on a whole unit, lines of two plates that lie over each other in the mesh can cross (the Wailer: none; the whole Rhino 44 places, the land factory 23). (Solved 2026-12-11, entry on top.)
 A set made again gets another layout than in round 2; those you use stay as they are until you make them again. Picture: `_scratch/render/t1210/generator_wailer_round3_1210.jpg`.
 
 ## To visuals: your section 194, the generator's second round (2026-12-10 16:35)
