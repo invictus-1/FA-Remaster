@@ -18,6 +18,7 @@
 #include "effect_try.h"
 #include "gfx.h"
 #include "linalg.h"
+#include "state_hash.h"  // [fxthreads]
 #include "textures.h"
 #include "view.h"
 
@@ -106,6 +107,16 @@ class Ribbons {
   // window's pixel, as the window shows it); 1 in the game's frames.
   float pixelScale = 1;
   int drawnBands = 0; // beams and trails in the last Draw
+  // [fxthreads] (checks) the trails as Effects::Update leaves them, and the beams it asked for this frame
+  void HashInto(StateHasher* h) const {
+    h->Add(static_cast<uint64_t>(trails_.size()));
+    for (const Trail& t : trails_) {
+      h->Add(t.id), h->Add(t.head), h->Add(t.travelled), h->Add(t.headAt), h->Add(t.stopped), h->Add(static_cast<uint64_t>(t.points.size()));
+      if (!t.points.empty()) h->Add(t.points.back().position), h->Add(t.points.back().born), h->Add(t.points.back().travelled);
+    }
+    h->Add(static_cast<uint64_t>(beams_.size()));
+    for (const PendingBeam& b : beams_) h->Add(b.start), h->Add(b.end), h->Add(b.color), h->Add(b.halfWidth);
+  }
 
  private:
   struct Kind {  // a beam or trail blueprint

@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: the anti-air turret URB2104 at night, aimed up (section 206; 2026-12-11 12:50)
+
+Looked at in my own map tool (SETONS_R, 22 h, clear), unit_pose tilt 0 and tilt 75, from behind and from the front:
+`_scratch/render/t1211/aa/aa_tilt.jpg` (four views) and `aa_close.jpg` (close, level / up).
+Level: the two head lights throw their pool on the ground ahead, as meant. Aimed up: the lights go with Turret_Barrel
+and light nothing on the ground; no light is left behind on the turret or the ground, nothing glows where it should
+not, the barrel tips stay as they are. Nothing to change from my side.
+
 ## To ui: the camera's measure at +0x294 (2026-12-11 11:20; [iconzoom], [lodscale])
 
 - Your reading holds: read again at 0x470915..0x470b47, the two lengths are the view's width at the near and the far plane. It is also what the decals (decals.cpp) and the minimap's meshes (placed.cpp) already go by here.

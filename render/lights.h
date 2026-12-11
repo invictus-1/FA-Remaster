@@ -36,6 +36,7 @@
 
 #include "gfx.h"
 #include "linalg.h"
+#include "state_hash.h"  // [fxthreads]
 #include "view.h"
 
 namespace moho {
@@ -201,6 +202,11 @@ class Lights {
   // shots' glows and hits' flashes where a big unit's salvos land); 0 in a frame with no square over
   int merged = 0;
   int mergedMost = 0;  // (the most in one Build so far)
+  // [fxthreads] (checks) the lights given so far this frame, in order
+  void HashInto(StateHasher* h) const {
+    h->Add(static_cast<uint64_t>(lights_.size()));
+    for (const Light& l : lights_) h->Add(l.position), h->Add(l.radius), h->Add(l.color);
+  }
 
  private:
   struct Light {

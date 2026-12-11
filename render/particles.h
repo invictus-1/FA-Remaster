@@ -19,6 +19,7 @@
 #include "effect_try.h"
 #include "gfx.h"
 #include "linalg.h"
+#include "state_hash.h"  // [fxthreads]
 #include "textures.h"
 #include "view.h"
 
@@ -333,6 +334,14 @@ class Particles {
   int liveEmitters = 0;   // after the last Update
   int quietEmitters = 0;  // of those: out of sight or too far away in the last Update
   float cpuMs = 0;        // Update and Draw on the processor, averaged over the last frames
+  // [fxthreads] (checks) the emitters as Effects::Update leaves them: where, turned, scaled, stopped, hidden
+  void HashInto(StateHasher* h) const {
+    h->Add(static_cast<uint64_t>(emitters_.size()));
+    for (const Emitter& e : emitters_) {
+      h->Add(e.id), h->Add(e.position), h->Add(e.positionBefore), h->Add(e.frameBefore), h->Add(e.orientation);
+      h->Add(e.scale), h->Add(e.stopped), h->Add(e.hidden);
+    }
+  }
 
  private:
   // As the shaders read it: five rows of four numbers.
