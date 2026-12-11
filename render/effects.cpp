@@ -13,6 +13,8 @@
 #include "blasts.h"
 #include "build_effects.h"
 #include "cpu_times.h"  // [fxparts]
+#include "core/fpenv.h"  // [fxthreads]
+#include "jobs.h"  // [fxthreads]
 #include "effect_files.h"
 #include "exhausts.h"  // (unitsfx)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
@@ -228,8 +230,9 @@ const FrameUnit* Effects::UnitOf(const Frame& frame, uint32_t entity) const {  /
     auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
     return unit != frame.units.end() && unit->id == entity ? &*unit : nullptr;
   };
-  if (!inUpdate_ || unitSlot_.empty()) return find();
-  UnitSlot& slot = unitSlot_[entity & (unitSlot_.size() - 1)];
+  std::vector<UnitSlot>& slots = slotsHere_ ? *slotsHere_ : unitSlot_;  // [fxthreads] (a worker's own)
+  if (!inUpdate_ || slots.empty()) return find();
+  UnitSlot& slot = slots[entity & (slots.size() - 1)];
   if (slot.entity != entity) {
     const FrameUnit* unit = find();
     slot.entity = entity;
@@ -291,8 +294,10 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
     if (drawnMoves && drawnAt) {  // [whitecaps] (where the picture draws it: a ship riding the lifted waves)
       // [drawnonce] (the cost map of 2026-12-04: about a tenth of the frames' thread late in a full game) once a unit
       // in an Update, not once for each of the effects hung on it: the waves' lift under the unit is the same for all
-      auto known = inUpdate_ ? drawnCache_.find(entity) : drawnCache_.end();
-      if (known != drawnCache_.end()) {
+      // [fxthreads] (a Step on a worker: worked out ahead, StepOnPool; StepsAlone saw to it that it is there)
+      const std::unordered_map<uint32_t, Drawn>& cache = slotsHere_ ? drawnAhead_ : drawnCache_;
+      auto known = inUpdate_ ? cache.find(entity) : cache.end();
+      if (known != cache.end()) {
         unitPosition = known->second.position;
         unitOrientation = known->second.orientation;
       } else {
@@ -838,6 +843,322 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   ++started;
 }
 
+// [fxthreads] One kept effect moved, hidden or shown, its glow on a shot said, its end found: Update's loop, as it was, for
+// one effect. What it would change that other effects share is left in `out` for Finish (on the frames' thread, in the
+// effects' order) and its counts in `counts`.
+void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out) {
+  // [fxstill] (effects.h) an emitter on a unit that has not moved, far from every view: left as it is
+  if (skipStill && nearView && e.stillKnown && e.kind == Kind::Emitter && e.attached && !e.unlisted && ((updates_ + id) & 15u) != 0) {
+    const FrameUnit* unit = UnitOf(frame, e.entity);
+    // (as it stood: within a thousandth of a unit of length and of a turn's number; the frames blend two beats, and a
+    // unit at rest is not the same to the last bit in each)
+    auto stands = [&] {
+      for (int k = 0; k < 3; ++k)
+        if (std::fabs(unit->position[k] - e.stillAt[k]) > 1e-3f) return false;
+      for (int k = 0; k < 4; ++k)
+        if (std::fabs(unit->orientation[k] - e.stillAt[3 + k]) > 1e-3f) return false;
+      return true;
+    };
+    bool leave = unit && unit->Seen() != e.stillHidden && !nearView(V(unit->position), e.stillSize);
+    if (leave && !stands()) {
+      leave = e.stillOnlySeen == 1 && !nearView(e.position, e.stillSize);
+      if (leave) e.stillLeft = true;
+      else if (sayStill_) ++counts->stillNot[1];
+    } else if (unit && sayStill_ && !leave) {  // (checks: MOHO64_DEBUG_FXSTILL)
+      ++counts->stillNot[unit->Seen() == e.stillHidden ? 0 : 2];
+    }
+    if (leave) {
+      ++counts->stillSkipped;
+      return;
+    }
+  }
+  bool here = false;  // is what it hangs on in this frame
+  if (e.attached) {
+    Vec3 p;
+    Quat q;
+    here = AttachPoint(frame, e.entity, e.bone, &p, &q, &e.model);
+    if (here) {
+      e.position = p + Rotate(q, e.offset);
+      e.orientation = q;
+      e.everHere = true;
+    } else if (e.kind == Kind::Beam && e.entity2 != kNone && !e.everHere) {
+      here = true;  // (hung on a thing the frame never listed: it stands where it was made)
+    }
+  }
+  // [fogbeam] (a beam or a trail on a thing in no list: by what the army sees of its place now, where the world can say;
+  // once the thing is in a list, by the thing, as any other. An emitter on such a thing stays by the place's answer
+  // when it was made, as before.)
+  if (e.unlisted) {
+    if (Listed(frame, e.entity)) e.unlisted = e.unlistedUnseen = false;
+    else if (seenAt && e.kind != Kind::Emitter) e.unlistedUnseen = !seenAt(e.position);
+  }
+  // what hangs on something the army the picture is for does not see is not shown
+  // ([fogbeam] also one on a beam or on a script's entity without a mesh, which AttachPoint may not place)
+  const bool hidden = e.attached && (Hidden(frame, e.entity) || (e.unlistedUnseen && !Listed(frame, e.entity)));
+  if (hidden && e.unlistedUnseen) ++counts->unlistedHidden;
+  switch (e.kind) {
+    case Kind::Emitter:
+      // one that is not attached and has run out is forgotten (the particle system has ended it)
+      // [fogwar] (one made at a thing's bone and left there: hidden while the army does not see that thing now, as long
+      // as the thing is in the frame; its particles already out live on)
+      // [fxlean] (whether it runs, where it is and whether it is hidden: said with one lookup of it, Particles::Placed)
+      {
+        bool hide = hidden, sayHide = e.attached;
+        if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) hide = Hidden(frame, e.entity), sayHide = true;
+        const bool jumped = e.stillLeft;  // [fxstill]
+        e.stillLeft = false;
+        if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped)) {
+          out->ended = true;  // (Finish ends it)
+          return;
+        }
+      }
+      if (e.attached) {
+        // [fxstill] (its unit as it is now, for the next Updates' question whether anything changed)
+        const FrameUnit* unit = skipStill && here && !e.unlisted ? UnitOf(frame, e.entity) : nullptr;
+        e.stillKnown = unit != nullptr;
+        if (unit) {
+          if (e.stillOnlySeen < 0) e.stillOnlySeen = particles_->EmitsOnlySeen(e.handle) ? 1 : 0;
+          std::memcpy(e.stillAt, unit->position, sizeof(float) * 3);
+          std::memcpy(e.stillAt + 3, unit->orientation, sizeof(float) * 4);
+          e.stillHidden = hidden;
+          e.stillSize = e.model && e.model->ok ? 0.5f * Length(e.model->boundsMax - e.model->boundsMin) * e.model->scale : 10.0f;
+        }
+        // (a glow on a shot in flight: it lights what it passes)
+        if (here && !hidden && shotLight > 0) {
+          auto shot = projectileAt_.find(e.entity);
+          if (shot != projectileAt_.end()) {
+            if (e.glows < 0) {  // (once: whether it glows, and in which colour)
+              std::string ramp;
+              float unused = 1;
+              e.glows = particles_->Glows(e.handle, &ramp, &unused) ? 1 : 0;
+              if (e.glows) e.glowColor = lights_->RampGlow(ramp);
+              SayGlow("emitter", e.blueprint, ramp, e.glows != 0, e.glowColor);
+            }
+            if (e.glows) {  // (Finish adds it to the shot's)
+              out->glowShot = shot->second;
+              out->glowColor = e.glowColor;
+              out->glowScale = particles_->ScaleOf(e.handle);
+              out->glowScaled = true;
+            }
+          }
+        }
+      }
+      break;
+    case Kind::Trail:
+      if (!hidden) ribbons_->MoveTrail(e.handle, e.position);
+      if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
+        auto shot = projectileAt_.find(e.entity);
+        if (shot != projectileAt_.end()) {
+          if (e.glows < 0 || e.glowTracers != ribbons_->tracers) {  // (once, and again when tracers are switched)
+            std::string ramp;
+            Vec3 own;
+            e.glows = ribbons_->Glows(e.blueprint, &ramp, &own, e.faction) ? 1 : 0;
+            // [shothue] (Chris's test of 2026-12-03: "Cybran light lasers: the light should be red, not white, since the
+            // bolt is red") the Cybran lasers' trails (cybran_laser_trail_01 / _02) take their red from the trail's
+            // picture; their colour ramp (ramp_cy_laser) is white, and the light on the ground is read from the ramp:
+            // white. Those trails' light is the bolt's red, as strong as the ramp's light was.
+            if (e.glows) e.glowColor = ramp.empty() ? own : lights_->RampGlow(ramp);  // (a tracer says its colour itself)
+            if (e.glows && shotHue && e.blueprint.find("cybran_laser_trail") != std::string::npos) {
+              const float most = std::max({e.glowColor.x, e.glowColor.y, e.glowColor.z});
+              e.glowColor = Vec3{1.0f, 0.16f, 0.10f} * most;
+            }
+            SayGlow("trail", e.blueprint, ramp, e.glows != 0, e.glowColor);
+            e.glowTracers = ribbons_->tracers;
+          }
+          if (e.glows) {  // (Finish adds it to the shot's)
+            out->glowShot = shot->second;
+            out->glowColor = e.glowColor;
+          }
+        }
+      }
+      break;
+    case Kind::Beam:
+    case Kind::TextureBeam: {
+      if (!here || hidden) break;  // made but not yet put anywhere, or its weapon's beam is off, or not seen
+      Vec3 end;
+      Quat unused;
+      // between two things; with the second one gone the original falls back to the form on one thing
+      if (e.entity2 != kNone && AttachPoint(frame, e.entity2, e.bone2, &end, &unused)) {
+        e.everEnd = true;
+      } else if (e.entity2 != kNone && !e.everEnd && e.hasEnd) {
+        end = e.end;  // (its far end is a thing the frame never lists: it stands where the simulation said)
+      } else if (e.entity2 != kNone && !e.everEnd) {
+        break;  // (... and where that is was not said)
+      } else if (beamAt_.count(e.entity)) {
+        // on a weapon's beam: from where it is to where the simulation's beam ends this beat (the
+        // beam entity's own turn is not the way it shoots: a Galactic Colossus's laser was drawn
+        // straight south, away from what it hit)
+        const FrameBeam& b = frame.beams[beamAt_[e.entity]];
+        end = Vec3{b.end[0], b.end[1], b.end[2]};
+      } else {
+        // on one thing: along the way that thing faces, as long as the blueprint (or the call) says
+        const Vec3 forward = Rotate(e.orientation, {0, 0, 1});
+        if (e.kind == Kind::Beam) {
+          // (unitsfx) an engine's exhaust while the real exhausts are on: a plume (exhausts.h) in place of the band
+          if (exhausts_ && (exhausts_->On() || exhausts_->hideBeams) && !e.original && exhausts_->Takes(e.blueprint, e.faction, ribbons_->remastered)) {  // ([flames] hideBeams: none at all; Add takes none while the look is off)
+            Vec3 origin = e.position;
+            Quat turn;
+            AttachPoint(frame, e.entity, -1, &origin, &turn);
+            exhausts_->Add((static_cast<uint64_t>(e.entity) << 32) | static_cast<uint32_t>(e.bone + 1), e.blueprint, e.faction, ribbons_->remastered,
+                           e.position, forward, e.beamLength, e.beamThickness, origin);
+            break;
+          }
+          ribbons_->BeamAlong(e.blueprint, e.position, forward, e.faction);
+          break;
+        }
+        end = e.position + forward * e.length;
+      }
+      if (e.kind == Kind::Beam) ribbons_->Beam(e.blueprint, e.position, end, e.faction);
+      else ribbons_->TextureBeam(e.blueprint, e.position, end, e.halfWidth);
+      // (buildfx) a build beam, for the remastered build look's light and sparks where it meets what it builds
+      if (e.buildBeam && !e.original && build_ && build_->On()) {
+        std::string unusedRamp;
+        Vec3 glow{0, 0, 0};
+        if (!ribbons_->Glows(e.blueprint, &unusedRamp, &glow, e.faction)) glow = Vec3{0, 0, 0};
+        build_->AddBeam(e.position, end, e.faction, glow, (static_cast<uint64_t>(e.entity) << 32) ^ e.entity2 ^ (static_cast<uint64_t>(e.bone + 1) << 24));
+      }
+      // a weapon's beam lights the ground it runs over and, more, what it hits
+      if (e.kind == Kind::Beam && shotLight > 0 && beamAt_.count(e.entity)) {
+        std::string unusedRamp;
+        Vec3 color{1, 1, 1};
+        if (ribbons_->Glows(e.blueprint, &unusedRamp, &color, e.faction)) {
+          const Vec3 light = color * (1.4f * shotLight * lights_->night);
+          const float length = Length(end - e.position);
+          const int steps = std::min(static_cast<int>(length / 5), 8);
+          for (int k = 1; k <= steps; ++k)
+            lights_->Add(e.position + (end - e.position) * (static_cast<float>(k) / static_cast<float>(steps + 1)), 4.5f, light * 0.3f);
+          lights_->Add(end + Vec3{0, 0.3f, 0}, 5.5f, light);
+          shotLights += steps + 1;
+        }
+      }
+      break;
+    }
+  }
+}
+
+// [fxthreads] What a Step left for the frames' thread: its glow added to its shot's, then its end.
+void Effects::Finish(uint32_t id, const StepOut& out) {
+  if (out.glowShot != kNoShot) {
+    ShotGlow& g = shotGlow_[out.glowShot];
+    const Vec3 c = out.glowColor;
+    if (c.x + c.y + c.z > g.color.x + g.color.y + g.color.z) g.color = c;
+    if (out.glowScaled) g.scale = std::max(g.scale, out.glowScale);
+    ++g.count;
+  }
+  if (out.ended) End(id);
+}
+
+// [fxthreads] May this effect's Step run on another thread: does it touch nothing other effects or the frames' thread use?
+// Not a beam (what beams make goes into shared lists, in order); not one whose unit's model is still to be looked up (that
+// loads it); not one whose shot's glow is still to be looked up (that fills shared tables); with the waves lifting the units,
+// not one whose unit's place on them was not worked out ahead (drawnAhead_). Asked on the frames' thread before any Step.
+bool Effects::StepsAlone(const Effect& e, const Frame& frame) const {
+  if (e.kind != Kind::Emitter && e.kind != Kind::Trail) return false;
+  if (e.attached && UnitOf(frame, e.entity)) {
+    if (!e.model) return false;
+    if (drawnMoves && drawnAt && !drawnAhead_.count(e.entity)) return false;
+  }
+  if (shotLight > 0 && projectileAt_.count(e.entity)) {
+    if (e.glows < 0) return false;
+    if (e.kind == Kind::Trail && e.glowTracers != ribbons_->tracers) return false;
+  }
+  return true;
+}
+
+// [fxthreads] The kept effects moved on the work pool: in the effects' order, cut into `pieces` runs one after the other;
+// each run's effects that may (StepsAlone) step on a worker thread with a UnitOf table of its own, the others wait. Then on
+// the frames' thread, in the effects' order: each effect's Finish, or, for one that waited, its Step and Finish there. What
+// the frame comes to is the same as one thread's loop, to the bit: no Step reads what another writes (each writes its own
+// effect, its own emitter or trail), and all that is shared is changed by Finish and the waiting ones in the loop's order.
+void Effects::StepOnPool(const Frame& frame, int pieces, StepCounts* counts) {
+  steps_.clear();
+  steps_.reserve(effects_.size());
+  for (auto& kept : effects_) steps_.push_back({kept.first, &kept.second, false});
+  // the units' places on the waves, once each, as AttachPoint works them out, in drawnAhead_ (apart from drawnCache_, which
+  // the waiting ones go on filling as before): what the events of this Update already worked out (drawnCache_ as it is), and
+  // for a unit not among those, by the model all its effects remember. Only where they all remember the same one: then
+  // whichever of them came first in the loop, the answer is that model's. A unit whose effects remember different models (an
+  // effect left from an earlier unit of the same id) or one still to look up (that one would look up the unit's model now)
+  // gets none, and its effects wait (StepsAlone), as AttachPoint has them.
+  drawnAhead_ = drawnCache_;
+  if (drawnMoves && drawnAt && frame.blueprints) {
+    modelOn_.clear();
+    for (const StepAt& at : steps_) {
+      const Effect& e = *at.effect;
+      // (a beam's far end on a unit is placed with the unit's model looked up then, AttachPoint without one remembered: none)
+      if ((e.kind == Kind::Beam || e.kind == Kind::TextureBeam) && e.entity2 != kNone && UnitOf(frame, e.entity2)) modelOn_[e.entity2] = nullptr;
+      if (!e.attached || !UnitOf(frame, e.entity)) continue;
+      auto known = modelOn_.try_emplace(e.entity, e.model).first;
+      if (known->second != e.model) known->second = nullptr;  // (different ones: none)
+    }
+    for (const auto& [entity, model] : modelOn_) {
+      if (!model || drawnAhead_.count(entity)) continue;
+      const FrameUnit* unit = UnitOf(frame, entity);
+      if (unit->blueprint >= frame.blueprints->size()) continue;
+      Vec3 position = V(unit->position);
+      Quat orientation = Q(unit->orientation);
+      drawnAt((*frame.blueprints)[unit->blueprint], *unit, model, &position, &orientation);
+      drawnAhead_[entity] = {position, orientation};
+    }
+  }
+  for (StepAt& at : steps_) at.alone = StepsAlone(*at.effect, frame);
+  stepOut_.assign(steps_.size(), StepOut{});
+  pieceCounts_.assign(static_cast<size_t>(pieces), StepCounts{});
+  const size_t n = steps_.size(), each = (n + static_cast<size_t>(pieces) - 1) / static_cast<size_t>(pieces);
+  pieceSlots_.resize(static_cast<size_t>(pieces));
+  // (a worker does its sums as the frames' thread does: its floating-point state, rounding and flushing, taken for the piece)
+  const moho::FpState fp = moho::GetFpState();
+  Jobs::Shared().Run(pieces, [&](int k) {
+    std::vector<UnitSlot>& slots = pieceSlots_[static_cast<size_t>(k)];
+    slots.assign(unitSlot_.size(), UnitSlot{});
+    struct Here {  // (put back whatever happens)
+      moho::FpState was = moho::GetFpState();
+      explicit Here(std::vector<UnitSlot>* slots, const moho::FpState& fp) {
+        slotsHere_ = slots;
+        moho::SetFpState(fp);
+      }
+      ~Here() {
+        slotsHere_ = nullptr;
+        moho::SetFpState(was);
+      }
+    } here(&slots, fp);
+    const size_t from = std::min(n, static_cast<size_t>(k) * each), to = std::min(n, from + each);
+    for (size_t i = from; i < to; ++i)
+      if (steps_[i].alone) Step(steps_[i].id, *steps_[i].effect, frame, &pieceCounts_[static_cast<size_t>(k)], &stepOut_[i]);
+  });
+  for (const StepCounts& c : pieceCounts_) {
+    counts->stillSkipped += c.stillSkipped;
+    counts->unlistedHidden += c.unlistedHidden;
+    for (int k = 0; k < 3; ++k) counts->stillNot[k] += c.stillNot[k];
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (!steps_[i].alone) Step(steps_[i].id, *steps_[i].effect, frame, counts, &stepOut_[i]);
+    else ++steppedAlone;
+    Finish(steps_[i].id, stepOut_[i]);
+  }
+}
+
+// [fxthreads] (checks) effects.h
+uint64_t Effects::StateHash() const {
+  StateHasher h;
+  h.Add(static_cast<uint64_t>(effects_.size()));
+  for (const auto& kept : effects_) {
+    const Effect& e = kept.second;
+    h.Add(kept.first), h.Add(e.position), h.Add(e.orientation), h.Add(e.everHere), h.Add(e.everEnd);
+    h.Add(e.stillKnown), h.Add(e.stillHidden), h.Add(e.stillLeft), h.Add(static_cast<int>(e.stillOnlySeen)), h.Add(e.stillSize);
+    for (float f : e.stillAt) h.Add(f);
+    h.Add(static_cast<int>(e.glows)), h.Add(e.glowTracers), h.Add(e.glowColor), h.Add(e.unlisted), h.Add(e.unlistedUnseen);
+    h.Add(e.model != nullptr);
+  }
+  h.Add(static_cast<uint64_t>(shotGlow_.size()));
+  for (const auto& g : shotGlow_) h.Add(g.first), h.Add(g.second.color), h.Add(g.second.scale), h.Add(g.second.count);
+  h.Add(stillSkipped), h.Add(unlistedHidden), h.Add(shotLights), h.Add(stillNot_[0]), h.Add(stillNot_[1]), h.Add(stillNot_[2]);
+  particles_->HashInto(&h);
+  ribbons_->HashInto(&h);
+  lights_->HashInto(&h);
+  return h.h;
+}
+
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
   drawnCache_.clear();  // [drawnonce] (AttachPoint)
@@ -902,203 +1223,24 @@ void Effects::Update(double tick, const Frame& frame) {
   stillSkipped = 0;
   ++updates_;
   stillNot_[0] = stillNot_[1] = stillNot_[2] = 0;
-  for (auto it = effects_.begin(); it != effects_.end();) {
-    Effect& e = it->second;
-    // [fxstill] (effects.h) an emitter on a unit that has not moved, far from every view: left as it is
-    if (skipStill && nearView && e.stillKnown && e.kind == Kind::Emitter && e.attached && !e.unlisted && ((updates_ + it->first) & 15u) != 0) {
-      const FrameUnit* unit = UnitOf(frame, e.entity);
-      // (as it stood: within a thousandth of a unit of length and of a turn's number; the frames blend two beats, and a
-      // unit at rest is not the same to the last bit in each)
-      auto stands = [&] {
-        for (int k = 0; k < 3; ++k)
-          if (std::fabs(unit->position[k] - e.stillAt[k]) > 1e-3f) return false;
-        for (int k = 0; k < 4; ++k)
-          if (std::fabs(unit->orientation[k] - e.stillAt[3 + k]) > 1e-3f) return false;
-        return true;
-      };
-      bool leave = unit && unit->Seen() != e.stillHidden && !nearView(V(unit->position), e.stillSize);
-      if (leave && !stands()) {
-        leave = e.stillOnlySeen == 1 && !nearView(e.position, e.stillSize);
-        if (leave) e.stillLeft = true;
-        else if (sayStill_) ++stillNot_[1];
-      } else if (unit && sayStill_ && !leave) {  // (checks: MOHO64_DEBUG_FXSTILL)
-        ++stillNot_[unit->Seen() == e.stillHidden ? 0 : 2];
-      }
-      if (leave) {
-        ++stillSkipped;
-        ++it;
-        continue;
-      }
+  StepCounts counts;
+  steppedAlone = 0;
+  const int pieces = stepThreads == 1 ? 1 : stepThreads > 1 ? stepThreads : Jobs::Shared().Workers() + 1;
+  if (pieces <= 1 || effects_.size() < kStepAloneFrom) {
+    for (auto it = effects_.begin(); it != effects_.end();) {
+      const uint32_t id = it->first;
+      Effect& e = it->second;
+      ++it;  // (before Finish, which may end this one)
+      StepOut out;
+      Step(id, e, frame, &counts, &out);
+      Finish(id, out);
     }
-    bool here = false;  // is what it hangs on in this frame
-    if (e.attached) {
-      Vec3 p;
-      Quat q;
-      here = AttachPoint(frame, e.entity, e.bone, &p, &q, &e.model);
-      if (here) {
-        e.position = p + Rotate(q, e.offset);
-        e.orientation = q;
-        e.everHere = true;
-      } else if (e.kind == Kind::Beam && e.entity2 != kNone && !e.everHere) {
-        here = true;  // (hung on a thing the frame never listed: it stands where it was made)
-      }
-    }
-    // [fogbeam] (a beam or a trail on a thing in no list: by what the army sees of its place now, where the world can say;
-    // once the thing is in a list, by the thing, as any other. An emitter on such a thing stays by the place's answer
-    // when it was made, as before.)
-    if (e.unlisted) {
-      if (Listed(frame, e.entity)) e.unlisted = e.unlistedUnseen = false;
-      else if (seenAt && e.kind != Kind::Emitter) e.unlistedUnseen = !seenAt(e.position);
-    }
-    // what hangs on something the army the picture is for does not see is not shown
-    // ([fogbeam] also one on a beam or on a script's entity without a mesh, which AttachPoint may not place)
-    const bool hidden = e.attached && (Hidden(frame, e.entity) || (e.unlistedUnseen && !Listed(frame, e.entity)));
-    if (hidden && e.unlistedUnseen) ++unlistedHidden;
-    switch (e.kind) {
-      case Kind::Emitter:
-        // one that is not attached and has run out is forgotten (the particle system has ended it)
-        // [fogwar] (one made at a thing's bone and left there: hidden while the army does not see that thing now, as long
-        // as the thing is in the frame; its particles already out live on)
-        // [fxlean] (whether it runs, where it is and whether it is hidden: said with one lookup of it, Particles::Placed)
-        {
-          bool hide = hidden, sayHide = e.attached;
-          if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) hide = Hidden(frame, e.entity), sayHide = true;
-          const bool jumped = e.stillLeft;  // [fxstill]
-          e.stillLeft = false;
-          if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped)) {
-            const uint32_t id = it->first;
-            ++it;
-            End(id);
-            continue;
-          }
-        }
-        if (e.attached) {
-          // [fxstill] (its unit as it is now, for the next Updates' question whether anything changed)
-          const FrameUnit* unit = skipStill && here && !e.unlisted ? UnitOf(frame, e.entity) : nullptr;
-          e.stillKnown = unit != nullptr;
-          if (unit) {
-            if (e.stillOnlySeen < 0) e.stillOnlySeen = particles_->EmitsOnlySeen(e.handle) ? 1 : 0;
-            std::memcpy(e.stillAt, unit->position, sizeof(float) * 3);
-            std::memcpy(e.stillAt + 3, unit->orientation, sizeof(float) * 4);
-            e.stillHidden = hidden;
-            e.stillSize = e.model && e.model->ok ? 0.5f * Length(e.model->boundsMax - e.model->boundsMin) * e.model->scale : 10.0f;
-          }
-          // (a glow on a shot in flight: it lights what it passes)
-          if (here && !hidden && shotLight > 0) {
-            auto shot = projectileAt_.find(e.entity);
-            if (shot != projectileAt_.end()) {
-              if (e.glows < 0) {  // (once: whether it glows, and in which colour)
-                std::string ramp;
-                float unused = 1;
-                e.glows = particles_->Glows(e.handle, &ramp, &unused) ? 1 : 0;
-                if (e.glows) e.glowColor = lights_->RampGlow(ramp);
-                SayGlow("emitter", e.blueprint, ramp, e.glows != 0, e.glowColor);
-              }
-              if (e.glows) {
-                ShotGlow& g = shotGlow_[shot->second];
-                const Vec3 c = e.glowColor;
-                if (c.x + c.y + c.z > g.color.x + g.color.y + g.color.z) g.color = c;
-                g.scale = std::max(g.scale, particles_->ScaleOf(e.handle));
-                ++g.count;
-              }
-            }
-          }
-        }
-        break;
-      case Kind::Trail:
-        if (!hidden) ribbons_->MoveTrail(e.handle, e.position);
-        if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
-          auto shot = projectileAt_.find(e.entity);
-          if (shot != projectileAt_.end()) {
-            if (e.glows < 0 || e.glowTracers != ribbons_->tracers) {  // (once, and again when tracers are switched)
-              std::string ramp;
-              Vec3 own;
-              e.glows = ribbons_->Glows(e.blueprint, &ramp, &own, e.faction) ? 1 : 0;
-              // [shothue] (Chris's test of 2026-12-03: "Cybran light lasers: the light should be red, not white, since the
-              // bolt is red") the Cybran lasers' trails (cybran_laser_trail_01 / _02) take their red from the trail's
-              // picture; their colour ramp (ramp_cy_laser) is white, and the light on the ground is read from the ramp:
-              // white. Those trails' light is the bolt's red, as strong as the ramp's light was.
-              if (e.glows) e.glowColor = ramp.empty() ? own : lights_->RampGlow(ramp);  // (a tracer says its colour itself)
-              if (e.glows && shotHue && e.blueprint.find("cybran_laser_trail") != std::string::npos) {
-                const float most = std::max({e.glowColor.x, e.glowColor.y, e.glowColor.z});
-                e.glowColor = Vec3{1.0f, 0.16f, 0.10f} * most;
-              }
-              SayGlow("trail", e.blueprint, ramp, e.glows != 0, e.glowColor);
-              e.glowTracers = ribbons_->tracers;
-            }
-            if (e.glows) {
-              ShotGlow& g = shotGlow_[shot->second];
-              const Vec3 c = e.glowColor;
-              if (c.x + c.y + c.z > g.color.x + g.color.y + g.color.z) g.color = c;
-              ++g.count;
-            }
-          }
-        }
-        break;
-      case Kind::Beam:
-      case Kind::TextureBeam: {
-        if (!here || hidden) break;  // made but not yet put anywhere, or its weapon's beam is off, or not seen
-        Vec3 end;
-        Quat unused;
-        // between two things; with the second one gone the original falls back to the form on one thing
-        if (e.entity2 != kNone && AttachPoint(frame, e.entity2, e.bone2, &end, &unused)) {
-          e.everEnd = true;
-        } else if (e.entity2 != kNone && !e.everEnd && e.hasEnd) {
-          end = e.end;  // (its far end is a thing the frame never lists: it stands where the simulation said)
-        } else if (e.entity2 != kNone && !e.everEnd) {
-          break;  // (... and where that is was not said)
-        } else if (beamAt_.count(e.entity)) {
-          // on a weapon's beam: from where it is to where the simulation's beam ends this beat (the
-          // beam entity's own turn is not the way it shoots: a Galactic Colossus's laser was drawn
-          // straight south, away from what it hit)
-          const FrameBeam& b = frame.beams[beamAt_[e.entity]];
-          end = Vec3{b.end[0], b.end[1], b.end[2]};
-        } else {
-          // on one thing: along the way that thing faces, as long as the blueprint (or the call) says
-          const Vec3 forward = Rotate(e.orientation, {0, 0, 1});
-          if (e.kind == Kind::Beam) {
-            // (unitsfx) an engine's exhaust while the real exhausts are on: a plume (exhausts.h) in place of the band
-            if (exhausts_ && (exhausts_->On() || exhausts_->hideBeams) && !e.original && exhausts_->Takes(e.blueprint, e.faction, ribbons_->remastered)) {  // ([flames] hideBeams: none at all; Add takes none while the look is off)
-              Vec3 origin = e.position;
-              Quat turn;
-              AttachPoint(frame, e.entity, -1, &origin, &turn);
-              exhausts_->Add((static_cast<uint64_t>(e.entity) << 32) | static_cast<uint32_t>(e.bone + 1), e.blueprint, e.faction, ribbons_->remastered,
-                             e.position, forward, e.beamLength, e.beamThickness, origin);
-              break;
-            }
-            ribbons_->BeamAlong(e.blueprint, e.position, forward, e.faction);
-            break;
-          }
-          end = e.position + forward * e.length;
-        }
-        if (e.kind == Kind::Beam) ribbons_->Beam(e.blueprint, e.position, end, e.faction);
-        else ribbons_->TextureBeam(e.blueprint, e.position, end, e.halfWidth);
-        // (buildfx) a build beam, for the remastered build look's light and sparks where it meets what it builds
-        if (e.buildBeam && !e.original && build_ && build_->On()) {
-          std::string unusedRamp;
-          Vec3 glow{0, 0, 0};
-          if (!ribbons_->Glows(e.blueprint, &unusedRamp, &glow, e.faction)) glow = Vec3{0, 0, 0};
-          build_->AddBeam(e.position, end, e.faction, glow, (static_cast<uint64_t>(e.entity) << 32) ^ e.entity2 ^ (static_cast<uint64_t>(e.bone + 1) << 24));
-        }
-        // a weapon's beam lights the ground it runs over and, more, what it hits
-        if (e.kind == Kind::Beam && shotLight > 0 && beamAt_.count(e.entity)) {
-          std::string unusedRamp;
-          Vec3 color{1, 1, 1};
-          if (ribbons_->Glows(e.blueprint, &unusedRamp, &color, e.faction)) {
-            const Vec3 light = color * (1.4f * shotLight * lights_->night);
-            const float length = Length(end - e.position);
-            const int steps = std::min(static_cast<int>(length / 5), 8);
-            for (int k = 1; k <= steps; ++k)
-              lights_->Add(e.position + (end - e.position) * (static_cast<float>(k) / static_cast<float>(steps + 1)), 4.5f, light * 0.3f);
-            lights_->Add(end + Vec3{0, 0.3f, 0}, 5.5f, light);
-            shotLights += steps + 1;
-          }
-        }
-        break;
-      }
-    }
-    ++it;
+  } else {
+    StepOnPool(frame, pieces, &counts);
   }
+  stillSkipped = counts.stillSkipped;
+  unlistedHidden = counts.unlistedHidden;
+  for (int k = 0; k < 3; ++k) stillNot_[k] += counts.stillNot[k];
   // the shots in flight that glow: one light each, in its glow's colour (at most 400 lights a frame).
   // Only what flies: the slices of light the UEF builds with are "projectiles" too, dozens standing
   // in one place, and would pile their lights on a building site until it is white. And of shots
