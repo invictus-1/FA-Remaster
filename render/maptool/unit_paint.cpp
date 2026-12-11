@@ -1650,6 +1650,35 @@ std::vector<PaintSheet::Rect> PaintSheet::Paint(const UnitPaint& paint, const re
 
 namespace {
 
+// [lines] The unit's own texture without its old painted lines, as both shaders below read it.
+#define MOHO_OWN_PAINT \
+  R"hlsl(// [lines] The unit's own texture, its old painted lines wiped: a pixel of them takes the mean of the plain plate round it (nearer, more).
+float2 Gone(int2 at, int2 own2, int2 mask2) {  // (y: its side of the army's colour)
+  return wiped.Load(int3(clamp(at * mask2 / own2, 0, mask2 - 1), 0)).rg;
+}
+float4 Own(int2 at) {
+  float4 b = own.Load(int3(at, 0));
+  if (wipe.x <= 0) return b;
+  int2 own2, mask2;
+  own.GetDimensions(own2.x, own2.y);
+  wiped.GetDimensions(mask2.x, mask2.y);
+  float2 gone = Gone(at, own2, mask2);
+  if (gone.x <= 0) return b;
+  int reach = clamp((int)ceil((wipe.y + 2) * own2.x / mask2.x), 1, 8);
+  float4 sum = 0;
+  float weight = 0;
+  for (int y = -reach; y <= reach; ++y)
+    for (int x = -reach; x <= reach; ++x) {
+      int2 to = at + int2(x, y);
+      if ((!x && !y) || any(to < 0) || any(to >= own2)) continue;
+      float2 there = Gone(to, own2, mask2);
+      float w = (1 - there.x) * (abs(there.y - gone.y) < 0.5 ? 1 : 0.002) / (x * x + y * y);
+      sum += own.Load(int3(to, 0)) * w, weight += w;
+    }
+  return weight > 0 ? lerp(b, sum / weight, saturate(gone.x * wipe.x)) : b;
+}
+)hlsl"
+
 const char kLay[] = R"hlsl(
 cbuffer LayConstants : register(b1) {
   float4 lay;  // x: 0 the colour, 1 the relief, 2 the material; y: 1 the remaster's textures, z: the army's colour is in the colour's alpha; w: 1 = the second level
@@ -1682,31 +1711,8 @@ float3 Unlifted(float3 color, int2 at) {
   if (game.x < 1.5) return color / (0.85 + 0.6 * saturate(g.r * 2));
   return color / (2.2 + 0.9 * saturate(g.r + max(g.g - 0.1, 0) * 0.9 - g.a * 2));
 }
-// [lines] The unit's own texture, its old painted lines wiped: a pixel of them takes the mean of the plain plate round it (nearer, more).
-float2 Gone(int2 at, int2 own2, int2 mask2) {  // (y: its side of the army's colour)
-  return wiped.Load(int3(clamp(at * mask2 / own2, 0, mask2 - 1), 0)).rg;
-}
-float4 Own(int2 at) {
-  float4 b = own.Load(int3(at, 0));
-  if (wipe.x <= 0) return b;
-  int2 own2, mask2;
-  own.GetDimensions(own2.x, own2.y);
-  wiped.GetDimensions(mask2.x, mask2.y);
-  float2 gone = Gone(at, own2, mask2);
-  if (gone.x <= 0) return b;
-  int reach = clamp((int)ceil((wipe.y + 2) * own2.x / mask2.x), 1, 8);
-  float4 sum = 0;
-  float weight = 0;
-  for (int y = -reach; y <= reach; ++y)
-    for (int x = -reach; x <= reach; ++x) {
-      int2 to = at + int2(x, y);
-      if ((!x && !y) || any(to < 0) || any(to >= own2)) continue;
-      float2 there = Gone(to, own2, mask2);
-      float w = (1 - there.x) * (abs(there.y - gone.y) < 0.5 ? 1 : 0.002) / (x * x + y * y);
-      sum += own.Load(int3(to, 0)) * w, weight += w;
-    }
-  return weight > 0 ? lerp(b, sum / weight, saturate(gone.x * wipe.x)) : b;
-}
+)hlsl"
+MOHO_OWN_PAINT R"hlsl(
 float4 Plain(int2 at) {
   float4 b = Own(at), i = ink.Load(int3(at, 0));
   if (lay.x < 0.5) {
@@ -1764,6 +1770,26 @@ float4 Laid(int2 at) {
 }
 )hlsl";
 
+// [finer] The unit's own picture with more pixels, as the card draws it from near: between the middles of its pixels.
+const char kFiner[] = R"hlsl(
+cbuffer LayConstants : register(b1) {
+  float4 lay, game;
+  float4 wipe;  // (x and y as below; z: how many times finer)
+};
+Texture2D wiped : register(t11);
+Texture2D own : register(t6);
+RWTexture2D<float4> to : register(u0);
+)hlsl" MOHO_OWN_PAINT R"hlsl(
+[numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {
+  int2 size;
+  own.GetDimensions(size.x, size.y);
+  float2 at = (id.xy + 0.5) / wipe.z - 0.5, part = frac(at);
+  int2 a = (int2)floor(at), b = (a + 1) % size;
+  a = (a + size) % size;
+  to[id.xy] = lerp(lerp(Own(a), Own(int2(b.x, a.y)), part.x), lerp(Own(int2(a.x, b.y)), Own(b), part.x), part.y);
+}
+)hlsl";
+
 const char kSmaller[] = R"hlsl(
 cbuffer SmallerConstants : register(b1) { float4 from; };  // x: the level read, y: 1 = its mean, for the next one
 Texture2D above : register(t6);
@@ -1783,6 +1809,15 @@ RWTexture2D<float4> to : register(u0);
 
 }  // namespace
 
+// [finer] How many times finer than its own textures a unit is painted: the game's have 1024 pixels or fewer for a whole unit, and a line three of
+// them wide is a smear from near. The larger side comes to kFine, at most four times (the relief's, often half the colour's, eight).
+constexpr int kFine = 2048;
+int FinerOf(int width, int height, int most) {
+  int f = 1;
+  while (f < most && std::max(width, height) * f * 2 <= kFine) f *= 2;
+  return f;
+}
+
 void UnitSkin::LetGo(gfx::Device& device, render::ModelCache& models) {
   models.SetSkin(unit_, worn_, own_);
   if (ink_[PaintSheet::Tint]) device.Destroy(ink_[PaintSheet::Tint]);
@@ -1791,10 +1826,11 @@ void UnitSkin::LetGo(gfx::Device& device, render::ModelCache& models) {
     if (worn_[k]) device.Destroy(worn_[k]);
     if (ink_[k]) device.Destroy(ink_[k]);
     if (above_[k]) device.Destroy(above_[k]);
-    worn_[k] = ink_[k] = own_[k] = above_[k] = {};
-    at_[k] = -1;
+    if (base_[k]) device.Destroy(base_[k]);
+    worn_[k] = ink_[k] = own_[k] = above_[k] = base_[k] = {};
+    at_[k] = -1, finer_[k] = 1;
   }
-  for (gfx::Pipeline* p : {&lay_, &smaller_}) {
+  for (gfx::Pipeline* p : {&lay_, &smaller_, &fine_}) {
     if (*p) device.Destroy(*p);
     *p = {};
   }
@@ -1834,6 +1870,9 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
       Want w{0, 0, second && k == PaintSheet::Relief, 1u << k};
       if (!now[k] || !textures.Size(now[k], &w.width, &w.height, &levels_[k]) || w.width < 16 || w.height < 16) continue;
       own_[k] = now[k];
+      finer_[k] = FinerOf(w.width, w.height, k == PaintSheet::Relief ? 8 : 4);
+      w.width *= finer_[k], w.height *= finer_[k];
+      for (int f = finer_[k]; f > 1; f /= 2) ++levels_[k];
       const auto like = std::find_if(wants.begin(), wants.end(), [&](const Want& o) { return o.width == w.width && o.height == w.height && o.second == w.second; });
       at_[k] = static_cast<int>(like - wants.begin());
       if (like == wants.end()) wants.push_back(w);
@@ -1867,7 +1906,7 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
       shown = wipeMask_;
       {
         const std::vector<uint8_t>& r = relief ? relief->Picture(PaintSheet::Relief) : std::vector<uint8_t>();
-        const int w = wipeWidth_, h = wipeHeight_, rw = relief ? relief->Width() : 0, rh = relief ? relief->Height() : 0;
+        const int w = wipeWidth_, h = wipeHeight_, rw = relief ? relief->Width() : 0, rh = relief ? relief->Height() : 0, was = rw / finer_[PaintSheet::Relief];
         std::vector<uint8_t> near(shown.size(), 0);
         if (!r.empty())
           for (int y = 0; y < h; ++y)
@@ -1877,7 +1916,7 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
             }
         // (grown by a line's half width: a row pass, then a column pass)
         std::vector<uint8_t> grown(near.size(), 0);
-        const int reach = paint.wipeNear > 0 ? std::clamp(paint.wipeNear * w / std::max(rw, 1), 1, 32) : wipeReach_;
+        const int reach = paint.wipeNear > 0 ? std::clamp(paint.wipeNear * w / std::max(was, 1), 1, 32) : wipeReach_;
         for (int y = 0; y < h; ++y)
           for (int x = 0; x < w; ++x) {
             uint8_t any = 0;
@@ -1962,6 +2001,26 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
       upload(k);
       if (k == PaintSheet::Color) upload(PaintSheet::Tint);
     }
+  // [finer] its own pictures in the sheets' size, the old lines wiped before
+  const bool wiping = wipe_ && paint.wipe > 0;
+  for (int k = 0; k < PaintSheet::Worn; ++k) {
+    if (at_[k] < 0 || finer_[k] < 2 || (base_[k] && !whole)) continue;
+    const PaintSheet& s = *sheets_[static_cast<size_t>(at_[k])];
+    gfx::TargetDesc td;
+    td.width = s.Width(), td.height = s.Height(), td.storage = true;
+    if (!base_[k]) base_[k] = device.CreateTarget(td);
+    if (!base_[k] || !pass(&fine_, "a unit's own paint, finer", kFiner)) return;
+    const float c[12] = {0, 0, 0, 0, 0, 0, 0, 0, wiping ? std::min(paint.wipe, 1.0f) : 0.0f, static_cast<float>(wipeReach_), static_cast<float>(finer_[k]), 0};
+    device.SetPipeline(fine_);
+    device.SetConstants(1, c, sizeof c);
+    device.SetTexture(6, own_[k]);
+    device.SetTexture(11, wiping ? wipe_ : own_[k]);
+    device.SetStorage(0, base_[k], 0);
+    device.Dispatch(static_cast<uint32_t>((td.width + 7) / 8), static_cast<uint32_t>((td.height + 7) / 8), 1);
+    device.SetStorage(0, {});
+    device.SetTexture(6, {}), device.SetTexture(11, {});
+  }
+  auto under = [&](int k) { return base_[k] ? base_[k] : own_[k]; };
   for (int k = 0; k < PaintSheet::Worn; ++k) {
     if (at_[k] < 0 || (worn_[k] && !whole && touched[static_cast<size_t>(at_[k])].empty())) continue;
     const PaintSheet& s = *sheets_[static_cast<size_t>(at_[k])];
@@ -1983,17 +2042,17 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
       const bool beside = at_[PaintSheet::Material] == at_[PaintSheet::Color];
       const bool tinted = k == PaintSheet::Color && ink_[PaintSheet::Tint];
       const bool lifted = !lod.labPbr && k == PaintSheet::Color && at_[PaintSheet::Material] >= 0;
-      const bool wiping = wipe_ && paint.wipe > 0;
+      const bool here = wiping && !base_[k];  // (else it is wiped already)
       const float c[12] = {static_cast<float>(k), lod.labPbr ? 1.0f : 0.0f, inColor ? 1.0f : 0.0f, static_cast<float>(level), lifted && lod.faction < 3 ? static_cast<float>(lod.faction) : 0.0f, beside ? 1.0f : 0.0f, tinted ? 1.0f : 0.0f, own_[PaintSheet::Material] ? 1.0f : 0.0f,
-                           wiping ? std::min(paint.wipe, 1.0f) : 0.0f, static_cast<float>(wipeReach_), 0, 0};
+                           here ? std::min(paint.wipe, 1.0f) : 0.0f, static_cast<float>(wipeReach_), 0, 0};
       device.SetPipeline(lay_);
       device.SetConstants(1, c, sizeof c);
-      device.SetTexture(6, own_[k]);
+      device.SetTexture(6, under(k));
       device.SetTexture(7, ink_[k]);
       device.SetTexture(8, inColor || (lifted && beside) ? ink_[PaintSheet::Material] : ink_[k]);
-      device.SetTexture(9, (lifted || tinted) && own_[PaintSheet::Material] ? own_[PaintSheet::Material] : ink_[k]);
+      device.SetTexture(9, (lifted || tinted) && own_[PaintSheet::Material] ? under(PaintSheet::Material) : ink_[k]);
       device.SetTexture(10, tinted ? ink_[PaintSheet::Tint] : ink_[k]);
-      device.SetTexture(11, wiping ? wipe_ : ink_[k]);
+      device.SetTexture(11, here ? wipe_ : ink_[k]);
       run(worn_[k], level, level);
     }
     device.SetPipeline(smaller_);

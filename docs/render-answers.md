@@ -4,6 +4,16 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To visuals: your trial of the lines on URB1301 (2026-12-11 11:10; [finer], [smears], [generate])
+
+- Soft lines and smears had one cause: the paint lay on a sheet as small as the game's texture (1024 colour, 512 relief), so a groove was two or three pixels wide. The sheet is 2048 now for the game's smaller textures. Your own textures of 2048 and 4096 keep their size.
+- The wipe leaves no halves: a vent keeps its frame, a line that goes goes whole.
+- A model that is not live: start the map tool with `--preview urb1301=<its cand folder>` (several may be given). paint_open, the lines and paint_save work on it; the paint goes to the tool's `--work` folder. Use a work folder of your own. Tried on URB2101, URB1106 and URB1301.
+- On your models the lines stop before the lamps (the blue of `_lab_spec.dds`).
+- `whole` leaves out plates whose texture is too coarse for a line (`coarse` in the answer: 99 on URB1301, 88 on URB2101). Give such a plate more room in the texture if it is to have lines.
+- What changes for you: paint_save's pictures (color, relief, material, tint) are 2048 for the game's smaller textures, `_wipe.png` keeps the game's size. The metal finish's grain is finer on them.
+- Not solved: grilles that lie at a slant are still wiped.
+
 ## To visuals, ui and the engine: armour lines by the Seraphim's rules (2026-12-11 10:00; [generate], [seraphim lines])
 
 - `lines_generate` has `faction` seraphim now, the default on a unit whose id starts with XS. Used as before: plates, whole, section, cell, set.

@@ -394,6 +394,20 @@ std::vector<uint32_t> CellsOf(const render::UnitSurface& s, const UnitFaces& fac
   return cells;
 }
 
+// [smears] How far the sheet's pixel goes on a triangle the way it goes farthest, world units (huge where it wears a point or a line of the
+// texture only): a line narrower than that is none there but a smear.
+float PixelReach(const render::UnitSurface& s, size_t t, int wide, int high, float scale) {
+  const uint32_t* c = &s.corners[t * 3];
+  const Vec3 e = (s.points[c[1]] - s.points[c[0]]) * scale, f = (s.points[c[2]] - s.points[c[0]]) * scale;
+  const float w = static_cast<float>(wide), h = static_cast<float>(high);
+  const float eu = (s.places[c[1]][0] - s.places[c[0]][0]) * w, ev = (s.places[c[1]][1] - s.places[c[0]][1]) * h, fu = (s.places[c[2]][0] - s.places[c[0]][0]) * w, fv = (s.places[c[2]][1] - s.places[c[0]][1]) * h;
+  const float det = eu * fv - fu * ev;
+  if (std::fabs(det) < 1e-5f) return 1e9f;
+  const Vec3 u = (e * fv - f * ev) * (1 / det), v = (f * eu - e * fu) * (1 / det);
+  const float a = Dot(u, u), b = Dot(v, v), m = Dot(u, v);
+  return std::sqrt((a + b) * 0.5f + std::sqrt((a - b) * (a - b) * 0.25f + m * m));
+}
+
 // The middle of a line's longest piece: well within its plate (its ends lie on the edge, where two plates are as near).
 PaintPoint MiddleOf(const UnitStroke& s) {
   PaintPoint out = s.points.front();
@@ -557,7 +571,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   if (!id) set.id = p.next++;
   std::erase_if(p.strokes, [&](const UnitStroke& s) { return s.set == set.id; });
   std::vector<int> on;  // the plates
-  size_t shared = 0;
+  size_t shared = 0, coarse = 0;
   if (set.whole) {
     std::erase_if(p.strokes, [&](const UnitStroke& s) { return s.set && std::any_of(p.sets.begin(), p.sets.end(), [&](const LineSet& k) { return k.id == s.set && k.whole; }); });  // (the whole unit once: in place of the last)
     emptied(set.id);
@@ -576,12 +590,30 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
       return f.area * (aeon && f.normal.y > 0.3f ? 1.1f : 1.0f);
     };
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return seen(a) > seen(b); });
+    std::vector<uint8_t> blurred(order.size());  // (more than half of it has pixels as wide as a line: none there)
+    if (const auto skin = skins_.find(unit); skin != skins_.end() && skin->second->Sheet(PaintSheet::Color)) {
+      const PaintSheet& sheet = *skin->second->Sheet(PaintSheet::Color);
+      std::vector<std::array<float, 2>> area(order.size());
+      for (size_t t = 0; t * 3 + 2 < surface->corners.size(); ++t) {
+        const int f = faces->Of(static_cast<uint32_t>(t));
+        if (f < 0) continue;
+        const uint32_t* c = &surface->corners[t * 3];
+        const float a = Length(Cross(surface->points[c[1]] - surface->points[c[0]], surface->points[c[2]] - surface->points[c[0]]));
+        area[static_cast<size_t>(f)][0] += a;
+        if (PixelReach(*surface, t, sheet.Width(), sheet.Height(), scale) > r.gap) area[static_cast<size_t>(f)][1] += a;
+      }
+      for (size_t i = 0; i < area.size(); ++i) blurred[i] = area[i][1] > area[i][0] * 0.5f;
+    }
     std::vector<uint8_t> worn(256 * 256);  // (where plates wear the same part of the texture the largest gets the lines, the others show them too: two layouts there would cross)
     for (const int i : order) {
       const UnitFace& f = faces->All()[static_cast<size_t>(i)];
       if (f.area / std::max({f.wide, f.high, 1e-9f}) < set.least * size || theirs.contains(i)) continue;
       const int twin = set.mirror ? TwinOf(*faces, i, extent) : -1;
       if (f.middle.x < -extent * 0.01f && twin >= 0) continue;  // (its twin wears the lines for both)
+      if (blurred[static_cast<size_t>(i)]) {
+        ++coarse;
+        continue;
+      }
       const std::vector<uint32_t> cells = CellsOf(*surface, *faces, i);
       if (static_cast<size_t>(std::count_if(cells.begin(), cells.end(), [&](uint32_t c) { return worn[c]; })) > cells.size() / 3) {
         ++shared;
@@ -710,8 +742,8 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
     if (fielded) out = BordersOf(sheet, paint->w, paint->h, fieldAt, grain);
     return out;
   };
-  const int reachOfMark = sera ? 0 : paint->reach / 2;
-  auto marked = [&](FlatPoint worn) {
+  const bool lampsOnly = paint->mask.empty() && !paint->marks.empty();  // (a remastered unit's: the groove's round end is to stop before the lamp too)
+  auto marked = [&](FlatPoint worn, int reachOfMark) {
     if (paint->marks.empty()) return false;
     const auto [x, y] = pixelOf(worn);
     for (int b = std::max(y - reachOfMark, 0); b <= std::min(y + reachOfMark, paint->h - 1); ++b)
@@ -719,6 +751,19 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
         if (paint->marks[static_cast<size_t>(b) * static_cast<size_t>(paint->w) + static_cast<size_t>(a)]) return true;
     return false;
   };
+
+  std::vector<std::array<Vec3, 3>> lamps;  // (a remastered unit's lamps are often small faces of their own lying on a plate: lines stop before them as well)
+  if (lampsOnly)
+    for (size_t t = 0; t * 3 + 2 < surface->corners.size(); ++t) {
+      const uint32_t* c = &surface->corners[t * 3];
+      int lit = 0;
+      for (const auto& [a, b] : {std::pair{0.34f, 0.33f}, {0.6f, 0.2f}, {0.2f, 0.6f}, {0.2f, 0.2f}}) {
+        const auto &p0 = surface->places[c[0]], &p1 = surface->places[c[1]], &p2 = surface->places[c[2]];
+        const auto [x, y] = pixelOf({p0[0] + (p1[0] - p0[0]) * a + (p2[0] - p0[0]) * b, p0[1] + (p1[1] - p0[1]) * a + (p2[1] - p0[1]) * b});
+        lit += paint->marks[static_cast<size_t>(y) * static_cast<size_t>(paint->w) + static_cast<size_t>(x)];
+      }
+      if (lit >= 2) lamps.push_back({surface->points[c[0]], surface->points[c[1]], surface->points[c[2]]});
+    }
 
   JsonValue values;
   values.kind = JsonValue::Object;
@@ -940,6 +985,15 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
     if (mine.bare) return;
     const Sheet sheet(*surface, *faces, itself, scale);
     const OtherLayouts others(*surface, *faces, itself, rank, scale, extent * 0.004f + r.gap, extent * 3e-4f);  // (PaintSheet::Slack, and a little)
+    const int reachOfMark = lampsOnly ? std::clamp(static_cast<int>(std::ceil((r.gap * 0.5f + r.raise) / std::max(sheet.Texel(paint->w, paint->h), 1e-6f))), 1, 8) : sera ? 0 : paint->reach / 2;
+    std::vector<std::vector<FlatPoint>> lit;  // (those on this plate)
+    for (const std::array<Vec3, 3>& l : lamps) {
+      const Vec3 n = Normalize(Cross(l[1] - l[0], l[2] - l[0])), m = (l[0] + l[1] + l[2]) * (1.0f / 3);
+      float h = 0, z = 0;
+      const FlatPoint at = sheet.Flat(m, &h);
+      if (std::fabs(Dot(n, sheet.Face().normal)) > 0.85f && sheet.Lift(at, slack, nullptr, &z) && std::fabs(h - z) < extent * 0.004f + r.gap) lit.push_back({sheet.Flat(l[0]), sheet.Flat(l[1]), sheet.Flat(l[2])});
+    }
+    const float off = r.gap * 0.5f + r.raise;
     const float shortest = r.gap * 4;  // (a piece that is left of a line; beside a painted mark it is to be longer, or it looks like part of the mark)
     float aside = 0;  // (which side of the unit its lines are on: one that reaches over the middle, where its own mirrored ones lie, stops there)
     for (const auto& [line, both] : mine.made)
@@ -982,7 +1036,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
         const bool beyond = s.mirror && std::fabs(at.x) > r.gap * 0.5f && at.x * aside < 0;
         if ((others.None() && !beyond && paint->marks.empty()) || !sheet.Lift(p, slack, nullptr, &z, &worn)) return false;
         if (others.At(p, z) || strange(worn)) return true;
-        if (marked(worn)) return met = true;
+        if (marked(worn, reachOfMark) || std::any_of(lit.begin(), lit.end(), [&](const std::vector<FlatPoint>& l) { return InOutline(l, p) || ToOutline(l, p) < off; })) return met = true;
         float h = 0, w = 0;
         const FlatPoint o = beyond ? sheet.Flat(Over(at + sheet.Face().normal * z) * (1 / scale), &h) : p;
         return beyond && sheet.Lift(o, slack, nullptr, &w) && std::fabs(w - h) < tall;
@@ -1046,7 +1100,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   if (at == p.sets.end()) p.sets.push_back(set);
   else *at = set;
   ChangePaint(unit, std::move(p), again);
-  return Done("{\"set\":" + std::to_string(set.id) + ",\"layer\":" + std::to_string(set.layer) + ",\"lines\":" + std::to_string(lines) + ",\"plates\":" + std::to_string(plates) + (bare ? ",\"too_small\":" + std::to_string(bare) : "") + (shared ? ",\"shared\":" + std::to_string(shared) : "") + ",\"length\":" + Num(length) +
+  return Done("{\"set\":" + std::to_string(set.id) + ",\"layer\":" + std::to_string(set.layer) + ",\"lines\":" + std::to_string(lines) + ",\"plates\":" + std::to_string(plates) + (coarse ? ",\"coarse\":" + std::to_string(coarse) : "") + (bare ? ",\"too_small\":" + std::to_string(bare) : "") + (shared ? ",\"shared\":" + std::to_string(shared) : "") + ",\"length\":" + Num(length) +
               ",\"density\":" + Num(r.density) + ",\"gap\":" + Num(r.gap) + ",\"raise\":" + Num(r.raise) + ",\"seed\":" + std::to_string(r.seed) + "}"),
          true;
 }
