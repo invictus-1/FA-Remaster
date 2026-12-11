@@ -42,7 +42,7 @@ class Sheet {
         const uint32_t i = s.corners[t * 3 + k];
         at[k] = s.points[i] * scale, n = n + s.normals[i];
         const Vec3 q = at[k] - face_.middle;
-        c[k] = {Dot(q, face_.across), Dot(q, face_.up), Dot(q, face_.normal)};
+        c[k] = {Dot(q, face_.across), Dot(q, face_.up), Dot(q, face_.normal), s.places[i][0], s.places[i][1]};
       }
       Vec3 flat = Normalize(Cross(at[1] - at[0], at[2] - at[0]));
       if (Dot(flat, n) < 0) flat = flat * -1.0f;
@@ -51,7 +51,7 @@ class Sheet {
   }
   const UnitFace& Face() const { return face_; }
   // `slack`: how far beside it a place still counts (its nearest triangle's plane goes on so far).
-  bool Lift(FlatPoint p, float slack, PaintPoint* out, float* height = nullptr) const {
+  bool Lift(FlatPoint p, float slack, PaintPoint* out, float* height = nullptr, FlatPoint* worn = nullptr) const {  // (worn: the place of the texture)
     float best = slack;
     bool found = false;
     for (const Triangle& t : triangles_) {
@@ -70,10 +70,35 @@ class Sheet {
       best = off, found = true;
       const float z = t.c[0].z + (t.c[1].z - t.c[0].z) * u + (t.c[2].z - t.c[0].z) * v;
       if (height) *height = z;
+      if (worn) *worn = {t.c[0].u + (t.c[1].u - t.c[0].u) * u + (t.c[2].u - t.c[0].u) * v, t.c[0].v + (t.c[1].v - t.c[0].v) * u + (t.c[2].v - t.c[0].v) * v};
       if (out) *out = {face_.bone, (face_.Place(p) + face_.normal * z) * (1 / scale_), t.normal, false};
       if (off <= 0) break;
     }
     return found;
+  }
+  // How far a pixel of a texture so large goes on it.
+  float Texel(int wide, int high) const {
+    float worn = 0, real = 0;
+    for (const Triangle& t : triangles_) {
+      worn += std::fabs((t.c[1].u - t.c[0].u) * (t.c[2].v - t.c[0].v) - (t.c[2].u - t.c[0].u) * (t.c[1].v - t.c[0].v)) * static_cast<float>(wide) * static_cast<float>(high);
+      real += std::fabs((t.c[1].x - t.c[0].x) * (t.c[2].y - t.c[0].y) - (t.c[2].x - t.c[0].x) * (t.c[1].y - t.c[0].y));
+    }
+    return std::sqrt(real / std::max(worn, 1e-6f));
+  }
+  // Each square of a raster whose middle lies on it, with the place of the texture worn there.
+  template <typename F>
+  void Worn(float x0, float y0, float step, int wide, int high, const F& each) const {
+    for (const Triangle& t : triangles_) {
+      const float ax = t.c[1].x - t.c[0].x, ay = t.c[1].y - t.c[0].y, bx = t.c[2].x - t.c[0].x, by = t.c[2].y - t.c[0].y, den = ax * by - bx * ay;
+      const auto [l, r] = std::minmax({t.c[0].x, t.c[1].x, t.c[2].x});
+      const auto [d, u] = std::minmax({t.c[0].y, t.c[1].y, t.c[2].y});
+      for (int y = std::max(static_cast<int>((d - y0) / step - 0.5f), 0); y < high && y0 + (static_cast<float>(y) + 0.5f) * step <= u; ++y)
+        for (int x = std::max(static_cast<int>((l - x0) / step - 0.5f), 0); x < wide && x0 + (static_cast<float>(x) + 0.5f) * step <= r; ++x) {
+          const float px = x0 + (static_cast<float>(x) + 0.5f) * step - t.c[0].x, py = y0 + (static_cast<float>(y) + 0.5f) * step - t.c[0].y, a = (px * by - bx * py) / den, b = (ax * py - px * ay) / den;
+          if (a < -1e-4f || b < -1e-4f || a + b > 1.0001f) continue;
+          each(x, y, FlatPoint{t.c[0].u + (t.c[1].u - t.c[0].u) * a + (t.c[2].u - t.c[0].u) * b, t.c[0].v + (t.c[1].v - t.c[0].v) * a + (t.c[2].v - t.c[0].v) * b});
+        }
+    }
   }
   FlatPoint Flat(Vec3 at, float* height = nullptr) const {  // (model units)
     const Vec3 q = at * scale_ - face_.middle;
@@ -83,7 +108,7 @@ class Sheet {
 
  private:
   struct Corner {
-    float x, y, z;
+    float x, y, z, u, v;
   };
   struct Triangle {
     Corner c[3];
@@ -219,6 +244,109 @@ FlatPoint InnerPlace(const std::vector<FlatPoint>& p, float by) {  // (a place w
   const FlatPoint a = p[longest], b = p[(longest + 1) % p.size()];
   const float l = std::max(most, 1e-12f);
   return {(a[0] + b[0]) * 0.5f - (b[1] - a[1]) / l * by, (a[1] + b[1]) * 0.5f + (b[0] - a[0]) / l * by};
+}
+
+// Where one painted colour field of a plate meets another: the plate drawn flat in small squares (`grain` across), a square's field by the texture
+// it wears, small fields to what is round them; the sides between two fields followed into lines, a little over the plate's edge.
+template <typename F>
+std::vector<std::array<FlatPoint, 2>> BordersOf(const Sheet& sheet, int wide, int high, const F& fieldAt, float* grain) {
+  std::vector<std::array<FlatPoint, 2>> out;
+  const std::vector<FlatPoint>& outline = sheet.Face().outline;
+  float low[2] = {1e30f, 1e30f}, most[2] = {-1e30f, -1e30f};
+  for (const FlatPoint& p : outline)
+    for (size_t k = 0; k < 2; ++k) low[k] = std::min(low[k], p[k]), most[k] = std::max(most[k], p[k]);
+  const float longest = std::max(most[0] - low[0], most[1] - low[1]), g = std::clamp(sheet.Texel(wide, high), longest / 384, longest / 16);
+  constexpr int kRim = 4;  // squares round it
+  const int w = static_cast<int>((most[0] - low[0]) / g) + 1 + kRim * 2, h = static_cast<int>((most[1] - low[1]) / g) + 1 + kRim * 2;
+  low[0] -= kRim * g, low[1] -= kRim * g;
+  constexpr uint8_t kNone = 255;
+  std::vector<uint8_t> field(static_cast<size_t>(w) * static_cast<size_t>(h), kNone);
+  auto at = [&](int x, int y) -> uint8_t& { return field[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]; };
+  sheet.Worn(low[0], low[1], g, w, h, [&](int x, int y, FlatPoint worn) { at(x, y) = fieldAt(worn); });
+  size_t full = 0;
+  for (const uint8_t f : field) full += f != kNone;
+  constexpr std::array<std::array<int, 2>, 4> kSides = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+  std::vector<uint8_t> seen(field.size(), 0);
+  std::vector<std::array<int, 2>> part;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const uint8_t f = at(x, y);
+      if (f == kNone || seen[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]) continue;
+      part.assign(1, {x, y}), seen[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = 1;
+      std::array<size_t, 3> round{};
+      for (size_t n = 0; n < part.size(); ++n)
+        for (const auto& [dx, dy] : kSides) {
+          const int a = part[n][0] + dx, b = part[n][1] + dy;
+          if (a < 0 || b < 0 || a >= w || b >= h || at(a, b) == kNone) continue;
+          if (at(a, b) != f) ++round[at(a, b)];
+          else if (uint8_t& s = seen[static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a)]; !s) s = 1, part.push_back({a, b});
+        }
+      const size_t to = static_cast<size_t>(std::max_element(round.begin(), round.end()) - round.begin());
+      if (part.size() * 40 < full && round[to])
+        for (const auto& [a, b] : part) at(a, b) = static_cast<uint8_t>(to);
+    }
+  if (const auto first = std::find_if(field.begin(), field.end(), [](uint8_t f) { return f != kNone; }); first == field.end() || std::none_of(first, field.end(), [&](uint8_t f) { return f != kNone && f != *first; })) return out;
+  for (int n = 0; n < kRim; ++n) {  // (the fields go on over the edge)
+    const std::vector<uint8_t> was = field;
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        if (at(x, y) != kNone) continue;
+        for (const auto& [dx, dy] : kSides)
+          if (x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h && at(x, y) == kNone) at(x, y) = was[static_cast<size_t>(y + dy) * static_cast<size_t>(w) + static_cast<size_t>(x + dx)];
+      }
+  }
+  // the sides between two squares of two fields, from corner to corner; each corner's ways: right, left, up, down
+  const int across = w + 1;
+  std::vector<uint8_t> ways(static_cast<size_t>(across) * static_cast<size_t>(h + 1), 0);
+  auto way = [&](int x, int y) -> uint8_t& { return ways[static_cast<size_t>(y) * static_cast<size_t>(across) + static_cast<size_t>(x)]; };
+  auto differ = [](uint8_t a, uint8_t b) { return a != b && a != kNone && b != kNone; };
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      if (x + 1 < w && differ(at(x, y), at(x + 1, y))) way(x + 1, y) |= 4, way(x + 1, y + 1) |= 8;
+      if (y + 1 < h && differ(at(x, y), at(x, y + 1))) way(x, y + 1) |= 1, way(x + 1, y + 1) |= 2;
+    }
+  auto count = [](uint8_t v) { return (v & 1) + (v >> 1 & 1) + (v >> 2 & 1) + (v >> 3 & 1); };
+  auto walk = [&](int x, int y, int k) {
+    std::vector<FlatPoint> line = {{low[0] + static_cast<float>(x) * g, low[1] + static_cast<float>(y) * g}};
+    const int fromX = x, fromY = y;
+    for (;;) {
+      way(x, y) &= static_cast<uint8_t>(~(1 << k));
+      x += kSides[static_cast<size_t>(k)][0], y += kSides[static_cast<size_t>(k)][1];
+      uint8_t& here = way(x, y);
+      const bool through = count(here) == 2;
+      here &= static_cast<uint8_t>(~(1 << (k ^ 1)));
+      line.push_back({low[0] + static_cast<float>(x) * g, low[1] + static_cast<float>(y) * g});
+      if (!through || (x == fromX && y == fromY)) break;
+      k = here & 1 ? 0 : here & 2 ? 1 : here & 4 ? 2 : 3;
+    }
+    const bool loop = x == fromX && y == fromY && line.size() > 4;
+    {  // (its stairs: each place the middle of the five round it)
+      const std::vector<FlatPoint> was = line;
+      const int n = static_cast<int>(was.size()), turns = n - 1;
+      for (int i = loop ? 0 : 1; i < (loop ? n : n - 1); ++i) {
+        const int far = loop ? 2 : std::min({2, i, n - 1 - i});
+        FlatPoint sum{};
+        for (int d = -far; d <= far; ++d) {
+          const FlatPoint& q = was[static_cast<size_t>(loop ? ((i + d) % turns + turns) % turns : i + d)];
+          sum = {sum[0] + q[0], sum[1] + q[1]};
+        }
+        line[static_cast<size_t>(i)] = {sum[0] / static_cast<float>(far * 2 + 1), sum[1] / static_cast<float>(far * 2 + 1)};
+      }
+    }
+    const size_t half = line.size() / 2;  // (a loop has no two ends to be straight between)
+    if (loop) {
+      std::vector<FlatPoint> a = Straight({line.begin(), line.begin() + static_cast<std::ptrdiff_t>(half) + 1}, g * 1.1f), b = Straight({line.begin() + static_cast<std::ptrdiff_t>(half), line.end()}, g * 1.1f);
+      a.insert(a.end(), b.begin() + 1, b.end()), line = std::move(a);
+    } else line = Straight(line, g * 1.1f);
+    for (size_t i = 1; i < line.size(); ++i) out.push_back({line[i - 1], line[i]});
+  };
+  for (const bool loops : {false, true})
+    for (int y = 0; y <= h; ++y)
+      for (int x = 0; x <= w; ++x)
+        for (int k = 0; k < 4; ++k)
+          if ((way(x, y) & (1 << k)) && (loops || count(way(x, y)) != 2)) walk(x, y, k);
+  *grain = g;
+  return out;
 }
 
 // The least of the parts a place lies in (-1: in none).
@@ -371,16 +499,16 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   r.faction = LowerOf(v["faction"].StringOr(id ? r.faction : unit.size() > 1 && LowerOf(unit)[1] == 'e' ? "uef" : unit.size() > 1 && LowerOf(unit)[1] == 'a' ? "aeon" : "cybran"));  // (UEL0201)
   if (r.faction != "cybran" && r.faction != "uef" && r.faction != "aeon") return Failed("faction is cybran, uef or aeon: the Seraphim's rules are not made yet"), true;
   const bool uef = r.faction == "uef", aeon = r.faction == "aeon";
-  if (!id && (uef || aeon)) r.gap = size * (aeon ? 0.0035f : 0.003f), r.raise = r.gap * 0.5f;  // (finer ones)
+  if (!id && (uef || aeon)) r.gap = size * (aeon ? 0.0035f : 0.003f), r.raise = r.gap * (aeon ? 0.25f : 0.5f);  // (finer ones)
   if (was != r.faction && std::fabs(r.angle - (was == "cybran" ? 30.0f : 45.0f)) < 1e-3f) r.angle = r.faction == "cybran" ? 30.0f : 45.0f;
   if ((!id || (was == "aeon") != aeon) && std::fabs(set.bend - (id && was == "aeon" ? 45.0f : 20.0f)) < 1e-3f) set.bend = aeon ? 45.0f : 20.0f;  // (the Aeon's hulls are round)
   r.pattern = LowerOf(v["pattern"].StringOr(was != r.faction && r.pattern != "border" ? "full" : r.pattern));
   if (aeon ? r.pattern != "full" && r.pattern != "flow" && r.pattern != "brackets" && r.pattern != "sweeps" && r.pattern != "circuit" && r.pattern != "border"
       : uef ? r.pattern != "full" && r.pattern != "panels" && r.pattern != "ribs" && r.pattern != "border" : r.pattern != "full" && r.pattern != "traces" && r.pattern != "cuts" && r.pattern != "border" && r.pattern != "web")
     return Failed(aeon ? "pattern is full, flow, brackets, sweeps, circuit or border" : uef ? "pattern is full, panels, ribs or border" : "pattern is full, traces, cuts, border or web"), true;
-  const bool half = std::fabs(r.raise - r.gap * 0.5f) < r.gap * 1e-3f;
+  const float rises = std::fabs(r.raise - r.gap * 0.5f) < r.gap * 1e-3f ? 0.5f : std::fabs(r.raise - r.gap * 0.25f) < r.gap * 1e-3f ? 0.25f : 0.0f;  // (the usual share of the gap: it goes with it)
   r.density = number("density", r.density), r.inset = number("inset", r.inset), r.corners = number("corners", r.corners), r.angle = number("angle", r.angle), r.cut = number("cut", r.cut);
-  r.gap = number("gap", r.gap), r.raise = number("raise", half ? r.gap * 0.5f : r.raise), r.border = static_cast<int>(number("border", static_cast<float>(r.border))), r.bands = static_cast<int>(number("bands", static_cast<float>(r.bands)));
+  r.gap = number("gap", r.gap), r.raise = number("raise", rises > 0 ? r.gap * rises : r.raise), r.border = static_cast<int>(number("border", static_cast<float>(r.border))), r.bands = static_cast<int>(number("bands", static_cast<float>(r.bands)));
   r.open = number("open", r.open), r.slots = static_cast<int>(number("slots", static_cast<float>(r.slots))), r.grilles = static_cast<int>(number("grilles", static_cast<float>(r.grilles)));
   r.seed = static_cast<int>(v["seed"].NumberOr(r.seed)) + (id && YesOf(v["next"], false) ? 1 : 0);
   set.bend = number("bend", set.bend), set.least = number("least", set.least), set.mirror = YesOf(v["mirror"], set.mirror), set.whole = YesOf(v["whole"], set.whole);
@@ -562,6 +690,31 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
       }
     }
   const std::vector<std::vector<PaintPoint>> there = linesThere(true);
+  // the original's own paint, where the unit still wears it: its marks, and an Aeon's colour fields (they part a plate as lines do)
+  const std::shared_ptr<const OldLines> paint = OldLinesOf(unit, p.wipeContrast, p.wipeWidth);
+  const bool fielded = aeon && !set.cell && !paint->field.empty();
+  auto pixelOf = [&](FlatPoint worn) {
+    return std::array<int, 2>{std::min(static_cast<int>((worn[0] - std::floor(worn[0])) * static_cast<float>(paint->w)), paint->w - 1), std::min(static_cast<int>((worn[1] - std::floor(worn[1])) * static_cast<float>(paint->h)), paint->h - 1)};
+  };
+  auto fieldAt = [&](FlatPoint worn) {
+    const auto [x, y] = pixelOf(worn);
+    return paint->field[static_cast<size_t>(y) * static_cast<size_t>(paint->w) + static_cast<size_t>(x)];
+  };
+  auto bordersOn = [&](const Sheet& sheet, float* grain) {
+    std::vector<std::array<FlatPoint, 2>> out;
+    *grain = 0;
+    if (fielded) out = BordersOf(sheet, paint->w, paint->h, fieldAt, grain);
+    return out;
+  };
+  const int reachOfMark = paint->reach / 2;
+  auto marked = [&](FlatPoint worn) {
+    if (paint->marks.empty()) return false;
+    const auto [x, y] = pixelOf(worn);
+    for (int b = std::max(y - reachOfMark, 0); b <= std::min(y + reachOfMark, paint->h - 1); ++b)
+      for (int a = std::max(x - reachOfMark, 0); a <= std::min(x + reachOfMark, paint->w - 1); ++a)
+        if (paint->marks[static_cast<size_t>(b) * static_cast<size_t>(paint->w) + static_cast<size_t>(a)]) return true;
+    return false;
+  };
 
   JsonValue values;
   values.kind = JsonValue::Object;
@@ -572,6 +725,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
   if (!NewStroke(values, unit, &own, &why)) return Failed(why), true;
   own.origin = "gen", own.layer = set.layer, own.set = set.id;
   own.raise[0] = own.raise[1] = r.raise;
+  if (aeon) own.edge = 0.2f, own.color[0] = own.color[1] = 0.05f, own.color[2] = 0.055f;  // (its lines are thin and dark, not pale cuts)
   size_t lines = 0, plates = 0, bare = 0;
   float length = 0;
   struct PlateMade {
@@ -591,6 +745,8 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
       plate.outline = f.outline, plate.unit = size, plate.picked = !set.whole;
       plate.seed = static_cast<uint32_t>(std::lround((f.middle.x + 77) / extent * 900) * 73856093 ^ std::lround((f.middle.y + 77) / extent * 900) * 19349663 ^ std::lround((f.middle.z + 77) / extent * 900) * 83492791);
       plate.there = flatOn(sheet, there);
+      float grain = 0;
+      std::vector<std::array<FlatPoint, 2>> fields = bordersOn(sheet, &grain);
       plate.lead = {f.across.z, f.up.z};
       if (std::hypot(plate.lead[0], plate.lead[1]) < 0.5f) plate.lead = {f.across.x, f.up.x};
       bool mirror = set.mirror;
@@ -619,8 +775,26 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           plate.there.push_back({t[0], t[1]});
         }
 
+      if (alike && !fields.empty()) {  // (the one half's colour fields on both)
+        std::vector<std::array<FlatPoint, 2>> both;
+        for (const auto& [a, b] : fields) {
+          const float da = a[0] * plate.middle[0] + a[1] * plate.middle[1] - plate.middle[2], db = b[0] * plate.middle[0] + b[1] * plate.middle[1] - plate.middle[2];
+          if (da > 0 && db > 0) continue;
+          const float t = da > 0 || db > 0 ? da / (da - db) : 0;
+          const FlatPoint m = {a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t};
+          const std::array<FlatPoint, 2> piece = {da > 0 ? m : a, db > 0 ? m : b};
+          const std::vector<FlatPoint> other = over({piece[0], piece[1]});
+          both.push_back(piece), both.push_back({other[0], other[1]});
+        }
+        fields = std::move(both);
+      }
+
       // its closed parts, where lines divide it: each is made by itself
-      std::vector<std::vector<FlatPoint>> parts = ClosedParts(f.outline, set.cell ? real : plate.there, reach);
+      std::vector<std::array<FlatPoint, 2>> parting = set.cell ? real : plate.there;
+      parting.insert(parting.end(), fields.begin(), fields.end());
+      std::vector<std::vector<FlatPoint>> parts = ClosedParts(f.outline, parting, fields.empty() ? reach : std::max(reach, grain));
+      if (!fields.empty())
+        for (std::vector<FlatPoint>& part : parts) part = Smoother(part, grain);
       if (parts.empty()) parts = {f.outline};
       // a cell's lines go to the other side only where the same cell, with the same ones inside it, is there too
       std::vector<std::vector<FlatPoint>> across;  // (the other side's, as if on this one)
@@ -664,7 +838,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           for (const FlatPoint& q : m.plate.outline) c = {c[0] + q[0], c[1] + q[1]};
           const float n = static_cast<float>(m.plate.outline.size()) * extent / 300;
           m.plate.seed ^= static_cast<uint32_t>(std::lround(c[0] / n)) * 2971215073u ^ static_cast<uint32_t>(std::lround(c[1] / n)) * 433494437u;
-          if (set.section.empty() && !set.cell) m.plate.whole = wide;
+          if (set.section.empty() && !set.cell && !plate.there.empty()) m.plate.whole = wide;  // (one by its colour alone is a plate like others)
         }
         make.push_back(std::move(m));
       };
@@ -725,7 +899,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
       return out;
     };
     Mirror glass;
-    if (const int other = set.section.empty() && !set.cell ? FacingOf(*faces, itself, extent, &glass) : -1; other >= 0) {  // (one's own lines, where there are any, the same on both)
+    if (const int other = set.section.empty() && !set.cell && !fielded ? FacingOf(*faces, itself, extent, &glass) : -1; other >= 0) {  // (one's own lines, where there are any, the same on both)
       const Sheet first(*surface, *faces, other, scale);
       auto over = [&](FlatPoint p) { return sheet.Flat(glass.Place(first.Face().Place(p)) * (1 / scale)); };
       const std::vector<std::array<FlatPoint, 2>> here = flatOn(sheet, there), theirs = flatOn(first, there);
@@ -773,12 +947,36 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
       bool going = false;
       FlatPoint last{};
       bool lastUnder = false, cut = false;
+      int field = -1;  // (the painted field most of it lies in: in another it is not drawn)
+      if (fielded) {
+        std::array<float, 3> in{};
+        for (size_t i = 0; i + 1 < line.at.size(); ++i) {
+          const FlatPoint a = line.at[i], b = line.at[i + 1];
+          const float l = std::hypot(b[0] - a[0], b[1] - a[1]);
+          const int parts = std::clamp(static_cast<int>(l / step) + 1, 1, 400);
+          for (int k = 0; k < parts; ++k) {
+            const float t = (static_cast<float>(k) + 0.5f) / static_cast<float>(parts);
+            FlatPoint worn;
+            if (sheet.Lift({a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t}, slack, nullptr, nullptr, &worn)) in[fieldAt(worn)] += l / static_cast<float>(parts);
+          }
+        }
+        field = static_cast<int>(std::max_element(in.begin(), in.end()) - in.begin());
+      }
+      auto strange = [&](FlatPoint worn) {
+        if (field < 0) return false;
+        const auto [x, y] = pixelOf(worn);
+        for (int b = std::max(y - 1, 0); b <= std::min(y + 1, paint->h - 1); ++b)
+          for (int a = std::max(x - 1, 0); a <= std::min(x + 1, paint->w - 1); ++a)
+            if (paint->field[static_cast<size_t>(b) * static_cast<size_t>(paint->w) + static_cast<size_t>(a)] == field) return false;
+        return true;
+      };
       auto under = [&](FlatPoint p) {
         float z = 0;
+        FlatPoint worn{};
         const Vec3 at = sheet.Face().Place(p);
         const bool beyond = s.mirror && std::fabs(at.x) > r.gap * 0.5f && at.x * aside < 0;
-        if ((others.None() && !beyond) || !sheet.Lift(p, slack, nullptr, &z)) return false;
-        if (others.At(p, z)) return true;
+        if ((others.None() && !beyond && paint->marks.empty()) || !sheet.Lift(p, slack, nullptr, &z, &worn)) return false;
+        if (others.At(p, z) || marked(worn) || strange(worn)) return true;
         float h = 0, w = 0;
         const FlatPoint o = beyond ? sheet.Flat(Over(at + sheet.Face().normal * z) * (1 / scale), &h) : p;
         return beyond && sheet.Lift(o, slack, nullptr, &w) && std::fabs(w - h) < tall;

@@ -1889,8 +1889,38 @@ void UnitSkin::Draw(gfx::Device& device, render::ModelCache& models, render::Tex
             uint8_t any = 0;
             for (int k = std::max(y - reach, 0); k <= std::min(y + reach, h - 1) && !any; ++k) any = grown[static_cast<size_t>(k) * static_cast<size_t>(w) + static_cast<size_t>(x)];
             uint8_t& here = shown[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
-            here = here && (any || (paint.wipeAll && here == 255)) ? 255 : 0;
+            here = here == 128 && any ? 1 : here && (any || (paint.wipeAll && here == 255)) ? 255 : 0;
           }
+        // of a vent's bar or a mark (128) goes what a line is drawn along, or nearly all over; one that only crosses it would cut a hole in it
+        const int along = (reach * 2 + 3) * 3;
+        std::vector<size_t> part;
+        auto gather = [&](size_t first, auto&& in, auto&& take) {  // (what hangs together with it; the longer side of the box round it)
+          part.assign(1, first), take(first);
+          int x0 = w, x1 = 0, y0 = h, y1 = 0;
+          for (size_t k = 0; k < part.size(); ++k) {
+            const int x = static_cast<int>(part[k] % static_cast<size_t>(w)), y = static_cast<int>(part[k] / static_cast<size_t>(w));
+            x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+            for (int b = std::max(y - 1, 0); b <= std::min(y + 1, h - 1); ++b)
+              for (int a = std::max(x - 1, 0); a <= std::min(x + 1, w - 1); ++a)
+                if (const size_t to = static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a); in(to)) take(to), part.push_back(to);
+          }
+          return std::max(x1 - x0, y1 - y0) + 1;
+        };
+        std::vector<uint8_t> seen(shown.size(), 0);
+        for (size_t i = 0; i < shown.size(); ++i) {  // (by the whole bar)
+          if (shown[i] != 1 || seen[i]) continue;
+          gather(i, [&](size_t to) { return wipeMask_[to] == 128 && !seen[to]; }, [&](size_t to) { seen[to] = 1; });
+          size_t under = 0;
+          for (const size_t k : part) under += shown[k] == 1;
+          if (under * 10 >= part.size() * 6)
+            for (const size_t k : part)
+              if (shown[k] == 1) shown[k] = 255;
+        }
+        for (size_t i = 0; i < shown.size(); ++i) {
+          if (shown[i] != 1) continue;
+          const bool goes = gather(i, [&](size_t to) { return shown[to] == 1; }, [&](size_t to) { shown[to] = 2; }) >= along;
+          for (const size_t k : part) shown[k] = goes ? 255 : 0;
+        }
       }
       if (std::none_of(shown.begin(), shown.end(), [](uint8_t b) { return b != 0; })) shown.clear();
     }

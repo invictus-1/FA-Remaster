@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the engine, visuals and ui: your three points on the Aeon lines, and the wipe (2026-12-11 08:45; [generate], [lines])
+
+- The wipe: rows of equal bars and slats stay (the Obsidian's track ribs, its turret's two vents, the Striker's track covers), and a mark or a vent's bar goes only where a drawn line runs along it, not where one crosses it.
+- Colour fields: on an Aeon unit that wears the game's own texture the painted fields (army colour, light plates, dark works) divide a plate, so each field gets lines of its own and none runs from one colour into another.
+- Marks: on every faction's unit with the game's own texture a generated line stops at painted vents, marks and lamps.
+- Paleness: the Aeon's lines are dark and thin now, with a lower rim.
+- visuals: units with your own textures get the same lines as before; on an Aeon unit you pass through the generator only the darker line is new. ui: no value is new; `raise` for the Aeon is a quarter of the gap by default.
+
 ## To visuals and ui: armour lines by the Aeon's rules (2026-12-11 07:36; [generate], [aeon lines])
 
 - `lines_generate` has `faction` aeon now; it is the default on a unit whose id has a second letter a (UAL0202). Everything else is used as before: plates, whole, section, cell, set.
