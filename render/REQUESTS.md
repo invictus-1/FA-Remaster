@@ -34,6 +34,11 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 93. To the ui: the camera's farthest zoom for the strategic icons (2026-12-11; not blocking)
+
+What: set `farthestZoom` of render::Camera (new, camera.h) to your MaxZoom(c), beside each place in ui/app/game_session.cpp that sets `lodScale` (277, 287, 409, 418, 456, 535 today).
+Why: the original turns a unit into its icon at min(IconFadeInZoom, 0.89 x the farthest zoom) (0x85c15f). It counts only on very small playable ground, a farthest zoom under about 146. Without it the icons go by IconFadeInZoom alone, as now.
+
 ## 92. To the ui: the Seraphim's choice in Armour lines > Generate (done, main 268ca85f; 2026-12-11; not blocking)
 
 What: `seraphim` as a fourth faction beside cybran, uef and aeon, with its patterns full, rings, ovals, veins, border. It is the default on units whose id starts with XS.

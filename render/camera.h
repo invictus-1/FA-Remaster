@@ -31,6 +31,9 @@ struct Camera {
   // far (below 1: the finer levels from 1 / lodScale farther), and the decals' and the effects' cutoffs are measured
   // the same way (decals.h, Decals::Lod; particles.cpp). 1: exactly as before.
   float lodScale = 1;
+  // [iconzoom] The farthest this camera can zoom out (the original's GetMaxZoom 0x7a7310), for the strategic icons' zoom;
+  // 0: not said.
+  float farthestZoom = 0;
 
   // right, up and back (pointing from the target to the eye), unit length
   void Axes(Vec3* right, Vec3* up, Vec3* back) const {
