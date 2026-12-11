@@ -62,6 +62,10 @@ float Room() { return ImGui::GetContentRegionAvail().x; }
 
 void Known(const char* name) { Keep(name, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true); }
 
+void KnownAt(const char* kind, size_t number, ImVec2 at) {
+  if (controls) controls->push_back({"", std::string(kind) + " " + std::to_string(number), at, at});
+}
+
 ImVec2 TextSize(const std::string& text, float size, bool bold) {
   return (bold ? look.bold : look.text)->CalcTextSizeA(S(size), FLT_MAX, 0, text.c_str());
 }

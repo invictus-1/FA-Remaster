@@ -7,6 +7,8 @@
 //   A control by what is written on it, brought into view first; "Heading/Name" where several have that name, "Na*" for the last that begins so:
 //   hit <name>   at <0 to 1> <name> (there along its width)   pair <name> (a double click)   slide <0 to 1> <name> (one click on a slider's track there: prints its value before, at the click,
 //   after the answer and after one undo)   pull <from> <to> <frames> <name> (a drag on its track, the same print)   sweep (every slider there, by slide)   names (prints them all)
+//   over <name>   haul <dx> <dy> <frames> <name> (taken hold of there and moved so far: "dot 2" of a part or a line, a turret's or tread's "length 1", a
+//   wing outline's "leading 3" and "trailing 3", "section 2" of a barrel or an engine)   tryhaul <the same> | <command> (as try)
 //   try <name> | <command and values> (pressed, that command's answer printed, taken back by one undo)
 // "messages" instead of a file: the mouse comes as window messages sent by a test, the real one being somewhere else.
 #pragma once

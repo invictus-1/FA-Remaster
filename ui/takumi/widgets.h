@@ -32,6 +32,7 @@ struct Control {
 };
 extern std::vector<Control>* controls;
 void Known(const char* name);  // the item just made, where it is none of these controls
+void KnownAt(const char* kind, size_t number, ImVec2 at);  // a place to take hold of, "dot 1", "dot 2", ...
 
 enum Align { kLeft, kMiddle, kRight };
 ImVec2 TextSize(const std::string& text, float size, bool bold = false);

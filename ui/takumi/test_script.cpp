@@ -190,6 +190,20 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
         if (what == "pull") at = lines_.insert(at, "drag " + there) + 1;
         lines_.insert(at, {"wait 3", "slid set", "up", "wait 14", "ready", "wait 4", "slid after", "wait 8", "ready", "wait 4", "slid back"});
       }
+    } else if (what == "over" || what == "haul") {
+      float dx = 0, dy = 0;
+      int frames = 1;
+      if (what == "haul") in >> dx >> dy >> frames;
+      std::string name;
+      std::getline(in >> std::ws, name);
+      const Control* c = Find(name);
+      if (!c) {
+        std::printf("takumi test: %s: not there {\"name\":\"%s\"}\n", what.c_str(), name.c_str());
+        continue;
+      }
+      x_ = (c->from.x + c->to.x) / 2, y_ = (c->from.y + c->to.y) / 2;
+      wait_ = 4;
+      if (what == "haul") lines_.insert(lines_.begin(), {"down", "wait 3", "drag " + std::to_string(x_ + dx) + " " + std::to_string(y_ + dy) + " " + std::to_string(std::max(frames, 1)), "wait 4", "up", "wait 14", "ready"});
     } else if (what == "slid") {  // (the rest of slide and pull)
       in >> what;
       const Control* c = Find(slid_.name, true);
@@ -204,12 +218,12 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
                     static_cast<double>(now));
         std::fflush(stdout);
       }
-    } else if (what == "try") {  // (pressed, what it changed, taken back)
+    } else if (what == "try" || what == "tryhaul") {  // (pressed or dragged, what it changed, taken back)
       std::string name, read;
       std::getline(in >> std::ws, name, '|');
       std::getline(in >> std::ws, read);
       while (!name.empty() && name.back() == ' ') name.pop_back();
-      lines_.insert(lines_.begin(), {"mark", "hit " + name, "wait 10", "ready", "since " + name, "do " + read, "back", "wait 10", "ready"});
+      lines_.insert(lines_.begin(), {"mark", (what == "try" ? "hit " : "haul ") + name, "wait 10", "ready", "since " + name, "do " + read, "back", "wait 10", "ready"});
     } else if (what == "mark") {
       slid_.undo = commands->UndoSteps();
     } else if (what == "since") {
@@ -222,7 +236,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
         if (c.slider && c.enabled && !c.name.starts_with("##")) {  // (not the sky bar's hour)
           float at = (c.value - c.low) / std::max(c.high - c.low, 1e-6f);
           if (c.bySquare) at = std::sqrt(std::max(at, 0.0f));
-          all.push_back(std::string("slide ") + (at > 0.5f && at < 0.8f ? "0.3 " : "0.65 ") + (c.heading.empty() ? "" : c.heading + "/") + c.name);
+          all.push_back(std::string("slide ") + (at > 0.4f && at < 0.85f ? "0.2 " : "0.65 ") + (c.heading.empty() ? "" : c.heading + "/") + c.name);
         }
       lines_.insert(lines_.begin(), all.begin(), all.end());
     } else if (what == "names") {

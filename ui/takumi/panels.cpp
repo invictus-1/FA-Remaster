@@ -160,6 +160,7 @@ struct Panels::Impl {
   bool closing = false;
   std::string theirs;  // the last step over the channel
   int theirsUndo = 0;  // how many steps of undo there were with it
+  int stepsSeen = 0;  // and the frame before
 
   // as the commands answered
   JsonValue layers;
@@ -411,10 +412,22 @@ struct Panels::Impl {
       if (then) then();
     });
   }
+  bool UnitUnsaved() const { return PaintUnsaved() || PartsUnsaved(); }
+  bool UnsavedHere() const { return page == kPageTextures ? UnitUnsaved() : commands->Unsaved() || (page == kPageUnit && UnitUnsaved()); }
+  // On the two pages of a unit its paint and its parts both, whichever page they were made on.
   void SaveHere() {
-    if (page == kPageTextures) return SavePaint();
-    if (page != kPageUnit || !PartsUnsaved()) return Save();
-    SaveParts(commands->Unsaved() ? std::function<void()>([this] { Save(); }) : nullptr);
+    const bool unit = page == kPageUnit;
+    if ((!unit && page != kPageTextures) || !UnitUnsaved()) return Save();
+    const std::string shown = commands->UnitShown();
+    auto land = [this, unit] {
+      if (unit && commands->Unsaved()) Save();
+    };
+    auto parts = [this, unit, shown, land] {  // (the paint of another unit is saved with that one open)
+      if (!shown.empty() && commands->UnitShown() != shown) Run(unit ? "unit_show" : "paint_open", "{\"unit\":" + maptool::Quoted(shown) + "}");
+      SaveParts(land);
+    };
+    if (PaintUnsaved()) SavePaint(parts);
+    else SaveParts(land);
   }
   TryGame game;
   void TryIt(bool opponent) {
@@ -728,9 +741,9 @@ struct Panels::Impl {
       if (!tries) Tip(running ? "The game is running" : "Starts the game on this map, at this place");
       ImGui::SameLine(0, S(4));
     }
-    const bool unsaved = paints ? PaintUnsaved() : commands->Unsaved() || (page == kPageUnit && PartsUnsaved());
+    const bool unsaved = UnsavedHere(), elsewhere = !unsaved && (commands->Unsaved() || UnitUnsaved());
     if (Button("Save", {.primary = true, .enabled = unsaved, .width = 60})) SaveHere();
-    Tip(unsaved ? "There are changes that are not saved (Ctrl+S)" : "Everything is saved");
+    Tip(unsaved ? "There are changes that are not saved (Ctrl+S)" : !elsewhere ? "Everything is saved" : paints ? "The unit is saved. The map has changes that are not: Save on the Map page" : "The map is saved. A unit has changes that are not: Save on the Unit page");
     EndPanel();
   }
 
@@ -1851,10 +1864,11 @@ struct Panels::Impl {
       if (v["sheet"]["height"].NumberOr(0) > 0) sheetWide = static_cast<float>(v["sheet"]["width"].NumberOr(1) / v["sheet"]["height"].NumberOr(1));
     });
   }
-  // A unit a language model or a script opened: the window goes on with it, and its paint counts when the window closes.
+  // A unit a language model or a script opened: the window goes on with it, and its paint and its parts count when the window closes.
   void FollowUnit() {
     if (!commands->PaintOpen().empty()) painted.insert(commands->PaintOpen());
     const std::string shown = commands->UnitShown();
+    if (!shown.empty() && commands->PartsUnsaved(shown)) parted.insert(shown);
     if (shown == unitSeen) return;
     unitSeen = shown;
     if (shown.empty() || shown == unitAsked) return;
@@ -4058,6 +4072,7 @@ struct Panels::Impl {
     for (size_t i = 0; i < places.size(); ++i) {
       if (!seen[i]) continue;
       const bool lit = static_cast<int>(i) == (dotDrag >= 0 ? dotDrag : near);
+      KnownAt("dot", i + 1, at[i]);
       list->AddCircleFilled(at[i], S(lit ? 6.0f : 4.5f), IM_COL32(16, 22, 30, 200));
       list->AddCircleFilled(at[i], S(lit ? 4.5f : 3.0f), lit ? look.theme->accent : IM_COL32_WHITE);
     }
@@ -4889,6 +4904,7 @@ struct Panels::Impl {
       const float a = std::max(s.thick / most, 0.12f) * (high / 2 - S(8)), b = std::max(end / most, 0.12f) * (high / 2 - S(8));
       const ImU32 fill = s.shape == "light" ? look.theme->accent : Ink(i == under && over ? 0.4f : 0.25f);
       list->AddQuadFilled(ImVec2(x, middle - a), ImVec2(x + w, middle - b), ImVec2(x + w, middle + b), ImVec2(x, middle + a), fill);
+      KnownAt("section", static_cast<size_t>(i) + 1, ImVec2(x + w / 2, middle));
       if (i == section) list->AddRect(ImVec2(x - S(2), at.y + S(3)), ImVec2(x + w + S(2), at.y + high - S(3)), look.theme->accent, S(4), S(2));
       x += w + gap;
     }
@@ -5147,6 +5163,7 @@ struct Panels::Impl {
       const float a = std::max(s.wide / most, 0.12f) * (high / 2 - S(8)), b = std::max(endOf(s) / most, 0.12f) * (high / 2 - S(8));
       const ImU32 fill = s.shape == "light" ? look.theme->accent : Ink(i == under && over ? 0.4f : 0.25f);
       list->AddQuadFilled(ImVec2(x, middle - a), ImVec2(x + w, middle - b), ImVec2(x + w, middle + b), ImVec2(x, middle + a), fill);
+      KnownAt("section", static_cast<size_t>(i) + 1, ImVec2(x + w / 2, middle));
       if (i == engineSection) list->AddRect(ImVec2(x - S(2), at.y + S(3)), ImVec2(x + w + S(2), at.y + high - S(3)), look.theme->accent, S(4), S(2));
       x += w + gap;
     }
@@ -5471,6 +5488,7 @@ struct Panels::Impl {
       for (int e = 0; e < 2; ++e) {
         const ImVec2 dot = place(shown[i].at, shown[i].lead + (e ? shown[i].chord : 0));
         const bool on = lit == static_cast<int>(i) * 2 + e;
+        KnownAt(e ? "trailing" : "leading", i + 1, dot);
         list->AddCircleFilled(dot, S(on ? 5 : 3.5f), on ? look.theme->accent : IM_COL32_WHITE);
       }
     const float u = std::clamp((mouse.x - left) / std::max(span * each, 1e-4f), 0.0f, 1.0f), back = low + (mouse.y - top) / std::max(chord * each, 1e-4f);
@@ -5901,8 +5919,8 @@ struct Panels::Impl {
       if (Choice("##form", forms, 3, &form)) word("form", words[form]);
       Tip("Open: two cheeks with the guns between them, for guns that tilt up far");
       Gap(10);
-      auto size = [&](const char* label, const char* name, float* v, float plain) {  // (beside the old one)
-        if (plain <= 0) plain = std::max(*v, 0.01f);
+      auto size = [&](const char* label, const char* name, float* v, float plain) {  // (beside the old one, or as it was when chosen)
+        if (plain <= 0) plain = SizeBefore(p.id, name, *v);
         float by = *v / plain;
         const Slid one = Slider(label, &by, 0.2f, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
         if (one.changed) *v = by * plain;
@@ -6198,6 +6216,14 @@ struct Panels::Impl {
     const std::string& fits = kind == kTread ? treadFits : wheelFits;
     if ((kind == kTread || kind == kWheel) && treadsOf == partsOf && kit.Piece(fits)) partPiece = fits;
   }
+  // A part with no old one to measure by: its size when it was chosen is 100 %. (Not its size now: a drag would multiply itself.)
+  std::string sizedOn;
+  uint32_t sizedPart = 0;
+  std::map<std::string, float> sizedBy;
+  float SizeBefore(uint32_t id, const char* name, float now) {
+    if (sizedPart != id || sizedOn != partsOf) sizedPart = id, sizedOn = partsOf, sizedBy.clear();
+    return sizedBy.try_emplace(name, std::max(now, 0.01f)).first->second;
+  }
   const OldRunner* RunnerOf(const maptool::UnitPart& p) const {
     for (const OldRunner& o : p.tread.length > 0 ? oldTreads : oldWheels)
       if (!p.points.empty() && Length(o.at - p.points[0].at) < 0.01f * std::max(1.0f, Length(o.at))) return &o;
@@ -6348,8 +6374,8 @@ struct Panels::Impl {
       for (const auto& t : maptool::kWheelValues)
         if (!tread && !std::strcmp(t.name, name)) show(&(w.*t.value), t.low, t.high, piece.wheel.*t.value);
     };
-    auto size = [&](const char* label, const char* name, float* v, float plain) {  // (beside the old one)
-      if (plain <= 0) plain = std::max(*v, 0.01f);
+    auto size = [&](const char* label, const char* name, float* v, float plain) {  // (beside the old one, or as it was when chosen)
+      if (plain <= 0) plain = SizeBefore(p.id, name, *v);
       float by = *v / plain;
       const Slid now = Slider(label, &by, 0.2f, 4, {.unit = "%", .as = 100, .bySquare = true, .plain = 1});
       if (now.changed) *v = by * plain;
@@ -6519,6 +6545,7 @@ struct Panels::Impl {
       if (!grip.empty() ? grips[i].name == grip : free && std::hypot(m.x - at[i].x, m.y - at[i].y) < closest) closest = std::hypot(m.x - at[i].x, m.y - at[i].y), nearest = i;
     }
     for (size_t i = 0; i < grips.size(); ++i) {
+      KnownAt(grips[i].name.c_str(), i + 1, at[i]);
       list->AddCircleFilled(at[i], S(i == nearest ? 7.0f : 4.5f), look.theme->accent);
       list->AddCircle(at[i], S(i == nearest ? 7.0f : 4.5f), IM_COL32_WHITE, 0, S(1.6f));
     }
@@ -6869,6 +6896,7 @@ struct Panels::Impl {
       }
       for (int i = 0; i < static_cast<int>(dots.size()); ++i) {
         const float big = S(i == (partPoint >= 0 ? partPoint : nearest) ? 7.0f : 5.0f);
+        KnownAt("dot", static_cast<size_t>(i) + 1, dots[static_cast<size_t>(i)]);
         list->AddCircleFilled(dots[static_cast<size_t>(i)], big, look.theme->accent);
         list->AddCircle(dots[static_cast<size_t>(i)], big, IM_COL32_WHITE, 0, S(1.8f));
       }
@@ -7046,11 +7074,13 @@ struct Panels::Impl {
         else if (last.command == "planet_set") theirs = "Claude changed the light";
         else if (last.command.rfind("stand_", 0) == 0) theirs = "Claude placed units or buildings";
         else if (last.command.rfind("point_", 0) == 0) theirs = "Claude changed the markers";
-        else if (unit) theirs = "Claude painted on the unit";
+        else if (commands->UndoSteps() != stepsSeen && (last.command.rfind("paint_", 0) == 0 || last.command.rfind("lines_", 0) == 0)) theirs = "Claude painted on the unit";  // (not one that only shows or saves)
+        else if (commands->UndoSteps() != stepsSeen && last.command.rfind("part_", 0) == 0) theirs = "Claude changed the unit's parts";
         theirsUndo = commands->UndoSteps();
       }
     }
-    if (!theirs.empty() && commands->UndoSteps() != theirsUndo) theirs.clear();  // (another step since: the plain undo is that one's)
+    stepsSeen = commands->UndoSteps();
+    if (!theirs.empty() && stepsSeen != theirsUndo) theirs.clear();  // (another step since: the plain undo is that one's)
     if (theirs.empty() || map.empty()) return;
     BeginPanel("##theirs", ImVec2(Window().x - S(kEdge), Window().y - S(kEdge)), kSideWidth, 58, 0, ImVec2(1, 1));
     const ImVec2 at = ImGui::GetWindowPos();
@@ -7345,7 +7375,7 @@ struct Panels::Impl {
       const bool z = ImGui::IsKeyPressed(ImGuiKey_Z), redo = ImGui::IsKeyPressed(ImGuiKey_Y) || (z && io.KeyShift);
       if (z && !io.KeyShift && CanUndo()) Undo();
       if (redo && CanRedo()) Redo();
-      if (ImGui::IsKeyPressed(ImGuiKey_S, false) && (page == kPageTextures ? PaintUnsaved() : commands->Unsaved() || (page == kPageUnit && PartsUnsaved()))) SaveHere();
+      if (ImGui::IsKeyPressed(ImGuiKey_S, false) && UnsavedHere()) SaveHere();
     }
     if (page == kPageSound) {
       if (!io.KeyCtrl) sound->Keys();
