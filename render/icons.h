@@ -31,7 +31,7 @@ class StrategicIcons {
   // What a kind of unit shows.
   struct Kind {
     int icon = -1;       // which symbol (-1: none: the blueprint names none, or its file is missing)
-    float fadeIn = 130;  // the zoom from which the symbol shows ([iconzoom] Measure: the view's depth of the ground under it)
+    float fadeIn = 130;  // the zoom from which the symbol shows ([iconzoom] Measure: the width of the view at the ground under it)
     int priority = 128;  // 0 lies on top, 255 at the bottom
     int iconSelected = -1;  // the symbol of a selected unit (<name>_selected.dds; -1: the plain one)
     int iconBlip = -1;      // the symbol without its detail ("icon_land2_generic" for "icon_land2_directfire"):
@@ -75,11 +75,14 @@ class StrategicIcons {
   void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false);
   // [iconzoom] (Chris's second test, 2026-11-04: "drones seem to be faded their icons at certain viewing distance then pop
   // to full color at others") Where a unit at that place stands against its kind's fadeIn, as the original measures it
-  // (CWldSession::RenderStrategicIcons 0x85c6a1..0x85c6e0): the depth along the camera's view of the ground (or the water)
-  // under it, times the camera's LOD scale - not its distance from the eye, which grew toward the picture's edges and
+  // (CWldSession::RenderStrategicIcons 0x85c6a1..0x85c6e0): the width of the world the view spans at the depth (along the
+  // view) of the ground or the water under it, times the camera's LOD scale (GeomCamera3::Init 0x470915..0x470b4f, the ui's
+  // finding of 2026-12-11; the plain depth until then, which let the symbols come in 15 to 27% farther out) - not its distance from the eye, which grew toward the picture's edges and
   // shrank by an aircraft's height, so that one zoom showed some symbols of a kind and not others, a drone circling its
   // builder going in and out of its fade as it flew. The ground's height from `groundHeight` (none: the place itself).
   float Measure(Vec3 position) const;
+  // The depth alone, times the LOD scale: what the marks' size goes by (markZoom, tuned with it).
+  float Depth(Vec3 position) const;
   // How far a unit of that kind at that place has come in (0..1), by Measure and fadeShare: what Add draws it with (its
   // outline gives way to it by the same).
   float ComeIn(const Kind* kind, Vec3 position) const;

@@ -788,6 +788,7 @@ struct View {
   ViewConstants constants;
   Vec3 eye;        // where levels of detail are measured from (the camera, also in a shadow pass)
   float fovY = 1;
+  float farthestZoom = 0;  // [iconzoom] the camera's (Camera::farthestZoom)
   float lodScale = 1;  // [lodscale] the camera's (Camera::lodScale), also in a shadow pass
   // [uplod] how many of the window's pixels one of this view's makes, up and down, when an upscaler brings the scene up
   // (1 / the share it is drawn at; 1 without one): a model's level of detail is chosen by its size in the window's
@@ -832,6 +833,7 @@ struct View {
     v.height = height;
     v.fovY = camera.fovY;
     v.lodScale = camera.lodScale > 0 ? camera.lodScale : 1.0f;  // [lodscale]
+    v.farthestZoom = camera.farthestZoom;
     v.eye = camera.Eye();
     v.SetMatrix(camera.Projection(static_cast<float>(width) / static_cast<float>(height)) * camera.View());
     v.constants.cameraPosition[0] = v.eye.x;
