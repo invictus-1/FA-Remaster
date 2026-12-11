@@ -11,6 +11,7 @@ writers. Newest first.
 - The lines are inlaid in the army's colour through the army mask, so they follow the player's colour (the engine's wish). `raise` is a quarter of the gap, `angle` and `bend` 45, `least` 0.014.
 - `lines_wipe` takes the Seraphim's own coloured bands and leaves broad colour fields, lamps and treads.
 - The other three factions' lines are unchanged.
+- Later the same day: large Seraphim plates get long lines with rings strung on them (a ship's deck, a factory's top), and the Aeon's small and narrow plates are no longer left bare (the engine's two remarks). The same seed gives other lines than this morning on Aeon and Seraphim units; a set already made stays as it is until it is made again.
 
 ## To the engine, visuals and ui: your three points on the Aeon lines, and the wipe (2026-12-11 08:45; [generate], [lines])
 
