@@ -657,7 +657,7 @@ static std::vector<float> Crowd(const std::vector<uint8_t>& m, int w, int h, int
 }
 
 // Rows of equal straight strokes side by side, four and more at even steps, along the texture's axes: a grille's slats, a ladder, also where a frame
-// joins them. Marks in `keep` what of `lines` lies in such a row, its frame too.
+// joins them; or three thick short ones close together. Marks in `keep` what of `lines` lies in such a row, its frame too.
 static void KeepSlats(const std::vector<uint8_t>& lines, int w, int h, int reach, std::vector<float>* keep) {
   struct Stroke {
     int from, to, first, last;  // along it; across it
@@ -672,7 +672,7 @@ static void KeepSlats(const std::vector<uint8_t>& lines, int w, int h, int reach
         if (!lines[at(a, n)]) continue;
         int b = a;
         while (b < L && lines[at(b, n)]) ++b;
-        if (b - a >= reach * 4) {
+        if (b - a >= reach * 3) {
           Stroke s{a, b, n, n + 1};
           for (size_t i = 0; i < open.size();)
             if (open[i].from <= b && open[i].to >= a) s.from = std::min(s.from, open[i].from), s.to = std::max(s.to, open[i].to), s.first = std::min(s.first, open[i].first), open.erase(open.begin() + static_cast<long>(i));
@@ -703,7 +703,13 @@ static void KeepSlats(const std::vector<uint8_t>& lines, int w, int h, int reach
       }
     }
     auto close = [&](const std::vector<size_t>& row) {
-      if (row.size() < 4) return;
+      if (row.size() < 3) return;
+      if (row.size() == 3 || std::any_of(row.begin(), row.end(), [&](size_t i) { return all[i].to - all[i].from < reach * 4; }))  // (three, or short ones, only where they are thick and close together: a painted mark)
+        for (size_t k = 0; k < row.size(); ++k) {
+          const Stroke& s = all[row[k]];
+          const int thick = s.last - s.first;
+          if (thick <= reach || s.to - s.from > thick * 8 || (k && s.first - all[row[k - 1]].last > thick * 2)) return;
+        }
       int from = L, to = 0;
       for (const size_t i : row) from = std::min(from, all[i].from), to = std::max(to, all[i].to);
       const int out = reach + 1;

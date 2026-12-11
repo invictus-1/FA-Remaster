@@ -935,7 +935,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
     if (mine.bare) return;
     const Sheet sheet(*surface, *faces, itself, scale);
     const OtherLayouts others(*surface, *faces, itself, rank, scale, extent * 0.004f + r.gap, extent * 3e-4f);  // (PaintSheet::Slack, and a little)
-    const float shortest = r.gap * 4;  // (a piece that is left of a line)
+    const float shortest = r.gap * 4;  // (a piece that is left of a line; beside a painted mark it is to be longer, or it looks like part of the mark)
     float aside = 0;  // (which side of the unit its lines are on: one that reaches over the middle, where its own mirrored ones lie, stops there)
     for (const auto& [line, both] : mine.made)
       for (size_t i = 1; both && i < line.at.size(); ++i)
@@ -946,7 +946,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
       s.size = r.gap * line.wide, s.mirror = both;
       bool going = false;
       FlatPoint last{};
-      bool lastUnder = false, cut = false;
+      bool lastUnder = false, cut = false, met = false;  // (met: a painted mark)
       int field = -1;  // (the painted field most of it lies in: in another it is not drawn)
       if (fielded) {
         std::array<float, 3> in{};
@@ -976,7 +976,8 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
         const Vec3 at = sheet.Face().Place(p);
         const bool beyond = s.mirror && std::fabs(at.x) > r.gap * 0.5f && at.x * aside < 0;
         if ((others.None() && !beyond && paint->marks.empty()) || !sheet.Lift(p, slack, nullptr, &z, &worn)) return false;
-        if (others.At(p, z) || marked(worn) || strange(worn)) return true;
+        if (others.At(p, z) || strange(worn)) return true;
+        if (marked(worn)) return met = true;
         float h = 0, w = 0;
         const FlatPoint o = beyond ? sheet.Flat(Over(at + sheet.Face().normal * z) * (1 / scale), &h) : p;
         return beyond && sheet.Lift(o, slack, nullptr, &w) && std::fabs(w - h) < tall;
@@ -1016,7 +1017,7 @@ bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
           size_t end = i + 1;
           float l = 0;
           for (; end < whole.size() && !whole[end].starts; ++end) l += Length(whole[end].at - whole[end - 1].at) * scale;
-          if (l < shortest) whole.erase(whole.begin() + static_cast<std::ptrdiff_t>(i), whole.begin() + static_cast<std::ptrdiff_t>(end));
+          if (l < shortest * (met ? 4.0f : 1.0f)) whole.erase(whole.begin() + static_cast<std::ptrdiff_t>(i), whole.begin() + static_cast<std::ptrdiff_t>(end));
           else i = end;
         }
       s.points = Simpler(whole, least);

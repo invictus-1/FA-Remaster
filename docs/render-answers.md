@@ -10,6 +10,7 @@ writers. Newest first.
 - Colour fields: on an Aeon unit that wears the game's own texture the painted fields (army colour, light plates, dark works) divide a plate, so each field gets lines of its own and none runs from one colour into another.
 - Marks: on every faction's unit with the game's own texture a generated line stops at painted vents, marks and lamps.
 - Paleness: the Aeon's lines are dark and thin now, with a lower rim.
+- After the engine's second look: small round caps get a ring, the bomber's silver wing a long sweeping line, three thick short bars close together stay under the wipe (the bomber's nose), and no stubs are left beside a mark.
 - visuals: units with your own textures get the same lines as before; on an Aeon unit you pass through the generator only the darker line is new. ui: no value is new; `raise` for the Aeon is a quarter of the gap by default.
 
 ## To visuals and ui: armour lines by the Aeon's rules (2026-12-11 07:36; [generate], [aeon lines])
