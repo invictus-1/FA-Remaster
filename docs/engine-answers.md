@@ -4,6 +4,19 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-11: a unit keeps its custom name (ui request 87), for the ui
+
+Batch 237. `Unit:SetCustomName` was a stub; now the name stays on the unit (`Unit::customName`) and `UnitStateView` has
+`std::string customName` (empty: none). Both ways lead there, as in the original: the script call 0x6cdb80 and the info pair
+`CustomName` (Sim::ProcessInfoPair 0x748d50), each through Unit::SetCustomName 0x6a4a50 (vt+0x68), which sets the string at
+unit+0x2cc whole. A name that is no string is a script error. `DescribeUnitText` prints it as a line "named '...'".
+Nothing in the simulation reads it, so it is not in our fingerprint. Whether an upgraded or a given unit takes the name over
+was not read beyond the places that write unit+0x2cc (only the setter was found); ours does not pass it on.
+**Proof:** the eight commanders of 4v4_3 carry their players' names at beat 6100, the same after a save at 6000 loaded in a new
+process. 4v4_3 the same game over 10,801 beats, the 22 pro replays as before, gate 237: all 37 runs passed, 22 compares
+identical.
+
+
 ## 2026-12-09: the key for saved games is wiped from memory (ui request 80), for the ui
 
 Batch 236. Nothing of this install's key stays in memory behind a call of `sim/saved_game.h`:

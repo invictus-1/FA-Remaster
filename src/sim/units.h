@@ -343,6 +343,9 @@ class Unit : public Entity {
   // set by the info pairs SetRepeatQueue / SetAutoSurfaceMode. repeatQueue (unit+0x2a2) is acted on by the command
   // dispatcher (a factory's finished order goes back to the end of its queue); autoSurfaceMode is not acted on yet
   bool repeatQueue = false, autoSurfaceMode = false;
+  // Unit:SetCustomName and the info pair CustomName (unit+0x2cc, set whole by Unit::SetCustomName 0x6a4a50, vt+0x68); "": none.
+  // Only shown (UnitStateView::customName): nothing in the simulation reads it.
+  std::string customName;
   Vec3 rallyPoint;
   bool hasRallyPoint = false;
   struct BuildTask* task = nullptr;   // the build-like command it is carrying out

@@ -362,6 +362,7 @@ struct UnitStateView {
   int fireState = 0;              // 0 return fire, 1 hold fire, 2 hold ground
   uint32_t scriptBits = 0;        // bit n set = toggle n is on
   bool paused = false, repeatQueue = false, autoMode = false, autoSurfaceMode = false;
+  std::string customName;         // the name a script or the player gave it (Unit:SetCustomName, info pair CustomName); empty: none (ui request 87)
   // overchargePaused: what the unit's script last gave Unit:SetOverchargePaused (IsOverchargePaused for the interface);
   // stunned: the unit's stun count is running (Unit:SetStunned's beats, IsStunned). (ui request 60)
   bool overchargePaused = false, stunned = false;

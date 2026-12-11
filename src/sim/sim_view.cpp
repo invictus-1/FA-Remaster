@@ -749,6 +749,7 @@ bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
   v.repeatQueue = u->repeatQueue;
   v.autoMode = u->autoMode;
   v.autoSurfaceMode = u->autoSurfaceMode;
+  v.customName = u->customName;  // (ui request 87)
   v.overchargePaused = u->overchargePaused;  // (ui request 60)
   v.stunned = u->stunned > 0;
   lua_State* L = sim.L();

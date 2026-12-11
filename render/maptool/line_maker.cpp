@@ -850,6 +850,9 @@ std::vector<MadeLine> OneTry(const PlateToLine& plate, const LineRule& rule, uin
   if (plate.whole > 0 && wide * (plate.halved ? 2.0f : 1.0f) < std::max(cell * 0.75f, gap * 9)) return out;
   if (wide < in * 2 + gap * 3 || longSide < in * 2 + gap * 6) return out;
   std::vector<FlatPoint> room = DrawnIn(RoomFor(plate.outline, in), in);
+  if (rule.faction == "aeon")  // (small notches in its edge, a row of slots cut into it: without them)
+    for (const float slack : {0.5f, 1.0f, 2.0f, 4.0f})
+      if (room.size() < 3 || AreaOf(room) < AreaOf(plate.outline) * 0.4f) room = DrawnIn(RoomFor(Smoother(plate.outline, in * slack), in), in);
   if (room.size() < 3) return out;
   if (plate.halved) room = CutOff(room, plate.middle[0], plate.middle[1], plate.middle[2]);
   if (room.size() < 3 || AreaOf(room) < area * 0.25f) return out;
@@ -1388,6 +1391,29 @@ std::vector<FlatPoint> Straight(const std::vector<FlatPoint>& line, float slack)
   std::vector<FlatPoint> out = Straight({line.begin(), line.begin() + static_cast<ptrdiff_t>(far) + 1}, slack), rest = Straight({line.begin() + static_cast<ptrdiff_t>(far), line.end()}, slack);
   out.insert(out.end(), rest.begin() + 1, rest.end());
   return out;
+}
+
+std::vector<FlatPoint> Smoother(const std::vector<FlatPoint>& p, float slack) {
+  size_t a = 0, b = 0;
+  float most = -1;
+  for (size_t i = 0; i < p.size(); ++i)
+    if (const float d = std::hypot(p[i][0] - p[0][0], p[i][1] - p[0][1]); d > most) most = d, a = i;
+  most = -1;
+  for (size_t i = 0; i < p.size(); ++i)
+    if (const float d = std::hypot(p[i][0] - p[a][0], p[i][1] - p[a][1]); d > most) most = d, b = i;
+  if (a == b) return p;
+  std::vector<FlatPoint> there, back;  // (two places far from each other stay; each way between them by itself)
+  for (size_t i = a;; i = (i + 1) % p.size()) {
+    there.push_back(p[i]);
+    if (i == b) break;
+  }
+  for (size_t i = b;; i = (i + 1) % p.size()) {
+    back.push_back(p[i]);
+    if (i == a) break;
+  }
+  std::vector<FlatPoint> out = Straight(there, slack), rest = Straight(back, slack);
+  out.insert(out.end(), rest.begin() + 1, rest.end() - 1);
+  return out.size() < 3 ? p : out;
 }
 
 std::vector<std::vector<FlatPoint>> ClosedParts(const std::vector<FlatPoint>& outline, const std::vector<std::array<FlatPoint, 2>>& lines, float reach) {

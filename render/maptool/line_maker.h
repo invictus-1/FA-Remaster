@@ -35,6 +35,8 @@ bool InOutline(const std::vector<FlatPoint>& outline, FlatPoint p);
 
 // A line without the corners that lie within `slack` of straight on.
 std::vector<FlatPoint> Straight(const std::vector<FlatPoint>& line, float slack);
+// A closed outline without its corners that stand out less than `slack`.
+std::vector<FlatPoint> Smoother(const std::vector<FlatPoint>& outline, float slack);
 
 // The closed parts an outline is divided into by lines on it, anticlockwise (none closed: the outline). `reach`: a line's end so near another one meets it.
 std::vector<std::vector<FlatPoint>> ClosedParts(const std::vector<FlatPoint>& outline, const std::vector<std::array<FlatPoint, 2>>& lines, float reach);
