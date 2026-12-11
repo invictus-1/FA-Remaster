@@ -3390,7 +3390,8 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
 
 ### 86. Takumi, Generate by cells: lines for an outer cell take away those of a cell inside it (2026-12-11; not blocking, but work is lost)
 
-**OPEN.**
+**DONE** (970e9445, main 56541f4d, in Takumi 2026-12-11). Run again in the window (h6.txt): the inner cell's line is there after a click outside it, a change of
+its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question: not meant; a cell's lines go to the other side only where the same cell is.
 
 - **Seen** (UEB0101, its dark floor from above, `_scratch/ui/costs/h6.txt`): a section with its border only, then Cells: a click inside that border (set 4, two
   lines), then a click outside it on the same floor (set 7). The second click takes set 4's lines and set 4 itself away. One undo brings them back.
