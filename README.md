@@ -413,6 +413,12 @@ planned after the first Windows release.
   by axisrow, who also found and fixed what kept the game from building there): on an M5 Pro with 24 GB the game
   builds, opens its window and plays, with sound. That was a session of less than a minute; a longer game has not
   been reported. Saving a game does not work on a Mac yet.
+- To start it as a program, from Spotlight or from Steam's list of outside games: `python3 tools/macos_launcher.py
+  "<the game's folder>"` writes a launcher into that folder and a shortcut into `~/Applications`, which Spotlight
+  finds by "FA Remastered" and by "Supreme Commander" alike (`tools/macos_launcher_test.py` checks what it writes).
+  The program opens the Vulkan loader and the shader compiler by their names, and a Mac does not look into
+  Homebrew's folders by itself: the launcher sets `DYLD_LIBRARY_PATH` to `/opt/homebrew/lib` and to the build's
+  folder, where `libdxcompiler.dylib` must lie (LunarG's Vulkan SDK for macOS has one).
 - The headless simulation (`moho64`) builds for Linux (x86-64) and for macOS on Apple Silicon
   (`py tools/build_zig.py --target x86_64-linux-gnu` or `--target aarch64-macos`; on Linux
   itself see [Build](#linux-and-macos)). On 14 November 2026 the Linux build, run in Ubuntu 24.04 under Windows
