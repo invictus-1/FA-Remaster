@@ -354,6 +354,7 @@ void DescribeEconomy(const Sim& sim, const Unit* u, UnitDescription* d) {
     if (f->kind == Entity::Kind::Unit) e.focusFraction = f->fractionComplete;
   }
   e.guarded = IdOf(sim, u->guardedId);
+  e.weaponTarget = IdOf(sim, u->weaponTargetId);
   for (uint32_t g : u->guarders) e.guarders.push_back(IdOf(sim, g));
   std::sort(e.guarders.begin(), e.guarders.end());
   e.armReady = u->armReady;
@@ -734,6 +735,7 @@ std::string DescribeUnitText(const UnitDescription& d) {
         e.focusBlueprint.c_str(), e.armReady ? "" : " arm-not-ready");
   if (e.focusFraction >= 0) t.F(" at %.3f", e.focusFraction);
   if (e.guarded != kNoId) t.F("; guards %s", Hex(e.guarded).c_str());
+  if (e.weaponTarget != kNoId) t.F("; its weapon aims at %s", Hex(e.weaponTarget).c_str());
   if (!e.guarders.empty()) t.F("; guarded by %zu", e.guarders.size());
   t.F("\n");
   t.F("  army: stored E %.0f/%lld M %.0f/%lld, last beat asked E %.2f M %.2f got E %.2f M %.2f; derived: stall E %d M %d "

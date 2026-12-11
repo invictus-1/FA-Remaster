@@ -214,6 +214,7 @@ struct EconomyDescription {
   std::string focusBlueprint;
   float focusFraction = -1;     // the focus unit's build fraction (-1: none, or no unit)
   uint32_t guarded = kNoId;
+  uint32_t weaponTarget = kNoId;  // what its primary weapon aims at (Unit::weaponTargetId)
   std::vector<uint32_t> guarders;
   bool armReady = true;
   // its army, last beat's totals

@@ -712,6 +712,12 @@ void BeamViews(const Sim& sim, std::vector<BeamView>* out) {
   }
 }
 
+void NamedUnits(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out) {
+  out->clear();
+  for (const Unit* u : sim.units())
+    if (!u->dead && !u->destroyQueued && !u->customName.empty()) out->emplace_back(u->id, u->customName);
+}
+
 bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
   Entity* e = sim.FindEntityById(unitId);
   if (!e || e->kind != Entity::Kind::Unit || e->destroyQueued) return false;
@@ -742,6 +748,10 @@ bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
   for (const auto& c : u->factoryCommands) v.factoryQueue.push_back(viewOf(*c));
   v.focus = idOf(u->focusId);
   v.guarded = idOf(u->guardedId);
+  {  // (the original holds the blip, which goes with the unit or with the army's knowledge of it)
+    Entity* t = u->weaponTargetId ? sim.FindEntity(u->weaponTargetId) : nullptr;
+    if (t && t->kind == Entity::Kind::Unit && !t->destroyQueued && ArmyHasBlip(static_cast<Unit*>(t), u->army ? u->army->index - 1 : -1)) v.weaponTarget = t->id;
+  }
   v.creator = idOf(u->creatorId);
   v.fireState = u->fireState;
   v.scriptBits = u->scriptBits;

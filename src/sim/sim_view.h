@@ -358,6 +358,7 @@ struct UnitStateView {
   std::vector<CommandView> factoryQueue;
   uint32_t focus = 0xffffffff;    // what it builds, repairs, reclaims, captures (GetFocus)
   uint32_t guarded = 0xffffffff;  // the unit it guards (GetGuardedEntity)
+  uint32_t weaponTarget = 0xffffffff;  // the unit its primary weapon aims at (unit+0x4d8, UserUnit+0x218); none for a place (ui request 92)
   uint32_t creator = 0xffffffff;  // the factory, engineer or upgrading unit that made it (GetCreator)
   int fireState = 0;              // 0 return fire, 1 hold fire, 2 hold ground
   uint32_t scriptBits = 0;        // bit n set = toggle n is on
@@ -632,6 +633,9 @@ struct PropSeenView {
   uint32_t armies = 0;  // bit army - 1: the armies that have seen it
 };
 void PropsSeen(Sim& sim, std::vector<PropSeenView>* out);
+// Every living unit with a name of its own (UnitStateView::customName): its entity id and the name, in UnitViews' order.
+// One pass over the units without the scripts' state, for names drawn each frame (ui request 92's companion).
+void NamedUnits(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out);
 // One unit's state for the panels (false: no such unit). Not const: the live caps are read through the scripts'
 // state. Ask for the units on screen, not for all of them every beat.
 bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out);

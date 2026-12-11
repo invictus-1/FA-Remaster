@@ -308,6 +308,9 @@ class Unit : public Entity {
   // Building (sim/build.cpp)
   uint32_t focusId = 0;            // GetFocusUnit: what it builds, repairs, reclaims, ...
   uint32_t guardedId = 0;               // unit+0x4e0 (SetGuardedUnit only)
+  // unit+0x4d8 (SetTargetBlipEntity 0x6a7680, from UnitWeapon::SetTarget only): what the weapon that takes its target aims
+  // at, a unit its army has a blip of (0: none). Only shown (UnitStateView::weaponTarget): nothing in the simulation reads it.
+  uint32_t weaponTargetId = 0;
   std::vector<uint32_t> guarders;
   int capturers = 0;               // u+0x690: capture tasks at work on this unit
   // u+0x560: the unit occupies ground (Unit::Unit 0x6a5f71 after ExecuteOccupyGround; cleared by ReleaseOccupyGround

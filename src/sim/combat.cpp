@@ -1734,12 +1734,21 @@ static void SetTarget(Sim& sim, UnitWeapon* w, const AiTarget& nt) {
   // 0x6d5fce..0x6d6006: the unit's attacker is asked which of its weapons takes the new target
   // (CAiAttackerImpl::GetTargetWeapon 0x5d6dc0, vt+0x38: nothing for a unit being built, else the first weapon in
   // order whose CanAttackTarget 0x6d5720 says yes; with none, GetPrimaryWeapon): only that weapon's change goes to
-  // the unit's target blip (unit+0x4d8 / +0x68e, not modelled). The asking itself draws: CanAttackTarget of a
+  // the unit's target blip (unit+0x4d8: weaponTargetId; none for a place, a prop, a projectile or a unit the army has
+  // no blip of, 0x6d6025..0x6d6119). The asking itself draws: CanAttackTarget of a
   // weapon with AboveWaterTargetsOnly / BelowWaterTargetsOnly on a target on the seabed picks one of its target
   // points (Targetable). Seen (probe mp1_10366): MP1 10366, army 6's destroyer 0x60009d (uas0201): its Torpedo1
   // takes 0x70003e (on the seabed); between the UpdateTarget pick and the aim spot the original draws in
   // PickTargetPointAboveWater from 0x6d55fb (the FrontTurret, weapon 0, asked first); ours drew nothing there.
-  if (w->unit && !w->unit->beingBuilt) (void)TargetWeapon(sim, w->unit, nt);
+  if (w->unit && !w->unit->beingBuilt) {
+    const UnitWeapon* taker = TargetWeapon(sim, w->unit, nt);
+    if (!taker && !w->unit->weapons.empty()) taker = w->unit->weapons[0];  // GetPrimaryWeapon 0x5d6e30
+    if (taker == w) {
+      const int a = w->unit->army ? w->unit->army->index - 1 : -1;
+      const bool blip = e && e->kind == Entity::Kind::Unit && !w->target.fakeId && ArmyHasBlip(static_cast<Unit*>(e), a);
+      w->unit->weaponTargetId = blip ? EntityRef(e) : 0;  // (a false radar echo: none, so that the view does not give away its unit)
+    }
+  }
   PickNewTargetAimSpot(sim, w);
   // 0x6d6131: the weapon's UNIT joins the target's shooters (once), unless the target is dead or going
   if (e && !e->dead && !e->destroyQueued && w->unit) {

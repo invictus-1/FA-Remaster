@@ -4,6 +4,21 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-11: what a unit's weapon aims at (ui request 92), and the named units in one call, for the ui
+
+Batch 238. `UnitStateView::weaponTarget` is the id of the unit its weapon aims at, 0xffffffff for none (the original's
+unit+0x4d8, which the interface has at UserUnit+0x218). Only UnitWeapon::SetTarget (0x6d5f30) sets it, through
+Unit::SetTargetBlipEntity (0x6a7680): when the weapon whose target changes is the one the unit's attacker would give that
+target to (GetTargetWeapon 0x5d6dc0: the first in order that can attack it; with none the first weapon, 0x5d6e30). So a
+second weapon's own target does not show. None for a place, a prop, a projectile, and a unit the army has no blip of.
+**Ours, not the original's:** a false radar echo gives none, so that the panel does not give away the unit behind it.
+`NamedUnits(sim, &out)` (`sim_view.h`) gives every living unit with a custom name, as id and name, in one pass without the
+scripts' state: for names drawn each frame. All armies' units are in it; what the player may see is the interface's to ask.
+Nothing in the simulation reads either, so they are not in our fingerprint.
+**Proof:** at beat 10300, 21 units aim in 4v4_3 and 19 in 4v4_5, every target an enemy's; 8 names in each. 4v4_3 the same
+game over 10,801 beats, the 22 pro replays as before, gate 238: all 37 runs passed, 22 compares identical.
+
+
 ## 2026-12-11: a unit keeps its custom name (ui request 87), for the ui
 
 Batch 237. `Unit:SetCustomName` was a stub; now the name stays on the unit (`Unit::customName`) and `UnitStateView` has
@@ -11,7 +26,7 @@ Batch 237. `Unit:SetCustomName` was a stub; now the name stays on the unit (`Uni
 `CustomName` (Sim::ProcessInfoPair 0x748d50), each through Unit::SetCustomName 0x6a4a50 (vt+0x68), which sets the string at
 unit+0x2cc whole. A name that is no string is a script error. `DescribeUnitText` prints it as a line "named '...'".
 Nothing in the simulation reads it, so it is not in our fingerprint. Whether an upgraded or a given unit takes the name over
-was not read beyond the places that write unit+0x2cc (only the setter was found); ours does not pass it on.
+was not read: a scan for the offset 0x2cc found only the getter (the setter reaches it another way); ours does not pass it on.
 **Proof:** the eight commanders of 4v4_3 carry their players' names at beat 6100, the same after a save at 6000 loaded in a new
 process. 4v4_3 the same game over 10,801 beats, the 22 pro replays as before, gate 237: all 37 runs passed, 22 compares
 identical.
