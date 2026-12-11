@@ -9,7 +9,7 @@ writers. Newest first.
 Seen by the engine on the UEF picture: the Striker's headlamps shrank, the factory's window bars became blobs, its hazard stripes smeared, the
 Titan's vents left pale smudges. The wipe took up to half of a texture for "lines". Now:
 - never near a lamp (the glow map, or near white) or a marking's colour (yellow, red, orange, and the black between);
-- what stands close together (a vent, a tread), short thick strokes (slots, a ring's spokes; 18:50, seen by the ui on UAB0101) and specks (bolts) stay with `where` all; with `where` under they go under what you drew, as before;
+- what stands close together (a vent, a tread), short thick strokes (slots, a ring's spokes; 18:24, seen by the ui on UAB0101) and specks (bolts) stay with `where` all; with `where` under they go under what you drew, as before;
 - a wiped pixel takes its plate from its own side of the army colour's edge, so that edge stays sharp.
 No new values, nothing for the window to change. A unit saved with a wipe is wiped by the new rule when it is opened.
 
