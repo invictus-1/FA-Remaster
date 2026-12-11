@@ -489,6 +489,7 @@ struct SoundPage::Impl {
     ImDrawList* list = ImGui::GetWindowDrawList();
     const int count = static_cast<int>(now.layers.size());
     ImGui::InvisibleButton("##lanes", ImVec2(wide, each * static_cast<float>(count)));
+    Known("##lanes");
     const bool pressed = ImGui::IsItemActivated(), over = ImGui::IsItemHovered();
     if (!ImGui::IsItemActive()) layerHeld = -1;
     const float seconds = std::max(made->seconds, 0.05f);
@@ -542,6 +543,7 @@ struct SoundPage::Impl {
     const ImVec2 mouse = ImGui::GetIO().MousePos, back = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(a);
     ImGui::InvisibleButton("##tones", ImVec2(b.x - a.x, b.y - a.y));
+    Known("##tones");
     if (!ImGui::IsItemActive()) toneHeld = -1;
     int nearest = -1;
     float closest = S(14) * S(14);
@@ -585,6 +587,7 @@ struct SoundPage::Impl {
     if (bandsWide > 0) Tones(*c, ImVec2(at.x + wide + S(16), at.y), ImVec2(at.x + wide + S(16) + bandsWide, at.y + both));
     ImGui::SetCursorScreenPos(at);
     ImGui::InvisibleButton("##place", ImVec2(wide, both));
+    Known("##place");
     const bool spots = there && tones && !blind.on && !battle, pressed = ImGui::IsItemActivated(), active = ImGui::IsItemActive(), left = ImGui::IsItemDeactivated();
     if (there && (spots ? left && !drawing : active && (pressed || ImGui::GetIO().MouseDelta.x != 0))) {  // (with spots a drag draws one)
       if (!playing) Start();

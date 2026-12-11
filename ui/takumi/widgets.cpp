@@ -11,6 +11,7 @@
 namespace takumi {
 
 Look look;
+std::vector<Control>* controls = nullptr;
 
 ImU32 Faded(ImU32 colour, float alpha) {
   const float a = static_cast<float>(colour >> IM_COL32_A_SHIFT) * alpha;
@@ -19,6 +20,13 @@ ImU32 Faded(ImU32 colour, float alpha) {
 ImU32 Ink(float alpha) { return Faded(look.theme->ink, alpha); }
 
 namespace {
+
+std::string heading;  // over the next control
+void Keep(const char* name, ImVec2 from, ImVec2 to, bool enabled) {
+  if (!controls) return;
+  controls->push_back({heading, std::string(name, ImGui::FindRenderedTextEnd(name)), from, to, ImGui::GetCurrentWindow()->ID, enabled});
+  if (controls->back().name.empty()) controls->back().name = name;
+}
 
 // the place of the next control, taken; its state
 struct Spot {
@@ -31,6 +39,7 @@ Spot Take(const char* name, ImVec2 size, bool enabled = true) {
   Spot s;
   s.box = ImRect(window->DC.CursorPos, ImVec2(window->DC.CursorPos.x + size.x, window->DC.CursorPos.y + size.y));
   s.id = window->GetID(name);
+  Keep(name, s.box.Min, s.box.Max, enabled);
   ImGui::ItemSize(size, 0);
   s.seen = ImGui::ItemAdd(s.box, s.id);
   if (!s.seen) return s;
@@ -50,6 +59,8 @@ ImU32 Between(ImU32 a, ImU32 b, float t) { return ImGui::ColorConvertFloat4ToU32
 float Room() { return ImGui::GetContentRegionAvail().x; }
 
 }  // namespace
+
+void Known(const char* name) { Keep(name, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true); }
 
 ImVec2 TextSize(const std::string& text, float size, bool bold) {
   return (bold ? look.bold : look.text)->CalcTextSizeA(S(size), FLT_MAX, 0, text.c_str());
@@ -76,6 +87,7 @@ void PutIcon(ImDrawList* list, ImVec2 middle, const char* icon, float size, ImU3
 }
 
 bool BeginPanel(const char* id, ImVec2 at, float width, float height, float pad, ImVec2 pivot, float most) {
+  heading.clear();
   ImGui::SetNextWindowPos(at, ImGuiCond_Always, pivot);
   if (height > 0) ImGui::SetNextWindowSize(ImVec2(S(width), S(height)));
   else ImGui::SetNextWindowSizeConstraints(ImVec2(S(width), 0), ImVec2(width > 0 ? S(width) : FLT_MAX, most > 0 ? most : FLT_MAX));
@@ -118,6 +130,7 @@ void Title(const char* text, const char* hint) {
 }
 
 void Heading(const char* text) {
+  if (controls) heading = text;
   Gap(20);
   ImGui::PushFont(look.bold, S(kSmall));
   ImGui::PushStyleColor(ImGuiCol_Text, look.theme->quiet);
@@ -253,6 +266,11 @@ Slid Track(const char* id, float* value, float low, float high, float width, con
   Slid out;
   ImGuiIO& io = ImGui::GetIO();
   const Spot s = Take(id, ImVec2(width, S(18)));
+  const size_t kept = controls ? controls->size() - 1 : 0;
+  const auto keep = [&] {  // (its value as it is now)
+    if (controls) (*controls)[kept].slider = true, (*controls)[kept].bySquare = how.bySquare, (*controls)[kept].value = *value, (*controls)[kept].low = low, (*controls)[kept].high = high;
+  };
+  keep();
   if (!s.seen) return out;
   const float left = s.box.Min.x, right = s.box.Max.x, y = s.box.GetCenter().y;
   if (s.held && ImGui::IsMouseDoubleClicked(0)) {
@@ -268,6 +286,7 @@ Slid Track(const char* id, float* value, float low, float high, float width, con
     if (v != *value) *value = v, out.changed = true;
   }
   if (ImGui::IsItemDeactivated()) out.done = true;
+  keep();
   float t = std::clamp((*value - low) / (high - low), 0.0f, 1.0f);
   if (how.bySquare) t = std::sqrt(t);
   ImDrawList* list = ImGui::GetWindowDrawList();
@@ -306,6 +325,7 @@ Slid Tint(const char* label, float* rgb) {
   ImGui::PushID(label);
   bool* open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("open"), false);
   const Spot s = Take("##swatch", ImVec2(Room(), S(28)));
+  if (controls) controls->back().name = label;
   if (s.seen) {
     if (s.pressed) *open = !*open;
     ImDrawList* list = ImGui::GetWindowDrawList();
@@ -339,6 +359,7 @@ Slid Colour(const char* label, float* rgb, const float* first, const char* unset
   ImGui::PushID(label);
   bool* open = ImGui::GetStateStorage()->GetBoolRef(ImGui::GetID("open"), false);
   const Spot s = Take("##swatch", ImVec2(Room(), S(28)));
+  if (controls) controls->back().name = label;
   if (s.seen) {
     if (s.pressed) *open = !*open;
     ImDrawList* list = ImGui::GetWindowDrawList();

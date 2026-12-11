@@ -2,6 +2,8 @@
 #include "test_script.h"
 
 #include <windows.h>
+// (after it)
+#include <psapi.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -12,6 +14,7 @@
 #include "../../render/maptool/map_commands.h"
 #include "../../render/world_picture.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 
 namespace takumi {
 
@@ -26,14 +29,38 @@ void TestScript::Read() {
     if (!line.empty() && line[0] != '#') lines_.push_back(line);
   }
   running_ = true;
+  controls = &book_;
   LARGE_INTEGER now;
   QueryPerformanceCounter(&now);
   start_ = last_ = lastClock_ = now.QuadPart;
 }
 
+const Control* TestScript::Find(const std::string& name, bool slider) const {
+  if (name.ends_with("*"))  // (the last whose name begins so)
+    for (size_t i = seen_.size(); i-- > 0;)
+      if (seen_[i].name.starts_with(name.substr(0, name.size() - 1))) return &seen_[i];
+  for (const Control& c : seen_)
+    if (c.name == name || (!c.heading.empty() && c.heading + "/" + c.name == name))
+      if (c.slider || !slider) return &c;
+  return nullptr;
+}
+bool TestScript::Reach(const std::string& name, float share, bool slider) {
+  const Control* c = Find(name, slider);
+  if (!c) return true;
+  if (ImGuiWindow* window = ImGui::FindWindowByID(c->window)) {
+    const float middle = (c->from.y + c->to.y) / 2, half = std::min((c->to.y - c->from.y) / 2, window->InnerRect.GetHeight() / 3);
+    const float by = middle + half > window->InnerRect.Max.y || middle - half < window->InnerRect.Min.y ? middle - window->InnerRect.GetCenter().y : 0;
+    const float to = std::clamp(window->Scroll.y + by, 0.0f, window->ScrollMax.y);
+    if (std::abs(to - window->Scroll.y) > 1) return ImGui::SetScrollY(window, to), false;
+  }
+  x_ = c->from.x + (c->to.x - c->from.x) * share, y_ = (c->from.y + c->to.y) / 2;
+  return true;
+}
+
 void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* commands) {
   ImGuiIO& io = ImGui::GetIO();
   io.AddFocusEvent(true);
+  seen_.swap(book_), book_.clear();
   LARGE_INTEGER now, hz;
   QueryPerformanceCounter(&now), QueryPerformanceFrequency(&hz);
   const int64_t frame = now.QuadPart - last_;
@@ -95,8 +122,10 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       FILETIME ft;
       GetSystemTimePreciseAsFileTime(&ft);
       const long long wall = static_cast<long long>(((static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) / 10000 - 11644473600000ULL);  // (Unix ms, to line up with samples taken outside)
-      std::printf("takumi test: clock: {\"label\":\"%s\",\"wall\":%lld,\"ms\":%.1f,\"since\":%.1f,\"frames\":%lld,\"longest\":%.2f,\"mean\":%.2f}\n", label.c_str(), wall, ms(now.QuadPart - start_),
-                  ms(now.QuadPart - lastClock_), static_cast<long long>(frames_), ms(longest_), frames_ ? ms(now.QuadPart - lastClock_) / static_cast<double>(frames_) : 0.0);
+      PROCESS_MEMORY_COUNTERS_EX memory{};
+      K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory);
+      std::printf("takumi test: clock: {\"label\":\"%s\",\"wall\":%lld,\"ms\":%.1f,\"since\":%.1f,\"frames\":%lld,\"longest\":%.2f,\"mean\":%.2f,\"private_mb\":%.0f,\"working_mb\":%.0f}\n", label.c_str(), wall, ms(now.QuadPart - start_),
+                  ms(now.QuadPart - lastClock_), static_cast<long long>(frames_), ms(longest_), frames_ ? ms(now.QuadPart - lastClock_) / static_cast<double>(frames_) : 0.0, static_cast<double>(memory.PrivateUsage) / 1048576, static_cast<double>(memory.WorkingSetSize) / 1048576);
       std::fflush(stdout);
       lastClock_ = now.QuadPart, frames_ = 0, longest_ = 0;
     } else if (what == "ready") {
@@ -133,6 +162,72 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       io.AddMouseButtonEvent(what == "right" ? 1 : 2, on != 0);
     } else if (what == "drag") {
       in >> toX_ >> toY_ >> moves_;
+    } else if (what == "hit" || what == "at" || what == "pair" || what == "slide" || what == "pull") {
+      float share = 0.5f, to = 0.5f;
+      int frames = 0;
+      if (what == "slide" || what == "pull" || what == "at") in >> share;
+      if (what == "pull") in >> to >> frames;
+      std::string name;
+      std::getline(in >> std::ws, name);
+      const bool slider = what == "slide" || what == "pull";
+      const Control* c = Find(name, slider);
+      if (!c || !c->enabled || (slider && !c->slider)) {
+        std::printf("takumi test: %s: %s {\"name\":\"%s\"}\n", what.c_str(), !c ? "not there" : !c->enabled ? "off" : "no slider", name.c_str());
+        continue;
+      }
+      if (!Reach(name, share, slider)) {  // (looked at again when it is in view)
+        lines_.push_front(whole);
+        wait_ = 3;
+        continue;
+      }
+      if (what == "hit" || what == "at") lines_.insert(lines_.begin(), {"wait 3", "down", "up", "wait 12", "ready"});
+      else if (what == "pair") lines_.insert(lines_.begin(), {"twice " + std::to_string(x_) + " " + std::to_string(y_), "wait 12", "ready"});
+      else {
+        slid_ = {name, c->value, c->value, c->value, commands->UndoSteps()};
+        const std::string there = std::to_string(c->from.x + (c->to.x - c->from.x) * to) + " " + std::to_string(y_) + " " + std::to_string(std::max(frames, 1));
+        lines_.insert(lines_.begin(), {"wait 3", "down"});
+        auto at = lines_.begin() + 2;
+        if (what == "pull") at = lines_.insert(at, "drag " + there) + 1;
+        lines_.insert(at, {"wait 3", "slid set", "up", "wait 14", "ready", "wait 4", "slid after", "wait 8", "ready", "wait 4", "slid back"});
+      }
+    } else if (what == "slid") {  // (the rest of slide and pull)
+      in >> what;
+      const Control* c = Find(slid_.name, true);
+      const float now = c ? c->value : std::nanf("");
+      if (what == "set") slid_.set = now;
+      else if (what == "after") {
+        slid_.after = now;
+        slid_.undo = commands->UndoSteps() - slid_.undo;
+        if (slid_.undo > 0) lines_.push_front("hit ##undo");
+      } else {
+        std::printf("takumi test: slid: {\"name\":\"%s\",\"before\":%.5g,\"set\":%.5g,\"after\":%.5g,\"steps\":%d,\"back\":%.5g}\n", slid_.name.c_str(), static_cast<double>(slid_.before), static_cast<double>(slid_.set), static_cast<double>(slid_.after), slid_.undo,
+                    static_cast<double>(now));
+        std::fflush(stdout);
+      }
+    } else if (what == "try") {  // (pressed, what it changed, taken back)
+      std::string name, read;
+      std::getline(in >> std::ws, name, '|');
+      std::getline(in >> std::ws, read);
+      while (!name.empty() && name.back() == ' ') name.pop_back();
+      lines_.insert(lines_.begin(), {"mark", "hit " + name, "wait 10", "ready", "since " + name, "do " + read, "back", "wait 10", "ready"});
+    } else if (what == "mark") {
+      slid_.undo = commands->UndoSteps();
+    } else if (what == "since") {
+      std::printf("takumi test: tried: %d steps: %s\n", commands->UndoSteps() - slid_.undo, whole.c_str() + 6);
+    } else if (what == "back") {
+      if (commands->UndoSteps() > slid_.undo) lines_.push_front("hit ##undo");
+    } else if (what == "sweep") {
+      std::vector<std::string> all;
+      for (const Control& c : seen_)
+        if (c.slider && c.enabled && !c.name.starts_with("##")) {  // (not the sky bar's hour)
+          float at = (c.value - c.low) / std::max(c.high - c.low, 1e-6f);
+          if (c.bySquare) at = std::sqrt(std::max(at, 0.0f));
+          all.push_back(std::string("slide ") + (at > 0.5f && at < 0.8f ? "0.3 " : "0.65 ") + (c.heading.empty() ? "" : c.heading + "/") + c.name);
+        }
+      lines_.insert(lines_.begin(), all.begin(), all.end());
+    } else if (what == "names") {
+      for (const Control& c : seen_) std::printf("takumi test: name: %s | %s | %s %.5g [%.5g .. %.5g] at %.0f %.0f\n", c.heading.c_str(), c.name.c_str(), c.slider ? "slider" : c.enabled ? "button" : "off", static_cast<double>(c.value), static_cast<double>(c.low), static_cast<double>(c.high), static_cast<double>((c.from.x + c.to.x) / 2), static_cast<double>((c.from.y + c.to.y) / 2));
+      std::fflush(stdout);
     } else if (what == "shift") {
       int on = 0;
       in >> on;
@@ -161,15 +256,15 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       in >> file_;
       pixels_.clear();
       picture->CaptureNextWindowFrame(&pixels_);
-    } else if (what == "do") {
+    } else if (what == "do" || what == "theirs") {
       std::string name, values, why;
       in >> name;
       std::getline(in, values);
       render::JsonValue v;
       render::ReadJson(values.empty() ? "{}" : values, &v, &why);
       commands->Run(name, v, [name](bool ok, const std::string& json) {
-        std::printf("takumi test: %s%s: %.6000s\n", name.c_str(), ok ? "" : " failed", json.c_str());
-      });
+        std::printf("takumi test: %s%s: %.60000s\n", name.c_str(), ok ? "" : " failed", json.c_str());
+      }, what == "do" ? "window" : "channel");
       wait_ = 5, quiet_ = true;
     } else if (what == "say") {
       std::printf("takumi test: %s | undo %d redo %d unsaved %d | %.0f frames a second\n", whole.c_str() + 4, commands->UndoSteps(), commands->RedoSteps(), commands->Unsaved() ? 1 : 0, static_cast<double>(io.Framerate));

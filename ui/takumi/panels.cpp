@@ -362,11 +362,13 @@ struct Panels::Impl {
   }
   static std::string Sentence(std::string text) {  // (a command's words: begun with a capital, ended with a full stop)
     if (text.empty()) return text;
+    if (text.starts_with("a wire needs two places apart")) return "Its two ends are too near each other for a wire that thick.";
     text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
     const char last = text.back();
     return last == '.' || last == '?' || last == '!' ? text : text + ".";
   }
   void Say(const std::string& text, bool bad = false) {
+    if (script.Running()) std::printf("takumi test: notice: %s\n", text.c_str());
     notice = text;
     noticeBad = bad;
     noticeLeft = bad ? 7.0f : 2.5f;
@@ -685,7 +687,9 @@ struct Panels::Impl {
         if (i) ImGui::SameLine(0, S(2));
         const ImVec2 at = ImGui::GetCursorScreenPos(), is(TextSize(pages[i], kText).x + S(32), S(32));
         const bool built = i <= kPageEffects || i >= kPageRocks, on = i == (Rocking() || rockOpening ? kPageRocks : page);
-        if (ImGui::InvisibleButton(pages[i], is) && built && !on && !map.empty()) {
+        const bool turned = ImGui::InvisibleButton(pages[i], is);
+        Known(pages[i]);
+        if (turned && built && !on && !map.empty()) {
           if (Rocking()) CloseRock();
           if (i == kPageRocks) ToRocks();
           else Turn(static_cast<Page>(i));
@@ -4132,6 +4136,7 @@ struct Panels::Impl {
     auto row = [&](const char* id, const std::string& name, const std::string& small, bool on, bool eye, const maptool::UnitStroke* s) {
       const ImVec2 at = ImGui::GetCursorScreenPos(), is(ImGui::GetContentRegionAvail().x - (eye ? S(34) : 0), S(46));
       const bool pressed = ImGui::InvisibleButton(id, is);
+      Known(id);
       ImDrawList* list = ImGui::GetWindowDrawList();
       if (on || (eye && ImGui::IsItemHovered())) list->AddRectFilled(at, ImVec2(at.x + is.x, at.y + is.y), on ? look.theme->soft : Ink(0.05f), S(kRoundInside));
       LayerIcon(ImVec2(at.x + S(7), at.y + S(7)), S(32), s);
@@ -4504,6 +4509,7 @@ struct Panels::Impl {
       ++n;
       const ImVec2 at = ImGui::GetCursorScreenPos(), end(at.x + each, at.y + each);
       if (ImGui::InvisibleButton(p.name.c_str(), ImVec2(each, each))) *chosen = p.name, clicked = true;
+      Known(p.title.c_str());
       const bool over = ImGui::IsItemHovered();
       Tip(p.title);
       ImDrawList* list = ImGui::GetWindowDrawList();
@@ -4868,6 +4874,7 @@ struct Panels::Impl {
     float sum = 0, most = 0.1f;
     for (const maptool::BarrelSection& s : all) sum += std::sqrt(std::max(s.length, 0.05f)), most = std::max({most, s.thick, s.thickEnd});
     ImGui::InvisibleButton("##sections", ImVec2(wide, high));
+    Known("##sections");
     const bool held = ImGui::IsItemActive(), over = ImGui::IsItemHovered();
     const float mouse = ImGui::GetIO().MousePos.x;
     ImDrawList* list = ImGui::GetWindowDrawList();
@@ -5125,6 +5132,7 @@ struct Panels::Impl {
     float sum = 0, most = 0.1f;
     for (const maptool::ThrusterSection& s : all) sum += std::sqrt(std::max(s.length, 0.05f)), most = std::max({most, s.wide, endOf(s)});
     ImGui::InvisibleButton("##enginesections", ImVec2(wide, high));
+    Known("##enginesections");
     const bool over = ImGui::IsItemHovered();
     const float mouse = ImGui::GetIO().MousePos.x;
     ImDrawList* list = ImGui::GetWindowDrawList();
@@ -5434,6 +5442,7 @@ struct Panels::Impl {
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const float wide = Room(), tall = S(150), edge = S(12);
     ImGui::InvisibleButton("##wingoutline", ImVec2(wide, tall));
+    Known("##wingoutline");
     const bool hovered = ImGui::IsItemHovered(), pressed = ImGui::IsItemActivated(), held = ImGui::IsItemActive();
     ImDrawList* list = ImGui::GetWindowDrawList();
     list->AddRectFilled(at, ImVec2(at.x + wide, at.y + tall), Ink(0.05f), S(kRoundInside));
@@ -6256,6 +6265,7 @@ struct Panels::Impl {
       }
       const ImVec2 at = ImGui::GetCursorScreenPos(), end(at.x + each, at.y + each);
       if (ImGui::InvisibleButton(word, ImVec2(each, each)) && *pattern != word) *pattern = word, clicked = true;
+      Known(word);
       const bool over = ImGui::IsItemHovered();
       Tip(title);
       ImDrawList* list = ImGui::GetWindowDrawList();
@@ -7025,6 +7035,9 @@ struct Panels::Impl {
       if (last.command == "protect_set" && !asked) keepStale = true;
       if (!unit) overviewWait = std::min(overviewWait, 0.8f);
       if (last.by == "channel") {
+        if (rocking && (last.command == "undo" || last.command == "redo" || last.command == "rock_set" || last.command == "rock_open"))  // (its panel shows what it is now)
+          rockNew = rockEnds = rockWhole = rockKept = false, SetRock("", false);
+        if (last.command == "rock_close") rocking = rockNew = rockWhole = false;
         theirs.clear();
         if (last.command == "sculpt") theirs = "Claude shaped the land";
         else if (last.command == "paint") theirs = "Claude painted the ground";

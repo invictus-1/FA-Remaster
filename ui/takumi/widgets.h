@@ -3,6 +3,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "imgui.h"
 #include "style.h"
@@ -20,6 +21,17 @@ extern Look look;
 inline float S(float v) { return v * look.scale; }
 ImU32 Ink(float alpha);                       // the theme's ink, that thin
 ImU32 Faded(ImU32 colour, float alpha);       // its alpha times this
+
+// The controls of the picture being made, by name, for the tests (test_script.h). Kept only where `controls` is set.
+struct Control {
+  std::string heading, name;  // what stands over it ("": nothing), its own label
+  ImVec2 from, to;            // its box; a slider's is its track's
+  ImGuiID window = 0;
+  bool enabled = true, slider = false, bySquare = false;
+  float value = 0, low = 0, high = 1;  // a slider's
+};
+extern std::vector<Control>* controls;
+void Known(const char* name);  // the item just made, where it is none of these controls
 
 enum Align { kLeft, kMiddle, kRight };
 ImVec2 TextSize(const std::string& text, float size, bool bold = false);
