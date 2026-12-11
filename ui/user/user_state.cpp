@@ -22,6 +22,7 @@
 #include "script/script_state.h"
 #include "script/threads.h"
 #include "user/bindings.h"
+#include "user/lua_sample.h"
 #include "user/replay_timeline.h"
 #include "sim/sim.h"
 #include "sim/replay.h"
@@ -258,6 +259,7 @@ UserState::UserState(Vfs* vfs, Config config) : config_(std::move(config)) {
   threads_ = std::make_unique<ThreadScheduler>(L);
   ui_ = std::make_unique<UiManager>();
   RegisterThreadBindings(L, threads_.get());
+  LuaSampleAttach(L);  // (MOHO64UI_LUA_SAMPLE: where the scripts' time goes; nothing without it)
   RegisterUserClasses(L);
   RegisterPrefsBindings(L);
   RegisterNoticeBindings(L);

@@ -191,6 +191,7 @@ struct UnitStore : UserState::Extra {
   float reclaimAt[3] = {0, 0, 0}, reclaimWithin = -1;
   bool reclaimAnswer = false;
   bool reporting = false;  // inside OnSelectionChanged
+  std::map<std::string, float> iconFrom;  // (IconFrom's answers, by blueprint)
   // The selection's size as SetSelection last left it (the session's +0x4ac, written at 0x896387): a unit gone from
   // the simulation leaves the selection without a word (RefreshUserUnits), and CheckForNecessaryUIRefresh, after the
   // beat's OnSync, finds the selection smaller than this.
@@ -3867,10 +3868,27 @@ int SelectionPriorityOf(lua_State* L, const UserUnit* u) {
   return priority;
 }
 
+// The mesh's IconFadeInZoom (Display.Mesh, RMeshBlueprint +0x70; 130 without one, as the renderer's icons take it): the
+// width of the view at the unit from which on the original shows its strategic icon.
+static float IconFrom(lua_State* L, UnitStore& store, const std::string& blueprint) {
+  auto [it, fresh] = store.iconFrom.try_emplace(blueprint, 130.0f);
+  if (!fresh) return it->second;
+  const int top = lua_gettop(L);
+  PushBlueprint(L, blueprint);
+  for (const char* key : {"Display", "Mesh", "IconFadeInZoom"}) {
+    if (!lua_istable(L, -1)) break;
+    lua_pushstring(L, key);
+    lua_rawget(L, -2);
+  }
+  if (lua_isnumber(L, -1)) it->second = static_cast<float>(lua_tonumber(L, -1));
+  lua_settop(L, top);
+  return it->second;
+}
+
 // (The original, CWldSession::DrawEconomyOverlay 0x858d80: the focus army's units in the camera's
 // view, E = (energyProduced - energyRequested) * 10 and M the same for mass, a unit left out when
 // both are 0. Ours are a second already: produced and consumptionPerSecond, as GetEconData gives
-// them. INFERRED, not built: its distance cutoff per unit.)
+// them. One far enough to be its icon is left out where they are drawn: EconomyMark::iconFrom.)
 void EconomyMarks(lua_State* L, std::vector<EconomyMark>* out) {
   UserState* user = UserState::From(L);
   const int focus = user->economyCopied ? user->focusArmyCopy : -1;
@@ -3881,7 +3899,8 @@ void EconomyMarks(lua_State* L, std::vector<EconomyMark>* out) {
     if (!StateOf(L, u.get(), &st)) continue;
     const float energy = st.produced[0] - st.consumptionPerSecond[0], mass = st.produced[1] - st.consumptionPerSecond[1];
     if (energy == 0 && mass == 0) continue;
-    out->push_back({{u->view.position[0], u->view.position[1], u->view.position[2]}, energy, mass});
+    out->push_back({{u->view.position[0], u->view.position[1], u->view.position[2]}, energy, mass,
+                    IconFrom(L, static_cast<UnitStore&>(*user->units), u->view.blueprint)});
   }
 }
 
@@ -4357,6 +4376,7 @@ void StandingSitesForWorld(lua_State* L, const std::vector<uint32_t>& ids, std::
     s.site.blueprint = u->view.blueprint;
     for (int i = 0; i < 3; ++i) s.site.position[i] = u->view.position[i];
     s.unit = id;
+    s.iconFrom = IconFrom(L, store, u->view.blueprint);
     out->push_back(s);
   }
 }
@@ -6514,7 +6534,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetGlobal(L, "DecreaseBuildCountInQueue", l_DecreaseBuildCountInQueue);
   SetGlobal(L, "DeleteCommand", l_DeleteCommand);
   SetGlobal(L, "RenderOverlayEconomy", l_RenderOverlayEconomy);
-  // moho64ui_EconomyMarks() -> the economy overlay's numbers now, each {energy, mass}; the host's
+  // moho64ui_EconomyMarks() -> the economy overlay's numbers now, each {energy, mass, iconFrom}; the host's
   // own function for tests.
   lua_register(L, "moho64ui_EconomyMarks", [](lua_State* L) -> int {
     std::vector<EconomyMark> marks;
@@ -6527,6 +6547,9 @@ void RegisterUserUnitBindings(lua_State* L) {
       lua_rawset(L, -3);
       lua_pushstring(L, "mass");
       lua_pushnumber(L, marks[i].mass);
+      lua_rawset(L, -3);
+      lua_pushstring(L, "iconFrom");
+      lua_pushnumber(L, marks[i].iconFrom);
       lua_rawset(L, -3);
       lua_rawseti(L, -2, static_cast<int>(i + 1));
     }

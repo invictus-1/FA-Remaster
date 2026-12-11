@@ -10,7 +10,13 @@
 #include <algorithm>
 #include <mmsystem.h>
 
+#include <chrono>
+#include <cstdio>
+#include <map>
+#include <string>
+
 #include "user/keymap.h"
+#include "user/user_state.h"
 
 namespace moho::ui {
 namespace {
@@ -579,13 +585,43 @@ void Window::SetTitle(const std::string& title) {
   SetWindowTextW(static_cast<HWND>(hwnd_), wtitle);
 }
 
+// A long frame's "input" part is this loop. Each message's time in it (the system's PeekMessage, which itself can
+// run the input method's work and sent messages, then TranslateMessage and DispatchMessage, which runs WndProc and
+// with it the scripts' handlers) is noted for the long-frame line by the message's number when it reaches 0.5 ms
+// ("(window message 0x0102)"; "(window message 0x0102: the system's look before it)" is PeekMessage's time up to
+// returning that message, with the messages it sent to WndProc itself, which go unnamed), so a stall there says what it came with (Chris's big test of 2026-12-03 had "input"
+// frames of 0.3 to 1.8 s, nothing named in them, after clicks into an edit field). Only notes: what runs is unchanged.
+namespace {
+const char* MessageNote(UINT message, const char* part) {
+  static std::map<std::pair<UINT, const char*>, std::string> names;  // (a note's name must stay)
+  std::string& name = names[{message, part}];
+  if (name.empty()) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "(window message 0x%04x%s)", static_cast<unsigned>(message), part);
+    name = buf;
+  }
+  return name.c_str();
+}
+}  // namespace
+
 bool Window::Pump() {
+  using Clock = std::chrono::steady_clock;
+  const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
   MSG msg;
+  Clock::time_point t0 = Clock::now();
   while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+    const Clock::time_point t1 = Clock::now();
+    if (ms(t0, t1) >= 0.5) LongFrames().Note(MessageNote(msg.message, ": the system's look before it"), ms(t0, t1));
     if (msg.message == WM_QUIT) closed = true;
     TranslateMessage(&msg);
+    const Clock::time_point t2 = Clock::now();
+    if (ms(t1, t2) >= 0.5) LongFrames().Note(MessageNote(msg.message, ": translated"), ms(t1, t2));
     DispatchMessageW(&msg);
+    t0 = Clock::now();
+    if (ms(t2, t0) >= 0.5) LongFrames().Note(MessageNote(msg.message, ""), ms(t2, t0));
   }
+  const Clock::time_point t1 = Clock::now();
+  if (ms(t0, t1) >= 0.5) LongFrames().Note("(window: the system's last look for messages)", ms(t0, t1));
   return !closed;
 }
 

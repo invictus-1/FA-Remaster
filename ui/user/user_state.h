@@ -1374,6 +1374,7 @@ bool ScreenToWorld(lua_State* L, float x, float y, float out[3]);
 struct EconomyMark {
   float position[3];
   float energy, mass;
+  float iconFrom;  // its mesh's IconFadeInZoom: from there on it is its strategic icon (no numbers then)
 };
 void EconomyMarks(lua_State* L, std::vector<EconomyMark>* out);
 // A unit's place and turn as the last beat left them (position x, y, z; orientation a quaternion

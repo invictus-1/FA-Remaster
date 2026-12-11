@@ -881,6 +881,8 @@ local function run()
     RenderOverlayEconomy(true)
     local marks = moho64ui_EconomyMarks()
     check("the economy overlay: the commander's numbers", table.getn(marks) >= 1 and (marks[1].energy ~= 0 or marks[1].mass ~= 0), true)
+    check("and from where on its icon stands there instead (its blueprint's IconFadeInZoom)", marks[1] and marks[1].iconFrom,
+        __blueprints[GetArmyAvatars()[1]:GetBlueprint().BlueprintId].Display.Mesh.IconFadeInZoom)
     RenderOverlayEconomy(false)
     local cdrNow2 = GetArmyAvatars()[1]
     if cdrNow2 then
