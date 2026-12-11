@@ -3359,6 +3359,12 @@ void WorldCameraShowBox(lua_State* L, const float lo[3], const float hi[3], floa
   TargetBox(c, lo, hi, seconds);
 }
 
+void WorldCameraGoTo(lua_State* L, const std::vector<uint32_t>& ids) {
+  Camera* c = GetCameraObject(L, "WorldCamera");
+  TakeCameraBack(L, c);
+  TargetEntities(L, c, ids, false, c->targetZoom, 0);
+}
+
 namespace {
 // SessionIsReplay(), as the scripts have it.
 bool SessionReplay(lua_State* L) {

@@ -1126,6 +1126,8 @@ std::string ArmyColorOf(lua_State* L, int army);
 // view's picture (false without a picture; then PlaceInCameraView says roughly whether a place
 // is in view); the place of the world under the mouse (false without a world view).
 void WorldCameraShowBox(lua_State* L, const float lo[3], const float hi[3], float seconds);
+// The world camera goes to the first living one of these units at once, at the zoom it has.
+void WorldCameraGoTo(lua_State* L, const std::vector<uint32_t>& ids);
 // The cinematic camera for replays and the photo (worldview.cpp; ours, not the original's: the renderer's
 // CineCamera and TakePhoto, Chris's approval of 2026-10-17). The console's remaster_cinecam [on|off] (no word:
 // it turns over), in a replay only (in a game one plays it says so and does nothing): on, it takes over from the

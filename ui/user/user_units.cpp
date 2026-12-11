@@ -166,6 +166,12 @@ struct OrderGraph {
 struct UnitStore : UserState::Extra {
   std::map<uint32_t, std::unique_ptr<UserUnit>> units;
   std::vector<UserUnit*> selection;
+  // UI_SelectByCategory +idle +goto: the units it took last, and whether its next use shows them from close by.
+  struct IdleSteps {
+    std::vector<uint32_t> units;
+    bool close = false;
+  };
+  std::optional<IdleSteps> idleSteps;
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
   int rolloverRef = LUA_NOREF;
@@ -396,6 +402,12 @@ void ReportSelection(lua_State* L, const std::vector<UserUnit*>& before, const s
 // SelectionListener among them: 0x869060 calls OnSelectionChanged), and only the set of ids it hands the simulation
 // (0x8964cf) and UI_EndCommandMode (0x8964d1) wait for something added or removed (0x89638d); ours keeps its other
 // callers' old way (nothing when nothing changes).
+std::vector<uint32_t> IdsOf(const std::vector<UserUnit*>& units) {
+  std::vector<uint32_t> ids;
+  for (const UserUnit* u : units) ids.push_back(u->view.id);
+  std::sort(ids.begin(), ids.end());
+  return ids;
+}
 void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false) {
   UnitStore& store = Store(L);
   if (now == store.selection && !always) {
@@ -404,6 +416,8 @@ void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false)
   }
   std::vector<UserUnit*> before = store.selection;
   store.selection = std::move(now);
+  // (IdleUnitSelector::OnEvent 0x865540: another selection, and +idle +goto begins anew)
+  if (store.idleSteps && store.idleSteps->units != IdsOf(store.selection)) store.idleSteps.reset();
   store.selectionSetSize = store.selection.size();  // (0x89637b .. 0x896387)
   ReportSelection(L, before, store.selection);
 }
@@ -736,8 +750,9 @@ void ShowUnit(lua_State* L, const UserUnit* u, float seconds) {
 //   is selected);
 // - the command's two more: without engineers and commanders (+excludeengineers), and the world
 //   camera goes to what was selected (+goto: one unit as UISelectAndZoomTo shows it, several by
-//   the box around them all). With +idle the original's camera goes from one idle unit to the
-//   next with each use (0x865590, not read): here it goes to the selection as without.
+//   the box around them all). With +idle as well the steps of one selection
+//   (READ, IdleUnitSelector::CycleCameraFocus 0x865590): the first use only selects; the next goes to it at the zoom
+//   there is; the one after shows it from close by; then these two in turn. Another selection begins anew.
 // False when the expression cannot be read.
 bool SelectUnitsByCategory(lua_State* L, const char* expr, bool add, bool inView, bool nearest, bool idle, bool goTo,
                            bool noEngineers) {
@@ -787,7 +802,19 @@ bool SelectUnitsByCategory(lua_State* L, const char* expr, bool add, bool inView
     }
   }
   if (best && std::find(now.begin(), now.end(), best) == now.end()) now.push_back(best);
-  if (goTo && now.size() == 1) {
+  if (goTo && idle && !now.empty()) {
+    if (!store.idleSteps) {
+      store.idleSteps = UnitStore::IdleSteps{IdsOf(now), false};
+    } else if (!store.idleSteps->close) {
+      WorldCameraGoTo(L, IdsOf(now));
+      store.idleSteps->close = true;
+    } else {
+      float lo[3], hi[3];
+      UnitBox(L, now[0], lo, hi);
+      WorldCameraShowBox(L, lo, hi, 0);
+      store.idleSteps->close = false;
+    }
+  } else if (goTo && now.size() == 1) {
     ShowUnit(L, now[0], 0);
   } else if (goTo && !now.empty()) {
     float lo[3], hi[3];
