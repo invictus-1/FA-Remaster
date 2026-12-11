@@ -3339,7 +3339,7 @@ To the renderer. **DONE** (2026-12-09: his 498fc4bb, on main as 17a910cf: a mark
 
 ### 82. Takumi: after "Import the lines" every change on the unit stops the window for 0.7 s (2026-12-10; not blocking, but felt by hand)
 
-To the renderer. **OPEN.**
+To the renderer. **DONE** 2026-12-10 (833f46cd, main f57cc084; docs/render-answers.md).
 
 - **Measured** (main 63894d45, UEL0201, SETONS_R; docs/ui-takumi-costs.md, scripts s2 to s4 in `_scratch/ui/costs/`): `lines_import`
   of 970 lines is one frame of 2.0 to 2.4 s. After it a line drawn, an undo or a redo is one frame of 0.67 to 0.70 s each;
@@ -3350,7 +3350,8 @@ To the renderer. **OPEN.**
 - **Asked:** a change on one line costs about the same with 970 others as without. The import itself matters less.
 - **To re-run:** `LIB=_scratch/ui/takumi/lib bash _scratch/ui/takumi/go.sh _scratch/ui/costs/s4.txt --map SETONS_R --size 1920x1080`, then
   the `clock` lines in `_scratch/ui/takumi/run.log` (the clock step is on `ui`, not on main yet).
-- **Answer:** (none yet)
+- **Answer:** every stroke was compared in other units than its kept copy, so all were painted again. Re-run here with s4.txt: the dot's drag
+  takes 2.4 s with the 970 lines as without (9.1 before), the import one frame of 0.41 s.
 
 ### 83. Takumi: opening the Rocks page stops the window for 0.4 s (2026-12-10; not blocking)
 

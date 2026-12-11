@@ -27,6 +27,14 @@ Nothing was made faster yet.
 | **Any change on that unit afterwards** (a line drawn, undo, redo) | **one frame of 0.67 to 0.70 s**; without the 970 lines none |
 | **A dot dragged, 22 frames** | **7.8 s with the 970 lines, 2.4 s without** |
 
+**Since then (2026-12-10 17:40, render-repaint = main f57cc084, s4.txt on the version before and after, one run each):** Import the lines is one
+frame of 0.41 s (2.59 before); a dot dragged over 22 frames with the 970 lines takes 2.4 s (9.1 before), the same as without them; no frame of it is
+longer than the idle step. Points 1 and 2 below are done.
+
+**Generate on the whole unit** (Rhino, scripts q1 to q3.txt): made again at each step of a drag a picture took 190 to 450 ms. So the lines follow when
+the slider rests for 0.15 s: 4 ms a picture while it moves, one of 0.39 s at the rest. A set of more than 500 lines changes when it is let go (0.57 s
+for 459 lines, from 695).
+
 ## The ranking
 
 1. **Every change on a unit with many strokes (renderer, `PaintSheet::Paint` / `UnitSkin::Draw`).** It is what a hand

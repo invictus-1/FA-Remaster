@@ -371,17 +371,21 @@ struct Panels::Impl {
     noticeBad = bad;
     noticeLeft = bad ? 7.0f : 2.5f;
   }
-  void Send(const char* command, const std::string& values, const Slid& s) {
+  // rest: what takes long waits until the slider has been still for so many seconds, or is let go.
+  void Send(const char* command, const std::string& values, const Slid& s, double rest = 0) {
     if (s.changed) {
       if (!dragging) dragging = true, dragSteps = commands->UndoSteps(), dragNumber = commands->LastChange().number;
       dragEnds = false;
       dragCommand = command;
       dragValues = "{" + values + "}";
+      dragMoved = ImGui::GetTime(), dragRest = rest;
     }
     if (s.done) dragEnds = true;
   }
+  double dragMoved = 0, dragRest = 0;
   void Drag() {
     if (!dragging || commands->Busy()) return;
+    if (!dragEnds && ImGui::IsMouseDown(0) && ImGui::GetTime() < dragMoved + dragRest) return;
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
       const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe" || dragCommand == "lines_generate";
@@ -3819,11 +3823,11 @@ struct Panels::Impl {
     if (genWhere == kGenPlates) Hint("Click a plate. Shift and a click: one more plate with the same values.");
     else if (genWhere == kGenCell) Hint("Click between the lines that are there: only that closed part gets lines. Shift and a click: one more.");
     else if (genWhere == kGenSection) Hint("Click three corners or more on one plate; a double click ends it.");
-    // (a chosen set takes each change as it is dragged; one of the whole unit when the slider is let go: it is painted anew whole)
+    // (a chosen set takes each change as it is dragged; one of the whole unit, 0.15 to 0.5 s each time, when the slider rests; a very large one, 1 s, when it is let go)
+    const auto lines = std::count_if(now->strokes.begin(), now->strokes.end(), [this](const maptool::UnitStroke& k) { return genSet && k.set == genSet; });
     auto take = [&](const char* name, const std::string& value, Slid d) {
       if (!set) return;
-      if (set->whole) d.changed = d.done;
-      Send("lines_generate", id + ",\"" + name + "\":" + value, d);
+      Send("lines_generate", id + ",\"" + name + "\":" + value, d, !set->whole ? 0 : lines > 500 ? 1e9 : 0.15);
     };
     // (by reference: the value is read after its slider has moved it, whichever argument the compiler takes first)
     auto slide = [&](const char* name, const float& value, Slid d) { take(name, Number(value), d); };
