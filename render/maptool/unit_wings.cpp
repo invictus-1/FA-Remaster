@@ -47,7 +47,7 @@ bool PartMaker::AddWings(const Kit& kit, const KitPiece& piece, const UnitPart& 
     WingFrame f;
     f.bone = p.bone;
     f.span = (s.span > 0 ? s.span : std::clamp(extent_ * 0.25f, 0.05f, 40.0f)) * part.size;
-    f.chord = s.chord > 0 ? s.chord * part.size : f.span * (s.plan == "delta" && s.stations.empty() ? 0.9f : 0.45f);
+    f.chord = s.chord > 0 ? s.chord * part.size : s.aspect > 0.05f ? f.span / s.aspect : f.span * (s.plan == "delta" && s.stations.empty() ? 0.9f : 0.45f);
     f.detail = part.detail > 0 ? part.detail : std::clamp(extent_ / 5, 0.5f, 1.0f);
     // (made as the right side's: out to +x, up, back; the left side's is its mirror image)
     // (the side its place lies on; on the middle line the mirrored copy is the left one, and a fin standing there is made once)
@@ -82,9 +82,13 @@ void WingPicture(const Kit& kit, const KitPiece& piece, std::vector<KitRole>* pa
   f.up = fin ? Vec3{0, 0, 1} : Normalize(Vec3{0, 0.45f, 0.9f});
   f.up = Normalize(f.up - f.out * Dot(f.up, f.out)), f.back = Cross(f.out, f.up) * -1.0f;
   if (f.back.y > 0) f.back = f.back * -1.0f;
-  f.span = 1, f.chord = 0.45f, f.root = f.out * -0.5f - f.back * 0.2f;
   WingShape s = piece.wing;
   s.dihedral = 0, s.sink = 0;
+  // (all of it in the picture: an outline that reaches far ahead of its root is made smaller)
+  float chord = s.aspect > 0.05f ? 1 / s.aspect : 0.45f, front = 0, rear = chord * (1 + 0.5f * s.blades);
+  for (const WingStation& st : s.stations) front = std::min(front, st.lead * chord), rear = std::max(rear, (st.lead + st.chord) * chord);
+  const float fit = std::min(1.0f, 1.1f / std::max(rear - front, 0.1f));
+  f.span = fit, f.chord = chord * fit, f.root = f.out * (-0.5f * fit) - f.back * (s.stations.empty() ? 0.2f : (front + rear) * 0.5f * fit);
   AddWing(s, tones, f, 0, raw);
 }
 

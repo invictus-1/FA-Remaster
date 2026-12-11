@@ -39,6 +39,12 @@ struct WingShape {
   float steps = 0;     // a bowed edge made of so many straight pieces (0: smooth)
   float teeth = 0, tooth = 0.25f;  // its trailing edge cut into so many saw teeth, each so deep (a share of its chord there)
   float fieldCut = 0;  // its field's corners clipped so far, a share of its chord
+  float aspect = 0;    // its span against its root's chord, where its chord is not given (0: 2.2, a delta's 1.1)
+  float split = 0;     // its upper side in two bands: ahead of this share of its chord its own tone, behind it its field's (0: one tone)
+  float circuit = 0;   // so many circuit traces: lines from root to tip that follow its outline, each with a jog, a branch and end pads
+  float slits = 0;     // a comb of so many short slits ahead of its trailing edge
+  float lamps = 0;     // a row of so many small lamps behind its leading edge
+  float blades = 0;    // so many more blades behind it, fanned: each shorter, lower and swung further back
   std::vector<WingStation> stations;
   bool operator==(const WingShape&) const = default;
 };
