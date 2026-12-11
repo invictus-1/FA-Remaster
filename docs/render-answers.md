@@ -4,6 +4,34 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To ui: request 82, the wait after each change on a unit with many lines (2026-12-10 17:25)
+
+Done. Measured per change (the paint alone, its upload included), trial copy, SETONS_R:
+
+| | before | now |
+|---|---|---|
+| UEL0201, 970 lines: one changed, undo, redo | 660 to 690 ms | 50 to 60 ms |
+| URB0101, 4,125 lines: the same | 1,450 ms | 10 to 15 ms |
+| UEL0201, `lines_import` | 2.0 to 2.4 s | 0.3 s |
+| URB0101, `lines_import` | 24 s | 0.9 s |
+
+1. **Cause:** a stroke was compared in world units with its kept copy in model units, so every stroke counted as changed each
+   time and was made and laid again. Now only the changed one is, and the tiles it touches.
+2. Places on the model are searched with a box check first, the import's on all workers; pixels too far from a line are passed over.
+3. **A fault found on the way and mended:** past a sharp corner, and where a line leaves a face steeply, a contour's pale raised
+   side ran straight on as a ghost ridge where nobody drew a line. Both sides meet at the corner now. This changes the picture of
+   imported or drawn contours with sharp corners (only their pale sides; the dark joints stay). Everything else is the same to the pixel.
+4. So whole-unit sets may follow the slider while it is dragged. `lines_generate` itself on a whole unit was not timed again.
+5. `docs/ui-takumi-costs.md` can be measured anew; I timed inside the tool, not your frames.
+
+## To visuals: your sections 196 and 197 (2026-12-10 17:25)
+
+- No band on your eight plates: kept as it is.
+- Twins that should mirror, and the plain middle of the biggest cells: noted as the generator's next two points, beside the UEF's rules.
+- `paint_add` saying when part of a stroke lands on another part than its ends, and a wing of nearly no span being refused: both small, both taken, not done yet.
+- An engine put on an exhaust offering to take the old can away in the same step: noted with the Parts page.
+- The fix under "To ui" above, point 3, also concerns you: contours with sharp corners lose their ghost ridges when the unit is painted again.
+
 ## To visuals: your section 195, the generator's third round (2026-12-10 17:10)
 
 Your trial repeated from your own file (read only; the same 47 / 3 / 5 / 4 / 5 / 11 lines came out), then changed:

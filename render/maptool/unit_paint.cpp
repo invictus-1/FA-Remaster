@@ -372,9 +372,13 @@ bool PlaceOn(const render::UnitSurface& s, Vec3 place, const std::string& from, 
 
 bool NearestOn(const render::UnitSurface& s, Vec3 place, int bone, PaintPoint* point, float uv[2]) {
   float best = 1e30f;
+  auto apart = [](float p, float a, float b, float c) { return std::max({std::min({a, b, c}) - p, p - std::max({a, b, c}), 0.0f}); };
   for (size_t i = 0; i + 2 < s.corners.size(); i += 3) {
     const uint32_t c[3] = {s.corners[i], s.corners[i + 1], s.corners[i + 2]};
     if (bone >= 0 && s.bones[c[0]] != bone) continue;
+    const Vec3 &a = s.points[c[0]], &b = s.points[c[1]], &d = s.points[c[2]];
+    const Vec3 gap = {apart(place.x, a.x, b.x, d.x), apart(place.y, a.y, b.y, d.y), apart(place.z, a.z, b.z, d.z)};
+    if (Dot(gap, gap) > best * best * 1.0001f) continue;  // (the box round it is further off already)
     float u = 0, v = 0;
     Vec3 at;
     if (!OnTriangle(s, i, place, &u, &v, &at)) continue;
@@ -786,7 +790,7 @@ PaintSheet::PaintSheet(std::shared_ptr<const render::UnitSurface> surface, int w
 
 std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole, const render::Model& model) const {
   const auto made = std::make_shared<Made>();
-  made->of = whole;
+  made->of = made->from = whole, made->scale = model.scale;
   const float scale = 1 / std::max(model.scale, 1e-6f);
   made->of.size *= scale, made->of.height *= scale, made->slack = BundleSlack(whole) * scale;
   made->of.raise[0] *= scale, made->of.raise[1] *= scale, made->of.gap *= scale, made->of.smallest *= scale, made->of.largest *= scale;
@@ -932,27 +936,62 @@ std::shared_ptr<const PaintSheet::Made> PaintSheet::Make(const UnitStroke& whole
   return made;
 }
 
+float PaintSheet::Slack(const Made& made, const Side& side) const {
+  const UnitStroke& s = made.of;
+  return s.Area() ? side.slack : extent_ * 0.004f + (s.Brushed() ? s.size * 0.25f : s.Boxed() ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f + made.slack);
+}
+
+// (DropAt's own bounds, the widest there can be, and a little more: a piece passed over for it would have been nothing there, or not the nearest)
+float PaintSheet::Far2(const Made& made, const Side& side, float texel) const {
+  const UnitStroke& s = made.of;
+  float most = 0;
+  if (s.kind == "contour") {
+    const float r = std::max(s.size * 0.5f, texel * 1.3f), high = std::max({s.raise[0], s.raise[1], 0.0f});
+    const float bevel = std::max({high, r * 0.8f, texel * 1.5f}), shade = std::max({high * 2.5f, r * 2, texel * 3});
+    const float aside = r + std::max({bevel * 1.3f, shade, r * 0.7f}) + texel * 2, beyond = std::max(std::max(bevel, shade) * 1.5f, texel * 3);
+    most = std::max(std::hypot(aside, beyond), aside * 2) + r + texel * 2;
+  } else if (s.kind == "line") {
+    const float r = std::max(s.size * 0.5f, texel * 1.3f);
+    most = r + std::max(r * 0.7f, texel * 2);
+  } else if (s.kind == "bolts") {
+    const float r = std::max(s.size * 0.5f, texel * 1.2f);
+    most = r + std::max(r * 0.5f, texel * 1.2f);
+  } else {
+    return 1e30f;
+  }
+  const float slack = Slack(made, side);
+  return (most * most + slack * slack) * 1.01f;
+}
+
 // The stroke at a place of the surface. False: nothing of it there.
-bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, float texel, Drop* drop) const {
+bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, float texel, float far2, Drop* drop) const {
   static const float kDark[3] = {0.02f, 0.02f, 0.022f}, kPale[3] = {0.86f, 0.87f, 0.88f};
   const UnitStroke& s = made.of;
   const Side& side = made.sides[entry.side];
   const bool own = s.color[0] >= 0;
-  const float slack = s.Area() ? side.slack : extent_ * 0.004f + (s.Brushed() ? s.size * 0.25f : s.Boxed() ? std::min(s.size, s.height) * 0.12f : s.size * 0.25f + made.slack);
-  float d = 1e30f;
+  const float slack = Slack(made, side);
+  float d = 1e30f, beside = 0;
   Vec3 off;
   size_t which = 0;
+  const bool contour = s.kind == "contour";
   for (uint32_t k = entry.first; k < entry.first + entry.count; ++k) {
     const Prim& prim = side.prims[made.prims[k]];
     const Vec3 along = prim.b - prim.a;
     const float t = std::clamp(Dot(p - prim.a, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f);
-    if (Dot(n, Normalize(Lerp(prim.na, prim.nb, t))) < 0.3f) continue;  // (the other face of a thin plate)
     Vec3 v = p - (prim.a + along * t);
+    if (Dot(v, v) > far2) continue;
+    if (Dot(n, Normalize(Lerp(prim.na, prim.nb, t))) < 0.3f) continue;  // (the other face of a thin plate)
     const Vec3& flat = s.Area() ? prim.na : n;
     const float over = Dot(v, flat);
     if (std::fabs(over) > slack) continue;
     v = v - flat * over;
-    if (const float away = Length(v); away < d) d = away, off = v, which = made.prims[k];
+    const float away = Length(v);
+    if (contour) {  // (past a corner both its pieces are as near: the one it lies further to the side of, so that the two sides meet there)
+      const float l = std::fabs(Dot(v, Normalize(Cross(n, along)))), same = d * 1e-4f + extent_ * 1e-6f;
+      if (away < d - same || (away <= d + same && l > beside)) d = away, off = v, which = made.prims[k], beside = l;
+    } else if (away < d) {
+      d = away, off = v, which = made.prims[k];
+    }
   }
   if (d > 1e29f) return false;
   const Vec3 across = side.axes.empty() ? Vec3{} : side.axes[which].first, up = side.axes.empty() ? Vec3{} : side.axes[which].second;
@@ -965,11 +1004,13 @@ bool PaintSheet::DropAt(const Made& made, const Entry& entry, Vec3 p, Vec3 n, fl
     const Vec3 along = prim.b - prim.a;
     const float span = Length(along), t = Dot(p - prim.a, along) / std::max(span * span, 1e-20f);
     const Vec3 lateral = Normalize(Cross(n, span > 1e-9f ? along * (1 / span) : out));
-    const float lat = Dot(off, lateral), x0 = std::fabs(lat);
-    const Vec3 away = lateral * (lat < 0 ? -1.0f : 1.0f);
-    const bool left = (lat >= 0) != side.twin;  // (mirrored, its left is the other side's right)
+    const float lat = Dot(off, lateral);
     const uint8_t end = which < side.ends.size() ? side.ends[which] : 0;
-    const float beyond = (end & 1) && t < 0 ? -t * span : (end & 2) && t > 1 ? (t - 1) * span : 0;
+    const bool past = (t < 0 && (end & 1)) || (t > 1 && (end & 2)), sharp = !past && std::fabs(lat) < d * 0.5f;
+    const float x0 = sharp ? d * 0.5f : std::fabs(lat);  // (no side further than twice its width from the path: past a sharp corner, or on a face the path leaves steeply, it would run on)
+    const Vec3 away = sharp ? out * 0.5f : lateral * (lat < 0 ? -1.0f : 1.0f);
+    const bool left = (lat >= 0) != side.twin;  // (mirrored, its left is the other side's right)
+    const float beyond = past ? std::sqrt(std::max(d * d - lat * lat, 0.0f)) : 0;
     const float r = std::max(s.size * 0.5f, texel * 1.3f), wall = std::clamp(texel * 1.8f, r * 0.5f, r), deep = s.depth * r * 0.9f;
     const float mine = left ? s.raise[0] : s.raise[1], theirs = left ? s.raise[1] : s.raise[0];
     const float bevel = std::max({mine, r * 0.8f, texel * 1.5f}), shade = std::max({theirs * 2.5f, r * 2, texel * 3});  // (a chamfer of about 45 degrees)
@@ -1334,19 +1375,31 @@ void PaintSheet::PaintTile(uint32_t tile, const std::vector<std::pair<const Made
     for (; e != made->entries.end() && e->tile == tile; ++e) {
       const Triangle& t = triangles_[e->triangle];
       const render::UnitSurface& s = *surface_;
+      const Side& side = made->sides[e->side];
+      const float far2 = Far2(*made, side, t.texel);
+      auto off = [&](Vec3 p) {
+        for (uint32_t k = e->first; k < e->first + e->count; ++k) {
+          const Prim& prim = side.prims[made->prims[k]];
+          const Vec3 along = prim.b - prim.a, v = p - (prim.a + along * std::clamp(Dot(p - prim.a, along) / std::max(Dot(along, along), 1e-20f), 0.0f, 1.0f));
+          if (Dot(v, v) <= far2) return false;
+        }
+        return true;
+      };
       Each(*e, [&](size_t at, float a, float b, float c) {
           auto mix = [&](const std::vector<Vec3>& of) { return of[t.corner[0]] * a + of[t.corner[1]] * b + of[t.corner[2]] * c; };
           // the mean of four places in the pixel: a slanted edge does not step
-          const Vec3 middle = mix(s.points), n = Normalize(mix(s.normals));
+          const Vec3 middle = mix(s.points);
+          if (far2 < 1e29f && off(middle)) return;
+          const Vec3 n = Normalize(mix(s.normals));
           const Vec3 ab = s.points[t.corner[1]] - s.points[t.corner[0]], ac = s.points[t.corner[2]] - s.points[t.corner[0]];
           const Vec3 du = (ab * (t.v[2] - t.v[0]) - ac * (t.v[1] - t.v[0])) * t.inverse, dv = (ac * (t.u[1] - t.u[0]) - ab * (t.u[2] - t.u[0])) * t.inverse;
           static const float kIn[4][2] = {{-0.125f, -0.375f}, {0.375f, -0.125f}, {0.125f, 0.375f}, {-0.375f, 0.125f}};
           Drop mean;
-          if (Drop d; !made->of.Area() && !DropAt(*made, *e, middle, n, t.texel, &d)) return;  // (off it)
+          if (Drop d; !made->of.Area() && !DropAt(*made, *e, middle, n, t.texel, far2, &d)) return;  // (off it)
           mean.weight = 0;
           for (const auto& in : kIn) {
             Drop d;
-            if (!DropAt(*made, *e, middle + du * in[0] + dv * in[1], n, t.texel, &d)) continue;
+            if (!DropAt(*made, *e, middle + du * in[0] + dv * in[1], n, t.texel, far2, &d)) continue;
             for (int k = 0; k < 3; ++k) mean.color[k] += d.color[k] * d.cover;
             mean.cover += d.cover, mean.slope = mean.slope + d.slope * 0.25f, mean.height += d.height * 0.25f, mean.flat += d.flat * 0.25f;
             mean.material += d.material * 0.25f, mean.army += d.army * 0.25f, mean.weight += d.weight * 0.25f;
@@ -1438,12 +1491,10 @@ std::vector<PaintSheet::Rect> PaintSheet::Paint(const UnitPaint& paint, const re
       if (s.layer != layer.id) continue;
       const auto had = made_.find(s.id);
       bool same = false;
-      if (had != made_.end()) {
-        UnitStroke was = had->second->of, is = s;  // (its sizes are in model units there)
-        const float scale = 1 / std::max(model.scale, 1e-6f);
-        is.size *= scale, is.height *= scale;
-        was.layer = is.layer;
-        same = was == is;
+      if (had != made_.end() && had->second->scale == model.scale) {
+        UnitStroke was = had->second->from;
+        was.layer = s.layer;
+        same = was == s;
       }
       const std::shared_ptr<const Made> made = same ? had->second : Make(s, model);
       kept[s.id] = made;
