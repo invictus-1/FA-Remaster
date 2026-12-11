@@ -1,5 +1,6 @@
 // Border, Histogram and Movie.
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdint>
 #include <map>
@@ -28,9 +29,10 @@ class Border : public Control {
     if (solid) out += "colour " + color;
     else if (!textures[0].empty()) out += textures[0];
   }
-  // Inferred (the original's 0x784f50 is not read yet): the corner textures in the corners at
-  // their own size, the vertical texture stretched along the left and right edges between them,
-  // the horizontal one along the top and bottom.
+  // READ (0x784f50): nothing unless all six textures are there. The corners at BorderWidth by BorderHeight (cut to whole
+  // pixels), whatever their textures' size; the horizontal texture along the top between them and mirrored along the
+  // bottom, when the control is wider than two corners; the vertical one at the left and mirrored at the right, when it is
+  // higher than two.
   void Draw(lua_State* L, DrawTarget& target) override {
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
@@ -41,24 +43,29 @@ class Border : public Control {
     const Vfs* vfs = ScriptState::From(L)->vfs();
     uint32_t tint = WithAlpha(0xffffffffu, alpha);
     const Image* img[6];
-    float w[6], h[6];
     for (int i = 0; i < 6; ++i) {
       img[i] = textures[i].empty() ? nullptr : &LoadTexture(vfs, textures[i]);
-      if (img[i] && !img[i]->valid()) img[i] = nullptr;
-      w[i] = img[i] ? static_cast<float>(img[i]->width - 2) : 0;
-      h[i] = img[i] ? static_cast<float>(img[i]->height - 2) : 0;
+      if (!img[i] || !img[i]->valid()) return;
     }
-    auto put = [&](int i, float x0, float y0, float x1, float y1) {
-      if (img[i]) target.DrawImage(*img[i], Rect{1, 1, 1 + w[i], 1 + h[i]}, Rect{x0, y0, x1, y1}, tint);
+    const float w = std::floor(borderWidth.Get()), h = std::floor(borderHeight.Get());
+    auto put = [&](int i, float x0, float y0, float x1, float y1, bool across = false, bool down = false) {
+      Rect from{1, 1, static_cast<float>(img[i]->width - 1), static_cast<float>(img[i]->height - 1)};
+      if (across) std::swap(from.x0, from.x1);
+      if (down) std::swap(from.y0, from.y1);
+      target.DrawImage(*img[i], from, Rect{x0, y0, x1, y1}, tint);
     };
-    put(2, r.x0, r.y0, r.x0 + w[2], r.y0 + h[2]);
-    put(3, r.x1 - w[3], r.y0, r.x1, r.y0 + h[3]);
-    put(4, r.x0, r.y1 - h[4], r.x0 + w[4], r.y1);
-    put(5, r.x1 - w[5], r.y1 - h[5], r.x1, r.y1);
-    put(0, r.x0, r.y0 + h[2], r.x0 + w[0], r.y1 - h[4]);
-    put(0, r.x1 - w[0], r.y0 + h[3], r.x1, r.y1 - h[5]);
-    put(1, r.x0 + w[2], r.y0, r.x1 - w[3], r.y0 + h[1]);
-    put(1, r.x0 + w[4], r.y1 - h[1], r.x1 - w[5], r.y1);
+    put(2, r.x0, r.y0, r.x0 + w, r.y0 + h);
+    put(3, r.x1 - w, r.y0, r.x1, r.y0 + h);
+    put(4, r.x0, r.y1 - h, r.x0 + w, r.y1);
+    put(5, r.x1 - w, r.y1 - h, r.x1, r.y1);
+    if (r.x1 - r.x0 > w * 2) {
+      put(1, r.x0 + w, r.y0, r.x1 - w, r.y0 + h);
+      put(1, r.x0 + w, r.y1 - h, r.x1 - w, r.y1, false, true);
+    }
+    if (r.y1 - r.y0 > h * 2) {
+      put(0, r.x0, r.y0 + h, r.x0 + w, r.y1 - h);
+      put(0, r.x1 - w, r.y0 + h, r.x1, r.y1 - h, true);
+    }
   }
 
   LazyVar borderWidth, borderHeight;

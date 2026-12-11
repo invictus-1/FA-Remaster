@@ -81,8 +81,8 @@ Control* Target(UiManager& ui, const UiEvent& e) {
   return ControlAt(ui, e.head, e.x, e.y);
 }
 
-// The cursor moved onto another control: the old one hears MouseExit, the new one MouseEnter.
-// (Read as structure from 0x7a4b7d..0x7a4bc6; which of the two comes first is inferred.)
+// The cursor moved onto another control: the old one hears MouseExit, then the new one MouseEnter
+// (READ, 0x7a4b7d..0x7a4bc6: event type 4 to the old control, then 2 to the new).
 void UpdateHover(lua_State* L, UiManager& ui, Control* target, UiEvent e) {
   if (target == ui.hover) return;
   Control* old = ui.hover;
@@ -98,7 +98,7 @@ void UpdateHover(lua_State* L, UiManager& ui, Control* target, UiEvent e) {
 }
 
 // uimain.OnMouseButtonPress({Type =, x =, y =}) (FA exe 0x7a4d3d): every button press, before the
-// control hears of it. Inferred: the two numbers are named x and y, as the script reads them.
+// control hears of it. READ: the names Type, x and y (0xe00f78, 0xe0bbb0, 0xe0bbb4).
 void CallOnMouseButtonPress(lua_State* L, const UiEvent& e) {
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
@@ -224,8 +224,8 @@ Control* TopmostIn(Control* root, float x, float y) {
 // A script posts a dragger while a mouse button is held (a button being clicked, a window being
 // moved): PostDragger(originFrame, keycode, dragger). From then on (FA exe 0x7a4c00..0x7a4cb6)
 // the mouse's moves go to dragger:OnMove(x, y) instead of the controls, and the release of that
-// button to dragger:OnRelease(x, y), which ends it. Inferred: posting nil, or another dragger,
-// cancels the current one through dragger:OnCancel().
+// button to dragger:OnRelease(x, y), which ends it. READ (0x78dde0): posting nil, or another dragger,
+// cancels the current one through dragger:OnCancel(); posting the same one again changes nothing, its button neither.
 
 namespace {
 
@@ -280,13 +280,9 @@ int l_PostDragger(lua_State* L) {
     if (!engine->dead()) engine->DragCancel(L);
   }
   if (PushDragger(L, ui)) {
-    bool same = lua_rawequal(L, -1, 3) != 0;
-    if (same) {
-      lua_pop(L, 1);
-    } else {
-      EndDragger(L, ui);
-      CallDragger(L, "OnCancel", 0, 0, 0);
-    }
+    if (lua_rawequal(L, -1, 3)) return 0;
+    EndDragger(L, ui);
+    CallDragger(L, "OnCancel", 0, 0, 0);
   }
   EndDragger(L, ui);
   if (lua_istable(L, 3)) {

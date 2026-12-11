@@ -722,7 +722,8 @@ struct GameSession::Picture : WorldSource {
     // (the minimap stamps the script's meshes while cam_DefaultMiniLOD is not 0: render 4a061d2)
     if (!lookApplied || (looks.minimapLod != 0) != (lookNow.minimapLod != 0)) picture.SetMinimapMeshes(looks.minimapLod != 0);
     // The cinematics' switches (UI_NisRenderIcons, ren_SelectBoxes, ren_Oblivion).
-    if (!lookApplied || looks.strategicIcons != lookNow.strategicIcons) picture.SetStrategicIcons(looks.strategicIcons);
+    if (!lookApplied || looks.strategicIcons != lookNow.strategicIcons || looks.iconsDrawn != lookNow.iconsDrawn)
+      picture.SetStrategicIcons(looks.strategicIcons && looks.iconsDrawn);
     ApplyCineMarks();  // (the selection's marks, ren_SelectBoxes, and the life bars and work bars: none while the cinematic camera shows)
     if (!lookApplied || looks.worldShown != lookNow.worldShown) picture.SetWorldShown(looks.worldShown);
     lookNow = looks;

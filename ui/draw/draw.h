@@ -122,8 +122,8 @@ class SoftwareTarget : public DrawTarget {
 // keeps its filtered texels (draw/software.cpp).
 void NextDrawFrame();
 
-// Pixels (0xAARRGGBB rows from the top; alpha not looked at) saved as a PNG, RGB, the pixels stored uncompressed
-// (the zlib here is its inflate side only): what SoftwareTarget::SavePng writes, for a block of any size.
+// Pixels (0xAARRGGBB rows from the top; alpha not looked at) saved as a PNG, RGB, packed without loss
+// (each row as its difference to the one above, deflate's fastest level): what SoftwareTarget::SavePng writes, for a block of any size.
 bool SavePngPixels(const std::string& hostPath, const uint32_t* pixels, int width, int height);
 
 // Decode a texture file's top mip level (.dds: DXT1/3/5, BC7 and uncompressed formats; .png, .bmp, .tga;

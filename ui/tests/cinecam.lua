@@ -87,8 +87,10 @@ local function photo(what, fine)
     end
     LOG(string.format("TEST note: remaster_photo came back after %.0f ms (the picture is made over the next frames, the file written beside)", took * 1000))
     check(what .. ": the command itself holds no frame (under 100 ms)", took < 0.1, true)
-    local path = string.match(line, "^Photo saved: (.+) %(%d+x%d+%)$")
-    check(what .. ": a console line says where the photo is", path ~= nil, true)
+    local name = string.match(line, "^Photo saved: (.+) %(%d+x%d+%)$")
+    check(what .. ": a console line says where the photo is", name ~= nil, true)
+    -- (the line has the file's name in screenshots only, not the player's folders; the host knows the whole path)
+    local path = name and moho64ui_CineCamera().photo
     if not path then
         LOG("TEST note: the console said \"" .. line .. "\"")
         return
@@ -101,8 +103,8 @@ local function photo(what, fine)
     local k = fine and 2 or 1
     local want = string.format("%dx%d", k * view.Width(), k * view.Height())
     check(what .. (fine and ": at twice the view's size" or ": at the view's size"), info and (info.width .. "x" .. info.height), want)
-    check(what .. ": and holds the pixels (stored: 3 bytes each)", info and info.bytes > info.width * info.height * 3, true)
-    check(what .. ": the host says so too", moho64ui_CineCamera().photo, path)
+    check(what .. ": and holds the pixels, packed", info and info.bytes > info.width * info.height / 4 and info.bytes < info.width * info.height * 3, true)
+    check(what .. ": the host says so too", string.sub(path, -string.len(name)), name)
 end
 
 if not SessionIsReplay() then
