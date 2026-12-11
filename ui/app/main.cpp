@@ -57,6 +57,7 @@
 #include "sim/sim.h"
 #include "sound/sound_system.h"
 #include "user/bindings.h"
+#include "user/lua_sample.h"
 #include "user/events.h"
 #include "user/freeze_dump.h"
 #include "user/keymap.h"
@@ -1858,6 +1859,7 @@ int main(int argc, char** argv) {
     auto msBetween = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
     for (; done < o.frames && !ui::ExitRequested(); ++done) {
       ui::NoteFrame();  // (the freeze watch, user/events.h)
+      ui::LuaSampleFrameStart();  // (MOHO64UI_LUA_SAMPLE: a wait's gap not given to the script that waited)
       ui::NoteFramePart("a frame's work round the interface (a game's start or end, the beats)");
       double seconds = 1.0 / 60.0;
       if (realTime) {
@@ -1956,6 +1958,7 @@ int main(int argc, char** argv) {
   render::LogFlush();  // (a line the renderer was half-way through printing on this thread: into the log now)
 #endif
   ui::ReportStubCalls();
+  ui::LuaSampleReport();
   if (o.listBindings) ui::ListBindings();
   return ok ? 0 : 1;
 }

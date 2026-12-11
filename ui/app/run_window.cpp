@@ -18,6 +18,7 @@
 #include "maui/font.h"
 #include "script/script_state.h"
 #include "user/events.h"
+#include "user/lua_sample.h"
 #include "user/user_state.h"
 #ifdef MOHO64UI_WORLD_PICTURE
 #include "render/hitch_log.h"
@@ -445,6 +446,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   while ((maxFrames == 0 || frames < maxFrames) && !ExitRequested()) {
     const auto loopTop = Clock::now();
     NoteFrame();  // (the freeze watch, user/events.h; the parts below are its)
+    LuaSampleFrameStart();
     // While the game's beat runs on its own thread (game_session.h, BeatRunning), a frame only
     // shows the world, moving on between the beats, with the interface as it stands: no input, no
     // step of the interface, nothing that touches the simulation. Those come in the next frame
@@ -754,6 +756,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
           // the card's time (the newest frame it finished: WorldPicture::LastStats().gpuMs; none when no picture was drawn)
           if (longFrames.cardMs > 0) std::snprintf(buf, sizeof buf, ", the card %.1f", longFrames.cardMs), line += buf;
           if (beatGc > 0) std::snprintf(buf, sizeof buf, "; a Lua collection on the beats' thread %.1f ms", beatGc), line += buf;
+          LuaSampleNoteFrame();  // (MOHO64UI_LUA_SAMPLE: the scripts' own heaviest places)
           // what ran long in it, the longest first (an engine function includes what it called)
           std::stable_sort(longFrames.notes.begin(), longFrames.notes.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
           for (size_t i = 0; i < longFrames.notes.size() && i < 12; ++i) {
