@@ -4,6 +4,18 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-11: AssistMove, transports that take the selected land units along (ui request 93), for the ui: parked
+
+Not built yet. An AssistMove (type 37) is carried out as a plain move by every unit of the order, with its formation: the
+land units drive, the transports fly, nobody is picked up. Sending it is safe.
+In the original DispatchTask's case 37 splits the order's units into transports and land units; with both there, a transport
+gets a CUnitAssistMoveTask (0x5f19d0) and a land unit a move that waits for a lift. The task (TaskTick 0x5f1950) collects who
+needs a lift, loads them, unloads them at the mean of their own goals, and starts again until nobody is left. Read so far in
+outline only; how it chooses who needs a lift (0x5f0e80) and its last move (0x5f1920) are still to be read in full.
+No replay we have holds the order, so there is nothing to prove a build against: it waits for the transport work after the
+campaign, unless Chris wants it sooner.
+
+
 ## 2026-12-11: what a unit's weapon aims at (ui request 92), and the named units in one call, for the ui
 
 Batch 238. `UnitStateView::weaponTarget` is the id of the unit its weapon aims at, 0xffffffff for none (the original's
