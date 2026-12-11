@@ -884,6 +884,9 @@ PhotoModeSettings& PhotoSettings() {
 
 class WorldView;
 WorldView* MainView(Control* c);  // further down: the first world view that is not a minimap
+// Every world view made and not yet deleted (its constructor and destructor), so that the searches of the controls' tree
+// for one (MainView, MouseInView, GatherViews' others) can skip the walk when the answer is certain (OneViewUnder).
+std::vector<WorldView*> g_worldViews;
 // [views] Each gathering of the picture's views (WorldView::GatherViews) counts one; a view's own count says whether
 // it was among the last ones gathered.
 uint32_t g_viewsGathered = 0;
@@ -893,6 +896,8 @@ size_t g_viewsToSource = 0;               // ([head2] how many of them, from the
 
 class WorldView : public Control {
  public:
+  WorldView() { g_worldViews.push_back(this); }
+  ~WorldView() override { g_worldViews.erase(std::remove(g_worldViews.begin(), g_worldViews.end(), this), g_worldViews.end()); }
   const char* ClassName() const override { return "worldview"; }
   bool DrawsBeneathAll() const override { return !miniMap; }
   bool IsWorldView() const override { return true; }
@@ -993,9 +998,18 @@ class WorldView : public Control {
   std::vector<WorldViewSpec> GatherViews(lua_State* L, std::vector<WorldView*>* views) {
     UserState* user = UserState::From(L);
     views->assign(1, this);
-    CollectOthers(user->ui().GetFrame(0), views);
+    // (the walks only when another living world view that is no minimap exists: else they find none)
+    const bool others = std::any_of(g_worldViews.begin(), g_worldViews.end(), [this](const WorldView* v) { return v != this && !v->dead() && !v->miniMap; });
+    if (others) CollectOthers(user->ui().GetFrame(0), views);
     std::vector<WorldView*> otherHeads;
-    for (int head = 1; head < user->ui().NumFrames(); ++head) CollectOthers(user->ui().GetFrame(head), &otherHeads);
+    for (int head = 1; others && head < user->ui().NumFrames(); ++head) CollectOthers(user->ui().GetFrame(head), &otherHeads);
+#if defined(MOHO64UI_VIEWS_CHECK)
+    if (!others) {
+      std::vector<WorldView*> all(1, this);
+      for (int head = 0; head < user->ui().NumFrames(); ++head) CollectOthers(user->ui().GetFrame(head), &all);
+      if (all.size() != 1) Logf(LogLevel::Error, "VIEWS CHECK: GatherViews differs");
+    }
+#endif
     WorldSource* source = user->config().world;
     if (source && source->SecondWindowOn()) views->insert(views->end(), otherHeads.begin(), otherHeads.end()), otherHeads.clear();
     ++g_viewsGathered;
@@ -2891,13 +2905,63 @@ int l_ViewCameraReset(lua_State* L) {
 }
 
 // The first world view that is not a minimap: the one the mouse's place in the world is asked of.
-WorldView* MainView(Control* c) {
+namespace {
+// The first world view `wanted` takes in the walk of `root`'s tree (depth first, the parent before its children, the
+// children oldest first; a dead control ends its branch), found without the walk when at most one living view is
+// wanted: none, or that one when it hangs under `root` by living controls, each among its parent's children (the walk's
+// way down: a root frame moved under another by a script keeps that parent after ClearChildren took it out of the list,
+// as Frame::Destroy does nothing). `found` false: two or more, the walk must decide. Measured 2026-12-11 (binding
+// profile, 1080p, Chris's mods): the walks were ~25 us a call of EnsurePicture, twice or more a frame (GetMouseWorldPos,
+// GetRolloverInfo, GetRightMouseButtonOrder). The list is the main thread's: world views are made by scripts there.
+template <typename Wanted>
+WorldView* OneViewUnder(Control* root, Wanted wanted, bool* found) {
+  WorldView* one = nullptr;
+  for (WorldView* v : g_worldViews) {
+    if (v->dead() || !wanted(v)) continue;
+    if (one) {
+      *found = false;
+      return nullptr;
+    }
+    one = v;
+  }
+  *found = true;
+  for (Control* c = one; c; c = c->parent()) {
+    if (c->dead()) return nullptr;
+    if (c == root) return one;
+    if (Control* up = c->parent()) {
+      const auto& kids = up->children();
+      if (std::find(kids.begin(), kids.end(), c) == kids.end()) return nullptr;
+    }
+  }
+  return nullptr;
+}
+WorldView* MainViewWalk(Control* c) {
   if (!c || c->dead()) return nullptr;
   if (WorldView* v = dynamic_cast<WorldView*>(c))
     if (!v->miniMap) return v;
   for (Control* k : c->children())
-    if (WorldView* v = MainView(k)) return v;
+    if (WorldView* v = MainViewWalk(k)) return v;
   return nullptr;
+}
+WorldView* MouseInViewWalk(Control* c) {
+  if (!c || c->dead()) return nullptr;
+  if (WorldView* v = dynamic_cast<WorldView*>(c))
+    if (v->mouseIn) return v;
+  for (Control* k : c->children())
+    if (WorldView* v = MouseInViewWalk(k)) return v;
+  return nullptr;
+}
+}  // namespace
+
+WorldView* MainView(Control* c) {
+  if (!c || c->dead()) return nullptr;
+  bool found = false;
+  WorldView* v = OneViewUnder(c, [](const WorldView* w) { return !w->miniMap; }, &found);
+  WorldView* answer = found ? v : MainViewWalk(c);
+#if defined(MOHO64UI_VIEWS_CHECK)  // (the check build: both ways, every call)
+  if (answer != MainViewWalk(c)) Logf(LogLevel::Error, "VIEWS CHECK: MainView differs");
+#endif
+  return answer;
 }
 
 // The world view the mouse is over as the last mouse event's hit test left it (its mouseIn, the original's +0x275):
@@ -2906,11 +2970,13 @@ WorldView* MainView(Control* c) {
 // what that frame update found, 0x842972). No other control is tested here, so no layout is read.
 WorldView* MouseInView(Control* c) {
   if (!c || c->dead()) return nullptr;
-  if (WorldView* v = dynamic_cast<WorldView*>(c))
-    if (v->mouseIn) return v;
-  for (Control* k : c->children())
-    if (WorldView* v = MouseInView(k)) return v;
-  return nullptr;
+  bool found = false;
+  WorldView* v = OneViewUnder(c, [](const WorldView* w) { return w->mouseIn; }, &found);
+  WorldView* answer = found ? v : MouseInViewWalk(c);
+#if defined(MOHO64UI_VIEWS_CHECK)
+  if (answer != MouseInViewWalk(c)) Logf(LogLevel::Error, "VIEWS CHECK: MouseInView differs");
+#endif
+  return answer;
 }
 // [head2] The same on the head the mouse is on (each head's views hear their own MouseEnter / MouseExit: the hover
 // moves across heads, input.cpp UpdateHover).
