@@ -35,6 +35,19 @@ longer than the idle step. Points 1 and 2 below are done.
 the slider rests for 0.15 s: 4 ms a picture while it moves, one of 0.39 s at the rest. A set of more than 500 lines changes when it is let go (0.57 s
 for 459 lines, from 695).
 
+**The Rocks page since request 83 (2026-12-10, main 51f6d117 and the panel after it, scripts r2 to r8.txt, window behind, 1920 x 1080):**
+
+| Click | Longest picture | The whole rock |
+|---|---|---|
+| Rocks, first time | 0.09 to 0.13 s (one run 0.17; 0.42 to 0.48 before) | 0.46 to 0.71 s; the page is there meanwhile |
+| Rocks again | 0.09 to 0.10 s, a coarse rock stands there | 0.42 s a boulder, 1.2 s a cliff |
+| Another kind (cliff), "Another one like this" | 0.10 to 0.11 s, coarse | 1.2 s |
+| A slider dragged on a cliff | 0.10 to 0.11 s a step | 1.2 s after the release (2.3 before: it was made twice) |
+| Another material | 0.05 s | 1.2 s a cliff |
+| **Keep, undo, redo** (still on the window's thread) | **0.4 s a boulder, 1.1 to 1.4 s a cliff** | |
+
+One run beside other programs had pictures of up to 0.6 s; three quiet ones had none.
+
 ## The ranking
 
 1. **Every change on a unit with many strokes (renderer, `PaintSheet::Paint` / `UnitSkin::Draw`).** It is what a hand
