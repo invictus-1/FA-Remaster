@@ -3378,6 +3378,8 @@ To the renderer. **DONE** 2026-12-10 (f3915733, main b3841059; docs/render-answe
 
 ### 85. Takumi: every change repaints all strokes of that place, so one with many strokes gets slow (2026-12-10; not blocking)
 
+**OPEN.**
+
 - **Measured** (UEL0202, 1920 x 1080, window behind, `_scratch/ui/costs/long3.txt`, one run): twelve rounds of a line, a row of bolts, a contour and a
   colour stroke on the same plate, 48 strokes. The longest picture of a round grows from 30 ms (round 1) to 148 ms (round 12). With all 48 there, a
   contour's Depth dragged: 50 ms a picture on average, the longest 140; a colour stroke: 35 ms, the longest 142; an undo: one of 125. The pictures
