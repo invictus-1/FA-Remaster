@@ -551,6 +551,27 @@ void LogView(Sim& sim, size_t syncBeats, size_t syncBytes, const std::string& la
          s.fuelRatio, s.tacticalSiloCount, s.nukeSiloCount, s.produced[0], s.consumed[0], s.produced[1], s.consumed[1],
          s.buildRate, q.c_str());
   }
+  {  // the units' own names, and what their weapons aim at
+    std::vector<std::pair<uint32_t, std::string>> named;
+    NamedUnits(sim, &named);
+    size_t same = 0, aiming = 0, shownAims = 0;
+    std::string list;
+    for (const auto& [id, name] : named) {
+      UnitStateView s;
+      same += UnitStateOf(sim, id, &s) && s.customName == name;
+      if (list.size() < 300) list += " '" + name + "'";
+    }
+    for (const UnitView& u : units) {
+      UnitStateView s;
+      if (!UnitStateOf(sim, u.id, &s) || s.weaponTarget == 0xffffffff) continue;
+      ++aiming;
+      const auto t = std::find_if(units.begin(), units.end(), [&](const UnitView& o) { return o.id == s.weaponTarget; });
+      if (shownAims++ < 6)
+        Logf(LogLevel::Info, "view: %#x %s of army %d aims at %#x %s of army %d", u.id, u.blueprint.c_str(), u.army, s.weaponTarget,
+             t == units.end() ? "(gone)" : t->blueprint.c_str(), t == units.end() ? 0 : t->army);
+    }
+    Logf(LogLevel::Info, "view: %zu units have a name (%zu the same in their state):%s; %zu aim at a unit", named.size(), same, list.c_str(), aiming);
+  }
   {  // the scripts' statistics a unit's panel reads (UnitStateView::stats): the first units with veterancy
     int vetShown = 0;
     size_t withStats = 0;

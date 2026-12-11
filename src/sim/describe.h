@@ -214,6 +214,7 @@ struct EconomyDescription {
   std::string focusBlueprint;
   float focusFraction = -1;     // the focus unit's build fraction (-1: none, or no unit)
   uint32_t guarded = kNoId;
+  uint32_t weaponTarget = kNoId;  // what its primary weapon aims at (Unit::weaponTargetId)
   std::vector<uint32_t> guarders;
   bool armReady = true;
   // its army, last beat's totals
@@ -267,6 +268,7 @@ struct UnitDescription {
   bool isFactory = false;
   std::vector<CommandDescription> factoryQueue;  // a factory's rally queue
   bool repeatQueue = false, hasRallyPoint = false;
+  std::string customName;  // Unit:SetCustomName's ("" none)
   float rallyPoint[3] = {0, 0, 0};
   // 3. tasks, the head command's task first, then the children it pushed
   std::vector<TaskDescription> tasks;

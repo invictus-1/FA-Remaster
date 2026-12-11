@@ -417,6 +417,19 @@ ForkThread(function()
     clickControl(pause)
     check("the button: going on", waitFor(function() return not GetIsPaused({radars[3]}) end, 2), true)
     check("and the upgrade goes on", advance(radars[3], 2) > 0, true)
+    -- what the unit panel is told of it (GetRolloverInfo, FA exe 0x842a7f): an upgrade, not a building it works on
+    local function over(u)
+        local view = import("/lua/ui/game/worldview.lua").viewLeft
+        GetCamera("WorldCamera"):SnapTo(u:GetPosition(), nil, 60)
+        WaitSeconds(0.3)
+        local s = view:Project(u:GetPosition())
+        moho64ui_MouseMove(s.x, s.y)
+        WaitSeconds(0.2)
+        return GetRolloverInfo() or {}
+    end
+    local info = over(radars[3])
+    check("the panel is told of an upgrade", tostring(info.userUnit == radars[3]) .. " " .. tostring(info.focusUpgrade and info.focusUpgrade.blueprintId)
+        .. " " .. tostring(info.focus), "true ueb3201 nil")
     -- a mixed pause: the factory paused, the engineer not; GetIsPaused is true when any is; the key pauses both
     select({factory})
     moho64ui_Key("z")

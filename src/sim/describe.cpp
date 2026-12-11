@@ -354,6 +354,7 @@ void DescribeEconomy(const Sim& sim, const Unit* u, UnitDescription* d) {
     if (f->kind == Entity::Kind::Unit) e.focusFraction = f->fractionComplete;
   }
   e.guarded = IdOf(sim, u->guardedId);
+  e.weaponTarget = IdOf(sim, u->weaponTargetId);
   for (uint32_t g : u->guarders) e.guarders.push_back(IdOf(sim, g));
   std::sort(e.guarders.begin(), e.guarders.end());
   e.armReady = u->armReady;
@@ -546,6 +547,7 @@ bool DescribeUnit(const Sim& sim, uint32_t unitId, UnitDescription* out) {
       d.factoryQueue.push_back(std::move(cd));
     }
   d.repeatQueue = u->repeatQueue;
+  d.customName = u->customName;
   d.hasRallyPoint = u->hasRallyPoint;
   Put(d.rallyPoint, u->rallyPoint);
   // 3. tasks
@@ -600,6 +602,7 @@ std::string DescribeUnitText(const UnitDescription& d) {
   Text t;
   t.F("unit %s %s army %d tick %u (describe v%d)\n", Hex(d.id).c_str(), d.blueprint.c_str(), d.army, d.tick,
       d.version);
+  if (!d.customName.empty()) t.F("  named '%s'\n", d.customName.c_str());
   t.F("  at %.2f %.2f %.2f heading %.3f layer %s health %.0f/%.0f built %.3f\n", d.position[0], d.position[1],
       d.position[2], d.heading, d.layer.c_str(), d.health, d.maxHealth, d.fractionComplete);
   t.F("  states:");
@@ -732,6 +735,7 @@ std::string DescribeUnitText(const UnitDescription& d) {
         e.focusBlueprint.c_str(), e.armReady ? "" : " arm-not-ready");
   if (e.focusFraction >= 0) t.F(" at %.3f", e.focusFraction);
   if (e.guarded != kNoId) t.F("; guards %s", Hex(e.guarded).c_str());
+  if (e.weaponTarget != kNoId) t.F("; its weapon aims at %s", Hex(e.weaponTarget).c_str());
   if (!e.guarders.empty()) t.F("; guarded by %zu", e.guarders.size());
   t.F("\n");
   t.F("  army: stored E %.0f/%lld M %.0f/%lld, last beat asked E %.2f M %.2f got E %.2f M %.2f; derived: stall E %d M %d "
