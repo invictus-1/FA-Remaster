@@ -2158,6 +2158,7 @@ void RegisterKeyMapBindings(lua_State* L) {
       return 1;
     }
     FrameStatsRestart().store(true);
+    Logf(LogLevel::Info, "moho64ui: the window's frame totals start again after the warm-up (moho64ui_RestartFrameStats)");
     lua_pushboolean(S, 1);
     return 1;
   });

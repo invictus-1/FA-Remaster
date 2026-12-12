@@ -1119,6 +1119,8 @@ FrameCostMeter& FrameCost();
 // moho64ui_RestartFrameStats() (a test run's script only, TestFileWritesAllowed): the window's per-frame totals of the
 // run (its "window: per frame" and "frame to frame" lines at the end) start again, after the usual warm-up, as when
 // another state is shown: a measurement of one part of a game (replay 42's late part, reached at a higher speed).
+// Only in a window run of --frames 600 or more (the warm-up is 300 frames; a shorter or unlimited run has none), and
+// only when 300 frames still come after the request; any interface script of a test run may ask. The log says when.
 // The window's loop takes the request (TakeFrameStatsRestart: true once per request).
 bool TakeFrameStatsRestart();
 // The unit under the mouse in the main world view (0xffffffff: none, or the mouse is over

@@ -2353,7 +2353,9 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
 // .SCFAReplay (only <base>.stream, .seed, .session.lua: Chris's game of 2026-12-03, "replay 42") made into one. Launched
 // from its table and seed (--session, --seed, its maps and mods), the game's header is the one this game writes
 // (ReplayHeaderBytes, as StartReplayFile writes it), and the body is the stream: Record writes the same bytes to the
-// stream and to a replay file. The file is written as the game starts, and the program ends.
+// stream and to a replay file. The file is written as the game starts, and the program ends. The run is a launch
+// like any other: it also writes its own LastGame.SCFAReplay (and its .gfp) in its user folder, so it is run with a
+// scratch --prefs; the header carries this run's script-fixes mark (sim.fixes), so the run uses the recorded game's.
 void GameSession::WriteReplayFromStream(const SessionDescription& session, const Sim& sim) {
   static const char* const v = std::getenv("MOHO64UI_STREAM_TO_REPLAY");
   if (!v || session.replay) return;
