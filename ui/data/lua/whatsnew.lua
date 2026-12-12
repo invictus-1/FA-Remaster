@@ -8,6 +8,24 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-11", lines = {
+        "An order chosen by its button goes where the original's does: on a unit, on a place, or nowhere. Repair or Capture over empty ground does nothing, and a transport sets down only the cargo you picked.",
+        "More of the game's own keys work: rename a unit, screenshot, switch the interface's layout and skin, strategic icons on or off.",
+        "A unit keeps the name you give it, and the unit panel shows what a unit is shooting at.",
+        "Strategic icons appear at the same zoom as in the original.",
+    } },
+    { date = "2026-12-09", lines = {
+        "Fine grain and small scratches on units' bare metal, seen close up (Options > Remastered > Fine Metal Detail).",
+    } },
+    { date = "2026-12-08", lines = {
+        "Remastered sounds for many units, weapons and explosions, made on your PC from your own game files (Options > Sound > Sounds). Off unless you choose them.",
+        "With Savers Unitspack on, the game's own Fatboy, Atlantis and Megalith are used; the mods manager says so on the mod's row.",
+    } },
+    { date = "2026-12-07", lines = {
+        "Saved games: save and load a skirmish or a mission from the game's menu. The windows show each file's size and say why when a game cannot be saved.",
+        "The campaign can have day, night and weather: choose them on a mission's briefing.",
+        "A storm's lightning is finer and branches.",
+    } },
     { date = "2026-12-05", lines = {
         "The loading screens are animated: while a game loads, each faction's remastered loading screen plays its own film, looping, as the original's did (Options > Interface > Loading Screens: Remastered or Original).",
     } },
