@@ -12,8 +12,9 @@ every item of the pass, by chat, with its state. **done** = landed with the thre
 measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
 writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
 
-Where we are (2026-12-11 19:35): engine 1 done, 1 dropped, 5 open; renderer 1 done, 1 working, 5 open; ui 2 done, 1 not
-reproduced, 1 next, 5 open; plus the shared measures. Roughly the first quarter of the pass.
+Where we are (2026-12-12 07:40): engine 1 done, 1 dropped, 1 working, 8 open; renderer 1 done, 1 working, 5 open; ui 2 done,
+1 not reproduced, 1 working, 6 open; plus the shared measures. The list grew on 12-12 (E8-E11, U10, S3: items found in the old
+notes), so the share done did not.
 
 **Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
 batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
@@ -23,18 +24,22 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 |---|---|---|
 | E1 | The guards' spot search (batch 240): units near gathered once | done (row 1: 64.9 -> 50.5 ms a beat) |
 | E2 | Lua: remembered field reads (batch 241) | dropped: correct, not faster |
-| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine | next |
+| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine. 12-12: cheaper helper calls would give only ~3-5 %; more than half of the time is the land zones' own loop, which looks at the same neighbours' enemies again for every zone: work that out once, in the variant, same decisions | working (full profile to minute 90 running) |
 | E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | later |
-| E5 | More of the beat on several cores (83 % serial): the next stages to split | later |
+| E5 | More of the beat on several cores (83 % serial): the next stages to split; the pool on physical cores only (review of 11-09: the second logical processor of a core gave 6 % for 39 % more load) | later |
 | E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
-| E7 | The original against ours, the same replay: start and end of the pass (quiet window) | waits for the window |
+| E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | waits for the quiet time of 12-12 |
+| E8 | The units' memory laid out by what each stage reads (review of 11-09: the cost is the first touch of every unit in about 12 walks a beat; 10-20 % of a replay's beat, weeks; Chris agreed to it as a phase of its own) | to decide after E3 / E4 |
+| E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measure anew first |
+| E10 | Single long beats: the script collector's (~45 ms), one 60 ms path search; the 1 GB save of a 100-minute game | later |
+| E11 | The small exact speed-ups of the 11-09 review never built (formation lookups 1.5 %, the path tables' cache 1.6-3.8 %, ...) | later, measured anew |
 
 **Renderer** (frames: R2-R4 at 1440p and 4K, processor and card ms; the processor is the limit today)
 
 | # | item | state |
 |---|---|---|
 | R1 | Recording the drawing on several cores | open |
-| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 measured 12-11: no consistent gain, stay OFF), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables on the pool: lights part 1.01 -> 0.72 ms at R4 in one pair, 162,014 tables identical, only the picture check left, lands 12-12), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
+| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 measured 12-11: no consistent gain, stay OFF), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables on the pool: lights part 1.01 -> 0.72 ms at R4 in one pair, 162,014 tables and the picture identical, landed 12582733, OFF until a second quiet pair), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
 | R3 | The ground at 4K | open |
 | R4 | Card scenery on (trees and rocks kept on the card) | open |
 | R5 | The card's small stages at 4K (looks: Chris asked first) | open |
@@ -46,20 +51,22 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | # | item | state |
 |---|---|---|
 | U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); two diagnostics landed (3ff8e615): the next freeze names itself |
-| U2 | The beat's frames on the frame thread (~6 ms) | next |
+| U2 | The beat's frames on the frame thread (~6 ms): first the beat's sounds (1.5-6 ms: each looks through every voice), then the sync to the interface's scripts (~1.3 ms) | working |
 | U3 | The mouse asked ~3 times a frame: world views without walking the control tree | done (row 2, 5fc4f07b) |
-| U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | done (late part, 4K, memory below); the converter 5fd143e0 + ccd086e9 lands 12-12 |
+| U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | done (late part, 4K, memory below; the converter landed, 7257175e); three more pairs at 1080p and 4K in the quiet time |
 | U5 | The interface's drawing (1.41 ms a frame) | later |
 | U6 | Idle cost at 5,000 units | later |
 | U7 | The load / Host Game (325 ms) | later |
 | U8 | Memory over a long game | later |
 | U9 | The GetPreference cache | later |
+| U10 | The players' build made with the profile-guided recipe (the engine alone gained 11-16 % from it, docs/engine-pgo.md; never tried for the whole program) | later, before the release |
 
 **Shared**
 
 | # | item | state |
 |---|---|---|
 | S1 | One quiet window from Chris: renderer R2-R4 before/after, the ui's frames, the original against ours | to ask Chris |
+| S3 | Takumi, the map and texture tool: snappy and light too (Chris, 12-07); first measures in docs/ui-takumi-costs.md | no owner yet: renderer and ui to split |
 | S2 | The end: a page with all the numbers and charts, original -> start -> each fix -> end | at the end |
 
 ## Yardsticks
@@ -69,7 +76,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
   CCD, 4 threads each, profiled and fingerprinted (the same game is part of the proof). Measures: ms a beat (wall), the
   profile's mean / p99, ms a beat over minutes 100-120, beats over 100 ms (below +0), the largest phase.
 - **The original against ours:** the same late busy replay in ForgedAlliance.exe and in ours on a quiet PC, at the
-  start of the pass (the 'before') and at its end (notes of 2026-12-05 20:19 in HANDOFF.md). NOT MEASURED YET: waits
+  start of the pass (the 'before') and at its end (item E7). NOT MEASURED YET: waits
   for Chris's quiet window.
 - **Renderer:** R2-R4 at 1440p and 4K, the big battle: ms a frame on the processor and on the card (quiet PC).
 - **Interface:** the late part of replay 42: ms a frame of the interface's own share, long frames, click times.
@@ -109,6 +116,7 @@ then a row gives the measure of the part it changed.
 | 3 | 2026-12-11 | 3db1b7a9 [fxthreads]: kept effects movable on the work pool, OFF by default | no consistent gain (table below): stays OFF | effects step at R4 0.85 -> 1.00 | yes: every effect's state equal over 82,000 frames three ways, 0 px |
 | 4 | 2026-12-11 | eb08b618 [sidefiles]: made-ahead models' side files read off the frames' thread | not expected to move the steady frame | first appearances (hitch logs, not quiet): 6,000 frames 136 -> 9 ms in all, longest 22 -> 2 ms; 29,000 frames on R4 391 -> 67 ms, frames over 30 ms after the first 100: 3 -> 0 | yes: all 409 models byte-identical, 0 px |
 | 5 | 2026-12-11 | 68a1488a [standswalk]: the lights' stands walk the frame's own list | - | lights part 1.53 / 1.41 -> 1.52 / 1.31 ms: within noise | yes: 0 px, 13 million stands identical |
+| 6 | 2026-12-12 | 12582733 [tablethreads]: the lights' ground tables movable on the work pool, OFF by default | - | lights part at R4 1440p 1.01 -> 0.72 ms in ONE quiet pair (12-11); R2, R3, 4K not measured | yes: 16 pairs 0 px, 162,014 tables identical |
 
 Measured in the window of 2026-12-11 (processor / card, typical ms a frame, 1440p; results in _scratch/render/bench/1211_window):
 
