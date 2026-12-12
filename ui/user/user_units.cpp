@@ -3471,7 +3471,7 @@ void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
     }
   }
 }
-int RolloverInfoNow(lua_State* L);
+int RolloverInfoNow(lua_State* L, uint32_t under);
 // GetRolloverInfo(): asked by the hover panel every frame; while a beat runs on its own thread,
 // the answer from before it when the mouse is on the same unit (no wait for the beat).
 int l_GetRolloverInfo(lua_State* L) {
@@ -3483,7 +3483,7 @@ int l_GetRolloverInfo(lua_State* L) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, store.rolloverRef);
     return 1;
   }
-  const int results = RolloverInfoNow(L);
+  const int results = RolloverInfoNow(L, under);
   if (store.rolloverRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, store.rolloverRef);
   store.rolloverRef = LUA_NOREF;
   if (results > 0) {
@@ -3493,9 +3493,9 @@ int l_GetRolloverInfo(lua_State* L) {
   store.rolloverId = under, store.rolloverKnown = true;
   return results;
 }
-int RolloverInfoNow(lua_State* L) {
+int RolloverInfoNow(lua_State* L, uint32_t under) {  // (under: the unit under the mouse, worked out once by the caller)
   UnitStore& store = Store(L);
-  auto it = store.units.find(UnitUnderMouse(L));
+  auto it = store.units.find(under);
   if (it == store.units.end() || it->second->gone || it->second->view.dead) return 0;
   UserUnit* u = it->second.get();
   uint32_t recon = ReconBitsOf(L, u);
