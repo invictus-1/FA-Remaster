@@ -34,7 +34,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | # | item | state |
 |---|---|---|
 | R1 | Recording the drawing on several cores | open |
-| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 landed OFF until measured), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables ~1.1 ms on the pool behind --light-table-threads, in proof), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
+| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 measured 12-11: no consistent gain, stay OFF), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables on the pool: lights part 1.01 -> 0.72 ms at R4 in one pair, 162,014 tables identical, only the picture check left, lands 12-12), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
 | R3 | The ground at 4K | open |
 | R4 | Card scenery on (trees and rocks kept on the card) | open |
 | R5 | The card's small stages at 4K (looks: Chris asked first) | open |
@@ -103,11 +103,29 @@ then a row gives the measure of the part it changed.
 
 | # | date | fix | R2-R4 frame ms | the part changed | same picture |
 |---|---|---|---|---|---|
-| 0 | 2026-12-11 | before the pass (render/opt/before_1211) | quiet window | - | - |
+| 0 | 2026-12-11 | before the pass (render/opt/before_1211, 4cc1c046) | R2 5.25 / 9.42, R3 8.97 / 9.42, R4 10.45 / 10.64 (1440p) | - | - |
 | 1 | 2026-12-11 | 4cc1c046: strategic icons come in where the original's do (a correctness fix, not speed) | - | icons at zoom ~130 (was 145-165) | as the original |
 | 2 | 2026-12-11 | 0d48453f [fxparts]: the effects' work timed in four parts | - | timers only | yes, 0 px |
-| 3 | 2026-12-11 | 3db1b7a9 [fxthreads]: kept effects movable on the work pool, OFF by default | quiet window (on vs off) | - | yes: every effect's state equal over 82,000 frames three ways, 0 px |
-| 4 | 2026-12-11 | eb08b618 [sidefiles]: made-ahead models' side files read off the frames' thread | quiet window | first appearances (hitch logs, not quiet): 6,000 frames 136 -> 9 ms in all, longest 22 -> 2 ms; 29,000 frames on R4 391 -> 67 ms, frames over 30 ms after the first 100: 3 -> 0 | yes: all 409 models byte-identical, 0 px |
+| 3 | 2026-12-11 | 3db1b7a9 [fxthreads]: kept effects movable on the work pool, OFF by default | no consistent gain (table below): stays OFF | effects step at R4 0.85 -> 1.00 | yes: every effect's state equal over 82,000 frames three ways, 0 px |
+| 4 | 2026-12-11 | eb08b618 [sidefiles]: made-ahead models' side files read off the frames' thread | not expected to move the steady frame | first appearances (hitch logs, not quiet): 6,000 frames 136 -> 9 ms in all, longest 22 -> 2 ms; 29,000 frames on R4 391 -> 67 ms, frames over 30 ms after the first 100: 3 -> 0 | yes: all 409 models byte-identical, 0 px |
+| 5 | 2026-12-11 | 68a1488a [standswalk]: the lights' stands walk the frame's own list | - | lights part 1.53 / 1.41 -> 1.52 / 1.31 ms: within noise | yes: 0 px, 13 million stands identical |
+
+Measured in the window of 2026-12-11 (processor / card, typical ms a frame, 1440p; results in _scratch/render/bench/1211_window):
+
+| Scene | before the pass (4cc1c046) | main 5c915a41 |
+|---|---|---|
+| R2 | 5.25 / 9.42 | 4.96 / 9.11 |
+| R3 | 8.97 / 9.42 | 7.61 / 9.08 |
+| R4 | 10.45 / 10.64 | 9.78 / 10.65 |
+
+Read with care: ONE pair a scene on a quiet machine, and quiet R4 runs varied by about 1 ms by themselves. The direction
+is right on the processor in all three, but the size is not proven yet, and the picture was not compared in this pair. More
+pairs are needed before a gain is claimed. An earlier round the same evening (main "2.5 ms slower") is void: the engine's
+own profiling runs and other programs were running. The 4K pairs (frame ms R2 21.0 -> 17.4, R3 15.5 -> 16.9,
+R4 17.8 -> 17.4) were disturbed the same way and are to be redone.
+
+Effects on the work pool (row 3), 1 thread -> pool, best of two, processor ms: R4 1440p 8.02 -> 9.05 (quiet), R3 1440p
+8.61 -> 7.58 and R3 4K 6.91 -> 8.49 (another program running), R4 4K even.
 
 Left after row 4 (renderer): projectile kinds are not made ahead (a torpedo's model made in a frame: 109 ms, its ao
 texture read 90 ms from disk); ueb0103's finest mesh up to 16 ms in the game's first second.
