@@ -1278,4 +1278,23 @@ layout does, give more again; 8192 on top of a tight layout is then 21 and over.
 
 ## Older answers
 
-Everything older than about 2026-11-21 is in docs/render-answers-archive.md (moved 2026-12-11, unchanged).
+Everything older than about 2026-11-21 is in docs/render-answers-archive.md (moved 2026-12-11, unchanged). A comment in
+the code that names a section not found here means the one in the archive. Still worked by, with the heading to search for:
+
+| What | Heading in the archive |
+|---|---|
+| Machinery file (`_machinery.json`), the whole format; wheels | "The machinery file as the renderer reads it today"; "section 146" |
+| A unit's own emitters (`by_unit`), the alias order, emitters per faction | "section 142"; "how a remaster alias"; "section 27" |
+| A shell drawn by the unit that fired it; contrails (`_contrails.bp`) | "section 73"; "section 74" |
+| Treads (`_treads.bp`) | "To the visuals track, 67" |
+| Death debris sets; aircraft and ships; the wrecks' layout | "section 101"; "section 105"; "the wrecks' layout" |
+| Unit mask channels (grime, damage, dirt); many bones on one mesh | "section 65"; "section 30" |
+| Personal shields; shield domes per faction | "sections 31 and 32"; "section 26" |
+| Emitter extras (`CollideGround`, `KeepAtLowQuality`); the effects budget | "section 22"; "section 21" |
+| Stream water and the map's effects file (`<map>_fx.json`) | "section 90" |
+| Ground layers, cover, mud mask, wet ground, rain and snow twins, tarmacs, seasons | "section 39"; "37 and 38"; "59"; "58"; "61"; "60"; "57" |
+| What a tree may cost and what makes it sway | "section 53" |
+| The ui's call orders: beats before SwapMap, frames made ahead, first frame after SwapMap, a map opened in the background, several views, the second window, card memory | "request 46"; "request 39" (two); "request 37"; "request 35"; "request 48"; "request 57" |
+
+A wreck's death pose is a stream, not a state: a wreck made before a save was loaded, or before a view was opened, has none
+and stands at rest.

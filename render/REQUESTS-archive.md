@@ -1,7 +1,8 @@
 # The renderer's requests 1-59, archive
 
 Moved out of render/REQUESTS.md on 2026-12-11 (Chris: trim the start files, keep everything important), unchanged, newest
-first. Not re-checked on 12-11, and possibly still open (no 'done' in their heading): 25, 36, 38, 40-49, 51, 53.
+first. Checked on 2026-12-12: all are done, but for 38 (tarmacs for the Aeon, Cybran and Seraphim: visuals makes them with
+each faction's structures) and the renderer's half of 51 (render/sim_frames.cpp still reads Projectile::launcher itself).
 
 ## 59. To the INTERFACE track: rocks that react to fire in the Battle Effects bundle (2026-11-07, Chris approved; not blocking) - DONE
 
