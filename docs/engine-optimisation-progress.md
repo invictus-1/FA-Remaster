@@ -117,6 +117,7 @@ then a row gives the measure of the part it changed.
 | 4 | 2026-12-11 | eb08b618 [sidefiles]: made-ahead models' side files read off the frames' thread | not expected to move the steady frame | first appearances (hitch logs, not quiet): 6,000 frames 136 -> 9 ms in all, longest 22 -> 2 ms; 29,000 frames on R4 391 -> 67 ms, frames over 30 ms after the first 100: 3 -> 0 | yes: all 409 models byte-identical, 0 px |
 | 5 | 2026-12-11 | 68a1488a [standswalk]: the lights' stands walk the frame's own list | - | lights part 1.53 / 1.41 -> 1.52 / 1.31 ms: within noise | yes: 0 px, 13 million stands identical |
 | 6 | 2026-12-12 | 12582733 [tablethreads]: the lights' ground tables movable on the work pool, OFF by default | - | lights part at R4 1440p 1.01 -> 0.72 ms in ONE quiet pair (12-11); R2, R3, 4K not measured | yes: 16 pairs 0 px, 162,014 tables identical |
+| 7 | 2026-12-12 | a9a1447c [unitkinds]: the units' list looks each kind of unit up once, not every unit every frame | - | not timed yet (quiet slot of 12-12, part 6) | yes: 119.2 million look-ups done both ways, 0 differ; 16 pairs 0 px |
 
 Measured in the window of 2026-12-11 (processor / card, typical ms a frame, 1440p; results in _scratch/render/bench/1211_window):
 
