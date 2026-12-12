@@ -817,6 +817,7 @@ int main(int argc, char** argv) {
   // The game's sounds, for the front end's state and a game's alike. Only a live window plays
   // them aloud; a run without a window mixes them when a test asks.
   ui::sound::SoundSystem sounds(&vfs);
+  if (const char* trace = std::getenv("MOHO64UI_SOUND_TRACE")) sounds.StartTrace(trace);  // (for tests: user/sound_trace.h)
   cfg.sound = &sounds;
   // The remastered sounds (the Sound tab's Sounds): by the book that comes with the program, what is made kept in the player's folder;
   // or by a book named (Takumi's sounds.json), read again whenever it changes, what is made beside it.

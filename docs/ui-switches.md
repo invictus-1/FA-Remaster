@@ -65,6 +65,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `RECORD_FINGERPRINT` | test | a window's game records its fingerprints too (a run without a window always does) | - |
 | `NO_REPLAY_PROOF` | test | `1`: the replay proof off for every game of the run, as the option Replay Proof off (`app/game_session.h` ReplayProof): no `<replay>.gfp` written, none compared | replay_proof (its case "switch") |
 | `REPLAY_PROOF_WRITE` | test | `1`: a replay played WRITES its fingerprint beside itself (`<replay>.gfp`, written over) instead of comparing with it: a proof made for a replay that has none, and the cost of writing measured on a big recorded game. With `calls` in the value (`1+calls`: writing, `calls` alone: comparing as usual) every call of the proof that hashed is timed and listed in `<file>.gfp.calls.txt` at the end (`<tick> <ms>` a line; the engine's class keeps only the longest) | the replay proof's cost measure (not a suite job) |
+| `SOUND_TRACE` | test | `<file>`: the calls the game makes to the sound system (not the remastered sounds' settings) are written to this file (a game of half an hour: ~150 MB); `moho64ui_SoundTrace(file)` in a test script plays it again through a sound system of its own and gives the samples' hash and the time each kind of call took (ui/user/sound_trace.h) |
 | `STREAM_TO_REPLAY` | test | `<stream>;<out.SCFAReplay>`: a game recorded with only its .stream / .seed / .session.lua (before the record wrote an .SCFAReplay; Chris's game of 2026-12-03, "replay 42"), launched from its table and seed, is written as an .SCFAReplay: this game's header (as the game's own replay file begins) and the stream as its body; then the program ends. The run also writes its own LastGame.SCFAReplay in its user folder (use a scratch --prefs), and the header carries the run's script-fixes mark (run it with the recorded game's) Unset: nothing | - |
 | `REWIND_RELOAD` | old way | a replay's jump back loads the replay again, not the held session | - (the measure's other half) |
 | `REWIND_REOPEN` | old way | a jump back opens the map again, not kept | - (the measure's other half) |
@@ -81,8 +82,8 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `SOUND_TOUCH` | test | `thread` / `here`: where a wave's bytes are brought in from the disk | - |
 | `START_ONE_FRAME` | old way | a window's game shows its screen and runs its first beat in one frame | - |
 | `STATE_HERE` | old way | the game's interface state is made on the window's thread at the load's end, not on the loading thread | - |
-| `VIEWS_HERE` | old way | the units' views for a beat's sync taken on the window's thread when the sync is given (RefreshUserUnits), not on the beats' thread after the beat (2026-12-05) | - |
-| `VIEWS_CHECK` | test | each sync's units' views (those of the beats' thread, and their recon) compared field by field with the simulation's at that moment; the counts in the log every 1,000 syncs and at the end | - |
+| `VIEWS_HERE` | old way | the units' views, and the states of the units the interface asks about, for a beat's sync taken on the window's thread when the sync is given (RefreshUserUnits), not on the beats' thread after the beat (2026-12-05) | - |
+| `VIEWS_CHECK` | test | each sync's units' views (those of the beats' thread, their recon, and the units' states read there) compared field by field with the simulation's at that moment; the counts in the log every 1,000 syncs and at the end | - |
 
 ## Gone
 

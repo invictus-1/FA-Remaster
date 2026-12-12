@@ -275,6 +275,7 @@ struct GameSession::Picture : WorldSource {
     cam.pitch = c.pitch;
     cam.fovY = c.fovY;
     cam.lodScale = c.lodScale;  // (cam_SetLOD's: render 33 / 34, ui REQUESTS 34)
+    cam.farthestZoom = c.farthestZoom;
     return cam;
   }
   static WorldCamera FromRender(const render::Camera& c) {
@@ -285,6 +286,7 @@ struct GameSession::Picture : WorldSource {
     w.pitch = c.pitch;
     w.fovY = c.fovY;
     w.lodScale = c.lodScale;
+    w.farthestZoom = c.farthestZoom;
     return w;
   }
   // The bars and marks as the cinematic camera wants them (none while it shows), each set when it changes.
@@ -407,6 +409,7 @@ struct GameSession::Picture : WorldSource {
     if (!photoOn || !cineGround || width <= 0 || height <= 0) return false;
     render::Camera view = cine.View(cineGround);
     view.lodScale = shownNow.lodScale;  // (the cinematic camera's views start at 1: the game camera's LOD scale)
+    view.farthestZoom = shownNow.farthestZoom;
     if (!picture.StartPhoto(view, width, height, FrameMoment(), 0)) return false;  // (0: the renderer's supersampling)
     photoAsked = true, photoDropped = false;
     return true;
@@ -416,6 +419,7 @@ struct GameSession::Picture : WorldSource {
     if (!cineGround) cineGround = picture.CineGround();
     render::Camera camera = cine.On() ? cine.View(cineGround) : ToRender(game);
     camera.lodScale = game.lodScale;  // (the cinematic camera's views start at 1)
+    camera.farthestZoom = game.farthestZoom;
     if (!picture.StartPhoto(camera, width, height, FrameMoment(), supersample, settleFrames)) return false;
     photoAsked = true, photoDropped = false;
     return true;
@@ -454,6 +458,7 @@ struct GameSession::Picture : WorldSource {
     if (!cineGround) cineGround = picture.CineGround();
     render::Camera camera = cine.On() ? cine.View(cineGround) : ToRender(game);
     camera.lodScale = game.lodScale;  // (the cinematic camera's views start at 1)
+    camera.farthestZoom = game.farthestZoom;
     return picture.TakePhoto(camera, width, height, FrameMoment(), pixels, madeWidth, madeHeight);
   }
   // The frame's moment, fixed by the first that asks this frame (the camera following a unit asks
@@ -533,6 +538,7 @@ struct GameSession::Picture : WorldSource {
     shownCine = CineShows() && cineGround;
     if (shownCine) cam = cine.Shown(cam, cineGround);
     cam.lodScale = c.lodScale;  // (the cinematic camera's views start at 1: the game camera's LOD scale, cam_SetLOD)
+    cam.farthestZoom = c.farthestZoom;
     shownNow = cam;
     if (direct) {  // (drawn and shown with the interface by PresentToWindow)
       camera = cam, cameraW = width, cameraH = height;
@@ -1698,6 +1704,8 @@ void GameSession::DrawHeld(DrawTarget& target) const {
 // never writes into what the interface reads, and both keep their views' memory from beat to beat.
 struct GameSession::BeatViews {
   std::vector<UnitView> filling;
+  std::vector<ReadyUnitViews::Asked> asked;          // the units whose states are wanted with them (ReadyUnitViews::asked)
+  std::vector<ReadyUnitViews::State> fillingStates;  // and those states
   int fillingArmy = 0;  // the army their recon is for (1-based; 0: none)
   uint32_t fillingTick = 0;  // the simulation's tick they were taken at (after the beat)
   bool taken = false;   // filled after the beat that FinishBeat finishes
@@ -6096,6 +6104,7 @@ void GameSession::StartBeatOnThread() {
   // ReadyUnitViews; MOHO64UI_VIEWS_HERE=1: taken on this thread at the sync, RefreshUserUnits, as before)
   static const bool viewsHere = std::getenv("MOHO64UI_VIEWS_HERE") != nullptr;
   BeatViews* views = onSync && !viewsHere ? (readyViews(), beatViews_.get()) : nullptr;
+  if (views) views->asked.swap(views->ready.asked), views->ready.asked.clear();
   worker_->Start([this, decideSounds, views] {
     using Clock = std::chrono::steady_clock;
     const auto ts = Clock::now();
@@ -6126,6 +6135,13 @@ void GameSession::StartBeatOnThread() {
       views->fillingArmy = sim_->focusArmy + 1;
       views->fillingTick = sim_->tick();
       UnitViews(*sim_, views->fillingArmy, &views->filling);
+      views->fillingStates.resize(views->asked.size());
+      for (size_t i = 0; i < views->asked.size(); ++i) {
+        ReadyUnitViews::State& s = views->fillingStates[i];
+        s.id = views->asked[i].id, s.restrictions = views->asked[i].restrictions;
+        s.there = UnitStateOf(*sim_, s.id, &s.state);
+        if (s.restrictions) s.restricted = UnitRestrictedBlueprints(*sim_, s.id);
+      }
       views->taken = true;
     }
     workerViewsSeconds_ = std::chrono::duration<double>(Clock::now() - tv).count();
@@ -6197,6 +6213,7 @@ void GameSession::FinishBeat() {
   if (views) {
     views->taken = false;
     views->ready.views.swap(views->filling);
+    views->ready.states.swap(views->fillingStates);
     views->ready.sim = sim_.get();
     views->ready.tick = views->fillingTick;  // (the tick they were taken at: views left over from a beat not finished here never match)
     views->ready.reconArmy = views->fillingArmy;
@@ -6287,7 +6304,8 @@ void GameSession::NoteBeatHere() {
     PlayBeatSounds();
   }
   CheckLoopEntities();
-  Times().soundBeats += std::chrono::duration<double>(std::chrono::steady_clock::now() - tsnd).count();
+  const double soundSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tsnd).count();
+  Times().soundBeats += soundSeconds, Times().soundBeatMost = std::max(Times().soundBeatMost, soundSeconds);
   LongFrames().Note("(beat: its sounds)", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tsnd).count());
   // The beat's camera shakes (the engine's ShakeEvents) go to the world's cameras.
   std::vector<ShakeEvent> shakes;
@@ -6407,13 +6425,19 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
   // Running sounds follow their units (those the sound system had when the beat began, and ours started in it);
   // another army's start and end as it comes into sight and leaves it.
   std::sort(startedHere.begin(), startedHere.end());
+  SoundAction moves;
+  moves.kind = SoundAction::Moves;
+  moves.moves.reserve(loopEntities_.size() + startedHere.size());
+  auto loopAt = loopEntities_.begin();  // (the units and the running sounds both by rising id: side by side)
   for (const UnitView& u : units) {
+    while (loopAt != loopEntities_.end() && *loopAt < u.id) ++loopAt;
     auto it = foreignLoops_.find(u.id);
     if (it != foreignLoops_.end())
       for (int i = 0; i < 3; ++i) it->second.position[i] = u.position[i];
-    if (std::binary_search(loopEntities_.begin(), loopEntities_.end(), u.id) || std::binary_search(startedHere.begin(), startedHere.end(), u.id))
-      act(SoundAction::Move, u.id, none, none, u.position);
+    if ((loopAt != loopEntities_.end() && *loopAt == u.id) || std::binary_search(startedHere.begin(), startedHere.end(), u.id))
+      moves.moves.push_back({u.id, {u.position[0], u.position[1], u.position[2]}});
   }
+  if (!moves.moves.empty()) out->push_back(std::move(moves));
   for (auto& entry : foreignLoops_) {
     bool hear = seen(entry.first, entry.second.position), heard = heardLoops_.count(entry.first) != 0;
     if (hear && !heard) {
@@ -6432,7 +6456,7 @@ void GameSession::ApplyBeatSounds(const std::vector<SoundAction>& actions) {
   for (const SoundAction& a : actions) {
     if (a.kind == SoundAction::Play) sounds->PlayAt(a.bank, a.cue, a.position);
     else if (a.kind == SoundAction::Loop) sounds->SetLoop(a.entity, a.bank, a.cue, a.position);
-    else sounds->MoveLoop(a.entity, a.position);
+    else sounds->MoveLoops(a.moves);
   }
 }
 

@@ -65,6 +65,7 @@ SoundSystem::SoundSystem(const Vfs* vfs) : vfs_(vfs) {
 }
 
 SoundSystem::~SoundSystem() {
+  if (trace_) std::fclose(trace_);
   device_.reset();  // its thread first
   {
     std::lock_guard<std::mutex> lock(touchMutex_);
@@ -94,7 +95,13 @@ std::string SoundSystem::Find(const std::string& file) const {
 void SoundSystem::SetLanguage(const std::string& name) {
   const std::string language = Lower(name);
   if (language == language_ && voicesTaken_) return;
+  if (trace_) {  // (written here also when Update sets it, before that Update)
+    SoundCall call;
+    call.kind = SoundCall::Language, call.a = language;
+    WriteCall(trace_, call);
+  }
   for (auto it = banks_.begin(); it != banks_.end();) it = it->second->voice ? banks_.erase(it) : std::next(it);
+  ++banksTaken_;
   for (auto it = waveBanks_.begin(); it != waveBanks_.end();) it = it->second->voice ? waveBanks_.erase(it) : std::next(it);
   language_ = language;
   voicesTaken_ = true;
@@ -337,8 +344,16 @@ bool SoundSystem::Prepared(int handle) {
   return true;
 }
 
+void SoundSystem::StartTrace(const std::string& file) {
+  if (!trace_) trace_ = std::fopen(file.c_str(), "wb");
+  Logf(LogLevel::Info, "moho64ui: sound: the calls written to %s%s", file.c_str(), trace_ ? "" : ": the file cannot be made");
+}
+
 int SoundSystem::Play(const std::string& bankName, const std::string& cueName, bool prepareOnly) {
-  return PlayCue(bankName, cueName, prepareOnly, nullptr);
+  Traced t(this, SoundCall::Play);
+  const int handle = PlayCue(bankName, cueName, prepareOnly, nullptr);
+  if (t.on) t.call.a = bankName, t.call.b = cueName, t.call.flag = prepareOnly, t.call.number = handle;
+  return handle;
 }
 
 // The quietest a world sound is still played at (decibels by its curves alone).
@@ -422,7 +437,9 @@ float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float positi
   return decibels;
 }
 
-int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName, bool prepareOnly, const float* position) {
+// `ref`: where the caller keeps the cue once found (a running sound is asked for every frame while it cannot be heard).
+int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName, bool prepareOnly, const float* position, CueRef* ref) {
+  static const bool log = std::getenv("MOHO64UI_SOUND_LOG") != nullptr;
   struct Timed {  // (the longest a cue's play took here: bankStats)
     SoundSystem* s;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -434,11 +451,19 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     complained_[key] = true;
     return 0;
   };
-  Bank* bank = GetBank(bankName);
-  if (!bank) return complain("no such sound bank");
-  auto it = bank->info.cues.find(Lower(cueName));
-  if (it == bank->info.cues.end() || it->second.sounds.empty()) return complain("no such cue");
-  const CueDef& cue = it->second;
+  CueRef found;
+  if (ref && ref->cue && ref->taken == banksTaken_) {
+    found = *ref;
+  } else {
+    found.bank = GetBank(bankName);
+    if (!found.bank) return complain("no such sound bank");
+    auto it = found.bank->info.cues.find(Lower(cueName));
+    if (it == found.bank->info.cues.end() || it->second.sounds.empty()) return complain("no such cue");
+    found.cue = &it->second, found.taken = banksTaken_;
+    if (ref) *ref = found;
+  }
+  const Bank* bank = found.bank;
+  const CueDef& cue = *found.cue;
 
   // One of the cue's sounds, by their weights.
   auto pick = [&](const std::vector<int>& weights) {
@@ -456,7 +481,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
   // A sound of the world that cannot be heard from here is not played at all.
   float left = 1, right = 1;
   float heard = position ? Heard(sound.curves, position, &left, &right) : 0;
-  if (position && std::getenv("MOHO64UI_SOUND_LOG"))  // a look at what the world plays and how loud
+  if (position && log)  // a look at what the world plays and how loud
     Logf(LogLevel::Info, "moho64ui: sound: world %s/%s: %.1f dB by its %d curves, its own %.1f dB, category %s", bankName.c_str(),
          cueName.c_str(), heard, static_cast<int>(sound.curves.size()), sound.volume,
          category >= 0 ? categories_[static_cast<size_t>(category)].name.c_str() : "-");
@@ -543,17 +568,14 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
   }
   if (voices.empty()) return complain("the cue's wave is not there");
   ++played_;
-  // Forget the cues that have ended.
-  for (auto h = handles_.begin(); h != handles_.end();) {
-    bool alive = false;
-    for (int v : h->second) alive = alive || mixer_.Alive(v);
-    h = alive ? std::next(h) : handles_.erase(h);
-  }
+  // Forget the cues that have ended. (Only when a voice went since the last time: no other cue can have. The count is
+  // read before they are gone through, so one that goes meanwhile is looked for again at the next cue.)
+  if (const uint64_t gone = mixer_.Gone(); gone != endedAt_) mixer_.ForgetEnded(&handles_), endedAt_ = gone;
   int handle = nextHandle_++;
   handles_[handle] = voices;
   // (With MOHO64UI_SOUND_LOG: every sound that is not of the world, the interface's own, the
   // music and the scripts' PlaySound, by its cue, category and wave.)
-  if (!position && std::getenv("MOHO64UI_SOUND_LOG"))
+  if (!position && log)
     Logf(LogLevel::Info, "moho64ui: sound: plain %s/%s, category %s, %.1f dB, wave %s%s", bankName.c_str(), cueName.c_str(),
          category >= 0 ? categories_[static_cast<size_t>(category)].name.c_str() : "none", sound.volume, lastWave_.c_str(),
          prepareOnly ? " (prepared)" : "");
@@ -582,9 +604,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     ++worldPlayed_;
     // (With MOHO64UI_SOUND_LOG: once for each cue, the curves its sound names, to see by what a
     // sound of the world grows quiet.)
-    static const bool log = std::getenv("MOHO64UI_SOUND_LOG") != nullptr;
-    std::string key = "curves " + Lower(bankName) + "/" + Lower(cueName);
-    if (log && !complained_[key]) {
+    if (const std::string key = log ? "curves " + Lower(bankName) + "/" + Lower(cueName) : std::string(); log && !complained_[key]) {
       complained_[key] = true;
       std::string text;
       for (uint32_t offset : sound.curves) {
@@ -610,6 +630,11 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
 }
 
 void SoundSystem::SetListener(const float eye[3], const float focus[3], const float right[3], float zoom) {
+  Traced t(this, SoundCall::Listener);
+  if (t.on) {
+    for (size_t i = 0; i < 3; ++i) t.call.f[i] = eye[i], t.call.f[3 + i] = focus[i], t.call.f[6 + i] = right[i];
+    t.call.f[9] = zoom;
+  }
   for (int i = 0; i < 3; ++i) eye_[i] = eye[i], focus_[i] = focus[i], right_[i] = right[i];
   zoom_ = zoom;
   listening_ = true;
@@ -617,44 +642,70 @@ void SoundSystem::SetListener(const float eye[3], const float focus[3], const fl
 }
 
 int SoundSystem::PlayAt(const std::string& bank, const std::string& cue, const float position[3]) {
+  Traced t(this, SoundCall::PlayAt);
+  if (t.on) t.call.a = bank, t.call.b = cue, std::copy(position, position + 3, t.call.f.begin());
   if (!worldOn_) return 0;  // (the world's sounds are switched off: SetWorldEnabled)
   return PlayCue(bank, cue, false, position);
 }
 
 void SoundSystem::SetWorldEnabled(bool on) {
+  Traced t(this, SoundCall::WorldEnabled);
+  t.call.number = on;
   if (on == worldOn_) return;
   worldOn_ = on;
   if (on) return;  // (the running sounds start again from UpdateWorld, where they can be heard)
   for (auto& entry : placed_) Stop(entry.first, true);
   placed_.clear();
-  for (auto& entry : loops_) entry.second.handle = 0;
+  for (Loop& loop : loops_) loop.handle = 0;
 }
 
 void SoundSystem::SetLoop(uint32_t entity, const std::string& bank, const std::string& cue, const float position[3]) {
-  auto it = loops_.find(entity);
-  if (it != loops_.end() && it->second.handle) Stop(it->second.handle, false);
+  Traced t(this, SoundCall::SetLoop);
+  if (t.on) t.call.number = static_cast<int32_t>(entity), t.call.a = bank, t.call.b = cue, std::copy(position, position + 3, t.call.f.begin());
+  const size_t at = LoopAt(entity);
+  const bool there = at < loops_.size() && loops_[at].entity == entity;
+  if (there && loops_[at].handle) Stop(loops_[at].handle, false);
+  const auto place = static_cast<std::ptrdiff_t>(at);
   if (bank.empty() || cue.empty()) {
-    if (it != loops_.end()) loops_.erase(it);
+    if (there) loops_.erase(loops_.begin() + place), loopCues_.erase(loopCues_.begin() + place);
     return;
   }
-  Loop& loop = loops_[entity];
-  loop.bank = bank, loop.cue = cue, loop.handle = 0;
+  if (!there) loops_.insert(loops_.begin() + place, Loop{}), loopCues_.insert(loopCues_.begin() + place, LoopCue{});
+  Loop& loop = loops_[at];
+  loopCues_[at] = {bank, cue, {}};
+  loop.entity = entity, loop.handle = 0;
   loop.position[0] = position[0], loop.position[1] = position[1], loop.position[2] = position[2];
 }
 
 void SoundSystem::MoveLoop(uint32_t entity, const float position[3]) {
-  auto it = loops_.find(entity);
-  if (it == loops_.end()) return;
-  for (int i = 0; i < 3; ++i) it->second.position[i] = position[i];
-  auto placed = placed_.find(it->second.handle);
-  if (placed != placed_.end())
-    for (int i = 0; i < 3; ++i) placed->second.position[i] = position[i];
+  MoveLoops({LoopMove{entity, {position[0], position[1], position[2]}}});
+}
+
+void SoundSystem::MoveLoops(const std::vector<LoopMove>& moves) {
+  if (trace_ && traceDepth_ == 0)
+    for (const LoopMove& m : moves) {
+      Traced t(this, SoundCall::MoveLoop);
+      t.call.number = static_cast<int32_t>(m.entity), std::copy(m.position, m.position + 3, t.call.f.begin());
+    }
+  size_t at = 0;
+  for (const LoopMove& m : moves) {
+    if (at < loops_.size() && loops_[at].entity < m.entity) ++at;  // (most often the next one)
+    if (at >= loops_.size() || loops_[at].entity != m.entity) at = LoopAt(m.entity);
+    if (at >= loops_.size() || loops_[at].entity != m.entity) continue;
+    Loop& loop = loops_[at];
+    for (int i = 0; i < 3; ++i) loop.position[i] = m.position[i];
+    if (!loop.handle) continue;  // (it does not play)
+    auto placed = placed_.find(loop.handle);
+    if (placed != placed_.end())
+      for (int i = 0; i < 3; ++i) placed->second.position[i] = m.position[i];
+  }
 }
 
 void SoundSystem::StopWorld() {
+  Traced t(this, SoundCall::StopWorld);
   for (auto& entry : placed_) Stop(entry.first, true);
   placed_.clear();
-  loops_.clear();
+  loops_.clear(), loopCues_.clear();
   goneLoops_ = 0;  // (no running sound is left: the most ever counted stays, for the tests)
   listening_ = false;
   worldOn_ = true;  // (a world ended: the next one's sounds are on, whatever a score screen switched off)
@@ -679,32 +730,35 @@ float SoundSystem::ByCamera(const std::vector<uint32_t>& curves) const {
 
 // Every playing sound that follows the camera or the duck, and every playing sound of the world,
 // gets its loudness (and its side) again.
+// (All the voices are placed under one lock; the sounds with none left are forgotten.)
 void SoundSystem::ApplyGains() {
-  for (auto it = byCamera_.begin(); it != byCamera_.end();) {
-    auto voices = handles_.find(it->first);
-    bool alive = false;
-    const float g = Linear(ByCamera(it->second));
-    if (voices != handles_.end())
-      for (int v : voices->second) {
-        if (!mixer_.Alive(v)) continue;
-        alive = true;
-        mixer_.Place(v, g, g);
-      }
-    it = alive ? std::next(it) : byCamera_.erase(it);
+  placings_.clear();
+  auto add = [this](int handle, float left, float right) {
+    auto voices = handles_.find(handle);
+    if (voices == handles_.end()) return;
+    for (int v : voices->second) placings_.push_back({v, left, right, false});
+  };
+  for (const auto& [handle, curves] : byCamera_) {
+    const float g = Linear(ByCamera(curves));
+    add(handle, g, g);
   }
-  for (auto it = placed_.begin(); it != placed_.end();) {
-    auto voices = handles_.find(it->first);
-    bool alive = false;
+  for (const auto& [handle, p] : placed_) {
     float left = 1, right = 1;
-    Heard(it->second.curves, it->second.position, &left, &right);
-    if (voices != handles_.end())
-      for (int v : voices->second) {
-        if (!mixer_.Alive(v)) continue;
-        alive = true;
-        mixer_.Place(v, left, right);
-      }
-    it = alive ? std::next(it) : placed_.erase(it);
+    Heard(p.curves, p.position, &left, &right);
+    add(handle, left, right);
   }
+  mixer_.PlaceAll(&placings_);
+  // (the same order again, each sound's answers beside each other)
+  size_t at = 0;
+  auto alive = [this, &at](int handle) {
+    auto voices = handles_.find(handle);
+    if (voices == handles_.end()) return false;
+    bool any = false;
+    for (size_t n = voices->second.size(); n > 0; --n) any = placings_[at++].alive || any;
+    return any;
+  };
+  for (auto it = byCamera_.begin(); it != byCamera_.end();) it = alive(it->first) ? std::next(it) : byCamera_.erase(it);
+  for (auto it = placed_.begin(); it != placed_.end();) it = alive(it->first) ? std::next(it) : placed_.erase(it);
 }
 
 // The sounds' loudness again (ApplyGains); then a running sound of the world that has come into
@@ -712,15 +766,15 @@ void SoundSystem::ApplyGains() {
 void SoundSystem::UpdateWorld() {
   ApplyGains();
   if (!worldOn_) return;  // (switched off: no running sound starts)
-  for (auto& entry : loops_) {
-    Loop& loop = entry.second;
-    auto placed = placed_.find(loop.handle);
-    if (loop.hum < 0) loop.hum = IsHumCategory(CategoryOfCue(loop.bank, loop.cue)) ? 1 : 0;
-    const float e[3] = {focus_[0] - eye_[0], focus_[1] - eye_[1], focus_[2] - eye_[2]};
-    const float eyeDistance = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+  const float e[3] = {focus_[0] - eye_[0], focus_[1] - eye_[1], focus_[2] - eye_[2]};
+  const float eyeDistance = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+  for (size_t i = 0; i < loops_.size(); ++i) {
+    Loop& loop = loops_[i];
+    if (loop.hum < 0) loop.hum = IsHumCategory(CategoryOfCue(loopCues_[i].bank, loopCues_[i].cue)) ? 1 : 0;
+    auto placed = loop.handle ? placed_.find(loop.handle) : placed_.end();
     if (placed == placed_.end()) {
-      const bool may = MayStartLoop(loop.position) && !(loop.hum == 1 && eyeDistance > kHumWithin);
-      loop.handle = may ? PlayCue(loop.bank, loop.cue, false, loop.position) : 0;  // 0 while it cannot be heard
+      const bool may = MayStartLoop(loop.position, eyeDistance) && !(loop.hum == 1 && eyeDistance > kHumWithin);
+      loop.handle = may ? PlayCue(loopCues_[i].bank, loopCues_[i].cue, false, loop.position, &loopCues_[i].ref) : 0;  // 0 while it cannot be heard
       continue;
     }
     float left = 1, right = 1;
@@ -752,15 +806,15 @@ bool SoundSystem::IsHumCategory(int category) const {
 // A unit's running sound may start only while the camera is near and has the unit in view (see
 // at Heard). "In view" is taken here as within six tenths of the shown width of the place the
 // camera looks at: ours, in place of the original's list of what the camera's view holds.
-bool SoundSystem::MayStartLoop(const float position[3]) const {
-  if (!listening_) return false;
-  const float e[3] = {focus_[0] - eye_[0], focus_[1] - eye_[1], focus_[2] - eye_[2]};
-  if (std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) > 200.0f) return false;
+bool SoundSystem::MayStartLoop(const float position[3], float eyeDistance) const {
+  if (!listening_ || eyeDistance > 200.0f) return false;
   const float dx = position[0] - focus_[0], dz = position[2] - focus_[2];
   return std::sqrt(dx * dx + dz * dz) <= std::max(1.0f, zoom_ * 0.6f);
 }
 
 void SoundSystem::Start(int handle) {
+  Traced t(this, SoundCall::Start);
+  t.call.number = handle;
   auto it = handles_.find(handle);
   if (it == handles_.end()) return;
   for (int v : it->second) mixer_.Start(v);
@@ -769,6 +823,8 @@ void SoundSystem::Start(int handle) {
 // Stopped at once, a ducking voice lets go of the duck at once (FA exe 0x8ab471: only one that
 // ducked); stopped softly, when its sound has ended (Update).
 void SoundSystem::Stop(int handle, bool immediate) {
+  Traced t(this, SoundCall::Stop);
+  t.call.number = handle, t.call.flag = immediate;
   auto it = handles_.find(handle);
   if (it == handles_.end()) return;
   for (int v : it->second) mixer_.Stop(v, immediate);
@@ -778,12 +834,15 @@ void SoundSystem::Stop(int handle, bool immediate) {
 
 // Everything stops, and the duck is gone at once (the original's StopAllSounds, 0x8ab624).
 void SoundSystem::StopAll() {
+  Traced t(this, SoundCall::StopAll);
   mixer_.StopAll();
   ducking_.clear();
   PopDuck(true);
 }
 
 void SoundSystem::Duck(int handle) {
+  Traced t(this, SoundCall::Duck);
+  t.call.number = handle;
   if (!handle) return;
   if (duckCount_ == 0 && duckLength_ > 0) duckState_ = 1, duckTime_ = 0;  // (PushDuck, 0x8ab020: the next frame moves it)
   ++duckCount_;
@@ -807,6 +866,8 @@ void SoundSystem::PopDuck(bool all) {
 // go, so the duck comes back from the next frame. A push while it comes back starts it down again
 // from nothing, and a pop while it goes down starts it back from full: so the original.
 void SoundSystem::Update(float seconds) {
+  Traced t(this, SoundCall::Update);
+  t.call.f[0] = seconds;
   {
     std::unique_lock<std::mutex> lock(askedLock_);
     if (languageAsked_) {
@@ -877,6 +938,8 @@ void SoundSystem::UpdateCategories() {
 // (As the original, 0x8aaf60: setting a category's volume ends the duck at once, even for a
 // category that is not there; the voices that ducked then let go of nothing.)
 bool SoundSystem::SetVolume(const std::string& category, float volume) {
+  Traced t(this, SoundCall::Volume);
+  if (t.on) t.call.a = category, t.call.f[0] = volume;
   PopDuck(true);
   int c = CategoryByName(category);
   if (c < 0) return false;
@@ -893,6 +956,8 @@ bool SoundSystem::GetVolume(const std::string& category, float* volume) const {
 }
 
 bool SoundSystem::Pause(const std::string& category, bool pause) {
+  Traced t(this, SoundCall::Pause);
+  if (t.on) t.call.a = category, t.call.flag = pause;
   int c = CategoryByName(category);
   if (c < 0) return false;
   paused_[static_cast<size_t>(c)] = pause;
@@ -901,6 +966,7 @@ bool SoundSystem::Pause(const std::string& category, bool pause) {
 }
 
 int SoundSystem::ResumeAll() {
+  Traced t(this, SoundCall::ResumeAll);
   int n = 0;
   for (size_t i = 0; i < paused_.size(); ++i)
     if (paused_[i]) paused_[i] = false, ++n;

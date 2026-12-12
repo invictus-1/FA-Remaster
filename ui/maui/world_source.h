@@ -26,6 +26,9 @@ struct WorldCamera {
   // its LOD scale (the console's cam_SetLOD, GeomCamera3::SetLODScale 0x470b90: 1 at first; FAF sets 0.7 for the Level
   // of Detail "Extreme"): the models' levels of detail and the decals' and effects' cutoffs go by it (render::Camera)
   float lodScale = 1;
+  // the farthest it can zoom out (GetMaxZoom, FA exe 0x7a7310): a unit turns into its strategic icon at the nearer of its
+  // blueprint's IconFadeInZoom and 0.89 of this (render's request 93, render::Camera::farthestZoom); 0: not said
+  float farthestZoom = 0;
 };
 // The camera a game's world view starts with (maui/worldview.cpp, as the original's CameraImpl::Reset 0x7a80a0: over
 // the playable ground's middle, north up, as far out as it goes) for a map of `mapW` x `mapH` with that playable rect
@@ -248,7 +251,7 @@ struct WorldViewSpec {
     return x == o.x && y == o.y && width == o.width && height == o.height && kind == o.kind && every == o.every && window == o.window &&
            camera.target[0] == o.camera.target[0] && camera.target[1] == o.camera.target[1] && camera.target[2] == o.camera.target[2] &&
            camera.distance == o.camera.distance && camera.heading == o.camera.heading && camera.pitch == o.camera.pitch &&
-           camera.fovY == o.camera.fovY && camera.lodScale == o.camera.lodScale;
+           camera.fovY == o.camera.fovY && camera.lodScale == o.camera.lodScale && camera.farthestZoom == o.camera.farthestZoom;
   }
 };
 

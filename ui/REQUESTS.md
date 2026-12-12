@@ -4,7 +4,7 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 94.
+named in the code or the notes that is not below is there. The next free number is 96.
 
 ## To the engine track
 
@@ -21,6 +21,41 @@ None was compared with the original.
    a few pixels to a block at an ordinary zoom; on dark ground it hardly shows.
 3. **X1CA_002, about game second 400 to 425: several nukes at once wash the whole map pink** from far up (`look4.jpg`, pictures 3 s
    apart). Perhaps meant as the blasts' light; is it to reach the whole map, and that strongly?
+
+### 94. SETONS_R from far up: a rectangle of calm water behind each island; explosions showing in dark places (2026-12-12; not blocking)
+
+**OPEN.** Chris's find, with his picture (`_scratch/ui/bugs_1212/chris_water_rectangle_explosions.webp`, his red rings), taken by
+him between 11:17 and 11:31 from one of the ui's timing runs. Which one is not known: the build is f129fc04 (2026-12-11 13:23)
+or 7257175e with the ui's U2 (2026-12-12); neither is old. Replay 42 (Seton's Clutch Remastered), 3840x2160, upscale 0.59.
+1. **"The water behind the island making a perfect rectangle":** from each of the two islands at the map's left and right, away
+   from the map's middle, a strip as wide as the island has no waves and no sparkle, with dead straight edges along the map's
+   axes (in the picture about 110 to 490 by 170 to 260, and 1610 to 1960 by 520 to 630). The two lie point-symmetric, so it
+   looks like something in the map's own water data (a wave, calm or lee mask), not like a drawing fault of one moment. Guess.
+2. **"Explosions showing through the fog":** small dark spots and a black smudge on the land at the right (about 1385, 320 and
+   1400, 375), where nothing else is to be seen. Whether they are effects, burn marks or wrecks, and whether the original
+   shows them under its fog of war, is not checked.
+3. **"Subtle blurring too at the map edges like that big square that is on the map to show you where you can play":** his
+   second picture (`_scratch/ui/bugs_1212/chris_blur_at_map_edge.webp`, about 11:32, the same runs). His rings follow the playable
+   edge across the sea at about x 200 to 250, above and below the left island. I see a seam on the island's upper shore at
+   about x 205 (to its left the shore and the ground look drawn differently); on the open sea I could not measure it in his
+   saved picture. What was agreed for this edge is Chris's "faint dimming" of 2026-11-10 (surroundEdgeBand, 12 units), no
+   line and no blur: is this the dimming, or does the surround's sea lack detail the map's own sea has?
+To see it again: `costs/late42v.sh` with any build, the camera as the replay leaves it, game minute 25 to 31.
+
+### 95. The unit under the mouse: the same question worked out four or five times a frame (2026-12-12; speed, U5; not blocking)
+
+**OPEN.** Measured on replay 42's late part (2,800 units, CPUs 0-15): with the pointer over the game view the interface's scripts
+cost 0.77 ms a frame, without it 0.35. Nearly all of the difference is `World::UnitsAt`: about 0.1 ms a call, asked by
+GetRightMouseButtonOrder, GetRolloverInfo (twice), the range rings and the order lines, each frame, at the same point. It projects
+every pickable's centre and, for a boxed one, its eight corners. In play the pointer is nearly always over the view.
+Wanted, in `render/world.cpp`:
+1. **The last answer kept:** `UnitsAt` with the same x, y and tolerance gives the list it gave before, as long as the frame's
+   pickables, `screenView_` and the screen's size are the same (a counter raised where they are set: as I read it at 598, 1897,
+   2577, 2612 and 5097). The same for every other view of the split screen, or not kept there.
+2. **A cheap look first:** a pickable whose box cannot reach the point is passed over before its corners are turned and projected
+   (a sphere round `at` with the farthest corner's length, on the screen, rounded up so that no hit is lost).
+Proof that would do: a check build that works out both ways at each call over replay 42's late part, 0 different.
+The interface's own part (GetRolloverInfo asking once) is ours and comes with U5.
 
 ### 65. X1CA_005's end: very thick white beams; the campaign's long frames (2026-12-07; not blocking)
 

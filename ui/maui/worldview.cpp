@@ -248,6 +248,7 @@ WorldCamera ViewOf(const Camera* c) {
   w.pitch = PitchOf(c);
   w.fovY = FovYOf(c);
   w.lodScale = c->lodScale;  // (cam_SetLOD's)
+  w.farthestZoom = MaxZoom(c);
   return w;
 }
 
@@ -1056,6 +1057,7 @@ class WorldView : public Control {
       s.camera.distance = f.camera[3], s.camera.heading = f.camera[4], s.camera.pitch = f.camera[5];
       s.camera.fovY = kFollowFovY;
       s.camera.lodScale = GetCameraObject(L, cameraName)->lodScale;
+      s.camera.farthestZoom = MaxZoom(GetCameraObject(L, cameraName));
       s.kind = WorldViewSpec::Kind::Inset;
       s.every = 2;
       g_insetView = static_cast<int>(specs.size());
@@ -4417,7 +4419,7 @@ int l_FollowCamJump(lua_State* L) {
   return 1;
 }
 // moho64ui_Views() -> {{x, y, width, height, kind = "main" | "split" | "inset", camera = {target, distance, heading,
-// pitch}}, ...}: the picture's views as the main view last gathered them (made sure of first, as a drawn frame does);
+// pitch, farthestZoom}}, ...}: the picture's views as the main view last gathered them (made sure of first, as a drawn frame does);
 // empty: one view. moho64ui_ViewAt(x, y): the picture's view at a point of the window (-1: none). (For the tests.)
 int l_ViewsForTests(lua_State* L) {
   UserState* user = UserState::From(L);
@@ -4447,7 +4449,8 @@ int l_ViewsForTests(lua_State* L) {
     lua_pushstring(L, "target");
     PushVector(L, s.camera.target[0], s.camera.target[1], s.camera.target[2]);
     lua_rawset(L, -3);
-    const std::pair<const char*, float> cam[3] = {{"distance", s.camera.distance}, {"heading", s.camera.heading}, {"pitch", s.camera.pitch}};
+    const std::pair<const char*, float> cam[4] = {{"distance", s.camera.distance}, {"heading", s.camera.heading}, {"pitch", s.camera.pitch},
+                                                    {"farthestZoom", s.camera.farthestZoom}};
     for (const auto& [key, value] : cam) {
       lua_pushstring(L, key);
       lua_pushnumber(L, value);

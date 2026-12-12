@@ -87,6 +87,9 @@ ForkThread(function()
     views = moho64ui_Views()
     check("the views follow their cameras: the right one's looks at the commander",
         views[2] and near(views[2].camera.target[1], pos[1], 3) and near(views[2].camera.target[3], pos[3], 3), true)
+    -- (render's request 93: the farthest zoom goes with each view's camera, for the zoom at which the icons come in)
+    check("each view's camera carries its farthest zoom",
+        near(views[1].camera.farthestZoom, cam:GetMaxZoom(), 0.01) and near(views[2].camera.farthestZoom, cam2:GetMaxZoom(), 0.01), true)
     local s = R:Project(pos)
     local sx, sy = R.Left() + s.x, R.Top() + s.y
     check("the commander projects into the right view", s.x > 0 and s.x < R.Width() and s.y > 0 and s.y < R.Height(), true)
@@ -191,6 +194,8 @@ ForkThread(function()
     WaitFrames(3)
     check("split with the follow camera: three views", kinds(moho64ui_Views()), "main split inset")
     check("the inset is view 2 then", moho64ui_FollowCamState().view, 2)
+    check("the inset's camera carries the main camera's farthest zoom",
+        near(moho64ui_Views()[3].camera.farthestZoom, GetCamera('WorldCamera'):GetMaxZoom(), 0.01), true)
     moho64ui_Key(314)
     WaitFrames(2)
     check("unsplit: the main view and the inset again", kinds(moho64ui_Views()), "main inset")

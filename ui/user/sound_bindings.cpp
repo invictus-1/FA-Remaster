@@ -15,6 +15,7 @@
 
 #include "core/log.h"
 #include "script/lua.hpp"
+#include "script/script_state.h"
 #include "sim/blueprints.h"
 #include "sound/sound_system.h"
 #include "user/bindings.h"
@@ -340,6 +341,32 @@ int l_SoundMix(lua_State* L) {
   return 1;
 }
 
+// moho64ui_SoundTrace(file | seed [, frames]) -> the samples' hash, a text of the time each kind of call took: a list of
+// calls (MOHO64UI_SOUND_TRACE's file, or one made by chance from a seed) played through a sound system of its own,
+// without a device (user/sound_trace.h). Only in a run with a test script.
+int l_SoundTrace(lua_State* L) {
+  if (!g_testFileWrites) return 0;
+  const Vfs* vfs = ScriptState::From(L)->vfs();
+  std::vector<sound::SoundCall> calls;
+  if (lua_type(L, 1) == LUA_TNUMBER) calls = sound::RandomCalls(vfs, static_cast<uint32_t>(lua_tonumber(L, 1)), static_cast<int>(luaL_optnumber(L, 2, 2000)));
+  else if (!sound::ReadCalls(luaL_checkstring(L, 1), &calls)) return 0;
+  const sound::TraceResult r = sound::PlayCalls(vfs, calls);
+  char hash[32], line[200];
+  std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(r.samples));
+  std::snprintf(line, sizeof line, "%d frames, %d calls, voices %.1f on average, %d at most; mixing %.1f ms, the longest frame's calls %.2f ms", r.frames, r.calls,
+                r.frames ? static_cast<double>(r.voicesSum) / r.frames : 0.0, r.mostVoices, r.mixMs, r.longestFrameMs);
+  std::string text = line;
+  for (int k = 0; k < sound::SoundCall::kKinds; ++k) {
+    const size_t i = static_cast<size_t>(k);
+    if (!r.count[i]) continue;
+    std::snprintf(line, sizeof line, "; %s %d: %.1f ms", sound::SoundCallName(k), r.count[i], r.ms[i]);
+    text += line;
+  }
+  lua_pushstring(L, hash);
+  lua_pushstring(L, text.c_str());
+  return 2;
+}
+
 // moho64ui_SoundDevice(kind, milliseconds [, lostAfterMs, awayMs]) -> what the device says of itself, the frames
 // mixed meanwhile; nil when there is none to be had (or one runs already: a live window's). For tests in a run
 // without a window, which has no device: one is opened here, left to run for that many REAL milliseconds (the run
@@ -420,6 +447,7 @@ void RegisterSoundBindings(lua_State* L) {
   lua_register(L, "moho64ui_SoundPlace", l_SoundPlace);
   lua_register(L, "moho64ui_SoundMix", l_SoundMix);
   lua_register(L, "moho64ui_SoundDevice", l_SoundDevice);
+  lua_register(L, "moho64ui_SoundTrace", l_SoundTrace);
 }
 
 }  // namespace moho::ui

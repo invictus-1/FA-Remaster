@@ -2152,6 +2152,16 @@ void RegisterKeyMapBindings(lua_State* L) {
     lua_pushboolean(S, 1);
     return 1;
   });
+  // moho64ui_BeatParts() -> beats, then seconds so far: the simulation's beats, the picture's, the sounds; the sync's
+  // units and copies, its table read, OnSync, OnBeat (Times(); for measurements)
+  static double FrameTimes::*const kBeatParts[7] = {&FrameTimes::simBeats, &FrameTimes::pictureBeats, &FrameTimes::soundBeats, &FrameTimes::syncUnits,
+                                                     &FrameTimes::syncRead, &FrameTimes::syncScripts, &FrameTimes::syncBeat};
+  lua_register(L, "moho64ui_BeatParts", [](lua_State* S) -> int {
+    const FrameTimes& t = Times();
+    lua_pushnumber(S, t.beats);
+    for (double FrameTimes::*part : kBeatParts) lua_pushnumber(S, t.*part);
+    return 8;
+  });
   lua_register(L, "moho64ui_RestartFrameStats", [](lua_State* S) -> int {  // (user_state.h TakeFrameStatsRestart)
     if (!TestFileWritesAllowed()) {
       lua_pushboolean(S, 0);

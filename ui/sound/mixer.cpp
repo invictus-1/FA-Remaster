@@ -64,6 +64,19 @@ void FileWave::Read(int64_t frame, int count, int16_t* out) {
   }
 }
 
+Mixer::Voice* Mixer::Find(int voice) {
+  auto it = std::lower_bound(voices_.begin(), voices_.end(), voice, [](const Voice& v, int id) { return v.id < id; });
+  return it != voices_.end() && it->id == voice ? &*it : nullptr;
+}
+
+template <typename Pred>
+void Mixer::EraseIf(Pred pred) {
+  auto keep = std::remove_if(voices_.begin(), voices_.end(), pred);
+  if (keep == voices_.end()) return;
+  gone_.fetch_add(static_cast<uint64_t>(voices_.end() - keep), std::memory_order_release);
+  voices_.erase(keep, voices_.end());
+}
+
 int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loops, int category, int delayMs, int sound) {
   if (!wave || wave->frames <= 0 || wave->channels < 1) return 0;
   Voice v;
@@ -82,26 +95,24 @@ int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loop
 
 void Mixer::Start(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (Voice& v : voices_)
-    if (v.id == voice) v.started = true;
+  if (Voice* v = Find(voice)) v->started = true;
 }
 
 void Mixer::SetTimeCurves(int voice, std::shared_ptr<const TimeCurves> curves) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (Voice& v : voices_)
-    if (v.id == voice) {
-      v.curves = std::move(curves);
-      v.envelope = v.curves ? Linear(v.curves->Decibels(v.curves->attackFromMs, -1)) : 1.0f;
-      v.envelopeLeft = 0;
-    }
+  if (Voice* v = Find(voice)) {
+    v->curves = std::move(curves);
+    v->envelope = v->curves ? Linear(v->curves->Decibels(v->curves->attackFromMs, -1)) : 1.0f;
+    v->envelopeLeft = 0;
+  }
 }
 
 void Mixer::Stop(int voice, bool immediate) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    for (Voice& v : voices_) {
-      if (v.id != voice || immediate || !v.curves || v.curves->releaseMs <= 0 || !v.started || v.delay > 0) continue;
-      if (v.releasing < 0) v.releasing = 0, v.envelopeLeft = 0;  // its release, by its curves
+    Voice* v = Find(voice);
+    if (v && !immediate && v->curves && v->curves->releaseMs > 0 && v->started && v->delay <= 0) {
+      if (v->releasing < 0) v->releasing = 0, v->envelopeLeft = 0;  // its release, by its curves
       return;
     }
   }
@@ -110,31 +121,21 @@ void Mixer::Stop(int voice, bool immediate) {
 
 void Mixer::FadeOut(int voice, float ms) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (size_t i = 0; i < voices_.size(); ++i) {
-    Voice& v = voices_[i];
-    if (v.id != voice) continue;
-    if (!v.started || v.delay > 0) {
-      voices_.erase(voices_.begin() + static_cast<long>(i));  // it never sounded
-      return;
-    }
-    v.fadeStep = std::max(v.fadeStep, 1.0f / (kRate * std::max(0.005f, ms / 1000.0f)));
+  Voice* v = Find(voice);
+  if (!v) return;
+  if (!v->started || v->delay > 0) {
+    EraseIf([voice](const Voice& one) { return one.id == voice; });  // it never sounded
+    return;
   }
+  v->fadeStep = std::max(v->fadeStep, 1.0f / (kRate * std::max(0.005f, ms / 1000.0f)));
 }
 
 void Mixer::FadeOutSound(int sound, float ms) {
   std::lock_guard<std::mutex> lock(mutex_);
   const float step = 1.0f / (kRate * std::max(0.005f, ms / 1000.0f));
-  for (size_t i = 0; i < voices_.size();) {
-    Voice& v = voices_[i];
-    if (v.sound != sound) {
-      ++i;
-    } else if (!v.started || v.delay > 0) {
-      voices_.erase(voices_.begin() + static_cast<long>(i));  // it never sounded
-    } else {
-      v.fadeStep = std::max(v.fadeStep, step);
-      ++i;
-    }
-  }
+  EraseIf([sound](const Voice& v) { return v.sound == sound && (!v.started || v.delay > 0); });  // they never sounded
+  for (Voice& v : voices_)
+    if (v.sound == sound) v.fadeStep = std::max(v.fadeStep, step);
 }
 
 // What a voice's curves give `ahead` frames from now.
@@ -147,37 +148,49 @@ float Mixer::EnvelopeAt(const Voice& v, int64_t ahead) const {
 void Mixer::StopAll() {
   std::lock_guard<std::mutex> lock(mutex_);
   for (Voice& v : voices_) v.fadeStep = 1.0f / (kRate * 0.005f);
-  voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return !v.started || v.delay > 0; }), voices_.end());
+  EraseIf([](const Voice& v) { return !v.started || v.delay > 0; });
 }
 
 void Mixer::Place(int voice, float left, float right) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (Voice& v : voices_)
-    if (v.id == voice) v.left = left, v.right = right;
+  if (Voice* v = Find(voice)) v->left = left, v->right = right;
+}
+
+void Mixer::PlaceAll(std::vector<Placing>* placings) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (Placing& p : *placings) {
+    Voice* v = Find(p.voice);
+    p.alive = v != nullptr;
+    if (v) v->left = p.left, v->right = p.right;
+  }
+}
+
+void Mixer::ForgetEnded(std::map<int, std::vector<int>>* sounds) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (auto it = sounds->begin(); it != sounds->end();) {
+    bool alive = false;
+    for (int voice : it->second) alive = alive || Find(voice) != nullptr;
+    it = alive ? std::next(it) : sounds->erase(it);
+  }
 }
 
 bool Mixer::PlaceOf(int voice, float* left, float* right) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (const Voice& v : voices_)
-    if (v.id == voice) {
-      *left = v.left, *right = v.right;
-      return true;
-    }
-  return false;
+  const Voice* v = Find(voice);
+  if (!v) return false;
+  *left = v->left, *right = v->right;
+  return true;
 }
 
 bool Mixer::Alive(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (const Voice& v : voices_)
-    if (v.id == voice) return true;
-  return false;
+  return Find(voice) != nullptr;
 }
 
 bool Mixer::Ready(int voice) {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (const Voice& v : voices_)
-    if (v.id == voice) return !v.wave || v.wave->Ready();
-  return true;
+  const Voice* v = Find(voice);
+  return !v || !v->wave || v->wave->Ready();
 }
 
 // (The voices lie in the order they were added and a sound's voices are added together, so a sound's number, its
@@ -195,6 +208,11 @@ int Mixer::CountOf(int category, int* oldest, int* voices) {
   }
   if (voices) *voices = count;
   return n;
+}
+
+int Mixer::Voices() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return static_cast<int>(voices_.size());
 }
 
 std::string Mixer::Describe() {
@@ -304,7 +322,7 @@ void Mixer::Mix(int16_t* out, int frames) {
       }
     }
   }
-  voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return !v.wave; }), voices_.end());
+  EraseIf([](const Voice& v) { return !v.wave; });
   // Many sounds at once can add up to more than the output holds (the game's files make its
   // Global category louder than recorded, and a loud select sound over the music goes over).
   // Cutting the tops off is heard as crackle, so the whole is turned down for that moment

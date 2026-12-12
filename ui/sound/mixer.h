@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -111,6 +112,17 @@ class Mixer {
   // top of its own loudness (a sound of the world, as the listener moves; 1 and 1 at first).
   void Place(int voice, float left, float right);
   bool PlaceOf(int voice, float* left, float* right);  // (false: no such voice)
+  // Place for many voices at once, under one lock; each is told whether its voice still is (Alive).
+  struct Placing {
+    int voice = 0;
+    float left = 1, right = 1;
+    bool alive = false;
+  };
+  void PlaceAll(std::vector<Placing>* placings);
+  // How many voices are gone since the mixer began: unchanged, every voice that was alive still is.
+  uint64_t Gone() const { return gone_.load(std::memory_order_acquire); }
+  // Of sounds kept by their voices' numbers, those with no voice left are taken out (under one lock).
+  void ForgetEnded(std::map<int, std::vector<int>>* sounds);
   // How many SOUNDS of a category sound or wait (a sound of several tracks is one: the sound library's limit is on
   // a category's sounds, not on their tracks), and the oldest of them (its first voice's number; 0: none). Those
   // being stopped are not counted. `voices`: how many voices those sounds are.
@@ -122,6 +134,7 @@ class Mixer {
   // The next `frames` frames (stereo: 2 * frames values).
   void Mix(int16_t* out, int frames);
   int64_t framesMixed() const { return framesMixed_; }
+  int Voices();  // how many voices there are (for tests)
   // For a look at what is playing: one line per voice (its category, loudness, place, how far in).
   std::string Describe();
 
@@ -144,8 +157,14 @@ class Mixer {
     int envelopeLeft = 0;    // frames until it is worked out again
   };
   float EnvelopeAt(const Voice& v, int64_t ahead) const;
+  // The voice of a number, null when it is no more (with the lock held). The voices lie in the order they were added,
+  // so their numbers go up along the list.
+  Voice* Find(int voice);
+  template <typename Pred>
+  void EraseIf(Pred pred);  // (the voices that go are counted: Gone)
   std::mutex mutex_;
-  std::vector<Voice> voices_;
+  std::vector<Voice> voices_;  // (by rising number)
+  std::atomic<uint64_t> gone_{0};
   std::vector<float> gains_;
   std::vector<bool> paused_;
   std::vector<float> sum_;

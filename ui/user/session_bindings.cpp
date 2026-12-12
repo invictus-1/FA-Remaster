@@ -7,6 +7,7 @@
 // and the front end's answers stay (no session, tick 0).
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -951,8 +952,17 @@ void UserState::DeliverSync(const std::string& blob) {
     ~Delivering() { on = false; }
   } delivering(deliveringSync_);
   ++syncCount;
+  using Clock = std::chrono::steady_clock;
+  const auto t0 = Clock::now();
+  auto from = t0;
+  auto part = [&from](double* sum) {
+    const auto now = Clock::now();
+    *sum += std::chrono::duration<double>(now - from).count();
+    from = now;
+  };
   RefreshUserUnits(L);
   CopyFromSimulation();
+  part(&Times().syncUnits);
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
   lua_getglobal(L, "Sync");
@@ -962,6 +972,7 @@ void UserState::DeliverSync(const std::string& blob) {
     lua_newtable(L);
   }
   lua_setglobal(L, "Sync");
+  part(&Times().syncRead);
   lua_getglobal(L, "OnSync");
   if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
@@ -969,6 +980,7 @@ void UserState::DeliverSync(const std::string& blob) {
   // The selection after the sync (CWldSession::DoBeat: OnSync() at 0x8950a3, CheckForNecessaryUIRefresh at 0x89570a):
   // its dead units leave it, and a unit's request to make its panels again reaches the script (user_units.cpp).
   CheckForNecessaryUIRefresh(L);
+  part(&Times().syncScripts);
   // Then the beat itself: gamemain.OnBeat() runs what the panels registered to do every beat
   // (the original calls it by name, FA exe 0x83dd08). Inferred: that it follows the sync.
   if (gameInterface) {
@@ -982,6 +994,8 @@ void UserState::DeliverSync(const std::string& blob) {
     }
   }
   lua_settop(L, top);
+  part(&Times().syncBeat);
+  Times().syncMost = std::max(Times().syncMost, std::chrono::duration<double>(from - t0).count());
 }
 
 std::string ArmyColorOf(lua_State* L, int army) {

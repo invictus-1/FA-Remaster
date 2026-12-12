@@ -710,6 +710,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     if (warmUp && steadyFrames == warmUp) {
       start = Clock::now();
       drawSeconds = presentSeconds = frameSeconds = renderSeconds = hostSeconds = 0;
+      Times().soundBeatMost = Times().syncMost = 0;
       timesBefore = Times();
       statsFrom = frames;
       frameMs.clear();
@@ -827,6 +828,12 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
       Logf(LogLevel::Info, "moho64ui: window: %d beats: %.2f ms each the simulation's, %.2f ms the picture's update, %.2f ms the sounds",
            beats, (now.simBeats - timesBefore.simBeats) * 1000.0 / beats, (now.pictureBeats - timesBefore.pictureBeats) * 1000.0 / beats,
            (now.soundBeats - timesBefore.soundBeats) * 1000.0 / beats);
+    if (beats > 0)
+      Logf(LogLevel::Info, "moho64ui: window: a beat's sync to the scripts: %.3f ms its units and copies, %.3f ms its table read, %.3f ms OnSync, "
+           "%.3f ms OnBeat; the most of one beat: %.2f ms the sounds, %.2f ms the sync",
+           (now.syncUnits - timesBefore.syncUnits) * 1000.0 / beats, (now.syncRead - timesBefore.syncRead) * 1000.0 / beats,
+           (now.syncScripts - timesBefore.syncScripts) * 1000.0 / beats, (now.syncBeat - timesBefore.syncBeat) * 1000.0 / beats,
+           now.soundBeatMost * 1000.0, now.syncMost * 1000.0);
     Logf(LogLevel::Info, "moho64ui: window: %d of %d frames showed the world standing still (the next beat not there yet)",
          now.heldPictures - timesBefore.heldPictures, counted);
   }

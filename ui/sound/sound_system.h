@@ -11,6 +11,7 @@
 // sound banks read, the wave banks mapped into memory; a wave bank made for streaming (the music)
 // is read from its file as it plays.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -25,6 +26,7 @@
 #include "sound/device.h"
 #include "sound/mixer.h"
 #include "sound/remastered.h"
+#include "user/sound_trace.h"
 #include "sound/xact.h"
 
 namespace moho {
@@ -89,12 +91,18 @@ class SoundSystem {
   // cue. It plays only while it can be heard from where the listener is.
   void SetLoop(uint32_t entity, const std::string& bank, const std::string& cue, const float position[3]);
   void MoveLoop(uint32_t entity, const float position[3]);
+  // Many at once, the entities' numbers rising (a beat's, up to a few thousand: each is found beside the one before).
+  struct LoopMove {
+    uint32_t entity = 0;
+    float position[3] = {0, 0, 0};
+  };
+  void MoveLoops(const std::vector<LoopMove>& moves);
   bool HasLoops() const { return !loops_.empty(); }
   // The entities with a running sound, in order (a copy, for the beats' thread: GameSession::DecideBeatSounds).
   std::vector<uint32_t> LoopEntities() const {
     std::vector<uint32_t> ids;
     ids.reserve(loops_.size());
-    for (const auto& entry : loops_) ids.push_back(entry.first);  // (a std::map: in order already)
+    for (const Loop& loop : loops_) ids.push_back(loop.entity);
     return ids;
   }
   // The check for running sounds left behind (GameSession::CheckLoopEntities, every tenth beat): how many of the
@@ -104,8 +112,8 @@ class SoundSystem {
   int goneLoops() const { return goneLoops_; }
   int goneLoopsMost() const { return goneLoopsMost_; }
   std::string LoopName(uint32_t entity) const {
-    auto it = loops_.find(entity);
-    return it == loops_.end() ? std::string() : it->second.bank + "/" + it->second.cue;
+    const size_t at = LoopAt(entity);
+    return at < loops_.size() && loops_[at].entity == entity ? loopCues_[at].bank + "/" + loopCues_[at].cue : std::string();
   }
   void StopWorld();
   // The world's sounds off or on (the scripts' DisableWorldSounds / EnableWorldSounds: FAF's score screen switches
@@ -164,9 +172,31 @@ class SoundSystem {
     double mappedMB = 0, readWholeMB = 0, touchedMB = 0, touchedHereMB = 0, longestPlayMs = 0;
   };
   BankStats bankStats() const;
+  void StartTrace(const std::string& file);  // (MOHO64UI_SOUND_TRACE; user/sound_trace.h)
   void ResetLongestPlay() { longestPlayMs_ = 0; }
 
  private:
+  // (tests) MOHO64UI_SOUND_TRACE: the calls from outside, written as they come (user/sound_trace.h); those this class makes
+  // to its own functions are not (traceDepth_).
+  struct Traced {
+    Traced(SoundSystem* system, SoundCall::Kind kind) : s(system) {
+      if (!s->trace_) return;
+      on = s->traceDepth_ == 0;
+      ++s->traceDepth_, counted = true;
+      if (on) call.kind = kind;
+    }
+    ~Traced() {
+      if (counted) --s->traceDepth_;
+      if (on) WriteCall(s->trace_, call);
+    }
+    Traced(const Traced&) = delete;
+    Traced& operator=(const Traced&) = delete;
+    SoundSystem* s;
+    bool on = false, counted = false;
+    SoundCall call;
+  };
+  std::FILE* trace_ = nullptr;
+  int traceDepth_ = 0;
   struct WaveBank {
     WaveBankInfo info;
     std::string hostPath;                         // streaming: the file it is read from
@@ -194,17 +224,31 @@ class SoundSystem {
     float position[3] = {0, 0, 0};
     std::vector<uint32_t> curves;
   };
+  // An entity's running sound. A big game has thousands, gone through every frame (UpdateWorld) and moved every beat:
+  // so they lie side by side by rising entity, what is seldom read (LoopCue) in a list of its own beside them.
   struct Loop {
-    std::string bank, cue;
+    uint32_t entity = 0;
     float position[3] = {0, 0, 0};
     int handle = 0;
     int hum = -1;  // 1: a working building's hum (the "ActiveLoops" categories), 0: not, -1: not looked up yet
   };
-  int PlayCue(const std::string& bank, const std::string& cue, bool prepareOnly, const float* position);
+  struct CueRef {  // a cue found in its bank; good while banksTaken_ is what it was then
+    Bank* bank = nullptr;
+    const CueDef* cue = nullptr;
+    int taken = -1;
+  };
+  struct LoopCue {
+    std::string bank, cue;
+    CueRef ref;
+  };
+  size_t LoopAt(uint32_t entity) const {  // its place in loops_, or where it would come
+    return static_cast<size_t>(std::lower_bound(loops_.begin(), loops_.end(), entity, [](const Loop& l, uint32_t e) { return l.entity < e; }) - loops_.begin());
+  }
+  int PlayCue(const std::string& bank, const std::string& cue, bool prepareOnly, const float* position, CueRef* ref = nullptr);
   // A world sound's loudness (decibels) and its share for each ear, from the listener's place.
   float Heard(const std::vector<uint32_t>& curves, const float position[3], float* left, float* right) const;
   void UpdateWorld();
-  bool MayStartLoop(const float position[3]) const;
+  bool MayStartLoop(const float position[3], float eyeDistance /* from the camera's eye to where it looks */) const;
   float ByCamera(const std::vector<uint32_t>& curves) const;
   void ApplyGains();
   void PopDuck(bool all);
@@ -222,10 +266,14 @@ class SoundSystem {
   std::map<std::string, std::unique_ptr<Bank>> banks_;
   std::map<std::string, std::unique_ptr<WaveBank>> waveBanks_;
   std::map<int, std::vector<int>> handles_;  // a playing cue's voices
+  uint64_t endedAt_ = 0;  // Mixer::Gone when handles_ was last gone through for cues that have ended
+  std::vector<Mixer::Placing> placings_;  // (ApplyGains' own, kept for its memory)
   std::map<uint32_t, Curve> curves_;         // the global settings' curves, by offset
   std::map<int, Placed> placed_;             // the world's playing sounds, by handle
   std::map<int, std::vector<uint32_t>> byCamera_;  // sounds not placed that follow the camera's distance or the duck: those curves
-  std::map<uint32_t, Loop> loops_;           // the entities' running sounds
+  std::vector<Loop> loops_;                  // the entities' running sounds, by rising entity
+  std::vector<LoopCue> loopCues_;            // what each of them plays (the same places)
+  int banksTaken_ = 0;                       // counted up when sound banks are let go of (CueRef)
   float eye_[3] = {0, 0, 0}, focus_[3] = {0, 0, 0}, right_[3] = {1, 0, 0}, zoom_ = 100;
   bool listening_ = false;  // SetListener was called: before that nothing of the world is heard
   // The duck (see Duck): its value now (0..1), its ramp (0 still, 1 going down, 2 coming back),

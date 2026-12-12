@@ -23,6 +23,7 @@
 #include "draw/draw.h"
 #include "maui/world_source.h"
 #include "script/lua.hpp"
+#include "sound/sound_system.h"
 
 namespace moho {
 class CommandStream;
@@ -48,9 +49,6 @@ namespace moho::ui {
 class NetGameLink;
 struct NetEvents;
 
-namespace sound {
-class SoundSystem;
-}
 class ReplayTimelineSource;
 struct ReadyUnitViews;
 class Backdrop;
@@ -644,10 +642,11 @@ class GameSession {
   // or here), then done in the sound system here. loopEntities_ / seekingAtBeat_: the sound system's running
   // sounds and the timeline's jump as they were when the beat began (the beats' thread does not ask the sound system).
   struct SoundAction {
-    enum Kind : uint8_t { Play, Loop, Move } kind = Play;
+    enum Kind : uint8_t { Play, Loop, Moves } kind = Play;
     uint32_t entity = 0;
     std::string bank, cue;
     float position[3] = {0, 0, 0};
+    std::vector<sound::SoundSystem::LoopMove> moves;  // (Moves: the beat's running sounds that follow their units, by rising entity)
   };
   void DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out);  // (the session's sim_, or the loading one's)
   void ApplyBeatSounds(const std::vector<SoundAction>& actions);

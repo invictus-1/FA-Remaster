@@ -101,6 +101,23 @@ struct ReadyUnitViews {
   uint32_t tick = 0;         // its tick then (after the beat)
   int reconArmy = 0;         // each view's `recon` is for this army (1-based; 0: none, an observer's)
   bool fresh = false;
+  // The units' states the interface wants copied at that sync (RefreshUnitCopies), read on the beats' thread too
+  // (2026-12-12: 0.7 ms a beat of the frames' thread at 2,800 units): `asked` is what the interface expects to need at
+  // the next sync, by rising id, written at each sync; `states` those units' as the beat left them, in the same order.
+  // A unit the interface needs and did not ask for is read at the sync, as all were before.
+  struct Asked {
+    uint32_t id = 0;
+    bool restrictions = false;  // it builds: what it may not build too
+  };
+  struct State {
+    uint32_t id = 0;
+    bool there = false;         // UnitStateOf's answer
+    bool restrictions = false;  // `restricted` was read
+    UnitStateView state;
+    std::vector<std::string> restricted;  // UnitRestrictedBlueprints
+  };
+  std::vector<Asked> asked;
+  std::vector<State> states;
 };
 
 class UserState {
@@ -1012,6 +1029,10 @@ struct FrameTimes {
   double simLuaKB = 0;   // the simulation's Lua heap after the last beat (lua_getgccount; the stats overlay)
   // the game's beats: the simulation's own, the picture's per-beat update, the sounds
   double simBeats = 0, pictureBeats = 0, soundBeats = 0;
+  // the beat's sync to the interface's scripts (UserState::DeliverSync), in its parts: the units' objects and the copies
+  // from the simulation, the sync's table read, OnSync and the panels' refresh, OnBeat; and the whole most of one beat
+  double syncUnits = 0, syncRead = 0, syncScripts = 0, syncBeat = 0;
+  double soundBeatMost = 0, syncMost = 0;  // (since the program's start: RestartFrameStats sets them to 0)
   int beats = 0;
 };
 FrameTimes& Times();
