@@ -12,8 +12,8 @@ every item of the pass, by chat, with its state. **done** = landed with the thre
 measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
 writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
 
-Where we are (2026-12-11 16:30): engine 1 done, 1 dropped, 5 open; renderer 1 done, 1 working, 5 open; ui 1 done, 1 not
-reproduced, 1 working, 6 open; plus the shared measures. Roughly the first quarter of the pass.
+Where we are (2026-12-11 19:35): engine 1 done, 1 dropped, 5 open; renderer 1 done, 1 working, 5 open; ui 2 done, 1 not
+reproduced, 1 next, 5 open; plus the shared measures. Roughly the first quarter of the pass.
 
 **Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
 batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
@@ -48,7 +48,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); two diagnostics landed (3ff8e615): the next freeze names itself |
 | U2 | The beat's frames on the frame thread (~6 ms) | next |
 | U3 | The mouse asked ~3 times a frame: world views without walking the control tree | done (row 2, 5fc4f07b) |
-| U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | working (the replay done, 5fd143e0; late-part pairs running) |
+| U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | done (late part, 4K, memory below); the converter 5fd143e0 + ccd086e9 lands 12-12 |
 | U5 | The interface's drawing (1.41 ms a frame) | later |
 | U6 | Idle cost at 5,000 units | later |
 | U7 | The load / Host Game (325 ms) | later |
@@ -144,7 +144,23 @@ Yardstick for now: a fixed scene (Chris's mods session, 1080p window, idle, CPUs
 Notes (ui): the whole frame is paced by the screen on this scene, so it does not move; the gain shows where the processor
 sets the pace. Clicks measured before any fix on the same scene: a click 0.2 ms, the Spawn menu opening 20 ms, a key in its
 filter 3-11 ms (FAF's own script over 1,335 blueprints), selecting the ACU 9-11 ms: Chris's stalls of 12-03 (0.3-1.8 s)
-were not reproduced; the window-message notes of row 1 name them the next time. Memory not measured yet.
+were not reproduced; the window-message notes of row 1 name them the next time. Memory: below.
+
+The late part of replay 42 (game seconds 1780-1960, window, CPUs 0-15; ms a frame), measured 2026-12-11 by the ui:
+
+| # | size | state | interface scripts | drawing the interface | frame middle / 95 % / 99 % | same behaviour |
+|---|---|---|---|---|---|---|
+| 0 | 1080p | before (f129fc04), two runs | 0.67 / 0.59 | 1.77 / 1.60 | 24.4 / 46.8 / 55.8 (disturbed), 24.5 / 30.4 / 39.0 | - |
+| 2 | 1080p | 5fc4f07b, two runs | 0.42 / 0.43 | 1.50 / 1.52 | 23.7 / 29.0 / 32.3, 24.3 / 30.2 / 36.8 | yes: check build, full suite |
+| 0 | 4K | before, one run | 0.95 | 1.52 | 24.3 / 29.4 / 31.8 | - |
+| 2 | 4K | 5fc4f07b, one run | 0.90 | 1.49 | 24.6 / 29.8 / 32.3 | yes |
+
+The interface's scripts got cheaper at 1080p; at 4K it hardly shows, in one run each, and why is not known yet: no result.
+The whole frame does not move: about 21 of its 24 ms are the processor's work to show the world picture, so 4K and 1080p are
+alike, and that is where this game's frame rate is to be won.
+
+Memory over that game at 4K, start -> end: working set 4.9 -> 6.2 GB, private 8.3 -> 13.0 GB, the same before and after the
+fix. The interface's Lua goes between 105 and 218 MB with no trend, so the growth is not there; where it is, is not known yet.
 
 ## The original against ours
 
