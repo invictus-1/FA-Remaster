@@ -187,6 +187,14 @@ class Lights {
   // list emptied (before it is filled anew for another Build of the same frame).
   bool LargeReach(float* x0, float* z0, float* x1, float* z1) const;
   void StandsNone() { hulls_.clear(); }
+  // [tablethreads] (the optimisation pass, 2026-12-11) The tables Build makes (the ground tables of lights that moved or
+  // are new, and the second tables where what stands near a light moved) made on `tableThreads` threads: 1 (the default
+  // until timed) one by one on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread. All of
+  // the frame's choices (which table each light keeps, which are made anew) are made first, one by one, as before; then
+  // the tables, each from its own inputs into its own place: the same buffer to the bit either way (HashInto's check).
+  int tableThreads = 1;
+  // (checks: MOHO64_DEBUG_LIGHTHASH) the buffer the last Build handed the card, hashed
+  uint64_t BufferHash() const;
   int hullTables = 0;      // lights with a second table in the last Build
   int hullTablesMost = 0;  // (the most in one Build so far; and second tables made in all)
   int hullMadeAll = 0;
@@ -235,7 +243,18 @@ class Lights {
   const std::vector<Vec3>* Ramp(const std::string& path);
   // [lightshade] a light's ground table: n x n squares, two heights each (nothing seen below, all above)
   // ([hullshade] `raised`: n x n heights the ground is at least in each square, what stands there; null: the ground alone)
-  void ShadeTable(Vec3 at, float radius, int n, float* lines, const float* raised = nullptr);
+  // ([tablethreads] `slopes`: its working room, the caller's own: tables may be made side by side)
+  void ShadeTable(Vec3 at, float radius, int n, float* lines, const float* raised, std::vector<float>* slopes) const;
+  // [tablethreads] Build's tables to make, once all of the frame's choices are made: a light's ground table (`hull` false)
+  // or its second one with what stands laid on it (`hull`), into shades_[table]; `light` its light, `ms` what it took
+  struct TableJob {
+    size_t table = 0;
+    uint32_t light = 0;
+    bool hull = false;
+    double ms = 0;
+  };
+  std::vector<TableJob> tableJobs_;
+  void MakeTables(const std::function<void(const TableJob&, std::vector<float>*)>& raise);
   struct Shade {
     Vec3 position;
     float radius = 0;
@@ -252,9 +271,7 @@ class Lights {
   // (the boxes sorted into squares of the ground, so that a light looks only at those near it: a late game has
   // thousands, and sixty lights)
   std::vector<uint32_t> hullFirst_, hullItems_;
-  std::vector<float> shadeRaised_;  // (the boxes laid over a table's squares: Build's working room)
   std::vector<Shade> shades_;  // (tables kept: a light that stands where it stood keeps its own)
-  std::vector<float> shadeSlopes_;  // (ShadeTable's working room)
   const uint16_t* shadeHeights_ = nullptr;  // (the heights the tables kept were made from: another map's are let go of)
   uint64_t shadeBuild_ = 0;
 

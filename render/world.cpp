@@ -599,6 +599,7 @@ void World::RestartGame() {
   // what was looked up by the blueprints' places in the frames (SetLooks empties six; the new game's first looks come later)
   iconKinds_.clear();
   unitModels_.clear();
+  unitKinds_.clear();  // [unitkinds]
   meshNames_.clear();  // [meshnames]
   shotModels_.clear();
   entityModels_.clear();
@@ -838,6 +839,7 @@ void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   if (&looks != &looksKept_) looksKept_.insert(looksKept_.end(), looks.begin(), looks.end());  // [devicelost] (Keep)
   iconKinds_.clear();  // (what was looked up before may look different now)
   unitModels_.clear();
+  unitKinds_.clear();  // [unitkinds]
   meshNames_.clear();  // [meshnames]
   shotModels_.clear();
   entityModels_.clear();
@@ -4952,9 +4954,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // faction's shield colour (the original's ShieldCybran for the UEF and Cybran, ShieldAeon for the Aeon and Seraphim)
       bool cloaked = false;
       if (cloakLook && fractionComplete >= 1 && !asRemembered) cloaked = (MeshName(frame, u.mesh) & 4) != 0;  // [meshnames]
-      const std::string side = cloaked || stealthLook ? UnitFaction(blueprint) : std::string();
       if (cloaked) {
         ++cloakedNow_;
+        const std::string side = UnitFaction(blueprint);
         const Vec3 tint = side == "aeon" || side == "seraphim" ? Vec3{0.75f, 1.0f, 0.7f} : Vec3{0.6f, 0.82f, 1.0f};
         meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale), color, 1.25f, &pose, &tint, nullptr, u.id + 1);
         meshes.SeeThroughGhost();
@@ -4998,7 +5000,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         MarkOutline(model, drawAt, IconColor(u.Army(), color), building, u.id, u.blueprint < iconKinds_.size() ? iconKinds_[u.blueprint] : nullptr);
       if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
         // [violetveil] (a Cybran unit's: the original's violet crackle; the others' the pale cyan shimmer)
-        const bool violet = violetVeil && side == "cybran";
+        const bool violet = violetVeil && UnitFaction(blueprint) == "cybran";
         const Vec3 tint = violet ? Vec3{0.46f, 0.30f, 0.95f} : Vec3{0.35f, 0.62f, 0.78f};
         // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
         // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
@@ -5012,7 +5014,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       }
       if (u.fractionComplete >= 1 && u.Seen() && !cloaked) AddLamps(model, drawAt, drawTurn, &pose, &color, u.id, building);  // ([stealthlook] a cloaked one: none)  // ([lift] riding the waves with it)
       // (movement dust: what the army sees moving raises dust, spray or contrails)
-      if (dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) dust.AddUnit(u.id, blueprint, model, position, orientation);
+      if (dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
+        dust.AddUnit(u.id, blueprint, model, position, orientation, &KindKept(u.blueprint, model, frame.blueprints->size()).dust);
       // ([surf] a ship at speed throws spray off its bow)
       // ([hulls] riding the lifted waves: off the sea where it meets the bow)
       if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
@@ -5410,11 +5413,14 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
 void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation) {
   if (blueprint.empty() || !model || !model->ok) return;
   // (a walker by the bones that stand for its feet, where its pose has them)
-  const std::string& path = models.UnitBlueprintPath(blueprint);
+  UnitKind& kind = KindKept(u.blueprint, model, frame.blueprints->size());  // [unitkinds]
+  if (!kind.path) kind.path = &models.UnitBlueprintPath(blueprint);
+  const std::string& path = *kind.path;
+  if (!kind.feet) kind.feet = &trackField.FootBones(model, path);
   Vec3 feet[8];
   float turns[8] = {};  // [hdprints] (how far each foot is turned from the unit's way, from its rest: its own sole turned with it)
   int footCount = 0;
-  for (uint32_t b : trackField.FootBones(model, path)) {
+  for (uint32_t b : *kind.feet) {
     // (at rest, unless the pose moves it; the way from this beat's pose to the next's, as the model is drawn)
     Vec3 now = model->bones[b].position * model->scale, next = now;
     Quat turned = model->bones[b].rotation;
@@ -5429,7 +5435,7 @@ void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string&
     turns[footCount] = std::fabs(way.x) + std::fabs(way.z) > 1e-3f ? std::atan2(way.x, way.z) : 0.0f;
     feet[footCount++] = position + Rotate(orientation, now + (next - now) * frame.blend);
   }
-  trackField.AddUnit(u.id, path, position, orientation, (model->boundsMax - model->boundsMin) * model->scale, feet, footCount, model, turns);
+  trackField.AddUnit(u.id, path, position, orientation, (model->boundsMax - model->boundsMin) * model->scale, feet, footCount, model, turns, &kind.tracks);
 }
 
 // [hitches] (readAhead, world.h) Each frame: the next tiers' models and the pads' materials a step on (at most a texture or

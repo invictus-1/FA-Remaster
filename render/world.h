@@ -1690,6 +1690,23 @@ class World {
     bool known = false;
   };
   std::vector<KnownModel> unitModels_, shotModels_, entityModels_;
+  // [unitkinds] What the units' loop (AddFrame) looked up by a unit's blueprint's name for its tracks and its dust, by the
+  // blueprint's place in the frame's blueprints as the models above, and for the model it was looked up with: every moving
+  // unit's name was put in lower case and looked up some six times a frame. Emptied with the models above.
+  struct UnitKind {
+    const Model* model = nullptr;
+    const std::string* path = nullptr;            // its blueprint's file (ModelCache::UnitBlueprintPath)
+    const std::vector<uint32_t>* feet = nullptr;  // DeepTracks::FootBones
+    DeepTracks::Kind tracks;
+    MovementDust::KeptKind dust = nullptr;
+  };
+  std::vector<UnitKind> unitKinds_;
+  UnitKind& KindKept(uint32_t blueprint, const Model* model, size_t count) {
+    if (blueprint >= unitKinds_.size()) unitKinds_.resize(std::max(count, static_cast<size_t>(blueprint) + 1));
+    UnitKind& k = unitKinds_[blueprint];
+    if (k.model != model) k = UnitKind{}, k.model = model;
+    return k;
+  }
   // [meshnames] What the name of a mesh a script set on a unit says (FrameUnit::mesh, a place in the frame's
   // blueprints), read once a name instead of twice a unit each frame (a copy of the name in lower case each time: FAF
   // sets a mesh on most units): 1 read, 2 a shield's ("shield" in it), 4 a cloak's (it ends "_cloak"). Emptied with

@@ -106,8 +106,24 @@ class DeepTracks {
   // FootBones gives are now, world units; none, or none seen setting down: prints left and right by turns).
   // ([hdprints] `model`: its own prints, Model::prints, where it has them; `footTurns`: how far each foot is turned from
   // the way the unit faces, radians, as decals' headings; none: not turned)
+  // ([unitkinds] `kind`: what was looked up by the blueprint's name for an earlier unit of the same blueprint and model,
+  // kept by the caller and filled here the first time; none: looked up by name each time, as before)
+ private:
+  struct UnitInfo;
+  struct OwnPrint;
+  struct OwnPrints;
+  struct Picture;
+
+ public:
+  struct Kind {  // (what it points to stays: the lists it is in are only ever added to)
+    const UnitInfo* info = nullptr;  // null: not looked up yet
+    bool prints = false;             // its model had prints of its own then
+    const OwnPrints* own = nullptr;
+    const Picture *sole = nullptr, *bandPicture = nullptr;
+    const OwnPrint* band = nullptr;
+  };
   void AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 position, const Quat& orientation, Vec3 size,
-               const Vec3* feet = nullptr, int footCount = 0, const Model* model = nullptr, const float* footTurns = nullptr);
+               const Vec3* feet = nullptr, int footCount = 0, const Model* model = nullptr, const float* footTurns = nullptr, Kind* kind = nullptr);
   // A print a script lays under a unit (CreateSplatOnBone): its picture's name, its middle on the ground, its
   // size (world units) and heading (radians, as decals take it). True: it is pressed into the field (the caller
   // lays no picture of it); false: off, or its picture is not there.
@@ -248,6 +264,7 @@ class DeepTracks {
   void Emit(const Vertex corners[4]);
   const UnitInfo& Info(const std::string& blueprintPath);
   const Picture& PictureOf(const std::string& name, bool hd = false);
+  Kind KindOf(const std::string& blueprintPath, const Model* model);  // [unitkinds]
   float RegionX1(int level) const;
 
   gfx::Device* device_;

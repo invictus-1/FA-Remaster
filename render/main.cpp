@@ -761,6 +761,10 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
+// --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
+//           tableThreads; the same buffer to the bit): 1 (the default for now) on the frames' thread, as before; 0 (or any
+//           other number) the jobs pool's workers and the frames' thread. MOHO64_DEBUG_LIGHTHASH=<file>: the lights' buffer of each frame hashed,
+//           a line a frame (frame, hash, tables made), to compare two runs
 // --record-threads <n>  [mcrec] the units' and scenery's draws of a pass recorded on at most n threads at once
 //           (MeshRenderer::recordThreads, gfx.h's Device::BeginParallel; the same picture): 0 (the default) as many as
 //           the processor gives (the jobs pool's workers and the frames' thread), 1 all on the frames' thread, as before
@@ -1109,6 +1113,7 @@ struct Options {
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
+  int lightTableThreads = 1;            // --light-table-threads [tablethreads]
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -2131,6 +2136,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
+    else if (a == "--light-table-threads") o->lightTableThreads = std::max(atoi(v), 0);  // [tablethreads]
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--texture-detail") o->textureDetail = std::clamp(atoi(v), 0, 2);
     else if (a == "--unit-texture-cap") o->unitTextureCap = std::max(0, atoi(v));  // [texcap]
@@ -3293,6 +3299,7 @@ int main(int argc, char** argv) {
   if (opt.shadowZoomSmooth) world.shadowZoomSteps = false;  // [shadowstep]
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
+  world.lights.tableThreads = opt.lightTableThreads;  // [tablethreads]
   if (opt.cardScenery >= 0) world.cardScenery = opt.cardScenery;  // [gpuscenery] [step2b] (World passes it on each frame)
   if (opt.jobsAwake >= 0) Jobs::awakeMicroseconds = opt.jobsAwake;
   world.frame = opt.frame;
@@ -5647,6 +5654,11 @@ int main(int argc, char** argv) {
     if (!haveMap) DrawTestScene(draw);
     const auto renderStart = std::chrono::steady_clock::now();
     world.Render();
+    if (static FILE* lightHash = getenv("MOHO64_DEBUG_LIGHTHASH") ? fopen(getenv("MOHO64_DEBUG_LIGHTHASH"), "w") : nullptr; lightHash) {  // [tablethreads]
+      fprintf(lightHash, "%llu %016llx %d %d\n", static_cast<unsigned long long>(frameCount), static_cast<unsigned long long>(world.lights.BufferHash()),
+              world.lights.shadeMadeAll, world.lights.hullMadeAll);
+      fflush(lightHash);
+    }
     const auto renderEnd = std::chrono::steady_clock::now();
 
     if (!(automatic && liveBusy) && photoLeft == 0) {  // an automatic run counts its frames from where it was asked to look

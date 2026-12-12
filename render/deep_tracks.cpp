@@ -608,15 +608,13 @@ const DeepTracks::Picture& DeepTracks::PictureOf(const std::string& name, bool h
   return p;
 }
 
-void DeepTracks::AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 position, const Quat& orientation, Vec3 size, const Vec3* feet,
-                         int footCount, const Model* model, const float* footTurns) {
-  if (!on || !atlas_) return;
-  const UnitInfo& info = Info(blueprintPath);
-  walkers_[id] = info.walks;
-  // [hdprints] its own prints, where its model brings them (by its blueprint, copied once; by the unit, for the prints its
-  // scripts lay: AddPrint)
-  const OwnPrints* own = nullptr;
-  if (model && model->prints.Any()) {
+// [unitkinds] What a unit's tracks are made from, by its blueprint and its model: all that is looked up by name.
+DeepTracks::Kind DeepTracks::KindOf(const std::string& blueprintPath, const Model* model) {
+  Kind k;
+  k.info = &Info(blueprintPath);
+  k.prints = model && model->prints.Any();
+  // [hdprints] its own prints, where its model brings them (by its blueprint, copied once)
+  if (k.prints) {
     auto f = ownPrints_.find(blueprintPath);
     if (f == ownPrints_.end()) {
       OwnPrints o;
@@ -629,15 +627,30 @@ void DeepTracks::AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 pos
         printf("render: deep tracks: %s's own prints: tread %s, tyre %s, foot %s\n", blueprintPath.c_str(), f->second.tread.texture.c_str(),
                f->second.tyre.texture.c_str(), f->second.foot.texture.c_str());
     }
-    own = &f->second;
-    unitPrints_[id] = own;
+    k.own = &f->second;
   }
   // (its pictures, where it has them and they could be read)
-  const Picture* sole = own && !own->foot.texture.empty() ? &PictureOf(own->foot.texture, true) : nullptr;
-  if (sole && !sole->texture) sole = nullptr;
-  const OwnPrint* band = own ? (!own->tread.texture.empty() ? &own->tread : !own->tyre.texture.empty() ? &own->tyre : nullptr) : nullptr;
-  const Picture* bandPicture = band ? &PictureOf(band->texture, true) : nullptr;
-  if (bandPicture && !bandPicture->texture) bandPicture = nullptr;
+  const OwnPrints* own = k.own;
+  k.sole = own && !own->foot.texture.empty() ? &PictureOf(own->foot.texture, true) : nullptr;
+  if (k.sole && !k.sole->texture) k.sole = nullptr;
+  k.band = own ? (!own->tread.texture.empty() ? &own->tread : !own->tyre.texture.empty() ? &own->tyre : nullptr) : nullptr;
+  k.bandPicture = k.band ? &PictureOf(k.band->texture, true) : nullptr;
+  if (k.bandPicture && !k.bandPicture->texture) k.bandPicture = nullptr;
+  return k;
+}
+
+void DeepTracks::AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 position, const Quat& orientation, Vec3 size, const Vec3* feet,
+                         int footCount, const Model* model, const float* footTurns, Kind* kept) {
+  if (!on || !atlas_) return;
+  Kind made;
+  Kind& kind = kept ? *kept : made;
+  if (!kind.info || kind.prints != (model && model->prints.Any())) kind = KindOf(blueprintPath, model);
+  const UnitInfo& info = *kind.info;
+  walkers_[id] = info.walks;
+  const OwnPrints* own = kind.own;
+  if (own) unitPrints_[id] = own;  // [hdprints] (by the unit, for the prints its scripts lay: AddPrint)
+  const Picture *sole = kind.sole, *bandPicture = kind.bandPicture;
+  const OwnPrint* band = kind.band;
   if (debug_ && frame_ % 60 == 0)
     printf("render: deep tracks: unit %u (%s): hovers %d flies %d walks %d, %d feet, at %.2f,%.2f, %.2f over the ground %.2f, prints %d\n", id, blueprintPath.c_str(),
            info.hovers, info.flies, info.walks, footCount, position.x, position.z, position.y, groundHeight ? groundHeight(position.x, position.z) : 0.0f,
