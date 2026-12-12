@@ -12,7 +12,7 @@ every item of the pass, by chat, with its state. **done** = landed with the thre
 measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
 writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
 
-Where we are (2026-12-12 07:40): engine 1 done, 1 dropped, 1 working, 8 open; renderer 1 done, 1 working, 5 open; ui 2 done,
+Where we are (2026-12-12 07:36): engine 1 done, 1 dropped, 1 working, 8 open; renderer 1 done, 1 working, 5 open; ui 2 done,
 1 not reproduced, 1 working, 6 open; plus the shared measures. The list grew on 12-12 (E8-E11, U10, S3: items found in the old
 notes), so the share done did not.
 
@@ -66,7 +66,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | # | item | state |
 |---|---|---|
 | S1 | One quiet window from Chris: renderer R2-R4 before/after, the ui's frames, the original against ours | to ask Chris |
-| S3 | Takumi, the map and texture tool: snappy and light too (Chris, 12-07); first measures in docs/ui-takumi-costs.md | no owner yet: renderer and ui to split |
+| S3 | Takumi, the map and texture tool: snappy and light too (Chris, 12-07); first measures in docs/ui-takumi-costs.md. **Renderer:** private memory 3.6 GB with a map open, the map's 6.3 s start, many strokes on one plate, the Textures page's first picture, the 1.2 s cliff on Rocks. **ui:** idle rates, panels and clicks over 30 ms, the measuring scripts | split 12-12; both after the battle scenes |
 | S2 | The end: a page with all the numbers and charts, original -> start -> each fix -> end | at the end |
 
 ## Yardsticks
