@@ -37,6 +37,18 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 94. With the ui: Takumi snappy and light, who does what (S3 of docs/engine-optimisation-progress.md; 2026-12-12; after the battle scenes)
+
+From docs/ui-takumi-costs.md, agreed 2026-12-12.
+
+- **Renderer:** what holds the 3.6 GB of private memory with only a map open; the map's 6.3 s at the start; many strokes on
+  one plate (request 85: 30 to 148 ms a picture); the 0.12 s picture when a unit's Textures open the first time; the
+  1.2 s a cliff takes on the Rocks page.
+- **ui:** the idle rate in front and behind other windows; any click or panel over 30 ms that does not wait for the renderer;
+  the measuring scripts, run once for the "before" on a quiet PC, the command sent to the renderer: both use the same numbers.
+
+**Status:** open, not begun.
+
 ## 93. To the ui: the camera's farthest zoom for the strategic icons (2026-12-11; not blocking)
 
 What: set `farthestZoom` of render::Camera (new, camera.h) to your MaxZoom(c), beside each place in ui/app/game_session.cpp that sets `lodScale` (277, 287, 409, 418, 456, 535 today).
