@@ -560,10 +560,11 @@ void MovementDust::Begin(double clock, bool on, const Weather& w, Vec3 eye) {
   trailWide_ = 0.7f + 0.9f * damp_;
 }
 
-void MovementDust::AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation) {
+void MovementDust::AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, KeptKind* kept) {
   if (!on_ || !model || !model->ok || blueprint.empty()) return;
   ++units;
-  const Kind& kind = KindOf(blueprint);
+  const Kind& kind = kept && *kept ? **kept : KindOf(blueprint);
+  if (kept) *kept = &kind;
   if (kind.move == Kind::None || kind.move == Kind::Water) return;
   Unit& u = unitsSeen_[id];
   const double dt = clock_ - u.clock;

@@ -75,7 +75,14 @@ class MovementDust {
   void Begin(double clock, bool on, const Weather& weather, Vec3 eye);
   // A unit drawn this frame, alive, built and seen: its entity id, blueprint id, model, place and turn. Raises what its
   // way of moving and the ground under it raise, by how it moved since the last frame. Nothing while off.
-  void AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation);
+  // ([unitkinds] `kept`: the blueprint's kind as looked up for an earlier unit of it, kept by the caller and filled here the
+  // first time - it stays, kinds are only ever added; none: looked up by name each time, as before)
+ private:
+  struct Kind;
+
+ public:
+  using KeptKind = const Kind*;
+  void AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, KeptKind* kept = nullptr);
   // Before the scene's pass (it uploads; its shaders made the first time): drops what is over, lists what the view sees.
   void Prepare(const View& view);
   bool Under() const { return drawUnder && groundCount_ > 0; }  // (dust to draw under the units this frame)
