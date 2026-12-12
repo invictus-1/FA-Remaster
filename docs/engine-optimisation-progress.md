@@ -24,11 +24,11 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 |---|---|---|
 | E1 | The guards' spot search (batch 240): units near gathered once | done (row 1: 64.9 -> 50.5 ms a beat) |
 | E2 | Lua: remembered field reads (batch 241) | dropped: correct, not faster |
-| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine. 12-12: cheaper helper calls would give only ~3-5 %; more than half of the time is the land zones' own loop, which looks at the same neighbours' enemies again for every zone: work that out once, in the variant, same decisions | working (full profile to minute 90 running) |
+| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine. 12-12: cheaper helper calls would give only ~3-5 %; more than half of the time is the land zones' own loop, which looks at the same neighbours' enemies again for every zone: work that out once, in the variant, same decisions | working: the first two fixes (a unit's threat rated once instead of twice; the neighbours' loop without repeated look-ups) give the same game on 54,001 beats but no measurable gain (one pair, 12-12: 31.85 -> 32.11 ms a beat, scripts 15.03 -> 15.11), so not landed; next: check the profile itself with a clock around the functions |
 | E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | later |
 | E5 | More of the beat on several cores (83 % serial): the next stages to split; the pool on physical cores only (review of 11-09: the second logical processor of a core gave 6 % for 39 % more load) | later |
 | E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
-| E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | waits for the quiet time of 12-12 |
+| E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | start measured 12-12 (section "The original against ours"): even until minute 16, then 1.2 to 1.6 x the original's speed; the end of the pass and a UEF-heavy scene left |
 | E8 | The units' memory laid out by what each stage reads (review of 11-09: the cost is the first touch of every unit in about 12 walks a beat; 10-20 % of a replay's beat, weeks; Chris agreed to it as a phase of its own) | to decide after E3 / E4 |
 | E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measure anew first |
 | E10 | Single long beats: the script collector's (~45 ms), one 60 ms path search; the 1 GB save of a 100-minute game | later |
@@ -192,6 +192,18 @@ frame: it moves 1-2 ms from run to run, and about 21 ms of it are the processor'
 alike: that is where this game's frame rate is to be won. (These replace the rows of 2026-12-11, which had the replay's background
 scan (U11) running on both sides and the pointer over the game view.)
 
+**What the world picture costs near and far (ui, 2026-12-12, replay 42, beats 17,840-18,640, 1080p at 59 %, one run each, only the
+camera differs; ms a picture without / with a beat beside it):** near, over one base: 9.90 / 10.40 (3.56 made ready, 6.11 drawn, card
+5.0, 2,395 models); far, the whole map: 20.20 / 20.41 (8.95 made ready, 10.87 drawn, card 8.3, 1,586 models). Waiting for a free
+frame 0.06-0.10, a beat beside it 0.2-0.6: so it is the renderer's processor work zoomed out, about 10 ms, with FEWER models. Paused
+instead of running takes about 3 ms off the far picture. The next big item for the renderer.
+
+The viewer at the same cameras (renderer, beats 17,820-18,050, processor ms a frame, one run each): whole map, nobody in focus 20.56;
+whole map, one army in focus 19.31; close, nobody in focus 11.32. So it is the view, not the program. Whole map against close by part:
+effects moved 4.40 / 1.50, the smoke's shadow 1.99 / 0.48, lights and lamp shadows 2.66 / 1.85, units listed 2.32 / 1.53, ray tracing scene
+1.38 / 0.63, effects mirrored in the water 0.83 / 0.38: +7.2 of +9.2 ms; 257,000 particles live against 88,000. First idea, not
+measured: effects seen from far up, where a particle is far smaller than a pixel.
+
 The memory figures below are of 2026-12-11 and include the second game of that scan; to be measured again with U8.
 
 Memory over that game at 4K, start -> end: working set 4.9 -> 6.2 GB, private 8.3 -> 13.0 GB, the same before and after the
@@ -199,4 +211,27 @@ fix. The interface's Lua goes between 105 and 218 MB with no trend, so the growt
 
 ## The original against ours
 
-(the 'before' at the start, the 'after' at the end)
+Measured 2026-12-12 14:26-14:59 on the quiet PC (9950X3D, CPUs 0-15; RTX 4090): the same replay (lab_20261008_073633, Seton's, seven
+M28 and one idle player, 13 mods, 34.7 minutes, not UEF-heavy), 1920x1080 window, whole map in view, the highest speed asked, one run
+each. The original: ForgedAlliance.exe with FAF 3839 files; ours: main 3993a7f5 with the remastered look, once with the original's
+models, once with ours. Game beats a second (10 = normal speed):
+
+| game minutes | the original | ours, the original's models | ours, our models | ours against the original |
+|---|---|---|---|---|
+| 0-4 | 56.4 | 81.6 | 79.7 | do not use: the original starts at normal speed until its keys arrive |
+| 4-8 | 74.6 | 78.2 | 75.7 | about even (both near their top speed) |
+| 8-12 | 56.3 | 61.4 | 54.5 | about even |
+| 12-16 | 45.7 | 49.5 | 46.2 | about even |
+| 16-20 | 33.4 | 38.7 | 39.9 | 1.2 x |
+| 20-24 | 25.0 | 31.2 | 33.2 | 1.3 x |
+| 24-28 | 20.0 | 26.8 | 27.1 | 1.35 x |
+| 28-32 | 16.4 | 24.8 | 24.6 | 1.5 x |
+| 32-34.7 | 14.2 | 23.0 | 23.5 | 1.6 x |
+
+Frame rate: the original is held at 60 by its own settings (Chris's: frametime 16, bloom off) and stayed there; ours ran free: 11.1-11.3 ms
+in the middle (about 89 a second), slowest 5 % 18.8-19.3 ms, longest 74 and 96 ms. So the two frame rates are NOT a comparison.
+
+What it does not show: one run each; another picture is drawn (ours does far more); ours in a full game against a person is not
+this; the original carried a profiler at 10 samples a second. **Found with it:** ours needs 16.0 + 2.5 + 0.4 ms of work a beat, but 26 ms
+pass a beat: about 7 ms are lost between two beats at top speed, probably waiting for the next picture. Worth an item (fast-forward and
+replays; normal speed does not gain).
