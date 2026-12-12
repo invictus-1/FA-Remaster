@@ -51,7 +51,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | # | item | state |
 |---|---|---|
 | U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); two diagnostics landed (3ff8e615): the next freeze names itself |
-| U2 | The beat's frames on the frame thread (~6 ms): first the beat's sounds (1.5-6 ms: each looks through every voice), then the sync to the interface's scripts (~1.3 ms) | working |
+| U2 | The beat's frames on the frame thread (~6 ms): first the beat's sounds (1.5-6 ms: each looks through every voice), then the sync to the interface's scripts (~1.3 ms) | measured 12-12 (-0.65 ms a frame), lands after its tests |
 | U3 | The mouse asked ~3 times a frame: world views without walking the control tree | done (row 2, 5fc4f07b) |
 | U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | done (late part, 4K, memory below; the converter landed, 7257175e); three more pairs at 1080p and 4K in the quiet time |
 | U5 | The interface's drawing (1.41 ms a frame) | later |
@@ -60,6 +60,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | U8 | Memory over a long game | later |
 | U9 | The GetPreference cache | later |
 | U10 | The players' build made with the profile-guided recipe (the engine alone gained 11-16 % from it, docs/engine-pgo.md; never tried for the whole program) | later, before the release |
+| U11 | A watched replay is played a second time in the background to find the timeline's moments (432 s for replay 42, a whole second game in memory): (a) the result kept beside the replay, (b) lowest priority and waiting while the watched game is behind, (c) our own games: collected while played | next after U2; (b) and (c) need hooks from the engine (src/sim/moments.cpp) |
 
 **Shared**
 
@@ -116,8 +117,22 @@ then a row gives the measure of the part it changed.
 | 3 | 2026-12-11 | 3db1b7a9 [fxthreads]: kept effects movable on the work pool, OFF by default | no consistent gain (table below): stays OFF | effects step at R4 0.85 -> 1.00 | yes: every effect's state equal over 82,000 frames three ways, 0 px |
 | 4 | 2026-12-11 | eb08b618 [sidefiles]: made-ahead models' side files read off the frames' thread | not expected to move the steady frame | first appearances (hitch logs, not quiet): 6,000 frames 136 -> 9 ms in all, longest 22 -> 2 ms; 29,000 frames on R4 391 -> 67 ms, frames over 30 ms after the first 100: 3 -> 0 | yes: all 409 models byte-identical, 0 px |
 | 5 | 2026-12-11 | 68a1488a [standswalk]: the lights' stands walk the frame's own list | - | lights part 1.53 / 1.41 -> 1.52 / 1.31 ms: within noise | yes: 0 px, 13 million stands identical |
-| 6 | 2026-12-12 | 12582733 [tablethreads]: the lights' ground tables movable on the work pool, OFF by default | - | lights part at R4 1440p 1.01 -> 0.72 ms in ONE quiet pair (12-11); R2, R3, 4K not measured | yes: 16 pairs 0 px, 162,014 tables identical |
-| 7 | 2026-12-12 | a9a1447c [unitkinds]: the units' list looks each kind of unit up once, not every unit every frame | - | not timed yet (quiet slot of 12-12, part 6) | yes: 119.2 million look-ups done both ways, 0 differ; 16 pairs 0 px |
+| 6 | 2026-12-12 | 12582733 [tablethreads]: the lights' ground tables movable on the work pool, OFF by default | whole processor at 1440p, two quiet pairs of 12-12: R4 7.65 / 7.64 ms, R3 6.50 / 6.39 | R4 7.32 / 7.21 (about -0.37 ms), R3 6.28 / 6.48 (even); 4K not measured | yes: 16 pairs 0 px, 162,014 tables identical |
+| 7 | 2026-12-12 | a9a1447c [unitkinds]: the units' list looks each kind of unit up once, not every unit every frame | R4 units' list 0.98 ms, R3 0.82 (720p, quiet) | R4 0.80, R3 0.66: -0.17 ms in all six pairs; the whole processor, middle of three: R4 6.90 -> 6.84, R3 5.69 -> 5.54 | yes: 119.2 million look-ups done both ways, 0 differ; 16 pairs 0 px |
+
+**All changes since 12-04, with the looks added since (264fa05e of 12-04 15:42 against a9a1447c, both with today's files; quiet
+block of 2026-12-12, 1440p, 3 swapped pairs, R7 2 pairs; middle of the runs, ms):**
+
+| scene | frame | processor | card |
+|---|---|---|---|
+| R7, 16,000 units | 19.55 -> 13.45 (51 -> 74 a second), slowest 1 % 29.0 -> 26.6 | 19.50 -> 13.39 | 9.95 -> 10.11 (even) |
+| R4 | 9.30 -> 8.60 | 9.20 -> 7.65 | 9.35 -> 8.78 |
+| R3 | 8.34 -> 8.04 | 7.66 -> 6.30 | 8.63 -> 8.09 |
+| R2 | 8.60 -> 8.51 | 5.57 -> 4.96 | 8.48 -> 8.40 (even) |
+| 4K, 2 pairs | the card is the limit: the frame rate hardly moves | R2 5.81 -> 5.23, R3 8.32 -> 6.84, R4 9.76 -> 8.08 | no claim (runs of one program differ by up to 0.95) |
+
+R7 and R3 draw the same models and triangles in both; R4's last frame has 1.8 % fewer models today, so its gain may be a little
+flattered. The PC's load was read before and after each part only (0-11 %).
 
 Measured in the window of 2026-12-11 (processor / card, typical ms a frame, 1440p; results in _scratch/render/bench/1211_window):
 
@@ -126,6 +141,11 @@ Measured in the window of 2026-12-11 (processor / card, typical ms a frame, 1440
 | R2 | 5.25 / 9.42 | 4.96 / 9.11 |
 | R3 | 8.97 / 9.42 | 7.61 / 9.08 |
 | R4 | 10.45 / 10.64 | 9.78 / 10.65 |
+
+**Measured again on 2026-12-12 (1440p, three swapped pairs, middle of three, processor ms): R2 5.08 -> 5.03, R3 7.96 -> 7.63,
+R4 7.86 -> 8.01: no clear gain, so the single pair above does not count.** Both programs are from one day (12-11 11:48 and 12-12); the
+large gains of 12-04 and 12-05 are in both. The R3 runs between 08:39 and 08:56 were disturbed by something outside (the whole PC 1.3
+times slower, cause unknown). All changes since 12-04 are measured by the pass row of 2026-12-12 (264fa05e against today).
 
 Read with care: ONE pair a scene on a quiet machine, and quiet R4 runs varied by about 1 ms by themselves. The direction
 is right on the processor in all three, but the size is not proven yet, and the picture was not compared in this pair. More
@@ -155,18 +175,24 @@ sets the pace. Clicks measured before any fix on the same scene: a click 0.2 ms,
 filter 3-11 ms (FAF's own script over 1,335 blueprints), selecting the ACU 9-11 ms: Chris's stalls of 12-03 (0.3-1.8 s)
 were not reproduced; the window-message notes of row 1 name them the next time. Memory: below.
 
-The late part of replay 42 (game seconds 1780-1960, window, CPUs 0-15; ms a frame), measured 2026-12-11 by the ui:
+The late part of replay 42, measured 2026-12-12 by the ui (a window, beats ~17,870-18,700, CPUs 0-15, no background scan, no
+vsync, the 3D picture at 59 %; two runs each; ms):
 
-| # | size | state | interface scripts | drawing the interface | frame middle / 95 % / 99 % | same behaviour |
+| size | build | sounds a beat | units to the interface a beat | beat work a frame | scripts a frame | whole frame, mean |
 |---|---|---|---|---|---|---|
-| 0 | 1080p | before (f129fc04), two runs | 0.67 / 0.59 | 1.77 / 1.60 | 24.4 / 46.8 / 55.8 (disturbed), 24.5 / 30.4 / 39.0 | - |
-| 2 | 1080p | 5fc4f07b, two runs | 0.42 / 0.43 | 1.50 / 1.52 | 23.7 / 29.0 / 32.3, 24.3 / 30.2 / 36.8 | yes: check build, full suite |
-| 0 | 4K | before, one run | 0.95 | 1.52 | 24.3 / 29.4 / 31.8 | - |
-| 2 | 4K | 5fc4f07b, one run | 0.90 | 1.49 | 24.6 / 29.8 / 32.3 | yes |
+| 1080p | before U2 | 1.34 / 1.37 | 1.20 / 1.26 | 0.95 / 1.01 | 0.62* / 0.34 | 23.24 / 23.88 |
+| 1080p | U2 | 0.16 / 0.15 | 0.59 / 0.57 | 0.34 / 0.32 | 0.36 / 0.34 | 22.97 / 22.09 |
+| 4K | before U3 | 1.53 / 1.51 | not counted | 1.00 / 1.12 | 0.43 / 0.49 | 23.11 / 25.21 |
+| 4K | U3 | 1.44 / 1.38 | 1.27 / 1.20 | 1.08 / 0.98 | 0.34 / 0.33 | 24.58 / 23.15 |
+| 4K | U3 + U2 | 0.16 / 0.15 | 0.55 / 0.56 | 0.33 / 0.34 | 0.77* / 0.77* | 22.72 / 22.93 |
 
-The interface's scripts got cheaper at 1080p; at 4K it hardly shows, in one run each, and why is not known yet: no result.
-The whole frame does not move: about 21 of its 24 ms are the processor's work to show the world picture, so 4K and 1080p are
-alike, and that is where this game's frame rate is to be won.
+(* the pointer was over the game view, as it nearly always is in play: about 0.4 ms of scripts a frame, a real cost; request 95 to the renderer and U5.) U2 takes about 0.65 ms a frame off the frame
+thread; the worst single beat's sounds fell from 4.7-5.5 to 0.9-1.3 ms. U3 gains 0.1-0.16 ms at 4K too. No claim on the whole
+frame: it moves 1-2 ms from run to run, and about 21 ms of it are the processor's work to show the world picture, at 1080p and 4K
+alike: that is where this game's frame rate is to be won. (These replace the rows of 2026-12-11, which had the replay's background
+scan (U11) running on both sides and the pointer over the game view.)
+
+The memory figures below are of 2026-12-11 and include the second game of that scan; to be measured again with U8.
 
 Memory over that game at 4K, start -> end: working set 4.9 -> 6.2 GB, private 8.3 -> 13.0 GB, the same before and after the
 fix. The interface's Lua goes between 105 and 218 MB with no trend, so the growth is not there; where it is, is not known yet.
