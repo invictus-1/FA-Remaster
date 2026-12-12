@@ -13,6 +13,8 @@
 #include "dds.h"
 #include "scmap.h"  // [lightshade] (the map's heights)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
+#include "core/fpenv.h"  // [tablethreads]
+#include "jobs.h"  // [tablethreads]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -239,14 +241,14 @@ void Lights::GroundChanged(float x0, float z0, float x1, float z1) {  // [lights
 // readings of the map whatever the reach, and a narrow shadow widens and softens a little with every ring, as a
 // shadow far behind what casts it does. The ground within shadeBall of the reach round the light (shadeBallMost at
 // most) is not read. (The ground at its nearest point, not between four: the readings lie a point or more apart anyway.)
-void Lights::ShadeTable(Vec3 at, float radius, int n, float* lines, const float* raised) {
+void Lights::ShadeTable(Vec3 at, float radius, int n, float* lines, const float* raised, std::vector<float>* slopesRoom) const {
   const int half = n / 2;
   constexpr float kNone = -1e4f;  // (no ground in the way: a slope, and a height, no place lies under)
   const MapData& map = *ground;
   const float cell = 2 * radius / static_cast<float>(n), ball = std::min(radius * shadeBall, shadeBallMost);
   const float low = std::max(at.y, map.Height(at.x, at.z)) + kShadeRise, high = low + std::min(radius * shadeSize, shadeTall);
-  shadeSlopes_.resize(static_cast<size_t>(n) * static_cast<size_t>(n) * 2);
-  float* slopes = shadeSlopes_.data();  // each square's two slopes, its own ground in: to the light's foot, to its head
+  slopesRoom->resize(static_cast<size_t>(n) * static_cast<size_t>(n) * 2);
+  float* slopes = slopesRoom->data();  // each square's two slopes, its own ground in: to the light's foot, to its head
   // (the map's point nearest a place, past its edges the edge's: MapData::HeightAt, read here in place - a table of 128
   // squares each way reads the map some 60,000 times)
   const uint16_t* heights = map.heights.data();
@@ -304,7 +306,60 @@ void Lights::ShadeTable(Vec3 at, float radius, int n, float* lines, const float*
   }
 }
 
+// [tablethreads] (lights.h) The tables chosen this Build made: each job from its own inputs (its light, its table's place,
+// size and first row, what stands near it) into its own table, with working room of its own. A table chosen twice in one
+// Build (two lights keeping the same one) is made by its last job alone, as made one by one it ended as the last made it.
+void Lights::MakeTables(const std::function<void(const TableJob&, std::vector<float>*)>& raise) {
+  const size_t count = tableJobs_.size();
+  if (count == 0) return;
+  std::vector<uint8_t> later(count, 0);  // (a job whose table a later job makes again)
+  for (size_t i = 0; i < count; ++i)
+    for (size_t k = i + 1; k < count && !later[i]; ++k) later[i] = tableJobs_[k].table == tableJobs_[i].table;
+  auto make = [&](size_t i) {
+    TableJob& job = tableJobs_[i];
+    if (later[i]) return;
+    thread_local std::vector<float> slopes, raised;
+    Shade& s = shades_[job.table];
+    if (job.hull) {
+      raise(job, &raised);
+      const auto began = std::chrono::steady_clock::now();
+      ShadeTable(s.position, s.radius, s.cells, s.hullLines.data() + 4, raised.data(), &slopes);
+      job.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    } else {
+      const Light& l = lights_[job.light];
+      const auto began = std::chrono::steady_clock::now();
+      ShadeTable(l.position, l.radius, s.cells, s.lines.data() + 4, nullptr, &slopes);
+      job.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+    }
+  };
+  if (tableThreads == 1 || count < 2) {
+    for (size_t i = 0; i < count; ++i) make(i);
+    return;
+  }
+  const moho::FpState fp = moho::GetFpState();  // (the frames' thread's rounding and denormals on every worker)
+  Jobs::Shared().Run(static_cast<int>(count), [&](int k) {
+    struct Here {  // (put back whatever happens)
+      moho::FpState was = moho::GetFpState();
+      explicit Here(const moho::FpState& to) { moho::SetFpState(to); }
+      ~Here() { moho::SetFpState(was); }
+    } here(fp);
+    make(static_cast<size_t>(k));
+  });
+}
+
+// [tablethreads] (checks) FNV-1a over the buffer's floats as bits
+uint64_t Lights::BufferHash() const {
+  uint64_t h = 1469598103934665603ull;
+  for (float v : rows_) {
+    uint32_t bits;
+    std::memcpy(&bits, &v, sizeof bits);
+    h = (h ^ bits) * 1099511628211ull;
+  }
+  return h ^ rows_.size();
+}
+
 void Lights::Build(View* view) {
+  tableJobs_.clear();  // [tablethreads] (no job outlives the Build that chose it)
   // the flashes alive now, each in its ramp's colour of the moment
   flashes_.erase(std::remove_if(flashes_.begin(), flashes_.end(), [&](const FlashLight& f) { return now_ - f.born >= static_cast<double>(f.seconds); }),
                  flashes_.end());
@@ -572,6 +627,7 @@ void Lights::Build(View* view) {
       least->cells /= 2;
     }
     static const bool debug = std::getenv("MOHO64_DEBUG_LIGHTSHADE") != nullptr;
+    tableJobs_.clear();  // [tablethreads] (this Build's alone: a list left from a frame before names its lights and tables)
     for (Shaded& now : shadedNow) {
       const Light& l = lights_[now.light];
       // its table of a frame before: the one made nearest to where it stands now, within kShadeKept of a square (and of
@@ -608,19 +664,21 @@ void Lights::Build(View* view) {
         s.lines[1] = l.position.z;
         s.lines[2] = cell;
         s.lines[3] = static_cast<float>(now.cells);
-        const auto began = std::chrono::steady_clock::now();
-        ShadeTable(l.position, l.radius, now.cells, s.lines.data() + 4);
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
-        shadeMs += ms;
+        tableJobs_.push_back({table, now.light, false, 0});  // [tablethreads] (made below, once every light has chosen)
         ++shadeMade;
         ++shadeMadeAll;
-        if (debug)
-          fprintf(stderr, "render: [lightshade] build %llu: a table of %d squares each way for the light at %.1f, %.1f, %.1f (the ground there %.1f), reach %.1f, colour %.2f %.2f %.2f, in %.3f ms\n",
-                  static_cast<unsigned long long>(shadeBuild_), now.cells, l.position.x, l.position.y, l.position.z, ground->Height(l.position.x, l.position.z),
-                  l.radius, l.color.x, l.color.y, l.color.z, ms);
       }
       shades_[table].used = shadeBuild_;
       now.table = table;
+    }
+    MakeTables(nullptr);  // [tablethreads]
+    for (const TableJob& job : tableJobs_) {
+      const Light& l = lights_[job.light];
+      shadeMs += job.ms;
+      if (debug)
+        fprintf(stderr, "render: [lightshade] build %llu: a table of %d squares each way for the light at %.1f, %.1f, %.1f (the ground there %.1f), reach %.1f, colour %.2f %.2f %.2f, in %.3f ms\n",
+                static_cast<unsigned long long>(shadeBuild_), shades_[job.table].cells, l.position.x, l.position.y, l.position.z, ground->Height(l.position.x, l.position.z),
+                l.radius, l.color.x, l.color.y, l.color.z, job.ms);
     }
     shaded = static_cast<int>(shadedNow.size());
     shadedMost = std::max(shadedMost, shaded);
@@ -666,15 +724,9 @@ void Lights::Build(View* view) {
             for (uint32_t k = hullFirst_[sq]; k < hullFirst_[sq + 1]; ++k) f(hulls_[hullItems_[k]]);
           }
       };
-      for (Shaded& now : shadedNow) {
-        Shade& s = shades_[now.table];
-        const Light& l = lights_[now.light];
-        const int n = now.cells, half = n / 2;
-        const float cell = 2 * s.radius / static_cast<float>(n);
-        const float low = std::max(s.position.y, ground->Height(s.position.x, s.position.z));
-        uint64_t key = 0;
-        bool any = false;
-        auto counts = [&](const Hull& b) {
+      // whether a box counts for a light's second table: wide enough for its squares, within its reach, and not the box the
+      // light stands in or rides on ([tablethreads] the same test for the key, one by one, and for the table, maybe elsewhere)
+      auto hullCounts = [&](const Hull& b, const Shade& s, const Light& l, float cell, float low) {
           if (std::min(b.halfLength, b.halfWidth) < hullLeast * cell) return false;
           const float dx = b.x - s.position.x, dz = b.z - s.position.z, r = b.halfLength + b.halfWidth;
           if (std::fabs(dx) - r > s.radius || std::fabs(dz) - r > s.radius) return false;
@@ -686,7 +738,48 @@ void Lights::Build(View* view) {
           if (inside(s.position.x, s.position.z) && b.top > low - 1) return false;
           if (l.hasOrigin && inside(l.origin.x, l.origin.z)) return false;
           return true;
-        };
+      };
+      // [tablethreads] what stands, laid over the squares of a light's second table (n x n, the ground at least there)
+      auto raise = [&](const TableJob& job, std::vector<float>* raised) {
+        const Shade& s = shades_[job.table];
+        const Light& l = lights_[job.light];
+        const int n = s.cells, half = n / 2;
+        const float cell = 2 * s.radius / static_cast<float>(n);
+        const float low = std::max(s.position.y, ground->Height(s.position.x, s.position.z));
+        raised->assign(static_cast<size_t>(n) * static_cast<size_t>(n), -1e30f);
+        near(s.position, s.radius, [&](const Hull& b) {
+          if (!hullCounts(b, s, l, cell, low)) return;
+          const float r = b.halfLength + b.halfWidth;
+          const int i0 = std::clamp(static_cast<int>(std::floor((b.x - r - s.position.x) / cell)) + half, 0, n - 1);
+          const int i1 = std::clamp(static_cast<int>(std::floor((b.x + r - s.position.x) / cell)) + half, 0, n - 1);
+          const int j0 = std::clamp(static_cast<int>(std::floor((b.z - r - s.position.z) / cell)) + half, 0, n - 1);
+          const int j1 = std::clamp(static_cast<int>(std::floor((b.z + r - s.position.z) / cell)) + half, 0, n - 1);
+          for (int j = j0; j <= j1; ++j)
+            for (int i = i0; i <= i1; ++i) {
+              // (the square's middle in the box's own ways; how much of the square the box covers, each way)
+              const float px = s.position.x + (static_cast<float>(i - half) + 0.5f) * cell, pz = s.position.z + (static_cast<float>(j - half) + 0.5f) * cell;
+              const float ex = px - b.x, ez = pz - b.z;
+              const float along = std::fabs(ex * b.forwardX + ez * b.forwardZ), sideways = std::fabs(ez * b.forwardX - ex * b.forwardZ);
+              const float covered = std::clamp((b.halfLength + 0.5f * cell - along) / cell, 0.0f, 1.0f) *
+                                    std::clamp((b.halfWidth + 0.5f * cell - sideways) / cell, 0.0f, 1.0f);
+              if (covered <= 0) continue;
+              const float under = ground->Height(px, pz);
+              if (b.top <= under) continue;
+              float& to = (*raised)[static_cast<size_t>(j) * static_cast<size_t>(n) + static_cast<size_t>(i)];
+              to = std::max(to, under + (b.top - under) * covered);
+            }
+        });
+      };
+      tableJobs_.clear();
+      for (Shaded& now : shadedNow) {
+        Shade& s = shades_[now.table];
+        const Light& l = lights_[now.light];
+        const int n = now.cells, half = n / 2;
+        const float cell = 2 * s.radius / static_cast<float>(n);
+        const float low = std::max(s.position.y, ground->Height(s.position.x, s.position.z));
+        uint64_t key = 0;
+        bool any = false;
+        auto counts = [&](const Hull& b) { return hullCounts(b, s, l, cell, low); };  // [tablethreads]
         near(s.position, s.radius, [&](const Hull& b) {
           if (!counts(b)) return;
           any = true;
@@ -705,34 +798,9 @@ void Lights::Build(View* view) {
         if (rows + ShadeRows(n) > static_cast<size_t>(kShadeRowsMost)) continue;  // (no room in the buffer: the first table alone)
         if (key == 0) key = 1;
         if (s.hullKey != key || s.hullLines.size() != ShadeRows(n) * 4) {
-          shadeRaised_.assign(static_cast<size_t>(n) * static_cast<size_t>(n), -1e30f);
-          near(s.position, s.radius, [&](const Hull& b) {
-            if (!counts(b)) return;
-            const float r = b.halfLength + b.halfWidth;
-            const int i0 = std::clamp(static_cast<int>(std::floor((b.x - r - s.position.x) / cell)) + half, 0, n - 1);
-            const int i1 = std::clamp(static_cast<int>(std::floor((b.x + r - s.position.x) / cell)) + half, 0, n - 1);
-            const int j0 = std::clamp(static_cast<int>(std::floor((b.z - r - s.position.z) / cell)) + half, 0, n - 1);
-            const int j1 = std::clamp(static_cast<int>(std::floor((b.z + r - s.position.z) / cell)) + half, 0, n - 1);
-            for (int j = j0; j <= j1; ++j)
-              for (int i = i0; i <= i1; ++i) {
-                // (the square's middle in the box's own ways; how much of the square the box covers, each way)
-                const float px = s.position.x + (static_cast<float>(i - half) + 0.5f) * cell, pz = s.position.z + (static_cast<float>(j - half) + 0.5f) * cell;
-                const float ex = px - b.x, ez = pz - b.z;
-                const float along = std::fabs(ex * b.forwardX + ez * b.forwardZ), sideways = std::fabs(ez * b.forwardX - ex * b.forwardZ);
-                const float covered = std::clamp((b.halfLength + 0.5f * cell - along) / cell, 0.0f, 1.0f) *
-                                      std::clamp((b.halfWidth + 0.5f * cell - sideways) / cell, 0.0f, 1.0f);
-                if (covered <= 0) continue;
-                const float under = ground->Height(px, pz);
-                if (b.top <= under) continue;
-                float& to = shadeRaised_[static_cast<size_t>(j) * static_cast<size_t>(n) + static_cast<size_t>(i)];
-                to = std::max(to, under + (b.top - under) * covered);
-              }
-          });
           s.hullLines.resize(ShadeRows(n) * 4);
           std::memcpy(s.hullLines.data(), s.lines.data(), 4 * sizeof(float));  // (its first row: as the first table's)
-          const auto began = std::chrono::steady_clock::now();
-          ShadeTable(s.position, s.radius, n, s.hullLines.data() + 4, shadeRaised_.data());
-          shadeMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+          tableJobs_.push_back({now.table, now.light, true, 0});  // [tablethreads] (made below, once every light has chosen)
           s.hullKey = key;
           ++hullMadeAll;
           if (debug)
@@ -743,6 +811,8 @@ void Lights::Build(View* view) {
         rows += ShadeRows(n);
         ++hullTables;
       }
+      MakeTables(raise);  // [tablethreads]
+      for (const TableJob& job : tableJobs_) shadeMs += job.ms;
       hullTablesMost = std::max(hullTablesMost, hullTables);
     }
   }

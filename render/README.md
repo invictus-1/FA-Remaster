@@ -20,16 +20,11 @@ simulation.
 The renderer never reaches into simulation objects. It draws a **frame**: a plain list of what is in
 the world at one moment.
 
-1. **Today: a recording.** The engine writes a tick recording (`MOHO64_RECORD=<file>`, format in the
-   header comment of `src/sim/recorder.cpp`): for every tick, every unit's id, position, orientation,
-   health and state. Together with the map (`.scmap`) and the unit blueprints (mesh names) that is
-   enough for a **replay viewer**: terrain, water, units moving as the simulation moved them. This is
-   the first target, and it needs nothing from the engine track.
-2. **Later: the live frame.** The same frame structure filled by the running simulation (two
-   consecutive ticks, interpolated for display). The engine track adds that hand-over; the renderer's
-   side of it is the frame structure defined here, in `render/frame.h`.
-
-So: build it against recordings, combine later by swapping the source of the frames.
+1. **The running simulation**: `live_sim.*` and `sim_frames.*` step it and fill the frame from its views (two
+   consecutive beats, blended for display). In the game the interface hands the beats over (`world_picture.h`).
+2. **A recording**: the engine writes a tick recording (`MOHO64_RECORD=<file>`, format in the header comment of
+   `src/sim/recorder.cpp`): every unit's id, position, orientation, health and state a tick. With the map and the
+   unit blueprints it plays in the viewer without a simulation (`--rec`).
 
 ## Order of work
 
