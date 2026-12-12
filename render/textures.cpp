@@ -677,6 +677,8 @@ std::optional<std::string> TextureCache::ReadFile(const std::string& path) {
   return out;
 }
 
+void TextureCache::LetGoFetched(const std::string& path) { fetched_.erase(moho::Vfs::Normalize(path)); }  // [sidefiles]
+
 namespace {
 thread_local bool tOptional = false;  // [logsink] (GetOptional: a missing file is information)
 }  // namespace

@@ -5,6 +5,63 @@ it changed after each fix ("I'd love to see the gradual progress"). So every lan
 with the same measures each time. The engine keeps this file; the renderer and the ui send their rows (or keep the same
 table in docs/render-optimisation.md / docs/ui-roadmap.md and the engine copies them in).
 
+## The plan and where we are (kept current by every chat)
+
+Chris, 2026-12-11: "is there I guess a roadmap of what is needed for each chat and how far along we are?" This is it:
+every item of the pass, by chat, with its state. **done** = landed with the three proofs (a row below), **dropped** =
+measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
+writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
+
+Where we are (2026-12-11 16:30): engine 1 done, 1 dropped, 5 open; renderer 1 done, 1 working, 5 open; ui 1 done, 1 not
+reproduced, 1 working, 6 open; plus the shared measures. Roughly the first quarter of the pass.
+
+**Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
+batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
+83 % of a beat still runs on one core)
+
+| # | item | state |
+|---|---|---|
+| E1 | The guards' spot search (batch 240): units near gathered once | done (row 1: 64.9 -> 50.5 ms a beat) |
+| E2 | Lua: remembered field reads (batch 241) | dropped: correct, not faster |
+| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine | next |
+| E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | later |
+| E5 | More of the beat on several cores (83 % serial): the next stages to split | later |
+| E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
+| E7 | The original against ours, the same replay: start and end of the pass (quiet window) | waits for the window |
+
+**Renderer** (frames: R2-R4 at 1440p and 4K, processor and card ms; the processor is the limit today)
+
+| # | item | state |
+|---|---|---|
+| R1 | Recording the drawing on several cores | open |
+| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 landed OFF until measured), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables ~1.1 ms on the pool behind --light-table-threads, in proof), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
+| R3 | The ground at 4K | open |
+| R4 | Card scenery on (trees and rocks kept on the card) | open |
+| R5 | The card's small stages at 4K (looks: Chris asked first) | open |
+| R6 | First-model spikes: side files off the frame thread (eb08b618) | done (row 4); left: projectiles made ahead, ueb0103's first second |
+| R7 | Effects' cutoff by the original's measure + texture streaming | open |
+
+**Interface** (the late part of replay 42, now an .SCFAReplay proven the same game; and 4K)
+
+| # | item | state |
+|---|---|---|
+| U1 | Frozen clicks of 12-03 (0.3-1.8 s) | not reproduced (clicks 0.2-20 ms); two diagnostics landed (3ff8e615): the next freeze names itself |
+| U2 | The beat's frames on the frame thread (~6 ms) | next |
+| U3 | The mouse asked ~3 times a frame: world views without walking the control tree | done (row 2, 5fc4f07b) |
+| U4 | Measures: replay 42 as an .SCFAReplay (proven the same game), its late part, then 4K and memory | working (the replay done, 5fd143e0; late-part pairs running) |
+| U5 | The interface's drawing (1.41 ms a frame) | later |
+| U6 | Idle cost at 5,000 units | later |
+| U7 | The load / Host Game (325 ms) | later |
+| U8 | Memory over a long game | later |
+| U9 | The GetPreference cache | later |
+
+**Shared**
+
+| # | item | state |
+|---|---|---|
+| S1 | One quiet window from Chris: renderer R2-R4 before/after, the ui's frames, the original against ours | to ask Chris |
+| S2 | The end: a page with all the numbers and charts, original -> start -> each fix -> end | at the end |
+
 ## Yardsticks
 
 - **Engine, M28x8:** the two-hour game of eight M28 armies on SETONS_R with Chris's mods (seed 20261207, 72,000 beats,
@@ -29,13 +86,47 @@ Row 1's notes: the command phase 1,128 -> 187 s over the game; game speed 1.8x -
 script) with the same game in both, taken as a stall of the machine. After it, of a beat: M28's scripts 52 %, the
 entity pass 15 %, commands 6 %, navigators and paths about 6 %.
 
+Tried and NOT landed (measured, no gain):
+
+- 2026-12-11, batch 241 [lookcache]: the Lua VM remembering string-key reads per (table, key, serial, write stamp).
+  Measured first: ~350,000 luaH_getstr a beat, a third of the sim thread's own time; a third of them repeat with the
+  table unchanged. Correct (4v4_3 with every hit checked: 38,029,638 hits, 0 wrong; 22 replays and gate 241 the same;
+  the two-hour game the same over 72,001 beats; an independent read found no wrong value on any path), but not faster:
+  a 3 MiB cache 49.31 -> 49.90 ms a beat (+1 %, Lua +4 %); a 192 KiB cache for big tables only, the first hour
+  33.20 -> 32.59 ms (-1.8 %, Lua -0.4 %, within the noise of a side-by-side pair). The lookups' cost is the memory of
+  the tables, and the cache is memory too. Code kept aside (_scratch/engine/fp1/batch241.diff, batch241s.diff).
+
 ## Renderer
 
-(rows from the renderer)
+Steady frames (R2-R4 at 1440p and 4K, processor and card ms a frame) are measured in the shared quiet window; until
+then a row gives the measure of the part it changed.
+
+| # | date | fix | R2-R4 frame ms | the part changed | same picture |
+|---|---|---|---|---|---|
+| 0 | 2026-12-11 | before the pass (render/opt/before_1211) | quiet window | - | - |
+| 1 | 2026-12-11 | 4cc1c046: strategic icons come in where the original's do (a correctness fix, not speed) | - | icons at zoom ~130 (was 145-165) | as the original |
+| 2 | 2026-12-11 | 0d48453f [fxparts]: the effects' work timed in four parts | - | timers only | yes, 0 px |
+| 3 | 2026-12-11 | 3db1b7a9 [fxthreads]: kept effects movable on the work pool, OFF by default | quiet window (on vs off) | - | yes: every effect's state equal over 82,000 frames three ways, 0 px |
+| 4 | 2026-12-11 | eb08b618 [sidefiles]: made-ahead models' side files read off the frames' thread | quiet window | first appearances (hitch logs, not quiet): 6,000 frames 136 -> 9 ms in all, longest 22 -> 2 ms; 29,000 frames on R4 391 -> 67 ms, frames over 30 ms after the first 100: 3 -> 0 | yes: all 409 models byte-identical, 0 px |
+
+Left after row 4 (renderer): projectile kinds are not made ahead (a torpedo's model made in a frame: 109 ms, its ao
+texture read 90 ms from disk); ueb0103's finest mesh up to 16 ms in the game's first second.
 
 ## Interface
 
-(rows from the ui)
+Yardstick for now: a fixed scene (Chris's mods session, 1080p window, idle, CPUs 0-15), until replay 42 exists as an
+.SCFAReplay; then the late part of replay 42 and 4K too. Two pairs each.
+
+| # | date | fix | interface scripts ms a frame | GetMouseWorldPos ms a call | GetRolloverInfo ms a call | whole frame ms (median) | frames over 20 ms | same behaviour |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 2026-12-11 | before the pass (main f129fc04) | 0.19 / 0.23 | 0.050 | 0.047 | 2.57 / 2.60 | 1 of 36,623 | - |
+| 1 | 2026-12-11 | 3ff8e615: long frames name their Lua places and window messages (diagnostics only) | no change measured | - | - | - | - | yes (suite jobs) |
+| 2 | 2026-12-11 | 5fc4f07b: world views found without walking the control tree (main 82fe5e18) | 0.09 / 0.08 | 0.015 | < 0.001 | 2.58 / 2.81 | 1 of 34,146 | yes: the full suite on a check build comparing both ways on every call, 0 differences |
+
+Notes (ui): the whole frame is paced by the screen on this scene, so it does not move; the gain shows where the processor
+sets the pace. Clicks measured before any fix on the same scene: a click 0.2 ms, the Spawn menu opening 20 ms, a key in its
+filter 3-11 ms (FAF's own script over 1,335 blueprints), selecting the ACU 9-11 ms: Chris's stalls of 12-03 (0.3-1.8 s)
+were not reproduced; the window-message notes of row 1 name them the next time. Memory not measured yet.
 
 ## The original against ours
 
