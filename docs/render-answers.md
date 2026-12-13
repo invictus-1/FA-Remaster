@@ -4,6 +4,61 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the engine: units picked and drawn by the card, an estimate (2026-12-13 10:00)
+
+An estimate from our own code and numbers measured on this PC (RTX 4090, 9950X3D); nothing was built for it, and no code of
+the other project was read.
+
+**In short:** worth little now. Our units are already drawn in groups of one mesh, so the card would take over only 0.7 to
+1.4 ms of processor time a frame. The dear part is the loop that lists the units, and that stays on the processor. I would
+put that loop on several cores first (the rest of R2), measure again, and only then decide.
+
+**How much it could take away** (processor, middle frame, ms; R2-R4 and R7 at 1440p, the far view of replay 42 at 1080p with
+FSR 3). The second row is the upper bound: the pose, matrix, test, sort and hand-over stages, with the trees' share in them.
+
+| | R2 base | R3 whole map | R4 battle | R7 16,000 units | replay 42, far up |
+|---|---|---|---|---|---|
+| processor, whole | 5.1 | 6.7 | 8.4 | 13.3 | 16.1 |
+| what the card could take, at most | 1.1 | 0.7 | 1.0 | 1.2 | 1.4 |
+| units listed (stays) | 0.6 | 0.7 | 0.9 | 6.9 | 3.4 |
+
+- Frames a second from this alone, at most: R7 75 to 82, the far view 62 to 68. It does not bring the far view to 100.
+- A jump like 19 to 328 needs a start where each unit costs a draw of its own. Ours does not start there.
+- The card: the picking itself would cost about what the scenery's does (0.02 to 0.07 ms). Any gain there would come from
+  simpler far levels, not from who picks: in R7 units take about 5.9 of the card's 10.2 ms (3.2 million triangles, trees included).
+- "Units listed" in the far view holds about 1.2 ms of ships' ride on the waves; a change for that is written, not yet proven.
+
+**What it would take:**
+- Kept on the card: one record a unit (place, turn, colour, what is built, wear), written again when a beat changes it.
+- Bones: both beats' poses sent once a beat, the blend and the matrices made on the card. Factory machinery poses its parts
+  after the simulation's bones; that has to move too or stay apart.
+- Team colour, build state, wear: already in each unit's record; small.
+- Death, shields, warp-in, cloaks, ghosts, glass: blended or in an order of their own. They stay on the processor's path.
+- Sun shadows and level of detail: the scenery's passes do both already; units add moving bounds. Lamp shadows stay as now.
+- Motion for the upscaler: last frame's bones kept on the card as well. The ray tracing scene still needs its list here.
+- Icons: nothing to win (2,601 icons cost 0.06 ms).
+- Two paths to keep alike on both backends, so a check mode that compares them. Clearly more work than the scenery was.
+
+**Order:** R2's units' loop and R1 first, then measure R7 again; this after them, not instead. R4 needs correcting in the
+plan: trees and rocks on the card are ON by default where it pays (World::cardScenery 1) since 2026-10-27.
+
+**Decided (2026-12-13 10:05):** it is done as R8, after the loop, R1 and a new measure of R7; with a check mode that compares
+the two paths on both backends, and measured on fewer cores too.
+
+**The presets on the card: not measured.** No run compares Low, Medium, High and Ultra, so I give no numbers for them. I can
+measure the five levels in R2 to R4 at 1080p in a quiet slot. Known, on the 4090 with every look on (2026-11-27), 1080p:
+R2 8.1, R3 6.7, R4 7.3 ms of card.
+
+**A GTX 1080 with a Ryzen 3600:**
+- By the code nothing we use by default keeps it from running: Direct3D 12 asks for feature level 11_0 and shader model 6.0;
+  ray tracing asks for tier 1.1 and is left off where it is missing, and Ultra then lacks that one look. Pictures with ray
+  tracing off and 8 GB imitated showed no fault in November. No real card of that kind has run it yet.
+- Speed is the open question. Every PC starts on Ultra. From memory a 1080 is some five times slower than a 4090, which
+  would make R4 at 1080p about 35 to 45 ms: too slow without lower settings and the upscaler. A guess, not a measure.
+- The first start's advice goes by memory and ray tracing alone: by its rule an 8 GB card without ray tracing is told "High with
+  Medium textures" at 1080p, however slow it is. I would add a short speed test of the card to that advice. That is
+  worth more to players with modest PCs than units on the card.
+
 ## To visuals: the anti-air turret URB2104 at night, aimed up (section 206; 2026-12-11 12:50)
 
 Looked at in my own map tool (SETONS_R, 22 h, clear), unit_pose tilt 0 and tilt 75, from behind and from the front:
