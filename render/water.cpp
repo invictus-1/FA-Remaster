@@ -585,12 +585,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float oceanCalm = (0.35 + 0.65 * water.r) * saturate((surfaceColor.w - WorldAt(i.position.xy, depthBehind).y) / 2.5 + 0.15);
 #if SURF
   // ([seastrip] past the map's edge the field has nothing: its last row, held, drew a strip of calm sea with dead straight
-  // sides behind an island that stands at the edge; mirrored there, as the map's waviness is, and the open sea 64 units out)
+  // sides behind an island that stands at the edge; mirrored there, as the map's waviness is, and with a sculpted surround
+  // (surfLook3.z), whose coasts are not the map's mirrored, the open sea 64 units out)
   float2 past = max(-xz, xz - mapSize.xy);
   float outThere = max(past.x, past.y);
   float2 readAt = outThere > 0 ? MirrorUv(xz * mapSize.zw) * mapSize.xy : xz;  // (on the map: the very place, as before)
   float openSea = surfField.SampleLevel(samplerLinearClamp, (readAt - surfArea.xy) * surfArea.zw, 0).a;
-  oceanCalm *= lerp(0.4, 1, lerp(openSea, 1, smoothstep(0, 64, outThere)));
+  if (surfLook3.z > 0) openSea = lerp(openSea, 1, smoothstep(0, 64, outThere));
+  oceanCalm *= lerp(0.4, 1, openSea);
 #endif
   OceanHere ocean = OceanAt(xz, ddx(xz), ddy(xz), oceanCalm, oceanLook2.z * lerp(1.0, 2.0, saturate(-toPixel.y * 2.5)));
   [branch] if (oceanLook.w > 0.5) {  // (a view for checking, Ocean::view)
