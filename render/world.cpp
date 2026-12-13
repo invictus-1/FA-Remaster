@@ -12,6 +12,7 @@
 #include <cctype>  // [glitches]
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>  // [lift]
 #include <limits>  // [nightlight]
 
@@ -596,6 +597,7 @@ void World::RestartGame() {
   rememberedFor_ = -1;
   rememberedGone.clear();
   pickables_.clear();
+  ++pickablesStamp_;  // [pickonce]
   // what was looked up by the blueprints' places in the frames (SetLooks empties six; the new game's first looks come later)
   iconKinds_.clear();
   unitModels_.clear();
@@ -2612,6 +2614,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   lights.Begin(clock);
   pickables_.clear();
+  ++pickablesStamp_;  // [pickonce]
   CpuTimes::Part("scenery listed");
   // the scenery's changes that are due by now, then the scenery
   RefreshWrecksSeen();  // [wrecksseen] (the switch or the focus army changed: what stands, judged anew)
@@ -6862,8 +6865,49 @@ const World::Selection& World::SelectionOf(uint32_t blueprint, const std::string
 void World::UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) const {
   out->clear();
   if (screenHeight_ <= 0) return;
+  const Mat4& m = screenView_.constants.viewProj;
+  PickAnswer& last = pickAnswer_;  // [pickonce]
+  if (last.known && last.stamp == pickablesStamp_ && last.listed == pickables_.size() && last.x == x && last.y == y && last.tolerance == tolerance &&
+      last.width == screenWidth_ && last.height == screenHeight_ && std::memcmp(&last.viewProj, &m, sizeof m) == 0) {
+    *out = last.units;
+    return;
+  }
+  // [pickonce] A cheap look first: the four planes through the eye and the sides of the square round the point that a hit
+  // must reach into (the tolerance and an icon's ten pixels, and one more for rounding). A unit whose box lies wholly
+  // outside one of them (a sphere round `at` that holds its corners), and whose middle does too, cannot be hit.
+  struct Plane {
+    float a, b, c, d, length;
+  } planes[4];
+  {
+    const float reach = std::fabs(tolerance + 10) + 1, width = static_cast<float>(screenWidth_), height = static_cast<float>(screenHeight_);
+    const float right = (x + reach) / width * 2 - 1, left = (x - reach) / width * 2 - 1;
+    const float bottom = 1 - (y + reach) / height * 2, top = 1 - (y - reach) / height * 2;
+    auto plane = [&](int row, float edge, float sign) {  // (sign * (the row's value - edge * w): not below 0 inside)
+      Plane q;
+      q.a = sign * (m.m[row][0] - edge * m.m[3][0]), q.b = sign * (m.m[row][1] - edge * m.m[3][1]);
+      q.c = sign * (m.m[row][2] - edge * m.m[3][2]), q.d = sign * (m.m[row][3] - edge * m.m[3][3]);
+      q.length = std::sqrt(q.a * q.a + q.b * q.b + q.c * q.c);
+      return q;
+    };
+    planes[0] = plane(0, right, -1), planes[1] = plane(0, left, 1);
+    planes[2] = plane(1, bottom, 1), planes[3] = plane(1, top, -1);
+  }
+  auto outside = [&](Vec3 p, float radius) {
+    for (const Plane& q : planes)
+      if (q.a * p.x + q.b * p.y + q.c * p.z + q.d < -q.length * radius) return true;
+    return false;
+  };
   std::vector<std::pair<float, uint32_t>> hits;
   for (const Pickable& p : pickables_) {
+    if (outside(p.centre, 0.01f)) {
+      if (!p.boxed) continue;
+      // (no farther from `at` than its farthest corner: the sum of the three sides' farther ends, never less)
+      const float far = std::max(std::fabs(p.lo.x), std::fabs(p.hi.x)) + std::max(std::fabs(p.lo.y), std::fabs(p.hi.y)) +
+                        std::max(std::fabs(p.lo.z), std::fabs(p.hi.z));
+      // (a turn longer than 1, as a script may set one, stretches the box by up to twice its square less 1)
+      const float turned = p.turn.x * p.turn.x + p.turn.y * p.turn.y + p.turn.z * p.turn.z + p.turn.w * p.turn.w;
+      if (outside(p.at, far * std::max(1.0f, 2 * turned - 1) * 1.01f + 0.01f)) continue;
+    }
     bool hit = false;
     float sx, sy;
     const bool shown = Project(p.at, &sx, &sy);
@@ -6893,6 +6937,10 @@ void World::UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* ou
   std::sort(hits.begin(), hits.end());
   for (const auto& h : hits)
     if (std::find(out->begin(), out->end(), h.second) == out->end()) out->push_back(h.second);
+  last.known = true, last.stamp = pickablesStamp_, last.listed = pickables_.size();
+  last.x = x, last.y = y, last.tolerance = tolerance, last.width = screenWidth_, last.height = screenHeight_;
+  last.viewProj = m;
+  last.units = *out;
 }
 
 uint32_t World::UnitAt(float x, float y) const {
