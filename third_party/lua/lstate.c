@@ -109,7 +109,7 @@ static void f_luaopen (lua_State *L, void *ud) {
   g->tmudata = NULL;
   setnilvalue(gkey(g->dummynode));
   setnilvalue(gval(g->dummynode));
-  g->dummynode->next = NULL;
+  setnonext(g->dummynode);
   g->inc = NULL;  /* the classic collector until lua_gpg_setgcmode */
   g->nblocks = sizeof(lua_State) + luaE_gsize;
   stack_init(L, L);  /* init stack */

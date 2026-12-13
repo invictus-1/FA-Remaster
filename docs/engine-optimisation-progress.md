@@ -24,7 +24,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 |---|---|---|
 | E1 | The guards' spot search (batch 240): units near gathered once | done (row 1: 64.9 -> 50.5 ms a beat) |
 | E2 | Lua: remembered field reads (batch 241) | dropped: correct, not faster |
-| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine. 12-12: cheaper helper calls would give only ~3-5 %; more than half of the time is the land zones' own loop, which looks at the same neighbours' enemies again for every zone: work that out once, in the variant, same decisions | working: the first two fixes (a unit's threat rated once instead of twice; the neighbours' loop without repeated look-ups) give the same game on 54,001 beats but no measurable gain (one pair, 12-12: 31.85 -> 32.11 ms a beat, scripts 15.03 -> 15.11), so not landed; next: check the profile itself with a clock around the functions |
+| E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine. 12-12: cheaper helper calls would give only ~3-5 %; more than half of the time is the land zones' own loop, which looks at the same neighbours' enemies again for every zone: work that out once, in the variant, same decisions | working: the first two fixes (a unit's threat rated once instead of twice; the neighbours' loop without repeated look-ups) give the same game on 54,001 beats but no measurable gain (one pair, 12-12: 31.85 -> 32.11 ms a beat, scripts 15.03 -> 15.11), so not landed; M28's time is flat: its top 10 functions 34 %, its top 50 75 %. Engine side, 12-13 (gate 242): table nodes of 32 bytes instead of 40: -1 % a beat (two swapped pairs), Lua's memory 986 -> 911 MB at beat 30,000. Values of 8 bytes put off: a few % for a change of the whole VM |
 | E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | later |
 | E5 | More of the beat on several cores (83 % serial): the next stages to split; the pool on physical cores only (review of 11-09: the second logical processor of a core gave 6 % for 39 % more load) | later |
 | E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
@@ -41,10 +41,11 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | R1 | Recording the drawing on several cores | open |
 | R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 measured 12-11: no consistent gain, stay OFF), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables on the pool: lights part 1.01 -> 0.72 ms at R4 in one pair, 162,014 tables and the picture identical, landed 12582733, ON by default since 17ff0988), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
 | R3 | The ground at 4K | open |
-| R4 | Card scenery on (trees and rocks kept on the card) | open |
+| R4 | Card scenery on (trees and rocks kept on the card) | done: on by default where it pays since 2026-10-27 (World::cardScenery 1) |
 | R5 | The card's small stages at 4K (looks: Chris asked first) | open |
 | R6 | First-model spikes: side files off the frame thread (eb08b618) | done (row 4); left: projectiles made ahead, ueb0103's first second |
 | R7 | Effects' cutoff by the original's measure + texture streaming | open |
+| R8 | Units picked and drawn by the card (Chris, 12-13). Estimate: at most 0.7-1.4 ms of processor a frame | open; after R2's units' loop and R1, with R7's 16,000 units scene measured anew first |
 
 **Interface** (the late part of replay 42, now an .SCFAReplay proven the same game; and 4K)
 
