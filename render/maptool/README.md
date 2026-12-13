@@ -166,5 +166,18 @@ A kit is a folder of the unit library, `parts/<faction>/`, with `kit.json` (leng
 
 Everything goes through one table of commands (`map_commands.cpp`): `help` lists them with their values, and a wrong value is answered with what
 would be right. The channel (`map_channel.cpp`) listens on 127.0.0.1 only, at a port the system picks, and wants the key that each start writes
-into `session.json`. There are no scripts and no paths among the commands: maps, units and pictures are named. Another part of the tool adds its
-own by `MapCommands::Add` (the Sound page's).
+into `session.json`. There are no scripts among the commands, and maps, units and pictures are named; only `lines_trace` (`file`, `save`) and
+`lines_import` (`file`) take a path. Another part of the tool adds its own by `MapCommands::Add` (the Sound page's).
+
+## Only looking (`--viewer`)
+
+`moho64map --viewer` keeps the commands that look: maps, the view and its pictures, light and looks, units shown, placed and posed, deaths, weapons and
+effects played, `quit`. The others are not in the list (`--commands --viewer`) and are refused when called. It has no panels and no Sound page, which
+also save. It writes into `--work` alone: pictures, its log, `session.json`, the shaders.
+
+`--models <folder>` puts models on trial in the place of ours: `<folder>/<ID>/export/moho64/<ID>_lod0.scm` and what belongs to it, laid out as the
+remasters are. Such a unit has no file of ours at all. A folder with a link in it is left out. `status` names them (`models_on_trial`). `map_mcp.py` then
+has one more tool, `models_load`: the program starts anew with the models as they are now, or with ours (`show`), and the map, the light, the units and
+the view are put back.
+
+It is for a program let in as a guest: keep the program, the script and `--work` where the guest cannot write.

@@ -5,6 +5,7 @@
 // unit's own model (the same place a single previewed unit is put: /preview/<id>).
 #pragma once
 #include <string>
+#include <vector>
 
 namespace moho {
 class Vfs;
@@ -20,7 +21,8 @@ namespace render {
 // the visuals track keeps working on effects that games must not see yet).
 // And the remastered ground (_terrain/export/moho64: its remap.json and materials) at kRemasteredTerrain, unless it
 // holds a HOLD (`terrainDespiteHold`: even then, for looking at it before games may).
-int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteHold = false, bool terrainDespiteHold = false);
+// `without`: units left out (ids in lower case): a model on trial stands in their place, and none of our files may mix with its own.
+int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteHold = false, bool terrainDespiteHold = false, const std::vector<std::string>* without = nullptr);
 // Where the remastered ground is mounted (Terrain reads its remap.json there).
 inline constexpr const char* kRemasteredTerrain = "/remastered-terrain";
 // [grime] Where the units' shared grime layers are mounted (unit_grime.h): <root>/_unitgrime/export/moho64, unless it holds a HOLD.
