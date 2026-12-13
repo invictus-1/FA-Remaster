@@ -61,6 +61,7 @@
 #include "sim/sim_view.h"
 #include "user/bindings.h"
 #include "user/keymap.h"
+#include "user/replay_moments.h"
 #include "user/replay_timeline.h"
 #include "user/events.h"
 #include "user/notices.h"
@@ -1215,9 +1216,17 @@ void StampOrdersAfterDefeat(lua_State* L) {
 struct GameSession::Timeline : ReplayTimelineSource {
   GameSession* session = nullptr;
   mutable uint32_t ticks = 0;  // (the stream's beats; once the scan has played it to its end, the tick it ended at)
-  moho::Moments found;  // (the scan's: filled on its thread, under its lock)
+  // What is found: the scan's, filled on its thread, under its lock; or (`live`) the running game's own, which goes on
+  // growing with every beat (PlayedMoments).
+  std::shared_ptr<moho::Moments> foundIn;
+  moho::Moments& found;
+  const bool live;
+  std::string keptFile;  // (where they were taken from, when an earlier scan's: CheckKeptMoments)
   std::atomic<int> scanned{0};
   std::atomic<bool> cancel{false}, scanning{false};
+  // The game that is watched comes first: while it is behind its time, loads or runs ahead to a beat, the scan waits
+  // between its beats (GameSession::HoldScans, each frame; from the start until the game's first frame).
+  std::atomic<bool> hold{true};
   std::thread scan;
   std::string kept;  // (what the interface keeps across a jump back: TakeKept)
   // This thread's copy of what the scan found (Moments::CopySince, the new part at each look): the moments, every
@@ -1235,6 +1244,8 @@ struct GameSession::Timeline : ReplayTimelineSource {
   std::string file, digest;
   std::vector<ReplayBookmark> bookmarks;
 
+  explicit Timeline(std::shared_ptr<moho::Moments> played = nullptr)
+      : foundIn(played ? played : std::make_shared<moho::Moments>()), found(*foundIn), live(played != nullptr) {}
   ~Timeline() { Stop(); }
   void Stop() {
     cancel = true;
@@ -1256,7 +1267,8 @@ struct GameSession::Timeline : ReplayTimelineSource {
     bool finished = false;
     int last = 0;
     found.CopySince(moments.size(), from, &moments, &buckets, &last, &finished);
-    finalCopy = finished || ended;
+    finalCopy = (finished || ended) && !live;
+    if (live) ticks = static_cast<uint32_t>(std::max(last, 0));
     // The replay played to its end: its length is the game tick it ended at, the stream's beats less the paused ones
     // (a paused beat leaves Sim::tick() as it is), which the seeks go by.
     if (finished && last > 0 && (limit == 0 || last < limit) && static_cast<uint32_t>(last) != ticks) {
@@ -1371,6 +1383,21 @@ struct GameSession::Timeline : ReplayTimelineSource {
   }
 };
 
+// What the running game's own beats gave (game_session.h): filled on the thread that runs them, read on the frames'
+// under found's lock. The rest is the beats' thread's alone while a beat runs, the frames' otherwise, but for the last
+// part (CheckKeptMoments), the frames' alone.
+struct GameSession::PlayedMoments {
+  std::shared_ptr<moho::Moments> found = std::make_shared<moho::Moments>();
+  std::unique_ptr<moho::MomentsObserver> observer;
+  bool listsTaken = true;  // the beat's hits and impacts were taken from the simulation since the last look
+  uint32_t beats = 0;      // seen (the paused ones too: as many as the replay's stream has)
+  std::vector<moho::Moment> moments;                  // the copy compared with the kept ones,
+  std::vector<std::vector<moho::FightBucket>> buckets;
+  size_t momentsSame = 0, bucketsSame = 1;            // how far they were found the same (the first bucket is not
+                                                      // compared: what a setup script hit is taken before beat 1)
+  int nextCheck = 100;
+};
+
 ReplayTimelineSource* GameSession::timeline() { return play_ && timeline_ ? timeline_.get() : nullptr; }
 
 // The replay's length, and its moments looked for from now on: the engine's ScanReplayMoments (sim/moments.h) on a
@@ -1383,12 +1410,13 @@ void GameSession::StartMomentScan(const ReplayHeader& header, const std::string&
   const uint32_t ticks = ReplayBeats(playData_, header.streamOffset);
   Logf(LogLevel::Info, "moho64ui: the replay is %u beats long (%u:%02u); its moments are looked for", ticks, ticks / 600,
        (ticks / 10) % 60);
-  timeline_ = NewScan(file, uids, ticks, scanTicks, "the replay's moments");
+  const std::string digest = ReplayDigest(playData_);
+  timeline_ = NewScan(file, digest, uids, ticks, scanTicks, "the replay's moments");
   // the player's bookmarks of it, from the file beside it (one of another replay's, as an earlier LastGame's, is left;
   // the scan's thread never reads these)
   Timeline& t = *timeline_;
   t.file = file;
-  t.digest = ReplayDigest(playData_);
+  t.digest = digest;
   std::string why;
   if (!LoadReplayBookmarks(file, t.digest, &t.bookmarks, &why))
     Logf(LogLevel::Warning, "moho64ui: the bookmarks in %s are not used: %s", hostfs::DisplayPath(ReplayBookmarksFile(file)).c_str(), why.c_str());
@@ -1396,7 +1424,25 @@ void GameSession::StartMomentScan(const ReplayHeader& header, const std::string&
     Logf(LogLevel::Info, "moho64ui: the replay's bookmarks: %zu, from %s", t.bookmarks.size(), hostfs::DisplayPath(ReplayBookmarksFile(file)).c_str());
 }
 
-std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& file, const std::vector<std::string>& uids,
+// MOHO64UI_MOMENTS_SCAN=1: every replay and every game over is scanned, as before 2026-12-13 (nothing seen as the game
+// goes, nothing kept): the other side of a measurement or a comparison.
+static bool AlwaysScan() {
+  static const bool always = [] {
+    const char* v = std::getenv("MOHO64UI_MOMENTS_SCAN");
+    return v && *v && std::string(v) != "0";
+  }();
+  return always;
+}
+
+// How long one beat of a scan waits at the most for the game (Timeline::hold): so it still gets on, slowly, beside a
+// replay watched faster than the PC can play it.
+static constexpr int kScanWaitMs = 250;
+// How many replays' moments are kept (user/replay_moments.h): some 10 to 200 KB each.
+static constexpr size_t kKeptMoments = 200;
+
+// `digest`: which replay it is, for the moments kept of an earlier scan (user/replay_moments.h): taken from there, no
+// second game is played; a scan of the whole replay is kept there. Empty, or with a limit: neither.
+std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& file, const std::string& digest, const std::vector<std::string>& uids,
                                                             uint32_t ticks, int limit, const char* what) {
   auto made = std::make_unique<Timeline>();
   Timeline& t = *made;
@@ -1412,10 +1458,27 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   args.replay = file;
   args.threads = 1;  // (the cores stay the watched game's)
   args.ticks = limit;
+  args.beforeBeat = [&t] {
+    for (int ms = 0; ms < kScanWaitMs && t.hold && !t.cancel; ms += 2) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return !t.cancel;
+  };
   t.limit = limit;
-  t.scanning = true;
   const std::string name = what;
-  t.scan = std::thread([&t, args, name] {
+  const std::string keep = limit == 0 && !AlwaysScan() ? MomentsFile(userDir, digest) : std::string();
+  std::string why;
+  if (KeptMoments kept; !keep.empty() && LoadMoments(keep, digest, kMomentsVersion, uids, &kept, &why)) {
+    t.found.armies = kept.armies, t.found.lastTick = kept.lastTick, t.found.finished = true;
+    t.found.moments = std::move(kept.moments), t.found.fights = std::move(kept.fights);
+    t.scanned = kept.lastTick;
+    t.keptFile = keep;
+    Logf(LogLevel::Info, "moho64ui: %s: %zu, kept from an earlier scan (to beat %d; %s)", name.c_str(), t.found.moments.size(), kept.lastTick,
+         hostfs::DisplayPath(keep).c_str());
+    return made;
+  }
+  if (!why.empty()) Logf(LogLevel::Info, "moho64ui: %s kept in %s are not used: %s", name.c_str(), hostfs::DisplayPath(keep).c_str(), why.c_str());
+  t.scanning = true;
+  t.scan = std::thread([&t, args, name, keep, digest] {
+    ThreadGivesWay();
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
     size_t moments = 0;
@@ -1428,6 +1491,12 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
       error = t.found.error;
     }
     t.scanning = false;
+    if (through && !keep.empty() && last > 0) {  // (nothing writes t.found any more: Moments)
+      const KeptMoments kept{t.found.armies, last, t.found.moments, t.found.fights};
+      std::string why;
+      if (!SaveMoments(keep, digest, kMomentsVersion, args.modUids, kept, kKeptMoments, &why))
+        Logf(LogLevel::Warning, "moho64ui: %s are not kept: %s", name.c_str(), why.c_str());
+    }
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (!error.empty())
       Logf(LogLevel::Warning, "moho64ui: %s could not be looked for: %s", name.c_str(), error.c_str());
@@ -1468,6 +1537,14 @@ ReplayTimelineSource* GameSession::GameMoments(bool start) {
   if (play_) return timeline();
   if (!sim_ || currentReplay.empty() || !replay_ || BeatRunning()) return postgame_.get();  // (a beat on its thread: asked again later)
   const uint32_t now = sim_->tick();
+  if (played_) {  // (seen as the game went: nothing to look for)
+    if (!postgame_ && (start || GameOver())) {
+      postgame_ = std::make_unique<Timeline>(played_->found);
+      postgame_->session = this;
+      Logf(LogLevel::Info, "moho64ui: the game's moments for its score screen: those seen as it was played, to tick %u", now);
+    }
+    return postgame_.get();
+  }
   // (asked again once the game is over, after a scan that read the file while the game still ran: made again)
   const bool stale = postgame_ && !postgame_->scanning && start && GameOver() && now > postgameAt_ + 1;
   if ((!postgame_ && (start || GameOver())) || stale) {
@@ -1475,9 +1552,88 @@ ReplayTimelineSource* GameSession::GameMoments(bool start) {
     postgameAt_ = now;
     Logf(LogLevel::Info, "moho64ui: the game's moments for its score screen: %s scanned to tick %u (%s)", currentReplay.c_str(), now,
          GameOver() ? "the game is over" : "the score screen asked while the game runs");
-    postgame_ = NewScan(currentReplay, modUids_, now, 0, "the game's moments");
+    postgame_ = NewScan(currentReplay, std::string(), modUids_, now, 0, "the game's moments");  // (the file still grows: not kept)
   }
   return postgame_.get();
+}
+
+void GameSession::ObservePlayed(const Sim& sim) {
+  if (!played_) return;
+  played_->observer->Beat(sim, played_->listsTaken);
+  played_->listsTaken = false;  // (until they are: NotePictureBeat, PrepareSession)
+  ++played_->beats;
+}
+
+void GameSession::KeepPlayedMoments(const std::string& replay) {
+  if (!played_ || play_ || userDir.empty()) return;
+  WaitForWorker();  // (its beat seen to its end: the file has it already, Record)
+  std::string why;
+  const auto header = ReadReplayHeader(replay, &why);
+  if (!header || ReplayBeats(replay, header->streamOffset) != played_->beats) return;  // (not this game's, or not all of it)
+  const std::string digest = ReplayDigest(replay), file = MomentsFile(userDir, digest);
+  KeptMoments kept;
+  {
+    std::lock_guard<std::mutex> hold(played_->found->mutex);
+    kept = {played_->found->armies, played_->found->lastTick, played_->found->moments, played_->found->fights};
+  }
+  if (kept.lastTick < 600) return;  // (under a minute: scanned in a moment)
+  if (SaveMoments(file, digest, kMomentsVersion, modUids_, kept, kKeptMoments, &why))
+    Logf(LogLevel::Info, "moho64ui: the game's moments are kept for its replay: %zu, to tick %d", kept.moments.size(), kept.lastTick);
+  else
+    Logf(LogLevel::Warning, "moho64ui: the game's moments are not kept: %s", why.c_str());
+}
+
+// A replay whose moments an earlier scan kept: what the game itself shows as it is watched, against them, every ten
+// seconds of it. Another answer (the simulation plays that replay differently today: a file of an older version): the
+// file goes, and the replay's next opening scans it anew; this time the bar stays as it is.
+void GameSession::CheckKeptMoments() {
+  if (!played_ || !play_ || !timeline_ || timeline_->keptFile.empty()) return;
+  PlayedMoments& p = *played_;
+  const moho::Moments& kept = timeline_->found;  // (nothing writes it)
+  {
+    std::lock_guard<std::mutex> hold(p.found->mutex);
+    if (p.found->lastTick < std::min(p.nextCheck, kept.lastTick)) return;
+  }
+  if (p.nextCheck > kept.lastTick) return;  // (through)
+  int last = 0;
+  const size_t from = p.buckets.empty() || p.buckets[0].empty() ? 0 : p.buckets[0].size() - 1;
+  for (auto& list : p.buckets) list.resize(std::min(list.size(), from));
+  p.found->CopySince(p.moments.size(), from, &p.moments, &p.buckets, &last);
+  p.nextCheck = last >= kept.lastTick ? kept.lastTick + 1 : last + 100;
+  std::string differs;
+  for (; differs.empty() && p.momentsSame < p.moments.size(); ++p.momentsSame) {
+    const moho::Moment& a = p.moments[p.momentsSame];
+    if (a.tick > kept.lastTick) break;
+    if (p.momentsSame >= kept.moments.size()) {
+      differs = "a moment they have not, at tick " + std::to_string(a.tick);
+      break;
+    }
+    const moho::Moment& b = kept.moments[p.momentsSame];
+    if (a.tick != b.tick || a.kind != b.kind || a.army != b.army || a.pos.x != b.pos.x || a.pos.y != b.pos.y || a.pos.z != b.pos.z || a.unit != b.unit ||
+        a.entity != b.entity) {
+      differs = "the moment at tick " + std::to_string(a.tick);
+      break;
+    }
+  }
+  if (differs.empty() && p.momentsSame < kept.moments.size() && kept.moments[p.momentsSame].tick <= last)
+    differs = "a moment of theirs that did not come, at tick " + std::to_string(kept.moments[p.momentsSame].tick);
+  const size_t whole = p.buckets.empty() || p.buckets[0].empty() ? 0 : p.buckets[0].size() - 1;  // (the last is still summed)
+  if (differs.empty() && p.buckets.size() != kept.fights.size()) differs = "the armies' number";
+  for (; differs.empty() && p.bucketsSame < whole; ++p.bucketsSame)
+    for (size_t army = 0; army < p.buckets.size() && differs.empty(); ++army) {
+      if (p.bucketsSame >= kept.fights[army].size()) break;  // (past their end)
+      const moho::FightBucket &a = p.buckets[army][p.bucketsSame], &b = kept.fights[army][p.bucketsSame];
+      if (a.damage != b.damage || a.hits != b.hits || a.deaths != b.deaths) differs = "the fighting from tick " + std::to_string(a.tick0);
+    }
+  if (!differs.empty()) {
+    Logf(LogLevel::Warning, "moho64ui: the replay's moments kept in %s are not this game's (%s): the file goes, and the replay is scanned anew when it is next opened",
+         hostfs::DisplayPath(timeline_->keptFile).c_str(), differs.c_str());
+    std::error_code gone;
+    std::filesystem::remove(std::filesystem::path(std::u8string(timeline_->keptFile.begin(), timeline_->keptFile.end())), gone);
+    timeline_->keptFile.clear();
+  } else if (p.nextCheck > kept.lastTick) {
+    Logf(LogLevel::Info, "moho64ui: the replay's kept moments are this game's to its end (%zu moments, %zu stretches of fighting)", p.momentsSame, p.bucketsSame);
+  }
 }
 
 bool GameSession::AskWatchMoment(uint32_t tick, const std::string& name, std::string* why) {
@@ -2920,9 +3076,14 @@ void GameSession::End() {
   if (stream_) std::fclose(stream_), stream_ = nullptr;
   if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
   if (fp_) fp_->End(fpBeats_), fp_.reset();
-  if (replay_) std::fclose(replay_), replay_ = nullptr;
+  if (replay_) {
+    std::fclose(replay_), replay_ = nullptr;
+    if (sim_ && played_)  // (its moments kept, for when it is opened)
+      if (const auto data = hostfs::ReadFile(currentReplay)) KeepPlayedMoments(*data);
+  }
   play_.reset();
   LetGoOfScan(std::move(postgame_));  // (a played game's moments' scan stops: GameMoments)
+  played_.reset();
   if (!relaunching_) {  // (the replay closes: its moments' scan stops, a jump under way with it)
     // (Let go of, not waited for, as the played game's scan above: a scan still loading its copy of the game looks
     // at `cancel` only from its first beat on, so a replay left in its first seconds held the window for the whole
@@ -3155,10 +3316,11 @@ void GameSession::BeginLoad() {
       sim->keepSnapshots = true;          // building sites and reclaimables copied at each sync point (UserState::BuildSite)
       // hits, impacts and health changes, for the looks that answer them (marks on units, water ripples, blast waves;
       // about 1% of a beat's time; the renderer's request of 2026-10-18: render/world_picture.h)
-      sim->collectHits = sim->collectImpacts = sim->collectHealth = wantPicture;
+      sim->collectHealth = wantPicture;
       sim->collectSounds = sounds != nullptr;  // what the scripts play in the world, as a list per beat
       sim->collectShakes = true;               // and the camera shakes they ask for (PostCameraShake)
 #endif
+      sim->collectHits = sim->collectImpacts = wantPicture || !AlwaysScan();  // (the picture's, and the moments': ObservePlayed)
     };
     if (loaded_) {
       loadStep_ = 2;
@@ -3186,6 +3348,11 @@ void GameSession::BeginLoad() {
     if (!sim->Start(*loadSession_)) {
       loadWhy_ = "the simulation did not start";
       return;
+    }
+    if (!AlwaysScan()) {
+      auto played = std::make_unique<PlayedMoments>();
+      played->observer = std::make_unique<moho::MomentsObserver>(*sim, played->found.get());
+      played_ = std::move(played);
     }
     loadRulesSeconds_ = secs(t0, t1);
     loadStartSeconds_ = secs(t1, std::chrono::steady_clock::now());
@@ -3246,6 +3413,7 @@ void GameSession::ServeLoad() {
       windowPicture_->picture.SetLoadCamera(Picture::ToRender(start));
     }
     if (windowPicture_->picture.PrepareSession(*loadSim_)) {
+      if (played_) played_->listsTaken = true;  // (it took them, for its warm frames; the loading thread is parked or through)
       loadHandedAt_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - loadBegan_).count();
       Logf(LogLevel::Info, "moho64ui: the game's map opening behind makes the simulation's models ahead (%.2f s into the load)", loadHandedAt_);
     }
@@ -3342,6 +3510,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
     { const moho::ui::BeatScope watched(sim->tick() + 1); sim->Tick(); }  // (the freeze watch: user/events.h)
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - tb).count();
     if (ms > a.longestMs) a.longestMs = ms, a.longestTick = sim->tick();
+    ObservePlayed(*sim);
     g_crashTick = sim->tick();
     Record(CommandWriter::AdvanceMessage(1));
     if (fp_) fp_->Beat(*sim, ++fpBeats_);
@@ -5999,8 +6168,19 @@ void GameSession::RunAhead(uint32_t toTick) {
 
 bool GameSession::RunningAhead() const { return aheadTo_ != 0; }
 
+// Whether the moments' scans wait (Timeline::hold): the game runs ahead to a beat, or is more than a quarter second of
+// its time behind (its beats are begun as they fall due: a game that keeps up stays below a beat).
+void GameSession::HoldScans() {
+  const uint32_t tick = BeatRunning() ? beatFrom_ : sim_->tick();  // (a beat on its thread: the one it started from)
+  const bool waits = aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || due_ > 0.25;
+  for (Timeline* t : {timeline_.get(), postgame_.get()})
+    if (t) t->hold = waits;
+}
+
 void GameSession::Advance(double seconds) {
   if (!sim_) return;
+  HoldScans();
+  CheckKeptMoments();
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
   if (net_) {  // (a network game's speed: the one its clients agreed on, held down by every client's maxSP)
     pace.asked = net_->exchange->Rate();
@@ -6270,15 +6450,19 @@ int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusA
 
 void GameSession::NotePictureBeat() {
   g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
+  ObservePlayed(*sim_);
+  if (played_) played_->listsTaken = true;  // (below, either way)
 #ifdef MOHO64UI_WORLD_PICTURE
   if (picture_) {
     picture_->picture.Beat(*sim_);  // (it takes the beat's effect events too)
-  } else if (sim_->collectHits) {  // (no picture to take the hits, impacts and health: dropped, or the lists grow)
+    return;
+  }
+#endif
+  if (sim_->collectHits) {  // (no picture to take the hits, impacts and health: dropped, or the lists grow)
     sim_->TakeHits();
     sim_->TakeImpacts();
     sim_->TakeHealth();
   }
-#endif
 }
 
 void GameSession::NoteBeatHere() {

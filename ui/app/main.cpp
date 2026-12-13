@@ -892,6 +892,7 @@ int main(int argc, char** argv) {
   // (the replay put out to its disk first: the report copies the file as it is, report.cpp; the Replay dialog's copy
   // gains by it too)
   cfg.currentReplay = [&session]() { session.FlushReplay(); return session.currentReplay; };
+  cfg.replayCopied = [&session](const std::string& bytes) { session.KeepPlayedMoments(bytes); };  // (its moments with it)
   // (the replay proof: moho64ui_ReplayProof("state"), the replay timeline's line and the tests; GameSession::ReplayProofNow)
   cfg.replayProofState = [&session](lua_State* L) { session.PushReplayProof(L); };
   cfg.gameWarnings = [&session]() { return session.GameWarnings(); };  // (the report's warnings.txt)

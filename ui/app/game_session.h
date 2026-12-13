@@ -256,6 +256,9 @@ class GameSession {
   // thread waited for first, so that no Beat writes the file meanwhile): the report copies both files as they are
   // (report.cpp).
   void FlushReplay();
+  // The player keeps the game's replay under a name (`replay`: the file's bytes as copied): its moments, seen as it was
+  // played, are kept for when it is opened (user/replay_moments.h). At the session's end the same for LastGame.
+  void KeepPlayedMoments(const std::string& replay);
   // --- The replay proof (ours; the debugger's step A, Chris 2026-11-28: "seamless, always on, not felt"; the engine's
   // light fingerprint, src/sim/fingerprint.h GameFingerprint, docs/two-copies.md's last section). Every game that writes
   // its replay (LastGame.SCFAReplay) writes beside it `<the replay's whole name>.gfp` (LastGame.SCFAReplay.gfp): Write
@@ -751,8 +754,16 @@ class GameSession {
   void TakeFrozen(const std::vector<uint8_t>& rgba, int w, int h);
   void StartMomentScan(const ReplayHeader& header, const std::string& file, const std::vector<std::string>& uids);
   void StopMomentScan();
+  void HoldScans();  // (each frame: whether the scans give way to the game)
+  // The moments of the game this session plays itself, seen as it goes (the engine's MomentsObserver, sim/moments.h): a
+  // played game needs no scan for its score screen nor when its replay is opened, and a replay whose moments were kept
+  // (user/replay_moments.h) is checked against them. None for a game loaded from a save: it begins in the middle.
+  struct PlayedMoments;
+  std::unique_ptr<PlayedMoments> played_;
+  void ObservePlayed(const Sim& sim);  // (after each beat, on the thread that ran it, before its hits are taken)
+  void CheckKeptMoments();
   // (the scan of a replay file on its own thread, for the timeline and for GameMoments; `ticks`: its length so far)
-  std::unique_ptr<Timeline> NewScan(const std::string& file, const std::vector<std::string>& uids, uint32_t ticks, int limit,
+  std::unique_ptr<Timeline> NewScan(const std::string& file, const std::string& digest, const std::vector<std::string>& uids, uint32_t ticks, int limit,
                                     const char* what);
   std::unique_ptr<Timeline> postgame_;  // (GameMoments' for a game played; its scan read the file at this tick)
   struct WatchMoment {  // (AskWatchMoment's: the replay to open, the beat and the bookmark's name)

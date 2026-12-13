@@ -82,6 +82,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `SOUND_TOUCH` | test | `thread` / `here`: where a wave's bytes are brought in from the disk | - |
 | `START_ONE_FRAME` | old way | a window's game shows its screen and runs its first beat in one frame | - |
 | `STATE_HERE` | old way | the game's interface state is made on the window's thread at the load's end, not on the loading thread | - |
+| `MOMENTS_SCAN` | old way | `1`: every replay opened and every game over is scanned for its moments by playing it a second time; nothing seen as the game goes (the engine's MomentsObserver), nothing kept in the user folder's `replay_moments` (2026-12-13) | - |
 | `VIEWS_HERE` | old way | the units' views, and the states of the units the interface asks about, for a beat's sync taken on the window's thread when the sync is given (RefreshUserUnits), not on the beats' thread after the beat (2026-12-05) | - |
 | `VIEWS_CHECK` | test | each sync's units' views (those of the beats' thread, their recon, and the units' states read there) compared field by field with the simulation's at that moment; the counts in the log every 1,000 syncs and at the end | - |
 

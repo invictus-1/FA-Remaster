@@ -278,6 +278,7 @@ int l_CopyCurrentReplay(lua_State* L) {
     return 0;
   }
   Logf(LogLevel::Info, "moho64ui: the replay is kept as %s", to.c_str());
+  if (const auto& copied = UserState::From(L)->config().replayCopied) copied(*data);  // (its moments: user/replay_moments.h)
   // (ours: the player's bookmarks of that replay go with it, when the file beside it is that replay's:
   // user/replay_timeline.h ReplayBookmarksFile)
   const std::string digest = ReplayDigest(*data);

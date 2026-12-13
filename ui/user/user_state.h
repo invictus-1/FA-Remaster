@@ -151,6 +151,7 @@ class UserState {
     std::string userDir;
     std::function<bool(lua_State* L, const std::string& file, std::string* why)> launchReplay;
     std::function<std::string()> currentReplay;
+    std::function<void(const std::string& bytes)> replayCopied;  // (CopyCurrentReplay: the file's bytes as kept)
     // Saved games (GameSession::AskSave, AskLoad). Unset: this program saves and loads none.
     std::function<bool(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
                        std::string* why)>
