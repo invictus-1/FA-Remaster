@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -31,14 +32,17 @@
 namespace {
 
 constexpr const char* kTitle = "Takumi";
+constexpr const char* kViewerTitle = "Takumi (only looking)";  // [viewer]
 constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: which --work folder it has open)
 
 struct Options {
-  std::string fa, init, work, terrain, library, texconv;
+  std::string fa, init, work, terrain, library, texconv, models;
   std::vector<std::string> maps, remasters, previews;
   std::string map;
   int width = 1600, height = 900;
   bool behind = false;
+  bool viewer = false;  // [viewer]
+  std::vector<std::string> trial;
 };
 
 // The program has no console. What it prints goes where its starter sends it (a file or a pipe: map_mcp.py does), else into
@@ -98,7 +102,9 @@ int Usage() {
                "  --texconv           Microsoft's texconv.exe, for the textures of rocks (the one beside the program)\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
-               "  --behind   the window opens without taking the keyboard\n");
+               "  --behind   the window opens without taking the keyboard\n"
+               "  --viewer   only looking: no command that changes or saves anything, no panels (--commands --viewer lists what is left)\n"
+               "  --models   a folder of models on trial, <ID>/export/moho64/<ID>_lod0.scm, each in the place of ours\n");
   return 2;
 }
 
@@ -107,6 +113,10 @@ bool Parse(int argc, char** argv, Options* o) {
     const std::string a = argv[i];
     if (a == "--behind") {
       o->behind = true;
+      continue;
+    }
+    if (a == "--viewer") {
+      o->viewer = true;
       continue;
     }
     if (i + 1 >= argc) return false;
@@ -120,6 +130,7 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--terrain-overlay") o->terrain = v;
     else if (a == "--unit-library") o->library = v;
     else if (a == "--texconv") o->texconv = v;
+    else if (a == "--models") o->models = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
       if (std::sscanf(v.c_str(), "%dx%d", &o->width, &o->height) != 2 || o->width < 320 || o->height < 200) return false;
@@ -128,7 +139,51 @@ bool Parse(int argc, char** argv, Options* o) {
   return !o->fa.empty() || !o->init.empty();
 }
 
-bool MountFiles(const Options& o, moho::Vfs* vfs) {
+// [viewer] Whether what lies at `path` is a link to another place (a junction, a symbolic link). A file kept by a cloud's program is none.
+bool IsLink(const std::filesystem::path& path) {
+  WIN32_FIND_DATAW found;
+  const HANDLE h = FindFirstFileW(path.c_str(), &found);
+  if (h == INVALID_HANDLE_VALUE) return true;  // (not to be read: left out as well)
+  FindClose(h);
+  return (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(found.dwReserved0);
+}
+
+// [viewer] The units' models of a folder laid out as the remasters are (no shared ground, effects or grime), each where a remastered model
+// is looked for. A folder with a link in it is left out: only what lies in it is read. Returns the ids, in lower case.
+std::vector<std::string> MountModels(const std::string& root, moho::Vfs* vfs) {
+  std::vector<std::string> ids;
+  if (IsLink(root)) {
+    std::fprintf(stderr, "moho64map: --models %s: no folder, or a link\n", root.c_str());
+    return ids;
+  }
+  for (const std::string& name : moho::hostfs::ListDirectory(root)) {
+    std::string id = name;
+    bool plain = !id.empty();
+    for (char& c : id) {
+      plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const std::filesystem::path unit = std::filesystem::path(root) / name, folder = unit / "export" / "moho64";
+    std::error_code error;
+    if (!plain || !std::filesystem::is_directory(folder, error)) continue;
+    bool linked = IsLink(unit) || IsLink(unit / "export") || IsLink(folder);
+    for (std::filesystem::recursive_directory_iterator at(folder, error), end; !linked && !error && at != end; at.increment(error)) linked = IsLink(at->path());
+    if (linked || error) {
+      std::fprintf(stderr, "moho64map: --models: %s is left out: there is a link in its folder, or it cannot be read\n", name.c_str());
+      continue;
+    }
+    bool first = false;
+    for (std::string file : moho::hostfs::ListDirectory(folder.generic_string())) {
+      for (char& c : file) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      first = first || file == id + "_lod0.scm";
+    }
+    if (!first) std::fprintf(stderr, "moho64map: --models: %s has no %s_lod0.scm\n", name.c_str(), name.c_str());
+    else if (vfs->Mount(folder.generic_string(), "/preview/" + id)) ids.push_back(id);
+  }
+  return ids;
+}
+
+bool MountFiles(Options& o, moho::Vfs* vfs) {
   if (!o.init.empty()) {
     std::vector<std::string> hooks;
     if (!moho::MountFromInitFile(o.init, {}, *vfs, hooks)) std::fprintf(stderr, "moho64map: --init %s could not be run\n", o.init.c_str());
@@ -149,7 +204,11 @@ bool MountFiles(const Options& o, moho::Vfs* vfs) {
     for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (eq == std::string::npos || !vfs->Mount(p.substr(eq + 1), "/preview/" + id)) std::fprintf(stderr, "moho64map: --preview %s: no such folder\n", p.c_str());
   }
-  for (const std::string& root : o.remasters) std::printf("moho64map: %d remastered units from %s\n", render::MountRemasters(vfs, root), root.c_str());
+  if (!o.models.empty()) {  // [viewer]
+    o.trial = MountModels(o.models, vfs);
+    std::printf("moho64map: %d models on trial from %s\n", static_cast<int>(o.trial.size()), o.models.c_str());
+  }
+  for (const std::string& root : o.remasters) std::printf("moho64map: %d remastered units from %s\n", render::MountRemasters(vfs, root, false, false, &o.trial), root.c_str());
   return vfs->FileCount() > 0;
 }
 
@@ -202,10 +261,13 @@ struct Steering {
 int main(int argc, char** argv) {
   if (argc == 2) PrintToConsole();
   if (argc == 2 && std::string(argv[1]) == "--version") return std::printf("moho64map: build %s\n", moho::BuildStamp()), 0;
-  if (argc == 2 && std::string(argv[1]) == "--commands") {
+  const bool listLooking = argc == 3 && std::string(argv[1]) == "--commands" && std::string(argv[2]) == "--viewer";  // [viewer]
+  if (listLooking) PrintToConsole();
+  if (listLooking || (argc == 2 && std::string(argv[1]) == "--commands")) {
     moho::Vfs none;
     render::WorldPicture picture;
     maptool::MapCommands commands(&picture, nullptr, "");
+    commands.viewer = listLooking;
 #ifdef MAP_TOOL_SOUND
     takumi::AddSoundCommands(&commands, &none, "");
 #endif
@@ -235,7 +297,7 @@ int main(int argc, char** argv) {
   moho::Vfs vfs;
   if (!MountFiles(o, &vfs)) return CannotStart("no game files found (--fa, --init)", o.behind);
   std::string error;
-  auto window = render::Window::Create(kTitle, o.width, o.height, &error, o.behind, false);
+  auto window = render::Window::Create(o.viewer ? kViewerTitle : kTitle, o.width, o.height, &error, o.behind, false);
   if (!window) return CannotStart("no window: " + error, o.behind);
   const HWND handle = static_cast<HWND>(window->Handle());
   SetPropA(handle, kFolderMark, reinterpret_cast<HANDLE>(static_cast<uintptr_t>(folder)));
@@ -245,8 +307,10 @@ int main(int argc, char** argv) {
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   maptool::MapCommands commands(&picture, &vfs, o.work);
   commands.texconv = o.texconv;
+  commands.viewer = o.viewer;
+  commands.trial = o.trial;
 #ifdef MAP_TOOL_SOUND
-  takumi::AddSoundCommands(&commands, &vfs, o.work);
+  if (!o.viewer) takumi::AddSoundCommands(&commands, &vfs, o.work);
 #endif
   if (!picture.Open(&vfs, "", &error)) return CannotStart("the picture did not open: " + error, o.behind);
   maptool::MapChannel channel;
@@ -263,7 +327,8 @@ int main(int argc, char** argv) {
     commands.Run(name, v, say);
   };
 #ifdef MAP_TOOL_PANELS
-  takumi::Panels panels(window->Handle(), &picture, &commands, &vfs, o.work);
+  std::unique_ptr<takumi::Panels> panels;  // ([viewer] none: they also save)
+  if (!o.viewer) panels = std::make_unique<takumi::Panels>(window->Handle(), &picture, &commands, &vfs, o.work);
 #endif
   if (!o.map.empty()) run("map_open", "{\"map\":" + maptool::Quoted(o.map) + "}");
 
@@ -284,7 +349,7 @@ int main(int argc, char** argv) {
     tick += seconds * 10;  // (the game's ten beats a second: the water and the wind go on)
     const bool front = GetForegroundWindow() == handle;
 #ifdef MAP_TOOL_PANELS
-    panels.Frame(seconds);
+    if (panels) panels->Frame(seconds);
 #endif
     if (picture.DeviceLost() && !commands.Recover(&error)) {
       std::fprintf(stderr, "moho64map: %s\n", error.c_str());
@@ -306,7 +371,7 @@ int main(int argc, char** argv) {
     changes = commands.LastChange().number;
     if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, commands.TickFor(seconds, tick));  // (put away: no picture)
     commands.Step(tick);
-    if (commands.MapName() != title) window->SetTitle(std::string(kTitle) + " - " + (title = commands.MapName()));
+    if (commands.MapName() != title) window->SetTitle(std::string(o.viewer ? kViewerTitle : kTitle) + " - " + (title = commands.MapName()));
     // The card is left to other programs while nothing happens: thirty pictures a second keep the water alive, ten behind
     // another window. The first event or command ends the wait.
     channel.Poll(&commands, 0);

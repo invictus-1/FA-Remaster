@@ -1310,7 +1310,8 @@ const std::vector<Command>& Commands() {
        "they were. Nothing of it is saved. The lights_ commands work on it.",
        {{"unit", "text", false, 0, 0, "its blueprint id; left out: no more"},
         {"heading", "number", false, -360, 360, "degrees it is turned (0: it faces south, toward a view of heading 0)"},
-        {"beside", "yesno", false, 0, 0, "the game's own model to the right of ours, where there is one of ours (no)"}}},
+        {"beside", "yesno", false, 0, 0, "the game's own model to the right of ours, where there is one of ours (no)"},
+        {"original", "yesno", false, 0, 0, "the game's own model alone, in the place of ours and with the same view, to look at it closely (no)"}}},
       {"unit_layer_set",
        "Tries dirt, dust, snow, wet, rust or scorch over a unit or structure, ours or the game's own, to see how it looks: nothing is written and the unit stays as it is. Every one of that unit "
        "placed or shown wears it (the original beside ours stays clean). What is not given stays; without layer: what it wears. Undo takes it back.",
@@ -1664,6 +1665,13 @@ std::string Quoted(const std::string& text) {
   return out + "\"";
 }
 
+// [viewer] What --viewer leaves: looking at maps, units and effects. None of them writes anything but view_shot's pictures, and none takes a path.
+static bool ForLooking(const std::string& name) {
+  static const std::vector<std::string> these = {"help", "status", "map_list", "map_open", "map_info", "view_get", "view_set", "view_whole", "view_shot", "light_set", "looks_set", "ground_at", "unit_list", "unit_show",
+                                                 "unit_place", "unit_clear", "unit_pose", "death_play", "weapon_list", "weapon_play", "effect_list", "effect_play", "play_get", "play_stop", "quit"};
+  return std::find(these.begin(), these.end(), name) != these.end();
+}
+
 std::string MapCommands::List() const {
   auto values = [](const std::vector<Value>& list) {
     std::string out = "[";
@@ -1676,8 +1684,10 @@ std::string MapCommands::List() const {
   };
   std::string out;
   auto add = [&](const auto& c) { out += std::string(out.empty() ? "" : ",") + "{\"name\":" + Quoted(c.name) + ",\"what\":" + Quoted(c.what) + ",\"values\":" + values(c.values) + "}"; };
-  for (const Command& c : Commands()) add(c);
-  for (const OutsideCommand& c : outside_) add(c);
+  for (const Command& c : Commands())
+    if (!viewer || ForLooking(c.name)) add(c);
+  for (const OutsideCommand& c : outside_)
+    if (!viewer) add(c);
   return "{\"commands\":[" + out + "],\"camera\":" + values(CameraValues()) + "}";  // (camera: what each of a list of views holds)
 }
 
@@ -1706,8 +1716,9 @@ const OutsideCommand* MapCommands::Outside(const std::string& name) const {
 }
 
 void MapCommands::Run(const std::string& name, const JsonValue& values, Answer answer, const char* by) {
-  const Command* c = Find(name);
-  const OutsideCommand* outside = c ? nullptr : Outside(name);
+  const bool there = !viewer || ForLooking(name);  // [viewer]
+  const Command* c = there ? Find(name) : nullptr;
+  const OutsideCommand* outside = c || viewer ? nullptr : Outside(name);
   std::string why;
   if (!c && !outside) return answer(false, Quoted("there is no command \"" + name + "\"; help lists them"));
   if (!Check(c ? c->values : outside->values, values, &why)) return answer(false, Quoted(name + ": " + why));
@@ -1799,9 +1810,9 @@ bool MapCommands::FrameUnit(const JsonValue& v, float shape, render::Camera* c, 
   if (which == sides.size()) return *why = "frame is front, back, left, right, above or corner", false;
   if (v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number || v["up"].kind == JsonValue::Number) return *why = "either frame or x, z and up", false;
   const render::World& world = *picture_->world();
-  const auto f = std::find_if(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& g) { return !g.original && g.unit == unitShown_; });
+  const auto f = std::find_if(world.figures.begin(), world.figures.end(), [&](const render::World::Figure& g) { return g.unit == unitShown_; });  // (ours first, where both stand)
   if (unitShown_.empty() || f == world.figures.end()) return *why = "no unit is shown alone: unit_show or paint_open first", false;
-  const render::Model* model = picture_->world()->models.Unit(unitShown_);
+  const render::Model* model = picture_->world()->models.Unit(unitShown_, f->original);
   const float turn = which < 4 ? static_cast<float>(which) * 90 : which == 4 ? 0.0f : 35.0f;
   c->heading = v["heading"].kind == JsonValue::Number ? static_cast<float>(v["heading"].number) * kDegree : f->heading + turn * kDegree;
   c->pitch = static_cast<float>(v["pitch"].NumberOr(which < 4 ? 8 : which == 4 ? 90 : 25)) * kDegree;
@@ -2096,11 +2107,12 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
   render::World& world = *picture_->world();
   const std::string id = Lower(v["unit"].text);
   if (!Plain(id, 32, true) || !vfs_->GetFileInfo(world.models.UnitBlueprintPath(id))) return *why = "there is no unit \"" + v["unit"].text + "\"; unit_list gives them", false;
-  const render::Model* model = world.models.Unit(id);
+  const bool ours = vfs_->Exists("/preview/" + id + "/" + id + "_lod0.scm");
+  const bool alone = ours && Yes(v["original"], false);  // [viewer] the game's own in the place of ours
+  const render::Model* model = world.models.Unit(id, alone);
   if (!model->ok) return *why = "the model of " + id + " cannot be read", false;
   const render::Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
-  const bool ours = vfs_->Exists("/preview/" + id + "/" + id + "_lod0.scm");
-  const bool beside = ours && v["beside"].kind == JsonValue::Bool && v["beside"].boolean;
+  const bool beside = ours && !alone && v["beside"].kind == JsonValue::Bool && v["beside"].boolean;
   const float wide = std::max(size.x, size.z), apart = beside ? wide * 0.5f + std::max(0.4f, wide * 0.15f) : 0;
   render::BpValue bp;
   if (const auto text = vfs_->ReadFile(world.models.UnitBlueprintPath(id))) render::ReadBlueprintFile(*text, &bp);
@@ -2144,11 +2156,11 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
   StopPlay();
   world.figures.clear();
   for (const bool original : {false, true}) {
-    if (original && !beside) break;
+    if (original ? !beside && !alone : alone) continue;
     render::World::Figure f;
     f.unit = id;
     f.original = original;
-    f.position = {place.x + (original ? apart : -apart), 0, place.z};
+    f.position = {place.x + (original ? apart : -apart), 0, place.z};  // (alone: apart is 0)
     f.position.y = picture_->GroundHeight(f.position.x, f.position.z);
     f.heading = static_cast<float>(v["heading"].NumberOr(0)) * kDegree;
     world.figures.push_back(f);
@@ -2166,7 +2178,7 @@ bool MapCommands::ShowUnit(const JsonValue& v, std::string* why, std::string* js
   unitShown_ = id, unitBeside_ = beside;
   if (const auto trial = lightTrials_.find(id); trial != lightTrials_.end()) ShowLights(id, std::string(trial->second), why);
   PoseFigures();
-  *json = "{\"shown\":" + Quoted(id) + ",\"ours\":" + YesNo(ours) + ",\"beside\":" + YesNo(beside) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) +
+  *json = "{\"shown\":" + Quoted(id) + ",\"ours\":" + YesNo(ours) + ",\"beside\":" + YesNo(beside) + ",\"original\":" + YesNo(alone || !ours) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) +
           "},\"x\":" + Number(place.x) + ",\"z\":" + Number(place.z) + ",\"view\":" + View(camera) + (best >= 1000 ? std::string(",\"note\":\"the map has no ") + (ship ? "water" : "dry ground") + " with room for it\"" : "") + "}";
   return true;
 }
@@ -5060,9 +5072,12 @@ bool MapCommands::Begin(double tick) {
     quit_ = true;
     return done("{\"closing\":true}");
   }
-  if (name == "status")
-    return done("{\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
+  if (name == "status") {
+    std::string ids;
+    for (const std::string& id : trial) ids += (ids.empty() ? "" : ",") + Quoted(id);
+    return done("{" + (viewer ? "\"models_on_trial\":[" + ids + "]," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
                 Number(HaveMap() ? static_cast<double>(picture_->world()->figures.size()) : 0) + ",\"card_ms\":" + Number(picture_->LastStats().gpuMs) + ",\"shots_folder\":" + Quoted(work_ + "/shots") + "}");
+  }
   if (name == "map_list") {
     const std::string search = Lower(v["search"].StringOr(""));
     std::string out;

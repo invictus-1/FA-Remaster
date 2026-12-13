@@ -65,6 +65,9 @@ class MapCommands {
 
   // The list as JSON (each command's name, what it does, its values): what `help` answers, and --commands prints.
   std::string List() const;
+  // [viewer] Only looking (--viewer): every other command is not there, neither in the list nor when it is called. Set before the first command.
+  bool viewer = false;
+  std::vector<std::string> trial;  // [viewer] the units whose model on trial is shown (status)
   // [outside] Adds commands; one whose name is taken is left out. --commands adds them too, with no game files and no work folder:
   // adding must open and read nothing.
   void Add(std::vector<OutsideCommand> commands);
