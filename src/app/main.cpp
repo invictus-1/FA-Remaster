@@ -142,12 +142,16 @@ struct Options {
   // the fight buckets. --scan-off plays the scan's copy without looking (a check: its MOHO64_FINGERPRINT + ".scan"
   // must be the same as the looking one's), --scan-threads N its worker pool (default 1), --scan-cancel-at T sets
   // the cancel flag once the scan reports tick T (a check of the cancel); --ticks N stops it after N ticks.
+  // --scan-wait N: a check of ScanArgs::beforeBeat: it sleeps 20 ms before every Nth beat (the lists must be the same).
+  // MOHO64_OBSERVE=<file>, with --sim / --session: the moments of the game itself, by a MomentsObserver after each beat,
+  // written as --scan-moments writes them (the two files of one replay must be the same); its cost goes to the log.
   // --scan-mount / --scan-skip: ScanArgs::mounts / skipMounts, as moho64ui fills them (its M28 variant).
   std::string scanReplay;
   std::string scanOut;
   bool scanOff = false;
   int scanThreads = 1;
   int scanCancelAt = 0;
+  int scanWait = 0;
   std::vector<std::pair<std::string, std::string>> scanMounts;
   std::vector<std::string> scanSkips;
   // --our-mods <folder>: where the engine's own mods are (the repository's mods/, e.g. m28-variant), as moho64ui's
@@ -1027,6 +1031,23 @@ std::vector<uint8_t> KeyForms(const std::string& keyFile) {
   for (size_t i = 0; i < sizeof left; ++i) left[i] = forms.empty() ? 0 : forms[i % forms.size()];
 }
 
+// The moments as JSON lines, for --scan-moments and MOHO64_OBSERVE (what the lines hold: RunScan's comment). %.9g: the
+// floats exactly, so that two files are the same only when the sums are.
+void WriteMoment(std::FILE* f, const Moment& x) {
+  char id[32] = "";
+  if (x.entity != 0xffffffffu) std::snprintf(id, sizeof id, ",\"id\":\"%#x\"", x.entity);
+  std::fprintf(f, "{\"tick\":%d,\"kind\":\"%s\",\"army\":%d,\"pos\":[%.9g,%.9g,%.9g],\"unit\":\"%s\"%s}\n", x.tick,
+               MomentKindName(x.kind), x.army, x.pos.x, x.pos.y, x.pos.z, x.unit.c_str(), id);
+}
+// (the buckets that saw a hit or a death)
+void WriteFights(std::FILE* f, const Moments& m) {
+  for (size_t a = 0; a < m.fights.size(); ++a)
+    for (const FightBucket& b : m.fights[a])
+      if (b.hits || b.deaths)
+        std::fprintf(f, "{\"fight\":{\"army\":%d,\"tick0\":%d,\"damage\":%.9g,\"hits\":%d,\"deaths\":%d}}\n",
+                     a < static_cast<size_t>(m.armies) ? static_cast<int>(a) : -1, b.tick0, b.damage, b.hits, b.deaths);
+}
+
 int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDirs,
                const std::vector<std::string>& uids, const SessionDescription& session, const std::string* stream_,
                const std::string& outSuffix = std::string(), std::atomic<int>* beatsDone = nullptr) {
@@ -1103,6 +1124,12 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // units at tick 0). Reads only: the game is the same with it as without.
   std::unique_ptr<GameEvents> events = GameEvents::FromEnvironment(outSuffix);
   if (events) events->Attach(sim);
+  // MOHO64_OBSERVE=<file> (ui REQUESTS 96): the game's own moments, as the interface gathers them while it plays (the
+  // lists are kept from the setup on, as the scan keeps them). MOHO64_OBSERVE_KEEP=N, a check: the lists are taken after
+  // every Nth beat only, as a host that plays some beats ahead does (not together with MOHO64_SAVE_AT).
+  const char* const observeFile = outSuffix.empty() ? getenv("MOHO64_OBSERVE") : nullptr;
+  const int observeKeep = observeFile && getenv("MOHO64_OBSERVE_KEEP") ? std::max(1, std::atoi(getenv("MOHO64_OBSERVE_KEEP"))) : 1;
+  if (observeFile) sim.collectHits = sim.collectImpacts = true;
   bool ok = loadFrom || sim.Start(session);
   auto t2 = std::chrono::steady_clock::now();
   Logf(LogLevel::Info, "moho64: sim start-up %s", ok ? "ok" : "FAILED");
@@ -1248,6 +1275,15 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // the same with them as without: compare MOHO64_FINGERPRINT / MOHO64_RECORD of a run with and one without.
   const int hitsLog = getenv("MOHO64_HITS") ? std::atoi(getenv("MOHO64_HITS")) : 0;
   sim.collectHits = sim.collectImpacts = sim.collectHealth = o.view || hitsLog > 0;
+  Moments seenMoments;
+  std::unique_ptr<MomentsObserver> momentsObserver;
+  double observeMs = 0, observeMost = 0;
+  size_t observeBeats = 0;
+  bool listsTaken = true;
+  if (ok && observeFile) {
+    sim.collectHits = sim.collectImpacts = sim.collectHealth = true;
+    momentsObserver = std::make_unique<MomentsObserver>(sim, &seenMoments);
+  }
   struct HitsSeen {
     size_t n[3] = {0, 0, 0}, most[3] = {0, 0, 0};
     uint32_t mostTick[3] = {0, 0, 0};
@@ -1261,6 +1297,16 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   std::vector<HealthEvent> healthList;
   auto takeHits = [&] {
     if (!sim.collectHits) return;
+    if (momentsObserver) {  // (before the lists are taken)
+      const auto m0 = std::chrono::steady_clock::now();
+      momentsObserver->Beat(sim, listsTaken);
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m0).count();
+      observeMs += ms;
+      observeMost = std::max(observeMost, ms);
+      ++observeBeats;
+      listsTaken = observeBeats % static_cast<size_t>(observeKeep) == 0;
+      if (!listsTaken) return;
+    }
     const auto h0 = std::chrono::steady_clock::now();
     hitList = sim.TakeHits();
     impactList = sim.TakeImpacts();
@@ -2156,6 +2202,17 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     if (!carrySample.empty()) Logf(LogLevel::Info, "view: %s", carrySample.c_str());
     if (!creatorSample.empty()) Logf(LogLevel::Info, "view: %s", creatorSample.c_str());
   }
+  if (momentsObserver) {
+    if (std::FILE* f = std::fopen(observeFile, "wb")) {
+      for (const Moment& x : seenMoments.moments) WriteMoment(f, x);
+      WriteFights(f, seenMoments);
+      std::fclose(f);
+    } else {
+      Logf(LogLevel::Error, "moments: cannot write %s", observeFile);
+    }
+    Logf(LogLevel::Info, "moments: the game itself observed: %zu moments over %zu beats, %.4f ms a beat, at most %.3f ms",
+         seenMoments.moments.size(), observeBeats, observeBeats ? observeMs / static_cast<double>(observeBeats) : 0.0, observeMost);
+  }
   if (ok && sim.collectHits) {
     Logf(LogLevel::Info, "hits: %zu hits (%zu on shields, %zu credited to a weapon, %zu by beams), %zu impacts (%zu met "
          "nothing, %zu by beams, %zu crashes), %zu health changes; most in one beat: %zu hits (tick %u), %zu impacts "
@@ -2636,6 +2693,12 @@ int RunScan(const Options& o, const std::vector<std::string>& uids) {
   args.mounts = o.scanMounts;
   args.skipMounts = o.scanSkips;
   args.fingerprint = true;
+  int beats = 0;
+  if (o.scanWait > 0)
+    args.beforeBeat = [&beats, every = o.scanWait] {
+      if (++beats % every == 0) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      return true;
+    };
   std::FILE* f = o.scanOut.empty() ? stdout : std::fopen(o.scanOut.c_str(), "wb");
   if (!f) {
     std::fprintf(stderr, "moho64: cannot write %s\n", o.scanOut.c_str());
@@ -2661,12 +2724,7 @@ int RunScan(const Options& o, const std::vector<std::string>& uids) {
       if (list.size() > from) list.resize(from);
     held = m.CopySince(shown, from, &fresh, &copied);
     shown += fresh.size();
-    for (const Moment& x : fresh) {
-      char id[32] = "";
-      if (x.entity != 0xffffffffu) std::snprintf(id, sizeof id, ",\"id\":\"%#x\"", x.entity);
-      std::fprintf(f, "{\"tick\":%d,\"kind\":\"%s\",\"army\":%d,\"pos\":[%.1f,%.1f,%.1f],\"unit\":\"%s\"%s}\n", x.tick,
-                   MomentKindName(x.kind), x.army, x.pos.x, x.pos.y, x.pos.z, x.unit.c_str(), id);
-    }
+    for (const Moment& x : fresh) WriteMoment(f, x);
     std::fflush(f);
   };
   while (running.load()) {
@@ -2693,10 +2751,8 @@ int RunScan(const Options& o, const std::vector<std::string>& uids) {
       deaths += b.deaths;
       if (!b.hits && !b.deaths) continue;
       ++buckets;
-      std::fprintf(f, "{\"fight\":{\"army\":%d,\"tick0\":%d,\"damage\":%.1f,\"hits\":%d,\"deaths\":%d}}\n",
-                   a < static_cast<size_t>(m.armies) ? static_cast<int>(a) : -1, b.tick0,
-                   b.damage, b.hits, b.deaths);
     }
+  WriteFights(f, m);
   if (f != stdout) std::fclose(f);
   const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   std::fprintf(stderr,
@@ -2794,6 +2850,7 @@ int main(int argc, char** argv) {
     else if (a == "--scan-off") o.scanOff = true;
     else if (a == "--scan-threads") o.scanThreads = std::atoi(next().c_str());
     else if (a == "--scan-cancel-at") o.scanCancelAt = std::atoi(next().c_str());
+    else if (a == "--scan-wait") o.scanWait = std::atoi(next().c_str());
     else if (a == "--scan-mount") {
       std::string folder = next();
       o.scanMounts.emplace_back(folder, next());

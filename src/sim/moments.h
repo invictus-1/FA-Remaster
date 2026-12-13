@@ -9,14 +9,16 @@
 // to MOHO64_RECORD / MOHO64_FINGERPRINT + ".scan", never over the watched game's.
 //
 // It only READS the simulation: after each beat it looks at the units, armies and projectiles as C++ values, and
-// takes the beat's hits and impacts (Sim::collectHits / collectImpacts, render REQUESTS 36, which record without a
+// reads the beat's hits and impacts (Sim::collectHits / collectImpacts, render REQUESTS 36, which record without a
 // script call, a Lua object or a random draw). No Lua runs for it, nothing is written into the sim. The game it
 // plays is the same beat for beat as without it: moho64 --scan-moments with MOHO64_FINGERPRINT, once as it is and
 // once with --scan-off, gives the same fingerprint files, the lua part included (tools/twocopies.py --compare).
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -25,6 +27,12 @@
 #include "sim/entity.h"  // Vec3
 
 namespace moho {
+
+class Sim;
+
+// The number of the rules below, for a host that keeps what a scan found in a file of its own (ui REQUESTS 96): raised
+// whenever the scan would list something else for the same game (a new kind, another rule, another bucket length).
+inline constexpr int kMomentsVersion = 1;
 
 // One moment. tick: the game tick (Sim::tick()) after the beat it happened in: a host that seeks there by playing
 // until Sim::tick() reaches it shows the beat right after. army: 0-based, the sim's index (Lua's army number - 1;
@@ -119,6 +127,33 @@ struct Moments {
                    bool* finishedNow = nullptr) const;
 };
 
+// The same look for a game the host plays itself (ui REQUESTS 96), filling *out as ScanReplayMoments does, so that no
+// second game has to be played for its moments.
+//   Made from a Sim right after its Start, before its first beat, or after a saved game was loaded: then what stands and
+//   flies at that moment counts as already seen (a missile in the air is followed to its end, its launch is not listed
+//   again), and the buckets before it stay empty. A Sim that is started or loaded anew needs a new one, with a fresh
+//   *out: it sets armies and empties fights, but keeps moments that are already there.
+//   Beat: once after every Tick / PausedBeat, between beats, on the thread that played it, BEFORE the beat's hits and
+//   impacts are taken (Sim::TakeHits / TakeImpacts): it reads the two lists the Sim holds and leaves them there. They
+//   hold everything since the last take: a host that did not take them since the last Beat says so (listsTaken =
+//   false), and only what came since then is counted. It is one answer for both lists, and it must be true to the fact:
+//   false after a take loses hits, true without one counts them twice. Best set where the host takes them.
+//   Sim::collectHits and collectImpacts must be on; without them the fighting and how the missiles ended are missing.
+// It only reads the simulation (see the top of this file). *out is written under its mutex, lastTick included;
+// `finished` is the host's to set. *out must outlive it.
+class MomentsObserver {
+ public:
+  MomentsObserver(const Sim& sim, Moments* out);
+  ~MomentsObserver();
+  MomentsObserver(const MomentsObserver&) = delete;
+  MomentsObserver& operator=(const MomentsObserver&) = delete;
+  void Beat(const Sim& sim, bool listsTaken = true);
+
+ private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
+
 struct ScanArgs {
   // How the host mounted the game (MountFromInitFile, script/mount.h): its init file, SHGetFolderPath answers, and
   // the map folders mounted at /maps beside the game's own (moho64 --maps).
@@ -135,11 +170,15 @@ struct ScanArgs {
   // The copy's worker pool (ThreadsOverride): 1 leaves the cores to the game being watched.
   int threads = 1;
   int ticks = 0;  // stop after this many game ticks; 0: at the replay's end
-  // Checks (moho64 --scan-moments): observe = false plays the copy without looking at it (no lists collected, no
-  // reads), for comparing its fingerprint with a run that looks; fingerprint: write MOHO64_FINGERPRINT + ".scan"
+  // Checks (moho64 --scan-moments): observe = false plays the copy without looking at it after the start (no lists
+  // collected, no reads), for comparing its fingerprint with a run that looks; fingerprint: write MOHO64_FINGERPRINT + ".scan"
   // when that variable is set.
   bool observe = true;
   bool fingerprint = false;
+  // Called on the scan's thread before each Tick or PausedBeat (that beat's orders are applied), with no lock held; it may wait as long as it likes (a
+  // host holds the scan there while the game being watched is behind its time). false stops the scan as `cancel` does.
+  // While it waits `cancel` is not looked at: a host that cancels must let it return. Empty: no call.
+  std::function<bool()> beforeBeat;
 };
 
 // Plays args.replay to its end in a Sim of its own on this thread and fills *out as it goes. tick (may be null):

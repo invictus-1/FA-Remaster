@@ -60,7 +60,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | U8 | Memory over a long game | later |
 | U9 | The GetPreference cache | later |
 | U10 | The players' build made with the profile-guided recipe (the engine alone gained 11-16 % from it, docs/engine-pgo.md; never tried for the whole program) | later, before the release |
-| U11 | A watched replay is played a second time in the background to find the timeline's moments (432 s for replay 42, a whole second game in memory): (a) the result kept beside the replay, (b) lowest priority and waiting while the watched game is behind, (c) our own games: collected while played | next after U2; (b) and (c) need hooks from the engine (src/sim/moments.cpp) |
+| U11 | A watched replay is played a second time in the background to find the timeline's moments (432 s for replay 42, a whole second game in memory): (a) the result kept beside the replay, (b) lowest priority and waiting while the watched game is behind, (c) our own games: collected while played | the engine's hooks landed 12-13 (sim/moments.h: a scan that can wait, the moments of the game being played; same lists, same game); the ui's half is built, not run yet |
 
 **Shared**
 
