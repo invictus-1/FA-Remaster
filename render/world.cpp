@@ -1056,10 +1056,15 @@ bool World::RideSeen(Vec3 position, float size) const {
 bool World::PastCutoff(Vec3 position, float cutoff) const {
   if (rideViews_.empty()) return false;
   const float beyond = cutoff * 1.1f + 10;
-  for (const View& v : rideViews_) {
+  auto within = [&](const View& v) {
     const Vec3 d = position - v.eye;
-    if ((d.x * d.x + d.y * d.y + d.z * d.z) * v.lodScale * v.lodScale <= beyond * beyond) return false;
-  }
+    return (d.x * d.x + d.y * d.y + d.z * d.z) * v.lodScale * v.lodScale <= beyond * beyond;
+  };
+  // (this frame's as well: Begin has set it before the effects are gone through; a wheel zoom from far above crosses the
+  // margin in one frame)
+  if (within(view)) return false;
+  for (const View& v : rideViews_)
+    if (within(v)) return false;
   return true;
 }
 

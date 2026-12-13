@@ -1054,6 +1054,7 @@ bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orien
   if (it == index_.end()) return false;
   Emitter& e = emitters_[it->second];
   if (e.stopped) return false;
+  e.left = false;  // [fxfar]
   if (position && orientation) {  // (Move)
     e.position = *position;
     e.orientation = *orientation;
@@ -1070,6 +1071,11 @@ bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orien
     *farCutoff = e.attached && e.emitIfVisible && e.pending.empty() && !hot ? e.lodCutoff : 0.0f;
   }
   return true;
+}
+
+void Particles::Left(uint32_t emitter) {  // [fxfar]
+  auto it = index_.find(emitter);
+  if (it != index_.end()) emitters_[it->second].left = true;
 }
 
 bool Particles::Running(uint32_t emitter) const {
@@ -1392,6 +1398,12 @@ void Particles::Update(double now, const View* view) {
         e.frameBefore = e.position;
         continue;  // (its ticks wait; the last of them are made up when it is seen again)
       }
+    }
+    if (e.left && view && e.emitIfVisible && e.ticksDone < last) {  // [fxfar] (seen after all, but not where it stands now: Left)
+      ++quietEmitters;
+      if (!e.pending.empty()) Release(&e, nowBefore, now);
+      e.frameBefore = e.position;
+      continue;
     }
     while (!e.stopped && e.ticksDone < last) Emit(&e, e.ticksDone++);
     // [emitahead] what is due of what it has thrown is born, where it is now; one whose own time is over stays until

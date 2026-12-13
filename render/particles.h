@@ -176,6 +176,10 @@ class Particles {
   // `farCutoff` ([fxfar]), when asked for: the cutoff past which this emitter throws nothing and nothing else asks where it
   // is either; 0 where there is none, where it still has particles to give birth to, or where its light is read (HotEmitters).
   bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped = false, float* farCutoff = nullptr);
+  // [fxfar] That emitter stays where it is while what it hangs on may move on, until it is Placed again. Should a view see it
+  // meanwhile (a camera that leaps, a view just opened: the one who left it judged by the frame before), it waits: it throws
+  // nothing from the old place, and makes its last ticks up, as any that was out of sight, once it is Placed.
+  void Left(uint32_t emitter);
   // [fxstill] Does that emitter throw particles only where a view sees it (its blueprint's EmitIfVisible)?
   bool EmitsOnlySeen(uint32_t emitter) const;
   // [heldworld] How long an emitter of that blueprint has something to show, in ticks from its start: its own lifetime and
@@ -386,6 +390,7 @@ class Particles {
     float carry = 0;     // the fraction of a particle left over from the last tick
     bool stopped = false;
     bool hidden = false;
+    bool left = false;  // [fxfar] (Left)
     // curves a script set on this emitter in place of its blueprint's (SetCurve)
     std::vector<std::pair<EmitterCurve EmitterBlueprint::*, EmitterCurve>> curves;
   };

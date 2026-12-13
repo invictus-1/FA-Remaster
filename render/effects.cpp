@@ -862,6 +862,7 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
     // [fxfar] (effects.h) past its cutoff for every view: it throws nothing, wherever its bone is now
     if (leaveFar && e.farCutoff > 0 && unit && unit->Seen() != e.stillHidden && farFromViews && farFromViews(V(unit->position), e.farCutoff) &&
         farFromViews(e.position, e.farCutoff)) {
+      if (!e.stillLeft) particles_->Left(e.handle);
       e.stillLeft = true;
       ++counts->farSkipped;
       return;
@@ -869,8 +870,10 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
     bool leave = unit && unit->Seen() != e.stillHidden && !nearView(V(unit->position), e.stillSize);
     if (leave && !stands()) {
       leave = e.stillOnlySeen == 1 && !nearView(e.position, e.stillSize);
-      if (leave) e.stillLeft = true;
-      else if (sayStill_) ++counts->stillNot[1];
+      if (leave) {
+        if (!e.stillLeft) particles_->Left(e.handle);
+        e.stillLeft = true;
+      } else if (sayStill_) ++counts->stillNot[1];
     } else if (unit && sayStill_ && !leave) {  // (checks: MOHO64_DEBUG_FXSTILL)
       ++counts->stillNot[unit->Seen() == e.stillHidden ? 0 : 2];
     }
