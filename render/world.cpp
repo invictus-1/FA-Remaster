@@ -5838,6 +5838,7 @@ void World::Render() {
   // air, not light shown as a model), only while a light large enough for a ground table is there
   lights.hulls = hullShade;
   lights.rayBallMost = hullShade ? 8.0f : 0.0f;
+  CpuTimes::Part("lights: what stands in their way");
   lights.StandsNone();
   float large[4];
   if (lights.shade && hullShade && haveMap_ && lights.LargeReach(&large[0], &large[1], &large[2], &large[3])) {
@@ -5864,6 +5865,7 @@ void World::Render() {
     });
   }
   lights.Build(&view);  // (after everything has said what lights there are; before any pass reads the view)
+  CpuTimes::Part("blasts' waves and dust moved");
   // blasts (blasts.h): the waves and the dust under way near what the camera sees; the debris's chunks moved on and listed
   blastsNow_ = grassBlasts_ = false;
   if (look == Look::Modern && haveMap_ && !sidePicture && (blastWaves || blastDust)) {
