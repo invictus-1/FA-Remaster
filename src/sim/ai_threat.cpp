@@ -91,6 +91,9 @@ class BlipIndex {
       if (slots_[i].id == ~0u) return nullptr;
     }
   }
+  void Ahead(uint32_t id) const {  // (a hint)
+    if (!slots_.empty()) __builtin_prefetch(&slots_[Home(id)]);
+  }
   void Set(uint32_t id, int cell, Entry* entry) {
     if (Where* w = Find(id)) {
       w->cell = cell;
@@ -941,6 +944,10 @@ void InitThreatMaps(Sim& sim) {
 void ThreatInsertEntry(Sim& sim, int a, const ReconBlip* blip) {
   InfluenceMap* m = MapOf(sim, a);
   if (m && blip) InsertEntry(sim, *m, blip->id, blip->position, blip->blueprint);
+}
+
+void ThreatBlipAhead(Sim& sim, int a, const ReconBlip* blip) {
+  if (const InfluenceMap* m = MapOf(sim, a)) m->cellOf.Ahead(blip->id);
 }
 
 void ThreatUpdateBlipPosition(Sim& sim, int a, const ReconBlip* blip) {

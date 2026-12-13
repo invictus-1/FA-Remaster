@@ -1700,6 +1700,15 @@ static void LandNavTickParallel(Sim& sim, const std::vector<Unit*>& all) {
   std::optional<wtrap::Phase> trap;  // (MOHO64_PAR_WRITETRAP: the turns; the snapshot before and the commit after are serial)
   if (wtrap::On()) trap.emplace(sim.tick(), "navigators");
   sim.RunTurns("navigators", all.size(), [&](size_t i) {
+    if (i + 3 < all.size()) {  // (a hint: addresses in the unit itself only, whose turn may run on another thread)
+      const Unit* n = all[i + 3];
+      __builtin_prefetch(&n->id);
+      __builtin_prefetch(&n->blueprint);
+      __builtin_prefetch(&n->destroyQueued);
+      __builtin_prefetch(&n->motion.air);
+      __builtin_prefetch(&n->motion.nav);
+      __builtin_prefetch(&n->position);
+    }
     Unit* u = all[i];
     wtrap::Turn trapTurn(u);
     tl_navTurn = u;

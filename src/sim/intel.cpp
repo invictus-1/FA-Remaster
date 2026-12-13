@@ -691,9 +691,18 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
   if (parRecon.mode != ParMode::kOff || snapshot) {
     for (const auto& army : sim.armies()) {
       if (army.get() == us) continue;
-      for (Unit* u : army->units)
+      for (size_t i = 0; i < army->units.size(); ++i) {
+        if (i + 6 < army->units.size()) {  // (hints, here and in the main loop: the units lie all over the memory)
+          const Unit* n = army->units[i + 6];
+          __builtin_prefetch(&n->destroyQueued);
+          __builtin_prefetch(&n->blueprint);
+          __builtin_prefetch(&n->lastPosTick);
+          __builtin_prefetch(&n->position);
+        }
+        Unit* u = army->units[i];
         if (looked(u))
           ahead.push_back({u, sim.coordsPending && u->lastPosTick == sim.tick() ? u->lastPosition : u->position, 0});
+      }
     }
     if (parRecon.Pool(ahead.size())) {
       sim.workers().ParallelFor("recon detect ahead", ahead.size(), 64, [&](size_t i0, size_t i1, int) {
@@ -710,7 +719,25 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
   for (const auto& army : sim.armies()) {
     if (army.get() == us) continue;
     std::vector<Unit*> list = army->units;
-    for (Unit* u : list) {
+    for (size_t iu = 0; iu < list.size(); ++iu) {
+      if (iu + 6 < list.size()) {
+        const Unit* n = list[iu + 6];
+        __builtin_prefetch(&n->destroyQueued);
+        __builtin_prefetch(&n->blueprint);
+        __builtin_prefetch(&n->recon[a], 1);
+        __builtin_prefetch(&n->blip);
+        __builtin_prefetch(&n->fakeBlips);
+        __builtin_prefetch(&n->intel);
+      }
+      if (iu + 4 < list.size())
+        if (const ReconBlip* b = list[iu + 4]->blip) {
+          __builtin_prefetch(&b->id);
+          __builtin_prefetch(&b->position);
+          __builtin_prefetch(&b->blueprint);
+        }
+      if (iu + 2 < list.size() && list[iu + 2]->blip && !list[iu + 2]->destroyQueued)
+        ThreatBlipAhead(sim, a, list[iu + 2]->blip);
+      Unit* u = list[iu];
       // (parallel order: the stage-start answer of this unit, if it was looked at then; a unit destroyed since is
       // in the list, and passed over below)
       const bool snapAnswer = snapshot && next < ahead.size() && ahead[next].u == u;
@@ -1139,6 +1166,18 @@ void ReconBeat(Sim& sim) {
   std::vector<ReconBlip*>& blips = IS(sim).blips;
   auto refresh = [&](size_t i0, size_t i1, int) {
     for (size_t i = i0; i < i1; ++i) {
+      if (i + 8 < i1) {  // (hints)
+        __builtin_prefetch(&blips[i + 8]->source);
+        __builtin_prefetch(&blips[i + 8]->position, 1);
+        __builtin_prefetch(&blips[i + 8]->health, 1);
+      }
+      if (i + 4 < i1)
+        if (const Unit* n = blips[i + 4]->source) {
+          __builtin_prefetch(&n->destroyQueued);
+          __builtin_prefetch(&n->position);
+          __builtin_prefetch(&n->lastPosition);
+          __builtin_prefetch(&n->health);
+        }
       ReconBlip* b = blips[i];
       BlipFollow f;
       if (!BlipFollowOf(sim, b, &f)) continue;

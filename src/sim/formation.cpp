@@ -219,16 +219,26 @@ void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
   const float invU = 1.0f / static_cast<float>(units.size());
   G.cx = invU * sx;
   G.cz = sz * invU;
-  struct URec {
-    Unit* u;
-    float rx, rz;
-  };
-  std::vector<URec> U;
+  // (the units not placed yet, in the list's order: their points, and which of the blueprints each is of)
+  std::vector<Unit*> U;
+  std::vector<float> ux, uz;
+  std::vector<int> kind;
+  std::vector<const BlueprintInfo*> kinds;
+  U.reserve(units.size());
+  ux.reserve(units.size());
+  uz.reserve(units.size());
+  kind.reserve(units.size());
   for (Unit* u : units) {
     const Vec3& p = CommittedPos(sim, u);
     Vec3 rel{p.x - G.cx, 0, p.z - G.cz};
     if (rotate && !AssignZero(F)) rel = RotW(F.aw, F.ax, F.ay, F.az, rel);
-    U.push_back({u, rel.x, rel.z});
+    U.push_back(u);
+    ux.push_back(G.cx + rel.x);
+    uz.push_back(G.cz + rel.z);
+    size_t b = 0;
+    while (b < kinds.size() && kinds[b] != u->blueprint) ++b;
+    if (b == kinds.size()) kinds.push_back(u->blueprint);
+    kind.push_back(static_cast<int>(b));
   }
   // slot side (8.3)
   struct SRec {
@@ -268,41 +278,71 @@ void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
   // 8.5: matching
   int order = 1;
   G.speed = kInfF;
+  // The slot's unit is the first of the nearest, sqrt(dx * dx + dz * dz) in single precision, among those its category
+  // holds. Looked for over plain arrays, eight at a time, by the squares; two squares can have one root, so the first
+  // whose root is the smallest one's is taken. A unit the category does not hold has an infinite distance (add).
+  std::vector<float> add(U.size(), 0.0f), sq(U.size() + 8);
+  std::vector<char> fits, fitsNow(kinds.size(), 1);
   for (const SRec& s : S) {
     if (U.empty()) break;
     // the slot's point (cU + off) - mOff (0x567c98..0x567cbc: addss, then subss)
     float tx = (G.cx + s.ox) - mOffX, tz = (G.cz + s.oz) - mOffZ;
-    int best = -1;
-    float bestD = kInfF;
-    for (size_t j = 0; j < U.size(); ++j) {
-      Unit* u = U[j].u;
-      if (s.cats && !(u->blueprint && u->blueprint->entityIndex >= 0 && CategoryHas(s.cats, u->blueprint->entityIndex)))
-        continue;
-      float ddx = tx - (G.cx + U[j].rx), ddz = tz - (G.cz + U[j].rz);
-      float d = std::sqrt(ddx * ddx + ddz * ddz);
-      if (d < bestD) {
-        bestD = d;
-        best = static_cast<int>(j);
-      }
+    fits.assign(kinds.size(), 1);
+    if (s.cats)
+      for (size_t b = 0; b < kinds.size(); ++b)
+        fits[b] = kinds[b] && kinds[b]->entityIndex >= 0 && CategoryHas(s.cats, kinds[b]->entityIndex);
+    const size_t n = U.size();
+    if (fits != fitsNow) {
+      fitsNow = fits;
+      for (size_t j = 0; j < n; ++j) add[j] = fits[static_cast<size_t>(kind[j])] ? 0.0f : kInfF;
     }
-    if (best < 0) continue;
-    Unit* u = U[static_cast<size_t>(best)].u;
-    FormNode n;
-    n.ref = EntityRef(u);
-    n.order = order++;
-    n.offX = s.ox;
-    n.offZ = s.oz;
-    n.row = s.row;
-    n.cats = s.cats;
-    G.nodes[u->id] = n;
+    float low[8];
+    std::fill(low, low + 8, kInfF);
+    size_t j = 0;
+    for (; j + 8 <= n; j += 8) {
+      float q[8];  // (an array of its own: stores into sq between the reads would keep the compiler from doing all at once)
+      const float *px = &ux[j], *pz = &uz[j], *pa = &add[j];
+      for (size_t i = 0; i < 8; ++i) {
+        const float ddx = tx - px[i], ddz = tz - pz[i];
+        q[i] = ddx * ddx + ddz * ddz + pa[i];
+      }
+      for (size_t i = 0; i < 8; ++i) low[i] = q[i] < low[i] ? q[i] : low[i];  // (a NaN is never taken)
+      std::memcpy(&sq[j], q, sizeof q);
+    }
+    for (; j < n; ++j) {
+      const float ddx = tx - ux[j], ddz = tz - uz[j];
+      sq[j] = ddx * ddx + ddz * ddz + add[j];
+      if (sq[j] < low[0]) low[0] = sq[j];
+    }
+    const float least = *std::min_element(low, low + 8);
+    if (!(least < kInfF)) continue;  // (none)
+    const float root = std::sqrt(least);
+    size_t best = 0;
+    // (a square above four times the least has another root)
+    while (!(sq[best] <= least || (sq[best] <= 4 * least && sq[best] < kInfF && std::sqrt(sq[best]) == root))) ++best;
+    Unit* u = U[best];
+    FormNode node;
+    node.ref = EntityRef(u);
+    node.order = order++;
+    node.offX = s.ox;
+    node.offZ = s.oz;
+    node.row = s.row;
+    node.cats = s.cats;
+    G.nodes[u->id] = node;
+    G.byOrder.push_back({u->id, node.ref});
     // 3.1: group speed
     float v = TopSpeed(sim, u) * 0.85f;
     if (v <= G.speed) G.speed = v;
-    U.erase(U.begin() + best);
+    const auto at = static_cast<std::ptrdiff_t>(best);
+    U.erase(U.begin() + at);
+    ux.erase(ux.begin() + at);
+    uz.erase(uz.begin() + at);
+    kind.erase(kind.begin() + at);
+    add.erase(add.begin() + at);
   }
-  for (const URec& r : U)
+  for (const Unit* u : U)
     Logf(LogLevel::Warning, "Failed to assaign unit %u a slot in the formation %s (units=%zu, formation slots=%zu)",
-         r.u->id, F.script.c_str(), units.size(), slots.size());
+         u->id, F.script.c_str(), units.size(), slots.size());
   G.speedSet = true;
   F.groups[k].push_back(std::move(G));
 }
@@ -413,13 +453,11 @@ bool Contains(Formation& F, const Unit* u, bool raw) {
 Unit* GroupLeader(Formation& F, FormGroup& g) {
   Sim& sim = *F.sim;
   if (Unit* c = UnitOf(sim, g.leaderCache)) return c;
-  const FormNode* best = nullptr;
-  for (auto& [id, n] : g.nodes)
-    if (!best || n.order > best->order) best = &n;
-  if (!best) return nullptr;
+  if (g.byOrder.empty()) return nullptr;
+  const uint32_t best = g.byOrder.back().second;
   // (parallel order's phase A: the turns of the group's units may ask at once; the answer is the same uncached)
-  if (!tl_phaseATurn) g.leaderCache = best->ref;
-  return UnitOf(sim, best->ref);
+  if (!tl_phaseATurn) g.leaderCache = best;
+  return UnitOf(sim, best);
 }
 
 // vt+0x34 GetLeader(u, group)
@@ -561,14 +599,7 @@ bool IsWithinMap(Sim& sim, const Unit* u, float x, float z, float size) {
 }
 
 // vt+0x68 IsFree
-bool IsFree(const Formation& F, float x, float z, int size, int layer) {
-  for (const auto& r : F.reservations) {
-    if (r.layer != layer) continue;
-    int s = std::max(r.size, size);
-    if (static_cast<float>(s) > std::fabs(x - r.x) && static_cast<float>(s) > std::fabs(z - r.z)) return false;
-  }
-  return true;
-}
+bool IsFree(const Formation& F, float x, float z, int size, int layer) { return F.reservations.Free(x, z, size, layer); }
 
 // fistp into the int16 cell GetFormationCell 0x569ea0 stores (0x569f21 / 0x569f48, then the word stores at 0x569f4c /
 // 0x569f51): a NaN place (a formation centred on a gone target) gives the indefinite 0x80000000, whose low word is 0,
@@ -609,7 +640,7 @@ void AdjustPosition(Formation& F, Unit* u, float* px, float* pz) {
   // without converting a NaN to an int: no spot, then the fallback below.
   const bool nan = std::isnan(x) || std::isnan(z);
   if (!nan && spot(x, z)) {
-    F.reservations.push_back({x, z, size, layer});
+    F.reservations.Add(x, z, size, layer);
     return;
   }
   int count = 0;
@@ -620,7 +651,7 @@ void AdjustPosition(Formation& F, Unit* u, float* px, float* pz) {
         ++count;
         float cx = x + dx, cz = z + dz;
         if (spot(cx, cz)) {
-          F.reservations.push_back({cx, cz, size, layer});
+          F.reservations.Add(cx, cz, size, layer);
           *px = cx;
           *pz = cz;
           return;
@@ -1066,6 +1097,43 @@ int FormationScriptIndex(lua_State* L, const std::string& name, const std::vecto
   return idx;
 }
 
+void FormReservations::Add(float x, float z, int size, int layer) {
+  list_.push_back({x, z, size, layer});
+  most_ = std::max(most_, size);
+  far_ = far_ || !Near(x) || !Near(z);
+  if (far_ || list_.size() <= kPlain) return;
+  const bool grow = list_.size() > head_.size();
+  if (grow) {
+    size_t n = 64;
+    while (n < list_.size() * 2) n *= 2;
+    head_.assign(n, -1);
+    next_.clear();
+  }
+  for (size_t i = next_.size(); i < list_.size(); ++i) {
+    int& h = head_[Home(Cell(list_[i].x), Cell(list_[i].z))];
+    next_.push_back(h);
+    h = static_cast<int>(i);
+  }
+}
+
+bool FormReservations::Free(float x, float z, int size, int layer) const {
+  const auto all = [&] {
+    for (const Place& r : list_)
+      if (Takes(r, x, z, size, layer)) return false;
+    return true;
+  };
+  if (far_ || list_.size() <= kPlain || !Near(x) || !Near(z)) return all();
+  const float reach = static_cast<float>(std::max(most_, size)) + 1;
+  const int x0 = Cell(x - reach), x1 = Cell(x + reach), z0 = Cell(z - reach), z1 = Cell(z + reach);
+  // (one very large unit among them: then the list is shorter than the cells in reach)
+  if (static_cast<size_t>(x1 - x0 + 1) * static_cast<size_t>(z1 - z0 + 1) * 16 > list_.size()) return all();
+  for (int cz = z0; cz <= z1; ++cz)
+    for (int cx = x0; cx <= x1; ++cx)
+      for (int i = head_[Home(cx, cz)]; i >= 0; i = next_[static_cast<size_t>(i)])
+        if (Takes(list_[static_cast<size_t>(i)], x, z, size, layer)) return false;
+  return true;
+}
+
 void GenerateFormation(Sim& sim, UnitCommand& c, Unit* u) {
   if (c.units.size() <= 1 || c.formIndex <= -1) return;
   if (c.form) {
@@ -1123,6 +1191,7 @@ void FormationRemoveUnit(UnitCommand& c, Unit* u) {
       if (it == g.nodes.end()) continue;
       if (g.leaderCache == it->second.ref) g.leaderCache = 0;
       g.nodes.erase(it);
+      while (!g.byOrder.empty() && !g.nodes.count(g.byOrder.back().first)) g.byOrder.pop_back();
     }
   uint32_t h = EntityRef(u);
   F.units.erase(std::remove(F.units.begin(), F.units.end(), h), F.units.end());

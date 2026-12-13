@@ -2612,6 +2612,14 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
     std::optional<wtrap::Phase> trap;  // (MOHO64_PAR_WRITETRAP: the turns)
     if (wtrap::On()) trap.emplace(sim.tick(), "weapons acquire");
     sim.RunTurns("weapons acquire", units.size(), [&](size_t i) {
+      if (i + 3 < units.size()) {  // (a hint: addresses in the unit itself only)
+        const Unit* n = units[i + 3];
+        __builtin_prefetch(&n->id);
+        __builtin_prefetch(&n->blueprint);
+        __builtin_prefetch(&n->destroyQueued);
+        __builtin_prefetch(&n->combatGone);
+        __builtin_prefetch(&n->weaponThreads);
+      }
       Unit* u = units[i];
       if (u->destroyQueued || u->combatGone) return;
       wtrap::Turn trapTurn(u);

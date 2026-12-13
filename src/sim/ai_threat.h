@@ -33,6 +33,8 @@ void InitThreatMaps(Sim& sim);
 void ThreatInsertEntry(Sim& sim, int a, const ReconBlip* blip);
 // every blip a's recon tick updates (UpdateBlip 0x5c1f53, before its CheckIntelEvents),
 void ThreatUpdateBlipPosition(Sim& sim, int a, const ReconBlip* blip);
+// A hint: the blip's place in the army's map is asked for soon.
+void ThreatBlipAhead(Sim& sim, int a, const ReconBlip* blip);
 // a structure's blip whose death a confirmed (ReconTick 0x5c0da6 / 0x5c0f91).
 void ThreatRemoveEntry(Sim& sim, int a, uint32_t blipId);
 

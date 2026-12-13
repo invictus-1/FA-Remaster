@@ -1473,6 +1473,14 @@ void SteeringTickUnits(Sim& sim, const std::vector<Unit*>& all) {  // (brain+0xa
     std::optional<wtrap::Phase> trap;  // (MOHO64_PAR_WRITETRAP: the turns; the snapshot before and the commit after are serial)
     if (wtrap::On()) trap.emplace(sim.tick(), "steering");
     sim.RunTurns("steering", all.size(), [&](size_t i) {
+      if (i + 3 < all.size()) {  // (a hint: addresses in the unit itself only)
+        const Unit* n = all[i + 3];
+        __builtin_prefetch(&n->id);
+        __builtin_prefetch(&n->blueprint);
+        __builtin_prefetch(&n->motion);
+        __builtin_prefetch(&n->motion.nav);
+        __builtin_prefetch(&n->position);
+      }
       Unit* u = all[i];
       wtrap::Turn trapTurn(u);
       tl_steerTurn = u;

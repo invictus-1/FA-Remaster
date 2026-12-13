@@ -9,6 +9,8 @@
 // - Before its motion each tick a member reads its slot, leader, path delay and the speed cap:
 //   0.85 x the slowest member's top speed, times a catch-up multiplier (0.85 by default).
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <set>
@@ -47,6 +49,45 @@ struct FormGroup {
   bool speedSet = false;
   float mid = 0;                       // mid slot error
   uint32_t leaderCache = 0;            // entity handle
+  // (id, entity handle) of the nodes by rising order; one that left may still be listed, never at the end
+  std::vector<std::pair<uint32_t, uint32_t>> byOrder;
+};
+
+// The places a formation has given out: is one free? Past a few they also lie in a grid of cells, so that the question
+// looks at those near the place only (5,000 units: every place asked for went through all those given out before it).
+class FormReservations {
+ public:
+  void clear() {
+    list_.clear();
+    head_.clear();
+    next_.clear();
+    most_ = 0;
+    far_ = false;
+  }
+  size_t size() const { return list_.size(); }
+  void Add(float x, float z, int size, int layer);
+  bool Free(float x, float z, int size, int layer) const;
+
+ private:
+  struct Place {
+    float x, z;
+    int size, layer;
+  };
+  static constexpr size_t kPlain = 48;  // (up to here the list alone)
+  static bool Near(float v) { return v > -1e6f && v < 1e6f; }
+  static int Cell(float v) { return static_cast<int>(std::floor(v * (1.0f / 16))); }
+  size_t Home(int cx, int cz) const {
+    return (static_cast<uint32_t>(cx) * 0x9E3779B1u ^ static_cast<uint32_t>(cz) * 0x85EBCA77u) >> 7 & (head_.size() - 1);
+  }
+  static bool Takes(const Place& r, float x, float z, int size, int layer) {  // vt+0x68 IsFree's test of one
+    if (r.layer != layer) return false;
+    const int s = std::max(r.size, size);
+    return static_cast<float>(s) > std::fabs(x - r.x) && static_cast<float>(s) > std::fabs(z - r.z);
+  }
+  std::vector<Place> list_;
+  std::vector<int> head_, next_;  // per cell the last place in it, per place the one before it in its cell (-1: none)
+  int most_ = 0;                  // the largest size
+  bool far_ = false;              // a place lies outside every map: the list alone
 };
 
 struct Formation {
@@ -64,11 +105,7 @@ struct Formation {
   std::vector<FormGroup> groups[2];  // [0] non-air, [1] air
   std::map<uint32_t, std::pair<float, float>> adjusted;  // per entity id: adjusted position cache
   std::map<uint32_t, std::pair<float, float>> raw;       // per entity id: raw position cache (F+0x2bc), cleared with it
-  struct Reservation {
-    float x, z;
-    int size, layer;
-  };
-  std::vector<Reservation> reservations;
+  FormReservations reservations;
   uint32_t rebuilds = 0;        // FormationUpdated broadcasts
   // The members whose CUnitFormAndMoveTask has heard "your group is at goal" (its latch +0x64, set by the listener
   // 0x619770 on the event 1 that Update raises at 0x59bd19); cleared when such a task is made (FormationTaskStarted)
