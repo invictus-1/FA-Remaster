@@ -758,7 +758,8 @@ float4 Shade(VOut i, bool front) {
     // (the pipeline adds what is returned as it is)
     // (four times over in the modern look: it is a flash of light, and among bubbles lying over
     // each other a weaker one was not to be found)
-    return float4((look > 0.5 ? pow(max(c, 0), 2.2) * 4.0 * dark : c) * alpha, 1);
+    // ([whitelook] in the original look the picture's alpha is its glow: the flash's own, as the original adds it, not all of it)
+    return float4((look > 0.5 ? pow(max(c, 0), 2.2) * 4.0 * dark : c) * alpha, look > 0.5 ? 1 : alpha * alpha);
   }
   if (kind.y > 6.5) {
     // not lit by the scene: what the textures say, as bright as the hour lets a thing be seen
