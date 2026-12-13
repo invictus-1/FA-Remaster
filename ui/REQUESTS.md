@@ -4,9 +4,36 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 96.
+named in the code or the notes that is not below is there. The next free number is 97.
 
 ## To the engine track
+
+### 96. The replay timeline's scan: waiting between its beats, and the moments of the game itself (2026-12-13; speed, U11; blocking for the second half of U11)
+
+**OPEN.** `ScanReplayMoments` (src/sim/moments.cpp) plays a whole second game beside the one that is watched: 432 s of one core on
+replay 42, at normal priority, and its memory; after a game of the player's own the same again for the score screen. What the ui
+does itself: the result kept in a small file beside the replay (as the bookmarks are), and the scan's thread at the lowest
+priority. Wanted in `sim/moments.h`, all of it only reading the simulation, as today:
+1. **A call before each beat:** `std::function<bool()> beforeBeat` in `ScanArgs`, called on the scan's thread before each Tick or
+   PausedBeat, with none of the scan's locks held. It may wait as long as it likes (the ui holds the scan there while the watched
+   game is behind its time); false stops the scan as `cancel` does. Empty: as today.
+2. **The same look for a game the host plays:** the `Observer` as a class a host can use: made from a `Sim` after its Start, then
+   called once after each Tick / PausedBeat on the thread that played it, filling a `Moments` as the scan does (its mutex, the
+   buckets, lastTick). It must not TAKE the beat's hits and impacts: the picture takes them afterwards (`WorldPicture::Beat`), or
+   the host drops them. So either it looks at the lists the Sim holds, or they are handed to it; your choice. `collectHits` and
+   `collectImpacts` are on in a window already; the ui sets them where they are not.
+   Used for (a) the player's own games: the moments are there when the game ends, without a second game; (b) a replay whose file
+   beside it is used: the watched game's own moments and buckets are compared with the file's as it goes, and a file that does not
+   agree is thrown away and the replay scanned anew. That makes a file from an older version harmless.
+   A game loaded from a save begins in the middle: what the observer sees from there on is right if it takes what stands at its
+   making as already seen (as it does today). The ui scans such a game's replay as before.
+3. **A number for the rules,** `inline constexpr int kMomentsVersion = 1`, raised when the scan would list something else for the
+   same game (a new kind, another rule for a nuke, another bucket length). It goes into the file; another number: scanned anew.
+
+Proof that would do: `--scan-moments` gives the same lists with and without a `beforeBeat` that sleeps now and then; the observer
+on the watched game (2) gives the same lists as the scan of the same replay; the fingerprints the same with and without it. And
+what (2) costs a beat on replay 42's late part (it goes through all units), measured when the PC is quiet: with the number the
+ui decides whether it runs in every game.
 
 ## To the renderer track
 
