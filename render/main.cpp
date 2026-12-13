@@ -762,9 +762,11 @@
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
 // --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
-//           tableThreads; the same buffer to the bit): 1 (the default for now) on the frames' thread, as before; 0 (or any
-//           other number) the jobs pool's workers and the frames' thread. MOHO64_DEBUG_LIGHTHASH=<file>: the lights' buffer of each frame hashed,
-//           a line a frame (frame, hash, tables made), to compare two runs
+//           tableThreads; the same buffer to the bit): 0 (the default, or any
+//           other number) the jobs pool's workers and the frames' thread; 1 on the frames' thread, as before.
+//           MOHO64_DEBUG_TABLECHECK=1: each table the pool made is made again by the frames' thread and compared (a line
+//           at the end: those of a Build with two or more; one the pool was too busy for counts too, made here both times). MOHO64_DEBUG_LIGHTHASH=<file>: the lights' buffer of each frame hashed, a line a frame (frame,
+//           hash, tables made)
 // --record-threads <n>  [mcrec] the units' and scenery's draws of a pass recorded on at most n threads at once
 //           (MeshRenderer::recordThreads, gfx.h's Device::BeginParallel; the same picture): 0 (the default) as many as
 //           the processor gives (the jobs pool's workers and the frames' thread), 1 all on the frames' thread, as before
@@ -1113,7 +1115,7 @@ struct Options {
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
-  int lightTableThreads = 1;            // --light-table-threads [tablethreads]
+  int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -5863,6 +5865,8 @@ int main(int argc, char** argv) {
                lights.shadeMadeAll, lights.shadeMs, lights.shadeLeftOutMost);
       if (opt.debug && lights.shade && lights.hulls)  // [hullshade]
         printf("; second tables (what stands): %d lights now, at most %d in a frame, %d made in all", lights.hullTables, lights.hullTablesMost, lights.hullMadeAll);
+      if (lights.tablesChecked)  // [tablethreads] (MOHO64_DEBUG_TABLECHECK)
+        printf("; light tables made both ways: %llu, %llu differ", static_cast<unsigned long long>(lights.tablesChecked), static_cast<unsigned long long>(lights.tablesDiffer));
       if (world.hotMetal) printf("; hot metal: %d glowing, %d lit, %d smoking", world.heat.glowing, world.heat.lit, world.heat.smoking);
       printf("; textures %.0f MB", static_cast<double>(world.textures.bytes) / (1 << 20));
       {  // [gtx1080] the card's memory the run held (as the system counts it: Direct3D 12; Vulkan: its blocks of the card's own)
