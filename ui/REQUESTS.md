@@ -76,7 +76,10 @@ None was compared with the original.
 
 ### 94. SETONS_R from far up: a rectangle of calm water behind each island; explosions showing in dark places (2026-12-12; not blocking)
 
-**OPEN.** Chris's find, with his picture (`_scratch/ui/bugs_1212/chris_water_rectangle_explosions.webp`, his red rings), taken by
+**OPEN: points 2 and 3.** Point 1 is DONE by the renderer (0740c95c, 0a2e7e1b; render ef1efd2a, pushed 2026-12-13; not yet looked
+at in our window). Points 2 and 3 need the card and wait. The renderer on the seam: the surround's fine grain is part of it at a low sun,
+but a step in colour stays without it and at noon.
+Chris's find, with his picture (`_scratch/ui/bugs_1212/chris_water_rectangle_explosions.webp`, his red rings), taken by
 him between 11:17 and 11:31 from one of the ui's timing runs. Which one is not known: the build is f129fc04 (2026-12-11 13:23)
 or 7257175e with the ui's U2 (2026-12-12); neither is old. Replay 42 (Seton's Clutch Remastered), 3840x2160, upscale 0.59.
 1. **"The water behind the island making a perfect rectangle":** from each of the two islands at the map's left and right, away
@@ -96,7 +99,9 @@ To see it again: `costs/late42v.sh` with any build, the camera as the replay lea
 
 ### 95. The unit under the mouse: the same question worked out four or five times a frame (2026-12-12; speed, U5; not blocking)
 
-**OPEN.** Measured on replay 42's late part (2,800 units, CPUs 0-15): with the pointer over the game view the interface's scripts
+**ANSWERED** (render 8a2f232f, main 97e1a91d: found once a frame, by a cheap test first). Left for the ui: measure it again in the window
+with the pointer over the world and tell the renderer the number.
+Measured on replay 42's late part (2,800 units, CPUs 0-15): with the pointer over the game view the interface's scripts
 cost 0.77 ms a frame, without it 0.35. Nearly all of the difference is `World::UnitsAt`: about 0.1 ms a call, asked by
 GetRightMouseButtonOrder, GetRolloverInfo (twice), the range rings and the order lines, each frame, at the same point. It projects
 every pickable's centre and, for a boxed one, its eight corners. In play the pointer is nearly always over the view.
