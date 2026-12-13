@@ -2,6 +2,8 @@
 -- same replay is opened from the front end by several runs on one user folder (the suite's job moments_kept):
 --   /mkcase first   nothing is kept: the scan plays the whole replay (the lab's 1v1, some 30 s), the watched replay held.
 --   /mkcase kept    the second time: no scan at all, everything there at the interface's first look.
+--                   Then the replay runs to its end: the host compares the game's own moments with them, all the way.
+--   /mkcase wrong   the file with one number changed by the suite: taken, found out on the way, and gone at the end.
 --   /mkcase cut     the file cut short by the suite: not used, scanned anew.
 -- Every run writes what the interface is given, every moment and every stretch of fighting, as "MK ..." lines: the suite
 -- compares them between the runs, which must be the same to the last digit.
@@ -40,7 +42,7 @@ ForkThread(function()
     local at = moho64ui_ReplayTimeline()
     check("the replay has a timeline", at ~= nil, true)
     if not at then return done() end
-    local want = case == "kept"
+    local want = case == "kept" or case == "wrong"
     check("at the first look the moments are there without a scan: " .. tostring(want), not at.scanning, want)
     if want then
         check("the length is the scan's", at.scanned, at.ticks)
@@ -74,6 +76,17 @@ ForkThread(function()
     end
     for i, f in moho64ui_ReplayFight(1) do
         LOG(string.format("MK fight %d %.9g %.9g %.9g %.9g", i, f.tick, f.damage, f.hits, f.deaths))
+    end
+    if want then  -- (the game itself played to its end beside them: the host compares)
+        SessionResume()
+        check("the jump to its end is taken", moho64ui_ReplaySeek(at.ticks) and true or false, true)
+        frames = 0
+        while (moho64ui_ReplayTimeline().seeking or moho64ui_ReplayTimeline().tick < at.ticks - 1) and frames < 200000 do
+            WaitFrames(1)
+            frames = frames + 1
+        end
+        WaitSeconds(60)  -- (a game that was over goes on in paused beats: the stream has them after its last tick)
+        check("the replay is at its end", moho64ui_ReplayTimeline().tick >= at.ticks - 1, true)
     end
     done()
 end)
