@@ -1181,6 +1181,10 @@ void Effects::Update(double tick, const Frame& frame) {
   // [fxparts] (the optimisation pass, 2026-12-11) the work below in four parts for --timings, ended with the part it
   // began in: the frame's lookups, the events of these beats started, the kept effects moved, the shots' lights
   const char* outer = CpuTimes::Current();
+  if (drawnMoves && aheadOfDrawnAt) {  // [bobahead]
+    CpuTimes::Part("ships' ride on the waves");
+    aheadOfDrawnAt(frame);
+  }
   CpuTimes::Part("effects: the frame's lookups");
   struct Leave {
     Effects* self;

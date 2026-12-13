@@ -213,6 +213,8 @@
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
 // --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
+// --bob-threads <n>  [bobahead] 1 (the default): the ships' ride on the waves worked out one after another when asked for, as
+//           before; 0: on the pool, ahead (Ocean::BobsAhead)
 // --effects-far  [fxfar] emitters on units past their LODCutoff placed anew every frame too, as before (Effects::leaveFar)
 // --effects-all  [fxstill] every emitter placed anew every frame, also those on still units far from every view, as before
 //                (Effects::skipStill)
@@ -1175,6 +1177,7 @@ struct Options {
   bool shellStart = true;               // --shell-start-old [shellstart]
   bool rideUnseen = false;              // --ride-unseen [rideseen]
   bool effectsAll = false;              // --effects-all [fxstill]
+  int bobThreads = 1;                   // --bob-threads [bobahead]
   bool effectsFar = false;              // --effects-far [fxfar]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
@@ -2144,6 +2147,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
+    else if (a == "--bob-threads") o->bobThreads = std::max(atoi(v), 0);  // [bobahead]
     else if (a == "--gather-threads") o->gatherThreads = std::max(atoi(v), 0);  // [gatherpool]
     else if (a == "--light-table-threads") o->lightTableThreads = std::max(atoi(v), 0);  // [tablethreads]
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
@@ -3003,6 +3007,7 @@ int main(int argc, char** argv) {
   world.oceanLift = opt.oceanLift;    // [lift]
   world.rideUnseen = opt.rideUnseen;  // [rideseen]
   world.effects.skipStill = !opt.effectsAll;  // [fxstill]
+  world.water.ocean.bobThreads = opt.bobThreads;  // [bobahead]
   world.effects.leaveFar = !opt.effectsFar;   // [fxfar]
   world.water.ocean.heightScale = opt.oceanHeight;
   world.water.ocean.glint = opt.oceanGlint;

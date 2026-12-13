@@ -175,6 +175,10 @@ class World {
   // [hulls] A ship (its place at the water's level itself, not a hover unit above it) sits a little down in the sea, as deep as
   // a hull of its beam draws (RideWaves' own comment); `rode`: the bob it rode, `sunk`: how far it was sunk (null: not told).
   bool RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode = nullptr, float* sunk = nullptr) const;
+  // [bobahead] (the zoomed-out view, 2026-12-13: some 130 ships' sums, 1.2 ms one after another) The bobs RideWaves will ask
+  // for in this frame, worked out on the pool before anything asks (Ocean::BobsAhead): the units' of a kind drawn before.
+  void RideAhead(const Frame& frame);
+  std::vector<Ocean::BobAsk> rideAsks_;
   // [rideseen] (the cost map of 2026-12-04: the waves summed under every floating unit of a full late game were about
   // 5 ms of a frame, most of them under ships no view shows) Only what floats in or near one of the last frame's views
   // rides the waves: within its own size and kRideMargin of a view's bounds, so that a hull at the picture's edge, its

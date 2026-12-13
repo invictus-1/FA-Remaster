@@ -119,6 +119,8 @@ class Effects {
   // turn, those it is drawn at (true), so that what hangs on its bones (its bow spray, its wake's emitters) follows the hull
   // drawn. None: the game's place.
   std::function<bool(const std::string&, const FrameUnit&, const Model*, Vec3*, Quat*)> drawnAt;
+  // [bobahead] Asked once at each Update's start, before any drawnAt (World::RideAhead).
+  std::function<void(const Frame&)> aheadOfDrawnAt;
   bool drawnMoves = false;  // [whitecaps] (whether drawnAt is to be asked: the waves lift the sea; set each frame)
   // [snowkick] How much of the weather's snow lies (World::snowLying in the remastered look with the weather on, else 0; set
   // each frame): the ground's kick-up and footfall effects the game picks by the map's terrain type (dirt, sand, grass, rock)
