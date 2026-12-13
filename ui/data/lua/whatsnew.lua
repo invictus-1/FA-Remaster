@@ -8,6 +8,10 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-13", lines = {
+        "A replay opened before shows the moments on its time bar at once: they are kept. A game of your own has them ready for its score screen and its replay without playing it through a second time.",
+        "The first time a replay is opened, its moments are looked for only while the replay itself keeps up; they can take a little longer to appear.",
+    } },
     { date = "2026-12-11", lines = {
         "An order chosen by its button goes where the original's does: on a unit, on a place, or nowhere. Repair or Capture over empty ground does nothing, and a transport sets down only the cargo you picked.",
         "More of the game's own keys work: rename a unit, screenshot, switch the interface's layout and skin, strategic icons on or off.",

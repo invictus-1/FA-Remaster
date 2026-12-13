@@ -10,7 +10,8 @@ named in the code or the notes that is not below is there. The next free number 
 
 ### 96. The replay timeline's scan: waiting between its beats, and the moments of the game itself (2026-12-13; speed, U11; blocking for the second half of U11)
 
-**OPEN.** `ScanReplayMoments` (src/sim/moments.cpp) plays a whole second game beside the one that is watched: 432 s of one core on
+**ANSWERED** (main d086bbe9, docs/engine-answers.md 2026-12-13: all three; in use by U11: ui/user/replay_moments.cpp, `PlayedMoments`
+and `HoldScans` in ui/app/game_session.cpp, test moments_kept). As asked: `ScanReplayMoments` (src/sim/moments.cpp) plays a whole second game beside the one that is watched: 432 s of one core on
 replay 42, at normal priority, and its memory; after a game of the player's own the same again for the score screen. What the ui
 does itself: the result kept in a small file beside the replay (as the bookmarks are), and the scan's thread at the lowest
 priority. Wanted in `sim/moments.h`, all of it only reading the simulation, as today:
