@@ -38,6 +38,24 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
+### 97. The first start's advice by the card's speed too (2026-12-13; Chris's yes of 10:00 through the engine; not blocking)
+
+**OPEN.** `SuggestedPreset` looks at memory and ray tracing only: a slow card with 8 GB is told "High". Wanted: a short speed test of
+the card on the first start, in the same rule. Everyone still starts on Ultra, nothing changes by itself. The ui's side: the box
+(ui/data/lua/firstadvice.lua) and the measured check in the first match (ui/data/hook/lua/ui/game/gamemain.lua).
+1. **`PresetSuggestion` gets:** `bool pending` (the test is not through: the ui asks again in two seconds and shows no box),
+   `float cardMs` (what the card is expected to take for the world's picture with the SUGGESTED settings; below 0: not known) and
+   `float cardMsNow` (the same with the settings as they are). `reason` as today, for the log.
+2. **When it runs:** the ui starts it, by a call (`StartSpeedTest()`), once per profile, when the main menu is up and no box is open;
+   never in a game, never when the profile has its answer. Under about two seconds, the menu goes on drawing, and shaders compiled
+   at that moment must not count as the card's time (a first start compiles many).
+3. **One measure for both:** the same target as the first match's check, 16.7 ms of the card's own time for the world's picture
+   (`MeasureFrameCost`), at the window's size and the Render Scale as set. An estimate near the line is "fast enough": the match decides.
+4. **So that they neither ask twice nor contradict each other, the ui does this:** "Keep my settings" in the menu's box: the match does not
+   ask. "Use recommended": the match measures without a word and asks only if the card is really too slow still, and says "still".
+   Nothing to recommend: the match's check as today. A card that turns out faster than expected: nothing is said, nothing is raised.
+Open for you: which settings the test draws, and whether it can do without a map (the menu may have its still picture behind it).
+
 ### 64. The campaign's maps in a window: yellow water, blocky burn marks, the nukes' light (2026-12-07; not blocking)
 
 **OPEN.** Seen by the ui in pictures of operations 1 to 6 (a26f8de0, 1920x1080, upscale 0.59, `_scratch/ui/campaign_2026-12-07_window/`).
