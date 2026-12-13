@@ -173,7 +173,9 @@ class Particles {
   // or neither) as Move takes them, `hidden` as Hide; null: left as they are.
   // `jumped` ([fxstill]): it was not placed for some frames and is put where it belongs now: it starts there, not along
   // the way from where it was left (as one seen again, Hide).
-  bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped = false);
+  // `farCutoff` ([fxfar]), when asked for: the cutoff past which this emitter throws nothing and nothing else asks where it
+  // is either; 0 where there is none, where it still has particles to give birth to, or where its light is read (HotEmitters).
+  bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped = false, float* farCutoff = nullptr);
   // [fxstill] Does that emitter throw particles only where a view sees it (its blueprint's EmitIfVisible)?
   bool EmitsOnlySeen(uint32_t emitter) const;
   // [heldworld] How long an emitter of that blueprint has something to show, in ticks from its start: its own lifetime and

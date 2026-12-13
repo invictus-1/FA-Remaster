@@ -184,6 +184,9 @@ class World {
   bool rideUnseen = false;
   static constexpr float kRideMargin = 40.0f;
   bool RideSeen(Vec3 position, float size) const;
+  // [fxfar] Is that place farther than an emitter's LODCutoff from each of the last frame's views, by a tenth and 10 units
+  // more (what a camera moves in a frame, and what a unit does in sixteen)? With no view kept yet: no.
+  bool PastCutoff(Vec3 position, float cutoff) const;
   std::vector<View> rideViews_;  // the last frame's views (world_picture.cpp, beside the particles' frameViews)
   // [hulls] A ship RideWaves sank into the lifted sea, listed for where the waves meet its hull (Ocean::AddHull: the water's
   // white wash round it and the hull under the surface hidden; hull_wash.h): `id` the same from frame to frame (its speed is

@@ -1047,7 +1047,7 @@ bool Particles::EmitsOnlySeen(uint32_t emitter) const {  // [fxstill]
   return it != index_.end() && emitters_[it->second].emitIfVisible;
 }
 
-bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped) {  // [fxlean]
+bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped, float* farCutoff) {  // [fxlean]
   auto it = index_.find(emitter);
   if (it == index_.end()) return false;
   Emitter& e = emitters_[it->second];
@@ -1060,6 +1060,12 @@ bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orien
   if (hidden && e.hidden != *hidden) {  // (Hide)
     e.hidden = *hidden;
     e.positionBefore = e.frameBefore = e.position;
+  }
+  if (farCutoff) {  // [fxfar]
+    // (may it be one of HotEmitters', which says where it is whether it throws or not? as long as its colour is not known: yes)
+    const EmitterBlueprint& bp = *e.blueprint;
+    const bool hot = (bp.blendMode == 2 || bp.blendMode == 3) && !bp.rampPath.empty() && !(bp.lifetime > 0 && bp.lifetime <= 30) && bp.warm != 0;
+    *farCutoff = e.attached && e.emitIfVisible && e.pending.empty() && !hot ? e.lodCutoff : 0.0f;
   }
   return true;
 }

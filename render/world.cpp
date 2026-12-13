@@ -152,6 +152,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   effects.isProp = [this](uint32_t id) { return IsProp(id); };  // [scars] (a flash made on a prop is no explosion)
   // [fogbeam] (what hangs on a thing in no list: shown by what the army sees of its place now)
   effects.nearView = [this](Vec3 p, float size) { return RideSeen(p, size); };  // [fxstill] (within 40 of a view of the last frame)
+  effects.farFromViews = [this](Vec3 p, float cutoff) { return PastCutoff(p, cutoff); };  // [fxfar]
   effects.seenAt = [this](Vec3 p) {
     return !haveMap_ || !sight.On() || sight.SeenAt(p.x / static_cast<float>(map.width), p.z / static_cast<float>(map.height));
   };
@@ -1049,6 +1050,17 @@ bool World::RideSeen(Vec3 position, float size) const {
   for (const View& v : rideViews_)
     if (v.BoxVisible(lo, hi)) return true;
   return false;
+}
+
+// [fxfar] (world.h; measured as Particles::Update does, the distance times the view's LOD scale)
+bool World::PastCutoff(Vec3 position, float cutoff) const {
+  if (rideViews_.empty()) return false;
+  const float beyond = cutoff * 1.1f + 10;
+  for (const View& v : rideViews_) {
+    const Vec3 d = position - v.eye;
+    if ((d.x * d.x + d.y * d.y + d.z * d.z) * v.lodScale * v.lodScale <= beyond * beyond) return false;
+  }
+  return true;
 }
 
 bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode, float* sunk) const {

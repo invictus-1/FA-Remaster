@@ -149,6 +149,15 @@ class Effects {
   bool skipStill = true;
   std::function<bool(Vec3, float)> nearView;
   int stillSkipped = 0;
+  // [fxfar] The same for an emitter that a view may well see, but from farther than its blueprint's LODCutoff: it throws
+  // nothing from there (Particles::Update), wherever its bone is. From far above, all but every lamp, exhaust and smoke on
+  // the units is such, thousands of them. Left as it is while its unit is seen or unseen as before and both that unit and
+  // the place it was left at are past its cutoff, with a margin, for each of the last frame's views (farFromViews: a place
+  // and a cutoff). Never one whose light is read from where it is although it throws nothing (a lasting fire, an exhaust:
+  // Particles::HotEmitters). leaveFar false: as before (the viewer's --effects-far).
+  bool leaveFar = true;
+  std::function<bool(Vec3, float)> farFromViews;
+  int farSkipped = 0;
   // [fxthreads] (the optimisation pass, 2026-12-11) On how many threads Update moves the kept effects: 1 on the frames' thread
   // alone, as before (the default until it is timed); 0 the work pool's (its workers and the frames' thread); n in that many
   // runs. The same frame to the bit either way (Effects::StepOnPool says why; StateHash checks it). Under kStepAloneFrom kept
@@ -206,6 +215,7 @@ class Effects {
     bool stillKnown = false, stillHidden = false, stillLeft = false;  // (stillLeft: left where it was while its unit moved on)
     int8_t stillOnlySeen = -1;  // (Particles::EmitsOnlySeen, asked once; -1: not yet)
     float stillAt[7] = {0, 0, 0, 0, 0, 0, 0}, stillSize = 10;
+    float farCutoff = 0;  // [fxfar] (Particles::Placed) past this it throws nothing and its place matters to nothing; 0: not so
     bool hasEnd = false;  // the event said where the far end was
     Vec3 end;
     // the colour it lights a shot in flight with, looked up the first time it is needed (its
@@ -246,7 +256,7 @@ class Effects {
   mutable std::vector<UnitSlot> unitSlot_;
   // [fxthreads] (Update's loop on the work pool: Step, Finish, StepsAlone, StepOnPool in effects.cpp)
   struct StepCounts {
-    int stillSkipped = 0, unlistedHidden = 0;
+    int stillSkipped = 0, farSkipped = 0, unlistedHidden = 0;
     int stillNot[3] = {0, 0, 0};
   };
   static constexpr uint32_t kNoShot = 0xffffffffu;
