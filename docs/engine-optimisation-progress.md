@@ -39,7 +39,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | # | item | state |
 |---|---|---|
 | R1 | Recording the drawing on several cores | open |
-| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 measured 12-11: no consistent gain, stay OFF), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables on the pool: lights part 1.01 -> 0.72 ms at R4 in one pair, 162,014 tables and the picture identical, landed 12582733, OFF until a second quiet pair), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
+| R2 | Listing on several cores: effects (2.1 ms; threads 3db1b7a9 measured 12-11: no consistent gain, stay OFF), lights (1.2-1.5 ms: the stands walk the frame's own list, 68a1488a landed, ~0.06 ms; the shade tables on the pool: lights part 1.01 -> 0.72 ms at R4 in one pair, 162,014 tables and the picture identical, landed 12582733, ON by default since 17ff0988), then the units' loop (2.1 ms at 1440p, no hotspot: a restructure) | working |
 | R3 | The ground at 4K | open |
 | R4 | Card scenery on (trees and rocks kept on the card) | open |
 | R5 | The card's small stages at 4K (looks: Chris asked first) | open |
