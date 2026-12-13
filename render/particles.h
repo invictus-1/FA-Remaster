@@ -233,6 +233,10 @@ class Particles {
   // Before Draw, when the smoke's shadow is drawn first: drops what is over and hands the rest to the card (Draw
   // does it itself otherwise). Then the smoke as the sun sees it, into the current pass (the smoke's shadow map's,
   // smoke.h), with the map's view.
+  // [gatherpool] On how many threads: 1 on the frames' alone, n that many runs of the work, 0 as many as the pool has threads
+  // and the frames' (from 8,192 particles kept on). What comes out is the same to the byte: each set is gone through by one
+  // thread, and each lands where it did. The viewer's --gather-threads.
+  int gatherThreads = 0;
   void Gather();
   void DrawSmokeShadow(const View& sunView);
   // [fxmirror] The particles as the water mirrors them (World::waterFxMirror; fx_mirror.h): before Draw, into the
@@ -435,7 +439,6 @@ class Particles {
   std::vector<Set*> order_;  // the sets in drawing order
   std::vector<Emitter> emitters_;
   std::unordered_map<uint32_t, size_t> index_;  // emitter id -> its place in emitters_
-  std::vector<float> rows_;
   std::vector<std::pair<size_t, size_t>> spans_;  // per set of order_, from the last Draw: first row, particle count
   bool bending_ = false;
   void DrawSets(const View& view, int pass, gfx::Texture behind, gfx::Texture sceneDepth, float zNear);

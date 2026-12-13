@@ -762,6 +762,8 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
+// --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
+//           frames' thread alone, n that many runs, 0 as many as there are threads
 // --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
 //           tableThreads; the same buffer to the bit): 0 (the default, or any
 //           other number) the jobs pool's workers and the frames' thread; 1 on the frames' thread, as before.
@@ -1117,6 +1119,7 @@ struct Options {
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
+  int gatherThreads = 0;                // --gather-threads [gatherpool]
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -2141,6 +2144,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
+    else if (a == "--gather-threads") o->gatherThreads = std::max(atoi(v), 0);  // [gatherpool]
     else if (a == "--light-table-threads") o->lightTableThreads = std::max(atoi(v), 0);  // [tablethreads]
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--texture-detail") o->textureDetail = std::clamp(atoi(v), 0, 2);
@@ -3306,6 +3310,7 @@ int main(int argc, char** argv) {
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.lights.tableThreads = opt.lightTableThreads;  // [tablethreads]
+  world.particles.gatherThreads = opt.gatherThreads;  // [gatherpool]
   if (opt.cardScenery >= 0) world.cardScenery = opt.cardScenery;  // [gpuscenery] [step2b] (World passes it on each frame)
   if (opt.jobsAwake >= 0) Jobs::awakeMicroseconds = opt.jobsAwake;
   world.frame = opt.frame;
