@@ -6,12 +6,69 @@
 // because a Lua function call costs ~90 ns in this VM and a C call ~30 ns.
 #include "script/fastlib.h"
 
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
+extern "C" {
+#include "lobject.h"
+#include "lstate.h"
+}
+
 namespace moho {
 namespace {
+
+// What a script function does, as 16 hex digits: its instructions, its constants, its upvalues' names and the functions
+// made inside it, not its file or its lines. A script that stands in for another's function (data/fixes/hook) asks with
+// it whether that function is still the one it was written for, so that one changed by a game update or a mod is left
+// to run as it is.
+struct CodeSum {
+  uint64_t h = 1469598103934665603ull;  // (FNV-1a)
+  void Bytes(const void* p, size_t n) {
+    const unsigned char* b = static_cast<const unsigned char*>(p);
+    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+  }
+  void Int(uint32_t v) { Bytes(&v, sizeof v); }
+  void String(const TString* t) {
+    Int(static_cast<uint32_t>(t->tsv.len));
+    Bytes(getstr(t), t->tsv.len);
+  }
+  void Function(const Proto* p) {
+    Int(p->numparams), Int(p->is_vararg), Int(p->nups);
+    Int(static_cast<uint32_t>(p->sizecode));
+    for (int i = 0; i < p->sizecode; ++i) Int(static_cast<uint32_t>(p->code[i]));
+    Int(static_cast<uint32_t>(p->sizek));
+    for (int i = 0; i < p->sizek; ++i) {
+      const TObject* o = &p->k[i];
+      Int(static_cast<uint32_t>(ttype(o)));
+      if (ttisstring(o)) String(tsvalue(o));
+      else if (ttisnumber(o)) {
+        const lua_Number n = nvalue(o);
+        Bytes(&n, sizeof n);
+      }
+    }
+    Int(static_cast<uint32_t>(p->sizeupvalues));
+    for (int i = 0; i < p->sizeupvalues; ++i) String(p->upvalues[i]);
+    Int(static_cast<uint32_t>(p->sizep));
+    for (int i = 0; i < p->sizep; ++i) Function(p->p[i]);
+  }
+};
+
+// Remastered.CodeOf(f): that text; nil for anything that is not a function written in Lua.
+int l_CodeOf(lua_State* L) {
+  if (lua_type(L, 1) != LUA_TFUNCTION || lua_iscfunction(L, 1)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  CodeSum sum;
+  sum.Function(static_cast<const Closure*>(lua_topointer(L, 1))->l.p);
+  char text[20];
+  std::snprintf(text, sizeof text, "%016llx", static_cast<unsigned long long>(sum.h));
+  lua_pushstring(L, text);
+  return 1;
+}
 
 // Is the table at `t` deep-empty: no entry, or every value a table that is deep-empty one level further down; a
 // table that is not empty at `level` >= `maxLevel` counts as not empty. (`level` is checked only for a table with an
@@ -387,6 +444,9 @@ void RegisterRemasteredLib(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "MakeDeepEmptyCheck");
   lua_pushcfunction(L, l_MakeDeepEmptyCheck);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "CodeOf");
+  lua_pushcfunction(L, l_CodeOf);
   lua_rawset(L, -3);
   lua_pushstring(L, "Noop");
   lua_pushcfunction(L, l_Noop);

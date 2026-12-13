@@ -421,6 +421,31 @@ Found by the interface track's walks through every Forged Alliance operation (re
   `data/fixes/hook/lua/scenariotriggers.lua` (the thread again with the right name; a death trigger for a unit that is
   gone is left out). Off with Sim::fixes, as all of them.
 
+### 16. The movement event, the same with less work (2026-12-13)
+
+- **What is slow, not broken:** a unit that starts, stops or changes its pace tells its script
+  (`OnMotionHorzEventChange` in FAF's `lua/sim/Unit.lua`): some 300 a beat among 5,600 units in battle, 1.5 ms. More
+  than half of it is `CreateTerrainTypeEffects`, which looks up the unit's dust or wash for the ground it stands on
+  anew each time; about a quarter asks every weapon, which acts only when the unit starts or stops.
+- **What we do:** `data/fixes/hook/lua/sim/Unit.lua` (our own code).
+  - The list of effects is kept for each blueprint's effect groups and type of ground, and made from there.
+  - While a unit stays in motion (neither the old nor the new state is `Stopped`) its weapons are not asked, if each
+    of them has the empty function of `lua/sim/weapon.lua` or the projectile weapons' one, which looks for `Stopped`.
+    Asked once for each unit and kept on it (`WeaponsQuietInMotion`).
+- **Why it is safe:** each part stands in only for the very function it was written for: `Remastered.CodeOf`
+  (script/fastlib.cpp) gives a sum of a function's code, and another version of the game's script, or a mod's own,
+  gives another sum and runs as it is. A mod that hooks the same functions comes after ours and wraps it.
+  The unit's position is still asked for by `GetPosition`: a unit has one position table, and scripts that keep it
+  count on each such call bringing it up to date (FAF's commander on its way home, a bomber's later bombs).
+- **What it takes for granted:** the effect groups handed over (a blueprint's, or a list of the unit's own script) and
+  the ground types' tables do not change after their first use; a single weapon gets no `OnMotionHorzEventChange` of
+  its own, by a state or from outside, after its unit's first change of pace; a copy of the projectile weapons' file is
+  not bound to another `Weapon`. None of the game's scripts or of the mods in the lab does any of this.
+- **Tested:** every call made by both functions and compared in a game of eight M28, 24,001 beats: 710,000 calls for
+  effects, 1.46 million events, 0 differ, the same game; random calls of both outside the game (12,000 for effects,
+  4,000 units with 8 events each), 0 differ; a game of FAF's own AIs, 18,001 beats, the same with it and without. (A
+  first version that read the position by `GetPositionXYZ` changed that game from beat 4,198, and not M28's.)
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

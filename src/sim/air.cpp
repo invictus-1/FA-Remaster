@@ -820,20 +820,14 @@ class FreeSpots {
 // One PrepareMove candidate (air_extra.md 3.1): bounds, terrain for the modified footprint fp'
 // (S x S, Land (+Water), the blueprint's MaxSlope / MinWaterDepth, MaxWaterDepth 0), structures,
 // other units' o-grid reservations, blocking units.
-bool CanLandAt(Sim& sim, Unit* u, int cx, int cz, const Vec3& w, int S, int caps) {
+// (2026-12-13: `fp` is made once for a search, and has no name: no path grid is ever made for it, so its cells are
+// tested from the map; until then a name was made for every square, and looked for among the grids. `rings`: the units
+// that can block any square of the search, gathered once (FreeSpots), null for the first square; `around`: Free's.)
+bool CanLandAt(Sim& sim, Unit* u, const NamedFootprint& fp, int cx, int cz, const Vec3& w, FreeSpots* rings = nullptr,
+               float around = 0) {
+  const int S = fp.sizeX;
   if (!IsWithin(sim, u, w, static_cast<float>(S))) return false;
-  const AirBp& b = *A(u).bp;
-  NamedFootprint fp;
-  fp.sizeX = fp.sizeZ = static_cast<uint8_t>(S);
-  fp.caps = static_cast<uint8_t>(caps);
-  fp.maxSlope = b.fpMaxSlope;
-  fp.minWaterDepth = b.fpMinWaterDepth;
-  fp.maxWaterDepth = 0;
-  fp.flags = b.fpFlags;
-  char key[96];
-  std::snprintf(key, sizeof key, "__air_land_%d_%d_%a_%a", S, caps, fp.maxSlope, fp.minWaterDepth);
-  fp.name = key;
-  int c = sim.navigation().CellCaps(fp, cx, cz);  // (Grid(fp)->Caps without making the grid)
+  int c = sim.navigation().MobileCaps(fp, cx, cz);
   if (u->layer == "Water") c &= ~kSub;
   c = FitsCaps(static_cast<uint8_t>(c), (fp.flags & 1) != 0, sim.navigation().AnyStructureIn(cx, cz, cx + S, cz + S, kOccLand),
                sim.navigation().AnyStructureIn(cx, cz, cx + S, cz + S, kOccWater));
@@ -841,7 +835,7 @@ bool CanLandAt(Sim& sim, Unit* u, int cx, int cz, const Vec3& w, int S, int caps
   int r[4] = {cx, cz, cx + S, cz + S};
   if (!CanReserve(sim, u, r)) return false;
   float x0 = static_cast<float>(cx), z0 = static_cast<float>(cz);
-  return NoBlockingUnits(sim, u, x0, z0, x0 + S, z0 + S);
+  return rings ? rings->Free(x0, z0, x0 + S, z0 + S, around) : NoBlockingUnits(sim, u, x0, z0, x0 + S, z0 + S);
 }
 
 // Unit::PrepareMove 0x62b780 for a flyer: the squared footprint, the exclusion rect (closed test on the candidate's
@@ -859,21 +853,30 @@ bool PrepareMove(Sim& sim, Unit* u, Vec3* pos, const float* excl = nullptr, int 
   int caps = kLand;
   const TerrainMap* map = sim.map();
   if (InCategory(sim, u, "CANLANDONWATER") && Elevation(map, pos->x, pos->z) < WaterOrNone(map)) caps |= kWater;
+  NamedFootprint fp;
+  fp.sizeX = fp.sizeZ = static_cast<uint8_t>(S);
+  fp.caps = static_cast<uint8_t>(caps);
+  fp.maxSlope = b.fpMaxSlope;
+  fp.minWaterDepth = b.fpMinWaterDepth;
+  fp.maxWaterDepth = 0;
+  fp.flags = b.fpFlags;
   int cx = static_cast<int>(std::nearbyint(pos->x - S * 0.5f)), cz = static_cast<int>(std::nearbyint(pos->z - S * 0.5f));
-  if (!Excluded(excl, cx, cz) && CanLandAt(sim, u, cx, cz, *pos, S, caps)) return true;
+  if (!Excluded(excl, cx, cz) && CanLandAt(sim, u, fp, cx, cz, *pos)) return true;
   int step = spacing > 0 ? spacing : 2 * S;
   int tested = 0;
+  FreeSpots rings(sim, u);
   for (int r = 1;; ++r) {
     bool found = false;
     Vec3 best;
     float bestD = kInf;
+    const float around = std::min(static_cast<float>(step * (3 * r + 2)), 64.0f);  // (as GroundPrepareMove's)
     for (int i = -r; i <= r; ++i) {
       int jStep = (i == -r || i == r) ? 1 : 2 * r;
       for (int j = -r; j <= r; j += jStep) {
         ++tested;
         int x = cx + step * i, z = cz + step * j;
         Vec3 w{x + S * 0.5f, 0.0f, z + S * 0.5f};
-        if (!Excluded(excl, x, z) && CanLandAt(sim, u, x, z, w, S, caps)) {
+        if (!Excluded(excl, x, z) && CanLandAt(sim, u, fp, x, z, w, &rings, around)) {
           float dx = w.x - u->position.x, dy = w.y - u->position.y, dz = w.z - u->position.z;
           float d = (dx * dx + dy * dy) + dz * dz;
           if (d < bestD) {

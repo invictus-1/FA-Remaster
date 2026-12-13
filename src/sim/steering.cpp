@@ -351,13 +351,13 @@ void DoCollisionsFor(Sim& sim, Unit* self, const std::vector<Hit>& hits) {
     const bool later = sim.DeferringScripts();
     if (fOther > 0.1f && flagOk(self, o) && !Immobile(self)) {
       const Vec3 imp{d.x * mag * fOther, d.y * mag * fOther, d.z * mag * fOther};
-      if (later) sim.DeferAction([self, imp] { AddImpulse(self, imp); });
+      if (later) sim.DeferImpulse(self, imp);
       else AddImpulse(self, imp);
     }
     if (fSelf > 0.1f && flagOk(o, self) && !Immobile(o)) {
       // (-0.0 - d: 0x598171 loads -0.0 from 0xe4f748, so a +0 part of d gives -0 here)
       const Vec3 imp{(-0.0f - d.x) * mag * fSelf, (-0.0f - d.y) * mag * fSelf, (-0.0f - d.z) * mag * fSelf};
-      if (later) sim.DeferAction([o, imp] { AddImpulse(o, imp); });
+      if (later) sim.DeferImpulse(o, imp);
       else AddImpulse(o, imp);
     }
   }
