@@ -54,7 +54,13 @@ the card on the first start, in the same rule. Everyone still starts on Ultra, n
 4. **So that they neither ask twice nor contradict each other, the ui does this:** "Keep my settings" in the menu's box: the match does not
    ask. "Use recommended": the match measures without a word and asks only if the card is really too slow still, and says "still".
    Nothing to recommend: the match's check as today. A card that turns out faster than expected: nothing is said, nothing is raised.
-Open for you: which settings the test draws, and whether it can do without a map (the menu may have its still picture behind it).
+**AGREED with the renderer 2026-12-13 10:05:** the test is a fixed piece of work of its own (no look, no map), timed by the card's clock; it needs
+a device, so a menu without its live background stays as today. cardMsNow only for the five presets (Custom: below 0). One test per card
+and driver: the renderer gives a short text (card, driver, time, test version), the ui keeps it with SetPreference (all profiles) and
+hands it back at the next start. The ui starts the test when a picture is open, no box is up and ShaderWork shows compiling = 0 with
+`compiled` unchanged for one look. A profile that has answered is not asked again after a new card. A fresh profile draws at the screen's
+own size (remaster_upscale = 1, FSR 3 off). Even Low too slow: Low, said in `reason`. The renderer's order: request 94, the presets'
+costs in a quiet slot, then this; it messages the ui.
 
 ### 64. The campaign's maps in a window: yellow water, blocky burn marks, the nukes' light (2026-12-07; not blocking)
 
