@@ -8,10 +8,10 @@
 --     marker at its time along the top of the graph with a line down through it, in the replay timeline's looks
 --     (/moho64ui/lua/timeline.lua: its icons, its frame colours, the army's colour under it; the mouse over one says
 --     what it was and when); and along the bottom a strip of how much fighting there was in every 5 seconds. They are
---     the host's (moho64ui_GameMoments, ui/user/replay_timeline.cpp): a replay's are its timeline's; a game played is
---     scanned from its own replay once it is over (the engine's ScanReplayMoments, on a thread of its own: some 7 to
---     40 times the game's speed), so in a long game they come in while the screen is up ("Finding the game's
---     moments 40%").
+--     the host's (moho64ui_GameMoments, ui/user/replay_timeline.cpp): a replay's are its timeline's; a game played
+--     notes its own as it goes (the engine's MomentsObserver), so they are there at once; a game loaded from a save is
+--     scanned from its replay once it is over (ScanReplayMoments, on a thread of its own), and they come in while the
+--     screen is up ("Finding the game's moments 40%").
 --   * "Army Value (Mass)" in the list of graphs: the mass of what the army built less the mass of what it lost (the
 --     score's general.built.mass - general.lost.mass, never below 0). INFERRED, ours: the score keeps no value of what
 --     stands, so this counts structures too, and not units it was given or captured (a unit given and then lost

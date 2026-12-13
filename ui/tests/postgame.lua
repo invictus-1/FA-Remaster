@@ -2,8 +2,8 @@
 -- hotstats.lua; the host's moho64ui_GameMoments, ui/user/replay_timeline.cpp, GameSession::GameMoments). The game runs
 -- five minutes ahead (--fast-forward 3000), then the player's heavy bots (the game's own cheat callback makes the units)
 -- kill an experimental of the opponent's made beside them, and then the opponent's commander: a victory. Checked: the
--- host begins looking for the game's moments when the game is over, by itself (its own replay scanned, the engine's
--- ScanReplayMoments), not before; the score screen comes up the game's way; the moments found are the game's (the
+-- host has the game's moments when the game is over, by itself (noted as it was played, the engine's
+-- MomentsObserver), not before; the score screen comes up the game's way; the moments found are the game's (the
 -- experimental killed, the commander killed where and when he was, his army defeated, the game's end for the winner);
 -- on the Graph page each is a marker along the top at its time, its line down through the graph, the mouse over one
 -- says what it was; the fighting strip along the bottom has its tallest column where the fighting was; the graphs of
@@ -163,7 +163,7 @@ ForkThread(function()
     spawn(me, {e[1] + 8, p[2], e[3] + 8}, "xel0305", 12)
     check("the game ends with a victory", waitFor(SessionIsGameOver, 90), true)
     local endTime = GetGameTimeSeconds()
-    -- the host looks for the moments as soon as the game is over (its own replay scanned), not when asked
+    -- the host looks for the moments as soon as the game is over (noted as it was played), not when asked
     check("the host begins looking for the moments when the game is over", waitFor(function() return moho64ui_GameMoments() ~= nil end, 3), true)
     local hotstats = import("/lua/ui/dialogs/hotstats.lua")
     waitFor(function() return hotstats.scoreData.history ~= nil end, 5)

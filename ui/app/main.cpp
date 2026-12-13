@@ -1927,6 +1927,7 @@ int main(int argc, char** argv) {
   // (the program closes: CScApp::Destroy writes the preferences; in a jump back held before the new interface is there,
   // the game's were written when it went, and the front end shown holds older ones)
   if (!(session.Rewinding() && !game)) ui::SavePreferencesOf(shown->L());
+  session.CloseReplayFile();  // (the program ends in a game: its replay is whole, its moments kept as at the game's end)
   for (const auto& line : session.Status()) Logf(LogLevel::Info, "moho64ui: session: %s", line.c_str());
   if (dumpUi) shown->ui().Dump();
   if (!screenshot.empty()) {  // draw the head once and save the picture

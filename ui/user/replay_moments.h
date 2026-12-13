@@ -5,6 +5,7 @@
 // name: a replay renamed, moved or copied finds it, and nothing is written beside the player's replays.
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -25,11 +26,14 @@ std::string MomentsFile(const std::string& userDir, const std::string& digest);
 
 // `rules`: the number of the scan's rules the file was or is to be made by; `mods`: the mods' uids the replay is played with.
 std::string FormatMoments(const std::string& digest, int rules, const std::vector<std::string>& mods, const KeptMoments& kept);
-// False with the reason: another replay's, other rules, other mods, cut short, or a line that is none of its own.
-bool ParseMoments(const std::string& text, const std::string& digest, int rules, const std::vector<std::string>& mods, KeptMoments* out, std::string* why);
+// False with the reason: another replay's, other rules, other mods, cut short, longer than the replay (`beats`: its
+// stream's), or a line that is none of its own.
+bool ParseMoments(const std::string& text, const std::string& digest, int rules, const std::vector<std::string>& mods, uint32_t beats, KeptMoments* out,
+                  std::string* why);
 
 // False when there is none (*why empty) or it is not used (*why says it).
-bool LoadMoments(const std::string& file, const std::string& digest, int rules, const std::vector<std::string>& mods, KeptMoments* out, std::string* why);
+bool LoadMoments(const std::string& file, const std::string& digest, int rules, const std::vector<std::string>& mods, uint32_t beats, KeptMoments* out,
+                 std::string* why);
 // Written whole under another name first, then renamed; after it at most `most` files stay in the folder, the latest
 // written. False with the reason.
 bool SaveMoments(const std::string& file, const std::string& digest, int rules, const std::vector<std::string>& mods, const KeptMoments& kept, size_t most,

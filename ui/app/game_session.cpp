@@ -1224,6 +1224,7 @@ struct GameSession::Timeline : ReplayTimelineSource {
   std::string keptFile;  // (where they were taken from, when an earlier scan's: CheckKeptMoments)
   std::atomic<int> scanned{0};
   std::atomic<bool> cancel{false}, scanning{false};
+  std::atomic<bool> running{false};  // (the scan's thread: until it has kept what it found too, LetGoOfScan)
   // The game that is watched comes first: while it is behind its time, loads or runs ahead to a beat, the scan waits
   // between its beats (GameSession::HoldScans, each frame; from the start until the game's first frame).
   std::atomic<bool> hold{true};
@@ -1276,10 +1277,12 @@ struct GameSession::Timeline : ReplayTimelineSource {
       ticks = static_cast<uint32_t>(last);
     }
   }
-  size_t DoneBuckets() const {  // (the buckets summed to their end: the last one only once the scan is done)
+  // (the buckets summed to their end: the last one only once the scan is done; of the running game as far as it is: the
+  // score screen looks once, and the last fight is in the last one)
+  size_t DoneBuckets() const {
     size_t n = buckets.empty() ? 0 : buckets[0].size();
     for (const auto& list : buckets) n = std::min(n, list.size());
-    return finalCopy || n == 0 ? n : n - 1;
+    return finalCopy || live || n == 0 ? n : n - 1;
   }
   State Now() const override {
     Refresh();
@@ -1396,6 +1399,8 @@ struct GameSession::PlayedMoments {
   size_t momentsSame = 0, bucketsSame = 1;            // how far they were found the same (the first bucket is not
                                                       // compared: what a setup script hit is taken before beat 1)
   int nextCheck = 100;
+  bool checked = false;      // to the replay's end
+  bool ownEnd = false;       // the viewer ended the replay (End Replay): its last beat is not the replay's
 };
 
 ReplayTimelineSource* GameSession::timeline() { return play_ && timeline_ ? timeline_.get() : nullptr; }
@@ -1458,15 +1463,17 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   args.replay = file;
   args.threads = 1;  // (the cores stay the watched game's)
   args.ticks = limit;
-  args.beforeBeat = [&t] {
-    for (int ms = 0; ms < kScanWaitMs && t.hold && !t.cancel; ms += 2) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    return !t.cancel;
-  };
+  if (!AlwaysScan())
+    args.beforeBeat = [&t] {
+      const auto most = std::chrono::steady_clock::now() + std::chrono::milliseconds(kScanWaitMs);
+      while (t.hold && !t.cancel && std::chrono::steady_clock::now() < most) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      return !t.cancel;
+    };
   t.limit = limit;
   const std::string name = what;
   const std::string keep = limit == 0 && !AlwaysScan() ? MomentsFile(userDir, digest) : std::string();
   std::string why;
-  if (KeptMoments kept; !keep.empty() && LoadMoments(keep, digest, kMomentsVersion, uids, &kept, &why)) {
+  if (KeptMoments kept; !keep.empty() && LoadMoments(keep, digest, kMomentsVersion, uids, ticks, &kept, &why)) {
     t.found.armies = kept.armies, t.found.lastTick = kept.lastTick, t.found.finished = true;
     t.found.moments = std::move(kept.moments), t.found.fights = std::move(kept.fights);
     t.scanned = kept.lastTick;
@@ -1476,9 +1483,9 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
     return made;
   }
   if (!why.empty()) Logf(LogLevel::Info, "moho64ui: %s kept in %s are not used: %s", name.c_str(), hostfs::DisplayPath(keep).c_str(), why.c_str());
-  t.scanning = true;
+  t.scanning = t.running = true;
   t.scan = std::thread([&t, args, name, keep, digest] {
-    ThreadGivesWay();
+    if (!AlwaysScan()) ThreadGivesWay();
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
     size_t moments = 0;
@@ -1503,6 +1510,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
     else
       Logf(LogLevel::Info, "moho64ui: %s: %s at beat %d, %zu found in %.1f s (%.1f times the game's speed)", name.c_str(),
            through ? "scanned" : "the scan stopped", last, moments, secs, secs > 0 ? last / 10.0 / secs : 0.0);
+    t.running = false;
   });
   return made;
 }
@@ -1521,7 +1529,7 @@ void GameSession::LetGoOfScan(std::unique_ptr<Timeline> scan) {
     stoppingScans_.push_back(std::move(scan));
   }
   for (size_t i = 0; i < stoppingScans_.size();) {
-    if (stoppingScans_[i]->scanning) {
+    if (stoppingScans_[i]->running) {
       ++i;
       continue;
     }
@@ -1564,6 +1572,14 @@ void GameSession::ObservePlayed(const Sim& sim) {
   ++played_->beats;
 }
 
+void GameSession::CloseReplayFile() {
+  if (!replay_) return;
+  WaitForWorker();
+  std::fclose(replay_), replay_ = nullptr;
+  if (sim_ && played_)  // (its moments kept, for when it is opened)
+    if (const auto data = hostfs::ReadFile(currentReplay)) KeepPlayedMoments(*data);
+}
+
 void GameSession::KeepPlayedMoments(const std::string& replay) {
   if (!played_ || play_ || userDir.empty()) return;
   WaitForWorker();  // (its beat seen to its end: the file has it already, Record)
@@ -1585,25 +1601,28 @@ void GameSession::KeepPlayedMoments(const std::string& replay) {
 
 // A replay whose moments an earlier scan kept: what the game itself shows as it is watched, against them, every ten
 // seconds of it. Another answer (the simulation plays that replay differently today: a file of an older version): the
-// file goes, and the replay's next opening scans it anew; this time the bar stays as it is.
+// file goes, and the replay's next opening scans it anew; this time the bar stays as it is. At the replay's end all of
+// it is compared, its length too. (A moment of the tick the game is at may still come: a paused beat leaves the tick as
+// it is. Those are looked for at the next check, or at the end.)
 void GameSession::CheckKeptMoments() {
   if (!played_ || !play_ || !timeline_ || timeline_->keptFile.empty()) return;
   PlayedMoments& p = *played_;
+  if (p.checked || p.ownEnd) return;
+  const bool atEnd = !BeatRunning() && play_->AtEnd();
   const moho::Moments& kept = timeline_->found;  // (nothing writes it)
   {
     std::lock_guard<std::mutex> hold(p.found->mutex);
-    if (p.found->lastTick < std::min(p.nextCheck, kept.lastTick)) return;
+    if (!atEnd && p.found->lastTick < p.nextCheck) return;
   }
-  if (p.nextCheck > kept.lastTick) return;  // (through)
   int last = 0;
   const size_t from = p.buckets.empty() || p.buckets[0].empty() ? 0 : p.buckets[0].size() - 1;
   for (auto& list : p.buckets) list.resize(std::min(list.size(), from));
   p.found->CopySince(p.moments.size(), from, &p.moments, &p.buckets, &last);
-  p.nextCheck = last >= kept.lastTick ? kept.lastTick + 1 : last + 100;
+  p.nextCheck = last + 100;
   std::string differs;
+  if (last > kept.lastTick || (atEnd && last != kept.lastTick)) differs = "its length: theirs ends at tick " + std::to_string(kept.lastTick);
   for (; differs.empty() && p.momentsSame < p.moments.size(); ++p.momentsSame) {
     const moho::Moment& a = p.moments[p.momentsSame];
-    if (a.tick > kept.lastTick) break;
     if (p.momentsSame >= kept.moments.size()) {
       differs = "a moment they have not, at tick " + std::to_string(a.tick);
       break;
@@ -1615,13 +1634,16 @@ void GameSession::CheckKeptMoments() {
       break;
     }
   }
-  if (differs.empty() && p.momentsSame < kept.moments.size() && kept.moments[p.momentsSame].tick <= last)
+  if (differs.empty() && p.momentsSame < kept.moments.size() && (atEnd || kept.moments[p.momentsSame].tick < last))
     differs = "a moment of theirs that did not come, at tick " + std::to_string(kept.moments[p.momentsSame].tick);
-  const size_t whole = p.buckets.empty() || p.buckets[0].empty() ? 0 : p.buckets[0].size() - 1;  // (the last is still summed)
+  const size_t seen = p.buckets.empty() ? 0 : p.buckets[0].size(), whole = atEnd || seen == 0 ? seen : seen - 1;  // (the last is still summed)
   if (differs.empty() && p.buckets.size() != kept.fights.size()) differs = "the armies' number";
   for (; differs.empty() && p.bucketsSame < whole; ++p.bucketsSame)
     for (size_t army = 0; army < p.buckets.size() && differs.empty(); ++army) {
-      if (p.bucketsSame >= kept.fights[army].size()) break;  // (past their end)
+      if (p.bucketsSame >= kept.fights[army].size()) {
+        differs = "the fighting's length";
+        break;
+      }
       const moho::FightBucket &a = p.buckets[army][p.bucketsSame], &b = kept.fights[army][p.bucketsSame];
       if (a.damage != b.damage || a.hits != b.hits || a.deaths != b.deaths) differs = "the fighting from tick " + std::to_string(a.tick0);
     }
@@ -1631,7 +1653,8 @@ void GameSession::CheckKeptMoments() {
     std::error_code gone;
     std::filesystem::remove(std::filesystem::path(std::u8string(timeline_->keptFile.begin(), timeline_->keptFile.end())), gone);
     timeline_->keptFile.clear();
-  } else if (p.nextCheck > kept.lastTick) {
+  } else if (atEnd) {
+    p.checked = true;
     Logf(LogLevel::Info, "moho64ui: the replay's kept moments are this game's to its end (%zu moments, %zu stretches of fighting)", p.momentsSame, p.bucketsSame);
   }
 }
@@ -3076,11 +3099,7 @@ void GameSession::End() {
   if (stream_) std::fclose(stream_), stream_ = nullptr;
   if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
   if (fp_) fp_->End(fpBeats_), fp_.reset();
-  if (replay_) {
-    std::fclose(replay_), replay_ = nullptr;
-    if (sim_ && played_)  // (its moments kept, for when it is opened)
-      if (const auto data = hostfs::ReadFile(currentReplay)) KeepPlayedMoments(*data);
-  }
+  CloseReplayFile();
   play_.reset();
   LetGoOfScan(std::move(postgame_));  // (a played game's moments' scan stops: GameMoments)
   played_.reset();
@@ -5251,6 +5270,7 @@ void GameSession::DressGamePicture(Picture& pic) {
          skyNow_.startHour, skyNow_.dayLengthSeconds, skyNow_.weather.c_str());
   }
   pic.picture.Beat(*sim_);
+  if (played_) played_->listsTaken = true;  // (it took the hits and impacts so far)
 }
 #endif
 
@@ -5532,6 +5552,7 @@ bool GameSession::RunDueBeats(bool catchingUp) {
       BeatOrdersTaken();  // (the beat's time for maxSP from here: its orders, then its tick)
       const bool ending = replayEndAsked_ && !sim_->endGame;  // (the viewer's End Replay: one last beat, see above)
       if (ending) sim_->endGame = true;
+      if (ending && played_) played_->ownEnd = true;
       replayEndAsked_ = false;
       if (ending || (!play_->AtEnd() && play_->ApplyUntilAdvance(*sim_))) {
         // (the replay proof's tick 0 when the first beat comes this way: after its orders, as RunFirstBeat; nothing when
@@ -6168,18 +6189,20 @@ void GameSession::RunAhead(uint32_t toTick) {
 
 bool GameSession::RunningAhead() const { return aheadTo_ != 0; }
 
-// Whether the moments' scans wait (Timeline::hold): the game runs ahead to a beat, or is more than a quarter second of
-// its time behind (its beats are begun as they fall due: a game that keeps up stays below a beat).
+// Whether the moments' scans wait (Timeline::hold): the game loads (a jump back too), runs ahead to a beat, or is more
+// than a quarter second of its time behind (its beats are begun as they fall due: a game that keeps up stays below a
+// beat). The last up to twice the game's speed only: watched faster, a replay is behind because a frame begins one beat
+// at the most, however idle the PC is; there the scan's low priority is all that holds it.
 void GameSession::HoldScans() {
-  const uint32_t tick = BeatRunning() ? beatFrom_ : sim_->tick();  // (a beat on its thread: the one it started from)
-  const bool waits = aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || due_ > 0.25;
+  const uint32_t tick = !sim_ ? 0 : BeatRunning() ? beatFrom_ : sim_->tick();  // (a beat on its thread: the one it started from)
+  const bool waits = !sim_ || aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || (due_ > 0.25 && pace.rate <= 3);
   for (Timeline* t : {timeline_.get(), postgame_.get()})
     if (t) t->hold = waits;
 }
 
 void GameSession::Advance(double seconds) {
-  if (!sim_) return;
   HoldScans();
+  if (!sim_) return;
   CheckKeptMoments();
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
   if (net_) {  // (a network game's speed: the one its clients agreed on, held down by every client's maxSP)

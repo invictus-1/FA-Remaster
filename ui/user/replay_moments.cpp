@@ -98,7 +98,7 @@ std::string FormatMoments(const std::string& digest, int rules, const std::vecto
   return out + "whole\n";
 }
 
-bool ParseMoments(const std::string& text, const std::string& digest, int rules, const std::vector<std::string>& mods, KeptMoments* out, std::string* why) {
+bool ParseMoments(const std::string& text, const std::string& digest, int rules, const std::vector<std::string>& mods, uint32_t beats, KeptMoments* out, std::string* why) {
   KeptMoments kept;
   size_t at = 0, line = 0;
   bool replay = false, byRules = false, byMods = false, armies = false, ends = false, sized = false, whole = false;
@@ -126,9 +126,9 @@ bool ParseMoments(const std::string& text, const std::string& digest, int rules,
     } else if (f[0] == "mods" && f.size() == 2) {
       if (f[1] != ModsLine(mods)) return bad("made with other mods");
       byMods = true;
-    } else if (f[0] == "armies" && f.size() == 2 && Whole(f[1], 1, 1000, &n[0])) {
+    } else if (f[0] == "armies" && f.size() == 2 && !armies && Whole(f[1], 1, 100, &n[0])) {
       kept.armies = static_cast<int>(n[0]), armies = true;
-    } else if (f[0] == "end" && f.size() == 2 && Whole(f[1], 1, 100000000, &n[0])) {
+    } else if (f[0] == "end" && f.size() == 2 && !ends && Whole(f[1], 1, static_cast<long long>(std::min(beats, 100000000u)), &n[0])) {
       kept.lastTick = static_cast<int>(n[0]), ends = true;
     } else if (f[0] == "moment" && f.size() == 9 && armies && ends) {
       Moment m;
@@ -139,7 +139,8 @@ bool ParseMoments(const std::string& text, const std::string& digest, int rules,
       if (!kept.moments.empty() && m.tick < kept.moments.back().tick) return bad("a moment out of order");
       kept.moments.push_back(std::move(m));
     } else if (f[0] == "buckets" && f.size() == 3 && armies && ends && !sized) {
-      if (!Whole(f[1], kept.armies + 1, kept.armies + 1, &n[0]) || !Whole(f[2], 1, kept.lastTick / kFightBucketTicks + 1, &n[1])) return bad("a wrong number of buckets");
+      const long long whole = kept.lastTick / kFightBucketTicks + 1;
+      if (!Whole(f[1], kept.armies + 1, kept.armies + 1, &n[0]) || !Whole(f[2], whole, whole, &n[1])) return bad("a wrong number of buckets");
       std::vector<FightBucket> empty(static_cast<size_t>(n[1]));
       for (size_t i = 0; i < empty.size(); ++i) empty[i].tick0 = static_cast<int>(i) * kFightBucketTicks;
       kept.fights.assign(static_cast<size_t>(n[0]), empty);
@@ -162,12 +163,12 @@ bool ParseMoments(const std::string& text, const std::string& digest, int rules,
   return true;
 }
 
-bool LoadMoments(const std::string& file, const std::string& digest, int rules, const std::vector<std::string>& mods, KeptMoments* out, std::string* why) {
+bool LoadMoments(const std::string& file, const std::string& digest, int rules, const std::vector<std::string>& mods, uint32_t beats, KeptMoments* out, std::string* why) {
   why->clear();
   if (file.empty() || !hostfs::IsFile(file)) return false;
   const auto text = hostfs::ReadFile(file);
   if (!text) return *why = "it cannot be read", false;
-  return ParseMoments(*text, digest, rules, mods, out, why);
+  return ParseMoments(*text, digest, rules, mods, beats, out, why);
 }
 
 bool SaveMoments(const std::string& file, const std::string& digest, int rules, const std::vector<std::string>& mods, const KeptMoments& kept, size_t most,

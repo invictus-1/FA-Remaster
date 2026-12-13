@@ -257,8 +257,10 @@ class GameSession {
   // (report.cpp).
   void FlushReplay();
   // The player keeps the game's replay under a name (`replay`: the file's bytes as copied): its moments, seen as it was
-  // played, are kept for when it is opened (user/replay_moments.h). At the session's end the same for LastGame.
+  // played, are kept for when it is opened (user/replay_moments.h).
   void KeepPlayedMoments(const std::string& replay);
+  // The game's replay file is closed, its moments kept with it: at the session's end, and when the program ends in a game.
+  void CloseReplayFile();
   // --- The replay proof (ours; the debugger's step A, Chris 2026-11-28: "seamless, always on, not felt"; the engine's
   // light fingerprint, src/sim/fingerprint.h GameFingerprint, docs/two-copies.md's last section). Every game that writes
   // its replay (LastGame.SCFAReplay) writes beside it `<the replay's whole name>.gfp` (LastGame.SCFAReplay.gfp): Write
