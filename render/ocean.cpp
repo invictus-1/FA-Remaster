@@ -146,7 +146,7 @@ cbuffer OceanSim : register(b1) {
   float4 foamMove; // xy how far the foam drifts this frame (world units); z the share of it kept this frame; w the frame's seconds
   float4 foamMake; // x the Jacobian it foams below; y how fast; z the water's level; w the ground's height unit
   float4 lengths;  // x, y, z 1 / each square's length; w the map's width
-  float4 mapInfo;  // x, y the map's width and height
+  float4 mapInfo;  // w [seastrip] 1 = open sea past the edge (Ocean::openOutside); x, y the map's width and height
   float4 foamMore; // [whitecaps] xy the field's shift since the last frame in whole cells (foamOld.w 0); z the share of the fresh foam kept this frame;
                    // w [foamseed] the foam laid in cells the old field does not cover (the sea's mean share, as beyond the field)
   float4 gust;     // [rainfoam] the gusts' pattern: xy how far it has gone with the wind; z how much it moves the Jacobian it foams below (0: none); w 1 / its patches' size
@@ -403,6 +403,14 @@ float GroundAt(float2 xz) {
   float d = heights.Load(int3(min(c + int2(0, 1), most), 0)), e = heights.Load(int3(min(c + int2(1, 1), most), 0));
   return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * foamMake.w;
 }
+// [seastrip] (OceanSeaGround, ocean.h: keep the two alike)
+float SeaGroundAt(float2 xz) {
+  float2 past = max(-xz, xz - mapInfo.xy);
+  float outThere = max(past.x, past.y);
+  if (outThere <= 0) return GroundAt(xz);
+  float ground = GroundAt((1 - abs(1 - frac(xz / mapInfo.xy * 0.5) * 2)) * mapInfo.xy);
+  return lerp(ground, min(ground, foamMake.z - 8), smoothstep(0, 64, outThere) * mapInfo.w);
+}
 // [rainfoam] The wind in gusts: a soft pattern of patches over the sea (two sizes, neither a share of a square's length),
 // -0.5 .. 0.5, going with the wind. The crests break a little sooner in a gust and a little later between them.
 float GustHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -449,7 +457,7 @@ float2 FoamShift(float2 world, float squareLength) {
 [numthreads(8, 8, 1)] void Foam(uint3 id : SV_DispatchThreadID) {
   if (any(id.xy >= uint(foamNew.w))) return;
   float2 world = foamNew.xy + (float2(id.xy) + 0.5) * foamNew.z;
-  float depth = foamMake.z - GroundAt(world);
+  float depth = foamMake.z - SeaGroundAt(world);
   // ([foamseed] a cell the old field does not cover - the field's first frame, the cells a coarser field adds round the old
   // one's square, those a move uncovers - starts with the sea's mean share of white, as the sea beyond the field shows,
   // not none: none left the old square's foam standing in a plain sea for seconds, the field filling round it. Chris,
@@ -777,6 +785,7 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   const float foamMake[4] = {foamThreshold_, 4.0f * (1 + storm), level_, heightUnit};
   // [stormfoam] (the share of a cell upwind drawn into each this frame: kStormStreak world units a second; only while the
   // field keeps its cells, kFoam)
+  k.mapInfo[3] = openOutside ? 1.0f : 0.0f;  // [seastrip]
   k.mapInfo[2] = storm > 0 ? std::min(storm * kStormStreak * static_cast<float>(dt) / cell, 1.0f) : 0.0f;
   std::memcpy(k.foamNew, foamNew, sizeof foamNew);
   std::memcpy(k.foamOld, foamOld, sizeof foamOld);
@@ -867,7 +876,8 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   for (int k = 0; k < 8; ++k) constants_.patchTurn[k / 4][k % 4] = patchTurn[k];
   constants_.look5[0] = std::clamp(relief, 0.0f, 1.0f);  // [relief]
   constants_.look5[1] = gridCrest_;  // [foamgrid]
-  constants_.look5[2] = constants_.look5[3] = 0;
+  constants_.look5[2] = 0;
+  constants_.look5[3] = openOutside ? 1.0f : 0.0f;  // [seastrip]
   // [hulls] the hulls nearest the eye (AddHull), for where the waves meet them
   hullCount_ = 0;
   if (lift && !hulls_.empty()) {
@@ -1215,7 +1225,23 @@ bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
   *out = Bob{};
   if (!Riding() || !map_) return false;  // ([whitecaps] was Lifted(): never so where it was asked)
   // (as OceanLiftShare: none over shallow water; lakes are not told apart here)
-  const float depth = level_ - map_->Height(std::clamp(x, 0.0f, mapW_), std::clamp(z, 0.0f, mapH_));
+  // ([seastrip] past the map's edge as OceanSeaGround)
+  const float outThere = std::max({-x, x - mapW_, -z, z - mapH_});
+  float ground;
+  if (outThere <= 0) {
+    ground = map_->Height(x, z);
+  } else {
+    auto mirrored = [](float at, float size) {
+      const float u = at / size * 0.5f;
+      return (1 - std::fabs(1 - (u - std::floor(u)) * 2)) * size;
+    };
+    ground = map_->Height(std::clamp(mirrored(x, mapW_), 0.0f, mapW_), std::clamp(mirrored(z, mapH_), 0.0f, mapH_));
+    if (openOutside) {
+      const float t = std::clamp(outThere / 64, 0.0f, 1.0f);
+      ground += (std::min(ground, level_ - 8) - ground) * t * t * (3 - 2 * t);
+    }
+  }
+  const float depth = level_ - ground;
   const float share = std::clamp((depth - 0.6f) / 3.0f, 0.0f, 1.0f);
   if (share <= 0) return true;
   // [zoomhitch] (the sum already worked out at this place and size for the waves as they are now: the same answer)

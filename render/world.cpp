@@ -2102,6 +2102,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     terrain.beyondReach = sculpted ? surround.Reach()
                                    : (beyondLand ? std::clamp(distantLand.reach, 0.6f, 1.0f) : 0.6f) * static_cast<float>(std::min(map.width, map.height));
     terrain.beyondCopies = !sculpted;
+    water.ocean.openOutside = sculpted;  // [seastrip]
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
     c.beyond[2] = 1 / terrain.beyondReach;

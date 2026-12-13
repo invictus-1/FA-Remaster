@@ -73,7 +73,7 @@ cbuffer Ocean : register(b2) {
   float4 oceanHulls[72];   // [hulls] what floats in the sea (Ocean::AddHull), three rows each: x, z its middle, its way (x, z); its waterline's
                            // half length and half beam, its speed, -; its waterline's height there, the slopes it rides (dh/dx, dh/dz), -
   float4 oceanPatchTurn[2];  // [foampatch] each foam patch's main way in its picture (radians; patches 0-3, 4-7)
-  float4 oceanLook5;         // [relief] x how much the waves' faces lit by the sun show in the water's own colour (Ocean::relief);
+  float4 oceanLook5;         // w [seastrip] 1 = open sea past the map's edge (Ocean::openOutside); [relief] x how much the waves' faces lit by the sun show in the water's own colour (Ocean::relief);
                              // y [foamgrid] how much the crests are read from the squares shifted by region (0 at the place itself)
 };
 Texture2D oceanSlope[3] : register(t10);  // the slopes along x and z, and their squares (mip levels: their means)
@@ -149,11 +149,22 @@ float OceanGround(float2 xz, float2 mapSize) {
   float d = oceanHeights.Load(int3(min(c + int2(0, 1), most), 0)), e = oceanHeights.Load(int3(min(c + int2(1, 1), most), 0));
   return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * gridInfo.z;
 }
+// [seastrip] The same for the sea's own sake (its waves' lift; the foam's field does it alike, kFoam), also past the map's
+// edge: there the map's ground mirrored, as the land beyond it is drawn, and with a sculpted surround, whose coasts are its
+// own (oceanLook5.w), deep water from 64 units out. Held at the edge's height, as OceanGround is, the sea behind an island that
+// stands at the edge took itself for land: a strip without waves or foam, its sides dead straight, out to the horizon.
+float OceanSeaGround(float2 xz, float level, float2 mapSize) {
+  float2 past = max(-xz, xz - mapSize);
+  float outThere = max(past.x, past.y);
+  if (outThere <= 0) return OceanGround(xz, mapSize);
+  float ground = OceanGround(MirrorUv(xz / mapSize) * mapSize, mapSize);
+  return lerp(ground, min(ground, level - 8), smoothstep(0, 64, outThere) * oceanLook5.w);
+}
 // How much of the waves lift the surface at a place: none over shallow water (the surf and the beach keep the flat
 // sheet's waterline: from a depth of 0.6 up to all of them by 3.6), less on lakes (`waviness`, the map's water map's).
 // (The processor's Ocean::LiftShare is the same but for the lakes: keep the two alike.)
 float OceanLiftShare(float2 xz, float level, float2 mapSize, float waviness) {
-  return oceanLook2.w * (0.35 + 0.65 * waviness) * saturate((level - OceanGround(xz, mapSize) - 0.6) / 3.0);
+  return oceanLook2.w * (0.35 + 0.65 * waviness) * saturate((level - OceanSeaGround(xz, level, mapSize) - 0.6) / 3.0);
 }
 // The surface's shift (x, z) and height (y) at a place on the still sheet, for a grid of cells `cell` world units across:
 // each square read at the level of detail of about a cell (finer waves than the grid can hold are left out).
@@ -657,6 +668,9 @@ class Ocean {
   // Its shader code is built in only while it is on (FOAM_GRID: the field's shader and the water's ocean variants, made
   // again when it is switched), so that off they are the very shaders they were (as [mirrorfine]'s and [edgesea]'s).
   bool foamGrid = true;
+  // [seastrip] What lies past the map's edge is a sculpted surround (the world says): open sea there from 64 units out, not
+  // the map's coasts mirrored (OceanSeaGround in the shader; the foam's field and BobAt alike).
+  bool openOutside = false;
   float stormFoam = 0.15f;  // (2026-11-04: 0.25, about 6 % white and 30 % lace; Chris's third test, 2026-11-05: "the white a bit much: tone down by about 20-30%" -> 0.15, about 24 % lace)
   // [livewash] (Chris's second test, 2026-11-04: the white round a ship "needs to be a lot more I guess realistic right now
   // its like a barrier around the ship vs water") The hulls' wash (water.cpp, LiveWash) measured from the hull as the eye
