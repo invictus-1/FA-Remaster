@@ -104,8 +104,12 @@ constexpr size_t kPictureLengthAt = 4 + 20 + 6;  // (where the picture's length 
 // the lobby opens in for 50 ms and more. Nothing when the file is not one on the disk (in an archive, in memory),
 // is not the one `info` tells of, or is cut short: the caller then reads it whole. This program's own, only about time.
 std::optional<std::string> ReadMapHead(const Vfs& vfs, const std::string& name, const Vfs::FileInfo& info) {
+#ifdef _WIN32
+  // (an archive's names may be in an old code page, which a path of the disk cannot hold: not even asked for)
+  if (info.isFolder || info.isReadOnly) return std::nullopt;
   const std::string shown = vfs.ChunkName(name);
-  const std::string host = shown.empty() ? std::string() : hostfs::Resolve(shown.substr(1));
+  if (shown.size() < 2 || shown[1] == '/') return std::nullopt;  // ("@/maps/...": held in memory, no path of the disk)
+  const std::string host = hostfs::Resolve(shown.substr(1));
   if (host.empty()) return std::nullopt;
   std::ifstream in(std::filesystem::u8path(host), std::ios::binary | std::ios::ate);
   if (!in || static_cast<uint64_t>(in.tellg()) != info.size) return std::nullopt;
@@ -119,6 +123,10 @@ std::optional<std::string> ReadMapHead(const Vfs& vfs, const std::string& name, 
   head.resize(before + len);
   if (len > 0 && !in.read(head.data() + before, len)) return std::nullopt;
   return head;
+#else  // (the name shown is in lower case, and a disk here may hold two files that differ only in that)
+  (void)vfs, (void)name, (void)info;
+  return std::nullopt;
+#endif
 }
 
 // bool MapPreview:SetTextureFromMap(map_name): the picture stored at the start of a .scmap file:
@@ -144,8 +152,12 @@ int l_SetTextureFromMap(lua_State* L) {
     static const bool check = std::getenv("MOHO64UI_MAPHEAD_CHECK") != nullptr;
     if (check && !ok) {
       const std::optional<std::string> whole = vfs->ReadFile(name);
-      Logf(LogLevel::Info, "moho64ui: MAPHEAD %s: %s (%zu of %zu bytes)", name.c_str(),
-           !data ? "read whole" : whole && whole->compare(0, data->size(), *data) == 0 ? "the same" : "DIFFERS", data ? data->size() : 0, whole ? whole->size() : 0);
+      // (the same: what the whole file begins with, and exactly as far as its picture goes)
+      uint32_t len = 0;
+      if (whole && whole->size() >= kPictureLengthAt + 4) std::memcpy(&len, whole->data() + kPictureLengthAt, 4);
+      const bool same = data && whole && data->size() == kPictureLengthAt + 4 + len && whole->compare(0, data->size(), *data) == 0;
+      Logf(LogLevel::Info, "moho64ui: MAPHEAD %s: %s (%zu of %zu bytes)", name.c_str(), !data ? "read whole" : same ? "the same" : "DIFFERS",
+           data ? data->size() : 0, whole ? whole->size() : 0);
     }
     if (!ok && !data) data = vfs->ReadFile(name);
     const size_t at = kPictureLengthAt;

@@ -17,16 +17,19 @@ ForkThread(function()
     local MapPreview = import("/lua/ui/controls/mappreview.lua").MapPreview
     local preview = MapPreview(GetFrame(0))
     local maps = DiskFindFiles("/maps", "*.scmap")
-    local without = 0
+    local without, lost = 0, 0  -- (lost: no picture from a file that is more than a placeholder of a few bytes)
     for _, file in maps do
         if not preview:SetTextureFromMap(file) then
             without = without + 1
-            LOG("TEST note no picture in " .. file)
+            local size = (DiskGetFileInfo(file) or {}).SizeBytes or 0
+            if size > 1000 then lost = lost + 1 end
+            LOG("TEST note no picture in " .. file .. " (" .. size .. " bytes)")
         end
         WaitFrames(1)
     end
     LOG("TEST note " .. table.getn(maps) .. " maps, " .. without .. " without a picture")
-    check("there are maps", table.getn(maps) > 0, true)
+    check("there are maps with a picture", table.getn(maps) - without > 0, true)
+    check("every real map has its picture", lost, 0)
     check("a map that is not there has no picture", preview:SetTextureFromMap("/maps/no such map/no such map.scmap"), false)
     preview:Destroy()
     LOG("TEST done: " .. failed .. " failed")
