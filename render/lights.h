@@ -188,11 +188,13 @@ class Lights {
   bool LargeReach(float* x0, float* z0, float* x1, float* z1) const;
   void StandsNone() { hulls_.clear(); }
   // [tablethreads] (the optimisation pass, 2026-12-11) The tables Build makes (the ground tables of lights that moved or
-  // are new, and the second tables where what stands near a light moved) made on `tableThreads` threads: 1 (the default
-  // until timed) one by one on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread. All of
-  // the frame's choices (which table each light keeps, which are made anew) are made first, one by one, as before; then
-  // the tables, each from its own inputs into its own place: the same buffer to the bit either way (HashInto's check).
-  int tableThreads = 1;
+  // are new, and the second tables where what stands near a light moved) made on `tableThreads` threads: 0 (the default
+  // since 2026-12-13) the jobs pool's workers and the frames' thread; 1 one by one on the frames' thread, as before. All
+  // of the frame's choices (which table each light keeps, which are made anew) are made first, one by one, as before;
+  // then the tables, each from its own inputs into its own place: the same buffer to the bit either way.
+  // MOHO64_DEBUG_TABLECHECK=1 makes each of the pool's tables again on the frames' thread and compares the two.
+  int tableThreads = 0;
+  uint64_t tablesChecked = 0, tablesDiffer = 0;  // (checks: MOHO64_DEBUG_TABLECHECK, since the start)
   // (checks: MOHO64_DEBUG_LIGHTHASH) the buffer the last Build handed the card, hashed
   uint64_t BufferHash() const;
   int hullTables = 0;      // lights with a second table in the last Build

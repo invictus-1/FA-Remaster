@@ -1672,6 +1672,17 @@ static bool ForLooking(const std::string& name) {
   return std::find(these.begin(), these.end(), name) != these.end();
 }
 
+// [viewer] What --shape-maps adds: the ground, its layers and props, the planet, maps of one's own. All of it is kept below the work folder, under
+// names that are checked (letters, digits and _); the maps that are there are never written. No command that takes a path, none of the units' own.
+static bool ForShaping(const std::string& name) {
+  static const std::vector<std::string> these = {
+      "map_new", "map_set", "map_check", "point_fill", "point_list", "point_add", "point_set", "point_remove", "point_link", "stand_list", "stand_add", "stand_set", "stand_remove", "stand_at",
+      "area_list", "area_set", "area_remove", "spot_set", "spot_remove", "planet_set", "layer_get", "layer_set", "layer_colors", "layer_edit", "layer_reset", "layer_blend", "sculpt", "paint",
+      "rock_open", "rock_set", "rock_save", "rock_more", "rock_remove", "rock_close", "prop_list", "prop_scatter", "prop_erase", "prop_place", "prop_at", "prop_change", "prop_color", "prop_remove",
+      "protect_set", "undo", "redo", "material_list", "material_save", "material_remove", "overlay_save", "overlay_load", "overlay_show", "decals_set"};
+  return std::find(these.begin(), these.end(), name) != these.end();
+}
+
 std::string MapCommands::List() const {
   auto values = [](const std::vector<Value>& list) {
     std::string out = "[";
@@ -1685,7 +1696,7 @@ std::string MapCommands::List() const {
   std::string out;
   auto add = [&](const auto& c) { out += std::string(out.empty() ? "" : ",") + "{\"name\":" + Quoted(c.name) + ",\"what\":" + Quoted(c.what) + ",\"values\":" + values(c.values) + "}"; };
   for (const Command& c : Commands())
-    if (!viewer || ForLooking(c.name)) add(c);
+    if (!viewer || ForLooking(c.name) || (shaping && ForShaping(c.name))) add(c);
   for (const OutsideCommand& c : outside_)
     if (!viewer) add(c);
   return "{\"commands\":[" + out + "],\"camera\":" + values(CameraValues()) + "}";  // (camera: what each of a list of views holds)
@@ -1716,7 +1727,7 @@ const OutsideCommand* MapCommands::Outside(const std::string& name) const {
 }
 
 void MapCommands::Run(const std::string& name, const JsonValue& values, Answer answer, const char* by) {
-  const bool there = !viewer || ForLooking(name);  // [viewer]
+  const bool there = !viewer || ForLooking(name) || (shaping && ForShaping(name));  // [viewer]
   const Command* c = there ? Find(name) : nullptr;
   const OutsideCommand* outside = c || viewer ? nullptr : Outside(name);
   std::string why;
@@ -5068,6 +5079,10 @@ bool MapCommands::Begin(double tick) {
     queue_.front().answer(true, json.empty() ? "{}" : json);  // (not by Done: nothing of the map changed)
     return true;
   }
+  if (viewer && HaveMap() && (name == "quit" || name == "map_open" || name == "map_new")) {  // [viewer] (a guest has no panel that says so)
+    if (ground_.unsaved) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
+    if (rock_) return failed("a rock is still open and would be lost: rock_save keeps it, then rock_close");
+  }
   if (name == "quit") {
     quit_ = true;
     return done("{\"closing\":true}");
@@ -5075,7 +5090,7 @@ bool MapCommands::Begin(double tick) {
   if (name == "status") {
     std::string ids;
     for (const std::string& id : trial) ids += (ids.empty() ? "" : ",") + Quoted(id);
-    return done("{" + (viewer ? "\"models_on_trial\":[" + ids + "]," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
+    return done("{" + (viewer ? std::string("\"guest\":") + (shaping ? "\"shaping\"" : "\"looking\"") + ",\"models_on_trial\":[" + ids + "],\"unsaved\":" + YesNo(HaveMap() && ground_.unsaved) + "," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
                 Number(HaveMap() ? static_cast<double>(picture_->world()->figures.size()) : 0) + ",\"card_ms\":" + Number(picture_->LastStats().gpuMs) + ",\"shots_folder\":" + Quoted(work_ + "/shots") + "}");
   }
   if (name == "map_list") {

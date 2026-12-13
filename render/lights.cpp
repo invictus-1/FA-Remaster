@@ -345,6 +345,21 @@ void Lights::MakeTables(const std::function<void(const TableJob&, std::vector<fl
     } here(fp);
     make(static_cast<size_t>(k));
   });
+  // (checks) each again by this thread alone, from the same inputs, against what the pool made
+  static const bool check = std::getenv("MOHO64_DEBUG_TABLECHECK") != nullptr;
+  if (!check) return;
+  std::vector<float> made;
+  for (size_t i = 0; i < count; ++i) {
+    if (later[i]) continue;
+    Shade& s = shades_[tableJobs_[i].table];
+    std::vector<float>& lines = tableJobs_[i].hull ? s.hullLines : s.lines;
+    made = lines;
+    std::fill(lines.begin() + 4, lines.end(), -12345.0f);  // (the rows after the first: what is not written shows)
+    make(i);
+    ++tablesChecked;
+    if (made.size() != lines.size() || std::memcmp(made.data(), lines.data(), lines.size() * sizeof(float)) != 0) ++tablesDiffer;
+    lines = made;  // (the pool's own stays: a fault would show in the picture and in the buffer's hash too)
+  }
 }
 
 // [tablethreads] (checks) FNV-1a over the buffer's floats as bits
