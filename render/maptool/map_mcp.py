@@ -9,6 +9,7 @@ as tools. The program is started with the options given here when a command come
 already with the same --work folder is used as it is. A picture comes back as a picture. Python's own library only.
 """
 import base64
+import ctypes
 import json
 import os
 import socket
@@ -18,6 +19,15 @@ import time
 
 START_SECONDS = 180
 
+# [viewer] (with --viewer and --models <folder>) this script's own tool, not one of the program's
+MODELS_LOAD = {
+    "name": "models_load",
+    "description": "Reads the models on trial again, after a file of theirs was changed or a new one added; or shows ours in their place, to compare. "
+                   "The program starts anew for it (some ten seconds); the map, the light, the units and the view set by commands are put back.",
+    "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
+        "show": {"type": "string", "enum": ["trial", "ours"], "description": "trial: the models on trial (as when left out); ours: the lab's own models"}}},
+}
+
 
 class Tool:
     def __init__(self, exe, options):
@@ -25,10 +35,18 @@ class Tool:
         self.work = options[options.index("--work") + 1]
         self.link = self.lines = None
         self.key, self.number = "", 0
+        self.program, self.shown = None, []  # [viewer] shown: the commands that made what is seen, in their order
+        self.looking = "--viewer" in options
+        self.with_trial, self.with_ours = options, None
+        if self.looking and "--models" in options:
+            at = options.index("--models")
+            self.with_ours = options[:at] + options[at + 2:]
 
     def _connect(self):
         with open(os.path.join(self.work, "session.json"), encoding="utf-8") as f:
             session = json.load(f)
+        if self.looking and not runs(session["pid"], self.exe):  # (one that ended badly leaves the file, and its port free for others)
+            raise ValueError("the program of session.json does not run")
         self.link = socket.create_connection(("127.0.0.1", session["port"]), timeout=5)
         self.link.settimeout(600)
         self.lines, self.key = self.link.makefile("r", encoding="utf-8"), session["key"]
@@ -42,11 +60,15 @@ class Tool:
             pass  # not running: start it
         os.makedirs(self.work, exist_ok=True)
         with open(os.path.join(self.work, "log.txt"), "w", encoding="utf-8") as log:
-            program = subprocess.Popen([self.exe, *self.options, "--behind"], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            program = self.program = subprocess.Popen([self.exe, *self.options, "--behind"], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         end = time.time() + START_SECONDS
+        closing = time.time() + 20
         while time.time() < end:
             time.sleep(0.3)
-            if program.poll() is not None:
+            if program.poll() == 3 and time.time() < closing:  # (one with this folder is still closing)
+                with open(os.path.join(self.work, "log.txt"), "a", encoding="utf-8") as log:
+                    program = self.program = subprocess.Popen([self.exe, *self.options, "--behind"], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            elif program.poll() is not None:
                 raise RuntimeError("the map tool ended at once; see " + os.path.join(self.work, "log.txt"))
             try:
                 return self._connect()
@@ -69,7 +91,67 @@ class Tool:
         answer = json.loads(answer)
         if not answer["ok"]:
             raise ValueError(answer["error"])
+        if self.with_ours:
+            self._remember(command, values or {})
         return answer["result"]
+
+    def _remember(self, command, values):
+        views = ("view_set", "view_whole")
+        if command == "map_open":
+            self.shown = [s for s in self.shown if s[0] in ("light_set", "looks_set")]
+        elif command == "unit_show" and values.get("unit", "").lower() != next((s[1].get("unit", "").lower() for s in reversed(self.shown) if s[0] == "unit_show"), None):
+            self.shown = [s for s in self.shown if s[0] not in ("unit_show", *views)]  # (another unit: the view goes to it anew)
+        elif command == "view_whole":
+            self.shown = [s for s in self.shown if s[0] not in views]
+        elif command == "unit_clear":
+            self.shown = [s for s in self.shown if s[0] not in ("unit_show", "unit_place")]
+            return
+        if command in ("map_open", "light_set", "looks_set", "unit_show", "unit_place", *views):
+            self.shown.append((command, values))
+
+    def load_models(self, show):  # the program closed and started anew, with the models on trial or with ours
+        if show not in ("trial", "ours"):
+            raise ValueError("show is trial or ours")
+        again, session = self.shown, os.path.join(self.work, "session.json")
+        try:
+            self.call("quit", {})
+        except RuntimeError:
+            pass  # (it had ended already, or did so now)
+        self.link = None
+        end = time.time() + 30
+        while (self.program and self.program.poll() is None) or (not self.program and os.path.exists(session)):
+            if time.time() > end:
+                raise RuntimeError("the map tool did not close")
+            time.sleep(0.2)
+        self.options = self.with_trial if show == "trial" else self.with_ours
+        failed = []
+        try:
+            self.shown = []
+            for command, values in again:
+                try:
+                    self.call(command, values)
+                except ValueError as e:
+                    failed.append(str(e))
+            on_trial = self.call("status", {}).get("models_on_trial", [])
+        except RuntimeError as e:
+            self.shown = again  # (so that the other models can still be looked at the same way)
+            raise RuntimeError(str(e) + (". A model on trial may be what ends it: models_load with show ours goes on without them" if show == "trial" else ""))
+        return {"show": show, "models_on_trial": on_trial, "not_put_back": failed}
+
+
+def runs(pid, exe):
+    """[viewer] Whether the process `pid` is this very program."""
+    system = ctypes.WinDLL("kernel32", use_last_error=True)
+    system.OpenProcess.restype = ctypes.c_void_p
+    process = system.OpenProcess(0x1000, False, int(pid))  # (PROCESS_QUERY_LIMITED_INFORMATION)
+    if not process:
+        return False
+    name, size = ctypes.create_unicode_buffer(32768), ctypes.c_ulong(32768)
+    ended = ctypes.c_ulong(0)
+    fine = (system.QueryFullProcessImageNameW(ctypes.c_void_p(process), 0, name, ctypes.byref(size))
+            and system.GetExitCodeProcess(ctypes.c_void_p(process), ctypes.byref(ended)) and ended.value == 259)  # (still running)
+    system.CloseHandle(ctypes.c_void_p(process))
+    return bool(fine) and os.path.normcase(os.path.realpath(name.value)) == os.path.normcase(os.path.realpath(exe))
 
 
 def schema_of(values, camera):
@@ -100,9 +182,12 @@ def schema_of(values, camera):
     return made
 
 
-def content_of(result):
+def content_of(result, work):
     out = [{"type": "text", "text": json.dumps(result)}]
+    shots = os.path.normcase(os.path.realpath(os.path.join(work, "shots"))) + os.sep
     for picture in result.get("pictures", []):
+        if not os.path.normcase(os.path.realpath(picture["file"])).startswith(shots):  # (only what the program drew)
+            raise ValueError("that picture does not lie in the folder of the pictures")
         with open(picture["file"], "rb") as f:
             data = base64.b64encode(f.read()).decode("ascii")
         out.append({"type": "image", "data": data, "mimeType": "image/png" if picture["file"].endswith(".png") else "image/jpeg"})
@@ -110,9 +195,10 @@ def content_of(result):
 
 
 def serve(tool):
-    listed = json.loads(subprocess.run([tool.exe, "--commands"], capture_output=True, check=True).stdout)
+    looking = ["--viewer"] if tool.looking else []
+    listed = json.loads(subprocess.run([tool.exe, "--commands", *looking], capture_output=True, check=True).stdout)
     tools = [{"name": c["name"], "description": c["what"], "inputSchema": schema_of(c["values"], listed["camera"])}
-             for c in listed["commands"] if c["name"] != "help"]
+             for c in listed["commands"] if c["name"] != "help"] + [MODELS_LOAD] * bool(tool.with_ours)
     for line in sys.stdin.buffer:
         if not line.strip():
             continue
@@ -130,7 +216,9 @@ def serve(tool):
             answer["result"] = {"tools": tools}
         elif method == "tools/call":
             try:
-                answer["result"] = {"content": content_of(tool.call(values.get("name", ""), values.get("arguments")))}
+                name, given = values.get("name", ""), values.get("arguments") or {}
+                done = tool.load_models(given.get("show", "trial")) if tool.with_ours and name == "models_load" else tool.call(name, given)
+                answer["result"] = {"content": content_of(done, tool.work)}
             except Exception as e:  # (the model reads what was wrong)
                 answer["result"] = {"content": [{"type": "text", "text": str(e)}], "isError": True}
         else:

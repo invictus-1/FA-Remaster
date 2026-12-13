@@ -1,5 +1,6 @@
 #include "remasters.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <string>
@@ -26,7 +27,7 @@ bool Lists(const std::vector<std::string>& files, const std::string& name) {
 
 }  // namespace
 
-int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteHold, bool terrainDespiteHold) {
+int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteHold, bool terrainDespiteHold, const std::vector<std::string>* without) {
   int mounted = 0;
   {  // the remastered ground: its remap.json and the materials it names, below one folder
     const std::string ground = root + "/_terrain/export/moho64";
@@ -70,6 +71,7 @@ int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteH
     for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const std::vector<std::string> files = moho::hostfs::ListDirectory(folder);
     if (!Lists(files, id + "_lod0.scm") || Lists(files, "hold")) continue;
+    if (without && std::find(without->begin(), without->end(), id) != without->end()) continue;  // [viewer]
     if (vfs->Mount(folder, "/preview/" + id)) ++mounted;
   }
   return mounted;
