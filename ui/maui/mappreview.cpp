@@ -1,11 +1,15 @@
 // MapPreview: a map's small picture, from a texture file or from the picture a map file carries.
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "core/hostfs.h"
 #include "core/log.h"
 #include "core/vfs.h"
 #include "maui/control.h"
@@ -94,6 +98,29 @@ std::vector<KeptPreview>& KeptPreviews() {
 }
 constexpr size_t kKeptPreviews = 8;
 
+constexpr size_t kPictureLengthAt = 4 + 20 + 6;  // (where the picture's length stands in a .scmap)
+
+// The start of a map's file, up to the end of its picture: a map may be 150 MB, and reading all of it held the frame
+// the lobby opens in for 50 ms and more. Nothing when the file is not one on the disk (in an archive, in memory),
+// is not the one `info` tells of, or is cut short: the caller then reads it whole. This program's own, only about time.
+std::optional<std::string> ReadMapHead(const Vfs& vfs, const std::string& name, const Vfs::FileInfo& info) {
+  const std::string shown = vfs.ChunkName(name);
+  const std::string host = shown.empty() ? std::string() : hostfs::Resolve(shown.substr(1));
+  if (host.empty()) return std::nullopt;
+  std::ifstream in(std::filesystem::u8path(host), std::ios::binary | std::ios::ate);
+  if (!in || static_cast<uint64_t>(in.tellg()) != info.size) return std::nullopt;
+  std::string head(kPictureLengthAt + 4, '\0');
+  if (info.size < head.size() || !in.seekg(0) || !in.read(head.data(), static_cast<std::streamsize>(head.size()))) return std::nullopt;
+  if (head.compare(0, 4, "Map\x1a") != 0) return std::nullopt;
+  uint32_t len;
+  std::memcpy(&len, head.data() + kPictureLengthAt, 4);
+  if (len > info.size - head.size()) return std::nullopt;
+  const size_t before = head.size();
+  head.resize(before + len);
+  if (len > 0 && !in.read(head.data() + before, len)) return std::nullopt;
+  return head;
+}
+
 // bool MapPreview:SetTextureFromMap(map_name): the picture stored at the start of a .scmap file:
 // "Map\x1a", five 4-byte values, six more bytes, then the picture's length and the picture (a .dds).
 int l_SetTextureFromMap(lua_State* L) {
@@ -113,8 +140,15 @@ int l_SetTextureFromMap(lua_State* L) {
         }
     }
     std::optional<std::string> data;
-    if (!ok) data = vfs->ReadFile(name);
-    const size_t at = 4 + 20 + 6;
+    if (!ok && info) data = ReadMapHead(*vfs, name, *info);
+    static const bool check = std::getenv("MOHO64UI_MAPHEAD_CHECK") != nullptr;
+    if (check && !ok) {
+      const std::optional<std::string> whole = vfs->ReadFile(name);
+      Logf(LogLevel::Info, "moho64ui: MAPHEAD %s: %s (%zu of %zu bytes)", name.c_str(),
+           !data ? "read whole" : whole && whole->compare(0, data->size(), *data) == 0 ? "the same" : "DIFFERS", data ? data->size() : 0, whole ? whole->size() : 0);
+    }
+    if (!ok && !data) data = vfs->ReadFile(name);
+    const size_t at = kPictureLengthAt;
     if (data && data->size() > at + 4 && data->compare(0, 4, "Map\x1a") == 0) {
       uint32_t len;
       std::memcpy(&len, data->data() + at, 4);
