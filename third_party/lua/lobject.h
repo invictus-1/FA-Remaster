@@ -296,11 +296,21 @@ typedef union Closure {
 ** Tables
 */
 
+/*
+** moho64: 32 bytes, so that two nodes fill a cache line and none lies across two (a node array's size is a power of 2,
+** and both allocators align such a block to 64 bytes at least). The chain's next node is kept as a distance
+** in nodes, 0 for none, in the four bytes a key leaves free between its type and its value: no store into a key (tt
+** and value, each by itself) touches them. The order of the nodes, and so lua_next's, is as it was. 64-bit builds
+** only: where a value lies right behind the type there is no gap, and the check below stops the build.
+*/
 typedef struct Node {
-  TObject i_key;
+  union {
+    TObject i_key;
+    struct { int tt; int next; } link;
+  } k;
   TObject i_val;
-  struct Node *next;  /* for chaining */
 } Node;
+typedef char luaO_nodesize[(sizeof(Node) == 32 && offsetof(TObject, value) == 8) ? 1 : -1];
 
 
 typedef struct Table {

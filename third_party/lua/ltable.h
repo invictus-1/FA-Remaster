@@ -11,7 +11,10 @@
 
 
 #define gnode(t,i)	(&(t)->node[i])
-#define gkey(n)		(&(n)->i_key)
+#define gkey(n)		(&(n)->k.i_key)
+#define gnext(n)	((n)->k.link.next ? (n) + (n)->k.link.next : NULL)
+#define setgnext(n,m)	((n)->k.link.next = cast(int, (m) - (n)))	/* (m in the same array, not n itself) */
+#define setnonext(n)	((n)->k.link.next = 0)
 #define gval(n)		(&(n)->i_val)
 
 

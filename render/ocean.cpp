@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
+#include "core/fpenv.h"  // [bobahead]
+#include "jobs.h"  // [bobahead]
 #include "scmap.h"
 #include "view.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -146,11 +149,12 @@ cbuffer OceanSim : register(b1) {
   float4 foamMove; // xy how far the foam drifts this frame (world units); z the share of it kept this frame; w the frame's seconds
   float4 foamMake; // x the Jacobian it foams below; y how fast; z the water's level; w the ground's height unit
   float4 lengths;  // x, y, z 1 / each square's length; w the map's width
-  float4 mapInfo;  // x, y the map's width and height
+  float4 mapInfo;  // x, y the map's width and height; w [seastrip] the world units of a 1 in the surround's heights (0: none)
   float4 foamMore; // [whitecaps] xy the field's shift since the last frame in whole cells (foamOld.w 0); z the share of the fresh foam kept this frame;
                    // w [foamseed] the foam laid in cells the old field does not cover (the sea's mean share, as beyond the field)
   float4 gust;     // [rainfoam] the gusts' pattern: xy how far it has gone with the wind; z how much it moves the Jacobian it foams below (0: none); w 1 / its patches' size
   float4 foamGrid; // [foamgrid] x 1 = the squares read shifted by region (FoamShift: a far view's field), 0 at the place itself; yzw the squares' lengths
+  float4 outsideGrid; // [seastrip] the surround's heights: xy the first sample's place; z samples a world unit; w 1 / the samples across
 };
 static const float kPi = 3.14159265;
 SamplerState samplerLinearClamp : register(s1);  // (the fixed samplers, gfx.h)
@@ -392,6 +396,7 @@ Texture2D fold0 : register(t1);
 Texture2D fold1 : register(t2);
 Texture2D fold2 : register(t3);
 Texture2D<float> heights : register(t4);
+Texture2D<float> outsideHeights : register(t5);  // [seastrip]
 RWTexture2D<float2> foamOut : register(u0);
 float GroundAt(float2 xz) {
   float2 p = clamp(xz, 0, mapInfo.xy);
@@ -402,6 +407,15 @@ float GroundAt(float2 xz) {
   float a = heights.Load(int3(min(c, most), 0)), b = heights.Load(int3(min(c + int2(1, 0), most), 0));
   float d = heights.Load(int3(min(c + int2(0, 1), most), 0)), e = heights.Load(int3(min(c + int2(1, 1), most), 0));
   return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * foamMake.w;
+}
+// [seastrip] (OceanSeaGround, ocean.h: keep the two alike)
+float SeaGroundAt(float2 xz) {
+  float2 past = max(-xz, xz - mapInfo.xy);
+  float outThere = max(past.x, past.y);
+  if (outThere <= 0) return GroundAt(xz);
+  if (mapInfo.w > 0)
+    return outsideHeights.SampleLevel(samplerLinearClamp, ((xz - outsideGrid.xy) * outsideGrid.z + 0.5) * outsideGrid.w, 0) * mapInfo.w;
+  return GroundAt((1 - abs(1 - frac(xz / mapInfo.xy * 0.5) * 2)) * mapInfo.xy);
 }
 // [rainfoam] The wind in gusts: a soft pattern of patches over the sea (two sizes, neither a share of a square's length),
 // -0.5 .. 0.5, going with the wind. The crests break a little sooner in a gust and a little later between them.
@@ -449,7 +463,7 @@ float2 FoamShift(float2 world, float squareLength) {
 [numthreads(8, 8, 1)] void Foam(uint3 id : SV_DispatchThreadID) {
   if (any(id.xy >= uint(foamNew.w))) return;
   float2 world = foamNew.xy + (float2(id.xy) + 0.5) * foamNew.z;
-  float depth = foamMake.z - GroundAt(world);
+  float depth = foamMake.z - SeaGroundAt(world);
   // ([foamseed] a cell the old field does not cover - the field's first frame, the cells a coarser field adds round the old
   // one's square, those a move uncovers - starts with the sea's mean share of white, as the sea beyond the field shows,
   // not none: none left the old square's foam standing in a plain sea for seconds, the field filling round it. Chris,
@@ -514,6 +528,7 @@ struct SimConstants {
   float foamMore[4];  // [whitecaps]
   float gust[4];      // [rainfoam]
   float foamGrid[4];  // [foamgrid]
+  float outsideGrid[4];  // [seastrip]
 };
 
 float BandFrom(int c) { return c == 0 ? 1e-6f : 2 * kPi * kBandHarmonic / kCascadeLength[c]; }
@@ -725,6 +740,12 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   const float drift = (0.06f + 0.06f * r) * static_cast<float>(dt);
   // [whitecaps] the field drifts with the water: its cells lie from the drift so far on, in whole cells round what the
   // camera looks at (so that it is copied cell for cell from frame to frame, kFoam)
+  // ([seastrip] the surround's heights are there only once it was first drawn, a frame or more after the sea: the field laid
+  // before that has no foam where the map's land mirrored would lie past the edge, a patch with that land's outline on the
+  // open sea for some seconds. Laid anew when they come, or go with the option)
+  const bool haveOutside = outside.heights && outside.scale > 0;
+  if (haveOutside != foamOutside_) foamFresh_ = true;
+  foamOutside_ = haveOutside;
   if (foamFresh_) driftX_ = driftZ_ = 0;
   driftX_ += wind_[0] * drift;
   driftZ_ += wind_[1] * drift;
@@ -777,6 +798,8 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   const float foamMake[4] = {foamThreshold_, 4.0f * (1 + storm), level_, heightUnit};
   // [stormfoam] (the share of a cell upwind drawn into each this frame: kStormStreak world units a second; only while the
   // field keeps its cells, kFoam)
+  k.mapInfo[3] = outside.heights ? outside.scale : 0.0f;  // [seastrip]
+  std::memcpy(k.outsideGrid, outside.grid, sizeof k.outsideGrid);
   k.mapInfo[2] = storm > 0 ? std::min(storm * kStormStreak * static_cast<float>(dt) / cell, 1.0f) : 0.0f;
   std::memcpy(k.foamNew, foamNew, sizeof foamNew);
   std::memcpy(k.foamOld, foamOld, sizeof foamOld);
@@ -814,10 +837,11 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   device_->SetTexture(0, foamMap_[foamCur_]);
   for (int c = 0; c < kCascades; ++c) device_->SetTexture(1 + c, field_[c][2]);
   device_->SetTexture(4, heights);
+  device_->SetTexture(5, outside.heights);  // [seastrip]
   device_->SetStorage(0, foamMap_[1 - foamCur_]);
   device_->Dispatch(kFoamCells / 8, kFoamCells / 8);
   device_->SetStorage(0, {});
-  for (int t = 0; t < 5; ++t) device_->SetTexture(t, {});
+  for (int t = 0; t < 6; ++t) device_->SetTexture(t, {});
   foamCur_ = 1 - foamCur_;
   foamFresh_ = false;
   foamCell_ = cell;
@@ -899,16 +923,20 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
   ride_[3][1] = static_cast<float>(map_->height);
   ride_[3][2] = heightUnit;
   ride_[3][3] = level_;
+  std::memcpy(ride_[4], outside.grid, sizeof ride_[4]);  // [seastrip]
+  ride_[5][0] = outside.heights ? outside.scale : 0.0f;
 }
 
 void Ocean::BindRide() const {
   for (int c = 0; c < kCascades; ++c) device_->SetTexture(kOceanFirstSlot + 3 + c, field_[c][1]);
   device_->SetTexture(kOceanFirstSlot + 10, heights_);
+  device_->SetTexture(kOceanOutsideSlot, outside.heights);  // [seastrip]
 }
 
 void Ocean::UnbindRide() const {
   for (int c = 0; c < kCascades; ++c) device_->SetTexture(kOceanFirstSlot + 3 + c, {});
   device_->SetTexture(kOceanFirstSlot + 10, {});
+  device_->SetTexture(kOceanOutsideSlot, {});
 }
 
 // [lift] The grid ------------------------------------------------------------------------------------------------------
@@ -986,7 +1014,8 @@ void Ocean::PlaceGrid(const View& view, float reach) {
   grid_.info[0] = static_cast<float>(kPatchCells);
   grid_.info[1] = 0;
   grid_.info[2] = heightUnit_;
-  grid_.info[3] = 0;
+  grid_.info[3] = outside.heights ? outside.scale : 0.0f;  // [seastrip]
+  std::memcpy(grid_.outside, outside.grid, sizeof grid_.outside);
   for (int l = 0; l < 16; ++l) {
     const float r = l <= level ? ranges_[l] : 1e9f;
     grid_.lods[l][0] = r * kMorphFrom;
@@ -1055,11 +1084,13 @@ void Ocean::DrawGrid() {
   const int count = static_cast<int>(nodes_.size());
   device_->SetConstants(3, &grid_, static_cast<uint32_t>(offsetof(GridConstants, nodes) + sizeof grid_.nodes[0] * count));
   device_->SetTexture(kOceanFirstSlot + 10, heights_);
+  device_->SetTexture(kOceanOutsideSlot, outside.heights);  // [seastrip]
   device_->SetVertexBuffer(gridVertices_);
   device_->SetIndexBuffer(gridIndices_);
   const uint32_t perPatch = kPatchCells * kPatchCells * 6;
   device_->DrawIndexed(perPatch, perPatch * static_cast<uint32_t>(gridOrder_), 0, static_cast<uint32_t>(count));
   device_->SetTexture(kOceanFirstSlot + 10, {});
+  device_->SetTexture(kOceanOutsideSlot, {});
 }
 
 // [lift] What floats -------------------------------------------------------------------------------------------------------
@@ -1211,12 +1242,31 @@ void Ocean::AddHull(float x, float z, float forwardX, float forwardZ, float half
   hulls_.push_back({x, z, forwardX / l, forwardZ / l, halfLength, halfBeam, speed, level_ + bob.rise, bob.slopeX, bob.slopeZ, 0});
 }
 
+float Ocean::BobShare(float x, float z) const {
+  // (as OceanLiftShare: none over shallow water; lakes are not told apart here)
+  // ([seastrip] past the map's edge as OceanSeaGround)
+  const float wide = static_cast<float>(map_->width), tall = static_cast<float>(map_->height);
+  const float outThere = std::max({-x, x - wide, -z, z - tall});
+  float ground;
+  if (outThere <= 0) {
+    ground = map_->Height(x, z);
+  } else if (outside.heights && outside.scale > 0 && outside.at) {
+    ground = outside.at(x, z);
+  } else {
+    auto mirrored = [](float at, float size) {
+      const float u = at / size * 0.5f;
+      return (1 - std::fabs(1 - (u - std::floor(u)) * 2)) * size;
+    };
+    ground = map_->Height(std::clamp(mirrored(x, wide), 0.0f, wide), std::clamp(mirrored(z, tall), 0.0f, tall));
+  }
+  const float depth = level_ - ground;
+  return std::clamp((depth - 0.6f) / 3.0f, 0.0f, 1.0f);
+}
+
 bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
   *out = Bob{};
   if (!Riding() || !map_) return false;  // ([whitecaps] was Lifted(): never so where it was asked)
-  // (as OceanLiftShare: none over shallow water; lakes are not told apart here)
-  const float depth = level_ - map_->Height(std::clamp(x, 0.0f, mapW_), std::clamp(z, 0.0f, mapH_));
-  const float share = std::clamp((depth - 0.6f) / 3.0f, 0.0f, 1.0f);
+  const float share = BobShare(x, z);
   if (share <= 0) return true;
   // [zoomhitch] (the sum already worked out at this place and size for the waves as they are now: the same answer)
   uint32_t key[3];
@@ -1224,14 +1274,79 @@ bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
   std::memcpy(&key[1], &z, 4);
   std::memcpy(&key[2], &size, 4);
   if (bobKept_.empty()) bobKept_.resize(kBobKept);
-  BobKept& kept = bobKept_[(key[0] * 0x9E3779B1u ^ key[1] * 0x85EBCA77u ^ key[2] * 0xC2B2AE3Du) >> 20 & (kBobKept - 1)];
-  if (kept.serial == bobSerial_ && kept.x == key[0] && kept.z == key[1] && kept.size == key[2]) {
+  BobKept& kept = bobKept_[BobSlot(key)];
+  static const bool check = std::getenv("MOHO64_DEBUG_BOBCHECK") != nullptr;  // [bobahead] (checks: what is kept against a fresh sum)
+  static long long hits = 0, misses = 0, differ = 0;
+  const bool held = kept.serial == bobSerial_ && kept.x == key[0] && kept.z == key[1] && kept.size == key[2] && kept.share == share;
+  if (check) {
+    ++(held ? hits : misses);
+    if (held) {
+      Bob fresh;
+      BobSum(x, z, size, share, &fresh);
+      if (std::memcmp(&fresh.rise, &kept.rise, 4) != 0 || std::memcmp(&fresh.slopeX, &kept.slopeX, 4) != 0 || std::memcmp(&fresh.slopeZ, &kept.slopeZ, 4) != 0) ++differ;
+    }
+    if ((hits + misses) % 20000 == 0) printf("BOBCHECK asked: %lld found kept, %lld summed when asked, %lld of the kept differ from a fresh sum\n", hits, misses, differ);
+  }
+  if (held) {
     out->rise = kept.rise;
     out->slopeX = kept.slopeX;
     out->slopeZ = kept.slopeZ;
     return true;
   }
-  // the waves summed there, each the less the shorter it is against the hull (a Gaussian footprint of about a third of it)
+  BobSum(x, z, size, share, out);
+  kept = {key[0], key[1], key[2], bobSerial_, out->rise, out->slopeX, out->slopeZ, share};
+  return true;
+}
+
+void Ocean::BobsAhead(const std::vector<BobAsk>& asks) {  // [bobahead]
+  if (!Riding() || !map_ || bobThreads == 1) return;
+  if (bobKept_.empty()) bobKept_.resize(kBobKept);
+  struct Job {
+    uint32_t key[3];
+    float x, z, size, share;
+    Bob bob;
+  };
+  std::vector<Job> jobs;
+  jobs.reserve(asks.size());
+  for (const BobAsk& a : asks) {
+    Job j;
+    j.x = a.x, j.z = a.z, j.size = a.size;
+    j.share = BobShare(a.x, a.z);
+    if (j.share <= 0) continue;
+    std::memcpy(&j.key[0], &a.x, 4);
+    std::memcpy(&j.key[1], &a.z, 4);
+    std::memcpy(&j.key[2], &a.size, 4);
+    const BobKept& kept = bobKept_[BobSlot(j.key)];
+    if (kept.serial == bobSerial_ && kept.x == j.key[0] && kept.z == j.key[1] && kept.size == j.key[2] && kept.share == j.share) continue;  // (another view's)
+    jobs.push_back(j);
+  }
+  constexpr size_t kEach = 4;  // (a sum is some 10 us)
+  if (jobs.size() < 2 * kEach) return;  // (a few: when they are asked for)
+  const moho::FpState fp = moho::GetFpState();  // (the frames' thread's rounding and denormals on every worker)
+  Jobs::Shared().Run(static_cast<int>((jobs.size() + kEach - 1) / kEach), [&](int k) {
+    struct Here {  // (put back whatever happens)
+      moho::FpState was = moho::GetFpState();
+      explicit Here(const moho::FpState& to) { moho::SetFpState(to); }
+      ~Here() { moho::SetFpState(was); }
+    } here(fp);
+    for (size_t i = static_cast<size_t>(k) * kEach, end = std::min(i + kEach, jobs.size()); i < end; ++i)
+      BobSum(jobs[i].x, jobs[i].z, jobs[i].size, jobs[i].share, &jobs[i].bob);
+  });
+  for (const Job& j : jobs) bobKept_[BobSlot(j.key)] = {j.key[0], j.key[1], j.key[2], bobSerial_, j.bob.rise, j.bob.slopeX, j.bob.slopeZ, j.share};
+  static const bool check = std::getenv("MOHO64_DEBUG_BOBCHECK") != nullptr;  // (checks: each again by this thread alone)
+  if (!check) return;
+  static long long asked = 0, differ = 0, frames = 0;
+  for (const Job& j : jobs) {
+    Bob again;
+    BobSum(j.x, j.z, j.size, j.share, &again);
+    ++asked;
+    if (std::memcmp(&again, &j.bob, sizeof again) != 0) ++differ;
+  }
+  if (++frames % 200 == 0) printf("BOBCHECK %lld frames, %lld sums on the pool, %lld differ (this frame %d)\n", frames, asked, differ, static_cast<int>(jobs.size()));
+}
+
+// The waves summed at a place, each the less the shorter it is against the hull (a Gaussian footprint of about a third of it).
+void Ocean::BobSum(float x, float z, float size, float share, Bob* out) const {
   const float sigma2 = (size * 0.3f) * (size * 0.3f);
   float h = 0, sx = 0, sz = 0;
   for (const BobNow& b : bobNow_) {
@@ -1247,8 +1362,6 @@ bool Ocean::BobAt(float x, float z, float size, Bob* out) const {
   out->rise = h * share;
   out->slopeX = sx * share;
   out->slopeZ = sz * share;
-  kept = {key[0], key[1], key[2], bobSerial_, out->rise, out->slopeX, out->slopeZ};
-  return true;
 }
 
 

@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "core/vfs.h"
+#include "cpu_times.h"
 #include "dds.h"
 #include "scmap.h"  // [lightshade] (the map's heights)
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
@@ -374,6 +375,7 @@ uint64_t Lights::BufferHash() const {
 }
 
 void Lights::Build(View* view) {
+  CpuTimes::Part("lights: laid in the grid, crowds merged");
   tableJobs_.clear();  // [tablethreads] (no job outlives the Build that chose it)
   // the flashes alive now, each in its ramp's colour of the moment
   flashes_.erase(std::remove_if(flashes_.begin(), flashes_.end(), [&](const FlashLight& f) { return now_ - f.born >= static_cast<double>(f.seconds); }),
@@ -595,6 +597,7 @@ void Lights::Build(View* view) {
     bool hull = false;  // [hullshade] (its second table goes into the buffer too)
   };
   std::vector<Shaded> shadedNow;
+  CpuTimes::Part("lights: ground tables");
   if (shade && ground && !ground->heights.empty()) {
     ++shadeBuild_;
     if (shadeHeights_ != ground->heights.data()) {  // (another map opened)
@@ -838,6 +841,7 @@ void Lights::Build(View* view) {
   const size_t firstList = cells, firstLight = cells + listRows, firstMatrix = firstLight + lights_.size() * 4;
   const size_t firstTable = firstMatrix + static_cast<size_t>(shadowCount_) * 4;
   size_t tableRows = 0;
+  CpuTimes::Part("lights: written for the card");
   for (const Shaded& s : shadedNow) tableRows += ShadeRows(s.cells) * (s.hull ? 2 : 1);  // ([hullshade] and the second tables)
   rows_.assign((firstTable + tableRows) * 4, 0.0f);
   for (size_t i = 0; i < cells; ++i) {

@@ -39,6 +39,7 @@
 // Off (or no water): nothing is made or done, and the water's shader is built without OCEAN (the same source as before).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,7 @@ struct MapData;
 
 // The water's pass binds its own textures t0..t9 (water.cpp, surf.h); the ocean's take t10..t19 (not a shared slot).
 inline constexpr int kOceanFirstSlot = 10;
+inline constexpr int kOceanOutsideSlot = 22;  // [seastrip] the surround's heights (Ocean::outside), where the map's are bound at t20
 inline constexpr int kOceanPatchSlot = 41;  // [foampatch] the foam patches (41-43: the ground's mud in its own pass, free in the water's; 37-39 are the ray scene's)
 inline constexpr int kOceanWakeSlot = 42;   // [foamwake] the wake sheet (likewise)
 inline constexpr int kOceanCrestSlot = 43;  // [foamloop] the crest loop (likewise)
@@ -132,11 +134,14 @@ float4 OceanSmoothly(Texture2D t, float2 uv) {
 #if LIFT
 // [lift] The grid (Ocean::DrawGrid): its patches and the levels of detail.
 cbuffer OceanGrid : register(b3) {
-  float4 gridInfo;         // x cells a patch side; y 1 / the ground's height unit (unused); z the ground's height unit; w -
+  float4 gridInfo;         // x cells a patch side; y 1 / the ground's height unit (unused); z the ground's height unit; w [seastrip] the world
+                           // units of a 1 in the surround's heights (0: no surround)
+  float4 gridOutside;      // [seastrip] the surround's heights: x, y the first sample's place; z samples a world unit; w 1 / the samples across
   float4 gridLods[16];     // each level: x the distance its vertices begin to slide at; y 1 / the distance over which they slide
   float4 gridNodes[1024];  // each patch: x, z its corner; its side; its level
 };
 Texture2D<float> oceanHeights : register(t20);  // the ground's (Terrain::HeightTexture), one a grid point
+Texture2D<float> oceanOutside : register(t22);  // [seastrip] (kOceanOutsideSlot) the sculpted surround's (surround.h)
 
 // The ground's height at a place (the map's heights, clamped at its edge).
 float OceanGround(float2 xz, float2 mapSize) {
@@ -149,11 +154,23 @@ float OceanGround(float2 xz, float2 mapSize) {
   float d = oceanHeights.Load(int3(min(c + int2(0, 1), most), 0)), e = oceanHeights.Load(int3(min(c + int2(1, 1), most), 0));
   return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * gridInfo.z;
 }
+// [seastrip] The same for the sea's own sake (its waves' lift; the foam's field does it alike, kFoam), also past the map's
+// edge: there the sculpted surround's ground, which meets the map's at the edge, or without one the map's mirrored, as the land
+// beyond it is drawn. Held at the edge's height, as OceanGround is, the sea behind an island that stands at the edge took
+// itself for land: a strip without waves or foam, its sides dead straight, out to the horizon.
+float OceanSeaGround(float2 xz, float2 mapSize) {
+  float2 past = max(-xz, xz - mapSize);
+  float outThere = max(past.x, past.y);
+  if (outThere <= 0) return OceanGround(xz, mapSize);
+  if (gridInfo.w > 0)
+    return oceanOutside.SampleLevel(samplerLinearClamp, ((xz - gridOutside.xy) * gridOutside.z + 0.5) * gridOutside.w, 0) * gridInfo.w;
+  return OceanGround(MirrorUv(xz / mapSize) * mapSize, mapSize);
+}
 // How much of the waves lift the surface at a place: none over shallow water (the surf and the beach keep the flat
 // sheet's waterline: from a depth of 0.6 up to all of them by 3.6), less on lakes (`waviness`, the map's water map's).
 // (The processor's Ocean::LiftShare is the same but for the lakes: keep the two alike.)
 float OceanLiftShare(float2 xz, float level, float2 mapSize, float waviness) {
-  return oceanLook2.w * (0.35 + 0.65 * waviness) * saturate((level - OceanGround(xz, mapSize) - 0.6) / 3.0);
+  return oceanLook2.w * (0.35 + 0.65 * waviness) * saturate((level - OceanSeaGround(xz, mapSize) - 0.6) / 3.0);
 }
 // The surface's shift (x, z) and height (y) at a place on the still sheet, for a grid of cells `cell` world units across:
 // each square read at the level of detail of about a cell (finer waves than the grid can hold are left out).
@@ -480,24 +497,36 @@ float2 OceanWhitecaps(OceanHere o, float2 xz, float2 dxdx, float2 dxdy, float la
 
 // [lift] HLSL for what lies on the water and is drawn after it (the wakes, wakes.cpp built with RIDE): a place on the still
 // water carried to where the lifted surface has it, as the water's grid carries its own points (OceanDisplacement, its
-// cell guessed from the distance; lakes not told apart). Its constants (b3) and textures (t13..t15, t20) are bound by
+// cell guessed from the distance; lakes not told apart). Its constants (b3) and textures (t13..t15, t20, t22) are bound by
 // Ocean::BindRide.
 inline const char kOceanRideShaderBlock[] = R"hlsl(
 cbuffer OceanRide : register(b3) {
   float4 rideCascade[3];  // as the water's oceanCascade
   float4 rideMap;         // x, y the map's width and height; z the ground's height unit; w the water's level
+  float4 rideOutside;     // [seastrip] as the grid's gridOutside
+  float4 rideMore;        // [seastrip] x as gridInfo.w; yzw -
 };
 Texture2D rideDisp[3] : register(t13);
 Texture2D<float> rideHeights : register(t20);
-float3 OceanRide(float3 world) {
-  float2 p = clamp(world.xz, 0, rideMap.xy);
+Texture2D<float> rideOut : register(t22);
+// (as OceanSeaGround, ocean.h: keep them alike)
+float RideGround(float2 xz) {
+  float2 past = max(-xz, xz - rideMap.xy);
+  if (max(past.x, past.y) > 0) {
+    if (rideMore.x > 0)
+      return rideOut.SampleLevel(samplerLinearClamp, ((xz - rideOutside.xy) * rideOutside.z + 0.5) * rideOutside.w, 0) * rideMore.x;
+    xz = (1 - abs(1 - frac(xz / rideMap.xy * 0.5) * 2)) * rideMap.xy;
+  }
+  float2 p = clamp(xz, 0, rideMap.xy);
   int2 c = int2(floor(p));
   float2 t = p - floor(p);
   int2 most = int2(rideMap.xy);
   float a = rideHeights.Load(int3(min(c, most), 0)), b = rideHeights.Load(int3(min(c + int2(1, 0), most), 0));
   float d = rideHeights.Load(int3(min(c + int2(0, 1), most), 0)), e = rideHeights.Load(int3(min(c + int2(1, 1), most), 0));
-  float ground = lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * rideMap.z;
-  float share = saturate((rideMap.w - ground - 0.6) / 3.0);
+  return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y) * rideMap.z;
+}
+float3 OceanRide(float3 world) {
+  float share = saturate((rideMap.w - RideGround(world.xz) - 0.6) / 3.0);
   if (share <= 0) return world;
   float cell = max(length(world - cameraPosition) / 64, 0.125);
   float3 shift = 0;
@@ -584,6 +613,14 @@ class Ocean {
     float rise = 0, slopeX = 0, slopeZ = 0;
   };
   bool BobAt(float x, float z, float size, Bob* out) const;
+  // [bobahead] The same for many at once, ahead of the asking: each place's sum worked out on the pool and kept, so that BobAt
+  // asked for it in this frame finds it there (the same numbers bit for bit). `bobThreads` 1 (the default until its gain
+  // is measured): not done, each sum when it is asked for, as before; 0: done (viewer --bob-threads 0). Frames' thread alone.
+  struct BobAsk {
+    float x, z, size;
+  };
+  void BobsAhead(const std::vector<BobAsk>& asks);
+  int bobThreads = 1;
   // [hulls] A hull floating in the sea this frame (World: each ship riding the waves, World::RideWaves), for where the waves
   // meet it (the water's shader: the white water round it, the hull below the surface hidden by the sea): `x`, `z` the
   // middle of its waterline, `forwardX`, `forwardZ` its way (any length), its waterline's half length and half beam, its
@@ -657,6 +694,17 @@ class Ocean {
   // Its shader code is built in only while it is on (FOAM_GRID: the field's shader and the water's ocean variants, made
   // again when it is switched), so that off they are the very shaders they were (as [mirrorfine]'s and [edgesea]'s).
   bool foamGrid = true;
+  // [seastrip] The ground past the map's edge where a sculpted surround is drawn there (the world says, each frame): its
+  // heights as a picture, where they lie (x, z of the first sample, samples a world unit, 1 / the samples across) and the
+  // world units of a 1 in it, and the same for the processor. Without one (scale 0) the map's own ground mirrored, as the land
+  // is drawn there. (OceanSeaGround and RideGround in the shaders, the foam's field and BobAt alike.)
+  struct Outside {
+    gfx::Texture heights;
+    float grid[4] = {};
+    float scale = 0;
+    std::function<float(float, float)> at;
+  };
+  Outside outside;
   float stormFoam = 0.15f;  // (2026-11-04: 0.25, about 6 % white and 30 % lace; Chris's third test, 2026-11-05: "the white a bit much: tone down by about 20-30%" -> 0.15, about 24 % lace)
   // [livewash] (Chris's second test, 2026-11-04: the white round a ship "needs to be a lot more I guess realistic right now
   // its like a barrier around the ship vs water") The hulls' wash (water.cpp, LiveWash) measured from the hull as the eye
@@ -723,7 +771,7 @@ class Ocean {
   gfx::Texture top_[kCascades][3];      // their level 4 (16 x 16), from which the far levels are made
   gfx::Texture foamMap_[2];
   int foamCur_ = 0;
-  bool on_ = false, side_ = false, active_ = false, foamFresh_ = true;
+  bool on_ = false, side_ = false, active_ = false, foamFresh_ = true, foamOutside_ = false;  // (foamOutside_: [seastrip] the field was laid with the surround's heights)
   double time_ = 0, lastTime_ = -1;
   float rough_ = -1, hs_ = 0, peak_ = 0;
   float wind_[2] = {0.915f, 0.403f};
@@ -744,6 +792,7 @@ class Ocean {
   // [lift] the grid
   struct GridConstants {
     float info[4];
+    float outside[4];  // [seastrip]
     float lods[16][4];
     float nodes[kMostPatches][4];
   };
@@ -758,7 +807,7 @@ class Ocean {
   };
   std::vector<Node> nodes_;
   GridConstants grid_ = {};
-  float ride_[4][4] = {};  // (kOceanRideShaderBlock's constants)
+  float ride_[6][4] = {};  // (kOceanRideShaderBlock's constants)
   gfx::Texture heights_;
   float heightUnit_ = 1;
   // [lift] the long waves BobAt sums: each its wave vector, its frequency and its two halves' amplitudes (complex), kept
@@ -795,9 +844,15 @@ class Ocean {
   struct BobKept {
     uint32_t x = 0, z = 0, size = 0, serial = 0;
     float rise = 0, slopeX = 0, slopeZ = 0;
+    float share = 0;  // [bobahead] (BobShare it was made with: the ground may change within the frame, World::LevelUnder)
   };
   static constexpr size_t kBobKept = 4096;
   mutable std::vector<BobKept> bobKept_;
+  static size_t BobSlot(const uint32_t key[3]) {
+    return (key[0] * 0x9E3779B1u ^ key[1] * 0x85EBCA77u ^ key[2] * 0xC2B2AE3Du) >> 20 & (kBobKept - 1);
+  }
+  float BobShare(float x, float z) const;                                     // how much of the waves lift the surface there (0..1)
+  void BobSum(float x, float z, float size, float share, Bob* out) const;     // the waves summed there
   uint32_t bobSerial_ = 0;
   float keptRough_ = -1, keptWind_[2] = {0, 0}, keptHeight_ = -1;
 };

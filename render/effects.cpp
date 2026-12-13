@@ -540,7 +540,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       if (parameter == "POSITION_X") e.offset.x = n[0];
       else if (parameter == "POSITION_Y") e.offset.y = n[0];
       else if (parameter == "POSITION_Z") e.offset.z = n[0];
-      else if (e.kind == Kind::Emitter) particles_->SetParam(e.handle, parameter, n[0]);
+      else if (e.kind == Kind::Emitter) particles_->SetParam(e.handle, parameter, n[0]), e.farCutoff = 0;  // ([fxfar] its cutoff may be another)
       // (ResizeEmitterCurve, SetBeamParam: not acted on; the game's scripts call neither)
     } else if (event.name == "SetBeamParam" && !n.empty() && e.kind == Kind::Beam) {
       // (unitsfx) a beam's length or thickness as a script sets it: kept for the real exhausts (exhausts.h), which ease
@@ -859,11 +859,23 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
         if (std::fabs(unit->orientation[k] - e.stillAt[3 + k]) > 1e-3f) return false;
       return true;
     };
+    // [fxfar] (effects.h) past its cutoff for every view: it throws nothing, wherever its bone is now
+    if (leaveFar && e.farCutoff > 0 && unit && unit->Seen() != e.stillHidden && farFromViews && farFromViews(V(unit->position), e.farCutoff) &&
+        farFromViews(e.position, e.farCutoff)) {
+      if (!e.stillLeft && !stands()) {  // (one whose unit stands where it stood is where it belongs: it need not wait)
+        particles_->Left(e.handle);
+        e.stillLeft = true;
+      }
+      ++counts->farSkipped;
+      return;
+    }
     bool leave = unit && unit->Seen() != e.stillHidden && !nearView(V(unit->position), e.stillSize);
     if (leave && !stands()) {
       leave = e.stillOnlySeen == 1 && !nearView(e.position, e.stillSize);
-      if (leave) e.stillLeft = true;
-      else if (sayStill_) ++counts->stillNot[1];
+      if (leave) {
+        if (!e.stillLeft) particles_->Left(e.handle);
+        e.stillLeft = true;
+      } else if (sayStill_) ++counts->stillNot[1];
     } else if (unit && sayStill_ && !leave) {  // (checks: MOHO64_DEBUG_FXSTILL)
       ++counts->stillNot[unit->Seen() == e.stillHidden ? 0 : 2];
     }
@@ -907,7 +919,8 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
         if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) hide = Hidden(frame, e.entity), sayHide = true;
         const bool jumped = e.stillLeft;  // [fxstill]
         e.stillLeft = false;
-        if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped)) {
+        e.farCutoff = 0;  // [fxfar]
+        if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped, &e.farCutoff)) {
           out->ended = true;  // (Finish ends it)
           return;
         }
@@ -1128,6 +1141,7 @@ void Effects::StepOnPool(const Frame& frame, int pieces, StepCounts* counts) {
   });
   for (const StepCounts& c : pieceCounts_) {
     counts->stillSkipped += c.stillSkipped;
+    counts->farSkipped += c.farSkipped;
     counts->unlistedHidden += c.unlistedHidden;
     for (int k = 0; k < 3; ++k) counts->stillNot[k] += c.stillNot[k];
   }
@@ -1167,6 +1181,10 @@ void Effects::Update(double tick, const Frame& frame) {
   // [fxparts] (the optimisation pass, 2026-12-11) the work below in four parts for --timings, ended with the part it
   // began in: the frame's lookups, the events of these beats started, the kept effects moved, the shots' lights
   const char* outer = CpuTimes::Current();
+  if (drawnMoves && aheadOfDrawnAt) {  // [bobahead]
+    CpuTimes::Part("ships' ride on the waves");
+    aheadOfDrawnAt(frame);
+  }
   CpuTimes::Part("effects: the frame's lookups");
   struct Leave {
     Effects* self;
@@ -1239,6 +1257,7 @@ void Effects::Update(double tick, const Frame& frame) {
     StepOnPool(frame, pieces, &counts);
   }
   stillSkipped = counts.stillSkipped;
+  farSkipped = counts.farSkipped;
   unlistedHidden = counts.unlistedHidden;
   for (int k = 0; k < 3; ++k) stillNot_[k] += counts.stillNot[k];
   // the shots in flight that glow: one light each, in its glow's colour (at most 400 lights a frame).
@@ -1285,8 +1304,8 @@ void Effects::Update(double tick, const Frame& frame) {
       if (same) ++sameAt;
       if (same && nearView && !nearView(V(unit->position), e.stillSize)) ++far;
     }
-    printf("render: fxstill: %d effects, %d emitters: %d attached (%d on a unit, %d with a record, %d unlisted, %d unmoved, %d of those far from every view), %d left at an entity; skipped %d\n",
-           live, emitters, attached, onUnit, known, unlisted, sameAt, far, left, stillSkipped);
+    printf("render: fxstill: %d effects, %d emitters: %d attached (%d on a unit, %d with a record, %d unlisted, %d unmoved, %d of those far from every view), %d left at an entity; skipped %d, %d past their cutoff\n",
+           live, emitters, attached, onUnit, known, unlisted, sameAt, far, left, stillSkipped, farSkipped);
   }
   const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
   cpuMs = cpuMs == 0 ? ms : cpuMs * 0.95f + ms * 0.05f;

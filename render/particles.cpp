@@ -5,6 +5,7 @@
 #include "effect_files.h"
 
 #include <algorithm>
+#include <atomic>  // [gatherpool]
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -15,6 +16,7 @@
 #include "bp_reader.h"
 #include "core/vfs.h"
 #include "dds.h"
+#include "jobs.h"  // [gatherpool]
 #include "lighting.h"
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -1047,11 +1049,12 @@ bool Particles::EmitsOnlySeen(uint32_t emitter) const {  // [fxstill]
   return it != index_.end() && emitters_[it->second].emitIfVisible;
 }
 
-bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped) {  // [fxlean]
+bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped, float* farCutoff) {  // [fxlean]
   auto it = index_.find(emitter);
   if (it == index_.end()) return false;
   Emitter& e = emitters_[it->second];
   if (e.stopped) return false;
+  e.left = false;  // [fxfar]
   if (position && orientation) {  // (Move)
     e.position = *position;
     e.orientation = *orientation;
@@ -1061,7 +1064,18 @@ bool Particles::Placed(uint32_t emitter, const Vec3* position, const Quat* orien
     e.hidden = *hidden;
     e.positionBefore = e.frameBefore = e.position;
   }
+  if (farCutoff) {  // [fxfar]
+    // (may it be one of HotEmitters', which says where it is whether it throws or not? as long as its colour is not known: yes)
+    const EmitterBlueprint& bp = *e.blueprint;
+    const bool hot = (bp.blendMode == 2 || bp.blendMode == 3) && !bp.rampPath.empty() && !(bp.lifetime > 0 && bp.lifetime <= 30) && bp.warm != 0;
+    *farCutoff = e.attached && e.emitIfVisible && e.pending.empty() && !hot ? e.lodCutoff : 0.0f;
+  }
   return true;
+}
+
+void Particles::Left(uint32_t emitter) {  // [fxfar]
+  auto it = index_.find(emitter);
+  if (it != index_.end()) emitters_[it->second].left = true;
 }
 
 bool Particles::Running(uint32_t emitter) const {
@@ -1385,6 +1399,12 @@ void Particles::Update(double now, const View* view) {
         continue;  // (its ticks wait; the last of them are made up when it is seen again)
       }
     }
+    if (e.left && view && e.emitIfVisible && e.ticksDone < last) {  // [fxfar] (seen after all, but not where it stands now: Left)
+      ++quietEmitters;
+      if (!e.pending.empty()) Release(&e, nowBefore, now);
+      e.frameBefore = e.position;
+      continue;
+    }
     while (!e.stopped && e.ticksDone < last) Emit(&e, e.ticksDone++);
     // [emitahead] what is due of what it has thrown is born, where it is now; one whose own time is over stays until
     // its last are born (one stopped from outside, Stop, goes with this frame and what is not due with it)
@@ -1405,22 +1425,55 @@ void Particles::Gather() {
   const auto t0 = std::chrono::steady_clock::now();
   gathered_ = true;
   // drop what is over, and gather the rest in one buffer, set after set
+  // [gatherpool] in two goes, each on the work pool when there is much of it: every set's own over ones dropped; then, the
+  // sets' places in the buffer known, all of it written straight into the card's memory (from far above a full battle there
+  // are 250,000 particles, 20 MB: copied twice on one thread before)
   const float now = static_cast<float>(now_);
-  rows_.clear();
-  liveParticles = 0;
+  size_t kept = 0;
+  for (const Set* set : order_) kept += set->particles.size();
+  const int threads = gatherThreads > 0 ? gatherThreads : Jobs::Shared().Workers() + 1;
+  const bool pool = threads > 1 && kept >= 8192;
+  // (the sets taken one by one by whichever thread is free: they differ a thousandfold in size)
+  auto each = [&](const std::function<void(size_t)>& one) {
+    if (!pool) {
+      for (size_t i = 0; i < order_.size(); ++i) one(i);
+      return;
+    }
+    std::atomic<size_t> next{0};
+    Jobs::Shared().Run(threads, [&](int) {
+      for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < order_.size();) one(i);
+    });
+  };
+  each([&](size_t i) {
+    std::vector<Particle>& ps = order_[i]->particles;
+    ps.erase(std::remove_if(ps.begin(), ps.end(), [now](const Particle& p) { return now - p.startTime >= p.lifetime; }), ps.end());
+  });
   spans_.clear();
   bending_ = false;
-  for (Set* set : order_) {
-    std::vector<Particle>& ps = set->particles;
-    ps.erase(std::remove_if(ps.begin(), ps.end(), [now](const Particle& p) { return now - p.startTime >= p.lifetime; }), ps.end());
-    spans_.push_back({rows_.size() / 4, ps.size()});
-    if (ps.empty()) continue;
-    if (set->blueprint->blendMode == 5) bending_ = true;
-    const float* from = reinterpret_cast<const float*>(ps.data());
-    rows_.insert(rows_.end(), from, from + ps.size() * (sizeof(Particle) / sizeof(float)));
-    liveParticles += static_cast<int>(ps.size());
+  size_t total = 0;
+  for (const Set* set : order_) {
+    spans_.push_back({total * (sizeof(Particle) / 16), set->particles.size()});
+    if (!set->particles.empty() && set->blueprint->blendMode == 5) bending_ = true;
+    total += set->particles.size();
   }
-  if (liveParticles) device_->UpdateBuffer(buffer_, rows_.data(), static_cast<uint32_t>(rows_.size() * sizeof(float)));
+  liveParticles = static_cast<int>(total);
+  if (total) {
+    if (char* to = static_cast<char*>(device_->WriteBuffer(buffer_, static_cast<uint32_t>(total * sizeof(Particle))))) {
+      // (the copying cut by bytes: one set may hold most of it)
+      const size_t runs = pool ? static_cast<size_t>(threads) : 1, share = (total + runs - 1) / runs;
+      auto copy = [&](size_t run) {
+        const size_t from = std::min(total, run * share), until = std::min(total, from + share);
+        for (size_t i = 0; i < order_.size(); ++i) {
+          const size_t first = spans_[i].first / (sizeof(Particle) / 16), last = first + spans_[i].second;
+          const size_t a = std::max(from, first), b = std::min(until, last);
+          if (a < b) std::memcpy(to + a * sizeof(Particle), order_[i]->particles.data() + (a - first), (b - a) * sizeof(Particle));
+          if (last >= until) break;
+        }
+      };
+      if (pool) Jobs::Shared().Run(static_cast<int>(runs), [&](int k) { copy(static_cast<size_t>(k)); });
+      else copy(0);
+    }
+  }
   gatherMs_ = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 

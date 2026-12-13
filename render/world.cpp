@@ -152,6 +152,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   effects.isProp = [this](uint32_t id) { return IsProp(id); };  // [scars] (a flash made on a prop is no explosion)
   // [fogbeam] (what hangs on a thing in no list: shown by what the army sees of its place now)
   effects.nearView = [this](Vec3 p, float size) { return RideSeen(p, size); };  // [fxstill] (within 40 of a view of the last frame)
+  effects.farFromViews = [this](Vec3 p, float cutoff) { return PastCutoff(p, cutoff); };  // [fxfar]
   effects.seenAt = [this](Vec3 p) {
     return !haveMap_ || !sight.On() || sight.SeenAt(p.x / static_cast<float>(map.width), p.z / static_cast<float>(map.height));
   };
@@ -160,6 +161,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     const bool building = blueprint.size() > 2 && (blueprint[2] == 'b' || blueprint[2] == 'B');
     return !building && !u.dead && RideWaves(model, position, orientation);
   };
+  effects.aheadOfDrawnAt = [this](const Frame& frame) { RideAhead(frame); };  // [bobahead]
   effects.SetBuild(&build);
   effects.SetExhausts(&exhausts);  // (unitsfx)
   tracks.deep = &trackField;  // (deep tracks: the prints go there while they are on)
@@ -233,6 +235,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
     if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
     surround.Forget();                 // (surround: looked for when it is first wanted)
+    water.ocean.outside.heights = {};  // [seastrip] (its picture is gone with it: Begin says the new one)
+    water.ocean.outside.scale = 0;
     surroundTried_ = false;
     ForgetSurroundScenery();
     // [surahead] the surround read ahead, on a thread of its own beside the rest of the load: the files' reading and
@@ -1049,6 +1053,40 @@ bool World::RideSeen(Vec3 position, float size) const {
   for (const View& v : rideViews_)
     if (v.BoxVisible(lo, hi)) return true;
   return false;
+}
+
+// [fxfar] (world.h; measured as Particles::Update does, the distance times the view's LOD scale)
+bool World::PastCutoff(Vec3 position, float cutoff) const {
+  if (rideViews_.empty()) return false;
+  const float beyond = cutoff * 1.1f + 10;
+  auto within = [&](const View& v) {
+    const Vec3 d = position - v.eye;
+    return (d.x * d.x + d.y * d.y + d.z * d.z) * v.lodScale * v.lodScale <= beyond * beyond;
+  };
+  // (this frame's as well: Begin has set it before the effects are gone through; a wheel zoom from far above crosses the
+  // margin in one frame)
+  if (within(view)) return false;
+  for (const View& v : rideViews_)
+    if (within(v)) return false;
+  return true;
+}
+
+void World::RideAhead(const Frame& frame) {  // [bobahead] (the same questions as RideWaves and those who ask it)
+  if (sidePicture || !haveMap_ || !water.ocean.Riding() || water.ocean.bobThreads == 1 || !frame.blueprints) return;
+  rideAsks_.clear();
+  for (const FrameUnit& u : frame.units) {
+    if (std::fabs(u.position[1] - map.water.elevation) >= 0.5f || u.dead || !u.Seen()) continue;
+    if (u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known || u.blueprint >= frame.blueprints->size()) continue;
+    const Model* model = unitModels_[u.blueprint].model;
+    if (!model || !model->ok) continue;
+    const std::string& id = (*frame.blueprints)[u.blueprint];
+    if (id.size() > 2 && (id[2] == 'b' || id[2] == 'B')) continue;
+    const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+    const float across = std::max({size.x, size.z, 0.5f});
+    if (!rideUnseen && !RideSeen({u.position[0], u.position[1], u.position[2]}, across)) continue;
+    rideAsks_.push_back({u.position[0], u.position[2], across});
+  }
+  water.ocean.BobsAhead(rideAsks_);
 }
 
 bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode, float* sunk) const {
@@ -2056,6 +2094,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
   terrain.beyondReach = 0;
   terrain.beyondCopies = true;
+  water.ocean.outside.heights = {};  // [seastrip] (said anew below)
+  water.ocean.outside.scale = 0;
   if (haveMap_ && worldBeyond && look == Look::Modern) {
     // (surround) the map's own sculpted surround, with the option: looked for beside the map's file the first time
     if (mapSurround && !surroundTried_) {
@@ -2090,6 +2130,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     terrain.beyondReach = sculpted ? surround.Reach()
                                    : (beyondLand ? std::clamp(distantLand.reach, 0.6f, 1.0f) : 0.6f) * static_cast<float>(std::min(map.width, map.height));
     terrain.beyondCopies = !sculpted;
+    if (sculpted && surround.Heights()) {  // [seastrip] (the sea's own ground past the edge: Ocean::Outside)
+      water.ocean.outside.heights = surround.Heights();
+      water.ocean.outside.scale = surround.HeightUnit();
+      const float grid[4] = {surround.Origin()[0], surround.Origin()[1], 1 / surround.Step(), 1 / static_cast<float>(surround.Samples())};
+      std::copy(grid, grid + 4, water.ocean.outside.grid);
+      if (!water.ocean.outside.at) water.ocean.outside.at = [this](float x, float z) { return surround.HeightAt(x, z); };
+    }
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
     c.beyond[2] = 1 / terrain.beyondReach;
@@ -5820,6 +5867,7 @@ void World::Render() {
   // air, not light shown as a model), only while a light large enough for a ground table is there
   lights.hulls = hullShade;
   lights.rayBallMost = hullShade ? 8.0f : 0.0f;
+  CpuTimes::Part("lights: what stands in their way");
   lights.StandsNone();
   float large[4];
   if (lights.shade && hullShade && haveMap_ && lights.LargeReach(&large[0], &large[1], &large[2], &large[3])) {
@@ -5846,6 +5894,7 @@ void World::Render() {
     });
   }
   lights.Build(&view);  // (after everything has said what lights there are; before any pass reads the view)
+  CpuTimes::Part("blasts' waves and dust moved");
   // blasts (blasts.h): the waves and the dust under way near what the camera sees; the debris's chunks moved on and listed
   blastsNow_ = grassBlasts_ = false;
   if (look == Look::Modern && haveMap_ && !sidePicture && (blastWaves || blastDust)) {
