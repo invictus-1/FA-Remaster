@@ -67,6 +67,7 @@ class MapCommands {
   std::string List() const;
   // [viewer] Only looking (--viewer): every other command is not there, neither in the list nor when it is called. Set before the first command.
   bool viewer = false;
+  bool shaping = false;  // (with viewer) and shaping maps, kept in the work folder (--shape-maps); no unit's parts, paint or lights
   std::vector<std::string> trial;  // [viewer] the units whose model on trial is shown (status)
   // [outside] Adds commands; one whose name is taken is left out. --commands adds them too, with no game files and no work folder:
   // adding must open and read nothing.
@@ -626,7 +627,7 @@ class MapCommands {
     std::shared_ptr<const RockValues> rockBefore = {}, rockAfter = {};  // [rocks]
     uint32_t stageOf = 0;                                            // (the unit or point it moved)
     std::string by = {};
-    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0) + (unitPaintAfter ? unitPaintAfter->Bytes() : 0); }
+    size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0) + (unitPaintAfter ? unitPaintAfter->Bytes() : 0) + (ownAfter ? size_t{32} << 20 : 0); }  // (a map's file: about that at most)
   };
   void Remember(Change change);
   std::deque<Change> undo_, redo_;
