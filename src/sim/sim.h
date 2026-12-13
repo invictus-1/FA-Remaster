@@ -717,6 +717,15 @@ class Sim {
   void DeferScriptCall(ScriptObject* obj, const char* method, std::vector<ScriptArg> args);
   // ... and an engine action that runs scripts (a kill), in the same order
   void DeferAction(std::function<void()> action);
+  // ... and a collision's push (AddImpulse), by far the most of them (some 2,000 a beat among 5,600 units): a plain entry
+  // in a list of its own, with a key as the others have, so that the commit runs all of them in the one order of the keys
+  void DeferImpulse(Unit* u, const Vec3& impulse);
+  struct DeferredImpulse {
+    uint64_t key = 0;
+    Unit* unit = nullptr;
+    Vec3 impulse;
+  };
+  std::vector<DeferredImpulse> deferredImpulses_;
   // (DeferScriptCall: the calls of the phase running now, in the order made; the turn's key is deferKey_)
   struct DeferredCall {
     uint64_t key = 0;  // (the turn's place in the pass << 32) | the call's place in the turn
@@ -761,6 +770,7 @@ class Sim {
   // and the commit sorts them by key as before, so the order is the turns' and not the workers'.
   struct DeferSink {
     std::vector<DeferredCall> calls;
+    std::vector<DeferredImpulse> impulses;
     uint32_t key = 0, seq = 0;
   };
   std::vector<DeferSink> deferSinks_;

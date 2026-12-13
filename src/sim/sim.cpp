@@ -1336,6 +1336,8 @@ void Sim::MergeDeferSinks() {
   for (DeferSink& s : deferSinks_) {
     for (DeferredCall& c : s.calls) deferred_.push_back(std::move(c));
     s.calls.clear();
+    deferredImpulses_.insert(deferredImpulses_.end(), s.impulses.begin(), s.impulses.end());
+    s.impulses.clear();
   }
 }
 
@@ -1369,6 +1371,14 @@ void Sim::DeferAction(std::function<void()> action) {
   deferred_.push_back(std::move(c));
 }
 
+void Sim::DeferImpulse(Unit* u, const Vec3& impulse) {
+  if (DeferSink* s = tl_deferSink) {
+    s->impulses.push_back({(static_cast<uint64_t>(s->key) << 32) | s->seq++, u, impulse});
+    return;
+  }
+  deferredImpulses_.push_back({(static_cast<uint64_t>(deferKey_) << 32) | deferSeq_++, u, impulse});
+}
+
 void Sim::SumUnitEconomy() {
   if (econAdders_.empty()) return;
   // (By the creation serials kept beside the units: phase D's turns come in the pass's order, which is creation order
@@ -1393,9 +1403,19 @@ void Sim::SumUnitEconomy() {
 }
 
 void Sim::RunDeferredScriptCalls() {
-  if (deferred_.empty()) return;
+  if (deferred_.empty() && deferredImpulses_.empty()) return;
   std::vector<DeferredCall> calls;
   calls.swap(deferred_);
+  // (the pushes, in the order of their keys; each is run before the first call with a later key. A turn counts its calls
+  // and its pushes with one count, so no two keys are the same.)
+  std::vector<DeferredImpulse> impulses;
+  impulses.swap(deferredImpulses_);
+  auto byKey = [](const DeferredImpulse& a, const DeferredImpulse& b) { return a.key < b.key; };
+  if (!std::is_sorted(impulses.begin(), impulses.end(), byKey)) std::sort(impulses.begin(), impulses.end(), byKey);
+  size_t pushed = 0;
+  auto pushUntil = [&](uint64_t key) {
+    for (; pushed < impulses.size() && impulses[pushed].key < key; ++pushed) AddImpulse(impulses[pushed].unit, impulses[pushed].impulse);
+  };
   // (2026-11-13: the order is had from (key, place) pairs, not by moving the calls themselves, and only when the
   // list is not in order already: the workers' lists, each in its turns' order, mostly join in order. The place
   // breaks ties as the stable sort did, so the order is that sort's, exactly.)
@@ -1405,6 +1425,7 @@ void Sim::RunDeferredScriptCalls() {
   lua_State* L = this->L();
   for (const auto& [key, at] : order) {
     DeferredCall& c = calls[at];
+    pushUntil(key);
     if (c.action) {
       c.action();
       continue;
@@ -1426,6 +1447,9 @@ void Sim::RunDeferredScriptCalls() {
     }
     CallMethod(L, c.object, c.method, n);
   }
+  pushUntil(~0ull);
+  impulses.clear();
+  if (deferredImpulses_.empty()) deferredImpulses_.swap(impulses);  // (its room kept for the next beat)
 }
 
 uint32_t Sim::ERand(Entity* e, RandPurpose p) {
