@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <memory>
 #include <set>
+#include <span>
 #include <unordered_map>
 
 #include "core/hostfs.h"
@@ -91,7 +92,7 @@ class Observer {
 
   // After a beat (Tick or PausedBeat), with that beat's hits and impacts: the moments into *moments (in the order
   // moments.h gives), the fighting into *fights (as Moments::fights, one bucket: this beat's).
-  void Beat(const Sim& sim, const std::vector<HitEvent>& hits, const std::vector<ImpactEvent>& impacts,
+  void Beat(const Sim& sim, std::span<const HitEvent> hits, std::span<const ImpactEvent> impacts,
             std::vector<Moment>* moments, std::vector<FightBucket>* fights) {
     ++beat_;
     const int tick = static_cast<int>(sim.tick());
@@ -252,6 +253,54 @@ class Observer {
 
 }  // namespace
 
+struct MomentsObserver::State {
+  State(const Sim& sim, Moments* m) : observer(sim), out(m) {
+    // A game taken up in its middle (a saved game): one look whose findings are dropped, so that the units and missiles
+    // there now are known. At a game's start there is none: units are then first noted after the first beat, as always.
+    if (sim.tick() > 0) observer.Beat(sim, {}, {}, &moments, &fights);
+  }
+  Observer observer;
+  Moments* out;
+  std::vector<Moment> moments;      // (this beat's)
+  std::vector<FightBucket> fights;  // (this beat's, one per army and one for no army)
+  size_t hitsRead = 0, impactsRead = 0;  // how many of the Sim's lists the last Beat had read
+};
+
+MomentsObserver::MomentsObserver(const Sim& sim, Moments* out) : state_(std::make_unique<State>(sim, out)) {
+  std::lock_guard<std::mutex> lock(out->mutex);
+  out->armies = static_cast<int>(sim.armies().size());
+  out->fights.assign(sim.armies().size() + 1, {});
+}
+MomentsObserver::~MomentsObserver() = default;
+
+void MomentsObserver::Beat(const Sim& sim, bool listsTaken) {
+  State& s = *state_;
+  Moments* out = s.out;
+  const int t = static_cast<int>(sim.tick());
+  s.moments.clear();
+  const std::span<const HitEvent> hits(sim.hitEvents);
+  const std::span<const ImpactEvent> impacts(sim.impactEvents);
+  const size_t h = listsTaken ? 0 : std::min(s.hitsRead, hits.size()), i = listsTaken ? 0 : std::min(s.impactsRead, impacts.size());
+  s.observer.Beat(sim, hits.subspan(h), impacts.subspan(i), &s.moments, &s.fights);
+  s.hitsRead = hits.size();
+  s.impactsRead = impacts.size();
+  const size_t bucket = static_cast<size_t>(t / kFightBucketTicks);
+  std::lock_guard<std::mutex> lock(out->mutex);
+  out->moments.insert(out->moments.end(), s.moments.begin(), s.moments.end());
+  for (size_t a = 0; a < out->fights.size() && a < s.fights.size(); ++a) {
+    std::vector<FightBucket>& list = out->fights[a];
+    while (list.size() <= bucket) {
+      FightBucket b;
+      b.tick0 = static_cast<int>(list.size()) * kFightBucketTicks;
+      list.push_back(b);
+    }
+    list[bucket].damage += s.fights[a].damage;
+    list[bucket].hits += s.fights[a].hits;
+    list[bucket].deaths += s.fights[a].deaths;
+  }
+  out->lastTick = t;
+}
+
 bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tick, const std::atomic<bool>* cancel) {
   auto fail = [&](const std::string& why) {
     Logf(LogLevel::Error, "moments: %s", why.c_str());
@@ -291,12 +340,7 @@ bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tic
   if (!sim.Start(session)) return fail("the session could not be started (see the log)");
   std::unique_ptr<Fingerprint> fingerprint = args.fingerprint ? Fingerprint::FromEnvironment(".scan") : nullptr;
   if (fingerprint) fingerprint->Beat(sim, 0);
-  std::unique_ptr<Observer> observer = args.observe ? std::make_unique<Observer>(sim) : nullptr;
-  {
-    std::lock_guard<std::mutex> lock(out->mutex);
-    out->armies = static_cast<int>(sim.armies().size());
-    out->fights.assign(sim.armies().size() + 1, {});
-  }
+  MomentsObserver observer(sim, out);  // (it sets out->armies and the empty lists, looking or not)
   Logf(LogLevel::Info, "moments: scanning %s (%zu armies, %d thread(s))%s", args.replay.c_str(), sim.armies().size(),
        ThreadsFromEnvironment(), args.observe ? "" : ", not looking (a check)");
 
@@ -305,36 +349,17 @@ bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tic
   CommandStream stream(*data, header->streamOffset);
   int done = 0, paused = 0;
   bool ended = false;
-  std::vector<Moment> moments;
-  std::vector<FightBucket> fights;
   auto afterBeat = [&] {
     if (fingerprint) fingerprint->Beat(sim, static_cast<uint32_t>(done + paused));
     if (tick) tick->store(static_cast<int>(sim.tick()), std::memory_order_release);
-    const int t = static_cast<int>(sim.tick());
-    if (!observer) {
+    if (!args.observe) {
       std::lock_guard<std::mutex> lock(out->mutex);
-      out->lastTick = t;
+      out->lastTick = static_cast<int>(sim.tick());
       return;
     }
-    const std::vector<HitEvent> hits = sim.TakeHits();
-    const std::vector<ImpactEvent> impacts = sim.TakeImpacts();
-    moments.clear();
-    observer->Beat(sim, hits, impacts, &moments, &fights);
-    const size_t bucket = static_cast<size_t>(t / kFightBucketTicks);
-    std::lock_guard<std::mutex> lock(out->mutex);
-    out->moments.insert(out->moments.end(), moments.begin(), moments.end());
-    for (size_t a = 0; a < out->fights.size() && a < fights.size(); ++a) {
-      std::vector<FightBucket>& list = out->fights[a];
-      while (list.size() <= bucket) {
-        FightBucket b;
-        b.tick0 = static_cast<int>(list.size()) * kFightBucketTicks;
-        list.push_back(b);
-      }
-      list[bucket].damage += fights[a].damage;
-      list[bucket].hits += fights[a].hits;
-      list[bucket].deaths += fights[a].deaths;
-    }
-    out->lastTick = t;
+    observer.Beat(sim);
+    sim.TakeHits();  // (dropped: no picture wants them here, and a list not taken keeps growing)
+    sim.TakeImpacts();
   };
   while (!(cancel && cancel->load(std::memory_order_acquire))) {
     if (args.ticks > 0 && done >= args.ticks) {
@@ -345,6 +370,7 @@ bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tic
       ended = true;
       break;
     }
+    if (args.beforeBeat && !args.beforeBeat()) break;
     if (sim.Paused()) {
       sim.PausedBeat();
       ++paused;

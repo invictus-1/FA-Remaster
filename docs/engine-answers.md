@@ -4,6 +4,27 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-13: the moments of the game a host plays, and a scan that can wait (ui request 96), for the ui
+
+In `sim/moments.h`:
+- `ScanArgs::beforeBeat`: called on the scan's thread once a beat's orders are applied, right before its Tick or
+  PausedBeat, with no lock held. It may wait; false stops the scan as `cancel` does. While it waits `cancel` is not looked
+  at: it must return when the host cancels.
+- `MomentsObserver(sim, &moments)` and `Beat(sim, listsTaken)`: the scan's own look at a game the host plays, after every
+  Tick / PausedBeat, before the beat's hits and impacts are taken. It leaves the lists where they are. `listsTaken` =
+  false when they were not taken since the last Beat (RunLoadAhead's beats): only what is new is counted then. Made in the
+  middle of a game (after a load), it takes the units and missiles there as already seen.
+- `kMomentsVersion` (1), for a file that keeps a scan's result.
+
+**Proof:** MP1, MP2 and 4v4_3 to their ends: the scan before this change, the scan now, the scan with waits, the played
+game observed, and the same with the lists taken after every 7th beat only: byte for byte the same lists; the game's
+fingerprint the same observed and not. With the floats written exactly, a scan on 1 thread and
+the observed game on 8 give the same files too: kept lists may be compared exactly. The missiles lab replay saved and loaded with a nuke in the air (100 beats and one
+beat before its end): the moments after the load are the scan's. A hint of the cost, on a busy PC: 0.01 to 0.03 ms a beat;
+the number for replay 42's late part comes with the next quiet PC. To run it: `MOHO64_OBSERVE=<file>` beside `--sim`
+(the log has the cost), `--scan-wait N` beside `--scan-moments`.
+
+
 ## 2026-12-11: AssistMove, transports that take the selected land units along (ui request 93), for the ui: parked
 
 Not built yet. An AssistMove (type 37) is carried out as a plain move by every unit of the order, with its formation: the
