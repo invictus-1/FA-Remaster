@@ -175,6 +175,10 @@ class World {
   // [hulls] A ship (its place at the water's level itself, not a hover unit above it) sits a little down in the sea, as deep as
   // a hull of its beam draws (RideWaves' own comment); `rode`: the bob it rode, `sunk`: how far it was sunk (null: not told).
   bool RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode = nullptr, float* sunk = nullptr) const;
+  // [bobahead] (the zoomed-out view, 2026-12-13: some 130 ships' sums, 1.2 ms one after another) The bobs RideWaves will ask
+  // for in this frame, worked out on the pool before anything asks (Ocean::BobsAhead): the units' of a kind drawn before.
+  void RideAhead(const Frame& frame);
+  std::vector<Ocean::BobAsk> rideAsks_;
   // [rideseen] (the cost map of 2026-12-04: the waves summed under every floating unit of a full late game were about
   // 5 ms of a frame, most of them under ships no view shows) Only what floats in or near one of the last frame's views
   // rides the waves: within its own size and kRideMargin of a view's bounds, so that a hull at the picture's edge, its
@@ -184,6 +188,9 @@ class World {
   bool rideUnseen = false;
   static constexpr float kRideMargin = 40.0f;
   bool RideSeen(Vec3 position, float size) const;
+  // [fxfar] Is that place farther than an emitter's LODCutoff from this frame's view and each of the last frame's, by a tenth
+  // and 10 units more? With no view kept yet: no.
+  bool PastCutoff(Vec3 position, float cutoff) const;
   std::vector<View> rideViews_;  // the last frame's views (world_picture.cpp, beside the particles' frameViews)
   // [hulls] A ship RideWaves sank into the lifted sea, listed for where the waves meet its hull (Ocean::AddHull: the water's
   // white wash round it and the hull under the surface hidden; hull_wash.h): `id` the same from frame to frame (its speed is

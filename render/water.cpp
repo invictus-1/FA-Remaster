@@ -930,7 +930,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // in the original
   OceanHullNear hull = OceanHullAt(xz);
   {
-    float ground = OceanGround(bedBent.xz, mapSize.xy);
+    float ground = OceanSeaGround(bedBent.xz, mapSize.xy);  // [seastrip]
     float standing = saturate((bedBent.y - ground - 0.5) / 0.4) * saturate((surfaceColor.w - ground - 0.6) / 1.5) *
                      saturate(1 - OceanHullAt(bedBent.xz).away / 0.3);  // (what lies behind the water is a riding hull's)
     float murk = standing * (1 - exp(-through / 0.12));
@@ -950,7 +950,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // a still pad of white the hull's width read as the hull floating on it)
   float openHull;
   {
-    float ground = OceanGround(bed.xz, mapSize.xy);
+    // ([seastrip] past the edge the surround's ground; without a surround the edge's held, as before: the mirrored shores have no
+    // band toned down for them, [surshore], and would get it whole)
+    float ground = gridInfo.w > 0 ? OceanSeaGround(bed.xz, mapSize.xy) : OceanGround(bed.xz, mapSize.xy);
     openHull = saturate((bed.y - ground - 0.5) / 0.4) * saturate((surfaceColor.w - ground - 0.6) / 1.5);
     edge *= 1 - openHull;
   }

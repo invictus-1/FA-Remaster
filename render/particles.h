@@ -173,7 +173,13 @@ class Particles {
   // or neither) as Move takes them, `hidden` as Hide; null: left as they are.
   // `jumped` ([fxstill]): it was not placed for some frames and is put where it belongs now: it starts there, not along
   // the way from where it was left (as one seen again, Hide).
-  bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped = false);
+  // `farCutoff` ([fxfar]), when asked for: the cutoff past which this emitter throws nothing and nothing else asks where it
+  // is either; 0 where there is none, where it still has particles to give birth to, or where its light is read (HotEmitters).
+  bool Placed(uint32_t emitter, const Vec3* position, const Quat* orientation, const bool* hidden, bool jumped = false, float* farCutoff = nullptr);
+  // [fxfar] That emitter stays where it is while what it hangs on may move on, until it is Placed again. Should a view see it
+  // meanwhile (a camera that leaps, a view just opened: the one who left it judged by the frame before), it waits: it throws
+  // nothing from the old place, and makes its last ticks up, as any that was out of sight, once it is Placed.
+  void Left(uint32_t emitter);
   // [fxstill] Does that emitter throw particles only where a view sees it (its blueprint's EmitIfVisible)?
   bool EmitsOnlySeen(uint32_t emitter) const;
   // [heldworld] How long an emitter of that blueprint has something to show, in ticks from its start: its own lifetime and
@@ -231,6 +237,10 @@ class Particles {
   // Before Draw, when the smoke's shadow is drawn first: drops what is over and hands the rest to the card (Draw
   // does it itself otherwise). Then the smoke as the sun sees it, into the current pass (the smoke's shadow map's,
   // smoke.h), with the map's view.
+  // [gatherpool] On how many threads: 1 on the frames' alone, n that many runs of the work, 0 as many as the pool has threads
+  // and the frames' (from 8,192 particles kept on). What comes out is the same to the byte: each set is gone through by one
+  // thread, and each lands where it did. The viewer's --gather-threads.
+  int gatherThreads = 0;
   void Gather();
   void DrawSmokeShadow(const View& sunView);
   // [fxmirror] The particles as the water mirrors them (World::waterFxMirror; fx_mirror.h): before Draw, into the
@@ -380,6 +390,7 @@ class Particles {
     float carry = 0;     // the fraction of a particle left over from the last tick
     bool stopped = false;
     bool hidden = false;
+    bool left = false;  // [fxfar] (Left)
     // curves a script set on this emitter in place of its blueprint's (SetCurve)
     std::vector<std::pair<EmitterCurve EmitterBlueprint::*, EmitterCurve>> curves;
   };
@@ -433,7 +444,6 @@ class Particles {
   std::vector<Set*> order_;  // the sets in drawing order
   std::vector<Emitter> emitters_;
   std::unordered_map<uint32_t, size_t> index_;  // emitter id -> its place in emitters_
-  std::vector<float> rows_;
   std::vector<std::pair<size_t, size_t>> spans_;  // per set of order_, from the last Draw: first row, particle count
   bool bending_ = false;
   void DrawSets(const View& view, int pass, gfx::Texture behind, gfx::Texture sceneDepth, float zNear);
