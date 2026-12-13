@@ -18,7 +18,6 @@
 #include <cstring>
 #include <map>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -76,6 +75,67 @@ struct Cell {
   SThreat assignedDecay;              // +0x54: per update
 };
 
+// Blip id -> its cell and entry: one flat table, open addressing with linear probing (asked for every seen blip of every
+// army each beat: a chained hash read three places for each). No id is ~0u.
+class BlipIndex {
+ public:
+  struct Where {
+    uint32_t id = ~0u;
+    int cell = 0;
+    Entry* entry = nullptr;
+  };
+  Where* Find(uint32_t id) {
+    if (slots_.empty()) return nullptr;
+    for (size_t i = Home(id);; i = (i + 1) & mask_) {
+      if (slots_[i].id == id) return &slots_[i];
+      if (slots_[i].id == ~0u) return nullptr;
+    }
+  }
+  void Set(uint32_t id, int cell, Entry* entry) {
+    if (Where* w = Find(id)) {
+      w->cell = cell;
+      w->entry = entry;
+      return;
+    }
+    if ((count_ + 1) * 2 > slots_.size()) Grow();
+    Put({id, cell, entry});
+    ++count_;
+  }
+  void Erase(Where* w) {
+    // (the entries behind it move up, so that no search meets a gap before its entry)
+    size_t i = static_cast<size_t>(w - slots_.data());
+    for (size_t j = (i + 1) & mask_; slots_[j].id != ~0u; j = (j + 1) & mask_) {
+      if (((j - Home(slots_[j].id)) & mask_) < ((j - i) & mask_)) continue;  // (its own place lies after the gap)
+      slots_[i] = slots_[j];
+      i = j;
+    }
+    slots_[i] = Where{};
+    --count_;
+  }
+
+ private:
+  // (the product's top bits: the army's bits of an id, 20 to 27, reach no lower ones, and the armies' blips of one serial
+  // would all have one home)
+  size_t Home(uint32_t id) const { return (id * 0x9E3779B1u) >> shift_; }
+  void Put(const Where& w) {
+    size_t i = Home(w.id);
+    while (slots_[i].id != ~0u) i = (i + 1) & mask_;
+    slots_[i] = w;
+  }
+  void Grow() {
+    std::vector<Where> old = std::move(slots_);
+    slots_.assign(old.empty() ? 256 : old.size() * 2, Where{});
+    mask_ = slots_.size() - 1;
+    shift_ = 32;
+    for (size_t n = slots_.size(); n > 1; n >>= 1) --shift_;
+    for (const Where& w : old)
+      if (w.id != ~0u) Put(w);
+  }
+  std::vector<Where> slots_;
+  size_t mask_ = 0, count_ = 0;
+  int shift_ = 32;
+};
+
 // CInfluenceMap (0x30 bytes).
 struct InfluenceMap {
   int army = -1;                  // +0x00 (0-based index)
@@ -83,11 +143,7 @@ struct InfluenceMap {
   // +0x14: blip id -> cell index (the original's is a map; ours is only looked up, inserted and erased, never
   // walked, so a hash gives the same answers), and the entry it made there (a std::map node stays where it is
   // until erased, and every erase of an entry erases its id here too: UpdateBlipPosition skips the cell's lookup)
-  struct Where {
-    int cell = 0;
-    Entry* entry = nullptr;
-  };
-  std::unordered_map<uint32_t, Where> cellOf;
+  BlipIndex cellOf;
   std::vector<Cell> cells;        // +0x20: cz * W + cx
 };
 
@@ -253,12 +309,12 @@ void DecayInfluence(Cell& c) {
 
 // CInfluenceMap::RemoveEntry 0x715eb0
 void RemoveEntry(InfluenceMap& m, uint32_t id) {
-  auto it = m.cellOf.find(id);
-  if (it == m.cellOf.end()) return;
-  Cell& c = m.cells[static_cast<size_t>(it->second.cell)];
+  BlipIndex::Where* at = m.cellOf.Find(id);
+  if (!at) return;
+  Cell& c = m.cells[static_cast<size_t>(at->cell)];
   auto e = c.entries.find(id);
   if (e != c.entries.end()) c.entries.erase(e);
-  m.cellOf.erase(it);
+  m.cellOf.Erase(at);
 }
 
 // CInfluenceMap::InsertEntry 0x715d10 (id, &pos, bp): the entry is made or overwritten in the cell of pos.
@@ -279,17 +335,17 @@ void InsertEntry(Sim& sim, InfluenceMap& m, uint32_t id, Vec3 pos, const Bluepri
   e.threat = 1.0f;  // 0xdfec20
   e.decay = decay;
   e.counter = 10;
-  m.cellOf[id] = InfluenceMap::Where{cell, &e};
+  m.cellOf.Set(id, cell, &e);
 }
 
 // CInfluenceMap::UpdateBlipPosition 0x715f30: a blip the map holds is seen again: full weight for another 10
 // updates, or moved to its new cell (RemoveEntry + InsertEntry, which also forgets that it was identified).
 void UpdateBlipPosition(Sim& sim, InfluenceMap& m, uint32_t id, Vec3 pos, const BlueprintInfo* bp) {
-  auto it = m.cellOf.find(id);
-  if (it == m.cellOf.end()) return;
-  const int cell = it->second.cell;
+  const BlipIndex::Where* at = m.cellOf.Find(id);
+  if (!at) return;
+  const int cell = at->cell;
   if (cell == VectorToCoords(m, pos.x, pos.z)) {
-    Entry& e = *it->second.entry;  // (the cell's entry for the id: its map's find would give this node)
+    Entry& e = *at->entry;  // (the cell's entry for the id: its map's find would give this node)
     e.threat = 1.0f;
     e.counter = 10;
     e.pos = pos;
@@ -341,8 +397,7 @@ void Update(Sim& sim, InfluenceMap& m) {
         e.threat = mm;
       }
       if (!(e.threat > 0.0f)) {  // faded out (or a known fake): out of the map
-        auto ci = m.cellOf.find(e.id);
-        if (ci != m.cellOf.end()) m.cellOf.erase(ci);
+        if (BlipIndex::Where* at = m.cellOf.Find(e.id)) m.cellOf.Erase(at);
         it = c.entries.erase(it);
         continue;
       }

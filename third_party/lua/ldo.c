@@ -385,6 +385,40 @@ extern void (*lua_gpg_prof_exit)(lua_State *L);
 
 static int lua_resume_unprofiled (lua_State *L, int nargs);
 
+LUA_API void lua_resumeahead (lua_State *L, int step) {
+  const CallInfo *ci;
+  int f, i;
+  if (step == 3) {
+    __builtin_prefetch(L);
+    __builtin_prefetch(cast(const char *, L) + 64);
+    __builtin_prefetch(cast(const char *, L) + 128);
+    return;
+  }
+  ci = L->ci;
+  if (step == 2) {
+    __builtin_prefetch(ci);
+    __builtin_prefetch(ci - 1);  /* (an address only: at base_ci there is none before it) */
+    __builtin_prefetch(ci - 2);
+    __builtin_prefetch(L->top);
+    return;
+  }
+  for (f = 1; f <= 3 && ci - f >= L->base_ci; f++) {  /* the functions that wait: a wait call, its callers */
+    const CallInfo *c = ci - f;
+    if (c == L->base_ci || (c->state & CI_C)) continue;
+    if (step == 1) {
+      __builtin_prefetch(c->base - 1);  /* (the function, then its first slots) */
+      __builtin_prefetch(cast(const char *, c->base - 1) + 64);
+      __builtin_prefetch(cast(const char *, c->base - 1) + 128);
+      if (c->state & CI_SAVEDPC) __builtin_prefetch(c->u.l.savedpc);
+    }
+    else
+      for (i = -1; i < 16 && c->base + i < L->top; i++) {
+        const TObject *o = c->base + i;
+        if (ttistable(o) || ttisfunction(o)) __builtin_prefetch(gcvalue(o));
+      }
+  }
+}
+
 LUA_API int lua_resume (lua_State *L, int nargs) {
   int status;
   if (lua_gpg_prof_enter) lua_gpg_prof_enter(L, 1);

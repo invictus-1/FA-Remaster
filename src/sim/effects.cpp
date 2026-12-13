@@ -854,6 +854,7 @@ void EffectsTick(Sim& sim) {
   if (!sim.effectsState) return;
   ThingLists& tl = Lists(sim);
   for (size_t i = 0; i < tl.effects.size(); ++i) {
+    if (i + 8 < tl.effects.size()) __builtin_prefetch(&tl.effects[i + 8]->ending, 1);  // (thousands of them, all over the heap)
     EngineThing* t = tl.effects[i];
     if (t->ending || t->freed) continue;  // (on the destroyed list, which Tick does not walk)
     switch (t->fx) {

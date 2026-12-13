@@ -238,6 +238,10 @@ LUA_API int lua_dump (lua_State *L, lua_Chunkwriter writer, void *data);
 */
 LUA_API int  lua_yield (lua_State *L, int nresults);
 LUA_API int  lua_resume (lua_State *L, int narg);
+/* moho64: asks the memory for what resuming the suspended coroutine L will read: a hint, it changes nothing. Four steps,
+** each of which reads only what the one before it asked for: 3 the state, 2 the call infos, 1 the frames, 0 the tables
+** in the frames' first slots. */
+LUA_API void lua_resumeahead (lua_State *L, int step);
 
 /*
 ** garbage-collection functions

@@ -2556,6 +2556,26 @@ void WeaponsStageDebug(Sim& sim) {
 // unit only, its writes into others and its script calls messages, its draws keyed (tl_drawTurn); the commit, in the
 // turns' order; then W2, every unit's threads one after another as before, the acquire threads W1 ran left out.
 static bool AcquireOnPool(const UnitWeapon* w) { return w->bp && w->bp->targetType != 1; }
+// (W2's walk over the units, on the sim's thread: the unit six ahead is asked of the memory, then the list of the one
+// four ahead, then that list's first weapons two ahead; hints only, they change nothing)
+static inline void WeaponWalkAhead(const std::vector<Unit*>& units, size_t i) {
+  if (i + 6 < units.size()) {
+    const Unit* n = units[i + 6];
+    __builtin_prefetch(&n->destroyQueued);
+    __builtin_prefetch(&n->combatGone);
+    __builtin_prefetch(&n->weaponThreads);
+  }
+  if (i + 4 < units.size()) __builtin_prefetch(units[i + 4]->weaponThreads.data());
+  if (i + 2 < units.size()) {
+    size_t k = 0;
+    for (const auto& [w, acquire] : units[i + 2]->weaponThreads) {
+      if (++k > 4) break;
+      __builtin_prefetch(&w->bp);
+      __builtin_prefetch(&w->nextAcquire);
+    }
+  }
+}
+
 static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
   // (a unit's combat data, made at its first read: before the pool reads it.) It was made by a walk of every unit
   // of the stage (50k: 0.9 ms a beat, and after the first beat no unit lacked it; 2026-11-20). u->combat is written by
@@ -2613,6 +2633,7 @@ static void WeaponsTickParallel(Sim& sim, const std::vector<Unit*>& units) {
   sim.RunDeferredScriptCalls();
   for (size_t i = 0; i < units.size(); ++i) {
     Unit* u = units[i];
+    WeaponWalkAhead(units, i);
     if (u->destroyQueued || u->combatGone) continue;
     wtrap::Turn trapTurn(u);
     for (u->weaponThreadPos = 0; u->weaponThreadPos < static_cast<int>(u->weaponThreads.size()); ++u->weaponThreadPos) {

@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -471,9 +473,33 @@ void ThreadScheduler::RunTick(uint32_t tick) {
   tick_ = tick;
   WakeSignalled();
   // Threads forked during this pass are appended and run in the same pass.
+  // (The next four to run are looked up ahead, so that each one's state, call infos, frames and tables are on their way
+  // while the ones before it run (lua_resumeahead): hints, the order and the results are those of the plain walk. A
+  // listed thread is freed only at its own turn below, where it leaves `ahead` too.)
+  auto scout = threads_.begin();
+  Thread* ahead[4] = {};
+  size_t nAhead = 0;
+  auto leave = [&](const Thread* t) {
+    size_t n = 0;
+    for (size_t i = 0; i < nAhead; ++i)
+      if (ahead[i] != t) ahead[n++] = ahead[i];
+    nAhead = n;
+  };
+  static const bool look = !(std::getenv("MOHO64_THREADS_AHEAD") && !std::strcmp(std::getenv("MOHO64_THREADS_AHEAD"), "0"));
   for (auto it = threads_.begin(); it != threads_.end();) {
     Thread& t = *it;
+    if (scout == it) ++scout;
     if (!t.dead && !t.suspended && t.wakeTick <= tick) {
+      if (look) {
+        leave(&t);
+        for (; nAhead < 4 && scout != threads_.end(); ++scout)
+          if (!scout->dead && !scout->suspended && scout->wakeTick <= tick) {
+            ahead[nAhead++] = &*scout;
+            lua_resumeahead(scout->co, 3);
+          }
+        for (size_t i = 0; i < nAhead && i < 3; ++i)
+          if (ahead[i]->started) lua_resumeahead(ahead[i]->co, static_cast<int>(i));
+      }
       const bool waited = t.waitRef != LUA_NOREF;
       if (StillWaiting(t)) {
         if (t.woken) {  // (un-signalled since its wake: it waits again, on a new node, 0x406e2d..0x406ebb)
@@ -502,6 +528,8 @@ void ThreadScheduler::RunTick(uint32_t tick) {
       }
     }
     if (t.dead) {
+      if (scout == it) ++scout;  // (it cannot be here now; should a splice ever bring it here, it does not dangle)
+      leave(&t);
       Release(t);
       byCo_.erase(t.co);
       it = threads_.erase(it);

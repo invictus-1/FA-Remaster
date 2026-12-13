@@ -692,6 +692,8 @@ void Prune(std::vector<uint8_t>* nx, std::vector<uint8_t>* nz, std::vector<int8_
 }
 }  // namespace
 
+static constexpr int kKnownNodes = 20;  // (a side of 9 cells has 5 runs at most, the corners are shared: 16 nodes)
+
 // ClusterBuild level 1 (0x9552d0): nodes per passable side run, edges from the shortest path
 // inside the 9x9 origin bitmap.
 void HPathTables::Build1(ClusterMap& m, int cx, int cz) {
@@ -711,6 +713,8 @@ void HPathTables::Build1Into(const ClusterMap& m, int cx, int cz, Cluster& C) co
   // blocking type 9 at (116,425). Ours took the cell's MobileCheck caps (type 9 among its vertices: 0), had no node
   // there, went (120,424) (120,428), and its first waypoint was the goal itself (drive-through 0 for the original's 1).
   bool bm[9][9];
+  uint64_t bitsLo = 0;
+  uint32_t bitsHi = 0;
   {
     const int fsx = std::max<int>(1, m.fp.sizeX), fsz = std::max<int>(1, m.fp.sizeZ);
     uint32_t rows[9 + 255];
@@ -724,7 +728,35 @@ void HPathTables::Build1Into(const ClusterMap& m, int cx, int cz, Cluster& C) co
     for (int r = 0; r < 9; ++r) {
       for (int k = 1; k < fsz; ++k) rows[r] &= rows[r + k];
       for (int i = 0; i < 9; ++i) bm[r][i] = (rows[r] >> i) & 1u;
+      if (r < 7) bitsLo |= static_cast<uint64_t>(rows[r] & 0x1ff) << (9 * r);
+      else bitsHi |= (rows[r] & 0x1ff) << (9 * (r - 7));
     }
+  }
+  // All that follows is a function of these 81 bits alone, and most clusters are among a few patterns (all free, all
+  // blocked, the same shore or building again): each thread keeps the last answers by their bits (2026-12-13).
+  // MOHO64_VERIFY_CLUSTERMEMO: every kept answer is made anew as well, and compared.
+  struct Known {
+    uint64_t lo = 0;
+    uint32_t hi = ~0u;  // (~0u: empty; a pattern has 18 bits here)
+    int n = 0;
+    uint8_t nx[kKnownNodes], nz[kKnownNodes];
+    int8_t cls[kKnownNodes * kKnownNodes];
+  };
+  // (plain numbers that depend on no game's state: kept outside the sim's block, so that no save carries them)
+  static thread_local std::vector<Known> known;
+  if (known.empty()) {
+    simheap::Scope outside(-1);
+    known.resize(512);
+  }
+  Known& kept = known[((bitsLo ^ (uint64_t{bitsHi} << 45)) * 0x9E3779B97F4A7C15ull) >> 55];
+  static const bool verify = std::getenv("MOHO64_VERIFY_CLUSTERMEMO") != nullptr;
+  const bool have = kept.hi == bitsHi && kept.lo == bitsLo;
+  if (have && !verify) {
+    C.nx.assign(kept.nx, kept.nx + kept.n);
+    C.nz.assign(kept.nz, kept.nz + kept.n);
+    C.cls.assign(kept.cls, kept.cls + kept.n * kept.n);
+    C.n = kept.n;
+    return;
   }
   std::vector<std::pair<int, int>> nodes;  // (x, z) local
   const int sides[4][4] = {{0, 0, 1, 0}, {0, 8, 1, 0}, {0, 0, 0, 1}, {8, 0, 0, 1}};
@@ -793,6 +825,23 @@ void HPathTables::Build1Into(const ClusterMap& m, int cx, int cz, Cluster& C) co
   C.cls = std::move(cls);
   C.n = n;
   Prune(&C.nx, &C.nz, &C.cls, &C.n);
+  if (verify) {
+    static std::atomic<uint64_t> asked{0}, had{0}, wrong{0};
+    const bool same = !have || (kept.n == C.n && std::equal(C.nx.begin(), C.nx.end(), kept.nx) &&
+                                std::equal(C.nz.begin(), C.nz.end(), kept.nz) && std::equal(C.cls.begin(), C.cls.end(), kept.cls));
+    had += have;
+    if (!same) ++wrong;
+    if (const uint64_t a = ++asked; a % 100000 == 0 || !same)
+      Logf(same ? LogLevel::Info : LogLevel::Warning, "cluster memo: %llu asked, %llu known, %llu wrong",
+           static_cast<unsigned long long>(a), static_cast<unsigned long long>(had.load()), static_cast<unsigned long long>(wrong.load()));
+  }
+  if (C.n > kKnownNodes) return;
+  kept.lo = bitsLo;
+  kept.hi = bitsHi;
+  kept.n = C.n;
+  std::copy(C.nx.begin(), C.nx.end(), kept.nx);
+  std::copy(C.nz.begin(), C.nz.end(), kept.nz);
+  std::copy(C.cls.begin(), C.cls.end(), kept.cls);
 }
 
 // ClusterBuild level 2 (0x9310e0): the sub-clusters' nodes on the 32-cell boundary, edges from a

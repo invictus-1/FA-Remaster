@@ -25,12 +25,12 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | E1 | The guards' spot search (batch 240): units near gathered once | done (row 1: 64.9 -> 50.5 ms a beat) |
 | E2 | Lua: remembered field reads (batch 241) | dropped: correct, not faster |
 | E3 | M28's scripts (48 % of a beat): find what its threads spend the time on (sampling by Lua function), then engine helpers it calls or a faster VM path, without M28 code in the engine. 12-12: cheaper helper calls would give only ~3-5 %; more than half of the time is the land zones' own loop, which looks at the same neighbours' enemies again for every zone: work that out once, in the variant, same decisions | working: the first two fixes (a unit's threat rated once instead of twice; the neighbours' loop without repeated look-ups) give the same game on 54,001 beats but no measurable gain (one pair, 12-12: 31.85 -> 32.11 ms a beat, scripts 15.03 -> 15.11), so not landed; M28's time is flat: its top 10 functions 34 %, its top 50 75 %. Engine side, 12-13 (gate 242): table nodes of 32 bytes instead of 40: -1 % a beat (two swapped pairs), Lua's memory 986 -> 911 MB at beat 30,000. Values of 8 bytes put off: a few % for a change of the whole VM |
-| E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | working (batch 243): collision pushes kept as plain entries, the movement event's script, the aircraft's search for a landing spot; two swapped races on a busy PC: the pass itself -6 to -7 % (8.3-8.7 -> 7.8-8.0 ms at beat 30,000), the whole beat within the noise; timed on Monday |
+| E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | landed 12-13 (batch 243): collision pushes kept as plain entries, the movement event's script, the aircraft's search for a landing spot; two swapped races on a busy PC: the pass itself -6 to -7 % (8.3-8.7 -> 7.8-8.0 ms at beat 30,000), the whole beat within the noise; timed on Monday |
 | E5 | More of the beat on several cores (83 % serial): the next stages to split; the pool on physical cores only (review of 11-09: the second logical processor of a core gave 6 % for 39 % more load) | later |
 | E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
 | E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | start measured 12-12 (section "The original against ours"): even until minute 16, then 1.2 to 1.6 x the original's speed; the end of the pass and a UEF-heavy scene left |
 | E8 | The units' memory laid out by what each stage reads (review of 11-09: the cost is the first touch of every unit in about 12 walks a beat; 10-20 % of a replay's beat, weeks; Chris agreed to it as a phase of its own) | to decide after E3 / E4 |
-| E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measure anew first |
+| E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measured anew 12-13: the 50 s were 5,000 tanks on ONE point. Spread out, in formation, the order costs one beat of 19 ms for 1,000, 80 for 2,000, 350 for 5,000. First part ready (batch 245): repeated orders to 5,000 cost 74 ms a beat instead of 106 |
 | E10 | Single long beats: the script collector's (~45 ms), one 60 ms path search; the 1 GB save of a 100-minute game | later |
 | E11 | The small exact speed-ups of the 11-09 review never built (formation lookups 1.5 %, the path tables' cache 1.6-3.8 %, ...) | later, measured anew |
 
@@ -98,6 +98,18 @@ Row 1's notes: the command phase 1,128 -> 187 s over the game; game speed 1.8x -
 (both builds side by side, other chats' work beside them); one 4.5 s beat in the new run only (tick 39758, a weapon
 script) with the same game in both, taken as a stall of the machine. After it, of a beat: M28's scripts 52 %, the
 entity pass 15 %, commands 6 %, navigators and paths about 6 %.
+
+Batches 243 and 244 (2026-12-13), raced over the first 50 minutes on a busy PC, the same game in every race:
+
+- 243, the entity pass (23c21e31): the pass itself -6 to -7 % late in the game (8.3-8.7 -> 7.8-8.0 ms a beat), the whole beat within
+  the noise.
+- 244, memory asked for early and path data remembered: an 8-cell cluster's path data is kept by the 81 bits it is made of (93 of 100
+  were known; paths' preparation 0.69 -> 0.43 ms at beat 27,000), the enemies each army sees in one flat table, the next free block,
+  the next effects, the next weapons and the next four script threads fetched before their turn. The first part: four races with
+  the sides swapped, -2.3 to -4.7 % a beat. The thread look-ahead: -1.3 % a beat more (-2 % late), its wider form -0.7 % more.
+- How the small ones are measured since then: one run in which every hint is switched on or off at random from beat to beat, each
+  part's time against its neighbours' median. 24,000 beats tell 0.3 % on a busy PC, where two runs side by side tell 3 %. Of 20
+  hints tried 5 paid; the others (poses, economy, commands, recon, threat map, commits, entity grid, unit lists, the collector) were left out.
 
 Tried and NOT landed (measured, no gain):
 

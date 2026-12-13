@@ -211,55 +211,55 @@ class HPathTables {
     void clear() {
       count_ = 0;
       if (++gen_ == 0) {  // (wrapped: every old stamp could match again)
-        std::fill(gens_.begin(), gens_.end(), 0u);
+        for (Slot& s : slots_) s.gen = 0;
         gen_ = 1;
       }
     }
     int Find(uint32_t key) const {
-      if (gens_.empty()) return -1;
-      for (size_t i = Slot(key);; i = (i + 1) & mask_) {
-        if (gens_[i] != gen_) return -1;
-        if (keys_[i] == key) return vals_[i];
+      if (slots_.empty()) return -1;
+      for (size_t i = Home(key);; i = (i + 1) & mask_) {
+        const Slot& s = slots_[i];
+        if (s.gen != gen_) return -1;
+        if (s.key == key) return s.val;
       }
     }
     void Set(uint32_t key, int val) {
-      if ((count_ + 1) * 2 > gens_.size()) Grow();
-      for (size_t i = Slot(key);; i = (i + 1) & mask_) {
-        if (gens_[i] != gen_) {
-          gens_[i] = gen_;
-          keys_[i] = key;
-          vals_[i] = val;
+      if ((count_ + 1) * 2 > slots_.size()) Grow();
+      for (size_t i = Home(key);; i = (i + 1) & mask_) {
+        Slot& s = slots_[i];
+        if (s.gen != gen_) {
+          s = {gen_, key, val};
           ++count_;
           return;
         }
-        if (keys_[i] == key) {
-          vals_[i] = val;
+        if (s.key == key) {
+          s.val = val;
           return;
         }
       }
     }
 
    private:
-    size_t Slot(uint32_t key) const { return (key * 0x9E3779B1u) >> shift_ & mask_; }
+    struct Slot {  // (one array, not three: a look-up reads one place)
+      uint32_t gen = 0, key = 0;
+      int val = 0;
+    };
+    size_t Home(uint32_t key) const { return (key * 0x9E3779B1u) >> shift_ & mask_; }
     void Grow() {
-      std::vector<uint32_t> oldKeys = std::move(keys_), oldGens = std::move(gens_);
-      std::vector<int> oldVals = std::move(vals_);
-      const size_t n = oldGens.empty() ? 1024 : oldGens.size() * 2;
+      std::vector<Slot> old = std::move(slots_);
+      const size_t n = old.empty() ? 1024 : old.size() * 2;
       int bits = 0;
       while ((size_t{1} << bits) < n) ++bits;
       shift_ = 32 - bits;
       mask_ = n - 1;
-      keys_.assign(n, 0);
-      vals_.assign(n, 0);
-      gens_.assign(n, 0);
+      slots_.assign(n, Slot{});
       const uint32_t g = gen_;
       gen_ = 1;
       count_ = 0;
-      for (size_t i = 0; i < oldGens.size(); ++i)
-        if (oldGens[i] == g) Set(oldKeys[i], oldVals[i]);
+      for (const Slot& s : old)
+        if (s.gen == g) Set(s.key, s.val);
     }
-    std::vector<uint32_t> keys_, gens_;
-    std::vector<int> vals_;
+    std::vector<Slot> slots_;
     uint32_t gen_ = 1;
     size_t count_ = 0, mask_ = 0;
     int shift_ = 32;

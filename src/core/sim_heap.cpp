@@ -217,6 +217,8 @@ void TakeRemote(Heap& h) {
 inline void* Pop(Span& s, uint32_t i, int c) {
   if (void* p = s.free) {
     s.free = *static_cast<void**>(p);
+    // (the next one's link is read by the next call for this size, and a block freed long ago is in no cache: fetched now)
+    __builtin_prefetch(s.free, 1);
     ++s.used;
     return p;
   }
