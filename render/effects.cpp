@@ -862,8 +862,10 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
     // [fxfar] (effects.h) past its cutoff for every view: it throws nothing, wherever its bone is now
     if (leaveFar && e.farCutoff > 0 && unit && unit->Seen() != e.stillHidden && farFromViews && farFromViews(V(unit->position), e.farCutoff) &&
         farFromViews(e.position, e.farCutoff)) {
-      if (!e.stillLeft) particles_->Left(e.handle);
-      e.stillLeft = true;
+      if (!e.stillLeft && !stands()) {  // (one whose unit stands where it stood is where it belongs: it need not wait)
+        particles_->Left(e.handle);
+        e.stillLeft = true;
+      }
       ++counts->farSkipped;
       return;
     }
