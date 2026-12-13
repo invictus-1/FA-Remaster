@@ -33,6 +33,7 @@ namespace {
 
 constexpr const char* kTitle = "Takumi";
 constexpr const char* kViewerTitle = "Takumi (only looking)";  // [viewer]
+constexpr const char* kShapingTitle = "Takumi (a guest's maps)";
 constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: which --work folder it has open)
 
 struct Options {
@@ -41,7 +42,7 @@ struct Options {
   std::string map;
   int width = 1600, height = 900;
   bool behind = false;
-  bool viewer = false;  // [viewer]
+  bool viewer = false, shaping = false;  // [viewer]
   std::vector<std::string> trial;
 };
 
@@ -104,6 +105,7 @@ int Usage() {
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
                "  --behind   the window opens without taking the keyboard\n"
                "  --viewer   only looking: no command that changes or saves anything, no panels (--commands --viewer lists what is left)\n"
+               "  --shape-maps   with --viewer: and shaping maps, all of it kept in the work folder (--commands --viewer --shape-maps)\n"
                "  --models   a folder of models on trial, <ID>/export/moho64/<ID>_lod0.scm, each in the place of ours\n");
   return 2;
 }
@@ -117,6 +119,10 @@ bool Parse(int argc, char** argv, Options* o) {
     }
     if (a == "--viewer") {
       o->viewer = true;
+      continue;
+    }
+    if (a == "--shape-maps") {
+      o->shaping = true;
       continue;
     }
     if (i + 1 >= argc) return false;
@@ -136,6 +142,7 @@ bool Parse(int argc, char** argv, Options* o) {
       if (std::sscanf(v.c_str(), "%dx%d", &o->width, &o->height) != 2 || o->width < 320 || o->height < 200) return false;
     } else return false;
   }
+  if (o->shaping && !o->viewer) return false;  // [viewer] (alone it would leave every command open)
   return !o->fa.empty() || !o->init.empty();
 }
 
@@ -261,13 +268,14 @@ struct Steering {
 int main(int argc, char** argv) {
   if (argc == 2) PrintToConsole();
   if (argc == 2 && std::string(argv[1]) == "--version") return std::printf("moho64map: build %s\n", moho::BuildStamp()), 0;
-  const bool listLooking = argc == 3 && std::string(argv[1]) == "--commands" && std::string(argv[2]) == "--viewer";  // [viewer]
+  const bool listShaping = argc == 4 && std::string(argv[1]) == "--commands" && std::string(argv[2]) == "--viewer" && std::string(argv[3]) == "--shape-maps";  // [viewer]
+  const bool listLooking = listShaping || (argc == 3 && std::string(argv[1]) == "--commands" && std::string(argv[2]) == "--viewer");
   if (listLooking) PrintToConsole();
   if (listLooking || (argc == 2 && std::string(argv[1]) == "--commands")) {
     moho::Vfs none;
     render::WorldPicture picture;
     maptool::MapCommands commands(&picture, nullptr, "");
-    commands.viewer = listLooking;
+    commands.viewer = listLooking, commands.shaping = listShaping;
 #ifdef MAP_TOOL_SOUND
     takumi::AddSoundCommands(&commands, &none, "");
 #endif
@@ -297,7 +305,7 @@ int main(int argc, char** argv) {
   moho::Vfs vfs;
   if (!MountFiles(o, &vfs)) return CannotStart("no game files found (--fa, --init)", o.behind);
   std::string error;
-  auto window = render::Window::Create(o.viewer ? kViewerTitle : kTitle, o.width, o.height, &error, o.behind, false);
+  auto window = render::Window::Create(!o.viewer ? kTitle : o.shaping ? kShapingTitle : kViewerTitle, o.width, o.height, &error, o.behind, false);
   if (!window) return CannotStart("no window: " + error, o.behind);
   const HWND handle = static_cast<HWND>(window->Handle());
   SetPropA(handle, kFolderMark, reinterpret_cast<HANDLE>(static_cast<uintptr_t>(folder)));
@@ -307,7 +315,7 @@ int main(int argc, char** argv) {
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   maptool::MapCommands commands(&picture, &vfs, o.work);
   commands.texconv = o.texconv;
-  commands.viewer = o.viewer;
+  commands.viewer = o.viewer, commands.shaping = o.shaping;
   commands.trial = o.trial;
 #ifdef MAP_TOOL_SOUND
   if (!o.viewer) takumi::AddSoundCommands(&commands, &vfs, o.work);
@@ -371,7 +379,7 @@ int main(int argc, char** argv) {
     changes = commands.LastChange().number;
     if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, commands.TickFor(seconds, tick));  // (put away: no picture)
     commands.Step(tick);
-    if (commands.MapName() != title) window->SetTitle(std::string(o.viewer ? kViewerTitle : kTitle) + " - " + (title = commands.MapName()));
+    if (commands.MapName() != title) window->SetTitle(std::string(!o.viewer ? kTitle : o.shaping ? kShapingTitle : kViewerTitle) + " - " + (title = commands.MapName()));
     // The card is left to other programs while nothing happens: thirty pictures a second keep the water alive, ten behind
     // another window. The first event or command ends the wait.
     channel.Poll(&commands, 0);

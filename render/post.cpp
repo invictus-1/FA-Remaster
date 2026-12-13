@@ -146,8 +146,12 @@ float4 Up(VOut i) : SV_Target {
 // 28): the picture at half its size, what glows (the picture's alpha: what the surfaces wrote) copied
 // out, blurred along and across a number of times, and added to the picture. Targets of 8 bits, so
 // every step clamps, as the original's.
+// [whitelook] The glow is read from `glow`, the scene as it was drawn: what brings the scene up to the window's size or
+// lays the lens over it (FSR 3, the depth of field) hands back a picture whose alpha is 1 everywhere, which made the land
+// and the sea white (Chris, 2026-12-12).
 const char kOriginalBloomShader[] = R"hlsl(
 Texture2D source : register(t0);
+Texture2D glow : register(t1);  // (Copy)
 cbuffer Bloom : register(b1) {
   float4 bloom;  // copy: x GlowCopyScale, y GlowCopyAdd (the map's Bloom); blur: xy one texel of the picture read, the way it runs; z BlurScale
 };
@@ -168,7 +172,7 @@ VOut VS(uint id : SV_VertexID) {
 // then its CopyGlowingPS, MinimumGlow 0.02)
 float4 Copy(VOut i) : SV_Target {
   float4 c = saturate(source.SampleLevel(samplerLinearClamp, i.uv, 0));
-  float a = saturate((c.a - 0.02) * bloom.x + bloom.y);
+  float a = saturate((saturate(glow.SampleLevel(samplerLinearClamp, i.uv, 0).a) - 0.02) * bloom.x + bloom.y);
   return float4(c.rgb * a, a * a);
 }
 
@@ -628,6 +632,7 @@ void Post::Present(const View& view, Upscaler* upscaler, int screenWidth, int sc
       device_->Draw(3);
     };
     const float copy[4] = {originalBloom.copyScale, originalBloom.copyAdd, 0, 0};
+    device_->SetTexture(1, shown ? shown : color_);  // [whitelook]
     run(bloom_[0], bloomCopy_, picture, copy);
     const float along[4] = {1.0f / static_cast<float>(bloomWidth_), 0, originalBloom.blurScale, 0};
     const float across[4] = {0, 1.0f / static_cast<float>(bloomHeight_), originalBloom.blurScale, 0};

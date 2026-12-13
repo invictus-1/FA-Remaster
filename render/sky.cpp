@@ -229,7 +229,7 @@ float4 PS(VOut i) : SV_Target {
       }
       own = lerp(own, back, far.w / 8);
     }
-    return float4(own, 1);
+    return float4(own, look > 0.5 ? 1 : 0);  // [whitelook] (the original look: its alpha is the glow its bloom spreads; the original's sky has none)
   }
   float3 sun = skyBody.xyz, moon = moonPlace.xyz;
   // the air's light: the sun's until it is well below the horizon, the moon's while it is up

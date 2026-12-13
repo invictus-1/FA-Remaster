@@ -1747,6 +1747,20 @@ class World {
     return k.model;
   }
   std::vector<Pickable> pickables_;
+  // [pickonce] (ui request 95) UnitsAt's last answer, given again while the question, the units listed (pickables_: emptied,
+  // `pickablesStamp_` raised, and only added to until the next time) and the view they are looked at through are the same:
+  // the interface asks the same point some five times a frame. (Asked from the thread that draws, as all of the picking is.)
+  struct PickAnswer {
+    bool known = false;
+    uint32_t stamp = 0;
+    size_t listed = 0;
+    float x = 0, y = 0, tolerance = 0;
+    int width = 0, height = 0;
+    Mat4 viewProj;
+    std::vector<uint32_t> units;
+  };
+  mutable PickAnswer pickAnswer_;
+  uint32_t pickablesStamp_ = 0;
   float time_ = 0;
   float weatherTime_ = -1;  // when wet and snowLying were last moved on
   float tracksCovering_ = 0;  // this frame: how much of the trodden snow new snowfall covers again

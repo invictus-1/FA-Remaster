@@ -180,4 +180,8 @@ remasters are. Such a unit has no file of ours at all. A folder with a link in i
 has one more tool, `models_load`: the program starts anew with the models as they are now, or with ours (`show`), and the map, the light, the units and
 the view are put back.
 
+`--shape-maps` beside `--viewer` adds the map's commands: the ground, its layers, paint and props, rocks, the planet, maps of one's own. What they save lies
+below `--work`, so each work folder has its own state of every map; the maps that are there and the changes kept in other work folders are not touched.
+With --viewer `status` says which of the two it is (`guest`) and whether something is not saved (`unsaved`); `map_open`, `map_new`, `quit` and `models_load` say no before it is.
+
 It is for a program let in as a guest: keep the program, the script and `--work` where the guest cannot write.

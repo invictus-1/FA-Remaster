@@ -50,6 +50,11 @@ class Tool:
         self.link = socket.create_connection(("127.0.0.1", session["port"]), timeout=5)
         self.link.settimeout(600)
         self.lines, self.key = self.link.makefile("r", encoding="utf-8"), session["key"]
+        if self.looking:  # (one opened on this folder by hand may be able to do everything)
+            mode = self._ask("status", {}).get("guest")
+            if mode != ("shaping" if "--shape-maps" in self.options else "looking"):
+                self.link = None
+                raise RuntimeError("another map tool is open on this folder, with other rights: close it (its window) first")
 
     def _ready(self):
         if self.link:
@@ -78,6 +83,12 @@ class Tool:
 
     def call(self, command, values):
         self._ready()
+        result = self._ask(command, values)
+        if self.with_ours:
+            self._remember(command, values or {})
+        return result
+
+    def _ask(self, command, values):
         self.number += 1
         line = self.key + " " + json.dumps({"id": self.number, "command": command, "values": values or {}}) + "\n"
         try:
@@ -91,12 +102,12 @@ class Tool:
         answer = json.loads(answer)
         if not answer["ok"]:
             raise ValueError(answer["error"])
-        if self.with_ours:
-            self._remember(command, values or {})
         return answer["result"]
 
     def _remember(self, command, values):
         views = ("view_set", "view_whole")
+        if command == "map_new":  # (it is open now, and is there when the program starts anew)
+            command, values = "map_open", {"map": values["name"]}
         if command == "map_open":
             self.shown = [s for s in self.shown if s[0] in ("light_set", "looks_set")]
         elif command == "unit_show" and values.get("unit", "").lower() != next((s[1].get("unit", "").lower() for s in reversed(self.shown) if s[0] == "unit_show"), None):
@@ -113,10 +124,13 @@ class Tool:
         if show not in ("trial", "ours"):
             raise ValueError("show is trial or ours")
         again, session = self.shown, os.path.join(self.work, "session.json")
+        ended = False
         try:
-            self.call("quit", {})
+            self.call("quit", {})  # (says no while something is not saved)
         except RuntimeError:
-            pass  # (it had ended already, or did so now)
+            if self.link:
+                raise
+            ended = True  # (by itself: a model on trial, or the window closed)
         self.link = None
         end = time.time() + 30
         while (self.program and self.program.poll() is None) or (not self.program and os.path.exists(session)):
@@ -136,7 +150,10 @@ class Tool:
         except RuntimeError as e:
             self.shown = again  # (so that the other models can still be looked at the same way)
             raise RuntimeError(str(e) + (". A model on trial may be what ends it: models_load with show ours goes on without them" if show == "trial" else ""))
-        return {"show": show, "models_on_trial": on_trial, "not_put_back": failed}
+        result = {"show": show, "models_on_trial": on_trial, "not_put_back": failed}
+        if ended:
+            result["note"] = "the program had ended by itself before this: changes of a map since the last overlay_save are lost"
+        return result
 
 
 def runs(pid, exe):
@@ -186,6 +203,8 @@ def content_of(result, work):
     out = [{"type": "text", "text": json.dumps(result)}]
     shots = os.path.normcase(os.path.realpath(os.path.join(work, "shots"))) + os.sep
     for picture in result.get("pictures", []):
+        if not isinstance(picture, dict):  # (paint_save: the names of what it wrote)
+            continue
         if not os.path.normcase(os.path.realpath(picture["file"])).startswith(shots):  # (only what the program drew)
             raise ValueError("that picture does not lie in the folder of the pictures")
         with open(picture["file"], "rb") as f:
@@ -195,10 +214,11 @@ def content_of(result, work):
 
 
 def serve(tool):
-    looking = ["--viewer"] if tool.looking else []
+    looking = [o for o in ("--viewer", "--shape-maps") if tool.looking and o in tool.options]
     listed = json.loads(subprocess.run([tool.exe, "--commands", *looking], capture_output=True, check=True).stdout)
     tools = [{"name": c["name"], "description": c["what"], "inputSchema": schema_of(c["values"], listed["camera"])}
              for c in listed["commands"] if c["name"] != "help"] + [MODELS_LOAD] * bool(tool.with_ours)
+    names = {t["name"] for t in tools}
     for line in sys.stdin.buffer:
         if not line.strip():
             continue
@@ -217,6 +237,8 @@ def serve(tool):
         elif method == "tools/call":
             try:
                 name, given = values.get("name", ""), values.get("arguments") or {}
+                if tool.looking and name not in names:
+                    raise ValueError("there is no command \"%s\" here" % name)
                 done = tool.load_models(given.get("show", "trial")) if tool.with_ours and name == "models_load" else tool.call(name, given)
                 answer["result"] = {"content": content_of(done, tool.work)}
             except Exception as e:  # (the model reads what was wrong)
@@ -235,6 +257,8 @@ def main():
         given, call = given[:at], given[at + 1:]
     if len(given) < 3 or "--work" not in given[:-1] or call == []:
         sys.exit(__doc__)
+    if "--shape-maps" in given and "--viewer" not in given:
+        sys.exit("--shape-maps goes with --viewer")
     tool = Tool(given[0], given[1:])
     if call is None:
         return serve(tool)
