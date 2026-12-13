@@ -6158,7 +6158,7 @@ void World::Render() {
     sunMask.Compute(&view);
     terrain.sunMaskRows = sunMask.Rows();
   }
-  const float clear[4] = {0.05f, 0.06f, 0.08f, 1};
+  const float clear[4] = {0.05f, 0.06f, 0.08f, look == Look::Modern ? 1.0f : 0.0f};  // [whitelook] (the original look: no glow where nothing is drawn)
   post.BeginScene(view.width, view.height, clear);
   device_->SetTexture(kShadowMapSlot, shadows.Map());
   device_->SetTexture(kLampShadowSlot, lights.ShadowMap());
