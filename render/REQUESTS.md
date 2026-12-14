@@ -37,6 +37,33 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 95. To the ui: a mission's own hour and weather, from the map's data (2026-12-14; not blocking, no code on either side yet)
+
+What: a map's overlay may say how a game on it opens. Picture only: the simulation never reads it.
+
+**Fields**, in the overlay's materials.json, "planet". Each may be missing; with none of them the picture is today's.
+- `opens`: the hour, 0 to 24 (kept since the map tool has it; no game reads it yet).
+- `weather`: a name from `WorldPicture::WeatherKinds()`; the weather stays so for the whole game.
+- `weather_strength`: 0 to 1, how hard it rains or snows, how thick the fog is. Does nothing for kinds without any of them (cloudy).
+- `day_minutes`: the length of a day; 0: the hour stands still. Proposed by the ui; Chris decides what the first mission gets.
+
+**The renderer makes:**
+1. The fields, read and written; the map tool's `planet_set` sets them.
+2. `MapSky WorldPicture::MapOpensWith(const std::string& map) const`: the four fields, each with whether it is there. Reads the
+   overlay's file alone, so it answers before `BeginMap` and needs no open map. Empty with `SetMapOverlay(false)`. (Not static: it
+   needs the picture's file system.)
+3. `World::SetWeatherKind(int kind, float strength)`: clouds, rain, snow, fog, wet ground and lying snow by the renderer's own
+   values, the ones `SetPhotoMoment` uses, for the `before` of `BeginMap` and for a world that is open.
+
+**The ui makes:**
+1. The value `mission` ("As the mission has it") of RemasterDayStart and RemasterWeather, in the campaign panel only, its default.
+2. The order: the player's explicit choice, then the map's fields, then today's default. The switch off: the map's own light.
+3. The length of a day by the same order.
+4. `SetPlanetWeather` stays on when the weather is the mission's: today any fixed weather switches a planet's ash, mist, smoke
+   and aurora off. The first mission has a little ash, so it needs this.
+5. The choice kept through a restart, a replay and a saved game; old saved choices as agreed (only a value that differs from the
+   old default counts as chosen).
+
 ## 94. With the ui: Takumi snappy and light, who does what (S3 of docs/engine-optimisation-progress.md; 2026-12-12; after the battle scenes)
 
 From docs/ui-takumi-costs.md, agreed 2026-12-12.
