@@ -760,9 +760,9 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
           if (beatGc > 0) std::snprintf(buf, sizeof buf, "; a Lua collection on the beats' thread %.1f ms", beatGc), line += buf;
           LuaSampleNoteFrame();  // (MOHO64UI_LUA_SAMPLE: the scripts' own heaviest places)
           // what ran long in it, the longest first (an engine function includes what it called)
-          std::stable_sort(longFrames.notes.begin(), longFrames.notes.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+          std::stable_sort(longFrames.notes.begin(), longFrames.notes.end(), [](const auto& a, const auto& b) { return a.ms > b.ms; });
           for (size_t i = 0; i < longFrames.notes.size() && i < 12; ++i) {
-            std::snprintf(buf, sizeof buf, "%s%s %.1f", i ? ", " : "; in it: ", longFrames.notes[i].first, longFrames.notes[i].second);
+            std::snprintf(buf, sizeof buf, "%s%s %.1f", i ? ", " : "; in it: ", longFrames.notes[i].Text().c_str(), longFrames.notes[i].ms);
             line += buf;
           }
           Logf(LogLevel::Info, "%s", line.c_str());

@@ -1077,10 +1077,19 @@ struct LongFrameLog {
   float cardMs = -1;  // this frame's: the card's time the world's picture last gave (below 0: no picture drawn)
   LongFrameLimit limit;  // (the window's lines)
   std::thread::id thread;  // the window's
-  std::vector<std::pair<const char*, double>> notes;  // this frame's: what (a name that stays), ms
-  void Note(const char* what, double ms) {
-    if (thresholdMs > 0 && ms >= 0.5 && std::this_thread::get_id() == thread) notes.emplace_back(what, ms);
+  struct Entry {
+    const char* what;  // (a name that stays)
+    double ms;
+    int leftMB = -1;  // a Lua collection's: the heap left after it, the size of the next one's work (below 0: none)
+    std::string Text() const;  // "what", or "(what, 123 MB left)"
+  };
+  std::vector<Entry> notes;  // this frame's
+  // The list lives as long as the program, and a note may come while this thread works in the game's own block of
+  // memory (core/sim_heap.h): the list grows outside it (Add), and a name given here must not lie in it.
+  void Note(const char* what, double ms, int leftMB = -1) {
+    if (thresholdMs > 0 && ms >= 0.5 && std::this_thread::get_id() == thread) Add(what, ms, leftMB);
   }
+  void Add(const char* what, double ms, int leftMB);
   // While a launch loads (GameSession: BeginLoad to FinishLoad): what the renderer noted off the frames' thread
   // (render/hitch_log.h: its pipelines made in the background, the map opening behind's models and textures), which a
   // frame's line leaves out; summed by kind, the longest kept, for one line at the load's end (Chris's big test,
@@ -1115,6 +1124,11 @@ void LongFramesInWindow();
 // state is made on the loading thread (main.cpp), and what its scripts do there that touches what the main thread
 // owns waits for it or is left out (the sound system's language, the profile's counts).
 bool OnMainThread();
+// For the tests: a whole Lua collection of `sim`'s state on this thread while it works in the game's block, by the
+// call a beat or a paused beat run on this thread makes (Sim::CollectorStep; here asked to finish the cycle), noted in
+// an empty list. Gives the note's text and whether the list and the names in it lie outside the block ("" and false when nothing was noted: the log off, or
+// under 0.5 ms).
+std::string LongFrameCollectionForTests(Sim& sim, bool* outside);
 double BeatThreadGcMs();  // the Lua collections on the beats' thread so far, in ms (with MOHO64UI_LONG_FRAMES)
 // The graphics card's time per frame of a game's world picture, for the first-start graphics check (this program's
 // own, not the original's: ui/data/hook/lua/ui/game/gamemain.lua; Chris, 2026-10-18: "if the PC can't hold 60 fps,

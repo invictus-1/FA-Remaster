@@ -1531,7 +1531,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   script reports the defeat, the interface's script announces it and offers the score, and the
   game stands a few seconds later. And it is won the same way: when the opponent's commander is
   destroyed the script announces "Victory!", offers the score, and the game stands. Tests:
-  `ui/tests/leave.lua`, `ui/tests/restart.lua`, `ui/tests/score.lua`, `ui/tests/defeat.lua`,
+  `ui/tests/leave.lua`, `ui/tests/restart.lua`, `ui/tests/long_frames_block.lua` (what the long-frame
+  log keeps past a game), `ui/tests/score.lua`, `ui/tests/defeat.lua`,
   `ui/tests/victory.lua` (that one in a game launched with cheats on: it makes a dozen heavy
   bots beside the opponent's commander with the game's own cheat callback, `SimCallback`
   "CheatSpawnUnit", which works here as in the original and is a handy way to make any unit

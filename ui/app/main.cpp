@@ -1899,11 +1899,11 @@ int main(int argc, char** argv) {
         // (with MOHO64UI_LONG_FRAMES set: what ran long in it, as a window's long frames are told: the engine functions
         // the scripts called, the host's parts, a Lua collection; the six longest)
         std::string inIt;
-        std::vector<std::pair<const char*, double>>& notes = ui::LongFrames().notes;
-        std::stable_sort(notes.begin(), notes.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        std::vector<ui::LongFrameLog::Entry>& notes = ui::LongFrames().notes;
+        std::stable_sort(notes.begin(), notes.end(), [](const auto& a, const auto& b) { return a.ms > b.ms; });
         for (size_t i = 0; i < notes.size() && i < 6; ++i) {
           char one[200];
-          std::snprintf(one, sizeof one, "%s%s %.0f", i ? ", " : "; in it: ", notes[i].first, notes[i].second);
+          std::snprintf(one, sizeof one, "%s%s %.0f", i ? ", " : "; in it: ", notes[i].Text().c_str(), notes[i].ms);
           inIt += one;
         }
         Logf(LogLevel::Info, "moho64ui: a long frame: %.0f ms (frame %d: the interface's frame %.0f ms, round the beat %.0f ms%s)%s", frameMs + roundBeatMs,

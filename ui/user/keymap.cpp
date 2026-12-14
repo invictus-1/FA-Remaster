@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "maui/control.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
@@ -2208,6 +2209,23 @@ void RegisterKeyMapBindings(lua_State* L) {
     }
     lua_pushnumber(S, LongFrames().thresholdMs);
     return 2;
+  });
+  // moho64ui_LongFrameCollectionForTests() -> text, outside, in the block: a Lua collection of the game's simulation
+  // on this thread inside the game's block of memory (user_state.h LongFrameCollectionForTests): its note's text,
+  // whether what the log keeps of it lies outside the block, and whether this game lies in the block at all. In a run
+  // with a test script only; nil without a game.
+  lua_register(L, "moho64ui_LongFrameCollectionForTests", [](lua_State* S) -> int {
+    Sim* sim = TestFileWritesAllowed() ? UserState::From(S)->LiveSim() : nullptr;
+    if (!sim) {
+      lua_pushnil(S);
+      return 1;
+    }
+    bool outside = false;
+    const std::string text = LongFrameCollectionForTests(*sim, &outside);
+    lua_pushstring(S, text.c_str());
+    lua_pushboolean(S, outside);
+    lua_pushboolean(S, simheap::Contains(sim));
+    return 3;
   });
   lua_register(L, "moho64ui_LifeBars", l_LifeBars);
   lua_register(L, "moho64ui_ConsolePostFromThread", l_ConsolePostFromThread);

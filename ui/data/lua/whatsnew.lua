@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-14", lines = {
+        "Fixed: the game could crash in the second match played without closing the program in between.",
+    } },
     { date = "2026-12-13", lines = {
         "A replay opened before shows the moments on its time bar at once: they are kept. A game of your own has them ready for its score screen and its replay without playing it through a second time.",
         "The first time a replay is opened, its moments are looked for only while the replay itself keeps up; they can take a little longer to appear.",
