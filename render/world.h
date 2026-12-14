@@ -572,6 +572,9 @@ class World {
   // squares' rule no longer by the order the units come in (buildings first, then lamps lit the frame before, then by the
   // unit's number), and a lamp keeps its shadow map while another is not clearly nearer (Lights::steady). Off: as before.
   bool steadyLamps = true;
+  // [beside] The small lights' sums (Lights::Build) done on a thread of their own while the frames' thread poses the models and
+  // builds the ray tracing scene. The same picture. Off (until timed): where they stand, as before. Viewer --lights-ahead.
+  bool lightsAhead = false;
   // [lightshade] The ground shadows the larger small lights (Lights::shade, lights.h: the review of 2026-11-09, light 11):
   // an explosion's flash, a nuke's or a big glow behind a ridge no longer lights the ground, the units, the smoke and the
   // mist on the ridge's near side. By the map's heights alone (a table per light, no rays): hills and ridges, with and

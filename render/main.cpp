@@ -217,6 +217,8 @@
 //           before; 0: on the pool, ahead (Ocean::BobsAhead)
 // --unit-threads <n>  [unitwork] 1 (the default): the units' tracks, dust, ripples, wakes and lamps asked unit by unit in the
 //           units' loop, as before; 0: each of them through the whole list by itself, all at once on the pool (World::unitThreads)
+// --lights-ahead  [beside] the small lights' sums on a thread beside the frames' (World::lightsAhead); MOHO64_DEBUG_LIGHTSAHEAD=1
+//           does them both ways each frame and says whether anything differs
 // --effects-far  [fxfar] emitters on units past their LODCutoff placed anew every frame too, as before (Effects::leaveFar)
 // --effects-all  [fxstill] every emitter placed anew every frame, also those on still units far from every view, as before
 //                (Effects::skipStill)
@@ -1181,6 +1183,7 @@ struct Options {
   bool effectsAll = false;              // --effects-all [fxstill]
   int bobThreads = 1;                   // --bob-threads [bobahead]
   int unitThreads = 1;                  // --unit-threads [unitwork]
+  bool lightsAhead = false;             // --lights-ahead [beside]
   bool effectsFar = false;              // --effects-far [fxfar]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
@@ -1800,6 +1803,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-surround-tree-shadows") o->surroundTreeShadows = false;  // [surshadow]
     else if (a == "--emit-behind") o->emitBehind = true;  // [emitahead]
     else if (a == "--noicons") o->icons = false;
+    else if (a == "--lights-ahead") o->lightsAhead = true;  // [beside]
     else if (a == "--unexplored") o->unexplored = true;
     else if (a == "--ranges") o->ranges = true;
     else if (a == "--ping-test") o->pingTest = true;  // [pings]
@@ -3013,6 +3017,7 @@ int main(int argc, char** argv) {
   world.effects.skipStill = !opt.effectsAll;  // [fxstill]
   world.water.ocean.bobThreads = opt.bobThreads;  // [bobahead]
   world.unitThreads = opt.unitThreads;  // [unitwork]
+  world.lightsAhead = opt.lightsAhead;  // [beside]
   world.effects.leaveFar = !opt.effectsFar;   // [fxfar]
   world.water.ocean.heightScale = opt.oceanHeight;
   world.water.ocean.glint = opt.oceanGlint;

@@ -28,12 +28,15 @@
 // Only the modern look uses them. The original game has no such lights: there the "light particle"
 // of an explosion is a glow laid on the ground (decals.h), which the original look keeps.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "beside.h"  // [beside]
 #include "gfx.h"
 #include "linalg.h"
 #include "state_hash.h"  // [fxthreads]
@@ -101,6 +104,12 @@ class Lights {
   // Sorts this frame's lights (those added, and the flashes alive now) into the grid, hands them to
   // the shaders and writes where the grid is into `view`. Call once a frame, before the scene's passes.
   void Build(View* view);
+  // [beside] The same in two halves: BuildAhead, at the place Build is called (after the last light is added), has all its sums
+  // done on a thread beside the frames', which goes on with what reads no light; Build, at any place after it and before the
+  // first pass or dispatch that reads the lights or where the grid is, waits for them and hands them over. In between nothing
+  // may add a light or change the map's heights. The tables are then made by that thread alone (the pool is the frames'
+  // thread's). The buffer is the same to the bit: MOHO64_DEBUG_LIGHTSAHEAD does the sums both ways each time and says so.
+  void BuildAhead();
   // Binds the lights' buffer for the pass just begun (every scene pass whose shaders light surfaces).
   void Bind();
   // The lamps' shadows. PlaceShadows (after the frame's lamps are added, before Build) picks the
@@ -233,6 +242,7 @@ class Lights {
     float air = 1;        // [nightlight] a light to all sides: its steady part (Add)
     Vec3 origin;          // where the model it rides on stands (hasOrigin): no ray-traced shadow from that
     bool hasOrigin = false;
+    bool operator==(const Light&) const = default;  // [beside] (the check's)
   };
   struct FlashLight {
     const std::vector<Vec3>* ramp;  // colour x alpha along its time
@@ -241,6 +251,7 @@ class Lights {
     double born;
     float seconds;
     bool explosion;  // ([calmflash] else its reach is held to calmFlashReach)
+    bool operator==(const FlashLight&) const = default;
   };
   const std::vector<Vec3>* Ramp(const std::string& path);
   // [lightshade] a light's ground table: n x n squares, two heights each (nothing seen below, all above)
@@ -265,6 +276,7 @@ class Lights {
     std::vector<float> lines;
     std::vector<float> hullLines;  // [hullshade] (its second table, made for the boxes `hullKey` stands for; 0: none)
     uint64_t hullKey = 0;
+    bool operator==(const Shade&) const = default;
   };
   struct Hull {  // [hullshade] (Stands)
     float x, z, forwardX, forwardZ, halfLength, halfWidth, top;
@@ -292,6 +304,14 @@ class Lights {
   std::vector<uint32_t> cellCount_, cellFirst_, indices_;
   int cellStep_ = -1;  // (unitsfx) the grid's squares' size, as a step of its ladder (lights.cpp, Build)
   double now_ = 0;
+  // [beside] Build's sums, and what they leave for the view (View's constants: where the grid is)
+  void Sums();
+  std::array<float, 4> grid_{}, gridSize_{};
+  bool ahead_ = false, alone_ = false;  // (alone_: the sums are on the thread beside: no pool)
+  auto SumsState();                     // (the check's: all that Sums changes)
+  std::shared_ptr<void> sumsOld_, sumsWas_;
+  uint64_t aheadChecked_ = 0, aheadDiffer_ = 0, aheadMine_ = 0, aheadBuilds_ = 0;
+  Beside beside_;  // (last: its thread ends before what it reads)
 };
 
 }  // namespace render

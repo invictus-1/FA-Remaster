@@ -5763,7 +5763,12 @@ void World::Render() {
       lights.Stands(x, z, forward.x / flat, forward.z / flat, halfLength, halfWidth, top);
     });
   }
-  lights.Build(&view);  // (after everything has said what lights there are; before any pass reads the view)
+  // (after everything has said what lights there are; before any pass that has lights reads the view)
+  // [beside] with lightsAhead its sums go on beside what follows, down to the ray tracing scene: none of that adds a light,
+  // changes the ground or draws with the lights
+  const bool ahead = lightsAhead;
+  if (ahead) lights.BuildAhead();
+  else lights.Build(&view);
   CpuTimes::Part("blasts' waves and dust moved");
   // blasts (blasts.h): the waves and the dust under way near what the camera sees; the debris's chunks moved on and listed
   blastsNow_ = grassBlasts_ = false;
@@ -5821,6 +5826,7 @@ void World::Render() {
     rays.Build(meshes);
     terrain.GroundColours();  // (made the first time here: it dispatches, so not in a pass)
   }
+  if (ahead) lights.Build(&view);  // [beside]
   // ground cover: what presses the grass flat (what stands on the ground near the camera: every model drawn that is
   // not scenery, its footprint from its bounds), then where it lies this frame (its shader made the first time)
   grassNow_ = false;
