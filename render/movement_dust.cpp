@@ -1,4 +1,5 @@
 #include "movement_dust.h"
+#include "known_ahead.h"
 
 #include <algorithm>
 #include <cctype>
@@ -515,6 +516,7 @@ void MovementDust::Throw(const Puff& p) {
 const MovementDust::Kind& MovementDust::KindOf(const std::string& blueprint) {
   auto known = kinds_.find(blueprint);
   if (known != kinds_.end()) return known->second;
+  KnownAhead::FirstTime("the dust's kind", blueprint);
   Kind& k = kinds_[blueprint];
   BpValue bp;
   if (readBlueprint && readBlueprint(blueprint, &bp)) {
@@ -564,7 +566,7 @@ void MovementDust::AddUnit(uint32_t id, const std::string& blueprint, const Mode
   if (!on_ || !model || !model->ok || blueprint.empty()) return;
   ++units;
   const Kind& kind = kept && *kept ? **kept : KindOf(blueprint);
-  if (kept) *kept = &kind;
+  if (kept && !*kept) *kept = &kind;
   if (kind.move == Kind::None || kind.move == Kind::Water) return;
   Unit& u = unitsSeen_[id];
   const double dt = clock_ - u.clock;

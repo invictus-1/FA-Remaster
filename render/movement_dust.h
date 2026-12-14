@@ -25,6 +25,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -83,6 +84,10 @@ class MovementDust {
  public:
   using KeptKind = const Kind*;
   void AddUnit(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, KeptKind* kept = nullptr);
+  // [unitwork] Its kind looked up ahead (its blueprint read): AddUnit with it in `kept` reads no file.
+  KeptKind Know(const std::string& blueprint) { return &KindOf(blueprint); }
+  // [unitwork] All that AddUnit changes (World::WorkUnits' check).
+  auto UnitState() { return std::tie(unitsSeen_, trails_, puffs_, liveTrails_, seed_, units); }
   // Before the scene's pass (it uploads; its shaders made the first time): drops what is over, lists what the view sees.
   void Prepare(const View& view);
   bool Under() const { return drawUnder && groundCount_ > 0; }  // (dust to draw under the units this frame)
@@ -145,6 +150,7 @@ class MovementDust {
     double clock = -1, seen = -1;
     float carry = 0, ring = 0, trail = 0;  // what is owed of the next puffs (distance; puffs)
     int trails[4] = {-1, -1, -1, -1};      // its contrails now, by engine (into trails_)
+    bool operator==(const Unit&) const = default;  // [unitwork] (its check)
   };
   struct Puff {
     float x = 0, z = 0, lift = 0;  // where it was thrown (x, z) and how high over what lies there
@@ -154,11 +160,13 @@ class MovementDust {
     float life = 1, size0 = 0.2f, size1 = 1, strength = 0.3f;
     int kind = 0;                  // 0 dust, 1 spray (over water), 2 the faint dust under a hover unit
     float seed = 0;
+    bool operator==(const Puff&) const = default;  // [unitwork] (its check)
   };
   struct Point {
     Vec3 at;
     double born = 0;
     float strength = 1;  // by how high and how fast its aircraft was there (0..1)
+    bool operator==(const Point&) const = default;  // [unitwork] (its check)
   };
   struct Trail {
     uint32_t unit = 0;
@@ -166,6 +174,7 @@ class MovementDust {
     Point head;         // where its engine is now
     float seed = 0;
     std::deque<Point> points;  // the oldest first
+    bool operator==(const Trail&) const = default;  // [unitwork] (its check)
   };
   static constexpr int kTrailPoints = 96;  // the most points one contrail keeps (the oldest let go first)
   void Throw(const Puff& p);

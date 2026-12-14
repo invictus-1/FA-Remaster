@@ -1,4 +1,5 @@
 #include "deep_tracks.h"
+#include "known_ahead.h"
 
 #include <algorithm>
 #include <cctype>
@@ -501,6 +502,7 @@ void DeepTracks::Begin(Vec3 target, double clock) {
 const std::vector<uint32_t>& DeepTracks::FootBones(const Model* model, const std::string& blueprintPath) {
   auto found = footBones_.find(model);
   if (found != footBones_.end()) return found->second;
+  KnownAhead::FirstTime("the feet", blueprintPath);
   std::vector<uint32_t>& list = footBones_[model];
   if (!model || !Info(blueprintPath).walks) return list;  // (only a walker's)
   const std::vector<std::string>& named = Info(blueprintPath).feet;
@@ -552,6 +554,7 @@ const std::vector<uint32_t>& DeepTracks::FootBones(const Model* model, const std
 const DeepTracks::UnitInfo& DeepTracks::Info(const std::string& blueprintPath) {
   auto found = infos_.find(blueprintPath);
   if (found != infos_.end()) return found->second;
+  KnownAhead::FirstTime("the tracks' blueprint", blueprintPath);
   UnitInfo& info = infos_[blueprintPath];
   BpValue bp;
   auto file = textures_->ReadFile(blueprintPath);
@@ -576,6 +579,7 @@ const DeepTracks::UnitInfo& DeepTracks::Info(const std::string& blueprintPath) {
 const DeepTracks::Picture& DeepTracks::PictureOf(const std::string& name, bool hd) {
   auto found = pictures_.find(name);
   if (found != pictures_.end()) return found->second;
+  KnownAhead::FirstTime("a print's picture", name);
   Picture& p = pictures_[name];
   p.texture = picture ? picture(name) : gfx::Texture{};
   p.hd = hd;  // [hdprints] (a unit's own: all of the picture is the piece)
@@ -637,6 +641,10 @@ DeepTracks::Kind DeepTracks::KindOf(const std::string& blueprintPath, const Mode
   k.bandPicture = k.band ? &PictureOf(k.band->texture, true) : nullptr;
   if (k.bandPicture && !k.bandPicture->texture) k.bandPicture = nullptr;
   return k;
+}
+
+void DeepTracks::Know(const std::string& blueprintPath, const Model* model, Kind* kind) {  // [unitwork]
+  if (on && atlas_ && (!kind->info || kind->prints != (model && model->prints.Any()))) *kind = KindOf(blueprintPath, model);
 }
 
 void DeepTracks::AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 position, const Quat& orientation, Vec3 size, const Vec3* feet,

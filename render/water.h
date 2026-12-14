@@ -2,6 +2,7 @@
 // high-quality water is, as far as this stage can (see water.cpp for what is still missing).
 #pragma once
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "camera.h"
@@ -131,6 +132,7 @@ class Water {
   // scaled), those in the water over water deep enough to float in kept; listed anew for each view (World::Begin:
   // ClearAfloat), the nearest 64 to the eye used. The foam is left out only under them, so that a rock keeps its band.
   void ClearAfloat() { afloat_.clear(); }
+  auto UnitState() { return std::tie(afloat_); }  // [unitwork] (all that AddAfloat changes)
   void AddAfloat(Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi);
 
  private:
@@ -165,6 +167,7 @@ class Water {
   float groundUnit_ = 0;
   struct Afloat {  // [floatfoam] (AddAfloat: its box's middle, its way forward, its half length and half beam; how far from the eye)
     float x, z, forwardX, forwardZ, halfLength, halfBeam, away;
+    bool operator==(const Afloat&) const = default;  // [unitwork] (its check)
   };
   std::vector<Afloat> afloat_;
 };

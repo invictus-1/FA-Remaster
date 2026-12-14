@@ -1,4 +1,5 @@
 #include "surf.h"
+#include "known_ahead.h"
 
 #include <algorithm>
 #include <chrono>
@@ -720,6 +721,7 @@ void Surf::Constants(float area[4], float look[4], float look2[4], float look3[4
 const Surf::Kind& Surf::KindOf(const std::string& blueprint) {
   auto known = kinds_.find(blueprint);
   if (known != kinds_.end()) return known->second;
+  KnownAhead::FirstTime("the surf's kind", blueprint);
   Kind& k = kinds_[blueprint];
   BpValue bp;
   if (readBlueprint && readBlueprint(blueprint, &bp)) {

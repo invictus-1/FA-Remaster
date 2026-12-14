@@ -3835,6 +3835,7 @@ void World::LevelUnder(uint32_t id, const Model* model, Vec3 position, const Qua
   if (std::max(halfAcross, halfAlong) < 0.75f) return;  // (a wall's piece: each stands at its own height)
   GroundLift::Change c;
   if (!lift.Level(position, Normalize(across), Normalize(along), std::min(halfAcross, 12.0f) + 0.5f, std::min(halfAlong, 12.0f) + 0.5f, &c)) return;
+  WorkUnits();  // [unitwork] (the units before it stood on the ground as it was)
   std::vector<uint16_t> heights;
   size_t i = 0;
   for (int z = c.z0; z <= c.z1; ++z)
@@ -4596,6 +4597,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   if (stealthLook)
     for (const FrameUnit& u : frame.units)
       if (!u.dead && u.stealthField > 0 && ourSide(u)) stealthFields_.push_back({u.position[0], u.position[2], u.stealthField});
+  BeginUnits(frame);  // [unitwork]
   for (const FrameUnit& u : frame.units) {
     if (u.recon == 0xff) noFocus = true;
     if (u.dead) {
@@ -4628,8 +4630,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         ++dyingDrawn;
         // (ripples: a ship going down, a plane coming down into the water)
         if (!extraView)  // [views] (the ripples are told once a frame, by the first view)
-          water.ripples.AddHull(u.id, {u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]},
-                              body->boundsMin * body->scale, body->boundsMax * body->scale);
+          AskUnit({&u, &dying, body, {u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]}, {}, UnitAsk::Ripples});
       }
       continue;
     }
@@ -4815,7 +4816,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // (deep tracks: what drives or walks on the ground presses it, as the army sees it go)
       // [nopress] (the cost map of 2026-12-04: the tracks' share of the unit loop was 4.6 % of the frames' thread, most of
       // a late game's units being structures) a structure lays no track: not asked
-      if (deepNow_ && !building && !u.dead && u.Seen() && fractionComplete >= 1) PressUnit(u, frame, blueprint, model, position, orientation);
+      UnitAsk ask{&u, &blueprint, model, position, orientation, {}, 0};  // [unitwork] (asked below, once all it wants is known)
+      if (deepNow_ && !building && !u.dead && u.Seen() && fractionComplete >= 1) ask.wants |= UnitAsk::Press;
       // [lift] what floats rides the waves in the picture alone (ocean.h, Ocean::BobAt; World::oceanLift): a ship or a hover
       // unit on the water rises and falls with the long waves under it and pitches and rolls with their slopes; its place in
       // the game, its picking, its icon, its life bar and its wake stay where the game has it
@@ -4978,73 +4980,24 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
-      if (u.fractionComplete >= 1 && u.Seen() && !cloaked) AddLamps(model, drawAt, drawTurn, &pose, &color, u.id, building);  // ([stealthlook] a cloaked one: none)  // ([lift] riding the waves with it)
+      if (u.fractionComplete >= 1 && u.Seen() && !cloaked && lampsOn_ > 0 && !model->lights.empty())  // ([stealthlook] a cloaked one: none)
+        AskLamps({model, drawAt, drawTurn, pose, color, u.id, building});                             // ([lift] riding the waves with it)
       // (movement dust: what the army sees moving raises dust, spray or contrails)
-      if (dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
-        dust.AddUnit(u.id, blueprint, model, position, orientation, &KindKept(u.blueprint, model, frame.blueprints->size()).dust);
+      if (dustNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) ask.wants |= UnitAsk::Dust;
       // ([surf] a ship at speed throws spray off its bow)
       // ([hulls] riding the lifted waves: off the sea where it meets the bow)
-      if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1)
-        water.surf.AddShip(u.id, blueprint, model, position, orientation, riding ? rode.rise : 0.0f, riding ? rode.slopeX : 0.0f, riding ? rode.slopeZ : 0.0f);
+      if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) ask.wants |= UnitAsk::Spray;
       // ripples where it floats, hovers or wades in the water (what the army sees)
-      if (u.Seen() && !asRemembered && !extraView) water.ripples.AddHull(u.id, position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
+      if (u.Seen() && !asRemembered && !extraView) ask.wants |= UnitAsk::Ripples;
       // [floatfoam] (what floats, for the modern water: no foam slab under its floats)
-      if (u.Seen() && !asRemembered) water.AddAfloat(position, orientation, model->boundsMin * model->scale, model->boundsMax * model->scale);
+      if (u.Seen() && !asRemembered) ask.wants |= UnitAsk::Afloat;
       // a wake, when it goes on the water: by how far it has come since the frame before
-      if (haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) {
-        // [wakeway] What a ship's wake is laid from - how fast it goes, how far it has come, where it has been - is kept by
-        // the game's own frames alone: a side picture (the minimap's ground, redrawn now and then with the last whole beat's
-        // clock) and a further view read it and leave it, so that none of them can set a ship's clock ahead of the frames'.
-        const bool keeps = !sidePicture && !extraView;
-        Moving& m = moving_[u.id];
-        const double dt = keeps ? clock_ - m.clock : 0;
-        if (dt > 1e-4 && dt < 1.0) m.speed += (Length(position - m.place) / static_cast<float>(dt) - m.speed) * 0.2f;
-        if (dt > 1e-4 && dt < 1.0) m.odometer += Length(Vec3{position.x - m.place.x, 0, position.z - m.place.z});  // [wakes]
-        if (dt >= 1.0 || dt < 0) {
-          m.speed = 0;
-          m.trailCount = 0;
-        }
-        if (dt != 0) {
-          m.place = position;
-          m.clock = clock_;
-        }
-        const bool overWater = map.Height(Clamp(position.x, 0, static_cast<float>(map.width)), Clamp(position.z, 0, static_cast<float>(map.height))) < map.water.elevation - 0.15f;
-        if (m.speed > 0.4f && overWater) {
-          const Vec3 back = Rotate(orientation, {0, 0, -1});
-          const Vec3 level = Normalize(Vec3{back.x, 0, back.z});
-          const float halfX = (model->boundsMax.x - model->boundsMin.x) * 0.5f * model->scale, halfZ = (model->boundsMax.z - model->boundsMin.z) * 0.5f * model->scale;
-          const Vec3 stern{position.x + level.x * halfZ * 0.6f, map.water.elevation + 0.03f, position.z + level.z * halfZ * 0.6f};
-          // where it has been: a place kept every third of a second, the wake laid along them
-          // ([wakes] the remade wake: where its middle has been, at least a tenth of the way the wake needs from the last,
-          // so that the twelve kept reach the wake's end behind a large slow ship too)
-          const float length = std::min(m.speed * 1.8f, 14.0f) + halfZ, strength = std::min(m.speed / 2.5f, 1.0f);
-          const bool remade = wakesRemade && look == Look::Modern;
-          const Vec3 kept = remade ? Vec3{position.x, stern.y, position.z} : stern;
-          const bool spaced = !remade || m.trailCount == 0 ||
-                              Length(Vec3{kept.x - m.trail[0].x, 0, kept.z - m.trail[0].z}) >= std::max(0.5f, (length + halfZ * 0.6f) * 0.1f);
-          if (keeps && ((clock_ - m.trailClock > 0.33 && spaced) || m.trailCount == 0)) {
-            for (int k = std::min(m.trailCount, 11); k > 0; --k) m.trail[k] = m.trail[k - 1];
-            m.trail[0] = kept;
-            m.trailCount = std::min(m.trailCount + 1, 12);
-            m.trailClock = clock_;
-          }
-          Vec3 places[13];
-          places[0] = kept;
-          for (int k = 0; k < m.trailCount; ++k) places[k + 1] = m.trail[k];
-          if (remade) wakes.AddPathRemade(places, m.trailCount + 1, halfZ * 0.6f, level, length, halfX * 0.7f, strength, m.odometer);
-          else if (m.trailCount >= 2) wakes.AddPath(places, m.trailCount + 1, length, halfX * 0.7f, strength);
-          else wakes.Add(stern, level, length, halfX * 0.7f, strength);
-        } else if (keeps && wakesRemade && look == Look::Modern) {
-          // [wakeway] (a ship that has stopped, or gone aground: the way it came is let go of. Kept, it was the way of the
-          // next wake too: a ship that turned where it lay and went on drew its wake along the old way, beside itself and
-          // at the old heading - Chris's test of 18 November, "the wakes imprint in a spot then disappear and/or lag behind
-          // the ship".)
-          m.trailCount = 0;
-        }
-      }
+      if (haveMap_ && map.water.present && u.Seen() && std::fabs(position.y - map.water.elevation) < 0.4f) ask.wants |= UnitAsk::Wake;
       // [hulls] a ship sunk a little into the lifted sea: where the waves meet its hull (the water's shader: the white water
       // round it, its hull under the surface hidden by the sea; ocean.h, Ocean::AddHull), its waterline as its box's
-      if (riding && sunk > 0 && u.Seen() && fractionComplete >= 1) ListHull(u.id, model, position, orientation, rode);
+      if (riding && sunk > 0 && u.Seen() && fractionComplete >= 1) ask.wants |= UnitAsk::Hull;
+      if (riding) ask.rode = rode;
+      AskUnit(ask);  // [unitwork]
       centre = position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
       radius = Length(model->boundsMax - model->boundsMin) * 0.5f * model->scale;
       // [pick] its selection box (the original's: the top share of the mesh's box its blueprint picks, scaled; a naval factory's
@@ -5066,6 +5019,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       pickables_.push_back(p);
     }
   }
+  EndUnits();  // [unitwork]
   // remembered buildings that are gone (destroyed where the army did not see it): each stays, as
   // it was last seen, until the army sees the place again and finds it gone
   // (what one army remembers is not another's: a new focus army begins with none)
@@ -5382,7 +5336,7 @@ void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string&
   UnitKind& kind = KindKept(u.blueprint, model, frame.blueprints->size());  // [unitkinds]
   if (!kind.path) kind.path = &models.UnitBlueprintPath(blueprint);
   const std::string& path = *kind.path;
-  if (!kind.feet) kind.feet = &trackField.FootBones(model, path);
+  if (!kind.feet) kind.feet = &trackField.FootBones(model, path);  // ([unitwork] looked up ahead: KnowTracks)
   Vec3 feet[8];
   float turns[8] = {};  // [hdprints] (how far each foot is turned from the unit's way, from its rest: its own sole turned with it)
   int footCount = 0;

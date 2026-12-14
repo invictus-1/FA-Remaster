@@ -56,6 +56,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -124,6 +125,11 @@ class DeepTracks {
   };
   void AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 position, const Quat& orientation, Vec3 size,
                const Vec3* feet = nullptr, int footCount = 0, const Model* model = nullptr, const float* footTurns = nullptr, Kind* kind = nullptr);
+  // [unitwork] The unit's kind looked up ahead, as AddUnit would (its blueprint read, its pictures made): with it AddUnit
+  // reads no file and makes no texture.
+  void Know(const std::string& blueprintPath, const Model* model, Kind* kind);
+  // [unitwork] All that AddUnit changes (World::WorkUnits' check).
+  auto UnitState() { return std::tie(stamps_, walkers_, unitPrints_, moving_, feet_, lines_, lastPressed_); }
   // A print a script lays under a unit (CreateSplatOnBone): its picture's name, its middle on the ground, its
   // size (world units) and heading (radians, as decals take it). True: it is pressed into the field (the caller
   // lays no picture of it); false: off, or its picture is not there.
@@ -176,6 +182,7 @@ class DeepTracks {
     int level = -1;
     float clip[4] = {-1e9f, -1e9f, 1e9f, 1e9f};
     float base = 0;        // shape 5: [churn] the level its bowl is dug from (world units; at or below the ground)
+    bool operator==(const Stamp&) const = default;  // [unitwork] (its check)
   };
   struct Vertex {
     float x, y;              // in the atlas, -1..1
@@ -209,6 +216,7 @@ class DeepTracks {
   struct Moving {            // a unit pressing its outline: where it last pressed, the frame it was last seen
     float x, z;
     uint32_t seen;
+    bool operator==(const Moving&) const = default;  // [unitwork] (its check)
   };
   struct Feet {              // a walker's feet
     float height[8] = {};    // each one's height over the ground last frame
@@ -221,6 +229,7 @@ class DeepTracks {
     double stepped = -1e30;  // when a foot was last set down
     float walked = 0;        // (its feet not seen setting down: how far it went since its last print, and on which side)
     float side = 1;
+    bool operator==(const Feet&) const = default;  // [unitwork] (its check)
   };
   struct Line {              // a line of tread prints: where its last piece ends (its front), when it was last continued
     float x, z;
@@ -228,6 +237,7 @@ class DeepTracks {
     gfx::Texture texture;
     int phase = 0;           // [hdprints] a unit's own tread: which part of its picture the last piece was (parts: PressPrint)
     int strip = -1;          // [treadlines] which of its picture's treads it is (-1: all of the picture)
+    bool operator==(const Line&) const = default;  // [unitwork] (its check)
   };
   struct Picture {           // a print's picture, and the rows of it its alpha covers (as shares of its height from
     gfx::Texture texture;    // its top: the game's short treads lie at the bottom of a large square)

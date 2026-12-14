@@ -43,6 +43,7 @@ struct Buffer {
 struct Texture {
   uint32_t id = 0;
   explicit operator bool() const { return id != 0; }
+  bool operator==(const Texture&) const = default;
 };
 struct Pipeline {
   uint32_t id = 0;

@@ -41,6 +41,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "camera.h"
@@ -613,6 +614,7 @@ class Ocean {
     float rise = 0, slopeX = 0, slopeZ = 0;
   };
   bool BobAt(float x, float z, float size, Bob* out) const;
+  auto UnitState() { return std::tie(hulls_); }  // [unitwork] (all that AddHull changes)
   // [bobahead] The same for many at once, ahead of the asking: each place's sum worked out on the pool and kept, so that BobAt
   // asked for it in this frame finds it there (the same numbers bit for bit). `bobThreads` 1 (the default until its gain
   // is measured): not done, each sum when it is asked for, as before; 0: done (viewer --bob-threads 0). Frames' thread alone.
@@ -745,6 +747,7 @@ class Ocean {
   // [hulls] the hulls listed this frame (AddHull), and how many the shader was told of
   struct Hull {
     float x, z, fx, fz, halfLength, halfBeam, speed, waterline, slopeX, slopeZ, away;
+    bool operator==(const Hull&) const = default;  // [unitwork] (its check)
   };
   std::vector<Hull> hulls_;
   int hullCount_ = 0;

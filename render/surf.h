@@ -44,12 +44,14 @@
 // Off: nothing is made or done, and the water's shader is built without SURF (the same source as before).
 #pragma once
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -408,6 +410,10 @@ class Surf {
   // the lifted waves it rides (World::RideWaves; 0 on the flat sheet): the spray leaves the sea where it meets the bow.
   void AddShip(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, float rise = 0,
                float slopeX = 0, float slopeZ = 0);
+  // [unitwork] Whether AddShip would look at a unit there at all; and its kind looked up ahead (its blueprint read).
+  bool Asks(Vec3 position) const { return on_ && !side_ && sprayStrength > 0 && std::fabs(position.y - level_) <= 0.6f; }
+  void Know(const std::string& blueprint) { KindOf(blueprint); }
+  auto UnitState() { return std::tie(ships_, puffs_, seed_, ships); }  // [unitwork] (all that AddShip changes)
   // Before the scene's pass: spray thrown on the rocks where a wave arrives now, what is over let go of, the rest
   // handed to the card (its shader made the first time).
   void Prepare(const View& view);
@@ -481,11 +487,13 @@ class Surf {
     float born = 0, life = 1, size0 = 0.2f, size1 = 1, strength = 0.3f;
     int kind = 0;   // 0 spray (drops, falling back), 1 mist (drifting off with the wind), 2 a ship's bow spray (as 0)
     float seed = 0;
+    bool operator==(const Puff&) const = default;  // [unitwork] (its check)
   };
   struct Ship {
     Vec3 place, velocity;
     float seen = -1, carry = 0;
     float slam = 0;  // where it is in its pitching (cycles)
+    bool operator==(const Ship&) const = default;  // [unitwork] (its check)
   };
   struct Kind {
     bool ship = false;
