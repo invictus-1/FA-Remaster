@@ -616,7 +616,7 @@ void World::RestartGame() {
   selections_.clear();
   shotsByUnit_.clear();
   // the lamps' levels as they faded
-  lampLevels_.clear();
+  lampLevels_.Clear();
   lampClock_ = -1;
   lampUnits_ = lampUnitsBefore_ = 0;
   lampUnitsSmooth_ = 0;
@@ -695,7 +695,7 @@ void World::ForgetPlay() {
   hullsSeen_.clear();
   deaths_.clear();
   deathsTold_.clear();
-  lampLevels_.clear();
+  lampLevels_.Clear();
   lampClock_ = -1;
   clock_ = 0;
   time_ = 0;
@@ -1377,8 +1377,8 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
       // the UNITS that shine one into the square, not by the beams: the first unit there keeps all
       // its beams, the next three one each, so that in a crowd every unit has its cone and none a
       // whole column goes dark because one engineer's three beams filled the square)
-      const auto found = lampSquares_.find(square);
-      const uint32_t count = found == lampSquares_.end() ? 0 : found->second;
+      const uint32_t* found = lampSquares_.Find(square);
+      const uint32_t count = found ? *found : 0;
       const uint32_t beamUnits = count & 0xffffu, others = count >> 16;
       if (light.cone > 0) {
         if (beamUnits >= 4) continue;
@@ -1491,8 +1491,8 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
       NightNote(lampKey, 1);
     }
     if (steadyLamps && lampKey) {
-      const auto level = lampLevels_.find(lampKey);
-      litBefore = litBefore || (level != lampLevels_.end() && level->second.level > 0.5f);
+      const LampLevel* level = lampLevels_.Find(lampKey);
+      litBefore = litBefore || (level && lampStamp_ - level->seen <= 1 && level->level > 0.5f);
     }
   }
   if (steadyLamps) {  // [nightlight] (the crowded squares' order: a building's lamps first, then those lit before)
@@ -1507,7 +1507,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
     // (a beam's square is counted once for the unit, however many of its beams lie in it)
     bool counted = false;
     for (size_t k = 0; takenBeam[i] && k < i; ++k) counted = counted || (takenBeam[k] && taken[k] == taken[i]);
-    if (!counted) lampSquares_[taken[i]] += takenBeam[i] ? 1u : 0x10000u;
+    if (!counted) *lampSquares_.Make(taken[i]).first += takenBeam[i] ? 1u : 0x10000u;
   }
 }
 
@@ -1528,51 +1528,14 @@ void World::FlushLamps() {
     // (the order as one number a lamp, sorted by itself: the squares' order from 2 down, then the unit's number - 0 for
     // none, 33 bits at the most - then the lamp's place in the list, which stands for the call of AddLamps it came from
     // too: each call's lamps lie together, later calls' after them)
-    constexpr uint64_t kPlace = (uint64_t{1} << 29) - 1;
     lampOrder_.resize(pendingLamps_.size());
     for (size_t i = 0; i < pendingLamps_.size(); ++i) {
       const PendingLamp& l = pendingLamps_[i];
       lampOrder_[i] = static_cast<uint64_t>(2 - l.order) << 62 | (l.key >> 8) << 29 | i;
     }
     std::sort(lampOrder_.begin(), lampOrder_.end());
-    auto order = [&](size_t k) { return static_cast<size_t>(lampOrder_[k] & kPlace); };
     std::vector<uint8_t>& allowed = lampAllowed_;
-    allowed.assign(pendingLamps_.size(), 1);
-    for (size_t i = 0; i < lampOrder_.size();) {
-      // one unit's lamps (they do not cut each other: counted into the squares after all of them)
-      size_t j = i;
-      while (j < lampOrder_.size() && pendingLamps_[order(j)].unit == pendingLamps_[order(i)].unit) ++j;
-      uint64_t taken[16];
-      bool takenBeam[16];
-      size_t takenCount = 0;
-      for (size_t k = i; k < j; ++k) {
-        const PendingLamp& l = pendingLamps_[order(k)];
-        const auto found = lampSquares_.find(l.square);
-        const uint32_t count = found == lampSquares_.end() ? 0 : found->second;
-        const uint32_t beamUnits = count & 0xffffu, others = count >> 16;
-        if (l.beam) {
-          bool ownHere = false;
-          for (size_t t = 0; t < takenCount; ++t) ownHere = ownHere || (takenBeam[t] && taken[t] == l.square);
-          if (beamUnits >= 4 || (beamUnits >= 1 && ownHere)) {
-            allowed[order(k)] = 0;
-            continue;
-          }
-        } else if (others >= 2) {
-          allowed[order(k)] = 0;
-          continue;
-        }
-        if (takenCount < 16) {
-          taken[takenCount] = l.square;
-          takenBeam[takenCount++] = l.beam;
-        }
-      }
-      for (size_t t = 0; t < takenCount; ++t) {
-        bool counted = false;
-        for (size_t u = 0; takenBeam[t] && u < t; ++u) counted = counted || (takenBeam[u] && taken[u] == taken[t]);
-        if (!counted) lampSquares_[taken[t]] += takenBeam[t] ? 1u : 0x10000u;
-      }
-      i = j;
-    }
+    AllowLamps(pendingLamps_, lampOrder_, &lampSquares_, &allowed);
     std::vector<float>& hullShares = lampShares_;
     hullShares.clear();
     if (hullShare) ShareHullGlows(allowed, &hullShares);  // [hullglow]
@@ -1580,13 +1543,16 @@ void World::FlushLamps() {
       const PendingLamp& l = pendingLamps_[i];
       const float target = allowed[i] ? 1.0f : 0.0f;
       float level = target;
+      LampLevel* lamp = nullptr;
       if (l.key) {
-        auto [it, made] = lampLevels_.try_emplace(l.key);
-        LampLevel& kept = it->second;
+        auto [at, made] = lampLevels_.Make(l.key);
+        LampLevel& kept = *at;
+        if (!made && lampStamp_ - kept.seen > 2) kept = LampLevel{}, made = true;  // (gone since: as if never seen)
         if (made) kept.level = target;
         else kept.level = kept.level < target ? std::min(kept.level + step, target) : std::max(kept.level - step, target);
         kept.seen = lampStamp_;
         level = kept.level;
+        lamp = at;
       }
       const float shown = level * l.weight;
       NightNote(l.key, shown);
@@ -1599,19 +1565,17 @@ void World::FlushLamps() {
         // [glowsteady] (Chris's third test, 2026-11-05: "the orange light on the ground" by every factory "flickers around a lot
         // ... like 10 factories all flashing at once", "a pulsating mist"; Unit Glow at Night off stopped it) the share eased as
         // the lamp's level is, over a quarter of a second, not set afresh each frame
-        if (l.key) {
-          auto kept = lampLevels_.find(l.key);
-          if (kept != lampLevels_.end()) {
-            float& s = kept->second.share;
-            s = s < 0 ? shared : s < shared ? std::min(s + step, shared) : std::max(s - step, shared);
-            shared = s;
-          }
+        if (lamp) {
+          float& s = lamp->share;
+          s = s < 0 ? shared : s < shared ? std::min(s + step, shared) : std::max(s - step, shared);
+          shared = s;
         }
         lights.Add(l.at, l.radius, l.color * (shown * shared), &l.origin, l.air);
       }
     }
-    // (what was not asked for this frame nor the one before is let go: its unit gone, or beyond the reach)
-    for (auto it = lampLevels_.begin(); it != lampLevels_.end();) it = lampStamp_ - it->second.seen > 1 ? lampLevels_.erase(it) : std::next(it);
+    // (what was not asked for this frame nor the one before is let go: its unit gone, or beyond the reach. Where it is
+    // looked up it counts as gone at once; its room is given back every 64 frames)
+    if (lampStamp_ % 64 == 0) lampLevels_.Keep([&](const LampLevel& l) { return lampStamp_ - l.seen <= 1; });
     pendingLamps_.clear();
   }
   // (MOHO64_DEBUG_NIGHTLIGHT)
@@ -1636,67 +1600,19 @@ void World::FlushLamps() {
   }
 }
 
-// [hullglow] (hullShare) Each hull glow's share where glows lie over each other: every glow lit this frame (by the crowded
-// squares' rule, `allowed`, and its weight) laid on a grid of small squares as the shaders fade a light (lighting.h: 1 at
-// its middle, nothing at its reach), and each glow given 1 / n of 1 + ln(n) of itself, n the glows' worth lying where it
-// stands (itself included: alone, n is 1 and it stays as it was). Sixteen glows on one place light it as 3.8 of them, not
-// 16; two a reach apart do not touch each other. Costs a few squares per small unit's glow, a few hundred per building's.
-// [buildingglow] A structure's glow under the structures' rule (PendingLamp::building) counts only the structures' glows
-// lying where it stands (a second grid of theirs alone) and takes its share to the power hullBuildingShare.
+// [hullglow] (hullShare) Each lamp's share where hull glows lie over each other (GlowShares; 1 for all others): of the glows
+// lit this frame, by the crowded squares' rule (`allowed`) and their weight. Empty with fewer than two of them.
 void World::ShareHullGlows(const std::vector<uint8_t>& allowed, std::vector<float>* shares) {
   shares->clear();
-  float x0 = 1e30f, z0 = 1e30f, x1 = -1e30f, z1 = -1e30f;
-  size_t hulls = 0;
+  glowShares_.glows.clear();
   for (size_t i = 0; i < pendingLamps_.size(); ++i) {
     const PendingLamp& l = pendingLamps_[i];
-    if (!l.hull || !allowed[i] || l.weight <= 0 || !(l.radius > 0)) continue;
-    ++hulls;
-    x0 = std::min(x0, l.at.x - l.radius), x1 = std::max(x1, l.at.x + l.radius);
-    z0 = std::min(z0, l.at.z - l.radius), z1 = std::max(z1, l.at.z + l.radius);
+    if (!l.hull || !allowed[i] || !(l.weight > 0) || !(l.radius > 0)) continue;
+    glowShares_.glows.push_back({l.at.x, l.at.z, l.radius, l.weight, l.building, static_cast<uint32_t>(i)});
   }
-  if (hulls < 2) return;
-  // (squares of two world units, larger where the glows spread over more than 512 of them)
-  // ([glowsteady] fixed to the world: a power of two times two units, its corners on multiples of it. Laid from the glows' own
-  // extent, the squares slid with every unit that moved at the edge and changed size with the extent, and each glow's share,
-  // read at its square, jumped from frame to frame: the glows pulsed)
-  float cell = 2;
-  while (cell < std::max(x1 - x0, z1 - z0) / 512) cell *= 2;
-  x0 = std::floor(x0 / cell) * cell;
-  z0 = std::floor(z0 / cell) * cell;
-  const int cols = static_cast<int>((x1 - x0) / cell) + 1, rows = static_cast<int>((z1 - z0) / cell) + 1;
-  hullField_.assign(static_cast<size_t>(cols) * static_cast<size_t>(rows), 0.0f);
-  hullBuildingField_.assign(hullField_.size(), 0.0f);  // [buildingglow]
-  auto fade = [](float far2) { return far2 >= 1 ? 0.0f : (1 - far2) * (1 - far2) / (1 + 4 * far2); };
-  for (size_t i = 0; i < pendingLamps_.size(); ++i) {
-    const PendingLamp& l = pendingLamps_[i];
-    if (!l.hull || !allowed[i] || l.weight <= 0 || !(l.radius > 0)) continue;
-    const int a = std::max(static_cast<int>((l.at.x - l.radius - x0) / cell), 0), b = std::min(static_cast<int>((l.at.x + l.radius - x0) / cell), cols - 1);
-    const int c = std::max(static_cast<int>((l.at.z - l.radius - z0) / cell), 0), d = std::min(static_cast<int>((l.at.z + l.radius - z0) / cell), rows - 1);
-    const float inv = 1 / (l.radius * l.radius);
-    for (int z = c; z <= d; ++z) {
-      const float dz = z0 + (static_cast<float>(z) + 0.5f) * cell - l.at.z;
-      for (int x = a; x <= b; ++x) {
-        const float dx = x0 + (static_cast<float>(x) + 0.5f) * cell - l.at.x;
-        const size_t at = static_cast<size_t>(z) * static_cast<size_t>(cols) + static_cast<size_t>(x);
-        const float here = l.weight * fade((dx * dx + dz * dz) * inv);
-        hullField_[at] += here;
-        if (l.building) hullBuildingField_[at] += here;  // [buildingglow]
-      }
-    }
-  }
+  if (!glowShares_.Work(std::clamp(hullBuildingShare, 0.0f, 1.0f), &glowsShare_)) return;
   shares->assign(pendingLamps_.size(), 1.0f);
-  for (size_t i = 0; i < pendingLamps_.size(); ++i) {
-    const PendingLamp& l = pendingLamps_[i];
-    if (!l.hull || !allowed[i] || l.weight <= 0 || !(l.radius > 0)) continue;
-    // (where it stands, less what its own square's middle took of it short of its full 1: alone, n is its own weight)
-    const int x = std::clamp(static_cast<int>((l.at.x - x0) / cell), 0, cols - 1), z = std::clamp(static_cast<int>((l.at.z - z0) / cell), 0, rows - 1);
-    const float dx = x0 + (static_cast<float>(x) + 0.5f) * cell - l.at.x, dz = z0 + (static_cast<float>(z) + 0.5f) * cell - l.at.z;
-    const std::vector<float>& field = l.building ? hullBuildingField_ : hullField_;  // [buildingglow]
-    const float n = field[static_cast<size_t>(z) * static_cast<size_t>(cols) + static_cast<size_t>(x)] +
-                    l.weight * (1 - fade((dx * dx + dz * dz) / (l.radius * l.radius)));
-    if (n > 1) (*shares)[i] = (1 + std::log(n)) / n;
-    if (l.building && n > 1) (*shares)[i] = std::pow((*shares)[i], std::clamp(hullBuildingShare, 0.0f, 1.0f));  // [buildingglow]
-  }
+  for (size_t k = 0; k < glowsShare_.size(); ++k) (*shares)[glowShares_.glows[k].lamp] = glowsShare_[k];
 }
 
 // [snow ground] The map's props as the snow's shelter sees them (snow_ground.h), made the first time they are wanted: each
@@ -2187,7 +2103,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   pendingLamps_.clear();
   pendingUnits_ = 0;
   if (moving_.size() > 60000) moving_.clear();  // (entity ids pile up over a long game)
-  lampSquares_.clear();
+  lampSquares_.Clear();
   // (volume explosions, volume_blasts.h: on in the modern look; while on they hear of every flash a script makes)
   volumesOn_ = volumeExplosions && look == Look::Modern && haveMap_;
   particles.volumesOn = volumesOn_;

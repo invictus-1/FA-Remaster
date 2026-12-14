@@ -31,6 +31,7 @@
 #include "exhausts.h"  // (unitsfx)
 #include "clouds.h"
 #include "debris.h"
+#include "lamp_rules.h"
 #include "motion.h"
 #include "movement_dust.h"
 #include "planet_air.h"
@@ -1827,7 +1828,7 @@ class World {
   void LoadBrackets();
   void AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model);
   int lampUnits_ = 0, lampUnitsBefore_ = 0;  // units whose lamps were lit this frame, and the frame before
-  std::unordered_map<uint64_t, uint32_t> lampSquares_;  // lamps lit this frame per small square of ground: beams, others
+  FlatMap<uint32_t> lampSquares_;  // lamps lit this frame per small square of ground: beams, others
   // [nightlight] (steadyLamps) the lamps of this frame as AddLamps placed them, lit by FlushLamps once all are in; each
   // keyed lamp's level (0 off .. 1 on) as it fades, and the frame's clock it was last moved on at
   struct PendingLamp {
@@ -1844,8 +1845,8 @@ class World {
     float air = 1;         // [hullglow] its share in the air (Lights::Add)
     bool building = false; // [buildingglow] a structure's glow, by the structures' rule (shared with theirs alone)
   };
-  std::vector<float> hullField_;  // [hullglow] (hullShare) how many hull glows' worth of light lies on each square, FlushLamps
-  std::vector<float> hullBuildingField_;  // [buildingglow] the same, of the structures' glows alone
+  GlowShares glowShares_;  // [hullglow] (hullShare) the glows lit this frame and what each keeps, FlushLamps
+  std::vector<float> glowsShare_;
   void ShareHullGlows(const std::vector<uint8_t>& allowed, std::vector<float>* shares);
   std::vector<PendingLamp> pendingLamps_;
   // (FlushLamps' lists, kept from frame to frame: the lamps' order, which of them the crowded squares allow, the hull
@@ -1859,7 +1860,7 @@ class World {
     uint32_t seen = 0;  // (frameStamp_ it was last asked for)
     float share = -1;   // [glowsteady] its hull glow's share where glows overlap, eased (ShareHullGlows; -1: not yet)
   };
-  std::unordered_map<uint64_t, LampLevel> lampLevels_;
+  FlatMap<LampLevel> lampLevels_;  // (one not seen for two frames counts as gone: FlushLamps)
   double lampClock_ = -1;
   uint32_t lampStamp_ = 0;
   float lampUnitsSmooth_ = 0;  // lampUnitsBefore_ eased over frames (the most a unit lights, without steps)
