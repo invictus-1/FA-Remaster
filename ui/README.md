@@ -1384,7 +1384,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   mouse; the right button in ANY command mode does the same when it is let go (kind 7,
   GetRightMouseButtonAction 0x81ed31; kept at the press 0x870f43, given at the release 0x8710a0): a
   right click ends an order's or a building's mode and orders nothing, and in the mode "ping" it
-  pings; `GetMouseWorldPos` is the place under the mouse in the world view that last heard an
+  pings; another selection ends a mode the same way, after the script has heard of the selection
+  (CWldSession::SetSelection 0x8964d1; `tests/command_mode_selection.lua`); `GetMouseWorldPos` is the place under the mouse in the world view that last heard an
   event (the session's cursor info, written by each view's cursor update 0x86f520; read by
   0x842c30), so over the minimap it is the minimap's place; a world view's `Project` gives the
   point from the view's own top left corner (0x872ea0: Width and Height only; the scripts add

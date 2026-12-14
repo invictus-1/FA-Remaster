@@ -10,6 +10,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 Entries = {
     { date = "2026-12-14", lines = {
         "Fixed: the game could crash in the second match played without closing the program in between.",
+        "Selecting something else puts away an order's button or a building in your hand, as in the original. Before, clicks could go on giving orders and select nothing.",
     } },
     { date = "2026-12-13", lines = {
         "A replay opened before shows the moments on its time bar at once: they are kept. A game of your own has them ready for its score screen and its replay without playing it through a second time.",

@@ -412,7 +412,9 @@ void ReportSelection(lua_State* L, const std::vector<UserUnit*>& before, const s
 // CWldSession::SetSelection (0x896140) tells its listeners every time, changed or not (0x896352 -> 0x8986f0, the
 // SelectionListener among them: 0x869060 calls OnSelectionChanged), and only the set of ids it hands the simulation
 // (0x8964cf) and UI_EndCommandMode (0x8964d1) wait for something added or removed (0x89638d); ours keeps its other
-// callers' old way (nothing when nothing changes).
+// callers' old way (nothing when nothing changes). The command mode (an order's button, a building to place) ends
+// AFTER the script has heard of the selection: OnSelectionChanged still sees the mode, and when a unit of the
+// selection died while others stay it starts the mode anew a moment later (gamemain.lua, a forked thread).
 std::vector<uint32_t> IdsOf(const std::vector<UserUnit*>& units) {
   std::vector<uint32_t> ids;
   for (const UserUnit* u : units) ids.push_back(u->view.id);
@@ -430,7 +432,9 @@ void SetSelection(lua_State* L, std::vector<UserUnit*> now, bool always = false)
   // (IdleUnitSelector::OnEvent 0x865540: another selection, and +idle +goto begins anew)
   if (store.idleSteps && store.idleSteps->units != IdsOf(store.selection)) store.idleSteps.reset();
   store.selectionSetSize = store.selection.size();  // (0x89637b .. 0x896387)
+  const std::vector<uint32_t> ids = IdsOf(store.selection);  // (the script may select again in between)
   ReportSelection(L, before, store.selection);
+  if (UserState::From(L)->gameInterface && ids != IdsOf(before)) EndScriptCommandMode(L);
 }
 
 // --- globals ---
