@@ -15,6 +15,7 @@
 //    copied from a CPU-side heap of their own at each dispatch. A storage target is in the
 //    unordered-access state from a dispatch that writes it until a dispatch reads it or a pass begins.
 #include "card_memory.h"  // (photofix2)
+#include "frame_pages.h"  // [framepages]
 #include "gfx.h"
 #include "marks.h"
 #include "gfx_vulkan_dxc.h"
@@ -202,7 +203,6 @@ struct Page {
   Com<ID3D12Resource> resource;
   uint8_t* cpu = nullptr;
   D3D12_GPU_VIRTUAL_ADDRESS gpu = 0;
-  size_t size = 0;
 };
 
 struct Span {
@@ -299,8 +299,7 @@ struct FrameSlot {
   Com<ID3D12CommandAllocator> allocator;
   Com<ID3D12Resource> backBuffer;
   uint64_t fence = 0;
-  std::vector<Page> pages;
-  size_t page = 0, offset = 0;
+  FramePages<Page> pages;  // [framepages]
   uint32_t descriptorsUsed = 0;
   std::unordered_map<TableKey, uint32_t, TableHash> tables;
   std::vector<Com<IUnknown>> garbage;
@@ -312,8 +311,7 @@ struct FrameSlot {
   std::vector<Com<ID3D12CommandAllocator>> moreAllocators;
   size_t moreUsed = 0;
   struct RecorderRoom {
-    std::vector<Page> pages;
-    size_t page = 0, offset = 0;
+    FramePages<Page> pages;
     std::unordered_map<TableKey, uint32_t, TableHash> tables;
   };
   std::vector<RecorderRoom> recorders;
@@ -493,7 +491,7 @@ class D3D12Device final : public Device {
   void SetTargets(UINT count, const D3D12_CPU_DESCRIPTOR_HANDLE* rtv, const D3D12_CPU_DESCRIPTOR_HANDLE* dsv);
   bool NextList(ID3D12GraphicsCommandList** list, ID3D12GraphicsCommandList4** list4);
   void SetUp(ID3D12GraphicsCommandList* list, const DrawSet& s);
-  Span AllocateIn(std::vector<Page>& pages, size_t& page, size_t& offset, size_t pageSize, size_t size, size_t align);
+  Span AllocateIn(FramePages<Page>& pages, size_t pageSize, size_t size, size_t align);
 
   // (photomode) SetPhotoWindow: the picture and the depth a frame draws its window into while it is on, their size;
   // binding them as the window's pass (BeginFrame, BeginPass)
@@ -896,7 +894,7 @@ class D3D12Device::ParallelRecorder final : public Recorder {
     if (slot < 0 || slot >= kCbSlots || !size) return;
     const uint32_t padded = (size + 255u) & ~255u;
     FrameSlot::RecorderRoom& room = d_->frames_[d_->cur_].recorders[static_cast<size_t>(index_)];
-    const Span s = d_->AllocateIn(room.pages, room.page, room.offset, kRecorderPageSize, padded, 256);
+    const Span s = d_->AllocateIn(room.pages, kRecorderPageSize, padded, 256);
     if (!s.cpu) return;
     std::memcpy(s.cpu, data, size);
     list_->SetGraphicsRootConstantBufferView(static_cast<UINT>(slot), s.gpu);
@@ -2134,39 +2132,28 @@ void D3D12Device::Retire(IUnknown* object) {
 
 Span D3D12Device::Allocate(size_t size, size_t align) {
   FrameSlot& f = frames_[cur_];
-  return AllocateIn(f.pages, f.page, f.offset, kPageSize, size, align);
+  return AllocateIn(f.pages, kPageSize, size, align);
 }
 
 // [mcrec] (the frame's own pages, or a recorder's: Allocate's work, on any thread for a recorder's)
-Span D3D12Device::AllocateIn(std::vector<Page>& pages, size_t& page, size_t& offset, size_t pageSize, size_t size, size_t align) {
-  for (;;) {
-    if (page < pages.size()) {
-      Page& p = pages[page];
-      size_t at = (offset + align - 1) / align * align;
-      if (at + size <= p.size) {
-        offset = at + size;
-        return {p.cpu + at, p.gpu + at, p.resource.Get(), at};
-      }
-      ++page;
-      offset = 0;
-      continue;
-    }
-    Page p;
-    p.size = std::max(pageSize, (size + 65535) / 65536 * 65536);
+Span D3D12Device::AllocateIn(FramePages<Page>& pages, size_t pageSize, size_t size, size_t align) {
+  const auto at = pages.Take(size, align, pageSize, [this](size_t bytes, Page* p) {
     D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
-    D3D12_RESOURCE_DESC rd = BufferResourceDesc(p.size);
+    D3D12_RESOURCE_DESC rd = BufferResourceDesc(bytes);
     HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                  IID_PPV_ARGS(p.resource.Put()));
+                                                  IID_PPV_ARGS(p->resource.Put()));
     void* mapped = nullptr;
-    if (SUCCEEDED(hr)) hr = p.resource->Map(0, nullptr, &mapped);
+    if (SUCCEEDED(hr)) hr = p->resource->Map(0, nullptr, &mapped);
     if (FAILED(hr)) {
       Complain("allocating a frame upload page", hr);
-      return {};
+      return false;
     }
-    p.cpu = static_cast<uint8_t*>(mapped);
-    p.gpu = p.resource->GetGPUVirtualAddress();
-    pages.push_back(std::move(p));
-  }
+    p->cpu = static_cast<uint8_t*>(mapped);
+    p->gpu = p->resource->GetGPUVirtualAddress();
+    return true;
+  });
+  if (!at.page) return {};
+  return {at.page->cpu + at.offset, at.page->gpu + at.offset, at.page->resource.Get(), at.offset};
 }
 
 Buffer D3D12Device::CreateBuffer(const BufferDesc& desc) {
@@ -3359,7 +3346,17 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   LetGo(&f.garbage);  // [bgload] (was f.garbage.clear(): on the releaser's thread now)
   for (const auto& r : f.freedRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
   f.freedRanges.clear();
-  f.page = f.offset = 0;
+  // [framepages] (the slot's frame is done: its pages free again, those long idle let go of on the releaser's thread)
+  std::vector<Com<ID3D12Resource>> idle;
+  f.pages.Begin([&](Page& p) { idle.push_back(std::move(p.resource)); });
+  for (FrameSlot::RecorderRoom& r : f.recorders) r.pages.Begin([&](Page& p) { idle.push_back(std::move(p.resource)); });
+  LetGo(&idle);
+  size_t held = 0;
+  for (const FrameSlot& s : frames_) {
+    held += s.pages.Bytes();
+    for (const FrameSlot::RecorderRoom& r : s.recorders) held += r.pages.Bytes();
+  }
+  render::Mark("Direct3D 12: MB of main memory in the frames' upload pages", held >> 20, 0);
   render::Mark("Direct3D 12: descriptors of texture sets in a frame", f.descriptorsUsed, kRingDescriptors / kFrames);
   f.descriptorsUsed = 0;
   f.tables.clear();
@@ -3369,10 +3366,7 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   {  // [mcrec] the frame's first list is its own list again; the slot's further allocators and the recorders' room anew
     for (size_t i = 0; i < f.moreUsed; ++i) f.moreAllocators[i]->Reset();
     f.moreUsed = 0;
-    for (FrameSlot::RecorderRoom& r : f.recorders) {
-      r.page = r.offset = 0;
-      r.tables.clear();
-    }
+    for (FrameSlot::RecorderRoom& r : f.recorders) r.tables.clear();
     moreListsUsed_ = 0;
     order_.clear();
     parallel_ = 0;
