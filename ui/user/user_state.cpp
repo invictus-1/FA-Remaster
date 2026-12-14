@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 
@@ -16,6 +15,7 @@
 #include "user/retest.h"
 
 #include "core/log.h"
+#include "core/sim_heap.h"
 #include "core/vfs.h"
 #include "maui/control.h"
 #include "maui/font.h"
@@ -62,11 +62,9 @@ void LongFrameGcHook(lua_State* L, int end) {
     std::lock_guard<std::mutex> lock(g_liveStatesLock);
     ours = std::find(g_liveStates.begin(), g_liveStates.end(), owner) != g_liveStates.end();
   }
-  // (with the heap left after it, in MB: the size of the next one's work)
-  static std::set<std::string> names;
-  const std::string name = std::string(ours ? "(a Lua collection: the interface's state, " : "(a Lua collection: the simulation's state, ") +
-                           std::to_string(lua_getgccount(L) / 1024) + " MB left)";
-  LongFrames().Note(names.insert(name).first->c_str(), ms);
+  // (no text is made here: this may run inside the game's block of memory, which goes with the game)
+  LongFrames().Note(ours ? "a Lua collection: the interface's state" : "a Lua collection: the simulation's state", ms,
+                    lua_getgccount(L) / 1024);
 }
 
 // The chunks compiled ahead (UserState::PrecompileScripts): a registry table, file name -> its chunk.
@@ -193,6 +191,34 @@ std::string LongFrameLimit::Flush() {
                 held, from, kLines, heldLongestMs, heldLongestFrame);
   held = 0, heldLongestMs = 0, heldLongestFrame = 0;
   return buf;
+}
+
+void LongFrameLog::Add(const char* what, double ms, int leftMB) {
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
+  notes.push_back({what, ms, leftMB});
+}
+
+std::string LongFrameLog::Entry::Text() const {
+  return leftMB < 0 ? std::string(what) : "(" + std::string(what) + ", " + std::to_string(leftMB) + " MB left)";
+}
+
+std::string LongFrameCollectionForTests(Sim& sim, bool* outside) {
+  LongFrameLog& log = LongFrames();
+  std::vector<LongFrameLog::Entry>().swap(log.notes);  // (no room in it: the first note must grow it)
+  {
+    const simheap::InGame inGame(&sim);
+    for (int i = 0; i < 2; ++i) {  // (the cycle under way ends, then a whole one: Sim::CollectorStep's own call)
+      lua_gpg_gcdue(sim.L());
+      lua_gpg_gcstep(sim.L(), 1);
+    }
+  }
+  *outside = !log.notes.empty() && !simheap::Contains(log.notes.data());
+  std::string text;
+  for (const LongFrameLog::Entry& n : log.notes) {
+    if (simheap::Contains(n.what)) *outside = false;
+    text = n.Text();
+  }
+  return text;
 }
 
 void LongFrameLog::NoteAside(const std::string& what, double ms) {
