@@ -9,8 +9,11 @@
 -- - the same selection set again: the mode stays; while FAF's scripts ask for it (SetIgnoreSelection): it stays;
 -- - the fault itself: an order's mode, the selection dropped, then a click on a unit and a box select, and no order
 --   goes out;
--- - a unit of the selection dies while another stays: FAF's script brings the mode back (gamemain.lua).
--- Run it like orderlines.lua (a launched game with CheatsEnabled = "true", session_ai_cheats.lua), --frames 3000.
+-- - a unit of the selection dies while another stays: FAF's script brings the mode back (gamemain.lua), and a row of
+--   buildings being drawn with the button held is still placed; the last one dies: the mode is over;
+-- - Shift held: a second building is placed by the same mode; a control group called: the mode is over;
+-- - the selected unit is loaded by a transport (UserUnit::DeselectFromSessionSelection 0x8c06a0): the mode is over.
+-- Run it like orderlines.lua (a launched game with CheatsEnabled = "true", session_ai_cheats.lua), --frames 6000.
 local failed = 0
 local function check(what, got, want)
     if got == want then
@@ -150,6 +153,109 @@ ForkThread(function()
     check("one of the two selected died, the other stays selected", table.getn(left) == 1 and left[1] == b, true)
     check("the mode was ended and FAF's script brought it back", mode() .. ", " .. heard(), attack .. ", not cancelled")
     CM.EndCommandMode(true)
+
+    -- Shift: one mode, two buildings; then a control group
+    local cdr = GetArmyAvatars()[1]
+    local function types(u)
+        local list = {}
+        for _, order in u:GetCommandQueue() or {} do table.insert(list, order.type) end
+        return table.concat(list, " ")
+    end
+    local function press(at, mods)
+        local s = view:Project(at)
+        moho64ui_MouseMove(s.x, s.y)
+        WaitSeconds(0.3)
+        moho64ui_MouseButton("Left", true, s.x, s.y, mods)
+        moho64ui_MouseButton("Left", false, s.x, s.y, mods)
+        WaitSeconds(0.3)
+    end
+    SelectUnits({b})
+    ConExecute("UI_MakeSelectionSet 7")
+    SelectUnits({cdr})
+    local building = "build ueb1101"
+    CM.StartCommandMode("build", {name = "ueb1101"})
+    moho64ui_Key(306, "Shift", "down")
+    press({spot[1] + 2, spot[2], spot[3] + 12}, "Shift")
+    press({spot[1] + 12, spot[2], spot[3] + 12}, "Shift")
+    check("Shift: two buildings placed one after the other, the mode still on", types(cdr) .. ", " .. mode(), "BuildMobile BuildMobile, " .. building)
+    ends = {}
+    import("/lua/ui/game/selection.lua").ApplySelectionSet("7")
+    local group = GetSelectedUnits() or {}
+    check("a control group called: its unit is selected", table.getn(group) == 1 and group[1] == b, true)
+    check("and the mode is over", mode() .. ", " .. heard(), "none, not cancelled")
+    moho64ui_Key(306, "", "up")
+    SelectUnits({cdr})
+    IssueCommand("UNITCOMMAND_Stop")
+    WaitSeconds(0.5)
+
+    -- a builder of two dies while a row is being drawn with the button held
+    SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {spot[1] - 6, spot[2], spot[3]}, bpId = "uel0105", count = 1, yaw = 0}})
+    WaitSeconds(2)
+    local engineer = made("uel0105")[1]
+    check("an engineer is made", engineer ~= nil, true)
+    if engineer then
+        SelectUnits({engineer})
+        ConExecute("KillSelectedUnits")
+        SelectUnits({cdr, engineer})
+        CM.StartCommandMode("build", {name = "ueb1101"})
+        local from, to = view:Project({spot[1] + 2, spot[2], spot[3] + 12}), view:Project({spot[1] + 16, spot[2], spot[3] + 12})
+        moho64ui_MouseMove(from.x, from.y)
+        moho64ui_MouseButton("Left", true, from.x, from.y)
+        waited = 0
+        while selected() ~= 1 and waited < 50 do
+            WaitSeconds(0.1)
+            waited = waited + 1
+        end
+        for i = 1, 8 do
+            moho64ui_MouseMove(from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8)
+            WaitFrames(1)
+        end
+        check("the engineer died while the button was held, the building is in hand again", selected() .. ", " .. mode(), "1, " .. building)
+        moho64ui_MouseButton("Left", false, to.x, to.y)
+        WaitSeconds(0.5)
+        check("the row is placed", table.getn(cdr:GetCommandQueue() or {}) >= 2, true)
+        CM.EndCommandMode(true)
+        SelectUnits({cdr})
+        IssueCommand("UNITCOMMAND_Stop")
+    end
+
+    -- the only selected unit is loaded by a transport
+    SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {spot[1] + 16, spot[2], spot[3]}, bpId = "uea0107", count = 1, yaw = 0}})
+    WaitSeconds(2)
+    UISelectionByCategory("TRANSPORTATION", false, false, false, false)
+    local transport = (GetSelectedUnits() or {})[1]
+    check("a transport is made", transport ~= nil, true)
+    if transport then
+        SelectUnits({b})
+        local s = view:Project(transport:GetPosition())
+        moho64ui_MouseMove(s.x, s.y)
+        WaitSeconds(0.3)
+        moho64ui_MouseButton("Right", true, s.x, s.y)
+        moho64ui_MouseButton("Right", false, s.x, s.y)
+        WaitSeconds(0.1)
+        start()
+        waited = 0
+        while table.getn(GetAttachedUnitsList({transport})) < 1 and waited < 400 do
+            WaitSeconds(0.1)
+            waited = waited + 1
+        end
+        WaitSeconds(0.2)
+        check("the tank is on board and no longer selected", table.getn(GetAttachedUnitsList({transport})) .. ", " .. selected(), "1, 0")
+        check("and the mode is over", mode() .. ", " .. heard(), "none, not cancelled")
+    end
+    SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {spot[1], spot[2], spot[3] - 8}, bpId = "uel0201", count = 1, yaw = 0}})
+    WaitSeconds(2)
+    UISelectionByCategory("uel0201", false, false, false, false)
+    check("one more tank is selected", selected(), 1)
+    ConExecute("KillSelectedUnits")
+    start()
+    waited = 0
+    while selected() ~= 0 and waited < 50 do
+        WaitSeconds(0.1)
+        waited = waited + 1
+    end
+    WaitSeconds(0.3)
+    check("the last selected unit died: the mode is over", selected() .. ", " .. mode(), "0, none")
     SelectUnits(nil)
     LOG("TEST done: " .. failed .. " failed")
 end)

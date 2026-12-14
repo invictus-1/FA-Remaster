@@ -197,6 +197,7 @@ struct UnitStore : UserState::Extra {
   // the simulation leaves the selection without a word (RefreshUserUnits), and CheckForNecessaryUIRefresh, after the
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
+  std::vector<UserUnit*> loadedOff;  // (units that left the selection in this sync because they were loaded or docked)
   std::unique_ptr<CommandWriter> writer;  // the player's orders since the last beat
   uint32_t queueFactory = 0xffffffffu;    // the factory whose queue the construction panel shows
   std::string queueKey;                   // that queue as it was last handed to the script
@@ -6420,10 +6421,14 @@ void RefreshUserUnits(lua_State* L) {
   // selection (UserUnit::UpdateUnitData 0x8c0750: SSTIUnitVariableData+0xa, UserUnit+0x1a2, off before and on now ->
   // DeselectFromSessionSelection 0x8c06a0, which calls CWldSession::SetSelection without it). The original does it
   // there and then; here it leaves as a gone unit does, and the script hears of the smaller selection with
-  // CheckForNecessaryUIRefresh after OnSync (INFERRED to come to the same for the panels).
+  // CheckForNecessaryUIRefresh after OnSync (INFERRED to come to the same for the panels), where it is named as removed
+  // and ends the command mode, as the original's SetSelection does.
+  store.loadedOff.clear();
   for (UserUnit* u : nowAttached) {
     auto at = std::find(store.selection.begin(), store.selection.end(), u);
-    if (at != store.selection.end()) store.selection.erase(at);
+    if (at == store.selection.end()) continue;
+    store.selection.erase(at);
+    if (!u->gone) store.loadedOff.push_back(u);
   }
   for (auto& old : retired) old->UnbindLua();
   retired.clear();
@@ -6463,6 +6468,11 @@ void CheckForNecessaryUIRefresh(lua_State* L) {
     if (u->view.refreshUI) refresh = true;
     if (!u->view.dead) kept.push_back(u);
   }
+  // (a unit loaded or docked in this sync: in the selection again for this one call, so that SetSelection finds it
+  // removed, as the original's, which took it out itself)
+  for (UserUnit* u : store.loadedOff)
+    if (std::find(store.selection.begin(), store.selection.end(), u) == store.selection.end()) store.selection.push_back(u), refresh = true;
+  store.loadedOff.clear();
   if (refresh || store.selection.size() < store.selectionSetSize || kept.size() < store.selection.size())
     SetSelection(L, kept, true);
 }

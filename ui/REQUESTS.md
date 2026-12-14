@@ -4,9 +4,23 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 97.
+named in the code or the notes that is not below is there. The next free number is 99.
 
 ## To the engine track
+
+### 98. The building a finished upgrade has become, in the old unit's view (2026-12-14; not blocking; felt in play)
+
+**OPEN.**
+- **What:** `uint32_t upgradedTo = 0xffffffff;` in `UnitView`, and the old unit's last value still readable in the sync in which
+  the unit is gone (or a list of the sync's pairs, old id and new id, if that is easier).
+- **Why:** a building selected while its upgrade finishes: the original selects the new building and puts it into the old one's
+  control groups. Ours drops the selection (by reading the code; not yet shown in a run).
+- **Read:** `Unit::SetUpgradedTo` 0x5f5560 sets unit+0x2c8; `CUnitUpgradeTask` sets it when the new building is made (0x5f8a7c);
+  its destructor (0x5f84c0) takes it back to none only when the upgrade did not finish (0x5f8606; finished, state 3, goes
+  past it: 0x5f857c). It is SSTIUnitVariableData+0x40, UserUnit+0x1d8. `UserUnit`'s destructor (0x8bf9b0): if it is
+  set and the old unit is in the selection, the new unit is added (`SetSelection`, 0x8bfad1) and goes into its sets
+  (`AddToSelectionSet` 0x8bff30).
+- **Then ours:** the hand-over in `RefreshUserUnits`, with a test.
 
 ### 96. The replay timeline's scan: waiting between its beats, and the moments of the game itself (2026-12-13; speed, U11; blocking for the second half of U11)
 
