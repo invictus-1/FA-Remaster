@@ -778,18 +778,65 @@ class FreeSpots {
       list_.push_back({p.x, p.z, cx, cz, b, o});
       return false;
     });
+    inCells_ = false;
+    walked_ = 0;
   }
-  bool Ask(float x0, float z0, float x1, float z1) const {
+  // The gathered units by the cells their boxes touch, when they are many: a square then asks those of its own cells
+  // only. Both ends of a box and of a square go through one rising function of the coordinate (a number that is none
+  // gives the whole width), so a unit whose box touches a square shares a cell with it. The cells are made once the
+  // plain walks of this area have cost about as much as making them does: most searches end after a few squares.
+  static constexpr size_t kPlain = 12;
+  static constexpr int kSide = 24;
+  static int From(float v, float a0, float a1) {
+    return v > a0 ? (v < a1 ? std::min(static_cast<int>((v - a0) / (a1 - a0) * kSide), kSide - 1) : kSide - 1) : 0;
+  }
+  static int To(float v, float a0, float a1) {
+    return v < a1 ? (v > a0 ? std::min(static_cast<int>((v - a0) / (a1 - a0) * kSide), kSide - 1) : 0) : kSide - 1;
+  }
+  void Sort() {
+    start_.assign(kSide * kSide + 1, 0);
+    const auto cells = [&](const Entry& e, auto&& f) {
+      const SpotBox& b = e.box;  // (both its ends for either side: a box may be turned around)
+      const int i0 = std::min(From(b.x0, ax0_, ax1_), From(b.x1, ax0_, ax1_));
+      const int i1 = std::max(To(b.x0, ax0_, ax1_), To(b.x1, ax0_, ax1_));
+      const int j1 = std::max(To(b.z0, az0_, az1_), To(b.z1, az0_, az1_));
+      for (int j = std::min(From(b.z0, az0_, az1_), From(b.z1, az0_, az1_)); j <= j1; ++j)
+        for (int i = i0; i <= i1; ++i) f(static_cast<size_t>(j * kSide + i));
+    };
+    for (const Entry& e : list_) cells(e, [&](size_t c) { ++start_[c + 1]; });
+    for (size_t c = 0; c < kSide * kSide; ++c) start_[c + 1] += start_[c];
+    inCell_.resize(start_[kSide * kSide]);
+    std::vector<uint32_t> at(start_.begin(), start_.end() - 1);
+    for (size_t k = 0; k < list_.size(); ++k) cells(list_[k], [&](size_t c) { inCell_[at[c]++] = static_cast<uint32_t>(k); });
+  }
+  bool Ask(float x0, float z0, float x1, float z1) {
     const float rx0 = x0 - 32, rz0 = z0 - 32, rx1 = x1 + 32, rz1 = z1 + 32;
     if (rx1 < 0 || rz1 < 0) return true;  // (as ForUnitsInRect)
     const int cx0 = static_cast<int>(rx0) >> 4, cz0 = static_cast<int>(rz0) >> 4;
     const int cx1 = static_cast<int>(rx1) >> 4, cz1 = static_cast<int>(rz1) >> 4;
-    for (const Entry& e : list_) {
-      if (x0 > e.box.x1 || e.box.x0 > x1 || z0 > e.box.z1 || e.box.z0 > z1) continue;
-      if (e.cx < cx0 || e.cx > cx1 || e.cz < cz0 || e.cz > cz1) continue;
-      if (!(e.px >= rx0 && e.px <= rx1 && e.pz >= rz0 && e.pz <= rz1)) continue;
-      if (SpotBoxTouches(ask_.sim, e.o, e.box, x0, z0, x1, z1)) return false;
+    const auto takes = [&](const Entry& e) {
+      if (x0 > e.box.x1 || e.box.x0 > x1 || z0 > e.box.z1 || e.box.z0 > z1) return false;
+      if (e.cx < cx0 || e.cx > cx1 || e.cz < cz0 || e.cz > cz1) return false;
+      if (!(e.px >= rx0 && e.px <= rx1 && e.pz >= rz0 && e.pz <= rz1)) return false;
+      return SpotBoxTouches(ask_.sim, e.o, e.box, x0, z0, x1, z1);
+    };
+    if (!inCells_ && list_.size() > kPlain && walked_ >= 600 + 16 * list_.size()) {
+      Sort();
+      inCells_ = true;
     }
+    if (inCells_) {
+      const int i0 = From(x0, ax0_, ax1_), i1 = To(x1, ax0_, ax1_), j1 = To(z1, az0_, az1_);
+      for (int j = From(z0, az0_, az1_); j <= j1; ++j)
+        for (int i = i0; i <= i1; ++i) {
+          const size_t c = static_cast<size_t>(j * kSide + i);
+          for (uint32_t k = start_[c]; k < start_[c + 1]; ++k)
+            if (takes(list_[inCell_[k]])) return false;
+        }
+      return true;
+    }
+    walked_ += list_.size();
+    for (const Entry& e : list_)
+      if (takes(e)) return false;
     return true;
   }
   // MOHO64_VERIFY_FREESPOT: every answer against the full tests of every unit near, without the short cuts
@@ -813,6 +860,9 @@ class FreeSpots {
   static inline const bool kVerify = std::getenv("MOHO64_VERIFY_FREESPOT") != nullptr;
   SpotAsker ask_;
   std::vector<Entry> list_;
+  bool inCells_ = false;
+  size_t walked_ = 0;  // the units walked plainly since the last gathering
+  std::vector<uint32_t> start_, inCell_;  // where each cell's run begins in inCell_; the units' places in list_
   float ax0_ = 0, az0_ = 0, ax1_ = 0, az1_ = 0;
   bool made_ = false;
 };

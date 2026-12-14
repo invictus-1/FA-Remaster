@@ -227,6 +227,13 @@ class Navigation {
   const TerrainMap* map_;
   std::array<bool, 256> blocking_;
   std::map<std::string, std::unique_ptr<PathGrid>> grids_;
+  // The same grids by what their names are made of (GridKey): found without making a name for every cell asked.
+  struct GridNumbers {
+    uint8_t sizeX, sizeZ, caps, flag;
+    PathGrid* grid;
+  };
+  std::vector<GridNumbers> gridNumbers_;
+  PathGrid* GridMade(const NamedFootprint& fp) const;
   WorkerPool* pool_ = nullptr;
   std::unique_ptr<GridScratch> scratch_;  // the grids' terrain changes (one thread)
   std::map<std::string, std::pair<uint64_t, uint64_t>> cellCounts_;  // MOHO64_DEBUG_GRIDCHECK: CellCaps (grid, none)

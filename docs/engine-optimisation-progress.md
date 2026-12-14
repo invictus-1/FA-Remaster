@@ -110,6 +110,10 @@ Batches 243 and 244 (2026-12-13), raced over the first 50 minutes on a busy PC, 
 - 245, formation orders to many units (the group's leader kept, reserved places in a grid, the nearest unit of a slot over plain
   arrays: row E9) and a third round of hints: the units and blips of the recon tick fetched ahead (its part about -13 %), the
   navigators', steering's and weapons' next units (-1 to -2 % of their parts): together under 1 % of a beat.
+- 246, the late game's command stage (from beat 54,000 of the two-hour game it grows from under 2 to 8-10 ms, single beats up to
+  187 ms: the guards of a large group look for free spots every sixth beat): a path grid is found by its numbers, not by a name
+  put together for every cell (about -15 % of those beats' command stage), and the units near a search lie in a small grid once
+  the search is long enough to pay for it.
 - How the small ones are measured since then: one run in which every hint is switched on or off at random from beat to beat, each
   part's time against its neighbours' median. 24,000 beats tell 0.3 % on a busy PC, where two runs side by side tell 3 %. Of 20
   hints tried 5 paid; the others (poses, economy, commands, recon, threat map, commits, entity grid, unit lists, the collector) were left out.
