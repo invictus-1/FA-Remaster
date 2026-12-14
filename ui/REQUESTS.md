@@ -11,8 +11,9 @@ named in the code or the notes that is not below is there. The next free number 
 ### 98. The building a finished upgrade has become, in the old unit's view (2026-12-14; not blocking; felt in play)
 
 **OPEN.**
-- **What:** `uint32_t upgradedTo = 0xffffffff;` in `UnitView`, and the old unit's last value still readable in the sync in which
-  the unit is gone (or a list of the sync's pairs, old id and new id, if that is easier).
+- **What:** a small list for each sync, "old id -> new id": one pair for each unit that goes in that sync with its upgradedTo
+  set (a unit that is gone has no view). In the order they go; empty in nearly every sync. For the view only.
+  Accepted by the engine 12-14, for its next batch.
 - **Why:** a building selected while its upgrade finishes: the original selects the new building and puts it into the old one's
   control groups. Ours drops the selection (by reading the code; not yet shown in a run).
 - **Read:** `Unit::SetUpgradedTo` 0x5f5560 sets unit+0x2c8; `CUnitUpgradeTask` sets it when the new building is made (0x5f8a7c);

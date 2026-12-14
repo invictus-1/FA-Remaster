@@ -188,11 +188,37 @@ ForkThread(function()
     IssueCommand("UNITCOMMAND_Stop")
     WaitSeconds(0.5)
 
-    -- a builder of two dies while a row is being drawn with the button held
-    SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {spot[1] - 6, spot[2], spot[3]}, bpId = "uel0105", count = 1, yaw = 0}})
-    WaitSeconds(2)
-    local engineer = made("uel0105")[1]
-    check("an engineer is made", engineer ~= nil, true)
+    local function engineerMade()
+        SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {spot[1] - 6, spot[2], spot[3]}, bpId = "uel0105", count = 1, yaw = 0}})
+        WaitSeconds(2)
+        local engineer = made("uel0105")[1]
+        check("an engineer is made", engineer ~= nil, true)
+        return engineer
+    end
+    -- a builder of two dies while a building is in the hand: it stays there, and the next click places it
+    local engineer = engineerMade()
+    if engineer then
+        SelectUnits({engineer})
+        ConExecute("KillSelectedUnits")
+        SelectUnits({cdr, engineer})
+        CM.StartCommandMode("build", {name = "ueb1101"})
+        ends = {}
+        waited = 0
+        while selected() ~= 1 and waited < 50 do
+            WaitSeconds(0.1)
+            waited = waited + 1
+        end
+        WaitSeconds(0.3)
+        check("the engineer died, the building is still in the commander's hand", selected() .. ", " .. mode() .. ", " .. heard(), "1, " .. building .. ", not cancelled")
+        press({spot[1] + 2, spot[2], spot[3] + 12})
+        check("and a click places it", types(cdr), "BuildMobile")
+        CM.EndCommandMode(true)
+        SelectUnits({cdr})
+        IssueCommand("UNITCOMMAND_Stop")
+        WaitSeconds(0.5)
+    end
+    -- the same while a row is being drawn with the button held
+    engineer = engineerMade()
     if engineer then
         SelectUnits({engineer})
         ConExecute("KillSelectedUnits")
