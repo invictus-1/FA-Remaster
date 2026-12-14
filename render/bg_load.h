@@ -225,6 +225,9 @@ class LoadingDevice final : public gfx::Device {
   void UpdateBufferRange(gfx::Buffer buffer, uint32_t offset, const void* data, uint32_t size) override {
     if (IndirectDraws()) real_->UpdateBufferRange(buffer, offset, data, size);
   }
+  bool UpdateBufferRanges(gfx::Buffer buffer, const gfx::BufferRange* ranges, size_t count) override {  // [partkeep]
+    return IndirectDraws() && real_->UpdateBufferRanges(buffer, ranges, count);
+  }
   void DrawIndexedIndirect(gfx::Buffer arguments, uint32_t offset) override {
     if (IndirectDraws() && !skipping_) real_->DrawIndexedIndirect(arguments, offset);
   }

@@ -685,6 +685,7 @@ class VulkanDevice final : public Device {
   // [gpuscenery] card buffers and indirect draws (gfx.h)
   bool IndirectDraws() const override { return true; }
   void UpdateBufferRange(Buffer buffer, uint32_t offset, const void* data, uint32_t size) override;
+  bool UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, size_t count) override;  // [partkeep]
   void DrawIndexedIndirect(Buffer arguments, uint32_t offset) override;
   void EndFrame(std::vector<uint8_t>* capture, bool present) override;
   void Mark(const char* name) override;
@@ -3031,18 +3032,20 @@ Buffer VulkanDevice::CreateBuffer(const BufferDesc& desc) {
       return {};
     }
     vkBindBufferMemory(device_, rec.buffer, rec.memory.memory, rec.memory.offset);
-    VkBuffer staging;
-    Allocation stagingMemory;
-    if (!StagingBuffer(desc.size, &staging, &stagingMemory)) {
-      vkDestroyBuffer(device_, rec.buffer, nullptr);
-      memory_.Free(rec.memory);
-      return {};
+    if (desc.data || !desc.blank) {
+      VkBuffer staging;
+      Allocation stagingMemory;
+      if (!StagingBuffer(desc.size, &staging, &stagingMemory)) {
+        vkDestroyBuffer(device_, rec.buffer, nullptr);
+        memory_.Free(rec.memory);
+        return {};
+      }
+      if (desc.data) std::memcpy(stagingMemory.mapped, desc.data, desc.size);
+      else std::memset(stagingMemory.mapped, 0, desc.size);
+      VkBufferCopy copy{0, 0, desc.size};
+      vkCmdCopyBuffer(UploadCommands(), staging, rec.buffer, 1, &copy);
+      KeepStaging(staging, stagingMemory, desc.size);
     }
-    if (desc.data) std::memcpy(stagingMemory.mapped, desc.data, desc.size);
-    else std::memset(stagingMemory.mapped, 0, desc.size);
-    VkBufferCopy copy{0, 0, desc.size};
-    vkCmdCopyBuffer(UploadCommands(), staging, rec.buffer, 1, &copy);
-    KeepStaging(staging, stagingMemory, desc.size);
   } else if (!desc.dynamic) {
     if (!desc.data || !desc.size) return {};
     rec.size = desc.size;
@@ -3127,6 +3130,38 @@ void VulkanDevice::UpdateBufferRange(Buffer buffer, uint32_t offset, const void*
   CardBarrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
               VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
   if (wasRendering) StartRendering(hadDepth);
+}
+
+bool VulkanDevice::UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, size_t count) {  // [partkeep]
+  BufferRec* rec = Find(buffer);
+  if (!rec || rec->kind != BufferKind::Card || !inFrame_ || parallel_) return false;
+  size_t total = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const BufferRange& r = ranges[i];
+    if (!r.data || !r.size || ((r.offset | r.size) & 3u) || static_cast<uint64_t>(r.offset) + r.size > rec->size) return false;
+    total += r.size;
+  }
+  if (!total) return true;
+  const Span s = Allocate(total, 16);
+  if (!s.cpu) return false;
+  std::vector<VkBufferCopy> copies(count);
+  size_t at = 0;
+  for (size_t i = 0; i < count; ++i) {
+    std::memcpy(s.cpu + at, ranges[i].data, ranges[i].size);
+    copies[i] = {s.offset + at, ranges[i].offset, ranges[i].size};
+    at += ranges[i].size;
+  }
+  // (as UpdateBufferRange: outside a pass, what used the buffer before done first, what reads it after waiting)
+  const bool wasRendering = rendering_;
+  const bool hadDepth = renderingDepth_;
+  EndRendering();
+  CardBarrier(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+              VK_ACCESS_2_TRANSFER_WRITE_BIT);
+  vkCmdCopyBuffer(frames_[cur_].cmd, s.buffer, rec->buffer, static_cast<uint32_t>(count), copies.data());
+  CardBarrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+              VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+  if (wasRendering) StartRendering(hadDepth);
+  return true;
 }
 
 void VulkanDevice::DrawIndexedIndirect(Buffer arguments, uint32_t offset) {

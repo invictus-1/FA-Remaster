@@ -768,6 +768,7 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
+// --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard)
 // --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
 //           frames' thread alone, n that many runs, 0 as many as there are threads
 // --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
@@ -1126,6 +1127,7 @@ struct Options {
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
+  bool particlesKept = false;           // --particles-kept [partkeep]
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -1804,6 +1806,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--emit-behind") o->emitBehind = true;  // [emitahead]
     else if (a == "--noicons") o->icons = false;
     else if (a == "--lights-ahead") o->lightsAhead = true;  // [beside]
+    else if (a == "--particles-kept") o->particlesKept = true;  // [partkeep]
     else if (a == "--unexplored") o->unexplored = true;
     else if (a == "--ranges") o->ranges = true;
     else if (a == "--ping-test") o->pingTest = true;  // [pings]
@@ -3326,6 +3329,7 @@ int main(int argc, char** argv) {
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.lights.tableThreads = opt.lightTableThreads;  // [tablethreads]
   world.particles.gatherThreads = opt.gatherThreads;  // [gatherpool]
+  world.particles.keepOnCard = opt.particlesKept;     // [partkeep]
   if (opt.cardScenery >= 0) world.cardScenery = opt.cardScenery;  // [gpuscenery] [step2b] (World passes it on each frame)
   if (opt.jobsAwake >= 0) Jobs::awakeMicroseconds = opt.jobsAwake;
   world.frame = opt.frame;

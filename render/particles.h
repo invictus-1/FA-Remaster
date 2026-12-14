@@ -18,6 +18,7 @@
 
 #include "effect_try.h"
 #include "gfx.h"
+#include "kept_particles.h"  // [partkeep]
 #include "linalg.h"
 #include "state_hash.h"  // [fxthreads]
 #include "textures.h"
@@ -241,6 +242,13 @@ class Particles {
   // and the frames' (from 8,192 particles kept on). What comes out is the same to the byte: each set is gone through by one
   // thread, and each lands where it did. The viewer's --gather-threads.
   int gatherThreads = 0;
+  // [partkeep] (kept_particles.h) The particles stay on the card from frame to frame, and only the newborn are sent: a large
+  // battle's are 20 MB, written anew each frame without it and read from main memory by every pass that draws them. The
+  // picture is the same. As before where the device has no card buffers, and, until the next Clear, once more of them lived than
+  // fit that way (some 1.5 million) or no buffer could be made.
+  // liveParticles then counts a few that are over too. The viewer's --particles-kept. MOHO64_DEBUG_PARTKEEP: what lies on
+  // the card held against what lives, each frame.
+  bool keepOnCard = false;
   void Gather();
   void DrawSmokeShadow(const View& sunView);
   // [fxmirror] The particles as the water mirrors them (World::waterFxMirror; fx_mirror.h): before Draw, into the
@@ -365,6 +373,7 @@ class Particles {
   struct Set {  // the particles of one blueprint: one texture, one ramp, one way of blending
     const EmitterBlueprint* blueprint = nullptr;
     std::vector<Particle> particles;
+    KeptParticles<Particle>::Place place;  // [partkeep]
   };
   struct Pending {  // [emitahead] a particle thrown for a moment still to come
     Particle p;
@@ -412,6 +421,19 @@ class Particles {
   TextureCache* textures_;
   gfx::Pipeline pipelines_[4];  // alpha, darkening, adding, premultiplied
   gfx::Buffer buffer_;
+  // [partkeep] the card's own buffer of them, and which of the two this frame's draws read
+  gfx::Buffer cardBuffer_, drawn_;
+  KeptParticles<Particle> kept_;
+  std::vector<KeptParticles<Particle>::Set> keptSets_;
+  std::vector<KeptParticles<Particle>::Range> keptSend_;
+  std::vector<gfx::BufferRange> keptRanges_;
+  bool keeping_ = false;             // (the last Gather was GatherKept's)
+  std::vector<Particle> keptCheck_;  // (checks: what lies on the card)
+  std::vector<std::vector<Particle>> keptBefore_;  // (checks: each set's that live, by its particles before Step)
+  uint64_t keptFrames_ = 0, keptSent_ = 0, keptLive_ = 0, keptFaults_ = 0, keptNot_ = 0;
+  bool keptGivenUp_ = false;
+  bool GatherKept();
+  void CheckKept();
   // lit smoke and heat shimmer (made the first time they are wanted)
   gfx::Pipeline litPipelines_[2];  // alpha, premultiplied
   gfx::Pipeline shadowPipeline_, heatPipeline_;
