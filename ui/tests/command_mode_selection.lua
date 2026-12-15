@@ -296,7 +296,7 @@ ForkThread(function()
         if a1 then cms.radars = {a1, a2} end
     end)
     ExecLuaInSim("dofile", "ui/tests/command_mode_selection_sim.lua")
-    ExecLuaInSim("CmsRadars", {spot[1], spot[3]})
+    ExecLuaInSim("CmsRadars", {spot[1], spot[3], GetFocusArmy()})
     waited = 0
     while not cms.radars and waited < 50 do
         WaitSeconds(0.1)

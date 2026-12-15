@@ -3141,6 +3141,7 @@ void GameSession::End() {
   heardLoops_.clear();
   goneLoopsSaid_ = 0;
   syncsToGive_.clear();
+  if (beatViews_) beatViews_->ready.handOvers.clear();  // (a hand-over not taken yet: not for the next game's units)
   beatSounds_.clear(), beatSoundsDecided_ = false;
   due_ = 0;
   pace = GamePace();
