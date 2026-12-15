@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <iterator>
+#include "scm_mend.h"  // [scmmend]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -864,13 +865,13 @@ namespace {
 
 // One level's mesh from an .scm file (version 5, or 6 with 32-bit indices: models.cpp, LoadScm): its vertices as stored
 // (ScmVertex, 68 bytes), its triangles, its height (model units).
-bool ReadLevel(gfx::Device* device, const std::string& file, PlantModels::Level* level, std::string* why) {
-  if (file.size() < 48 || file.compare(0, 4, "MODL") != 0) {
+bool ReadLevel(gfx::Device* device, const std::string& given, PlantModels::Level* level, std::string* why) {
+  if (given.size() < 48 || given.compare(0, 4, "MODL") != 0) {
     *why = "not an .scm file";
     return false;
   }
   int32_t h[11];
-  std::memcpy(h, file.data() + 4, sizeof h);
+  std::memcpy(h, given.data() + 4, sizeof h);
   const int64_t vertexOffset = h[3], vertexCount = h[5], indexOffset = h[6], indexCount = h[7];
   if (h[0] != 5 && h[0] != 6) {
     *why = "unsupported .scm version";
@@ -878,11 +879,20 @@ bool ReadLevel(gfx::Device* device, const std::string& file, PlantModels::Level*
   }
   const int64_t indexBytes = h[0] == 6 ? 4 : 2;
   constexpr int64_t kVertex = 68;
-  if (vertexCount <= 0 || indexCount <= 0 || vertexOffset < 0 || indexOffset < 0 || vertexOffset + vertexCount * kVertex > static_cast<int64_t>(file.size()) ||
-      indexOffset + indexCount * indexBytes > static_cast<int64_t>(file.size())) {
+  if (vertexCount <= 0 || indexCount <= 0 || vertexOffset < 0 || indexOffset < 0 || vertexOffset + vertexCount * kVertex > static_cast<int64_t>(given.size()) ||
+      indexOffset + indexCount * indexBytes > static_cast<int64_t>(given.size())) {
     *why = "the .scm file is cut short";
     return false;
   }
+  std::string mended, said;  // [scmmend]
+  bool nothing = false;
+  const std::string& file =
+      MendScm(given, vertexOffset, vertexCount, indexOffset, indexCount, static_cast<int>(indexBytes), &mended, &said, &nothing);
+  if (nothing) {
+    *why = "no triangle of the .scm file can be drawn: they name vertices it does not have, or places that are no numbers";
+    return false;
+  }
+  if (!said.empty()) fprintf(stderr, "render: a plant's mesh: a damaged .scm file, mended: %s\n", said.c_str());
   float top = 0;
   for (int64_t i = 0; i < vertexCount; ++i) {
     float y;
