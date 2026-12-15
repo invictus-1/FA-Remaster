@@ -367,6 +367,13 @@ class D3D12Device final : public Device {
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     return rec->background->stage == BackgroundPipeline::Made || rec->background->stage == BackgroundPipeline::NotMade;
   }
+  bool PipelineMade(Pipeline pipeline) override {  // [speedtest]
+    const PipelineRec* rec = Find(pipeline);
+    if (!rec) return false;
+    if (!rec->background) return rec->state ? true : false;
+    std::lock_guard<std::mutex> lock(backgroundMutex_);
+    return rec->background->stage == BackgroundPipeline::Made;
+  }
   std::unique_ptr<Prepared> PrepareTexture(const TextureDesc& desc) override;  // [spikes]
   Texture FinishTexture(std::unique_ptr<Prepared> prepared) override;
   std::unique_ptr<Prepared> PrepareBuffer(const BufferDesc& desc) override;

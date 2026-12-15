@@ -219,6 +219,8 @@
 //           units' loop, as before; 0: each of them through the whole list by itself, all at once on the pool (World::unitThreads)
 // --lights-ahead  [beside] the small lights' sums on a thread beside the frames' (World::lightsAhead); MOHO64_DEBUG_LIGHTSAHEAD=1
 //           does them both ways each frame and says whether anything differs
+// --speed-test <n>  [speedtest] the card's speed test (speed_test.h) run n times one after the other beside the picture,
+//           each result printed; with --picture once through the interface's calls (WorldPicture::StartSpeedTest)
 // --effects-far  [fxfar] emitters on units past their LODCutoff placed anew every frame too, as before (Effects::leaveFar)
 // --effects-all  [fxstill] every emitter placed anew every frame, also those on still units far from every view, as before
 //                (Effects::skipStill)
@@ -1071,6 +1073,7 @@
 #include "ribbons.h"
 #include "scmap.h"
 #include "shadows.h"
+#include "speed_test.h"  // [speedtest]
 #include "terrain.h"
 #include "textures.h"
 #include "view.h"
@@ -1186,6 +1189,7 @@ struct Options {
   int bobThreads = 1;                   // --bob-threads [bobahead]
   int unitThreads = 1;                  // --unit-threads [unitwork]
   bool lightsAhead = false;             // --lights-ahead [beside]
+  int speedTests = 0;                   // --speed-test [speedtest]
   bool effectsFar = false;              // --effects-far [fxfar]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
@@ -2159,6 +2163,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
     else if (a == "--bob-threads") o->bobThreads = std::max(atoi(v), 0);  // [bobahead]
     else if (a == "--unit-threads") o->unitThreads = std::max(atoi(v), 0);  // [unitwork]
+    else if (a == "--speed-test") o->speedTests = std::max(atoi(v), 0);  // [speedtest]
     else if (a == "--gather-threads") o->gatherThreads = std::max(atoi(v), 0);  // [gatherpool]
     else if (a == "--light-table-threads") o->lightTableThreads = std::max(atoi(v), 0);  // [tablethreads]
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
@@ -3021,6 +3026,12 @@ int main(int argc, char** argv) {
   world.water.ocean.bobThreads = opt.bobThreads;  // [bobahead]
   world.unitThreads = opt.unitThreads;  // [unitwork]
   world.lightsAhead = opt.lightsAhead;  // [beside]
+  SpeedTest speedTest;  // [speedtest] --speed-test
+  if (opt.speedTests > 0 && opt.picture.empty())
+    world.beforePasses = [&speedTest, left = opt.speedTests](gfx::Device& device) mutable {
+      if (!speedTest.Running() && left > 0) speedTest.Start(), --left;
+      speedTest.Frame(device);
+    };
   world.effects.leaveFar = !opt.effectsFar;   // [fxfar]
   world.water.ocean.heightScale = opt.oceanHeight;
   world.water.ocean.glint = opt.oceanGlint;
@@ -4891,6 +4902,16 @@ int main(int argc, char** argv) {
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < 30; ++i) picture.Draw(camera, w, h, playTick + 1);
         printf("render: --picture: %.2f ms a call\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 30);
+      }
+      if (opt.speedTests > 0) {  // [speedtest] (as the interface has it run in its menu, kept and given back)
+        picture.StartSpeedTest();
+        int frames = 0;
+        for (; frames < 5000 && picture.SuggestedPreset(4).pending; ++frames) picture.Draw(camera, w, h, playTick + 1);
+        const std::string kept = picture.SpeedTestText();
+        const WorldPicture::PresetSuggestion s = picture.SuggestedPreset(4);
+        printf("render: --picture: the speed test over after %d frames: \"%s\"; given back: %s; another card's: %s\n", frames, kept.c_str(),
+               picture.SetSpeedTest(kept) ? "taken" : "NOT TAKEN", picture.SetSpeedTest(kept + "x") ? "TAKEN" : "not taken");
+        printf("render: --picture: suggested with it: preset %d (about %.1f ms; Ultra %.1f ms): %s\n", s.preset, s.cardMs, s.cardMsNow, s.reason.c_str());
       }
       {  // what the overlay of numbers would show of it, after those calls (WorldPicture::LastStats)
         const WorldPicture::Stats& s = picture.LastStats();

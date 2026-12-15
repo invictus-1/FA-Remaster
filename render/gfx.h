@@ -369,6 +369,12 @@ class Device {
     (void)pipeline;
     return true;
   }
+  // [speedtest] Whether setting it now would bind it: false for one not made yet, and for one that could not be made
+  // (which PipelineReady calls ready: there is nothing to wait for). The frames' thread.
+  virtual bool PipelineMade(Pipeline pipeline) {
+    (void)pipeline;
+    return true;
+  }
   // [spikes] A texture, or a static buffer, made in two halves, so that what takes time is off the frames' thread:
   // PrepareTexture / PrepareBuffer may be called on ANY thread (a worker's: TextureCache::MakeAhead, ModelCache's meshes
   // made ahead) and do the slow part - Direct3D 12: the texture's resource made and its images copied into an upload

@@ -492,14 +492,31 @@ class WorldPicture {
   // (remaster_preset: 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra), `textureLevel` the game's Texture Detail (texture_level: 0
   // High, 1 Medium, 2 Low; SetTextureDetail), `shadowQuality` the game's Shadow Fidelity (shadow_quality: 3 a sun's shadow
   // map of 4096, 2 of 2048, 1 of 1024), and the reason in words, for the log and a tooltip. The rule and the measures it
-  // rests on: world_picture.cpp, SuggestedPreset. preset -1: no device yet (nothing suggested). BY MEMORY AND RAY TRACING
-  // ALONE: how fast a card draws is not part of the rule (no card of a GTX 1080's kind was here to measure; the first
-  // outside machine's log will say), so a host should let the player's own choice stand over it.
+  // rests on: world_picture.cpp, SuggestedPreset. preset -1: no device yet (nothing suggested). By memory and ray tracing;
+  // [speedtest] and, once the card's speed is known (StartSpeedTest, SetSpeedTest), by it: the preset goes down to the first
+  // that takes the card 16.7 ms or little more at the window's size and the Render Scale set; Low where none does, and
+  // `reason` says so. An estimate either way: a host should let the player's own choice stand over it.
   struct PresetSuggestion {
     int preset = -1, textureLevel = 0, shadowQuality = 3;
     std::string reason;
+    bool pending = false;  // the speed test is under way: ask again
+    float cardMs = -1;     // about how long the card will take for the world's picture with `preset`, milliseconds; below 0: not known
+    float cardMsNow = -1;  // the same with the preset asked about (`presetNow`; below 0 with none: Custom)
   };
-  PresetSuggestion SuggestedPreset() const;
+  PresetSuggestion SuggestedPreset(int presetNow = -1) const;
+  PresetSuggestion SuggestedByMemory() const;  // (its first half: by memory and ray tracing alone)
+  // [speedtest] (speed_test.h) The card's speed test: a fixed piece of work beside the frames of the next second or so, timed
+  // by the card's own clock. A host starts it in its menu, with a picture open and shown, when no shader is being compiled;
+  // it adds some 6 ms of the card's time to a frame while it runs (up to some 12 on a slow card; not counted in
+  // LastStats().gpuMs). With or without a map open. Not in a game: StopSpeedTest before one starts (nothing when none runs).
+  // SuggestedPreset's `pending` is false at the latest three and a half minutes after the start, whatever happens. Nothing
+  // without a device.
+  void StartSpeedTest();
+  void StopSpeedTest();
+  // Its result as a line a host keeps, for this card, driver and version of the test; "" while there is none. And one kept,
+  // given back after Open: false where it is of another card, driver or version (the test is to be run again).
+  std::string SpeedTestText() const;
+  bool SetSpeedTest(const std::string& text);
   // [firststart] (the interface's request 58; Chris, 2026-11-20: a first start with an empty shader cache stands for a
   // minute and more while shaders are compiled inside the first frames) What the shader compiler has done in this program
   // and whether it is at work NOW: `compiled` shaders compiled so far, `fromCache` read back from the cache instead,
