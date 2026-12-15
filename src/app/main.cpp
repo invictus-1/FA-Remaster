@@ -1465,6 +1465,8 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
         d.type = type;
         d.target.type = 2;
         d.target.pos = {x, y, z};
+        // MOHO64_ORDERS_FORM=<index>: the order with that formation, as a click gives it (E9's measure)
+        if (const char* f = getenv("MOHO64_ORDERS_FORM")) d.formIndex = std::atoi(f);
         uint32_t id = writer.IssueCommand(units, d, std::strcmp(tail, "queue") != 0);
         Logf(LogLevel::Info, "orders: tick %u: command %#x type %d for %zu unit(s) of army %d", sim.tick(), id, type,
              units.size(), army);

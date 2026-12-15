@@ -30,7 +30,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later |
 | E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | start measured 12-12 (section "The original against ours"): even until minute 16, then 1.2 to 1.6 x the original's speed; the end of the pass and a UEF-heavy scene left |
 | E8 | The units' memory laid out by what each stage reads (review of 11-09: the cost is the first touch of every unit in about 12 walks a beat; 10-20 % of a replay's beat, weeks; Chris agreed to it as a phase of its own) | to decide after E3 / E4 |
-| E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measured anew 12-13: the 50 s were 5,000 tanks on ONE point. Spread out, in formation, the order costs one beat of 19 ms for 1,000, 80 for 2,000, 350 for 5,000. First part landed (batch 245): repeated orders to 5,000 cost 74 ms a beat instead of 106; a single one still has its one long beat (~0.3 s for 5,000: places looked for in water or off the map) |
+| E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measured anew 12-13: the 50 s were 5,000 tanks on ONE point. Spread out, in formation, the order costs one beat of 19 ms for 1,000, 80 for 2,000, 350 for 5,000. First part landed (batch 245): repeated orders to 5,000 cost 74 ms a beat instead of 106. Second (batch 248, 12-15): the members' fit answers remembered by map cell; the single order's beat 1,000 units 15 -> under 10 ms, 2,000 60 -> 26, 5,000 235 -> 120 |
 | E10 | Single long beats: the script collector's (~45 ms), one 60 ms path search; the 1 GB save of a 100-minute game | later |
 | E11 | The small exact speed-ups of the 11-09 review never built (formation lookups 1.5 %, the path tables' cache 1.6-3.8 %, ...) | later, measured anew |
 
@@ -114,6 +114,14 @@ Batches 243 and 244 (2026-12-13), raced over the first 50 minutes on a busy PC, 
   187 ms: the guards of a large group look for free spots every sixth beat): a path grid is found by its numbers, not by a name
   put together for every cell (about -15 % of those beats' command stage), and the units near a search lie in a small grid once
   the search is long enough to pay for it.
+- **Batch 248 (2026-12-15, E9's single order):** in a formation of thousands, each member asked LandFitsAtBp for the same
+  map cells as the others (up to 2,000 ring places each, ~10 million asks for 5,000 units). The answers are now kept per
+  (footprint, cell) in byte tiles of the formation while the navigation's fit stamp stays (occupancy or terrain changes
+  bump it); only for formations of 256 or more, never in a parallel task. The order's beat, two runs each against the
+  same build with the memory off (`MOHO64_ORDERS_FORM=0`, e9/run.sh): 1,000 units 15.1 -> under 10 ms, 2,000 59.6 -> 25.7,
+  5,000 235.4 -> 120.5. Same game, gate 37/37, 22 replays the same. A hash table per cell gained nothing (its lookup cost
+  as much as the test); a plain array by tiles did. What is left of the 120 ms: the spot test's other parts and the
+  rebuild (sampled: night_1215/r5000b.samp).
 - **Batches 242 to 246 together, timed on a quiet PC (2026-12-15 01:38-01:57, Chris asleep, nothing else running):** batch 241's
   program against 246's (main 7ba89089), the two-hour M28x8 game to beat 30,000, side by side on equal halves of the V-cache CCD, then
   with the halves swapped: 18.56 -> 17.07 and 18.65 -> 16.31 ms a beat (-8.0 % and -12.5 %, about -10 %); the same game on all

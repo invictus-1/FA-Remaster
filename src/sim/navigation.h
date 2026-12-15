@@ -222,6 +222,9 @@ class Navigation {
     return static_cast<size_t>(band) < occBandStamp_.size() ? occBandStamp_[static_cast<size_t>(band)] : 0;
   }
   const std::array<bool, 256>& BlockingTypes() const { return blocking_; }
+  // Changes whenever a fit test's answer may change: an occupancy bit (SetCells) or the terrain (TerrainChanged). For a
+  // caller that remembers FootprintFits / CellCaps answers (a formation's AdjustPosition): equal stamps, same answers.
+  uint64_t FitStamp() const { return fitStamp_; }
 
  private:
   const TerrainMap* map_;
@@ -242,6 +245,7 @@ class Navigation {
   std::vector<uint8_t> occWater_;  // water grid
   std::vector<uint64_t> occBandStamp_;  // (OccBandStamp)
   uint64_t occStamp_ = 0;
+  uint64_t fitStamp_ = 0;
   // Set (on) or clear the bits of [x0, x1) x [z0, z1) in the grids `occ`; each origin's count of held cells in its
   // footprint (PathGrid::blocked_) follows every bit that changes.
   void SetCells(int x0, int z0, int x1, int z1, uint8_t occ, bool on);

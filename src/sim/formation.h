@@ -106,6 +106,20 @@ struct Formation {
   std::map<uint32_t, std::pair<float, float>> adjusted;  // per entity id: adjusted position cache
   std::map<uint32_t, std::pair<float, float>> raw;       // per entity id: raw position cache (F+0x2bc), cleared with it
   FormReservations reservations;
+  // AdjustPosition's memory of LandFitsAtBp by (blueprint footprint, origin cell), kept while the map's fit stamp
+  // (Navigation::FitStamp) stays the same: the members of a giant formation try the same ring places again and again
+  // (E9: 5,000 units, 10 million asks in the order's beat). The same answers, asked once; not used in a parallel task.
+  // Per footprint, tiles of 64 x 64 cells, a byte a cell: 0 not asked yet, 1 does not fit, 2 fits (a hash per cell cost
+  // as much as the test itself). The tiles over the map and kFitMargin tiles round it, row by row; a cell farther out is
+  // asked every time.
+  static constexpr int kFitTile = 64, kFitMargin = 2;
+  struct FitTiles {
+    const void* fp = nullptr;
+    int w = 0, h = 0;  // tiles across and down, margins included
+    std::vector<std::unique_ptr<uint8_t[]>> tiles;
+  };
+  std::vector<FitTiles> fitMemo;
+  uint64_t fitMemoStamp = ~0ull;
   uint32_t rebuilds = 0;        // FormationUpdated broadcasts
   // The members whose CUnitFormAndMoveTask has heard "your group is at goal" (its latch +0x64, set by the listener
   // 0x619770 on the event 1 that Update raises at 0x59bd19); cleared when such a task is made (FormationTaskStarted)

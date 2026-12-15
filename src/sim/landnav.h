@@ -121,6 +121,12 @@ bool UnitFitsAt(Sim& sim, const Unit* u, float x, float z);
 bool LandCellFits(Sim& sim, const Unit* u, int x, int z);
 // SFootprint::FitsAt 0x720aa0 of the unit's BLUEPRINT footprint (bp+0xd8) at world (x, z): its own cell
 bool LandFitsAtBp(Sim& sim, const Unit* u, float x, float z);
+// LandFitsAtBp split in two, for a caller that remembers the answers by cell: its origin cell for (x, z) and the blueprint
+// footprint fp (the unit's motion blueprint's), and its test at that cell. LandFitsAtBp(u, x, z) ==
+// LandFitsAtBpCell(fp, LandFitsCellX(fp, x), LandFitsCellZ(fp, z)).
+inline int LandFitsCellX(const NamedFootprint& fp, float x) { return static_cast<int>(std::nearbyint(x - std::max<int>(1, fp.sizeX) * 0.5f)); }
+inline int LandFitsCellZ(const NamedFootprint& fp, float z) { return static_cast<int>(std::nearbyint(z - std::max<int>(1, fp.sizeZ) * 0.5f)); }
+bool LandFitsAtBpCell(Sim& sim, const NamedFootprint& fp, int cx, int cz);
 // The path navigator follows its formation slot (state 6): the land navigator's FollowingLeader.
 bool LandNavFollowingSlot(const Unit* u);
 // Drops the sim's path tables (Sim::~Sim: they point into this sim's navigation grids) and prints its profile

@@ -624,15 +624,62 @@ void AdjustPosition(Formation& F, Unit* u, float* px, float* pz) {
   int layer = LayerIndex(u);
   // MOHO64_DEBUG_FORMSPOT=<unit id>: every spot asked for that unit and which test refused it
   static const long dbgSpot = getenv("MOHO64_DEBUG_FORMSPOT") ? atol(getenv("MOHO64_DEBUG_FORMSPOT")) : -1;
+  // (E9: the same LandFitsAtBp answers remembered by cell while the map's fit stamp stays; only for a formation of
+  // kFitMemoUnits or more, whose members ask the same places again and again (the memory lives as long as the
+  // formation; without it 1,000 units cost 15 ms, 5,000 245 ms), and not in a parallel task or turn, where several units
+  // may ask at once)
+  constexpr size_t kFitMemoUnits = 256;
+  const bool memo = F.units.size() >= kFitMemoUnits && !InParallelTask() && !tl_phaseATurn;
+  Formation::FitTiles* fitTiles = nullptr;  // (this footprint's, found at the first ask)
+  int lastTx = 0, lastTz = 0;
+  uint8_t* lastCells = nullptr;
+  auto landFits = [&](float x, float z) {
+    if (!memo) return LandFitsAtBp(sim, u, x, z);
+    const int cx = LandFitsCellX(bfp, x), cz = LandFitsCellZ(bfp, z);
+    constexpr int T = Formation::kFitTile, M = Formation::kFitMargin;
+    const int tx = (cx >= 0 ? cx / T : -((-cx + T - 1) / T)) + M, tz = (cz >= 0 ? cz / T : -((-cz + T - 1) / T)) + M;
+    if (!lastCells || tx != lastTx || tz != lastTz) {
+      if (!fitTiles) {
+        // (asked here, at the first fit test, where LandFitsAtBp asks the navigation: not earlier than before)
+        if (F.fitMemoStamp != sim.navigation().FitStamp()) {
+          F.fitMemo.clear();
+          F.fitMemoStamp = sim.navigation().FitStamp();
+        }
+        for (Formation::FitTiles& t : F.fitMemo)
+          if (t.fp == &bfp) fitTiles = &t;
+        if (!fitTiles) {
+          const TerrainMap* map = sim.map();
+          F.fitMemo.emplace_back();
+          fitTiles = &F.fitMemo.back();
+          fitTiles->fp = &bfp;
+          fitTiles->w = (map ? (map->width() + T - 1) / T : 0) + 2 * M;
+          fitTiles->h = (map ? (map->height() + T - 1) / T : 0) + 2 * M;
+          fitTiles->tiles.resize(static_cast<size_t>(fitTiles->w) * fitTiles->h);
+        }
+      }
+      if (tx < 0 || tz < 0 || tx >= fitTiles->w || tz >= fitTiles->h) return LandFitsAtBpCell(sim, bfp, cx, cz);
+      std::unique_ptr<uint8_t[]>& cells = fitTiles->tiles[static_cast<size_t>(tz) * fitTiles->w + tx];
+      if (!cells) cells = std::make_unique<uint8_t[]>(static_cast<size_t>(T) * T);  // (zeroed: not asked yet)
+      lastTx = tx;
+      lastTz = tz;
+      lastCells = cells.get();
+    }
+    uint8_t& c = lastCells[static_cast<size_t>(cz - (tz - M) * T) * T + static_cast<size_t>(cx - (tx - M) * T)];
+    if (!c) c = LandFitsAtBpCell(sim, bfp, cx, cz) ? 2 : 1;
+    return c == 2;
+  };
+  // (the cell for CanMoveAt: CellOfX / CellOfZ, with the unit's footprint looked up once, and only for a place that fits)
+  const float halfX = FpSizeX(u) * 0.5f, halfZ = FpSizeZ(u) * 0.5f;
   auto spot = [&](float x, float z) {
-    int cx = CellOfX(u, x), cz = CellOfZ(u, z);
-    if (dbgSpot >= 0 && static_cast<long>(u->id) == dbgSpot)
+    if (dbgSpot >= 0 && static_cast<long>(u->id) == dbgSpot) {
+      int cx = CellOfX(u, x), cz = CellOfZ(u, z);
       Logf(LogLevel::Info, "formspot %u unit %u at %.3f %.3f cell (%d,%d): fits %d can move %d within %d free %d (%zu reserved)",
            sim.tick(), u->id, x, z, cx, cz, LandFitsAtBp(sim, u, x, z) ? 1 : 0, CanMoveAt(sim, u, cx, cz) ? 1 : 0,
            IsWithinMap(sim, u, x, z, static_cast<float>(size)) ? 1 : 0, IsFree(F, x, z, size, layer) ? 1 : 0,
            F.reservations.size());
-    return LandFitsAtBp(sim, u, x, z) && CanMoveAt(sim, u, cx, cz) && IsWithinMap(sim, u, x, z, static_cast<float>(size)) &&
-           IsFree(F, x, z, size, layer);
+    }
+    return landFits(x, z) && CanMoveAt(sim, u, FormCellCoord(x - halfX), FormCellCoord(z - halfZ)) &&
+           IsWithinMap(sim, u, x, z, static_cast<float>(size)) && IsFree(F, x, z, size, layer);
   };
   float x = *px, z = *pz;
   // A NaN place (a formation centred on a gone target, GenerateFormation) fits nowhere: the original's first test

@@ -270,6 +270,7 @@ void PathGrid::ApplyTerrainChanges() const {
 }
 
 void Navigation::TerrainChanged(int vx0, int vz0, int vx1, int vz1) {
+  ++fitStamp_;
   if (!map_) return;
   for (auto& [key, g] : grids_) g->TerrainChanged(vx0, vz0, vx1, vz1);
 }
@@ -389,11 +390,13 @@ void Navigation::SetCells(int x0, int z0, int x1, int z1, uint8_t occ, bool on) 
       if ((occ & kOccLand) && occ_[i] != v) {
         occ_[i] = v;
         occBandStamp_[static_cast<size_t>(z / kOccBandRows)] = ++occStamp_;
+        ++fitStamp_;
         for (auto& [k, g] : grids_) g->Block(x, z, x + 1, z + 1, d, kOccLand);
       }
       if ((occ & kOccWater) && occWater_[i] != v) {
         occWater_[i] = v;
         occBandStamp_[static_cast<size_t>(z / kOccBandRows)] = ++occStamp_;
+        ++fitStamp_;
         for (auto& [k, g] : grids_) g->Block(x, z, x + 1, z + 1, d, kOccWater);
       }
     }
