@@ -122,7 +122,7 @@ end
 
 -- The box's lines for an offer: what the card is (its memory in GB when `cardMB` is known, ray tracing or not when
 -- `rayTracing` is not nil, and [speedtest] about how long it takes a frame at the settings as they are when `cardMsNow`
--- is known and over 16.7), what is recommended (only what would change), and where to change it later.
+-- is known and past the renderer's "near enough", 16.7 x 1.15), what is recommended (only what would change), and where to change it later.
 function Lines(want, current, cardMB, rayTracing, cardMsNow)
     local card = {}
     if cardMB and cardMB > 0 then table.insert(card, string.format("has %.0f GB of memory", cardMB / 1024)) end
