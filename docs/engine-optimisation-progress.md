@@ -32,7 +32,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | E8 | The units' memory laid out by what each stage reads (review of 11-09: the cost is the first touch of every unit in about 12 walks a beat; 10-20 % of a replay's beat, weeks; Chris agreed to it as a phase of its own) | to decide after E3 / E4 |
 | E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measured anew 12-13: the 50 s were 5,000 tanks on ONE point. Spread out, in formation, the order costs one beat of 19 ms for 1,000, 80 for 2,000, 350 for 5,000. First part landed (batch 245): repeated orders to 5,000 cost 74 ms a beat instead of 106. Second (batch 248, 12-15): the members' fit answers remembered by map cell; the single order's beat 1,000 units 15 -> under 10 ms, 2,000 60 -> 26, 5,000 235 -> 120 |
 | E10 | Single long beats: the script collector's (~45 ms), one 60 ms path search; the 1 GB save of a 100-minute game | later |
-| E11 | The small exact speed-ups of the 11-09 review never built (formation lookups 1.5 %, the path tables' cache 1.6-3.8 %, ...) | later, measured anew |
+| E11 | The small exact speed-ups of the 11-09 review never built (formation lookups 1.5 %, the path tables' cache 1.6-3.8 %, ...) | later, measured anew. C4 (GetFormation without the shared_ptr copy) measured 12-15: M28x8 to beat 30,000, on / off at random per beat, 24,001 beats: the whole beat +0.01 %, no stage past the noise of an unwired bit (+-0.5 %): dropped |
 
 **Renderer** (frames: R2-R4 at 1440p and 4K, processor and card ms; the processor is the limit today)
 
