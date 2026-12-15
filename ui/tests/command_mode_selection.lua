@@ -13,6 +13,9 @@
 --   buildings being drawn with the button held is still placed; the last one dies: the mode is over;
 -- - Shift held: a second building is placed by the same mode; a control group called: the mode is over;
 -- - the selected unit is loaded by a transport (UserUnit::DeselectFromSessionSelection 0x8c06a0): the mode is over.
+-- - a selected radar's upgrade made (the UserUnit's destructor 0x8bf9b0; the engine's UpgradeHandOvers, ui request 98):
+--   the T2 radar takes its place in the selection and its control group, and the mode is over; an unselected radar's
+--   group keeps nothing, as the original's.
 -- Run it like orderlines.lua (a launched game with CheatsEnabled = "true", session_ai_cheats.lua), --frames 6000.
 local failed = 0
 local function check(what, got, want)
@@ -283,5 +286,64 @@ ForkThread(function()
     WaitSeconds(0.3)
     check("the last selected unit died: the mode is over", selected() .. ", " .. mode(), "0, none")
     SelectUnits(nil)
+
+    -- a selected radar's upgrade made: the T2 radar takes its place in the selection and its control group, and the mode
+    -- is over (the UserUnit's destructor 0x8bf9b0); an unselected one's control group keeps nothing (the original's
+    -- hands over only a selected unit's; FAF's AddUnitToSelectionSet always lets a structure in)
+    local cms = {}
+    AddConsoleOutputReciever(function(text)
+        local _, _, a1, a2 = string.find(text, "^CMS radars (%S+) (%S+)")
+        if a1 then cms.radars = {a1, a2} end
+    end)
+    ExecLuaInSim("dofile", "ui/tests/command_mode_selection_sim.lua")
+    ExecLuaInSim("CmsRadars", {spot[1], spot[3]})
+    waited = 0
+    while not cms.radars and waited < 50 do
+        WaitSeconds(0.1)
+        waited = waited + 1
+    end
+    WaitSeconds(0.5)
+    local r1 = cms.radars and GetUnitById(cms.radars[1])
+    local r2 = cms.radars and GetUnitById(cms.radars[2])
+    check("two radars are made", r1 ~= nil and r2 ~= nil, true)
+    if r1 and r2 then
+        local SEL = import("/lua/ui/game/selection.lua")
+        SelectUnits({r2})
+        SEL.AddCurrentSelectionSet("6")
+        SelectUnits({r1, cdr})
+        SEL.AddCurrentSelectionSet("5")
+        start()
+        local function names()
+            local t = {}
+            for _, u in GetSelectedUnits() or {} do table.insert(t, u:GetBlueprint().BlueprintId) end
+            table.sort(t)
+            return table.concat(t, " ")
+        end
+        ExecLuaInSim("CmsUpgrade", 1)
+        ExecLuaInSim("CmsUpgrade", 2)
+        waited = 0
+        while not string.find(names(), "ueb3201") and waited < 150 do
+            WaitSeconds(0.1)
+            waited = waited + 1
+        end
+        WaitSeconds(0.3)
+        check("the radar's upgrade made: the T2 radar is selected in its place", names(), "ueb3201 uel0001")
+        check("and the mode is over", mode() .. ", " .. heard(), "none, not cancelled")
+        local t2
+        for _, u in GetSelectedUnits() or {} do
+            if u:GetBlueprint().BlueprintId == "ueb3201" then t2 = u end
+        end
+        check("the T2 radar has the old one's control group", t2 and t2:HasSelectionSet("5"), true)
+        SelectUnits(nil)
+        SEL.ApplySelectionSet("5")
+        check("and the group selects it", names(), "ueb3201 uel0001")
+        SelectUnits(nil)
+        UISelectionByCategory("ueb3201", false, false, false, false)
+        check("the other radar is upgraded too", selected(), 2)
+        SelectUnits(nil)
+        SEL.ApplySelectionSet("6")
+        check("its group, unselected at the upgrade, selects nothing (as the original's)", selected(), 0)
+        SelectUnits(nil)
+    end
     LOG("TEST done: " .. failed .. " failed")
 end)

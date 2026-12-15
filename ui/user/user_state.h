@@ -118,6 +118,11 @@ struct ReadyUnitViews {
   };
   std::vector<Asked> asked;
   std::vector<State> states;
+  // The units that went with their upgrade made, as (old id, new id) in the order they went (sim/sim_view.h
+  // UpgradeHandOvers, Sim::collectUpgrades; ui request 98): taken between beats with each beat's sync
+  // (GameSession::TakeBeatSync), only while there is an interface to give it to, and emptied by RefreshUserUnits,
+  // which hands a selected one's place in the selection and its control groups to the unit it became.
+  std::vector<std::pair<uint32_t, uint32_t>> handOvers;
 };
 
 class UserState {

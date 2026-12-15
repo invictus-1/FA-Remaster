@@ -14,6 +14,9 @@ named in the code or the notes that is not below is there. The next free number 
 - **What:** a small list for each sync, "old id -> new id": one pair for each unit that goes in that sync with its upgradedTo
   set (a unit that is gone has no view). In the order they go; empty in nearly every sync. For the view only.
   Accepted by the engine 12-14, for its next batch.
+  Built by the engine 12-15 (batch 247: `UpgradeHandOvers` in sim/sim_view.h, filled while `Sim::collectUpgrades` is set;
+  in main after its gate). Ours written on selmode 12-15 (`ReadyUnitViews::handOvers`, RefreshUserUnits /
+  CheckForNecessaryUIRefresh, test command_mode_selection); built and run once batch 247 is in main.
 - **Why:** a building selected while its upgrade finishes: the original selects the new building and puts it into the old one's
   control groups. Ours drops the selection (by reading the code; not yet shown in a run).
 - **Read:** `Unit::SetUpgradedTo` 0x5f5560 sets unit+0x2c8; `CUnitUpgradeTask` sets it when the new building is made (0x5f8a7c);

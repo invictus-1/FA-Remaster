@@ -198,6 +198,9 @@ struct UnitStore : UserState::Extra {
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
   std::vector<UserUnit*> loadedOff;  // (units that left the selection in this sync because they were loaded or docked)
+  // (units a selected unit became in this sync, its upgrade made, with the old one's selection sets: RefreshUserUnits
+  // notes them, CheckForNecessaryUIRefresh hands the selection and the sets over)
+  std::vector<std::pair<UserUnit*, std::vector<std::string>>> handedOver;
   std::unique_ptr<CommandWriter> writer;  // the player's orders since the last beat
   uint32_t queueFactory = 0xffffffffu;    // the factory whose queue the construction panel shows
   std::string queueKey;                   // that queue as it was last handed to the script
@@ -6316,6 +6319,26 @@ void TakeCustomNames(lua_State* L, const Sim& sim, UnitStore& store) {
   }
 }
 
+// UserUnit::AddToSelectionSet (FA exe 0x8bff30): the unit joins the selection set `name`, then the game's script hears
+// of it, /lua/ui/game/selection.lua AddUnitToSelectionSet(name, unit), which keeps it or takes it out again.
+static void AddToSelectionSet(lua_State* L, UserUnit* u, const std::string& name) {
+  if (std::find(u->selectionSets.begin(), u->selectionSets.end(), name) == u->selectionSets.end()) u->selectionSets.push_back(name);
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/selection.lua");
+  if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "AddUnitToSelectionSet");
+    lua_gettable(L, -2);
+    if (lua_isfunction(L, -1)) {
+      lua_pushstring(L, name.c_str());
+      PushObject(L, u);
+      if (lua_pcall(L, 2, 0, top + 1) != 0) LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
+    }
+  }
+  lua_settop(L, top);
+}
+
 // After a beat: the interface's units follow the simulation's.
 void RefreshUserUnits(lua_State* L) {
   Sim* sim = TheSim(L);
@@ -6390,23 +6413,35 @@ void RefreshUserUnits(lua_State* L) {
     auto f = store.units.find(u->view.creator);
     if (f == store.units.end() || f->second->gone || !InCategory(L, f->second.get(), "FACTORY")) continue;
     const std::vector<std::string> sets = f->second->selectionSets;
-    for (const std::string& name : sets) {
-      if (std::find(u->selectionSets.begin(), u->selectionSets.end(), name) == u->selectionSets.end()) u->selectionSets.push_back(name);
-      const int top = lua_gettop(L);
-      lua_pushcfunction(L, ScriptTraceback);
-      lua_getglobal(L, "import");
-      lua_pushstring(L, "/lua/ui/game/selection.lua");
-      if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
-        lua_pushstring(L, "AddUnitToSelectionSet");
-        lua_gettable(L, -2);
-        if (lua_isfunction(L, -1)) {
-          lua_pushstring(L, name.c_str());
-          PushObject(L, u);
-          if (lua_pcall(L, 2, 0, top + 1) != 0) LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
-        }
+    for (const std::string& name : sets) AddToSelectionSet(L, u, name);
+  }
+  // A selected unit that went with its upgrade made hands its place in the selection and its selection sets to the unit
+  // it became (FA exe, the UserUnit's destructor 0x8bf9b0, READ 2026-12-15: when UserUnit+0x1d8, the unit it was
+  // upgraded to (SSTIUnitVariableData+0x40; Unit::SetUpgradedTo 0x5f5560), is not 0xf0000000 (0x8bfa49), the unit is in
+  // the session's selection (0x8bfa5a .. 0x8bfa88) and the new unit is there (0x8bfa8a .. 0x8bfab7): the selection with
+  // the new unit added is set, CWldSession::SetSelection 0x8bfad1, which ends the command mode, a unit added; then
+  // AddToSelectionSet(new, old) 0x8bff30 gives the new unit each of the old one's sets (old+0x3d0), telling the script).
+  // An unselected unit hands nothing over (a factory's sets reach the unit it became through the creator, above). The
+  // destructor runs as the orphan is deleted, after OnSync (DoBeat 0x895635 > 0x8950a3): the list is taken here, where
+  // the old unit is still in the store, and handed over in CheckForNecessaryUIRefresh. The engine lists a unit in the
+  // beat it went (UpgradeHandOvers, ui request 98); one whose unit is not gone yet here waits.
+  store.handedOver.clear();
+  if (ready && !ready->handOvers.empty()) {
+    std::vector<std::pair<uint32_t, uint32_t>> waiting;
+    for (const auto& [from, to] : ready->handOvers) {
+      auto o = store.units.find(from);
+      if (o == store.units.end()) continue;
+      UserUnit* old = o->second.get();
+      if (!old->gone) {
+        waiting.emplace_back(from, to);
+        continue;
       }
-      lua_settop(L, top);
+      if (std::find(store.selection.begin(), store.selection.end(), old) == store.selection.end()) continue;
+      auto n = store.units.find(to);
+      if (n == store.units.end() || n->second->gone) continue;  // (the new unit may be gone or going: the engine)
+      store.handedOver.emplace_back(n->second.get(), old->selectionSets);
     }
+    ready->handOvers.swap(waiting);
   }
   // Units that are gone leave the selection without a word, then the store: the original's selection is a set of weak
   // references, and an entity the beat's sync destroys is orphaned (CWldSession::DoBeat 0x894c00 .. 0x894c84) and,
@@ -6462,6 +6497,20 @@ void CheckForNecessaryUIRefresh(lua_State* L) {
   UserState* user = UserState::From(L);
   if (!user->units) return;
   UnitStore& store = Store(L);
+  // (a unit gone since the last SetSelection: before the hand-over's SetSelection below sets the size anew)
+  const bool smaller = store.selection.size() < store.selectionSetSize;
+  // The units selected units became in this sync, each in turn as the original's destructors run (RefreshUserUnits):
+  // the selection with it added is set (the script hears of it; a unit added ends the command mode), then it gets the
+  // old unit's selection sets. The original's selection still holds the old unit's empty entry then; ours left it
+  // without a word, so the script's old selection does not name it either way.
+  std::vector<std::pair<UserUnit*, std::vector<std::string>>> handedOver;
+  handedOver.swap(store.handedOver);
+  for (auto& [unit, sets] : handedOver) {
+    std::vector<UserUnit*> with = store.selection;
+    if (std::find(with.begin(), with.end(), unit) == with.end()) with.push_back(unit);
+    SetSelection(L, with, true);
+    for (const std::string& name : sets) AddToSelectionSet(L, unit, name);
+  }
   bool refresh = false;
   std::vector<UserUnit*> kept;
   for (UserUnit* u : store.selection) {
@@ -6473,7 +6522,7 @@ void CheckForNecessaryUIRefresh(lua_State* L) {
   for (UserUnit* u : store.loadedOff)
     if (std::find(store.selection.begin(), store.selection.end(), u) == store.selection.end()) store.selection.push_back(u), refresh = true;
   store.loadedOff.clear();
-  if (refresh || store.selection.size() < store.selectionSetSize || kept.size() < store.selection.size())
+  if (refresh || smaller || store.selection.size() < store.selectionSetSize || kept.size() < store.selection.size())
     SetSelection(L, kept, true);
 }
 
