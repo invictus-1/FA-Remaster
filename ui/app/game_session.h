@@ -665,6 +665,7 @@ class GameSession {
   // A beat's syncs taken (TakeBeatSync, before the next beat may start) and given to the interface's scripts
   // (GiveBeatSync: in FinishBeat, before it; given after it had started, the scripts waited on the beat).
   std::vector<std::string> syncsToGive_;
+  std::vector<std::pair<uint32_t, uint32_t>> handOversTaken_;  // (TakeBeatSync's buffer: ReadyUnitViews::handOvers)
   void TakeBeatSync();
   void GiveBeatSync();
   void NoteBeat();  // a beat has run: the picture hears of it, then the sounds and shakes

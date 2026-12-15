@@ -844,11 +844,12 @@ void CommandGraphScript(lua_State* L, const char* fn, Control* view, const UiEve
   lua_settop(L, top);
 }
 
+}  // namespace
 // The script's command mode ended, not cancelled: /lua/ui/game/commandmode.lua's EndCommandMode(false) (FA exe
 // IUIManager::UI_EndCommandMode 0x83e080: the module imported, the function called with false, Call_Bool 0x830cb0;
 // an error logged as "Error running '/lua/ui/game/commandmode.lua:EndCommandMode': %s", 0xe44450). What the mouse's
 // action kinds 6 and 7 do (SCommandModeData::HandleEvent 0x81fcd0, its table 0x821f04 -> 0x81fd63): the left button
-// in the mode "ping", the right button in any mode.
+// in the mode "ping", the right button in any mode. And what a changed selection does (user_units.cpp SetSelection).
 void EndScriptCommandMode(lua_State* L) {
   const int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
@@ -865,6 +866,7 @@ void EndScriptCommandMode(lua_State* L) {
   }
   lua_settop(L, top);
 }
+namespace {
 
 // The photo mode's own settings (ours; PhotoModeCommand below), kept while the program runs so that each opening
 // starts as the last one was left: its lens (off at first; its blur, aperture and focus, 0 auto-focus) and the photo's

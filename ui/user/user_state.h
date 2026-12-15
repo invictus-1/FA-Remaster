@@ -118,6 +118,11 @@ struct ReadyUnitViews {
   };
   std::vector<Asked> asked;
   std::vector<State> states;
+  // The units that went with their upgrade made, as (old id, new id) in the order they went (sim/sim_view.h
+  // UpgradeHandOvers, Sim::collectUpgrades; ui request 98): taken between beats with each beat's sync
+  // (GameSession::TakeBeatSync), only while there is an interface to give it to, and emptied by RefreshUserUnits,
+  // which hands a selected one's place in the selection and its control groups to the unit it became.
+  std::vector<std::pair<uint32_t, uint32_t>> handOvers;
 };
 
 class UserState {
@@ -520,6 +525,8 @@ void RegisterSessionBindings(lua_State* L);
 void RegisterUserUnitBindings(lua_State* L);
 void RefreshUserUnits(lua_State* L);
 void CheckForNecessaryUIRefresh(lua_State* L);
+// The script's command mode ended, not cancelled (worldview.cpp; IUIManager::UI_EndCommandMode 0x83e080).
+void EndScriptCommandMode(lua_State* L);
 // A command's id as the original hands it to scripts: a SIGNED int made a Lua number (a float). GetCommandQueue's "ID"
 // (FAF's patch: SetInteger, FA exe 0x129115c) and commandgraph.lua's OnCommandDragEnd(event, cmdId) (Call_ObjectInt,
 // 0x823f94). So an engine-made command's id 0x80000000 | index comes out negative and rounded to 24 bits, there too.

@@ -3141,6 +3141,7 @@ void GameSession::End() {
   heardLoops_.clear();
   goneLoopsSaid_ = 0;
   syncsToGive_.clear();
+  if (beatViews_) beatViews_->ready.handOvers.clear();  // (a hand-over not taken yet: not for the next game's units)
   beatSounds_.clear(), beatSoundsDecided_ = false;
   due_ = 0;
   pace = GamePace();
@@ -3322,6 +3323,7 @@ void GameSession::BeginLoad() {
     const auto collect = [&](Sim* sim) {
       sim->collectSync = true;
       sim->collectPrints = true;  // (the scripts' print, for the game's console: ui REQUESTS 41)
+      sim->collectUpgrades = true;  // (the units that went with their upgrade made: the selection's hand-over, ui REQUESTS 98)
 #ifdef MOHO64UI_WORLD_PICTURE
       sim->collectEffects = wantPicture;  // explosions, shots, smoke: the picture's, asked for before the first beat
       sim->collectProps = wantPicture;    // wreckage, and trees reclaimed, burnt or knocked over (the picture takes the list)
@@ -6277,6 +6279,16 @@ void GameSession::TakeBeatSync() {
   const auto t0 = std::chrono::steady_clock::now();
   for (std::string& sync : sim_->TakeSync()) syncsToGive_.push_back(std::move(sync));
   PostPrints(*sim_);
+  // (the units that went with their upgrade made since the last beat's, for the selection's hand-over: RefreshUserUnits
+  // empties the list; taken always, so that the simulation's list stays short, and kept only for an interface)
+  if (sim_->collectUpgrades) {
+    handOversTaken_.clear();
+    UpgradeHandOvers(*sim_, &handOversTaken_);
+    if (onSync && !handOversTaken_.empty()) {
+      std::vector<std::pair<uint32_t, uint32_t>>& list = readyViews()->handOvers;
+      list.insert(list.end(), handOversTaken_.begin(), handOversTaken_.end());
+    }
+  }
   LongFrames().Note("(beat: the simulation's sync taken)", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
