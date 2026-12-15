@@ -14,7 +14,7 @@ writes this file; the renderer and the ui send changes to their parts by message
 
 Where we are (2026-12-13): engine 2 done (one of them a part of E3), 1 dropped, E4 working, the rest open; renderer 1 done,
 R2 and the far view partly landed, the rest open; ui 4 done, 1 not reproduced, the rest open; plus the shared measures.
-Exact timings wait for the next quiet block (Monday 2026-12-14, 07:00).
+Quiet-PC timings: the night of 2026-12-15 (engine: batches 242-246 together about -10 % a beat, below).
 
 **Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
 batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
@@ -114,6 +114,10 @@ Batches 243 and 244 (2026-12-13), raced over the first 50 minutes on a busy PC, 
   187 ms: the guards of a large group look for free spots every sixth beat): a path grid is found by its numbers, not by a name
   put together for every cell (about -15 % of those beats' command stage), and the units near a search lie in a small grid once
   the search is long enough to pay for it.
+- **Batches 242 to 246 together, timed on a quiet PC (2026-12-15 01:38-01:57, Chris asleep, nothing else running):** batch 241's
+  program against 246's (main 7ba89089), the two-hour M28x8 game to beat 30,000, side by side on equal halves of the V-cache CCD, then
+  with the halves swapped: 18.56 -> 17.07 and 18.65 -> 16.31 ms a beat (-8.0 % and -12.5 %, about -10 %); the same game on all
+  30,001 beats (only Lua's memory count differs, from batch 242's smaller table entries). _scratch/engine/t1214/pair_1215.txt.
 - How the small ones are measured since then: one run in which every hint is switched on or off at random from beat to beat, each
   part's time against its neighbours' median. 24,000 beats tell 0.3 % on a busy PC, where two runs side by side tell 3 %. Of 20
   hints tried 5 paid; the others (poses, economy, commands, recon, threat map, commits, entity grid, unit lists, the collector) were left out.

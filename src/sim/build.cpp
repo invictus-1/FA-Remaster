@@ -1852,6 +1852,7 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         return kTaskFailed;
       }
       nu->unitStates.Insert(US("BeingUpgraded"));
+      if (!u->upgradeFinished) u->upgradedToId = nu->id;  // (SetUpgradedTo, 0x5f8a7c: only shown, ui request 98)
       SetFocus(sim, L, u, nu, t);
       t.state = 1;
       // CUnitUpgradeTask::TaskTick 0x5f8890 goes on to its next state in the same call (0x5f8afd -> 0x5f8b01):
@@ -4186,10 +4187,12 @@ void EndBuildTask(Sim& sim, Unit* u, BuildTask& t, bool success) {
       // factory's skirt and takes (913.5, 87.5); ours had cleared the skirt when the old factory went and took
       // (913.5, 85.5).
       u->occupiesGround = false;
+      u->upgradeFinished = true;  // (only shown, ui request 98: units.h upgradedToId)
       // (0x5f859b: the new unit is no longer BeingUpgraded, before OnStopBuild)
       if (Unit* nu = FindUnit(sim, t.targetId)) nu->unitStates.Erase(US("BeingUpgraded"));
       if (t.started && Alive(u)) StopBuild(sim, L, u, t, true);
     } else {
+      if (!u->upgradeFinished) u->upgradedToId = 0xffffffffu;  // (0x5f8606: an upgrade that did not finish; ui request 98)
       // (the task's weak pointer to the upgrade, 0x5f85bd..0x5f85c9: the unit until it is freed, also when it is already
       // queued for destruction; and the builder's ExecuteOccupyGround below runs with or without it, 0x5f85c2 ->
       // 0x5f85f2.) Seen (oracle probe v3840_6v6_4_rolloff, FAF 3840 pro replay 6v6_4): army 10's T1 land factory

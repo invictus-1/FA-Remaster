@@ -78,6 +78,7 @@ void NoteLazyFillInTask(const char* what) {
   static std::mutex m;
   static std::vector<const char*> said;
   std::lock_guard<std::mutex> lock(m);
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   for (const char* s : said)
     if (s == what) return;
   said.push_back(what);
@@ -107,6 +108,7 @@ void LogTaskLua(lua_State*) {
   for (int i = 2; i < n && i < 12; ++i) h = (h ^ ImageOffset(fr[i])) * 1099511628211ull;
   std::lock_guard<std::mutex> lock(m);
   if (std::find(seen.begin(), seen.end(), h) != seen.end()) return;
+  const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   seen.push_back(h);
   std::string line = "moho64: a parallel task called the Lua API at";
   char b[32];

@@ -1171,6 +1171,17 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     uint64_t lastBeats = 0, lastMadeSeen = 0;
     double lastTotal = 0, lastMade = 0, lastGather = 0, lastBatch = 0;
   } psc;
+  // MOHO64_UPGRADES=1 (ui request 98): every upgrade hand-over (UpgradeHandOvers) taken after each beat as a host does,
+  // and logged; the game must play the same with it as without (MOHO64_FINGERPRINT of a run with and one without).
+  if (getenv("MOHO64_UPGRADES")) sim.collectUpgrades = true;
+  std::vector<std::pair<uint32_t, uint32_t>> handOvers;
+  auto takeUpgrades = [&] {
+    if (!sim.collectUpgrades) return;
+    UpgradeHandOvers(sim, &handOvers);
+    for (const auto& h : handOvers)
+      Logf(LogLevel::Info, "upgrades: tick %u: %#x -> %#x%s", sim.tick(), h.first, h.second,
+           sim.FindEntityById(h.second) ? "" : " (gone too)");
+  };
   std::vector<PropSeenView> seenList;
   std::vector<PropEvent> seenPropEvents;
   auto takePropsSeen = [&] {
@@ -1768,6 +1779,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       takeSync();
       takeHits();
       takePropsSeen();
+      takeUpgrades();
       ++paused;
       if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) diverged = true;
       if (gamePrint) gamePrint->Beat(sim);
@@ -1784,6 +1796,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     takeSync();
     takeHits();
     takePropsSeen();
+    takeUpgrades();
     ++done;
     if (beatsDone) beatsDone->store(done, std::memory_order_release);
     MOHO_ZONE_N(afterZone, "host: after the beat");

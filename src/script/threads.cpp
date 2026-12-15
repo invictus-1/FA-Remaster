@@ -164,6 +164,7 @@ void ThreadScheduler::Fork(lua_State* caller, int fn, int nargs) {
     lua_Debug ar;
     lua_pushvalue(caller, fn);
     if (lua_getinfo(caller, ">S", &ar) && ar.source) {
+      const simheap::Scope outside(-1);  // (the table outlives the game: core/sim_heap.h)
       ForkKind& k = g_forkKinds[ForkKey{ar.source, ar.linedefined}];
       if (k.kind < 0 || k.source != ar.source) {
         k.source = ar.source;

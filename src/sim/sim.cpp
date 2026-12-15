@@ -2209,6 +2209,7 @@ void Sim::ProcessDestroyQueue() {
       scriptEntities.erase(std::remove(scriptEntities.begin(), scriptEntities.end(), e), scriptEntities.end());
     if (e->kind == Entity::Kind::Unit) {
       Unit* u = static_cast<Unit*>(e);
+      if (collectUpgrades && u->upgradedToId != 0xffffffffu) upgradesGone.emplace_back(u->id, u->upgradedToId);
       ReleaseUnitCombat(*this, u);
       UnitEconomyRelease(*this, u);
       RemoveUnitFromLists(u);

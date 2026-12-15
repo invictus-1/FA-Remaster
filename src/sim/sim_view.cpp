@@ -274,6 +274,11 @@ void VisionCasters(const Sim& sim, std::vector<VisionCasterView>* out) {
   }
 }
 
+void UpgradeHandOvers(Sim& sim, std::vector<std::pair<uint32_t, uint32_t>>* out) {
+  out->assign(sim.upgradesGone.begin(), sim.upgradesGone.end());
+  sim.upgradesGone.clear();
+}
+
 void PropEvents(Sim& sim, std::vector<PropEvent>* out) {
   out->clear();
   for (const auto& g : sim.propsGone) {

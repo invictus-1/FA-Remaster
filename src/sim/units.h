@@ -311,6 +311,15 @@ class Unit : public Entity {
   // unit+0x4d8 (SetTargetBlipEntity 0x6a7680, from UnitWeapon::SetTarget only): what the weapon that takes its target aims
   // at, a unit its army has a blip of (0: none). Only shown (UnitStateView::weaponTarget): nothing in the simulation reads it.
   uint32_t weaponTargetId = 0;
+  // unit+0x2c8 (Unit::SetUpgradedTo 0x5f5560): the unit its upgrade made. CUnitUpgradeTask sets it when the new unit is
+  // made (0x5f8a7c); its dtor takes it back to none only when the upgrade did not finish (0x5f8606; a finished one, state
+  // 3, goes past it, 0x5f857c). Only shown (ui request 98: UpgradeHandOvers, sim/sim_view.h): nothing in the simulation
+  // reads it. 0xffffffff = none (0 is army 1's first unit).
+  // upgradeFinished: an upgrade of this unit has finished, and upgradedToId names it from then on. A second Upgrade
+  // queued behind it starts in the same beat, before the script destroys the old unit (FAF 3840 pro replay 6v6_4, 2920:
+  // 0xa00001 finishes 0xa0001e and starts 0xa0001d, which its OnDestroy destroys): the hand-over is to the finished one.
+  uint32_t upgradedToId = 0xffffffffu;
+  bool upgradeFinished = false;
   std::vector<uint32_t> guarders;
   int capturers = 0;               // u+0x690: capture tasks at work on this unit
   // u+0x560: the unit occupies ground (Unit::Unit 0x6a5f71 after ExecuteOccupyGround; cleared by ReleaseOccupyGround

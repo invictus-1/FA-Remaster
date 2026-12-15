@@ -3,6 +3,8 @@
 // Only in a build with the profiler (TRACY_ENABLE), except the overlay's layer times, which are in every build.
 #include "core/trace.h"
 
+#include "core/sim_heap.h"
+
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -141,6 +143,7 @@ const ___tracy_source_location_data* PlaceFor(const char* name, const char* pref
     size_t operator()(const PtrPair& k) const { return std::hash<const void*>()(k.a) * 31 ^ std::hash<const void*>()(k.b); }
   };
   thread_local std::unordered_map<PtrPair, const Place*, PtrPairHash> seen;
+  const simheap::Scope outside(-1);  // (the places and this thread's list outlive the game: core/sim_heap.h)
   if (!prefix) prefix = "";
   const size_t pl = std::strlen(prefix);
   auto it = seen.find(PtrPair{name, prefix});
@@ -162,6 +165,7 @@ thread_local std::vector<TracyCZoneCtx> t_gc;
 void GcZone(lua_State*, int end) {
   static constexpr ___tracy_source_location_data kGc{"Lua collector", "luaC_collectgarbage / lgcinc step", "lgc.c", 0, 0x8a6d3b};
   if (!end) {
+    const simheap::Scope outside(-1);  // (the list outlives the game: core/sim_heap.h)
     t_gc.push_back(___tracy_emit_zone_begin(&kGc, 1));
   } else if (!t_gc.empty()) {
     ___tracy_emit_zone_end(t_gc.back());
@@ -228,6 +232,7 @@ const ___tracy_source_location_data* LuaPlace(lua_State* L, const void* fn, cons
 
 void LuaCall(lua_State* L, const void* fn, const void* src, int line, int ci) {
   if (static_cast<int>(t_lua.size()) >= LuaDepth() || !TracyIsConnected) return;
+  const simheap::Scope outside(-1);  // (the places and the zones' list outlive the game: core/sim_heap.h)
   t_lua.push_back(LuaZone{L, ci, ___tracy_emit_zone_begin(LuaPlace(L, fn, src, line, ci), 1)});
 }
 

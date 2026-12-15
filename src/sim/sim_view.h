@@ -603,6 +603,14 @@ void VisionCasters(const Sim& sim, std::vector<VisionCasterView>* out);
 // Sim::collectProps set from before the first beat. (It compares every prop with what was last told: measured
 // 0.066 ms a beat with 6,200 props in a small fight, 0.46 ms with 14,000 props and 200 changes a beat.)
 void PropEvents(Sim& sim, std::vector<PropEvent>* out);
+// ui request 98: the units that went since the list was last taken while their upgrade had made another unit, as
+// (old id, new id), in the order they went (empty in nearly every beat). The original keeps the new unit in the old
+// one's sync (SSTIUnitVariableData+0x40, UserUnit+0x1d8), and UserUnit's destructor 0x8bf9b0 hands a selected old
+// unit's selection and sets to it (SetSelection 0x8bfad1, AddToSelectionSet 0x8bff30). Once an upgrade has finished,
+// the pair names that one (not a second upgrade started in the same beat). The new unit may be gone or going (an
+// unfinished upgrade of a unit reclaimed or given away goes in the next beat): the host checks it is there. Listed only while Sim::collectUpgrades is set; take it once a beat after Tick / PausedBeat, in the beat
+// whose UnitViews no longer have the old unit.
+void UpgradeHandOvers(Sim& sim, std::vector<std::pair<uint32_t, uint32_t>>* out);
 // The poses TryCopyPose handed out since the last call (see CopiedPose), in call order. Take it once per beat,
 // after Tick(), with Sim::collectCopiedPoses set from before the first beat (off: nothing is kept).
 void CopiedPoses(Sim& sim, std::vector<CopiedPose>* out);

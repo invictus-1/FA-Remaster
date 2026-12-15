@@ -375,6 +375,11 @@ class Sim {
   bool collectProps = false;
   std::vector<std::pair<uint32_t, int>> propsGone;
   std::vector<std::pair<uint32_t, int>> mapPropsGone;  // all of the map's own so far (a saved game tells them again)
+  // UpgradeHandOvers (sim/sim_view.h; ui request 98): while set, every unit that goes with its upgradedToId set is noted
+  // (its id, the new unit's id), in the order they go, until taken. View-side only: not read by the simulation, not in
+  // the state hash.
+  bool collectUpgrades = false;
+  std::vector<std::pair<uint32_t, uint32_t>> upgradesGone;
   // CopiedPoses (sim/sim_view.h): while set, every pose TryCopyPose hands to an entity (the original's list at
   // sim+0x9e8, swapped into the beat's sync data by Sim::Sync 0x747595) is kept until taken. View-side only: not
   // read by the simulation, not in the state hash.
