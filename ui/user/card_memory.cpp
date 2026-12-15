@@ -165,29 +165,66 @@ int l_CardMemoryNow(lua_State* L) {
   return 1;
 }
 
-// moho64ui_SuggestedPreset() -> { preset = 0..4, texture_level = 0..2, shadow_quality = 1..3, reason = text } | nil: what
-// the renderer suggests for this card (the option keys' own values: remaster_preset, texture_level, shadow_quality),
-// by its memory and ray tracing alone. nil without a picture of the world on this thread. It changes nothing: the
-// Options' strip shows it and the player may take it (Chris, 2026-11-17: recommended, never set by itself; max stays
-// the default).
+// moho64ui_SuggestedPreset([presetNow]) -> { preset = 0..4, texture_level = 0..2, shadow_quality = 1..3, reason = text,
+// pending = bool, card_ms = number, card_ms_now = number } | nil: what the renderer suggests for this card (the option
+// keys' own values: remaster_preset, texture_level, shadow_quality), by its memory and ray tracing and, once known, by the
+// card's speed ([speedtest], ui/REQUESTS.md 97): pending while the speed test runs (ask again); card_ms / card_ms_now about
+// how long the card takes for the world's picture with the preset suggested / with `presetNow` (the Remastered Preset set;
+// none or 5, Custom: not known), below 0 when not known. nil without a picture of the world on this thread. It changes
+// nothing: the Options' strip shows it and the player may take it (Chris, 2026-11-17: recommended, never set by itself;
+// max stays the default).
 int l_SuggestedPreset(lua_State* L) {
-  int preset = -1, texture = 0, shadow = 3;
-  std::string reason;
+  PresetAdvice a;
+  const int presetNow = lua_isnumber(L, 1) ? static_cast<int>(lua_tonumber(L, 1)) : -1;
   const auto& ask = UserState::From(L)->config().suggestedPreset;
-  if (!ask || !ask(&preset, &texture, &shadow, &reason) || preset < 0) return lua_pushnil(L), 1;
+  if (!ask || !ask(presetNow, &a) || a.preset < 0) return lua_pushnil(L), 1;
   lua_newtable(L);
-  lua_pushstring(L, "preset");
-  lua_pushnumber(L, preset);
-  lua_rawset(L, -3);
-  lua_pushstring(L, "texture_level");
-  lua_pushnumber(L, texture);
-  lua_rawset(L, -3);
-  lua_pushstring(L, "shadow_quality");
-  lua_pushnumber(L, shadow);
-  lua_rawset(L, -3);
+  auto num = [L](const char* key, double value) {
+    lua_pushstring(L, key);
+    lua_pushnumber(L, value);
+    lua_rawset(L, -3);
+  };
+  num("preset", a.preset);
+  num("texture_level", a.textureLevel);
+  num("shadow_quality", a.shadowQuality);
   lua_pushstring(L, "reason");
-  lua_pushstring(L, reason.c_str());
+  lua_pushstring(L, a.reason.c_str());
   lua_rawset(L, -3);
+  lua_pushstring(L, "pending");
+  lua_pushboolean(L, a.pending);
+  lua_rawset(L, -3);
+  num("card_ms", a.cardMs);
+  num("card_ms_now", a.cardMsNow);
+  return 1;
+}
+
+// [speedtest] (ui/REQUESTS.md 97; the renderer's WorldPicture::StartSpeedTest, render/speed_test.h) The card's speed test,
+// for the first start's advice (/moho64ui/lua/firstadvice.lua):
+// moho64ui_StartSpeedTest() -> bool (false: no picture drawn into the window, nothing started); moho64ui_StopSpeedTest();
+// moho64ui_SpeedTestText() -> the result as a line to keep, "" while there is none; moho64ui_SetSpeedTest(text) -> bool
+// (a kept line given back: false where there is no window picture, or it is another card's, driver's or test version's).
+int l_StartSpeedTest(lua_State* L) {
+  const auto& f = UserState::From(L)->config().startSpeedTest;
+  lua_pushboolean(L, f && f());
+  return 1;
+}
+
+int l_StopSpeedTest(lua_State* L) {
+  const auto& f = UserState::From(L)->config().stopSpeedTest;
+  if (f) f();
+  return 0;
+}
+
+int l_SpeedTestText(lua_State* L) {
+  const auto& f = UserState::From(L)->config().speedTestText;
+  lua_pushstring(L, f ? f().c_str() : "");
+  return 1;
+}
+
+int l_SetSpeedTest(lua_State* L) {
+  const auto& f = UserState::From(L)->config().setSpeedTest;
+  const char* text = lua_isstring(L, 1) ? lua_tostring(L, 1) : nullptr;
+  lua_pushboolean(L, f && text && f(text));
   return 1;
 }
 
@@ -199,6 +236,10 @@ void RegisterCardMemoryBindings(lua_State* L) {
 #endif
   SetGlobal(L, "moho64ui_CardMemoryNow", l_CardMemoryNow);
   SetGlobal(L, "moho64ui_SuggestedPreset", l_SuggestedPreset);
+  SetGlobal(L, "moho64ui_StartSpeedTest", l_StartSpeedTest);  // [speedtest]
+  SetGlobal(L, "moho64ui_StopSpeedTest", l_StopSpeedTest);
+  SetGlobal(L, "moho64ui_SpeedTestText", l_SpeedTestText);
+  SetGlobal(L, "moho64ui_SetSpeedTest", l_SetSpeedTest);
 }
 
 }  // namespace moho::ui

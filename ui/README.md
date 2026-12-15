@@ -151,7 +151,14 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   newest entries of a list kept by hand (`data/lua/whatsnew.lua`, `moho64ui_Build()`, `build_ui.py`'s `kBuildDate`;
   `tests/whatsnew.lua`); once per profile a box that RECOMMENDS lower settings where the renderer's suggestion for the
   card is lower than what is set, and changes nothing without "Use recommended" (`data/lua/firstadvice.lua`;
-  `tests/firstadvice.lua`). On the main menu Escape goes to the menu's own handler, past the popups' stack: a box of
+  `tests/firstadvice.lua`). Before the box the card's speed is measured once (ui/REQUESTS.md 97, the renderer's
+  `WorldPicture::StartSpeedTest`; `moho64ui_StartSpeedTest`, `moho64ui_SpeedTestText`, `moho64ui_SetSpeedTest`, in
+  `user/card_memory.cpp`): about a third of a second beside the menu's frames on an RTX 4090, started when no shader is
+  being compiled, its result kept for all profiles (`remaster_card_speed`: card, driver, test version) and given back
+  at the next start, so it runs again only for another card or driver; a game's load stops one still running. The
+  suggestion then steps the preset down to one the card draws in about 16.7 ms (once the renderer's tables of measured
+  presets are filled: until then by memory and ray tracing alone). "Keep my settings" also marks the first game's
+  check done; "Use recommended" makes that check's question say "still". On the main menu Escape goes to the menu's own handler, past the popups' stack: a box of
   ours names its Escape in `data/hook/lua/ui/uimain.lua` while it is up.
 - The settings as a file (ours; Chris's ideas of 2026-11-27, number 9; the detail in docs/ui-answers.md): Options >
   Interface, "Save Settings" and "Load Settings": the options as plain `name = value` lines in a text file on the

@@ -5,7 +5,8 @@
 -- number; "Keep" changes nothing. 3: the next game asks no more. 4: "Lower settings" with the card staying slow: Ray
 -- Tracing off first (where the card can ray trace), then the Remastered Preset a level at a time, stopping at Low; the
 -- note. 5: "Lower settings" with the card fast after the first step: one step only. 6: the question left up and the
--- program ended at once, for a --screenshot of it. Run it like restart.lua (--prefs on a COPY of a preferences file:
+-- program ended at once, for a --screenshot of it. [speedtest] Game 5 is played as after the main menu's "Use recommended"
+-- (remaster_first_start_advice = 2): its question says "still". Run it like restart.lua (--prefs on a COPY of a preferences file:
 -- the script keeps the stage there; with the world's picture) and --frames 6000:
 --   moho64ui --own ui/data --init <init.lua> --prefs <copy> --stage setup --size 1920x1080 --session session_ai.lua
 --            --seed 7 --game-lua ui/tests/firststart.lua --frames 6000 --screenshot firststart.png --log out.log
@@ -44,14 +45,16 @@ local function LevelLine(level)
     if moho64ui_RayTracingSupported() == false then values.remaster_ray_tracing = logic.GetCurrent().remaster_ray_tracing end
     return Line(values)
 end
--- the profile's options: every look at Ultra (the player's start), and the check noted or not
-local function SetUp(noted)
+-- the profile's options: every look at Ultra (the player's start), the check noted or not, and the main menu's advice
+-- (/moho64ui/lua/firstadvice.lua: nil not asked, 2 its recommendation used)
+local function SetUp(noted, advice)
     local now = logic.GetCurrent()
     for k, v in looks.RemasterPresetValues(4) do now[k] = v end
     now.remaster_preset = 4
     logic.SetCurrent(now)
     local profileOptions = Prefs.GetFromCurrentProfile('options') or {}
     profileOptions[key] = noted and 1 or nil
+    profileOptions.remaster_first_start_advice = advice
     Prefs.SetToCurrentProfile('options', profileOptions)
     SavePreferences()
 end
@@ -66,8 +69,8 @@ local function WaitFor(cond, seconds)
     end
     return cond()
 end
-local function NextGame(nextStage, noted)
-    SetUp(noted)
+local function NextGame(nextStage, noted, advice)
+    SetUp(noted, advice)
     SetPreference("moho64ui_test_firststart", nextStage)
     SetPreference("moho64ui_test_firststart_failed", failed)
     SavePreferences()
@@ -145,11 +148,13 @@ ForkThread(function()
             or "To keep the game smooth, the Remastered Preset is at Low. Your graphics card still takes 24 ms a frame: Render Scale in Options > Remastered can make it faster. Options > Remastered changes it back.")
         check("the note shows, with its one button", main.RemasterFirstStart.noteDialog and main.RemasterFirstStart.noteDialog.content._button1.label:GetText(), LOC("<LOC _Ok>"))
         check("the profile keeps them (saved as the Options dialog saves)", Prefs.GetFromCurrentProfile('options').remaster_preset, 1)
-        NextGame(5, false)
+        NextGame(5, false, 2)
         return
     end
     if stage == 5 then
         check("the question once more", WaitFor(function() return main.RemasterFirstStart.state == 'asking' end, 30), true)
+        check("after the main menu's recommendation was used it says still", main.RemasterFirstStart.question,
+            "Even with the recommended settings, your graphics card still takes 24 ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.")
         moho64ui_SetFrameCostForTests(12)
         main.RemasterFirstStart.dialog.content._button1:OnClick()
         check("Lower settings: lowered", WaitFor(function() return main.RemasterFirstStart.state == 'lowered' end, 60), true)

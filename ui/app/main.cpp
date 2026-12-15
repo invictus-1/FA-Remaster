@@ -921,9 +921,15 @@ int main(int argc, char** argv) {
   cfg.recoverDevice = [&session](const std::string& mode, std::string* why) { return session.AskDeviceRecovery(mode, why); };
   cfg.deviceState = [&session](lua_State* L) { session.PushDeviceState(L); };
   cfg.cardMemoryNow = [&session](double* total, double* budget, double* used) { return session.CardMemoryNow(total, budget, used); };
-  cfg.suggestedPreset = [&session](int* preset, int* texture, int* shadow, std::string* reason) {
-    return session.SuggestedPreset(preset, texture, shadow, reason);
+  cfg.suggestedPreset = [&session](int presetNow, ui::PresetAdvice* a) {
+    return session.SuggestedPreset(presetNow, &a->preset, &a->textureLevel, &a->shadowQuality, &a->reason, &a->pending, &a->cardMs,
+                                   &a->cardMsNow);
   };
+  // [speedtest] (ui/REQUESTS.md 97: moho64ui_StartSpeedTest and the others, the first start's advice)
+  cfg.startSpeedTest = [&session] { return session.StartSpeedTest(); };
+  cfg.stopSpeedTest = [&session] { session.StopSpeedTest(); };
+  cfg.speedTestText = [&session] { return session.SpeedTestText(); };
+  cfg.setSpeedTest = [&session](const std::string& text) { return session.SetSpeedTest(text); };
   // (checks: MOHO64UI_CARD_IMITATION=<MB>: a smaller card imitated by the session's pictures, GameSession::cardImitationMB)
   if (const char* mb = std::getenv("MOHO64UI_CARD_IMITATION")) session.cardImitationMB = std::atoi(mb);
 

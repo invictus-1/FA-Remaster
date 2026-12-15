@@ -13,6 +13,9 @@
 -- hold remaster_first_start_check = 1 and the check never runs again for that profile. Without the host's measurement
 -- (another program) nothing runs; a run without a window never finishes one (the card draws no frames), so it never
 -- asks.
+-- [speedtest] (ui/REQUESTS.md 97) With the main menu's first start's advice (/moho64ui/lua/firstadvice.lua): "Keep my
+-- settings" there marks this check as done too (it never runs); "Use recommended" there (remaster_first_start_advice = 2):
+-- this check measures as always and, where the card is still too slow, its question says "still".
 local RemasterUIUtil = import("/lua/ui/uiutil.lua")
 
 -- What the check is doing and what it showed, for the tests: state 'waiting', 'measuring', 'asking', 'lowering',
@@ -116,7 +119,9 @@ function RemasterFirstStartCheck()
         return
     end
     while IsNISMode() do WaitSeconds(0.5) end
-    local text = string.format("Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.", ms)
+    local recommended = (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}).remaster_first_start_advice == 2
+    local text = string.format("%s takes %.0f ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.",
+        recommended and "Even with the recommended settings, your graphics card still" or "Your graphics card", ms)
     RemasterFirstStart.question = text
     RemasterFirstStart.state = 'asking'
     RemasterLog(string.format("the card takes %.2f ms a frame: asking", ms))

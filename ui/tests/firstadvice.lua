@@ -3,6 +3,11 @@
 -- The rule (what is offered for a suggestion against the options set: only what is lower, nothing raised, nothing for
 -- a Custom preset), the box's lines, "Keep my settings" (nothing changed, never asked again), "Use recommended" (the
 -- three put in as the Options' OK would, the preset's looks with it), and the try the menu makes.
+-- [speedtest] (ui/REQUESTS.md 97) The card's speed test before the box, with the host's calls made up (this run has no
+-- graphics card): it waits for quiet shaders, starts once, waits while it runs, keeps its result for all profiles, gives a
+-- kept one back at the next start instead of testing again, tests again for another card, goes on by memory when the
+-- shaders never fall quiet; the box names the card's time; "Keep my settings" marks the first match's check done, "Use
+-- recommended" marks the advice 2 (the match then says "still").
 --   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --lua ui/tests/firstadvice.lua --frames 400
 -- `-- /pic box` leaves the box up at the end (for a --screenshot).
 local failed = 0
@@ -23,6 +28,7 @@ local function forget()
     local Prefs = import("/lua/user/prefs.lua")
     local options = Prefs.GetFromCurrentProfile('options') or {}
     options.remaster_first_start_advice = nil
+    options.remaster_first_start_check = nil
     Prefs.SetToCurrentProfile('options', options)
 end
 
@@ -87,6 +93,7 @@ ForkThread(function()
     check("the state says kept", Advice.State.state, 'kept')
     check("nothing was changed", three(logic.GetCurrent()), three(before))
     check("the profile is marked as asked", Advice.Asked(), true)
+    check("a box by memory alone: the first match's check is left to run", Advice.CheckDone(), false)
 
     -- Escape keeps too
     forget()
@@ -119,5 +126,98 @@ ForkThread(function()
     check("and saved in the profile", three(saved), "2 2 1")
     check("the profile is marked as asked", Advice.Asked(), true)
     check("a try after it does nothing", Advice.Try(), 'used')
+
+    -- [speedtest] the card's speed, the host's calls made up
+    local names = { 'moho64ui_SuggestedPreset', 'moho64ui_StartSpeedTest', 'moho64ui_SpeedTestText', 'moho64ui_SetSpeedTest', 'moho64ui_ShaderWork' }
+    local real = {}
+    for _, n in names do real[n] = rawget(_G, n) end
+    local host = { pending = false, text = "", started = 0, given = false, compiled = 10, compiling = 1, presetNow = false, ms = -1, msNow = -1, preset = 4 }
+    rawset(_G, 'moho64ui_SuggestedPreset', function(now)
+        host.presetNow = now
+        return { preset = host.preset, texture_level = 0, shadow_quality = 3, reason = "made up", pending = host.pending, card_ms = host.ms, card_ms_now = host.msNow }
+    end)
+    rawset(_G, 'moho64ui_StartSpeedTest', function() host.started = host.started + 1; host.pending = true; return true end)
+    rawset(_G, 'moho64ui_SpeedTestText', function() return host.text end)
+    rawset(_G, 'moho64ui_SetSpeedTest', function(t)
+        host.given = t
+        if t == "card A" then host.text = t; return true end
+        return false
+    end)
+    rawset(_G, 'moho64ui_ShaderWork', function() return { compiled = host.compiled, fromCache = 0, compiling = host.compiling } end)
+    local function options() return import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {} end
+    local function fresh()
+        local Prefs = import("/lua/user/prefs.lua")
+        local o = options()
+        o.remaster_first_start_advice, o.remaster_first_start_check = nil, nil
+        Prefs.SetToCurrentProfile('options', o)
+        Advice.State.state = 'off'
+        Advice.Speed.asked, Advice.Speed.looks, Advice.Speed.compiled, Advice.Speed.given = false, 0, false, false
+    end
+    local function close()
+        local b = Advice.Controls.box
+        if up(b) then b.keep.OnClick(b.keep) end
+        WaitFrames(3)
+    end
+    logic.SetCurrent(before)
+    SetPreference(Advice.kSpeedKey, "")
+    fresh()
+    check("shaders being compiled: the advice waits, no test yet", Advice.Try() .. " " .. host.started, "testing 0")
+    host.compiling, host.compiled = 0, 11
+    check("the compiler idle but its count changed since the last look: still waiting", Advice.Try() .. " " .. host.started, "testing 0")
+    check("idle and unchanged for one look: the test starts", Advice.Try() .. " " .. host.started, "testing 1")
+    check("while it runs: waiting, not started again", Advice.Try() .. " " .. host.started, "testing 1")
+    check("the preset set is asked about (for the card's time with it)", host.presetNow, before.remaster_preset)
+    check("no box while it runs", up(Advice.Controls.box), false)
+    host.pending, host.text, host.preset, host.ms, host.msNow = false, "card A", 2, 15, 25
+    check("its result in: the box", Advice.Try(), 'asking')
+    check("the result kept for all profiles", GetPreference(Advice.kSpeedKey), "card A")
+    check("the box names the card's time", string.find(Advice.State.text, "would take about 25 ms a frame at these settings; 60 frames a second need under 16.7.", 1, true) ~= nil, true)
+    LOG("TEST note the box with the card's time: " .. Advice.State.text)
+    close()
+    check("Keep my settings: asked (1), and the first match's check marked done", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "1 1")
+
+    -- the next start (a new run: nothing measured in it yet) with the result kept: given back, no test
+    fresh()
+    host.text, host.compiling = "", 1
+    check("a kept result: no waiting for the shaders, the box at once", Advice.Try(), 'asking')
+    check("the kept line given back, no test", tostring(host.given) .. " " .. host.started, "card A 1")
+    local b2 = Advice.Controls.box
+    if up(b2) then b2.use.OnClick(b2.use) end
+    WaitFrames(3)
+    check("Use recommended: the advice marked 2, the first match's check left to run", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "2 nil")
+    logic.SetCurrent(before)
+
+    -- another card: the kept line is not taken, the test runs again
+    fresh()
+    SetPreference(Advice.kSpeedKey, "card B")
+    host.text, host.compiling, host.pending = "", 0, false
+    Advice.Try()
+    check("another card's result not taken: the test again", Advice.Try() .. " " .. tostring(host.given) .. " " .. host.started, "testing card B 2")
+    host.pending, host.text, host.preset, host.ms, host.msNow = false, "card C", 4, 10, 10
+    check("its result in, nothing lower to recommend", Advice.Try(), 'none')
+    check("the new card's line replaces the other's", GetPreference(Advice.kSpeedKey), "card C")
+    host.msNow = 17.5
+    check("a time near 16.7 counts as fast enough in the box's words", table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, 17.5), " "),
+        table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, nil), " "))
+
+    -- the first match has checked already (a game begun while the menu still waited): no box
+    fresh()
+    local Prefs = import("/lua/user/prefs.lua")
+    local o = options()
+    o.remaster_first_start_check = 1
+    Prefs.SetToCurrentProfile('options', o)
+    host.preset, host.ms, host.msNow = 2, 15, 25
+    check("the first match's check done before: no box", Advice.Try() .. " " .. tostring(up(Advice.Controls.box)), "before false")
+
+    -- shaders never quiet: by memory alone after the looks allowed
+    fresh()
+    SetPreference(Advice.kSpeedKey, "")
+    host.text, host.compiling, host.preset, host.ms, host.msNow = "", 1, 4, -1, -1
+    local most = Advice.kQuietLooks
+    Advice.kQuietLooks = 3
+    local states = Advice.Try() .. " " .. Advice.Try() .. " " .. Advice.Try()
+    check("shaders never quiet: after the looks allowed, by memory (nothing lower here), no test", states .. " " .. host.started, "testing testing none 2")
+    Advice.kQuietLooks = most
+    for _, n in names do rawset(_G, n, real[n]) end
     LOG("TEST done: " .. failed .. " failed")
 end)
