@@ -178,8 +178,10 @@ ForkThread(function()
     local building = "build ueb1101"
     CM.StartCommandMode("build", {name = "ueb1101"})
     moho64ui_Key(306, "Shift", "down")
-    press({spot[1] + 2, spot[2], spot[3] + 12}, "Shift")
+    -- (a single click 2 to the side of the place and 12 ahead never places one, with or without this change: the
+    -- ground there does not take it; the row below starts there and is placed from its next piece on)
     press({spot[1] + 12, spot[2], spot[3] + 12}, "Shift")
+    press({spot[1] + 22, spot[2], spot[3] + 12}, "Shift")
     check("Shift: two buildings placed one after the other, the mode still on", types(cdr) .. ", " .. mode(), "BuildMobile BuildMobile, " .. building)
     ends = {}
     import("/lua/ui/game/selection.lua").ApplySelectionSet("7")
@@ -213,7 +215,7 @@ ForkThread(function()
         end
         WaitSeconds(0.3)
         check("the engineer died, the building is still in the commander's hand", selected() .. ", " .. mode() .. ", " .. heard(), "1, " .. building .. ", not cancelled")
-        press({spot[1] + 2, spot[2], spot[3] + 12})
+        press({spot[1] + 12, spot[2], spot[3] + 6})
         check("and a click places it", types(cdr), "BuildMobile")
         CM.EndCommandMode(true)
         SelectUnits({cdr})
