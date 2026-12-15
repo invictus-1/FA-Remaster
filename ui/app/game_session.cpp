@@ -3286,6 +3286,7 @@ void GameSession::PrepareSession(const SessionDescription& session, const std::v
 void GameSession::BeginLoad() {
   if (load_ != Load::Due) return;
   load_ = Load::Running;
+  StopSpeedTest();  // [speedtest] (never in a game: one asked on the menu and still running ends here; nothing when none runs)
   g_crashTick = 0;  // (a crash while it loads names no beat of the game before)
   loadBegan_ = std::chrono::steady_clock::now();
   loadStep_ = 1;  // (the load's steps for the loading screen: LoadStep)
@@ -5067,18 +5068,54 @@ bool GameSession::CardMemoryNow(double* totalMB, double* budgetMB, double* usedM
 #endif
 }
 
-bool GameSession::SuggestedPreset(int* preset, int* textureLevel, int* shadowQuality, std::string* reason) const {
+bool GameSession::SuggestedPreset(int presetNow, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
+                                  float* cardMs, float* cardMsNow) const {
 #ifdef MOHO64UI_WORLD_PICTURE
   const render::WorldPicture* picture = windowPicture_ ? &windowPicture_->picture : picture_ ? &picture_->picture : nullptr;
   if (!picture) return false;
-  const render::WorldPicture::PresetSuggestion s = picture->SuggestedPreset();
+  // (the renderer's cardMsNow for the five presets only: Custom, 5, is asked as none)
+  const render::WorldPicture::PresetSuggestion s = picture->SuggestedPreset(presetNow >= 0 && presetNow <= 4 ? presetNow : -1);
   if (s.preset < 0) return false;  // (no device yet)
   *preset = s.preset, *textureLevel = s.textureLevel, *shadowQuality = s.shadowQuality, *reason = s.reason;
+  *pending = s.pending, *cardMs = s.cardMs, *cardMsNow = s.cardMsNow;
   return true;
 #else
-  (void)preset, (void)textureLevel, (void)shadowQuality, (void)reason;
+  (void)presetNow, (void)preset, (void)textureLevel, (void)shadowQuality, (void)reason, (void)pending, (void)cardMs, (void)cardMsNow;
   return false;
 #endif
+}
+
+bool GameSession::StartSpeedTest() {  // [speedtest]
+#ifdef MOHO64UI_WORLD_PICTURE
+  if (!windowPicture_) return false;
+  windowPicture_->picture.StartSpeedTest();
+  Logf(LogLevel::Info, "moho64ui: the card's speed test asked for (the first start's advice)");
+  return true;
+#else
+  return false;
+#endif
+}
+
+void GameSession::StopSpeedTest() {
+#ifdef MOHO64UI_WORLD_PICTURE
+  if (windowPicture_) windowPicture_->picture.StopSpeedTest();
+#endif
+}
+
+std::string GameSession::SpeedTestText() const {
+#ifdef MOHO64UI_WORLD_PICTURE
+  if (windowPicture_) return windowPicture_->picture.SpeedTestText();
+#endif
+  return {};
+}
+
+bool GameSession::SetSpeedTest(const std::string& text) {
+#ifdef MOHO64UI_WORLD_PICTURE
+  if (windowPicture_) return windowPicture_->picture.SetSpeedTest(text);
+#else
+  (void)text;
+#endif
+  return false;
 }
 
 void GameSession::PushDeviceState(lua_State* L) {

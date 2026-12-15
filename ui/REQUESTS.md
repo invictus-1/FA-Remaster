@@ -58,7 +58,10 @@ ui decides whether it runs in every game.
 
 ### 97. The first start's advice by the card's speed too (2026-12-13; Chris's yes of 10:00 through the engine; not blocking)
 
-**OPEN.** `SuggestedPreset` looks at memory and ray tracing only: a slow card with 8 GB is told "High". Wanted: a short speed test of
+**THE UI'S SIDE BUILT 2026-12-15 (branch u97, on main 38297597 with the renderer's e4d4dad4); OPEN on the renderer's side: its
+tables of measured presets (speed_test.cpp kPresets) are still empty, so `cardMs` is -1 and the advice stays by memory until they are
+filled.** Run on the RTX 4090: the test 0.33 s, its line kept and given back at the next start without a new test.
+`SuggestedPreset` looks at memory and ray tracing only: a slow card with 8 GB is told "High". Wanted: a short speed test of
 the card on the first start, in the same rule. Everyone still starts on Ultra, nothing changes by itself. The ui's side: the box
 (ui/data/lua/firstadvice.lua) and the measured check in the first match (ui/data/hook/lua/ui/game/gamemain.lua).
 1. **`PresetSuggestion` gets:** `bool pending` (the test is not through: the ui asks again in two seconds and shows no box),

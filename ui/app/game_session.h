@@ -485,7 +485,20 @@ class GameSession {
   // The settings the renderer suggests for this card (WorldPicture::SuggestedPreset: by its memory and ray tracing
   // alone, with the reason in words), for the Options' recommendation (Chris, 2026-11-17: "it should recommend
   // settings and if users want to use it but max is default"). False without a picture of the world on this thread.
-  bool SuggestedPreset(int* preset, int* textureLevel, int* shadowQuality, std::string* reason) const;
+  // [speedtest] (ui/REQUESTS.md 97) and by the card's speed once known: `presetNow` the Remastered Preset set (-1 or 5:
+  // Custom); `pending` the speed test is under way (ask again); `cardMs` / `cardMsNow` about how long the card takes for
+  // the world's picture with the preset suggested / with `presetNow`, milliseconds (below 0: not known).
+  bool SuggestedPreset(int presetNow, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
+                       float* cardMs, float* cardMsNow) const;
+  // [speedtest] The card's speed test (WorldPicture::StartSpeedTest; ui/REQUESTS.md 97), on the window's own picture only
+  // (the one drawn into the window: the test runs beside its frames): false without one. Asked by the first start's advice
+  // on the main menu (/moho64ui/lua/firstadvice.lua); a game's load stops one still running (BeginLoad).
+  bool StartSpeedTest();
+  void StopSpeedTest();
+  // Its result as a line to keep ("" while none), and one kept given back (false: no window picture, or another card's,
+  // driver's or test version's: to be run again).
+  std::string SpeedTestText() const;
+  bool SetSpeedTest(const std::string& text);
 
   bool running() const { return sim_ != nullptr; }
   // A launch is loaded the original's way (its session states, WLD_Frame 0x88cae0): the launch call

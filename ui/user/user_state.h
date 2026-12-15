@@ -48,6 +48,17 @@ namespace sound {
 class SoundSystem;
 }
 
+// The renderer's suggested settings for this card (Config::suggestedPreset; WorldPicture::PresetSuggestion): the option keys'
+// values (remaster_preset, texture_level, shadow_quality), the reason in words; [speedtest] pending (the card's speed test under
+// way: ask again), cardMs / cardMsNow (about how long the card takes for the world's picture with the preset suggested / the
+// one set, milliseconds; below 0: not known).
+struct PresetAdvice {
+  int preset = -1, textureLevel = 0, shadowQuality = 3;
+  std::string reason;
+  bool pending = false;
+  float cardMs = -1, cardMsNow = -1;
+};
+
 // One client of a network game (GetSessionClients, CWldUiInterface 0x88d540: name, uid, connected, ping, quiet, local,
 // authorizedCommandSources, ejectedBy).
 struct SessionClient {
@@ -191,8 +202,15 @@ class UserState {
     // graphics-memory strip). Unset, or false from it: none known.
     std::function<bool(double* totalMB, double* budgetMB, double* usedMB)> cardMemoryNow;
     // The renderer's suggestion for this card (GameSession::SuggestedPreset; moho64ui_SuggestedPreset, the Options'
-    // recommendation). Unset, or false from it: none known.
-    std::function<bool(int* preset, int* textureLevel, int* shadowQuality, std::string* reason)> suggestedPreset;
+    // recommendation). Unset, or false from it: none known. [speedtest] `presetNow` the Remastered Preset set (for
+    // cardMsNow); PresetAdvice below.
+    std::function<bool(int presetNow, PresetAdvice* advice)> suggestedPreset;
+    // [speedtest] The card's speed test (GameSession::StartSpeedTest and the others; ui/REQUESTS.md 97): unset, start
+    // false: none (no picture drawn into the window).
+    std::function<bool()> startSpeedTest;
+    std::function<void()> stopSpeedTest;
+    std::function<std::string()> speedTestText;
+    std::function<bool(const std::string& text)> setSpeedTest;
     // The scripts' clock (CurrentTime, GetSystemTimeSeconds) runs on while a frame's scripts run, as the
     // original's GetSystemTimer does (FA exe 0x955730, which both read): on in a live window; off in a test
     // run, whose clock goes in fixed frame steps.
