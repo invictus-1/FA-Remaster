@@ -28,6 +28,7 @@ local function forget()
     local Prefs = import("/lua/user/prefs.lua")
     local options = Prefs.GetFromCurrentProfile('options') or {}
     options.remaster_first_start_advice = nil
+    options.remaster_first_start_check = nil
     Prefs.SetToCurrentProfile('options', options)
 end
 
@@ -92,6 +93,7 @@ ForkThread(function()
     check("the state says kept", Advice.State.state, 'kept')
     check("nothing was changed", three(logic.GetCurrent()), three(before))
     check("the profile is marked as asked", Advice.Asked(), true)
+    check("a box by memory alone: the first match's check is left to run", Advice.CheckDone(), false)
 
     -- Escape keeps too
     forget()
@@ -169,7 +171,7 @@ ForkThread(function()
     host.pending, host.text, host.preset, host.ms, host.msNow = false, "card A", 2, 15, 25
     check("its result in: the box", Advice.Try(), 'asking')
     check("the result kept for all profiles", GetPreference(Advice.kSpeedKey), "card A")
-    check("the box names the card's time", string.find(Advice.State.text, "would take about 25 ms a frame at these settings; 60 frames a second need under 17.", 1, true) ~= nil, true)
+    check("the box names the card's time", string.find(Advice.State.text, "would take about 25 ms a frame at these settings; 60 frames a second need under 16.7.", 1, true) ~= nil, true)
     LOG("TEST note the box with the card's time: " .. Advice.State.text)
     close()
     check("Keep my settings: asked (1), and the first match's check marked done", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "1 1")
@@ -191,8 +193,21 @@ ForkThread(function()
     host.text, host.compiling, host.pending = "", 0, false
     Advice.Try()
     check("another card's result not taken: the test again", Advice.Try() .. " " .. tostring(host.given) .. " " .. host.started, "testing card B 2")
-    host.pending = false
-    close()
+    host.pending, host.text, host.preset, host.ms, host.msNow = false, "card C", 4, 10, 10
+    check("its result in, nothing lower to recommend", Advice.Try(), 'none')
+    check("the new card's line replaces the other's", GetPreference(Advice.kSpeedKey), "card C")
+    host.msNow = 17.5
+    check("a time near 16.7 counts as fast enough in the box's words", table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, 17.5), " "),
+        table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, nil), " "))
+
+    -- the first match has checked already (a game begun while the menu still waited): no box
+    fresh()
+    local Prefs = import("/lua/user/prefs.lua")
+    local o = options()
+    o.remaster_first_start_check = 1
+    Prefs.SetToCurrentProfile('options', o)
+    host.preset, host.ms, host.msNow = 2, 15, 25
+    check("the first match's check done before: no box", Advice.Try() .. " " .. tostring(up(Advice.Controls.box)), "before false")
 
     -- shaders never quiet: by memory alone after the looks allowed
     fresh()

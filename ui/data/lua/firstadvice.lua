@@ -17,9 +17,11 @@
 -- (SetPreference, remaster_card_speed: the card, its driver, the test's version) and given back at the next start
 -- (moho64ui_SetSpeedTest), so the test runs again only for another card or driver. The renderer's suggestion then steps
 -- the preset down to one the card draws in about 16.7 ms. So that the menu and the first match neither ask twice nor
--- contradict each other: "Keep my settings" here also marks the match's check as done (it never asks); "Use recommended"
--- marks the advice 2, and the match then measures without a word and asks only if the card is still too slow, saying
--- "still"; nothing to recommend: the match's check as before.
+-- contradict each other: "Keep my settings" here, on a box that rests on the card's measured speed, also marks the
+-- match's check as done (it never asks; on a box by memory alone the match still measures); "Use recommended" marks the
+-- advice 2, and the match then measures without a word and asks only if the card is still too slow, saying "still";
+-- nothing to recommend: the match's check as before. A profile whose first match has checked already (a game begun
+-- while the menu still waited for its test) gets no box: the match has decided.
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 -- How things stand, for the tests: state 'off' (not tried yet), 'waiting' (no graphics device to ask yet), 'none'
@@ -43,6 +45,11 @@ Speed = { asked = false, looks = 0, compiled = false, given = false }
 
 function Asked()
     return (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {})[kKey] ~= nil
+end
+
+-- The first match's check has run for this profile (or was marked done by "Keep my settings").
+function CheckDone()
+    return (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {})[kCheckKey] ~= nil
 end
 
 -- The profile's answer: 1 asked (kept, or nothing to recommend), 2 the recommendation used (the first match then says
@@ -120,7 +127,7 @@ function Lines(want, current, cardMB, rayTracing, cardMsNow)
     local card = {}
     if cardMB and cardMB > 0 then table.insert(card, string.format("has %.0f GB of memory", cardMB / 1024)) end
     if rayTracing == false then table.insert(card, "does not do ray tracing") end
-    local slow = cardMsNow and cardMsNow > kBudgetMs
+    local slow = cardMsNow and cardMsNow > kBudgetMs * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
     if slow then table.insert(card, string.format("would take about %.0f ms a frame at these settings", cardMsNow)) end
     local changes = {}
     for _, key in kKeys do
@@ -128,7 +135,7 @@ function Lines(want, current, cardMB, rayTracing, cardMsNow)
     end
     local lines = { "FA Remastered starts with every look at its highest." }
     if slow then
-        table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. "; 60 frames a second need under 17.")
+        table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. "; 60 frames a second need under 16.7.")
     elseif table.getn(card) > 0 then
         table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. ": a large game at these settings may need more.")
     else
@@ -153,8 +160,9 @@ function Use(want)
 end
 
 -- The box for an offer. Enter or "Use recommended" puts it in; Escape, "Keep my settings" or a click beside it
--- changes nothing. Of the game's own parts (its Popup, its text, its buttons), as the report's box.
-function Show(want, lines)
+-- changes nothing (and, where `speedKnown`, the box resting on the card's measured speed, marks the first match's
+-- check done). Of the game's own parts (its Popup, its text, its buttons), as the report's box.
+function Show(want, lines, speedKnown)
     if Controls.box and not IsDestroyed(Controls.box) then return Controls.box end
     local Popup = import("/lua/ui/controls/popups/popup.lua").Popup
     local Group = import("/lua/maui/group.lua").Group
@@ -198,7 +206,7 @@ function Show(want, lines)
         if answered then return end
         answered = true
         if used then Use(want) end
-        MarkAsked(used and 2 or 1, not used)  -- (kept: the first match does not ask either)
+        MarkAsked(used and 2 or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
         State.state = used and 'used' or 'kept'
         LOG("FA Remastered: the first start's recommendation: " .. (used and "used" or "kept as it was"))
         if not IsDestroyed(box) then box:Close() end
@@ -233,7 +241,7 @@ end
 function Try()
     if Controls.box and not IsDestroyed(Controls.box) then return State.state end
     if State.state == 'used' or State.state == 'kept' or State.state == 'none' then return State.state end
-    if Asked() then
+    if Asked() or CheckDone() then
         State.state = 'before'
         return State.state
     end
@@ -271,7 +279,8 @@ function Try()
     local rays = rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported()
     local lines = Lines(want, current, now and now.total, rays, s.card_ms_now and s.card_ms_now > 0 and s.card_ms_now or nil)
     State.want, State.text, State.state = want, table.concat(lines, " "), 'asking'
+    State.speedKnown = (s.card_ms or -1) > 0
     LOG("FA Remastered: the first start's recommendation: asking (" .. tostring(s.reason) .. "): " .. lines[3])
-    Show(want, lines)
+    Show(want, lines, State.speedKnown)
     return State.state
 end
