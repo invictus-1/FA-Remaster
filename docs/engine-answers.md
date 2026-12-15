@@ -4,6 +4,22 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-15: the building an upgrade became (ui request 98), for the ui
+
+Main 617603c8 (batch 247). In `sim/sim_view.h`:
+- `UpgradeHandOvers(Sim&, std::vector<std::pair<uint32_t, uint32_t>>*)`: the units that went since the list was last
+  taken while their upgrade had made another unit, as (old id, new id), in the order they went; empty in nearly every
+  beat. Filled only while `Sim::collectUpgrades` is set; take it once a beat after Tick / PausedBeat, in the beat whose
+  UnitViews no longer have the old unit.
+- The unit keeps the original's SetUpgradedTo (unit+0x2c8: set when the upgrade's unit is made, 0x5f8a7c; back to none
+  only when the upgrade did not finish, 0x5f8606). Once an upgrade has finished, the pair names that one, also when a
+  second queued Upgrade starts in the same beat (FAF 3840 pro replay 6v6_4, 2920: 0xa00001 -> 0xa0001e, not the
+  unfinished 0xa0001d).
+- The new unit may be gone or going (an unfinished upgrade of a unit reclaimed or given away goes in the next beat): check
+  it is there before handing anything to it.
+- Only shown: nothing in the simulation reads it; the game is the same with and without (Upgrades, Skirmish, 6v6_4).
+  `MOHO64_UPGRADES=1` logs the list in the replay runner.
+
 ## 2026-12-13: the moments of the game a host plays, and a scan that can wait (ui request 96), for the ui
 
 In `sim/moments.h`:
