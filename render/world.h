@@ -186,7 +186,7 @@ class World {
   // writes down what it would have asked, and after it each look goes through that list by itself, in the loop's order,
   // all of them at the same time on the pool: the same calls in the same order for each of them, so the same picture.
   // MOHO64_DEBUG_UNITWORK: both ways every frame, and what they leave behind compared (viewer --unit-threads).
-  int unitThreads = 1;
+  int unitThreads = 0;  // [thrdefault] (see Ocean::bobThreads)
   // [rideseen] (the cost map of 2026-12-04: the waves summed under every floating unit of a full late game were about
   // 5 ms of a frame, most of them under ships no view shows) Only what floats in or near one of the last frame's views
   // rides the waves: within its own size and kRideMargin of a view's bounds, so that a hull at the picture's edge, its
@@ -574,7 +574,7 @@ class World {
   bool steadyLamps = true;
   // [beside] The small lights' sums (Lights::Build) done on a thread of their own while the frames' thread poses the models and
   // builds the ray tracing scene. The same picture. Off (until timed): where they stand, as before. Viewer --lights-ahead.
-  bool lightsAhead = false;
+  bool lightsAhead = true;  // [thrdefault] (see Ocean::bobThreads)
   // [lightshade] The ground shadows the larger small lights (Lights::shade, lights.h: the review of 2026-11-09, light 11):
   // an explosion's flash, a nuke's or a big glow behind a ridge no longer lights the ground, the units, the smoke and the
   // mist on the ridge's near side. By the map's heights alone (a table per light, no rays): hills and ridges, with and

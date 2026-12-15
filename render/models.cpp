@@ -23,6 +23,7 @@
 #include "hitch_log.h"  // [hitches]
 #include "machinery.h"  // [machinery]
 #include "png.h"
+#include "scm_mend.h"  // [scmmend]
 #include "unit_wear.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -115,14 +116,19 @@ const std::string& StandScm(const std::string& file, std::string* stood) {
     float by = 0;
     for (const Vec3 p : {Vec3{0, 0, 0}, Vec3{10, 0, 0}, Vec3{0, 10, 0}, Vec3{0, 0, 10}}) {
       const Vec3 q = b.position + Rotate(b.rotation, into(map.m, p, true));
-      if (!(Length(q - p) <= 1e-3f)) map.off = true;  // (a matrix of no numbers is off too)
+      if (!(Length(q - p) <= 1e-3f)) map.off = true;
       by = std::max(by, Length(q - p));
     }
     for (int r = 0; r < 3; ++r)  // [restscale]
       for (int s = r; s < 3; ++s) {
         const float dot = map.m[r * 4] * map.m[s * 4] + map.m[r * 4 + 1] * map.m[s * 4 + 1] + map.m[r * 4 + 2] * map.m[s * 4 + 2];
-        if (std::fabs(dot - (r == s ? 1.0f : 0.0f)) > 0.04f) map.off = false;
+        if (!(std::fabs(dot - (r == s ? 1.0f : 0.0f)) <= 0.04f)) map.off = false;  // ([scmmend] nor by a matrix of no numbers)
       }
+    {  // ([scmmend] nor by a place, a turn or a matrix's last row that are no numbers)
+      const float own[7] = {b.position.x, b.position.y, b.position.z, b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w};
+      for (const float x : {own[0], own[1], own[2], own[3], own[4], own[5], own[6], map.m[12], map.m[13], map.m[14]})
+        if (!std::isfinite(x)) map.off = false;
+    }
     if (map.off) worst = std::max(worst, by);
     if (map.off && off++ == 0) first = b.name;
   }
@@ -343,10 +349,12 @@ struct ScmAhead {
 namespace {
 
 // `ahead` ([spikes]): the buffers prepared into it, not made (on any thread; Build finishes them, TakeScm)
+// `name`: the file's, for the line that says what was mended in it ([scmmend])
 bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<ModelBone>& skeleton, ModelLod* lod, Vec3* boundsMin,
              Vec3* boundsMax, std::string* error, std::vector<Model::BoneBox>* boneBoxes = nullptr,
              std::shared_ptr<const HitShape>* hitShape = nullptr, int64_t hitShapeMost = 0, bool trees = false,
-             std::vector<Vec3>* paintSpots = nullptr, ScmAhead* ahead = nullptr, float* deckHeight = nullptr, bool fileInverse = true) {
+             std::vector<Vec3>* paintSpots = nullptr, ScmAhead* ahead = nullptr, float* deckHeight = nullptr, bool fileInverse = true,
+             const std::string& name = {}) {
   auto fail = [&](const char* what) {
     *error = what;
     return false;
@@ -355,10 +363,10 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   // remastered mesh, `fileInverse` false: those are made for this renderer, which has always gone by the composed rest,
   // and their makers checked them so; some of them carry a stored inverse that is off on a few bones.)
   std::string stood;
-  const std::string& file = fileInverse ? StandScm(given, &stood) : given;
-  if (file.size() < 48 || file.compare(0, 4, "MODL") != 0) return fail("not an .scm file");
+  const std::string& standing = fileInverse ? StandScm(given, &stood) : given;
+  if (standing.size() < 48 || standing.compare(0, 4, "MODL") != 0) return fail("not an .scm file");
   int32_t h[11];
-  std::memcpy(h, file.data() + 4, sizeof h);
+  std::memcpy(h, standing.data() + 4, sizeof h);
   const int64_t vertexOffset = h[3], vertexCount = h[5], indexOffset = h[6], indexCount = h[7];
   // version 6 is this project's extension for models of more than 65,535 vertices: version 5 with
   // indices of 32 bits (render/REQUESTS.md, item 4)
@@ -368,10 +376,17 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   if (h[0] != 5 && h[0] != 6 && h[0] != 7) return fail("unsupported .scm version");
   const int64_t indexBytes = h[0] == 6 ? 4 : 2;
   if (vertexCount <= 0 || indexCount <= 0 || vertexOffset < 0 || indexOffset < 0 ||
-      vertexOffset + vertexCount * static_cast<int64_t>(sizeof(ScmVertex)) > static_cast<int64_t>(file.size()) ||
-      indexOffset + indexCount * indexBytes > static_cast<int64_t>(file.size()))
+      vertexOffset + vertexCount * static_cast<int64_t>(sizeof(ScmVertex)) > static_cast<int64_t>(standing.size()) ||
+      indexOffset + indexCount * indexBytes > static_cast<int64_t>(standing.size()))
     return fail("the .scm file is cut short");
   static_assert(sizeof(ScmVertex) == 68, "the file's vertex layout");
+  // [scmmend] from here on every index names a vertex and every value is a number: for the card, the ray scene and all below
+  std::string mended, said;
+  bool nothing = false;
+  const std::string& file =
+      MendScm(standing, vertexOffset, vertexCount, indexOffset, indexCount, static_cast<int>(indexBytes), &mended, &said, &nothing);
+  if (nothing) return fail("no triangle of the .scm file can be drawn: they name vertices it does not have, or places that are no numbers");
+  if (!said.empty()) fprintf(stderr, "render: mesh %s: a damaged .scm file, mended: %s\n", name.c_str(), said.c_str());
 
   const char* vertices = file.data() + vertexOffset;
   if (boundsMin) {
@@ -662,7 +677,7 @@ const Model* ModelCache::DebrisChunks(const std::string& blueprintId, const std:
   lod.serial = NextLodSerial();
   std::string error;
   if (m->bones.empty() || !LoadScm(device_, *file, m->bones, &lod, &m->boundsMin, &m->boundsMax, &error, &m->boneBoxes, nullptr, 0, false, nullptr,
-                                   nullptr, nullptr, false)) {  // ([restinverse] a remastered unit's: by the composed rest)
+                                   nullptr, nullptr, false, meshPath)) {  // ([restinverse] a remastered unit's: by the composed rest)
     fprintf(stderr, "render: %s: %s\n", meshPath.c_str(), m->bones.empty() ? "no bones (one a chunk is needed)" : error.c_str());
     return nullptr;
   }
@@ -730,7 +745,7 @@ const Model* ModelCache::DebrisHull(const std::string& blueprintId, const std::s
   lod.serial = NextLodSerial();
   std::string error;
   if (!LoadScm(device_, *file, m->bones, &lod, &m->boundsMin, &m->boundsMax, &error, &m->boneBoxes, nullptr, 0, false, nullptr, nullptr, nullptr,
-               false)) {  // ([restinverse] a remastered unit's: by the composed rest)
+               false, meshPath)) {  // ([restinverse] a remastered unit's: by the composed rest)
     fprintf(stderr, "render: %s: %s\n", meshPath.c_str(), error.c_str());
     return nullptr;
   }
@@ -1663,7 +1678,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
       scm->ok = LoadScm(device_, *file, bones, &scm->lod, first ? &scm->boundsMin : nullptr, first ? &scm->boundsMax : nullptr, &scm->error,
                         first ? &scm->boneBoxes : nullptr, shape ? &scm->hitShape : nullptr, most, sways, spots ? &scm->paintSpots : nullptr,
                         scm.get(), first && unit ? &scm->deckHeight : nullptr,
-                        s.mesh.compare(0, 9, "/preview/") != 0);  // ([restinverse] not a remastered mesh)
+                        s.mesh.compare(0, 9, "/preview/") != 0, s.mesh);  // ([restinverse] not a remastered mesh)
     }
     if (scm->ok && shape && scm->hitShape) shaped = true;
     const bool stop = i == 0 && !scm->ok;  // (Build makes nothing more of a model whose finest level failed)
@@ -2105,12 +2120,16 @@ std::shared_ptr<const UnitSurface> ModelCache::ReadSurface(const Model* m) const
   const std::optional<std::string> given = textures_->ReadFile(from != lightsFrom_.end() ? from->second.finest : old->second);
   if (!given) return nullptr;
   std::string stood;
-  const std::string& file = ours ? *given : StandScm(*given, &stood);  // (as LoadScm)
-  if (file.size() < 48 || file.compare(0, 4, "MODL") != 0) return nullptr;
+  const std::string& standing = ours ? *given : StandScm(*given, &stood);  // (as LoadScm)
+  if (standing.size() < 48 || standing.compare(0, 4, "MODL") != 0) return nullptr;
   int32_t h[11];
-  std::memcpy(h, file.data() + 4, sizeof h);
+  std::memcpy(h, standing.data() + 4, sizeof h);
   const int64_t points = h[5], corners = h[7], bytes = h[0] == 6 ? 4 : 2;
-  if (points <= 0 || corners <= 0 || h[3] < 0 || h[6] < 0 || h[3] + points * 68 > static_cast<int64_t>(file.size()) || h[6] + corners * bytes > static_cast<int64_t>(file.size())) return nullptr;
+  if (points <= 0 || corners <= 0 || h[3] < 0 || h[6] < 0 || h[3] + points * 68 > static_cast<int64_t>(standing.size()) || h[6] + corners * bytes > static_cast<int64_t>(standing.size())) return nullptr;
+  std::string mended, said;  // [scmmend] (as LoadScm: what the card was given)
+  bool nothing = false;
+  const std::string& file = MendScm(standing, h[3], points, h[6], corners, static_cast<int>(bytes), &mended, &said, &nothing);
+  if (nothing) return nullptr;
   std::vector<ModelBone> own;
   ReadScmBones(file, &own);
   std::vector<uint8_t> to(256, 0);
@@ -2384,7 +2403,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       loaded = mesh && LoadScm(device_, *mesh, m->bones, &lod, first ? &m->boundsMin : nullptr, first ? &m->boundsMax : nullptr, &error,
                                first ? &m->boneBoxes : nullptr, shape, most, sways, unit && first ? &m->paintSpots : nullptr, nullptr,
                                unit && first ? &m->deckHeight : nullptr,  // ([hull sit] a unit's deck)
-                               s.mesh.compare(0, 9, "/preview/") != 0);  // ([restinverse] not a remastered mesh)
+                               s.mesh.compare(0, 9, "/preview/") != 0, s.mesh);  // ([restinverse] not a remastered mesh)
     }
     if (!loaded) {
       // a missing coarser level is common: the finer ones then stand in

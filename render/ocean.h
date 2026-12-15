@@ -622,7 +622,7 @@ class Ocean {
     float x, z, size;
   };
   void BobsAhead(const std::vector<BobAsk>& asks);
-  int bobThreads = 1;
+  int bobThreads = 0;  // [thrdefault] on by default since 12-15: replay 42 late, far, 1080p, the three together 3.00 / 3.30 ms less of the processor's frame (both orders), the card the same; the same picture (regress2, UNITWORK, LIGHTSAHEAD 0 differ)
   // [hulls] A hull floating in the sea this frame (World: each ship riding the waves, World::RideWaves), for where the waves
   // meet it (the water's shader: the white water round it, the hull below the surface hidden by the sea): `x`, `z` the
   // middle of its waterline, `forwardX`, `forwardZ` its way (any length), its waterline's half length and half beam, its

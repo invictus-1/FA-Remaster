@@ -24,6 +24,7 @@
 #include "sim/sim_view.h"  // [session]
 #include "sim/terrain.h"
 #include "sim_frames.h"
+#include "speed_test.h"
 #include "window.h"
 #include "views.h"  // [views]
 #include "world.h"
@@ -81,6 +82,27 @@ struct WorldPicture::Impl {
   std::string shaderCache;             // SetShaderCache
   std::vector<uint8_t>* checkCapture = nullptr;  // CaptureNextWindowFrame
   std::function<void(gfx::Device&, int, int)> panels;  // [panels] SetWindowPanels
+  SpeedTest speedTest;                 // [speedtest] StartSpeedTest
+  CardSpeed cardSpeed;                 // (its result, or the one SetSpeedTest gave)
+  std::string cardSpeedText;           // (the same as the host keeps it, with the card and driver it is of)
+  // [speedtest] The test's share of a window's frame just begun (before its passes), and its result taken over. False: it
+  // does not run. True: a pass is to be begun before anything is drawn.
+  bool RunSpeedTest() {
+    if (!speedTest.Underway() || photoFrame) return false;
+    speedTest.Frame(*device);
+    if (speedTest.Underway() || speedTest.Failed()) return true;
+    cardSpeed = speedTest.Result();
+    cardSpeedText = cardSpeed.Text(CardName());
+    return true;
+  }
+  // [speedtest] The card and its driver as a kept result names them.
+  std::string CardName() const {
+    if (!device) return {};
+    std::string name = std::string(device->BackendName()) + ", " + device->AdapterName();
+    for (const std::string& line : device->Report())
+      if (line.rfind("driver:", 0) == 0) name += ", " + line;
+    return name;
+  }
   std::unique_ptr<World> world;
   SimFrames frames;
   Frame frame;
@@ -900,6 +922,7 @@ void WorldPicture::Impl::LetGoForRecovery() {
   }
   // (the picture's own on the device: the handles mean nothing on the next one, which makes them again at need)
   if (m.panels) m.panels(*m.device, 0, 0);  // [panels]
+  m.speedTest.DeviceGone();  // [speedtest]
   m.layer = {};
   m.layerPipeline = {};
   m.layerMadeWidth = m.layerMadeHeight = 0;
@@ -960,7 +983,11 @@ bool WorldPicture::RecoverDevice(std::string* error) {
   for (;;) {
     ++n.deviceTries;
     std::string problem;
-    if (m.MakeDevice(&problem) && m.device && !m.device->Lost()) break;
+    if (m.MakeDevice(&problem) && m.device && !m.device->Lost()) {
+      // [speedtest] (a result stays only where it is the same card with the same driver still)
+      if (!m.cardSpeedText.empty() && !m.cardSpeed.FromText(m.cardSpeedText, m.CardName())) m.cardSpeed = {}, m.cardSpeedText.clear();
+      break;
+    }
     m.device.reset();
     // (no waiting where waiting cannot help: another picture of the program still holds the lost device)
     if (SteadySeconds() - t0 > 10 || problem.find("still held by this program") != std::string::npos) {
@@ -1641,6 +1668,7 @@ void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, dou
     if (m.device->Width() != width || m.device->Height() != height) m.device->Resize(width, height);
     const float black[4] = {0, 0, 0, 1};
     m.device->BeginFrame(black);
+    if (m.RunSpeedTest()) m.device->BeginPass(gfx::PassDesc{.window = true, .clearColor = false, .clearDepth = false});  // [speedtest] (its work ended the frame's pass)
   }
   // [head2] the second window with no view of the world this frame (the front end, a loading, no view for it): its layer
   // over black; then the first window's pass again for its backdrop and interface
@@ -1812,7 +1840,8 @@ void WorldPicture::TakeStats(float endMs) {
   s.gpuMs = 0;
   for (const auto& st : stages) {
     s.gpuStages.push_back({st.first, static_cast<float>(st.second)});
-    s.gpuMs += static_cast<float>(st.second);
+    if (std::string_view(st.first).rfind("speed test: ", 0) != 0)  // [speedtest] (not the picture's)
+      s.gpuMs += static_cast<float>(st.second);
   }
   if (m.world) {
     s.models = m.world->meshes.drawnInstances;
@@ -1913,6 +1942,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
     const auto t1 = std::chrono::steady_clock::now();
     m.device->BeginFrame(black);
     m.stats.waitMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t1).count();
+    if (m.RunSpeedTest()) m.device->BeginPass(gfx::PassDesc{.window = true, .clearColor = false, .clearDepth = false});  // [speedtest] (its work ended the frame's pass)
     m.viewsNow = false;
     m.playingNow = playing;
     if (playing) {
@@ -1937,6 +1967,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   const auto t1 = std::chrono::steady_clock::now();
   m.device->BeginFrame(clear);
   const auto t2 = std::chrono::steady_clock::now();
+  m.RunSpeedTest();  // [speedtest]
   m.stats.waitMs = std::chrono::duration<float, std::milli>(t2 - t1).count();
   // [views] with views, view 0 at its own place's size (where it does not fill the window: drawn into a picture of its own),
   // and frame generation off while a split screen is on (its picture made between would smear across the views' line)
@@ -2114,7 +2145,50 @@ void WorldPicture::ShaderWork(int* compiled, int* fromCache, int* compiling) {  
   if (compiling) *compiling = c.compiling;
 }
 
-WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset() const {
+void WorldPicture::StartSpeedTest() {  // [speedtest]
+  if (impl_->device) impl_->speedTest.Start();
+}
+
+void WorldPicture::StopSpeedTest() {
+  if (impl_->device) impl_->speedTest.Stop(*impl_->device);
+}
+
+std::string WorldPicture::SpeedTestText() const { return impl_->cardSpeedText; }
+
+bool WorldPicture::SetSpeedTest(const std::string& text) {
+  if (!impl_->device || !impl_->cardSpeed.FromText(text, impl_->CardName())) return false;
+  impl_->cardSpeedText = text;
+  return true;
+}
+
+WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow) const {
+  PresetSuggestion s = SuggestedByMemory();
+  if (s.preset < 0) return s;
+  // [speedtest] the preset that the card's speed allows too, from the one its memory allows downwards
+  s.pending = impl_->speedTest.Running();
+  const CardSpeed& speed = impl_->cardSpeed;
+  const gfx::Device& device = *impl_->device;
+  const double share = std::clamp(static_cast<double>(impl_->upscale), 0.25, 1.0);
+  const double megapixels = static_cast<double>(device.Width()) * static_cast<double>(device.Height()) * share * share / 1e6;
+  auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels)); };
+  s.cardMsNow = takes(presetNow);
+  s.cardMs = takes(s.preset);
+  if (s.cardMs < 0) return s;  // (its speed not known)
+  constexpr float kTarget = 16.7f, kNear = 1.15f;  // (an estimate this near is fast enough: the first match measures it)
+  const int byMemory = s.preset;
+  const float first = s.cardMs;
+  while (s.preset > 1 && s.cardMs > kTarget * kNear) s.cardMs = takes(--s.preset);
+  char why[240];
+  if (s.preset != byMemory || s.cardMs > kTarget * kNear)
+    snprintf(why, sizeof why, "; by its speed (about %.1f ms a frame with preset %d at %.1f megapixels drawn) preset %d, about %.1f ms%s", first, byMemory, megapixels,
+             s.preset, s.cardMs, s.cardMs > kTarget * kNear ? ": even that is slower than 60 frames a second" : "");
+  else
+    snprintf(why, sizeof why, "; and fast enough for it: about %.1f ms a frame at %.1f megapixels drawn", s.cardMs, megapixels);
+  s.reason += why;
+  return s;
+}
+
+WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory() const {
   PresetSuggestion s;
   gfx::Device* device = impl_->device.get();
   if (!device) return s;
