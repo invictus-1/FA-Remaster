@@ -10,7 +10,7 @@ named in the code or the notes that is not below is there. The next free number 
 
 ### 98. The building a finished upgrade has become, in the old unit's view (2026-12-14; not blocking; felt in play)
 
-**OPEN.**
+**ANSWERED** (main 617603c8 = batch 247, 2026-12-15; docs/engine-answers.md: `UpgradeHandOvers` in sim/sim_view.h, filled while `Sim::collectUpgrades` is set; gate 247 37/37, 6v6_4 at 2920 hands over 0xa00001 -> 0xa0001e). In use by ours: selmode.
 - **What:** a small list for each sync, "old id -> new id": one pair for each unit that goes in that sync with its upgradedTo
   set (a unit that is gone has no view). In the order they go; empty in nearly every sync. For the view only.
   Accepted by the engine 12-14, for its next batch.
