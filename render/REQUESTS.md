@@ -37,6 +37,12 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 95. To the ui: a mission's own hour and weather, from the map's data (2026-12-14) - WITHDRAWN the same day, nothing to do
+
+Chris, 2026-12-14: the campaign's weather and lighting "work as normal". A mission begins and goes on as the briefing's panel says
+today (morning, a day of 20 minutes, changing weather, or what the player chose); no hour, weather or length of day comes from the
+map's data, and the panel gets no new entry. A map's own colours of light, its climate and its ash come from its overlay as they do now.
+
 ## 94. With the ui: Takumi snappy and light, who does what (S3 of docs/engine-optimisation-progress.md; 2026-12-12; after the battle scenes)
 
 From docs/ui-takumi-costs.md, agreed 2026-12-12.

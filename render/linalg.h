@@ -14,6 +14,7 @@ struct Vec2 {
 };
 struct Vec3 {
   float x = 0, y = 0, z = 0;
+  bool operator==(const Vec3&) const = default;
 };
 struct Vec4 {
   float x = 0, y = 0, z = 0, w = 0;

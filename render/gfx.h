@@ -43,6 +43,7 @@ struct Buffer {
 struct Texture {
   uint32_t id = 0;
   explicit operator bool() const { return id != 0; }
+  bool operator==(const Texture&) const = default;
 };
 struct Pipeline {
   uint32_t id = 0;
@@ -99,6 +100,13 @@ struct BufferDesc {
   uint32_t stride = 0;  // vertex size, or 2 / 4 for an index buffer
   bool dynamic = false;
   const void* data = nullptr;  // static buffers: `size` bytes
+  bool blank = false;  // [partkeep] (a card buffer without `data`: not filled with zeros; what is not written yet must not be read)
+};
+
+// [partkeep] A stretch of a card buffer and what is to lie there (Device::UpdateBufferRanges).
+struct BufferRange {
+  uint32_t offset = 0, size = 0;  // bytes, multiples of 4
+  const void* data = nullptr;
 };
 
 struct TextureDesc {
@@ -491,6 +499,12 @@ class Device {
   virtual bool IndirectDraws() const { return false; }
   virtual void UpdateBufferRange(Buffer buffer, uint32_t offset, const void* data, uint32_t size) {
     (void)buffer, (void)offset, (void)data, (void)size;
+  }
+  // [partkeep] Many of them at once (none over another): as UpdateBufferRange one after the other, with one wait on the card
+  // for all. False: there is no room for what they bring; nothing was changed then.
+  virtual bool UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, size_t count) {
+    (void)buffer, (void)ranges;
+    return !count;
   }
   virtual void DrawIndexedIndirect(Buffer arguments, uint32_t offset) { (void)arguments, (void)offset; }
   // Presents the frame. With `capture`, also reads the finished image back: width * height * 4 bytes,

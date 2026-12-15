@@ -15,6 +15,7 @@
 // Without it, or in the original look, the wake is drawn as before, pixel for pixel.
 #pragma once
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "gfx.h"
@@ -54,6 +55,7 @@ class Wakes {
   // its first use; once made, a check alone.
   void Prepare(bool lifted);
   int Count() const { return static_cast<int>(wakes_.size()); }
+  auto UnitState() { return std::tie(wakes_); }  // [unitwork] (all that Add, AddPath and AddPathRemade change)
   // [lift] The ocean whose lifted waves the wakes ride (ocean.h; World sets it each frame; none: they lie flat, as before).
   const class Ocean* ride = nullptr;
   // [foamloop] the visuals track's churn loop in the remade wake's churned water, and its share (0: the wake's own streaks)
@@ -63,6 +65,7 @@ class Wakes {
  private:
   struct Wake {
     float from[4], to[4], sideFrom[4], sideTo[4], range[4];
+    bool operator==(const Wake&) const = default;  // [unitwork] (its check)
   };
   gfx::Device* device_;
   gfx::Pipeline pipeline_;

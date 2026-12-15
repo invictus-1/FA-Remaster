@@ -130,7 +130,7 @@ float3 SmokeSmallLights(float3 p) {
 VOut VS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
   uint at = (uint)options.x + instance * 5;
   float4 p0 = particleRows[at], p1 = particleRows[at + 1], p2 = particleRows[at + 2], p3 = particleRows[at + 3], p4 = particleRows[at + 4];
-  float t = cameraRight.w - p2.w;
+  precise float t = cameraRight.w - p2.w;  // (as written, for the comparison below)
   float age = t / p3.x;
   VOut o;
   o.position = float4(0, 0, 0, 1);
@@ -142,7 +142,8 @@ VOut VS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
 #if LIT_SMOKE
   o.light = float4(0, 0, 0, 1);
 #endif
-  if (t < 0 || age >= 1) return o;  // not thrown yet, or over: a quad of no size
+  // (the second as the processor has it, KeptParticles::Over: a division on the card may come out a little under 1)
+  if (t < 0 || t >= p3.x || age >= 1) return o;  // not thrown yet, or over: a quad of no size
 
   const float2 corners[6] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1)};
   float2 corner = corners[vertex];
@@ -1247,7 +1248,10 @@ void Particles::VolumeBorn(Vec3 at, float radius, double born, float seconds) {
   for (Set* set : order_) {
     if (!set->blueprint->volumeInside) continue;
     for (Particle& p : set->particles)
-      if (p.startTime >= static_cast<float>(born - seconds) - 0.05f && under({p.position[0], p.position[1], p.position[2]}, 2)) p.lifetime = -1;
+      if (p.startTime >= static_cast<float>(born - seconds) - 0.05f && under({p.position[0], p.position[1], p.position[2]}, 2)) {
+        p.lifetime = -1;
+        KeptParticles<Particle>::Changed(&set->place, static_cast<size_t>(&p - set->particles.data()));  // [partkeep]
+      }
   }
 }
 
@@ -1326,6 +1330,7 @@ void Particles::SetTries(const std::unordered_map<std::string, Try>& tries) {
     const auto set = sets_.find(t.second.get());
     if (set == sets_.end()) continue;
     order_.erase(std::remove(order_.begin(), order_.end(), set->second.get()), order_.end());
+    kept_.Drop(&set->second->place);  // [partkeep]
     sets_.erase(set);
   }
   tried_.clear();
@@ -1337,7 +1342,8 @@ void Particles::SetTries(const std::unordered_map<std::string, Try>& tries) {
 void Particles::Clear() {
   emitters_.clear();
   index_.clear();
-  for (auto& s : sets_) s.second->particles.clear();
+  for (auto& s : sets_) s.second->particles.clear(), kept_.Drop(&s.second->place);  // ([partkeep])
+  keptGivenUp_ = false;
   inside_.clear();
   puffs_.clear();
   flashes.clear();
@@ -1424,6 +1430,18 @@ void Particles::Update(double now, const View* view) {
 void Particles::Gather() {
   const auto t0 = std::chrono::steady_clock::now();
   gathered_ = true;
+  if (keepOnCard && !keptGivenUp_ && device_->IndirectDraws() && GatherKept()) {  // [partkeep]
+    drawn_ = cardBuffer_;
+    gatherMs_ = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    return;
+  }
+  drawn_ = buffer_;
+  if (static const bool check = std::getenv("MOHO64_DEBUG_PARTKEEP") != nullptr; check && keepOnCard && ++keptNot_ % 200 == 1)
+    printf("PARTKEEP not kept: %llu frames so far%s\n", static_cast<unsigned long long>(keptNot_), keptGivenUp_ ? ", given up" : "");
+  if (keeping_) {  // (what lies on the card is no longer followed)
+    keeping_ = false;
+    for (Set* set : order_) set->place = {};
+  }
   // drop what is over, and gather the rest in one buffer, set after set
   // [gatherpool] in two goes, each on the work pool when there is much of it: every set's own over ones dropped; then, the
   // sets' places in the buffer known, all of it written straight into the card's memory (from far above a full battle there
@@ -1475,6 +1493,87 @@ void Particles::Gather() {
     }
   }
   gatherMs_ = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// [partkeep] (kept_particles.h) Gather with the particles on the card: each set's place there, and the newborn sent. False:
+// it cannot be done (no buffer, too many); everything is then gathered as without it.
+bool Particles::GatherKept() {
+  static const bool check = std::getenv("MOHO64_DEBUG_PARTKEEP") != nullptr;
+  keptSets_.clear();
+  for (Set* set : order_) keptSets_.push_back({&set->particles, &set->place});
+  if (!keeping_) kept_.Reset(keptSets_, cardBuffer_ ? kept_.capacity : 0);
+  keeping_ = true;
+  const float now = static_cast<float>(now_);
+  if (check) {  // (the particles that live, as the old way finds them, before Step may touch them)
+    keptBefore_.assign(order_.size(), {});
+    for (size_t i = 0; i < order_.size(); ++i)
+      for (const Particle& p : order_[i]->particles)
+        if (!KeptParticles<Particle>::Over(p, now)) keptBefore_[i].push_back(p);
+  }
+  for (int tries = 0; !kept_.Step(keptSets_, now, &keptSend_); ++tries) {
+    // (a larger buffer; the old one is let go of once the frames that read it are done)
+    if (cardBuffer_) device_->Destroy(cardBuffer_);
+    cardBuffer_ = {};
+    if (tries < 2 && kept_.capacity <= KeptParticles<Particle>::kMost) {
+      gfx::BufferDesc bd;
+      bd.kind = gfx::BufferKind::Card;
+      bd.stride = 16;
+      bd.size = kept_.capacity * static_cast<uint32_t>(sizeof(Particle));
+      bd.blank = true;  // (only what was sent is drawn)
+      cardBuffer_ = device_->CreateBuffer(bd);
+    }
+    if (!cardBuffer_) {
+      kept_.Reset(keptSets_, 0);
+      keptGivenUp_ = true;  // (not tried again each frame: a large buffer each time)
+      fprintf(stderr, "render: the particles are not kept on the card (too many, or no room for them there)\n");
+      return false;
+    }
+    kept_.Reset(keptSets_, kept_.capacity);
+    if (check) keptCheck_.assign(kept_.capacity, Particle{});
+  }
+  keptRanges_.clear();
+  for (const auto& r : keptSend_)
+    keptRanges_.push_back({r.to * static_cast<uint32_t>(sizeof(Particle)), static_cast<uint32_t>(r.count * sizeof(Particle)), r.from});
+  if (!device_->UpdateBufferRanges(cardBuffer_, keptRanges_.data(), keptRanges_.size())) {
+    kept_.Reset(keptSets_, kept_.capacity);
+    return false;
+  }
+  spans_.clear();
+  bending_ = false;
+  size_t total = 0;
+  for (const Set* set : order_) {
+    const size_t many = set->particles.size() - set->place.over;
+    spans_.push_back({(set->place.first + set->place.over) * (sizeof(Particle) / 16), many});
+    if (many && set->blueprint->blendMode == 5) bending_ = true;
+    total += many;
+  }
+  liveParticles = static_cast<int>(total);
+  if (check) CheckKept();
+  return true;
+}
+
+// [partkeep] (checks) What was sent laid into a copy of the card's buffer, and each set's stretch of it held against the
+// particles of the set that lived before Step: all of them there, in their order, to the byte, and no other. (What the card
+// makes of it - the copies, the draws, the shader - only pictures show.)
+void Particles::CheckKept() {
+  const float now = static_cast<float>(now_);
+  for (const auto& r : keptSend_) std::copy(r.from, r.from + r.count, keptCheck_.begin() + r.to), keptSent_ += r.count;
+  for (size_t i = 0; i < order_.size(); ++i) {
+    const std::vector<Particle>& ps = keptBefore_[i];
+    size_t n = 0;
+    bool same = true;
+    for (size_t k = 0; k < spans_[i].second && same; ++k) {
+      const Particle& p = keptCheck_[spans_[i].first / (sizeof(Particle) / 16) + k];
+      if (KeptParticles<Particle>::Over(p, now)) continue;
+      same = n < ps.size() && std::memcmp(&p, &ps[n], sizeof p) == 0;
+      ++n, ++keptLive_;
+    }
+    if ((!same || n != ps.size()) && ++keptFaults_ <= 20) printf("PARTKEEP differs: frame %llu, set %zu\n", static_cast<unsigned long long>(keptFrames_), i);
+  }
+  if (++keptFrames_ % 200 == 0)
+    printf("PARTKEEP %llu frames: %.0f live, %.0f sent a frame, room for %u; %llu sets differ\n", static_cast<unsigned long long>(keptFrames_),
+           static_cast<double>(keptLive_) / static_cast<double>(keptFrames_), static_cast<double>(keptSent_) / static_cast<double>(keptFrames_), kept_.capacity,
+           static_cast<unsigned long long>(keptFaults_));
 }
 
 void Particles::Draw(const View& view, gfx::Texture sceneDepth, float zNear) {
@@ -1626,7 +1725,7 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
       if (mirror) mirror_->Bind();
       else if (!shadow) device_->SetTexture(3, sceneDepth);
       device_->SetConstants(0, &view.constants, sizeof view.constants);
-      device_->SetShaderBuffer(buffer_);
+      device_->SetShaderBuffer(drawn_);
       bound = pipeline;
     }
     // which of the original's vertex paths: Align, else AlignToBone (Flat with Flat), else Flat, else plain

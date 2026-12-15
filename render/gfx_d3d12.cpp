@@ -403,6 +403,7 @@ class D3D12Device final : public Device {
   // [gpuscenery] card buffers and indirect draws (gfx.h)
   bool IndirectDraws() const override { return static_cast<bool>(drawIndexedSignature_); }
   void UpdateBufferRange(Buffer buffer, uint32_t offset, const void* data, uint32_t size) override;
+  bool UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, size_t count) override;  // [partkeep]
   void DrawIndexedIndirect(Buffer arguments, uint32_t offset) override;
   void EndFrame(std::vector<uint8_t>* capture, bool present) override;
   bool RayTracing() const override { return rayTracing_; }
@@ -2170,13 +2171,15 @@ Buffer D3D12Device::CreateBuffer(const BufferDesc& desc) {
     rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(rec.card.Put()));
     if (FAILED(hr)) return Complain("making a card buffer", hr), Buffer{};
-    uint8_t* cpu = nullptr;
-    ID3D12Resource* page = nullptr;
-    uint64_t from = 0;
-    if (!BeginUpload() || !Stage(desc.size, 16, &cpu, &page, &from)) return Complain("uploading a card buffer", E_FAIL), Buffer{};
-    if (desc.data) std::memcpy(cpu, desc.data, desc.size);
-    else std::memset(cpu, 0, desc.size);
-    uploadList_->CopyBufferRegion(rec.card.Get(), 0, page, from, desc.size);  // (from the common state: promoted, and back after)
+    if (desc.data || !desc.blank) {
+      uint8_t* cpu = nullptr;
+      ID3D12Resource* page = nullptr;
+      uint64_t from = 0;
+      if (!BeginUpload() || !Stage(desc.size, 16, &cpu, &page, &from)) return Complain("uploading a card buffer", E_FAIL), Buffer{};
+      if (desc.data) std::memcpy(cpu, desc.data, desc.size);
+      else std::memset(cpu, 0, desc.size);
+      uploadList_->CopyBufferRegion(rec.card.Get(), 0, page, from, desc.size);  // (from the common state: promoted, and back after)
+    }
     rec.gpu = rec.card->GetGPUVirtualAddress();
   } else if (!desc.dynamic) {
     if (!desc.data || !desc.size) return {};
@@ -2233,6 +2236,29 @@ void D3D12Device::UpdateBufferRange(Buffer buffer, uint32_t offset, const void* 
   CardState(*rec, D3D12_RESOURCE_STATE_COPY_DEST);
   list_->CopyBufferRegion(rec->card.Get(), offset, s.resource, s.offset, size);
   CardState(*rec, kCardReadable);  // (read by what comes next: a dispatch moves it on to be written)
+}
+
+bool D3D12Device::UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, size_t count) {  // [partkeep]
+  BufferRec* rec = Find(buffer);
+  if (!rec || !rec->card || !inFrame_ || parallel_) return false;
+  size_t total = 0;
+  for (size_t i = 0; i < count; ++i) {
+    const BufferRange& r = ranges[i];
+    if (!r.data || !r.size || ((r.offset | r.size) & 3u) || static_cast<uint64_t>(r.offset) + r.size > rec->size) return false;
+    total += r.size;
+  }
+  if (!total) return true;
+  const Span s = Allocate(total, 16);
+  if (!s.cpu) return false;
+  CardState(*rec, D3D12_RESOURCE_STATE_COPY_DEST);
+  size_t at = 0;
+  for (size_t i = 0; i < count; ++i) {
+    std::memcpy(s.cpu + at, ranges[i].data, ranges[i].size);
+    list_->CopyBufferRegion(rec->card.Get(), ranges[i].offset, s.resource, s.offset + at, ranges[i].size);
+    at += ranges[i].size;
+  }
+  CardState(*rec, kCardReadable);
+  return true;
 }
 
 void D3D12Device::DrawIndexedIndirect(Buffer arguments, uint32_t offset) {

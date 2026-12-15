@@ -215,6 +215,10 @@
 // --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
 // --bob-threads <n>  [bobahead] 1 (the default): the ships' ride on the waves worked out one after another when asked for, as
 //           before; 0: on the pool, ahead (Ocean::BobsAhead)
+// --unit-threads <n>  [unitwork] 1 (the default): the units' tracks, dust, ripples, wakes and lamps asked unit by unit in the
+//           units' loop, as before; 0: each of them through the whole list by itself, all at once on the pool (World::unitThreads)
+// --lights-ahead  [beside] the small lights' sums on a thread beside the frames' (World::lightsAhead); MOHO64_DEBUG_LIGHTSAHEAD=1
+//           does them both ways each frame and says whether anything differs
 // --effects-far  [fxfar] emitters on units past their LODCutoff placed anew every frame too, as before (Effects::leaveFar)
 // --effects-all  [fxstill] every emitter placed anew every frame, also those on still units far from every view, as before
 //                (Effects::skipStill)
@@ -764,6 +768,7 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
+// --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard)
 // --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
 //           frames' thread alone, n that many runs, 0 as many as there are threads
 // --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
@@ -1122,6 +1127,7 @@ struct Options {
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
+  bool particlesKept = false;           // --particles-kept [partkeep]
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -1178,6 +1184,8 @@ struct Options {
   bool rideUnseen = false;              // --ride-unseen [rideseen]
   bool effectsAll = false;              // --effects-all [fxstill]
   int bobThreads = 1;                   // --bob-threads [bobahead]
+  int unitThreads = 1;                  // --unit-threads [unitwork]
+  bool lightsAhead = false;             // --lights-ahead [beside]
   bool effectsFar = false;              // --effects-far [fxfar]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
@@ -1797,6 +1805,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-surround-tree-shadows") o->surroundTreeShadows = false;  // [surshadow]
     else if (a == "--emit-behind") o->emitBehind = true;  // [emitahead]
     else if (a == "--noicons") o->icons = false;
+    else if (a == "--lights-ahead") o->lightsAhead = true;  // [beside]
+    else if (a == "--particles-kept") o->particlesKept = true;  // [partkeep]
     else if (a == "--unexplored") o->unexplored = true;
     else if (a == "--ranges") o->ranges = true;
     else if (a == "--ping-test") o->pingTest = true;  // [pings]
@@ -2148,6 +2158,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
     else if (a == "--bob-threads") o->bobThreads = std::max(atoi(v), 0);  // [bobahead]
+    else if (a == "--unit-threads") o->unitThreads = std::max(atoi(v), 0);  // [unitwork]
     else if (a == "--gather-threads") o->gatherThreads = std::max(atoi(v), 0);  // [gatherpool]
     else if (a == "--light-table-threads") o->lightTableThreads = std::max(atoi(v), 0);  // [tablethreads]
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
@@ -3008,6 +3019,8 @@ int main(int argc, char** argv) {
   world.rideUnseen = opt.rideUnseen;  // [rideseen]
   world.effects.skipStill = !opt.effectsAll;  // [fxstill]
   world.water.ocean.bobThreads = opt.bobThreads;  // [bobahead]
+  world.unitThreads = opt.unitThreads;  // [unitwork]
+  world.lightsAhead = opt.lightsAhead;  // [beside]
   world.effects.leaveFar = !opt.effectsFar;   // [fxfar]
   world.water.ocean.heightScale = opt.oceanHeight;
   world.water.ocean.glint = opt.oceanGlint;
@@ -3316,6 +3329,7 @@ int main(int argc, char** argv) {
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.lights.tableThreads = opt.lightTableThreads;  // [tablethreads]
   world.particles.gatherThreads = opt.gatherThreads;  // [gatherpool]
+  world.particles.keepOnCard = opt.particlesKept;     // [partkeep]
   if (opt.cardScenery >= 0) world.cardScenery = opt.cardScenery;  // [gpuscenery] [step2b] (World passes it on each frame)
   if (opt.jobsAwake >= 0) Jobs::awakeMicroseconds = opt.jobsAwake;
   world.frame = opt.frame;

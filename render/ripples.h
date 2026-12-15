@@ -23,6 +23,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -59,6 +60,7 @@ class Ripples {
   // stern push the water (ships, hover units over it, units wading in the shallows), a hull sinking or coming
   // down into the water makes rings. Things well clear of the water, or under it, are left out.
   void AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi);
+  auto UnitState() { return std::tie(hulls_, entries_, splashes_, lastPut_, added_); }  // [unitwork] (all that AddHull changes)
   // A shot of a game's frame (FrameProjectile, each drawn frame): where it is, whether it has hit something this
   // beat (`stopped`), its size (radius of its model, 0 when it has none). It splashes once, when it hits the
   // water or goes down through it (a torpedo dropped from the air).
@@ -100,18 +102,21 @@ class Ripples {
  private:
   struct Entry {
     float x, z, radius, amount;
+    bool operator==(const Entry&) const = default;  // [unitwork] (its check)
   };
   struct Splash {
     float x, z, radius, strength;
     double born;
     float period;    // of its swing (seconds)
     float last = 0;  // the displacement put in so far (it swings as Swing says)
+    bool operator==(const Splash&) const = default;  // [unitwork] (its check)
   };
   struct Hull {
     Vec3 place;     // where it was at the last step it was looked at
     float bottom = 0;
     double clock = -1;
     uint32_t stamp = 0;  // the frame it was last seen in
+    bool operator==(const Hull&) const = default;  // [unitwork] (its check)
   };
   struct Shot {
     float y = 0;         // its height when last seen
