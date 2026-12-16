@@ -56,7 +56,7 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
-### 99. Takumi: four patches to read and commit in render/maptool (2026-12-16; Chris's "merge them once they pass your checks"; not blocking)
+### 99. DONE 12-16 for 1-3 (render f4a877ef, b4dde33a, 7c42f450; ui adf1ce73; main c16b7006); 4 [wholesave] still HELD for Chris. Takumi: four patches to read and commit in render/maptool (2026-12-16; Chris's "merge them once they pass your checks"; not blocking)
 The integration night's Takumi items: the ideas are Astra's, and the code is ours, under our own names. Each is proven in a private map
 tool (never Chris's window), has had two independent reads, and applies to main 00a345b3. Files and order:
 `_scratch/ui/builds/patches_1216/README.md`. Proofs: `_scratch/ui/integration_1216.md`, sections 2 and 4.
