@@ -85,6 +85,7 @@
 #include "sun_mask.h"  // [shadowmask]
 #include "surround.h"  // (surround)
 #include "terrain.h"
+#include "setons_astra_look.h"  // [setonsv123]
 #include "textures.h"
 #include "unit_wear.h"
 #include "view.h"
@@ -806,6 +807,7 @@ class World {
   // [setonsdefault] Astra's SETONS_R map look in this world: setonsAstraMap (cinematic.h) and the map SETONS_R, taken at Open and
   // handed to the parts whose shaders and meshes take it (a world opens one map; another map's world is drawn as before)
   bool astraMap = false;
+  AstraSetons astraSetons;  // [setonsv123] her look's numbers and masks, read in Open on her SETONS_R (setons_astra_look.h)
   // [legacycampaign] an original campaign map in its own look in this world (legacyCampaignLook, cinematic.h), taken at Open
   bool legacyMap = false;
   // (legacyCampaignLook as it was where the world was asked for: set by its maker, on that thread, before Open)

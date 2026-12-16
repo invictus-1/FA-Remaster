@@ -91,6 +91,7 @@ class StreamWater {
   // [setonsastra] SETONS_R's streams reshaped in two places, and its sea outlet's pour carried on otherwise (stream_water.cpp,
   // SetonsReshape and CarryOn), in Astra's SETONS_R:
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
+  const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
 
   // Its pipelines, made the first time they are wanted (World::Begin, each frame it is on): false when they cannot be.
   bool Prepare();
