@@ -635,7 +635,10 @@ def stock_builds(entries, extra, map_roots=()):
         for rel, e in files.items():
             rel_ = str(rel).replace("\\", "/")
             field_ok = lambda k: isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", k)
-            if not rel_.lower().endswith(".bp") or ".." in rel_.split("/") or rel_.startswith("/"):
+            inside = os.path.normcase(os.path.normpath(os.path.join(folder, rel_))).startswith(
+                os.path.normcase(os.path.normpath(folder)) + os.sep)
+            if not rel_.lower().endswith(".bp") or ".." in rel_.split("/") or rel_.startswith("/") \
+                    or os.path.isabs(rel_) or ":" in rel_ or not inside:
                 problems.append(f"{m}/{rel_}: a build target must be a .bp below the map's folder")
             elif not os.path.isfile(os.path.join(folder, rel_)):
                 problems.append(f"{m}/{rel_}: no such file in the map's folder (a build target names the lab's copy)")

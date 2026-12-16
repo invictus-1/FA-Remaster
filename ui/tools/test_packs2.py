@@ -520,7 +520,9 @@ def test_world():
     for bad, why in (({"env/nosuch_prop.bp": builds["env/fafrock_prop.bp"]}, "no such file"),
                      ({"env/fafrock_prop.bp": {"set": {}, "unset": []}}, "no \"base\""),
                      ({"env/fafrock_prop.bp": {"base": "/x.bp", "set": {"a b": 1}, "unset": []}}, "dotted field names"),
-                     ({"../R/env/fafrock_prop.bp": builds["env/fafrock_prop.bp"]}, "below the map's folder")):
+                     ({"../R/env/fafrock_prop.bp": builds["env/fafrock_prop.bp"]}, "below the map's folder"),
+                     ({os.path.join(jm, "R", "env", "fafrock_prop.bp").replace("\\", "/"): builds["env/fafrock_prop.bp"]},
+                      "below the map's folder")):
         put(os.path.join(jm, "R", "STOCK_BUILDS.json"), json.dumps({"files": bad}).encode())
         code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
         check(code != 0 and why in text, f"STOCK_BUILDS.json refused: {why}")
