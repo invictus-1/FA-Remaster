@@ -934,6 +934,12 @@ void WorldPicture::Impl::LetGoForRecovery() {
   if (r.hadWorld) m.world->Keep(r.kept.get(), r.tick);
   r.path = m.shownPath;
   r.before = m.shownBefore;
+  // [legacycampaign] the shown world opened again in the look it was opened in, not legacyCampaignLook as it is now (set
+  // meanwhile for the next map: BeginMap reads it, and `before` runs after that)
+  if (r.hadWorld) r.before = [legacy = m.world->legacyCampaign, was = m.shownBefore](World& w) {
+    w.legacyCampaign = legacy;
+    if (was) was(w);
+  };
   Impl::Recovery::Behind& behind = r.behind;
   if (m.load) {
     behind.on = true;
