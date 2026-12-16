@@ -189,6 +189,15 @@ bool LiveSim::Load(std::string* error) {
     e.stream = std::make_unique<moho::CommandStream>(e.replayData, e.session.header.streamOffset);
 
   frames_.ReadArmies(*e.sim, e.vfs);
+  if (const moho::TerrainMap* map = e.sim->map()) {  // [simground] the simulation's own ground as it starts (FNV-1a of its
+    // heights): what the game plays on, which nothing the renderer draws (overlays, --setons-run77) may change
+    uint64_t hash = 1469598103934665603ull;
+    const size_t n = static_cast<size_t>(map->width() + 1) * static_cast<size_t>(map->height() + 1);
+    const uint16_t* h = map->heightData();
+    for (size_t k = 0; k < n; ++k) hash = (hash ^ h[k]) * 1099511628211ull;
+    fprintf(stderr, "render: the simulation's ground: %d x %d, its heights' hash %016llx\n", map->width(), map->height(),
+            static_cast<unsigned long long>(hash));
+  }
   if (onStarted) onStarted(*e.sim);
   return true;
 }

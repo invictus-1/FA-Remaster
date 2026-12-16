@@ -1,6 +1,7 @@
 #include "mesh_renderer.h"
 
 #include "cinematic.h"  // [cinematic]
+#include "setons_astra_misc.h"  // [setonsastra]
 
 #include "cpu_times.h"
 #include "jobs.h"
@@ -1755,6 +1756,8 @@ bool MeshRenderer::Init(std::string* error) {
                  kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kBuildShaderBlock + kOriginalShieldBlock + kShader;
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
     ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
+  for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
+    ApplySetonsAstraMisc(s, AstraMiscPart::kModels);  // [setonsastra] (nothing when off)
   lookSource_ = "#define UNIT_LOOK 1\n" + source;  // [unitlook] (PrepareLooks; its part after MeshKind and the normal map, which it reads)
   lookSource_.insert(lookSource_.find("Texture2D specularMap : register(t2);"), kUnitLookBlock);
   {  // [gpuscenery] the same, reading each instance from the card's lists (card_scenery.h): made when cardScenery is first on

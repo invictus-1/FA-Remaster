@@ -1,13 +1,16 @@
 #include "stream_water.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
 
+#include "cinematic.h"  // [setonsastra] (setonsRun77)
 #include "lighting.h"
 #include "ray_scene.h"
+#include "setons_astra_stream.h"  // [setonsastra]
 #include "water_glint.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -687,6 +690,15 @@ void Quad(std::vector<uint32_t>* out, uint32_t a0, uint32_t a1, uint32_t b0, uin
   out->insert(out->end(), {a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0});
 }
 
+// [setonsastra] Whether `mapPath` is SETONS_R's (the places a private study of it reshaped are that map's).
+bool IsSetonsR(const std::string& mapPath) {
+  static const char kSetonsR[] = "/maps/setons_r/setons_r.scmap";
+  if (mapPath.size() != sizeof kSetonsR - 1) return false;
+  for (size_t k = 0; k < mapPath.size(); ++k)
+    if (std::tolower(static_cast<unsigned char>(mapPath[k])) != kSetonsR[k]) return false;
+  return true;
+}
+
 }  // namespace
 
 void StreamWater::Forget() {
@@ -715,6 +727,7 @@ void StreamWater::Add(const Model* model, const Mat4& world, uint32_t key) {
   if (!ribbon->whiteWater && CarryOn(*ribbon, world, &vertices, &indices, &plume, &plumeIndices))
     printf("render: a stream runs on into the sea (%zu cross-sections carried on, a plume of %zu)\n", (vertices.size() - ribbon->vertices.size()) / 2,
            plume.size() / 2);
+  if (setonsRun77 && IsSetonsR(mapPath)) SetonsReshape(ribbon, world, vertices);  // [setonsastra]
   std::vector<Across> sections;  // [streamjoin] (the water's, in the world)
   if (!ribbon->whiteWater)
     for (const auto& bank : ribbon->banks) {
@@ -872,6 +885,78 @@ void StreamWater::Outlet(const Ribbon& ribbon, const Mat4& world, std::vector<Ve
   for (const auto& f : kFaces) boxIndices->insert(boxIndices->end(), {f[0], f[1], f[2], f[0], f[2], f[3]});
 }
 
+// [setonsastra] A private study of SETONS_R reshaped two places of its streams as they are made (only with --setons-run77,
+// on SETONS_R: Add): the tributary eased into the stream it joins round (844.1, 446.4), along a table of knots, and the
+// fall at (893.7, 473..477) regraded from 28.58 down to 22.10, both its ribbons together. Mirrored about the middle.
+void StreamWater::SetonsReshape(const Ribbon* ribbon, const Mat4& world, std::vector<Vertex>& vertices) const {
+    if(!ribbon->whiteWater){
+    const Vec3 ex=Turned(world,{1,0,0}), ez=Turned(world,{0,0,1});
+    const float det=ex.x*ez.z-ez.x*ex.z;
+    const float scale=std::hypot(ex.x,ex.z);
+    struct Knot {float x,z,w,angle;};
+    const Knot path[]={{842.91f,446.25f,.70f,.23f},{843.48f,446.46f,.88f,.43f},
+      {843.99f,446.75f,1.04f,.53f},{844.48f,447.09f,1.15f,.61f},
+      {844.95f,447.45f,1.22f,.60f},{845.40f,447.76f,1.26f,.51f},{845.857f,447.984f,1.29f,.33f}};
+    if(std::fabs(det)>.0001f) for(auto &v:vertices){
+      Vec3 p=Moved(world,{v.position[0],v.position[1],v.position[2]});
+      Vec3 ax=Turned(world,{v.across[0],0,v.across[2]});
+      float side=v.shape[0]*2-1, hw=v.shape[2]*scale;
+      float cx=p.x-ax.x*side*v.shape[2],cz=p.z-ax.z*side*v.shape[2];
+      float mirror=cx>512?1.f:-1.f;
+      float x=512+(cx-512)*mirror,z=512+(cz-512)*mirror;
+      if(std::hypot(x-844.1f,z-446.4f)>3.2f)continue;
+      float end=v.more[1]*scale;
+      // [setonsastra] Her knots were laid on the tributary as it was before the join was remade (12-16): on today's they drag
+      // its end out of place. Off until her baked ribbons (made on today's) take their place; the swell below stays.
+      constexpr bool kKnots = false;
+      if(kKnots && end<3.16f){
+        int k=std::clamp((int)std::round(end*2),0,6);
+        Knot q=path[k];
+        float a=std::sin(q.angle)*mirror,b=-std::cos(q.angle)*mirror;
+        float dx=512+mirror*(q.x-512)+a*q.w*side-p.x;
+        float dz=512+mirror*(q.z-512)+b*q.w*side-p.z;
+        v.position[0]+=(dx*ez.z-dz*ez.x)/det;
+        v.position[2]+=(dz*ex.x-dx*ex.z)/det;
+        v.across[0]=(a*ez.z-b*ez.x)*scale/det;
+        v.across[2]=(b*ex.x-a*ex.z)*scale/det;
+        v.along[0]=(b*ez.z+a*ez.x)*scale/det;
+        v.along[2]=(-a*ex.x-b*ex.z)*scale/det;
+        v.shape[2]=q.w/scale;
+        v.more[1]=(end+.55f*end*std::max(0.f,1.f-end/2.25f))/scale;
+        v.shape[3]=.018f+.018f*(1-end/3.2f);
+        v.lip[2]=.08f*(1-end/3.2f);
+      } else if(end>50 && end<59){
+        float swell=.29f*std::exp(-((x-843.38f)*(x-843.38f)+(z-445.95f)*(z-445.95f))*.47f);
+        v.position[0]+=v.across[0]*side*swell/scale;
+        v.position[2]+=v.across[2]*side*swell/scale;
+        v.shape[2]+=swell/scale;
+        v.lip[2]*=1-swell*2.9f;
+      }
+    }
+  }
+  // Reprofile the two fall ribbons together in local display space.
+  {
+    const Mat4 invFall=Inverse(world);
+    const float grade[]={28.58f,28.12f,27.64f,27.14f,26.63f,26.10f,25.56f,25.00f,24.43f,23.85f,23.27f,22.75f,22.45f,22.31f,22.21f,22.15f,22.10f};
+    for(auto& v:vertices){
+      Vec3 p=Moved(world,{v.position[0],v.position[1],v.position[2]});
+      const float x=p.x>512?p.x:1024-p.x,z=p.x>512?p.z:1024-p.z;
+      if(std::fabs(x-893.70f)>.57f || z<473.1f || z>477.02f || p.y<21.93f || p.y>29.0f)continue;
+      int j=std::clamp(int(std::round((z-473)*4)),1,16);
+      if(std::fabs(z-473-.25f*j)>.003f)continue;
+      // Exclude the receiving river. The incoming stream is aligned along Z.
+      const Vec3 d=Turned(world,{v.along[0],0,v.along[2]});
+      if(std::fabs(d.x)>.06f)continue;
+      const float edge=2*v.shape[0]-1;
+      p.y=grade[j]+(ribbon->whiteWater?.028f:0.f)+.018f*edge*edge;
+      Vec3 q=Moved(invFall,p);
+      v.position[0]=q.x;v.position[1]=q.y;v.position[2]=q.z;
+      v.shape[3]=j<16?2*(grade[j-1]-grade[j+1]):.20f;
+      v.more[3]=v.shape[3];
+    }
+  }
+}
+
 // [stream mouth] A stream whose water ends just above the sea (its last cross-section's middle less than 2.5 over it, and
 // the ground the way it ran going under the sea within 8 world units) is carried on that way, a cross-section every half
 // unit at the ground's height (as the mesh's own are laid), spreading by a third of its width a unit (to twice it at
@@ -890,7 +975,10 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
   const float scale = std::max(Length(Turned(world, {1, 0, 0})), 1e-6f);
   if (along.x == 0 && along.z == 0) return false;
   if (middle.y - seaLevel > 2.5f) return false;  // (it ends inland)
-  constexpr float kStep = 0.5f, kMost = 8.0f, kUnder = 0.33f;
+  // [setonsastra] (a private study of SETONS_R: its sea outlet's pour, at |x - 512| 311.191, |z - 512| 30.125, carried on in
+  // finer steps over a set length and falling away; only with --setons-run77 on SETONS_R)
+  const bool astra = setonsRun77 && IsSetonsR(mapPath);
+  const bool isLip=astra && std::hypot(std::fabs(middle.x-512.f)-311.191f,std::fabs(middle.z-512.f)-30.125f)<.18f; const float kStep = isLip?.125f:.5f, kMost = 8.0f, kUnder = 0.33f;
   // how far it is carried on: until the ground is kUnder under the sea; and where the ground goes under
   float carried = 0, under = -1;
   float before = groundHeight(middle.x, middle.z);
@@ -905,6 +993,8 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
     }
   }
   if (carried <= 0) return false;
+  const bool pour=astra && std::hypot(std::fabs(middle.x-512.f)-311.191f,std::fabs(middle.z-512.f)-30.125f)<.18f;  // [setonsastra]
+  if(pour){carried=1.375f;under=.675f;}
   const Mat4 back = Inverse(world);
   const float halfEnd = ribbon.endHalf * scale;
   // the ribbon's own last run now ends further on (its places within a run's length of the end); [shore] and over its last
@@ -920,10 +1010,15 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
   for (float t = kStep; t <= carried + 1e-3f; t += kStep) {
     const Vec3 p = middle + along * t;
     const float g = groundHeight(p.x, p.z);
-    const float halfNow = halfEnd * std::min(1 + 0.33f * t, 2.0f);
+    const float halfNow = halfEnd * (pour ? 1.f-.085f*t+.065f*t*t : std::min(1 + 0.33f * t, 2.0f));  // [setonsastra] (pour)
     for (int side = 0; side < 2; ++side) {
       Vec3 bank = p + across * (side ? halfNow : -halfNow);
       bank.y = std::max(groundHeight(bank.x, bank.z), g - 0.05f) + 0.04f;
+      if(pour){  // [setonsastra]
+        float lipY=side?bank1.y:bank0.y;
+        bank.y=lipY-.24f*t-.46f*t*t;
+        if(t<.5f)bank.y=std::max(bank.y,g+.025f);
+      }
       Vertex v = side ? e1 : e0;
       const Vec3 m = Moved(back, bank);
       v.position[0] = m.x;
@@ -931,7 +1026,7 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
       v.position[2] = m.z;
       v.shape[1] = ribbon.endS + t / scale;
       v.shape[2] = halfNow / scale;
-      v.shape[3] = std::max((last - g) / kStep, 0.0f);
+      v.shape[3] = pour?.24f+.92f*t:std::max((last - g) / kStep, 0.0f);  // [setonsastra] (pour)
       v.more[0] = e0.more[0] + t / scale;
       v.more[1] = (carried - t) / scale;
       v.more[2] = t / carried;
@@ -949,7 +1044,7 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
   if (under >= 0) {
     constexpr float kPlume = 3.5f;
     const Vec3 start = middle + along * under;
-    const float halfStart = halfEnd * std::min(1 + 0.33f * under, 2.0f);
+    const float halfStart = halfEnd * (pour ? .94f : std::min(1 + 0.33f * under, 2.0f));  // [setonsastra] (pour)
     for (float t = 0; t <= kPlume + 1e-3f; t += kStep) {
       const Vec3 p = start + along * t;
       const float halfNow = halfStart * (1 + 1.0f * t / kPlume);
@@ -1152,8 +1247,9 @@ const StreamWater::Ribbon* StreamWater::RibbonOf(const Model* model) {
 bool StreamWater::Prepare() {
   if (tried_) return water_ && over_ && outlet_ && white_;
   tried_ = true;
-  const std::string source =
+  std::string source =
       "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGlintShaderBlock + kShader;
+  ApplySetonsAstraStream(&source);  // [setonsastra] (only with --setons-run77)
   gfx::PipelineDesc pd;
   pd.name = "stream water";
   pd.vertexSource = pd.pixelSource = source;

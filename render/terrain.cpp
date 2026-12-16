@@ -19,6 +19,7 @@
 #include "prop_looks.h"
 #include "ray_scene.h"
 #include "remasters.h"
+#include "setons_astra_ground.h"  // [setonsastra]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1667,6 +1668,7 @@ std::string GroundSource(bool parallax, bool more = false, bool wet = false, boo
          kViewShaderBlock + RayShaders() + kLightingShaderBlock + kShader;
   ApplyCinematic(&source, CinematicPart::kGround);  // [cinematic] (nothing when off)
   ApplySetons77(&source, CinematicPart::kGround);   // [setons77] (nothing when off)
+  ApplySetonsAstraGround(&source);                  // [setonsastra] (nothing when off)
   return source;
 }
 

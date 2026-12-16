@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include "cinematic.h"  // [setons77]
+#include "setons_astra_misc.h"  // [setonsastra]
 #include "marks.h"
 
 #include "cpu_times.h"
@@ -417,6 +418,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       streams.Forget();
       // [stream mouth] (the sea and the ground, for carrying a stream that ends just above the sea on into it)
       streams.seaLevel = map.water.present ? map.water.elevation : -1e9f;
+      streams.mapPath = terrain.mapPath;  // [setonsastra] (her reshaping of SETONS_R's streams: only on that map)
       streams.groundHeight = [this](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
       grass.bareMap.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));  // [cover] (no cover on them)
       grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);  // [plantlod]
@@ -2157,6 +2159,19 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     decals.snowing = snow;
     const float cover = std::max({cloudCover, SetIn(rain) * (0.8f + 0.2f * rain), SetIn(snow) * (0.75f + 0.2f * snow), fog * 0.6f});  // ([onset])
     skyLight = planet.Sky(timeOfDay, cover, skyTables && look == Look::Modern, planetWeather);
+    // [setonsastra] (a private study of SETONS_R, only with --setons-run77 on that map) sky fill on backlit slopes, less haze,
+    // a lower fog
+    const bool setonsAir = setonsRun77 && !setonsRun77OurLight && look == Look::Modern && astra_misc::IsSetonsR(terrain.mapPath);
+    if (setonsAir) {
+      // Help a backlit slope keep its detail at both ends of the day.
+      const float angle=std::clamp((.46f-skyLight.body.y)/.30f,0.f,1.f);
+      const float rim=angle*angle*(3.f-2.f*angle)*(1.f-skyLight.night);
+      const float greyDay=std::clamp((cover-.33f)*3.f,0.f,1.f)*(1.f-skyLight.night);
+      const float fill=(.34f*rim+.14f*greyDay)*(1.f-.78f*SetIn(snow));
+      skyLight.zenith=skyLight.zenith*(1.f+fill);
+      skyLight.horizon=skyLight.horizon*(1.f+.32f*fill);
+      skyLight.grey*=1.f+.55f*fill;
+    }
     // [stormcells] (Chris, 2026-11-06: "lets do separate tall towers") a storm's sky dark of itself, slate grey, the sun's
     // glow round it dimmed: with the 3D clouds' cells standing apart, what shows between them is a storm's sky, not a fair one
     if (stormCells && volumetricClouds) {
@@ -2316,7 +2331,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float byHour = h < 12 ? (0.3f + 0.2f * rise(4, 5.5f, h)) * (1 - rise(7, 9.5f, h)) : 0.3f * rise(19, 21, h);
       // ([seasons] more in autumn)
       // ([hazeamt] the hour's and the wet ground's by the player's amount; the fog's is the weather's)
-      mistNow = byHour * (climateNow == Climate::Dry ? 0.25f : climateNow == Climate::Autumn ? 1.3f : 1.0f) * hazeAmount + 0.5f * (lowFog ? std::min(fog, 0.25f) : fog) + 0.4f * wet * (1 - SetIn(rain)) * hazeAmount;  // ([onset]; [weather] the low fog's below)
+      if (setonsAir)  // [setonsastra] (less of the hour's haze)
+        mistNow = .63f * byHour * (climateNow == Climate::Dry ? 0.25f : climateNow == Climate::Autumn ? 1.3f : 1.0f) * hazeAmount + 0.5f * (lowFog ? std::min(fog, 0.25f) : fog) + 0.4f * wet * (1 - SetIn(rain)) * hazeAmount;
+      else
+        mistNow = byHour * (climateNow == Climate::Dry ? 0.25f : climateNow == Climate::Autumn ? 1.3f : 1.0f) * hazeAmount + 0.5f * (lowFog ? std::min(fog, 0.25f) : fog) + 0.4f * wet * (1 - SetIn(rain)) * hazeAmount;  // ([onset]; [weather] the low fog's below)
       if (planetWeather) {  // [planetair] (a little of it in the air all over; the most of it drawn where it lies, planet_air.h)
         mistNow += 0.4f * planet.mist * byHour;
         planetMist_ = planet.mist * std::min(byHour * 2, 1.0f) * (1 - 0.7f * SetIn(rain));
@@ -2335,6 +2353,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       // (seen straight down through all of it at its floor, in the middle of a bank, full mist hides a third)
       const float depth = mistDepth_ * (1 + 0.5f * fogLow);
       c.mist[0] = 0.23f * (mistNow + fogLayer) / depth;
+      if(setonsAir && mist<0) c.mist[0] *= 1.f - .30f*fogLow;  // [setonsastra]
       c.mist[1] = mistFloor_;
       c.mist[2] = 1 / depth;
       c.mist[3] = 0.6f - 0.15f * fogLow;  // ([fog1103] the low fog hides less of what is in it, not more)
@@ -2399,6 +2418,16 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
                    lowFog && mistPatches ? 0.25f * fog : fog,
                    static_cast<float>(map.width), static_cast<float>(map.height), terrain.HeightUnit(),
                    map.water.present ? map.water.elevation : -1e9f);
+    if(day && setonsRun77 && !setonsRun77OurLight && astra_misc::IsSetonsR(terrain.mapPath)){  // [setonsastra] (a private study of SETONS_R)
+      // Reduce light scattered across close cameras. Keep the distant banks.
+      const float nearAir=1.f-std::clamp((placing.distance-18.f)/70.f,0.f,1.f);
+      const float low=std::clamp((.48f-c.skyBody[1])/.38f,0.f,1.f);
+      if(c.shaftBand[1]>0.f){
+        c.shaftBand[2]*=1.f-.38f*nearAir*low;
+        c.shaftBand[3]*=1.f-.26f*nearAir*low;
+      }
+      if(c.cloudDrift[0]>.5f)c.cloudDrift[1]*=1.f-.11f*(1.f-SetIn(snow))*(1.f-SetIn(rain));
+    }
     if (stormSunNow_ > 0 && c.cloudDrift[0] > 0.5f)  // ([stormcells] the cover's shadows take more of the sun in a storm)
       c.cloudDrift[1] = c.cloudDrift[1] + (std::max(c.cloudDrift[1], 0.9f) - c.cloudDrift[1]) * stormSunNow_;
     if (timeOfDay >= 0) c.cloudDrift[3] *= skyLight.fallIn;  // (dusk turn: the sea darkens under them whatever light falls)
@@ -3727,7 +3756,20 @@ void World::OpenOverlay(const std::string& mapPath) {
     std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   };
-  const std::string materials = read("materials.json"), heights = read("heights.bin"), painted = read("paint.bin"), props = read("props.bin");
+  // [setonsastra] (a private study of SETONS_R, only with --setons-run77 on that map) its heights and its planet's light, where
+  // they are there beside the overlay's own: read in their place
+  const bool astra = setonsRun77 && astra_misc::IsSetonsR(mapPath);
+  auto readOr = [&](const char* name, const char* astraName) {
+    if (astra) {
+      std::string own = read(astraName);
+      if (!own.empty()) {
+        printf("render: the map's overlay: %s in place of %s (--setons-run77)\n", astraName, name);
+        return own;
+      }
+    }
+    return read(name);
+  };
+  const std::string materials = (setonsRun77OurLight ? read("materials.json") : readOr("materials.json", "materials_astra.json")), heights = readOr("heights.bin", "heights_astra.bin"), painted = read("paint.bin"), props = read("props.bin");
   if (!props.empty()) {  // [props] (placed with the map's own)
     const bool good = overlayProps_.Read(props, map.width, map.height, &why);
     for (std::string& k : overlayProps_.kinds) k = OwnProp(k);  // [rocks]
