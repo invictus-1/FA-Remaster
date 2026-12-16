@@ -207,6 +207,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
 - Wreck Poses (ours as an option, 2026-11-17; the renderer's `SetWreckPoses`, the engine's batch 173): a wreck keeps
   the pose its unit died in, as in the original (on, the default), or lies at rest (off); the Remastered tab's Units
   & Readability, `remaster_wreck_poses` (`docs/ui-options-layout.md` 8).
+- Legacy Campaign Look (2026-12-16, the renderer's [legacycampaign]): the campaign's maps in their original look
+  (units and effects stay remastered); off, the remaster, unless a player turns it on; from the next map; Ground &
+  Weather, `remaster_legacy_campaign` (`docs/ui-options-layout.md`, its section).
 - Lighting Prototype (Astra) (2026-12-16, the renderer's request 96): Off / Cinematic / Cinematic + Seton's Light, her
   lighting to compare with ours in the big test; off unless chosen; from the next map; Sky & Light,
   `remaster_light_prototype` (`docs/ui-options-layout.md`, its section).

@@ -980,6 +980,7 @@ int main(int argc, char** argv) {
       render::gSceneSamples = ui::Looks().SceneSamples();
       render::denseBranchShields = ui::Looks().denseShields;
       render::SetLightPrototype(static_cast<render::LightPrototype>((std::min)(2, (std::max)(0, ui::Looks().lightPrototype))));
+      render::legacyCampaignLook = ui::Looks().legacyCampaign;  // (the Legacy Campaign Look: taken at Open, per map)
     }
 #endif
     if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow, ui::Looks().lightPrototype);

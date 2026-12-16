@@ -4114,6 +4114,9 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     p.SetSeason(static_cast<render::Season>(MenuSeason(map)));
     p.SetTextureDetail(Looks().textureDetail);
   }
+  // (the Legacy Campaign Look: the renderer takes it for the world as the map is begun, world_picture.cpp; set before
+  // every map, on this thread: a campaign map in the look the player chose, from the next map; others never read it)
+  if (render::legacyCampaignLook != Looks().legacyCampaign) render::legacyCampaignLook = Looks().legacyCampaign;
   const bool begun = p.BeginMap(map, before);
   // (the game's hour and weather for the warm frames: the sky, clouds and light shafts made for them while it opens,
   // not in the game's first frame; SetDayAndWeather follows after the swap as before: DressGamePicture)
@@ -5433,6 +5436,7 @@ void GameSession::OpenPicture() {
     render::SetLightPrototype(static_cast<render::LightPrototype>(std::min(2, std::max(0, Looks().lightPrototype))));
   }
   if (Looks().lightPrototype != 0) pic->picture.SetLightPrototype(Looks().lightPrototype);
+  if (render::legacyCampaignLook != Looks().legacyCampaign) render::legacyCampaignLook = Looks().legacyCampaign;  // (taken at Open: per map)
   pic->picture.SetVulkan(Looks().vulkan);  // (the player's Graphics API)
   if (!shaderCache.empty()) pic->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)
   if (cardImitationMB > 0) pic->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)

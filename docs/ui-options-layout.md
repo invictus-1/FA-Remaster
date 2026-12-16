@@ -611,3 +611,20 @@ How it is taken, as Dense Branch Shields:
 - The menu flight's kept first frame is keyed by it when it isn't Off, so Off keeps the key as before.
 
 Her air shows only with the Atmosphere on. Tests: `options_tabs.lua` (off at first; by name and number) and the rows' count, now 64.
+
+## "Legacy Campaign Look" (built 2026-12-16; the renderer's [legacycampaign], render ba0440d4)
+
+Chris, 12-16 (via the engine): "Campaign will still have legacy naturally as an option ... our remaster is the default
+when you play with the legacy being something you have to manually enable."
+**Legacy Campaign Look** (`remaster_legacy_campaign`, console the same, 0|1; OFF by default; Ground & Weather, after
+Season; in no preset): on, the campaign's maps (`/maps/scca_*`, `/maps/x1ca_*`) are drawn in the original's own look,
+without the remastered surround and its drawn-only props, the map's overlay or its remapped ground. Units and effects stay
+remastered. The renderer's proof: with every remaster file mounted and the switch on, Mission 1 equals the stock map to the
+pixel at Astra's 8 cameras.
+- **When it takes effect:** each map takes `render::legacyCampaignLook` as it is begun (`WorldPicture::BeginMap` captures
+  it; `Open` too). The ui sets it on the main thread just before every `BeginMap` of the window's picture, before the
+  game's own read-back picture opens, and in `beginBackdrop`. No picture is remade, so a change shows from the next map.
+  `KeepMenuMap` needs no check: it hands over only the Seton's flight, never a campaign map.
+- **Default:** off (the remaster).
+
+Tests: `options_tabs.lua` (off at first; on and off by the console), `keys.lua` (the `remaster_l` names) and the rows' count, now 65.

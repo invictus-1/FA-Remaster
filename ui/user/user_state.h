@@ -786,6 +786,12 @@ struct LookSettings {
   // window's picture is made (from the next map), as Dense Branch Shields. Console remaster_light_prototype
   // off|cinematic|setons (0 / 1 / 2 too).
   int lightPrototype = 0;
+  // Legacy Campaign Look (the renderer's [legacycampaign] render::legacyCampaignLook, ba0440d4; Chris 12-16 via the
+  // engine: "our remaster is the default when you play with the legacy being something you have to manually enable"):
+  // false, the campaign maps (/maps/scca_*, /maps/x1ca_*) in the remaster's look (the default); true, in the original's
+  // own (no remastered surround or its props, no map overlay, no remapped ground; units and effects stay remastered).
+  // Taken by each map as it is begun: from the next map. Console remaster_legacy_campaign 0|1.
+  bool legacyCampaign = false;
   // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; Chris to the renderer,
   // 2026-11-17: "Yes, default on"; an option by his rule that a new look keeps the earlier way): without ray tracing
   // the water mirrors land and rocks strongly, as the ray-traced mirror does (true, the default), or as the remaster
