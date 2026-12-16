@@ -398,6 +398,52 @@ def test_world():
     check(code == 0 and li.get("lab_only") is True, "--maps-unverified: packed, pack.json says lab_only")
     code, text = pkg("publish", "--packs", os.path.join(out, "lab.fapack"), "--out", mk("pub_lab"), "--part-bytes", str(1 << 20))
     check(code != 0 and "lab_only" in text, "publish refuses a lab_only pack")
+    # (the read of 6c030aa8: the gate keyed on where a file comes from; publish requires its positive mark)
+    put(os.path.join(lic, "_maps", "M", "env", "c.dds"), b"tex2")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), b"\xef\xbb\xbf" + json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "own", "source": "x", "original_derived": False},
+        "env/c.dds": {"licence": ["CC0-1.0"], "source": "x", "original_derived": False}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/c.dds: licence ['CC0-1.0']" in text and "Traceback" not in text,
+          "a record with a BOM read; a licence that is not a word: refused by name, no traceback")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "own", "source": "x", "original_derived": False},
+        "env/c.dds": {"licence": "own", "source": "x", "original_derived": "stock_heights"}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "stock_heights without a basis" in text, "a file from stock heights without a basis: refused")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "own", "source": "x", "original_derived": False},
+        "env/c.dds": {"licence": "own", "source": "x", "original_derived": "stock_heights", "basis": "Chris 2026-12-16"}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "ok.fapack"), "--made", MADE)
+    oi, _ = listing(os.path.join(out, "ok.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and oi.get("maps_licence_checked") is True and oi.get("maps_stock_heights") == 1,
+          "every file licensed (one from stock heights, with its basis): packed, maps_licence_checked, maps_stock_heights 1")
+    put(os.path.join(lic, "_maps", "loose.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "directly in _maps" in text, "a file directly in _maps, in no map's folder: refused")
+    mods2 = os.path.join(top, "visuals", "work_mods_lic")
+    with open(os.path.join(mk("unused_mods2"), "x"), "w"):
+        pass
+    put(os.path.join(mods2, "MODS.json"), json.dumps({"mods": {"modA": {"units": [], "mod_uid": "y"}}}).encode())
+    put(os.path.join(mods2, "modA", "_maps", "M", "b.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units-mods", "--from", mods2, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and ("no LICENCES.JSON" in text or "no files to pack" in text),
+          f"a mod's own _maps without a record: not packed ({text.strip().splitlines()[-1][:120] if text.strip() else ''})")
+    def unmark(ents, lst):
+        for i, (name, method, crc, size, data, dt) in enumerate(ents):
+            if name == "pack.json":
+                assert method == 0, "pack.json stored"
+                j = json.loads(data); j.pop("maps_licence_checked", None); d = json.dumps(j).encode()
+                ents[i] = (name, 0, package.zlib.crc32(d), len(d), d, dt)
+    old = os.path.join(out, "old.fapack")
+    rezip(os.path.join(out, "ok.fapack"), old, unmark)
+    code, text = pkg("publish", "--packs", old, "--out", mk("pub_old"), "--part-bytes", str(1 << 20))
+    check(code != 0 and "maps_licence_checked" in text, "publish refuses a pack with _maps files and no maps_licence_checked")
+    code, text = pkg("publish", "--packs", os.path.join(out, "ok.fapack"), "--out", mk("pub_ok"), "--part-bytes", str(1 << 20))
+    check(code == 0, "publish takes the checked pack")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
