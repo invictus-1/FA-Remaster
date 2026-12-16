@@ -95,7 +95,10 @@ class MapCommands {
   // What the panels show, without asking by a command (all of it as of the last Step).
   int UndoSteps() const { return static_cast<int>(undo_.size()); }
   int RedoSteps() const { return static_cast<int>(redo_.size()); }
-  bool Unsaved() const { return ground_.unsaved; }
+  bool Unsaved() const { return ground_.Unsaved(); }
+  // [surroundcam] How high a camera's target stands over the ground it is measured from (as View says it, and as `lift` is kept): past the
+  // map's edge the surround's ground where it is drawn, else the map's.
+  float HeightOver(const render::Camera& c) const;
   // The last command that changed something (also the light, what is shown, another map); number: how many did so far.
   struct Last {
     std::string command, by;
@@ -600,7 +603,13 @@ class MapCommands {
     std::string decals;             // which of the map's own decals (World::Options::mapDecals; empty: as listed for the map)
     render::PlanetLight planet;     // under our day's light
     render::PropLooks propLooks;    // the props' changed colours
-    bool unsaved = false;
+    // [savemark] Whether something is not saved. Each state of the map has a number of its own (`now`); `saved` is the one last saved or
+    // read. A change of the map's gives it a new number, and undo and redo bring back the number before or after a change, so the mark
+    // goes off again wherever the map is as it was saved. kOutdated: what was saved no longer fits any state undo can reach (a rock the
+    // map uses was made anew), until the next save.
+    static constexpr uint64_t kOutdated = ~uint64_t{0};
+    uint64_t now = 0, saved = 0;
+    bool Unsaved() const { return now != saved; }
     std::shared_ptr<Sculpture> sculpture;  // its heights' changes
     std::shared_ptr<render::GroundPaint> paint;  // what is painted over its layers
     std::shared_ptr<render::OverlayProps> props;  // what we placed on it
@@ -627,10 +636,14 @@ class MapCommands {
     std::shared_ptr<const RockValues> rockBefore = {}, rockAfter = {};  // [rocks]
     uint32_t stageOf = 0;                                            // (the unit or point it moved)
     std::string by = {};
+    uint64_t markBefore = 0, markAfter = 0;  // [savemark] the map's state before and after it (the same: nothing of the map's changed)
     size_t Bytes() const { return patch.Bytes() + paint.Bytes() + props.Bytes() + (stageAfter ? stageAfter->Bytes() : 0) + (unitPaintAfter ? unitPaintAfter->Bytes() : 0) + (ownAfter ? size_t{32} << 20 : 0); }  // (a map's file: about that at most)
   };
   void Remember(Change change);
+  // The last change taken back, for a stroke's next piece to take its place: the map's state is the one before it again.
+  void DropLast();
   std::deque<Change> undo_, redo_;
+  uint64_t marks_ = 0;  // [savemark] the last number a state of the map was given
   // The last stroke, while nothing else was changed since: what `again` takes back.
   struct LastStroke {
     bool there = false, changed = false;  // changed: undo_'s last is it (a stroke that did nothing is not in undo_)

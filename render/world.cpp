@@ -1,4 +1,6 @@
 #include "world.h"
+
+#include "cinematic.h"  // [setons77]
 #include "marks.h"
 
 #include "cpu_times.h"
@@ -392,6 +394,20 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
                      {p.axisX.y * s.x, p.axisY.y * s.y, p.axisZ.y * s.z, y},
                      {p.axisX.z * s.x, p.axisY.z * s.y, p.axisZ.z * s.z, p.position.z},
                      {0, 0, 0, 1}}};
+      // [setons77] Seton's two outlet rock groups (Astra's run77, only with --setons-run77). Rotate the render basis around the existing origin.
+      if (setonsRun77 && (p.blueprint=="/maps/SETONS_R/env/props/rockset_a_b_prop.bp" || p.blueprint=="/maps/setons_r/env/props/rockset_a_b_prop.bp") &&
+          ((std::abs(p.position.x-822.403f)<.01f && std::abs(p.position.z-478.032f)<.01f) ||
+           (std::abs(p.position.x-201.597f)<.01f && std::abs(p.position.z-545.968f)<.01f))) {
+        for(int k=0;k<3;++k){
+          const float ax=world.m[0][k], az=world.m[2][k];
+          const float runX=-.866025404f*ax+.5f*az;
+          const float dip=p.position.x>512?.573576436f:-.573576436f;
+          const float ay=world.m[1][k];
+          world.m[0][k]=.819152044f*runX-dip*ay;
+          world.m[1][k]=dip*runX+.819152044f*ay;
+          world.m[2][k]=-.5f*ax-.866025404f*az;
+        }
+      }
       props_.push_back({model, world});
     }
     if (lifted > 0) printf("render: %d of the map's props stored below the ground, drawn on it as the game lifts them (Prop.lua)\n", lifted);

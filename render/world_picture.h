@@ -629,6 +629,13 @@ class WorldPicture {
   // [freeclock] A host without a simulation (the map tool): the moment shown is the `tick` given and not held to the beats
   // known, so that water, wind and weather go on. Off at first.
   void SetFreeClock(bool on);
+  // [surroundcam] A host whose camera may stand over the map's surround (the map tool, which places it on the surround's
+  // ground there with SurroundGround): such a camera is not raised a second time by the lifted world ([lift]), whose raise
+  // of the map's edge the surround's ground already holds. Off at first, so the game's camera is drawn as before.
+  void SetCameraOverSurround(bool on);
+  // [surroundcam] The height of the ground drawn past the map's edge at a place (world units; the water's surface where
+  // that is higher). False inside the map, and where the surround is not drawn, not read in yet or does not reach.
+  bool SurroundGround(float x, float z, float* y) const;
   // [deathtest] Called in every frame of the world's (a photo's too) once it has begun, with the moment shown in seconds: the map tool
   // plays a unit's death there. None: an empty one.
   void SetPlay(std::function<void(World& world, double seconds)> play);

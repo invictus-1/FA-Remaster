@@ -15,10 +15,12 @@ namespace render {
 
 inline int cinematicLight = 0;           // 0: off; 3: the chosen set
 inline bool denseBranchShields = false;  // [densebranch]
+inline bool setonsRun77 = false;         // [setons77] --setons-run77 (cinematic.cpp, world.cpp)
 
 enum class CinematicPart { kUnits, kGround, kPresent, kWater };
 // Her HLSL put into a shader's source (cinematic.cpp), when on; false (and the source left alone) if it is not as expected.
 bool ApplyCinematic(std::string* source, CinematicPart part);
 bool ApplyDenseBranches(std::string* source);
+bool ApplySetons77(std::string* source, CinematicPart part);  // [setons77] (kGround, kWater)
 
 }  // namespace render

@@ -58,13 +58,15 @@ const std::vector<Command>& Commands() {
       {"status", "What the tool shows: the map, the view, the light, the looks, the time the card takes for a frame.", {}},
       {"map_list", "The maps there are, by name; own: those made here (map_new).", {{"search", "text", false, 0, 0, "only names that contain this"}}},
       {"map_open",
-       "Opens a map and shows the whole of it. Answers when it is shown (some seconds).",
-       {{"map", "text", true, 0, 0, "its name as map_list gives it, such as X1CA_001"}}},
+       "Opens a map and shows the whole of it. Answers when it is shown (some seconds). Says no while the map shown has changes that are not saved, unless discard.",
+       {{"map", "text", true, 0, 0, "its name as map_list gives it, such as X1CA_001"},
+        {"discard", "yesno", false, 0, 0, "yes: what is not saved of the map shown (and a rock being made) may be lost (no: the command says no while there is some)"}}},
       // [ownmap]
       {"map_new",
        "Makes a map of your own and opens it: level ground with nine layers to paint with, start places in a ring, each with four mass points and a hydrocarbon. On it sculpted land is real: the game walks on it. "
-       "overlay_save writes it as a map the game plays, in <work>/maps.",
+       "overlay_save writes it as a map the game plays, in <work>/maps. Says no while the map shown has changes that are not saved, unless discard.",
        {{"name", "text", true, 0, 0, "letters, digits and _, at most 40"},
+        {"discard", "yesno", false, 0, 0, "yes: what is not saved of the map shown (and a rock being made) may be lost (no: the command says no while there is some)"},
         {"title", "text", false, 0, 0, "as the lobby shows it (the name)"},
         {"description", "text", false, 0, 0, "for the lobby"},
         {"size", "number", false, 256, 2048, "cells a side: 256 (5 km), 512 (10 km), 1024 (20 km) or 2048 (40 km) (512)"},
@@ -1495,7 +1497,9 @@ const std::vector<Command>& Commands() {
       {"play_save", "Writes what is tried on what plays to <work>/effects (<id>_death.json, <id>_<weapon>.json, effect_<name>.json), for the effects' files to be made by it.", {}},
       {"play_load", "Tries what play_save wrote for what plays.", {}},
       {"play_stop", "Ends the play: the unit stands there again and the ground is clean.", {}},
-      {"quit", "Closes the map tool.", {}},
+      {"quit",
+       "Closes the map tool. Says no while something is not saved (the map, a rock being made, a unit's paint or parts), unless discard.",
+       {{"discard", "yesno", false, 0, 0, "yes: what is not saved may be lost (no: the command says no while there is some)"}}},
   };
   return commands;
 }
@@ -1789,6 +1793,47 @@ bool MapCommands::Recover(std::string* why) {
   return true;
 }
 
+// [surroundcam] The ground a camera's height over the ground (`up`, `lift`) is measured from: past the map's edge the
+// surround's ground where the picture knows it there (WorldPicture::SurroundGround), else the simulation's ground at the
+// nearest place of the map, as before.
+static float CameraGround(const render::WorldPicture& picture, float x, float z, float w, float h) {
+  float y = 0;
+  if (picture.SurroundGround(x, z, &y)) return y;
+  return picture.GroundHeight(std::clamp(x, 0.0f, w), std::clamp(z, 0.0f, h));
+}
+
+// [surroundcam] A camera placed `up` over the ground it looks at, the same for Settle and CameraFrom. Where its target or
+// its eye is past the map's edge over the surround, the target is raised until the eye is at least half a unit over the
+// ground under it, and a little more than the near plane's distance, so that it never looks up from under the ground.
+// Over the map with its eye over the map too, it is placed as before.
+static void PlaceCamera(render::WorldPicture& picture, render::Camera* c, float w, float h, float up) {
+  if (c->cinematic) {
+    c->target.y = picture.GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h)) + up;
+    return;
+  }
+  float ground = 0;
+  const bool targetPast = picture.SurroundGround(c->target.x, c->target.z, &ground);
+  c->target.y = (targetPast ? ground : picture.GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h))) + up;
+  const render::Vec3 eye = c->Eye();
+  float under = 0;
+  if (!picture.SurroundGround(eye.x, eye.z, &under)) {
+    // The eye is over the map, or past the edge where the surround is not known: the first is measured from the drawn
+    // ground of the map, the second is left as it is.
+    const bool eyeOver = eye.x >= 0 && eye.z >= 0 && eye.x <= w && eye.z <= h;
+    const render::World* world = picture.world();
+    if (!targetPast || !eyeOver || !world) return;
+    under = world->GroundHeight(eye.x, eye.z);
+  }
+  const float clearance = std::max(0.5f, c->zNear + 0.05f);
+  c->target.y += std::max(under + clearance - eye.y, 0.0f);
+}
+
+// [surroundcam] The height over the ground asked for by a view (CameraFrom's `up`): none where it gives a place, else the
+// height kept.
+static float AskedUp(const JsonValue& v, float lift) {
+  return static_cast<float>(v["up"].NumberOr(v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number ? 0 : lift));
+}
+
 void MapCommands::Settle() {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
@@ -1798,7 +1843,7 @@ void MapCommands::Settle() {
   if (w <= 0) return;
   camera.target.x = std::clamp(camera.target.x, -0.25f * w, 1.25f * w);
   camera.target.z = std::clamp(camera.target.z, -0.25f * h, 1.25f * h);
-  camera.target.y = picture_->GroundHeight(std::clamp(camera.target.x, 0.0f, w), std::clamp(camera.target.z, 0.0f, h)) + lift;
+  PlaceCamera(*picture_, &camera, w, h, lift);
 }
 
 void MapCommands::WholeMap() {
@@ -1847,7 +1892,7 @@ bool MapCommands::CameraFrom(const JsonValue& v, float shape, render::Camera* c,
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
   if (v["frame"].kind == JsonValue::String) return FrameUnit(v, shape, c, why);
-  const float up = static_cast<float>(v["up"].NumberOr(v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number ? 0 : lift));
+  const float up = AskedUp(v, lift);
   c->target.x = static_cast<float>(v["x"].NumberOr(c->target.x));
   c->target.z = static_cast<float>(v["z"].NumberOr(c->target.z));
   c->distance = static_cast<float>(v["distance"].NumberOr(c->distance));
@@ -1857,15 +1902,21 @@ bool MapCommands::CameraFrom(const JsonValue& v, float shape, render::Camera* c,
     *why = "x " + Number(c->target.x) + ", z " + Number(c->target.z) + " lies far outside the map, which is " + Number(w) + " x " + Number(h);
     return false;
   }
-  c->target.y = picture_->GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h)) + up;
-  c->zNear = NearFor(c->distance);
+  c->zNear = NearFor(c->distance);  // (first: the eye's clearance there follows the near plane)
+  PlaceCamera(*picture_, c, w, h, up);
   return true;
+}
+
+float MapCommands::HeightOver(const render::Camera& c) const {  // [surroundcam]
+  float w = 0, h = 0;
+  picture_->MapSize(&w, &h);
+  return w > 0 ? c.target.y - CameraGround(*picture_, c.target.x, c.target.z, w, h) : 0;
 }
 
 std::string MapCommands::View(const render::Camera& c) const {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  const float up = w > 0 ? c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, w), std::clamp(c.target.z, 0.0f, h)) : 0;
+  const float up = w > 0 ? c.target.y - CameraGround(*picture_, c.target.x, c.target.z, w, h) : 0;  // [surroundcam] (as PlaceCamera measures it)
   float heading = std::fmod(c.heading / kDegree, 360.0f);
   if (heading < 0) heading += 360;
   return "{\"x\":" + Number(c.target.x) + ",\"z\":" + Number(c.target.z) + ",\"distance\":" + Number(c.distance) + ",\"pitch\":" + Number(c.pitch / kDegree) +
@@ -1926,7 +1977,7 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.layers = render::LayerLooks();
   ground_.planet = render::PlanetLight();
   ground_.propLooks = {};
-  ground_.unsaved = false;
+  ground_.now = ground_.saved = ++marks_;  // [savemark] (as read: nothing to save)
   ground_.sculpture = std::make_shared<Sculpture>();
   if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return *why = "the map's own file cannot be read: " + *why, false;
   ground_.paint = std::make_shared<render::GroundPaint>();
@@ -2222,9 +2273,7 @@ bool MapCommands::ChangeLights(const std::string& unit, const std::string& text,
   }
   Change change{"unit_lights", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
   change.lightsBefore = was, change.lightsAfter = text;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   return true;
 }
 
@@ -2570,9 +2619,7 @@ bool MapCommands::ChangeEffects(const std::string& unit, const EffectTries& trie
   }
   Change change{"unit_effects", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
   change.effectsBefore = was, change.effectsAfter = tries;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   return true;
 }
 
@@ -3088,9 +3135,7 @@ void MapCommands::ChangeUnitLook(const std::string& unit, const render::UnitLook
     change.unitBefore = undo_.back().unitBefore;
     undo_.pop_back();
   }
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   ShowUnitLook(unit, look);
 }
 
@@ -3678,9 +3723,7 @@ void MapCommands::ChangePaint(const std::string& unit, UnitPaint paint, bool aga
   change.unitPaintBefore = was, change.unitPaintAfter = std::make_shared<const UnitPaint>(std::move(paint));
   paints_[unit] = change.unitPaintAfter;
   paintHidden_ = false;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
 }
 
 // Within a frame: the painted units that stand there wear their paint.
@@ -4541,7 +4584,7 @@ void MapCommands::ChangeStage(const std::string& command, Stage stage, uint32_t 
   change.stageBefore = ground_.stage;
   if (again && !undo_.empty() && undo_.back().command == command && undo_.back().stageOf == of && undo_.back().by == by) {
     change.stageBefore = undo_.back().stageBefore;
-    undo_.pop_back();
+    DropLast();
   }
   ground_.stage = std::make_shared<Stage>(std::move(stage));
   change.stageAfter = ground_.stage;
@@ -4948,11 +4991,11 @@ bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
           if (AwayFrom(s.points, p.x, p.z) <= s.radius && wanted(blueprint) && blueprint.ends_with("_prop.bp")) change.props.gone.push_back({ground_.props->Kind(blueprint), p.x, p.z});
         }
     }
-    if (replace) undo_.pop_back();
+    if (replace) DropLast();
     const size_t ours = scatter ? change.props.added.size() : change.props.removed.size(), maps = change.props.gone.size();
     stroke_ = {true, !change.props.Empty(), queue_.front().by, name, 0};
     if (!change.props.Empty()) ChangeProps(std::move(change));
-    else if (replace) ShowProps(), ground_.unsaved = true;
+    else if (replace) ShowProps();  // (the map is as it was before the stroke again)
     if (!scatter) return done("{\"removed\":" + Number(static_cast<double>(ours)) + ",\"map_props_hidden\":" + Number(static_cast<double>(maps)) + "}");
     return done("{\"placed\":" + Number(static_cast<double>(ours)) +
                 (ours ? "" : ",\"note\":\"none could stand there: walked ground (keep), water, too steep, or other props in the way\"") + "}");
@@ -5030,14 +5073,24 @@ std::string MapCommands::Protection() const {
 
 void MapCommands::Remember(Change change) {
   redo_.clear();
+  // A change of another kind in the middle of a stroke (a rock kept with a place: rock_save is quiet and does not end it) ends the
+  // stroke: its next piece would otherwise take that change's place in undo, and the map's state with it.
+  if (stroke_.there && change.command != stroke_.command) stroke_ = {};
+  // [savemark] (a unit's change and a rock's values are nothing of the map's: its state stays)
+  change.markBefore = change.markAfter = ground_.now;
+  if (!change.command.starts_with("unit_") && change.command != "rock_set") change.markAfter = ground_.now = ++marks_;
   undo_.push_back(std::move(change));
-  ground_.unsaved = true;
   size_t bytes = 0;
   for (const Change& c : undo_) bytes += c.Bytes();
   while (undo_.size() > 1000 || (bytes > (256u << 20) && undo_.size() > 1)) {
     bytes -= undo_.front().Bytes();
-    undo_.pop_front();
+    undo_.pop_front();  // (the state before it can no longer be reached: where that one was saved, the mark stays on)
   }
+}
+
+void MapCommands::DropLast() {
+  ground_.now = undo_.back().markBefore;
+  undo_.pop_back();
 }
 
 std::string MapCommands::Layers() const {
@@ -5056,7 +5109,7 @@ std::string MapCommands::Layers() const {
            ",\"strength\":" + Number(l.toStrength) + ",\"brightness\":" + Number(l.toBrightness) + ",\"hue\":" + Number(l.hue) + ",\"mix\":" + Quoted(l.mix.empty() ? "none" : l.mix) + ",\"share\":" + Number(l.share) +
            ",\"where\":" + Quoted(l.where.empty() ? "patches" : l.where) + ",\"patches\":" + Number(l.patches) + ",\"mix_repeat\":" + Number(l.mixRepeat) + "}}";
   }
-  return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.unsaved) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
+  return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.Unsaved()) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
 }
 
 bool MapCommands::Begin(double tick) {
@@ -5079,9 +5132,22 @@ bool MapCommands::Begin(double tick) {
     queue_.front().answer(true, json.empty() ? "{}" : json);  // (not by Done: nothing of the map changed)
     return true;
   }
-  if (viewer && HaveMap() && (name == "quit" || name == "map_open" || name == "map_new")) {  // [viewer] (a guest has no panel that says so)
-    if (ground_.unsaved) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
-    if (rock_) return failed("a rock is still open and would be lost: rock_save keeps it, then rock_close");
+  // What is not saved would be lost: a guest is told so ([viewer]: it has no panel that would ask), and so is a chat in the owner's
+  // window (by the channel), where the panels would ask the owner; the owner's own clicks and keys keep the panels' question. With
+  // `discard` the command says expressly that it may go.
+  if ((viewer || queue_.front().by == "channel") && (name == "quit" || name == "map_open" || name == "map_new") && !Yes(v["discard"], false)) {
+    if (HaveMap() && ground_.Unsaved()) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
+    if (HaveMap() && rock_) return failed("a rock is still open and would be lost: rock_save keeps it, then rock_close");
+    if (name == "quit") {  // (a unit's paint and parts stay while another map is opened: only the tool's end loses them)
+      std::set<std::string> units;
+      for (const auto& [unit, paint] : paints_)
+        if (PaintUnsaved(unit)) units.insert(unit);
+      for (const auto& [unit, parts] : parts_)
+        if (PartsUnsaved(unit)) units.insert(unit);
+      std::string list;
+      for (const std::string& u : units) list += (list.empty() ? "" : ", ") + u;
+      if (!list.empty()) return failed("the paint or parts of " + list + " are not saved, and they would be lost: paint_save and part_save first");
+    }
   }
   if (name == "quit") {
     quit_ = true;
@@ -5090,7 +5156,7 @@ bool MapCommands::Begin(double tick) {
   if (name == "status") {
     std::string ids;
     for (const std::string& id : trial) ids += (ids.empty() ? "" : ",") + Quoted(id);
-    return done("{" + (viewer ? std::string("\"guest\":") + (shaping ? "\"shaping\"" : "\"looking\"") + ",\"models_on_trial\":[" + ids + "],\"unsaved\":" + YesNo(HaveMap() && ground_.unsaved) + "," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
+    return done("{" + (viewer ? std::string("\"guest\":") + (shaping ? "\"shaping\"" : "\"looking\"") + ",\"models_on_trial\":[" + ids + "],\"unsaved\":" + YesNo(HaveMap() && ground_.Unsaved()) + "," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
                 Number(HaveMap() ? static_cast<double>(picture_->world()->figures.size()) : 0) + ",\"card_ms\":" + Number(picture_->LastStats().gpuMs) + ",\"shots_folder\":" + Quoted(work_ + "/shots") + "}");
   }
   if (name == "map_list") {
@@ -5168,7 +5234,11 @@ bool MapCommands::Begin(double tick) {
     render::Camera c = camera;
     if (!CameraFrom(v, windowShape, &c, &why)) return failed(why);
     camera = c;
-    lift = std::max(c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, mapWide), std::clamp(c.target.z, 0.0f, mapLong)), 0.0f);
+    // [surroundcam] A view of a place keeps the height asked for, not the one the camera got: Settle places the camera again
+    // every frame, and a raise to clear the ground kept in `lift` would be added once more each time. A unit's frame keeps
+    // its height over the map's ground, as before.
+    if (v["frame"].kind == JsonValue::String) lift = std::max(c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, mapWide), std::clamp(c.target.z, 0.0f, mapLong)), 0.0f);
+    else lift = std::max(AskedUp(v, lift), 0.0f);
     return done(View(camera));
   }
   if (name == "view_shot") {
@@ -5263,7 +5333,7 @@ bool MapCommands::Begin(double tick) {
   }
   if (name == "overlay_save" && ground_.own) {  // [ownmap]
     if (!SaveOwn(&why)) return failed(why);
-    ground_.unsaved = false;
+    ground_.saved = ground_.now;
     return done("{\"file\":" + Quoted(OwnFolder() + "/" + ground_.map + "/" + ground_.map + ".scmap") + "}");
   }
   if (name == "overlay_save") {
@@ -5302,7 +5372,7 @@ bool MapCommands::Begin(double tick) {
       if (error) return failed("the props could not be written: " + error.message());
       if (!CopyOwnProps(OverlayFile("takumi_props"), &why)) return failed(why);  // [rocks]
     }
-    ground_.unsaved = false;
+    ground_.saved = ground_.now;
     return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
   }
   if (name == "planet_set") {
@@ -5373,7 +5443,7 @@ bool MapCommands::Begin(double tick) {
     Sculpture::Patch old;  // (the stroke taken back: shown together with the one in its place)
     if (again && stroke_.changed) {
       old = std::move(undo_.back().patch);
-      undo_.pop_back();
+      DropLast();
       ground_.sculpture->Put(old, false);
     }
     Change change{name, ground_.layers, ground_.layers, ground_.sculpture->Apply(s), {}, {}, {}};
@@ -5425,7 +5495,7 @@ bool MapCommands::Begin(double tick) {
     if (Yes(v["again"], false) && stroke_.changed) {
       PutPaint(ground_.paint.get(), undo_.back().paint, false);
       shown = undo_.back().paint.rect;
-      undo_.pop_back();
+      DropLast();
     }
     Change change{name, ground_.layers, ground_.layers, {}, {}, {}, Paint(ground_.paint.get(), s)};
     const size_t changed = change.paint.changed;
@@ -5564,7 +5634,7 @@ bool MapCommands::Begin(double tick) {
         } else {
           ground_.layers = name == "undo" ? c.before : c.after;
         }
-        if (!c.command.starts_with("unit_") && c.command != "rock_set") ground_.unsaved = true;
+        if (c.markBefore != c.markAfter) ground_.now = name == "undo" ? c.markBefore : c.markAfter;  // [savemark] (the map's state as it is now)
         to.push_back(std::move(c));
       }
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
