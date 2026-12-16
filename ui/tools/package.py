@@ -27,7 +27,7 @@ do). Seven subcommands (publish and fetch at the end):
 
     py ui/tools/package.py packset --units <visuals/work> [--units-faf <visuals/work_mods/faf_base>] [--maps <visuals/maps>]
                                    --out <folder> [--workers 8] [--made <text>]
-        Today's whole set under fixed names: maps-setons_r, shared (_effects, _terrain, _ui) + shared-hd, ground-ultra (the ground's 8k tier,
+        Today's whole set under fixed names: maps-setons_r, shared (_effects, _terrain, _ui, _maps) + shared-hd, ground-ultra (the ground's 8k tier,
         optional, group "ultra"), units-<faction> + units-<faction>-hd for each faction that holds a unit, units-faf +
         units-faf-hd; a table of files, bytes, pack bytes, times; packset.json.
 
@@ -475,6 +475,16 @@ def unit_entries(root_from, arc_root, only, refused_ids, notes):
             if only:
                 fail(f"{name} is a remaster of a mod unit ({', '.join(refused_ids[name.upper()])} in MODS.json), which never ships")
             notes.append(f"left out {name}: MODS.json lists it under {', '.join(refused_ids[name.upper()])}")
+            continue
+        if name.lower() == "_maps":
+            # (the maps' drawn-only files, laid out as under /maps, a folder per map: no export/moho64 of their own;
+            # mounted from <root>/_maps, render/remasters.cpp [mapprops], so they keep that path in the pack)
+            if has_hold(folder):
+                notes.append(f"left out {name}: a HOLD file")
+                continue
+            for rel in walk_files(folder):
+                out.append((os.path.join(folder, rel), f"{arc_root}/{name}/{rel}"))
+            shared.append(name)
             continue
         if not os.path.isdir(moho):
             notes.append(f"left out {name}: no export/moho64")
@@ -2571,7 +2581,10 @@ def cmd_packset(a):
     # (the shared art: the effects, the ground and, once the visuals track has made it, the interface's own pictures,
     # _ui: the factions' loading screens, 2026-12-04, which the program mounts from units/_ui/export/moho64 at
     # /remaster_ui: ui/app/main.cpp. One level each, so whole in the base pack, nothing of them in shared-hd.)
-    shared_folders = ["_effects", "_terrain"] + (["_ui"] if os.path.isdir(os.path.join(units, "_ui")) else [])
+    # (and _maps, the maps' drawn-only files: Astra's SETONS_R look, Mission 1's props; render/remasters.cpp mounts
+    # <root>/_maps of each remasters root, an installed copy's units/ too; the renderer, 12-16: "package.py must carry
+    # that folder". Kept whole, as every shared folder but the ground: split_eligible)
+    shared_folders = ["_effects", "_terrain"] + [f for f in ("_ui", "_maps") if os.path.isdir(os.path.join(units, f))]
     plan.append(("shared", pack_args(kind="units", **{"from": units}, only=",".join(shared_folders), except_files="*8k*.dds", **common),
                  "shared-hd"))
     plan.append(("ground-ultra", pack_args(kind="units", **{"from": units}, only="_terrain", files="*8k*.dds", group="ultra",
