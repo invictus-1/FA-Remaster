@@ -211,6 +211,9 @@ def make_world(top):
     put(os.path.join(work, "_maps", "TESTMAP", "env", "props", "rock_lod0.scm"), random.Random(7).randbytes(4000))
     put(os.path.join(work, "_maps", "TESTMAP", "SHA256.txt"), b"lab note")
     put(os.path.join(work, "_maps", "TESTMAP", "README.txt"), b"lab note")
+    put(os.path.join(work, "_maps", "TESTMAP", "LICENCES.json"), json.dumps({"files": {
+        "env/props/rock_prop.bp": {"licence": "own", "source": "test", "original_derived": False},
+        "env/props/rock_lod0.scm": {"licence": "CC0-1.0", "source": "test", "original_derived": False}}}).encode())
     os.makedirs(mods, exist_ok=True)
     with open(os.path.join(mods, "MODS.json"), "w") as f:
         json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}}}, f)
@@ -340,7 +343,8 @@ def test_world():
           f"the selection: the private unit, the mod unit, the held unit left out ({sorted(folders)})")
     check(not any(".bak" in p for p in paths), "no *.bak_* file packed")
     in_maps = sorted(p for p in paths if p.startswith("units/_maps/"))
-    check(in_maps == ["units/_maps/TESTMAP/env/props/rock_lod0.scm", "units/_maps/TESTMAP/env/props/rock_prop.bp"],
+    check(in_maps == ["units/_maps/TESTMAP/LICENCES.json", "units/_maps/TESTMAP/env/props/rock_lod0.scm",
+                      "units/_maps/TESTMAP/env/props/rock_prop.bp"],
           f"_maps whole at units/_maps/<map>/... (no export/moho64), its lab notes left out: {in_maps}")
     check("_maps" in info["shared"] and "_maps" not in info["units"], f"_maps a shared folder, not a unit: {info['shared']}")
     check(info["format"] == "fapack 2" and info["hd_pack"] == "all-hd" and info["textures"] == "standard"
@@ -373,6 +377,27 @@ def test_world():
     put(os.path.join(bad, "_maps", "TESTMAP", "env", "props", "mitsurugi_gate_prop.bp"), b"PropBlueprint { }")
     code, text = pkg("pack", "--kind", "units", "--from", bad, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
     check(code != 0 and "private" in text, "a private faction's file deep in _maps: the pack refused")
+    # (the licence gate, the engine's release condition 2026-12-16: every file of _maps in its map's LICENCES.json)
+    lic = os.path.join(top, "visuals", "work_lic")
+    put(os.path.join(lic, "_maps", "M", "env", "a.bp"), b"PropBlueprint { }")
+    put(os.path.join(lic, "_maps", "M", "env", "b.scm"), b"mesh")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "no LICENCES.JSON" in text, "_maps without LICENCES.json: refused")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "CC0-1.0", "source": "x"}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/b.scm: original_derived is not false" in text and "a.bp" not in text,
+          "a file whose record does not say original_derived false: refused, the others not named")
+    put(os.path.join(lic, "_maps", "M", "env", "c.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/c.dds: not in its LICENCES.JSON" in text, "a file missing from LICENCES.json: refused")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "lab.fapack"), "--made", MADE,
+                     "--maps-unverified")
+    li, _ = listing(os.path.join(out, "lab.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and li.get("lab_only") is True, "--maps-unverified: packed, pack.json says lab_only")
+    code, text = pkg("publish", "--packs", os.path.join(out, "lab.fapack"), "--out", mk("pub_lab"), "--part-bytes", str(1 << 20))
+    check(code != 0 and "lab_only" in text, "publish refuses a lab_only pack")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
