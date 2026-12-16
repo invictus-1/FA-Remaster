@@ -572,6 +572,14 @@ def faction_doubt(folder, faction):
 # maps_<mark>). --maps-unverified packs without the check for the lab only: the
 # pack says "lab_only" and publish refuses it.
 MAPS_LICENCES = "licences.json"
+# Forged Alliance's own map folders (the Steam install's maps/, 2026-12-16): a map folder WITHOUT its .scmap ships only
+# as side files for one of these, which the player has.
+STOCK_MAPS = ({f"SCMP_{i:03d}" for i in range(1, 41)} | {f"X1CA_{i:03d}" for i in range(1, 7)} | {"X1CA_TUT"}
+              | {f"X1MP_{i:03d}" for i in list(range(1, 13)) + [14, 17]})
+# Shared folders of the units' tree under the same licence record as a map's folder, one LICENCES.json at the folder
+# (the engine, 12-16: every shipped file recorded before the first public release, each folder gated as its record
+# lands: _terrain first; _effects, _ui and the units' textures / meshes to follow).
+RECORDED_FOLDERS = ("_terrain",)
 MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
 # The marks for our files that carry something of the original's, each shipped only with a basis (whose word), each
 # for the file types named (None: any). stock_heights: computed from a map's stock heightfield (Chris 12-16);
@@ -592,6 +600,9 @@ def map_file_of(src, map_roots=()):
         if at:
             i = at[-1]
             break
+        rec = [k for k, p in enumerate(parts) if p.lower() in RECORDED_FOLDERS]
+        if rec and rec[-1] + 1 < len(parts):  # (a recorded shared folder: its record sits in the folder itself)
+            return "/".join(parts[:rec[-1] + 1]), "/".join(parts[rec[-1] + 1:])
     else:
         written = os.path.normcase(os.path.normpath(os.path.abspath(src)))
         roots = [os.path.normcase(os.path.normpath(os.path.abspath(r))) for r in map_roots]
@@ -730,7 +741,7 @@ def maps_licences(entries, unverified, extra, map_roots=()):
                 problems.append(f"{m}/{rel}: original_derived is not false nor one of {', '.join(sorted(MAPS_STOCK_CLASSES))} "
                                 "(nothing else made from the original game ships)")
     if problems:
-        fail(f"{len(problems)} map file(s) without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
+        fail(f"{len(problems)} file(s) of maps / recorded folders without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
              + "\n  ".join(problems[:12]) + (f"\n  ... and {len(problems) - 12} more" if len(problems) > 12 else ""))
     extra["maps_licence_checked"] = True
     for kind_, n in sorted(stock.items()):
@@ -741,7 +752,8 @@ def maps_licences(entries, unverified, extra, map_roots=()):
 def has_maps_files(listing):
     """Whether a pack's pack-files.json names any file below a folder called _maps (any depth, any case)."""
     files = listing.get("files", []) if isinstance(listing, dict) else []
-    return any("/_maps/" in "/" + str(f.get("path", "")).replace("\\", "/").lower() for f in files if isinstance(f, dict))
+    return any(any(f"/{d}/" in "/" + str(f.get("path", "")).replace("\\", "/").lower() for d in ("_maps",) + RECORDED_FOLDERS)
+               for f in files if isinstance(f, dict))
 
 
 def refuse_bought(entries):
@@ -803,7 +815,19 @@ def select_files(a):
             folder = os.path.join(src, name)
             own = name.lower() + ".scmap"
             if not any(f.lower() == own for f in os.listdir(folder)):
-                notes.append(f"left out {name}: no {name}.scmap in it")
+                # (the engine, 12-16: a folder without its .scmap is "side files for a map the player has", Astra's
+                # campaign look being the default: render-only, under the licence record like any map folder)
+                if name.upper() not in STOCK_MAPS:
+                    fail(f"maps/{name}: no {name}.scmap in it, and no stock map is called {name}: neither a map nor side "
+                         "files for one the player has")
+                files = [r for r in walk_files(folder) if os.path.basename(r).lower() not in MAPS_LAB_NOTES]
+                bad = [r for r in files if r.lower().endswith((".scmap", ".lua", ".bp"))]
+                if bad:
+                    fail(f"maps/{name}: side files for the stock map hold {', '.join(bad[:6])}: a side folder is render-only "
+                         "(the mission's map, scripts and props stay the player's own)")
+                entries.extend((os.path.join(folder, r), f"{arc_root}/{name}/{r}") for r in files)
+                extra.setdefault("side_maps", []).append(name)
+                say(f"maps/{name}: side files for the stock map the player has ({len(files)} files, render-only)")
                 continue
             # The map is the .scmap named as its folder: the one its scenario file names (map = '/maps/<F>/<F>.scmap'),
             # and the stem the renderer finds the map's side files by (<F>_decor.bin, <F>_fx.json, <F>_surround.json:
@@ -1517,6 +1541,8 @@ def make_pack2(a, kind, arc_root, entries, extra):
                  "filters": list(FILTERS), "group": "hd", "requires": [name], "base": name, "textures": "full"}
         if extra.get("lab_only"):  # (the base's lab-only mark on its hd pack too: publish refuses both)
             hinfo["lab_only"] = True
+        if extra.get("maps_licence_checked"):  # (its _terrain textures passed the same check as the base's)
+            hinfo["maps_licence_checked"] = True
         if getattr(a, "title", None):
             hinfo["title"] = "Full textures: " + a.title
         # (the blobs' own bytes: header + level 0 of every file on the list)
