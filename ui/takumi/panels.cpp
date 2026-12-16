@@ -781,7 +781,15 @@ struct Panels::Impl {
       if (std::isalnum(static_cast<unsigned char>(c))) name += c;
       else if (!name.empty() && name.back() != '_') name += '_';
     while (!name.empty() && name.back() == '_') name.pop_back();
-    if (Button("Make it", {.primary = true, .enabled = !name.empty() && !commands->Busy(), .width = 170})) {
+    // (the map's folder is named from the name's English letters and digits: say so, so a name of other letters does not
+    // leave "Make it" grey without a word; Astra's idea, 2026-12-14, our words)
+    // (Windows keeps these names for its devices: no folder can have one; map_new refuses them, and four letters from com or lpt too)
+    const bool device = name == "con" || name == "prn" || name == "aux" || name == "nul" ||
+                        (name.size() == 4 && (name.starts_with("com") || name.starts_with("lpt")));  // (as GoodName, src/sim/new_map.cpp)
+    if (*newName && name.empty()) Hint("The name needs at least one English letter or digit: the map's folder is named after them.");
+    else if (device) Hint(("\"" + name + "\" is refused as a map's name, as Windows keeps con, prn, aux, nul and names like com1 and lpt1 for itself: give the map another name.").c_str());
+    else if (!name.empty()) Hint(("Its folder: " + name).c_str());
+    if (Button("Make it", {.primary = true, .enabled = !name.empty() && !device && !commands->Busy(), .width = 170})) {
       newValues = "{\"name\":" + maptool::Quoted(name) + ",\"title\":" + maptool::Quoted(newName) + ",\"size\":" + std::to_string(256 << newSize) + ",\"ground\":\"" + Lower(grounds[newGround]) +
                   "\",\"players\":" + Number(newPlayers) + (newWater == 0 ? "}" : newWater == 1 ? ",\"height\":20,\"water\":17.5}" : ",\"height\":13,\"water\":25}");
       if (commands->Unsaved()) ask = kAskNew;

@@ -56,6 +56,18 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
+### 99. Takumi: four patches to read and commit in render/maptool (2026-12-16; Chris's "merge them once they pass your checks"; not blocking)
+The integration night's Takumi items: the ideas are Astra's, and the code is ours, under our own names. Each is proven in a private map
+tool (never Chris's window), has had two independent reads, and applies to main 00a345b3. Files and order:
+`_scratch/ui/builds/patches_1216/README.md`. Proofs: `_scratch/ui/integration_1216.md`, sections 2 and 4.
+1. [savemark] "Unsaved" follows undo and redo back to the saved state.
+2. A chat's quit, map_open and map_new are refused while something is unsaved (`discard` to let it go). Given on top of 1, and alone.
+3. [surroundcam] The camera over the map's surround stays above the ground. Map tool only: a runtime switch set in maptool_main. It adds
+   `MapCommands::HeightOver`, which ui/takumi/panels.cpp then uses; the ui commits that part after yours.
+4. HELD, do not commit yet: [wholesave], a save writes all of its files or none. Its window test with files held open has not run.
+Also: build.py's link of moho64map exceeds Windows' 32,767-character command line in long worktree paths. A response file in `link()` would
+fix that (ours: `_scratch/ui/tools/link_map.py`).
+
 ### 97. The first start's advice by the card's speed too (2026-12-13; Chris's yes of 10:00 through the engine; not blocking)
 
 **THE UI'S SIDE BUILT 2026-12-15 (branch u97, on main 38297597 with the renderer's e4d4dad4); OPEN on the renderer's side: its
