@@ -206,6 +206,11 @@ def make_world(top):
     put(os.path.join(work, "_effects", "export", "moho64", "textures", "particles", "spark.dds"), dds("BC3", 256, 256, dx10=False, seed=97))
     # (the interface's own pictures, 2026-12-04: a faction's loading screen, one level, as the visuals track writes it)
     put(os.path.join(work, "_ui", "export", "moho64", "loading", "cybran_load.dds"), dds("BC7", 2048, 1152, mips=1, seed=98))
+    # (the maps' drawn-only files, 2026-12-16 [packmaps]: laid out as under /maps, no export/moho64; its lab notes never ship)
+    put(os.path.join(work, "_maps", "TESTMAP", "env", "props", "rock_prop.bp"), b"PropBlueprint { }")
+    put(os.path.join(work, "_maps", "TESTMAP", "env", "props", "rock_lod0.scm"), random.Random(7).randbytes(4000))
+    put(os.path.join(work, "_maps", "TESTMAP", "SHA256.txt"), b"lab note")
+    put(os.path.join(work, "_maps", "TESTMAP", "README.txt"), b"lab note")
     os.makedirs(mods, exist_ok=True)
     with open(os.path.join(mods, "MODS.json"), "w") as f:
         json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}}}, f)
@@ -331,9 +336,13 @@ def test_world():
     hinfo, hlst = listing(os.path.join(out, "all-hd.fapack"))
     paths = [f["path"] for f in lst["files"]]
     folders = {p.split("/")[1] for p in paths}
-    check(folders == {"UEL0001", "URL0001", "XSL0001", "UAL0001", "QQX0001", "_terrain", "_effects", "_ui"},
+    check(folders == {"UEL0001", "URL0001", "XSL0001", "UAL0001", "QQX0001", "_terrain", "_effects", "_ui", "_maps"},
           f"the selection: the private unit, the mod unit, the held unit left out ({sorted(folders)})")
     check(not any(".bak" in p for p in paths), "no *.bak_* file packed")
+    in_maps = sorted(p for p in paths if p.startswith("units/_maps/"))
+    check(in_maps == ["units/_maps/TESTMAP/env/props/rock_lod0.scm", "units/_maps/TESTMAP/env/props/rock_prop.bp"],
+          f"_maps whole at units/_maps/<map>/... (no export/moho64), its lab notes left out: {in_maps}")
+    check("_maps" in info["shared"] and "_maps" not in info["units"], f"_maps a shared folder, not a unit: {info['shared']}")
     check(info["format"] == "fapack 2" and info["hd_pack"] == "all-hd" and info["textures"] == "standard"
           and hinfo["group"] == "hd" and hinfo["base"] == "all" and hinfo["requires"] == ["all"],
           "pack.json: format 2; the base names its hd pack and says standard; the hd pack's group, base and requires")
@@ -360,6 +369,10 @@ def test_world():
     check(code != 0 and "no files to pack" in text, "--faction seraphim --except XSL0001: nothing left, refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "MIS0401")
     check(code != 0 and "private" in text, "--only naming the private unit: refused")
+    bad = os.path.join(top, "visuals", "work_private_map")
+    put(os.path.join(bad, "_maps", "TESTMAP", "env", "props", "mitsurugi_gate_prop.bp"), b"PropBlueprint { }")
+    code, text = pkg("pack", "--kind", "units", "--from", bad, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "private" in text, "a private faction's file deep in _maps: the pack refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",

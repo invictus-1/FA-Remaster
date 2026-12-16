@@ -98,6 +98,7 @@ KINDS = {"maps": "maps", "units": "units", "units-faf": "units-faf", "units-mods
 
 # Files and folders that are never packed or staged: notes, scripts and their caches, editors' backups, object files.
 SKIP_NAMES = {"__pycache__", "Thumbs.db", "desktop.ini", ".DS_Store"}
+MAPS_LAB_NOTES = {"readme.txt", "sha256.txt"}  # (the visuals track's notes in a map's folder of _maps: lab-only, never shipped)
 SKIP_PATTERNS = ["*.pyc", "*.py", "*.md", "*.blend", "*.blend1", "*.pdb", "*.o", "*.obj", "*.ilk", "*.tmp",
                  "*.bak", "*.bak_*"]  # (the art pipeline's backups: 96 files, 175 MB in the units of 2026-11-28)
 
@@ -483,6 +484,11 @@ def unit_entries(root_from, arc_root, only, refused_ids, notes):
                 notes.append(f"left out {name}: a HOLD file")
                 continue
             for rel in walk_files(folder):
+                low = rel.lower()
+                if PRIVATE in low:  # (at any depth: a map's folder or file of the private faction's refuses the pack)
+                    fail(f"{name}/{rel} is the private faction's: never in any package")
+                if os.path.basename(low) in MAPS_LAB_NOTES:
+                    continue
                 out.append((os.path.join(folder, rel), f"{arc_root}/{name}/{rel}"))
             shared.append(name)
             continue
@@ -2583,7 +2589,7 @@ def cmd_packset(a):
     # /remaster_ui: ui/app/main.cpp. One level each, so whole in the base pack, nothing of them in shared-hd.)
     # (and _maps, the maps' drawn-only files: Astra's SETONS_R look, Mission 1's props; render/remasters.cpp mounts
     # <root>/_maps of each remasters root, an installed copy's units/ too; the renderer, 12-16: "package.py must carry
-    # that folder". Kept whole, as every shared folder but the ground: split_eligible)
+    # that folder". Kept whole, as every shared folder but the ground: split_verdict)
     shared_folders = ["_effects", "_terrain"] + [f for f in ("_ui", "_maps") if os.path.isdir(os.path.join(units, f))]
     plan.append(("shared", pack_args(kind="units", **{"from": units}, only=",".join(shared_folders), except_files="*8k*.dds", **common),
                  "shared-hd"))
