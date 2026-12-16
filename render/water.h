@@ -19,6 +19,9 @@ namespace render {
 class Water {
  public:
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
+  // [m1foam] The shore's foam of the map's look file (map_look.h; World::Open sets it before Load): 1, 2 or 3 puts its block
+  // into the modern water's shaders and gives them the mode in groundInfo.z; 0 (none) leaves both as before.
+  int shoreFoam = 0;
   Water(gfx::Device* device, TextureCache* textures) : ripples(device), surf(device), ocean(device), device_(device), textures_(textures) {}
 
   // Ripples on the modern look's water (ripples.h; World::waterRipples): a splash at (x, z), `radius` world units

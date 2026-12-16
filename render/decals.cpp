@@ -516,12 +516,19 @@ bool BlueInDds(const std::string& file) {
 
 }  // namespace
 
+// [m1road] (decals.h)
+std::string Decals::Source(bool relief, bool snow, bool ride, int settled) const {
+  std::string source = DecalSource(relief, snow, ride, settled);
+  ApplyRoadLook(&source, road);  // (nothing below level 2; not as expected: as it was, and one line)
+  return source;
+}
+
 void Decals::SetModernRelief(bool on) {
   modernRelief = on;
   if (!on || reliefTried_) return;
   reliefTried_ = true;
   std::string error;
-  const std::string source = DecalSource(true);  // (kept while the pipeline is made: the description points into it)
+  const std::string source = Source(true);  // (kept while the pipeline is made: the description points into it)
   gfx::PipelineDesc pd;
   pd.name = "normal decals, modern relief";
   pd.vertexSource = pd.pixelSource = source;
@@ -549,7 +556,7 @@ void Decals::PrepareSnowGround() {
   // (the pictures' pipeline and the relief's, each with the snow ground's: DECAL_SNOW_GROUND)
   auto make = [&](bool relief, gfx::Pipeline* out, const char* name) {
     std::string error;
-    const std::string source = DecalSource(relief, true);  // (kept while the pipeline is made: the description points into it)
+    const std::string source = Source(relief, true);  // (kept while the pipeline is made: the description points into it)
     gfx::PipelineDesc pd;
     pd.name = name;
     pd.vertexSource = pd.pixelSource = source;
@@ -588,7 +595,7 @@ bool Decals::Plain(uint32_t texture) {
 }
 
 bool Decals::Init(std::string* error) {
-  const std::string source = DecalSource(false);
+  const std::string source = Source(false);
   gfx::PipelineDesc pd;
   pd.name = "decals";
   pd.vertexSource = pd.pixelSource = source;
@@ -788,6 +795,15 @@ void Decals::SetNearCutoff(uint32_t id, float nearCutoff) {
     }
 }
 
+// [m1streets] (decals.h)
+void Decals::SetStreet(uint32_t id) {
+  for (auto it = decals_.rbegin(); it != decals_.rend(); ++it)
+    if (it->id == id) {
+      it->street = true;
+      return;
+    }
+}
+
 // [decalfade] (decals.h: fadeFraction, Lod)
 float Decals::Measure(Vec3 p, Vec3 eye) const {
   if (fadeFraction < 0) return Length(p - eye) * lod.scale;  // (as before: the distance from the eye)
@@ -959,6 +975,9 @@ bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, 
       ++plainNormals;
     }
   }
+  // [m1road] (a street of the map's look file, a plain picture: its glow tells the shader the road's level, -2 to -4;
+  // nothing else gives a picture a glow below 0)
+  if (d.street && road.level >= 2 && !d.normal && !d.mark && !d.water && !d.ramp) n.glow = -static_cast<float>(road.level);
   *out = {d.texture.id, d.ramp.id, d.relief.id, d.water ? 4 : d.mark ? 3 : d.ramp ? 2 : d.normal ? 1 : 0, n, d.mapOwn};
   d.seenAt = wall_;  // [settled] (a scar settles while no view shows it)
   return true;
@@ -1073,7 +1092,7 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
   if (overWater && ride) {
     if (!rideTried_) {
       rideTried_ = true;
-      const std::string source = DecalSource(false, false, true);
+      const std::string source = Source(false, false, true);
       gfx::PipelineDesc pd;
       pd.name = "decals on the water, riding the waves";
       pd.vertexSource = pd.pixelSource = source;
@@ -1336,7 +1355,7 @@ bool Decals::SettledPipelines(bool snow) {
   settledTried_[s] = true;
   std::string error;
   if (!settledPlace_) {  // what the place does to them all, into its own picture (one channel)
-    const std::string source = DecalSource(false, false, false, 4);
+    const std::string source = Source(false, false, false, 4);
     gfx::PipelineDesc pd;
     pd.name = "settled scars: the place";
     pd.vertexSource = pd.pixelSource = source;
@@ -1351,7 +1370,7 @@ bool Decals::SettledPipelines(bool snow) {
     if (!settledPlace_) fprintf(stderr, "render: the settled scars' place cannot be worked out (%s)\n", error.c_str());
   }
   for (int pass = 0; pass < 3; ++pass) {
-    const std::string source = DecalSource(false, snow, false, pass + 1);  // (kept while the pipeline is made: the description points into it)
+    const std::string source = Source(false, snow, false, pass + 1);  // (kept while the pipeline is made: the description points into it)
     gfx::PipelineDesc pd;
     pd.vertexSource = pd.pixelSource = source;
     pd.depthTest = pd.depthWrite = false;

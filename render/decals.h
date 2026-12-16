@@ -22,6 +22,7 @@
 #include "gfx.h"
 #include "hot_metal.h"
 #include "linalg.h"
+#include "map_look.h"  // [m1road]
 #include "tarmacs.h"  // [tarmac]
 #include "textures.h"
 #include "view.h"
@@ -83,6 +84,13 @@ class Decals {
   // [decalfade] Gives the decal `id` (LastAdded) a near cutoff (the map's nearCutoffLOD; 0: none): with fadeFraction
   // 0..1 it is then drawn only from that far on (above). As before (fadeFraction negative) it changes nothing.
   void SetNearCutoff(uint32_t id, float nearCutoff);
+  // [m1streets] Marks the decal `id` (LastAdded) as one of the map's streets (its look file's `streets`, World::Open): with
+  // `road` 2 or more it is drawn in the road's look.
+  void SetStreet(uint32_t id);
+  // [m1road] The streets' look from the map's look file (map_look.h; World::Open sets it before Init): with a level of 2 or
+  // more the decals' shaders are made with its block and the streets tell it their level (their glow, -level). Below
+  // that, every decal shader source is the same text as before.
+  MapLook::Road road;
   // The remastered effects look (World::effectsLook; set by the world each frame, so the map's own decals, laid
   // when it opens, stay the game's): a script's decal is read from the visuals track's own picture of it where it
   // has made one (/remastered, effect_files.h), and lit over the relief beside it where there is one (its
@@ -344,6 +352,7 @@ class Decals {
     bool original = false;  // [tarmac] laid by the original effects (`addingOriginal`)
     bool mapOwn = false;    // [tarmac] one of the map's own (laid before the first frame)
     float nearCutoff = 0;   // [decalfade] (SetNearCutoff)
+    bool street = false;    // [m1streets] (SetStreet)
     mutable double seenAt = -1e30;  // [settled] when a view last showed it (Show; seconds of the wall's clock, wall_)
     uint16_t name = 0xffff;         // [settled] a scar's picture's name among scarNames_ (KeepScars)
   };
@@ -447,6 +456,8 @@ class Decals {
   std::vector<KeptScar> givenScars_;          // (GiveScars: laid by the next LaySettled)
   void LayGivenScars();
   bool SettledPipelines(bool snow);
+  // The decals' shader source (DecalSource) with [m1road] the streets' look put in where `road` asks for it.
+  std::string Source(bool relief, bool snow = false, bool ride = false, int settled = 0) const;
   void CameraConstants(const View& view, const Camera& camera, float* twenty) const;
   void SnowConstants(const float* cameraConstants, float* thirtyTwo) const;
   // [tarmac] the pads' names (Tarmacs::Key) and the material each is drawn in (-2: not looked up yet); this frame's pads
