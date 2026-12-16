@@ -564,11 +564,16 @@ def faction_doubt(folder, faction):
 # "<where it came from: a CC0 library's page, or who made it>", "original_derived": false}}}, one entry for every file the
 # pack takes. Nothing made from the original game's own files (its textures, models) may ship, so original_derived must
 # be written out: false, or "stock_heights" for a file computed from a map's stock heightfield (masks, surround
-# heights), which ships by Chris's word (2026-12-16, to visuals: "ship as is"), and then with a "basis" naming that word.
+# heights), which ships by Chris's word (2026-12-16, to visuals: "ship as is"), and then with a "basis" naming that word;
+# or "stock_data" for our files that carry the original's values (a map's scenario / save / script begun from the stock
+# map's, env/stockrocks/*.bp): Chris 2026-10-18, docs/engine-distribution.md 3.1 answer 2, "Assets with GPG data: ship
+# them", repeated 12-16 ("ship everything as is"), for data files only (MAPS_STOCK_DATA_TYPES); the game's textures,
+# models and sounds stay refused. FAF's files have no class: FAForever/fa has no licence (3.1 answer 1), never shipped.
 # The pack counts those (pack.json maps_stock_heights). --maps-unverified packs without the check for the lab only: the
 # pack says "lab_only" and publish refuses it.
 MAPS_LICENCES = "licences.json"
 MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
+MAPS_STOCK_DATA_TYPES = {".lua", ".bp"}
 
 
 def maps_licences(entries, unverified, extra, map_roots=()):
@@ -611,7 +616,7 @@ def maps_licences(entries, unverified, extra, map_roots=()):
             "licence check: this pack is for the lab only (pack.json lab_only; publish refuses it)")
         return
     problems = [f"{arc}: directly in _maps, in no map's folder (no licence record can name it)" for arc in loose]
-    heights = 0
+    heights = stock_data = 0
     for folder, files in sorted(maps.items()):
         m = os.path.basename(os.path.dirname(folder)) + "/" + os.path.basename(folder)  # (_maps/<map> or maps/<map>)
         record = [n for n in (os.listdir(folder) if os.path.isdir(folder) else []) if n.lower() == MAPS_LICENCES]
@@ -634,21 +639,30 @@ def maps_licences(entries, unverified, extra, map_roots=()):
                 problems.append(f"{m}/{rel}: licence {e.get('licence')!r}, not one of {', '.join(sorted(MAPS_LICENCE_KINDS))}")
             elif not isinstance(e.get("source"), str) or not e["source"].strip():
                 problems.append(f"{m}/{rel}: no source")
-            elif e.get("original_derived") == "stock_heights":
+            elif e.get("original_derived") in ("stock_heights", "stock_data"):
+                kind_ = e["original_derived"]
                 if not isinstance(e.get("basis"), str) or not e["basis"].strip():
-                    problems.append(f"{m}/{rel}: original_derived stock_heights without a basis (whose word it ships on)")
+                    problems.append(f"{m}/{rel}: original_derived {kind_} without a basis (whose word it ships on)")
+                elif kind_ == "stock_data" and os.path.splitext(rel.lower())[1] not in MAPS_STOCK_DATA_TYPES:
+                    problems.append(f"{m}/{rel}: stock_data is only for data files ({', '.join(sorted(MAPS_STOCK_DATA_TYPES))}); "
+                                    "the game's textures, models and sounds never ship")
+                elif kind_ == "stock_data":
+                    stock_data += 1
                 else:
                     heights += 1
             elif e.get("original_derived") is not False:
-                problems.append(f"{m}/{rel}: original_derived is not false nor \"stock_heights\" (nothing else made from "
-                                "the original game ships)")
+                problems.append(f"{m}/{rel}: original_derived is not false, \"stock_heights\" nor \"stock_data\" "
+                                "(nothing else made from the original game ships)")
     if problems:
         fail(f"{len(problems)} map file(s) without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
              + "\n  ".join(problems[:12]) + (f"\n  ... and {len(problems) - 12} more" if len(problems) > 12 else ""))
     extra["maps_licence_checked"] = True
     if heights:
         extra["maps_stock_heights"] = heights
-        say(f"_maps: {heights} file(s) computed from stock heights, shipped by the basis their records name")
+        say(f"maps: {heights} file(s) computed from stock heights, shipped by the basis their records name")
+    if stock_data:
+        extra["maps_stock_data"] = stock_data
+        say(f"maps: {stock_data} file(s) carrying the original game's values (stock_data), shipped by the basis their records name")
 
 
 def has_maps_files(listing):
