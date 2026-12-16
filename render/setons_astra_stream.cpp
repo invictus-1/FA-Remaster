@@ -278,4 +278,93 @@ bool ApplySetonsAstraStream(std::string* source, bool on) {
   return true;
 }
 
+namespace {
+
+// [setonsv123] (her second part) her stream masks' declarations (Stream.hlsl), after the pass's own textures, and her six
+// sites (StreamSites.hlsl) in place of the first part's point math above; each anchor is the first part's text.
+const StreamSplice kV123Splices[] = {
+    {"her masks and their functions (Stream.hlsl)",
+     R"hlsl(Texture2D foamMap : register(t4);           // (kStreamFoamSlot)
+)hlsl",
+     R"hlsl(Texture2D foamMap : register(t4);           // (kStreamFoamSlot)
+// [setonsv123] her stream masks (AstraSetons streamA, streamB), linear, one level
+Texture2D astStreamA : register(t5);  // (kStreamAstraASlot)
+Texture2D astStreamB : register(t6);  // (kStreamAstraBSlot)
+// Global functions. Bind astStreamA, astStreamB as linear RGBA and RG from the look file.
+float4 AstraStream(float2 p){return astStreamA.SampleLevel(samplerLinearClamp,p/ast_mapExtent,0);}
+float2 AstraFlow(float2 p){return astStreamB.SampleLevel(samplerLinearClamp,p/ast_mapExtent,0).rg;}
+float AstraImpact(float3 p,float painted,float river,float lace){
+  float pool=1-smoothstep(.56,.70,abs(p.y-astSea-ast_poolAboveWater));
+  return saturate(painted*(1-.10*river-.08*(lace-.5)))*pool;
+}
+float AstraFoot(float3 p,float detail){
+  return AstraStream(p.xz).b*(1-smoothstep(.22,.75,abs(p.y-astSea-ast_poolAboveWater)))*saturate(.94+.12*detail);
+}
+)hlsl"},
+    {"the swift section's place (her 342-343)",
+     R"hlsl(  float2 fxy=(i.world.x>512?i.world.xz:1024-i.world.xz)-float2(893.7,476.0);
+  float suspended=(1-smoothstep(.48,.9,abs(fxy.x)))*smoothstep(-3.1,-2.5,fxy.y)*(1-smoothstep(-.4,.5,fxy.y));
+)hlsl",
+     R"hlsl(float4 astMask=AstraStream(i.world.xz);
+float2 astFlow=AstraFlow(i.world.xz);
+float suspended=astMask.r;
+)hlsl"},
+    {"the plunge pools (her 526-534; 535 on kept)",
+     R"hlsl(  float2 inletPos=(i.world.x>512?i.world.xz:1024.0-i.world.xz)-float2(893.7,476.78);
+  [branch] if(dot(inletPos,inletPos)<6.25 && abs(i.world.y-22.12)<.7){
+    float progress=inletPos.y;
+    float curve=smoothstep(.02,1.68,progress);
+    float crossFlow=inletPos.x+.86*curve;
+    float width=.41+.35*smoothstep(-.23,1.15,progress);
+    float edgeNoise=.10*river+.08*(lace-.5);
+    float lane=1-smoothstep(.12,width,abs(crossFlow)+edgeNoise);
+    float impact=lane*smoothstep(-.96,-.31,progress)*(1-smoothstep(.06,1.66,progress));
+)hlsl",
+     R"hlsl([branch] if(astMask.g>0){
+  float impact=AstraImpact(i.world,astMask.g,river,lace);
+)hlsl"},
+    {"the swift section's sink (her 544)",
+     R"hlsl(  float sink=1-smoothstep(.04,.76,abs(fxy.y-.25));
+)hlsl",
+     R"hlsl(float sink=astFlow.r;
+)hlsl"},
+    {"the glint cut at the join (her 605-606)",
+     R"hlsl(  float2 localJoin=i.world.x>512?i.world.xz:1024.0-i.world.xz;
+  float blendJoin=1-smoothstep(1.35,3.8,length(localJoin-float2(843.93,446.62)));
+)hlsl",
+     R"hlsl(float blendJoin=astFlow.g;
+)hlsl"},
+    {"the outlet stone's continuity (her 665-666)",
+     R"hlsl(  float2 waterfall=(p.x>512?p.xz:1024-p.xz)-float2(893.7,476.8);
+  float continuity=1-smoothstep(2.2,6.0,stretch)*(1-smoothstep(2.1,3.1,length(waterfall)));
+)hlsl",
+     R"hlsl(float continuity=1-smoothstep(2.2,6.0,stretch)*AstraStream(p.xz).a;
+)hlsl"},
+    {"the fall's foot broken up (her 796-799)",
+     R"hlsl(  float2 footPos=(i.world.x>512?i.world.xz:1024.0-i.world.xz)-float2(893.7,476.78);
+  float breakUp=1-smoothstep(.16,.69,abs(footPos.x));
+  float arrival=smoothstep(-.95,-.08,footPos.y+.14*detail)*(1-smoothstep(.12,.65,footPos.y));
+  a*=1-.31*breakUp*arrival*(1-smoothstep(.22,.75,abs(i.world.y-22.12)));
+)hlsl",
+     R"hlsl(a*=1-.31*AstraFoot(i.world,detail);
+)hlsl"},
+};
+
+}  // namespace
+
+bool ApplySetonsV123Stream(std::string* source, const std::string& prefix) {
+  if (prefix.empty()) return false;
+  std::string s = *source;
+  for (const StreamSplice& k : kV123Splices) {
+    const size_t at = s.find(k.anchor);
+    if (at == std::string::npos || s.find(k.anchor, at + 1) != std::string::npos) {
+      fprintf(stderr, "render: Astra's SETONS_R: stream: her masks' sites not found (%s): her first part stands\n", k.what);
+      return false;
+    }
+    s.replace(at, std::strlen(k.anchor), k.text);
+  }
+  *source = prefix + s;
+  return true;
+}
+
 }  // namespace render

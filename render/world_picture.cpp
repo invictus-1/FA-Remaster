@@ -3601,7 +3601,7 @@ void WorldPicture::DrawViews(int width, int height) {
     // (nothing of the view before bound, as at a frame's start: what reads a slot before this view binds it - the sky's
     // view from the eye, the shadow maps, the light in the air - would read the view before's, and the view look other
     // than its camera drawn alone)
-    for (int slot = 0; slot < 44; ++slot) m.device->SetTexture(slot, {});
+    for (int slot = 0; slot < gfx::kTextureSlots; ++slot) m.device->SetTexture(slot, {});
     for (int slot = 0; slot < 16; ++slot) m.device->SetStorage(slot, {});
     m.device->SetScene(kRaySceneSlot, {});
     m.device->SetViewWindow(s.color, s.depth);

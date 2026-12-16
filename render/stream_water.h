@@ -72,6 +72,8 @@ inline constexpr int kStreamDepthSlot = 1;    // t1: the scene's depth (its samp
 inline constexpr int kStreamHeightsSlot = 2;  // t2: the map's heights (terrain.h, HeightTexture)
 inline constexpr int kStreamRipplesSlot = 3;  // t3: the water ribbon's ripple normals (its level's normal map)
 inline constexpr int kStreamFoamSlot = 4;     // t4: the white water ribbon's streaks (its level's albedo, in alpha)
+inline constexpr int kStreamAstraASlot = 5;   // t5: [setonsv123] her stream masks, RGBA (AstraSetons::streamA; only with her second part)
+inline constexpr int kStreamAstraBSlot = 6;   // t6: [setonsv123] and RG (AstraSetons::streamB)
 
 class StreamWater {
  public:
@@ -91,6 +93,7 @@ class StreamWater {
   // [setonsastra] SETONS_R's streams reshaped in two places, and its sea outlet's pour carried on otherwise (stream_water.cpp,
   // SetonsReshape and CarryOn), in Astra's SETONS_R:
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
+  const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
 
   // Its pipelines, made the first time they are wanted (World::Begin, each frame it is on): false when they cannot be.
   bool Prepare();
@@ -145,6 +148,9 @@ class StreamWater {
     float endS = 0, endHalf = 0;
     uint32_t startBank[2] = {0, 0};  // the upstream start's (its head)
     float startS = 0, startHalf = 0;
+    // [setonsv123] one of her baked meshes (ModelCache::AstraMeshes read it in place of ours: already reshaped, no first part's
+    // reshaping); `bakedMouth` her spring's water, whose pour CarryOn makes as she wrote it
+    bool baked = false, bakedMouth = false;
   };
   // [streamjoin] A water ribbon's cross-section in the world: its middle, its half width, how far downstream, how far from
   // its run's start and to its end, toward its bank at u = 1, the bed's depth share.
@@ -193,6 +199,7 @@ class StreamWater {
   std::unordered_map<const Model*, Ribbon> ribbons_;
   std::vector<Placed> placed_;
   gfx::Pipeline water_, over_, outlet_, white_;
+  bool v123_ = false;  // [setonsv123] (Prepare: her second part's sites are in the pipelines: her masks bound)
   bool joined_ = false;  // (Join has been done for what is placed)
   bool tried_ = false;
 };

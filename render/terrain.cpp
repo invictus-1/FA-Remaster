@@ -20,6 +20,7 @@
 #include "ray_scene.h"
 #include "remasters.h"
 #include "setons_astra_ground.h"  // [setonsastra]
+#include "setons_astra_look.h"    // [setonsv123]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1651,8 +1652,10 @@ static float3 snowPackedNormal = float3(0, 1, 0);
 // ground's parallax pipeline's; without it the source is as it always was. [ground mud] [rain ground] `more`: with the
 // mask's mud (GROUND_MORE; the modern look only), `wet`: and the wet twins (GROUND_WET). [snow ground] `snow`: and the lying
 // snow's own (GROUND_SNOW, with the other two). [leftover] `matt`: dry ground matt at grazing light (GROUND_MATT,
-// Terrain::mattGrazing: a variant of each, MattVariant); without it the source is as it was.
-std::string GroundSource(bool astra, bool parallax, bool more = false, bool wet = false, bool snow = false, bool matt = false) {
+// Terrain::mattGrazing: a variant of each, MattVariant); without it the source is as it was. [setonsv123] `v123`: her
+// SETONS_R's second part where it was read (V123Look), her masks at `landSlot` (setons_astra_ground.h).
+std::string GroundSource(bool astra, const AstraLook* v123, bool parallax, bool more = false, bool wet = false, bool snow = false,
+                         bool matt = false, int landSlot = kAstraLandSlot) {
   // (the modern look has its own water: water.cpp)
   // (deep tracks: what the ground's shader read of them, for the lying snow and the puddles in ModernLight)
   std::string source = std::string(matt ? "#define GROUND_MATT 1\nstatic float groundGraze = 0;\nstatic float groundDry = 1;\n" : "") +  // [leftover] (lighting.h)
@@ -1668,9 +1671,12 @@ std::string GroundSource(bool astra, bool parallax, bool more = false, bool wet 
          kViewShaderBlock + RayShaders() + kLightingShaderBlock + kShader;
   ApplyCinematic(&source, CinematicPart::kGround);  // [cinematic] (nothing when off)
   ApplySetons77(&source, CinematicPart::kGround, astra);  // [setons77] (nothing when off; astra: Terrain::astraMap)
-  ApplySetonsAstraGround(&source, astra);                 // [setonsastra] (nothing when off)
+  ApplySetonsAstraGround(&source, astra, v123, landSlot);  // [setonsastra] (nothing when off) [setonsv123]
   return source;
 }
+
+// [setonsv123] Her look where her SETONS_R's second part was read (World::astraSetons), else null.
+static const AstraLook* V123Look(const Terrain& t) { return t.astraMap && t.astraSetons && t.astraSetons->on() ? &t.astraSetons->look : nullptr; }
 
 // Where the kinds of ground lie (Terrain::GroundKinds): the layers' kinds blended by their masks as the shader
 // blends the layers.
@@ -2580,7 +2586,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
   const int w = map->width, h = map->height;
 
   if (!pipeline_) {
-    std::string source = GroundSource(astraMap, false);
+    std::string source = GroundSource(astraMap, V123Look(*this), false);
     gfx::PipelineDesc pd;
     pd.name = "terrain";
     pd.vertexSource = pd.pixelSource = source;
@@ -3271,7 +3277,7 @@ float Terrain::LayerDepth(int i) const {
 bool Terrain::ParallaxPipeline() {
   if (parallaxPipeline_ || parallaxTried_) return static_cast<bool>(parallaxPipeline_);
   parallaxTried_ = true;
-  const std::string source = GroundSource(astraMap, true);
+  const std::string source = GroundSource(astraMap, V123Look(*this), true);
   gfx::PipelineDesc pd;
   pd.name = "terrain, parallax";
   pd.vertexSource = pd.pixelSource = source;
@@ -3523,7 +3529,7 @@ float Terrain::SnowSize(int k) const {
 bool Terrain::SnowPipeline(int wet) {
   if (snowPipeline_[wet] || snowPipelineTried_[wet]) return static_cast<bool>(snowPipeline_[wet]);
   snowPipelineTried_[wet] = true;
-  const std::string source = GroundSource(astraMap, true, true, wet == 1, true);
+  const std::string source = GroundSource(astraMap, V123Look(*this), true, true, wet == 1, true);
   gfx::PipelineDesc pd;
   pd.name = wet ? "terrain, snow and wet" : "terrain, snow";
   pd.vertexSource = pd.pixelSource = source;
@@ -3643,7 +3649,7 @@ bool Terrain::SnowShelter(gfx::Texture props) {
 bool Terrain::MorePipeline(int wet) {
   if (morePipeline_[wet] || moreTried_[wet]) return static_cast<bool>(morePipeline_[wet]);
   moreTried_[wet] = true;
-  const std::string source = GroundSource(astraMap, true, true, wet == 1);
+  const std::string source = GroundSource(astraMap, V123Look(*this), true, true, wet == 1);
   gfx::PipelineDesc pd;
   pd.name = wet ? "terrain, mud and wet" : "terrain, mud";
   pd.vertexSource = pd.pixelSource = source;
@@ -3668,7 +3674,7 @@ gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
   if (k < 0) return of;
   if (!mattTried_[k]) {
     mattTried_[k] = true;
-    const std::string source = GroundSource(astraMap, k != 0, k >= 2, k == 3 || k == 5, k >= 4, true);
+    const std::string source = GroundSource(astraMap, V123Look(*this), k != 0, k >= 2, k == 3 || k == 5, k >= 4, true);
     gfx::PipelineDesc pd;
     pd.name = "terrain, matt at grazing light";
     pd.vertexSource = pd.pixelSource = source;
@@ -3852,6 +3858,12 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
     device_->SetTexture(26, tracksMap ? tracksMap : textures_->Black());
     if (mud || (more && mudLaid))
       for (int k = 0; k < 3; ++k) device_->SetTexture(kMudSlot + k, mud_[k]);  // [mud ruts] ([ground mud] the mask's mud too)
+    if constexpr (kAstraLandSlot >= 0) {  // [setonsv123] her land masks (every pipeline of this world has her blocks)
+      if (V123Look(*this)) {
+        device_->SetTexture(kAstraLandSlot, astraSetons->landA);
+        device_->SetTexture(kAstraLandSlot + 1, astraSetons->landB);
+      }
+    }
     if (sunMaskRows) device_->SetShaderBuffer(sunMaskRows, 0);  // [shadowmask] (lighting.h, SUN_MASK_BUFFER)
   }
   device_->SetVertexBuffer(gridVertices_);

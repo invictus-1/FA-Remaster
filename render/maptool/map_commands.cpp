@@ -2813,6 +2813,14 @@ const std::vector<MapCommands::EffectKind>& MapCommands::EffectsThere() {
     if (name.find('/') != std::string::npos || name.find("beam") != std::string::npos || name.find("polytrail") != std::string::npos) continue;  // (those hang on a shot or a weapon)
     effectKinds_.push_back({name, "emitter", vfs_->Exists("/remastered/effects/emitters/" + name + "_emit.bp")});
   }
+  // ([anyemitter] an emitter whose file is not named *_emit.bp: by its whole path, which a part takes as it is)
+  for (const std::string& f : vfs_->FindFiles("/effects/emitters", "*.bp")) {
+    const std::string low = Lower(f);
+    if (low.size() >= 8 && low.compare(low.size() - 8, 8, "_emit.bp") == 0) continue;  // (listed above)
+    if (low.find('/', 18) != std::string::npos || low.find("beam") != std::string::npos || low.find("polytrail") != std::string::npos) continue;
+    if (auto text = vfs_->ReadFile(f); !text || text->find("TrailEmitterBlueprint") != std::string::npos) continue;  // (a trail's, not an emitter)
+    effectKinds_.push_back({low, "emitter", vfs_->Exists("/remastered" + low)});
+  }
   return effectKinds_;
 }
 
@@ -2919,7 +2927,7 @@ bool MapCommands::StartEffect(const JsonValue& v, std::string* why) {
   StopPlay();
   Player::Wanted w;
   w.kind = Player::Wanted::Effect;
-  w.effect = kind->kind == "emitter" ? "/effects/emitters/" + kind->name + "_emit.bp" : kind->name;
+  w.effect = kind->kind == "emitter" && kind->name.find('/') == std::string::npos ? "/effects/emitters/" + kind->name + "_emit.bp" : kind->name;  // ([anyemitter] a whole path as it is)
   w.shot = kind->kind == "shot", w.entity = kind->kind == "entity";
   w.key = "effect_" + Lower(kind->name);
   w.hit = Lower(v["hit"].StringOr("land"));

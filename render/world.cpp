@@ -120,6 +120,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
 World::~World() {
   if (surroundAhead_.valid()) surroundAhead_.wait();  // [surahead] (it reads the map and the surround: before they go)
   if (framegenAsked_) device_->SetFrameGeneration({});
+  astraSetons.Close(device_);  // [setonsv123]
 }
 
 bool World::Open(const std::string& mapPath, const Options& options, std::string* error) {
@@ -236,6 +237,19 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     }
     OpenOverlay(mapPath);  // [lift]
     step("map file");
+    // [setonsv123] her SETONS_R's look and masks (setons_astra_look.h), before the ground's, the surround's and the streams'
+    // shaders are made: they take them where read, else the first part's shapes
+    astraSetons.Close(device_);
+    if (astraMap) {
+      const std::string root = std::string(kRemasteredMaps) + "/SETONS_R/astra/";
+      std::string no;
+      if (astraSetons.Open(device_, [&](const std::string& file) { return vfs_->ReadFile(root + file); },
+                           map.water.present ? map.water.elevation : std::nanf(""), &no))
+        printf("render: Astra's SETONS_R: her look and masks read (%s)\n", root.c_str());
+      else
+        fprintf(stderr, "render: Astra's SETONS_R: her look and masks not read (%s): her first shapes stand\n", no.c_str());
+    }
+    terrain.astraSetons = surround.astraSetons = streams.astraSetons = models.astraSetons = &astraSetons;
     terrain.mapPath = mapPath;  // (by which the remastered ground's remap.json is looked up)
     terrain.season = season;    // [seasons] (its materials, cover and mud read for it; its props below)
     seasonOpen_ = season;

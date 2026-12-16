@@ -5316,7 +5316,8 @@ int main(int argc, char** argv) {
     if (fxStand) {  // the effects test stand
       Vec3 right, up, back;
       camera.Axes(&right, &up, &back);
-      fxStand->Update(world, time, right, groundHeight);
+      // ([burstclock] on the world's clock, the one its particles, blasts and decals run on: a play's when one is shown)
+      fxStand->Update(world, havePlay ? playTick * 0.1 : static_cast<double>(time), right, groundHeight);
     }
     if (opt.energyTest > 0 && !havePlay && !fxStand) {  // [energy shields] --energy-test (energy_shields.h)
       static Frame test;

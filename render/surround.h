@@ -92,6 +92,7 @@ class Terrain;
 class Surround {
  public:
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
+  const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
   float seam = 16;         // over how many world units outside the edge its heights are taken toward the map's edge
   float ownColours = 40;   // over how many world units outside the edge the map's own colours go over into its own
   // [edgehand] (the detail look) How the map's own ground goes over into the surround's at the edge. The earlier way

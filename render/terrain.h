@@ -217,6 +217,7 @@ class Terrain {
   // remap.json is looked up; `ultraGround`: its 8k materials in place of the 4k.
   std::string mapPath;
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
+  const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
   bool ultraGround = false;
   // [groundtier] After a map is opened: how many of its remastered layers were asked at a tier whose files are not there
   // (an install without the ground's 8k pack) and are drawn from their 4k sets. 0: none, or 4k was asked.
