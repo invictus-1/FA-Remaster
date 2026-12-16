@@ -674,6 +674,9 @@
 //           back by the ground, the hills and what stands on them, from probes the rays update
 // --ray-view  ray tracing's check view (ray_scene.h, World::rayView; where the device can): a ray from the camera
 //           through each pixel into the ray tracing scene, the sun's shadow by another, in place of the picture
+// --cinematic   [cinematic] Astra's Takumi lighting as an option beside Modern (cinematic.h; with --sky-tables and her air);
+//               off unless given
+// --dense-branch-shields  [densebranch] Astra's Cybran shield pattern, shown where hit; off unless given
 // --sky-tables  the sky from tables of the atmosphere (sky.h, World::skyTables; modern look, a time of day): light
 //           scattered many times over and the planet's shadow
 // --contact-shadows  contact shadows (World::contactShadows; modern look): small shadows the sun's maps cannot hold
@@ -1086,6 +1089,7 @@
 #include "world_picture.h"
 #include "load_test.h"  // [bgload]
 #include "recover_test.h"  // [devicelost]
+#include "cinematic.h"  // [cinematic]
 #include "core/trace.h"  // [tracy]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -1159,6 +1163,8 @@ struct Options {
   bool contactShadows = false;          // --contact-shadows
   int halfOcclusion = -1;               // --ao-half 1, --no-ao-half 0 [step2b] (-1: World's own)
   bool skyTables = false;               // --sky-tables
+  bool cinematic = false;               // --cinematic [cinematic]
+  bool denseBranchShields = false;      // --dense-branch-shields [densebranch]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
   bool rayReflections = false;          // --ray-reflections
@@ -1645,6 +1651,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ao-half") o->halfOcclusion = 1;  // [step2b]
     else if (a == "--no-ao-half") o->halfOcclusion = 0;
     else if (a == "--sky-tables") o->skyTables = true;
+    else if (a == "--dense-branch-shields") o->denseBranchShields = true;  // [densebranch]
+    else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--bounce") o->bounce = true;
     else if (a == "--ray-reflections") o->rayReflections = true;
@@ -2552,6 +2560,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (!opt.logSinkTest.empty() && !InstallLogSinkTest(opt.logSinkTest)) return 2;  // [logsink]
+  if (opt.cinematic) cinematicLight = 3;  // [cinematic] (before any pipeline is made)
+  if (opt.denseBranchShields) denseBranchShields = true;  // [densebranch]
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;
@@ -3301,6 +3311,10 @@ int main(int argc, char** argv) {
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
+  if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
+    world.air.dust = .00044f, world.air.thinsOver = 72.f, world.air.skyInAir = .83f, world.air.sunInAir = .9f;
+    world.air.sunForward = .68f, world.air.pointsInAir = 5.1f, world.air.lampsInAir = 51.f;
+  }
   if (opt.airDust >= 0) world.air.dust = opt.airDust;
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;
   if (opt.airLamps >= 0) world.air.lampsInAir = opt.airLamps;

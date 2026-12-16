@@ -1,5 +1,7 @@
 #include "terrain.h"
 
+#include "cinematic.h"  // [cinematic]
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1652,7 +1654,7 @@ static float3 snowPackedNormal = float3(0, 1, 0);
 std::string GroundSource(bool parallax, bool more = false, bool wet = false, bool snow = false, bool matt = false) {
   // (the modern look has its own water: water.cpp)
   // (deep tracks: what the ground's shader read of them, for the lying snow and the puddles in ModernLight)
-  return std::string(matt ? "#define GROUND_MATT 1\nstatic float groundGraze = 0;\nstatic float groundDry = 1;\n" : "") +  // [leftover] (lighting.h)
+  std::string source = std::string(matt ? "#define GROUND_MATT 1\nstatic float groundGraze = 0;\nstatic float groundDry = 1;\n" : "") +  // [leftover] (lighting.h)
          std::string(snow ? kSnowStatics : "") + (wet ? "#define GROUND_WET 1\n" : "") + (more ? "#define GROUND_MORE 1\n" : "") +
          (parallax ? "#define GROUND_PARALLAX 1\n" : "") +
          "#define MODERN_WATER 1\n#define SUN_MASK_BUFFER 1\n" +  // [shadowmask] (lighting.h: the sun's shadow mask, from a buffer)
@@ -1663,6 +1665,8 @@ std::string GroundSource(bool parallax, bool more = false, bool wet = false, boo
          "#define GROUND_STILL 1\nstatic float groundStill = 0;\n" +  // [puddlesun] (the mud's still water, MudLayer; lighting.h)
          "static float4 deepDent = 0;\n" +   // [dents] (the shell holes', DeepTracksOn)
          kViewShaderBlock + RayShaders() + kLightingShaderBlock + kShader;
+  ApplyCinematic(&source, CinematicPart::kGround);  // [cinematic] (nothing when off)
+  return source;
 }
 
 // Where the kinds of ground lie (Terrain::GroundKinds): the layers' kinds blended by their masks as the shader

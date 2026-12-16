@@ -1,5 +1,7 @@
 #include "mesh_renderer.h"
 
+#include "cinematic.h"  // [cinematic]
+
 #include "cpu_times.h"
 #include "jobs.h"
 
@@ -1750,6 +1752,8 @@ bool MeshRenderer::Init(std::string* error) {
   // (buildfx: the same with the remastered build look, for while it is on: PrepareBuild makes them)
   buildSource_ = std::string("#define REMASTERED_BUILD 1\n#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                  kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kBuildShaderBlock + kOriginalShieldBlock + kShader;
+  for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
+    ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
   lookSource_ = "#define UNIT_LOOK 1\n" + source;  // [unitlook] (PrepareLooks; its part after MeshKind and the normal map, which it reads)
   lookSource_.insert(lookSource_.find("Texture2D specularMap : register(t2);"), kUnitLookBlock);
   {  // [gpuscenery] the same, reading each instance from the card's lists (card_scenery.h): made when cardScenery is first on

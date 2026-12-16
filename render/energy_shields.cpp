@@ -1,5 +1,7 @@
 #include "energy_shields.h"
 
+#include "cinematic.h"  // [densebranch]
+
 #include "fx_mirror.h"
 
 #include <cstring>
@@ -618,7 +620,8 @@ std::string IcosahedronBlock() {
 
 bool EnergyShields::Init() {
   std::string error;
-  const std::string source = "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kLightingShaderBlock + kOriginalShieldBlock + IcosahedronBlock() + kShader;
+  std::string source = "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kLightingShaderBlock + kOriginalShieldBlock + IcosahedronBlock() + kShader;
+  ApplyDenseBranches(&source);  // [densebranch] (nothing when off)
   gfx::PipelineDesc pd;
   pd.vertexSource = pd.pixelSource = source;
   pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, offsetof(ScmVertex, position)},
@@ -663,9 +666,10 @@ bool EnergyShields::MirrorReady() {
   mirrorTried_ = true;
   if (!Prepare()) return false;
   std::string error;
-  const std::string source = "#define FX_MIRROR 1\n#define FX_MIRROR_SAMPLES " + std::to_string(gSceneSamples) + "\n#define SAMPLES " +
+  std::string source = "#define FX_MIRROR 1\n#define FX_MIRROR_SAMPLES " + std::to_string(gSceneSamples) + "\n#define SAMPLES " +
                              std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kFxMirrorShaderBlock + kLightingShaderBlock +
                              kOriginalShieldBlock + IcosahedronBlock() + kShader;
+  ApplyDenseBranches(&source);  // [densebranch] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = "energy shields, the shell mirrored in the water";
   pd.vertexSource = pd.pixelSource = source;
