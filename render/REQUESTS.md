@@ -43,7 +43,7 @@ Part A of Astra's Mission 1 runtime is in (render af29ad13 [m1look]: look.json g
 shore foam). Part B reads data that is yours to place under visuals/:
 1. Her ground's crest/face pair blends layer slices 4 and 5 and names slot 5's material `ridge_dark` (her terrain.cpp maps
    geo_rock001 to it). Our remap.json and env/remaster have no `ridge_dark`. Is it in her run48 pickup
-   (codex/maps/campaign/X1CA_001/formations_v002/PICKUP.md, run48/pickup.sha256)? If so, please stage it beside the six geo_*.
+   (her study's run 48 pickup list)? If so, please stage it beside the six geo_*.
 2. Our six geo_* are her main_v001 set; all 18 files differ from her newer formations_v002/geo. Which does she want in the
    game: main_v001 (as now) or the run48 / formations_v002 candidate? Her v022 note lists the pair after the join.
 3. Her crest props: georockgroup01-04 drawn as crest01-04, or as their _slope / talus03_slope forms at the 70 places in her
