@@ -9,6 +9,7 @@
 #include "lighting.h"
 #include "plants.h"  // [plants]
 #include "ray_scene.h"
+#include "setons_astra_misc.h"  // [setonsastra]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1085,9 +1086,11 @@ void GroundCover::BuildPlantSources() {
   const bool lod = (plantVariant_ & 1) != 0;
   const std::string reacting = std::string("#define PLANTS 1\n#define PLANTS_PRESS t9\n#define PLANTS_BURN t10\n");
   auto text = [&](const std::string& head, bool reacts) {
-    return PlantDefines() + "#define PLANT_SAMPLES " + std::to_string(gSceneSamples) + "\n" + head + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
+    std::string t = PlantDefines() + "#define PLANT_SAMPLES " + std::to_string(gSceneSamples) + "\n" + head + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
            (reacts ? std::string(kPlantsShaderBlock) : std::string()) + kCoverShared + kPlantDecls + (lod ? kPlantLodBlock : "") + kPlantShader +
            (lod ? kPlantModelShader : "");  // ([plantlod] the models' drawing in the same text)
+    ApplySetonsAstraMisc(&t, AstraMiscPart::kPlants);  // [setonsastra] (nothing when off)
+    return t;
   };
   plantSource_ = text(std::string(), false);
   blastPlantSource_ = "#define BLASTS 1\n" + plantSource_;
@@ -1144,7 +1147,8 @@ void GroundCover::MakePlantVariant() {
 }
 
 bool GroundCover::Init(std::string* error) {
-  const std::string source = std::string(kViewShaderBlock) + RayShaders() + kLightingShaderBlock + kCoverShared + kShader;  // (RayShaders: the small lights' shadows by rays)
+  std::string source = std::string(kViewShaderBlock) + RayShaders() + kLightingShaderBlock + kCoverShared + kShader;  // (RayShaders: the small lights' shadows by rays)
+  ApplySetonsAstraMisc(&source, AstraMiscPart::kBlades);  // [setonsastra] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = "ground cover: grass";
   pd.vertexSource = pd.pixelSource = source;
@@ -1173,6 +1177,7 @@ bool GroundCover::Init(std::string* error) {
   // wanted; its textures at t9, t10)
   const std::string reacting = std::string("#define PLANTS 1\n#define PLANTS_PRESS t9\n#define PLANTS_BURN t10\n");
   reactingSources_[0] = reacting + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kPlantsShaderBlock + kCoverShared + kShader;
+  ApplySetonsAstraMisc(&reactingSources_[0], AstraMiscPart::kBlades);  // [setonsastra] (nothing when off)
   reactingSources_[2] = "#define BLASTS 1\n" + reactingSources_[0];
   bladeSource_ = source;  // [leftover] (for the motion's: DrawMotion)
   const std::string trample = std::string(kViewShaderBlock) + kTrample;

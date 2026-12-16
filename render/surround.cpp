@@ -1,15 +1,18 @@
 #include "surround.h"
 
 #include <algorithm>
+#include <cctype>  // [setonsastra]
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "beyond_land.h"
+#include "cinematic.h"  // [setonsastra] (setonsRun77)
 #include "json.h"
 #include "lighting.h"
 #include "png.h"
+#include "setons_astra_ground.h"  // [setonsastra]
 #include "terrain.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -679,6 +682,15 @@ std::vector<int> Cuts(int m0, int m1, int last, int cell) {
   return out;
 }
 
+// [setonsastra] The open map is SETONS_R (its path compared without regard to case).
+bool IsSetonsR(const std::string& mapPath) {
+  const char want[] = "/maps/setons_r/setons_r.scmap";
+  if (mapPath.size() != sizeof want - 1) return false;
+  for (size_t k = 0; k < mapPath.size(); ++k)
+    if (std::tolower(static_cast<unsigned char>(mapPath[k])) != want[k]) return false;
+  return true;
+}
+
 }  // namespace
 
 void Surround::Forget() {
@@ -973,7 +985,8 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
     }
   }
   if (!made_) {
-    Make();
+    // [setonsastra] (passed in: Make may run on the loading thread for a map warming behind)
+    Make(setonsRun77 && IsSetonsR(terrain.mapPath));
     made_ = true;
   }
   // (the detail look) with the map's ground's masks, unless the block-out is asked for: its pipeline made the first time
@@ -983,7 +996,8 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   if (!masks_.empty() && !blockOut && masksTexture_) {
     if (!detailTried_) {
       detailTried_ = true;
-      const std::string source = std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kViewShaderBlock + kLightingShaderBlock + kShader;
+      std::string source = std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kViewShaderBlock + kLightingShaderBlock + kShader;
+      ApplySetonsAstraSurround(&source);  // [setonsastra] (nothing when off)
       gfx::PipelineDesc pd;
       pd.name = "the map's surround, in the map's layers";
       pd.vertexSource = pd.pixelSource = source;
@@ -1015,7 +1029,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
 // What is drawn, made for the surround read (Open) the first time it is wanted: its heights as a texture with smaller
 // levels, and its ground in parts of 64 samples, each at one fineness by how far from the map it lies, with a skirt
 // round it; then the curtain along the map's four edges.
-void Surround::Make() {
+void Surround::Make(bool astraSeams) {
   const auto started = std::chrono::steady_clock::now();
   const int n = samples_;
   {  // the texture: each smaller level the mean of four of the one before
@@ -1105,6 +1119,21 @@ void Surround::Make() {
       if (away >= reach_) continue;  // (lost in the distance there, wholly)
       const int stride = away < 128 ? 1 : away < 384 ? 2 : away < 768 ? 4 : 8;
       const std::vector<int> xs = Stops(i0, i1, stride), zs = Stops(j0, j1, stride);
+      // [setonsastra] (--setons-run77 on SETONS_R) Match fine perimeter vertices to the actual straight edge of the adjacent
+      // coarse triangle. The original heights and the vertices along the playable map stay unchanged.
+      int west = stride, east = stride, north = stride, south = stride;
+      if (astraSeams) {
+        auto spacing = [&](int a, int b, int c, int d) {
+          const float u = static_cast<float>(std::max({mx0-b,a-mx1,0}))*step_;
+          const float v = static_cast<float>(std::max({mz0-d,c-mz1,0}))*step_;
+          const float r = std::sqrt(u*u + v*v);
+          return r < 128 ? 1 : r < 384 ? 2 : r < 768 ? 4 : 8;
+        };
+        west = cx ? spacing(cutsX[cx-1], i0, j0, j1) : stride;
+        east = cx+2 < cutsX.size() ? spacing(i1, cutsX[cx+2], j0, j1) : stride;
+        north = cz ? spacing(i0, i1, cutsZ[cz-1], j0) : stride;
+        south = cz+2 < cutsZ.size() ? spacing(i0, i1, j1, cutsZ[cz+2]) : stride;
+      }
       const float drop = std::max(3.0f, 1.5f * static_cast<float>(stride) * step_);
       Part part;
       part.first = static_cast<uint32_t>(list.size());
@@ -1113,7 +1142,19 @@ void Surround::Make() {
       const uint32_t nx = static_cast<uint32_t>(xs.size()), nz = static_cast<uint32_t>(zs.size());
       for (int j : zs)
         for (int i : xs) {
-          const float y = height(i, j);
+          float y = height(i, j);
+          if (astraSeams) {  // [setonsastra]
+            const int across = i==i0 ? west : i==i1 ? east : stride;
+            const int along = j==j0 ? north : j==j1 ? south : stride;
+            if (across > stride && j>j0 && j<j1) {
+              const int a=j0+(j-j0)/across*across, b=std::min(a+across,j1);
+              y=height(i,a)+(height(i,b)-height(i,a))*(static_cast<float>(j-a)/(b-a));
+            }
+            if (along > stride && i>i0 && i<i1) {
+              const int a=i0+(i-i0)/along*along, b=std::min(a+along,i1);
+              y=height(a,j)+(height(b,j)-height(a,j))*(static_cast<float>(i-a)/(b-a));
+            }
+          }
           low = std::min(low, y);
           high = std::max(high, y);
           point(origin_[0] + static_cast<float>(i) * step_, y, origin_[1] + static_cast<float>(j) * step_);
@@ -1216,8 +1257,9 @@ void Surround::Draw(const View& view) {
   if (detailed && view.constants.weather[1] > 0 && terrain_->BindSnow(&snow, kMudSlot, kMudSlot + 1)) {
     if (!detailSnowTried_) {
       detailSnowTried_ = true;
-      const std::string source = std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + Terrain::SnowStatics() + kViewShaderBlock +
-                                 kLightingShaderBlock + kShader;
+      std::string source = std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + Terrain::SnowStatics() + kViewShaderBlock +
+                           kLightingShaderBlock + kShader;
+      ApplySetonsAstraSurround(&source);  // [setonsastra] (nothing when off)
       gfx::PipelineDesc pd;
       pd.name = "the map's surround, in the map's layers, under snow";
       pd.vertexSource = pd.pixelSource = source;

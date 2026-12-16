@@ -16,6 +16,8 @@ namespace render {
 inline int cinematicLight = 0;           // 0: off; 3: the chosen set
 inline bool denseBranchShields = false;  // [densebranch]
 inline bool setonsRun77 = false;         // [setons77] --setons-run77 (cinematic.cpp, world.cpp)
+inline bool setonsRun77OurLight = false;  // [setonsastra] --setons-run77-our-light: her map (ground, water, plants, streams) under OUR light
+                                          // (not her planet light, sky fill, haze or shafts), to compare maps alone
 
 enum class CinematicPart { kUnits, kGround, kPresent, kWater };
 // Her HLSL put into a shader's source (cinematic.cpp), when on; false (and the source left alone) if it is not as expected.

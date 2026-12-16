@@ -192,7 +192,7 @@ class Surround {
     Vec3 lo, hi;
     uint32_t first = 0, count = 0;
   };
-  void Make();
+  void Make(bool astraSeams = false);  // [setonsastra] (astraSeams: --setons-run77 on SETONS_R, its seams joined)
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;
   gfx::Buffer vertices_, indices_;
