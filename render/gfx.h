@@ -503,6 +503,9 @@ class Device {
   // VkDrawIndexedIndirectCommand have them: the index count, the instances (0: nothing drawn), the first index, the base
   // vertex and the first instance, which must be 0 (SV_InstanceID counts from 0 on both backends).
   virtual bool IndirectDraws() const { return false; }
+  // [keepdefault] The most bytes of a card buffer a shader may be given whole (SetShaderBuffer): Vulkan's
+  // maxStorageBufferRange (128 MB is all the standard promises); Direct3D 12 has no such limit below a buffer's own.
+  virtual uint64_t MostShaderBufferBytes() const { return ~uint64_t{0}; }
   virtual void UpdateBufferRange(Buffer buffer, uint32_t offset, const void* data, uint32_t size) {
     (void)buffer, (void)offset, (void)data, (void)size;
   }

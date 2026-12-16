@@ -1339,6 +1339,10 @@ void Particles::SetTries(const std::unordered_map<std::string, Try>& tries) {
   tries_ = tries;
 }
 
+Particles::~Particles() {  // [keepdefault]
+  if (cardBuffer_ && device_) device_->Destroy(cardBuffer_);
+}
+
 void Particles::Clear() {
   emitters_.clear();
   index_.clear();
@@ -1440,6 +1444,10 @@ void Particles::Gather() {
     printf("PARTKEEP not kept: %llu frames so far%s\n", static_cast<unsigned long long>(keptNot_), keptGivenUp_ ? ", given up" : "");
   if (keeping_) {  // (what lies on the card is no longer followed)
     keeping_ = false;
+    if (!keepOnCard && cardBuffer_) {  // [keepdefault] (switched off: its buffer let go of, made again if it is switched on)
+      device_->Destroy(cardBuffer_);
+      cardBuffer_ = {};
+    }
     for (Set* set : order_) set->place = {};
   }
   // drop what is over, and gather the rest in one buffer, set after set
@@ -1514,7 +1522,9 @@ bool Particles::GatherKept() {
     // (a larger buffer; the old one is let go of once the frames that read it are done)
     if (cardBuffer_) device_->Destroy(cardBuffer_);
     cardBuffer_ = {};
-    if (tries < 2 && kept_.capacity <= KeptParticles<Particle>::kMost) {
+    // ([keepdefault] and no larger than a shader may be given whole: Vulkan's maxStorageBufferRange, 128 MB on some cards)
+    if (tries < 2 && kept_.capacity <= KeptParticles<Particle>::kMost &&
+        static_cast<uint64_t>(kept_.capacity) * sizeof(Particle) <= device_->MostShaderBufferBytes()) {
       gfx::BufferDesc bd;
       bd.kind = gfx::BufferKind::Card;
       bd.stride = 16;

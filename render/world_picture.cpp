@@ -114,6 +114,7 @@ struct WorldPicture::Impl {
   bool wrecksOnceSeen = false;         // SetWrecksOnceSeen [wrecksseen]
   bool wreckPoses = true;              // SetWreckPoses [wreckpose]
   bool strongWaterMirror = true;       // SetStrongWaterMirror [seamirror]
+  bool particlesKept = true;           // SetParticlesKept [keepdefault]
   bool remasteredEffects = true;       // SetRemasteredEffects
   float effectsQuality = 1;            // SetEffectsQuality
   float upscale = 1;                   // SetUpscale
@@ -352,6 +353,7 @@ struct WorldPicture::Impl {
       bool alliesPauseMarks = true;  // [pausemark2]
       bool wreckPoses = true;        // [wreckpose]
       bool strongWaterMirror = true;  // [seamirror]
+      bool particlesKept = true;      // [keepdefault]
       float effectsQuality = 1, upscale = 1, dayStart = -1;
       Lens lens;
     };
@@ -1180,6 +1182,7 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.wrecksOnceSeen = wrecksOnceSeen;
   s.wreckPoses = wreckPoses;  // [wreckpose]
   s.strongWaterMirror = strongWaterMirror;  // [seamirror]
+  s.particlesKept = particlesKept;  // [keepdefault]
   s.remasteredEffects = remasteredEffects;
   s.effectsQuality = effectsQuality;
   s.upscale = upscale;
@@ -1223,6 +1226,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.wrecksOnceSeen = s.wrecksOnceSeen;
     w.wreckPoses = s.wreckPoses;  // [wreckpose]
     w.water.strongMirror = s.strongWaterMirror;  // [seamirror]
+    w.particles.keepOnCard = s.particlesKept;  // [keepdefault]
     w.effectsLook = s.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
     w.effectsQuality = s.effectsQuality;
     w.upscale = s.upscale;
@@ -1876,6 +1880,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   m.world->wrecksOnceSeen = m.wrecksOnceSeen;
   m.world->wreckPoses = m.wreckPoses;  // [wreckpose]
   m.world->water.strongMirror = m.strongWaterMirror;  // [seamirror]
+  m.world->particles.keepOnCard = m.particlesKept;  // [keepdefault]
   m.world->effectsLook = m.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
   m.world->effectsQuality = m.effectsQuality;
   m.world->upscale = m.upscale;
@@ -2064,6 +2069,7 @@ void WorldPicture::SetAlliesPauseMarks(bool on) { impl_->alliesPauseMarks = on; 
 void WorldPicture::SetWrecksOnceSeen(bool on) { impl_->wrecksOnceSeen = on; }  // [wrecksseen]
 void WorldPicture::SetWreckPoses(bool on) { impl_->wreckPoses = on; }  // [wreckpose]
 void WorldPicture::SetStrongWaterMirror(bool on) { impl_->strongWaterMirror = on; }  // [seamirror]
+void WorldPicture::SetParticlesKept(bool on) { impl_->particlesKept = on; }  // [keepdefault]
 
 void WorldPicture::SetRemasteredEffects(bool on) { impl_->remasteredEffects = on; }
 

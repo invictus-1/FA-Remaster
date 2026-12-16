@@ -46,6 +46,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     for (int x = 40; x < std::min(w, 400); ++x) layer[static_cast<size_t>(y) * w + x] = 0xffc02020u;
 
   WorldPicture picture;
+  picture.SetParticlesKept(s.particlesKept);  // [keepdefault]
   picture.SetVulkan(s.vulkan);
   if (!s.shaderCache.empty()) picture.SetShaderCache(s.shaderCache);  // [firststart]
   picture.SetUpscale(s.upscale);  // [firststart] (--fsr)
@@ -184,6 +185,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     phases.push_back({s.mapA, c == 0 ? "a2" : ""});
   }
   int failed = 0;
+  double letGoMs = 0;  // [loadclock] (the session let go after the map before: in the next map's line)
   for (size_t k = 0; k < phases.size(); ++k) {
     const std::string& map = phases[k].first;
     // [ui 39] (--load-game-looks: <map> with its own looks, the others with --settings'; given before BeginMap, held, or
@@ -194,6 +196,11 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
       looks(*mapLooks);
     }
     bool sessionHere = false, prepared = false;  // [session]
+    // [loadclock] the time from the frame before to this map's first frame: the session opened or the one before let go, and
+    // BeginMap, all the test's own work between frames (until 12-15 it was counted as the first frame's: the "longest" of
+    // a load beside or after a session, 300-700 ms, was that, not a frame). Printed by itself.
+    Clock::time_point opening = Clock::now();
+    double sessionOpenMs = 0;
     if (!s.session.empty() && map == s.mapB && !live) {
       LiveSim::Setup ls;
       ls.initFile = s.initFile;
@@ -201,6 +208,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
       ls.modUids = s.modUids;
       ls.seed = s.seed;
       ls.maps = s.maps;
+      opening = Clock::now();  // [loadclock]
       live = std::make_unique<LiveSim>();
       {  // (a second game in one run - the session's map given as both maps: the first game's simulation is gone and was
          // let go; without this the new one's models were asked of the dead one, and the new one was never held. Found
@@ -222,6 +230,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
       };
       live->onBeat = [&](const moho::Sim& sim) { picture.Beat(sim); };
       live->Start();
+      sessionOpenMs = Ms(opening, Clock::now());  // [loadclock]
       sessionHere = true;
       printf("render: --load-test: the session %s loads beside %s\n", s.session.c_str(), map.c_str());
     }
@@ -250,6 +259,8 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     }
     const double beginMs = Ms(begun, Clock::now());
     if (s.dayAfterSwap && s.timeOfDay >= 0 && map == s.mapB && s.loadDay) picture.SetLoadDayAndWeather(s.timeOfDay, 0, false);  // [session]
+    const double betweenMs = Ms(last, Clock::now());  // [loadclock]
+    last = Clock::now();
     // the frames while it opens behind
     std::vector<double> t;
     long long peak = 0;
@@ -279,6 +290,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     }
     if (fail) {
       ++failed;
+      letGoMs = 0;  // [loadclock] (told with no line: the map failed)
       continue;
     }
     const double readyMs = Ms(begun, Clock::now());
@@ -314,13 +326,14 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     peak = std::max(peak, picture.LastStats().cardBytes);
     settle(240, &median, &longest);
     const WorldPicture::LoadNumbers n = picture.LastLoadNumbers();
-    printf("render: --load-test: %s: BeginMap %.1f ms; ready after %.2f s (open %.2f s, %ld asks of the frames' thread, %.1f ms of them, at most "
+    printf("render: --load-test: %s: BeginMap %.1f ms (%.0f ms from the frame before to the first, no frame's: the session opened in %.0f ms, the one before let go in %.0f ms); ready after %.2f s (open %.2f s, %ld asks of the frames' thread, %.1f ms of them, at most "
            "%.2f ms a frame); %zu frames meanwhile, %.2f ms the median, longest %.2f ms, %d over 16.7 ms; SwapMap %.2f ms; %d warm frames, the longest "
            "%.1f ms; the first three frames after it %.2f, %.2f, %.2f ms, the 10 after them at most %.2f ms; then %.2f ms the median, longest %.2f ms; card %.0f MB before the swap, %.0f MB at most, %.0f MB "
            "four seconds after\n",
-           map.c_str(), beginMs, readyMs / 1000.0, n.openSeconds, n.asks, n.serviceMs, n.longestServiceMs, t.size(), loadMedian, loadLongest, over,
+           map.c_str(), beginMs, betweenMs, sessionOpenMs, letGoMs, readyMs / 1000.0, n.openSeconds, n.asks, n.serviceMs, n.longestServiceMs, t.size(), loadMedian, loadLongest, over,
            swapMs, n.warmFrames, n.warmLongestMs, first, second, third, after, median, longest, Mb(before), Mb(peak), Mb(picture.LastStats().cardBytes));
     if (!phases[k].second.empty()) write(phases[k].second.c_str());
+    letGoMs = 0;  // [loadclock] (told once)
     if (sessionHere) {  // [session] (the game stopped before the next map: its beats are this map's)
       perFrame = nullptr;
       warmView = false;
@@ -329,7 +342,9 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
         simReleased = true;
       }
       simCv.notify_all();
+      const Clock::time_point letting = Clock::now();  // [loadclock]
       live.reset();
+      letGoMs = Ms(letting, Clock::now());
     }
     if (s.backdrop >= 0 && k == 0) {  // [backdrop] (the backdrop under, unseen with the world drawn; then over it)
       picture.SetBackdrop(testPicture.data(), bw, bh, bw, fit, true);

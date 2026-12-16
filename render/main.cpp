@@ -772,7 +772,8 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
-// --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard)
+// --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard);
+//           the default since 12-15 [keepdefault]; --no-particles-kept as before (all that live sent each frame)
 // --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
 //           frames' thread alone, n that many runs, 0 as many as there are threads
 // --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
@@ -1132,7 +1133,7 @@ struct Options {
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
-  bool particlesKept = false;           // --particles-kept [partkeep]
+  bool particlesKept = true;            // --particles-kept, --no-particles-kept [partkeep] ([keepdefault])
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -1814,6 +1815,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--lights-ahead") o->lightsAhead = true;  // [beside]
     else if (a == "--no-lights-ahead") o->lightsAhead = false;  // [thrdefault] (as before 12-15)
     else if (a == "--particles-kept") o->particlesKept = true;  // [partkeep]
+    else if (a == "--no-particles-kept") o->particlesKept = false;  // [keepdefault] (as before 12-15)
     else if (a == "--unexplored") o->unexplored = true;
     else if (a == "--ranges") o->ranges = true;
     else if (a == "--ping-test") o->pingTest = true;  // [pings]
@@ -2700,6 +2702,7 @@ int main(int argc, char** argv) {
     t.cycles = opt.loadCycles;
     t.settings = opt.settings;
     t.hitchLog = opt.hitchLog;
+    t.particlesKept = opt.particlesKept;  // [keepdefault]
     t.backdrop = opt.loadBackdrop;
     t.gameLooks = opt.loadGameLooks;
     t.holdLooks = opt.loadHold;
@@ -2768,6 +2771,7 @@ int main(int argc, char** argv) {
     cam.pitch = 0.9f;
     auto shoot = [&](const char* what, const std::string& map) {
       WorldPicture p;
+      p.SetParticlesKept(opt.particlesKept);  // [keepdefault]
       p.SetVulkan(opt.vulkan);
       p.UseWindow(window->Handle());
       std::string why;
@@ -2791,6 +2795,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   WorldPicture picture;
+  picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
   std::unique_ptr<Window> pictureWindow;  // --picture-window
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again
