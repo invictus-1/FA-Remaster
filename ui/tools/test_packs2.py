@@ -211,6 +211,9 @@ def make_world(top):
     put(os.path.join(work, "_maps", "TESTMAP", "env", "props", "rock_lod0.scm"), random.Random(7).randbytes(4000))
     put(os.path.join(work, "_maps", "TESTMAP", "SHA256.txt"), b"lab note")
     put(os.path.join(work, "_maps", "TESTMAP", "README.txt"), b"lab note")
+    put(os.path.join(work, "_maps", "TESTMAP", "LICENCES.json"), json.dumps({"files": {
+        "env/props/rock_prop.bp": {"licence": "own", "source": "test", "original_derived": False},
+        "env/props/rock_lod0.scm": {"licence": "CC0-1.0", "source": "test", "original_derived": False}}}).encode())
     os.makedirs(mods, exist_ok=True)
     with open(os.path.join(mods, "MODS.json"), "w") as f:
         json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}}}, f)
@@ -220,6 +223,10 @@ def make_world(top):
     put(os.path.join(mp, "env", "decal_albedo.dds"), dds("BC7", 2048, 2048, seed=110))
     with open(os.path.join(mp, "SETONS_R_scenario.lua"), "w", newline="\n") as f:
         f.write("ScenarioInfo = { map = '/maps/SETONS_R/SETONS_R.scmap' }\n")
+    put(os.path.join(mp, "LICENCES.json"), json.dumps({"files": {
+        "SETONS_R.scmap": {"licence": "own", "source": "test", "original_derived": "stock_heights", "basis": "test"},
+        "env/decal_albedo.dds": {"licence": "CC0-1.0", "source": "test", "original_derived": False},
+        "SETONS_R_scenario.lua": {"licence": "own", "source": "test", "original_derived": False}}}).encode())
     return work, mods, os.path.join(top, "visuals", "maps")
 
 
@@ -340,7 +347,8 @@ def test_world():
           f"the selection: the private unit, the mod unit, the held unit left out ({sorted(folders)})")
     check(not any(".bak" in p for p in paths), "no *.bak_* file packed")
     in_maps = sorted(p for p in paths if p.startswith("units/_maps/"))
-    check(in_maps == ["units/_maps/TESTMAP/env/props/rock_lod0.scm", "units/_maps/TESTMAP/env/props/rock_prop.bp"],
+    check(in_maps == ["units/_maps/TESTMAP/LICENCES.json", "units/_maps/TESTMAP/env/props/rock_lod0.scm",
+                      "units/_maps/TESTMAP/env/props/rock_prop.bp"],
           f"_maps whole at units/_maps/<map>/... (no export/moho64), its lab notes left out: {in_maps}")
     check("_maps" in info["shared"] and "_maps" not in info["units"], f"_maps a shared folder, not a unit: {info['shared']}")
     check(info["format"] == "fapack 2" and info["hd_pack"] == "all-hd" and info["textures"] == "standard"
@@ -373,6 +381,95 @@ def test_world():
     put(os.path.join(bad, "_maps", "TESTMAP", "env", "props", "mitsurugi_gate_prop.bp"), b"PropBlueprint { }")
     code, text = pkg("pack", "--kind", "units", "--from", bad, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
     check(code != 0 and "private" in text, "a private faction's file deep in _maps: the pack refused")
+    # (the licence gate, the engine's release condition 2026-12-16: every file of _maps in its map's LICENCES.json)
+    lic = os.path.join(top, "visuals", "work_lic")
+    put(os.path.join(lic, "_maps", "M", "env", "a.bp"), b"PropBlueprint { }")
+    put(os.path.join(lic, "_maps", "M", "env", "b.scm"), b"mesh")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "no LICENCES.JSON" in text, "_maps without LICENCES.json: refused")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "CC0-1.0", "source": "x"}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/b.scm: original_derived is not false" in text and "a.bp" not in text,
+          "a file whose record does not say original_derived false: refused, the others not named")
+    put(os.path.join(lic, "_maps", "M", "env", "c.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/c.dds: not in its LICENCES.JSON" in text, "a file missing from LICENCES.json: refused")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "lab.fapack"), "--made", MADE,
+                     "--maps-unverified")
+    li, _ = listing(os.path.join(out, "lab.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and li.get("lab_only") is True, "--maps-unverified: packed, pack.json says lab_only")
+    code, text = pkg("publish", "--packs", os.path.join(out, "lab.fapack"), "--out", mk("pub_lab"), "--part-bytes", str(1 << 20))
+    check(code != 0 and "lab_only" in text, "publish refuses a lab_only pack")
+    # (the read of 6c030aa8: the gate keyed on where a file comes from; publish requires its positive mark)
+    put(os.path.join(lic, "_maps", "M", "env", "c.dds"), b"tex2")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), b"\xef\xbb\xbf" + json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "own", "source": "x", "original_derived": False},
+        "env/c.dds": {"licence": ["CC0-1.0"], "source": "x", "original_derived": False}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/c.dds: licence ['CC0-1.0']" in text and "Traceback" not in text,
+          "a record with a BOM read; a licence that is not a word: refused by name, no traceback")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "own", "source": "x", "original_derived": False},
+        "env/c.dds": {"licence": "own", "source": "x", "original_derived": "stock_heights"}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "stock_heights without a basis" in text, "a file from stock heights without a basis: refused")
+    put(os.path.join(lic, "_maps", "M", "LICENCES.json"), json.dumps({"files": {
+        "env/a.bp": {"licence": "CC0-1.0", "source": "x", "original_derived": False},
+        "env/b.scm": {"licence": "own", "source": "x", "original_derived": False},
+        "env/c.dds": {"licence": "own", "source": "x", "original_derived": "stock_heights", "basis": "Chris 2026-12-16"}}}).encode())
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "ok.fapack"), "--made", MADE)
+    oi, _ = listing(os.path.join(out, "ok.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and oi.get("maps_licence_checked") is True and oi.get("maps_stock_heights") == 1,
+          "every file licensed (one from stock heights, with its basis): packed, maps_licence_checked, maps_stock_heights 1")
+    put(os.path.join(lic, "_maps", "loose.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units", "--from", lic, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "directly in _maps" in text, "a file directly in _maps, in no map's folder: refused")
+    mods2 = os.path.join(top, "visuals", "work_mods_lic")
+    with open(os.path.join(mk("unused_mods2"), "x"), "w"):
+        pass
+    put(os.path.join(mods2, "MODS.json"), json.dumps({"mods": {"modA": {"units": [], "mod_uid": "y"}}}).encode())
+    put(os.path.join(mods2, "modA", "_maps", "M", "b.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units-mods", "--from", mods2, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and ("no LICENCES.JSON" in text or "no files to pack" in text),
+          f"a mod's own _maps without a record: not packed ({text.strip().splitlines()[-1][:120] if text.strip() else ''})")
+    def unmark(ents, lst):
+        for i, (name, method, crc, size, data, dt) in enumerate(ents):
+            if name == "pack.json":
+                assert method == 0, "pack.json stored"
+                j = json.loads(data); j.pop("maps_licence_checked", None); d = json.dumps(j).encode()
+                ents[i] = (name, 0, package.zlib.crc32(d), len(d), d, dt)
+    old = os.path.join(out, "old.fapack")
+    rezip(os.path.join(out, "ok.fapack"), old, unmark)
+    code, text = pkg("publish", "--packs", old, "--out", mk("pub_old"), "--part-bytes", str(1 << 20))
+    check(code != 0 and "maps_licence_checked" in text, "publish refuses a pack with _maps files and no maps_licence_checked")
+    code, text = pkg("publish", "--packs", os.path.join(out, "ok.fapack"), "--out", mk("pub_ok"), "--part-bytes", str(1 << 20))
+    check(code == 0, "publish takes the checked pack")
+    # (the second read: a junction into _maps from a folder without _maps on its path; the maps kind under the record)
+    os.remove(os.path.join(lic, "_maps", "loose.dds"))
+    q = os.path.join(lic, "_maps", "Q")
+    put(os.path.join(q, "t.dds"), b"tex")
+    jm = os.path.join(top, "visuals", "maps_j")
+    put(os.path.join(jm, "R", "R.scmap"), b"map")
+    put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": {
+        "R.scmap": {"licence": "own", "source": "x", "original_derived": "stock_heights", "basis": "test"}}}).encode())
+    subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(jm, "R", "props"), q], capture_output=True)
+    if os.path.isdir(os.path.join(jm, "R", "props")):
+        code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+        check(code != 0 and "_maps/Q: no LICENCES.JSON" in text, "a junction into _maps from a map folder: the file checked by where it lies, refused")
+        os.rmdir(os.path.join(jm, "R", "props"))
+    else:
+        check(False, "a junction could be made for the test")
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "mr.fapack"), "--made", MADE)
+    mi, _ = listing(os.path.join(out, "mr.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and mi.get("maps_licence_checked") is True and mi.get("maps_stock_heights") == 1,
+          "the maps kind: a map whose files are all in its record packs, marked checked")
+    put(os.path.join(jm, "R", "R_scenario.lua"), b"ScenarioInfo = { map = '/maps/R/R.scmap' }")
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "maps_j/R/R_scenario.lua: not in its LICENCES.JSON" in text, "the maps kind: a file missing from the record, refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",

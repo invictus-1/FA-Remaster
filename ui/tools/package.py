@@ -559,6 +559,104 @@ def faction_doubt(folder, faction):
     return None
 
 
+# The maps' drawn-only files (_maps) ship only with a licence record per map folder (the engine's release condition,
+# 2026-12-16): <map>/LICENCES.json, {"files": {"<path below the map's folder>": {"licence": "CC0-1.0" | "own", "source":
+# "<where it came from: a CC0 library's page, or who made it>", "original_derived": false}}}, one entry for every file the
+# pack takes. Nothing made from the original game's own files (its textures, models) may ship, so original_derived must
+# be written out: false, or "stock_heights" for a file computed from a map's stock heightfield (masks, surround
+# heights), which ships by Chris's word (2026-12-16, to visuals: "ship as is"), and then with a "basis" naming that word.
+# The pack counts those (pack.json maps_stock_heights). --maps-unverified packs without the check for the lab only: the
+# pack says "lab_only" and publish refuses it.
+MAPS_LICENCES = "licences.json"
+MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
+
+
+def maps_licences(entries, unverified, extra, map_roots=()):
+    """Stops when a file taken from a _maps folder has no licence record (see MAPS_LICENCES), unless --maps-unverified:
+    then the pack is marked lab_only, which publish refuses. Keyed on where each file comes FROM (any folder named _maps
+    on its path: the units' _maps, a mod's own, a _maps given as --from), not on its name in the pack; a pack whose
+    _maps files all passed is marked maps_licence_checked, which publish requires of any pack holding _maps files.
+    The path as written AND as resolved are both looked at (a junction or link into a _maps folder is checked too). And
+    the engine, 12-16: every pack carrying map files is under the same record, so map_roots (the maps kind's --from)
+    names folders whose every subfolder is a map's, checked the same way."""
+    maps, loose = {}, []
+    roots = [os.path.normcase(os.path.normpath(os.path.abspath(r))) for r in map_roots]
+    for src, arc in entries:
+        if not isinstance(src, str):
+            continue
+        parts, i = None, None
+        for path in (os.path.abspath(src), os.path.realpath(src)):
+            cand = os.path.normpath(path).replace("\\", "/").split("/")
+            at = [k for k, p in enumerate(cand) if p.lower() == "_maps"]
+            if at:
+                parts, i = cand, at[-1]
+                break
+        if parts is None:
+            written = os.path.normcase(os.path.normpath(os.path.abspath(src)))
+            root = next((r for r in roots if written.startswith(r + os.sep)), None)
+            if root is None:
+                continue
+            parts = os.path.normpath(os.path.abspath(src)).replace("\\", "/").split("/")
+            i = len(root.replace("\\", "/").split("/")) - 1
+        if i + 2 >= len(parts):  # (a file directly in _maps, in no map's folder)
+            loose.append(arc)
+            continue
+        folder = "/".join(parts[:i + 2])
+        maps.setdefault(folder, []).append("/".join(parts[i + 2:]))
+    if not maps and not loose:
+        return
+    if unverified:
+        extra["lab_only"] = True
+        say(f"--maps-unverified: _maps ({', '.join(sorted(os.path.basename(f) for f in maps) + loose)}) packed WITHOUT its "
+            "licence check: this pack is for the lab only (pack.json lab_only; publish refuses it)")
+        return
+    problems = [f"{arc}: directly in _maps, in no map's folder (no licence record can name it)" for arc in loose]
+    heights = 0
+    for folder, files in sorted(maps.items()):
+        m = os.path.basename(os.path.dirname(folder)) + "/" + os.path.basename(folder)  # (_maps/<map> or maps/<map>)
+        record = [n for n in (os.listdir(folder) if os.path.isdir(folder) else []) if n.lower() == MAPS_LICENCES]
+        if not record:
+            problems.append(f"{m}: no {MAPS_LICENCES.upper()} (a licence for each of its {len(files)} files)")
+            continue
+        try:
+            with open(os.path.join(folder, record[0]), encoding="utf-8-sig") as f:
+                listed = {str(k).replace("\\", "/").lower(): v for k, v in (json.load(f).get("files") or {}).items()}
+        except (OSError, ValueError, AttributeError) as e:
+            problems.append(f"{m}/{MAPS_LICENCES.upper()}: unreadable or not {{\"files\": {{...}}}} ({e})")
+            continue
+        for rel in files:
+            if rel.lower() == MAPS_LICENCES:
+                continue
+            e = listed.get(rel.lower())
+            if not isinstance(e, dict):
+                problems.append(f"{m}/{rel}: not in its {MAPS_LICENCES.upper()}")
+            elif not isinstance(e.get("licence"), str) or e["licence"] not in MAPS_LICENCE_KINDS:
+                problems.append(f"{m}/{rel}: licence {e.get('licence')!r}, not one of {', '.join(sorted(MAPS_LICENCE_KINDS))}")
+            elif not isinstance(e.get("source"), str) or not e["source"].strip():
+                problems.append(f"{m}/{rel}: no source")
+            elif e.get("original_derived") == "stock_heights":
+                if not isinstance(e.get("basis"), str) or not e["basis"].strip():
+                    problems.append(f"{m}/{rel}: original_derived stock_heights without a basis (whose word it ships on)")
+                else:
+                    heights += 1
+            elif e.get("original_derived") is not False:
+                problems.append(f"{m}/{rel}: original_derived is not false nor \"stock_heights\" (nothing else made from "
+                                "the original game ships)")
+    if problems:
+        fail(f"{len(problems)} map file(s) without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
+             + "\n  ".join(problems[:12]) + (f"\n  ... and {len(problems) - 12} more" if len(problems) > 12 else ""))
+    extra["maps_licence_checked"] = True
+    if heights:
+        extra["maps_stock_heights"] = heights
+        say(f"_maps: {heights} file(s) computed from stock heights, shipped by the basis their records name")
+
+
+def has_maps_files(listing):
+    """Whether a pack's pack-files.json names any file below a folder called _maps (any depth, any case)."""
+    files = listing.get("files", []) if isinstance(listing, dict) else []
+    return any("/_maps/" in "/" + str(f.get("path", "")).replace("\\", "/").lower() for f in files if isinstance(f, dict))
+
+
 def refuse_bought(entries):
     """Stops when a chosen file is one of the bought ones, or one of our texts (a map's or an overlay's materials.json, the
     ground's remap.json, a rock.json) names one: shipped without it, that ground would be missing."""
@@ -733,6 +831,7 @@ def select_files(a):
         extra["files"] = files_in_
         extra["except_files"] = files_out
     refuse_bought(entries)
+    maps_licences(entries, getattr(a, "maps_unverified", False), extra, [src] if kind == "maps" else ())
     if not entries:
         fail("no files to pack")
     return kind, arc_root, entries, extra
@@ -1328,6 +1427,8 @@ def make_pack2(a, kind, arc_root, entries, extra):
                  "commit_date": date, "file_count": len(split_of),
                  "bytes": 0, "compression": "deflate", "deflate_level": level,
                  "filters": list(FILTERS), "group": "hd", "requires": [name], "base": name, "textures": "full"}
+        if extra.get("lab_only"):  # (the base's lab-only mark on its hd pack too: publish refuses both)
+            hinfo["lab_only"] = True
         if getattr(a, "title", None):
             hinfo["title"] = "Full textures: " + a.title
         # (the blobs' own bytes: header + level 0 of every file on the list)
@@ -1609,6 +1710,12 @@ def cmd_publish(a):
                  "the name letters, digits, '.', '_' or '-' (no spaces: GitHub renames such a file and the list would be wrong)")
         info, listing = pack_identity(path)
         name = info["name"]
+        if info.get("lab_only"):
+            fail(f"--packs {path}: made with --maps-unverified (pack.json lab_only): its _maps files have no licence check; "
+                 "never published")
+        if (has_maps_files(listing) or info.get("kind") == "maps") and info.get("maps_licence_checked") is not True:
+            fail(f"--packs {path}: it holds map files but its pack.json does not say maps_licence_checked (a pack made "
+                 "before the licence gate of 2026-12-16, or not by package.py pack): make it again; never published")
         if name in packs:
             fail(f"two packs are named {name}: {packs[name]['path']} and {path}")
         if stem.lower() in stems:
@@ -2550,7 +2657,7 @@ def pack_args(**kw):
     d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
          "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
          "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False,
-         "title": None, "label": None}
+         "title": None, "label": None, "maps_unverified": False}
     d.update(kw)
     return argparse.Namespace(**d)
 
@@ -2570,11 +2677,11 @@ def cmd_packset(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     made = a.made or now_text()
-    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json}
+    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json, "maps_unverified": a.maps_unverified}
     units = os.path.abspath(a.units)
     t_all = time.time()
     say(f"packset {made}: units {units}, units-faf {a.units_faf}, maps {a.maps} -> {out}, {a.workers} workers")
-    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json))
+    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json, maps_unverified=a.maps_unverified))
     by_faction = {}
     for u in extra["units"]:
         by_faction.setdefault(faction_of(u), []).append(u)
@@ -2680,6 +2787,8 @@ def main():
     p.add_argument("--made", help="the time written as pack.json's made (default: the PC's clock now; the same --made gives the same bytes)")
     p.add_argument("--deflate", action="store_true", help="format 1 only: compress the entries with zipfile (no filters)")
     p.add_argument("--mods-json", help="MODS.json (default: units: <from>/../work_mods/MODS.json; units-faf: <from>/../MODS.json; units-mods: <from>/MODS.json)")
+    p.add_argument("--maps-unverified", action="store_true", help="units: pack _maps without its LICENCES.json check, for the lab "
+                   "only (pack.json lab_only: publish refuses it)")
     p = sub.add_parser("packset", help="build today's whole set of packs under fixed names")
     p.add_argument("--units", required=True, help="visuals/work")
     p.add_argument("--units-faf", help="visuals/work_mods/faf_base (kind units-faf)")
@@ -2690,6 +2799,7 @@ def main():
     p.add_argument("--made", help="as pack's --made, for every pack of the set")
     p.add_argument("--mods-json", help="MODS.json for --units (default <units>/../work_mods/MODS.json)")
     p.add_argument("--mods-json-faf", help="MODS.json for --units-faf (default <units-faf>/../MODS.json)")
+    p.add_argument("--maps-unverified", action="store_true", help="as pack's: _maps without its licence check, for the lab only")
     p = sub.add_parser("unpack", help="install art packs into an installed folder, in the order given (a base, then its hd pack)")
     p.add_argument("--pack", required=True, nargs="+")
     p.add_argument("--into", required=True)
