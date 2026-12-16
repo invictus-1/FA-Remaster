@@ -23,6 +23,12 @@ inline bool setonsAstraMap = true;
 // Her SETONS_R LIGHT (her planet light, sky fill, haze, sun shafts and her ground materials' light set): off unless asked for
 // (the viewer's --setons-run77; the Lighting Prototype's kSetons).
 inline bool setonsAstraLight = false;
+// [legacycampaign] The original campaign maps (SCCA_*, X1CA_*) in their own look: none of a remaster's map files taken for them,
+// its sculpted surround (and the props only that names), the map's overlay (heights, props, paint, ground values, planet light)
+// and its entry in the remastered ground's remap.json. Per world at Open (World::legacyMap); off by default: the remaster is the
+// campaign's look, the legacy one a player's choice (the interface's "Legacy Campaign Look"; the viewer's --legacy-campaign).
+// Set it only with no world shown or loading, as setonsAstraLight.
+inline bool legacyCampaignLook = false;
 
 // [lightproto] Astra's lighting as ONE player's choice in the game (Chris 12-16: "have it be a option I can mess with in game ...
 // add these as astras as a new cinematic prototype so when I do the big test I get another look"). kOff: ours. kCinematic: her

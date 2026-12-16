@@ -2223,7 +2223,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   ultraMissing = 0;  // [groundtier]
   seasonLook_ = SeasonLook{};  // [seasons] (read again below, where the map's entry has a block for its season)
   seasonLook_.season = season;
-  if (stockGround) return;  // [layerlooks]
+  if (stockGround || legacyLook) return;  // [layerlooks] [legacycampaign]
   auto lower = [](std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;

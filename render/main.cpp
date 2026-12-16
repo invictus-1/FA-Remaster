@@ -680,6 +680,8 @@
 // --setons-run77  [setons77] Astra's SETONS_R LIGHT: her planet light, sky fill, haze, sun shafts and her materials' light set;
 //               for that map; off unless given. (Her SETONS_R map look, [setonsdefault], is that map's own: run 77's relief limit,
 //               white water and outlet rocks, her ground, water, plants, streams and heights.)
+// --legacy-campaign  [legacycampaign] the original campaign maps (SCCA_*, X1CA_*) in their own look: no remaster's surround,
+//           overlay or ground entry for them (cinematic.h legacyCampaignLook; the interface's "Legacy Campaign Look")
 // --setons-ours  [setonsdefault] our own SETONS_R map look in place of hers (for comparisons; the game has hers only)
 // --setons-run77-our-light  (her map under our light: SETONS_R's own look since 12-16; still taken, does nothing)
 // --sky-tables  the sky from tables of the atmosphere (sky.h, World::skyTables; modern look, a time of day): light
@@ -1173,6 +1175,7 @@ struct Options {
   bool denseBranchShields = false;      // --dense-branch-shields [densebranch]
   bool setonsRun77 = false;             // --setons-run77 [setons77] (her SETONS_R light; her map is SETONS_R's own)
   bool setonsOurs = false;              // --setons-ours [setonsdefault]
+  bool legacyCampaign = false;          // --legacy-campaign [legacycampaign]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
   bool rayReflections = false;          // --ray-reflections
@@ -1663,6 +1666,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--setons-run77") o->setonsRun77 = true;  // [setons77]
     else if (a == "--setons-run77-our-light") {}  // [setonsastra] (her map under our light: SETONS_R's own look since 12-16)
     else if (a == "--setons-ours") o->setonsOurs = true;  // [setonsdefault]
+    else if (a == "--legacy-campaign") o->legacyCampaign = true;  // [legacycampaign]
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--bounce") o->bounce = true;
@@ -2576,6 +2580,7 @@ int main(int argc, char** argv) {
   if (opt.denseBranchShields) denseBranchShields = true;  // [densebranch]
   if (opt.setonsRun77) setonsAstraLight = true;  // [setons77] her SETONS_R light
   if (opt.setonsOurs) setonsAstraMap = false;     // [setonsdefault] our SETONS_R map look, for comparisons
+  if (opt.legacyCampaign) legacyCampaignLook = true;  // [legacycampaign]
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;
@@ -2960,6 +2965,7 @@ int main(int argc, char** argv) {
   // built to trace rays)
   gRayShaders = (opt.rayReflections || opt.rayLightShadows > 0) && device->RayTracing();
   World world(device.get(), &vfs);
+  world.legacyCampaign = legacyCampaignLook;  // [legacycampaign]
   world.terrain.ultraGround = opt.groundUltra;  // (the remastered ground's set: before the map opens)
   world.terrain.coverMaskGiven = opt.coverMask;  // [cover] (before the map opens)
   if (!opt.season.empty() && !SeasonNamed(opt.season, &world.season))  // [seasons] (before the map opens)

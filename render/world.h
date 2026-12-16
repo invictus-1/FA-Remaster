@@ -806,6 +806,10 @@ class World {
   // [setonsdefault] Astra's SETONS_R map look in this world: setonsAstraMap (cinematic.h) and the map SETONS_R, taken at Open and
   // handed to the parts whose shaders and meshes take it (a world opens one map; another map's world is drawn as before)
   bool astraMap = false;
+  // [legacycampaign] an original campaign map in its own look in this world (legacyCampaignLook, cinematic.h), taken at Open
+  bool legacyMap = false;
+  // (legacyCampaignLook as it was where the world was asked for: set by its maker, on that thread, before Open)
+  bool legacyCampaign = false;
   Terrain terrain;
   Water water;
   ModelCache models;

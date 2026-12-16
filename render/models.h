@@ -479,6 +479,9 @@ class ModelCache {
                            bool effect = false);
   // A blueprint file's levels: their file names, and the model's scale. False when it has none to draw.
   // (`meshBlueprint`: where the blueprint holds no mesh, the mesh blueprint it names instead, if any)
+  // [mapprops] where a blueprint path is read from: a /maps/<map>/... one /maps lacks, from the maps' drawn-only root where it is
+  // there (remasters.h kRemasteredMaps); else the path as given. (The model stays keyed, and its prop look found, by the given.)
+  std::string DrawnOnly(const std::string& normalized) const;
   bool ReadSources(const std::string& path, std::vector<LodSource>* sources, float* scale, std::string* error,
                    std::string* meshBlueprint = nullptr);
   // `stem`: a remastered model's files under another name in its folder (a wreck's: "<id>_wreck"); then no lamps.
