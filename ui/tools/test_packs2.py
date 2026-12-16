@@ -202,6 +202,7 @@ def make_world(top):
     put(os.path.join(ter, "masks", "setonsr_mud_mask.dds"), dds("BC4", 2048, 2048, seed=94))
     put(os.path.join(ter, "masks", "setonsr_snow_thin_cover.dds"), dds("BC4", 2048, 2048, seed=95))
     put(os.path.join(work, "_terrain", "export", "moho64", "remap.json"), b'{"materials": {}}')
+    terrain_record(os.path.join(work, "_terrain"))
     put(os.path.join(work, "_effects", "export", "moho64", "env", "common", "decals", "scorch_albedo.dds"), dds("BC7", 2048, 2048, seed=96))
     put(os.path.join(work, "_effects", "export", "moho64", "textures", "particles", "spark.dds"), dds("BC3", 256, 256, dx10=False, seed=97))
     # (the interface's own pictures, 2026-12-04: a faction's loading screen, one level, as the visuals track writes it)
@@ -234,6 +235,17 @@ def source_of(arc, work, faf, maps):
     parts = arc.split("/")
     top = {"units": work, "units-faf": faf, "maps": maps}[parts[0]]
     return os.path.join(top, *parts[1:])
+
+
+def terrain_record(folder):
+    """A LICENCES.json in a recorded shared folder naming every file below it (package.py RECORDED_FOLDERS)."""
+    files = {}
+    for d, _, names in os.walk(folder):
+        for n in names:
+            if n.lower() != "licences.json":
+                files[os.path.relpath(os.path.join(d, n), folder).replace("\\", "/")] = {
+                    "licence": "CC0-1.0", "source": "test", "original_derived": False}
+    put(os.path.join(folder, "LICENCES.json"), json.dumps({"files": files}).encode())
 
 
 def listing(pack):
@@ -448,6 +460,46 @@ def test_world():
     check(code != 0 and "maps_licence_checked" in text, "publish refuses a pack with _maps files and no maps_licence_checked")
     code, text = pkg("publish", "--packs", os.path.join(out, "ok.fapack"), "--out", mk("pub_ok"), "--part-bytes", str(1 << 20))
     check(code == 0, "publish takes the checked pack")
+    # (_terrain under the record, the engine 12-16: one LICENCES.json at the folder, every file in it)
+    tw = os.path.join(top, "visuals", "work_ter")
+    put(os.path.join(tw, "_terrain", "export", "moho64", "env", "remaster", "g", "g_albedo.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units", "--from", tw, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "_terrain: no LICENCES.JSON" in text, "_terrain without its record: refused")
+    terrain_record(os.path.join(tw, "_terrain"))
+    put(os.path.join(tw, "_terrain", "export", "moho64", "env", "remaster", "g", "g_new.dds"), b"tex")
+    code, text = pkg("pack", "--kind", "units", "--from", tw, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "export/moho64/env/remaster/g/g_new.dds: not in its LICENCES.JSON" in text, "_terrain: a file missing from the record, refused")
+    terrain_record(os.path.join(tw, "_terrain"))
+    code, text = pkg("pack", "--kind", "units", "--from", tw, "--out", os.path.join(out, "ter.fapack"), "--made", MADE)
+    ti, _ = listing(os.path.join(out, "ter.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and ti.get("maps_licence_checked") is True, "_terrain fully recorded: packed and marked")
+    # (side files for a stock map the player has: a map folder without its .scmap, render-only)
+    sm = os.path.join(top, "visuals", "maps_side")
+    put(os.path.join(sm, "x1ca_001", "x1ca_001_surround.json"), b"{}")
+    put(os.path.join(sm, "x1ca_001", "overlay", "look.json"), b"{}")
+    put(os.path.join(sm, "x1ca_001", "SHA256.txt"), b"lab note")
+    put(os.path.join(sm, "x1ca_001", "LICENCES.json"), json.dumps({"files": {
+        "x1ca_001_surround.json": {"licence": "own", "source": "x", "original_derived": False},
+        "overlay/look.json": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
+    code, text = pkg("pack", "--kind", "maps", "--from", sm, "--out", os.path.join(out, "side.fapack"), "--made", MADE)
+    si2, sl2 = listing(os.path.join(out, "side.fapack")) if code == 0 else ({}, {"files": []})
+    check(code == 0 and si2.get("side_maps") == ["x1ca_001"] and si2.get("maps_licence_checked") is True
+          and not any("SHA256" in f["path"] for f in sl2["files"]), f"side files of a stock map: packed, marked, the lab note left out ({code})")
+    put(os.path.join(sm, "x1ca_001", "x1ca_001_script.lua"), b"-- a mission script")
+    code, text = pkg("pack", "--kind", "maps", "--from", sm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "render-only" in text, "side files holding a .lua: refused")
+    os.remove(os.path.join(sm, "x1ca_001", "x1ca_001_script.lua"))
+    put(os.path.join(sm, "NOT_A_MAP", "a.json"), b"{}")
+    code, text = pkg("pack", "--kind", "maps", "--from", sm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "no stock map is called NOT_A_MAP" in text, "a folder without its .scmap and no stock map's name: refused")
+    shutil.rmtree(os.path.join(sm, "NOT_A_MAP"))
+    put(os.path.join(sm, "x1ca_001", "old.luac"), b"x")
+    code, text = pkg("pack", "--kind", "maps", "--from", sm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "render-only" in text and "old.luac" in text, "side files: a type not on the render list (.luac) refused")
+    os.remove(os.path.join(sm, "x1ca_001", "old.luac"))
+    put(os.path.join(sm, "SCMP_009", "SCMP_009.scmap"), b"map")
+    code, text = pkg("pack", "--kind", "maps", "--from", sm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "a stock map's name with a .scmap" in text, "a stock map's folder with a .scmap: refused (never a map of ours)")
     # (the second read: a junction into _maps from a folder without _maps on its path; the maps kind under the record)
     os.remove(os.path.join(lic, "_maps", "loose.dds"))
     q = os.path.join(lic, "_maps", "Q")
