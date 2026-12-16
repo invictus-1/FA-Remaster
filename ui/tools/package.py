@@ -662,7 +662,7 @@ def maps_licences(entries, unverified, extra, map_roots=()):
         say(f"maps: {heights} file(s) computed from stock heights, shipped by the basis their records name")
     if stock_data:
         extra["maps_stock_data"] = stock_data
-        say(f"maps: {stock_data} file(s) carrying the original game.s values (stock_data), shipped by the basis their records name")
+        say(f"maps: {stock_data} file(s) carrying the original game's values (stock_data), shipped by the basis their records name")
 
 
 def has_maps_files(listing):
