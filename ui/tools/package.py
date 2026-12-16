@@ -565,15 +565,19 @@ def faction_doubt(folder, faction):
 # pack takes. Nothing made from the original game's own files (its textures, models) may ship, so original_derived must
 # be written out: false, or "stock_heights" for a file computed from a map's stock heightfield (masks, surround
 # heights), which ships by Chris's word (2026-12-16, to visuals: "ship as is"), and then with a "basis" naming that word;
-# or "stock_data" for our files that carry the original's values (a map's scenario / save / script begun from the stock
-# map's, env/stockrocks/*.bp): Chris 2026-10-18, docs/engine-distribution.md 3.1 answer 2, "Assets with GPG data: ship
-# them", repeated 12-16 ("ship everything as is"), for data files only (MAPS_STOCK_DATA_TYPES); the game's textures,
-# models and sounds stay refused. FAF's files have no class: FAForever/fa has no licence (3.1 answer 1), never shipped.
-# The pack counts those (pack.json maps_stock_heights). --maps-unverified packs without the check for the lab only: the
+# or another mark of MAPS_STOCK_CLASSES below (stock_data, stock_skeleton), each for its file types only, each with its
+# basis: Chris 2026-10-18, docs/engine-distribution.md 3.1 answer 2, "Assets with GPG data: ship them", repeated 12-16
+# ("ship everything as is"). The game's own textures, models and sounds stay refused. FAF's files have no mark:
+# FAForever/fa has no licence (3.1 answer 1), so they are never shipped. The pack counts each mark (pack.json
+# maps_<mark>). --maps-unverified packs without the check for the lab only: the
 # pack says "lab_only" and publish refuses it.
 MAPS_LICENCES = "licences.json"
 MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
-MAPS_STOCK_DATA_TYPES = {".lua", ".bp"}
+# The marks for our files that carry something of the original's, each shipped only with a basis (whose word), each
+# for the file types named (None: any). stock_heights: computed from a map's stock heightfield (Chris 12-16);
+# stock_data: data carrying the original's values (3.1 answer 2, 10-18 + 12-16); stock_skeleton: our model geometry on
+# the original's bone table, .scm only (the engine, 12-16, on 3.1 answer 2).
+MAPS_STOCK_CLASSES = {"stock_heights": None, "stock_data": {".lua", ".bp"}, "stock_skeleton": {".scm"}}
 
 
 def maps_licences(entries, unverified, extra, map_roots=()):
@@ -616,7 +620,7 @@ def maps_licences(entries, unverified, extra, map_roots=()):
             "licence check: this pack is for the lab only (pack.json lab_only; publish refuses it)")
         return
     problems = [f"{arc}: directly in _maps, in no map's folder (no licence record can name it)" for arc in loose]
-    heights = stock_data = 0
+    stock = {}
     for folder, files in sorted(maps.items()):
         m = os.path.basename(os.path.dirname(folder)) + "/" + os.path.basename(folder)  # (_maps/<map> or maps/<map>)
         record = [n for n in (os.listdir(folder) if os.path.isdir(folder) else []) if n.lower() == MAPS_LICENCES]
@@ -639,30 +643,26 @@ def maps_licences(entries, unverified, extra, map_roots=()):
                 problems.append(f"{m}/{rel}: licence {e.get('licence')!r}, not one of {', '.join(sorted(MAPS_LICENCE_KINDS))}")
             elif not isinstance(e.get("source"), str) or not e["source"].strip():
                 problems.append(f"{m}/{rel}: no source")
-            elif e.get("original_derived") in ("stock_heights", "stock_data"):
+            elif isinstance(e.get("original_derived"), str) and e["original_derived"] in MAPS_STOCK_CLASSES:
                 kind_ = e["original_derived"]
+                types = MAPS_STOCK_CLASSES[kind_]
                 if not isinstance(e.get("basis"), str) or not e["basis"].strip():
                     problems.append(f"{m}/{rel}: original_derived {kind_} without a basis (whose word it ships on)")
-                elif kind_ == "stock_data" and os.path.splitext(rel.lower())[1] not in MAPS_STOCK_DATA_TYPES:
-                    problems.append(f"{m}/{rel}: stock_data is only for data files ({', '.join(sorted(MAPS_STOCK_DATA_TYPES))}); "
-                                    "the game's textures, models and sounds never ship")
-                elif kind_ == "stock_data":
-                    stock_data += 1
+                elif types and os.path.splitext(rel.lower())[1] not in types:
+                    problems.append(f"{m}/{rel}: {kind_} is only for {', '.join(sorted(types))} files; the game's own "
+                                    "textures, models and sounds never ship")
                 else:
-                    heights += 1
+                    stock[kind_] = stock.get(kind_, 0) + 1
             elif e.get("original_derived") is not False:
-                problems.append(f"{m}/{rel}: original_derived is not false, \"stock_heights\" nor \"stock_data\" "
+                problems.append(f"{m}/{rel}: original_derived is not false nor one of {', '.join(sorted(MAPS_STOCK_CLASSES))} "
                                 "(nothing else made from the original game ships)")
     if problems:
         fail(f"{len(problems)} map file(s) without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
              + "\n  ".join(problems[:12]) + (f"\n  ... and {len(problems) - 12} more" if len(problems) > 12 else ""))
     extra["maps_licence_checked"] = True
-    if heights:
-        extra["maps_stock_heights"] = heights
-        say(f"maps: {heights} file(s) computed from stock heights, shipped by the basis their records name")
-    if stock_data:
-        extra["maps_stock_data"] = stock_data
-        say(f"maps: {stock_data} file(s) carrying the original game's values (stock_data), shipped by the basis their records name")
+    for kind_, n in sorted(stock.items()):
+        extra["maps_" + kind_] = n
+        say(f"maps: {n} file(s) marked {kind_}, shipped by the basis their records name")
 
 
 def has_maps_files(listing):

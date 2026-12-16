@@ -478,7 +478,7 @@ def test_world():
            "env/rock_albedo.dds": {"licence": "own", "source": "x", "original_derived": "stock_data", "basis": "test"}}
     put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
-    check(code != 0 and "env/rock_albedo.dds: stock_data is only for data files" in text and "rock.bp" not in text
+    check(code != 0 and "env/rock_albedo.dds: stock_data is only for .bp, .lua files" in text and "rock.bp" not in text
           and "R_scenario.lua" not in text, "stock_data: taken for a script and a blueprint, refused for a texture")
     rec["env/rock_albedo.dds"] = {"licence": "own", "source": "x", "original_derived": False}
     rec["R_scenario.lua"] = {"licence": "own", "source": "x", "original_derived": "stock_data"}
@@ -490,6 +490,18 @@ def test_world():
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "ms.fapack"), "--made", MADE)
     si, _ = listing(os.path.join(out, "ms.fapack")) if code == 0 else ({}, None)
     check(code == 0 and si.get("maps_stock_data") == 2 and si.get("maps_stock_heights") == 1, "stock_data with its basis: packed and counted")
+    put(os.path.join(jm, "R", "env", "rock_lod0.scm"), b"mesh")
+    rec["env/rock_lod0.scm"] = {"licence": "own", "source": "x", "original_derived": "stock_skeleton", "basis": "test"}
+    rec["env/rock.bp"] = {"licence": "own", "source": "x", "original_derived": "stock_skeleton", "basis": "test"}
+    put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "env/rock.bp: stock_skeleton is only for .scm files" in text and "rock_lod0" not in text,
+          "stock_skeleton: taken for a .scm, refused for a blueprint")
+    rec["env/rock.bp"] = {"licence": "own", "source": "x", "original_derived": "stock_data", "basis": "test"}
+    put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "sk.fapack"), "--made", MADE)
+    ki, _ = listing(os.path.join(out, "sk.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and ki.get("maps_stock_skeleton") == 1 and ki.get("maps_stock_data") == 2, "stock_skeleton with its basis: packed and counted")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
