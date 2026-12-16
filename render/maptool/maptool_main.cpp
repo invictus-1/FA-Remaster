@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../remasters.h"
+#include "../cinematic.h"  // [setonsdefault] setonsAstraMap
 #include "../window.h"
 #include "core/build_stamp.h"
 #include "core/hostfs.h"
@@ -215,6 +216,9 @@ bool MountFiles(Options& o, moho::Vfs* vfs) {
     o.trial = MountModels(o.models, vfs);
     std::printf("moho64map: %d models on trial from %s\n", static_cast<int>(o.trial.size()), o.models.c_str());
   }
+  // [setonsdefault] the map's own files as they are edited here: not Astra's SETONS_R look (cinematic.h), whose shaders are keyed
+  // to her heights (heights_astra.bin), which the tool does not read
+  render::setonsAstraMap = false;
   for (const std::string& root : o.remasters) std::printf("moho64map: %d remastered units from %s\n", render::MountRemasters(vfs, root, false, false, &o.trial), root.c_str());
   return vfs->FileCount() > 0;
 }

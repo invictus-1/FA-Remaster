@@ -677,10 +677,11 @@
 // --cinematic   [cinematic] Astra's Takumi lighting as an option beside Modern (cinematic.h; with --sky-tables and her air);
 //               off unless given
 // --dense-branch-shields  [densebranch] Astra's Cybran shield pattern, shown where hit; off unless given
-// --setons-run77  [setons77] Astra's SETONS_R display edits (relief limit on bare stone, the ocean's short waves broken,
-//               white water and two rocks at the stream outlets), and [setonsastra] the rest of her SETONS_R study: its ground, water,
-//               plants, streams, heights, planet light, sky fill, haze and shafts; for that map; off unless given
-// --setons-run77-our-light  [setonsastra] the same, but under our light (not her planet light, sky fill, haze or shafts)
+// --setons-run77  [setons77] Astra's SETONS_R LIGHT: her planet light, sky fill, haze, sun shafts and her materials' light set;
+//               for that map; off unless given. (Her SETONS_R map look, [setonsdefault], is that map's own: run 77's relief limit,
+//               white water and outlet rocks, her ground, water, plants, streams and heights.)
+// --setons-ours  [setonsdefault] our own SETONS_R map look in place of hers (for comparisons; the game has hers only)
+// --setons-run77-our-light  (her map under our light: SETONS_R's own look since 12-16; still taken, does nothing)
 // --sky-tables  the sky from tables of the atmosphere (sky.h, World::skyTables; modern look, a time of day): light
 //           scattered many times over and the planet's shadow
 // --contact-shadows  contact shadows (World::contactShadows; modern look): small shadows the sun's maps cannot hold
@@ -1170,8 +1171,8 @@ struct Options {
   bool skyTables = false;               // --sky-tables
   bool cinematic = false;               // --cinematic [cinematic]
   bool denseBranchShields = false;      // --dense-branch-shields [densebranch]
-  bool setonsRun77 = false;             // --setons-run77 [setons77]
-  bool setonsRun77OurLight = false;     // --setons-run77-our-light [setonsastra]
+  bool setonsRun77 = false;             // --setons-run77 [setons77] (her SETONS_R light; her map is SETONS_R's own)
+  bool setonsOurs = false;              // --setons-ours [setonsdefault]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
   bool rayReflections = false;          // --ray-reflections
@@ -1660,7 +1661,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--sky-tables") o->skyTables = true;
     else if (a == "--dense-branch-shields") o->denseBranchShields = true;  // [densebranch]
     else if (a == "--setons-run77") o->setonsRun77 = true;  // [setons77]
-    else if (a == "--setons-run77-our-light") o->setonsRun77 = o->setonsRun77OurLight = true;  // [setonsastra]
+    else if (a == "--setons-run77-our-light") {}  // [setonsastra] (her map under our light: SETONS_R's own look since 12-16)
+    else if (a == "--setons-ours") o->setonsOurs = true;  // [setonsdefault]
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--bounce") o->bounce = true;
@@ -2572,8 +2574,8 @@ int main(int argc, char** argv) {
   if (!opt.logSinkTest.empty() && !InstallLogSinkTest(opt.logSinkTest)) return 2;  // [logsink]
   if (opt.cinematic) cinematicLight = 3;  // [cinematic] (before any pipeline is made)
   if (opt.denseBranchShields) denseBranchShields = true;  // [densebranch]
-  if (opt.setonsRun77) setonsRun77 = true;  // [setons77]
-  if (opt.setonsRun77OurLight) setonsRun77OurLight = true;  // [setonsastra]
+  if (opt.setonsRun77) setonsAstraLight = true;  // [setons77] her SETONS_R light
+  if (opt.setonsOurs) setonsAstraMap = false;     // [setonsdefault] our SETONS_R map look, for comparisons
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;

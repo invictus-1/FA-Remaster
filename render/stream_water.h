@@ -88,9 +88,9 @@ class StreamWater {
   // carrying a stream that ends just above the sea on into it. Without them nothing is carried on.
   float seaLevel = -1e9f;
   std::function<float(float, float)> groundHeight;
-  // [setonsastra] The map's path, set before Add (World::Open): SETONS_R's streams are reshaped in two places, and its sea
-  // outlet's pour carried on otherwise, with --setons-run77 (stream_water.cpp, SetonsReshape and CarryOn).
-  std::string mapPath;
+  // [setonsastra] SETONS_R's streams reshaped in two places, and its sea outlet's pour carried on otherwise (stream_water.cpp,
+  // SetonsReshape and CarryOn), in Astra's SETONS_R:
+  bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
 
   // Its pipelines, made the first time they are wanted (World::Begin, each frame it is on): false when they cannot be.
   bool Prepare();
@@ -185,7 +185,7 @@ class StreamWater {
   void Outlet(const Ribbon& ribbon, const Mat4& world, std::vector<Vertex>* box, std::vector<uint32_t>* boxIndices) const;
   bool CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<Vertex>* vertices, std::vector<uint32_t>* indices, std::vector<Vertex>* plume,
                std::vector<uint32_t>* plumeIndices) const;
-  // [setonsastra] (Add, with --setons-run77 on SETONS_R) a water ribbon's or white water's vertices, placed by `world`,
+  // [setonsastra] (Add, in Astra's SETONS_R: astraMap) a water ribbon's or white water's vertices, placed by `world`,
   // reshaped where a private study of SETONS_R reshaped them (stream_water.cpp).
   void SetonsReshape(const Ribbon* ribbon, const Mat4& world, std::vector<Vertex>& vertices) const;
   gfx::Device* device_;

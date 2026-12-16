@@ -1520,8 +1520,8 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
-  ApplySetons77(&modern, CinematicPart::kWater);   // [setons77] (nothing when off)
-  ApplySetonsAstraMisc(&modern, AstraMiscPart::kWater);  // [setonsastra] (nothing when off)
+  ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)
+  ApplySetonsAstraMisc(&modern, AstraMiscPart::kWater, astraMap);  // [setonsastra] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = winter ? (ripples ? "water, modern, ripples, winter" : "water, modern, winter") : ripples ? "water, modern, ripples" : "water, modern";
   if (surf) pd.name = winter ? (ripples ? "water, modern, ripples, winter, surf" : "water, modern, winter, surf") : ripples ? "water, modern, ripples, surf" : "water, modern, surf";

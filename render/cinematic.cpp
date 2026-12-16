@@ -225,8 +225,7 @@ bool ApplyCinematic(std::string* source, CinematicPart part) {
 void SetLightPrototype(LightPrototype p) {  // [lightproto]
   lightPrototype = p;
   cinematicLight = p == LightPrototype::kOff ? 0 : 3;
-  setonsRun77 = p == LightPrototype::kSetons;
-  setonsRun77OurLight = false;
+  setonsAstraLight = p == LightPrototype::kSetons;
 }
 
 bool ApplyDenseBranches(std::string* source) {
@@ -248,8 +247,8 @@ bool ApplyDenseBranches(std::string* source) {
 
 
 // [setons77] Astra's SETONS_R display edits (her interior trial: run69's relief limit over bare stone and the ocean's
-// broken short-wave repetition, run72's white water at the two stream outlets), the same way: only with
-// --setons-run77, for SETONS_R (the outlets' places are that map's). Her run77 bank shading needs her run47 ground
+// broken short-wave repetition, run72's white water at the two stream outlets), the same way: only in her
+// SETONS_R (World::astraMap; the outlets' places are that map's). Her run77 bank shading needs her run47 ground
 // (sideAmount), which ours has not: left out. Her two outlet rocks turned: world.cpp.
 namespace {
 const char kReliefLimit[] = R"hlsl(
@@ -291,8 +290,8 @@ const char kOutletFoam[] = R"hlsl(
 )hlsl";
 }  // namespace
 
-bool ApplySetons77(std::string* source, CinematicPart part) {
-  if (!setonsRun77) return true;
+bool ApplySetons77(std::string* source, CinematicPart part, bool on) {
+  if (!on) return true;
   std::string s = *source;
   bool ok = true;
   if (part == CinematicPart::kGround) ok = Put(&s, "  [branch] if (fade <= 0) return world.xz;", std::string(kReliefLimit + 1) + "\n");
@@ -303,7 +302,7 @@ bool ApplySetons77(std::string* source, CinematicPart part) {
       ok = ok && Put(&s, "  foam = saturate(foam + SurfFoam(surf, lace) * (1 - smoothstep(0.6, 1.2, bed.y - surf.ground)));\n", std::string(kOutletFoam + 1) + "\n", true);
   }
   if (!ok) {
-    fprintf(stderr, "render: --setons-run77: a shader's source is not as expected (part %d): left as it is\n", static_cast<int>(part));
+    fprintf(stderr, "render: Astra's SETONS_R: a shader's source is not as expected (part %d): left as it is\n", static_cast<int>(part));
     return false;
   }
   *source = s;

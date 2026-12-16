@@ -1,13 +1,11 @@
 #include "stream_water.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
 
-#include "cinematic.h"  // [setonsastra] (setonsRun77)
 #include "lighting.h"
 #include "ray_scene.h"
 #include "setons_astra_stream.h"  // [setonsastra]
@@ -690,14 +688,6 @@ void Quad(std::vector<uint32_t>* out, uint32_t a0, uint32_t a1, uint32_t b0, uin
   out->insert(out->end(), {a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0});
 }
 
-// [setonsastra] Whether `mapPath` is SETONS_R's (the places a private study of it reshaped are that map's).
-bool IsSetonsR(const std::string& mapPath) {
-  static const char kSetonsR[] = "/maps/setons_r/setons_r.scmap";
-  if (mapPath.size() != sizeof kSetonsR - 1) return false;
-  for (size_t k = 0; k < mapPath.size(); ++k)
-    if (std::tolower(static_cast<unsigned char>(mapPath[k])) != kSetonsR[k]) return false;
-  return true;
-}
 
 }  // namespace
 
@@ -727,7 +717,7 @@ void StreamWater::Add(const Model* model, const Mat4& world, uint32_t key) {
   if (!ribbon->whiteWater && CarryOn(*ribbon, world, &vertices, &indices, &plume, &plumeIndices))
     printf("render: a stream runs on into the sea (%zu cross-sections carried on, a plume of %zu)\n", (vertices.size() - ribbon->vertices.size()) / 2,
            plume.size() / 2);
-  if (setonsRun77 && IsSetonsR(mapPath)) SetonsReshape(ribbon, world, vertices);  // [setonsastra]
+  if (astraMap) SetonsReshape(ribbon, world, vertices);  // [setonsastra]
   std::vector<Across> sections;  // [streamjoin] (the water's, in the world)
   if (!ribbon->whiteWater)
     for (const auto& bank : ribbon->banks) {
@@ -885,7 +875,7 @@ void StreamWater::Outlet(const Ribbon& ribbon, const Mat4& world, std::vector<Ve
   for (const auto& f : kFaces) boxIndices->insert(boxIndices->end(), {f[0], f[1], f[2], f[0], f[2], f[3]});
 }
 
-// [setonsastra] A private study of SETONS_R reshaped two places of its streams as they are made (only with --setons-run77,
+// [setonsastra] A private study of SETONS_R reshaped two places of its streams as they are made (only in Astra's SETONS_R, astraMap,
 // on SETONS_R: Add): the tributary eased into the stream it joins round (844.1, 446.4), along a table of knots, and the
 // fall at (893.7, 473..477) regraded from 28.58 down to 22.10, both its ribbons together. Mirrored about the middle.
 void StreamWater::SetonsReshape(const Ribbon* ribbon, const Mat4& world, std::vector<Vertex>& vertices) const {
@@ -979,8 +969,8 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
   // sea, as a fall laid down into it: carried on, a second mouth's froth lay on the sea past its end)
   if (middle.y < seaLevel - 0.5f) return false;
   // [setonsastra] (a private study of SETONS_R: its sea outlet's pour, at |x - 512| 311.191, |z - 512| 30.125, carried on in
-  // finer steps over a set length and falling away; only with --setons-run77 on SETONS_R)
-  const bool astra = setonsRun77 && IsSetonsR(mapPath);
+  // finer steps over a set length and falling away; only in Astra's SETONS_R)
+  const bool astra = astraMap;
   const bool isLip=astra && std::hypot(std::fabs(middle.x-512.f)-311.191f,std::fabs(middle.z-512.f)-30.125f)<.18f; const float kStep = isLip?.125f:.5f, kMost = 8.0f, kUnder = 0.33f;
   // how far it is carried on: until the ground is kUnder under the sea; and where the ground goes under
   float carried = 0, under = -1;
@@ -1252,7 +1242,7 @@ bool StreamWater::Prepare() {
   tried_ = true;
   std::string source =
       "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGlintShaderBlock + kShader;
-  ApplySetonsAstraStream(&source);  // [setonsastra] (only with --setons-run77)
+  ApplySetonsAstraStream(&source, astraMap);  // [setonsastra] (SETONS_R: World::astraMap)
   gfx::PipelineDesc pd;
   pd.name = "stream water";
   pd.vertexSource = pd.pixelSource = source;

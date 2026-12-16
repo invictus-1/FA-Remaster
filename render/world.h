@@ -803,6 +803,9 @@ class World {
   // --- the parts, for hosts that add to a frame or read its numbers ---
   TextureCache textures;
   MapData map;
+  // [setonsdefault] Astra's SETONS_R map look in this world: setonsAstraMap (cinematic.h) and the map SETONS_R, taken at Open and
+  // handed to the parts whose shaders and meshes take it (a world opens one map; another map's world is drawn as before)
+  bool astraMap = false;
   Terrain terrain;
   Water water;
   ModelCache models;

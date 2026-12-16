@@ -1,5 +1,5 @@
 // [setonsastra] (setons_astra_misc.h) A private study of SETONS_R: its ground cover, leaf and sea edits, kept here as she
-// wrote them (her numbers) and put into the shaders' sources at text anchors only with --setons-run77, so that off every
+// wrote them (her numbers) and put into the shaders' sources at text anchors only in Astra's SETONS_R (World::astraMap), so that elsewhere every
 // source is the same text as before (the shader cache and the shipped compiled shaders stay valid).
 #include "setons_astra_misc.h"
 
@@ -112,8 +112,8 @@ std::string Body(const char* block) { return std::string(block + 1); }  // (with
 
 }  // namespace
 
-bool ApplySetonsAstraMisc(std::string* source, AstraMiscPart part) {
-  if (!setonsRun77) return true;
+bool ApplySetonsAstraMisc(std::string* source, AstraMiscPart part, bool on) {
+  if (!on) return true;
   std::vector<Edit> edits;
   // (MeadowColour, in kCoverShared: both the blades' and the plants' text)
   if (part == AstraMiscPart::kBlades || part == AstraMiscPart::kPlants)
@@ -158,7 +158,7 @@ bool ApplySetonsAstraMisc(std::string* source, AstraMiscPart part) {
   for (const Edit& e : edits) {
     const size_t at = s.find(e.anchor);
     if (at == std::string::npos || s.find(e.anchor, at + 1) != std::string::npos) {
-      fprintf(stderr, "render: --setons-run77: misc: a shader's source is not as expected (part %d, at \"%.48s\"): left as it is\n",
+      fprintf(stderr, "render: Astra's SETONS_R: misc: a shader's source is not as expected (part %d, at \"%.48s\"): left as it is\n",
               static_cast<int>(part), e.anchor);
       return false;
     }

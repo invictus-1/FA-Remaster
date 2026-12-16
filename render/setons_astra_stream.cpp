@@ -1,5 +1,5 @@
 // [setonsastra] The streams' part of a private study of SETONS_R's display, put into the streams' shader source
-// (stream_water.cpp, StreamWater::Prepare) only with --setons-run77 (render::setonsRun77, cinematic.h): each piece of
+// (stream_water.cpp, StreamWater::Prepare) only in Astra's SETONS_R (World::astraMap; cinematic.h's setonsAstraMap): each piece of
 // her HLSL in place of one text of ours (an anchor that must be there exactly once), all on a copy, the source replaced
 // only if every one is found. Off, the source is not touched. Its places are SETONS_R's (mirrored about the middle:
 // x > 512 ? xz : 1024 - xz).
@@ -263,13 +263,13 @@ return float4(lerp(wetBank, color, smoothstep(0, min(.205,halfW*.44), inside)) *
 
 }  // namespace
 
-bool ApplySetonsAstraStream(std::string* source) {
-  if (!setonsRun77) return true;
+bool ApplySetonsAstraStream(std::string* source, bool on) {
+  if (!on) return true;
   std::string s = *source;
   for (const StreamSplice& k : kStreamSplices) {
     const size_t at = s.find(k.anchor);
     if (at == std::string::npos || s.find(k.anchor, at + 1) != std::string::npos) {
-      fprintf(stderr, "render: --setons-run77: stream: a shader's source is not as expected (%s): left as it is\n", k.what);
+      fprintf(stderr, "render: Astra's SETONS_R: stream: a shader's source is not as expected (%s): left as it is\n", k.what);
       return false;
     }
     s.replace(at, std::strlen(k.anchor), k.text);
