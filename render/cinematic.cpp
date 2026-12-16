@@ -238,7 +238,7 @@ bool ApplyDenseBranches(std::string* source) {
   ok = ok && Put(&s, "  glow += tint * (hitLines * ((h * 3.2 * frameInfo.w + flare * 3.5) * crackle * on + 0.05 * rim * night) + glyph * 1.6 * tint) * (tint * 0.5 + 0.5);\n",
                  kGlow, true);
   if (!ok) {
-    fprintf(stderr, "render: --dense-branch-shields: the shields' shader is not as expected: left as it is\n");
+    fprintf(stderr, "render: dense branch shields: the shields' shader is not as expected: left as it is\n");
     return false;
   }
   *source = s;
