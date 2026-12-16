@@ -965,6 +965,22 @@ local looks = {
         },
     },
     {
+        -- the renderer's render::denseBranchShields ([densebranch], Astra's pattern; taken when the window's picture is
+        -- made: from the next map). Off until the renderer's film of it matches hers and Chris says (2026-12-16).
+        title = "Dense Branch Shields",
+        key = 'remaster_dense_shields',
+        tip = "Where a Cybran shield is hit, its pattern drawn as dense branches. Off: as before. Shows from the next map.",
+        type = 'toggle',
+        default = 0,
+        set = Look("remaster_dense_shields"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's World::remasteredGate (with the modern look and the remastered effects)
         title = "Remastered Gateway",
         key = 'remaster_gateway',
@@ -1086,7 +1102,7 @@ local remasterSections = {
     { "Water", { 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
-                            'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_gateway',
+                            'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
                             'remaster_warpin_colours' } },
     { "Units & Readability", { 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
                                'remaster_hidden_outlines', 'remaster_ghost_look', 'remaster_guide', 'remaster_cloak_look',

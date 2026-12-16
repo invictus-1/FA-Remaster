@@ -431,7 +431,7 @@ E. Chris's own look (two 4K screens, 240 / 160 Hz): goes on the ONE playtest lis
 - GameSession: `UseSecondWindow(handle, w, h)` (RunWindow's `hooks.secondOpened`, once window 2 is open) asks the
   window's picture for `WorldPicture::UseSecondWindow` (Win32 HWND; SDL: `UseSecondHostSurface` with window 2's
   Vulkan surface, UNTESTED), at once on the picture there is and again before Open on every picture made after
-  (EnsureWindowPicture: the Graphics API or the anti-aliasing changed). Failure: a warning with `SecondWindowError()`,
+  (EnsureWindowPicture: the Graphics API, the anti-aliasing or Dense Branch Shields changed). Failure: a warning with `SecondWindowError()`,
   and head 1 stays on the plain copy. `CloseSecondWindow` (`hooks.secondClosing`) at RunWindow's end, before window 2
   goes. `GiveSecondLayer` = `SetSecondInterfaceLayer` with the changed part (all of it the first time and after a
   change of size, as GiveLayer); a resize of window 2 hands the new target over at once (the renderer never reads a
