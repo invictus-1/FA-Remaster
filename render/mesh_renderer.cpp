@@ -17,6 +17,7 @@
 #include "build_effects.h"
 #include "card_scenery.h"  // [gpuscenery]
 #include "effect_files.h"
+#include "factory_flow.h"  // [factoryflow]
 #include "hot_metal.h"
 #include "lighting.h"
 #include "original_shield.h"  // [ogshield]
@@ -1763,6 +1764,17 @@ bool MeshRenderer::Init(std::string* error) {
                                 &snowSource_, &snowShadowSource_, &buildSource_};
     for (int k = 0; k < 8; ++k) cardSources_[k] = card + *of[k];
   }
+  if (factory_flow::on) {  // [factoryflow] the private factory flow's shader parts (factory_flow.h), spliced in only while it is on
+    std::string* all[] = {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_,
+                          &lookSource_, &baseSource_, &cardSources_[0], &cardSources_[1], &cardSources_[2], &cardSources_[3], &cardSources_[4],
+                          &cardSources_[5], &cardSources_[6], &cardSources_[7]};
+    std::vector<std::string> spliced;
+    for (std::string* s : all)
+      if (spliced.push_back(*s); !factory_flow::SpliceShaders(&spliced.back())) break;
+    if (spliced.size() == std::size(all) && spliced.back().compare(0, 22, "#define FACTORY_FLOW 1") == 0)
+      for (size_t k = 0; k < spliced.size(); ++k) *all[k] = std::move(spliced[k]);
+    else factory_flow::on = false, printf("render: factory flow: off: its shader parts have no place in the models' shaders\n");
+  }
   int kept = 0;
   auto keep = [&](gfx::Pipeline p, const gfx::PipelineDesc& d) {
     // (bending_ has as many places as there are calls below: one more call needs one more place)
@@ -2105,6 +2117,8 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
   const std::vector<ModelBone>& bones = entry->model->bones;
   const Pose& pose = entry->pose;
   float* out = rows + static_cast<size_t>(entry->rows) * 4;
+  // [factoryflow] an upgrade the private factory flow marks with a fake bone: its rows its own (factory_flow::BuildRows)
+  if (factory_flow::on && factory_flow::BuildRows(bones, pose, entry->model->machinery && entry->model->machinery->glows, out)) return;
   const float toModel = 1.0f / entry->model->scale;  // poses are in world units
   // [upgradeflicker] (Chris's second test, 2026-11-04: "texture flicker on top of t1 factory upgrading to t2") the parts the
   // remaster adds to the simulation's skeleton (a factory's machinery: bones from MachinerySpec::simBones on) hide with the
@@ -2217,6 +2231,10 @@ void MeshRenderer::Add(const Model* model, const Mat4& world, Vec3 teamColor, fl
   if (!model || !model->ok) return;
   Entry e = MakeEntry(model, world, teamColor, built, tint, treads);
   e.key = key;
+  if (factory_flow::on && built < .999f && key) {  // [factoryflow] a product carried on a Cybran land deck: its frame there in its snow's place
+    const auto grip = factory_flow::cargo80::load.find(key);
+    if (grip != factory_flow::cargo80::load.end()) e.instance.wear[3] = -10.f - grip->second, e.radius += 2.2f;
+  }
   if (key && model->lods.size() > 1 && !levelsBefore_.empty()) {  // (level band) its levels of the frame before
     const size_t room = levelsBefore_.size();
     for (size_t slot = LevelSlot(key, room); levelsBefore_[slot]; slot = (slot + 1) & (room - 1))
@@ -2250,7 +2268,7 @@ void MeshRenderer::Wear(const WearLook& look) {
   e.instance.wear[1] = static_cast<float>(look.count) + (look.dirt ? 0.25f : 0.0f);  // [unit dirt] (a quarter: its dirt's rows follow the marks)
   if (look.grime) e.instance.wear[1] += 0.5f, grimeWanted_ = true;  // [grime] (a half: its grime's rows follow those)
   e.instance.wear[2] = look.general;
-  e.instance.wear[3] = look.snow;
+  if (!factory_flow::on || e.instance.wear[3] > -9.f) e.instance.wear[3] = look.snow;  // ([factoryflow] not over a carried product's frame)
   const int rows = look.count * 3 + (look.dirt ? kDirtRows : 0) + (look.grime ? kGrimeRows : 0);  // ([grime])
   if (rows > 0) {
     wears_.push_back({entries_.size() - 1, rows, wearRows_.size(), -1});

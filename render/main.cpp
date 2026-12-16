@@ -1056,6 +1056,7 @@
 #include "debug_draw.h"
 #include "decals.h"
 #include "effects.h"
+#include "factory_flow.h"  // [factoryflow]
 #include "frame.h"
 #include "gfx.h"
 #include "hang_dump.h"  // [hangdump]
@@ -1875,6 +1876,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     } else if (a == "--frames") o->frames = atoi(v);
     else if (a == "--card-memory") o->cardMemoryMB = std::max(0, atoi(v));  // [gtx1080]
     else if (a == "--shipped-shaders") WorldPicture::SetShippedShaderCache(v);  // [firststart]
+    else if (a == "--factory-flow") factory_flow::Load(v);  // [factoryflow] <folder>: the private Cybran factory flow's data (factory_flow.h)
     else if (a == "--low-latency-switch") o->lowLatencySwitch = atoi(v);
     else if (a == "--vsync-switch") o->vsyncSwitch = atoi(v);
     else if (a == "--sync-interval") o->syncInterval = atoi(v);
@@ -5550,6 +5552,7 @@ int main(int argc, char** argv) {
       // AddFrame below; unit_wear.h says which field goes where)
       CpuTimes::Part("effects");
       effects.Queue(std::move(effectEvents));
+      if (factory_flow::on) factory_flow::Route(frame, playTick);  // [factoryflow] (its copy of the frame routed before the effects: they read its docks)
       effects.Update(playTick, frame);
       CpuTimes::Part(nullptr);
       if (static FILE* fxHash = getenv("MOHO64_DEBUG_FXHASH") ? fopen(getenv("MOHO64_DEBUG_FXHASH"), "w") : nullptr; fxHash) {  // [fxthreads]
@@ -5564,7 +5567,7 @@ int main(int argc, char** argv) {
       static const float usual = world.water.fxMirrorStrength;
       world.water.fxMirrorStrength = frameCount % blinkPictures == 3 ? opt.fxMirrorBlinkStrength : usual;
     }
-    if (playing) world.AddFrame(frame, armyColors);
+    if (playing) world.AddFrame(factory_flow::on ? factory_flow::Routed(frame, playTick) : frame, armyColors);  // ([factoryflow] its routed copy)
     if (dustTest)  // --movement-dust-test: its units on their loops
       world.AddFrame(dustTest->Update(havePlay ? playTick * 0.1 : static_cast<double>(time), [&](float x, float z) { return haveMap ? map.Height(x, z) : 0.0f; },
                                       haveMap && map.water.present ? map.water.elevation : -1e9f),

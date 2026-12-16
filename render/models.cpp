@@ -20,6 +20,7 @@
 #include "effect_files.h"
 #include "core/vfs.h"
 #include "sim/effect_aliases.h"
+#include "factory_flow.h"  // [factoryflow]
 #include "hitch_log.h"  // [hitches]
 #include "machinery.h"  // [machinery]
 #include "png.h"
@@ -389,6 +390,10 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   if (!said.empty()) fprintf(stderr, "render: mesh %s: a damaged .scm file, mended: %s\n", name.c_str(), said.c_str());
 
   const char* vertices = file.data() + vertexOffset;
+  // [factoryflow] a mesh of the private factory flow's (by its size, vertex count and hash as stood, before [scmmend], as the
+  // fork took them): the spare bytes after its vertices' bone index tagged (y 173 + the carried product, z when it is welded in)
+  std::string flowTagged;
+  if (factory_flow::on && factory_flow::TagVertices(standing, vertexCount, vertices, &flowTagged)) vertices = flowTagged.data();
   if (boundsMin) {
     *boundsMin = {1e30f, 1e30f, 1e30f};
     *boundsMax = {-1e30f, -1e30f, -1e30f};
