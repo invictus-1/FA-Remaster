@@ -128,6 +128,10 @@ class FxMirror;  // [fxmirror] fx_mirror.h
 class Particles {
  public:
   Particles(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures) : device_(device), vfs_(vfs), textures_(textures) {}
+  ~Particles();  // [keepdefault] (the kept particles' card buffer let go of: a world made by WorldPicture::Open sits on the
+                 // real device, which only a LoadingDevice's LetGo would have cleared)
+  Particles(const Particles&) = delete;
+  Particles& operator=(const Particles&) = delete;
   bool Init(std::string* error);
 
   // The map's water, for emitters that keep to its surface: its level, and the ground's height at a
@@ -248,7 +252,9 @@ class Particles {
   // fit that way (some 1.5 million) or no buffer could be made.
   // liveParticles then counts a few that are over too. The viewer's --particles-kept. MOHO64_DEBUG_PARTKEEP: what lies on
   // the card held against what lives, each frame.
-  bool keepOnCard = false;
+  // [keepdefault] on by default from 12-15 (late in replay 42 from far up: the frame's thread -2.25 / -2.0 ms, the card 8.1 -> 5.3 ms;
+  // the pictures the same; MOHO64_DEBUG_PARTKEEP 0 sets differ late in it). The viewer's --no-particles-kept as before.
+  bool keepOnCard = true;
   void Gather();
   void DrawSmokeShadow(const View& sunView);
   // [fxmirror] The particles as the water mirrors them (World::waterFxMirror; fx_mirror.h): before Draw, into the

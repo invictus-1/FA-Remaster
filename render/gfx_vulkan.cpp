@@ -691,6 +691,7 @@ class VulkanDevice final : public Device {
   void DrawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instances) override;
   // [gpuscenery] card buffers and indirect draws (gfx.h)
   bool IndirectDraws() const override { return true; }
+  uint64_t MostShaderBufferBytes() const override { return props_.limits.maxStorageBufferRange; }  // [keepdefault]
   void UpdateBufferRange(Buffer buffer, uint32_t offset, const void* data, uint32_t size) override;
   bool UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, size_t count) override;  // [partkeep]
   void DrawIndexedIndirect(Buffer arguments, uint32_t offset) override;

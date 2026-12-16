@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "build_effects.h"
+#include "factory_flow.h"  // [factoryflow]
 #include "json.h"
 #include "particles.h"
 #include "ribbons.h"
@@ -312,6 +313,9 @@ void Machinery::Begin(double clock, bool first, Vec3 eye) {
 }
 
 float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, const Quat& turn, const std::string& faction, Pose* pose) {
+  // [factoryflow] (an upgrade the private factory flow marks with a fake bone: drawn by its own rows, mesh_renderer BuildRows)
+  if (factory_flow::on && pose && pose->nowCount == 1 && pose->now[0].position[1] == -2016.f) return -1;
+  if (factory_flow::on && pose && pose->nowCount == 1 && pose->now[0].bone == 71 && pose->now[0].position[1] == -1906.f) return -1;
   const MachinerySpec& spec = *model.machinery;
   // (far off: not worked out; the unit is let go at the next Begin, its emitters stopped, and comes back at rest when near)
   if (Length(at - eye_) > kFar) return -1;
@@ -343,7 +347,13 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
         printf("render: wheels: unit %u at %.1f s has travelled %.2f, its treads' scroll %.4f %.4f\n", unit.id, clock_, s.travel, unit.treads[0], unit.treads[1]);
     }
   }
-  const float w = s.work * s.work * (3 - 2 * s.work);  // (eased)
+  // [factoryflow] a Cybran factory whose deck follows its product (factory_flow DeckOrders): at work, its parts at the product's phase
+  const factory_flow::DeckOrders::Command* cmd = nullptr;
+  if (factory_flow::on)
+    if (const auto c = factory_flow::DeckOrders::current.find(unit.id); c != factory_flow::DeckOrders::current.end()) cmd = &c->second;
+  const bool follow = cmd != nullptr;
+  const float phase05 = follow ? cmd->t : 0;
+  const float w = follow ? 1.f : s.work * s.work * (3 - 2 * s.work);  // (eased)
   const float offset = UnitOffset(unit.id);
   auto cycle = [&](const MachinerySpec::Motion& m) { return Fraction(clock_ / m.period + m.phase + offset); };
 
@@ -380,7 +390,7 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     Vec3 move, workMove, scale{1, 1, 1}, workScale{1, 1, 1};
     bool idleHidden = false, workHidden = false;
     if (w < 1) Evaluate(part.idle, cycle(part.idle), &r, &move, &idleHidden, &scale);
-    if (w > 0) Evaluate(part.work, cycle(part.work), &workR, &workMove, &workHidden, &workScale);
+    if (w > 0) Evaluate(part.work, follow ? (cmd->harbor ? phase05 : phase05 * .5f) : cycle(part.work), &workR, &workMove, &workHidden, &workScale);  // ([factoryflow])
     r = Nlerp(r, workR, w);
     move = Lerp(move, workMove, w);
     if (part.wheelRadius > 0) {  // [wheels] (rolling forward its top goes forward: about +x, the model's y toward its z)
@@ -391,6 +401,10 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     }
     scaled[i] = Lerp(scale, workScale, w);
     hidden[i] = w >= 0.5f ? workHidden : idleHidden;
+    if (follow && cmd->rollback && model.bones.size() == 236 && part.bone >= 220 && (part.bone < 224 || part.bone >= 226)) {  // [factoryflow] (rolled back: its weld rays off)
+      hidden[i] = true;
+      scaled[i] = {0, 0, 0};
+    }
     // the parent as posed now (the simulation's bone, or a part before this one), and this part on it as it stands to it
     // at rest, turned and moved about its head in the parent's axes at rest
     Vec3 pp;
@@ -408,6 +422,22 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     const Vec3 relP = Rotate(back, rest.position + move - restParent.position);
     turned[i] = Mul(pq, relQ);
     placed[i] = pp + Rotate(pq, relP);
+    if (follow && !cmd->harbor && rest.name.find("transfer_claw") != std::string::npos) {  // [factoryflow] the jaws spread to the carried product's width
+      auto c = factory_flow::cargo80::host.find(unit.id);
+      if (c != factory_flow::cargo80::host.end()) {
+        float t = 1 + 432 * phase05;
+        float blend = factory_flow::Step(t, 98, 115) * (1 - factory_flow::Step(t, 180, 193));
+        placed[i].x += (placed[i].x < 0 ? -1 : 1) * (factory_flow::cargo80::span[c->second] - .24145f) * blend * toModel;
+      }
+    }
+    if (factory_flow::on && parent == 0 && model.bones.back().name == "reactorpontoon") {  // [factoryflow] a shipyard's pontoons plunge as its hull leaves
+      const auto it = factory_flow::DeckOrders::basin.find(unit.id);
+      if (it != factory_flow::DeckOrders::basin.end()) {
+        const float k = it->second;
+        if (rest.name == "outerpontoon" || rest.position.x * model.scale < -3.f) placed[i].y -= 3.20f * k * toModel;
+        else placed[i].x += (spec.parts.size() >= 56 ? 2.10f : 1.45f) * k * toModel;
+      }
+    }
     // [buildarms] turned toward what is built, by its work: its axis onto the way to the target (the shortest turn)
     if (part.aim.at >= 0 && w > 0) {
       Vec3 tp;
@@ -436,6 +466,33 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     }
   }
 
+  // [factoryflow] A rigid emitter has a curved path between keys. Solve AFTER interpolation.
+  if (follow && model.scale > 0 && model.bones.size() == 236 && spec.parts.size() == 165 && model.bones[214].name == "foundry_cradle" &&
+      model.bones[234].name == "finish") {
+    auto weld = [&](int ray, int tool, Vec3 offset) {
+      const int r = ray - 71, a = tool - 71;
+      if (spec.parts[r].bone != ray || spec.parts[a].bone != tool || spec.parts[r + 1].bone != ray + 1 || scaled[r].x < 1.e-6f) return;
+      const Vec3 start = placed[a] + Rotate(turned[a], offset * (1.f / model.scale));
+      const Vec3 d = placed[r + 1] - start;
+      const float length = Length(d);
+      if (length < 1.e-6f) return;
+      placed[r] = start;
+      scaled[r].z = length * model.scale;
+      const Vec3 current = Rotate(turned[r], {0, 0, 1}), aim = Normalize(d);
+      const Vec3 axis = Cross(current, aim);
+      const float w = 1.f + Dot(current, aim);
+      if (w <= 1.e-5f) return;
+      const float k = 1.f / std::sqrt(Dot(axis, axis) + w * w);
+      turned[r] = Mul(Quat{axis.x * k, axis.y * k, axis.z * k, w * k}, turned[r]);
+    };
+    weld(220, 218, {.105f, -.043f, 0});
+    weld(222, 218, {.105f, -.043f, 0});
+    weld(226, 224, {-.105f, -.043f, 0});
+    weld(228, 224, {-.105f, -.043f, 0});
+    weld(230, 176, {0, -.236f, 0});
+    weld(232, 185, {0, -.349f, 0});
+    weld(234, 185, {0, -.349f, 0});
+  }
   std::vector<FrameBone> links;  // [wires]
   if (!spec.wires.empty()) {
     const bool near = Length(at - eye_) <= kWiresTo * std::max(Length(model.boundsMax - model.boundsMin) * model.scale, 1.0f);
@@ -546,6 +603,21 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
     glowLists_.emplace_back(static_cast<size_t>(hi - lo + 1), 1.0f);
     std::vector<float>& gl = glowLists_.back();
     for (const MachinerySpec::Glow& g : spec.glowParts) gl[static_cast<uint32_t>(g.bone) - lo] = Pulse(g.timing, clock_, offset, w);
+    if (factory_flow::on)  // [factoryflow] the sequence lamps: dim, and on an air or naval deck at work running along its side
+      for (const auto& g : spec.glowParts) {
+        const std::string& n = model.bones[g.bone].name;
+        if (n.find("sequence_") == std::string::npos) continue;
+        float b = .075f;
+        if (follow && cmd->harbor) {
+          const auto& d = factory_flow::DeckOrders::docks.at(unit.id);
+          const float t = d.frame - (d.row->frames - 192);
+          if (t >= 106 && t <= 191 && (n.find("east") != std::string::npos) == (d.sign == 1)) {
+            const float a = std::fmod((t - 106) / 23.f + 1.f - .24f * float(n.back() - '1'), 1.f);
+            b += .925f * std::pow(std::max(0.f, 1.f - std::abs(a - .18f) / .18f), .65f);
+          }
+        }
+        gl[g.bone - lo] = b;
+      }
     pose->glows = gl.data();
     pose->glowFrom = lo;
     pose->glowCount = hi - lo + 1;
@@ -556,6 +628,28 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
   // [buildarms] its parts' build beams while it builds (the first view: the ribbons' beams are the frame's, drawn in each)
   if (first_ && w > 0.5f && ribbons_) {
     auto world = [&](Vec3 p) { return at + Rotate(turn, p * model.scale); };
+    if (follow && cmd->harbor) {  // [factoryflow] an air or naval deck's torches on its product, by the product's track (contacts.bin)
+      const auto& dock = factory_flow::DeckOrders::docks.at(unit.id);
+      const auto& row = *dock.row;
+      unsigned step = (unsigned)std::max(0.f, dock.frame);
+      if (!dock.cancel && step < row.frames - 1)
+        for (unsigned j = 0; j < row.n; ++j) {
+          auto& t = row.heads[j];
+          unsigned i = t.bone;
+          unsigned f = 3 + j * 3;
+          if (i >= spec.parts.size() || hidden[i]) continue;
+          auto valid = [&](unsigned k) { return row.track[k][f] || row.track[k][f + 1] || row.track[k][f + 2]; };
+          if (!valid(step) || !valid(step + 1)) continue;
+          Vec3 offset{t.pivot[0], t.pivot[1], t.pivot[2]};
+          Vec3 tip = world(placed[i] + Rotate(turned[i], offset * toModel));
+          Vec3 end = world(Vec3{row.sample(dock.frame, f) * dock.sign, row.sample(dock.frame, f + 1), row.sample(dock.frame, f + 2) * dock.sign} * toModel);
+          const float length = Length(tip - end);
+          if (length < .002f || length > 12.f) continue;
+          if (!ribbons_->Beam("/effects/emitters/build_beam_01_emit.bp", tip, end, faction))
+            ribbons_->PlainBeam(tip, end, Vec3{1.f, .14f, .04f}, row.host[6] == '2' ? .014f : .028f);
+          if (build_ && build_->On()) build_->AddBeam(tip, end, faction, {1.f, .13f, .045f}, (uint64_t(unit.id) << 32) ^ uint64_t(0x6000 + j));
+        }
+    }
     for (size_t i = 0; i < spec.parts.size(); ++i) {
       const MachinerySpec::Part& part = spec.parts[i];
       if (part.beams.empty() || hidden[i]) continue;

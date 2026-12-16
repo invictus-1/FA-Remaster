@@ -390,6 +390,10 @@ class WorldPicture {
   // (Chris, 2026-11-17). Off: the mirror as this renderer drew it before (seen low over the sea the water mirrors mostly
   // the sky there). With ray tracing on it changes nothing. May be set at any time. A player's option, if one is wanted.
   void SetStrongWaterMirror(bool on);
+  // [keepdefault] The particles kept on the card from frame to frame, only the newborn sent (Particles::keepOnCard): ON at
+  // first (12-15: late in a big battle the frame's thread about 2 ms less, the card about 2.8 ms; the same picture). Off: all
+  // that live sent each frame, as before. May be set at any time (the next frame gathers the other way).
+  void SetParticlesKept(bool on);
   // The game's effects remastered (the visuals track's files where it has made some: true, as at
   // first) or as the original has them (false). A player's option.
   void SetRemasteredEffects(bool on);

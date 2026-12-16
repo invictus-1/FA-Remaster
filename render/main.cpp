@@ -674,6 +674,9 @@
 //           back by the ground, the hills and what stands on them, from probes the rays update
 // --ray-view  ray tracing's check view (ray_scene.h, World::rayView; where the device can): a ray from the camera
 //           through each pixel into the ray tracing scene, the sun's shadow by another, in place of the picture
+// --cinematic   [cinematic] Astra's Takumi lighting as an option beside Modern (cinematic.h; with --sky-tables and her air);
+//               off unless given
+// --dense-branch-shields  [densebranch] Astra's Cybran shield pattern, shown where hit; off unless given
 // --sky-tables  the sky from tables of the atmosphere (sky.h, World::skyTables; modern look, a time of day): light
 //           scattered many times over and the planet's shadow
 // --contact-shadows  contact shadows (World::contactShadows; modern look): small shadows the sun's maps cannot hold
@@ -772,7 +775,8 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
-// --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard)
+// --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard);
+//           the default since 12-15 [keepdefault]; --no-particles-kept as before (all that live sent each frame)
 // --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
 //           frames' thread alone, n that many runs, 0 as many as there are threads
 // --light-table-threads <n>  [tablethreads] the lights' ground tables and second tables made on the pool (Lights::
@@ -1052,6 +1056,7 @@
 #include "debug_draw.h"
 #include "decals.h"
 #include "effects.h"
+#include "factory_flow.h"  // [factoryflow]
 #include "frame.h"
 #include "gfx.h"
 #include "hang_dump.h"  // [hangdump]
@@ -1085,6 +1090,7 @@
 #include "world_picture.h"
 #include "load_test.h"  // [bgload]
 #include "recover_test.h"  // [devicelost]
+#include "cinematic.h"  // [cinematic]
 #include "core/trace.h"  // [tracy]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -1132,7 +1138,7 @@ struct Options {
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
-  bool particlesKept = false;           // --particles-kept [partkeep]
+  bool particlesKept = true;            // --particles-kept, --no-particles-kept [partkeep] ([keepdefault])
   int jobsAwake = -1;                   // --jobs-awake [mcrec] (-1: Jobs' own)
   int cardScenery = -1;                 // --card-scenery 2, --no-card-scenery 0 [gpuscenery] [step2b] (-1: World's own)
   bool groundChanges = true;            // --no-ground-changes
@@ -1158,6 +1164,8 @@ struct Options {
   bool contactShadows = false;          // --contact-shadows
   int halfOcclusion = -1;               // --ao-half 1, --no-ao-half 0 [step2b] (-1: World's own)
   bool skyTables = false;               // --sky-tables
+  bool cinematic = false;               // --cinematic [cinematic]
+  bool denseBranchShields = false;      // --dense-branch-shields [densebranch]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
   bool rayReflections = false;          // --ray-reflections
@@ -1644,6 +1652,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ao-half") o->halfOcclusion = 1;  // [step2b]
     else if (a == "--no-ao-half") o->halfOcclusion = 0;
     else if (a == "--sky-tables") o->skyTables = true;
+    else if (a == "--dense-branch-shields") o->denseBranchShields = true;  // [densebranch]
+    else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--bounce") o->bounce = true;
     else if (a == "--ray-reflections") o->rayReflections = true;
@@ -1814,6 +1824,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--lights-ahead") o->lightsAhead = true;  // [beside]
     else if (a == "--no-lights-ahead") o->lightsAhead = false;  // [thrdefault] (as before 12-15)
     else if (a == "--particles-kept") o->particlesKept = true;  // [partkeep]
+    else if (a == "--no-particles-kept") o->particlesKept = false;  // [keepdefault] (as before 12-15)
     else if (a == "--unexplored") o->unexplored = true;
     else if (a == "--ranges") o->ranges = true;
     else if (a == "--ping-test") o->pingTest = true;  // [pings]
@@ -1865,6 +1876,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     } else if (a == "--frames") o->frames = atoi(v);
     else if (a == "--card-memory") o->cardMemoryMB = std::max(0, atoi(v));  // [gtx1080]
     else if (a == "--shipped-shaders") WorldPicture::SetShippedShaderCache(v);  // [firststart]
+    else if (a == "--factory-flow") factory_flow::Load(v);  // [factoryflow] <folder>: the private Cybran factory flow's data (factory_flow.h)
     else if (a == "--low-latency-switch") o->lowLatencySwitch = atoi(v);
     else if (a == "--vsync-switch") o->vsyncSwitch = atoi(v);
     else if (a == "--sync-interval") o->syncInterval = atoi(v);
@@ -2550,6 +2562,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (!opt.logSinkTest.empty() && !InstallLogSinkTest(opt.logSinkTest)) return 2;  // [logsink]
+  if (opt.cinematic) cinematicLight = 3;  // [cinematic] (before any pipeline is made)
+  if (opt.denseBranchShields) denseBranchShields = true;  // [densebranch]
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;
@@ -2700,6 +2714,7 @@ int main(int argc, char** argv) {
     t.cycles = opt.loadCycles;
     t.settings = opt.settings;
     t.hitchLog = opt.hitchLog;
+    t.particlesKept = opt.particlesKept;  // [keepdefault]
     t.backdrop = opt.loadBackdrop;
     t.gameLooks = opt.loadGameLooks;
     t.holdLooks = opt.loadHold;
@@ -2768,6 +2783,7 @@ int main(int argc, char** argv) {
     cam.pitch = 0.9f;
     auto shoot = [&](const char* what, const std::string& map) {
       WorldPicture p;
+      p.SetParticlesKept(opt.particlesKept);  // [keepdefault]
       p.SetVulkan(opt.vulkan);
       p.UseWindow(window->Handle());
       std::string why;
@@ -2791,6 +2807,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   WorldPicture picture;
+  picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
   std::unique_ptr<Window> pictureWindow;  // --picture-window
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again
@@ -3296,6 +3313,10 @@ int main(int argc, char** argv) {
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
+  if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
+    world.air.dust = .00044f, world.air.thinsOver = 72.f, world.air.skyInAir = .83f, world.air.sunInAir = .9f;
+    world.air.sunForward = .68f, world.air.pointsInAir = 5.1f, world.air.lampsInAir = 51.f;
+  }
   if (opt.airDust >= 0) world.air.dust = opt.airDust;
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;
   if (opt.airLamps >= 0) world.air.lampsInAir = opt.airLamps;
@@ -5531,6 +5552,7 @@ int main(int argc, char** argv) {
       // AddFrame below; unit_wear.h says which field goes where)
       CpuTimes::Part("effects");
       effects.Queue(std::move(effectEvents));
+      if (factory_flow::on) factory_flow::Route(frame, playTick);  // [factoryflow] (its copy of the frame routed before the effects: they read its docks)
       effects.Update(playTick, frame);
       CpuTimes::Part(nullptr);
       if (static FILE* fxHash = getenv("MOHO64_DEBUG_FXHASH") ? fopen(getenv("MOHO64_DEBUG_FXHASH"), "w") : nullptr; fxHash) {  // [fxthreads]
@@ -5545,7 +5567,7 @@ int main(int argc, char** argv) {
       static const float usual = world.water.fxMirrorStrength;
       world.water.fxMirrorStrength = frameCount % blinkPictures == 3 ? opt.fxMirrorBlinkStrength : usual;
     }
-    if (playing) world.AddFrame(frame, armyColors);
+    if (playing) world.AddFrame(factory_flow::on ? factory_flow::Routed(frame, playTick) : frame, armyColors);  // ([factoryflow] its routed copy)
     if (dustTest)  // --movement-dust-test: its units on their loops
       world.AddFrame(dustTest->Update(havePlay ? playTick * 0.1 : static_cast<double>(time), [&](float x, float z) { return haveMap ? map.Height(x, z) : 0.0f; },
                                       haveMap && map.water.present ? map.water.elevation : -1e9f),

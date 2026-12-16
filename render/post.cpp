@@ -1,5 +1,7 @@
 #include "post.h"
 
+#include "cinematic.h"  // [cinematic]
+
 #include <algorithm>
 #include <cstring>
 
@@ -261,6 +263,7 @@ float PS(float4 position : SV_Position) : SV_Target {
 
 bool Post::Init(std::string* error) {
   std::string source = std::string(kViewShaderBlock) + kShader;
+  ApplyCinematic(&source, CinematicPart::kPresent);  // [cinematic] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = "present";
   pd.vertexSource = pd.pixelSource = source;

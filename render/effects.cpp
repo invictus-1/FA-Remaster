@@ -17,6 +17,7 @@
 #include "jobs.h"  // [fxthreads]
 #include "effect_files.h"
 #include "exhausts.h"  // (unitsfx)
+#include "factory_flow.h"  // [factoryflow]
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -987,6 +988,10 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
       break;
     case Kind::Beam:
     case Kind::TextureBeam: {
+      // [factoryflow] (the simulation's build beams of an air or naval factory whose deck follows its product: its own beams stand in)
+      if (factory_flow::on && e.buildBeam && !factory_flow::DeckOrders::docks.empty() &&
+          (factory_flow::DeckOrders::docks.count(e.entity) || factory_flow::DeckOrders::docks.count(e.entity2)))
+        break;
       if (!here || hidden) break;  // made but not yet put anywhere, or its weapon's beam is off, or not seen
       Vec3 end;
       Quat unused;
