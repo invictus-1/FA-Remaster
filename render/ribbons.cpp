@@ -217,7 +217,8 @@ const Ribbons::Kind* Ribbons::Asked(const Kind* kind, const std::string& as) {
     if (it == played->end()) {
       EffectPlayed p;
       p.path = path, p.blend = kind->blend, p.first = now_, p.band = kind->trail ? 2 : 1;
-      p.ours = EffectFile(*vfs_, path, true) != path;
+      // (remastered: the file the kind was read from, a faction's own included; the shared path's otherwise)
+      p.ours = kind->file.empty() ? EffectFile(*vfs_, path, true) != path : kind->file.starts_with(std::string(kRemasteredEffects) + "/");
       it = played->insert(played->end(), p);
     }
     if (kind->trail || !it->count) ++it->count;  // (a beam is asked for each frame)
@@ -261,6 +262,7 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
   if (known != kinds_.end()) return known->second.get();
   Kind* kind = kinds_.emplace(key, std::make_unique<Kind>()).first->second.get();
   const std::string file = own ? FactionEffectFile(path, faction) : moho::Vfs::Normalize(EffectFile(*vfs_, path, remastered));
+  kind->file = file;
   auto text = vfs_->ReadFile(file);
   BpValue v;
   if (!text || !ReadBlueprintFile(*text, &v)) {

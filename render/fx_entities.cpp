@@ -3472,11 +3472,15 @@ void FxEntities::Advance(double now) {
         e->layer = layer;
         const int code = m.terrainCode ? m.terrainCode(at.x, at.z) : -1;
         const int oldCode = e->terrainCode;
-        e->terrainCode = code;
+        // ([movelayer] told only on the ground, land or seabed: water and air effects follow their layer, not the seabed's
+        // material under a ship or an aircraft, which stopped their wakes (FAF's treads skip Air and Water, not Seabed); the
+        // type kept is the one told, so a unit coming ashore is told the land's)
+        const bool told = code != oldCode && (layer == "Land" || layer == "Seabed");
+        if (told) e->terrainCode = code;
         // (the scripts may make what moves the list: the unit is looked for again after each call)
         for (const auto& h : horz) event(id, "OnMotionHorzEventChange", kHorz[h.first], kHorz[h.second]);
         if (layer != oldLayer) event(id, "OnLayerChange", layer, oldLayer);
-        if (code != oldCode) {
+        if (told) {
           lua_getglobal(L, "__fxTerrainChange");
           lua_pushnumber(L, id);
           lua_pushnumber(L, code);

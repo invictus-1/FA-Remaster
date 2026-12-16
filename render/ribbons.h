@@ -129,6 +129,7 @@ class Ribbons {
     float uShift = 0, vShift = 0;  // how fast the texture slides, per second
     float life = 1;                // trails: how long a place stays, seconds
     std::string rampPath;          // trails: the colour ramp's file
+    std::string file;              // [effectspage] the blueprint file it was read from (a faction's own, the remastered or the game's)
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     float tried[4] = {0, 0, 0, 0}; // [effectspage] rgb: another colour (0 its own), w: 1 + how strong (0: as ever)

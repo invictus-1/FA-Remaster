@@ -490,10 +490,11 @@ void FxStand::SetGround(std::function<float(float, float)> terrain, bool water, 
 }
 
 void FxStand::Fire(World& world, Side& side, double now, Vec3 from) {
-  (void)now;
+  // ([burstclock] each emitter of the stand dated by the stand's own clock, not the particles' last update: after the
+  // particles are cleared that reads 0, and a short burst begun then was over before its first frame)
   const Quat turn = Facing(Normalize(setup_.to - setup_.from));
   for (const std::string& t : polyTrails_) side.trails.push_back(world.ribbons.StartTrail(t, from, shotFaction_));
-  for (const std::string& e : fxTrails_) side.carried.push_back(world.particles.Start(EmitterPath(e), from, turn, 1, -1, true, shotFaction_));
+  for (const std::string& e : fxTrails_) side.carried.push_back(world.particles.Start(EmitterPath(e), from, turn, 1, now, true, shotFaction_));
   side.flying = true;
   side.scatter = Vec3{0, 0, 0};
   if (setup_.scatter > 0) {  // [dents] (somewhere within the scatter, evenly over its disc)
@@ -558,7 +559,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
       side.emitters.clear();
       if (!fxEmitters_.empty()) {
         const Vec3 at = place(setup_.at, side);
-        for (const std::string& e : fxEmitters_) side.emitters.push_back(world.particles.Start(e, at, Quat{}, 1, -1, false, setup_.faction));
+        for (const std::string& e : fxEmitters_) side.emitters.push_back(world.particles.Start(e, at, Quat{}, 1, now, false, setup_.faction));  // [burstclock]
       }
       if (entities_ && !shieldUnit_.empty()) {  // the shield up (its hits follow, below)
         const Vec3 base = place(setup_.at, side);
@@ -777,7 +778,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
         side.carried.clear();
         for (uint32_t e : side.emitters) world.particles.Stop(e);
         side.emitters.clear();
-        for (const std::string& e : impact_) side.emitters.push_back(world.particles.Start(EmitterPath(e), to, turn, 1, -1, false, shotFaction_));
+        for (const std::string& e : impact_) side.emitters.push_back(world.particles.Start(EmitterPath(e), to, turn, 1, now, false, shotFaction_));  // [burstclock]
         world.RockHit(to, 0.25f, (to - from) * (1 / length));  // [rockhits] (a shell's direct hit: a rock it lands on, or beside, chips; World::rockHits)
         if (setup_.hit == "land" && setup_.dent > 0) world.DentGround(to, setup_.dent);  // [dents] (with deep tracks)
         if (entities_) {  // what its impact makes (a nuke's explosion)
