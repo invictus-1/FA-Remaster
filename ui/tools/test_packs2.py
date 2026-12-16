@@ -471,23 +471,25 @@ def test_world():
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
     check(code != 0 and "maps_j/R/R_scenario.lua: not in its LICENCES.JSON" in text, "the maps kind: a file missing from the record, refused")
     put(os.path.join(jm, "R", "env", "rock.bp"), b"PropBlueprint { }")
+    put(os.path.join(jm, "R", "env", "rock_albedo.dds"), b"tex")
     rec = {"R.scmap": {"licence": "own", "source": "x", "original_derived": "stock_heights", "basis": "test"},
-           "R_scenario.lua": {"licence": "own", "source": "x", "original_derived": "stock_map", "basis": "test"},
-           "env/rock.bp": {"licence": "own", "source": "x", "original_derived": "stock_map", "basis": "test"}}
+           "R_scenario.lua": {"licence": "own", "source": "x", "original_derived": "stock_data", "basis": "test"},
+           "env/rock.bp": {"licence": "own", "source": "x", "original_derived": "stock_data", "basis": "test"},
+           "env/rock_albedo.dds": {"licence": "own", "source": "x", "original_derived": "stock_data", "basis": "test"}}
     put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
-    check(code != 0 and "env/rock.bp: stock_map is only for" in text and "R_scenario.lua" not in text,
-          "stock_map: taken for the map's own scenario, refused for any other file")
-    rec["env/rock.bp"] = {"licence": "own", "source": "x", "original_derived": False}
-    rec["R_scenario.lua"] = {"licence": "own", "source": "x", "original_derived": "stock_map"}
+    check(code != 0 and "env/rock_albedo.dds: stock_data is only for data files" in text and "rock.bp" not in text
+          and "R_scenario.lua" not in text, "stock_data: taken for a script and a blueprint, refused for a texture")
+    rec["env/rock_albedo.dds"] = {"licence": "own", "source": "x", "original_derived": False}
+    rec["R_scenario.lua"] = {"licence": "own", "source": "x", "original_derived": "stock_data"}
     put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
-    check(code != 0 and "stock_map without a basis" in text, "stock_map without a basis: refused")
+    check(code != 0 and "stock_data without a basis" in text, "stock_data without a basis: refused")
     rec["R_scenario.lua"]["basis"] = "test"
     put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "ms.fapack"), "--made", MADE)
     si, _ = listing(os.path.join(out, "ms.fapack")) if code == 0 else ({}, None)
-    check(code == 0 and si.get("maps_stock_map") == 1 and si.get("maps_stock_heights") == 1, "stock_map with its basis: packed and counted")
+    check(code == 0 and si.get("maps_stock_data") == 2 and si.get("maps_stock_heights") == 1, "stock_data with its basis: packed and counted")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
