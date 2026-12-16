@@ -43,6 +43,7 @@
 #include "maui/control.h"
 #include "maui/texture_info.h"
 #ifdef MOHO64UI_WORLD_PICTURE
+#include "render/cinematic.h"  // (the read-back backdrop: Dense Branch Shields, the Lighting Prototype)
 #include "render/remasters.h"
 #include "render/view.h"
 #include "render/world_picture.h"
@@ -973,9 +974,15 @@ int main(int argc, char** argv) {
 #ifdef MOHO64UI_WORLD_PICTURE
     // (Not while the window's picture lives: its worlds keep the samples they were made with; it is made anew for
     // other ones when no game's world shows in it, GameSession::EnsureWindowPicture.)
-    if (!session.DrawsToWindow()) render::gSceneSamples = ui::Looks().SceneSamples();
+    // (and, the same way, the switches the player's Dense Branch Shields and Lighting Prototype set: a game's own picture
+    // may have left others, GameSession's read-back OpenPicture)
+    if (!session.DrawsToWindow()) {
+      render::gSceneSamples = ui::Looks().SceneSamples();
+      render::denseBranchShields = ui::Looks().denseShields;
+      render::SetLightPrototype(static_cast<render::LightPrototype>((std::min)(2, (std::max)(0, ui::Looks().lightPrototype))));
+    }
 #endif
-    if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow);
+    if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow, ui::Looks().lightPrototype);
   };
   // The front end's state. A new one is made when a game is left (the original makes a new state
   // for every change between front end and game, FA exe 0x885de0).

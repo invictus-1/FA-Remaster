@@ -779,6 +779,13 @@ struct LookSettings {
   // it in our viewer matches hers and Chris says). Taken when the window's picture is made: a change shows from the
   // next map, as the anti-aliasing does. Console remaster_dense_shields 0|1.
   bool denseShields = false;
+  // Lighting Prototype (Astra) (the renderer's request 96, render c775dc65 [lightproto]; Chris 12-16: "have it be a
+  // option I can mess with in game ... add these as astras as a new cinematic prototype so when I do the big test I get
+  // another look"): 0 ours (the default); 1 her cinematic lighting, sky from tables and air on every map; 2 that and on
+  // SETONS_R her own Seton's light (her map is the only SETONS_R look). render::SetLightPrototype and WorldPicture::SetLightPrototype, taken when the
+  // window's picture is made (from the next map), as Dense Branch Shields. Console remaster_light_prototype
+  // off|cinematic|setons (0 / 1 / 2 too).
+  int lightPrototype = 0;
   // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; Chris to the renderer,
   // 2026-11-17: "Yes, default on"; an option by his rule that a new look keeps the earlier way): without ray tracing
   // the water mirrors land and rocks strongly, as the ray-traced mirror does (true, the default), or as the remaster

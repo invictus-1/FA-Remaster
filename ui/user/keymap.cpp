@@ -322,7 +322,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_sea_sparkle", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
-        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_dense_shields"};
+        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_dense_shields", "remaster_light_prototype"};
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
   }();
@@ -419,6 +419,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "denseShields");
   lua_pushboolean(L, looks.denseShields);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "lightPrototype");
+  lua_pushnumber(L, looks.lightPrototype);
   lua_rawset(L, -3);
   lua_pushstring(L, "strongWaterMirror");
   lua_pushboolean(L, looks.strongWaterMirror);
@@ -1663,6 +1666,13 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (v.rfind("EVEN", 0) == 0 || v == "0" || v.rfind("OFF", 0) == 0 || v.rfind("FALSE", 0) == 0) looks.cloudLayout = 0;
       else if (v.rfind("MIXED", 0) == 0 || v == "1" || v.rfind("ON", 0) == 0 || v.rfind("TRUE", 0) == 0) looks.cloudLayout = 1;
       else if (v.rfind("VARIED", 0) == 0 || v == "2") looks.cloudLayout = 2;
+      return;
+    }
+    if (key == "REMASTER_LIGHT_PROTOTYPE") {  // (Lighting Prototype (Astra): off, cinematic or setons; 0 / 1 / 2 too)
+      const std::string v = Upper(value);
+      if (v.rfind("OFF", 0) == 0 || v == "0") looks.lightPrototype = 0;
+      else if (v.rfind("CINEMATIC", 0) == 0 || v == "1") looks.lightPrototype = 1;
+      else if (v.rfind("SETONS", 0) == 0 || v == "2") looks.lightPrototype = 2;
       return;
     }
     if (key == "REMASTER_SHIELD_BEND") {  // (Shield Bending: off, subtle or full; 0 / 1 / 2 too)

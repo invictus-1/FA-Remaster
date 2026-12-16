@@ -47,7 +47,7 @@
 #include "sim/terrain.h"
 
 #ifdef MOHO64UI_WORLD_PICTURE
-#include "render/cinematic.h"  // (Dense Branch Shields: render::denseBranchShields, before the pipelines are made)
+#include "render/cinematic.h"  // (Dense Branch Shields, Lighting Prototype: switches taken before the pipelines are made)
 #include "render/json.h"
 #include "render/remasters.h"
 #include "render/view.h"
@@ -908,6 +908,7 @@ struct GameSession::WindowPicture {
   bool vulkan = false;  // what it was made with: the player's Graphics API, the scene's samples (gSceneSamples)
   int samples = 0;
   bool denseShields = false;  // (and Dense Branch Shields: render::denseBranchShields, read as the shields' pipelines are made)
+  int lightPrototype = 0;     // (and the Lighting Prototype: render::SetLightPrototype, read as pipelines and maps are made)
   // The world shown, and the map opening behind (Menu or Game; None: none).
   enum class Kind { None, Menu, Game, Left };  // (Left: the world of a game that is over, not shown)
   Kind shows = Kind::None;
@@ -1818,8 +1819,9 @@ void GameSession::KeepMenuMap(const std::string& map) {
   if (reopen) why = "MOHO64UI_FLIGHT_REOPEN";
   else if (!wp.picture.world()) why = "no world shown";
   else if (wp.pending == Kind::Game) why = "a game's map opening behind already";
-  else if (wp.vulkan != looks.vulkan || wp.samples != looks.SceneSamples() || wp.denseShields != looks.denseShields)
-    why = "the Graphics API, the anti-aliasing or the shields' pattern changed: the picture is made anew";
+  else if (wp.vulkan != looks.vulkan || wp.samples != looks.SceneSamples() || wp.denseShields != looks.denseShields ||
+           wp.lightPrototype != looks.lightPrototype)
+    why = "the Graphics API, the anti-aliasing, the shields' pattern or the lighting prototype changed: the picture is made anew";
   else if (!(wp.shownWith == game)) {
     char b[160];
     std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d; the game's %d, %d, %d", wp.shownWith.textureDetail,
@@ -4011,12 +4013,14 @@ bool GameSession::EnsureWindowPicture(bool remake) {
   const bool vulkan = Looks().vulkan;
   const int samples = Looks().SceneSamples();
   const bool denseShields = Looks().denseShields;
+  const int lightPrototype = Looks().lightPrototype;
   if (windowPicture_) {
     const WindowPicture& now = *windowPicture_;
-    if (!remake || (now.vulkan == vulkan && now.samples == samples && now.denseShields == denseShields) ||
+    if (!remake ||
+        (now.vulkan == vulkan && now.samples == samples && now.denseShields == denseShields && now.lightPrototype == lightPrototype) ||
         now.shows == WindowPicture::Kind::Game)
       return true;
-    Logf(LogLevel::Info, "moho64ui: the window's picture is made anew (the Graphics API, the anti-aliasing or the shields' pattern has changed)");
+    Logf(LogLevel::Info, "moho64ui: the window's picture is made anew (the Graphics API, the anti-aliasing, the shields' pattern or the lighting prototype has changed)");
     windowPicture_.reset();
     if (card_) card_->fresh = !card_->pixels.empty();  // (the new picture has none of it)
   }
@@ -4029,6 +4033,9 @@ bool GameSession::EnsureWindowPicture(bool remake) {
   made->vulkan = vulkan, made->samples = samples;
   // (no picture lives now: the shields' pipelines of the one made here are the first to read it)
   render::denseBranchShields = made->denseShields = denseShields;
+  made->lightPrototype = lightPrototype;  // (her shaders, sky and air; and her Seton's study, read when SETONS_R opens)
+  render::SetLightPrototype(static_cast<render::LightPrototype>(std::min(2, std::max(0, lightPrototype))));
+  if (lightPrototype != 0) made->picture.SetLightPrototype(lightPrototype);  // (off: -1 left, the worlds' sky and air as ever)
   made->picture.SetVulkan(vulkan);                                  // (the player's Graphics API)
   if (!shaderCache.empty()) made->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)
   if (cardImitationMB > 0) made->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)
@@ -4394,6 +4401,7 @@ uint32_t GameSession::KeptKey() const {
                        looks.fidelity, looks.shadows, looks.bloom, looks.photoLook, static_cast<int>(looks.upscale * 100), looks.SceneSamples(),
                        looks.season};
   add(parts, sizeof parts);
+  if (looks.lightPrototype != 0) add(&looks.lightPrototype, sizeof looks.lightPrototype);  // (Off: the key as before it)
   return h;
 }
 
@@ -5420,6 +5428,11 @@ void GameSession::OpenPicture() {
     if (releaseWorlds) releaseWorlds();
     render::denseBranchShields = Looks().denseShields;
   }
+  if (static_cast<int>(render::lightPrototype) != Looks().lightPrototype) {  // (the Lighting Prototype, likewise)
+    if (releaseWorlds) releaseWorlds();
+    render::SetLightPrototype(static_cast<render::LightPrototype>(std::min(2, std::max(0, Looks().lightPrototype))));
+  }
+  if (Looks().lightPrototype != 0) pic->picture.SetLightPrototype(Looks().lightPrototype);
   pic->picture.SetVulkan(Looks().vulkan);  // (the player's Graphics API)
   if (!shaderCache.empty()) pic->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)
   if (cardImitationMB > 0) pic->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)

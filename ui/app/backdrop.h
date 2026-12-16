@@ -65,7 +65,7 @@ class Backdrop : public BackdropSource {
   // `vulkan`: drawn with Vulkan in place of Direct3D 12 (the player's Graphics API);
   // `textureDetail`: WorldPicture::SetTextureDetail (the game's Texture Detail); `direct`: shown by
   // the window's own picture (see above), else made here on a thread of its own.
-  void Begin(bool vulkan, int textureDetail, bool direct = false);
+  void Begin(bool vulkan, int textureDetail, bool direct = false, int lightPrototype = 0);
   const std::string& map() const { return map_; }
   // Shown by the window's picture: begun so and not stopped.
   bool Direct() const { return direct_ && begun_ && running_; }
@@ -155,6 +155,7 @@ class Backdrop : public BackdropSource {
   std::atomic<bool> begun_{false};
   std::atomic<bool> vulkan_{false};
   std::atomic<int> textureDetail_{0};
+  std::atomic<int> lightPrototype_{0};  // (the Lighting Prototype: its picture's SetLightPrototype when not 0)
   bool direct_ = false;
   std::mutex mutex_;
   int wantW_ = 0, wantH_ = 0;      // the size asked for
