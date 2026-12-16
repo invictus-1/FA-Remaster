@@ -11,6 +11,7 @@
 #include "card_scenery.h"  // [gpuscenery]
 #include "frame.h"
 #include "gfx.h"
+#include "map_look.h"  // [m1finish]
 #include "models.h"
 #include "textures.h"
 #include "unit_wear.h"
@@ -41,6 +42,14 @@ struct Pose {
 class MeshRenderer {
  public:
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
+  // [m1finish] The overlay's prop finishes of the map in this world (map_look.h; World::Open sets them before Init): Init puts
+  // their blocks into the models' shaders when some prop has one, and forgets the models noted for the map before; none: the
+  // shaders and every draw as before.
+  PropFinishes finishes;
+  // [m1finish] A prop's model as the world loads it, with the blueprint it is drawn by and the one the map gives (PropFinishes::Of):
+  // its draws then give the shader its finish (kind6.y). Nothing without finishes in the shaders. On the world's thread, between
+  // frames.
+  void NoteFinish(const Model* model, const std::string& drawn, const std::string& given);
   MeshRenderer(gfx::Device* device, TextureCache* textures) : device_(device), textures_(textures) {}
   ~MeshRenderer();
   bool Init(std::string* error);
@@ -566,6 +575,9 @@ class MeshRenderer {
   std::vector<BuildVariant> lookVariants_;  // [unitlook] (as buildVariants_)
   std::string lookSource_;
   int lookMade_ = 0;
+  // [m1finish] (finishes: whether Init put their blocks in, and each noted model's code for kind6.y)
+  bool finishesIn_ = false;
+  std::unordered_map<const Model*, float> finishOf_;
 
   // [gpuscenery] The still scenery on the card (cardScenery; card_scenery.h): its record of the groups and its passes, whether
   // it picked this frame's, the views it picked for (the camera's first, then the cascades', in Prepare's order) and the

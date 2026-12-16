@@ -123,6 +123,31 @@ World::~World() {
   astraSetons.Close(device_);  // [setonsv123]
 }
 
+// [m1crest] [m1finish] A map prop's model, looked up once a kind (World::Open's map props, ReadSurroundScenery's): where the map's
+// look file gives its blueprint a crest (`crest`: MapLook::Crest), the crest's or its slope form's (that form not to be read: the
+// crest's); else, as before, the season's blueprint's. Its overlay finish noted (MeshRenderer::NoteFinish: nothing without one).
+static const Model* PropKindModel(ModelCache& models, MeshRenderer& meshes, const MapLook& look, const SeasonLook& seasonal, const std::string* crest,
+                                  const std::string& blueprint) {
+  if (!crest) {
+    const std::string drawn = seasonal.Prop(blueprint);
+    const Model* model = models.Blueprint(drawn);
+    meshes.NoteFinish(model, drawn, blueprint);
+    return model;
+  }
+  const Model* model = models.Blueprint(*crest);
+  const std::string* full = model->ok ? nullptr : look.CrestOfSlope(*crest);
+  if (full) {
+    fprintf(stderr, "render: the map's look file: %s cannot be read: %s drawn in its place\n", crest->c_str(), full->c_str());
+    model = models.Blueprint(*full);
+  }
+  if (!model->ok) {  // (neither form read: the map's own, as without the look file)
+    fprintf(stderr, "render: the map's look file: %s cannot be read: %s drawn\n", full ? full->c_str() : crest->c_str(), blueprint.c_str());
+    return PropKindModel(models, meshes, look, seasonal, nullptr, blueprint);
+  }
+  meshes.NoteFinish(model, full ? *full : *crest, full ? *full : *crest);
+  return model;
+}
+
 bool World::Open(const std::string& mapPath, const Options& options, std::string* error) {
   // (how long each step of opening takes, for the log: loading is measured like the frames)
   auto stepStart = std::chrono::steady_clock::now();
@@ -146,6 +171,21 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   }();
   terrain.legacyLook = legacyMap;
   if (legacyMap) printf("render: %s in the campaign's own look (no remaster's surround, overlay or ground)\n", mapPath.c_str());
+  // [m1finish] the overlay's prop finishes (map_look.h), from its materials.json's props as OpenOverlay reads that file: here,
+  // before the models' shaders are made, which take their blocks only when some prop has one (not in the campaign's own look)
+  meshes.finishes = PropFinishes{};
+  if (mapOverlay && !legacyMap && mapPath.find_last_of('/') != std::string::npos) {
+    auto read = [&](const char* name) {  // ("": none)
+      if (overlayFrom.empty()) return vfs_->ReadFile(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/" + name).value_or(std::string());
+      std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    std::string materials = astraMap && setonsAstraLight ? read("materials_astra.json") : std::string();
+    if (materials.empty()) materials = read("materials.json");
+    JsonValue json;
+    std::string why;
+    if (!materials.empty() && ReadJson(materials, &json, &why)) meshes.finishes = ReadPropFinishes(json["props"]);
+  }
   // [m1look] the map's look file (map_look.h), in the map's folder as its surround's json is beside it: read before the
   // pipelines are made, the decals' ([m1road]) and the water's ([m1foam]) taking it; not in the campaign's own look; none
   // there: everything off, and nothing said
@@ -154,12 +194,24 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     const std::string lookPath = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "look.json";
     if (auto text = vfs_->ReadFile(lookPath)) {
       std::string why;
-      if (mapLook.Read(*text, &why)) printf("render: %s: %s\n", lookPath.c_str(), mapLook.Describe().c_str());
-      else fprintf(stderr, "render: %s: %s (not read: nothing of it is taken)\n", lookPath.c_str(), why.c_str());
+      if (mapLook.Read(*text, &why)) {
+        printf("render: %s: %s\n", lookPath.c_str(), mapLook.Describe().c_str());
+        // [m1crest] the study's crest models beside it (aliases.json, slopes.json): only with the look file read
+        const std::string folder = lookPath.substr(0, lookPath.size() - 9);
+        if (auto aliases = vfs_->ReadFile(folder + "aliases.json")) {
+          if (mapLook.ReadCrests(*aliases, vfs_->ReadFile(folder + "slopes.json").value_or(std::string()), &why))
+            printf("render: %saliases.json: %zu crests, %zu places of their slope forms\n", folder.c_str(), mapLook.crests.size(), mapLook.slopes.size());
+          else
+            fprintf(stderr, "render: %saliases.json: %s (no crests)\n", folder.c_str(), why.c_str());
+        }
+      } else {
+        fprintf(stderr, "render: %s: %s (not read: nothing of it is taken)\n", lookPath.c_str(), why.c_str());
+      }
     }
   }
   decals.road = mapLook.road;      // [m1road]
   water.shoreFoam = mapLook.foam;  // [m1foam]
+  terrain.groundLook = mapLook.ground;  // [m1ground]
   device_->BeginPipelineBatch();
   struct Batch {
     gfx::Device* device;
@@ -407,16 +459,20 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     {  // (their models' files read on the worker threads first, all together)
       std::vector<std::string> kinds;
       std::unordered_set<std::string> seen;
-      for (const MapProp& p : map.props)
-        if (seen.insert(p.blueprint).second) kinds.push_back(seasonal.Prop(p.blueprint));
+      for (const MapProp& p : map.props) {
+        const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null)
+        if (seen.insert(crest ? *crest : p.blueprint).second) kinds.push_back(crest ? *crest : seasonal.Prop(p.blueprint));
+      }
       models.PrefetchBlueprints(kinds);
     }
     step("props' files read");
     std::unordered_map<std::string, const Model*> kindModels;  // (each kind looked up once, not once a prop)
     int lifted = 0;
     for (const MapProp& p : map.props) {
-      auto known = kindModels.find(p.blueprint);
-      const Model* model = known != kindModels.end() ? known->second : kindModels.emplace(p.blueprint, models.Blueprint(seasonal.Prop(p.blueprint))).first->second;
+      const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null, the kind as before)
+      const std::string& kindName = crest ? *crest : p.blueprint;
+      auto known = kindModels.find(kindName);
+      const Model* model = known != kindModels.end() ? known->second : kindModels.emplace(kindName, PropKindModel(models, meshes, mapLook, seasonal, crest, p.blueprint)).first->second;
       if (!model->ok) {  // (kept in the list all the same: the simulation names a prop by its place in it)
         props_.push_back({nullptr, Mat4::Identity()});
         continue;
@@ -3036,8 +3092,10 @@ void World::ReadSurroundScenery() {
   {  // (their models' files read on the worker threads first, all together)
     std::vector<std::string> kinds;
     std::unordered_set<std::string> seen;
-    for (const MapProp& p : list)
-      if (seen.insert(p.blueprint).second) kinds.push_back(seasonal.Prop(p.blueprint));
+    for (const MapProp& p : list) {
+      const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null)
+      if (seen.insert(crest ? *crest : p.blueprint).second) kinds.push_back(crest ? *crest : seasonal.Prop(p.blueprint));
+    }
     models.PrefetchBlueprints(kinds);
   }
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
@@ -3057,8 +3115,10 @@ void World::ReadSurroundScenery() {
       ++inside;
       continue;
     }
-    auto known = kindModels.find(p.blueprint);
-    const Model* model = known != kindModels.end() ? known->second : kindModels.emplace(p.blueprint, models.Blueprint(seasonal.Prop(p.blueprint))).first->second;
+    const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null, the kind as before)
+    const std::string& kindName = crest ? *crest : p.blueprint;
+    auto known = kindModels.find(kindName);
+    const Model* model = known != kindModels.end() ? known->second : kindModels.emplace(kindName, PropKindModel(models, meshes, mapLook, seasonal, crest, p.blueprint)).first->second;
     if (!model->ok) {
       ++unread;
       continue;
@@ -3550,7 +3610,10 @@ void World::PlaceOverlayProps() {
   if (overlayStanding_.empty()) models.PrefetchBlueprints(blueprints);
   std::vector<const Model*> kinds(blueprints.size(), nullptr);  // (looked up when the first of its kind stands)
   auto kind = [&](uint32_t k) {
-    if (!kinds[k]) kinds[k] = models.Blueprint(blueprints[k]);
+    if (!kinds[k]) {
+      kinds[k] = models.Blueprint(blueprints[k]);
+      meshes.NoteFinish(kinds[k], blueprints[k], overlayProps_.kinds[k]);  // [m1finish]
+    }
     return kinds[k];
   };
   // (gone, or changed: taken away)
@@ -4110,7 +4173,19 @@ void World::ApplyPropEvent(const FramePropEvent& e) {
     ++propsGone;
     return;
   }
-  const Model* model = PropModel(e.blueprint, e.mesh);
+  const Model* model = nullptr;
+  if (ofMap && !mapLook.crests.empty() && static_cast<size_t>(e.mapIndex) < map.props.size()) {
+    // [m1crest] a map prop drawn as a crest stays one when the game changes it (Prop.lua's lift at the start, a move), as
+    // long as it is the same blueprint and not its wreck: its place in the map file decides, as when it was laid
+    const MapProp& laid = map.props[static_cast<size_t>(e.mapIndex)];
+    std::string mesh = e.mesh;
+    for (char& c : mesh) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const bool wreck = mesh.size() > 6 && mesh.compare(mesh.size() - 6, 6, "_wreck") == 0;
+    if (const std::string* crest = wreck || moho::Vfs::Normalize(e.blueprint) != moho::Vfs::Normalize(laid.blueprint) ? nullptr
+                                       : mapLook.Crest(laid.blueprint, laid.position.x, laid.position.z))
+      model = PropKindModel(models, meshes, mapLook, terrain.SeasonOf(), crest, laid.blueprint);
+  }
+  if (!model) model = PropModel(e.blueprint, e.mesh);
   PlacedProp placed{model && model->ok ? model : nullptr, Mat4::Identity()};
   if (placed.model) {
     placed.world = Mat4::FromTRS({e.position[0], e.position[1], e.position[2]}, Quat{e.orientation[0], e.orientation[1], e.orientation[2], e.orientation[3]}, model->scale);

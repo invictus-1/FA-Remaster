@@ -12,6 +12,7 @@
 
 #include "core/vfs.h"
 #include "json.h"
+#include "prop_looks.h"  // [m1finish] (PropKindOf)
 
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -181,6 +182,20 @@ bool MapLook::Read(const std::string& text, std::string* why) {
                      static_cast<int>(std::clamp(v[2], 1.0, 32.0)), static_cast<float>(std::min(v[3], 512.0))});
   }
   foam = Whole(j["foam"], 0, 3, 0);  // [m1foam]
+  {  // [m1ground] (every number within a map's reach, being put into the shader as a literal)
+    auto one = [](const JsonValue& v, double* out) { return Finite(v, out) && std::fabs(*out) <= 1.0e5; };
+    auto two = [&](const JsonValue& v, double out[2]) { return Two(v, out) && std::fabs(out[0]) <= 1.0e5 && std::fabs(out[1]) <= 1.0e5; };
+    ground.level = Whole(j["ground"], 0, 8, 0);
+    if (ground.level >= 1 && !one(j["water"], &ground.water)) ground.level = 0;
+    if (ground.level >= 7 && !(two(j["wall"], ground.wall) && two(j["strike"], ground.strike) && std::hypot(ground.strike[0], ground.strike[1]) >= 1e-3 &&
+                               one(j["tile"], &ground.tile) && ground.tile >= 1e-3))  // (smaller: 0 as an HLSL float)
+      ground.level = 6;
+    if (ground.level >= 8 && !one(j["gain"], &ground.gain)) ground.level = 7;
+    // (what its level does not use: none)
+    if (ground.level < 1) ground.water = 0;
+    if (ground.level < 7) ground.wall[0] = ground.wall[1] = ground.strike[0] = ground.strike[1] = ground.tile = 0;
+    if (ground.level < 8) ground.gain = 0;
+  }
   return true;
 }
 
@@ -196,7 +211,7 @@ std::string MapLook::Describe() const {
   std::ostringstream o;
   o.imbue(std::locale::classic());
   o << streets.size() << " street textures, road " << road.level << (road.drifts ? " with drifts" : "") << ", " << birds.size()
-    << " gull roosts, shore foam " << foam;
+    << " gull roosts, shore foam " << foam << ", ground " << ground.level;  // [m1ground]
   return o.str();
 }
 
@@ -217,6 +232,222 @@ bool ApplyShoreFoam(std::string* source, int foam) {
       {"#if WINTER\n  // (winter water: the foam greyer, none on the ice and slush, which lie over the water)\n", kShoreFoam},
   };
   return Splice(source, edits, static_cast<int>(sizeof edits / sizeof edits[0]), "the water's");
+}
+
+// [m1crest] (map_look.h)
+namespace {
+
+// A place's coordinate as the study matched it: in hundredths, rounded (from the float a prop's place is).
+long long Hundredths(float v) { return static_cast<long long>(std::floor(static_cast<double>(v) * 100 + .5)); }
+
+}  // namespace
+
+bool MapLook::ReadCrests(const std::string& aliases, const std::string& places, std::string* why) {
+  crests.clear();
+  slopes.clear();
+  JsonValue a, p;
+  std::string error;
+  if (!ReadJson(aliases, &a, &error) || a.kind != JsonValue::Object) {
+    *why = "aliases.json: " + (error.empty() ? std::string("not a JSON object") : error);
+    return false;
+  }
+  if (!places.empty() && (!ReadJson(places, &p, &error) || p.kind != JsonValue::Array)) {
+    *why = "slopes.json: " + (error.empty() ? std::string("not a JSON array") : error);
+    return false;
+  }
+  for (const auto& [from, to] : a.members) {
+    CrestPair c;
+    if (to.kind == JsonValue::String) {
+      c.model = to.text;
+    } else if (to.kind == JsonValue::Array && to.items.size() == 2 && to.items[0].kind == JsonValue::String && to.items[1].kind == JsonValue::String) {
+      c.model = to.items[0].text, c.slope = to.items[1].text;
+    }
+    if (from.empty() || c.model.empty()) continue;  // (an entry not as expected: left out)
+    c.model = moho::Vfs::Normalize(c.model);
+    if (!c.slope.empty()) c.slope = moho::Vfs::Normalize(c.slope);
+    else if (c.model.size() > 8 && c.model.compare(c.model.size() - 8, 8, "_prop.bp") == 0) c.slope = c.model.substr(0, c.model.size() - 8) + "_slope_prop.bp";
+    crests[moho::Vfs::Normalize(from)] = c;
+  }
+  for (const JsonValue& at : p.items) {  // (x, z: each that is not two finite numbers within a map's reach left out)
+    double v[2];
+    if (Two(at, v) && std::fabs(v[0]) <= 1.0e5 && std::fabs(v[1]) <= 1.0e5) slopes.insert({Hundredths(static_cast<float>(v[0])), Hundredths(static_cast<float>(v[1]))});
+  }
+  if (crests.empty()) slopes.clear();
+  return true;
+}
+
+const std::string* MapLook::Crest(const std::string& blueprint, float x, float z) const {
+  if (crests.empty()) return nullptr;
+  const auto it = crests.find(moho::Vfs::Normalize(blueprint));
+  if (it == crests.end()) return nullptr;
+  if (!it->second.slope.empty() && slopes.count({Hundredths(x), Hundredths(z)})) return &it->second.slope;
+  return &it->second.model;
+}
+
+const std::string* MapLook::CrestOfSlope(const std::string& model) const {
+  for (const auto& [blueprint, c] : crests)
+    if (!c.slope.empty() && c.slope == model) return &c.model;
+  return nullptr;
+}
+
+// [m1finish] (map_look.h) Her blocks for the models' shader (mesh_renderer.cpp's kShader), as she wrote them; what told them
+// apart in her study (a prop look's brightness, kind4.y, with its strength, kind13.z) is the finish's code in kind6.y here.
+namespace {
+
+// (DepthPS's and Shade's, before a leaf's cut: an ash_bush's 512-px leaf pictures cut a little more at a middle distance)
+const char kFinishCut[] = R"hlsl(
+    // [m1finish] (the overlay's ash_bush, kind6.y -2 or -3: a 512-px leaf picture cut a little more at a middle distance)
+    if(kind6.y < -1.5 && kind6.y > -3.5){
+      uint leafW,leafH;
+      albedoMap.GetDimensions(leafW,leafH);
+      float mipSize=max(length(ddx(i.uv.xy)),length(ddy(i.uv.xy)))*leafW;
+      float plantCut=kind.x;
+      if(leafW==512)plantCut+=.077*smoothstep(1,3,mipSize)*(1-smoothstep(28,64,mipSize));
+      cover=saturate((albedo.a-plantCut)/max(fwidth(albedo.a),1e-4)+.5);
+    }
+)hlsl";
+// (Shade's, before the modern light: the surface of each finish)
+const char kFinishSurface[] = R"hlsl(
+    // [m1finish] the overlay's prop finishes (kind6.y: -(2 * finish + variant), MeshRenderer::finishes)
+    [branch] if(kind6.y < -1.5){
+      uint propFinish=uint(-kind6.y+.5);
+      [branch] if(propFinish<=3 && kind2.y>.5){  // ash_bush (a bush's leaves)
+        float a=CloudNoise(i.world*2.4);
+        float luma=dot(base,float3(.28,.63,.09));
+        base=lerp(base,luma*float3(1.0,.94,.69),.22)*(.79+.19*a);
+        metallic=0;roughness=.89;
+        emission*=.19;
+        uint leafWidth,leafHeight;
+        albedoMap.GetDimensions(leafWidth,leafHeight);
+        if(leafWidth==512){
+          float bud=CloudNoise(i.world*11.5);
+          float side=saturate(.55+.45*vertexNormal.y);
+          float washLeaf=.38+.38*side+.24*bud;
+          base=lerp(base, float3(.143,.16,.072)*washLeaf,.52);
+          base*=1+.34*(a-.5)+.21*(bud-.5);
+          occlusion=lerp(occlusion,1,.55);
+          roughness=.86;
+        }
+      }
+      [branch] if(propFinish==4 || propFinish==5){  // dust_strip (her 0.64 and 0.48 alike)
+        float dust=CloudNoise(i.world*2.7);
+        base=lerp(base, dot(base,float3(.27,.63,.1))*float3(.91,.92,.91),.48);
+        base=min(base,float3(.21,.20,.18))*(.78+.32*dust);
+        float strip=smoothstep(.08,.21,max(base.r,max(base.g,base.b)));
+        emission=strip*float3(.038,.034,.026)*(.86+.22*dust);roughness=.82;metallic=.08;
+      }
+      [branch] if(propFinish>=6){  // fractures: 6 her first (1.08), 7 her second (1.16)
+        float px=max(length(ddx(i.world)),length(ddy(i.world)));
+        float detail=1-smoothstep(.014,.095,px);
+        float fracture=CloudNoise(i.world*float3(5,11,5)+1.3);
+        float grit=CloudNoise(i.world*42.0)-.5;
+        float ledge=CloudNoise(i.world*2.7+float3(0,2,0));
+        float top=smoothstep(.18,.92,vertexNormal.y+.27*(fracture-.5));
+        float mask=smoothstep(.21,.83,ledge+.34*(fracture-.5));
+        float k=propFinish==7?.62:.50;
+        float3 rock=lerp(float3(.033,.032,.029),float3(.069,.066,.059),mask);
+        rock*=.76+.41*fracture+detail*.24*grit;
+        rock+=top*float3(.014,.014,.013)*(.55+ledge);
+        base=lerp(base,rock,k);
+        N=normalize(lerp(N,vertexNormal,k*.83));
+        roughness=.89;
+        if(propFinish==6){
+          float3 p=i.world*float3(6,14,6);
+          float v=CloudNoise(p+ledge*1.65);
+          float fissure=1-smoothstep(.012,.077,abs(v-.43));
+          float sand=CloudNoise(i.world*69);
+          float wear=smoothstep(.27,.84,ledge+.2*grit);
+          base=lerp(base,rock,.24);
+          base*=1+detail*(.32*(v-.5)+.24*(sand-.5)-.29*fissure*wear);
+          roughness=.88+.08*(v-.5);
+        }
+      }
+    }
+)hlsl";
+// (Shade's, before it returns the modern light: an ash_bush's 512-px leaves' own light under the sun, and every such bush's
+// light kept from glaring)
+const char kFinishLight[] = R"hlsl(
+    // [m1finish] (the overlay's ash_bush: its light)
+    [branch] if(kind6.y < -1.5 && kind6.y > -3.5 && kind2.y>.5){
+      uint picWide,picHigh;
+      albedoMap.GetDimensions(picWide,picHigh);
+      if(picWide==512){
+        float sunUp=saturate(3*sunDirection.y);
+        float moss=CloudNoise(i.world*4.83);
+        lit+=base*(.055+.125*moss)*sunUp*saturate(vertexNormal.y+.47);
+      }
+      float peak=max(lit.r,max(lit.g,lit.b));
+      lit*=1/(1+peak*2.45);
+    }
+)hlsl";
+
+// An overlay entry's name as prop_looks.cpp's PropLooks::Of takes a blueprint: its path without "_prop.bp" (or "_mesh.bp"),
+// normalised; "" where it is none of a map's props.
+std::string PropName(const std::string& blueprint) {
+  const std::string path = moho::Vfs::Normalize(blueprint);
+  size_t end = path.find("_prop.bp");
+  if (end == std::string::npos) end = path.find("_mesh.bp");
+  if (end == std::string::npos || (path.find("/env/") == std::string::npos && path.find("/takumi_props/") == std::string::npos)) return {};
+  return path.substr(0, end);
+}
+
+}  // namespace
+
+bool PropFinishes::Any() const {
+  for (const auto& [name, code] : by)
+    if (code < 0) return true;
+  return false;
+}
+
+float PropFinishes::Of(const std::string& drawn, const std::string& given) const {
+  if (by.empty()) return 0;
+  const std::string own = PropName(drawn);
+  if (own.empty()) return 0;
+  auto it = by.find(own);
+  if (it == by.end()) {
+    const std::string map = PropName(given);
+    if (!map.empty()) it = by.find(map);
+  }
+  if (it == by.end()) it = by.find(PropKindOf(own));
+  return it == by.end() ? 0 : it->second;
+}
+
+std::string PropFinishes::Describe() const {
+  static const char* const kNames[] = {"", "ash_bush", "dust_strip", "fractures"};
+  std::ostringstream o;
+  o.imbue(std::locale::classic());
+  for (const auto& [name, code] : by)
+    if (code < 0) {
+      const int c = static_cast<int>(-code + .5f);
+      o << (o.tellp() > 0 ? ", " : "") << name << " " << kNames[c / 2] << " " << c % 2;
+    }
+  return o.str();
+}
+
+PropFinishes ReadPropFinishes(const JsonValue& props) {
+  PropFinishes f;
+  for (const auto& [name, v] : props.members) {
+    // (named as ReadPropLooks takes them: a path, or a kind's name; letters, digits and / _ - . only)
+    if (f.by.size() >= 1000 || name.empty() || name.size() > 200 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_/-. ") != std::string::npos) continue;
+    if (name[0] != '/' && name != "tree" && name != "bush" && name != "rock") continue;
+    const std::string finish = v["finish"].StringOr("");
+    const int which = finish == "ash_bush" ? 1 : finish == "dust_strip" ? 2 : finish == "fractures" ? 3 : 0;
+    const int variant = Whole(v["finish_variant"], 0, 1, 0);
+    f.by.emplace(name, which ? -static_cast<float>(2 * which + variant) : 0.0f);
+  }
+  return f;
+}
+
+bool ApplyPropFinishes(std::string* source) {
+  const Edit edits[] = {
+      // (DepthPS's leaf cut, then Shade's, each told by what follows it)
+      {"    clip(cover - 0.02);\n  } else if (kind.x > 0) {\n    clip(albedo.a - kind.x);\n  }\n  cover *= NearFade(i.world, i.position.xy, kind2.y > 0.5 && look > 0.5 && kind.y < 0.5);  // [foliage] (as Shade's)\n",
+       kFinishCut},
+      {"    clip(cover - 0.02);\n  } else if (kind.x > 0) {\n    clip(albedo.a - kind.x);\n  }\n  // [foliage] (a leaf's coverage is its alpha below in the modern look", kFinishCut},
+      {"    float3 lit = ModernLight(base, metallic, roughness, occlusion, emission, N, i.world, shadow);\n", kFinishSurface},
+      {"    return float4(lit * built, kind.y > 0.5 ? albedo.a : cover);\n", kFinishLight},
+  };
+  return Splice(source, edits, static_cast<int>(sizeof edits / sizeof edits[0]), "a models'");
 }
 
 }  // namespace render

@@ -17,6 +17,9 @@ struct PropLook {
   float also[3] = {-1, -1, -1};   // [texedit] some of them, one here and one there, in a second colour; -1: in their own
   float alsoShare = 0;            // how many of them: 0 none, 1 all
   bool all = false;               // its whole texture; false: only what is green in it (leaves and needles, not trunks)
+  // [m1finish] its finish (map_look.h's PropFinishes reads it for the shaders): kept here only so that a save writes it back
+  std::string finish;
+  int finishVariant = 0;
   bool operator==(const PropLook&) const = default;
   bool Changes() const { return strength > 0 && (color[0] >= 0 || brightness != 1 || (alsoShare > 0 && also[0] >= 0)); }
   // What PropColour takes: 0..2 the colour, about as bright to the eye as 1, times the brightness (the first below 0: the prop's own

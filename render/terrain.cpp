@@ -10,6 +10,8 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <locale>   // [m1ground]
+#include <sstream>  // [m1ground]
 #include <string>
 #include <vector>
 
@@ -1648,14 +1650,280 @@ static float3 snowPackedNormal = float3(0, 1, 0);
 #define SNOW_PACKED snowPacked.rgb
 )hlsl";
 
+// [m1ground] The ground's look of a map's look file (map_look.h, MapLook::Ground; Terrain::groundLook): a private study of
+// Mission 1's, its HLSL kept as it wrote it (its numbers), put into kShader's text at anchors only when the file asks for it
+// (ApplyGroundLook), so that elsewhere every ground source is the same text as before. Its level reaches the shader in
+// albedoTile[9].w (`basaltMode`; Terrain::Draw: nothing wrote or read that channel before), the file's numbers as
+// literals: @@LEVEL@@ its `water`, @@LOWER@@ / @@UPPER@@ 0.03 under it / 0.6 over it, @@CENTER@@ its `wall`, @@AZ@@ its
+// `strike`, @@TX@@ / @@TZ@@ the strike's z / minus its x (the wall's face across), @@TILE@@ its `tile`, @@GAIN@@ its `gain`.
+// Her ladder: 1 each layer read a second time, turned and moved, laid over itself in broad patches (BColor / BNormal);
+// 2 and up those layers' repeats 1.12 times as many, their normals a little flatter, their pale parts a little darker;
+// 3 on steep faces that second reading stood up the face (its uphill measured in height); 4 and a third across the face's
+// other way, the two blended where the face turns; 5 a damp band along the water's level (darker, a lighter lip over it,
+// smoother); 6 the faces near the water rougher and flatter; 7 the basin's wall round `wall`: layer 4's picture laid up the
+// face toward `strike`, its relief as light and normal; 8 that relief times `gain` (7: 0.84). At every level layers 4 and 5
+// as a pair (her crest / face): each read from both slots' pictures, the second's share (capMix) on broad and high rock and
+// on the ridges' crowns.
+const char kGroundLayerFns[] = R"hlsl(
+// [m1ground] (the map's look file's ground: a layer's normal and colour with its second reading `b` laid over by `k`)
+float4 BNormal(float4 a,float4 b,float k,float mode){
+ b.xy=mul(b.xy,float2x2(.8,-.6,.6,.8));
+ float4 r=lerp(a,b,k);
+ r.xy*=mode>1.5?.94:1;
+ return r;
+}
+float4 BColor(float4 a,float4 b,float k,float mode){
+ float4 v=lerp(a,b,k);
+ if(mode>1.5){
+ float pale=smoothstep(.34,.72,dot(v.rgb,float3(.23,.68,.09)));
+ v.rgb*=1-.14*pale;
+ }
+ return v;
+}
+)hlsl";
+const char kGroundMixedDepth[] = R"hlsl(
+// [m1ground] (the map's look file's ground: layers 4 and 5's relief as one, by the crest's share)
+float mixedDepth(float2 p, float t, float layer, Relief r){
+  [branch] if(layer==4 || layer==5)return lerp(materialMaps.SampleGrad(samplerLinear,float3(p*t,4),r.gx*t,r.gy*t).b,materialMaps.SampleGrad(samplerLinear,float3(p*t,5),r.gx*t,r.gy*t).b,r.crown);
+  return materialMaps.SampleGrad(samplerLinear,float3(p*t,layer),r.gx*t,r.gy*t).b;
+}
+)hlsl";
+// (after dentXZ: the pair's share of layer 5, capMix)
+const char kGroundCrest[] = R"hlsl(
+  // [m1ground] (the map's look file's ground) layers 4 and 5 as a pair: the second's share on broad and high rock, all of it
+  // on the ridges' crowns
+  float gradeRock = length(normalMap.SampleLevel(samplerLinearClamp, uv,0).ag*2-1);
+  float wornRock = .68*CloudNoise(i.world*.185)+.32*CloudNoise(i.world*.62)-.5;
+  float broadRock = 1-smoothstep(0.7,0.945,gradeRock+wornRock*0.16);
+  float highRock = smoothstep(3,8,i.world.y-@@LEVEL@@+wornRock*2.1);
+  float faceMix = lerp(0.11,0.93,saturate(broadRock*(.56+.44*highRock)+.1*highRock*(1-broadRock)));
+  float ridgeHigh = i.world.y;
+  [unroll] for(int axis=0;axis<8;axis++){
+    float theta = axis * .7853981634;
+    ridgeHigh=max(ridgeHigh,HeightBilinear(i.world.xz+float2(cos(theta),sin(theta))*3.8));
+  }
+  float crownRock=(1-smoothstep(1.5,3.6,ridgeHigh-i.world.y+wornRock*.52))*smoothstep(1.45,2.85,i.world.y-@@LEVEL@@);
+  float capMix=lerp(faceMix,1.0,crownRock);
+)hlsl";
+// (Ground's three sets of ALBEDO / NORMAL: the wet twins', the mask's mud's, the plain)
+const char kGroundWetReads[] = R"hlsl(
+  #define ALBEDO2(n,k) BColor(WetAlbedo(albedoMaps[k], n, LXZ, stepX, stepY), lerp(WetAlbedo(albedoMaps[k], n, bp, bx, by), WetAlbedo(albedoMaps[k], n, qp, qx, qy),crossMix), basaltMix, basaltMode)
+  #define ALBEDO(n) ((n==4 || n==5) ? lerp(ALBEDO2(n,4),ALBEDO2(n,5),capMix) : ALBEDO2(n,n))
+  #define NORMAL2(n,k) BNormal(WetNormal(normalMaps[k], n, LXZ, stepX, stepY), lerp(WetNormal(normalMaps[k], n, bp, bx, by), WetNormal(normalMaps[k], n, qp, qx, qy),crossMix), basaltMix, basaltMode)
+  #define NORMAL(n) ((n==4 || n==5) ? lerp(NORMAL2(n,4),NORMAL2(n,5),capMix) : NORMAL2(n,n))
+)hlsl";
+const char kGroundReads[] = R"hlsl(
+  #define ALBEDO2(n,k) BColor(albedoMaps[k].SampleGrad(samplerAniso, LXZ * albedoTile[n].x, stepX * albedoTile[n].x, stepY * albedoTile[n].x), BREAD2(n,k), basaltMix, basaltMode)
+  #define ALBEDO(n) ((n==4 || n==5) ? lerp(ALBEDO2(n,4),ALBEDO2(n,5),capMix) : ALBEDO2(n,n))
+  #define NORMAL2(n,k) BNormal(LayerNormal(normalMaps[k].SampleGrad(samplerAniso, LXZ * normalTile[n].x, stepX * normalTile[n].x, stepY * normalTile[n].x), normalTile[n].y), BNREAD2(n,k), basaltMix, basaltMode)
+  #define NORMAL(n) ((n==4 || n==5) ? lerp(NORMAL2(n,4),NORMAL2(n,5),capMix) : NORMAL2(n,n))
+)hlsl";
+// (before the layers are laid: her second and third readings' places, how much of them, and the macros that read them)
+const char kGroundBasalt[] = R"hlsl(
+  // [m1ground] (the map's look file's ground: its level in albedoTile[9].w)
+  float basaltMode = albedoTile[9].w;
+  float basaltMix = 0;
+  float2x2 bTurn = float2x2(.8,-.6,.6,.8);
+  float2 bp = mul(bTurn, LXZ) * .836 + float2(26.3,17.7);
+  float2 bx = mul(bTurn, stepX)*.836, by = mul(bTurn, stepY)*.836;
+  [branch] if(basaltMode > .5) {
+    float f = .63*CloudNoise(float3(xz*.093,2.71))+.27*CloudNoise(float3(xz*.224,6.37))+.1*CloudNoise(float3(xz*.79,5.31));
+    basaltMix = smoothstep(.36,.64,f) * smoothstep(.008,.034,max(length(stepX),length(stepY)));
+  }
+
+  // Keep horizontal detail. Reuse the rotated set on steep rock, with the uphill coordinate measured in height.
+  float2 leanFace = (normalMap.SampleLevel(samplerLinearClamp, uv,0).ag*2-1)*mirrored;
+  float steepFace=length(leanFace);
+  float sideFace=abs(leanFace.x)-abs(leanFace.y);
+  float2 upFace=sideFace>0 ? float2(-sign(leanFace.x),0) : float2(0,-sign(leanFace.y));
+  float2 climbFace=float2(ddx(i.world.y),ddy(i.world.y))*exp2(temporal.x);
+  float fadeFace=1-smoothstep(.19,.52,max(length(stepX),length(stepY)));
+  float strengthFace=saturate(basaltMode-2)*fadeFace;
+  float reachFace=smoothstep(.58,.74,steepFace);
+  float weightFace=smoothstep(.74,.94,steepFace)*smoothstep(0,.22,abs(sideFace));
+  if(strengthFace>0 && steepFace>.74){
+    float2 flatFace=1-abs(upFace);
+    bp=mul(bTurn,xz*flatFace+upFace*i.world.y)*.98+float2(26.3,17.7);
+    bx=mul(bTurn,stepX*flatFace+upFace*climbFace.x)*.98;
+    by=mul(bTurn,stepY*flatFace+upFace*climbFace.y)*.98;
+  }
+  if(basaltMode>2) basaltMix=basaltMix*(1-reachFace)+strengthFace*.86*weightFace;
+  float2 qp=bp,qx=bx,qy=by;
+  float crossMix=0;
+  if(basaltMode>3.5 && steepFace>.74){
+    float2 otherUp=-sign(leanFace)*(1-abs(upFace));
+    float2 acrossFace=1-abs(otherUp);
+    qp=mul(bTurn,xz*acrossFace+otherUp*i.world.y)*.98+float2(26.3,17.7);
+    qx=mul(bTurn,stepX*acrossFace+otherUp*climbFace.x)*.98;
+    qy=mul(bTurn,stepY*acrossFace+otherUp*climbFace.y)*.98;
+    crossMix=.5*(1-smoothstep(0,.33,abs(sideFace)));
+    basaltMix=.88*fadeFace*smoothstep(.74,.93,steepFace);
+  }
+  #define BMAT2(n,k) lerp(materialMaps.SampleGrad(samplerAniso, float3(LXZ * albedoTile[n].x, k), stepX * albedoTile[n].x, stepY * albedoTile[n].x).rgb, lerp(materialMaps.SampleGrad(samplerAniso, float3(bp * albedoTile[n].x, k), bx * albedoTile[n].x, by * albedoTile[n].x).rgb, materialMaps.SampleGrad(samplerAniso, float3(qp * albedoTile[n].x, k), qx * albedoTile[n].x, qy * albedoTile[n].x).rgb,crossMix), basaltMix)
+  #define BMAT(n) ((n==4 || n==5) ? lerp(BMAT2(n,4),BMAT2(n,5),capMix) : BMAT2(n,n))
+  #define BREAD2(n,k) lerp(albedoMaps[k].SampleGrad(samplerAniso, bp * albedoTile[n].x, bx * albedoTile[n].x, by * albedoTile[n].x), albedoMaps[k].SampleGrad(samplerAniso, qp * albedoTile[n].x, qx * albedoTile[n].x, qy * albedoTile[n].x),crossMix)
+  #define BNREAD2(n,k) lerp(LayerNormal(normalMaps[k].SampleGrad(samplerAniso, bp * normalTile[n].x, bx * normalTile[n].x, by * normalTile[n].x), normalTile[n].y), LayerNormal(normalMaps[k].SampleGrad(samplerAniso, qp * normalTile[n].x, qx * normalTile[n].x, qy * normalTile[n].x), normalTile[n].y),crossMix)
+)hlsl";
+// (before the light: 5 and up the water-level band, 6 and up the faces near the water; 7 and up the basin's wall)
+const char kGroundBand[] = R"hlsl(
+    // [m1ground] (the map's look file's ground: 5 and up) a damp band along the water's level, a lighter lip over it
+    if(albedoTile[9].w>4.5 && abs(i.world.y-@@LEVEL@@)<1.7){
+      float3 stonePoint=i.world;
+      float soft=CloudNoise(stonePoint*.95);
+      float chip=CloudNoise(stonePoint*7.1);
+      float grain=CloudNoise(stonePoint*32);
+      float above=stonePoint.y-@@LEVEL@@;
+      float band=(1-smoothstep(.12,.87,above+.65*(soft-.5)+.22*(chip-.5)))*smoothstep(-.66,-.09,above);
+      float lip=smoothstep(.16,.44,above)*(1-smoothstep(.55,1.39,above))*smoothstep(.28,.85,base.y);
+      float scatter=smoothstep(.45,.77,.55*chip+.3*soft+.15*grain);
+      albedo.rgb*=1-.17*band;
+      albedo.rgb+=float3(.072,.063,.051)*lip*scatter;
+      roughness=lerp(roughness,.58,band*.54);
+    }
+)hlsl";
+const char kGroundSkin[] = R"hlsl(
+    // [m1ground] (6 and up) the faces near the water rougher and a little flatter
+    if(albedoTile[9].w>5.5){
+      float skin=(1-smoothstep(.48,2.8,abs(i.world.y-@@LEVEL@@)))*(1-smoothstep(.68,.96,base.y));
+      roughness=lerp(roughness,max(roughness,.72),skin);
+      N=normalize(lerp(N,base,skin*.18));
+    }
+)hlsl";
+const char kGroundWall[] = R"hlsl(
+    // [m1ground] (7 and up) Mission 1 eastern wall of the basin. Follow the local strike, with vertical scale measured in world height.
+    float3 wallDx=ddx(i.world),wallDy=ddy(i.world);
+    float wallPixel=max(length(wallDx),length(wallDy));
+    float wallMask=(1-smoothstep(12,24,length(i.world.xz-float2(@@CENTER@@)))) *
+      (1-smoothstep(.53,.86,base.y))*smoothstep(@@LOWER@@,@@UPPER@@,i.world.y)*
+      (1-smoothstep(.045,.14,wallPixel))*smoothstep(.18,.68,dot(base.xz,float2(@@AZ@@)));
+    [branch] if(albedoTile[9].w>6.5 && wallMask>.001){
+      float3 U=float3(@@TX@@,0,@@TZ@@),V=float3(0,1,0);
+      float2 uvWall=float2(dot(i.world,U),i.world.y)/@@TILE@@;
+      float2 dxWall=float2(dot(wallDx,U),wallDx.y)/@@TILE@@;
+      float2 dyWall=float2(dot(wallDy,U),wallDy.y)/@@TILE@@;
+      float3 swatch=albedoMaps[4].SampleGrad(samplerAniso,uvWall,dxWall,dyWall).rgb;
+      float3 meanWall=albedoMaps[4].SampleGrad(samplerAniso,uvWall,dxWall*14,dyWall*14).rgb;
+      float2 chips=LayerNormal(normalMaps[4].SampleGrad(samplerAniso,uvWall,dxWall,dyWall),normalTile[4].y).xy;
+      float reliefWall=clamp(dot((swatch-meanWall)/max(meanWall,.08),float3(.24,.66,.10)),-.48,.48);
+      float gainWall=wallMask*(albedoTile[9].w>7.5?@@GAIN@@:.84);
+      albedo.rgb*=1+gainWall*(.045+reliefWall*.86);
+      float3 facet=U*chips.x+V*chips.y;
+      N=normalize(N+gainWall*.61*(facet-base*dot(facet,base)));
+      roughness=lerp(roughness,max(roughness,.67),wallMask);
+    }
+)hlsl";
+
+// A number as an HLSL literal in brackets ("(17.5)", "(-0.866)": no "--" where it follows a minus), whatever the locale.
+std::string GroundNumber(double v) {
+  std::ostringstream o;
+  o.imbue(std::locale::classic());
+  o.precision(9);
+  o << '(' << v << ')';
+  return o.str();
+}
+// Two as an HLSL float2's insides ("412, 265").
+std::string GroundPair(const double v[2]) {
+  std::ostringstream o;
+  o.imbue(std::locale::classic());
+  o.precision(9);
+  o << v[0] << ", " << v[1];
+  return o.str();
+}
+
+// kShader with the ground's look put in (`ground` null or its level 0: kShader as it is). Each anchor must be in the text
+// once; the edits are made to a copy, which is taken only if every one is: else one line in the log and kShader as it is.
+std::string ApplyGroundLook(const MapLook::Ground* ground) {
+  std::string s = kShader;
+  if (!ground || ground->level < 1 || ground->level > 8) return s;
+  const int level = ground->level;
+  auto put = [&](const char* text) {  // (the block with the file's numbers; its raw string's first line break left out)
+    std::string b = text + 1;
+    const std::pair<const char*, std::string> tokens[] = {
+        {"@@LEVEL@@", GroundNumber(ground->water)},
+        {"@@LOWER@@", GroundNumber(ground->water - 0.03)},
+        {"@@UPPER@@", GroundNumber(ground->water + 0.6)},
+        {"@@CENTER@@", GroundPair(ground->wall)},
+        {"@@AZ@@", GroundPair(ground->strike)},
+        {"@@TX@@", GroundNumber(ground->strike[1])},
+        {"@@TZ@@", GroundNumber(-ground->strike[0])},
+        {"@@TILE@@", GroundNumber(ground->tile)},
+        {"@@GAIN@@", GroundNumber(level >= 8 ? ground->gain : 0.84)},
+    };
+    for (const auto& [token, value] : tokens)
+      for (size_t at = b.find(token); at != std::string::npos; at = b.find(token, at + value.size())) b.replace(at, std::strlen(token), value);
+    return b;
+  };
+  struct Edit {
+    const char* anchor;
+    std::string text;
+    bool replace;  // the anchor replaced by `text`; else `text` put before it
+  };
+  std::vector<Edit> edits = {
+      {"float4 LayerNormal(float4 raw, float up) {\n", put(kGroundLayerFns), false},
+      {"  float tileA, tileB;    // repeats per world unit\n", "  float crown;          // [m1ground] layer 5's share of the pair 4 and 5 (capMix)\n", false},
+      {"float ReliefAt(Relief r, float2 p) {\n", put(kGroundMixedDepth), false},
+      {"    za = (materialMaps.SampleGrad(samplerLinear, float3(p * r.tileA, r.sliceA), r.gx * r.tileA, r.gy * r.tileA).b - 0.5) * r.deepA;\n",
+       "    za = (mixedDepth(p,r.tileA,r.sliceA,r) - 0.5) * r.deepA;\n", true},
+      {"    hb = materialMaps.SampleGrad(samplerLinear, float3(p * r.tileB, r.sliceB), r.gx * r.tileB, r.gy * r.tileB).b;\n",
+       "    hb = mixedDepth(p,r.tileB,r.sliceB,r);\n", true},
+      {"float2 GroundParallax(float3 world, ", "float2 GroundParallax(float crown, float3 world, ", true},
+      {"  Relief r;\n", "  Relief r; r.crown=crown;\n", true},
+      {"  [branch] if (r.richB > 1.5) r.meanB = materialMaps.SampleLevel(samplerLinear, float3(0.5, 0.5, up), 16).b;  // [softblend]\n",
+       "  [branch] if (r.richB > 1.5) r.meanB = ((up==4 || up==5) ? lerp(materialMaps.SampleLevel(samplerLinear,float3(.5,.5,4),16).b,materialMaps.SampleLevel(samplerLinear,float3(.5,.5,5),16).b,crown) : materialMaps.SampleLevel(samplerLinear,float3(.5,.5,up),16).b);  // [softblend]\n",
+       true},
+      {"  float2 dentXZ = xz;\n", "  float2 dentXZ = xz;\n" + put(kGroundCrest), true},
+      {"    lxz = GroundParallax(i.world, ", "    lxz = GroundParallax(capMix, i.world, ", true},
+      {"  #define ALBEDO(n) WetAlbedo(albedoMaps[n], n, LXZ, stepX, stepY)\n  #define NORMAL(n) WetNormal(normalMaps[n], n, LXZ, stepX, stepY)\n",
+       put(kGroundWetReads), true},
+      {"  #define ALBEDO(n) albedoMaps[n].SampleGrad(samplerAniso, LXZ * albedoTile[n].x, stepX * albedoTile[n].x, stepY * albedoTile[n].x)\n"
+       "  #define NORMAL(n) LayerNormal(normalMaps[n].SampleGrad(samplerAniso, LXZ * normalTile[n].x, stepX * normalTile[n].x, stepY * normalTile[n].x), normalTile[n].y)\n"
+       "  #define MORE_BASE(m) groundHeight = m.b;\n",
+       put(kGroundReads) + "  #define MORE_BASE(m) groundHeight = m.b;\n", true},
+      {"  #define ALBEDO(n) albedoMaps[n].SampleGrad(samplerAniso, LXZ * albedoTile[n].x, stepX * albedoTile[n].x, stepY * albedoTile[n].x)\n"
+       "  #define NORMAL(n) LayerNormal(normalMaps[n].SampleGrad(samplerAniso, LXZ * normalTile[n].x, stepX * normalTile[n].x, stepY * normalTile[n].x), normalTile[n].y)\n"
+       "  #define MORE_BASE(m)\n",
+       put(kGroundReads) + "  #define MORE_BASE(m)\n", true},
+      {"  // a layer laid over what is there only where it is there: a share of nothing changes nothing, and a\n", put(kGroundBasalt), false},
+      {"    float3 m = materialMaps.SampleGrad(samplerAniso, float3(LXZ * albedoTile[0].x, 0), stepX * albedoTile[0].x, stepY * albedoTile[0].x).rgb;\n",
+       "    float3 m = BMAT(0);\n", true},
+      {"      float3 m = materialMaps.SampleGrad(samplerAniso, float3(LXZ * albedoTile[n].x, n), stepX * albedoTile[n].x, stepY * albedoTile[n].x).rgb; \\\n",
+       "      float3 m = BMAT(n); \\\n", true},
+      {"        float mean = materialMaps.SampleLevel(samplerLinear, float3(0.5, 0.5, n), 16).b; \\\n",
+       "        float mean = ((n==4 || n==5) ? lerp(materialMaps.SampleLevel(samplerLinear,float3(.5,.5,4),16).b,materialMaps.SampleLevel(samplerLinear,float3(.5,.5,5),16).b,capMix) : materialMaps.SampleLevel(samplerLinear,float3(.5,.5,n),16).b); \\\n",
+       true},
+      // (the wide tint over all, as it was: not a pair, no second reading)
+      {"  float4 upper = ALBEDO(9);\n", "  float4 upper = albedoMaps[9].SampleGrad(samplerAniso, LXZ * albedoTile[9].x, stepX * albedoTile[9].x, stepY * albedoTile[9].x);\n", true},
+  };
+  // (the light's blocks, each from its level on: below it her shader's own test of albedoTile[9].w left them doing nothing)
+  std::string light;
+  if (level >= 5) light += put(kGroundBand);
+  if (level >= 6) light += put(kGroundSkin);
+  if (level >= 7) light += put(kGroundWall);
+  if (!light.empty())
+    edits.push_back({"    float3 lit = ModernLight(ToLinear(albedo.rgb), 0, roughness, creases, ToLinear(glowing) * 2.5, N, i.world, shadow);\n", light, false});
+  std::string copy = s;
+  for (size_t k = 0; k < edits.size(); ++k) {
+    const std::string anchor = edits[k].anchor;
+    const size_t at = copy.find(anchor);
+    if (at == std::string::npos || copy.find(anchor, at + 1) != std::string::npos) {
+      fprintf(stderr, "render: the map's look file: the ground's shader source is not as expected (edit %zu of %zu): left as it is\n", k + 1, edits.size());
+      return s;
+    }
+    if (edits[k].replace) copy.replace(at, anchor.size(), edits[k].text);
+    else copy.insert(at, edits[k].text);
+  }
+  return copy;
+}
+
 // The ground's shader as the scene draws it. [parallax] `parallax`: with the relief close by (GROUND_PARALLAX), the
 // ground's parallax pipeline's; without it the source is as it always was. [ground mud] [rain ground] `more`: with the
 // mask's mud (GROUND_MORE; the modern look only), `wet`: and the wet twins (GROUND_WET). [snow ground] `snow`: and the lying
 // snow's own (GROUND_SNOW, with the other two). [leftover] `matt`: dry ground matt at grazing light (GROUND_MATT,
 // Terrain::mattGrazing: a variant of each, MattVariant); without it the source is as it was. [setonsv123] `v123`: her
-// SETONS_R's second part where it was read (V123Look), her masks at `landSlot` (setons_astra_ground.h).
-std::string GroundSource(bool astra, const AstraLook* v123, bool parallax, bool more = false, bool wet = false, bool snow = false,
-                         bool matt = false, int landSlot = kAstraLandSlot) {
+// SETONS_R's second part where it was read (V123Look), her masks at `landSlot` (setons_astra_ground.h). [m1ground]
+// `ground`: the map's look file's ground (Terrain::groundLook; its level 0: none), put into kShader (ApplyGroundLook).
+std::string GroundSource(bool astra, const AstraLook* v123, const MapLook::Ground& ground, bool parallax, bool more = false,
+                         bool wet = false, bool snow = false, bool matt = false, int landSlot = kAstraLandSlot) {
   // (the modern look has its own water: water.cpp)
   // (deep tracks: what the ground's shader read of them, for the lying snow and the puddles in ModernLight)
   std::string source = std::string(matt ? "#define GROUND_MATT 1\nstatic float groundGraze = 0;\nstatic float groundDry = 1;\n" : "") +  // [leftover] (lighting.h)
@@ -1668,7 +1936,7 @@ std::string GroundSource(bool astra, const AstraLook* v123, bool parallax, bool 
          "static float2 deepGloss = 0;\n" +  // [mud ruts] (the mud's roughness and share, MudInRuts)
          "#define GROUND_STILL 1\nstatic float groundStill = 0;\n" +  // [puddlesun] (the mud's still water, MudLayer; lighting.h)
          "static float4 deepDent = 0;\n" +   // [dents] (the shell holes', DeepTracksOn)
-         kViewShaderBlock + RayShaders() + kLightingShaderBlock + kShader;
+         kViewShaderBlock + RayShaders() + kLightingShaderBlock + ApplyGroundLook(&ground);  // [m1ground]
   ApplyCinematic(&source, CinematicPart::kGround);  // [cinematic] (nothing when off)
   ApplySetons77(&source, CinematicPart::kGround, astra);  // [setons77] (nothing when off; astra: Terrain::astraMap)
   ApplySetonsAstraGround(&source, astra, v123, landSlot);  // [setonsastra] (nothing when off) [setonsv123]
@@ -2586,7 +2854,8 @@ bool Terrain::Load(const MapData* map, std::string* error) {
   const int w = map->width, h = map->height;
 
   if (!pipeline_) {
-    std::string source = GroundSource(astraMap, V123Look(*this), false);
+    std::string source = GroundSource(astraMap, V123Look(*this), groundLook, false);
+    groundSpliced = groundLook.level > 0 && source.find("[m1ground]") != std::string::npos;  // [m1ground]
     gfx::PipelineDesc pd;
     pd.name = "terrain";
     pd.vertexSource = pd.pixelSource = source;
@@ -3180,6 +3449,14 @@ bool Terrain::BindLayers(LayerTiles* tiles) const {
   for (int i = 0; i < 9; ++i) tiles->albedoTile[i][1] = richGround && materials_ && material_[i] ? (softBlend_ ? 2.0f : 1.0f) : 0.0f;
   for (int i = 0; i < 9; ++i) tiles->normalTile[i][0] = normalScale_[i] > 0 ? 1.0f / normalScale_[i] : 0;
   for (int i = 0; i < 9; ++i) tiles->normalTile[i][1] = normalUp_[i] ? 1.0f : 0.0f;
+  if (groundSpliced) {  // [m1ground] (as Draw gives them: the surround's ground meets the map's at the same repeats and blend)
+    const float scale = groundLook.level >= 2 ? 1.12f : 1.0f;
+    for (int k = 0; k < 9; ++k) {
+      tiles->albedoTile[k][0] *= scale;
+      tiles->normalTile[k][0] *= scale;
+      if (tiles->albedoTile[k][1] > 0.5f) tiles->albedoTile[k][1] = 2;
+    }
+  }
   tiles->xp = shaderKind_ == 1 ? 1.0f : 0.0f;
   tiles->specular = map_->lighting.specular.x;
   {  // [surgrain] (kinds: snow, mud, sand, grass, dirt, hard)
@@ -3277,7 +3554,7 @@ float Terrain::LayerDepth(int i) const {
 bool Terrain::ParallaxPipeline() {
   if (parallaxPipeline_ || parallaxTried_) return static_cast<bool>(parallaxPipeline_);
   parallaxTried_ = true;
-  const std::string source = GroundSource(astraMap, V123Look(*this), true);
+  const std::string source = GroundSource(astraMap, V123Look(*this), groundLook, true);
   gfx::PipelineDesc pd;
   pd.name = "terrain, parallax";
   pd.vertexSource = pd.pixelSource = source;
@@ -3529,7 +3806,7 @@ float Terrain::SnowSize(int k) const {
 bool Terrain::SnowPipeline(int wet) {
   if (snowPipeline_[wet] || snowPipelineTried_[wet]) return static_cast<bool>(snowPipeline_[wet]);
   snowPipelineTried_[wet] = true;
-  const std::string source = GroundSource(astraMap, V123Look(*this), true, true, wet == 1, true);
+  const std::string source = GroundSource(astraMap, V123Look(*this), groundLook, true, true, wet == 1, true);
   gfx::PipelineDesc pd;
   pd.name = wet ? "terrain, snow and wet" : "terrain, snow";
   pd.vertexSource = pd.pixelSource = source;
@@ -3649,7 +3926,7 @@ bool Terrain::SnowShelter(gfx::Texture props) {
 bool Terrain::MorePipeline(int wet) {
   if (morePipeline_[wet] || moreTried_[wet]) return static_cast<bool>(morePipeline_[wet]);
   moreTried_[wet] = true;
-  const std::string source = GroundSource(astraMap, V123Look(*this), true, true, wet == 1);
+  const std::string source = GroundSource(astraMap, V123Look(*this), groundLook, true, true, wet == 1);
   gfx::PipelineDesc pd;
   pd.name = wet ? "terrain, mud and wet" : "terrain, mud";
   pd.vertexSource = pd.pixelSource = source;
@@ -3674,7 +3951,7 @@ gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
   if (k < 0) return of;
   if (!mattTried_[k]) {
     mattTried_[k] = true;
-    const std::string source = GroundSource(astraMap, V123Look(*this), k != 0, k >= 2, k == 3 || k == 5, k >= 4, true);
+    const std::string source = GroundSource(astraMap, V123Look(*this), groundLook, k != 0, k >= 2, k == 3 || k == 5, k >= 4, true);
     gfx::PipelineDesc pd;
     pd.name = "terrain, matt at grazing light";
     pd.vertexSource = pd.pixelSource = source;
@@ -3740,6 +4017,17 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
     for (int i = 0; i < 9; ++i) c.normalTile[i][2] = looksNow_.layers[static_cast<size_t>(i)].roughness, c.normalTile[i][3] = looksNow_.layers[static_cast<size_t>(i)].relief;
   }
   c.tracks = tracksField;  // (deep tracks)
+  // [m1ground] the map's look file's ground (ApplyGroundLook): its level in albedoTile[9].w (0 before, read by nothing);
+  // from 2 the layers' repeats 1.12 times as many; every layer with its third map blended softly ([softblend])
+  if (groundSpliced) {
+    c.albedoTile[9][3] = static_cast<float>(groundLook.level);
+    const float scale = groundLook.level >= 2 ? 1.12f : 1.0f;
+    for (int k = 0; k < 9; ++k) {
+      c.albedoTile[k][0] *= scale;
+      c.normalTile[k][0] *= scale;
+      if (c.albedoTile[k][1] > 0.5f) c.albedoTile[k][1] = 2;
+    }
+  }
   for (int i = 0; i < 10; ++i) {
     std::copy(groundKind_[i], groundKind_[i] + 4, c.kindA[i]);
     std::copy(groundKind_[i] + 4, groundKind_[i] + 6, c.kindB[i]);
@@ -3775,7 +4063,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
       const bool twin = wetLaid && i < 9 && wetSlice_[i][0] >= 0 && !looksNow_.layers[static_cast<size_t>(i)].Coloured();  // ([texedit] a recoloured layer: its twin has the old colours)
       for (int k = 0; k < 3; ++k) c.wetInfo[i][k] = twin ? static_cast<float>(wetSlice_[i][k]) : -1.0f;
       c.wetInfo[i][3] = twin ? wetSoak_[i] : 0.0f;
-      c.wetTile[i][0] = twin && wetScale_[i] > 0 ? 1 / wetScale_[i] : 0.0f;
+      c.wetTile[i][0] = twin && wetScale_[i] > 0 ? (groundSpliced && groundLook.level >= 2 ? 1.12f : 1.0f) / wetScale_[i] : 0.0f;  // [m1ground]
     }
   }
   if (snowLaid) {  // [snow ground]
