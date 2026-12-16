@@ -358,7 +358,8 @@ class MapCommands {
   static std::string OwnPropPath(const std::string& name);
   std::vector<std::string> OwnProps() const;  // (their names)
   void ServeProp(const std::string& name);
-  bool CopyOwnProps(const std::string& folder, std::string* why) const;
+  // The files of the player's own props that stand on the open map, for a copy in `folder` (one folder each): their paths and bytes.
+  bool OwnPropFiles(const std::string& folder, std::vector<std::pair<std::string, std::string>>* files, std::string* why) const;
   void FetchOwnProps(const std::string& folder);
   std::string Prop(const render::OverlayProp& p) const;
   bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)

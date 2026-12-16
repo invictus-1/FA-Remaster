@@ -1535,6 +1535,107 @@ bool WriteWhole(const std::string& to, const std::string& text, std::string* why
   return out && !error ? true : (*why = to + " could not be written", false);
 }
 
+// [wholesave] The files of one save, all of them or none: each is written beside its target first (".new"), and only once all are there
+// do they take their targets' places, a copy of the old ones kept beside them (".old") until Keep. What is not kept by then is taken back
+// when the set goes: the new files away, the old ones in their places again. A target is never missing, not even if the program ends
+// half-way: the old one is copied, not moved, and the new one goes over it in one rename.
+class SaveSet {
+ public:
+  SaveSet() = default;
+  SaveSet(const SaveSet&) = delete;
+  SaveSet& operator=(const SaveSet&) = delete;
+  ~SaveSet() {
+    Back(nullptr);
+    std::error_code no;
+    // Only a file of ours: a folder by that name is not touched.
+    for (const File& f : files_)
+      if (std::filesystem::is_regular_file(std::filesystem::path(f.to + ".new"), no)) std::filesystem::remove(std::filesystem::path(f.to + ".new"), no);
+  }
+  // `to`'s new bytes, beside it for now (its folder is made); false: they could not be written.
+  bool Add(const std::string& to, const std::string& bytes) {
+    Known(to);
+    std::error_code no;
+    std::filesystem::create_directories(std::filesystem::path(to).parent_path(), no);
+    std::ofstream out(std::filesystem::path(to + ".new"), std::ios::binary);
+    out << bytes;
+    out.close();
+    return static_cast<bool>(out);
+  }
+  // One whose new file something else writes beside it (`to` + ".new").
+  void Added(const std::string& to) { Known(to); }
+  // All in their targets' places. False: one could not be (`why`: which, and what the system said), and every old file is in its place again.
+  bool Place(std::string* why) {
+    for (File& f : files_) {
+      const std::filesystem::path to(f.to), fresh(f.to + ".new"), old(f.to + ".old");
+      std::error_code error;
+      f.had = std::filesystem::exists(to, error);
+      if (error) return *why = f.to + ": " + error.message(), Back(why), false;
+      if (f.had) {
+        // An .old left by an earlier save (one that could not be put back, or a stop before Keep) may be the only copy of an older file:
+        // it is kept under the first free name <file>.old1, .old2 ..., never overwritten.
+        // (status and is_regular_file with an error code report a missing file as an error; exists does not: here a missing one is none)
+        const std::filesystem::file_type was = std::filesystem::symlink_status(old, error).type();
+        if (was == std::filesystem::file_type::not_found) error.clear();
+        if (!error && was == std::filesystem::file_type::regular) {  // (a folder by that name is not ours: copy_file below fails on it)
+          std::filesystem::path aside;
+          for (int n = 1; !error && (aside.empty() || std::filesystem::exists(aside, error)); ++n) aside = f.to + ".old" + std::to_string(n);
+          if (!error) std::filesystem::rename(old, aside, error);  // (a name that cannot be looked at is never renamed over)
+        }
+        if (error) return *why = f.to + ".old: " + error.message(), Back(why), false;
+        std::filesystem::copy_file(to, old, std::filesystem::copy_options::none, error);
+        if (error) return *why = f.to + ": " + error.message(), Back(why), false;
+      }
+      std::filesystem::rename(fresh, to, error);
+      if (error) {
+        std::error_code no;
+        if (f.had) std::filesystem::remove(old, no);  // its old one is still in place: the copy goes
+        return *why = f.to + ": " + error.message(), Back(why), false;
+      }
+      f.placed = true;
+    }
+    return true;
+  }
+  // After Place: the old files in their places again (as on a failure), one that cannot be is added to `why`.
+  void Undo(std::string* why) { Back(why); }
+  // The new files stay: the old ones away.
+  void Keep() {
+    std::error_code no;
+    for (File& f : files_) {
+      if (f.placed && f.had) std::filesystem::remove(std::filesystem::path(f.to + ".old"), no);
+      f.placed = false;
+    }
+  }
+
+ private:
+  struct File {
+    std::string to;
+    bool had = false, placed = false;  // an old file was there; the new one is in its place
+  };
+  // The old files in their places again, the last placed first; where there was none, the new one away. One that cannot be put back
+  // is added to `why` (its old one stays as <file>.old).
+  void Back(std::string* why) {
+    for (auto f = files_.rbegin(); f != files_.rend(); ++f) {
+      if (!f->placed) continue;
+      std::error_code error;
+      if (f->had) std::filesystem::rename(std::filesystem::path(f->to + ".old"), std::filesystem::path(f->to), error);
+      else std::filesystem::remove(std::filesystem::path(f->to), error);
+      if (error && why) *why += "; and " + f->to + " could not be put back as it was (" + error.message() + (f->had ? ": the old one is " + f->to + ".old)" : ")");
+      f->placed = false;
+    }
+  }
+  // A target once only: named again (in another case too), its new bytes replace the earlier ones, as the last written won before.
+  void Known(const std::string& to) {
+    auto low = [](std::string s) {
+      for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c == '\\' ? '/' : c)));
+      return s;
+    };
+    for (const File& f : files_)
+      if (low(f.to) == low(to)) return;
+    files_.push_back({to});
+  }
+  std::vector<File> files_;
+};
+
 // "/maps/x1ca_001/x1ca_001.scmap" -> "x1ca_001"
 std::string NameOf(const std::string& path) {
   const size_t slash = path.rfind('/');
@@ -4400,11 +4501,22 @@ bool MapCommands::SaveOwn(std::string* why) {
   }
   ground_.shown = shown;
   ShowHeights(false);
-  if (!moho::WriteMap(OwnFolder(), ground_.stage->Map(ground_.map), file, why) || !CopyOwnProps(OwnFolder() + "/" + ground_.map + "/env/takumi_props", why)) return false;
+  // [wholesave] The copies of one's own props and the overlay's files are written beside the old ones and put in their places once all are
+  // there; then the map's own (moho::WriteMap: also each beside its old one first). Where that fails, ours go back as `files` goes.
+  std::vector<std::pair<std::string, std::string>> ours;
+  if (!OwnPropFiles(OwnFolder() + "/" + ground_.map + "/env/takumi_props", &ours, why)) return false;
   std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
   if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
-  return WriteWhole(OverlayFile(), render::WriteLayerLooks(ground_.layers, more), why) && WriteWhole(OverlayFile("props.bin"), eye.Write(file.width, file.height), why) &&
-         WriteWhole(OwnFolder() + "/" + ground_.map + "/takumi/props.bin", ground_.props->Write(file.width, file.height), why);
+  ours.emplace_back(OverlayFile(), render::WriteLayerLooks(ground_.layers, more));
+  ours.emplace_back(OverlayFile("props.bin"), eye.Write(file.width, file.height));
+  ours.emplace_back(OwnFolder() + "/" + ground_.map + "/takumi/props.bin", ground_.props->Write(file.width, file.height));
+  SaveSet files;
+  for (const auto& [to, bytes] : ours)
+    if (!files.Add(to, bytes)) return *why = to + " could not be written", false;
+  if (!files.Place(why)) return *why = "the map could not be written: " + *why, false;
+  if (!moho::WriteMap(OwnFolder(), ground_.stage->Map(ground_.map), file, why)) return files.Undo(why), false;
+  files.Keep();
+  return true;
 }
 
 const UnitSeat& MapCommands::SeatOf(const std::string& unit) {
@@ -5337,41 +5449,32 @@ bool MapCommands::Begin(double tick) {
     return done("{\"file\":" + Quoted(OwnFolder() + "/" + ground_.map + "/" + ground_.map + ".scmap") + "}");
   }
   if (name == "overlay_save") {
-    std::error_code error;
-    std::filesystem::create_directories(std::filesystem::path(OverlayFile()).parent_path(), error);
-    const std::string file = OverlayFile(), fresh = file + ".new";
-    {
-      std::ofstream out(fresh, std::ios::binary);
-      std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
-      if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
-      out << render::WriteLayerLooks(ground_.layers, more);
-      out.close();
-      if (!out) return failed("the overlay could not be written");
-    }
-    std::filesystem::rename(fresh, file, error);
-    if (error) return failed("the overlay could not be written: " + error.message());
-    const std::string heights = OverlayFile("heights.bin");
+    // [wholesave] All its files or none: each is written beside its old one first, and only once all are there put in its place.
+    SaveSet files;
+    const std::string file = OverlayFile(), heights = OverlayFile("heights.bin"), painted = OverlayFile("paint.bin"), props = OverlayFile("props.bin");
+    std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
+    if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
+    if (!files.Add(file, render::WriteLayerLooks(ground_.layers, more))) return failed("the overlay could not be written");
     const bool sculpted = !ground_.sculpture->overlay.empty();
-    if ((sculpted || FileThere(heights)) && !ground_.sculpture->overlay.WriteHeights(heights, &why)) return failed("the heights could not be written: " + why);
-    if (!ground_.paint->Empty() || FileThere(OverlayFile("paint.bin"))) {
-      const std::string painted = OverlayFile("paint.bin");
-      std::ofstream out(painted + ".new", std::ios::binary);
-      out << ground_.paint->Write();
-      out.close();
-      if (!out) return failed("the paint could not be written");
-      std::filesystem::rename(painted + ".new", painted, error);
-      if (error) return failed("the paint could not be written: " + error.message());
+    if (sculpted || FileThere(heights)) {
+      files.Added(heights);  // (WriteHeights writes beside the name it is given, then puts it there: that name is beside ours)
+      if (!ground_.sculpture->overlay.WriteHeights(heights + ".new", &why)) {
+        std::error_code no;
+        std::filesystem::remove(std::filesystem::path(heights + ".new.new"), no);
+        return failed("the heights could not be written: " + why);
+      }
     }
-    if (!ground_.props->Empty() || FileThere(OverlayFile("props.bin"))) {
-      const std::string props = OverlayFile("props.bin");
-      std::ofstream out(props + ".new", std::ios::binary);
-      out << ground_.props->Write(ground_.sculpture->overlay.width(), ground_.sculpture->overlay.height());
-      out.close();
-      if (!out) return failed("the props could not be written");
-      std::filesystem::rename(props + ".new", props, error);
-      if (error) return failed("the props could not be written: " + error.message());
-      if (!CopyOwnProps(OverlayFile("takumi_props"), &why)) return failed(why);  // [rocks]
+    if ((!ground_.paint->Empty() || FileThere(painted)) && !files.Add(painted, ground_.paint->Write())) return failed("the paint could not be written");
+    if (!ground_.props->Empty() || FileThere(props)) {
+      if (!files.Add(props, ground_.props->Write(ground_.sculpture->overlay.width(), ground_.sculpture->overlay.height()))) return failed("the props could not be written");
+      std::vector<std::pair<std::string, std::string>> own;  // [rocks]
+      if (!OwnPropFiles(OverlayFile("takumi_props"), &own, &why)) return failed(why);
+      for (const auto& [to, bytes] : own)
+        if (!files.Add(to, bytes)) return failed(to + " could not be written");
     }
+    if (!files.Place(&why))
+      return failed(why.find("could not be put back") == std::string::npos ? "the overlay could not be written, and the files saved before are as they were: " + why : "the overlay could not be written: " + why);
+    files.Keep();
     ground_.saved = ground_.now;
     return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
   }
