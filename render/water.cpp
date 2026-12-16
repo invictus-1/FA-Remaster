@@ -12,6 +12,7 @@
 #include "fx_mirror.h"
 #include "json.h"
 #include "lighting.h"
+#include "map_look.h"  // [m1foam]
 #include "ocean.h"
 #include "ray_scene.h"
 #include "surf.h"
@@ -1466,7 +1467,7 @@ struct WaterConstants {
   float normalRepeat[4];
   float movement[4][4];
   float cameraRight[4], cameraUp[4], cameraBack[4];  // (the modern water's)
-  float groundInfo[4];                                // [floatfoam] (the modern water's: x the ground's height unit, 0 none)
+  float groundInfo[4];                                // [floatfoam] (the modern water's: x the ground's height unit, 0 none; [m1foam] z the shore foam's mode)
   float fxMirror[4];                                  // [fxmirror] (the modern water's: x 1 = the mirrored effects' picture is bound)
   float rippleArea[4], rippleLook[4];                // (the modern water's with ripples: given only to it)
   float surfArea[4], surfLook[4], surfLook2[4], surfLook3[4];  // [surf] (the modern water's with the surf: given only to it)
@@ -1522,6 +1523,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)
   ApplySetonsAstraMisc(&modern, AstraMiscPart::kWater, astraMap);  // [setonsastra] (nothing when off)
+  ApplyShoreFoam(&modern, shoreFoam);  // [m1foam] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = winter ? (ripples ? "water, modern, ripples, winter" : "water, modern, winter") : ripples ? "water, modern, ripples" : "water, modern";
   if (surf) pd.name = winter ? (ripples ? "water, modern, ripples, winter, surf" : "water, modern, winter, surf") : ripples ? "water, modern, ripples, surf" : "water, modern, surf";
@@ -1755,6 +1757,7 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
     std::memcpy(c.cameraRight, axes, sizeof axes);
     if (ground_) c.groundInfo[0] = groundUnit_;  // [floatfoam]
     c.groundInfo[1] = shoreSoak ? 1.0f : 0.0f;    // [bigtest]
+    c.groundInfo[2] = static_cast<float>(shoreFoam);  // [m1foam] (0: none, as before)
     c.groundInfo[3] = strongMirror ? 1.0f : 0.0f;  // [seamirror]
     if (fxMirror) {  // [fxmirror]
       c.fxMirror[0] = 1;

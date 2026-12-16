@@ -514,7 +514,7 @@ float Wildlife::GroundAt(float x, float z) const {
   return map_ ? map_->Height(std::clamp(x, 0.0f, mapWidth_), std::clamp(z, 0.0f, mapHeight_)) : 0;
 }
 
-void Wildlife::SetMap(const MapData* map, const std::vector<Vec4>& trees) {
+void Wildlife::SetMap(const MapData* map, const std::vector<Vec4>& trees, const std::vector<Roost>& roosts) {
   map_ = map;
   flocks_.clear();
   perches_.clear();
@@ -598,16 +598,19 @@ void Wildlife::SetMap(const MapData* map, const std::vector<Vec4>& trees) {
     f.aim = f.home;
     flocks_.push_back(f);
   }
-  // gulls: over water a little off a shore, the shores far apart
+  // gulls: over water a little off a shore, the shores far apart ([m1roost] or at the roosts given, one try each)
   const size_t woodFlocks = flocks_.size();
   if (map->water.present) {
     int gulls = 0;
     uint32_t r = 0x6a09e667u;
-    for (int tries = 0; tries < 4000 && gulls < kGullFlocksMost; ++tries) {
+    const bool roosting = !roosts.empty();
+    const int most = roosting ? static_cast<int>(roosts.size()) : 4000;
+    for (int tries = 0; tries < most && gulls < kGullFlocksMost; ++tries) {
       r = Mix(r + 0x9e3779b9u);
-      const float x = 16 + static_cast<float>(r & 0xffffu) / 65536.0f * (mapWidth_ - 32);
+      const float x = roosting ? roosts[static_cast<size_t>(tries)].x : 16 + static_cast<float>(r & 0xffffu) / 65536.0f * (mapWidth_ - 32);
       r = Mix(r + 0x9e3779b9u);
-      const float z = 16 + static_cast<float>(r & 0xffffu) / 65536.0f * (mapHeight_ - 32);
+      const float z = roosting ? roosts[static_cast<size_t>(tries)].z : 16 + static_cast<float>(r & 0xffffu) / 65536.0f * (mapHeight_ - 32);
+      if (roosting && (x < 0 || z < 0 || x > mapWidth_ || z > mapHeight_)) continue;  // [m1roost] (a roost off the map: none)
       if (water_ - GroundAt(x, z) < 1.0f) continue;  // (not over open water)
       bool shore = false;
       for (int a = 0; a < 12 && !shore; ++a) {
@@ -624,8 +627,8 @@ void Wildlife::SetMap(const MapData* map, const std::vector<Vec4>& trees) {
       f.aim = f.home;
       f.random = Mix(r ^ 0x3c6ef372u);
       f.kind = 3;
-      f.reach = Random(f, 28, 40);
-      f.birds = static_cast<int>(Random(f, 5, 11.99f));
+      f.reach = roosting ? roosts[static_cast<size_t>(tries)].reach : Random(f, 28, 40);
+      f.birds = roosting ? std::clamp(roosts[static_cast<size_t>(tries)].birds, 1, kBirdsMost) : static_cast<int>(Random(f, 5, 11.99f));
       // (they rest on the water near their home)
       for (int b = 0; b < kBirdsMost; ++b) {
         Vec3 at = f.home;

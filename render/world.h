@@ -86,6 +86,7 @@
 #include "surround.h"  // (surround)
 #include "terrain.h"
 #include "setons_astra_look.h"  // [setonsv123]
+#include "map_look.h"  // [m1look]
 #include "textures.h"
 #include "unit_wear.h"
 #include "view.h"
@@ -810,6 +811,9 @@ class World {
   AstraSetons astraSetons;  // [setonsv123] her look's numbers and masks, read in Open on her SETONS_R (setons_astra_look.h)
   // [legacycampaign] an original campaign map in its own look in this world (legacyCampaignLook, cinematic.h), taken at Open
   bool legacyMap = false;
+  // [m1look] the map's look file in this world (look.json in the map's folder, map_look.h), read at Open after legacyMap (not
+  // in the campaign's own look): its streets, the road's look, the gulls' roosts and the shore foam; none there: all off
+  MapLook mapLook;
   // (legacyCampaignLook as it was where the world was asked for: set by its maker, on that thread, before Open)
   bool legacyCampaign = false;
   Terrain terrain;

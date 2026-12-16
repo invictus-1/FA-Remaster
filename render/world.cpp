@@ -146,6 +146,20 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   }();
   terrain.legacyLook = legacyMap;
   if (legacyMap) printf("render: %s in the campaign's own look (no remaster's surround, overlay or ground)\n", mapPath.c_str());
+  // [m1look] the map's look file (map_look.h), in the map's folder as its surround's json is beside it: read before the
+  // pipelines are made, the decals' ([m1road]) and the water's ([m1foam]) taking it; not in the campaign's own look; none
+  // there: everything off, and nothing said
+  mapLook = MapLook{};
+  if (!legacyMap && mapPath.find_last_of('/') != std::string::npos) {
+    const std::string lookPath = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "look.json";
+    if (auto text = vfs_->ReadFile(lookPath)) {
+      std::string why;
+      if (mapLook.Read(*text, &why)) printf("render: %s: %s\n", lookPath.c_str(), mapLook.Describe().c_str());
+      else fprintf(stderr, "render: %s: %s (not read: nothing of it is taken)\n", lookPath.c_str(), why.c_str());
+    }
+  }
+  decals.road = mapLook.road;      // [m1road]
+  water.shoreFoam = mapLook.foam;  // [m1foam]
   device_->BeginPipelineBatch();
   struct Batch {
     gfx::Device* device;
@@ -362,7 +376,10 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       for (const MapDecal& d : map.decals) {
         if (d.type != 1 && d.type != 2) continue;
         if (!options.decalFilter.empty() && d.textures[0].find(options.decalFilter) == std::string::npos) continue;
-        if ((mapDecals == "albedo" && d.type != 1) || (mapDecals == "normals" && d.type != 2)) continue;  // one kind alone
+        // [m1streets] (with the default mode, the normal decals alone: the albedo decals the map's look file names as its
+        // streets laid too)
+        const bool street = mapDecals == "normals" && d.type == 1 && mapLook.Street(d.textures[0]);
+        if ((mapDecals == "albedo" && d.type != 1) || (mapDecals == "normals" && d.type != 2 && !street)) continue;  // one kind alone
         const float heading = d.rotation.y * options.decalTurn;
         Vec3 centre = d.position;
         if (mapDecals == "corner") {  // the position as the corner the decal is turned about
@@ -374,6 +391,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         const bool ok = d.type == 2 ? decals.AddNormal(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange)
                                     : decals.Add(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
         if (ok && d.nearCutoffLod > 0) decals.SetNearCutoff(decals.LastAdded(), d.nearCutoffLod * options.decalRange);  // [decalfade]
+        if (ok && street) decals.SetStreet(decals.LastAdded());  // [m1streets]
         if (ok) ++laid;
       }
       printf("render: %d of the map's %zu decals laid\n", laid, map.decals.size());
@@ -469,7 +487,9 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         if ((p.model->boundsMax.y - p.model->boundsMin.y) * scale < 1.0f) continue;  // (a tree, not the undergrowth)
         trees.push_back({p.world.m[0][3], p.world.m[1][3], p.world.m[2][3], p.model->boundsMax.y * scale});
       }
-      wildlifeDraw.SetMap(&map, trees);
+      std::vector<Wildlife::Roost> roosts;  // [m1roost] (the map's look file's gull roosts; none: the random tries)
+      for (const MapLook::Roost& b : mapLook.birds) roosts.push_back({b.x, b.z, b.birds, b.reach});
+      wildlifeDraw.SetMap(&map, trees, roosts);
       sunlight.SetWoods(trees, static_cast<float>(map.width), static_cast<float>(map.height));  // [sunlight] (where the woods are)
     }
     {  // [seasons] the trees the season's leaves fall from: in autumn, on a map with an autumn look, those the season draws

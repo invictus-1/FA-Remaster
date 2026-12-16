@@ -49,7 +49,15 @@ class Wildlife {
 
   // The map (its heights and water) and where its trees stand: x, the ground's height, z, and the tree's height
   // (world units) each. The flocks are given their homes here: as many as the woods and shores make room for.
-  void SetMap(const MapData* map, const std::vector<Vec4>& trees);
+  // [m1roost] `roosts` (the map's look file's `birds`, map_look.h): the gulls' homes, in place of the random tries over the
+  // map's water. Each is taken as a random try's place would be (over open water, a shore within 45, not near another
+  // gull flock), and its flock is given that many birds ranging that far.
+  struct Roost {
+    float x = 0, z = 0;
+    int birds = 0;
+    float reach = 0;
+  };
+  void SetMap(const MapData* map, const std::vector<Vec4>& trees, const std::vector<Roost>& roosts = {});
 
   // Noise of fighting at a place, taken at the next Update: `loudness` 1 a shell landing (heard 40 world units
   // round), 0.5 a shot fired, 2 or more a large blast (heard as far as 40 x its root).
