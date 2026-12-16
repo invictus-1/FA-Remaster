@@ -5261,8 +5261,9 @@ int main(int argc, char** argv) {
       zoomPath.Apply(time, static_cast<float>(map.width), static_cast<float>(map.height),
                      static_cast<float>(device->Width()) / static_cast<float>(std::max(device->Height(), 1)), &camera);
     // the cinematic camera: moved on (an automatic run by a 60th of a second a frame, as its clock), and drawn with
-    // while it is on or easing back to the game's
-    cine.Update(photoLeft > 0 ? 0.0f : automatic ? 1 / 60.0f : dt, cineGround);
+    // while it is on or easing back to the game's. [cineahead] An automatic run holds it while the simulation loads
+    // and runs ahead to --tick (frames are not counted then), so a path starts with the counted frames, at that beat.
+    cine.Update(photoLeft > 0 || (automatic && liveBusy) ? 0.0f : automatic ? 1 / 60.0f : dt, cineGround);
     Camera drawn = cine.Shown(camera, cineGround);
     drawn.lodScale = opt.lodScale;  // [lodscale] --lod-scale
     if (cine.TakeCut()) world.cameraCut = true;
