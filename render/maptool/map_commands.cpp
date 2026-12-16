@@ -58,13 +58,15 @@ const std::vector<Command>& Commands() {
       {"status", "What the tool shows: the map, the view, the light, the looks, the time the card takes for a frame.", {}},
       {"map_list", "The maps there are, by name; own: those made here (map_new).", {{"search", "text", false, 0, 0, "only names that contain this"}}},
       {"map_open",
-       "Opens a map and shows the whole of it. Answers when it is shown (some seconds).",
-       {{"map", "text", true, 0, 0, "its name as map_list gives it, such as X1CA_001"}}},
+       "Opens a map and shows the whole of it. Answers when it is shown (some seconds). Says no while the map shown has changes that are not saved, unless discard.",
+       {{"map", "text", true, 0, 0, "its name as map_list gives it, such as X1CA_001"},
+        {"discard", "yesno", false, 0, 0, "yes: what is not saved of the map shown (and a rock being made) may be lost (no: the command says no while there is some)"}}},
       // [ownmap]
       {"map_new",
        "Makes a map of your own and opens it: level ground with nine layers to paint with, start places in a ring, each with four mass points and a hydrocarbon. On it sculpted land is real: the game walks on it. "
-       "overlay_save writes it as a map the game plays, in <work>/maps.",
+       "overlay_save writes it as a map the game plays, in <work>/maps. Says no while the map shown has changes that are not saved, unless discard.",
        {{"name", "text", true, 0, 0, "letters, digits and _, at most 40"},
+        {"discard", "yesno", false, 0, 0, "yes: what is not saved of the map shown (and a rock being made) may be lost (no: the command says no while there is some)"},
         {"title", "text", false, 0, 0, "as the lobby shows it (the name)"},
         {"description", "text", false, 0, 0, "for the lobby"},
         {"size", "number", false, 256, 2048, "cells a side: 256 (5 km), 512 (10 km), 1024 (20 km) or 2048 (40 km) (512)"},
@@ -1495,7 +1497,9 @@ const std::vector<Command>& Commands() {
       {"play_save", "Writes what is tried on what plays to <work>/effects (<id>_death.json, <id>_<weapon>.json, effect_<name>.json), for the effects' files to be made by it.", {}},
       {"play_load", "Tries what play_save wrote for what plays.", {}},
       {"play_stop", "Ends the play: the unit stands there again and the ground is clean.", {}},
-      {"quit", "Closes the map tool.", {}},
+      {"quit",
+       "Closes the map tool. Says no while something is not saved (the map, a rock being made, a unit's paint or parts), unless discard.",
+       {{"discard", "yesno", false, 0, 0, "yes: what is not saved may be lost (no: the command says no while there is some)"}}},
   };
   return commands;
 }
@@ -5081,9 +5085,22 @@ bool MapCommands::Begin(double tick) {
     queue_.front().answer(true, json.empty() ? "{}" : json);  // (not by Done: nothing of the map changed)
     return true;
   }
-  if (viewer && HaveMap() && (name == "quit" || name == "map_open" || name == "map_new")) {  // [viewer] (a guest has no panel that says so)
-    if (ground_.Unsaved()) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
-    if (rock_) return failed("a rock is still open and would be lost: rock_save keeps it, then rock_close");
+  // What is not saved would be lost: a guest is told so ([viewer]: it has no panel that would ask), and so is a chat in the owner's
+  // window (by the channel), where the panels would ask the owner; the owner's own clicks and keys keep the panels' question. With
+  // `discard` the command says expressly that it may go.
+  if ((viewer || queue_.front().by == "channel") && (name == "quit" || name == "map_open" || name == "map_new") && !Yes(v["discard"], false)) {
+    if (HaveMap() && ground_.Unsaved()) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
+    if (HaveMap() && rock_) return failed("a rock is still open and would be lost: rock_save keeps it, then rock_close");
+    if (name == "quit") {  // (a unit's paint and parts stay while another map is opened: only the tool's end loses them)
+      std::set<std::string> units;
+      for (const auto& [unit, paint] : paints_)
+        if (PaintUnsaved(unit)) units.insert(unit);
+      for (const auto& [unit, parts] : parts_)
+        if (PartsUnsaved(unit)) units.insert(unit);
+      std::string list;
+      for (const std::string& u : units) list += (list.empty() ? "" : ", ") + u;
+      if (!list.empty()) return failed("the paint or parts of " + list + " are not saved, and they would be lost: paint_save and part_save first");
+    }
   }
   if (name == "quit") {
     quit_ = true;

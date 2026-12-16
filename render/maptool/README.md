@@ -34,6 +34,10 @@ turn, Home for the whole map.
 
     {"mcpServers": {"map-tool": {"command": "py", "args": ["-I", "<...>/map_mcp.py", "<...>/moho64map.exe", "--work", "<folder>"]}}}
 
+Nothing unsaved is lost by a command from outside: `map_open`, `map_new` and `quit` over the channel say no while the map shown has changes
+that are not saved or a rock is being made, and `quit` also while a unit's paint or parts are not saved (those stay while another map is opened).
+With `discard` (yes) the command says that they may go. In the window the panels ask instead, as before.
+
 Changing the ground: `layer_set` (tint, brightness, contrast, saturation, repeat, relief, roughness, another of our materials), `overlay_save`
 keeps it in `<work>/overlays/<map>/materials.json`, and `overlay_show` switches between ours, the map without the changes and the game's own
 ground.
@@ -182,6 +186,7 @@ the view are put back.
 
 `--shape-maps` beside `--viewer` adds the map's commands: the ground, its layers, paint and props, rocks, the planet, maps of one's own. What they save lies
 below `--work`, so each work folder has its own state of every map; the maps that are there and the changes kept in other work folders are not touched.
-With --viewer `status` says which of the two it is (`guest`) and whether something is not saved (`unsaved`); `map_open`, `map_new`, `quit` and `models_load` say no before it is.
+With --viewer `status` says which of the two it is (`guest`) and whether something is not saved (`unsaved`); `map_open`, `map_new`, `quit` and `models_load` say no before it is
+(the first three not with `discard`).
 
 It is for a program let in as a guest: keep the program, the script and `--work` where the guest cannot write.
