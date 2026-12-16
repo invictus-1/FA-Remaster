@@ -676,7 +676,8 @@
 //           through each pixel into the ray tracing scene, the sun's shadow by another, in place of the picture
 // --cinematic   [cinematic] Astra's Takumi lighting as an option beside Modern (cinematic.h; with --sky-tables and her air);
 //               off unless given
-// --dense-branch-shields  [densebranch] Astra's Cybran shield pattern, shown where hit; off unless given
+// --no-dense-branch-shields  [densebranch] the Cybran shields' earlier pattern in place of Astra's "Dense branches" (on by
+//           default; --dense-branch-shields, the old switch, is taken and changes nothing)
 // --setons-run77  [setons77] Astra's SETONS_R LIGHT: her planet light, sky fill, haze, sun shafts and her materials' light set;
 //               for that map; off unless given. (Her SETONS_R map look, [setonsdefault], is that map's own: run 77's relief limit,
 //               white water and outlet rocks, her ground, water, plants, streams and heights.)
@@ -1172,7 +1173,7 @@ struct Options {
   int halfOcclusion = -1;               // --ao-half 1, --no-ao-half 0 [step2b] (-1: World's own)
   bool skyTables = false;               // --sky-tables
   bool cinematic = false;               // --cinematic [cinematic]
-  bool denseBranchShields = false;      // --dense-branch-shields [densebranch]
+  bool denseBranchShields = true;       // --no-dense-branch-shields [densebranch]
   bool setonsRun77 = false;             // --setons-run77 [setons77] (her SETONS_R light; her map is SETONS_R's own)
   bool setonsOurs = false;              // --setons-ours [setonsdefault]
   bool legacyCampaign = false;          // --legacy-campaign [legacycampaign]
@@ -1662,7 +1663,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ao-half") o->halfOcclusion = 1;  // [step2b]
     else if (a == "--no-ao-half") o->halfOcclusion = 0;
     else if (a == "--sky-tables") o->skyTables = true;
-    else if (a == "--dense-branch-shields") o->denseBranchShields = true;  // [densebranch]
+    else if (a == "--dense-branch-shields") o->denseBranchShields = true;  // [densebranch] (the default)
+    else if (a == "--no-dense-branch-shields") o->denseBranchShields = false;
     else if (a == "--setons-run77") o->setonsRun77 = true;  // [setons77]
     else if (a == "--setons-run77-our-light") {}  // [setonsastra] (her map under our light: SETONS_R's own look since 12-16)
     else if (a == "--setons-ours") o->setonsOurs = true;  // [setonsdefault]
@@ -2577,7 +2579,7 @@ int main(int argc, char** argv) {
   }
   if (!opt.logSinkTest.empty() && !InstallLogSinkTest(opt.logSinkTest)) return 2;  // [logsink]
   if (opt.cinematic) cinematicLight = 3;  // [cinematic] (before any pipeline is made)
-  if (opt.denseBranchShields) denseBranchShields = true;  // [densebranch]
+  denseBranchShields = opt.denseBranchShields;  // [densebranch]
   if (opt.setonsRun77) setonsAstraLight = true;  // [setons77] her SETONS_R light
   if (opt.setonsOurs) setonsAstraMap = false;     // [setonsdefault] our SETONS_R map look, for comparisons
   if (opt.legacyCampaign) legacyCampaignLook = true;  // [legacycampaign]
