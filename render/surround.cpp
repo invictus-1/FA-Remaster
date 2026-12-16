@@ -11,6 +11,7 @@
 #include "lighting.h"
 #include "png.h"
 #include "setons_astra_ground.h"  // [setonsastra]
+#include "setons_astra_look.h"    // [setonsv123]
 #include "terrain.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -680,6 +681,18 @@ std::vector<int> Cuts(int m0, int m1, int last, int cell) {
   return out;
 }
 
+// The detail look's shader ([snowsur] `snow`: the variant that holds the ground's snow), with [setonsastra] Astra's SETONS_R's
+// ground (`astra`: World::astraMap) and [setonsv123] her second part's where it was read (`v123`).
+std::string DetailSource(bool snow, bool astra, const AstraLook* v123) {
+  std::string source = snow ? std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + Terrain::SnowStatics() + kViewShaderBlock +
+                                  kLightingShaderBlock + kShader
+                            : std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kViewShaderBlock + kLightingShaderBlock + kShader;
+  ApplySetonsAstraSurround(&source, astra, v123);  // [setonsastra] (nothing when off)
+  return source;
+}
+
+// [setonsv123] Her look where her SETONS_R's second part was read (World::astraSetons), else null.
+const AstraLook* V123Look(const Surround& s) { return s.astraMap && s.astraSetons && s.astraSetons->on() ? &s.astraSetons->look : nullptr; }
 
 }  // namespace
 
@@ -986,8 +999,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   if (!masks_.empty() && !blockOut && masksTexture_) {
     if (!detailTried_) {
       detailTried_ = true;
-      std::string source = std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kViewShaderBlock + kLightingShaderBlock + kShader;
-      ApplySetonsAstraSurround(&source, astraMap);  // [setonsastra] (nothing when off)
+      const std::string source = DetailSource(false, astraMap, V123Look(*this));  // [setonsastra] [setonsv123]
       gfx::PipelineDesc pd;
       pd.name = "the map's surround, in the map's layers";
       pd.vertexSource = pd.pixelSource = source;
@@ -1247,9 +1259,7 @@ void Surround::Draw(const View& view) {
   if (detailed && view.constants.weather[1] > 0 && terrain_->BindSnow(&snow, kMudSlot, kMudSlot + 1)) {
     if (!detailSnowTried_) {
       detailSnowTried_ = true;
-      std::string source = std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + Terrain::SnowStatics() + kViewShaderBlock +
-                           kLightingShaderBlock + kShader;
-      ApplySetonsAstraSurround(&source, astraMap);  // [setonsastra] (nothing when off)
+      const std::string source = DetailSource(true, astraMap, V123Look(*this));  // [setonsastra] [setonsv123]
       gfx::PipelineDesc pd;
       pd.name = "the map's surround, in the map's layers, under snow";
       pd.vertexSource = pd.pixelSource = source;
@@ -1268,6 +1278,7 @@ void Surround::Draw(const View& view) {
       device_->SetTexture(kMudSlot + 1, {});
     }
   }
+  bool rock = false;  // [setonsv123]
   if (detailed) {
     device_->SetPipeline(snowed ? detailSnow_ : detail_);
     detailed = terrain_->BindLayers(&tiles);
@@ -1322,6 +1333,8 @@ void Surround::Draw(const View& view) {
     device_->SetTexture(1, masksTexture_);
     device_->SetTexture(4, forestTexture_ ? forestTexture_ : texture_);
     device_->SetTexture(5, masks2Texture_ ? masks2Texture_ : masksTexture_);
+    rock = V123Look(*this) != nullptr;  // [setonsv123] her rock paint (let go of after the drawing)
+    if (rock) device_->SetTexture(kAstraRockSlot, astraSetons->rock);
   } else {
     device_->SetPipeline(pipeline_);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
@@ -1350,6 +1363,7 @@ void Surround::Draw(const View& view) {
     device_->SetTexture(kMudSlot, {});
     device_->SetTexture(kMudSlot + 1, {});
   }
+  if (rock) device_->SetTexture(kAstraRockSlot, {});  // [setonsv123] (as the mud's)
 }
 
 }  // namespace render

@@ -249,7 +249,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       else
         fprintf(stderr, "render: Astra's SETONS_R: her look and masks not read (%s): her first shapes stand\n", no.c_str());
     }
-    terrain.astraSetons = surround.astraSetons = streams.astraSetons = &astraSetons;
+    terrain.astraSetons = surround.astraSetons = streams.astraSetons = models.astraSetons = &astraSetons;
     terrain.mapPath = mapPath;  // (by which the remastered ground's remap.json is looked up)
     terrain.season = season;    // [seasons] (its materials, cover and mud read for it; its props below)
     seasonOpen_ = season;

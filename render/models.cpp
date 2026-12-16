@@ -27,6 +27,7 @@
 #include "scm_mend.h"  // [scmmend]
 #include "unit_wear.h"
 #include "remasters.h"  // [mapprops] kRemasteredMaps
+#include "setons_astra_look.h"  // [setonsv123]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1215,9 +1216,11 @@ void ModelCache::Renew(const std::string& blueprintPath) {
   std::vector<LodSource> sources;
   float scale = 1;
   std::string error;
-  if (ReadSources(DrawnOnly(path), &sources, &scale, &error))  // [mapprops]
+  if (ReadSources(DrawnOnly(path), &sources, &scale, &error)) {  // [mapprops]
+    AstraMeshes(&sources);  // [setonsv123] (the files Build read)
     for (const LodSource& s : sources)
       for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary}) textures_->Drop(*f);
+  }
   std::unique_ptr<Model> model = std::move(it->second);  // (made as any other, then put where the old one was)
   models_.erase(it);
   Blueprint(path);
@@ -1731,12 +1734,37 @@ void ModelCache::MeshesWork(const MeshJob& job) {
   if (!wreckTextures.empty()) h.textures[job.what] = std::move(wreckTextures);
 }
 
+// [setonsv123] (models.h)
+void ModelCache::AstraMeshes(std::vector<LodSource>* sources) const {
+  static const std::string kOurs = "/maps/setons_r/env/props/stream_";
+  static const char* const kNames[4] = {"spring_water", "trib_water", "fall_water", "fall_foam"};
+  auto hers = [](const std::string& name) { return std::string(kRemasteredMaps) + "/SETONS_R/astra/env/props/stream_" + name; };
+  bool all = false, asked = false;
+  for (LodSource& s : *sources) {
+    const std::string low = moho::Vfs::Normalize(s.mesh);
+    if (low.compare(0, kOurs.size(), kOurs) != 0) continue;
+    const std::string name = low.substr(kOurs.size());
+    bool listed = false;
+    for (const char* n : kNames)
+      for (int l = 0; l < 4; ++l) listed = listed || name == std::string(n) + "_lod" + std::to_string(l) + ".scm";
+    if (!listed) continue;
+    if (!asked) {  // (her set whole, or none of it)
+      asked = true;
+      all = astraSetons && astraSetons->on();
+      for (const char* n : kNames)
+        for (int l = 0; all && l < 4; ++l) all = vfs_->Exists(hers(std::string(n) + "_lod" + std::to_string(l) + ".scm"));
+    }
+    if (all) s.mesh = hers(name);
+  }
+}
+
 // [spikes] Build's choice of files (its old own code, unchanged): the skeleton is that of the mesh the blueprint names, which
 // is what the simulation poses; the remaster is looked for under the blueprint's own name first, then under the name of
 // the mesh it draws (several projectiles draw one projectile's mesh by their MeshName - the cruise missiles Cruise01's -
 // and take its remaster, at their own scale; visuals section 23); a remastered model brings as many levels as it has files
 // (<file>_lod0.scm, _lod1, ...), whatever the blueprint lists.
 ModelCache::BuildPlan ModelCache::PlanBuild(const std::string& base, std::vector<LodSource> sources, bool original, const std::string& stem) const {
+  AstraMeshes(&sources);  // [setonsv123] (before anything reads them: its skeleton, its levels, Build's stream meshes)
   BuildPlan p;
   p.skeletonMesh = sources.empty() ? std::string() : sources[0].mesh;
   p.own = base;
@@ -1862,6 +1890,7 @@ void ModelCache::PrefetchBlueprints(const std::vector<std::string>& blueprintPat
       for (const char* kind : {"albedo", "normal", "spec", "ao"})
         files.push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lab_" + kind + ".dds");
     }
+    AstraMeshes(&sources);  // [setonsv123] (the meshes Build will read)
     for (const LodSource& s : sources)
       for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
         if (!f->empty()) files.push_back(*f);

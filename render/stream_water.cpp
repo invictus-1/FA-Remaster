@@ -8,6 +8,7 @@
 
 #include "lighting.h"
 #include "ray_scene.h"
+#include "setons_astra_look.h"    // [setonsv123]
 #include "setons_astra_stream.h"  // [setonsastra]
 #include "water_glint.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -717,7 +718,7 @@ void StreamWater::Add(const Model* model, const Mat4& world, uint32_t key) {
   if (!ribbon->whiteWater && CarryOn(*ribbon, world, &vertices, &indices, &plume, &plumeIndices))
     printf("render: a stream runs on into the sea (%zu cross-sections carried on, a plume of %zu)\n", (vertices.size() - ribbon->vertices.size()) / 2,
            plume.size() / 2);
-  if (astraMap) SetonsReshape(ribbon, world, vertices);  // [setonsastra]
+  if (astraMap && !ribbon->baked) SetonsReshape(ribbon, world, vertices);  // [setonsastra] ([setonsv123] not her baked meshes)
   std::vector<Across> sections;  // [streamjoin] (the water's, in the world)
   if (!ribbon->whiteWater)
     for (const auto& bank : ribbon->banks) {
@@ -964,13 +965,67 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
   const Vec3 along = Level(Turned(world, {e0.along[0], 0, e0.along[2]}));
   const float scale = std::max(Length(Turned(world, {1, 0, 0})), 1e-6f);
   if (along.x == 0 && along.z == 0) return false;
+  // [setonsv123] her baked spring's mouth (a private study of SETONS_R: its pour as she wrote it, in place of the one below)
+  if (astraSetons && ribbon.bakedMouth) {
+  const AstraLook& astra = astraSetons->look;
+  const bool astraBakedMouth = ribbon.bakedMouth;
+if (astra.enabled && astraBakedMouth) {
+  if(middle.y>=seaLevel)return false;
+  const float astarLength=astra.pourLength, under=astra.pourUnder, kStep=astra.pourStep;
+  float best=1e10f, astLipWidth=ribbon.endHalf*scale;
+  for(Vertex& v:*vertices){
+    const float back=(ribbon.endS-v.shape[1])*scale;
+    if(back<-.001f)continue;
+    const float toLip=back-astarLength;
+    if(std::abs(toLip)<best){best=std::abs(toLip);astLipWidth=v.shape[2]*scale;}
+    v.lip[0]=std::clamp(1.f-toLip/2.5f,0.f,1.f);
+    v.more[2]=std::clamp(-toLip/astarLength,0.f,1.f);
+  }
+  // Plume only. The supplied vertices already reach beyond the lip.
+  if (under >= 0) {
+    constexpr float kPlume = 3.5f;
+    const Vec3 start = middle + along * (under-astarLength);
+    const float halfStart = astLipWidth * std::min(1 + 0.33f * under, 2.0f);
+    for (float t = 0; t <= kPlume + 1e-3f; t += kStep) {
+      const Vec3 p = start + along * t;
+      const float halfNow = halfStart * (1 + 1.0f * t / kPlume);
+      for (int side = 0; side < 2; ++side) {
+        Vec3 bank = p + across * (side ? halfNow : -halfNow);
+        bank.y = std::max(seaLevel + 0.03f, groundHeight(bank.x, bank.z) + 0.03f);
+        Vertex v{};
+        v.position[0] = bank.x;
+        v.position[1] = bank.y;
+        v.position[2] = bank.z;
+        v.across[0] = across.x;
+        v.across[2] = across.z;
+        v.along[0] = along.x;
+        v.along[2] = along.z;
+        v.shape[0] = static_cast<float>(side);
+        v.shape[1] = t;
+        v.shape[2] = halfNow;
+        v.shape[3] = 0;
+        v.more[0] = t;
+        v.more[1] = kPlume - t;
+        v.more[2] = 1;
+        v.more[3] = -1;
+        plume->push_back(v);
+      }
+      if (t > 0) {
+        const uint32_t b0 = static_cast<uint32_t>(plume->size() - 2);
+        Quad(plumeIndices, b0 - 2, b0 - 1, b0, b0 + 1);
+      }
+    }
+  }
+  return true;
+}
+  }
   if (middle.y - seaLevel > 2.5f) return false;  // (it ends inland)
   // [mouthsea] (12-16) nor one that already ends in the sea, its end half a unit or more under it (a ribbon laid down into the
   // sea, as a fall laid down into it: carried on, a second mouth's froth lay on the sea past its end)
   if (middle.y < seaLevel - 0.5f) return false;
   // [setonsastra] (a private study of SETONS_R: its sea outlet's pour, at |x - 512| 311.191, |z - 512| 30.125, carried on in
   // finer steps over a set length and falling away; only in Astra's SETONS_R)
-  const bool astra = astraMap;
+  const bool astra = astraMap && !ribbon.baked;  // ([setonsv123] not her baked meshes)
   const bool isLip=astra && std::hypot(std::fabs(middle.x-512.f)-311.191f,std::fabs(middle.z-512.f)-30.125f)<.18f; const float kStep = isLip?.125f:.5f, kMost = 8.0f, kUnder = 0.33f;
   // how far it is carried on: until the ground is kUnder under the sea; and where the ground goes under
   float carried = 0, under = -1;
@@ -1233,6 +1288,13 @@ const StreamWater::Ribbon* StreamWater::RibbonOf(const Model* model) {
   ribbon.indices = std::move(indices);
   ribbon.whiteWater = lod.stream == 2;
   ribbon.texture = ribbon.whiteWater ? lod.albedo : lod.normals;
+  {  // [setonsv123] one of her baked meshes, by its file (ModelCache::AstraMeshes); her spring's water its mouth
+    std::string low = lod.streamMesh;
+    for (char& c : low) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    static const std::string kBaked = "/remastered-maps/setons_r/astra/env/props/stream_";
+    ribbon.baked = low.compare(0, kBaked.size(), kBaked) == 0;
+    ribbon.bakedMouth = ribbon.baked && low.compare(kBaked.size(), std::string::npos, "spring_water_lod0.scm") == 0;
+  }
   ribbon.ok = true;
   return &ribbon;
 }
@@ -1242,7 +1304,9 @@ bool StreamWater::Prepare() {
   tried_ = true;
   std::string source =
       "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGlintShaderBlock + kShader;
-  ApplySetonsAstraStream(&source, astraMap);  // [setonsastra] (SETONS_R: World::astraMap)
+  // [setonsastra] (SETONS_R: World::astraMap); [setonsv123] her second part's sites over it, where her look and masks are read
+  v123_ = ApplySetonsAstraStream(&source, astraMap) && astraMap && astraSetons && astraSetons->on() &&
+          ApplySetonsV123Stream(&source, astraSetons->look.Prefix());
   gfx::PipelineDesc pd;
   pd.name = "stream water";
   pd.vertexSource = pd.pixelSource = source;
@@ -1316,6 +1380,10 @@ void StreamWater::Draw(const View& view, const Camera& camera, gfx::Texture behi
   if (!whiteWater) device_->SetTexture(kStreamBehindSlot, behind);
   device_->SetTexture(kStreamDepthSlot, sceneDepth);
   device_->SetTexture(kStreamHeightsSlot, heights);
+  if (v123_) {  // [setonsv123]
+    device_->SetTexture(kStreamAstraASlot, astraSetons->streamA);
+    device_->SetTexture(kStreamAstraBSlot, astraSetons->streamB);
+  }
   // (the water's pass: the outlets' wet stone first, the water over it; else the white water)
   gfx::Pipeline set;
   for (int outlets = whiteWater ? 0 : 1; outlets >= 0; --outlets) {
@@ -1370,6 +1438,8 @@ void StreamWater::Draw(const View& view, const Camera& camera, gfx::Texture behi
     }
   }
   for (int slot : {kStreamBehindSlot, kStreamDepthSlot, kStreamHeightsSlot, kStreamRipplesSlot, kStreamFoamSlot}) device_->SetTexture(slot, {});
+  if (v123_)  // [setonsv123]
+    for (int slot : {kStreamAstraASlot, kStreamAstraBSlot}) device_->SetTexture(slot, {});
 }
 
 }  // namespace render

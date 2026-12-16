@@ -11,6 +11,18 @@ bool AstraSetons::Open(gfx::Device* device, const std::function<std::optional<st
   Close(device);
   const std::optional<std::string> text = read("SETONS_R_astra_look.json");
   if (!text) { *why = "no SETONS_R_astra_look.json"; return false; }
+  {  // (all of her delivery or none of it: her sea, which her meshes are baked to, and her 16 baked stream meshes)
+    JsonValue j;
+    std::string no;
+    const double water = ReadJson(*text, &j, &no) ? j["waterLevelReference"].NumberOr(-1e9) : -1e9;
+    if (!(std::abs(water - sea) < 0.01)) { *why = "the map's sea is not the one her meshes are baked to"; return false; }
+    for (const char* n : {"spring_water", "trib_water", "fall_water", "fall_foam"})
+      for (int l = 0; l < 4; ++l)
+        if (!read(std::string("env/props/stream_") + n + "_lod" + std::to_string(l) + ".scm")) {
+          *why = std::string("no env/props/stream_") + n + "_lod" + std::to_string(l) + ".scm";
+          return false;
+        }
+  }
   // her masks: each a grey PNG of side x side (her names: SETONS_R_astra_<stem>.png, the surround's rock
   // SETONS_R_surround_astra_rock.png)
   std::string bad;
