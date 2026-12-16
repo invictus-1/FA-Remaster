@@ -364,6 +364,24 @@ local looks = {
         },
     },
     {
+        -- the renderer's render::SetLightPrototype and WorldPicture::SetLightPrototype (its request 96, render c775dc65
+        -- [lightproto]; Chris 2026-12-16: "add these as astras as a new cinematic prototype so when I do the big test I
+        -- get another look"). Taken when the window's picture is made: from the next map. Off unless chosen; in no preset.
+        title = "Lighting Prototype (Astra)",
+        key = 'remaster_light_prototype',
+        tip = "Astra's lighting, a prototype to compare with ours. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.",
+        type = 'toggle',
+        default = 0,
+        set = Look("remaster_light_prototype"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "Cinematic", key = 1 },
+                { text = "Cinematic + Seton's Light", key = 2 },
+            },
+        },
+    },
+    {
         -- the renderer's World::stormCells (render 309e718, its request 57; Chris 2026-11-06: "Yes, keep it")
         title = "Storm Clouds",
         key = 'remaster_storm_clouds',
@@ -1096,7 +1114,8 @@ local remasterSections = {
     { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
                                  'remaster_temporal_upscale', 'remaster_frame_generation' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
-                       'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing' } },
+                       'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
+                       'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks',
                             'remaster_weather_effects', 'remaster_season' } },
     { "Water", { 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',

@@ -589,3 +589,25 @@ spliced into the shields' shader by the renderer (`render::denseBranchShields`).
 Tests: `options_tabs.lua` (off at first; the console switches the program's setting on and off) and the rows' count, now 63.
 Cinematic lighting follows as a row of its own once the renderer's `render::SetCinematic` / `render::CinematicAir` are in
 (its look is more than the shader splice: the sky tables and Astra's air too).
+
+## "Lighting Prototype (Astra)" (built 2026-12-16; the renderer's request 96, render c775dc65 [lightproto])
+
+Chris, 2026-12-16: "have it be a option I can mess with in game ... add these as astras as a new cinematic prototype so
+when I do the big test I get another look".
+**Lighting Prototype (Astra)** (`remaster_light_prototype`, console the same with off|cinematic|setons or 0|1|2; OFF by
+default; Sky & Light, last; in no preset):
+- **Off:** ours.
+- **Cinematic:** her cinematic lighting, sky from tables and air, on every map.
+- **Cinematic + Seton's Light:** that, and on SETONS_R her own light (planet light, sky fill, haze, sun shafts, her ground
+  materials' light set). Her Seton's map itself becomes the only SETONS_R look in the game (Chris, via visuals and the
+  renderer, 12-16), so it isn't a choice here.
+
+How it is taken, as Dense Branch Shields:
+- `render::SetLightPrototype` sets the renderer's switches before the window's picture's pipelines are made.
+- `WorldPicture::SetLightPrototype` puts her sky and air on the picture's worlds. With Off it is not called (-1: the
+  worlds' sky and air as ever).
+- A change remakes the picture from the next map. The menu flight's world is not handed to a game when the value differs.
+- The game's own picture (no window, `--gdi`) takes it as the samples do.
+- The menu flight's kept first frame is keyed by it when it isn't Off, so Off keeps the key as before.
+
+Her air shows only with the Atmosphere on. Tests: `options_tabs.lua` (off at first; by name and number) and the rows' count, now 64.

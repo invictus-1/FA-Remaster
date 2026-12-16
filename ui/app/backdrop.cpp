@@ -29,10 +29,11 @@ void Backdrop::SetMode(Mode mode) {
   map_ = mode == Mode::Flight ? "/maps/SETONS_R/SETONS_R.scmap" : kDuskMap;  // (MenuFlight::kMap)
 }
 
-void Backdrop::Begin(bool vulkan, int textureDetail, bool direct) {
+void Backdrop::Begin(bool vulkan, int textureDetail, bool direct, int lightPrototype) {
   if (begun_ || !running_) return;
   vulkan_ = vulkan;
   textureDetail_ = textureDetail;
+  lightPrototype_ = lightPrototype;
   direct_ = direct;
   begun_ = true;
   if (!direct) {
@@ -336,6 +337,7 @@ void Backdrop::Run() {
   render::WorldPicture picture;
   picture.SetVulkan(vulkan_);
   picture.SetTextureDetail(textureDetail_);
+  if (lightPrototype_ != 0) picture.SetLightPrototype(lightPrototype_);  // (render::SetLightPrototype: set by beginBackdrop)
   if (!shaderCache_.empty()) picture.SetShaderCache(shaderCache_);  // (checks: --shader-cache)
   std::string error;
   auto t0 = Clock::now();
