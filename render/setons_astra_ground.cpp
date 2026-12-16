@@ -1,6 +1,6 @@
 // [setonsastra] A private study of SETONS_R's ground (setons_astra_ground.h): its HLSL kept here as it was written and put
-// into the terrain's and the surround's shader sources at text anchors only with --setons-run77 (cinematic.h,
-// setonsRun77), as cinematic.cpp's ApplySetons77 does: with the switch off every source is the same text as before (the
+// into the terrain's and the surround's shader sources at text anchors only in Astra's SETONS_R (cinematic.h,
+// World::astraMap), as cinematic.cpp's ApplySetons77 does: with the switch off every source is the same text as before (the
 // shader cache and the shipped compiled shaders stay valid). Its places are SETONS_R's (mirrored about the map's middle).
 #include "setons_astra_ground.h"
 
@@ -363,7 +363,7 @@ bool Splice(std::string* source, const Edit* edits, int count, const char* which
     const std::string anchor = edits[k].anchor;
     const size_t at = s.find(anchor);
     if (at == std::string::npos || s.find(anchor, at + 1) != std::string::npos) {
-      fprintf(stderr, "render: --setons-run77: ground: a shader's source is not as expected (%s, edit %d of %d): left as it is\n", which, k + 1,
+      fprintf(stderr, "render: Astra's SETONS_R: ground: a shader's source is not as expected (%s, edit %d of %d): left as it is\n", which, k + 1,
               count);
       return false;
     }
@@ -376,8 +376,8 @@ bool Splice(std::string* source, const Edit* edits, int count, const char* which
 
 }  // namespace
 
-bool ApplySetonsAstraGround(std::string* source) {
-  if (!setonsRun77) return true;
+bool ApplySetonsAstraGround(std::string* source, bool on) {
+  if (!on) return true;
   const Edit edits[] = {
       {"  // (read with the place's own steps, so that a layer can be skipped where it is not there at all:\n", kGroundMesa, false},
       {"  // under water: tinted toward the ramp's colour by depth\n", kGroundCliff, false},
@@ -385,8 +385,8 @@ bool ApplySetonsAstraGround(std::string* source) {
   return Splice(source, edits, static_cast<int>(sizeof edits / sizeof edits[0]), "the terrain's");
 }
 
-bool ApplySetonsAstraSurround(std::string* source) {
-  if (!setonsRun77) return true;
+bool ApplySetonsAstraSurround(std::string* source, bool on) {
+  if (!on) return true;
   const Edit edits[] = {
       {"  float above = 0, most = 0;\n", kSurMeadow, false},
       {"    raw[j] = c[j] > 0.002 ? 0.5 + 0.5 * c[j] : 0;\n", kSurRaw, true},

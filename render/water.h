@@ -18,6 +18,7 @@ namespace render {
 
 class Water {
  public:
+  bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
   Water(gfx::Device* device, TextureCache* textures) : ripples(device), surf(device), ocean(device), device_(device), textures_(textures) {}
 
   // Ripples on the modern look's water (ripples.h; World::waterRipples): a splash at (x, z), `radius` world units

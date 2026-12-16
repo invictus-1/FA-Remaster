@@ -40,6 +40,7 @@ struct Pose {
 
 class MeshRenderer {
  public:
+  bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
   MeshRenderer(gfx::Device* device, TextureCache* textures) : device_(device), textures_(textures) {}
   ~MeshRenderer();
   bool Init(std::string* error);

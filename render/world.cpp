@@ -135,6 +135,9 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   };
   // the pipelines of everything opened made together at the end, their shaders compiled first on several cores
   // where the cache lacks them (gfx: a pipeline batch; ended on the way out too, should the opening fail)
+  // [setonsdefault] (before anything of this map is made)
+  astraMap = setonsAstraMap && astra_misc::IsSetonsR(mapPath);
+  terrain.astraMap = water.astraMap = meshes.astraMap = grass.astraMap = streams.astraMap = surround.astraMap = astraMap;
   device_->BeginPipelineBatch();
   struct Batch {
     gfx::Device* device;
@@ -395,8 +398,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
                      {p.axisX.y * s.x, p.axisY.y * s.y, p.axisZ.y * s.z, y},
                      {p.axisX.z * s.x, p.axisY.z * s.y, p.axisZ.z * s.z, p.position.z},
                      {0, 0, 0, 1}}};
-      // [setons77] Seton's two outlet rock groups (Astra's run77, only with --setons-run77). Rotate the render basis around the existing origin.
-      if (setonsRun77 && (p.blueprint=="/maps/SETONS_R/env/props/rockset_a_b_prop.bp" || p.blueprint=="/maps/setons_r/env/props/rockset_a_b_prop.bp") &&
+      // [setons77] Seton's two outlet rock groups (Astra's run77, in her SETONS_R: astraMap). Rotate the render basis around the existing origin.
+      if (astraMap && (p.blueprint=="/maps/SETONS_R/env/props/rockset_a_b_prop.bp" || p.blueprint=="/maps/setons_r/env/props/rockset_a_b_prop.bp") &&
           ((std::abs(p.position.x-822.403f)<.01f && std::abs(p.position.z-478.032f)<.01f) ||
            (std::abs(p.position.x-201.597f)<.01f && std::abs(p.position.z-545.968f)<.01f))) {
         for(int k=0;k<3;++k){
@@ -418,7 +421,6 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       streams.Forget();
       // [stream mouth] (the sea and the ground, for carrying a stream that ends just above the sea on into it)
       streams.seaLevel = map.water.present ? map.water.elevation : -1e9f;
-      streams.mapPath = terrain.mapPath;  // [setonsastra] (her reshaping of SETONS_R's streams: only on that map)
       streams.groundHeight = [this](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
       grass.bareMap.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));  // [cover] (no cover on them)
       grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);  // [plantlod]
@@ -2159,9 +2161,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     decals.snowing = snow;
     const float cover = std::max({cloudCover, SetIn(rain) * (0.8f + 0.2f * rain), SetIn(snow) * (0.75f + 0.2f * snow), fog * 0.6f});  // ([onset])
     skyLight = planet.Sky(timeOfDay, cover, skyTables && look == Look::Modern, planetWeather);
-    // [setonsastra] (a private study of SETONS_R, only with --setons-run77 on that map) sky fill on backlit slopes, less haze,
+    // [setonsastra] (a private study of SETONS_R, with her light on that map: setonsAstraLight) sky fill on backlit slopes, less haze,
     // a lower fog
-    const bool setonsAir = setonsRun77 && !setonsRun77OurLight && look == Look::Modern && astra_misc::IsSetonsR(terrain.mapPath);
+    const bool setonsAir = setonsAstraLight && look == Look::Modern && astra_misc::IsSetonsR(terrain.mapPath);
     if (setonsAir) {
       // Help a backlit slope keep its detail at both ends of the day.
       const float angle=std::clamp((.46f-skyLight.body.y)/.30f,0.f,1.f);
@@ -2418,7 +2420,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
                    lowFog && mistPatches ? 0.25f * fog : fog,
                    static_cast<float>(map.width), static_cast<float>(map.height), terrain.HeightUnit(),
                    map.water.present ? map.water.elevation : -1e9f);
-    if(day && setonsRun77 && !setonsRun77OurLight && astra_misc::IsSetonsR(terrain.mapPath)){  // [setonsastra] (a private study of SETONS_R)
+    if(day && setonsAstraLight && astra_misc::IsSetonsR(terrain.mapPath)){  // [setonsastra] (a private study of SETONS_R)
       // Reduce light scattered across close cameras. Keep the distant banks.
       const float nearAir=1.f-std::clamp((placing.distance-18.f)/70.f,0.f,1.f);
       const float low=std::clamp((.48f-c.skyBody[1])/.38f,0.f,1.f);
@@ -3756,20 +3758,20 @@ void World::OpenOverlay(const std::string& mapPath) {
     std::ifstream in(overlayFrom + "/" + name, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   };
-  // [setonsastra] (a private study of SETONS_R, only with --setons-run77 on that map) its heights and its planet's light, where
+  // [setonsastra] Astra's SETONS_R (World::astraMap) its heights, and with her light (setonsAstraLight) her materials, where
   // they are there beside the overlay's own: read in their place
-  const bool astra = setonsRun77 && astra_misc::IsSetonsR(mapPath);
+  const bool astra = astraMap;
   auto readOr = [&](const char* name, const char* astraName) {
     if (astra) {
       std::string own = read(astraName);
       if (!own.empty()) {
-        printf("render: the map's overlay: %s in place of %s (--setons-run77)\n", astraName, name);
+        printf("render: the map's overlay: %s in place of %s (Astra's SETONS_R)\n", astraName, name);
         return own;
       }
     }
     return read(name);
   };
-  const std::string materials = (setonsRun77OurLight ? read("materials.json") : readOr("materials.json", "materials_astra.json")), heights = readOr("heights.bin", "heights_astra.bin"), painted = read("paint.bin"), props = read("props.bin");
+  const std::string materials = (setonsAstraLight ? readOr("materials.json", "materials_astra.json") : read("materials.json")), heights = readOr("heights.bin", "heights_astra.bin"), painted = read("paint.bin"), props = read("props.bin");
   if (!props.empty()) {  // [props] (placed with the map's own)
     const bool good = overlayProps_.Read(props, map.width, map.height, &why);
     for (std::string& k : overlayProps_.kinds) k = OwnProp(k);  // [rocks]

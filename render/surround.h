@@ -91,6 +91,7 @@ class Terrain;
 
 class Surround {
  public:
+  bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
   float seam = 16;         // over how many world units outside the edge its heights are taken toward the map's edge
   float ownColours = 40;   // over how many world units outside the edge the map's own colours go over into its own
   // [edgehand] (the detail look) How the map's own ground goes over into the surround's at the edge. The earlier way
@@ -192,7 +193,7 @@ class Surround {
     Vec3 lo, hi;
     uint32_t first = 0, count = 0;
   };
-  void Make(bool astraSeams = false);  // [setonsastra] (astraSeams: --setons-run77 on SETONS_R, its seams joined)
+  void Make(bool astraSeams = false);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;
   gfx::Buffer vertices_, indices_;

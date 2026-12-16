@@ -1,14 +1,12 @@
 #include "surround.h"
 
 #include <algorithm>
-#include <cctype>  // [setonsastra]
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "beyond_land.h"
-#include "cinematic.h"  // [setonsastra] (setonsRun77)
 #include "json.h"
 #include "lighting.h"
 #include "png.h"
@@ -682,14 +680,6 @@ std::vector<int> Cuts(int m0, int m1, int last, int cell) {
   return out;
 }
 
-// [setonsastra] The open map is SETONS_R (its path compared without regard to case).
-bool IsSetonsR(const std::string& mapPath) {
-  const char want[] = "/maps/setons_r/setons_r.scmap";
-  if (mapPath.size() != sizeof want - 1) return false;
-  for (size_t k = 0; k < mapPath.size(); ++k)
-    if (std::tolower(static_cast<unsigned char>(mapPath[k])) != want[k]) return false;
-  return true;
-}
 
 }  // namespace
 
@@ -986,7 +976,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   }
   if (!made_) {
     // [setonsastra] (passed in: Make may run on the loading thread for a map warming behind)
-    Make(setonsRun77 && IsSetonsR(terrain.mapPath));
+    Make(astraMap);
     made_ = true;
   }
   // (the detail look) with the map's ground's masks, unless the block-out is asked for: its pipeline made the first time
@@ -997,7 +987,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
     if (!detailTried_) {
       detailTried_ = true;
       std::string source = std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kViewShaderBlock + kLightingShaderBlock + kShader;
-      ApplySetonsAstraSurround(&source);  // [setonsastra] (nothing when off)
+      ApplySetonsAstraSurround(&source, astraMap);  // [setonsastra] (nothing when off)
       gfx::PipelineDesc pd;
       pd.name = "the map's surround, in the map's layers";
       pd.vertexSource = pd.pixelSource = source;
@@ -1119,7 +1109,7 @@ void Surround::Make(bool astraSeams) {
       if (away >= reach_) continue;  // (lost in the distance there, wholly)
       const int stride = away < 128 ? 1 : away < 384 ? 2 : away < 768 ? 4 : 8;
       const std::vector<int> xs = Stops(i0, i1, stride), zs = Stops(j0, j1, stride);
-      // [setonsastra] (--setons-run77 on SETONS_R) Match fine perimeter vertices to the actual straight edge of the adjacent
+      // [setonsastra] (Astra's SETONS_R: astraMap) Match fine perimeter vertices to the actual straight edge of the adjacent
       // coarse triangle. The original heights and the vertices along the playable map stay unchanged.
       int west = stride, east = stride, north = stride, south = stride;
       if (astraSeams) {
@@ -1259,7 +1249,7 @@ void Surround::Draw(const View& view) {
       detailSnowTried_ = true;
       std::string source = std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + Terrain::SnowStatics() + kViewShaderBlock +
                            kLightingShaderBlock + kShader;
-      ApplySetonsAstraSurround(&source);  // [setonsastra] (nothing when off)
+      ApplySetonsAstraSurround(&source, astraMap);  // [setonsastra] (nothing when off)
       gfx::PipelineDesc pd;
       pd.name = "the map's surround, in the map's layers, under snow";
       pd.vertexSource = pd.pixelSource = source;

@@ -15,16 +15,21 @@ namespace render {
 
 inline int cinematicLight = 0;           // 0: off; 3: the chosen set
 inline bool denseBranchShields = false;  // [densebranch]
-inline bool setonsRun77 = false;         // [setons77] --setons-run77 (cinematic.cpp, world.cpp)
-inline bool setonsRun77OurLight = false;  // [setonsastra] --setons-run77-our-light: her map (ground, water, plants, streams) under OUR light
-                                          // (not her planet light, sky fill, haze or shafts), to compare maps alone
+// [setonsdefault] Astra's SETONS_R map look (run 77's edits, her ground, water, plants, streams and heights): the game's only
+// SETONS_R since 12-16 (Chris: "in game its just Astra's version"). Each World takes it at Open, for SETONS_R alone
+// (World::astraMap, handed to its terrain, water, ground cover, models, streams and surround), so another map is drawn as before.
+// The viewer's --setons-ours turns it off, for our own comparisons.
+inline bool setonsAstraMap = true;
+// Her SETONS_R LIGHT (her planet light, sky fill, haze, sun shafts and her ground materials' light set): off unless asked for
+// (the viewer's --setons-run77; the Lighting Prototype's kSetons).
+inline bool setonsAstraLight = false;
 
 // [lightproto] Astra's lighting as ONE player's choice in the game (Chris 12-16: "have it be a option I can mess with in game ...
 // add these as astras as a new cinematic prototype so when I do the big test I get another look"). kOff: ours. kCinematic: her
-// cinematic lighting (cinematicLight 3), the sky from tables and her air, on every map. kSetons: that and her Seton's (run 77,
-// setonsRun77: on SETONS_R her ground, water, plants and streams and her planet light, sky fill, haze and shafts; elsewhere as
-// kCinematic). SetLightPrototype sets the switches above: before a picture's pipelines are made, and before a map is opened (her
-// Seton's overlay is read then). WorldPicture::SetLightPrototype puts her sky and air on its worlds.
+// cinematic lighting (cinematicLight 3), the sky from tables and her air, on every map. kSetons: that and her Seton's light
+// (setonsAstraLight: on SETONS_R her planet light, sky fill, haze, shafts and materials; elsewhere as kCinematic; her map look is
+// SETONS_R's own in any case). SetLightPrototype sets the switches above: before a picture's pipelines are made, and before a map
+// is opened (her materials are read then). WorldPicture::SetLightPrototype puts her sky and air on its worlds.
 enum class LightPrototype { kOff = 0, kCinematic = 1, kSetons = 2 };
 inline LightPrototype lightPrototype = LightPrototype::kOff;
 void SetLightPrototype(LightPrototype p);
@@ -39,6 +44,6 @@ enum class CinematicPart { kUnits, kGround, kPresent, kWater };
 // Her HLSL put into a shader's source (cinematic.cpp), when on; false (and the source left alone) if it is not as expected.
 bool ApplyCinematic(std::string* source, CinematicPart part);
 bool ApplyDenseBranches(std::string* source);
-bool ApplySetons77(std::string* source, CinematicPart part);  // [setons77] (kGround, kWater)
+bool ApplySetons77(std::string* source, CinematicPart part, bool on);  // [setons77] (kGround, kWater; on: World::astraMap)
 
 }  // namespace render

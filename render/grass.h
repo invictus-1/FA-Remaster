@@ -31,6 +31,7 @@ struct PlantConstants;  // ([plantlod] grass.cpp: the plants' shaders' constants
 
 class GroundCover {
  public:
+  bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
   explicit GroundCover(gfx::Device* device) : bareMap(device), device_(device) {}
   ~GroundCover();
   bool Init(std::string* error);
