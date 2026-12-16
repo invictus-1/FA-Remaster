@@ -589,7 +589,7 @@ spliced into the shields' shader by the renderer (`render::denseBranchShields`).
   so it stays on at every preset level, Low included.
 - **In no preset level.**
 
-Tests: `options_tabs.lua` (off at first; the console switches the program's setting on and off) and the rows' count, now 63.
+Tests: `options_tabs.lua` (on at first since 12-16, off before; the console switches the program's setting off and on) and the rows' count, now 63.
 Cinematic lighting follows as a row of its own once the renderer's `render::SetCinematic` / `render::CinematicAir` are in
 (its look is more than the shader splice: the sky tables and Astra's air too).
 
