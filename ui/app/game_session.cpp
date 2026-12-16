@@ -5165,6 +5165,12 @@ void GameSession::PushDeviceState(lua_State* L) {
   render::WorldPicture* shown = picture_ ? &picture_->picture : windowPicture_ ? &windowPicture_->picture : nullptr;
   boolean("lost", (windowPicture_ && windowPicture_->picture.DeviceLost()) || (picture_ && picture_->picture.DeviceLost()) ||
                       (menuBackdrop && menuBackdrop->DeviceLost()));
+  // (the Legacy Campaign Look's switch as it is now, read by the next map begun; and what the window's picture is opening
+  // behind the world it shows: "game", "menu" or "": for the test that a recovered world keeps its own look)
+  boolean("legacyCampaignNow", render::legacyCampaignLook);
+  str("windowPending", !windowPicture_ ? std::string()
+                       : windowPicture_->pending == WindowPicture::Kind::Game ? std::string("game")
+                       : windowPicture_->pending == WindowPicture::Kind::Menu ? std::string("menu") : std::string());
   lua_pushstring(L, "pictures");  // (which pictures the program has now)
   lua_newtable(L);
   boolean("window", windowPicture_ != nullptr);
@@ -5216,6 +5222,8 @@ void GameSession::PushDeviceState(lua_State* L) {
     lua_pushstring(L, "world");
     lua_newtable(L);
     boolean("originalLook", w->look == render::Look::Original);
+    boolean("legacyCampaign", w->legacyCampaign);  // (the Legacy Campaign Look as this world was opened with it; a recovery keeps it)
+    boolean("legacyMap", w->legacyMap);  // (and whether it applied: a campaign map in its own look)
     boolean("tracers", w->ribbons.tracers);
     boolean("contrailVapour", w->ribbons.contrailVapour);
     boolean("outsideShadows", w->surroundTreeShadows);
