@@ -677,6 +677,8 @@
 // --cinematic   [cinematic] Astra's Takumi lighting as an option beside Modern (cinematic.h; with --sky-tables and her air);
 //               off unless given
 // --dense-branch-shields  [densebranch] Astra's Cybran shield pattern, shown where hit; off unless given
+// --setons-run77  [setons77] Astra's SETONS_R display edits (relief limit on bare stone, the ocean's short waves broken,
+//               white water and two rocks at the stream outlets); for that map; off unless given
 // --sky-tables  the sky from tables of the atmosphere (sky.h, World::skyTables; modern look, a time of day): light
 //           scattered many times over and the planet's shadow
 // --contact-shadows  contact shadows (World::contactShadows; modern look): small shadows the sun's maps cannot hold
@@ -1166,6 +1168,7 @@ struct Options {
   bool skyTables = false;               // --sky-tables
   bool cinematic = false;               // --cinematic [cinematic]
   bool denseBranchShields = false;      // --dense-branch-shields [densebranch]
+  bool setonsRun77 = false;             // --setons-run77 [setons77]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
   bool rayReflections = false;          // --ray-reflections
@@ -1653,6 +1656,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-ao-half") o->halfOcclusion = 0;
     else if (a == "--sky-tables") o->skyTables = true;
     else if (a == "--dense-branch-shields") o->denseBranchShields = true;  // [densebranch]
+    else if (a == "--setons-run77") o->setonsRun77 = true;  // [setons77]
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--bounce") o->bounce = true;
@@ -2564,6 +2568,7 @@ int main(int argc, char** argv) {
   if (!opt.logSinkTest.empty() && !InstallLogSinkTest(opt.logSinkTest)) return 2;  // [logsink]
   if (opt.cinematic) cinematicLight = 3;  // [cinematic] (before any pipeline is made)
   if (opt.denseBranchShields) denseBranchShields = true;  // [densebranch]
+  if (opt.setonsRun77) setonsRun77 = true;  // [setons77]
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;

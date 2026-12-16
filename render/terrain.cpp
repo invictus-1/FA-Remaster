@@ -1666,6 +1666,7 @@ std::string GroundSource(bool parallax, bool more = false, bool wet = false, boo
          "static float4 deepDent = 0;\n" +   // [dents] (the shell holes', DeepTracksOn)
          kViewShaderBlock + RayShaders() + kLightingShaderBlock + kShader;
   ApplyCinematic(&source, CinematicPart::kGround);  // [cinematic] (nothing when off)
+  ApplySetons77(&source, CinematicPart::kGround);   // [setons77] (nothing when off)
   return source;
 }
 

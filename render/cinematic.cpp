@@ -239,4 +239,68 @@ bool ApplyDenseBranches(std::string* source) {
   return true;
 }
 
+
+// [setons77] Astra's SETONS_R display edits (her interior trial: run69's relief limit over bare stone and the ocean's
+// broken short-wave repetition, run72's white water at the two stream outlets), the same way: only with
+// --setons-run77, for SETONS_R (the outlets' places are that map's). Her run77 bank shading needs her run47 ground
+// (sideAmount), which ours has not: left out. Her two outlet rocks turned: world.cpp.
+namespace {
+const char kReliefLimit[] = R"hlsl(
+  // Limit long relief rays over exposed stone without flattening grazing meadow views.
+  {
+    float turf=saturate(low.y+low.z*(1-low.y))*(1-low.w)*(1-high.x)*(1-high.y)*(1-high.z)*(1-high.w);
+    float overRay=across*fade/25.0;
+    float limit=rsqrt(sqrt(1+overRay*overRay*overRay*overRay));
+    fade*=lerp(limit,1.0,turf);
+  }
+)hlsl";
+const char kSeaPatches[] = R"hlsl(
+    // Break the short-wave repetition from above. Preserve the long swell and near water.
+    float2 seaCoord=xz;
+    if(c>0){
+      float limit=smoothstep(.67,.96,calm)*smoothstep(.18,.5,min(length(dxdx),length(dxdy)));
+      [branch] if(limit>0){
+        float2 patchDrift=float2(CloudNoise(float3(xz*.072,3.1)),CloudNoise(float3(xz*.061,8.3)))-.5;
+        seaCoord+=patchDrift*3.0*limit*(c==1?1:.45);
+      }
+    }
+    float2 uv = seaCoord * oceanCascade[c].x + oceanCascade[c].w;
+)hlsl";
+const char kOutletFoam[] = R"hlsl(
+  // Let the stream's own white water read through the incoming beach wash at both outlets.
+  float breaking=SurfFoam(surf,lace)*(1-smoothstep(.6,1.2,bed.y-surf.ground));
+  float2 bankPos=i.world.xz;
+  float2 lipP=(bankPos.x>512?bankPos:1024-bankPos)-float2(822.6,482.2);
+  float lipR2=dot(lipP,lipP);
+  [branch] if(lipR2<81 && breaking>.0001){
+    float local=1-smoothstep(3,9,sqrt(lipR2));
+    float plume=1-smoothstep(1.0,2.1,abs(dot(lipP,float2(.486,.874))));
+    float spray=CloudNoise(float3(bankPos*1.6,time*.36));
+    float web=smoothstep(.405,.64,lace*.68+spray*.32);
+    float rim=(.045+.58*web)*(1-.77*plume);
+    breaking*=lerp(1,rim,local);
+  }
+  foam=saturate(foam+breaking);
+)hlsl";
+}  // namespace
+
+bool ApplySetons77(std::string* source, CinematicPart part) {
+  if (!setonsRun77) return true;
+  std::string s = *source;
+  bool ok = true;
+  if (part == CinematicPart::kGround) ok = Put(&s, "  [branch] if (fade <= 0) return world.xz;", std::string(kReliefLimit + 1) + "\n");
+  if (part == CinematicPart::kWater) {
+    if (s.find("    float2 uv = xz * oceanCascade[c].x + oceanCascade[c].w;") != std::string::npos)  // (the ocean's block: only where it is in)
+      ok = Put(&s, "    float2 uv = xz * oceanCascade[c].x + oceanCascade[c].w;\n", std::string(kSeaPatches + 1) + "\n", true);
+    if (s.find("  foam = saturate(foam + SurfFoam(surf, lace) *") != std::string::npos)
+      ok = ok && Put(&s, "  foam = saturate(foam + SurfFoam(surf, lace) * (1 - smoothstep(0.6, 1.2, bed.y - surf.ground)));\n", std::string(kOutletFoam + 1) + "\n", true);
+  }
+  if (!ok) {
+    fprintf(stderr, "render: --setons-run77: a shader's source is not as expected (part %d): left as it is\n", static_cast<int>(part));
+    return false;
+  }
+  *source = s;
+  return true;
+}
+
 }  // namespace render
