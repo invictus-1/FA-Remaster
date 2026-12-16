@@ -207,6 +207,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
 - Wreck Poses (ours as an option, 2026-11-17; the renderer's `SetWreckPoses`, the engine's batch 173): a wreck keeps
   the pose its unit died in, as in the original (on, the default), or lies at rest (off); the Remastered tab's Units
   & Readability, `remaster_wreck_poses` (`docs/ui-options-layout.md` 8).
+- Dense Branch Shields (Astra's, 2026-12-16; the renderer's [densebranch]): a hit shield's pattern as her dense
+  branches; off until the renderer's film of it matches hers and Chris says; from the next map; Effects & Battle,
+  `remaster_dense_shields` (`docs/ui-options-layout.md`, its section).
 - Land Mirrored in Water (ours as an option, 2026-11-17; the renderer's `SetStrongWaterMirror`): without ray tracing
   the water mirrors land and rocks strongly (on, the default: Chris's "Yes, default on"), or as before (off); the
   Remastered tab's Water, `remaster_land_mirror` (`docs/ui-options-layout.md` 8).

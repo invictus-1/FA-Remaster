@@ -47,6 +47,7 @@
 #include "sim/terrain.h"
 
 #ifdef MOHO64UI_WORLD_PICTURE
+#include "render/cinematic.h"  // (Dense Branch Shields: render::denseBranchShields, before the pipelines are made)
 #include "render/json.h"
 #include "render/remasters.h"
 #include "render/view.h"
@@ -906,6 +907,7 @@ struct GameSession::WindowPicture {
   render::WorldPicture picture;
   bool vulkan = false;  // what it was made with: the player's Graphics API, the scene's samples (gSceneSamples)
   int samples = 0;
+  bool denseShields = false;  // (and Dense Branch Shields: render::denseBranchShields, read as the shields' pipelines are made)
   // The world shown, and the map opening behind (Menu or Game; None: none).
   enum class Kind { None, Menu, Game, Left };  // (Left: the world of a game that is over, not shown)
   Kind shows = Kind::None;
@@ -1816,7 +1818,8 @@ void GameSession::KeepMenuMap(const std::string& map) {
   if (reopen) why = "MOHO64UI_FLIGHT_REOPEN";
   else if (!wp.picture.world()) why = "no world shown";
   else if (wp.pending == Kind::Game) why = "a game's map opening behind already";
-  else if (wp.vulkan != looks.vulkan || wp.samples != looks.SceneSamples()) why = "the Graphics API or the anti-aliasing changed: the picture is made anew";
+  else if (wp.vulkan != looks.vulkan || wp.samples != looks.SceneSamples() || wp.denseShields != looks.denseShields)
+    why = "the Graphics API, the anti-aliasing or the shields' pattern changed: the picture is made anew";
   else if (!(wp.shownWith == game)) {
     char b[160];
     std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d; the game's %d, %d, %d", wp.shownWith.textureDetail,
@@ -4007,10 +4010,13 @@ bool GameSession::EnsureWindowPicture(bool remake) {
   if (!window || windowPictureFailed_) return false;
   const bool vulkan = Looks().vulkan;
   const int samples = Looks().SceneSamples();
+  const bool denseShields = Looks().denseShields;
   if (windowPicture_) {
     const WindowPicture& now = *windowPicture_;
-    if (!remake || (now.vulkan == vulkan && now.samples == samples) || now.shows == WindowPicture::Kind::Game) return true;
-    Logf(LogLevel::Info, "moho64ui: the window's picture is made anew (the Graphics API or the anti-aliasing has changed)");
+    if (!remake || (now.vulkan == vulkan && now.samples == samples && now.denseShields == denseShields) ||
+        now.shows == WindowPicture::Kind::Game)
+      return true;
+    Logf(LogLevel::Info, "moho64ui: the window's picture is made anew (the Graphics API, the anti-aliasing or the shields' pattern has changed)");
     windowPicture_.reset();
     if (card_) card_->fresh = !card_->pixels.empty();  // (the new picture has none of it)
   }
@@ -4021,6 +4027,8 @@ bool GameSession::EnsureWindowPicture(bool remake) {
   }
   auto made = std::make_unique<WindowPicture>();
   made->vulkan = vulkan, made->samples = samples;
+  // (no picture lives now: the shields' pipelines of the one made here are the first to read it)
+  render::denseBranchShields = made->denseShields = denseShields;
   made->picture.SetVulkan(vulkan);                                  // (the player's Graphics API)
   if (!shaderCache.empty()) made->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)
   if (cardImitationMB > 0) made->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)
@@ -5407,6 +5415,10 @@ void GameSession::OpenPicture() {
   if (render::gSceneSamples != Looks().SceneSamples()) {  // (the player's anti-aliasing, or 1 under FSR 3: taken when a picture is made)
     if (releaseWorlds) releaseWorlds();
     render::gSceneSamples = Looks().SceneSamples();
+  }
+  if (render::denseBranchShields != Looks().denseShields) {  // (Dense Branch Shields: as the samples, taken when a picture is made)
+    if (releaseWorlds) releaseWorlds();
+    render::denseBranchShields = Looks().denseShields;
   }
   pic->picture.SetVulkan(Looks().vulkan);  // (the player's Graphics API)
   if (!shaderCache.empty()) pic->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)

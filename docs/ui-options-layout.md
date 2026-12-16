@@ -561,7 +561,7 @@ another one).
 
 A toggle in the Remastered tab's section Units & Readability, after Close-up Detail (`remaster_fine_metal`, console the
 same; ON by default since Chris's word of 2026-12-09; in the preset levels as Close-up Detail: off at Off, on from Low).
-The tab has 62 rows with it.
+The tab had 62 rows with it (63 since Dense Branch Shields, 2026-12-16).
 
 On: a brushed grain and sparse small scratches on units' bare metal, seen only close up, none at play zoom (Takumi's
 F7 C). Off is the picture as before. The renderer's switch is `World::unitFineMetal` (0 or 1 from here; it takes up to
@@ -571,3 +571,21 @@ zoom, and Chris said (2026-12-09): "Turn it on by default".
 
 Tests: `lobby.lua` (on unless chosen, on in the program at the start, the five preset levels; switched off in the menu
 it reaches the program, the console's `remaster_fine_metal 1` turns it on; the rows' count).
+
+## "Dense Branch Shields" (built 2026-12-16; Astra's integration, the inventory's row T53, render f8c1a711 [densebranch])
+
+**Dense Branch Shields** (`remaster_dense_shields`, console the same; OFF by default; the Remastered tab's Effects &
+Battle, after Shield Bending): where a Cybran shield bubble is hit, its pattern is drawn as Astra's dense branches (her pass74),
+spliced into the shields' shader by the renderer (`render::denseBranchShields`).
+- **When it takes effect:** when the window's picture is made, before the shields' pipelines are. A change shows from
+  the next map, the way anti-aliasing does: `EnsureWindowPicture` remakes the picture when no game's world shows in it.
+  The menu flight's world is not handed over to a game when the value differs (`KeepMenuMap`). The picture of the game's
+  own (no window, `--gdi`) takes it the same way as the samples.
+  The shader cache is keyed by the whole source, so neither state can pick up the other's entries (the renderer, 12-16).
+- **Default:** off. Chris marked Astra's own films of it "like" (12-16). It goes on only when the renderer's film of
+  it in our viewer matches hers and its cost is measured, and then on his word.
+- **In no preset level.**
+
+Tests: `options_tabs.lua` (off at first; the console switches the program's setting on and off) and the rows' count, now 63.
+Cinematic lighting follows as a row of its own once the renderer's `render::SetCinematic` / `render::CinematicAir` are in
+(its look is more than the shader splice: the sky tables and Astra's air too).

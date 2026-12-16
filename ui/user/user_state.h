@@ -773,6 +773,12 @@ struct LookSettings {
   // default: a tank's turret stays turned, a walker lies as it fell), or every wreck in its resting pose (false, as
   // the remaster drew them until then). The renderer's WorldPicture::SetWreckPoses. Console remaster_wreck_poses 0|1.
   bool wreckPoses = true;
+  // Dense Branch Shields (Astra's Cybran shield pattern "Dense branches", her pass74, the renderer's [densebranch]
+  // render::denseBranchShields, f8c1a711; the inventory's row T53, 2026-12-16): where a shield bubble is hit, its
+  // pattern drawn as her dense branches (true), or as ours until then (false, the default until the renderer's film of
+  // it in our viewer matches hers and Chris says). Taken when the window's picture is made: a change shows from the
+  // next map, as the anti-aliasing does. Console remaster_dense_shields 0|1.
+  bool denseShields = false;
   // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; Chris to the renderer,
   // 2026-11-17: "Yes, default on"; an option by his rule that a new look keeps the earlier way): without ray tracing
   // the water mirrors land and rocks strongly, as the ray-traced mirror does (true, the default), or as the remaster
