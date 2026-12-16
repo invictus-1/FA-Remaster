@@ -28,6 +28,7 @@
 #include "window.h"
 #include "views.h"  // [views]
 #include "world.h"
+#include "cinematic.h"  // [lightproto] PutAstraAir
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -141,12 +142,14 @@ struct WorldPicture::Impl {
   // (the world's own switches left as they are), else off or on
   int atmosphere = -1, softShadows = -1, rayTracing = -1, weatherEffects = -1, groundDetail = -1, frameGeneration = -1;
   int hiddenOutlines = -1;             // SetHiddenOutlines (-1: the world's own, on)
+  int lightPrototype = -1;             // [lightproto] SetLightPrototype (-1: the world's own sky and air left alone)
   // [bgload] the bundles' values as set now, and set on a world (also on one being opened behind on its own thread: BeginMap)
   struct Bundles {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
     bool rayReflections;
+    int lightPrototype;  // [lightproto]
   };
-  Bundles BundlesNow() const { return {atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections}; }
+  Bundles BundlesNow() const { return {atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections, lightPrototype}; }
   bool holdLooks = false;  // [ui 39] HoldLooks
   void ApplyBundles() {  // (onto the world, where there is one; [ui 39] not while they are held for the next map)
     if (world && !holdLooks) ApplyBundlesTo(*world, BundlesNow());
@@ -180,6 +183,16 @@ struct WorldPicture::Impl {
     if (b.weatherEffects >= 0) w.water.ocean.foamPatches = b.weatherEffects > 0 ? 1.0f : 0.0f;
     if (b.frameGeneration >= 0) w.frameGeneration = b.frameGeneration > 0;
     if (b.hiddenOutlines >= 0) w.hiddenOutlines = b.hiddenOutlines > 0;
+    // [lightproto] Astra's lighting prototype (cinematic.h): hers, the sky from tables (as the viewer's --cinematic) and her
+    // air, which shows where the air does (the Atmosphere); ours (0), the air as made. (After the atmosphere's bundle above.)
+    if (b.lightPrototype > 0) {
+      w.skyTables = true;
+      PutAstraAir(&w.air);
+    } else if (b.lightPrototype == 0) {
+      static const Air made(nullptr);  // (never opened: its settings as made, nothing of the card's)
+      w.air.dust = made.dust, w.air.thinsOver = made.thinsOver, w.air.skyInAir = made.skyInAir, w.air.sunInAir = made.sunInAir;
+      w.air.sunForward = made.sunForward, w.air.pointsInAir = made.pointsInAir, w.air.lampsInAir = made.lampsInAir;
+    }
   }
   Lens lens;                           // SetLens (cinecam)
   int textureDetail = 0;               // SetTextureDetail
@@ -2144,6 +2157,11 @@ bool WorldPicture::FrameGenerationOn() const { return impl_->world && impl_->wor
 
 void WorldPicture::SetHiddenOutlines(bool on) {
   impl_->hiddenOutlines = on;
+  impl_->ApplyBundles();
+}
+
+void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
+  impl_->lightPrototype = std::clamp(which, 0, 2);
   impl_->ApplyBundles();
 }
 

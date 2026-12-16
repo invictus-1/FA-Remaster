@@ -222,6 +222,13 @@ bool ApplyCinematic(std::string* source, CinematicPart part) {
   return true;
 }
 
+void SetLightPrototype(LightPrototype p) {  // [lightproto]
+  lightPrototype = p;
+  cinematicLight = p == LightPrototype::kOff ? 0 : 3;
+  setonsRun77 = p == LightPrototype::kSetons;
+  setonsRun77OurLight = false;
+}
+
 bool ApplyDenseBranches(std::string* source) {
   if (!denseBranchShields) return true;
   std::string s = *source;

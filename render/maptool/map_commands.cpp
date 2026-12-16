@@ -2888,20 +2888,23 @@ bool MapCommands::StartWeapon(const JsonValue& v, std::string* why) {
   }
   const std::string look = Lower(v["look"].StringOr(playedLast_ == w.key ? "stay" : "all"));
   if (look != "all" && look != "unit" && look != "hit" && look != "stay") return *why = "look is all, unit, hit or stay", false;
-  float lift = 0;  // (an aircraft fires from its height)
+  float flies = 0;  // (an aircraft fires from its height; not `lift`, the camera's, which Settle keeps)
   render::BpValue own;
   if (const auto text = vfs_->ReadFile(world.models.UnitBlueprintPath(id)); text && render::ReadBlueprintFile(*text, &own) && own["Physics"]["MotionType"].StringOr("") == "RULEUMT_Air")
-    lift = std::max(static_cast<float>(own["Physics"]["Elevation"].NumberOr(2)), 2.0f);
+    flies = std::max(static_cast<float>(own["Physics"]["Elevation"].NumberOr(2)), 2.0f);
   if (!player_.Start(w, TriesOf(w.key), why)) return StopPlay(), *why = "it cannot be played: " + *why, false;
   playedLast_ = w.key;
   for (render::World::Figure& f : world.figures)
     if (&f == figure || (w.beside && &f == theirs)) f.hidden = true;
   if (look != "stay") {  // (from the side, a little from behind it)
     camera.target = w.at + w.to * (look == "all" ? 0.5f : look == "hit" ? 1.0f : 0.0f);
-    const float high = look == "unit" ? lift : look == "hit" ? std::max(at == "air" ? w.to.y : 0, 0.0f) : std::max(at == "air" ? w.to.y : 0, lift);  // (an aircraft over it: from low down, the sky in the picture's upper half)
+    const float high = look == "unit" ? flies : look == "hit" ? std::max(at == "air" ? w.to.y : 0, 0.0f) : std::max(at == "air" ? w.to.y : 0, flies);  // (an aircraft over it: from low down, the sky in the picture's upper half)
     camera.heading = std::atan2(-w.right.z, w.right.x) - (w.beside ? 60 : 115) * kDegree;  // (beside each other: ours on the left)
     camera.pitch = (high > 0 ? 8 : 28) * kDegree;
     camera.distance = ((look == "all" ? far_ + wide : look == "hit" ? 6 + wide : 2 + wide * 1.3f) + (w.beside ? w.apart : 0)) * 1.05f + high * 1.6f;
+    // [airhit] (Astra's Takumi review, 12-16) a hit on an aircraft is looked at where it flies: Settle puts the target `lift` over
+    // the ground, which was left as it was before (a local of that name hid it)
+    lift = look == "hit" && at == "air" && std::isfinite(w.to.y) && w.to.y > 0 && w.to.y <= 200 ? w.to.y : 0.0f;
     Settle();
   }
   return true;

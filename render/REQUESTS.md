@@ -37,6 +37,18 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 96. To the ui: Astra's lighting as a player's choice for the big test (2026-12-16; not blocking, wanted before the big test)
+
+**What:** a choice in the remaster looks, say "Lighting Prototype (Astra)", three states, default OFF, in no preset:
+Off (ours) / Cinematic (her cinematic lighting, every map) / Cinematic + Seton's (that, and on SETONS_R her whole Seton's: ground, water, plants, streams, planet light, sky fill, haze, shafts). Tip suggestion: "Astra's lighting, a prototype to compare with ours. Off: as before. Applies from the next map."
+Two calls, as Dense Branch Shields goes (game_session.cpp ~4031 / ~5419):
+1. `render::SetLightPrototype(render::LightPrototype::kOff | kCinematic | kSetons)` (cinematic.h) BEFORE a picture's pipelines are made and before the map is opened: her shaders and her Seton's overlay are taken then, so a change means a new picture (releaseWorlds, as the shields) or the next map.
+2. `WorldPicture::SetLightPrototype(0 | 1 | 2)` on the picture (before or after Open): her sky from tables and her air on its worlds; 0 puts our air back. Her air shows only where the air does (Atmosphere on).
+A console `remaster_light_prototype 0|1|2` if that is how the others go.
+**Only with no world shown and none loading behind** (the independent read, 12-16): the switches are plain globals, read while a map is opened (its shaders, her Seton's overlay, the streams) and each frame (her sky fill, haze and shafts on SETONS_R). Changed mid-game, half of it would follow at once and half at the next map. So, as the shields: the menu's choice is kept, and taken when the next map's picture is made (releaseWorlds first). With Atmosphere off, choices 1 and 2 still turn the sky from tables on (her look needs it); her air shows only with the Atmosphere.
+
+**Why:** Chris 12-16, word for word: "Either ways have it be a option I can mess with in game cause we already have other lighting options right so just add these as astras as a new cinematic prototype so when I do the big test I get another look". Comes with the render commit [lightproto] of this date (after its independent read).
+
 ## 95. To the ui: a mission's own hour and weather, from the map's data (2026-12-14) - WITHDRAWN the same day, nothing to do
 
 Chris, 2026-12-14: the campaign's weather and lighting "work as normal". A mission begins and goes on as the briefing's panel says
