@@ -1758,6 +1758,21 @@ bool MeshRenderer::Init(std::string* error) {
     ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
     ApplySetonsAstraMisc(s, AstraMiscPart::kModels, astraMap);  // [setonsastra] (nothing when off)
+  finishOf_.clear();  // [m1finish] (the overlay's prop finishes: their blocks in all of these or in none; nothing without them)
+  finishesIn_ = false;
+  if (finishes.Any()) {
+    std::string* all[] = {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_};
+    std::vector<std::string> spliced;
+    bool ok = true;
+    for (std::string* s : all) {
+      spliced.push_back(*s);
+      if (!(ok = ApplyPropFinishes(&spliced.back()))) break;
+    }
+    finishesIn_ = ok;
+    if (finishesIn_)
+      for (size_t k = 0; k < spliced.size(); ++k) *all[k] = std::move(spliced[k]);
+    printf("render: models: the overlay's prop finishes (%s)%s\n", finishes.Describe().c_str(), finishesIn_ ? "" : ": not drawn");
+  }
   lookSource_ = "#define UNIT_LOOK 1\n" + source;  // [unitlook] (PrepareLooks; its part after MeshKind and the normal map, which it reads)
   lookSource_.insert(lookSource_.find("Texture2D specularMap : register(t2);"), kUnitLookBlock);
   {  // [gpuscenery] the same, reading each instance from the card's lists (card_scenery.h): made when cardScenery is first on
@@ -1912,6 +1927,11 @@ bool MeshRenderer::Init(std::string* error) {
   bd.dynamic = true;
   boneBuffer_ = device_->CreateBuffer(bd);
   return static_cast<bool>(shadow_);
+}
+
+void MeshRenderer::NoteFinish(const Model* model, const std::string& drawn, const std::string& given) {  // [m1finish]
+  if (!finishesIn_ || !model) return;
+  if (const float code = finishes.Of(drawn, given); code < 0) finishOf_[model] = code;
 }
 
 void MeshRenderer::Begin() {
@@ -2839,6 +2859,8 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     if (!shadowPass && lod->faction >= 0 && lod->faction < 4 && warpPatternOf_[lod->faction]) kind[19] += 2;  // [warpin]
     kind[20] = lod->scrolling ? (lod->treadDepth > 0 ? 2 + lod->treadDepth : 1.0f) : 0.0f;  // [treads] (2 + their grooves' depth)
     kind[21] = lod->rgbOnly ? 1.0f : 0.0f;
+    if (!finishOf_.empty() && !lod->rgbOnly)  // [m1finish] (kind6.y below 0: its overlay finish's code; all but her blocks read it as 0)
+      if (const auto f = finishOf_.find(items_[at].entry->model); f != finishOf_.end()) kind[21] = f->second;
     kind[22] = lod->sway > 0 ? lod->treeStep : 0.0f;  // [foliage] (a group's trees, each on its own beat)
     kind[23] = static_cast<float>(gSceneSamples);     // [foliage] (NearFade: leaves fade by their coverage)
     kind[26] = -1;  // [machinery] (kind12: a factory's belt, MachinerySpec)

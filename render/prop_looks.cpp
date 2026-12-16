@@ -76,6 +76,7 @@ std::string WritePropLooks(const PropLooks& looks) {
     out += "\"strength\": " + Number(l.strength) + ", \"brightness\": " + Number(l.brightness) + ", \"part\": \"" + (l.all ? "all" : "green") + "\"";
     if (l.also[0] >= 0) out += ", \"also\": [" + Number(l.also[0]) + ", " + Number(l.also[1]) + ", " + Number(l.also[2]) + "]";
     if (l.alsoShare > 0) out += ", \"also_share\": " + Number(l.alsoShare);
+    if (!l.finish.empty()) out += ", \"finish\": \"" + l.finish + "\", \"finish_variant\": " + std::to_string(l.finishVariant);  // [m1finish]
     out += "}";
   }
   return "{" + out + "}";
@@ -96,6 +97,12 @@ PropLooks ReadPropLooks(const JsonValue& json) {
     if (v["also"].items.size() == 3)
       for (size_t k = 0; k < 3; ++k) l.also[k] = Within(v["also"].items[k], 0, 1, 1);
     l.alsoShare = Within(v["also_share"], 0, 1, 0);
+    // [m1finish] (kept as written when it is a plain name, so that a save keeps it; what it does: PropFinishes)
+    const std::string finish = v["finish"].StringOr("");
+    if (!finish.empty() && finish.size() <= 40 && finish.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string::npos) {
+      l.finish = finish;
+      l.finishVariant = v["finish_variant"].NumberOr(0) == 1 ? 1 : 0;  // (as PropFinishes reads it: 1, else 0)
+    }
     looks.by.emplace(name, l);
   }
   return looks;

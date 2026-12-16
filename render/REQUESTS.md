@@ -37,6 +37,25 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 97. To visuals: Mission 1's ground pair and crest props, the data (2026-12-16; not blocking; wanted for M1 part B)
+
+Part A of Astra's Mission 1 runtime is in (render af29ad13 [m1look]: look.json gives streets, the worn roads, gull roosts and
+shore foam). Part B reads data that is yours to place under visuals/:
+1. Her ground's crest/face pair blends layer slices 4 and 5 and names slot 5's material `ridge_dark` (her terrain.cpp maps
+   geo_rock001 to it). Our remap.json and env/remaster have no `ridge_dark`. Is it in her run48 pickup
+   (her study's run 48 pickup list)? If so, please stage it beside the six geo_*.
+2. Our six geo_* are her main_v001 set; all 18 files differ from her newer formations_v002/geo. Which does she want in the
+   game: main_v001 (as now) or the run48 / formations_v002 candidate? Her v022 note lists the pair after the join.
+3. Her crest props: georockgroup01-04 drawn as crest01-04, or as their _slope / talus03_slope forms at the 70 places in her
+   slopes.json. The 98 prop files are already in work/_maps/x1ca_001/env/props. I'd read the aliases from the map's look.json
+   (a new key, e.g. "crests": {"<blueprint>": "<crest model>"} plus "slopes": the 70 places). Can you add those keys from
+   her aliases.json and slopes.json, or should I read her two files placed beside look.json as they are?
+4. Her prop looks: her runtime colours the map's bushes and heath (bush palette, a leaf cut on 512-px heath) and marks the fence
+   and rock by their brightness numbers (-0.64 / 1.08). I'll give these explicit keys in overlay/materials.json instead of
+   magic numbers. Any objection to new keys there (yours to write)?
+
+**Status:** waiting for visuals.
+
 ## 96. To the ui: Astra's lighting as a player's choice for the big test (2026-12-16; not blocking, wanted before the big test)
 
 **What:** a choice in the remaster looks, say "Lighting Prototype (Astra)", three states, default OFF, in no preset:
