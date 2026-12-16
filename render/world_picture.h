@@ -488,6 +488,10 @@ class WorldPicture {
   // strategic icons from afar. ON at first (Chris, 2026-10-17: readability); the modern look's (the original look has
   // none). A player's option, set before or after Open. Cost at 1440p: docs/render-lighting.md, item 15.
   void SetHiddenOutlines(bool on);
+  // [lightproto] Astra's lighting prototype on this picture's worlds (0 ours, 1 her cinematic, 2 that and her Seton's;
+  // cinematic.h's LightPrototype): her sky from tables and her air, or ours. Her shaders and her Seton's map are not this:
+  // render::SetLightPrototype(the same) before the picture is made and before the map is opened. Set before or after Open.
+  void SetLightPrototype(int which);
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;

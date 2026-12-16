@@ -3324,8 +3324,7 @@ int main(int argc, char** argv) {
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
   if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
-    world.air.dust = .00044f, world.air.thinsOver = 72.f, world.air.skyInAir = .83f, world.air.sunInAir = .9f;
-    world.air.sunForward = .68f, world.air.pointsInAir = 5.1f, world.air.lampsInAir = 51.f;
+    PutAstraAir(&world.air);
   }
   if (opt.airDust >= 0) world.air.dust = opt.airDust;
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;

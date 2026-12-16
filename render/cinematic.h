@@ -19,6 +19,22 @@ inline bool setonsRun77 = false;         // [setons77] --setons-run77 (cinematic
 inline bool setonsRun77OurLight = false;  // [setonsastra] --setons-run77-our-light: her map (ground, water, plants, streams) under OUR light
                                           // (not her planet light, sky fill, haze or shafts), to compare maps alone
 
+// [lightproto] Astra's lighting as ONE player's choice in the game (Chris 12-16: "have it be a option I can mess with in game ...
+// add these as astras as a new cinematic prototype so when I do the big test I get another look"). kOff: ours. kCinematic: her
+// cinematic lighting (cinematicLight 3), the sky from tables and her air, on every map. kSetons: that and her Seton's (run 77,
+// setonsRun77: on SETONS_R her ground, water, plants and streams and her planet light, sky fill, haze and shafts; elsewhere as
+// kCinematic). SetLightPrototype sets the switches above: before a picture's pipelines are made, and before a map is opened (her
+// Seton's overlay is read then). WorldPicture::SetLightPrototype puts her sky and air on its worlds.
+enum class LightPrototype { kOff = 0, kCinematic = 1, kSetons = 2 };
+inline LightPrototype lightPrototype = LightPrototype::kOff;
+void SetLightPrototype(LightPrototype p);
+// Her air (DEPTH116), on an Air (air.h): the viewer's --cinematic and the game's prototype alike.
+template <class AirT>
+void PutAstraAir(AirT* a) {
+  a->dust = .00044f, a->thinsOver = 72.f, a->skyInAir = .83f, a->sunInAir = .9f;
+  a->sunForward = .68f, a->pointsInAir = 5.1f, a->lampsInAir = 51.f;
+}
+
 enum class CinematicPart { kUnits, kGround, kPresent, kWater };
 // Her HLSL put into a shader's source (cinematic.cpp), when on; false (and the source left alone) if it is not as expected.
 bool ApplyCinematic(std::string* source, CinematicPart part);
