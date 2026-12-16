@@ -1001,12 +1001,13 @@ local looks = {
     },
     {
         -- the renderer's render::denseBranchShields ([densebranch], Astra's pattern; taken when the window's picture is
-        -- made: from the next map). Off until the renderer's film of it matches hers and Chris says (2026-12-16).
+        -- made: from the next map). On by default: Chris 12-16, "that should be on since it's apart of shield effects
+        -- and each faction has that. Like uef hex"; off, the earlier pattern. In no preset (every level leaves it on).
         title = "Dense Branch Shields",
         key = 'remaster_dense_shields',
-        tip = "Where a Cybran shield is hit, its pattern drawn as dense branches. Off: as before. Shows from the next map.",
+        tip = "Where a Cybran shield is hit, its pattern drawn as dense branches, as the UEF's shields show their hexagons. Off: the earlier pattern. Shows from the next map.",
         type = 'toggle',
-        default = 0,
+        default = 1,
         set = Look("remaster_dense_shields"),
         custom = {
             states = {

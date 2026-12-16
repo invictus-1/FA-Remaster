@@ -775,10 +775,11 @@ struct LookSettings {
   bool wreckPoses = true;
   // Dense Branch Shields (Astra's Cybran shield pattern "Dense branches", her pass74, the renderer's [densebranch]
   // render::denseBranchShields, f8c1a711; the inventory's row T53, 2026-12-16): where a shield bubble is hit, its
-  // pattern drawn as her dense branches (true), or as ours until then (false, the default until the renderer's film of
-  // it in our viewer matches hers and Chris says). Taken when the window's picture is made: a change shows from the
-  // next map, as the anti-aliasing does. Console remaster_dense_shields 0|1.
-  bool denseShields = false;
+  // pattern drawn as her dense branches (true, the default: Chris 12-16, "that should be on since it's apart of shield
+  // effects and each faction has that. Like uef hex"), or as the earlier pattern (false, the opt-out). Taken when the
+  // window's picture is made: a change shows from the next map, as the anti-aliasing does. Console
+  // remaster_dense_shields 0|1.
+  bool denseShields = true;
   // Lighting Prototype (Astra) (the renderer's request 96, render c775dc65 [lightproto]; Chris 12-16: "have it be a
   // option I can mess with in game ... add these as astras as a new cinematic prototype so when I do the big test I get
   // another look"): 0 ours (the default); 1 her cinematic lighting, sky from tables and air on every map; 2 that and on
