@@ -1262,7 +1262,7 @@ showers and icebergs are.
      (the ground's slope over five cells where the nearest cell of the other kind lies, 0.3 a unit a beach, 0.85 rock;
      smoothed), and how open the water before it is (the share of water a unit deep or more within 80 units: ponds and
      inlets none). It is read by the water's shader at t9 of its own pass (`kSurfFieldSlot`: the water binds t0-t8
-     itself; t44 does not exist, both backends have 44 slots and Vulkan's t44 would be b0's binding). SETONS_R's
+     itself; t44 did not exist then: both backends had 44 slots; 46 since 12-16, gfx.h kTextureSlots). SETONS_R's
      shores are steep: the waterline's slope has a median of 0.76 (a rise of 0.76 a unit), a tenth of it below 0.14.
    - **The waves** (`kSurfShaderBlock`, the water's shader built a third time, with `SURF`, made by
      `Water::PrepareSurf` from `World::Begin` while the option is on, with and without the ripples' field, and the
@@ -1560,7 +1560,7 @@ might be able to have textures change when it rains"), in the form agreed in ren
 default, the modern look only: `World::mudMask` (viewer `--mud-mask`; `Terrain::mudMask`), in "Ground Detail", and
 `World::rainGround` (viewer `--rain-ground`; `Terrain::rainGround`), in "Weather Effects". The viewer's
 `--rain-starts s` (rain begins s seconds in, on dry ground) with `--rain-stops` shows a shower come and go.
-- **Registers**: the root signature has t0-t43 only (on Vulkan the buffers follow at binding 60), and the ground's pass uses
+- **Registers**: the root signature has t0-t45 only (gfx.h kTextureSlots; 44 before 12-16; on Vulkan the buffers follow at binding 62), and the ground's pass uses
   them all. But the modern look's ground does not read the water's map and ramp (t4, t5: the modern water colours what lies
   under it). So the new work is drawn by pipelines of its own, built for the modern look only (the same shader with
   GROUND_MORE, and GROUND_WET for the twins; the relief close by in both), in which t4 is the mud mask and t5 the twins'
