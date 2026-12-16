@@ -16,7 +16,9 @@
 //
 // Where the two meet: the surround's heights are taken toward the map's own edge heights over the first `seam` world
 // units outside the edge (the map's edge is the game's and stays), and how far they were apart is said when the map is
-// opened. A curtain hangs along the edge from the map's own edge heights, each grid point's, and every part of the
+// opened. [m1join] "near" may say "join_width" (world units in place of `seam`, at most 192 or `seam`), "join_variation" (0 to
+// 0.55: the width waves along the edge by that share either way) and "join_spread" (0 to 1: the edge height taken as an
+// average along the edge over that share of the distance out), Astra's for Mission 1. A curtain hangs along the edge from the map's own edge heights, each grid point's, and every part of the
 // surround has a skirt, so no gap opens between ground drawn at different finenesses.
 //
 // Its ground is drawn as far as the picture reaches, finer near the map and coarser far from it (parts of 128 world
@@ -154,7 +156,7 @@ class Surround {
     return true;
   }
   // How far the ground at a place was moved by joining it to the map's edge (world units, + up; 0 farther out than
-  // `seam`): the scenery's file has its heights from the surround as it came, and stands on the ground as drawn by
+  // the join, `seam` or the json's): the scenery's file has its heights from the surround as it came, and stands on the ground as drawn by
   // this much more. Kept only where the json names scenery, until LetGoAsCame (the world, once it has placed it).
   float JoinMoved(float x, float z) const;
   void LetGoAsCame() {

@@ -790,10 +790,24 @@ bool Surround::Open(const MapData& map, const std::string& json, const ReadFn& r
 
   if (!root["decor"].StringOr("").empty()) asCame_ = raw;  // (the detail look: the scenery's footing, JoinMoved)
   // joined to the map: the map's own heights inside its square, and over the first `seam` world units outside the edge
+  // (or the json's join, [m1join] below)
   // from the map's edge height over into its own
   float highest = 0, mapHighest = 0;
   for (uint16_t h : map.heights) mapHighest = std::max(mapHighest, static_cast<float>(h) * map.heightScale);
-  const float join = std::max(seam, 0.0f);
+  // [m1join] Astra's join (Mission 1): the json may widen it ("join_width"), vary it along the edge by a fixed wave
+  // ("join_variation", a share of the width either way) and take the map's edge height as an average along the edge
+  // over a share of the distance out ("join_spread"), so the step at the edge is eased over a wavy band, not a ruler
+  // line. Without the keys: `seam`, no wave, the edge height under the place, as before. The wave is read at the
+  // nearest point of the edge, so it changes along the edge only (outward the blend only rises); in the corners the
+  // two edges' averages are blended by direction, so they meet the strips either side without a step.
+  auto key = [&](const char* name, double fallback, double lo, double hi) {  // (clamped as a double, then made a float)
+    const double v = part[name].NumberOr(fallback);
+    return static_cast<float>(std::clamp(std::isfinite(v) ? v : fallback, lo, hi));
+  };
+  const float join = key("join_width", std::max(seam, 0.0f), 0.0, std::max(192.0, static_cast<double>(seam)));
+  const float joinWave = key("join_variation", 0, 0.0, 0.55);
+  const float joinSpread = key("join_spread", 0, 0.0, 1.0);
+  auto rim = [&](float a, float b) { return map.Height(std::clamp(a, 0.0f, W), std::clamp(b, 0.0f, H)); };
   for (int j = 0; j < samples; ++j) {
     const float z = oz + static_cast<float>(j) * step;
     uint16_t* row = raw.data() + static_cast<size_t>(j) * static_cast<size_t>(samples);
@@ -802,9 +816,27 @@ bool Surround::Open(const MapData& map, const std::string& json, const ReadFn& r
       const float dx = std::max({-x, x - W, 0.0f}), dz = std::max({-z, z - H, 0.0f});
       const float out = std::sqrt(dx * dx + dz * dz);
       float h = static_cast<float>(row[i]) * unit;
-      if (out < join || out <= 0) {
-        const float edge = map.Height(std::clamp(x, 0.0f, W), std::clamp(z, 0.0f, H));
-        float t = join > 0 ? std::clamp(out / join, 0.0f, 1.0f) : 0;
+      if (out < join * (1 + joinWave) || out <= 0) {
+        float local = join;
+        const float ex = std::clamp(x, 0.0f, W), ez = std::clamp(z, 0.0f, H);  // the nearest point of the edge
+        if (out > 0 && joinWave > 0) {
+          const float wave = 0.51f * std::sin(ex * 0.034f + ez * 0.029f) + 0.31f * std::sin(ex * 0.093f - ez * 0.081f) +
+                             0.18f * std::cos(ex * 0.143f + ez * 0.16f);
+          local = join * (1 + joinWave * wave);
+        }
+        float edge = rim(x, z);
+        if (joinSpread > 0 && out > 0 && out < local) {  // a 9-tap tent along the edge, +-`joinSpread * out`
+          const float width = joinSpread * out;
+          auto tent = [&](float ax, float az) {
+            float sum = 0;
+            for (int q = -4; q <= 4; ++q) sum += rim(ex + ax * 0.25f * static_cast<float>(q), ez + az * 0.25f * static_cast<float>(q)) * static_cast<float>(5 - std::abs(q));
+            return sum / 25.0f;
+          };
+          if (dz <= 0) edge = tent(0, width);       // west or east of the map: along z
+          else if (dx <= 0) edge = tent(width, 0);  // north or south: along x
+          else edge = (dx * tent(0, width) + dz * tent(width, 0)) / (dx + dz);  // a corner: each side's, by direction
+        }
+        float t = local > 0 ? std::clamp(out / local, 0.0f, 1.0f) : 0;
         t = t * t * (3 - 2 * t);
         h = edge + (h - edge) * t;
         row[i] = static_cast<uint16_t>(std::clamp(std::lround(h / unit), 0L, 65535L));
