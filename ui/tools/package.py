@@ -571,20 +571,33 @@ MAPS_LICENCES = "licences.json"
 MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
 
 
-def maps_licences(entries, unverified, extra):
+def maps_licences(entries, unverified, extra, map_roots=()):
     """Stops when a file taken from a _maps folder has no licence record (see MAPS_LICENCES), unless --maps-unverified:
     then the pack is marked lab_only, which publish refuses. Keyed on where each file comes FROM (any folder named _maps
     on its path: the units' _maps, a mod's own, a _maps given as --from), not on its name in the pack; a pack whose
-    _maps files all passed is marked maps_licence_checked, which publish requires of any pack holding _maps files."""
+    _maps files all passed is marked maps_licence_checked, which publish requires of any pack holding _maps files.
+    The path as written AND as resolved are both looked at (a junction or link into a _maps folder is checked too). And
+    the engine, 12-16: every pack carrying map files is under the same record, so map_roots (the maps kind's --from)
+    names folders whose every subfolder is a map's, checked the same way."""
     maps, loose = {}, []
+    roots = [os.path.normcase(os.path.normpath(os.path.abspath(r))) for r in map_roots]
     for src, arc in entries:
         if not isinstance(src, str):
             continue
-        parts = os.path.normpath(os.path.abspath(src)).replace("\\", "/").split("/")
-        at = [i for i, p in enumerate(parts) if p.lower() == "_maps"]
-        if not at:
-            continue
-        i = at[-1]
+        parts, i = None, None
+        for path in (os.path.abspath(src), os.path.realpath(src)):
+            cand = os.path.normpath(path).replace("\\", "/").split("/")
+            at = [k for k, p in enumerate(cand) if p.lower() == "_maps"]
+            if at:
+                parts, i = cand, at[-1]
+                break
+        if parts is None:
+            written = os.path.normcase(os.path.normpath(os.path.abspath(src)))
+            root = next((r for r in roots if written.startswith(r + os.sep)), None)
+            if root is None:
+                continue
+            parts = os.path.normpath(os.path.abspath(src)).replace("\\", "/").split("/")
+            i = len(root.replace("\\", "/").split("/")) - 1
         if i + 2 >= len(parts):  # (a file directly in _maps, in no map's folder)
             loose.append(arc)
             continue
@@ -600,37 +613,37 @@ def maps_licences(entries, unverified, extra):
     problems = [f"{arc}: directly in _maps, in no map's folder (no licence record can name it)" for arc in loose]
     heights = 0
     for folder, files in sorted(maps.items()):
-        m = os.path.basename(folder)
+        m = os.path.basename(os.path.dirname(folder)) + "/" + os.path.basename(folder)  # (_maps/<map> or maps/<map>)
         record = [n for n in (os.listdir(folder) if os.path.isdir(folder) else []) if n.lower() == MAPS_LICENCES]
         if not record:
-            problems.append(f"_maps/{m}: no {MAPS_LICENCES.upper()} (a licence for each of its {len(files)} files)")
+            problems.append(f"{m}: no {MAPS_LICENCES.upper()} (a licence for each of its {len(files)} files)")
             continue
         try:
             with open(os.path.join(folder, record[0]), encoding="utf-8-sig") as f:
                 listed = {str(k).replace("\\", "/").lower(): v for k, v in (json.load(f).get("files") or {}).items()}
         except (OSError, ValueError, AttributeError) as e:
-            problems.append(f"_maps/{m}/{MAPS_LICENCES.upper()}: unreadable or not {{\"files\": {{...}}}} ({e})")
+            problems.append(f"{m}/{MAPS_LICENCES.upper()}: unreadable or not {{\"files\": {{...}}}} ({e})")
             continue
         for rel in files:
             if rel.lower() == MAPS_LICENCES:
                 continue
             e = listed.get(rel.lower())
             if not isinstance(e, dict):
-                problems.append(f"_maps/{m}/{rel}: not in its {MAPS_LICENCES.upper()}")
+                problems.append(f"{m}/{rel}: not in its {MAPS_LICENCES.upper()}")
             elif not isinstance(e.get("licence"), str) or e["licence"] not in MAPS_LICENCE_KINDS:
-                problems.append(f"_maps/{m}/{rel}: licence {e.get('licence')!r}, not one of {', '.join(sorted(MAPS_LICENCE_KINDS))}")
+                problems.append(f"{m}/{rel}: licence {e.get('licence')!r}, not one of {', '.join(sorted(MAPS_LICENCE_KINDS))}")
             elif not isinstance(e.get("source"), str) or not e["source"].strip():
-                problems.append(f"_maps/{m}/{rel}: no source")
+                problems.append(f"{m}/{rel}: no source")
             elif e.get("original_derived") == "stock_heights":
                 if not isinstance(e.get("basis"), str) or not e["basis"].strip():
-                    problems.append(f"_maps/{m}/{rel}: original_derived stock_heights without a basis (whose word it ships on)")
+                    problems.append(f"{m}/{rel}: original_derived stock_heights without a basis (whose word it ships on)")
                 else:
                     heights += 1
             elif e.get("original_derived") is not False:
-                problems.append(f"_maps/{m}/{rel}: original_derived is not false nor \"stock_heights\" (nothing else made from "
+                problems.append(f"{m}/{rel}: original_derived is not false nor \"stock_heights\" (nothing else made from "
                                 "the original game ships)")
     if problems:
-        fail(f"{len(problems)} file(s) of _maps without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
+        fail(f"{len(problems)} map file(s) without a licence fit to ship (or --maps-unverified, for the lab only):\n  "
              + "\n  ".join(problems[:12]) + (f"\n  ... and {len(problems) - 12} more" if len(problems) > 12 else ""))
     extra["maps_licence_checked"] = True
     if heights:
@@ -818,7 +831,7 @@ def select_files(a):
         extra["files"] = files_in_
         extra["except_files"] = files_out
     refuse_bought(entries)
-    maps_licences(entries, getattr(a, "maps_unverified", False), extra)
+    maps_licences(entries, getattr(a, "maps_unverified", False), extra, [src] if kind == "maps" else ())
     if not entries:
         fail("no files to pack")
     return kind, arc_root, entries, extra
@@ -1700,8 +1713,8 @@ def cmd_publish(a):
         if info.get("lab_only"):
             fail(f"--packs {path}: made with --maps-unverified (pack.json lab_only): its _maps files have no licence check; "
                  "never published")
-        if has_maps_files(listing) and info.get("maps_licence_checked") is not True:
-            fail(f"--packs {path}: it holds _maps files but its pack.json does not say maps_licence_checked (a pack made "
+        if (has_maps_files(listing) or info.get("kind") == "maps") and info.get("maps_licence_checked") is not True:
+            fail(f"--packs {path}: it holds map files but its pack.json does not say maps_licence_checked (a pack made "
                  "before the licence gate of 2026-12-16, or not by package.py pack): make it again; never published")
         if name in packs:
             fail(f"two packs are named {name}: {packs[name]['path']} and {path}")

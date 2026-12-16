@@ -179,6 +179,13 @@ def make_maps(top, map_name, sizes, seed):
         f.write(f"ScenarioInfo = {{ map = '/maps/{map_name}/{map_name}.scmap' }}\n")
     with open(os.path.join(d, "empty.txt"), "w") as f:
         pass
+    # (every pack of map files carries its licence record, package.py maps_licences, 2026-12-16)
+    files = {}
+    for r, _, names in os.walk(d):
+        for n in names:
+            files[os.path.relpath(os.path.join(r, n), d).replace("\\", "/")] = {"licence": "own", "source": "test", "original_derived": False}
+    with open(os.path.join(d, "LICENCES.json"), "w") as f:
+        json.dump({"files": files}, f)
 
 
 def make_pack(kind, src, out, extra=()):
@@ -192,7 +199,8 @@ def craft_pack(path, name, files, listed=None):
     """A pack made by hand (for the refusals): pack.json first, the files, pack-files.json last; `listed` replaces
     the sha256 of the files named in it."""
     info = {"format": "fapack 1", "name": name, "kind": "maps", "root": "maps", "made": "test", "commit": "test",
-            "file_count": len(files), "bytes": sum(len(b) for b in files.values()), "compression": "stored"}
+            "file_count": len(files), "bytes": sum(len(b) for b in files.values()), "compression": "stored",
+            "maps_licence_checked": True}
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("pack.json", json.dumps(info))
         lst = []

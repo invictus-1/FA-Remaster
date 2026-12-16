@@ -223,6 +223,10 @@ def make_world(top):
     put(os.path.join(mp, "env", "decal_albedo.dds"), dds("BC7", 2048, 2048, seed=110))
     with open(os.path.join(mp, "SETONS_R_scenario.lua"), "w", newline="\n") as f:
         f.write("ScenarioInfo = { map = '/maps/SETONS_R/SETONS_R.scmap' }\n")
+    put(os.path.join(mp, "LICENCES.json"), json.dumps({"files": {
+        "SETONS_R.scmap": {"licence": "own", "source": "test", "original_derived": "stock_heights", "basis": "test"},
+        "env/decal_albedo.dds": {"licence": "CC0-1.0", "source": "test", "original_derived": False},
+        "SETONS_R_scenario.lua": {"licence": "own", "source": "test", "original_derived": False}}}).encode())
     return work, mods, os.path.join(top, "visuals", "maps")
 
 
@@ -444,6 +448,28 @@ def test_world():
     check(code != 0 and "maps_licence_checked" in text, "publish refuses a pack with _maps files and no maps_licence_checked")
     code, text = pkg("publish", "--packs", os.path.join(out, "ok.fapack"), "--out", mk("pub_ok"), "--part-bytes", str(1 << 20))
     check(code == 0, "publish takes the checked pack")
+    # (the second read: a junction into _maps from a folder without _maps on its path; the maps kind under the record)
+    os.remove(os.path.join(lic, "_maps", "loose.dds"))
+    q = os.path.join(lic, "_maps", "Q")
+    put(os.path.join(q, "t.dds"), b"tex")
+    jm = os.path.join(top, "visuals", "maps_j")
+    put(os.path.join(jm, "R", "R.scmap"), b"map")
+    put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": {
+        "R.scmap": {"licence": "own", "source": "x", "original_derived": "stock_heights", "basis": "test"}}}).encode())
+    subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(jm, "R", "props"), q], capture_output=True)
+    if os.path.isdir(os.path.join(jm, "R", "props")):
+        code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+        check(code != 0 and "_maps/Q: no LICENCES.JSON" in text, "a junction into _maps from a map folder: the file checked by where it lies, refused")
+        os.rmdir(os.path.join(jm, "R", "props"))
+    else:
+        check(False, "a junction could be made for the test")
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "mr.fapack"), "--made", MADE)
+    mi, _ = listing(os.path.join(out, "mr.fapack")) if code == 0 else ({}, None)
+    check(code == 0 and mi.get("maps_licence_checked") is True and mi.get("maps_stock_heights") == 1,
+          "the maps kind: a map whose files are all in its record packs, marked checked")
+    put(os.path.join(jm, "R", "R_scenario.lua"), b"ScenarioInfo = { map = '/maps/R/R.scmap' }")
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+    check(code != 0 and "maps_j/R/R_scenario.lua: not in its LICENCES.JSON" in text, "the maps kind: a file missing from the record, refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
