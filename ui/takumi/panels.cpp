@@ -4381,7 +4381,7 @@ struct Panels::Impl {
       const float s = std::sin(c.heading), k = std::cos(c.heading), ahead = up * std::sin(c.pitch);
       c.target = c.target + Vec3{right * k - ahead * s, up * std::cos(c.pitch), -right * s - ahead * k};
     }
-    commands->lift = std::clamp(c.target.y - picture->GroundHeight(c.target.x, c.target.z), 0.0f, PaintSize() * 1.5f);
+    commands->lift = std::clamp(commands->HeightOver(c), 0.0f, PaintSize() * 1.5f);
     commands->Settle();
   }
 
@@ -5811,7 +5811,7 @@ struct Panels::Impl {
           c.target = seen.at;
           if (std::hypot(out.x, out.z) > 0.2f) c.heading = std::atan2(out.x, out.z);
           c.pitch = std::clamp(std::asin(std::clamp(out.y, -1.0f, 1.0f)), 0.25f, 1.2f);
-          commands->lift = std::clamp(c.target.y - picture->GroundHeight(c.target.x, c.target.z), 0.0f, PaintSize() * 1.5f);
+          commands->lift = std::clamp(commands->HeightOver(c), 0.0f, PaintSize() * 1.5f);
           commands->Settle();
         }
       }
