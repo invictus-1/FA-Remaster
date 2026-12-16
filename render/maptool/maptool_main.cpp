@@ -313,6 +313,7 @@ int main(int argc, char** argv) {
   picture.UseWindow(window->Handle());
   picture.SetShaderCache(o.work + "/shaders");
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
+  picture.SetCameraOverSurround(true);  // [surroundcam] (MapCommands places the camera on the surround's ground past the edge)
   maptool::MapCommands commands(&picture, &vfs, o.work);
   commands.texconv = o.texconv;
   commands.viewer = o.viewer, commands.shaping = o.shaping;

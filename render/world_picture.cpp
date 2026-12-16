@@ -43,6 +43,21 @@
 
 namespace render {
 
+// [surroundcam] The ground drawn past the map's edge at a place (WorldPicture::SurroundGround). The surround is read only
+// once its read-ahead has been taken (World::TakeSurroundAhead), because until then the thread reading it owns it, and
+// only where its grid of heights reaches.
+static bool SurroundGroundOf(const World& w, float x, float z, float* y) {
+  if (x >= 0 && z >= 0 && x <= static_cast<float>(w.map.width) && z <= static_cast<float>(w.map.height)) return false;
+  if (!w.worldBeyond || !w.mapSurround || w.look != Look::Modern || w.surroundAhead_.valid() || !w.surround.Usable()) return false;
+  const float* origin = w.surround.Origin();
+  const float reach = static_cast<float>(w.surround.Samples() - 1) * w.surround.Step();
+  if (x < origin[0] || z < origin[1] || x > origin[0] + reach || z > origin[1] + reach) return false;
+  const float ground = w.surround.HeightAt(x, z);
+  if (!std::isfinite(ground)) return false;
+  *y = w.map.water.present ? std::max(ground, w.map.water.elevation) : ground;
+  return true;
+}
+
 struct WorldPicture::Impl {
   const moho::Vfs* vfs = nullptr;
   std::unique_ptr<Window> window;
@@ -404,6 +419,7 @@ struct WorldPicture::Impl {
   bool mapOverlay = true;  // [lift] (SetMapOverlay)
   bool planetWeather = true;  // [planetair] (SetPlanetWeather)
   bool freeClock = false;     // [freeclock]
+  bool cameraOverSurround = false;  // [surroundcam] (SetCameraOverSurround)
   std::function<void(World&, double)> play;  // [deathtest] SetPlay
   // [lift] What the host gives and is given is always the simulation's world; here it is brought to the drawn one and back.
   // A camera goes up with what it looks at (a free one, whose target is only a point ahead, with its own place) and stays
@@ -411,7 +427,16 @@ struct WorldPicture::Impl {
   Camera Lifted(Camera c) const {
     if (!world || !world->lift.On()) return c;
     const Vec3 eye = c.Eye();
+    // [surroundcam] A camera that looks at the surround stands on the surround's ground already, and that ground holds the
+    // raise of the map's edge: it is not raised again. One over the map with its eye past the edge goes up with the raised
+    // ground it looks at, never down; the ground under its eye is not the map's, so the rule for the eye below is left out.
+    float past = 0;
+    if (cameraOverSurround && !c.cinematic && SurroundGroundOf(*world, c.target.x, c.target.z, &past)) return c;
     float up = world->lift.At(c.cinematic ? eye : c.target);
+    if (cameraOverSurround && !c.cinematic && SurroundGroundOf(*world, eye.x, eye.z, &past)) {
+      c.target.y += std::max(up, 0.0f);
+      return c;
+    }
     const float over = eye.y - SimGround(eye.x, eye.z);
     if (over > 0) up = std::max(up, world->GroundHeight(eye.x, eye.z) + std::min(over, 2.0f) - eye.y);
     c.target.y += up;
@@ -2362,6 +2387,10 @@ void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clam
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetMapOverlay(bool on) { impl_->mapOverlay = on; }
 void WorldPicture::SetFreeClock(bool on) { impl_->freeClock = on; }  // [freeclock]
+void WorldPicture::SetCameraOverSurround(bool on) { impl_->cameraOverSurround = on; }  // [surroundcam]
+bool WorldPicture::SurroundGround(float x, float z, float* y) const {  // [surroundcam]
+  return impl_->world && SurroundGroundOf(*impl_->world, x, z, y);
+}
 void WorldPicture::SetPlay(std::function<void(World&, double)> play) { impl_->play = std::move(play); }  // [deathtest]
 void WorldPicture::SetPlanetWeather(bool on) {  // [planetair]
   impl_->planetWeather = on;

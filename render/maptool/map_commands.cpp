@@ -1793,6 +1793,47 @@ bool MapCommands::Recover(std::string* why) {
   return true;
 }
 
+// [surroundcam] The ground a camera's height over the ground (`up`, `lift`) is measured from: past the map's edge the
+// surround's ground where the picture knows it there (WorldPicture::SurroundGround), else the simulation's ground at the
+// nearest place of the map, as before.
+static float CameraGround(const render::WorldPicture& picture, float x, float z, float w, float h) {
+  float y = 0;
+  if (picture.SurroundGround(x, z, &y)) return y;
+  return picture.GroundHeight(std::clamp(x, 0.0f, w), std::clamp(z, 0.0f, h));
+}
+
+// [surroundcam] A camera placed `up` over the ground it looks at, the same for Settle and CameraFrom. Where its target or
+// its eye is past the map's edge over the surround, the target is raised until the eye is at least half a unit over the
+// ground under it, and a little more than the near plane's distance, so that it never looks up from under the ground.
+// Over the map with its eye over the map too, it is placed as before.
+static void PlaceCamera(render::WorldPicture& picture, render::Camera* c, float w, float h, float up) {
+  if (c->cinematic) {
+    c->target.y = picture.GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h)) + up;
+    return;
+  }
+  float ground = 0;
+  const bool targetPast = picture.SurroundGround(c->target.x, c->target.z, &ground);
+  c->target.y = (targetPast ? ground : picture.GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h))) + up;
+  const render::Vec3 eye = c->Eye();
+  float under = 0;
+  if (!picture.SurroundGround(eye.x, eye.z, &under)) {
+    // The eye is over the map, or past the edge where the surround is not known: the first is measured from the drawn
+    // ground of the map, the second is left as it is.
+    const bool eyeOver = eye.x >= 0 && eye.z >= 0 && eye.x <= w && eye.z <= h;
+    const render::World* world = picture.world();
+    if (!targetPast || !eyeOver || !world) return;
+    under = world->GroundHeight(eye.x, eye.z);
+  }
+  const float clearance = std::max(0.5f, c->zNear + 0.05f);
+  c->target.y += std::max(under + clearance - eye.y, 0.0f);
+}
+
+// [surroundcam] The height over the ground asked for by a view (CameraFrom's `up`): none where it gives a place, else the
+// height kept.
+static float AskedUp(const JsonValue& v, float lift) {
+  return static_cast<float>(v["up"].NumberOr(v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number ? 0 : lift));
+}
+
 void MapCommands::Settle() {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
@@ -1802,7 +1843,7 @@ void MapCommands::Settle() {
   if (w <= 0) return;
   camera.target.x = std::clamp(camera.target.x, -0.25f * w, 1.25f * w);
   camera.target.z = std::clamp(camera.target.z, -0.25f * h, 1.25f * h);
-  camera.target.y = picture_->GroundHeight(std::clamp(camera.target.x, 0.0f, w), std::clamp(camera.target.z, 0.0f, h)) + lift;
+  PlaceCamera(*picture_, &camera, w, h, lift);
 }
 
 void MapCommands::WholeMap() {
@@ -1851,7 +1892,7 @@ bool MapCommands::CameraFrom(const JsonValue& v, float shape, render::Camera* c,
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
   if (v["frame"].kind == JsonValue::String) return FrameUnit(v, shape, c, why);
-  const float up = static_cast<float>(v["up"].NumberOr(v["x"].kind == JsonValue::Number || v["z"].kind == JsonValue::Number ? 0 : lift));
+  const float up = AskedUp(v, lift);
   c->target.x = static_cast<float>(v["x"].NumberOr(c->target.x));
   c->target.z = static_cast<float>(v["z"].NumberOr(c->target.z));
   c->distance = static_cast<float>(v["distance"].NumberOr(c->distance));
@@ -1861,15 +1902,21 @@ bool MapCommands::CameraFrom(const JsonValue& v, float shape, render::Camera* c,
     *why = "x " + Number(c->target.x) + ", z " + Number(c->target.z) + " lies far outside the map, which is " + Number(w) + " x " + Number(h);
     return false;
   }
-  c->target.y = picture_->GroundHeight(std::clamp(c->target.x, 0.0f, w), std::clamp(c->target.z, 0.0f, h)) + up;
-  c->zNear = NearFor(c->distance);
+  c->zNear = NearFor(c->distance);  // (first: the eye's clearance there follows the near plane)
+  PlaceCamera(*picture_, c, w, h, up);
   return true;
+}
+
+float MapCommands::HeightOver(const render::Camera& c) const {  // [surroundcam]
+  float w = 0, h = 0;
+  picture_->MapSize(&w, &h);
+  return w > 0 ? c.target.y - CameraGround(*picture_, c.target.x, c.target.z, w, h) : 0;
 }
 
 std::string MapCommands::View(const render::Camera& c) const {
   float w = 0, h = 0;
   picture_->MapSize(&w, &h);
-  const float up = w > 0 ? c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, w), std::clamp(c.target.z, 0.0f, h)) : 0;
+  const float up = w > 0 ? c.target.y - CameraGround(*picture_, c.target.x, c.target.z, w, h) : 0;  // [surroundcam] (as PlaceCamera measures it)
   float heading = std::fmod(c.heading / kDegree, 360.0f);
   if (heading < 0) heading += 360;
   return "{\"x\":" + Number(c.target.x) + ",\"z\":" + Number(c.target.z) + ",\"distance\":" + Number(c.distance) + ",\"pitch\":" + Number(c.pitch / kDegree) +
@@ -5187,7 +5234,11 @@ bool MapCommands::Begin(double tick) {
     render::Camera c = camera;
     if (!CameraFrom(v, windowShape, &c, &why)) return failed(why);
     camera = c;
-    lift = std::max(c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, mapWide), std::clamp(c.target.z, 0.0f, mapLong)), 0.0f);
+    // [surroundcam] A view of a place keeps the height asked for, not the one the camera got: Settle places the camera again
+    // every frame, and a raise to clear the ground kept in `lift` would be added once more each time. A unit's frame keeps
+    // its height over the map's ground, as before.
+    if (v["frame"].kind == JsonValue::String) lift = std::max(c.target.y - picture_->GroundHeight(std::clamp(c.target.x, 0.0f, mapWide), std::clamp(c.target.z, 0.0f, mapLong)), 0.0f);
+    else lift = std::max(AskedUp(v, lift), 0.0f);
     return done(View(camera));
   }
   if (name == "view_shot") {

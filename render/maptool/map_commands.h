@@ -96,6 +96,9 @@ class MapCommands {
   int UndoSteps() const { return static_cast<int>(undo_.size()); }
   int RedoSteps() const { return static_cast<int>(redo_.size()); }
   bool Unsaved() const { return ground_.Unsaved(); }
+  // [surroundcam] How high a camera's target stands over the ground it is measured from (as View says it, and as `lift` is kept): past the
+  // map's edge the surround's ground where it is drawn, else the map's.
+  float HeightOver(const render::Camera& c) const;
   // The last command that changed something (also the light, what is shown, another map); number: how many did so far.
   struct Last {
     std::string command, by;
