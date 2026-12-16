@@ -580,6 +580,91 @@ MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
 MAPS_STOCK_CLASSES = {"stock_heights": None, "stock_data": {".lua", ".bp"}, "stock_skeleton": {".scm"}}
 
 
+def map_file_of(src, map_roots=()):
+    """Which map's folder a packed file lies in: (folder, path below it), "loose" for a file directly in a _maps folder,
+    or None for a file of no map. A map's folder is the one below a folder named _maps on the file's path as written
+    or as resolved (junctions), or below one of map_roots (the maps kind's --from)."""
+    if not isinstance(src, str):
+        return None
+    for path in (os.path.abspath(src), os.path.realpath(src)):
+        parts = os.path.normpath(path).replace("\\", "/").split("/")
+        at = [k for k, p in enumerate(parts) if p.lower() == "_maps"]
+        if at:
+            i = at[-1]
+            break
+    else:
+        written = os.path.normcase(os.path.normpath(os.path.abspath(src)))
+        roots = [os.path.normcase(os.path.normpath(os.path.abspath(r))) for r in map_roots]
+        root = next((r for r in roots if written.startswith(r + os.sep)), None)
+        if root is None:
+            return None
+        parts = os.path.normpath(os.path.abspath(src)).replace("\\", "/").split("/")
+        i = len(root.replace("\\", "/").split("/")) - 1
+    if i + 2 >= len(parts):
+        return "loose"
+    return "/".join(parts[:i + 2]), "/".join(parts[i + 2:])
+
+
+# A map's STOCK_BUILDS.json names blueprints that are not shipped but built on the player's PC, at install or first
+# start, from the player's own env.nx2 (FAF) or env.scd (Steam) plus our fields (Chris via visuals 2026-12-16, "that is
+# fine": FAForever/fa has no licence, so no byte or number of FAF's ships): {"files": {"<path below the map>.bp":
+# {"base": "/<path in env.nx2 / env.scd>.bp", "set": {"<dotted field>": <JSON value, replacing the field whole>},
+# "unset": ["<dotted field>"]}}}. The pack leaves the named .bp out, ships STOCK_BUILDS.json (in the licence record like
+# any file) and says pack.json stock_builds: N. Until the installer builds them, publish refuses such a pack.
+STOCK_BUILDS = "stock_builds.json"
+
+
+def stock_builds(entries, extra, map_roots=()):
+    """The entries without the blueprints their maps' STOCK_BUILDS.json build on the player's PC (each such file
+    checked: every target a .bp of the map's folder, with a base .bp path, a "set" of fields and an "unset" list)."""
+    folders = sorted({w[0] for w in (map_file_of(s, map_roots) for s, _ in entries) if isinstance(w, tuple)})
+    skip, problems, count = set(), [], 0
+    for folder in folders:
+        names = [n for n in os.listdir(folder) if n.lower() == STOCK_BUILDS] if os.path.isdir(folder) else []
+        if not names:
+            continue
+        m = os.path.basename(os.path.dirname(folder)) + "/" + os.path.basename(folder)
+        try:
+            with open(os.path.join(folder, names[0]), encoding="utf-8-sig") as f:
+                files = json.load(f)["files"]
+            if not isinstance(files, dict):
+                raise ValueError("\"files\" is not an object")
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            problems.append(f"{m}/{STOCK_BUILDS.upper()}: unreadable or not {{\"files\": {{...}}}} ({e})")
+            continue
+        for rel, e in files.items():
+            rel_ = str(rel).replace("\\", "/")
+            field_ok = lambda k: isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", k)
+            if not rel_.lower().endswith(".bp") or ".." in rel_.split("/") or rel_.startswith("/"):
+                problems.append(f"{m}/{rel_}: a build target must be a .bp below the map's folder")
+            elif not os.path.isfile(os.path.join(folder, rel_)):
+                problems.append(f"{m}/{rel_}: no such file in the map's folder (a build target names the lab's copy)")
+            elif not isinstance(e, dict) or not isinstance(e.get("base"), str) or not e["base"].startswith("/") \
+                    or not e["base"].lower().endswith(".bp"):
+                problems.append(f"{m}/{rel_}: no \"base\" (the /path.bp inside env.nx2 / env.scd)")
+            elif not isinstance(e.get("set"), dict) or not all(field_ok(k) for k in e["set"]):
+                problems.append(f"{m}/{rel_}: \"set\" is not an object of dotted field names")
+            elif not isinstance(e.get("unset", []), list) or not all(field_ok(k) for k in e.get("unset", [])):
+                problems.append(f"{m}/{rel_}: \"unset\" is not a list of dotted field names")
+            else:
+                skip.add(os.path.normcase(os.path.normpath(os.path.join(folder, rel_))))
+                count += 1
+    if problems:
+        fail(f"{len(problems)} problem(s) in STOCK_BUILDS.JSON:\n  " + "\n  ".join(problems[:12])
+             + (f"\n  ... and {len(problems) - 12} more" if len(problems) > 12 else ""))
+    if not count:
+        return entries
+    kept = []
+    for s, a in entries:
+        w = map_file_of(s, map_roots)
+        if isinstance(w, tuple) and os.path.normcase(os.path.normpath(os.path.join(w[0], w[1]))) in skip:
+            continue
+        kept.append((s, a))
+    extra["stock_builds"] = count
+    say(f"maps: {count} blueprint(s) left out, to be built on the player's PC from their own game files (STOCK_BUILDS.json)")
+    return kept
+
+
 def maps_licences(entries, unverified, extra, map_roots=()):
     """Stops when a file taken from a _maps folder has no licence record (see MAPS_LICENCES), unless --maps-unverified:
     then the pack is marked lab_only, which publish refuses. Keyed on where each file comes FROM (any folder named _maps
@@ -589,29 +674,14 @@ def maps_licences(entries, unverified, extra, map_roots=()):
     the engine, 12-16: every pack carrying map files is under the same record, so map_roots (the maps kind's --from)
     names folders whose every subfolder is a map's, checked the same way."""
     maps, loose = {}, []
-    roots = [os.path.normcase(os.path.normpath(os.path.abspath(r))) for r in map_roots]
     for src, arc in entries:
-        if not isinstance(src, str):
+        where = map_file_of(src, map_roots)
+        if where is None:
             continue
-        parts, i = None, None
-        for path in (os.path.abspath(src), os.path.realpath(src)):
-            cand = os.path.normpath(path).replace("\\", "/").split("/")
-            at = [k for k, p in enumerate(cand) if p.lower() == "_maps"]
-            if at:
-                parts, i = cand, at[-1]
-                break
-        if parts is None:
-            written = os.path.normcase(os.path.normpath(os.path.abspath(src)))
-            root = next((r for r in roots if written.startswith(r + os.sep)), None)
-            if root is None:
-                continue
-            parts = os.path.normpath(os.path.abspath(src)).replace("\\", "/").split("/")
-            i = len(root.replace("\\", "/").split("/")) - 1
-        if i + 2 >= len(parts):  # (a file directly in _maps, in no map's folder)
+        if where == "loose":
             loose.append(arc)
             continue
-        folder = "/".join(parts[:i + 2])
-        maps.setdefault(folder, []).append("/".join(parts[i + 2:]))
+        maps.setdefault(where[0], []).append(where[1])
     if not maps and not loose:
         return
     if unverified:
@@ -845,6 +915,7 @@ def select_files(a):
         extra["files"] = files_in_
         extra["except_files"] = files_out
     refuse_bought(entries)
+    entries = stock_builds(entries, extra, [src] if kind == "maps" else ())
     maps_licences(entries, getattr(a, "maps_unverified", False), extra, [src] if kind == "maps" else ())
     if not entries:
         fail("no files to pack")
@@ -1727,6 +1798,9 @@ def cmd_publish(a):
         if info.get("lab_only"):
             fail(f"--packs {path}: made with --maps-unverified (pack.json lab_only): its _maps files have no licence check; "
                  "never published")
+        if info.get("stock_builds"):
+            fail(f"--packs {path}: {info['stock_builds']} blueprint(s) of it are built on the player's PC (STOCK_BUILDS.json), "
+                 "and the installer's build step is not made yet: a player would get the map without them; never published")
         if (has_maps_files(listing) or info.get("kind") == "maps") and info.get("maps_licence_checked") is not True:
             fail(f"--packs {path}: it holds map files but its pack.json does not say maps_licence_checked (a pack made "
                  "before the licence gate of 2026-12-16, or not by package.py pack): make it again; never published")

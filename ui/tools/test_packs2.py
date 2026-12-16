@@ -502,6 +502,28 @@ def test_world():
     code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "sk.fapack"), "--made", MADE)
     ki, _ = listing(os.path.join(out, "sk.fapack")) if code == 0 else ({}, None)
     check(code == 0 and ki.get("maps_stock_skeleton") == 1 and ki.get("maps_stock_data") == 2, "stock_skeleton with its basis: packed and counted")
+    # (STOCK_BUILDS.json: blueprints built on the player's PC from their own game files, never packed)
+    put(os.path.join(jm, "R", "env", "fafrock_prop.bp"), b"PropBlueprint { Economy = { ReclaimMassMax = 9 } }")
+    rec["STOCK_BUILDS.json"] = {"licence": "own", "source": "x", "original_derived": False}
+    put(os.path.join(jm, "R", "LICENCES.json"), json.dumps({"files": rec}).encode())
+    builds = {"env/fafrock_prop.bp": {"base": "/env/Evergreen/Props/Rocks/Rock01_prop.bp",
+                                      "set": {"Display.UniformScale": 0.5, "Interface.HelpText": "Rock"}, "unset": []}}
+    put(os.path.join(jm, "R", "STOCK_BUILDS.json"), json.dumps({"files": builds}).encode())
+    code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "sb.fapack"), "--made", MADE)
+    bi, bl = listing(os.path.join(out, "sb.fapack")) if code == 0 else ({}, None)
+    names = [f["path"] for f in (bl or {}).get("files", [])] if isinstance(bl, dict) else []
+    check(code == 0 and bi.get("stock_builds") == 1 and not any("fafrock" in n for n in names)
+          and any(n.endswith("STOCK_BUILDS.json") for n in names),
+          f"STOCK_BUILDS.json: its blueprint left out (not even in the record), the file itself packed, stock_builds 1 ({code})")
+    code, text = pkg("publish", "--packs", os.path.join(out, "sb.fapack"), "--out", mk("pub_sb"), "--part-bytes", str(1 << 20))
+    check(code != 0 and "STOCK_BUILDS" in text, "publish refuses a pack with blueprints to build (no build step yet)")
+    for bad, why in (({"env/nosuch_prop.bp": builds["env/fafrock_prop.bp"]}, "no such file"),
+                     ({"env/fafrock_prop.bp": {"set": {}, "unset": []}}, "no \"base\""),
+                     ({"env/fafrock_prop.bp": {"base": "/x.bp", "set": {"a b": 1}, "unset": []}}, "dotted field names"),
+                     ({"../R/env/fafrock_prop.bp": builds["env/fafrock_prop.bp"]}, "below the map's folder")):
+        put(os.path.join(jm, "R", "STOCK_BUILDS.json"), json.dumps({"files": bad}).encode())
+        code, text = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--made", MADE)
+        check(code != 0 and why in text, f"STOCK_BUILDS.json refused: {why}")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "x.fapack"), "--only", "BEL0402")
     check(code != 0 and "never ships" in text, "--only naming a mod unit: refused")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "u8k.fapack"), "--only", "_terrain",
