@@ -275,7 +275,7 @@ void MapCommands::RocksKept(RockWork* work, bool made) {
     ServeProp(n);
     picture_->world()->RenewProp(OwnPropPath(n));  // (one of that name that stands there already)
     for (const render::OverlayProp& p : ground_.props->placed)
-      if (ground_.props->kinds[p.kind] == OwnPropPath(n)) ground_.unsaved = true;  // (the map has a copy of the old one)
+      if (ground_.props->kinds[p.kind] == OwnPropPath(n)) ground_.saved = Ground::kOutdated;  // (the map has a copy of the old one: no undo makes it fit again)
   }
   propsOf_.clear();  // (prop_list has them now)
   if (!made || !put) return Failed(why);
@@ -318,9 +318,7 @@ std::string MapCommands::RockWasSet(const RockValues& values) {
   if (from && !(*from == values)) {
     Change change{"rock_set", ground_.layers, ground_.layers, {}, {}, {}, {}, {}};
     change.rockBefore = from, change.rockAfter = std::make_shared<RockValues>(values);
-    const bool unsaved = ground_.unsaved;  // (nothing of the map's)
     Remember(std::move(change));
-    ground_.unsaved = unsaved;
   }
   return RockJson() + "}";
 }

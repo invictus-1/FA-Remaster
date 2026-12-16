@@ -468,9 +468,7 @@ bool MapCommands::ChangeParts(const std::string& unit, UnitParts parts, bool aga
   change.unitPartsBefore = was, change.unitPartsAfter = std::make_shared<const UnitParts>(std::move(parts));
   partsHidden_ = false;
   const std::shared_ptr<const UnitParts> after = change.unitPartsAfter;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   PutParts(unit, after);
   return true;
 }

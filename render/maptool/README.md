@@ -45,7 +45,7 @@ the copy is made on the card when a value changes, and no frame costs more. `mat
 
 Shaping the ground: `sculpt` is one stroke of a brush along a path (raise, lower, smooth, flatten, noise, ridges, restore), given in world
 units or as pixels of the last picture. With `again` a stroke takes the place of your last one, as one step of undo. `undo` and `redo` go through
-strokes, paint and layer changes alike. `protect_set` says which ground no height brush touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
+strokes, paint and layer changes alike; where they lead back to what was saved last, the map counts as saved again (`unsaved` of `layer_get`). `protect_set` says which ground no height brush touches and shows it in red. The changes are differences kept in `<work>/overlays/<map>/heights.bin`; the map's file is never written.
 
 Painting the ground: `paint` lays one of the map's layers along a path: `radius`, `hardness`, `share`, a torn edge (`ragged`), only on steep ground
 (`steep_only`), or the map's own paint again (`restore`). The grass follows. Kept in `<work>/overlays/<map>/paint.bin`, with nothing of the map's own masks.

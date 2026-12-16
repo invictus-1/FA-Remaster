@@ -1926,7 +1926,7 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.layers = render::LayerLooks();
   ground_.planet = render::PlanetLight();
   ground_.propLooks = {};
-  ground_.unsaved = false;
+  ground_.now = ground_.saved = ++marks_;  // [savemark] (as read: nothing to save)
   ground_.sculpture = std::make_shared<Sculpture>();
   if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return *why = "the map's own file cannot be read: " + *why, false;
   ground_.paint = std::make_shared<render::GroundPaint>();
@@ -2222,9 +2222,7 @@ bool MapCommands::ChangeLights(const std::string& unit, const std::string& text,
   }
   Change change{"unit_lights", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
   change.lightsBefore = was, change.lightsAfter = text;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   return true;
 }
 
@@ -2570,9 +2568,7 @@ bool MapCommands::ChangeEffects(const std::string& unit, const EffectTries& trie
   }
   Change change{"unit_effects", ground_.layers, ground_.layers, {}, {}, {}, {}, {}, {}, {}, unit};
   change.effectsBefore = was, change.effectsAfter = tries;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   return true;
 }
 
@@ -3088,9 +3084,7 @@ void MapCommands::ChangeUnitLook(const std::string& unit, const render::UnitLook
     change.unitBefore = undo_.back().unitBefore;
     undo_.pop_back();
   }
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
   ShowUnitLook(unit, look);
 }
 
@@ -3678,9 +3672,7 @@ void MapCommands::ChangePaint(const std::string& unit, UnitPaint paint, bool aga
   change.unitPaintBefore = was, change.unitPaintAfter = std::make_shared<const UnitPaint>(std::move(paint));
   paints_[unit] = change.unitPaintAfter;
   paintHidden_ = false;
-  const bool unsaved = ground_.unsaved;  // (nothing of the map's)
   Remember(std::move(change));
-  ground_.unsaved = unsaved;
 }
 
 // Within a frame: the painted units that stand there wear their paint.
@@ -4541,7 +4533,7 @@ void MapCommands::ChangeStage(const std::string& command, Stage stage, uint32_t 
   change.stageBefore = ground_.stage;
   if (again && !undo_.empty() && undo_.back().command == command && undo_.back().stageOf == of && undo_.back().by == by) {
     change.stageBefore = undo_.back().stageBefore;
-    undo_.pop_back();
+    DropLast();
   }
   ground_.stage = std::make_shared<Stage>(std::move(stage));
   change.stageAfter = ground_.stage;
@@ -4948,11 +4940,11 @@ bool MapCommands::DoProps(const std::string& name, const JsonValue& v) {
           if (AwayFrom(s.points, p.x, p.z) <= s.radius && wanted(blueprint) && blueprint.ends_with("_prop.bp")) change.props.gone.push_back({ground_.props->Kind(blueprint), p.x, p.z});
         }
     }
-    if (replace) undo_.pop_back();
+    if (replace) DropLast();
     const size_t ours = scatter ? change.props.added.size() : change.props.removed.size(), maps = change.props.gone.size();
     stroke_ = {true, !change.props.Empty(), queue_.front().by, name, 0};
     if (!change.props.Empty()) ChangeProps(std::move(change));
-    else if (replace) ShowProps(), ground_.unsaved = true;
+    else if (replace) ShowProps();  // (the map is as it was before the stroke again)
     if (!scatter) return done("{\"removed\":" + Number(static_cast<double>(ours)) + ",\"map_props_hidden\":" + Number(static_cast<double>(maps)) + "}");
     return done("{\"placed\":" + Number(static_cast<double>(ours)) +
                 (ours ? "" : ",\"note\":\"none could stand there: walked ground (keep), water, too steep, or other props in the way\"") + "}");
@@ -5030,14 +5022,24 @@ std::string MapCommands::Protection() const {
 
 void MapCommands::Remember(Change change) {
   redo_.clear();
+  // A change of another kind in the middle of a stroke (a rock kept with a place: rock_save is quiet and does not end it) ends the
+  // stroke: its next piece would otherwise take that change's place in undo, and the map's state with it.
+  if (stroke_.there && change.command != stroke_.command) stroke_ = {};
+  // [savemark] (a unit's change and a rock's values are nothing of the map's: its state stays)
+  change.markBefore = change.markAfter = ground_.now;
+  if (!change.command.starts_with("unit_") && change.command != "rock_set") change.markAfter = ground_.now = ++marks_;
   undo_.push_back(std::move(change));
-  ground_.unsaved = true;
   size_t bytes = 0;
   for (const Change& c : undo_) bytes += c.Bytes();
   while (undo_.size() > 1000 || (bytes > (256u << 20) && undo_.size() > 1)) {
     bytes -= undo_.front().Bytes();
-    undo_.pop_front();
+    undo_.pop_front();  // (the state before it can no longer be reached: where that one was saved, the mark stays on)
   }
+}
+
+void MapCommands::DropLast() {
+  ground_.now = undo_.back().markBefore;
+  undo_.pop_back();
 }
 
 std::string MapCommands::Layers() const {
@@ -5056,7 +5058,7 @@ std::string MapCommands::Layers() const {
            ",\"strength\":" + Number(l.toStrength) + ",\"brightness\":" + Number(l.toBrightness) + ",\"hue\":" + Number(l.hue) + ",\"mix\":" + Quoted(l.mix.empty() ? "none" : l.mix) + ",\"share\":" + Number(l.share) +
            ",\"where\":" + Quoted(l.where.empty() ? "patches" : l.where) + ",\"patches\":" + Number(l.patches) + ",\"mix_repeat\":" + Number(l.mixRepeat) + "}}";
   }
-  return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.unsaved) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
+  return "{\"shown\":" + Quoted(ground_.shown) + ",\"decals\":" + Quoted(ground_.decals.empty() ? "own" : ground_.decals == "normals" ? "relief" : ground_.decals == "albedo" ? "painted" : ground_.decals) + ",\"unsaved\":" + YesNo(ground_.Unsaved()) + ",\"blend\":" + Quoted(ground_.layers.blend.empty() ? "own" : ground_.layers.blend) + ",\"layers\":[" + out + "]}";
 }
 
 bool MapCommands::Begin(double tick) {
@@ -5080,7 +5082,7 @@ bool MapCommands::Begin(double tick) {
     return true;
   }
   if (viewer && HaveMap() && (name == "quit" || name == "map_open" || name == "map_new")) {  // [viewer] (a guest has no panel that says so)
-    if (ground_.unsaved) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
+    if (ground_.Unsaved()) return failed("this map has changes that are not saved, and they would be lost: overlay_save first, or overlay_load to drop them");
     if (rock_) return failed("a rock is still open and would be lost: rock_save keeps it, then rock_close");
   }
   if (name == "quit") {
@@ -5090,7 +5092,7 @@ bool MapCommands::Begin(double tick) {
   if (name == "status") {
     std::string ids;
     for (const std::string& id : trial) ids += (ids.empty() ? "" : ",") + Quoted(id);
-    return done("{" + (viewer ? std::string("\"guest\":") + (shaping ? "\"shaping\"" : "\"looking\"") + ",\"models_on_trial\":[" + ids + "],\"unsaved\":" + YesNo(HaveMap() && ground_.unsaved) + "," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
+    return done("{" + (viewer ? std::string("\"guest\":") + (shaping ? "\"shaping\"" : "\"looking\"") + ",\"models_on_trial\":[" + ids + "],\"unsaved\":" + YesNo(HaveMap() && ground_.Unsaved()) + "," : std::string()) + "\"map\":" + (HaveMap() ? Quoted(ground_.map) : std::string("null")) + ",\"view\":" + View(camera) + "," + Looks() + ",\"units_placed\":" +
                 Number(HaveMap() ? static_cast<double>(picture_->world()->figures.size()) : 0) + ",\"card_ms\":" + Number(picture_->LastStats().gpuMs) + ",\"shots_folder\":" + Quoted(work_ + "/shots") + "}");
   }
   if (name == "map_list") {
@@ -5263,7 +5265,7 @@ bool MapCommands::Begin(double tick) {
   }
   if (name == "overlay_save" && ground_.own) {  // [ownmap]
     if (!SaveOwn(&why)) return failed(why);
-    ground_.unsaved = false;
+    ground_.saved = ground_.now;
     return done("{\"file\":" + Quoted(OwnFolder() + "/" + ground_.map + "/" + ground_.map + ".scmap") + "}");
   }
   if (name == "overlay_save") {
@@ -5302,7 +5304,7 @@ bool MapCommands::Begin(double tick) {
       if (error) return failed("the props could not be written: " + error.message());
       if (!CopyOwnProps(OverlayFile("takumi_props"), &why)) return failed(why);  // [rocks]
     }
-    ground_.unsaved = false;
+    ground_.saved = ground_.now;
     return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
   }
   if (name == "planet_set") {
@@ -5373,7 +5375,7 @@ bool MapCommands::Begin(double tick) {
     Sculpture::Patch old;  // (the stroke taken back: shown together with the one in its place)
     if (again && stroke_.changed) {
       old = std::move(undo_.back().patch);
-      undo_.pop_back();
+      DropLast();
       ground_.sculpture->Put(old, false);
     }
     Change change{name, ground_.layers, ground_.layers, ground_.sculpture->Apply(s), {}, {}, {}};
@@ -5425,7 +5427,7 @@ bool MapCommands::Begin(double tick) {
     if (Yes(v["again"], false) && stroke_.changed) {
       PutPaint(ground_.paint.get(), undo_.back().paint, false);
       shown = undo_.back().paint.rect;
-      undo_.pop_back();
+      DropLast();
     }
     Change change{name, ground_.layers, ground_.layers, {}, {}, {}, Paint(ground_.paint.get(), s)};
     const size_t changed = change.paint.changed;
@@ -5564,7 +5566,7 @@ bool MapCommands::Begin(double tick) {
         } else {
           ground_.layers = name == "undo" ? c.before : c.after;
         }
-        if (!c.command.starts_with("unit_") && c.command != "rock_set") ground_.unsaved = true;
+        if (c.markBefore != c.markAfter) ground_.now = name == "undo" ? c.markBefore : c.markAfter;  // [savemark] (the map's state as it is now)
         to.push_back(std::move(c));
       }
     } else if (name != "overlay_show" && name != "decals_set" && !(looks == ground_.layers)) {
