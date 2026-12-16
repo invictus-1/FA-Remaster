@@ -28,11 +28,15 @@ const char* const kNames[2] = {"speed test: sums", "speed test: memory"};
 
 // What the presets take on the card they were measured on, and that card's own result (CardSpeed::PresetMs): milliseconds =
 // fixed + a megapixel's times the megapixels drawn. All 0: not measured yet, PresetMs is then below 0.
+// [speedtable] Measured 12-15 on an RTX 4090 (driver 621.47), Direct3D 12: replay 42 late (beat 17,800), far up, all eight
+// armies, the card's typical frame of each preset (ui options.lua remasterPresets as t1213/presets.py sets them) at 1920x1080
+// and 2560x1440, one pass each, merges/r1d; the line through the two. Preset 0 (Off) is never advised (SuggestedPreset stops
+// at Low). The same card's speed test, five runs: sums 0.002137-0.002149 ms a round, memory 0.2147-0.2290 (the middles).
 struct PresetCost {
   double fixed, perMegapixel;
 };
-constexpr PresetCost kPresets[5] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
-constexpr double kMeasuredSums = 0, kMeasuredMemory = 0;
+constexpr PresetCost kPresets[5] = {{0.79, 0.304}, {0.41, 0.614}, {1.80, 0.831}, {3.13, 1.296}, {3.92, 1.798}};
+constexpr double kMeasuredSums = 0.002145, kMeasuredMemory = 0.224697;
 
 const char kShader[] = R"hlsl(
 cbuffer Load : register(b1) {
