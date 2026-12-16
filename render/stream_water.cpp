@@ -975,6 +975,9 @@ bool StreamWater::CarryOn(const Ribbon& ribbon, const Mat4& world, std::vector<V
   const float scale = std::max(Length(Turned(world, {1, 0, 0})), 1e-6f);
   if (along.x == 0 && along.z == 0) return false;
   if (middle.y - seaLevel > 2.5f) return false;  // (it ends inland)
+  // [mouthsea] (12-16) nor one that already ends in the sea, its end half a unit or more under it (a ribbon laid down into the
+  // sea, as a fall laid down into it: carried on, a second mouth's froth lay on the sea past its end)
+  if (middle.y < seaLevel - 0.5f) return false;
   // [setonsastra] (a private study of SETONS_R: its sea outlet's pour, at |x - 512| 311.191, |z - 512| 30.125, carried on in
   // finer steps over a set length and falling away; only with --setons-run77 on SETONS_R)
   const bool astra = setonsRun77 && IsSetonsR(mapPath);
