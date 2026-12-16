@@ -657,6 +657,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
+  m.world->legacyCampaign = legacyCampaignLook;  // [legacycampaign]
   Impl::ApplyBundlesTo(*m.world, m.BundlesNow());  // (the lighting options, as set before Open; held or not)
   if (!m.world->Open(mapPath, World::Options{}, error)) return false;
   m.frames.SetSightGrid(static_cast<float>(m.world->map.width), static_cast<float>(m.world->map.height));
@@ -680,13 +681,14 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
   Impl::Load* l = load.get();
   // (all of it on the loading thread, the world's making too: its parts' making took half a second on the frames' thread;
   // `before` there as well; the picture's settings as they are now)
-  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, season = m.season, overlay = m.mapOverlay, bundles = m.BundlesNow(), before = std::move(before)] {
+  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, bundles = m.BundlesNow(), before = std::move(before)] {
     gRayShadersHere = l->rays ? 1 : 0;
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
     w.textures.detail = detail;
     w.season = season;
     w.mapOverlay = overlay;
+    w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)
     Impl::ApplyBundlesTo(w, bundles);  // (the lighting options, as set when it was begun)
     if (before) before(w);
     std::string error;

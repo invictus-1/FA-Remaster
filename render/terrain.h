@@ -40,6 +40,7 @@ class Terrain {
   // at any time and is taken by ApplyLooks, once a frame before any pass: a layer's colour goes into a copy of its texture on
   // the card, so that everything that reads the layers follows and no frame costs more.
   LayerLooks looks;
+  bool legacyLook = false;  // [legacycampaign] (World::Open) as stockGround, for an original campaign map in its own look
   bool stockGround = false;  // the game's own ground: remap.json's entry for the map not taken (Load)
   void ApplyLooks();
   // [sculpt] (the map tool's) Ground laid over with red: one byte a vertex of the map, not 0: marked; empty: none. Taken by the

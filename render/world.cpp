@@ -138,6 +138,13 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [setonsdefault] (before anything of this map is made)
   astraMap = setonsAstraMap && astra_misc::IsSetonsR(mapPath);
   terrain.astraMap = water.astraMap = meshes.astraMap = grass.astraMap = streams.astraMap = surround.astraMap = astraMap;
+  // [legacycampaign] an original campaign map in its own look: /maps/scca_* or /maps/x1ca_* (cinematic.h)
+  legacyMap = legacyCampaign && [&] {
+    std::string low = moho::Vfs::Normalize(mapPath);
+    return low.compare(0, 11, "/maps/scca_") == 0 || low.compare(0, 11, "/maps/x1ca_") == 0;
+  }();
+  terrain.legacyLook = legacyMap;
+  if (legacyMap) printf("render: %s in the campaign's own look (no remaster's surround, overlay or ground)\n", mapPath.c_str());
   device_->BeginPipelineBatch();
   struct Batch {
     gfx::Device* device;
@@ -191,7 +198,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     }
     // [mapfx] the map's own looping effects, where it has them (World::MapEffect)
     mapEffects_.clear();
-    if (mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0) {
+    if (!legacyMap && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0) {  // ([legacycampaign] not)
       const std::string fxPath = mapPath.substr(0, mapPath.size() - 6) + "_fx.json";
       if (auto text = vfs_->ReadFile(fxPath)) {
         JsonValue list;
@@ -217,7 +224,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     // the map's render-only props, where it has them (scmap.h, LoadDecor): after its own, so the simulation's prop numbers
     // still name the same ones
     decorFrom_ = map.props.size();  // [underfoot] (those after the .scmap's own are the render-only ones)
-    if (mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0) {
+    if (!legacyMap && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0) {  // ([legacycampaign] not)
       const std::string decorPath = mapPath.substr(0, mapPath.size() - 6) + "_decor.bin";
       if (auto decor = vfs_->ReadFile(decorPath)) {
         const size_t before = map.props.size();
@@ -248,7 +255,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     // [surahead] the surround read ahead, on a thread of its own beside the rest of the load: the files' reading and
     // unpacking, the join to the map's edge, and the map's upper layer by its layers. It reads the map as loaded and
     // the ground's layers as Load left them, and writes the surround alone, which nothing else touches until it is taken.
-    if (surroundAhead && mapSurround && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0)
+    if (surroundAhead && (mapSurround && !legacyMap) && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0)
       surroundAhead_ = std::async(std::launch::async, [this, path = mapPath] {
         const auto started = std::chrono::steady_clock::now();
         SurroundAhead r;
@@ -329,7 +336,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     // (movement dust: on this map's ground and water; where its ground is dusty worked out the first frame it is on)
     dust.waterLevel = decals.waterLevel;
     dust.groundHeight = decals.groundHeight;
-    dust.SetMap(&map, mapPath, [this](const std::string& path) { return textures.ReadFile(path); });
+    dust.SetMap(&map, legacyMap ? std::string() : mapPath, [this](const std::string& path) { return textures.ReadFile(path); });
     wear.ForgetGround();  // [unit dirt] (the ground's kinds under the units: worked out again the first frame it is on)
     // the map's own decals: albedo ones (pictures over the ground's colour) and normal ones (its sculpting)
     decals.hotMetal = false;  // (hot metal: the map's own scorches are no fresh marks; Begin sets it again)
@@ -2034,7 +2041,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   water.ocean.outside.scale = 0;
   if (haveMap_ && worldBeyond && look == Look::Modern) {
     // (surround) the map's own sculpted surround, with the option: looked for beside the map's file the first time
-    if (mapSurround && !surroundTried_) {
+    if ((mapSurround && !legacyMap) && !surroundTried_) {
       surroundTried_ = true;
       const std::string& path = terrain.mapPath;
       if (path.size() > 6 && path.compare(path.size() - 6, 6, ".scmap") == 0) {
@@ -2050,10 +2057,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     surround.blockOut = surroundBlockOut;        // (the detail look's switches)
     surround.edgeMirror = surroundEdgeMirror;    // [edgehand]
     surround.grain = surroundGrain;              // [surgrain]
-    water.surf.outsideLap = mapSurround && surround.Usable() && !surroundBlockOut ? surroundShoreLap : 0.0f;  // [surshore] (the detail look's)
+    water.surf.outsideLap = (mapSurround && !legacyMap) && surround.Usable() && !surroundBlockOut ? surroundShoreLap : 0.0f;  // [surshore] (the detail look's)
     surround.handOver = surroundHandOver;
     surround.forestFloor = surroundForestFloor;
-    const bool sculpted = mapSurround && surround.Usable();
+    const bool sculpted = (mapSurround && !legacyMap) && surround.Usable();
     // (its scenery read the first time it is wanted; where its single trees stand, for the ground's forest)
     if (sculpted && surroundScenery && !surroundSceneryTried_) ReadSurroundScenery();
     if (overlayOutsideWaits_ && OutsideReady()) PlaceOverlayProps();  // [props]
@@ -2475,7 +2482,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       w.cold = climate == Climate::Cold;
       w.seed = weatherSeed;
       // [snowsur] (beside a sculpted surround the winter sea's floes begin far out: Horizon::iceFrom)
-      horizon.iceFrom = mapSurround && surround.Usable() && !terrain.beyondCopies ? std::max(surroundIceFrom, 0.0f) * terrain.beyondReach : 0.0f;
+      horizon.iceFrom = (mapSurround && !legacyMap) && surround.Usable() && !terrain.beyondCopies ? std::max(surroundIceFrom, 0.0f) * terrain.beyondReach : 0.0f;
       horizonNow_ = horizon.Begin(map, terrain.beyondReach, w, time, camera, view.width, view.height);
     }
   }
@@ -3447,7 +3454,7 @@ std::string World::OwnProp(const std::string& blueprint) const {
 
 bool World::LandThere(float x, float z) const {
   const float out = std::max({-x, -z, x - static_cast<float>(map.width), z - static_cast<float>(map.height)});
-  return out <= 0 || (mapSurround && surround.Usable() && out < surround.Reach());
+  return out <= 0 || ((mapSurround && !legacyMap) && surround.Usable() && out < surround.Reach());
 }
 
 std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1, float z1) const {
@@ -3467,7 +3474,7 @@ std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1,
 float World::LandHeight(float x, float z) const {
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
   const float out = std::max({-x, -z, x - w, z - h});
-  if (out > 0 && mapSurround && surround.Usable() && out < surround.Reach()) return surround.HeightAt(x, z);
+  if (out > 0 && (mapSurround && !legacyMap) && surround.Usable() && out < surround.Reach()) return surround.HeightAt(x, z);
   return map.Height(Clamp(x, 0, w), Clamp(z, 0, h));
 }
 
@@ -3749,7 +3756,7 @@ void World::OpenOverlay(const std::string& mapPath) {
   propsByPlace_.clear();
   overlayCellOf_.clear();
   ownPropsBeside.clear();
-  if (!mapOverlay || mapPath.empty()) return;
+  if (!mapOverlay || legacyMap || mapPath.empty()) return;  // [legacycampaign]
   if (overlayFrom.empty()) ownPropsBeside = moho::Vfs::Normalize(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "x"), ownPropsBeside.pop_back();
   const std::string beside = mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/";
   std::string why;
@@ -5997,7 +6004,7 @@ void World::Render() {
   // map's ground (that dispatches: before the scene's pass)
   distantLand.Prepare(device_, beyondLand && view.constants.beyond[2] > 0 && !sidePicture, terrain);
   // (surround) the map's sculpted surround: what is drawn made the first time, with the map's colours (that dispatches)
-  surround.Prepare(device_, mapSurround && !terrain.beyondCopies && view.constants.beyond[2] > 0, terrain, distantLand);
+  surround.Prepare(device_, (mapSurround && !legacyMap) && !terrain.beyondCopies && view.constants.beyond[2] > 0, terrain, distantLand);
   // [seasons] leaves in the autumn wind (seasons.h), on a map with an autumn look: which of its broadleaf trees shed this
   // frame (those still standing as they were), and the squares of ground round the camera where its cover grows (the
   // cover's density made the first time, as the ground cover makes it: it dispatches)
