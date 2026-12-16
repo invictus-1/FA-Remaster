@@ -580,6 +580,8 @@ STOCK_MAPS = ({f"SCMP_{i:03d}" for i in range(1, 41)} | {f"X1CA_{i:03d}" for i i
 # (the engine, 12-16: every shipped file recorded before the first public release, each folder gated as its record
 # lands: _terrain first; _effects, _ui and the units' textures / meshes to follow).
 RECORDED_FOLDERS = ("_terrain",)
+# What a side folder may hold: files the renderer reads, never one the game loads as a map, script or blueprint.
+SIDE_FILE_TYPES = {".json", ".bin", ".png", ".dds", ".jpg", ".scm"}
 MAPS_LICENCE_KINDS = {"CC0-1.0", "own"}
 # The marks for our files that carry something of the original's, each shipped only with a basis (whose word), each
 # for the file types named (None: any). stock_heights: computed from a map's stock heightfield (Chris 12-16);
@@ -814,6 +816,9 @@ def select_files(a):
                 fail(f"maps/{name}: the private faction's: never in any package")
             folder = os.path.join(src, name)
             own = name.lower() + ".scmap"
+            if name.upper() in STOCK_MAPS and any(f.lower().endswith(".scmap") for f in walk_files(folder)):
+                fail(f"maps/{name}: a stock map's name with a .scmap in it: a stock map ships only as side files, never "
+                     "as a map of ours (its own map stays the player's)")
             if not any(f.lower() == own for f in os.listdir(folder)):
                 # (the engine, 12-16: a folder without its .scmap is "side files for a map the player has", Astra's
                 # campaign look being the default: render-only, under the licence record like any map folder)
@@ -821,10 +826,10 @@ def select_files(a):
                     fail(f"maps/{name}: no {name}.scmap in it, and no stock map is called {name}: neither a map nor side "
                          "files for one the player has")
                 files = [r for r in walk_files(folder) if os.path.basename(r).lower() not in MAPS_LAB_NOTES]
-                bad = [r for r in files if r.lower().endswith((".scmap", ".lua", ".bp"))]
+                bad = [r for r in files if os.path.splitext(r.lower())[1] not in SIDE_FILE_TYPES]
                 if bad:
-                    fail(f"maps/{name}: side files for the stock map hold {', '.join(bad[:6])}: a side folder is render-only "
-                         "(the mission's map, scripts and props stay the player's own)")
+                    fail(f"maps/{name}: side files for the stock map hold {', '.join(bad[:6])}: a side folder is render-only, "
+                         f"only {', '.join(sorted(SIDE_FILE_TYPES))} (the mission's map, scripts and props stay the player's own)")
                 entries.extend((os.path.join(folder, r), f"{arc_root}/{name}/{r}") for r in files)
                 extra.setdefault("side_maps", []).append(name)
                 say(f"maps/{name}: side files for the stock map the player has ({len(files)} files, render-only)")
