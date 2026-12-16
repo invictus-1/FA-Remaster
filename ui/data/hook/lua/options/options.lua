@@ -663,6 +663,23 @@ local looks = {
         },
     },
     {
+        -- the renderer's render::legacyCampaignLook ([legacycampaign], ba0440d4; taken by each map as it is begun: from
+        -- the next map). Chris 12-16: the campaign's remaster is the default, its original look only when a player
+        -- turns it on. In no preset.
+        title = "Legacy Campaign Look",
+        key = 'remaster_legacy_campaign',
+        tip = "The campaign's maps in their original look: their own ground, props and light, without the remastered surroundings. Units and effects stay remastered. Off: the campaign's remastered maps. Applies from the next map.",
+        type = 'toggle',
+        default = 0,
+        set = Look("remaster_legacy_campaign"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's battle looks as one setting (agreed 2026-10-18): World's blastWaves, blastDust, blastDebris, litSmoke, smokeShadows, heatShimmer, unitScars
         title = "Battle Effects",
         key = 'remaster_battle_effects',
@@ -984,12 +1001,13 @@ local looks = {
     },
     {
         -- the renderer's render::denseBranchShields ([densebranch], Astra's pattern; taken when the window's picture is
-        -- made: from the next map). Off until the renderer's film of it matches hers and Chris says (2026-12-16).
+        -- made: from the next map). On by default: Chris 12-16, "that should be on since it's apart of shield effects
+        -- and each faction has that. Like uef hex"; off, the earlier pattern. In no preset (every level leaves it on).
         title = "Dense Branch Shields",
         key = 'remaster_dense_shields',
-        tip = "Where a Cybran shield is hit, its pattern drawn as dense branches. Off: as before. Shows from the next map.",
+        tip = "Where a Cybran shield is hit, its pattern drawn as dense branches, as the UEF's shields show their hexagons. Off: the earlier pattern. Shows from the next map.",
         type = 'toggle',
-        default = 0,
+        default = 1,
         set = Look("remaster_dense_shields"),
         custom = {
             states = {
@@ -1117,7 +1135,7 @@ local remasterSections = {
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
                        'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks',
-                            'remaster_weather_effects', 'remaster_season' } },
+                            'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
     { "Water", { 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
