@@ -37,6 +37,10 @@ int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteH
         printf("render: remastered ground from %s%s\n", ground.c_str(), hold ? " (despite its HOLD)" : "");
     }
   }
+  {  // [mapprops] maps' drawn-only files (remasters.h, kRemasteredMaps)
+    const std::string maps = root + "/_maps";
+    if (moho::hostfs::IsDirectory(maps) && vfs->Mount(maps, kRemasteredMaps)) printf("render: maps' drawn-only files from %s\n", maps.c_str());
+  }
   {  // [grime] the units' shared grime layers (unit_grime.h): one folder of the sets' files
     const std::string grime = root + "/_unitgrime/export/moho64";
     if (moho::hostfs::IsDirectory(grime)) {

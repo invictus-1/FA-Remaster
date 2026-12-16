@@ -27,5 +27,9 @@ int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteH
 inline constexpr const char* kRemasteredTerrain = "/remastered-terrain";
 // [grime] Where the units' shared grime layers are mounted (unit_grime.h): <root>/_unitgrime/export/moho64, unless it holds a HOLD.
 inline constexpr const char* kRemasteredUnitGrime = "/remastered-unitgrime";
+// [mapprops] Where maps' drawn-only files are mounted: <root>/_maps (a map's folder below it, as under /maps). A prop's blueprint
+// that only the picture draws (a campaign map's remastered surround) must stay out of /maps, whose blueprints the simulation
+// reads; ModelCache::Blueprint reads /maps/<map>/... from here where /maps lacks it.
+inline constexpr const char* kRemasteredMaps = "/remastered-maps";
 
 }  // namespace render

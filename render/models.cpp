@@ -26,6 +26,7 @@
 #include "png.h"
 #include "scm_mend.h"  // [scmmend]
 #include "unit_wear.h"
+#include "remasters.h"  // [mapprops] kRemasteredMaps
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1135,6 +1136,12 @@ std::string ModelCache::EmitterByUnit(const std::string& effect, const std::stri
   return std::string();
 }
 
+std::string ModelCache::DrawnOnly(const std::string& normalized) const {  // [mapprops] (models.h)
+  if (normalized.compare(0, 6, "/maps/") != 0 || vfs_->Exists(normalized)) return normalized;
+  std::string own = std::string(kRemasteredMaps) + normalized.substr(5);
+  return vfs_->Exists(own) ? own : normalized;
+}
+
 const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool original, const std::string& faction, bool effect) {
   std::string path = moho::Vfs::Normalize(blueprintPath);
   // "/units/uel0201/uel0201_unit.bp": the files beside it are named after the blueprint file
@@ -1154,14 +1161,16 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   std::vector<LodSource> sources;
   std::string error;
   std::string named;
-  if (!ReadSources(path, &sources, &m->scale, &error, &named)) {
+  // [mapprops] a map's prop the picture alone draws: read from the drawn-only root where /maps lacks it (remasters.h)
+  const std::string from = DrawnOnly(path);
+  if (!ReadSources(from, &sources, &m->scale, &error, &named)) {
     if (!error.empty()) fprintf(stderr, "render: model %s: %s\n", path.c_str(), error.c_str());
     // (a blueprint that names a mesh blueprint instead of holding its mesh: the debris a dying unit
     // throws, "/meshes/projectiles/debris_misc_04_mesh"; that one's levels, at this blueprint's scale)
     if (!named.empty()) {
       named = moho::Vfs::Normalize(named);
       if (named.size() < 3 || named.compare(named.size() - 3, 3, ".bp") != 0) named += ".bp";
-      if (named != path && vfs_->Exists(named)) {
+      if (named != path && vfs_->Exists(DrawnOnly(named))) {
         const float scale = m->scale;
         const Model* of = Blueprint(named, original, faction, effect);
         if (of->ok) {
@@ -1177,13 +1186,13 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
     }
     return m;
   }
-  Build(m, path, base, sources, original, false, faction, effect);
+  Build(m, path, base, sources, original, false, faction, effect);  // ([mapprops] by its given path: its prop look is found by that)
   // [spikes] (what it was made from, for the simulation's look of it that names the same: FromDisplay. Not where the lab's
   // LabVisuals textures stand in for the finest level's, which a look from the simulation does not take)
   if (!original && faction.empty() && !effect && m->ok && !vfs_->Exists("/mods/labvisuals/textures/" + base + "/" + base + "_lab_albedo.dds"))
     builtFrom_[path] = {sources, m->scale};
   // [plants] (the game's trees: Model::simTree)
-  if (auto text = vfs_->ReadFile(path)) {
+  if (auto text = vfs_->ReadFile(from)) {
     BpValue bp;
     if (ReadBlueprintFile(*text, &bp)) {
       const std::string kind = bp["ScriptClass"].StringOr(std::string());
@@ -1206,7 +1215,7 @@ void ModelCache::Renew(const std::string& blueprintPath) {
   std::vector<LodSource> sources;
   float scale = 1;
   std::string error;
-  if (ReadSources(path, &sources, &scale, &error))
+  if (ReadSources(DrawnOnly(path), &sources, &scale, &error))  // [mapprops]
     for (const LodSource& s : sources)
       for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary}) textures_->Drop(*f);
   std::unique_ptr<Model> model = std::move(it->second);  // (made as any other, then put where the old one was)
@@ -1247,11 +1256,22 @@ bool ModelCache::ReadSources(const std::string& path, std::vector<LodSource>* so
     const BpValue& entry = lods.Item(i);
     // a name in the blueprint is beside the blueprint unless it starts at the root; a texture the
     // blueprint does not name has a standard name and may well not be there
+    static const std::string drawnRoot = std::string(kRemasteredMaps) + "/";
+    const bool drawnOnly = path.compare(0, drawnRoot.size(), drawnRoot) == 0;  // [mapprops]
     auto file = [&](const char* k, const std::string& standard, bool* named) {
       const std::string given = entry[k].StringOr(std::string());
       if (named) *named = !given.empty();
-      if (given.empty()) return standard.empty() ? std::string() : dir + base + standard;
-      return given[0] == '/' ? given : dir + given;
+      std::string at = given.empty() ? (standard.empty() ? std::string() : dir + base + standard) : given[0] == '/' ? given : dir + given;
+      // [mapprops] a map's file the picture alone draws (a mesh or texture named /maps/<map>/... by a drawn-only prop's
+      // blueprint): from the drawn-only root where /maps lacks it, as the blueprint itself (remasters.h)
+      // (only for a blueprint read from there: a map's own blueprint takes nothing of it)
+      if (!drawnOnly || at.empty()) return at;
+      const std::string low = moho::Vfs::Normalize(at);
+      if (low.compare(0, 6, "/maps/") == 0 && !vfs_->Exists(low)) {
+        const std::string own = std::string(kRemasteredMaps) + low.substr(5);
+        if (vfs_->Exists(own)) at = own;
+      }
+      return at;
     };
     LodSource s;
     s.cutoff = static_cast<float>(entry["LODCutoff"].NumberOr(1e9));
@@ -1837,7 +1857,7 @@ void ModelCache::PrefetchBlueprints(const std::vector<std::string>& blueprintPat
     } else {
       float scale = 1;
       std::string error;
-      if (!ReadSources(path, &sources, &scale, &error)) continue;
+      if (!ReadSources(DrawnOnly(path), &sources, &scale, &error)) continue;  // [mapprops]
       // (the lab's LabVisuals textures for the finest level, as Build looks for them)
       for (const char* kind : {"albedo", "normal", "spec", "ao"})
         files.push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lab_" + kind + ".dds");
