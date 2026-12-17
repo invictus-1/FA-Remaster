@@ -205,6 +205,25 @@ class WorldPicture {
   // LifeBarAnchors began is ended unseen), and not while Beat may be running; a map being opened behind is left as it is,
   // with the session handed to it. False, nothing done: no world, or a photo is being made.
   bool RestartMap();
+  // [takewarm] Before RestartMap on a world that goes on into another game with other looks (the menu's flight's map taken
+  // over by a game): the world shown drawn unseen with its looks as they are now, as a map opened behind is (BeginMap's warm
+  // frames), so that what the new looks make for the first time is made while the host still shows its loading screen: the
+  // pipelines on the device's own threads, several at once, none waited for. Without it the game's first frame made them one
+  // after the other (97 s of one frame, 2026-12-17, the first start after a change to the water's shader: the flight has no
+  // Weather Effects, the game had). The host gives the game's looks to the picture and its world first, then calls this with
+  // the game's first camera, day and weather (as SetLoadCamera and SetLoadDayAndWeather; startHour below 0: the picture's
+  // own), goes on calling DrawToWindow with the world not shown (SetWorldShown), and calls RestartMap once ShownWarm.
+  // Ended early by RestartMap (which waits for the pipelines of a frame already recorded), by SwapMap, or by a lost device.
+  // The world's hour and weather stay as they are. Nothing to do (ShownWarm at once): no world, or one that Open opened
+  // itself, which has no way to draw without waiting for its pipelines.
+  void WarmShown(const Camera& camera, float startHour, bool weather);
+  bool ShownWarm() const;
+  // (the last WarmShown's: seconds until it was warm, its frames and the longest of them in ms)
+  struct WarmNumbers {
+    double seconds = 0, longestMs = 0;
+    int frames = 0;
+  };
+  WarmNumbers LastWarmNumbers() const;
   // [ui 39] While on, the lighting bundles' Set* calls (SetAtmosphere, SetSoftShadows, SetRayTracing, SetRayReflections,
   // SetWeatherEffects, SetGroundDetail, SetFrameGeneration, SetHiddenOutlines) are kept for the next map and not laid on
   // the world shown: give a game's looks with it on, then BeginMap, so that the map opens and is warmed with them (its

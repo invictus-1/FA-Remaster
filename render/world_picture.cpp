@@ -511,6 +511,21 @@ struct WorldPicture::Impl {
   void ServiceLoads(double budgetMs);     // [bgload] (between frames)
   void LetGo(std::unique_ptr<World> old, std::unique_ptr<LoadingDevice> oldDevice);
   void ForgetWorld(bool keepGame = false);  // (the picture's own of the world shown, begun afresh for another; [devicelost] keepGame: the same game's on another world)
+  // [takewarm] (WarmShown) the world shown being warmed: by which camera, hour and weather; what it has taken so far
+  struct ShownWarming {
+    bool on = false;
+    Camera camera;
+    float day = -1;
+    bool weather = false;
+    double began = 0;
+    bool recorded = false;  // (a frame recorded, its pipelines being made: WarmShownReplay makes it)
+    int width = 0, height = 0;  // (its size)
+    WorldPicture::WarmNumbers numbers;
+  } shownWarming;
+  void WarmShownFrame();                  // [takewarm] (one frame of it recorded, or made, between frames)
+  void WarmShownReplay(bool warming);
+  void EndShownWarming(bool worldGoes);
+  void GiveSettings(World& w) const;      // (the picture's own settings a world is drawn with: PrepareWorld, WarmShownFrame)
   void WarmFrame(Load& l);                // (the map opened behind drawn once unseen: MapReady waits for it)
   void AskWarm(Load& l);                  // [warmtarget] (the frames' thread: a warm frame asked of the loading thread)
   static void WarmBehind(Load& l, bool withBeat = false);  // [warmtarget] (the loading thread: the warm frames asked for, recorded)
@@ -759,6 +774,7 @@ bool WorldPicture::SwapMap() {
     m.device->EndFrame(nullptr, false);
     m.prepared = false;
   }
+  m.EndShownWarming(true);  // [takewarm]
   std::unique_ptr<Impl::Load> load = std::move(m.load);
   load->thread.join();
   if (load->session.joinable()) load->session.join();  // [session] (done: MapReady)
@@ -816,6 +832,7 @@ bool WorldPicture::RestartMap() {
     m.device->EndFrame(nullptr, false);
     m.prepared = false;
   }
+  m.EndShownWarming(false);  // [takewarm]
   m.world->RestartGame();
   m.ForgetWorld();
   m.sessionArmies.reset();  // (a game read by a swap that GameStarted has not taken: not the new game's)
@@ -825,6 +842,26 @@ bool WorldPicture::RestartMap() {
   }
   return true;
 }
+
+// [takewarm] (world_picture.h)
+void WorldPicture::WarmShown(const Camera& camera, float startHour, bool weather) {
+  Impl& m = *impl_;
+  if (!m.Lost()) m.EndShownWarming(false);
+  m.shownWarming = {};
+  if (!m.world || !m.worldDevice || m.Lost()) return;
+  m.shownWarming.camera = camera;
+  m.shownWarming.day = startHour;
+  m.shownWarming.weather = weather;
+  m.shownWarming.began = SteadySeconds();
+  m.shownWarming.on = true;
+}
+bool WorldPicture::ShownWarm() const {
+  const Impl& m = *impl_;
+  if (m.Lost()) return true;  // (nothing of it can go on)
+  if (m.shownWarming.on) return false;
+  return m.shownWarming.numbers.frames == 0 || m.device->BackgroundPipelinesWaiting() == 0;  // (as MapReady: after the 8th frame some may still be made)
+}
+WorldPicture::WarmNumbers WorldPicture::LastWarmNumbers() const { return impl_->shownWarming.numbers; }
 
 // --- [devicelost] the graphics device lost, and made again (world_picture.h) ---
 
@@ -943,6 +980,7 @@ void WorldPicture::Impl::LetGoForRecovery() {
   m.photo.drawn.clear();
   m.photoFrame = false;
   m.prepared = false;  // (a frame LifeBarAnchors began: gone with the device)
+  m.EndShownWarming(true);  // [takewarm]
   r.kept = std::make_shared<World::Kept>();
   r.hadWorld = m.world && m.world->HaveMap() && !m.shownPath.empty();
   r.tick = static_cast<uint32_t>(std::max(m.lastTick, 0.0));
@@ -1373,6 +1411,84 @@ void WorldPicture::Impl::WarmFrame(Load& l) {
   l.warmCv.notify_all();
 }
 
+// [takewarm] The world shown drawn unseen (WarmShown), between frames, as a map opened behind is: first recorded (here: the
+// world is this thread's; what it makes for the first time made, its pipelines asked for in the background), then, once
+// the device has made those, made from the recording in a frame of its own (WarmShownReplay), so that nothing of it is left
+// out: some of what is drawn is drawn once only and read ever after (where the plants stand, the ground's kinds). Warm once
+// a frame asked for none and found all made, at most 8 (as a map opened behind).
+void WorldPicture::Impl::WarmShownFrame() {
+  ShownWarming& s = shownWarming;
+  if (s.recorded) {
+    WarmShownReplay(true);
+    return;
+  }
+  HitchLog::Scope noted("a warm frame of the world shown, recorded");  // [hitches]
+  const double t0 = SteadySeconds();
+  s.width = device->Width(), s.height = device->Height();
+  if (!world || !worldDevice || !device->SetPhotoWindow(s.width, s.height)) {  // (it cannot be: shown unwarmed)
+    s.on = false;
+    return;
+  }
+  device->SetPhotoWindow(0, 0);  // (made, and kept for the frame that shows the recording: as AskWarm)
+  World& w = *world;
+  GiveSettings(w);
+  // (the hour and the weather of the world as they were put back: they are the frames' shown)
+  const float was[7] = {w.timeOfDay, w.cloudCover, w.rain, w.snow, w.fog, w.wet, w.snowLying};
+  const bool autoWas = w.weatherAuto, photoWas = w.photo;
+  if (s.day >= 0) w.timeOfDay = s.day, w.weatherAuto = s.weather;
+  const World::Picking picking = w.KeepPicking();  // (what the host asks of the last frame shown is still answered by that one)
+  worldDevice->BeginRecording(true);
+  w.photo = true;
+  w.Begin(Lifted(s.camera), s.width, s.height, static_cast<float>(lastTick * 0.1), lastTick * 0.1);
+  w.Render();
+  worldDevice->EndRecording();
+  w.RestorePicking(picking);
+  w.photo = photoWas;
+  w.timeOfDay = was[0], w.cloudCover = was[1], w.rain = was[2], w.snow = was[3], w.fog = was[4], w.wet = was[5], w.snowLying = was[6];
+  w.weatherAuto = autoWas;
+  w.cameraCut = true;  // (its next frame shown keeps nothing of these)
+  s.recorded = true;
+  s.numbers.longestMs = std::max(s.numbers.longestMs, (SteadySeconds() - t0) * 1000.0);
+}
+
+// The frame recorded, made. `warming` false: ended early (a world about to be shown or started over), its pipelines waited for.
+void WorldPicture::Impl::WarmShownReplay(bool warming) {
+  ShownWarming& s = shownWarming;
+  if (!s.recorded) return;
+  s.recorded = false;
+  const double t0 = SteadySeconds();
+  if (!world || !worldDevice) return;
+  if (prepared) {  // (a frame LifeBarAnchors began for the next Draw: ended unseen; that Draw prepares its own)
+    device->EndFrame(nullptr, false);
+    prepared = false;
+  }
+  device->SetPhotoWindow(s.width, s.height);  // (where it cannot: into the window's own picture, not presented; never dropped)
+  worldDevice->SetWarming(warming);
+  const float clear[4] = {0.05f, 0.06f, 0.08f, 1};
+  device->BeginFrame(clear);
+  worldDevice->Replay();
+  device->EndFrame(nullptr, false);
+  worldDevice->SetWarming(false);
+  int asked = 0, notMade = 0;
+  worldDevice->TakeWarmth(&asked, &notMade);
+  ++s.numbers.frames;
+  const bool warm = !warming || (asked == 0 && notMade == 0) || s.numbers.frames >= 8;
+  device->SetPhotoWindow(warm ? -1 : 0, warm ? -1 : 0);  // (its picture let go of after the last)
+  depthIsWindow = false;  // (the scene's depth there is this frame's)
+  s.numbers.longestMs = std::max(s.numbers.longestMs, (SteadySeconds() - t0) * 1000.0);
+  s.numbers.seconds = SteadySeconds() - s.began;
+  if (warm) s.on = false;
+}
+
+// Ended before it was warm: what was recorded made first (RestartMap: the world goes on), or let go of with its world.
+void WorldPicture::Impl::EndShownWarming(bool worldGoes) {
+  ShownWarming& s = shownWarming;
+  if (s.recorded && !worldGoes && !device->Lost()) WarmShownReplay(false);
+  if (s.recorded && worldDevice) worldDevice->DropRecording();
+  if (s.on && device && !device->Lost()) device->SetPhotoWindow(-1, -1);
+  s.recorded = s.on = false;
+}
+
 // The picture's own of the world shown, begun afresh for another (SwapMap).
 void WorldPicture::Impl::ForgetWorld(bool keepGame) {
   // [views] (the views' own pictures and what they kept of their frames are the world before's: let go of while it is
@@ -1430,6 +1546,7 @@ void WorldPicture::Impl::LetGo(std::unique_ptr<World> old, std::unique_ptr<Loadi
 // for at most `budgetMs` (negative: all there is now); a map not wanted, let go of once it is open; a world gone, what it
 // left on the device let go of, and then its device.
 void WorldPicture::Impl::ServiceLoads(double budgetMs) {
+  if (shownWarming.on && !photo.on && !prepared && budgetMs >= 0 && device->BackgroundPipelinesWaiting() == 0) WarmShownFrame();  // [takewarm]
   if (!load && cancelled.empty() && going.empty()) return;
   HitchLog::Scope noted("what a map opening behind (or a world going) asked of the frames' thread");  // [hitches]
   const bool unbounded = budgetMs < 0;
@@ -1926,27 +2043,32 @@ void WorldPicture::TakeStats(float endMs) {
   s.cardBytes = static_cast<long long>(m.device->MemoryInUse());
 }
 
+void WorldPicture::Impl::GiveSettings(World& w) const {
+  w.focusArmy = focusArmy > 0 ? focusArmy - 1 : -1;
+  w.alliedArmies = allies;
+  w.lifeBarsOnEnemies = lifeBarsOnEnemies;
+  w.pauseMarksOnAllies = alliesPauseMarks;  // [pausemark2]
+  w.wrecksOnceSeen = wrecksOnceSeen;
+  w.wreckPoses = wreckPoses;  // [wreckpose]
+  w.water.strongMirror = strongWaterMirror;  // [seamirror]
+  w.particles.keepOnCard = particlesKept;  // [keepdefault]
+  w.effectsLook = remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
+  w.effectsQuality = effectsQuality;
+  w.upscale = upscale;
+  w.temporalUpscale = temporalUpscale;
+  w.lens = lens;
+}
+
 void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, double tick) {
   Impl& m = *impl_;
   const auto t0 = std::chrono::steady_clock::now();
+  if (m.worldShown && m.shownWarming.recorded && !m.photoFrame) m.WarmShownReplay(false);  // [takewarm] (drawn before it was warm: what was recorded first)
   if (!m.photoFrame) m.shownCamera = camera, m.shownCameraKnown = true;  // [devicelost] (RecoverDevice warms the world made anew by it)
   // (photomode: a photo's frame is drawn at its own size into the device's photo window; the window keeps its size)
   if (!m.photoFrame && (m.device->Width() != width || m.device->Height() != height)) m.device->Resize(width, height);
   if (m.simArmyColors.empty()) m.simArmyColors = m.frames.ArmyColors();
   m.armyColors = m.armyColorsOverride.empty() ? m.simArmyColors : m.armyColorsOverride;
-  m.world->focusArmy = m.focusArmy > 0 ? m.focusArmy - 1 : -1;
-  m.world->alliedArmies = m.allies;
-  m.world->lifeBarsOnEnemies = m.lifeBarsOnEnemies;
-  m.world->pauseMarksOnAllies = m.alliesPauseMarks;  // [pausemark2]
-  m.world->wrecksOnceSeen = m.wrecksOnceSeen;
-  m.world->wreckPoses = m.wreckPoses;  // [wreckpose]
-  m.world->water.strongMirror = m.strongWaterMirror;  // [seamirror]
-  m.world->particles.keepOnCard = m.particlesKept;  // [keepdefault]
-  m.world->effectsLook = m.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
-  m.world->effectsQuality = m.effectsQuality;
-  m.world->upscale = m.upscale;
-  m.world->temporalUpscale = m.temporalUpscale;
-  m.world->lens = m.lens;
+  m.GiveSettings(*m.world);
   // the hour and the weather, by the game's clock
   if (m.dayStart >= 0) {
     const double hours = m.dayLength > 0 ? static_cast<double>(m.dayStart) + tick * 0.1 / static_cast<double>(m.dayLength) * 24.0 : static_cast<double>(m.dayStart);
@@ -2645,6 +2767,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     m.mapHour = hourNow;
     m.mapWeather = weatherNow;
     std::copy(w.playable, w.playable + 4, m.mapRect);
+    if (m.shownWarming.recorded) m.WarmShownReplay(false);  // [takewarm] (the world drawn here before it was warm: what was recorded first)
     // the ground: from so far above with so narrow a view that it is as good as a map (of the part
     // that can be played now, when only a part can)
     const float mw = static_cast<float>(w.map.width), mh = static_cast<float>(w.map.height);
@@ -2932,6 +3055,7 @@ bool WorldPicture::TakePhoto(const Camera& camera, int width, int height, double
     m.device->EndFrame(nullptr, false);
     m.prepared = false;
   }
+  if (m.shownWarming.recorded) m.WarmShownReplay(false);  // [takewarm] (the world drawn here before it was warm: what was recorded first)
   int by = supersample;
   PhotoSize(&width, &height, &by);
   const int drawnWidth = width * by, drawnHeight = height * by;
@@ -3170,6 +3294,7 @@ bool WorldPicture::StartPhoto(const Camera& given, int width, int height, double
     m.device->EndFrame(nullptr, false);
     m.prepared = false;
   }
+  if (m.shownWarming.recorded) m.WarmShownReplay(false);  // [takewarm] (as TakePhoto)
   // the plan: one picture where it fits the card's memory (photofix2: as much of it as the card has free now), else tiles
   const double perPixel = 48.0 + 12.0 * static_cast<double>(gSceneSamples);
   const double budget = PhotoBudgetNow(m.device.get(), perPixel, &p.cardFree);

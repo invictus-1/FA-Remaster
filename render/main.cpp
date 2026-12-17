@@ -68,6 +68,8 @@
 //           made-up picture on the black of no world (_backdrop.png), and over the first map at half strength (_backdrop_over.png).
 //           --load-game-looks <bundles>: [ui 39] <map> with these lighting bundles (--settings' form), the others with
 //           --settings'; given after each swap, or with --load-hold before each BeginMap (WorldPicture::HoldLooks)
+//           --load-takeover <bundles>: [takewarm] --map alone, then its world taken over by a game with these looks
+//           (WarmShown, RestartMap: <name>_takeover.png); --load-takeover-cold: without WarmShown
 //           --load-session <game config>: [session] <map> is that game's, opened behind while the game loads (LiveSim),
 //           shown once both are ready, then run at 10 beats a second; --load-session-prepare: WorldPicture::PrepareSession
 //           first (the session's models made behind). Needs --init (as --session).
@@ -1440,6 +1442,8 @@ struct Options {
   int loadBackdrop = -1;                // [backdrop] --load-backdrop
   std::string loadGameLooks;            // [ui 39] --load-game-looks
   bool loadHold = false;                // [ui 39] --load-hold
+  std::string loadTakeover;             // [takewarm] --load-takeover
+  bool loadTakeoverCold = false;        // [takewarm] --load-takeover-cold
   std::string loadSession;              // [session] --load-session
   bool loadSessionPrepare = false;      // [session] --load-session-prepare
   bool loadDayAfter = false;            // [session] --load-day-after
@@ -1824,6 +1828,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--window-cycle") o->windowCycle = true;
     else if (a == "--load-test-open") o->loadTestOpen = true;  // [bgload]
     else if (a == "--load-hold") o->loadHold = true;  // [ui 39]
+    else if (a == "--load-takeover-cold") o->loadTakeoverCold = true;  // [takewarm]
     else if (a == "--load-session-prepare") o->loadSessionPrepare = true;  // [session]
     else if (a == "--load-day-after") o->loadDayAfter = true;  // [session]
     else if (a == "--load-day") o->loadDay = true;  // [session]
@@ -2139,6 +2144,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     }
     else if (a == "--load-backdrop") o->loadBackdrop = atoi(v);  // [backdrop]
     else if (a == "--load-game-looks") o->loadGameLooks = v;  // [ui 39]
+    else if (a == "--load-takeover") o->loadTakeover = v;  // [takewarm]
     else if (a == "--load-session") o->loadSession = v;  // [session]
     else if (a == "--staging-reserve") gfx::gStagingReserveMB = atoi(v);  // [vkpresent]
     else if (a == "--load-budget") o->loadBudget = static_cast<float>(atof(v));  // [bgload]
@@ -2759,6 +2765,8 @@ int main(int argc, char** argv) {
     t.backdrop = opt.loadBackdrop;
     t.gameLooks = opt.loadGameLooks;
     t.holdLooks = opt.loadHold;
+    t.takeover = opt.loadTakeover;  // [takewarm]
+    t.takeoverCold = opt.loadTakeoverCold;
     t.session = opt.loadSession;  // [session]
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;

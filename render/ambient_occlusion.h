@@ -86,6 +86,9 @@ class AmbientOcclusion {
       }
     width_ = height_ = coverWidth_ = coverHeight_ = halfWidth_ = halfHeight_ = 0;
   }
+  // [maskwarm] The mask is wanted but cannot be had yet (Device::IndirectDrawsLater): the variants that read it made ahead.
+  bool maskAhead = false;
+
  private:
   struct Constants {
     float tanHalfFov, aspect, zNear, radius;

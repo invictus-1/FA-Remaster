@@ -225,8 +225,8 @@ gfx::Buffer LoadingDevice::FinishBuffer(std::unique_ptr<Prepared> prepared) {
 // (asked for while the world opens: made on the device's own thread, the frames going on; where the device cannot, at once)
 gfx::Pipeline LoadingDevice::CreatePipeline(const gfx::PipelineDesc& desc, std::string* error) {
   gfx::Pipeline p;
-  if (warming_ && std::this_thread::get_id() == frames_) {  // (a warm frame's: in the background too)
-    ++warmAsked_;
+  if ((warming_ || Recording()) && std::this_thread::get_id() == frames_) {  // (a warm frame's: in the background too)
+    ++(Recording() ? rec_.pipelinesAsked : warmAsked_);  // ([takewarm] recorded here: counted when replayed)
     real_->BeginBackgroundPipelines();
     p = real_->CreatePipeline(desc, error);
     real_->EndBackgroundPipelines();
@@ -246,8 +246,8 @@ gfx::Pipeline LoadingDevice::CreatePipeline(const gfx::PipelineDesc& desc, std::
 
 gfx::Pipeline LoadingDevice::CreateCompute(const gfx::ComputeDesc& desc, std::string* error) {
   gfx::Pipeline p;
-  if (warming_ && std::this_thread::get_id() == frames_) {
-    ++warmAsked_;
+  if ((warming_ || Recording()) && std::this_thread::get_id() == frames_) {
+    ++(Recording() ? rec_.pipelinesAsked : warmAsked_);  // ([takewarm] recorded here: counted when replayed)
     real_->BeginBackgroundPipelines();
     p = real_->CreateCompute(desc, error);
     real_->EndBackgroundPipelines();
@@ -265,11 +265,11 @@ gfx::Pipeline LoadingDevice::CreateCompute(const gfx::ComputeDesc& desc, std::st
   return p;
 }
 
-// (a world opening behind: its pipelines are made in the background, not in a batch)
+// (a world opening behind: its pipelines are made in the background, not in a batch; [takewarm] nor are a warm frame's)
 void LoadingDevice::BeginPipelineBatch() {
-  if (Direct()) real_->BeginPipelineBatch();
+  if (Direct() && !Recording()) real_->BeginPipelineBatch();
 }
-bool LoadingDevice::EndPipelineBatch(std::string* error) { return Direct() ? real_->EndPipelineBatch(error) : true; }
+bool LoadingDevice::EndPipelineBatch(std::string* error) { return Direct() && !Recording() ? real_->EndPipelineBatch(error) : true; }
 void LoadingDevice::BeginBackgroundPipelines() {
   if (Direct()) real_->BeginBackgroundPipelines();
 }
@@ -507,8 +507,9 @@ void LoadingDevice::KeepBytes(Op op, uint32_t a, const void* data, size_t size, 
   rec_.calls.push_back(k);
 }
 
-void LoadingDevice::BeginRecording() {
+void LoadingDevice::BeginRecording(bool here) {
   rec_ = Kept{};
+  recordingHere_.store(here, std::memory_order_relaxed);
   recording_.store(true, std::memory_order_relaxed);
 }
 
