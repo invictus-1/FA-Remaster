@@ -1099,7 +1099,7 @@ class WorldView : public Control {
   WorldView* PointedView(lua_State* L, const std::vector<WorldView*>& views, bool flag) const {
     const UiManager& ui = UserState::From(L)->ui();
     for (WorldView* v : views)
-      if (flag ? v->mouseIn : ui.mouseHead == v->Head() && v->HitTest(ui.mouseX, ui.mouseY)) return v;
+      if (flag ? v->mouseIn : ui.mouseKnown && ui.mouseHead == v->Head() && v->HitTest(ui.mouseX, ui.mouseY)) return v;
     return nullptr;
   }
 
@@ -1977,7 +1977,7 @@ class WorldView : public Control {
     WorldSource* source = UserState::From(L)->config().world;
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-    out->cursorInWorld = !miniMap && pixels_ && source && ui.mouseHead == Head() && HitTest(ui.mouseX, ui.mouseY) &&
+    out->cursorInWorld = !miniMap && pixels_ && source && ui.mouseKnown && ui.mouseHead == Head() && HitTest(ui.mouseX, ui.mouseY) &&
                          SrcGroundAt(source, ui.mouseX - r.x0, ui.mouseY - r.y0, out->cursor);
     if (out->cursorInWorld) SnapToDeposit(L, out->cursor);
     CommandMode(L, &out->mode, &out->name);
@@ -2860,7 +2860,7 @@ int l_ViewRightMouseButtonOrder(lua_State* L) {
   }
   std::string mode, name, order;
   v->CommandMode(L, &mode, &name);  // none while the script is in a command mode, as the original
-  if (mode.empty() && ui.mouseHead == v->Head() && v->HitTest(ui.mouseX, ui.mouseY)) {
+  if (mode.empty() && ui.mouseKnown && ui.mouseHead == v->Head() && v->HitTest(ui.mouseX, ui.mouseY)) {
     // (Its parts are timed under their own names in the binding profile.)
     using Clock = std::chrono::steady_clock;
     const bool timed = BindingProfileOn();
@@ -3152,11 +3152,12 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
     float rate = keys.panSpeed * (KeyIsDown(L, kKeyCtrl) ? keys.panFast : 1.0f) * kPanFramesPerSecond * seconds;
     float dx = 0, dy = 0;
     // The mouse at the screen's edge (the original: its switch ui_ScreenEdgeScrollView, which the
-    // option "screen_edge_pans_main_view" sets, and only on a screen the game fills).
+    // option "screen_edge_pans_main_view" sets, and only on a screen the game fills; 0x8712c0). The original asks the
+    // system for the pointer there and then (GetCursorPos), so a place nobody reported (mouseKnown) moves nothing.
     // [head2] Only while the mouse is on head 0 (FAF's option is "Screen Edge Pans Main View"; the mouse leaving head 0
     // for head 1 across their shared edge would otherwise leave mouseX at the edge and pan on). Ours, INFERRED.
     UiManager& ui = UserState::From(L)->ui();
-    if (ui.edgeScroll && ui.mouseHead == 0 && !ui.holdPointer && keys.edgePans) {
+    if (ui.edgeScroll && ui.mouseKnown && ui.mouseHead == 0 && !ui.holdPointer && keys.edgePans) {
       if (ui.mouseX <= 0) dx += rate;
       if (ui.mouseY <= 0) dy += rate;
       if (ui.mouseX >= static_cast<float>(ui.width() - 1)) dx -= rate;

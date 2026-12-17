@@ -109,6 +109,9 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   // steps (UiEvent::held), past the window's edge too. Letting go shows it again where it was held.
   void HoldPointer(bool hold);
   bool holding() const { return holding_; }
+  // Where the pointer stands in the window, in its pixels, as the moves are told. False while it is not over the window
+  // (or the system cannot say), and while it is held.
+  bool PointerPlace(UiEvent* e) const;
   // (For the window's own message handling while it holds: a move's step, and an event put where the pointer is held.)
   bool HeldMove(int clientX, int clientY, float* stepX, float* stepY);
   void AtHeldPlace(UiEvent* e) const { e->held = true, e->x = static_cast<float>(holdX_), e->y = static_cast<float>(holdY_); }

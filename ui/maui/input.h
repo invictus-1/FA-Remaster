@@ -48,6 +48,11 @@ Control* ControlAt(UiManager& ui, int head, float x, float y);
 
 // What the host reports. `e` carries the position and the modifier and button states; its type is set here.
 void MouseMove(lua_State* L, UiManager& ui, UiEvent e);
+// Where the pointer stands, for an interface that has heard no event of the mouse yet (UiManager::mouseHeard: a new one,
+// with the mouse at rest): as a move to that place, again when the place is another (a window still changing to a full
+// screen says one that is soon wrong). Nothing once an event came. The original needs none: it asks the system for the
+// pointer each frame it looks (GetCursorPos, 0x871300).
+void PointerStands(lua_State* L, UiManager& ui, UiEvent e);
 void MouseButton(lua_State* L, UiManager& ui, UiEvent e, bool pressed, bool doubleClick);
 void MouseWheel(lua_State* L, UiManager& ui, UiEvent e);
 
@@ -80,7 +85,7 @@ void PushEventTable(lua_State* L, Control* c, const UiEvent& e);
 void WindowFocus(lua_State* L, UiManager& ui, bool inFront);
 
 // The host's own debugging functions for tests (not engine functions of the original):
-// moho64ui_MouseMove(x, y [, head]), moho64ui_MouseButton(button, pressed, x, y [, modifiers [, head]]),
+// moho64ui_MouseMove(x, y [, head]), moho64ui_PointerStands(x, y [, head]), moho64ui_MouseButton(button, pressed, x, y [, modifiers [, head]]),
 // moho64ui_MouseWheel(x, y, notches [, head]), moho64ui_ControlAt(x, y [, head]), moho64ui_Resize(width, height
 // [, head]), moho64ui_Key(code [, "Shift Ctrl Alt"]), moho64ui_Type(text), moho64ui_WindowFocus(inFront).
 void RegisterInputBindings(lua_State* L);

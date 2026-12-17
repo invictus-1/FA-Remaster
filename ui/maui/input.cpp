@@ -310,8 +310,14 @@ void UiManager::PostEngineDragger(lua_State* L, Control* control, int key) {
   draggerKey = key;
 }
 
+void PointerStands(lua_State* L, UiManager& ui, UiEvent e) {
+  if (ui.mouseHeard || (ui.mouseKnown && ui.mouseX == e.x && ui.mouseY == e.y && ui.mouseHead == e.head)) return;
+  MouseMove(L, ui, e);
+  ui.mouseHeard = false;
+}
+
 void MouseMove(lua_State* L, UiManager& ui, UiEvent e) {
-  ui.mouseX = e.x, ui.mouseY = e.y, ui.mouseHead = e.head;
+  ui.mouseX = e.x, ui.mouseY = e.y, ui.mouseHead = e.head, ui.mouseKnown = ui.mouseHeard = true;
   if (ui.engineDragger) {
     ui.engineDragger->DragMove(L, e);
     return;
@@ -343,7 +349,7 @@ static std::string PressedOn(Control* c) {
 
 void MouseButton(lua_State* L, UiManager& ui, UiEvent e, bool pressed, bool doubleClick) {
   e.keyCode = ButtonKeyCode(e);
-  ui.mouseX = e.x, ui.mouseY = e.y, ui.mouseHead = e.head;
+  ui.mouseX = e.x, ui.mouseY = e.y, ui.mouseHead = e.head, ui.mouseKnown = ui.mouseHeard = true;
   if (!pressed && ui.draggerKey == e.keyCode && ui.engineDragger) {
     Control* c = ui.engineDragger;
     ui.engineDragger = nullptr;
@@ -406,6 +412,12 @@ int l_MouseMove(lua_State* L) {
   if (lua_isnumber(L, 4) && lua_isnumber(L, 5))
     e.held = true, e.stepX = static_cast<float>(lua_tonumber(L, 4)), e.stepY = static_cast<float>(lua_tonumber(L, 5));
   MouseMove(L, UserState::From(L)->ui(), e);
+  return 0;
+}
+
+// moho64ui_PointerStands(x, y [, head]): what a live window tells an interface that has heard no event of the mouse (PointerStands)
+int l_PointerStands(lua_State* L) {
+  PointerStands(L, UserState::From(L)->ui(), EventAt(L, 1, 3));
   return 0;
 }
 
@@ -510,6 +522,7 @@ void RegisterInputBindings(lua_State* L) {
   SetGlobal(L, "PostDragger", l_PostDragger);
   lua_register(L, "moho64ui_Resize", l_Resize);
   lua_register(L, "moho64ui_MouseMove", l_MouseMove);
+  lua_register(L, "moho64ui_PointerStands", l_PointerStands);
   lua_register(L, "moho64ui_MouseButton", l_MouseButton);
   lua_register(L, "moho64ui_ControlAt", l_ControlAt);
   lua_register(L, "moho64ui_MouseWheel", l_MouseWheel);
