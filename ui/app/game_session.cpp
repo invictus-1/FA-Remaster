@@ -2809,7 +2809,7 @@ bool GameSession::LoadSaved() {
   LoadedGame game;
   SaveError error;
   {
-    ThreadsOverride threads(simThreads);  // (its pool is made as it is loaded)
+    ThreadsOverride threads(simThreads);  // (a pool made while it loads; the game's own takes the count it was saved with)
     if (!LoadGame(PathOf(g.file), SaveKeyFile(userDir), vfs_, &game, &error)) {
       loadWhy_ = "the saved game did not load (" + error.text + ")";
       return false;

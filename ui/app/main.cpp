@@ -874,8 +874,12 @@ int main(int argc, char** argv) {
   // A game in a window: its simulation on eight threads (the machine's own number where it has fewer), kept on the
   // processors of the largest L3 where they do not all share one size (Chris, 2026-12-17; all the cores until then, the
   // engine's numbers: core/placement.h UsePlayerPlacement; the result is the same beat for beat). MOHO64_THREADS and
-  // MOHO64_PLACE, when set, decide. Before any Sim is made: the menu flight's is, further down.
-  if (windowed && !std::getenv("MOHO64_THREADS")) session.simThreads = place::UsePlayerPlacement();  // (0 if unknown: as unset)
+  // MOHO64_PLACE, when set, decide, each its own part: the place is asked for whatever the count. Before any Sim is
+  // made: the menu flight's is, further down.
+  if (windowed) {
+    const int threads = place::UsePlayerPlacement();  // (0 if unknown: as unset)
+    if (!std::getenv("MOHO64_THREADS")) session.simThreads = threads;
+  }
   session.sky = sky;
   session.replayOut = replayOut;
   session.recordFingerprint = !windowed || std::getenv("MOHO64UI_RECORD_FINGERPRINT") != nullptr;
