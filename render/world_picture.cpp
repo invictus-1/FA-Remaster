@@ -10,6 +10,8 @@
 #include <new>  // [bgload] (the beats begun afresh: SwapMap)
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <thread>
 
 #include "bg_load.h"  // [bgload]
@@ -171,8 +173,12 @@ struct WorldPicture::Impl {
     if (b.atmosphere >= 0) w.lightShafts = w.driftingShadows = b.atmosphere > 0;  // [sunlight] (proposed: with the atmosphere)
     if (b.softShadows >= 0) w.softShadows = w.contactShadows = b.softShadows > 0;
     // [shadowmask] (the sun's shadow on the ground worked out once a visible pixel, its search shared in 2 x 2 pixels:
-    // with the soft shadows, which it makes cheaper: -0.9..2.2 ms of the card at 4K, the same picture but for the penumbra's noise)
-    if (b.softShadows >= 0) w.shadowMask = w.sunMask.shareSearch = b.softShadows > 0;
+    // with the soft shadows, which it makes cheaper: from near -1.3 ms of the card at 4K, the same picture but for the penumbra's noise)
+    // (MOHO64_SUN_MASK=0 in the environment: without it, each surface works the sun's shadow out itself, as every game did until
+    // 2026-12-17; from near -1.3 ms of the card at 4K, from far next to nothing)
+    static const char* const sunMaskSaid = getenv("MOHO64_SUN_MASK");
+    static const bool sunMaskOn = !sunMaskSaid || std::strcmp(sunMaskSaid, "0") != 0;
+    if (b.softShadows >= 0) w.shadowMask = w.sunMask.shareSearch = b.softShadows > 0 && sunMaskOn;
     if (b.softShadows >= 0) w.halfOcclusion = b.softShadows > 0;  // [step2b] (the AO and contact shadows at half size)
     if (b.rayTracing >= 0) w.bounceLight = w.rayLightShadows = b.rayTracing > 0;
     w.rayReflections = b.rayReflections;
