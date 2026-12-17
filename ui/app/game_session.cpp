@@ -2598,7 +2598,7 @@ void GameSession::WriteReplayFromStream(const SessionDescription& session, const
 void GameSession::Record(const std::string& bytes) {
   if (bytes.empty()) return;
   if (SavesOn()) orders_ += bytes;
-  // (each on its own thread, at once: a game that crashes keeps what it had, and a busy drive does not hold this thread
+  // (each on its own thread, at once: a crash waits for them, and a busy drive does not hold this thread
   // here: record_file.h)
   for (RecordFile* f : {replay_.get(), recordReplay_.get(), stream_.get()})
     if (f) f->Write(bytes);
@@ -3001,7 +3001,7 @@ void GameSession::EndProof(const Sim* sim, bool replayGoesOn) {
 
 void GameSession::FlushReplay() {
   // (first the beat that runs, or the load's beats, which record too: LoadAhead)
-  WaitForWorker();
+  if (replay_ || proof_) WaitForWorker();
   if (replay_) replay_->Flush();
   // (the proof's file: on this thread, the frames' one, with no beat running: beats start only from here, so no Beat
   // writes the file while it is flushed)

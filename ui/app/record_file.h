@@ -6,9 +6,9 @@
 // flushes them at once, in the order they came.
 //
 // Whoever READS the file while the game still writes it calls Flush first: it returns when all that was given has been
-// written. The destructor writes what is left, then closes the file. A crash waits for the writers (WaitForAll, the
-// crash's hook in main.cpp). A program ended from outside (the task manager) loses what its writer had not written yet:
-// normally nothing or the last beat; while the drive stands, the beats since then.
+// written. The destructor writes what is left, then closes the file. A crash waits for the writers, at most 2 s
+// (WaitForAll, the crash's hook in main.cpp). A program ended from outside (the task manager, Windows going down) loses
+// what its writer had not written yet: normally nothing or the last beat; while the drive stands, the beats since then.
 //
 // A write that fails (a full drive) is said once in the log; its bytes are dropped and nothing waits for them.
 #pragma once

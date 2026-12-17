@@ -470,12 +470,13 @@ int main(int argc, char** argv) {
   if (dumpName.size() > 4) ui::SetFreezeDumpFile(dumpName.substr(0, dumpName.size() - 4) + ".freeze.dmp");
   // (at a crash, after the crash's own lines and before the dump: a line the renderer was half-way through printing
   // on the crashing thread goes into the log too; the engine's batch 168 for the renderer's request 79. And the game's
-  // replay gets its last orders, at most 5 s waited for: record_file.h)
+  // replay gets its last orders, at most 2 s waited for (the dump comes after it): record_file.h)
   CrashSetBeforeReport([] {
 #ifdef MOHO64UI_WORLD_PICTURE
     render::LogFlush();
 #endif
-    ui::RecordFile::WaitForAll(5000);
+    LogFlush();
+    ui::RecordFile::WaitForAll(2000);
   });
 #ifdef MOHO64UI_WORLD_PICTURE
   // The compiled shaders that came with the build (ui/REQUESTS.md 58, render 250bd4fd; Chris, 2026-11-20: "Yeah ask
@@ -500,6 +501,8 @@ int main(int argc, char** argv) {
   // MOHO64UI_CRASH_TEST=log: the same fault taken WHILE THE LOG'S LOCK IS HELD (the engine's LogTestFaultUnderLock, its
   // gate 172): the crash's hook hands the renderer's half line to Logf, which must not wait for that lock (before the
   // engine's LogCrashing it waited for ever: crash lines in the log, no dump, no window).
+  // MOHO64UI_CRASH_TEST=record:<file>: the fault while a game's record still has bytes to write to <file>, a drive that
+  // takes 300 ms a write: they must be in it after the crash.
   if (const char* crashTest = std::getenv("MOHO64UI_CRASH_TEST")) {
     Logf(LogLevel::Info, "moho64ui: MOHO64UI_CRASH_TEST: half a line of the renderer's, then a fault on purpose");
     render::LogPrintf("render: the crash test's half line");
@@ -512,6 +515,12 @@ int main(int argc, char** argv) {
     (void)environment;
 #endif
     if (std::strcmp(crashTest, "log") == 0) LogTestFaultUnderLock();
+    if (std::strncmp(crashTest, "record:", 7) == 0) {
+      if (std::FILE* f = std::fopen(crashTest + 7, "wb")) {  // (never deleted: the crash finds it at work)
+        auto* record = new ui::RecordFile(f, crashTest + 7, [] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); });
+        for (int i = 0; i < 1000; ++i) record->Write("beat " + std::to_string(i) + "\n");
+      }
+    }
     volatile int* nowhere = nullptr;
     *nowhere = 1;
   }
