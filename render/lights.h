@@ -86,9 +86,10 @@ class Lights {
   // own surroundings are not left dark.
   // `carrier`: the middle of the bounding sphere of what the lamp rides on, which casts no shadow
   // in its beam (or a lamp set into a hull would be shadowed by the hull); `origin`, as for Add.
+  // [shotlight] `mapped` false: it never takes a shadow map (a flying missile's flame: the maps are the units' lamps').
   // [nightlight] `key`: the lamp's own number from frame to frame (0: none), by which it keeps its shadow map (steady).
   void AddBeam(Vec3 position, float radius, Vec3 color, Vec3 direction, float coneDegrees, float glow, const Vec3* carrier = nullptr,
-               const Vec3* origin = nullptr, uint64_t key = 0);
+               const Vec3* origin = nullptr, uint64_t key = 0, bool mapped = true);
   // A light that lives `seconds` from `born` and takes its colour and strength along that time from
   // a ramp texture (the scripts' "light particle": `size` is what the original draws its glow with;
   // the light reaches a few times as far). `from`: what threw it.
@@ -101,6 +102,11 @@ class Lights {
   // The colour a thing glows in whose particles take theirs from that ramp texture: the ramp's
   // strongest place (linear light), for the light a shot in flight throws.
   Vec3 RampGlow(const std::string& ramp);
+  // [shotlight] The colour of the light that comes from what is drawn with that ramp and that picture (as the shaders draw
+  // it: one times the other): as strong as the ramp's strongest place, in the hue of the whole, the bright of it counting
+  // most. A red trail is red by its picture under a white ramp, or by its ramp under a white picture; either way its light
+  // is red. Both read once; an empty or unreadable one counts as white.
+  Vec3 DrawnGlow(const std::string& ramp, const std::string& picture);
   // Sorts this frame's lights (those added, and the flashes alive now) into the grid, hands them to
   // the shaders and writes where the grid is into `view`. Call once a frame, before the scene's passes.
   void Build(View* view);
@@ -239,6 +245,7 @@ class Lights {
     bool hasCarrier = false;
     int shadow = -1;      // a beam: which shadow map is its own this frame, or -1
     uint64_t key = 0;     // [nightlight] a beam's own number (AddBeam), 0 none
+    bool mapped = true;   // [shotlight] a beam: may have a shadow map
     float air = 1;        // [nightlight] a light to all sides: its steady part (Add)
     Vec3 origin;          // where the model it rides on stands (hasOrigin): no ray-traced shadow from that
     bool hasOrigin = false;
@@ -300,6 +307,7 @@ class Lights {
   std::vector<Light> lights_;
   std::vector<FlashLight> flashes_;
   std::unordered_map<std::string, std::vector<Vec3>> ramps_;
+  std::unordered_map<std::string, Vec3> pictureHues_;  // [shotlight] (DrawnGlow)
   std::vector<float> rows_;
   std::vector<uint32_t> cellCount_, cellFirst_, indices_;
   int cellStep_ = -1;  // (unitsfx) the grid's squares' size, as a step of its ladder (lights.cpp, Build)

@@ -48,6 +48,7 @@ class Motion {
   // frame's own when there was no frame just before (a gap over a quarter of a second) or the clock stands still.
   float TimeBefore() const { return timeBefore_; }
   float jitterX = 0, jitterY = 0;  // this frame's (Begin's)
+  bool tellViews = true;  // [shoreline] the view told of it (View::jitterX; false: as before, the viewer's --shore-jitter)
 
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped
   // with another's, so each of a picture's views has its own (views.h, ViewSide); its pipelines and settings stay.

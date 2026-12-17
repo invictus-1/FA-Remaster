@@ -212,6 +212,7 @@
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
+// --shot-light-same  [shotlight] every shot's light the same, to all sides, by its ramp's colour alone, as before
 // --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
 // --bob-threads <n>  [bobahead] 1: the ships' ride on the waves worked out one after another when asked for, as before
 //           12-15; 0 (the default since, [thrdefault]): on the pool, ahead (Ocean::BobsAhead)
@@ -826,6 +827,7 @@
 // --fall-pace world  [fallpace] rain and snow at one speed in the world at every zoom and the flakes' sway by the zoom,
 //           as before (World::fallSteadyPace off; by default as fast on the screen at every zoom, each box of the ladder
 //           at its own speed, the sway by the flake's own box)
+// --shore-jitter  [shoreline] with FSR 3 the water not told of the picture's jitter, as before (the foam's edge hops)
 // --fsr3-plain  [fsrthin] FSR 3 as AMD's upscaler came (World::fsr3Steady off; by default still edges and slivers of
 //           units and structures keep their gathered picture: no flicker of a thin lit strip under the jitter)
 // --fall-trails  [falltrail] with FSR 3 what falls marked in the reactive mask alone, as before (World::fallNoLocks off; by
@@ -1213,6 +1215,7 @@ struct Options {
   bool lightsAhead = true;              // --lights-ahead, --no-lights-ahead [beside] ([thrdefault])
   int speedTests = 0;                   // --speed-test [speedtest]
   bool effectsFar = false;              // --effects-far [fxfar]
+  bool shotLightSame = false;           // --shot-light-same [shotlight]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
   float farStep = -1;                   // --far-step (far step; -1: the frames' own)
@@ -1453,6 +1456,7 @@ struct Options {
   bool fallSceneSize = false;           // --fall-size scene [fallsize]
   bool fallWorldPace = false;           // --fall-pace world [fallpace]
   bool fallTrails = false;              // --fall-trails [falltrail]
+  bool shoreJitter = false;             // --shore-jitter [shoreline]
   bool fsr3Plain = false;               // --fsr3-plain [fsrthin]
   int shadowSize = 2048;                // --shadow-size
   int textureDetail = 0;                // --texture-detail
@@ -1693,6 +1697,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--lod-by-scene") o->lodByScene = true;  // [uplod]
     else if (a == "--fsr1-no-bias") o->fsr1NoBias = true;  // [upmip]
     else if (a == "--fall-trails") o->fallTrails = true;   // [falltrail]
+    else if (a == "--shore-jitter") o->shoreJitter = true;  // [shoreline]
     else if (a == "--fsr3-plain") o->fsr3Plain = true;     // [fsrthin]
     else if (a == "--rain-splashes") o->rainSplashes = true;
     else if (a == "--lit-smoke") o->litSmoke = true;
@@ -1715,6 +1720,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ride-unseen") o->rideUnseen = true;  // [rideseen]
     else if (a == "--effects-all") o->effectsAll = true;  // [fxstill]
     else if (a == "--effects-far") o->effectsFar = true;  // [fxfar]
+    else if (a == "--shot-light-same") o->shotLightSame = true;  // [shotlight]
     else if (a == "--shot-light-brightest") o->shotLightWhite = true;  // [shothue]
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
@@ -3382,6 +3388,7 @@ int main(int argc, char** argv) {
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
   world.ribbons.tracersEnergy = opt.tracersEnergy;  // [tracerkinds]
   world.effects.trailStart = opt.shellStart;  // [trailstart]
+  world.effects.shotKinds = !opt.shotLightSame;  // [shotlight]
   world.effects.shotHue = !opt.shotLightWhite;  // [shothue]
   world.terrain.richGround = opt.richGround;
   world.worldBeyond = opt.worldBeyond;
@@ -3396,6 +3403,7 @@ int main(int argc, char** argv) {
   world.fallSteadyPace = !opt.fallWorldPace;   // [fallpace]
   world.fallFadeHigh = opt.fallFadeHigh;       // [fallhigh]
   world.fallNoLocks = !opt.fallTrails;         // [falltrail]
+  world.motion.tellViews = !opt.shoreJitter;   // [shoreline]
   world.fsr3Steady = !opt.fsr3Plain;           // [fsrthin]
   world.shadowSize = opt.shadowSize;
   world.meshes.depthPrepass = opt.prepass;

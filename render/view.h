@@ -795,6 +795,15 @@ struct View {
   // pixels, not by its size in the smaller picture (World::upscaleLod); also in a shadow pass
   float lodPixels = 1;
   int width = 1, height = 1;
+  // [shoreline] how far the temporal upscaler's jitter has shifted this picture (Motion::Begin), in its -1..1; 0, 0 without
+  float jitterX = 0, jitterY = 0;
+  // A camera's backward axis for the shaders that find a place from a pixel and its depth (right, up and back with the
+  // camera's plain half angle): with the jitter in it, for a pixel of the shifted picture holds the depth of a place half a
+  // pixel beside the plain line of sight. Found along that line, the bed under the water came out higher or lower by a
+  // little, which on a flat beach is several pixels sideways, and the foam's edge hopped along the whole shore.
+  Vec3 BackForPixels(Vec3 right, Vec3 up, Vec3 back, float tanHalf, float aspect) const {
+    return jitterX == 0 && jitterY == 0 ? back : back + right * (jitterX * tanHalf * aspect) + up * (jitterY * tanHalf);
+  }
   Vec4 planes[5];  // left, right, bottom, top, near: a point p is inside when dot(plane.xyz, p) + plane.w >= 0
   // A shadow cascade's view only: the square of ground (seen from the sun) that the cascade before
   // it covers. What casts wholly inside that square is in the nearer map already and every surface

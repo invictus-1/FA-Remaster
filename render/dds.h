@@ -36,4 +36,8 @@ bool ParseDds(std::string_view file, DdsImage* out, std::string* error);
 // the graphics card only).
 bool DecodeRgba(const DdsImage& image, int layer, std::vector<uint8_t>* out);
 
+// [shotlight] The same picture begun at a smaller of its sizes: the first at most `most` wide and high, or its smallest
+// (for a mean of its colours, without decoding all of a large one). One with layers is left as it is.
+void SkipLargeMips(DdsImage* image, int most);
+
 }  // namespace render

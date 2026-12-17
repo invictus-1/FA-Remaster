@@ -1871,6 +1871,8 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
   if (modern) {
     Vec3 right, up, back;
     camera->Axes(&right, &up, &back);
+    // [shoreline] (a picture shifted by the upscaler's jitter: the line of sight its pixels truly hold)
+    back = view.BackForPixels(right, up, back, std::tan(camera->fovY * 0.5f), static_cast<float>(view.width) / static_cast<float>(std::max(view.height, 1)));
     const float axes[12] = {right.x, right.y, right.z, std::tan(camera->fovY * 0.5f),
                             up.x, up.y, up.z, static_cast<float>(view.width) / static_cast<float>(std::max(view.height, 1)),
                             back.x, back.y, back.z, camera->zNear};

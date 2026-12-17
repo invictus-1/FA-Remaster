@@ -112,6 +112,10 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
     auto file = textures.ReadFile(models.UnitBlueprintPath(id));
     return file && ReadBlueprintFile(*file, out);
   };
+  effects.readBlueprint = [this](const std::string& what, BpValue* out) {  // [shotlight]
+    auto file = textures.ReadFile(!what.empty() && what[0] == '/' ? what : models.UnitBlueprintPath(what));
+    return file && ReadBlueprintFile(*file, out);
+  };
   wear.readBlueprint = dust.readBlueprint;  // [unit dirt] (how each kind of unit moves: what takes mud)
   water.surf.readBlueprint = dust.readBlueprint;  // ([surf] which units are ships, and how fast they go)
   volumes.rampGlow = [this](const std::string& ramp) { return lights.RampGlow(ramp); };    // (volume explosions: a nuke's flash's hue)
@@ -725,6 +729,7 @@ void World::RestartGame() {
   unitKinds_.clear();  // [unitkinds]
   meshNames_.clear();  // [meshnames]
   shotModels_.clear();
+  effects.ForgetShotKinds();  // [shotlight]
   entityModels_.clear();
   entityMeshes_.clear();
   originalShotModels_.clear();
@@ -970,6 +975,7 @@ void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   unitKinds_.clear();  // [unitkinds]
   meshNames_.clear();  // [meshnames]
   shotModels_.clear();
+  effects.ForgetShotKinds();  // [shotlight]
   entityModels_.clear();
   entityMeshes_.clear();
   originalShotModels_.clear();
@@ -2827,7 +2833,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
-  if (temporalNow_) screenView_.SetMatrix(motion.Now());  // (icons, bars and what is picked: without the jitter)
+  if (temporalNow_) screenView_.SetMatrix(motion.Now()), screenView_.jitterX = screenView_.jitterY = 0;  // (icons, bars and what is picked: without the jitter)
   if (screenWidth_ != view.width || screenHeight_ != view.height) {
     screenView_.width = screenWidth_;
     screenView_.height = screenHeight_;
@@ -5415,6 +5421,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     // (a shot's model is an effect's: the remastered look takes the visuals track's where there is one)
     if (shotsLook_ != effectsLook) {
       shotModels_.clear();
+      effects.ForgetShotKinds();  // [shotlight]
       shotsByUnit_.clear();
       shotsLook_ = effectsLook;
     }
@@ -5495,7 +5502,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool fire = !model->lods.empty() && model->lods[0].nuke;
       if (left > 0) meshes.Add(model, at, fire ? Vec3{p.age, 0, 0} : Vec3{1, 1, 1}, left);
       // a remastered missile's engine lights the ground under it (its lights list, as a unit's lamps)
-      if (left > 0 && !model->lights.empty()) AddLamps(model, position, orientation, nullptr, nullptr);
+      // ([shotlight] with the shots' lights by their kind it is that light: Effects::LightShots)
+      if (left > 0 && !model->lights.empty() && !(effects.shotKinds && effects.shotLight > 0)) AddLamps(model, position, orientation, nullptr, nullptr);
     } else if (!effects.OnEntity(p.id)) {
       const Vec3 velocity{p.velocity[0], p.velocity[1], p.velocity[2]};
       ribbons.PlainBeam(position - velocity * 0.06f, position, {1.0f, 0.95f, 0.78f}, 0.12f);

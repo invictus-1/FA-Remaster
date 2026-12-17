@@ -74,7 +74,7 @@ int Lights::PlaceShadows(const Camera& camera, const View& view) {
   std::vector<Near> near;
   for (size_t n = 0; n < lights_.size(); ++n) {
     const Light& l = lights_[n];
-    if (l.cosEdge < -1.5f || l.radius < 1.5f || l.color.x + l.color.y + l.color.z < 0.02f) continue;
+    if (l.cosEdge < -1.5f || !l.mapped || l.radius < 1.5f || l.color.x + l.color.y + l.color.z < 0.02f) continue;
     // (over the ground: a host's camera target need not lie at the ground's height)
     float away = std::hypot(l.position.x - camera.target.x, l.position.z - camera.target.z);
     if (away - l.radius > camera.distance * 1.3f) continue;
@@ -170,11 +170,12 @@ Vec3 Lights::RampGlow(const std::string& ramp) {
 }
 
 void Lights::AddBeam(Vec3 position, float radius, Vec3 color, Vec3 direction, float coneDegrees, float glow, const Vec3* carrier, const Vec3* origin,
-                     uint64_t key) {
+                     uint64_t key, bool mapped) {
   if (!(radius > 0) || !std::isfinite(radius) || !Finite(position) || !Finite(color) || !Finite(direction)) return;
   Light light{position, radius, color, 1, {}, -2, {}};
   light.glow = glow;
   light.key = key;
+  light.mapped = mapped;
   if (carrier) {
     light.carrier = *carrier;
     light.hasCarrier = true;
@@ -186,6 +187,50 @@ void Lights::AddBeam(Vec3 position, float radius, Vec3 color, Vec3 direction, fl
   light.direction = Normalize(direction);
   light.cosEdge = std::cos(std::clamp(coneDegrees, 1.0f, 179.0f) * 0.5f * 3.14159265f / 180);
   lights_.push_back(light);
+}
+
+// [shotlight] the mean of some colours, each weighed by how bright it is, so that a trail's dark ends count for little
+static Vec3 BrightMean(const std::vector<Vec3>& colors) {
+  Vec3 sum{0, 0, 0};
+  float weight = 0;
+  for (const Vec3& c : colors) {
+    const float w = c.x + c.y + c.z;
+    sum = sum + c * w;
+    weight += w;
+  }
+  return weight > 1e-6f ? sum * (1 / weight) : Vec3{1, 1, 1};
+}
+
+Vec3 Lights::DrawnGlow(const std::string& ramp, const std::string& picture) {
+  auto [kept, fresh] = pictureHues_.try_emplace(picture, Vec3{1, 1, 1});
+  if (fresh && !picture.empty()) {
+    const auto began = std::chrono::steady_clock::now();
+    DdsImage image;
+    std::vector<uint8_t> pixels;
+    std::string error;
+    auto file = vfs_->ReadFile(picture);
+    const bool read = file && ParseDds(*file, &image, &error);
+    if (read) SkipLargeMips(&image, 128);  // (a nuke's are 2048 wide)
+    if (read && DecodeRgba(image, 0, &pixels) && image.width > 0 && image.height > 0) {
+      // (a grid of some 64 x 64 of its pixels is enough for a mean)
+      const int dx = std::max(image.width / 64, 1), dy = std::max(image.height / 64, 1);
+      std::vector<Vec3> colors;
+      for (int y = dy / 2; y < image.height; y += dy)
+        for (int x = dx / 2; x < image.width; x += dx) {
+          const uint8_t* p = &pixels[(static_cast<size_t>(y) * static_cast<size_t>(image.width) + static_cast<size_t>(x)) * 4];
+          const float a = static_cast<float>(p[3]) / 255.0f;
+          colors.push_back({std::pow(static_cast<float>(p[0]) / 255.0f, 2.2f) * a, std::pow(static_cast<float>(p[1]) / 255.0f, 2.2f) * a,
+                            std::pow(static_cast<float>(p[2]) / 255.0f, 2.2f) * a});
+        }
+      const Vec3 mean = BrightMean(colors);
+      kept->second = mean * (1 / std::max({mean.x, mean.y, mean.z, 1e-4f}));
+    }
+    static const bool say = std::getenv("MOHO64_DEBUG_SHOTGLOW") != nullptr;
+    if (say) printf("render: shot light: the picture %s read, %.2f ms\n", picture.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+  }
+  const Vec3 strongest = RampGlow(ramp), mean = BrightMean(*Ramp(ramp)), hue = kept->second;
+  const Vec3 drawn{mean.x * hue.x, mean.y * hue.y, mean.z * hue.z};
+  return drawn * (std::max({strongest.x, strongest.y, strongest.z}) / std::max({drawn.x, drawn.y, drawn.z, 1e-4f}));
 }
 
 // A ramp texture's colours along its length (its middle row), each multiplied by its alpha: what a

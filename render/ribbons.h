@@ -52,7 +52,8 @@ class Ribbons {
   void PlainBeam(Vec3 start, Vec3 end, Vec3 color, float width);
   // Does that beam or trail blueprint add its light? Then a trail says its colour ramp's file and
   // a beam its own colour (as the blueprint gives it, by its alpha).
-  bool Glows(const std::string& blueprint, std::string* rampPath, Vec3* color, const std::string& faction = std::string());
+  // [shotlight] `picture` given: the picture drawn along it (its file), and `rampPath` is then the file drawn, too.
+  bool Glows(const std::string& blueprint, std::string* rampPath, Vec3* color, const std::string& faction = std::string(), std::string* picture = nullptr);
 
   // Starts a trail of that blueprint at a place; Move it every frame to where its emitter is.
   // Returns its handle; 0 when the blueprint cannot be read.
@@ -129,6 +130,7 @@ class Ribbons {
     float uShift = 0, vShift = 0;  // how fast the texture slides, per second
     float life = 1;                // trails: how long a place stays, seconds
     std::string rampPath;          // trails: the colour ramp's file
+    std::string rampFile, pictureFile;  // [shotlight] the files drawn (the remastered ones where there are any)
     std::string file;              // [effectspage] the blueprint file it was read from (a faction's own, the remastered or the game's)
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)

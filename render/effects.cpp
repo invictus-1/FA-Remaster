@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <set>
 
 #include "blasts.h"
@@ -95,6 +96,8 @@ void Effects::Clear() {
   hanging_.clear();
   shotGlow_.clear();
   shotCells_.clear();
+  shotKinds_.clear();  // [shotlight]
+  shotHarm_.clear();
   projectileAt_.clear();
   beamAt_.clear();
   entityAt_.clear();
@@ -941,11 +944,12 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
         if (here && !hidden && shotLight > 0) {
           auto shot = projectileAt_.find(e.entity);
           if (shot != projectileAt_.end()) {
-            if (e.glows < 0) {  // (once: whether it glows, and in which colour)
-              std::string ramp;
+            if (e.glows < 0 || e.glowDrawn != shotKinds) {  // (once: whether it glows, and in which colour)
+              std::string ramp, picture;
               float unused = 1;
-              e.glows = particles_->Glows(e.handle, &ramp, &unused) ? 1 : 0;
-              if (e.glows) e.glowColor = lights_->RampGlow(ramp);
+              e.glows = particles_->Glows(e.handle, &ramp, &unused, shotKinds ? &picture : nullptr) ? 1 : 0;
+              if (e.glows) e.glowColor = shotKinds ? lights_->DrawnGlow(ramp, picture) : lights_->RampGlow(ramp);
+              e.glowDrawn = shotKinds;
               SayGlow("emitter", e.blueprint, ramp, e.glows != 0, e.glowColor);
             }
             if (e.glows) {  // (Finish adds it to the shot's)
@@ -963,16 +967,18 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
       if (here && !hidden && shotLight > 0) {  // (a glowing trail's head lights as a glow does)
         auto shot = projectileAt_.find(e.entity);
         if (shot != projectileAt_.end()) {
-          if (e.glows < 0 || e.glowTracers != ribbons_->tracers) {  // (once, and again when tracers are switched)
-            std::string ramp;
+          if (e.glows < 0 || e.glowTracers != ribbons_->tracers || e.glowDrawn != shotKinds) {  // (once, and again when tracers are switched)
+            std::string ramp, picture;
             Vec3 own;
-            e.glows = ribbons_->Glows(e.blueprint, &ramp, &own, e.faction) ? 1 : 0;
+            e.glows = ribbons_->Glows(e.blueprint, &ramp, &own, e.faction, shotKinds ? &picture : nullptr) ? 1 : 0;
             // [shothue] (Chris's test of 2026-12-03: "Cybran light lasers: the light should be red, not white, since the
             // bolt is red") the Cybran lasers' trails (cybran_laser_trail_01 / _02) take their red from the trail's
             // picture; their colour ramp (ramp_cy_laser) is white, and the light on the ground is read from the ramp:
             // white. Those trails' light is the bolt's red, as strong as the ramp's light was.
-            if (e.glows) e.glowColor = ramp.empty() ? own : lights_->RampGlow(ramp);  // (a tracer says its colour itself)
-            if (e.glows && shotHue && e.blueprint.find("cybran_laser_trail") != std::string::npos) {
+            // ([shotlight] with shotKinds every trail's light takes its picture's colour too, that one's among them)
+            if (e.glows) e.glowColor = ramp.empty() ? own : shotKinds ? lights_->DrawnGlow(ramp, picture) : lights_->RampGlow(ramp);  // (a tracer says its colour itself)
+            e.glowDrawn = shotKinds;
+            if (e.glows && shotHue && !shotKinds && e.blueprint.find("cybran_laser_trail") != std::string::npos) {
               const float most = std::max({e.glowColor.x, e.glowColor.y, e.glowColor.z});
               e.glowColor = Vec3{1.0f, 0.16f, 0.10f} * most;
             }
@@ -981,7 +987,7 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
           }
           if (e.glows) {  // (Finish adds it to the shot's)
             out->glowShot = shot->second;
-            out->glowColor = e.glowColor;
+            out->glowColor = e.glowColor; out->glowTrail = true;
           }
         }
       }
@@ -1059,11 +1065,162 @@ void Effects::Finish(uint32_t id, const StepOut& out) {
   if (out.glowShot != kNoShot) {
     ShotGlow& g = shotGlow_[out.glowShot];
     const Vec3 c = out.glowColor;
-    if (c.x + c.y + c.z > g.color.x + g.color.y + g.color.z) g.color = c;
+    Vec3& to = shotKinds && out.glowTrail ? g.trail : g.color;  // [shotlight]
+    if (c.x + c.y + c.z > to.x + to.y + to.z) to = c;
     if (out.glowScaled) g.scale = std::max(g.scale, out.glowScale);
     ++g.count;
   }
   if (out.ended) End(id);
+}
+
+// [shotlight] What a kind of shot lights by. A shell is as hot as its weapon hits hard: the root of its damage over a
+// battleship's 1,000 (a frigate's 85: 0.29, flak's 5: 0.07). A missile's is its engine's, whatever its warhead.
+const Effects::ShotKind& Effects::ShotKindOf(const Frame& frame, const FrameProjectile& p) {
+  auto [at, fresh] = shotKinds_.try_emplace((static_cast<uint64_t>(p.blueprint) << 32) | (static_cast<uint64_t>(p.launcher) << 1) | (p.original ? 1 : 0));
+  ShotKind& kind = at->second;
+  if (!fresh || !frame.blueprints || p.blueprint >= frame.blueprints->size()) return kind;
+  const auto began = std::chrono::steady_clock::now();
+  auto lower = [](std::string text) {
+    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+  };
+  const std::string path = lower((*frame.blueprints)[p.blueprint]);
+  const std::string unit = p.launcher && p.launcher < frame.blueprints->size() ? (*frame.blueprints)[p.launcher] : std::string();
+  if (path.empty()) return kind;
+  const bool effect = path.compare(0, 9, "/effects/") == 0;  // (debris, a nuke's fires: things an effect throws, no weapon's shot)
+  const std::string name = path.substr(path.rfind('/') + 1);
+  auto called = [&](std::initializer_list<const char*> names) {
+    return std::any_of(names.begin(), names.end(), [&](const char* n) { return name.find(n) != std::string::npos; });
+  };
+  bool torpedo = called({"torpedo"}), strategic = called({"nuke"});
+  if (effect) {
+    kind.fire = called({"nuke", "strategicmissile", "empflux", "ohwalli"});
+  } else {
+    kind.missile = called({"missile", "rocket", "warhead", "nuke"});
+    BpValue bp;
+    if (readBlueprint && readBlueprint(path, &bp))
+      for (const BpValue& c : bp["Categories"].items) {
+        const std::string category = c.StringOr(std::string());
+        kind.missile = kind.missile || category == "MISSILE";
+        strategic = strategic || category == "STRATEGIC";
+        torpedo = torpedo || category == "TORPEDO";
+      }
+    // (what shoots missiles down is a bolt or a flare; Cybran's nano darts count as missiles, but glow along all their length)
+    if (called({"antimissile", "nanodart"}) || torpedo) kind.missile = false;
+    if (called({"antinuke"})) strategic = false;  // (an interceptor: a small rocket's flame)
+  }
+  float harm = 0;
+  if (!effect && !unit.empty() && readBlueprint) {
+    auto [weapons, first] = shotHarm_.try_emplace(p.launcher);
+    BpValue from;
+    if (first && readBlueprint(unit, &from))
+      for (const BpValue& w : from["Weapon"].items)
+        weapons->second.emplace_back(lower(w["ProjectileId"].StringOr(std::string())), static_cast<float>(w["Damage"].NumberOr(0)));
+    for (const auto& [shot, damage] : weapons->second)
+      if (shot == path) harm = std::max(harm, damage);
+  }
+  // (not known - a shell a shell threw, a mod's script's own, debris - a middling shell's)
+  // (and not under a small shell's from a damage of 30 on, so that its colour shows on the water: a red dart's red)
+  const float power = harm <= 0 ? 0.35f : std::max(std::sqrt(std::min(harm / 1000.0f, 1.0f)), harm >= 30 && !torpedo ? 0.3f : 0.0f);
+  kind.strength = kind.fire ? 1.0f : kind.missile ? 0.4f : power * (torpedo ? 0.5f : 1.0f);
+  kind.reach = kind.fire ? 6.0f : kind.missile ? (strategic ? 6.0f : 1.2f + 1.3f * power) : 2.5f + 4.5f * power;
+  const auto filesRead = std::chrono::steady_clock::now();
+  if (models_) {  // (the very model the world draws it by: World::AddFrame)
+    const bool original = p.original || !ribbons_->remastered;
+    const Model* own = unit.empty() || original ? nullptr : models_->ShotByUnit((*frame.blueprints)[p.blueprint], unit);
+    kind.body = own && own->ok ? own : models_->Blueprint((*frame.blueprints)[p.blueprint], original, std::string(), effect);
+    if (kind.body && !kind.body->ok) kind.body = nullptr;
+  }
+  static const bool say = std::getenv("MOHO64_DEBUG_SHOTGLOW") != nullptr;
+  if (say) printf("render: shot kind: %s of %s: %s, damage %.0f, strength %.2f, reach %.1f, %zu lights of its own, %.2f ms for its blueprints and %.2f for its model\n", path.c_str(), unit.c_str(),
+                  kind.fire ? "fire" : kind.missile ? "missile" : torpedo ? "torpedo" : effect ? "debris" : "shell", harm, kind.strength, kind.reach,
+                  kind.body ? kind.body->lights.size() : 0, std::chrono::duration<double, std::milli>(filesRead - began).count(),
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - filesRead).count());
+  return kind;
+}
+
+// [shotlight] The light of this frame's shots in flight. Of shots flying close together (a salvo) one lights a pace of
+// ground, the strongest, the first of those alike; at most 400 lights.
+void Effects::LightShots(const Frame& frame) {
+  if (!frame.blueprints) return;  // (a frame taken mid-change)
+  if (shotKindsRemastered_ != ribbons_->remastered) shotKinds_.clear(), shotKindsRemastered_ = ribbons_->remastered;
+  struct Lit {
+    uint32_t index;
+    const ShotKind* kind;
+    const ShotGlow* glow;
+    float strength;
+  };
+  auto most = [](Vec3 c) { return std::max({c.x, c.y, c.z}); };
+  std::vector<Lit> lit;
+  static const ShotGlow none{};
+  for (uint32_t i = 0; i < frame.projectiles.size(); ++i) {
+    const FrameProjectile& p = frame.projectiles[i];
+    if (!p.seen || p.blueprint >= frame.blueprints->size()) continue;
+    const auto found = shotGlow_.find(i);
+    const ShotGlow& g = found == shotGlow_.end() ? none : found->second;
+    const bool glows = most(g.color) >= 0.02f || most(g.trail) >= 0.02f;
+    // (what neither glows nor is a shot - debris - asks for nothing; a missile's model may have a light of its own)
+    if (!glows && (*frame.blueprints)[p.blueprint].compare(0, 9, "/effects/") == 0) continue;
+    const ShotKind& kind = ShotKindOf(frame, p);
+    const bool listed = kind.body && !kind.body->lights.empty();
+    if (!glows && !listed) continue;
+    const bool flies = p.velocity[0] * p.velocity[0] + p.velocity[1] * p.velocity[1] + p.velocity[2] * p.velocity[2] >= 1;
+    if (!flies && !(listed && kind.missile)) continue;  // (the UEF's slices of light stand; a missile's engine burns before it rises)
+    if (kind.strength < 0.08f && !listed) continue;     // (flak and the small quick guns: no light worth the name)
+    lit.push_back({i, &kind, &g, kind.strength * kind.reach});
+  }
+  std::sort(lit.begin(), lit.end(), [&](const Lit& a, const Lit& b) {
+    return a.strength != b.strength ? a.strength > b.strength : frame.projectiles[a.index].id < frame.projectiles[b.index].id;
+  });
+  // (as bright as its colour is strong, in the colour's own hue)
+  auto tint = [&](Vec3 c) { return c * (std::min(most(c) * 3, 1.0f) / std::max(most(c), 1e-3f)); };
+  const float all = shotLight * lights_->night;
+  for (const Lit& l : lit) {
+    if (shotLights >= 400) break;
+    const FrameProjectile& p = frame.projectiles[l.index];
+    const uint64_t cell = (static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(std::floor(p.position[0] / 3.0f)))) << 32) |
+                          static_cast<uint32_t>(static_cast<int32_t>(std::floor(p.position[2] / 3.0f)));
+    if (!shotCells_.insert(cell).second) continue;
+    const ShotKind& kind = *l.kind;
+    const Vec3 at = V(p.position), velocity = V(p.velocity);
+    const Quat turn = Q(p.orientation);
+    const float speed = Length(velocity);
+    const Vec3 way = speed >= 1 ? velocity * (1 / speed) : Rotate(turn, Vec3{0, 0, 1});
+    const bool trails = most(l.glow->trail) >= 0.02f;
+    Vec3 back = at;  // (where its trail begins)
+    if (kind.body && !kind.body->lights.empty()) {  // (its model says where its flames are, how far and in which colour they light; as World::AddLamps has them)
+      const float scale = p.sized ? p.size[2] : kind.body->scale;
+      for (const ModelLight& f : kind.body->lights) {
+        Vec3 place = f.place, along = f.direction;
+        if (f.bone >= 0 && static_cast<size_t>(f.bone) < kind.body->bones.size()) {
+          const ModelBone& bone = kind.body->bones[static_cast<size_t>(f.bone)];
+          place = bone.position + Rotate(bone.rotation, place);
+          along = Rotate(bone.rotation, along);
+        }
+        place = at + Rotate(turn, place * scale);
+        along = f.cone > 0 ? Rotate(turn, along) : way * -1.0f;
+        lights_->AddBeam(place, f.radius * scale, f.color * (0.5f * f.strength * all), along, f.cone > 0 ? f.cone : 100.0f, f.cone > 0 ? f.glow : 0.15f, &at, &at, 0, false);
+        ++shotLights;
+        back = place;
+      }
+    } else if (kind.missile) {
+      const Vec3 flame = most(l.glow->color) >= 0.02f ? l.glow->color : l.glow->trail;
+      back = at - way * (kind.body ? std::max(-kind.body->boundsMin.z, 0.0f) * (p.sized ? p.size[2] : kind.body->scale) : 0.2f);
+      lights_->AddBeam(back, kind.reach, tint(flame) * (kind.strength * all), way * -1.0f, 100.0f, 0.15f, &at, &at, 0, false);
+      ++shotLights;
+    } else {
+      // (a shell's: all that glows on it and behind it together, as it is seen; one laid over the other adds)
+      const float reach = kind.fire ? kind.reach * std::clamp(l.glow->scale, 0.8f, 2.0f) : kind.reach;
+      lights_->Add(at, reach, tint(l.glow->color + l.glow->trail) * (1.1f * kind.strength * all));
+      ++shotLights;
+    }
+    // (its trail's own light, where something else than the trail lights its head - a flame, a glow: white in front, red
+    // behind - half as far and a third as strong)
+    if (trails && (kind.missile || most(l.glow->color) >= 0.02f) && speed >= 1) {
+      lights_->Add(back - way * std::clamp(speed * 0.06f, 0.6f, 2.0f), std::max(kind.reach * 0.6f, 1.5f), tint(l.glow->trail) * (0.35f * kind.strength * all));
+      ++shotLights;
+    }
+  }
 }
 
 // [fxthreads] May this effect's Step run on another thread: does it touch nothing other effects or the frames' thread use?
@@ -1077,7 +1234,7 @@ bool Effects::StepsAlone(const Effect& e, const Frame& frame) const {
     if (drawnMoves && drawnAt && !drawnAhead_.count(e.entity)) return false;
   }
   if (shotLight > 0 && projectileAt_.count(e.entity)) {
-    if (e.glows < 0) return false;
+    if (e.glows < 0 || e.glowDrawn != shotKinds) return false;
     if (e.kind == Kind::Trail && e.glowTracers != ribbons_->tracers) return false;
   }
   return true;
@@ -1171,6 +1328,8 @@ uint64_t Effects::StateHash() const {
   }
   h.Add(static_cast<uint64_t>(shotGlow_.size()));
   for (const auto& g : shotGlow_) h.Add(g.first), h.Add(g.second.color), h.Add(g.second.scale), h.Add(g.second.count);
+  if (shotKinds)  // [shotlight]
+    for (const auto& g : shotGlow_) h.Add(g.second.trail);
   h.Add(stillSkipped), h.Add(unlistedHidden), h.Add(shotLights), h.Add(stillNot_[0]), h.Add(stillNot_[1]), h.Add(stillNot_[2]);
   particles_->HashInto(&h);
   ribbons_->HashInto(&h);
@@ -1271,7 +1430,8 @@ void Effects::Update(double tick, const Frame& frame) {
   // flying close together (a salvo) one light to a pace of ground, the others' being the same light.
   CpuTimes::Part("effects: shots' lights");  // [fxparts]
   shotCells_.clear();
-  for (const auto& g : shotGlow_) {
+  if (shotKinds && shotLight > 0) LightShots(frame);  // [shotlight]
+  else for (const auto& g : shotGlow_) {
     if (shotLights >= 400 || g.first >= frame.projectiles.size()) break;
     const FrameProjectile& p = frame.projectiles[g.first];
     if (p.velocity[0] * p.velocity[0] + p.velocity[1] * p.velocity[1] + p.velocity[2] * p.velocity[2] < 1) continue;
