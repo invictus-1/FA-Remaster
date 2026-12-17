@@ -1875,7 +1875,7 @@ class World {
   gfx::Texture brackets_[4][4];
   bool haveBrackets_ = false;
   void LoadBrackets();
-  void AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model);
+  void AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model, bool inAir);
   int lampUnits_ = 0, lampUnitsBefore_ = 0;  // units whose lamps were lit this frame, and the frame before
   FlatMap<uint32_t> lampSquares_;  // lamps lit this frame per small square of ground: beams, others
   // [nightlight] (steadyLamps) the lamps of this frame as AddLamps placed them, lit by FlushLamps once all are in; each
