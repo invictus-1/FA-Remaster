@@ -583,8 +583,10 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   variant (`ui/data/hook/lua/mods.lua`). A replay played back with `MOHO64_FINGERPRINT` set writes that file, line for
   line as the recorded game's `.fp` (`--replay-out`). `--m28 original`:
   the original, without the variant. `--our-mods <folder>`: the folder holding `m28-variant`; without it, `mods`
-  beside the program and `../mods` (the source tree). A game in a window runs its simulation on the machine's cores
-  (`MOHO64_THREADS`, when set, decides; runs without a window keep 1).
+  beside the program and `../mods` (the source tree). A game in a window runs its simulation on eight threads, or
+  the machine's own number where it has fewer. Where the L3 caches differ in size, its main thread runs on the
+  processors of the largest, the others too if that one serves eight cores or more. `MOHO64_THREADS` sets the count,
+  `MOHO64_PLACE` the place (`src/core/placement.h`); runs without a window keep 1 thread.
 - The first beats behind the loading screen (ours, a host deviation; Chris, 2026-10-28, "move M28's work into the
   load", the engine's request in `docs/engine-answers.md`): a lobby's game without prebuilt units (`PrebuiltUnits` not
   "On") in a window runs beats 2..29 behind the loading screen, unpaced, their syncs given to the scripts in order when

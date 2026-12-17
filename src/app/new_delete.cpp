@@ -49,6 +49,14 @@ static inline void Delete(void* p) noexcept {
   else mi_free(p);
 }
 
+// What a thread frees while it ends stays out of its hands. mimalloc gives an ending thread's memory back in a callback
+// that Windows runs before the thread's own thread_local objects are destroyed; a free from such an object then found its
+// memory without an owner, took it for the thread once more (abandoned_reclaim_on_free) and made the thread a new heap
+// that nobody closes: 3 to 13 GB held by threads long gone, 8 s after a load (the ui's finding, 2026-12-17; private
+// memory 20 s after the same start: 6.7 to 16.4 GB, without it 6.0 to 6.3). MIMALLOC_ABANDONED_RECLAIM_ON_FREE in the
+// environment still decides.
+static const bool noReclaimOnFree = (mi_option_set_default(mi_option_abandoned_reclaim_on_free, 0), true);
+
 void* operator new(std::size_t n) { return New(n); }
 void* operator new[](std::size_t n) { return New(n); }
 void* operator new(std::size_t n, const std::nothrow_t&) noexcept {

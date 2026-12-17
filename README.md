@@ -302,7 +302,7 @@ new games, never while a replay plays. Every such case is listed in
 ### Several cores
 
 The original runs its simulation on one core. Here the parts of a beat that can be worked out ahead
-(path searches, steering, aiming, intel and more) run on all cores while the beat runs, and their
+(path searches, steering, aiming, intel and more) run on several cores while the beat runs, and their
 results are used only where they are exactly what the one-core order would produce; a check mode
 recomputes every one of them and compares. In big battles this is on by default; small games, where it
 would cost more than it saves, keep it off. Every replay must play identically on one core and on all

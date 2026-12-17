@@ -5,7 +5,8 @@
 // 96 MB L3 on logical processors 0-15 and a 32 MB L3 on 16-31; a sim on the small-cache half ran about 40% slower,
 // memory supcomlab-pc-9950x3d-ccd), the sim's thread and its worker pool can be kept on the processors of the largest
 // L3. MOHO64_PLACE (read once):
-//   sim  (the default)  the sim's thread there, the workers anywhere (the operating system's choice)
+//   sim                 the sim's thread there, the workers anywhere (the operating system's choice); the default of
+//                       every program but a player's game (UsePlayerPlacement below)
 //   all                 the sim's thread and the pool's workers on the big-cache processors; the pool takes at most
 //                       as many threads as those processors (more would only queue there)
 //   off                 nothing pinned (as before 2026-11-03)
@@ -13,7 +14,7 @@
 // there), every mode leaves the threads where the operating system puts them.
 // Measured 2026-11-03 (Chris's big-test game, 32 threads asked, beats 19000-24000 = 30-40 game min, two rounds in
 // other orders on a busy PC): off 67.7 / 64.1 ms a beat, all 46.6 / 58.4, sim 53.0 / 48.5. The sim's thread is what
-// matters; "sim" is as fast as "all" and leaves the big-cache half room for a live game's frame and render threads.
+// matters. (With 32 threads. A pool of 8 on the big-cache half, measured 2026-12-15 / 16: UsePlayerPlacement.)
 #pragma once
 
 #include <cstdint>
@@ -23,6 +24,13 @@ namespace moho::place {
 
 enum class Mode { kOff, kSim, kAll };
 Mode ModeFromEnvironment();
+
+// A player's game, set by its host before the first Sim is made (Chris, 2026-12-17): the mode where MOHO64_PLACE is unset
+// becomes "all" if the largest L3 serves at least 8 physical cores (else it stays "sim"). The answer is how many threads
+// its pool takes where MOHO64_THREADS is unset: 8, or all the machine's when it has fewer (0: unknown). Measured on his
+// 9950X3D, quiet, against all 32 threads with "sim" (2026-12-15 / 16): eight M28 armies to beat 30,000 at the same speed,
+// a live picture's frames the same, about a third less processor time.
+int UsePlayerPlacement();
 
 // The big-cache processors' mask (bit i = logical processor i of group 0) and their count; 0 when there is no such
 // half (one L3 size, no information, more than one processor group, or not Windows).
