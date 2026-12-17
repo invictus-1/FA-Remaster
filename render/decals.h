@@ -289,7 +289,11 @@ class Decals {
 
   // A mark for this frame only, drawn in its own colours whatever the light (the ring under a
   // selected unit). Forgotten after the next Draw.
-  void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading);
+  // [seamarks] `ofUnit`: a unit's (its brackets). Where the ground under it is under water it is drawn after the water
+  // (the Draw with `overWater`): on the water's surface, or, about a unit under it, level with the unit. As the original's,
+  // which draws its brackets after the water, flat at the unit's own height (0x7f952e after 0x7f94cd; the water writes no
+  // depth). Laid on the ground alone, a ship in deep water had none, and one near a shore had them on the sea bed.
+  void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit = false);
   // The map's water: its depth picture and colour ramp (Terrain::WaterMap, WaterRamp) and the map's
   // size in world units. Pictures lying under water are then tinted as the ground there is.
   void SetWater(gfx::Texture waterMap, gfx::Texture waterRamp, float mapWidth, float mapHeight) {
@@ -325,7 +329,8 @@ class Decals {
   // target); `sceneDepth` is the scene's depth with the ground in it. `overWater`: the second
   // drawing, after the water: only the "Water Albedo" decals' parts that lie over water.
   void Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now, bool overWater = false);
-  bool AnyWater() const { return waterDecals_ > 0; }
+  void PrepareRide();  // [seamarks] its pipeline for the lifted waves ahead of the first mark there (World::Render's [prebuild])
+  bool AnyWater() const { return waterDecals_ > 0 || !seaMarks_.empty(); }
 
   float glow = 2.5f;  // the modern look's brightness of a light on the ground (as Particles::glow)
   int drawn = 0;  // in the last Draw
@@ -340,6 +345,7 @@ class Decals {
     float seconds;
     bool normal = false;
     bool mark = false;
+    bool ofUnit = false;  // [seamarks] (a mark: a unit's)
     bool water = false;  // a "Water Albedo" decal
     uint32_t id = 0;     // (laid by Add: from 1)
     float snowAtBirth = 0;  // snowFallen_ when it was laid (see `snowLying`)
@@ -401,6 +407,7 @@ class Decals {
   std::vector<Decal> decals_;
   std::vector<Deposit> deposits_;
   std::vector<Decal> marks_;  // this frame's
+  std::vector<Decal> seaMarks_;  // [seamarks] those of them the Draw after the water draws too
   struct Visible {
     uint32_t texture, ramp, relief;
     int kind;  // drawn in this order: 0 pictures, 1 normal decals, 2 lights, 3 marks
@@ -431,6 +438,7 @@ class Decals {
   void Settle(Decal&& d);                          // (into its square; past mostSettled the oldest of all goes)
   void Unsettle(double now);                       // (settleScars turned off: all back among the others)
   // A decal as the shader draws it this frame, or false: not in view, beyond its cutoff, or not yet there.
+  bool SeaMark(const Decal& d) const;  // [seamarks]
   bool Show(const Decal& d, const View& view, double now, bool overWater, Visible* out);
   std::vector<Visible> settledVisible_;       // this frame's settled pictures, in the order they are laid
   std::vector<Visible> settledDents_;         // this frame's settled dents in view (drawn by Draw as before)
