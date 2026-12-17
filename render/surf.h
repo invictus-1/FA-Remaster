@@ -360,6 +360,9 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   }
   s.film = h <= 0 ? 1 : found ? exp(-since * kSurfFilmDrains) : 0;  // (under the water's level: bared by a trough a moment)
   s.wet = max(s.wet, s.film);
+  // [cliffline] (it lies on a beach; off a rock face it has run at once. A full one on a cliff that faces away from the eye
+  // mirrored the sky at its strongest, a pale ruled line along the cliff's foot. Whole up to 32 degrees, none from 53 on)
+  s.film *= smoothstep(0.6, 0.85, s.up.y);
   return s;
 }
 
