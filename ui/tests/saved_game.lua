@@ -88,6 +88,9 @@ local function View(s) return s and string.format("%.0f %.0f %.0f", s.Focus[1], 
 local function Right()
     return import('/lua/ui/game/worldview.lua').viewRight and View(GetCamera('WorldCamera2'):SaveSettings()) or "none"
 end
+local function Second()  -- (MOHO64UI_HEADS=2: the second window's view)
+    return GetNumRootFrames() > 1 and View(GetCamera('CameraHead2'):SaveSettings()) or "none"
+end
 local function Spot() return View(import('/lua/usercamera.lua').RemasterSpotsToSave()[3]) end
 local function Positions()
     local all = {}
@@ -130,8 +133,8 @@ local function Written(file)
 end
 local function Keep()
     local music, seconds = Music()
-    LOG("TEST note saved with: right view " .. Right() .. ", spot " .. Spot() .. ", recall " .. Recall() .. ", music " .. music .. " at " .. seconds .. " s")
-    SetPreference(key, {positions = Positions(), right = Right(), spot = Spot(), recall = Recall(), music = music, seconds = seconds, tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
+    LOG("TEST note saved with: right view " .. Right() .. ", second window " .. Second() .. ", spot " .. Spot() .. ", recall " .. Recall() .. ", music " .. music .. " at " .. seconds .. " s")
+    SetPreference(key, {second = Second(), positions = Positions(), right = Right(), spot = Spot(), recall = Recall(), music = music, seconds = seconds, tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
         armies = table.getn(GetArmiesTable().armiesTable), objectives = table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {})})
 end
 
@@ -153,6 +156,7 @@ ForkThread(function()
         check("group 2 is back", Group("2"), was.two)
         check("the camera is back", Camera(), was.camera)
         check("the split screen's right view is back", Right(), was.right)
+        if GetNumRootFrames() > 1 then check("the second window's view is back", Second(), was.second) end
         check("the camera spot is the save's", Spot(), was.spot)
         check("the camera positions are the save's", Positions(), was.positions)
         check("why no recall may be asked for", Recall(), was.recall)
@@ -254,6 +258,13 @@ ForkThread(function()
         s.Zoom = 90
         s.Focus = Vector(s.Focus[1] + 60, s.Focus[2], s.Focus[3] + 40)
         GetCamera('WorldCamera2'):RestoreSettings(s)
+        if GetNumRootFrames() > 1 then
+            s.Zoom = 70
+            s.Focus = Vector(s.Focus[1] - 150, s.Focus[2], s.Focus[3] - 90)
+            GetCamera('CameraHead2'):RestoreSettings(s)
+            WaitFrames(2)
+            check("the second window's view stands elsewhere", Second() ~= "none" and Second() ~= Right(), true)
+        end
         spots.SaveCameraPosition(3)
         import('/lua/ui/game/zoomslider.lua').SaveCameraPos()
     end

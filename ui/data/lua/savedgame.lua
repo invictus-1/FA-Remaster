@@ -30,7 +30,7 @@ function Collect()
         local left = timer.left - (GameTick() - timer.at) / 10
         if left > 0 then state.timer = left end
     end
-    state.split = import('/lua/ui/game/borders.lua').mapSplitState and true or nil
+    state.split = Part("split screen", function() return import('/lua/ui/game/borders.lua').mapSplitState and true end)
     state.cameras = Part("cameras", function()  -- (the other views': the split screen's right half, the second window)
         local cameras = {}
         for name, _ in import('/lua/ui/game/worldview.lua').MapControls do
