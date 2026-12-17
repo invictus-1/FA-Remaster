@@ -803,6 +803,8 @@ void Decals::ForgetGame(uint32_t lastOfMap, size_t depositsOfMap) {
   marks_.clear();
   seaMarks_.clear();
   airMarks_.clear();
+  marksBefore_ = {};
+  changedMarks_.clear();
   pads_.clear();
   scars_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.scar; }));
   waterDecals_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.water; }));
@@ -886,10 +888,12 @@ bool Decals::AddNormal(const std::string& texture, Vec3 centre, float sizeX, flo
   return true;
 }
 
-void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit, const Vec3* flyingUp) {
+void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit, const Vec3* flyingUp, uint64_t name, Vec3 place) {
   Decal d{texture, {}, centre, sizeX * 0.5f, sizeZ * 0.5f, heading, 0, 0, 0};
   d.mark = true;
   d.ofUnit = ofUnit;
+  d.markName = name;
+  d.place = place;
   if (flyingUp) {
     d.inAir = true;
     d.up = *flyingUp;
@@ -1103,6 +1107,56 @@ void Decals::DrawInAir(const View& view, const Camera& camera, gfx::Texture scen
   airOnly_ = false;
 }
 
+// [markwhole] The units' marks of this frame against those of the view's frame before: new ones (for four frames; a moved one
+// is new) and gone ones (for two) are the changed. A flying one's the mask sees by itself (DrawInAir) while it is there.
+void Decals::TrackMarks() {
+  const uint32_t frame = ++marksBefore_.frame;
+  changedMarks_.clear();
+  seenNow_.clear();
+  marksKept_.clear();
+  for (const Decal& d : marks_) {
+    if (!d.markName) continue;
+    seenNow_.push_back({d.markName, frame, frame, {d.place.x, d.place.y, d.place.z, d.heading}, static_cast<uint32_t>(marksKept_.size())});
+    marksKept_.push_back(d);
+  }
+  auto byName = [](const MarkSeen& a, const MarkSeen& b) { return a.name < b.name; };
+  std::sort(seenNow_.begin(), seenNow_.end(), byName);
+  const size_t shown = seenNow_.size();
+  size_t at = 0;
+  for (const MarkSeen& before : marksBefore_.seen) {
+    while (at < shown && seenNow_[at].name < before.name) ++at;
+    if (at < shown && seenNow_[at].name == before.name) {
+      MarkSeen& now = seenNow_[at];
+      if (before.last + 1 == frame && std::equal(now.place, now.place + 4, before.place)) now.first = before.first;
+    } else if (frame - before.last <= 2) {
+      seenNow_.push_back(before);
+      seenNow_.back().mark = static_cast<uint32_t>(marksKept_.size());
+      marksKept_.push_back(marksBefore_.marks[before.mark]);
+      changedMarks_.push_back(marksKept_.back());
+    }
+  }
+  for (size_t i = 0; i < shown; ++i) {
+    const Decal& d = marksKept_[seenNow_[i].mark];
+    if (frame - seenNow_[i].first < 4 && !d.inAir) changedMarks_.push_back(d);
+  }
+  if (seenNow_.size() > shown) std::sort(seenNow_.begin(), seenNow_.end(), byName);
+  marksBefore_.seen.swap(seenNow_);
+  marksBefore_.marks.swap(marksKept_);
+}
+
+void Decals::DrawChanged(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now) {
+  View bright = view;
+  bright.constants.falling[3] = 1e3f;  // (a mark's colour times the night's dimming: far from any picture's, by day or night)
+  const bool air = Usable(air_);
+  for (int flying = 0; flying < (air ? 2 : 1); ++flying) {
+    changedOnly_ = true;
+    airOnly_ = flying == 1;
+    Draw(bright, camera, sceneDepth, now, true);
+  }
+  changedOnly_ = airOnly_ = false;
+  changedMarks_.clear();
+}
+
 void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now, bool overWater) {
   wall_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();  // [settled]
   if (!overWater) {
@@ -1146,9 +1200,16 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       visible_.push_back(dent);
     }
   }
-  const std::vector<Decal>& marks = !overWater ? marks_ : airOnly_ ? airMarks_ : seaMarks_;  // [seamarks]
-  for (size_t which = airOnly_ ? decals_.size() : 0; which < decals_.size() + marks.size(); ++which) {
+  const std::vector<Decal>& marks = !overWater ? marks_ : changedOnly_ ? changedMarks_ : airOnly_ ? airMarks_ : seaMarks_;  // [seamarks]
+  for (size_t which = airOnly_ || changedOnly_ ? decals_.size() : 0; which < decals_.size() + marks.size(); ++which) {
     const Decal& d = which < decals_.size() ? decals_[which] : marks[which - decals_.size()];
+    if (changedOnly_) {  // [markwhole] (both of its drawings at once: on the ground, and what of it the water's takes)
+      Visible part;
+      if (d.inAir != airOnly_) continue;
+      if (!airOnly_ && Show(d, view, now, false, &part)) visible_.push_back(part);
+      if ((airOnly_ || SeaMark(d)) && Show(d, view, now, true, &part)) visible_.push_back(part);
+      continue;
+    }
     if (overWater ? !airOnly_ && !d.water && !d.ofUnit : d.inAir) continue;
     // [tarmac] a pad the visuals track has a material for: drawn in it (Tarmacs), its "_normals" twin not at all
     if (pads && d.tarmac >= 0 && TarmacMaterial(d) >= 0) {
@@ -1176,7 +1237,7 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
     }
   }
   // [seamarks] (those that reach the water wait for the Draw after it)
-  (airOnly_ ? airMarks_ : seaMarks_).clear();
+  if (!changedOnly_) (airOnly_ ? airMarks_ : seaMarks_).clear();
   if (!overWater) {
     airMarks_.clear();
     for (const Decal& d : marks_)

@@ -295,7 +295,8 @@ class Decals {
   // depth). Laid on the ground alone, a ship in deep water had none, and one near a shore had them on the sea bed. `flyingUp`: a flying
   // unit's, its own up: the mark lies in the unit's plane at its height, banking with it (DrawInAir), with water on the map or
   // without.
-  void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit = false, const Vec3* flyingUp = nullptr);
+  void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit = false, const Vec3* flyingUp = nullptr,
+               uint64_t name = 0, Vec3 place = {0, 0, 0});
   // The map's water: its depth picture and colour ramp (Terrain::WaterMap, WaterRamp) and the map's
   // size in world units. Pictures lying under water are then tinted as the ground there is.
   void SetWater(gfx::Texture waterMap, gfx::Texture waterRamp, float mapWidth, float mapHeight) {
@@ -336,6 +337,19 @@ class Decals {
   // [seamarks] The flying units' marks, after what the upscaler takes as the solid scene (Post::KeepOpaque): they move with
   // their units over a ground that does not, which its mask then sees.
   bool AnyInAir() const { return !airMarks_.empty(); }
+  // [markwhole] For the temporal upscaler, which brought a new bracket in over some thirty frames: TrackMarks (before the
+  // Draw on the ground) compares the units' marks with this view's frame before, by their `name` (AddMark: the unit's and the
+  // piece's, not 0) and the unit's `place` and heading; those that have just come, moved or gone are drawn by DrawChanged,
+  // very bright, into the picture its reactive mask compares with (Post::BeginKept), so that the mask sees their shape.
+  struct MarkSeen {  // (the frames it was first and last seen in as it lies)
+    uint64_t name;
+    uint32_t first, last;
+    float place[4];
+    uint32_t mark;  // (in MarksBefore::marks)
+  };
+  void TrackMarks();
+  void DrawChanged(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now);
+  bool AnyChanged() const { return !changedMarks_.empty(); }
   void PrepareAir();  // its pipeline ahead of the first one (World::PrepareAhead)
   void DrawInAir(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now);
 
@@ -354,6 +368,8 @@ class Decals {
     bool mark = false;
     bool ofUnit = false, inAir = false;  // [seamarks] (a mark: a unit's; a flying one's, and its up)
     Vec3 up{0, 1, 0};
+    uint64_t markName = 0;  // [markwhole] (AddMark)
+    Vec3 place{0, 0, 0};
     bool water = false;  // a "Water Albedo" decal
     uint32_t id = 0;     // (laid by Add: from 1)
     float snowAtBirth = 0;  // snowFallen_ when it was laid (see `snowLying`)
@@ -420,6 +436,21 @@ class Decals {
   std::vector<Decal> marks_;  // this frame's
   std::vector<Decal> seaMarks_, airMarks_;  // [seamarks] those of them the Draw after the water draws too; the flying units'
   bool airOnly_ = false;
+  std::vector<Decal> changedMarks_;  // [markwhole]
+  bool changedOnly_ = false;
+
+ public:
+  struct MarksBefore {  // [markwhole] a view's units' marks of its frame before (World::SwapView), by name
+    std::vector<MarkSeen> seen;
+    std::vector<Decal> marks;
+    uint32_t frame = 0;
+  };
+  void SwapView(MarksBefore& other) { std::swap(marksBefore_, other); }
+
+ private:
+  MarksBefore marksBefore_;
+  std::vector<MarkSeen> seenNow_;
+  std::vector<Decal> marksKept_;
   struct Visible {
     uint32_t texture, ramp, relief;
     int kind;  // drawn in this order: 0 pictures, 1 normal decals, 2 lights, 3 marks
