@@ -779,8 +779,12 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // ([shipwaves] the ships' part of them stronger, and under a storm's clouds too, by the sky's brighter side; `overcast`:
   // the clouds' shadow alone, under a closed sky: not a hull's or a cliff's on a fair day)
   float shipRelief = shipWaves * (1 - 0.75 * shipFoam), overcast = 0;
-  [branch] if (shipWaves > 0 || shipFoam > 0) overcast = (1 - CloudShadow(i.world)) * smoothstep(0.6, 0.9, skyClouds.x);
-  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * (shadow * (1 + 1.5 * shipRelief) + overcast * 3.0 * shipRelief), -0.45, 0.45);
+  float sunny = shadow;
+  [branch] if (shipWaves > 0 || shipFoam > 0) {  // (in a branch: without ships' waves the same numbers to the last bit)
+    overcast = (1 - CloudShadow(i.world)) * smoothstep(0.6, 0.9, skyClouds.x);
+    sunny = shadow * (1 + 1.5 * shipRelief) + overcast * 3.0 * shipRelief;
+  }
+  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * sunny, -0.45, 0.45);
 #endif
   // [relief] (Ocean::relief: oceanLook5.x) the water's own colour lit by the waves' faces: those toward the sun (by night the
   // moon) take more of its light and those away from it less (the cosine on the face, `relief` of the way from the level
@@ -1053,10 +1057,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if WINTER
   // (winter water: the foam greyer, none on the ice and slush, which lie over the water)
   foam *= 1 - ice.cover;
-  color = lerp(color, (light + lamps) * (0.85 * (1 - 0.3 * winterWater.x)) * shipWhite, foam * 0.94);
+  float3 foamLight = (light + lamps) * (0.85 * (1 - 0.3 * winterWater.x));
+  [branch] if (shipWhite > 1) foamLight *= shipWhite;
+  color = lerp(color, foamLight, foam * 0.94);
   color = lerp(color, ice.albedo * (light + lamps), ice.cover);
 #else
-  color = lerp(color, (light + lamps) * 0.85 * shipWhite, foam * 0.94);
+  float3 foamLight = (light + lamps) * 0.85;
+  [branch] if (shipWhite > 1) foamLight *= shipWhite;
+  color = lerp(color, foamLight, foam * 0.94);
 #endif
 #if OCEAN
   // [whitecaps] (white where fresh, greyer as it ages; nothing mirrored and no glint where it lies). Lit as the matt white it
