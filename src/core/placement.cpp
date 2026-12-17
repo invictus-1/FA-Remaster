@@ -1,9 +1,12 @@
 // core/placement.h: the sim's threads on the processors of the largest last-level cache.
 #include "core/placement.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -75,16 +78,23 @@ bool Pin() {
   return false;
 #endif
 }
+
+std::atomic<Mode> g_unset{Mode::kSim};  // the mode where MOHO64_PLACE says nothing
 }  // namespace
 
 Mode ModeFromEnvironment() {
+  static const char* const v = std::getenv("MOHO64_PLACE");
   static const Mode m = [] {
-    const char* v = std::getenv("MOHO64_PLACE");
     if (!v || !*v || !std::strcmp(v, "sim")) return Mode::kSim;
     if (!std::strcmp(v, "all")) return Mode::kAll;
     return Mode::kOff;  // "off" (and anything else)
   }();
-  return m;
+  return v && *v ? m : g_unset.load(std::memory_order_relaxed);
+}
+
+int UsePlayerPlacement() {
+  g_unset.store(Mode::kAll, std::memory_order_relaxed);
+  return std::min(static_cast<int>(std::thread::hardware_concurrency()), 8);
 }
 
 uint64_t BigCacheMask() { return Get().bigMask; }

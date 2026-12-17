@@ -24,6 +24,13 @@ namespace moho::place {
 enum class Mode { kOff, kSim, kAll };
 Mode ModeFromEnvironment();
 
+// A player's game, set by its host before the first Sim is made (Chris, 2026-12-17): the mode where MOHO64_PLACE is unset
+// becomes "all", and the answer is how many threads its pool takes where MOHO64_THREADS is unset: 8, or all the
+// machine's when it has fewer (0: unknown). Measured on his 9950X3D, quiet, against all 32 threads with "sim"
+// (2026-12-15 / 16): eight M28 armies to beat 30,000 at the same speed, a live picture's frames the same, about a third
+// less processor time.
+int UsePlayerPlacement();
+
 // The big-cache processors' mask (bit i = logical processor i of group 0) and their count; 0 when there is no such
 // half (one L3 size, no information, more than one processor group, or not Windows).
 uint64_t BigCacheMask();
