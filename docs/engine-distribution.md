@@ -5,8 +5,10 @@ around this. Anything in today's code that conflicts is listed in section 3 and 
 quietly.
 
 ## 1. The model
-- **One installer exe.** It installs to its own folder and starts straight into the game, like stock Supreme
-  Commander: no launcher, no lobby client, no FAF-style loading screen.
+- **One installer exe, and a launcher it installs** (decided 2026-12-17, built and tested right before the first
+  release; until then nothing of it exists). The launcher checks for updates, manages what is installed and is the
+  place everything starts from. The game itself still starts straight into its own menu: no lobby client, no
+  FAF-style loading screen.
 - **Only our own files ship**: the engine and our assets (models, textures, sounds, interface). No original Gas
   Powered Games file is shipped.
 - **The player's own game.** On first run the program finds the player's Forged Alliance install (Steam first, from
