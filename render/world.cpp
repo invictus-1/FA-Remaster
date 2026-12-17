@@ -5145,7 +5145,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (veiled) {  // ([stealthlook] its veil, after its wear: Wear takes the model added last)
         // [violetveil] (a Cybran unit's: the original's violet crackle; the others' the pale cyan shimmer)
         const bool violet = violetVeil && UnitFaction(blueprint) == "cybran";
-        const Vec3 tint = violet ? Vec3{0.46f, 0.30f, 0.95f} : Vec3{0.35f, 0.62f, 0.78f};
+        Vec3 tint = violet ? Vec3{0.46f, 0.30f, 0.95f} : Vec3{0.35f, 0.62f, 0.78f};
+        if (violet && blueprint.size() == 7 && (blueprint[0] | 32) == 'u' && (blueprint[1] | 32) == 'r' && (blueprint[2] | 32) == 'l' && blueprint.compare(3, 4, "0401") == 0) tint = tint * scathisVeil;  // [scathisstealth]
         // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
         // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
         // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the

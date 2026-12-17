@@ -1316,6 +1316,7 @@ struct Options {
   float buildingGlow = -1;              // --building-glow ([buildingglow]; -1: its own, -2: old)
   float statusLights = -1;              // --status-lights ([statuslights]; -1: its own; old: 1)
   float hoverExhaust = -1;              // --hover-exhaust ([hoverglow]; -1: its own; old: 1)
+  float scathisStealth = -1;            // --scathis-stealth <share> ([scathisstealth]; -1: its own; 1: as before)
   float dustNight = -1;                 // --dust-night ([dustnight]; -1: its own; old: 1)
   float volumeNight = -1;               // --volume-night ([volnight]; -1: its own; old: 1)
   float volumeGlow = -1;                // --volume-glow ([volnight]; -1: its own)
@@ -2036,6 +2037,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--volume-night") o->volumeNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--dust-night") o->dustNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [dustnight]
+    else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
     else if (a == "--hover-exhaust") o->hoverExhaust = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hoverglow]
     else if (a == "--lamp-colour") o->lampsTeamColour = std::string(v) != "faction";  // [lampcolour]
     else if (a == "--head-lamp-colour") o->headLampColour = std::string(v) == "faction" ? 1 : std::string(v) == "team" ? 2 : 0;  // [headcolour]
@@ -3235,6 +3237,7 @@ int main(int argc, char** argv) {
   else if (opt.buildingGlow >= 0) world.hullBuildingGlow = opt.buildingGlow;
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
+  if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]
   if (opt.volumeGlow >= 0) world.volumes.glowUnit = opt.volumeGlow;  // [volnight]

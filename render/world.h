@@ -423,6 +423,10 @@ class World {
   // cyan veil: "Yes, violet") a Cybran unit's stealth veil is that violet crackle, on every Cybran unit hidden from radar. false:
   // the pale cyan veil on all, as before (viewer --veil-cyan).
   bool violetVeil = true;
+  // [scathisstealth] (Chris, 2026-12-16: "Tone it down", "Keep it toned down") that veil's light on the Scathis (URL0401)
+  // alone: over our darker hull it adds as much now as over the original's model (1: as before, viewer --scathis-stealth).
+  // The veil is ours in both: the original draws nothing for radar stealth itself.
+  float scathisVeil = 0.84f;
   struct StealthField {  // [stealthlook] (a radar stealth field of the player's side, this frame)
     float x, z, radius;
   };
