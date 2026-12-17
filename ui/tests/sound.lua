@@ -64,6 +64,31 @@ PauseSound("Music", false)
 check("and it goes on after", moho64ui_SoundMix(500) > 0.01, true)
 local battle = PlaySound(Sound({Bank = "Music", Cue = "Battle"}))
 check("a second piece of music plays", battle ~= nil, true)
+-- what plays and how far in it is, and a given piece from a given place (a saved game's music)
+moho64ui_SoundMix(2000)
+local piece, at = moho64ui_SoundWhere(battle)
+check("where it is: its wave, two seconds in", piece == moho64ui_SoundInfo().wave and at > 1.9 and at < 2.1, true)
+local pieces = {}
+for i = 1, 40 do  -- (the battle's pieces, by chance)
+    local other = PlaySound(Sound({Bank = "Music", Cue = "Battle"}))
+    pieces[moho64ui_SoundWhere(other)] = true
+end
+local right, count = true, 0
+for name in pieces do
+    local wave, seconds = moho64ui_SoundWhere(moho64ui_PlaySoundFrom(Sound({Bank = "Music", Cue = "Battle"}), name, 40))
+    right, count = right and wave == name and seconds == 40, count + 1
+end
+check("each of the battle's pieces from 40 s on", tostring(right) .. " " .. tostring(count > 1), "true true")
+local from = moho64ui_PlaySoundFrom(Sound({Bank = "Music", Cue = "Battle"}), piece, 100000)
+check("a place past its end is one inside it", ({moho64ui_SoundWhere(from)})[2] < 1000, true)
+local none = moho64ui_PlaySoundFrom(Sound({Bank = "Music", Cue = "Battle"}), "NoSuch#9", 40)
+check("a piece the cue does not have: one of its own from the start", ({moho64ui_SoundWhere(none)})[2], 0)
+check("no such cue: nil", moho64ui_PlaySoundFrom(Sound({Bank = "Music", Cue = "No_Such_Cue"}), piece, 1), nil)
+StopSound(none)
+check("one that is being stopped is nowhere", moho64ui_SoundWhere(none), nil)
+StopSound(none, true)
+moho64ui_SoundMix(500)
+battle = PlaySound(Sound({Bank = "Music", Cue = "Battle"}))
 -- a category's limit (SupCom.xgs; the review of 2026-11-09, toolkit M7): what a full category does with a new sound
 -- is the byte's bits above the low three (Music 0x11: the oldest goes; World 0x01: the new one is not played), and
 -- the limit counts sounds, a sound of several tracks once

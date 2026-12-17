@@ -1,6 +1,7 @@
 -- Saved games (ours: docs/ui-saveload.md). The case after "--" (/savecase):
 --   save:     a live game (--stage setup --session session_ai.lua --seed 7): at tick 300 two control groups, the camera
 --             moved, FAF's quick save; the game goes on to tick 900
+--             (also: the screen split with the right view elsewhere, a camera spot, the battle's music)
 --   load:     the front end (--stage frontend --lua ... --game-lua ...): the quick save loaded; the groups and the
 --             camera are back, the tick went on; played to tick 900
 --   ingame:   another live game (seed 8): at tick 100 FAF's quick load; then as load
@@ -82,6 +83,25 @@ local function Camera()
     local s = GetCamera('WorldCamera'):SaveSettings()
     return string.format("%.0f %.0f %.0f", s.Focus[1], s.Focus[3], s.Zoom)
 end
+-- The split screen's right view, camera spot 3, why no recall may be asked for, the music (its piece and the seconds in it)
+local function View(s) return s and string.format("%.0f %.0f %.0f", s.Focus[1], s.Focus[3], s.Zoom) or "none" end
+local function Right()
+    return import('/lua/ui/game/worldview.lua').viewRight and View(GetCamera('WorldCamera2'):SaveSettings()) or "none"
+end
+local function Second()  -- (MOHO64UI_HEADS=2: the second window's view)
+    return GetNumRootFrames() > 1 and View(GetCamera('CameraHead2'):SaveSettings()) or "none"
+end
+local function Spot() return View(import('/lua/usercamera.lua').RemasterSpotsToSave()[3]) end
+local function Positions()
+    local all = {}
+    for _, s in import('/lua/ui/game/zoomslider.lua').RemasterPositionsToSave().list do table.insert(all, View(s)) end
+    return table.concat(all, ", ")
+end
+local function Recall() return tostring(import('/lua/ui/game/diplomacy.lua').GetCannotRequestRecallReason()) end
+local function Music()
+    local m = import('/lua/usermusic.lua').RemasterMusicToSave()
+    return (m.battle and "battle " or "quiet ") .. tostring(m.wave), m.seconds or 0
+end
 -- FAF's save or load dialog as the Esc menu opens it, the name set and OK pressed
 local function Dialog(open, name)
     import('/lua/ui/dialogs/saveload.lua')[open](GetFrame(0), nil, "SaveGame")
@@ -112,7 +132,9 @@ local function Written(file)
     end, 2000)
 end
 local function Keep()
-    SetPreference(key, {tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
+    local music, seconds = Music()
+    LOG("TEST note saved with: right view " .. Right() .. ", second window " .. Second() .. ", spot " .. Spot() .. ", recall " .. Recall() .. ", music " .. music .. " at " .. seconds .. " s")
+    SetPreference(key, {second = Second(), positions = Positions(), right = Right(), spot = Spot(), recall = Recall(), music = music, seconds = seconds, tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
         armies = table.getn(GetArmiesTable().armiesTable), objectives = table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {})})
 end
 
@@ -133,9 +155,25 @@ ForkThread(function()
         check("group 1 is back", Group("1"), was.one)
         check("group 2 is back", Group("2"), was.two)
         check("the camera is back", Camera(), was.camera)
+        check("the split screen's right view is back", Right(), was.right)
+        if GetNumRootFrames() > 1 then check("the second window's view is back", Second(), was.second) end
+        check("the camera spot is the save's", Spot(), was.spot)
+        check("the camera positions are the save's", Positions(), was.positions)
+        check("why no recall may be asked for", Recall(), was.recall)
+        local music, seconds = Music()
+        LOG("TEST note the music: " .. music .. " at " .. seconds .. " s, saved at " .. tostring(was.seconds) .. " s")
+        check("the same music plays", music, was.music)
+        check("it goes on from its place", seconds >= (was.seconds or 0) and seconds < (was.seconds or 0) + 20, true)
         check("the game is not paused", SessionIsPaused(), false)
         check("the armies are known", table.getn(GetArmiesTable().armiesTable), was.armies)
         check("the objectives are back", table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {}), was.objectives)
+        check("the game's screen shows", WaitFor(function() return not gamemain.gameUIHidden end, 20000), true)
+        if was.right ~= "none" then
+            local views = import('/lua/ui/game/worldview.lua')
+            local left, right, width = views.viewLeft, views.viewRight, GetFrame(0).Width()
+            check("then the two views stand side by side", left.Left() < 1 and left.Right() <= right.Left() and right.Left() - left.Right() < 20
+                and math.abs(right.Right() - width) < 1 and math.abs(left.Width() - right.Width()) < 2, true)
+        end
         check("played on to the end", Tick(last), true)
         return Finish()
     end
@@ -176,6 +214,10 @@ ForkThread(function()
         SessionRequestPause()
         WaitSeconds(1)
         check("paused", SessionIsPaused(), true)
+        PauseSound("Music", false)
+        moho64ui_SoundMix(15000)  -- (the quiet music too goes on from its place)
+        PauseSound("Music", true)
+        check("the quiet music is 15 s in", ({Music()})[2] > 14, true)
         Keep()
         Dialog("CreateSaveDialog", "Dialog Test")
         check("the paused game is saved", Written(File("Dialog Test")), true)
@@ -209,11 +251,41 @@ ForkThread(function()
     s.Zoom = 150
     s.Focus = Vector(s.Focus[1] + 20, s.Focus[2], s.Focus[3] + 10)
     camera:RestoreSettings(s)
+    local spots = import('/lua/usercamera.lua')
+    if not campaign then
+        import('/lua/ui/game/borders.lua').SplitMapGroup(true, true)
+        WaitFrames(2)
+        s.Zoom = 90
+        s.Focus = Vector(s.Focus[1] + 60, s.Focus[2], s.Focus[3] + 40)
+        GetCamera('WorldCamera2'):RestoreSettings(s)
+        if GetNumRootFrames() > 1 then
+            s.Zoom = 70
+            s.Focus = Vector(s.Focus[1] - 150, s.Focus[2], s.Focus[3] - 90)
+            GetCamera('CameraHead2'):RestoreSettings(s)
+            WaitFrames(2)
+            check("the second window's view stands elsewhere", Second() ~= "none" and Second() ~= Right(), true)
+        end
+        spots.SaveCameraPosition(3)
+        import('/lua/ui/game/zoomslider.lua').SaveCameraPos()
+    end
+    Tick(last - 620)
+    if not campaign then
+        for i = 1, 25 do import('/lua/usermusic.lua').NotifyBattle() end  -- (as a battle's units tell it: its music starts)
+        WaitFrames(3)
+        moho64ui_SoundMix(27000)  -- (no sound device here: so much of it played)
+        check("the battle's music plays", string.sub(Music(), 1, 12), "battle Music")
+    end
     Tick(last - 600)
     Keep()
     if last == 900 or campaign then check("group 1 has units", Group("1") ~= "", true) end
     gamemain.QuickSave(quick)
     check("the save is written", Written(File(quick, campaign and "CampaignSave")), true)
+    if not campaign then  -- (the profile's spot changes after the save)
+        s.Zoom = 60
+        GetCamera('WorldCamera'):RestoreSettings(s)
+        spots.SaveCameraPosition(3)
+        check("the spot is another one now", Spot() ~= (GetPreference(key) or {}).spot, true)
+    end
     check("played on after the save", Tick(last), true)
     Finish()
 end)

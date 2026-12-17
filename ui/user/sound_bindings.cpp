@@ -267,6 +267,29 @@ int l_SoundPlace(lua_State* L) {
   lua_pushnumber(L, right);
   return 2;
 }
+// moho64ui_SoundWhere(handle) -> wave, seconds: what a sound plays ("Music#3") and how far in it is; nothing when it
+// plays no more or is being stopped. moho64ui_PlaySoundFrom(params, wave, seconds) -> a handle as PlaySound's: the cue
+// with that wave from there on (a saved game's music: ui/data/hook/lua/UserMusic.lua).
+int l_SoundWhere(lua_State* L) {
+  std::string wave;
+  double seconds = 0;
+  sound::SoundSystem* s = System(L);
+  if (!s || !s->Where(ToHandle(L, 1), &wave, &seconds)) return 0;
+  lua_pushstring(L, wave.c_str());
+  lua_pushnumber(L, static_cast<lua_Number>(seconds));
+  return 2;
+}
+int l_PlaySoundFrom(lua_State* L) {
+  std::string bank, cue;
+  const std::string wave = luaL_checkstring(L, 2);
+  const double seconds = luaL_checknumber(L, 3);
+  sound::SoundSystem* s = System(L);
+  const int handle = s && ReadParams(L, 1, &bank, &cue) ? s->PlayFrom(bank, cue, wave, seconds) : 0;
+  if (!handle) return 0;
+  PushHandle(L, handle);
+  return 1;
+}
+
 // moho64ui_SoundCategory(name) -> {limit = sounds of it at a time (255: none), replace = whether a new sound takes
 // the oldest one's place when it is full (else it is not played), behaviour = the file's own number for that,
 // sounds = how many of its sounds sound or wait now, voices = how many voices those are}; nil: no such category
@@ -437,6 +460,8 @@ void RegisterSoundBindings(lua_State* L) {
   SetGlobal(L, "DisableWorldSounds", l_DisableWorldSounds);
   SetGlobal(L, "EnableWorldSounds", l_EnableWorldSounds);
   lua_register(L, "moho64ui_SoundInfo", l_SoundInfo);
+  lua_register(L, "moho64ui_SoundWhere", l_SoundWhere);
+  lua_register(L, "moho64ui_PlaySoundFrom", l_PlaySoundFrom);
   lua_register(L, "moho64ui_SoundBanks", l_SoundBanks);
   lua_register(L, "moho64ui_SoundBanksRead", l_SoundBanksRead);
   lua_register(L, "moho64ui_SoundRemastered", l_SoundRemastered);

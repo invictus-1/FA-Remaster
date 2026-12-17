@@ -17,7 +17,11 @@ Chris, 2026-12-07: "Yes, switch on". `MOHO64UI_SAVES=0` switches it off for a te
   the next beat, so the orders given before are in it; a paused game's beats count too. The write runs on the beats'
   thread: the window goes on drawing and the game stands still.
 - **In the file beside the simulation:** the replay header, the mods, the focus army and the speed (the text, read first);
-  every order so far, the sync fields below, the camera, the control groups and an objective's countdown (the data).
+  every order so far, the sync fields below, the camera, the control groups and an objective's countdown (the data);
+  since 2026-12-17 (GitHub issue 20) also the split screen with its right view's camera and the second window's, the camera
+  spots as they were at the save (the profile keeps its own) and FAF's other list of camera positions, why no recall may be asked for, and the music: the battle's
+  or the quiet one, its piece and the place in it (`ui/data/hook/lua/UserMusic.lua`). An entry a save does not have is left
+  as a new game has it.
 - **Loading** (`LoadSavedGame`, `AskLoad`, `LaunchSaved`): from the main menu, or over a running game, which ends first.
   The whole file is checked first (the engine's CheckSavedGame), so a damaged one does not cost the running game.
 - **Records:** a loaded game's replay holds the whole game from its first beat. It has no replay proof file.
@@ -80,8 +84,7 @@ Made anew from the Sim: UserUnits and their views, economy, idle lists, the cons
 heights, allies, fog.
 
 Lost and not needed: the current selection (as in the original), running voice lines and one-shot sounds. Looping
-sounds (`foreignLoops_`, `heardLoops_`) start from events: they need "what loops now" from the engine, or each unit's
-ambient loop stays silent until it changes.
+sounds (`foreignLoops_`, `heardLoops_`) start from events: the engine tells them again after a load (call 4 below).
 
 A cinematic: the game's own dialogs refuse to save during one (`IsNISMode`), and so shall we.
 
@@ -92,7 +95,8 @@ A cinematic: the game's own dialogs refuse to save during one (`IsNISMode`), and
 2. `ReadHeader(file)` without loading: build stamp, map, mods, tick, date, the interface part. For the load dialog and a
    refusal before the running game is ended.
 3. `Load(file, &why)` in place of a session's start, from the menu and from a running game (its Sim let go first).
-4. What loops now (sounds), after a load.
+4. What loops now (sounds), after a load. There: the first beat after a load tells every running sound again (checked
+   2026-12-17, a game saved at 9 minutes: 54 running, the same 54 sounds on the same units). Each begins at its start.
 
 The reasons the game's dialog can show: `WrongVersion` (another build's save), `CantOpen`, `InvalidFormat`,
 `InternalError` with a text; saving: `eof`, `noread`, `nowrite` (disk full) or a text.

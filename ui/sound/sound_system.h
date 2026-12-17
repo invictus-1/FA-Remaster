@@ -43,6 +43,11 @@ class SoundSystem {
   // Play a cue; 0 when there is no such cue (logged once per cue). With `prepareOnly` the sound
   // waits for Start. The number stands for the cue's playing: Stop and Playing take it.
   int Play(const std::string& bank, const std::string& cue, bool prepareOnly = false);
+  // What a playing cue plays and how far in it is, and the cue played again from there (a saved game's music: its cue
+  // takes one of its waves by chance). `wave` as Where gave it ("Music#3"): a cue that has no such wave plays as Play
+  // has it, from its start. False: it plays no more, or is being stopped.
+  bool Where(int handle, std::string* wave, double* seconds);
+  int PlayFrom(const std::string& bank, const std::string& cue, const std::string& wave, double seconds);
   // A voice that ducks the other sounds while it plays (PlayVoice with its second argument).
   // As the original's sound manager (FA exe, CUserSoundManager): the game ramps one variable of
   // its sound settings, "Duck", from 0 to 1 over "DuckLength" seconds (0.5 in SupCom.xgs) when
@@ -290,6 +295,8 @@ class SoundSystem {
   int nextHandle_ = 1;
   int played_ = 0;
   std::string lastWave_;
+  const std::string* fromWave_ = nullptr;  // (PlayFrom's, while its PlayCue runs)
+  double fromSeconds_ = 0;
   std::string language_ = "us";
   uint32_t seed_ = 0x2545f491u;
 
