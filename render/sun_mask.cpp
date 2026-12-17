@@ -174,7 +174,7 @@ bool Inverse(const float (&in)[4][4], float (&out)[4][4]) {
 bool SunMask::Pipeline() {
   if (made_) return made_ > 0;
   made_ = -1;
-  if (!device_->IndirectDraws()) {  // (the mask is kept in a card buffer)
+  if (!device_->IndirectDrawsLater()) {  // (the mask is kept in a card buffer)
     fprintf(stderr, "render: the sun's shadow mask needs the card's own buffers, which this device has not; the ground works its shadows out\n");
     return false;
   }
@@ -195,6 +195,9 @@ bool SunMask::Pipeline() {
 bool SunMask::Size(int width, int height) {
   if (width < 4 || height < 4 || static_cast<long long>(width) * height > kMostPixels) return false;
   if (!Pipeline()) return false;
+  // [maskwarm] (a world being opened or warmed has no card buffers yet: its pipeline asked for by the line above, the mask
+  // itself from its first frame shown. Before, this counted as a device without them, and the mask was never had again)
+  if (!device_->IndirectDraws()) return false;
   if (width == width_ && height == height_ && depth_ && rows_) return true;
   ReleaseView();
   gfx::TargetDesc td;
@@ -238,6 +241,11 @@ void SunMask::Compute(View* view) {
   c.ground[1] = groundSize[1];
   c.more[0] = shareSearch ? 1.0f : 0.0f;
   device_->SetPipeline(compute_);
+  if (!device_->PipelineMade(compute_)) {  // [maskwarm] (asked for in the background, and it could not be made)
+    fprintf(stderr, "render: the sun's shadow mask cannot be made; the ground works its shadows out\n");
+    made_ = -1;
+    return;
+  }
   device_->SetConstants(0, &view->constants, sizeof view->constants);
   device_->SetConstants(1, &c, sizeof c);
   device_->SetTexture(0, depth_);

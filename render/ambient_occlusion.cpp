@@ -409,6 +409,7 @@ void AmbientOcclusion::Compute(const View& view, const Camera& camera, gfx::Text
   pass.clearColor = false;  // every pixel is written
   device_->BeginPass(pass);
   // [shadowmask] (with the sun's shadow mask this frame, the variants that read it: made the first time)
+  if (maskAhead && contactShadows > 0) MaskPipelines();  // [maskwarm]
   const bool mask = sunMask && sunMaskDepth && contactShadows > 0 && MaskPipelines() && sunMaskWords > 0;
   if (halfNow_) device_->SetPipeline(halfCompute_[(mask ? 2 : 0) + (cover ? 1 : 0)]);  // [step2b]
   else device_->SetPipeline(mask ? (cover ? computeCoverMask_ : computeMask_) : cover ? computeCover_ : compute_);  // ([coverdark] one sample a pixel)

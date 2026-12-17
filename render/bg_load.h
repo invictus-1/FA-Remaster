@@ -227,6 +227,7 @@ class LoadingDevice final : public gfx::Device {
   // [gpuscenery] the card's own work (card buffers, indirect draws): the device's own once the world is drawn; none while it
   // warms or before (MeshRenderer::cardScenery then draws the scenery as before)
   uint64_t MostShaderBufferBytes() const override { return real_->MostShaderBufferBytes(); }  // [keepdefault]
+  bool IndirectDrawsLater() const override { return real_->IndirectDrawsLater(); }  // [maskwarm]
   bool IndirectDraws() const override { return !warming_ && !Recording() && mode_.load(std::memory_order_acquire) == kLive && real_->IndirectDraws(); }
   void UpdateBufferRange(gfx::Buffer buffer, uint32_t offset, const void* data, uint32_t size) override {
     if (IndirectDraws()) real_->UpdateBufferRange(buffer, offset, data, size);

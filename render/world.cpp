@@ -6431,7 +6431,7 @@ void World::Render() {
     sunMask.groundSize[0] = static_cast<float>(map.width);
     sunMask.groundSize[1] = static_cast<float>(map.height);
     sunMask.Compute(&view);
-    terrain.sunMaskRows = sunMask.Rows();
+    if (view.constants.shadowMask[0] > 0) terrain.sunMaskRows = sunMask.Rows();  // ([maskwarm] none where it was not made)
   }
   const float clear[4] = {0.05f, 0.06f, 0.08f, look == Look::Modern ? 1.0f : 0.0f};  // [whitelook] (the original look: no glow where nothing is drawn)
   post.BeginScene(view.width, view.height, clear);
@@ -6562,6 +6562,7 @@ void World::Render() {
     // ground: AmbientOcclusion::sunMask)
     view.constants.shadowMask[0] = 0;
     ao.sunMask = terrain.sunMaskRows;
+    ao.maskAhead = shadowMask && shadowed && look == Look::Modern && !sidePicture && !device_->IndirectDraws() && device_->IndirectDrawsLater();  // [maskwarm]
     ao.sunMaskDepth = terrain.sunMaskRows ? sunMask.Depth() : gfx::Texture{};
     ao.sunMaskWords = sunMask.Words();
     ao.sunMaskHeight = sunMask.Height();
@@ -7063,7 +7064,7 @@ void World::TellLooks() {
        "each frame shown once, as made (half the pictures a second of frame generation)"},
       {"the still scenery picked on the card", cardScenery > 0, cardScenery > 0 && !device_->IndirectDraws() ? kNoIndirect : kDrawn,
        "the processor picks the scenery (the same picture)"},
-      {"the sun's shadow worked out once a pixel", shadowMask, shadowMask && !device_->IndirectDraws() ? kNoIndirect : kDrawn,
+      {"the sun's shadow worked out once a pixel", shadowMask, shadowMask && !device_->IndirectDrawsLater() ? kNoIndirect : kDrawn,
        "each surface works out the sun's shadow itself (the same picture)"},
   };
   uint64_t key = modern ? 1 : 2;
