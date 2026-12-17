@@ -72,6 +72,9 @@ The 42 Video options (type, default; "preset" = one of the 30 keys `remasterPres
 | 31 | Ocean Glitter | remaster_ocean_glitter | toggle | On | yes |
 | 32 | Sea Sparkle | remaster_sea_sparkle | toggle | Off | yes |
 | 32a | Clear Water (2026-12-16) | remaster_clear_water | toggle | On | no |
+| 32b | Ship Motion (2026-12-17) | remaster_ship_motion | toggle | On | no |
+| 32c | Ship Waves (2026-12-17) | remaster_ship_waves | toggle | On | no |
+| 32d | Clear Streams (2026-12-17) | remaster_clear_streams | toggle | On | no |
 | 33 | Close-up Detail | remaster_unit_detail | toggle | On | yes |
 | 34 | Shore Soak | remaster_shore_soak | toggle | On | yes |
 | 35 | Shield Bending | remaster_shield_bend | toggle (3) | Subtle | yes |
@@ -631,4 +634,4 @@ pixel at Astra's 8 cameras.
   `KeepMenuMap` needs no check: it hands over only the Seton's flight, never a campaign map.
 - **Default:** off (the remaster).
 
-Tests: `options_tabs.lua` (off at first; on and off by the console), `keys.lua` (the `remaster_l` names) and the rows' count, now 66 (Clear Water, 2026-12-16).
+Tests: `options_tabs.lua` (off at first; on and off by the console), `keys.lua` (the `remaster_l` names) and the rows' count, now 69 (Clear Water 2026-12-16, the three after it 2026-12-17).

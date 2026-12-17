@@ -832,6 +832,11 @@ struct LookSettings {
   //  - clearWater (Water::clearWater 15 / 0, [clearwater]; Chris, 2026-12-16: "Yes, make it default", the old one kept as
   //    an option): shallows as clear water over their bed, the waves' net of light on it, the wind's lanes, crossing
   //    waves; off: the water as before. In no preset. Console remaster_clear_water 0|1.
+  //  - shipMotion, clearStreams, shipWaves (World::shipMotion, World::streams.clear 15 / 0, Ripples::shipWaves; the
+  //    renderer's request 98; Chris, 2026-12-16: on by default, each with a switch back): ships swing after the waves and
+  //    answer guns and hits; streams one sees the gravel through; the waves and foam ships draw. The first two need
+  //    Weather Effects, the third Water Ripples. In no preset. Console remaster_ship_motion / _clear_streams /
+  //    _ship_waves 0|1.
   //  - unitDetail (World::unitDetail 1 / 0, render 5ee436a; Chris, a factory's side 'feels too low res'): a grain finer
   //    than a texel in a remastered unit's paint and relief where its textures are magnified (the nearest zoom only;
   //    none at play zoom); off: as before. Console remaster_unit_detail 0|1.
@@ -870,7 +875,7 @@ struct LookSettings {
   //    off: as an ordinary unit. stealthLook (World::stealthLook, ours): the player's own and allied units hidden from
   //    radar in a faint veil; off: as ever. Consoles remaster_cloak_look 0|1, remaster_stealth_veil 0|1.
   bool oceanGlitter = true, shoreSoak = true, remasteredGate = true, ghostLook = true, guideOverGrass = true;
-  bool cloakLook = true, stealthLook = true, seaSparkle = false, clearWater = true, unitDetail = true, fineMetal = true;
+  bool cloakLook = true, stealthLook = true, seaSparkle = false, clearWater = true, shipMotion = true, clearStreams = true, shipWaves = true, unitDetail = true, fineMetal = true;
   int cloudLayout = 1;
   bool stormCells = true, starryNight = true;
   // warpInColours (World::warpInColours, the renderer's request 67): a commander's warp-in in its faction's colours;

@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-17", lines = {
+        "Ships move with the sea: they swing after the waves, lean in their turns and answer guns and hits, and draw waves and foam behind them. Streams are clear down to the gravel. Each has its own switch: Options > Remastered, under Water.",
+    } },
     { date = "2026-12-16", lines = {
         "Clearer water: shallows you can see through, with the waves' net of light on the bed. The earlier water is still there: Options > Remastered > Clear Water, Off.",
         "Fixed: in full screen, a new game's view could slide to the top left until the mouse was first moved.",
