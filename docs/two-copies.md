@@ -390,7 +390,7 @@ What makes it light:
   late eight-army game, and is still read).
 - **Parts every 10 ticks, unit sums every 50**: per army 64 sums of its units' hashes by `id % 64`. When a replay
   parts, the file's next of each names the parts that differ and the few units to look at.
-- **Binary**: 0.27 MB for the duel's 10 minutes, 0.87 MB for the four AIs' 25: about 2 MB an hour. Flushed once a
+- **Binary**: 0.27 MB for the duel's 10 minutes, 0.87 MB for the four AIs' 25: about 2 MB an hour. Given once a
   second of game time; a file cut off by a crash is read up to its last whole record.
 - **Knobs**, all written in the file's header (a compare needs no setting): `every`, `partsEvery`,
   `bucketsEvery`, `propSlices`. The header also names the build that wrote the file (`file().build` against
