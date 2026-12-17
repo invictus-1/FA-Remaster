@@ -292,8 +292,10 @@ class Decals {
   // [seamarks] `ofUnit`: a unit's (its brackets). Where the ground under it is under water it is drawn after the water
   // (the Draw with `overWater`): on the water's surface, or, about a unit under it, level with the unit. As the original's,
   // which draws its brackets after the water, flat at the unit's own height (0x7f952e after 0x7f94cd; the water writes no
-  // depth). Laid on the ground alone, a ship in deep water had none, and one near a shore had them on the sea bed.
-  void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit = false);
+  // depth). Laid on the ground alone, a ship in deep water had none, and one near a shore had them on the sea bed. `flyingUp`: a flying
+  // unit's, its own up: the mark lies in the unit's plane at its height, banking with it (DrawInAir), with water on the map or
+  // without.
+  void AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit = false, const Vec3* flyingUp = nullptr);
   // The map's water: its depth picture and colour ramp (Terrain::WaterMap, WaterRamp) and the map's
   // size in world units. Pictures lying under water are then tinted as the ground there is.
   void SetWater(gfx::Texture waterMap, gfx::Texture waterRamp, float mapWidth, float mapHeight) {
@@ -331,6 +333,11 @@ class Decals {
   void Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now, bool overWater = false);
   void PrepareRide();  // [seamarks] its pipeline for the lifted waves ahead of the first mark there (World::Render's [prebuild])
   bool AnyWater() const { return waterDecals_ > 0 || !seaMarks_.empty(); }
+  // [seamarks] The flying units' marks, after what the upscaler takes as the solid scene (Post::KeepOpaque): they move with
+  // their units over a ground that does not, which its mask then sees.
+  bool AnyInAir() const { return !airMarks_.empty(); }
+  void PrepareAir();  // its pipeline ahead of the first one (World::PrepareAhead)
+  void DrawInAir(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now);
 
   float glow = 2.5f;  // the modern look's brightness of a light on the ground (as Particles::glow)
   int drawn = 0;  // in the last Draw
@@ -345,7 +352,8 @@ class Decals {
     float seconds;
     bool normal = false;
     bool mark = false;
-    bool ofUnit = false;  // [seamarks] (a mark: a unit's)
+    bool ofUnit = false, inAir = false;  // [seamarks] (a mark: a unit's; a flying one's, and its up)
+    Vec3 up{0, 1, 0};
     bool water = false;  // a "Water Albedo" decal
     uint32_t id = 0;     // (laid by Add: from 1)
     float snowAtBirth = 0;  // snowFallen_ when it was laid (see `snowLying`)
@@ -398,6 +406,9 @@ class Decals {
   gfx::Pipeline pipeline_, lights_, normals_;
   gfx::Pipeline waterRide_;  // [whitecaps] (the pictures on the water riding the lifted waves: made the first time)
   bool rideTried_ = false;
+  bool Usable(gfx::Pipeline pipeline);  // [seamarks]
+  gfx::Pipeline air_;  // [seamarks] (the flying units' marks)
+  bool airTried_ = false;
   gfx::Pipeline hot_;  // (hot metal: a fresh mark's glow, added, its alpha left alone)
   gfx::Buffer cube_;
   gfx::Texture waterMap_, waterRamp_;
@@ -407,7 +418,8 @@ class Decals {
   std::vector<Decal> decals_;
   std::vector<Deposit> deposits_;
   std::vector<Decal> marks_;  // this frame's
-  std::vector<Decal> seaMarks_;  // [seamarks] those of them the Draw after the water draws too
+  std::vector<Decal> seaMarks_, airMarks_;  // [seamarks] those of them the Draw after the water draws too; the flying units'
+  bool airOnly_ = false;
   struct Visible {
     uint32_t texture, ramp, relief;
     int kind;  // drawn in this order: 0 pictures, 1 normal decals, 2 lights, 3 marks
@@ -465,7 +477,7 @@ class Decals {
   void LayGivenScars();
   bool SettledPipelines(bool snow);
   // The decals' shader source (DecalSource) with [m1road] the streets' look put in where `road` asks for it.
-  std::string Source(bool relief, bool snow = false, bool ride = false, int settled = 0) const;
+  std::string Source(bool relief, bool snow = false, bool ride = false, int settled = 0, bool inAir = false) const;
   void CameraConstants(const View& view, const Camera& camera, float* twenty) const;
   void SnowConstants(const float* cameraConstants, float* thirtyTwo) const;
   // [tarmac] the pads' names (Tarmacs::Key) and the material each is drawn in (-2: not looked up yet); this frame's pads

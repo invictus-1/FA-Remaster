@@ -1092,7 +1092,8 @@ void World::LoadBrackets() {
 // offset to its mesh instance's world box's centre), not the unit's origin: the UEF commander's mesh lies forward of its
 // origin, and its SelectionCenterOffsetZ -0.4 brings the box's middle back over its feet (Chris, 2026-11-04: "the yellow
 // squre under the acu isn't centered"). The unit's place without a mesh.
-void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model) {
+void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const StrategicIcons::Kind& unit, const Model* model, bool inAir) {
+  if (inAir) position.y += 0.12f;  // (ren_SelectionHeightFudge: elsewhere the mark lies on the ground or the water)
   if (model && model->ok) {
     const Vec3 middle = Rotate(orientation, {(model->boundsMin.x + model->boundsMax.x) * 0.5f * model->scale, 0,
                                              (model->boundsMin.z + model->boundsMax.z) * 0.5f * model->scale});
@@ -1115,12 +1116,13 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
   const float piece = 2 * f * most;
   const Vec3 forward = Rotate(orientation, {0, 0, 1});
   const float heading = std::atan2(forward.x, forward.z);
+  const Vec3 up = Rotate(orientation, {0, 1, 0});
   for (int c = 0; c < 4; ++c) {
     // (the quarter of the bracket's picture at (-X, -Z) is u 0..0.5, v 0..0.5; a mark's picture
     // has its top at the unit's back)
     const float sx = (c & 1) ? 1.0f : -1.0f, sz = (c >> 1) ? 1.0f : -1.0f;
     const Vec3 at = position + Rotate(orientation, {sx * hx, 0, sz * hz});
-    decals.AddMark(brackets_[kind][c], at, piece, piece, heading, true);
+    decals.AddMark(brackets_[kind][c], at, piece, piece, heading, true, inAir ? &up : nullptr);
   }
 }
 
@@ -5019,12 +5021,13 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (!selectionMarks) {
         // (none: a cinematic's)
       } else if (isSelected && haveBrackets_) {  // the original's brackets about it, turned as the unit is
-        AddBrackets(0, position, orientation, *kind, bracketed);
+        AddBrackets(0, position, orientation, *kind, bracketed, (u.layer & 0x30) != 0);
       } else if (isSelected) {  // (the game's pictures are not there: a ring)
-        const Vec3 forward = Rotate(orientation, {0, 0, 1});
-        decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z), true);
+        const Vec3 forward = Rotate(orientation, {0, 0, 1}), up = Rotate(orientation, {0, 1, 0});
+        const bool flying = (u.layer & 0x30) != 0;
+        decals.AddMark(selectionRing_, position + Vec3{0, flying ? 0.12f : 0.0f, 0}, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z), true, flying ? &up : nullptr);
       } else if (u.id == hover && hoverKind >= 1 && hoverKind <= 3 && haveBrackets_) {
-        AddBrackets(hoverKind, position, orientation, *kind, bracketed);
+        AddBrackets(hoverKind, position, orientation, *kind, bracketed, (u.layer & 0x30) != 0);
       }
     }
     const bool freshModel = u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known;  // [groundfix]
@@ -5705,6 +5708,9 @@ void World::PrepareAhead() {
     }
   }
   if (decals.remasteredTarmacs) decals.tarmacs.Ahead();
+  device_->BeginBackgroundPipelines();
+  decals.PrepareAir();  // [seamarks] (wanted with the first click on an aircraft, in either look)
+  device_->EndBackgroundPipelines();
   // [prebuild] the temporal upscaler's (FSR 3) and frame generation's compute pipelines, where they are on (as World::Begin
   // asks for them): a game's load draws its warm frames as photos (World::photo), for which Begin makes neither, so that
   // the game's first frames made them on the frames' thread (Chris's second test, 2026-11-04: 1.53 s and 1.03 s, the
@@ -6705,6 +6711,14 @@ void World::Render() {
     // (the solid scene and the water, for the upscaler's reactive mask: only where something reads it, the upscaler or
     // the mask's own view; the motion alone, for the blur or the generated frames, copied the whole scene for nothing)
     if (temporalNow_ || motionView == 5) post.KeepOpaque();
+    post.ContinueScene();
+    lights.Bind();
+  }
+  if (decals.AnyInAir() && hide.find("decals") == std::string::npos) {  // [seamarks] the flying units' selection marks
+    Stage("marks in the air");
+    post.BeginColorOnly();
+    lights.Bind();
+    decals.DrawInAir(view, camera, post.Depth(), clock_);
     post.ContinueScene();
     lights.Bind();
   }
