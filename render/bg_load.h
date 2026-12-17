@@ -123,6 +123,9 @@ class LoadingDevice final : public gfx::Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override;
   void EndBackgroundPipelines() override;
+  // [lookswap] (the real device's, whose records are the frames' thread's: while the world is being opened on another, not yet)
+  bool PipelineReady(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineReady(pipeline); }
+  bool PipelineMade(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineMade(pipeline); }
   std::unique_ptr<Prepared> PrepareTexture(const gfx::TextureDesc& desc) override { return real_->PrepareTexture(desc); }
   gfx::Texture FinishTexture(std::unique_ptr<Prepared> prepared) override;
   std::unique_ptr<Prepared> PrepareBuffer(const gfx::BufferDesc& desc) override { return real_->PrepareBuffer(desc); }

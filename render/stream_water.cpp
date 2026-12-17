@@ -1300,20 +1300,61 @@ const StreamWater::Ribbon* StreamWater::RibbonOf(const Model* model) {
   return &ribbon;
 }
 
-bool StreamWater::Prepare() {
-  if (tried_ && clear == clearBuilt_) return water_ && over_ && outlet_ && white_;
-  for (gfx::Pipeline* p : {&water_, &over_, &outlet_, &white_}) {  // [clearstream] (its look changed: made again)
-    if (*p) device_->Destroy(*p);
-    *p = {};
+bool StreamWater::Prepare(bool start) {
+  const bool all = water_ && over_ && outlet_ && white_;
+  auto drop = [&] {
+    for (gfx::Pipeline* p : {&beside_.water, &beside_.over, &beside_.outlet, &beside_.white})
+      if (*p) device_->Destroy(*p);
+    beside_ = {}, besideAsked_ = false;
+  };
+  if (!tried_) {
+    tried_ = true;
+    clearBuilt_ = clear;
+    std::string why;
+    const Pipes made = MakePipes(clear, &why);
+    water_ = made.water, over_ = made.over, outlet_ = made.outlet, white_ = made.white, v123_ = made.v123;
+    if (!water_ || !over_ || !outlet_ || !white_) fprintf(stderr, "render: streams cannot be drawn as water (%s)\n", why.c_str());
+    return water_ && over_ && outlet_ && white_;
   }
-  tried_ = true;
+  if (!start) return all;
+  // [lookswap] (its look changed: made beside the one drawn, taken when all of it is ready)
+  if (besideAsked_ && besideClear_ != clear) drop();
+  if (clear == clearBuilt_ || clear == clearRefused_) return all;
+  if (!besideAsked_) {
+    std::string why;
+    device_->BeginBackgroundPipelines();
+    beside_ = MakePipes(clear, &why);
+    device_->EndBackgroundPipelines();
+    besideAsked_ = true, besideClear_ = clear;
+    return all;
+  }
+  bool made = true;
+  for (gfx::Pipeline p : {beside_.water, beside_.over, beside_.outlet, beside_.white}) {
+    if (p && !device_->PipelineReady(p)) return all;
+    made = made && p && device_->PipelineMade(p);
+  }
+  if (!made) {
+    fprintf(stderr, "render: the streams cannot be drawn with their look changed (--clear-stream %d): left as they are\n", clear);
+    clearRefused_ = clear;
+    drop();
+    return all;
+  }
+  for (gfx::Pipeline* p : {&water_, &over_, &outlet_, &white_})
+    if (*p) device_->Destroy(*p);
+  water_ = beside_.water, over_ = beside_.over, outlet_ = beside_.outlet, white_ = beside_.white, v123_ = beside_.v123;
   clearBuilt_ = clear;
+  beside_ = {}, besideAsked_ = false;
+  return true;
+}
+
+StreamWater::Pipes StreamWater::MakePipes(int withClear, std::string* why) {
+  Pipes made;
   std::string source =
       "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGlintShaderBlock + kShader;
   // [setonsastra] (SETONS_R: World::astraMap); [setonsv123] her second part's sites over it, where her look and masks are read
-  v123_ = ApplySetonsAstraStream(&source, astraMap) && astraMap && astraSetons && astraSetons->on() &&
-          ApplySetonsV123Stream(&source, astraSetons->look.Prefix());
-  ApplyClearStream(&source, clear);  // [clearstream] (nothing when off)
+  made.v123 = ApplySetonsAstraStream(&source, astraMap) && astraMap && astraSetons && astraSetons->on() &&
+               ApplySetonsV123Stream(&source, astraSetons->look.Prefix());
+  ApplyClearStream(&source, withClear);  // [clearstream] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = "stream water";
   pd.vertexSource = pd.pixelSource = source;
@@ -1332,29 +1373,27 @@ bool StreamWater::Prepare() {
   pd.colorFormat = kSceneFormat;
   pd.samples = gSceneSamples;
   pd.alphaWrite = false;
-  std::string why;
-  water_ = device_->CreatePipeline(pd, &why);
-  if (water_) {
+  made.water = device_->CreatePipeline(pd, why);
+  if (made.water) {
     pd.name = "stream water, joined";  // [streamjoin] (a ribbon laid over the one it meets, by its share)
     pd.blend = gfx::Blend::Premultiplied;
-    over_ = device_->CreatePipeline(pd, &why);
+    made.over = device_->CreatePipeline(pd, why);
     pd.blend = gfx::Blend::Opaque;
   }
-  if (over_) {
+  if (made.over) {
     pd.name = "stream water, outlet";  // [stream] (the wet stone round its head: the box's faces, both sides)
     pd.pixelEntry = "SeepPS";
     pd.cull = gfx::Cull::None;
-    outlet_ = device_->CreatePipeline(pd, &why);
+    made.outlet = device_->CreatePipeline(pd, why);
   }
-  if (outlet_) {
+  if (made.outlet) {
     pd.name = "stream water, white water";
     pd.pixelEntry = "WhitePS";
     pd.cull = gfx::Cull::Back;
     pd.blend = gfx::Blend::Premultiplied;
-    white_ = device_->CreatePipeline(pd, &why);
+    made.white = device_->CreatePipeline(pd, why);
   }
-  if (!water_ || !over_ || !outlet_ || !white_) fprintf(stderr, "render: streams cannot be drawn as water (%s)\n", why.c_str());
-  return water_ && over_ && outlet_ && white_;
+  return made;
 }
 
 bool StreamWater::InView(const View& view, const std::function<bool(uint32_t)>& standing) const {
@@ -1366,7 +1405,7 @@ bool StreamWater::InView(const View& view, const std::function<bool(uint32_t)>& 
 void StreamWater::Draw(const View& view, const Camera& camera, gfx::Texture behind, gfx::Texture sceneDepth, gfx::Texture heights,
                        float heightUnit, float mapWidth, float mapHeight, const std::function<bool(uint32_t)>& standing, bool whiteWater) {
   if (!whiteWater) drawn = triangles = 0;
-  if (placed_.empty() || (!whiteWater && !behind) || !sceneDepth || !heights || !Prepare()) return;
+  if (placed_.empty() || (!whiteWater && !behind) || !sceneDepth || !heights || !Prepare(false)) return;
   if (!joined_) Join();
   StreamConstants c = {};
   Vec3 right, up, back;

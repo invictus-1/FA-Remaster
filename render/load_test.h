@@ -35,6 +35,7 @@ struct LoadTestSetup {
   std::vector<std::string> maps;
   uint32_t seed = 0;
   bool prepareSession = false;
+  int switchLooks = 0, switchTimes = 0;  // [lookswap] --switch-looks <frames>,<times>: on the first map opened behind, clear water and streams switched
   bool loadDay = false;       // [session] --load-day: with --load-day-after, the day given to its warm frames (SetLoadDayAndWeather)
   // [firststart] --shader-cache <folder>: where the picture's device keeps its compiled shaders ("": the player's own), so
   // that the shaders the interface's way of opening a map makes (no map first, maps opened behind) can fill a folder

@@ -110,7 +110,8 @@ groupshared float tile[TILE * TILE];
   // (at the square's edges and at the shore the waves die out)
   float edge = float(min(min(i.x, i.y), int(cells.x) - 1 - max(i.x, i.y)));
   float kept = lerp(0.8, 1.0, saturate(edge / 32)) * lerp(0.7, 1.0, saturate(depth / 0.6));
-  float next = depth <= 0 ? 0 : (h + (h - was) * wave.y - wave.x * pull) * wave.z * kept;
+  // (it comes to rest pressed down under a hull, not level: what is left round a ship lying still is then that hollow alone)
+  float next = depth <= 0 ? 0 : (h + here + (h - was) * wave.y - wave.x * pull) * wave.z * kept - here;
   nowOut[i] = clamp(next, -1, 1);
   beforeOut[i] = h;  // (as it was shown)
   // the foam: where a crest stands too steep, and where a hull has churned the water; left where it is
@@ -119,16 +120,28 @@ groupshared float tile[TILE * TILE];
   foamOut[i] = depth <= 0 ? 0 : max(Read(foamIn, i) * wave.w, max(breaks, churned));
 }
 
-// What is shown: between the last two steps, its slopes, the foam.
+// What is shown: between the last two steps, its slopes, the foam. The hollow a hull presses is filled by the hull itself, so
+// it is not shown: round a ship lying still the sea is as it was, round one under way only what it makes there.
+#define SHOWN 10
+groupshared float shown[SHOWN * SHOWN];
 float Shown(int2 i) {
   i = clamp(i, 0, int(cells.x) - 1);
-  return lerp(beforeIn.Load(int3(i, 0)), nowIn.Load(int3(i, 0)), from.w);
+  float h = lerp(beforeIn.Load(int3(i, 0)), nowIn.Load(int3(i, 0)), from.w), unused;
+  float2 world = cells.zw + (float2(i) + 0.5) * cells.y;
+  float deep = Pressed(world, unused);
+  return h < 0 ? min(h + deep, 0) : h;  // (filled up to the sea's level at most: never higher than the wave itself)
 }
-[numthreads(8, 8, 1)] void Slopes(uint3 id : SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void Slopes(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex, uint3 local : SV_GroupThreadID) {
+  [unroll] for (uint part = 0; part < 2; ++part) {
+    uint k = index + part * 64;
+    if (k < SHOWN * SHOWN) shown[k] = Shown(int2(group.xy) * 8 - 1 + int2(k % SHOWN, k / SHOWN));
+  }
+  GroupMemoryBarrierWithGroupSync();
   int2 i = int2(id.xy);
-  float l = Shown(i - int2(1, 0)), r = Shown(i + int2(1, 0)), d = Shown(i - int2(0, 1)), u = Shown(i + int2(0, 1));
-  float ld = Shown(i - int2(1, 1)), rd = Shown(i + int2(1, -1)), lu = Shown(i + int2(-1, 1)), ru = Shown(i + int2(1, 1));
-  slopeOut[i] = float4(Shown(i), (2 * (r - l) + (rd - ld) + (ru - lu)) / (8 * cells.y), (2 * (u - d) + (lu - ld) + (ru - rd)) / (8 * cells.y), foamIn.Load(int3(i, 0)));
+  int at = (int(local.y) + 1) * SHOWN + int(local.x) + 1;
+  float l = shown[at - 1], r = shown[at + 1], d = shown[at - SHOWN], u = shown[at + SHOWN];
+  float ld = shown[at - SHOWN - 1], rd = shown[at - SHOWN + 1], lu = shown[at + SHOWN - 1], ru = shown[at + SHOWN + 1];
+  slopeOut[i] = float4(shown[at], (2 * (r - l) + (rd - ld) + (ru - lu)) / (8 * cells.y), (2 * (u - d) + (lu - ld) + (ru - rd)) / (8 * cells.y), foamIn.Load(int3(i, 0)));
 }
 
 [numthreads(8, 8, 1)] void Combine(uint3 id : SV_DispatchThreadID) {
@@ -264,7 +277,8 @@ bool ShipWaves::Update(const Camera& camera, const Ground& ground, gfx::Texture 
   k.wave[3] = std::exp(-dt / 3.2f);
   set(k.mapInfo, ground.wide, ground.tall, ground.unit, ground.level);
   // the hulls, those listed no more among them while their weight leaves the water
-  const float gone = hullsAt_ < 0 ? 0.0f : static_cast<float>(std::clamp(clock_ - hullsAt_, 0.0, 0.5));
+  if (hullsAt_ >= 0 && clock_ - hullsAt_ > 2) fresh_ = true;  // (not asked for a while: what it held is of then)
+  const float gone = hullsAt_ < 0 || fresh_ ? 0.0f : static_cast<float>(std::clamp(clock_ - hullsAt_, 0.0, 0.5));
   hullsAt_ = clock_;
   for (const Hull& h : hulls_) {
     auto [it, made] = seen_.try_emplace(h.id);
@@ -305,12 +319,16 @@ bool ShipWaves::Update(const Camera& camera, const Ground& ground, gfx::Texture 
   std::sort(use.begin(), use.end(), [](const Seen* a, const Seen* b) { return a->goal != b->goal ? a->goal > b->goal : a->press != b->press ? a->press > b->press : a->hull.id < b->hull.id; });
   if (use.size() > static_cast<size_t>(kMostHulls)) use.resize(kMostHulls);
   for (auto it = seen_.begin(); it != seen_.end();) it = clock_ - it->second.clock > 2 && it->second.press <= 0 ? seen_.erase(it) : std::next(it);  // (none of `use`)
+  auto size = [&](size_t i, float cells) {  // (how wide, deep and soft a hull presses, as finely as the field's cells take it)
+    const Hull& h = use[i]->hull;
+    const float press = use[i]->press * use[i]->press * (3 - 2 * use[i]->press), beam = std::max(h.halfBeam + 0.15f, 1.6f * cells);
+    set(k.hulls[i * 3 + 1], h.halfLength, beam, std::min(0.11f + draught * 2 * h.halfBeam, 0.6f) * press * (h.halfBeam + 0.15f) / beam, std::max(0.22f * std::sqrt(2 * h.halfLength), 1.8f * cells));
+  };
   for (size_t i = 0; i < use.size(); ++i) {
     const Hull& h = use[i]->hull;
     const float press = use[i]->press * use[i]->press * (3 - 2 * use[i]->press);
-    const float beam = std::max(h.halfBeam + 0.15f, 1.6f * cell);
     set(k.hulls[i * 3], h.x, h.z, h.forwardX, h.forwardZ);
-    set(k.hulls[i * 3 + 1], h.halfLength, beam, std::min(0.11f + draught * 2 * h.halfBeam, 0.6f) * press * (h.halfBeam + 0.15f) / beam, std::max(0.22f * std::sqrt(2 * h.halfLength), 1.8f * cell));
+    size(i, cell);
     set(k.hulls[i * 3 + 2], press * std::clamp((use[i]->speed - 0.5f) / 3.5f, 0.0f, 0.85f), 0, 0, 0);
   }
   k.shift[2] = static_cast<int32_t>(use.size());
@@ -349,6 +367,12 @@ bool ShipWaves::Update(const Camera& camera, const Ground& ground, gfx::Texture 
   set(k.cells, n, cell_, static_cast<float>(originX_) * cell_, static_cast<float>(originZ_) * cell_);
   set(k.from, 1, 0, 0, std::clamp(static_cast<float>((clock_ - stepped_) / kStep), 0.0f, 1.0f));
   set(k.area, area[0], area[1], area[3], static_cast<float>(side));
+  for (size_t i = 0; i < use.size(); ++i) {  // (the hulls where they were at the time shown: a step ago)
+    const Hull& h = use[i]->hull;
+    const float back = use[i]->speed * static_cast<float>(kStep);
+    k.hulls[i * 3][0] = h.x - h.forwardX * back, k.hulls[i * 3][1] = h.z - h.forwardZ * back;
+    size(i, cell_);  // (the field shown may still be of the other cells)
+  }
   device_->SetPipeline(slopes_);
   device_->SetConstants(1, &k, sizeof k);
   bind(0, now_[cur_]), bind(1, before_[cur_]), bind(2, foam_[cur_]);

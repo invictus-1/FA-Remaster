@@ -1129,6 +1129,7 @@ struct Options {
   bool timings = false;                 // --timings
   bool marks = false;                   // --marks: how full each fixed room got, printed at the end (marks.h)
   int timingsFrom = 2;                  // --timings-from
+  int switchLooks = 0, switchTimes = 0;  // [lookswap] --switch-looks <frames>[,times]: clear water and clear streams switched every so many frames, to check a switch in a game
   std::string timingsCsv;               // [rbench] --timings-csv
   std::string logSinkTest;              // [logsink] --log-sink-test
   int fightScan = 0;                    // [rbench] --fight-scan
@@ -2292,6 +2293,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--mist") o->mist = static_cast<float>(atof(v));
     else if (a == "--focus") o->focus = atoi(v);
     else if (a == "--clear-water") o->clearWater = std::clamp(atoi(v), 0, 15);  // [clearwater]
+    else if (a == "--switch-looks") sscanf(v, "%d,%d", &o->switchLooks, &o->switchTimes);  // [lookswap] (<frames>[,times])
     else if (a == "--clear-stream") o->clearStream = std::clamp(atoi(v), 0, 15);  // [clearstream]
     else if (a == "--mirror-grain") o->mirrorGrain = atoi(v);  // [mirrorgrain]
     else if (a == "--allies") {  // [pausemark2] (checks)
@@ -2753,6 +2755,7 @@ int main(int argc, char** argv) {
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;
     t.loadDay = opt.loadDay;
+    t.switchLooks = opt.switchLooks, t.switchTimes = opt.switchTimes;  // [lookswap]
     t.initFile = opt.init;
     t.modUids = opt.modUids;
     t.maps = opt.maps;
@@ -5303,6 +5306,11 @@ int main(int argc, char** argv) {
       setWeather(1);
     }
     if (opt.rainStops >= 0 && time >= opt.rainStops && world.rain + world.snow > 0) setWeather(0);  // [unit dirt] --rain-stops
+    if (opt.switchLooks > 0 && frameCount >= opt.switchLooks && frameCount % opt.switchLooks == 0 && (opt.switchTimes <= 0 || frameCount / opt.switchLooks <= opt.switchTimes)) {  // [lookswap]
+      world.water.clearWater = world.water.clearWater ? 0 : 15;
+      world.streams.clear = world.streams.clear ? 0 : 15;
+      printf("render: --switch-looks: frame %d: clear water and streams now %d\n", frameCount, world.water.clearWater);
+    }
     world.Begin(drawn, device->Width(), device->Height(), time, havePlay ? playTick * 0.1 : static_cast<double>(time));
     if (photoLeft == 0) {  // (photofix2: the window's scene, as a photo's frames measure what falls by it)
       windowSceneWidth = world.view.width;

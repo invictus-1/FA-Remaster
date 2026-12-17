@@ -1589,10 +1589,83 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
 // by a level here and there): when mirrorFine or ownEdgeBand has changed since, all of them are dropped and made again
 // (the ones of the variants made the first time they are wanted: when next wanted). Called first by every Prepare and
 // by DrawWith.
-void Water::KeepVariants() {
-  if (!modern_ || (mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && clearWater == clearWaterBuilt_ &&
-                   std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_)))
+template <class F> void Water::EachBeside(F f) {
+  f(beside_.modern), f(beside_.ripples);
+  for (gfx::Pipeline& p : beside_.winter) f(p);
+  for (gfx::Pipeline& p : beside_.surf) f(p);
+  for (gfx::Pipeline& p : beside_.ocean) f(p);
+}
+
+void Water::DropBeside() {
+  if (!beside_.asked) return;
+  EachBeside([&](gfx::Pipeline& p) {
+    if (p) device_->Destroy(p);
+    p = {};
+  });
+  beside_.asked = false;
+}
+
+// [lookswap] clearWater switched while the water is drawn: the variants there are, asked for with the new one; drawn as before
+// until every one is made, then all at once in their place.
+void Water::KeepClear() {
+  if (beside_.asked && beside_.clear != clearWater) DropBeside();
+  if (clearWater == clearWaterBuilt_ || clearWater == clearRefused_) return;
+  if (!beside_.asked) beside_.asked = true, beside_.clear = clearWater;
+  // (one a frame, of those drawn with now that have none beside: also one wanted for the first time since)
+  std::string why;
+  bool one = false, refused = false;
+  auto want = [&](const gfx::Pipeline& drawn, gfx::Pipeline& beside, auto make) {
+    if (one || !drawn || beside) return;
+    one = true;
+    const int was = clearWaterBuilt_;
+    clearWaterBuilt_ = clearWater;  // (what ModernPipeline reads)
+    device_->BeginBackgroundPipelines();
+    beside = make();
+    device_->EndBackgroundPipelines();
+    clearWaterBuilt_ = was;
+    refused = !beside;
+  };
+  want(modern_, beside_.modern, [&] { return ModernPipeline(false, &why); });
+  want(modernRipples_, beside_.ripples, [&] { return ModernPipeline(true, &why); });
+  for (int k = 0; k < 2; ++k) want(modernWinter_[k], beside_.winter[k], [&] { return ModernPipeline(k != 0, &why, true); });
+  for (int k = 0; k < 8; ++k) want(modernSurf_[k], beside_.surf[k], [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0); });
+  for (int k = 0; k < 32; ++k)
+    want(oceanPipes_[k], beside_.ocean[k], [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, (k & 4) != 0, (k & 8) != 0, true, (k & 16) != 0); });
+  if (one && !refused) return;
+  bool ready = true, made = !refused;
+  EachBeside([&](gfx::Pipeline& p) { ready = ready && (!p || device_->PipelineReady(p)); });
+  if (!ready && !refused) return;
+  EachBeside([&](gfx::Pipeline& p) { made = made && (!p || device_->PipelineMade(p)); });
+  if (!made) {
+    fprintf(stderr, "render: the water cannot be drawn with its looks changed (--clear-water %d): left as it is\n", clearWater);
+    clearRefused_ = clearWater;
+    DropBeside();
     return;
+  }
+  auto take = [&](gfx::Pipeline& to, gfx::Pipeline& from, bool* tried) {
+    if (to) device_->Destroy(to);
+    to = from, from = {};
+    if (tried) *tried = static_cast<bool>(to);
+  };
+  take(modern_, beside_.modern, nullptr);
+  take(modernRipples_, beside_.ripples, &ripplesTried_);
+  for (int k = 0; k < 2; ++k) take(modernWinter_[k], beside_.winter[k], &winterTried_[k]);
+  for (int k = 0; k < 8; ++k) take(modernSurf_[k], beside_.surf[k], &surfTried_[k]);
+  for (int k = 0; k < 32; ++k) take(oceanPipes_[k], beside_.ocean[k], &oceanTried_[k]);
+  clearWaterBuilt_ = beside_.clear;
+  beside_.asked = false;
+}
+
+// `start`: called at a frame's start, where what is drawn may change; in the middle of one it stays as it is.
+void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
+  if (!modern_) return;
+  const bool same = mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
+  if (same && clearWater == clearWaterBuilt_ && !beside_.asked) return;
+  if (same && shown_) {  // [lookswap]
+    if (start) KeepClear();
+    return;
+  }
+  DropBeside();
   const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_;
   const int wasGrain = mirrorGrainBuilt_;  // [mirrorgrain]
   const int wasClear = clearWaterBuilt_;   // [clearwater]
@@ -1681,6 +1754,7 @@ void Water::PrepareOcean(bool ripples, bool winter, bool surf, bool wet, bool li
   // ([foamgrid] the ocean's variants made with the foam grid's code while Ocean::foamGrid is on, and made again when it
   // is switched: off, the very shaders they were)
   if (ocean.foamGrid != foamGridBuilt_) {
+    DropBeside();  // [lookswap] (asked for with the other: again)
     foamGridBuilt_ = ocean.foamGrid;
     for (int k = 0; k < 32; ++k) {
       if (oceanPipes_[k]) device_->Destroy(oceanPipes_[k]);
@@ -1762,6 +1836,7 @@ void Water::DrawModern(const View& view, const Camera& camera, gfx::Texture behi
 void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind, gfx::Texture sceneDepth) {
   if (!map_ || !map_->water.present || !pipeline_) return;
   KeepVariants();  // [mirrorfine]
+  shown_ = shown_ || camera;  // [lookswap]
   const MapWater& w = map_->water;
   WaterConstants c = {};
   c.mapSize[0] = static_cast<float>(map_->width);
