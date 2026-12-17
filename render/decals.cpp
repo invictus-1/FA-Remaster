@@ -317,11 +317,22 @@ float4 PS(VOut i) : SV_Target {
   // a "Water Albedo" decal: the original raises the ground under it to the water's surface
   // (TDecalsWaterAlbedo). Before the water: only where the ground is above it; after the water: only
   // where the ground is under it, on the surface the line of sight meets.
-  if (i.options.z > 3.5) {
+  // [seamarks] A unit's mark where there is water (z 3.25, 5.2, 5.3: Decals::AddMark) goes the same way; about a unit under
+  // the water it lies level with the unit, or on the sea bed where that is higher (a walker's, on a slope).
+  if (i.options.z > 3.1) {
     bool under = mapInfo.z > 0.5 && world.y < mapInfo.w;
     if (under != (i.options.z > 4.5)) discard;
     if (under) {
       float3 ray = world - cameraPosition;
+      [branch] if (i.options.z > 5.25) {
+        float3 level = cameraPosition + ray * ((i.centre.y - cameraPosition.y) / min(ray.y, -1e-4));
+        if (world.y > i.centre.y) {  // (not over what else stands there: the unit itself)
+          float bed = groundInfo.z > 0 ? groundHeights.SampleLevel(samplerLinearClamp, (world.xz + 0.5) * groundInfo.xy, 0) * groundInfo.z : -1e9;
+          if (abs(world.y - bed) > 0.3 + 0.004 * length(ray)) discard;  // (far off the bed is drawn coarser than its heights)
+        } else {
+          world = level;
+        }
+      } else
 #if RIDE
       world = OceanRideRest(cameraPosition, normalize(ray));  // [whitecaps] (on the lifted waves: where it rests on the still water)
 #else
@@ -336,7 +347,7 @@ float4 PS(VOut i) : SV_Target {
   if (any(abs(local) > 1)) discard;
   float4 c = decalTexture.Sample(samplerAniso, local * 0.5 + 0.5);
   i.options.x *= steepFade * holeFade;  // [steep] (1 for the water's, a mark's and the map's own; [churn] the holes')
-  if (i.options.z > 3.5) {  // a "Water Albedo" decal: unlit, in its own colours (the original's times the light multiplier)
+  if (i.options.z > 3.5 && i.options.z < 5.1) {  // a "Water Albedo" decal: unlit, in its own colours (the original's times the light multiplier)
     c.a *= i.options.x;
     if (c.a <= 0.003) discard;
     c.rgb = look > 0.5 ? ToLinear(c.rgb) * (1.6 * (falling.w > 0 ? falling.w : 1)) : c.rgb * lightMultiplier;
@@ -763,6 +774,7 @@ void Decals::ForgetGame(uint32_t lastOfMap, size_t depositsOfMap) {
   decals_.erase(std::remove_if(decals_.begin(), decals_.end(), [lastOfMap](const Decal& d) { return d.id == 0 || d.id > lastOfMap; }), decals_.end());
   if (deposits_.size() > depositsOfMap) deposits_.resize(depositsOfMap);
   marks_.clear();
+  seaMarks_.clear();
   pads_.clear();
   scars_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.scar; }));
   waterDecals_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.water; }));
@@ -846,9 +858,10 @@ bool Decals::AddNormal(const std::string& texture, Vec3 centre, float sizeX, flo
   return true;
 }
 
-void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading) {
+void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ, float heading, bool ofUnit) {
   Decal d{texture, {}, centre, sizeX * 0.5f, sizeZ * 0.5f, heading, 0, 0, 0};
   d.mark = true;
+  d.ofUnit = ofUnit;
   marks_.push_back(d);
 }
 
@@ -977,10 +990,41 @@ bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, 
   }
   // [m1road] (a street of the map's look file, a plain picture: its glow tells the shader the road's level, -2 to -4;
   // nothing else gives a picture a glow below 0)
+  // [seamarks] a unit's mark that reaches the water: 3.25 on the ground (none on ground that is under water), then after the
+  // water 5.2 on its surface, 5.3 about a unit under it
+  if (d.ofUnit && SeaMark(d)) n.light = !overWater ? 3.25f : d.centre.y < waterLevel - 0.3f ? 5.3f : 5.2f;
   if (d.street && road.level >= 2 && !d.normal && !d.mark && !d.water && !d.ramp) n.glow = -static_cast<float>(road.level);
   *out = {d.texture.id, d.ramp.id, d.relief.id, d.water ? 4 : d.mark ? 3 : d.ramp ? 2 : d.normal ? 1 : 0, n, d.mapOwn};
   d.seenAt = wall_;  // [settled] (a scar settles while no view shows it)
   return true;
+}
+
+// [whitecaps] The pictures on the water, riding the lifted waves: their pipeline, made once.
+void Decals::PrepareRide() {
+  if (rideTried_) return;
+  rideTried_ = true;
+  const std::string source = Source(false, false, true);
+  gfx::PipelineDesc pd;
+  pd.name = "decals on the water, riding the waves";
+  pd.vertexSource = pd.pixelSource = source;
+  pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
+  pd.stride = 12;
+  pd.cull = gfx::Cull::Front;
+  pd.depthTest = pd.depthWrite = false;
+  pd.depthTarget = false;
+  pd.blend = gfx::Blend::Alpha;
+  pd.colorFormat = kSceneFormat;
+  pd.samples = gSceneSamples;
+  pd.alphaWrite = false;
+  std::string error;
+  waterRide_ = device_->CreatePipeline(pd, &error);
+  if (!waterRide_) fprintf(stderr, "render: the pictures on the water cannot ride the waves (%s)\n", error.c_str());
+}
+
+// [seamarks] Whether a unit's mark reaches the water's surface or lies under it (Show's box).
+bool Decals::SeaMark(const Decal& d) const {
+  return d.ofUnit && waterMap_ && waterRamp_ && mapWidth_ > 0 && mapHeight_ > 0 &&
+         d.centre.y - (std::max(std::fabs(d.halfX), std::fabs(d.halfZ)) * 1.05f + 1.5f) < waterLevel;
 }
 
 void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now, bool overWater) {
@@ -1026,9 +1070,10 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       visible_.push_back(dent);
     }
   }
-  for (size_t which = 0; which < decals_.size() + marks_.size(); ++which) {
-    const Decal& d = which < decals_.size() ? decals_[which] : marks_[which - decals_.size()];
-    if (overWater && !d.water) continue;
+  const std::vector<Decal>& marks = overWater ? seaMarks_ : marks_;  // [seamarks]
+  for (size_t which = 0; which < decals_.size() + marks.size(); ++which) {
+    const Decal& d = which < decals_.size() ? decals_[which] : marks[which - decals_.size()];
+    if (overWater && !d.water && !d.ofUnit) continue;
     // [tarmac] a pad the visuals track has a material for: drawn in it (Tarmacs), its "_normals" twin not at all
     if (pads && d.tarmac >= 0 && TarmacMaterial(d) >= 0) {
       tarmacs.Want(TarmacMaterial(d));  // [hitches] (its material read ahead wherever the pad lies: Tarmacs::Want)
@@ -1054,7 +1099,16 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       }
     }
   }
-  if (!overWater) marks_.clear();
+  // [seamarks] (those that reach the water wait for the Draw after it)
+  seaMarks_.clear();
+  if (!overWater) {
+    for (const Decal& d : marks_)
+      if (SeaMark(d)) {
+        const float reach = std::max(std::fabs(d.halfX), std::fabs(d.halfZ)) * 1.5f, high = reach * 0.7f + 1.5f;  // (as Show's)
+        if (view.BoxVisible(d.centre - Vec3{reach, high, reach}, d.centre + Vec3{reach, high, reach})) seaMarks_.push_back(d);
+      }
+    marks_.clear();
+  }
   if (visible_.empty() && pads_.empty()) return;
   // pictures first, then lights; by texture; those of one texture keep the order they were made in
   // (hot metal's glows, kind 5, after the lights and before the marks)
@@ -1090,26 +1144,8 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
   // first time it is wanted)
   bool riding = false;
   if (overWater && ride) {
-    if (!rideTried_) {
-      rideTried_ = true;
-      const std::string source = Source(false, false, true);
-      gfx::PipelineDesc pd;
-      pd.name = "decals on the water, riding the waves";
-      pd.vertexSource = pd.pixelSource = source;
-      pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
-      pd.stride = 12;
-      pd.cull = gfx::Cull::Front;
-      pd.depthTest = pd.depthWrite = false;
-      pd.depthTarget = false;
-      pd.blend = gfx::Blend::Alpha;
-      pd.colorFormat = kSceneFormat;
-      pd.samples = gSceneSamples;
-      pd.alphaWrite = false;
-      std::string error;
-      waterRide_ = device_->CreatePipeline(pd, &error);
-      if (!waterRide_) fprintf(stderr, "render: the pictures on the water cannot ride the waves (%s)\n", error.c_str());
-    }
-    riding = waterRide_.id != 0;
+    PrepareRide();
+    riding = waterRide_.id != 0 && device_->PipelineReady(waterRide_);  // ([seamarks] still being made: flat on the water until then)
   }
   int bound = -1;
   bool padsDone = !padsNow;  // [tarmac] (the pads drawn after the map's own pictures, before what was laid since)
