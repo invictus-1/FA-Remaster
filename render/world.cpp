@@ -1120,7 +1120,7 @@ void World::AddBrackets(int kind, Vec3 position, const Quat& orientation, const 
     // has its top at the unit's back)
     const float sx = (c & 1) ? 1.0f : -1.0f, sz = (c >> 1) ? 1.0f : -1.0f;
     const Vec3 at = position + Rotate(orientation, {sx * hx, 0, sz * hz});
-    decals.AddMark(brackets_[kind][c], at, piece, piece, heading);
+    decals.AddMark(brackets_[kind][c], at, piece, piece, heading, true);
   }
 }
 
@@ -5022,7 +5022,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         AddBrackets(0, position, orientation, *kind, bracketed);
       } else if (isSelected) {  // (the game's pictures are not there: a ring)
         const Vec3 forward = Rotate(orientation, {0, 0, 1});
-        decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z));
+        decals.AddMark(selectionRing_, position, kind->selectionX * 2.2f, kind->selectionZ * 2.2f, std::atan2(forward.x, forward.z), true);
       } else if (u.id == hover && hoverKind >= 1 && hoverKind <= 3 && haveBrackets_) {
         AddBrackets(hoverKind, position, orientation, *kind, bracketed);
       }
@@ -5765,6 +5765,7 @@ void World::PrepareAhead() {
     }
     if (map.water.present) wakes.Prepare(lifted);
     if (lifted) hullWash.Prepare();
+    if (lifted) decals.PrepareRide();  // [seamarks] (wanted with the first click on a ship)
     device_->EndBackgroundPipelines();
   }
   if (surf && map.water.present) water.surf.PrepareSpray();
@@ -6653,7 +6654,7 @@ void World::Render() {
       post.ContinueScene();
       lights.Bind();
     }
-    // the campaign's objective areas over the water: on its surface (Decals::AddWater)
+    // the campaign's objective areas over the water: on its surface (Decals::AddWater), and the units' marks there ([seamarks])
     if (decals.AnyWater() && map.water.present && hide.find("decals") == std::string::npos) {
       post.BeginColorOnly();
       lights.Bind();
