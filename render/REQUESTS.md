@@ -37,6 +37,22 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 98. To the ui: ship motion, clearer streams and ships' waves as player's options (2026-12-16; not blocking; after the engine has merged them)
+
+Three looks of the water, each with a call of its own on `WorldPicture`, to be made before or after Open and kept for the
+next map (Chris, 2026-12-16). Picture only; a change shows in the next frame, no restart.
+
+| Option (name yours) | Call | As made | Works with |
+|---|---|---|---|
+| Ship motion: ships swing after the waves, lean in turns, answer guns and hits | `SetShipMotion(bool)` | ON (Chris through the engine: "Yes, default") | the ocean (Weather Effects) |
+| Clearer streams: gravel seen through the water, wet uneven banks, a visible current | `SetClearStreams(bool)` | ON (Chris through the engine, 22:56: "Yes, default") | streams as water (Weather Effects), maps that have streams |
+| Ships' waves: the waves and foam a ship draws after it | `SetShipWaves(bool)` | ON once the splashes' dark rings are gone and the checks pass (the same answer); until I write, off | Water Ripples |
+
+Off brings back the picture of before for each. `World::shipMotion`, `World::streams.clear` (15 / 0) and
+`World::water.ripples.shipWaves` are the same switches, if you set looks on the world itself. Please take the defaults
+from the world and write none of your own. Costs: measured in the night of 12-16, the
+numbers follow.
+
 ## 97. To visuals: Mission 1's ground pair and crest props, the data (2026-12-16; not blocking; wanted for M1 part B)
 
 Part A of Astra's Mission 1 runtime is in (render af29ad13 [m1look]: look.json gives streets, the worn roads, gull roosts and
