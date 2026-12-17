@@ -54,6 +54,7 @@
 
 namespace moho {
 
+class RecordFile;
 class Sim;
 class Prop;
 
@@ -118,7 +119,8 @@ class Fingerprint {
 //     (id % 64) every `bucketsEvery` ticks: when a replay parts, the next of each names the parts and the few units.
 // It only reads the state, as the full form: on or off, every result of the simulation is the same.
 //
-// The file (binary, little-endian), flushed once a second of game time so that a crash leaves all but the last second:
+// The file (binary, little-endian), given once a second of game time to a thread that writes it (core/record_file.h),
+// so that a crash leaves all but the last second and what a busy drive had not taken yet:
 //   "M64GFP2" and a zero byte, u32 seed, u32 armies, u32 every, u32 partsEvery, u32 bucketsEvery, u32 propSlices,
 //   u32 n and n bytes: the build's stamp (form 1, "M64GFP1", had no stamp; a compare reads both)
 //   'T' u32 tick, u64 total
@@ -166,7 +168,7 @@ class GameFingerprint {
   // The game (or the replay) ended in order: the file's end mark; the log's line with the cost and the verdict.
   void End(const Sim& sim);
   const Verdict& verdict() const { return verdict_; }
-  // What was written so far is on disk after this (else once a second of game time): before a report takes the file
+  // What was made so far is written after this (else once a second of game time); with no Beat running: before a report takes the file
   // in the middle of a game.
   void Flush();
   // (Compare) What the file says of itself: the build that wrote it (core/build_stamp.h; empty for form 1), the
@@ -192,7 +194,9 @@ class GameFingerprint {
   struct Theirs;
   void Make(const Sim& sim, bool parts, bool buckets, Made* out) const;
   Options o_;
-  FILE* out_ = nullptr;
+  std::unique_ptr<RecordFile> out_;  // (its own thread: a busy drive does not hold the beat)
+  std::string given_;               // made and not yet given to it: once every ten ticks, and at Flush and End
+  void Give();
   bool comparing_ = false;
   bool started_ = false;
   bool headerDone_ = false;
