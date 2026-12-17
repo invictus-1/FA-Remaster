@@ -123,6 +123,11 @@ int main(int argc, char** argv) {
       {"lists, tables, truth values and letters beyond ASCII", "PropBlueprint { A = 1 }", R"({"set":{"A":[{"x":true,"end":"a\"\\é"},[1e2,-0.5]]}})",
        "PropBlueprint { A = { { x = true, ['end'] = 'a\"\\\\\xC3\xA9' }, { 100, -0.5 } } }"},
       {"code behind the blueprint stays", "PropBlueprint { A = 1 }\nlocal x = { A = 5 }", R"({"set":{"A":2}})", "PropBlueprint { A = 2 }"},
+      {"long texts within each other", "PropBlueprint { T = [[ [[ } ]] , A = 7 ]], A = 1 }", R"({"set":{"A":2}})", "PropBlueprint { T = [[ [[ } ]] , A = 7 ]], A = 2 }"},
+      {"a comparison as a value", "PropBlueprint { T = 1 == 2, U = 1 ~= 2, A = 1 }", R"({"set":{"A":2}})", "PropBlueprint { T = false, U = true, A = 2 }"},
+      {"refused: a table on the way given twice", "PropBlueprint { E = { M = 1 }, E = { M = 2 } }", R"({"set":{"E.M":9}})", ""},
+      {"refused: a comma missing before the next field", "PropBlueprint { A = 1\n B = 2, }", R"({"set":{"A":9}})", ""},
+      {"refused: a function's code in it", "PropBlueprint { F = function() local a, A = 1, 2 return A end, A = 3 }", R"({"set":{"A":9}})", ""},
       {"refused: a field below a call", "PropBlueprint { A = Sound { B = 1 } }", R"({"set":{"A.B":2}})", ""},
       {"refused: a field below a number", "PropBlueprint { A = 1 }", R"({"set":{"A.B":2}})", ""},
       {"refused: no blueprint", "local bp = { A = 1 }\nPropBlueprint(bp)", R"({"set":{"A":2}})", ""},
@@ -138,6 +143,11 @@ int main(int argc, char** argv) {
     const bool made = ui::BuildStockBlueprint(c.base, c.recipe, &out, &why);
     int count = 0;
     Check(c.what, *c.want ? made && SameTables(L, out, c.want, &count) : !made);
+    // (the renderer's reader too, but for what it does not read: sums, comparisons, long texts within each other; and a
+    // name given twice stays so there, both with the new value)
+    render::BpValue x, y;
+    if (*c.want && !std::strstr(c.base, "+ (") && !std::strstr(c.base, "==") && !std::strstr(c.base, "[[ [[") && !std::strstr(c.base, "A = 1, A = 2"))
+      Check(std::string(c.what) + " (the renderer's reader)", render::ReadBlueprintFile(out, &x) && render::ReadBlueprintFile(c.want, &y) && SameRead(x, y, "bp"));
     if (made && !*c.want) std::printf("     gave %s\n", out.c_str());
     if (!made && *c.want) std::printf("     refused: %s\n", why.c_str());
   }

@@ -572,6 +572,8 @@ def test_world():
     for bad, why in (({"env/nosuch_prop.bp": builds["env/fafrock_prop.bp"]}, "no such file"),
                      ({"env/fafrock_prop.bp": {"set": {}, "unset": []}}, "no \"base\""),
                      ({"env/fafrock_prop.bp": {"base": "/x.bp", "set": {"a b": 1}, "unset": []}}, "dotted field names"),
+                     ({"env/fafrock_prop.bp": {"base": "/x.bp", "set": {"A": None}, "unset": []}}, "a null"),
+                     ({"env/fafrock_prop.bp": {"base": "/x.bp", "set": {"A": float("nan")}, "unset": []}}, "NaN is no number"),
                      ({"../R/env/fafrock_prop.bp": builds["env/fafrock_prop.bp"]}, "below the map's folder"),
                      ({os.path.join(jm, "R", "env", "fafrock_prop.bp").replace("\\", "/"): builds["env/fafrock_prop.bp"]},
                       "below the map's folder")):

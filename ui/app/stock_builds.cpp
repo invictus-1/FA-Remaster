@@ -297,6 +297,7 @@ struct Scanner {
     }
   }
   // A value to the separator or the brace that ends it; its last letter's place (without the blanks and comments behind).
+  // Bad, as its end is not sure: an "=" in it (the comma before the next field is missing) and a function's code.
   size_t Value() {
     size_t end = p;
     int nest = 0;
@@ -313,8 +314,17 @@ struct Scanner {
         bad = true;
         break;
       }
+      if (nest == 0 && (c == '=' || c == '~' || c == '<' || c == '>') && p + 1 < s.size() && s[p + 1] == '=') {
+        end = p += 2;  // (a comparison)
+        continue;
+      }
+      const size_t b = p;
       Word();
       end = p;
+      if ((nest == 0 && c == '=') || s.substr(b, p - b) == "function") {
+        bad = true;
+        break;
+      }
     }
     return end;
   }
@@ -417,8 +427,11 @@ bool Change(std::string* text, std::string_view path, const std::string* value, 
     Scanner in{*text};
     if (!in.Read(brace, &t)) return *why = "the game's file cannot be read", false;
     const Field* found = nullptr;  // (a name given twice: the last counts, as in Lua)
+    int times = 0;
     for (const Field& f : t.fields)
-      if (f.name == name) found = &f;
+      if (f.name == name) found = &f, ++times;
+    if (dot != std::string_view::npos && times > 1)  // (the renderer's reader takes the first)
+      return *why = "\"" + std::string(name) + "\" is there more than once in the game's file", false;
     if (dot != std::string_view::npos && found) {
       if (!found->table) return *why = "\"" + std::string(name) + "\" is no plain table in the game's file", false;
       brace = found->value;
