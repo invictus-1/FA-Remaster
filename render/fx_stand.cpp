@@ -929,7 +929,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
         Quat drawTurn = b.turn;
         Ocean::Bob rode;
         float sunk = 0;
-        if (world.RideWaves(model, &drawAt, &drawTurn, &rode, &sunk)) {
+        if (world.RideWaves(model, &drawAt, &drawTurn, &rode, &sunk, b.id)) {
           at = Mat4::FromTRS(drawAt, drawTurn, b.scale);
           if (sunk > 0) world.ListHull(b.id, model, b.position, b.turn, rode);
         }

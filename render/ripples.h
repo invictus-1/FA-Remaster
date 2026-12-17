@@ -30,6 +30,7 @@
 #include "camera.h"
 #include "gfx.h"
 #include "linalg.h"
+#include "ship_waves.h"
 
 namespace render {
 
@@ -37,7 +38,7 @@ struct MapData;
 
 class Ripples {
  public:
-  explicit Ripples(gfx::Device* device) : device_(device) {}
+  explicit Ripples(gfx::Device* device) : waves(device), device_(device) {}
   ~Ripples();
 
   // The map the water lies on (its heights say where the shore is) and the water's level. Ripples are kept only
@@ -59,21 +60,33 @@ class Ripples {
   // world units (the model's times its scale). From how it moved since the last step: a moving hull's bow and
   // stern push the water (ships, hover units over it, units wading in the shallows), a hull sinking or coming
   // down into the water makes rings. Things well clear of the water, or under it, are left out.
-  void AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi);
-  auto UnitState() { return std::tie(hulls_, entries_, splashes_, lastPut_, added_); }  // [unitwork] (all that AddHull changes)
+  void AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi, bool ship = false);
+  auto UnitState() { return std::tie(hulls_, entries_, splashes_, lastPut_, added_, waves.Hulls()); }  // [unitwork] (all that AddHull changes)
   // A shot of a game's frame (FrameProjectile, each drawn frame): where it is, whether it has hit something this
   // beat (`stopped`), its size (radius of its model, 0 when it has none). It splashes once, when it hits the
   // water or goes down through it (a torpedo dropped from the air).
   void AddShot(uint32_t id, Vec3 position, bool stopped, float size);
   // Moves the field on (between passes: it dispatches). From World::Render, before the scene's pass.
   void Update(const Camera& camera, int viewHeight, gfx::Texture heights, float heightUnit);
+  void UpdateRipples(const Camera& camera, int viewHeight, gfx::Texture heights, float heightUnit);  // (the field's own part of it)
   // Whether the water reads the field this frame, the field's heights and slopes (RGBA16F: height, its slope
   // along x and along z, 0), and where it lies: x, y its first cell's corner (world x, z), z 1 / its side's
   // length, w a cell's size (world units).
   bool Active() const { return active_; }
   bool On() const { return on_ && !side_; }  // (this frame moves the field on: Update is to be called)
-  gfx::Texture Surface() const { return surface_; }
+  gfx::Texture Surface() const { return waving_ ? waves.Shown() : surface_; }
+  // [shipwaves] The waves ships draw after them (ship_waves.h), in place of the bumps their hulls put in here. The default
+  // (Chris, 2026-12-16: "Yes, default"; viewer --no-ship-waves). In the surface's fourth part: their foam.
+  bool shipWaves = true;
+  ShipWaves waves;
   const float* Area() const { return area_; }
+  // [shipwaves] Whether the water at (x, z) shows the ships' waves, as of the last picture: 0 no, 1 wholly, between near the
+  // edge of what they were drawn for.
+  float WavesShown(float x, float z) const {
+    if (!waving_ || area_[2] <= 0) return 0;
+    const float wide = 1 / area_[2], inside = std::min({x - area_[0], z - area_[1], area_[0] + wide - x, area_[1] + wide - z, waves.Within(x, z)});
+    return std::clamp(inside / 8, 0.0f, 1.0f);
+  }
 
   // Tuning (viewer --ripple-*): how fast the rings run (world units a second, in deep water), and after how many
   // seconds they are half as high.
@@ -134,6 +147,7 @@ class Ripples {
   bool tried_ = false, made_ = false;
   gfx::Texture now_[2], before_[2], surface_;  // the heights at this step and the one before (two sets: read one, write the other)
   int cur_ = 0;
+  bool waving_ = false;  // [shipwaves] (this frame's surface has them in it)
   bool on_ = false, active_ = false, fresh_ = true, side_ = false;
   double clock_ = 0, simClock_ = -1, lastPut_ = -1e9;
   int stepsDue_ = 0, lastEntries_ = 0, added_ = 0;

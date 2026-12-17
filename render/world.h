@@ -79,6 +79,7 @@
 #include "seasons.h"  // [seasons]
 #include "snow_ground.h"  // [snowhitch] (SnowProp)
 #include "shadows.h"
+#include "ship_motion.h"
 #include "smoke.h"
 #include "stream_water.h"  // [stream]
 #include "sunlight.h"  // [sunlight]
@@ -177,7 +178,26 @@ class World {
   // [whitecaps] Where a unit floating at `position` turned `orientation` is drawn on the lifted waves ([lift] BobAt; world.cpp).
   // [hulls] A ship (its place at the water's level itself, not a hover unit above it) sits a little down in the sea, as deep as
   // a hull of its beam draws (RideWaves' own comment); `rode`: the bob it rode, `sunk`: how far it was sunk (null: not told).
-  bool RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode = nullptr, float* sunk = nullptr) const;
+  bool RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode = nullptr, float* sunk = nullptr, uint32_t id = 0xffffffffu) const;
+  static void TiltTo(float slopeX, float slopeZ, Quat* orientation);
+  // [shipmotion] (ship_motion.h: Chris, 2026-12-16, "Ship motion and wakes") Ships with weight: each swings after the waves,
+  // leans in its turns, answers its own guns, hits and near misses, and rocks in the waves of others going by. In the
+  // picture alone, while the waves lift the sea; those RideWaves is told the `id` of. The default (Chris, 2026-12-16: "Yes,
+  // default"); off, they lie on the waves as they were (WorldPicture::SetShipMotion, viewer --no-ship-motion).
+  bool shipMotion = true;
+  ShipMotion shipsMotion;
+  void StepShips(const Frame& frame);  // (RideAhead's: the frame's ships moved on to its moment)
+  void PushShips(const Frame& frame);  // (AddFrame's: this frame's hits, near misses and shots, for the next step)
+  struct ShipKind {                    // a unit kind, by its blueprint
+    bool known = false, rides = false, hover = false;
+    std::vector<std::pair<std::string, float>> shells;  // its guns' shells (the projectile's path, lower case) and their damage
+  };
+  const ShipKind& ShipKindOf(uint32_t blueprint, const std::string& id);
+  std::vector<ShipKind> shipKinds_;
+  std::vector<ShipMotion::Ship> shipsNow_;
+  double shipsAt_ = -1;  // (the moment they were stepped to last)
+  std::unordered_map<uint32_t, uint32_t> shotsKicked_;       // shots whose push their ship has had, and the beat
+  std::unordered_map<std::string, float> shellHarm_;         // the damage of the shells fired so far, by the projectile's path
   // [bobahead] (the zoomed-out view, 2026-12-13: some 130 ships' sums, 1.2 ms one after another) The bobs RideWaves will ask
   // for in this frame, worked out on the pool before anything asks (Ocean::BobsAhead): the units' of a kind drawn before.
   void RideAhead(const Frame& frame);
@@ -423,6 +443,10 @@ class World {
   // cyan veil: "Yes, violet") a Cybran unit's stealth veil is that violet crackle, on every Cybran unit hidden from radar. false:
   // the pale cyan veil on all, as before (viewer --veil-cyan).
   bool violetVeil = true;
+  // [scathisstealth] (Chris, 2026-12-16: "Tone it down", "Keep it toned down") that veil's light on the Scathis (URL0401)
+  // alone: over our darker hull it adds as much now as over the original's model (1: as before, viewer --scathis-stealth).
+  // The veil is ours in both: the original draws nothing for radar stealth itself.
+  float scathisVeil = 0.84f;
   struct StealthField {  // [stealthlook] (a radar stealth field of the player's side, this frame)
     float x, z, radius;
   };
@@ -1959,6 +1983,7 @@ class World {
     Quat turn;
     Ocean::Bob rode;  // (how it rides the lifted waves: all 0, it does not)
     uint8_t wants = 0;
+    bool ship = false;  // [shipwaves] (a ship afloat, by its blueprint and the game's own place: it draws waves after it)
   };
   struct LampAsk {
     const Model* model = nullptr;

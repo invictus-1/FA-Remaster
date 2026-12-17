@@ -97,8 +97,12 @@ void World::WorkUnit(const UnitAsk& ask, uint8_t which) {
   const Model* model = ask.model;
   if (wants & UnitAsk::Press) PressUnit(u, *unitFrame_, *ask.blueprint, model, ask.at, ask.turn);
   if (wants & UnitAsk::Dust) dust.AddUnit(u.id, *ask.blueprint, model, ask.at, ask.turn, &KindKept(u.blueprint, model, unitFrame_->blueprints->size()).dust);
-  if (wants & UnitAsk::Spray) water.surf.AddShip(u.id, *ask.blueprint, model, ask.at, ask.turn, ask.rode.rise, ask.rode.slopeX, ask.rode.slopeZ);
-  if (wants & UnitAsk::Ripples) water.ripples.AddHull(u.id, ask.at, ask.turn, model->boundsMin * model->scale, model->boundsMax * model->scale);
+  if (wants & UnitAsk::Spray) {
+    Ocean::Bob sea = ask.rode;
+    if (ShipMotion::Pose own; shipMotion && water.ocean.Riding() && shipsMotion.At(u.id, &own)) sea = {own.seaRise, own.seaSlopeX, own.seaSlopeZ};  // [shipmotion] (the water at its bow, not the bow)
+    water.surf.AddShip(u.id, *ask.blueprint, model, ask.at, ask.turn, sea.rise, sea.slopeX, sea.slopeZ);
+  }
+  if (wants & UnitAsk::Ripples) water.ripples.AddHull(u.id, ask.at, ask.turn, model->boundsMin * model->scale, model->boundsMax * model->scale, ask.ship);
   if (wants & UnitAsk::Afloat) water.AddAfloat(ask.at, ask.turn, model->boundsMin * model->scale, model->boundsMax * model->scale);
   if (wants & UnitAsk::Wake) LayWake(u.id, model, ask.at, ask.turn);
   if (wants & UnitAsk::Hull) ListHull(u.id, model, ask.at, ask.turn, ask.rode);
@@ -198,7 +202,8 @@ void World::LayWake(uint32_t id, const Model* model, Vec3 position, const Quat& 
     // where it has been: a place kept every third of a second, the wake laid along them
     // ([wakes] the remade wake: where its middle has been, at least a tenth of the way the wake needs from the last,
     // so that the twelve kept reach the wake's end behind a large slow ship too)
-    const float length = std::min(m.speed * 1.8f, 14.0f) + halfZ, strength = std::min(m.speed / 2.5f, 1.0f);
+    const float length = std::min(m.speed * 1.8f, 14.0f) + halfZ;
+    float strength = std::min(m.speed / 2.5f, 1.0f);
     const bool remade = wakesRemade && look == Look::Modern;
     const Vec3 kept = remade ? Vec3{position.x, stern.y, position.z} : stern;
     const bool spaced = !remade || m.trailCount == 0 ||
@@ -212,6 +217,10 @@ void World::LayWake(uint32_t id, const Model* model, Vec3 position, const Quat& 
     Vec3 places[13];
     places[0] = kept;
     for (int k = 0; k < m.trailCount; ++k) places[k + 1] = m.trail[k];
+    // [shipwaves] (near by the ship draws real waves and leaves its own foam: the drawn wake only faintly, whole again from afar,
+    // where the waves are finer than a pixel)
+    if (water.ripples.shipWaves && look == Look::Modern && !extraView)
+      strength *= 1 - 0.88f * water.ripples.WavesShown(position.x, position.z) * (1 - std::clamp((camera.distance - 90) / 110, 0.0f, 1.0f));
     if (remade) wakes.AddPathRemade(places, m.trailCount + 1, halfZ * 0.6f, level, length, halfX * 0.7f, strength, m.odometer);
     else if (m.trailCount >= 2) wakes.AddPath(places, m.trailCount + 1, length, halfX * 0.7f, strength);
     else wakes.Add(stern, level, length, halfX * 0.7f, strength);

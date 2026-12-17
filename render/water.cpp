@@ -698,7 +698,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // ripples (ripples.h, World::waterRipples): the field's slopes tilt the surface where it lies (fading out
   // toward its edges) and where its cells are not much finer than a pixel (finer, they would flicker); its
   // height moves the waterline a little, and its steepest crests foam
-  float rippleHeight = 0, rippleFoam = 0;
+  float rippleHeight = 0, rippleFoam = 0, shipFoam = 0, shipWaves = 0;
   float2 rippleTilt = 0;
   {
     float2 at = (xz - rippleArea.xy) * rippleArea.z;
@@ -718,6 +718,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       calmN = normalize(calmN + float3(rippleTilt.x, 0, rippleTilt.y));  // [mirrorgrain]
 #endif
       rippleHeight = r.x * shown;
+      shipWaves = saturate(r.w) * shown;  // [shipwaves] (the surface's fourth part: the ships' share of its slopes, over 1 their foam; 0 without them)
+      shipFoam = saturate(r.w - 1) * shown;
       rippleFoam = smoothstep(rippleLook.y, rippleLook.y * 2.5, length(r.yz)) * shown;
     }
   }
@@ -774,7 +776,15 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if RIPPLES
   // (the ripples' relief in the sun: their sides toward it a little brighter, those away from it darker; from the
   // game's height, looking down into the water, this is most of what shows of them)
-  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * shadow, -0.45, 0.45);
+  // ([shipwaves] the ships' part of them stronger, and under a storm's clouds too, by the sky's brighter side; `overcast`:
+  // the clouds' shadow alone, under a closed sky: not a hull's or a cliff's on a fair day)
+  float shipRelief = shipWaves * (1 - 0.75 * shipFoam), overcast = 0;
+  float sunny = shadow;
+  [branch] if (shipWaves > 0 || shipFoam > 0) {  // (in a branch: without ships' waves the same numbers to the last bit)
+    overcast = (1 - CloudShadow(i.world)) * smoothstep(0.6, 0.9, skyClouds.x);
+    sunny = shadow * (1 + 1.5 * shipRelief) + overcast * 3.0 * shipRelief;
+  }
+  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * sunny, -0.45, 0.45);
 #endif
   // [relief] (Ocean::relief: oceanLook5.x) the water's own colour lit by the waves' faces: those toward the sun (by night the
   // moon) take more of its light and those away from it less (the cosine on the face, `relief` of the way from the level
@@ -1002,6 +1012,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // swell's crests and near the eye; from far up the sea is one blue - Chris, 2026-10-13: "too
   // sparkly ... the white should blend in more")
   float open = saturate(1 - much * 8);
+  float shipWhite = 1;  // [shipwaves] (fresh from the screws it stands out of a storm's old grey foam)
 #if OCEAN
   float wisps = 0;  // [ocean] (its own whitecaps and their streaks instead: below)
 #else
@@ -1015,6 +1026,23 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   foam = saturate(foam + fronts * smoothstep(0.42, 0.66, lace) * 0.55 + crest * saturate(swell.x * 14 + 0.25));
 #if RIPPLES
   foam = saturate(foam + rippleFoam * smoothstep(0.35, 0.7, lace) * 0.35);
+  // [shipwaves] what ships leave white: a web of fine threads where the foam was made, closed while it is fresh, wider and
+  // thinner meshed as it ages, over a faint milkiness of the air still in the water
+  [branch] if (shipFoam > 0.01) {
+    float2 q = xz + N.xz * 0.12;
+    float t = time * 0.15;
+    float3 fine = saturate(1.5 - grain * float3(8, 18, 40));
+    q += (float2(CloudNoise(float3(q * 1.3, t)), CloudNoise(float3(q * 1.3 + 8.7, t))) - 0.5) * 0.7;  // (no even mesh)
+    float3 web = 1 - saturate(abs(float3(CloudNoise(float3(q * 3.7, t)) - CloudNoise(float3(q * 3.7 + 17.3, t)),
+                                         CloudNoise(float3(q * 9.1, t * 2)) - CloudNoise(float3(q * 9.1 + 5.1, t * 2)),
+                                         CloudNoise(float3(q * 21.0, t * 3)) - CloudNoise(float3(q * 21.0 + 9.4, t * 3)))) * float3(2.6, 3.0, 3.0));
+    float threads = dot(lerp(0.5, web, fine), float3(0.36, 0.36, 0.28));
+    // (thick in one place, thin in the next: it was churned up in gouts, not laid by a brush)
+    float much = saturate(shipFoam * 1.05 * lerp(0.45, 1.40, CloudNoise(float3(xz * 0.9, t * 0.5))));
+    float open = 1 - 0.80 * much;
+    foam = saturate(foam + smoothstep(open - 0.12, open + 0.42, threads) * (0.18 + 0.56 * much) + much * much * 0.08);
+    shipWhite = 1 + 0.9 * much * overcast * saturate(sunDirection.y * 4);
+  }
 #endif
 #if OCEAN
   // [ocean] the whitecaps where the waves fold, and the foam they leave drifting downwind ([whitecaps] ocean.h,
@@ -1029,10 +1057,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if WINTER
   // (winter water: the foam greyer, none on the ice and slush, which lie over the water)
   foam *= 1 - ice.cover;
-  color = lerp(color, (light + lamps) * (0.85 * (1 - 0.3 * winterWater.x)), foam * 0.94);
+  float3 foamLight = (light + lamps) * (0.85 * (1 - 0.3 * winterWater.x));
+  [branch] if (shipWhite > 1) foamLight *= shipWhite;
+  color = lerp(color, foamLight, foam * 0.94);
   color = lerp(color, ice.albedo * (light + lamps), ice.cover);
 #else
-  color = lerp(color, (light + lamps) * 0.85, foam * 0.94);
+  float3 foamLight = (light + lamps) * 0.85;
+  [branch] if (shipWhite > 1) foamLight *= shipWhite;
+  color = lerp(color, foamLight, foam * 0.94);
 #endif
 #if OCEAN
   // [whitecaps] (white where fresh, greyer as it ages; nothing mirrored and no glint where it lies). Lit as the matt white it
@@ -1609,6 +1641,7 @@ void Water::PrepareRipples() {
   if (!map_ || !map_->water.present || !modern_) return;
   KeepVariants();
   ripples.Ready();
+  if (ripples.shipWaves) ripples.waves.Ready(Ripples::kCells);  // [shipwaves] (with them, not at the game's first ship)
   if (ripplesTried_) return;
   ripplesTried_ = true;
   std::string why;

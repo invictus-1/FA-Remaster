@@ -141,6 +141,8 @@ void Ripples::SetMap(const MapData* map) {
   haveWater_ = map && map->water.present;
   level_ = haveWater_ ? map->water.elevation : 0;
   fresh_ = true;
+  waving_ = false;
+  waves.Clear();
   splashes_.clear();
   hulls_.clear();
   shots_.clear();
@@ -194,6 +196,7 @@ void Ripples::Begin(double clock, bool on, bool side) {
       entries_.clear();
     }
     on_ = false;
+    waving_ = false;
     fresh_ = true;
     stepsDue_ = 0;
     return;
@@ -205,6 +208,7 @@ void Ripples::Begin(double clock, bool on, bool side) {
   }
   clock_ = clock;
   ++stamp_;
+  if (shipWaves) waves.Begin(clock);  // [shipwaves]
   // (the game's clock went back - a replay started over - or leapt far ahead: the water is calm again)
   if (clock < simClock_ - 0.25 || clock - simClock_ > 2) {
     fresh_ = true;
@@ -276,11 +280,22 @@ void Ripples::AddShot(uint32_t id, Vec3 p, bool stopped, float size) {
   Add(p.x, p.z, std::clamp(0.4f + size * 0.6f, 0.4f, 1.2f), 1.0f);
 }
 
-void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi) {
+void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi, bool ship) {
   if (!on_ || side_ || !haveWater_ || !map_) return;
   const float bottom = position.y + lo.y, top = position.y + hi.y;
   if (bottom > level_ + 6 || top < level_ - 2) return;  // (high above the water, or deep under it)
   if (map_->Height(position.x, position.z) >= level_ - 0.02f) return;  // (on dry land: most units, not looked up)
+  // [shipwaves] a ship afloat: the waves it draws after it, and none of the bumps below
+  ship = ship && shipWaves && waves.Usable();
+  if (ship) {
+    Vec3 forward = Rotate(orientation, {0, 0, 1});
+    forward.y = 0;
+    const Vec3 middle = position + Rotate(orientation, (lo + hi) * 0.5f);
+    if (Length(forward) > 1e-3f) {
+      forward = Normalize(forward);
+      waves.AddHull({id, middle.x, middle.z, forward.x, forward.z, (hi.z - lo.z) * 0.46f, (hi.x - lo.x) * 0.46f});
+    }
+  }
   Hull& h = hulls_[id];
   const bool known = h.clock >= 0 && clock_ >= h.clock && clock_ - h.clock < 1.0;
   h.stamp = stamp_;
@@ -316,7 +331,7 @@ void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 
   // moving: its front raises the water ahead of it, its back leaves a hollow (bumps along its front and back, a
   // few across a wide hull, each about half a unit, so that it leaves fine ripples and not one broad swell)
   const float d = std::sqrt(moved.x * moved.x + moved.z * moved.z);
-  if (d > 0.002f && d < 4.0f) {
+  if (d > 0.002f && d < 4.0f && !ship) {
     const Vec3 m{moved.x / d, 0, moved.z / d};
     Vec3 forward = Rotate(orientation, {0, 0, 1});
     forward.y = 0;
@@ -342,6 +357,12 @@ void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 
 }
 
 void Ripples::Update(const Camera& camera, int viewHeight, gfx::Texture heights, float heightUnit) {
+  if (on_ && !side_ && shipWaves && waves.Live(camera)) lastPut_ = clock_;  // [shipwaves] (they lie on this field's surface: it runs while they do)
+  UpdateRipples(camera, viewHeight, heights, heightUnit);
+  waving_ = active_ && shipWaves && waves.Update(camera, {heights, heightUnit, level_, static_cast<float>(map_->width), static_cast<float>(map_->height)}, surface_, kCells, area_);
+}
+
+void Ripples::UpdateRipples(const Camera& camera, int viewHeight, gfx::Texture heights, float heightUnit) {
   active_ = false;
   if (!on_ || side_ || !map_) return;
   // nothing put in for a while: the field has died out, and the water is drawn as without it

@@ -1226,6 +1226,8 @@ struct Options {
   float surfRough = -1, surfStrength = -1, surfSpray = -1, surfBreak = -1;  // --surf-rough, --surf-strength, --surf-spray, --surf-break
   bool oceanWaves = false;                                     // [ocean] --ocean
   bool oceanLift = false;                                      // [lift] --ocean-lift
+  bool shipMotion = true;                                      // [shipmotion] --no-ship-motion
+  bool shipWaves = true;                                       // [shipwaves] --no-ship-waves
   float oceanHeight = 1, oceanGlint = 0.8f, oceanFoam = 1, oceanGlow = 1, oceanTilt = 1.5f;  // --ocean-height, -glint, -foam, -glow, -tilt
   float oceanSparkle = 0;  // [sparkle] --ocean-sparkle (off by default; 0.3 the option's on)
   float unitDetail = 1;    // [detail] --unit-detail
@@ -1305,6 +1307,7 @@ struct Options {
   bool streamWater = false;             // [stream] --stream-water
   float streamTune[3] = {-1, -1, -1};   // [stream] --stream-water-tune (below 0: the default)
   int streamView = 0;                   // [stream] --stream-water-view
+  int clearStream = -1;                 // [clearstream] --clear-stream <bits> (clear_stream.h: 15 all, 0 off; -1 the streams' own)
   std::vector<std::string> tracksTest;  // --tracks-test
   bool energyShields = false;           // --energy-shields
   float energyShieldHealth = -1;        // --energy-shield-health
@@ -1316,6 +1319,7 @@ struct Options {
   float buildingGlow = -1;              // --building-glow ([buildingglow]; -1: its own, -2: old)
   float statusLights = -1;              // --status-lights ([statuslights]; -1: its own; old: 1)
   float hoverExhaust = -1;              // --hover-exhaust ([hoverglow]; -1: its own; old: 1)
+  float scathisStealth = -1;            // --scathis-stealth <share> ([scathisstealth]; -1: its own; 1: as before)
   float dustNight = -1;                 // --dust-night ([dustnight]; -1: its own; old: 1)
   float volumeNight = -1;               // --volume-night ([volnight]; -1: its own; old: 1)
   float volumeGlow = -1;                // --volume-glow ([volnight]; -1: its own)
@@ -1713,6 +1717,10 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
     else if (a == "--ocean-lift") o->oceanWaves = o->oceanLift = true;  // [lift]
+    else if (a == "--ship-motion") o->shipMotion = true;  // [shipmotion] (as it is by itself)
+    else if (a == "--no-ship-motion") o->shipMotion = false;  // [shipmotion]
+    else if (a == "--ship-waves") o->shipWaves = true;  // [shipwaves] (as it is by itself)
+    else if (a == "--no-ship-waves") o->shipWaves = false;  // [shipwaves]
     else if (a == "--stream-water") o->streamWater = true;  // [stream]
     else if (a == "--ground-cover") o->groundCover = true;
     else if (a == "--plants-far") o->plantsFar = true;      // [plantlod]
@@ -2036,6 +2044,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--volume-night") o->volumeNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--dust-night") o->dustNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [dustnight]
+    else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
     else if (a == "--hover-exhaust") o->hoverExhaust = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hoverglow]
     else if (a == "--lamp-colour") o->lampsTeamColour = std::string(v) != "faction";  // [lampcolour]
     else if (a == "--head-lamp-colour") o->headLampColour = std::string(v) == "faction" ? 1 : std::string(v) == "team" ? 2 : 0;  // [headcolour]
@@ -2283,6 +2292,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--mist") o->mist = static_cast<float>(atof(v));
     else if (a == "--focus") o->focus = atoi(v);
     else if (a == "--clear-water") o->clearWater = std::clamp(atoi(v), 0, 15);  // [clearwater]
+    else if (a == "--clear-stream") o->clearStream = std::clamp(atoi(v), 0, 15);  // [clearstream]
     else if (a == "--mirror-grain") o->mirrorGrain = atoi(v);  // [mirrorgrain]
     else if (a == "--allies") {  // [pausemark2] (checks)
       for (const char* s = v; *s;) {
@@ -2903,6 +2913,9 @@ int main(int argc, char** argv) {
         picture.SetGroundDetail(s.find(",ground-detail,") != std::string::npos);
         picture.SetFrameGeneration(s.find(",frame-generation,") != std::string::npos);
       }
+      picture.SetShipMotion(opt.shipMotion);  // (--no-ship-motion, --no-ship-waves, --clear-stream 0)
+      picture.SetShipWaves(opt.shipWaves);
+      picture.SetClearStreams(opt.clearStream != 0);
       if (!picture.Open(&vfs, opt.map, &error)) {
         fprintf(stderr, "render: --picture: %s\n", error.c_str());
         return 1;
@@ -3064,6 +3077,8 @@ int main(int argc, char** argv) {
   world.surfRoughness = opt.surfRough;
   world.oceanWaves = opt.oceanWaves;  // [ocean]
   world.oceanLift = opt.oceanLift;    // [lift]
+  world.shipMotion = opt.shipMotion;  // [shipmotion]
+  world.water.ripples.shipWaves = opt.shipWaves;  // [shipwaves]
   world.rideUnseen = opt.rideUnseen;  // [rideseen]
   world.effects.skipStill = !opt.effectsAll;  // [fxstill]
   world.water.ocean.bobThreads = opt.bobThreads;  // [bobahead]
@@ -3215,6 +3230,7 @@ int main(int argc, char** argv) {
   if (opt.streamTune[1] >= 0) world.streams.murk = opt.streamTune[1];
   if (opt.streamTune[2] >= 0) world.streams.flow = opt.streamTune[2];
   world.streams.view = opt.streamView;
+  if (opt.clearStream >= 0) world.streams.clear = opt.clearStream;  // [clearstream]
   world.streams.joins = !opt.streamNoJoin;  // [streamjoin]
   world.plantsReact = opt.plantsReact;                                       // [plants]
   if (opt.plantsRegrow > 0) world.plantLife.regrow = opt.plantsRegrow;      // [plants]
@@ -3235,6 +3251,7 @@ int main(int argc, char** argv) {
   else if (opt.buildingGlow >= 0) world.hullBuildingGlow = opt.buildingGlow;
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
+  if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]
   if (opt.volumeGlow >= 0) world.volumes.glowUnit = opt.volumeGlow;  // [volnight]
