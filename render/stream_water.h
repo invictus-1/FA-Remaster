@@ -96,7 +96,9 @@ class StreamWater {
   const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
 
   // Its pipelines, made the first time they are wanted (World::Begin, each frame it is on): false when they cannot be.
-  bool Prepare();
+  // ([lookswap] `start`: at a frame's start, where what is drawn may change: `clear` switched in a game comes in there, its
+  // pipelines made beside those drawn on the device's own threads and taken when all are ready)
+  bool Prepare(bool start = true);
   // Into a pass that has the scene's colour ONLY (Post::BeginColorOnly), with the picture as it was before (`behind`, one
   // sample a pixel) and the scene's depth to read, the map's heights (R16, `heightUnit` world units at 1) and size; the
   // sun's and the lamps' shadow maps and the small lights bound as for the sea. `standing`: whether the prop of that key
@@ -199,7 +201,15 @@ class StreamWater {
   TextureCache* textures_;
   std::unordered_map<const Model*, Ribbon> ribbons_;
   std::vector<Placed> placed_;
+  struct Pipes {
+    gfx::Pipeline water, over, outlet, white;
+    bool v123 = false;
+  };
+  Pipes MakePipes(int withClear, std::string* why);
   gfx::Pipeline water_, over_, outlet_, white_;
+  Pipes beside_;             // [lookswap]
+  bool besideAsked_ = false;
+  int besideClear_ = 15, clearRefused_ = -1;
   bool v123_ = false;  // [setonsv123] (Prepare: her second part's sites are in the pipelines: her masks bound)
   bool joined_ = false;  // (Join has been done for what is placed)
   bool tried_ = false;

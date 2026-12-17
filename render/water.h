@@ -39,6 +39,7 @@ class Water {
   // each frame the option is on): making them takes a quarter of a second, better at the first frame than in the
   // middle of a game at its first splash.
   void PrepareRipples();
+  void KeepLooks() { KeepVariants(true); }  // [lookswap] (World::Begin, each frame of the modern look: a look switched in a game comes in here)
   // The water's winter pipelines (winter_water.h; World::winterWater), made now if they are not yet (World::Begin, each
   // frame the option is on, so that the first snow brings no pause): `ripples` the one that also reads the ripples'
   // field. The water draws with them while the view's winterWater.x is above 0 (snow lies).
@@ -160,7 +161,20 @@ class Water {
   int mirrorGrainBuilt_ = 0;      // [mirrorgrain] (and the mirror's trials)
   float mirrorFootBuilt_[6] = {0.0125f, 0.05f, 2.0f, 0.0f, 0.15f, 0.3f};
   bool foamGridBuilt_ = true;     // [foamgrid] (the ocean's variants made with the foam grid's code: Ocean::foamGrid)
-  void KeepVariants();
+  void KeepVariants(bool start = false);
+  // [lookswap] The same variants with another clearWater, made on the device's own threads beside those drawn (the player
+  // switched it in a game: made at once they stood the picture for two seconds), in their place when all of them are ready.
+  struct Beside {
+    bool asked = false;
+    int next = 0;  // (the variants asked for so far, one a frame: each shader's text takes some ms to put together)
+    int clear = 15;
+    gfx::Pipeline modern, ripples, winter[2], surf[8], ocean[32];
+  } beside_;
+  bool shown_ = false;      // (the modern water has been drawn: before that nothing stands in, and they are made at once)
+  int clearRefused_ = -1;   // (a clearWater whose shaders could not be made: not asked for again)
+  template <class F> void EachBeside(F f);
+  void DropBeside();
+  void KeepClear();
   gfx::Pipeline PlainPipeline(std::string* error);  // [edgesea] (the classic look's water)
   gfx::Pipeline modernWinter_[2];  // (winter water: without and with the ripples' field; made the first time wanted)
   bool winterTried_[2] = {false, false};
