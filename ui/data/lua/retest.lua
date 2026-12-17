@@ -495,6 +495,39 @@ local function KeyName(key)
     return table.concat(parts, " + ")
 end
 
+-- The panel put where `my.kept` says, inside the head: not under its least size, not over an edge. A head that is
+-- smaller for a moment (the window at a start, before it fills the screen) moves the panel, not the place it keeps.
+-- None kept yet: the head's right edge.
+local function Place(window, root)
+    local kept = my.kept or { left = root.Right() - S(K.width + K.edge), top = S(K.top), width = S(K.width), height = S(K.height) }
+    local width = math.min(math.max(kept.width, S(K.minWidth)), root.Width())
+    local height = math.min(math.max(kept.height, S(K.minHeight)), root.Height())
+    local left = math.max(root.Left(), math.min(kept.left, root.Right() - width))
+    local top = math.max(root.Top(), math.min(kept.top, root.Bottom() - height))
+    window.Left:Set(left)
+    window.Top:Set(top)
+    window.Right:Set(left + width)
+    window.Bottom:Set(top + height)
+    my.placed = { left = left, top = top, width = width, height = height, headWidth = root.Width(), headHeight = root.Height() }
+end
+
+-- The place the profile keeps (the Window's own entry), as it is there: the Window lays it inside the head of the
+-- moment itself, so its edges do not tell it.
+local function KeptPlace()
+    local at = Prefs.GetFromCurrentProfile(windowKey)
+    if type(at) ~= 'table' or not (at.left and at.top and at.width and at.height) then return nil end
+    return { left = at.left, top = at.top, width = S(at.width), height = S(at.height) }
+end
+
+local function Where(window)
+    return { left = window.Left(), top = window.Top(), width = window.Width(), height = window.Height() }
+end
+
+local function Away(a, b)
+    return math.abs(a.left - b.left) > 1 or math.abs(a.top - b.top) > 1 or math.abs(a.width - b.width) > 1
+        or math.abs(a.height - b.height) > 1
+end
+
 -- Every second: the list's file (read again by the host when it changed), the screen the player is on (the panel
 -- comes above a new one), the panel kept inside the head.
 local function Tick()
@@ -502,14 +535,20 @@ local function Tick()
     local root = GetFrame(0)
     local screen, deepest = LookAtScreen()
     if screen ~= State.screen then Raise(deepest) end
-    if window.Right() > root.Right() or window.Bottom() > root.Bottom() or window.Left() < root.Left() or window.Top() < root.Top() then
-        local width, height = window.Width(), window.Height()
-        local left = math.max(root.Left(), math.min(window.Left(), root.Right() - width))
-        local top = math.max(root.Top(), math.min(window.Top(), root.Bottom() - height))
-        window.Left:Set(left)
-        window.Top:Set(top)
-        window.Right:Set(left + width)
-        window.Bottom:Set(top + height)
+    -- (dragged or sized by the player: that is the place it keeps from then on; the head of another size: put there again)
+    local now = Where(window)
+    if Away(now, my.placed) then
+        my.kept = now
+        if window.Right() > root.Right() or window.Bottom() > root.Bottom() or window.Left() < root.Left() or window.Top() < root.Top() then
+            Place(window, root)
+            now = Where(window)
+            my.kept = now
+        end
+        my.placed.left, my.placed.top, my.placed.width, my.placed.height = now.left, now.top, now.width, now.height
+    end
+    if root.Width() ~= my.placed.headWidth or root.Height() ~= my.placed.headHeight then
+        Place(window, root)
+        Fill()
     end
     local data = moho64ui_RetestList()
     local changed = data.serial ~= State.serial
@@ -548,14 +587,8 @@ local function Make()
     -- score screen, so that a verdict can be given beside them; it forgets the window when the window goes)
     moho64ui_RetestPanel(window)
     -- its place and size as the profile kept them (the Window read them), not under its least size, inside the head
-    local width = math.min(math.max(window.Width(), S(K.minWidth)), root.Width())
-    local height = math.min(math.max(window.Height(), S(K.minHeight)), root.Height())
-    local x = math.max(root.Left(), math.min(window.Left(), root.Right() - width))
-    local y = math.max(root.Top(), math.min(window.Top(), root.Bottom() - height))
-    window.Left:Set(x)
-    window.Top:Set(y)
-    window.Right:Set(x + width)
-    window.Bottom:Set(y + height)
+    my.kept = KeptPlace()
+    Place(window, root)
     window.Depth:Set(root:GetTopmostDepth() + 10)
     window.OnClose = function(self) Close() end
     -- (sized by its edges: the rows are laid again for the new width and height, as it is dragged and when let go)

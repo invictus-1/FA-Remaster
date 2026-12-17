@@ -697,6 +697,26 @@ ForkThread(function()
     c = Panel.Controls
     check("closed and opened: at the kept place, the verdicts shown", c.window.Left() .. " " .. c.window.Top() .. " " .. tostring(rowOf(Panel, "Plain item").item.verdict),
         left .. " " .. top .. " pass")
+    -- the program's window smaller for a moment, as at a start before it fills the screen: the panel inside it, then at
+    -- its place again (2026-12-17: it stayed pushed aside, over the main menu's buttons)
+    local headWidth, headHeight = GetFrame(0).Width(), GetFrame(0).Height()
+    moho64ui_Resize(1280, 720)
+    WaitSeconds(1.5)
+    check("a smaller window: the panel moved inside it", c.window.Right() <= 1280 and c.window.Bottom() <= 720 and c.window.Left() ~= left, true)
+    moho64ui_Resize(headWidth, headHeight)
+    WaitSeconds(1.5)
+    check("the window as before: the panel at its place", c.window.Left() .. " " .. c.window.Top(), left .. " " .. top)
+    check("and its place still kept", (profileKept('remaster_retest_window') or {}).left, left)
+    -- (opened while the window is small: the same)
+    Panel.Close()
+    moho64ui_Resize(1280, 720)
+    WaitFrames(3)
+    Panel.Open()
+    c = Panel.Controls
+    check("opened in a smaller window: inside it", c.window.Right() <= 1280 and c.window.Left() ~= left, true)
+    moho64ui_Resize(headWidth, headHeight)
+    WaitSeconds(1.5)
+    check("the window has its size: the panel at its place", c.window.Left() .. " " .. c.window.Top(), left .. " " .. top)
     -- sized by its lower right corner (the Window's own): the rows laid again, the size kept in the profile
     local rowsBefore, widthBefore, heightBefore = table.getn(c.rows), c.window.Width(), c.window.Height()
     local cx, cy = c.window.Right() - 3, c.window.Bottom() - 3
