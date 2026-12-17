@@ -1461,6 +1461,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   args.folders = scanFolders;
   args.maps = replayMaps;
   args.mounts = scanMounts;
+  args.memoryFiles = scanMemoryFiles;
   args.skipMounts = scanSkips;
   args.modUids = uids;
   args.replay = file;

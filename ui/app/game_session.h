@@ -340,6 +340,9 @@ class GameSession {
   // (what the host mounted after the init file, as (host folder, mount point), and the init file's folders it left
   // out: the M28 variant beside the original, main.cpp m28Variant; none left out today; engine REQUESTS 49)
   std::vector<std::pair<std::string, std::string>> scanMounts;
+  // (the files the host holds in memory, (path, text): the maps' blueprints made on this PC, app/stock_builds.h. A scan
+  // without them plays the map without those trees and rocks: another game)
+  std::vector<std::pair<std::string, std::string>> scanMemoryFiles;
   // --remasters-mods <folder> (visuals/work_mods): the mods' remastered units, each mod's folder mounted for a game
   // that has that mod on (its MODS.json: mods.<key>.mod_uid; MountModRemasters).
   std::string remastersModsRoot;
