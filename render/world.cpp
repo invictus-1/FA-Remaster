@@ -1336,10 +1336,11 @@ bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Oce
   if (!rideUnseen && !RideSeen(*position, std::max({size.x, size.z, 0.5f}))) return false;  // [rideseen]
   Ocean::Bob bob;
   float settled = std::fabs(position->y - map.water.elevation) < 0.02f ? 1.0f : 0.0f;
+  // (a submarine going down leaves the waves by and by)
+  const float near = std::clamp((0.5f - std::fabs(position->y - map.water.elevation)) / 0.3f, 0.0f, 1.0f);
   if (ShipMotion::Pose own; shipMotion && shipsMotion.At(id, &own)) {  // [shipmotion] (its own pose, the waves and all that pushes it in it)
-    const float near = std::clamp((0.5f - std::fabs(position->y - map.water.elevation)) / 0.3f, 0.0f, 1.0f);  // (a submarine going down leaves the waves by and by)
     bob.rise = own.rise * near, bob.slopeX = own.slopeX * near, bob.slopeZ = own.slopeZ * near;
-    settled = own.settled;  // (eased: nothing jumps as a submarine leaves the surface)
+    settled = own.settled * near;  // (eased: nothing jumps as a submarine leaves the surface)
   } else if (!water.ocean.BobAt(position->x, position->z, std::max({size.x, size.z, 0.5f}), &bob) || (bob.rise == 0 && bob.slopeX == 0 && bob.slopeZ == 0)) {
     return false;
   }
@@ -2344,7 +2345,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (!sidePicture) water.ClearAfloat();  // [floatfoam] (what floats listed anew for each view, AddFrame; a side picture drawn
                                             // without its own AddFrame keeps the frame's)
     water.ownEdgeBand = surroundEdgeBandWater > 0;  // [edgesea] (built into the water's pipelines: Water::KeepVariants)
-    if (look == Look::Modern && haveMap_ && !sidePicture) water.KeepLooks();  // [lookswap]
+    if (look == Look::Modern && haveMap_ && !sidePicture && !photoTiled) water.KeepLooks();  // [lookswap]
     if (ripplesOn) water.PrepareRipples();
     // (winter water's pipeline made while the option is on, before the first snow needs it)
     if (winterWater && look == Look::Modern && haveMap_ && map.water.present) water.PrepareWinter(ripplesOn);
@@ -2738,7 +2739,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (oceanOn) water.PrepareOcean(waterRipples, winterWater, surf, waterDetail, oceanLift);
   }
   // [stream] streams as water (stream_water.h): their props left out of the models' drawing while the streams' pass draws them
-  streamNow_ = streamWater && look == Look::Modern && haveMap_ && !sidePicture && streams.Any() && streams.Prepare();
+  streamNow_ = streamWater && look == Look::Modern && haveMap_ && !sidePicture && streams.Any() && streams.Prepare(!photoTiled);
   meshes.divertStream = streamNow_;
   // [step2b] the still scenery picked on the card: where it pays, or every frame (and the 3D plants' draws by their lists'
   // counts with it)

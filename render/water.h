@@ -162,11 +162,11 @@ class Water {
   float mirrorFootBuilt_[6] = {0.0125f, 0.05f, 2.0f, 0.0f, 0.15f, 0.3f};
   bool foamGridBuilt_ = true;     // [foamgrid] (the ocean's variants made with the foam grid's code: Ocean::foamGrid)
   void KeepVariants(bool start = false);
-  // [lookswap] The same variants with another clearWater, made on the device's own threads beside those drawn (the player
+  // [lookswap] The same variants with another clearWater, asked for one a frame (each shader's text takes some ms to put
+  // together) and made on the device's own threads beside those drawn (the player
   // switched it in a game: made at once they stood the picture for two seconds), in their place when all of them are ready.
   struct Beside {
     bool asked = false;
-    int next = 0;  // (the variants asked for so far, one a frame: each shader's text takes some ms to put together)
     int clear = 15;
     gfx::Pipeline modern, ripples, winter[2], surf[8], ocean[32];
   } beside_;

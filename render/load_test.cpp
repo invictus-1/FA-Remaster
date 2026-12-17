@@ -333,6 +333,15 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
            map.c_str(), beginMs, betweenMs, sessionOpenMs, letGoMs, readyMs / 1000.0, n.openSeconds, n.asks, n.serviceMs, n.longestServiceMs, t.size(), loadMedian, loadLongest, over,
            swapMs, n.warmFrames, n.warmLongestMs, first, second, third, after, median, longest, Mb(before), Mb(peak), Mb(picture.LastStats().cardBytes));
     if (!phases[k].second.empty()) write(phases[k].second.c_str());
+    for (int i = 0; k == 0 && s.switchLooks > 0 && i < s.switchTimes; ++i) {  // [lookswap] (as a game does it: the world's own switches, between frames)
+      World* w = picture.world();
+      if (!w) break;
+      w->water.clearWater = w->water.clearWater ? 0 : 15;
+      w->streams.clear = w->streams.clear ? 0 : 15;
+      settle(s.switchLooks, &median, &longest);
+      printf("render: --load-test: clear water and streams switched to %d: the %d frames after it %.2f ms the median, longest %.2f ms\n", w->water.clearWater, s.switchLooks, median, longest);
+      write(("switch" + std::to_string(i)).c_str());
+    }
     letGoMs = 0;  // [loadclock] (told once)
     if (sessionHere) {  // [session] (the game stopped before the next map: its beats are this map's)
       perFrame = nullptr;

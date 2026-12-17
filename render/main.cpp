@@ -2755,6 +2755,7 @@ int main(int argc, char** argv) {
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;
     t.loadDay = opt.loadDay;
+    t.switchLooks = opt.switchLooks, t.switchTimes = opt.switchTimes;  // [lookswap]
     t.initFile = opt.init;
     t.modUids = opt.modUids;
     t.maps = opt.maps;

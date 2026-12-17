@@ -572,6 +572,7 @@ struct BackgroundPipeline {
   Stage stage = Queued;
   PipelineRec made;
   std::string why;
+  bool unwanted = false;  // [lookswap] (let go of while it was being made: the thread making it lets go of what it made)
 };
 
 // A ray tracing structure (gfx.h): the structure, the buffer it lies in, and its device address (what an
@@ -3768,7 +3769,7 @@ void VulkanDevice::Destroy(Pipeline pipeline) {
       backgroundQueue_.erase(at);
     } else {
       std::shared_ptr<BackgroundPipeline> job = rec->background;
-      backgroundDone_.wait(lock, [&] { return job->stage == BackgroundPipeline::Made || job->stage == BackgroundPipeline::NotMade; });
+      job->unwanted = true;
       if (job->made.pipeline) Bin().pipelines.push_back(job->made.pipeline);
       job->made.pipeline = VK_NULL_HANDLE;
     }
@@ -4162,6 +4163,10 @@ void VulkanDevice::BackgroundWork() {
       --backgroundMaking_;  // [bgload]
       job->made = rec;
       job->why = why;
+      if (job->unwanted && job->made.pipeline) {  // [lookswap] (never set, so no frame on the card has it)
+        vkDestroyPipeline(device_, job->made.pipeline, nullptr);
+        job->made.pipeline = VK_NULL_HANDLE;
+      }
       job->stage = ok ? BackgroundPipeline::Made : BackgroundPipeline::NotMade;
     }
     backgroundDone_.notify_all();

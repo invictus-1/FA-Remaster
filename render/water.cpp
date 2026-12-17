@@ -1610,36 +1610,31 @@ void Water::DropBeside() {
 void Water::KeepClear() {
   if (beside_.asked && beside_.clear != clearWater) DropBeside();
   if (clearWater == clearWaterBuilt_ || clearWater == clearRefused_) return;
-  if (!beside_.asked) beside_.asked = true, beside_.next = 0, beside_.clear = clearWater;
-  constexpr int kAll = 2 + 2 + 8 + 32;
-  if (beside_.next < kAll) {
+  if (!beside_.asked) beside_.asked = true, beside_.clear = clearWater;
+  // (one a frame, of those drawn with now that have none beside: also one wanted for the first time since)
+  std::string why;
+  bool one = false, refused = false;
+  auto want = [&](const gfx::Pipeline& drawn, gfx::Pipeline& beside, auto make) {
+    if (one || !drawn || beside) return;
+    one = true;
     const int was = clearWaterBuilt_;
     clearWaterBuilt_ = clearWater;  // (what ModernPipeline reads)
-    std::string why;
     device_->BeginBackgroundPipelines();
-    for (bool one = false; !one && beside_.next < kAll; ++beside_.next) {
-      int k = beside_.next;
-      if (k == 0) one = true, beside_.modern = ModernPipeline(false, &why);
-      else if (k == 1) {
-        if (modernRipples_) one = true, beside_.ripples = ModernPipeline(true, &why);
-      } else if ((k -= 2) < 2) {
-        if (modernWinter_[k]) one = true, beside_.winter[k] = ModernPipeline(k != 0, &why, true);
-      } else if ((k -= 2) < 8) {
-        if (modernSurf_[k]) one = true, beside_.surf[k] = ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0);
-      } else if (k -= 8; oceanPipes_[k]) {
-        one = true, beside_.ocean[k] = ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, (k & 4) != 0, (k & 8) != 0, true, (k & 16) != 0);
-      }
-    }
+    beside = make();
     device_->EndBackgroundPipelines();
     clearWaterBuilt_ = was;
-    return;
-  }
-  bool ready = true, made = static_cast<bool>(beside_.modern);
-  EachBeside([&](gfx::Pipeline& p) {
-    if (!p) return;
-    ready = ready && device_->PipelineReady(p);
-  });
-  if (!ready) return;
+    refused = !beside;
+  };
+  want(modern_, beside_.modern, [&] { return ModernPipeline(false, &why); });
+  want(modernRipples_, beside_.ripples, [&] { return ModernPipeline(true, &why); });
+  for (int k = 0; k < 2; ++k) want(modernWinter_[k], beside_.winter[k], [&] { return ModernPipeline(k != 0, &why, true); });
+  for (int k = 0; k < 8; ++k) want(modernSurf_[k], beside_.surf[k], [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0); });
+  for (int k = 0; k < 32; ++k)
+    want(oceanPipes_[k], beside_.ocean[k], [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, (k & 4) != 0, (k & 8) != 0, true, (k & 16) != 0); });
+  if (one && !refused) return;
+  bool ready = true, made = !refused;
+  EachBeside([&](gfx::Pipeline& p) { ready = ready && (!p || device_->PipelineReady(p)); });
+  if (!ready && !refused) return;
   EachBeside([&](gfx::Pipeline& p) { made = made && (!p || device_->PipelineMade(p)); });
   if (!made) {
     fprintf(stderr, "render: the water cannot be drawn with its looks changed (--clear-water %d): left as it is\n", clearWater);
@@ -1647,7 +1642,6 @@ void Water::KeepClear() {
     DropBeside();
     return;
   }
-  // (one wanted for the first time since it was asked for is not among them: made when next wanted)
   auto take = [&](gfx::Pipeline& to, gfx::Pipeline& from, bool* tried) {
     if (to) device_->Destroy(to);
     to = from, from = {};

@@ -264,7 +264,8 @@ bool ShipWaves::Update(const Camera& camera, const Ground& ground, gfx::Texture 
   k.wave[3] = std::exp(-dt / 3.2f);
   set(k.mapInfo, ground.wide, ground.tall, ground.unit, ground.level);
   // the hulls, those listed no more among them while their weight leaves the water
-  const float gone = hullsAt_ < 0 ? 0.0f : static_cast<float>(std::clamp(clock_ - hullsAt_, 0.0, 0.5));
+  if (hullsAt_ >= 0 && clock_ - hullsAt_ > 2) fresh_ = true;  // (not asked for a while: what it held is of then)
+  const float gone = hullsAt_ < 0 || fresh_ ? 0.0f : static_cast<float>(std::clamp(clock_ - hullsAt_, 0.0, 0.5));
   hullsAt_ = clock_;
   for (const Hull& h : hulls_) {
     auto [it, made] = seen_.try_emplace(h.id);
