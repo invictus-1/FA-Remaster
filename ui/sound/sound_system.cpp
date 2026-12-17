@@ -356,6 +356,21 @@ int SoundSystem::Play(const std::string& bankName, const std::string& cueName, b
   return handle;
 }
 
+int SoundSystem::PlayFrom(const std::string& bank, const std::string& cue, const std::string& wave, double seconds) {
+  fromWave_ = &wave, fromSeconds_ = seconds;
+  const int handle = Play(bank, cue);
+  fromWave_ = nullptr;
+  return handle;
+}
+
+bool SoundSystem::Where(int handle, std::string* wave, double* seconds) {
+  auto it = handles_.find(handle);
+  if (it == handles_.end()) return false;
+  for (int v : it->second)
+    if (mixer_.Where(v, wave, seconds)) return true;
+  return false;
+}
+
 // The quietest a world sound is still played at (decibels by its curves alone).
 const float kHeardFrom = -60.0f;
 
@@ -476,7 +491,17 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     }
     return static_cast<size_t>(0);
   };
-  const SoundDef& sound = bank->info.sounds[static_cast<size_t>(cue.sounds[pick(cue.weights)])];
+  auto waveName = [&](const WaveChoice& w) {
+    return w.bank >= 0 && w.bank < static_cast<int>(bank->info.waveBanks.size()) ? bank->info.waveBanks[static_cast<size_t>(w.bank)] + "#" + std::to_string(w.wave) : std::string();
+  };
+  int theSound = cue.sounds[pick(cue.weights)];
+  bool from = false;  // (PlayFrom, and the cue has that wave: the sound it is in)
+  if (fromWave_)
+    for (size_t i = 0; i < cue.sounds.size() && !from; ++i)
+      for (const PlayEvent& e : bank->info.sounds[static_cast<size_t>(cue.sounds[i])].events)
+        for (const WaveChoice& w : e.waves)
+          if (!from && Lower(waveName(w)) == Lower(*fromWave_)) theSound = cue.sounds[i], from = true;
+  const SoundDef& sound = bank->info.sounds[static_cast<size_t>(theSound)];
   int category = sound.category < static_cast<int>(categories_.size()) ? sound.category : -1;
   // A sound of the world that cannot be heard from here is not played at all.
   float left = 1, right = 1;
@@ -535,7 +560,10 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     if (e.waves.empty()) continue;
     std::vector<int> weights;
     for (const WaveChoice& w : e.waves) weights.push_back(w.weight);
-    const WaveChoice& choice = e.waves[pick(weights)];
+    size_t chosen = pick(weights);
+    for (size_t i = 0; from && i < e.waves.size(); ++i)
+      if (Lower(waveName(e.waves[i])) == Lower(*fromWave_)) chosen = i;
+    const WaveChoice& choice = e.waves[chosen];
     if (choice.bank < 0 || choice.bank >= static_cast<int>(bank->info.waveBanks.size())) continue;
     WaveBank* waves = GetWaveBank(bank->info.waveBanks[static_cast<size_t>(choice.bank)]);
     if (!waves) continue;
@@ -548,6 +576,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
       wave = GetWave(waves, choice.wave);
     }
     if (!wave) continue;
+    if (wave->name.empty()) wave->name = waveName(choice);
     auto between = [&](float a, float b) { return a + (b - a) * static_cast<float>(Random() % 1001) / 1000.0f; };
     float decibels = sound.volume + between(e.volumeMin, e.volumeMax);
     float more = 0;  // (ours: the remastered sound's variety, in cents)
@@ -563,6 +592,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     if (!voice) continue;
     if (auto t = timeCurves(e)) mixer_.SetTimeCurves(voice, std::move(t));
     if (position) mixer_.Place(voice, left, right);
+    if (from) mixer_.SetWhere(voice, fromSeconds_);
     voices.push_back(voice);
     lastWave_ = waves->info.name + "#" + std::to_string(choice.wave);
   }

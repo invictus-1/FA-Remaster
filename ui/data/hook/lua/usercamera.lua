@@ -76,3 +76,17 @@ function RestoreCameraPosition(id)
     RemasterLoadSpots()
     RemasterRestoreCameraPosition(id)
 end
+
+-- The spots of this game for its save, and back from it (/moho64ui/lua/savedgame.lua): a loaded game has the spots it
+-- was saved with, also where the profile's have changed since (the profile keeps its own until one is saved anew).
+function RemasterSpotsToSave()
+    RemasterLoadSpots()
+    local spots = {}
+    for id, settings in StoredCameraSettings do spots[id] = RemasterPlain(settings) end
+    return spots
+end
+
+function RemasterSpotsFromSave(spots)
+    remasterSpotsMap = RemasterSpotsMapKey()
+    StoredCameraSettings = spots
+end

@@ -98,6 +98,22 @@ void Mixer::Start(int voice) {
   if (Voice* v = Find(voice)) v->started = true;
 }
 
+bool Mixer::Where(int voice, std::string* wave, double* seconds) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const Voice* v = Find(voice);
+  if (!v || !v->wave || v->releasing >= 0 || v->fadeStep > 0) return false;
+  *wave = v->wave->name, *seconds = v->position / v->wave->rate;
+  return true;
+}
+
+void Mixer::SetWhere(int voice, double seconds) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  Voice* v = Find(voice);
+  if (!v || !v->wave || v->started || !(seconds >= 0) || seconds > 1e6) return;
+  v->position = std::fmod(seconds * v->wave->rate, static_cast<double>(v->wave->frames));
+  v->delay = 0;
+}
+
 void Mixer::SetTimeCurves(int voice, std::shared_ptr<const TimeCurves> curves) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (Voice* v = Find(voice)) {
