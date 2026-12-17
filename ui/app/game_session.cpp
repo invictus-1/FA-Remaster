@@ -114,6 +114,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   // (the renderer's looks from Chris's big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)
   w.water.ocean.nearSparkle = looks.seaSparkle ? 0.3f : 0.0f;  // (Sea Sparkle, render 03fc92c; 0.3 on: render 7617828)
+  w.water.clearWater = looks.clearWater ? 15 : 0;  // (Clear Water: the renderer's [clearwater], all its pieces or the water as before)
   w.unitDetail = looks.unitDetail ? 1.0f : 0.0f;  // (Close-up Detail, render 5ee436a)
   w.unitFineMetal = looks.fineMetal ? 1.0f : 0.0f;  // (Fine Metal Detail, render cf465635; on unless chosen)
   // (Cloud Layout: Even 0, Mixed 1, Varied 2; render b6e66de, request 56, and 135feb4a, request 75)
@@ -870,6 +871,10 @@ void FlightLooks(render::WorldPicture& p, std::function<void(render::World&)>* b
   p.SetGroundDetail(looks.groundDetail);
   *before = [looks](render::World& w) { WorldLooks(w, looks, true); };
 }
+// The dusk background's `before`: the player's Clear Water alone (built as its map opens).
+std::function<void(render::World&)> PlayersWater() {
+  return [on = Looks().clearWater](render::World& w) { w.water.clearWater = on ? 15 : 0; };
+}
 // The flight's look once its world shows (after SwapMap or RestartMap, nothing held), by setters the renderer names as
 // acting per frame (R2): the PLAYER'S looks, ray tracing included (the renderer's R4 at 4K, 2026-11-09: full looks
 // 8.0 / 10.0 ms median / p95 over the whole battle, the lighter look 6.4 / 7.7, "keep the player's full looks: 8 ms is
@@ -924,7 +929,10 @@ struct GameSession::WindowPicture {
     int textureDetail = -1;
     int season = -1;  // (0 summer, 1 autumn: LookSettings::season)
     bool rays = false;  // (ray tracing on as it opened: its shaders built, where the card can)
-    bool operator==(const OpenedWith& o) const { return textureDetail == o.textureDetail && season == o.season && rays == o.rays; }
+    bool clearWater = true;  // (its water's pipelines are built for it: another one mid-way is built in one frame)
+    bool operator==(const OpenedWith& o) const {
+      return textureDetail == o.textureDetail && season == o.season && rays == o.rays && clearWater == o.clearWater;
+    }
   };
   OpenedWith pendingWith, shownWith;
   // The world's sky as its map opened it (taken at the menu's swap, before the evening was laid on: Backdrop::Dress),
@@ -1815,7 +1823,8 @@ void GameSession::KeepMenuMap(const std::string& map) {
     return v && *v && std::string(v) != "0";
   }();
   const LookSettings looks = Looks();
-  const WindowPicture::OpenedWith game{looks.textureDetail, looks.season == 1 ? 1 : 0, looks.rayTracing && wp.picture.RayTracingSupported()};
+  const WindowPicture::OpenedWith game{looks.textureDetail, looks.season == 1 ? 1 : 0, looks.rayTracing && wp.picture.RayTracingSupported(),
+                                       looks.clearWater};
   std::string why;
   if (reopen) why = "MOHO64UI_FLIGHT_REOPEN";
   else if (!wp.picture.world()) why = "no world shown";
@@ -1824,9 +1833,10 @@ void GameSession::KeepMenuMap(const std::string& map) {
            wp.lightPrototype != looks.lightPrototype)
     why = "the Graphics API, the anti-aliasing, the shields' pattern or the lighting prototype changed: the picture is made anew";
   else if (!(wp.shownWith == game)) {
-    char b[160];
-    std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d; the game's %d, %d, %d", wp.shownWith.textureDetail,
-                  wp.shownWith.season, wp.shownWith.rays ? 1 : 0, game.textureDetail, game.season, game.rays ? 1 : 0);
+    char b[200];
+    std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d, clear water %d; the game's %d, %d, %d, %d",
+                  wp.shownWith.textureDetail, wp.shownWith.season, wp.shownWith.rays ? 1 : 0, wp.shownWith.clearWater ? 1 : 0,
+                  game.textureDetail, game.season, game.rays ? 1 : 0, game.clearWater ? 1 : 0);
     why = b;
   }
   if (!why.empty()) {
@@ -4104,6 +4114,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     p.HoldLooks(true);
     StartBundles(p);
     if (map == MenuFlight::kMap) FlightLooks(p, &before);
+    else before = PlayersWater();
     p.SetSeason(static_cast<render::Season>(MenuSeason(map)));
     p.SetTextureDetail(Looks().textureDetail);
     wp.menuBehindGame = true;
@@ -4112,6 +4123,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     // Texture Detail as the background's own picture had it: Backdrop::Run)
     StartAfresh(p, true);
     if (map == MenuFlight::kMap) FlightLooks(p, &before);  // (the flight's: held for it)
+    else before = PlayersWater();
     p.SetSeason(static_cast<render::Season>(MenuSeason(map)));
     p.SetTextureDetail(Looks().textureDetail);
   }
@@ -4140,7 +4152,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     // Texture Detail, the flight's the player's Season (MenuSeason) and its ray tracing, the dusk background's the summer)
     const LookSettings looks = Looks();
     const bool rays = (game || map == MenuFlight::kMap) && looks.rayTracing && p.RayTracingSupported();
-    wp.pendingWith = WindowPicture::OpenedWith{looks.textureDetail, game ? (looks.season == 1 ? 1 : 0) : MenuSeason(map), rays};
+    wp.pendingWith = WindowPicture::OpenedWith{looks.textureDetail, game ? (looks.season == 1 ? 1 : 0) : MenuSeason(map), rays, looks.clearWater};
   }
   Logf(LogLevel::Info, "moho64ui: the window's picture opens %s behind (%s)", map.c_str(), game ? "the game's map" : "the menus' background");
 #else
@@ -4403,7 +4415,7 @@ uint32_t GameSession::KeptKey() const {
   const LookSettings looks = Looks();
   const int parts[] = {looks.atmosphere, looks.softShadows, looks.groundDetail, looks.originalLook, looks.textureDetail, looks.richGround,
                        looks.fidelity, looks.shadows, looks.bloom, looks.photoLook, static_cast<int>(looks.upscale * 100), looks.SceneSamples(),
-                       looks.season};
+                       looks.season, looks.clearWater};
   add(parts, sizeof parts);
   if (looks.lightPrototype != 0) add(&looks.lightPrototype, sizeof looks.lightPrototype);  // (Off: the key as before it)
   return h;
@@ -5241,6 +5253,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("waterFxMirror", w->waterFxMirror);
     boolean("wreckPoses", w->wreckPoses);
     boolean("strongWaterMirror", w->water.strongMirror);
+    boolean("clearWater", w->water.clearWater != 0);
     boolean("photoLook", w->photoLook.on);
     num("shadowSize", w->shadowSize);
     num("meshDetail", w->meshes.detail);

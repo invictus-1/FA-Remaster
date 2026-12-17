@@ -479,7 +479,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   cinematic camera shows, its blur going as the picture eases back.
   The renderer's looks from Chris's big test (2026-11-01), each on by default with the earlier look as Off, in no
   preset level, set on the world each frame (`WorldLooks`; `LookSettings` names the fields): Ocean Glitter
-  (`remaster_ocean_glitter`), Shore Soak (`remaster_shore_soak`), Shield Bending (`remaster_shield_bend`: Off,
+  (`remaster_ocean_glitter`), Clear Water (`remaster_clear_water`, since 2026-12-16; Off: the earlier water),
+  Shore Soak (`remaster_shore_soak`), Shield Bending (`remaster_shield_bend`: Off,
   Subtle by default, Full = the look of 2026-10-28), Unit Glow at Night (`remaster_unit_glow`, a slider 0..100,
   75 by default; 100 = the glow before the big test), Sharpen (`remaster_sharpen`, a slider, 50), Remastered
   Gateway (`remaster_gateway`), Ghost Look (`remaster_ghost_look`), Guide over Grass (`remaster_guide`), Cloak

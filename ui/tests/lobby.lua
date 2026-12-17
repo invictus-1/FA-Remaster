@@ -114,7 +114,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("65 rows: Go to Section, 8 headers, 56 options", table.getn(items), 65)
+    check("66 rows: Go to Section, 8 headers, 57 options", table.getn(items), 66)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -224,7 +224,7 @@ do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included,
 end
 -- The renderer's looks from Chris's big test (2026-11-01): each on unless chosen, the earlier look kept as Off, in no
 -- preset level; at the start the program has their defaults (the test's preferences choose none of them)
-for _, key in {'remaster_ocean_glitter', 'remaster_shore_soak', 'remaster_gateway', 'remaster_warpin_colours', 'remaster_water_mirror', 'remaster_ghost_look', 'remaster_guide',
+for _, key in {'remaster_clear_water', 'remaster_ocean_glitter', 'remaster_shore_soak', 'remaster_gateway', 'remaster_warpin_colours', 'remaster_water_mirror', 'remaster_ghost_look', 'remaster_guide',
                'remaster_cloak_look', 'remaster_stealth_veil', 'remaster_unit_detail', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky'} do
     check("the Remastered tab has " .. key .. ", on unless chosen", video[key] and video[key].set ~= nil and video[key].default, 1)
 end
@@ -330,6 +330,17 @@ video.remaster_photo_look.set('remaster_photo_look', 4, false)
 check("Cold War chosen in the menu reaches the program", moho64ui_Looks().photoLook, 4)
 video.remaster_photo_look.set('remaster_photo_look', 0, false)
 check("and Off again", moho64ui_Looks().photoLook, 0)
+-- Clear Water (the renderer's [clearwater]; Chris, 2026-12-16: on by default, the old water kept as Off), in no preset level
+check("Clear Water is on at the start", moho64ui_Looks().clearWater, true)
+video.remaster_clear_water.set('remaster_clear_water', 0, false)
+check("Clear Water off reaches the program", moho64ui_Looks().clearWater, false)
+ConExecute("remaster_clear_water 1")
+check("the console's remaster_clear_water 1 turns it on again", moho64ui_Looks().clearWater, true)
+do
+    local O, inAny = import('/lua/options/options.lua'), false
+    for level = 0, 4 do inAny = inAny or O.RemasterPresetValues(level).remaster_clear_water ~= nil end
+    check("Clear Water is in no preset", inAny, false)
+end
 -- The Season (render c267feb; Chris: seasons as a player's option): today's Summer unless chosen, in no preset level
 check("the Season: Summer unless chosen, and its two choices", video.remaster_season and
     video.remaster_season.default .. " " .. table.getn(video.remaster_season.custom.states), "0 2")
