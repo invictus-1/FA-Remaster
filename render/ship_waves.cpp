@@ -119,16 +119,32 @@ groupshared float tile[TILE * TILE];
   foamOut[i] = depth <= 0 ? 0 : max(Read(foamIn, i) * wave.w, max(breaks, churned));
 }
 
-// What is shown: between the last two steps, its slopes, the foam.
+// What is shown: between the last two steps, its slopes, the foam. The hollow a hull presses is filled by the hull itself, so
+// it is not shown: round a ship lying still the sea is as it was, round one under way only what it makes there.
+#define SHOWN 10
+groupshared float shown[SHOWN * SHOWN];
 float Shown(int2 i) {
   i = clamp(i, 0, int(cells.x) - 1);
-  return lerp(beforeIn.Load(int3(i, 0)), nowIn.Load(int3(i, 0)), from.w);
+  float h = lerp(beforeIn.Load(int3(i, 0)), nowIn.Load(int3(i, 0)), from.w), unused;
+  float2 world = cells.zw + (float2(i) + 0.5) * cells.y;
+  float deep = Pressed(world, unused);
+  [branch] if (deep > 0) {  // (less where the waves die out, Step: the sea does not give way there)
+    float edge = saturate(float(min(min(i.x, i.y), int(cells.x) - 1 - max(i.x, i.y))) / 32), depth = saturate((mapInfo.w - GroundAt(world)) / 0.6);
+    h += deep * edge * edge * edge * edge * depth * depth * depth * depth;
+  }
+  return h;
 }
-[numthreads(8, 8, 1)] void Slopes(uint3 id : SV_DispatchThreadID) {
+[numthreads(8, 8, 1)] void Slopes(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex, uint3 local : SV_GroupThreadID) {
+  [unroll] for (uint part = 0; part < 2; ++part) {
+    uint k = index + part * 64;
+    if (k < SHOWN * SHOWN) shown[k] = Shown(int2(group.xy) * 8 - 1 + int2(k % SHOWN, k / SHOWN));
+  }
+  GroupMemoryBarrierWithGroupSync();
   int2 i = int2(id.xy);
-  float l = Shown(i - int2(1, 0)), r = Shown(i + int2(1, 0)), d = Shown(i - int2(0, 1)), u = Shown(i + int2(0, 1));
-  float ld = Shown(i - int2(1, 1)), rd = Shown(i + int2(1, -1)), lu = Shown(i + int2(-1, 1)), ru = Shown(i + int2(1, 1));
-  slopeOut[i] = float4(Shown(i), (2 * (r - l) + (rd - ld) + (ru - lu)) / (8 * cells.y), (2 * (u - d) + (lu - ld) + (ru - rd)) / (8 * cells.y), foamIn.Load(int3(i, 0)));
+  int at = (int(local.y) + 1) * SHOWN + int(local.x) + 1;
+  float l = shown[at - 1], r = shown[at + 1], d = shown[at - SHOWN], u = shown[at + SHOWN];
+  float ld = shown[at - SHOWN - 1], rd = shown[at - SHOWN + 1], lu = shown[at + SHOWN - 1], ru = shown[at + SHOWN + 1];
+  slopeOut[i] = float4(shown[at], (2 * (r - l) + (rd - ld) + (ru - lu)) / (8 * cells.y), (2 * (u - d) + (lu - ld) + (ru - rd)) / (8 * cells.y), foamIn.Load(int3(i, 0)));
 }
 
 [numthreads(8, 8, 1)] void Combine(uint3 id : SV_DispatchThreadID) {
@@ -350,6 +366,11 @@ bool ShipWaves::Update(const Camera& camera, const Ground& ground, gfx::Texture 
   set(k.cells, n, cell_, static_cast<float>(originX_) * cell_, static_cast<float>(originZ_) * cell_);
   set(k.from, 1, 0, 0, std::clamp(static_cast<float>((clock_ - stepped_) / kStep), 0.0f, 1.0f));
   set(k.area, area[0], area[1], area[3], static_cast<float>(side));
+  for (size_t i = 0; i < use.size(); ++i) {  // (the hulls where they were at the time shown: a step ago)
+    const Hull& h = use[i]->hull;
+    const float back = use[i]->speed * static_cast<float>(kStep);
+    k.hulls[i * 3][0] = h.x - h.forwardX * back, k.hulls[i * 3][1] = h.z - h.forwardZ * back;
+  }
   device_->SetPipeline(slopes_);
   device_->SetConstants(1, &k, sizeof k);
   bind(0, now_[cur_]), bind(1, before_[cur_]), bind(2, foam_[cur_]);
