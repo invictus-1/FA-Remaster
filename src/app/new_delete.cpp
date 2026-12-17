@@ -24,6 +24,8 @@
 // simulation's objects do not go into the game's own block of memory, and simheap::Open does not get that block there
 // at all (a player's log, an M5 Pro: "the game's block of memory is taken").
 // (Found and tried on a Mac by axisrow, pull request 17.)
+#include "app/new_delete.h"
+
 #if MOHO64_MIMALLOC && !defined(__APPLE__)
 #include <mimalloc.h>
 
@@ -78,3 +80,9 @@ void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { Delete
 void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { Delete(p); }
 void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { Delete(p); }
 #endif
+
+void moho::ReturnFreedMemory() {
+#if MOHO64_MIMALLOC && !defined(__APPLE__)
+  mi_collect(true);  // (this thread's own, what ended threads left, and the freed blocks of every thread's)
+#endif
+}
