@@ -413,7 +413,7 @@ that.
 - **The frame never waits for the sim.** Beats run on the runner's own thread. The menu's frame only reads the
   picture's copy, as a game does with `beatsOnThread`. The camera follows the battle's moment, so a slow beat
   slows the action rather than stalling the menu.
-- **Sim threads:** the menu Sim gets 1-2 workers (`ThreadsOverride`; a game takes all cores). **GUESS**: 100-200
+- **Sim threads:** the menu Sim gets 1-2 workers (`ThreadsOverride`; a game takes eight). **GUESS**: 100-200
   units cost a few ms per beat. Measure it.
 - **Frame cap:** the menu is capped at **min(the player's Frame Rate, 60)** through the host's pacing (the
   renderer's point: vsync caps at the screen's rate, not at 60). The setting `remaster_frame_rate` already exists

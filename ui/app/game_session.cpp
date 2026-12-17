@@ -2,7 +2,6 @@
 
 #include "app/backdrop.h"
 #include "app/menu_flight.h"
-#include "app/record_file.h"
 #include "app/window.h"
 
 #include <algorithm>
@@ -27,6 +26,7 @@
 #include "core/crash.h"
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "core/record_file.h"
 #include "core/vfs.h"
 #include "core/workers.h"
 #include "draw/draw.h"
@@ -2599,7 +2599,7 @@ void GameSession::Record(const std::string& bytes) {
   if (bytes.empty()) return;
   if (SavesOn()) orders_ += bytes;
   // (each on its own thread, at once: a crash waits for them, and a busy drive does not hold this thread
-  // here: record_file.h)
+  // here: core/record_file.h)
   for (RecordFile* f : {replay_.get(), recordReplay_.get(), stream_.get()})
     if (f) f->Write(bytes);
 }

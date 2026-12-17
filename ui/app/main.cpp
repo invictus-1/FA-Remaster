@@ -33,13 +33,14 @@
 #include "app/backdrop.h"
 #include "app/game_session.h"
 #include "app/menu_flight.h"
-#include "app/record_file.h"
 #include "app/interface_scripts.h"
 #include "app/stock_builds.h"
 #include "app/window.h"
 #include "core/crash.h"
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "core/placement.h"
+#include "core/record_file.h"
 #include "core/trace.h"
 #include "core/vfs.h"
 #include "maui/control.h"
@@ -470,13 +471,14 @@ int main(int argc, char** argv) {
   if (dumpName.size() > 4) ui::SetFreezeDumpFile(dumpName.substr(0, dumpName.size() - 4) + ".freeze.dmp");
   // (at a crash, after the crash's own lines and before the dump: a line the renderer was half-way through printing
   // on the crashing thread goes into the log too; the engine's batch 168 for the renderer's request 79. And the game's
-  // replay gets its last orders, at most 2 s waited for (the dump comes after it): record_file.h)
+  // replay and its proof get what they were given last, at most 2 s waited for (the dump comes after it):
+  // core/record_file.h)
   CrashSetBeforeReport([] {
 #ifdef MOHO64UI_WORLD_PICTURE
     render::LogFlush();
 #endif
     LogFlush();
-    ui::RecordFile::WaitForAll(2000);
+    RecordFile::WaitForAll(2000);
   });
 #ifdef MOHO64UI_WORLD_PICTURE
   // The compiled shaders that came with the build (ui/REQUESTS.md 58, render 250bd4fd; Chris, 2026-11-20: "Yeah ask
@@ -517,7 +519,7 @@ int main(int argc, char** argv) {
     if (std::strcmp(crashTest, "log") == 0) LogTestFaultUnderLock();
     if (std::strncmp(crashTest, "record:", 7) == 0) {
       if (std::FILE* f = std::fopen(crashTest + 7, "wb")) {  // (never deleted: the crash finds it at work)
-        auto* record = new ui::RecordFile(f, crashTest + 7, [] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); });
+        auto* record = new RecordFile(f, crashTest + 7, [] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); });
         for (int i = 0; i < 1000; ++i) record->Write("beat " + std::to_string(i) + "\n");
       }
     }
@@ -869,9 +871,11 @@ int main(int argc, char** argv) {
   session.waitForWindow = windowed && directWindow;  // (a launched table's picture opens on the window)
   // (the game's time at the PC's clock: a window, or MOHO64UI_REAL_TIME below; then a local game measures its maxSP)
   session.paceByClock = windowed || std::getenv("MOHO64UI_REAL_TIME") != nullptr;
-  // A game in a window: its simulation on all the machine's cores (the engine, Chris's item 20: his snapshot games ran
-  // one thread, as MOHO64_THREADS was unset; the result is the same beat for beat). MOHO64_THREADS, when set, decides.
-  if (windowed && !std::getenv("MOHO64_THREADS")) session.simThreads = static_cast<int>(std::thread::hardware_concurrency());  // (0 if unknown: as unset)
+  // A game in a window: its simulation on eight threads (the machine's own number where it has fewer), kept on the
+  // processors of the largest L3 where they do not all share one size (Chris, 2026-12-17; all the cores until then, the
+  // engine's numbers: core/placement.h UsePlayerPlacement; the result is the same beat for beat). MOHO64_THREADS and
+  // MOHO64_PLACE, when set, decide. Before any Sim is made: the menu flight's is, further down.
+  if (windowed && !std::getenv("MOHO64_THREADS")) session.simThreads = place::UsePlayerPlacement();  // (0 if unknown: as unset)
   session.sky = sky;
   session.replayOut = replayOut;
   session.recordFingerprint = !windowed || std::getenv("MOHO64UI_RECORD_FINGERPRINT") != nullptr;

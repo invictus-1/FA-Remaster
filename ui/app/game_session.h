@@ -37,6 +37,7 @@ class Vfs;
 namespace moho {
 struct SessionDescription;
 struct ReplayHeader;
+class RecordFile;
 }
 namespace moho::net {
 class LobbyCore;
@@ -54,7 +55,6 @@ struct ReadyUnitViews;
 class Backdrop;
 class CardBackdrop;
 class MenuFlight;
-class RecordFile;
 
 class GameSession {
  public:
@@ -621,7 +621,7 @@ class GameSession {
   // up (and the run stays the same on a busy machine).
   bool paceByClock = false;
   // The simulation's worker pool (core/workers.h ThreadsOverride, when the Sim is made): 0 leaves it to MOHO64_THREADS
-  // (1 when unset: the headless tests' way, many at once). A game in a window takes the machine's cores (main.cpp).
+  // (1 when unset: the headless tests' way, many at once). A game in a window takes eight (main.cpp).
   int simThreads = 0;
   bool BeatRunning() const;
   // The beats begun whose syncs the interface's scripts have not had yet: one on its thread, or through there but not

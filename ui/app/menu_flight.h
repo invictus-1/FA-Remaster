@@ -118,7 +118,7 @@ class MenuFlight {
   // (MOHO64UI_MENUFLIGHT_FAST_TO=<tick>: as fast up to that tick, then ten a second: a window's pictures of the battle's
   // later moments without waiting minutes for them)
   uint32_t fastUntil = 0;
-  // The simulation's worker pool (core/workers.h ThreadsOverride): 1-2 for the menu (a game takes them all).
+  // The simulation's worker pool (core/workers.h ThreadsOverride): 1-2 for the menu (a game takes eight).
   int simThreads = 2;
   // The battle's sounds (the option Menu Battle Sound, Distant): the simulation lists them (collectSounds), the host
   // plays them. Off: none are made.

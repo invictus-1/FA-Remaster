@@ -1,4 +1,4 @@
-// The record written on its own thread (ui/app/record_file.h): the same bytes in the same order; a drive that stands
+// The record written on its own thread (src/core/record_file.h): the same bytes in the same order; a drive that stands
 // does not hold the writer; Flush and the end wait for all of it; a crash's wait ends in time; a failed write holds nobody.
 // The "drive" is a gate the test opens itself, so no check depends on how fast this PC is.
 #include <condition_variable>
@@ -10,9 +10,9 @@
 #include <string>
 #include <thread>
 
-#include "app/record_file.h"
+#include "core/record_file.h"
 
-using moho::ui::RecordFile;
+using moho::RecordFile;
 
 static int good = 0, bad = 0;
 static void Check(const char* what, bool ok) {
