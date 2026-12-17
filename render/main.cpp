@@ -1517,7 +1517,7 @@ struct Options {
   std::string find;                     // --find
   bool show = false;                    // --show
   bool bars = false;                    // --bars
-  int selectAll = -1;                   // --select-all
+  int selectAll = -1, selectAllEnd = 1 << 30;  // --select-all
   float shotLight = 1;                  // --shot-light
   int shots = 0;                        // --shots
   float levelBand = -1;                 // --level-band (-1: the renderer's)
@@ -1867,7 +1867,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--bones") o->listBones = true;
     else if (!(v = value())) return false;
     else if (a == "--hot-scorch") o->hotScorchOriginal = std::string(v) == "bright";  // [softscorch] soft | bright
-    else if (a == "--select-all") o->selectAll = std::atoi(v);  // every unit shown selected from this frame on (its brackets)
+    else if (a == "--select-all") std::sscanf(v, "%d,%d", &o->selectAll, &o->selectAllEnd);  // every unit shown selected from this frame on, or up to a second one (its brackets)
     else if (a == "--look") {
       if (!strcmp(v, "original")) o->look = Look::Original;
       else if (!strcmp(v, "modern")) o->look = Look::Modern;
@@ -5619,7 +5619,8 @@ int main(int argc, char** argv) {
       static const float usual = world.water.fxMirrorStrength;
       world.water.fxMirrorStrength = frameCount % blinkPictures == 3 ? opt.fxMirrorBlinkStrength : usual;
     }
-    if (playing && opt.selectAll >= 0 && frameCount >= opt.selectAll)
+    if (playing && opt.selectAll >= 0 && frameCount == opt.selectAllEnd) world.selected.clear();
+    if (playing && opt.selectAll >= 0 && frameCount >= opt.selectAll && frameCount < opt.selectAllEnd)
       for (const FrameUnit& u : frame.units) world.selected.insert(u.id);
     if (playing) world.AddFrame(factory_flow::on ? factory_flow::Routed(frame, playTick) : frame, armyColors);  // ([factoryflow] its routed copy)
     if (dustTest)  // --movement-dust-test: its units on their loops

@@ -55,6 +55,7 @@ void World::SwapView(ViewSide& s) {
   bounce.SwapView(s.bounce);
   sunMask.SwapView(s.sunMask);  // [shadowmask]
   meshes.SwapBefore(s.before);
+  decals.SwapView(s.marksBefore);
   std::swap(camera, s.camera);
   std::swap(view, s.view);
   std::swap(screenView_, s.screenView);
