@@ -125,6 +125,13 @@ class LoadingDevice final : public gfx::Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override;
   void EndBackgroundPipelines() override;
+  void SetShaderFeatures(uint32_t features) override {
+    if (Direct() && !Recording()) real_->SetShaderFeatures(features);
+  }
+  bool PreferSpecializedShaders() const override { return real_->PreferSpecializedShaders(); }
+  void SetDisplayRefresh(int hz) override {
+    if (Direct()) real_->SetDisplayRefresh(hz);
+  }
   // [lookswap] (the real device's, whose records are the frames' thread's: while the world is being opened on another, not yet)
   bool PipelineReady(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineReady(pipeline); }
   bool PipelineMade(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineMade(pipeline); }

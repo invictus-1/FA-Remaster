@@ -6398,10 +6398,13 @@ void World::Render() {
   else clouds.Prepare(&view, camera, volumetricClouds && look == Look::Modern && haveMap_);
   // [sunlight] the drifting cloud shadows' picture (sunlight.h), in the clouds' own shadows' place from here on
   gfx::Texture cloudShadowsNow = clouds.Shadows();
-  if (driftingShadows && !sidePicture) Stage("drifting cloud shadows");
-  if (!sidePicture && sunlight.Drift(&view, clouds.Shadows())) {
+  const bool bakeFlatClouds = device_->PreferSpecializedShaders() && !driftingShadows && view.constants.cloudShadow[0] <= 0 &&
+                              view.constants.skyZenith[3] >= 0.5f && view.constants.skyClouds[0] > 0;
+  if ((driftingShadows || bakeFlatClouds) && !sidePicture) Stage("drifting cloud shadows");
+  if (!sidePicture && sunlight.Drift(&view, clouds.Shadows(), bakeFlatClouds)) {
     cloudShadowsNow = sunlight.DriftPicture();
     device_->SetTexture(kCloudShadowSlot, cloudShadowsNow);
+    device_->SetConstants(0, &view.constants, sizeof view.constants);
   }
   // light in the air: its volume, between the shadow maps and the scene that reads it
   Stage("light in the air");
@@ -6441,6 +6444,25 @@ void World::Render() {
     sunMask.groundSize[1] = static_cast<float>(map.height);
     sunMask.Compute(&view);
     if (view.constants.shadowMask[0] > 0) terrain.sunMaskRows = sunMask.Rows();  // ([maskwarm] none where it was not made)
+  }
+  if (device_->PreferSpecializedShaders()) {
+    const ViewConstants& c = view.constants;
+    uint32_t feats = 0;
+    if (c.weather[0] + c.weather[1] > 0.0f) feats |= gfx::kFeatWeather;
+    if (c.falling[0] > 0.0f) feats |= gfx::kFeatRain;
+    if (c.weather[1] > 0.0f && c.snowShade[0] > 0.0f) feats |= gfx::kFeatSnow;
+    if (c.softShadows[0] > 0.5f) feats |= gfx::kFeatSoftShadows;
+    if (c.lightGrid[3] > 0.5f) feats |= gfx::kFeatSmallLights;
+    if (c.skyTable[0] > 0.5f) feats |= gfx::kFeatSkyTable;
+    if (c.skyZenith[3] <= 0.5f) feats |= gfx::kFeatEnvSky;
+    if (c.skyZenith[3] >= 0.5f && c.skyClouds[0] > 0.0f) {
+      feats |= gfx::kFeatClouds;
+      if (c.driftPicture[3] <= 0.5f && c.cloudShadow[0] <= 0.0f) feats |= gfx::kFeatCloudProc;
+    }
+    if (c.inspect[0] > 0.5f) feats |= gfx::kFeatInspect;
+    if (c.bounce[0] > 0.5f) feats |= gfx::kFeatBounce;
+    if (water.ocean.view > 0 || water.surf.view > 0 || water.ripples.view > 0.0f) feats |= gfx::kFeatWaterDebug;
+    device_->SetShaderFeatures(feats);
   }
   const float clear[4] = {0.05f, 0.06f, 0.08f, look == Look::Modern ? 1.0f : 0.0f};  // [whitelook] (the original look: no glow where nothing is drawn)
   post.BeginScene(view.width, view.height, clear);
@@ -6581,7 +6603,7 @@ void World::Render() {
     // ((dusk turn) they darken toward the falling light whatever its colour: none at the moment it changes sides)
     ao.contactShadows = contactShadows ? 0.8f * (timeOfDay >= 0 && look == Look::Modern ? skyLight.fallIn : 1.0f) : 0.0f;
     ao.pixelScale = photoPixel;  // (photofix2: a photo's frame reaches as far as the window's)
-    ao.half = halfOcclusion;     // [step2b]
+    ao.half = halfOcclusion || (device_->PreferSpecializedShaders() && view.width * view.height >= 3000 * 1800);     // [step2b]
     if (look == Look::Modern && (ao.strength > 0 || ao.contactShadows > 0)) {
       ao.Compute(view, camera, post.Depth());
       post.ContinueScene();

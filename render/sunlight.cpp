@@ -262,7 +262,7 @@ const char kDrift[] = R"hlsl(
 Texture2D<float> ownShadow : register(t0);  // the volumetric clouds' own shadows (clouds.h), when they are on
 float4 PS(VOut i) : SV_Target {
   float2 q = driftPicture.xy + (i.position.xy / kDriftTexels - 0.5) / driftPicture.z;
-  float through = 1 - DriftHeaps(q);
+  float through = cloudDrift.x > 0.5 ? (1 - DriftHeaps(q)) : (1 - CloudFrom(CloudField(q)));
   [branch] if (cloudShadow.x > 0) {
     float2 at = (q - cloudShadow.yz) * cloudShadow.w + 0.5;
     if (all(at >= 0) && all(at <= 1)) through = min(through, ownShadow.SampleLevel(samplerLinearClamp, at, 0));
@@ -480,10 +480,10 @@ bool Sunlight::Size(int width, int height) {
   return rough_ && smoothed_ && clouds_;
 }
 
-bool Sunlight::Drift(View* view, gfx::Texture cloudsOwn) {
+bool Sunlight::Drift(View* view, gfx::Texture cloudsOwn, bool bakeFlat) {
   driftDrawn_ = false;
   ViewConstants& c = view->constants;
-  if (!driftNow_ || c.skyZenith[3] < 0.5f || c.skyClouds[0] <= 0) return false;  // (no clouds: no shadows to draw)
+  if ((!driftNow_ && (!bakeFlat || c.cloudShadow[0] > 0)) || c.skyZenith[3] < 0.5f || c.skyClouds[0] <= 0) return false;  // (no clouds: no shadows to draw)
   if (!driftTried_) {
     driftTried_ = true;
     std::string error;

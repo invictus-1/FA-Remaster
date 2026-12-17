@@ -297,6 +297,23 @@ std::vector<std::string> ShaderReport(const std::string& cacheDir);
 // much of it is free now.
 std::string SystemLine();
 
+// Dynamic feature bits for Device::SetShaderFeatures (1 = active, 0 = safe to compile out).
+enum ShaderFeature : uint32_t {
+  kFeatWeather     = 1u << 0,
+  kFeatRain        = 1u << 1,
+  kFeatSnow        = 1u << 2,
+  kFeatSoftShadows = 1u << 3,
+  kFeatSmallLights = 1u << 4,
+  kFeatSkyTable    = 1u << 5,
+  kFeatEnvSky      = 1u << 6,
+  kFeatClouds      = 1u << 7,
+  kFeatCloudProc   = 1u << 8,
+  kFeatInspect     = 1u << 9,
+  kFeatBounce      = 1u << 10,
+  kFeatWaterDebug  = 1u << 11,
+  kFeatAll         = 0xFFFu,
+};
+
 // [mcrec] Draws recorded on another thread (Device::BeginParallel): a recorder takes the draw calls alone, with the same
 // meanings as the device's own below. Everything else (passes, dispatches, marks, buffers' and textures' updates, what
 // is made or let go of) stays with the device, on the frames' thread.
@@ -363,6 +380,12 @@ class Device {
   // once, as outside these.
   virtual void BeginBackgroundPipelines() {}
   virtual void EndBackgroundPipelines() {}
+  // Feature bits active in the current frame for backends that specialize shaders to reduce register pressure
+  // (e.g. Apple Silicon GPUs under MoltenVK). A 0 bit lets the backend compile out the corresponding branch.
+  virtual void SetShaderFeatures(uint32_t features) { (void)features; }
+  virtual bool PreferSpecializedShaders() const { return false; }
+  // The refresh rate (Hz) of the display showing the window (0: unknown). Used on platforms without a native query.
+  virtual void SetDisplayRefresh(int hz) { (void)hz; }
   // [bgload] The pipelines asked for in the background that the device's own thread has not made yet (queued, or being
   // made): a world opened behind the one drawn is ready when none of its are left (WorldPicture::MapReady). Any thread.
   virtual int BackgroundPipelinesWaiting() { return 0; }

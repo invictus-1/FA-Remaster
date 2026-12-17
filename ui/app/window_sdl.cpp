@@ -274,11 +274,34 @@ bool Window::Create(int width, int height, const char* title, Callbacks cb, bool
   // (the screen's own mode: a window without a frame over it; on another screen than the main one, made there
   // first and then put in full screen, SDL taking the screen the window is on)
   const SDL_DisplayID display = full && on ? DisplayOf(*on) : 0;
+  SDL_DisplayID envDisplay = 0;
+  if (const char* v = std::getenv("MOHO64UI_DISPLAY"); v && *v) {
+    const int idx = std::atoi(v) - 1;
+    int count = 0;
+    if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
+      if (idx >= 0 && idx < count) envDisplay = displays[idx];
+      SDL_free(displays);
+    }
+  }
+  const SDL_DisplayID targetDisplay = display ? display : envDisplay;
   if (full && !display) flags |= SDL_WINDOW_FULLSCREEN;
   if (!show) flags |= SDL_WINDOW_HIDDEN;
-  if (noActivate) flags |= SDL_WINDOW_NOT_FOCUSABLE;  // ([head2] the second head's: the keyboard stays with the main window)
-  const float initDensity = DisplayDensity(on ? DisplayOf(*on) : SDL_GetPrimaryDisplay());
-  SDL_Window* w = SDL_CreateWindow(title, ToPoints(width, initDensity), ToPoints(height, initDensity), flags);
+  if (noActivate || std::getenv("MOHO64UI_NO_FOCUS")) flags |= SDL_WINDOW_NOT_FOCUSABLE;  // ([head2] the second head's: the keyboard stays with the main window)
+  const float initDensity = DisplayDensity(on ? DisplayOf(*on) : targetDisplay ? targetDisplay : SDL_GetPrimaryDisplay());
+  SDL_Window* w = nullptr;
+  if (targetDisplay && !full) {
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(targetDisplay));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(targetDisplay));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, ToPoints(width, initDensity));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, ToPoints(height, initDensity));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, static_cast<Sint64>(flags));
+    w = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+  } else {
+    w = SDL_CreateWindow(title, ToPoints(width, initDensity), ToPoints(height, initDensity), flags);
+  }
   if (!w) {
     Logf(LogLevel::Warning, "moho64ui: the window did not open (SDL: %s)", SDL_GetError());
     return false;
@@ -290,8 +313,12 @@ bool Window::Create(int width, int height, const char* title, Callbacks cb, bool
   if (minWidth > 0 && minHeight > 0) SDL_SetWindowMinimumSize(w, ToPoints(minWidth, initDensity), ToPoints(minHeight, initDensity));
   if (!full) {
     windowed_.width = width, windowed_.height = height;
-    if (windowed_.known && !noActivate) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
-    if (windowed_.maximized && !noActivate) SDL_MaximizeWindow(w);
+    if (envDisplay) {
+      SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED_DISPLAY(envDisplay), SDL_WINDOWPOS_CENTERED_DISPLAY(envDisplay));
+    } else {
+      if (windowed_.known && !noActivate) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
+      if (windowed_.maximized && !noActivate) SDL_MaximizeWindow(w);
+    }
   }
   if (display) {
     SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
@@ -421,7 +448,15 @@ void Window::SetMode(bool full, int width, int height, const Screen* on) {
     SDL_SetWindowFullscreen(w, false);
     SDL_SyncWindow(w);
   }
-  if (windowed_.known) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
+  if (const char* v = std::getenv("MOHO64UI_DISPLAY"); v && *v) {
+    const int idx = std::atoi(v) - 1;
+    int count = 0;
+    if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
+      if (idx >= 0 && idx < count)
+        SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED_DISPLAY(displays[idx]), SDL_WINDOWPOS_CENTERED_DISPLAY(displays[idx]));
+      SDL_free(displays);
+    }
+  } else if (windowed_.known) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
   else SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
   const float d = PixelDensity(w);
   const int pw = width > minWidth ? width : minWidth;
@@ -465,6 +500,27 @@ void Window::Middle(int* x, int* y) const {
   int left = 0, top = 0, w = 0, h = 0;
   if (sdl_) SDL_GetWindowPosition(Sdl(sdl_), &left, &top), SDL_GetWindowSize(Sdl(sdl_), &w, &h);
   *x = left + w / 2, *y = top + h / 2;
+}
+
+int Window::ScreenIndex() const {
+  if (!sdl_ || !VideoUp()) return -1;
+  const SDL_DisplayID cur = SDL_GetDisplayForWindow(Sdl(sdl_));
+  if (!cur) return -1;
+  const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+  int count = 0;
+  SDL_DisplayID* displays = SDL_GetDisplays(&count);
+  if (!displays || count <= 0) return -1;
+  std::vector<SDL_DisplayID> ordered;
+  ordered.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    SDL_Rect r{};
+    if (SDL_GetDesktopDisplayMode(displays[i]) && SDL_GetDisplayBounds(displays[i], &r)) ordered.push_back(displays[i]);
+  }
+  SDL_free(displays);
+  std::stable_partition(ordered.begin(), ordered.end(), [primary](SDL_DisplayID id) { return id == primary; });
+  for (size_t i = 0; i < ordered.size(); ++i)
+    if (ordered[i] == cur) return static_cast<int>(i);
+  return -1;
 }
 
 void Window::LockMouse(bool lock) {

@@ -301,6 +301,14 @@ float4 PS(VOut i) : SV_Target {
   // map's own pictures stay as they are: its cliffs' faces are pictures thrown down on purpose. (The slope is read from
   // the ground's heights, which run smoothly; the drawn ground's own, from the depth, is one value a triangle, and the
   // fade then ended on a triangle's edge, a straight line.)
+  // Early reject pixels outside the decal's oriented bounding box before sampling heightfield/holes
+  // (non-water decals; water/in-air decals adjust `world` onto the water plane below).
+  if (i.options.z <= 3.1 || i.options.z > 5.5) {
+    float3 d0 = world - i.centre.xyz;
+    if (abs(d0.y) > abs(i.centre.w)) discard;
+    float2 loc0 = float2(d0.x * i.shape.z - d0.z * i.shape.w, d0.x * i.shape.w + d0.z * i.shape.z) / i.shape.xy;
+    if (any(abs(loc0) > 1)) discard;
+  }
   float steepFade = 1;
 #ifdef SETTLED_LAY
   // [settled] (a settled scar laid into the scars' picture: what the place itself does to every one of them - the slope,

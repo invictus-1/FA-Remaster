@@ -81,6 +81,8 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   bool SetIconFromExe(const std::string& path);
   // The window's middle on the desktop (in the units of Screen's places): which screen it is on.
   void Middle(int* x, int* y) const;
+  // The 0-based index of the screen in Screens() that holds the window, or -1 when not known directly.
+  int ScreenIndex() const;
   // How many times a second the main screen shows a new picture (its refresh rate); 60 when it
   // cannot be told.
   static int RefreshRate();

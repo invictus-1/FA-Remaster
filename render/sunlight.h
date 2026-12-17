@@ -114,7 +114,7 @@ class Sunlight {
   // shadows (`cloudsOwn`, clouds.h; none without them) folded in; the view's driftPicture set. Then bind DriftPicture
   // at kCloudShadowSlot in their place for everything that reads the clouds' shadows (view.h, CloudShadow: one reading
   // where four noises were). False: none this frame (the option off, no clouds), the clouds' own stay.
-  bool Drift(View* view, gfx::Texture cloudsOwn);
+  bool Drift(View* view, gfx::Texture cloudsOwn, bool bakeFlat = false);
   gfx::Texture DriftPicture() const { return driftDrawn_ ? drift_ : gfx::Texture{}; }
   // After the solid scene and the water (between passes: it begins passes of its own): the band's sunlight along each
   // line of sight. `airDust`, `airFloor`, `airThinsOver`, `airSun`, `airForward`: the light in the air's numbers (air.h:

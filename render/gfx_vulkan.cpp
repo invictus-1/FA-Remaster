@@ -604,6 +604,13 @@ struct TextureRec {
 };
 
 struct BackgroundPipeline;
+struct SpecVariant {
+  uint32_t mask = 0;
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  const void* layout = nullptr;
+  bool failed = false;
+  std::shared_ptr<BackgroundPipeline> job;
+};
 struct PipelineRec {
   bool used = false;
   bool compute = false;
@@ -612,6 +619,9 @@ struct PipelineRec {
   bool depth = true;  // drawn with a depth attachment (Vulkan wants the pass to match)
   std::shared_ptr<PendingPipeline> pending;  // (asked for in a batch, not made yet)
   std::shared_ptr<BackgroundPipeline> background;  // [snowhitch] (being made on the device's own thread, not taken yet)
+  std::shared_ptr<PendingPipeline> specSource;  // original unspecialized desc for Apple Silicon variants
+  uint32_t specRelevant = 0;
+  std::shared_ptr<std::vector<SpecVariant>> specVariants;
 };
 
 // [snowhitch] A pipeline asked for between BeginBackgroundPipelines and EndBackgroundPipelines (as gfx_d3d12.cpp's): what it is
@@ -622,7 +632,8 @@ struct BackgroundPipeline {
   Stage stage = Queued;
   PipelineRec made;
   std::string why;
-  bool unwanted = false;  // [lookswap] (let go of while it was being made: the thread making it lets go of what it made)
+  bool unwanted = false;     // [lookswap] (let go of while it was being made: the thread making it lets go of what it made)
+  bool specVariant = false;  // optional specialized variant (does not block BackgroundPipelinesWaiting)
 };
 
 // A ray tracing structure (gfx.h): the structure, the buffer it lies in, and its device address (what an
@@ -684,9 +695,14 @@ class VulkanDevice final : public Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override { backgroundAsked_ = !shaderCache_.empty(); }  // [snowhitch]
   void EndBackgroundPipelines() override { backgroundAsked_ = false; }
+  void SetShaderFeatures(uint32_t features) override { shaderFeatures_.store(features, std::memory_order_relaxed); }
+  bool PreferSpecializedShaders() const override { return specializeShaders_ && !shaderCache_.empty(); }
+  void SetDisplayRefresh(int hz) override {
+    if (hz > 1) osRefresh_ = 1.0 / static_cast<double>(hz);
+  }
   int BackgroundPipelinesWaiting() override {  // [bgload]
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_;
+    return std::max(0, static_cast<int>(backgroundQueue_.size()) + backgroundMaking_ - specQueued_ - specMaking_);
   }
   bool PipelineReady(Pipeline pipeline) override {  // [bgload]
     const PipelineRec* rec = Find(pipeline);
@@ -1177,10 +1193,15 @@ class VulkanDevice final : public Device {
   std::condition_variable backgroundWake_, backgroundDone_;
   std::deque<std::shared_ptr<BackgroundPipeline>> backgroundQueue_;
   int backgroundMaking_ = 0;  // [bgload] (those being made now)
+  int specQueued_ = 0, specMaking_ = 0;
   bool backgroundStop_ = false;
-  std::shared_ptr<BackgroundPipeline> AskBackground(std::shared_ptr<PendingPipeline> what);
+  bool specializeShaders_ = false;
+  std::atomic<uint32_t> shaderFeatures_{kFeatAll};
+  std::shared_ptr<BackgroundPipeline> AskBackground(std::shared_ptr<PendingPipeline> what, bool specVariant = false);
   void BackgroundWork();
   void TakeBackground(uint32_t index);
+  void AttachSpec(PipelineRec* rec, const std::shared_ptr<PendingPipeline>& src);
+  void ResolvePipeline(PipelineRec* rec, VkPipeline* outPipe, const void** outLayout, bool* outDepth);
   std::vector<uint32_t> freeBuffers_, freeTextures_, freePipelines_;
 
   // ray tracing (where the card can): the structures, the geometry made since the last scene was built, the
@@ -1252,9 +1273,7 @@ class VulkanDevice::ParallelRecorder final : public Recorder {
         rec = d_->Find(pipeline);
       }
       if (!rec || !rec->pipeline || rec->compute) return;
-      made = rec->pipeline;
-      layout = rec->layout;
-      depth = rec->depth;
+      d_->ResolvePipeline(rec, &made, &layout, &depth);
     }
     pipeline_ = made;
     pipelineDepth_ = depth;
@@ -1403,6 +1422,12 @@ VulkanDevice::~VulkanDevice() {
   for (PipelineRec& p : pipelines_) {
     if (p.used && p.pipeline) vkDestroyPipeline(device_, p.pipeline, nullptr);
     if (p.used && p.background && p.background->made.pipeline) vkDestroyPipeline(device_, p.background->made.pipeline, nullptr);  // [snowhitch]
+    if (p.used && p.specVariants) {
+      for (SpecVariant& v : *p.specVariants) {
+        if (v.pipeline) vkDestroyPipeline(device_, v.pipeline, nullptr);
+        if (v.job && v.job->made.pipeline) vkDestroyPipeline(device_, v.job->made.pipeline, nullptr);
+      }
+    }
   }
   for (StructureRec& s : structures_) {
     if (s.used && s.structure) vkDestroyAccelerationStructureKHR(device_, s.structure, nullptr);
@@ -1831,6 +1856,8 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
 #define VK_HAVE(name) && name
   rayTracing_ = rays VK_RAY_FUNCTIONS(VK_HAVE);
 #undef VK_HAVE
+  // Apple Silicon GPUs (TBDR) suffer severe register spill / occupancy collapse when large unused lighting branches stay in the shader.
+  specializeShaders_ = props_.vendorID == 0x106b && std::getenv("MOHO64_NO_SPECIALIZE") == nullptr;
   if (rays && !rayTracing_) rayWhyNot_ = "the driver did not give all of the ray tracing calls (vkGetDeviceProcAddr)";  // [cardlog]
   if (desc.cardMemoryMB > 0) cardMemory_ = static_cast<uint64_t>(desc.cardMemoryMB) << 20;                          // [gtx1080]
   if (presentWait_) vkWaitForPresent_ = reinterpret_cast<PFN_vkWaitForPresentKHR>(vkGetDeviceProcAddr(device_, "vkWaitForPresentKHR"));
@@ -2341,7 +2368,11 @@ bool VulkanDevice::Acquire(VkSemaphore semaphore, uint32_t* image) {
       if (r != VK_NOT_READY && r != VK_TIMEOUT) chainStale_ = true;
       return false;
     }
+#if defined(_WIN32)
     std::this_thread::yield();  // (not a sleep: Windows' sleeps last a whole timer tick, up to 15.6 ms)
+#else
+    std::this_thread::sleep_for(std::chrono::microseconds(200));  // (avoid 100% CPU spin on macOS/Linux)
+#endif
   }
 }
 
@@ -2890,6 +2921,8 @@ double VulkanDevice::Refresh() {
       osRefresh_ = 1.0 / dm.dmDisplayFrequency;
   }
   if (osRefresh_ > 0) return osRefresh_;
+#else
+  if (osRefresh_ > 0) return osRefresh_;
 #endif
   return shown_.Period();
 }
@@ -2947,12 +2980,52 @@ void VulkanDevice::Watcher() {
 
 // --- barriers ---
 
+namespace {
+void LayoutStageAccess(VkImageLayout layout, bool isSrc, VkPipelineStageFlags2* stage, VkAccessFlags2* access) {
+  switch (layout) {
+    case VK_IMAGE_LAYOUT_UNDEFINED:
+      *stage = isSrc ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
+      *access = 0;
+      return;
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+      *access = isSrc ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+                      : (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+      return;
+    case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+      *access = isSrc ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                      : (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+      return;
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+      *access = isSrc ? 0 : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+      return;
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      *access = isSrc ? 0 : VK_ACCESS_2_TRANSFER_READ_BIT;
+      return;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      *access = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+      return;
+    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+      *stage = isSrc ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
+      *access = 0;
+      return;
+    case VK_IMAGE_LAYOUT_GENERAL:
+    default:
+      *stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+      *access = isSrc ? VK_ACCESS_2_MEMORY_WRITE_BIT : (VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+      return;
+  }
+}
+}  // namespace
+
 void VulkanDevice::Barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkImageAspectFlags aspect) {
   VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-  b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  b.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-  b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+  LayoutStageAccess(from, true, &b.srcStageMask, &b.srcAccessMask);
+  LayoutStageAccess(to, false, &b.dstStageMask, &b.dstAccessMask);
   b.oldLayout = from;
   b.newLayout = to;
   b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -3606,7 +3679,11 @@ void VulkanDevice::UpdateTexture(Texture texture, int x, int y, int width, int h
   const size_t row = blocks ? static_cast<size_t>(width / 4) * static_cast<size_t>(rec->blockBytes) : static_cast<size_t>(width) * static_cast<size_t>(rec->pixelBytes);
   Span s = Allocate(row * static_cast<size_t>(rows), 16);
   if (!s.cpu) return;
-  for (int r = 0; r < rows; ++r) std::memcpy(s.cpu + static_cast<size_t>(r) * row, static_cast<const uint8_t*>(data) + static_cast<size_t>(r) * pitch, row);
+  if (row == pitch) {
+    std::memcpy(s.cpu, data, row * static_cast<size_t>(rows));
+  } else {
+    for (int r = 0; r < rows; ++r) std::memcpy(s.cpu + static_cast<size_t>(r) * row, static_cast<const uint8_t*>(data) + static_cast<size_t>(r) * pitch, row);
+  }
   // (a copy cannot lie inside a pass: the pass is left and begun again after it, keeping what it drew)
   const bool wasRendering = rendering_;
   const bool hadDepth = renderingDepth_;
@@ -3865,6 +3942,23 @@ void VulkanDevice::Destroy(Pipeline pipeline) {
       job->unwanted = true;
       if (job->made.pipeline) Bin().pipelines.push_back(job->made.pipeline);
       job->made.pipeline = VK_NULL_HANDLE;
+    }
+  }
+  if (rec->specVariants) {
+    for (SpecVariant& v : *rec->specVariants) {
+      if (v.job) {
+        std::unique_lock<std::mutex> lock(backgroundMutex_);
+        auto at = std::find(backgroundQueue_.begin(), backgroundQueue_.end(), v.job);
+        if (at != backgroundQueue_.end()) {
+          if (v.job->specVariant) --specQueued_;
+          backgroundQueue_.erase(at);
+        } else {
+          v.job->unwanted = true;
+          if (v.job->made.pipeline) Bin().pipelines.push_back(v.job->made.pipeline);
+          v.job->made.pipeline = VK_NULL_HANDLE;
+        }
+      }
+      if (v.pipeline) Bin().pipelines.push_back(v.pipeline);
     }
   }
   if (rec->pipeline) Bin().pipelines.push_back(rec->pipeline);
@@ -4169,21 +4263,139 @@ Pipeline VulkanDevice::Keep(const PipelineRec& rec) {
   return {index + 1};
 }
 
+namespace {
+
+uint32_t RelevantShaderFeatures(std::string_view src) {
+  if (src.empty()) return 0;
+  // Never strip shadow-baking shaders themselves.
+  if (src.find("kDriftTexels") != std::string_view::npos || src.find("kCloudTexels") != std::string_view::npos) return 0;
+  auto has = [&](const char* s) { return src.find(s) != std::string_view::npos; };
+  uint32_t m = 0;
+  if (has("if (weather.x + weather.y > 0)")) m |= kFeatWeather;
+  if (has("if (falling.x > 0 && N.y > 0.6 && toEye < 140)") || has("if (falling.x > 0 && distance < 220)")) m |= kFeatRain;
+  if (has("if (snowShadeHere > 0)")) m |= kFeatSnow;
+  if (has("if (softShadows.x > 0.5)")) m |= kFeatSoftShadows;
+  if (has("if (lightGrid.w > 0.5)")) m |= kFeatSmallLights;
+  if (has("if (skyTable.x > 0.5)")) m |= kFeatSkyTable;
+  if (has("if (skyZenith.w > 0.5)")) m |= kFeatEnvSky;
+  if (has("if (skyZenith.w < 0.5 || skyClouds.x <= 0) return 1;")) m |= kFeatClouds;
+  if (has("return 1 - cloudDrift.y * DriftHeaps(q);") || has("return 1 - 0.75 * CloudFrom(CloudField(q));")) m |= kFeatCloudProc;
+  if (has("if (inspect.x > 0.5)") || has("if (inspect.x > 6.5 && inspect.x < 7.5)") || has("if (inspect.x > 9.5 && inspect.x < 10.5)"))
+    m |= kFeatInspect;
+  if (has("if (bounce.x > 0.5)")) m |= kFeatBounce;
+  if (has("if (oceanLook.w > 0.5)") || has("if (surfLook3.x > 0.5 && surfLook3.x < 2.5)") || has("if (rippleLook.w > 0.5)"))
+    m |= kFeatWaterDebug;
+  return m;
+}
+
+std::string SpecializeShaderSource(const std::string& src, uint32_t active) {
+  std::string out = src;
+  auto rep = [&](const char* from, const char* to) {
+    const size_t n = std::strlen(from), m = std::strlen(to);
+    for (size_t p = 0; (p = out.find(from, p)) != std::string::npos; p += m) out.replace(p, n, to);
+  };
+  if (!(active & kFeatWeather)) rep("if (weather.x + weather.y > 0)", "if (false)");
+  if (!(active & kFeatRain)) {
+    rep("if (falling.x > 0 && N.y > 0.6 && toEye < 140)", "if (false)");
+    rep("if (falling.x > 0 && distance < 220)", "if (false)");
+  }
+  if (!(active & kFeatSnow)) rep("if (snowShadeHere > 0)", "if (false)");
+  if (!(active & kFeatSoftShadows)) rep("if (softShadows.x > 0.5)", "if (false)");
+  if (!(active & kFeatSmallLights)) rep("if (lightGrid.w > 0.5)", "if (false)");
+  if (!(active & kFeatSkyTable)) rep("if (skyTable.x > 0.5)", "if (false)");
+  if (!(active & kFeatEnvSky)) rep("if (skyZenith.w > 0.5)", "if (true)");
+  if (!(active & kFeatClouds)) rep("if (skyZenith.w < 0.5 || skyClouds.x <= 0) return 1;", "return 1;");
+  else if (!(active & kFeatCloudProc)) {
+    rep("return 1 - cloudDrift.y * DriftHeaps(q);", "return 1;");
+    rep("return 1 - 0.75 * CloudFrom(CloudField(q));", "return 1;");
+  }
+  if (!(active & kFeatInspect)) {
+    rep("if (inspect.x > 0.5)", "if (false)");
+    rep("if (inspect.x > 6.5 && inspect.x < 7.5)", "if (false)");
+    rep("if (inspect.x > 9.5 && inspect.x < 10.5)", "if (false)");
+  }
+  if (!(active & kFeatBounce)) rep("if (bounce.x > 0.5)", "if (false)");
+  if (!(active & kFeatWaterDebug)) {
+    rep("if (oceanLook.w > 0.5)", "if (false)");
+    rep("if (surfLook3.x > 0.5 && surfLook3.x < 2.5)", "if (false)");
+    rep("if (rippleLook.w > 0.5)", "if (false)");
+  }
+  return out;
+}
+
+}  // namespace
+
+void VulkanDevice::AttachSpec(PipelineRec* rec, const std::shared_ptr<PendingPipeline>& src) {
+  if (!specializeShaders_ || !src || src->compute || src->pixelSource.empty()) return;
+  const uint32_t rel = RelevantShaderFeatures(src->pixelSource);
+  if (!rel) return;
+  rec->specSource = src;
+  rec->specRelevant = rel;
+  rec->specVariants = std::make_shared<std::vector<SpecVariant>>();
+}
+
+void VulkanDevice::ResolvePipeline(PipelineRec* rec, VkPipeline* outPipe, const void** outLayout, bool* outDepth) {
+  *outPipe = rec->pipeline;
+  *outLayout = rec->layout;
+  *outDepth = rec->depth;
+  if (!rec->specSource || !rec->specVariants || !specializeShaders_ || shaderCache_.empty()) return;
+  uint32_t want = shaderFeatures_.load(std::memory_order_relaxed) & rec->specRelevant;
+  if (!(want & kFeatClouds)) want &= ~kFeatCloudProc;
+  if (want == rec->specRelevant) return;
+  for (SpecVariant& v : *rec->specVariants) {
+    if (v.mask != want) continue;
+    if (v.pipeline) {
+      *outPipe = v.pipeline;
+      *outLayout = v.layout;
+      return;
+    }
+    if (v.failed || !v.job) return;
+    std::lock_guard<std::mutex> lock(backgroundMutex_);
+    if (v.job->stage == BackgroundPipeline::Made && v.job->made.pipeline) {
+      v.pipeline = v.job->made.pipeline;
+      v.layout = v.job->made.layout;
+      v.job->made.pipeline = VK_NULL_HANDLE;
+      v.job.reset();
+      *outPipe = v.pipeline;
+      *outLayout = v.layout;
+    } else if (v.job->stage == BackgroundPipeline::NotMade) {
+      v.failed = true;
+      v.job.reset();
+    }
+    return;
+  }
+  if (rec->specVariants->size() >= 16) return;
+  PipelineDesc d = rec->specSource->desc;
+  const std::string specialized = SpecializeShaderSource(rec->specSource->pixelSource, want);
+  const std::string specName = rec->specSource->name + " [spec]";
+  d.pixelSource = specialized;
+  d.name = specName.c_str();
+  SpecVariant v;
+  v.mask = want;
+  v.job = AskBackground(PendingPipeline::Of(d), true);
+  rec->specVariants->push_back(std::move(v));
+}
+
 Pipeline VulkanDevice::CreatePipeline(const PipelineDesc& desc, std::string* error) {
   PipelineRec rec;
   if (batching_) {  // (made at the batch's end, its shaders compiled with the others')
     rec.used = true;
     rec.pending = PendingPipeline::Of(desc);
+    AttachSpec(&rec, rec.pending);
     return Keep(rec);
   }
   if (backgroundAsked_) {  // [snowhitch] (made on the device's own thread; taken the first time it is set)
     rec.used = true;
     rec.depth = desc.depthTarget;
-    rec.background = AskBackground(PendingPipeline::Of(desc));
+    auto what = PendingPipeline::Of(desc);
+    AttachSpec(&rec, what);
+    rec.background = AskBackground(std::move(what));
     return Keep(rec);
   }
   HitchLog::Scope made("pipeline", desc.name);  // [hitches] (one made outside a batch: while the game runs)
   if (!MakePipeline(desc, &rec, error)) return {};
+  if (specializeShaders_ && !desc.pixelSource.empty() && RelevantShaderFeatures(desc.pixelSource))
+    AttachSpec(&rec, PendingPipeline::Of(desc));
   return Keep(rec);
 }
 
@@ -4209,19 +4421,29 @@ Pipeline VulkanDevice::CreateCompute(const ComputeDesc& desc, std::string* error
 bool VulkanDevice::Realize(uint32_t index, std::string* error) {
   std::shared_ptr<PendingPipeline> p = std::move(pipelines_[index].pending);
   if (!p) return true;
+  auto specSource = std::move(pipelines_[index].specSource);
+  const uint32_t specRelevant = pipelines_[index].specRelevant;
+  auto specVariants = std::move(pipelines_[index].specVariants);
   PipelineRec rec;
   const bool made = p->compute ? MakeCompute(p->computeDesc, &rec, error) : MakePipeline(p->desc, &rec, error);
-  pipelines_[index] = made ? rec : PipelineRec{};
+  if (made) {
+    rec.specSource = std::move(specSource);
+    rec.specRelevant = specRelevant;
+    rec.specVariants = std::move(specVariants);
+  }
+  pipelines_[index] = made ? std::move(rec) : PipelineRec{};
   return made;
 }
 
 // [snowhitch] A pipeline to be made on the device's own thread (begun the first time one is asked for; as gfx_d3d12.cpp's).
-std::shared_ptr<BackgroundPipeline> VulkanDevice::AskBackground(std::shared_ptr<PendingPipeline> what) {
+std::shared_ptr<BackgroundPipeline> VulkanDevice::AskBackground(std::shared_ptr<PendingPipeline> what, bool specVariant) {
   auto job = std::make_shared<BackgroundPipeline>();
   job->what = std::move(what);
+  job->specVariant = specVariant;
   {
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     backgroundQueue_.push_back(job);
+    if (specVariant) ++specQueued_;
     if (backgroundThreads_.empty()) {  // [bgpool] (half the processor's threads, 2 to 8; the pipeline cache is the driver's to lock)
       const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
       for (unsigned t = 0; t < n; ++t) backgroundThreads_.emplace_back([this] { BackgroundWork(); });
@@ -4244,6 +4466,10 @@ void VulkanDevice::BackgroundWork() {
       backgroundQueue_.pop_front();
       job->stage = BackgroundPipeline::Making;
       ++backgroundMaking_;  // [bgload]
+      if (job->specVariant) {
+        --specQueued_;
+        ++specMaking_;
+      }
     }
     const PendingPipeline& what = *job->what;
     HitchLog::Scope made(what.compute ? "compute pipeline made ahead" : "pipeline made ahead", what.name);  // [hitches] (elsewhere)
@@ -4254,6 +4480,7 @@ void VulkanDevice::BackgroundWork() {
     {
       std::lock_guard<std::mutex> lock(backgroundMutex_);
       --backgroundMaking_;  // [bgload]
+      if (job->specVariant) --specMaking_;
       job->made = rec;
       job->why = why;
       if (job->unwanted && job->made.pipeline) {  // [lookswap] (never set, so no frame on the card has it)
@@ -4286,8 +4513,14 @@ void VulkanDevice::TakeBackground(uint32_t index) {
     }
   }
   PipelineRec& rec = pipelines_[index];
+  auto specSource = std::move(rec.specSource);
+  const uint32_t specRelevant = rec.specRelevant;
+  auto specVariants = std::move(rec.specVariants);
   if (!here) {
     rec = job->made;
+    rec.specSource = std::move(specSource);
+    rec.specRelevant = specRelevant;
+    rec.specVariants = std::move(specVariants);
     return;
   }
   const PendingPipeline& what = *job->what;
@@ -4301,7 +4534,10 @@ void VulkanDevice::TakeBackground(uint32_t index) {
   }
   if (!ok) fprintf(stderr, "render: Vulkan: %s\n", why.c_str());
   if (ok) {
-    rec = made;
+    rec = std::move(made);
+    rec.specSource = std::move(specSource);
+    rec.specRelevant = specRelevant;
+    rec.specVariants = std::move(specVariants);
   } else {  // (cannot be made: its handle draws nothing, as a batch's)
     rec = PipelineRec{};
     rec.used = true;
@@ -4606,8 +4842,11 @@ void VulkanDevice::BeginPass(const PassDesc& pass) {
       fprintf(stderr, "render: Vulkan: BeginPass needs a colour target, a depth target, or both\n");
       return;
     }
-    // a target that stays in use (the next layer of a shadow map) keeps its layout
-    if (passColor_ != pass.color.id || passDepth_ != pass.depth.id) ReleasePassTargets();
+    // a target that stays in use (e.g. color across BeginColorOnly/ContinueScene, or the next layer of a shadow map) keeps its layout
+    if (passColor_ && passColor_ != pass.color.id && passColor_ < textures_.size() && textures_[passColor_].used)
+      Transition(&textures_[passColor_], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (passDepth_ && passDepth_ != pass.depth.id && passDepth_ < textures_.size() && textures_[passDepth_].used)
+      Transition(&textures_[passDepth_], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     // a target cannot be read while it is drawn into
     for (uint32_t& bound : boundTextures_)
       if (bound && (bound == pass.color.id || bound == pass.depth.id)) {
@@ -4728,13 +4967,17 @@ void VulkanDevice::SetPipeline(Pipeline pipeline) {
     vkCmdBindPipeline(frames_[cur_].cmd, VK_PIPELINE_BIND_POINT_COMPUTE, rec->pipeline);
     return;
   }
-  pipeline_ = rec->pipeline;
-  pipelineDepth_ = rec->depth;
-  if (rec->layout != layout_) {
-    layout_ = static_cast<const Layout*>(rec->layout);
+  VkPipeline chosen = VK_NULL_HANDLE;
+  const void* chosenLayout = nullptr;
+  bool chosenDepth = true;
+  ResolvePipeline(rec, &chosen, &chosenLayout, &chosenDepth);
+  pipeline_ = chosen;
+  pipelineDepth_ = chosenDepth;
+  if (chosenLayout != layout_) {
+    layout_ = static_cast<const Layout*>(chosenLayout);
     setDirty_ = true;
   }
-  vkCmdBindPipeline(frames_[cur_].cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rec->pipeline);
+  vkCmdBindPipeline(frames_[cur_].cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, chosen);
 }
 
 // The frame's next page of constants (made the first time a frame needs it, kept after), with a set

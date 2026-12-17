@@ -14,6 +14,9 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
+#include <sys/sysctl.h>
 #endif
 
 namespace moho::place {
@@ -76,8 +79,18 @@ const Caches& Get() {
   return c;
 }
 
-bool Pin() {
+#ifdef __APPLE__
+int ApplePerfCores() {
+  int n = 0;
+  size_t sz = sizeof(n);
+  if (sysctlbyname("hw.perflevel0.logicalcpu", &n, &sz, nullptr, 0) == 0 && n > 0) return n;
+  return 0;
+}
+#endif
+
+bool Pin(bool highPriority = true) {
 #ifdef _WIN32
+  (void)highPriority;
   const Caches& c = Get();
   if (!c.bigMask) return false;
   GROUP_AFFINITY ga;
@@ -85,7 +98,12 @@ bool Pin() {
   ga.Group = 0;
   ga.Mask = static_cast<KAFFINITY>(c.bigMask);
   return SetThreadGroupAffinity(GetCurrentThread(), &ga, nullptr) != 0;
+#elif defined(__APPLE__)
+  // Keep simulation and worker threads on Apple Silicon P-cores via QoS class.
+  const qos_class_t qos = highPriority ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_USER_INITIATED;
+  return pthread_set_qos_class_self_np(qos, 0) == 0;
 #else
+  (void)highPriority;
   return false;
 #endif
 }
@@ -105,6 +123,12 @@ Mode ModeFromEnvironment() {
 
 int UsePlayerPlacement() {
   constexpr int kThreads = 8;
+#ifdef __APPLE__
+  if (const int p = ApplePerfCores(); p > 0) {
+    g_unset.store(Mode::kAll, std::memory_order_relaxed);
+    return std::min(p, kThreads);
+  }
+#endif
   // (a large L3 over fewer cores than that: the workers stay free, or all of them would share those few)
   if (Get().bigCores >= kThreads) g_unset.store(Mode::kAll, std::memory_order_relaxed);
   return std::min(static_cast<int>(std::thread::hardware_concurrency()), kThreads);
@@ -113,8 +137,8 @@ int UsePlayerPlacement() {
 uint64_t BigCacheMask() { return Get().bigMask; }
 int BigCacheCount() { return Get().bigCount; }
 
-bool PinSimThread() { return ModeFromEnvironment() != Mode::kOff && Pin(); }
-bool PinWorkerThread() { return ModeFromEnvironment() == Mode::kAll && Pin(); }
+bool PinSimThread() { return ModeFromEnvironment() != Mode::kOff && Pin(true); }
+bool PinWorkerThread() { return ModeFromEnvironment() == Mode::kAll && Pin(false); }
 
 int PoolThreads(int n) {
   if (ModeFromEnvironment() == Mode::kAll && BigCacheCount() > 0 && n > BigCacheCount()) return BigCacheCount();

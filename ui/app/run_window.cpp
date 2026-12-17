@@ -122,13 +122,15 @@ class PerfStats {
       }
       layerSum_.clear();
       layerSecond_ = now;
-      static const bool logLines = std::getenv("MOHO64UI_OVERLAY_LOG") != nullptr;  // (the lines in the log too: runs without a screen)
-      if (logLines) {
+      static const char* const logEnv = std::getenv("MOHO64UI_OVERLAY_LOG");  // (the lines in the log too: runs without a screen)
+      if (logEnv) {
+        const bool logAll = std::strcmp(logEnv, "all") == 0;
         Logf(LogLevel::Info, "moho64ui: overlay: %s", lines.front().c_str());  // (the frame line: drawn / shown frames)
         for (const std::string& l : layerLines_) Logf(LogLevel::Info, "moho64ui: overlay: %s", l.c_str());
-        std::vector<std::string> picture;  // (the world's picture's first line: its card time, both windows' views in it)
+        std::vector<std::string> picture;  // (the world's picture's first line, or all with =all)
         if (hooks.statsLines) hooks.statsLines(&picture);
-        if (!picture.empty()) Logf(LogLevel::Info, "moho64ui: overlay: %s", picture.front().c_str());
+        for (size_t i = 0; i < picture.size() && (logAll || i == 0); ++i)
+          Logf(LogLevel::Info, "moho64ui: overlay: %s", picture[i].c_str());
       }
     }
     lines.insert(lines.end(), layerLines_.begin(), layerLines_.end());
@@ -184,12 +186,15 @@ bool ScreenOf(int index, Window::Screen* out) {
 // DisplayMode::windowScreen from the window's place now (logged when it changes).
 void NoteWindowScreen(const Window& window) {
   DisplayMode& display = Display();
-  int x = 0, y = 0;
-  window.Middle(&x, &y);
-  int on = -1;
-  for (size_t i = 0; i < display.screens.size() && on < 0; ++i) {
-    const DisplayScreen& s = display.screens[i];
-    if (x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height) on = static_cast<int>(i);
+  int on = window.ScreenIndex();
+  if (on < 0 || on >= static_cast<int>(display.screens.size())) {
+    on = -1;
+    int x = 0, y = 0;
+    window.Middle(&x, &y);
+    for (size_t i = 0; i < display.screens.size() && on < 0; ++i) {
+      const DisplayScreen& s = display.screens[i];
+      if (x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height) on = static_cast<int>(i);
+    }
   }
   if (on != display.windowScreen) Logf(LogLevel::Info, "moho64ui: window: on screen %d", on + 1);
   display.windowScreen = on;
@@ -380,7 +385,11 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   using Clock = std::chrono::steady_clock;
   auto last = Clock::now(), start = last;
   const auto runStart = last;  // (the long-frame log's times: from the window's first frame)
-  const int refresh = onScreen ? startScreen.rate : Window::RefreshRate();  // (the screen the window opens on)
+  const int scr = Display().windowScreen;
+  const int refresh = onScreen ? startScreen.rate
+                    : (scr >= 0 && scr < static_cast<int>(Display().screens.size()) && Display().screens[static_cast<size_t>(scr)].rate > 1)
+                        ? Display().screens[static_cast<size_t>(scr)].rate
+                        : Window::RefreshRate();  // (the screen the window opens on)
   Logf(LogLevel::Info, "moho64ui: window: the screen shows %d pictures a second", refresh);
   double drawSeconds = 0, presentSeconds = 0, frameSeconds = 0, renderSeconds = 0, hostSeconds = 0;
   FrameTimes timesBefore = Times();

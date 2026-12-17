@@ -866,7 +866,7 @@ void StartAfresh(render::WorldPicture& p, bool looks) {
   // while the picture holds looks for a map opening behind, the bundles' are only kept: WorldPicture::HoldLooks)
   p.SetRemasteredEffects(true);
   p.SetEffectsQuality(1);
-  p.SetUpscale(1);
+  p.SetUpscale(Looks().upscale);
   p.SetTemporalUpscale(false);
   StartBundles(p);
   p.SetMinimapMeshes(false);
@@ -969,6 +969,7 @@ struct GameSession::WindowPicture {
   bool vsync = true;
   int drawnW = 0, drawnH = 0;  // (the window's size as last drawn: the start camera's aspect, ServeLoad)
   bool lowLatency = false;     // (as the renderer's picture starts: SetLowLatency)
+  int displayRefresh = 0;      // (the screen's refresh rate, Hz, last passed to SetDisplayRefresh)
   int layerW = 0, layerH = 0;  // the interface layer's size as last given (0: none yet)
   int layer2W = 0, layer2H = 0;  // [head2] the second window's layer's (GiveSecondLayer)
   // The picture over the window drawn by the card (SetBackdrop): none, the interface's (CardSink: the loading
@@ -4643,6 +4644,13 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
   if (vsync != wp.vsync) wp.picture.SetVsync(vsync), wp.vsync = vsync;
   const bool lowLatency = Pacing().lowLatency;
   if (lowLatency != wp.lowLatency) wp.picture.SetLowLatency(lowLatency), wp.lowLatency = lowLatency;
+  {
+    const DisplayMode& dm = Display();
+    const int rate = (dm.windowScreen >= 0 && dm.windowScreen < static_cast<int>(dm.screens.size()))
+                         ? dm.screens[static_cast<size_t>(dm.windowScreen)].rate
+                         : 0;
+    if (rate > 1 && rate != wp.displayRefresh) wp.picture.SetDisplayRefresh(rate), wp.displayRefresh = rate;
+  }
   if (!rewinding_) GiveBackdrop(wp, w, h);
   // (a frame read back: CaptureWindow's, or the picture a jump back holds, FreezePicture; into a member, as the
   // renderer fills it in the next DrawToWindow, whichever frame that is)
@@ -5695,7 +5703,9 @@ void GameSession::StatsLines(std::vector<std::string>* lines) const {
     auto stages = s.gpuStages;
     std::stable_sort(stages.begin(), stages.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
     std::string line = "card:";
-    for (size_t i = 0; i < stages.size() && i < 4; ++i) {
+    static const bool allStages = std::getenv("MOHO64UI_GPU_STAGES") != nullptr;
+    for (size_t i = 0; i < stages.size() && (allStages || i < 4); ++i) {
+      if (allStages && stages[i].second < 0.01f) continue;
       std::snprintf(buf, sizeof buf, "   %s %.2f", stages[i].first ? stages[i].first : "?", stages[i].second);
       line += buf;
     }

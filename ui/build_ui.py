@@ -192,7 +192,9 @@ def main():
     # Only where the target is x86-64 (a Mac on Apple Silicon builds for its own processor): elsewhere the name is not
     # one the compiler knows (2026-12-11: every file failed with "unknown CPU: 'x86_64_v2'").
     x86 = target.startswith("x86_64") if target else platform.machine().lower() in ("x86_64", "amd64")
-    common = ["-O2"] + ([("-march=x86-64-v2" if _USE_APPLE_CLANG else "-mcpu=x86_64_v2")] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
+    macos = (target or "").find("macos") >= 0 or (target is None and sys.platform == "darwin")
+    cpu_flag = [("-march=x86-64-v2" if _USE_APPLE_CLANG else "-mcpu=x86_64_v2")] if x86 else (["-mcpu=apple-m1"] if macos else [])
+    common = ["-O2"] + cpu_flag + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
     # The profiler build (--tracy): tools/build_zig.py's TRACY_DEFINES on EVERY file (C and C++, Lua's VM and the
     # shared src/ files included: the settings change Tracy's types' layout), Tracy's headers, its client once below.
     if a.tracy:
