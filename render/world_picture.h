@@ -492,6 +492,9 @@ class WorldPicture {
   // cinematic.h's LightPrototype): her sky from tables and her air, or ours. Her shaders and her Seton's map are not this:
   // render::SetLightPrototype(the same) before the picture is made and before the map is opened. Set before or after Open.
   void SetLightPrototype(int which);
+  // [shipmotion] Ships with weight (World::shipMotion): they swing after the waves, lean in turns, answer guns and hits. In the
+  // picture alone, with the ocean (SetWeatherEffects). On as at first. Set before or after Open, kept for the next map.
+  void SetShipMotion(bool on);
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;

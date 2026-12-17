@@ -239,7 +239,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [whitecaps] (what hangs on a ship's bones follows its hull riding the lifted waves: as the unit's drawing, RideWaves)
   effects.drawnAt = [this](const std::string& blueprint, const FrameUnit& u, const Model* model, Vec3* position, Quat* orientation) {
     const bool building = blueprint.size() > 2 && (blueprint[2] == 'b' || blueprint[2] == 'B');
-    return !building && !u.dead && RideWaves(model, position, orientation);
+    return !building && !u.dead && RideWaves(model, position, orientation, nullptr, nullptr, u.id);
   };
   effects.aheadOfDrawnAt = [this](const Frame& frame) { RideAhead(frame); };  // [bobahead]
   effects.SetBuild(&build);
@@ -730,6 +730,11 @@ void World::RestartGame() {
   originalShotModels_.clear();
   originalEntityModels_.clear();
   structureKind_.clear();
+  shipKinds_.clear();  // [shipmotion]
+  shipsNow_.clear();
+  shotsKicked_.clear();
+  shellHarm_.clear();
+  shipsMotion.Clear();
   selections_.clear();
   shotsByUnit_.clear();
   // the lamps' levels as they faded
@@ -1189,6 +1194,11 @@ bool World::PastCutoff(Vec3 position, float cutoff) const {
 }
 
 void World::RideAhead(const Frame& frame) {  // [bobahead] (the same questions as RideWaves and those who ask it)
+  struct After {  // [shipmotion] (the ships moved on once their waves are summed)
+    World* self;
+    const Frame& frame;
+    ~After() { self->StepShips(frame); }
+  } after{this, frame};
   if (sidePicture || !haveMap_ || !water.ocean.Riding() || water.ocean.bobThreads == 1 || !frame.blueprints) return;
   rideAsks_.clear();
   for (const FrameUnit& u : frame.units) {
@@ -1206,25 +1216,149 @@ void World::RideAhead(const Frame& frame) {  // [bobahead] (the same questions a
   water.ocean.BobsAhead(rideAsks_);
 }
 
-bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode, float* sunk) const {
+const World::ShipKind& World::ShipKindOf(uint32_t blueprint, const std::string& id) {  // [shipmotion]
+  if (blueprint >= shipKinds_.size()) shipKinds_.resize(static_cast<size_t>(blueprint) + 1);
+  ShipKind& kind = shipKinds_[blueprint];
+  if (kind.known) return kind;
+  kind.known = true;
+  BpValue bp;
+  if (id.empty() || !dust.readBlueprint || !dust.readBlueprint(id, &bp)) return kind;
+  const std::string motion = bp["Physics"]["MotionType"].StringOr(std::string());
+  kind.hover = motion == "RULEUMT_Hover" || motion == "RULEUMT_AmphibiousFloating";
+  kind.rides = kind.hover || motion == "RULEUMT_Water" || motion == "RULEUMT_SurfacingSub";
+  if (kind.rides)
+    for (const BpValue& w : bp["Weapon"].items) {
+      std::string shell = w["ProjectileId"].StringOr(std::string());
+      const float harm = static_cast<float>(w["Damage"].NumberOr(0));
+      if (shell.empty() || harm <= 0) continue;
+      for (char& c : shell) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      kind.shells.push_back({shell, harm});
+    }
+  return kind;
+}
+
+void World::StepShips(const Frame& frame) {  // [shipmotion] (ship_motion.h)
+  if (sidePicture || extraView) return;
+  if (!shipMotion || !haveMap_ || !water.ocean.Riding() || !frame.blueprints) {
+    shipsMotion.Clear();
+    return;
+  }
+  shipsNow_.clear();
+  for (const FrameUnit& u : frame.units) {
+    if (std::fabs(u.position[1] - map.water.elevation) >= 0.5f || u.dead || !u.Seen()) continue;
+    if (u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known || u.blueprint >= frame.blueprints->size()) continue;
+    const Model* model = unitModels_[u.blueprint].model;
+    if (!model || !model->ok) continue;
+    const ShipKind& kind = ShipKindOf(u.blueprint, (*frame.blueprints)[u.blueprint]);
+    if (!kind.rides) continue;
+    const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+    const float across = std::max({size.x, size.z, 0.5f});
+    ShipMotion::Ship s;
+    s.id = u.id;
+    s.place = {u.position[0], u.position[1], u.position[2]};
+    if (!rideUnseen && !RideSeen(s.place, across)) continue;
+    s.forward = Rotate(Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]}, {0, 0, 1});
+    s.length = std::max(size.z, 0.5f);
+    s.beam = std::max(size.x, 0.2f);
+    s.hover = kind.hover;
+    Ocean::Bob bob;
+    s.still = u.fractionComplete < 1;  // (it lies level until it is finished, and goes over from there)
+    if (!s.still && water.ocean.BobAt(s.place.x, s.place.z, across, &bob)) s.rise = bob.rise, s.slopeX = bob.slopeX, s.slopeZ = bob.slopeZ;
+    if (s.hover && bob.rise == 0 && bob.slopeX == 0 && bob.slopeZ == 0) s.still = true;  // (a hover unit on the beach: no sea under it)
+    shipsNow_.push_back(s);
+  }
+  const double moment = (static_cast<double>(frame.tick) + frame.blend) * 0.1;
+  if (moment < shipsAt_) shotsKicked_.clear();  // (wound back: the same shots are fired again)
+  shipsAt_ = moment;
+  shipsMotion.Step((static_cast<double>(frame.tick) + frame.blend) * 0.1, shipsNow_);
+}
+
+void World::PushShips(const Frame& frame) {  // [shipmotion] (ship_motion.h)
+  if (!shipMotion || sidePicture || extraView || !frame.blueprints || shipsNow_.empty()) return;
+  auto lower = [](std::string text) {
+    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+  };
+  std::unordered_map<uint32_t, const FrameUnit*> units;
+  for (const FrameUnit& u : frame.units)
+    if (shipsMotion.Known(u.id) && u.maxHealth > 0) units[u.id] = &u;
+  auto placeOf = [](const FrameUnit& u) { return Vec3{u.position[0], u.position[1], u.position[2]}; };
+  // its own guns: a shot new in this beat, from the nearest ship of the kind and army that fired it
+  for (const FrameProjectile& p : frame.projectiles) {
+    if (!p.hasPrevious || p.age >= 0.1f || !p.launcher || p.launcher >= frame.blueprints->size() || p.blueprint >= frame.blueprints->size()) continue;
+    if (!shotsKicked_.try_emplace(p.id, frame.tick).second) continue;
+    const ShipKind& kind = ShipKindOf(p.launcher, (*frame.blueprints)[p.launcher]);
+    if (kind.shells.empty()) continue;
+    const std::string shell = lower((*frame.blueprints)[p.blueprint]);
+    float harm = 0;
+    for (const auto& [name, damage] : kind.shells)
+      if (name == shell) harm = std::max(harm, damage);
+    if (harm <= 0) continue;
+    shellHarm_[shell] = harm;
+    const Vec3 muzzle{p.previous[0], p.previous[1], p.previous[2]};
+    const FrameUnit* from = nullptr;
+    float nearest = 1e9f;
+    for (const auto& [id, u] : units) {
+      if (u->blueprint != p.launcher || u->Army() != p.army) continue;
+      const float far = Length(placeOf(*u) - muzzle);
+      if (far < nearest || (far == nearest && from && id < from->id)) nearest = far, from = u;
+    }
+    if (from && nearest < 15) shipsMotion.Push(from->id, Vec3{-p.velocity[0], -p.velocity[1], -p.velocity[2]}, harm / from->maxHealth * std::min(harm * harm / (150.0f * 150.0f), 1.0f));  // (its big guns: the small quick ones hardly)
+  }
+  if (shotsKicked_.size() > 2048)
+    for (auto it = shotsKicked_.begin(); it != shotsKicked_.end();) it = it->second + 20 < frame.tick || it->second > frame.tick ? shotsKicked_.erase(it) : std::next(it);
+  // what hits it: a shell the way it flew, a blast from its middle
+  for (const FrameHit& h : combat_.hits) {
+    const auto it = units.find(h.target);
+    if (it == units.end() || h.targetKind != 0 || h.beam || h.amount <= 0) continue;
+    const Vec3 way = h.radius > 0 ? placeOf(*it->second) - Vec3{h.position[0], h.position[1], h.position[2]} : Vec3{h.direction[0], h.direction[1], h.direction[2]};
+    shipsMotion.Push(h.target, way, h.amount / it->second->maxHealth);
+  }
+  // a near miss: the shell that fell into the water beside it
+  for (const FrameImpact& m : combat_.impacts) {
+    if (m.type != "Water" || m.kind != FrameImpact::Projectile) continue;
+    const auto harm = shellHarm_.find(lower(m.projectile));
+    if (harm == shellHarm_.end()) continue;
+    for (const ShipMotion::Ship& s : shipsNow_) {
+      const auto it = units.find(s.id);
+      if (it == units.end()) continue;
+      const Vec3 way{s.place.x - m.position[0], 0, s.place.z - m.position[2]};
+      const float share = 1 - (Length(way) - s.length * 0.3f) / 3.5f;  // (none past some three units from its hull)
+      if (share > 0) shipsMotion.Push(s.id, way + Vec3{0, 0.5f * Length(way), 0}, harm->second / it->second->maxHealth * std::min(share, 1.0f));
+    }
+  }
+}
+
+bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Ocean::Bob* rode, float* sunk, uint32_t id) const {
   if (!model || !model->ok || !water.ocean.Riding() || !haveMap_ || std::fabs(position->y - map.water.elevation) >= 0.5f) return false;
   const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
   if (!rideUnseen && !RideSeen(*position, std::max({size.x, size.z, 0.5f}))) return false;  // [rideseen]
   Ocean::Bob bob;
-  if (!water.ocean.BobAt(position->x, position->z, std::max({size.x, size.z, 0.5f}), &bob) || (bob.rise == 0 && bob.slopeX == 0 && bob.slopeZ == 0)) return false;
+  float settled = 1;
+  if (ShipMotion::Pose own; shipMotion && shipsMotion.At(id, &own)) {  // [shipmotion] (its own pose, the waves and all that pushes it in it)
+    const float near = std::clamp((0.5f - std::fabs(position->y - map.water.elevation)) / 0.3f, 0.0f, 1.0f);  // (a submarine going down leaves the waves by and by)
+    bob.rise = own.rise * near, bob.slopeX = own.slopeX * near, bob.slopeZ = own.slopeZ * near;
+    settled = own.settled;
+  } else if (!water.ocean.BobAt(position->x, position->z, std::max({size.x, size.z, 0.5f}), &bob) || (bob.rise == 0 && bob.slopeX == 0 && bob.slopeZ == 0)) {
+    return false;
+  }
   // [hulls] (a ship, at the water's level itself: a little down in the sea)
-  const float sink = std::fabs(position->y - map.water.elevation) < 0.02f ? HullSink(model) : 0.0f;
+  const float sink = std::fabs(position->y - map.water.elevation) < 0.02f ? HullSink(model) * settled : 0.0f;
   position->y += bob.rise - sink;
   if (rode) *rode = bob;
   if (sunk) *sunk = sink;
-  // (turned from straight up to the surface's normal under it)
-  const Vec3 n = Normalize(Vec3{-bob.slopeX, 1, -bob.slopeZ});
+  TiltTo(bob.slopeX, bob.slopeZ, orientation);
+  return true;
+}
+
+// (turned from straight up to the normal of a surface with these slopes)
+void World::TiltTo(float slopeX, float slopeZ, Quat* orientation) {
+  const Vec3 n = Normalize(Vec3{-slopeX, 1, -slopeZ});
   const Vec3 axis = Cross(Vec3{0, 1, 0}, n);
   Quat tilt{axis.x, axis.y, axis.z, 1 + n.y};
   const float l = std::sqrt(tilt.x * tilt.x + tilt.y * tilt.y + tilt.z * tilt.z + tilt.w * tilt.w);
   tilt = {tilt.x / l, tilt.y / l, tilt.z / l, tilt.w / l};
   *orientation = Mul(tilt, *orientation);
-  return true;
 }
 
 void World::MarkOutline(const Model* model, Vec3 position, Vec3 color, bool building, uint32_t id, const StrategicIcons::Kind* kind) {
@@ -4621,6 +4755,7 @@ void World::WatchDeaths(const Frame& frame, const std::vector<Vec3>& armyColors)
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
+  PushShips(frame);  // [shipmotion]
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
   if (sight.On() && !extraView) {
     for (const FrameUnit& u : frame.units)
@@ -4790,6 +4925,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                               ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(dying); })
                               : nullptr;
       // [debrishull] (a ship whose baked parts were thrown: its hull without them, posed by its sinking as the ship)
+      const Model* const whole = body;
       if (body && body->ok)
         if (const Model* hull = debris.HullFor(u.id)) body = hull;
       if (debris.Replaced(u.id)) body = nullptr;  // [debrisairsea] (an aircraft down: its baked pieces are it now)
@@ -4800,8 +4936,15 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         pose.next = frame.bones.data() + u.nextFirstBone;
         pose.nextCount = u.nextBoneCount;
         pose.blend = frame.blend;
-        meshes.Add(body, Mat4::FromTRS({u.position[0], u.position[1], u.position[2]}, Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]}, body->scale),
-                   colorOf(u.Army()), u.fractionComplete, &pose, nullptr, nullptr, u.id + 1);
+        Vec3 lies{u.position[0], u.position[1], u.position[2]};
+        Quat turned{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
+        if (ShipMotion::Pose own; shipMotion && !sidePicture && shipsMotion.Leaving(u.id, (static_cast<double>(frame.tick) + frame.blend) * 0.1, &own)) {  // [shipmotion] (from the pose it was hit in, not level at once)
+          // (as RideWaves: how near the surface it lies, sunk a little only at the water's level itself)
+          const float off = std::fabs(lies.y - map.water.elevation), near = std::clamp((0.5f - off) / 0.3f, 0.0f, 1.0f);
+          lies.y += own.rise * near - (off < 0.02f ? HullSink(whole) * own.settled : 0.0f);
+          TiltTo(own.slopeX * near, own.slopeZ * near, &turned);
+        }
+        meshes.Add(body, Mat4::FromTRS(lies, turned, body->scale), colorOf(u.Army()), u.fractionComplete, &pose, nullptr, nullptr, u.id + 1);
         if (const WearLook* w = WearOf(u.id)) meshes.Wear(*w);  // (its scars go down with it)
         ++dyingDrawn;
         // (ripples: a ship going down, a plane coming down into the water)
@@ -5001,7 +5144,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       Quat drawTurn = orientation;
       Ocean::Bob rode;  // [hulls]
       float sunk = 0;
-      const bool riding = !sidePicture && !building && !u.dead && RideWaves(model, &drawAt, &drawTurn, &rode, &sunk);  // ([whitecaps] the effects on its bones too)
+      const bool riding = !sidePicture && !building && !u.dead && RideWaves(model, &drawAt, &drawTurn, &rode, &sunk, u.id);  // ([whitecaps] the effects on its bones too)
       Pose pose;
       pose.now = frame.bones.data() + u.firstBone;
       pose.nowCount = u.boneCount;

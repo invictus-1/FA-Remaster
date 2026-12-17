@@ -1226,6 +1226,7 @@ struct Options {
   float surfRough = -1, surfStrength = -1, surfSpray = -1, surfBreak = -1;  // --surf-rough, --surf-strength, --surf-spray, --surf-break
   bool oceanWaves = false;                                     // [ocean] --ocean
   bool oceanLift = false;                                      // [lift] --ocean-lift
+  bool shipMotion = true;                                      // [shipmotion] --no-ship-motion
   float oceanHeight = 1, oceanGlint = 0.8f, oceanFoam = 1, oceanGlow = 1, oceanTilt = 1.5f;  // --ocean-height, -glint, -foam, -glow, -tilt
   float oceanSparkle = 0;  // [sparkle] --ocean-sparkle (off by default; 0.3 the option's on)
   float unitDetail = 1;    // [detail] --unit-detail
@@ -1714,6 +1715,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
     else if (a == "--ocean-lift") o->oceanWaves = o->oceanLift = true;  // [lift]
+    else if (a == "--ship-motion") o->shipMotion = true;  // [shipmotion] (as it is by itself)
+    else if (a == "--no-ship-motion") o->shipMotion = false;  // [shipmotion]
     else if (a == "--stream-water") o->streamWater = true;  // [stream]
     else if (a == "--ground-cover") o->groundCover = true;
     else if (a == "--plants-far") o->plantsFar = true;      // [plantlod]
@@ -3066,6 +3069,7 @@ int main(int argc, char** argv) {
   world.surfRoughness = opt.surfRough;
   world.oceanWaves = opt.oceanWaves;  // [ocean]
   world.oceanLift = opt.oceanLift;    // [lift]
+  world.shipMotion = opt.shipMotion;  // [shipmotion]
   world.rideUnseen = opt.rideUnseen;  // [rideseen]
   world.effects.skipStill = !opt.effectsAll;  // [fxstill]
   world.water.ocean.bobThreads = opt.bobThreads;  // [bobahead]

@@ -97,7 +97,11 @@ void World::WorkUnit(const UnitAsk& ask, uint8_t which) {
   const Model* model = ask.model;
   if (wants & UnitAsk::Press) PressUnit(u, *unitFrame_, *ask.blueprint, model, ask.at, ask.turn);
   if (wants & UnitAsk::Dust) dust.AddUnit(u.id, *ask.blueprint, model, ask.at, ask.turn, &KindKept(u.blueprint, model, unitFrame_->blueprints->size()).dust);
-  if (wants & UnitAsk::Spray) water.surf.AddShip(u.id, *ask.blueprint, model, ask.at, ask.turn, ask.rode.rise, ask.rode.slopeX, ask.rode.slopeZ);
+  if (wants & UnitAsk::Spray) {
+    Ocean::Bob sea = ask.rode;
+    if (ShipMotion::Pose own; shipMotion && water.ocean.Riding() && shipsMotion.At(u.id, &own)) sea = {own.seaRise, own.seaSlopeX, own.seaSlopeZ};  // [shipmotion] (the water at its bow, not the bow)
+    water.surf.AddShip(u.id, *ask.blueprint, model, ask.at, ask.turn, sea.rise, sea.slopeX, sea.slopeZ);
+  }
   if (wants & UnitAsk::Ripples) water.ripples.AddHull(u.id, ask.at, ask.turn, model->boundsMin * model->scale, model->boundsMax * model->scale);
   if (wants & UnitAsk::Afloat) water.AddAfloat(ask.at, ask.turn, model->boundsMin * model->scale, model->boundsMax * model->scale);
   if (wants & UnitAsk::Wake) LayWake(u.id, model, ask.at, ask.turn);
