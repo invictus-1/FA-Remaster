@@ -776,7 +776,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if RIPPLES
   // (the ripples' relief in the sun: their sides toward it a little brighter, those away from it darker; from the
   // game's height, looking down into the water, this is most of what shows of them)
-  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * shadow * (1 + 1.5 * shipWaves * (1 - 0.75 * shipFoam)), -0.45, 0.45);
+  // ([shipwaves] the ships' part of them stronger, and under a storm's clouds too, by the sky's brighter side)
+  float shipRelief = shipWaves * (1 - 0.75 * shipFoam);
+  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * (shadow * (1 + 1.5 * shipRelief) + (1 - shadow) * 3.0 * shipRelief), -0.45, 0.45);
 #endif
   // [relief] (Ocean::relief: oceanLook5.x) the water's own colour lit by the waves' faces: those toward the sun (by night the
   // moon) take more of its light and those away from it less (the cosine on the face, `relief` of the way from the level
@@ -1004,6 +1006,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // swell's crests and near the eye; from far up the sea is one blue - Chris, 2026-10-13: "too
   // sparkly ... the white should blend in more")
   float open = saturate(1 - much * 8);
+  float shipWhite = 1;  // [shipwaves] (fresh from the screws it stands out of a storm's old grey foam)
 #if OCEAN
   float wisps = 0;  // [ocean] (its own whitecaps and their streaks instead: below)
 #else
@@ -1032,6 +1035,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float much = saturate(shipFoam * 1.05 * lerp(0.45, 1.40, CloudNoise(float3(xz * 0.9, t * 0.5))));
     float open = 1 - 0.80 * much;
     foam = saturate(foam + smoothstep(open - 0.12, open + 0.42, threads) * (0.18 + 0.56 * much) + much * much * 0.08);
+    shipWhite = 1 + 0.9 * much * (1 - shadow) * saturate(sunDirection.y * 4);
   }
 #endif
 #if OCEAN
@@ -1047,10 +1051,10 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if WINTER
   // (winter water: the foam greyer, none on the ice and slush, which lie over the water)
   foam *= 1 - ice.cover;
-  color = lerp(color, (light + lamps) * (0.85 * (1 - 0.3 * winterWater.x)), foam * 0.94);
+  color = lerp(color, (light + lamps) * (0.85 * (1 - 0.3 * winterWater.x)) * shipWhite, foam * 0.94);
   color = lerp(color, ice.albedo * (light + lamps), ice.cover);
 #else
-  color = lerp(color, (light + lamps) * 0.85, foam * 0.94);
+  color = lerp(color, (light + lamps) * 0.85 * shipWhite, foam * 0.94);
 #endif
 #if OCEAN
   // [whitecaps] (white where fresh, greyer as it ages; nothing mirrored and no glint where it lies). Lit as the matt white it
