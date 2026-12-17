@@ -145,6 +145,7 @@ struct WorldPicture::Impl {
   int lightPrototype = -1;             // [lightproto] SetLightPrototype (-1: the world's own sky and air left alone)
   int shipMotion = -1;                 // [shipmotion] SetShipMotion (-1: the world's own, on)
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
+  int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
   // [bgload] the bundles' values as set now, and set on a world (also on one being opened behind on its own thread: BeginMap)
   struct Bundles {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
@@ -152,11 +153,13 @@ struct WorldPicture::Impl {
     int lightPrototype;  // [lightproto]
     int shipMotion = -1;  // [shipmotion]
     int clearStreams = -1;  // [clearstream]
+    int shipWaves = -1;  // [shipwaves]
   };
   Bundles BundlesNow() const {
     Bundles b{atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections, lightPrototype};
     b.shipMotion = shipMotion;      // [shipmotion]
     b.clearStreams = clearStreams;  // [clearstream]
+    b.shipWaves = shipWaves;        // [shipwaves]
     return b;
   }
   bool holdLooks = false;  // [ui 39] HoldLooks
@@ -194,6 +197,7 @@ struct WorldPicture::Impl {
     if (b.hiddenOutlines >= 0) w.hiddenOutlines = b.hiddenOutlines > 0;
     if (b.shipMotion >= 0) w.shipMotion = b.shipMotion > 0;  // [shipmotion]
     if (b.clearStreams >= 0) w.streams.clear = b.clearStreams > 0 ? 15 : 0;  // [clearstream]
+    if (b.shipWaves >= 0) w.water.ripples.shipWaves = b.shipWaves > 0;  // [shipwaves]
     // [lightproto] Astra's lighting prototype (cinematic.h): hers, the sky from tables (as the viewer's --cinematic) and her
     // air, which shows where the air does (the Atmosphere); ours (0), the air as made. (After the atmosphere's bundle above.)
     if (b.lightPrototype > 0) {
@@ -2186,6 +2190,11 @@ void WorldPicture::SetShipMotion(bool on) {  // [shipmotion]
 
 void WorldPicture::SetClearStreams(bool on) {  // [clearstream]
   impl_->clearStreams = on;
+  impl_->ApplyBundles();
+}
+
+void WorldPicture::SetShipWaves(bool on) {  // [shipwaves]
+  impl_->shipWaves = on;
   impl_->ApplyBundles();
 }
 

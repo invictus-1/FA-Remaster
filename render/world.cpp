@@ -5309,6 +5309,11 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (surfNow_ && u.Seen() && !asRemembered && fractionComplete >= 1) ask.wants |= UnitAsk::Spray;
       // ripples where it floats, hovers or wades in the water (what the army sees)
       if (u.Seen() && !asRemembered && !extraView) ask.wants |= UnitAsk::Ripples;
+      if (water.ripples.shipWaves && haveMap_ && !building && !u.dead && u.fractionComplete >= 1 && std::fabs(u.position[1] - map.water.elevation) < 0.02f &&
+          u.blueprint < frame.blueprints->size()) {  // [shipwaves]
+        const ShipKind& kind = ShipKindOf(u.blueprint, (*frame.blueprints)[u.blueprint]);
+        ask.ship = kind.rides && !kind.hover;
+      }
       // [floatfoam] (what floats, for the modern water: no foam slab under its floats)
       if (u.Seen() && !asRemembered) ask.wants |= UnitAsk::Afloat;
       // a wake, when it goes on the water: by how far it has come since the frame before

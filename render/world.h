@@ -1983,6 +1983,7 @@ class World {
     Quat turn;
     Ocean::Bob rode;  // (how it rides the lifted waves: all 0, it does not)
     uint8_t wants = 0;
+    bool ship = false;  // [shipwaves] (a ship afloat, by its blueprint and the game's own place: it draws waves after it)
   };
   struct LampAsk {
     const Model* model = nullptr;
