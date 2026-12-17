@@ -34,6 +34,7 @@
 #include "app/game_session.h"
 #include "app/menu_flight.h"
 #include "app/interface_scripts.h"
+#include "app/stock_builds.h"
 #include "app/window.h"
 #include "core/crash.h"
 #include "core/hostfs.h"
@@ -627,6 +628,8 @@ int main(int argc, char** argv) {
   for (const std::string& folder : moreMaps) {
     if (!vfs.Mount(folder, "/maps")) Logf(LogLevel::Warning, "moho64ui: --maps %s: no such folder", folder.c_str());
   }
+  // (a map's blueprints that its pack could not bring, made from the player's own game files: app/stock_builds.h)
+  ui::MountStockBuilds(ui::MakeStockBuilds(vfs, false, nullptr), &vfs);
   for (const std::string& folder : moreMods) {
     if (!vfs.Mount(folder, "/mods")) Logf(LogLevel::Warning, "moho64ui: --mods-folder %s: no such folder", folder.c_str());
   }

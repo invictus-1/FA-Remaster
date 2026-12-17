@@ -630,6 +630,23 @@ STOCK_BUILDS = "stock_builds.json"
 def stock_builds(entries, extra, map_roots=()):
     """The entries without the blueprints their maps' STOCK_BUILDS.json build on the player's PC (each such file
     checked: every target a .bp of the map's folder, with a base .bp path, a "set" of fields and an "unset" list)."""
+    def no_constant(name):
+        raise ValueError(name + " is no number")
+
+    def no_twice(pairs):
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError("a name given twice: " + ", ".join(sorted({k for k, _ in pairs if [p[0] for p in pairs].count(k) > 1})[:3]))
+        return dict(pairs)
+
+    def value_ok(v):  # (what ui/app/stock_builds.cpp writes: no null, no control characters but \n and \t)
+        if isinstance(v, str):
+            return not any(ord(c) < 32 and c not in "\n\t" for c in v)
+        if isinstance(v, list):
+            return all(value_ok(x) for x in v)
+        if isinstance(v, dict):
+            return all(value_ok(k) and value_ok(x) for k, x in v.items())
+        return v is not None
+
     folders = sorted({w[0] for w in (map_file_of(s, map_roots) for s, _ in entries) if isinstance(w, tuple)})
     skip, problems, count = set(), [], 0
     for folder in folders:
@@ -638,8 +655,8 @@ def stock_builds(entries, extra, map_roots=()):
             continue
         m = os.path.basename(os.path.dirname(folder)) + "/" + os.path.basename(folder)
         try:
-            with open(os.path.join(folder, names[0]), encoding="utf-8-sig") as f:
-                files = json.load(f)["files"]
+            with open(os.path.join(folder, names[0]), encoding="utf-8-sig") as f:  # (as strict as the game's reader)
+                files = json.load(f, parse_constant=no_constant, object_pairs_hook=no_twice)["files"]
             if not isinstance(files, dict):
                 raise ValueError("\"files\" is not an object")
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -660,6 +677,8 @@ def stock_builds(entries, extra, map_roots=()):
                 problems.append(f"{m}/{rel_}: no \"base\" (the /path.bp inside env.nx2 / env.scd)")
             elif not isinstance(e.get("set"), dict) or not all(field_ok(k) for k in e["set"]):
                 problems.append(f"{m}/{rel_}: \"set\" is not an object of dotted field names")
+            elif not value_ok(e["set"]):
+                problems.append(f"{m}/{rel_}: \"set\" holds a null or a control character")
             elif not isinstance(e.get("unset", []), list) or not all(field_ok(k) for k in e.get("unset", [])):
                 problems.append(f"{m}/{rel_}: \"unset\" is not a list of dotted field names")
             else:
