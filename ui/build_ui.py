@@ -30,6 +30,11 @@ with are not the ones it was compiled with (kept beside the objects, obj/flags.j
                                           compiled to bitcode (-flto), lld optimises across them at the link. Its
                                           objects go to <out>/obj-lto, so a plain and an LTO build into the same --out
                                           do not rebuild each other; every link optimises the whole program again.
+    py ui/build_ui.py --lto --pgo-use F     profile-guided optimisation from a merged profile, as tools/build_zig.py --pgo-use
+                                          (docs/engine-pgo.md: how a profile is made, and what it does not change). Made
+                                          by a training build (--pgo-generate DIR --pgo-runtime LIB), its runs and
+                                          llvm-profdata merge. Objects in <out>/obj-pgo or obj-lto-pgo (obj-pgogen for
+                                          the training build).
     py ui/build_ui.py --gui                 Windows: the program is linked for the GUI subsystem, so a start from a
                                           shortcut or Explorer opens no console window (the packaged build is
                                           --lto --gui: ui/tools/package.py). Only the link differs: the objects are
@@ -128,14 +133,26 @@ def main():
                     "the link optimises the whole program each time, so a one-file change costs a full optimising link)")
     ap.add_argument("--gui", action="store_true", help="Windows: link for the GUI subsystem (no console window at a start from a shortcut; "
                     "the same objects, only the link differs)")
+    ap.add_argument("--pgo-generate", metavar="DIR", help="the TRAINING build of a profile-guided build: every file counts its branches and the "
+                    "program writes DIR/default_<n>.profraw at its normal end; needs --pgo-runtime. Never a build to play or to time (several times slower)")
+    ap.add_argument("--pgo-runtime", metavar="LIB", help="with --pgo-generate: LLVM's profile runtime for x86_64-windows-gnu (docs/engine-pgo.md)")
+    ap.add_argument("--pgo-use", metavar="PROFDATA", help="profile-guided optimisation from a merged profile (llvm-profdata merge of the training runs' "
+                    ".profraw); with or without --lto; objects in <out>/obj-pgo or obj-lto-pgo, compiled again when the profile is newer")
     a = ap.parse_args()
+    if a.pgo_generate and (a.pgo_use or a.lto):
+        sys.exit("build_ui: --pgo-generate is a training build of its own (no --lto, no --pgo-use)")
+    if a.pgo_generate and not (a.pgo_runtime and os.path.isfile(a.pgo_runtime)):
+        sys.exit("build_ui: --pgo-generate needs --pgo-runtime LIB (zig ships no profile runtime)")
+    if a.pgo_use and not os.path.isfile(a.pgo_use):
+        sys.exit("build_ui: no profile " + a.pgo_use)
     if not a.out:  # (the profiler build in its own folder still: two whole sets of objects, no compiling again at each switch)
         a.out = os.path.join(ROOT, "build-ui-tracy" if a.tracy else "build-ui")
+    a.out = os.path.abspath(a.out)  # (the profile-guided builds compile from ROOT)
     target = a.target or ("x86_64-windows-gnu" if os.name == "nt" else None)
     windows = (target or "").find("windows") >= 0 or (target is None and os.name == "nt")
     tflag = ["-target", target] if target else []
     sdl = (a.sdl or not windows) and not a.headless
-    objdir = os.path.join(a.out, "obj-lto" if a.lto else "obj")
+    objdir = os.path.join(a.out, "obj" + ("-lto" if a.lto else "") + ("-pgogen" if a.pgo_generate else "") + ("-pgo" if a.pgo_use else ""))
     if not a.dry_run:
         os.makedirs(objdir, exist_ok=True)
     # -mcpu=x86_64_v2, as the engine's own build has it since 2026-11-09 (tools/build_zig.py; Chris's word, the README
@@ -159,10 +176,21 @@ def main():
     # on the link line makes zig 0.16 build its own libc with LTO, which fails (lld-link: undefined symbol __SNANL), so
     # the link line gets none (lld optimises the bitcode objects all the same); and mimalloc's static.c as bitcode
     # defines std::get_new_handler a second time beside libc++abi's, so mimalloc stays a plain object.
+    # --pgo-generate / --pgo-use: the options of tools/build_zig.py, and for its reasons: the counts added atomically (the
+    # worker pool), the names not compressed (the released llvm-profdata cannot read them), and the sources named from ROOT,
+    # as the profile names a file-local function by the path its source was given with, so it serves any checkout. Only
+    # inlining, the order of blocks and cold code follow the profile; no floating-point option changes.
+    pgo = []
+    if a.pgo_generate:
+        pgo = ["-fprofile-generate=" + os.path.abspath(a.pgo_generate), "-fprofile-update=atomic", "-mllvm", "-enable-name-compression=false"]
+    elif a.pgo_use:
+        pgo = ["-fprofile-use=" + os.path.abspath(a.pgo_use), "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date",
+               "-Wno-profile-instr-missing"]
+
     def add(src, flags, cxx):
         obj = os.path.join(objdir, os.path.relpath(src, ROOT).replace(os.sep, "_").replace("/", "_") + ".o")
         lto = ["-flto"] if a.lto and os.path.join("third_party", "mimalloc") not in src else []
-        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *flags, "-c", src, "-o", obj)
+        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *pgo, *flags, "-c", os.path.relpath(src, ROOT) if pgo else src, "-o", obj)
         jobs.append((src, obj, cmd))
 
     std_c = ["-std=c99", "-w"]
@@ -237,11 +265,14 @@ def main():
     # a crash's "crash: build" line): this build's commit, "-dirty" with uncommitted changes. Without the build's
     # time, unlike tools/build_zig.py's: the option would then differ at every build and the object be compiled each
     # time (Flags); the exe's own time says when it was built.
-    add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + (', moho64ui, x86-64-v2' if x86 else ', moho64ui') + (", LTO" if a.lto else "") + '"'], True)
+    add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + (', moho64ui, x86-64-v2' if x86 else ', moho64ui') + (", LTO" if a.lto else "") +
+        (", PGO training" if a.pgo_generate else "") + ((", PGO " + os.path.basename(a.pgo_use)) if a.pgo_use else "") + '"'], True)
 
     newest_header = max(os.path.getmtime(h)
                         for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/**/*.h", "ui/**/*.inc", "render/*.h")
                         for h in glob.glob(os.path.join(ROOT, pat), recursive=True))
+    if a.pgo_use:  # (a new profile: every file again)
+        newest_header = max(newest_header, os.path.getmtime(a.pgo_use))
     # What to compile: an object that is not there or older than its source or the newest header (the commit's stamp:
     # when its text changes), and one compiled with other options than these (Flags).
     flags = Flags(objdir)
@@ -262,7 +293,7 @@ def main():
     failed = []
     flags.forget(todo)
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        futs = {ex.submit(subprocess.run, j[2], capture_output=True, text=True): j for j in todo}
+        futs = {ex.submit(subprocess.run, j[2], capture_output=True, text=True, cwd=ROOT if pgo else None): j for j in todo}
         for fu in cf.as_completed(futs):
             r, j = fu.result(), futs[fu]
             if r.returncode != 0:
@@ -282,6 +313,8 @@ def main():
         link += ["-ldbghelp", "-ladvapi32", "-lsecur32", "-lws2_32"] if windows else ["-ldl", "-lpthread"]
     link += (["-lshell32", "-lgdi32", "-luser32", "-lwinmm", "-lole32", "-ld3d12", "-ldxgi", "-ld3dcompiler_47", "-lws2_32"]
              if windows else ["-lm", "-lpthread", "-ldl"])
+    if a.pgo_generate:
+        link.append(os.path.abspath(a.pgo_runtime))
     if sdl:
         if a.sdl_lib and windows:  # (mingw's import library, by name: zig does not look for .dll.a)
             link.append(os.path.join(a.sdl_lib, "libSDL3.dll.a"))
