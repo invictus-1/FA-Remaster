@@ -872,7 +872,7 @@ int main(int argc, char** argv) {
   // (the game's time at the PC's clock: a window, or MOHO64UI_REAL_TIME below; then a local game measures its maxSP)
   session.paceByClock = windowed || std::getenv("MOHO64UI_REAL_TIME") != nullptr;
   // A game in a window: its simulation on eight threads (the machine's own number where it has fewer), kept on the
-  // processors of the largest L3 where they do not all share one size (Chris, 2026-12-17; all the cores until then, the
+  // processors of the largest L3 where the L3s differ in size and that one serves eight cores (Chris, 2026-12-17; all the cores until then, the
   // engine's numbers: core/placement.h UsePlayerPlacement; the result is the same beat for beat). MOHO64_THREADS and
   // MOHO64_PLACE, when set, decide, each its own part: the place is asked for whatever the count. Before any Sim is
   // made: the menu flight's is, further down.
