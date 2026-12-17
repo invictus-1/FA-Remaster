@@ -632,6 +632,11 @@ Left for later then: the `RestartMap` hand-over (done in 12.2), a menu preset ov
     starts the map shown over (`RestartMap`), lays the game's looks on it (`PictureLooks`, `WorldLooks`, the sky as the
     map opened it, taken before the menu's evening: `WindowPicture::OpenSky`), a cut, then `DressGamePicture` as after a
     swap. The flight's season is the summer: a player on Autumn gets the map opened again. Any other map: as before.
+    From the launch on that world is drawn unseen with the game's looks, sky and hour (`GameSession::WarmMenuMap`, the
+    renderer's `WorldPicture::WarmShown`), and the loading screen waits for it (`LoadDone`): the flight has no Weather
+    Effects, so the game's first frame had to make what its water draws with, 97 s of one frame in the first start after
+    a change to the water's shaders (2026-12-17). A load that fails gives the menu's looks back (`LetGoOfMenuMap`).
+    `MOHO64UI_FLIGHT_WARM=0`: without it.
     `MOHO64UI_FLIGHT_REOPEN=1`: always opened again. Log lines "the game's map is the menu's flight's: its world is taken
     over ..." / "... it is opened again (<why>)".
   - **Measured** (1920x1080 window, test preferences: Ultra, ray tracing on; the skirmish from the main menu, no AI):

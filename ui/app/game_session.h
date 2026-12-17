@@ -131,6 +131,7 @@ class GameSession {
   // End the running session: the simulation and its picture go. (The state of the game's
   // interface must be gone before: it looks into both.)
   void End();
+  bool closing = false;  // the window is closed: End makes nothing ready for a menu any more
   // End it and start the same game again, as it was launched (a new random seed unless one was
   // given). False with the reason when there was no launch or the start fails.
   bool Relaunch(std::string* why);
@@ -833,6 +834,12 @@ class GameSession {
   void FollowMenuMode();
   void ServeMenuFlight(WindowPicture& wp);
   void StartFlightOnPicture(WindowPicture& wp, bool restart);
+  void WarmMenuMap(WindowPicture& wp);  // (the flight's world taken over: made ready for the game's looks as the game loads)
+  enum class MenuWarm { Due, Begun };   // (keepMenuMap_: to be begun, ServeLoad; begun at menuWarmFrom_)
+  MenuWarm menuWarm_ = MenuWarm::Begun;
+  int menuWarmFrames_ = 0;  // the loading screen's frames so far
+  std::chrono::steady_clock::time_point menuWarmFrom_{};
+  void LetGoOfMenuMap();                // (the load failed or was left: that world the menu's again)
   bool flightGiven_ = false;     // the flight's simulation given to its map opening behind (PrepareSession)
   bool flightShows_ = false;     // the world shown is the flight's, its session started (GameStarted)
   bool flightCovering_ = false;  // the loop's cover: black over a second, held until the battle starts over

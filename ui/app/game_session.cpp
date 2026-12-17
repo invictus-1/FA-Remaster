@@ -179,6 +179,14 @@ void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetStrongWaterMirror(looks.strongWaterMirror);
   p.SetMinimapMeshes(looks.minimapLod != 0);
 }
+// The sky as the map was opened with (WindowPicture::OpenSky, kept at the menu's swap), back on a world the menu dressed.
+template <class OpenSky>
+void SkyAsOpened(render::World& w, const OpenSky& s) {
+  if (!s.taken) return;
+  w.timeOfDay = s.timeOfDay, w.cloudCover = s.cloudCover, w.rain = s.rain, w.snow = s.snow, w.fog = s.fog;
+  w.wet = s.wet, w.snowLying = s.snowLying, w.climate = s.climate;
+  w.cinematicHaze = s.cinematicHaze;  // (a replay's cinematic camera: the renderer's own again)
+}
 // A game's sky on its world (GameSession::Sky): the map's edge, and a kind of weather that stays set with the values
 // the renderer's own kinds have (render/weather.cpp, kKinds) and with what that weather has done to the ground by now
 // (weather that changes by itself is the renderer's, by the game's seed and clock: WorldPicture::SetDayAndWeather).
@@ -1861,10 +1869,67 @@ void GameSession::KeepMenuMap(const std::string& map) {
   handoverWhy_.clear();
   keepMap_ = keepMenuMap_ = true;
   Logf(LogLevel::Info, "moho64ui: the game's map is the menu's flight's: its world is taken over at the load's end (no map opened again)");
+  menuWarm_ = MenuWarm::Due;  // (ServeLoad)
+  menuWarmFrames_ = 0;
 #else
   (void)map;
 #endif
 }
+
+#ifdef MOHO64UI_WORLD_PICTURE
+// The world taken over is made ready for the game's looks behind the loading screen (the renderer's [takewarm],
+// WorldPicture::WarmShown): the flight runs without Weather Effects, so what the game's water draws with was made in its
+// first frame, one after the other (97 s of one frame on 2026-12-17, the first start after a change to the water). The
+// looks and the sky as OpenPicture gives them, the world not shown since the launch (PresentToWindow); LoadDone waits
+// for it. Begun by ServeLoad once the loading screen has been on the window for a moment: one of its frames can take
+// seconds (the new looks' textures read), and must not hold the picture before the loading screen. The camera is the whole map's from above, as ServeLoad's for a map opening behind, here without the
+// simulation's playable part, which is not there yet. MOHO64UI_FLIGHT_WARM=0: not made ready (the measure's other half).
+void GameSession::WarmMenuMap(WindowPicture& wp) {
+  static const bool off = [] {
+    const char* v = std::getenv("MOHO64UI_FLIGHT_WARM");
+    return v && std::string(v) == "0";
+  }();
+  menuWarm_ = MenuWarm::Begun;
+  menuWarmFrom_ = std::chrono::steady_clock::now();
+  render::World* w = wp.picture.world();
+  if (off || !w) return;
+  wp.picture.SetWorldShown(false);
+  const LookSettings looks = Looks();
+  PictureLooks(wp.picture, looks);
+  WorldLooks(*w, looks, true);
+  SkyAsOpened(*w, wp.shownSky);
+  SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+  // (the picture's own day is the flight's evening until now: the game's, as DressGamePicture's; below 0 the map's own light)
+  const bool changing = skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather);
+  wp.picture.SetPlanetWeather(changing);
+  wp.picture.SetDayAndWeather(skyNow_.startHour, skyNow_.dayLengthSeconds, changing);
+  float mw = 0, mh = 0;
+  wp.picture.MapSize(&mw, &mh);
+  const float aspect = wp.drawnH > 0 ? static_cast<float>(wp.drawnW) / static_cast<float>(wp.drawnH) : 16.0f / 9.0f;
+  const int whole[4] = {0, 0, static_cast<int>(mw), static_cast<int>(mh)};
+  const auto ground = wp.picture.CineGround();
+  const WorldCamera start = StartWorldCamera(mw, mh, whole, aspect, ground ? ground(mw * 0.5f, mh * 0.5f) : 0.0f);
+  wp.picture.WarmShown(Picture::ToRender(start), skyNow_.startHour, changing);
+}
+
+// The load failed or was left: the world stays the menu's, with a picture's looks as the menus begin with; the flight's
+// own come with its battle started over on it (ServeMenuFlight, StartFlightOnPicture). RestartMap here ends the warming,
+// whose next frames would lay the game's hour on it again.
+void GameSession::LetGoOfMenuMap() {
+  if (!keepMenuMap_) return;
+  keepMap_ = keepMenuMap_ = false;
+  if (!windowPicture_ || windowPicture_->shows != WindowPicture::Kind::Menu) return;
+  WindowPicture& wp = *windowPicture_;
+  wp.picture.RestartMap();
+  StartAfresh(wp.picture, true);
+  if (render::World* w = wp.picture.world()) {
+    SkyAsOpened(*w, wp.shownSky);
+    SkyOnWorld(*w, "beyond", -1, "");
+  }
+  Backdrop::Dress(wp.picture);
+  wp.picture.SetDayAndWeather(Backdrop::kDuskHour, 0, false);  // (the evening as the picture's day, as the flight's)
+}
+#endif
 
 // The beat is reached (or the replay closes): the picture held goes (PresentToWindow: the world shown again, the
 // interface over it), and the interface is stepped and drawn as ever from then on.
@@ -3129,6 +3194,9 @@ void GameSession::End() {
     seekTo_ = 0;
     seekBack_ = false;
     back_ = BackClock{};
+#ifdef MOHO64UI_WORLD_PICTURE
+    if (!closing) LetGoOfMenuMap();  // (a program that closes in the load waits for none of the shaders asked for)
+#endif
     keepMap_ = keepMenuMap_ = false;
     EndRewind();
   }
@@ -3432,6 +3500,14 @@ std::string GameSession::LoadingMapFolder() const {
 void GameSession::ServeLoad() {
   if (net_) net_->exchange->Service();  // (a network game: the others keep hearing from this program while it loads)
   NoteLoadProgress();
+#ifdef MOHO64UI_WORLD_PICTURE
+  // (the menu's flight's world, taken over: made ready once the loading screen has been drawn and shown, WarmMenuMap;
+  // not for a load that has failed already)
+  if (keepMenuMap_ && menuWarm_ == MenuWarm::Due && !BeatRunning() && !loadOk_) menuWarm_ = MenuWarm::Begun;
+  if (keepMenuMap_ && menuWarm_ == MenuWarm::Due && windowPicture_ && ++menuWarmFrames_ >= 4 &&
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - loadBegan_).count() >= 0.25)
+    WarmMenuMap(*windowPicture_);
+#endif
   // (aheadInLoad: the loading thread waits for this one before its beats, HandOverLoad. The map opening behind is given
   // the session at that hand-over, at tick 0, while the thread is parked (no beat running: the renderer's rule 1, ui
   // REQUESTS 46), so that the map opens WHILE the beats run; its first beat after the swap takes beats 1..29's hits,
@@ -3468,11 +3544,12 @@ void GameSession::NoteLoadProgress() {
   if (load_ != Load::Running) return;
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - loadBegan_).count();
   const bool threadDone = !BeatRunning();
-  bool behind = false, ready = false;
+  bool behind = false, ready = false, warming = false;
 #ifdef MOHO64UI_WORLD_PICTURE
   behind = windowPicture_ && windowPicture_->pending == WindowPicture::Kind::Game;
   ready = behind && (windowPicture_->picture.MapReady() || windowPicture_->picture.MapFailed());
   if (ready && loadMapReadyAt_ < 0) loadMapReadyAt_ = now;
+  warming = keepMenuMap_ && windowPicture_ && (menuWarm_ == MenuWarm::Due || !windowPicture_->picture.ShownWarm());
 #endif
   if (now < loadNextNote_) return;
   loadNextNote_ += 10;
@@ -3482,7 +3559,7 @@ void GameSession::NoteLoadProgress() {
     std::snprintf(at, sizeof at, " (at %.2f s)", loadThreadDone_);
     thread += at;
   }
-  std::string map = !behind ? "none opening behind" : ready ? "ready" : loadHandedAt_ >= 0 ? "not ready (given the session)" : "not ready";
+  std::string map = warming ? "the menu's, made ready for the game's looks" : !behind ? "none opening behind" : ready ? "ready" : loadHandedAt_ >= 0 ? "not ready (given the session)" : "not ready";
   Logf(LogLevel::Info, "moho64ui: loading for %.0f s: the loading thread (rules, the simulation's start, the game's state) %s; the map behind: %s",
        now, thread.c_str(), map.c_str());
 }
@@ -3613,6 +3690,16 @@ bool GameSession::LoadDone() const {
   if (windowPicture_ && windowPicture_->pending == WindowPicture::Kind::Game && !windowPicture_->picture.MapReady() &&
       !windowPicture_->picture.MapFailed())
     return false;
+  // (or the menu's flight's world, taken over, is ready for the game's looks: WarmMenuMap. True too when there is
+  // nothing to do or it cannot be done. A load that failed waits too: RestartMap would stand still for the shaders the
+  // warming has asked for, the loading screen goes on being drawn. At most five minutes: it goes on only while frames
+  // are drawn and no photo is being made; what is left then is made in the hand-over, as before)
+  if (keepMenuMap_ && windowPicture_) {
+    if (menuWarm_ == MenuWarm::Due) return false;  // (ServeLoad begins it within a few frames)
+    if (!windowPicture_->picture.ShownWarm() &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - menuWarmFrom_).count() < 300)
+      return false;
+  }
 #endif
   return true;
 }
@@ -3634,7 +3721,9 @@ bool GameSession::FinishLoad(std::string* why) {
   const std::unique_ptr<SessionDescription> described = std::move(loadSession_);
   if (!loadOk_) {
     *why = loadWhy_;
-    if (keepMenuMap_) keepMap_ = keepMenuMap_ = false;  // (the menu's world stays the menu's: its flight begins again)
+#ifdef MOHO64UI_WORLD_PICTURE
+    LetGoOfMenuMap();  // (the menu's world stays the menu's: its flight begins again)
+#endif
     loadSim_.reset();
     play_.reset();
     playData_.clear();
@@ -4718,6 +4807,7 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
     } else {
       stillShown_ = false;
     }
+    if (keepMenuMap_) world = false;  // (a game is taking it over: drawn unseen until then, WarmMenuMap)
     if (wp.shows != Kind::None) wp.picture.SetWorldShown(world);
     wp.heldWorld = false;
     wp.picture.DrawToWindow(camera, w, h, tick);
@@ -5394,12 +5484,7 @@ void GameSession::OpenPicture() {
           PictureLooks(wp.picture, looks);
           if (render::World* w = wp.picture.world()) {
             WorldLooks(*w, looks, true);
-            const WindowPicture::OpenSky& s = wp.shownSky;
-            if (s.taken) {
-              w->timeOfDay = s.timeOfDay, w->cloudCover = s.cloudCover, w->rain = s.rain, w->snow = s.snow, w->fog = s.fog;
-              w->wet = s.wet, w->snowLying = s.snowLying, w->climate = s.climate;
-              w->cinematicHaze = s.cinematicHaze;  // (a replay's cinematic camera: the renderer's own again)
-            }
+            SkyAsOpened(*w, wp.shownSky);
           }
           wp.picture.CameraCut();
         }
@@ -5408,6 +5493,12 @@ void GameSession::OpenPicture() {
         picture_ = std::move(pic);
         Logf(LogLevel::Info, "moho64ui: session: the world's picture is shown, %.3f s (the map shown started over: RestartMap%s)",
              secs(t3, std::chrono::steady_clock::now()), fromMenu ? ", the main menu's flight's world taken over" : "");
+        if (fromMenu) {
+          const render::WorldPicture::WarmNumbers n = wp.picture.LastWarmNumbers();
+          if (n.frames > 0)
+            Logf(LogLevel::Info, "moho64ui: session: that world made ready for the game's looks while it loaded: %.2f s, %d frames, the longest %.0f ms",
+               n.seconds, n.frames, n.longestMs);
+        }
         return;
       }
       Logf(LogLevel::Warning, "moho64ui: session: the map shown could not be started over (RestartMap): it is opened again");
