@@ -69,7 +69,7 @@ float SeaNet(float2 bed, float depth, float calm, float grain) {
   float down = sqrt(1 - dot(bend, bend));
   float2 above = bed + bend / down * depth;
   float reach = min(depth, 5) * 0.25 / down * NET_FOCUS;
-  float size = max(0.045 + 0.015 * depth, grain * 0.75);  // (the sun's width and the water's blur, or a pixel)
+  float size = max(0.045 + 0.015 * depth, grain * 1.5);  // (the sun's width and the water's blur, or the pixel and its neighbours)
   float2 from = above - reach * SeaNetSlope(above, size, calm);
   from = above - reach * SeaNetSlope(from, size, calm);
   float2 x = (SeaNetSlope(from + float2(size, 0), size, calm) - SeaNetSlope(from - float2(size, 0), size, calm)) / (2 * size);
@@ -82,10 +82,12 @@ constexpr char kNetWas[] =
     "  under *= 1 + net * netStrength * saturate(deepBent * 3) * exp(-deepBent * 0.35) * shadow * saturate(sunDirection.y * 3);\n";
 constexpr char kNet[] = R"hlsl(  // [clearwater] the sea's own net where its waves run, over a quarter of the noise's; the noise's alone where the water lies still
   float netLight = net * netStrength * saturate(deepBent * 3) * exp(-deepBent * 0.35);
-  [branch] if (oceanCalm > 0.35 && deepBent < 9 && grain < 0.5 && shadow > 0 && sunDirection.y > 0) {
-    float sea = SeaNet(bedBent.xz, deepBent, oceanCalm, grain) * saturate(deepBent * 4) * exp(-deepBent * 0.22) * (1 - smoothstep(0.12, 0.5, grain)) *
-                (1 - smoothstep(6, 9, deepBent));
-    netLight = lerp(netLight, max(sea, -0.6) * 1.3, 0.75 * smoothstep(0.35, 0.8, oceanCalm));
+  // (its lines are a tenth of a unit wide: where a pixel takes in more they are handed back to the noise's broader ones, or
+  // each pixel caught or missed one and the turquoise was salted with bright points: the ui's picture, 2026-12-17)
+  float drawn = 1 - smoothstep(NET_FINE, NET_GONE, grain);
+  [branch] if (oceanCalm > 0.35 && deepBent < 9 && drawn > 0 && shadow > 0 && sunDirection.y > 0) {
+    float sea = SeaNet(bedBent.xz, deepBent, oceanCalm, grain) * saturate(deepBent * 4) * exp(-deepBent * 0.22) * (1 - smoothstep(6, 9, deepBent));
+    netLight = lerp(netLight, max(sea, -0.6) * 1.3, 0.75 * smoothstep(0.35, 0.8, oceanCalm) * drawn);
   }
   under *= 1 + netLight * shadow * saturate(sunDirection.y * 3);
 )hlsl";
@@ -155,7 +157,7 @@ bool ApplyClearWater(std::string* source, int bits, bool ocean) {
   if ((bits & 2) && ocean) {
     const size_t at = place(kSeaNetAt);
     if (at == std::string::npos) return false;
-    s.insert(at, std::string("#define NET_FOCUS 2.2\n") + kSeaNet);
+    s.insert(at, std::string("#define NET_FOCUS 2.2\n#define NET_FINE 0.07\n#define NET_GONE 0.2\n") + kSeaNet);
   }
   *source = s;
   return true;
