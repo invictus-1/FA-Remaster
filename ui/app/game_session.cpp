@@ -76,6 +76,15 @@ extern const char kBuildCommit[];
 
 #ifdef MOHO64UI_WORLD_PICTURE
 namespace {
+// The water's four looks of 2026-12-16, each with the picture of before as Off (the renderer's requests 98 and [clearwater]):
+// all the pieces of one, or none. Switched in a running game, Clear Water makes its pipelines anew in one frame, Clear Streams
+// four (a map with streams only), Ship Waves three the first time it is on, Ship Motion none.
+void WaterLooks(render::World& w, const LookSettings& looks) {
+  w.water.clearWater = looks.clearWater ? 15 : 0;
+  w.shipMotion = looks.shipMotion;
+  w.streams.clear = looks.clearStreams ? 15 : 0;
+  w.water.ripples.shipWaves = looks.shipWaves;
+}
 // The player's looks that are the world's own switches (the Options menu's Remastered tab), on `w`: each frame on the
 // world shown (Picture::SetScene), and on a game's world before it opens behind the window's picture (BeginWindowMap's
 // `before`: what its opening and its unseen first frames make is then made for them). `photoLook`: the Photographic
@@ -114,7 +123,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   // (the renderer's looks from Chris's big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)
   w.water.ocean.nearSparkle = looks.seaSparkle ? 0.3f : 0.0f;  // (Sea Sparkle, render 03fc92c; 0.3 on: render 7617828)
-  w.water.clearWater = looks.clearWater ? 15 : 0;  // (Clear Water: the renderer's [clearwater], all its pieces or the water as before)
+  WaterLooks(w, looks);  // (Clear Water, Ship Motion, Clear Streams, Ship Waves)
   w.unitDetail = looks.unitDetail ? 1.0f : 0.0f;  // (Close-up Detail, render 5ee436a)
   w.unitFineMetal = looks.fineMetal ? 1.0f : 0.0f;  // (Fine Metal Detail, render cf465635; on unless chosen)
   // (Cloud Layout: Even 0, Mixed 1, Varied 2; render b6e66de, request 56, and 135feb4a, request 75)
@@ -871,9 +880,9 @@ void FlightLooks(render::WorldPicture& p, std::function<void(render::World&)>* b
   p.SetGroundDetail(looks.groundDetail);
   *before = [looks](render::World& w) { WorldLooks(w, looks, true); };
 }
-// The dusk background's `before`: the player's Clear Water alone (built as its map opens).
+// The dusk background's `before`: the player's water alone (built as its map opens).
 std::function<void(render::World&)> PlayersWater() {
-  return [on = Looks().clearWater](render::World& w) { w.water.clearWater = on ? 15 : 0; };
+  return [looks = Looks()](render::World& w) { WaterLooks(w, looks); };
 }
 // The flight's look once its world shows (after SwapMap or RestartMap, nothing held), by setters the renderer names as
 // acting per frame (R2): the PLAYER'S looks, ray tracing included (the renderer's R4 at 4K, 2026-11-09: full looks
@@ -4415,7 +4424,7 @@ uint32_t GameSession::KeptKey() const {
   const LookSettings looks = Looks();
   const int parts[] = {looks.atmosphere, looks.softShadows, looks.groundDetail, looks.originalLook, looks.textureDetail, looks.richGround,
                        looks.fidelity, looks.shadows, looks.bloom, looks.photoLook, static_cast<int>(looks.upscale * 100), looks.SceneSamples(),
-                       looks.season, looks.clearWater};
+                       looks.season, looks.clearWater, looks.shipWaves};
   add(parts, sizeof parts);
   if (looks.lightPrototype != 0) add(&looks.lightPrototype, sizeof looks.lightPrototype);  // (Off: the key as before it)
   return h;
@@ -5254,6 +5263,9 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("wreckPoses", w->wreckPoses);
     boolean("strongWaterMirror", w->water.strongMirror);
     boolean("clearWater", w->water.clearWater != 0);
+    boolean("shipMotion", w->shipMotion);
+    boolean("clearStreams", w->streams.clear != 0);
+    boolean("shipWaves", w->water.ripples.shipWaves);
     boolean("photoLook", w->photoLook.on);
     num("shadowSize", w->shadowSize);
     num("meshDetail", w->meshes.detail);

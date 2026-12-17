@@ -870,6 +870,51 @@ local looks = {
         },
     },
     {
+        -- the renderer's World::shipMotion (its request 98; Chris, 2026-12-16: on by default, with a switch back)
+        title = "Ship Motion",
+        key = 'remaster_ship_motion',
+        tip = "Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs Weather Effects. Off: ships lie on the waves as they did before.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_ship_motion"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        -- the renderer's World::streams.clear (its request 98; Chris, 2026-12-16: on by default, with a switch back)
+        title = "Clear Streams",
+        key = 'remaster_clear_streams',
+        tip = "Streams you can see the gravel through, with wet, uneven banks and a current you can see. Needs Weather Effects, and a map with streams. Off: the streams as they were before.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_clear_streams"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        -- the renderer's Ripples::shipWaves (its request 98; Chris, 2026-12-16: on by default, with a switch back)
+        title = "Ship Waves",
+        key = 'remaster_ship_waves',
+        tip = "The waves and the foam a ship draws behind it. Needs Water Ripples. Off: the ripples alone, as they were before.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_ship_waves"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's World::unitDetail (render 5ee436a; Chris: a factory's side 'feels too low res')
         title = "Close-up Detail",
         key = 'remaster_unit_detail',
@@ -1151,7 +1196,8 @@ local remasterSections = {
                        'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks',
                             'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
-    { "Water", { 'remaster_clear_water', 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
+    { "Water", { 'remaster_clear_water', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
+                 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
                             'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',

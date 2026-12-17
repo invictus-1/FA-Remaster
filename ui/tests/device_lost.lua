@@ -309,7 +309,8 @@ ForkThread(function()
         local looks = moho64ui_Looks()
         local wrong = {}
         for _, k in { "originalLook", "tracers", "snowTracks", "bloom", "waterRipples", "battleEffects", "energyShields", "lampsTeamColour",
-                      "stormCells", "starryNight", "remasteredGate", "waterFxMirror", "wreckPoses", "strongWaterMirror", "clearWater", "contrailVapour", "outsideShadows" } do
+                      "stormCells", "starryNight", "remasteredGate", "waterFxMirror", "wreckPoses", "strongWaterMirror", "clearWater", "shipMotion", "clearStreams", "shipWaves",
+                      "contrailVapour", "outsideShadows" } do
             if world[k] ~= looks[k] then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
         if (world.photoLook and 1 or 0) ~= (looks.photoLook ~= 0 and 1 or 0) then table.insert(wrong, "photoLook " .. tostring(world.photoLook) .. "/" .. tostring(looks.photoLook)) end
@@ -339,6 +340,9 @@ ForkThread(function()
     ConExecute("remaster_wreck_poses 0")
     ConExecute("remaster_land_mirror 0")
     ConExecute("remaster_clear_water 0")  -- (2026-12-16)
+    ConExecute("remaster_ship_motion 0")  -- (these three 2026-12-17)
+    ConExecute("remaster_clear_streams 0")
+    ConExecute("remaster_ship_waves 0")
     ConExecute("remaster_contrail_vapour 0")  -- (2026-11-20)
     ConExecute("remaster_outside_shadows 0")  -- (2026-11-21)
     WaitFrames(2)
@@ -353,6 +357,8 @@ ForkThread(function()
     check("Wreck Poses and Land Mirrored in Water, switched off, reached the world's own switches",
         tostring(world0 and world0.wreckPoses) .. " " .. tostring(world0 and world0.strongWaterMirror), "false false")
     check("and Clear Water, switched off, the world's own (Water::clearWater)", tostring(world0 and world0.clearWater), "false")
+    check("and Ship Motion, Clear Streams and Ship Waves, switched off, the world's own",
+        tostring(world0 and world0.shipMotion) .. " " .. tostring(world0 and world0.clearStreams) .. " " .. tostring(world0 and world0.shipWaves), "false false false")
     check("and Vapour Contrails, switched off, the world's own (World::ribbons.contrailVapour)", tostring(world0 and world0.contrailVapour), "false")
     check("and Shadows of Trees Outside the Map, switched off, the world's own (World::surroundTreeShadows)", tostring(world0 and world0.outsideShadows), "false")
     check("the simulation keeps the poses units die in (asked for with the picture, before the first beat)", state().copiedPoses, true)
