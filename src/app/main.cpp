@@ -798,8 +798,44 @@ int NewMapSelfTest(const std::string& folder) {
     if (bad)
       for (const MapCheck::Finding& f : c.findings) printf("  %d %s\n", f.fault, f.text.c_str());
   }
+#ifdef _WIN32
+  {  // all of a map's files or none: its .scmap held open (Windows then refuses to replace it), so the save fails at its last file
+    auto all = [&base] {
+      std::vector<std::optional<std::string>> v;
+      for (const char* end : {"_scenario.lua", "_save.lua", ".scmap", "_script.lua"})
+        for (const char* more : {"", ".new", ".before", ".before1"}) v.push_back(hostfs::ReadFile(base + end + more));
+      return v;
+    };
+    const auto before = all();
+    NewMap other = n;
+    other.title = "Another title", other.starts[0].x += 5;  // (so its scenario and its save both differ)
+    FILE* held = std::fopen((base + ".scmap").c_str(), "rb");
+    check(held && !WriteMap(folder, other, m, &why), "a map whose .scmap is held open");
+    check(all() == before && std::count(before.begin(), before.end(), std::nullopt) == 12, "then nothing of it has changed, and nothing is left beside it");
+    // a copy from an earlier save that could not be undone stays, through a failed save and a good one
+    hostfs::WriteFile(base + "_scenario.lua.before", "the only copy");
+    check(held && !WriteMap(folder, other, m, &why) && hostfs::ReadFile(base + "_scenario.lua.before") == "the only copy", "an older copy, after a failed save");
+    if (held) std::fclose(held);
+    check(WriteMap(folder, n, m, &why) && hostfs::ReadFile(base + "_scenario.lua.before") == "the only copy", "an older copy, after a good one");
+    std::error_code gone;
+    std::filesystem::remove(base + "_scenario.lua.before", gone);
+    check(WriteMap(folder, other, m, &why) && all() != before && WriteMap(folder, n, m, &why) && all() == before, "and written once it is free");
+  }
+#endif
+  for (const char* name : {"come", "comb", "lpta"}) {  // (no device's names: those end in a digit)
+    NewMap named = n;
+    named.name = name;
+    check(WriteMap(folder, named, m, &why), name);
+  }
+  {  // a version 56 file whose first ground layer has no name: the simulation's reader took 4 bytes too many before it
+    ScmapFile bare = m;
+    bare.albedo[0].texture.clear();
+    std::string bytes;
+    TerrainMap t;
+    check(bare.Write(&bytes, &why) && t.Load(bytes, &why) && t.width() == 256 && t.props.size() == 1 && t.props[0].position.x == 90, "a map whose first layer has no name");
+  }
   auto refused = [&](const NewMap& wrong, const char* what) { check(!WriteMap(folder, wrong, m, &why), what); };
-  for (const char* name : {"", "..", "a/b", "a\b", "a b", "con", "LPT1", "a.b"}) {
+  for (const char* name : {"", "..", "a/b", "a\b", "a b", "con", "LPT1", "com0", "a.b"}) {
     NewMap w = n;
     w.name = name;
     refused(w, name);

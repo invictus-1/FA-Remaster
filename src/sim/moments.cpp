@@ -320,6 +320,8 @@ bool ScanReplayMoments(const ScanArgs& args, Moments* out, std::atomic<int>* tic
     return fail("the init file " + args.init + " could not be run");
   for (const std::string& folder : args.maps)
     if (!vfs.Mount(folder, "/maps")) Logf(LogLevel::Warning, "moments: no map folder %s", folder.c_str());
+  for (const auto& [path, text] : args.memoryFiles)
+    vfs.MountMemoryFile(path, text);  // (false: an earlier folder has the file, and it wins there too)
   for (const auto& [folder, point] : args.mounts)
     if (!vfs.Mount(folder, point)) Logf(LogLevel::Warning, "moments: %s could not be mounted at %s", folder.c_str(), point.c_str());
   const auto data = hostfs::ReadFile(args.replay);

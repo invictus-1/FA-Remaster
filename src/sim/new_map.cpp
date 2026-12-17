@@ -85,7 +85,7 @@ bool GoodName(const std::string& name) {
   const std::string low = hostfs::ToLower(name);
   for (const char* device : {"con", "prn", "aux", "nul"})
     if (low == device) return false;
-  return !(low.size() == 4 && (low.compare(0, 3, "com") == 0 || low.compare(0, 3, "lpt") == 0));
+  return !(low.size() == 4 && low[3] >= '0' && low[3] <= '9' && (low.compare(0, 3, "com") == 0 || low.compare(0, 3, "lpt") == 0));
 }
 
 const AiMarkerType* TypeOf(std::string_view type) {
@@ -355,6 +355,8 @@ static bool SoundMap(const NewMap& n, const ScmapFile& m, std::string* why) {
   return true;
 }
 
+static std::filesystem::path HostPath(const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+
 bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m, std::string* why) {
   if (!SoundMap(n, m, why)) return false;
   std::string scmap;
@@ -362,23 +364,56 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
   if (!hostfs::IsDirectory(mapsFolder)) return *why = "there is no such maps folder", false;
 
   const std::string folder = mapsFolder + "/" + n.name, base = folder + "/" + n.name;
-  if (hostfs::Stat(folder)) {
+  const bool made = !hostfs::Stat(folder);
+  std::error_code ec;
+  if (!made) {
     if (!IsOurs(hostfs::ReadFile(base + "_scenario.lua"))) return *why = "another map has this name", false;
   } else {
-    std::error_code ec;
-    std::filesystem::create_directory(std::filesystem::path(std::u8string(folder.begin(), folder.end())), ec);
+    std::filesystem::create_directory(HostPath(folder), ec);
     if (ec) return *why = "the map's folder cannot be made", false;
   }
-  // each beside its old file, then all in their places (the scenario first: a half-written folder is still ours)
-  const std::pair<const char*, std::string> files[] = {
-      {"_scenario.lua", ScenarioLua(n, m)}, {"_save.lua", SaveLua(n, m)}, {".scmap", std::move(scmap)}};
-  for (const auto& [end, text] : files)
-    if (!hostfs::WriteFile(base + end + ".new", text)) return *why = "the map cannot be written", false;
-  for (const auto& [end, text] : files)
-    if (!hostfs::RenameOver(base + end + ".new", base + end)) return *why = "the map cannot be written", false;
+  // All of them or none: each is written beside its old file, the old ones are copied, then all go in their places (the
+  // scenario first: a half-written folder is still ours). Where one fails, the copies go back. A copy that lies there
+  // already is from a save that could not be undone, perhaps the only one of that file: it is never written over.
+  struct File {
+    std::string at, text, copy;  // copy: the old file's, "" without one
+    bool written = false, placed = false;
+  };
+  std::vector<File> files;
+  files.push_back({base + "_scenario.lua", ScenarioLua(n, m), {}});
+  files.push_back({base + "_save.lua", SaveLua(n, m), {}});
+  files.push_back({base + ".scmap", std::move(scmap), {}});
   const std::optional<std::string> script = hostfs::ReadFile(base + "_script.lua");
-  if ((!script || *script == kOldScriptLua) && !hostfs::WriteFile(base + "_script.lua", kScriptLua)) return *why = "the map cannot be written", false;
-  return true;
+  if (script ? *script == kOldScriptLua : !hostfs::Stat(base + "_script.lua")) files.push_back({base + "_script.lua", std::string(kScriptLua), {}});
+  bool ok = true;
+  for (File& f : files) {
+    if (!ok) break;
+    f.written = true;
+    ok = hostfs::WriteFile(f.at + ".new", f.text);
+    if (!ok || !hostfs::Stat(f.at)) continue;
+    const std::optional<std::string> old = hostfs::ReadFile(f.at);
+    if (!old) { ok = false; continue; }
+    f.copy = f.at + ".before";
+    for (int k = 1; hostfs::Stat(f.copy); ++k) f.copy = f.at + ".before" + std::to_string(k);
+    ok = hostfs::WriteFile(f.copy, *old);  // (hostfs's, which sees a full disk)
+  }
+  for (File& f : files) f.placed = ok = ok && hostfs::RenameOver(f.at + ".new", f.at);
+  bool back = true;
+  for (File& f : files) {
+    if (!ok && f.placed) {
+      if (f.copy.empty()) {
+        std::filesystem::remove(HostPath(f.at), ec);
+      } else {
+        if (!hostfs::RenameOver(f.copy, f.at)) back = false;  // (the old file keeps its copy)
+        f.copy.clear();
+      }
+    }
+    if (f.written && !f.placed) std::filesystem::remove(HostPath(f.at + ".new"), ec);
+    if (!f.copy.empty()) std::filesystem::remove(HostPath(f.copy), ec);
+  }
+  if (!ok && made) std::filesystem::remove(HostPath(folder), ec);  // (only when empty)
+  if (!ok) *why = !back ? "the map cannot be written; what it was lies beside it, in files named .before" : made ? "the map cannot be written" : "the map cannot be written; it is as it was";
+  return ok;
 }
 
 bool ReadMap(const std::string& mapsFolder, const std::string& name, NewMap* map, ScmapFile* file, std::string* why) {

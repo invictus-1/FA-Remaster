@@ -165,6 +165,9 @@ struct ScanArgs {
   // out (the original M28AI), see MountFromInitFile
   std::vector<std::pair<std::string, std::string>> mounts;
   std::vector<std::string> skipMounts;
+  // Files the host holds in memory only: (game path, text) pairs, mounted after `maps` and before `mounts`, as it did itself
+  // (moho64ui's blueprints built from the player's own game). Without them the copy would play another game.
+  std::vector<std::pair<std::string, std::string>> memoryFiles;
   std::vector<std::string> modUids;  // the mods, as the host plays the replay with them (moho64 --mods)
   std::string replay;                // the replay file (a host path)
   // The copy's worker pool (ThreadsOverride): 1 leaves the cores to the game being watched.

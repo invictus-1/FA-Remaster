@@ -106,7 +106,8 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
     r.S();
     r.SkipF(3 + 1 + 3 + 10);
   }
-  r.SkipF(6 + 1);  // minimap colours, unknown
+  r.SkipF(6);  // minimap contour interval and colours
+  if (version_ > 56) r.SkipF(1);  // version 56 has no seventh value here
   for (int i = 0; i < 10 + 9 && r.ok; ++i) {  // albedo + normal stratums
     r.S();
     r.SkipF(1);
@@ -124,6 +125,7 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
     r.SkipF(1);
     r.S();
     int m = r.I();
+    if (m < 0) return fail("bad decal group");
     r.SkipF(m);
   }
   r.SkipF(2);  // normal map size
@@ -158,7 +160,7 @@ bool TerrainMap::Load(const std::string& data, std::string* error) {
   if (!r.ok) return fail("truncated before props");
   int nprops = r.I();
   if (nprops < 0) return fail("bad prop count");
-  props.reserve(static_cast<size_t>(nprops));
+  props.reserve(std::min(static_cast<size_t>(nprops), (data.size() - std::min(r.p, data.size())) / 61));  // (61 bytes each at least)
   for (int i = 0; i < nprops && r.ok; ++i) {
     MapProp mp;
     mp.blueprint = r.S();
