@@ -4912,7 +4912,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   };
   stealthFields_.clear();
   cloakedNow_ = 0;
-  if (stealthLook)
+  if (stealthLook && look == Look::Modern)
     for (const FrameUnit& u : frame.units)
       if (!u.dead && u.stealthField > 0 && ourSide(u)) stealthFields_.push_back({u.position[0], u.position[2], u.stealthField});
   BeginUnits(frame);  // [unitwork]
@@ -5266,8 +5266,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       }
       // [stealthlook] hidden from radar (its stealth on, or within an allied stealth field), the player's side alone: a faint
       // shimmering veil a little out from its body
-      bool veiled = stealthLook && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u) && (u.intelOn & 1) != 0;
-      if (stealthLook && !veiled && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u))
+      const bool veils = stealthLook && look == Look::Modern;  // (the original look draws nothing for radar stealth, as the original)
+      bool veiled = veils && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u) && (u.intelOn & 1) != 0;
+      if (veils && !veiled && !cloaked && !asRemembered && fractionComplete >= 1 && u.Seen() && ourSide(u))
         for (const StealthField& f : stealthFields_)
           if ((u.position[0] - f.x) * (u.position[0] - f.x) + (u.position[2] - f.z) * (u.position[2] - f.z) < f.radius * f.radius) {
             veiled = true;

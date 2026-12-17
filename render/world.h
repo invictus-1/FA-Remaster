@@ -438,6 +438,8 @@ class World {
   // see-through shimmer in its faction's shield colour, no lamps; false: as an ordinary unit, as before. stealthLook (ours: the
   // original shows nothing for radar stealth): the player's own and allied units hidden from radar (their stealth on, or in an
   // allied stealth field) drawn as ever, in a faint shimmering veil, so the player sees which are. Players' options.
+  // The veil belongs to the modern look: in the original look there is none, as in the original (Chris, 2026-12-17: "Yes, turn the
+  // stealth veil off in the original look"); the cloaked shimmer stays in both.
   bool cloakLook = true, stealthLook = true;
   // [violetveil] (Chris, 2026-12-06, shown the original's Cybran stealth effect, violet energy threads on the commanders, under our
   // cyan veil: "Yes, violet") a Cybran unit's stealth veil is that violet crackle, on every Cybran unit hidden from radar. false:
