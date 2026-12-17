@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "core/build_stamp.h"
+#include "core/sim_heap.h"
 #include "core/crash.h"
 #include "core/hostfs.h"
 #include "core/fpenv.h"
@@ -2819,6 +2820,7 @@ int RunScan(const Options& o, const std::vector<std::string>& uids) {
 
 int main(int argc, char** argv) {
   if (const char* shift = getenv("MOHO64_LAYOUT_SHIFT"); shift && std::atoi(shift) > 0) ShiftLayout(std::atoi(shift));
+  else moho::simheap::EnsureFixedBase(argc, argv);
   MOHO_THREAD_NAME("main");
   Options o;
   for (int i = 1; i < argc; ++i) {

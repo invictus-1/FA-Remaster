@@ -2804,6 +2804,10 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     c.pitch = 3.14159265f / 2;
     c.fovY = 0.05f;
     c.distance = (z1 - z0) * 0.5f / std::tan(c.fovY * 0.5f);
+    if (m.prepared) {  // (a frame LifeBarAnchors began for the next Draw: ended unseen so minimap does not deadlock Vulkan)
+      m.device->EndFrame(nullptr, false);
+      m.prepared = false;
+    }
     // [spikes] drawn into the device's picture of its own at the minimap's size (SetPhotoWindow), not into the window
     // resized to it: the window was resized twice for every redraw (to the minimap's size and back for the next frame),
     // each time waiting for the card and making the swap chain's buffers anew. Where the device cannot, as before.

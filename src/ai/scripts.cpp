@@ -23,7 +23,11 @@ bool JoinOurAiScripts(ScriptState& st) {
   if (const char* d = std::getenv("MOHO64_AI_DIR"); d && *d) {
     folder = d;
   } else if (const std::string exe = hostfs::ProgramFolder(); !exe.empty()) {
+#ifdef __APPLE__
+    for (const std::string& c : {exe + "/data/ai", exe + "/../Resources/data/ai", exe + "/../data/ai"})
+#else
     for (const std::string& c : {exe + "/data/ai", exe + "/../data/ai"})
+#endif
       if (folder.empty() && hostfs::IsDirectory(c)) folder = c;
   }
   const std::string root = folder.empty() ? std::string() : hostfs::Resolve(folder);

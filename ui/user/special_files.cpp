@@ -8,6 +8,7 @@
 // same layout under the player's folder the host names (UserState::Config::userDir: the folder of
 // the preferences file), so a lab's files stay in the lab.
 #include <algorithm>
+#include <cstdlib>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -212,7 +213,13 @@ void Recycle(const std::string& path, const char* who) {
 #else
   std::error_code ec;
   const fs::path p = PathOf(path);
-  const fs::path to = p.parent_path().parent_path().parent_path() / "recycled";
+#ifdef __APPLE__
+  fs::path to;
+  if (const char* home = std::getenv("HOME"); home && *home) to = fs::path(home) / ".Trash";
+  else to = (fs::is_directory(p, ec) ? p.parent_path().parent_path() : p.parent_path().parent_path().parent_path()) / "recycled";
+#else
+  const fs::path to = (fs::is_directory(p, ec) ? p.parent_path().parent_path() : p.parent_path().parent_path().parent_path()) / "recycled";
+#endif
   fs::create_directories(to, ec);
   fs::path target = to / p.filename();
   for (int i = 2; fs::exists(target, ec); ++i) target = to / (TextOf(p.filename()) + " " + std::to_string(i));

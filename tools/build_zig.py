@@ -31,7 +31,7 @@ Same sources and flags as CMakeLists.txt (C++20, -ffp-contract=off -fno-fast-mat
 static link on Windows). Incremental: an object is rebuilt when its source or any header under src/ or
 third_party/ is newer (headers are not tracked per file: touching one header rebuilds everything).
 """
-import argparse, concurrent.futures as cf, glob, os, platform, subprocess, sys, time
+import argparse, concurrent.futures as cf, glob, importlib.util, os, platform, shutil, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fixed_base import fix_base
@@ -44,8 +44,21 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TRACY_DEFINES = ["-DTRACY_ENABLE", "-DTRACY_ON_DEMAND", "-DTRACY_ONLY_LOCALHOST", "-DTRACY_NO_CRASH_HANDLER"]
 
 
+_ZIG_CMD = None
+_USE_APPLE_CLANG = False
+
+
 def zig(*args):
-    return [sys.executable, "-m", "ziglang", *args]
+    if _USE_APPLE_CLANG and args and args[0] in ("c++", "cc"):
+        return ["clang++" if args[0] == "c++" else "clang", *args[1:]]
+    global _ZIG_CMD
+    if _ZIG_CMD is None:
+        if importlib.util.find_spec("ziglang") is not None:
+            _ZIG_CMD = [sys.executable, "-m", "ziglang"]
+        else:
+            found = shutil.which("zig")
+            _ZIG_CMD = [found] if found else [sys.executable, "-m", "ziglang"]
+    return [*_ZIG_CMD, *args]
 
 
 def build_stamp(x86):
@@ -92,16 +105,36 @@ def main():
         a.out = os.path.join(ROOT, "build-tracy" if a.tracy else "build-zig")
     tracy = TRACY_DEFINES if a.tracy else []
     target = a.target or ("x86_64-windows-gnu" if os.name == "nt" else None)
+    global _USE_APPLE_CLANG
+    _USE_APPLE_CLANG = (target is None and sys.platform == "darwin" and shutil.which("clang++") is not None)
     windows = (target or "").find("windows") >= 0 or (target is None and os.name == "nt")
     tflag = ["-target", target] if target else []
     objdir = os.path.join(a.out, "obj" + ("-lto" if a.lto else "") + ("-pgogen" if a.pgo_generate else "") + ("-pgo" if a.pgo_use else ""))
     os.makedirs(objdir, exist_ok=True)
+    # Invalidate cached objects when switching between Apple Clang and Zig in the same output folder.
+    try:
+        if _USE_APPLE_CLANG:
+            comp_id = subprocess.run(["clang++", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0].strip()
+        else:
+            comp_id = "zig " + subprocess.run(zig("version"), capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        comp_id = "unknown"
+    comp_file = os.path.join(objdir, "compiler.txt")
+    prev_comp = open(comp_file, encoding="utf-8").read().strip() if os.path.exists(comp_file) else ""
+    if prev_comp != comp_id:
+        for old_obj in glob.glob(os.path.join(objdir, "*.o")):
+            try:
+                os.remove(old_obj)
+            except OSError:
+                pass
+        with open(comp_file, "w", encoding="utf-8") as cf_out:
+            cf_out.write(comp_id + "\n")
     # -mcpu=x86_64_v2: SSE4.2 and POPCNT, every processor since about 2009 (Chris, 2026-11-09; the README names it).
     # The results are the same as the plain x86-64 build's (the gate), the sim's beat about 2.7% shorter.
     # Only where the target is x86-64 (a Mac on Apple Silicon builds for its own processor): elsewhere the name is not
     # one the compiler knows (2026-12-11: every file failed with "unknown CPU: 'x86_64_v2'").
     x86 = target.startswith("x86_64") if target else platform.machine().lower() in ("x86_64", "amd64")
-    common = ["-O2"] + (["-mcpu=x86_64_v2"] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
+    common = ["-O2"] + ([("-march=x86-64-v2" if _USE_APPLE_CLANG else "-mcpu=x86_64_v2")] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
     lua_inc = ["-I", os.path.join(ROOT, "third_party", "lua")]
     zlib_inc = ["-I", os.path.join(ROOT, "third_party", "zlib")]
     mi_inc = ["-I", os.path.join(ROOT, "third_party", "mimalloc", "include")]

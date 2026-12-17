@@ -10,6 +10,10 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#if defined(__APPLE__)
+#include <cstdlib>
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -120,7 +124,25 @@ CreateInstanceFn DxcCreate() {
       gDxcLoadError = GetLastError();
     }
 #elif defined(__APPLE__)
-    if (void* lib = dlopen("libdxcompiler.dylib", RTLD_NOW | RTLD_LOCAL)) fn = reinterpret_cast<CreateInstanceFn>(dlsym(lib, "DxcCreateInstance"));
+    auto tryLoad = [&](const char* p) -> void* { return dlopen(p, RTLD_NOW | RTLD_LOCAL); };
+    void* lib = tryLoad("libdxcompiler.dylib");
+    if (!lib) lib = tryLoad("@rpath/libdxcompiler.dylib");
+    char buf[4096];
+    uint32_t sz = sizeof(buf);
+    if (!lib && _NSGetExecutablePath(buf, &sz) == 0) {
+      std::error_code ec;
+      auto p = std::filesystem::weakly_canonical(buf, ec);
+      const std::string dir = ec ? std::filesystem::path(buf).parent_path().string() : p.parent_path().string();
+      lib = tryLoad((dir + "/libdxcompiler.dylib").c_str());
+      if (!lib) lib = tryLoad((dir + "/../Frameworks/libdxcompiler.dylib").c_str());
+    }
+    if (!lib) {
+      if (const char* home = std::getenv("HOME"); home && *home)
+        lib = tryLoad((std::string(home) + "/Library/Application Support/FA Remastered/deps/libdxcompiler.dylib").c_str());
+    }
+    if (!lib) lib = tryLoad("/opt/homebrew/lib/libdxcompiler.dylib");
+    if (!lib) lib = tryLoad("/usr/local/lib/libdxcompiler.dylib");
+    if (lib) fn = reinterpret_cast<CreateInstanceFn>(dlsym(lib, "DxcCreateInstance"));
 #else
     if (void* lib = dlopen("libdxcompiler.so", RTLD_NOW | RTLD_LOCAL)) fn = reinterpret_cast<CreateInstanceFn>(dlsym(lib, "DxcCreateInstance"));
 #endif

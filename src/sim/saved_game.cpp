@@ -117,7 +117,7 @@ std::unique_ptr<Sim> NewGameSim(Vfs* vfs, const std::vector<std::string>& hookDi
   return sim;
 }
 
-bool CanSaveGame(const Sim& sim) { return simheap::Contains(&sim); }
+bool CanSaveGame(const Sim& sim) { return simheap::Contains(&sim) && simheap::IsFixedBase(); }
 
 bool SaveGame(Sim& sim, const std::filesystem::path& file, const std::filesystem::path& keyFile, const std::string& text,
               const std::string& data, SaveError* why) {

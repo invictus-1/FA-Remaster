@@ -29,7 +29,11 @@
 #include <mmsystem.h>
 #include <shlobj.h>
 #endif
+#ifdef MOHO64UI_SDL
+#include <SDL3/SDL_messagebox.h>
+#endif
 
+#include "core/sim_heap.h"
 #include "app/backdrop.h"
 #include "app/game_session.h"
 #include "app/menu_flight.h"
@@ -278,6 +282,7 @@ int main(int argc, char** argv) {
   if ((argc == 4 || argc == 5) && std::strcmp(argv[1], "--dump-of") == 0)
     return ui::DumpOfMain(std::strtoul(argv[2], nullptr, 10), std::strtoul(argv[3], nullptr, 10),
                           argc == 5 ? std::strtoul(argv[4], nullptr, 10) : 0);
+  moho::simheap::EnsureFixedBase(argc, argv);
   Options o;
   g_opts = &o;
   // What is wrong with an option's value, the first one found; said once all options are read (the log may be named
@@ -365,6 +370,8 @@ int main(int argc, char** argv) {
       else if (optionError.empty()) optionError = "the option --size wants <width>x<height>, as 1920x1080 (it got \"" + v + "\")";
     } else if (a == "--") {
       while (++i < argc) o.gameArgs.push_back(argv[i]);
+    } else if (a.rfind("-psn_", 0) == 0) {
+      continue;  // macOS LaunchServices process serial number
     } else {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
@@ -374,9 +381,22 @@ int main(int argc, char** argv) {
   if (o.init.empty()) {
     std::string dir = hostfs::ProgramFolder();
     if (dir.empty()) dir = ".";
-    if (const auto text = hostfs::ReadFile(dir + "/install.cfg")) {
+    auto text = hostfs::ReadFile(dir + "/install.cfg");
+#ifdef __APPLE__
+    if (!text) text = hostfs::ReadFile(dir + "/../Resources/install.cfg");
+    if (!text) {
+      if (const char* home = std::getenv("HOME"); home && *home)
+        text = hostfs::ReadFile(std::string(home) + "/Library/Application Support/FA Remastered/install.cfg");
+    }
+#endif
+    if (text) {
       installed = true;
+#ifdef __APPLE__
+      const char* home = std::getenv("HOME");
+      std::string faf = (home && *home) ? std::string(home) + "/Library/Application Support/FAForever" : "FAForever";
+#else
       std::string faf = "C:/ProgramData/FAForever";
+#endif
       std::istringstream lines(*text);
       for (std::string line; std::getline(lines, line);) {
         const size_t eq = line.find('=');
@@ -394,10 +414,17 @@ int main(int argc, char** argv) {
                          "If FAF lies in another folder, run the FA Remastered installer again and choose that folder.";
       if (o.frames <= 0) windowed = true;  // (a player's start; a test's run names its frames and stays as it is asked)
       o.quiet = true;
-      if (hostfs::IsDirectory(dir + "/maps")) moreMaps.push_back(dir + "/maps");
-      if (hostfs::IsDirectory(dir + "/units")) remastersFolders.push_back(dir + "/units");
-      if (hostfs::IsDirectory(dir + "/units-faf")) fafRemastersFolders.push_back(dir + "/units-faf");
-      if (remastersModsRoot.empty() && hostfs::IsDirectory(dir + "/units-mods")) remastersModsRoot = dir + "/units-mods";
+      auto firstDir = [&](const std::string& name) -> std::string {
+        if (hostfs::IsDirectory(dir + "/" + name)) return dir + "/" + name;
+#ifdef __APPLE__
+        if (hostfs::IsDirectory(dir + "/../Resources/" + name)) return dir + "/../Resources/" + name;
+#endif
+        return {};
+      };
+      if (auto p = firstDir("maps"); !p.empty()) moreMaps.push_back(p);
+      if (auto p = firstDir("units"); !p.empty()) remastersFolders.push_back(p);
+      if (auto p = firstDir("units-faf"); !p.empty()) fafRemastersFolders.push_back(p);
+      if (remastersModsRoot.empty()) remastersModsRoot = firstDir("units-mods");
     }
   }
   // The run's log. One named by --log; without it a run with a window writes one all the same (ours; Chris's pick of
@@ -490,9 +517,18 @@ int main(int argc, char** argv) {
   {
     std::string folder = shippedShaders;
     if (folder.empty()) {
-      const std::string beside = hostfs::ProgramFolder() + "/shaders_shipped";
+      const std::string prog = hostfs::ProgramFolder();
       std::error_code ec;
-      if (std::filesystem::is_directory(std::filesystem::path(std::u8string(beside.begin(), beside.end())), ec)) folder = beside;
+#ifdef __APPLE__
+      for (const std::string& beside : {prog + "/shaders_shipped", prog + "/../Resources/shaders_shipped"}) {
+#else
+      for (const std::string& beside : {prog + "/shaders_shipped"}) {
+#endif
+        if (std::filesystem::is_directory(std::filesystem::path(std::u8string(beside.begin(), beside.end())), ec)) {
+          folder = beside;
+          break;
+        }
+      }
     }
     if (!folder.empty()) render::WorldPicture::SetShippedShaderCache(folder);
     Logf(LogLevel::Info, "moho64ui: compiled shaders shipped with the build: %s", folder.empty() ? "none (no folder shaders_shipped beside the program)" : folder.c_str());
@@ -536,6 +572,9 @@ int main(int argc, char** argv) {
       const std::wstring wide(installProblem.begin(), installProblem.end());  // (plain ASCII text and a path)
       MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR);
     }
+#elif defined(MOHO64UI_SDL)
+    if (!std::getenv("MOHO64UI_NO_BOX"))
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FA Remastered", installProblem.c_str(), nullptr);
 #endif
     return 3;
   }
@@ -564,6 +603,9 @@ int main(int argc, char** argv) {
       MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
       MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR);
     }
+#elif defined(MOHO64UI_SDL)
+    if (windowed && !std::getenv("MOHO64UI_NO_BOX"))
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FA Remastered", line.c_str(), nullptr);
 #endif
     return 3;
   }
@@ -589,6 +631,9 @@ int main(int argc, char** argv) {
     std::string dir = hostfs::ProgramFolder();
     if (dir.empty()) dir = ".";
     modCandidates.push_back(dir + "/mods");
+#ifdef __APPLE__
+    modCandidates.push_back(dir + "/../Resources/mods");
+#endif
     modCandidates.push_back(dir + "/../mods");
   }
   if (!originalM28) {  // (see m28Variant)
@@ -665,7 +710,11 @@ int main(int argc, char** argv) {
   if (ownFolder.empty()) {
     std::string dir = hostfs::ProgramFolder();  // (the engine's: every system)
     if (dir.empty()) dir = ".";
+#ifdef __APPLE__
+    for (const std::string& candidate : {dir + "/data", dir + "/../Resources/data", dir + "/../ui/data"}) {
+#else
     for (const std::string& candidate : {dir + "/data", dir + "/../ui/data"}) {
+#endif
       if (ownFolder.empty() && hostfs::IsDirectory(candidate + "/hook")) ownFolder = candidate;
     }
   }
@@ -1746,6 +1795,9 @@ int main(int argc, char** argv) {
       // (in front of the program's own window, which may fill the screen)
       MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     }
+#elif defined(MOHO64UI_SDL)
+    if (windowed && !std::getenv("MOHO64UI_NO_BOX"))
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FA Remastered", sentence.c_str(), nullptr);
 #endif
     ok = false;  // (the run's exit code says so)
     ui::RequestExit();

@@ -18,9 +18,13 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 #include <fcntl.h>
+#if defined(__APPLE__)
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -268,7 +272,7 @@ void OnAbort(int) {
   Report(nullptr);
 }
 
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 
 alignas(16) char g_altStack[64 * 1024];
 int g_probe[2] = {-1, -1};  // CrashReadable's pipe: a write from memory that cannot be read fails with EFAULT
@@ -279,7 +283,11 @@ void OnSignal(int sig, siginfo_t* si, void* uc) {
   char tick[40];
   TickText(tick, sizeof tick);
   unsigned long long pc = 0;
-#if defined(__x86_64__)
+#if defined(__APPLE__) && (defined(__arm64__) || defined(__aarch64__))
+  if (uc) pc = static_cast<unsigned long long>(static_cast<ucontext_t*>(uc)->uc_mcontext->__ss.__pc);
+#elif defined(__APPLE__) && defined(__x86_64__)
+  if (uc) pc = static_cast<unsigned long long>(static_cast<ucontext_t*>(uc)->uc_mcontext->__ss.__rip);
+#elif defined(__x86_64__)
   if (uc) pc = static_cast<unsigned long long>(static_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP]);
 #endif
   Line("crash: signal %d (%s) at +0x%llx (address %p), %s", sig, strsignal(sig),
@@ -339,7 +347,7 @@ bool CrashReadable(const void* p, size_t n) {
   if (!p) return false;
 #if defined(_WIN32)
   return !IsBadReadPtr(p, n);
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
   if (g_probe[1] < 0) return false;
   const char* s = static_cast<const char*>(p);
   char sink[512];
@@ -365,7 +373,7 @@ void InstallCrashHandler() {
   SetThreadStackGuarantee(&guarantee);
   g_previous = SetUnhandledExceptionFilter(OnException);
   std::signal(SIGABRT, OnAbort);
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
   if (g_probe[0] < 0 && pipe(g_probe) == 0)
     for (int fd : g_probe) fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
   stack_t ss{};

@@ -13,6 +13,7 @@ using SockLen = int;
 #else
 #include <arpa/inet.h>
 #include <cerrno>
+#include <csignal>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -61,10 +62,10 @@ bool NetStartup() {
     WSADATA data;
     return WSAStartup(MAKEWORD(2, 2), &data) == 0;
   }();
-  return ok;
 #else
-  return true;
+  static const bool ok = std::signal(SIGPIPE, SIG_IGN) != SIG_ERR;
 #endif
+  return ok;
 }
 
 std::string Address::IpString() const {
@@ -121,6 +122,9 @@ bool TcpSocket::MakeSocket() {
     return false;
   }
   int one = 1;  // (lobby messages are small and wanted at once)
+#ifdef __APPLE__
+  setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
   setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
   fd_ = static_cast<intptr_t>(s);
   return true;
@@ -128,6 +132,10 @@ bool TcpSocket::MakeSocket() {
 
 bool TcpSocket::Listen(uint16_t port) {
   if (!MakeSocket()) return false;
+#ifndef _WIN32
+  int one = 1;
+  setsockopt(N(fd_), SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
   sockaddr_in sa{};
   sa.sin_family = AF_INET;
   sa.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -151,6 +159,9 @@ std::unique_ptr<TcpSocket> TcpSocket::Accept(Address* from) {
 #endif
   SetNonBlocking(s);
   int one = 1;
+#ifdef __APPLE__
+  setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
   setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
   auto out = std::make_unique<TcpSocket>();
   out->fd_ = static_cast<intptr_t>(s);

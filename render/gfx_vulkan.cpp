@@ -37,8 +37,14 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #endif
 #define VK_NO_PROTOTYPES 1
+#ifndef VK_ENABLE_BETA_EXTENSIONS
+#define VK_ENABLE_BETA_EXTENSIONS 1  // VK_KHR_portability_subset
+#endif
 #include "third_party/vulkan/include/vulkan/vulkan.h"
 #if !defined(_WIN32)
 // The other systems' surfaces, declared without their window systems' own headers: only a pointer and
@@ -51,7 +57,7 @@ struct wl_display;
 struct wl_surface;
 #include "third_party/vulkan/include/vulkan/vulkan_wayland.h"
 #include "third_party/vulkan/include/vulkan/vulkan_metal.h"
-#include <sys/stat.h>
+#include <filesystem>
 #include <unistd.h>  // [hitches] (getpid: the kept pipelines' file written under a name of its own first)
 #if defined(__APPLE__)
 #include <sys/sysctl.h>  // [vkpresent] (the computer's memory: hw.memsize)
@@ -223,9 +229,45 @@ bool LoadLoader(std::string* error) {
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(lib, "vkGetInstanceProcAddr")));
 #elif defined(__APPLE__)
   // (the Vulkan SDK's loader, or MoltenVK itself, which also answers vkGetInstanceProcAddr)
+  auto exeDir = []() -> std::string {
+    char buf[4096];
+    uint32_t sz = sizeof(buf);
+    if (_NSGetExecutablePath(buf, &sz) != 0) return {};
+    std::error_code ec;
+    auto p = std::filesystem::weakly_canonical(buf, ec);
+    return ec ? std::filesystem::path(buf).parent_path().string() : p.parent_path().string();
+  };
+  const std::string dir = exeDir();
+  const char* home = std::getenv("HOME");
+  std::vector<std::string> dirs;
+  if (!dir.empty()) {
+    dirs.push_back(dir);
+    dirs.push_back(dir + "/../Frameworks");
+  }
+  if (home && *home) dirs.push_back(std::string(home) + "/Library/Application Support/FA Remastered/deps");
+  dirs.push_back("/opt/homebrew/lib");
+  dirs.push_back("/usr/local/lib");
   void* lib = nullptr;
-  for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"})
-    if (!lib) lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+  // Prefer whichever Vulkan library is already loaded in this process (e.g. by SDL_Vulkan_LoadLibrary)
+  // so VkInstance handles match SDL_Vulkan_CreateSurface and never mix loader and raw MoltenVK handles.
+  for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"}) {
+    if (lib) break;
+    lib = dlopen(name, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!lib) lib = dlopen((std::string("@rpath/") + name).c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    for (const std::string& d : dirs) {
+      if (lib) break;
+      lib = dlopen((d + "/" + name).c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    }
+  }
+  for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"}) {
+    if (lib) break;
+    lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (!lib) lib = dlopen((std::string("@rpath/") + name).c_str(), RTLD_NOW | RTLD_LOCAL);
+    for (const std::string& d : dirs) {
+      if (lib) break;
+      lib = dlopen((d + "/" + name).c_str(), RTLD_NOW | RTLD_LOCAL);
+    }
+  }
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
 #else
   void* lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
@@ -274,6 +316,14 @@ constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 constexpr VkDeviceSize kConstantRing = 32u << 20;  // a frame's constants (grown when a frame needs more)
 constexpr VkDeviceSize kUniformRange = 65536;      // what one uniform buffer binding covers
 constexpr uint32_t kMarks = 64;
+
+VkSampleCountFlagBits SampleCount(int requested, const VkPhysicalDeviceLimits& limits) {
+  // Targets are created independently and may be paired later. Both attachments must match the pipeline.
+  const VkSampleCountFlags supported = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
+  for (auto count : {VK_SAMPLE_COUNT_8_BIT, VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_2_BIT})
+    if (requested >= static_cast<int>(count) && (supported & count)) return count;
+  return VK_SAMPLE_COUNT_1_BIT;
+}
 
 VkFormat ToVk(Format f) {
   switch (f) {
@@ -1406,17 +1456,22 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     }
     if (!dir.empty() && (CreateDirectoryA(dir.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS)) shaderCache_ = dir;
 #else
-    if (dir.empty()) {  // (the usual place for a program's cache: ~/.cache, or XDG_CACHE_HOME)
-      const char* xdg = std::getenv("XDG_CACHE_HOME");
+    if (dir.empty()) {
       const char* home = std::getenv("HOME");
-      std::string base = xdg && *xdg ? std::string(xdg) : home ? std::string(home) + "/.cache" : std::string();
-      if (!base.empty()) {
-        mkdir(base.c_str(), 0755);
-        dir = base + "/fa-remastered-shaders";
+#if defined(__APPLE__)
+      if (home && *home) dir = std::string(home) + "/Library/Caches/FA Remastered/shaders";
+#endif
+      if (dir.empty()) {
+        const char* xdg = std::getenv("XDG_CACHE_HOME");
+        if (xdg && *xdg) dir = std::string(xdg) + "/fa-remastered-shaders";
+        else if (home && *home) dir = std::string(home) + "/.cache/fa-remastered-shaders";
       }
     }
-    struct stat st{};
-    if (!dir.empty() && (mkdir(dir.c_str(), 0755) == 0 || (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode)))) shaderCache_ = dir;
+    if (!dir.empty()) {
+      std::error_code ec;
+      std::filesystem::create_directories(dir, ec);
+      if (!ec) shaderCache_ = dir;
+    }
 #endif
     TidyShaderCache(shaderCache_, desc.shaderCache.empty());  // [cacheclean] (the player's own folder alone)
   }
@@ -1647,6 +1702,12 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     haveQueries.pNext = have.pNext;
     have.pNext = &have12;
   }
+  const bool subset = deviceOffers(physical_, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
+  VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR};
+  if (subset) {
+    portabilityFeatures.pNext = have.pNext;
+    have.pNext = &portabilityFeatures;
+  }
   vkGetPhysicalDeviceFeatures2(physical_, &have);
   nullDescriptors_ = nullDescriptors_ && haveRobust.nullDescriptor;
   rays = rays && have12.bufferDeviceAddress && haveStructures.accelerationStructure && haveQueries.rayQuery;
@@ -1694,14 +1755,17 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     deviceExtensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
     dynamicRendering.pNext = &sync2;
   }
-  // (a driver that is a layer over another API, MoltenVK, says what it cannot do; it must be named)
-  if (deviceOffers(physical_, "VK_KHR_portability_subset")) deviceExtensions.push_back("VK_KHR_portability_subset");
   if (nullDescriptors_) {
     deviceExtensions.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
     (core13 ? f13.pNext : sync2.pNext) = &robust;
   }
   VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
   features.pNext = core13 ? static_cast<void*>(&f13) : static_cast<void*>(&dynamicRendering);
+  if (subset) {  // Keep supported features, including imageViewFormatSwizzle for A8 and BC5.
+    deviceExtensions.push_back(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
+    portabilityFeatures.pNext = features.pNext;
+    features.pNext = &portabilityFeatures;
+  }
   VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
   f12.bufferDeviceAddress = VK_TRUE;
   VkPhysicalDeviceAccelerationStructureFeaturesKHR structures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
@@ -1753,15 +1817,17 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     VK_RAY_FUNCTIONS(VK_LOAD)
   }
 #undef VK_LOAD
-  OpenPipelineCache();  // [hitches]
   if (!core13) {  // (the same calls under their extensions' names)
-#define VK_LOAD_KHR(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device_, #name "KHR"));
+#define VK_LOAD_KHR(name) \
+    name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device_, #name "KHR")); \
+    if (!name) return fail("missing required Vulkan 1.2 extension command " #name "KHR", VK_ERROR_EXTENSION_NOT_PRESENT);
     VK_LOAD_KHR(vkCmdBeginRendering)
     VK_LOAD_KHR(vkCmdEndRendering)
     VK_LOAD_KHR(vkCmdPipelineBarrier2)
     VK_LOAD_KHR(vkCmdWriteTimestamp2)
 #undef VK_LOAD_KHR
   }
+  OpenPipelineCache();  // [hitches]
 #define VK_HAVE(name) && name
   rayTracing_ = rays VK_RAY_FUNCTIONS(VK_HAVE);
 #undef VK_HAVE
@@ -1952,6 +2018,19 @@ void VulkanDevice::FreeImage(Image* image) {
   *image = Image{};
 }
 
+VkExtent2D SwapchainExtent(const VkSurfaceCapabilitiesKHR& caps, int width, int height) {
+  if (caps.currentExtent.width != UINT32_MAX) return caps.currentExtent;
+  if (width <= 0 || height <= 0) return {};
+  return {std::clamp(static_cast<uint32_t>(width), caps.minImageExtent.width, caps.maxImageExtent.width),
+          std::clamp(static_cast<uint32_t>(height), caps.minImageExtent.height, caps.maxImageExtent.height)};
+}
+
+VkCompositeAlphaFlagBitsKHR CompositeAlpha(VkCompositeAlphaFlagsKHR supported) {
+  for (auto mode : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR})
+    if (supported & mode) return mode;
+  return VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;  // Vulkan guarantees at least one mode.
+}
+
 bool VulkanDevice::CreateSwapchain(std::string* error) {
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
@@ -1977,8 +2056,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
     if (error) *error = "Vulkan: this window's swap chain cannot be copied into (the picture is shown by a copy)";
     return false;
   }
-  VkExtent2D extent = caps.currentExtent;
-  if (extent.width == UINT32_MAX) extent = {static_cast<uint32_t>(width_), static_cast<uint32_t>(height_)};
+  const VkExtent2D extent = SwapchainExtent(caps, width_, height_);
   if (extent.width == 0 || extent.height == 0) return true;  // (a minimised window: none until it has a size again)
   VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
   sci.surface = surface_;
@@ -1998,7 +2076,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
     sci.pQueueFamilyIndices = sharing;
   }
   sci.preTransform = caps.currentTransform;
-  sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  sci.compositeAlpha = CompositeAlpha(caps.supportedCompositeAlpha);
   sci.presentMode = mode;
   presentMode_ = mode;  // [cardlog]
   sci.clipped = VK_TRUE;
@@ -3608,7 +3686,7 @@ bool VulkanDevice::MakeTarget(const TargetDesc& desc, TextureRec* out) {
   }
   const bool depth = desc.format == Format::D32;
   const VkFormat format = ToVk(desc.format);
-  const int samples = desc.samples == 2 || desc.samples == 4 || desc.samples == 8 ? desc.samples : 1;
+  const auto samples = SampleCount(desc.samples, props_.limits);
   if (format == VK_FORMAT_UNDEFINED || IsBlockCompressed(desc.format) || desc.width <= 0 || desc.height <= 0 || desc.layers <= 0 ||
       (!depth && desc.layers != 1) || (samples > 1 && desc.layers != 1))
     return false;
@@ -3626,7 +3704,7 @@ bool VulkanDevice::MakeTarget(const TargetDesc& desc, TextureRec* out) {
   ii.extent = {static_cast<uint32_t>(desc.width), static_cast<uint32_t>(desc.height), 1};
   ii.mipLevels = 1;
   ii.arrayLayers = static_cast<uint32_t>(desc.layers);
-  ii.samples = static_cast<VkSampleCountFlagBits>(samples);
+  ii.samples = samples;
   ii.tiling = VK_IMAGE_TILING_OPTIMAL;
   ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                                  : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
@@ -3903,9 +3981,9 @@ bool VulkanDevice::MakePipeline(const PipelineDesc& desc, PipelineRec* out, std:
   rs.depthBiasEnable = desc.depthBias != 0;
   rs.depthBiasConstantFactor = desc.depthBias;
   rs.lineWidth = 1;
-  const int samples = desc.samples == 2 || desc.samples == 4 || desc.samples == 8 ? desc.samples : 1;
+  const auto samples = SampleCount(desc.samples, props_.limits);
   VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-  ms.rasterizationSamples = static_cast<VkSampleCountFlagBits>(samples);
+  ms.rasterizationSamples = samples;
   ms.alphaToCoverageEnable = desc.alphaToCoverage && samples > 1;
   VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
   ds.depthTestEnable = desc.depthTest && desc.depthTarget;
@@ -5503,7 +5581,7 @@ bool VulkanDevice::BeginParallel(int count) {
   }
   // what they draw into: the pass's attachments, as the drawing EndParallel begins for them has them
   parallelDepth_ = passDepthView_ != VK_NULL_HANDLE;
-  const VkFormat colorFormat = !passColorView_ ? VK_FORMAT_UNDEFINED : passColor_ && passColor_ < textures_.size() ? textures_[passColor_].format : swapFormat_;
+  const VkFormat colorFormat = !passColorView_ ? VK_FORMAT_UNDEFINED : passColor_ && passColor_ < textures_.size() ? textures_[passColor_].format : kBackFormat;
   const int samples = passColor_ && passColor_ < textures_.size() ? textures_[passColor_].samples
                       : passDepth_ && passDepth_ < textures_.size() ? textures_[passDepth_].samples : 1;
   VkCommandBufferInheritanceRenderingInfo rendering{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO};
@@ -5856,8 +5934,7 @@ bool VulkanDevice::MakeExtraChain(ExtraWindow* w, std::string* error) {
   VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
   for (VkPresentModeKHR m : modes)
     if (m == VK_PRESENT_MODE_MAILBOX_KHR || (m == VK_PRESENT_MODE_IMMEDIATE_KHR && mode == VK_PRESENT_MODE_FIFO_KHR)) mode = m;
-  VkExtent2D extent = caps.currentExtent;
-  if (extent.width == UINT32_MAX) extent = {static_cast<uint32_t>(w->width), static_cast<uint32_t>(w->height)};
+  const VkExtent2D extent = SwapchainExtent(caps, w->width, w->height);
   w->extent = extent;
   if (extent.width == 0 || extent.height == 0) return true;  // (minimised: none until it has a size again)
   VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
@@ -5871,7 +5948,7 @@ bool VulkanDevice::MakeExtraChain(ExtraWindow* w, std::string* error) {
   sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   sci.preTransform = caps.currentTransform;
-  sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  sci.compositeAlpha = CompositeAlpha(caps.supportedCompositeAlpha);
   sci.presentMode = mode;
   sci.clipped = VK_TRUE;
   sci.oldSwapchain = w->chain;

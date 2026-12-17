@@ -17,6 +17,13 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <cstdlib>
+#include <mach-o/dyld.h>
+#include <spawn.h>
+#include <unistd.h>
+extern "C" char** environ;
+#endif
 #endif
 
 namespace moho::simheap {
@@ -25,6 +32,8 @@ namespace {
 inline void Relax() {
 #if defined(__x86_64__) || defined(_M_X64)
   __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__arm64__)
+  asm volatile("yield" ::: "memory");
 #else
   std::this_thread::yield();
 #endif
@@ -259,6 +268,13 @@ bool Open() {
   void* want = reinterpret_cast<void*>(kBase);
 #ifdef _WIN32
   if (VirtualAlloc(want, kReserve, MEM_RESERVE, PAGE_READWRITE) != want) return false;
+#elif defined(__APPLE__)
+  // macOS ignores MAP_NORESERVE and rejects Linux's MAP_FIXED_NOREPLACE (0x100000); pass want as a hint and verify.
+  void* got = mmap(want, kReserve, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (got != want) {
+    if (got != MAP_FAILED) munmap(got, kReserve);
+    return false;
+  }
 #else
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
@@ -285,6 +301,45 @@ void Close() {
   VirtualFree(reinterpret_cast<void*>(kBase), 0, MEM_RELEASE);
 #else
   munmap(reinterpret_cast<void*>(kBase), kReserve);
+#endif
+}
+
+void EnsureFixedBase(int /*argc*/, char** argv) {
+#ifdef __APPLE__
+  // Saved games snapshot raw memory and check &Built matches across runs. On Apple Silicon, ld64 ignores -no_pie,
+  // so re-exec once with XNU's _POSIX_SPAWN_DISABLE_ASLR (0x0100) to get a zero slide.
+  if (std::getenv("MOHO64_KEEP_ASLR")) return;
+  if (_dyld_get_image_vmaddr_slide(0) == 0) {
+    unsetenv("MOHO64_NO_ASLR_DONE");
+    return;
+  }
+  if (std::getenv("MOHO64_NO_ASLR_DONE")) {
+    unsetenv("MOHO64_NO_ASLR_DONE");
+    return;
+  }
+  char buf[4096];
+  uint32_t size = sizeof(buf);
+  if (_NSGetExecutablePath(buf, &size) != 0) return;
+  posix_spawnattr_t attr;
+  if (posix_spawnattr_init(&attr) != 0) return;
+  constexpr short kDisableAslr = 0x0100;
+  posix_spawnattr_setflags(&attr, static_cast<short>(POSIX_SPAWN_SETEXEC | kDisableAslr));
+  setenv("MOHO64_NO_ASLR_DONE", "1", 1);
+  posix_spawn(nullptr, buf, nullptr, &attr, argv, environ);
+  posix_spawnattr_destroy(&attr);
+  unsetenv("MOHO64_NO_ASLR_DONE");
+  std::fprintf(stderr, "moho64: warning: could not disable ASLR for fixed-base saves (slide=%#lx)\n",
+               static_cast<unsigned long>(_dyld_get_image_vmaddr_slide(0)));
+#else
+  (void)argv;
+#endif
+}
+
+bool IsFixedBase() {
+#ifdef __APPLE__
+  return _dyld_get_image_vmaddr_slide(0) == 0;
+#else
+  return true;
 #endif
 }
 
