@@ -2913,6 +2913,9 @@ int main(int argc, char** argv) {
         picture.SetGroundDetail(s.find(",ground-detail,") != std::string::npos);
         picture.SetFrameGeneration(s.find(",frame-generation,") != std::string::npos);
       }
+      picture.SetShipMotion(opt.shipMotion);  // (--no-ship-motion, --no-ship-waves, --clear-stream 0)
+      picture.SetShipWaves(opt.shipWaves);
+      picture.SetClearStreams(opt.clearStream != 0);
       if (!picture.Open(&vfs, opt.map, &error)) {
         fprintf(stderr, "render: --picture: %s\n", error.c_str());
         return 1;

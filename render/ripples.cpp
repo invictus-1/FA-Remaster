@@ -286,7 +286,7 @@ void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 
   if (bottom > level_ + 6 || top < level_ - 2) return;  // (high above the water, or deep under it)
   if (map_->Height(position.x, position.z) >= level_ - 0.02f) return;  // (on dry land: most units, not looked up)
   // [shipwaves] a ship afloat: the waves it draws after it, and none of the bumps below
-  ship = ship && shipWaves;
+  ship = ship && shipWaves && waves.Usable();
   if (ship) {
     Vec3 forward = Rotate(orientation, {0, 0, 1});
     forward.y = 0;
@@ -357,7 +357,7 @@ void Ripples::AddHull(uint32_t id, Vec3 position, const Quat& orientation, Vec3 
 }
 
 void Ripples::Update(const Camera& camera, int viewHeight, gfx::Texture heights, float heightUnit) {
-  if (on_ && !side_ && shipWaves && waves.Live()) lastPut_ = clock_;  // [shipwaves] (they lie on this field's surface: it runs while they do)
+  if (on_ && !side_ && shipWaves && waves.Live(camera)) lastPut_ = clock_;  // [shipwaves] (they lie on this field's surface: it runs while they do)
   UpdateRipples(camera, viewHeight, heights, heightUnit);
   waving_ = active_ && shipWaves && waves.Update(camera, {heights, heightUnit, level_, static_cast<float>(map_->width), static_cast<float>(map_->height)}, surface_, kCells, area_);
 }

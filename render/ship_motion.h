@@ -28,6 +28,7 @@ class ShipMotion {
     float length = 1, beam = 1;  // world units
     bool hover = false;
     bool still = false;    // no sea moves it (being built, a hover unit on the beach): it comes to rest, level
+    bool level = true;     // it lies at the water's level itself: there it settles into the sea by its draught
     float rise = 0, slopeX = 0, slopeZ = 0;
   };
   struct Pose {

@@ -98,7 +98,7 @@ void ShipMotion::Step(double clock, const std::vector<Ship>& ships) {
       b.heave.at = b.heave.goal = Softly(s.rise * kSeaRise, 0.16f);
       b.pitch.at = b.pitch.goal = Softly(alongSlope * kSeaTilt, 0.11f * size);
       b.roll.at = b.roll.goal = Softly(sideSlope * kSeaTilt, 0.17f * size);
-      b.settled = waves ? 1.0f : 0.0f;
+      b.settled = waves && s.level ? 1.0f : 0.0f;
     } else if (dt > 0 && since > 0) {
       const float ease = Ease(dt, 0.2f);
       b.velocity = b.velocity + (moved * (1 / since) - b.velocity) * ease;
@@ -106,7 +106,7 @@ void ShipMotion::Step(double clock, const std::vector<Ship>& ships) {
       const float speed = Dot(b.velocity, forward);
       b.gathering += ((speed - b.before) / since - b.gathering) * Ease(dt, 0.3f);
       b.before = speed;
-      b.settled += ((waves ? 1.0f : 0.0f) - b.settled) * Ease(dt, 0.7f);
+      b.settled += ((waves && s.level ? 1.0f : 0.0f) - b.settled) * Ease(dt, 0.7f);
       // the waves of the others going by
       const float size = 1 / (1 + 0.03f * std::min(s.length, 20.0f));
       float rise = Softly(s.rise * kSeaRise, 0.16f), along = Softly(alongSlope * kSeaTilt, 0.11f * size), across = Softly(sideSlope * kSeaTilt, 0.17f * size);

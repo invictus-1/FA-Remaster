@@ -35,7 +35,11 @@ class ShipWaves {
   // (each frame, at its start: the clock in seconds, the hulls listed anew)
   void Begin(double clock);
   void AddHull(const Hull& hull) { hulls_.push_back(hull); }
-  bool Live() const { return !hulls_.empty() || clock_ - last_ < 12; }  // (waves are there, or may still be)
+  // (waves are there, or may still be: a hull near what `camera` shows, or one there lately)
+  bool Live(const Camera& camera) const { return Near(camera) || clock_ - last_ < 12; }
+  // Makes the pipelines and the targets, the first time; false: they cannot be made.
+  bool Ready(int side);
+  bool Usable() const { return made_ || !tried_; }
   struct Ground {
     gfx::Texture heights;
     float unit = 0, level = 0, wide = 0, tall = 0;
@@ -58,7 +62,7 @@ class ShipWaves {
   static constexpr int kCells = 512, kMostHulls = 32;
 
  private:
-  bool Ready(int side);
+  bool Near(const Camera& camera) const;
   gfx::Device* device_;
   gfx::Pipeline step_, slopes_, combine_;
   bool tried_ = false, made_ = false;

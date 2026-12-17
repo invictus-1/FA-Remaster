@@ -197,6 +197,12 @@ void ShipWaves::Begin(double clock) {
   }
 }
 
+bool ShipWaves::Near(const Camera& camera) const {
+  for (const Hull& h : hulls_)  // (the widest square drawn, and a little past it)
+    if (std::max(std::fabs(h.x - camera.target.x), std::fabs(h.z - camera.target.z)) < kCells * 0.25f + 32) return true;
+  return false;
+}
+
 bool ShipWaves::Ready(int side) {
   if (tried_) return made_;
   tried_ = true;
@@ -239,8 +245,8 @@ bool ShipWaves::Ready(int side) {
 }
 
 bool ShipWaves::Update(const Camera& camera, const Ground& ground, gfx::Texture surface, int side, const float* area) {
-  if (!hulls_.empty()) last_ = clock_;
-  if (!Live() || !ground.heights || !surface || !Ready(side)) {
+  if (Near(camera)) last_ = clock_;
+  if (!Live(camera) || !ground.heights || !surface || !Ready(side)) {
     fresh_ = true;
     return false;
   }

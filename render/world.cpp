@@ -1261,6 +1261,7 @@ void World::StepShips(const Frame& frame) {  // [shipmotion] (ship_motion.h)
     s.length = std::max(size.z, 0.5f);
     s.beam = std::max(size.x, 0.2f);
     s.hover = kind.hover;
+    s.level = std::fabs(u.position[1] - map.water.elevation) < 0.02f;
     Ocean::Bob bob;
     s.still = u.fractionComplete < 1;  // (it lies level until it is finished, and goes over from there)
     if (!s.still && water.ocean.BobAt(s.place.x, s.place.z, across, &bob)) s.rise = bob.rise, s.slopeX = bob.slopeX, s.slopeZ = bob.slopeZ;
@@ -1334,16 +1335,16 @@ bool World::RideWaves(const Model* model, Vec3* position, Quat* orientation, Oce
   const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
   if (!rideUnseen && !RideSeen(*position, std::max({size.x, size.z, 0.5f}))) return false;  // [rideseen]
   Ocean::Bob bob;
-  float settled = 1;
+  float settled = std::fabs(position->y - map.water.elevation) < 0.02f ? 1.0f : 0.0f;
   if (ShipMotion::Pose own; shipMotion && shipsMotion.At(id, &own)) {  // [shipmotion] (its own pose, the waves and all that pushes it in it)
     const float near = std::clamp((0.5f - std::fabs(position->y - map.water.elevation)) / 0.3f, 0.0f, 1.0f);  // (a submarine going down leaves the waves by and by)
     bob.rise = own.rise * near, bob.slopeX = own.slopeX * near, bob.slopeZ = own.slopeZ * near;
-    settled = own.settled;
+    settled = own.settled;  // (eased: nothing jumps as a submarine leaves the surface)
   } else if (!water.ocean.BobAt(position->x, position->z, std::max({size.x, size.z, 0.5f}), &bob) || (bob.rise == 0 && bob.slopeX == 0 && bob.slopeZ == 0)) {
     return false;
   }
   // [hulls] (a ship, at the water's level itself: a little down in the sea)
-  const float sink = std::fabs(position->y - map.water.elevation) < 0.02f ? HullSink(model) * settled : 0.0f;
+  const float sink = HullSink(model) * settled;
   position->y += bob.rise - sink;
   if (rode) *rode = bob;
   if (sunk) *sunk = sink;
@@ -4939,9 +4940,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         Vec3 lies{u.position[0], u.position[1], u.position[2]};
         Quat turned{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
         if (ShipMotion::Pose own; shipMotion && !sidePicture && shipsMotion.Leaving(u.id, (static_cast<double>(frame.tick) + frame.blend) * 0.1, &own)) {  // [shipmotion] (from the pose it was hit in, not level at once)
-          // (as RideWaves: how near the surface it lies, sunk a little only at the water's level itself)
+          // (as RideWaves: how near the surface it lies, and as deep in the sea as it was when it was hit)
           const float off = std::fabs(lies.y - map.water.elevation), near = std::clamp((0.5f - off) / 0.3f, 0.0f, 1.0f);
-          lies.y += own.rise * near - (off < 0.02f ? HullSink(whole) * own.settled : 0.0f);
+          lies.y += own.rise * near - HullSink(whole) * own.settled;
           TiltTo(own.slopeX * near, own.slopeZ * near, &turned);
         }
         meshes.Add(body, Mat4::FromTRS(lies, turned, body->scale), colorOf(u.Army()), u.fractionComplete, &pose, nullptr, nullptr, u.id + 1);

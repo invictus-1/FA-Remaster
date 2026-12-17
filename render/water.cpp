@@ -776,9 +776,11 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if RIPPLES
   // (the ripples' relief in the sun: their sides toward it a little brighter, those away from it darker; from the
   // game's height, looking down into the water, this is most of what shows of them)
-  // ([shipwaves] the ships' part of them stronger, and under a storm's clouds too, by the sky's brighter side)
-  float shipRelief = shipWaves * (1 - 0.75 * shipFoam);
-  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * (shadow * (1 + 1.5 * shipRelief) + (1 - shadow) * 3.0 * shipRelief), -0.45, 0.45);
+  // ([shipwaves] the ships' part of them stronger, and under a storm's clouds too, by the sky's brighter side; `overcast`:
+  // the clouds' shadow alone, under a closed sky: not a hull's or a cliff's on a fair day)
+  float shipRelief = shipWaves * (1 - 0.75 * shipFoam), overcast = 0;
+  [branch] if (shipWaves > 0 || shipFoam > 0) overcast = (1 - CloudShadow(i.world)) * smoothstep(0.6, 0.9, skyClouds.x);
+  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * (shadow * (1 + 1.5 * shipRelief) + overcast * 3.0 * shipRelief), -0.45, 0.45);
 #endif
   // [relief] (Ocean::relief: oceanLook5.x) the water's own colour lit by the waves' faces: those toward the sun (by night the
   // moon) take more of its light and those away from it less (the cosine on the face, `relief` of the way from the level
@@ -1035,7 +1037,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float much = saturate(shipFoam * 1.05 * lerp(0.45, 1.40, CloudNoise(float3(xz * 0.9, t * 0.5))));
     float open = 1 - 0.80 * much;
     foam = saturate(foam + smoothstep(open - 0.12, open + 0.42, threads) * (0.18 + 0.56 * much) + much * much * 0.08);
-    shipWhite = 1 + 0.9 * much * (1 - shadow) * saturate(sunDirection.y * 4);
+    shipWhite = 1 + 0.9 * much * overcast * saturate(sunDirection.y * 4);
   }
 #endif
 #if OCEAN
@@ -1631,6 +1633,7 @@ void Water::PrepareRipples() {
   if (!map_ || !map_->water.present || !modern_) return;
   KeepVariants();
   ripples.Ready();
+  if (ripples.shipWaves) ripples.waves.Ready(Ripples::kCells);  // [shipwaves] (with them, not at the game's first ship)
   if (ripplesTried_) return;
   ripplesTried_ = true;
   std::string why;
