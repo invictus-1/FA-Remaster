@@ -2,6 +2,7 @@
 
 #include "app/backdrop.h"
 #include "app/menu_flight.h"
+#include "app/record_file.h"
 #include "app/window.h"
 
 #include <algorithm>
@@ -1559,7 +1560,7 @@ void GameSession::LetGoOfScan(std::unique_ptr<Timeline> scan) {
   }
 }
 
-// A game played: its replay file as written so far (StartReplayFile, Record: every beat's orders flushed as they go)
+// A game played: its replay file as written so far (StartReplayFile, Record; Flush before it is read)
 // scanned from its start, with the game's own mods, to the end of what it holds. The file is read once when the scan
 // begins (ScanReplayMoments), so the beats the game runs on after that are not in it.
 ReplayTimelineSource* GameSession::GameMoments(bool start) {
@@ -1581,6 +1582,7 @@ ReplayTimelineSource* GameSession::GameMoments(bool start) {
     postgameAt_ = now;
     Logf(LogLevel::Info, "moho64ui: the game's moments for its score screen: %s scanned to tick %u (%s)", currentReplay.c_str(), now,
          GameOver() ? "the game is over" : "the score screen asked while the game runs");
+    replay_->Flush();  // (its reader: all that was given is in the file first)
     postgame_ = NewScan(currentReplay, std::string(), modUids_, now, 0, "the game's moments");  // (the file still grows: not kept)
   }
   return postgame_.get();
@@ -1596,14 +1598,14 @@ void GameSession::ObservePlayed(const Sim& sim) {
 void GameSession::CloseReplayFile() {
   if (!replay_) return;
   WaitForWorker();
-  std::fclose(replay_), replay_ = nullptr;
+  replay_.reset();  // (all of it written, then closed)
   if (sim_ && played_)  // (its moments kept, for when it is opened)
     if (const auto data = hostfs::ReadFile(currentReplay)) KeepPlayedMoments(*data);
 }
 
 void GameSession::KeepPlayedMoments(const std::string& replay) {
   if (!played_ || play_ || userDir.empty()) return;
-  WaitForWorker();  // (its beat seen to its end: the file has it already, Record)
+  WaitForWorker();  // (its beat seen to its end: the file's caller flushed or closed it, FlushReplay, CloseReplayFile)
   std::string why;
   const auto header = ReadReplayHeader(replay, &why);
   if (!header || ReplayBeats(replay, header->streamOffset) != played_->beats) return;  // (not this game's, or not all of it)
@@ -2542,22 +2544,21 @@ std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim)
 // The replay file of a game being played (LastGame), the original's format: so the game's
 // Replay dialog lists it and the original game could open it too.
 void GameSession::StartReplayFile(const SessionDescription& session, const Sim& sim) {
-  if (replay_) std::fclose(replay_), replay_ = nullptr;
+  replay_.reset();
   if (!session.createReplay && !session.replay) currentReplay.clear();  // (a campaign's operation: none, as the original)
   if (session.replay || !session.createReplay || userDir.empty() || profile_.empty()) return;
   std::error_code ec;
   const std::filesystem::path folder = PathOf(userDir) / "replays" / PathOf(profile_);
   std::filesystem::create_directories(folder, ec);
   const std::filesystem::path file = folder / "LastGame.SCFAReplay";
-  replay_ = OpenForWriting(file);
-  if (!replay_) {
+  std::FILE* const open = OpenForWriting(file);
+  if (!open) {
     Logf(LogLevel::Warning, "moho64ui: cannot write the replay %s", TextOf(file).c_str());
     return;
   }
   currentReplay = TextOf(file);
-  const std::string out = ReplayHeaderBytes(session, sim);
-  std::fwrite(out.data(), 1, out.size(), replay_);
-  std::fflush(replay_);
+  replay_ = std::make_unique<RecordFile>(open, currentReplay);
+  replay_->Write(ReplayHeaderBytes(session, sim));
   Logf(LogLevel::Info, "moho64ui: this game's replay is %s", currentReplay.c_str());
 }
 
@@ -2597,17 +2598,10 @@ void GameSession::WriteReplayFromStream(const SessionDescription& session, const
 void GameSession::Record(const std::string& bytes) {
   if (bytes.empty()) return;
   if (SavesOn()) orders_ += bytes;
-  if (replay_) {
-    std::fwrite(bytes.data(), 1, bytes.size(), replay_);
-    std::fflush(replay_);
-  }
-  if (recordReplay_) {
-    std::fwrite(bytes.data(), 1, bytes.size(), recordReplay_);
-    std::fflush(recordReplay_);
-  }
-  if (!stream_) return;
-  std::fwrite(bytes.data(), 1, bytes.size(), stream_);
-  std::fflush(stream_);  // (a game that ends badly keeps what it had)
+  // (each on its own thread, at once: a crash waits for them, and a busy drive does not hold this thread
+  // here: record_file.h)
+  for (RecordFile* f : {replay_.get(), recordReplay_.get(), stream_.get()})
+    if (f) f->Write(bytes);
 }
 
 // --- Saved games (game_session.h; docs/ui-saveload.md) ---
@@ -3006,13 +3000,12 @@ void GameSession::EndProof(const Sim* sim, bool replayGoesOn) {
 }
 
 void GameSession::FlushReplay() {
-  if (replay_) std::fflush(replay_);
+  // (first the beat that runs, or the load's beats, which record too: LoadAhead)
+  if (replay_ || proof_) WaitForWorker();
+  if (replay_) replay_->Flush();
   // (the proof's file: on this thread, the frames' one, with no beat running: beats start only from here, so no Beat
   // writes the file while it is flushed)
-  if (proof_ && !proof_->comparing && proof_->g) {
-    WaitForWorker();
-    proof_->g->Flush();
-  }
+  if (proof_ && !proof_->comparing && proof_->g) proof_->g->Flush();
 }
 
 GameSession::ReplayProof GameSession::ReplayProofNow() const {
@@ -3121,8 +3114,8 @@ void GameSession::End() {
   load_ = Load::None;  // (a launch still loading is dropped)
   loadSim_.reset();
   loadSession_.reset();
-  if (stream_) std::fclose(stream_), stream_ = nullptr;
-  if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
+  stream_.reset();
+  recordReplay_.reset();
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   CloseReplayFile();
   play_.reset();
@@ -3759,8 +3752,8 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   StartReplayFile(session, sim);
   WriteReplayFromStream(session, sim);
   if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)
-  if (stream_) std::fclose(stream_), stream_ = nullptr;
-  if (recordReplay_) std::fclose(recordReplay_), recordReplay_ = nullptr;
+  stream_.reset();
+  recordReplay_.reset();
   recordBase_.clear();
   if (!replayOut.empty()) {  // the game's record: see the header
     const int index = RecordIndex();
@@ -3777,14 +3770,13 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
     ++recorded_;
     lastIndex_ = index;
     recordBase_ = base;
-    stream_ = std::fopen((base + ".stream").c_str(), "wb");
+    if (std::FILE* f = std::fopen((base + ".stream").c_str(), "wb")) stream_ = std::make_unique<RecordFile>(f, base + ".stream");
     if (!stream_) Logf(LogLevel::Warning, "moho64ui: cannot write %s.stream", base.c_str());
     else Logf(LogLevel::Info, "moho64ui: this game is recorded in %s.stream (seed %u)", base.c_str(), h.seed);
     if (noTable_) {  // (a campaign's operation: no lobby's table says how it was launched; a replay file's header does)
-      recordReplay_ = std::fopen((base + ".SCFAReplay").c_str(), "wb");
-      const std::string head = ReplayHeaderBytes(session, sim);
+      if (std::FILE* f = std::fopen((base + ".SCFAReplay").c_str(), "wb")) recordReplay_ = std::make_unique<RecordFile>(f, base + ".SCFAReplay");
       if (!recordReplay_) Logf(LogLevel::Warning, "moho64ui: cannot write %s.SCFAReplay", base.c_str());
-      else std::fwrite(head.data(), 1, head.size(), recordReplay_), std::fflush(recordReplay_);
+      else recordReplay_->Write(ReplayHeaderBytes(session, sim));
     }
     if (std::FILE* f = std::fopen((base + ".seed").c_str(), "wb")) {
       std::fprintf(f, "seed %u\nmap %s\narmies %zu\nfocus army %d\n", h.seed, h.map.c_str(), h.armies.size(), session.focusArmy + 1);

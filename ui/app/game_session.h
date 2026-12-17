@@ -54,6 +54,7 @@ struct ReadyUnitViews;
 class Backdrop;
 class CardBackdrop;
 class MenuFlight;
+class RecordFile;
 
 class GameSession {
  public:
@@ -724,7 +725,7 @@ class GameSession {
   void DeliverBeatSync();
   // The game's replay file being written (LastGame), and a replay being played back: its bytes
   // and the stream over them. `profile_`: the player's profile name at the launch.
-  std::FILE* replay_ = nullptr;
+  std::unique_ptr<RecordFile> replay_;
   std::string playData_;
   std::unique_ptr<CommandStream> play_;
   bool lastWasReplay_ = false;
@@ -905,8 +906,8 @@ class GameSession {
   size_t armies_ = 0;
   uint32_t seed_ = 0;
   double due_ = 0;  // seconds of beats not run yet
-  std::FILE* stream_ = nullptr;  // the game's record (replayOut), open while a game runs
-  std::FILE* recordReplay_ = nullptr;  // the same as a replay file, for a game with no launch table (noTable_)
+  std::unique_ptr<RecordFile> stream_;  // the game's record (replayOut), open while a game runs
+  std::unique_ptr<RecordFile> recordReplay_;  // the same as a replay file, for a game with no launch table (noTable_)
   bool noTable_ = false;         // the game launched last is a campaign's operation (LaunchSinglePlayer)
   int recorded_ = 0;             // games recorded in this run
   int lastIndex_ = 0;            // the number the last of them took (RecordIndex)
