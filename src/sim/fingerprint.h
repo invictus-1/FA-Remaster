@@ -54,6 +54,7 @@
 
 namespace moho {
 
+class RecordFile;
 class Sim;
 class Prop;
 
@@ -192,7 +193,9 @@ class GameFingerprint {
   struct Theirs;
   void Make(const Sim& sim, bool parts, bool buckets, Made* out) const;
   Options o_;
-  FILE* out_ = nullptr;
+  std::unique_ptr<RecordFile> out_;  // (its own thread: a busy drive does not hold the beat)
+  std::string given_;               // made and not yet given to it: once every ten ticks, and at Flush and End
+  void Give();
   bool comparing_ = false;
   bool started_ = false;
   bool headerDone_ = false;

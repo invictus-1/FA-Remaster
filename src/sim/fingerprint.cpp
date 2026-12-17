@@ -13,6 +13,8 @@
 
 #include "core/build_stamp.h"
 #include "core/log.h"
+#include "core/record_file.h"
+#include "core/sim_heap.h"
 #include "core/workers.h"
 #include "script/lua.hpp"
 #include "sim/ai_platoon.h"
@@ -662,8 +664,9 @@ const uint32_t kArmiesEvery = 5;  // an army's whole hash every Nth total (its e
 const uint32_t kOthersEvery1 = 4;   // form 1: all the other entities in every 4th total (a call of 1 to 5 ms in a late 8-army game)
 const uint32_t kOtherSlices = 32;   // form 2: a 32nd of their handles' range in each total (their number in every total)
 
-void PutU32(FILE* f, uint32_t v) { std::fwrite(&v, 4, 1, f); }
-void PutU64(FILE* f, uint64_t v) { std::fwrite(&v, 8, 1, f); }
+void Put(std::string* to, const void* p, size_t n) { to->append(static_cast<const char*>(p), n); }
+void PutU32(std::string* to, uint32_t v) { Put(to, &v, 4); }
+void PutU64(std::string* to, uint64_t v) { Put(to, &v, 8); }
 
 // One entity's own hash, spread once more so that a sum of them does not cancel on related states.
 uint64_t Own(const Hash& h) {
@@ -836,6 +839,7 @@ void GameFingerprint::Make(const Sim& sim, bool wantParts, bool wantBuckets, Mad
 }
 
 std::unique_ptr<GameFingerprint> GameFingerprint::Write(const std::string& path, const Options& o) {
+  const simheap::Scope outside(-1);  // (its file's thread goes on while a saved game read back replaces the block)
   auto g = std::unique_ptr<GameFingerprint>(new GameFingerprint);
   g->o_ = o;
   if (!g->o_.every) g->o_.every = 1;
@@ -843,11 +847,12 @@ std::unique_ptr<GameFingerprint> GameFingerprint::Write(const std::string& path,
   auto multiple = [&](uint32_t v) { return v ? std::max(v / g->o_.every, 1u) * g->o_.every : 0; };
   g->o_.partsEvery = multiple(g->o_.partsEvery);
   g->o_.bucketsEvery = multiple(g->o_.bucketsEvery);
-  g->out_ = std::fopen(path.c_str(), "wb");
-  if (!g->out_) {
+  FILE* const f = std::fopen(path.c_str(), "wb");
+  if (!f) {
     Logf(LogLevel::Warning, "moho64: cannot open the game fingerprint file %s", path.c_str());
     return nullptr;
   }
+  g->out_ = std::make_unique<RecordFile>(f, path);
   return g;
 }
 
@@ -940,8 +945,11 @@ std::unique_ptr<GameFingerprint> GameFingerprint::FromEnvironment(const std::str
   return g;
 }
 
-GameFingerprint::~GameFingerprint() {
-  if (out_) std::fclose(out_);
+GameFingerprint::~GameFingerprint() { Give(); }
+
+void GameFingerprint::Give() {
+  if (out_ && !given_.empty()) out_->Write(given_);
+  given_.clear();
 }
 
 void GameFingerprint::Beat(const Sim& sim) {
@@ -964,37 +972,39 @@ void GameFingerprint::Beat(const Sim& sim) {
     if (!headerDone_) {  // (with the first total, whatever tick the first call came at)
       headerDone_ = true;
       armies_ = static_cast<uint32_t>(sim.armies().size());
+      const simheap::Scope outside(-1);
       const std::string stamp = BuildStamp();
-      std::fwrite(kGfpMagic, 8, 1, out_);
-      PutU32(out_, sim.sessionSeed());
-      PutU32(out_, armies_);
-      PutU32(out_, o_.every);
-      PutU32(out_, o_.partsEvery);
-      PutU32(out_, o_.bucketsEvery);
-      PutU32(out_, o_.propSlices);
-      PutU32(out_, static_cast<uint32_t>(stamp.size()));
-      std::fwrite(stamp.data(), 1, stamp.size(), out_);
+      Put(&given_, kGfpMagic, 8);
+      PutU32(&given_, sim.sessionSeed());
+      PutU32(&given_, armies_);
+      PutU32(&given_, o_.every);
+      PutU32(&given_, o_.partsEvery);
+      PutU32(&given_, o_.bucketsEvery);
+      PutU32(&given_, o_.propSlices);
+      PutU32(&given_, static_cast<uint32_t>(stamp.size()));
+      Put(&given_, stamp.data(), stamp.size());
     }
     const bool parts = o_.partsEvery && tick % o_.partsEvery == 0;
     const bool buckets = o_.bucketsEvery && tick % o_.bucketsEvery == 0;
     Made m;
     Make(sim, parts, buckets, &m);
-    std::fputc('T', out_);
-    PutU32(out_, tick);
-    PutU64(out_, m.total);
+    const simheap::Scope outside(-1);
+    given_ += 'T';
+    PutU32(&given_, tick);
+    PutU64(&given_, m.total);
     if (parts) {
-      std::fputc('P', out_);
-      PutU32(out_, tick);
-      PutU32(out_, static_cast<uint32_t>(m.parts.size()));
-      std::fwrite(m.parts.data(), 8, m.parts.size(), out_);
+      given_ += 'P';
+      PutU32(&given_, tick);
+      PutU32(&given_, static_cast<uint32_t>(m.parts.size()));
+      Put(&given_, m.parts.data(), 8 * m.parts.size());
     }
     if (buckets) {
-      std::fputc('B', out_);
-      PutU32(out_, tick);
-      PutU32(out_, static_cast<uint32_t>(m.buckets.size() / 64));
-      std::fwrite(m.buckets.data(), 4, m.buckets.size(), out_);
+      given_ += 'B';
+      PutU32(&given_, tick);
+      PutU32(&given_, static_cast<uint32_t>(m.buckets.size() / 64));
+      Put(&given_, m.buckets.data(), 4 * m.buckets.size());
     }
-    if (tick % 10 == 0) std::fflush(out_);
+    if (tick % 10 == 0) Give();
     ++ticks_;
   } else if (verdict_.kind != Verdict::Kind::Parts) {
     Theirs& th = *theirs_;
@@ -1055,14 +1065,17 @@ void GameFingerprint::Beat(const Sim& sim) {
 }
 
 void GameFingerprint::Flush() {
-  if (out_) std::fflush(out_);
+  if (!out_) return;
+  Give();
+  out_->Flush();
 }
 
 void GameFingerprint::End(const Sim& sim) {
   if (out_) {
-    std::fputc('E', out_);
-    PutU32(out_, sim.tick());
-    std::fflush(out_);
+    const simheap::Scope outside(-1);
+    given_ += 'E';
+    PutU32(&given_, sim.tick());
+    Flush();
   }
   const double per = ticks_ ? seconds_ * 1000.0 / ticks_ : 0.0;
   if (comparing_)
