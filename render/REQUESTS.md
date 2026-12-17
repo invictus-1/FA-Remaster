@@ -46,11 +46,12 @@ next map (Chris, 2026-12-16). Picture only; a change shows in the next frame, no
 |---|---|---|---|
 | Ship motion: ships swing after the waves, lean in turns, answer guns and hits | `SetShipMotion(bool)` | ON (Chris through the engine: "Yes, default") | the ocean (Weather Effects) |
 | Clearer streams: gravel seen through the water, wet uneven banks, a visible current | `SetClearStreams(bool)` | ON (Chris through the engine, 22:56: "Yes, default") | streams as water (Weather Effects), maps that have streams |
-| Ships' waves: the waves and foam a ship draws after it | `SetShipWaves(bool)` | ON once the splashes' dark rings are gone and the checks pass (the same answer); until I write, off | Water Ripples |
+| Ships' waves: the waves and foam a ship draws after it | `SetShipWaves(bool)` | ON (the same answer; the rings are gone, looked at in the night of 12-16) | Water Ripples |
 
 Off brings back the picture of before for each. `World::shipMotion`, `World::streams.clear` (15 / 0) and
 `World::water.ripples.shipWaves` are the same switches, if you set looks on the world itself. Please take the defaults
-from the world and write none of your own. Costs: measured in the night of 12-16, the
+from the world and write none of your own. In the middle of a game: ship motion makes nothing new when
+switched, ships' waves three compute pipelines the first time they are on (else as the map opens), clearer streams make four pipelines again in that frame (only on a map that has streams). Costs: measured in the night of 12-16, the
 numbers follow.
 
 ## 97. To visuals: Mission 1's ground pair and crest props, the data (2026-12-16; not blocking; wanted for M1 part B)
