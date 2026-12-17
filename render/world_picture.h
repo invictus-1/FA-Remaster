@@ -495,6 +495,9 @@ class WorldPicture {
   // [shipmotion] Ships with weight (World::shipMotion): they swing after the waves, lean in turns, answer guns and hits. In the
   // picture alone, with the ocean (SetWeatherEffects). On as at first. Set before or after Open, kept for the next map.
   void SetShipMotion(bool on);
+  // [clearstream] The streams' clearer look (StreamWater::clear), where a map has streams. On as at first. Set before or after
+  // Open; changed in a game, the streams' shaders are made anew in the next frame.
+  void SetClearStreams(bool on);
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;

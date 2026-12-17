@@ -1,4 +1,5 @@
 #include "stream_water.h"
+#include "clear_stream.h"  // [clearstream]
 
 #include <algorithm>
 #include <cmath>
@@ -1300,13 +1301,19 @@ const StreamWater::Ribbon* StreamWater::RibbonOf(const Model* model) {
 }
 
 bool StreamWater::Prepare() {
-  if (tried_) return water_ && over_ && outlet_ && white_;
+  if (tried_ && clear == clearBuilt_) return water_ && over_ && outlet_ && white_;
+  for (gfx::Pipeline* p : {&water_, &over_, &outlet_, &white_}) {  // [clearstream] (its look changed: made again)
+    if (*p) device_->Destroy(*p);
+    *p = {};
+  }
   tried_ = true;
+  clearBuilt_ = clear;
   std::string source =
       "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGlintShaderBlock + kShader;
   // [setonsastra] (SETONS_R: World::astraMap); [setonsv123] her second part's sites over it, where her look and masks are read
   v123_ = ApplySetonsAstraStream(&source, astraMap) && astraMap && astraSetons && astraSetons->on() &&
           ApplySetonsV123Stream(&source, astraSetons->look.Prefix());
+  ApplyClearStream(&source, clear);  // [clearstream] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = "stream water";
   pd.vertexSource = pd.pixelSource = source;

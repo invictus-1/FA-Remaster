@@ -112,6 +112,7 @@ class StreamWater {
   float depth = 0.32f;  // the deepest water, in the middle, as a share of the ribbon's half width
   float murk = 6.0f;    // how much each unit of that depth hides and colours of the bed, as that many units of the sea's water
   float flow = 1.0f;    // how fast it runs, times
+  int clear = 15;       // [clearstream] the clearer look, by its pieces (clear_stream.h: 15 all, 0 the streams of before; the viewer's --clear-stream)
   // A view for checking in place of the water (the viewer's --stream-water-view): 1 its depth (white deep), 2 its flow
   // (red its speed, green its white water, blue where it meets something), 0 off.
   int view = 0;
@@ -202,6 +203,7 @@ class StreamWater {
   bool v123_ = false;  // [setonsv123] (Prepare: her second part's sites are in the pipelines: her masks bound)
   bool joined_ = false;  // (Join has been done for what is placed)
   bool tried_ = false;
+  int clearBuilt_ = 15;  // [clearstream] the pieces its pipelines were made with
 };
 
 }  // namespace render

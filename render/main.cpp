@@ -1306,6 +1306,7 @@ struct Options {
   bool streamWater = false;             // [stream] --stream-water
   float streamTune[3] = {-1, -1, -1};   // [stream] --stream-water-tune (below 0: the default)
   int streamView = 0;                   // [stream] --stream-water-view
+  int clearStream = -1;                 // [clearstream] --clear-stream <bits> (clear_stream.h: 15 all, 0 off; -1 the streams' own)
   std::vector<std::string> tracksTest;  // --tracks-test
   bool energyShields = false;           // --energy-shields
   float energyShieldHealth = -1;        // --energy-shield-health
@@ -2288,6 +2289,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--mist") o->mist = static_cast<float>(atof(v));
     else if (a == "--focus") o->focus = atoi(v);
     else if (a == "--clear-water") o->clearWater = std::clamp(atoi(v), 0, 15);  // [clearwater]
+    else if (a == "--clear-stream") o->clearStream = std::clamp(atoi(v), 0, 15);  // [clearstream]
     else if (a == "--mirror-grain") o->mirrorGrain = atoi(v);  // [mirrorgrain]
     else if (a == "--allies") {  // [pausemark2] (checks)
       for (const char* s = v; *s;) {
@@ -3221,6 +3223,7 @@ int main(int argc, char** argv) {
   if (opt.streamTune[1] >= 0) world.streams.murk = opt.streamTune[1];
   if (opt.streamTune[2] >= 0) world.streams.flow = opt.streamTune[2];
   world.streams.view = opt.streamView;
+  if (opt.clearStream >= 0) world.streams.clear = opt.clearStream;  // [clearstream]
   world.streams.joins = !opt.streamNoJoin;  // [streamjoin]
   world.plantsReact = opt.plantsReact;                                       // [plants]
   if (opt.plantsRegrow > 0) world.plantLife.regrow = opt.plantsRegrow;      // [plants]
