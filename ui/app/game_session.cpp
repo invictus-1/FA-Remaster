@@ -1560,7 +1560,7 @@ void GameSession::LetGoOfScan(std::unique_ptr<Timeline> scan) {
   }
 }
 
-// A game played: its replay file as written so far (StartReplayFile, Record: every beat's orders flushed as they go)
+// A game played: its replay file as written so far (StartReplayFile, Record; Flush before it is read)
 // scanned from its start, with the game's own mods, to the end of what it holds. The file is read once when the scan
 // begins (ScanReplayMoments), so the beats the game runs on after that are not in it.
 ReplayTimelineSource* GameSession::GameMoments(bool start) {
@@ -1605,7 +1605,7 @@ void GameSession::CloseReplayFile() {
 
 void GameSession::KeepPlayedMoments(const std::string& replay) {
   if (!played_ || play_ || userDir.empty()) return;
-  WaitForWorker();  // (its beat seen to its end: the file has it already, Record)
+  WaitForWorker();  // (its beat seen to its end: the file's caller flushed or closed it, FlushReplay, CloseReplayFile)
   std::string why;
   const auto header = ReadReplayHeader(replay, &why);
   if (!header || ReplayBeats(replay, header->streamOffset) != played_->beats) return;  // (not this game's, or not all of it)
@@ -2598,8 +2598,8 @@ void GameSession::WriteReplayFromStream(const SessionDescription& session, const
 void GameSession::Record(const std::string& bytes) {
   if (bytes.empty()) return;
   if (SavesOn()) orders_ += bytes;
-  // (each on its own thread, at once: a game that ends badly keeps what it had, and a busy drive does not hold the
-  // picture: record_file.h)
+  // (each on its own thread, at once: a game that crashes keeps what it had, and a busy drive does not hold this thread
+  // here: record_file.h)
   for (RecordFile* f : {replay_.get(), recordReplay_.get(), stream_.get()})
     if (f) f->Write(bytes);
 }
@@ -3000,13 +3000,12 @@ void GameSession::EndProof(const Sim* sim, bool replayGoesOn) {
 }
 
 void GameSession::FlushReplay() {
+  // (first the beat that runs, or the load's beats, which record too: LoadAhead)
+  WaitForWorker();
   if (replay_) replay_->Flush();
   // (the proof's file: on this thread, the frames' one, with no beat running: beats start only from here, so no Beat
   // writes the file while it is flushed)
-  if (proof_ && !proof_->comparing && proof_->g) {
-    WaitForWorker();
-    proof_->g->Flush();
-  }
+  if (proof_ && !proof_->comparing && proof_->g) proof_->g->Flush();
 }
 
 GameSession::ReplayProof GameSession::ReplayProofNow() const {

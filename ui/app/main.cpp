@@ -33,6 +33,7 @@
 #include "app/backdrop.h"
 #include "app/game_session.h"
 #include "app/menu_flight.h"
+#include "app/record_file.h"
 #include "app/interface_scripts.h"
 #include "app/stock_builds.h"
 #include "app/window.h"
@@ -467,10 +468,16 @@ int main(int argc, char** argv) {
   // (and a freeze leaves one too, written from outside by a second run of this program once the main loop has stood
   // for ten seconds: <the crash dump's name without .dmp>.freeze.dmp, user/freeze_dump.h)
   if (dumpName.size() > 4) ui::SetFreezeDumpFile(dumpName.substr(0, dumpName.size() - 4) + ".freeze.dmp");
-#ifdef MOHO64UI_WORLD_PICTURE
   // (at a crash, after the crash's own lines and before the dump: a line the renderer was half-way through printing
-  // on the crashing thread goes into the log too; the engine's batch 168 for the renderer's request 79)
-  CrashSetBeforeReport(render::LogFlush);
+  // on the crashing thread goes into the log too; the engine's batch 168 for the renderer's request 79. And the game's
+  // replay gets its last orders, at most 5 s waited for: record_file.h)
+  CrashSetBeforeReport([] {
+#ifdef MOHO64UI_WORLD_PICTURE
+    render::LogFlush();
+#endif
+    ui::RecordFile::WaitForAll(5000);
+  });
+#ifdef MOHO64UI_WORLD_PICTURE
   // The compiled shaders that came with the build (ui/REQUESTS.md 58, render 250bd4fd; Chris, 2026-11-20: "Yeah ask
   // the renderer about the first start"): a first start with no shaders stored compiled 411 of them inside its first
   // frames, 192 s to a moving picture; with this folder none, 18.5 s (the renderer's numbers). The folder
