@@ -19,7 +19,7 @@ Chris, 2026-12-07: "Yes, switch on". `MOHO64UI_SAVES=0` switches it off for a te
 - **In the file beside the simulation:** the replay header, the mods, the focus army and the speed (the text, read first);
   every order so far, the sync fields below, the camera, the control groups and an objective's countdown (the data);
   since 2026-12-17 (GitHub issue 20) also the split screen with its right view's camera and the second window's, the camera
-  spots as they were at the save (the profile keeps its own), why no recall may be asked for, and the music: the battle's
+  spots as they were at the save (the profile keeps its own) and FAF's other list of camera positions, why no recall may be asked for, and the music: the battle's
   or the quiet one, its piece and the place in it (`ui/data/hook/lua/UserMusic.lua`). An entry a save does not have is left
   as a new game has it.
 - **Loading** (`LoadSavedGame`, `AskLoad`, `LaunchSaved`): from the main menu, or over a running game, which ends first.

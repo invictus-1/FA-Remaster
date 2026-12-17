@@ -86,6 +86,8 @@ check("a piece the cue does not have: one of its own from the start", ({moho64ui
 check("no such cue: nil", moho64ui_PlaySoundFrom(Sound({Bank = "Music", Cue = "No_Such_Cue"}), piece, 1), nil)
 StopSound(none)
 check("one that is being stopped is nowhere", moho64ui_SoundWhere(none), nil)
+StopSound(none, true)
+moho64ui_SoundMix(500)
 battle = PlaySound(Sound({Bank = "Music", Cue = "Battle"}))
 -- a category's limit (SupCom.xgs; the review of 2026-11-09, toolkit M7): what a full category does with a new sound
 -- is the byte's bits above the low three (Music 0x11: the oldest goes; World 0x01: the new one is not played), and
