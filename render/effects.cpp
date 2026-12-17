@@ -1079,6 +1079,7 @@ const Effects::ShotKind& Effects::ShotKindOf(const Frame& frame, const FrameProj
   auto [at, fresh] = shotKinds_.try_emplace((static_cast<uint64_t>(p.blueprint) << 32) | (static_cast<uint64_t>(p.launcher) << 1) | (p.original ? 1 : 0));
   ShotKind& kind = at->second;
   if (!fresh || !frame.blueprints || p.blueprint >= frame.blueprints->size()) return kind;
+  const auto began = std::chrono::steady_clock::now();
   auto lower = [](std::string text) {
     for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return text;
@@ -1123,6 +1124,7 @@ const Effects::ShotKind& Effects::ShotKindOf(const Frame& frame, const FrameProj
   const float power = harm <= 0 ? 0.35f : std::max(std::sqrt(std::min(harm / 1000.0f, 1.0f)), harm >= 30 && !torpedo ? 0.3f : 0.0f);
   kind.strength = kind.fire ? 1.0f : kind.missile ? 0.4f : power * (torpedo ? 0.5f : 1.0f);
   kind.reach = kind.fire ? 6.0f : kind.missile ? (strategic ? 6.0f : 1.2f + 1.3f * power) : 2.5f + 4.5f * power;
+  const auto filesRead = std::chrono::steady_clock::now();
   if (models_) {  // (the very model the world draws it by: World::AddFrame)
     const bool original = p.original || !ribbons_->remastered;
     const Model* own = unit.empty() || original ? nullptr : models_->ShotByUnit((*frame.blueprints)[p.blueprint], unit);
@@ -1130,15 +1132,17 @@ const Effects::ShotKind& Effects::ShotKindOf(const Frame& frame, const FrameProj
     if (kind.body && !kind.body->ok) kind.body = nullptr;
   }
   static const bool say = std::getenv("MOHO64_DEBUG_SHOTGLOW") != nullptr;
-  if (say) printf("render: shot kind: %s of %s: %s, damage %.0f, strength %.2f, reach %.1f, %zu lights of its own\n", path.c_str(), unit.c_str(),
+  if (say) printf("render: shot kind: %s of %s: %s, damage %.0f, strength %.2f, reach %.1f, %zu lights of its own, %.2f ms for its blueprints and %.2f for its model\n", path.c_str(), unit.c_str(),
                   kind.fire ? "fire" : kind.missile ? "missile" : torpedo ? "torpedo" : effect ? "debris" : "shell", harm, kind.strength, kind.reach,
-                  kind.body ? kind.body->lights.size() : 0);
+                  kind.body ? kind.body->lights.size() : 0, std::chrono::duration<double, std::milli>(filesRead - began).count(),
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - filesRead).count());
   return kind;
 }
 
 // [shotlight] The light of this frame's shots in flight. Of shots flying close together (a salvo) one lights a pace of
 // ground, the strongest, the first of those alike; at most 400 lights.
 void Effects::LightShots(const Frame& frame) {
+  if (!frame.blueprints) return;  // (a frame taken mid-change)
   if (shotKindsRemastered_ != ribbons_->remastered) shotKinds_.clear(), shotKindsRemastered_ = ribbons_->remastered;
   struct Lit {
     uint32_t index;

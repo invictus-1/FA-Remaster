@@ -204,6 +204,7 @@ static Vec3 BrightMean(const std::vector<Vec3>& colors) {
 Vec3 Lights::DrawnGlow(const std::string& ramp, const std::string& picture) {
   auto [kept, fresh] = pictureHues_.try_emplace(picture, Vec3{1, 1, 1});
   if (fresh && !picture.empty()) {
+    const auto began = std::chrono::steady_clock::now();
     DdsImage image;
     std::vector<uint8_t> pixels;
     std::string error;
@@ -224,6 +225,8 @@ Vec3 Lights::DrawnGlow(const std::string& ramp, const std::string& picture) {
       const Vec3 mean = BrightMean(colors);
       kept->second = mean * (1 / std::max({mean.x, mean.y, mean.z, 1e-4f}));
     }
+    static const bool say = std::getenv("MOHO64_DEBUG_SHOTGLOW") != nullptr;
+    if (say) printf("render: shot light: the picture %s read, %.2f ms\n", picture.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
   }
   const Vec3 strongest = RampGlow(ramp), mean = BrightMean(*Ramp(ramp)), hue = kept->second;
   const Vec3 drawn{mean.x * hue.x, mean.y * hue.y, mean.z * hue.z};
