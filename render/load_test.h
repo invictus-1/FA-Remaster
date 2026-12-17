@@ -44,6 +44,10 @@ struct LoadTestSetup {
   // default (their shaders are their own for every kind of surface)
   bool temporalUpscale = false;
   float upscale = 1;
+  // [takewarm] --load-takeover <bundles>: after the first map, its world taken over by a game with these looks (RestartMap, as
+  // the interface takes the menu's flight's); --load-takeover-cold: without WarmShown first (as it was until 2026-12-17)
+  std::string takeover;
+  bool takeoverCold = false;
   bool dayAfterSwap = false;  // [session] --load-day-after: --time-of-day given to <map> only after its swap (the interface's way today)
 };
 

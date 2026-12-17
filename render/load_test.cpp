@@ -184,6 +184,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     phases.push_back({s.mapB, c == 0 ? "b" : ""});
     phases.push_back({s.mapA, c == 0 ? "a2" : ""});
   }
+  if (!s.takeover.empty()) phases.resize(std::min<size_t>(phases.size(), 1));  // [takewarm]
   int failed = 0;
   double letGoMs = 0;  // [loadclock] (the session let go after the map before: in the next map's line)
   for (size_t k = 0; k < phases.size(); ++k) {
@@ -341,6 +342,43 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
       settle(s.switchLooks, &median, &longest);
       printf("render: --load-test: clear water and streams switched to %d: the %d frames after it %.2f ms the median, longest %.2f ms\n", w->water.clearWater, s.switchLooks, median, longest);
       write(("switch" + std::to_string(i)).c_str());
+    }
+    if (k == 0 && !s.takeover.empty()) {  // [takewarm]
+      picture.SetWorldShown(false);  // (the loading screen)
+      settle(10, &median, &longest);
+      looks(s.takeover);
+      const Clock::time_point warming = Clock::now();
+      std::vector<double> behind;
+      if (!s.takeoverCold) {
+        Camera cam;
+        float mw = 0, mh = 0;
+        picture.MapSize(&mw, &mh);
+        cam.target = {mw * 0.5f, 0, mh * 0.5f};
+        cam.target.y = picture.GroundHeight(cam.target.x, cam.target.z);
+        cam.distance = std::max(60.0f, 0.35f * std::min(mw, mh));  // (as `frame` shows it: the game's first camera)
+        cam.pitch = 0.75f;
+        cam.heading = 0.4f;
+        picture.WarmShown(cam, s.timeOfDay, false);
+        while (!picture.ShownWarm() && Ms(warming, Clock::now()) < 300000) behind.push_back(frame(false));
+        if (!picture.ShownWarm()) fprintf(stderr, "render: --load-test: the world shown not warm after 5 minutes\n");
+      }
+      const double warmMs = Ms(warming, Clock::now());
+      if (!picture.RestartMap()) {
+        fprintf(stderr, "render: --load-test: RestartMap refused\n");
+        return 1;
+      }
+      looks(s.takeover);
+      picture.SetWorldShown(true);
+      picture.CameraCut();
+      last = Clock::now();
+      const double one = frame(false), two = frame(false), three = frame(false);
+      settle(240, &median, &longest);
+      const WorldPicture::WarmNumbers n = picture.LastWarmNumbers();
+      printf("render: --load-test: the world taken over with other looks (%s): %.2f s behind the loading screen, %zu frames shown meanwhile, the longest %.1f ms; %d warm frames, "
+             "the longest %.1f ms; then the game's first three frames %.1f, %.1f, %.1f ms, the 240 after them %.2f ms the median, longest %.2f ms\n",
+             s.takeoverCold ? "cold" : "warmed", warmMs / 1000.0, behind.size(), behind.empty() ? 0.0 : *std::max_element(behind.begin(), behind.end()), n.frames, n.longestMs, one, two,
+             three, median, longest);
+      write("takeover");
     }
     letGoMs = 0;  // [loadclock] (told once)
     if (sessionHere) {  // [session] (the game stopped before the next map: its beats are this map's)

@@ -83,7 +83,9 @@ class LoadingDevice final : public gfx::Device {
   // BeginRecording / EndRecording on the loading thread (the world's, which no other thread touches meanwhile); Replay on
   // the frames' thread once EndRecording has returned (the caller hands it over); a recording not replayed is let go of
   // with DropRecording (what it would have let go of stays made: DestroyLeft finds it).
-  void BeginRecording();
+  // [takewarm] `here`: recorded on the frames' thread itself, between frames, for a world drawn already (Live), whose warm
+  // frames these are (WorldPicture::WarmShown): what it makes is made at once, its pipelines asked for in the background.
+  void BeginRecording(bool here = false);
   void EndRecording();
   void Replay();
   void DropRecording();
@@ -217,7 +219,7 @@ class LoadingDevice final : public gfx::Device {
   // [mcrec] draws recorded on several threads: the device's own, once the world is drawn; none while it warms (its draws
   // then come here, where SetPipeline leaves out what is not made yet) or before (a world being opened draws nothing)
   int ParallelRecorders() const override {
-    return warming_ || mode_.load(std::memory_order_acquire) != kLive ? 0 : real_->ParallelRecorders();
+    return warming_ || Recording() || mode_.load(std::memory_order_acquire) != kLive ? 0 : real_->ParallelRecorders();
   }
   bool BeginParallel(int count) override { return ParallelRecorders() > 0 && real_->BeginParallel(count); }
   gfx::Recorder* Parallel(int index) override { return real_->Parallel(index); }
@@ -225,7 +227,7 @@ class LoadingDevice final : public gfx::Device {
   // [gpuscenery] the card's own work (card buffers, indirect draws): the device's own once the world is drawn; none while it
   // warms or before (MeshRenderer::cardScenery then draws the scenery as before)
   uint64_t MostShaderBufferBytes() const override { return real_->MostShaderBufferBytes(); }  // [keepdefault]
-  bool IndirectDraws() const override { return !warming_ && mode_.load(std::memory_order_acquire) == kLive && real_->IndirectDraws(); }
+  bool IndirectDraws() const override { return !warming_ && !Recording() && mode_.load(std::memory_order_acquire) == kLive && real_->IndirectDraws(); }
   void UpdateBufferRange(gfx::Buffer buffer, uint32_t offset, const void* data, uint32_t size) override {
     if (IndirectDraws()) real_->UpdateBufferRange(buffer, offset, data, size);
   }
@@ -296,7 +298,8 @@ class LoadingDevice final : public gfx::Device {
     int pipelinesAsked = 0;
   };
   // Whether this call is to be kept (a warm frame being recorded, and this the loading thread).
-  bool Recording() const { return recording_.load(std::memory_order_relaxed) && std::this_thread::get_id() != frames_; }
+  // ([takewarm] or, recorded `here`, the frames' thread)
+  bool Recording() const { return recording_.load(std::memory_order_relaxed) && (std::this_thread::get_id() == frames_) == recordingHere_.load(std::memory_order_relaxed); }
   void Keep(Op op, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0, int32_t e = 0) {
     Call k{op};
     k.a = a, k.b = b, k.c = c, k.e = e;
@@ -309,6 +312,7 @@ class LoadingDevice final : public gfx::Device {
     rec_.calls.push_back(k);
   }
   std::atomic<bool> recording_{false};
+  std::atomic<bool> recordingHere_{false};  // [takewarm] (written by the frames' thread with none being recorded; BeginRecording's `here`)
   Kept rec_;
   std::unordered_map<uint32_t, int> pixelBytes_;  // (the bytes a pixel takes of each texture made here: UpdateTexture's copy; under kept_)
 };
