@@ -498,7 +498,7 @@ class WorldPicture {
   // [clearstream] The streams' clearer look (StreamWater::clear), where a map has streams. On as at first. Set before or after
   // Open; changed in a game, the streams' shaders are made anew in the next frame.
   void SetClearStreams(bool on);
-  // [shipwaves] The waves and foam ships draw after them (Ripples::shipWaves), with the water's ripples. Off as at first. Set
+  // [shipwaves] The waves and foam ships draw after them (Ripples::shipWaves), with the water's ripples. On as at first. Set
   // before or after Open.
   void SetShipWaves(bool on);
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,

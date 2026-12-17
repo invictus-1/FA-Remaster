@@ -75,9 +75,9 @@ class Ripples {
   bool Active() const { return active_; }
   bool On() const { return on_ && !side_; }  // (this frame moves the field on: Update is to be called)
   gfx::Texture Surface() const { return waving_ ? waves.Shown() : surface_; }
-  // [shipwaves] The waves ships draw after them (ship_waves.h), in place of the bumps their hulls put in here. Off by default
-  // until Chris has seen them (viewer --ship-waves). In the surface's fourth part: their foam.
-  bool shipWaves = false;
+  // [shipwaves] The waves ships draw after them (ship_waves.h), in place of the bumps their hulls put in here. The default
+  // (Chris, 2026-12-16: "Yes, default"; viewer --no-ship-waves). In the surface's fourth part: their foam.
+  bool shipWaves = true;
   ShipWaves waves;
   const float* Area() const { return area_; }
   // [shipwaves] Whether the water at (x, z) shows the ships' waves, as of the last picture: 0 no, 1 wholly, between near the

@@ -1227,7 +1227,7 @@ struct Options {
   bool oceanWaves = false;                                     // [ocean] --ocean
   bool oceanLift = false;                                      // [lift] --ocean-lift
   bool shipMotion = true;                                      // [shipmotion] --no-ship-motion
-  bool shipWaves = false;                                      // [shipwaves] --ship-waves
+  bool shipWaves = true;                                       // [shipwaves] --no-ship-waves
   float oceanHeight = 1, oceanGlint = 0.8f, oceanFoam = 1, oceanGlow = 1, oceanTilt = 1.5f;  // --ocean-height, -glint, -foam, -glow, -tilt
   float oceanSparkle = 0;  // [sparkle] --ocean-sparkle (off by default; 0.3 the option's on)
   float unitDetail = 1;    // [detail] --unit-detail
@@ -1719,7 +1719,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ocean-lift") o->oceanWaves = o->oceanLift = true;  // [lift]
     else if (a == "--ship-motion") o->shipMotion = true;  // [shipmotion] (as it is by itself)
     else if (a == "--no-ship-motion") o->shipMotion = false;  // [shipmotion]
-    else if (a == "--ship-waves") o->shipWaves = true;  // [shipwaves]
+    else if (a == "--ship-waves") o->shipWaves = true;  // [shipwaves] (as it is by itself)
     else if (a == "--no-ship-waves") o->shipWaves = false;  // [shipwaves]
     else if (a == "--stream-water") o->streamWater = true;  // [stream]
     else if (a == "--ground-cover") o->groundCover = true;
