@@ -148,6 +148,8 @@ void Motion::Begin(View* view, float x, float y, bool reset) {
   shift.m[1][3] = -2 * y / static_cast<float>(view->height);
   const Mat4 shifted = shift * plain;
   if (x != 0 || y != 0) view->SetMatrix(shifted);
+  view->jitterX = tellViews ? shift.m[0][3] : 0;  // [shoreline]
+  view->jitterY = tellViews ? shift.m[1][3] : 0;
   back_ = Inverse(shifted);
 }
 

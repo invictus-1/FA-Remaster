@@ -2833,7 +2833,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
-  if (temporalNow_) screenView_.SetMatrix(motion.Now());  // (icons, bars and what is picked: without the jitter)
+  if (temporalNow_) screenView_.SetMatrix(motion.Now()), screenView_.jitterX = screenView_.jitterY = 0;  // (icons, bars and what is picked: without the jitter)
   if (screenWidth_ != view.width || screenHeight_ != view.height) {
     screenView_.width = screenWidth_;
     screenView_.height = screenHeight_;
