@@ -855,6 +855,21 @@ local looks = {
         },
     },
     {
+        -- the renderer's Water::clearWater (Chris, 2026-12-16: the new water by default, the old one kept as a choice)
+        title = "Clear Water",
+        key = 'remaster_clear_water',
+        tip = "Clearer shallows you can see the bed through. With Weather Effects on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_clear_water"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's World::unitDetail (render 5ee436a; Chris: a factory's side 'feels too low res')
         title = "Close-up Detail",
         key = 'remaster_unit_detail',
@@ -1136,7 +1151,7 @@ local remasterSections = {
                        'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks',
                             'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
-    { "Water", { 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
+    { "Water", { 'remaster_clear_water', 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
                             'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',

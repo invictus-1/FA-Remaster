@@ -345,6 +345,17 @@ bool Window::SetPointer(const uint32_t* pixels, int width, int height, int hotX,
   return made != nullptr || !pixels;
 }
 
+bool Window::PointerPlace(UiEvent* e) const {
+  HWND hwnd = static_cast<HWND>(hwnd_);
+  POINT p{};
+  RECT inside{};
+  if (!hwnd || holding_ || !GetCursorPos(&p) || WindowFromPoint(p) != hwnd || !ScreenToClient(hwnd, &p) || !GetClientRect(hwnd, &inside) ||
+      !PtInRect(&inside, p))
+    return false;
+  *e = MouseEvent((GetKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) | (GetKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0), MAKELPARAM(p.x, p.y));
+  return true;
+}
+
 void Window::HoldPointer(bool hold) {
   if (hold == holding_ || !hwnd_) return;
   HWND hwnd = static_cast<HWND>(hwnd_);
@@ -670,6 +681,7 @@ void Window::Present(const SoftwareTarget&) {}
 bool Window::SetPointer(const uint32_t*, int, int, int, int) { return false; }
 void Window::HidePointer(bool) {}
 void Window::HoldPointer(bool) {}
+bool Window::PointerPlace(UiEvent*) const { return false; }
 bool Window::HeldMove(int, int, float*, float*) { return false; }
 // The memory the program holds (the stats lines): on Linux its resident pages; elsewhere not known.
 size_t Window::ProcessMemory() {

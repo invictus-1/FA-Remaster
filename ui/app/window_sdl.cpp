@@ -423,6 +423,31 @@ void Window::HidePointer(bool hidden) {
   SetPointer(nullptr, 0, 0, 0, 0);  // (drops the image: the host sets it again when it is shown)
 }
 
+// Where the system can be asked (Mac, X11, Windows) it is: SDL's own place of the mouse is from the events it has seen,
+// 0,0 before the first. Elsewhere (Wayland tells a program nothing of the pointer outside its events) SDL's own, once a
+// window of ours has the mouse; before that: not known.
+bool Window::PointerPlace(UiEvent* e) const {
+  if (!sdl_ || holding_) return false;
+  SDL_Window* w = Sdl(sdl_);
+  float x = 0, y = 0;
+  const char* name = SDL_GetCurrentVideoDriver();
+  const std::string driver = name ? name : "";
+  if (driver == "cocoa" || driver == "x11" || driver == "windows") {
+    int left = 0, top = 0;
+    // (a window of ours in front: else another program's may lie over it)
+    if (!SDL_GetKeyboardFocus() || !SDL_GetWindowPosition(w, &left, &top)) return false;
+    SDL_GetGlobalMouseState(&x, &y);
+    x -= static_cast<float>(left), y -= static_cast<float>(top);
+  } else {
+    if (SDL_GetMouseFocus() != w) return false;
+    SDL_GetMouseState(&x, &y);
+  }
+  int width = 0, height = 0;
+  if (!SDL_GetWindowSize(w, &width, &height) || x < 0 || y < 0 || x >= static_cast<float>(width) || y >= static_cast<float>(height)) return false;
+  *e = MouseEvent(x, y);
+  return true;
+}
+
 void Window::HoldPointer(bool hold) {
   if (hold == holding_ || !sdl_) return;
   SDL_Window* w = Sdl(sdl_);

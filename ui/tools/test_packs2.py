@@ -568,7 +568,18 @@ def test_world():
           and any(n.endswith("STOCK_BUILDS.json") for n in names),
           f"STOCK_BUILDS.json: its blueprint left out (not even in the record), the file itself packed, stock_builds 1 ({code})")
     code, text = pkg("publish", "--packs", os.path.join(out, "sb.fapack"), "--out", mk("pub_sb"), "--part-bytes", str(1 << 20))
-    check(code != 0 and "STOCK_BUILDS" in text, "publish refuses a pack with blueprints to build (no build step yet)")
+    code2, text2 = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "x.fapack"), "--except-files",
+                       "*STOCK_BUILDS.json", "--made", MADE)
+    check(code2 != 0 and "nothing would build its blueprints" in text2, "STOCK_BUILDS.json left out by --except-files: refused")
+    code2, text2 = pkg("pack", "--kind", "maps", "--from", jm, "--out", os.path.join(out, "part.fapack"), "--files", "*.scmap", "--made", MADE)
+    pi, _ = listing(os.path.join(out, "part.fapack")) if code2 == 0 else ({}, None)
+    check(code2 == 0, f"a part of the map without its blueprints to build needs no STOCK_BUILDS.json ({code2})" + ("" if code2 == 0 else ": " + text2[-300:]))
+    with zipfile.ZipFile(os.path.join(out, "part.fapack")) as z, zipfile.ZipFile(os.path.join(out, "lost.fapack"), "w") as y:
+        for i in z.infolist():  # (a pack of an earlier package.py: blueprints left out, nothing to build them from)
+            y.writestr(i, json.dumps(dict(json.loads(z.read(i)), stock_builds=1)) if i.filename == "pack.json" else z.read(i))
+    code2, text2 = pkg("publish", "--packs", os.path.join(out, "lost.fapack"), "--out", mk("pub_lost"), "--part-bytes", str(1 << 20))
+    check(code2 != 0 and "holds no STOCK_BUILDS.json" in text2, "publish refuses a pack whose blueprints nothing would build")
+    check(code == 0, f"publish takes a pack whose blueprints the program builds at its start ({code})" + ("" if code == 0 else ": " + text[-300:]))
     for bad, why in (({"env/nosuch_prop.bp": builds["env/fafrock_prop.bp"]}, "no such file"),
                      ({"env/fafrock_prop.bp": {"set": {}, "unset": []}}, "no \"base\""),
                      ({"env/fafrock_prop.bp": {"base": "/x.bp", "set": {"a b": 1}, "unset": []}}, "dotted field names"),

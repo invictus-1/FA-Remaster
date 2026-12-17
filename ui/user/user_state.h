@@ -829,6 +829,9 @@ struct LookSettings {
   //    steepest wave faces looked down on catch the sky, so small glints show where the camera looks too; off: as
   //    before. OFF unless chosen (renderer 7617828, Chris 2026-11-06: the sea is better without it); on = 0.3.
   //    Console remaster_sea_sparkle 0|1.
+  //  - clearWater (Water::clearWater 15 / 0, [clearwater]; Chris, 2026-12-16: "Yes, make it default", the old one kept as
+  //    an option): shallows as clear water over their bed, the waves' net of light on it, the wind's lanes, crossing
+  //    waves; off: the water as before. In no preset. Console remaster_clear_water 0|1.
   //  - unitDetail (World::unitDetail 1 / 0, render 5ee436a; Chris, a factory's side 'feels too low res'): a grain finer
   //    than a texel in a remastered unit's paint and relief where its textures are magnified (the nearest zoom only;
   //    none at play zoom); off: as before. Console remaster_unit_detail 0|1.
@@ -867,7 +870,7 @@ struct LookSettings {
   //    off: as an ordinary unit. stealthLook (World::stealthLook, ours): the player's own and allied units hidden from
   //    radar in a faint veil; off: as ever. Consoles remaster_cloak_look 0|1, remaster_stealth_veil 0|1.
   bool oceanGlitter = true, shoreSoak = true, remasteredGate = true, ghostLook = true, guideOverGrass = true;
-  bool cloakLook = true, stealthLook = true, seaSparkle = false, unitDetail = true, fineMetal = true;
+  bool cloakLook = true, stealthLook = true, seaSparkle = false, clearWater = true, unitDetail = true, fineMetal = true;
   int cloudLayout = 1;
   bool stormCells = true, starryNight = true;
   // warpInColours (World::warpInColours, the renderer's request 67): a commander's warp-in in its faction's colours;

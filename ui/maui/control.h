@@ -250,6 +250,12 @@ class UiManager {
   // and mouseY are that head's pixels. INFERRED (the original: one event mapper per head window, its own root frame
   // at [mapper+0x2c], 0x7a4ab2).
   int mouseHead = 0;
+  // The mouse was reported at all. Until then mouseX, mouseY (0,0) are no place: nothing is under the mouse and no
+  // screen's edge is reached (GitHub issue 19: a new game's view slid to the top left until the mouse was first moved).
+  // A window says where the pointer stands while the interface has heard no event of the mouse itself (PointerStands,
+  // input.h); mouseHeard: it has, and goes by the events from then on.
+  bool mouseKnown = false;
+  bool mouseHeard = false;
   int draggerRef = LUA_NOREF;              // the active dragger's script table (PostDragger), if any
   int draggerKey = 0;                      // the key code whose release ends it
   Control* engineDragger = nullptr;        // a control dragging by itself (an edit field's mouse selection)

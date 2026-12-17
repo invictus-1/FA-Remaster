@@ -629,7 +629,8 @@ int main(int argc, char** argv) {
     if (!vfs.Mount(folder, "/maps")) Logf(LogLevel::Warning, "moho64ui: --maps %s: no such folder", folder.c_str());
   }
   // (a map's blueprints that its pack could not bring, made from the player's own game files: app/stock_builds.h)
-  ui::MountStockBuilds(ui::MakeStockBuilds(vfs, false, nullptr), &vfs);
+  const std::vector<ui::StockBuild> stockBuilds = ui::MakeStockBuilds(vfs, false, nullptr);
+  ui::MountStockBuilds(stockBuilds, &vfs);
   for (const std::string& folder : moreMods) {
     if (!vfs.Mount(folder, "/mods")) Logf(LogLevel::Warning, "moho64ui: --mods-folder %s: no such folder", folder.c_str());
   }
@@ -864,8 +865,11 @@ int main(int argc, char** argv) {
   if (session.numberTables) cfg.sessionFileNow = [&session] { return session.TableFile(); };
   session.replayMaps = moreMaps;
   session.scanInit = o.init;  // (the replay timeline's scan mounts the game as this program did)
-  session.scanFolders = o.folders;
+  // (with the same answers, so that both mount the same folders: in an installed copy the init file's LOCAL_APPDATA is
+  // ours there too, and its rule to empty the original's shader cache, which the engine blocks, finds nothing to try)
+  session.scanFolders = initAnswers;
   if (!m28Variant.empty()) session.scanMounts.push_back({m28Variant, "/mods/m28-variant"});
+  for (const ui::StockBuild& b : stockBuilds) session.scanMemoryFiles.push_back({b.path, b.text});
   session.remastersModsRoot = remastersModsRoot;
   // (a mod's remasters are mounted in the launch call itself, a frame before the wait for the two reader threads
   // at the load below: they are waited for there first, and the wait's length said when there was one)
@@ -878,6 +882,7 @@ int main(int argc, char** argv) {
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   };
   for (const auto& [folder, at] : modFixes) session.scanMounts.push_back({folder, at});
+  for (const std::string& folder : moreMods) session.scanMounts.push_back({folder, "/mods"});
   session.scanTicks = scanTicks;
   cfg.launchSession = [&session](lua_State* L, int config, std::string* why) { return session.Launch(L, config, why); };
   cfg.launchNetworkSession = [&session](lua_State* L, int config, net::LobbyCore* lobby, std::string* why) {

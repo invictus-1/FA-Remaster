@@ -8,6 +8,10 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-16", lines = {
+        "Clearer water: shallows you can see through, with the waves' net of light on the bed. The earlier water is still there: Options > Remastered > Clear Water, Off.",
+        "Fixed: in full screen, a new game's view could slide to the top left until the mouse was first moved.",
+    } },
     { date = "2026-12-14", lines = {
         "Fixed: the game could crash in the second match played without closing the program in between.",
         "Selecting something else puts away an order's button or a building in your hand, as in the original. Before, clicks could go on giving orders and select nothing.",

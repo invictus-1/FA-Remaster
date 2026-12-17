@@ -566,6 +566,15 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         NoteWindowScreen(window);
       }
       current().ui().edgeScroll = window.fullScreen;  // the screen's edge moves the view (where the mouse stops at it)
+      if (!current().ui().mouseHeard) {  // (a new interface with the mouse at rest: told where the pointer is)
+        UiEvent at;
+        if (window2 && window2->PointerPlace(&at)) {  // (first: an owned window lies over its owner)
+          at.head = 1;
+          PointerStands(current().L(), current().ui(), at);
+        } else if (window.PointerPlace(&at)) {
+          PointerStands(current().L(), current().ui(), at);
+        }
+      }
       window.LockMouse(LockCursor().on);       // the player's "Lock Fullscreen Cursor To Window"
       {
         MOHO_LAYER_ZONE(Ui, "ui: the interface's step (scripts, the beat's sync)");
