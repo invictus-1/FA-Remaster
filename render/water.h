@@ -22,6 +22,10 @@ class Water {
   // [m1foam] The shore's foam of the map's look file (map_look.h; World::Open sets it before Load): 1, 2 or 3 puts its block
   // into the modern water's shaders and gives them the mode in groundInfo.z; 0 (none) leaves both as before.
   int shoreFoam = 0;
+  // [clearwater] ON by default (Chris, 2026-12-16, on the films beside the old water: "the new looks really good"; 0: the
+  // water as before): clear_water.h, its pieces by their bits (1 the shallows' optics, 2 the waves' net of light on
+  // the bed, 4 the wind's lanes, 8 crossing waves; 15 all). Built into the modern pipelines (KeepVariants). Viewer --clear-water [bits].
+  int clearWater = 15;
   Water(gfx::Device* device, TextureCache* textures) : ripples(device), surf(device), ocean(device), device_(device), textures_(textures) {}
 
   // Ripples on the modern look's water (ripples.h; World::waterRipples): a splash at (x, z), `radius` world units
@@ -150,6 +154,7 @@ class Water {
   gfx::Pipeline pipeline_, modern_;
   gfx::Pipeline modernRipples_;  // (the modern water reading the ripples' field: made the first time it is wanted)
   bool ripplesTried_ = false;
+  int clearWaterBuilt_ = 15;  // [clearwater]
   bool mirrorFineBuilt_ = true;  // [mirrorfine] (the mirror's way the modern pipelines were made with)
   bool ownEdgeBandBuilt_ = true;  // [edgesea] (and the edge's band)
   int mirrorGrainBuilt_ = 0;      // [mirrorgrain] (and the mirror's trials)

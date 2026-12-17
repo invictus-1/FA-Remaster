@@ -1241,6 +1241,7 @@ struct Options {
   bool seaMirrorStrong = true;                                 // [seamirror] --sea-mirror-plain: false
   bool soakOld = false;                                        // [soakfix] --soak-old
   bool mirrorFine = true;                                      // [mirrorfine] --no-mirror-fine
+  int clearWater = -1;                                         // [clearwater] --clear-water <bits> (clear_water.h: 15 all; 0 the old water; -1 the water's own, 15)
   int mirrorGrain = -1;                                        // [mirrorgrain] --mirror-grain <bits> (-1: the water's own, 9); --rain-tilt-fade 1, --mirror-fresnel-calm 2, --mirror-true-slopes 4, --mirror-fresnel-footprint 8 add to none
   float mirrorFoot[6] = {-1, 0, 0, 0, 0, 0};                   // [mirrorgrain] --mirror-fresnel-footprint a,b,length,view,low,lower (-1: the water's own)
   std::string surfTest;                 // --surf-test
@@ -2281,6 +2282,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--inspect") o->inspect = v;
     else if (a == "--mist") o->mist = static_cast<float>(atof(v));
     else if (a == "--focus") o->focus = atoi(v);
+    else if (a == "--clear-water") o->clearWater = std::clamp(atoi(v), 0, 15);  // [clearwater]
     else if (a == "--mirror-grain") o->mirrorGrain = atoi(v);  // [mirrorgrain]
     else if (a == "--allies") {  // [pausemark2] (checks)
       for (const char* s = v; *s;) {
@@ -3004,6 +3006,7 @@ int main(int argc, char** argv) {
     world.surroundAhead = opt.surroundAhead;
     // [mirrorfine] [edgesea] (built into the water's pipelines, made as the map opens: Water::KeepVariants)
     world.water.mirrorFine = opt.mirrorFine;
+    if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;  // [clearwater]
     if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;  // [mirrorgrain]
     if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
     if (opt.surroundEdgeBandWater >= 0) world.water.ownEdgeBand = opt.surroundEdgeBandWater > 0;
@@ -3092,6 +3095,7 @@ int main(int argc, char** argv) {
   world.water.strongMirror = opt.seaMirrorStrong;  // [seamirror]
   world.water.soakFixed = !opt.soakOld;           // [soakfix]
   world.water.mirrorFine = opt.mirrorFine;        // [mirrorfine]
+  if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;        // [clearwater]
   if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;      // [mirrorgrain]
   if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
   world.water.ocean.tilt = opt.oceanTilt;

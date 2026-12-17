@@ -12,6 +12,7 @@
 #include "fx_mirror.h"
 #include "json.h"
 #include "lighting.h"
+#include "clear_water.h"  // [clearwater]
 #include "map_look.h"  // [m1foam]
 #include "ocean.h"
 #include "ray_scene.h"
@@ -1520,10 +1521,12 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
+  const std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)
   ApplySetonsAstraMisc(&modern, AstraMiscPart::kWater, astraMap);  // [setonsastra] (nothing when off)
   ApplyShoreFoam(&modern, shoreFoam);  // [m1foam] (nothing when off)
+  ApplyClearWater(&modern, clearWaterBuilt_, ocean);  // [clearwater] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = winter ? (ripples ? "water, modern, ripples, winter" : "water, modern, winter") : ripples ? "water, modern, ripples" : "water, modern";
   if (surf) pd.name = winter ? (ripples ? "water, modern, ripples, winter, surf" : "water, modern, winter, surf") : ripples ? "water, modern, ripples, surf" : "water, modern, surf";
@@ -1541,6 +1544,11 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   pd.alphaWrite = false;
   pd.depthTest = false;
   pd.depthTarget = false;
+  gfx::Pipeline made = device_->CreatePipeline(pd, error);
+  if (made || modern == plain) return made;
+  // [splicefall] (what was laid into the source does not compile: the water as it is without it, not no water at all)
+  fprintf(stderr, "render: the water's added looks do not compile (%s): drawn without them (%s)\n", pd.name, error ? error->c_str() : "");
+  pd.vertexSource = pd.pixelSource = plain;
   return device_->CreatePipeline(pd, error);
 }
 
@@ -1550,17 +1558,19 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
 // (the ones of the variants made the first time they are wanted: when next wanted). Called first by every Prepare and
 // by DrawWith.
 void Water::KeepVariants() {
-  if (!modern_ || (mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ &&
+  if (!modern_ || (mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && clearWater == clearWaterBuilt_ &&
                    std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_)))
     return;
   const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_;
   const int wasGrain = mirrorGrainBuilt_;  // [mirrorgrain]
+  const int wasClear = clearWaterBuilt_;   // [clearwater]
   float wasFoot[6];
   std::copy(mirrorFootBuilt_, mirrorFootBuilt_ + 6, wasFoot);
   std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
   mirrorFineBuilt_ = mirrorFine;
   ownEdgeBandBuilt_ = ownEdgeBand;
   mirrorGrainBuilt_ = mirrorGrain;
+  clearWaterBuilt_ = clearWater;
   std::string why;
   gfx::Pipeline again = ModernPipeline(false, &why);
   if (!again) {
@@ -1568,6 +1578,7 @@ void Water::KeepVariants() {
     mirrorFine = mirrorFineBuilt_ = wasFine;  // (kept as they were made)
     ownEdgeBand = ownEdgeBandBuilt_ = wasBand;
     mirrorGrain = mirrorGrainBuilt_ = wasGrain;
+    clearWater = clearWaterBuilt_ = wasClear;
     std::copy(wasFoot, wasFoot + 6, mirrorFoot);
     std::copy(wasFoot, wasFoot + 6, mirrorFootBuilt_);
     return;
@@ -1675,6 +1686,7 @@ bool Water::Load(const MapData* map, std::string* error) {
     mirrorFineBuilt_ = mirrorFine;  // [mirrorfine]
     ownEdgeBandBuilt_ = ownEdgeBand;  // [edgesea]
     mirrorGrainBuilt_ = mirrorGrain;  // [mirrorgrain]
+    clearWaterBuilt_ = clearWater;    // [clearwater]
     std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
     pipeline_ = PlainPipeline(error);
     if (!pipeline_) return false;
