@@ -35,6 +35,19 @@ gfx::TextureDesc DdsImage::Desc() const {
   return d;
 }
 
+void SkipLargeMips(DdsImage* image, int most) {  // [shotlight]
+  if (image->layers != 1 || !image->data) return;
+  while (image->mips > 1 && std::max(image->width, image->height) > most) {
+    const size_t bytes = ImageBytes(image->format, image->width, image->height);
+    if (bytes >= image->dataSize) return;
+    image->data += bytes;
+    image->dataSize -= bytes;
+    image->width = std::max(1, image->width >> 1);
+    image->height = std::max(1, image->height >> 1);
+    --image->mips;
+  }
+}
+
 bool DecodeRgba(const DdsImage& image, int layer, std::vector<uint8_t>* out) {
   const int w = image.width, h = image.height;
   if (layer < 0 || layer >= image.layers || !image.data) return false;

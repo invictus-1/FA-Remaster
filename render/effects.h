@@ -22,6 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "bp_reader.h"  // [shotlight]
 #include "decals.h"
 #include "tracks.h"
 #include "frame.h"
@@ -140,6 +141,17 @@ class Effects {
   // ramp says, as before (the viewer's --shot-light-brightest).
   bool shotHue = true;
   float shotLight = 1.0f;  // how strong those are (0: none)
+  // [shotlight] (Chris, 2026-12-17: some shots' light on the sea is too bright, and it should fit the shot: "a small missile
+  // only has thrust from behind so the entire bottom of it shouldn't light up everything vs say battleship cannon projectiles
+  // that will shine below since they are flaming hot"; a red shot's light red, "or a mix of the thrust is white but the trail
+  // is red".) Each shot by its kind: a shell's light as strong and as far as its weapon's damage says, a missile's only the
+  // flame behind it, in a cone out of its nozzle, the light of its trail apart, fainter and behind; each in the colour of what
+  // is drawn (Lights::DrawnGlow). False: one and the same light to all sides for every shot, as before (the viewer's
+  // --shot-light-same).
+  bool shotKinds = true;
+  void ForgetShotKinds() { shotKinds_.clear(); shotHarm_.clear(); }  // (the looks changed: other models; the world says so)
+  // (a blueprint by its file's path, or a unit's by its id; the world sets it)
+  std::function<bool(const std::string& what, BpValue* out)> readBlueprint;
   // [fxstill] An emitter hung on a unit that is near no view (nearView: the world says, by the last frame's views, a place
   // and a size) and is seen or unseen by the army as when the emitter was last placed is left as it is: not placed anew
   // from its bone, not asked whether it still runs. That is, where the unit stands as it stood then; and where it has
@@ -225,6 +237,7 @@ class Effects {
     int8_t glows = -1;
     bool glowTracers = false;  // (a trail's: whether hot tracers were on when it was looked up)
     Vec3 glowColor;
+    bool glowDrawn = false;    // [shotlight] (glowColor is of what is drawn: looked up with shotKinds on)
     std::string faction;       // beams and trails: whose blueprint they play (FactionOf)
     bool buildBeam = false;    // (buildfx) a build beam (BuildEffects::IsBuildBeam)
     bool unlistedUnseen = false;  // [fogbeam] made on an entity in no list where the army did not see (hidden while so)
@@ -268,6 +281,7 @@ class Effects {
     Vec3 glowColor{0, 0, 0};
     float glowScale = 0;
     bool glowScaled = false;  // (an emitter's: its scale counts too)
+    bool glowTrail = false;   // [shotlight] (a trail's)
   };
   struct StepAt {
     uint32_t id;
@@ -346,8 +360,21 @@ class Effects {
     Vec3 color;
     float scale = 1;
     int count = 0;
+    Vec3 trail{0, 0, 0};  // [shotlight] (shotKinds: its trails' apart, `color` what glows on it)
   };
   std::unordered_map<uint32_t, ShotGlow> shotGlow_;
+  // [shotlight] what a kind of shot lights by (blueprint and the unit that fired it), worked out the first time it flies
+  struct ShotKind {
+    bool missile = false;
+    bool fire = false;  // a nuke's own fires (effect entities that fly): lit as ever, to all sides
+    float strength = 0.35f, reach = 3.5f;
+    const Model* body = nullptr;
+  };
+  std::unordered_map<uint64_t, ShotKind> shotKinds_;
+  std::unordered_map<uint32_t, std::vector<std::pair<std::string, float>>> shotHarm_;  // a unit's weapons: the shot's file, its damage
+  bool shotKindsRemastered_ = true;
+  const ShotKind& ShotKindOf(const Frame& frame, const FrameProjectile& p);
+  void LightShots(const Frame& frame);
   std::unordered_set<uint64_t> shotCells_;  // squares of ground that have a shot's light this frame
   std::unordered_map<uint32_t, uint32_t> projectileAt_, beamAt_, entityAt_;  // this frame: entity id -> index in the frame's lists
   std::vector<std::string> armyFactions_;  // ArmyFaction's, for the beat armyFactionsTick_

@@ -970,13 +970,17 @@ Particles::Emitter* Particles::Find(uint32_t id) {
   return it == index_.end() ? nullptr : &emitters_[it->second];
 }
 
-bool Particles::Glows(uint32_t emitter, std::string* rampPath, float* scale) const {
+bool Particles::Glows(uint32_t emitter, std::string* rampPath, float* scale, std::string* picture) const {
   auto it = index_.find(emitter);
   if (it == index_.end()) return false;
   const Emitter& e = emitters_[it->second];
   if (!e.blueprint || (e.blueprint->blendMode != 2 && e.blueprint->blendMode != 3) || e.blueprint->rampPath.empty()) return false;
   *rampPath = e.blueprint->rampPath;
   *scale = e.scale;
+  if (picture) {  // [shotlight]
+    *picture = EffectFile(*vfs_, e.blueprint->texturePath, remastered);
+    *rampPath = EffectFile(*vfs_, e.blueprint->rampPath, remastered);
+  }
   return true;
 }
 

@@ -196,7 +196,8 @@ class Particles {
   // file and `scale` how large a script has made it.
   // The scale an emitter was given (1 when it was not, or it is not running).
   float ScaleOf(uint32_t emitter) const;
-  bool Glows(uint32_t emitter, std::string* rampPath, float* scale) const;
+  // [shotlight] `picture` given: its particles' picture (the file drawn), and `rampPath` is then the file drawn, too.
+  bool Glows(uint32_t emitter, std::string* rampPath, float* scale, std::string* picture = nullptr) const;
   // While hidden an emitter throws nothing out, and makes nothing up afterwards (what it hangs on
   // is not seen by whom the picture is for).
   void Hide(uint32_t emitter, bool hidden);

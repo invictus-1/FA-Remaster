@@ -212,6 +212,7 @@
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
+// --shot-light-same  [shotlight] every shot's light the same, to all sides, by its ramp's colour alone, as before
 // --shot-light-brightest  [shothue] a shot's light as its colour ramp says, as before (the Cybran lasers lit the ground white)
 // --bob-threads <n>  [bobahead] 1: the ships' ride on the waves worked out one after another when asked for, as before
 //           12-15; 0 (the default since, [thrdefault]): on the pool, ahead (Ocean::BobsAhead)
@@ -1213,6 +1214,7 @@ struct Options {
   bool lightsAhead = true;              // --lights-ahead, --no-lights-ahead [beside] ([thrdefault])
   int speedTests = 0;                   // --speed-test [speedtest]
   bool effectsFar = false;              // --effects-far [fxfar]
+  bool shotLightSame = false;           // --shot-light-same [shotlight]
   bool shotLightWhite = false;          // --shot-light-brightest [shothue]
   std::string shellLog;                 // --shell-log (shell curve)
   float farStep = -1;                   // --far-step (far step; -1: the frames' own)
@@ -1715,6 +1717,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ride-unseen") o->rideUnseen = true;  // [rideseen]
     else if (a == "--effects-all") o->effectsAll = true;  // [fxstill]
     else if (a == "--effects-far") o->effectsFar = true;  // [fxfar]
+    else if (a == "--shot-light-same") o->shotLightSame = true;  // [shotlight]
     else if (a == "--shot-light-brightest") o->shotLightWhite = true;  // [shothue]
     else if (a == "--surf") o->surf = true;
     else if (a == "--ocean") o->oceanWaves = true;  // [ocean]
@@ -3382,6 +3385,7 @@ int main(int argc, char** argv) {
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
   world.ribbons.tracersEnergy = opt.tracersEnergy;  // [tracerkinds]
   world.effects.trailStart = opt.shellStart;  // [trailstart]
+  world.effects.shotKinds = !opt.shotLightSame;  // [shotlight]
   world.effects.shotHue = !opt.shotLightWhite;  // [shothue]
   world.terrain.richGround = opt.richGround;
   world.worldBeyond = opt.worldBeyond;

@@ -172,14 +172,14 @@ bool Ribbons::Init(std::string* error) {
 // Blendmode adds, without Length is 10 long; a trail's TrailLength is how long a place stays, in
 // ticks; v runs along the band; a beam's RepeatRate and a trail's TextureRepeatRate are repeats of
 // the texture per world unit; UShift and VShift slide a beam's texture, per tick.
-bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* color, const std::string& faction) {
+bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* color, const std::string& faction, std::string* picture) {
   const Kind* kind = Blueprint(blueprint, faction);
   if (remastered && !tries_.empty()) {  // [effectspage]
     if (const auto t = tries_.find(moho::Vfs::Normalize(blueprint)); t != tries_.end() && (!t->second.on || t->second.colored || t->second.strength != 1)) {
       const EffectTry tried = t->second;
       const auto kept = std::move(tries_);
       tries_.clear();
-      const bool glows = tried.on && tried.strength > 0 && Glows(blueprint, rampPath, color, faction);
+      const bool glows = tried.on && tried.strength > 0 && Glows(blueprint, rampPath, color, faction, picture);
       tries_ = kept;
       if (glows && tried.colored) rampPath->clear(), *color = tried.color;
       if (glows && rampPath->empty()) *color = *color * tried.strength;
@@ -195,7 +195,8 @@ bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* c
     *color = Vec3{1.0f, 0.62f, 0.28f};
     return true;
   }
-  if (kind->trail) *rampPath = kind->rampPath;
+  if (picture) *picture = kind->pictureFile;  // [shotlight]
+  if (kind->trail) *rampPath = picture && !kind->rampPath.empty() ? kind->rampFile : kind->rampPath;
   else *color = Vec3{kind->startColor[0], kind->startColor[1], kind->startColor[2]} * (kind->blend == 3 ? 1.0f : std::min(kind->startColor[3] * 4, 1.0f));  // (premultiplied: its colour is weighed already)
   return kind->trail ? !rampPath->empty() : true;
 }
@@ -275,6 +276,8 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
     kind->texture = textures_->Get(EffectFile(*vfs_, v["RepeatTexture"].StringOr(std::string()), remastered), textures_->White());
     kind->ramp = textures_->Get(EffectFile(*vfs_, v["RampTexture"].StringOr(std::string()), remastered), textures_->White());
     kind->rampPath = v["RampTexture"].StringOr(std::string());
+    kind->rampFile = EffectFile(*vfs_, kind->rampPath, remastered);  // [shotlight]
+    kind->pictureFile = EffectFile(*vfs_, v["RepeatTexture"].StringOr(std::string()), remastered);
     kind->blend = BlendKind(static_cast<int>(Number(v["BlendMode"], 3)));
     {
       std::string ramp = kind->rampPath;
