@@ -13,8 +13,9 @@
 //
 // A write that fails (a full drive) is said once in the log; its bytes are dropped and nothing waits for them.
 //
-// Nothing of it lies in the game's own block of memory (core/sim_heap.h), whatever the calling thread works in: one
-// thread at most works in a heap, and a saved game read back replaces the block.
+// Its lists never lie in the game's own block of memory (core/sim_heap.h), whatever the calling thread works in: one
+// thread at most works in a heap, and a saved game read back replaces the block. The object itself lies where it is
+// made: make it outside the block too (simheap::Scope outside(-1), as GameFingerprint::Write).
 #pragma once
 
 #include <condition_variable>

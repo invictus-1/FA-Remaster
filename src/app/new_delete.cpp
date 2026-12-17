@@ -83,6 +83,7 @@ void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcep
 
 void moho::ReturnFreedMemory() {
 #if MOHO64_MIMALLOC && !defined(__APPLE__)
-  mi_collect(true);  // (this thread's own, what ended threads left, and the freed blocks of every thread's)
+  mi_thread_init();  // (a thread that has allocated nothing yet has no heap, and mi_collect would return at once)
+  mi_collect(true);
 #endif
 }

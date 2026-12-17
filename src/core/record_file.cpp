@@ -39,7 +39,12 @@ RecordFile::~RecordFile() {
 void RecordFile::Write(const std::string& bytes) {
   if (bytes.empty()) return;
   const simheap::Scope outside(-1);
-  if (!thread_.joinable()) return Out(bytes);
+  if (!thread_.joinable()) {
+    g_withBytes.fetch_add(1);
+    Out(bytes);
+    g_withBytes.fetch_sub(1);
+    return;
+  }
   {
     std::lock_guard<std::mutex> lock(mutex_);
     waiting_ += bytes;
