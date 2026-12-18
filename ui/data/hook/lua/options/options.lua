@@ -528,7 +528,7 @@ local looks = {
         -- on by default"): taken by the next map opened, as the Texture Detail
         title = "Texture Streaming",
         key = 'remaster_texture_streaming',
-        tip = "Large unit textures load at a smaller size first and reach full size once a unit is seen up close: less graphics card memory, the same picture up close. Off: every texture at full size from the start. Applies from the next map.",
+        tip = "Large unit textures load at a smaller size first and reach full size once a unit is seen up close: less graphics card memory, the same picture up close. On a smaller card late in a big game, some unit textures may stay smaller to keep within its memory. Off: every texture at full size from the start. Applies from the next map.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_texture_streaming"),
