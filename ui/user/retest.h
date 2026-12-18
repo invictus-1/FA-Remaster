@@ -10,7 +10,8 @@
 // "Where" (the screens the item belongs to: menu, lobby, game, replay, options, score, comma separated; empty or no
 // such column: everywhere). Other columns (Chat, Status ...) are left out; a table without a what-column (the keys'
 // sheet "| Key | What it does |") and everything that is no table are skipped. `Backticks` and **bold** lose
-// their marks. The file is read at the start and again when its time or size changes; it is never written.
+// their marks. The file is read at the start and again when its time or size changes (a thread of its own looks once
+// a second: the interface's thread never waits for the drive for it); it is never written.
 //
 // The verdicts go to "<the list's name without .md>.verdicts.md" beside it, written whole at every change (a
 // temporary file, read back, then renamed over the old one: as the preferences are, prefs.cpp SavePreferencesOf):
@@ -36,6 +37,7 @@ bool RetestOn();
 // moho64ui_RetestVerdict(id, "pass" | "fail" | "skip" | nil, note) -> true, or false and why: kept and written at
 //   once. No verdict with a note keeps the note alone (the file's row says "-"); no verdict and no note takes the
 //   row away.
+// moho64ui_RetestReadForTests(): the file looked at now (for a test that changed it).
 // moho64ui_RetestPanel(window | nil): the panel's window while it is open (its controls get the mouse before a dialog
 //   of the game that holds the input: maui/control.h overCapture).
 void RegisterRetestBindings(lua_State* L);

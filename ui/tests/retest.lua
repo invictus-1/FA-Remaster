@@ -138,6 +138,7 @@ if case == "reader" then
     changed = replace(changed, "| Options thing | the Options dialog | options |" .. eol, "")
     changed = changed .. eol .. "## A new group" .. eol .. "| What | How |" .. eol .. "|---|---|" .. eol .. "| New item | new how |" .. eol
     check("the file is written again by the test", moho64ui_WriteFileForTests(list.file, changed), true)
+    moho64ui_RetestReadForTests()  -- (what the watcher does: here at once, not up to a second later)
     local again = moho64ui_RetestList()
     check("the changed file is read again", again.serial, 2)
     each, all = counts(again)
@@ -147,6 +148,7 @@ if case == "reader" then
     check("the row that went", item(again, "Options thing"), nil)
     check("the new group's item", (item(again, "New item") or {}).how, "new how")
     check("an untouched row's id as before", again.groups[2].items[1].id, "b8dfe2cd8c4d4ed0")
+    moho64ui_RetestReadForTests()
     check("no change, no new reading", moho64ui_RetestList().serial, 2)
     LOG("TEST done: " .. failed .. " failed")
     return

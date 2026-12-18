@@ -33,7 +33,8 @@ A list is a Markdown file. The panel reads:
 - An item is known by its heading and its first cell: change either and its verdict no longer finds it (the verdict
   stays in the verdicts file, under the old heading, and is never dropped). The same first cell twice under one
   heading is shown as "... (2)".
-- The file is read again while the program runs whenever it is saved, so a list can be corrected during a session.
+- The file is read again while the program runs whenever it is saved, so a list can be corrected during a session. A thread of its own looks at the file once a second (since 2026-12-17; before, the interface's thread did it
+  twice a second and waited for the drive: up to 9.6 s in one frame while other programs read the drive hard).
 - A `Where` column is worth adding: without it every item is shown on every screen, and "the items for the screen
   you are on" is the whole list.
 
