@@ -139,6 +139,7 @@ function __fxRun(tick)
         if t.wake <= tick then
           local ok, n
           __fxSide = t.side
+          __fxThreadSide(t.side)  -- [standside]
           __fxCurrentThread = t
           if t.args then
             local a = t.args
@@ -1153,6 +1154,9 @@ struct FxEntities::Impl {
   int64_t tick = 0;  // the last tick the threads ran at
   bool spawnOriginal = false;
   int spawnSide = 0;
+  // [standside] each side's look (remastered or the original's), as its units and spawned entities were made: a thread
+  // woken by __fxRun takes its own side's for what it makes (__fxThreadSide)
+  std::map<int, bool> originalOf;
   std::string faction;  // SetFaction
   // the dying units' world (InitUnits)
   bool units = false;
@@ -2302,6 +2306,18 @@ int Prop(lua_State* L) {
   lua_pushnumber(L, e.id);
   return 1;
 }
+// __fxThreadSide(side): [standside] a thread woken by __fxRun makes what it makes (a prop, an entity without a parent, a
+// beam without a unit) on its own side's look: a unit's death thread makes its wreck later, when the stand's last spawning
+// side may be another's (with --fx-compare the remastered unit's wreck was made as the original's)
+int ThreadSide(lua_State* L) {
+  FxEntities::Impl& m = *FxEntities::Impl::Of(L);
+  const int side = static_cast<int>(Num(L, 1));
+  auto it = m.originalOf.find(side);
+  if (it == m.originalOf.end()) return 0;
+  m.spawnSide = side;
+  m.spawnOriginal = it->second;
+  return 0;
+}
 // __fxSetMesh(entity, mesh): a prop given a unit's burnt mesh ("/units/<id>/<id>_mesh_wreck") becomes its wreck
 int SetMesh(lua_State* L) {
   FxEntities::Impl& m = *FxEntities::Impl::Of(L);
@@ -2774,6 +2790,7 @@ bool FxEntities::Init(moho::Vfs* vfs, uint32_t seed, std::string* error) {
     const char* name;
     lua_CFunction f;
   } kFunctions[] = {{"__fxSpawn", SpawnEntity},             {"__fxWatch", Watch},
+                    {"__fxThreadSide", ThreadSide},  // [standside] (here: __fxRun is in kRuntime, which every stand loads)
                     {"__fxBonePos", BonePos},           {"__fxVelocityOf", VelocityOf},
                     {"__fxSpeed", Speed},         {"__fxVelocity", Velocity},
                     {"__fxAccel", Accel},         {"__fxBallistic", Ballistic},
@@ -3059,6 +3076,7 @@ uint32_t FxEntities::AddUnit(const std::string& id, Vec3 at, const UnitPlace& ho
   m.ents.push_back(e);
   m.spawnOriginal = how.original;
   m.spawnSide = how.side;
+  m.originalOf[how.side] = how.original;  // [standside]
   m.SetSide(how.side);
   lua_getglobal(L, "__fxMakeUnit");
   lua_pushnumber(L, e.id);
@@ -3211,6 +3229,7 @@ bool FxEntities::Spawn(const std::string& blueprint, Vec3 at, bool original, std
   Echo echo;
   m.spawnOriginal = original;
   m.spawnSide = side;
+  m.originalOf[side] = original;  // [standside]
   // (made with no parent: its offsets are its place)
   const std::string code = "__fxSide = " + std::to_string(side) + "\n__fxTick = " + std::to_string(m.tick) +
                            "\nlocal obj, started = __fxCreate([[" + blueprint + "]], nil, " + std::to_string(at.x) + ", " +

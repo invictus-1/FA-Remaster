@@ -342,6 +342,7 @@ function __fxWeaponsTick()
       if f.enabled and not f.bp.ManualFire and f.clock == 0 and f.target and (rawget(u, '__fireState') or 0) ~= 1 and
          __fxCanFire(w) and __fxInReach(w) then
         __fxSide = f.side
+        __fxThreadSide(f.side)  -- [standside] (what firing makes without a parent: the firing side's)
         __fxFireNow(w)
       end
     end
