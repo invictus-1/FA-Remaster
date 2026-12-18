@@ -42,6 +42,7 @@ function Collect()
     state.positions = Part("camera positions", function() return import('/lua/ui/game/zoomslider.lua').RemasterPositionsToSave() end)
     state.recall = Part("recall", function() return import('/lua/ui/game/diplomacy.lua').GetCannotRequestRecallReason() end)
     state.music = Part("music", function() return import('/lua/usermusic.lua').RemasterMusicToSave() end)
+    Part("screen", function() import('/moho64ui/lua/savedscreen.lua').Collect(state) end)  -- (what the player saw; savedscreen.lua)
     return rawget(_G, 'moho64ui_keptSync') or {}, state
 end
 
@@ -136,6 +137,7 @@ function Restore(state)
         end
     end) end
     if state.timer then import('/lua/ui/game/timer.lua').SetTimer(state.timer) end
+    Part("screen", function() import('/moho64ui/lua/savedscreen.lua').Restore(state.screen) end)  -- (put back as the interface is shown; savedscreen.lua)
     ForkThread(function()
         -- (the units are known to the interface from the first beat on)
         WaitSeconds(0.5)
