@@ -2872,6 +2872,13 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     m.mapHour = hourNow;
     m.mapWeather = weatherNow;
     std::copy(w.playable, w.playable + 4, m.mapRect);
+    // [minimapframe] a frame LifeBarAnchors began for the next Draw (the interface asks for the anchors while it draws, before
+    // its minimap) is ended unseen first, and that Draw prepares its own: a second frame begun over an open one is never
+    // ended on Vulkan (the game stood still at the first redraw after a load), and the prepared frame was the minimap's view
+    if (m.prepared) {
+      m.device->EndFrame(nullptr, false);
+      m.prepared = false;
+    }
     if (m.shownWarming.recorded) m.WarmShownReplay(false);  // [takewarm] (the world drawn here before it was warm: what was recorded first)
     // the ground: from so far above with so narrow a view that it is as good as a map (of the part
     // that can be played now, when only a part can)

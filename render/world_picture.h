@@ -846,6 +846,8 @@ class WorldPicture {
   // the copy handed out, under the units' icons, as the original's RenderResources draws them (16 pixels across at
   // ui_StrategicIconScale 1: icons.playerScale); the kept ground never has them. True unless given: the deposits' icons
   // show as they did before this switch (the viewer's --picture).
+  // [minimapframe] May come between LifeBarAnchors and the Draw after it (the interface's order): when the ground is drawn
+  // anew, the frame LifeBarAnchors began is ended unseen and that Draw prepares its own (the anchors given stay right).
   const std::vector<uint32_t>& DrawMinimap(int width, int height, bool resourceIcons = true);
   // [spikes] (measurements only: the viewer's --minimap-test) the minimap's ground drawn anew the old way, into the window
   // resized to the minimap's size and back, instead of into the device's picture of its own (SetPhotoWindow). Off.
