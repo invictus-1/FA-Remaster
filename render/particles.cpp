@@ -1388,10 +1388,9 @@ void Particles::Update(double now, const View* view) {
     if (view && e.emitIfVisible && e.ticksDone < last) {
       const float margin = 8 * std::max(1.0f, e.scale);  // how far its particles may be from it and still be seen
       const Vec3 r{margin, margin, margin};
-      // ([lodscale] its distance times the camera's LOD scale, as the original measures an emitter's cutoff by it:
-      // CEfxEmitter::CanSeeCam 0x65c420)
+      // ([fxcutoff] by the original's measure: the view's width at its depth, times the camera's LOD scale; View::CutoffMeasure)
       auto unseenBy = [&](const View& v) {
-        const bool tooFar = e.attached && e.lodCutoff > 0 && Length(e.position - v.eye) * v.lodScale > e.lodCutoff;
+        const bool tooFar = e.attached && e.lodCutoff > 0 && v.CutoffMeasure(e.position) > e.lodCutoff;
         return tooFar || !v.BoxVisible(e.position - r, e.position + r);
       };
       bool unseen = unseenBy(*view);
