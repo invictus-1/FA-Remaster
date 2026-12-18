@@ -3,12 +3,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <map>
 #include <mutex>
 #include <set>
+#include <thread>
 #include <vector>
 
 #include "core/build_stamp.h"
@@ -46,7 +49,8 @@ bool g_on = false;
 std::string g_file, g_verdictsFile;
 std::string g_error;          // why the list could not be read ("" when it was)
 std::vector<Group> g_groups;  // the list as last read
-int64_t g_time = -1;          // its file's time and size then (-1: not there)
+constexpr int64_t kUnread = -2;  // (g_time of a file that was there but could not be read: never a file's time)
+int64_t g_time = -1;          // its file's time and size then (-1: not there; kUnread: there, not readable)
 uint64_t g_size = 0;
 int g_serial = 0;
 std::map<std::string, Verdict> g_verdicts;  // by an item's id
@@ -301,43 +305,112 @@ void ParseVerdicts(const std::string& text) {
   }
 }
 
-// The list read (again) when its file's time or size is not what it was. g_lock held.
+// The list read (again) when its file's time or size is not what it was. NOT under g_lock: the file is asked and read
+// here, which waits as long as the drive does (2026-12-17: up to 9.6 s in one frame while other programs read the
+// drive hard, when the interface's thread asked it twice a second), so the watcher below does it on a thread of its
+// own and only the new list is handed over under g_lock. One reader at a time (g_readLock: the watcher, the first
+// reading, a test's moho64ui_RetestReadForTests), so that one change is read once.
+std::mutex g_readLock;
 void ReadListIfChanged() {
-  const auto stat = hostfs::Stat(g_file);
+  std::lock_guard<std::mutex> reading(g_readLock);
+  std::string file;
+  int64_t seenTime = -1;
+  uint64_t seenSize = 0;
+  bool first = false;
+  {
+    std::lock_guard<std::mutex> hold(g_lock);
+    file = g_file;
+    seenTime = g_time;
+    seenSize = g_size;
+    first = g_serial == 0;
+  }
+  const auto stat = hostfs::Stat(file);
   const int64_t time = stat && !stat->isFolder ? stat->writeTime : -1;
   const uint64_t size = stat && !stat->isFolder ? stat->size : 0;
-  if (g_serial > 0 && time == g_time && size == g_size) return;
-  g_time = time;
-  g_size = size;
-  ++g_serial;
-  g_groups.clear();
-  g_error.clear();
-  const auto text = time < 0 ? std::nullopt : hostfs::ReadFile(g_file);
+  if (!first && time == seenTime && size == seenSize) return;
+  std::vector<Group> groups;
+  std::string error;
+  const auto text = time < 0 ? std::nullopt : hostfs::ReadFile(file);
+  // (a file that is there but could not be read, held by another program, an editor or the drive's sync: its time and
+  // size are not kept, so the next look tries again; said and counted once, not every second)
+  const bool heldBack = !text && time >= 0;
   if (!text) {
-    g_error = "the list " + g_file + " could not be read";
-    Logf(LogLevel::Warning, "moho64ui: the re-test list: %s", g_error.c_str());
-    return;
+    error = "the list " + file + " could not be read";
+    {
+      std::lock_guard<std::mutex> hold(g_lock);
+      if (heldBack && !first && g_error == error && g_time == kUnread) return;  // (still not readable: nothing new)
+    }
+    Logf(LogLevel::Warning, "moho64ui: the re-test list: %s", error.c_str());
+  } else {
+    {
+      std::lock_guard<std::mutex> hold(g_strangersLock);
+      g_strangers.clear();
+    }
+    groups = ParseList(*text);
   }
+  int serial = 0;
+  size_t items = 0;
+  for (const Group& g : groups) items += g.items.size();
+  const size_t count = groups.size();
   {
-    std::lock_guard<std::mutex> hold(g_strangersLock);
-    g_strangers.clear();
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_groups = std::move(groups);
+    g_error = std::move(error);
+    g_time = heldBack ? kUnread : time;
+    g_size = size;
+    serial = ++g_serial;
   }
-  g_groups = ParseList(*text);
+  if (!text) return;
   {
     std::lock_guard<std::mutex> hold(g_strangersLock);
     if (!g_strangers.empty()) {
-      std::string first;
-      for (size_t i = 0; i < g_strangers.size() && i < 5; ++i) first += (i ? ", " : "") + ("\"" + g_strangers[i] + "\"");
+      std::string firstWords;
+      for (size_t i = 0; i < g_strangers.size() && i < 5; ++i) firstWords += (i ? ", " : "") + ("\"" + g_strangers[i] + "\"");
       Logf(LogLevel::Info,
            "moho64ui: the re-test list: %zu word(s) in Where cells are no screen (menu, lobby, game, replay, options, score) and are left out "
            "(the first: %s); an item whose cell names no screen is shown on every screen",
-           g_strangers.size(), first.c_str());
+           g_strangers.size(), firstWords.c_str());
     }
   }
-  size_t items = 0;
-  for (const Group& g : g_groups) items += g.items.size();
-  Logf(LogLevel::Info, "moho64ui: the re-test list %s: %zu items in %zu groups (read %d)", g_file.c_str(), items, g_groups.size(), g_serial);
+  Logf(LogLevel::Info, "moho64ui: the re-test list %s: %zu items in %zu groups (read %d)", file.c_str(), items, count, serial);
 }
+
+// The watcher: once a second it asks the list's file for its time and size, and reads it again when they changed.
+// From --retest to the program's end (its object below ends it: a static, destroyed after main returns).
+struct Watcher {
+  std::mutex lock;
+  std::condition_variable wake;
+  bool stop = false;
+  std::thread thread;
+  void Start() {
+    thread = std::thread([this] {
+      std::unique_lock<std::mutex> hold(lock);
+      while (!wake.wait_for(hold, std::chrono::seconds(1), [this] { return stop; })) {
+        hold.unlock();
+        ReadListIfChanged();
+        hold.lock();
+      }
+    });
+  }
+  // (stopped by StopRetestWatcher at the program's end in order, while the log is still there; the destructor is
+  // for the other ends; the engine's read, 2026-12-17)
+  void Stop() {
+    {
+      std::lock_guard<std::mutex> hold(lock);
+      stop = true;
+    }
+    wake.notify_all();
+    if (thread.joinable()) thread.join();
+  }
+  ~Watcher() { Stop(); }
+};
+Watcher g_watcher;
+
+}  // namespace
+
+void StopRetestWatcher() { g_watcher.Stop(); }
+
+namespace {
 
 void AddRow(std::string& out, const Verdict& v) {
   const char* word = v.verdict == "pass" ? "Pass" : v.verdict == "fail" ? "Fail" : v.verdict == "skip" ? "Skip" : "-";
@@ -430,8 +503,7 @@ void SetString(lua_State* L, const char* key, const std::string& value) {
 
 int l_RetestList(lua_State* L) {
   std::lock_guard<std::mutex> hold(g_lock);
-  if (!g_on) return lua_pushnil(L), 1;
-  ReadListIfChanged();
+  if (!g_on) return lua_pushnil(L), 1;  // (the list as the watcher last read it: nothing is asked of the drive here)
   lua_newtable(L);
   SetString(L, "file", g_file);
   SetString(L, "verdictsFile", g_verdictsFile);
@@ -493,7 +565,6 @@ int l_RetestVerdict(lua_State* L) {
     if (verdict != "pass" && verdict != "fail" && verdict != "skip") return refuse("the verdict is \"pass\", \"fail\", \"skip\" or nil");
   }
   const std::string note = Trim(lua_isstring(L, 3) ? lua_tostring(L, 3) : "");
-  ReadListIfChanged();
   const Item* item = nullptr;
   const Group* group = nullptr;
   for (const Group& g : g_groups)
@@ -558,18 +629,26 @@ void CallPanel(lua_State* L, const char* function, const std::string& argument) 
 }  // namespace
 
 void SetRetestFile(const std::string& file) {
-  std::lock_guard<std::mutex> hold(g_lock);
   if (file.empty()) return;
-  g_on = true;
-  g_file = hostfs::CleanPath(file);
-  // "<name>.md" -> "<name>.verdicts.md" (another ending: ".verdicts.md" after the whole name)
-  const bool md = g_file.size() > 3 && Lower(g_file.substr(g_file.size() - 3)) == ".md";
-  g_verdictsFile = (md ? g_file.substr(0, g_file.size() - 3) : g_file) + ".verdicts.md";
-  ReadListIfChanged();
-  if (const auto text = hostfs::ReadFile(g_verdictsFile)) {
-    ParseVerdicts(*text);
-    Logf(LogLevel::Info, "moho64ui: the re-test verdicts %s: %zu read back", g_verdictsFile.c_str(), g_verdicts.size());
+  {
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (g_on) return;  // (once)
+    g_on = true;
+    g_file = hostfs::CleanPath(file);
+    // "<name>.md" -> "<name>.verdicts.md" (another ending: ".verdicts.md" after the whole name)
+    const bool md = g_file.size() > 3 && Lower(g_file.substr(g_file.size() - 3)) == ".md";
+    g_verdictsFile = (md ? g_file.substr(0, g_file.size() - 3) : g_file) + ".verdicts.md";
   }
+  // (the first reading here, before the first Lua state: the list is there from the start; then the watcher)
+  ReadListIfChanged();
+  {
+    std::lock_guard<std::mutex> hold(g_lock);
+    if (const auto text = hostfs::ReadFile(g_verdictsFile)) {
+      ParseVerdicts(*text);
+      Logf(LogLevel::Info, "moho64ui: the re-test verdicts %s: %zu read back", g_verdictsFile.c_str(), g_verdicts.size());
+    }
+  }
+  g_watcher.Start();
 }
 
 bool RetestOn() {
@@ -577,7 +656,16 @@ bool RetestOn() {
   return g_on;
 }
 
+// moho64ui_RetestReadForTests(): the list's file looked at now, on the caller's thread (as the watcher does once a
+// second), for a test that changed the file and wants the new list without waiting. Nothing without --retest.
+static int l_RetestReadForTests(lua_State* L) {
+  if (RetestOn()) ReadListIfChanged();
+  (void)L;
+  return 0;
+}
+
 void RegisterRetestBindings(lua_State* L) {
+  SetGlobal(L, "moho64ui_RetestReadForTests", l_RetestReadForTests);
   SetGlobal(L, "moho64ui_RetestList", l_RetestList);
   SetGlobal(L, "moho64ui_RetestVerdict", l_RetestVerdict);
   SetGlobal(L, "moho64ui_RetestPanel", l_RetestPanel);

@@ -9,6 +9,8 @@
 --   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --window --size 1920x1080 --session <session_ai_cheats.lua>
 --            --game-lua ui/tests/report_picture.lua --frames 2000000 -- /exit 1
 --   moho64ui ... --stage frontend --window --size 2560x1440 --lua ui/tests/report_picture.lua --frames 2000000 -- /exit 1
+-- /menuwait <seconds> (the front end): wait that long before the picture (default 6), for a picture of the menu's
+-- flight once its map is shown (window_checks.sh wc_menu_wide: a window wider than 16:9, the world beside the film).
 local failed = 0
 local function check(what, got, want)
     if got == want then
@@ -33,7 +35,7 @@ ForkThread(function()
         while WorldIsLoading() or GetGameTimeSeconds() < 12 do WaitFrames(10) end
         WaitFrames(120)
     else
-        WaitSeconds(6)
+        WaitSeconds(tonumber(GetCommandLineArg("/menuwait", 1) and GetCommandLineArg("/menuwait", 1)[1]) or 6)
     end
     check("the host can picture the window", rawget(_G, 'moho64ui_ReportPicture') ~= nil, true)
     check("no picture before the asking", moho64ui_ReportPicture("state"), "none")
