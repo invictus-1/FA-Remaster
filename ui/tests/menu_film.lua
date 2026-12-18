@@ -59,6 +59,7 @@ if case == "game" then
             return
         end
         check("back from the game: only the game's map was begun, none for the menu", info().mapsBegun or 0, data.mapsBegun + 1)
+        check("and the game's world let go of under the film (LetGoOfWorld)", waitFor(5, function() return info().worldShows == "none" end), true)
         LOG("TEST note back on the menu: the window's picture shows " .. tostring(info().worldShows) .. " " .. tostring(info().worldMap))
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
@@ -116,6 +117,8 @@ ForkThread(function()
     ConExecute("remaster_menu_background film")
     check("back to the film", waitFor(3, function() return info().mode == "film" and info().filmShown end), true)
     check("its pictures again", waitFor(5, function() return (info().filmFrames or 0) > 30 end), true)
+    check("the map shown meanwhile let go of (the renderer's LetGoOfWorld): the window's picture shows no world",
+          waitFor(8, function() return info().worldShows == "none" end), true)
     LOG("TEST note the test took " .. string.format("%.1f", moho64ui_WallSeconds() - t0) .. " s")
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()

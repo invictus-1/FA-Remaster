@@ -969,6 +969,7 @@ struct GameSession::WindowPicture {
   // The menus' map begun behind a game's world that is over (ServeWindowMap: the score screen), its lighting bundles
   // held for it (HoldLooks) and the picture's other settings still the game's until it is swapped in.
   bool menuBehindGame = false;
+  bool letGo = false;  // (its world let go of under the film, LetGoOfWorld: the next swap's world switches given again)
   std::string failedGameMap;  // (a game's map the picture could not open: not tried again for that launch)
   bool vsync = true;
   int drawnW = 0, drawnH = 0;  // (the window's size as last drawn: the start camera's aspect, ServeLoad)
@@ -4341,6 +4342,7 @@ void GameSession::ServeWindowMap() {
   if (wp.pending != Kind::Menu || !wp.picture.MapReady() || (wp.menuBehindGame && wp.shows == Kind::Game)) return;
   if (wp.menuBehindGame) StartAfresh(wp.picture, true);
   if (!wp.picture.SwapMap()) return;
+  if (wp.letGo) StartAfresh(wp.picture, false), wp.letGo = false;  // (after LetGoOfWorld: the world's switches given again)
   wp.shows = Kind::Menu, wp.shownMap = wp.pendingMap;
   wp.pending = Kind::None;
   wp.menuBehindGame = false;
@@ -4731,6 +4733,17 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
   if (over != Over::Fade) wp.fadeKept = false;
   keptShown_ = over == Over::Kept;
   filmShown_ = over == Over::Film;
+  // (the film shown over a world the window's picture still holds: the flight's after a live switch, a game's that is
+  // over: that world let go of, its card memory given back over the next frames; the renderer's LetGoOfWorld, the ui's
+  // request 100. Between frames; no beat runs: no game's session here (filmWanted), the flight stopped as the mode left
+  // it, FollowMenuMode; a map opening behind is not here, ServeWindowMap cancelled it)
+  const bool flightIdle = !menuFlight || menuFlight->state() == MenuFlight::State::Idle || menuFlight->state() == MenuFlight::State::Failed;
+  if (filmShown_ && flightIdle && wp.pending == WindowPicture::Kind::None && wp.shows != WindowPicture::Kind::None && p.LetGoOfWorld()) {
+    Logf(LogLevel::Info, "moho64ui: the menu's film: the world the window's picture held (%s) let go of", wp.shownMap.c_str());
+    wp.shows = WindowPicture::Kind::None, wp.shownMap.clear(), wp.shownWith = WindowPicture::OpenedWith{};
+    wp.shownSky = WindowPicture::OpenSky{}, wp.letGo = true;
+    flightShows_ = flightCovering_ = false;
+  }
   if (over != Over::None && (alpha != wp.overAlpha || wp.over != over)) p.SetBackdropLook(alpha), wp.overAlpha = alpha;
   wp.over = over;
   // (the film ended once a game is made or the mode left it: after the picture over the window was given anew above,
