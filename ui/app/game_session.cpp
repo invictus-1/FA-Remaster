@@ -4265,7 +4265,8 @@ void GameSession::OpenWindowPicture() {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!EnsureWindowPicture(false)) return;
   FollowMenuMode();
-  if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->map() != failedMenuMap_)
+  if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
+      menuBackdrop->map() != failedMenuMap_)
     BeginWindowMap(false, menuBackdrop->map());
 #endif
 }
@@ -4277,6 +4278,12 @@ void GameSession::OpenWindowPicture() {
 void GameSession::ServeWindowMap() {
   using Kind = WindowPicture::Kind;
   if (!picture_ && load_ == Load::None) FollowMenuMode();
+  // (the film wants no map: one of the menus' opening behind, begun before the mode changed, is let go of)
+  if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && !menuBackdrop->WantsWindowMap() && windowPicture_ &&
+      windowPicture_->pending == WindowPicture::Kind::Menu) {
+    windowPicture_->picture.CancelMap(), windowPicture_->pending = WindowPicture::Kind::None;
+    Logf(LogLevel::Info, "moho64ui: the menus' map opening behind is not wanted by the film: let go of");
+  }
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
       menuBackdrop->map() != failedMenuMap_) {
     const std::string& want = menuBackdrop->map();

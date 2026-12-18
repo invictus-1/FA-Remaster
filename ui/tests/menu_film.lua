@@ -4,7 +4,8 @@
 --   MOHO64UI_MENU_FILM_DIR=<a folder with menu_1080.mp4 + menu_1080.jpg>
 --   moho64ui --init <init.lua> --prefs <a copy, remaster_menu_background = "film"> --stage frontend --window
 --            --size 1600x900 --lua ui/tests/menu_film.lua --frames 2000000 --log out.log -- /exit 1
--- `-- /filmcase missing` with a folder holding no film: the background falls back to the flight, said why.
+-- `-- /filmcase missing` with a folder holding no film: the background falls back to the flight (Dusk without the flight's
+-- map, as in this run without --maps), said why.
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed". It ends the program.
 local failed = 0
 local function check(what, got, want)
@@ -29,7 +30,8 @@ local case = (GetCommandLineArg("/filmcase", 1) or {})[1] or "film"
 
 ForkThread(function()
     if case == "missing" then
-        check("no film there: the background falls back to the flight", waitFor(10, function() return info().mode == "flight" end), true)
+        -- (the flight, or Dusk where the flight's map is not there: the test's run has no --maps)
+        check("no film there: the background falls back as the flight's does", waitFor(10, function() return info().mode == "flight" or info().mode == "dusk" end), true)
         check("and says why", string.find(info().filmMissing or "", "no film in", 1, true) ~= nil, true)
         check("no film player", info().filmPlayer, false)
         LOG("TEST done: " .. failed .. " failed")
@@ -58,7 +60,7 @@ ForkThread(function()
     check("the film never failed", f.filmWhy or "", "")
     -- the option changed live: the flight (its map begun), and back to the film (its map not needed: the world hidden)
     ConExecute("remaster_menu_background flight")
-    check("the option to the flight: the flight's mode", waitFor(3, function() return info().mode == "flight" end), true)
+    check("the option to the flight: the flight's mode (Dusk: no --maps here)", waitFor(3, function() return info().mode == "flight" or info().mode == "dusk" end), true)
     check("the film's player ended", waitFor(3, function() return info().filmPlayer == false end), true)
     check("the flight's map begun", waitFor(5, function() return (info().mapsBegun or 0) >= 1 end), true)
     ConExecute("remaster_menu_background film")

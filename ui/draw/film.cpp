@@ -187,7 +187,8 @@ void FilmPlayer::Run() {
   auto release = [](auto*& p) {
     if (p) p->Release(), p = nullptr;
   };
-  int width = 0, height = 0;
+  int width = 0, height = 0;    // (the picture shown: the display aperture, e.g. 1920x1080 of a 1920x1088 decoded frame)
+  int offsetX = 0, offsetY = 0, codedH = 0;
   LONG stride = 0;
   // (the size and row step of the pictures as the reader gives them now)
   auto readType = [&]() -> bool {
@@ -200,8 +201,13 @@ void FilmPlayer::Run() {
     UINT32 num = 0, den = 0;
     double rate = 0;
     if (SUCCEEDED(MFGetAttributeRatio(current, MF_MT_FRAME_RATE, &num, &den)) && den) rate = static_cast<double>(num) / den;
+    width = static_cast<int>(w), height = static_cast<int>(h), codedH = height, offsetX = offsetY = 0;
+    MFVideoArea area{};
+    if (SUCCEEDED(current->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area), sizeof area, nullptr)) && area.Area.cx > 0 &&
+        area.Area.cy > 0 && area.OffsetX.value >= 0 && area.OffsetY.value >= 0 && area.OffsetX.value + area.Area.cx <= width &&
+        area.OffsetY.value + area.Area.cy <= height)
+      offsetX = area.OffsetX.value, offsetY = area.OffsetY.value, width = area.Area.cx, height = area.Area.cy;
     current->Release();
-    width = static_cast<int>(w), height = static_cast<int>(h);
     std::lock_guard<std::mutex> g(lock_);
     numbers_.videoW = width, numbers_.videoH = height;
     if (rate > 0) numbers_.frameRate = rate;
@@ -286,15 +292,16 @@ void FilmPlayer::Run() {
     BYTE* bytes = nullptr;
     DWORD length = 0;
     Frame f = TakeFree();
-    const size_t rowBytes = static_cast<size_t>(width) * 4;
+    const size_t rowBytes = static_cast<size_t>(width) * 4, skipBytes = static_cast<size_t>(offsetX) * 4;
     const size_t absStride = static_cast<size_t>(stride < 0 ? -stride : stride);
     if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && SUCCEEDED(buffer->Lock(&bytes, nullptr, &length)) &&
-        length >= absStride * (height - 1) + rowBytes) {
+        length >= absStride * (codedH - 1) + skipBytes + rowBytes) {
       f.pixels.resize(static_cast<size_t>(width) * height);
       f.width = width, f.height = height;
       for (int y = 0; y < height; ++y) {
         // (a negative row step: the rows from the bottom)
-        const BYTE* row = bytes + absStride * static_cast<size_t>(stride < 0 ? height - 1 - y : y);
+        const int line = offsetY + y;
+        const BYTE* row = bytes + absStride * static_cast<size_t>(stride < 0 ? codedH - 1 - line : line) + skipBytes;
         uint32_t* to = f.pixels.data() + static_cast<size_t>(y) * width;
         std::memcpy(to, row, rowBytes);
         for (int x = 0; x < width; ++x) to[x] |= 0xff000000u;  // (the fourth byte is not alpha: opaque)
