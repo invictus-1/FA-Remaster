@@ -266,7 +266,7 @@ void FilmPlayer::Run() {
       at.vt = VT_I8;
       at.hVal.QuadPart = 0;
       const auto s0 = std::chrono::steady_clock::now();
-      const bool sought = SUCCEEDED(reader->SetCurrentPosition(GUID_NULL, at));
+      const bool sought = SUCCEEDED(reader->SetCurrentPosition(GUID{}, at));
       PropVariantClear(&at);
       if (!sought) {
         why = "the video could not start again";
