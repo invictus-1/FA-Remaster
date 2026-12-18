@@ -67,7 +67,7 @@ struct MapData;
 struct Model;
 
 // The water's pass binds its own textures t0 to t8 (water.cpp); the shore field is the next of its own, t9. (Not a new
-// shared slot: the backends' t0 to t45 are the frame's and the passes', gfx.h kTextureSlots.)
+// shared slot: the backends' t0 to t47 are the frame's and the passes', gfx.h kTextureSlots.)
 inline constexpr int kSurfFieldSlot = 9;
 
 // HLSL: the water's modern shader takes it when built with SURF (after the view's and the lighting's blocks, before

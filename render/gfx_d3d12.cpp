@@ -1,8 +1,8 @@
 // Direct3D 12 backend of gfx.h.
 //
 // How it is put together:
-//  - One root signature for every pipeline: four root constant-buffer views (b0..b3), one table of 46
-//    textures (t0..t45) and the fixed samplers.
+//  - One root signature for every pipeline: four root constant-buffer views (b0..b3), one table of 48
+//    textures (t0..t47) and the fixed samplers.
 //  - Per back buffer ("frame slot"): a command allocator, a ring of upload pages for this frame's
 //    constants and dynamic buffers, a share of the shader-visible descriptor heap, and the list of
 //    resources destroyed while it was recorded. All of it is reused when the slot comes round again,

@@ -7,7 +7,7 @@
 //    32-bit float: together with linalg.h's Perspective this keeps precision at strategic-zoom distances.
 //  - Shaders are HLSL source (model 5.1), compiled when a pipeline is created.
 //    Constant buffers: registers b0..b3, set per draw with SetConstants (the data is copied).
-//    Textures: registers t0..t45. Two buffers of plain data (SetShaderBuffer, slots 0 and 1), read
+//    Textures: registers t0..t47. Two buffers of plain data (SetShaderBuffer, slots 0 and 1), read
 //    in a shader as `StructuredBuffer<T> name : register(t0, space1)` and `register(t1, space1)`; a
 //    static buffer bound there (a model's vertices or indices) is read as `ByteAddressBuffer`.
 //    Samplers are fixed:
@@ -36,8 +36,12 @@
 
 namespace render::gfx {
 
-// The texture registers a shader may read, t0 to t45, on both backends ([setonsv123] 44 before: the ground's were all taken).
-inline constexpr int kTextureSlots = 46;
+// The texture registers a shader may read, t0 to t47, on both backends ([setonsv123] 44 before: the ground's were all taken;
+// [snowbake] 46 before 2026-12-18: the snow ground's were all taken again, its baked hollows at t46).
+inline constexpr int kTextureSlots = 48;
+// (Vulkan: the textures at bindings 16 on, the two shader buffers right after them, the six samplers after those;
+// gfx_vulkan.cpp and gfx_vulkan_dxc.cpp both by these)
+inline constexpr int kVulkanBufferBinding = 16 + kTextureSlots, kVulkanSamplerBinding = kVulkanBufferBinding + 2;
 
 struct Buffer {
   uint32_t id = 0;
@@ -144,7 +148,7 @@ struct TargetDesc {
 };
 
 // A compute shader: HLSL, `[numthreads(x, y, z)] void CS(uint3 id : SV_DispatchThreadID)`. It reads
-// constants (b0..b3), textures (t0..t45; a volume as Texture3D), the shader buffers and the fixed
+// constants (b0..b3), textures (t0..t47; a volume as Texture3D), the shader buffers and the fixed
 // samplers as draws do, and writes the storage targets SetStorage binds: `RWTexture2D<float4> out :
 // register(u0)` (RWTexture3D for a volume), u0..u15.
 struct ComputeDesc {
