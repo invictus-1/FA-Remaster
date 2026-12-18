@@ -94,9 +94,19 @@ ForkThread(function()
     local rec = S.recommendation
     LOG("TEST note recommended: " .. tostring(rec and rec.text) .. " | " .. tostring(rec and rec.reason))
     check("the renderer's suggestion is there", rec ~= false and rec ~= nil, true)
-    if rec then
+    -- (the renderer's request 102, 2026-12-18: the advice by the late game's need without what is made ahead, with Texture
+    -- Streaming on by default: 4 GB High with Medium textures; 8 GB High with full textures, the defaults' picture: the
+    -- imitated card has no ray tracing, so Ultra is High there and the strip asks no change)
+    check("the advice counts the streaming chosen", rec and string.find(rec.reason or "", "with texture streaming", 1, true) ~= nil, true)
+    if rec and card > 4096 then
         Choose('texture_level', 0)
         Wait(40)
+        check("at " .. card .. " MB High with full textures recommended (no ray tracing here)", rec.want.remaster_preset == 3 and rec.want.texture_level == 0, true)
+        check("the defaults' Ultra is that picture without ray tracing: the strip asks no change, no button", S.recommendation.differs == false and S.use:IsHidden(), true)
+    elseif rec then
+        Choose('texture_level', 0)
+        Wait(40)
+        check("at " .. card .. " MB: High with Medium textures recommended", rec.want.remaster_preset == 3 and rec.want.texture_level == 1, true)
         check("the defaults are not what is recommended for this card: the strip says so", S.recommendation.differs, true)
         local line = false
         for _, l in S.lines do
