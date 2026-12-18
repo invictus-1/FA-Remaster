@@ -44,7 +44,17 @@ bool Fail(std::string* error, const std::string& reason) {
 }
 
 std::string Message(NSError* error) {
-  return error.localizedDescription.UTF8String ?: "no diagnostic from the driver";
+  std::string out = error.localizedDescription.UTF8String ?: "no diagnostic from the driver";
+  if (NSArray<id<MTLCommandBufferEncoderInfo>>* infos = error.userInfo[MTLCommandBufferEncoderInfoErrorKey]) {
+    for (id<MTLCommandBufferEncoderInfo> info in infos) {
+      if (info.errorState == MTLCommandEncoderErrorStateFaulted || info.errorState == MTLCommandEncoderErrorStateAffected) {
+        out += " [encoder=";
+        out += info.label.UTF8String ?: "?";
+        out += info.errorState == MTLCommandEncoderErrorStateFaulted ? " faulted]" : " affected]";
+      }
+    }
+  }
+  return out;
 }
 
 NSUInteger Align(NSUInteger n, NSUInteger alignment = 256) {
@@ -555,7 +565,13 @@ class MetalDevice final : public Device {
     main_.DrawIndexed(n, first, base, instances);
   }
   void DrawIndexedIndirect(Buffer args, uint32_t offset) override { main_.DrawIndexedIndirect(args, offset); }
-  int ParallelRecorders() const override { return 16; }
+  int ParallelRecorders() const override {
+    // MTLParallelRenderCommandEncoder splits the active TBDR pass and triggers GPU hangs on macOS when child
+    // encoders call useResources: for MTLAccelerationStructure (BLASes). Single-threaded Metal encoding is
+    // both faster on Apple Silicon and hang-free (set MOHO64_METAL_PARALLEL=1 to opt back in).
+    static const bool enable = std::getenv("MOHO64_METAL_PARALLEL") != nullptr;
+    return enable ? 16 : 0;
+  }
   bool BeginParallel(int count) override;
   Recorder* Parallel(int i) override { return i >= 0 && size_t(i) < recorders_.size() ? recorders_[i].get() : nullptr; }
   void EndParallel() override;
@@ -628,6 +644,7 @@ class MetalDevice final : public Device {
   std::string loss_;
   Times times_;
   const char* pendingComputeMark_ = nullptr;
+  const char* lastMark_ = "frame";
   using Garbage = std::vector<std::shared_ptr<void>>;
   Garbage retired_;
   template<class T> void Retire(Table<T>& table, uint32_t key) {
@@ -1184,6 +1201,7 @@ bool MetalDevice::Resume(bool depth) {
     encoderDepth_ = depth;
     Render encoder = [cmd_ renderCommandEncoderWithDescriptor:p];
     if (!encoder) return false;
+    if (lastMark_) encoder.label = @(lastMark_);
     main_.Start(encoder);
     if (pass_.colorAttachments[0].texture) pass_.colorAttachments[0].loadAction = MTLLoadActionLoad;
     if (pass_.depthAttachment.texture) pass_.depthAttachment.loadAction = MTLLoadActionLoad;
@@ -1338,6 +1356,7 @@ void MetalDevice::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
       pendingComputeMark_ = nullptr;
       enc = [cmd_ computeCommandEncoder];
     }
+    if (enc && lastMark_) enc.label = @(lastMark_);
     [enc setComputePipelineState:compute_->compute];
     for (int i = 0; i < 6; ++i) [enc setSamplerState:samplers_[i] atIndex:i];
     BindBuffers(main_.state, nil, enc, shader.lengths);
@@ -1459,6 +1478,7 @@ bool MetalDevice::BeginParallel(int count) {
     Pause();
     parallel_ = [cmd_ parallelRenderCommandEncoderWithDescriptor:pass_];
     if (!parallel_) return false;
+    if (lastMark_) parallel_.label = [NSString stringWithFormat:@"parallel:%s", lastMark_];
     // Metal executes child encoders in creation order, independent of which worker finishes first.
     for (int i = 0; i < count; ++i) {
       Render enc = [parallel_ renderCommandEncoder];
@@ -1571,8 +1591,9 @@ bool MetalDevice::BuildAS(StructureRec& rec, MTLAccelerationStructureDescriptor*
   const NSUInteger scratch = std::max<NSUInteger>(256, refit ? sizes.refitScratchBufferSize : sizes.buildScratchBufferSize);
   if (scratch_.length < scratch) scratch_ = [device_ newBufferWithLength:Align(scratch) options:MTLResourceStorageModePrivate];
   if (!scratch_) return false;
-  id<MTLAccelerationStructureCommandEncoder> enc = [cmd_ accelerationStructureCommandEncoder];
-  if (!enc) return false;
+    id<MTLAccelerationStructureCommandEncoder> enc = [cmd_ accelerationStructureCommandEncoder];
+    if (!enc) return false;
+    enc.label = refit ? @"AS refit" : @"AS build";
   if (!rec.resources.empty()) [enc useResources:rec.resources.data() count:rec.resources.size() usage:MTLResourceUsageRead];
   if (refit)
     [enc refitAccelerationStructure:rec.structure descriptor:desc destination:nil scratchBuffer:scratch_ scratchBufferOffset:0];
@@ -1625,9 +1646,9 @@ bool MetalDevice::MakeScene(Structure* handle, const SceneInstance* instances, u
     desc.usage = MTLAccelerationStructureUsagePreferFastBuild;
     if (allowRefit) desc.usage |= MTLAccelerationStructureUsageRefit;
     rec->scene = desc;
-    if (old) rec->structure = old->structure;
     const bool refit = allowRefit && !rebuild && old && old->scene.instanceCount == n &&
                        (old->scene.usage & MTLAccelerationStructureUsageRefit);
+    if (old && refit) rec->structure = old->structure;
     if (!BuildAS(*rec, desc, refit)) return false;
     if (old) {
       std::lock_guard lock(mutex_);
@@ -1857,7 +1878,13 @@ void MetalDevice::BeginFrame(const float clear[4]) {
     Frame& f = frames_[number_++ % kFrames];
     [f.submitted waitUntilCompleted];
     f.submitted = nil;
-    cmd_ = [queue_ commandBuffer];
+    if (std::getenv("MOHO64_METAL_TRACE_ERRORS")) {
+      auto* cbd = [MTLCommandBufferDescriptor new];
+      cbd.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
+      cmd_ = [queue_ commandBufferWithDescriptor:cbd];
+    } else {
+      cmd_ = [queue_ commandBuffer];
+    }
     if (!cmd_) {
       dispatch_semaphore_signal(slots_);
       Lose("could not allocate a command buffer");
@@ -1899,6 +1926,7 @@ void MetalDevice::Timestamp() {
 
 void MetalDevice::Mark(const char* name) {
   if (!cmd_ || !name || frame_->marks.size() >= 62) return;
+  lastMark_ = name;
   // Splitting an active render pass on TBDR (Apple Silicon) flushes and reloads the full MSAA tile buffer.
   // Keep marks at encoder boundaries unless MOHO64_METAL_MARKS=1 requests per-mark pass splits.
   const bool isSpeedTest = std::strncmp(name, "speed test: ", 12) == 0;
