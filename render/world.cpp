@@ -2681,11 +2681,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (timeOfDay >= 0) c.cloudDrift[3] *= skyLight.fallIn;  // (dusk turn: the sea darkens under them whatever light falls)
     // [nightsea] by night a quarter of it: the sea's darkening takes its mirror of the sky as well, and under the moon a cloud's
     // shadow on the open sea read from high up as large dark arcs, stronger than by day (Chris, 2026-12-18, SETONS_R at
-    // night: "we will get complaints"). Moonlight's cloud shadows are faint; the land's stay as they were.
+    // night: "we will get complaints"). Moonlight's cloud shadows are faint.
     if (timeOfDay >= 0) c.cloudDrift[3] *= 1.0f - 0.75f * skyLight.moonIn;
     // (and the shadow itself by night 0.4 of the day's: under the moon most of the water's light is that shadow's, the arcs
     // stayed after the darkening alone was cut; the land under the moon the same)
-    if (timeOfDay >= 0 && c.cloudDrift[0] > 0.5f) c.cloudDrift[1] *= 1.0f - 0.6f * skyLight.moonIn;
+    cloudShadeNight_ = timeOfDay >= 0 && c.cloudDrift[0] > 0.5f ? 1.0f - 0.6f * skyLight.moonIn : 1.0f;
+    c.cloudDrift[1] *= cloudShadeNight_;  // (the storm's rain keeps to its cover as by day: Falling::cloudShadeNight)
   }
   if (!sidePicture && !photo && !extraView) {  // (airfix) a weather cut (World::weatherCut): the moment or the weather jumped since the window's last frame
     const bool lit = timeOfDay >= 0 && look == Look::Modern;
@@ -6876,6 +6877,7 @@ void World::Render() {
     return c;
   }();
   falling.pixelScale = photoPixel;  // (photofix: in a photo's frame as the window shows it; else 1, 1)
+  falling.cloudShadeNight = cloudShadeNight_;  // [nightsea]
   falling.underClouds = stormSunNow_;  // [rainunder] a storm's rain from under its cover (its pockets of sun dry)
   falling.underOverhead = rainUnderClouds;  // [rainover]
   falling.pictureShare = photoShare;

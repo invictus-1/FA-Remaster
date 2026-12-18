@@ -2085,6 +2085,7 @@ class World {
   bool rainUnderClouds = true;
   bool starryNight = true;  // [starry] the night sky deep, starry, the band and the moon's halo (sky.h, Sky::starry); off: as before
   float stormSunNow_ = 0;  // [stormcells] this frame's storm, for the sun pockets (World::Begin)
+  float cloudShadeNight_ = 1;  // [nightsea] this frame's cloud shadow strength by night (World::Begin; 1 by day)
   PhotoFinish photoFinish;
   // [horizon] The weather on the horizon (horizon.h; Chris, 2026-10-18, "beyond the map's edge, part 2"): on the sea
   // beyond the map's edge, winter ice while snow lies (floes thickening into pack ice, a few icebergs far out), low
