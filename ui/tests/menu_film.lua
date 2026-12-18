@@ -58,7 +58,7 @@ if case == "game" then
             import('/lua/SinglePlayerLaunch.lua').StartCommandLineSession('/maps/SCMP_009/SCMP_009_scenario.lua', false)
             return
         end
-        check("back from the game: no menus' map begun", info().mapsBegun or 0, data.mapsBegun)
+        check("back from the game: only the game's map was begun, none for the menu", info().mapsBegun or 0, data.mapsBegun + 1)
         LOG("TEST note back on the menu: the window's picture shows " .. tostring(info().worldShows) .. " " .. tostring(info().worldMap))
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
