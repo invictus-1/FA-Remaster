@@ -3,6 +3,20 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-18: the debugger's step B, the unit inspector (built; for the engine, whose `DescribeUnit` it shows)
+
+- **Ctrl-Alt-I** (the key action `remaster_inspector`; bound in none of FAF's key maps) opens a plain panel at the
+  screen's left with the engine's `DescribeUnitText` of the first selected unit (the lowest id, so it stays while the
+  selection's order changes): identity, orders, tasks, movement and "why it stands", each weapon, the economy, intel.
+  It follows the unit every 3 frames; rows over 104 characters go on, indented, on the next. For Chris and the lab
+  (the plan of 2026-11-28 below), not a player's panel. `ui/data/lua/inspector.lua`.
+- **`moho64ui_DescribeUnit(id)`** (`ui/user/replay_timeline.cpp`) -> text, tick | nil, why: only between beats; while a
+  beat runs on its own thread it answers nil, "beat" and the panel asks again at a later frame, so it never waits for a
+  beat and costs the frames nothing ("gone": no such unit; "none": no game).
+- **Proof** (`ui/tests/inspector.lua`, the lab's `suite/inspector.sh`): the checks of the text, the panel and the rows;
+  the same live game (seed 7) with the panel open on the commander for 400 beats and without it: the fingerprints
+  equal at every beat.
+
 ## 2026-12-10, for the renderer: request 90, the faction in Generate (done)
 
 - **Cybran / UEF** stands above the patterns; it starts with the unit's own when a unit is opened, and the patterns and sliders follow it.

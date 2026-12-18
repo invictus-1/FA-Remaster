@@ -29,6 +29,9 @@ RemasterOwnKeys = {
     -- their debug maps, 3840, with any modifier, and no hotbuild action holds it, so Ctrl-] and Ctrl-Shift-] are free)
     { key = 'Ctrl-RightBracket', action = 'remaster_step_1' },
     { key = 'Ctrl-Shift-RightBracket', action = 'remaster_step_10' },
+    -- (the unit inspector, 2026-12-18: I for inspect; Ctrl-Alt-I is bound in none of FAF's key maps, 3840, read from its
+    -- lua.nx2's keymap files)
+    { key = 'Ctrl-Alt-I', action = 'remaster_inspector' },
 }
 -- FAF's own camera spots 1..9 (/lua/usercamera.lua SaveCameraPosition / RestoreCameraPosition, which FAF's presets leave
 -- without keys), remembered per map by this program (ui/data/hook/lua/usercamera.lua; Chris, 2026-11-07): Ctrl-Alt-1..9

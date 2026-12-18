@@ -10,6 +10,7 @@
 #include "core/hostfs.h"
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/describe.h"
 #include "sim/replay.h"
 #include "sim/session.h"
 #include "user/keymap.h"
@@ -326,6 +327,33 @@ int l_ReplayProof(lua_State* L) {
   return 1;
 }
 
+// moho64ui_DescribeUnit(id) -> text, tick | nil, why: the unit inspector's look (the debugger's step B, Chris 2026-11-28:
+// for him and the lab first; its panel /moho64ui/lua/inspector.lua): what the simulation knows of one unit NOW, the
+// engine's DescribeUnitText (sim/describe.h: it reads native state only, no Lua, no write, one to three microseconds).
+// Only between beats: while a beat runs on its own thread the answer is nil, "beat" (never a wait: the panel asks again
+// at a later frame), so it costs the frames nothing. nil, "none": no game here; nil, "gone": no such unit now.
+int l_DescribeUnit(lua_State* L) {
+  const uint32_t id = static_cast<uint32_t>(luaL_checknumber(L, 1));
+  UserState* state = UserState::From(L);
+  const char* why = nullptr;
+  if (!state->HasSim()) why = "none";
+  else if (state->config().beatRunning && state->config().beatRunning()) why = "beat";
+  if (!why) {
+    const Sim* sim = state->LiveSim("the unit inspector");  // (no beat runs: no wait)
+    UnitDescription d;
+    if (sim && DescribeUnit(*sim, id, &d)) {
+      const std::string text = DescribeUnitText(d);
+      lua_pushlstring(L, text.data(), text.size());
+      lua_pushnumber(L, d.tick);
+      return 2;
+    }
+    why = "gone";
+  }
+  lua_pushnil(L);
+  lua_pushstring(L, why);
+  return 2;
+}
+
 }  // namespace
 
 // --- the bookmarks' file ---
@@ -485,6 +513,7 @@ void RegisterTimelineBindings(lua_State* L) {
   lua_register(L, "moho64ui_WatchMoment", l_WatchMoment);
   lua_register(L, "moho64ui_GameMomentsCaptureForTests", l_GameMomentsCaptureForTests);
   lua_register(L, "moho64ui_ReplayProof", l_ReplayProof);
+  lua_register(L, "moho64ui_DescribeUnit", l_DescribeUnit);
 }
 
 // remaster_timeline [on|off]: the bar's Toggle (no word) or Show / Hide (/moho64ui/lua/timeline.lua). Only while a

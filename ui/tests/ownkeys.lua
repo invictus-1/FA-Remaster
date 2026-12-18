@@ -31,6 +31,7 @@ local own = {
     { key = 'Ctrl-Shift-Comma', action = 'remaster_bookmark_previous' },
     { key = 'Ctrl-RightBracket', action = 'remaster_step_1' },
     { key = 'Ctrl-Shift-RightBracket', action = 'remaster_step_10' },
+    { key = 'Ctrl-Alt-I', action = 'remaster_inspector' },
 }
 -- (FAF's own camera spots 1..9, their keys ours)
 for i = 1, 9 do table.insert(own, { key = 'Ctrl-Alt-' .. i, action = 'SaveCameraPosition' .. i }) end
