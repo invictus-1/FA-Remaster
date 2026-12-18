@@ -2873,8 +2873,10 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     m.mapWeather = weatherNow;
     std::copy(w.playable, w.playable + 4, m.mapRect);
     // [minimapframe] a frame LifeBarAnchors began for the next Draw (the interface asks for the anchors while it draws, before
-    // its minimap) is ended unseen first, and that Draw prepares its own: a second frame begun over an open one is never
-    // ended on Vulkan (the game stood still at the first redraw after a load), and the prepared frame was the minimap's view
+    // its minimap) is ended unseen first, and that Draw prepares its own (its motion and the clouds' share see one short
+    // frame, as after the other paths here that do the same). Without it SetPhotoWindow, refused inside a frame, left the
+    // window resized to the minimap's size in the middle of it, and the minimap's BeginFrame over the open frame never came
+    // back: Vulkan stood still, D3D12 faulted in the driver (the game at the first redraw after a load)
     if (m.prepared) {
       m.device->EndFrame(nullptr, false);
       m.prepared = false;
