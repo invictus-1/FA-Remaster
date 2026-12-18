@@ -70,6 +70,9 @@
 //           --settings'; given after each swap, or with --load-hold before each BeginMap (WorldPicture::HoldLooks)
 //           --load-takeover <bundles>: [takewarm] --map alone, then its world taken over by a game with these looks
 //           (WarmShown, RestartMap: <name>_takeover.png); --load-takeover-cold: without WarmShown
+//           --load-let-go: [letgo] at the end the world let go of (WorldPicture::LetGoOfWorld; the card's memory before and
+//           after, _letgo.png, over --load-backdrop's picture where given), then --map begun again as in a picture just opened
+//           (_after_letgo.png)
 //           --load-session <game config>: [session] <map> is that game's, opened behind while the game loads (LiveSim),
 //           shown once both are ready, then run at 10 beats a second; --load-session-prepare: WorldPicture::PrepareSession
 //           first (the session's models made behind). Needs --init (as --session).
@@ -866,7 +869,8 @@
 // --fx-shield <unit>  that unit (UEB4301) at --fx-at with its shield up, hit from random directions above the
 //           ground every --fx-hit-every seconds (0.8) with its own flash and hit effects, as the game's shield
 //           script makes them; made again every --fx-repeat seconds (20 unless given)
-//           (with --frames n --shots k --screenshot <name>.png: a numbered picture every k frames)
+//           (with --frames n --shots k --screenshot <name>.png: a numbered picture every k frames; --shots-from f: none
+//           before frame f, the numbers as they would be: the visuals session's films of a moment late in a run)
 // --fx-death <unit>  that unit (UEL0201) made at --fx-at by its own script class and killed by its own death
 //           path --fx-kill-at seconds (1) into each play, every --fx-repeat seconds (12 unless given):
 //           its explosion, debris and wreck as the game's scripts make them, an aircraft falling (it
@@ -1454,6 +1458,7 @@ struct Options {
   bool loadHold = false;                // [ui 39] --load-hold
   std::string loadTakeover;             // [takewarm] --load-takeover
   bool loadTakeoverCold = false;        // [takewarm] --load-takeover-cold
+  bool loadLetGo = false;               // [letgo] --load-let-go
   std::string loadSession;              // [session] --load-session
   bool loadSessionPrepare = false;      // [session] --load-session-prepare
   bool loadDayAfter = false;            // [session] --load-day-after
@@ -1541,6 +1546,7 @@ struct Options {
   int selectAll = -1, selectAllEnd = 1 << 30;  // --select-all
   float shotLight = 1;                  // --shot-light
   int shots = 0;                        // --shots
+  int shotsFrom = 0;                    // --shots-from (none of --shots' pictures before this frame)
   float levelBand = -1;                 // --level-band (-1: the renderer's)
   std::string animate;                  // --animate: an .sca file of the game's
   float animateAt = -1;                 // ... and where in it (0..1); below 0: it plays
@@ -1843,6 +1849,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--load-test-open") o->loadTestOpen = true;  // [bgload]
     else if (a == "--load-hold") o->loadHold = true;  // [ui 39]
     else if (a == "--load-takeover-cold") o->loadTakeoverCold = true;  // [takewarm]
+    else if (a == "--load-let-go") o->loadLetGo = true;  // [letgo]
     else if (a == "--load-session-prepare") o->loadSessionPrepare = true;  // [session]
     else if (a == "--load-day-after") o->loadDayAfter = true;  // [session]
     else if (a == "--load-day") o->loadDay = true;  // [session]
@@ -2345,6 +2352,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shader-cache") o->shaderCacheDir = v;
     else if (a == "--find") o->find = v;
     else if (a == "--shots") o->shots = atoi(v);
+    else if (a == "--shots-from") o->shotsFrom = atoi(v);
     else if (a == "--shot-light") o->shotLight = static_cast<float>(atof(v));  // how strong the light of shots in flight is (0: none; below 0: on and off by turns of 30 frames, to compare)
     else if (a == "--animate") {  // <file.sca>[,<fraction>]
       o->animate = v;
@@ -2784,6 +2792,7 @@ int main(int argc, char** argv) {
     t.holdLooks = opt.loadHold;
     t.takeover = opt.loadTakeover;  // [takewarm]
     t.takeoverCold = opt.loadTakeoverCold;
+    t.letGo = opt.loadLetGo;  // [letgo]
     t.session = opt.loadSession;  // [session]
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;
@@ -5849,7 +5858,8 @@ int main(int argc, char** argv) {
     const bool lastFrame = opt.frames > 0 && frameCount >= opt.frames && photoLeft == 0;
     // (--shots <n>: every n-th counted frame is written too, as <screenshot>_0001.png ...: a thing
     // that moves or flickers, looked at over time in one and the same game)
-    const bool series = opt.shots > 0 && automatic && !liveBusy && !opt.screenshot.empty() && !lastFrame && photoLeft == 0 && frameCount % opt.shots == 0;
+    const bool series = opt.shots > 0 && automatic && !liveBusy && !opt.screenshot.empty() && !lastFrame && photoLeft == 0 && frameCount % opt.shots == 0 &&
+                        frameCount >= opt.shotsFrom;  // (--shots-from)
     const bool shoot = wantScreenshot || series || (lastFrame && !opt.screenshot.empty());
     if (photoLeft > 0) {  // --photo: its frames, drawn and not shown, the last one read back, made smaller and written
       device->EndFrame(photoLeft == 1 ? &capture : nullptr, false);
