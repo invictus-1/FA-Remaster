@@ -14,8 +14,8 @@ later if its benefits are legit then yeah lets do it").
    plain one's beat for beat. A save does NOT load across the two: a save is a copy of the simulation's memory and
    names the program file it was made by (src/core/sim_heap.cpp, Built), so it is refused as "another build" (the
    game's WrongVersion), as after any update. The release ships one program, so a player meets this only when a
-   release changes it, as every update does. (Done: Seton's 6,001 and M28 with mods 4,001 beats, 2026-12-16; the save
-   test 2026-12-17: 14 of 14, its save and load 901 and 599 beats the same as the plain program's; the replays: below.)
+   release changes it, as every update does. (Done: Seton's 6,001 beats, 2026-12-16; the 22 replays 44 of 44 runs, 2026-12-17; the save
+   test 2026-12-17: 14 of 14, its save and load 901 and 599 beats the same as the plain program's; the M28 game: to do.)
 2. **A profile made anew for every release, from the recipe below.** `ui/tools/pgo_record.py` merges the runs and
    writes the profile's record (the full commit, its sha256, every run's size, the recipe's count); it refuses an empty
    run, fewer runs than the recipe's (`--expect`), and a training program of another commit.
@@ -42,7 +42,10 @@ later if its benefits are legit then yeah lets do it").
    moho64ui.profdata --expect <the recipe's runs>` (the merge and its record), then for the release
    `py ui/tools/package.py program --out <stage> --build --profile moho64ui.profdata` (it builds `--lto --gui --pgo-use`).
 
-The recipe (recipe "ui-pgo 1", the training program at the release's commit, each run to its orderly end):
+The recipe (recipe "ui-pgo 1", the training program at the release's commit, each run to its orderly end; every run
+with `--our-mods <checkout>/mods`: a program outside the source tree finds no mods of ours, and without the M28 variant
+the M28 AIs stand idle: the M28 runs of the profile of 2026-12-17 had 3 units at tick 4,000 where the plain program's
+game had 251; check a run's log for "m28-variant" and its unit count before merging it):
 - without the world's picture: M28 with mods, 24,000 frames on 8 threads; SETONS_R with the AIs, 18,000 frames on one
   thread and 36,000 on 8; the lab's quick suite and its replay, timeline, options and scale jobs;
 - with the picture (1920x1080): SETONS_R with the AIs 5,400 frames, a forest view without fog 1,800, a fight 3,600, and
@@ -70,5 +73,6 @@ and one replay: other maps and the menus were not timed.
 ## What it does not change
 
 Games: the profile-guided program against a copy of the plain one, the same start, every column of the game's
-fingerprint equal, Lua's too: Seton's 6,001 beats, M28 with mods 4,001 beats (2026-12-16). A profile older than the
+fingerprint equal, Lua's too: Seton's 6,001 beats (2026-12-16; the M28 game of that day had its AIs idle, see the
+recipe); the 22 pro replays at one thread and at the default, 44 of 44 (2026-12-17). A profile older than the
 sources loses only the counts of the functions edited since (docs/engine-pgo.md).
