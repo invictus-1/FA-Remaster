@@ -383,7 +383,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   The program's own key actions in every key map (Chris, 2026-10-23; `ui/data/hook/lua/keymap/keymapper.lua`, a hook):
   each with its key (Ctrl-Alt-S statistics, Ctrl-Alt-C cinematic camera, Ctrl-Alt-F12 photo, Alt-P photo mode,
   Ctrl-Shift-P command palette, Ctrl-T replay timeline, Ctrl-Alt-V follow camera, Y radial ping, Ctrl-Shift-B /
-  Ctrl-Shift-. / Ctrl-Shift-, replay bookmarks, and FAF's own camera spots 1..9: Ctrl-Alt-1..9 save, Alt-1..9 go
+  Ctrl-Shift-. / Ctrl-Shift-, replay bookmarks, Ctrl-] / Ctrl-Shift-] a paused replay stepped on, Ctrl-Alt-I the unit inspector, and FAF's own camera spots 1..9: Ctrl-Alt-1..9 save, Alt-1..9 go
   there) comes into FAF's three presets (default, hotbuild, alternative) and into the player's
   saved key map wherever that key is free there (not bound, and not the Shift / Alt version of a hotbuild key, which
   the hotbuild modifiers take in a game); a taken key is left alone and the action stays unbound in that map. Added
