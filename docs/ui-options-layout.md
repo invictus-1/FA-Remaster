@@ -650,8 +650,10 @@ first and at its full size once it is drawn large (TextureCache::streaming); off
   (`KeepMenuMap`).
 - **Why the menus' map too:** the renderer leaves its pictures off unless told; the menu's flight is the game's own
   world (its SETONS_R handed to the first game), so it takes the player's setting.
-- **The card memory calculator** (memory_strip.lua) does not count it yet: the renderer's estimate has no streaming part
-  (ui/REQUESTS.md 101).
+- **The card memory calculator** (memory_strip.lua) counts it (the renderer's request 101, render 19474800:
+  `CardMemoryChoice::textureStreaming`, the side; only the units' textures and what is made ahead move, measured on
+  SETONS_R's late game: at 1440p with 4x MSAA, High 6721 -> 4766 MB, Medium 4658 -> 3141, Low the same). Off, it is
+  among the settings the strip names as giving memory back.
 - **Default:** on.
 
 Tests: `options_tabs.lua` (on at first; off and on by the console), `keys.lua` (the `remaster_t` names), the rows' count,

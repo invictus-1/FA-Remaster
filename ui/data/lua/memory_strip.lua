@@ -49,6 +49,9 @@ function Choice(set)
         softShadows = on('remaster_soft_shadows', true), atmosphere = on('remaster_atmosphere', true),
         groundDetail = on('remaster_ground_detail', true), weatherEffects = on('remaster_weather_effects', true),
         surround = true,  -- (the land round the map: on by default where a map has one; counted, the largest case)
+        -- (Texture Streaming: the renderer's side, 512 on, 0 off; its request 101: only the units' textures and what is
+        -- made ahead move)
+        textureStreaming = on('remaster_texture_streaming', true) and 512 or 0,
         gameSize = kGameSize,
     }
 end
@@ -57,7 +60,7 @@ end
 -- as the estimate's own differences. The steps: the option's values in its list's order, the next one that costs less.
 local kLowerable = { 'texture_level', 'remaster_ray_tracing', 'shadow_quality', 'antialiasing', 'remaster_upscale',
     'remaster_frame_generation', 'remaster_atmosphere', 'remaster_weather_effects', 'remaster_ground_detail',
-    'remaster_soft_shadows' }
+    'remaster_soft_shadows', 'remaster_texture_streaming' }
 
 local function Copy(t)
     local c = {}
