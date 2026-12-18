@@ -136,6 +136,20 @@ function Restore(state)
         end
     end) end
     if state.timer then import('/lua/ui/game/timer.lua').SetTimer(state.timer) end
+    -- (the view stays locked, as the game locked it, until the interface is shown: the hook of worldview.lua keeps the
+    -- unlocking the game asks for at its first frame, under the loading picture, where a pointer at the edge of the screen
+    -- would move the camera; it is answered as the interface is shown)
+    do local ok, why = pcall(function()
+        local shown = import('/lua/ui/game/gamemain.lua')
+        if shown.gameUIHidden then
+            local view = import('/lua/ui/game/worldview.lua')  -- (the game's file, loaded with its hook)
+            view.RemasterKeepLockedUntilShown()
+            ForkThread(function()
+                while shown.gameUIHidden do WaitFrames(1) end
+                view.RemasterUnlockInputNow()
+            end)
+        end
+    end) if not ok then WARN("moho64ui: the view is not kept locked until the interface is shown: " .. tostring(why)) end end
     ForkThread(function()
         -- (the units are known to the interface from the first beat on)
         WaitSeconds(0.5)
