@@ -2684,10 +2684,11 @@ int main(int argc, char** argv) {
   // (the newest ten stay), and a fault there leaves a small memory dump beside the log and shows one window naming
   // both. An automatic run opens no log of its own and never waits for a click. [crashwatched] A run ends by itself with
   // --frames, and also with --picture (its picture written: --side-check, --picture-hold and the rest go with it) or one of
-  // the checks that return at once: none of those is watched (a fault there showed the player's window over a scripted
-  // run and waited for a click nobody gave, until the script's kill).
+  // the checks that return at once (--gfx-check, --fsr3-check, --framegen-check, --window-cycle): none of those is watched
+  // (a fault there showed the player's window over a scripted run and waited for a click nobody gave, until the script's
+  // kill). (--speed-test without --picture stays watched: it runs beside the picture until the person closes it.)
   const bool watched = opt.frames <= 0 && opt.picture.empty() && !opt.gfxCheck && !opt.fsr3Check && !opt.framegenCheck &&
-                       !opt.windowCycle && opt.speedTests <= 0;
+                       !opt.windowCycle;
   {
     std::string log = opt.simLog;
     if (!log.empty()) {
