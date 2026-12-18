@@ -594,6 +594,9 @@ class WorldPicture {
     bool groundDetail = true;         // SetGroundDetail
     bool weatherEffects = true;       // SetWeatherEffects (the real ocean and the surf with them)
     bool surround = true;             // the land outside the map (the map's edge "beyond", World::mapSurround; a map with one)
+    // [vram101] (the interface's request 101) texture streaming, as SetTextureStreaming: the side its small copies are made at,
+    // 0 off. Measured at 512 (the game's default); another side is counted as 512 with what it saves added to the margin.
+    int textureStreaming = 0;
     // What a game will want later made ahead (World::readAhead). NOT a player's choice: always on in a game (the viewer's
     // --no-read-ahead alone switches it off); here so that the estimate can be held against such runs.
     bool readAhead = true;
