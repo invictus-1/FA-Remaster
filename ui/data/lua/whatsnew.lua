@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-18", lines = {
+        "Fixed: after loading a saved game in full screen, a mouse resting at the screen's edge could move the view away before the game was shown.",
+    } },
     { date = "2026-12-17", lines = {
         "Ships move with the sea: they swing after the waves, lean in their turns and answer guns and hits, and draw waves and foam behind them. Streams are clear down to the gravel. Each has its own switch: Options > Remastered, under Water.",
         "Fixed: the first game after an update could stand still for a minute or more as it opened. What it has to prepare is now made while the loading screen shows.",
