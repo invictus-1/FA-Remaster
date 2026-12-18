@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-17", lines = {
         "Ships move with the sea: they swing after the waves, lean in their turns and answer guns and hits, and draw waves and foam behind them. Streams are clear down to the gravel. Each has its own switch: Options > Remastered, under Water.",
         "Fixed: the first game after an update could stand still for a minute or more as it opened. What it has to prepare is now made while the loading screen shows.",
+        "The main menu's flight over the map now fills windows wider than 16:9, with no black bars at the sides.",
     } },
     { date = "2026-12-16", lines = {
         "Clearer water: shallows you can see through, with the waves' net of light on the bed. The earlier water is still there: Options > Remastered > Clear Water, Off.",
