@@ -2886,6 +2886,15 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     c.pitch = 3.14159265f / 2;
     c.fovY = 0.05f;
     c.distance = (z1 - z0) * 0.5f / std::tan(c.fovY * 0.5f);
+    // The same here as where the world is drawn: the main view comes before the minimap and begins a frame whenever a
+    // unit has a selection set (the sets are written under the life bars, ui_RenderSelectionSetNames). In that frame the
+    // photo window is refused, and the frame begun for the minimap waits for the first one's fence, which nothing
+    // signals on a Vulkan device: the game stands still at the first drawing of the minimap after a save with a control
+    // group is loaded.
+    if (m.prepared) {  // (a frame LifeBarAnchors began for the next Draw: ended unseen; that Draw prepares its own)
+      m.device->EndFrame(nullptr, false);
+      m.prepared = false;
+    }
     // [spikes] drawn into the device's picture of its own at the minimap's size (SetPhotoWindow), not into the window
     // resized to it: the window was resized twice for every redraw (to the minimap's size and back for the next frame),
     // each time waiting for the card and making the swap chain's buffers anew. Where the device cannot, as before.
