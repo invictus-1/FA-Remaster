@@ -69,6 +69,14 @@ ForkThread(function()
     WaitSeconds(2)
     check("a window again, of the size before", GetFrame(0).Width() .. "x" .. GetFrame(0).Height(), W .. "x" .. H)
     check("a window again: the veil still", edge(), "38000000")
+    -- a window wider than 16:9: the film is fitted to the height, the window beside it is the world too (no black
+    -- bar; Chris, 2026-12-17: "fill it")
+    moho64ui_Resize(math.floor(H * 2.2), H)
+    WaitSeconds(2)
+    LOG("TEST note: wide window " .. GetFrame(0).Width() .. "x" .. GetFrame(0).Height())
+    check("a wide window: beside the film the veil, not black", edge(), "38000000")
+    moho64ui_Resize(W, H)
+    WaitSeconds(2)
     -- the main menu's Skirmish (its first-time question answered before): the menu goes, its background stops,
     -- the lobby comes
     import("/lua/user/prefs.lua").SetToCurrentProfile("MenuTutorialPrompt", true)
