@@ -6323,6 +6323,9 @@ void World::Render() {
   particles.Update(clock_, &view);
   ribbons.Update(clock_);
 
+  // [snowbake] the hollows' shade baked over the map where wanted (terrain.h; it dispatches: before the scene's pass)
+  if (terrain.snowBake > 0 && snowShade && snowGround && look == Look::Modern && haveMap_ && timeOfDay >= 0 && snowLying > 0)
+    terrain.SnowHollow(std::clamp(snowShadeTune[5], 1.0f, 30.0f));
   // [snow ground] the snow's shelter, made the first time snow lies with the option on (it dispatches: before the scene's pass)
   // (the props' raster let go once it is made: made again, should the shelter be)
   if (snowGround && look == Look::Modern && haveMap_ && timeOfDay >= 0 && snowLying > 0 && terrain.SnowShelterWanted()) {

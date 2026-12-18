@@ -159,6 +159,13 @@ class Terrain {
   // it). Made again when the mud mask comes or goes (it holds the mask's copy). False: it cannot be made (the snow is drawn
   // as without the option).
   bool SnowShelter(gfx::Texture props);
+  // [snowbake] (R3 (a), 2026-12-18) The hollows' shade on lying snow under an overcast ([snowshade], SnowAround's seventeen
+  // bilinear heights a pixel) baked over the map, `snowBake` texels a world unit (0: off, worked out per pixel as before;
+  // 1..8; at most 8192 texels each way); SnowHollow bakes it where it is wanted and not yet made for `reach` (World's snowShadeMore.z) and the heights as
+  // they are (HeightsChanged makes it stale). It dispatches: between passes (World::Render, beside the shelter). False: off
+  // or it cannot be (per pixel then).
+  int snowBake = 0;
+  bool SnowHollow(float reach);
   // [decalsnow] The shelter while the ground's last drawing (not the sun's) laid the snow from it, else none; and whether it
   // drew the snow's materials then (their wider, mottled margin). The decals lay the same snow (decals.h, Decals::snowGround).
   gfx::Texture SnowShelterLaid() const { return snowLaidNow_ ? shelter_ : gfx::Texture{}; }
@@ -522,6 +529,13 @@ class Terrain {
   gfx::Pipeline MattVariant(gfx::Pipeline of);
   gfx::Pipeline shelterPass_;
   gfx::Texture shelter_;
+  gfx::Pipeline hollowPass_;  // [snowbake]
+  gfx::Texture hollow_;
+  bool hollowTried_ = false, hollowStale_ = false, hollowSaid_ = false, hollowFailed_ = false;
+  float hollowDirty_[4] = {1e9f, 1e9f, -1e9f, -1e9f};  // (the heights changed since the bake: x0, z0, x1, z1 in map units)
+  bool HollowPass();
+  float hollowReach_ = 0;
+  int hollowWidth_ = 0, hollowHeight_ = 0;
   bool shelterTried_ = false, shelterMud_ = false;
   bool ShelterPass();  // [snowhitch] (made the first time: SnowShelter, PrepareSnow)
   void ReadSnowMask();  // [snowhitch] (snowMask_ read the first time: SnowShelter, PrepareSnow)

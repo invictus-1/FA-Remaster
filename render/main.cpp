@@ -485,6 +485,8 @@
 //           map, darker in valleys and hollows, under and beside trees and rocks, deeper in the wind's lee, thinner and
 //           patchier under trees and on steep slopes; --snow-ground-tune sky[,crowns[,relief[,drifts]]]: each times its own
 //           (1; 0 none); MOHO64_DEBUG_SNOW=1..6 shows the sky it gets, the crowns, the wind's laying, drifts, depth, edge;
+//           --snow-bake n  [snowbake] the hollows' shade on snow baked over the map, n texels a world unit (0: per
+//           pixel, as before; 1..8)
 //           --snow-mask-strength n  [snow mask] the map's painted drift mask (remap.json's "snow_drift_mask") n times as
 //           strong in the snow's laying (1 as made, 0 without it)
 // --snow-shade 0|1  [snowshade] the shade on lying snow under an overcast (World::snowShade; on unless 0; modern look with the
@@ -1320,6 +1322,7 @@ struct Options {
   float plantsSnowDepth = -1;           // [undersnow] --snow-depth (negative: the ground cover's own)
   float snowTune[4] = {1, 1, 1, 1};     // [snow ground] --snow-ground-tune
   float snowMaskStrength = 1;           // [snow mask] --snow-mask-strength
+  int snowBake = 0;                     // [snowbake] --snow-bake
   float parallaxTune[3] = {1, 20, 1};   // [parallax] --ground-parallax-tune
   bool remasteredTarmacs = false;       // [tarmac] --remastered-tarmacs
   bool readAhead = true;                // [hitches] --no-read-ahead
@@ -2109,6 +2112,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       if (kind[0]) o->bushKind = kind;
     }
     else if (a == "--tarmac-relief") o->tarmacRelief = std::max(0.0f, static_cast<float>(atof(v)));  // [tarmac]
+    else if (a == "--snow-bake") o->snowBake = std::clamp(atoi(v), 0, 8);  // [snowbake]
     else if (a == "--snow-mask-strength") o->snowMaskStrength = std::max(0.0f, static_cast<float>(atof(v)));  // [snow mask]
     else if (a == "--snow-ground-tune") {  // [snow ground]
       if (sscanf(v, "%f,%f,%f,%f", &o->snowTune[0], &o->snowTune[1], &o->snowTune[2], &o->snowTune[3]) < 1) return false;
@@ -3267,6 +3271,7 @@ int main(int argc, char** argv) {
   if (opt.plantsSnowDepth >= 0) world.grass.snowDepth = std::min(opt.plantsSnowDepth, 2.0f);  // [undersnow]
   for (int k = 0; k < 4; ++k) world.terrain.snowTune[k] = std::clamp(opt.snowTune[k], 0.0f, 2.0f);
   world.terrain.snowMaskStrength = std::min(opt.snowMaskStrength, 3.0f);  // [snow mask]
+  world.terrain.snowBake = opt.snowBake;  // [snowbake]
   world.terrain.parallaxDepth = std::max(opt.parallaxTune[0], 0.0f);
   world.terrain.parallaxReach = std::max(opt.parallaxTune[1], 1.0f);
   world.terrain.parallaxShadows = std::clamp(opt.parallaxTune[2], 0.0f, 1.0f);
