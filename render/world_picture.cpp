@@ -549,6 +549,15 @@ struct WorldPicture::Impl {
   }
 };
 
+// [texstream] Texture streaming in a game, for tests until it has an option of its own (off: unset): MOHO64_TEXTURE_STREAMING=<side>,
+// a unit's texture larger than that made at it first, its full size when drawn large enough (textures.h).
+static void StreamingFromEnvironment(TextureCache* textures) {
+  const char* side = std::getenv("MOHO64_TEXTURE_STREAMING");
+  if (!side || !*side) return;
+  textures->streaming = true;
+  textures->streamLow = std::max(0, std::atoi(side));
+}
+
 static double SteadySeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static double photoBudget = 0;  // (photomode: SetPhotoBudget, for checks; 0: the card's own, PhotoBudgetNow)
 void WorldPicture::SetPhotoBudget(double bytes) { photoBudget = std::max(bytes, 0.0); }
@@ -691,6 +700,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   gRayShaders = (m.rayReflections || m.rayTracing > 0) && m.device->RayTracing();
   m.world = std::make_unique<World>(m.device.get(), vfs);
   m.world->textures.detail = m.textureDetail;
+  StreamingFromEnvironment(&m.world->textures);  // [texstream]
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
@@ -723,6 +733,7 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
     w.textures.detail = detail;
+    StreamingFromEnvironment(&w.textures);  // [texstream]
     w.season = season;
     w.mapOverlay = overlay;
     w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)

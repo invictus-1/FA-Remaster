@@ -130,6 +130,9 @@ class LoadingDevice final : public gfx::Device {
   bool PipelineMade(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineMade(pipeline); }
   std::unique_ptr<Prepared> PrepareTexture(const gfx::TextureDesc& desc) override { return real_->PrepareTexture(desc); }
   gfx::Texture FinishTexture(std::unique_ptr<Prepared> prepared) override;
+  // [texstream] Handed on on the frames' thread (Direct), never while recording (a warm frame's calls); what each made of
+  // knows about its pixels traded with them.
+  bool SwapTextures(gfx::Texture a, gfx::Texture b) override;
   std::unique_ptr<Prepared> PrepareBuffer(const gfx::BufferDesc& desc) override { return real_->PrepareBuffer(desc); }
   gfx::Buffer FinishBuffer(std::unique_ptr<Prepared> prepared) override;
   std::unique_ptr<Prepared> PrepareTarget(const gfx::TargetDesc& desc) override { return real_->PrepareTarget(desc); }  // [warmtarget]

@@ -5709,6 +5709,13 @@ void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string&
 void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
+  if (textures.streaming && !sidePicture) {  // [texstream] (textures.h; short of room by the same measure as what is made ahead)
+    if (streamRoomFrames_++ % 30 == 0) {
+      uint64_t budget = 0, used = 0;
+      streamShort_ = device_->MemoryBudget(&budget, &used) && budget > 0 && used + (uint64_t{1} << 30) >= budget / 100 * 85;
+    }
+    textures.StreamStep(streamShort_);
+  }
   if (!readAhead || !haveMap_ || sidePicture) return;
   if (aheadRoomFrames_++ % 60 == 0) {  // (room on the card for what is made ahead: aheadRoom_)
     uint64_t budget = 0, used = 0;
