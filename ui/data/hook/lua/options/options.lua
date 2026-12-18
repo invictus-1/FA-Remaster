@@ -1199,7 +1199,7 @@ end
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
 -- control that sets all the rest stood ten rows down), then from the screen down to the picture's finish. Display &
--- Performance's six are the ones no preset level touches; every key a level sets is on this same tab, as the dialog needs
+-- Performance's seven are the ones no preset level touches; every key a level sets is on this same tab, as the dialog needs
 -- (optionslogic.SetValue changes only an option whose control is on the page shown). The prefs keep the options as one
 -- flat table, not per tab (optionslogic.GetCurrent), so a player's values stay as they were. A look named in no
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).

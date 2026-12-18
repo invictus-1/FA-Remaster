@@ -168,7 +168,7 @@ finish of the picture:
 | Picture & Camera | Photographic Look, Sharpen, Cinematic Lens Blur | 3 |
 |  |  | **43** |
 
-The six of "Display & Performance" are exactly the ones no preset level touches by design (the hook's own comment:
+The seven of "Display & Performance" (six until Texture Streaming, 2026-12-18) are exactly the ones no preset level touches by design (the hook's own comment:
 "choices of smoothness and screen, not looks"); they sit above the preset, so its tip "Sets the remastered looks
 below together" stays true. All 30 preset keys are in the sections below it, on the same tab (the rule of 1.3).
 

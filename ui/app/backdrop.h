@@ -162,8 +162,8 @@ class Backdrop : public BackdropSource {
   std::atomic<bool> begun_{false};
   std::atomic<bool> vulkan_{false};
   std::atomic<int> textureDetail_{0};
-  std::atomic<int> lightPrototype_{0};
-  std::atomic<int> textureStreaming_{-1};  // (Texture Streaming's side for its picture: WorldPicture::SetTextureStreaming)  // (the Lighting Prototype: its picture's SetLightPrototype when not 0)
+  std::atomic<int> lightPrototype_{0};  // (the Lighting Prototype: its picture's SetLightPrototype when not 0)
+  std::atomic<int> textureStreaming_{-1};  // (Texture Streaming's side for its picture: WorldPicture::SetTextureStreaming)
   bool direct_ = false;
   std::mutex mutex_;
   int wantW_ = 0, wantH_ = 0;      // the size asked for

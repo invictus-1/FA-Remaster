@@ -123,7 +123,7 @@ do
     end
     if not remaster.remaster_preset then table.insert(missing, 'remaster_preset') end
     check("every key a preset level sets is on the preset's tab", table.concat(missing, " "), "")
-    -- the six of Display & Performance are exactly the ones no level touches
+    -- the seven of Display & Performance (Texture Streaming since 2026-12-18) are exactly the ones no level touches
     local before, touched, inSection = {}, {}, false
     for i = 1, table.getn(items) do
         if items[i].type == 'header' then
@@ -135,7 +135,7 @@ do
             end
         end
     end
-    check("Display & Performance: six, none set by a preset level", table.getn(before) .. " [" .. table.concat(touched, " ") .. "]", "6 []")
+    check("Display & Performance: seven, none set by a preset level", table.getn(before) .. " [" .. table.concat(touched, " ") .. "]", "7 []")
     local seen, twice = {}, {}
     for _, tabKey in O.optionsOrder do
         for _, item in O.options[tabKey].items do
