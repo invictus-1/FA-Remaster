@@ -542,8 +542,9 @@ class WorldPicture {
   // [speedtest] and, once the card's speed is known (StartSpeedTest, SetSpeedTest), by it: the preset goes down to the first
   // that takes the card 16.7 ms or little more at the window's size and the Render Scale set; Low where none does, and
   // `reason` says so. An estimate either way: a host should let the player's own choice stand over it. [req102] With texture
-  // streaming on (SetTextureStreaming, or the environment as a world would take it) the memory a late game holds is the
-  // one measured with streaming at 512: set the player's streaming before asking.
+  // streaming on (`streamingSide`, else this picture's SetTextureStreaming or the environment as a world takes it) the need is
+  // the one measured with streaming at 512. By memory: what a late game NEEDS without what is made ahead (a cache), against
+  // the room (the system's budget for the program, else nine tenths of the card) with a tenth of it to spare.
   struct PresetSuggestion {
     int preset = -1, textureLevel = 0, shadowQuality = 3;
     std::string reason;
@@ -551,8 +552,9 @@ class WorldPicture {
     float cardMs = -1;     // about how long the card will take for the world's picture with `preset`, milliseconds; below 0: not known
     float cardMsNow = -1;  // the same with the preset asked about (`presetNow`; below 0 with none: Custom)
   };
-  PresetSuggestion SuggestedPreset(int presetNow = -1) const;
-  PresetSuggestion SuggestedByMemory() const;  // (its first half: by memory and ray tracing alone)
+  // `streamingSide`: the player's texture streaming as SetTextureStreaming takes it (512 on, 0 off); -1: this picture's own.
+  PresetSuggestion SuggestedPreset(int presetNow = -1, int streamingSide = -1) const;
+  PresetSuggestion SuggestedByMemory(int streamingSide = -1) const;  // (its first half: by memory and ray tracing alone)
   // [speedtest] (speed_test.h) The card's speed test: a fixed piece of work beside the frames of the next second or so, timed
   // by the card's own clock. A host starts it in its menu, with a picture open and shown, when no shader is being compiled;
   // it adds some 6 ms of the card's time to a frame while it runs (up to some 12 on a slow card; not counted in

@@ -2386,6 +2386,8 @@ void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
 
 bool WorldPicture::RayTracingSupported() const { return impl_->device && impl_->device->RayTracing(); }
 
+// [req102] SINCE 2026-12-18 the thresholds are the late game's NEED without what is made ahead, against the room with a tenth
+// spare (SuggestedByMemory says the numbers); the table below is the rule's history, the first rule's measures.
 // [gtx1080] (world_picture.h) The rule, from what the card held in the measures of 2026-11-14 (SETONS_R, eight M28 armies, the
 // game's full set of looks, --card-memory 8192, the most of the card's memory a run held, MemoryInUse, MB):
 //                              beat 3000 near   beat 9000 near   beat 9000, the whole map
@@ -2429,8 +2431,8 @@ bool WorldPicture::SetSpeedTest(const std::string& text) {
   return true;
 }
 
-WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow) const {
-  PresetSuggestion s = SuggestedByMemory();
+WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int streamingSide) const {
+  PresetSuggestion s = SuggestedByMemory(streamingSide);
   if (s.preset < 0) return s;
   // [speedtest] the preset that the card's speed allows too, from the one its memory allows downwards
   s.pending = impl_->speedTest.Running();
@@ -2456,55 +2458,66 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow) cons
   return s;
 }
 
-WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory() const {
+WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide) const {
   PresetSuggestion s;
   gfx::Device* device = impl_->device.get();
   if (!device) return s;
   const double card = static_cast<double>(device->CardMemory()) / (1 << 20);  // MB
   const bool rays = device->RayTracing();
   const double megapixels = static_cast<double>(device->Width()) * static_cast<double>(device->Height()) / 1e6;
-  constexpr double kFullOff = 7800, kMediumOff = 5300, kLow = 3350;  // (the late game's most at 1440p, 3.69 megapixels, by texture detail)
-  // [req102] (the interface's request 102) with texture streaming on: the same late game measured with it at 512 and without,
-  // made ahead filling the room both times, 2026-12-18 (_scratch/render/t1218/vram101: High 7964 / 7946 without, 5955 / 6050
-  // with, the most of each 6050 / 7964 = 0.760; Medium 5710 -> 4062, 0.711; Low: nothing streamed, its textures are small)
-  const bool streaming = StreamingSide(impl_->textureStreaming) > 0;
-  const double kFull = streaming ? kFullOff * 0.760 : kFullOff, kMedium = streaming ? kMediumOff * 0.711 : kMediumOff;
-  constexpr double kRaysMore = 400, kPerMegapixel = 130, kSpare = 1024;
+  // [req102] (the interface's request 102, its choice of 2026-12-18: the advice by the same truth as the Options' memory
+  // strip, EstimateCardMemory) what a late game NEEDS at 1440p (3.69 megapixels) by texture detail, without what World makes
+  // ahead (a cache: it fills only room the budget leaves and never takes the card over it), with texture streaming at 512
+  // and without: SETONS_R's eight armies at beat 9000, an 8 GB card imitated, the most over 300 frames, read-ahead off
+  // (_scratch/render/t1218/vram101): High near 6732 / far 6522 without, 5278 / 4185 with (the larger taken); Medium far 3107 /
+  // 2613; Low near 2306 / 2307. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
+  // the card's whole budget: a 4 GB card was told Low textures where the strip showed Medium fitting.)
+  const bool streaming = StreamingSide(streamingSide >= 0 ? streamingSide : impl_->textureStreaming) > 0;
+  const double kFull = streaming ? 5278 : 6732, kMedium = streaming ? 2613 : 3107, kLow = streaming ? 2307 : 2306;
+  constexpr double kRaysMore = 200, kPerMegapixel = 130;  // (ray tracing's own, EstimateCardMemory's; the window's pixels)
   const double more = (megapixels - 3.69) * kPerMegapixel;
-  char why[400];
+  char why[480];
   if (card <= 0) {
     s.preset = 3;
     s.reason = "the card's memory is not known: High with full textures, the game's own start";
     return s;
   }
-  if (rays && card >= kFull + more + kRaysMore + kSpare) {
+  // the room: what the system grants this program now (its budget), else nine tenths of the card's own; a set of settings
+  // fits where its need leaves a tenth of that room spare (for the window, other programs and the cache's least)
+  uint64_t budgetBytes = 0, usedBytes = 0;
+  const bool budgetKnown = device->MemoryBudget(&budgetBytes, &usedBytes) && budgetBytes > 0;
+  const double room = budgetKnown ? std::min(static_cast<double>(budgetBytes) / (1 << 20), card) : 0.9 * card;
+  const double fits = 0.9 * room;
+  const char* roomIs = budgetKnown ? "the system's budget for the game" : "nine tenths of the card's own";
+  if (rays && kFull + more + kRaysMore <= fits) {
     s.preset = 4;
-    snprintf(why, sizeof why, "ray tracing, and %.0f MB of the card's own: Ultra with full textures (a late game holds about %.0f MB at %.1f megapixels; a "
-             "gigabyte to spare)", card, kFull + more + kRaysMore, megapixels);
-  } else if (card >= kFull + more + kSpare) {
+    snprintf(why, sizeof why, "ray tracing, and %.0f MB of room (%s): Ultra with full textures (a late game needs about %.0f MB at %.1f megapixels; a tenth "
+             "to spare)", room, roomIs, kFull + more + kRaysMore, megapixels);
+  } else if (kFull + more <= fits) {
     s.preset = 3;
-    snprintf(why, sizeof why, "%s; %.0f MB of the card's own: High with full textures (a late game holds about %.0f MB at %.1f megapixels; a gigabyte to spare)",
-             rays ? "ray tracing, but not the memory for it beside full textures" : "no ray tracing (Ultra's one look more)", card, kFull + more, megapixels);
-  } else if (card >= kMedium + more + kSpare) {
+    snprintf(why, sizeof why, "%s; %.0f MB of room (%s): High with full textures (a late game needs about %.0f MB at %.1f megapixels; a tenth to spare)",
+             rays ? "ray tracing, but not the room for it beside full textures" : "no ray tracing (Ultra's one look more)", room, roomIs, kFull + more,
+             megapixels);
+  } else if (kMedium + more <= fits) {
     s.preset = 3;
     s.textureLevel = 1;
-    snprintf(why, sizeof why, "%s; %.0f MB of the card's own: High with Medium textures (full ones: a late game holds about %.0f MB at %.1f megapixels, too "
-             "near the card's size; Medium about %.0f MB)", rays ? "ray tracing, but not the memory for it" : "no ray tracing", card, kFull + more, megapixels,
-             kMedium + more);
-  } else if (card >= kLow + more + kSpare) {
+    snprintf(why, sizeof why, "%s; %.0f MB of room (%s): High with Medium textures (full ones: a late game needs about %.0f MB at %.1f megapixels, more "
+             "than fits with a tenth to spare; Medium about %.0f MB)", rays ? "ray tracing, but not the room for it" : "no ray tracing", room, roomIs,
+             kFull + more, megapixels, kMedium + more);
+  } else if (kLow + more <= fits) {
     s.preset = 2;
     s.textureLevel = 2;
-    snprintf(why, sizeof why, "%.0f MB of the card's own: Medium with Low textures (a late game holds about %.0f MB with them at %.1f megapixels)", card,
+    snprintf(why, sizeof why, "%.0f MB of room (%s): Medium with Low textures (a late game needs about %.0f MB with them at %.1f megapixels)", room, roomIs,
              kLow + more, megapixels);
   } else {
     s.preset = 1;
     s.textureLevel = 2;
     s.shadowQuality = 1;
-    snprintf(why, sizeof why, "%.0f MB of the card's own: Low with Low textures and the smallest shadow map (even they hold about %.0f MB at %.1f megapixels)",
-             card, kLow + more, megapixels);
+    snprintf(why, sizeof why, "%.0f MB of room (%s): Low with Low textures and the smallest shadow map (even they need about %.0f MB at %.1f megapixels)", room,
+             roomIs, kLow + more, megapixels);
   }
   s.reason = why;
-  if (streaming) s.reason += "; with texture streaming";  // [req102]
+  if (streaming) s.reason += "; with texture streaming";
   return s;
 }
 
