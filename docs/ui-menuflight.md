@@ -694,8 +694,12 @@ the live flight stays a choice.
   handed to Media Foundation: decode and the turn to 32-bit pixels on the card, the rows read back), else on the processor
   (`MOHO64UI_FILM_SOFTWARE=1` asks for it). Media Foundation's functions are looked up at run time: a Windows "N" edition
   without the Media Feature Pack still starts (the still alone). At the end of the file it starts again from frame 0 on
-  that thread; the times count on over the loops. The film's clock begins with its first picture and waits for the
-  decoder rather than skipping when it is behind (more than a quarter of a second).
+  that thread; the times count on over the loops (each round as long as its pictures). The film's clock begins with its
+  first picture and stands at most one picture past the one shown while nothing newer is decoded (a slow decoder slows
+  the film; no picture is passed over; only a menu frame that comes late passes over the pictures due meanwhile). A card
+  decoder that gives no first picture is replaced by the processor's. Ending a player never waits: it is asked to stop and
+  dropped once its thread has ended (GameSession::EndFilm). A film that fails after its first pictures (a driver reset
+  took its device) is begun again once, then the background falls back.
 - **Menu** (`GameSession::GiveBackdrop`): the player is made when the main menu first shows in this mode; the still, then
   each new picture, goes to the card as the picture over the window (`WorldPicture::SetBackdrop`, fitted to cover the
   window). No map is opened for it (`Backdrop::WantsWindowMap`): one begun before the mode changed is let go of. The world
@@ -706,8 +710,11 @@ the live flight stays a choice.
   after the menu's script begins, the video 0.27 s; every menu frame a new picture (673 of 674 in 12 s), the menu at 56
   frames a second, none over 20 ms; the program's card memory 0.48 GB. The live flight in the same window: live after
   18.6 s, 6.1 GB, the card 17.5 ms a frame, its first 10 s at 48 frames a second with a frame of 250 ms. On the processor
-  alone the same clip decodes at about 30 pictures a second (the film's clock then waits: slower, never skipped).
+  alone the same clip decodes at about 30 pictures a second (the film's clock then waits: slower, 0 passed over).
 - **Tests:** `ui/tests/menu_film.lua` (window_checks `wc_film`: the film case and the missing case; the test video is
   `suite/film/menu_1080.mp4` + `.jpg`, made by `suite/film/make.sh`).
+- **Known limit:** a world the window's picture already holds (the flight's, when the player switches to the film live; a
+  game's, back on the menu) stays loaded under the film until the next map: the picture has no call to let go of it
+  (ui/REQUESTS.md 100 to the renderer). Chosen at the start and before any game, the film holds no world.
 - **Still open:** the installer's `films` folder (the release ships the files beside the program); the Linux decoder;
   the default (Chris's word after he has seen the film).
