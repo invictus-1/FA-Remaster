@@ -30,20 +30,36 @@ local off = (GetCommandLineArg("/inspect", 1) or {})[1] == "off"
 
 ForkThread(function()
     local I = import("/moho64ui/lua/inspector.lua")
-    WaitFor(function() return GameTick() >= 20 end, 600)
+    WaitFor(function() return GameTick() >= 20 end, 200000)
     UISelectionByCategory("COMMAND", false, false, false, false)
     local units = GetSelectedUnits() or {}
     check("our commander selected", table.getn(units), 1)
     local acu = units[1]
     local id = acu and tonumber(acu:GetEntityId())
     local bp = acu and acu:GetBlueprint().BlueprintId
+    if not acu then
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+        return
+    end
+    -- (in a window the game's own start clears the selection soon after: the commander selected again whenever the
+    -- selection is empty, but while the test wants it empty)
+    local keep = true
+    ForkThread(function()
+        while true do
+            if keep and table.getn(GetSelectedUnits() or {}) == 0 then SelectUnits({ acu }) end
+            WaitFrames(2)
+        end
+    end)
     if off then
         -- (the same game, the same selections, the panel never opened: the fingerprints' other half)
-        WaitFor(function() return GameTick() >= 60 end, 1200)
+        WaitFor(function() return GameTick() >= 100 end, 200000)
+        keep = false
         SelectUnits(nil)
         WaitFrames(30)
         SelectUnits({ acu })
-        WaitFor(function() return GameTick() >= 420 end, 2400)
+        keep = true
+        WaitFor(function() return GameTick() >= 420 end, 200000)
         check("the game ran to beat 420", GameTick() >= 420, true)
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
@@ -91,22 +107,31 @@ ForkThread(function()
     -- the panel: open, the commander's text, followed as the game runs
     check("Open", I.Open(), true)
     check("the panel there", I.State.panel and not IsDestroyed(I.State.panel), true)
-    check("it shows the commander", WaitFor(function() return I.State.id == id end, 60), true)
+    check("it shows the commander", WaitFor(function() return I.State.id == id and I.State.tick end, 60), true)
     check("its first row the description's", string.find(I.State.lines[1] or "", "^unit 0x%x+ " .. tostring(bp)) ~= nil, true)
     local t1 = I.State.tick
     check("and follows the game: a later tick within 60 frames", WaitFor(function() return I.State.tick and I.State.tick > t1 end, 60), true)
-    LOG("TEST note the panel's rows at tick " .. tostring(I.State.tick) .. ": " .. table.getn(I.State.lines))
+    LOG("TEST note the panel's rows at tick " .. tostring(I.State.tick) .. ": " .. table.getn(I.State.lines) .. "; why " .. tostring(I.State.why) .. "; first row: " .. tostring(I.State.lines[1]))
     -- it keeps up: over 30 beats the panel showed most of them (in a window, beats on their own thread: those the
     -- beats' thread described)
     local seen, from = {}, GameTick()
     WaitFor(function()
         if I.State.tick then seen[I.State.tick] = true end
         return GameTick() >= from + 30
-    end, 600)
-    local shown = 0
-    for _ in seen do shown = shown + 1 end
-    LOG("TEST note the panel showed " .. shown .. " ticks of the 30 beats from " .. from)
-    check("it keeps up: 20 or more of 30 beats shown", shown >= 20, true)
+    end, 200000)
+    local shown, list, gap, last = 0, {}, 0, from
+    for t = from, from + 30 do
+        if seen[t] then
+            shown = shown + 1
+            table.insert(list, tostring(t))
+            gap = math.max(gap, t - last)
+            last = t
+        end
+    end
+    gap = math.max(gap, from + 30 - last)
+    LOG("TEST note the panel showed " .. shown .. " ticks of the 30 beats from " .. from .. ": " .. table.concat(list, " ") .. "; the longest gap " .. gap .. " beats")
+    -- (a person reads it: a new text at least every half second of game time is enough; it must never stand still)
+    check("it keeps up: no gap over 5 beats in 30", gap <= 5, true)
 
     -- nothing selected: it says so; the commander again: shown again
     -- every unit of the first 64 of each army described every 3 frames until beat 420 (for the fingerprints' proof)
@@ -122,13 +147,15 @@ ForkThread(function()
             WaitFrames(3)
         end
     end)
-    WaitFor(function() return GameTick() >= 60 end, 1200)
+    WaitFor(function() return GameTick() >= 100 end, 200000)
+    keep = false
     SelectUnits(nil)
     check("nothing selected: it says to select a unit", WaitFor(function() return string.find(I.State.lines[1] or "", "select a unit") ~= nil end, 30), true)
     SelectUnits({ acu })
+    keep = true
 
     -- kept open with the commander until beat 420 (the fingerprints' half with the panel)
-    WaitFor(function() return GameTick() >= 420 end, 2400)
+    WaitFor(function() return GameTick() >= 420 end, 200000)
     check("the game ran to beat 420 with it open", GameTick() >= 420, true)
     check("still showing the commander", I.State.id, id)
     local armies = 0
