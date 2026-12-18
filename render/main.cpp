@@ -70,6 +70,9 @@
 //           --settings'; given after each swap, or with --load-hold before each BeginMap (WorldPicture::HoldLooks)
 //           --load-takeover <bundles>: [takewarm] --map alone, then its world taken over by a game with these looks
 //           (WarmShown, RestartMap: <name>_takeover.png); --load-takeover-cold: without WarmShown
+//           --load-let-go: [letgo] at the end the world let go of (WorldPicture::LetGoOfWorld; the card's memory before and
+//           after, _letgo.png, over --load-backdrop's picture where given), then --map begun again as in a picture just opened
+//           (_after_letgo.png)
 //           --load-session <game config>: [session] <map> is that game's, opened behind while the game loads (LiveSim),
 //           shown once both are ready, then run at 10 beats a second; --load-session-prepare: WorldPicture::PrepareSession
 //           first (the session's models made behind). Needs --init (as --session).
@@ -786,6 +789,10 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
+// --band-threads <n>  [bandpool] the beams' and trails' bands laid on n runs (Ribbons::layThreads; the same vertices): 0 (the
+//           default) the jobs pool's workers and the frames' thread; 1 on the frames' thread, as before.
+//           MOHO64_DEBUG_BANDCHECK=1: each laying that went on runs done again on one thread and compared to the bit (a
+//           line where they differ; the count at the run's end)
 // --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard);
 //           the default since 12-15 [keepdefault]; --no-particles-kept as before (all that live sent each frame)
 // --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
@@ -838,6 +845,11 @@
 // --shadow-size <texels>  the sun's shadow maps' width and height (2048; 4096 sharper, 1024 and 512 cheaper)
 // --texture-detail 0|1|2  textures larger than 256 without their largest size (1) or two (2): for cards
 //           with less memory (0: all, as at first)
+// --texture-swap-test <frames>  [texstream] every so many frames, every texture loaded by path made again and swapped in behind
+//           its handle (Device::SwapTextures): the picture must not change
+// --texture-streaming <side>  [texstream] a unit's texture larger than <side> starts at the size that is not, its full size
+//           made and swapped in once a model that uses it is drawn large enough to want it (textures.h; 512 the design's)
+// --texture-stream-short  [texstream] (a test) the card counted as short of room: full sizes not wanted for two seconds go back
 // --unit-texture-cap <size>  [texcap] a unit's texture larger than this starts at the size that is not (0, the default: no
 //           cap, the "Ultra" tier: a unit's 8192 set read whole). No unit's set is larger than 4096 unless it was made so
 // --fx <template or emitters>  the effects test stand (fx_stand.h): an effect template of the game's
@@ -857,7 +869,8 @@
 // --fx-shield <unit>  that unit (UEB4301) at --fx-at with its shield up, hit from random directions above the
 //           ground every --fx-hit-every seconds (0.8) with its own flash and hit effects, as the game's shield
 //           script makes them; made again every --fx-repeat seconds (20 unless given)
-//           (with --frames n --shots k --screenshot <name>.png: a numbered picture every k frames)
+//           (with --frames n --shots k --screenshot <name>.png: a numbered picture every k frames; --shots-from f: none
+//           before frame f, the numbers as they would be: the visuals session's films of a moment late in a run)
 // --fx-death <unit>  that unit (UEL0201) made at --fx-at by its own script class and killed by its own death
 //           path --fx-kill-at seconds (1) into each play, every --fx-repeat seconds (12 unless given):
 //           its explosion, debris and wreck as the game's scripts make them, an aircraft falling (it
@@ -1149,6 +1162,7 @@ struct Options {
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
+  int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
   bool particlesKept = true;            // --particles-kept, --no-particles-kept [partkeep] ([keepdefault])
@@ -1444,6 +1458,7 @@ struct Options {
   bool loadHold = false;                // [ui 39] --load-hold
   std::string loadTakeover;             // [takewarm] --load-takeover
   bool loadTakeoverCold = false;        // [takewarm] --load-takeover-cold
+  bool loadLetGo = false;               // [letgo] --load-let-go
   std::string loadSession;              // [session] --load-session
   bool loadSessionPrepare = false;      // [session] --load-session-prepare
   bool loadDayAfter = false;            // [session] --load-day-after
@@ -1465,6 +1480,9 @@ struct Options {
   int shadowSize = 2048;                // --shadow-size
   int textureDetail = 0;                // --texture-detail
   int unitTextureCap = 0;               // --unit-texture-cap [texcap]
+  int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: off)
+  int textureStreamShort = 0;           // --texture-stream-short [texstream] (a test: the card counted as short of room)
+  int textureSwapTest = 0;              // --texture-swap-test [texstream]
   bool frame = true;                    // --no-frame
   bool beyondHaze = true;               // --no-beyond-haze
   bool surround = true;   // --no-surround (Chris, 2026-11-10: on by default; --surround is taken and changes nothing)
@@ -1528,6 +1546,7 @@ struct Options {
   int selectAll = -1, selectAllEnd = 1 << 30;  // --select-all
   float shotLight = 1;                  // --shot-light
   int shots = 0;                        // --shots
+  int shotsFrom = 0;                    // --shots-from (none of --shots' pictures before this frame)
   float levelBand = -1;                 // --level-band (-1: the renderer's)
   std::string animate;                  // --animate: an .sca file of the game's
   float animateAt = -1;                 // ... and where in it (0..1); below 0: it plays
@@ -1613,6 +1632,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
     const char* v = nullptr;
     if (a == "--novsync") o->vsync = false;
+    else if (a == "--texture-stream-short") o->textureStreamShort = 1;  // [texstream]
     else if (a == "--debug") o->debug = true;
     else if (a == "--show") o->show = true;
     else if (a == "--bars") o->bars = true;  // life bars on from the start (key B switches them)
@@ -1829,6 +1849,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--load-test-open") o->loadTestOpen = true;  // [bgload]
     else if (a == "--load-hold") o->loadHold = true;  // [ui 39]
     else if (a == "--load-takeover-cold") o->loadTakeoverCold = true;  // [takewarm]
+    else if (a == "--load-let-go") o->loadLetGo = true;  // [letgo]
     else if (a == "--load-session-prepare") o->loadSessionPrepare = true;  // [session]
     else if (a == "--load-day-after") o->loadDayAfter = true;  // [session]
     else if (a == "--load-day") o->loadDay = true;  // [session]
@@ -2217,6 +2238,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
+    else if (a == "--band-threads") o->bandThreads = std::max(atoi(v), 0);  // [bandpool]
     else if (a == "--bob-threads") o->bobThreads = std::max(atoi(v), 0);  // [bobahead]
     else if (a == "--unit-threads") o->unitThreads = std::max(atoi(v), 0);  // [unitwork]
     else if (a == "--speed-test") o->speedTests = std::max(atoi(v), 0);  // [speedtest]
@@ -2225,6 +2247,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--texture-detail") o->textureDetail = std::clamp(atoi(v), 0, 2);
     else if (a == "--unit-texture-cap") o->unitTextureCap = std::max(0, atoi(v));  // [texcap]
+    else if (a == "--texture-streaming") o->textureStreaming = std::max(0, atoi(v));  // [texstream]
+    else if (a == "--texture-swap-test") o->textureSwapTest = std::max(0, atoi(v));  // [texstream]
     else if (a == "--fsr3-bias") o->fsr3Bias = static_cast<float>(atof(v));
     else if (a == "--fall-size") o->fallSceneSize = std::string(v) == "scene";  // [fallsize]
     else if (a == "--fall-pace") o->fallWorldPace = std::string(v) == "world";  // [fallpace]
@@ -2328,6 +2352,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shader-cache") o->shaderCacheDir = v;
     else if (a == "--find") o->find = v;
     else if (a == "--shots") o->shots = atoi(v);
+    else if (a == "--shots-from") o->shotsFrom = atoi(v);
     else if (a == "--shot-light") o->shotLight = static_cast<float>(atof(v));  // how strong the light of shots in flight is (0: none; below 0: on and off by turns of 30 frames, to compare)
     else if (a == "--animate") {  // <file.sca>[,<fraction>]
       o->animate = v;
@@ -2767,6 +2792,7 @@ int main(int argc, char** argv) {
     t.holdLooks = opt.loadHold;
     t.takeover = opt.loadTakeover;  // [takewarm]
     t.takeoverCold = opt.loadTakeoverCold;
+    t.letGo = opt.loadLetGo;  // [letgo]
     t.session = opt.loadSession;  // [session]
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;
@@ -3033,6 +3059,8 @@ int main(int argc, char** argv) {
     wo.verbose = opt.debug;
     world.textures.detail = opt.textureDetail;
     world.textures.unitCap = opt.unitTextureCap;  // [texcap]
+    if (opt.textureStreaming >= 0) world.textures.streaming = true, world.textures.streamLow = opt.textureStreaming;  // [texstream]
+    world.textures.streamShortTest = opt.textureStreamShort != 0;
     world.bloom = opt.bloom;
     world.mapSurround = opt.surround;  // [surahead] (before the map opens: its surround is read ahead beside the load)
     world.surroundAhead = opt.surroundAhead;
@@ -3423,6 +3451,8 @@ int main(int argc, char** argv) {
   if (opt.shadowZoomSmooth) world.shadowZoomSteps = false;  // [shadowstep]
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
+  world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
+  world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;
   world.lights.tableThreads = opt.lightTableThreads;  // [tablethreads]
   world.particles.gatherThreads = opt.gatherThreads;  // [gatherpool]
   world.particles.keepOnCard = opt.particlesKept;     // [partkeep]
@@ -5329,6 +5359,11 @@ int main(int argc, char** argv) {
       world.streams.clear = world.streams.clear ? 0 : 15;
       printf("render: --switch-looks: frame %d: clear water and streams now %d\n", frameCount, world.water.clearWater);
     }
+    if (opt.textureSwapTest > 0 && frameCount > 0 && frameCount % opt.textureSwapTest == 0) {  // [texstream]
+      int refused = 0;
+      const int swapped = world.textures.SwapTest(&refused);
+      printf("render: --texture-swap-test: frame %d: %d textures made again and swapped in, %d refused\n", frameCount, swapped, refused);
+    }
     world.Begin(drawn, device->Width(), device->Height(), time, havePlay ? playTick * 0.1 : static_cast<double>(time));
     if (photoLeft == 0) {  // (photofix2: the window's scene, as a photo's frames measure what falls by it)
       windowSceneWidth = world.view.width;
@@ -5823,7 +5858,8 @@ int main(int argc, char** argv) {
     const bool lastFrame = opt.frames > 0 && frameCount >= opt.frames && photoLeft == 0;
     // (--shots <n>: every n-th counted frame is written too, as <screenshot>_0001.png ...: a thing
     // that moves or flickers, looked at over time in one and the same game)
-    const bool series = opt.shots > 0 && automatic && !liveBusy && !opt.screenshot.empty() && !lastFrame && photoLeft == 0 && frameCount % opt.shots == 0;
+    const bool series = opt.shots > 0 && automatic && !liveBusy && !opt.screenshot.empty() && !lastFrame && photoLeft == 0 && frameCount % opt.shots == 0 &&
+                        frameCount >= opt.shotsFrom;  // (--shots-from)
     const bool shoot = wantScreenshot || series || (lastFrame && !opt.screenshot.empty());
     if (photoLeft > 0) {  // --photo: its frames, drawn and not shown, the last one read back, made smaller and written
       device->EndFrame(photoLeft == 1 ? &capture : nullptr, false);
@@ -6021,6 +6057,9 @@ int main(int argc, char** argv) {
                static_cast<double>(device->MemoryInUse()) / (1 << 20));
         if (budgeted) printf(" of a budget of %.0f MB", static_cast<double>(budget) / (1 << 20));
       }
+      if (world.textures.streaming)  // [texstream]
+        printf(" (texture streaming: %d small now, %d full; %zu swapped up, %zu down; textures %.0f MB)", world.textures.streamedSmall,
+               world.textures.streamedFull, world.textures.streamUps, world.textures.streamDowns, static_cast<double>(world.textures.bytes) / (1 << 20));
       if (world.textures.madeAhead || world.models.madeAhead || world.models.madeAlike)  // [spikes]
         printf(" (made ahead: %d textures, %.0f MB of them; %d models, %d asked for and not made; %d models of the simulation's looks the same as their files')",
                world.textures.madeAhead, static_cast<double>(world.textures.madeAheadBytes) / (1 << 20), world.models.madeAhead,
@@ -6098,6 +6137,8 @@ int main(int argc, char** argv) {
                world.rocks.HeldList().size(), world.debris.chipped, world.debris.ChipsFlying(), world.debris.ChipsLying());
       printf("\n");
       printf("render: card: %s (at the run's end)\n", gfx::ShaderWorkLine().c_str());  // [cardlog]
+      if (world.ribbons.layCheck)  // [bandpool]
+        printf("render: bandcheck: %d layings on runs compared, %d differed\n", world.ribbons.layChecked, world.ribbons.layDiffered);
       if (opt.wildlifeVerbose) tellFlocks("at the end");
       if (opt.timings && timing.frames > 0) {
         printf("render: --timings: %d frames at %dx%d on %s%s, average ms a frame:\n", timing.frames, device->Width(), device->Height(),

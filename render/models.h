@@ -161,6 +161,9 @@ struct ModelLod {
   // wreck's texture places too), which it takes on as it cools (BakedDebris: the instance's burn); none where the unit has
   // no remastered wreck (then its own textures throughout).
   gfx::Texture burntAlbedo, burntNormals, burntSpecular, burntSecondary;
+  // [texstream] (MeshRenderer::Draw, the frames' thread) the largest it was drawn at in a main pass, by that pass's stamp
+  mutable uint64_t wantStamp = 0;
+  mutable float wantPixels = 0;
 };
 
 uint32_t NextLodSerial();  // (for a level made elsewhere)

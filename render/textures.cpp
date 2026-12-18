@@ -173,6 +173,11 @@ struct TextureCache::Making {
     std::string error;                 // (its image could not be read, or the device refused it)
     std::unique_ptr<gfx::Device::Prepared> prepared;
     size_t dataSize = 0;
+    int streamCap = 0;          // [texstream] made at this side at most when that is smaller than its full size (0: as ever)
+    bool streamed = false;      // (it was: its full size is another)
+    int side = 0;               // (its larger side as made)
+    int width = 0, height = 0, mips = 0;  // ([texstream] its sizes as made)
+    uint32_t upgradeOf = 0;     // [texstream] the full size of this streamed texture (a handle's id), to be swapped in
   };
   mutable std::mutex mutex;
   std::condition_variable wake, done;
@@ -193,7 +198,9 @@ struct TextureCache::Making {
       lock.unlock();
       std::optional<std::string> file = std::move(job->bytes);
       if (!file && job->fetching) file = job->fetching->Take(job->key);
-      if (!file) file = vfs->Exists(job->key) ? vfs->ReadFile(job->key) : std::nullopt;
+      // ([texstream] a full size's key is marked; its upgradeOf is the frames' thread's alone)
+      const std::string path = job->key.compare(0, 6, "\001full ") == 0 ? job->key.substr(6) : job->key;
+      if (!file) file = vfs->Exists(path) ? vfs->ReadFile(path) : std::nullopt;
       if (!file) {
         job->missing = true;
       } else {
@@ -201,7 +208,18 @@ struct TextureCache::Making {
         if (!ParseDds(*file, &image, &job->error)) {
           if (job->error.empty()) job->error = "not a picture";
         } else {
-          DropLargest(&image, DropCount(image, job->detail, job->cap));
+          const int drop = DropCount(image, job->detail, job->cap);
+          if (job->streamCap > 0) {  // [texstream] (smaller than its full size: made small, and said so)
+            DdsImage small = image, whole = image;
+            DropLargest(&small, DropCount(image, job->detail, job->streamCap));
+            DropLargest(&whole, drop);
+            job->streamed = small.width != whole.width || small.height != whole.height;
+            image = job->streamed ? small : whole;
+          } else {
+            DropLargest(&image, drop);
+          }
+          job->side = std::max(image.width, image.height);
+          job->width = image.width, job->height = image.height, job->mips = image.mips;
           job->dataSize = image.dataSize;
           job->prepared = device->PrepareTexture(image.Desc());
           if (!job->prepared) job->error = "the device refused it";
@@ -215,14 +233,22 @@ struct TextureCache::Making {
   }
 };
 
+void TextureCache::EnsureMaking() {
+  if (making_) return;
+  making_ = std::make_unique<Making>();
+  Making* m = making_.get();
+  const moho::Vfs* vfs = vfs_;
+  gfx::Device* device = device_;
+  for (int i = 0; i < 2; ++i) m->threads.emplace_back([m, vfs, device] { m->Run(vfs, device); });
+}
+
+int TextureCache::StreamCap(const std::string& key) const {  // [texstream]
+  if (!streaming || streamLow <= 0 || !UnitTexture(key)) return 0;
+  return unitCap > 0 ? std::min(unitCap, streamLow) : streamLow;
+}
+
 void TextureCache::MakeAhead(const std::vector<std::string>& paths, bool later) {
-  if (!making_) {
-    making_ = std::make_unique<Making>();
-    Making* m = making_.get();
-    const moho::Vfs* vfs = vfs_;
-    gfx::Device* device = device_;
-    for (int i = 0; i < 2; ++i) m->threads.emplace_back([m, vfs, device] { m->Run(vfs, device); });
-  }
+  EnsureMaking();
   bool any = false;
   {
     std::lock_guard<std::mutex> lock(making_->mutex);
@@ -233,6 +259,7 @@ void TextureCache::MakeAhead(const std::vector<std::string>& paths, bool later) 
       job->key = key;
       job->detail = detail;
       job->cap = UnitTexture(key) ? unitCap : 0;  // [texcap]
+      job->streamCap = StreamCap(key);           // [texstream]
       auto fetched = fetched_.find(key);
       if (fetched != fetched_.end()) {  // (read already by Fetch: handed over)
         job->bytes = std::move(fetched->second);
@@ -261,6 +288,28 @@ gfx::Texture TextureCache::FinishAhead(const std::string& key) {
     job = std::move(it->second);
     making_->jobs.erase(it);
   }
+  if (job->upgradeOf) {  // [texstream] a streamed texture's full size: swapped in behind its handle, the small one kept
+    auto s = streamed_.find(job->upgradeOf);
+    gfx::Texture fresh = job->prepared ? device_->FinishTexture(std::move(job->prepared)) : gfx::Texture{};
+    // (its id another's since, or the detail setting another: not this one's full size)
+    if (s != streamed_.end() && job->key.compare(6, std::string::npos, s->second.key) != 0) s = streamed_.end();
+    if (s == streamed_.end() || s->second.full || s->second.pending || job->detail != detail) {  // (another detail: asked again)
+      if (fresh) device_->Destroy(fresh);
+      if (s != streamed_.end()) s->second.asked = false;
+      return {};
+    }
+    Streamed& e = s->second;
+    e.asked = false;
+    if (!fresh) {  // (its file or the card would not: not asked for again for 600 frames)
+      e.retryAt = streamFrame_ + 600;
+      return {};
+    }
+    e.pending = fresh;
+    e.pendingBytes = job->dataSize;
+    e.fullW = job->width, e.fullH = job->height, e.fullMips = job->mips;
+    if (!SwapUp(job->upgradeOf, e)) pendingSwaps_.push_back(job->upgradeOf);
+    return {};
+  }
   gfx::Texture t;
   if (job->missing) {
     fprintf(stderr, "render: texture %s: file not found\n", key.c_str());
@@ -275,6 +324,13 @@ gfx::Texture TextureCache::FinishAhead(const std::string& key) {
     }
     if (!t) fprintf(stderr, "render: texture %s: the device refused it\n", key.c_str());
     else bytes += job->dataSize, madeAheadBytes += job->dataSize;
+    if (t && job->streamed) {  // [texstream]
+      Streamed& e = streamed_[t.id];
+      e.key = key;
+      e.smallSide = job->side;
+      e.smallBytes = job->dataSize;
+      ++streamedSmall;
+    }
   }
   ++madeAhead;
   cache_.emplace(key, t);
@@ -323,6 +379,9 @@ size_t TextureCache::AheadLeft() const {
 }
 
 TextureCache::~TextureCache() {
+  if (streaming && (streamUps || streamedSmall))  // [texstream] (what it did, for a game's log)
+    printf("render: texture streaming: %d small at the end, %d full; %zu swapped up, %zu down; %zu still to swap\n", streamedSmall,
+           streamedFull, streamUps, streamDowns, pendingSwaps_.size());
   if (making_) {  // [spikes] (its threads stopped first: a job may be taking a file from FetchLater's)
     {
       std::lock_guard<std::mutex> lock(making_->mutex);
@@ -690,6 +749,13 @@ void TextureCache::Drop(const std::string& path) {  // [rocks]
   if (it == cache_.end()) return;
   if (it->second) {
     if (const auto sides = sides_.find(it->second.id); sides != sides_.end()) bytes -= std::min(bytes, sides->second.bytes), sides_.erase(sides);
+    if (const auto s = streamed_.find(it->second.id); s != streamed_.end()) {  // [texstream] (its other size too)
+      if (s->second.other) device_->Destroy(s->second.other);
+      if (s->second.pending) device_->Destroy(s->second.pending);
+      if (s->second.full) bytes -= std::min(bytes, s->second.fullBytes), --streamedFull;
+      else --streamedSmall;
+      streamed_.erase(s);  // (a full size still being made finds no record, and is let go of)
+    }
     device_->Destroy(it->second);
   }
   cache_.erase(it);
@@ -700,6 +766,117 @@ gfx::Texture TextureCache::GetOptional(const std::string& path, gfx::Texture fal
   const gfx::Texture t = Get(path, fallback);
   tOptional = false;
   return t;
+}
+
+// [texstream] (textures.h) A full size made swapped in, the small one kept; Size() then tells the full one's sizes.
+bool TextureCache::SwapUp(uint32_t id, Streamed& e) {
+  if (!e.pending || !device_->SwapTextures(gfx::Texture{id}, e.pending)) return false;
+  e.other = e.pending;
+  e.pending = {};
+  e.full = true;
+  e.fullBytes = e.pendingBytes;
+  bytes += e.pendingBytes;
+  if (const auto sd = sides_.find(id); sd != sides_.end() && e.fullW > 0) {
+    e.smallW = sd->second.width, e.smallH = sd->second.height, e.smallMips = sd->second.mips;
+    sd->second.width = e.fullW, sd->second.height = e.fullH, sd->second.mips = e.fullMips;
+  }
+  ++streamUps, ++streamedFull, --streamedSmall;
+  return true;
+}
+
+// [texstream] (textures.h) Its full size asked for: a job of its own on the making threads, ahead of those made ahead (a model
+// on screen wants it now); its key the path's with a mark no path has, so that a Get of the path never takes it.
+void TextureCache::Want(gfx::Texture texture, float pixels) {
+  if (!texture || streamed_.empty()) return;
+  auto s = streamed_.find(texture.id);
+  if (s == streamed_.end()) return;
+  Streamed& e = s->second;
+  e.wanted = streamFrame_;
+  if (e.full || e.asked || e.pending || streamFrame_ < e.retryAt || pixels * streamMargin <= static_cast<float>(e.smallSide)) return;
+  EnsureMaking();
+  std::string key = std::string("\001full ") + e.key;
+  {
+    std::lock_guard<std::mutex> lock(making_->mutex);
+    if (auto there = making_->jobs.find(key); there != making_->jobs.end()) {  // (one asked for by a texture of that path let go of since)
+      there->second->upgradeOf = texture.id;
+      e.asked = true;
+      return;
+    }
+  }
+  auto job = std::make_unique<Making::Job>();
+  job->key = std::move(key);
+  job->detail = detail;
+  job->cap = unitCap;  // (a unit's texture: streamed ones are)
+  job->upgradeOf = texture.id;
+  {
+    std::lock_guard<std::mutex> lock(making_->mutex);
+    making_->queue.push_front(job.get());
+    making_->order.push_front(job->key);
+    making_->jobs.emplace(job->key, std::move(job));
+  }
+  e.asked = true;
+  making_->wake.notify_all();
+}
+
+void TextureCache::StreamStep(bool shortOfRoom) {
+  ++streamFrame_;
+  if (streamed_.empty()) return;
+  MakeAheadStep(1.0);  // (the full sizes made since: swapped in, in FinishAhead; with what is made ahead as ever)
+  for (size_t i = 0; i < pendingSwaps_.size();) {  // (those refused before: tried again)
+    const auto s = streamed_.find(pendingSwaps_[i]);
+    if (s == streamed_.end() || !s->second.pending || SwapUp(s->first, s->second)) {
+      pendingSwaps_[i] = pendingSwaps_.back();
+      pendingSwaps_.pop_back();
+    } else {
+      ++i;
+    }
+  }
+  if (!(shortOfRoom || streamShortTest) || !streamedFull) return;
+  // the full ones longest unwanted (two seconds at least, at 60 a second) back to their small size, a few a frame
+  constexpr uint64_t kUnwanted = 120;
+  constexpr int kMostAFrame = 8;
+  std::vector<std::pair<uint64_t, uint32_t>> idle;
+  for (const auto& [id, e] : streamed_)
+    if (e.full && e.other && e.wanted + kUnwanted < streamFrame_) idle.emplace_back(e.wanted, id);
+  if (idle.empty()) return;
+  const size_t n = std::min(idle.size(), static_cast<size_t>(kMostAFrame));
+  std::partial_sort(idle.begin(), idle.begin() + static_cast<std::ptrdiff_t>(n), idle.end());
+  for (size_t i = 0; i < n; ++i) {
+    Streamed& e = streamed_[idle[i].second];
+    if (!device_->SwapTextures(gfx::Texture{idle[i].second}, e.other)) continue;
+    device_->Destroy(e.other);  // (it holds the full size now: let go of once the card is done with it)
+    e.other = {};
+    e.full = false;
+    if (const auto sd = sides_.find(idle[i].second); sd != sides_.end() && e.smallW > 0)
+      sd->second.width = e.smallW, sd->second.height = e.smallH, sd->second.mips = e.smallMips;
+    bytes -= std::min(bytes, e.fullBytes);
+    ++streamDowns, --streamedFull, ++streamedSmall;
+  }
+}
+
+int TextureCache::SwapTest(int* refused) {  // [texstream]
+  int swapped = 0;
+  *refused = 0;
+  for (auto& [key, t] : cache_) {
+    if (!t || streamed_.count(t.id)) continue;  // (a streamed one: its sizes are streaming's)
+    const auto file = ReadFile(key);
+    if (!file) continue;
+    const size_t before = bytes;
+    const auto oldSides = sides_.find(t.id);
+    const bool hadSides = oldSides != sides_.end();
+    const Sides kept = hadSides ? oldSides->second : Sides{};
+    // (MOHO64_SWAP_TEST_DROP=<n>: made with n more of its largest sizes left out, so that the swap shows: the test of the test)
+    static const int drop = std::getenv("MOHO64_SWAP_TEST_DROP") ? std::atoi(std::getenv("MOHO64_SWAP_TEST_DROP")) : 0;
+    const gfx::Texture fresh = Make(*file, key.c_str(), detail + drop, UnitTexture(key) ? unitCap : 0);
+    if (!fresh) continue;
+    sides_.erase(fresh.id);
+    bytes = before;
+    if (device_->SwapTextures(t, fresh)) ++swapped;
+    else ++*refused;
+    if (hadSides) sides_[t.id] = kept;
+    device_->Destroy(fresh);
+  }
+  return swapped;
 }
 
 gfx::Texture TextureCache::Get(const std::string& path, gfx::Texture fallback) {
@@ -734,7 +911,29 @@ gfx::Texture TextureCache::Get(const std::string& path, gfx::Texture fallback) {
   const auto start = std::chrono::steady_clock::now();
   if (auto file = ReadFile(key)) {
     const auto read = std::chrono::steady_clock::now();
-    t = Make(*file, key.c_str(), detail, UnitTexture(key) ? unitCap : 0);  // ([texcap])
+    const int cap = UnitTexture(key) ? unitCap : 0;  // ([texcap])
+    const int small = StreamCap(key);                 // [texstream]
+    int side = 0;
+    bool streamedNow = false;
+    if (small > 0) {  // (made small when that is smaller than its full size)
+      DdsImage image;
+      std::string error;
+      if (ParseDds(*file, &image, &error)) {
+        DdsImage whole = image;
+        DropLargest(&image, DropCount(image, detail, small));
+        DropLargest(&whole, DropCount(whole, detail, cap));
+        streamedNow = image.width != whole.width || image.height != whole.height;
+        side = std::max(image.width, image.height);
+      }
+    }
+    t = Make(*file, key.c_str(), detail, streamedNow ? small : cap);
+    if (t && streamedNow) {
+      Streamed& e = streamed_[t.id];
+      e.key = key;
+      e.smallSide = side;
+      e.smallBytes = bytes - before;
+      ++streamedSmall;
+    }
     if (const auto sides = t ? sides_.find(t.id) : sides_.end(); sides != sides_.end()) sides->second.bytes = bytes - before;  // [rocks]
     if (HitchLog::on) {  // [hitches] (its size, and how much of its time was reading the file)
       char size[64];

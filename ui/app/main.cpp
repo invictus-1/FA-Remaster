@@ -1027,7 +1027,8 @@ int main(int argc, char** argv) {
       render::legacyCampaignLook = ui::Looks().legacyCampaign;  // (the Legacy Campaign Look: taken at Open, per map)
     }
 #endif
-    if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow, ui::Looks().lightPrototype);
+    if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow, ui::Looks().lightPrototype,
+                                  ui::Looks().TextureStreamingSide());
   };
   // The front end's state. A new one is made when a game is left (the original makes a new state
   // for every change between front end and game, FA exe 0x885de0).

@@ -59,6 +59,8 @@ if case == "game" then
             return
         end
         check("back from the game: only the game's map was begun, none for the menu", info().mapsBegun or 0, data.mapsBegun + 1)
+        check("and the game's world let go of under the film (LetGoOfWorld)", waitFor(5, function() return info().worldShows == "none" end), true)
+        check("the renderer holds no world either", waitFor(3, function() return info().worldBounceLight == nil end), true)
         LOG("TEST note back on the menu: the window's picture shows " .. tostring(info().worldShows) .. " " .. tostring(info().worldMap))
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
@@ -113,9 +115,13 @@ ForkThread(function()
     check("the option to the flight: the flight's mode (Dusk: no --maps here)", waitFor(3, function() return info().mode == "flight" or info().mode == "dusk" end), true)
     check("the film's player ended", waitFor(3, function() return info().filmPlayer == false end), true)
     check("the flight's map begun", waitFor(5, function() return (info().mapsBegun or 0) >= 1 end), true)
+    check("and shown (the window's picture holds a world)", waitFor(30, function() return info().worldShows == "menu" end), true)
     ConExecute("remaster_menu_background film")
     check("back to the film", waitFor(3, function() return info().mode == "film" and info().filmShown end), true)
     check("its pictures again", waitFor(5, function() return (info().filmFrames or 0) > 30 end), true)
+    check("the map shown meanwhile let go of (the renderer's LetGoOfWorld): the window's picture shows no world",
+          waitFor(8, function() return info().worldShows == "none" end), true)
+    check("the renderer holds no world either", waitFor(3, function() return info().worldBounceLight == nil end), true)
     LOG("TEST note the test took " .. string.format("%.1f", moho64ui_WallSeconds() - t0) .. " s")
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()

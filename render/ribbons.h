@@ -108,6 +108,17 @@ class Ribbons {
   // window's pixel, as the window shows it); 1 in the game's frames.
   float pixelScale = 1;
   int drawnBands = 0; // beams and trails in the last Draw
+  // [bandpool] The bands laid for a view (Lay, for Draw and DrawMirror) on the jobs pool: the beams and trails cut into runs one
+  // after the other, each run's bands laid into vertex lists of its own (one a batch), joined in the runs' order: the same
+  // vertices in the same order as one thread's loop, to the bit (each band is worked out from what it is given alone).
+  // 0 (the default since 2026-12-17: R4 at 1440p 0.53-0.62 ms -> 0.43-0.44): the pool's workers and the frames' thread;
+  // 1: on the frames' thread, as before; n: that many
+  // runs. Below kLayAloneFrom bands: one thread. layCheck (checks; viewer MOHO64_DEBUG_BANDCHECK): each Lay that went on
+  // runs done again on one thread and compared, a line on stderr where they differ; layChecked / layDiffered count them.
+  int layThreads = 0;
+  bool layCheck = false;
+  int layChecked = 0, layDiffered = 0;
+  static constexpr size_t kLayAloneFrom = 256;
   // [fxthreads] (checks) the trails as Effects::Update leaves them, and the beams it asked for this frame
   void HashInto(StateHasher* h) const {
     h->Add(static_cast<uint64_t>(trails_.size()));
@@ -171,9 +182,9 @@ class Ribbons {
   const Kind* ReadKind(const std::string& path, const std::string& faction);  // (Blueprint's work, the first time it is asked)
   Trail* Find(uint32_t id);
   Batch* BatchFor(const Kind* kind);
-  // One camera-facing quad from a to b, `half` wide to either side.
-  void Band(Batch* batch, const View& view, Vec3 a, Vec3 b, float halfA, float halfB, const float uvA[2], const float uvB[2],
-            const float rampA[2], const float rampB[2], uint32_t colorA, uint32_t colorB);
+  // One camera-facing quad from a to b, `half` wide to either side, onto `out` ([bandpool] a list of that kind's).
+  void Band(const Kind& kind, std::vector<Vertex>* out, const View& view, Vec3 a, Vec3 b, float halfA, float halfB, const float uvA[2], const float uvB[2],
+            const float rampA[2], const float rampB[2], uint32_t colorA, uint32_t colorB) const;
 
   gfx::Device* device_;
   const moho::Vfs* vfs_;
@@ -185,6 +196,13 @@ class Ribbons {
   gfx::Buffer mirrorBuffer_;
   bool mirrorTried_ = false, mirrorMade_ = false;
   void Lay(const View& view);  // (the bands of Draw, laid for that view's eye)
+  // [bandpool] Lay's bands from..to (the beams first, then the trails: one list) into `out` (one list a batch, by batches_'
+  // place; their kinds' places in batchOf_); returns how many were laid
+  int LayRun(const View& view, size_t from, size_t to, std::vector<std::vector<Vertex>>* out) const;
+  std::vector<uint32_t> batchOf_;  // (Lay: each beam's and trail's batch, by batches_' place)
+  std::vector<std::vector<std::vector<Vertex>>> runs_;  // (Lay on the pool: each run's lists)
+  std::vector<int> runBands_;
+  std::vector<std::vector<Vertex>> layMine_;  // (Lay: one run's lists, the batches' own lent; layCheck: the one thread's answer)
   std::unordered_map<std::string, std::unique_ptr<Kind>> kinds_;
   std::unordered_map<std::string, bool> factionFiles_;  // "<path>|remastered|<faction>" -> has the faction its own file
   // [zoomhitch] Blueprint's answers by the path as asked and the faction, for each look (the game's files, the remastered):

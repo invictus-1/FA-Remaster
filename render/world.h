@@ -2063,6 +2063,8 @@ class World {
   // (gfx MemoryBudget); while the card's use is within a gigabyte of 85 % of what the system grants this program, nothing
   // more is asked for ahead, and what would have been is made at its first use, as before. True where the card does not say.
   bool aheadRoom_ = true;
+  int streamRoomFrames_ = 0;   // [texstream] (TextureCache::StreamStep: whether the card is short of room, looked at every 30 frames)
+  bool streamShort_ = false;
   int aheadRoomFrames_ = 0;
   void SmoothProps(double clock);  // [plants] (props the game moves beat by beat, drawn between the beats)
   struct PropBeat {
@@ -2083,6 +2085,7 @@ class World {
   bool rainUnderClouds = true;
   bool starryNight = true;  // [starry] the night sky deep, starry, the band and the moon's halo (sky.h, Sky::starry); off: as before
   float stormSunNow_ = 0;  // [stormcells] this frame's storm, for the sun pockets (World::Begin)
+  float cloudShadeNight_ = 1;  // [nightsea] this frame's cloud shadow strength by night (World::Begin; 1 by day)
   PhotoFinish photoFinish;
   // [horizon] The weather on the horizon (horizon.h; Chris, 2026-10-18, "beyond the map's edge, part 2"): on the sea
   // beyond the map's edge, winter ice while snow lies (floes thickening into pack ice, a few icebergs far out), low

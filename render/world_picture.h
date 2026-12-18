@@ -233,6 +233,16 @@ class WorldPicture {
   // The map begun is not wanted: let go of once its opening is done (that goes on, over the next frames); another may
   // be begun at once.
   void CancelMap();
+  // [letgo] (the interface's request 100: the main menu's film) The world shown let go of, the picture and its device kept:
+  // what it holds given back over the next frames (as a world a SwapMap leaves is; one that Open made itself at once, and
+  // its card memory only when the picture goes, as SwapMap's), and from then on each frame the backdrop and the interface
+  // layer alone, over black, as a picture just opened draws them; a later BeginMap / SwapMap as in a picture just opened:
+  // the game's beats begin afresh (GameStarted again) and the world's own switches (SetLifeBars, SetWorkBars, SetUnexplored,
+  // SetStrategicIcons, SetSelectionMarks, SetOrderLineSettings) are given again after that swap. The picture's own settings
+  // stay as set (SetWorldShown among them). Between frames, and not while Beat may be running (the beats are made anew, as
+  // SwapMap's and RestartMap's). A map opening behind is left as it is (CancelMap for that). False (nothing done) while a
+  // photo is being made; true otherwise, also when no world was shown.
+  bool LetGoOfWorld();
   // At most this long of each frame (milliseconds, after its EndFrame) goes to what a map opening behind, or a world
   // being let go of, asks of the frames' thread (2 at first; at least one ask a frame is always done).
   void SetLoadBudget(float ms);
@@ -631,6 +641,11 @@ class WorldPicture {
   // (half width and height, a quarter of the memory), 2 the two largest. Before Open: it applies to what
   // the next Open loads. The sun's shadows' detail is the world's `shadowSize` (world()->shadowSize).
   void SetTextureDetail(int drop);
+  // [streamon] The player's texture streaming option: 0 off, a side (512: a unit's texture larger than that starts at the
+  // size that is not, its full size made once it is drawn large: TextureCache::streaming; at least 64), -1 none given
+  // (MOHO64_TEXTURE_STREAMING, else off: the game sets it, on by default since 2026-12-18). Before Open: it applies to
+  // what the next Open (or map opened behind) loads.
+  void SetTextureStreaming(int side);
   // The thin bar of a unit's work (a build, an upgrade, a commander's enhancement: how far it is)
   // under where its life bar is, and the game's pause mark over a unit the player has paused. For
   // the units of the army the picture is for (SetFocusArmy; every army's when it is for none).

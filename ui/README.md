@@ -216,6 +216,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
 - Dense Branch Shields (Astra's, 2026-12-16; the renderer's [densebranch]): a hit shield's pattern as her dense
   branches, the Cybran shields' own as the UEF's hex; ON by default (Chris 12-16), off the earlier pattern; from the next map; Effects & Battle,
   `remaster_dense_shields` (`docs/ui-options-layout.md`, its section).
+- Texture Streaming (2026-12-18; the renderer's [streamon]): large unit textures small first, full size once drawn
+  large (less card memory); ON by default (Chris 12-18), off every texture whole; from the next map; Display &
+  Performance, `remaster_texture_streaming` (`docs/ui-options-layout.md`, its section).
 - Land Mirrored in Water (ours as an option, 2026-11-17; the renderer's `SetStrongWaterMirror`): without ray tracing
   the water mirrors land and rocks strongly (on, the default: Chris's "Yes, default on"), or as before (off); the
   Remastered tab's Water, `remaster_land_mirror` (`docs/ui-options-layout.md` 8).

@@ -94,6 +94,8 @@ class Precipitation {
   // [rainunder] how much of the fall keeps to under the clouds (the world sets it: a storm's, World::stormCells): none
   // where the clouds' shadow (view.h, CloudShadow) shows open sky above; 0: everywhere, as before
   float underClouds = 0;
+  // [nightsea] how much of the day's strength the clouds' shadow has now (the world sets it: by night less; 1 by day)
+  float cloudShadeNight = 1;
   // [rainover] ... and by the clouds straight above a place, not by where their shadow falls (the world sets it:
   // World::rainUnderClouds); false: by their shadow, as before
   bool underOverhead = true;

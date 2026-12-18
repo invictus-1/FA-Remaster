@@ -1187,14 +1187,11 @@ bool World::RideSeen(Vec3 position, float size) const {
   return false;
 }
 
-// [fxfar] (world.h; measured as Particles::Update does, the distance times the view's LOD scale)
+// [fxfar] (world.h; measured as Particles::Update does: [fxcutoff] View::CutoffMeasure)
 bool World::PastCutoff(Vec3 position, float cutoff) const {
   if (rideViews_.empty()) return false;
   const float beyond = cutoff * 1.1f + 10;
-  auto within = [&](const View& v) {
-    const Vec3 d = position - v.eye;
-    return (d.x * d.x + d.y * d.y + d.z * d.z) * v.lodScale * v.lodScale <= beyond * beyond;
-  };
+  auto within = [&](const View& v) { return v.CutoffMeasure(position) <= beyond; };
   // (this frame's as well: Begin has set it before the effects are gone through; a wheel zoom from far above crosses the
   // margin in one frame)
   if (within(view)) return false;
@@ -2121,6 +2118,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   const int sceneWidth = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * share))) : width;
   const int sceneHeight = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * share))) : height;
   view = View::Make(camera, sceneWidth, sceneHeight, time);
+  if (photoTiled) {  // [fxcutoff] (a photo's tile: effects cut off as the whole photo's, as its decals fade; not by the tile's narrower view)
+    Vec3 right, up;
+    placing.Axes(&right, &up, &view.cameraBack);
+    view.widthPerDepth = decals.lod.widthPerDepth;
+  }
   if (upscaleLod && sceneHeight < height) view.lodPixels = static_cast<float>(height) / static_cast<float>(sceneHeight);  // [uplod]
   // the temporal upscaler (FSR 3): its shaders made the first time it is asked for
   temporalNow_ = false;
@@ -2677,6 +2679,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (stormSunNow_ > 0 && c.cloudDrift[0] > 0.5f)  // ([stormcells] the cover's shadows take more of the sun in a storm)
       c.cloudDrift[1] = c.cloudDrift[1] + (std::max(c.cloudDrift[1], 0.9f) - c.cloudDrift[1]) * stormSunNow_;
     if (timeOfDay >= 0) c.cloudDrift[3] *= skyLight.fallIn;  // (dusk turn: the sea darkens under them whatever light falls)
+    // [nightsea] by night a quarter of it: the sea's darkening takes its mirror of the sky as well, and under the moon a cloud's
+    // shadow on the open sea read from high up as large dark arcs, stronger than by day (Chris, 2026-12-18, SETONS_R at
+    // night: "we will get complaints"). Moonlight's cloud shadows are faint.
+    if (timeOfDay >= 0) c.cloudDrift[3] *= 1.0f - 0.75f * skyLight.moonIn;
+    // (and the shadow itself by night 0.4 of the day's: under the moon most of the water's light is that shadow's, the arcs
+    // stayed after the darkening alone was cut; the land under the moon the same)
+    cloudShadeNight_ = timeOfDay >= 0 && c.cloudDrift[0] > 0.5f ? 1.0f - 0.6f * skyLight.moonIn : 1.0f;
+    c.cloudDrift[1] *= cloudShadeNight_;  // (the storm's rain keeps to its cover as by day: Falling::cloudShadeNight)
   }
   if (!sidePicture && !photo && !extraView) {  // (airfix) a weather cut (World::weatherCut): the moment or the weather jumped since the window's last frame
     const bool lit = timeOfDay >= 0 && look == Look::Modern;
@@ -5707,6 +5717,13 @@ void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string&
 void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
+  if (textures.streaming && !sidePicture) {  // [texstream] (textures.h; short of room by the same measure as what is made ahead)
+    if (streamRoomFrames_++ % 30 == 0) {
+      uint64_t budget = 0, used = 0;
+      streamShort_ = device_->MemoryBudget(&budget, &used) && budget > 0 && used + (uint64_t{1} << 30) >= budget / 100 * 85;
+    }
+    textures.StreamStep(streamShort_);
+  }
   if (!readAhead || !haveMap_ || sidePicture) return;
   if (aheadRoomFrames_++ % 60 == 0) {  // (room on the card for what is made ahead: aheadRoom_)
     uint64_t budget = 0, used = 0;
@@ -6860,6 +6877,7 @@ void World::Render() {
     return c;
   }();
   falling.pixelScale = photoPixel;  // (photofix: in a photo's frame as the window shows it; else 1, 1)
+  falling.cloudShadeNight = cloudShadeNight_;  // [nightsea]
   falling.underClouds = stormSunNow_;  // [rainunder] a storm's rain from under its cover (its pockets of sun dry)
   falling.underOverhead = rainUnderClouds;  // [rainover]
   falling.pictureShare = photoShare;
