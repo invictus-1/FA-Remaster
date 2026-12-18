@@ -642,6 +642,14 @@ int main(int argc, char** argv) {
       Logf(LogLevel::Info, "moho64ui: M28AI is our variant: %s", hostfs::DisplayPath(m28Variant).c_str());
     else
       Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", m28Variant.c_str());
+  } else if (!originalM28) {
+    // (said loudly: without the variant a game's M28AI is the original's mod from the mods folder, and in our games of
+    // 2026-12-16/17 its AIs stood idle without a line of their own; a program outside the source tree needs --our-mods.
+    // The engine's ask, 2026-12-18)
+    std::string looked;
+    for (const std::string& c : modCandidates) looked += (looked.empty() ? "" : ", ") + hostfs::DisplayPath(c);
+    Logf(LogLevel::Warning, "moho64ui: our M28 variant is NOT here (no m28-variant in %s; --our-mods <folder>): a game with "
+         "M28AI gets the original's mod, whose AIs may stand idle", looked.c_str());
   }
   for (const std::string& folder : moreMaps) {
     if (!vfs.Mount(folder, "/maps")) Logf(LogLevel::Warning, "moho64ui: --maps %s: no such folder", folder.c_str());
