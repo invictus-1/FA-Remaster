@@ -158,7 +158,7 @@ finish of the picture:
 
 | Section (header) | Options | n |
 |---|---|---|
-| Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation | 6 |
+| Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation, Texture Streaming (2026-12-18) | 7 |
 | Preset | Remastered Preset, Look | 2 |
 | Sky & Light | Atmosphere, Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
 | Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Weather Effects, Season | 5 |
@@ -168,7 +168,7 @@ finish of the picture:
 | Picture & Camera | Photographic Look, Sharpen, Cinematic Lens Blur | 3 |
 |  |  | **43** |
 
-The six of "Display & Performance" are exactly the ones no preset level touches by design (the hook's own comment:
+The seven of "Display & Performance" (six until Texture Streaming, 2026-12-18) are exactly the ones no preset level touches by design (the hook's own comment:
 "choices of smoothness and screen, not looks"); they sit above the preset, so its tip "Sets the remastered looks
 below together" stays true. All 30 preset keys are in the sections below it, on the same tab (the rule of 1.3).
 
@@ -635,3 +635,24 @@ pixel at Astra's 8 cameras.
 - **Default:** off (the remaster).
 
 Tests: `options_tabs.lua` (off at first; on and off by the console), `keys.lua` (the `remaster_l` names) and the rows' count, now 69 (Clear Water 2026-12-16, the three after it 2026-12-17).
+
+## "Texture Streaming" (built 2026-12-18; the renderer's [texstream] / [streamon], WorldPicture::SetTextureStreaming on main)
+
+**Texture Streaming** (`remaster_texture_streaming`, console the same; the Remastered tab's Display & Performance, after
+Frame Generation; Chris, 2026-12-18: "Yes, on by default"): a unit's texture larger than 512 is made at a smaller size
+first and at its full size once it is drawn large (TextureCache::streaming); off: every texture whole from the start.
+
+- **How it is taken:** `LookSettings::textureStreaming` (true) gives the renderer's side, 512 on, 0 off
+  (`TextureStreamingSide`), to every picture the interface opens, next to the Texture Detail: the game's own picture
+  (`OpenPicture`), a game's map behind the window, the menus' map behind it (so that a game may still take the flight's
+  world over), and the background's read-back picture (`Backdrop::Begin`). It applies to the next map opened.
+  `OpenedWith::streaming`: the flight's world is handed to a game only when it opened with the game's setting
+  (`KeepMenuMap`).
+- **Why the menus' map too:** the renderer leaves its pictures off unless told; the menu's flight is the game's own
+  world (its SETONS_R handed to the first game), so it takes the player's setting.
+- **The card memory calculator** (memory_strip.lua) does not count it yet: the renderer's estimate has no streaming part
+  (ui/REQUESTS.md 101).
+- **Default:** on.
+
+Tests: `options_tabs.lua` (on at first; off and on by the console), `keys.lua` (the `remaster_t` names), the rows' count,
+now 70.

@@ -713,8 +713,11 @@ the live flight stays a choice.
   alone the same clip decodes at about 30 pictures a second (the film's clock then waits: slower, 0 passed over).
 - **Tests:** `ui/tests/menu_film.lua` (window_checks `wc_film`: the film case and the missing case; the test video is
   `suite/film/menu_1080.mp4` + `.jpg`, made by `suite/film/make.sh`).
-- **Known limit:** a world the window's picture already holds (the flight's, when the player switches to the film live; a
-  game's, back on the menu) stays loaded under the film until the next map: the picture has no call to let go of it
-  (ui/REQUESTS.md 100 to the renderer). Chosen at the start and before any game, the film holds no world.
+- **A world held under the film is let go of** (the renderer's `WorldPicture::LetGoOfWorld`, ui/REQUESTS.md 100, render
+  a36edae5): the flight's after a live switch, a game's back on the menu. GiveBackdrop calls it once the film shows, no
+  map opens behind and the flight is stopped (no beat runs); the window's picture then shows no world (`worldShows`
+  "none"), its card memory given back over the next frames (D3D12; Vulkan keeps it in its own pool for the next map).
+  A later menus' map gives the world's switches again after its swap (`WindowPicture::letGo`, StartAfresh); a game's
+  picture gives them anyway.
 - **Still open:** the installer's `films` folder (the release ships the files beside the program); the Linux decoder;
   the default (Chris's word after he has seen the film).

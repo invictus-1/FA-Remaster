@@ -56,7 +56,16 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
-### 100. Let go of the world shown, keeping the picture (2026-12-18; for the main menu's film; not blocking)
+### 101. The card memory estimate with texture streaming (2026-12-18; not blocking)
+
+Texture Streaming is a player option now (remaster_texture_streaming, on by default; the ui gives your SetTextureStreaming
+512 or 0). The options' card memory calculator (memory_strip.lua, Chris's "very accurate") reads
+`WorldPicture::EstimateCardMemory(CardMemoryChoice)`, which has no streaming field: with it on, the estimate is too high
+by what streaming saves. Asked: `CardMemoryChoice::textureStreaming` (the side, 0 off) and its part in the estimate,
+measured as the others are. The ui then passes the option and adds the row to the calculator's "settings that give memory
+back".
+
+### 100. DONE by the renderer 12-18 (render a36edae5, `WorldPicture::LetGoOfWorld()`; its merge to main asked of the engine; the ui calls it once it is on main): Let go of the world shown, keeping the picture (2026-12-18; for the main menu's film; not blocking)
 
 The main menu's film (Chris's "Yes, video + still", 2026-12-18; docs/ui-menuflight.md 13) draws no world: the window's picture
 shows the film over everything (SetBackdrop) and SetWorldShown(false). When the player switches to it live from the flight, or comes
