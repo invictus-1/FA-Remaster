@@ -676,3 +676,38 @@ field of view is still taken over the film's height (`Backdrop::FitToMovie`), so
 sees more to the sides. A taller window (4:3) was not barred before either (the film is cut at the sides there).
 Tests: ui/tests/menu_backdrop.lua, an interface of 2.2:1, the veil to its edge (window_checks.sh wc_menu); a real
 window of 2560x1080, its picture's edges not black beside the film (window_checks.sh wc_menu_wide).
+
+## 13. The film (2026-12-18)
+
+Chris, 2026-12-18 06:3x through the engine: the menu "often starts up in the og default one" and "its always lagging
+behind"; his decision: "Yes, video + still". The battle is filmed ahead (by the visuals chat) and played as a looped
+video; its first frame is a picture of its own, shown at once. Menu Background gets a fourth choice, **Film**
+(`remaster_menu_background film`, LookSettings 3). It becomes the default only after Chris has seen the film and said yes;
+the live flight stays a choice.
+
+- **Files:** `menu_<height>.mp4` and `menu_<height>.jpg` (2160, 1440, 1080) in `films` beside the program
+  (`MOHO64UI_MENU_FILM_DIR` names another folder); the smallest at or above the window's height, else the largest.
+  H.264 High, yuv420p, MP4, 60 frames a second, a key frame first, no sound, the loop inside the file (its end flows into
+  its start); the JPG is its frame 0 at the same size.
+- **Player** (`ui/draw/film.h`): a thread of its own reads the still (stb_image), then the video through Media Foundation's
+  Source Reader, four pictures ahead of the menu's clock. First on the video card (a Direct3D 11 device of the player's own
+  handed to Media Foundation: decode and the turn to 32-bit pixels on the card, the rows read back), else on the processor
+  (`MOHO64UI_FILM_SOFTWARE=1` asks for it). Media Foundation's functions are looked up at run time: a Windows "N" edition
+  without the Media Feature Pack still starts (the still alone). At the end of the file it starts again from frame 0 on
+  that thread; the times count on over the loops. The film's clock begins with its first picture and waits for the
+  decoder rather than skipping when it is behind (more than a quarter of a second).
+- **Menu** (`GameSession::GiveBackdrop`): the player is made when the main menu first shows in this mode; the still, then
+  each new picture, goes to the card as the picture over the window (`WorldPicture::SetBackdrop`, fitted to cover the
+  window). No map is opened for it (`Backdrop::WantsWindowMap`): one begun before the mode changed is let go of. The world
+  is not drawn under it. The player ends when a game is made or the mode changes. No film (or none it can play, and no
+  still): the background falls back as the flight's does (the flight, else Dusk), the reason in the log.
+- **Linux:** for now the still alone (a later step: the system's libavcodec loaded at run time, nothing shipped).
+- **Measured** (2026-12-18, the 4090, a window of 3840x2160, a 6 s 4K60 test clip at 40 Mbit/s): the still 0.02-0.04 s
+  after the menu's script begins, the video 0.27 s; every menu frame a new picture (673 of 674 in 12 s), the menu at 56
+  frames a second, none over 20 ms; the program's card memory 0.48 GB. The live flight in the same window: live after
+  18.6 s, 6.1 GB, the card 17.5 ms a frame, its first 10 s at 48 frames a second with a frame of 250 ms. On the processor
+  alone the same clip decodes at about 30 pictures a second (the film's clock then waits: slower, never skipped).
+- **Tests:** `ui/tests/menu_film.lua` (window_checks `wc_film`: the film case and the missing case; the test video is
+  `suite/film/menu_1080.mp4` + `.jpg`, made by `suite/film/make.sh`).
+- **Still open:** the installer's `films` folder (the release ships the files beside the program); the Linux decoder;
+  the default (Chris's word after he has seen the film).
