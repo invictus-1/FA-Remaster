@@ -2679,6 +2679,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (stormSunNow_ > 0 && c.cloudDrift[0] > 0.5f)  // ([stormcells] the cover's shadows take more of the sun in a storm)
       c.cloudDrift[1] = c.cloudDrift[1] + (std::max(c.cloudDrift[1], 0.9f) - c.cloudDrift[1]) * stormSunNow_;
     if (timeOfDay >= 0) c.cloudDrift[3] *= skyLight.fallIn;  // (dusk turn: the sea darkens under them whatever light falls)
+    // [nightsea] by night a quarter of it: the sea's darkening takes its mirror of the sky as well, and under the moon a cloud's
+    // shadow on the open sea read from high up as large dark arcs, stronger than by day (Chris, 2026-12-18, SETONS_R at
+    // night: "we will get complaints"). Moonlight's cloud shadows are faint; the land's stay as they were.
+    if (timeOfDay >= 0) c.cloudDrift[3] *= 1.0f - 0.75f * skyLight.moonIn;
+    // (and the shadow itself by night 0.4 of the day's: under the moon most of the water's light is that shadow's, the arcs
+    // stayed after the darkening alone was cut; the land under the moon the same)
+    if (timeOfDay >= 0 && c.cloudDrift[0] > 0.5f) c.cloudDrift[1] *= 1.0f - 0.6f * skyLight.moonIn;
   }
   if (!sidePicture && !photo && !extraView) {  // (airfix) a weather cut (World::weatherCut): the moment or the weather jumped since the window's last frame
     const bool lit = timeOfDay >= 0 && look == Look::Modern;
