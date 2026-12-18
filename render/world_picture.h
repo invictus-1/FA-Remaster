@@ -631,6 +631,10 @@ class WorldPicture {
   // (half width and height, a quarter of the memory), 2 the two largest. Before Open: it applies to what
   // the next Open loads. The sun's shadows' detail is the world's `shadowSize` (world()->shadowSize).
   void SetTextureDetail(int drop);
+  // [streamon] The player's texture streaming option: 0 off, a side (512: a unit's texture larger than that starts at the
+  // size that is not, its full size made once it is drawn large: TextureCache::streaming), -1 none given (the default, on at
+  // 512, or MOHO64_TEXTURE_STREAMING). Before Open: it applies to what the next Open (or map opened behind) loads.
+  void SetTextureStreaming(int side);
   // The thin bar of a unit's work (a build, an upgrade, a commander's enhancement: how far it is)
   // under where its life bar is, and the game's pause mark over a unit the player has paused. For
   // the units of the army the picture is for (SetFocusArmy; every army's when it is for none).

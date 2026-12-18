@@ -218,6 +218,7 @@ struct WorldPicture::Impl {
   }
   Lens lens;                           // SetLens (cinecam)
   int textureDetail = 0;               // SetTextureDetail
+  int textureStreaming = -1;           // [streamon] SetTextureStreaming (-1: none given)
   Season season = Season::Summer;      // [seasons] SetSeason
   bool weather = false, dayOff = false;
   std::vector<Vec3> armyColors;
@@ -551,11 +552,15 @@ struct WorldPicture::Impl {
 
 // [texstream] Texture streaming in a game, for tests until it has an option of its own (off: unset): MOHO64_TEXTURE_STREAMING=<side>,
 // a unit's texture larger than that made at it first, its full size when drawn large enough (textures.h).
-static void StreamingFromEnvironment(TextureCache* textures) {
-  const char* side = std::getenv("MOHO64_TEXTURE_STREAMING");
-  if (!side || !*side) return;
-  textures->streaming = true;
-  textures->streamLow = std::max(0, std::atoi(side));
+// [streamon] Texture streaming in a game: ON by default since 2026-12-18 (Chris: "Yes, on by default"), a unit's texture larger
+// than 512 starting at the size that is not (TextureCache::streaming). The player's option (SetTextureStreaming: `option`,
+// -1 none given) wins; then MOHO64_TEXTURE_STREAMING (a side; 0 or "off": off); then the default.
+static void StreamingFromEnvironment(TextureCache* textures, int option) {
+  int side = 512;
+  if (const char* e = std::getenv("MOHO64_TEXTURE_STREAMING"); e && *e) side = std::strcmp(e, "off") == 0 ? 0 : std::max(0, std::atoi(e));
+  if (option >= 0) side = option;
+  textures->streaming = side > 0;
+  if (side > 0) textures->streamLow = side;
 }
 
 static double SteadySeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -700,7 +705,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   gRayShaders = (m.rayReflections || m.rayTracing > 0) && m.device->RayTracing();
   m.world = std::make_unique<World>(m.device.get(), vfs);
   m.world->textures.detail = m.textureDetail;
-  StreamingFromEnvironment(&m.world->textures);  // [texstream]
+  StreamingFromEnvironment(&m.world->textures, m.textureStreaming);  // [texstream] [streamon]
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
@@ -728,12 +733,12 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
   Impl::Load* l = load.get();
   // (all of it on the loading thread, the world's making too: its parts' making took half a second on the frames' thread;
   // `before` there as well; the picture's settings as they are now)
-  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, bundles = m.BundlesNow(), before = std::move(before)] {
+  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, streamOption = m.textureStreaming, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, bundles = m.BundlesNow(), before = std::move(before)] {
     gRayShadersHere = l->rays ? 1 : 0;
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
     w.textures.detail = detail;
-    StreamingFromEnvironment(&w.textures);  // [texstream]
+    StreamingFromEnvironment(&w.textures, streamOption);  // [texstream] [streamon]
     w.season = season;
     w.mapOverlay = overlay;
     w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)
@@ -2584,6 +2589,7 @@ WorldPicture::CardMemoryNow WorldPicture::CardMemory() const {
 }
 
 void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clamp(drop, 0, 2); }
+void WorldPicture::SetTextureStreaming(int side) { impl_->textureStreaming = side < 0 ? -1 : side; }  // [streamon]
 
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetMapOverlay(bool on) { impl_->mapOverlay = on; }
