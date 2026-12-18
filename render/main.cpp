@@ -1480,7 +1480,7 @@ struct Options {
   int shadowSize = 2048;                // --shadow-size
   int textureDetail = 0;                // --texture-detail
   int unitTextureCap = 0;               // --unit-texture-cap [texcap]
-  int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: off)
+  int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: not given: the world off, the picture as the environment says)
   int textureStreamShort = 0;           // --texture-stream-short [texstream] (a test: the card counted as short of room)
   int textureSwapTest = 0;              // --texture-swap-test [texstream]
   bool frame = true;                    // --no-frame
@@ -2923,6 +2923,7 @@ int main(int argc, char** argv) {
     if (opt.farStep >= 0) live.SetFarStep(opt.farStep);  // (far step)
     picture.SetVulkan(opt.vulkan);
     picture.SetCardImitation(opt.noRayTracing, opt.cardMemoryMB);  // [gtx1080] (--no-ray-tracing, --card-memory)
+    if (opt.textureStreaming >= 0) picture.SetTextureStreaming(opt.textureStreaming);  // [req102] (--texture-streaming: the picture's too)
     // [firststart] (--shader-cache <folder> reaches the pixel interface's device too: before, a --picture run kept its
     // shaders in the player's own folder whatever was asked, so no folder could be filled the game's way)
     if (!opt.shaderCacheDir.empty()) picture.SetShaderCache(opt.shaderCacheDir);
