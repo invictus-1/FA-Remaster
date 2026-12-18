@@ -914,6 +914,14 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
       // (a wreck: the unit's own remastered one where it has one, as the game's props are drawn; else its burnt look)
       const Model* own = b.wreck && !b.original ? world.models.RemasteredWreck(b.unit) : nullptr;
       const Model* model = own ? own : b.wreck ? world.models.Wreck(unit, false) : unit;
+      // [standside] (a remastered wreck made in ONE piece, every vertex on one bone, lies as its artist left it, as in a
+      // game: World::ApplyPropEvent's ownWreck; one bound to the unit's bones takes the pose its unit died in)
+      bool atRest = false;
+      if (own) {
+        int parts = 0;
+        for (const Model::BoneBox& box : own->boneBoxes) parts += box.lo.x <= box.hi.x ? 1 : 0;
+        atRest = parts <= 1;
+      }
       // [debrisairsea] (as the game's picture: a downed aircraft whose baked set plays is its pieces now; a ship's, its hull)
       if (!b.wreck && !b.original) {
         if (world.debris.Replaced(b.id)) continue;
@@ -943,7 +951,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
       if (model->machinery && !b.wreck && b.built >= 1)
         for (const FrameUnit& u : entities_->Current().units)
           if (u.id == b.id) belt = world.machinery.PoseUnit(u, *model, b.position, b.turn, UnitFaction(b.unit), &pose);
-      world.meshes.Add(model, at, setup_.color, b.built, &pose, heat);
+      world.meshes.Add(model, at, setup_.color, b.built, atRest ? nullptr : &pose, heat);
       world.meshes.Belt(belt);
       // [machinery] (its lamps, as a game's unit's: World::AddLamps, by its pose and with their pulse; a structure's by its
       // id's third letter, as the game's)

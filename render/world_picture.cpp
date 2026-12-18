@@ -22,6 +22,7 @@
 #include "ground.h"
 #include "gfx.h"
 #include "hitch_log.h"  // [bgload]
+#include "hang_dump.h"  // [stalldump]
 #include "photo.h"
 #include "sim/sim_view.h"  // [session]
 #include "sim/terrain.h"
@@ -217,6 +218,7 @@ struct WorldPicture::Impl {
   }
   Lens lens;                           // SetLens (cinecam)
   int textureDetail = 0;               // SetTextureDetail
+  int textureStreaming = -1;           // [streamon] SetTextureStreaming (-1: none given)
   Season season = Season::Summer;      // [seasons] SetSeason
   bool weather = false, dayOff = false;
   std::vector<Vec3> armyColors;
@@ -548,6 +550,23 @@ struct WorldPicture::Impl {
   }
 };
 
+// [texstream] Texture streaming (textures.h, TextureCache::streaming): a unit's texture larger than `side` made at the size that
+// is not first, its full size when drawn large enough. [streamon] The player's option (SetTextureStreaming: `option`, -1 none
+// given) wins; then MOHO64_TEXTURE_STREAMING (a side; "0" or "off": off; anything else that is no number: 512); else off.
+// The game turns it on through its option (Chris, 2026-12-18: "Yes, on by default"; the interface's default 512); every
+// other program with a picture (the viewer's --picture, the map tool, the tests) keeps it off unless asked.
+static void StreamingFromEnvironment(TextureCache* textures, int option) {
+  int side = 0;
+  if (const char* e = std::getenv("MOHO64_TEXTURE_STREAMING"); e && *e) {
+    char* end = nullptr;
+    const long n = std::strtol(e, &end, 10);
+    side = std::strcmp(e, "off") == 0 ? 0 : end != e ? static_cast<int>(std::clamp(n, 0L, 16384L)) : 512;
+  }
+  if (option >= 0) side = option;
+  textures->streaming = side > 0;
+  if (side > 0) textures->streamLow = std::max(side, 64);  // (a floor: smaller first sizes would all be wanted at once)
+}
+
 static double SteadySeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static double photoBudget = 0;  // (photomode: SetPhotoBudget, for checks; 0: the card's own, PhotoBudgetNow)
 void WorldPicture::SetPhotoBudget(double bytes) { photoBudget = std::max(bytes, 0.0); }
@@ -690,6 +709,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   gRayShaders = (m.rayReflections || m.rayTracing > 0) && m.device->RayTracing();
   m.world = std::make_unique<World>(m.device.get(), vfs);
   m.world->textures.detail = m.textureDetail;
+  StreamingFromEnvironment(&m.world->textures, m.textureStreaming);  // [texstream] [streamon]
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
@@ -717,11 +737,12 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
   Impl::Load* l = load.get();
   // (all of it on the loading thread, the world's making too: its parts' making took half a second on the frames' thread;
   // `before` there as well; the picture's settings as they are now)
-  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, bundles = m.BundlesNow(), before = std::move(before)] {
+  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, streamOption = m.textureStreaming, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, bundles = m.BundlesNow(), before = std::move(before)] {
     gRayShadersHere = l->rays ? 1 : 0;
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
     w.textures.detail = detail;
+    StreamingFromEnvironment(&w.textures, streamOption);  // [texstream] [streamon]
     w.season = season;
     w.mapOverlay = overlay;
     w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)
@@ -1813,6 +1834,11 @@ void WorldPicture::SetInterfaceLayer(const uint32_t* pixels, int width, int heig
 }
 
 void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, double tick) {
+  // [stalldump] (MOHO64_HANG_DUMP=<seconds>: every thread's stack when no frame has been drawn for that long; nothing unset)
+  HangDumpStart();
+  struct Beat {
+    ~Beat() { HangDumpBeat(); }
+  } beat;
   Impl& m = *impl_;
   if (!m.device || !m.HostShows()) return;
   if (m.Lost()) return;  // [devicelost] (nothing is drawn with a lost device: the host calls RecoverDevice)
@@ -2567,6 +2593,7 @@ WorldPicture::CardMemoryNow WorldPicture::CardMemory() const {
 }
 
 void WorldPicture::SetTextureDetail(int drop) { impl_->textureDetail = std::clamp(drop, 0, 2); }
+void WorldPicture::SetTextureStreaming(int side) { impl_->textureStreaming = side < 0 ? -1 : side; }  // [streamon]
 
 // [seasons] (kept for the next Open; the open map keeps the season it took)
 void WorldPicture::SetMapOverlay(bool on) { impl_->mapOverlay = on; }

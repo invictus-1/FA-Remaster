@@ -76,6 +76,8 @@ cbuffer Fall : register(b1) {
                     // [rainover] 2 more: under the clouds themselves (view.h's CloudOver), not under their shadow
                     // [rainladder] y: how many of this box's drops show; z: over how many of them the last ones fade out
                     // [falltrail] w: in the TRAIL variant, each drawn as its path of late, that many of the picture's pixels back
+  float4 shade;     // [nightsea] x: how much of the day's strength the clouds' shadow has (1 by day; less by night, World): the
+                    // cover the rain keeps under read as by day
 #if LIT
   float4 lit;       // x: how much of the light on it a drop or flake sends on (on top of the sky's, `tint`); y 1: the
                     // layer near the ground, seen only where the small lights light it; z: that layer's height
@@ -167,7 +169,7 @@ VOut VS(uint id : SV_VertexID) {
   // the cover, far from the cloud it fell from, and all of it moved at once when the moon took the sun's place
   [branch] if (under.x > 0) {
     bool over = under.x >= 2;
-    o.fade *= lerp(1, saturate((1 - (over ? CloudOver(p) : CloudShadow(p))) * 1.8), over ? under.x - 2 : under.x);
+    o.fade *= lerp(1, saturate((1 - (over ? CloudOver(p) : CloudShadow(p))) / shade.x * 1.8), over ? under.x - 2 : under.x);
   }
   // [rainladder] one of two boxes on the ladder of sizes: its last drops fade as its share of the fall goes to the other
   if (under.z > 0) o.fade *= saturate((under.y - n) / under.z);
@@ -315,6 +317,7 @@ struct SplashConstants {
 struct FallConstants {
   float box[4], velocity[4], shape[4], tint[4];
   float under[4];  // [rainunder]
+  float shade[4];  // [nightsea]
   float lit[4];  // (the lit shader's only)
 };
 
@@ -698,6 +701,7 @@ void Precipitation::Fall(const View& view, const Camera& camera, float rain, flo
     f.under[1] = count * share * (1 + kBand);  // [rainladder]
     f.under[2] = std::max(count * kBand, 1.0f);
     f.under[3] = trail;  // [falltrail]
+    f.shade[0] = std::max(cloudShadeNight, 0.01f);  // [nightsea]
     // how much of the light on it goes on to the eye (snow is white); near the ground three times that, as a glint: a
     // thin drop in a beam is seen against the patch of ground the beam lights, and would hardly show (Chris, 2026-10-17:
     // the sparkle is fine as it is)

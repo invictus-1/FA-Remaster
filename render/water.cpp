@@ -960,6 +960,26 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // lace over the first half unit of depth; fronts of it run in toward the land, broken by the
   // same lace; and the waves' crests
   float edge = saturate(1 - deep / 0.5);
+  // [m4flat] the band is the shore's: where no shore is near, none. Over a wide flat bed lying just under the water (Mission 4's
+  // eastern flats, 0.2 under it for hundreds of units) the depth alone made all of it the shore's last half unit, and the
+  // swell, moving the waterline, drew its own crests on it as ruled white stripes. How far the waterline is: the still
+  // water's depth over the map's ground by how steeply that ground rises here (the steeper side, two units each way, so that
+  // a sandbar's crest keeps its band); within 8 units of it the band as before (every beach steeper than 1 in 16 keeps it
+  // whole), gone by 16. Only where what shows is the map's own ground, inside the map: round what stands in the water (a
+  // rock, a wreck, a unit wading) and on the surround's shores the band stays as it was.
+  float shoreNear = 1;
+  [branch] if (edge > 0 && groundInfo.x > 0 && all(bed.xz >= 0) && all(bed.xz <= mapSize.xy)) {
+    float2 at = bed.xz;
+    float g = GroundUnder(at);
+    float onGround = saturate(1 - (bed.y - g - 0.5) / 0.4);
+    [branch] if (onGround > 0) {
+      float2 ahead = float2(GroundUnder(at + float2(2, 0)), GroundUnder(at + float2(0, 2))) - g;
+      float2 back = g - float2(GroundUnder(at - float2(2, 0)), GroundUnder(at - float2(0, 2)));
+      float rise = length(max(abs(ahead), abs(back))) / 2;
+      shoreNear = lerp(1, saturate(2 - (surfaceColor.w - g) / max(rise, 1e-4) / 8), onGround);
+      edge *= shoreNear;
+    }
+  }
 #if LIFT
   // [hulls] (none of this even band, nor its fronts, along a hull in the open sea: its own wash, below, rides with the waves;
   // a still pad of white the hull's width read as the hull floating on it)
@@ -990,7 +1010,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
 #endif
   // (how much of the lace is foam: nearly all of it only in the last hand's breadth of water)
-  float much = edge * edge * edge * 0.6 + saturate(1 - deep / 0.05) * 0.3;
+  float much = edge * edge * edge * 0.6 + saturate(1 - deep / 0.05) * 0.3 * shoreNear;  // ([m4flat] its last hand's breadth too)
   much *= 1 - openHull;  // [hulls] ([floatfoam] and what floats on the still water)
 #if SURF
   // [coast] at the map's own shores the surf's waves draw the white water (surf.h, SurfAt): of this even band along the

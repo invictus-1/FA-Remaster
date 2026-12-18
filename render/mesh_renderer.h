@@ -378,10 +378,13 @@ class MeshRenderer {
     bool near;    // large on screen (depthPrepass: only these have their depth laid first)
     uint64_t key = 0;  // [mcrec] what SortItems sorts it by (SortKey), worked out where it is found, on the testing threads
     int32_t card = -1;  // [gpuscenery] a list the card picked (its draw in CardScenery::Draws of the pass), not one model
+    float pixels = 0;   // [texstream] its diameter on screen (Consider)
   };
   uint64_t SortKey(const ModelLod* lod, const Model* model, bool near) const;
   gfx::Device* device_;
   TextureCache* textures_;
+  uint64_t wantStamp_ = 0;                    // [texstream]
+  std::vector<const ModelLod*> wanted_;       // [texstream] (this pass's levels, each once)
   gfx::Pipeline pipeline_, blended_, leaves_, shadow_, glass_, dome_, adding_;
   gfx::Pipeline glassRgb_, domeRgb_;  // the same two writing the colour alone (ModelLod::rgbOnly)
   gfx::Pipeline ghost_;               // [glitches] a building's see-through ghost (SeeThroughGhost): blended, its back faces left out

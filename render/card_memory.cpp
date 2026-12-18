@@ -53,7 +53,7 @@ Counters& TheCounters() {
 bool Read(Counters& c, uint32_t luidLow, int32_t luidHigh, uint64_t* used) {
   if (!c.tried) {
     c.tried = true;
-    if (HMODULE pdh = LoadLibraryW(L"pdh.dll")) {
+    if (HMODULE pdh = LoadLibraryExW(L"pdh.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {  // (System32 only: no planted copy beside the exe)
       c.open = reinterpret_cast<OpenQuery>(reinterpret_cast<void*>(GetProcAddress(pdh, "PdhOpenQueryW")));
       c.add = reinterpret_cast<AddCounter>(reinterpret_cast<void*>(GetProcAddress(pdh, "PdhAddEnglishCounterW")));
       c.collect = reinterpret_cast<Collect>(reinterpret_cast<void*>(GetProcAddress(pdh, "PdhCollectQueryData")));

@@ -7,8 +7,12 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "bp_reader.h"
+#include "core/fpenv.h"  // [bandpool]
+#include "cpu_times.h"  // [bandpool]
+#include "jobs.h"  // [bandpool]
 #include "core/vfs.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -419,8 +423,8 @@ Ribbons::Batch* Ribbons::BatchFor(const Kind* kind) {
   return &batches_.back();
 }
 
-void Ribbons::Band(Batch* batch, const View& view, Vec3 a, Vec3 b, float halfA, float halfB, const float uvA[2], const float uvB[2],
-                   const float rampA[2], const float rampB[2], uint32_t colorA, uint32_t colorB) {
+void Ribbons::Band(const Kind& kind, std::vector<Vertex>* out, const View& view, Vec3 a, Vec3 b, float halfA, float halfB, const float uvA[2],
+                   const float uvB[2], const float rampA[2], const float rampB[2], uint32_t colorA, uint32_t colorB) const {
   const Vec3 along = b - a;
   if (Dot(along, along) < 1e-10f) return;
   // sideways: square to the band and to the line of sight
@@ -430,12 +434,12 @@ void Ribbons::Band(Batch* batch, const View& view, Vec3 a, Vec3 b, float halfA, 
   sideB = Normalize(sideB) * halfB;
   auto vertex = [&](Vec3 p, float u, const float uv[2], const float ramp[2], uint32_t color) {
     // u runs across the band: the texture's u, and for a trail the ramp's v
-    return Vertex{{p.x, p.y, p.z}, {u + uv[0], uv[1]}, {ramp[0], batch->kind->trail ? u : ramp[1]}, color};
+    return Vertex{{p.x, p.y, p.z}, {u + uv[0], uv[1]}, {ramp[0], kind.trail ? u : ramp[1]}, color};
   };
   // (a trail fades away close to the eye: a few of its widths off a wide one - a contrail - is haze one is in, not a band
   // across the picture (the unit check saw the game's contrails as a thick beige band in a low camera); a thin shot's trail
   // only right at the eye. By how it is laid over what is behind: its alpha, its added light, or both)
-  if (batch->kind->trail && batch->kind->blend != 1) {
+  if (kind.trail && kind.blend != 1) {
     auto fade = [&](uint32_t c, Vec3 p, float half) {
       const float d = Length(view.eye - p), lo = half * 6, hi = half * 24;
       float k = std::clamp((d - lo) / std::max(hi - lo, 1e-4f), 0.0f, 1.0f);
@@ -443,8 +447,8 @@ void Ribbons::Band(Batch* batch, const View& view, Vec3 a, Vec3 b, float halfA, 
       if (k >= 1) return c;
       auto scale = [k](uint32_t v) { return static_cast<uint32_t>(static_cast<float>(v) * k + 0.5f); };
       uint32_t r = c & 0xff, g = (c >> 8) & 0xff, bl = (c >> 16) & 0xff, al = c >> 24;
-      if (batch->kind->blend != 0) r = scale(r), g = scale(g), bl = scale(bl);  // (what adds its light, or is premultiplied)
-      if (batch->kind->blend != 2) al = scale(al);
+      if (kind.blend != 0) r = scale(r), g = scale(g), bl = scale(bl);  // (what adds its light, or is premultiplied)
+      if (kind.blend != 2) al = scale(al);
       return r | (g << 8) | (bl << 16) | (al << 24);
     };
     colorA = fade(colorA, a, std::fabs(halfA));
@@ -452,7 +456,7 @@ void Ribbons::Band(Batch* batch, const View& view, Vec3 a, Vec3 b, float halfA, 
   }
   const Vertex a0 = vertex(a - sideA, 0, uvA, rampA, colorA), a1 = vertex(a + sideA, 1, uvA, rampA, colorA);
   const Vertex b0 = vertex(b - sideB, 0, uvB, rampB, colorB), b1 = vertex(b + sideB, 1, uvB, rampB, colorB);
-  for (const Vertex& v : {a0, a1, b1, a0, b1, b0}) batch->vertices.push_back(v);
+  for (const Vertex& v : {a0, a1, b1, a0, b1, b0}) out->push_back(v);
 }
 
 // [fxmirror] The mirrored variants (DrawMirror; fx_mirror.h), the first time they are wanted: the same shader built
@@ -560,12 +564,13 @@ void Ribbons::Draw(const View& view) {
 
 // This frame's beams and all trails laid as bands facing `view`'s eye, batch by batch (Draw; [fxmirror] and DrawMirror,
 // for the mirrored eye: the beams stay until Draw forgets them).
-void Ribbons::Lay(const View& view) {
-  for (Batch& b : batches_) b.vertices.clear();
-  drawnBands = 0;
+int Ribbons::LayRun(const View& view, size_t from, size_t to, std::vector<std::vector<Vertex>>* out) const {
+  int bands = 0;
   const float now = static_cast<float>(now_);
   const float noRamp[2] = {0.5f, 0.5f};
-  for (const PendingBeam& beam : beams_) {
+  const size_t beams = beams_.size();
+  for (size_t at = from; at < std::min(to, beams); ++at) {
+    const PendingBeam& beam = beams_[at];
     const Kind& k = *beam.kind;
     const float length = Length(beam.end - beam.start);
     // v runs along the beam and slides with time
@@ -592,12 +597,13 @@ void Ribbons::Lay(const View& view) {
         const float share = std::sqrt(beam.halfWidth / half[end]);
         *color[end] = (*color[end] & 0x00ffffffu) | static_cast<uint32_t>(share * 255.0f + 0.5f) << 24;
       }
-    Band(BatchFor(&k), view, beam.start, beam.end, half[0], half[1], uvA, uvB, noRamp, noRamp, colorA, colorB);
-    ++drawnBands;
+    Band(k, &(*out)[batchOf_[at]], view, beam.start, beam.end, half[0], half[1], uvA, uvB, noRamp, noRamp, colorA, colorB);
+    ++bands;
   }
-  for (const Trail& t : trails_) {
+  for (size_t at = std::max(from, beams); at < to; ++at) {
+    const Trail& t = trails_[at - beams];
     const Kind& k = *t.kind;
-    Batch* batch = BatchFor(&k);
+    std::vector<Vertex>* batch = &(*out)[batchOf_[at]];
     // from the oldest place to the newest, then on to where the emitter is now
     auto place = [&](size_t i, Vec3* p, float* age, float* v) {
       const bool head = i == t.points.size();
@@ -634,10 +640,88 @@ void Ribbons::Lay(const View& view) {
         return static_cast<uint32_t>(share * 255.0f + 0.5f) << 24 | 0x00ffffffu;
       };
       const float halfA = half(a, ageA), halfB = half(b, ageB);
-      Band(batch, view, a, b, halfA, halfB, uvA, uvB, rampA, rampB, thin(halfA, ageA), thin(halfB, ageB));
+      Band(k, batch, view, a, b, halfA, halfB, uvA, uvB, rampA, rampB, thin(halfA, ageA), thin(halfB, ageB));
     }
-    if (count > 1) ++drawnBands;
+    if (count > 1) ++bands;
+  }
+  return bands;
+}
+
+// [bandpool] The bands laid for a view: the batches found (made) for each beam and trail first, on this thread and in the
+// loop's order as ever, so that batches_ is the same; then the bands in one run here, or in runs on the jobs pool joined in
+// their order (ribbons.h, layThreads).
+void Ribbons::Lay(const View& view) {
+  struct Part {  // (--timings: the laying a part of its own, then back to the one it was in; only on the frames' thread and
+    // inside a part: a null one would end the profiler's zone the caller is in, which the rest of its stage belongs to)
+    const char* outer = CpuTimes::elsewhere ? nullptr : CpuTimes::Current();
+    Part() {
+      if (outer) CpuTimes::Part("bands laid");
+    }
+    ~Part() {
+      if (outer) CpuTimes::Part(outer);
+    }
+  } part;
+  const size_t n = beams_.size() + trails_.size();
+  batchOf_.resize(n);
+  for (size_t at = 0; at < n; ++at) {
+    const Kind* kind = at < beams_.size() ? beams_[at].kind : trails_[at - beams_.size()].kind;
+    const Batch* batch = BatchFor(kind);  // (first: it may make one, and batches_ move)
+    batchOf_[at] = static_cast<uint32_t>(batch - batches_.data());
+  }
+  const size_t lists = batches_.size();
+  const int pieces = layThreads == 1 || n < kLayAloneFrom ? 1 : layThreads > 1 ? layThreads : Jobs::Shared().Workers() + 1;
+  std::vector<std::vector<Vertex>>& mine = layMine_;  // (one run: the batches' own lists, lent and given back)
+  mine.resize(lists);
+  auto alone = [&](std::vector<std::vector<Vertex>>* into) {
+    for (size_t b = 0; b < lists; ++b) (*into)[b].clear();
+    return LayRun(view, 0, n, into);
+  };
+  if (pieces <= 1) {
+    for (size_t b = 0; b < lists; ++b) mine[b].swap(batches_[b].vertices);
+    drawnBands = alone(&mine);
+    for (size_t b = 0; b < lists; ++b) batches_[b].vertices.swap(mine[b]);
+    return;
+  }
+  if (runs_.size() < static_cast<size_t>(pieces)) runs_.resize(static_cast<size_t>(pieces));
+  runBands_.assign(static_cast<size_t>(pieces), 0);
+  const size_t each = (n + static_cast<size_t>(pieces) - 1) / static_cast<size_t>(pieces);
+  // (a worker does its sums as the frames' thread does: its floating-point state, rounding and flushing, taken for the run)
+  const moho::FpState fp = moho::GetFpState();
+  Jobs::Shared().Run(pieces, [&](int k) {
+    struct Here {  // (put back whatever happens)
+      moho::FpState was = moho::GetFpState();
+      explicit Here(const moho::FpState& fp) { moho::SetFpState(fp); }
+      ~Here() { moho::SetFpState(was); }
+    } here(fp);
+    std::vector<std::vector<Vertex>>& run = runs_[static_cast<size_t>(k)];
+    run.resize(lists);
+    for (std::vector<Vertex>& list : run) list.clear();
+    const size_t from = std::min(n, static_cast<size_t>(k) * each), to = std::min(n, from + each);
+    runBands_[static_cast<size_t>(k)] = LayRun(view, from, to, &run);
+  });
+  drawnBands = 0;
+  for (int k = 0; k < pieces; ++k) drawnBands += runBands_[static_cast<size_t>(k)];
+  for (size_t b = 0; b < lists; ++b) {
+    std::vector<Vertex>& to = batches_[b].vertices;
+    to.clear();
+    for (int k = 0; k < pieces; ++k) {
+      const std::vector<Vertex>& run = runs_[static_cast<size_t>(k)][b];
+      to.insert(to.end(), run.begin(), run.end());
+    }
+  }
+  if (layCheck) {  // (checks) the one thread's answer, compared to the bit
+    const int bands = alone(&mine);
+    bool same = bands == drawnBands;
+    for (size_t b = 0; same && b < lists; ++b)
+      same = mine[b].size() == batches_[b].vertices.size() &&
+             (mine[b].empty() || std::memcmp(mine[b].data(), batches_[b].vertices.data(), mine[b].size() * sizeof(Vertex)) == 0);
+    ++layChecked;
+    if (!same) {
+      ++layDiffered;
+      fprintf(stderr, "render: bandcheck: the bands laid on %d runs differ from one thread's (%zu beams, %zu trails)\n", pieces, beams_.size(), trails_.size());
+    }
   }
 }
+
 
 }  // namespace render

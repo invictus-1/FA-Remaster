@@ -406,6 +406,16 @@ class Device {
   virtual Texture FinishTarget(std::unique_ptr<Prepared> prepared);
   virtual void Destroy(Buffer buffer) = 0;
   virtual void Destroy(Texture texture) = 0;
+  // [texstream] Two textures (made by CreateTexture or FinishTexture; not targets) trade what they are: from now on `a`'s
+  // handle shows what `b` was made of and `b`'s what `a` was, everything that holds either handle unchanged. For a texture
+  // made again at another size (texture streaming): swap, then Destroy(b), which lets go of the old one as any texture is
+  // let go of, once the card is done with it. The frames' thread, where FinishTexture is called, never between BeginParallel and
+  // its end. Both of one format and as many layers. False: either is not such a texture, recorders are out, or this backend
+  // cannot (nothing changed): a passing refusal, to be tried again. (A LoadingDevice hands it on on the frames' thread only.)
+  virtual bool SwapTextures(Texture a, Texture b) {
+    (void)a, (void)b;
+    return false;
+  }
   virtual void Destroy(Pipeline pipeline) = 0;
 
   // Ray tracing (above). False: the card or its driver cannot; the calls below then do nothing.

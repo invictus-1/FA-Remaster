@@ -98,6 +98,30 @@ class TextureCache {
   // `later`: after all asked for without it (what is wanted only once a battle begins: the scorches, the particles).
   void MakeAhead(const std::vector<std::string>& paths, bool later = false);
   int MakeAheadStep(double budgetMs);
+  // [texstream] A test of Device::SwapTextures: every texture loaded by path made again from its file as it was and swapped
+  // in behind its handle, the copy it replaces let go of. The picture must not change. The frames' thread, between frames.
+  // How many were swapped (and *refused, those the device would not swap).
+  int SwapTest(int* refused);
+  // [texstream] Texture streaming (off unless set: the viewer's --texture-streaming; the game's option, on by default, through WorldPicture::SetTextureStreaming): a unit's texture (UnitTexture) larger
+  // than `streamLow` is made first from its size that is not (its file's smaller levels), and its full size (the detail
+  // setting and the unit cap as ever) made on the making threads once a model that uses it is drawn large enough to want it
+  // (Want: its diameter in pixels x `streamMargin` past the small size), then swapped in behind the same handle
+  // (Device::SwapTextures), the small one kept beside it. A full one not wanted for a while goes back to its small size when
+  // the card is short of room (StreamStep). What holds a handle never knows.
+  bool streaming = false;
+  int streamLow = 512;
+  bool streamShortTest = false;  // (--texture-stream-short: StreamStep counts the card as short of room)
+  float streamMargin = 4;
+  // A texture drawn this frame on something `pixels` across (the frames' thread). Any texture may be given: only streamed
+  // ones are kept track of.
+  void Want(gfx::Texture texture, float pixels);
+  // Once a frame on the frames' thread, outside a pass (World::PrepareAhead): the full sizes made since swapped in, and, with
+  // `shortOfRoom`, the full ones longest unwanted let go of (a few a frame).
+  void StreamStep(bool shortOfRoom);
+  // What streaming did: textures streamed (small now / full now), what the small ones save against their full sizes as far
+  // as known, swaps in and out so far.
+  int streamedSmall = 0, streamedFull = 0;
+  size_t streamUps = 0, streamDowns = 0;
   bool Ahead(const std::string& path) const;
   size_t AheadLeft() const;
   int madeAhead = 0;            // [spikes] (finished so far)
@@ -110,6 +134,26 @@ class TextureCache {
 
  private:
   gfx::Texture Make(std::string_view file, const char* what, int drop, int cap = 0);  // ([texcap] cap: its largest side at most)
+  // [texstream] A streamed texture: by its handle's id. `other`: while full, the small one (swapped out, kept); `asked`: its
+  // full size is being made; `wanted`: the frame it was last wanted in.
+  // `pending`: its full size made, the swap refused for now (a warm frame being recorded, recorders out): tried again each
+  // frame (pendingSwaps_). `retryAt`: a full size that could not be made is not asked for again before that frame. The
+  // sizes, for Size(): the full one's while it is in, the small one's kept meanwhile.
+  struct Streamed {
+    std::string key;
+    gfx::Texture other, pending;
+    bool full = false, asked = false;
+    uint64_t wanted = 0, retryAt = 0;
+    int smallSide = 0;
+    size_t smallBytes = 0, fullBytes = 0, pendingBytes = 0;
+    int fullW = 0, fullH = 0, fullMips = 0, smallW = 0, smallH = 0, smallMips = 0;
+  };
+  std::unordered_map<uint32_t, Streamed> streamed_;
+  std::vector<uint32_t> pendingSwaps_;
+  uint64_t streamFrame_ = 1;
+  bool SwapUp(uint32_t id, Streamed& e);
+  int StreamCap(const std::string& key) const;  // (the cap a streamed texture is first made at; 0: not streamed)
+  void EnsureMaking();
   gfx::Device* device_;
   const moho::Vfs* vfs_;
   std::unordered_map<std::string, gfx::Texture> cache_;

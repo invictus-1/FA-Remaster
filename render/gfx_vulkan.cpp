@@ -219,7 +219,7 @@ PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
 bool LoadLoader(std::string* error) {
   if (vkGetInstanceProcAddr) return true;
 #if defined(_WIN32)
-  HMODULE lib = LoadLibraryA("vulkan-1.dll");
+  HMODULE lib = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);  // (the loader lives in System32: no planted copy beside the exe)
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(lib, "vkGetInstanceProcAddr")));
 #elif defined(__APPLE__)
   // (the Vulkan SDK's loader, or MoltenVK itself, which also answers vkGetInstanceProcAddr)
@@ -653,6 +653,7 @@ class VulkanDevice final : public Device {
   }
   std::unique_ptr<Prepared> PrepareTexture(const TextureDesc& desc) override;  // [spikes]
   Texture FinishTexture(std::unique_ptr<Prepared> prepared) override;
+  bool SwapTextures(Texture a, Texture b) override;  // [texstream]
   std::unique_ptr<Prepared> PrepareBuffer(const BufferDesc& desc) override;
   Buffer FinishBuffer(std::unique_ptr<Prepared> prepared) override;
   void DropPrepared(TextureRec* texture, BufferRec* buffer, VkBuffer staging, const Allocation& stagingMemory);  // (one never finished)
@@ -3757,6 +3758,20 @@ void VulkanDevice::Destroy(Texture texture) {
   setDirty_ = true;
   *rec = TextureRec{};
   freeTextures_.push_back(texture.id);
+}
+
+// [texstream] (gfx.h) The records traded; the sets are made from them as they are bound (this frame's, made before with
+// either as it was, made again).
+bool VulkanDevice::SwapTextures(Texture a, Texture b) {
+  TextureRec* ra = Find(a);
+  TextureRec* rb = Find(b);
+  // (not while recorders work: they read the records unlocked; only a texture of one format, as many layers: its view the same kind)
+  if (parallel_ || !ra || !rb || a.id == b.id || ra->target || rb->target || ra->storage || rb->storage || !ra->view || !rb->view ||
+      ra->format != rb->format || ra->layers != rb->layers)
+    return false;
+  std::swap(textures_[a.id], textures_[b.id]);
+  setDirty_ = true;  // (the frame's sets are found by their views, not the ids: a swapped one finds a new set)
+  return true;
 }
 
 void VulkanDevice::Destroy(Pipeline pipeline) {
