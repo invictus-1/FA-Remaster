@@ -140,7 +140,9 @@ if case == "reader" then
     check("the file is written again by the test", moho64ui_WriteFileForTests(list.file, changed), true)
     moho64ui_RetestReadForTests()  -- (what the watcher does: here at once, not up to a second later)
     local again = moho64ui_RetestList()
-    check("the changed file is read again", again.serial, 2)
+    -- (at least once more: the watcher may have looked while the test's write was half done, read a short file, and
+    -- read it again whole; the cells below show it is the whole one)
+    check("the changed file is read again", again.serial >= 2, true)
     each, all = counts(again)
     check("a row gone, a group more", each .. " = " .. all, "1 4 9 1 1 = 16")
     check("the changed cell", (item(again, "Game thing") or {}).how, "in a game, changed")
@@ -149,7 +151,7 @@ if case == "reader" then
     check("the new group's item", (item(again, "New item") or {}).how, "new how")
     check("an untouched row's id as before", again.groups[2].items[1].id, "b8dfe2cd8c4d4ed0")
     moho64ui_RetestReadForTests()
-    check("no change, no new reading", moho64ui_RetestList().serial, 2)
+    check("no change, no new reading", moho64ui_RetestList().serial, again.serial)
     LOG("TEST done: " .. failed .. " failed")
     return
 end

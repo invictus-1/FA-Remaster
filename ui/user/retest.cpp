@@ -49,7 +49,8 @@ bool g_on = false;
 std::string g_file, g_verdictsFile;
 std::string g_error;          // why the list could not be read ("" when it was)
 std::vector<Group> g_groups;  // the list as last read
-int64_t g_time = -1;          // its file's time and size then (-1: not there)
+constexpr int64_t kUnread = -2;  // (g_time of a file that was there but could not be read: never a file's time)
+int64_t g_time = -1;          // its file's time and size then (-1: not there; kUnread: there, not readable)
 uint64_t g_size = 0;
 int g_serial = 0;
 std::map<std::string, Verdict> g_verdicts;  // by an item's id
@@ -330,8 +331,15 @@ void ReadListIfChanged() {
   std::vector<Group> groups;
   std::string error;
   const auto text = time < 0 ? std::nullopt : hostfs::ReadFile(file);
+  // (a file that is there but could not be read, held by another program, an editor or the drive's sync: its time and
+  // size are not kept, so the next look tries again; said and counted once, not every second)
+  const bool heldBack = !text && time >= 0;
   if (!text) {
     error = "the list " + file + " could not be read";
+    {
+      std::lock_guard<std::mutex> hold(g_lock);
+      if (heldBack && !first && g_error == error && g_time == kUnread) return;  // (still not readable: nothing new)
+    }
     Logf(LogLevel::Warning, "moho64ui: the re-test list: %s", error.c_str());
   } else {
     {
@@ -348,7 +356,7 @@ void ReadListIfChanged() {
     std::lock_guard<std::mutex> hold(g_lock);
     g_groups = std::move(groups);
     g_error = std::move(error);
-    g_time = time;
+    g_time = heldBack ? kUnread : time;
     g_size = size;
     serial = ++g_serial;
   }
@@ -356,12 +364,12 @@ void ReadListIfChanged() {
   {
     std::lock_guard<std::mutex> hold(g_strangersLock);
     if (!g_strangers.empty()) {
-      std::string first;
-      for (size_t i = 0; i < g_strangers.size() && i < 5; ++i) first += (i ? ", " : "") + ("\"" + g_strangers[i] + "\"");
+      std::string firstWords;
+      for (size_t i = 0; i < g_strangers.size() && i < 5; ++i) firstWords += (i ? ", " : "") + ("\"" + g_strangers[i] + "\"");
       Logf(LogLevel::Info,
            "moho64ui: the re-test list: %zu word(s) in Where cells are no screen (menu, lobby, game, replay, options, score) and are left out "
            "(the first: %s); an item whose cell names no screen is shown on every screen",
-           g_strangers.size(), first.c_str());
+           g_strangers.size(), firstWords.c_str());
     }
   }
   Logf(LogLevel::Info, "moho64ui: the re-test list %s: %zu items in %zu groups (read %d)", file.c_str(), items, count, serial);
