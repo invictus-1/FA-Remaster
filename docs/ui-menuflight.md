@@ -665,3 +665,14 @@ Left for later then: the `RestartMap` hand-over (done in 12.2), a menu preset ov
   (`moho64ui_MenuFlight()`: `handoversKept`, `handoversReopened`, `handoverWhy`, `mapsBegun`, `flightShows`,
   `keptShown`, `keptShownFrames`, `keptTaken`, `keptTakeSeconds`, `worldShows`, `worldMap`, `world*` switches);
   `ui/tests/options_tabs.lua` checks Custom.
+
+## The window's shape (2026-12-17)
+The original fits its menu film to the window's height (main.lua's `CreateBackMovie`), so a window wider than 16:9 had
+black bars beside it, and our picture kept them. Chris, 2026-12-17: "fill it". The window's picture now shows the world
+over the whole window and the veil lies over all of it (ui/maui/simple_controls.cpp, the movie's `Draw`; the world is drawn
+at the window's whole size, GameSession::PresentToWindow). Only the direct way: the read-back way (a picture copied into
+the interface, `DrawsToWindow()` false) still draws the film's rectangle alone, with bars beside it. The camera's
+field of view is still taken over the film's height (`Backdrop::FitToMovie`), so nothing is stretched: a wider window
+sees more to the sides. A taller window (4:3) was not barred before either (the film is cut at the sides there).
+Tests: ui/tests/menu_backdrop.lua, an interface of 2.2:1, the veil to its edge (window_checks.sh wc_menu); a real
+window of 2560x1080, its picture's edges not black beside the film (window_checks.sh wc_menu_wide).

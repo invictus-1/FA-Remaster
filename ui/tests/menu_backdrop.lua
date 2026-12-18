@@ -69,6 +69,15 @@ ForkThread(function()
     WaitSeconds(2)
     check("a window again, of the size before", GetFrame(0).Width() .. "x" .. GetFrame(0).Height(), W .. "x" .. H)
     check("a window again: the veil still", edge(), "38000000")
+    -- an interface wider than 16:9: the film is fitted to the height, the movie lays its veil over the whole of it, no
+    -- black bar beside the film (Chris, 2026-12-17: "fill it"). (moho64ui_Resize changes the interface's size, not the
+    -- window's: that the world itself is drawn there is the real window's picture, window_checks.sh wc_menu_wide.)
+    moho64ui_Resize(math.floor(H * 2.2), H)
+    WaitSeconds(2)
+    LOG("TEST note: wide interface " .. GetFrame(0).Width() .. "x" .. GetFrame(0).Height())
+    check("a wide interface: beside the film the veil, not black", edge(), "38000000")
+    moho64ui_Resize(W, H)
+    WaitSeconds(2)
     -- the main menu's Skirmish (its first-time question answered before): the menu goes, its background stops,
     -- the lobby comes
     import("/lua/user/prefs.lua").SetToCurrentProfile("MenuTutorialPrompt", true)
