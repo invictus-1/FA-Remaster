@@ -56,7 +56,7 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
-### 101. The card memory estimate with texture streaming (2026-12-18; not blocking)
+### 101. DONE by the renderer 12-18 (render 19474800, `CardMemoryChoice::textureStreaming`; the ui passes the option, memory_strip.lua): The card memory estimate with texture streaming (2026-12-18; not blocking)
 
 Texture Streaming is a player option now (remaster_texture_streaming, on by default; the ui gives your SetTextureStreaming
 512 or 0). The options' card memory calculator (memory_strip.lua, Chris's "very accurate") reads

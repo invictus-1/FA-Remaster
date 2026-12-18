@@ -132,6 +132,32 @@ ForkThread(function()
     Wait(40)
     check("the Remastered tab: the strip again", S.hidden, false)
 
+    -- Texture Streaming (2026-12-18, the renderer's request 101: only the units' textures and what is made ahead move;
+    -- Low textures do not stream): the estimate with it off is higher at High textures, the same at Low
+    local function Total(set) return moho64ui_CardMemoryEstimate(strip.Choice(set)).total end
+    local hiOn, hiOff = Total({ texture_level = 0, remaster_texture_streaming = 1 }), Total({ texture_level = 0, remaster_texture_streaming = 0 })
+    local loOn, loOff = Total({ texture_level = 2, remaster_texture_streaming = 1 }), Total({ texture_level = 2, remaster_texture_streaming = 0 })
+    LOG(string.format("TEST note Texture Streaming: High %.0f MB on, %.0f MB off; Low %.0f on, %.0f off", hiOn, hiOff, loOn, loOff))
+    check("High textures: streaming off needs more memory", hiOff > hiOn + 500, true)
+    check("Low textures: the same either way", math.abs(loOff - loOn) < 1, true)
+    check("the setting unset counts as on (its default)", Total({ texture_level = 0 }), hiOn)
+    local offSet = { texture_level = 0, remaster_texture_streaming = 0 }
+    local named = false
+    for _, a in strip.Advice(offSet, strip.Needed(moho64ui_CardMemoryEstimate(strip.Choice(offSet)))) do
+        if a.key == 'remaster_texture_streaming' then named = a.saves end
+    end
+    LOG("TEST note with streaming off, turning it on gives back " .. tostring(named) .. " MB")
+    check("streaming off: the advice names turning it on", named ~= false and named > 50, true)
+    -- the row in the dialog: off raises what the strip shows, on lowers it again (whatever the Texture Detail chosen)
+    Choose('remaster_texture_streaming', 0)
+    Wait(40)
+    local shownOff = S.estimate.total
+    Choose('remaster_texture_streaming', 1)
+    Wait(40)
+    local shownOn = S.estimate.total
+    LOG(string.format("TEST note the strip: streaming off %.0f MB, on %.0f MB", shownOff, shownOn))
+    check("the strip follows the row (never lower with streaming off)", shownOff >= shownOn, true)
+
     if card <= 4096 then
         -- Medium textures on a 4 GB card: the game fits (the renderer's case of 2026-11-17: 2.9 GB needed, though the
         -- total with what is made ahead is over 5): no warning
