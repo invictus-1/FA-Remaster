@@ -4,6 +4,15 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-18 — request 102: the advice reads texture streaming, by the need without made-ahead (ui's choice)
+
+Commits 32b22f4d, 43d509fd, 64717c79 on `render`.
+- `SuggestedPreset(int presetNow = -1, int streamingSide = -1)` / `SuggestedByMemory(int streamingSide = -1)`: pass the player's side (any value above 0: on, counted at 512's measures; 0: off); -1 = the picture's own SetTextureStreaming, else the environment.
+- Thresholds: a late game's need at 1440p WITHOUT what is made ahead (a cache that fills only free room): High 6732 / 5278 MB, Medium 3107 / 2613, Low 2306 / 2307 (streaming off / on), measured 2026-12-18 (SETONS_R, 8 armies, beat 9000, `_scratch/render/t1218/vram101`); +125 MB a megapixel away from 3.69, rays +200 (EstimateCardMemory's).
+- Room: the system's budget for the program now (no more than the card's own), else the card's own; a set fits when its need <= 0.9 x room. The budget is re-read at most every 2 s (it is a counter query).
+- The advice through `--picture` (old -> new, 0.2 MP window): 4 GB Medium/Low -> High/Medium (both); 6 GB High/Medium -> same off, Ultra full with streaming; 8 GB High/Medium -> Ultra full; 12 GB and 24 GB Ultra full both (`vram101/req102b.txt`, `req102c.txt`).
+- Note: with streaming, a 6 GB card is told full textures; late in a game World's short-of-room line (used + 1 GB >= 0.85 x budget) streams sizes down, as streaming is meant to: no card overrun, some textures smaller.
+
 ## To the ui: request 101, the card estimate with texture streaming (2026-12-18 10:00)
 
 Done: `CardMemoryChoice::textureStreaming` (render 19474800). Pass the player's side: 512 on, 0 off. Values of 0 or less
