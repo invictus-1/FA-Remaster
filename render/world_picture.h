@@ -594,8 +594,11 @@ class WorldPicture {
     bool groundDetail = true;         // SetGroundDetail
     bool weatherEffects = true;       // SetWeatherEffects (the real ocean and the surf with them)
     bool surround = true;             // the land outside the map (the map's edge "beyond", World::mapSurround; a map with one)
-    // [vram101] (the interface's request 101) texture streaming, as SetTextureStreaming: the side its small copies are made at,
-    // 0 off. Measured at 512 (the game's default); another side is counted as 512 with what it saves added to the margin.
+    // [vram101] (the interface's request 101) texture streaming, as SetTextureStreaming: the side its small copies are made at;
+    // 0 or less: off (SetTextureStreaming's -1, "as the environment says", is NOT read here: pass the player's value; the
+    // game's default is on at 512). It shrinks the "textures" part (the units' textures, the only ones streamed) and
+    // "made_ahead"; the other parts stay. Measured at 512 (2026-12-18); another side gives 512's figures, still measured,
+    // with what streaming saves at 512 added to marginMB.
     int textureStreaming = 0;
     // What a game will want later made ahead (World::readAhead). NOT a player's choice: always on in a game (the viewer's
     // --no-read-ahead alone switches it off); here so that the estimate can be held against such runs.
@@ -620,7 +623,7 @@ class WorldPicture {
     std::vector<CardMemoryPart> parts;
     double totalMB = 0, marginMB = 0;
   };
-  // Pure arithmetic from the measures of 2026-11-14 (world_picture.cpp says which run each number rests on): no device, no
+  // Pure arithmetic from the measures of 2026-11-14 (texture streaming's of 2026-12-18) (world_picture.cpp says which run each number rests on): no device, no
   // file, any thread, any time (before Open too); about a microsecond. The parts in a fixed order (not by size).
   // "made_ahead" is what a game makes ahead of its use (the kinds the armies may build) as long as the card has room: it is
   // given as it came on a card of 8 GB; it is less on a smaller card and more on a larger one by itself, and never takes the

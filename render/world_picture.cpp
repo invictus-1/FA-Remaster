@@ -2539,9 +2539,11 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory() const {
 //    (v_nosurround 6476, SETONS_R's sculpted land; a map without one has nothing there).
 //  - [vram101] texture streaming at 512 (2026-12-18, the same setup again with the code of that day, 300 frames, streaming
 //    settled: none still to swap; _scratch/render/t1218/vram101): the textures the log counts keep, High near 5155 -> 3698 and
-//    far 4963 -> 2624 (together 0.625; the card's whole count -1454 and -2337, the mean -1896 against the estimate's 1886),
-//    Medium far 1402 -> 910 (0.649; card -494 against 544), Low near 547 -> 546 (1: nothing). The share is laid on every
-//    part made of textures (textures, ground detail's and weather effects' textures). What is made ahead fills the room the
+//    far 4963 -> 2624 (together 0.625; the card's whole count -1454 and -2337, the mean -1896),
+//    Medium far 1402 -> 910 (0.649; card -494), Low near 547 -> 546 (1: nothing). Only the units' textures are streamed
+//    (textures.cpp, StreamCap / UnitTexture), so the saving is the "textures" part's alone, the ground's and the weather's
+//    stay: textures keeps 1 - 1896 / 4424 = 0.571 at High, 1 - 494 / 1380 = 0.642 at Medium, 1 at Low (the card's whole
+//    saving against the part: the estimate's sum then 4528 against the runs' 4185 / 5278, 2455 against 2613). What is made ahead fills the room the
 //    budget leaves, so it stays at High (near 1232 -> 677, far 1424 -> 1865: the mean 1328 -> 1271, 0.957) and falls at
 //    Medium (far 2603 -> 1449, 0.557); Low not run (its textures are not made smaller: 1). The same day without streaming:
 //    High near 6732 (the November base 6509), far 6522.
@@ -2558,7 +2560,7 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
   constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 325;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
-  static constexpr double kStreamTextures[3] = {0.625, 0.649, 1}, kStreamMadeAhead[3] = {0.957, 0.557, 1};
+  static constexpr double kStreamTextures[3] = {0.571, 0.642, 1}, kStreamMadeAhead[3] = {0.957, 0.557, 1};
   CardMemoryEstimate e;
   e.parts.reserve(14);
   double notCounted = 0;  // (the most the parts not measured may be)
@@ -2582,7 +2584,10 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   const double sceneMegapixels = megapixels * share * share;
   const bool streaming = c.textureStreaming > 0;
   const double keep = streaming ? kStreamTextures[detail] : 1, keepAhead = streaming ? kStreamMadeAhead[detail] : 1;
-  double streamSide = 0;  // [vram101] (a side other than 512, not measured: what streaming saves counted into the margin)
+  // [vram101] (a side other than 512, not measured: what streaming saves at 512 counted into the margin)
+  const double streamSide = streaming && c.textureStreaming != 512
+                                ? (1 - keep) * kTextures[detail] + (c.readAhead ? (1 - keepAhead) * kMadeAhead[detail] : 0)
+                                : 0;
   const double made = c.readAhead ? kMadeAhead[detail] * keepAhead : 0;
   part("textures", "Textures", kTextures[detail] * keep, large, kTextures[detail] * keep);
   part("made_ahead", "Made ahead (what the armies may build)", made, large, made);
@@ -2600,12 +2605,9 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   part("soft_shadows", "Soft shadows", c.softShadows ? kSoftShadows : 0, true, 0);
   part("ray_tracing", "Ray tracing", c.rayTracing ? kRays : 0, true, 0);
   part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere : 0, true, 0);
-  part("ground_detail", "Ground detail", c.groundDetail ? kGroundOther + kGroundTextures * kTextureShare[detail] * keep : 0, true, 0);
-  part("weather_effects", "Weather effects", c.weatherEffects ? kWeatherTextures * kTextureShare[detail] * keep : 0, true, 0);
+  part("ground_detail", "Ground detail", c.groundDetail ? kGroundOther + kGroundTextures * kTextureShare[detail] : 0, true, 0);
+  part("weather_effects", "Weather effects", c.weatherEffects ? kWeatherTextures * kTextureShare[detail] : 0, true, 0);
   part("surround", "Land outside the map", c.surround ? kSurround : 0, true, 0);
-  if (streaming && c.textureStreaming != 512)  // [vram101]
-    streamSide = (1 - keep) * ((large ? kTextures[detail] : 0) + (c.groundDetail ? kGroundTextures * kTextureShare[detail] : 0) +
-                               (c.weatherEffects ? kWeatherTextures * kTextureShare[detail] : 0));
   e.marginMB = 0.10 * e.totalMB + notCounted + streamSide;
   return e;
 }
