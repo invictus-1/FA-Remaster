@@ -15,7 +15,8 @@ later if its benefits are legit then yeah lets do it").
    names the program file it was made by (src/core/sim_heap.cpp, Built), so it is refused as "another build" (the
    game's WrongVersion), as after any update. The release ships one program, so a player meets this only when a
    release changes it, as every update does. (Done: Seton's 6,001 beats, 2026-12-16; the 22 replays 44 of 44 runs, 2026-12-17; the save
-   test 2026-12-17: 14 of 14, its save and load 901 and 599 beats the same as the plain program's; the M28 game: to do.)
+   test 2026-12-17: 14 of 14, its save and load 901 and 599 beats the same as the plain program's; the M28 game of eight AIs with the variant,
+   SETONS_R, seed 20261207, 30,342 beats at one thread and at the default, 6,102 units each at the end, 2026-12-18.)
 2. **A profile made anew for every release, from the recipe below.** `ui/tools/pgo_record.py` merges the runs and
    writes the profile's record (the full commit, its sha256, every run's size, the recipe's count); it refuses an empty
    run, fewer runs than the recipe's (`--expect`), and a training program of another commit.
