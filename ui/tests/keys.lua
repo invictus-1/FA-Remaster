@@ -245,6 +245,7 @@ check("no text, no names", table.getn(ConTextMatches("")), 0)
 check("our own commands are among them", names(ConTextMatches("remaster_s")), "remaster_scorch remaster_sea_sparkle remaster_season remaster_sharpen remaster_shield_bend remaster_ship_motion remaster_ship_waves remaster_shore_soak remaster_snow_tracks remaster_soft_shadows remaster_sounds remaster_stats remaster_stealth_veil remaster_step remaster_storm_clouds")
 check("the cinematic camera's, Colour Vision's, the glow colour's, the lens's, the palette's, the photo's, the photo mode's and Low Latency's too", names(ConTextMatches("remaster_c")) .. " " .. names(ConTextMatches("remaster_l")) .. " " ..
     names(ConTextMatches("remaster_p")), "remaster_cinecam remaster_clear_streams remaster_clear_water remaster_cloak_look remaster_cloud_layout remaster_color_vision remaster_contrail_vapour remaster_lamp_colour remaster_land_mirror remaster_legacy_campaign remaster_lens remaster_light_prototype remaster_look remaster_low_latency remaster_palette remaster_photo remaster_photo_look remaster_photo_mode")
+check("Texture Streaming's (2026-12-18)", names(ConTextMatches("remaster_t")), "remaster_temporal_upscale remaster_texture_streaming remaster_timeline remaster_tracers")
 check("one argument, no more", pcall(ConTextMatches), false)
 
 parent:Destroy()

@@ -950,8 +950,10 @@ struct GameSession::WindowPicture {
     int season = -1;  // (0 summer, 1 autumn: LookSettings::season)
     bool rays = false;  // (ray tracing on as it opened: its shaders built, where the card can)
     bool clearWater = true;  // (its water's pipelines are built for it: another one mid-way is built in one frame)
+    int streaming = -1;      // (Texture Streaming's side as it opened: its unit textures made at that size or whole)
     bool operator==(const OpenedWith& o) const {
-      return textureDetail == o.textureDetail && season == o.season && rays == o.rays && clearWater == o.clearWater;
+      return textureDetail == o.textureDetail && season == o.season && rays == o.rays && clearWater == o.clearWater &&
+             streaming == o.streaming;
     }
   };
   OpenedWith pendingWith, shownWith;
@@ -1846,7 +1848,7 @@ void GameSession::KeepMenuMap(const std::string& map) {
   }();
   const LookSettings looks = Looks();
   const WindowPicture::OpenedWith game{looks.textureDetail, looks.season == 1 ? 1 : 0, looks.rayTracing && wp.picture.RayTracingSupported(),
-                                       looks.clearWater};
+                                       looks.clearWater, looks.TextureStreamingSide()};
   std::string why;
   if (reopen) why = "MOHO64UI_FLIGHT_REOPEN";
   else if (!wp.picture.world()) why = "no world shown";
@@ -1856,9 +1858,9 @@ void GameSession::KeepMenuMap(const std::string& map) {
     why = "the Graphics API, the anti-aliasing, the shields' pattern or the lighting prototype changed: the picture is made anew";
   else if (!(wp.shownWith == game)) {
     char b[200];
-    std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d, clear water %d; the game's %d, %d, %d, %d",
+    std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d, clear water %d, streaming %d; the game's %d, %d, %d, %d, %d",
                   wp.shownWith.textureDetail, wp.shownWith.season, wp.shownWith.rays ? 1 : 0, wp.shownWith.clearWater ? 1 : 0,
-                  game.textureDetail, game.season, game.rays ? 1 : 0, game.clearWater ? 1 : 0);
+                  wp.shownWith.streaming, game.textureDetail, game.season, game.rays ? 1 : 0, game.clearWater ? 1 : 0, game.streaming);
     why = b;
   }
   if (!why.empty()) {
@@ -4197,6 +4199,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     // on), and SwapMap lays them on: the game's first frame no longer makes them (1.3-1.6 s before).
     const LookSettings looks = Looks();
     p.SetTextureDetail(looks.textureDetail);  // (the game's Texture Detail)
+    p.SetTextureStreaming(looks.TextureStreamingSide());  // (the Remastered tab's Texture Streaming)
     p.SetSeason(looks.season == 1 ? render::Season::Autumn : render::Season::Summer);  // (the Remastered tab's Season)
     p.HoldLooks(true);
     PictureLooks(p, looks);  // (ray tracing too: the surfaces' shaders made for reflections as the map opens, render request 31)
@@ -4216,6 +4219,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     else before = PlayersWater();
     p.SetSeason(static_cast<render::Season>(MenuSeason(map)));
     p.SetTextureDetail(Looks().textureDetail);
+    p.SetTextureStreaming(Looks().TextureStreamingSide());  // (the player's, so that a game may take this world over)
     wp.menuBehindGame = true;
   } else {
     // (the menus' background as it always was: the picture's looks as a picture starts, the summer, the player's
@@ -4225,6 +4229,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     else before = PlayersWater();
     p.SetSeason(static_cast<render::Season>(MenuSeason(map)));
     p.SetTextureDetail(Looks().textureDetail);
+    p.SetTextureStreaming(Looks().TextureStreamingSide());  // (the player's, so that a game may take this world over)
   }
   // (the Legacy Campaign Look: the renderer takes it for the world as the map is begun, world_picture.cpp; set before
   // every map, on this thread: a campaign map in the look the player chose, from the next map; others never read it)
@@ -4251,7 +4256,8 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     // Texture Detail, the flight's the player's Season (MenuSeason) and its ray tracing, the dusk background's the summer)
     const LookSettings looks = Looks();
     const bool rays = (game || map == MenuFlight::kMap) && looks.rayTracing && p.RayTracingSupported();
-    wp.pendingWith = WindowPicture::OpenedWith{looks.textureDetail, game ? (looks.season == 1 ? 1 : 0) : MenuSeason(map), rays, looks.clearWater};
+    wp.pendingWith = WindowPicture::OpenedWith{looks.textureDetail, game ? (looks.season == 1 ? 1 : 0) : MenuSeason(map), rays, looks.clearWater,
+                                               looks.TextureStreamingSide()};
   }
   Logf(LogLevel::Info, "moho64ui: the window's picture opens %s behind (%s)", map.c_str(), game ? "the game's map" : "the menus' background");
 #else
@@ -5708,6 +5714,7 @@ void GameSession::OpenPicture() {
   if (!shaderCache.empty()) pic->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)
   if (cardImitationMB > 0) pic->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)
   pic->picture.SetTextureDetail(Looks().textureDetail);  // (the game's Texture Detail)
+  pic->picture.SetTextureStreaming(Looks().TextureStreamingSide());  // (the Remastered tab's Texture Streaming)
   pic->picture.SetLowLatency(Pacing().lowLatency);  // (the Remastered tab's Low Latency)
   pic->picture.SetSeason(Looks().season == 1 ? render::Season::Autumn : render::Season::Summer);  // (the Remastered tab's Season)
   // (Ray Tracing before Open: the surfaces' shaders are made for reflections when the map opens; the

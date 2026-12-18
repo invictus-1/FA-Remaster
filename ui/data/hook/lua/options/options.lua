@@ -524,6 +524,22 @@ local looks = {
         custom = RemasterTemporalStates('frames'),
     },
     {
+        -- the renderer's [texstream] / [streamon] (WorldPicture::SetTextureStreaming, side 512; Chris, 2026-12-18: "Yes,
+        -- on by default"): taken by the next map opened, as the Texture Detail
+        title = "Texture Streaming",
+        key = 'remaster_texture_streaming',
+        tip = "Large unit textures load at a smaller size first and reach full size once a unit is seen up close: less graphics card memory, the same picture up close. Off: every texture at full size from the start. Applies from the next map.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_texture_streaming"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the cinematic camera's lens (World::lens, render/cinecam.h; the renderer's answer of 2026-10-18): depth of
         -- field only while the replay's cinematic camera shows (the key "Cinematic camera in replays")
         title = "Cinematic Lens Blur",
@@ -1190,7 +1206,7 @@ end
 local remasterSections = {
     { "Preset", { 'remaster_preset', 'remaster_look' } },
     { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
-                                 'remaster_temporal_upscale', 'remaster_frame_generation' } },
+                                 'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_texture_streaming' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
                        'remaster_light_prototype' } },

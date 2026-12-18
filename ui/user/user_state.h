@@ -966,6 +966,12 @@ struct LookSettings {
   // ren_MipSkipLevels 0..2 (the game's Texture Detail: High 0, Medium 1, Low 2): the largest sizes
   // of each big texture left out, from the next picture made (WorldPicture::SetTextureDetail).
   int textureDetail = 0;
+  // Texture Streaming (the renderer's [texstream] / [streamon], WorldPicture::SetTextureStreaming; Chris, 2026-12-18: "Yes,
+  // on by default"): a unit's texture larger than 512 made at a smaller size first, its full size once it is drawn large
+  // (less card memory, the same picture up close); off: every texture at its full size from the start, as before. Taken
+  // by the next map opened (a game's, the menus'), as the Texture Detail. Console remaster_texture_streaming 0|1.
+  bool textureStreaming = true;
+  int TextureStreamingSide() const { return textureStreaming ? 512 : 0; }  // (the renderer's side: 512 Chris's default)
   // "Graphics API" (Chris, 2026-10-15): Vulkan in place of Direct3D 12, the default; taken when a
   // picture is made (WorldPicture::SetVulkan before Open).
   bool vulkan = false;
