@@ -795,6 +795,17 @@ struct View {
   // pixels, not by its size in the smaller picture (World::upscaleLod); also in a shadow pass
   float lodPixels = 1;
   int width = 1, height = 1;
+  // [fxcutoff] The original's measure for an effect's LODCutoff (CEfxEmitter::CanSeeCam 0x65c436..0x65c488: the blueprint's
+  // LODCutoff, +0x4c, against the camera's scaled view row +0x294..+0x2a0 dotted with the emitter's place): the width of the
+  // world the view spans at the place's depth, times the LOD scale (GeomCamera3::Init 0x470915..0x470b4f; as
+  // StrategicIcons::Measure). Kept from the camera at Make (a shadow pass's copy keeps it, its own matrix aside); a view not
+  // made from a camera (widthPerDepth 0) measures the plain distance, as all did before.
+  Vec3 cameraBack;
+  float widthPerDepth = 0;
+  float CutoffMeasure(Vec3 p) const {
+    if (widthPerDepth <= 0) return Length(p - eye) * lodScale;
+    return Dot(eye - p, cameraBack) * widthPerDepth * lodScale;
+  }
   // [shoreline] how far the temporal upscaler's jitter has shifted this picture (Motion::Begin), in its -1..1; 0, 0 without
   float jitterX = 0, jitterY = 0;
   // A camera's backward axis for the shaders that find a place from a pixel and its depth (right, up and back with the
@@ -844,6 +855,11 @@ struct View {
     v.lodScale = camera.lodScale > 0 ? camera.lodScale : 1.0f;  // [lodscale]
     v.farthestZoom = camera.farthestZoom;
     v.eye = camera.Eye();
+    {  // [fxcutoff]
+      Vec3 r, u;
+      camera.Axes(&r, &u, &v.cameraBack);
+      v.widthPerDepth = 2 * std::tan(camera.fovY * 0.5f) * static_cast<float>(width) / static_cast<float>(height > 0 ? height : 1);
+    }
     v.SetMatrix(camera.Projection(static_cast<float>(width) / static_cast<float>(height)) * camera.View());
     v.constants.cameraPosition[0] = v.eye.x;
     v.constants.cameraPosition[1] = v.eye.y;

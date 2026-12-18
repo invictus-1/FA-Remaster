@@ -1187,14 +1187,11 @@ bool World::RideSeen(Vec3 position, float size) const {
   return false;
 }
 
-// [fxfar] (world.h; measured as Particles::Update does, the distance times the view's LOD scale)
+// [fxfar] (world.h; measured as Particles::Update does: [fxcutoff] View::CutoffMeasure)
 bool World::PastCutoff(Vec3 position, float cutoff) const {
   if (rideViews_.empty()) return false;
   const float beyond = cutoff * 1.1f + 10;
-  auto within = [&](const View& v) {
-    const Vec3 d = position - v.eye;
-    return (d.x * d.x + d.y * d.y + d.z * d.z) * v.lodScale * v.lodScale <= beyond * beyond;
-  };
+  auto within = [&](const View& v) { return v.CutoffMeasure(position) <= beyond; };
   // (this frame's as well: Begin has set it before the effects are gone through; a wheel zoom from far above crosses the
   // margin in one frame)
   if (within(view)) return false;
@@ -2121,6 +2118,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   const int sceneWidth = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * share))) : width;
   const int sceneHeight = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * share))) : height;
   view = View::Make(camera, sceneWidth, sceneHeight, time);
+  if (photoTiled) {  // [fxcutoff] (a photo's tile: effects cut off as the whole photo's, as its decals fade; not by the tile's narrower view)
+    Vec3 right, up;
+    placing.Axes(&right, &up, &view.cameraBack);
+    view.widthPerDepth = decals.lod.widthPerDepth;
+  }
   if (upscaleLod && sceneHeight < height) view.lodPixels = static_cast<float>(height) / static_cast<float>(sceneHeight);  // [uplod]
   // the temporal upscaler (FSR 3): its shaders made the first time it is asked for
   temporalNow_ = false;
