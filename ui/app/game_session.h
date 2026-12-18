@@ -866,6 +866,10 @@ class GameSession {
   // (MOHO64UI_MENU_FILM_DIR, else "films" beside the program), and why it cannot be had this run ("": it can; then the
   // background falls back as the flight's does: FollowMenuMode).
   std::unique_ptr<class FilmPlayer> film_;
+  std::vector<std::unique_ptr<class FilmPlayer>> filmEnding_;  // (asked to end, dropped once their thread has: no wait)
+  const uint32_t* filmGiven_ = nullptr;  // (the film's pixels last handed to the card: their player is kept while they are)
+  int filmRestarts_ = 0;  // (a film that failed after its first pictures is begun again once, then falls back)
+  void EndFilm();
   std::chrono::steady_clock::time_point filmAt_{}, filmOpenedAt_{};
   bool filmShown_ = false, filmFirstLogged_ = false;
   bool filmChecked_ = false;

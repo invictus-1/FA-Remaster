@@ -72,26 +72,32 @@ bool FileThere(const std::string& path) {
 
 std::string FilmPlayer::Find(const std::string& folder, int height, std::string* still) {
   static const int kHeights[] = {1080, 1440, 2160};
-  std::string video, picture;
-  int best = 0;
-  // (the smallest at or above the window's height; else the largest there)
-  for (int h : kHeights) {
-    const std::string base = folder + "/menu_" + std::to_string(h);
-    const bool v = FileThere(base + ".mp4"), p = FileThere(base + ".jpg");
-    if (!v && !p) continue;
-    const bool better = best == 0 || (best < height && h > best) || (h >= height && h < best);
-    if (better) best = h, video = v ? base + ".mp4" : "", picture = p ? base + ".jpg" : "";
-  }
-  if (still) *still = picture;
-  return video;
+  // (the smallest at or above the window's height; else the largest there: among the videos first, its still with it
+  // when that is there; with no video at all, a still alone the same way)
+  auto pick = [&](const char* ext) {
+    int best = 0;
+    for (int h : kHeights) {
+      if (!FileThere(folder + "/menu_" + std::to_string(h) + ext)) continue;
+      if (best == 0 || (best < height && h > best) || (h >= height && h < best)) best = h;
+    }
+    return best;
+  };
+  const int v = pick(".mp4"), p = v ? v : pick(".jpg");
+  const std::string base = folder + "/menu_" + std::to_string(p);
+  if (still) *still = p && FileThere(base + ".jpg") ? base + ".jpg" : "";
+  return v ? base + ".mp4" : "";
 }
 
-FilmPlayer::~FilmPlayer() {
+void FilmPlayer::Stop() {
   {
     std::lock_guard<std::mutex> g(lock_);
     quit_ = true;
   }
   wake_.notify_all();
+}
+
+FilmPlayer::~FilmPlayer() {
+  Stop();
   if (thread_.joinable()) thread_.join();
 }
 
@@ -127,17 +133,29 @@ bool FilmPlayer::Advance(double seconds) {
     stillTaken_ = shownIsStill_ = true;
     return true;
   }
+  const long long step = numbers_.frameRate > 0 ? static_cast<long long>(1e7 / numbers_.frameRate) : 166667;
+  const long long dt = static_cast<long long>(seconds * 1e7);
   if (ready_.empty()) {
-    // (the decoder behind: the clock waits for it rather than running away; counted once a wait)
-    if (started_ && clock_ > shown_.time + 2500000) ++numbers_.slowed, clock_ = shown_.time;
-    if (started_) clock_ += static_cast<long long>(seconds * 1e7);
+    // (the decoder behind: the clock stands at most one picture past the one shown, so that no picture decoded late is
+    // passed over: the film slows; counted once a wait)
+    if (started_) {
+      const long long limit = shown_.time + step;
+      if (clock_ + dt >= limit) {
+        if (!waiting_) ++numbers_.slowed, waiting_ = true;
+        clock_ = std::max(clock_, limit);
+      } else {
+        clock_ += dt;
+      }
+    }
     return false;
   }
-  if (!started_) {  // (the film's clock begins with its first picture)
+  waiting_ = false;
+  if (!started_) {  // (the film's clock begins with its first picture; a still never shown is let go of)
     started_ = true;
     clock_ = ready_.front().time;
+    if (!stillTaken_) stillFrame_ = Frame{};
   } else {
-    clock_ += static_cast<long long>(seconds * 1e7);
+    clock_ += dt;
   }
   // The newest picture due by the clock; the earlier ones due go back unshown.
   if (ready_.front().time > clock_ && !shownIsStill_ && !shown_.pixels.empty()) return false;
@@ -176,8 +194,16 @@ void FilmPlayer::Run() {
       Logf(LogLevel::Warning, "moho64ui: the menu's film: its still %s cannot be read", still_.c_str());
     }
   }
+  {
+    std::lock_guard<std::mutex> g(lock_);
+    if (quit_) {
+      done_ = true;
+      return;
+    }
+  }
   if (video_.empty()) {
     Fail("no video beside the still");
+    done_ = true;
     return;
   }
 #ifdef _WIN32
@@ -186,6 +212,7 @@ void FilmPlayer::Run() {
   if (!mf.ok || FAILED(mf.startup(MF_VERSION, MFSTARTUP_NOSOCKET))) {
     Fail("Windows has no Media Foundation here (an N edition without the Media Feature Pack?)");
     if (SUCCEEDED(com)) CoUninitialize();
+    done_ = true;
     return;
   }
   IMFAttributes* attributes = nullptr;
@@ -295,6 +322,16 @@ void FilmPlayer::Run() {
     LONGLONG time = 0;
     IMFSample* sample = nullptr;
     if (FAILED(reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, &stream, &flags, &time, &sample))) {
+      // (the video card's decoder failing before its first picture: once more on the processor)
+      if (hardware && Stats().decoded == 0) {
+        release(manager), release(device);
+        cardWhy = "its decoder gave no picture";
+        hardware = false;
+        why = open(false);
+        std::lock_guard<std::mutex> g(lock_);
+        numbers_.hardware = false, numbers_.cardWhy = cardWhy;
+        continue;
+      }
       why = "the video could not be decoded";
       break;
     }
@@ -309,7 +346,7 @@ void FilmPlayer::Run() {
       // the last picture's time and one picture more).
       const double rate = Stats().frameRate;
       const long long step = rate > 0 ? static_cast<long long>(1e7 / rate) : 166667;
-      base += duration > 0 ? duration : last - first + step;
+      base += last - first + step;  // (the pictures' own times: a file whose first picture is not at 0 holds no extra pause)
       PROPVARIANT at;
       PropVariantInit(&at);
       at.vt = VT_I8;
@@ -386,6 +423,7 @@ void FilmPlayer::Run() {
 #else
   Fail("no video player on this system yet: the still alone");
 #endif
+  done_ = true;
 }
 
 }  // namespace moho::ui

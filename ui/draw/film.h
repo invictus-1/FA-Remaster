@@ -12,6 +12,7 @@
 // alone then), its Source Reader on a thread of this player's own, giving 32-bit pixels a few frames ahead of the
 // menu's clock. Elsewhere, for now: the still alone. Ours.
 #pragma once
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -35,15 +36,21 @@ class FilmPlayer {
 
   // Begins: the still read and the video opened and decoded on a thread of the player's own (nothing waits here).
   void Open(const std::string& video, const std::string& still);
+  // Asks its thread to end, without waiting (the destructor waits: GameSession keeps an ended player until Finished, so
+  // that the menu's frame never waits for a decode, a device or Media Foundation to let go).
+  void Stop();
+  bool Finished() const { return done_.load(); }
 
   // Once a frame while the film shows: the menu's clock moved on by `seconds` (the film's clock starts with its first
-  // picture, and does not run ahead of what is decoded by more than a quarter of a second: a slow PC slows the film,
-  // it does not skip). True when the picture to show (Shown) changed since the last call.
+  // picture, and stands at most one picture past the one shown while nothing newer is decoded: a slow decoder slows the
+  // film, no picture is passed over; a menu's frame that comes late passes over the pictures due meanwhile). True when
+  // the picture to show (Shown) changed since the last call.
   bool Advance(double seconds);
   // The picture to show now (0xAARRGGBB, opaque, rows from the top; nullptr: none yet). It stays where it is until the
   // next Advance.
   const uint32_t* Shown(int* width, int* height) const;
   bool ShowsStill() const { return shownIsStill_; }
+  bool StillTaken() const { return stillTaken_; }  // (the still was shown, before the video's first picture)
 
   // What it has done (tests, the log).
   struct Numbers {
@@ -57,7 +64,7 @@ class FilmPlayer {
     double decodeMsMax = 0;         // the longest decode of one picture (ms)
     double seekMsMax = 0;           // the longest start again (ms)
     int slowed = 0;                 // times the clock waited for the decoder
-    bool hardware = false;          // decoded on the video card (else on the processor)
+    bool hardware = false;          // the video card's decoder asked for and taken by Media Foundation (else the processor)
     std::string cardWhy;            // why not on the card ("": it is)
     bool videoFailed = false;
     std::string why;                // the video's failure ("": none)
@@ -88,7 +95,8 @@ class FilmPlayer {
 
   // The menu's thread's.
   Frame shown_;
-  bool shownIsStill_ = false, stillTaken_ = false, started_ = false;
+  bool shownIsStill_ = false, stillTaken_ = false, started_ = false, waiting_ = false;
+  std::atomic<bool> done_{false};  // (its thread has ended: the destructor's join does not wait)
   long long clock_ = 0;  // (100 ns)
 };
 

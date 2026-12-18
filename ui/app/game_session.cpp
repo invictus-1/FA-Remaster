@@ -4281,7 +4281,10 @@ void GameSession::ServeWindowMap() {
   // (the film wants no map: one of the menus' opening behind, begun before the mode changed, is let go of)
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && !menuBackdrop->WantsWindowMap() && windowPicture_ &&
       windowPicture_->pending == WindowPicture::Kind::Menu) {
-    windowPicture_->picture.CancelMap(), windowPicture_->pending = WindowPicture::Kind::None;
+    WindowPicture& w = *windowPicture_;
+    w.picture.CancelMap(), w.pending = WindowPicture::Kind::None, flightGiven_ = false;
+    if (w.menuBehindGame) GameLooksBack(w);  // (as a map that failed: the game's looks back on the world shown)
+    else w.picture.HoldLooks(false);         // (the flight's looks held for its map: laid on the world shown)
     Logf(LogLevel::Info, "moho64ui: the menus' map opening behind is not wanted by the film: let go of");
   }
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
@@ -4568,6 +4571,7 @@ void GameSession::PushWindowInfo(lua_State* L) const {
     num("filmDecoded", static_cast<double>(n.decoded)), num("filmFrames", static_cast<double>(n.shown));
     num("filmSkipped", static_cast<double>(n.skipped)), num("filmLoops", n.loops), num("filmSlowed", n.slowed);
     num("filmDecodeMs", n.decodeMsMax), num("filmSeekMs", n.seekMsMax);
+    boolean("filmStillTaken", film_->StillTaken());
     str("filmWhy", n.why);
     boolean("filmHardware", n.hardware);
   }
@@ -4658,9 +4662,20 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
         filmFirstLogged_ = true;
       }
     }
-    if (!filmPixels) {  // (nothing to show: a film that cannot be had falls back, FollowMenuMode)
-      const FilmPlayer::Numbers n = film_->Stats();
-      if (n.videoFailed && n.stillW == 0) filmMissing_ = n.why.empty() ? "the film cannot be played" : n.why;
+    const FilmPlayer::Numbers n = film_->Stats();
+    if (!filmPixels && n.videoFailed && n.stillW == 0) {  // (nothing to show: a film that cannot be had falls back, FollowMenuMode)
+      filmMissing_ = n.why.empty() ? "the film cannot be played" : n.why;
+    } else if (n.videoFailed && n.decoded > 0) {
+      // (failed after its first pictures: a driver reset took its device, a decode or start-again error: begun again
+      // once from its start (its last picture stays shown until then); a second time, it falls back)
+      Logf(LogLevel::Warning, "moho64ui: the menu's film failed after %lld pictures (%s)%s", n.decoded, n.why.c_str(),
+           filmRestarts_ < 1 ? ": begun again" : ": the background falls back");
+      if (filmRestarts_++ < 1) {
+        filmEnding_.push_back(std::move(film_));  // (its pixels stay alive there: still the card's until the next picture)
+        filmEnding_.back()->Stop();
+      } else {
+        filmMissing_ = "the film failed twice (" + n.why + ")";
+      }
     }
   } else {
     filmAt_ = {};
@@ -4693,6 +4708,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
     p.SetBackdrop(still_.data(), stillW_, stillH_, stillW_, render::WorldPicture::BackdropFit::Stretch, true);
   } else if (over == Over::Film && (filmChanged || wp.over != Over::Film)) {
     p.SetBackdrop(filmPixels, filmW, filmH, filmW, render::WorldPicture::BackdropFit::Cover, true);
+    filmGiven_ = filmPixels;
   } else if (over == Over::Kept && wp.over != Over::Kept) {
     p.SetBackdrop(kept_->pixels.data(), kept_->pw, kept_->ph, kept_->pw,
                   kept_->isStock ? render::WorldPicture::BackdropFit::Cover : render::WorldPicture::BackdropFit::Stretch, true);
@@ -4714,8 +4730,25 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
          "moho64ui: the menu's film ended: %lld pictures decoded, %lld shown, %lld passed over, %d times again from its start, the clock "
          "waited %d times; the longest decode %.1f ms, start again %.1f ms%s%s",
          n.decoded, n.shown, n.skipped, n.loops, n.slowed, n.decodeMsMax, n.seekMsMax, n.why.empty() ? "" : "; ", n.why.c_str());
-    film_.reset();
+    EndFilm();
   }
+  // (players asked to end: dropped once their thread has ended and the card no longer has their picture, so that
+  // nothing here waits for a thread and no picture handed over goes)
+  if (over != Over::Film) filmGiven_ = nullptr;
+  if (!filmEnding_.empty())
+    filmEnding_.erase(std::remove_if(filmEnding_.begin(), filmEnding_.end(),
+                                     [this](const std::unique_ptr<FilmPlayer>& f) {
+                                       int w = 0, h = 0;
+                                       return f->Finished() && (!filmGiven_ || f->Shown(&w, &h) != filmGiven_);
+                                     }),
+                      filmEnding_.end());
+}
+
+// The film's player asked to end and kept until its thread has (GiveBackdrop drops it then; the program's end waits).
+void GameSession::EndFilm() {
+  if (!film_) return;
+  film_->Stop();
+  filmEnding_.push_back(std::move(film_));
 }
 
 // The main menu's film's folder: MOHO64UI_MENU_FILM_DIR, else "films" beside the program.
@@ -4821,7 +4854,8 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
     // ([views] a game's split screen or follow camera gone with its game: one view again, also before its world goes)
     if (wp.picture.ViewCount() > 1) wp.picture.SetViews({});
     const bool movie = wp.shows == Kind::Menu && menuBackdrop && menuBackdrop->TakeView(wp.picture, w, h, &camera, &tick);
-    bool world = movie && !filmShown_;  // (the film covers the window: no world drawn under it)
+    // (the film covers the window: no world drawn under it, nor before its first picture is there)
+    bool world = movie && !filmShown_ && !(menuBackdrop && menuBackdrop->mode() == Backdrop::Mode::Film);
     // The main menu's flight (ServeMenuFlight): its battle's clock and beats run while the movie shows, and the camera
     // is its path's at the battle's moment; under the loop's cover, once black, the battle starts over (the world not
     // drawn until it is back).

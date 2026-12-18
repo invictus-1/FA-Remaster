@@ -40,23 +40,35 @@ ForkThread(function()
     end
     local t0 = moho64ui_WallSeconds()
     check("the menu's background is the film from the start", info().mode, "film")
+    check("its film was found", info().filmMissing or "", "")
     check("the film shows within 2 s of the menu's script", waitFor(2, function() return info().filmShown end), true)
     local f = info()
     LOG(string.format("TEST note the film showed %.2f s after the menu's script began (its still %dx%d, the video %dx%d at %.2f a second, %.2f s long)",
         moho64ui_WallSeconds() - t0, f.filmStillW or -1, f.filmStillH or -1, f.filmW or -1, f.filmH or -1, f.filmRate or -1, f.filmDuration or -1))
     check("its still was read", (f.filmStillW or 0) > 0, true)
+    check("and shown before the video's first picture", waitFor(2, function() return (info().filmFrames or 0) > 0 end) and info().filmStillTaken, true)
+    check("the video decoded on the video card (this PC's)", waitFor(2, function() return info().filmHardware == true end), true)
     check("the video plays: its pictures shown", waitFor(5, function() return (info().filmFrames or 0) > 0 end), true)
     check("no map opened for it (the window's picture shows no world)", info().worldShows, "none")
     check("no map begun behind", info().mapsBegun or 0, 0)
-    -- it plays on and starts again from its first picture (the test's video is 2 s long)
-    local frames0 = info().filmFrames or 0
-    check("it loops: again from its start twice within 6 s", waitFor(6, function() return (info().filmLoops or 0) >= 2 end), true)
+    -- it plays on and starts again from its first picture (the test's video is 2 s long, 60 a second): over 5 s of the
+    -- PC's clock nearly every menu frame gets a new picture (the menu runs at 60 at most), few are passed over, and the
+    -- loops follow the clock (a film whose times did not count on over its loops would race through them)
+    local f0, menuFrames, start = info(), 0, moho64ui_WallSeconds()
+    local frames0, skipped0, loops0 = f0.filmFrames or 0, f0.filmSkipped or 0, f0.filmLoops or 0
+    while moho64ui_WallSeconds() < start + 5 do
+        WaitFrames(1)
+        menuFrames = menuFrames + 1
+    end
     f = info()
-    local shown = (f.filmFrames or 0) - frames0
+    local shown, passed, loops = (f.filmFrames or 0) - frames0, (f.filmSkipped or 0) - skipped0, (f.filmLoops or 0) - loops0
+    LOG(string.format("TEST note in 5 s: %d menu frames, %d pictures shown, %d passed over, %d loops", menuFrames, shown, passed, loops))
+    check("a new picture in nearly every menu frame (at least 80 %)", shown >= 0.8 * math.min(menuFrames, 5 * 60), true)
+    check("few passed over (at most 10 % of those shown)", passed <= 0.1 * shown, true)
+    check("the loops follow the clock (2 or 3 in 5 s of a 2 s film)", loops >= 2 and loops <= 3, true)
     LOG(string.format("TEST note the film: %d pictures decoded, %d shown (%d in the last stretch), %d passed over, %d loops, the clock waited %d times; " ..
         "the longest decode %.1f ms, start again %.1f ms", f.filmDecoded or -1, f.filmFrames or -1, shown, f.filmSkipped or -1, f.filmLoops or -1,
         f.filmSlowed or -1, f.filmDecodeMs or -1, f.filmSeekMs or -1))
-    check("pictures keep coming (more than 60 in the last stretch)", shown > 60, true)
     check("the film never failed", f.filmWhy or "", "")
     -- the option changed live: the flight (its map begun), and back to the film (its map not needed: the world hidden)
     ConExecute("remaster_menu_background flight")
