@@ -27,6 +27,7 @@ struct LoadTestSetup {
   int backdrop = -1;         // [backdrop] --load-backdrop <fit>: SetBackdrop's test (0 stretch, 1 cover, 2 contain; -1 none)
   std::string gameLooks;     // [ui 39] --load-game-looks: the lighting bundles of <map> (--settings' form); the others --settings'
   bool holdLooks = false;    // [ui 39] --load-hold: each map's looks given before its BeginMap (HoldLooks), else after its swap
+  bool letGo = false;        // [letgo] --load-let-go: at the end the world let go of (LetGoOfWorld), then the first map again
   // [session] --load-session <game configuration>: <map> (the session's) opened behind while that game loads beside it (a
   // LiveSim, as the interface's game loads behind its loading screen), shown once both are ready (its first beat held until
   // then), then run at 10 beats a second; with --load-session-prepare, WorldPicture::PrepareSession first. --init, --maps,

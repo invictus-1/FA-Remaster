@@ -70,6 +70,9 @@
 //           --settings'; given after each swap, or with --load-hold before each BeginMap (WorldPicture::HoldLooks)
 //           --load-takeover <bundles>: [takewarm] --map alone, then its world taken over by a game with these looks
 //           (WarmShown, RestartMap: <name>_takeover.png); --load-takeover-cold: without WarmShown
+//           --load-let-go: [letgo] at the end the world let go of (WorldPicture::LetGoOfWorld; the card's memory before and
+//           after, _letgo.png, over --load-backdrop's picture where given), then --map begun again as in a picture just opened
+//           (_after_letgo.png)
 //           --load-session <game config>: [session] <map> is that game's, opened behind while the game loads (LiveSim),
 //           shown once both are ready, then run at 10 beats a second; --load-session-prepare: WorldPicture::PrepareSession
 //           first (the session's models made behind). Needs --init (as --session).
@@ -1454,6 +1457,7 @@ struct Options {
   bool loadHold = false;                // [ui 39] --load-hold
   std::string loadTakeover;             // [takewarm] --load-takeover
   bool loadTakeoverCold = false;        // [takewarm] --load-takeover-cold
+  bool loadLetGo = false;               // [letgo] --load-let-go
   std::string loadSession;              // [session] --load-session
   bool loadSessionPrepare = false;      // [session] --load-session-prepare
   bool loadDayAfter = false;            // [session] --load-day-after
@@ -1843,6 +1847,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--load-test-open") o->loadTestOpen = true;  // [bgload]
     else if (a == "--load-hold") o->loadHold = true;  // [ui 39]
     else if (a == "--load-takeover-cold") o->loadTakeoverCold = true;  // [takewarm]
+    else if (a == "--load-let-go") o->loadLetGo = true;  // [letgo]
     else if (a == "--load-session-prepare") o->loadSessionPrepare = true;  // [session]
     else if (a == "--load-day-after") o->loadDayAfter = true;  // [session]
     else if (a == "--load-day") o->loadDay = true;  // [session]
@@ -2784,6 +2789,7 @@ int main(int argc, char** argv) {
     t.holdLooks = opt.loadHold;
     t.takeover = opt.loadTakeover;  // [takewarm]
     t.takeoverCold = opt.loadTakeoverCold;
+    t.letGo = opt.loadLetGo;  // [letgo]
     t.session = opt.loadSession;  // [session]
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;

@@ -790,6 +790,25 @@ void WorldPicture::CancelMap() {
   m.cancelled.push_back(std::move(m.load));  // (let go of by ServiceLoads once its opening is done; another may begin now)
 }
 
+// [letgo] (world_picture.h)
+bool WorldPicture::LetGoOfWorld() {
+  Impl& m = *impl_;
+  if (m.photo.on) return false;
+  if (!m.world) return true;
+  if (m.prepared) {  // (a frame LifeBarAnchors began for the next Draw: ended unseen)
+    m.device->EndFrame(nullptr, false);
+    m.prepared = false;
+  }
+  m.EndShownWarming(true);  // [takewarm]
+  std::unique_ptr<World> old = std::move(m.world);
+  std::unique_ptr<LoadingDevice> oldDevice = std::move(m.worldDevice);
+  m.ForgetWorld();  // (the views' pictures let go of while the world they drew is still there, as SwapMap does)
+  m.shownPath.clear();  // [devicelost] (no world to open again on a new device)
+  m.shownBefore = {};
+  m.LetGo(std::move(old), std::move(oldDevice));
+  return true;
+}
+
 void WorldPicture::SetLoadBudget(float ms) { impl_->loadBudgetMs = std::max(ms, 0.0f); }
 
 WorldPicture::LoadNumbers WorldPicture::LastLoadNumbers() const { return impl_->loadNumbers; }
@@ -1901,6 +1920,7 @@ void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, dou
   m.device->EndFrame(m.checkCapture, true);
   m.checkCapture = nullptr;
   if (m.world) TakeStats(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - ending).count());
+  else m.stats.cardBytes = static_cast<long long>(m.device->MemoryInUse());  // [letgo] (what the card holds with no world: its count kept current)
   m.ServiceLoads(m.loadBudgetMs);  // [bgload] (what a map opening behind asks of this thread, between frames)
 }
 
