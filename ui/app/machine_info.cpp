@@ -93,7 +93,7 @@ int PhysicalCores() {
 
 // A value of HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion (advapi32 loaded by name: the program does not link it)
 bool WindowsValue(const wchar_t* name, DWORD type, void* out, DWORD size) {
-  HMODULE advapi = LoadLibraryW(L"advapi32.dll");
+  HMODULE advapi = LoadLibraryExW(L"advapi32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (!advapi) return false;
   using Get = LONG(WINAPI*)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
   auto get = reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(advapi, "RegGetValueW")));
@@ -178,7 +178,7 @@ BOOL CALLBACK OneScreen(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
   const bool hasMode = EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) != 0;
   // (the screen's scale: shcore's GetDpiForMonitor, loaded by name; 96 = 100 %)
   unsigned dpiX = 0, dpiY = 0;
-  if (HMODULE shcore = LoadLibraryW(L"shcore.dll")) {
+  if (HMODULE shcore = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
     using Dpi = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
     if (auto dpi = reinterpret_cast<Dpi>(reinterpret_cast<void*>(GetProcAddress(shcore, "GetDpiForMonitor")))) {
       UINT x = 0, y = 0;

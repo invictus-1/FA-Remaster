@@ -1177,7 +1177,7 @@ std::filesystem::path DesktopFolder() {
 #ifdef _WIN32
   using Get = HRESULT(WINAPI*)(HWND, int, HANDLE, DWORD, LPWSTR);
   std::filesystem::path found;
-  if (HMODULE shell = LoadLibraryW(L"shell32.dll")) {  // (by name: this file includes no shell header)
+  if (HMODULE shell = LoadLibraryExW(L"shell32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {  // (by name: this file includes no shell header)
     if (auto get = reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(shell, "SHGetFolderPathW")))) {
       wchar_t path[MAX_PATH] = {};
       if (get(nullptr, 0x0010 /* CSIDL_DESKTOPDIRECTORY */, nullptr, 0, path) == 0 && path[0]) found = path;

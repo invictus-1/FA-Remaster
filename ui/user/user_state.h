@@ -907,9 +907,10 @@ struct LookSettings {
   int colorVision = 0;
   // Menu Background (ours, the Interface tab; Chris approved 2026-11-08, docs/ui-menuflight.md): what plays behind the
   // main menu, 0 Remastered Flight (the live battle over Seton's Clutch Remastered: app/menu_flight.h, the default),
-  // 1 Original Dusk (the menu's background as before: stock Seton's in the evening), 2 Still (one picture, the lightest).
+  // 1 Original Dusk (the menu's background as before: stock Seton's in the evening), 2 Still (one picture, the lightest),
+  // 3 Film (a looped video filmed ahead, its first frame shown at once: draw/film.h; Chris 2026-12-18).
   // Menu Battle Sound: the flight's battle heard from afar (true: Distant) or not (false, the default: music only, the
-  // original's menu). Consoles remaster_menu_background flight|dusk|still, remaster_menu_sound off|distant.
+  // original's menu). Consoles remaster_menu_background flight|dusk|still|film, remaster_menu_sound off|distant.
   int menuBackground = 0;
   bool menuBattleSound = false;
   // The Sound tab's Sounds (docs/ui-options-layout.md): true, the remastered ones where there is one (sound/remastered.h);

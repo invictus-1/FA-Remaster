@@ -1750,11 +1750,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       }
       return;
     }
-    if (key == "REMASTER_MENU_BACKGROUND") {  // (Menu Background: flight, dusk or still; 0 / 1 / 2 too: live)
+    if (key == "REMASTER_MENU_BACKGROUND") {  // (Menu Background: flight, dusk, still or film; 0 / 1 / 2 / 3 too: live)
       const std::string v = Upper(value);
       if (v.rfind("FLIGHT", 0) == 0 || v == "0") looks.menuBackground = 0;
       else if (v.rfind("DUSK", 0) == 0 || v == "1") looks.menuBackground = 1;
       else if (v.rfind("STILL", 0) == 0 || v == "2") looks.menuBackground = 2;
+      else if (v.rfind("FILM", 0) == 0 || v == "3") looks.menuBackground = 3;
       return;
     }
     if (key == "REMASTER_MENU_SOUND") {  // (Menu Battle Sound: off or distant; 0 / 1 too: from the battle's next start)

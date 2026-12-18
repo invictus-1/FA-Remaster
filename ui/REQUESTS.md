@@ -56,6 +56,17 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
+### 100. Let go of the world shown, keeping the picture (2026-12-18; for the main menu's film; not blocking)
+
+The main menu's film (Chris's "Yes, video + still", 2026-12-18; docs/ui-menuflight.md 13) draws no world: the window's picture
+shows the film over everything (SetBackdrop) and SetWorldShown(false). When the player switches to it live from the flight, or comes
+back to the menu from a game, the world the picture already holds stays loaded (the flight's SETONS_R: ~6 GB at 4K; a game's map until
+the next game opens), because the picture has no call to let it go while it lives. Asked: `WorldPicture::LetGoOfWorld()` (or a
+name of yours): the world shown let go of (its memory given back over the next frames, as a CancelMap's is), the picture and its
+device kept, drawing then only the backdrop and the interface layer; a later BeginMap / SwapMap as from a picture just opened.
+Called by the ui when the film shows and a world is held (a menu's or a game's that is over). Until then the film is light only when
+it is chosen at the start and no game has been played (the doc and the option's tip say so).
+
 ### 99. DONE 12-16 for 1-3 (render f4a877ef, b4dde33a, 7c42f450; ui adf1ce73; main c16b7006); 4 [wholesave] PROVEN 12-16 07:3x (Chris said yes to the test helper): `patches_1216/4_b2_wholesave_on_main.diff`, on main d7d9a316; see the README there. Takumi: four patches to read and commit in render/maptool (2026-12-16; Chris's "merge them once they pass your checks"; not blocking)
 The integration night's Takumi items: the ideas are Astra's, and the code is ours, under our own names. Each is proven in a private map
 tool (never Chris's window), has had two independent reads, and applies to main 00a345b3. Files and order:
