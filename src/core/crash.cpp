@@ -310,11 +310,11 @@ void CrashSetReport(const char* logFile, const char* dumpFile, bool messageBox) 
   if (g_dumpFile[0]) MultiByteToWideChar(CP_UTF8, 0, g_dumpFile, -1, g_dumpFileW, 1024);
   g_dumpFileW[1023] = 0;
   if (g_dumpFileW[0] && !g_writeDump)
-    if (HMODULE m = LoadLibraryW(L"dbghelp.dll"))
+    if (HMODULE m = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))  // (System32 only: no planted copy)
       g_writeDump = reinterpret_cast<DumpFn>(reinterpret_cast<void*>(GetProcAddress(m, "MiniDumpWriteDump")));
   g_messageBox = messageBox;
   if (messageBox && !g_box)
-    if (HMODULE m = LoadLibraryW(L"user32.dll"))
+    if (HMODULE m = LoadLibraryExW(L"user32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
       g_box = reinterpret_cast<BoxFn>(reinterpret_cast<void*>(GetProcAddress(m, "MessageBoxW")));
 #else
   (void)logFile;
