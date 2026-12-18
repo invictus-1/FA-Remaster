@@ -37,6 +37,7 @@
 #include "sim/blueprints.h"
 #include "sim/command_stream.h"
 #include "sim/command_writer.h"
+#include "sim/describe.h"
 #include "sim/fingerprint.h"
 #include "sim/lockstep.h"
 #include "sim/moments.h"
@@ -1978,6 +1979,8 @@ struct GameSession::BeatViews {
   std::vector<ReadyUnitViews::Asked> asked;          // the units whose states are wanted with them (ReadyUnitViews::asked)
   std::vector<ReadyUnitViews::State> fillingStates;  // and those states
   int fillingArmy = 0;  // the army their recon is for (1-based; 0: none)
+  uint32_t describeId = 0xffffffffu;  // (the unit inspector's unit for this beat, ReadyUnitViews::describeAsked; none: 0xffffffff)
+  std::string describeText;           // (its DescribeUnitText after the beat; empty: not there)
   uint32_t fillingTick = 0;  // the simulation's tick they were taken at (after the beat)
   bool taken = false;   // filled after the beat that FinishBeat finishes
   ReadyUnitViews ready;
@@ -6503,6 +6506,7 @@ void GameSession::StartBeatOnThread() {
   static const bool viewsHere = std::getenv("MOHO64UI_VIEWS_HERE") != nullptr;
   BeatViews* views = onSync && !viewsHere ? (readyViews(), beatViews_.get()) : nullptr;
   if (views) views->asked.swap(views->ready.asked), views->ready.asked.clear();
+  if (views) views->describeId = views->ready.describeAsked, views->ready.describeAsked = 0xffffffffu;  // (asked anew for each beat)
   worker_->Start([this, decideSounds, views] {
     using Clock = std::chrono::steady_clock;
     const auto ts = Clock::now();
@@ -6540,6 +6544,10 @@ void GameSession::StartBeatOnThread() {
         s.there = UnitStateOf(*sim_, s.id, &s.state);
         if (s.restrictions) s.restricted = UnitRestrictedBlueprints(*sim_, s.id);
       }
+      // (the unit inspector's unit, as the beat left it: sim/describe.h, it only reads; one to three microseconds)
+      views->describeText.clear();
+      UnitDescription d;
+      if (views->describeId != 0xffffffffu && DescribeUnit(*sim_, views->describeId, &d)) views->describeText = DescribeUnitText(d);
       views->taken = true;
     }
     workerViewsSeconds_ = std::chrono::duration<double>(Clock::now() - tv).count();
@@ -6612,6 +6620,11 @@ void GameSession::FinishBeat() {
     views->taken = false;
     views->ready.views.swap(views->filling);
     views->ready.states.swap(views->fillingStates);
+    if (views->describeId != 0xffffffffu) {
+      views->ready.described.swap(views->describeText);
+      views->ready.describedId = views->describeId;
+      views->ready.describedTick = views->fillingTick;
+    }
     views->ready.sim = sim_.get();
     views->ready.tick = views->fillingTick;  // (the tick they were taken at: views left over from a beat not finished here never match)
     views->ready.reconArmy = views->fillingArmy;

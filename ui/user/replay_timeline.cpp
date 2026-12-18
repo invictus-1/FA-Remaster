@@ -328,16 +328,31 @@ int l_ReplayProof(lua_State* L) {
 }
 
 // moho64ui_DescribeUnit(id) -> text, tick | nil, why: the unit inspector's look (the debugger's step B, Chris 2026-11-28:
-// for him and the lab first; its panel /moho64ui/lua/inspector.lua): what the simulation knows of one unit NOW, the
+// for him and the lab first; its panel /moho64ui/lua/inspector.lua): what the simulation knows of one unit, the
 // engine's DescribeUnitText (sim/describe.h: it reads native state only, no Lua, no write, one to three microseconds).
-// Only between beats: while a beat runs on its own thread the answer is nil, "beat" (never a wait: the panel asks again
-// at a later frame), so it costs the frames nothing. nil, "none": no game here; nil, "gone": no such unit now.
+// Never a wait for a beat: between beats it is read now; while a beat runs on its own thread the unit is asked to be
+// described on that thread after the next beat (ReadyUnitViews::describeAsked, GameSession::StartBeatOnThread), and
+// the answer is the last such description of this unit (a beat old) or nil, "beat" until there is one, so the panel
+// follows its unit when beats run back to back too. nil, "none": no game here; "gone": no such unit;
+// "network game": refused in a network game (it would show what the fog of war hides).
 int l_DescribeUnit(lua_State* L) {
-  const uint32_t id = static_cast<uint32_t>(luaL_checknumber(L, 1));
+  const lua_Number v = luaL_checknumber(L, 1);
   UserState* state = UserState::From(L);
   const char* why = nullptr;
   if (!state->HasSim()) why = "none";
-  else if (state->config().beatRunning && state->config().beatRunning()) why = "beat";
+  else if (state->config().multiplayer) why = "network game";
+  else if (!(v >= 0 && v <= 4294967295.0)) why = "gone";
+  const uint32_t id = why ? 0 : static_cast<uint32_t>(v);
+  if (!why && state->config().beatRunning && state->config().beatRunning()) {
+    ReadyUnitViews* ready = state->config().readyViews;
+    if (ready) ready->describeAsked = id;  // (taken when the next beat starts on its thread)
+    if (ready && ready->describedId == id && !ready->described.empty()) {
+      lua_pushlstring(L, ready->described.data(), ready->described.size());
+      lua_pushnumber(L, ready->describedTick);
+      return 2;
+    }
+    why = "beat";
+  }
   if (!why) {
     const Sim* sim = state->LiveSim("the unit inspector");  // (no beat runs: no wait)
     UnitDescription d;

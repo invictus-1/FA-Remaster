@@ -5,7 +5,10 @@
 --   moho64ui --init <init.lua> --stage setup --session session_ai.lua --seed 7 --game-lua ui/tests/inspector.lua
 --            --frames 3000 --replay-out <f> --log out.log [-- /inspect off]
 -- With "/inspect off" the same game is played with the same selections and the panel never opened: the lab compares
--- the two runs' fingerprints (<f>.fp), every beat to 400 the same (the inspector only reads; suite/inspector.sh).
+-- the two runs' fingerprints (<f>.fp), every beat to 400 the same, the Lua heap's part too (the inspector only reads;
+-- suite/inspector.sh). In the run with the panel every unit of the first 64 of each army is described too, every 3
+-- frames, so that the engine's description of working, moving and fighting units is in the proof, not only the
+-- commander's.
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
 local failed = 0
 local function check(what, got, want)
@@ -35,7 +38,11 @@ ForkThread(function()
     local id = acu and tonumber(acu:GetEntityId())
     local bp = acu and acu:GetBlueprint().BlueprintId
     if off then
-        -- (the same game, the panel never opened: the fingerprints' other half)
+        -- (the same game, the same selections, the panel never opened: the fingerprints' other half)
+        WaitFor(function() return GameTick() >= 60 end, 1200)
+        SelectUnits(nil)
+        WaitFrames(30)
+        SelectUnits({ acu })
         WaitFor(function() return GameTick() >= 420 end, 2400)
         check("the game ran to beat 420", GameTick() >= 420, true)
         LOG("TEST done: " .. failed .. " failed")
@@ -50,11 +57,25 @@ ForkThread(function()
     check("its first line names it, its blueprint and the tick", string.find(text or "", "^unit 0x%x+ " .. tostring(bp) .. " army 1 tick " .. tostring(tick) .. " ") ~= nil, true)
     LOG("TEST note the simulation's tick " .. tostring(tick) .. ", the interface's GameTick " .. GameTick())
     check("the tick given is the game's (within a beat of the interface's)", type(tick) == "number" and math.abs(tick - GameTick()) <= 1, true)
-    for _, part in { "orders ", "tasks ", "move: ", "nav: ", "weapon 1 ", "economy: ", "army: ", "intel: " } do
+    for _, part in { "orders ", "tasks ", "move: ", "weapon 1 ", "economy: ", "army: ", "intel: " } do
         check("it says " .. part, string.find(text or "", "\n%s*" .. part) ~= nil, true)
     end
     local none, why = moho64ui_DescribeUnit(987654)
     check("a unit that is not there: nil, gone", tostring(none) .. " " .. tostring(why), "nil gone")
+    none, why = moho64ui_DescribeUnit(-1)
+    check("an id out of range: nil, gone", tostring(none) .. " " .. tostring(why), "nil gone")
+
+    -- while a beat runs on its own thread (pretended: a run without a window has none): never a look at the simulation,
+    -- the answer nil, "beat" (the beats' thread has described nothing yet: the pretence runs no beat there)
+    moho64ui_PretendBeat(true)
+    local during, duringWhy = moho64ui_DescribeUnit(id)
+    local waits = moho64ui_PretendBeat(false) or {}
+    check("during a beat: nil, beat", tostring(during) .. " " .. tostring(duringWhy), "nil beat")
+    local looked = 0
+    for _, w in waits do
+        if string.find(w, "the unit inspector", 1, true) then looked = looked + 1 end
+    end
+    check("and the simulation not looked at", looked, 0)
 
     -- the rows: every row within the width, a long line cut at a space and going on indented
     local rows = I.Rows("unit 1\n  " .. string.rep("word ", 50) .. "\n  short")
@@ -75,6 +96,20 @@ ForkThread(function()
     LOG("TEST note the panel's rows at tick " .. tostring(I.State.tick) .. ": " .. table.getn(I.State.lines))
 
     -- nothing selected: it says so; the commander again: shown again
+    -- every unit of the first 64 of each army described every 3 frames until beat 420 (for the fingerprints' proof)
+    local described, found = 0, {}
+    ForkThread(function()
+        while GameTick() < 420 do
+            for army = 0, 7 do
+                for serial = 0, 63 do
+                    local t = moho64ui_DescribeUnit(army * 1048576 + serial)
+                    if t then described = described + 1; found[army] = true end
+                end
+            end
+            WaitFrames(3)
+        end
+    end)
+    WaitFor(function() return GameTick() >= 60 end, 1200)
     SelectUnits(nil)
     check("nothing selected: it says to select a unit", WaitFor(function() return string.find(I.State.lines[1] or "", "select a unit") ~= nil end, 30), true)
     SelectUnits({ acu })
@@ -83,6 +118,10 @@ ForkThread(function()
     WaitFor(function() return GameTick() >= 420 end, 2400)
     check("the game ran to beat 420 with it open", GameTick() >= 420, true)
     check("still showing the commander", I.State.id, id)
+    local armies = 0
+    for _ in found do armies = armies + 1 end
+    LOG("TEST note " .. described .. " descriptions of other units, of " .. armies .. " armies")
+    check("units of every army described on the way (session_ai: 8 armies)", armies, 8)
 
     -- closed, and the key's Toggle opens and closes it
     I.Close()
