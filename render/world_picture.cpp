@@ -555,7 +555,7 @@ struct WorldPicture::Impl {
 // given) wins; then MOHO64_TEXTURE_STREAMING (a side; "0" or "off": off; anything else that is no number: 512); else off.
 // The game turns it on through its option (Chris, 2026-12-18: "Yes, on by default"; the interface's default 512); every
 // other program with a picture (the viewer's --picture, the map tool, the tests) keeps it off unless asked.
-static void StreamingFromEnvironment(TextureCache* textures, int option) {
+static int StreamingSide(int option) {  // [req102] (the side a world takes, 0: off; shared with SuggestedByMemory)
   int side = 0;
   if (const char* e = std::getenv("MOHO64_TEXTURE_STREAMING"); e && *e) {
     char* end = nullptr;
@@ -563,6 +563,11 @@ static void StreamingFromEnvironment(TextureCache* textures, int option) {
     side = std::strcmp(e, "off") == 0 ? 0 : end != e ? static_cast<int>(std::clamp(n, 0L, 16384L)) : 512;
   }
   if (option >= 0) side = option;
+  return side;
+}
+
+static void StreamingFromEnvironment(TextureCache* textures, int option) {
+  const int side = StreamingSide(option);
   textures->streaming = side > 0;
   if (side > 0) textures->streamLow = std::max(side, 64);  // (a floor: smaller first sizes would all be wanted at once)
 }
@@ -2458,7 +2463,12 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory() const {
   const double card = static_cast<double>(device->CardMemory()) / (1 << 20);  // MB
   const bool rays = device->RayTracing();
   const double megapixels = static_cast<double>(device->Width()) * static_cast<double>(device->Height()) / 1e6;
-  constexpr double kFull = 7800, kMedium = 5300, kLow = 3350;  // (the late game's most at 1440p, 3.69 megapixels, by texture detail)
+  constexpr double kFullOff = 7800, kMediumOff = 5300, kLow = 3350;  // (the late game's most at 1440p, 3.69 megapixels, by texture detail)
+  // [req102] (the interface's request 102) with texture streaming on: the same late game measured with it at 512 and without,
+  // made ahead filling the room both times, 2026-12-18 (_scratch/render/t1218/vram101: High 7964 / 7946 without, 5955 / 6050
+  // with, the most of each 6050 / 7964 = 0.760; Medium 5710 -> 4062, 0.711; Low: nothing streamed, its textures are small)
+  const bool streaming = StreamingSide(impl_->textureStreaming) > 0;
+  const double kFull = streaming ? kFullOff * 0.760 : kFullOff, kMedium = streaming ? kMediumOff * 0.711 : kMediumOff;
   constexpr double kRaysMore = 400, kPerMegapixel = 130, kSpare = 1024;
   const double more = (megapixels - 3.69) * kPerMegapixel;
   char why[400];
@@ -2494,6 +2504,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory() const {
              card, kLow + more, megapixels);
   }
   s.reason = why;
+  if (streaming) s.reason += "; with texture streaming";  // [req102]
   return s;
 }
 

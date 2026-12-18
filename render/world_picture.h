@@ -541,7 +541,9 @@ class WorldPicture {
   // rests on: world_picture.cpp, SuggestedPreset. preset -1: no device yet (nothing suggested). By memory and ray tracing;
   // [speedtest] and, once the card's speed is known (StartSpeedTest, SetSpeedTest), by it: the preset goes down to the first
   // that takes the card 16.7 ms or little more at the window's size and the Render Scale set; Low where none does, and
-  // `reason` says so. An estimate either way: a host should let the player's own choice stand over it.
+  // `reason` says so. An estimate either way: a host should let the player's own choice stand over it. [req102] With texture
+  // streaming on (SetTextureStreaming, or the environment as a world would take it) the memory a late game holds is the
+  // one measured with streaming at 512: set the player's streaming before asking.
   struct PresetSuggestion {
     int preset = -1, textureLevel = 0, shadowQuality = 3;
     std::string reason;
