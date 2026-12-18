@@ -5374,7 +5374,7 @@ bool GameSession::SuggestedPreset(int presetNow, int streamingSide, int* preset,
   *pending = s.pending, *cardMs = s.cardMs, *cardMsNow = s.cardMsNow;
   return true;
 #else
-  (void)presetNow, (void)preset, (void)textureLevel, (void)shadowQuality, (void)reason, (void)pending, (void)cardMs, (void)cardMsNow;
+  (void)presetNow, (void)streamingSide, (void)preset, (void)textureLevel, (void)shadowQuality, (void)reason, (void)pending, (void)cardMs, (void)cardMsNow;
   return false;
 #endif
 }

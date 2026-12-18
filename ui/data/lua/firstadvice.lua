@@ -95,8 +95,9 @@ end
 -- What to offer for the renderer's suggestion `s` ({preset, texture_level, shadow_quality}) against the options as
 -- they are set (`current`); nil when nothing of it is lower, when there is no suggestion, or when the Remastered
 -- Preset is Custom (5: the player has set the looks one by one). Each value offered is the lower of the suggestion's
--- and the one set (Texture Detail counts down: 0 High, 2 Low), so nothing is raised.
-function Offer(s, current)
+-- and the one set (Texture Detail counts down: 0 High, 2 Low), so nothing is raised. `noRays`: the card has no ray
+-- tracing, so Ultra is High's picture (the two differ only in it): High is not offered against Ultra for itself.
+function Offer(s, current, noRays)
     if not s or not s.preset or s.preset < 0 or not current then return nil end
     local preset, texture, shadow = current.remaster_preset or 4, current.texture_level or 0, current.shadow_quality or 3
     if preset == 5 then return nil end
@@ -105,6 +106,7 @@ function Offer(s, current)
         texture_level = math.max(s.texture_level or 0, texture),
         shadow_quality = math.min(s.shadow_quality or 3, shadow),
     }
+    if noRays and preset == 4 and want.remaster_preset == 3 then want.remaster_preset = 4 end
     if want.remaster_preset == preset and want.texture_level == texture and want.shadow_quality == shadow then return nil end
     return want
 end
@@ -268,7 +270,7 @@ function Try()
         SavePreferences()
         LOG("FA Remastered: the first start's recommendation: the card's speed kept (" .. measured .. ")")
     end
-    local want = Offer(s, current)
+    local want = Offer(s, current, rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported() == false)
     if not want then
         MarkAsked(1)
         State.state = 'none'
