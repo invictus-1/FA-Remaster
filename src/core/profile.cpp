@@ -135,6 +135,18 @@ struct TotVal {
 };
 std::map<TotKey, TotVal> g_tot;
 std::map<std::pair<const TotVal*, const TotVal*>, double> g_totEdges;  // (caller, callee): the time with that call on the stack
+// MOHO64_PROFILE_LUATOTAL_LINES=<file> (time mode only): the same samples' time by the running Lua function's current
+// line as well (self time by line: a line that calls an engine function gets that function's time too). Measuring only.
+struct LineVal {
+  double ms = 0;
+  uint64_t samples = 0;
+  std::string where;
+};
+std::map<TotKey, LineVal> g_lines;
+const char* LinesFile() {
+  static const char* f = On() ? std::getenv("MOHO64_PROFILE_LUATOTAL_LINES") : nullptr;
+  return f;
+}
 double g_totSampledMs = 0;
 uint64_t g_totSamples = 0;
 const char* TotFile() {
@@ -186,6 +198,13 @@ void TotHook(lua_State* L, lua_Debug* ar) {
       v.self += dt;
       ++v.samples;
       first = false;
+      if (LinesFile()) {  // (the line this function is on now)
+        lua_getinfo(L, "l", &d);
+        LineVal& lv2 = g_lines[TotKey{d.source, d.currentline}];
+        if (lv2.where.empty()) lv2.where = std::string(d.short_src) + ":" + std::to_string(d.currentline) + " (in " + v.name + ")";
+        lv2.ms += dt;
+        ++lv2.samples;
+      }
     }
     if (std::find(seen.begin(), seen.end(), &v) == seen.end()) {
       seen.push_back(&v);
@@ -222,6 +241,18 @@ void DumpLuaTotals() {
   for (size_t i = 0; i < ev.size() && i < 5000; ++i)
     std::fprintf(f, "E\t%.1f\t%s\t->\t%s\n", ev[i].first, ev[i].second.first->name.c_str(), ev[i].second.second->name.c_str());
   std::fclose(f);
+  if (LinesFile() && !g_lines.empty()) {
+    if (FILE* lf = std::fopen(LinesFile(), "w")) {
+      std::vector<const LineVal*> lv;
+      for (auto& [k, e] : g_lines) lv.push_back(&e);
+      std::stable_sort(lv.begin(), lv.end(), [](const LineVal* a, const LineVal* b) { return a->ms != b->ms ? a->ms > b->ms : a->where < b->where; });  // (ties by name: the same order every run)
+      std::fprintf(lf, "# self time by line (the first 20000 of %zu lines; the hook's own time counted in); samples %llu, sampled %.1f s of Lua\n# ms\tsamples\tline\n",
+                   lv.size(), static_cast<unsigned long long>(g_totSamples), g_totSampledMs / 1000.0);
+      for (size_t i = 0; i < lv.size() && i < 20000; ++i)
+        std::fprintf(lf, "%.1f\t%llu\t%s\n", lv[i]->ms, static_cast<unsigned long long>(lv[i]->samples), lv[i]->where.c_str());
+      std::fclose(lf);
+    }
+  }
 }
 
 
