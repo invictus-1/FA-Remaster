@@ -117,28 +117,29 @@ ForkThread(function()
     LOG("TEST note the panel's rows at tick " .. tostring(I.State.tick) .. ": " .. table.getn(I.State.lines) .. "; why " .. tostring(I.State.why) .. "; first row: " .. tostring(I.State.lines[1]))
     -- it keeps up: over 30 beats the panel showed most of them (in a window, beats on their own thread: those the
     -- beats' thread described)
-    local seen, from, back, prev = {}, GameTick(), 0, false
+    -- lag: the most beats the panel's text stood behind the game while it showed the selected commander (the beats'
+    -- thread's description is a beat old, and the panel looks every 3 frames: 2 at most; the game's own start makes the
+    -- commander unselectable for a while, about beats 40-50 in a run without a window, and the panel then rightly
+    -- says "select a unit": not counted)
+    local seen, from, back, prev, lag = {}, GameTick(), 0, false, 0
     WaitFor(function()
         if I.State.tick then
             seen[I.State.tick] = true
             if prev and I.State.tick < prev then back = back + 1 end
             prev = I.State.tick
         end
+        if I.State.id == id and I.State.tick and table.getn(GetSelectedUnits() or {}) > 0 then lag = math.max(lag, GameTick() - I.State.tick) end
         return GameTick() >= from + 30
     end, 200000)
-    local shown, list, gap, last = 0, {}, 0, from
+    local shown, list = 0, {}
     for t = from, from + 30 do
         if seen[t] then
             shown = shown + 1
             table.insert(list, tostring(t))
-            gap = math.max(gap, t - last)
-            last = t
         end
     end
-    gap = math.max(gap, from + 30 - last)
-    LOG("TEST note the panel showed " .. shown .. " ticks of the 30 beats from " .. from .. ": " .. table.concat(list, " ") .. "; the longest gap " .. gap .. " beats")
-    -- (a person reads it: a new text at least every half second of game time is enough; it must never stand still)
-    check("it keeps up: no gap over 5 beats in 30", gap <= 5, true)
+    LOG("TEST note the panel showed " .. shown .. " ticks of the 30 beats from " .. from .. ": " .. table.concat(list, " ") .. "; its text at most " .. lag .. " beats behind the game")
+    check("it keeps up: its text never more than 2 beats behind the game", lag <= 2, true)
     check("and never shows an older tick after a newer one", back, 0)
 
     -- nothing selected: it says so; the commander again: shown again
