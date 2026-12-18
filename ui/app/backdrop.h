@@ -45,17 +45,24 @@ class Backdrop : public BackdropSource {
   // approved the flight on 2026-11-08, docs/ui-menuflight.md): Flight, the live battle over Seton's Clutch Remastered
   // (app/menu_flight.h; the window's picture only); Dusk, this background as it was before (stock Seton's in the
   // evening, the slow round); Still, one picture of Dusk's first view drawn once at the start and shown as it is
-  // (GameSession: the lightest, for weak cards). The map follows the mode: SETONS_R for Flight, else stock Seton's.
-  enum class Mode { Flight, Dusk, Still };
+  // (GameSession: the lightest, for weak cards); Film, a looped video filmed ahead with its first frame as a still
+  // (draw/film.h; GameSession::GiveBackdrop; Chris 2026-12-18 "Yes, video + still"): no map at all in the window's
+  // picture (WantsWindowMap). The map follows the mode: SETONS_R for Flight, else stock Seton's.
+  enum class Mode { Flight, Dusk, Still, Film };
   static constexpr const char* kDuskMap = "/maps/SCMP_009/SCMP_009.scmap";
   static constexpr float kDuskHour = 17.4f;  // (the evening of the menu's background: Dress, and the flight's day)
-  static const char* ModeName(Mode mode) { return mode == Mode::Flight ? "flight" : mode == Mode::Dusk ? "dusk" : "still"; }
+  static const char* ModeName(Mode mode) {
+    return mode == Mode::Flight ? "flight" : mode == Mode::Dusk ? "dusk" : mode == Mode::Still ? "still" : "film";
+  }
   // `map`: the map file in the game's file system ("/maps/SCMP_009/SCMP_009.scmap"). The map is
   // read only after Begin(): its picture builds the renderer's pipelines for render::gSceneSamples,
   // which must not change while a world is alive (render/world.h), so the caller sets it first.
   Backdrop(const Vfs* vfs, std::string map);
   Backdrop(const Vfs* vfs, Mode mode);
   Mode mode() const { return mode_; }
+  // The window's picture opens this background's map (not for the film: it draws no world; the read-back way's own
+  // picture still shows Dusk's map then, as it plays no film).
+  bool WantsWindowMap() const { return mode_ != Mode::Film; }
   // The mode changed (the option, live; a fallback): the map with it (the window's picture opens it behind and swaps
   // it in, GameSession::ServeWindowMap). The direct way only (the read-back way's thread has its map).
   void SetMode(Mode mode);

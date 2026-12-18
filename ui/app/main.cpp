@@ -996,7 +996,10 @@ int main(int argc, char** argv) {
   // (its mode as the player's option has it, once known: GameSession::FollowMenuMode; the flight's until then)
   auto backdropMode = [&menuFlight]() {
     const int option = ui::Looks().menuBackground;
-    return !menuFlight || option == 1 ? ui::Backdrop::Mode::Dusk : option == 2 ? ui::Backdrop::Mode::Still : ui::Backdrop::Mode::Flight;
+    return option == 3                    ? ui::Backdrop::Mode::Film
+           : !menuFlight || option == 1 ? ui::Backdrop::Mode::Dusk
+           : option == 2                ? ui::Backdrop::Mode::Still
+                                        : ui::Backdrop::Mode::Flight;
   };
   if (backdropWanted) {
     backdrop = std::make_unique<ui::Backdrop>(&vfs, backdropMode());

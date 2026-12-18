@@ -861,6 +861,17 @@ class GameSession {
   struct KeptFrame;
   std::unique_ptr<KeptFrame> kept_;
   bool keptShown_ = false;  // (the kept frame is the picture over the window this frame: GiveBackdrop)
+  // The main menu's film (Backdrop::Mode::Film; draw/film.h): its player while the main menu is there (made when the
+  // menu first shows in that mode, ended when a game is made or the mode changes), the menu's clock for it, its folder
+  // (MOHO64UI_MENU_FILM_DIR, else "films" beside the program), and why it cannot be had this run ("": it can; then the
+  // background falls back as the flight's does: FollowMenuMode).
+  std::unique_ptr<class FilmPlayer> film_;
+  std::chrono::steady_clock::time_point filmAt_{}, filmOpenedAt_{};
+  bool filmShown_ = false, filmFirstLogged_ = false;
+  bool filmChecked_ = false;
+  std::string filmMissing_;
+  std::string FilmFolder() const;
+  bool FilmThere(std::string* why);
   void TakeKeptFrame(WindowPicture& wp, const render::Camera& camera, double tick, int width, int height);
   uint32_t KeptKey() const;  // (the camera path's and the looks' the frame is of)
   int MenuSeason(const std::string& map) const;  // (render::Season's value: the flight map's the player's Season)

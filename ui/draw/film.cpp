@@ -1,0 +1,325 @@
+// The main menu's film (draw/film.h). Ours.
+#include "draw/film.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <sys/stat.h>
+
+#include "core/hostfs.h"
+#include "core/log.h"
+#include "draw/draw.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+// (the GUIDs Media Foundation's headers declare are defined here: this program links no mfuuid library)
+#include <initguid.h>
+#include <mfapi.h>
+#include <mferror.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#endif
+
+namespace moho::ui {
+
+namespace {
+#ifdef _WIN32
+// Media Foundation's functions, looked up when the film first plays: linked by name, a Windows "N" edition without the
+// Media Feature Pack (no mfplat.dll) would not start the program at all.
+struct MediaFoundation {
+  HRESULT(WINAPI* startup)(ULONG, DWORD) = nullptr;
+  HRESULT(WINAPI* shutdown)() = nullptr;
+  HRESULT(WINAPI* createAttributes)(IMFAttributes**, UINT32) = nullptr;
+  HRESULT(WINAPI* createMediaType)(IMFMediaType**) = nullptr;
+  HRESULT(WINAPI* createReader)(LPCWSTR, IMFAttributes*, IMFSourceReader**) = nullptr;
+  bool ok = false;
+};
+const MediaFoundation& Mf() {
+  static const MediaFoundation mf = [] {
+    MediaFoundation m;
+    HMODULE plat = LoadLibraryW(L"mfplat.dll"), rw = LoadLibraryW(L"mfreadwrite.dll");
+    if (!plat || !rw) return m;
+    m.startup = reinterpret_cast<decltype(m.startup)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFStartup")));
+    m.shutdown = reinterpret_cast<decltype(m.shutdown)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFShutdown")));
+    m.createAttributes = reinterpret_cast<decltype(m.createAttributes)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateAttributes")));
+    m.createMediaType = reinterpret_cast<decltype(m.createMediaType)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateMediaType")));
+    m.createReader = reinterpret_cast<decltype(m.createReader)>(reinterpret_cast<void*>(GetProcAddress(rw, "MFCreateSourceReaderFromURL")));
+    m.ok = m.startup && m.shutdown && m.createAttributes && m.createMediaType && m.createReader;
+    return m;
+  }();
+  return mf;
+}
+#endif
+
+bool FileThere(const std::string& path) {
+  struct stat s;
+  return !path.empty() && stat(path.c_str(), &s) == 0 && (s.st_mode & S_IFREG);
+}
+}  // namespace
+
+std::string FilmPlayer::Find(const std::string& folder, int height, std::string* still) {
+  static const int kHeights[] = {1080, 1440, 2160};
+  std::string video, picture;
+  int best = 0;
+  // (the smallest at or above the window's height; else the largest there)
+  for (int h : kHeights) {
+    const std::string base = folder + "/menu_" + std::to_string(h);
+    const bool v = FileThere(base + ".mp4"), p = FileThere(base + ".jpg");
+    if (!v && !p) continue;
+    const bool better = best == 0 || (best < height && h > best) || (h >= height && h < best);
+    if (better) best = h, video = v ? base + ".mp4" : "", picture = p ? base + ".jpg" : "";
+  }
+  if (still) *still = picture;
+  return video;
+}
+
+FilmPlayer::~FilmPlayer() {
+  {
+    std::lock_guard<std::mutex> g(lock_);
+    quit_ = true;
+  }
+  wake_.notify_all();
+  if (thread_.joinable()) thread_.join();
+}
+
+void FilmPlayer::Open(const std::string& video, const std::string& still) {
+  if (thread_.joinable()) return;
+  video_ = video, still_ = still;
+  thread_ = std::thread([this] { Run(); });
+}
+
+void FilmPlayer::Fail(const std::string& why) {
+  std::lock_guard<std::mutex> g(lock_);
+  numbers_.videoFailed = true;
+  if (numbers_.why.empty()) numbers_.why = why;
+}
+
+FilmPlayer::Frame FilmPlayer::TakeFree() {
+  std::lock_guard<std::mutex> g(lock_);
+  Frame f;
+  if (!free_.empty()) f = std::move(free_.back()), free_.pop_back();
+  return f;
+}
+
+FilmPlayer::Numbers FilmPlayer::Stats() const {
+  std::lock_guard<std::mutex> g(lock_);
+  return numbers_;
+}
+
+bool FilmPlayer::Advance(double seconds) {
+  std::unique_lock<std::mutex> g(lock_);
+  // (the still first, once, until the video's first picture is there)
+  if (!started_ && !stillTaken_ && stillReady_ && ready_.empty()) {
+    shown_ = std::move(stillFrame_);
+    stillTaken_ = shownIsStill_ = true;
+    return true;
+  }
+  if (ready_.empty()) {
+    // (the decoder behind: the clock waits for it rather than running away; counted once a wait)
+    if (started_ && clock_ > shown_.time + 2500000) ++numbers_.slowed, clock_ = shown_.time;
+    if (started_) clock_ += static_cast<long long>(seconds * 1e7);
+    return false;
+  }
+  if (!started_) {  // (the film's clock begins with its first picture)
+    started_ = true;
+    clock_ = ready_.front().time;
+  } else {
+    clock_ += static_cast<long long>(seconds * 1e7);
+  }
+  // The newest picture due by the clock; the earlier ones due go back unshown.
+  if (ready_.front().time > clock_ && !shownIsStill_ && !shown_.pixels.empty()) return false;
+  while (ready_.size() >= 2 && ready_[1].time <= clock_) {
+    free_.push_back(std::move(ready_.front()));
+    ready_.pop_front();
+    ++numbers_.skipped;
+  }
+  if (!shown_.pixels.empty() && !shownIsStill_) free_.push_back(std::move(shown_));
+  shown_ = std::move(ready_.front());
+  ready_.pop_front();
+  shownIsStill_ = false;
+  ++numbers_.shown;
+  g.unlock();
+  wake_.notify_all();
+  return true;
+}
+
+const uint32_t* FilmPlayer::Shown(int* width, int* height) const {
+  if (shown_.pixels.empty()) return nullptr;
+  *width = shown_.width, *height = shown_.height;
+  return shown_.pixels.data();
+}
+
+void FilmPlayer::Run() {
+  // The still: read and decoded here (a 4K JPG takes some 50-100 ms), handed over once.
+  if (!still_.empty()) {
+    Image image;
+    if (auto bytes = hostfs::ReadFile(still_); bytes && DecodeImage(*bytes, image) && image.valid()) {
+      for (uint32_t& c : image.pixels) c |= 0xff000000u;
+      std::lock_guard<std::mutex> g(lock_);
+      stillFrame_.pixels = std::move(image.pixels), stillFrame_.width = image.width, stillFrame_.height = image.height;
+      numbers_.stillW = image.width, numbers_.stillH = image.height;
+      stillReady_ = true;
+    } else {
+      Logf(LogLevel::Warning, "moho64ui: the menu's film: its still %s cannot be read", still_.c_str());
+    }
+  }
+  if (video_.empty()) {
+    Fail("no video beside the still");
+    return;
+  }
+#ifdef _WIN32
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  const MediaFoundation& mf = Mf();
+  if (!mf.ok || FAILED(mf.startup(MF_VERSION, MFSTARTUP_NOSOCKET))) {
+    Fail("Windows has no Media Foundation here (an N edition without the Media Feature Pack?)");
+    if (SUCCEEDED(com)) CoUninitialize();
+    return;
+  }
+  IMFAttributes* attributes = nullptr;
+  IMFSourceReader* reader = nullptr;
+  IMFMediaType* type = nullptr;
+  auto release = [](auto*& p) {
+    if (p) p->Release(), p = nullptr;
+  };
+  int width = 0, height = 0;
+  LONG stride = 0;
+  // (the size and row step of the pictures as the reader gives them now)
+  auto readType = [&]() -> bool {
+    IMFMediaType* current = nullptr;
+    if (FAILED(reader->GetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), &current))) return false;
+    UINT32 w = 0, h = 0;
+    const bool ok = SUCCEEDED(MFGetAttributeSize(current, MF_MT_FRAME_SIZE, &w, &h)) && w > 0 && h > 0;
+    UINT32 s = 0;
+    stride = SUCCEEDED(current->GetUINT32(MF_MT_DEFAULT_STRIDE, &s)) ? static_cast<LONG>(s) : static_cast<LONG>(w * 4);
+    UINT32 num = 0, den = 0;
+    double rate = 0;
+    if (SUCCEEDED(MFGetAttributeRatio(current, MF_MT_FRAME_RATE, &num, &den)) && den) rate = static_cast<double>(num) / den;
+    current->Release();
+    width = static_cast<int>(w), height = static_cast<int>(h);
+    std::lock_guard<std::mutex> g(lock_);
+    numbers_.videoW = width, numbers_.videoH = height;
+    if (rate > 0) numbers_.frameRate = rate;
+    return ok;
+  };
+  std::string why;
+  std::wstring path(video_.size() + 1, L'\0');
+  path.resize(static_cast<size_t>(std::max(0, MultiByteToWideChar(CP_UTF8, 0, video_.c_str(), -1, path.data(), static_cast<int>(path.size())) - 1)));
+  if (FAILED(mf.createAttributes(&attributes, 1)) || FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE))) {
+    why = "Media Foundation's attributes could not be made";
+  } else if (FAILED(mf.createReader(path.c_str(), attributes, &reader))) {
+    why = "the video cannot be opened (" + video_ + ")";
+  } else {
+    reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+    reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), TRUE);
+    if (FAILED(mf.createMediaType(&type)) || FAILED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
+        FAILED(type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
+        FAILED(reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, type)))
+      why = "the video's pictures cannot be had as 32-bit pixels (no decoder for it on this PC?)";
+    else if (!readType())
+      why = "the video has no picture size";
+  }
+  long long duration = 0;
+  if (why.empty()) {
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    if (SUCCEEDED(reader->GetPresentationAttribute(static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE), MF_PD_DURATION, &v)) && v.vt == VT_UI8)
+      duration = static_cast<long long>(v.uhVal.QuadPart);
+    PropVariantClear(&v);
+    std::lock_guard<std::mutex> g(lock_);
+    numbers_.duration = duration / 1e7;
+  }
+  long long base = 0, origin = -1, first = -1, last = 0, framesThisRound = 0;  // (origin: the file's first picture's time)
+  while (why.empty()) {
+    {
+      std::unique_lock<std::mutex> g(lock_);
+      wake_.wait(g, [this] { return quit_ || ready_.size() < kAhead; });
+      if (quit_) break;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    DWORD stream = 0, flags = 0;
+    LONGLONG time = 0;
+    IMFSample* sample = nullptr;
+    if (FAILED(reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, &stream, &flags, &time, &sample))) {
+      why = "the video could not be decoded";
+      break;
+    }
+    if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) readType();
+    if (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR)) {
+      release(sample);
+      if ((flags & MF_SOURCE_READERF_ERROR) || framesThisRound == 0) {
+        why = framesThisRound == 0 ? "the video holds no picture" : "the video could not be decoded";
+        break;
+      }
+      // Again from the first picture: the next round's times follow on from this one's (its length: the file's, else
+      // the last picture's time and one picture more).
+      const double rate = Stats().frameRate;
+      const long long step = rate > 0 ? static_cast<long long>(1e7 / rate) : 166667;
+      base += duration > 0 ? duration : last - first + step;
+      PROPVARIANT at;
+      PropVariantInit(&at);
+      at.vt = VT_I8;
+      at.hVal.QuadPart = 0;
+      const auto s0 = std::chrono::steady_clock::now();
+      const bool sought = SUCCEEDED(reader->SetCurrentPosition(GUID_NULL, at));
+      PropVariantClear(&at);
+      if (!sought) {
+        why = "the video could not start again";
+        break;
+      }
+      framesThisRound = 0, first = -1;
+      std::lock_guard<std::mutex> g(lock_);
+      ++numbers_.loops;
+      numbers_.seekMsMax = std::max(numbers_.seekMsMax, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count());
+      continue;
+    }
+    if (!sample) continue;
+    if (first < 0) first = time;
+    if (origin < 0) origin = time;
+    last = time;
+    IMFMediaBuffer* buffer = nullptr;
+    BYTE* bytes = nullptr;
+    DWORD length = 0;
+    Frame f = TakeFree();
+    const size_t rowBytes = static_cast<size_t>(width) * 4;
+    const size_t absStride = static_cast<size_t>(stride < 0 ? -stride : stride);
+    if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && SUCCEEDED(buffer->Lock(&bytes, nullptr, &length)) &&
+        length >= absStride * (height - 1) + rowBytes) {
+      f.pixels.resize(static_cast<size_t>(width) * height);
+      f.width = width, f.height = height;
+      for (int y = 0; y < height; ++y) {
+        // (a negative row step: the rows from the bottom)
+        const BYTE* row = bytes + absStride * static_cast<size_t>(stride < 0 ? height - 1 - y : y);
+        uint32_t* to = f.pixels.data() + static_cast<size_t>(y) * width;
+        std::memcpy(to, row, rowBytes);
+        for (int x = 0; x < width; ++x) to[x] |= 0xff000000u;  // (the fourth byte is not alpha: opaque)
+      }
+      buffer->Unlock();
+      f.time = base + time - origin;
+      ++framesThisRound;
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      std::lock_guard<std::mutex> g(lock_);
+      ready_.push_back(std::move(f));
+      ++numbers_.decoded;
+      numbers_.decodeMsMax = std::max(numbers_.decodeMsMax, ms);
+    }
+    release(buffer);
+    release(sample);
+  }
+  if (!why.empty()) Fail(why);
+  release(type);
+  release(reader);
+  release(attributes);
+  mf.shutdown();
+  if (SUCCEEDED(com)) CoUninitialize();
+#else
+  Fail("no video player on this system yet: the still alone");
+#endif
+}
+
+}  // namespace moho::ui
