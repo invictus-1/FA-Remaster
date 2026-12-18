@@ -2682,7 +2682,12 @@ int main(int argc, char** argv) {
   // (crash report) A fault writes its place, the build and the frames to stderr and to the log (core/crash.h). A run
   // a person watches (no --frames) also keeps a dated log of its own beside the shader cache when --simlog names none
   // (the newest ten stay), and a fault there leaves a small memory dump beside the log and shows one window naming
-  // both. An automatic run opens no log of its own and never waits for a click.
+  // both. An automatic run opens no log of its own and never waits for a click. [crashwatched] A run ends by itself with
+  // --frames, and also with --picture (its picture written: --side-check, --picture-hold and the rest go with it) or one of
+  // the checks that return at once: none of those is watched (a fault there showed the player's window over a scripted
+  // run and waited for a click nobody gave, until the script's kill).
+  const bool watched = opt.frames <= 0 && opt.picture.empty() && !opt.gfxCheck && !opt.fsr3Check && !opt.framegenCheck &&
+                       !opt.windowCycle && opt.speedTests <= 0;
   {
     std::string log = opt.simLog;
     if (!log.empty()) {
@@ -2690,7 +2695,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "render: the log %s could not be made\n", log.c_str());
         log.clear();
       }
-    } else if (opt.frames <= 0) {
+    } else if (watched) {
       if (const char* local = getenv("LOCALAPPDATA"); local && *local)
         log = moho::LogOpenDefault(std::string(local) + "\\FA Remastered\\logs", "moho64view");
     }
@@ -2698,7 +2703,7 @@ int main(int argc, char** argv) {
     if (!log.empty()) {
       const size_t dot = log.rfind('.');
       const bool ext = dot != std::string::npos && log.find_first_of("/\\", dot) == std::string::npos;
-      moho::CrashSetReport(log.c_str(), ((ext ? log.substr(0, dot) : log) + ".dmp").c_str(), opt.frames <= 0);
+      moho::CrashSetReport(log.c_str(), ((ext ? log.substr(0, dot) : log) + ".dmp").c_str(), watched);
     }
   }
   // (--marks: printed when main ends, after the world and the device, which tell what they still held, are gone)
