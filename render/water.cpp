@@ -831,6 +831,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   level *= 1 - i.rest.z;  // [lift] (where the surface is lifted it is where it lies)
 #endif
   float deep = i.world.y + level - bed.y;
+  // [m4shore] the depths a pixel takes in (taken here, while every lane of the quad is still here: the shore's band below)
+  float spanDeep = min(abs(ddx(deep)) + abs(ddy(deep)), 2.0);
 #if SURF_WET
   // [shore] (ground the water has run back from just now: the beach the surf wets, with World::waterDetail)
   [branch] if (deep <= 0) return WetBeach(i.position.xy, bed, grain, coverage);
@@ -960,6 +962,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // lace over the first half unit of depth; fronts of it run in toward the land, broken by the
   // same lace; and the waves' crests
   float edge = saturate(1 - deep / 0.5);
+  float edgeBase = edge, edgeKept = 1;  // [m4shore] (the band by depth alone, and what of it is kept: the shore, hulls, what floats)
+  bool bandHere = deep - spanDeep * 0.5 < 0.5;  // [m4shore] (where the band averaged over the pixel reaches)
   // [m4flat] the band is the shore's: where no shore is near, none. Over a wide flat bed lying just under the water (Mission 4's
   // eastern flats, 0.2 under it for hundreds of units) the depth alone made all of it the shore's last half unit, and the
   // swell, moving the waterline, drew its own crests on it as ruled white stripes. How far the waterline is: the still
@@ -968,7 +972,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // whole), gone by 16. Only where what shows is the map's own ground, inside the map: round what stands in the water (a
   // rock, a wreck, a unit wading) and on the surround's shores the band stays as it was.
   float shoreNear = 1;
-  [branch] if (edge > 0 && groundInfo.x > 0 && all(bed.xz >= 0) && all(bed.xz <= mapSize.xy)) {
+  [branch] if (bandHere && groundInfo.x > 0 && all(bed.xz >= 0) && all(bed.xz <= mapSize.xy)) {
     float2 at = bed.xz;
     float g = GroundUnder(at);
     float onGround = saturate(1 - (bed.y - g - 0.5) / 0.4);
@@ -978,6 +982,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       float rise = length(max(abs(ahead), abs(back))) / 2;
       shoreNear = lerp(1, saturate(2 - (surfaceColor.w - g) / max(rise, 1e-4) / 8), onGround);
       edge *= shoreNear;
+      edgeKept *= shoreNear;
     }
   }
 #if LIFT
@@ -990,6 +995,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float ground = gridInfo.w > 0 ? OceanSeaGround(bed.xz, mapSize.xy) : OceanGround(bed.xz, mapSize.xy);
     openHull = saturate((bed.y - ground - 0.5) / 0.4) * saturate((surfaceColor.w - ground - 0.6) / 1.5);
     edge *= 1 - openHull;
+    edgeKept *= 1 - openHull;
   }
 #else
   // [floatfoam] (nor where what lies behind the water stands well off the map's ground in water deep enough to float in:
@@ -998,7 +1004,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // does a shore of the map's own, the ground there being as high as what shows; a unit wading ashore keeps it too, the
   // water being shallow there)
   float openHull = 0;
-  [branch] if (edge > 0 && afloatCount.x > 0 && groundInfo.x > 0) {
+  [branch] if (bandHere && afloatCount.x > 0 && groundInfo.x > 0) {
     openHull = UnderAfloat(bed.xz);
     [branch] if (openHull > 0) {
       float ground = GroundTop(bed.xz);
@@ -1007,10 +1013,30 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       [branch] if (openHull > 0) openHull *= 1 - ThroughSurface(bed, surfaceColor.w) * saturate(1.5 - deep / 0.1);
     }
     edge *= 1 - openHull;
+    edgeKept *= 1 - openHull;
   }
 #endif
   // (how much of the lace is foam: nearly all of it only in the last hand's breadth of water)
-  float much = edge * edge * edge * 0.6 + saturate(1 - deep / 0.05) * 0.3 * shoreNear;  // ([m4flat] its last hand's breadth too)
+  // [m4shore] the band and its last hand's breadth as much as a pixel holds of them: each averaged over the depths the pixel
+  // takes in (none past the waterline, where the ground shows). From far up the band's half unit of depth lay within one
+  // pixel, drawn whole there: a thin white line along where the water met the ground's triangles, a staircase along every
+  // shore (Chris, 2026-12-18, Mission 4 from the whole-map view). Close by a pixel holds a sliver of depth, as before; where
+  // the depth jumps within a pixel (a rock, a cliff or a hull standing in the water, seen from a distance) the ring round it
+  // is as faint as the little of the pixel it covers.
+  float bandCube = edgeBase * edgeBase * edgeBase, bandLine = saturate(1 - deep / 0.05);
+  {
+    float lo = deep - spanDeep * 0.5, hi = deep + spanDeep * 0.5;
+#if SURF && SAMPLES > 1
+    lo = max(lo, 0);  // (the samples over the land are dropped already, above: the coverage says how much of it is water)
+#endif
+    [branch] if (hi - lo > 1e-3) {
+      bandCube = (pow(saturate(1 - 2 * lo), 4) - pow(saturate(1 - 2 * hi), 4)) / (8 * (hi - lo));
+      float2 y = clamp(float2(lo, hi), 0, 0.05);
+      y -= y * y / 0.1;
+      bandLine = (y.y - y.x) / (hi - lo);
+    }
+  }
+  float much = edgeKept * edgeKept * edgeKept * bandCube * 0.6 + bandLine * 0.3 * shoreNear;  // ([m4flat] its last hand's breadth too)
   much *= 1 - openHull;  // [hulls] ([floatfoam] and what floats on the still water)
 #if SURF
   // [coast] at the map's own shores the surf's waves draw the white water (surf.h, SurfAt): of this even band along the
