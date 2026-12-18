@@ -786,6 +786,10 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
+// --band-threads <n>  [bandpool] the beams' and trails' bands laid on n runs (Ribbons::layThreads; the same vertices): 1 (the
+//           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
+//           MOHO64_DEBUG_BANDCHECK=1: each laying that went on runs done again on one thread and compared to the bit (a
+//           line where they differ; the count at the run's end)
 // --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard);
 //           the default since 12-15 [keepdefault]; --no-particles-kept as before (all that live sent each frame)
 // --gather-threads <n>  [gatherpool] the particles gathered for the card on the pool (Particles::gatherThreads): 1 on the
@@ -1149,6 +1153,7 @@ struct Options {
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
+  int bandThreads = 1;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
   bool particlesKept = true;            // --particles-kept, --no-particles-kept [partkeep] ([keepdefault])
@@ -2217,6 +2222,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
+    else if (a == "--band-threads") o->bandThreads = std::max(atoi(v), 0);  // [bandpool]
     else if (a == "--bob-threads") o->bobThreads = std::max(atoi(v), 0);  // [bobahead]
     else if (a == "--unit-threads") o->unitThreads = std::max(atoi(v), 0);  // [unitwork]
     else if (a == "--speed-test") o->speedTests = std::max(atoi(v), 0);  // [speedtest]
@@ -3423,6 +3429,8 @@ int main(int argc, char** argv) {
   if (opt.shadowZoomSmooth) world.shadowZoomSteps = false;  // [shadowstep]
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
+  world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
+  world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;
   world.lights.tableThreads = opt.lightTableThreads;  // [tablethreads]
   world.particles.gatherThreads = opt.gatherThreads;  // [gatherpool]
   world.particles.keepOnCard = opt.particlesKept;     // [partkeep]
@@ -6098,6 +6106,8 @@ int main(int argc, char** argv) {
                world.rocks.HeldList().size(), world.debris.chipped, world.debris.ChipsFlying(), world.debris.ChipsLying());
       printf("\n");
       printf("render: card: %s (at the run's end)\n", gfx::ShaderWorkLine().c_str());  // [cardlog]
+      if (world.ribbons.layCheck)  // [bandpool]
+        printf("render: bandcheck: %d layings on runs compared, %d differed\n", world.ribbons.layChecked, world.ribbons.layDiffered);
       if (opt.wildlifeVerbose) tellFlocks("at the end");
       if (opt.timings && timing.frames > 0) {
         printf("render: --timings: %d frames at %dx%d on %s%s, average ms a frame:\n", timing.frames, device->Width(), device->Height(),
