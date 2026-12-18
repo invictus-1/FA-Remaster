@@ -963,8 +963,8 @@ int main(int argc, char** argv) {
   cfg.recoverDevice = [&session](const std::string& mode, std::string* why) { return session.AskDeviceRecovery(mode, why); };
   cfg.deviceState = [&session](lua_State* L) { session.PushDeviceState(L); };
   cfg.cardMemoryNow = [&session](double* total, double* budget, double* used) { return session.CardMemoryNow(total, budget, used); };
-  cfg.suggestedPreset = [&session](int presetNow, ui::PresetAdvice* a) {
-    return session.SuggestedPreset(presetNow, &a->preset, &a->textureLevel, &a->shadowQuality, &a->reason, &a->pending, &a->cardMs,
+  cfg.suggestedPreset = [&session](int presetNow, int streamingSide, ui::PresetAdvice* a) {
+    return session.SuggestedPreset(presetNow, streamingSide, &a->preset, &a->textureLevel, &a->shadowQuality, &a->reason, &a->pending, &a->cardMs,
                                    &a->cardMsNow);
   };
   // [speedtest] (ui/REQUESTS.md 97: moho64ui_StartSpeedTest and the others, the first start's advice)

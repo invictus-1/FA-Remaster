@@ -167,19 +167,21 @@ int l_CardMemoryNow(lua_State* L) {
   return 1;
 }
 
-// moho64ui_SuggestedPreset([presetNow]) -> { preset = 0..4, texture_level = 0..2, shadow_quality = 1..3, reason = text,
+// moho64ui_SuggestedPreset([presetNow [, streaming]]) -> { preset = 0..4, texture_level = 0..2, shadow_quality = 1..3, reason = text,
 // pending = bool, card_ms = number, card_ms_now = number } | nil: what the renderer suggests for this card (the option
 // keys' own values: remaster_preset, texture_level, shadow_quality), by its memory and ray tracing and, once known, by the
 // card's speed ([speedtest], ui/REQUESTS.md 97): pending while the speed test runs (ask again); card_ms / card_ms_now about
 // how long the card takes for the world's picture with the preset suggested / with `presetNow` (the Remastered Preset set;
 // none or 5, Custom: not known), below 0 when not known. nil without a picture of the world on this thread. It changes
 // nothing: the Options' strip shows it and the player may take it (Chris, 2026-11-17: recommended, never set by itself;
-// max stays the default).
+// max stays the default). `streaming` (the renderer's request 102: the advice by the need with or without Texture
+// Streaming): the side, 512 on, 0 off, as the dialog has it chosen; none: the player's setting.
 int l_SuggestedPreset(lua_State* L) {
   PresetAdvice a;
   const int presetNow = lua_isnumber(L, 1) ? static_cast<int>(lua_tonumber(L, 1)) : -1;
+  const int streaming = lua_isnumber(L, 2) ? std::max(0, static_cast<int>(lua_tonumber(L, 2))) : -1;
   const auto& ask = UserState::From(L)->config().suggestedPreset;
-  if (!ask || !ask(presetNow, &a) || a.preset < 0) return lua_pushnil(L), 1;
+  if (!ask || !ask(presetNow, streaming, &a) || a.preset < 0) return lua_pushnil(L), 1;
   lua_newtable(L);
   auto num = [L](const char* key, double value) {
     lua_pushstring(L, key);
