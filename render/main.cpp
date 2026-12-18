@@ -842,6 +842,11 @@
 // --shadow-size <texels>  the sun's shadow maps' width and height (2048; 4096 sharper, 1024 and 512 cheaper)
 // --texture-detail 0|1|2  textures larger than 256 without their largest size (1) or two (2): for cards
 //           with less memory (0: all, as at first)
+// --texture-swap-test <frames>  [texstream] every so many frames, every texture loaded by path made again and swapped in behind
+//           its handle (Device::SwapTextures): the picture must not change
+// --texture-streaming <side>  [texstream] a unit's texture larger than <side> starts at the size that is not, its full size
+//           made and swapped in once a model that uses it is drawn large enough to want it (textures.h; 512 the design's)
+// --texture-stream-short  [texstream] (a test) the card counted as short of room: full sizes not wanted for two seconds go back
 // --unit-texture-cap <size>  [texcap] a unit's texture larger than this starts at the size that is not (0, the default: no
 //           cap, the "Ultra" tier: a unit's 8192 set read whole). No unit's set is larger than 4096 unless it was made so
 // --fx <template or emitters>  the effects test stand (fx_stand.h): an effect template of the game's
@@ -1470,6 +1475,9 @@ struct Options {
   int shadowSize = 2048;                // --shadow-size
   int textureDetail = 0;                // --texture-detail
   int unitTextureCap = 0;               // --unit-texture-cap [texcap]
+  int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: off)
+  int textureStreamShort = 0;           // --texture-stream-short [texstream] (a test: the card counted as short of room)
+  int textureSwapTest = 0;              // --texture-swap-test [texstream]
   bool frame = true;                    // --no-frame
   bool beyondHaze = true;               // --no-beyond-haze
   bool surround = true;   // --no-surround (Chris, 2026-11-10: on by default; --surround is taken and changes nothing)
@@ -1618,6 +1626,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
     const char* v = nullptr;
     if (a == "--novsync") o->vsync = false;
+    else if (a == "--texture-stream-short") o->textureStreamShort = 1;  // [texstream]
     else if (a == "--debug") o->debug = true;
     else if (a == "--show") o->show = true;
     else if (a == "--bars") o->bars = true;  // life bars on from the start (key B switches them)
@@ -2231,6 +2240,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--texture-detail") o->textureDetail = std::clamp(atoi(v), 0, 2);
     else if (a == "--unit-texture-cap") o->unitTextureCap = std::max(0, atoi(v));  // [texcap]
+    else if (a == "--texture-streaming") o->textureStreaming = std::max(0, atoi(v));  // [texstream]
+    else if (a == "--texture-swap-test") o->textureSwapTest = std::max(0, atoi(v));  // [texstream]
     else if (a == "--fsr3-bias") o->fsr3Bias = static_cast<float>(atof(v));
     else if (a == "--fall-size") o->fallSceneSize = std::string(v) == "scene";  // [fallsize]
     else if (a == "--fall-pace") o->fallWorldPace = std::string(v) == "world";  // [fallpace]
@@ -3039,6 +3050,8 @@ int main(int argc, char** argv) {
     wo.verbose = opt.debug;
     world.textures.detail = opt.textureDetail;
     world.textures.unitCap = opt.unitTextureCap;  // [texcap]
+    if (opt.textureStreaming >= 0) world.textures.streaming = true, world.textures.streamLow = opt.textureStreaming;  // [texstream]
+    world.textures.streamShortTest = opt.textureStreamShort != 0;
     world.bloom = opt.bloom;
     world.mapSurround = opt.surround;  // [surahead] (before the map opens: its surround is read ahead beside the load)
     world.surroundAhead = opt.surroundAhead;
@@ -5337,6 +5350,11 @@ int main(int argc, char** argv) {
       world.streams.clear = world.streams.clear ? 0 : 15;
       printf("render: --switch-looks: frame %d: clear water and streams now %d\n", frameCount, world.water.clearWater);
     }
+    if (opt.textureSwapTest > 0 && frameCount > 0 && frameCount % opt.textureSwapTest == 0) {  // [texstream]
+      int refused = 0;
+      const int swapped = world.textures.SwapTest(&refused);
+      printf("render: --texture-swap-test: frame %d: %d textures made again and swapped in, %d refused\n", frameCount, swapped, refused);
+    }
     world.Begin(drawn, device->Width(), device->Height(), time, havePlay ? playTick * 0.1 : static_cast<double>(time));
     if (photoLeft == 0) {  // (photofix2: the window's scene, as a photo's frames measure what falls by it)
       windowSceneWidth = world.view.width;
@@ -6029,6 +6047,9 @@ int main(int argc, char** argv) {
                static_cast<double>(device->MemoryInUse()) / (1 << 20));
         if (budgeted) printf(" of a budget of %.0f MB", static_cast<double>(budget) / (1 << 20));
       }
+      if (world.textures.streaming)  // [texstream]
+        printf(" (texture streaming: %d small now, %d full; %zu swapped up, %zu down; textures %.0f MB)", world.textures.streamedSmall,
+               world.textures.streamedFull, world.textures.streamUps, world.textures.streamDowns, static_cast<double>(world.textures.bytes) / (1 << 20));
       if (world.textures.madeAhead || world.models.madeAhead || world.models.madeAlike)  // [spikes]
         printf(" (made ahead: %d textures, %.0f MB of them; %d models, %d asked for and not made; %d models of the simulation's looks the same as their files')",
                world.textures.madeAhead, static_cast<double>(world.textures.madeAheadBytes) / (1 << 20), world.models.madeAhead,

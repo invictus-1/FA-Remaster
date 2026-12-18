@@ -214,6 +214,18 @@ gfx::Texture LoadingDevice::FinishTexture(std::unique_ptr<Prepared> prepared) {
   return t;
 }
 
+bool LoadingDevice::SwapTextures(gfx::Texture a, gfx::Texture b) {
+  if (Recording() || std::this_thread::get_id() != frames_ || !real_->SwapTextures(a, b)) return false;
+  std::lock_guard<std::mutex> lock(kept_);
+  const auto ia = pixelBytes_.find(a.id), ib = pixelBytes_.find(b.id);
+  const bool ha = ia != pixelBytes_.end(), hb = ib != pixelBytes_.end();
+  const int va = ha ? ia->second : 0, vb = hb ? ib->second : 0;
+  pixelBytes_.erase(a.id), pixelBytes_.erase(b.id);
+  if (hb) pixelBytes_[a.id] = vb;
+  if (ha) pixelBytes_[b.id] = va;
+  return true;
+}
+
 gfx::Buffer LoadingDevice::FinishBuffer(std::unique_ptr<Prepared> prepared) {
   gfx::Buffer b;
   if (Direct()) b = real_->FinishBuffer(std::move(prepared));

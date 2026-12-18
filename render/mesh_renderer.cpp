@@ -2431,6 +2431,27 @@ void MeshRenderer::Draw(const View& view, gfx::Texture environment, bool shadowP
   for (size_t k = 0; k < pieces_.size(); ++k) items_.insert(items_.end(), pieceItems_[k].begin(), pieceItems_[k].end());
   if (!shadowPass)
     for (const Item& item : items_) posedInstances += item.entry->posed ? 1 : 0;
+  if (!shadowPass && textures_ && textures_->streaming) {  // [texstream] what this pass draws, and how large: its textures wanted
+    const uint64_t stamp = ++wantStamp_;
+    wanted_.clear();
+    for (const Item& item : items_) {
+      // (a list the card picked: how large each is drawn is not known here: as large as can be, its textures wanted whole.
+      // Mostly trees and rocks, not streamed; wrecks are among them)
+      const float pixels = item.card >= 0 ? 1e30f : item.pixels;
+      const ModelLod* lod = item.lod;
+      if (lod->wantStamp != stamp) {
+        lod->wantStamp = stamp;
+        lod->wantPixels = pixels;
+        wanted_.push_back(lod);
+      } else if (pixels > lod->wantPixels) {
+        lod->wantPixels = pixels;
+      }
+    }
+    for (const ModelLod* lod : wanted_)
+      for (gfx::Texture t : {lod->albedo, lod->normals, lod->specular, lod->secondary, lod->damageAlbedo, lod->damageNormal, lod->burntAlbedo,
+                             lod->burntNormals, lod->burntSpecular, lod->burntSecondary})
+        textures_->Want(t, lod->wantPixels);
+  }
   if (motion && !shadowPass && !glass) {  // (the keyed models the scene draws, for DrawMotion; [leftover] and what sways, large enough)
     const float least = blastConstants && blastConstantsSize ? swayMotionPixelsBlasts : swayMotionPixels;
     for (const Item& item : items_) {
@@ -2506,7 +2527,7 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
     if (shadowPass && lod->noShadow) return;  // (a shader of the original's that casts none)
     // (near: so large on screen that its leaves and parts lie over each other on many pixels)
     const bool near = pixels >= kPrepassPixels;
-    out->push_back({lod, &e, e.posed && e.rows >= 0 ? static_cast<float>(e.rows) : -1.0f, near, SortKey(lod, e.model, near)});
+    out->push_back({lod, &e, e.posed && e.rows >= 0 ? static_cast<float>(e.rows) : -1.0f, near, SortKey(lod, e.model, near), -1, pixels});
   }
 }
 

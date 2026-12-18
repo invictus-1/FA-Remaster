@@ -384,6 +384,7 @@ class D3D12Device final : public Device {
   Texture MakeTarget(const TargetDesc& desc, Com<ID3D12Resource> made);  // (CreateTarget; `made`: its resource, PrepareTarget's)
   void Destroy(Buffer buffer) override;
   void Destroy(Texture texture) override;
+  bool SwapTextures(Texture a, Texture b) override;  // [texstream]
   void Destroy(Pipeline pipeline) override;
   void Mark(const char* name) override;
   uint64_t MemoryInUse() override;
@@ -3325,6 +3326,45 @@ void D3D12Device::Destroy(Texture texture) {
   *rec = TextureRec{};
   device_->CopyDescriptorsSimple(1, StagingHandle(texture.id), StagingHandle(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
   freeTextures_.push_back(texture.id);
+}
+
+// [texstream] (gfx.h) The records and the two views in the staging heap traded (by way of a slot of the free ones); this frame's
+// tables, made before with either view as it was, made again.
+bool D3D12Device::SwapTextures(Texture a, Texture b) {
+  TextureRec* ra = Find(a);
+  TextureRec* rb = Find(b);
+  // (not while recorders work: they read the records unlocked, and a new slot may move them; only a texture with a
+  // resource. Format and layers are kept for targets only, so the check catches little: the caller swaps a texture made
+  // again from the same file)
+  if (parallel_ || !ra || !rb || a.id == b.id || ra->target || rb->target || ra->storage || rb->storage || !ra->resource || !rb->resource ||
+      ra->format != rb->format || ra->layers != rb->layers)
+    return false;
+  const uint32_t spare = NewTextureIndex();
+  ra = Find(a), rb = Find(b);  // (a new slot may have moved the records)
+  if (!spare) return false;
+  auto copy = [&](uint32_t to, uint32_t from) {
+    device_->CopyDescriptorsSimple(1, StagingHandle(to), StagingHandle(from), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+  };
+  copy(spare, a.id);
+  copy(a.id, b.id);
+  copy(b.id, spare);
+  copy(spare, 0);
+  freeTextures_.push_back(spare);
+  std::swap(textures_[a.id], textures_[b.id]);
+  // the sets made this frame that hold either (the frame's own, and each recorder's): made again when next bound; the rest
+  // kept, so that the frame's share of the ring is not taken twice over
+  auto forget = [&](std::unordered_map<TableKey, uint32_t, TableHash>& tables) {
+    for (auto it = tables.begin(); it != tables.end();) {
+      const auto& t = it->first.t;
+      if (std::find(t.begin(), t.end(), a.id) != t.end() || std::find(t.begin(), t.end(), b.id) != t.end()) it = tables.erase(it);
+      else ++it;
+    }
+  };
+  FrameSlot& f = frames_[cur_];
+  forget(f.tables);
+  for (auto& r : f.recorders) forget(r.tables);
+  texturesDirty_ = true;
+  return true;
 }
 
 void D3D12Device::Destroy(Pipeline pipeline) {
