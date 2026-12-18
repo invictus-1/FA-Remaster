@@ -5360,13 +5360,15 @@ bool GameSession::CardMemoryNow(double* totalMB, double* budgetMB, double* usedM
 #endif
 }
 
-bool GameSession::SuggestedPreset(int presetNow, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
+bool GameSession::SuggestedPreset(int presetNow, int streamingSide, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
                                   float* cardMs, float* cardMsNow) const {
 #ifdef MOHO64UI_WORLD_PICTURE
   const render::WorldPicture* picture = windowPicture_ ? &windowPicture_->picture : picture_ ? &picture_->picture : nullptr;
   if (!picture) return false;
   // (the renderer's cardMsNow for the five presets only: Custom, 5, is asked as none)
-  const render::WorldPicture::PresetSuggestion s = picture->SuggestedPreset(presetNow >= 0 && presetNow <= 4 ? presetNow : -1);
+  // (the renderer's request 102: by the late game's need with or without Texture Streaming, the player's unless asked)
+  const int side = streamingSide >= 0 ? streamingSide : Looks().TextureStreamingSide();
+  const render::WorldPicture::PresetSuggestion s = picture->SuggestedPreset(presetNow >= 0 && presetNow <= 4 ? presetNow : -1, side);
   if (s.preset < 0) return false;  // (no device yet)
   *preset = s.preset, *textureLevel = s.textureLevel, *shadowQuality = s.shadowQuality, *reason = s.reason;
   *pending = s.pending, *cardMs = s.cardMs, *cardMsNow = s.cardMsNow;

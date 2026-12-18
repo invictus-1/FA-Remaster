@@ -123,7 +123,8 @@ local kRecommended = { 'remaster_preset', 'texture_level', 'shadow_quality' }
 -- nil without a suggestion; else { want = {key = value}, differs, text = "Remastered Preset High, ...", reason }
 function Recommendation(set)
     if not rawget(_G, 'moho64ui_SuggestedPreset') then return nil end
-    local s = moho64ui_SuggestedPreset()
+    -- (Texture Streaming as the dialog has it: the renderer's request 102, the need with or without it)
+    local s = moho64ui_SuggestedPreset(nil, Choice(set).textureStreaming)
     if not s then return nil end
     local want = { remaster_preset = s.preset, texture_level = s.texture_level, shadow_quality = s.shadow_quality }
     local names, differs = {}, false
