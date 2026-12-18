@@ -59,6 +59,46 @@ end
 -- What the simulation's scripts wait for this interface to finish (Sim::PostLoadSync). A portrait's video the player was
 -- hearing is played again from its start and reports itself; any other, and a camera's move, is reported at once.
 local waiting, kept = false, false
+
+-- A loaded game's views stay still under the load's cover (the idea of GitHub PR 24 by axisrow, 2026-12-18; ours). The
+-- game's OnFirstUpdate lets them take input on the first frame while the cover still hides the world (it begins fading
+-- some 1.5 s on), and the split screen's restore makes new views that take it at once: a pointer resting at a full
+-- screen's edge, or an arrow key held, took the camera away from the saved one unseen (662 world units measured, to the
+-- map's edge). They are let go once the world shows: the cover begins to fade or is gone (the original's cover, not
+-- known here: 1.5 s, its own fade's start), at the latest 5 s on; not into a film the game plays (NIS: the game's own).
+-- A new game is the original's: not held.
+local holdViews = false
+local function Views()
+    local views, list = import('/lua/ui/game/worldview.lua'), {}
+    for _, v in {views.viewLeft, views.viewRight} do
+        if v and not IsDestroyed(v) then table.insert(list, v) end
+    end
+    return list
+end
+local function HoldViews()
+    for _, v in Views() do v:LockInput() end
+end
+function HoldViewsUnderCover()
+    if not holdViews then return end
+    holdViews = false
+    HoldViews()
+    ForkThread(function()
+        local from = GetSystemTimeSeconds()
+        while true do
+            local now = GetSystemTimeSeconds() - from
+            local cover = import('/lua/ui/game/gamemain.lua').RemasterCoverControl
+            if now >= 5 then break end
+            if cover then
+                if IsDestroyed(cover) or cover:GetAlpha() < 1 then break end
+            elseif now >= 1.5 then break end
+            WaitFrames(1)
+        end
+        if IsNISMode() then return end
+        for _, v in Views() do v:UnlockInput() end
+        LOG("FA Remastered: a loaded game's views take input (the world shows, " .. string.format("%.2f", GetSystemTimeSeconds() - from) .. " s)")
+    end)
+end
+
 local function Answer()
     if not waiting or not kept then return end
     local now, movie = waiting, kept.movie
@@ -110,6 +150,7 @@ end
 
 function Restore(state)
     kept = state
+    holdViews = true
     Objectives()
     Answer()
     camera, cameras = state.camera, state.cameras or {}
@@ -120,6 +161,7 @@ function Restore(state)
         if hidden then views.Contract() end
         import('/lua/ui/game/borders.lua').SplitMapGroup(true, true)
         if hidden then views.Expand() end
+        HoldViews()  -- (the split's new views take input at once: still until the world shows)
     end) end
     RestoreCamera()
     if state.spots then Part("camera spots", function() import('/lua/usercamera.lua').RemasterSpotsFromSave(state.spots) end) end

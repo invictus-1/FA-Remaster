@@ -184,6 +184,7 @@ end
 local RemasterGameOnFirstUpdate = OnFirstUpdate
 function OnFirstUpdate()
     RemasterGameOnFirstUpdate()
+    import("/moho64ui/lua/savedgame.lua").HoldViewsUnderCover()  -- (after the game's own unlock: a loaded game's views)
     ForkThread(RemasterFirstStartCheck)
     if SessionIsReplay() and rawget(_G, 'moho64ui_ReplayTimeline') then
         import("/moho64ui/lua/timeline.lua").Create()
@@ -259,6 +260,9 @@ end
 -- "original"), .cover (texels: the texels shown { x0, y0, x1, y1 }; window: the window's size { w, h }; at the last
 -- layout of a remastered picture or film).
 RemasterLoadScreen = { loading = false, under = false, stillLeft = false, transit = false, cover = false }
+-- The cover itself (the remastered one, while it is there; false with the original's): a loaded game's views wait for
+-- it to begin fading (/moho64ui/lua/savedgame.lua, HoldViewsUnderCover).
+RemasterCoverControl = false
 
 -- The remastered file for the profile's loading faction with the extension `ext` ('.dds' the still, '.sfd' the film),
 -- or false: the option says Original, or there is no such file for that faction.
@@ -522,6 +526,7 @@ do
         local stop = provider.StopLoadingDialog
         provider.StopLoadingDialog = function(self)
             local picture = RemasterLoadingPicture()
+            RemasterCoverControl = false
             if not picture then
                 RemasterLoadScreen.transit = "original"
                 return stop(self)
@@ -539,6 +544,7 @@ do
             Bitmap = bitmap
             if not done then error(why, 0) end
             RemasterLoadScreen.transit = picture
+            RemasterCoverControl = cover
             if cover and not IsDestroyed(cover) then
                 RemasterCover(cover)
                 -- (its IN TRANSIT line under the emblem, as on the loading screen; nothing hangs under it here)
