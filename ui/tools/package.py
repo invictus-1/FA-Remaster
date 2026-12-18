@@ -4,11 +4,16 @@
 Python's standard library (packing may use numpy for one filter when it is importable; unpack, fetch and verify never
 do). Seven subcommands (publish and fetch at the end):
 
-    py ui/tools/package.py program --out <stage> [--exe <built exe> | --build] [--shaders <folder>] [--dxc <dll>] [--faf <folder>]
+    py ui/tools/package.py program --out <stage> [--exe <built exe> | --build] (--profile <file.profdata> | --plain)
+                                   [--shaders <folder>] [--dxc <dll>] [--faf <folder>]
         The folder a player gets before any art: the program under the product's name, Microsoft's shader compiler,
         the compiled shaders, our own Lua (data/), our mods (mods/), the engine's licence, a README and a manifest of
         every file. --build builds the program first (build_ui.py --lto --gui into <stage>/../build). --faf writes an
         install.cfg as the installer would (a test stage); without it the installer writes that file.
+        The release program is profile-guided (Chris, 2026-12-17; docs/ui-pgo.md): --profile names the profile made
+        for THIS source tree by ui/tools/pgo_record.py (its record <file>.json beside it), and --build adds --pgo-use;
+        a profile that is missing, empty or made from other sources REFUSES the stage. --plain is the one-switch
+        fallback: the plain --lto build, said in the manifest. With --exe the program's stamp must say the same.
 
     py ui/tools/package.py pack --kind maps|units|units-faf|units-mods --from <folder> --out <file>.fapack
                                 [--name <text>] [--only <id,...>] [--except <id,...>] [--files <pat,...>]
@@ -311,20 +316,61 @@ def walk_all(top):
     return found
 
 
+PGO_SOURCES = ("src", "ui", "render", "third_party")  # (what the program is compiled from: a profile is for these as they were)
+
+
+def check_profile(path):
+    """The release's profile (docs/ui-pgo.md): there, not empty, every training run in its record with counts, and
+    made from the same sources as this checkout's (its record's commit, git diff over PGO_SOURCES, and no uncommitted
+    change there). Its record (the dict) or a REFUSED stop: an older profile would build silently slower."""
+    path = os.path.abspath(path)
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        fail(f"no profile at {path} (or an empty one): record it (docs/ui-pgo.md), or --plain for the plain build")
+    try:
+        with open(path + ".json", encoding="utf-8") as f:
+            rec = json.load(f)
+    except (OSError, ValueError) as e:
+        fail(f"the profile's record {path}.json is missing or unreadable ({e}): record the profile with ui/tools/pgo_record.py")
+    if rec.get("sha256") != sha256_of(path):
+        fail(f"{path} is not the file its record describes (sha256): record it again")
+    runs = rec.get("runs") or []
+    empty = [r.get("name") for r in runs if not r.get("bytes")]
+    if not runs or empty:
+        fail(f"the profile's record has {'no training runs' if not runs else 'empty runs: ' + ', '.join(map(str, empty))}: record it again")
+    made_from = rec.get("commit", "")
+    try:
+        git("cat-file", "-e", made_from + "^{commit}")
+        changed = git("diff", "--name-only", made_from, "HEAD", "--", *PGO_SOURCES).split()
+        dirty = git("status", "--porcelain", "--untracked-files=no", "--", *PGO_SOURCES).split("\n")
+    except (OSError, subprocess.CalledProcessError):
+        fail(f"the profile was made from commit {made_from!r}, which this checkout does not have: record it again")
+    dirty = [l for l in dirty if l.strip()]
+    if changed or dirty:
+        fail(f"the profile is stale: {len(changed)} source file(s) changed since its commit {made_from[:12]} "
+             f"({', '.join(changed[:3])}{' ...' if len(changed) > 3 else ''}){' and uncommitted changes' if dirty else ''}: "
+             "record it again on this checkout (docs/ui-pgo.md), or --plain")
+    say(f"the profile {os.path.basename(path)}: {len(runs)} training runs, made {rec.get('made', '?')} from {made_from[:12]}, the same sources")
+    return rec
+
+
 def cmd_program(a):
     stage = os.path.abspath(a.out)
     if os.path.exists(stage) and os.listdir(stage):
         fail(f"{stage} is not empty: give an empty or new folder (nothing in it is deleted for you)")
     if bool(a.exe) == bool(a.build):
         fail("give either --exe <built exe> or --build")
+    if bool(a.profile) == bool(a.plain):
+        fail("give either --profile <file.profdata> (the release: profile-guided, docs/ui-pgo.md) or --plain (the fallback)")
+    profile = check_profile(a.profile) if a.profile else None
     commit, date = commit_info()
     made = now_text()
     t0 = time.time()
     # The program: built here (build_ui.py --lto --gui into <stage>/../build), or the one given.
     if a.build:
         out = os.path.join(os.path.dirname(stage), "build")
-        say(f"building: build_ui.py --lto --gui --out {out}")
-        r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(UI, "build_ui.py"), "--lto", "--gui", "--out", out])
+        pgo = ["--pgo-use", os.path.abspath(a.profile)] if profile else []
+        say(f"building: build_ui.py --lto --gui {' '.join(pgo)} --out {out}")
+        r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(UI, "build_ui.py"), "--lto", "--gui", *pgo, "--out", out])
         if r.returncode != 0:
             fail("the build failed")
         exe = os.path.join(out, "moho64ui.exe")
@@ -337,6 +383,10 @@ def cmd_program(a):
         say(f"WARNING: {exe} is not a GUI-subsystem program (PE Subsystem {sub}): a player's start opens a console window; "
             "the packaged build is build_ui.py --lto --gui")
     stamp = exe_stamp(exe)
+    if profile and ", PGO " not in (stamp or ""):
+        fail(f"the program's stamp ({stamp}) says no profile: build it with --pgo-use, or give --plain")
+    if a.plain and ", PGO " in (stamp or ""):
+        fail(f"--plain, but the program is profile-guided ({stamp})")
     if stamp and not stamp.startswith(commit.split("-")[0]):
         say(f"WARNING: the program's build stamp ({stamp}) is not this checkout's commit ({commit}): data/ and mods/ come "
             "from the checkout")
@@ -419,7 +469,9 @@ def cmd_program(a):
             say(f"WARNING: --faf {faf}: no bin/init_faf.lua and fa_path.lua there; the program will say FAF is missing")
         with open(os.path.join(stage, "install.cfg"), "w", encoding="utf-8", newline="") as f:
             f.write("# written by package.py --faf (a test stage); the installer writes this file for a player\r\nfaf = " + faf + "\r\n")
-    n, total = write_manifest(stage, commit, date, made, {"program_stamp": stamp, "pe_subsystem": sub})
+    n, total = write_manifest(stage, commit, date, made, {"program_stamp": stamp, "pe_subsystem": sub,
+        "profile": ({"sha256": profile["sha256"], "commit": profile.get("commit"), "made": profile.get("made"),
+                     "recipe": profile.get("recipe"), "runs": len(profile["runs"])} if profile else "plain (--plain)")})
     say(f"staged {stage}: {n} files, {total / 1e6:.1f} MB, in {time.time() - t0:.1f} s (manifest.json)")
 
 
@@ -2903,6 +2955,9 @@ def main():
     p.add_argument("--out", required=True, help="the stage folder (new or empty)")
     p.add_argument("--exe", help="the built moho64ui.exe (the packaged build is build_ui.py --lto --gui)")
     p.add_argument("--build", action="store_true", help="build it first: build_ui.py --lto --gui --out <stage>/../build")
+    p.add_argument("--profile", help="the release's profile (.profdata, its record .json beside it: ui/tools/pgo_record.py); "
+                   "refused when missing, empty or made from other sources (docs/ui-pgo.md)")
+    p.add_argument("--plain", action="store_true", help="the fallback: the plain --lto build, no profile")
     p.add_argument("--shaders", help="the folder of compiled shaders (shaders_shipped)")
     p.add_argument("--dxc", help="dxcompiler.dll (default: beside the program)")
     p.add_argument("--faf", help="a test stage: write install.cfg naming this FAF folder")

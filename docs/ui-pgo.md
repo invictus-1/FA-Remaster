@@ -2,7 +2,23 @@
 
 `py ui/build_ui.py --lto --pgo-use <file.profdata>` builds moho64ui with link-time optimisation steered by a profile of
 real play, as `tools/build_zig.py` does for the engine (docs/engine-pgo.md: how a profile is made, which llvm-profdata
-reads it, and why a profile changes no results). It is an option: the daily build stays plain.
+reads it, and why a profile changes no results). The everyday build stays plain; the RELEASE is
+profile-guided (Chris, 2026-12-17: "yes use the profile build for release make sure this method doesn't cause issues
+later if its benefits are legit then yeah lets do it").
+
+## The release's rules (what "no issues later" means)
+
+1. **The same game.** Before a release the profile-guided program gives the plain one's results: the gate's games and
+   the 22 pro replays fingerprint for fingerprint, and a game saved by one program loads in the other and goes on
+   alike. (Done so far: Seton's 6,001 and M28 with mods 4,001 beats, 2026-12-16; the replays and the save, to do.)
+2. **A profile made anew for every release, from the recipe below.** `ui/tools/pgo_record.py` merges the runs and
+   writes the profile's record (the commit, its sha256, every run's size); it refuses an empty or missing run.
+   `ui/tools/package.py program --profile` REFUSES a profile that is missing, empty, not the file of its record, or made
+   from other sources than the checkout's (git diff over src, ui, render, third_party). Nothing builds silently slower.
+3. **One switch back.** `package.py program --plain` stages the plain `--lto` program; the manifest says which
+   (`profile`: its sha256, commit and runs, or "plain").
+4. **Another processor too.** The numbers are measured again on the release test PC (Ryzen 3600, GTX 1080) before the
+   first release; if the profile-guided program is not faster there, the release goes out plain.
 
 ## How a profile is made
 
@@ -11,7 +27,16 @@ reads it, and why a profile changes no results). It is an option: the daily buil
    runtime's writer is likely not pulled in without the driver's `-u` (not tried).
 2. Runs of it that end in order (the program writes `<dir>/default_<n>.profraw` at its normal end; a run that is killed
    leaves nothing, and a run cut short leaves an EMPTY profile: look at each file's size and counts).
-3. `llvm-profdata merge -o moho64ui.profdata <dir>/*.profraw`, then `py ui/build_ui.py --lto --pgo-use moho64ui.profdata`.
+3. `py ui/tools/pgo_record.py --runs <dir> --llvm-profdata <exe> --training-exe <the training moho64ui.exe> --out
+   moho64ui.profdata --expect <the recipe's runs>` (the merge and its record), then for the release
+   `py ui/tools/package.py program --out <stage> --build --profile moho64ui.profdata` (it builds `--lto --gui --pgo-use`).
+
+The recipe (recipe "ui-pgo 1", the training program at the release's commit, each run to its orderly end):
+- without the world's picture: M28 with mods, 24,000 frames on 8 threads; SETONS_R with the AIs, 18,000 frames on one
+  thread and 36,000 on 8; the lab's quick suite and its replay, timeline, options and scale jobs;
+- with the picture (1920x1080): SETONS_R with the AIs 5,400 frames, a forest view without fog 1,800, a fight 3,600, and
+  Campaign Mission 1 from the main menu 6,000.
+The lab's scripts that run it are kept beside the profile; the record's runs show what was run.
 
 The profile of 2026-12-17 (31 runs without the world's picture, then with it: a fight, a forest view on SETONS_R,
 Mission 1) is kept in the lab, outside the repository.
