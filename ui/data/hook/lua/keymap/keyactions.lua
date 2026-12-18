@@ -64,6 +64,12 @@ keyActions['remaster_step_10'] = {
     action = 'remaster_step 10',
     category = 'ui',
 }
+-- The unit inspector, open or closed (the debugger's step B, Chris 2026-11-28, for him and the lab first; its panel
+-- /moho64ui/lua/inspector.lua): what the simulation knows of the first selected unit, read only.
+keyActions['remaster_inspector'] = {
+    action = 'UI_Lua import("/moho64ui/lua/inspector.lua").Toggle()',
+    category = 'ui',
+}
 -- The follow camera, open or closed (its frame /moho64ui/lua/followcam.lua, its camera ui/maui/worldview.cpp): a small
 -- picture in a corner that follows the first selected unit; a left click on it jumps the main camera there.
 keyActions['remaster_follow_cam'] = {

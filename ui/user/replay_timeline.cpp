@@ -10,6 +10,7 @@
 #include "core/hostfs.h"
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/describe.h"
 #include "sim/replay.h"
 #include "sim/session.h"
 #include "user/keymap.h"
@@ -326,6 +327,52 @@ int l_ReplayProof(lua_State* L) {
   return 1;
 }
 
+// moho64ui_DescribeUnit(id) -> text, tick | nil, why: the unit inspector's look (the debugger's step B, Chris 2026-11-28:
+// for him and the lab first; its panel /moho64ui/lua/inspector.lua): what the simulation knows of one unit, the
+// engine's DescribeUnitText (sim/describe.h: it reads native state only, no Lua, no write, one to three microseconds).
+// Never a wait for a beat: between beats it is read now; while a beat runs on its own thread the unit is asked to be
+// described on that thread after the next beat (ReadyUnitViews::describeAsked, GameSession::StartBeatOnThread), and
+// the answer is the last such description of this unit (a beat old) or nil, "beat" until there is one, so the panel
+// follows its unit when beats run back to back too. moho64ui_DescribeUnit(id, false): never asked of the beats' thread
+// (the panel owns that one slot; a bulk look, a test's, must not take it from the panel). nil, "none": no game here;
+// "gone": no such unit; "network game": refused in a network game (it would show what the fog of war hides).
+int l_DescribeUnit(lua_State* L) {
+  const lua_Number v = luaL_checknumber(L, 1);
+  UserState* state = UserState::From(L);
+  const char* why = nullptr;
+  if (!state->HasSim()) why = "none";
+  else if (state->config().multiplayer) why = "network game";
+  else if (!(v >= 0 && v < 4294967296.0)) why = "gone";
+  const uint32_t id = why ? 0 : static_cast<uint32_t>(v);
+  if (!why && state->config().beatRunning && state->config().beatRunning()) {
+    ReadyUnitViews* ready = state->config().readyViews;
+    const bool ask = lua_gettop(L) < 2 || lua_isnil(L, 2) || lua_toboolean(L, 2);
+    if (ready && ask) ready->describeAsked = id;  // (taken when the next beat starts on its thread)
+    if (ready && ready->describedId == id && !ready->describedThere) why = "gone";
+    else if (ready && ready->describedId == id) {
+      lua_pushlstring(L, ready->described.data(), ready->described.size());
+      lua_pushnumber(L, ready->describedTick);
+      return 2;
+    } else {
+      why = "beat";
+    }
+  }
+  if (!why) {
+    const Sim* sim = state->LiveSim("the unit inspector");  // (no beat runs: no wait)
+    UnitDescription d;
+    if (sim && DescribeUnit(*sim, id, &d)) {
+      const std::string text = DescribeUnitText(d);
+      lua_pushlstring(L, text.data(), text.size());
+      lua_pushnumber(L, d.tick);
+      return 2;
+    }
+    why = "gone";
+  }
+  lua_pushnil(L);
+  lua_pushstring(L, why);
+  return 2;
+}
+
 }  // namespace
 
 // --- the bookmarks' file ---
@@ -485,6 +532,7 @@ void RegisterTimelineBindings(lua_State* L) {
   lua_register(L, "moho64ui_WatchMoment", l_WatchMoment);
   lua_register(L, "moho64ui_GameMomentsCaptureForTests", l_GameMomentsCaptureForTests);
   lua_register(L, "moho64ui_ReplayProof", l_ReplayProof);
+  lua_register(L, "moho64ui_DescribeUnit", l_DescribeUnit);
 }
 
 // remaster_timeline [on|off]: the bar's Toggle (no word) or Show / Hide (/moho64ui/lua/timeline.lua). Only while a

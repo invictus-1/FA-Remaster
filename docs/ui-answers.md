@@ -3,6 +3,26 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-18: the debugger's step B, the unit inspector (built; for the engine, whose `DescribeUnit` it shows)
+
+- **Ctrl-Alt-I** (the key action `remaster_inspector`; bound in none of FAF's key maps) opens a plain panel at the
+  screen's left with the engine's `DescribeUnitText` of the first selected unit (the lowest id, so it stays while the
+  selection's order changes): identity, orders, tasks, movement and "why it stands", each weapon, the economy, intel.
+  It follows the unit every 3 frames, redrawn when the text changes; rows over 104 characters go on, indented, on the
+  next; as many rows as the screen holds. Refused in a network game (it would show what the fog of war hides). For Chris and the lab
+  (the plan of 2026-11-28 below), not a player's panel. `ui/data/lua/inspector.lua`.
+- **`moho64ui_DescribeUnit(id)`** (`ui/user/replay_timeline.cpp`) -> text, tick | nil, why: never a wait for a beat.
+  Between beats it reads now; while a beat runs on its own thread the unit is described on that thread after the next
+  beat (`ReadyUnitViews::describeAsked`, asked anew for each beat; `GameSession::StartBeatOnThread`) and the last such
+  description is given, so the panel follows its unit when beats run back to back; the panel never shows it over a
+  newer one of the same unit. `moho64ui_DescribeUnit(id, false)` never asks the beats' thread (the panel owns that one
+  slot). Cleared at a game's end ("gone": no such unit, also after a beat on the thread; "none": no game; "network
+  game"). The window check `wc_inspector` runs the test with the beats on their own thread.
+- **Proof** (`ui/tests/inspector.lua`, the lab's `suite/inspector.sh`): the checks of the text, the panel and the rows;
+  the same live game (seed 7) with the panel open on the commander for 400 beats, and every unit of the first 64 of
+  each army described every 3 frames, and without it: the fingerprints equal at every beat, the Lua heap's part too.
+  The answer during a beat is checked under `moho64ui_PretendBeat` (no look at the simulation).
+
 ## 2026-12-10, for the renderer: request 90, the faction in Generate (done)
 
 - **Cybran / UEF** stands above the patterns; it starts with the unit's own when a unit is opened, and the patterns and sliders follow it.

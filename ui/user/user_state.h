@@ -134,6 +134,15 @@ struct ReadyUnitViews {
   // (GameSession::TakeBeatSync), only while there is an interface to give it to, and emptied by RefreshUserUnits,
   // which hands a selected one's place in the selection and its control groups to the unit it became.
   std::vector<std::pair<uint32_t, uint32_t>> handOvers;
+  // The unit inspector's unit (the debugger's step B, moho64ui_DescribeUnit): `describeAsked` the unit the interface
+  // wants described after the next beat on the beats' thread (0xffffffff: none; written by the interface, taken when a
+  // beat starts there), `described` that unit's DescribeUnitText as the last such beat left it (empty: not there),
+  // of unit `describedId` at tick `describedTick`. So the panel follows its unit while beats run back to back.
+  uint32_t describeAsked = 0xffffffffu;
+  uint32_t describedId = 0xffffffffu;
+  uint32_t describedTick = 0;
+  std::string described;
+  bool describedThere = false;  // (false: the unit was not there after that beat: gone)
 };
 
 class UserState {
