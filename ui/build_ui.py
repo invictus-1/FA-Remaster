@@ -43,7 +43,7 @@ with are not the ones it was compiled with (kept beside the objects, obj/flags.j
                                           from a shell it runs the same, but what it prints to the console (the
                                           usage, an unknown option, the log's echo) is not seen: read its --log.
 """
-import argparse, concurrent.futures as cf, glob, json, os, platform, subprocess, sys
+import argparse, concurrent.futures as cf, glob, hashlib, json, os, platform, subprocess, sys
 
 UI = os.path.abspath(os.path.dirname(__file__))
 ROOT = os.path.dirname(UI)
@@ -184,8 +184,12 @@ def main():
     if a.pgo_generate:
         pgo = ["-fprofile-generate=" + os.path.abspath(a.pgo_generate), "-fprofile-update=atomic", "-mllvm", "-enable-name-compression=false"]
     elif a.pgo_use:
+        # (the profile's own hash as a define that nothing reads: it stands in each object's flags line, so another profile
+        # at the same path, even one with an older file time, compiles every file again; the independent read, 2026-12-17)
+        with open(a.pgo_use, "rb") as f:
+            key = hashlib.sha1(f.read()).hexdigest()[:16]
         pgo = ["-fprofile-use=" + os.path.abspath(a.pgo_use), "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date",
-               "-Wno-profile-instr-missing"]
+               "-Wno-profile-instr-missing", "-DMOHO64_PGO_PROFILE=" + key]
 
     def add(src, flags, cxx):
         obj = os.path.join(objdir, os.path.relpath(src, ROOT).replace(os.sep, "_").replace("/", "_") + ".o")

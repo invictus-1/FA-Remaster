@@ -169,10 +169,10 @@ def pe_subsystem(path):
 
 
 def exe_stamp(path):
-    """The build stamp the program carries (src/core/build_stamp.cpp: "<commit>, moho64ui, x86-64-v2[, LTO]"), or None."""
+    """The build stamp the program carries (src/core/build_stamp.cpp: "<commit>, moho64ui, x86-64-v2[, LTO][, PGO <profile>]"), or None."""
     with open(path, "rb") as f:
         data = f.read()
-    m = re.search(rb"([0-9a-f]{7,40}(?:-dirty)?|unknown), moho64ui, x86-64-v2(, LTO)?", data)
+    m = re.search(rb"([0-9a-f]{7,40}(?:-dirty)?|unknown), moho64ui, x86-64-v2(, LTO)?(, PGO [\x20-\x7e]+)?", data)
     return m.group(0).decode("ascii") if m else None
 
 
