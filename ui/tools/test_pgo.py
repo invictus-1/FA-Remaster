@@ -13,6 +13,7 @@ import hashlib, json, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import package  # noqa: E402
+import pgo_record  # noqa: E402
 
 failed = 0
 
@@ -87,6 +88,16 @@ def main():
     check("the program's sources: the build script and C++ below ui/, not its tests or notes",
           ("ui/build_ui.py" in package.PGO_SOURCES, any(s.startswith(":(glob)ui/**/*.cpp") for s in package.PGO_SOURCES),
            "ui" in package.PGO_SOURCES), (True, True, False))
+    # a training run's log: an M28 game without our variant is told (pgo_record --logs)
+    lg = os.path.join(folder, "logs")
+    os.makedirs(os.path.join(lg, "b"), exist_ok=True)
+    m28 = "info: DISK: AddSearchPath: 'c:\\x\\vault\\mods\\m28ai', mounted as '/mods/m28ai/'\n"
+    var = "info: DISK: AddSearchPath: 'c:\\x\\mods\\m28-variant', mounted as '/mods/m28-variant/'\n"
+    for name, text in (("idle.log", m28), ("b/played.log", m28 + var), ("b/no_m28.log", "info: a game without M28\n")):
+        with open(os.path.join(lg, name), "w", encoding="utf-8") as f:
+            f.write(text)
+    logs, idle = pgo_record.idle_m28_logs(lg)
+    check("logs: an M28 game without the variant is found, the others not", (len(logs), idle), (3, ["idle.log"]))
     print(f"TEST done: {failed} failed")
     return 1 if failed else 0
 

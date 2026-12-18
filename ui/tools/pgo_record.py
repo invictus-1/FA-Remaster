@@ -40,6 +40,18 @@ def sha256_of(path):
     return h.hexdigest()
 
 
+def idle_m28_logs(folder):
+    """(every *.log below folder, those of them that mount the M28 AI but not our M28 variant)"""
+    logs = sorted(glob.glob(os.path.join(folder, "**", "*.log"), recursive=True))
+    idle = []
+    for p in logs:
+        with open(p, "rb") as f:
+            text = f.read()
+        if re.search(rb"AddSearchPath: '[^']*[\\/]m28ai'", text, re.I) and not re.search(rb"AddSearchPath: '[^']*[\\/]m28-variant'", text, re.I):
+            idle.append(os.path.relpath(p, folder))
+    return logs, idle
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", required=True, help="the folder of the training runs' .profraw files")
@@ -47,6 +59,8 @@ def main():
     ap.add_argument("--training-exe", required=True, help="the training build (build_ui.py --pgo-generate) the runs were made with")
     ap.add_argument("--out", required=True, help="the merged profile (.profdata); its record is <out>.json")
     ap.add_argument("--expect", type=int, required=True, help="the recipe's number of runs (docs/ui-pgo.md): fewer is refused")
+    ap.add_argument("--logs", required=True, help="the folder of the training runs' logs (*.log, also in its subfolders): a "
+                    "game with the M28 AI and without our M28 variant is refused")
     a = ap.parse_args()
 
     commit = git("rev-parse", "HEAD").strip()
@@ -69,6 +83,15 @@ def main():
         fail(f"{len(empty)} empty run(s) (killed or cut short): {', '.join(empty[:5])}: run them again")
     if len(runs) < max(a.expect, 1):  # (one file a run: LLVM_PROFILE_FILE=<dir>/<name>_%p.profraw, docs/ui-pgo.md)
         fail(f"{len(runs)} run(s) in {a.runs}, the recipe has {a.expect}: the rest are missing")
+
+    # (an M28 game without our variant: a program outside the source tree without --our-mods finds none, the M28 AIs
+    # stand idle and the profile never sees them; the profile of 2026-12-17 was made so. The engine's ask, 2026-12-18)
+    logs, idle = idle_m28_logs(a.logs)
+    if not logs:
+        fail(f"no run's log (*.log) in {a.logs}")
+    if idle:
+        fail(f"{len(idle)} run(s) with the M28 AI but without our M28 variant (its AIs stand idle; --our-mods <checkout>/mods): "
+             + ", ".join(idle[:4]))
 
     out = os.path.abspath(a.out)
     r = subprocess.run([a.llvm_profdata, "merge", "-o", out, *files], capture_output=True, text=True)
