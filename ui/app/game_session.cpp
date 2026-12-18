@@ -5695,6 +5695,7 @@ void GameSession::OpenPicture() {
     pic->session = this;
     pic->direct = true;
     StartAfresh(wp.picture, false);  // (the per-game settings: the menus' or the game before's go)
+    wp.letGo = false;                // (its world's switches given here and by its first frames)
     wp.picture.SetWorldShown(true);  // (the loading screen had it off; the game's own switch comes with its first frame)
     DressGamePicture(*pic);
     picture_ = std::move(pic);
