@@ -219,7 +219,7 @@ PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
 bool LoadLoader(std::string* error) {
   if (vkGetInstanceProcAddr) return true;
 #if defined(_WIN32)
-  HMODULE lib = LoadLibraryA("vulkan-1.dll");
+  HMODULE lib = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);  // (the loader lives in System32: no planted copy beside the exe)
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(lib, "vkGetInstanceProcAddr")));
 #elif defined(__APPLE__)
   // (the Vulkan SDK's loader, or MoltenVK itself, which also answers vkGetInstanceProcAddr)

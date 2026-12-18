@@ -63,7 +63,7 @@ struct Help {
 Help& Symbols() {
   static Help h = [] {
     Help r;
-    HMODULE help = LoadLibraryA("dbghelp.dll");
+    HMODULE help = LoadLibraryExA("dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);  // (System32 only: dbghelp is no KnownDLL, a copy beside the exe would load)
     if (!help) {
       fprintf(stderr, "render: hang dump: no dbghelp.dll\n");
       return r;
