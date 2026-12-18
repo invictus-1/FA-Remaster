@@ -7,7 +7,8 @@ reads it, and why a profile changes no results). It is an option: the daily buil
 ## How a profile is made
 
 1. A training build: `py ui/build_ui.py --pgo-generate <dir> --pgo-runtime <LLVM's profile runtime for
-   x86_64-windows-gnu> --out <folder>`. Several times slower; never a build to play or to time.
+   x86_64-windows-gnu> --out <folder>`. Several times slower; never a build to play or to time. Windows only: on Linux the
+   runtime's writer is likely not pulled in without the driver's `-u` (not tried).
 2. Runs of it that end in order (the program writes `<dir>/default_<n>.profraw` at its normal end; a run that is killed
    leaves nothing, and a run cut short leaves an EMPTY profile: look at each file's size and counts).
 3. `llvm-profdata merge -o moho64ui.profdata <dir>/*.profraw`, then `py ui/build_ui.py --lto --pgo-use moho64ui.profdata`.
