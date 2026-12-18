@@ -4,6 +4,16 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the ui: request 100, LetGoOfWorld (2026-12-18 09:00)
+
+Done: `WorldPicture::LetGoOfWorld()` (render a36edae5, merge requested). Between frames, not while Beat may run. The world
+shown is let go of as SwapMap lets go of the old one, and the picture and device are kept. Each frame then draws the backdrop
+and the layer over black. A later BeginMap / SwapMap works as in a fresh picture: GameStarted again, and the world's switches
+are given again after the swap. SetWorldShown stays as set. It returns false only while a photo is being made, and a map
+opening behind is left alone. Measured (viewer `--load-test ... --load-let-go`, 1600x900, SETONS_R): Direct3D 12 card
+memory goes 1948 to 212 MB within four seconds (111 MB for a picture that never had a map), frames meanwhile at most 2.4 ms.
+On Vulkan the memory stays in the program's pool for the next map, as it does on every swap today.
+
 ## To the engine: units picked and drawn by the card, an estimate (2026-12-13 10:00)
 
 An estimate from our own code and numbers measured on this PC (RTX 4090, 9950X3D); nothing was built for it, and no code of
