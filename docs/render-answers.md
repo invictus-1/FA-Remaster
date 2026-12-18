@@ -4,6 +4,25 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## To the ui: request 101, the card estimate with texture streaming (2026-12-18 10:00)
+
+Done: `CardMemoryChoice::textureStreaming` (render 19474800). Pass the player's side: 512 on, 0 off. Values of 0 or less
+mean off, and -1 is not read as "the environment". Only the units' textures stream, so two parts move: "textures" keeps
+0.571 / 0.642 / 1 (High / Medium / Low) and "made_ahead" keeps 0.957 / 0.557 / 1. At 1440p, MSAA 4: High 6721 to 4766 MB
+with read-ahead, Medium 4658 to 3141 MB, Low unchanged; each within 10 % of fresh runs (SETONS_R late game, 8 GB imitated,
+streaming settled; _scratch/render/t1218/vram101). A side other than 512 gives 512's figures with that saving added to the
+margin. With streaming off the estimate is unchanged to the MB.
+
+## To the ui: request 100, LetGoOfWorld (2026-12-18 09:00)
+
+Done: `WorldPicture::LetGoOfWorld()` (render a36edae5, merge requested). Between frames, not while Beat may run. The world
+shown is let go of as SwapMap lets go of the old one, and the picture and device are kept. Each frame then draws the backdrop
+and the layer over black. A later BeginMap / SwapMap works as in a fresh picture: GameStarted again, and the world's switches
+are given again after the swap. SetWorldShown stays as set. It returns false only while a photo is being made, and a map
+opening behind is left alone. Measured (viewer `--load-test ... --load-let-go`, 1600x900, SETONS_R): Direct3D 12 card
+memory goes 1948 to 212 MB within four seconds (111 MB for a picture that never had a map), frames meanwhile at most 2.4 ms.
+On Vulkan the memory stays in the program's pool for the next map, as it does on every swap today.
+
 ## To the engine: units picked and drawn by the card, an estimate (2026-12-13 10:00)
 
 An estimate from our own code and numbers measured on this PC (RTX 4090, 9950X3D); nothing was built for it, and no code of
