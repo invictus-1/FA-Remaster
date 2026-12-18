@@ -311,7 +311,18 @@ enum ShaderFeature : uint32_t {
   kFeatInspect     = 1u << 9,
   kFeatBounce      = 1u << 10,
   kFeatWaterDebug  = 1u << 11,
-  kFeatAll         = 0xFFFu,
+  kFeatModernLook  = 1u << 12,
+  kFeatRayReflect  = 1u << 13,
+  kFeatRayLights   = 1u << 14,
+  kFeatSmokeShadow = 1u << 15,
+  kFeatDeepTracks  = 1u << 16,
+  kFeatWeatherSnow = 1u << 17,
+  kFeatShadowMask   = 1u << 18,
+  kFeatAirVolume    = 1u << 19,
+  kFeatAirSmooth    = 1u << 20,
+  kFeatFxMirror     = 1u << 21,
+  kFeatStrongMirror = 1u << 22,
+  kFeatAll          = 0x7FFFFFu,
 };
 
 // [mcrec] Draws recorded on another thread (Device::BeginParallel): a recorder takes the draw calls alone, with the same
@@ -504,6 +515,9 @@ class Device {
   // Averages a multi-sample colour target into an ordinary one (same size and format). Ends the
   // current pass; begin another before drawing again.
   virtual void Resolve(Texture from, Texture to) = 0;
+  // Same-size, same-format GPU texture copy (including D32 depth). False where unsupported.
+  virtual bool SupportsTextureCopy() const { return false; }
+  virtual bool CopyTexture(Texture from, Texture to) { (void)from, (void)to; return false; }
   // A drawing pipeline for the draws after it, or a compute pipeline for the dispatches after it.
   // Constants, textures and shader buffers set are seen by both kinds.
   virtual void SetPipeline(Pipeline pipeline) = 0;

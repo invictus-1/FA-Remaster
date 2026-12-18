@@ -97,7 +97,7 @@ bool RayTrace(float3 from, float3 d, float tMin, float tMax, uint mask, uint see
   ray.Direction = d;
   ray.TMin = tMin;
   ray.TMax = tMax;
-  RayQuery<RAY_FLAG_NONE> q;
+  RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
   while (q.Proceed())
     if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed)) q.CommitNonOpaqueTriangleHit();
@@ -123,7 +123,7 @@ float RaySunLit(float3 p, float3 n, uint seed) {
   ray.Direction = sunDirection;
   ray.TMin = 0.01;
   ray.TMax = 1e5;
-  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   q.TraceRayInline(scene, RAY_FLAG_NONE, 0x01, ray);
   while (q.Proceed())
     if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed ^ 0x5bd1e995)) q.CommitNonOpaqueTriangleHit();
@@ -210,7 +210,9 @@ float3 RayLitAt(float3 p, float3 n, float3 albedo, uint seed, uint mostLights) {
     around = lerp(around, gathered / max(modern.y, 1e-4), inside);
   }
   float3 fill = RayLinear(shadowFill) * 0.5;
-  return albedo * (RaySunLight() * (saturate(dot(n, sunDirection)) * RaySunLit(p, n, seed)) + (around + fill) * modern.y +
+  float nl = saturate(dot(n, sunDirection));
+  float sunLit = nl > 0 ? nl * RaySunLit(p, n, seed) : 0;
+  return albedo * (RaySunLight() * sunLit + (around + fill) * modern.y +
                    RaySmallLights(p, n, mostLights));
 }
 )hlsl";

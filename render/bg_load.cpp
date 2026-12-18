@@ -479,6 +479,13 @@ void LoadingDevice::Resolve(gfx::Texture from, gfx::Texture to) {
   if (Direct()) real_->Resolve(from, to);
   else NotNow("Resolve");
 }
+bool LoadingDevice::CopyTexture(gfx::Texture from, gfx::Texture to) {
+  if (!real_->SupportsTextureCopy()) return false;
+  if (Recording()) { Keep(kCopyTexture, from.id, to.id); return true; }
+  if (Direct()) return real_->CopyTexture(from, to);
+  NotNow("CopyTexture");
+  return false;
+}
 void LoadingDevice::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
   if (Recording()) return Keep(kDispatch, x, y, z);  // [warmtarget]
   if (skipping_) return;  // (a warm frame's, by a pipeline not made yet)
@@ -558,6 +565,7 @@ void LoadingDevice::Replay() {
       case kDrawIndexed: DrawIndexed(k.a, k.b, k.e, k.c); break;
       case kBeginPass: BeginPass(r.passes[k.at]); break;
       case kResolve: Resolve({k.a}, {k.b}); break;
+      case kCopyTexture: CopyTexture({k.a}, {k.b}); break;
       case kMark: Mark(k.name); break;
       case kUpdateBuffer: UpdateBuffer({k.a}, k.size ? r.bytes.data() + k.at : nullptr, k.size); break;
       case kWriteBuffer:

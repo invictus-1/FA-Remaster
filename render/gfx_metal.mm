@@ -119,7 +119,7 @@ uint32_t RelevantShaderFeatures(std::string_view src) {
   if (has("if (softShadows.x > 0.5)")) m |= kFeatSoftShadows;
   if (has("if (lightGrid.w > 0.5)")) m |= kFeatSmallLights;
   if (has("if (skyTable.x > 0.5)")) m |= kFeatSkyTable;
-  if (has("if (skyZenith.w > 0.5)")) m |= kFeatEnvSky;
+  if (has("if (skyZenith.w > 0.5)") || has("skyZenith.w > 0.5 ?")) m |= kFeatEnvSky;
   if (has("if (skyZenith.w < 0.5 || skyClouds.x <= 0) return 1;")) m |= kFeatClouds;
   if (has("return 1 - cloudDrift.y * DriftHeaps(q);") || has("return 1 - 0.75 * CloudFrom(CloudField(q));")) m |= kFeatCloudProc;
   if (has("if (inspect.x > 0.5)") || has("if (inspect.x > 6.5 && inspect.x < 7.5)") || has("if (inspect.x > 9.5 && inspect.x < 10.5)"))
@@ -127,6 +127,17 @@ uint32_t RelevantShaderFeatures(std::string_view src) {
   if (has("if (bounce.x > 0.5)")) m |= kFeatBounce;
   if (has("if (oceanLook.w > 0.5)") || has("if (surfLook3.x > 0.5 && surfLook3.x < 2.5)") || has("if (rippleLook.w > 0.5)"))
     m |= kFeatWaterDebug;
+  if (has("look > 0.5") || has("look < 0.5")) m |= kFeatModernLook;
+  if (has("rayEffects.x > 0.5") || has("rayEffects.x <= 0.5")) m |= kFeatRayReflect;
+  if (has("rayLights.x > 0.5") || has("rayLights.x <= 0.5")) m |= kFeatRayLights;
+  if (has("if (smokeShadow.x < 0.5) return 1;")) m |= kFeatSmokeShadow;
+  if (has("tracksInfo.z > 0.5") || has("holeInfo.z > 0.5") || has("holeInfo.z < 0.5")) m |= kFeatDeepTracks;
+  if (has("weather.y > 0")) m |= kFeatWeatherSnow;
+  if (has("if (shadowMask.x > 0.5)")) m |= kFeatShadowMask;
+  if (has("if (air.x > 0.5)")) m |= kFeatAirVolume;
+  if (has("mist.x > 0 || weather.z > 1e-4 ? 1 : 0")) m |= kFeatAirSmooth;
+  if (has("if (fxMirror.x > 0.5)")) m |= kFeatFxMirror;
+  if (has("groundInfo.w > 0.5")) m |= kFeatStrongMirror;
   return m;
 }
 
@@ -143,9 +154,17 @@ std::string SpecializeShaderSource(const std::string& src, uint32_t active) {
   }
   if (!(active & kFeatSnow)) rep("if (snowShadeHere > 0)", "if (false)");
   if (!(active & kFeatSoftShadows)) rep("if (softShadows.x > 0.5)", "if (false)");
+  else rep("if (softShadows.x > 0.5)", "if (true)");
   if (!(active & kFeatSmallLights)) rep("if (lightGrid.w > 0.5)", "if (false)");
   if (!(active & kFeatSkyTable)) rep("if (skyTable.x > 0.5)", "if (false)");
-  if (!(active & kFeatEnvSky)) rep("if (skyZenith.w > 0.5)", "if (true)");
+  else rep("if (skyTable.x > 0.5)", "if (true)");
+  if (active & kFeatEnvSky) {
+    rep("if (skyZenith.w > 0.5)", "if (false)");
+    rep("skyZenith.w > 0.5 ?", "false ?");
+  } else {
+    rep("if (skyZenith.w > 0.5)", "if (true)");
+    rep("skyZenith.w > 0.5 ?", "true ?");
+  }
   if (!(active & kFeatClouds)) rep("if (skyZenith.w < 0.5 || skyClouds.x <= 0) return 1;", "return 1;");
   else if (!(active & kFeatCloudProc)) {
     rep("return 1 - cloudDrift.y * DriftHeaps(q);", "return 1;");
@@ -162,6 +181,43 @@ std::string SpecializeShaderSource(const std::string& src, uint32_t active) {
     rep("if (surfLook3.x > 0.5 && surfLook3.x < 2.5)", "if (false)");
     rep("if (rippleLook.w > 0.5)", "if (false)");
   }
+  if (active & kFeatModernLook) {
+    rep("if (look > 0.5)", "if (true)");
+    rep("look > 0.5 ?", "true ?");
+    rep("&& look > 0.5", "&& true");
+    rep("look > 0.5 &&", "true &&");
+    rep("look < 0.5 ?", "false ?");
+    rep("if (look < 0.5)", "if (false)");
+  }
+  if (!(active & kFeatRayReflect)) {
+    rep("if (rayEffects.x > 0.5)", "if (false)");
+    rep("if (rayEffects.x > 0.5 && roughness < 0.5)", "if (false)");
+    rep("rayEffects.x <= 0.5", "true");
+  }
+  if (!(active & kFeatRayLights)) {
+    rep("if (rayLights.x > 0.5)", "if (false)");
+    rep("rayLights.x > 0.5 &&", "false &&");
+    rep("rayLights.x <= 0.5", "true");
+  }
+  if (!(active & kFeatSmokeShadow)) rep("if (smokeShadow.x < 0.5) return 1;", "return 1;");
+  if (!(active & kFeatDeepTracks)) {
+    rep("if (tracksInfo.z > 0.5)", "if (false)");
+    rep("if (holeInfo.z < 0.5) return 1;", "return 1;");
+    rep("&& holeInfo.z > 0.5", "&& false");
+    rep("&& tracksInfo.z > 0.5", "&& false");
+  }
+  if (!(active & kFeatWeatherSnow)) {
+    rep("if (weather.y > 0)", "if (false)");
+    rep("&& weather.y > 0", "&& false");
+  }
+  if (!(active & kFeatShadowMask)) rep("if (shadowMask.x > 0.5)", "if (false)");
+  else rep("if (shadowMask.x > 0.5)", "if (true)");
+  if (active & kFeatAirVolume) rep("if (air.x > 0.5)", "if (true)");
+  else rep("if (air.x > 0.5)", "if (false)");
+  if (!(active & kFeatAirSmooth)) rep("mist.x > 0 || weather.z > 1e-4 ? 1 : 0", "0");
+  if (!(active & kFeatFxMirror)) rep("if (fxMirror.x > 0.5)", "if (false)");
+  if (active & kFeatStrongMirror) rep("groundInfo.w > 0.5", "true");
+  else rep("groundInfo.w > 0.5", "false");
   return out;
 }
 
@@ -170,6 +226,7 @@ struct Shader {
   std::vector<SpirvImage> images;
   bool lengths = false;
   uint64_t depthSlots = 0, uintSlots = 0;
+  size_t mslBytes = 0;
   MTLSize group = {1, 1, 1};
 };
 
@@ -178,7 +235,7 @@ uint64_t ShaderKey(const SpirvShader& spv) {
   auto add = [&](std::string_view bytes) {
     for (unsigned char c : bytes) hash = (hash ^ c) * 1099511628211ull;
   };
-  add("fa-metal-3.1/2");
+  add("fa-metal-3.1/4");
   add(spvc_get_commit_revision_and_timestamp());
   add({reinterpret_cast<const char*>(spv.words.data()), spv.words.size() * sizeof(uint32_t)});
   return hash;
@@ -200,6 +257,7 @@ bool Translate(const SpirvShader& spv, const char* entry, Shader& shader, std::s
   if (spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_MSL_VERSION, SPVC_MAKE_MSL_VERSION(3, 1, 0)) ||
       spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_MSL_PLATFORM, SPVC_MSL_PLATFORM_MACOS) ||
       spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_MSL_BUFFER_SIZE_BUFFER_INDEX, kLengths) ||
+      spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_RELAX_NAN_CHECKS, SPVC_TRUE) ||
       (stage == SpvExecutionModelVertex && spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_FLIP_VERTEX_Y, SPVC_TRUE)) ||
       spvc_compiler_install_compiler_options(c, options)) return failed();
 
@@ -266,8 +324,17 @@ bool Translate(const SpirvShader& spv, const char* entry, Shader& shader, std::s
 
 id<MTLLibrary> Library(id<MTLDevice> device, NSString* source, NSError** error) {
   MTLCompileOptions* options = [MTLCompileOptions new];
-  options.languageVersion = MTLLanguageVersion3_1;
-  options.fastMathEnabled = !std::getenv("MOHO64_METAL_NO_FASTMATH");
+  if (@available(macOS 15.0, *)) {
+    options.languageVersion = MTLLanguageVersion3_2;
+    options.mathMode = std::getenv("MOHO64_METAL_NO_FASTMATH") ? MTLMathModeSafe : MTLMathModeFast;
+    options.preserveInvariance = NO;
+  } else {
+    options.languageVersion = MTLLanguageVersion3_1;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    options.fastMathEnabled = !std::getenv("MOHO64_METAL_NO_FASTMATH");
+#pragma clang diagnostic pop
+  }
   return [device newLibraryWithSource:source options:options error:error];
 }
 
@@ -301,6 +368,7 @@ bool CompileMSL(id<MTLDevice> device, const std::string& folder, uint64_t key, c
       if (!attempt) continue;
       return Fail(error, name + ": " + (lib ? "entry point missing" : Message(why)));
     }
+    shader.mslBytes = source.length;
     if (attempt && file) [source writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil];
     return true;
   }
@@ -347,6 +415,7 @@ struct Pipe {
   bool needsVertex = false;
   NSUInteger samples = 1;
   uint32_t relevant = 0;
+  bool isVariant = false;
   std::mutex variantsMutex;
   std::unordered_map<uint32_t, std::shared_ptr<Pipe>> variants;
 
@@ -472,6 +541,7 @@ class DrawRecorder final : public Recorder {
   Render encoder = nil;
   int draws = 0;
   bool pipelineDirty = true, texturesDirty = true, buffersDirty = true;
+  __unsafe_unretained id<MTLAccelerationStructure> boundVertexScene = nil, boundFragmentScene = nil;
   void Start(Render enc);
   void SetPipeline(Pipeline pipeline) override;
   void SetConstants(int slot, const void* data, uint32_t size) override;
@@ -552,6 +622,8 @@ class MetalDevice final : public Device {
   void BeginFrame(const float clear[4]) override;
   void BeginPass(const PassDesc& pass) override;
   void Resolve(Texture from, Texture to) override;
+  bool SupportsTextureCopy() const override { return true; }
+  bool CopyTexture(Texture from, Texture to) override;
   void SetPipeline(Pipeline pipeline) override;
   void SetConstants(int slot, const void* data, uint32_t size) override { main_.SetConstants(slot, data, size); }
   void SetTexture(int slot, Texture texture) override { main_.SetTexture(slot, texture); }
@@ -645,6 +717,13 @@ class MetalDevice final : public Device {
   Times times_;
   const char* pendingComputeMark_ = nullptr;
   const char* lastMark_ = "frame";
+  // Single-frame isolated GPU profiler (MOHO64_METAL_PROFILE=<world_frame_index>).
+  int profileTarget_ = 0, worldFrames_ = 0;
+  bool profiling_ = false, profileHasWork_ = false;
+  int profileDraws_ = 0, profileEncoders_ = 0, profileSplits_ = 0, profileUseRes_ = 0, profileBindImg_ = 0;
+  struct ProfileEntry { std::string label; double ms; int draws; int encs; };
+  std::vector<ProfileEntry> profileEntries_;
+  void FlushProfile(const char* label);
   using Garbage = std::vector<std::shared_ptr<void>>;
   Garbage retired_;
   template<class T> void Retire(Table<T>& table, uint32_t key) {
@@ -675,7 +754,8 @@ class MetalDevice final : public Device {
   Image Sampled(Texture t, const Shader& shader, const SpirvImage& image) const;
   bool BuildAS(StructureRec& rec, MTLAccelerationStructureDescriptor* desc, bool refit);
   bool MakeScene(Structure* scene, const SceneInstance* instances, uint32_t count, bool allowRefit, bool rebuild);
-  bool BindImages(const Shader& shader, const Bindings& state, Render render, Compute compute, bool vertex);
+  bool BindImages(const Shader& shader, const Bindings& state, Render render, Compute compute, bool vertex,
+                  __unsafe_unretained id<MTLAccelerationStructure>* boundScene = nullptr);
   void BindBuffers(const Bindings& state, Render render, Compute compute, bool lengths);
   Pipeline Request(std::shared_ptr<PendingPipeline> source, std::string* error);
   void Schedule(std::shared_ptr<Pipe> p, bool variant);
@@ -764,15 +844,19 @@ std::shared_ptr<Pipe> MetalDevice::Choose(std::shared_ptr<Pipe> p) {
   if (!p->relevant) return p;
   uint32_t want = features_.load() & p->relevant;
   if (!(want & kFeatClouds)) want &= ~kFeatCloudProc;
-  if (want == p->relevant) return p;
+  if (!(want & kFeatAirVolume)) want &= ~kFeatAirSmooth;
+  constexpr uint32_t kBidirectional =
+      kFeatEnvSky | kFeatModernLook | kFeatAirVolume | kFeatStrongMirror | kFeatSoftShadows | kFeatSkyTable | kFeatShadowMask;
+  if (want == p->relevant && !(p->relevant & kBidirectional)) return p;
   std::lock_guard lock(p->variantsMutex);
   auto it = p->variants.find(want);
   if (it != p->variants.end()) return it->second->Made() ? it->second : p;
-  if (p->variants.size() < 16) {
+  if (p->variants.size() < 32) {
     const std::string text = SpecializeShaderSource(p->source->pixelSource, want);
     PipelineDesc desc = p->source->desc;
     desc.pixelSource = text;
     auto variant = std::make_shared<Pipe>(PendingPipeline::Of(desc));
+    variant->isVariant = true;
     p->variants.emplace(want, variant);
     Schedule(variant, true);
   }
@@ -959,6 +1043,7 @@ bool MetalDevice::UpdateBufferRanges(Buffer buffer, const BufferRange* ranges, s
     Pause();
     id<MTLBlitCommandEncoder> blit = [cmd_ blitCommandEncoder];
     if (!blit) return false;
+    if (profiling_) { profileHasWork_ = true; ++profileEncoders_; }
     for (size_t i = 0; i < count; ++i) {
       const auto& r = ranges[i];
       if (!r.size) continue;
@@ -1043,6 +1128,7 @@ void MetalDevice::UpdateTexture(Texture texture, int x, int y, int w, int h, con
       std::memcpy(static_cast<uint8_t*>(s.CPU()) + i * stride, static_cast<const uint8_t*>(data) + i * pitch, row);
     Pause();
     id<MTLBlitCommandEncoder> blit = [cmd_ blitCommandEncoder];
+    if (blit && profiling_) { profileHasWork_ = true; ++profileEncoders_; }
     [blit copyFromBuffer:s.buffer sourceOffset:s.offset sourceBytesPerRow:stride sourceBytesPerImage:0
               sourceSize:MTLSizeMake(w, h, 1) toTexture:image destinationSlice:0 destinationLevel:0
        destinationOrigin:MTLOriginMake(x, y, 0)];
@@ -1191,6 +1277,7 @@ bool MetalDevice::Resume(bool depth) {
   @autoreleasepool {
     if (!pass_ || !cmd_ || parallel_) return false;
     if (main_.encoder && encoderDepth_ == depth) return true;
+    if (main_.encoder && profiling_) ++profileSplits_;
     Pause();
     // Full-screen pipelines without a depth attachment may also draw in a window pass.
     MTLRenderPassDescriptor* p = pass_;
@@ -1201,6 +1288,7 @@ bool MetalDevice::Resume(bool depth) {
     encoderDepth_ = depth;
     Render encoder = [cmd_ renderCommandEncoderWithDescriptor:p];
     if (!encoder) return false;
+    if (profiling_) { profileHasWork_ = true; ++profileEncoders_; }
     if (lastMark_) encoder.label = @(lastMark_);
     main_.Start(encoder);
     if (pass_.colorAttachments[0].texture) pass_.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -1252,6 +1340,7 @@ void MetalDevice::BeginPass(const PassDesc& requested) {
 
 void MetalDevice::Resolve(Texture from, Texture to) {
   @autoreleasepool {
+    if (profiling_) FlushProfile(lastMark_);
     EndPass();
     auto a = textures_.Get(from.id), b = textures_.Get(to.id);
     if (!cmd_ || !a || !b || !a->target || !b->target || a->storage || b->storage || a->format == Format::D32 ||
@@ -1263,8 +1352,30 @@ void MetalDevice::Resolve(Texture from, Texture to) {
     color.texture = src;
     color.resolveTexture = dst;
     color.loadAction = MTLLoadActionLoad;
-    color.storeAction = MTLStoreActionMultisampleResolve;
+    // Preserve multisample source so intermediate resolves (e.g. Post::CopyBehind) stay valid on TBDR.
+    color.storeAction = MTLStoreActionStoreAndMultisampleResolve;
     [[cmd_ renderCommandEncoderWithDescriptor:p] endEncoding];
+    if (profiling_) { profileHasWork_ = true; ++profileEncoders_; FlushProfile("resolve"); }
+  }
+}
+
+bool MetalDevice::CopyTexture(Texture from, Texture to) {
+  @autoreleasepool {
+    auto a = textures_.Get(from.id), b = textures_.Get(to.id);
+    if (!cmd_ || !a || !b || !a->texture || !b->texture) return false;
+    Image src = a->texture, dst = b->texture;
+    if (src.pixelFormat != dst.pixelFormat || src.sampleCount != dst.sampleCount ||
+        src.width != dst.width || src.height != dst.height) return false;
+    EndPass();
+    id<MTLBlitCommandEncoder> blit = [cmd_ blitCommandEncoder];
+    if (!blit) return false;
+    if (profiling_) { profileHasWork_ = true; ++profileEncoders_; }
+    if (lastMark_) blit.label = @(lastMark_);
+    [blit copyFromTexture:src sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+               sourceSize:MTLSizeMake(src.width, src.height, 1) toTexture:dst
+         destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+    return true;
   }
 }
 
@@ -1300,7 +1411,9 @@ void MetalDevice::BindBuffers(const Bindings& state, Render render, Compute comp
   }
 }
 
-bool MetalDevice::BindImages(const Shader& shader, const Bindings& state, Render render, Compute compute, bool vertex) {
+bool MetalDevice::BindImages(const Shader& shader, const Bindings& state, Render render, Compute compute, bool vertex,
+                             __unsafe_unretained id<MTLAccelerationStructure>* boundScene) {
+  if (profiling_) ++profileBindImg_;
   for (const auto& image : shader.images) {
     if (image.kind == SpirvImage::Scene) {
       auto scene = structures_.Get(state.scenes[image.binding - kTexture].id);
@@ -1309,12 +1422,19 @@ bool MetalDevice::BindImages(const Shader& shader, const Bindings& state, Render
       const auto& refs = scene->resources;
       if (compute) {
         [compute setAccelerationStructure:scene->structure atBufferIndex:kScene];
-        if (!refs.empty()) [compute useResources:refs.data() count:refs.size() usage:MTLResourceUsageRead];
-      } else {
-        [render setVertexAccelerationStructure:scene->structure atBufferIndex:kScene];
-        [render setFragmentAccelerationStructure:scene->structure atBufferIndex:kScene];
-        if (!refs.empty()) [render useResources:refs.data() count:refs.size() usage:MTLResourceUsageRead
-                                       stages:MTLRenderStageVertex | MTLRenderStageFragment];
+        if (!refs.empty()) {
+          if (profiling_) profileUseRes_ += int(refs.size());
+          [compute useResources:refs.data() count:refs.size() usage:MTLResourceUsageRead];
+        }
+      } else if (!boundScene || *boundScene != scene->structure) {
+        if (boundScene) *boundScene = scene->structure;
+        if (vertex) [render setVertexAccelerationStructure:scene->structure atBufferIndex:kScene];
+        else [render setFragmentAccelerationStructure:scene->structure atBufferIndex:kScene];
+        if (!refs.empty()) {
+          if (profiling_) profileUseRes_ += int(refs.size());
+          [render useResources:refs.data() count:refs.size() usage:MTLResourceUsageRead
+                        stages:vertex ? MTLRenderStageVertex : MTLRenderStageFragment];
+        }
       }
       continue;
     }
@@ -1357,6 +1477,7 @@ void MetalDevice::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
       enc = [cmd_ computeCommandEncoder];
     }
     if (enc && lastMark_) enc.label = @(lastMark_);
+    if (enc && profiling_) { profileHasWork_ = true; ++profileEncoders_; ++profileDraws_; }
     [enc setComputePipelineState:compute_->compute];
     for (int i = 0; i < 6; ++i) [enc setSamplerState:samplers_[i] atIndex:i];
     BindBuffers(main_.state, nil, enc, shader.lengths);
@@ -1369,6 +1490,7 @@ void MetalDevice::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
 void DrawRecorder::Start(Render enc) {
   encoder = enc;
   pipelineDirty = texturesDirty = buffersDirty = true;
+  boundVertexScene = boundFragmentScene = nil;
   Image t = device_.pass_.colorAttachments[0].texture ?: device_.pass_.depthAttachment.texture;
   MTLViewport viewport{0, 0, double(t.width), double(t.height), 0, 1};
   [enc setViewport:viewport];
@@ -1440,8 +1562,8 @@ bool DrawRecorder::Bind() {
     buffersDirty = false;
   }
   if (texturesDirty) {
-    if (!device_.BindImages(p.vertex, state, encoder, nil, true) ||
-        !device_.BindImages(p.pixel, state, encoder, nil, false)) return false;
+    if (!device_.BindImages(p.vertex, state, encoder, nil, true, &boundVertexScene) ||
+        !device_.BindImages(p.pixel, state, encoder, nil, false, &boundFragmentScene)) return false;
     texturesDirty = false;
   }
   return true;
@@ -1451,6 +1573,17 @@ void DrawRecorder::Draw(uint32_t count, uint32_t first, uint32_t instances) {
   if (!count || !instances || !Bind()) return;
   [encoder drawPrimitives:state.pipe->primitive vertexStart:first vertexCount:count instanceCount:instances];
   ++draws;
+  if (device_.profiling_) {
+    ++device_.profileDraws_;
+    if (state.pipe && state.pipe->source) {
+      static const bool eachDraw = std::getenv("MOHO64_METAL_PROFILE_DRAWS") != nullptr;
+      if (eachDraw) {
+        std::string lbl = std::string(device_.lastMark_ ? device_.lastMark_ : "?") + " | " + state.pipe->source->name +
+                          (state.pipe->isVariant ? " [VAR]" : " [BASE]") + " len=" + std::to_string(state.pipe->pixel.mslBytes / 1024) + "K";
+        device_.FlushProfile(lbl.c_str());
+      }
+    }
+  }
 }
 
 void DrawRecorder::DrawIndexed(uint32_t count, uint32_t first, int32_t base, uint32_t instances) {
@@ -1461,6 +1594,17 @@ void DrawRecorder::DrawIndexed(uint32_t count, uint32_t first, int32_t base, uin
          indexBuffer:ix.buffer indexBufferOffset:ix.offset + NSUInteger(first) * state.indexStride
          instanceCount:instances baseVertex:base baseInstance:0];
   ++draws;
+  if (device_.profiling_) {
+    ++device_.profileDraws_;
+    if (state.pipe && state.pipe->source) {
+      static const bool eachDraw = std::getenv("MOHO64_METAL_PROFILE_DRAWS") != nullptr;
+      if (eachDraw) {
+        std::string lbl = std::string(device_.lastMark_ ? device_.lastMark_ : "?") + " | " + state.pipe->source->name +
+                          (state.pipe->isVariant ? " [VAR]" : " [BASE]") + " len=" + std::to_string(state.pipe->pixel.mslBytes / 1024) + "K";
+        device_.FlushProfile(lbl.c_str());
+      }
+    }
+  }
 }
 
 void DrawRecorder::DrawIndexedIndirect(Buffer arguments, uint32_t offset) {
@@ -1470,6 +1614,17 @@ void DrawRecorder::DrawIndexedIndirect(Buffer arguments, uint32_t offset) {
   [encoder drawIndexedPrimitives:state.pipe->primitive indexType:state.indexStride == 2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32
          indexBuffer:ix.buffer indexBufferOffset:ix.offset indirectBuffer:args.buffer indirectBufferOffset:args.offset + offset];
   ++draws;
+  if (device_.profiling_) {
+    ++device_.profileDraws_;
+    if (state.pipe && state.pipe->source) {
+      static const bool eachDraw = std::getenv("MOHO64_METAL_PROFILE_DRAWS") != nullptr;
+      if (eachDraw) {
+        std::string lbl = std::string(device_.lastMark_ ? device_.lastMark_ : "?") + " | " + state.pipe->source->name +
+                          (state.pipe->isVariant ? " [VAR]" : " [BASE]") + " len=" + std::to_string(state.pipe->pixel.mslBytes / 1024) + "K";
+        device_.FlushProfile(lbl.c_str());
+      }
+    }
+  }
 }
 
 bool MetalDevice::BeginParallel(int count) {
@@ -1593,6 +1748,7 @@ bool MetalDevice::BuildAS(StructureRec& rec, MTLAccelerationStructureDescriptor*
   if (!scratch_) return false;
     id<MTLAccelerationStructureCommandEncoder> enc = [cmd_ accelerationStructureCommandEncoder];
     if (!enc) return false;
+    if (profiling_) { profileHasWork_ = true; ++profileEncoders_; }
     enc.label = refit ? @"AS refit" : @"AS build";
   if (!rec.resources.empty()) [enc useResources:rec.resources.data() count:rec.resources.size() usage:MTLResourceUsageRead];
   if (refit)
@@ -1643,7 +1799,7 @@ bool MetalDevice::MakeScene(Structure* handle, const SceneInstance* instances, u
     desc.instanceDescriptorStride = sizeof(Instance);
     desc.instanceCount = n;
     desc.instancedAccelerationStructures = refs;
-    desc.usage = MTLAccelerationStructureUsagePreferFastBuild;
+    desc.usage = MTLAccelerationStructureUsageNone;
     if (allowRefit) desc.usage |= MTLAccelerationStructureUsageRefit;
     rec->scene = desc;
     const bool refit = allowRefit && !rebuild && old && old->scene.instanceCount == n &&
@@ -1899,6 +2055,14 @@ void MetalDevice::BeginFrame(const float clear[4]) {
     main_.draws = 0;
     compute_.reset();
     for (auto& t : storage_) t = nil;
+    if (drawsLast_ >= 20) ++worldFrames_;
+    profiling_ = (profileTarget_ > 0 && worldFrames_ == profileTarget_);
+    if (profiling_) {
+      profileEntries_.clear();
+      profileHasWork_ = false;
+      profileDraws_ = profileEncoders_ = profileSplits_ = profileUseRes_ = profileBindImg_ = 0;
+      lastMark_ = "begin";
+    }
     if (rayTracing_ && !emptyScene_) BuildScene(&emptyScene_, nullptr, 0);
     PassDesc window;
     window.window = true;
@@ -1924,8 +2088,28 @@ void MetalDevice::Timestamp() {
   }
 }
 
+void MetalDevice::FlushProfile(const char* label) {
+  if (!profiling_ || !cmd_ || !profileHasWork_) return;
+  Pause();
+  Command done = cmd_;
+  [done commit];
+  [done waitUntilCompleted];
+  const double ms = (done.GPUEndTime >= done.GPUStartTime) ? (done.GPUEndTime - done.GPUStartTime) * 1000.0 : 0.0;
+  profileEntries_.push_back({label ? label : "?", ms, profileDraws_, profileEncoders_});
+  profileHasWork_ = false;
+  profileDraws_ = 0;
+  profileEncoders_ = 0;
+  cmd_ = [queue_ commandBuffer];
+}
+
 void MetalDevice::Mark(const char* name) {
-  if (!cmd_ || !name || frame_->marks.size() >= 62) return;
+  if (!cmd_ || !name) return;
+  if (profiling_) {
+    FlushProfile(lastMark_);
+    lastMark_ = name;
+    return;
+  }
+  if (frame_->marks.size() >= 62) return;
   lastMark_ = name;
   // Splitting an active render pass on TBDR (Apple Silicon) flushes and reloads the full MSAA tile buffer.
   // Keep marks at encoder boundaries unless MOHO64_METAL_MARKS=1 requests per-mark pass splits.
@@ -2000,9 +2184,10 @@ void MetalDevice::EndFrame(std::vector<uint8_t>* capture, bool present) {
   @autoreleasepool {
     if (capture) capture->clear();
     if (!cmd_) return;
+    if (profiling_) FlushProfile(lastMark_);
     EndPass();
     drawsLast_ = main_.draws;
-    if (!frame_->marks.empty()) Timestamp();
+    if (!frame_->marks.empty() && !profiling_) Timestamp();
     std::vector<std::pair<Readback, std::vector<uint8_t>*>> reads;
     if (capture) {
       pending_ = {};
@@ -2024,6 +2209,28 @@ void MetalDevice::EndFrame(std::vector<uint8_t>* capture, bool present) {
       w->picture = nil;
     }
     if (!photo_ && present && width_ && height_ && layer_ && !Lost()) Show(back_, [layer_ nextDrawable]);
+    if (profiling_) {
+      profiling_ = false;
+      double total = 0;
+      std::unordered_map<std::string, double> byName;
+      int totEnc = 0;
+      for (const auto& e : profileEntries_) {
+        total += e.ms;
+        byName[e.label] += e.ms;
+        totEnc += e.encs;
+      }
+      std::vector<std::pair<std::string, double>> sorted(byName.begin(), byName.end());
+      std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+      std::fprintf(stderr, "=== METAL PROFILE worldFrame=%d %dx%d draws=%d encs=%d depthSplits=%d bindImg=%d useRes=%d feats=0x%x sum=%.2f ms ===\n",
+                   worldFrames_, width_, height_, drawsLast_, totEnc, profileSplits_, profileBindImg_, profileUseRes_, features_.load(), total);
+      for (const auto& [k, v] : sorted)
+        if (v >= 0.05) std::fprintf(stderr, "  %6.2f ms (%5.1f%%)  %s\n", v, total > 0 ? v * 100.0 / total : 0.0, k.c_str());
+      std::fprintf(stderr, "  --- chronological (>=0.15 ms) ---\n");
+      for (const auto& e : profileEntries_)
+        if (e.ms >= 0.15) std::fprintf(stderr, "  %6.2f ms  d=%4d e=%2d  %s\n", e.ms, e.draws, e.encs, e.label.c_str());
+      std::fprintf(stderr, "=== END METAL PROFILE ===\n");
+      std::fflush(stderr);
+    }
 
     auto garbage = std::make_shared<Garbage>();
     {
@@ -2070,6 +2277,7 @@ bool MetalDevice::Init(const DeviceDesc& desc, std::string* error) {
     TidyShaderCache(shaderCache_, desc.shaderCache.empty());
   }
   specializeShaders_ = !std::getenv("MOHO64_NO_SPECIALIZE");
+  if (const char* pf = std::getenv("MOHO64_METAL_PROFILE"); pf && *pf) profileTarget_ = std::atoi(pf);
   rayTracing_ = !desc.noRayTracing && device_.supportsRaytracing;
   if (!rayTracing_) rayReason_ = desc.noRayTracing ? "switched off by request" : "the GPU does not support Metal ray tracing";
   if (desc.cardMemoryMB > 0) memory_ = uint64_t(desc.cardMemoryMB) << 20;

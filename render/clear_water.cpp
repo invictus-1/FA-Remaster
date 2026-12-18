@@ -117,8 +117,12 @@ constexpr char kSlope[] = R"hlsl(    // [clearwater] the short waves from a seco
       const float2 turn = float2(0.342, 0.940);  // (its cosine and sine)
       float2 uv2 = float2(dot(xz, turn), dot(xz, float2(-turn.y, turn.x))) * oceanCascade[c].x + 0.37;
       float2 gx2 = float2(dot(gx, turn), dot(gx, float2(-turn.y, turn.x))), gy2 = float2(dot(gy, turn), dot(gy, float2(-turn.y, turn.x)));
-      float4 s2 = oceanSlope[c].SampleGrad(samplerAniso, uv2, gx2, gy2);
-      [branch] if (sampleShare < 1) s2 = lerp(OceanSmoothly(oceanSlope[c], uv2), s2, saturate(sampleShare * 2 - 1));
+      float4 s2;
+      [branch] if (sampleShare <= 0.5) s2 = OceanSmoothly(oceanSlope[c], uv2);
+      else {
+        s2 = oceanSlope[c].SampleGrad(samplerAniso, uv2, gx2, gy2);
+        [branch] if (sampleShare < 1) s2 = lerp(OceanSmoothly(oceanSlope[c], uv2), s2, sampleShare * 2 - 1);
+      }
       float2 back = float2(s2.x * turn.x - s2.y * turn.y, s2.x * turn.y + s2.y * turn.x);
       float wide = (max(s2.z - s2.x * s2.x, 0) + max(s2.w - s2.y * s2.y, 0)) * 0.5;
       float second = lerp(0.35, 0.80, crossing), first = sqrt(1 - second * second);

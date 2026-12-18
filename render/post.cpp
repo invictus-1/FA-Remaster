@@ -347,8 +347,9 @@ bool Post::Init(std::string* error) {
 
 void Post::BeginScene(int width, int height, const float clearColor[4]) {
   if (width != width_ || height != height_ || !color_) {
-    for (gfx::Texture t : {color_, depth_, drawn_, behind_, ldr_, opaque_, reactive_, composition_, animated_})
+    for (gfx::Texture t : {color_, depth_, depthCopy_, drawn_, behind_, ldr_, opaque_, reactive_, composition_, animated_})
       if (t) device_->Destroy(t);
+    depthCopy_ = {};
     drawn_ = {};
     behind_ = {};
     ldr_ = {};
@@ -391,6 +392,7 @@ bool Post::CopyBehind() {
     device_->Resolve(drawn_, behind_);
     return true;
   }
+  if (device_->SupportsTextureCopy() && device_->CopyTexture(color_, behind_)) return true;
   // (one sample a pixel: nothing to resolve, the picture copied by drawing it)
   if (!copy_) return false;
   gfx::PassDesc pass;
@@ -402,6 +404,19 @@ bool Post::CopyBehind() {
   device_->Draw(3);
   device_->SetTexture(0, {});
   return true;
+}
+
+bool Post::CopyDepth() {
+  if (!depth_ || drawn_ || !device_->SupportsTextureCopy()) return false;
+  if (!depthCopy_) {
+    gfx::TargetDesc td;
+    td.width = width_;
+    td.height = height_;
+    td.format = gfx::Format::D32;
+    depthCopy_ = device_->CreateTarget(td);
+    if (!depthCopy_) return false;
+  }
+  return device_->CopyTexture(depth_, depthCopy_);
 }
 
 void Post::KeepOpaque() {

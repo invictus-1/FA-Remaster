@@ -165,6 +165,8 @@ class LoadingDevice final : public gfx::Device {
   void BeginFrame(const float clearColor[4]) override;
   void BeginPass(const gfx::PassDesc& pass) override;
   void Resolve(gfx::Texture from, gfx::Texture to) override;
+  bool SupportsTextureCopy() const override { return real_->SupportsTextureCopy(); }
+  bool CopyTexture(gfx::Texture from, gfx::Texture to) override;
   void SetPipeline(gfx::Pipeline pipeline) override {
     if (Recording()) return Keep(kSetPipeline, pipeline.id);  // [warmtarget]
     if (warming_ && !real_->PipelineReady(pipeline)) {  // (a warm frame: not waited for; what it draws left out)
@@ -286,7 +288,7 @@ class LoadingDevice final : public gfx::Device {
   // over copied into `bytes` (constants, contents, rectangles), the passes and the scene's instances beside
   enum Op : uint8_t {
     kSetPipeline, kSetConstants, kSetTexture, kSetStorage, kDispatch, kSetVertexBuffer, kSetIndexBuffer, kSetShaderBuffer, kDraw,
-    kDrawIndexed, kBeginPass, kResolve, kMark, kUpdateBuffer, kWriteBuffer, kUpdateTexture, kBuildScene, kSetScene, kSetSceneBuilt,
+    kDrawIndexed, kBeginPass, kResolve, kCopyTexture, kMark, kUpdateBuffer, kWriteBuffer, kUpdateTexture, kBuildScene, kSetScene, kSetSceneBuilt,
     kDestroyBuffer, kDestroyTexture, kDestroyPipeline, kDestroyStructure
   };
   struct Call {

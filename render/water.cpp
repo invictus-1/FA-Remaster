@@ -324,7 +324,7 @@ bool RayMeets(float3 from, float3 d, float tMin, float tMax, uint mask, uint see
   ray.Direction = d;
   ray.TMin = tMin;
   ray.TMax = tMax;
-  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   q.TraceRayInline(scene, RAY_FLAG_NONE, mask, ray);
   while (q.Proceed())
     if (RayTakesLeaf(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), seed)) q.CommitNonOpaqueTriangleHit();
@@ -439,8 +439,22 @@ float4 WetBeach(float2 pixel, float3 bed, float grain, inout uint coverage) {
   R = normalize(R);
   float fresnel = 0.02 + 0.98 * pow(1 - saturate(dot(-toPixel, n)), 5);
   float3 mirror = skyZenith.w > 0.5 ? ComputedSky(R) : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
-  float3 air = ThroughAirTo(0, bed);
-  c = lerp(c, ThroughAirTo(mirror, bed), fresnel * (0.04 * wet + 0.6 * film));
+  float4 airBed;
+  [branch] if (air.x > 0.5) {
+    airBed = AirAt(bed);
+  } else {
+    float bedDist = length(bed - cameraPosition);
+    float3 a0 = ThroughAir(0, bedDist);
+    float3 a1 = ThroughAir(1, bedDist);
+    float lost = MistLost(bed);
+    if (lost > 0) {
+      float3 mc = MistColor();
+      a0 = lerp(a0, mc, lost);
+      a1 = lerp(a1, mc, lost);
+    }
+    airBed = float4(a0, a1.x - a0.x);
+  }
+  c = lerp(c, mirror * airBed.a + airBed.rgb, fresnel * (0.04 * wet + 0.6 * film));
   float shadow = SunShadow(bed, s.up) * CloudShadow(bed);
   float3 H = normalize(sunDirection - toPixel);
   float rough = lerp(0.3, 0.12, film);
@@ -449,7 +463,7 @@ float4 WetBeach(float2 pixel, float3 bed, float grain, inout uint coverage) {
   float D = a2 / (3.14159 * dd * dd);
   float F = 0.02 + 0.98 * pow(1 - saturate(dot(H, -toPixel)), 5);
   float spec = min(D * F * saturate(dot(n, sunDirection)) / (4 * max(dot(n, -toPixel), 0.05)), 20);
-  c += ThroughAirTo(SunOnWater() * (spec * 0.7 * film * (1 - groundWet) * shadow), bed) - air;
+  c += SunOnWater() * (spec * 0.7 * film * (1 - groundWet) * shadow * airBed.a);
   return float4(c, 1);
 }
 #endif
@@ -532,11 +546,28 @@ float LiveWash(OceanHullNear hull, float3 world, float grain, float lace, float 
 }
 #endif
 
-float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
+bool WaterAllQuad(bool b) {
+  uint v = b ? 1u : 0u;
+  return (v & QuadReadAcrossX(v) & QuadReadAcrossY(v) & QuadReadAcrossDiagonal(v)) != 0u;
+}
+
+#if SAMPLES > 1
+#define WATER_COV_ARG , out uint coverage : SV_Coverage
+#define WATER_COV_LOCAL
+#else
+#define WATER_COV_ARG
+#define WATER_COV_LOCAL uint coverage = 0;
+#endif
+float4 PS(VOut i WATER_COV_ARG) : SV_Target {
+  WATER_COV_LOCAL
   // where in the pixel the water is in front (a nearer thing has the larger depth)
   int2 pixel = int2(i.position.xy);
   coverage = 0;
   float depthBehind = 1;
+#if SAMPLES == 1 && defined(WATER_HW_DEPTH)
+  depthBehind = SCENE_DEPTH(pixel, 0);
+  coverage = (depthBehind <= i.position.z) ? 1u : 0u;
+#else
   for (int s = 0; s < SAMPLES; ++s) {
     float d = SCENE_DEPTH(pixel, s);
     if (d <= i.position.z) {
@@ -544,6 +575,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       depthBehind = min(depthBehind, d);
     }
   }
+#endif
+  if (WaterAllQuad(coverage == 0)) { discard; return 0; }
   if (coverage == 0) discard;
 #if SURF
   // [surf] the sheet lies higher by kSurfRise, for the run-up; all else is worked out where it lies without the surf (so
@@ -768,44 +801,6 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
 #endif
 
-  // the light on the water
-  float shadow = SunShadow(i.world, float3(0, 1, 0)) * CloudShadow(i.world);
-  float3 sunLight = SunOnWater();
-  float3 skyLight = skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : sunLight * 0.3;
-  float3 light = skyLight + sunLight * (saturate(sunDirection.y) * 0.6 * shadow);
-#if RIPPLES
-  // (the ripples' relief in the sun: their sides toward it a little brighter, those away from it darker; from the
-  // game's height, looking down into the water, this is most of what shows of them)
-  // ([shipwaves] the ships' part of them stronger, and under a storm's clouds too, by the sky's brighter side; `overcast`:
-  // the clouds' shadow alone, under a closed sky: not a hull's or a cliff's on a fair day)
-  float shipRelief = shipWaves * (1 - 0.75 * shipFoam), overcast = 0;
-  float sunny = shadow;
-  [branch] if (shipWaves > 0 || shipFoam > 0) {  // (in a branch: without ships' waves the same numbers to the last bit)
-    overcast = (1 - CloudShadow(i.world)) * smoothstep(0.6, 0.9, skyClouds.x);
-    sunny = shadow * (1 + 1.5 * shipRelief) + overcast * 3.0 * shipRelief;
-  }
-  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * sunny, -0.45, 0.45);
-#endif
-  // [relief] (Ocean::relief: oceanLook5.x) the water's own colour lit by the waves' faces: those toward the sun (by night the
-  // moon) take more of its light and those away from it less (the cosine on the face, `relief` of the way from the level
-  // water's), the sky's light a little more on the side it comes from; on the whole as before. From above nothing else showed
-  // the waves when the sun was low or behind a cloud: the sky's mirror image is a fiftieth of what is seen there, and a low
-  // sun's glint cannot reach an eye looking down (Chris's second test, 2026-11-04: "Can't even tell its water").
-  float3 bodyLight = light;
-#if OCEAN
-  [branch] if (oceanLook5.x > 0) {
-    float3 face = normalize(float3(-ocean.slope.x, 1, -ocean.slope.y));
-    float sunFace = lerp(saturate(sunDirection.y), saturate(dot(face, sunDirection)), oceanLook5.x);
-    float skyFace = oceanLook5.x * 0.5 * clamp(dot(face.xz, normalize(sunDirection.xz + 1e-5)), -0.5, 0.5);
-    bodyLight += skyLight * skyFace + sunLight * ((sunFace - saturate(sunDirection.y)) * 0.6 * shadow);
-  }
-#endif
-  // lamps and flashes near the water: their light on its body and foam, and their glint on its waves
-#if RAYS
-  rayLightsAtMost = 2;  // (two rays for the small lights' shadows on the water; lighting.h, SmallLightsTraced)
-#endif
-  float3 lamps = SmallLights(i.world, N, -toPixel, float3(0.5, 0.5, 0.5), float3(0.04, 0.04, 0.04), 0.0016, 0.1, saturate(dot(N, -toPixel)) + 1e-4);
-
   // what is behind, straight on and bent by the waves; the bending is left out where it would
   // bring in something that stands in front of the water
   float3 bed = WorldAt(i.position.xy, depthBehind);
@@ -839,7 +834,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     coverage = 0;
     discard;
   }
-#if SURF
+#if SURF && SAMPLES > 1
   // [surf] (with the sheet higher, a sample of the land just above the water passed the test at the start: only the
   // samples whose ground the water covers now are kept, so that the waterline's edge stays where it was)
   [unroll] for (int k = 0; k < SAMPLES; ++k)
@@ -848,6 +843,35 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     }
   if (coverage == 0) discard;
 #endif
+
+  // the light on the water (evaluated after early discard / WetBeach)
+  float shadow = SunShadow(i.world, float3(0, 1, 0)) * CloudShadow(i.world);
+  float3 sunLight = SunOnWater();
+  float3 skyLight = skyZenith.w > 0.5 ? SkyAmbient(float3(0, 1, 0)) : sunLight * 0.3;
+  float3 light = skyLight + sunLight * (saturate(sunDirection.y) * 0.6 * shadow);
+#if RIPPLES
+  float shipRelief = shipWaves * (1 - 0.75 * shipFoam), overcast = 0;
+  float sunny = shadow;
+  [branch] if (shipWaves > 0 || shipFoam > 0) {
+    overcast = (1 - CloudShadow(i.world)) * smoothstep(0.6, 0.9, skyClouds.x);
+    sunny = shadow * (1 + 1.5 * shipRelief) + overcast * 3.0 * shipRelief;
+  }
+  light *= 1 + clamp(dot(rippleTilt, normalize(sunDirection.xz + 1e-5)) * saturate(sunDirection.y * 4) * sunny, -0.45, 0.45);
+#endif
+  float3 bodyLight = light;
+#if OCEAN
+  [branch] if (oceanLook5.x > 0) {
+    float3 face = normalize(float3(-ocean.slope.x, 1, -ocean.slope.y));
+    float sunFace = lerp(saturate(sunDirection.y), saturate(dot(face, sunDirection)), oceanLook5.x);
+    float skyFace = oceanLook5.x * 0.5 * clamp(dot(face.xz, normalize(sunDirection.xz + 1e-5)), -0.5, 0.5);
+    bodyLight += skyLight * skyFace + sunLight * ((sunFace - saturate(sunDirection.y)) * 0.6 * shadow);
+  }
+#endif
+  // lamps and flashes near the water: their light on its body and foam, and their glint on its waves
+#if RAYS
+  rayLightsAtMost = 2;  // (two rays for the small lights' shadows on the water; lighting.h, SmallLightsTraced)
+#endif
+  float3 lamps = SmallLights(i.world, N, -toPixel, float3(0.5, 0.5, 0.5), float3(0.04, 0.04, 0.04), 0.0016, 0.1, saturate(dot(N, -toPixel)) + 1e-4);
 #if WINTER
   // winter water (winter_water.h): slush and thin ice along the shore, on which the waves are stilled
   WinterIce ice = WinterShore(xz, bed.y, water.r, grain, lace);
@@ -1327,16 +1351,20 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       marchR = normalize(marchR);
     }
     float2 atBefore = i.position.xy * viewport.zw;
+    const float4 clip0 = mul(viewProj, float4(p, 1));
+    const float4 clipD = mul(viewProj, float4(marchR, 0));
+    float tRay = 0;
     for (int k = first; k < 14; ++k) {
 #if OCEAN
       if (k == 0) stride = 1.2;
       float stepped = stride;
 #endif
-      p += marchR * stride;
+      tRay += stride;
       stride *= 1.35;
-      float4 c = mul(viewProj, float4(p, 1));
+      float4 c = clip0 + clipD * tRay;
       if (c.w <= 0) break;
-      float2 at = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+      float invW = 1.0 / c.w;
+      float2 at = float2(c.x * invW * 0.5 + 0.5, 0.5 - c.y * invW * 0.5);
       if (any(at < 0) || any(at > 1)) {
         if (marchAlone && at.y < 0 && atBefore.y > 0) {  // (over the picture's top: where it crossed the edge)
           float2 edgeAt = float2(lerp(atBefore.x, at.x, atBefore.y / (atBefore.y - at.y)), 0.5 * viewport.w);
@@ -1344,7 +1372,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
           // (only land that stands CLOSE ahead of the ray where it leaves, against how far the ray has come: a cliff
           // rising out of the picture before a low eye. Land far beyond the edge, a low island at the picture's top
           // behind a far sea, is not what the ray meets: taken for it, the sea got pale blocks with upright edges)
-          float gone = length(p - i.world), ahead = cameraBack.w / max(thereEdge, 1e-6) - cameraBack.w / max(c.z / c.w, 1e-6);
+          float gone = tRay, ahead = cameraBack.w / max(thereEdge, 1e-6) - cameraBack.w / max(c.z * invW, 1e-6);
           if (edgeAt.x > 0 && edgeAt.x < 1 && thereEdge > 0 && ahead > -1)
             mirror = lerp(mirror, behind.SampleLevel(samplerLinearClamp, edgeAt, 0).rgb,
                           saturate(min(edgeAt.x, 1 - edgeAt.x) * 10) * saturate((200 - gone) / 80) * saturate(1 - ahead / (0.5 * gone + 1)));
@@ -1353,7 +1381,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       }
       atBefore = at;
       float there = SCENE_DEPTH(int2(at * viewport.xy), 0);
-      float here = c.z / c.w;
+      float here = c.z * invW;
       if (there > here) {  // the picture has something nearer than this place on the way: it is what is mirrored
         float gap = cameraBack.w / here - cameraBack.w / there;
         float slack = stride * 2 + 1;
@@ -1363,24 +1391,26 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
         // fast, and a step's end well past a hull, where the hull's side high up showed through, was taken for where the
         // ray met it)
         {
-          float3 inFront = p - marchR * stepped, atBack = p;
-          for (int j = 0; j < 6; ++j) {
-            float3 m = (inFront + atBack) * 0.5;
-            float4 cm = mul(viewProj, float4(m, 1));
-            float2 atm = float2(cm.x / cm.w * 0.5 + 0.5, 0.5 - cm.y / cm.w * 0.5);
-            if (SCENE_DEPTH(int2(min(saturate(atm) * viewport.xy, viewport.xy - 1)), 0) > cm.z / cm.w) atBack = m; else inFront = m;
+          float tIn = tRay - stepped, tBack = tRay;
+          [unroll] for (int j = 0; j < 6; ++j) {
+            float tm = (tIn + tBack) * 0.5;
+            float4 cm = clip0 + clipD * tm;
+            float invWm = 1.0 / cm.w;
+            float2 atm = float2(cm.x * invWm * 0.5 + 0.5, 0.5 - cm.y * invWm * 0.5);
+            if (SCENE_DEPTH(int2(min(saturate(atm) * viewport.xy, viewport.xy - 1)), 0) > cm.z * invWm) tBack = tm; else tIn = tm;
           }
-          c = mul(viewProj, float4(atBack, 1));
-          at = float2(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+          c = clip0 + clipD * tBack;
+          invW = 1.0 / c.w;
+          at = float2(c.x * invW * 0.5 + 0.5, 0.5 - c.y * invW * 0.5);
           there = SCENE_DEPTH(int2(min(saturate(at) * viewport.xy, viewport.xy - 1)), 0);
-          here = c.z / c.w;
+          here = c.z * invW;
           gap = cameraBack.w / here - cameraBack.w / there;
-          slack = length(atBack - inFront) * 2 + clamp(distance / 200, 0.02, 0.3);  // (what the ray passes behind is not met)
+          slack = (tBack - tIn) * 2 + clamp(distance / 200, 0.02, 0.3);  // (what the ray passes behind is not met)
         }
 #endif
         if (gap < slack) {
           float2 edge = min(at, 1 - at);
-          float seen = saturate(min(edge.x, edge.y) * 10) * (marchAlone ? saturate((200 - length(p - i.world)) / 80) : 1 - max(k, 0) / 14.0);  // ([reflblot] its short steps first)
+          float seen = saturate(min(edge.x, edge.y) * 10) * (marchAlone ? saturate((200 - tRay) / 80) : 1 - max(k, 0) / 14.0);  // ([reflblot] its short steps first)
           float3 met = behind.SampleLevel(samplerLinearClamp, at, 0).rgb;
           [branch] if (marchAlone) {  // [seamirror] (read softly: eight more taps round the place)
             float2 r = (6.0 / 1080.0) * float2(viewport.y * viewport.z, 1);
@@ -1555,7 +1585,8 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   // (the modern look's water reads the scene's depth: several samples a pixel, or one. Without ripples, winter and the
   // surf its source is the same as it ever was, but for [shore] the glint's block, water_glint.h, read only with
   // World::waterDetail.)
-  std::string modern = std::string(ripples ? "#define RIPPLES 1\n" : "") + (winter ? "#define WINTER 1\n" : "") + (surf ? "#define SURF 1\n" : "") +
+  const bool hwDepth = gSceneSamples == 1 && device_->SupportsTextureCopy();
+  std::string modern = std::string(hwDepth ? "#define WATER_HW_DEPTH 1\n" : "") + (ripples ? "#define RIPPLES 1\n" : "") + (winter ? "#define WINTER 1\n" : "") + (surf ? "#define SURF 1\n" : "") +
                        (surf && wet ? "#define SURF_WET 1\n" : "") +  // [shore]
                        (ocean ? "#define OCEAN 1\n" : "") +           // [ocean]
                        (ocean && lift ? "#define LIFT 1\n" : "") +    // [lift]
@@ -1575,12 +1606,19 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
-  const std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
+  std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)
   ApplySetonsAstraMisc(&modern, AstraMiscPart::kWater, astraMap);  // [setonsastra] (nothing when off)
   ApplyShoreFoam(&modern, shoreFoam);  // [m1foam] (nothing when off)
   ApplyClearWater(&modern, clearWaterBuilt_, ocean);  // [clearwater] (nothing when off)
+  auto addEarly = [&](std::string* src) {
+    if (!hwDepth) return;
+    const size_t pos = src->find("float4 PS(VOut i WATER_COV_ARG)");
+    if (pos != std::string::npos) src->insert(pos, "[earlydepthstencil]\n");
+  };
+  addEarly(&modern);
+  addEarly(&plain);
   gfx::PipelineDesc pd;
   pd.name = winter ? (ripples ? "water, modern, ripples, winter" : "water, modern, winter") : ripples ? "water, modern, ripples" : "water, modern";
   if (surf) pd.name = winter ? (ripples ? "water, modern, ripples, winter, surf" : "water, modern, winter, surf") : ripples ? "water, modern, ripples, surf" : "water, modern, surf";
@@ -1596,8 +1634,8 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   pd.colorFormat = kSceneFormat;
   pd.samples = gSceneSamples;
   pd.alphaWrite = false;
-  pd.depthTest = false;
-  pd.depthTarget = false;
+  pd.depthTest = hwDepth;
+  pd.depthTarget = hwDepth;
   gfx::Pipeline made = device_->CreatePipeline(pd, error);
   if (made || modern == plain) return made;
   // [splicefall] (what was laid into the source does not compile: the water as it is without it, not no water at all)
