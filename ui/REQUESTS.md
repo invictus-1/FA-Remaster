@@ -56,6 +56,15 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
+### 102. The first-start recommendation with texture streaming (2026-12-18; not blocking)
+
+`SuggestedByMemory` (world_picture.cpp: 7800 / 5300 / 3350 MB) does not know streaming, which is on by default now.
+The options' strip and the recommendation then disagree: at a 4 GB card the recommendation says Low textures while the
+estimate says High fits with streaming on (3.2 GB needed at 1080p); at 8 GB it says Medium while High needs about
+4.3 GB. Asked: the suggestion with the player's streaming (a side argument, or the thresholds measured with it on), so
+that the recommendation follows what the estimate says. The ui then passes the option (memory_strip.lua's
+recommendation, moho64ui_SuggestedPreset).
+
 ### 101. DONE by the renderer 12-18 (render 19474800, `CardMemoryChoice::textureStreaming`; the ui passes the option, memory_strip.lua): The card memory estimate with texture streaming (2026-12-18; not blocking)
 
 Texture Streaming is a player option now (remaster_texture_streaming, on by default; the ui gives your SetTextureStreaming
