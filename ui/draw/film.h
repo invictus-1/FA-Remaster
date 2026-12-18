@@ -57,6 +57,8 @@ class FilmPlayer {
     double decodeMsMax = 0;         // the longest decode of one picture (ms)
     double seekMsMax = 0;           // the longest start again (ms)
     int slowed = 0;                 // times the clock waited for the decoder
+    bool hardware = false;          // decoded on the video card (else on the processor)
+    std::string cardWhy;            // why not on the card ("": it is)
     bool videoFailed = false;
     std::string why;                // the video's failure ("": none)
   };

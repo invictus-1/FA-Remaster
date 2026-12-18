@@ -4569,6 +4569,7 @@ void GameSession::PushWindowInfo(lua_State* L) const {
     num("filmSkipped", static_cast<double>(n.skipped)), num("filmLoops", n.loops), num("filmSlowed", n.slowed);
     num("filmDecodeMs", n.decodeMsMax), num("filmSeekMs", n.seekMsMax);
     str("filmWhy", n.why);
+    boolean("filmHardware", n.hardware);
   }
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!windowPicture_) return;
@@ -4651,8 +4652,9 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
         Logf(LogLevel::Info, "moho64ui: the menu's film: its still shown after %.3f s (%dx%d)", s, filmW, filmH);
       } else {
         const FilmPlayer::Numbers n = film_->Stats();
-        Logf(LogLevel::Info, "moho64ui: the menu's film: its first picture shown after %.3f s (%dx%d, %.2f frames a second, %.1f s long)", s,
-             filmW, filmH, n.frameRate, n.duration);
+        Logf(LogLevel::Info, "moho64ui: the menu's film: its first picture shown after %.3f s (%dx%d, %.2f frames a second, %.1f s long; decoded %s%s)",
+             s, filmW, filmH, n.frameRate, n.duration, n.hardware ? "on the video card" : "on the processor: ",
+             n.hardware ? "" : n.cardWhy.c_str());
         filmFirstLogged_ = true;
       }
     }

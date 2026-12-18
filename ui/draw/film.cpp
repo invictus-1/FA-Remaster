@@ -24,6 +24,8 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <d3d11.h>
+#include <d3d10.h>
 #endif
 
 namespace moho::ui {
@@ -38,6 +40,8 @@ struct MediaFoundation {
   HRESULT(WINAPI* createAttributes)(IMFAttributes**, UINT32) = nullptr;
   HRESULT(WINAPI* createMediaType)(IMFMediaType**) = nullptr;
   HRESULT(WINAPI* createReader)(LPCWSTR, IMFAttributes*, IMFSourceReader**) = nullptr;
+  HRESULT(WINAPI* createManager)(UINT*, IMFDXGIDeviceManager**) = nullptr;  // (the video card's decoder: optional)
+  PFN_D3D11_CREATE_DEVICE createDevice = nullptr;
   bool ok = false;
 };
 const MediaFoundation& Mf() {
@@ -50,6 +54,9 @@ const MediaFoundation& Mf() {
     m.createAttributes = reinterpret_cast<decltype(m.createAttributes)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateAttributes")));
     m.createMediaType = reinterpret_cast<decltype(m.createMediaType)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateMediaType")));
     m.createReader = reinterpret_cast<decltype(m.createReader)>(reinterpret_cast<void*>(GetProcAddress(rw, "MFCreateSourceReaderFromURL")));
+    m.createManager = reinterpret_cast<decltype(m.createManager)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateDXGIDeviceManager")));
+    if (HMODULE d3d = LoadLibraryW(L"d3d11.dll"))
+      m.createDevice = reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(reinterpret_cast<void*>(GetProcAddress(d3d, "D3D11CreateDevice")));
     m.ok = m.startup && m.shutdown && m.createAttributes && m.createMediaType && m.createReader;
     return m;
   }();
@@ -216,19 +223,55 @@ void FilmPlayer::Run() {
   std::string why;
   std::wstring path(video_.size() + 1, L'\0');
   path.resize(static_cast<size_t>(std::max(0, MultiByteToWideChar(CP_UTF8, 0, video_.c_str(), -1, path.data(), static_cast<int>(path.size())) - 1)));
-  if (FAILED(mf.createAttributes(&attributes, 1)) || FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE))) {
-    why = "Media Foundation's attributes could not be made";
-  } else if (FAILED(mf.createReader(path.c_str(), attributes, &reader))) {
-    why = "the video cannot be opened (" + video_ + ")";
-  } else {
+  // The video card's decoder first (a Direct3D 11 device of the player's own, handed to Media Foundation: the decode and
+  // the turn to 32-bit pixels on the card, the pixels read back); else Windows' own decoder on the processor
+  // (MOHO64UI_FILM_SOFTWARE=1 asks for it).
+  ID3D11Device* device = nullptr;
+  IMFDXGIDeviceManager* manager = nullptr;
+  bool hardware = false;
+  auto open = [&](bool onCard) -> std::string {
+    release(type), release(reader), release(attributes);
+    if (onCard) {
+      if (!mf.createManager || !mf.createDevice) return "no video card decoder interface";
+      const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
+      if (FAILED(mf.createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                 levels, 4, D3D11_SDK_VERSION, &device, nullptr, nullptr)))
+        return "no Direct3D 11 device with video";
+      ID3D10Multithread* threads = nullptr;
+      if (SUCCEEDED(device->QueryInterface(__uuidof(ID3D10Multithread), reinterpret_cast<void**>(&threads))))
+        threads->SetMultithreadProtected(TRUE), threads->Release();
+      UINT token = 0;
+      if (FAILED(mf.createManager(&token, &manager)) || FAILED(manager->ResetDevice(device, token))) return "the device could not be handed over";
+    }
+    if (FAILED(mf.createAttributes(&attributes, 3))) return "Media Foundation's attributes could not be made";
+    if (onCard) {
+      attributes->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, manager);
+      attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+      attributes->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);
+    } else {
+      attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    }
+    if (FAILED(mf.createReader(path.c_str(), attributes, &reader))) return "the video cannot be opened (" + video_ + ")";
     reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
     reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), TRUE);
     if (FAILED(mf.createMediaType(&type)) || FAILED(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
         FAILED(type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
         FAILED(reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, type)))
-      why = "the video's pictures cannot be had as 32-bit pixels (no decoder for it on this PC?)";
-    else if (!readType())
-      why = "the video has no picture size";
+      return "the video's pictures cannot be had as 32-bit pixels (no decoder for it on this PC?)";
+    if (!readType()) return "the video has no picture size";
+    return "";
+  };
+  const bool software = std::getenv("MOHO64UI_FILM_SOFTWARE") && std::string(std::getenv("MOHO64UI_FILM_SOFTWARE")) == "1";
+  std::string cardWhy = software ? "MOHO64UI_FILM_SOFTWARE=1" : open(true);
+  hardware = cardWhy.empty();
+  if (!hardware) {
+    release(manager), release(device);
+    why = open(false);
+  }
+  {
+    std::lock_guard<std::mutex> g(lock_);
+    numbers_.hardware = hardware;
+    numbers_.cardWhy = cardWhy;
   }
   long long duration = 0;
   if (why.empty()) {
@@ -294,19 +337,32 @@ void FilmPlayer::Run() {
     Frame f = TakeFree();
     const size_t rowBytes = static_cast<size_t>(width) * 4, skipBytes = static_cast<size_t>(offsetX) * 4;
     const size_t absStride = static_cast<size_t>(stride < 0 ? -stride : stride);
-    if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && SUCCEEDED(buffer->Lock(&bytes, nullptr, &length)) &&
-        length >= absStride * (codedH - 1) + skipBytes + rowBytes) {
+    // (a picture on the card: its rows as they lie, Lock2D's first row and step; else one block in memory, the type's step)
+    IMF2DBuffer* plane = nullptr;
+    LONG pitch = 0;
+    bool locked2d = false, locked = false;
+    if (SUCCEEDED(sample->GetBufferByIndex(0, &buffer)) && SUCCEEDED(buffer->QueryInterface(__uuidof(IMF2DBuffer), reinterpret_cast<void**>(&plane))) &&
+        SUCCEEDED(plane->Lock2D(&bytes, &pitch)))
+      locked2d = true;
+    else {
+      release(plane), release(buffer);
+      locked = SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && SUCCEEDED(buffer->Lock(&bytes, nullptr, &length));
+      if (locked && length < absStride * (codedH - 1) + skipBytes + rowBytes) buffer->Unlock(), locked = false;
+    }
+    if (locked2d || locked) {
       f.pixels.resize(static_cast<size_t>(width) * height);
       f.width = width, f.height = height;
       for (int y = 0; y < height; ++y) {
         // (a negative row step: the rows from the bottom)
         const int line = offsetY + y;
-        const BYTE* row = bytes + absStride * static_cast<size_t>(stride < 0 ? codedH - 1 - line : line) + skipBytes;
+        const BYTE* row = locked2d ? bytes + static_cast<ptrdiff_t>(pitch) * line + skipBytes
+                                   : bytes + absStride * static_cast<size_t>(stride < 0 ? codedH - 1 - line : line) + skipBytes;
         uint32_t* to = f.pixels.data() + static_cast<size_t>(y) * width;
         std::memcpy(to, row, rowBytes);
         for (int x = 0; x < width; ++x) to[x] |= 0xff000000u;  // (the fourth byte is not alpha: opaque)
       }
-      buffer->Unlock();
+      if (locked2d) plane->Unlock2D();
+      else buffer->Unlock();
       f.time = base + time - origin;
       ++framesThisRound;
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -315,6 +371,7 @@ void FilmPlayer::Run() {
       ++numbers_.decoded;
       numbers_.decodeMsMax = std::max(numbers_.decodeMsMax, ms);
     }
+    release(plane);
     release(buffer);
     release(sample);
   }
@@ -322,6 +379,8 @@ void FilmPlayer::Run() {
   release(type);
   release(reader);
   release(attributes);
+  release(manager);
+  release(device);
   mf.shutdown();
   if (SUCCEEDED(com)) CoUninitialize();
 #else
