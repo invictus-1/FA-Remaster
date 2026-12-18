@@ -151,6 +151,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
   settle(30, &median, &longest);
   printf("render: --load-test: %s shown: frames %.2f ms (the median), longest %.2f ms, card %.0f MB\n", s.openFirst ? s.mapA.c_str() : "the interface alone",
          median, longest, Mb(picture.LastStats().cardBytes));
+  const long long alone = picture.LastStats().cardBytes;  // [letgo] (what the card holds with no world: --load-let-go's measure)
 
   // [backdrop] --load-backdrop: a made-up picture the loading film's size (1280x1024: bands of colour, a ring in the
   // middle, its edge marked) on the black of no world, then over the first map at half strength, tinted, its frames
@@ -406,7 +407,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
   // [letgo] --load-let-go: the world shown let go of, the card's memory before and after its frames (written: _letgo.png,
   // the backdrop and the interface alone), then the first map begun again as in a picture just opened (_after_letgo.png)
   if (s.letGo) {
-    // (the system's count of what this program has on the card, CardMemory: LastStats' is taken only with a world drawn)
+    // (the system's count of what this program has on the card, CardMemory, and the device's own of what it has made)
     const double held = picture.CardMemory().usedMB;
     const long long heldOwn = picture.LastStats().cardBytes;  // (and the device's own count of what it has made)
     if (s.backdrop >= 0) picture.SetBackdrop(testPicture.data(), bw, bh, bw, fit, false);  // (as the menu's film: the backdrop over no world)
@@ -422,13 +423,13 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
     while (Ms(letting, Clock::now()) < 4000) after.push_back(frame(false));
     std::sort(after.begin(), after.end());
     printf("render: --load-test: the world let go of (LetGoOfWorld %.2f ms): card %.0f MB used before, %.0f MB four seconds after (the device's own count %.0f MB, "
-           "then %.0f MB); %zu frames meanwhile, %.2f ms the median, longest %.2f ms\n",
-           callMs, held, picture.CardMemory().usedMB, Mb(heldOwn), Mb(picture.LastStats().cardBytes), after.size(), after.empty() ? 0.0 : after[after.size() / 2],
-           after.empty() ? 0.0 : after.back());
-    double median = 0, longest = 0;
+           "then %.0f MB; %.0f MB with the interface alone at the start); %zu frames meanwhile, %.2f ms the median, longest %.2f ms\n",
+           callMs, held, picture.CardMemory().usedMB, Mb(heldOwn), Mb(picture.LastStats().cardBytes), Mb(alone), after.size(),
+           after.empty() ? 0.0 : after[after.size() / 2], after.empty() ? 0.0 : after.back());
     write("letgo");
     if (s.backdrop >= 0) picture.SetBackdrop(nullptr, 0, 0, 0, fit, false);
     const Clock::time_point begun = Clock::now();
+    error.clear();
     if (!picture.BeginMap(s.mapA)) {
       fprintf(stderr, "render: --load-test: BeginMap(%s) after LetGoOfWorld refused\n", s.mapA.c_str());
       return 1;

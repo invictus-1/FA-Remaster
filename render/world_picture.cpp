@@ -805,6 +805,8 @@ bool WorldPicture::LetGoOfWorld() {
   m.ForgetWorld();  // (the views' pictures let go of while the world they drew is still there, as SwapMap does)
   m.shownPath.clear();  // [devicelost] (no world to open again on a new device)
   m.shownBefore = {};
+  m.sessionArmies.reset();  // [session] (a reading of the game shown, which GameStarted would take: none now)
+  if (!m.device->Lost()) m.device->SetPhotoWindow(-1, -1);  // (the minimap's picture the device keeps: let go of; a warm frame makes it again)
   m.LetGo(std::move(old), std::move(oldDevice));
   return true;
 }
