@@ -22,6 +22,7 @@
 #include "ground.h"
 #include "gfx.h"
 #include "hitch_log.h"  // [bgload]
+#include "hang_dump.h"  // [stalldump]
 #include "photo.h"
 #include "sim/sim_view.h"  // [session]
 #include "sim/terrain.h"
@@ -1813,6 +1814,11 @@ void WorldPicture::SetInterfaceLayer(const uint32_t* pixels, int width, int heig
 }
 
 void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, double tick) {
+  // [stalldump] (MOHO64_HANG_DUMP=<seconds>: every thread's stack when no frame has been drawn for that long; nothing unset)
+  HangDumpStart();
+  struct Beat {
+    ~Beat() { HangDumpBeat(); }
+  } beat;
   Impl& m = *impl_;
   if (!m.device || !m.HostShows()) return;
   if (m.Lost()) return;  // [devicelost] (nothing is drawn with a lost device: the host calls RecoverDevice)
