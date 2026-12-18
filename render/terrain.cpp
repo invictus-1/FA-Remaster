@@ -698,7 +698,10 @@ void SnowAround(float2 uv, float2 xz) {
   [branch] if (snowShade.x > 0 && snowShadeMore.y > 0) {
     float hollow;
     [branch] if (snowBake.x > 0.5) {  // [snowbake] (the same sums, made once over the map: Terrain::SnowHollow, kSnowHollow)
-      hollow = snowHollowMap.SampleLevel(samplerLinearClamp, xz * mapSize.zw, 0);
+      // (at `uv`, the place mirrored into the map: beyond its edges the ground is the map mirrored, and the ring of heights
+      // is symmetric under those mirrorings, so the hollow there is the bake's at the mirrored place; at the edge clamping
+      // is mirroring)
+      hollow = snowHollowMap.SampleLevel(samplerLinearClamp, uv, 0);
     } else {
       float here = HeightBilinear(xz), r = snowShadeMore.z, near = 0, far = 0;
       [unroll] for (int k = 0; k < 8; ++k) {
@@ -2991,7 +2994,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     shelter_ = {};
     if (hollow_) device_->Destroy(hollow_);  // [snowbake] (baked again for this map when wanted)
     hollow_ = {};
-    hollowSaid_ = false;
+    hollowSaid_ = hollowFailed_ = false;
     snowMaskFile_.clear();  // [snow mask] (Remaster finds it again; read again when the shelter is next made)
     snowMask_ = {};
     snowMaskTried_ = false;
@@ -3398,7 +3401,10 @@ void Terrain::HeightsChanged(int x0, int z0, int x1, int z1, const std::vector<u
       printf("render: this map's normal map is not one level of DXT5: the ground the game changes keeps its stored shading\n");
     }
   }
-  hollowStale_ = true;  // [snowbake] (the hollows baked again before the next drawing that reads them: World, SnowHollow)
+  // [snowbake] (the hollows baked again, over this rectangle, before the next drawing that reads them: World, SnowHollow)
+  hollowStale_ = true;
+  hollowDirty_[0] = std::min(hollowDirty_[0], static_cast<float>(x0)), hollowDirty_[1] = std::min(hollowDirty_[1], static_cast<float>(z0));
+  hollowDirty_[2] = std::max(hollowDirty_[2], static_cast<float>(x1)), hollowDirty_[3] = std::max(hollowDirty_[3], static_cast<float>(z1));
   // the height texture's rectangle, from the map's heights as they are now
   device_->UpdateTexture(heightTexture_, x0, z0, x1 - x0 + 1, z1 - z0 + 1,
                          map_->heights.data() + static_cast<size_t>(z0) * static_cast<size_t>(w + 1) + static_cast<size_t>(x0),
@@ -3839,11 +3845,11 @@ bool Terrain::SnowPipeline(int wet) {
 // worked out once per texel with the very sums the ground's pixels make (the ring of eight heights at the reach and eight at two
 // and a half times it, against the height here, the heights bilinear between the map's points as HeightBilinear reads them),
 // so that the snow's pixels read one texel in place of seventeen bilinear heights. Between texels it is bilinear: the same to
-// the eye at two or more texels a world unit (measured: _scratch/render/t1218/snowbake).
+// the eye at two or more texels a world unit (measured 2026-12-18: _scratch/render/t1218/snow, bake3 / bake4 / bake4vk).
 const char kSnowHollow[] = R"hlsl(
 cbuffer HollowConstants : register(b1) {
   float4 mapSize;  // width, height, 1 / width, 1 / height
-  float4 params;   // x world height of the largest height value, y the reach (World's snowShadeMore.z)
+  float4 params;   // x world height of the largest height value, y the reach (World's snowShadeMore.z), zw the first texel made
 };
 Texture2D<float> heightMap : register(t0);
 RWTexture2D<float> hollowOut : register(u0);
@@ -3862,6 +3868,7 @@ float HeightBilinear(float2 p) {
 [numthreads(8, 8, 1)] void CS(uint3 id : SV_DispatchThreadID) {
   uint w, h;
   hollowOut.GetDimensions(w, h);
+  id.xy += uint2(params.zw);  // (a changed rectangle's: SnowHollow)
   if (id.x >= w || id.y >= h) return;
   float2 xz = (id.xy + 0.5) / float2(w, h) * mapSize.xy;
   float here = HeightBilinear(xz), r = params.y, near = 0, far = 0;
@@ -3875,23 +3882,20 @@ float HeightBilinear(float2 p) {
 )hlsl";
 
 bool Terrain::SnowHollow(float reach) {
-  if (!map_ || !heightTexture_ || snowBake <= 0) return false;
+  if (!map_ || !heightTexture_ || snowBake <= 0 || hollowFailed_) return false;
   const int scale = std::clamp(snowBake, 1, 8);
   const int w = std::clamp(map_->width * scale, 64, 8192), h = std::clamp(map_->height * scale, 64, 8192);
   if (hollow_ && !hollowStale_ && reach == hollowReach_ && w == hollowWidth_ && h == hollowHeight_) return true;
-  if (!hollowPass_) {
-    if (hollowTried_) return false;
-    hollowTried_ = true;
-    gfx::ComputeDesc cd;
-    cd.name = "terrain: the snow's hollows";
-    const std::string source = std::string(kViewShaderBlock) + kSnowHollow;  // (kept while it is made: the desc holds its pointer)
-    cd.source = source;
-    std::string error;
-    hollowPass_ = device_->CreateCompute(cd, &error);
-    if (!hollowPass_) {
-      fprintf(stderr, "render: the snow's hollows cannot be baked: %s (worked out per pixel)\n", error.c_str());
-      return false;
-    }
+  if (!HollowPass()) return false;
+  // (only the heights' changed rectangle again, widened by the rings' reach, where all else stands: sculpting bakes little)
+  const bool part = hollow_ && hollowStale_ && reach == hollowReach_ && w == hollowWidth_ && h == hollowHeight_ && hollowDirty_[2] >= hollowDirty_[0];
+  int x0 = 0, z0 = 0, x1 = w, z1 = h;
+  if (part) {
+    const float margin = 2.5f * reach + 2;
+    x0 = std::max(0, static_cast<int>((hollowDirty_[0] - margin) * w / map_->width));
+    z0 = std::max(0, static_cast<int>((hollowDirty_[1] - margin) * h / map_->height));
+    x1 = std::min(w, static_cast<int>((hollowDirty_[2] + margin) * w / map_->width) + 2);
+    z1 = std::min(h, static_cast<int>((hollowDirty_[3] + margin) * h / map_->height) + 2);
   }
   if (hollow_ && (w != hollowWidth_ || h != hollowHeight_)) device_->Destroy(hollow_), hollow_ = {};
   if (!hollow_) {
@@ -3900,7 +3904,11 @@ bool Terrain::SnowHollow(float reach) {
     td.width = w, td.height = h;
     td.format = gfx::Format::R16F;
     hollow_ = device_->CreateTarget(td);
-    if (!hollow_) return false;
+    if (!hollow_) {  // (once: per pixel from then on, for this map)
+      hollowFailed_ = true;
+      fprintf(stderr, "render: [snowbake] the snow's hollows' map (%dx%d) cannot be made: worked out per pixel\n", w, h);
+      return false;
+    }
   }
   struct {
     float mapSize[4], params[4];
@@ -3910,18 +3918,46 @@ bool Terrain::SnowHollow(float reach) {
   c.mapSize[2] = 1.0f / static_cast<float>(map_->width);
   c.mapSize[3] = 1.0f / static_cast<float>(map_->height);
   c.params[0] = 65535.0f * map_->heightScale;
-  c.params[1] = reach;
+  // (MOHO64_DEBUG_SNOWBAKE_PART=1, the check of the part's rebake: the first bake made wrong on purpose, with half again the
+  // reach, then at once the rectangle 300..700 of the map baked again rightly: a view inside it must match a whole right bake)
+  static const bool checkPart = [] { const char* e = std::getenv("MOHO64_DEBUG_SNOWBAKE_PART"); return e && *e == '1'; }();
+  const bool wrongOnPurpose = checkPart && !part;
+  c.params[1] = wrongOnPurpose ? reach * 1.5f : reach;
+  c.params[2] = static_cast<float>(x0);
+  c.params[3] = static_cast<float>(z0);
   device_->SetPipeline(hollowPass_);
   device_->SetConstants(1, &c, sizeof c);
   device_->SetTexture(0, heightTexture_);
   device_->SetStorage(0, hollow_);
-  device_->Dispatch(static_cast<uint32_t>((w + 7) / 8), static_cast<uint32_t>((h + 7) / 8), 1);
+  device_->Dispatch(static_cast<uint32_t>((x1 - x0 + 7) / 8), static_cast<uint32_t>((z1 - z0 + 7) / 8), 1);
   device_->SetStorage(0, {});
   device_->SetTexture(0, {});
   if (!hollowSaid_) printf("render: [snowbake] the snow's hollows baked (%dx%d, reach %.1f)\n", w, h, reach);
   hollowSaid_ = true;
   hollowReach_ = reach, hollowWidth_ = w, hollowHeight_ = h, hollowStale_ = false;
+  hollowDirty_[0] = hollowDirty_[1] = 1e9f, hollowDirty_[2] = hollowDirty_[3] = -1e9f;
+  if (wrongOnPurpose) {
+    printf("render: [snowbake] MOHO64_DEBUG_SNOWBAKE_PART: baked wrong on purpose; the rectangle 300..700 baked again\n");
+    hollowStale_ = true;
+    hollowDirty_[0] = hollowDirty_[1] = 300, hollowDirty_[2] = hollowDirty_[3] = 700;
+    return SnowHollow(reach);
+  }
   return true;
+}
+
+// [snowbake] The bake's pass, made the first time it is wanted (SnowHollow, or ahead: PrepareSnow). False: it cannot be.
+bool Terrain::HollowPass() {
+  if (hollowPass_) return true;
+  if (hollowTried_) return false;
+  hollowTried_ = true;
+  gfx::ComputeDesc cd;
+  cd.name = "terrain: the snow's hollows";
+  const std::string source = std::string(kViewShaderBlock) + kSnowHollow;  // (kept while it is made: the desc holds its pointer)
+  cd.source = source;
+  std::string error;
+  hollowPass_ = device_->CreateCompute(cd, &error);
+  if (!hollowPass_) fprintf(stderr, "render: the snow's hollows cannot be baked: %s (worked out per pixel)\n", error.c_str());
+  return static_cast<bool>(hollowPass_);
 }
 
 void Terrain::SnowShelterSize(int* width, int* height) const {
@@ -3974,6 +4010,7 @@ void Terrain::PrepareSnow() {
   for (int wet = 0; wet <= (twins ? 1 : 0); ++wet)
     if (SnowPipeline(wet) && mattGrazing) MattVariant(snowPipeline_[wet]);
   if (heightTexture_ && ShelterPass()) ReadSnowMask();
+  if (heightTexture_ && snowBake > 0) HollowPass();  // [snowbake] (made ahead too: no hitch at the first snow)
 }
 
 bool Terrain::SnowShelter(gfx::Texture props) {

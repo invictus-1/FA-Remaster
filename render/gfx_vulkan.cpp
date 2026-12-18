@@ -264,7 +264,7 @@ constexpr int kTexSlots = kTextureSlots;  // (gfx.h)
 constexpr int kCbSlots = 4;
 constexpr uint32_t kTexBinding = 16, kBufferBinding = kTexBinding + kTexSlots, kSamplerBinding = kBufferBinding + 2, kStorageBinding = 80;
 // (gfx_vulkan_dxc.cpp binds the registers to the same numbers: kVulkanBufferBinding, kVulkanSamplerBinding)
-static_assert(kBufferBinding == kVulkanBufferBinding && kSamplerBinding == kVulkanSamplerBinding && kSamplerBinding + 6 <= kStorageBinding,
+static_assert(kBufferBinding == static_cast<uint32_t>(kVulkanBufferBinding) && kSamplerBinding == static_cast<uint32_t>(kVulkanSamplerBinding) && kSamplerBinding + 6 <= kStorageBinding,
               "Vulkan bindings overlap");
 constexpr int kStorageSlots = 16;  // u0-u15
 // (every set's bindings are seen by the drawing stages and by compute shaders alike)
