@@ -142,6 +142,7 @@ struct ReadyUnitViews {
   uint32_t describedId = 0xffffffffu;
   uint32_t describedTick = 0;
   std::string described;
+  bool describedThere = false;  // (false: the unit was not there after that beat: gone)
 };
 
 class UserState {

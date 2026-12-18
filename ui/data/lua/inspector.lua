@@ -103,9 +103,12 @@ function Open()
                 Show(texts, none, "none")
             else
                 local text, tickOrWhy = moho64ui_DescribeUnit(id)
-                if text then
+                -- (the beats' thread's description can be older than one read between beats: never shown over a
+                -- newer one of the same unit, but after a jump back of the replay, when the game's tick is behind it)
+                local older = text and id == State.id and State.tick and tickOrWhy < State.tick and GameTick() + 1 >= State.tick
+                if text and not older then
                     State.id, State.tick, State.why = id, tickOrWhy, false
-                    Show(texts, Rows(text), text)
+                    if text ~= State.shown then Show(texts, Rows(text), text) end
                 elseif tickOrWhy == "beat" then
                     -- (no description of this unit from the beats' thread yet: said only when another unit is shown)
                     if State.id ~= id then

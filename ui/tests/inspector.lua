@@ -82,13 +82,16 @@ ForkThread(function()
     check("a unit that is not there: nil, gone", tostring(none) .. " " .. tostring(why), "nil gone")
     none, why = moho64ui_DescribeUnit(-1)
     check("an id out of range: nil, gone", tostring(none) .. " " .. tostring(why), "nil gone")
+    none, why = moho64ui_DescribeUnit(4294967296)
+    check("an id past 32 bits: nil, gone", tostring(none) .. " " .. tostring(why), "nil gone")
 
     -- while a beat runs on its own thread (pretended: a run without a window has none): never a look at the simulation,
     -- the answer nil, "beat" (the beats' thread has described nothing yet: the pretence runs no beat there)
     moho64ui_PretendBeat(true)
     local during, duringWhy = moho64ui_DescribeUnit(id)
     local waits = moho64ui_PretendBeat(false) or {}
-    check("during a beat: nil, beat", tostring(during) .. " " .. tostring(duringWhy), "nil beat")
+    -- (nil, "beat" when the beats' thread has described nothing of it yet; in a window it may have: then its text)
+    check("during a beat: nil, beat, or the beats' thread's description", (during == nil and duringWhy == "beat") or type(during) == "string", true)
     local looked = 0
     for _, w in waits do
         if string.find(w, "the unit inspector", 1, true) then looked = looked + 1 end
@@ -114,9 +117,13 @@ ForkThread(function()
     LOG("TEST note the panel's rows at tick " .. tostring(I.State.tick) .. ": " .. table.getn(I.State.lines) .. "; why " .. tostring(I.State.why) .. "; first row: " .. tostring(I.State.lines[1]))
     -- it keeps up: over 30 beats the panel showed most of them (in a window, beats on their own thread: those the
     -- beats' thread described)
-    local seen, from = {}, GameTick()
+    local seen, from, back, prev = {}, GameTick(), 0, false
     WaitFor(function()
-        if I.State.tick then seen[I.State.tick] = true end
+        if I.State.tick then
+            seen[I.State.tick] = true
+            if prev and I.State.tick < prev then back = back + 1 end
+            prev = I.State.tick
+        end
         return GameTick() >= from + 30
     end, 200000)
     local shown, list, gap, last = 0, {}, 0, from
@@ -132,6 +139,7 @@ ForkThread(function()
     LOG("TEST note the panel showed " .. shown .. " ticks of the 30 beats from " .. from .. ": " .. table.concat(list, " ") .. "; the longest gap " .. gap .. " beats")
     -- (a person reads it: a new text at least every half second of game time is enough; it must never stand still)
     check("it keeps up: no gap over 5 beats in 30", gap <= 5, true)
+    check("and never shows an older tick after a newer one", back, 0)
 
     -- nothing selected: it says so; the commander again: shown again
     -- every unit of the first 64 of each army described every 3 frames until beat 420 (for the fingerprints' proof)
@@ -140,7 +148,7 @@ ForkThread(function()
         while GameTick() < 420 do
             for army = 0, 7 do
                 for serial = 0, 63 do
-                    local t = moho64ui_DescribeUnit(army * 1048576 + serial)
+                    local t = moho64ui_DescribeUnit(army * 1048576 + serial, false)  -- (false: the panel's slot left to it)
                     if t then described = described + 1; found[army] = true end
                 end
             end
@@ -150,7 +158,9 @@ ForkThread(function()
     WaitFor(function() return GameTick() >= 100 end, 200000)
     keep = false
     SelectUnits(nil)
-    check("nothing selected: it says to select a unit", WaitFor(function() return string.find(I.State.lines[1] or "", "select a unit") ~= nil end, 30), true)
+    local n = 0
+    check("nothing selected: it says to select a unit", WaitFor(function() n = n + 1; return string.find(I.State.lines[1] or "", "select a unit") ~= nil end, 30), true)
+    if n < 30 then WaitFrames(30 - n) end  -- (30 frames without a selection, as the run without the panel)
     SelectUnits({ acu })
     keep = true
 

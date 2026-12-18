@@ -3231,6 +3231,10 @@ void GameSession::End() {
   goneLoopsSaid_ = 0;
   syncsToGive_.clear();
   if (beatViews_) beatViews_->ready.handOvers.clear();  // (a hand-over not taken yet: not for the next game's units)
+  if (beatViews_) {  // (the unit inspector's: a description of this game's unit is not the next one's, whose ids are the same)
+    ReadyUnitViews& r = beatViews_->ready;
+    r.describeAsked = r.describedId = 0xffffffffu, r.describedTick = 0, r.described.clear(), r.describedThere = false;
+  }
   beatSounds_.clear(), beatSoundsDecided_ = false;
   due_ = 0;
   pace = GamePace();
@@ -6624,6 +6628,7 @@ void GameSession::FinishBeat() {
       views->ready.described.swap(views->describeText);
       views->ready.describedId = views->describeId;
       views->ready.describedTick = views->fillingTick;
+      views->ready.describedThere = !views->ready.described.empty();
     }
     views->ready.sim = sim_.get();
     views->ready.tick = views->fillingTick;  // (the tick they were taken at: views left over from a beat not finished here never match)

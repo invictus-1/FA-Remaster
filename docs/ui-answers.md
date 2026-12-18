@@ -14,8 +14,10 @@ The requests themselves are in the asking track's file; each answer names it.
 - **`moho64ui_DescribeUnit(id)`** (`ui/user/replay_timeline.cpp`) -> text, tick | nil, why: never a wait for a beat.
   Between beats it reads now; while a beat runs on its own thread the unit is described on that thread after the next
   beat (`ReadyUnitViews::describeAsked`, asked anew for each beat; `GameSession::StartBeatOnThread`) and the last such
-  description is given (a beat old), so the panel follows its unit when beats run back to back ("gone": no such unit;
-  "none": no game; "network game").
+  description is given, so the panel follows its unit when beats run back to back; the panel never shows it over a
+  newer one of the same unit. `moho64ui_DescribeUnit(id, false)` never asks the beats' thread (the panel owns that one
+  slot). Cleared at a game's end ("gone": no such unit, also after a beat on the thread; "none": no game; "network
+  game"). The window check `wc_inspector` runs the test with the beats on their own thread.
 - **Proof** (`ui/tests/inspector.lua`, the lab's `suite/inspector.sh`): the checks of the text, the panel and the rows;
   the same live game (seed 7) with the panel open on the commander for 400 beats, and every unit of the first 64 of
   each army described every 3 frames, and without it: the fingerprints equal at every beat, the Lua heap's part too.
