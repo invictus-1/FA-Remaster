@@ -1480,7 +1480,7 @@ struct Options {
   int shadowSize = 2048;                // --shadow-size
   int textureDetail = 0;                // --texture-detail
   int unitTextureCap = 0;               // --unit-texture-cap [texcap]
-  int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: off)
+  int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: not given: the world off, the picture as the environment says)
   int textureStreamShort = 0;           // --texture-stream-short [texstream] (a test: the card counted as short of room)
   int textureSwapTest = 0;              // --texture-swap-test [texstream]
   bool frame = true;                    // --no-frame

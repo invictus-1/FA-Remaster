@@ -533,18 +533,19 @@ class WorldPicture {
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;
-  // [gtx1080] After Open (of any picture, the menu's too): the settings this card is suggested for a first start, by what its
-  // report reads (ray tracing, the card's own memory) and the window's size: `preset` the interface's remastered looks' level
+  // [gtx1080] After Open (of any picture, the menu's too): the settings this card is suggested for a first start, by ray
+  // tracing, the memory the system grants the program (its budget now, no more than the card's own; [req102]) and the window's size: `preset` the interface's remastered looks' level
   // (remaster_preset: 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra), `textureLevel` the game's Texture Detail (texture_level: 0
   // High, 1 Medium, 2 Low; SetTextureDetail), `shadowQuality` the game's Shadow Fidelity (shadow_quality: 3 a sun's shadow
   // map of 4096, 2 of 2048, 1 of 1024), and the reason in words, for the log and a tooltip. The rule and the measures it
-  // rests on: world_picture.cpp, SuggestedPreset. preset -1: no device yet (nothing suggested). By memory and ray tracing;
+  // rests on: world_picture.cpp, SuggestedByMemory and SuggestedPreset. preset -1: no device yet (nothing suggested). By memory and ray tracing;
   // [speedtest] and, once the card's speed is known (StartSpeedTest, SetSpeedTest), by it: the preset goes down to the first
   // that takes the card 16.7 ms or little more at the window's size and the Render Scale set; Low where none does, and
   // `reason` says so. An estimate either way: a host should let the player's own choice stand over it. [req102] With texture
   // streaming on (`streamingSide`, else this picture's SetTextureStreaming or the environment as a world takes it) the need is
   // the one measured with streaming at 512. By memory: what a late game NEEDS without what is made ahead (a cache), against
-  // the room (the system's budget for the program, else nine tenths of the card) with a tenth of it to spare.
+  // the room (the system's budget for the program now, no more than the card's own, else the card's own) with a tenth of it
+  // to spare. The budget moves with what other programs hold on the card; it is read again at most every 2 s.
   struct PresetSuggestion {
     int preset = -1, textureLevel = 0, shadowQuality = 3;
     std::string reason;
@@ -552,7 +553,8 @@ class WorldPicture {
     float cardMs = -1;     // about how long the card will take for the world's picture with `preset`, milliseconds; below 0: not known
     float cardMsNow = -1;  // the same with the preset asked about (`presetNow`; below 0 with none: Custom)
   };
-  // `streamingSide`: the player's texture streaming as SetTextureStreaming takes it (512 on, 0 off); -1: this picture's own.
+  // `streamingSide`: the player's texture streaming as SetTextureStreaming takes it (any side above 0: on, counted at 512's
+  // measures; 0 off); -1: this picture's own.
   PresetSuggestion SuggestedPreset(int presetNow = -1, int streamingSide = -1) const;
   PresetSuggestion SuggestedByMemory(int streamingSide = -1) const;  // (its first half: by memory and ray tracing alone)
   // [speedtest] (speed_test.h) The card's speed test: a fixed piece of work beside the frames of the next second or so, timed

@@ -219,6 +219,7 @@ struct WorldPicture::Impl {
   Lens lens;                           // SetLens (cinecam)
   int textureDetail = 0;               // SetTextureDetail
   int textureStreaming = -1;           // [streamon] SetTextureStreaming (-1: none given)
+  double adviceBudgetAt = -1e9, adviceBudgetMB = 0;  // [req102] (the budget SuggestedByMemory read last, and when: kept 2 s)
   Season season = Season::Summer;      // [seasons] SetSeason
   bool weather = false, dayOff = false;
   std::vector<Vec3> armyColors;
@@ -2386,7 +2387,7 @@ void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
 
 bool WorldPicture::RayTracingSupported() const { return impl_->device && impl_->device->RayTracing(); }
 
-// [req102] SINCE 2026-12-18 the thresholds are the late game's NEED without what is made ahead, against the room with a tenth
+// [req102] SINCE 2026-12-18 (SuggestedByMemory) the thresholds are the late game's NEED without what is made ahead, against the room with a tenth
 // spare (SuggestedByMemory says the numbers); the table below is the rule's history, the first rule's measures.
 // [gtx1080] (world_picture.h) The rule, from what the card held in the measures of 2026-11-14 (SETONS_R, eight M28 armies, the
 // game's full set of looks, --card-memory 8192, the most of the card's memory a run held, MemoryInUse, MB):
@@ -2474,7 +2475,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // the card's whole budget: a 4 GB card was told Low textures where the strip showed Medium fitting.)
   const bool streaming = StreamingSide(streamingSide >= 0 ? streamingSide : impl_->textureStreaming) > 0;
   const double kFull = streaming ? 5278 : 6732, kMedium = streaming ? 2613 : 3107, kLow = streaming ? 2307 : 2306;
-  constexpr double kRaysMore = 200, kPerMegapixel = 130;  // (ray tracing's own, EstimateCardMemory's; the window's pixels)
+  constexpr double kRaysMore = 200, kPerMegapixel = 125;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel;
   char why[480];
   if (card <= 0) {
@@ -2482,13 +2483,20 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
     s.reason = "the card's memory is not known: High with full textures, the game's own start";
     return s;
   }
-  // the room: what the system grants this program now (its budget), else nine tenths of the card's own; a set of settings
-  // fits where its need leaves a tenth of that room spare (for the window, other programs and the cache's least)
-  uint64_t budgetBytes = 0, usedBytes = 0;
-  const bool budgetKnown = device->MemoryBudget(&budgetBytes, &usedBytes) && budgetBytes > 0;
-  const double room = budgetKnown ? std::min(static_cast<double>(budgetBytes) / (1 << 20), card) : 0.9 * card;
+  // the room: what the system grants this program now (its budget, no more than the card's own; it is less while other
+  // programs hold some of the card), else the card's own; a set of settings fits where its need leaves a tenth of that room
+  // spare (for the window, other programs and the cache's least). The budget is a counter's reading (card_memory.cpp: the
+  // first may take a third of a second): read again at most every 2 s, so that a host asking each frame or click pays nothing.
+  const double now = SteadySeconds();
+  if (now - impl_->adviceBudgetAt > 2.0) {
+    uint64_t budgetBytes = 0, usedBytes = 0;
+    impl_->adviceBudgetMB = device->MemoryBudget(&budgetBytes, &usedBytes) && budgetBytes > 0 ? static_cast<double>(budgetBytes) / (1 << 20) : 0;
+    impl_->adviceBudgetAt = now;
+  }
+  const bool budgetKnown = impl_->adviceBudgetMB > 0;
+  const double room = budgetKnown ? std::min(impl_->adviceBudgetMB, card) : card;
   const double fits = 0.9 * room;
-  const char* roomIs = budgetKnown ? "the system's budget for the game" : "nine tenths of the card's own";
+  const char* roomIs = budgetKnown ? "the system's budget for the game" : "the card's own";
   if (rays && kFull + more + kRaysMore <= fits) {
     s.preset = 4;
     snprintf(why, sizeof why, "ray tracing, and %.0f MB of room (%s): Ultra with full textures (a late game needs about %.0f MB at %.1f megapixels; a tenth "
