@@ -185,7 +185,8 @@ def main():
         pgo = ["-fprofile-generate=" + os.path.abspath(a.pgo_generate), "-fprofile-update=atomic", "-mllvm", "-enable-name-compression=false"]
     elif a.pgo_use:
         # (the profile's own hash as a define that nothing reads: it stands in each object's flags line, so another profile
-        # at the same path, even one with an older file time, compiles every file again; the independent read, 2026-12-17)
+        # at the same path, even one with an older file time, compiles every file again; and in the build stamp, so that
+        # package.py can tell which profile a program was built with; the independent reads, 2026-12-17)
         with open(a.pgo_use, "rb") as f:
             key = hashlib.sha1(f.read()).hexdigest()[:16]
         pgo = ["-fprofile-use=" + os.path.abspath(a.pgo_use), "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date",
@@ -270,7 +271,7 @@ def main():
     # time, unlike tools/build_zig.py's: the option would then differ at every build and the object be compiled each
     # time (Flags); the exe's own time says when it was built.
     add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + (', moho64ui, x86-64-v2' if x86 else ', moho64ui') + (", LTO" if a.lto else "") +
-        (", PGO training" if a.pgo_generate else "") + ((", PGO " + os.path.basename(a.pgo_use)) if a.pgo_use else "") + '"'], True)
+        (", PGO training" if a.pgo_generate else "") + ((", PGO " + os.path.basename(a.pgo_use) + " " + key) if a.pgo_use else "") + '"'], True)
 
     newest_header = max(os.path.getmtime(h)
                         for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/**/*.h", "ui/**/*.inc", "render/*.h")

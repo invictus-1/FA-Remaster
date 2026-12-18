@@ -19,7 +19,8 @@ Python's standard library only.
 import argparse, datetime, glob, hashlib, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SOURCES = ("src", "ui", "render", "third_party")  # (the same as package.py's PGO_SOURCES)
+SOURCES = ("src", "render", "third_party", ":(glob)ui/**/*.cpp", ":(glob)ui/**/*.h", ":(glob)ui/**/*.inc", ":(glob)ui/**/*.c",
+               "ui/build_ui.py")  # (package.py's PGO_SOURCES)
 RECIPE = "ui-pgo 1 (docs/ui-pgo.md, 2026-12-17)"
 
 
@@ -45,12 +46,12 @@ def main():
     ap.add_argument("--llvm-profdata", required=True, help="llvm-profdata of zig's clang's version (docs/engine-pgo.md)")
     ap.add_argument("--training-exe", required=True, help="the training build (build_ui.py --pgo-generate) the runs were made with")
     ap.add_argument("--out", required=True, help="the merged profile (.profdata); its record is <out>.json")
-    ap.add_argument("--expect", type=int, default=0, help="the recipe's number of runs: fewer is refused")
+    ap.add_argument("--expect", type=int, required=True, help="the recipe's number of runs (docs/ui-pgo.md): fewer is refused")
     a = ap.parse_args()
 
     commit = git("rev-parse", "HEAD").strip()
-    if git("status", "--porcelain", "--untracked-files=no", "--", *SOURCES).strip():
-        fail("uncommitted changes in " + ", ".join(SOURCES) + ": commit them first (the record names a commit)")
+    if git("status", "--porcelain", "--untracked-files=normal", "--", *SOURCES).strip():
+        fail("uncommitted or untracked changes in the program's sources: commit them first (the record names a commit)")
     with open(a.training_exe, "rb") as f:
         m = re.search(rb"([0-9a-f]{7,40}(?:-dirty)?|unknown), moho64ui[\x20-\x7e]*", f.read())
     stamp = m.group(0).decode("ascii") if m else ""
@@ -58,11 +59,15 @@ def main():
         fail(f"the training program's stamp ({stamp or 'none'}) is not this checkout's commit {commit[:12]} with ', PGO training'")
 
     files = sorted(glob.glob(os.path.join(a.runs, "*.profraw")))
+    built = os.path.getmtime(a.training_exe)
+    older = [os.path.basename(p) for p in files if os.path.getmtime(p) < built]
+    if older:
+        fail(f"{len(older)} run(s) older than the training program ({', '.join(older[:3])}): a fresh folder for each recording")
     runs = [{"name": os.path.basename(p), "bytes": os.path.getsize(p)} for p in files]
     empty = [r["name"] for r in runs if r["bytes"] == 0]
     if empty:
         fail(f"{len(empty)} empty run(s) (killed or cut short): {', '.join(empty[:5])}: run them again")
-    if len(runs) < max(a.expect, 1):
+    if len(runs) < max(a.expect, 1):  # (one file a run: LLVM_PROFILE_FILE=<dir>/<name>_%p.profraw, docs/ui-pgo.md)
         fail(f"{len(runs)} run(s) in {a.runs}, the recipe has {a.expect}: the rest are missing")
 
     out = os.path.abspath(a.out)
@@ -70,7 +75,7 @@ def main():
     if r.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
         fail(f"llvm-profdata merge failed: {r.stderr.strip()[:400]}")
     record = {"commit": commit, "sha256": sha256_of(out), "made": datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z"),
-              "recipe": RECIPE, "training_stamp": stamp, "runs": runs}
+              "recipe": RECIPE, "expected_runs": a.expect, "training_stamp": stamp, "runs": runs}
     with open(out + ".json", "w", encoding="utf-8", newline="\n") as f:
         json.dump(record, f, indent=1)
     print(f"pgo_record: {out}: {len(runs)} runs merged on {commit[:12]}, record {out}.json")

@@ -13,7 +13,8 @@ do). Seven subcommands (publish and fetch at the end):
         The release program is profile-guided (Chris, 2026-12-17; docs/ui-pgo.md): --profile names the profile made
         for THIS source tree by ui/tools/pgo_record.py (its record <file>.json beside it), and --build adds --pgo-use;
         a profile that is missing, empty or made from other sources REFUSES the stage. --plain is the one-switch
-        fallback: the plain --lto build, said in the manifest. With --exe the program's stamp must say the same.
+        fallback: the plain build (--build makes it --lto), said in the manifest. With --exe and --profile the program's
+        stamp must name that profile (its file and key, a --lto build, this commit); with --plain it must name none.
 
     py ui/tools/package.py pack --kind maps|units|units-faf|units-mods --from <folder> --out <file>.fapack
                                 [--name <text>] [--only <id,...>] [--except <id,...>] [--files <pat,...>]
@@ -316,7 +317,16 @@ def walk_all(top):
     return found
 
 
-PGO_SOURCES = ("src", "ui", "render", "third_party")  # (what the program is compiled from: a profile is for these as they were)
+# What the program is compiled from (build_ui.py): a profile is for these as they were. Not the rest of ui/ (tests, Lua,
+# tools, notes): a change there leaves the program's code as it was.
+PGO_SOURCES = ("src", "render", "third_party", ":(glob)ui/**/*.cpp", ":(glob)ui/**/*.h", ":(glob)ui/**/*.inc", ":(glob)ui/**/*.c",
+               "ui/build_ui.py")
+
+
+def profile_key(path):
+    """The profile's key as build_ui.py --pgo-use puts it in the program's stamp (", PGO <name> <key>")."""
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()[:16]
 
 
 def check_profile(path):
@@ -331,6 +341,10 @@ def check_profile(path):
             rec = json.load(f)
     except (OSError, ValueError) as e:
         fail(f"the profile's record {path}.json is missing or unreadable ({e}): record the profile with ui/tools/pgo_record.py")
+    if not isinstance(rec, dict) or not isinstance(rec.get("runs", []), list) or not all(isinstance(r, dict) for r in rec.get("runs", [])):
+        fail(f"the profile's record {path}.json is not a record of ui/tools/pgo_record.py: record the profile again")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(rec.get("commit", ""))):
+        fail(f"the profile's record names no full commit ({rec.get('commit')!r}): record the profile again")
     if rec.get("sha256") != sha256_of(path):
         fail(f"{path} is not the file its record describes (sha256): record it again")
     runs = rec.get("runs") or []
@@ -341,9 +355,10 @@ def check_profile(path):
     try:
         git("cat-file", "-e", made_from + "^{commit}")
         changed = git("diff", "--name-only", made_from, "HEAD", "--", *PGO_SOURCES).split()
-        dirty = git("status", "--porcelain", "--untracked-files=no", "--", *PGO_SOURCES).split("\n")
     except (OSError, subprocess.CalledProcessError):
         fail(f"the profile was made from commit {made_from!r}, which this checkout does not have: record it again")
+    # (untracked files too: the build compiles a new source file that git does not know yet)
+    dirty = git("status", "--porcelain", "--untracked-files=normal", "--", *PGO_SOURCES).split("\n")
     dirty = [l for l in dirty if l.strip()]
     if changed or dirty:
         fail(f"the profile is stale: {len(changed)} source file(s) changed since its commit {made_from[:12]} "
@@ -383,8 +398,15 @@ def cmd_program(a):
         say(f"WARNING: {exe} is not a GUI-subsystem program (PE Subsystem {sub}): a player's start opens a console window; "
             "the packaged build is build_ui.py --lto --gui")
     stamp = exe_stamp(exe)
-    if profile and ", PGO " not in (stamp or ""):
-        fail(f"the program's stamp ({stamp}) says no profile: build it with --pgo-use, or give --plain")
+    if profile:
+        # (the program built with THIS profile, by --lto, at this checkout's commit: a training build, another profile or
+        # another commit is refused)
+        want = f", LTO, PGO {os.path.basename(a.profile)} {profile_key(a.profile)}"
+        if not (stamp or "").endswith(want) or "-dirty" in (stamp or ""):
+            fail(f"the program's stamp ({stamp}) is not a --lto build with the profile named ({want.lstrip(', ')}): build it "
+                 "with --build, or give --plain")
+        if not commit.startswith(stamp.split(",")[0]):
+            fail(f"the program was built at {stamp.split(',')[0]}, this checkout is {commit}: the profile is checked for this checkout")
     if a.plain and ", PGO " in (stamp or ""):
         fail(f"--plain, but the program is profile-guided ({stamp})")
     if stamp and not stamp.startswith(commit.split("-")[0]):
@@ -470,7 +492,7 @@ def cmd_program(a):
         with open(os.path.join(stage, "install.cfg"), "w", encoding="utf-8", newline="") as f:
             f.write("# written by package.py --faf (a test stage); the installer writes this file for a player\r\nfaf = " + faf + "\r\n")
     n, total = write_manifest(stage, commit, date, made, {"program_stamp": stamp, "pe_subsystem": sub,
-        "profile": ({"sha256": profile["sha256"], "commit": profile.get("commit"), "made": profile.get("made"),
+        "profile": ({"sha256": profile["sha256"], "key": profile_key(a.profile), "commit": profile.get("commit"), "made": profile.get("made"),
                      "recipe": profile.get("recipe"), "runs": len(profile["runs"])} if profile else "plain (--plain)")})
     say(f"staged {stage}: {n} files, {total / 1e6:.1f} MB, in {time.time() - t0:.1f} s (manifest.json)")
 

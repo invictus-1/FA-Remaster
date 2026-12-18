@@ -12,10 +12,14 @@ later if its benefits are legit then yeah lets do it").
    the 22 pro replays fingerprint for fingerprint, and a game saved by one program loads in the other and goes on
    alike. (Done so far: Seton's 6,001 and M28 with mods 4,001 beats, 2026-12-16; the replays and the save, to do.)
 2. **A profile made anew for every release, from the recipe below.** `ui/tools/pgo_record.py` merges the runs and
-   writes the profile's record (the commit, its sha256, every run's size); it refuses an empty or missing run.
+   writes the profile's record (the full commit, its sha256, every run's size, the recipe's count); it refuses an empty
+   run, fewer runs than the recipe's (`--expect`), and a training program of another commit.
    `ui/tools/package.py program --profile` REFUSES a profile that is missing, empty, not the file of its record, or made
-   from other sources than the checkout's (git diff over src, ui, render, third_party). Nothing builds silently slower.
-3. **One switch back.** `package.py program --plain` stages the plain `--lto` program; the manifest says which
+   from other sources than the checkout's: the program's sources (src, render, third_party, the C and C++ files below
+   ui/ and ui/build_ui.py; not ui/'s tests, Lua or notes) changed since the record's commit, or changed or new and not
+   yet committed. With `--exe` the program's stamp must name that profile (its file and key), a `--lto` build at this
+   commit; a training build is refused. Nothing builds silently slower.
+3. **One switch back.** `package.py program --plain` stages the plain program (`--build` makes it `--lto`); the manifest says which
    (`profile`: its sha256, commit and runs, or "plain").
 4. **Another processor too.** The numbers are measured again on the release test PC (Ryzen 3600, GTX 1080) before the
    first release; if the profile-guided program is not faster there, the release goes out plain.
@@ -25,8 +29,10 @@ later if its benefits are legit then yeah lets do it").
 1. A training build: `py ui/build_ui.py --pgo-generate <dir> --pgo-runtime <LLVM's profile runtime for
    x86_64-windows-gnu> --out <folder>`. Several times slower; never a build to play or to time. Windows only: on Linux the
    runtime's writer is likely not pulled in without the driver's `-u` (not tried).
-2. Runs of it that end in order (the program writes `<dir>/default_<n>.profraw` at its normal end; a run that is killed
-   leaves nothing, and a run cut short leaves an EMPTY profile: look at each file's size and counts).
+2. Runs of it that end in order, each into a file of its own: `LLVM_PROFILE_FILE=<dir>/<run's name>_%p.profraw` (without
+   it every run of one training program is merged into one `default_*.profraw`, and a killed run cannot be seen). A run
+   that is killed leaves nothing, a run cut short an EMPTY file. A fresh folder for each recording: pgo_record.py refuses
+   a file older than the training program.
 3. `py ui/tools/pgo_record.py --runs <dir> --llvm-profdata <exe> --training-exe <the training moho64ui.exe> --out
    moho64ui.profdata --expect <the recipe's runs>` (the merge and its record), then for the release
    `py ui/tools/package.py program --out <stage> --build --profile moho64ui.profdata` (it builds `--lto --gui --pgo-use`).

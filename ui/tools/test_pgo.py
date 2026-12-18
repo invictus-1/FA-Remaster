@@ -50,7 +50,7 @@ def main():
     folder = os.path.abspath(sys.argv[1])
     os.makedirs(folder, exist_ok=True)
     head = package.git("rev-parse", "HEAD").strip()
-    dirty = package.git("status", "--porcelain", "--untracked-files=no", "--", *package.PGO_SOURCES).strip()
+    dirty = package.git("status", "--porcelain", "--untracked-files=normal", "--", *package.PGO_SOURCES).strip()
     # (a commit whose sources differ from HEAD's: the newest one that changed one of them, then its parent)
     last = package.git("log", "-1", "--format=%H", "--", *package.PGO_SOURCES).strip()
     older = package.git("rev-parse", last + "^").strip()
@@ -73,9 +73,20 @@ def main():
     stranger = make(folder, "stranger.profdata", b"profile", "f" * 40)
     check("a commit the checkout does not have: refused", "does not have" in refused(stranger), True)
     stale = make(folder, "stale.profdata", b"profile", older)
-    check("made from other sources: refused as stale", "stale" in refused(stale), True)
+    if dirty:
+        print("TEST note: the checkout has uncommitted changes in its sources: the stale-by-commit case is skipped")
+    else:
+        check("made from other sources: refused as stale, its files counted", "stale: " in refused(stale) and "source file(s) changed" in refused(stale)
+              and not refused(stale).split("stale: ")[1].startswith("0 "), True)
+    loose = make(folder, "loose.profdata", b"profile", "HEAD")
+    check("a commit that is no full hash (HEAD): refused", "no full commit" in refused(loose), True)
+    short = make(folder, "short.profdata", b"profile", head[:12])
+    check("a short hash: refused", "no full commit" in refused(short), True)
     os.remove(right + ".json")
-    check("no record beside the profile: refused", "record" in refused(right), True)
+    check("no record beside the profile: refused", "missing or unreadable" in refused(right), True)
+    check("the program's sources: the build script and C++ below ui/, not its tests or notes",
+          ("ui/build_ui.py" in package.PGO_SOURCES, any(s.startswith(":(glob)ui/**/*.cpp") for s in package.PGO_SOURCES),
+           "ui" in package.PGO_SOURCES), (True, True, False))
     print(f"TEST done: {failed} failed")
     return 1 if failed else 0
 
