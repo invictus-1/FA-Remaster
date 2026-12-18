@@ -149,11 +149,14 @@ bool FilmPlayer::Advance(double seconds) {
     }
     return false;
   }
+  const bool waited = waiting_;
   waiting_ = false;
   if (!started_) {  // (the film's clock begins with its first picture; a still never shown is let go of)
     started_ = true;
     clock_ = ready_.front().time;
     if (!stillTaken_) stillFrame_ = Frame{};
+  } else if (waited) {
+    clock_ = std::max(clock_, ready_.front().time);  // (after a wait: the next picture now, none of a burst passed over)
   } else {
     clock_ += dt;
   }
@@ -338,6 +341,16 @@ void FilmPlayer::Run() {
     if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) readType();
     if (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR)) {
       release(sample);
+      // (the video card's decoder failing before its first picture, in this form too: once more on the processor)
+      if (hardware && Stats().decoded == 0) {
+        release(manager), release(device);
+        cardWhy = "its decoder gave no picture";
+        hardware = false;
+        why = open(false);
+        std::lock_guard<std::mutex> g(lock_);
+        numbers_.hardware = false, numbers_.cardWhy = cardWhy;
+        continue;
+      }
       if ((flags & MF_SOURCE_READERF_ERROR) || framesThisRound == 0) {
         why = framesThisRound == 0 ? "the video holds no picture" : "the video could not be decoded";
         break;

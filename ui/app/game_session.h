@@ -867,7 +867,9 @@ class GameSession {
   // background falls back as the flight's does: FollowMenuMode).
   std::unique_ptr<class FilmPlayer> film_;
   std::vector<std::unique_ptr<class FilmPlayer>> filmEnding_;  // (asked to end, dropped once their thread has: no wait)
-  const uint32_t* filmGiven_ = nullptr;  // (the film's pixels last handed to the card: their player is kept while they are)
+  const uint32_t* filmGiven_ = nullptr;
+  int filmGivenW_ = 0, filmGivenH_ = 0;
+  bool filmRestarting_ = false;  // (begun again: the ended player's last picture stays shown until the new one has one)  // (the film's pixels last handed to the card: their player is kept while they are)
   int filmRestarts_ = 0;  // (a film that failed after its first pictures is begun again once, then falls back)
   void EndFilm();
   std::chrono::steady_clock::time_point filmAt_{}, filmOpenedAt_{};

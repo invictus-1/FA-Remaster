@@ -4650,6 +4650,11 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
     filmAt_ = now;
     filmChanged = film_->Advance(dt);
     filmPixels = film_->Shown(&filmW, &filmH);
+    if (filmPixels) {
+      filmRestarting_ = false;
+    } else if (filmRestarting_ && filmGiven_) {  // (its player in filmEnding_ keeps these pixels while they are the card's)
+      filmPixels = filmGiven_, filmW = filmGivenW_, filmH = filmGivenH_;
+    }
     if (filmChanged && !filmFirstLogged_) {
       const double s = std::chrono::duration<double>(now - filmOpenedAt_).count();
       if (film_->ShowsStill()) {
@@ -4667,12 +4672,13 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
       filmMissing_ = n.why.empty() ? "the film cannot be played" : n.why;
     } else if (n.videoFailed && n.decoded > 0) {
       // (failed after its first pictures: a driver reset took its device, a decode or start-again error: begun again
-      // once from its start (its last picture stays shown until then); a second time, it falls back)
+      // once from its start, its last picture shown until the new player has one; a second time, it falls back)
       Logf(LogLevel::Warning, "moho64ui: the menu's film failed after %lld pictures (%s)%s", n.decoded, n.why.c_str(),
            filmRestarts_ < 1 ? ": begun again" : ": the background falls back");
       if (filmRestarts_++ < 1) {
         filmEnding_.push_back(std::move(film_));  // (its pixels stay alive there: still the card's until the next picture)
         filmEnding_.back()->Stop();
+        filmRestarting_ = true;
       } else {
         filmMissing_ = "the film failed twice (" + n.why + ")";
       }
@@ -4708,7 +4714,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
     p.SetBackdrop(still_.data(), stillW_, stillH_, stillW_, render::WorldPicture::BackdropFit::Stretch, true);
   } else if (over == Over::Film && (filmChanged || wp.over != Over::Film)) {
     p.SetBackdrop(filmPixels, filmW, filmH, filmW, render::WorldPicture::BackdropFit::Cover, true);
-    filmGiven_ = filmPixels;
+    filmGiven_ = filmPixels, filmGivenW_ = filmW, filmGivenH_ = filmH;
   } else if (over == Over::Kept && wp.over != Over::Kept) {
     p.SetBackdrop(kept_->pixels.data(), kept_->pw, kept_->ph, kept_->pw,
                   kept_->isStock ? render::WorldPicture::BackdropFit::Cover : render::WorldPicture::BackdropFit::Stretch, true);
@@ -4734,7 +4740,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
   }
   // (players asked to end: dropped once their thread has ended and the card no longer has their picture, so that
   // nothing here waits for a thread and no picture handed over goes)
-  if (over != Over::Film) filmGiven_ = nullptr;
+  if (over != Over::Film) filmGiven_ = nullptr, filmRestarting_ = false;
   if (!filmEnding_.empty())
     filmEnding_.erase(std::remove_if(filmEnding_.begin(), filmEnding_.end(),
                                      [this](const std::unique_ptr<FilmPlayer>& f) {
@@ -4746,6 +4752,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
 
 // The film's player asked to end and kept until its thread has (GiveBackdrop drops it then; the program's end waits).
 void GameSession::EndFilm() {
+  filmRestarts_ = 0;  // (one start again for each film begun)
   if (!film_) return;
   film_->Stop();
   filmEnding_.push_back(std::move(film_));

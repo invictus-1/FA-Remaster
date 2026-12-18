@@ -28,6 +28,44 @@ local function waitFor(seconds, test)
 end
 local case = (GetCommandLineArg("/filmcase", 1) or {})[1] or "film"
 
+-- `-- /filmcase game` (with --game-lua this file and --lua-again): a skirmish launched from the film's menu, then back: in
+-- the game no film plays; back on the menu the film shows again from its still, and no menus' map is begun.
+if case == "game" and rawget(_G, "SessionIsActive") and SessionIsActive() then
+    ForkThread(function()
+        WaitSeconds(2)
+        local data = GetFrontEndData('menu_film_test') or {}
+        failed = data.failed or 0
+        check("in the game no film plays (its player ended)", waitFor(5, function() return info().filmPlayer == false end), true)
+        check("and none is shown", info().filmShown, false)
+        data.failed = failed
+        SetFrontEndData('menu_film_test', data)
+        ExitGame()
+    end)
+    return
+end
+if case == "game" then
+    local data = GetFrontEndData('menu_film_test') or { visit = 0 }
+    data.visit = data.visit + 1
+    SetFrontEndData('menu_film_test', data)
+    ForkThread(function()
+        failed = data.failed or 0
+        check("visit " .. data.visit .. ": the film shows", waitFor(5, function() return info().filmShown end), true)
+        check("visit " .. data.visit .. ": its pictures play", waitFor(5, function() return (info().filmFrames or 0) > 30 end), true)
+        if data.visit == 1 then
+            data.mapsBegun = info().mapsBegun or 0
+            SetFrontEndData('menu_film_test', data)
+            LOG("TEST note launching a skirmish on SCMP_009 from the film's menu")
+            import('/lua/SinglePlayerLaunch.lua').StartCommandLineSession('/maps/SCMP_009/SCMP_009_scenario.lua', false)
+            return
+        end
+        check("back from the game: no menus' map begun", info().mapsBegun or 0, data.mapsBegun)
+        LOG("TEST note back on the menu: the window's picture shows " .. tostring(info().worldShows) .. " " .. tostring(info().worldMap))
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+    end)
+    return
+end
+
 ForkThread(function()
     if case == "missing" then
         -- (the flight, or Dusk where the flight's map is not there: the test's run has no --maps)
