@@ -610,6 +610,9 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
     dd.hostExtensions = m.hostExtensions;
     dd.hostSurface = m.hostSurface;
     if (m.hostSystem >= 0) dd.windowSystem = static_cast<gfx::DeviceDesc::WindowSystem>(m.hostSystem);
+#if defined(__APPLE__)
+    if (!m.vulkan && dd.windowSystem == gfx::DeviceDesc::WindowSystem::Metal) dd.backend = gfx::DeviceDesc::Backend::Metal;
+#endif
 #if defined(_WIN32)
     RECT r{};
     if (m.hostSystem < 0 && GetClientRect(static_cast<HWND>(m.hostWindow), &r) && r.right > r.left && r.bottom > r.top) {

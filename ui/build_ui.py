@@ -258,6 +258,18 @@ def main():
             win_only = ("window_win32.cpp", "load_test.cpp", "recover_test.cpp", "views_test.cpp")
             if base != "main.cpp" and (windows or base not in win_only):
                 add(f, ["-std=c++20", "-w", "-I", os.path.join(ROOT, "src")] + lua_inc + zlib_inc, True)
+        if macos:
+            metal_mm = os.path.join(ROOT, "render", "gfx_metal.mm")
+            if os.path.exists(metal_mm):
+                try:
+                    spvc_inc = subprocess.run(["pkg-config", "--variable=includedir", "spirv-cross-c"],
+                                              capture_output=True, text=True, check=True).stdout.strip()
+                    if os.path.basename(spvc_inc) == "spirv_cross":
+                        spvc_inc = os.path.dirname(spvc_inc)
+                except (OSError, subprocess.CalledProcessError):
+                    spvc_inc = "/opt/homebrew/opt/spirv-cross/include"
+                add(metal_mm, ["-ObjC++", "-fobjc-arc", "-std=c++20", "-w",
+                               "-I", os.path.join(ROOT, "src"), "-I", spvc_inc] + lua_inc + zlib_inc, True)
     else:  # (its small JSON reader, for the book of sounds)
         add(os.path.join(ROOT, "render", "json.cpp"), ["-std=c++20", "-w"], True)
     # (src/ai: our own AI's native core, the engine's, from its batch 25; none of it before that, so nothing to compile)
@@ -365,8 +377,16 @@ def main():
                 link += subprocess.run(["pkg-config", "--libs", "sdl3"], capture_output=True, text=True, check=True).stdout.split()
             except (OSError, subprocess.CalledProcessError):
                 link += ["-lSDL3"]
-    macos = (target or "").find("macos") >= 0 or (target is None and sys.platform == "darwin")
     if macos:
+        if (windows or sdl) and os.path.exists(os.path.join(ROOT, "render", "gfx_metal.mm")):
+            try:
+                spvc_lib = subprocess.run(["pkg-config", "--variable=libdir", "spirv-cross-c"],
+                                          capture_output=True, text=True, check=True).stdout.strip()
+            except (OSError, subprocess.CalledProcessError):
+                spvc_lib = "/opt/homebrew/opt/spirv-cross/lib"
+            link += [os.path.join(spvc_lib, f"libspirv-cross-{n}.a")
+                     for n in ("c", "msl", "cpp", "hlsl", "glsl", "reflect", "util", "core")]
+            link += ["-framework", "Metal", "-framework", "QuartzCore", "-framework", "Foundation"]
         link += ["-Wl,-rpath,@executable_path", "-Wl,-rpath,@executable_path/../Frameworks",
                  "-Wl,-rpath,/opt/homebrew/lib", "-Wl,-rpath,/usr/local/lib"]
     if windows and not sdl:

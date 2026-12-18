@@ -227,8 +227,8 @@ struct PipelineDesc {
 };
 
 struct DeviceDesc {
-  // Direct3D 12 (Windows), or Vulkan (gfx_vulkan.cpp: other systems, and tried on Windows)
-  enum class Backend : uint8_t { Direct3D12, Vulkan };
+  // Direct3D 12 (Windows), Vulkan (gfx_vulkan.cpp), or native Metal (gfx_metal.mm on macOS)
+  enum class Backend : uint8_t { Direct3D12, Vulkan, Metal };
   Backend backend = Backend::Direct3D12;
   // The window, as its system has it. Windows: its HWND in `window`. Elsewhere (Vulkan): Xlib, the
   // X11 Display* in `display` and the Window id in `window`; Wayland, the wl_display* in `display` and

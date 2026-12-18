@@ -4,6 +4,7 @@
 #include "gfx_vulkan_dxc.h"  // [nodxc] (DxcLoad)
 
 #include <cstdio>   // [cardlog] (PrintReport)
+#include <cstdlib>
 #include <cstring>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -109,11 +110,16 @@ std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* 
 #if defined(_WIN32)
 std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error);  // gfx_d3d12.cpp
 uint64_t D3D12AdapterMemory();  // gfx_d3d12.cpp ([vram])
+#elif defined(__APPLE__)
+std::unique_ptr<Device> CreateMetalDevice(const DeviceDesc& desc, std::string* error);  // gfx_metal.mm
+uint64_t MetalAdapterMemory();  // gfx_metal.mm ([vram])
 #endif
 
 uint64_t Device::AdapterMemory() {  // [vram] (gfx.h)
 #if defined(_WIN32)
   return D3D12AdapterMemory();
+#elif defined(__APPLE__)
+  return MetalAdapterMemory();
 #else
   return 0;
 #endif
@@ -245,6 +251,12 @@ std::unique_ptr<Device> Device::Create(const DeviceDesc& desc, std::string* erro
   }
 #if defined(_WIN32)
   if (desc.backend == DeviceDesc::Backend::Direct3D12) return CreateD3D12Device(desc, error);
+#elif defined(__APPLE__)
+  const char* forced = std::getenv("MOHO64_BACKEND");
+  const bool forceVulkan = forced && std::strcmp(forced, "vulkan") == 0;
+  if (!forceVulkan && (desc.backend == DeviceDesc::Backend::Metal ||
+                       (desc.backend == DeviceDesc::Backend::Direct3D12 && desc.windowSystem == DeviceDesc::WindowSystem::Metal)))
+    return CreateMetalDevice(desc, error);
 #endif
   return CreateVulkanDevice(desc, error);
 }

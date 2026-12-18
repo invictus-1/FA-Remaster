@@ -3996,6 +3996,13 @@ void UseGameWindow(render::WorldPicture& picture, void* window) {
   auto* w = static_cast<Window*>(window);
   int width = 0, height = 0;
   w->ClientSize(&width, &height);
+#ifdef __APPLE__
+  if (w->UsingMetal()) {
+    picture.SetVulkan(false);
+    picture.UseNativeWindow(3 /* Metal */, w->MetalLayer(), nullptr, width, height);
+    return;
+  }
+#endif
   picture.UseHostSurface(w->SurfaceExtensions(), [w](void* instance) { return w->CreateSurface(instance); }, width, height);
 #endif
 }
@@ -4007,6 +4014,9 @@ bool UseSecondOn(render::WorldPicture& picture, void* window, int width, int hei
   return picture.UseSecondWindow(window, width, height);
 #else
   auto* w = static_cast<Window*>(window);
+#ifdef __APPLE__
+  if (w->UsingMetal()) return picture.UseSecondWindow(w->MetalLayer(), width, height);
+#endif
   return picture.UseSecondHostSurface([w](void* instance) { return w->CreateSurface(instance); }, width, height);
 #endif
 }
@@ -4109,7 +4119,16 @@ bool GameSession::EnsureWindowPicture(bool remake) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!window || windowPictureFailed_) return false;
   const bool vulkan = Looks().vulkan;
-  const int samples = Looks().SceneSamples();
+  int samples = Looks().SceneSamples();
+#ifdef __APPLE__
+  // On Apple Silicon TBDR, combining MSAA (>= 2x) with Metal raytracing fragment shaders triggers a 30-50x
+  // on-chip SRAM/spill cliff even when zero rays execute. Force MSAA 1x while Metal ray tracing is enabled
+  // (set MOHO64_METAL_RT_MSAA=1 to opt back in).
+  if (Window::UsingMetal() && !vulkan && Looks().rayTracing && samples > 1 && !std::getenv("MOHO64_METAL_RT_MSAA")) {
+    Logf(LogLevel::Info, "moho64ui: Metal ray tracing enabled: clamping MSAA from %dx to 1x to avoid Apple Silicon TBDR spill", samples);
+    samples = 1;
+  }
+#endif
   const bool denseShields = Looks().denseShields;
   const int lightPrototype = Looks().lightPrototype;
   if (windowPicture_) {
