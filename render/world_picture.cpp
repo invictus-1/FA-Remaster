@@ -550,17 +550,21 @@ struct WorldPicture::Impl {
   }
 };
 
-// [texstream] Texture streaming in a game, for tests until it has an option of its own (off: unset): MOHO64_TEXTURE_STREAMING=<side>,
-// a unit's texture larger than that made at it first, its full size when drawn large enough (textures.h).
-// [streamon] Texture streaming in a game: ON by default since 2026-12-18 (Chris: "Yes, on by default"), a unit's texture larger
-// than 512 starting at the size that is not (TextureCache::streaming). The player's option (SetTextureStreaming: `option`,
-// -1 none given) wins; then MOHO64_TEXTURE_STREAMING (a side; 0 or "off": off); then the default.
+// [texstream] Texture streaming (textures.h, TextureCache::streaming): a unit's texture larger than `side` made at the size that
+// is not first, its full size when drawn large enough. [streamon] The player's option (SetTextureStreaming: `option`, -1 none
+// given) wins; then MOHO64_TEXTURE_STREAMING (a side; "0" or "off": off; anything else that is no number: 512); else off.
+// The game turns it on through its option (Chris, 2026-12-18: "Yes, on by default"; the interface's default 512); every
+// other program with a picture (the viewer's --picture, the map tool, the tests) keeps it off unless asked.
 static void StreamingFromEnvironment(TextureCache* textures, int option) {
-  int side = 512;
-  if (const char* e = std::getenv("MOHO64_TEXTURE_STREAMING"); e && *e) side = std::strcmp(e, "off") == 0 ? 0 : std::max(0, std::atoi(e));
+  int side = 0;
+  if (const char* e = std::getenv("MOHO64_TEXTURE_STREAMING"); e && *e) {
+    char* end = nullptr;
+    const long n = std::strtol(e, &end, 10);
+    side = std::strcmp(e, "off") == 0 ? 0 : end != e ? static_cast<int>(std::clamp(n, 0L, 16384L)) : 512;
+  }
   if (option >= 0) side = option;
   textures->streaming = side > 0;
-  if (side > 0) textures->streamLow = side;
+  if (side > 0) textures->streamLow = std::max(side, 64);  // (a floor: smaller first sizes would all be wanted at once)
 }
 
 static double SteadySeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }

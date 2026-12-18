@@ -102,7 +102,7 @@ class TextureCache {
   // in behind its handle, the copy it replaces let go of. The picture must not change. The frames' thread, between frames.
   // How many were swapped (and *refused, those the device would not swap).
   int SwapTest(int* refused);
-  // [texstream] Texture streaming (off by default; the viewer's --texture-streaming): a unit's texture (UnitTexture) larger
+  // [texstream] Texture streaming (off unless set: the viewer's --texture-streaming; the game's option, on by default, through WorldPicture::SetTextureStreaming): a unit's texture (UnitTexture) larger
   // than `streamLow` is made first from its size that is not (its file's smaller levels), and its full size (the detail
   // setting and the unit cap as ever) made on the making threads once a model that uses it is drawn large enough to want it
   // (Want: its diameter in pixels x `streamMargin` past the small size), then swapped in behind the same handle
