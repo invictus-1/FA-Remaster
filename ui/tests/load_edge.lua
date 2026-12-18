@@ -185,7 +185,7 @@ ForkThread(function()
     check("the cover fades", marks.fade ~= nil, true)
     if marks.fade then
         check("the camera stays under the cover until the world shows (" .. case .. ")", Dist(marks.fade.x, marks.fade.z, x0, z0) < 0.01, true)
-        check("the views take input once the world shows, not before", marks.unlocked ~= nil and marks.unlocked.t >= marks.fade.t - 0.1, true)
+        check("the views take input once the world shows, not before", marks.unlocked ~= nil and math.abs(marks.unlocked.t - marks.fade.t) <= 0.1, true)
         LOG(string.format("EDGE RESULT %s: unlocked at %s s, the fade began at %.2f s, transit %s", case,
             marks.unlocked and string.format("%.2f", marks.unlocked.t) or "never", marks.fade.t, tostring(gamemain.RemasterLoadScreen.transit)))
     end

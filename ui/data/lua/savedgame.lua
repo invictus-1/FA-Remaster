@@ -65,7 +65,8 @@ local waiting, kept = false, false
 -- some 1.5 s on), and the split screen's restore makes new views that take it at once: a pointer resting at a full
 -- screen's edge, or an arrow key held, took the camera away from the saved one unseen (662 world units measured, to the
 -- map's edge). They are let go once the world shows: the cover begins to fade or is gone (the original's cover, not
--- known here: 1.5 s, its own fade's start), at the latest 5 s on; not into a film the game plays (NIS: the game's own).
+-- known here: 1.5 s, its own fade's start), at the latest 5 s on; not into a film the game plays (NIS: the game's own),
+-- nor when the game's scripts locked them meanwhile (a mission's camera: Sync.LockInput without a film; theirs to undo).
 -- A new game is the original's: not held.
 local holdViews = false
 local function Views()
@@ -82,6 +83,11 @@ function HoldViewsUnderCover()
     if not holdViews then return end
     holdViews = false
     HoldViews()
+    -- (a lock or unlock of the game's own during the hold: the last word is theirs)
+    local worldview, theirs = import('/lua/ui/game/worldview.lua'), false
+    local lock, unlock = worldview.LockInput, worldview.UnlockInput
+    worldview.LockInput = function(...) theirs = 'locked' return lock(unpack(arg)) end
+    worldview.UnlockInput = function(...) theirs = 'unlocked' return unlock(unpack(arg)) end
     ForkThread(function()
         local from = GetSystemTimeSeconds()
         while true do
@@ -93,7 +99,11 @@ function HoldViewsUnderCover()
             elseif now >= 1.5 then break end
             WaitFrames(1)
         end
-        if IsNISMode() then return end
+        worldview.LockInput, worldview.UnlockInput = lock, unlock
+        if theirs or import('/lua/ui/game/gamemain.lua').IsNISMode() then
+            LOG("FA Remastered: a loaded game's views left to the game (" .. (theirs or "a film") .. ")")
+            return
+        end
         for _, v in Views() do v:UnlockInput() end
         LOG("FA Remastered: a loaded game's views take input (the world shows, " .. string.format("%.2f", GetSystemTimeSeconds() - from) .. " s)")
     end)
