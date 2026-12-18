@@ -111,10 +111,11 @@ class Ribbons {
   // [bandpool] The bands laid for a view (Lay, for Draw and DrawMirror) on the jobs pool: the beams and trails cut into runs one
   // after the other, each run's bands laid into vertex lists of its own (one a batch), joined in the runs' order: the same
   // vertices in the same order as one thread's loop, to the bit (each band is worked out from what it is given alone).
-  // 1 (the default for now): on the frames' thread, as before; 0: the pool's workers and the frames' thread; n: that many
+  // 0 (the default since 2026-12-17: R4 at 1440p 0.53-0.62 ms -> 0.43-0.44): the pool's workers and the frames' thread;
+  // 1: on the frames' thread, as before; n: that many
   // runs. Below kLayAloneFrom bands: one thread. layCheck (checks; viewer MOHO64_DEBUG_BANDCHECK): each Lay that went on
   // runs done again on one thread and compared, a line on stderr where they differ; layChecked / layDiffered count them.
-  int layThreads = 1;
+  int layThreads = 0;
   bool layCheck = false;
   int layChecked = 0, layDiffered = 0;
   static constexpr size_t kLayAloneFrom = 256;

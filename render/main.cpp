@@ -786,8 +786,8 @@
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
 //           many stepped on the pool), to compare two runs
-// --band-threads <n>  [bandpool] the beams' and trails' bands laid on n runs (Ribbons::layThreads; the same vertices): 1 (the
-//           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
+// --band-threads <n>  [bandpool] the beams' and trails' bands laid on n runs (Ribbons::layThreads; the same vertices): 0 (the
+//           default) the jobs pool's workers and the frames' thread; 1 on the frames' thread, as before.
 //           MOHO64_DEBUG_BANDCHECK=1: each laying that went on runs done again on one thread and compared to the bit (a
 //           line where they differ; the count at the run's end)
 // --particles-kept  [partkeep] the particles stay on the card, only the newborn sent each frame (Particles::keepOnCard);
@@ -1153,7 +1153,7 @@ struct Options {
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
-  int bandThreads = 1;                  // --band-threads [bandpool]
+  int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
   int gatherThreads = 0;                // --gather-threads [gatherpool]
   bool particlesKept = true;            // --particles-kept, --no-particles-kept [partkeep] ([keepdefault])
