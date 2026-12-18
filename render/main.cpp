@@ -2654,15 +2654,16 @@ int main(int argc, char** argv) {
     c.weatherEffects = opt.litRain || opt.rainSplashes || opt.waterDetail || opt.surf || opt.oceanWaves || opt.streamWater || opt.horizon;
     c.surround = opt.surround && opt.worldBeyond;
     c.readAhead = opt.readAhead;
+    c.textureStreaming = opt.textureStreaming;  // [vram101]
     c.gameSize = opt.cardEstimateSize == "small"    ? WorldPicture::CardMemoryChoice::GameSize::Small
                  : opt.cardEstimateSize == "medium" ? WorldPicture::CardMemoryChoice::GameSize::Medium
                                                     : WorldPicture::CardMemoryChoice::GameSize::Large;
     const WorldPicture::CardMemoryEstimate e = WorldPicture::EstimateCardMemory(c);
     printf("render: card estimate: %dx%d, share %.2f%s%s, %d samples, texture detail %d, shadow map %d, rays %s, soft shadows %s, atmosphere %s, "
-           "ground detail %s, weather effects %s, surround %s, read ahead %s, game %s\n",
+           "ground detail %s, weather effects %s, surround %s, read ahead %s, texture streaming %d, game %s\n",
            c.width, c.height, c.upscale, c.temporalUpscale ? " FSR 3" : "", c.frameGeneration ? ", frame generation" : "", c.samples, c.textureDetail,
            c.shadowSize, c.rayTracing ? "on" : "off", c.softShadows ? "on" : "off", c.atmosphere ? "on" : "off", c.groundDetail ? "on" : "off",
-           c.weatherEffects ? "on" : "off", c.surround ? "on" : "off", c.readAhead ? "on" : "off",
+           c.weatherEffects ? "on" : "off", c.surround ? "on" : "off", c.readAhead ? "on" : "off", c.textureStreaming,
            opt.cardEstimateSize.empty() ? "large" : opt.cardEstimateSize.c_str());
     for (const WorldPicture::CardMemoryPart& p : e.parts)
       printf("render: card estimate: %-17s %6.0f MB  %s%s\n", p.id, p.megabytes, p.name, p.measured ? "" : " (not counted yet)");
