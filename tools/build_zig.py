@@ -161,8 +161,9 @@ def main():
     add(os.path.join(ROOT, "src", "app", "main.cpp"), netflags, True)
     # the program's own new and delete on mimalloc (src/app/new_delete.cpp; this program only)
     add(os.path.join(ROOT, "src", "app", "new_delete.cpp"), cxxflags + mi_inc + ["-DMOHO64_MIMALLOC=1"], True)
-    if sys.platform == "darwin":  # (on macOS the operators are new_delete_macos.cpp's, with the C runtime's heap)
-        add(os.path.join(ROOT, "src", "app", "new_delete_macos.cpp"), cxxflags, True)
+    if sys.platform == "darwin":  # (on macOS: the operators are new_delete_macos.cpp's, with the C runtime's heap, and a program starts once more with its code at its linked addresses, as a saved game needs)
+        for name in ("new_delete_macos", "start_macos"):
+            add(os.path.join(ROOT, "src", "app", name + ".cpp"), cxxflags, True)
 
     newest_header = max(os.path.getmtime(h) for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/net/*.h")
                         for h in glob.glob(os.path.join(ROOT, pat), recursive=True))
