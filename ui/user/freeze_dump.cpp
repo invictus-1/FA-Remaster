@@ -120,7 +120,7 @@ int DumpOfMain(unsigned long process, unsigned long mainThread, unsigned long be
     CloseHandle(proc);
     return 3;
   }
-  HMODULE help = LoadLibraryW(L"dbghelp.dll");
+  HMODULE help = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   const DumpFn writeDump = help ? Find<DumpFn>(help, "MiniDumpWriteDump") : nullptr;
   if (!writeDump) {
     CloseHandle(proc);

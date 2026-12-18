@@ -47,7 +47,9 @@ struct MediaFoundation {
 const MediaFoundation& Mf() {
   static const MediaFoundation mf = [] {
     MediaFoundation m;
-    HMODULE plat = LoadLibraryW(L"mfplat.dll"), rw = LoadLibraryW(L"mfreadwrite.dll");
+    // (from System32 alone: a DLL of the same name beside the program or in the current folder is never loaded)
+    HMODULE plat = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    HMODULE rw = LoadLibraryExW(L"mfreadwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!plat || !rw) return m;
     m.startup = reinterpret_cast<decltype(m.startup)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFStartup")));
     m.shutdown = reinterpret_cast<decltype(m.shutdown)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFShutdown")));
@@ -55,7 +57,7 @@ const MediaFoundation& Mf() {
     m.createMediaType = reinterpret_cast<decltype(m.createMediaType)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateMediaType")));
     m.createReader = reinterpret_cast<decltype(m.createReader)>(reinterpret_cast<void*>(GetProcAddress(rw, "MFCreateSourceReaderFromURL")));
     m.createManager = reinterpret_cast<decltype(m.createManager)>(reinterpret_cast<void*>(GetProcAddress(plat, "MFCreateDXGIDeviceManager")));
-    if (HMODULE d3d = LoadLibraryW(L"d3d11.dll"))
+    if (HMODULE d3d = LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
       m.createDevice = reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(reinterpret_cast<void*>(GetProcAddress(d3d, "D3D11CreateDevice")));
     m.ok = m.startup && m.shutdown && m.createAttributes && m.createMediaType && m.createReader;
     return m;
