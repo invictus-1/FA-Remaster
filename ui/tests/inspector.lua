@@ -52,7 +52,9 @@ ForkThread(function()
 
     -- the host's answer, asked directly (a run without a window: the beats run on this thread, so never "beat")
     check("the host's function is there", type(rawget(_G, "moho64ui_DescribeUnit")) == "cfunction" or type(rawget(_G, "moho64ui_DescribeUnit")) == "function", true)
-    local text, tick = moho64ui_DescribeUnit(id)
+    -- (in a window a beat may run on its own thread at this frame: then asked again at the next frames)
+    local text, tick
+    WaitFor(function() text, tick = moho64ui_DescribeUnit(id); return text ~= nil end, 60)
     check("the commander described", type(text), "string")
     check("its first line names it, its blueprint and the tick", string.find(text or "", "^unit 0x%x+ " .. tostring(bp) .. " army 1 tick " .. tostring(tick) .. " ") ~= nil, true)
     LOG("TEST note the simulation's tick " .. tostring(tick) .. ", the interface's GameTick " .. GameTick())
@@ -94,6 +96,17 @@ ForkThread(function()
     local t1 = I.State.tick
     check("and follows the game: a later tick within 60 frames", WaitFor(function() return I.State.tick and I.State.tick > t1 end, 60), true)
     LOG("TEST note the panel's rows at tick " .. tostring(I.State.tick) .. ": " .. table.getn(I.State.lines))
+    -- it keeps up: over 30 beats the panel showed most of them (in a window, beats on their own thread: those the
+    -- beats' thread described)
+    local seen, from = {}, GameTick()
+    WaitFor(function()
+        if I.State.tick then seen[I.State.tick] = true end
+        return GameTick() >= from + 30
+    end, 600)
+    local shown = 0
+    for _ in seen do shown = shown + 1 end
+    LOG("TEST note the panel showed " .. shown .. " ticks of the 30 beats from " .. from)
+    check("it keeps up: 20 or more of 30 beats shown", shown >= 20, true)
 
     -- nothing selected: it says so; the commander again: shown again
     -- every unit of the first 64 of each army described every 3 frames until beat 420 (for the fingerprints' proof)
