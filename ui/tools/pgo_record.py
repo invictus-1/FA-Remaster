@@ -41,14 +41,15 @@ def sha256_of(path):
 
 
 def idle_m28_logs(folder):
-    """(every *.log below folder, those of them that mount the M28 AI but not our M28 variant)"""
+    """(every *.log below folder, those of them without our M28 variant: the program's start line "M28AI is our variant"
+    (ui/app/main.cpp). Every run of the recipe has it (--our-mods); the log cannot tell whether a game had an M28 AI,
+    so every run must.)"""
     logs = sorted(glob.glob(os.path.join(folder, "**", "*.log"), recursive=True))
     idle = []
     for p in logs:
         with open(p, "rb") as f:
-            text = f.read()
-        if re.search(rb"AddSearchPath: '[^']*[\\/]m28ai'", text, re.I) and not re.search(rb"AddSearchPath: '[^']*[\\/]m28-variant'", text, re.I):
-            idle.append(os.path.relpath(p, folder))
+            if b"moho64ui: M28AI is our variant: " not in f.read():
+                idle.append(os.path.relpath(p, folder).replace(os.sep, "/"))
     return logs, idle
 
 
@@ -60,7 +61,7 @@ def main():
     ap.add_argument("--out", required=True, help="the merged profile (.profdata); its record is <out>.json")
     ap.add_argument("--expect", type=int, required=True, help="the recipe's number of runs (docs/ui-pgo.md): fewer is refused")
     ap.add_argument("--logs", required=True, help="the folder of the training runs' logs (*.log, also in its subfolders): a "
-                    "game with the M28 AI and without our M28 variant is refused")
+                    "run without our M28 variant is refused")
     a = ap.parse_args()
 
     commit = git("rev-parse", "HEAD").strip()
@@ -90,7 +91,7 @@ def main():
     if not logs:
         fail(f"no run's log (*.log) in {a.logs}")
     if idle:
-        fail(f"{len(idle)} run(s) with the M28 AI but without our M28 variant (its AIs stand idle; --our-mods <checkout>/mods): "
+        fail(f"{len(idle)} run(s) without our M28 variant (an M28 AI stands idle; every run with --our-mods <checkout>/mods): "
              + ", ".join(idle[:4]))
 
     out = os.path.abspath(a.out)

@@ -40,7 +40,8 @@ later if its benefits are legit then yeah lets do it").
    that is killed leaves nothing, a run cut short an EMPTY file. A fresh folder for each recording: pgo_record.py refuses
    a file older than the training program.
 3. `py ui/tools/pgo_record.py --runs <dir> --llvm-profdata <exe> --training-exe <the training moho64ui.exe> --out
-   moho64ui.profdata --expect <the recipe's runs>` (the merge and its record), then for the release
+   moho64ui.profdata --expect <the recipe's runs> --logs <the runs' logs>` (the merge and its record; a run whose log
+   lacks the start line "M28AI is our variant" is refused: no idle M28 again), then for the release
    `py ui/tools/package.py program --out <stage> --build --profile moho64ui.profdata` (it builds `--lto --gui --pgo-use`).
 
 The recipe (recipe "ui-pgo 1", the training program at the release's commit, each run to its orderly end; every run
