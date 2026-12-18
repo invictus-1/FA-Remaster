@@ -29,6 +29,9 @@ namespace moho::ui {
 void SetRetestFile(const std::string& file);
 // Whether --retest was given.
 bool RetestOn();
+
+// The watcher thread stopped and joined (main.cpp, at the program's end, before the log closes); harmless without one.
+void StopRetestWatcher();
 // moho64ui_RetestList() -> nil without --retest, else { file, verdictsFile, serial, error, groups = { { title,
 //   items = { { id, what, how, where = { "game", ... }, verdict, note, when, build } } } } }: serial goes up with
 //   every re-read of the list; error says why the list could not be read (then no groups); verdict is "pass",

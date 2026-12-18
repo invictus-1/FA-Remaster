@@ -392,7 +392,9 @@ struct Watcher {
       }
     });
   }
-  ~Watcher() {
+  // (stopped by StopRetestWatcher at the program's end in order, while the log is still there; the destructor is
+  // for the other ends; the engine's read, 2026-12-17)
+  void Stop() {
     {
       std::lock_guard<std::mutex> hold(lock);
       stop = true;
@@ -400,8 +402,15 @@ struct Watcher {
     wake.notify_all();
     if (thread.joinable()) thread.join();
   }
+  ~Watcher() { Stop(); }
 };
 Watcher g_watcher;
+
+}  // namespace
+
+void StopRetestWatcher() { g_watcher.Stop(); }
+
+namespace {
 
 void AddRow(std::string& out, const Verdict& v) {
   const char* word = v.verdict == "pass" ? "Pass" : v.verdict == "fail" ? "Fail" : v.verdict == "skip" ? "Skip" : "-";
