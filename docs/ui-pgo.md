@@ -9,8 +9,13 @@ later if its benefits are legit then yeah lets do it").
 ## The release's rules (what "no issues later" means)
 
 1. **The same game.** Before a release the profile-guided program gives the plain one's results: the gate's games and
-   the 22 pro replays fingerprint for fingerprint, and a game saved by one program loads in the other and goes on
-   alike. (Done so far: Seton's 6,001 and M28 with mods 4,001 beats, 2026-12-16; the replays and the save, to do.)
+   the 22 pro replays fingerprint for fingerprint (at one thread and at the default), the M28 game of eight AIs, and
+   saved games: the save / load test green on the profile-guided program, its games before and after loading the
+   plain one's beat for beat. A save does NOT load across the two: a save is a copy of the simulation's memory and
+   names the program file it was made by (src/core/sim_heap.cpp, Built), so it is refused as "another build" (the
+   game's WrongVersion), as after any update. The release ships one program, so a player meets this only when a
+   release changes it, as every update does. (Done: Seton's 6,001 and M28 with mods 4,001 beats, 2026-12-16; the save
+   test 2026-12-17: 14 of 14, its save and load 901 and 599 beats the same as the plain program's; the replays: below.)
 2. **A profile made anew for every release, from the recipe below.** `ui/tools/pgo_record.py` merges the runs and
    writes the profile's record (the full commit, its sha256, every run's size, the recipe's count); it refuses an empty
    run, fewer runs than the recipe's (`--expect`), and a training program of another commit.
