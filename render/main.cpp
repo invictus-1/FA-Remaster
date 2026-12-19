@@ -1025,6 +1025,10 @@
 // --cine-follow distance,height[,pace]  the cinematic camera circles the placed units (or --at) that far from them
 //           along the ground and that high over them, looking at them; pace 0 calm .. 1 active
 //           Key G switches the cinematic camera off (the game's camera goes on from where it was, eased) and on.
+// --cine-shadow-above <units>  (cineshadow) a cinematic camera's shadow cascades sized for that height over what it looks at
+//           for the whole run (Shadows::cinematicAbove), not the camera's height each frame (0.6 of it): along a path the
+//           shade under trees then keeps still instead of sliding (visuals' request 210, the menu film); e.g. 0.6 x the
+//           path's usual height. Not given: as before
 // --cine-haze <n>  with a time of day, the least haze a cinematic camera sees (World::cinematicHaze, 0.0004; 0 none)
 // --haze-mist <0..2>  [hazeamt] how much of the clear weather's haze and mist shows (World::hazeMist; 1 as made, 0 clear air)
 // --dof f[,focus]  the lens's depth of field (World::lens) at aperture f/f, focused at `focus` world units from the
@@ -1622,6 +1626,7 @@ struct Options {
   std::string cinePath;
   float cineFollow[3] = {0, 0, -1};  // --cine-follow distance,height[,pace]
   float cineHaze = -1;               // --cine-haze
+  float cineShadowAbove = -1;        // --cine-shadow-above [cineshadow]
   float hazeMist = -1;               // --haze-mist [hazeamt]
   float dof = 0, dofFocus = 0, dofScale = -1, dofSeconds = -1, dofLargest = -1;
   std::string photo;
@@ -2478,6 +2483,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       o->hasCine = true;
     } else if (a == "--cine-haze") {
       o->cineHaze = static_cast<float>(atof(v));
+    } else if (a == "--cine-shadow-above") {  // [cineshadow]
+      o->cineShadowAbove = static_cast<float>(atof(v));
     } else if (a == "--haze-mist") {  // [hazeamt]
       o->hazeMist = static_cast<float>(atof(v));
     } else if (a == "--dof") {
@@ -3461,6 +3468,7 @@ int main(int argc, char** argv) {
   world.meshes.depthPrepass = opt.prepass;
   if (opt.shadowFitMargin >= 0) world.shadows.fitMargin = opt.shadowFitMargin;  // [shadowtri]
   world.shadows.fitLocalFloor = opt.shadowFitFloor;
+  world.shadows.cinematicAbove = opt.cineShadowAbove;  // [cineshadow]
   if (opt.shadowFit >= 0) world.shadowFit = opt.shadowFit > 0;  // [cardcost]
   if (opt.rayRefit >= 0) world.rayRefit = opt.rayRefit > 0;
   if (opt.shadowKeep >= 0) world.shadowKeep = opt.shadowKeep;
