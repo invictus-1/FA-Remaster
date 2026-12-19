@@ -790,8 +790,9 @@ class World {
   bool mistPatches = true;
   float mistClear = 0.5f;
   // [nightfog] by night (as the moon's light comes in) how much less of the sky's light the mist's and the low fog's layer
-  // gives back in the air (Air::nightFog; 0: as before). The viewer's --night-fog.
-  float nightFog = 0;
+  // gives back in the air (Air::nightFog; 0: as by day, all of it). 0.8 by default: Chris, 2026-12-19, after the
+  // options picture (a fog bank over the night sea glowed as a bluish patch when zooming out). The viewer's --night-fog.
+  float nightFog = 0.8f;
   // [snowshade] (Chris, 2026-11-04: "in snowy conditions I feel like the snow lacks shadows", and "everything else is good its
   // just shadows on the snow a bit") Under a snowfall's overcast the clouds' shadow takes four fifths of the sun wherever a
   // heap of them lies (sunlight.h), so that the light on snow there was nearly all the sky's even grey light, and the white

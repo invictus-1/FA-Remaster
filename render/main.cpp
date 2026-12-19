@@ -985,7 +985,7 @@
 //           the patches' field begins to hold it (World::mistClear, 0.5: some two fifths of the ground in a patch; more:
 //           fewer and smaller patches)
 // --night-fog <0..1>  [nightfog] by night the mist's and the low fog's banks give back that much less of the sky's light in the
-//           air (World::nightFog; not given: 0, as before): a fog bank over the sea glows less against the dark water
+//           air (World::nightFog; not given: its default 0.8; 0: as before 12-19): a fog bank over the sea glows less against the dark water
 // --wet <0..1>  the ground starts that wet (World::wet; then it follows the weather): puddles at once
 // --weather <clear|rain|storm|snow|fog>  the weather (it turns a time of day on, noon unless given); key R
 //           steps through them. Given as an option, surfaces are wet or snowy from the start.
@@ -1532,7 +1532,7 @@ struct Options {
   bool fogOld = false;                  // [weather] --fog-old
   bool fogEven = false;                 // [mistpatch] --fog-even
   float fogClear = -1;                  // [mistpatch] --fog-clear
-  float nightFog = 0;                   // [nightfog] --night-fog
+  float nightFog = -1;                  // [nightfog] --night-fog (-1: World's default)
   int focus = 0;                        // --focus
   float playable[4] = {0, 0, 0, 0};     // --playable
   float closedSoft[2] = {-1, 0.72f};    // [closedsoft] --closed-soft
@@ -3536,7 +3536,7 @@ int main(int argc, char** argv) {
   world.lowFog = !opt.fogOld;  // [weather]
   world.mistPatches = !opt.fogEven;  // [mistpatch]
   if (opt.fogClear >= 0) world.mistClear = opt.fogClear;
-  world.nightFog = opt.nightFog;  // [nightfog]
+  if (opt.nightFog >= 0) world.nightFog = opt.nightFog;  // [nightfog]
   world.weatherCuts = opt.weatherCuts;  // (airfix)
   world.borders = opt.border;
   world.unexplored = opt.unexplored;
