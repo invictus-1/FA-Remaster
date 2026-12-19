@@ -1028,7 +1028,7 @@
 // --cine-shadow-above <units>  (cineshadow) a cinematic camera's shadow cascades sized for that height over what it looks at
 //           for the whole run (Shadows::cinematicAbove), not the camera's height each frame (0.6 of it): along a path the
 //           shade under trees then keeps still instead of sliding (visuals' request 210, the menu film); e.g. 0.6 x the
-//           path's usual height. Not given: as before
+//           path's usual height. Holds while the path's field of view and the sun stay the same. Not given: as before
 // --cine-haze <n>  with a time of day, the least haze a cinematic camera sees (World::cinematicHaze, 0.0004; 0 none)
 // --haze-mist <0..2>  [hazeamt] how much of the clear weather's haze and mist shows (World::hazeMist; 1 as made, 0 clear air)
 // --dof f[,focus]  the lens's depth of field (World::lens) at aperture f/f, focused at `focus` world units from the
