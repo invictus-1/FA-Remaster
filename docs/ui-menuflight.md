@@ -353,8 +353,9 @@ that.
 ---
 
 ## 5. The option and the fallback
-- **"Menu Background"**: key `remaster_menu_background`, `type='toggle'`, `default='flight'`, with states:
-  - `Remastered Flight` (`flight`): the live battle flight over SETONS_R, the new default.
+- **"Menu Background"**: key `remaster_menu_background`, `type='toggle'`, `default='film'` since 2026-12-18 (§13;
+  `flight` before), with states:
+  - `Remastered Flight` (`flight`): the live battle flight over SETONS_R, the default until the film (§13).
   - `Dusk` (`dusk`): today's stock Seton's at dusk with the slow ellipse. It is **our** earlier backdrop, not the
     original's. The original's film is not decoded, so the tip should not call Dusk "original".
   - `Still` (`still`): one picture with no live world.
@@ -576,7 +577,8 @@ a loop of 4 minutes with the nuke near its end, the two options on the Interface
   every 10 s gives the frames, the longest frame, the card's ms a frame and the longest beat.
 - **Sound**: "Menu Battle Sound" Off (default) / Distant: the beat's once-off sounds played where they happen, the
   listener 400 over the flight's camera; units' running sounds are left out. From the battle's next start.
-- **Options** (Interface tab, right after Key Bindings): `remaster_menu_background` flight|dusk|still,
+- **Options** (Interface tab, right after Key Bindings): `remaster_menu_background` flight|dusk|still|film (film the
+  default since 2026-12-18, §13),
   `remaster_menu_sound` off|distant (console commands of the same names; `LookSettings::menuBackground`,
   `menuBattleSound`).
 - **The camera path** `setons_r_flight.path` (22 keys, 240 s): fitted to the battle's census lines (a headless run), each
@@ -682,11 +684,20 @@ window of 2560x1080, its picture's edges not black beside the film (window_check
 Chris, 2026-12-18 06:3x through the engine: the menu "often starts up in the og default one" and "its always lagging
 behind"; his decision: "Yes, video + still". The battle is filmed ahead (by the visuals chat) and played as a looped
 video; its first frame is a picture of its own, shown at once. Menu Background gets a fourth choice, **Film**
-(`remaster_menu_background film`, LookSettings 3). It becomes the default only after Chris has seen the film and said yes;
-the live flight stays a choice.
+(`remaster_menu_background film`, LookSettings 3). **The default since 2026-12-18** (Chris, 18:27 in the visuals chat, on
+the picture sheet and the menu's numbers: "For now go live"; LookSettings' own default 3 as well, so the menu begins as the
+film before the options are read); the live flight stays a choice. "For now": he may later ask for a version in the warmer
+evening light; the visuals chat would film it under the same names and format. A profile that already holds
+`remaster_menu_background = "flight"` keeps it (the Options dialog writes every option's value on OK): such a player picks
+Film once.
 
 - **Files:** `menu_<height>.mp4` and `menu_<height>.jpg` (2160, 1440, 1080) in `films` beside the program
   (`MOHO64UI_MENU_FILM_DIR` names another folder); the smallest at or above the window's height, else the largest.
+  The source is the visuals chat's `_scratch/visuals/menu_film/out/` (its md5 sums in `out_md5.txt`); the ui chat's copy for
+  the release is `_scratch/ui/films/`, checked against those sums. `ui/tools/package.py program --films <folder>` stages the
+  six files into `films/` (all six or the stage is refused; without `--films` a warning: the release menu would play the
+  flight); about 750 MB, stored as they are (H.264 does not shrink). `ui/data/menuflight/first_frame.jpg` stays the
+  flight's own first view (its kept frame's stand-in, matched to the live flight's first camera pose), not the film's.
   H.264 High, yuv420p, MP4, 60 frames a second, a key frame first, no sound, the loop inside the file (its end flows into
   its start); the JPG is its frame 0 at the same size.
 - **Player** (`ui/draw/film.h`): a thread of its own reads the still (stb_image), then the video through Media Foundation's
@@ -711,7 +722,8 @@ the live flight stays a choice.
   frames a second, none over 20 ms; the program's card memory 0.48 GB. The live flight in the same window: live after
   18.6 s, 6.1 GB, the card 17.5 ms a frame, its first 10 s at 48 frames a second with a frame of 250 ms. On the processor
   alone the same clip decodes at about 30 pictures a second (the film's clock then waits: slower, 0 passed over).
-- **Tests:** `ui/tests/menu_film.lua` (window_checks `wc_film`: the film case and the missing case; the test video is
+- **Tests:** `ui/tests/menu_film.lua` (window_checks `wc_film`: the film case, the default case (a profile without the
+  option: the film, no map begun), the missing case; the test video is
   `suite/film/menu_1080.mp4` + `.jpg`, made by `suite/film/make.sh`).
 - **A world held under the film is let go of** (the renderer's `WorldPicture::LetGoOfWorld`, ui/REQUESTS.md 100, render
   a36edae5): the flight's after a live switch, a game's back on the menu. GiveBackdrop calls it once the film shows, no
@@ -719,5 +731,4 @@ the live flight stays a choice.
   "none"), its card memory given back over the next frames (D3D12; Vulkan keeps it in its own pool for the next map).
   A later menus' map gives the world's switches again after its swap (`WindowPicture::letGo`, StartAfresh); a game's
   picture gives them anyway.
-- **Still open:** the installer's `films` folder (the release ships the files beside the program); the Linux decoder;
-  the default (Chris's word after he has seen the film).
+- **Still open:** the Linux decoder; a warmer evening version if Chris asks for one.

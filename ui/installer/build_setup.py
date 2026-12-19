@@ -202,7 +202,9 @@ def append_payload(base_exe, stage, out_exe, objdir):
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         z.write(os.path.join(stage, "manifest.json"), "manifest.json")
         for rel in files:
-            z.write(os.path.join(stage, *rel.split("/")), rel)
+            # (videos and pictures are compressed already: stored as they are, which zipread.cpp reads as well)
+            stored = rel.lower().endswith((".mp4", ".jpg"))
+            z.write(os.path.join(stage, *rel.split("/")), rel, compress_type=zipfile.ZIP_STORED if stored else None)
     exe_size = os.path.getsize(base_exe)
     with open(out_exe + ".tmp", "wb") as o:
         with open(base_exe, "rb") as f:

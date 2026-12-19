@@ -993,10 +993,11 @@ int main(int argc, char** argv) {
       lua_rawset(L, -3);
     };
   }
-  // (its mode as the player's option has it, once known: GameSession::FollowMenuMode; the flight's until then)
+  // (its mode as the player's option has it, once known: GameSession::FollowMenuMode; the default's, Film, until then.
+  // The film is a live window's picture only: without one, as a test's --backdrop --menu-flight, Film is the flight's)
   auto backdropMode = [&menuFlight]() {
     const int option = ui::Looks().menuBackground;
-    return option == 3                    ? ui::Backdrop::Mode::Film
+    return option == 3 && windowed && directWindow ? ui::Backdrop::Mode::Film
            : !menuFlight || option == 1 ? ui::Backdrop::Mode::Dusk
            : option == 2                ? ui::Backdrop::Mode::Still
                                         : ui::Backdrop::Mode::Flight;
