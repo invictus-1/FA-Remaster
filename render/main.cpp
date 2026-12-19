@@ -984,6 +984,8 @@
 //           (World::mistPatches off; by default it lies in wide patches with clear air between them); --fog-clear n: where
 //           the patches' field begins to hold it (World::mistClear, 0.5: some two fifths of the ground in a patch; more:
 //           fewer and smaller patches)
+// --night-fog <0..1>  [nightfog] by night the mist's and the low fog's banks give back that much less of the sky's light in the
+//           air (World::nightFog; not given: 0, as before): a fog bank over the sea glows less against the dark water
 // --wet <0..1>  the ground starts that wet (World::wet; then it follows the weather): puddles at once
 // --weather <clear|rain|storm|snow|fog>  the weather (it turns a time of day on, noon unless given); key R
 //           steps through them. Given as an option, surfaces are wet or snowy from the start.
@@ -1530,6 +1532,7 @@ struct Options {
   bool fogOld = false;                  // [weather] --fog-old
   bool fogEven = false;                 // [mistpatch] --fog-even
   float fogClear = -1;                  // [mistpatch] --fog-clear
+  float nightFog = 0;                   // [nightfog] --night-fog
   int focus = 0;                        // --focus
   float playable[4] = {0, 0, 0, 0};     // --playable
   float closedSoft[2] = {-1, 0.72f};    // [closedsoft] --closed-soft
@@ -2238,6 +2241,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--exposure") o->exposure = static_cast<float>(atof(v));
     else if (a == "--time-of-day") o->timeOfDay = static_cast<float>(atof(v));
     else if (a == "--fog-clear") o->fogClear = static_cast<float>(atof(v));  // [mistpatch]
+    else if (a == "--night-fog") o->nightFog = static_cast<float>(atof(v));  // [nightfog]
     else if (a == "--day-length") o->dayLength = static_cast<float>(atof(v));
     else if (a == "--clouds") o->clouds = static_cast<float>(atof(v));
     else if (a == "--effects-look") o->remasteredEffects = std::string(v) != "original";
@@ -3532,6 +3536,7 @@ int main(int argc, char** argv) {
   world.lowFog = !opt.fogOld;  // [weather]
   world.mistPatches = !opt.fogEven;  // [mistpatch]
   if (opt.fogClear >= 0) world.mistClear = opt.fogClear;
+  world.nightFog = opt.nightFog;  // [nightfog]
   world.weatherCuts = opt.weatherCuts;  // (airfix)
   world.borders = opt.border;
   world.unexplored = opt.unexplored;

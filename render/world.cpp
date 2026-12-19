@@ -2445,6 +2445,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     } else {
       air.storm = 0;
     }
+    air.nightFog = std::clamp(nightFog, 0.0f, 1.0f) * skyLight.moonIn;  // [nightfog] (air.h)
     air.moonShare = starryNight ? 1 - 0.35f * skyLight.moonIn : 1.0f;  // [starry] (the moon's glow in the air softer; (dusk turn) as its light comes in)
     Vec3 bolt{0, 0, 0};
     if (flash > 0) {  // lightning: for a moment the clouds light everything (less to an eye opened for the night)
