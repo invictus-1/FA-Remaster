@@ -24,7 +24,71 @@
 // simulation's objects do not go into the game's own block of memory, and simheap::Open does not get that block there
 // at all (a player's log, an M5 Pro: "the game's block of memory is taken").
 // (Found and tried on a Mac by axisrow, pull request 17.)
-#if MOHO64_MIMALLOC && !defined(__APPLE__)
+#if defined(__APPLE__)
+#if MOHO64_MIMALLOC
+#include <mimalloc.h>
+static const bool noReclaimOnFree = (mi_option_set_default(mi_option_abandoned_reclaim_on_free, 0), true);
+#endif
+#include <cstdlib>
+#include <new>
+
+#include "core/sim_heap.h"
+
+using moho::simheap::Contains;
+using moho::simheap::tl_heap;
+
+// On macOS, CoreText and other system frameworks can cross-free C++ allocations through libmalloc, so outside the
+// simulation heap we delegate to system malloc/posix_memalign/free instead of mimalloc (Lua still uses mimalloc).
+static inline void* SysAlloc(std::size_t n) noexcept { return std::malloc(n ? n : 1); }
+static inline void* SysAllocAligned(std::size_t n, std::size_t al) noexcept {
+  const std::size_t a = al < sizeof(void*) ? sizeof(void*) : al;
+  void* p = nullptr;
+  return posix_memalign(&p, a, n ? n : 1) == 0 ? p : nullptr;
+}
+static inline void* New(std::size_t n) {
+  if (void* p = tl_heap < 0 ? SysAlloc(n) : moho::simheap::Alloc(tl_heap, n)) return p;
+  throw std::bad_alloc();
+}
+static inline void* NewAligned(std::size_t n, std::align_val_t al) {
+  const std::size_t a = static_cast<std::size_t>(al);
+  if (void* p = tl_heap < 0 ? SysAllocAligned(n, a) : moho::simheap::Alloc(tl_heap, n, a)) return p;
+  throw std::bad_alloc();
+}
+static inline void Delete(void* p) noexcept {
+  if (!p) return;
+  if (Contains(p)) moho::simheap::Free(tl_heap, p);
+  else std::free(p);
+}
+
+void* operator new(std::size_t n) { return New(n); }
+void* operator new[](std::size_t n) { return New(n); }
+void* operator new(std::size_t n, const std::nothrow_t&) noexcept {
+  return tl_heap < 0 ? SysAlloc(n) : moho::simheap::Alloc(tl_heap, n);
+}
+void* operator new[](std::size_t n, const std::nothrow_t&) noexcept {
+  return tl_heap < 0 ? SysAlloc(n) : moho::simheap::Alloc(tl_heap, n);
+}
+void* operator new(std::size_t n, std::align_val_t al) { return NewAligned(n, al); }
+void* operator new[](std::size_t n, std::align_val_t al) { return NewAligned(n, al); }
+void* operator new(std::size_t n, std::align_val_t al, const std::nothrow_t&) noexcept {
+  const std::size_t a = static_cast<std::size_t>(al);
+  return tl_heap < 0 ? SysAllocAligned(n, a) : moho::simheap::Alloc(tl_heap, n, a);
+}
+void* operator new[](std::size_t n, std::align_val_t al, const std::nothrow_t& t) noexcept { return operator new(n, al, t); }
+
+void operator delete(void* p) noexcept { Delete(p); }
+void operator delete[](void* p) noexcept { Delete(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { Delete(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { Delete(p); }
+void operator delete(void* p, std::size_t) noexcept { Delete(p); }
+void operator delete[](void* p, std::size_t) noexcept { Delete(p); }
+void operator delete(void* p, std::align_val_t) noexcept { Delete(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { Delete(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { Delete(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { Delete(p); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { Delete(p); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { Delete(p); }
+#elif MOHO64_MIMALLOC
 #include <mimalloc.h>
 
 #include <new>

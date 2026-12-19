@@ -43,14 +43,28 @@ with are not the ones it was compiled with (kept beside the objects, obj/flags.j
                                           from a shell it runs the same, but what it prints to the console (the
                                           usage, an unknown option, the log's echo) is not seen: read its --log.
 """
-import argparse, concurrent.futures as cf, glob, hashlib, json, os, platform, subprocess, sys
+import argparse, concurrent.futures as cf, glob, hashlib, importlib.util, json, os, platform, shutil, subprocess, sys
 
 UI = os.path.abspath(os.path.dirname(__file__))
 ROOT = os.path.dirname(UI)
+_ZIG_CMD = None
+_USE_APPLE_CLANG = False
 
 
 def zig(*args):
-    return [sys.executable, "-m", "ziglang", *args]
+    if _USE_APPLE_CLANG and args and args[0] in ("c++", "cc"):
+        return ["clang++" if args[0] == "c++" else "clang", *args[1:]]
+    global _ZIG_CMD
+    if _ZIG_CMD is None:
+        if importlib.util.find_spec("ziglang") is not None:
+            _ZIG_CMD = [sys.executable, "-m", "ziglang"]
+        else:
+            found = shutil.which("zig")
+            if found:
+                _ZIG_CMD = [found]
+            else:
+                _ZIG_CMD = [sys.executable, "-m", "ziglang"]
+    return [*_ZIG_CMD, *args]
 
 
 class Flags:
@@ -72,11 +86,22 @@ class Flags:
         self.path = os.path.join(objdir, "flags.json")
         self.known = os.path.exists(self.path)
         self.lines = {}
-        try:
-            import importlib.metadata
-            self.compiler = "ziglang " + importlib.metadata.version("ziglang")
-        except Exception:  # (no package data: the version is then not part of the rule)
-            self.compiler = "ziglang"
+        if _USE_APPLE_CLANG:
+            try:
+                r = subprocess.run(["clang++", "--version"], capture_output=True, text=True, check=True)
+                self.compiler = r.stdout.splitlines()[0].strip()
+            except Exception:
+                self.compiler = "clang++"
+        else:
+            try:
+                import importlib.metadata
+                self.compiler = "ziglang " + importlib.metadata.version("ziglang")
+            except Exception:  # (system zig or no package data)
+                try:
+                    r = subprocess.run(zig("version"), capture_output=True, text=True, check=True)
+                    self.compiler = "zig " + r.stdout.strip()
+                except Exception:
+                    self.compiler = "ziglang"
         if self.known:
             try:
                 with open(self.path, encoding="utf-8") as f:
@@ -90,7 +115,9 @@ class Flags:
     def line(job):
         # (job: (source, object, command). The command from zig's own word on, "c++" or "cc"; without the object's own
         # place, and the source's by its full name, so that another spelling of the same --out is no other option.)
-        words = list(job[2][3:])
+        cmd = job[2]
+        start = next((i for i, w in enumerate(cmd) if w in ("c++", "cc", "rc", "clang++", "clang")), 3)
+        words = list(cmd[start:])
         if "-o" in words:
             del words[words.index("-o"):words.index("-o") + 2]
         if "-c" in words:
@@ -149,6 +176,10 @@ def main():
         a.out = os.path.join(ROOT, "build-ui-tracy" if a.tracy else "build-ui")
     a.out = os.path.abspath(a.out)  # (the profile-guided builds compile from ROOT)
     target = a.target or ("x86_64-windows-gnu" if os.name == "nt" else None)
+    global _USE_APPLE_CLANG
+    # Zig 0.16's bundled libc++ cannot compile against newer macOS SDKs (e.g. 27.2 math.h __need_infinity_nan);
+    # native macOS builds use Apple Clang against the system libc++ and SDK directly.
+    _USE_APPLE_CLANG = (target is None and sys.platform == "darwin" and shutil.which("clang++") is not None)
     windows = (target or "").find("windows") >= 0 or (target is None and os.name == "nt")
     tflag = ["-target", target] if target else []
     sdl = (a.sdl or not windows) and not a.headless
@@ -161,7 +192,9 @@ def main():
     # Only where the target is x86-64 (a Mac on Apple Silicon builds for its own processor): elsewhere the name is not
     # one the compiler knows (2026-12-11: every file failed with "unknown CPU: 'x86_64_v2'").
     x86 = target.startswith("x86_64") if target else platform.machine().lower() in ("x86_64", "amd64")
-    common = ["-O2"] + (["-mcpu=x86_64_v2"] if x86 else []) + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
+    macos = (target or "").find("macos") >= 0 or (target is None and sys.platform == "darwin")
+    cpu_flag = [("-march=x86-64-v2" if _USE_APPLE_CLANG else "-mcpu=x86_64_v2")] if x86 else (["-mcpu=apple-m1"] if macos else [])
+    common = ["-O2"] + cpu_flag + ["-ffp-contract=off", "-fno-fast-math"] + ([] if a.no_debug else ["-g"])
     # The profiler build (--tracy): tools/build_zig.py's TRACY_DEFINES on EVERY file (C and C++, Lua's VM and the
     # shared src/ files included: the settings change Tracy's types' layout), Tracy's headers, its client once below.
     if a.tracy:
@@ -221,8 +254,22 @@ def main():
     if windows or sdl:
         cxxflags.append("-DMOHO64UI_WORLD_PICTURE=1")
         for f in sorted(glob.glob(os.path.join(ROOT, "render", "*.cpp"))):
-            if os.path.basename(f) != "main.cpp" and (windows or os.path.basename(f) != "window_win32.cpp"):
+            base = os.path.basename(f)
+            win_only = ("window_win32.cpp", "load_test.cpp", "recover_test.cpp", "views_test.cpp")
+            if base != "main.cpp" and (windows or base not in win_only):
                 add(f, ["-std=c++20", "-w", "-I", os.path.join(ROOT, "src")] + lua_inc + zlib_inc, True)
+        if macos:
+            metal_mm = os.path.join(ROOT, "render", "gfx_metal.mm")
+            if os.path.exists(metal_mm):
+                try:
+                    spvc_inc = subprocess.run(["pkg-config", "--variable=includedir", "spirv-cross-c"],
+                                              capture_output=True, text=True, check=True).stdout.strip()
+                    if os.path.basename(spvc_inc) == "spirv_cross":
+                        spvc_inc = os.path.dirname(spvc_inc)
+                except (OSError, subprocess.CalledProcessError):
+                    spvc_inc = "/opt/homebrew/opt/spirv-cross/include"
+                add(metal_mm, ["-ObjC++", "-fobjc-arc", "-std=c++20", "-w",
+                               "-I", os.path.join(ROOT, "src"), "-I", spvc_inc] + lua_inc + zlib_inc, True)
     else:  # (its small JSON reader, for the book of sounds)
         add(os.path.join(ROOT, "render", "json.cpp"), ["-std=c++20", "-w"], True)
     # (src/ai: our own AI's native core, the engine's, from its batch 25; none of it before that, so nothing to compile)
@@ -330,6 +377,18 @@ def main():
                 link += subprocess.run(["pkg-config", "--libs", "sdl3"], capture_output=True, text=True, check=True).stdout.split()
             except (OSError, subprocess.CalledProcessError):
                 link += ["-lSDL3"]
+    if macos:
+        if (windows or sdl) and os.path.exists(os.path.join(ROOT, "render", "gfx_metal.mm")):
+            try:
+                spvc_lib = subprocess.run(["pkg-config", "--variable=libdir", "spirv-cross-c"],
+                                          capture_output=True, text=True, check=True).stdout.strip()
+            except (OSError, subprocess.CalledProcessError):
+                spvc_lib = "/opt/homebrew/opt/spirv-cross/lib"
+            link += [os.path.join(spvc_lib, f"libspirv-cross-{n}.a")
+                     for n in ("c", "msl", "cpp", "hlsl", "glsl", "reflect", "util", "core")]
+            link += ["-framework", "Metal", "-framework", "QuartzCore", "-framework", "Foundation"]
+        link += ["-Wl,-rpath,@executable_path", "-Wl,-rpath,@executable_path/../Frameworks",
+                 "-Wl,-rpath,/opt/homebrew/lib", "-Wl,-rpath,/usr/local/lib"]
     if windows and not sdl:
         link.append("-static")
     if windows:  # (the UTF-8 code page for the program: file names in any language; engine answer to request 57)
@@ -350,13 +409,11 @@ def main():
     if windows and sdl and a.sdl_lib:  # (the test build's SDL3.dll beside it)
         dll = os.path.join(a.sdl_lib, "..", "bin", "SDL3.dll")
         if os.path.exists(dll):
-            import shutil
             shutil.copy(dll, a.out)
     # Microsoft's shader compiler beside the program (it is not in the repository). Without it Direct3D 12 falls back
     # to the old compiler, which did not finish the horizon's pixel shader in ten minutes (2026-11-09: a side build's
     # first world frame hung there), and Vulkan does not start. A side build takes the default build's copy.
     if windows and not a.headless:
-        import shutil
         dxc = os.path.join(a.out, "dxcompiler.dll")
         have = os.path.join(ROOT, "build-ui", "dxcompiler.dll")
         if not os.path.exists(dxc) and os.path.exists(have):

@@ -32,6 +32,13 @@
 #ifdef __linux__
 #include <unistd.h>
 #endif
+#ifdef __APPLE__
+#include <SDL3/SDL_metal.h>
+#include <cstdlib>
+#include <filesystem>
+#include <mach-o/dyld.h>
+#include <mach/mach.h>
+#endif
 
 namespace moho::ui {
 namespace {
@@ -53,6 +60,44 @@ bool VideoUp() {
   if (up < 0) {
     up = SDL_InitSubSystem(SDL_INIT_VIDEO) ? 1 : 0;
     if (!up) Logf(LogLevel::Warning, "moho64ui: no window system (SDL: %s)", SDL_GetError());
+#ifdef __APPLE__
+    if (up && !Window::UsingMetal()) {
+      // Ensure SDL3 and libvulkan can locate bundled MoltenVK and its ICD when launched from a .app bundle.
+      std::vector<std::string> dirs;
+      char buf[4096];
+      uint32_t sz = sizeof(buf);
+      if (_NSGetExecutablePath(buf, &sz) == 0) {
+        std::error_code ec;
+        auto p = std::filesystem::weakly_canonical(buf, ec);
+        const std::string d = ec ? std::filesystem::path(buf).parent_path().string() : p.parent_path().string();
+        if (!std::getenv("VK_DRIVER_FILES") && !std::getenv("VK_ICD_FILENAMES")) {
+          const std::string icd = d + "/../Resources/vulkan/icd.d/MoltenVK_icd.json";
+          if (std::filesystem::is_regular_file(icd, ec)) setenv("VK_DRIVER_FILES", icd.c_str(), 0);
+        }
+        dirs.push_back(d + "/../Frameworks");
+        dirs.push_back(d);
+      }
+      // Load libvulkan.1.dylib before SDL3's default (which may pick libMoltenVK.dylib directly) so SDL3 and
+      // render/gfx_vulkan.cpp never disagree on whether VkInstance is loader-wrapped or a raw MVKInstance*.
+      if (const char* home = std::getenv("HOME"); home && *home)
+        dirs.push_back(std::string(home) + "/Library/Application Support/FA Remastered/deps");
+      dirs.push_back("/opt/homebrew/lib");
+      dirs.push_back("/usr/local/lib");
+      bool loaded = false;
+      for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"}) {
+        if (loaded) break;
+        if (SDL_Vulkan_LoadLibrary((std::string("@rpath/") + name).c_str())) { loaded = true; break; }
+        for (const std::string& d : dirs) {
+          if (SDL_Vulkan_LoadLibrary((d + "/" + name).c_str())) { loaded = true; break; }
+        }
+        if (!loaded && SDL_Vulkan_LoadLibrary(name)) { loaded = true; break; }
+      }
+      if (!loaded) {
+        SDL_ClearError();
+        SDL_Vulkan_LoadLibrary(nullptr);
+      }
+    }
+#endif
   }
   return up == 1;
 }
@@ -124,9 +169,33 @@ void Modifiers(UiEvent* e) {
   e->alt = (m & SDL_KMOD_ALT) != 0;
 }
 
-UiEvent MouseEvent(float x, float y) {
+bool UseHighDensity() {
+#ifdef __APPLE__
+  return !std::getenv("MOHO64UI_NO_RETINA");
+#else
+  return false;
+#endif
+}
+
+float PixelDensity(SDL_Window* w) {
+  if (!w) return 1.0f;
+  const float s = SDL_GetWindowPixelDensity(w);
+  return s > 0.0f ? s : 1.0f;
+}
+
+float DisplayDensity(SDL_DisplayID id) {
+  if (!UseHighDensity()) return 1.0f;
+  const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(id ? id : SDL_GetPrimaryDisplay());
+  return mode && mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
+}
+
+int ToPoints(int pixels, float density) {
+  return std::max(1, static_cast<int>(std::lround(static_cast<float>(pixels) / (density > 0.0f ? density : 1.0f))));
+}
+
+UiEvent MouseEvent(float x, float y, float scale = 1.0f) {
   UiEvent e;
-  e.x = x, e.y = y;
+  e.x = x * scale, e.y = y * scale;
   Modifiers(&e);
   const SDL_MouseButtonFlags b = SDL_GetMouseState(nullptr, nullptr);
   e.left = (b & SDL_BUTTON_LMASK) != 0;
@@ -191,6 +260,9 @@ Window::~Window() {
   if (arrow_) SDL_DestroyCursor(static_cast<SDL_Cursor*>(arrow_));
   if (texture_) SDL_DestroyTexture(static_cast<SDL_Texture*>(texture_));
   if (renderer_) SDL_DestroyRenderer(static_cast<SDL_Renderer*>(renderer_));
+#ifdef __APPLE__
+  if (metalView_) SDL_Metal_DestroyView(static_cast<SDL_MetalView>(metalView_));
+#endif
   if (sdl_) SDL_DestroyWindow(Sdl(sdl_));
 }
 
@@ -200,28 +272,63 @@ bool Window::Create(int width, int height, const char* title, Callbacks cb, bool
   if (!VideoUp()) return false;
   SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
 #ifndef _WIN32
-  flags |= SDL_WINDOW_VULKAN;  // (the renderer's picture draws into it: Vulkan, through MoltenVK on a Mac)
+  flags |= UsingMetal() ? SDL_WINDOW_METAL : SDL_WINDOW_VULKAN;
 #endif
+  if (UseHighDensity()) flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
   // (the screen's own mode: a window without a frame over it; on another screen than the main one, made there
   // first and then put in full screen, SDL taking the screen the window is on)
   const SDL_DisplayID display = full && on ? DisplayOf(*on) : 0;
+  SDL_DisplayID envDisplay = 0;
+  if (const char* v = std::getenv("MOHO64UI_DISPLAY"); v && *v) {
+    const int idx = std::atoi(v) - 1;
+    int count = 0;
+    if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
+      if (idx >= 0 && idx < count) envDisplay = displays[idx];
+      SDL_free(displays);
+    }
+  }
+  const SDL_DisplayID targetDisplay = display ? display : envDisplay;
   if (full && !display) flags |= SDL_WINDOW_FULLSCREEN;
   if (!show) flags |= SDL_WINDOW_HIDDEN;
-  if (noActivate) flags |= SDL_WINDOW_NOT_FOCUSABLE;  // ([head2] the second head's: the keyboard stays with the main window)
-  SDL_Window* w = SDL_CreateWindow(title, width, height, flags);
+  if (noActivate || std::getenv("MOHO64UI_NO_FOCUS")) flags |= SDL_WINDOW_NOT_FOCUSABLE;  // ([head2] the second head's: the keyboard stays with the main window)
+  const float initDensity = DisplayDensity(on ? DisplayOf(*on) : targetDisplay ? targetDisplay : SDL_GetPrimaryDisplay());
+  SDL_Window* w = nullptr;
+  if (targetDisplay && !full) {
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(targetDisplay));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(targetDisplay));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, ToPoints(width, initDensity));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, ToPoints(height, initDensity));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, static_cast<Sint64>(flags));
+    w = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+  } else {
+    w = SDL_CreateWindow(title, ToPoints(width, initDensity), ToPoints(height, initDensity), flags);
+  }
   if (!w) {
     Logf(LogLevel::Warning, "moho64ui: the window did not open (SDL: %s)", SDL_GetError());
     return false;
   }
   sdl_ = w;
+#ifdef __APPLE__
+  if (UsingMetal()) {
+    metalView_ = SDL_Metal_CreateView(w);
+    if (!metalView_) Logf(LogLevel::Warning, "moho64ui: the window's Metal view was not made (SDL: %s)", SDL_GetError());
+  }
+#endif
   SdlWindows()[SDL_GetWindowID(w)] = this;
   // (ours, Chris 2026-11-13, as window.cpp: a framed window's smallest size, where it last stood, maximized. UNTESTED
   // on Linux and Mac: no such PC here.)
-  if (minWidth > 0 && minHeight > 0) SDL_SetWindowMinimumSize(w, minWidth, minHeight);
+  if (minWidth > 0 && minHeight > 0) SDL_SetWindowMinimumSize(w, ToPoints(minWidth, initDensity), ToPoints(minHeight, initDensity));
   if (!full) {
     windowed_.width = width, windowed_.height = height;
-    if (windowed_.known && !noActivate) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
-    if (windowed_.maximized && !noActivate) SDL_MaximizeWindow(w);
+    if (envDisplay) {
+      SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED_DISPLAY(envDisplay), SDL_WINDOWPOS_CENTERED_DISPLAY(envDisplay));
+    } else {
+      if (windowed_.known && !noActivate) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
+      if (windowed_.maximized && !noActivate) SDL_MaximizeWindow(w);
+    }
   }
   if (display) {
     SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
@@ -257,6 +364,23 @@ uint64_t Window::CreateSurface(void* vkInstance) const {
   return reinterpret_cast<uint64_t>(surface);
 }
 
+bool Window::UsingMetal() {
+#ifdef __APPLE__
+  const char* b = std::getenv("MOHO64_BACKEND");
+  return !(b && std::strcmp(b, "vulkan") == 0);
+#else
+  return false;
+#endif
+}
+
+void* Window::MetalLayer() const {
+#ifdef __APPLE__
+  return metalView_ ? SDL_Metal_GetLayer(static_cast<SDL_MetalView>(metalView_)) : nullptr;
+#else
+  return nullptr;
+#endif
+}
+
 void Window::Show() {
   if (sdl_) SDL_ShowWindow(Sdl(sdl_));
 }
@@ -271,7 +395,9 @@ bool Window::ScreenSize(int* width, int* height) {
   if (!VideoUp()) return false;
   const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
   if (!mode) return false;
-  *width = mode->w, *height = mode->h;
+  const float d = UseHighDensity() && mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
+  *width = static_cast<int>(std::lround(mode->w * d));
+  *height = static_cast<int>(std::lround(mode->h * d));
   return *width > 0 && *height > 0;
 }
 
@@ -287,7 +413,9 @@ std::vector<Window::Screen> Window::Screens() {
     if (!mode || !SDL_GetDisplayBounds(displays[i], &r)) continue;
     Screen s;
     s.x = r.x, s.y = r.y;
-    s.width = mode->w, s.height = mode->h;  // (in pixels, as ScreenSize; the place in the desktop's own units)
+    const float d = UseHighDensity() && mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
+    s.width = static_cast<int>(std::lround(mode->w * d));
+    s.height = static_cast<int>(std::lround(mode->h * d));  // (in pixels, as ScreenSize; the place in the desktop's own units)
     if (mode->refresh_rate > 1.0f) s.rate = static_cast<int>(std::lround(mode->refresh_rate));
     s.main = displays[i] == primary;
     out.push_back(s);
@@ -312,6 +440,12 @@ size_t Window::ProcessMemory() {
     std::fclose(f);
   }
   return resident * static_cast<size_t>(sysconf(_SC_PAGESIZE));
+#elif defined(__APPLE__)
+  task_vm_info_data_t info{};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+    return static_cast<size_t>(info.phys_footprint);
+  return 0;
 #else
   return 0;
 #endif
@@ -334,13 +468,28 @@ void Window::SetMode(bool full, int width, int height, const Screen* on) {
     KeepMouseInside(lockMouse && (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS));
     return;
   }
+  const bool wasFull = fullScreen;
   KeepMouseInside(false);
   fullScreen = false;
-  SDL_SetWindowFullscreen(w, false);
-  SDL_SetWindowSize(w, width > minWidth ? width : minWidth, height > minHeight ? height : minHeight);
-  if (windowed_.known) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
+  if (wasFull) {
+    SDL_SetWindowFullscreen(w, false);
+    SDL_SyncWindow(w);
+  }
+  if (const char* v = std::getenv("MOHO64UI_DISPLAY"); v && *v) {
+    const int idx = std::atoi(v) - 1;
+    int count = 0;
+    if (SDL_DisplayID* displays = SDL_GetDisplays(&count)) {
+      if (idx >= 0 && idx < count)
+        SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED_DISPLAY(displays[idx]), SDL_WINDOWPOS_CENTERED_DISPLAY(displays[idx]));
+      SDL_free(displays);
+    }
+  } else if (windowed_.known) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
   else SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-  if (windowed_.maximized) SDL_MaximizeWindow(w);
+  const float d = PixelDensity(w);
+  const int pw = width > minWidth ? width : minWidth;
+  const int ph = height > minHeight ? height : minHeight;
+  SDL_SetWindowSize(w, ToPoints(pw, d), ToPoints(ph, d));
+  if (wasFull && windowed_.maximized) SDL_MaximizeWindow(w);
 }
 
 // (As window.cpp's: the framed window's corner, inside size and whether maximized, as it last was one.)
@@ -353,7 +502,7 @@ void Window::NoteWindowed() {
   if (windowed_.maximized) return;
   int x = 0, y = 0, width = 0, height = 0;
   SDL_GetWindowPosition(w, &x, &y);
-  SDL_GetWindowSizeInPixels(w, &width, &height);
+  SDL_GetWindowSizeInPixels(w, &width, &height);  // (in pixels; SetMode converts back to points)
   if (width <= 0 || height <= 0) return;
   windowed_.known = true;
   windowed_.x = x, windowed_.y = y, windowed_.width = width, windowed_.height = height;
@@ -378,6 +527,27 @@ void Window::Middle(int* x, int* y) const {
   int left = 0, top = 0, w = 0, h = 0;
   if (sdl_) SDL_GetWindowPosition(Sdl(sdl_), &left, &top), SDL_GetWindowSize(Sdl(sdl_), &w, &h);
   *x = left + w / 2, *y = top + h / 2;
+}
+
+int Window::ScreenIndex() const {
+  if (!sdl_ || !VideoUp()) return -1;
+  const SDL_DisplayID cur = SDL_GetDisplayForWindow(Sdl(sdl_));
+  if (!cur) return -1;
+  const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+  int count = 0;
+  SDL_DisplayID* displays = SDL_GetDisplays(&count);
+  if (!displays || count <= 0) return -1;
+  std::vector<SDL_DisplayID> ordered;
+  ordered.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    SDL_Rect r{};
+    if (SDL_GetDesktopDisplayMode(displays[i]) && SDL_GetDisplayBounds(displays[i], &r)) ordered.push_back(displays[i]);
+  }
+  SDL_free(displays);
+  std::stable_partition(ordered.begin(), ordered.end(), [primary](SDL_DisplayID id) { return id == primary; });
+  for (size_t i = 0; i < ordered.size(); ++i)
+    if (ordered[i] == cur) return static_cast<int>(i);
+  return -1;
 }
 
 void Window::LockMouse(bool lock) {
@@ -444,7 +614,7 @@ bool Window::PointerPlace(UiEvent* e) const {
   }
   int width = 0, height = 0;
   if (!SDL_GetWindowSize(w, &width, &height) || x < 0 || y < 0 || x >= static_cast<float>(width) || y >= static_cast<float>(height)) return false;
-  *e = MouseEvent(x, y);
+  *e = MouseEvent(x, y, PixelDensity(w));
   return true;
 }
 
@@ -509,10 +679,12 @@ bool Window::Pump() {
         if (!w.noActivate) closed = true;
         break;
       case SDL_EVENT_MOUSE_MOTION: {
-        UiEvent e = MouseEvent(ev.motion.x, ev.motion.y);
+        const float scale = PixelDensity(Sdl(w.sdl_));
+        UiEvent e = MouseEvent(ev.motion.x, ev.motion.y, scale);
         if (w.holding_) {
           w.AtHeldPlace(&e);
-          e.stepX = ev.motion.xrel, e.stepY = ev.motion.yrel;
+          e.x *= scale, e.y *= scale;
+          e.stepX = ev.motion.xrel * scale, e.stepY = ev.motion.yrel * scale;
         }
         if (w.callbacks.mouseMove) w.callbacks.mouseMove(e);
         break;
@@ -520,8 +692,12 @@ bool Window::Pump() {
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
       case SDL_EVENT_MOUSE_BUTTON_UP: {
         const bool pressed = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        UiEvent e = MouseEvent(ev.button.x, ev.button.y);
-        if (w.holding_) w.AtHeldPlace(&e);
+        const float scale = PixelDensity(Sdl(w.sdl_));
+        UiEvent e = MouseEvent(ev.button.x, ev.button.y, scale);
+        if (w.holding_) {
+          w.AtHeldPlace(&e);
+          e.x *= scale, e.y *= scale;
+        }
         e.left = ev.button.button == SDL_BUTTON_LEFT;  // for a button event: the button it is about
         e.middle = ev.button.button == SDL_BUTTON_MIDDLE;
         e.right = ev.button.button == SDL_BUTTON_RIGHT;
@@ -532,13 +708,18 @@ bool Window::Pump() {
           break;
         }
         if (!e.left && !e.middle && !e.right) break;
-        SDL_CaptureMouse(pressed);
+        const SDL_MouseButtonFlags held = SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_MMASK | SDL_BUTTON_RMASK);
+        SDL_CaptureMouse(pressed || held != 0);
         if (w.callbacks.mouseButton) w.callbacks.mouseButton(e, pressed, pressed && ev.button.clicks == 2);
         break;
       }
       case SDL_EVENT_MOUSE_WHEEL: {
-        UiEvent e = MouseEvent(ev.wheel.mouse_x, ev.wheel.mouse_y);
-        if (w.holding_) w.AtHeldPlace(&e);
+        const float scale = PixelDensity(Sdl(w.sdl_));
+        UiEvent e = MouseEvent(ev.wheel.mouse_x, ev.wheel.mouse_y, scale);
+        if (w.holding_) {
+          w.AtHeldPlace(&e);
+          e.x *= scale, e.y *= scale;
+        }
         const float y = ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y;
         e.wheelRotation = static_cast<int>(std::lround(y * 120.0f));  // away from the user is positive
         e.wheelDelta = 120;                                           // one notch, as Windows'
@@ -582,6 +763,14 @@ bool Window::Pump() {
       case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         w.NoteWindowed();
         if (w.callbacks.resized && ev.window.data1 > 0 && ev.window.data2 > 0) w.callbacks.resized(ev.window.data1, ev.window.data2);
+        break;
+      case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+        w.fullScreen = true;
+        w.KeepMouseInside(w.lockMouse && (SDL_GetWindowFlags(Sdl(w.sdl_)) & SDL_WINDOW_INPUT_FOCUS));
+        break;
+      case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+        w.fullScreen = false;
+        w.KeepMouseInside(false);
         break;
       case SDL_EVENT_WINDOW_MOVED:
       case SDL_EVENT_WINDOW_MAXIMIZED:

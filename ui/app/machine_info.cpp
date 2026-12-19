@@ -23,6 +23,9 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 #include <fstream>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #endif
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
 #include <cpuid.h>
@@ -51,6 +54,14 @@ std::string CpuName() {
       __get_cpuid(0x80000002u + i, &r[0], &r[1], &r[2], &r[3]);
       std::memcpy(brand + i * 16, r, 16);
     }
+    std::string s = Trim(brand);
+    if (!s.empty()) return s;
+  }
+#endif
+#ifdef __APPLE__
+  char brand[256] = {};
+  size_t len = sizeof(brand) - 1;
+  if (sysctlbyname("machdep.cpu.brand_string", brand, &len, nullptr, 0) == 0) {
     std::string s = Trim(brand);
     if (!s.empty()) return s;
   }

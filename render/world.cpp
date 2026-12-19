@@ -6409,10 +6409,13 @@ void World::Render() {
   else clouds.Prepare(&view, camera, volumetricClouds && look == Look::Modern && haveMap_);
   // [sunlight] the drifting cloud shadows' picture (sunlight.h), in the clouds' own shadows' place from here on
   gfx::Texture cloudShadowsNow = clouds.Shadows();
-  if (driftingShadows && !sidePicture) Stage("drifting cloud shadows");
-  if (!sidePicture && sunlight.Drift(&view, clouds.Shadows())) {
+  const bool bakeFlatClouds = device_->PreferSpecializedShaders() && !driftingShadows && view.constants.cloudShadow[0] <= 0 &&
+                              view.constants.skyZenith[3] >= 0.5f && view.constants.skyClouds[0] > 0;
+  if ((driftingShadows || bakeFlatClouds) && !sidePicture) Stage("drifting cloud shadows");
+  if (!sidePicture && sunlight.Drift(&view, clouds.Shadows(), bakeFlatClouds)) {
     cloudShadowsNow = sunlight.DriftPicture();
     device_->SetTexture(kCloudShadowSlot, cloudShadowsNow);
+    device_->SetConstants(0, &view.constants, sizeof view.constants);
   }
   // light in the air: its volume, between the shadow maps and the scene that reads it
   Stage("light in the air");
@@ -6453,6 +6456,40 @@ void World::Render() {
     sunMask.Compute(&view);
     if (view.constants.shadowMask[0] > 0) terrain.sunMaskRows = sunMask.Rows();  // ([maskwarm] none where it was not made)
   }
+  uint32_t frameFeats = 0;
+  const bool preferSpec = device_->PreferSpecializedShaders();
+  if (preferSpec) {
+    const ViewConstants& c = view.constants;
+    uint32_t feats = 0;
+    if (c.weather[0] + c.weather[1] > 0.0f) feats |= gfx::kFeatWeather;
+    if (c.falling[0] > 0.0f) feats |= gfx::kFeatRain;
+    if (c.weather[1] > 0.0f && c.snowShade[0] > 0.0f) feats |= gfx::kFeatSnow;
+    if (c.softShadows[0] > 0.5f) feats |= gfx::kFeatSoftShadows;
+    if (c.lightGrid[3] > 0.5f) feats |= gfx::kFeatSmallLights;
+    if (c.skyTable[0] > 0.5f) feats |= gfx::kFeatSkyTable;
+    if (c.skyZenith[3] <= 0.5f) feats |= gfx::kFeatEnvSky;
+    if (c.skyZenith[3] >= 0.5f && c.skyClouds[0] > 0.0f) {
+      feats |= gfx::kFeatClouds;
+      if (c.driftPicture[3] <= 0.5f && c.cloudShadow[0] <= 0.0f) feats |= gfx::kFeatCloudProc;
+    }
+    if (c.inspect[0] > 0.5f) feats |= gfx::kFeatInspect;
+    if (c.bounce[0] > 0.5f) feats |= gfx::kFeatBounce;
+    if (water.ocean.view > 0 || water.surf.view > 0 || water.ripples.view > 0.0f) feats |= gfx::kFeatWaterDebug;
+    if (c.look > 0.5f) feats |= gfx::kFeatModernLook;
+    if (c.rayEffects[0] > 0.5f) feats |= gfx::kFeatRayReflect;
+    if (c.rayLights[0] > 0.5f) feats |= gfx::kFeatRayLights;
+    if (c.smokeShadow[0] > 0.5f) feats |= gfx::kFeatSmokeShadow;
+    if (deepNow_) feats |= gfx::kFeatDeepTracks;
+    if (c.weather[1] > 0.0f) feats |= gfx::kFeatWeatherSnow;
+    if (c.shadowMask[0] > 0.5f) feats |= gfx::kFeatShadowMask;
+    if (c.air[0] > 0.5f) {
+      feats |= gfx::kFeatAirVolume;
+      if (c.mist[0] > 0.0f || c.weather[2] > 1e-4f) feats |= gfx::kFeatAirSmooth;
+    }
+    if (water.strongMirror) feats |= gfx::kFeatStrongMirror;
+    frameFeats = feats;
+    device_->SetShaderFeatures(feats);
+  }
   const float clear[4] = {0.05f, 0.06f, 0.08f, look == Look::Modern ? 1.0f : 0.0f};  // [whitelook] (the original look: no glow where nothing is drawn)
   post.BeginScene(view.width, view.height, clear);
   device_->SetTexture(kShadowMapSlot, shadows.Map());
@@ -6488,7 +6525,9 @@ void World::Render() {
       decals.LaySettled(view, camera, post.Depth(), clock_);
       post.BeginColorOnly();
       lights.Bind();
+      if (view.constants.shadowMask[0] > 0) device_->SetShaderBuffer(sunMask.Rows(), 0);
       decals.Draw(view, camera, post.Depth(), clock_);
+      if (view.constants.shadowMask[0] > 0) device_->SetShaderBuffer({}, 0);
       post.ContinueScene();
       lights.Bind();
     }
@@ -6592,7 +6631,7 @@ void World::Render() {
     // ((dusk turn) they darken toward the falling light whatever its colour: none at the moment it changes sides)
     ao.contactShadows = contactShadows ? 0.8f * (timeOfDay >= 0 && look == Look::Modern ? skyLight.fallIn : 1.0f) : 0.0f;
     ao.pixelScale = photoPixel;  // (photofix2: a photo's frame reaches as far as the window's)
-    ao.half = halfOcclusion;     // [step2b]
+    ao.half = halfOcclusion || (device_->PreferSpecializedShaders() && view.width * view.height >= 3000 * 1800);     // [step2b]
     if (look == Look::Modern && (ao.strength > 0 || ao.contactShadows > 0)) {
       ao.Compute(view, camera, post.Depth());
       post.ContinueScene();
@@ -6666,19 +6705,25 @@ void World::Render() {
         water.fxMirror = fxMirror.Picture();
       }
     }
+    if (preferSpec && water.fxMirror) {
+      device_->SetShaderFeatures(frameFeats | gfx::kFeatFxMirror);
+    }
     Stage("water");
     // the water: the modern look's sees through to a copy of the picture as it is now
     if (look == Look::Modern && map.water.present && post.CopyBehind()) {
-      post.BeginColorOnly();
+      const bool hwDepth = gSceneSamples == 1 && post.CopyDepth();
+      if (hwDepth) post.ContinueScene();
+      else post.BeginColorOnly();
       lights.Bind();
       device_->SetTexture(kShadowMapSlot, shadows.Map());
       device_->SetTexture(kLampShadowSlot, lights.ShadowMap());
       water.SetGround(terrain.HeightTexture(), terrain.HeightUnit());  // [floatfoam] (no foam slab under what floats)
-      water.DrawModern(view, camera, post.Behind(), post.Depth());
+      const gfx::Texture waterDepth = hwDepth ? post.DepthCopy() : post.Depth();
+      water.DrawModern(view, camera, post.Behind(), waterDepth);
       // [hulls] (what the waves leave on the ships' hulls above the water: hull_wash.h; only with the lifted ocean and its hulls)
-      hullWash.Draw(view, camera, post.Depth(), water.ocean, terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width),
+      hullWash.Draw(view, camera, waterDepth, water.ocean, terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width),
                     static_cast<float>(map.height), map.water.elevation);
-      post.ContinueScene();
+      if (!hwDepth) post.ContinueScene();
       lights.Bind();
     } else {
       water.Draw(view);

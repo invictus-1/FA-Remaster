@@ -71,8 +71,12 @@ static const float2 kShadowDisc[16] = {
   float2(-0.242, 0.997), float2(-0.814, 0.914), float2(0.200, 0.786), float2(0.144, -0.141)};
 float SoftSunShadow(float3 s, int i, float texel, float step) {
   float perDepth = 1 / length(shadowMatrix[i][2].xyz);  // world units one of the map's depth spans
-  float turn = frac(sin(dot(s.xy * 4096, float2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
-  float2x2 r = float2x2(cos(turn), -sin(turn), sin(turn), cos(turn));
+  float3 p3 = frac(float3(s.xyx) * 409.6 * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  float turn = frac((p3.x + p3.y) * p3.z) * 6.2831853;
+  float st, ct;
+  sincos(turn, st, ct);
+  float2x2 r = float2x2(ct, -st, st, ct);
   float search = max(softShadows.z / texel, 1.5) * step;
   float sum = 0, n = 0;
   [unroll] for (int k = 0; k < 16; ++k) {
@@ -368,7 +372,7 @@ float RayLightSeen(float3 p, float3 N, SmallLight L) {
   ray.TMax = end;
   [branch] if (L.more.x < -1.5) {  // (a lamp on a model: the nearest hit, and on past the model it rides on)
     for (uint tries = 0; tries < 3; ++tries) {
-      RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> q;
+      RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
       q.TraceRayInline(scene, RAY_FLAG_NONE, 0x04, ray);
       q.Proceed();
       if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) break;
@@ -378,7 +382,7 @@ float RayLightSeen(float3 p, float3 N, SmallLight L) {
       if (ray.TMin >= ray.TMax) break;
     }
   } else {
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
     q.TraceRayInline(scene, RAY_FLAG_NONE, 0x04, ray);
     q.Proceed();
     if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) return 0;
@@ -391,7 +395,7 @@ float RayLightSeen(float3 p, float3 N, SmallLight L) {
   raised.TMin = 0;
   raised.TMax = max(along - ball, 0.0);
   // (the ground's triangles come to the loop too, to take their fronts alone; a ray meets few of them)
-  RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> g;
+  RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> g;
   g.TraceRayInline(scene, RAY_FLAG_NONE, 0x18, raised);
   float through = 1;
   while (g.Proceed()) {
@@ -410,28 +414,26 @@ float RayLightSeen(float3 p, float3 N, SmallLight L) {
 
 // SmallLights with the lights' shadows by rays (above): the `n` lights of the square's list from `first`.
 float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, float3 f0, float a2, float k, float nDotV, uint first, uint n) {
-  // the picks' offset: the same every frame for the same place, and fixed to the world, not to the screen, so that when
-  // the camera moves what grain there is moves with the ground and the models and does not crawl over them (an offset
-  // by the pixel did: docs/render-lighting.md). The place's square on the plane its surface faces most, the squares a
-  // power of two of world units wide by the place's distance (at least kRayLightCell pixels on the screen, also where
-  // the surface is seen aslant), its number made into Jimenez's interleaved gradient noise.
-  float4 clip = mul(viewProj, float4(world, 1));
-  float3 an = abs(N);
-  const bool up = an.y >= an.x && an.y >= an.z, side = !up && an.x >= an.z;
-  float2 onPlane = up ? world.xz : side ? world.zy : world.xy;
-  float aslant = max(abs(up ? V.y : side ? V.x : V.z), 0.3);
-  float pixelWide = 2 * max(clip.w, 1e-3) * viewport.w / length(viewProj[1].xyz);  // (a pixel's width in world units there)
-  float2 sq = floor(onPlane / exp2(ceil(log2(kRayLightCell * pixelWide / aslant))));
-  sq -= 1024 * floor(sq / 1024);  // (kept small, for the noise's precision)
-  float offset = frac(52.9829189 * frac(dot(sq, float2(0.06711056, 0.00583715))));
+  if (n == 0) return 0;
   const uint most = uint(rayLights.y);
   const uint K = clamp(most <= 4 ? min(most, rayLightsAtMost) : most, 1u, 4u);
   const bool everyOne = n <= K;  // (as many lights as rays, or fewer: each its own, nothing to choose)
+  float offset = 0;
   // first the shares: their sum, and the four largest (in order) with their places in the list
   float total = 0;
   float4 topW = 0;
   uint4 topS = 0;
   [branch] if (most <= 4 && !everyOne) {
+    // the picks' offset: the same every frame for the same place, and fixed to the world, not to the screen
+    float4 clip = mul(viewProj, float4(world, 1));
+    float3 an = abs(N);
+    const bool up = an.y >= an.x && an.y >= an.z, side = !up && an.x >= an.z;
+    float2 onPlane = up ? world.xz : side ? world.zy : world.xy;
+    float aslant = max(abs(up ? V.y : side ? V.x : V.z), 0.3);
+    float pixelWide = 2 * max(clip.w, 1e-3) * viewport.w / length(viewProj[1].xyz);
+    float2 sq = floor(onPlane / exp2(ceil(log2(kRayLightCell * pixelWide / aslant))));
+    sq -= 1024 * floor(sq / 1024);
+    offset = frac(52.9829189 * frac(dot(sq, float2(0.06711056, 0.00583715))));
     for (uint s = 0; s < n; ++s) {
       uint at = first + s;
       float w = SmallLightShare(SmallLightAt(uint(lightData[at >> 2][at & 3]), world, N, true));

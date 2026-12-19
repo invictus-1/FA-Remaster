@@ -37,8 +37,14 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #endif
 #define VK_NO_PROTOTYPES 1
+#ifndef VK_ENABLE_BETA_EXTENSIONS
+#define VK_ENABLE_BETA_EXTENSIONS 1  // VK_KHR_portability_subset
+#endif
 #include "third_party/vulkan/include/vulkan/vulkan.h"
 #if !defined(_WIN32)
 // The other systems' surfaces, declared without their window systems' own headers: only a pointer and
@@ -51,7 +57,7 @@ struct wl_display;
 struct wl_surface;
 #include "third_party/vulkan/include/vulkan/vulkan_wayland.h"
 #include "third_party/vulkan/include/vulkan/vulkan_metal.h"
-#include <sys/stat.h>
+#include <filesystem>
 #include <unistd.h>  // [hitches] (getpid: the kept pipelines' file written under a name of its own first)
 #if defined(__APPLE__)
 #include <sys/sysctl.h>  // [vkpresent] (the computer's memory: hw.memsize)
@@ -223,9 +229,45 @@ bool LoadLoader(std::string* error) {
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(lib, "vkGetInstanceProcAddr")));
 #elif defined(__APPLE__)
   // (the Vulkan SDK's loader, or MoltenVK itself, which also answers vkGetInstanceProcAddr)
+  auto exeDir = []() -> std::string {
+    char buf[4096];
+    uint32_t sz = sizeof(buf);
+    if (_NSGetExecutablePath(buf, &sz) != 0) return {};
+    std::error_code ec;
+    auto p = std::filesystem::weakly_canonical(buf, ec);
+    return ec ? std::filesystem::path(buf).parent_path().string() : p.parent_path().string();
+  };
+  const std::string dir = exeDir();
+  const char* home = std::getenv("HOME");
+  std::vector<std::string> dirs;
+  if (!dir.empty()) {
+    dirs.push_back(dir);
+    dirs.push_back(dir + "/../Frameworks");
+  }
+  if (home && *home) dirs.push_back(std::string(home) + "/Library/Application Support/FA Remastered/deps");
+  dirs.push_back("/opt/homebrew/lib");
+  dirs.push_back("/usr/local/lib");
   void* lib = nullptr;
-  for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"})
-    if (!lib) lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+  // Prefer whichever Vulkan library is already loaded in this process (e.g. by SDL_Vulkan_LoadLibrary)
+  // so VkInstance handles match SDL_Vulkan_CreateSurface and never mix loader and raw MoltenVK handles.
+  for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"}) {
+    if (lib) break;
+    lib = dlopen(name, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!lib) lib = dlopen((std::string("@rpath/") + name).c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    for (const std::string& d : dirs) {
+      if (lib) break;
+      lib = dlopen((d + "/" + name).c_str(), RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    }
+  }
+  for (const char* name : {"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"}) {
+    if (lib) break;
+    lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (!lib) lib = dlopen((std::string("@rpath/") + name).c_str(), RTLD_NOW | RTLD_LOCAL);
+    for (const std::string& d : dirs) {
+      if (lib) break;
+      lib = dlopen((d + "/" + name).c_str(), RTLD_NOW | RTLD_LOCAL);
+    }
+  }
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
 #else
   void* lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
@@ -276,6 +318,14 @@ constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 constexpr VkDeviceSize kConstantRing = 32u << 20;  // a frame's constants (grown when a frame needs more)
 constexpr VkDeviceSize kUniformRange = 65536;      // what one uniform buffer binding covers
 constexpr uint32_t kMarks = 64;
+
+VkSampleCountFlagBits SampleCount(int requested, const VkPhysicalDeviceLimits& limits) {
+  // Targets are created independently and may be paired later. Both attachments must match the pipeline.
+  const VkSampleCountFlags supported = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
+  for (auto count : {VK_SAMPLE_COUNT_8_BIT, VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_2_BIT})
+    if (requested >= static_cast<int>(count) && (supported & count)) return count;
+  return VK_SAMPLE_COUNT_1_BIT;
+}
 
 VkFormat ToVk(Format f) {
   switch (f) {
@@ -556,6 +606,13 @@ struct TextureRec {
 };
 
 struct BackgroundPipeline;
+struct SpecVariant {
+  uint32_t mask = 0;
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  const void* layout = nullptr;
+  bool failed = false;
+  std::shared_ptr<BackgroundPipeline> job;
+};
 struct PipelineRec {
   bool used = false;
   bool compute = false;
@@ -564,6 +621,9 @@ struct PipelineRec {
   bool depth = true;  // drawn with a depth attachment (Vulkan wants the pass to match)
   std::shared_ptr<PendingPipeline> pending;  // (asked for in a batch, not made yet)
   std::shared_ptr<BackgroundPipeline> background;  // [snowhitch] (being made on the device's own thread, not taken yet)
+  std::shared_ptr<PendingPipeline> specSource;  // original unspecialized desc for Apple Silicon variants
+  uint32_t specRelevant = 0;
+  std::shared_ptr<std::vector<SpecVariant>> specVariants;
 };
 
 // [snowhitch] A pipeline asked for between BeginBackgroundPipelines and EndBackgroundPipelines (as gfx_d3d12.cpp's): what it is
@@ -574,7 +634,8 @@ struct BackgroundPipeline {
   Stage stage = Queued;
   PipelineRec made;
   std::string why;
-  bool unwanted = false;  // [lookswap] (let go of while it was being made: the thread making it lets go of what it made)
+  bool unwanted = false;     // [lookswap] (let go of while it was being made: the thread making it lets go of what it made)
+  bool specVariant = false;  // optional specialized variant (does not block BackgroundPipelinesWaiting)
 };
 
 // A ray tracing structure (gfx.h): the structure, the buffer it lies in, and its device address (what an
@@ -636,9 +697,14 @@ class VulkanDevice final : public Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override { backgroundAsked_ = !shaderCache_.empty(); }  // [snowhitch]
   void EndBackgroundPipelines() override { backgroundAsked_ = false; }
+  void SetShaderFeatures(uint32_t features) override { shaderFeatures_.store(features, std::memory_order_relaxed); }
+  bool PreferSpecializedShaders() const override { return specializeShaders_ && !shaderCache_.empty(); }
+  void SetDisplayRefresh(int hz) override {
+    if (hz > 1) osRefresh_ = 1.0 / static_cast<double>(hz);
+  }
   int BackgroundPipelinesWaiting() override {  // [bgload]
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_;
+    return std::max(0, static_cast<int>(backgroundQueue_.size()) + backgroundMaking_ - specQueued_ - specMaking_);
   }
   bool PipelineReady(Pipeline pipeline) override {  // [bgload]
     const PipelineRec* rec = Find(pipeline);
@@ -1129,10 +1195,15 @@ class VulkanDevice final : public Device {
   std::condition_variable backgroundWake_, backgroundDone_;
   std::deque<std::shared_ptr<BackgroundPipeline>> backgroundQueue_;
   int backgroundMaking_ = 0;  // [bgload] (those being made now)
+  int specQueued_ = 0, specMaking_ = 0;
   bool backgroundStop_ = false;
-  std::shared_ptr<BackgroundPipeline> AskBackground(std::shared_ptr<PendingPipeline> what);
+  bool specializeShaders_ = false;
+  std::atomic<uint32_t> shaderFeatures_{kFeatAll};
+  std::shared_ptr<BackgroundPipeline> AskBackground(std::shared_ptr<PendingPipeline> what, bool specVariant = false);
   void BackgroundWork();
   void TakeBackground(uint32_t index);
+  void AttachSpec(PipelineRec* rec, const std::shared_ptr<PendingPipeline>& src);
+  void ResolvePipeline(PipelineRec* rec, VkPipeline* outPipe, const void** outLayout, bool* outDepth);
   std::vector<uint32_t> freeBuffers_, freeTextures_, freePipelines_;
 
   // ray tracing (where the card can): the structures, the geometry made since the last scene was built, the
@@ -1204,9 +1275,7 @@ class VulkanDevice::ParallelRecorder final : public Recorder {
         rec = d_->Find(pipeline);
       }
       if (!rec || !rec->pipeline || rec->compute) return;
-      made = rec->pipeline;
-      layout = rec->layout;
-      depth = rec->depth;
+      d_->ResolvePipeline(rec, &made, &layout, &depth);
     }
     pipeline_ = made;
     pipelineDepth_ = depth;
@@ -1355,6 +1424,12 @@ VulkanDevice::~VulkanDevice() {
   for (PipelineRec& p : pipelines_) {
     if (p.used && p.pipeline) vkDestroyPipeline(device_, p.pipeline, nullptr);
     if (p.used && p.background && p.background->made.pipeline) vkDestroyPipeline(device_, p.background->made.pipeline, nullptr);  // [snowhitch]
+    if (p.used && p.specVariants) {
+      for (SpecVariant& v : *p.specVariants) {
+        if (v.pipeline) vkDestroyPipeline(device_, v.pipeline, nullptr);
+        if (v.job && v.job->made.pipeline) vkDestroyPipeline(device_, v.job->made.pipeline, nullptr);
+      }
+    }
   }
   for (StructureRec& s : structures_) {
     if (s.used && s.structure) vkDestroyAccelerationStructureKHR(device_, s.structure, nullptr);
@@ -1408,17 +1483,22 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     }
     if (!dir.empty() && (CreateDirectoryA(dir.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS)) shaderCache_ = dir;
 #else
-    if (dir.empty()) {  // (the usual place for a program's cache: ~/.cache, or XDG_CACHE_HOME)
-      const char* xdg = std::getenv("XDG_CACHE_HOME");
+    if (dir.empty()) {
       const char* home = std::getenv("HOME");
-      std::string base = xdg && *xdg ? std::string(xdg) : home ? std::string(home) + "/.cache" : std::string();
-      if (!base.empty()) {
-        mkdir(base.c_str(), 0755);
-        dir = base + "/fa-remastered-shaders";
+#if defined(__APPLE__)
+      if (home && *home) dir = std::string(home) + "/Library/Caches/FA Remastered/shaders";
+#endif
+      if (dir.empty()) {
+        const char* xdg = std::getenv("XDG_CACHE_HOME");
+        if (xdg && *xdg) dir = std::string(xdg) + "/fa-remastered-shaders";
+        else if (home && *home) dir = std::string(home) + "/.cache/fa-remastered-shaders";
       }
     }
-    struct stat st{};
-    if (!dir.empty() && (mkdir(dir.c_str(), 0755) == 0 || (stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode)))) shaderCache_ = dir;
+    if (!dir.empty()) {
+      std::error_code ec;
+      std::filesystem::create_directories(dir, ec);
+      if (!ec) shaderCache_ = dir;
+    }
 #endif
     TidyShaderCache(shaderCache_, desc.shaderCache.empty());  // [cacheclean] (the player's own folder alone)
   }
@@ -1649,6 +1729,12 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     haveQueries.pNext = have.pNext;
     have.pNext = &have12;
   }
+  const bool subset = deviceOffers(physical_, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
+  VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR};
+  if (subset) {
+    portabilityFeatures.pNext = have.pNext;
+    have.pNext = &portabilityFeatures;
+  }
   vkGetPhysicalDeviceFeatures2(physical_, &have);
   nullDescriptors_ = nullDescriptors_ && haveRobust.nullDescriptor;
   rays = rays && have12.bufferDeviceAddress && haveStructures.accelerationStructure && haveQueries.rayQuery;
@@ -1696,14 +1782,17 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     deviceExtensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
     dynamicRendering.pNext = &sync2;
   }
-  // (a driver that is a layer over another API, MoltenVK, says what it cannot do; it must be named)
-  if (deviceOffers(physical_, "VK_KHR_portability_subset")) deviceExtensions.push_back("VK_KHR_portability_subset");
   if (nullDescriptors_) {
     deviceExtensions.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
     (core13 ? f13.pNext : sync2.pNext) = &robust;
   }
   VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
   features.pNext = core13 ? static_cast<void*>(&f13) : static_cast<void*>(&dynamicRendering);
+  if (subset) {  // Keep supported features, including imageViewFormatSwizzle for A8 and BC5.
+    deviceExtensions.push_back(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
+    portabilityFeatures.pNext = features.pNext;
+    features.pNext = &portabilityFeatures;
+  }
   VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
   f12.bufferDeviceAddress = VK_TRUE;
   VkPhysicalDeviceAccelerationStructureFeaturesKHR structures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
@@ -1755,18 +1844,22 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     VK_RAY_FUNCTIONS(VK_LOAD)
   }
 #undef VK_LOAD
-  OpenPipelineCache();  // [hitches]
   if (!core13) {  // (the same calls under their extensions' names)
-#define VK_LOAD_KHR(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device_, #name "KHR"));
+#define VK_LOAD_KHR(name) \
+    name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device_, #name "KHR")); \
+    if (!name) return fail("missing required Vulkan 1.2 extension command " #name "KHR", VK_ERROR_EXTENSION_NOT_PRESENT);
     VK_LOAD_KHR(vkCmdBeginRendering)
     VK_LOAD_KHR(vkCmdEndRendering)
     VK_LOAD_KHR(vkCmdPipelineBarrier2)
     VK_LOAD_KHR(vkCmdWriteTimestamp2)
 #undef VK_LOAD_KHR
   }
+  OpenPipelineCache();  // [hitches]
 #define VK_HAVE(name) && name
   rayTracing_ = rays VK_RAY_FUNCTIONS(VK_HAVE);
 #undef VK_HAVE
+  // Apple Silicon GPUs (TBDR) suffer severe register spill / occupancy collapse when large unused lighting branches stay in the shader.
+  specializeShaders_ = props_.vendorID == 0x106b && std::getenv("MOHO64_NO_SPECIALIZE") == nullptr;
   if (rays && !rayTracing_) rayWhyNot_ = "the driver did not give all of the ray tracing calls (vkGetDeviceProcAddr)";  // [cardlog]
   if (desc.cardMemoryMB > 0) cardMemory_ = static_cast<uint64_t>(desc.cardMemoryMB) << 20;                          // [gtx1080]
   if (presentWait_) vkWaitForPresent_ = reinterpret_cast<PFN_vkWaitForPresentKHR>(vkGetDeviceProcAddr(device_, "vkWaitForPresentKHR"));
@@ -1954,6 +2047,19 @@ void VulkanDevice::FreeImage(Image* image) {
   *image = Image{};
 }
 
+VkExtent2D SwapchainExtent(const VkSurfaceCapabilitiesKHR& caps, int width, int height) {
+  if (caps.currentExtent.width != UINT32_MAX) return caps.currentExtent;
+  if (width <= 0 || height <= 0) return {};
+  return {std::clamp(static_cast<uint32_t>(width), caps.minImageExtent.width, caps.maxImageExtent.width),
+          std::clamp(static_cast<uint32_t>(height), caps.minImageExtent.height, caps.maxImageExtent.height)};
+}
+
+VkCompositeAlphaFlagBitsKHR CompositeAlpha(VkCompositeAlphaFlagsKHR supported) {
+  for (auto mode : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR})
+    if (supported & mode) return mode;
+  return VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;  // Vulkan guarantees at least one mode.
+}
+
 bool VulkanDevice::CreateSwapchain(std::string* error) {
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
@@ -1979,8 +2085,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
     if (error) *error = "Vulkan: this window's swap chain cannot be copied into (the picture is shown by a copy)";
     return false;
   }
-  VkExtent2D extent = caps.currentExtent;
-  if (extent.width == UINT32_MAX) extent = {static_cast<uint32_t>(width_), static_cast<uint32_t>(height_)};
+  const VkExtent2D extent = SwapchainExtent(caps, width_, height_);
   if (extent.width == 0 || extent.height == 0) return true;  // (a minimised window: none until it has a size again)
   VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
   sci.surface = surface_;
@@ -2000,7 +2105,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
     sci.pQueueFamilyIndices = sharing;
   }
   sci.preTransform = caps.currentTransform;
-  sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  sci.compositeAlpha = CompositeAlpha(caps.supportedCompositeAlpha);
   sci.presentMode = mode;
   presentMode_ = mode;  // [cardlog]
   sci.clipped = VK_TRUE;
@@ -2265,7 +2370,11 @@ bool VulkanDevice::Acquire(VkSemaphore semaphore, uint32_t* image) {
       if (r != VK_NOT_READY && r != VK_TIMEOUT) chainStale_ = true;
       return false;
     }
+#if defined(_WIN32)
     std::this_thread::yield();  // (not a sleep: Windows' sleeps last a whole timer tick, up to 15.6 ms)
+#else
+    std::this_thread::sleep_for(std::chrono::microseconds(200));  // (avoid 100% CPU spin on macOS/Linux)
+#endif
   }
 }
 
@@ -2814,6 +2923,8 @@ double VulkanDevice::Refresh() {
       osRefresh_ = 1.0 / dm.dmDisplayFrequency;
   }
   if (osRefresh_ > 0) return osRefresh_;
+#else
+  if (osRefresh_ > 0) return osRefresh_;
 #endif
   return shown_.Period();
 }
@@ -2871,12 +2982,52 @@ void VulkanDevice::Watcher() {
 
 // --- barriers ---
 
+namespace {
+void LayoutStageAccess(VkImageLayout layout, bool isSrc, VkPipelineStageFlags2* stage, VkAccessFlags2* access) {
+  switch (layout) {
+    case VK_IMAGE_LAYOUT_UNDEFINED:
+      *stage = isSrc ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
+      *access = 0;
+      return;
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+      *access = isSrc ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+                      : (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+      return;
+    case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+      *access = isSrc ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                      : (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+      return;
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+      *access = isSrc ? 0 : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+      return;
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      *access = isSrc ? 0 : VK_ACCESS_2_TRANSFER_READ_BIT;
+      return;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+      *stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      *access = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+      return;
+    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+      *stage = isSrc ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
+      *access = 0;
+      return;
+    case VK_IMAGE_LAYOUT_GENERAL:
+    default:
+      *stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+      *access = isSrc ? VK_ACCESS_2_MEMORY_WRITE_BIT : (VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+      return;
+  }
+}
+}  // namespace
+
 void VulkanDevice::Barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkImageAspectFlags aspect) {
   VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-  b.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  b.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-  b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-  b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+  LayoutStageAccess(from, true, &b.srcStageMask, &b.srcAccessMask);
+  LayoutStageAccess(to, false, &b.dstStageMask, &b.dstAccessMask);
   b.oldLayout = from;
   b.newLayout = to;
   b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -3530,7 +3681,11 @@ void VulkanDevice::UpdateTexture(Texture texture, int x, int y, int width, int h
   const size_t row = blocks ? static_cast<size_t>(width / 4) * static_cast<size_t>(rec->blockBytes) : static_cast<size_t>(width) * static_cast<size_t>(rec->pixelBytes);
   Span s = Allocate(row * static_cast<size_t>(rows), 16);
   if (!s.cpu) return;
-  for (int r = 0; r < rows; ++r) std::memcpy(s.cpu + static_cast<size_t>(r) * row, static_cast<const uint8_t*>(data) + static_cast<size_t>(r) * pitch, row);
+  if (row == pitch) {
+    std::memcpy(s.cpu, data, row * static_cast<size_t>(rows));
+  } else {
+    for (int r = 0; r < rows; ++r) std::memcpy(s.cpu + static_cast<size_t>(r) * row, static_cast<const uint8_t*>(data) + static_cast<size_t>(r) * pitch, row);
+  }
   // (a copy cannot lie inside a pass: the pass is left and begun again after it, keeping what it drew)
   const bool wasRendering = rendering_;
   const bool hadDepth = renderingDepth_;
@@ -3610,7 +3765,7 @@ bool VulkanDevice::MakeTarget(const TargetDesc& desc, TextureRec* out) {
   }
   const bool depth = desc.format == Format::D32;
   const VkFormat format = ToVk(desc.format);
-  const int samples = desc.samples == 2 || desc.samples == 4 || desc.samples == 8 ? desc.samples : 1;
+  const auto samples = SampleCount(desc.samples, props_.limits);
   if (format == VK_FORMAT_UNDEFINED || IsBlockCompressed(desc.format) || desc.width <= 0 || desc.height <= 0 || desc.layers <= 0 ||
       (!depth && desc.layers != 1) || (samples > 1 && desc.layers != 1))
     return false;
@@ -3628,7 +3783,7 @@ bool VulkanDevice::MakeTarget(const TargetDesc& desc, TextureRec* out) {
   ii.extent = {static_cast<uint32_t>(desc.width), static_cast<uint32_t>(desc.height), 1};
   ii.mipLevels = 1;
   ii.arrayLayers = static_cast<uint32_t>(desc.layers);
-  ii.samples = static_cast<VkSampleCountFlagBits>(samples);
+  ii.samples = samples;
   ii.tiling = VK_IMAGE_TILING_OPTIMAL;
   ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                                  : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
@@ -3791,6 +3946,23 @@ void VulkanDevice::Destroy(Pipeline pipeline) {
       job->made.pipeline = VK_NULL_HANDLE;
     }
   }
+  if (rec->specVariants) {
+    for (SpecVariant& v : *rec->specVariants) {
+      if (v.job) {
+        std::unique_lock<std::mutex> lock(backgroundMutex_);
+        auto at = std::find(backgroundQueue_.begin(), backgroundQueue_.end(), v.job);
+        if (at != backgroundQueue_.end()) {
+          if (v.job->specVariant) --specQueued_;
+          backgroundQueue_.erase(at);
+        } else {
+          v.job->unwanted = true;
+          if (v.job->made.pipeline) Bin().pipelines.push_back(v.job->made.pipeline);
+          v.job->made.pipeline = VK_NULL_HANDLE;
+        }
+      }
+      if (v.pipeline) Bin().pipelines.push_back(v.pipeline);
+    }
+  }
   if (rec->pipeline) Bin().pipelines.push_back(rec->pipeline);
   *rec = PipelineRec{};
   freePipelines_.push_back(pipeline.id - 1);
@@ -3905,9 +4077,9 @@ bool VulkanDevice::MakePipeline(const PipelineDesc& desc, PipelineRec* out, std:
   rs.depthBiasEnable = desc.depthBias != 0;
   rs.depthBiasConstantFactor = desc.depthBias;
   rs.lineWidth = 1;
-  const int samples = desc.samples == 2 || desc.samples == 4 || desc.samples == 8 ? desc.samples : 1;
+  const auto samples = SampleCount(desc.samples, props_.limits);
   VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-  ms.rasterizationSamples = static_cast<VkSampleCountFlagBits>(samples);
+  ms.rasterizationSamples = samples;
   ms.alphaToCoverageEnable = desc.alphaToCoverage && samples > 1;
   VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
   ds.depthTestEnable = desc.depthTest && desc.depthTarget;
@@ -4093,21 +4265,139 @@ Pipeline VulkanDevice::Keep(const PipelineRec& rec) {
   return {index + 1};
 }
 
+namespace {
+
+uint32_t RelevantShaderFeatures(std::string_view src) {
+  if (src.empty()) return 0;
+  // Never strip shadow-baking shaders themselves.
+  if (src.find("kDriftTexels") != std::string_view::npos || src.find("kCloudTexels") != std::string_view::npos) return 0;
+  auto has = [&](const char* s) { return src.find(s) != std::string_view::npos; };
+  uint32_t m = 0;
+  if (has("if (weather.x + weather.y > 0)")) m |= kFeatWeather;
+  if (has("if (falling.x > 0 && N.y > 0.6 && toEye < 140)") || has("if (falling.x > 0 && distance < 220)")) m |= kFeatRain;
+  if (has("if (snowShadeHere > 0)")) m |= kFeatSnow;
+  if (has("if (softShadows.x > 0.5)")) m |= kFeatSoftShadows;
+  if (has("if (lightGrid.w > 0.5)")) m |= kFeatSmallLights;
+  if (has("if (skyTable.x > 0.5)")) m |= kFeatSkyTable;
+  if (has("if (skyZenith.w > 0.5)")) m |= kFeatEnvSky;
+  if (has("if (skyZenith.w < 0.5 || skyClouds.x <= 0) return 1;")) m |= kFeatClouds;
+  if (has("return 1 - cloudDrift.y * DriftHeaps(q);") || has("return 1 - 0.75 * CloudFrom(CloudField(q));")) m |= kFeatCloudProc;
+  if (has("if (inspect.x > 0.5)") || has("if (inspect.x > 6.5 && inspect.x < 7.5)") || has("if (inspect.x > 9.5 && inspect.x < 10.5)"))
+    m |= kFeatInspect;
+  if (has("if (bounce.x > 0.5)")) m |= kFeatBounce;
+  if (has("if (oceanLook.w > 0.5)") || has("if (surfLook3.x > 0.5 && surfLook3.x < 2.5)") || has("if (rippleLook.w > 0.5)"))
+    m |= kFeatWaterDebug;
+  return m;
+}
+
+std::string SpecializeShaderSource(const std::string& src, uint32_t active) {
+  std::string out = src;
+  auto rep = [&](const char* from, const char* to) {
+    const size_t n = std::strlen(from), m = std::strlen(to);
+    for (size_t p = 0; (p = out.find(from, p)) != std::string::npos; p += m) out.replace(p, n, to);
+  };
+  if (!(active & kFeatWeather)) rep("if (weather.x + weather.y > 0)", "if (false)");
+  if (!(active & kFeatRain)) {
+    rep("if (falling.x > 0 && N.y > 0.6 && toEye < 140)", "if (false)");
+    rep("if (falling.x > 0 && distance < 220)", "if (false)");
+  }
+  if (!(active & kFeatSnow)) rep("if (snowShadeHere > 0)", "if (false)");
+  if (!(active & kFeatSoftShadows)) rep("if (softShadows.x > 0.5)", "if (false)");
+  if (!(active & kFeatSmallLights)) rep("if (lightGrid.w > 0.5)", "if (false)");
+  if (!(active & kFeatSkyTable)) rep("if (skyTable.x > 0.5)", "if (false)");
+  if (!(active & kFeatEnvSky)) rep("if (skyZenith.w > 0.5)", "if (true)");
+  if (!(active & kFeatClouds)) rep("if (skyZenith.w < 0.5 || skyClouds.x <= 0) return 1;", "return 1;");
+  else if (!(active & kFeatCloudProc)) {
+    rep("return 1 - cloudDrift.y * DriftHeaps(q);", "return 1;");
+    rep("return 1 - 0.75 * CloudFrom(CloudField(q));", "return 1;");
+  }
+  if (!(active & kFeatInspect)) {
+    rep("if (inspect.x > 0.5)", "if (false)");
+    rep("if (inspect.x > 6.5 && inspect.x < 7.5)", "if (false)");
+    rep("if (inspect.x > 9.5 && inspect.x < 10.5)", "if (false)");
+  }
+  if (!(active & kFeatBounce)) rep("if (bounce.x > 0.5)", "if (false)");
+  if (!(active & kFeatWaterDebug)) {
+    rep("if (oceanLook.w > 0.5)", "if (false)");
+    rep("if (surfLook3.x > 0.5 && surfLook3.x < 2.5)", "if (false)");
+    rep("if (rippleLook.w > 0.5)", "if (false)");
+  }
+  return out;
+}
+
+}  // namespace
+
+void VulkanDevice::AttachSpec(PipelineRec* rec, const std::shared_ptr<PendingPipeline>& src) {
+  if (!specializeShaders_ || !src || src->compute || src->pixelSource.empty()) return;
+  const uint32_t rel = RelevantShaderFeatures(src->pixelSource);
+  if (!rel) return;
+  rec->specSource = src;
+  rec->specRelevant = rel;
+  rec->specVariants = std::make_shared<std::vector<SpecVariant>>();
+}
+
+void VulkanDevice::ResolvePipeline(PipelineRec* rec, VkPipeline* outPipe, const void** outLayout, bool* outDepth) {
+  *outPipe = rec->pipeline;
+  *outLayout = rec->layout;
+  *outDepth = rec->depth;
+  if (!rec->specSource || !rec->specVariants || !specializeShaders_ || shaderCache_.empty()) return;
+  uint32_t want = shaderFeatures_.load(std::memory_order_relaxed) & rec->specRelevant;
+  if (!(want & kFeatClouds)) want &= ~kFeatCloudProc;
+  if (want == rec->specRelevant) return;
+  for (SpecVariant& v : *rec->specVariants) {
+    if (v.mask != want) continue;
+    if (v.pipeline) {
+      *outPipe = v.pipeline;
+      *outLayout = v.layout;
+      return;
+    }
+    if (v.failed || !v.job) return;
+    std::lock_guard<std::mutex> lock(backgroundMutex_);
+    if (v.job->stage == BackgroundPipeline::Made && v.job->made.pipeline) {
+      v.pipeline = v.job->made.pipeline;
+      v.layout = v.job->made.layout;
+      v.job->made.pipeline = VK_NULL_HANDLE;
+      v.job.reset();
+      *outPipe = v.pipeline;
+      *outLayout = v.layout;
+    } else if (v.job->stage == BackgroundPipeline::NotMade) {
+      v.failed = true;
+      v.job.reset();
+    }
+    return;
+  }
+  if (rec->specVariants->size() >= 16) return;
+  PipelineDesc d = rec->specSource->desc;
+  const std::string specialized = SpecializeShaderSource(rec->specSource->pixelSource, want);
+  const std::string specName = rec->specSource->name + " [spec]";
+  d.pixelSource = specialized;
+  d.name = specName.c_str();
+  SpecVariant v;
+  v.mask = want;
+  v.job = AskBackground(PendingPipeline::Of(d), true);
+  rec->specVariants->push_back(std::move(v));
+}
+
 Pipeline VulkanDevice::CreatePipeline(const PipelineDesc& desc, std::string* error) {
   PipelineRec rec;
   if (batching_) {  // (made at the batch's end, its shaders compiled with the others')
     rec.used = true;
     rec.pending = PendingPipeline::Of(desc);
+    AttachSpec(&rec, rec.pending);
     return Keep(rec);
   }
   if (backgroundAsked_) {  // [snowhitch] (made on the device's own thread; taken the first time it is set)
     rec.used = true;
     rec.depth = desc.depthTarget;
-    rec.background = AskBackground(PendingPipeline::Of(desc));
+    auto what = PendingPipeline::Of(desc);
+    AttachSpec(&rec, what);
+    rec.background = AskBackground(std::move(what));
     return Keep(rec);
   }
   HitchLog::Scope made("pipeline", desc.name);  // [hitches] (one made outside a batch: while the game runs)
   if (!MakePipeline(desc, &rec, error)) return {};
+  if (specializeShaders_ && !desc.pixelSource.empty() && RelevantShaderFeatures(desc.pixelSource))
+    AttachSpec(&rec, PendingPipeline::Of(desc));
   return Keep(rec);
 }
 
@@ -4133,19 +4423,29 @@ Pipeline VulkanDevice::CreateCompute(const ComputeDesc& desc, std::string* error
 bool VulkanDevice::Realize(uint32_t index, std::string* error) {
   std::shared_ptr<PendingPipeline> p = std::move(pipelines_[index].pending);
   if (!p) return true;
+  auto specSource = std::move(pipelines_[index].specSource);
+  const uint32_t specRelevant = pipelines_[index].specRelevant;
+  auto specVariants = std::move(pipelines_[index].specVariants);
   PipelineRec rec;
   const bool made = p->compute ? MakeCompute(p->computeDesc, &rec, error) : MakePipeline(p->desc, &rec, error);
-  pipelines_[index] = made ? rec : PipelineRec{};
+  if (made) {
+    rec.specSource = std::move(specSource);
+    rec.specRelevant = specRelevant;
+    rec.specVariants = std::move(specVariants);
+  }
+  pipelines_[index] = made ? std::move(rec) : PipelineRec{};
   return made;
 }
 
 // [snowhitch] A pipeline to be made on the device's own thread (begun the first time one is asked for; as gfx_d3d12.cpp's).
-std::shared_ptr<BackgroundPipeline> VulkanDevice::AskBackground(std::shared_ptr<PendingPipeline> what) {
+std::shared_ptr<BackgroundPipeline> VulkanDevice::AskBackground(std::shared_ptr<PendingPipeline> what, bool specVariant) {
   auto job = std::make_shared<BackgroundPipeline>();
   job->what = std::move(what);
+  job->specVariant = specVariant;
   {
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     backgroundQueue_.push_back(job);
+    if (specVariant) ++specQueued_;
     if (backgroundThreads_.empty()) {  // [bgpool] (half the processor's threads, 2 to 8; the pipeline cache is the driver's to lock)
       const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
       for (unsigned t = 0; t < n; ++t) backgroundThreads_.emplace_back([this] { BackgroundWork(); });
@@ -4168,6 +4468,10 @@ void VulkanDevice::BackgroundWork() {
       backgroundQueue_.pop_front();
       job->stage = BackgroundPipeline::Making;
       ++backgroundMaking_;  // [bgload]
+      if (job->specVariant) {
+        --specQueued_;
+        ++specMaking_;
+      }
     }
     const PendingPipeline& what = *job->what;
     HitchLog::Scope made(what.compute ? "compute pipeline made ahead" : "pipeline made ahead", what.name);  // [hitches] (elsewhere)
@@ -4178,6 +4482,7 @@ void VulkanDevice::BackgroundWork() {
     {
       std::lock_guard<std::mutex> lock(backgroundMutex_);
       --backgroundMaking_;  // [bgload]
+      if (job->specVariant) --specMaking_;
       job->made = rec;
       job->why = why;
       if (job->unwanted && job->made.pipeline) {  // [lookswap] (never set, so no frame on the card has it)
@@ -4210,8 +4515,14 @@ void VulkanDevice::TakeBackground(uint32_t index) {
     }
   }
   PipelineRec& rec = pipelines_[index];
+  auto specSource = std::move(rec.specSource);
+  const uint32_t specRelevant = rec.specRelevant;
+  auto specVariants = std::move(rec.specVariants);
   if (!here) {
     rec = job->made;
+    rec.specSource = std::move(specSource);
+    rec.specRelevant = specRelevant;
+    rec.specVariants = std::move(specVariants);
     return;
   }
   const PendingPipeline& what = *job->what;
@@ -4225,7 +4536,10 @@ void VulkanDevice::TakeBackground(uint32_t index) {
   }
   if (!ok) fprintf(stderr, "render: Vulkan: %s\n", why.c_str());
   if (ok) {
-    rec = made;
+    rec = std::move(made);
+    rec.specSource = std::move(specSource);
+    rec.specRelevant = specRelevant;
+    rec.specVariants = std::move(specVariants);
   } else {  // (cannot be made: its handle draws nothing, as a batch's)
     rec = PipelineRec{};
     rec.used = true;
@@ -4530,8 +4844,11 @@ void VulkanDevice::BeginPass(const PassDesc& pass) {
       fprintf(stderr, "render: Vulkan: BeginPass needs a colour target, a depth target, or both\n");
       return;
     }
-    // a target that stays in use (the next layer of a shadow map) keeps its layout
-    if (passColor_ != pass.color.id || passDepth_ != pass.depth.id) ReleasePassTargets();
+    // a target that stays in use (e.g. color across BeginColorOnly/ContinueScene, or the next layer of a shadow map) keeps its layout
+    if (passColor_ && passColor_ != pass.color.id && passColor_ < textures_.size() && textures_[passColor_].used)
+      Transition(&textures_[passColor_], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (passDepth_ && passDepth_ != pass.depth.id && passDepth_ < textures_.size() && textures_[passDepth_].used)
+      Transition(&textures_[passDepth_], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     // a target cannot be read while it is drawn into
     for (uint32_t& bound : boundTextures_)
       if (bound && (bound == pass.color.id || bound == pass.depth.id)) {
@@ -4652,13 +4969,17 @@ void VulkanDevice::SetPipeline(Pipeline pipeline) {
     vkCmdBindPipeline(frames_[cur_].cmd, VK_PIPELINE_BIND_POINT_COMPUTE, rec->pipeline);
     return;
   }
-  pipeline_ = rec->pipeline;
-  pipelineDepth_ = rec->depth;
-  if (rec->layout != layout_) {
-    layout_ = static_cast<const Layout*>(rec->layout);
+  VkPipeline chosen = VK_NULL_HANDLE;
+  const void* chosenLayout = nullptr;
+  bool chosenDepth = true;
+  ResolvePipeline(rec, &chosen, &chosenLayout, &chosenDepth);
+  pipeline_ = chosen;
+  pipelineDepth_ = chosenDepth;
+  if (chosenLayout != layout_) {
+    layout_ = static_cast<const Layout*>(chosenLayout);
     setDirty_ = true;
   }
-  vkCmdBindPipeline(frames_[cur_].cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rec->pipeline);
+  vkCmdBindPipeline(frames_[cur_].cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, chosen);
 }
 
 // The frame's next page of constants (made the first time a frame needs it, kept after), with a set
@@ -5505,7 +5826,7 @@ bool VulkanDevice::BeginParallel(int count) {
   }
   // what they draw into: the pass's attachments, as the drawing EndParallel begins for them has them
   parallelDepth_ = passDepthView_ != VK_NULL_HANDLE;
-  const VkFormat colorFormat = !passColorView_ ? VK_FORMAT_UNDEFINED : passColor_ && passColor_ < textures_.size() ? textures_[passColor_].format : swapFormat_;
+  const VkFormat colorFormat = !passColorView_ ? VK_FORMAT_UNDEFINED : passColor_ && passColor_ < textures_.size() ? textures_[passColor_].format : kBackFormat;
   const int samples = passColor_ && passColor_ < textures_.size() ? textures_[passColor_].samples
                       : passDepth_ && passDepth_ < textures_.size() ? textures_[passDepth_].samples : 1;
   VkCommandBufferInheritanceRenderingInfo rendering{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO};
@@ -5858,8 +6179,7 @@ bool VulkanDevice::MakeExtraChain(ExtraWindow* w, std::string* error) {
   VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
   for (VkPresentModeKHR m : modes)
     if (m == VK_PRESENT_MODE_MAILBOX_KHR || (m == VK_PRESENT_MODE_IMMEDIATE_KHR && mode == VK_PRESENT_MODE_FIFO_KHR)) mode = m;
-  VkExtent2D extent = caps.currentExtent;
-  if (extent.width == UINT32_MAX) extent = {static_cast<uint32_t>(w->width), static_cast<uint32_t>(w->height)};
+  const VkExtent2D extent = SwapchainExtent(caps, w->width, w->height);
   w->extent = extent;
   if (extent.width == 0 || extent.height == 0) return true;  // (minimised: none until it has a size again)
   VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
@@ -5873,7 +6193,7 @@ bool VulkanDevice::MakeExtraChain(ExtraWindow* w, std::string* error) {
   sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   sci.preTransform = caps.currentTransform;
-  sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  sci.compositeAlpha = CompositeAlpha(caps.supportedCompositeAlpha);
   sci.presentMode = mode;
   sci.clipped = VK_TRUE;
   sci.oldSwapchain = w->chain;

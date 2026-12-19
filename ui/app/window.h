@@ -81,6 +81,8 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   bool SetIconFromExe(const std::string& path);
   // The window's middle on the desktop (in the units of Screen's places): which screen it is on.
   void Middle(int* x, int* y) const;
+  // The 0-based index of the screen in Screens() that holds the window, or -1 when not known directly.
+  int ScreenIndex() const;
   // How many times a second the main screen shows a new picture (its refresh rate); 60 when it
   // cannot be told.
   static int RefreshRate();
@@ -94,6 +96,15 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   // window needs, and its surface made on a Vulkan instance (a VkSurfaceKHR, 0 when it could not be).
   std::vector<std::string> SurfaceExtensions() const;
   uint64_t CreateSurface(void* vkInstance) const;
+  // For the renderer's native Metal picture on macOS (SDL builds): whether Metal is active (true unless
+  // MOHO64_BACKEND=vulkan) and the window's CAMetalLayer*.
+#ifdef MOHO64UI_SDL
+  static bool UsingMetal();
+  void* MetalLayer() const;
+#else
+  static bool UsingMetal() { return false; }
+  void* MetalLayer() const { return nullptr; }
+#endif
   // Handle the waiting window messages (the callbacks run from here). False once the window is closed.
   bool Pump();
   // Show the target's pixels.
@@ -131,8 +142,9 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   int holdX_ = 0, holdY_ = 0;      // where the pointer is held, in the window
   Place windowed_;                 // the window as a framed window (Windowed)
   void* icons_[2] = {nullptr, nullptr};  // the icon's two sizes (SetIconFromExe); ours to destroy
-  // (The SDL build's: its window, and the renderer and texture Present shows the pixels with.)
+  // (The SDL build's: its window, Metal view on macOS, and the renderer and texture Present shows the pixels with.)
   void* sdl_ = nullptr;
+  void* metalView_ = nullptr;
   void* renderer_ = nullptr;
   void* texture_ = nullptr;
   int textureW_ = 0, textureH_ = 0;

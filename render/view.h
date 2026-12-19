@@ -506,6 +506,11 @@ float CloudShadowAt(float2 q) {
     if (any(at < 0) || any(at > 1)) return 1;
     return 0.25 + 0.75 * cloudShadowPicture.SampleLevel(samplerLinearClamp, at, 0);
   }
+  [branch] if (driftPicture.w > 0.5) {
+    float2 drift = (q - driftPicture.xy) * driftPicture.z + 0.5;
+    if (any(drift <= 0.001) || any(drift >= 0.999)) return 1;
+    return 0.25 + 0.75 * cloudShadowPicture.SampleLevel(samplerLinearClamp, drift, 0);
+  }
   return 1 - 0.75 * CloudFrom(CloudField(q));
 }
 float CloudShadow(float3 world) {

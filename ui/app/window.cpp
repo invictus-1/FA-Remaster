@@ -502,6 +502,7 @@ void Window::Middle(int* x, int* y) const {
   if (hwnd_) GetWindowRect(static_cast<HWND>(hwnd_), &rc);
   *x = (rc.left + rc.right) / 2, *y = (rc.top + rc.bottom) / 2;
 }
+int Window::ScreenIndex() const { return -1; }
 
 void Window::LockMouse(bool lock) {
   if (lock == lockMouse) return;
@@ -676,6 +677,7 @@ void Window::RememberPlace(bool, int, int, bool) {}
 bool Window::SetIconFromExe(const std::string&) { return false; }
 void Window::ClientSize(int* width, int* height) const { *width = *height = 0; }
 void Window::Middle(int* x, int* y) const { *x = *y = 0; }
+int Window::ScreenIndex() const { return -1; }
 bool Window::Pump() { return false; }
 void Window::Present(const SoftwareTarget&) {}
 bool Window::SetPointer(const uint32_t*, int, int, int, int) { return false; }

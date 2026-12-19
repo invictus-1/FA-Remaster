@@ -976,7 +976,11 @@ std::string FixesHookFolder() {
   if (const char* d = getenv("MOHO64_FIXES_DIR"); d && *d) {
     folder = d;
   } else if (const std::string exe = hostfs::ProgramFolder(); !exe.empty()) {
+#ifdef __APPLE__
+    for (const std::string& c : {exe + "/data/fixes", exe + "/../Resources/data/fixes", exe + "/../data/fixes"})
+#else
     for (const std::string& c : {exe + "/data/fixes", exe + "/../data/fixes"})
+#endif
       if (folder.empty() && hostfs::IsDirectory(c + "/hook")) folder = c;
   }
   const std::string root = folder.empty() ? std::string() : hostfs::Resolve(folder + "/hook");

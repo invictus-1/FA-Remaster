@@ -40,6 +40,9 @@ class Post {
   // ends the pass: begin one again.
   bool CopyBehind();
   gfx::Texture Behind() const { return behind_; }
+  // Single-sample depth copy so water can keep hardware early-Z while sampling scene depth.
+  bool CopyDepth();
+  gfx::Texture DepthCopy() const { return depthCopy_; }
   // For the temporal upscaler (fsr3.h), with one sample a pixel. KeepOpaque, once the solid scene and the
   // water are drawn (it ends the pass: begin one again), keeps the picture as it is then; Reactive, once
   // all of it is drawn, makes the mask of where what came after (smoke, sparks, beams: what has no motion
@@ -111,7 +114,7 @@ class Post {
   // with another's, so each of a picture's views has its own (views.h, ViewSide); its pipelines and settings stay.
   void SwapView(Post& o) {
     std::swap(finished_, o.finished_), std::swap(finishedWidth_, o.finishedWidth_), std::swap(finishedHeight_, o.finishedHeight_);
-    std::swap(ldr_, o.ldr_), std::swap(color_, o.color_), std::swap(depth_, o.depth_), std::swap(drawn_, o.drawn_);
+    std::swap(ldr_, o.ldr_), std::swap(color_, o.color_), std::swap(depth_, o.depth_), std::swap(depthCopy_, o.depthCopy_), std::swap(drawn_, o.drawn_);
     std::swap(behind_, o.behind_), std::swap(glowSteps_, o.glowSteps_), std::swap(glowWidth_, o.glowWidth_);
     std::swap(glowHeight_, o.glowHeight_), std::swap(bloom_, o.bloom_), std::swap(bloomWidth_, o.bloomWidth_);
     std::swap(bloomHeight_, o.bloomHeight_), std::swap(width_, o.width_), std::swap(height_, o.height_);
@@ -125,7 +128,7 @@ class Post {
   // [views] A view's own (views.h, ViewSide) let go of: the pictures SwapView swaps, destroyed (a class without a
   // destructor of its own: the world's are let go of with the device).
   void ReleaseView() {
-    for (gfx::Texture* t : {&finished_, &ldr_, &color_, &depth_, &drawn_, &behind_, &bloom_[0], &bloom_[1], &opaque_, &reactive_, &upscaled_,
+    for (gfx::Texture* t : {&finished_, &ldr_, &color_, &depth_, &depthCopy_, &drawn_, &behind_, &bloom_[0], &bloom_[1], &opaque_, &reactive_, &upscaled_,
                             &composition_, &animated_})
       if (*t) {
         device_->Destroy(*t);
@@ -148,7 +151,7 @@ class Post {
   gfx::Texture finished_;
   int finishedWidth_ = 0, finishedHeight_ = 0;
   gfx::Texture ldr_;  // the picture as a screen shows it, at the scene's size (before FSR)
-  gfx::Texture color_, depth_, drawn_, behind_;
+  gfx::Texture color_, depth_, depthCopy_, drawn_, behind_;
   static constexpr int kGlowSteps = 5;
   gfx::Pipeline glowDown_, glowUp_;
   gfx::Texture glowSteps_[kGlowSteps], black_;

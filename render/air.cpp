@@ -196,47 +196,55 @@ float SpreadPlace(float k, float o0, float o1, float u) {
   float v = -log(1 - u * (1 - exp(-a))) / a;  // (from its thick end)
   return c > 0 ? v : 1 - v;
 }
-// The cell's light and thickness (as Gather's sample) from its stretch above the ground, `t0` to `t1` along `ray`;
-// `meets`: the stretch ends where the column meets the ground; `u`: this frame's place (0..1).
-float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
+struct SpreadCell {
+  float4 c, k, o0, o1, upTo;
+  float over0, over1, whole, thick;
+};
+SpreadCell PrepareSpread(float3 ray, float t0, float t1, bool meets) {
+  SpreadCell sc;
   float3 p0 = cameraPosition + ray * t0, p1 = cameraPosition + ray * t1;
-  float over0 = max(p0.y - ShaftGround(p0.xz), 0), over1 = meets ? 0 : max(p1.y - ShaftGround(p1.xz), 0);
+  sc.over0 = max(p0.y - ShaftGround(p0.xz), 0);
+  sc.over1 = meets ? 0 : max(p1.y - ShaftGround(p1.xz), 0);
   // the hazes: the air's own (dust and the weather's, thinning above the floor), the mist, the band, the low haze; each
   // how thick at its floor (c), how fast it thins (k), and its height over its floor at either end (o0, o1)
   float mistFloor = -1 / max(mist.z, 1e-6);
-  float4 c = float4(airRange.z + weather.z, mist.x > 0 ? mist.x * MistBanks(p1.xz, CellWidth(t1)) : 0,  // ([weather] a cell's width)
-                    shaftBand.z * lerp(shaftMore.x, 1, shaftWoods.SampleLevel(samplerLinearClamp, MirrorUv(p1.xz / shaftGround.yz), 0)), shaftBand.w);
-  float4 k = float4(lastRange.z, mist.x > 0 ? mist.z : 0, 3 / max(shaftBand.x, 1e-3), 1 / max(shaftLow.x, 1));
-  float4 o0 = float4(max(p0.y - lastRange.y, 0), max(p0.y - mist.y, mistFloor), over0, over0);
-  float4 o1 = float4(max(p1.y - lastRange.y, 0), max(p1.y - mist.y, mistFloor), over1, over1);
-  float4 mean = c * float4(SpreadMean(k.x, o0.x, o1.x), SpreadMean(k.y, o0.y, o1.y), SpreadMean(k.z, o0.z, o1.z), SpreadMean(k.w, o0.w, o1.w));
-  float whole = mean.x + mean.y + mean.z + mean.w;
-  float thick = mean.x + mean.y + mean.z + mean.w * 0.5;  // (the low haze loses half as much as it scatters)
-  if (whole <= 0) return float4(0, 0, 0, thick);
+  sc.c = float4(airRange.z + weather.z, mist.x > 0 ? mist.x * MistBanks(p1.xz, CellWidth(t1)) : 0,  // ([weather] a cell's width)
+                shaftBand.z * lerp(shaftMore.x, 1, shaftWoods.SampleLevel(samplerLinearClamp, MirrorUv(p1.xz / shaftGround.yz), 0)), shaftBand.w);
+  sc.k = float4(lastRange.z, mist.x > 0 ? mist.z : 0, 3 / max(shaftBand.x, 1e-3), 1 / max(shaftLow.x, 1));
+  sc.o0 = float4(max(p0.y - lastRange.y, 0), max(p0.y - mist.y, mistFloor), sc.over0, sc.over0);
+  sc.o1 = float4(max(p1.y - lastRange.y, 0), max(p1.y - mist.y, mistFloor), sc.over1, sc.over1);
+  float4 mean = sc.c * float4(SpreadMean(sc.k.x, sc.o0.x, sc.o1.x), SpreadMean(sc.k.y, sc.o0.y, sc.o1.y), SpreadMean(sc.k.z, sc.o0.z, sc.o1.z), SpreadMean(sc.k.w, sc.o0.w, sc.o1.w));
+  sc.whole = mean.x + mean.y + mean.z + mean.w;
+  sc.thick = mean.x + mean.y + mean.z + mean.w * 0.5;  // (the low haze loses half as much as it scatters)
+  sc.upTo = sc.whole > 0 ? float4(mean.x, mean.x + mean.y, mean.x + mean.y + mean.z, sc.whole) / sc.whole : 0;
+  return sc;
+}
+// The cell's light and thickness (as Gather's sample) from its stretch above the ground, `t0` to `t1` along `ray`;
+// `sc`: precomputed stretch haze terms; `u`: this frame's place (0..1).
+float4 GatherSpread(float3 ray, float t0, float t1, SpreadCell sc, float3 skyLight, float phaseMain, float phaseLow, float u) {
+  if (sc.whole <= 0) return float4(0, 0, 0, sc.thick);
   // the haze the place is drawn from, and where along the stretch
-  float4 upTo = float4(mean.x, mean.x + mean.y, mean.x + mean.y + mean.z, whole) / whole;
-  int which = u < upTo.x ? 0 : u < upTo.y ? 1 : u < upTo.z ? 2 : 3;
-  float from = which == 0 ? 0 : upTo[which - 1];
-  float s = SpreadPlace(k[which], o0[which], o1[which], saturate((u - from) / max(upTo[which] - from, 1e-6)));
+  int which = u < sc.upTo.x ? 0 : u < sc.upTo.y ? 1 : u < sc.upTo.z ? 2 : 3;
+  float from = which == 0 ? 0 : sc.upTo[which - 1];
+  float s = SpreadPlace(sc.k[which], sc.o0[which], sc.o1[which], saturate((u - from) / max(sc.upTo[which] - from, 1e-6)));
   float3 p = cameraPosition + ray * lerp(t0, t1, s);
   float3 q = float3(p.x, max(p.y, AirGround(p.xz) + 1), p.z);  // (its light a unit over the ground at least: not in its own shadow)
   // each haze's share of the thickness there, as the means have them
-  float4 here = c * exp(-k * lerp(o0, o1, s));
+  float4 here = sc.c * exp(-sc.k * lerp(sc.o0, sc.o1, s));
   float4 share = here / max(here.x + here.y + here.z + here.w, 1e-30);
-  float over = lerp(over0, over1, s), away = length(p - cameraPosition);
-  float near = share.x + share.y + share.z, thin = near + share.w * 0.5, dust = share.x * airRange.z / max(c.x, 1e-30);
+  float over = lerp(sc.over0, sc.over1, s), away = length(p - cameraPosition);
+  float near = share.x + share.y + share.z, thin = near + share.w * 0.5, dust = share.x * airRange.z / max(sc.c.x, 1e-30);
   float3 falls = ToLinear(sunColor) * (lightMultiplier * modern.x * 3.14159265) * SunInAir(q) * CloudShadow(q) * SmokeShadow(q);
-  float cs = dot(sunDirection, ray);
-  float3 sun = falls * (AirPhase(cs, airLight.x) * airLight.z * near * (1 - ShaftShare(over, away)) + AirPhase(cs, shaftLow.y) * airLight.z * share.w * (1 - LowShare(away)));
+  float3 sun = falls * (phaseMain * airLight.z * near * (1 - ShaftShare(over, away)) + phaseLow * airLight.z * share.w * (1 - LowShare(away)));
   float3 points;
   float3 beams = LampsInAir(q, ray, points);
   // [airsteady] the sky's light is alike all along the stretch, so it takes the stretch's thickness as it is (`thick`),
   // not the drawn place's share of it: by the place it was whole or half (the low haze under the clouds scatters half)
   // as the frame's place fell into one haze or another, in every cell at once, and the high view pulsed under clouds
-  float skyThin = airPoints.z > 0.5 ? thick / whole : thin;
-  float3 scattered = sun + SkyInAir() * (modern.y * airLight.w) * skyThin + beams * (thin + dust * max(airRange.w - 1, 0)) +
+  float skyThin = airPoints.z > 0.5 ? sc.thick / sc.whole : thin;
+  float3 scattered = sun + skyLight * skyThin + beams * (thin + dust * max(airRange.w - 1, 0)) +
                      points * (thin + dust * max(airPoints.x - 1, 0));
-  return float4(scattered * whole, thick);
+  return float4(scattered * sc.whole, sc.thick);
 }
 #endif
 
@@ -256,14 +264,21 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
   // down each column so that a column's cells lie evenly over all shares): with one start for all, every cell was off
   // its mean the same way in a frame, and whole areas brightened and darkened together from frame to frame
   float own = airPoints.z > 0.5 ? frac(52.9829189 * frac(0.06711056 * id.x + 0.00583715 * id.y) + 0.7548776662 * id.z) : 0;
+  float3 skyLight = SkyInAir() * (modern.y * airLight.w);
+  float cs = dot(sunDirection, ray);
+  float phaseMain = AirPhase(cs, airLight.x);
+#ifdef SUNLIGHT
+  float phaseLow = AirPhase(cs, shaftLow.y);
+  [branch] if (clearTo > t0) {  // (sky) a stretch above the ground: the hazes on it taken whole (GatherSpread)
+    SpreadCell sc = PrepareSpread(ray, t0, clearTo, clearTo < t1);
+    for (uint i = 0; i < samples; ++i) {
+      float jitter = frac(airUp.w + own + float(i) / samples);
+      now += GatherSpread(ray, t0, clearTo, sc, skyLight, phaseMain, phaseLow, jitter);
+    }
+  } else
+#endif
   for (uint i = 0; i < samples; ++i) {
     float jitter = frac(airUp.w + own + float(i) / samples);
-#ifdef SUNLIGHT
-    [branch] if (clearTo > t0) {  // (sky) a stretch above the ground: the hazes on it taken whole (GatherSpread)
-      now += GatherSpread(ray, t0, clearTo, clearTo < t1, jitter);
-      continue;
-    }
-#endif
     float at = clearTo < t1 && clearTo > t0 ? t0 * exp(jitter * log(clearTo / t0)) : CellDistance((id.z + jitter) / airCells.z);
     float3 p = cameraPosition + ray * at;
     [branch] if (clearTo < t1) {  // (a unit over it: not in the ground's own shadow)
@@ -284,20 +299,19 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
     thick = near + under * 0.5;
     [branch] if (thick > 0) {
       float3 falls = ToLinear(sunColor) * (lightMultiplier * modern.x * 3.14159265) * SunInAir(p) * CloudShadow(p) * SmokeShadow(p);
-      float c = dot(sunDirection, ray);
-      float3 sun = falls * (AirPhase(c, airLight.x) * airLight.z * near * (1 - ShaftShare(over, length(p - cameraPosition))) + AirPhase(c, shaftLow.y) * airLight.z * under * (1 - LowShare(length(p - cameraPosition))));
+      float3 sun = falls * (phaseMain * airLight.z * near * (1 - ShaftShare(over, length(p - cameraPosition))) + phaseLow * airLight.z * under * (1 - LowShare(length(p - cameraPosition))));
       float3 points;
       float3 beams = LampsInAir(p, ray, points);
-      scattered = sun + SkyInAir() * (modern.y * airLight.w) * thick + beams * (thick + dust * max(airRange.w - 1, 0)) +
+      scattered = sun + skyLight * thick + beams * (thick + dust * max(airRange.w - 1, 0)) +
                   points * (thick + dust * max(airPoints.x - 1, 0));
     }
 #else
     [branch] if (thick > 0) {
-      float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x * 3.14159265) * AirPhase(dot(sunDirection, ray), airLight.x) * SunInAir(p) * CloudShadow(p) * SmokeShadow(p);
+      float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x * 3.14159265) * phaseMain * SunInAir(p) * CloudShadow(p) * SmokeShadow(p);
       // (the lamps' light strengthened on the clear air's dust alone: in mist and fog a beam shows by itself)
       float3 points;
       float3 beams = LampsInAir(p, ray, points);
-      scattered = (sun * airLight.z + SkyInAir() * (modern.y * airLight.w)) * thick + beams * (thick + dust * max(airRange.w - 1, 0)) +
+      scattered = (sun * airLight.z + skyLight) * thick + beams * (thick + dust * max(airRange.w - 1, 0)) +
                   points * (thick + dust * max(airPoints.x - 1, 0));
     }
 #endif

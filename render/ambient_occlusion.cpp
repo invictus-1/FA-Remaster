@@ -129,10 +129,16 @@ float4 PS(VOut i) : SV_Target {
   const int count = 12;
   float sum = 0;
   float bias = 0.03 + 0.002 * away;
-  for (int k = 0; k < count; ++k) {
-    float t = (k + 0.5) / count;
-    float a = angle + k * 2.3999632;  // the golden angle
-    int2 q = p + int2(round(float2(cos(a), sin(a)) * (sqrt(t) * pixelRadius)));
+  static const float2 kSpiral[12] = {
+    float2( 0.2041241,  0.0000000), float2(-0.2606993,  0.2388219), float2( 0.0399042, -0.4546878),
+    float2( 0.3285946,  0.4285934), float2(-0.6030114, -0.1066642), float2( 0.5712250, -0.3633667),
+    float2(-0.1910635,  0.7107471), float2(-0.3643791, -0.7015895), float2( 0.7905567,  0.2887098),
+    float2(-0.8224424,  0.3394925), float2( 0.3964714, -0.8472370), float2( 0.2929828,  0.9340741)};
+  float sa, ca;
+  sincos(angle, sa, ca);
+  float2 rx = float2(ca, sa) * pixelRadius, ry = float2(-sa, ca) * pixelRadius;
+  [unroll] for (int k = 0; k < count; ++k) {
+    int2 q = p + int2(round(rx * kSpiral[k].x + ry * kSpiral[k].y));
     float3 v = ViewPosition(q) - P;
     float vv = dot(v, v);
     float inRange = saturate(1 - vv / (radius * radius));
@@ -188,8 +194,8 @@ float4 PS(VOut i) : SV_Target {
   int2 last = int2(viewport.xy) - 1;
   float here = occlusion.Load(int3(p, 0)).g;
   float sum = 0, lit = 0, weight = 0;
-  for (int y = -2; y < 2; ++y)
-    for (int x = -2; x < 2; ++x) {
+  [unroll] for (int y = -2; y < 2; ++y)
+    [unroll] for (int x = -2; x < 2; ++x) {
       float3 s = occlusion.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb;
       float w = abs(s.g - here) < 0.03 * here + 0.05 ? 1 : 0;
       sum += s.r * w;

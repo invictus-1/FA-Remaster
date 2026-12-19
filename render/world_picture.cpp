@@ -625,6 +625,9 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
     dd.hostExtensions = m.hostExtensions;
     dd.hostSurface = m.hostSurface;
     if (m.hostSystem >= 0) dd.windowSystem = static_cast<gfx::DeviceDesc::WindowSystem>(m.hostSystem);
+#if defined(__APPLE__)
+    if (!m.vulkan && dd.windowSystem == gfx::DeviceDesc::WindowSystem::Metal) dd.backend = gfx::DeviceDesc::Backend::Metal;
+#endif
 #if defined(_WIN32)
     RECT r{};
     if (m.hostSystem < 0 && GetClientRect(static_cast<HWND>(m.hostWindow), &r) && r.right > r.left && r.bottom > r.top) {
@@ -1828,6 +1831,10 @@ void WorldPicture::SetLowLatency(bool on) {
   if (impl_->device && impl_->HostShows()) impl_->device->SetLatencyLimiter(on);
 }
 
+void WorldPicture::SetDisplayRefresh(int hz) {
+  if (impl_->device) impl_->device->SetDisplayRefresh(hz);
+}
+
 void WorldPicture::WaitForNextFrame() {
   if (impl_->device && impl_->HostShows() && !impl_->Lost()) impl_->device->WaitForNextFrame();  // ([devicelost] no wait on a lost device)
 }
@@ -2441,7 +2448,12 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   const gfx::Device& device = *impl_->device;
   const double share = std::clamp(static_cast<double>(impl_->upscale), 0.25, 1.0);
   const double megapixels = static_cast<double>(device.Width()) * static_cast<double>(device.Height()) * share * share / 1e6;
-  auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels)); };
+  const double sampleScale = gSceneSamples <= 1 ? 0.65 : gSceneSamples == 2 ? 0.85 : 1.0;  // (kPresets was measured at 4x MSAA)
+  const double archScale = device.PreferSpecializedShaders() ? 0.45 : 1.0;  // (Apple Silicon TBDR + specialized shaders vs synthetic compute/memory test)
+  auto takes = [&](int preset) {
+    const double ms = speed.PresetMs(preset, megapixels);
+    return ms < 0 ? -1.0f : static_cast<float>(ms * sampleScale * archScale);
+  };
   s.cardMsNow = takes(presetNow);
   s.cardMs = takes(s.preset);
   if (s.cardMs < 0) return s;  // (its speed not known)
@@ -2449,10 +2461,11 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   const int byMemory = s.preset;
   const float first = s.cardMs;
   while (s.preset > 1 && s.cardMs > kTarget * kNear) s.cardMs = takes(--s.preset);
-  char why[240];
+  char why[360];
   if (s.preset != byMemory || s.cardMs > kTarget * kNear)
-    snprintf(why, sizeof why, "; by its speed (about %.1f ms a frame with preset %d at %.1f megapixels drawn) preset %d, about %.1f ms%s", first, byMemory, megapixels,
-             s.preset, s.cardMs, s.cardMs > kTarget * kNear ? ": even that is slower than 60 frames a second" : "");
+    snprintf(why, sizeof why, "; by its speed (about %.1f ms a frame with preset %d at %.1f megapixels drawn) preset %d, about %.1f ms%s%s", first, byMemory, megapixels,
+             s.preset, s.cardMs, s.cardMs > kTarget * kNear ? ": even that is slower than 60 frames a second" : "",
+             (megapixels > 4.5 && share >= 0.99) ? " (lowering Render Scale or Anti-Aliasing helps more at 4K/Retina)" : "");
   else
     snprintf(why, sizeof why, "; and fast enough for it: about %.1f ms a frame at %.1f megapixels drawn", s.cardMs, megapixels);
   s.reason += why;
@@ -2895,6 +2908,10 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     c.pitch = 3.14159265f / 2;
     c.fovY = 0.05f;
     c.distance = (z1 - z0) * 0.5f / std::tan(c.fovY * 0.5f);
+    if (m.prepared) {  // (a frame LifeBarAnchors began for the next Draw: ended unseen so minimap does not deadlock Vulkan)
+      m.device->EndFrame(nullptr, false);
+      m.prepared = false;
+    }
     // [spikes] drawn into the device's picture of its own at the minimap's size (SetPhotoWindow), not into the window
     // resized to it: the window was resized twice for every redraw (to the minimap's size and back for the next frame),
     // each time waiting for the card and making the swap chain's buffers anew. Where the device cannot, as before.

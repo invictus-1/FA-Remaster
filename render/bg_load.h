@@ -125,6 +125,13 @@ class LoadingDevice final : public gfx::Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override;
   void EndBackgroundPipelines() override;
+  void SetShaderFeatures(uint32_t features) override {
+    if (Direct() && !Recording()) real_->SetShaderFeatures(features);
+  }
+  bool PreferSpecializedShaders() const override { return real_->PreferSpecializedShaders(); }
+  void SetDisplayRefresh(int hz) override {
+    if (Direct()) real_->SetDisplayRefresh(hz);
+  }
   // [lookswap] (the real device's, whose records are the frames' thread's: while the world is being opened on another, not yet)
   bool PipelineReady(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineReady(pipeline); }
   bool PipelineMade(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineMade(pipeline); }
@@ -158,6 +165,8 @@ class LoadingDevice final : public gfx::Device {
   void BeginFrame(const float clearColor[4]) override;
   void BeginPass(const gfx::PassDesc& pass) override;
   void Resolve(gfx::Texture from, gfx::Texture to) override;
+  bool SupportsTextureCopy() const override { return real_->SupportsTextureCopy(); }
+  bool CopyTexture(gfx::Texture from, gfx::Texture to) override;
   void SetPipeline(gfx::Pipeline pipeline) override {
     if (Recording()) return Keep(kSetPipeline, pipeline.id);  // [warmtarget]
     if (warming_ && !real_->PipelineReady(pipeline)) {  // (a warm frame: not waited for; what it draws left out)
@@ -279,7 +288,7 @@ class LoadingDevice final : public gfx::Device {
   // over copied into `bytes` (constants, contents, rectangles), the passes and the scene's instances beside
   enum Op : uint8_t {
     kSetPipeline, kSetConstants, kSetTexture, kSetStorage, kDispatch, kSetVertexBuffer, kSetIndexBuffer, kSetShaderBuffer, kDraw,
-    kDrawIndexed, kBeginPass, kResolve, kMark, kUpdateBuffer, kWriteBuffer, kUpdateTexture, kBuildScene, kSetScene, kSetSceneBuilt,
+    kDrawIndexed, kBeginPass, kResolve, kCopyTexture, kMark, kUpdateBuffer, kWriteBuffer, kUpdateTexture, kBuildScene, kSetScene, kSetSceneBuilt,
     kDestroyBuffer, kDestroyTexture, kDestroyPipeline, kDestroyStructure
   };
   struct Call {

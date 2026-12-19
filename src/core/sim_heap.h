@@ -26,6 +26,8 @@ constexpr int kHeaps = 130;
 
 bool Open();   // reserves the block and makes its bookkeeping; false: the address is taken (nothing changed)
 void Close();  // gives everything back: no pointer into the block may be used after it
+void EnsureFixedBase(int argc, char** argv);  // macOS: re-exec once without ASLR so saved snapshots load across restarts
+bool IsFixedBase();                           // true when the executable loaded at a fixed base (ASLR disabled)
 inline bool Contains(const void* p) { return reinterpret_cast<uintptr_t>(p) - kBase < kReserve; }
 
 void* Alloc(int heap, size_t size, size_t align = 16);  // null: out of memory

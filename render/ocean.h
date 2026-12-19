@@ -95,7 +95,11 @@ static const float kOceanSamples = 256;  // [watersq] each square's samples a si
 // wandering (the place moved by smooth noise about a region across before it is cut into regions: up to a quarter of a
 // region either way), so that no seam lines up with another across the sea. (A grid of squares with wandering edges,
 // tried first, still lay in rows of 137.) (The same in kOceanShaderBlock and kFoam: keep the two alike.)
-float2 FoamGridHash(float2 p) { return frac(sin(float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)))) * 43758.5453); }
+float2 FoamGridHash(float2 p) {
+  float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return frac((p3.xx + p3.yz) * p3.zy);
+}
 float FoamGridNoise(float2 p) {
   float2 i = floor(p), f = frac(p);
   f = f * f * (3 - 2 * f);
@@ -203,8 +207,21 @@ struct OceanHere {
 // angle averages along the line of sight as much as the pixel does), its moments added up (the squares' waves are apart).
 // `calm` 0..1 scales the waves (bays, shallows); `tilt` their slopes again (seen from above the slopes are all that shows
 // of the waves, and they are drawn steeper there than they are, as the swell's were).
+bool OceanAnyQuad(bool b) {
+  uint v = b ? 1u : 0u;
+  return (v | QuadReadAcrossX(v) | QuadReadAcrossY(v) | QuadReadAcrossDiagonal(v)) != 0u;
+}
 OceanHere OceanAt(float2 xz, float2 dxdx, float2 dxdy, float calm, float tilt) {
   OceanHere o = (OceanHere)0;
+  // the foam: read first so we can skip oceanFold + FoamShift across 2x2 quads with no breaking crest
+  float2 at = (xz - oceanFoamArea.xy) * oceanFoamArea.z;
+  float2 inside = min(at, 1 - at);
+  float there = saturate(min(inside.x, inside.y) * 12);
+  float2 field = there > 0 ? oceanFoam.SampleLevel(samplerLinearClamp, at, 0) : 0;
+  o.foam = lerp(oceanLook2.y, field.x, there) * calm;
+  o.fresh = field.y * there;
+  const float foamStrength = oceanLook.z * (1 + 0.6 * oceanMore.x);
+  const bool anyFresh = OceanAnyQuad(oceanLook.w > 0.5 || o.fresh * foamStrength > 0.1);
   float k = calm;
   // (gusts: patches of the wind some 80 units across, drifting downwind, in which the short waves are rougher and between
   // which they are calmer, as cat's paws darken a sea; the long waves do not feel them)
@@ -215,12 +232,16 @@ OceanHere OceanAt(float2 xz, float2 dxdx, float2 dxdy, float calm, float tilt) {
     float2 gx = dxdx * oceanCascade[c].x, gy = dxdy * oceanCascade[c].x;
     // [watersq] (how many of the square's samples the pixel takes in, along its longer side)
     float sampleShare = max(length(gx), length(gy)) * kOceanSamples;
-    float4 s = oceanSlope[c].SampleGrad(samplerAniso, uv, gx, gy);
     // [watersq] closer in than a sample a pixel, the slopes read smoothly (OceanSmoothly): read straight between four
     // samples they bend at every sample's edge, and the sun's glint, narrow there, picked out those flat pieces of slope
     // as hard-edged bright squares a sample wide, fixed to the water (the finest square's samples are 0.04 world units:
     // 8-16 pixels in a close view). From half a sample a pixel over to the reading as before, all of it from one.
-    [branch] if (sampleShare < 1) s = lerp(OceanSmoothly(oceanSlope[c], uv), s, saturate(sampleShare * 2 - 1));
+    float4 s;
+    [branch] if (sampleShare <= 0.5) s = OceanSmoothly(oceanSlope[c], uv);
+    else {
+      s = oceanSlope[c].SampleGrad(samplerAniso, uv, gx, gy);
+      [branch] if (sampleShare < 1) s = lerp(OceanSmoothly(oceanSlope[c], uv), s, sampleShare * 2 - 1);
+    }
     float4 d = oceanDisp[c].SampleGrad(samplerAniso, uv, gx, gy);
     o.slope += s.xy * (shown * tilt);
     // [watersq] (the moments' spread only as far as the pixel takes in a sample or more: closer in, reading between samples
@@ -233,18 +254,14 @@ OceanHere OceanAt(float2 xz, float2 dxdx, float2 dxdy, float calm, float tilt) {
     o.height += d.y * shown;
     o.shift += d.xz * shown;
     // ([whitecaps] the shift's derivatives: the crests breaking now, where the surface folds at this pixel)
-    o.fold += oceanFold[c].SampleGrad(samplerAniso, uv, gx, gy).xyz * shown;
+    [branch] if (anyFresh) {
+      float3 foldRaw = oceanFold[c].SampleGrad(samplerAniso, uv, gx, gy).xyz * shown;
+      o.fold += foldRaw;
 #if FOAM_GRID
-    [branch] if (oceanLook5.y > 0) o.foldFar += oceanFold[c].SampleGrad(samplerAniso, uv + FoamShift(xz, oceanCascade[c].y) * oceanCascade[c].x, gx, gy).xyz * shown;
+      [branch] if (oceanLook5.y > 0) o.foldFar += sampleShare < 128 ? oceanFold[c].SampleGrad(samplerAniso, uv + FoamShift(xz, oceanCascade[c].y) * oceanCascade[c].x, gx, gy).xyz * shown : foldRaw;
 #endif
+    }
   }
-  // the foam: the field's where it lies (fading out toward its edges), beyond it the sea's mean share of white
-  float2 at = (xz - oceanFoamArea.xy) * oceanFoamArea.z;
-  float2 inside = min(at, 1 - at);
-  float there = saturate(min(inside.x, inside.y) * 12);
-  float2 field = there > 0 ? oceanFoam.SampleLevel(samplerLinearClamp, at, 0) : 0;
-  o.foam = lerp(oceanLook2.y, field.x, there) * calm;
-  o.fresh = field.y * there;
   return o;
 }
 
@@ -376,7 +393,11 @@ struct OceanCaps {
 // blended so that no cell's edge shows; between the two patches whose freshness brackets the foam's.
 static const float kPatchTile = 32;
 static const float kPatchFresh[5] = {0.12, 0.28, 0.45, 0.65, 0.9};  // lace, streaks, breaking, a patch, a crest
-float OceanPatchHash(float2 c, float k) { return frac(sin(dot(c, float2(12.9898, 78.233)) + k * 4.13) * 43758.5453); }
+float OceanPatchHash(float2 c, float k) {
+  float3 p3 = frac(float3(c.xy, k) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return frac((p3.x + p3.y) * p3.z);
+}
 int OceanPatchLayer(int band, float h) {
   return band == 0 ? (h < 0.5 ? 6 : 7) : band == 1 ? (h < 0.5 ? 4 : 5) : band == 2 ? 3 : band == 3 ? 2 : (h < 0.5 ? 0 : 1);
 }
@@ -419,12 +440,20 @@ float OceanPatches(float2 p, float2 dxdx, float2 dxdy, float fresh) {
   [unroll] for (int k = 0; k < 4; ++k) {
     float2 o = float2(k & 1, k >> 1), cell = base + o;
     float w = (o.x > 0 ? f.x : 1 - f.x) * (o.y > 0 ? f.y : 1 - f.y);
-    sum += w * lerp(OceanPatchAt(q, gx, gy, cell, b0, wind), OceanPatchAt(q, gx, gy, cell, b0 + 1, wind), wb);
+    [branch] if (w > 0.001) {
+      float v0 = wb < 0.999 ? OceanPatchAt(q, gx, gy, cell, b0, wind) : 0;
+      float v1 = wb > 0.001 ? OceanPatchAt(q, gx, gy, cell, b0 + 1, wind) : 0;
+      sum += w * lerp(v0, v1, wb);
+    }
   }
   return sum;
 }
 OceanCaps OceanWhitecapsParts(OceanHere o, float2 xz, float2 dxdx, float2 dxdy, float lace) {
-  OceanCaps caps;
+  OceanCaps caps = (OceanCaps)0;
+  // ([stormfoam] a storm's foam the thicker: its patches wider and more of them whole, oceanMore.x)
+  float strength = oceanLook.z * (1 + 0.6 * oceanMore.x);
+  float cover = o.foam * strength, fresh = saturate(o.fresh * strength);
+  if (!OceanAnyQuad(cover > 0.0005 || fresh > 0.0005)) return caps;
   float2 way = oceanWind.xy;
   float2 p = xz - oceanLook4.xy;  // (drifting with the foam's field)
   float2 q = float2(dot(p, float2(-way.y, way.x)), dot(p, way));  // across the wind, along it
@@ -433,18 +462,18 @@ OceanCaps OceanWhitecapsParts(OceanHere o, float2 xz, float2 dxdx, float2 dxdy, 
   const float3 weight = float3(0.45, 0.33, 0.22);
   float3 shown = saturate(1.5 - grain * size * 2);
   float3 ridge = 0.73;  // (the ridges' mean)
-  [unroll] for (int k = 0; k < 3; ++k) {  // (no branch: the cut's softness reads the pattern's change across pixels)
+  [unroll] for (int k = 0; k < 3; ++k) {
     // ([stormfoam] a storm's streaks drawn out longer along the wind: to 2.5 times at oceanMore.x 1)
-    float n = CloudNoise(float3(q.x * size[k], q.y * size[k] * 0.2 / (1 + 1.5 * oceanMore.x), 2.3 + 3.1 * k));
-    ridge[k] = lerp(0.73, 1 - abs(2 * n - 1), shown[k]);
+    // CloudNoise has no texture derivatives; skipping when shown[k] == 0 preserves ridge[k] == 0.73 and fwidth(pattern) after reconvergence.
+    [branch] if (shown[k] > 0) {
+      float n = CloudNoise(float3(q.x * size[k], q.y * size[k] * 0.2 / (1 + 1.5 * oceanMore.x), 2.3 + 3.1 * k));
+      ridge[k] = lerp(0.73, 1 - abs(2 * n - 1), shown[k]);
+    }
   }
   // (spread to a mean of a half and a deviation of 0.2: the sum's own are about 0.66 and 0.083, from a model of the noise)
   float pattern = (dot(ridge, weight) * 0.7 + lace * 0.3 - 0.66) * 2.4 + 0.5;
   // (how much the pattern would vary that does not show at this pixel: the cut softened by it)
   float hidden = 0.2 * sqrt(dot(weight * weight, 1 - shown * shown) / 0.357);
-  // ([stormfoam] a storm's foam the thicker: its patches wider and more of them whole, oceanMore.x)
-  float strength = oceanLook.z * (1 + 0.6 * oceanMore.x);
-  float cover = o.foam * strength, fresh = saturate(o.fresh * strength);
   // [foampatch] the patches' foam in the pattern's place where they show (oceanLook4.w their share, Ocean::foamPatches): a
   // patch's white is over every cut, its clear water under the cut but of the thickest foam; gone where a patch's picture
   // would be under some 16 pixels across (its detail averaged away, the pattern's own fading as before)
@@ -468,17 +497,19 @@ OceanCaps OceanWhitecapsParts(OceanHere o, float2 xz, float2 dxdx, float2 dxdy, 
   // (the crest: the fold's edge torn by the pattern, cut as sharply as the pixel allows; only where the field lays foam
   // now, so that the short waves' folds finer than its cells do not salt the sea with white points)
   // (a hard edge: no grey half-white where the fold is shallow)
-  float J = (1 + o.fold.x) * (1 + o.fold.y) - o.fold.z * o.fold.z + (pattern - 0.5) * 0.2;
-  caps.crest = saturate((oceanLook3.x + 0.03 - J) / max(fwidth(J), 0.004) + 0.5) * smoothstep(0.1, 0.35, fresh);
-  // ([foamgrid] in a far view the crests where the field breaks them, each square read where its region reads it: the
-  // two crests, not the places, faded over as the field goes over, so that none slides)
+  [branch] if (OceanAnyQuad(fresh > 0.1)) {
+    float J = (1 + o.fold.x) * (1 + o.fold.y) - o.fold.z * o.fold.z + (pattern - 0.5) * 0.2;
+    caps.crest = saturate((oceanLook3.x + 0.03 - J) / max(fwidth(J), 0.004) + 0.5) * smoothstep(0.1, 0.35, fresh);
+    // ([foamgrid] in a far view the crests where the field breaks them, each square read where its region reads it: the
+    // two crests, not the places, faded over as the field goes over, so that none slides)
 #if FOAM_GRID
-  [branch] if (oceanLook5.y > 0) {
-    float Jfar = (1 + o.foldFar.x) * (1 + o.foldFar.y) - o.foldFar.z * o.foldFar.z + (pattern - 0.5) * 0.2;
-    float crestFar = saturate((oceanLook3.x + 0.03 - Jfar) / max(fwidth(Jfar), 0.004) + 0.5) * smoothstep(0.1, 0.35, fresh);
-    caps.crest = lerp(caps.crest, crestFar, oceanLook5.y);
-  }
+    [branch] if (oceanLook5.y > 0) {
+      float Jfar = (1 + o.foldFar.x) * (1 + o.foldFar.y) - o.foldFar.z * o.foldFar.z + (pattern - 0.5) * 0.2;
+      float crestFar = saturate((oceanLook3.x + 0.03 - Jfar) / max(fwidth(Jfar), 0.004) + 0.5) * smoothstep(0.1, 0.35, fresh);
+      caps.crest = lerp(caps.crest, crestFar, oceanLook5.y);
+    }
 #endif
+  }
   caps.young = max(caps.crest, fresh);
   return caps;
 }

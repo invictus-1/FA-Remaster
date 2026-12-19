@@ -1120,7 +1120,7 @@ float4 Ground(VOut i) {
 #endif
   // a layer laid over what is there only where it is there: a share of nothing changes nothing, and a
   // map's layers each cover a part of it only (most pixels need two or three of the ten)
-  #define OVER(value, read, share) [branch] if ((share) > 0) value = lerp(value, read, share)
+  #define OVER(value, read, share) [branch] if ((share) > 0.002) value = lerp(value, read, share)
   // A remastered map's layers (modern look): where a layer has its third map, it does not fade
   // evenly into what lies under it: its high places come through first (how much of it shows is
   // its mask pushed by its height), and it brings its own roughness and crease shading.
@@ -1159,20 +1159,21 @@ float4 Ground(VOut i) {
   RICH(8, high.w, rawHigh.w)
   float4 albedo = ALBEDO(0);
   OVER(albedo, ALBEDO(1), low.x);
-  float4 second = ALBEDO(2);
   float3 glowing = 0;
-  if (params.z > 0.5) {
+  [branch] if (params.z > 0.5) {
     // the glowing look: the second stratum's picture goes round a circle of a hundredth of itself,
     // once in fifty seconds; how much it glows is its alpha, read with the circle's two parts
     // swapped (so the glow wanders against the picture), and it counts as fully shiny
     float2 drift;
     sincos(time * 0.125, drift.x, drift.y);
     drift *= 0.01;
-    second = albedoMaps[2].Sample(samplerAniso, xz * albedoTile[2].x + drift);
+    float4 second = albedoMaps[2].Sample(samplerAniso, xz * albedoTile[2].x + drift);
     glowing = second.rgb * (albedoMaps[2].Sample(samplerAniso, xz * albedoTile[2].x + drift.yx).a * low.y);
     second.a = 0;
+    albedo = lerp(albedo, second, low.y);
+  } else {
+    OVER(albedo, ALBEDO(2), low.y);
   }
-  albedo = lerp(albedo, second, low.y);
   OVER(albedo, ALBEDO(3), low.z);
   OVER(albedo, ALBEDO(4), low.w);
   OVER(albedo, ALBEDO(5), high.x);
@@ -1254,7 +1255,7 @@ float4 Ground(VOut i) {
     }
 #endif
 #ifdef MODERN_WATER
-    [branch] if (shore.x > 0.5) {
+    [branch] if (shore.x > 0.5 && abs(i.world.y - shore.y) < shore.z + 2.0) {
       // the beach the waves have just wetted: darker and shinier in a band over the water's level, its edge
       // uneven
       float uneven = (CloudNoise(float3(i.world.xz * 0.7, 2.5)) - 0.5) * shore.z * 0.8;

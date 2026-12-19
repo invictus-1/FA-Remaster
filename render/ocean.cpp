@@ -419,7 +419,11 @@ float SeaGroundAt(float2 xz) {
 }
 // [rainfoam] The wind in gusts: a soft pattern of patches over the sea (two sizes, neither a share of a square's length),
 // -0.5 .. 0.5, going with the wind. The crests break a little sooner in a gust and a little later between them.
-float GustHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float GustHash(float2 p) {
+  float3 p3 = frac(float3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return frac((p3.x + p3.y) * p3.z);
+}
 float GustNoise(float2 p) {
   float2 i = floor(p), f = frac(p);
   f = f * f * (3 - 2 * f);
@@ -437,7 +441,11 @@ float Gusts(float2 world) {
 // wandering (the place moved by smooth noise about a region across before it is cut into regions: up to a quarter of a
 // region either way), so that no seam lines up with another across the sea. (A grid of squares with wandering edges,
 // tried first, still lay in rows of 137.) (The same in kOceanShaderBlock and kFoam: keep the two alike.)
-float2 FoamGridHash(float2 p) { return frac(sin(float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)))) * 43758.5453); }
+float2 FoamGridHash(float2 p) {
+  float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return frac((p3.xx + p3.yz) * p3.zy);
+}
 float FoamGridNoise(float2 p) {
   float2 i = floor(p), f = frac(p);
   f = f * f * (3 - 2 * f);
@@ -487,6 +495,10 @@ float2 FoamShift(float2 world, float squareLength) {
     float2 at = (world - foamMove.xy - foamOld.xy) * foamOld.z;
     old = foamIn.SampleLevel(samplerLinearClamp, frac(at), 0);
   }
+  if (depth <= 0.3) {
+    foamOut[id.xy] = float2(min(old.x * foamMove.z, 1.2), min(old.y * foamMore.z, 1));
+    return;
+  }
   // (each square read at the level its texels are about a cell: finer folds than a cell are averaged in)
   float3 f = 0;
   float l0 = log2(max(foamNew.z * lengths.x * 256, 1)), l1 = log2(max(foamNew.z * lengths.y * 256, 1)), l2 = log2(max(foamNew.z * lengths.z * 256, 1));
@@ -496,9 +508,9 @@ float2 FoamShift(float2 world, float squareLength) {
   // 2026-11-13: "the foam during rain starts up all uniform like a grid". Close in the foam lies on its own waves)
   float2 at0 = world, at1 = world, at2 = world;
   [branch] if (foamGrid.x > 0.5) {
-    at0 += FoamShift(world, foamGrid.y);
-    at1 += FoamShift(world, foamGrid.z);
-    at2 += FoamShift(world, foamGrid.w);
+    if (l0 < 7.0) at0 += FoamShift(world, foamGrid.y);
+    if (l1 < 7.0) at1 += FoamShift(world, foamGrid.z);
+    if (l2 < 7.0) at2 += FoamShift(world, foamGrid.w);
   }
   f += fold0.SampleLevel(samplerLinear, at0 * lengths.x + 0.5 / 256, l0).xyz;
   f += fold1.SampleLevel(samplerLinear, at1 * lengths.y + 0.5 / 256, l1).xyz;

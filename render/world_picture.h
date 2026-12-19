@@ -343,6 +343,7 @@ class WorldPicture {
   // (DrawToWindow): the wait is there, so that what it reads is as fresh as the frame allows. Set before or after
   // Open; only for the picture shown in the host's window.
   void SetLowLatency(bool on);
+  void SetDisplayRefresh(int hz);
   // Once a frame, just before the host reads its input. With Low Latency off it returns at once.
   void WaitForNextFrame();
   // For checking: the next DrawToWindow also reads what it shows back into `out` (RGBA bytes).

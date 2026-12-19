@@ -197,7 +197,7 @@ const char kShaderTail[] = R"hlsl(
 // nothing. Under lying snow (options.y: -1 - the share of it that lies on the mark, as a picture's) the relief softens
 // as the snow fills it. options.w: 0 the game's (how much applies in red), 1 the visuals track's effects' own (two
 // channels, y up the picture), 2 a plain normal map (x in alpha, y in green; no share in red): both at full strength.
-float4 NormalDecalModern(float4 c, float4 options, float4 shape, float3 world) {
+float4 NormalDecalModern(float4 c, float4 options, float4 shape, float3 world, float4 pos) {
   float3 ground = normalize(cross(ddy(world), ddx(world)));
   if (ground.y < 0) ground = -ground;
   float2 tilt = c.ag * 2 - 1;
@@ -207,13 +207,15 @@ float4 NormalDecalModern(float4 c, float4 options, float4 shape, float3 world) {
     if (options.w < 1.5) inDecal.z = -tilt.y;
     strength = 1;
   }
+  const float amount = saturate(strength * options.x);
+  if (amount <= 0.003) return float4(1, 1, 1, 1);
   float3 turned = float3(inDecal.x * shape.z + inDecal.z * shape.w, inDecal.y, -inDecal.x * shape.w + inDecal.z * shape.z);
   float3 tilted = normalize(ground + turned - float3(0, 1, 0));
   // (where the snow lies on it - thick, it fills the relief but for a hint of it)
   // ([snowfix] filled all but a tenth, its relief read softer: PS)
   float buried = NormalDecalBuried(options);
   [branch] if (buried > 0) tilted = normalize(lerp(tilted, ground, MarkSnowLying(world, ground, weather.y * (-1 - options.y)) * buried * 0.9));
-  float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x * SunShadow(world, ground) * CloudShadow(world));
+  float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x * SunShadowSeen(world, ground, pos) * CloudShadow(world));
   float3 fill = ToLinear(shadowFill) * 0.5;
   float3 skyFlat, skyTilted;
   [branch] if (skyZenith.w > 0.5) {  // the computed sky (sky.h)
@@ -226,7 +228,7 @@ float4 NormalDecalModern(float4 c, float4 options, float4 shape, float3 world) {
   float3 before = sun * saturate(dot(sunDirection, ground)) + (skyFlat + fill) * modern.y;
   float3 after = sun * saturate(dot(sunDirection, tilted)) + (skyTilted + fill) * modern.y;
   float3 change = clamp(after / max(before, 1e-5), 0.35, 2.5);
-  return float4(lerp(float3(1, 1, 1), change, saturate(strength * options.x)), 1);
+  return float4(lerp(float3(1, 1, 1), change, amount), 1);
 }
 #endif
 
@@ -253,8 +255,13 @@ float4 PS(VOut i) : SV_Target {
   return c;
 }
 #else
+bool DecalAllQuad(bool b) {
+  uint v = b ? 1u : 0u;
+  return (v & QuadReadAcrossX(v) & QuadReadAcrossY(v) & QuadReadAcrossDiagonal(v)) != 0u;
+}
 float4 PS(VOut i) : SV_Target {
   float depth = DepthAt(int2(i.position.xy));
+  if (DecalAllQuad(depth <= 0)) { discard; return 0; }
   if (depth <= 0) discard;  // nothing drawn here
   float3 world = WorldAt(i.position.xy, depth);
 #ifdef SETTLED_PLACE
@@ -301,6 +308,15 @@ float4 PS(VOut i) : SV_Target {
   // map's own pictures stay as they are: its cliffs' faces are pictures thrown down on purpose. (The slope is read from
   // the ground's heights, which run smoothly; the drawn ground's own, from the depth, is one value a triangle, and the
   // fade then ended on a triangle's edge, a straight line.)
+  // Early reject pixels outside the decal's oriented bounding box before sampling heightfield/holes
+  // (non-water decals; water/in-air decals adjust `world` onto the water plane below).
+  if (i.options.z <= 3.1 || i.options.z > 5.5) {
+    float3 d0 = world - i.centre.xyz;
+    float2 loc0 = float2(d0.x * i.shape.z - d0.z * i.shape.w, d0.x * i.shape.w + d0.z * i.shape.z) / i.shape.xy;
+    bool outside = abs(d0.y) > abs(i.centre.w) || any(abs(loc0) > 1);
+    if (DecalAllQuad(outside)) { discard; return 0; }
+    if (outside) discard;
+  }
   float steepFade = 1;
 #ifdef SETTLED_LAY
   // [settled] (a settled scar laid into the scars' picture: what the place itself does to every one of them - the slope,
@@ -390,7 +406,7 @@ float4 PS(VOut i) : SV_Target {
     float2 at = local * 0.5 + 0.5, stepX = ddx(at), stepY = ddy(at);
     [branch] if (buried > 0) c = decalTexture.SampleGrad(samplerAniso, at, stepX * exp2(3.5 * buried), stepY * exp2(3.5 * buried));
 #ifdef MODERN_RELIEF
-    return NormalDecalModern(c, i.options, i.shape, world);  // [scars] (Decals::modernRelief)
+    return NormalDecalModern(c, i.options, i.shape, world, i.position);  // [scars] (Decals::modernRelief)
 #else
     // a normal decal: the ground's own slope (from how its place changes from pixel to pixel)
     // tilted by the decal's, and the picture multiplied by how much more or less light that takes
@@ -407,18 +423,19 @@ float4 PS(VOut i) : SV_Target {
     float3 tilted = normalize(ground + turned - float3(0, 1, 0));
     // [snowfix] (in the modern look under lying snow: filled all but a tenth, as the modern relief's)
     [branch] if (buried > 0) tilted = normalize(lerp(tilted, ground, MarkSnowLying(world, ground, weather.y * (-1 - i.options.y)) * buried * 0.9));
-    float shade = SunShadow(world, ground);
+    float shade = SunShadowSeen(world, ground, i.position);
     float3 before = OriginalLight(dot(sunDirection, ground), shade), after = OriginalLight(dot(sunDirection, tilted), shade);
     float3 change = clamp(after / max(before, 0.03), 0.35, 2.5);
     return float4(lerp(float3(1, 1, 1), change, saturate(strength * i.options.x)), 1);
 #endif
   }
   if (i.options.z > 0.5) {  // a light: its glow times its ramp along its time, added
-    if (look > 0.5) discard;  // the modern look has real lights for this (lights.h)
+    if (look > 0.5) { discard; return 0; }  // the modern look has real lights for this (lights.h)
     c *= rampTexture.Sample(samplerLinearClamp, float2(i.options.y, 0.5));
     return c;
   }
   c.a *= i.options.x;
+  if (DecalAllQuad(c.a <= 0.003)) { discard; return 0; }
   if (c.a <= 0.003) discard;
   // lit as the ground it lies on: the ground's slope from how its place changes from pixel to pixel
   float3 N = normalize(cross(ddy(world), ddx(world)));
@@ -473,7 +490,7 @@ float4 PS(VOut i) : SV_Target {
     N = normalize(N + turned - float3(0, 1, 0));
   }
 #endif
-  float shadow = SunShadow(world, N);
+  float shadow = SunShadowSeen(world, N, i.position);
   // under water: tinted toward the water ramp's colour by depth, as the ground is (terrain.cpp)
   float4 tint = 0;
   if (mapInfo.z > 0.5) tint = waterRamp.Sample(samplerLinearClamp, float2(waterMap.Sample(samplerLinearClamp, world.xz * mapInfo.xy).g, 0.5));
@@ -484,6 +501,7 @@ float4 PS(VOut i) : SV_Target {
 #ifndef SETTLED_LIGHT
     [branch] if (weather.y > 0 && i.options.y > 0) {
       c.a *= 1 - MarkSnowLying(world, groundSlope, weather.y * i.options.y);
+      if (DecalAllQuad(c.a <= 0.003)) { discard; return 0; }
       if (c.a <= 0.003) discard;
     }
 #endif
@@ -515,9 +533,12 @@ float4 PS(VOut i) : SV_Target {
 std::string DecalSource(bool relief, bool snow = false, bool ride = false, int settled = 0, bool inAir = false) {
   // (how much of the lying snow a mark takes is the mark's own: see `snowLying`)
   // ([whitecaps] ride: the pictures on the water laid on the lifted waves, ocean.h's kOceanRideShaderBlock)
+  const bool useSunMask = !ride && !inAir && (settled == 0 || settled == 3);
+  const bool needRays = !relief && !inAir && (settled == 0 || settled == 3);
   return std::string(inAir ? "#define IN_AIR 1\n" : "") + std::string(settled == 4 ? "#define SETTLED_PLACE 1\n" : "") + std::string(settled == 1 ? "#define SETTLED_LAY 1\n" : settled == 2 ? "#define SETTLED_LAY 2\n" : settled == 3 ? "#define SETTLED_LIGHT 1\n" : "") +
+         std::string(useSunMask ? "#define SUN_MASK_BUFFER 1\n" : "") +
          std::string(snow ? "#define DECAL_SNOW_GROUND 1\n" : "") + (relief ? "#define MODERN_RELIEF 1\n" : "") + (gSceneSamples > 1 ? "#define MSAA 1\n" : "") + "static float markSnow = 1;\n#define SURFACE_SNOW markSnow\n" +
-         (ride ? "#define RIDE 1\n" : "") + kViewShaderBlock + (ride ? kOceanRideShaderBlock : "") + RayShaders() + kLightingShaderBlock + HotMetal::ShaderBlock() +
+         (ride ? "#define RIDE 1\n" : "") + kViewShaderBlock + (ride ? kOceanRideShaderBlock : "") + (needRays ? RayShaders() : std::string()) + kLightingShaderBlock + HotMetal::ShaderBlock() +
          kShaderHead + kMarkSnowLying + kShaderTail;  // (RayShaders: the small lights' shadows by rays; hot metal: hot_metal.h)
 }
 
