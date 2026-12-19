@@ -47,8 +47,8 @@
 
 namespace render {
 
-// [snowswitch] the snow bake's texels a world unit when it is on (SetSnowBake; 2: the 2048x2048 bake the 4K close-ups and the
-// ground's 0.5-0.6 ms were measured with, 2026-12-18)
+// [snowswitch] the snow bake's texels a world unit when it is on (SetSnowBake; 2: what the 4K close-ups and the ground's
+// 0.5-0.6 ms were measured with on SETONS_R, 2026-12-18: a 2048x2048 bake there; terrain.cpp's SnowHollow sizes it by the map)
 static constexpr int kSnowBakeTexels = 2;
 
 // [surroundcam] The ground drawn past the map's edge at a place (WorldPicture::SurroundGround). The surround is read only

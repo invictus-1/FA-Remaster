@@ -43,8 +43,9 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 "Make sure for the list when I play there is something mentioning turning on and off snow bake".
 
 **What there is (render, [snowswitch], on top of [m4shore]; sent for merge once checked):** `WorldPicture::SetSnowBake(bool on)`,
-ON at first. On: the hollows' shade on lying snow is baked once over the map (an 8 MB texture made when first wanted)
-instead of worked out per pixel each frame. The picture is the same (every pixel within 1 of 255 in the 4K cliff / battle /
+ON at first. On: the hollows' shade on lying snow is baked once over the map (a texture made when first wanted)
+instead of worked out per pixel each frame (8 MB on a 1024-wide map like Seton's, 32 MB at 2048, at most 128 MB; kept until
+the next map once made). The picture is the same (every pixel within 1 of 255 in the 4K cliff / battle /
 tilt views); the ground's pass is about 0.5-0.6 ms less at 4K on snow maps. Off: per pixel, as before. It may be set at
 any time (next frame). Maps without lying snow are not touched either way.
 

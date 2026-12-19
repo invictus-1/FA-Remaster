@@ -421,8 +421,10 @@ class WorldPicture {
   void SetStrongWaterMirror(bool on);
   // [snowswitch] The hollows' shade on lying snow baked once over the map (Terrain::snowBake, [snowbake]) instead of worked
   // out per pixel: ON at first (Chris, 2026-12-18, after the 4K close-ups: the same picture, every pixel within 1 of 255;
-  // the ground's pass about 0.5-0.6 ms less at 4K on snow; 8 MB on the card). Off: per pixel, as before. May be set at any
-  // time (the bake made when first wanted). A player's option.
+  // the ground's pass about 0.5-0.6 ms less at 4K on snow). On the card: two bytes a texel, two texels a world unit each way
+  // (8 MB on a map 1024 units wide such as Seton's, 32 MB at 2048, at most 128 MB: 8192 a side), made only once snow lies and
+  // kept until the next map even when turned off. Off: per pixel, as before. May be set at any time (the bake made when first
+  // wanted; turned on mid-snow, its small compute pass may be made then, once). A player's option.
   void SetSnowBake(bool on);
   // [keepdefault] The particles kept on the card from frame to frame, only the newborn sent (Particles::keepOnCard): ON at
   // first (12-15: late in a big battle the frame's thread about 2 ms less, the card about 2.8 ms; the same picture). Off: all
