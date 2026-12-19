@@ -40,8 +40,14 @@ double Field(lua_State* L, int t, const char* name, double otherwise) {
 // `choice` holds plain values as the renderer's CardMemoryChoice: width, height, upscale, temporalUpscale,
 // frameGeneration, samples, textureDetail (0 High, 1 Medium, 2 Low), rayTracing, shadowSize (4096 / 2048 / 1024; 0
 // off), softShadows, atmosphere, groundDetail, weatherEffects, surround, textureStreaming (the side: 512 on, 0 or less
-// off; the renderer's request 101), gameSize ("small", "medium", "large").
+// off; the renderer's request 101), gameSize ("small", "medium", "large"), snowBake (on / off).
 // A part with mb 0 and measured false is NOT COUNTED YET (never free: the strip says so).
+// Ours on top of the renderer's parts: "snow_bake", Snow Bake's map-wide texture (WorldPicture::SetSnowBake, render
+// [snowswitch], its request 99; the renderer's figures: two bytes a texel, two texels a world unit each way, 8 MB on a map
+// 1024 units wide such as Seton's, 32 MB at 2048, at most 128 MB, only on maps with lying snow). Counted at 32 MB (a map
+// 2048 wide, as the strip counts the large case) while on, 0 off; 10 % of it into the margin as the renderer's measured
+// parts. Until the renderer's estimate has a part of its own for it.
+constexpr double kSnowBakeMB = 32.0;  // (Snow Bake's texture on a map 2048 units wide: see above)
 int l_CardMemoryEstimate(lua_State* L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   render::WorldPicture::CardMemoryChoice c;
@@ -68,7 +74,17 @@ int l_CardMemoryEstimate(lua_State* L) {
     else if (size == "medium") c.gameSize = render::WorldPicture::CardMemoryChoice::GameSize::Medium;
   }
   lua_pop(L, 1);
-  const render::WorldPicture::CardMemoryEstimate e = render::WorldPicture::EstimateCardMemory(c);
+  render::WorldPicture::CardMemoryEstimate e = render::WorldPicture::EstimateCardMemory(c);
+  {
+    render::WorldPicture::CardMemoryPart snow;
+    snow.id = "snow_bake";
+    snow.name = "Snow bake (maps with snow)";
+    snow.megabytes = Field(L, 1, "snowBake", 1) != 0 ? kSnowBakeMB : 0;
+    snow.measured = true;
+    e.parts.push_back(snow);
+    e.totalMB += snow.megabytes;
+    e.marginMB += 0.10 * snow.megabytes;
+  }
   lua_newtable(L);
   lua_pushstring(L, "total");
   lua_pushnumber(L, e.totalMB);

@@ -52,6 +52,8 @@ function Choice(set)
         -- (Texture Streaming: the renderer's side, 512 on, 0 off; its request 101: only the units' textures and what is
         -- made ahead move)
         textureStreaming = on('remaster_texture_streaming', true) and 512 or 0,
+        -- (Snow Bake: its map-wide texture, counted by the host at 32 MB while on: ui/user/card_memory.cpp)
+        snowBake = on('remaster_snow_bake', true),
         gameSize = kGameSize,
     }
 end

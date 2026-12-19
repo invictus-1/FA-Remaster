@@ -62,6 +62,7 @@ The 42 Video options (type, default; "preset" = one of the 30 keys `remasterPres
 | 21 | Shell Tracers | remaster_tracers | toggle | On | yes |
 | 22 | Rich Ground on Remastered Maps | remaster_rich_ground | toggle | On | yes |
 | 23 | Tracks in Snow | remaster_snow_tracks | toggle | On | yes |
+| 23a | Snow Bake (2026-12-18) | remaster_snow_bake | toggle | On | no |
 | 24 | Photographic Look | remaster_photo_look | toggle (5) | Off | no |
 | 25 | Season | remaster_season | toggle | Summer | no |
 | 26 | Battle Effects | remaster_battle_effects | toggle | On | yes |
@@ -161,7 +162,7 @@ finish of the picture:
 | Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation, Texture Streaming (2026-12-18) | 7 |
 | Preset | Remastered Preset, Look | 2 |
 | Sky & Light | Atmosphere, Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
-| Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Weather Effects, Season | 5 |
+| Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season, Legacy Campaign Look | 7 |
 | Water | Water Ripples, Ocean Glitter, Sea Sparkle, Shore Soak | 4 |
 | Effects & Battle | Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Scorch Glow, Energy Shields, Shield Bending, Remastered Gateway | 8 |
 | Units & Readability | Close-up Detail, Unit Glow at Night, Unit Glow Colour, Hidden Unit Outlines, Ghost Look, Guide over Grass, Cloak Look, Stealth Veil | 8 |
@@ -222,7 +223,7 @@ so presets and the palette are untouched. It is part of the recommendation as it
    scrolled on:
   | Look                                       [ Remastered               v ] |
   SKY & LIGHT         Atmosphere, Cloud Layout, Storm Clouds, Night Sky, Soft Shadows, Ray Tracing
-  GROUND & WEATHER    Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Weather Effects, Season
+  GROUND & WEATHER    Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season
   WATER               Water Ripples, Ocean Glitter, Sea Sparkle, Shore Soak
   EFFECTS & BATTLE    Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Scorch Glow,
                       Energy Shields, Shield Bending, Remastered Gateway
@@ -420,6 +421,14 @@ Water, before Effects Mirrored in Water: 59 rows on the page now; set by no pres
 ray tracing the water mirrors land and rocks strongly, as the ray-traced mirror does; off, the earlier look (mostly the
 sky). With ray tracing on it changes nothing. An option by Chris's rule that a new look keeps the earlier way.
 `LookSettings::strongWaterMirror`.
+
+**Snow Bake** (`remaster_snow_bake`, console the same; ON by default; the Remastered tab's section Ground & Weather, after
+Tracks in Snow; set by no preset level; live, the next frame). The renderer's `WorldPicture::SetSnowBake` (render 365afe3b
+[snowswitch], its request 99; Chris 2026-12-18: "Make sure for the list when I play there is something mentioning turning on
+and off snow bake"): the hollows' shade on lying snow baked once over the map (8 MB on a 1024 map, 32 MB at 2048, at most
+128 MB) instead of worked out per pixel each frame; the same picture, the ground about 0.5-0.6 ms less at 4K on snow; maps
+without lying snow untouched. The memory strip counts it at 32 MB while on (`snow_bake`, ui/user/card_memory.cpp, until the
+renderer's estimate has a part of its own). `LookSettings::snowBake`.
 
 **The recommendation** (Chris, 2026-11-17, asked whether a first start should pick the preset for the card by itself:
 "it should recommend settings and if users want to use it but max is default"). Nothing is set by itself, at a

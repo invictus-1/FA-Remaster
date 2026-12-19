@@ -808,6 +808,12 @@ struct LookSettings {
   // drew it until then, mostly the sky (false). With ray tracing on it changes nothing. Console
   // remaster_land_mirror 0|1.
   bool strongWaterMirror = true;
+  // Snow Bake (the renderer's WorldPicture::SetSnowBake, render 365afe3b [snowswitch], its request 99; Chris 2026-12-18,
+  // "Make sure for the list when I play there is something mentioning turning on and off snow bake"): the hollows' shade on
+  // lying snow baked once over the map (true, the default: 8 MB on a 1024 map, 32 MB at 2048, at most 128 MB; the ground
+  // about 0.5-0.6 ms less at 4K on snow) or worked out per pixel each frame (false, as before). The same picture. Live.
+  // Console remaster_snow_bake 0|1.
+  bool snowBake = true;
   // Vapour Contrails (the renderer's World::ribbons.contrailVapour, render 74a8c0c7 [contrailvapour]; Chris, 2026-11-20:
   // "Yes add the option for contrails"; an option by his rule that a new look keeps the earlier way): an aircraft's
   // contrail is drawn as vapour: pale, lit by the hour's sun or moon as a thin cloud is, lighting nothing (true, the

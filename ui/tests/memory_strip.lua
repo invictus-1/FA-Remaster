@@ -76,6 +76,16 @@ ForkThread(function()
         if string.find(l, "Not counted yet (not free): ", 1, true) == 1 then said = true end
     end
     check("the parts not counted yet are named as such where there are any", said, unmeasured > 0)
+    -- Snow Bake's map-wide texture (2026-12-18): counted while on (32 MB, the host's), nothing off; the total follows
+    local function SnowPart(e)
+        for _, p in e.parts do if p.id == 'snow_bake' then return p.mb end end
+        return nil
+    end
+    local snowOn = moho64ui_CardMemoryEstimate(strip.Choice({ remaster_snow_bake = 1 }))
+    local snowOff = moho64ui_CardMemoryEstimate(strip.Choice({ remaster_snow_bake = 0 }))
+    check("Snow Bake on: its part counted (32 MB)", SnowPart(snowOn), 32)
+    check("off: the part there at 0", SnowPart(snowOff), 0)
+    check("and the total 32 MB less", math.abs((snowOn.total - snowOff.total) - 32) < 0.01, true)
 
     -- a change in the dialog, before Apply: Texture Detail High -> Low lowers the estimate
     Choose('texture_level', 0)

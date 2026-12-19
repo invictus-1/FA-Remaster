@@ -114,7 +114,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("70 rows: Go to Section, 8 headers, 61 options", table.getn(items), 70)
+    check("71 rows: Go to Section, 8 headers, 62 options", table.getn(items), 71)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -173,7 +173,7 @@ do
     check("every option of ours has a tip", table.concat(tipless, " "), "")
     check("and the dialog's tooltip shows it (Tooltips['options_' .. key])", table.concat(wrong, " "), "")
 end
-for _, key in {'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_rich_ground', 'remaster_snow_tracks'} do
+for _, key in {'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_rich_ground', 'remaster_snow_tracks', 'remaster_snow_bake'} do
     check("the Remastered tab has " .. key, video[key] ~= nil and video[key].set ~= nil, true)
 end
 check("the remastered effects are on unless chosen", video.remaster_effects and video.remaster_effects.default, 1)
