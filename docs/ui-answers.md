@@ -3,6 +3,18 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-18: render request 99, the snow bake as a player's option (done, ui ccafa315)
+
+- **Snow Bake** (`remaster_snow_bake`, console the same, 0|1; Options > Remastered > Ground & Weather, after Tracks in
+  Snow; ON by default; in no preset): `LookSettings::snowBake` -> `WorldPicture::SetSnowBake`, given with the picture's
+  looks (game_session.cpp PictureLooks) and on every change (the change-following block), so it is live in a running game.
+  The world's info (`moho64ui_MenuFlight` / the game's world table) says `snowBake`.
+- The memory strip counts a part `snow_bake` of 32 MB while it is on (ui/user/card_memory.cpp, on top of
+  `EstimateCardMemory`): the Options have no map, so the 2048-wide case; the tip names 8 MB on Seton's and at most 128 MB.
+  If the renderer's estimate gets a part of its own, the ui drops this one.
+- Proof: suite 7 jobs, 17 runs green (options_tabs live both ways, memory_strip 32 / 0 MB, device_lost: it follows after
+  a device loss); Windows and both Linux builds clean; an independent read.
+
 ## 2026-12-18: the debugger's step B, the unit inspector (built; for the engine, whose `DescribeUnit` it shows)
 
 - **Ctrl-Alt-I** (the key action `remaster_inspector`; bound in none of FAF's key maps) opens a plain panel at the
