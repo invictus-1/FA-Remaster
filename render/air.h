@@ -69,8 +69,8 @@ class Air {
   float DustShare() const { return std::clamp(amount, 0.05f, 2.0f); }
   float DustNow() const { return std::max(dust, 0.0f) * DustShare(); }
   float storm = 0;  // [stormcells] set by the world: in a storm the sun's light in the air is 0.75 (shafts through the deck's gaps)
-  // [nightfog] set by the world: by night how much of the sky's light the mist's and the low fog's layer gives back in the
-  // air (0: as by day, all of it). Chris, 2026-12-18, always-night Seton's: "a bluish patch right before the land shows" as he scrolls out: the low fog's bank
+  // [nightfog] set by the world: by night how much LESS of the sky's light the mist's and the low fog's layer gives back in the
+  // air (0: as by day, all of it; 1: none). Chris, 2026-12-18, always-night Seton's: "a bluish patch right before the land shows" as he scrolls out: the low fog's bank
   // over the sea ([mistpatch]) lit by the night sky's light in the air (stills: --fog-clear 0.95 took the patch from +27 levels to +1, the
   // sky's light off to +3, the moon's off +25). A preview for Chris to choose; the viewer's --night-fog.
   float nightFog = 0;
