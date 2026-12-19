@@ -1,9 +1,12 @@
 -- Saved games (ours: docs/ui-saveload.md). The case after "--" (/savecase):
 --   save:     a live game (--stage setup --session session_ai.lua --seed 7): at tick 300 two control groups, the camera
 --             moved, FAF's quick save; the game goes on to tick 900
---             (also: the screen split with the right view elsewhere, a camera spot, the battle's music)
+--             (also: the screen split with the right view elsewhere, a camera spot, the battle's music; and the screen
+--             as the player leaves it, SetScreen: a selection of two units, panels collapsed, the minimap, the
+--             reclaim labels, the construction panel's tab, the chat, an order in hand)
 --   load:     the front end (--stage frontend --lua ... --game-lua ...): the quick save loaded; the groups and the
---             camera are back, the tick went on; played to tick 900
+--             camera are back, the tick went on, the screen as it was saved once it shows (every loaded case checks
+--             that, and that savedgame.lua logged no item differing); played to tick 900
 --   ingame:   another live game (seed 8): at tick 100 FAF's quick load; then as load
 --   replay:   the front end: LastGame (a loaded game's record) played to tick 890
 --   dialog:   a live game (seed 8) paused at tick 100, saved through FAF's save dialog, and played on; at tick 200 that
@@ -102,6 +105,98 @@ local function Music()
     local m = import('/lua/usermusic.lua').RemasterMusicToSave()
     return (m.battle and "battle " or "quiet ") .. tostring(m.wave), m.seconds or 0
 end
+-- The screen as the player left it (savedgame.lua, "The game's screen"), read here by the game's own functions: the
+-- selection, the command mode, the construction panel (its tab, the tab in it, its scroll), the economy and avatars
+-- panels collapsed (their parts hidden once slid away), the minimap, the reclaim labels, the game speed, the interface
+-- hidden, the chat's recipient, pin and lines
+local function Screen()
+    local s, ids = {}, {}
+    for _, unit in GetSelectedUnits() or {} do table.insert(ids, unit:GetEntityId()) end
+    table.sort(ids)
+    s.selection = table.concat(ids, " ")
+    local mode = import('/lua/ui/game/commandmode.lua').GetCommandMode()
+    s.command = tostring(mode[1]) .. " " .. tostring(mode[2] and mode[2].name)
+    local c, tab, nested = import('/lua/ui/game/construction.lua').controls, "none", "none"
+    for _, id in {'construction', 'selection', 'enhancement'} do
+        if c[id .. 'Tab'] and c[id .. 'Tab']:IsChecked() then tab = id end
+    end
+    for _, t in c.tabs or {} do
+        if not IsDestroyed(t) and t:IsChecked() then nested = tostring(t.ID) end
+    end
+    s.construction = tab .. " " .. nested .. " " .. tostring(c.choices and c.choices.top)
+    s.economy = import('/lua/ui/game/economy.lua').GUI.bg:IsHidden() and true or false
+    s.avatars = import('/lua/ui/game/avatars.lua').controls.avatarGroup:IsHidden() and true or false
+    s.minimap = import('/lua/ui/game/minimap.lua').GetMinimapState() and true or false
+    s.reclaim = import('/lua/ui/game/worldview.lua').viewLeft.ShowingReclaim and true or false
+    s.speed = GetGameSpeed()
+    s.hidden = import('/lua/ui/game/gamemain.lua').gameUIHidden and true or false
+    local chat = import('/lua/ui/game/chat/ChatModel.lua').GetSingleton()
+    local lines = chat.History()
+    s.recipient, s.pinned = tostring(chat.Recipient()), chat.Pinned() and true or false
+    s.lines, s.last = table.getn(lines), lines[1] and lines[table.getn(lines)].Text or ""
+    return s
+end
+-- The save's screen set: two units selected (the commander, and another army's units the interface knows: the human
+-- army here has only him), another tab of the construction panel and a line down, the economy and avatars panels
+-- collapsed, the minimap toggled, the reclaim labels on, the chat to allies, pinned, with a line of its own, a faster
+-- game where it can be, and a move order in hand. Each change said in a note; what did not take, too.
+local function SetScreen()
+    local units, taken = {}, {}
+    for _, unit in GetArmyAvatars() or {} do
+        table.insert(units, unit)
+        taken[unit:GetEntityId()] = true
+    end
+    for army = 0, 7 do
+        for serial = 0, 63 do
+            local unit = table.getn(units) < 3 and GetUnitById(tostring(army * 1048576 + serial))
+            if unit and not unit:IsDead() and not taken[unit:GetEntityId()] then
+                table.insert(units, unit)
+                taken[unit:GetEntityId()] = true
+            end
+        end
+    end
+    SelectUnits(units)
+    WaitFrames(3)
+    check("two units or more are selected", table.getn(GetSelectedUnits() or {}) >= 2, true)
+    local before = Screen()
+    local c = import('/lua/ui/game/construction.lua').controls
+    for _, id in {'selection', 'construction', 'enhancement'} do
+        local tab = c[id .. 'Tab']
+        if tab and not tab:IsChecked() and not tab:IsDisabled() and not tab:IsHidden() then
+            tab:SetCheck(true)
+            break
+        end
+    end
+    WaitFrames(2)
+    for _, t in c.tabs or {} do
+        if not IsDestroyed(t) and not t:IsChecked() and not t:IsDisabled() and not t:IsHidden() then
+            t:SetCheck(true)
+            break
+        end
+    end
+    if c.choices then c.choices:ScrollLines(1) end
+    LOG("TEST note the construction panel: " .. before.construction .. " before, " .. Screen().construction .. " now")
+    import('/lua/ui/game/economy.lua').GUI.collapseArrow:SetCheck(true)  -- (as a click on its arrow)
+    import('/lua/ui/game/avatars.lua').controls.collapseArrow:SetCheck(true)
+    import('/lua/ui/game/minimap.lua').ToggleMinimap()
+    import('/lua/ui/game/reclaim.lua').ShowReclaim(true)
+    local chat = import('/lua/ui/game/chat/ChatController.lua')
+    chat.SetRecipient('allies')
+    chat.SetPinned(true)
+    chat.AppendLocalSystemMessage("A line the save keeps")
+    SetGameSpeed(before.speed + 1)
+    if GetGameSpeed() == before.speed then LOG("TEST note the game speed cannot be changed in this game (its lobby's Normal): not checked") end
+    import('/lua/ui/game/commandmode.lua').StartCommandMode('order', {name = 'RULEUCC_Move'})
+    WaitSeconds(0.6)  -- (the panels slide away)
+    local now = Screen()
+    check("the economy panel is collapsed", now.economy, true)
+    check("the avatars panel is collapsed", now.avatars, true)
+    check("the minimap is toggled", now.minimap ~= before.minimap, true)
+    check("the reclaim labels are on", now.reclaim, true)
+    check("a move order is in hand", now.command, "order RULEUCC_Move")
+    check("the chat's line is in", now.last, "A line the save keeps")
+end
+
 -- FAF's save or load dialog as the Esc menu opens it, the name set and OK pressed
 local function Dialog(open, name)
     import('/lua/ui/dialogs/saveload.lua')[open](GetFrame(0), nil, "SaveGame")
@@ -134,7 +229,7 @@ end
 local function Keep()
     local music, seconds = Music()
     LOG("TEST note saved with: right view " .. Right() .. ", second window " .. Second() .. ", spot " .. Spot() .. ", recall " .. Recall() .. ", music " .. music .. " at " .. seconds .. " s")
-    SetPreference(key, {second = Second(), positions = Positions(), right = Right(), spot = Spot(), recall = Recall(), music = music, seconds = seconds, tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
+    SetPreference(key, {screen = Screen(), second = Second(), positions = Positions(), right = Right(), spot = Spot(), recall = Recall(), music = music, seconds = seconds, tick = GameTick(), one = Group("1"), two = Group("2"), camera = Camera(),
         armies = table.getn(GetArmiesTable().armiesTable), objectives = table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {})})
 end
 
@@ -168,6 +263,17 @@ ForkThread(function()
         check("the armies are known", table.getn(GetArmiesTable().armiesTable), was.armies)
         check("the objectives are back", table.getsize(import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() or {}), was.objectives)
         check("the game's screen shows", WaitFor(function() return not gamemain.gameUIHidden end, 20000), true)
+        -- (the screen as it was saved, once its items have been put back and read again)
+        local back = import('/moho64ui/lua/savedgame.lua').ScreenCheck
+        check("the screen's items are read again after the load", WaitFor(function() return back.checked end, 20000), true)
+        check("none of them differs (no 'the screen after the load' line)", back.differs, 0)
+        local now, saved = Screen(), was.screen or {}
+        LOG("TEST note the screen saved: " .. tostring(saved.selection) .. " / " .. tostring(saved.command) .. " / " .. tostring(saved.construction))
+        for _, name in {'selection', 'command', 'construction', 'economy', 'avatars', 'minimap', 'reclaim', 'speed', 'hidden', 'recipient', 'pinned'} do
+            check("the screen's " .. name .. " is back", tostring(now[name]), tostring(saved[name]))
+        end
+        local lines = import('/lua/ui/game/chat/ChatModel.lua').GetSingleton().History()
+        check("the chat's lines are back", table.getn(lines) >= (saved.lines or 0) and (saved.lines or 0) > 0 and lines[saved.lines].Text or "", saved.last or "")
         if was.right ~= "none" then
             local views = import('/lua/ui/game/worldview.lua')
             local left, right, width = views.viewLeft, views.viewRight, GetFrame(0).Width()
@@ -276,6 +382,7 @@ ForkThread(function()
         check("the battle's music plays", string.sub(Music(), 1, 12), "battle Music")
     end
     Tick(last - 600)
+    if case == "save" then SetScreen() end
     Keep()
     if last == 900 or campaign then check("group 1 has units", Group("1") ~= "", true) end
     gamemain.QuickSave(quick)
@@ -285,6 +392,8 @@ ForkThread(function()
         GetCamera('WorldCamera'):RestoreSettings(s)
         spots.SaveCameraPosition(3)
         check("the spot is another one now", Spot() ~= (GetPreference(key) or {}).spot, true)
+        -- (the minimap toggled back: the profile, which keeps its toggle, says the other now)
+        if case == "save" then import('/lua/ui/game/minimap.lua').ToggleMinimap() end
     end
     check("played on after the save", Tick(last), true)
     Finish()
