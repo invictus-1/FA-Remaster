@@ -9,6 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-18", lines = {
+        "A loaded game comes back as you left it: the same units selected, the panels open or closed as they were, and the chat with its messages.",
         "Fixed: after loading a saved game in full screen, a mouse resting at the screen's edge could move the view away before the game was shown.",
     } },
     { date = "2026-12-17", lines = {

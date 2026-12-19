@@ -20,8 +20,9 @@ Chris, 2026-12-07: "Yes, switch on". `MOHO64UI_SAVES=0` switches it off for a te
   every order so far, the sync fields below, the camera, the control groups and an objective's countdown (the data);
   since 2026-12-17 (GitHub issue 20) also the split screen with its right view's camera and the second window's, the camera
   spots as they were at the save (the profile keeps its own) and FAF's other list of camera positions, why no recall may be asked for, and the music: the battle's
-  or the quiet one, its piece and the place in it (`ui/data/hook/lua/UserMusic.lua`). An entry a save does not have is left
-  as a new game has it.
+  or the quiet one, its piece and the place in it (`ui/data/hook/lua/UserMusic.lua`). Since 2026-12-18 (the idea of GitHub
+  PR 25; ours) also the screen as the player left it (below, "What lives only in the interface"). An entry a save does not
+  have is left as a new game has it.
 - **Loading** (`LoadSavedGame`, `AskLoad`, `LaunchSaved`): from the main menu, or over a running game, which ends first.
   The whole file is checked first (the engine's CheckSavedGame), so a damaged one does not cost the running game.
 - **Records:** a loaded game's replay holds the whole game from its first beat. It has no replay proof file.
@@ -30,8 +31,9 @@ Chris, 2026-12-07: "Yes, switch on". `MOHO64UI_SAVES=0` switches it off for a te
   block and a loaded game crashes on it (`sessionMods` did).
 
 Test: `ui/tests/saved_game.lua` (the lab's suite job `saved_game`): a loaded game's fingerprint against the same game never
-interrupted. Not kept: the selection, the chat, what the score window has drawn. Not tested: a late game, a game with
-many mods, a game saved by one start of the PC and loaded after the next.
+interrupted; and the screen as it was saved (the selection, the panels, the chat: below). Not kept: what the score
+window has drawn. Not tested: a late game, a game with many mods, a game saved by one start of the PC and loaded after
+the next, a save with the interface hidden, an open list of idle units (the test's army has none).
 
 What a loaded mission's scripts still wait for comes in `Sync.RemasterLoaded` (lua/savedgame.lua, `News`): the video that was
 playing at the save plays again from its start, any other video or camera move is reported finished. The objectives come back
@@ -83,8 +85,24 @@ standing waypoint / building templates in use, the map's chosen sky / weather (`
 Made anew from the Sim: UserUnits and their views, economy, idle lists, the construction panel, reclaim labels, the
 heights, allies, fog.
 
-Lost and not needed: the current selection (as in the original), running voice lines and one-shot sounds. Looping
-sounds (`foreignLoops_`, `heardLoops_`) start from events: the engine tells them again after a load (call 4 below).
+**The screen as the player left it** (2026-12-18, the idea of GitHub PR 25; ours: `ui/data/lua/savedgame.lua`, "The game's
+screen"). Read as the game is saved, each item by itself (one that cannot be read is not kept), and put back when the
+loaded game's screen is first shown (the opening's `HideGameUI('off')`; a campaign's first frame, its screen never hidden):
+the selected units; the command mode (an order's button or a building in hand, as a key starts it: not a build template's,
+a cheat's or one with a mod's function); the construction panel's tab, the tab in it and its scroll; which panels are
+collapsed (menu, economy, score, multifunction, avatars, control groups, objectives: their collapse arrows); the minimap
+shown or hidden; an open idle-units list (engineers or factories, once its tab comes); the reclaim labels' toggle (not
+while Ctrl is held at the save: Ctrl shows them only while held); the game speed setting (the save's file kept only the
+speed the game started with); the chat's recipient, pin and its last 200 lines (the feed beside the window is not shown
+them again as new). A hidden interface (HideGameUI) is kept too: the collapse arrows keep their state while it is hidden,
+so the panels are read all the same (the minimap's state is then the profile's, which its toggle keeps); at the load
+they go back while the screen shows, as the game's opening shows it, and once they have settled the interface is hidden
+again. Some 1.5 s after the screen shows every kept item is read again; one that differs is logged as
+`FA Remastered: the screen after the load: <item> saved <x>, now <y>`.
+
+Lost and not needed: the Esc menu and dialogs open at the save, the pointer's state, running voice lines and one-shot
+sounds. The objective and transmission logs come again from the game's own `OnPostLoad`. Looping sounds
+(`foreignLoops_`, `heardLoops_`) start from events: the engine tells them again after a load (call 4 below).
 
 A cinematic: the game's own dialogs refuse to save during one (`IsNISMode`), and so shall we.
 
