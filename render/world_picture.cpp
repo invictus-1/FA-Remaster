@@ -47,6 +47,10 @@
 
 namespace render {
 
+// [snowswitch] the snow bake's texels a world unit when it is on (SetSnowBake; 2: what the 4K close-ups and the ground's
+// 0.5-0.6 ms were measured with on SETONS_R, 2026-12-18: a 2048x2048 bake there; terrain.cpp's SnowHollow sizes it by the map)
+static constexpr int kSnowBakeTexels = 2;
+
 // [surroundcam] The ground drawn past the map's edge at a place (WorldPicture::SurroundGround). The surround is read only
 // once its read-ahead has been taken (World::TakeSurroundAhead), because until then the thread reading it owns it, and
 // only where its grid of heights reaches.
@@ -133,6 +137,7 @@ struct WorldPicture::Impl {
   bool wrecksOnceSeen = false;         // SetWrecksOnceSeen [wrecksseen]
   bool wreckPoses = true;              // SetWreckPoses [wreckpose]
   bool strongWaterMirror = true;       // SetStrongWaterMirror [seamirror]
+  bool snowBake = true;                // SetSnowBake [snowswitch]
   bool particlesKept = true;           // SetParticlesKept [keepdefault]
   bool remasteredEffects = true;       // SetRemasteredEffects
   float effectsQuality = 1;            // SetEffectsQuality
@@ -405,6 +410,7 @@ struct WorldPicture::Impl {
       bool alliesPauseMarks = true;  // [pausemark2]
       bool wreckPoses = true;        // [wreckpose]
       bool strongWaterMirror = true;  // [seamirror]
+      bool snowBake = true;           // [snowswitch]
       bool particlesKept = true;      // [keepdefault]
       float effectsQuality = 1, upscale = 1, dayStart = -1;
       Lens lens;
@@ -1335,6 +1341,7 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.wrecksOnceSeen = wrecksOnceSeen;
   s.wreckPoses = wreckPoses;  // [wreckpose]
   s.strongWaterMirror = strongWaterMirror;  // [seamirror]
+  s.snowBake = snowBake;  // [snowswitch]
   s.particlesKept = particlesKept;  // [keepdefault]
   s.remasteredEffects = remasteredEffects;
   s.effectsQuality = effectsQuality;
@@ -1379,6 +1386,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.wrecksOnceSeen = s.wrecksOnceSeen;
     w.wreckPoses = s.wreckPoses;  // [wreckpose]
     w.water.strongMirror = s.strongWaterMirror;  // [seamirror]
+    w.terrain.snowBake = s.snowBake ? kSnowBakeTexels : 0;  // [snowswitch]
     w.particles.keepOnCard = s.particlesKept;  // [keepdefault]
     w.effectsLook = s.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
     w.effectsQuality = s.effectsQuality;
@@ -2111,6 +2119,7 @@ void WorldPicture::Impl::GiveSettings(World& w) const {
   w.wrecksOnceSeen = wrecksOnceSeen;
   w.wreckPoses = wreckPoses;  // [wreckpose]
   w.water.strongMirror = strongWaterMirror;  // [seamirror]
+  w.terrain.snowBake = snowBake ? kSnowBakeTexels : 0;  // [snowswitch]
   w.particles.keepOnCard = particlesKept;  // [keepdefault]
   w.effectsLook = remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
   w.effectsQuality = effectsQuality;
@@ -2312,6 +2321,7 @@ void WorldPicture::SetAlliesPauseMarks(bool on) { impl_->alliesPauseMarks = on; 
 void WorldPicture::SetWrecksOnceSeen(bool on) { impl_->wrecksOnceSeen = on; }  // [wrecksseen]
 void WorldPicture::SetWreckPoses(bool on) { impl_->wreckPoses = on; }  // [wreckpose]
 void WorldPicture::SetStrongWaterMirror(bool on) { impl_->strongWaterMirror = on; }  // [seamirror]
+void WorldPicture::SetSnowBake(bool on) { impl_->snowBake = on; }  // [snowswitch]
 void WorldPicture::SetParticlesKept(bool on) { impl_->particlesKept = on; }  // [keepdefault]
 
 void WorldPicture::SetRemasteredEffects(bool on) { impl_->remasteredEffects = on; }

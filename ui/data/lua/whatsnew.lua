@@ -9,6 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-18", lines = {
+        "New option, Snow Bake (Options > Remastered, under Ground & Weather; on): snow maps draw their ground a little faster, with the same picture. Turn it off to compare.",
         "The main menu now plays the battle over Seton's Clutch as a film: it shows at once and is light on the graphics card. The live flight is still there: Options > Interface > Menu Background.",
         "A loaded game comes back as you left it: the same units selected, the panels open or closed as they were, and the chat with its messages.",
         "Fixed: after loading a saved game in full screen, a mouse resting at the screen's edge could move the view away before the game was shown.",

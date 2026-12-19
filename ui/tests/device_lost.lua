@@ -310,7 +310,7 @@ ForkThread(function()
         local wrong = {}
         for _, k in { "originalLook", "tracers", "snowTracks", "bloom", "waterRipples", "battleEffects", "energyShields", "lampsTeamColour",
                       "stormCells", "starryNight", "remasteredGate", "waterFxMirror", "wreckPoses", "strongWaterMirror", "clearWater", "shipMotion", "clearStreams", "shipWaves",
-                      "contrailVapour", "outsideShadows" } do
+                      "contrailVapour", "outsideShadows", "snowBake" } do
             if world[k] ~= looks[k] then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
         if (world.photoLook and 1 or 0) ~= (looks.photoLook ~= 0 and 1 or 0) then table.insert(wrong, "photoLook " .. tostring(world.photoLook) .. "/" .. tostring(looks.photoLook)) end

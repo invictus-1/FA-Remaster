@@ -643,6 +643,23 @@ local looks = {
         },
     },
     {
+        -- ours as an option (2026-12-18): the renderer's WorldPicture::SetSnowBake (its request 99, render 365afe3b; Chris:
+        -- "Make sure for the list when I play there is something mentioning turning on and off snow bake"); on by
+        -- default, set by no preset level (the same picture either way: a speed switch)
+        title = "Snow Bake",
+        key = 'remaster_snow_bake',
+        tip = "On: the shading of hollows in lying snow is worked out once for the whole map and kept on the graphics card (8 MB on a map like Seton's Clutch, at most 128 MB): the ground draws a little faster on snow maps. Off: worked out again every frame. The picture is the same. Maps without snow are not touched.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_snow_bake"),
+        custom = {
+            states = {
+                { text = "<LOC _On>", key = 1 },
+                { text = "<LOC _Off>", key = 0 },
+            },
+        },
+    },
+    {
         -- the renderer's photographic finish (World::photoLook, render ef7e1bb; Chris, 2026-10-18: "it should just be an
         -- option in game as in you can choose which one you want"): a style pick, Off unless chosen, in no preset
         title = "Photographic Look",
@@ -1210,7 +1227,7 @@ local remasterSections = {
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
                        'remaster_light_prototype' } },
-    { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks',
+    { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks', 'remaster_snow_bake',
                             'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
     { "Water", { 'remaster_clear_water', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
                  'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
