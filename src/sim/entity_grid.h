@@ -56,6 +56,34 @@ class EntityGrid {
   // depend on the order the entities were placed in. Set by the Sim at the grid's creation and in Start; turning it on
   // sorts what the lists already hold.
   void SetCanonical(bool c);
+  // Place split for the worker pool (parallel order's AdvanceCoords, GridAdvanceCoordsParallel: MOHO64_PAR_GRIDPLACE).
+  // TakeMove is Place's test and its writes on the entity: false when Place would change nothing; else the entity's
+  // old and new spans go into m and its span fields are set as Place sets them. It writes that entity and m only and
+  // reads only the grid's size: the task that owns the entity calls it. RemoveMoved then InsertMoved make a move's
+  // changes to the lists in the cells [lo, hi) only, exactly as Place's Remove and its loop would (the old cells'
+  // entries taken out, the new cells' put in, cell by cell in Place's order), so that tasks given cell ranges apart
+  // touch no list in common. A task that takes its moves in the order Place would have been called in gives every cell
+  // of its range the same sequence of changes as the calls one after another, so the same list (a cell's change reads
+  // that cell's list and the entities' handles only). AddVersions counts what the moves' Remove and Place would have
+  // counted (Place 1, Remove 1 if it had cells).
+  struct Move {
+    Entity* e;
+    uint16_t ox0, oz0, ow, oh;  // the cells it was registered in (ow 0: none)
+    uint16_t nx0, nz0, nw, nh;  // its new cells (nw 0: none)
+    uint8_t k;                  // its list
+  };
+  bool TakeMove(Entity* e, int cx0, int cz0, int w, int h, Move* m) const;
+  // The cell indices a span is registered at (Cell over the span) lie in [*first, *last]; false when the span wraps
+  // the index (then any cell may be one of them).
+  bool SpanIndexRange(int x0, int z0, int w, int h, uint32_t* first, uint32_t* last) const;
+  void RemoveMoved(const Move& m, size_t lo, size_t hi);
+  void InsertMoved(const Move& m, size_t lo, size_t hi);
+  void AddVersions(int k, uint64_t n) { version_[k] += n; }
+  size_t CellCount() const { return lists_[0].size(); }
+  // Every cell's lists, the version counts and the layout the same as o's (MOHO64_PAR_GRIDPLACE=verify's compare)
+  bool SameAs(const EntityGrid& o) const;
+  // In canonical order: how many cells' lists are not by handle (MOHO64_PAR_GRIDPLACE=verify's note)
+  size_t UnsortedCells() const;
   // Counts every change of the cells' lists of kind k (0 units, 1 props, 2 the rest; Place, Remove, Init): a
   // speculative task notes it as a read, so that a list changed after the task ran (a unit made, a shape set from Lua,
   // a falling tree in the stage) throws its result away.

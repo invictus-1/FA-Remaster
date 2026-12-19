@@ -255,6 +255,15 @@ two processes; the write trap; the lazy-fill detector) and B3-16k timed at 1 / 8
   collision shape's cells, each entity writing only its own `gridSeen` / `gridPos` / `gridOri`) are made on the pool
   (from 512 entities a beat) and placed one after another, the same lists and version counts as one by one. So this
   step changes no game: parallel order's fingerprints are those of 5.3 at every thread count.
+  CORRECTION (2026-12-19, e5grid): the lists are NOT always canonical. `Sim::CreateUnit` places a new unit in the grid
+  (`GridUpdate`) before `RegisterEntity` gives it its handle, so it goes in as handle 0, at the list's front, and stays
+  there until its cells change (structures: for good; MOHO64_PAR_GRIDPLACE=verify counts 4,700-8,600 such cells in the
+  M28x8 game). The placing order CAN change a list, so it stays fixed: the order of the sim's lists (units, shells,
+  shields, script entities). Determinism holds because that order is fixed. Since E5 the placing itself is on the pool
+  too (`GridPlacePool`, MOHO64_PAR_GRIDPLACE, default on; =0 the one-by-one way, =verify both compared every beat):
+  the cells are split into bands by index and each band applies the moves in that same fixed order, so every cell gets
+  the same sequence of changes as one by one. Giving the unit its handle before placing it would make the lists truly
+  canonical, but it changes a parallel-order game (a sim-order version): not done.
 
 ### 3.2 Commands (stage 0x958) and Lua threads (0x944)
 - **Serial**, as today: tasks call Lua at every turn, place structures, claim targets; a task's outcome is the next
@@ -443,7 +452,7 @@ nearly every unit's `CanDetect` out itself, one after another); AdvanceCoords 2.
 - **AdvanceCoords.** `GridAdvanceCoordsParallel` (entity_grid.cpp): every unit (the sim's list as it stands, not the
   dirty order: its sort is gone from parallel order) and every entity of the third list is looked at on the pool, whether
   its transform moved since its cells were taken and if so its new span (`SpanOf`, its own fields only); the moved ones
-  are placed one after another (the cells' lists are canonical, so neither order changes a list or a version count).
+  are placed in the sim lists' fixed order (see the 2026-12-19 CORRECTION under 5.5: the lists are not always canonical).
   The commit loops (`velCommitted`, a shell's `prevPos`, the held shapes' flags) run on the pool from 4096 items.
 - **Effect.** b8 6000, B3-16k 2000 and B1 12000 in parallel order: the same fingerprints as before the step (so far no
   `OnIntelChange` handler changed what `CanDetect` reads in the middle of a recon loop; one that did would now play
