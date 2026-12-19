@@ -419,6 +419,11 @@ class WorldPicture {
   // (Chris, 2026-11-17). Off: the mirror as this renderer drew it before (seen low over the sea the water mirrors mostly
   // the sky there). With ray tracing on it changes nothing. May be set at any time. A player's option, if one is wanted.
   void SetStrongWaterMirror(bool on);
+  // [snowswitch] The hollows' shade on lying snow baked once over the map (Terrain::snowBake, [snowbake]) instead of worked
+  // out per pixel: ON at first (Chris, 2026-12-18, after the 4K close-ups: the same picture, every pixel within 1 of 255;
+  // the ground's pass about 0.5-0.6 ms less at 4K on snow; 8 MB on the card). Off: per pixel, as before. May be set at any
+  // time (the bake made when first wanted). A player's option.
+  void SetSnowBake(bool on);
   // [keepdefault] The particles kept on the card from frame to frame, only the newborn sent (Particles::keepOnCard): ON at
   // first (12-15: late in a big battle the frame's thread about 2 ms less, the card about 2.8 ms; the same picture). Off: all
   // that live sent each frame, as before. May be set at any time (the next frame gathers the other way).

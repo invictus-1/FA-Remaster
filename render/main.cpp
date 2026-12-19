@@ -2897,6 +2897,7 @@ int main(int argc, char** argv) {
   }
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
+  picture.SetSnowBake(opt.snowBake > 0);  // [snowswitch] (the viewer's --snow-bake; off unless given, as its own drawing)
   std::unique_ptr<Window> pictureWindow;  // --picture-window
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again

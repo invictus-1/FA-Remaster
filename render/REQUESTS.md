@@ -37,6 +37,21 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 99. To the ui: the snow bake as a player's option, for Chris's play tonight (2026-12-18; wanted tonight, not blocking)
+
+**Who says:** Chris, 2026-12-18 over Remote Control, after the 4K close-ups of the snow bake off / on: "Yeah it's good", then
+"Make sure for the list when I play there is something mentioning turning on and off snow bake".
+
+**What there is (render, [snowswitch], on top of [m4shore]; sent for merge once checked):** `WorldPicture::SetSnowBake(bool on)`,
+ON at first. On: the hollows' shade on lying snow is baked once over the map (an 8 MB texture made when first wanted)
+instead of worked out per pixel each frame. The picture is the same (every pixel within 1 of 255 in the 4K cliff / battle /
+tilt views); the ground's pass is about 0.5-0.6 ms less at 4K on snow maps. Off: per pixel, as before. It may be set at
+any time (next frame). Maps without lying snow are not touched either way.
+
+**The ask:** an on / off option, for example "Snow Bake" under the graphics / ground options, default ON, calling
+`SetSnowBake` where the other looks are given (game_session.cpp, beside SetGroundDetail / SetStrongWaterMirror), and
+changeable in a running game, so Chris can flip it tonight on a snow map.
+
 ## 98. To the ui: ship motion, clearer streams and ships' waves as player's options (2026-12-16; not blocking; after the engine has merged them)
 
 Three looks of the water, each with a call of its own on `WorldPicture`, to be made before or after Open and kept for the
