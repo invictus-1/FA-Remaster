@@ -247,6 +247,16 @@ function Attach(dialog, tabNow, setNow)
     local fill = Bitmap(trough)
     fill:DisableHitTest()
     LayoutHelpers.SetHeight(fill, 6)
+    -- a whole layout from the start (Chris's log 2026-12-18: opened by a click, the dialog was drawn once before the
+    -- watcher's first Lay below, and the trough's Left and Top, never set yet, were the controls' circular defaults:
+    -- two LazyVar warnings per opening). Lay sets them again with the lines; the panel stays hidden until then.
+    LayoutHelpers.Below(trough, texts[1], 3)
+    trough.Left:Set(function() return panel.Left() + LayoutHelpers.ScaleNumber(10) end)
+    trough.Right:Set(function() return panel.Right() - LayoutHelpers.ScaleNumber(10) end)
+    fill.Left:Set(trough.Left)
+    fill.Top:Set(trough.Top)
+    fill.Width:Set(0)
+    panel.Height:Set(function() return trough.Bottom() - panel.Top() + LayoutHelpers.ScaleNumber(6) end)
     -- the recommendation's button, under the last line when the dialog's choice is not the recommended one
     local use = Bitmap(panel)
     use:SetSolidColor('FF244A68')
@@ -259,8 +269,9 @@ function Attach(dialog, tabNow, setNow)
     use.Left:Set(function() return panel.Left() + LayoutHelpers.ScaleNumber(10) end)
     use.Depth:Set(function() return panel.Depth() + 2 end)
     use:Hide()
-    State = { panel = panel, lines = {}, estimate = false, now = false, advice = {}, hidden = false, needed = 0, card = false,
-              recommendation = false, use = use }
+    panel:Hide()  -- (the watcher shows it, laid out, on the Video and Remastered tabs)
+    State = { panel = panel, lines = {}, estimate = false, now = false, advice = {}, hidden = true, needed = 0, card = false,
+              recommendation = false, use = use, trough = trough, fill = fill }  -- (trough, fill: for the tests)
     local mine = State
     local shown = ""
     use.HandleEvent = function(self, event)
