@@ -5,7 +5,7 @@ Python's standard library (packing may use numpy for one filter when it is impor
 do). Seven subcommands (publish and fetch at the end):
 
     py ui/tools/package.py program --out <stage> [--exe <built exe> | --build] (--profile <file.profdata> | --plain)
-                                   [--shaders <folder>] [--dxc <dll>] [--faf <folder>]
+                                   [--shaders <folder>] [--films <folder>] [--dxc <dll>] [--faf <folder>]
         The folder a player gets before any art: the program under the product's name, Microsoft's shader compiler,
         the compiled shaders, our own Lua (data/), our mods (mods/), the engine's licence, a README and a manifest of
         every file. --build builds the program first (build_ui.py --lto --gui into <stage>/../build). --faf writes an
@@ -73,6 +73,8 @@ Where the files go is what ui/app/main.cpp reads beside the program (its `instal
     mods/<name>/   our mods (modCandidates: <program>/mods/m28-variant/mod_info.lua; fixCandidates: <program>/mods/
                    ultra-shields-fix/mod_info.lua)
     shaders_shipped/  the compiled shaders (main.cpp: <program>/shaders_shipped)
+    films/         the main menu's film, menu_<2160|1440|1080>.mp4 and .jpg (--films; game_session.cpp FilmFolder:
+                   <program>/films; docs/ui-menuflight.md section 13)
     maps/ units/ units-faf/ units-mods/   the art packs' folders (--maps, --remasters, --remasters-faf, --remasters-mods;
                    units-mods/MODS.json names each mod's folder and mod_uid: GameSession::MountModRemasters)
 
@@ -98,6 +100,10 @@ BOUGHT = re.compile(r"setonsr_fab_|setons_?q(?![a-z])", re.I)
 # A later M28 version with another LICENSE text needs this number changed, after a look at the new text.
 M28_LICENSE_SHA256_LF = "e5df618c0aace116e8e37ed68c9ccf5020c68ac70395f40597072589a2ec3114"
 M28_ORIGINAL_URL = "github.com/maudlin27/M28AI"
+
+# The main menu's film (--films): a video and its first frame for each window height (game_session.cpp FilmFolder,
+# draw/film.h FilmPlayer::Find).
+FILM_FILES = [f"menu_{h}.{e}" for h in (2160, 1440, 1080) for e in ("mp4", "jpg")]
 
 # The kinds of art pack and the folder each one's files go under in the installed folder.
 KINDS = {"maps": "maps", "units": "units", "units-faf": "units-faf", "units-mods": "units-mods"}
@@ -246,6 +252,7 @@ def readme_text(commit, date, made, stamp):
         "  dxcompiler.dll      Microsoft's DirectX Shader Compiler, which the program needs to draw; its",
         "                      licence is dxcompiler-LICENSE.txt",
         "  shaders_shipped\\    shaders compiled in advance, so that the first start is quick",
+        "  films\\              the main menu's film (a video and its first frame for each screen height)",
         "  data\\               the program's own scripts",
         "  mods\\               mods that come with it (see Licences below)",
         "  maps\\, units\\, ...  our remastered maps and units, from the art packs, when they are installed",
@@ -421,6 +428,12 @@ def cmd_program(a):
     dxc_licence = os.path.join(ROOT, "render", "third_party", "dxc", "LICENSE-LLVM.txt")
     if not os.path.isfile(dxc_licence):
         fail(f"no licence for dxcompiler.dll at {dxc_licence}: it may not ship without it")
+    # The main menu's film (the default Menu Background since 2026-12-18): all six files or none, checked here too.
+    films = os.path.abspath(a.films) if a.films else None
+    if films:
+        missing = [n for n in FILM_FILES if not os.path.isfile(os.path.join(films, n))]
+        if missing:
+            fail(f"--films {films}: {', '.join(missing)} missing (all of {', '.join(FILM_FILES)} ship together)")
     os.makedirs(stage, exist_ok=True)
     copy_file(exe, os.path.join(stage, PRODUCT_EXE))
     copy_file(dxc, os.path.join(stage, "dxcompiler.dll"))
@@ -438,6 +451,13 @@ def cmd_program(a):
     else:
         say("WARNING: no --shaders: shaders_shipped is left out, and a player's first start compiles every shader "
             "(minutes before a moving picture)")
+    # The main menu's film (checked above).
+    if films:
+        for n in FILM_FILES:
+            copy_file(os.path.join(films, n), os.path.join(stage, "films", n))
+        say(f"films: {len(FILM_FILES)} files from {films}")
+    else:
+        say("WARNING: no --films: the main menu's film is left out, and the menu plays the live flight instead")
     # Our own Lua: ui/data whole, and the engine's fixes and our AI's scripts beside it (the repository's data/fixes and
     # data/ai: the program looks for them at <program>/data/fixes and <program>/data/ai).
     data_sources = [(os.path.join(UI, "data"), "data")] + [(os.path.join(ROOT, "data", d), "data/" + d) for d in ("fixes", "ai")]
@@ -2981,6 +3001,7 @@ def main():
                    "refused when missing, empty or made from other sources (docs/ui-pgo.md)")
     p.add_argument("--plain", action="store_true", help="the fallback: the plain --lto build, no profile")
     p.add_argument("--shaders", help="the folder of compiled shaders (shaders_shipped)")
+    p.add_argument("--films", help="the main menu's film: a folder holding menu_<2160|1440|1080>.mp4 and .jpg (films/)")
     p.add_argument("--dxc", help="dxcompiler.dll (default: beside the program)")
     p.add_argument("--faf", help="a test stage: write install.cfg naming this FAF folder")
     p = sub.add_parser("pack", help="make one art pack")

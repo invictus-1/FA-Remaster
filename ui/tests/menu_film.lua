@@ -5,7 +5,9 @@
 --   moho64ui --init <init.lua> --prefs <a copy, remaster_menu_background = "film"> --stage frontend --window
 --            --size 1600x900 --lua ui/tests/menu_film.lua --frames 2000000 --log out.log -- /exit 1
 -- `-- /filmcase missing` with a folder holding no film: the background falls back to the flight (Dusk without the flight's
--- map, as in this run without --maps), said why.
+-- map, as in this run without --maps), said why. The film is the default (2026-12-18): the film case also runs with a
+-- profile that does not name the option (window_checks wc_film_default); `-- /filmcase flight` with a profile holding
+-- remaster_menu_background = "flight" and the film there: the flight from the start, no film begun or shown.
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed". It ends the program.
 local failed = 0
 local function check(what, got, want)
@@ -74,6 +76,24 @@ ForkThread(function()
         check("no film there: the background falls back as the flight's does", waitFor(10, function() return info().mode == "flight" or info().mode == "dusk" end), true)
         check("and says why", string.find(info().filmMissing or "", "no film in", 1, true) ~= nil, true)
         check("no film player", info().filmPlayer, false)
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+        return
+    end
+    if case == "flight" then
+        -- a profile that holds the flight (as one saved before the film was the default): the film is there, but never
+        -- begun nor shown, not even for a moment while the options are read (LookSettings' own default is the film)
+        check("a profile that holds the flight: the flight's mode from the start (Dusk: no --maps here)", info().mode == "flight" or info().mode == "dusk", true)
+        local shown, player, until3 = false, false, moho64ui_WallSeconds() + 3
+        while moho64ui_WallSeconds() < until3 do
+            local i = info()
+            shown = shown or i.filmShown == true
+            player = player or (i.filmPlayer ~= nil and i.filmPlayer ~= false)
+            WaitFrames(1)
+        end
+        check("no film shown in its first 3 s", shown, false)
+        check("no film player made", player, false)
+        check("the flight's map begun", waitFor(5, function() return (info().mapsBegun or 0) >= 1 end), true)
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
         return
