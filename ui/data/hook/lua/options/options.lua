@@ -1479,9 +1479,9 @@ table.insert(options.ui.items, {
 table.insert(options.ui.items, {
     title = "Menu Background",
     key = 'remaster_menu_background',
-    tip = "What plays behind the main menu: a cinematic flight over a staged battle on Seton's Clutch Remastered, the earlier evening flight over the original map, a still picture (the lightest), or the battle as a film (starts at once, light on the graphics card).",
+    tip = "What plays behind the main menu: a cinematic flight over a staged battle on Seton's Clutch Remastered, the earlier evening flight over the original map, a still picture (the lightest), or the battle as a film (the default: starts at once, light on the graphics card).",
     type = 'toggle',
-    default = 'flight',
+    default = 'film',
     set = Look("remaster_menu_background"),
     custom = {
         states = {

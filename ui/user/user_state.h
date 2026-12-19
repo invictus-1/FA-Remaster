@@ -906,12 +906,13 @@ struct LookSettings {
   // the simulation keeps its army colours, so a replay is the same with it on or off.
   int colorVision = 0;
   // Menu Background (ours, the Interface tab; Chris approved 2026-11-08, docs/ui-menuflight.md): what plays behind the
-  // main menu, 0 Remastered Flight (the live battle over Seton's Clutch Remastered: app/menu_flight.h, the default),
+  // main menu, 0 Remastered Flight (the live battle over Seton's Clutch Remastered: app/menu_flight.h),
   // 1 Original Dusk (the menu's background as before: stock Seton's in the evening), 2 Still (one picture, the lightest),
-  // 3 Film (a looped video filmed ahead, its first frame shown at once: draw/film.h; Chris 2026-12-18).
+  // 3 Film (a looped video filmed ahead, its first frame shown at once: draw/film.h; Chris 2026-12-18; the default since
+  // his "For now go live" of 2026-12-18; without a film the flight plays: GameSession::FollowMenuMode).
   // Menu Battle Sound: the flight's battle heard from afar (true: Distant) or not (false, the default: music only, the
   // original's menu). Consoles remaster_menu_background flight|dusk|still|film, remaster_menu_sound off|distant.
-  int menuBackground = 0;
+  int menuBackground = 3;
   bool menuBattleSound = false;
   // The Sound tab's Sounds (docs/ui-options-layout.md): true, the remastered ones where there is one (sound/remastered.h);
   // false, the default until Chris has tuned them, the original's. Console remaster_sounds original|remastered.

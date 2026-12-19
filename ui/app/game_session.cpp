@@ -4384,7 +4384,7 @@ void GameSession::FollowMenuMode() {
   const int option = Looks().menuBackground;
   Mode want = option == 1 ? Mode::Dusk : option == 2 ? Mode::Still : option == 3 ? Mode::Film : Mode::Flight;
   std::string why;
-  if (want == Mode::Film && !FilmThere(&why)) want = Mode::Flight;  // (no film: the flight, as the default)
+  if (want == Mode::Film && !FilmThere(&why)) want = Mode::Flight;  // (no film: the flight)
   if (want == Mode::Flight && (!menuFlight || menuFlight->state() == MenuFlight::State::Failed)) {
     want = Mode::Dusk;
     why += std::string(why.empty() ? "" : "; ") + (menuFlight ? menuFlight->FailedWhy() : "no flight in this program");
