@@ -45,6 +45,21 @@ ForkThread(function()
     Dialog.CreateDialog(GetFrame(0))
     local buttons = Dialog.RemasterOptionsTabButtons(GetFrame(0))
     local dialog = buttons[1] and buttons[1]:GetParent()
+    -- laid out whole from the start, before the strip's watcher first runs (Chris's log 2026-12-18: drawn once before
+    -- it, the trough's Left and Top were the controls' circular defaults: LazyVar warnings at each opening)
+    local whole = true
+    for _, name in { 'panel', 'trough', 'fill' } do
+        local c = strip.State[name]
+        for _, edge in { 'Left', 'Right', 'Top', 'Bottom', 'Width', 'Height' } do
+            local ok, v = pcall(function() return c[edge]() end)
+            if not ok or type(v) ~= 'number' then
+                whole = false
+                LOG("TEST note the strip's " .. name .. "." .. edge .. " before its first look: " .. tostring(v))
+            end
+        end
+    end
+    check("the strip's panel, trough and fill have a whole layout before its first look", whole, true)
+    check("and it stays hidden until then", strip.State.panel:IsHidden(), true)
     Button(buttons, 'video'):OnClick()
     Wait(40)
     local S = strip.State
