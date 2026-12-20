@@ -710,7 +710,7 @@
 // --slab-fade <s>  [glitches] the UEF's build glow slab over a finished structure gone within s seconds (World::finishedSlabFade,
 //           0.4); 0: it lasts its six-second lifetime, as the original's
 // --sharpen <0..1>  [glitches] the last pass sharpens the picture (Post::sharpen; 0 none, as before; 0.5 suggested)
-// --card-fade <share>  [cardfade] smoke cut off at its picture's sides fades out over this share of its card (try 0.15; 0, the default: as drawn)
+// --card-fade <share>  [cardfade] smoke cut off at its picture's sides fades out over this share of its card (0.15, as the game; 0: as drawn)
 // --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0: none)
 // --gate-seat <0|1>  [gateseat] the UEF support commander drawn in the middle of its gate's pad (1, World::padSeats) or where the game has it (0)
 // --gate-look <0|1>  [glitches] the quantum gate's field remastered (1, World::remasteredGate) or the original's texture (0)
@@ -1450,7 +1450,7 @@ struct Options {
   float slabFade = -1;                  // [glitches] --slab-fade
   float sharpen = -1;                   // [glitches] --sharpen
   int gateLook = -1;                    // [glitches] --gate-look
-  float cardFade = 0;                    // [cardfade] --card-fade
+  float cardFade = 0.15f;                // [cardfade] --card-fade
   float rayLightGroups = -1;             // [lightgroups] --ray-light-groups
   int gateSeat = -1;                    // [gateseat] --gate-seat
   bool pictureWindow = false;           // --picture-window
@@ -2920,6 +2920,7 @@ int main(int argc, char** argv) {
   }
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
+  picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
   picture.SetSnowBake(opt.snowBake > 0);  // [snowswitch] (the viewer's --snow-bake on or off only: on is the game's 2 texels a unit whatever n; off unless given, as its own drawing)
   std::unique_ptr<Window> pictureWindow;  // --picture-window
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the

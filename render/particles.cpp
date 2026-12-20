@@ -617,13 +617,18 @@ Vec3 TextureGlow(const moho::Vfs& vfs, const std::string& path) {
 
 // [cardfade] Whether a particle texture's smoke (by its file's name: smoke, cloud, dust, steam; a line of light or a spark is drawn to
 // its picture's side on purpose) is cut off at its frames' sides: it runs on to the side (a side's mean of 1 of 255, or a texel of
-// 4 and more there). Not one as strong there as anywhere (its alpha says nothing of its shape).
+// 4 and more there). Not one as strong there as anywhere (its alpha says nothing of its shape). A file over 512 KB is not read: it
+// would take the frame that asks tens of milliseconds, and those are the visuals track's large sheets, whose smoke ends inside its
+// frames (12-20: the strongest texel at a side is 1 of 255 in all of them; the game's largest smoke is 342 KB).
+constexpr uint64_t kCutFileMost = 512 * 1024;
 bool CutAtSides(const moho::Vfs& vfs, const std::string& path, int frames, int strips) {
   std::string name = path.substr(path.find_last_of('/') + 1);
   for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   bool smoke = false;
   for (const char* word : {"smoke", "cloud", "dust", "steam"}) smoke = smoke || name.find(word) != std::string::npos;
   if (!smoke) return false;
+  const auto info = vfs.GetFileInfo(path);
+  if (!info || info->size > kCutFileMost) return false;
   DdsImage image;
   std::vector<uint8_t> pixels;
   std::string error;
@@ -940,7 +945,7 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
   if (!bp->motionPath.empty()) bp->motion = textures_->Get(EffectFile(*vfs_, bp->motionPath, remastered), gfx::Texture{});  // [motionblend]
   for (const EmitterCurve* c : {&bp->size, &bp->startSize, &bp->endSize})
     for (const Vec3& key : c->keys) bp->largestSize = std::max(bp->largestSize, key.y + std::fabs(key.z) * 0.5f);
-  if (cardFade > 0) FadesAtSides(*bp);  // [cardfade] (measured with the rest of its files, not in the frame that first draws it)
+  if (cardFade > 0) FadesAtSides(*bp);  // [cardfade] (measured with the rest of its files, as the emitter is first started: its texture read and decoded once)
   bp->ok = true;
   return bp;
 }
