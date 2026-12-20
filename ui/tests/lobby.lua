@@ -54,13 +54,15 @@ for _, option in import('/lua/ui/lobby/lobbyOptions.lua').globalOpts do
     options[option.key] = option
 end
 check("the game's own options are there", options.FogOfWar ~= nil and options.Victory ~= nil, true)
-for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'RemasterMapEdge', 'RemasterWatchAfterDefeat'} do
+for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'RemasterMapEdge', 'RemasterWatchAfterDefeat', 'RemasterPathWork'} do
     local option = options[key]
     local default = option and option.values[option.default]
     check("the option " .. key .. " is in the list with a default", default ~= nil, true)
 end
 check("Watch after Defeat is on unless chosen (Chris's pick), Off the original's way", options.RemasterWatchAfterDefeat.values[options.RemasterWatchAfterDefeat.default].key .. " " ..
     options.RemasterWatchAfterDefeat.values[2].key, 'on off')
+check("big groups set off the original's way unless chosen", options.RemasterPathWork.values[options.RemasterPathWork.default].key .. " " ..
+    options.RemasterPathWork.values[2].key, 'original fast')
 check("a game starts in the morning unless chosen (Chris, 2026-10-18)", options.RemasterDayStart.values[options.RemasterDayStart.default].key, 'morning')
 check("and the map's own light is the first choice", options.RemasterDayStart.values[1].key, 'map')
 check("a day takes twenty minutes unless chosen", options.RemasterDayLength.values[options.RemasterDayLength.default], '20')
@@ -147,8 +149,8 @@ do
     end
     check("every option in one tab only", table.concat(twice, " "), "")
     check("ours in Interface and Gameplay stayed there", tostring(seen.remaster_color_vision) .. " " .. tostring(seen.remaster_path_preview)
-        .. " " .. tostring(seen.remaster_score_extras) .. " " .. tostring(seen.remaster_import_faf_keys) .. " " .. tostring(seen.remaster_sim_order),
-        "ui ui ui ui gameplay")
+        .. " " .. tostring(seen.remaster_score_extras) .. " " .. tostring(seen.remaster_import_faf_keys) .. " " .. tostring(seen.remaster_sim_order)
+        .. " " .. tostring(seen.remaster_path_work), "ui ui ui ui gameplay gameplay")
     local function headerAbove(tabKey, key)
         local h = nil
         for _, item in O.options[tabKey].items do

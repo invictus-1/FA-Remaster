@@ -1647,6 +1647,21 @@ table.insert(options.gameplay.items, {
         },
     },
 })
+-- Big groups' paths in a new game that has no lobby (the lobby's own option "Big Groups" decides for a skirmish): the
+-- original's way unless chosen; whether ours is the default is Chris's to say. Read at the launch as the one above.
+table.insert(options.gameplay.items, {
+    title = "Big Groups in New Games",
+    key = 'remaster_path_work',
+    tip = "How a big group sets off in a new campaign operation. Original: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds. Together: nearly all are on their way after one to four. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.",
+    type = 'toggle',
+    default = 'original',
+    custom = {
+        states = {
+            { text = "Original", key = 'original' },
+            { text = "Set Off Together", key = 'fast' },
+        },
+    },
+})
 
 -- A look of the Remastered Preset changed by hand: the preset shows Custom once that look is no longer its level's (the
 -- design's optional step, docs/ui-options-layout.md 4.2; as the game's own Fidelity, Shadow Fidelity and Render Sky set

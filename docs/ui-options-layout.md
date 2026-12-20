@@ -24,7 +24,7 @@ textures (read-only, Steam `textures.scd`), `ui/data/lua/palette.lua`, `ui/user/
 
 | Tab | FAF's own rows | Ours | Rows in all |
 |---|---|---|---|
-| Gameplay | FAF's (with FAF's headers) | 1: Simulation Order for New Games | +1 |
+| Gameplay | FAF's (with FAF's headers) | 2: Simulation Order for New Games, Big Groups in New Games | +2 |
 | Interface | FAF's (with FAF's headers) | 4: Colour Vision, Path Preview, Score Screen Extras, Key Bindings "Import from FAF..." (a `button`) | +4 |
 | **Video** | **12** (15, minus Shadow Resolution, Shadow render distance and Render Sky, which we take out) | **42** | **54** |
 | Sound | FAF's | none | |
@@ -243,7 +243,7 @@ Video tab: FAF's 12 rows as FAF has them, then
 ```
 
 Interface tab: FAF's rows, then header "FA REMASTERED" and our 4 rows as now. Gameplay: FAF's rows, then header
-"FA REMASTERED" and Simulation Order for New Games.
+"FA REMASTERED", Simulation Order for New Games and Big Groups in New Games.
 
 Why after Video and not at the end: picture options next to picture options; the tab positions all shift anyway
 with the narrower buttons. Tab title "Remastered" (as the preset and the Look call it); if the test of 4.3 finds the
