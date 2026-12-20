@@ -47,9 +47,8 @@ written with care and said to be untried.
      (Direct3D 12 on Windows unless Vulkan is asked for, Vulkan elsewhere).
    - Checked here: every file in `render/` compiles for x86_64 Linux and for Apple Silicon macOS (zig's
      clang cross-compiling), except `window_win32.cpp`, the viewer's own window.
-   - Still to do, by someone with the machine: a window for the viewer there (X11 / Wayland / Cocoa; the
-     game's own window is the interface's), building and linking there (the build script makes the
-     Windows program), shipping DXC's library, and the first run. MoltenVK may refuse something the
+   - Still to do, by someone with the machine: macOS: a window for the viewer, building and linking there,
+     shipping DXC's library, and the first run. MoltenVK may refuse something the
      shaders do (it turns SPIR-V into Metal); that would show at the first run.
 
 ## Ray tracing (2026-10-17)
