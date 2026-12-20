@@ -48,11 +48,29 @@ const bool kCmdIsCtrl = true;
 const bool kCmdIsCtrl = false;
 #endif
 
+// The machine's block goes on (app/machine_info.cpp): which window system the window uses (a Wayland session may still
+// give an X11 window) and the screens. No names: a screen's name may hold its serial number.
+void TellScreens() {
+  const char* driver = SDL_GetCurrentVideoDriver();
+  const int v = SDL_GetVersion();
+  Logf(LogLevel::Info, "moho64ui: the machine: window system: %s (SDL %d.%d.%d)", driver ? driver : "unknown", SDL_VERSIONNUM_MAJOR(v),
+       SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v));
+  const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+  int count = 0;
+  SDL_DisplayID* displays = SDL_GetDisplays(&count);
+  for (int i = 0; displays && i < count; ++i)
+    if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(displays[i]))
+      Logf(LogLevel::Info, "moho64ui: the machine: screen %d%s: %dx%d, %.0f Hz, scale %.0f %%", i, displays[i] == primary ? " (main)" : "", mode->w,
+           mode->h, mode->refresh_rate, SDL_GetDisplayContentScale(displays[i]) * 100.0f);
+  SDL_free(displays);
+}
+
 bool VideoUp() {
   static int up = -1;
   if (up < 0) {
     up = SDL_InitSubSystem(SDL_INIT_VIDEO) ? 1 : 0;
     if (!up) Logf(LogLevel::Warning, "moho64ui: no window system (SDL: %s)", SDL_GetError());
+    else TellScreens();
   }
   return up == 1;
 }
