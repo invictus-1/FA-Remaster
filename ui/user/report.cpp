@@ -15,7 +15,8 @@
 //   LastGame.SCFAReplay  the game being played or last played, as far as it is written (its own format, untouched)
 //   game.prefs         the preferences file, the profiles' names written "<profile name>"
 // In the text files the user's own folder (C:\Users\<name>, in any case and with either slash) is written
-// "<user folder>", and the profiles' names "<profile name>" (MaskProfileWords: Chris, 2026-12-04): a report may be
+// "<user folder>" (on Linux also the name in /media/<name> and users/<name>: "<user name>"), and the profiles' names
+// "<profile name>" (MaskProfileWords: Chris, 2026-12-04): a report may be
 // passed around. Nothing is sent anywhere: the file stays on the PC until the player
 // passes it on. moho64ui_Report([note [, onDesktop]]) -> the zip's file | nil, why (the same, for a script; with
 // onDesktop the zip goes onto the Desktop: the report by hand, /moho64ui/lua/report.lua, 2026-11-20).
@@ -892,8 +893,9 @@ std::string Glance(const std::string& log, const std::string& part, bool running
              begins(line, "info: moho64ui: freeze: dump written ") || begins(line, "info: moho64ui: freeze: every thread's frames"))
       keepLast(stalls, line.substr(16), 8);
     else if (begins(line, "error: moho64ui: freeze: thread ")) {
-      // (Linux: the standing threads' frames, written as a crash's lines are; the first 12, the standing one's, here)
-      if (frozen.size() < 12) frozen.push_back(line.substr(24));
+      // (Linux: the threads' frames, written as a crash's lines are; the standing thread is the first: up to 12 of its)
+      const std::string thread = line.substr(25, line.find(' ', 32) - 25);  // ("thread 1234")
+      if (frozen.empty() || (frozen.size() < 12 && frozen[0].compare(0, thread.size() + 1, thread + " ") == 0)) frozen.push_back(line.substr(25));
     }
     else if (begins(line, "error: ") || begins(line, "warning: ")) keepLast(bad, line, 10);
     else if (line.find("moho64ui: long frame ") != std::string::npos || line.find("moho64ui: a long frame: ") != std::string::npos)
@@ -1405,7 +1407,7 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
   if (!crashed.empty() && !reported("crash " + stamp(crashed))) {
     identity = "crash " + stamp(crashed);
     what = "a crash";
-    sentence = "The game stopped with a fault the last time it ran.";
+    sentence = crashed == RunBefore(PathOf(log)) ? "The game stopped with a fault the last time it ran." : "The game stopped with a fault in an earlier run.";
   }
 #endif
   // (2) else the run before this one, when it did not close in order (see MarksItsEnd)
@@ -1660,7 +1662,11 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
             (profiles.empty() ? std::string(" (the preferences\nname no profile)")
                               : " (in game.prefs\nevery string that is one, " + std::to_string(profileStrings) + " place(s); in the logs, warnings.txt and this file every whole\n"
                                 "word that is one, of 3 letters or more, " + std::to_string(profileWords) + " place(s))") +
-            "; in the dumps both are masked with '_'.\nThe replay keeps the players' names (above). Nothing else is changed.\n"
+            "; in the dumps both are masked with '_'.\n"
+#ifdef __linux__
+            "In the other folders that carry the user's name (/media/<name>, a Wine folder's users/<name>) the name is written <user name>.\n"
+#endif
+            "The replay keeps the players' names (above). Nothing else is changed.\n"
             "Nothing was sent anywhere: this file stays on this PC until you pass it on yourself.\n";
   zip.Add("README.txt", readme);
 
@@ -1736,6 +1742,7 @@ int l_ReportPicture(lua_State* L) {
 // MOHO64UI_REPORT_FOLDER) are written, listed and read: a script cannot name another place.
 //   "write", text -> the file written (FA_Remastered_settings_<date>_<time>.txt) | nil, why
 //   "list"        -> { { name = "FA_Remastered_settings_....txt", when = "2026-11-27 17:50" }, ... } newest first, 12 at most
+//                    (and, where the system names no Desktop, the folder used instead)
 //   "read", name  -> the file's text (256 KB at most) | nil, why
 int l_SettingsFile(lua_State* L) {
   const std::string what = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
@@ -1796,6 +1803,7 @@ int l_SettingsFile(lua_State* L) {
       lua_rawset(L, -3);
       lua_rawseti(L, -2, ++i);
     }
+    if (DesktopFolder().empty()) return lua_pushstring(L, TextOf(folder).c_str()), 2;
     return 1;
   }
   if (what == "read") {
@@ -1887,7 +1895,8 @@ bool SameFile(const std::string& a, const std::string& b) {
 // moho64ui_ReportFile(what, ...): the reports on the Desktop (in tests: MOHO64UI_REPORT_FOLDER), as l_SettingsFile has
 // its files: only zips named remaster_report_*.zip in that folder are listed and read; a script cannot name another.
 //   "list"         -> { { name, when = "2026-11-28 15:04", note = <the note or "">, asked = <seconds> | nil,
-//                     replay = <it holds LastGame.SCFAReplay> }, ... } newest first, 12 at most
+//                     replay = <it holds LastGame.SCFAReplay> }, ... } newest first, 12 at most (and, where the system names no
+//                     Desktop, the folder used instead)
 //   "open", name   -> the report's game extracted to <the preferences' folder>/reports/opened/<the zip's name without
 //                     .zip>.SCFAReplay (an older copy of that name written over), its file | nil, why. Kept as the
 //                     report opened last, for "opened".
@@ -1979,6 +1988,7 @@ int l_ReportFile(lua_State* L) {
       }
       lua_rawseti(L, -2, ++i);
     }
+    if (DesktopFolder().empty()) return lua_pushstring(L, TextOf(folder).c_str()), 2;
     return 1;
   }
   if (what == "open") {

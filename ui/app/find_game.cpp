@@ -12,7 +12,15 @@ namespace {
 
 constexpr const char* kGameBelowLibrary = "/steamapps/common/Supreme Commander Forged Alliance";
 
-bool HasGame(const std::string& folder) { return !folder.empty() && hostfs::IsDirectory(folder + "/gamedata"); }
+// The game's own packed files (.scd) are there: a game taken off again can leave its folders behind.
+bool HasGame(const std::string& folder) {
+  if (folder.empty()) return false;
+  for (const std::string& name : hostfs::ListDirectory(folder + "/gamedata")) {
+    const std::string lower = hostfs::ToLower(name);
+    if (lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".scd") == 0) return true;
+  }
+  return false;
+}
 
 // Whether `folder` is `inside` itself or holds it: a path that may never be made to stand for another folder.
 bool Holds(const std::string& folder, const std::string& inside) {
@@ -42,6 +50,7 @@ std::string WithHome(const std::string& path, const std::string& home) {
 }
 
 bool ReadLuaPath(std::string_view lua, std::string_view name, std::string* out) {
+  if (lua.substr(0, 3) == "\xEF\xBB\xBF") lua.remove_prefix(3);  // (a mark some editors put first)
   for (size_t p = 0; p < lua.size();) {
     const size_t e = std::min(lua.find('\n', p), lua.size());
     const std::string_view line = lua.substr(p, e - p);
@@ -120,7 +129,7 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
   std::vector<std::string> steams;
   if (!dataHome.empty()) steams.push_back(dataHome + "/Steam");
   for (const char* below : {"/.local/share/Steam", "/.steam/steam", "/.steam/root", "/.var/app/com.valvesoftware.Steam/.local/share/Steam",
-                            "/snap/steam/common/.local/share/Steam"})
+                            "/snap/steam/common/.local/share/Steam", "/Library/Application Support/Steam"})
     steams.push_back(home + below);
   for (const std::string& steam : steams) {
     add(steam);
@@ -157,6 +166,9 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
   } else if (written[0] == '/' && HasGame(home + written)) {
     found.game = home + written;
     found.how = "fa_path.lua names it without the home folder";
+  } else if (written.size() > 3 && (written[0] == 'Z' || written[0] == 'z') && written[1] == ':' && HasGame(written.substr(2))) {
+    found.game = written.substr(2);  // (Wine's drive Z: is this PC's whole disk)
+    found.how = "fa_path.lua names it as Wine does";
   } else {
     for (const std::string& library : SteamLibraries(home, dataHome))
       if (HasGame(library + kGameBelowLibrary)) {
@@ -173,8 +185,13 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
     found.maps.emplace_back(from, to);
     return true;
   };
-  if (found.game.empty() || !mapped(written, found.game)) {
+  if (!found.game.empty() && !mapped(written, found.game)) {
+    found.problem = "FAF's file fa_path.lua names the folder\n" + written + "\nas the game's, and the game is in\n" + found.game +
+                    "\n\nChoose that folder in FAF's settings and open any game or replay in FAF once, then start FA Remastered again.";
     found.game.clear();
+    return found;
+  }
+  if (found.game.empty()) {
     found.problem = "Forged Alliance was not found. FAF's file fa_path.lua names the folder\n" + written +
                     "\nwhich has no game in it, and no Steam library of yours has the game.\n\nInstall Supreme Commander: Forged Alliance, "
                     "choose its folder in FAF's settings and open any game or replay in FAF once, then start FA Remastered again.";

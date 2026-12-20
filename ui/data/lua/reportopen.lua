@@ -136,11 +136,12 @@ end
 
 -- The reports on the Desktop, newest first, to pick one from; none: a box that says what a report is.
 function Choose(menu)
-    local files = moho64ui_ReportFile("list") or {}
+    local files, place = moho64ui_ReportFile("list")  -- (place: the folder looked in where the system names no Desktop)
+    files = files or {}
     State.files = files
     if table.getn(files) == 0 then
-        return Box("No report was found on your Desktop.", "",
-            "A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes onto the Desktop. Put one there to open it.")
+        return Box("No report was found " .. (place and "in " .. place .. "." or "on your Desktop."), "",
+            "A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes " .. (place and "into that folder" or "onto the Desktop") .. ". Put one there to open it.")
     end
     local rows = {}
     for i, file in files do
@@ -148,7 +149,7 @@ function Choose(menu)
         local name = file.name
         table.insert(rows, { text = RowText(file), onClick = file.replay and function() Open(name, menu) end or nil })
     end
-    return Box("Open a report from your Desktop:", "", "Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.", rows)
+    return Box(place and "Open a report from " .. place .. ":" or "Open a report from your Desktop:", "", "Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.", rows)
 end
 
 -- In a replay's first frame (ui/data/hook/lua/ui/game/gamemain.lua): when this replay is the report opened last, it

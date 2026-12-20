@@ -28,8 +28,12 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <shlobj.h>
-#elif defined(MOHO64UI_SDL)
+#else
+#include <pwd.h>
+#include <unistd.h>
+#ifdef MOHO64UI_SDL
 #include <SDL3/SDL_messagebox.h>
+#endif
 #endif
 
 #include "app/backdrop.h"
@@ -442,6 +446,7 @@ int main(int argc, char** argv) {
       // Linux and Mac: FAF's folder, and the game's where FAF's fa_path.lua does not name it as it lies here; FAF's own
       // file stays as it is, the path it writes stands for the folder found.
       const char* home = std::getenv("HOME");
+      if (const passwd* who = home && *home ? nullptr : getpwuid(getuid())) home = who->pw_dir;
       const char* dataHome = std::getenv("XDG_DATA_HOME");
       const ui::FoundGame found = ui::FindGame(faf, home ? home : "", dataHome ? dataHome : "");
       faf = found.faf;
@@ -1817,6 +1822,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "moho64ui: %s\n", sentence.c_str());
 #endif
     Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
+    ui::EndFrames();  // (no frame comes while the box is open: not a freeze)
     TellPlayer(sentence, windowed, true);  // (a headless run has nobody to read a dialog)
     ok = false;  // (the run's exit code says so)
     ui::RequestExit();

@@ -5919,14 +5919,10 @@ bool GameSession::RunDueBeats(bool catchingUp) {
   // took: it is done when the picture's moment reaches it (the moment may then lie a little
   // before the beats run: due_ below 0).
   const bool onThread = beatsOnThread && !catchingUp;
-  // (the beats of a jump run on the window's thread, which the first of them puts on the big-cache processors; the frames
-  // after the jump share those with the beats' thread then, so it gets its own placement back: core/placement.h)
-  struct Back {
-    bool due;
-    ~Back() {
-      if (due) place::ReleaseThread();
-    }
-  } const back{beatsOnThread && catchingUp};
+  // (the beats of a jump run on the window's thread, and the first of them puts it on the big-cache processors
+  // (core/placement.h). It stays there on purpose: measured 2026-12-20 on a 9950X3D, a 4v4 replay after a jump, a frame
+  // takes 6.0-6.3 ms there and 8.1-8.9 with place::ReleaseThread after the jump, 22-23 and 25 ms half an hour into it, the
+  // beats' thread the same either way)
   const double startAt = onThread ? 0.1 - lead_ : 0.1;
   while (due_ >= startAt) {
     due_ -= 0.1;

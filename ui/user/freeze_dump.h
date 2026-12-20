@@ -16,7 +16,7 @@
 // second program runs while the game runs: it is started at the freeze and ends when the dump is written.
 // Once a time without frames, at most three times a run. The next start's automatic report (user/report.cpp) takes the
 // dump in, masked as a crash's. Windows only. On Linux no dump is written: each thread is asked for its frames from inside
-// (core/crash.h CrashThreadFrames), once a run, and they stand in the log; on a Mac the watch's lines stay alone.
+// (core/crash.h CrashThreadFrames), once a run, and they stand in the log; on a Mac the watch's lines say that there is none.
 #pragma once
 
 #include <string>

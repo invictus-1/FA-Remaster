@@ -54,6 +54,8 @@ int main(int argc, char** argv) {
   Check("another name that begins the same is not it", !ui::ReadLuaPath("fa_path_old = \"/x\"", "fa_path", &out));
   Check("never closed, empty, no value: none", !ui::ReadLuaPath("fa_path = \"/x\nfa_path = \"\"\nfa_path =\nfa_path", "fa_path", &out));
 
+  Check("a byte-order mark first", ui::ReadLuaPath("\xEF\xBB\xBF" "fa_path = \"/x\"", "fa_path", &out) && out == "/x", out);
+
   // ~ and $HOME
   Check("~ and $HOME", ui::WithHome("~/.faforever", "/h") == "/h/.faforever" && ui::WithHome("$HOME/f", "/h") == "/h/f" &&
                            ui::WithHome("${HOME}/f", "/h") == "/h/f" && ui::WithHome("~", "/h") == "/h");
@@ -108,6 +110,17 @@ int main(int argc, char** argv) {
     Check("a second library, other letter case", f.problem.empty() && f.game == more + kGame, f.game + f.problem);
     for (const auto& [from, to] : f.maps) hostfs::MapPrefix(from, to);
     Check("  Windows' path then leads there", hostfs::IsFile(games + "/gamedata/units.scd"));
+  }
+  {  // the path as Wine writes it; a folder left behind by a game taken off again
+    const std::string game = root + "/wine games/FA", home = Home(root, "wine", Line("Z:" + game));
+    Game(game);
+    auto f = ui::FindGame("", home, "");
+    Check("Wine's form", f.problem.empty() && f.game == game && f.maps.size() == 1, f.game + f.problem);
+    const std::string left = root + "/left/FA", other = Home(root, "leftover", Line(left));
+    fs::create_directories(left + "/gamedata");
+    Game(other + "/.local/share/Steam" + kGame);
+    f = ui::FindGame("", other, "");
+    Check("an empty gamedata is no game", f.problem.empty() && f.game == other + "/.local/share/Steam" + kGame, f.game + f.problem);
   }
   {  // $XDG_DATA_HOME
     const std::string home = Home(root, "xdg", Line(windowsForm));
