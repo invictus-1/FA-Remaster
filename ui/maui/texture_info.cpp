@@ -1,12 +1,17 @@
 #include "maui/texture_info.h"
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "draw/draw.h"
 
 namespace moho::ui {
 namespace {
@@ -97,19 +102,76 @@ bool TextureSize(const Vfs* vfs, const std::string& vpath, int* width, int* heig
   return e.ok;
 }
 
-void PrefetchTextureSizes(const Vfs* vfs) {
-  for (const std::string& file : vfs->FindFiles("/textures/ui", "*.dds")) {
-    const std::string key = Vfs::Normalize(file);
-    {
-      std::lock_guard<std::mutex> lock(g_sizesLock);
-      if (Sizes().count(key)) continue;
-    }
-    SizeEntry e{false, 0, 0};
-    if (auto data = vfs->ReadFile(key)) e.ok = Parse(*data, &e.w, &e.h);
-    if (!e.ok) continue;
+namespace {
+void PrefetchSize(const Vfs* vfs, const std::string& file) {
+  const std::string key = Vfs::Normalize(file);
+  {
     std::lock_guard<std::mutex> lock(g_sizesLock);
-    Sizes().emplace(key, e);
+    if (Sizes().count(key)) return;
   }
+  SizeEntry e{false, 0, 0};
+  if (auto data = vfs->ReadFile(key)) e.ok = Parse(*data, &e.w, &e.h);
+  if (!e.ok) return;
+  std::lock_guard<std::mutex> lock(g_sizesLock);
+  Sizes().emplace(key, e);
+}
+
+// PrefetchTextures' thread and what it has still to do. The thread ends when nothing is left; the next call starts
+// another.
+struct Prefetch {
+  std::mutex lock;
+  std::deque<std::pair<const Vfs*, std::string>> files;
+  bool running = false;
+  std::thread thread;
+};
+Prefetch& Ahead() {
+  static Prefetch& ahead = *new Prefetch;  // (kept to the process's end: a thread still running then does no harm)
+  return ahead;
+}
+void PrefetchLoop() {
+  Prefetch& ahead = Ahead();
+  for (;;) {
+    std::pair<const Vfs*, std::string> next;
+    {
+      std::lock_guard<std::mutex> lock(ahead.lock);
+      if (ahead.files.empty()) {
+        ahead.running = false;
+        return;
+      }
+      next = std::move(ahead.files.front());
+      ahead.files.pop_front();
+    }
+    PrefetchSize(next.first, next.second);
+    DecodeTexturesAhead(next.first, {next.second});
+  }
+}
+}  // namespace
+
+void PrefetchTextureSizes(const Vfs* vfs) {
+  for (const std::string& file : vfs->FindFiles("/textures/ui", "*.dds")) PrefetchSize(vfs, file);
+}
+
+void PrefetchTextures(const Vfs* vfs, const std::vector<std::string>& files) {
+  Prefetch& ahead = Ahead();
+  bool start = false;
+  {
+    std::lock_guard<std::mutex> lock(ahead.lock);
+    for (const std::string& file : files) ahead.files.emplace_back(vfs, file);
+    start = !ahead.running && !ahead.files.empty();
+    if (start) ahead.running = true;
+  }
+  if (!start) return;
+  if (ahead.thread.joinable()) ahead.thread.join();  // (one that has ended)
+  ahead.thread = std::thread(PrefetchLoop);
+}
+
+void EndTexturePrefetch() {
+  Prefetch& ahead = Ahead();
+  {
+    std::lock_guard<std::mutex> lock(ahead.lock);
+    ahead.files.clear();
+  }
+  if (ahead.thread.joinable()) ahead.thread.join();
 }
 
 }  // namespace moho::ui
