@@ -249,3 +249,23 @@ do
         import('/lua/ui/game/tooltip.lua').AddComboTooltip(combo, tooltips)
     end
 end
+
+-- The mods manager's pictures read ahead while the lobby stands (ours, only about time): its first opening read,
+-- measured and decoded every mod's picture in the click on "Mods" (Chris's play log, 2026-12-18: 106 ms).
+do
+    local prefetch = rawget(_G, 'moho64ui_PrefetchTextures')
+    if prefetch then
+        ForkThread(function()
+            WaitFrames(2)  -- (the lobby first)
+            local ok, why = pcall(function()
+                local files = {}
+                for _, mod in import("/lua/mods.lua").AllSelectableMods() do
+                    if type(mod.icon) == 'string' and mod.icon ~= '' and DiskGetFileInfo(mod.icon) then table.insert(files, mod.icon) end
+                end
+                for _, file in DiskFindFiles('/textures/ui/common/mods', '*.dds') do table.insert(files, file) end
+                prefetch(files)
+            end)
+            if not ok then WARN("FA Remastered: the mods' pictures could not be read ahead: " .. tostring(why)) end
+        end)
+    end
+end

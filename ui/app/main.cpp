@@ -802,6 +802,9 @@ int main(int argc, char** argv) {
   // them over the whole lobby with the profile's LobbyBackground at 1, its default; the player's faction's first, the
   // others when he changes it), 8 MB each (draw.h DecodeTexturesAhead; ours, only about time). Joined where the sizes'
   // is.
+  struct PrefetchEnd {  // (the mods' pictures, PrefetchTextures: not past the file system's own life)
+    ~PrefetchEnd() { ui::EndTexturePrefetch(); }
+  } prefetchEnd;
   JoinedThread paintingsAhead;
   paintingsAhead.thread = std::thread([&vfs] {
     ui::DecodeTexturesAhead(&vfs, vfs.FindFiles("/textures/ui/common/BACKGROUND/faction", "faction-background-paint_*_bmp.dds"));
@@ -908,6 +911,7 @@ int main(int argc, char** argv) {
   // (a mod's remasters are mounted in the launch call itself, a frame before the wait for the two reader threads
   // at the load below: they are waited for there first, and the wait's length said when there was one)
   session.beforeMount = [&texturePrefetch, &paintingsAhead] {
+    ui::EndTexturePrefetch();
     if (!texturePrefetch.thread.joinable() && !paintingsAhead.thread.joinable()) return;
     const auto t0 = std::chrono::steady_clock::now();
     texturePrefetch.Join();
@@ -1407,6 +1411,7 @@ int main(int argc, char** argv) {
       }
       texturePrefetch.Join();  // (long done: nothing else reads the file system's list while it changes)
       paintingsAhead.Join();
+      ui::EndTexturePrefetch();
       if (!held) {
         vfs.SetMemoryFile(kGamePrefsPath, ui::PreGameDataText(front->L(), session.LoadingMapFolder()));  // (the rules read it)
         if (!front->StartLoadingScreen()) Logf(LogLevel::Warning, "moho64ui: the loading screen did not come up");
