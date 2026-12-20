@@ -27,7 +27,6 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
-#include <utility>
 #include <vector>
 #ifdef __GLIBC__
 #include <gnu/libc-version.h>
@@ -257,13 +256,16 @@ std::string LinuxName() {
   return name;
 }
 
-// The processor's physical cores: the pairs (package, core) its threads name
-int LinuxCores(unsigned logical) {
-  std::set<std::pair<std::string, std::string>> cores;
-  for (unsigned i = 0; i < std::max(logical, 1u) && i < 1024; ++i) {
-    const std::filesystem::path at = "/sys/devices/system/cpu/cpu" + std::to_string(i) + "/topology";
-    const std::string core = FirstLine(at / "core_id");
-    if (!core.empty()) cores.insert({FirstLine(at / "physical_package_id"), core});
+// The processor's physical cores: each thread lists the threads of its own core, so each core gives one list (the cores'
+// numbers alone can repeat in another cluster of an ARM processor)
+int LinuxCores() {
+  std::set<std::string> cores;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it("/sys/devices/system/cpu", ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (name.rfind("cpu", 0) != 0 || name.size() < 4 || name.find_first_not_of("0123456789", 3) != std::string::npos) continue;
+    const std::string list = FirstLine(it->path() / "topology" / "thread_siblings_list");
+    if (!list.empty()) cores.insert(list);
   }
   return static_cast<int>(cores.size());
 }
@@ -307,7 +309,7 @@ std::string Power() {
   bool mains = false, battery = false;
   for (std::filesystem::directory_iterator it("/sys/class/power_supply", ec), end; !ec && it != end; it.increment(ec)) {
     const std::string type = FirstLine(it->path() / "type");
-    if (type == "Mains" && FirstLine(it->path() / "online") == "1") mains = true;
+    if ((type == "Mains" || type == "USB") && FirstLine(it->path() / "online") == "1") mains = true;
     if (type == "Battery" && FirstLine(it->path() / "scope") != "Device") battery = true;  // (a mouse's is "Device")
   }
   return mains ? "on mains power" : battery ? "on battery" : "";
@@ -350,7 +352,7 @@ void LogMachineBlock() {
   Logf(LogLevel::Info, "moho64ui: the machine: desktop: %s, session %s (Wayland %s, X11 %s)", desktop.empty() ? "unknown" : desktop.c_str(),
        session.empty() ? "unknown" : session.c_str(), Env("WAYLAND_DISPLAY").empty() ? "no" : "yes", Env("DISPLAY").empty() ? "no" : "yes");
   const std::string governor = FirstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"), power = Power();
-  Logf(LogLevel::Info, "moho64ui: the machine: processor: %s, %d cores, %u threads%s%s%s%s", CpuName().c_str(), LinuxCores(logical), logical,
+  Logf(LogLevel::Info, "moho64ui: the machine: processor: %s, %d cores, %u threads%s%s%s%s", CpuName().c_str(), LinuxCores(), logical,
        governor.empty() ? "" : ", speed governor ", governor.c_str(), power.empty() ? "" : ", ", power.c_str());
   const double total = MemoryGB("MemTotal"), available = MemoryGB("MemAvailable"), swap = MemoryGB("SwapTotal"), swapFree = MemoryGB("SwapFree");
   if (total > 0)

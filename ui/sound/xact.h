@@ -18,8 +18,8 @@
 namespace moho::ui::sound {
 // A power in single precision, worked out in double and rounded once: the float pow of the systems' own maths libraries
 // differs in the last bit (measured 2026-12-20, Windows against Linux: 404 of 106.7 million mixed samples, each by one
-// step of 32,767), their double pow rounds to the same float; so the same sounds mix to the same samples everywhere
-// (ui/tests/sound_trace.lua holds it).
+// step of 32,767), their double pow rounds to the same float; so the game's own sounds mix to the same samples on
+// both (ui/tests/sound_trace.lua holds it).
 inline float Power(float base, float exponent) {
   return static_cast<float>(std::pow(static_cast<double>(base), static_cast<double>(exponent)));
 }

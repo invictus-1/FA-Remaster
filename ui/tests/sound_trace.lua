@@ -4,7 +4,7 @@
 -- sample mixed and every answer given is compared with the one the code gave before the voices were looked up by
 -- their number (2026-12-12). The hash goes by the game's own sound files and by the compiler's arithmetic: after a
 -- new game version or a new compiler run the program from before the change with this test and take its numbers.
--- The same numbers on Windows and Linux since 2026-12-20 (ui/sound/xact.h Power); five of the twelve were taken anew for it
+-- The same numbers on Windows and Linux since 2026-12-20 (ui/sound/xact.h Power); six of the twelve were taken anew for it
 -- (5,711 of 106.7 million samples of the lists, each by one step of 32,767).
 --   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --lua ui/tests/sound_trace.lua --frames 3000
 local failed = 0
