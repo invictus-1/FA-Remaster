@@ -19,9 +19,17 @@
 #endif
 #include <windows.h>
 #elif defined(__linux__)
+#include <dirent.h>
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cstdlib>
 #endif
 
 namespace moho {
@@ -34,7 +42,7 @@ namespace {
 CrashLuaReader g_luaReader = nullptr;
 void (*g_beforeReport)() = nullptr;
 
-volatile long g_inCrash = 0;  // a fault inside the handler: the process just ends
+[[maybe_unused]] volatile long g_inCrash = 0;  // a fault inside the handler: the process just ends
 
 void Line(const char* fmt, ...)
 #if defined(__GNUC__)
@@ -273,8 +281,127 @@ void OnAbort(int) {
 alignas(16) char g_altStack[64 * 1024];
 int g_probe[2] = {-1, -1};  // CrashReadable's pipe: a write from memory that cannot be read fails with EFAULT
 
+// ---- every thread's frames (CrashThreadFrames)
+
+constexpr int kAskSlots = 256, kAskFrames = 64;
+enum : uint32_t { kAsked = 1, kWriting = 2, kAnswered = 3 };  // a slot's state: the call's number * 4 + one of these
+struct AskSlot {
+  std::atomic<uint32_t> state{0};
+  int tid = 0, n = 0;
+  void* pc = nullptr;
+  void* fr[kAskFrames];
+};
+AskSlot g_ask[kAskSlots];
+std::atomic<uint32_t> g_askCall{0};
+std::atomic<bool> g_askBusy{false};
+int AskSignal() { return SIGRTMIN + 9; }
+
+// In each asked thread. An answer that comes after its call gave up finds another state and writes nothing.
+void OnAsk(int, siginfo_t* si, void* uc) {
+  if (si->si_code != SI_QUEUE || si->si_pid != getpid()) return;
+  const int keep = errno;
+  const uintptr_t v = reinterpret_cast<uintptr_t>(si->si_value.sival_ptr);
+  AskSlot& s = g_ask[v % kAskSlots];
+  uint32_t want = static_cast<uint32_t>(v / kAskSlots) * 4 + kAsked;
+  if (s.state.compare_exchange_strong(want, want - kAsked + kWriting)) {
+    s.pc = nullptr;
+#if defined(__x86_64__)
+    if (uc) s.pc = reinterpret_cast<void*>(static_cast<ucontext_t*>(uc)->uc_mcontext.gregs[REG_RIP]);
+#endif
+    s.n = CaptureFrames(s.fr, kAskFrames);
+    s.state.store(want - kAsked + kAnswered);
+  }
+  errno = keep;
+}
+
+// The first line of a /proc file, its end cut; "" when it cannot be read. (Plain system calls: no lock, no heap.)
+void ProcLine(const char* path, char* out, size_t n) {
+  out[0] = 0;
+  const int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  const ssize_t k = read(fd, out, n - 1);
+  close(fd);
+  out[k > 0 ? k : 0] = 0;
+  out[std::strcspn(out, "\n")] = 0;
+}
+
+struct Module {
+  uintptr_t from, to, base;
+  char name[56];
+};
+Module g_modules[512];
+int g_moduleCount = 0;
+
+// The executable ranges of /proc/self/maps, each with its file's name and the address its library is loaded at: where the
+// file's first byte stands (a code range's own offset is no help with every linker: the address may run ahead of it).
+void ReadModules() {
+  g_moduleCount = 0;
+  const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  static char buf[4096], text[1024];
+  static char firstPath[1024];
+  uintptr_t firstAt = 0;
+  firstPath[0] = 0;
+  size_t len = 0;
+  for (ssize_t k; (k = read(fd, buf, sizeof buf)) > 0;)
+    for (ssize_t i = 0; i < k; ++i) {
+      if (buf[i] != '\n') {
+        if (len < sizeof text - 1) text[len++] = buf[i];
+        continue;
+      }
+      text[len] = 0;
+      len = 0;
+      unsigned long from, to, off;
+      char perm[8];
+      int at = 0;
+      if (std::sscanf(text, "%lx-%lx %7s %lx %*s %*s %n", &from, &to, perm, &off, &at) < 4) continue;
+      const char* path = at ? text + at : "";
+      if (off == 0 && *path && std::strcmp(path, firstPath) != 0) firstAt = from, std::snprintf(firstPath, sizeof firstPath, "%s", path);
+      if (perm[2] != 'x' || g_moduleCount == 512) continue;
+      Module& m = g_modules[g_moduleCount++];
+      const char* slash = std::strrchr(path, '/');
+      m.from = from, m.to = to, m.base = *path && std::strcmp(path, firstPath) == 0 ? firstAt : from - off;
+      std::snprintf(m.name, sizeof m.name, "%s", *path ? (slash ? slash + 1 : path) : "no file");
+    }
+  close(fd);
+}
+
+extern "C" char etext;  // (the linker's: the end of our program's code)
+void Where(const void* p, char* out, size_t n) {
+  const uintptr_t a = reinterpret_cast<uintptr_t>(p);
+  if (p >= &__executable_start && p < &etext) {
+    std::snprintf(out, n, "+0x%llx", static_cast<unsigned long long>(ImageOffset(p)));
+    return;
+  }
+  for (int i = 0; i < g_moduleCount; ++i)
+    if (a >= g_modules[i].from && a < g_modules[i].to) {
+      std::snprintf(out, n, "%s+0x%llx", g_modules[i].name, static_cast<unsigned long long>(a - g_modules[i].base));
+      return;
+    }
+  std::snprintf(out, n, "0x%llx (no module)", static_cast<unsigned long long>(a));
+}
+
+long long NowMs() {
+  timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
+}
+
 void OnSignal(int sig, siginfo_t* si, void* uc) {
-  if (__sync_lock_test_and_set(&g_inCrash, 1) != 0) return;
+  static std::atomic<int> crashed{0};
+  const int me = CrashThisThread();
+  int none = 0;
+  if (!crashed.compare_exchange_strong(none, me)) {
+    // Another thread faulted while the first writes its report: it waits here, so that the report and the host's last
+    // writes are finished (the process then ends under it), 10 s at most. The first thread's own second fault ends it now.
+    if (none != me)
+      for (const long long until = NowMs() + 10000; NowMs() < until;) {
+        const timespec ms{0, 20000000};
+        nanosleep(&ms, nullptr);
+      }
+    std::signal(sig, SIG_DFL);
+    return;
+  }
   LogCrashing();  // (this thread's log writes no longer wait for the log's lock: core/log.h)
   char tick[40];
   TickText(tick, sizeof tick);
@@ -293,7 +420,12 @@ void OnSignal(int sig, siginfo_t* si, void* uc) {
   LogFlush();
   PlaceLines();
   BeforeReport();
-  // SA_RESETHAND: returning re-runs the fault (or abort re-raises) with the default action
+  // (after the host's last writes, which matter more)
+  if (!CrashThreadFrames([](const char* text, void*) { Line("crash: %s", text); }, nullptr, CrashThisThread(), 1000))
+    Line("crash: the threads are not listed (a listing was at work already, or another library took its signal)");
+  LogFlush();
+  // returning re-runs the fault (or abort re-raises), now with the default action
+  std::signal(sig, SIG_DFL);
 }
 
 #endif
@@ -320,6 +452,152 @@ void CrashSetReport(const char* logFile, const char* dumpFile, bool messageBox) 
   (void)logFile;
   (void)dumpFile;
   (void)messageBox;
+#endif
+}
+
+#if defined(__linux__)
+namespace {
+// A thread's own alternate stack, given back when the thread ends.
+struct ThreadStack {
+  void* at = nullptr;
+  static constexpr size_t kSize = 64 * 1024;
+  ~ThreadStack() {
+    if (!at) return;
+    stack_t off{};
+    off.ss_flags = SS_DISABLE;
+    sigaltstack(&off, nullptr);
+    munmap(at, kSize);
+  }
+};
+}  // namespace
+#endif
+
+void CrashGuardThread() {
+#if defined(__linux__)
+  thread_local ThreadStack mine;
+  stack_t now{};
+  if (mine.at || sigaltstack(nullptr, &now) != 0 || !(now.ss_flags & SS_DISABLE)) return;  // (it has one)
+  void* p = mmap(nullptr, ThreadStack::kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p == MAP_FAILED) return;
+  stack_t ss{};
+  ss.ss_sp = p;
+  ss.ss_size = ThreadStack::kSize;
+  if (sigaltstack(&ss, nullptr) == 0) mine.at = p;
+  else munmap(p, ThreadStack::kSize);
+#endif
+}
+
+int CrashThisThread() {
+#if defined(_WIN32)
+  return static_cast<int>(GetCurrentThreadId());
+#elif defined(__linux__)
+  return static_cast<int>(syscall(SYS_gettid));
+#else
+  return 0;
+#endif
+}
+
+bool CrashThreadFrames(void (*line)(const char* text, void* ctx), void* ctx, int first, int timeoutMs) {
+#if defined(__linux__)
+  struct sigaction now{};
+  if (sigaction(AskSignal(), nullptr, &now) != 0 || now.sa_sigaction != OnAsk) return false;  // (never installed, or taken over)
+  if (g_askBusy.exchange(true)) return false;
+  const uint32_t call = (g_askCall.fetch_add(1) + 1) & 0xffffff;
+  const int pid = getpid();
+  // the threads, `first` at the front
+  static int tids[1024];
+  int threads = 0, past = 0;
+  if (first > 0) tids[threads++] = first;
+  const int dir = open("/proc/self/task", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (dir >= 0) {
+    alignas(8) static char ents[4096];
+    for (long k; (k = syscall(SYS_getdents64, dir, ents, sizeof ents)) > 0;)
+      for (long at = 0; at < k;) {
+        const char* e = ents + at;  // linux_dirent64: inode 8, offset 8, length 2, type 1, name
+        unsigned short len;
+        std::memcpy(&len, e + 16, sizeof len);
+        const int tid = std::atoi(e + 19);
+        if (tid > 0 && tid != first) threads < 1024 ? static_cast<void>(tids[threads++] = tid) : static_cast<void>(++past);
+        at += len;
+      }
+    close(dir);
+  } else {
+    line("the list of the threads cannot be read: only the first one follows", ctx);
+  }
+  // all asked at once, each with a slot of its own (one that a late answer of an earlier call still writes is passed over)
+  static short slotOf[1024];
+  int slot = 0;
+  for (int i = 0; i < threads; ++i) {
+    slotOf[i] = -1;
+    while (slot < kAskSlots && g_ask[slot].state.load() % 4 == kWriting) ++slot;
+    if (slot == kAskSlots) continue;
+    AskSlot& s = g_ask[slot];
+    s.tid = tids[i];
+    s.state.store(call * 4 + kAsked);
+    siginfo_t si{};
+    si.si_signo = AskSignal();
+    si.si_code = SI_QUEUE;
+    si.si_pid = pid;
+    si.si_uid = getuid();
+    si.si_value.sival_ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(call) * kAskSlots + slot);
+    if (syscall(SYS_rt_tgsigqueueinfo, pid, tids[i], AskSignal(), &si) == 0) slotOf[i] = static_cast<short>(slot++);
+    else if (errno == ESRCH) tids[i] = 0;  // (it ended meanwhile)
+  }
+  for (const long long until = NowMs() + timeoutMs; NowMs() < until;) {
+    bool all = true;
+    for (int i = 0; i < threads && all; ++i) all = slotOf[i] < 0 || g_ask[slotOf[i]].state.load() == call * 4 + kAnswered;
+    if (all) break;
+    const timespec ms{0, 1000000};
+    nanosleep(&ms, nullptr);
+  }
+  ReadModules();
+  char path[64], name[32], where[96], text[256];
+  for (int i = 0; i < threads; ++i) {
+    const int tid = tids[i];
+    if (!tid) continue;
+    std::snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+    ProcLine(path, name, sizeof name);
+    AskSlot* s = slotOf[i] < 0 ? nullptr : &g_ask[slotOf[i]];
+    uint32_t asked = call * 4 + kAsked;
+    if (!s || s->state.load() != call * 4 + kAnswered) {
+      if (s) s->state.compare_exchange_strong(asked, 0);  // (an answer from now on writes nothing)
+      char wchan[64], sys[128];
+      std::snprintf(path, sizeof path, "/proc/self/task/%d/wchan", tid);
+      ProcLine(path, wchan, sizeof wchan);
+      std::snprintf(path, sizeof path, "/proc/self/task/%d/syscall", tid);
+      ProcLine(path, sys, sizeof sys);
+      std::snprintf(text, sizeof text, "thread %d (%s) %s; waits in %s; system call %.60s", tid, name,
+                    s ? "gave no answer in time" : "was not asked", wchan[0] && wchan[0] != '0' ? wchan : "?", sys[0] ? sys : "?");
+      line(text, ctx);
+      continue;
+    }
+    int from = 0;  // past the handler's own frames: from where the thread was
+    for (int k = 0; k < s->n; ++k)
+      if (s->fr[k] == s->pc) {
+        from = k;
+        break;
+      }
+    int shown = 0;
+    if (s->pc && (s->n == 0 || s->fr[from] != s->pc)) {
+      Where(s->pc, where, sizeof where);
+      std::snprintf(text, sizeof text, "thread %d (%s) frame %d %s", tid, name, shown++, where);
+      line(text, ctx);
+    }
+    for (int k = from; k < s->n; ++k) {
+      Where(s->fr[k], where, sizeof where);
+      std::snprintf(text, sizeof text, "thread %d (%s) frame %d %s", tid, name, shown++, where);
+      line(text, ctx);
+    }
+  }
+  if (past) {
+    std::snprintf(text, sizeof text, "%d more threads are not listed", past);
+    line(text, ctx);
+  }
+  g_askBusy.store(false);
+  return true;
+#else
+  (void)line, (void)ctx, (void)first, (void)timeoutMs;
+  return false;
 #endif
 }
 
@@ -374,9 +652,17 @@ void InstallCrashHandler() {
   sigaltstack(&ss, nullptr);
   struct sigaction sa{};
   sa.sa_sigaction = OnSignal;
-  sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigemptyset(&sa.sa_mask);
   for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigaction(sig, &sa, nullptr);
+  void* warm[4];
+  CaptureFrames(warm, 4);  // (its first call loads the unwinder's library: not in a handler)
+  struct sigaction ask{};
+  ask.sa_sigaction = OnAsk;
+  ask.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
+  sigfillset(&ask.sa_mask);
+  for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigdelset(&ask.sa_mask, sig);
+  sigaction(AskSignal(), &ask, nullptr);
 #endif
 }
 

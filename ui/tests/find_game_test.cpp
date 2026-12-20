@@ -1,0 +1,153 @@
+// How a player's copy finds FAF and the game off Windows (ui/app/find_game.h), in home folders made up for each case.
+//   find_game_test <an empty folder it may write in>
+// Built and run on Linux by ui/tests/find_game_test.sh, after ./build.sh. Prints "ok ..." / "FAIL ..." lines and ends with
+// "find_game_test: <n> failed".
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "app/find_game.h"
+#include "core/hostfs.h"
+
+namespace fs = std::filesystem;
+using namespace moho;
+
+namespace {
+
+int failed = 0;
+void Check(const std::string& what, bool ok, const std::string& got = "") {
+  if (!ok) ++failed;
+  std::printf("%s %s%s\n", ok ? "ok  " : "FAIL", what.c_str(), ok || got.empty() ? "" : (": got " + got).c_str());
+}
+
+void Write(const std::string& file, const std::string& text) {
+  fs::create_directories(fs::path(file).parent_path());
+  std::ofstream(file) << text;
+}
+
+const std::string kGame = "/steamapps/common/Supreme Commander Forged Alliance";
+
+// A home folder with FAF in it: `faPath` is fa_path.lua's text ("": no such file).
+std::string Home(const std::string& root, const std::string& name, const std::string& faPath, bool packed = true) {
+  const std::string home = root + "/" + name;
+  Write(home + "/.faforever/bin/init_faf.lua", "-- \n");
+  if (!faPath.empty()) Write(home + "/.faforever/fa_path.lua", faPath);
+  if (packed) Write(home + "/.faforever/gamedata/lua.nx2", "x");
+  return home;
+}
+std::string Line(const std::string& path) { return "fa_path = \"" + path + "\"\nGameType = \"faf\"\n"; }
+void Game(const std::string& folder) { Write(folder + "/gamedata/units.scd", "x"); }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 2) return 2;
+  const std::string root = fs::absolute(argv[1]).string();
+  const std::string windowsForm = "C:/Program Files (x86)/Steam/steamapps/common/Supreme Commander Forged Alliance";
+  std::string out;
+
+  // fa_path.lua read as text
+  Check("a double-quoted line", ui::ReadLuaPath("-- fa_path = \"/no\"\r\nfa_path = \"/a b/c\"\r\n", "fa_path", &out) && out == "/a b/c", out);
+  Check("single quotes, local, no spaces", ui::ReadLuaPath("local fa_path='/x'", "fa_path", &out) && out == "/x", out);
+  Check("long brackets", ui::ReadLuaPath("fa_path = [[/y z]]", "fa_path", &out) && out == "/y z", out);
+  Check("another name that begins the same is not it", !ui::ReadLuaPath("fa_path_old = \"/x\"", "fa_path", &out));
+  Check("never closed, empty, no value: none", !ui::ReadLuaPath("fa_path = \"/x\nfa_path = \"\"\nfa_path =\nfa_path", "fa_path", &out));
+
+  Check("a byte-order mark first", ui::ReadLuaPath("\xEF\xBB\xBF" "fa_path = \"/x\"", "fa_path", &out) && out == "/x", out);
+
+  // ~ and $HOME
+  Check("~ and $HOME", ui::WithHome("~/.faforever", "/h") == "/h/.faforever" && ui::WithHome("$HOME/f", "/h") == "/h/f" &&
+                           ui::WithHome("${HOME}/f", "/h") == "/h/f" && ui::WithHome("~", "/h") == "/h");
+  Check("only in front, only the whole word", ui::WithHome("/a/~/b", "/h") == "/a/~/b" && ui::WithHome("~x/b", "/h") == "~x/b" &&
+                                                  ui::WithHome("$HOMER/b", "/h") == "$HOMER/b");
+
+  // the list of libraries, today's form and the one until 2021
+  const auto now = ui::LibrariesIn("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/a/Steam\"\n\t\t\"label\"\t\t\"\"\n\t\t\"apps\"\n\t\t{\n"
+                                   "\t\t\t\"9420\"\t\t\"123\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/mnt/My \\\"Games\\\"\"\n\t}\n}\n");
+  Check("libraryfolders.vdf", now.size() == 2 && now[0] == "/a/Steam" && now[1] == "/mnt/My \"Games\"", std::to_string(now.size()));
+  const auto old = ui::LibrariesIn("\"LibraryFolders\"\n{\n\t\"TimeNextStatsReport\"\t\"1600000000\"\n\t\"1\"\t\t\"/mnt/b\"\n}\n");
+  Check("libraryfolders.vdf, the old form", old.size() == 1 && old[0] == "/mnt/b", std::to_string(old.size()));
+  Check("a file cut short", ui::LibrariesIn("\"libraryfolders\" { \"0\" { \"path\" \"/a").size() <= 1);
+
+  {  // the whole path
+    const std::string game = root + "/whole games/FA";
+    Game(game);
+    const auto f = ui::FindGame("", Home(root, "whole", Line(game)), "");
+    Check("the whole path", f.problem.empty() && f.game == game && f.maps.empty(), f.game + f.problem);
+  }
+  {  // the home folder cut off the front, the maps' folder too
+    const std::string home = Home(root, "cut", "fa_path = \"/.local/share/Steam" + kGame + "\"\ncustom_vault_path = \"/My Games/FA\"\n");
+    Game(home + "/.local/share/Steam" + kGame);
+    Write(home + "/My Games/FA/maps/m/m_scenario.lua", "x");
+    const auto f = ui::FindGame("~/.faforever", home, "");
+    Check("home cut off the front", f.problem.empty() && f.game == home + "/.local/share/Steam" + kGame, f.game + f.problem);
+    Check("  both paths stand for their folders", f.maps.size() == 2 && f.maps[0].first == "/.local/share/Steam" + kGame && f.maps[1].first == "/My Games/FA" &&
+                                                     f.maps[1].second == home + "/My Games/FA", std::to_string(f.maps.size()));
+    for (const auto& [from, to] : f.maps) hostfs::MapPrefix(from, to);
+    Check("  the init file's own paths then lead there", hostfs::IsDirectory("/.local/share/Steam" + kGame + "/gamedata") && hostfs::IsDirectory("/My Games/FA/maps"));
+  }
+  const struct { const char* name; const char* steam; } places[] = {
+      {"native", "/.local/share/Steam"}, {"link", "/.steam/steam"},
+      {"flatpak", "/.var/app/com.valvesoftware.Steam/.local/share/Steam"}, {"snap", "/snap/steam/common/.local/share/Steam"}};
+  for (const auto& p : places) {
+    const std::string home = Home(root, p.name, Line(windowsForm)), steam = home + p.steam;
+    Game(steam + kGame);
+    const auto f = ui::FindGame("", home, "");
+    Check(std::string("Windows' form, Steam ") + p.name, f.problem.empty() && f.game == steam + kGame && f.maps.size() == 1 && f.maps[0].first == windowsForm,
+          f.game + f.problem);
+  }
+  {  // a second library, its folders written in small letters; Steam reached by two names
+    // (a path of its own: hostfs keeps what it is told to the program's end, and the cases below want theirs unknown)
+    const std::string games = "D:/Games/Forged Alliance", home = Home(root, "second", Line(games)), steam = home + "/.local/share/Steam", more = root + "/disk two/SteamLibrary";
+    Write(steam + "/steamapps/libraryfolders.vdf", "\"libraryfolders\"\n{\n\"0\"\n{\n\"path\" \"" + steam + "\"\n}\n\"1\"\n{\n\"path\" \"" + more + "\"\n}\n}\n");
+    fs::create_directories(home + "/.steam");
+    fs::create_directory_symlink(steam, home + "/.steam/steam");
+    Game(more + "/steamapps/common/supreme commander forged alliance");
+    const auto libraries = ui::SteamLibraries(home, home + "/.local/share");
+    Check("each library once", libraries.size() == 2, std::to_string(libraries.size()));
+    const auto f = ui::FindGame("", home, "");
+    Check("a second library, other letter case", f.problem.empty() && f.game == more + kGame, f.game + f.problem);
+    for (const auto& [from, to] : f.maps) hostfs::MapPrefix(from, to);
+    Check("  Windows' path then leads there", hostfs::IsFile(games + "/gamedata/units.scd"));
+  }
+  {  // the path as Wine writes it; a folder left behind by a game taken off again
+    const std::string game = root + "/wine games/FA", home = Home(root, "wine", Line("Z:" + game));
+    Game(game);
+    auto f = ui::FindGame("", home, "");
+    Check("Wine's form", f.problem.empty() && f.game == game && f.maps.size() == 1, f.game + f.problem);
+    const std::string left = root + "/left/FA", other = Home(root, "leftover", Line(left));
+    fs::create_directories(left + "/gamedata");
+    Game(other + "/.local/share/Steam" + kGame);
+    f = ui::FindGame("", other, "");
+    Check("an empty gamedata is no game", f.problem.empty() && f.game == other + "/.local/share/Steam" + kGame, f.game + f.problem);
+  }
+  {  // $XDG_DATA_HOME
+    const std::string home = Home(root, "xdg", Line(windowsForm));
+    Game(root + "/data/Steam" + kGame);
+    const auto f = ui::FindGame("", home, root + "/data");
+    Check("Steam below $XDG_DATA_HOME", f.problem.empty() && f.game == root + "/data/Steam" + kGame, f.game + f.problem);
+  }
+  {  // nothing found; FAF not started; no FAF
+    auto f = ui::FindGame("", Home(root, "none", Line(windowsForm)), "");
+    Check("no game: said, with the path", f.game.empty() && f.maps.empty() && f.problem.find(windowsForm) != std::string::npos, f.problem);
+    const std::string unstarted = Home(root, "unstarted", "");
+    Game(unstarted + "/.local/share/Steam" + kGame);
+    f = ui::FindGame("", unstarted, "");
+    Check("fa_path.lua missing: open a game in FAF once, no search", f.game.empty() && f.problem.find("open any game or replay in it once") != std::string::npos, f.problem);
+    f = ui::FindGame("", Home(root, "nopacked", Line(root + "/whole games/FA"), false), "");
+    Check("no .nx2 files: open a game in FAF once", f.problem.find(".nx2") != std::string::npos, f.problem);
+    f = ui::FindGame("", root + "/nofaf", "");
+    Check("no FAF: said, with its folder here", f.problem.find(root + "/nofaf/.faforever") != std::string::npos && f.problem.find("C:") == std::string::npos, f.problem);
+  }
+  for (const std::string& wide : {std::string("/"), std::string("/wide"), root}) {  // a path that holds the rest may not be made to stand for the game
+    const std::string home = Home(root, "wide/" + std::to_string(wide.size()), Line(wide));
+    Game(home + "/.local/share/Steam" + kGame);
+    const auto f = ui::FindGame("", home, "");
+    const bool holds = wide == "/" || wide == root;
+    Check("fa_path \"" + std::string(wide == root ? "<the test's folder>" : wide) + "\"", holds ? f.maps.empty() && !f.problem.empty() : f.maps.size() == 1,
+          std::to_string(f.maps.size()));
+  }
+  std::printf("find_game_test: %d failed\n", failed);
+  return failed ? 1 : 0;
+}

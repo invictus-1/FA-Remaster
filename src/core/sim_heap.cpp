@@ -1,6 +1,7 @@
 #include "core/sim_heap.h"
 
 #include "core/hostfs.h"
+#include "core/placement.h"
 
 #include <atomic>
 #include <cstdio>
@@ -440,7 +441,15 @@ void OnThreads(size_t n, F&& f) {
   size_t count = std::thread::hardware_concurrency();
   count = count > 16 ? 16 : count ? count : 1;
   std::vector<std::thread> t;
-  for (size_t k = 1; k < count && k < n; ++k) t.emplace_back(work);
+#ifdef __linux__  // (there a thread made by the pinned sim's thread would stay on its processors)
+  auto fresh = [&work] {
+    place::FreeNewThread();
+    work();
+  };
+#else
+  auto& fresh = work;
+#endif
+  for (size_t k = 1; k < count && k < n; ++k) t.emplace_back(fresh);
   work();
   for (std::thread& x : t) x.join();
 }

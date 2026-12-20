@@ -6,6 +6,7 @@
 // StartGameUI() when a session starts). Script threads of this state are stepped once per frame:
 // WaitFrames is coroutine.yield.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>

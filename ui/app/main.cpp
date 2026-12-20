@@ -28,9 +28,16 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <shlobj.h>
+#else
+#include <pwd.h>
+#include <unistd.h>
+#ifdef MOHO64UI_SDL
+#include <SDL3/SDL_messagebox.h>
+#endif
 #endif
 
 #include "app/backdrop.h"
+#include "app/find_game.h"
 #include "app/game_session.h"
 #include "app/menu_flight.h"
 #include "app/interface_scripts.h"
@@ -175,7 +182,7 @@ std::string shaderCache;
 // start: what Chris's launchers pass by hand comes from the folder the installer made.
 //   install.cfg   lines `name = value`; today one name, `faf` = the player's FAF folder (C:/ProgramData/FAForever when
 //                 the line is missing). Forged Alliance's own folder is not in it: FAF's client keeps it in
-//                 <faf>/fa_path.lua, and FAF's init file reads it there.
+//                 <faf>/fa_path.lua, and FAF's init file reads it there. (Linux and Mac: app/find_game.h.)
 //   the init file <faf>/bin/init_faf.lua, the player's own, as it is: FAF's game data, the game's own archives and the
 //                 player's maps and mods are mounted from where they lie; nothing of them is in our folder.
 //   LOCAL_APPDATA for the init file ALONE is a folder of ours (<our settings folder>/faf-init): FAF's init file empties
@@ -189,6 +196,7 @@ std::string shaderCache;
 // The settings, logs and replays are where a live window keeps them anyway: <LOCAL_APPDATA>/FA Remastered/.
 bool installed = false;
 std::string installProblem;                        // (why this installed copy cannot start; shown in a box)
+std::string installNote;                           // (off Windows: where the game was found and how, for the log)
 std::map<std::string, std::string> initFolders;    // (SHGetFolderPath answers for the init file alone)
 std::string soundBook;  // (--sound-book: the remastered sounds' recipes, read again whenever they change)
 std::string shippedShaders;  // (--shipped-shaders: the folder of compiled shaders that came with the build; "" = beside the program)
@@ -291,6 +299,26 @@ bool OlderThanItsSource(const std::string& copy, const std::string& source) {
     if (!gone && changed > made) return true;
   }
   return false;
+}
+
+// One sentence for the player that the program cannot start or go on: a message box (`front`: before the program's own
+// window, which may fill the screen). MOHO64UI_NO_BOX=1: none, for tests. Off Windows the sentence goes to the console
+// as well, --quiet or not: a program started there without a display has nothing else to say it with.
+void TellPlayer(const std::string& sentence, bool box, bool front) {
+#ifdef _WIN32
+  if (!box || std::getenv("MOHO64UI_NO_BOX")) return;
+  std::wstring wide(sentence.size() + 1, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, sentence.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
+  MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR | (front ? MB_SETFOREGROUND : 0));
+#else
+  (void)front;
+  std::fprintf(stderr, "moho64ui: %s\n", sentence.c_str());
+#ifdef MOHO64UI_SDL
+  if (box && !std::getenv("MOHO64UI_NO_BOX")) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FA Remastered", sentence.c_str(), nullptr);
+#else
+  (void)box;
+#endif
+#endif
 }
 
 }  // namespace
@@ -399,7 +427,11 @@ int main(int argc, char** argv) {
     if (dir.empty()) dir = ".";
     if (const auto text = hostfs::ReadFile(dir + "/install.cfg")) {
       installed = true;
+#ifdef _WIN32
       std::string faf = "C:/ProgramData/FAForever";
+#else
+      std::string faf;  // (the line missing: ~/.faforever, app/find_game.h)
+#endif
       std::istringstream lines(*text);
       for (std::string line; std::getline(lines, line);) {
         const size_t eq = line.find('=');
@@ -410,11 +442,25 @@ int main(int argc, char** argv) {
         };
         if (trim(line.substr(0, eq)) == "faf" && !trim(line.substr(eq + 1)).empty()) faf = trim(line.substr(eq + 1));
       }
+#ifndef _WIN32
+      // Linux and Mac: FAF's folder, and the game's where FAF's fa_path.lua does not name it as it lies here; FAF's own
+      // file stays as it is, the path it writes stands for the folder found.
+      const char* home = std::getenv("HOME");
+      if (const passwd* who = home && *home ? nullptr : getpwuid(getuid())) home = who->pw_dir;
+      const char* dataHome = std::getenv("XDG_DATA_HOME");
+      const ui::FoundGame found = ui::FindGame(faf, home ? home : "", dataHome ? dataHome : "");
+      faf = found.faf;
+      installProblem = found.problem;
+      for (const auto& [written, there] : found.maps) hostfs::MapPrefix(written, there);
+      if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")";
+#endif
       o.init = faf + "/bin/init_faf.lua";
+#ifdef _WIN32
       if (!hostfs::IsFile(o.init) || !hostfs::IsFile(faf + "/fa_path.lua"))
         installProblem = "FA Remastered needs Forged Alliance Forever (FAF) on this PC, started at least once, and did not find it in\n" + faf +
-                         "\n\nInstall FAF (faforever.com), start it once so that it fetches its game files, then start FA Remastered again. "
+                         "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again. "
                          "If FAF lies in another folder, run the FA Remastered installer again and choose that folder.";
+#endif
       if (o.frames <= 0) windowed = true;  // (a player's start; a test's run names its frames and stays as it is asked)
       o.quiet = true;
       if (hostfs::IsDirectory(dir + "/maps")) moreMaps.push_back(dir + "/maps");
@@ -553,13 +599,7 @@ int main(int argc, char** argv) {
   if (o.quiet) LogSetEcho(false);
   if (!installProblem.empty()) {
     Logf(LogLevel::Error, "moho64ui: an installed copy cannot start: %s", installProblem.c_str());
-#ifdef _WIN32
-    // (a player's start has no console to read: a box. MOHO64UI_NO_BOX=1: none, for tests)
-    if (!std::getenv("MOHO64UI_NO_BOX")) {
-      const std::wstring wide(installProblem.begin(), installProblem.end());  // (plain ASCII text and a path)
-      MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR);
-    }
-#endif
+    TellPlayer(installProblem, true, false);  // (a player's start has no console to read: a box)
     return 3;
   }
   if (o.init.empty() || width < 1 || height < 1 ||
@@ -578,16 +618,12 @@ int main(int argc, char** argv) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (std::string why; !render::WorldPicture::ShaderCompilerReady(&why)) {
     const std::string line = "FA Remastered cannot start: " + why;
+#ifdef _WIN32
     std::fprintf(stderr, "moho64ui: %s\n", line.c_str());
+#endif
     LogSetEcho(false);
     Logf(LogLevel::Error, "moho64ui: %s", line.c_str());
-#ifdef _WIN32
-    if (windowed) {  // (a headless run has nobody to read a dialog: the line above and the log are its answer)
-      std::wstring wide(line.size() + 1, L'\0');
-      MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
-      MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR);
-    }
-#endif
+    TellPlayer(line, windowed, false);  // (a headless run has nobody to read a dialog: the line above and the log are its answer)
     return 3;
   }
 #endif
@@ -663,6 +699,7 @@ int main(int argc, char** argv) {
     initAnswers["LOCAL_APPDATA"] = ours;
     Logf(LogLevel::Info, "moho64ui: an installed copy: the init file is the player's own %s; its LOCAL_APPDATA is %s", hostfs::DisplayPath(o.init).c_str(),
          hostfs::DisplayPath(ours).c_str());
+    if (!installNote.empty()) Logf(LogLevel::Info, "moho64ui: %s", installNote.c_str());
   }
   if (!MountFromInitFile(o.init, initAnswers, vfs, cfg.hookDirs, nullptr, &cfg.protocols)) return 1;
   for (const auto& [folder, at] : modFixes) {
@@ -1781,16 +1818,12 @@ int main(int argc, char** argv) {
   // in the log and, where there is a window, in a message box (as the missing shader compiler's above); the loops
   // end after this frame and what follows them runs as at any end (the preferences written, the session's lines).
   session.closeProgram = [&ok](const std::string& sentence) {
-    std::fprintf(stderr, "moho64ui: %s\n", sentence.c_str());
-    Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
 #ifdef _WIN32
-    if (windowed) {  // (a headless run has nobody to read a dialog)
-      std::wstring wide(sentence.size() + 1, L'\0');
-      MultiByteToWideChar(CP_UTF8, 0, sentence.c_str(), -1, wide.data(), static_cast<int>(wide.size()));
-      // (in front of the program's own window, which may fill the screen)
-      MessageBoxW(nullptr, wide.c_str(), L"FA Remastered", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
-    }
+    std::fprintf(stderr, "moho64ui: %s\n", sentence.c_str());
 #endif
+    Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
+    ui::EndFrames();  // (no frame comes while the box is open: not a freeze)
+    TellPlayer(sentence, windowed, true);  // (a headless run has nobody to read a dialog)
     ok = false;  // (the run's exit code says so)
     ui::RequestExit();
   };

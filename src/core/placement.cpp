@@ -14,6 +14,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#elif defined(__linux__)
+#include <sched.h>
+
+#include <string>
 #endif
 
 namespace moho::place {
@@ -26,6 +30,68 @@ struct Caches {
   int l3s = 0;           // the L3 caches seen
   uint64_t bigKB = 0, smallKB = 0;
 };
+
+#ifdef __linux__
+// One line of a file below /sys/devices/system/cpu, "" where there is none. MOHO64_PLACE_SYS names another folder (tests).
+std::string SysLine(int cpu, const char* file) {
+  static const char* const root = std::getenv("MOHO64_PLACE_SYS");
+  char path[512], line[256] = "";
+  std::snprintf(path, sizeof path, "%s/cpu%d/%s", root && *root ? root : "/sys/devices/system/cpu", cpu, file);
+  if (std::FILE* f = std::fopen(path, "r")) {
+    if (!std::fgets(line, sizeof line, f)) line[0] = 0;
+    std::fclose(f);
+  }
+  std::string s = line;
+  while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
+  return s;
+}
+
+// "0-7,16-23" as a mask; false where a processor past the 64th is named.
+bool MaskOfList(const std::string& list, uint64_t* mask) {
+  *mask = 0;
+  for (const char* p = list.c_str(); *p;) {
+    char* end;
+    const long a = std::strtol(p, &end, 10);
+    if (end == p) return false;
+    long b = a;
+    if (*end == '-') {
+      p = end + 1;
+      b = std::strtol(p, &end, 10);
+      if (end == p) return false;
+    }
+    if (a < 0 || b < a || b > 63) return false;
+    for (long i = a; i <= b; ++i) *mask |= 1ull << i;
+    p = *end == ',' ? end + 1 : end;
+    if (*end && *end != ',') return false;
+  }
+  return *mask != 0;
+}
+
+// The processors this program was allowed when it first asked (taskset, a container): never left.
+uint64_t Allowed() {
+  static const uint64_t m = [] {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    uint64_t v = 0;
+    if (sched_getaffinity(0, sizeof set, &set) == 0)
+      for (int i = 0; i < CPU_SETSIZE; ++i)
+        if (CPU_ISSET(i, &set)) {
+          if (i > 63) return uint64_t{0};  // (a mask here holds 64: no choice is made on a larger machine)
+          v |= 1ull << i;
+        }
+    return v;
+  }();
+  return m;
+}
+
+bool KeepTo(uint64_t mask) {  // the calling thread
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  for (int i = 0; i < 64; ++i)
+    if (mask >> i & 1) CPU_SET(i, &set);
+  return sched_setaffinity(0, sizeof set, &set) == 0;
+}
+#endif
 
 Caches Read() {
   Caches c;
@@ -67,6 +133,44 @@ Caches Read() {
         at += e->Size;
       }
   }
+#elif defined(__linux__)
+  uint64_t big = 0, small = ~0ull, mask = 0, seen = 0;
+  for (int cpu = 0; cpu < 64; ++cpu) {
+    if (seen >> cpu & 1) continue;  // (its L3 is counted)
+    for (int i = 0; i < 8; ++i) {
+      char file[64];
+      std::snprintf(file, sizeof file, "cache/index%d/level", i);
+      const std::string level = SysLine(cpu, file);
+      if (level.empty()) break;
+      if (level != "3") continue;
+      std::snprintf(file, sizeof file, "cache/index%d/shared_cpu_list", i);
+      uint64_t m;
+      if (!MaskOfList(SysLine(cpu, file), &m)) return c;  // (more than 64 processors, or a form not known: no choice made)
+      std::snprintf(file, sizeof file, "cache/index%d/size", i);
+      const uint64_t size = std::strtoull(SysLine(cpu, file).c_str(), nullptr, 10);  // "98304K"
+      ++c.l3s;
+      seen |= m;
+      if (size > big) big = size, mask = m;
+      else if (size == big) mask |= m;
+      if (size < small) small = size;
+      break;
+    }
+  }
+  c.bigKB = big;
+  c.smallKB = c.l3s ? small : 0;
+  mask &= Allowed();
+  if (c.l3s >= 2 && big > small && mask) {
+    c.bigMask = mask;
+    uint64_t cores = 0;  // (a core = the first of its threads)
+    for (int cpu = 0; cpu < 64; ++cpu)
+      if (mask >> cpu & 1) {
+        ++c.bigCount;
+        uint64_t threads;
+        if (!MaskOfList(SysLine(cpu, "topology/thread_siblings_list"), &threads)) threads = 1ull << cpu;
+        cores |= threads & (~threads + 1);
+      }
+    for (uint64_t m = cores; m; m &= m - 1) ++c.bigCores;
+  }
 #endif
   return c;
 }
@@ -85,6 +189,8 @@ bool Pin() {
   ga.Group = 0;
   ga.Mask = static_cast<KAFFINITY>(c.bigMask);
   return SetThreadGroupAffinity(GetCurrentThread(), &ga, nullptr) != 0;
+#elif defined(__linux__)
+  return Get().bigMask && KeepTo(Get().bigMask);
 #else
   return false;
 #endif
@@ -113,8 +219,54 @@ int UsePlayerPlacement() {
 uint64_t BigCacheMask() { return Get().bigMask; }
 int BigCacheCount() { return Get().bigCount; }
 
-bool PinSimThread() { return ModeFromEnvironment() != Mode::kOff && Pin(); }
-bool PinWorkerThread() { return ModeFromEnvironment() == Mode::kAll && Pin(); }
+namespace {
+struct SimThread {
+  bool asked = false, pinned = false;
+#ifdef _WIN32
+  GROUP_AFFINITY was;
+#elif defined(__linux__)
+  cpu_set_t was;
+#endif
+};
+thread_local SimThread t_sim;
+}  // namespace
+
+bool PinSimThread() {
+  t_sim.asked = true;
+  if (t_sim.pinned) return true;
+  if (ModeFromEnvironment() == Mode::kOff || !Get().bigMask) return false;
+#ifdef _WIN32
+  if (!GetThreadGroupAffinity(GetCurrentThread(), &t_sim.was)) return false;
+#elif defined(__linux__)
+  if (sched_getaffinity(0, sizeof t_sim.was, &t_sim.was) != 0) return false;
+#endif
+  return t_sim.pinned = Pin();
+}
+
+bool SimThreadAsked() { return t_sim.asked; }
+
+void ReleaseThread() {
+  if (t_sim.pinned) {
+#ifdef _WIN32
+    SetThreadGroupAffinity(GetCurrentThread(), &t_sim.was, nullptr);
+#elif defined(__linux__)
+    sched_setaffinity(0, sizeof t_sim.was, &t_sim.was);
+#endif
+  }
+  t_sim.asked = t_sim.pinned = false;
+}
+
+bool PinWorkerThread() {
+  if (ModeFromEnvironment() == Mode::kAll) return Pin();
+  FreeNewThread();  // (the pinned sim's thread may have made the pool)
+  return false;
+}
+
+#ifdef __linux__
+void FreeNewThread() {
+  if (Get().bigMask) KeepTo(Allowed());
+}
+#endif
 
 int PoolThreads(int n) {
   if (ModeFromEnvironment() == Mode::kAll && BigCacheCount() > 0 && n > BigCacheCount()) return BigCacheCount();
@@ -128,6 +280,12 @@ std::string Describe() {
   const char* set = std::getenv("MOHO64_PLACE");
   const char* from = set && *set ? "" : " (not set)";
   char b[320];
+#ifdef __linux__
+  if (!c.bigMask && (c.bigKB == 0 || c.bigKB != c.smallKB))
+    std::snprintf(b, sizeof b, "MOHO64_PLACE=%s%s: %s: the threads stay where the system puts them", mode, from,
+                  c.bigKB == 0 ? "no L3 cache could be read, or more than 64 processors" : "the largest L3's processors are not among those this program may use");
+  else
+#endif
   if (!c.bigMask)
     std::snprintf(b, sizeof b, "MOHO64_PLACE=%s%s: %d L3 cache(s) of one size (%llu KB): the threads stay where the system puts them",
                   mode, from, c.l3s, static_cast<unsigned long long>(c.bigKB));

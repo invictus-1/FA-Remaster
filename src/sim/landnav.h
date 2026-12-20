@@ -15,6 +15,7 @@
 // - A unit standing where its footprint does not fit gets a terrain-blind path near its start
 //   and follows it unchecked until it reaches a cell where it fits.
 #pragma once
+#include <cmath>
 #include <memory>
 #include <vector>
 

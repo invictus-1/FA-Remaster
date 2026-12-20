@@ -274,7 +274,7 @@ unchanged. Details: [ui/README.md](../ui/README.md); what is left and in which o
 
 ## Platforms
 
-**Windows (x64)** is the platform in daily use, and the only one tested.
+**Windows (x64)** is the platform in daily use, and the only one the game has been played on.
 
 **Processor:** any 64-bit processor from about 2009 on (Intel Nehalem, AMD Bulldozer or newer). The
 program is built for the `x86-64-v2` level (SSE4.2, POPCNT) and will not start on older ones.
@@ -283,9 +283,13 @@ We have only ever played it on one PC (a 16-core processor and a high-end graphi
 How it runs on an ordinary machine is not known yet; a test on a mid-range PC is planned before anything
 is called ready for others.
 
-**Linux and macOS: support exists in parts.** Nobody working on the project has a Linux machine or a Mac, so
-we have tested neither on real hardware. Read this as "may work, expect problems". A proper Mac version is
-planned after the first Windows release.
+**Linux: a port is underway** (since 20 December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti) the code
+builds, a test game between two AIs plays out exactly as on Windows, and the game's window opens. Not tried
+there yet: the main menu, a game played by hand, sound. There is no Linux download, and no date for one; the
+first release is for Windows.
+
+**macOS: support exists in parts.** Nobody working on the project has a Mac yet, so we have not tested it on
+one. Read this as "may work, expect problems". A proper Mac version is planned after the first Windows release.
 
 - **A Mac player's report** (December 2026, [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17),
   by axisrow, who also found and fixed what kept the game from building there): on a 14-inch MacBook Pro with an M5 chip and 24 GB the game
@@ -325,15 +329,15 @@ The engine is MIT licensed, and anyone who wants to build on it is welcome to.
 
 ### Linux and macOS
 
-Nobody on the project has a Linux machine or a Mac, so expect problems (see [Platforms](#platforms)). The
-simulation without a picture is built with one of these:
+Expect problems: the Linux port has just begun, and nobody on the project has a Mac yet (see [Platforms](#platforms)).
+The simulation without a picture is built with one of these:
 
     python3 -m pip install ziglang==0.16.0 && python3 tools/build_zig.py     makes build-zig/moho64
     cmake -B build -G Ninja && cmake --build build                           makes build/moho64 (GCC or Clang)
     ./build.sh                                                               makes build-sh/moho64, without CMake
 
-`build.sh` was rewritten on 11 December 2026. So far it has only been checked from Windows, where it makes the
-Linux program with Zig; it has not been tried with GCC or Clang on Linux itself.
+`build.sh` was tried on Linux itself on 20 December 2026, with GCC 13.3 on Zorin OS 18 and Ubuntu 24.04: it builds, and
+a test game of 9,000 ticks plays out exactly as on Windows. Clang and the two other ways have not been tried there.
 
 The game with its interface needs SDL 3 and is built with `python3 ui/build_ui.py`; details are in
 [docs/ui-platforms.md](ui-platforms.md). What the Mac player installed for it (SDL 3, the Vulkan loader, MoltenVK and

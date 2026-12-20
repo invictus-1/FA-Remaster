@@ -15,7 +15,8 @@
 //   LastGame.SCFAReplay  the game being played or last played, as far as it is written (its own format, untouched)
 //   game.prefs         the preferences file, the profiles' names written "<profile name>"
 // In the text files the user's own folder (C:\Users\<name>, in any case and with either slash) is written
-// "<user folder>", and the profiles' names "<profile name>" (MaskProfileWords: Chris, 2026-12-04): a report may be
+// "<user folder>" (on Linux also the name in /media/<name> and users/<name>: "<user name>"), and the profiles' names
+// "<profile name>" (MaskProfileWords: Chris, 2026-12-04): a report may be
 // passed around. Nothing is sent anywhere: the file stays on the PC until the player
 // passes it on. moho64ui_Report([note [, onDesktop]]) -> the zip's file | nil, why (the same, for a script; with
 // onDesktop the zip goes onto the Desktop: the report by hand, /moho64ui/lua/report.lua, 2026-11-20).
@@ -48,6 +49,8 @@
 #endif
 #include <windows.h>
 #else
+#include <pwd.h>
+#include <unistd.h>
 extern char** environ;
 #endif
 
@@ -150,7 +153,15 @@ const HomeForms& Home() {
       }
     }
 #else
-    if (const char* h = std::getenv("HOME")) add(h);
+    // (and the folder's other names: where a link in it leads, "/var/home/..." for "/home/...", which the program's own
+    // place is told as, and the one the system has for the user)
+    std::error_code ec;
+    if (const char* h = std::getenv("HOME"); h && *h) {
+      add(h);
+      const std::filesystem::path real = std::filesystem::canonical(PathOf(h), ec);
+      if (!ec) add(TextOf(real));
+    }
+    if (const passwd* who = getpwuid(getuid()); who && who->pw_dir) add(who->pw_dir);
 #endif
     return f;
   }();
@@ -171,11 +182,31 @@ bool NameGoesOn(unsigned char next, unsigned char afterNext) {
   return next == '.' && std::isalnum(afterNext) != 0;
 }
 
+// (Linux) The folders besides the home folder that carry the user's name: "/media/<name>", where removable and second
+// disks are mounted (Debian's and Ubuntu's; the others' "/run/media/<name>" ends in it: a game on a second disk puts it
+// into every path of the log), and "/users/<name>" of a Wine folder ("drive_c/users/<name>"). None elsewhere.
+const std::vector<std::string>& NamedFolders() {
+  static const std::vector<std::string> folders = []() -> std::vector<std::string> {
+#ifdef __linux__
+    const passwd* who = getpwuid(getuid());
+    std::string name = who && who->pw_name ? who->pw_name : "";
+    if (const char* user = std::getenv("USER"); name.empty() && user) name = user;
+    if (!name.empty() && name.find('/') == std::string::npos) return {"/media/" + name, "/users/" + name};
+#endif
+    return {};
+  }();
+  return folders;
+}
+
 // The user's own folder in a text, in each of its narrow forms, ASCII letters in any case and with either slash, made
-// "<user folder>".
+// "<user folder>"; in the other folders that carry the user's name, the name "<user name>".
 std::string ShortenUserFolder(const std::string& text) {
   std::string now = text;
-  for (const std::string& h : Home().narrow) {
+  std::vector<std::string> folders = Home().narrow;
+  const size_t homes = folders.size();
+  folders.insert(folders.end(), NamedFolders().begin(), NamedFolders().end());
+  for (size_t f = 0; f < folders.size(); ++f) {
+    const std::string& h = folders[f];
     std::string out;
     out.reserve(now.size());
     for (size_t i = 0; i < now.size();) {
@@ -186,7 +217,7 @@ std::string ShortenUserFolder(const std::string& text) {
         match = !NameGoesOn(static_cast<unsigned char>(now[n]), n + 1 < now.size() ? static_cast<unsigned char>(now[n + 1]) : 0);
       }
       if (match) {
-        out += "<user folder>";
+        out += f < homes ? "<user folder>" : h.substr(0, h.rfind('/') + 1) + "<user name>";
         i += h.size();
       } else {
         out.push_back(now[i++]);
@@ -600,7 +631,7 @@ std::string MaskProfileWords(const std::string& text, const std::vector<std::str
   }
   if (list.empty()) return text;
   std::sort(list.begin(), list.end(), [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
-  static const std::string kMarks[] = {"<user folder>", "<profile name>"};
+  static const std::string kMarks[] = {"<user folder>", "<user name>", "<profile name>"};
   std::string out;
   out.reserve(text.size());
   for (size_t i = 0; i < text.size();) {
@@ -783,8 +814,26 @@ std::filesystem::path DumpOf(const std::filesystem::path& log) {
   return {};
 }
 
-// The newest log older than `now` in the same folder whose run crashed (a dump beside it), "" when none: so that a
-// report made a start or two after the crash still has it (the logs folder keeps the newest ten).
+// Whether a kept log's run crashed: a dump beside it; where no dump is written (not Windows) the crash's own lines in it.
+bool RunCrashed(const std::filesystem::path& log) {
+  if (!DumpOf(log).empty()) return true;
+#ifdef _WIN32
+  return false;
+#else
+  // (the crash's lines are the last of such a log: its end is enough, however long it is)
+  std::ifstream f(log, std::ios::binary);
+  f.seekg(0, std::ios::end);
+  const std::streamoff size = f.tellg(), most = 256 * 1024;
+  if (size <= 0) return false;
+  std::string end(static_cast<size_t>(std::min(size, most)), '\0');
+  f.seekg(size - static_cast<std::streamoff>(end.size()));
+  f.read(end.data(), static_cast<std::streamsize>(end.size()));
+  return end.find("error: crash: ") != std::string::npos;
+#endif
+}
+
+// The newest log older than `now` in the same folder whose run crashed, "" when none: so that a report made a start or
+// two after the crash still has it (the logs folder keeps the newest ten).
 std::filesystem::path LastCrashedBefore(const std::filesystem::path& now) {
   std::error_code ec;
   std::filesystem::path best;
@@ -794,7 +843,7 @@ std::filesystem::path LastCrashedBefore(const std::filesystem::path& now) {
     const std::string name = Name(e.path());
     if (name.rfind("moho64ui_", 0) != 0 || e.path().extension() != ".log") continue;
     if (std::filesystem::equivalent(e.path(), now, ec)) continue;
-    if (name < Name(now) && name > bestName && !DumpOf(e.path()).empty()) bestName = name, best = e.path();
+    if (name < Name(now) && name > bestName && RunCrashed(e.path())) bestName = name, best = e.path();
   }
   return best;
 }
@@ -809,7 +858,7 @@ bool ClosedInOrder(const std::string& log);
 // holds none of it.
 bool EndedFrozen(const std::string& log, double* since, double* atLeast, std::string* part);  // (below)
 std::string Glance(const std::string& log, const std::string& part, bool running = false) {
-  std::vector<std::string> machine, fault, events, commands, bad, frames, stalls;
+  std::vector<std::string> machine, fault, events, commands, bad, frames, stalls, frozen;
   // (an event's kind: the word after "info: moho64ui: event" and the seconds)
   auto kindOf = [](const std::string& line) {
     size_t at = line.find_first_not_of(' ', 22);
@@ -841,8 +890,13 @@ std::string Glance(const std::string& log, const std::string& part, bool running
     else if (begins(line, "info: moho64ui: no frame for ") || begins(line, "info: moho64ui: still no frame after ") ||
              begins(line, "info: moho64ui: frames again") || begins(line, "info: moho64ui: the main loop went on") ||
              begins(line, "warning: moho64ui: freeze: the simulation's beat ") || begins(line, "info: moho64ui: the simulation's beat ") ||
-             begins(line, "info: moho64ui: freeze: dump written "))
+             begins(line, "info: moho64ui: freeze: dump written ") || begins(line, "info: moho64ui: freeze: every thread's frames"))
       keepLast(stalls, line.substr(16), 8);
+    else if (begins(line, "error: moho64ui: freeze: thread ")) {
+      // (Linux: the threads' frames, written as a crash's lines are; the standing thread is the first: up to 12 of its)
+      const std::string thread = line.substr(25, line.find(' ', 32) - 25);  // ("thread 1234")
+      if (frozen.empty() || (frozen.size() < 12 && frozen[0].compare(0, thread.size() + 1, thread + " ") == 0)) frozen.push_back(line.substr(25));
+    }
     else if (begins(line, "error: ") || begins(line, "warning: ")) keepLast(bad, line, 10);
     else if (line.find("moho64ui: long frame ") != std::string::npos || line.find("moho64ui: a long frame: ") != std::string::npos)
       keepLast(frames, line.substr(line.find("moho64ui: ") + 10), 5);
@@ -874,6 +928,7 @@ std::string Glance(const std::string& log, const std::string& part, bool running
   section("The last console commands (the game's scripts run many at a start):", commands);
   section("The last errors and warnings:", bad);
   section("The times without a frame (5 s or more: the freeze watch):", stalls);
+  section("Where the standing thread was (all threads' frames are in the log):", frozen);
   section("The last long frames:", frames);
   return out;
 }
@@ -1171,7 +1226,7 @@ std::filesystem::path NewestCrashDump(const std::filesystem::path& now) {
 // The player's Desktop (the automatic crash report's place: Chris, 2026-11-18, "Yes, on the Desktop"; his plan of
 // 2026-11-15: "if a crash occurs it post the details on desktop and the user can send it over"). MOHO64UI_REPORT_FOLDER
 // names another folder (the tests': never the lab's own Desktop). Windows: the shell's own answer (the Desktop may
-// lie in OneDrive); elsewhere $HOME/Desktop when there is one. "" when none is found.
+// lie in OneDrive); elsewhere the desktop's own list of folders, else $HOME/Desktop when there is one. "" when none is found.
 std::filesystem::path DesktopFolder() {
   if (const char* named = std::getenv("MOHO64UI_REPORT_FOLDER"); named && *named) return PathOf(named);
 #ifdef _WIN32
@@ -1187,11 +1242,33 @@ std::filesystem::path DesktopFolder() {
   return found;
 #else
   std::error_code ec;
-  if (const char* home = std::getenv("HOME")) {
-    const std::filesystem::path desktop = PathOf(home) / "Desktop";
-    if (std::filesystem::is_directory(desktop, ec)) return desktop;
+  const char* home = std::getenv("HOME");
+  if (!home || !*home) return {};
+  // (the folder is named in the system's language, "Schreibtisch": the desktop's own list of folders says which,
+  // freedesktop.org's user-dirs.dirs, a line XDG_DESKTOP_DIR="$HOME/Schreibtisch" or an absolute path in quotes, a
+  // backslash before a quote, a dollar or a backslash; the home folder itself there means: no Desktop)
+  const char* config = std::getenv("XDG_CONFIG_HOME");
+  std::string list;
+  if (ReadWhole((config && *config ? PathOf(config) : PathOf(home) / ".config") / "user-dirs.dirs", &list)) {
+    std::istringstream lines(list);
+    for (std::string line; std::getline(lines, line);) {
+      const size_t at = line.find_first_not_of(" \t");
+      static const std::string kKey = "XDG_DESKTOP_DIR=\"";
+      if (at == std::string::npos || line.compare(at, kKey.size(), kKey) != 0) continue;
+      std::string value;
+      for (size_t i = at + kKey.size(); i < line.size() && line[i] != '"'; ++i) {
+        if (line[i] == '\\' && i + 1 < line.size()) ++i;
+        value.push_back(line[i]);
+      }
+      std::filesystem::path named;
+      if (value.rfind("$HOME", 0) == 0 && (value.size() == 5 || value[5] == '/')) named = PathOf(home + value.substr(5));
+      else if (!value.empty() && value[0] == '/') named = PathOf(value);
+      if (!named.empty() && std::filesystem::equivalent(named, PathOf(home), ec)) return {};
+      if (!named.empty() && std::filesystem::is_directory(named, ec)) return named;
+    }
   }
-  return {};
+  const std::filesystem::path desktop = PathOf(home) / "Desktop";
+  return std::filesystem::is_directory(desktop, ec) ? desktop : std::filesystem::path();
 #endif
 }
 
@@ -1249,6 +1326,23 @@ bool HeldOpenElsewhere(const std::filesystem::path& file) {
   const HANDLE h = CreateFileW(file.wstring().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
   CloseHandle(h);
+#elif defined(__linux__)
+  // (the files the user's other programs hold open, as the system lists them: the links in /proc/<process>/fd, only read
+  // and never followed, since one may lead to a network disk that does not answer; another user's are not readable and
+  // hold no log of ours)
+  std::error_code ec, each;
+  const std::filesystem::path wanted = std::filesystem::canonical(file, ec);
+  if (ec) return false;
+  const std::string self = std::to_string(getpid());
+  for (std::filesystem::directory_iterator p("/proc", ec), end; !ec && p != end; p.increment(ec)) {
+    const std::string number = Name(p->path());
+    if (number.find_first_not_of("0123456789") != std::string::npos || number == self) continue;
+    each.clear();
+    for (std::filesystem::directory_iterator f(p->path() / "fd", each), none; !each && f != none; f.increment(each)) {
+      std::error_code gone;
+      if (std::filesystem::read_symlink(f->path(), gone) == wanted) return true;
+    }
+  }
 #else
   (void)file;
 #endif
@@ -1304,6 +1398,18 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
     what = "a crash";
     sentence = "The game stopped with a fault the last time it ran.";
   }
+#ifndef _WIN32
+  // (no dump is written there: the crash is known by its log, the newest kept one with a crash's lines, whatever else that
+  // log says: a fault in the program's last moments comes after "closed in order", and a program whose memory the
+  // system is still writing out holds its log open)
+  std::filesystem::path crashed = DefaultLogName(PathOf(log)) ? LastCrashedBefore(PathOf(log)) : RunBefore(PathOf(log));
+  if (!crashed.empty() && !RunCrashed(crashed)) crashed.clear();
+  if (!crashed.empty() && !reported("crash " + stamp(crashed))) {
+    identity = "crash " + stamp(crashed);
+    what = "a crash";
+    sentence = crashed == RunBefore(PathOf(log)) ? "The game stopped with a fault the last time it ran." : "The game stopped with a fault in an earlier run.";
+  }
+#endif
   // (2) else the run before this one, when it did not close in order (see MarksItsEnd)
   if (identity.empty()) {
     const std::filesystem::path before = RunBefore(PathOf(log));
@@ -1326,11 +1432,13 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
         identity = "not closed " + stamp(before);
         what = "a run that did not close in order";
         sentence = "The game did not close properly the last time it ran (a freeze, a forced close, or the PC going off).";
+#ifdef _WIN32
       } else if (DumpOf(before).empty() && (DefaultLogName(PathOf(log)) || dump.empty())) {
         // (a fault whose dump could not be written: its log's crash lines are all there is, and worth a report)
         identity = "not closed " + stamp(before);
         what = "a crash whose dump could not be written";
         sentence = "The game stopped with a fault the last time it ran.";
+#endif
       }
     }
   }
@@ -1554,7 +1662,11 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
             (profiles.empty() ? std::string(" (the preferences\nname no profile)")
                               : " (in game.prefs\nevery string that is one, " + std::to_string(profileStrings) + " place(s); in the logs, warnings.txt and this file every whole\n"
                                 "word that is one, of 3 letters or more, " + std::to_string(profileWords) + " place(s))") +
-            "; in the dumps both are masked with '_'.\nThe replay keeps the players' names (above). Nothing else is changed.\n"
+            "; in the dumps both are masked with '_'.\n"
+#ifdef __linux__
+            "In the other folders that carry the user's name (/media/<name>, a Wine folder's users/<name>) the name is written <user name>.\n"
+#endif
+            "The replay keeps the players' names (above). Nothing else is changed.\n"
             "Nothing was sent anywhere: this file stays on this PC until you pass it on yourself.\n";
   zip.Add("README.txt", readme);
 
@@ -1630,6 +1742,7 @@ int l_ReportPicture(lua_State* L) {
 // MOHO64UI_REPORT_FOLDER) are written, listed and read: a script cannot name another place.
 //   "write", text -> the file written (FA_Remastered_settings_<date>_<time>.txt) | nil, why
 //   "list"        -> { { name = "FA_Remastered_settings_....txt", when = "2026-11-27 17:50" }, ... } newest first, 12 at most
+//                    (and, where the system names no Desktop, the folder used instead)
 //   "read", name  -> the file's text (256 KB at most) | nil, why
 int l_SettingsFile(lua_State* L) {
   const std::string what = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
@@ -1638,7 +1751,10 @@ int l_SettingsFile(lua_State* L) {
     lua_pushstring(L, why.c_str());
     return 2;
   };
-  const std::filesystem::path folder = DesktopFolder();
+  std::filesystem::path folder = DesktopFolder();
+#ifndef _WIN32
+  if (const char* home = std::getenv("HOME"); folder.empty() && home && *home) folder = PathOf(home);  // (a desktop without such a folder)
+#endif
   if (folder.empty()) return fail("this PC names no Desktop folder");
   static const std::string head = "FA_Remastered_settings", tail = ".txt";
   auto ours = [](const std::string& name) {
@@ -1687,6 +1803,7 @@ int l_SettingsFile(lua_State* L) {
       lua_rawset(L, -3);
       lua_rawseti(L, -2, ++i);
     }
+    if (DesktopFolder().empty()) return lua_pushstring(L, TextOf(folder).c_str()), 2;
     return 1;
   }
   if (what == "read") {
@@ -1734,7 +1851,7 @@ void ReadNoteLine(std::string line, ReportFacts* facts) {
     }
   }
   // (a report without a note says "none (...)": WriteReportInto)
-  if (line.rfind("none (", 0) == 0 && line.back() == ')') line.clear();
+  if (line.rfind("none (the console's remaster_report ", 0) == 0 || line.rfind("none (remaster_report ", 0) == 0) line.clear();
   facts->note = line;
 }
 
@@ -1778,7 +1895,8 @@ bool SameFile(const std::string& a, const std::string& b) {
 // moho64ui_ReportFile(what, ...): the reports on the Desktop (in tests: MOHO64UI_REPORT_FOLDER), as l_SettingsFile has
 // its files: only zips named remaster_report_*.zip in that folder are listed and read; a script cannot name another.
 //   "list"         -> { { name, when = "2026-11-28 15:04", note = <the note or "">, asked = <seconds> | nil,
-//                     replay = <it holds LastGame.SCFAReplay> }, ... } newest first, 12 at most
+//                     replay = <it holds LastGame.SCFAReplay> }, ... } newest first, 12 at most (and, where the system names no
+//                     Desktop, the folder used instead)
 //   "open", name   -> the report's game extracted to <the preferences' folder>/reports/opened/<the zip's name without
 //                     .zip>.SCFAReplay (an older copy of that name written over), its file | nil, why. Kept as the
 //                     report opened last, for "opened".
@@ -1813,7 +1931,9 @@ int l_ReportFile(lua_State* L) {
     }
     return 1;
   }
-  const std::filesystem::path folder = DesktopFolder();
+  std::filesystem::path folder = DesktopFolder();
+  // (without a Desktop the reports lie in the game's own folder of them: l_Report)
+  if (const std::string& prefs = UserState::From(L)->config().prefsFile; folder.empty() && !prefs.empty()) folder = PathOf(prefs).parent_path() / "reports";
   if (folder.empty()) return fail("this PC names no Desktop folder");
   static const std::string head = "remaster_report_", tail = ".zip";
   auto ours = [](const std::string& name) {
@@ -1868,6 +1988,7 @@ int l_ReportFile(lua_State* L) {
       }
       lua_rawseti(L, -2, ++i);
     }
+    if (DesktopFolder().empty()) return lua_pushstring(L, TextOf(folder).c_str()), 2;
     return 1;
   }
   if (what == "open") {

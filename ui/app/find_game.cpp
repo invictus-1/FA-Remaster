@@ -1,0 +1,206 @@
+// find_game.cpp - see find_game.h.
+#include "app/find_game.h"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+
+#include "core/hostfs.h"
+
+namespace moho::ui {
+namespace {
+
+constexpr const char* kGameBelowLibrary = "/steamapps/common/Supreme Commander Forged Alliance";
+
+// The game's own packed files (.scd) are there: a game taken off again can leave its folders behind.
+bool HasGame(const std::string& folder) {
+  if (folder.empty()) return false;
+  for (const std::string& name : hostfs::ListDirectory(folder + "/gamedata")) {
+    const std::string lower = hostfs::ToLower(name);
+    if (lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".scd") == 0) return true;
+  }
+  return false;
+}
+
+// Whether `folder` is `inside` itself or holds it: a path that may never be made to stand for another folder.
+bool Holds(const std::string& folder, const std::string& inside) {
+  const std::string f = hostfs::ToLower(hostfs::CleanPath(folder)), i = hostfs::ToLower(hostfs::CleanPath(inside));
+  if (f.empty() || f == "/") return true;
+  return i.compare(0, f.size(), f) == 0 && (i.size() == f.size() || i[f.size()] == '/');
+}
+
+bool HasPackedFiles(const std::string& folder) {
+  for (const std::string& name : hostfs::ListDirectory(folder)) {
+    const std::string lower = hostfs::ToLower(name);
+    if (lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".nx2") == 0) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+std::string DefaultFafFolder(const std::string& home) { return home + "/.faforever"; }
+
+std::string WithHome(const std::string& path, const std::string& home) {
+  for (const char* lead : {"~", "$HOME", "${HOME}"}) {
+    const std::string_view l = lead;
+    if (path.compare(0, l.size(), l) == 0 && (path.size() == l.size() || path[l.size()] == '/')) return home + path.substr(l.size());
+  }
+  return path;
+}
+
+bool ReadLuaPath(std::string_view lua, std::string_view name, std::string* out) {
+  if (lua.substr(0, 3) == "\xEF\xBB\xBF") lua.remove_prefix(3);  // (a mark some editors put first)
+  for (size_t p = 0; p < lua.size();) {
+    const size_t e = std::min(lua.find('\n', p), lua.size());
+    const std::string_view line = lua.substr(p, e - p);
+    p = e + 1;
+    auto skip = [&line](size_t i) { return std::min(line.find_first_not_of(" \t\r", i), line.size()); };
+    size_t i = skip(0);
+    if (line.substr(i, 2) == "--") continue;
+    if (line.substr(i, 6) == "local ") i = skip(i + 6);
+    if (line.substr(i, name.size()) != name) continue;
+    i = skip(i + name.size());
+    if (line.substr(i, 1) != "=") continue;
+    i = skip(i + 1);
+    if (i >= line.size()) continue;
+    std::string value;
+    const char quote = line[i];
+    if (quote == '"' || quote == '\'') {
+      size_t k = i + 1;
+      for (; k < line.size() && line[k] != quote; ++k) {
+        if (line[k] == '\\' && k + 1 < line.size()) ++k;  // (\\ and \" : a path holds no other)
+        value += line[k];
+      }
+      if (k >= line.size()) continue;  // (never closed)
+    } else if (line.substr(i, 2) == "[[") {
+      const size_t end = line.find("]]", i + 2);
+      if (end == std::string_view::npos) continue;
+      value = std::string(line.substr(i + 2, end - i - 2));
+    } else {
+      continue;
+    }
+    if (value.empty()) continue;
+    *out = value;
+    return true;
+  }
+  return false;
+}
+
+std::vector<std::string> LibrariesIn(std::string_view vdf) {
+  // The file is quoted words and braces: `"path" "/mnt/games/SteamLibrary"`; until 2021 `"1" "/mnt/games/SteamLibrary"`.
+  std::vector<std::string> libraries;
+  std::string key;
+  bool haveKey = false;
+  for (size_t i = 0; i < vdf.size(); ++i) {
+    if (vdf[i] == '{' || vdf[i] == '}') haveKey = false;
+    if (vdf[i] != '"') continue;
+    std::string word;
+    for (++i; i < vdf.size() && vdf[i] != '"'; ++i) {
+      if (vdf[i] == '\\' && i + 1 < vdf.size()) ++i;
+      word += vdf[i];
+    }
+    if (!haveKey) {
+      key = word;
+      haveKey = true;
+      continue;
+    }
+    haveKey = false;
+    const bool number = !key.empty() && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+    if ((hostfs::ToLower(key) == "path" || number) && !word.empty() && word[0] == '/') libraries.push_back(word);
+  }
+  return libraries;
+}
+
+std::vector<std::string> SteamLibraries(const std::string& home, const std::string& dataHome) {
+  namespace fs = std::filesystem;
+  std::vector<std::string> libraries, seen;
+  auto add = [&](const std::string& folder) {
+    if (!hostfs::IsDirectory(folder + "/steamapps")) return;
+    // (~/.steam/steam is a link to the same folder: each counts once)
+    std::error_code error;
+    const std::string there = hostfs::Resolve(folder);
+    const auto real = fs::canonical(fs::path(std::u8string(there.begin(), there.end())), error).u8string();
+    const std::string one = error ? there : std::string(real.begin(), real.end());
+    if (std::find(seen.begin(), seen.end(), one) != seen.end()) return;
+    seen.push_back(one);
+    libraries.push_back(folder);
+  };
+  std::vector<std::string> steams;
+  if (!dataHome.empty()) steams.push_back(dataHome + "/Steam");
+  for (const char* below : {"/.local/share/Steam", "/.steam/steam", "/.steam/root", "/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+                            "/snap/steam/common/.local/share/Steam", "/Library/Application Support/Steam"})
+    steams.push_back(home + below);
+  for (const std::string& steam : steams) {
+    add(steam);
+    for (const char* list : {"/steamapps/libraryfolders.vdf", "/config/libraryfolders.vdf"})
+      if (const auto text = hostfs::ReadFile(steam + list))
+        for (const std::string& library : LibrariesIn(*text)) add(library);
+  }
+  return libraries;
+}
+
+FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome) {
+  FoundGame found;
+  found.faf = faf.empty() ? DefaultFafFolder(home) : WithHome(faf, home);
+  if (!hostfs::IsFile(found.faf + "/bin/init_faf.lua")) {
+    found.problem = "FA Remastered needs Forged Alliance Forever (FAF) on this PC, started at least once, and did not find it in\n" + found.faf +
+                    "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again."
+                    " If FAF lies in another folder, name that folder in the file install.cfg beside the program, in a line\nfaf = <folder>";
+    return found;
+  }
+  std::string written;
+  const auto lua = hostfs::ReadFile(found.faf + "/fa_path.lua");
+  if (!lua || !ReadLuaPath(*lua, "fa_path", &written)) {
+    found.problem = "FAF's file " + found.faf + "/fa_path.lua, which names the game's folder, is missing or empty.\n\nStart FAF and open any game or replay in it once, then start FA Remastered again.";
+    return found;
+  }
+  if (!HasPackedFiles(found.faf + "/gamedata")) {
+    found.problem = "FAF's folder " + found.faf + "/gamedata has no game files (.nx2).\n\nStart FAF and open any game or replay in it once, so that it fetches them, then start FA Remastered again.";
+    return found;
+  }
+
+  if (HasGame(written)) {
+    found.game = written;
+    found.how = "fa_path.lua names it";
+  } else if (written[0] == '/' && HasGame(home + written)) {
+    found.game = home + written;
+    found.how = "fa_path.lua names it without the home folder";
+  } else if (written.size() > 3 && (written[0] == 'Z' || written[0] == 'z') && written[1] == ':' && HasGame(written.substr(2))) {
+    found.game = written.substr(2);  // (Wine's drive Z: is this PC's whole disk)
+    found.how = "fa_path.lua names it as Wine does";
+  } else {
+    for (const std::string& library : SteamLibraries(home, dataHome))
+      if (HasGame(library + kGameBelowLibrary)) {
+        found.game = library + kGameBelowLibrary;
+        found.how = "in a Steam library; fa_path.lua names " + written + ", which is not here";
+        break;
+      }
+  }
+  // (a path that holds the game's own folder, FAF's or the home folder cannot stand for another one: all that lies in it
+  // would be looked for there)
+  auto mapped = [&](const std::string& from, const std::string& to) {
+    if (from == to) return true;
+    if (Holds(from, to) || Holds(from, found.faf) || Holds(from, home)) return false;
+    found.maps.emplace_back(from, to);
+    return true;
+  };
+  if (!found.game.empty() && !mapped(written, found.game)) {
+    found.problem = "FAF's file fa_path.lua names the folder\n" + written + "\nas the game's, and the game is in\n" + found.game +
+                    "\n\nChoose that folder in FAF's settings and open any game or replay in FAF once, then start FA Remastered again.";
+    found.game.clear();
+    return found;
+  }
+  if (found.game.empty()) {
+    found.problem = "Forged Alliance was not found. FAF's file fa_path.lua names the folder\n" + written +
+                    "\nwhich has no game in it, and no Steam library of yours has the game.\n\nInstall Supreme Commander: Forged Alliance, "
+                    "choose its folder in FAF's settings and open any game or replay in FAF once, then start FA Remastered again.";
+    return found;
+  }
+  std::string vault;
+  if (ReadLuaPath(*lua, "custom_vault_path", &vault) && vault[0] == '/' && !hostfs::IsDirectory(vault) && hostfs::IsDirectory(home + vault))
+    mapped(vault, home + vault);
+  return found;
+}
+
+}  // namespace moho::ui
