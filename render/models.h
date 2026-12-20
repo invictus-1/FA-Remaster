@@ -337,7 +337,9 @@ class ModelCache {
   // MountRemasters), at the shell blueprint's scale. nullptr where it made none for that unit: the shell's usual model then.
   const Model* ShotByUnit(const std::string& blueprintPath, const std::string& unit);
   // [byunit] The same folder's version of an emitter or trail a shell makes (`effect`, the path the script names), as a path
-  // to read ("/remastered/projectiles/<id>/by_unit/<unit>/<file>"); "" where there is none.
+  // to read ("/remastered/projectiles/<id>/by_unit/<unit>/<file>"); "" where there is none. Asked for what it makes in flight and
+  // [hitown] for its hit (FrameEffectEvent::shot), so one shell and one unit choose together; two shells of one unit, and one
+  // shell of two units, may each have their own version of one emitter.
   std::string ShotEffectByUnit(const std::string& blueprintPath, const std::string& effect, const std::string& unit);
   // [unitfx] An emitter as one unit has it (`unit`, its blueprint id; `effect`, the path the script names), in the
   // remastered look: the visuals track's file of the same name in a folder by_unit/<unit> beside where the emitter

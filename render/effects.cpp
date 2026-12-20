@@ -644,6 +644,11 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
           }
           if (!own.empty()) e.blueprint = std::move(own);
         }
+      } else if (event.shot && event.shotBy && event.shot < frame.blueprints->size() && event.shotBy < frame.blueprints->size()) {
+        // [hitown] a shell in no list any more: what its hit makes, from the same folder. Only from there, not from the
+        // unit's own folder ([unitfx]): that one holds its death's pieces, larger, and hits play several of the same names.
+        std::string own = models_->ShotEffectByUnit((*frame.blueprints)[event.shot], event.blueprint, (*frame.blueprints)[event.shotBy]);
+        if (!own.empty()) e.blueprint = std::move(own);
       }
     // [unitfx] an emitter made on or at a unit as that unit has it, where the visuals track made one (ModelCache::
     // EmitterByUnit): the pieces every unit's death plays, larger for an experimental, its script untouched. Before
@@ -674,6 +679,9 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
              (p.launcher && p.launcher < frame.blueprints->size() ? (*frame.blueprints)[p.launcher] : std::string("no unit"));
       } else if (entityAt_.count(event.entity)) {
         on = "a script's entity";
+      } else if (event.shot && event.shot < frame.blueprints->size()) {  // [hitown]
+        on = "gone projectile " + (*frame.blueprints)[event.shot] + " of " +
+             (event.shotBy && event.shotBy < frame.blueprints->size() ? (*frame.blueprints)[event.shotBy] : std::string("no unit"));
       } else {
         on = "something in no list";
       }

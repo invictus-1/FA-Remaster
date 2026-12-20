@@ -212,6 +212,10 @@ struct FrameEffectEvent {
   // Create: whose faction's effects it plays in the remastered look, when the one who made it says so
   // (the effects stand); "": as the thing it is made on or at is (Effects).
   std::string faction;
+  // [hitown] Create on a shell (a projectile): its blueprint and the blueprint id of the unit that fired it, indices into
+  // Frame::blueprints (0: not a shell's, or not known). Said here because a shell's hit is made by its script at the start of
+  // the beat after it struck, and it is gone from that beat's list by then: no frame could say whose hit it was.
+  uint32_t shot = 0, shotBy = 0;
   // [devicelost] Given again to a world made anew after the graphics device was lost (Effects::Keep): what it made is
   // made as it was, but it is no news - a scorch laid again is no explosion (no blast's wave, dust or burn).
   bool replayed = false;
