@@ -187,7 +187,7 @@ mod from the player's own mods folder. M28AI is licensed CC BY-NC-SA 4.0 (attrib
 share-alike). The engine is MIT; `mods/m28-variant/` is a modified version of M28AI by maudlin27
 (https://github.com/maudlin27/M28AI), under CC BY-NC-SA 4.0, non-commercial. It is a separate component
 with its own licence (M28's LICENSE, unchanged, is in that folder, and its README lists every change); it
-makes the same decisions as M28AI, only faster. No M28 code is in the engine or any other part of this
+plays as M28AI does, only faster, but for a few marked changes to its decisions. No M28 code is in the engine or any other part of this
 repository.
 
 Supreme Commander and Forged Alliance are trademarks of their owners.

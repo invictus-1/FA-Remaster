@@ -15,11 +15,14 @@ This folder is a **modified version of M28AI**, the AI for Supreme Commander: Fo
   utilities under the MIT licence (`lua/AI/Steam/`, `lua/AI/LOUD/`, parts of `lua/AI/M28Utilities.lua`) and code
   copied from FAF and Gas Powered Games. Their headers are kept as they were, and that code keeps its own terms.
 
-## What was changed (FA Remastered, 2026-10-21 to 2026-10-23)
+## What was changed (FA Remastered, since 2026-10-21)
 
-The aim of every change: the same AI making the same decisions, only faster. Tested by playing the same games with
-the original M28AI v326 and with this variant in FA Remastered and comparing the whole game state every beat
-(identical).
+The aim of nearly every change: the same AI making the same decisions, only faster. Tested by playing the same games
+with the original M28AI v326 and with this variant in FA Remastered and comparing the whole game state every beat
+(identical). Points 11 to 13 change decisions, each for the reason it gives; point 13 has a lobby option to turn it off.
+
+The game may run a copy of this folder that a program made (`tools/lean_mod.py`: named constants written as their
+values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` in such a copy says so.
 
 1. **Name and paths.** The folder is `mods/m28-variant`, so every import path `/mods/M28AI/...` in the Lua files
    reads `/mods/m28-variant/...` (58 files, nothing else changed in them). `mod_info.lua` has its own uid and name
