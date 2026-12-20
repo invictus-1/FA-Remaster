@@ -236,7 +236,8 @@ def stage_m28(src, stage):
     repository's files of it alone, into <stage>/mods/m28-variant. Returns the number of files."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from lean_mod import LeanError, refresh
-    with tempfile.TemporaryDirectory(prefix="m28_", dir=os.path.dirname(os.path.abspath(stage))) as work:
+    with tempfile.TemporaryDirectory(prefix="m28_", dir=os.path.dirname(os.path.abspath(stage)),
+                                     ignore_cleanup_errors=True) as work:
         own, lean = os.path.join(work, "src", "m28-variant"), os.path.join(work, "out", "mods", "m28-variant")
         for rel in tracked_files(src):
             if "/tests/" in "/" + rel or os.path.splitext(rel)[1].lower() in (".pdb", ".o", ".obj"):

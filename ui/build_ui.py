@@ -368,10 +368,11 @@ def main():
     # same game, its scripts faster), in <out>/mods, where the program looks before the source tree (ui/app/main.cpp).
     if ROOT_TOOLS not in sys.path:
         sys.path.insert(0, ROOT_TOOLS)
-    from lean_mod import LeanError, refresh
+    from lean_mod import LeanError, NOTE, refresh
     try:
         if refresh(os.path.join(ROOT, "mods", "m28-variant"), os.path.join(a.out, "mods", "m28-variant")):
             print("build_ui: wrote the lean copy of mods/m28-variant")
+        os.utime(os.path.join(a.out, "mods", "m28-variant", NOTE))  # (checked now: main.cpp OlderThanItsSource goes by this time)
     except LeanError as e:  # (an old copy would play the old AI without a word)
         sys.exit(f"build_ui: {exe} is built, but {e}")
     print("build_ui: built " + exe)

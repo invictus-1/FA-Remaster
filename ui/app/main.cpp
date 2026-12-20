@@ -271,6 +271,28 @@ void AnswerSystemFolders(Options& o) {
 // (StartupHelpers::DISK_SetupDataAndSearchPaths 0x459de0, "protocols" at 0x45a45f; ui/REQUESTS.md, engine 52, in
 // main 4dc89612). Until 2026-11-09 the file ran a second time here for it (60-90 ms, its notes twice).
 
+// Whether `copy`, a mod's folder made by tools/lean_mod.py (it holds LEAN_COPY.txt, whose time is that of the build that
+// last made or checked it), was made before something in `source`, the mod's own folder, changed: a file or a folder in it
+// with a later time (an editor's and git's, whose names begin with a dot, aside). False where either is no such folder.
+bool OlderThanItsSource(const std::string& copy, const std::string& source) {
+  namespace fs = std::filesystem;
+  auto path = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
+  std::error_code error;
+  const fs::file_time_type made = fs::last_write_time(path(copy + "/LEAN_COPY.txt"), error);
+  if (error || !hostfs::IsFile(source + "/mod_info.lua") || hostfs::IsFile(source + "/LEAN_COPY.txt")) return false;
+  fs::recursive_directory_iterator it(path(source), error), end;
+  for (; !error && it != end; it.increment(error)) {
+    if (it->path().filename().u8string().starts_with(u8'.')) {
+      it.disable_recursion_pending();
+      continue;
+    }
+    std::error_code gone;
+    const fs::file_time_type changed = it->last_write_time(gone);
+    if (!gone && changed > made) return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -593,8 +615,17 @@ int main(int argc, char** argv) {
     modCandidates.push_back(dir + "/../mods");
   }
   if (!originalM28) {  // (see m28Variant)
-    for (const std::string& c : modCandidates)
-      if (m28Variant.empty() && hostfs::IsFile(c + "/m28-variant/mod_info.lua")) m28Variant = c + "/m28-variant";
+    for (size_t i = 0; i < modCandidates.size() && m28Variant.empty(); ++i) {
+      const std::string folder = modCandidates[i] + "/m28-variant";
+      if (!hostfs::IsFile(folder + "/mod_info.lua")) continue;
+      // (the copy a build made, with the folder it was made from beside it: never the older of the two)
+      if (i + 1 < modCandidates.size() && OlderThanItsSource(folder, modCandidates[i + 1] + "/m28-variant")) {
+        Logf(LogLevel::Warning, "moho64ui: %s was made before the last change of %s: the source folder is played (a build makes the copy again)",
+             hostfs::DisplayPath(folder).c_str(), hostfs::DisplayPath(modCandidates[i + 1] + "/m28-variant").c_str());
+        continue;
+      }
+      m28Variant = folder;
+    }
   }
   // Our fixes of other mods (fa-remaster/mods/<name>, each holding none of the mod's files: Chris's, e.g. Ultra
   // Shields' ESD Pulse): always mounted at /mods/<name>, so a game played with one and its replay find it; the
