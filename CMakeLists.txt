@@ -134,6 +134,9 @@ if(MINGW)
   target_link_options(moho64 PRIVATE -static)
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")  # at a fixed address: a saved game needs it, as on Windows below
+  target_link_options(moho64 PRIVATE -no-pie)
+endif()
 if(WIN32)  # the program always loads at its own address: a saved game needs it (tools/fixed_base.py)
   if(MSVC)
     target_link_options(moho64 PRIVATE /DYNAMICBASE:NO)

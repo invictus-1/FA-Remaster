@@ -7,7 +7,7 @@
 //   crash: frame 7 ntdll.dll+0x5a2c1
 // The frames are the faulting thread's return addresses as offsets in the image (frame 0 is the faulting
 // instruction itself), what `llvm-symbolizer --obj=<exe> --relative-address 0x<offset>` takes (with the .pdb beside
-// the exe), or `addr2line -e <exe>` on Linux. Then the log's buffer is flushed: without it a crash loses the last
+// the exe); on Linux `addr2line -e <program>` with the program's own base added (core/backtrace.h). Then the log's buffer is flushed: without it a crash loses the last
 // few KB of the log. The process then ends as it would have (the same exit code: 139 / 0xc0000005 in Git Bash).
 #pragma once
 
@@ -27,6 +27,26 @@ void InstallCrashHandler();
 //     window; the headless program never asks for it, a test run must not wait for a click).
 // Every crash also names the build: "crash: build <core/build_stamp.h>".
 void CrashSetReport(const char* logFile, const char* dumpFile, bool messageBox);
+
+// Linux: gives the calling thread a stack of its own for the crash handler, so that a stack overflow there is reported
+// too (InstallCrashHandler does it for its own thread only). Once per thread; the pool's workers and the thread that runs
+// the beats call it. Elsewhere it does nothing.
+void CrashGuardThread();
+
+// The calling thread's number, as CrashThreadFrames names it (Linux: gettid; Windows: GetCurrentThreadId; else 0).
+int CrashThisThread();
+
+// Every thread's return addresses, one line a frame, for a program that stands still or has crashed. Linux only (false
+// elsewhere: Windows writes a dump); needs InstallCrashHandler before. Callable from a thread that still runs and from
+// the crash handler; it takes no memory from the heap and no lock of ours (an unwinder older than glibc 2.35 takes the
+// loader's). `first` is the thread listed first (0: none). `line` must not wait for a lock that a thread standing still
+// may hold: LogEmergency, not Logf. For a program that may recover, once and only when it surely stands still.
+//   thread 1234 (moho64ui) frame 0 +0x1a2b3c          an offset in our program (core/backtrace.h)
+//   thread 1234 (moho64ui) frame 3 libc.so.6+0x98d61   in another module: its own address, as addr2line takes it
+//   thread 1240 (vk_worker) gave no answer in time; waits in futex_do_wait; system call 202 ...
+// Each thread is asked by a signal, all at once, and answers itself; timeoutMs is the longest wait for all of them
+// together. A thread that blocks signals (some drivers' do) never answers. false also while another call is at work.
+bool CrashThreadFrames(void (*line)(const char* text, void* ctx), void* ctx, int first, int timeoutMs);
 
 // The beat the crash line names (the running simulation's tick; the host sets it after each beat if it wants it
 // named, else "tick ?").
