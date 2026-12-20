@@ -9,6 +9,7 @@
 // the curves was read from the original program by the engine track (docs/engine-answers.md,
 // render 9), and particles.cpp follows that account.
 #pragma once
+#include <map>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -100,6 +101,8 @@ struct EmitterBlueprint {
   // (Particles::HotEmitters, the first time it is asked: -1 not known yet, 1 its glow is a hot colour, and that colour)
   mutable int warm = -1;
   mutable Vec3 warmColor;
+  std::string textureFile;      // [cardfade] the file its texture was read from (the effects' look chooses)
+  mutable int cutAtSides = -1;  // [cardfade] whether its texture's smoke is cut off at its frames' sides (-1: not measured yet)
   // Whether its file's name says it is a fire (flames, embers, something burning: a wreck's, a damaged unit's, a
   // napalm's), not a warm glow of something else (build sparks, a warp-in, an engine): Particles::Hot::fire.
   bool fire = false;
@@ -240,6 +243,10 @@ class Particles {
   // that it never reads darker than the air it hangs in (dark smoke excepted; particles.cpp, SmokeAirLight). Set by the
   // world each frame (World::smokeAirLight).
   bool airLight = false;
+  // [cardfade] (2026-12-20) Some of the original's smoke runs on to the side of its picture and stops there: against an even sky the
+  // card's straight sides showed (a Monkeylord's beam on its target in a storm, microwave_laser_end_03). Over 0: such a card fades
+  // out over this share of it at each side (0.15 is enough). 0: as it was drawn.
+  float cardFade = 0;
   // Before Draw, when the smoke's shadow is drawn first: drops what is over and hands the rest to the card (Draw
   // does it itself otherwise). Then the smoke as the sun sees it, into the current pass (the smoke's shadow map's,
   // smoke.h), with the map's view.
@@ -424,6 +431,8 @@ class Particles {
   float Random();  // 0..1
 
   gfx::Device* device_;
+  bool FadesAtSides(const EmitterBlueprint& bp);       // [cardfade]
+  std::map<std::string, bool> cutTextures_;            // [cardfade] textures measured already (file, frames, strips)
   const moho::Vfs* vfs_;
   TextureCache* textures_;
   gfx::Pipeline pipelines_[4];  // alpha, darkening, adding, premultiplied

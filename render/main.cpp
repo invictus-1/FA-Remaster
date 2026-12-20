@@ -710,6 +710,7 @@
 // --slab-fade <s>  [glitches] the UEF's build glow slab over a finished structure gone within s seconds (World::finishedSlabFade,
 //           0.4); 0: it lasts its six-second lifetime, as the original's
 // --sharpen <0..1>  [glitches] the last pass sharpens the picture (Post::sharpen; 0 none, as before; 0.5 suggested)
+// --card-fade <share>  [cardfade] smoke cut off at its picture's sides fades out over this share of its card (try 0.15; 0, the default: as drawn)
 // --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0: none)
 // --gate-seat <0|1>  [gateseat] the UEF support commander drawn in the middle of its gate's pad (1, World::padSeats) or where the game has it (0)
 // --gate-look <0|1>  [glitches] the quantum gate's field remastered (1, World::remasteredGate) or the original's texture (0)
@@ -1449,6 +1450,7 @@ struct Options {
   float slabFade = -1;                  // [glitches] --slab-fade
   float sharpen = -1;                   // [glitches] --sharpen
   int gateLook = -1;                    // [glitches] --gate-look
+  float cardFade = 0;                    // [cardfade] --card-fade
   float rayLightGroups = -1;             // [lightgroups] --ray-light-groups
   int gateSeat = -1;                    // [gateseat] --gate-seat
   bool pictureWindow = false;           // --picture-window
@@ -2222,6 +2224,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--slab-fade") o->slabFade = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--sharpen") o->sharpen = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--gate-look") o->gateLook = atoi(v);  // [glitches]
+    else if (a == "--card-fade") o->cardFade = static_cast<float>(atof(v));  // [cardfade]
     else if (a == "--ray-light-groups") o->rayLightGroups = static_cast<float>(atof(v));  // [lightgroups]
     else if (a == "--gate-seat") o->gateSeat = atoi(v);  // [gateseat]
     else if (a == "--lights") o->testLights = atoi(v);
@@ -3437,6 +3440,7 @@ int main(int argc, char** argv) {
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
+  world.cardFade = opt.cardFade;                // [cardfade]
   world.layersCut = opt.layersCut;              // [layercut]
   if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
     PutAstraAir(&world.air);
