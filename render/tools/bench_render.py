@@ -819,12 +819,16 @@ def cmd_compare(a):
           "On a busy PC, differences of a few per cent in the typical times are noise; the lowest times are steadier; the "
           "counts over 33 / 50 ms (the spikes) and the longest frame move by a frame or two from run to run even for the "
           "same exe." % (a.a, a.b), ""]
+    versions = []
     for folder, tag in [(a.a, "A"), (a.b, "B")]:
         try:
             first = open(os.path.join(folder, "meta.txt"), encoding="utf-8").read().splitlines()
             md.append("- %s: %s" % (tag, "; ".join(l for l in first if l.startswith(("exe:", "source:", "exe_sha1", "bench_render", "the machine before")))))
+            versions += [l.split()[2].rstrip(",") for l in first if l.startswith("bench_render.py version ")][:1]
         except OSError:
             pass
+    if len(set(versions)) > 1:
+        md += ["", "**These runs are of different versions of the bench (%s against %s): other looks were on, so the change says nothing.**" % tuple(versions)]
     md.append("")
     keys = [("processor", "low"), ("processor", "median"), ("processor", "p99"), ("processor", "p999"), ("processor", "max"),
             ("card", "low"), ("card", "median"), ("card", "p99"), ("frame", "median"), ("frame", "p99"), ("frame", "p999"),
