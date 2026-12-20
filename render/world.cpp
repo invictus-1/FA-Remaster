@@ -2206,7 +2206,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   c.inspect[0] = static_cast<float>(inspect);
   c.groundLook[0] = puddleSunSoft ? 1.0f : 0.0f;    // [puddlesun]
   c.groundLook[1] = groundMattEye ? 1.0f : 0.0f;    // [matteye]
-  c.groundLook[2] = !layerNormalsOwn ? 0.0f : layersCut ? 2.0f : 1.0f;  // [layernormals] [layercut]
+  c.groundLook[2] = !layerNormalsOwn ? 0.0f : layersCut && look == Look::Modern ? 2.0f : 1.0f;  // [layernormals] [layercut]
   c.groundLook[3] = groundMatt && surroundMatt ? 1.0f : 0.0f;  // [surmatt]
   std::fill(std::begin(c.snowShade), std::end(c.snowShade), 0.0f);  // [snowshade] (set with the weather, below)
   std::fill(std::begin(c.snowShadeMore), std::end(c.snowShadeMore), 0.0f);
