@@ -143,6 +143,10 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
 FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome) {
   FoundGame found;
   found.faf = faf.empty() ? DefaultFafFolder(home) : WithHome(faf, home);
+  // (FAF makes its bin folder for a game; a replay of another game version gets one of its own in replaydata, whole:
+  // its init file, game files and fa_path.lua. Only replays watched: that one.)
+  if (!hostfs::IsFile(found.faf + "/bin/init_faf.lua") && hostfs::IsFile(found.faf + "/replaydata/bin/init_faf.lua"))
+    found.faf += "/replaydata", found.fafHow = "only its replays' copy, replaydata";
   if (!hostfs::IsFile(found.faf + "/bin/init_faf.lua")) {
     found.problem = "FA Remastered needs Forged Alliance Forever (FAF) on this PC, started at least once, and did not find it in\n" + found.faf +
                     "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again."

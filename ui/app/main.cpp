@@ -452,7 +452,12 @@ int main(int argc, char** argv) {
       faf = found.faf;
       installProblem = found.problem;
       for (const auto& [written, there] : found.maps) hostfs::MapPrefix(written, there);
-      if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")";
+      if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")" + (found.fafHow.empty() ? "" : "; FAF: " + found.fafHow);
+#endif
+#ifdef _WIN32
+      // (only replays watched in FAF: their own whole copy in replaydata, app/find_game.cpp)
+      if (!hostfs::IsFile(faf + "/bin/init_faf.lua") && hostfs::IsFile(faf + "/replaydata/bin/init_faf.lua") && hostfs::IsFile(faf + "/replaydata/fa_path.lua"))
+        faf += "/replaydata", installNote = "FAF: only its replays' copy, replaydata";
 #endif
       o.init = faf + "/bin/init_faf.lua";
 #ifdef _WIN32
@@ -531,6 +536,7 @@ int main(int argc, char** argv) {
   }
   ui::AllowTestFileWrites(!o.luaFile.empty() || !gameLuaFile.empty());  // (test runs only: user_state.h)
   ui::SetRetestFile(retestFile);  // (--retest: the re-test list and its verdicts read, the panel of our own exists)
+  ui::ExitOnSignals();  // (not Windows: SIGTERM / SIGINT end the program after the frame; SDL's own handlers stay off)
   InstallCrashHandler();  // (a fatal fault writes its place and frames to the log: src/core/crash.h)
   // (a fault also leaves a small memory dump beside the log, and with a window one message that names both files for
   // the player to send: the engine's CrashSetReport. A run without a window shows no message: a test must not wait.)
@@ -604,6 +610,13 @@ int main(int argc, char** argv) {
   }
   if (o.init.empty() || width < 1 || height < 1 ||
       (o.stage != "userinit" && o.stage != "setup" && o.stage != "frontend")) {
+    if (o.init.empty()) {  // (a copy without install.cfg beside it is a developer's: it is told where FAF's init file is)
+      std::string dir = hostfs::ProgramFolder();
+      const std::string why = "no --init <init.lua> given, and no install.cfg beside the program in " + (dir.empty() ? std::string(".") : dir) +
+                              " (an installed copy has one: it names FAF's folder)";
+      std::fprintf(stderr, "moho64ui: %s\n", why.c_str());
+      Logf(LogLevel::Error, "moho64ui: %s", why.c_str());
+    }
     std::fprintf(stderr,
                  "usage: moho64ui --init <init.lua> [--mods uids.txt] [--prefs file] [--import-prefs file|none]\n"
                  "                [--stage userinit|setup|frontend]\n"

@@ -1,6 +1,8 @@
 // Small engine functions of the user state that need no control tree: time, the command line,
 // the interface state, front-end data, random numbers.
+#include <atomic>
 #include <cctype>
+#include <csignal>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -31,6 +33,9 @@
 #include <sys/wait.h>
 #include <thread>
 extern char** environ;
+#endif
+#ifndef _WIN32
+#include <unistd.h>
 #endif
 
 namespace moho::ui {
@@ -231,7 +236,7 @@ int l_Random(lua_State* L) {
   return 1;
 }
 
-bool g_exitRequested = false;
+std::atomic<bool> g_exitRequested{false};  // (lock-free: also set from a signal's handler, ExitOnSignals)
 // ExitApplication(): the program ends (the main menu's Exit, the game menu's "exit to Windows").
 int l_ExitApplication(lua_State*) {
   g_exitRequested = true;
@@ -393,6 +398,27 @@ int l_RestartSession(lua_State*) {
 
 bool ExitRequested() { return g_exitRequested; }
 void RequestExit() { g_exitRequested = true; }
+#ifdef _WIN32
+void ExitOnSignals() {}
+#else
+namespace {
+void OnEndSignal(int sig) {  // (only what a signal's handler may do)
+  if (g_exitRequested.exchange(true)) {
+    std::signal(sig, SIG_DFL);
+    std::raise(sig);
+    return;
+  }
+  alarm(15);
+}
+}  // namespace
+void ExitOnSignals() {
+  static_assert(std::atomic<bool>::is_always_lock_free);
+  struct sigaction on {};
+  on.sa_handler = OnEndSignal;
+  sigemptyset(&on.sa_mask);
+  for (int sig : {SIGTERM, SIGINT, SIGHUP}) sigaction(sig, &on, nullptr);
+}
+#endif
 void RequestSessionRestart() { g_sessionRequest = 2; }
 void RequestSessionWatch() { g_sessionRequest = 3; }
 void RequestSessionSaved() { g_sessionRequest = 4; }
