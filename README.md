@@ -28,8 +28,8 @@ simulation that uses more than one core. For solo play, with your own copy of th
 | **Playable now** | Skirmish against AI, the campaign, replays, mods, saving and loading |
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
 | **Remastered** | All UEF and nearly all Cybran units and buildings, Seton's Clutch, the first campaign mission's ground. The models are not released yet |
-| **In work** | Speed, our faster version of M28AI, the installer |
-| **Platform** | Windows. Linux and macOS work in parts, [details here](docs/details.md#platforms) |
+| **In work** | Speed, our faster version of M28AI, the installer, the Linux port |
+| **Platform** | Windows comes first. **A Linux port is underway**, a Mac version is planned. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
 hand. So far the game has only been played on one, fast PC. Expect rough edges.
