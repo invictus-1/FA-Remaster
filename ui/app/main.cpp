@@ -43,6 +43,7 @@
 #include "core/record_file.h"
 #include "core/trace.h"
 #include "core/vfs.h"
+#include "draw/movie.h"
 #include "maui/control.h"
 #include "maui/texture_info.h"
 #ifdef MOHO64UI_WORLD_PICTURE
@@ -957,6 +958,7 @@ int main(int argc, char** argv) {
   cfg.liveClock = windowed;  // (a test run's clock goes in fixed frame steps)
   // (a live window's long frames name what ran long in them, by default: said before the first state is made, as the
   // engine functions are wrapped for timing when they are registered; user_state.h, LongFrameDetail)
+  ui::MovieDecoder::Waits() = !windowed;  // (a live window never waits for a big movie's decoding: draw/movie.h)
   ui::SetLiveWindowRun(windowed);
   cfg.cardBackdrop = session.cardBackdrop();  // (the loading screen's film and the "IN TRANSIT" cover, where the window's picture shows)
   // (tests: moho64ui_RecoverDevice, moho64ui_DeviceState; the graphics device's recovery, GameSession::ServeDevice)
