@@ -2075,16 +2075,20 @@ void VulkanDevice::DestroySwapchain() {
     vkCreateSemaphore(device_, &smi, nullptr, &f.acquired);
     earlyAcquired_ = waitAcquired_ = false;
   }
-  if (watcher_.joinable()) {  // (the measure's watcher: out of its wait on this chain, what it waits for given up)
-    std::lock_guard<std::mutex> chain(watchChain_);
-    std::lock_guard<std::mutex> lock(watchMutex_);
-    watchIds_.clear();
-    if (!retired_) std::swap(retired_, swapchain_);
+  {
+    std::unique_lock<std::mutex> chain(watchChain_, std::defer_lock);
+    if (watcher_.joinable()) {  // (the measure's watcher: out of its wait on this chain, what it waits for given up)
+      chain.lock();
+      std::lock_guard<std::mutex> lock(watchMutex_);
+      watchIds_.clear();
+    }
+    // [chainold] (the chain kept for CreateSwapchain, which hands it over and lets go of it)
+    if (swapchain_) {
+      if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
+      retired_ = swapchain_;
+      swapchain_ = VK_NULL_HANDLE;
+    }
   }
-  // [chainold] (kept for CreateSwapchain, which hands it over and lets go of it; one kept already: this one goes now)
-  if (!retired_) std::swap(retired_, swapchain_);
-  if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-  swapchain_ = VK_NULL_HANDLE;
   shown_.Reset();
   for (VkSemaphore sem : rendered_)
     if (sem) vkDestroySemaphore(device_, sem, nullptr);
