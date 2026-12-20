@@ -507,6 +507,7 @@ void Lights::Sums() {
     for (Light& l : lights_) l.shadow = -1;
 
   rows_.clear();
+  grouped = 0;
   if (lights_.empty()) {
     rows_.assign(4, 0.0f);  // the shaders' buffer is never left unset
     return;
@@ -696,7 +697,6 @@ void Lights::Sums() {
     }
   // [lightgroups] (lights.h) whose ray stands for whose, and each group's lights next to each other in the squares' lists
   std::vector<uint32_t> leader;  // (by light; empty: no groups)
-  grouped = 0;
   if (groupShare > 0 && lights_.size() > 1 && lights_.size() < 65535) {
     std::vector<uint32_t> order;
     for (uint32_t n = 0; n < lights_.size(); ++n)
@@ -714,6 +714,8 @@ void Lights::Sums() {
       bool joined = false;
       for (uint32_t g : open) {
         const Light& o = lights_[g];
+        // (of about one reach: the ray's ball is the leader's, so a spark beside a great flash would lose its shadow)
+        if (std::max(l.radius, o.radius) > 1.5f * std::min(l.radius, o.radius)) continue;
         const float near = groupShare * std::min(l.radius, o.radius);
         const Vec3 d = l.position - o.position;
         if (Dot(d, d) > near * near || l.hasOrigin != o.hasOrigin || (l.hasOrigin && !(l.origin == o.origin))) continue;

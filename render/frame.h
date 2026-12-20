@@ -340,6 +340,12 @@ void BlendUnits(const FrameUnit* a, size_t countA, const FrameUnit* b, size_t co
 struct PadSeats {
   bool on = true;
   void Apply(Frame* frame);
+  // (a new game on the same map: its list may stand at the same address, World::RestartGame)
+  void Forget() {
+    names_ = nullptr;
+    read_ = 0;
+    kind_.clear();
+  }
 
  private:
   const void* names_ = nullptr;           // the list read, and how much of it

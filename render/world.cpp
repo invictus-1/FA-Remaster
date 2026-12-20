@@ -670,6 +670,7 @@ void World::RestartGame() {
   lift.Reset();  // [lift]
   levelled_.clear();
   stances_.clear();
+  padSeats.Forget();  // [gateseat]
   raysGround_ = false;
   // the props: the map's as opened, each listed in its square again (each square's group kept, filled anew); nothing made
   // in the game (wreckage), nothing taken away under a structure; the snow's raster of them made again when it is wanted

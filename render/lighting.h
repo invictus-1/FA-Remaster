@@ -581,7 +581,13 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
   for (uint t = 0; t < taken; ++t) {
     uint light = t == 0 ? l0 : t == 1 ? l1 : t == 2 ? l2 : l3;
     float3 stands = t == 0 ? c0 : t == 1 ? c1 : t == 2 ? c2 : c3;
-    shadowed += stands * (1 - RayLightSeen(world, N, SmallLightAt(light, world, N, false)));
+    SmallLight to = SmallLightAt(light, world, N, false);
+    // ([lightgroups] a group's ray goes to its farthest-reaching light, which may itself just not reach this place: what it
+    // rides on and its ball all the same)
+    to.more = lightData[uint(lightGridSize.z) + light * 4 + 3];
+    float edge = lightData[uint(lightGridSize.z) + light * 4 + 2].w;
+    to.ball = edge > -1.5 ? 0 : -(edge + 2);
+    shadowed += stands * (1 - RayLightSeen(world, N, to));
   }
   return small + max(shadowable - shadowed, 0);
 }
