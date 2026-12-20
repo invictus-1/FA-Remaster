@@ -4923,12 +4923,10 @@ function HaveEnoughGrossEcoToSupportLandHQUpgrade(aiBrain, iOptionalTechOverride
 end
 
 --FA Remastered variant (the rest of this file): an army held in its zone by ships alone.
---The lobby option M28LeaveShips (1 on, the default; 2 off). A game that has M28's other lobby options but not this one was
---made before there was such an option: it keeps playing as it was played. Without any of them (the campaign) it is on.
+--The lobby option M28LeaveShips (1 on, the lobby's default; 2 off). A game without the field was made before there was such
+--an option, or by a host that does not know it: it plays as it always did. Whoever starts a new game writes the field.
 local function VariantLeavesShips()
-    local tOptions = ScenarioInfo.Options
-    if tOptions.M28LeaveShips then return not(tOptions.M28LeaveShips == 2) end
-    return not(tOptions.M28Aggression)
+    return ScenarioInfo.Options.M28LeaveShips == 1
 end
 
 --True if an army in a land zone is held there by ships alone: at least one ship's guns reach as far as its best direct fire

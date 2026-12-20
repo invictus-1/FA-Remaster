@@ -127,7 +127,7 @@ the original M28AI v326 and with this variant in FA Remastered and comparing the
    are at most 15 % of the army's threat), its units now go to a zone that wants them, as if no enemy were near. In 16
    games on Seton's Clutch, one side with it and the same games without, the share of that side's army past the middle
    of the map went from 16 % to 24 %, and the side won as often as before. Lobby option `M28LeaveShips`, on by default;
-   skirmishes recorded before it play as they were played (a recorded campaign game with M28 holds no M28 option and may not).
+   a game without the field (every one recorded before it) plays as it was played.
 
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
