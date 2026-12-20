@@ -146,7 +146,9 @@ end
 -- then tries to select it until game tick 50) was made for a screen at tick 1, its glide over before the commander
 -- warps in at tick 30. Here it starts at once: the rumble and the glide as the screen comes, so the glide ends as the
 -- warp-in begins, and the tries to select the commander go on until 50 ticks after the screen came. Ours; any other
--- game keeps FAF's own.
+-- game keeps FAF's own, and then, where nothing got selected, the same tries until 50 ticks after the panels were
+-- first shown: FAF's end at game tick 50, the commander can be selected from about tick 51 on, and on a slow PC the
+-- panels come at tick 42 (seen on a laptop, 2026-12-20: the game began with nothing selected).
 local RemasterGameStartupSequence = StartupSequence
 function StartupSequence(avatars)
     if rawget(_G, 'moho64ui_loadedGame') then  -- (a saved game loaded: the camera as it was, nothing selected)
@@ -163,7 +165,20 @@ function StartupSequence(avatars)
         return
     end
     local from = rawget(_G, 'moho64ui_aheadTick')
-    if not from then return RemasterGameStartupSequence(avatars) end
+    if not from then
+        RemasterGameStartupSequence(avatars)
+        if SessionIsReplay() or table.empty(avatars or {}) or import("/lua/ui/campaign/campaignmanager.lua").campaignMode then return end
+        while not RemasterScreenShown do WaitSeconds(0.1) end
+        local shown = GameTick()
+        while table.empty(GetSelectedUnits() or {}) and GameTick() <= shown + 50 do
+            if not gameUIHidden then
+                SelectUnits(avatars)
+                if not table.empty(GetSelectedUnits() or {}) then return end
+            end
+            WaitSeconds(0.1)
+        end
+        return
+    end
     PlaySound(Sound { Bank = "AmbientTest", Cue = "AMB_Planet_Rumble_zoom" })
     UIZoomTo(avatars, 1)
     WaitSeconds(1.5)
