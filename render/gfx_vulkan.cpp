@@ -908,6 +908,8 @@ class VulkanDevice final : public Device {
   bool imageHeld_ = false;             // an image of the chain acquired and not yet shown
   std::atomic<bool> chainStale_{false};  // the chain no longer fits the window: made again before the next frame
   VkExtent2D swapExtent_{};
+  VkSwapchainKHR retired_ = VK_NULL_HANDLE;  // (TRIAL: "old")
+  void* tryDisplay_ = nullptr;               // (TRIAL: "sync")
   Image back_, depth_;
   // frame generation (SetFrameGeneration): the presenter's queue (a second one of the drawing family, or one of
   // another family that can show in the window; none: frame generation is not offered), whether it is on (and
@@ -1371,6 +1373,7 @@ VulkanDevice::~VulkanDevice() {
   for (VkSampler s : samplers_)
     if (s) vkDestroySampler(device_, s, nullptr);
   DestroySwapchain();
+  if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);  // (TRIAL)
   FreeImage(&back_);
   FreeImage(&depth_);
   memory_.Release();
@@ -1515,6 +1518,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   if (desc.windowSystem == DeviceDesc::WindowSystem::Xlib && vkCreateXlibSurfaceKHR) {
     VkXlibSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
     sci.dpy = static_cast<Display*>(desc.display);
+    tryDisplay_ = desc.display;
     sci.window = static_cast<Window>(reinterpret_cast<uintptr_t>(window_));
     r = vkCreateXlibSurfaceKHR(instance_, &sci, nullptr, &surface_);
   } else if (desc.windowSystem == DeviceDesc::WindowSystem::Wayland && vkCreateWaylandSurfaceKHR) {
@@ -1781,6 +1785,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   if (desc.cardMemoryMB > 0) cardMemory_ = static_cast<uint64_t>(desc.cardMemoryMB) << 20;                          // [gtx1080]
   if (presentWait_) vkWaitForPresent_ = reinterpret_cast<PFN_vkWaitForPresentKHR>(vkGetDeviceProcAddr(device_, "vkWaitForPresentKHR"));
   presentWait_ = presentWait_ && vkWaitForPresent_;
+  if (const char* t = std::getenv("MOHO64_CHAIN"); t && strstr(t, "nowait")) presentWait_ = false;  // (TRIAL)
   if (calibration)
     vkGetCalibratedTimestamps_ = reinterpret_cast<PFN_vkGetCalibratedTimestampsKHR>(
         vkGetDeviceProcAddr(device_, calibrationKhr ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT"));
@@ -1964,7 +1969,36 @@ void VulkanDevice::FreeImage(Image* image) {
   *image = Image{};
 }
 
+// TRIAL, not for main: MOHO64_CHAIN="word,word": ways to make the window's chain, for the full screen on X11 whose every new
+// chain is "out of date" (Linux port chat, 2026-12-20)
+static bool ChainTry(const char* word) {
+  static const char* const given = std::getenv("MOHO64_CHAIN");
+  if (!given) return false;
+  const std::string all = std::string(",") + given + ",";
+  return all.find(std::string(",") + word + ",") != std::string::npos;
+}
+static int chainLines = 400;
+static double ChainClock() {
+  static const auto start = std::chrono::steady_clock::now();
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
 bool VulkanDevice::CreateSwapchain(std::string* error) {
+#if !defined(_WIN32) && !defined(__APPLE__)
+  if (ChainTry("sync") && tryDisplay_) {  // (the window system asked to have done all it was told before the size is read)
+    static void* const x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_GLOBAL);
+    static const auto sync = x11 ? reinterpret_cast<int (*)(void*, int)>(dlsym(x11, "XSync")) : nullptr;
+    if (sync) sync(tryDisplay_, 0);
+  }
+#endif
+  const double from = ChainClock();
+  struct Retire {  // ("old": the chain before this one, let go of once the new one is made or not)
+    VulkanDevice* d;
+    ~Retire() {
+      if (d->retired_) vkDestroySwapchainKHR(d->device_, d->retired_, nullptr);
+      d->retired_ = VK_NULL_HANDLE;
+    }
+  } retire{this};
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
   uint32_t n = 0;
@@ -1985,6 +2019,10 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
   if (!vsync_)
     for (VkPresentModeKHR m : modes)
       if (m == VK_PRESENT_MODE_IMMEDIATE_KHR || (m == VK_PRESENT_MODE_MAILBOX_KHR && mode == VK_PRESENT_MODE_FIFO_KHR)) mode = m;
+  for (VkPresentModeKHR m : modes)
+    if ((m == VK_PRESENT_MODE_IMMEDIATE_KHR && ChainTry("immediate")) || (m == VK_PRESENT_MODE_MAILBOX_KHR && ChainTry("mailbox")) ||
+        (m == VK_PRESENT_MODE_FIFO_RELAXED_KHR && ChainTry("relaxed")))
+      mode = m;
   if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
     if (error) *error = "Vulkan: this window's swap chain cannot be copied into (the picture is shown by a copy)";
     return false;
@@ -1995,13 +2033,16 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
   VkSwapchainCreateInfoKHR sci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
   sci.surface = surface_;
   sci.minImageCount = std::max(caps.minImageCount, chainForFrames_ ? 5u : 3u);  // (frame generation: two a frame)
+  if (ChainTry("images2")) sci.minImageCount = std::max(caps.minImageCount, 2u);
+  if (ChainTry("images4")) sci.minImageCount = std::max(caps.minImageCount, 4u);
   if (caps.maxImageCount) sci.minImageCount = std::min(sci.minImageCount, caps.maxImageCount);
+  sci.oldSwapchain = retired_;
   sci.imageFormat = chosen.format;
   sci.imageColorSpace = chosen.colorSpace;
   sci.imageExtent = extent;
   swapExtent_ = extent;
   sci.imageArrayLayers = 1;
-  sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | (ChainTry("copyonly") ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
   sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   const uint32_t sharing[2] = {queueFamily_, presentFamily_};
   if (chainForFrames_ && presentFamily_ != queueFamily_) {  // (drawn into by one family, shown from another)
@@ -2021,6 +2062,11 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
     if (watcher_.joinable()) chain.lock();
     r = vkCreateSwapchainKHR(device_, &sci, nullptr, &swapchain_);
   }
+  if (ChainTry("log") && chainLines-- > 0)
+    fprintf(stderr, "chain %.1f ms: made in %.1f: %s; size %ux%u (least %ux%u, most %ux%u), asked of the device %dx%d, images %u asked (%u..%u), mode %d, old chain %s\n",
+            from, ChainClock() - from, Result(r), caps.currentExtent.width, caps.currentExtent.height, caps.minImageExtent.width, caps.minImageExtent.height,
+            caps.maxImageExtent.width, caps.maxImageExtent.height, width_, height_, sci.minImageCount, caps.minImageCount, caps.maxImageCount, static_cast<int>(mode),
+            retired_ ? "handed over" : "none");
   if (r != VK_SUCCESS) {
     if (error) *error = std::string("Vulkan: the swap chain: ") + Result(r);
     return false;
@@ -2066,6 +2112,7 @@ void VulkanDevice::DestroySwapchain() {
     if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
     swapchain_ = VK_NULL_HANDLE;
   }
+  if (ChainTry("old") && swapchain_ && !retired_) std::swap(retired_, swapchain_);
   if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
   swapchain_ = VK_NULL_HANDLE;
   shown_.Reset();
@@ -2748,7 +2795,12 @@ void VulkanDevice::AcquireImage(Frame& f) {
       if (!CreateSwapchain(&error)) fprintf(stderr, "render: %s\n", error.c_str());
     }
     if (!swapchain_) break;
+    const double asked = ChainClock();
     const VkResult r = Seen(vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &swapIndex_), "taking the window's next picture");
+    static VkResult before = VK_SUCCESS;
+    if (ChainTry("log") && (r != VK_SUCCESS || before != VK_SUCCESS) && chainLines-- > 0)
+      fprintf(stderr, "chain %.1f ms: image asked for: %s in %.1f ms (try %d, chain %ux%u)\n", asked, Result(r), ChainClock() - asked, attempt, swapExtent_.width, swapExtent_.height);
+    before = r;
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
       imageHeld_ = waitAcquired_ = true;
       chainStale_ = r == VK_SUBOPTIMAL_KHR;
