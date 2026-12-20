@@ -245,7 +245,7 @@ class Particles {
   bool airLight = false;
   // [cardfade] (2026-12-20) Some of the original's smoke runs on to the side of its picture and stops there: against an even sky the
   // card's straight sides showed (a Monkeylord's beam on its target in a storm, microwave_laser_end_03). Over 0: such a card fades
-  // out over this share of it at each side (0.15 is enough). 0: as it was drawn.
+  // out over this share of it at each side (0.15 is enough: the world's, World::cardFade). 0: as it was drawn.
   float cardFade = 0;
   // Before Draw, when the smoke's shadow is drawn first: drops what is over and hands the rest to the card (Draw
   // does it itself otherwise). Then the smoke as the sun sees it, into the current pass (the smoke's shadow map's,

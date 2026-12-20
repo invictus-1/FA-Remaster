@@ -426,6 +426,11 @@ class WorldPicture {
   // kept until the next map even when turned off. Off: per pixel, as before. May be set at any time (the bake made when first
   // wanted; turned on mid-snow, its small compute pass may be made then, once). A player's option.
   void SetSnowBake(bool on);
+  // [cardfade] Smoke that is cut off along a straight line at the sides of its picture (some of the original's is) fades out there
+  // (World::cardFade, 0.15 of the card at each side): ON at first (Chris, 2026-12-20). The modern look only. Off: as the pictures
+  // were drawn. May be set at any time; turned on in the middle of a game, the next frame looks once at each smoke texture in use
+  // (a file of at most 512 KB each). A player's option, if one is wanted.
+  void SetSmokeEdgeFade(bool on);
   // [keepdefault] The particles kept on the card from frame to frame, only the newborn sent (Particles::keepOnCard): ON at
   // first (12-15: late in a big battle the frame's thread about 2 ms less, the card about 2.8 ms; the same picture). Off: all
   // that live sent each frame, as before. May be set at any time (the next frame gathers the other way).

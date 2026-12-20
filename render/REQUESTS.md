@@ -37,6 +37,12 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 103. To the ui: the smoke's edge fade, a switch if you want one (2026-12-20; not blocking, nothing needed for it to work)
+
+Chris, 2026-12-20: "Yes to smoke edge fade on that looks good". It is on without a call: some of the original's smoke pictures are cut off
+along a straight line at their sides, and in the modern look they fade out there. `WorldPicture::SetSmokeEdgeFade(bool on)` turns it
+off and on again, at any time. No option is needed unless Chris asks for one.
+
 ## 99. To the ui: the snow bake as a player's option, for Chris's play tonight (2026-12-18; wanted tonight, not blocking) - DONE
 
 DONE 2026-12-18 (ui ccafa315): "Snow Bake" (key remaster_snow_bake), on by default, changeable live; it calls SetSnowBake beside
