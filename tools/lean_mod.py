@@ -18,6 +18,7 @@ the source folder, not this copy. Nothing else changes: not a line number, not a
 import hashlib, os, re, shutil, sys, time
 
 TOK = re.compile(r'''(?P<c>--\[(?P<e1>=*)\[.*?\](?P=e1)\]|--[^\n]*|\#[^\n]*(?=\n))|(?P<s>\[(?P<e2>=*)\[.*?\](?P=e2)\]|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")|(?P<n>0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|(?P<i>[A-Za-z_]\w*)|(?P<o>\.\.\.|\.\.|==|~=|!=|<=|>=|.)|(?P<w>\s+)''', re.S)
+SKIP = ('.idea', '.git', '.gitattributes', '.gitignore')   # an editor's and git's files: no part of the mod
 OPEN = {'function', 'if', 'do', 'repeat'}          # `for` and `while` open with their `do`
 BLOCKEND = {'end', 'until'}
 
@@ -167,7 +168,7 @@ def write_copy(src, dst, say=print):
                 elif f.at(j + 1)[1] == '[':
                     say('note: %s indexes module %s by a value' % (rel, t))
     for rel in consts: consts[rel] = {c: v for c, v in consts[rel].items() if c not in outside}
-    shutil.copytree(src, dst, dirs_exist_ok=False)
+    shutil.copytree(src, dst, dirs_exist_ok=False, ignore=shutil.ignore_patterns(*SKIP))
     total, dropped = {}, 0
     for rel, f in files.items():
         own, ali, done = consts[rel], alias[rel], 0
@@ -210,8 +211,8 @@ def source_key(src):
     h = hashlib.sha256()
     with open(__file__, 'rb') as f: h.update(f.read())
     for d, dirs, names in sorted(os.walk(src)):
-        dirs.sort()
-        for n in sorted(names):
+        dirs[:] = sorted(x for x in dirs if x not in SKIP)
+        for n in sorted(x for x in names if x not in SKIP):
             p = os.path.join(d, n)
             h.update(os.path.relpath(p, src).replace('\\', '/').encode() + b'\0')
             with open(p, 'rb') as f: h.update(hashlib.sha256(f.read()).digest())
@@ -224,38 +225,61 @@ NOTE = 'LEAN_COPY.txt'   # in the copy: what it is, and the source_key it was ma
 def key_of(dst):
     try:
         with open(os.path.join(dst, NOTE), encoding='ascii') as f: return f.read().split()[-1]
-    except (OSError, IndexError): return ''
+    except (OSError, IndexError, ValueError): return ''
+
+
+def move(a, b):
+    """A rename that waits a few seconds for a virus scanner or the like to let go of a file (Windows)."""
+    for k in range(20):
+        try: return os.rename(a, b)
+        except PermissionError:
+            if k == 19: raise
+            time.sleep(0.25)
 
 
 def refresh(src, dst):
-    """Makes the copy if it is missing or not of this source; True if it was made. It is written beside its place and
-    moved there whole, so a half-written one is never found; the one before goes to old_mods beside the mods folder."""
+    """Makes the copy if it is missing or not of this source; True if it was made. It is written whole in <out>/new_mods and
+    then moved to its place in <out>/mods, so a half-written one is never found; the one before goes to <out>/old_mods.
+    Raises LeanError with a plain sentence if it cannot; the copy that was there is then still there."""
+    dst = os.path.abspath(dst)
+    if not os.path.isfile(os.path.join(src, 'mod_info.lua')): raise LeanError('%s is no mod' % src)
+    if os.path.exists(os.path.join(src, NOTE)): raise LeanError('%s is a made copy, not the source' % src)
+    if os.path.isdir(dst) and not os.path.isfile(os.path.join(dst, NOTE)): raise LeanError('%s is there and not a made copy: not touched' % dst)
     key = source_key(src)
     if key_of(dst) == key: return False
-    stamp, dst = time.strftime('%Y%m%d_%H%M%S'), os.path.abspath(dst)
-    name = os.path.basename(os.path.normpath(src))
-    work = dst + '.new_' + stamp
-    os.makedirs(os.path.dirname(dst), exist_ok=True)
-    write_copy(src, work, say=lambda t: None)
-    with open(os.path.join(work, NOTE), 'w', encoding='ascii', newline='\n') as f:
-        f.write('This folder is made by a program (FA Remastered, tools/lean_mod.py) from mods/' + name + ' of\n'
-                'https://github.com/invictus-1/FA-Remaster: the same mod, with its named constants written as their values and\n'
-                'its switched-off debug lines left out, so that it runs faster. Read and change the mod there, not here.\n'
-                'The licence is the mod\'s own (LICENSE and README.md in this folder).\n'
-                'Made from source ' + key + '\n')
-    if os.path.isdir(dst):
-        old = os.path.join(os.path.dirname(os.path.dirname(dst)), 'old_mods')
-        os.makedirs(old, exist_ok=True)
-        os.rename(dst, os.path.join(old, os.path.basename(dst) + '_until_' + stamp))
-    os.rename(work, dst)
+    stamp, name = '%s_%d' % (time.strftime('%Y%m%d_%H%M%S'), os.getpid()), os.path.basename(os.path.normpath(src))
+    out = os.path.dirname(os.path.dirname(dst))
+    work, old = os.path.join(out, 'new_mods', name + '_' + stamp), os.path.join(out, 'old_mods', name + '_until_' + stamp)
+    try:
+        for d in (os.path.dirname(dst), os.path.dirname(work), os.path.dirname(old)): os.makedirs(d, exist_ok=True)
+        write_copy(src, work, say=lambda t: None)
+        with open(os.path.join(work, NOTE), 'w', encoding='ascii', newline='\n') as f:
+            f.write('This folder is made by a program (FA Remastered, tools/lean_mod.py) from mods/' + name + ' of\n'
+                    'https://github.com/invictus-1/FA-Remaster: the same mod, with its named constants written as their values and\n'
+                    'its switched-off debug lines left out, so that it runs faster. Read and change the mod there, not here.\n'
+                    'The licence is the mod\'s own (LICENSE and README.md in this folder).\n'
+                    'Made from source ' + key + '\n')
+        had = os.path.isdir(dst)
+        if had: move(dst, old)
+        try: move(work, dst)
+        except OSError:
+            if had: move(old, dst)
+            raise
+    except OSError as e:
+        raise LeanError('the copy of %s was not made (%s); is a game running from %s?' % (name, e, out))
     return True
+
+
+class LeanError(Exception):
+    pass
 
 
 if __name__ == '__main__':
     args = [x for x in sys.argv[1:] if x != '--check']
     if len(args) != 2: sys.exit(__doc__)
-    if '--check' in sys.argv:     # is the copy there and of this source?
+    if '--check' in sys.argv:     # is the copy there and of this source? (not whether someone changed a file in it)
         if key_of(args[1]) != source_key(args[0]): sys.exit('lean_mod: %s is not a copy of %s as it is now' % (args[1], args[0]))
         print('lean_mod: current')
     else:
-        print('lean_mod: ' + ('wrote ' if refresh(*args) else 'current: ') + args[1])
+        try: print('lean_mod: ' + ('wrote ' if refresh(*args) else 'current: ') + args[1])
+        except LeanError as e: sys.exit('lean_mod: %s' % e)
