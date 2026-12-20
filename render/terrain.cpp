@@ -1023,6 +1023,14 @@ float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2
 }
 #endif
 
+float4 LayersHere(float4 shares, int first) {  // [layercut] (Ground, below; `first`: the layer of the first of the four)
+  [branch] if (groundLook.z > 1.5 && look > 0.5) {
+    const float none = 1.02 / 255;
+    float4 rich = float4(albedoTile[first].y, albedoTile[first + 1].y, albedoTile[first + 2].y, albedoTile[first + 3].y);
+    shares = lerp(shares, saturate((shares - none) / (1 - none)), step(0.5, rich));
+  }
+  return shares;
+}
 float4 Ground(VOut i) {
   float2 xz = i.world.xz;
   float2 uv = MirrorUv(xz * mapSize.zw);
@@ -1036,13 +1044,8 @@ float4 Ground(VOut i) {
   // but a 255th, so every layer was read everywhere (its three maps, each with the anisotropic sampler) to be laid at a
   // share of 0.4 %, where one or two of the eight lie. The remastered layers' shares with that 255th taken off, the rest
   // stretched so that a full mask stays full (groundLook.z 2; else as before).
-  [branch] if (groundLook.z > 1.5 && look > 0.5) {
-    const float none = 1.02 / 255;
-    float4 richLow = float4(albedoTile[1].y, albedoTile[2].y, albedoTile[3].y, albedoTile[4].y);
-    float4 richHigh = float4(albedoTile[5].y, albedoTile[6].y, albedoTile[7].y, albedoTile[8].y);
-    low = lerp(low, saturate((low - none) / (1 - none)), step(0.5, richLow));
-    high = lerp(high, saturate((high - none) / (1 - none)), step(0.5, richHigh));
-  }
+  low = LayersHere(low, 1);
+  high = LayersHere(high, 5);
 
   // (read with the place's own steps, so that a layer can be skipped where it is not there at all:
   // inside such a branch the sampler cannot work the steps out itself; the temporal upscaler's bias, view.h,

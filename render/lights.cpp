@@ -706,7 +706,8 @@ void Lights::Sums() {
       return lights_[a].position.x != lights_[b].position.x ? lights_[a].position.x < lights_[b].position.x : a < b;
     });
     std::vector<uint32_t> first(lights_.size());
-    for (uint32_t n = 0; n < lights_.size(); ++n) first[n] = n;
+    std::vector<float> least(lights_.size()), most(lights_.size());  // (a group's least and most reach)
+    for (uint32_t n = 0; n < lights_.size(); ++n) first[n] = n, least[n] = most[n] = lights_[n].radius;
     std::vector<uint32_t> open;  // (the groups' first lights still near enough in x)
     for (uint32_t n : order) {
       const Light& l = lights_[n];
@@ -714,12 +715,15 @@ void Lights::Sums() {
       bool joined = false;
       for (uint32_t g : open) {
         const Light& o = lights_[g];
-        // (of about one reach: the ray's ball is the leader's, so a spark beside a great flash would lose its shadow)
-        if (std::max(l.radius, o.radius) > 1.5f * std::min(l.radius, o.radius)) continue;
+        // (the ray's ball is the leader's, so a spark beside a great flash would lose its shadow: no more than three times
+        // the reach of the least of a group, a muzzle's small flash and its large one)
+        if (std::max(l.radius, most[g]) > 3 * std::min(l.radius, least[g])) continue;
         const float near = groupShare * std::min(l.radius, o.radius);
         const Vec3 d = l.position - o.position;
         if (Dot(d, d) > near * near || l.hasOrigin != o.hasOrigin || (l.hasOrigin && !(l.origin == o.origin))) continue;
         first[n] = g;
+        least[g] = std::min(least[g], l.radius);
+        most[g] = std::max(most[g], l.radius);
         joined = true;
         ++grouped;
         break;
