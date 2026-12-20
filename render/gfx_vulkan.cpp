@@ -1985,6 +1985,15 @@ static double ChainClock() {
 
 bool VulkanDevice::CreateSwapchain(std::string* error) {
 #if !defined(_WIN32) && !defined(__APPLE__)
+  if (ChainTry("sync") && !tryDisplay_) {  // (a surface SDL made: the display from SDL's first window)
+    const auto windows = reinterpret_cast<void** (*)(int*)>(dlsym(RTLD_DEFAULT, "SDL_GetWindows"));
+    const auto props = reinterpret_cast<uint32_t (*)(void*)>(dlsym(RTLD_DEFAULT, "SDL_GetWindowProperties"));
+    const auto pointer = reinterpret_cast<void* (*)(uint32_t, const char*, void*)>(dlsym(RTLD_DEFAULT, "SDL_GetPointerProperty"));
+    int n = 0;
+    void** const all = windows && props && pointer ? windows(&n) : nullptr;
+    if (all && n > 0) tryDisplay_ = pointer(props(all[0]), "SDL.window.x11.display", nullptr);
+    fprintf(stderr, "chain: sync: the display %s\n", tryDisplay_ ? "found through SDL" : "NOT found: sync does nothing");
+  }
   if (ChainTry("sync") && tryDisplay_) {  // (the window system asked to have done all it was told before the size is read)
     static void* const x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_GLOBAL);
     static const auto sync = x11 ? reinterpret_cast<int (*)(void*, int)>(dlsym(x11, "XSync")) : nullptr;
