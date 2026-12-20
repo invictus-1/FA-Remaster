@@ -770,7 +770,8 @@ class VulkanDevice final : public Device {
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
   };
   bool CreateSwapchain(std::string* error);
-  void DestroySwapchain();
+  void DestroySwapchain();  // (the chain itself is kept in retired_, for CreateSwapchain to hand over)
+  void LookAtWindowSize();  // [chainold]
   // frame generation (gfx.h; as Direct3D 12's, gfx_d3d12.cpp, but the frame's own commands copy the two pictures
   // into images of the swap chain, and the presenter only shows them, from its queue): the switch (to
   // wantGenerating_), each slot's window picture and the one made between, the presenter thread, its start, its
@@ -908,6 +909,12 @@ class VulkanDevice final : public Device {
   bool imageHeld_ = false;             // an image of the chain acquired and not yet shown
   std::atomic<bool> chainStale_{false};  // the chain no longer fits the window: made again before the next frame
   VkExtent2D swapExtent_{};
+  // [chainold] (X11, NVIDIA 580, a laptop's GTX 1050 Ti, 2026-12-20: going to full screen, in 5 of 24 starts every image of every
+  // new chain was "out of date" and the game stood still until it left full screen; none of 32 with the old chain handed to the
+  // new one's making) The chain before the one to come, let go of once that is made.
+  VkSwapchainKHR retired_ = VK_NULL_HANDLE;
+  int sizeLooks_ = 0;  // (LookAtWindowSize: frames since a chain did not have the size asked for)
+  int refused_ = 0;    // (frames in a row for which no chain gave an image)
   Image back_, depth_;
   // frame generation (SetFrameGeneration): the presenter's queue (a second one of the drawing family, or one of
   // another family that can show in the window; none: frame generation is not offered), whether it is on (and
@@ -1371,6 +1378,7 @@ VulkanDevice::~VulkanDevice() {
   for (VkSampler s : samplers_)
     if (s) vkDestroySampler(device_, s, nullptr);
   DestroySwapchain();
+  if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
   FreeImage(&back_);
   FreeImage(&depth_);
   memory_.Release();
@@ -1965,6 +1973,13 @@ void VulkanDevice::FreeImage(Image* image) {
 }
 
 bool VulkanDevice::CreateSwapchain(std::string* error) {
+  struct LetGo {  // [chainold] (the old chain, once the new one is made, or cannot be)
+    VulkanDevice* d;
+    ~LetGo() {
+      if (d->retired_) vkDestroySwapchainKHR(d->device_, d->retired_, nullptr);
+      d->retired_ = VK_NULL_HANDLE;
+    }
+  } letGo{this};
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
   uint32_t n = 0;
@@ -2014,6 +2029,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
   sci.presentMode = mode;
   presentMode_ = mode;  // [cardlog]
   sci.clipped = VK_TRUE;
+  sci.oldSwapchain = retired_;  // [chainold]
   chainFirstId_ = presentIdNext_.load();  // (the present wait: ids before it were another chain's)
   VkResult r;
   {
@@ -2063,9 +2079,10 @@ void VulkanDevice::DestroySwapchain() {
     std::lock_guard<std::mutex> chain(watchChain_);
     std::lock_guard<std::mutex> lock(watchMutex_);
     watchIds_.clear();
-    if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-    swapchain_ = VK_NULL_HANDLE;
+    if (!retired_) std::swap(retired_, swapchain_);
   }
+  // [chainold] (kept for CreateSwapchain, which hands it over and lets go of it; one kept already: this one goes now)
+  if (!retired_) std::swap(retired_, swapchain_);
   if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
   swapchain_ = VK_NULL_HANDLE;
   shown_.Reset();
@@ -2740,6 +2757,7 @@ double VulkanDevice::CardFree() const {
 // The chain's image for the frame to come (a chain anew where it no longer fits the window): BeginFrame's, and with
 // the limiter on WaitForNextFrame's, so that any wait for an image comes before the input read.
 void VulkanDevice::AcquireImage(Frame& f) {
+  LookAtWindowSize();
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (chainStale_ || !swapchain_) {  // (the window changed, or had no size: a chain anew)
       vkDeviceWaitIdle(device_);
@@ -2752,10 +2770,30 @@ void VulkanDevice::AcquireImage(Frame& f) {
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
       imageHeld_ = waitAcquired_ = true;
       chainStale_ = r == VK_SUBOPTIMAL_KHR;
-      break;
+      refused_ = 0;
+      return;
     }
     chainStale_ = true;
   }
+  if (swapchain_ && ++refused_ == 20)
+    fprintf(stderr, "render: Vulkan: the window gave no picture 20 frames in a row (the chain %ux%u, the window %dx%d)\n", swapExtent_.width, swapExtent_.height, width_, height_);
+}
+
+// [chainold] A chain of another size than the window was said to have (made while the window was still growing to full screen;
+// 1 of 32 runs on X11 stayed so, and the driver did not refuse it): every 30th frame the window system is asked again, and where
+// the window's size is not the chain's, the chain is made anew.
+void VulkanDevice::LookAtWindowSize() {
+  if (chainStale_ || !swapchain_ || (static_cast<int>(swapExtent_.width) == width_ && static_cast<int>(swapExtent_.height) == height_)) {
+    sizeLooks_ = 0;
+    return;
+  }
+  if (++sizeLooks_ < 30) return;
+  sizeLooks_ = 0;
+  VkSurfaceCapabilitiesKHR caps{};
+  if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps) != VK_SUCCESS) return;
+  const VkExtent2D now = caps.currentExtent;
+  if (now.width == UINT32_MAX || now.width == 0 || now.height == 0) return;
+  if (now.width != swapExtent_.width || now.height != swapExtent_.height) chainStale_ = true;
 }
 
 // Without frame generation. With vsync and the present wait: until the picture before the last is shown (one ahead:
@@ -4394,6 +4432,7 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
   if (!earlyAcquired_) waitAcquired_ = false;
   earlyAcquired_ = false;
   if (generating_) {  // (the frame's end acquires the chain's images; a chain anew when it no longer fits)
+    LookAtWindowSize();
     if (chainStale_ || !swapchain_) {
       DrainPresenter();
       vkDeviceWaitIdle(device_);
