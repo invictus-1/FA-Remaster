@@ -1687,6 +1687,16 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
   f13.dynamicRendering = VK_TRUE;
   f13.synchronization2 = VK_TRUE;
+  // [demote] (the shaders' `discard` leaves a pixel unseen but working on for its neighbours' steps: 1.3 wants every driver to be able
+  // to, and it must be asked for; one that says it cannot is left as it was)
+  if (core13) {
+    VkPhysicalDeviceVulkan13Features can{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    VkPhysicalDeviceFeatures2 asked{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    asked.pNext = &can;
+    vkGetPhysicalDeviceFeatures2(physical_, &asked);
+    f13.shaderDemoteToHelperInvocation = can.shaderDemoteToHelperInvocation;
+    if (!can.shaderDemoteToHelperInvocation) fprintf(stderr, "render: Vulkan: this card's driver does not offer shaderDemoteToHelperInvocation\n");
+  }
   VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRendering{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
   dynamicRendering.dynamicRendering = VK_TRUE;
   VkPhysicalDeviceSynchronization2FeaturesKHR sync2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR};
