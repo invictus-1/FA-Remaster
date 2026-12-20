@@ -538,7 +538,7 @@ bool HPathTables::PrepareSearches(int margin, bool all, WorkerPool* pool, int co
       units = units || q.active->t->mode != 0;
     }
     // Only the first `window` waiting travellers of each queue (MOHO64_PATH_AHEAD_QUEUE, default 64): the queue hands
-    // out ~8 searches an army a beat, and B3-16k's queues hold up to 16,000, each walked every beat (3.6 s of 2000
+    // out ~8 searches an army a beat (some 80 with the big groups' rule), and B3-16k's queues hold up to 16,000, each walked every beat (3.6 s of 2000
     // beats at 1 thread) and its box scanned (1.15 G PickAhead calls). The rest are prepared when they come within the
     // window. What this decides is only what is made before the work loop (grids, the unit grid's rebuild, cluster
     // data made ahead): a search makes whatever it needs that is not made, from the same state, so no search changes

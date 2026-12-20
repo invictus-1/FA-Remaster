@@ -12,7 +12,8 @@
 //   for an unreachable goal is the smallest h at discovery.
 // - When the unit does not stand on a cell its footprint fits, the plain steps ignore terrain
 //   (CanTraverseCell 0x5aa710); the cluster edges never do.
-// - Each army has one queue, served first in first out with 2500 work units per tick (one per
+// - Each army has one queue, served first in first out with 2500 work units per tick (ArmyWork: more with the game's
+//   rule for big groups; one per
 //   expansion, 10 per cluster rebuilt on demand); a search may span ticks. Searches are capped at
 //   the army pathcap (by map size), or 1000 expansions when no cell around the goal fits.
 #pragma once

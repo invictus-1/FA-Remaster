@@ -455,7 +455,8 @@ them after 4.0 s, the last after 12.4 s (2,000 units: 8.4 s and 32.5 s; Open Pal
 With the rule an army has 50,000 / (armies with a search waiting) units, never under the original's 2,500 nor over
 25,000 (`HPathTables::ArmyWork`). It is worked out from the queues alone, so every run and every thread count gets the
 same. Measured for the same orders: half of 1,000 after 1.0 s, the last after 3.6 s. The beats after such an order take
-about 10 to 20 ms more for under a second. In a game of eight M28 AIs (12,000 beats) the beat's time is unchanged (22.2 ms
+about 10 to 20 ms more for under a second; two armies of 1,000 ordered in the same beat: the worst beat 46 ms instead of
+30. In a game of eight M28 AIs (12,000 beats) the beat's time is unchanged (22.2 ms
 with, 22.3 without).
 
 It is no repair but a rule, so it does not follow `Sim::fixes`: it holds only for a game whose scenario options carry the
