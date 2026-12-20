@@ -291,7 +291,7 @@ static void propagatemarks (GCState *st) {
 static int valismarked (const TObject *o) {
   if (ttisstring(o))
     stringmark(tsvalue(o));  /* strings are `values', so are never weak */
-  return !iscollectable(o) || testbit(o->value.gc->gch.marked, 0);
+  return !iscollectable(o) || testbit(rawgc(o)->gch.marked, 0);
 }
 
 

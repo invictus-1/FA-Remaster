@@ -30,8 +30,8 @@ void CrashLuaFrames(void* vL, int max, void (*line)(const char* text)) {
       continue;
     }
     const TObject* f = ci->base - 1;
-    if (!CrashReadable(f, sizeof *f) || f->tt != LUA_TFUNCTION) continue;
-    const Closure* cl = &f->value.gc->cl;
+    if (!CrashReadable(f, sizeof *f) || ttype(f) != LUA_TFUNCTION) continue;
+    const Closure* cl = &rawgc(f)->cl;
     if (!CrashReadable(cl, sizeof(LClosure)) || cl->c.isC) continue;
     const Proto* p = cl->l.p;
     if (!CrashReadable(p, sizeof *p)) continue;

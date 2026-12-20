@@ -11,11 +11,17 @@
 
 
 #define gnode(t,i)	(&(t)->node[i])
-#define gkey(n)		(&(n)->k.i_key)
-#define gnext(n)	((n)->k.link.next ? (n) + (n)->k.link.next : NULL)
-#define setgnext(n,m)	((n)->k.link.next = cast(int, (m) - (n)))	/* (m in the same array, not n itself) */
-#define setnonext(n)	((n)->k.link.next = 0)
+#define gkey(n)		(&(n)->i_key)
+#define nodedist(t,n)	(cast(int *, (t)->node + sizenode(t))[(n) - (t)->node])
+#define setgnext(t,n,m)	(nodedist(t,n) = cast(int, (m) - (n)))	/* (m in the same array, not n itself) */
+#define setnonext(t,n)	(nodedist(t,n) = 0)
 #define gval(n)		(&(n)->i_val)
+
+static inline Node *luaH_nextnode (const Table *t, Node *n) {
+  int d = nodedist(t, n);
+  return d ? n + d : NULL;
+}
+#define gnext(t,n)	luaH_nextnode(t, n)
 
 
 const TObject *luaH_getnum (Table *t, int key);
