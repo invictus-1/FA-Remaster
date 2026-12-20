@@ -7,6 +7,7 @@
 // Nothing here is read from the original's code: the layouts are the files' own, checked by their
 // offsets and lengths (every sound entry of every bank of the game is consumed to its last byte).
 #pragma once
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -15,6 +16,13 @@
 #include <vector>
 
 namespace moho::ui::sound {
+// A power in single precision, worked out in double and rounded once: the float pow of the systems' own maths libraries
+// differs in the last bit (measured 2026-12-20, Windows against Linux: 404 of 106.7 million mixed samples, each by one
+// step of 32,767), their double pow rounds to the same float; so the game's own sounds mix to the same samples on
+// both (ui/tests/sound_trace.lua holds it).
+inline float Power(float base, float exponent) {
+  return static_cast<float>(std::pow(static_cast<double>(base), static_cast<double>(exponent)));
+}
 
 struct WaveEntry {
   int tag = 0;         // 0 PCM (all of the game's waves), 1 XMA, 2 ADPCM, 3 WMA

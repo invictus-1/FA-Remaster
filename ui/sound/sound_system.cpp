@@ -20,7 +20,7 @@ std::string Lower(std::string s) {
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
 }
-float Linear(float decibels) { return decibels <= -95.0f ? 0.0f : std::pow(10.0f, decibels / 20.0f); }
+float Linear(float decibels) { return decibels <= -95.0f ? 0.0f : Power(10.0f, decibels / 20.0f); }
 
 // Where a file of the game's file system is on disk (the file system names it for scripts'
 // error messages: "@" and the path).
@@ -587,7 +587,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     }
     if (position && IsHumCategory(category)) decibels += kHumTrim;  // (set by ear: see kHumTrim)
     float cents = static_cast<float>(sound.pitch) + between(static_cast<float>(e.pitchMin), static_cast<float>(e.pitchMax));
-    int voice = mixer_.Add(wave, Linear(decibels) * gain, std::pow(2.0f, (cents + more) / 1200.0f), e.loops == 255 ? -1 : e.loops, category, e.timeMs,
+    int voice = mixer_.Add(wave, Linear(decibels) * gain, Power(2.0f, (cents + more) / 1200.0f), e.loops == 255 ? -1 : e.loops, category, e.timeMs,
                            voices.empty() ? 0 : voices.front());
     if (!voice) continue;
     if (auto t = timeCurves(e)) mixer_.SetTimeCurves(voice, std::move(t));

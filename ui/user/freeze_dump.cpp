@@ -22,6 +22,8 @@
 #include <tlhelp32.h>
 #endif
 
+#include "core/crash.h"
+
 namespace moho::ui {
 
 namespace {
@@ -268,9 +270,9 @@ bool WriteFreezeDump(unsigned long mainThread, unsigned long beatThread, std::st
   return true;
 }
 
-#else  // not Windows: no dump (the watch's lines stay as they are)
+#else  // not Windows: no dump (Linux: every thread's frames go into the log instead, events.cpp DumpFreeze)
 
-unsigned long ThisThreadNumber() { return 0; }
+unsigned long ThisThreadNumber() { return static_cast<unsigned long>(CrashThisThread()); }
 int DumpOfMain(unsigned long, unsigned long, unsigned long) { return 1; }
 bool WriteFreezeDump(unsigned long, unsigned long, std::string* why, std::vector<std::string>*, unsigned long long*) {
   if (why) *why = "a freeze's dump is written on Windows only";

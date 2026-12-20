@@ -331,6 +331,9 @@ def main():
                 link += subprocess.run(["pkg-config", "--libs", "sdl3"], capture_output=True, text=True, check=True).stdout.split()
             except (OSError, subprocess.CalledProcessError):
                 link += ["-lSDL3"]
+        if not windows and "macos" not in str(target) and sys.platform != "darwin":
+            # (Linux: libSDL3.so.0 and, by dlopen, libdxcompiler.so are found beside the program, without LD_LIBRARY_PATH)
+            link.append("-Wl,-rpath,$ORIGIN")
     if windows and not sdl:
         link.append("-static")
     if windows:  # (the UTF-8 code page for the program: file names in any language; engine answer to request 57)

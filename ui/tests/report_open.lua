@@ -117,6 +117,9 @@ ForkThread(function()
     local list = moho64ui_ReportFile("list") or {}
     check("two reports listed", table.getn(list), 2)
     local menuOne, gameOne = list[1] or {}, list[2] or {}
+    for _, t in { Open.RowText({ name = menuOne.name, when = menuOne.when, note = string.rep("a long note ", 12), replay = false }), Open.RowText({ name = menuOne.name, when = menuOne.when, note = string.rep("a long note ", 12), replay = true }) } do
+        check("a row with a long note: 106 letters at most", string.len(t) <= 106, true)
+    end
     LOG("TEST note the list: " .. tostring(menuOne.name) .. " (" .. tostring(menuOne.when) .. ") / " .. tostring(gameOne.name) .. " (" .. tostring(gameOne.when) .. ")")
     check("the newest first: the menu's", menuOne.note, menuNote)
     check("the menu's: no time of the asking", menuOne.asked, nil)

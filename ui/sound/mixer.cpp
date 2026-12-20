@@ -6,7 +6,7 @@
 
 namespace moho::ui::sound {
 namespace {
-float Linear(float decibels) { return decibels <= -95.0f ? 0.0f : std::pow(10.0f, decibels / 20.0f); }
+float Linear(float decibels) { return decibels <= -95.0f ? 0.0f : Power(10.0f, decibels / 20.0f); }
 const int kEnvelopeFrames = 64;  // what the curves give is worked out this often, straight between
 }  // namespace
 
