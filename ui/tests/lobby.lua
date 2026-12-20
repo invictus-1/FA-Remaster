@@ -61,8 +61,8 @@ for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'Rema
 end
 check("Watch after Defeat is on unless chosen (Chris's pick), Off the original's way", options.RemasterWatchAfterDefeat.values[options.RemasterWatchAfterDefeat.default].key .. " " ..
     options.RemasterWatchAfterDefeat.values[2].key, 'on off')
-check("big groups set off the original's way unless chosen", options.RemasterPathWork.values[options.RemasterPathWork.default].key .. " " ..
-    options.RemasterPathWork.values[2].key, 'original fast')
+check("big groups set off together unless the original's way is chosen", options.RemasterPathWork.values[options.RemasterPathWork.default].key .. " " ..
+    options.RemasterPathWork.values[2].key, 'fast original')
 check("a game starts in the morning unless chosen (Chris, 2026-10-18)", options.RemasterDayStart.values[options.RemasterDayStart.default].key, 'morning')
 check("and the map's own light is the first choice", options.RemasterDayStart.values[1].key, 'map')
 check("a day takes twenty minutes unless chosen", options.RemasterDayLength.values[options.RemasterDayLength.default], '20')

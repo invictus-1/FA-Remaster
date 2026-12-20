@@ -1647,18 +1647,18 @@ table.insert(options.gameplay.items, {
         },
     },
 })
--- Big groups' paths in a new game that has no lobby (the lobby's own option "Big Groups" decides for a skirmish): the
--- original's way unless chosen; whether ours is the default is Chris's to say. Read at the launch as the one above.
+-- Big groups' paths in a new game that has no lobby (the lobby's own option "Big Groups" decides for a skirmish): set
+-- off together by default (Chris, 2026-12-20: "Yes, on by default"). Read at the launch as the one above.
 table.insert(options.gameplay.items, {
     title = "Big Groups in New Games",
     key = 'remaster_path_work',
-    tip = "How a big group sets off in a new campaign operation. Original: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds. Together: nearly all are on their way after one to four. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.",
+    tip = "How a big group sets off in a new campaign operation. Set Off Together: of a thousand units ordered to move, nearly all are on their way after one to four seconds; with many armies on the move at once the gain is smaller, and a move in formation is as before. Original: each army works out only a few paths at a time, so they start one after another over some twelve. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.",
     type = 'toggle',
-    default = 'original',
+    default = 'fast',
     custom = {
         states = {
-            { text = "Original", key = 'original' },
             { text = "Set Off Together", key = 'fast' },
+            { text = "Original", key = 'original' },
         },
     },
 })

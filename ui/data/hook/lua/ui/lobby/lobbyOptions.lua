@@ -85,16 +85,16 @@ table.insert(globalOpts, {
 })
 
 -- Big groups' paths (the engine, 2026-12-20; docs/deviations.md 17): the simulation reads the key from the launch's
--- options, where the replay and a saved game keep it; only 'fast' changes anything. The original's way unless chosen:
--- whether ours is the default is Chris's to say.
+-- options, where the replay and a saved game keep it; only 'fast' changes anything. Set off together by default
+-- (Chris, 2026-12-20: "Yes, on by default"); a game, a replay or a save without the key stays the original's way.
 table.insert(globalOpts, {
     default = 1,
     label = "Big Groups",
     help = "How a big group sets off when it is ordered to move",
     key = 'RemasterPathWork',
     values = {
+        { text = "Set Off Together", help = "Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four (with many armies on the move at once the gain is smaller)", key = 'fast' },
         { text = "Original", help = "As in the original game: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds", key = 'original' },
-        { text = "Set Off Together", help = "Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four", key = 'fast' },
     },
 })
 
