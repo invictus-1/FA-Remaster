@@ -3072,7 +3072,8 @@ int main(int argc, char** argv) {
 
   // the world's picture: the map and everything drawn on it (with --ray-reflections or --ray-light-shadows, its shaders
   // built to trace rays)
-  gRayShaders = (opt.rayReflections || opt.rayLightShadows > 0) && device->RayTracing();
+  // (kept on where --picture's map was opened with them: the mark is one for the program, and the pixel interface draws by it)
+  gRayShaders = ((opt.rayReflections || opt.rayLightShadows > 0) && device->RayTracing()) || (!opt.picture.empty() && gRayShaders);
   World world(device.get(), &vfs);
   world.legacyCampaign = legacyCampaignLook;  // [legacycampaign]
   world.terrain.ultraGround = opt.groundUltra;  // (the remastered ground's set: before the map opens)
