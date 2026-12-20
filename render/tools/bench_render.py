@@ -64,11 +64,14 @@ LAB = os.environ.get("BENCH_LAB") or os.path.dirname(os.path.dirname(os.path.dir
 RUN2 = LAB + "/_scratch/render/helpers/run2.sh"
 VIEWERS = LAB + "/_scratch/render/helpers/viewers.ps1"
 SESSION = LAB + "/_scratch/render/config_m28_setons_r.lua"
-BENCH_VERSION = 1  # (raise it when a scene changes: runs of different versions are not compared)
+BENCH_VERSION = 2  # (raise it when a scene changes: runs of different versions are not compared)
 
 # The looks Chris's game has on (_scratch/render/helpers/snowhitch/looks.sh, 2026-10-21: menu.prefs with every remastered
 # look at max; ui's game_session.cpp's bundles and battle effects), and the plants and wakes merged since (render 90e8169,
 # 1aa86f3). Kept here, not read from there, so that the set stays fixed.
+# (2026-12-20, version 2: the last line, what the game's bundles switch on besides, world_picture.cpp's ApplyBundlesTo: the
+# sun's shadow mask, the occlusion at half size, the snow's hollows baked, the particles kept, the ocean. Without it the
+# card's times at 4K were higher than the game's: the sun's shadow on the ground alone 1.2 ms.)
 LOOKS = """--air --clouds-3d --sky-tables --cloud-zoom --beyond-land --sunlight
  --soft-shadows --contact-shadows
  --bounce --ray-light-shadows --ray-reflections
@@ -76,7 +79,8 @@ LOOKS = """--air --clouds-3d --sky-tables --cloud-zoom --beyond-land --sunlight
  --ground-cover --battle-scars --leaf-light --deep-tracks --wildlife --plants-react --ground-parallax --remastered-tarmacs --mud-mask --mark-relief --ground-matt
  --blasts --smoke --unit-scars --hot-metal --movement-dust --volume-explosions --exhausts --remastered-build --energy-shields --water-ripples
  --shadow-size 4096
- --plants-far --plants-round --plant-models --wakes-remade""".split()
+ --plants-far --plants-round --plant-models --wakes-remade
+ --shadow-mask-share --ao-half --snow-bake 2 --particles-kept --ocean --ocean-lift --foam-patches 1""".split()
 GROUND = ["--maps", "visuals/maps", "--remasters", "visuals/work"]  # (the remastered Seton's, its ground and effects)
 GAME = ["--session", SESSION, "--seed", "7", "--fixed-step"]
 SIZES = ["2560x1440", "3840x2160"]
