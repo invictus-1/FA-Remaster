@@ -8,6 +8,10 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-20", lines = {
+        "New option, Big Groups (in the skirmish lobby; for missions Options > Gameplay > Big Groups in New Games): with Set Off Together, a thousand units ordered to move are all on their way after about four seconds instead of twelve. Original unless you choose it.",
+        "The lobby's Mods button and Launch Game answer a little quicker.",
+    } },
     { date = "2026-12-18", lines = {
         "New option, Snow Bake (Options > Remastered, under Ground & Weather; on): snow maps draw their ground a little faster, with the same picture. Turn it off to compare.",
         "The main menu now plays the battle over Seton's Clutch as a film: it shows at once and is light on the graphics card. The live flight is still there: Options > Interface > Menu Background.",
