@@ -134,7 +134,7 @@ typedef struct global_State {
   TObject _registry;
   TObject _defaultmeta;
   struct lua_State *mainthread;
-  Node dummynode[1];  /* common node array for all empty tables */
+  EmptyNode dummyblock;  /* common node array for all empty tables */
   TString *tmname[TM_N];  /* array with tag-method names */
   /* GPG/LuaPlus: default metatable per basic type (nil, boolean, number, string, function,
   ** thread, light userdata). For these types the VM treats the default metatable itself as
@@ -152,6 +152,9 @@ typedef struct global_State {
   ** exactly the bytes it counted before the field existed. */
   struct GCInc *inc;
 } global_State;
+
+#define dummynode	dummyblock.node
+
 
 #define luaE_gsize	(offsetof(global_State, inc))
 

@@ -310,12 +310,12 @@ static void setnodevector (lua_State *L, Table *t, int lsize) {
     t->node = G(L)->dummynode;  /* use common `dummynode' */
     lua_assert(ttisnil(gkey(t->node)));  /* assert invariants: */
     lua_assert(ttisnil(gval(t->node)));
-    lua_assert(gnext(t->node) == NULL);  /* (`dummynode' must be empty) */
+    lua_assert(G(L)->dummyblock.next[0] == 0);  /* (`dummynode' must be empty) */
   }
   else {
-    t->node = luaM_newvector(L, size, Node);
+    t->node = cast(Node *, luaM_malloc(L, cast(lu_mem, nodeblocksize(size))));
+    memset(t->node + size, 0, size * sizeof(int));  /* (no chains yet) */
     for (i=0; i<size; i++) {
-      setnonext(gnode(t, i));
       setnilvalue(gkey(gnode(t, i)));
       setnilvalue(gval(gnode(t, i)));
     }
@@ -340,7 +340,7 @@ static void resize (lua_State *L, Table *t, int nasize, int nhsize) {
     nold = temp;
     setnilvalue(gkey(G(L)->dummynode));  /* restate invariant */
     setnilvalue(gval(G(L)->dummynode));
-    lua_assert(gnext(G(L)->dummynode) == NULL);
+    lua_assert(G(L)->dummyblock.next[0] == 0);
   }
   if (nasize > oldasize)  /* array part must grow? */
     setarrayvector(L, t, nasize);
@@ -364,7 +364,7 @@ static void resize (lua_State *L, Table *t, int nasize, int nhsize) {
       setobjt2t(luaH_set(L, t, gkey(old)), gval(old));
   }
   if (oldhsize)
-    luaM_freearray(L, nold, twoto(oldhsize), Node);  /* free old array */
+    luaM_free(L, nold, nodeblocksize(twoto(oldhsize)));  /* free old array */
 }
 
 
@@ -420,7 +420,7 @@ void luaH_gpg_arrayfor (lua_State *L, Table *t, int n) {
 
 void luaH_free (lua_State *L, Table *t) {
   if (t->lsizenode)
-    luaM_freearray(L, t->node, sizenode(t), Node);
+    luaM_free(L, t->node, nodeblocksize(sizenode(t)));
   luaM_freearray(L, t->array, t->sizearray, TObject);
   luaM_freelem(L, t);
 }
@@ -462,23 +462,23 @@ static TObject *newkey (lua_State *L, Table *t, const TObject *key) {
     Node *n = t->firstfree;  /* get a free place */
     if (othern != mp) {  /* is colliding node out of its main position? */
       /* yes; move colliding node into free position */
-      while (gnext(othern) != mp) othern = gnext(othern);  /* find previous */
-      setgnext(othern, n);  /* redo the chain with `n' in place of `mp' */
+      while (gnext(t, othern) != mp) othern = gnext(t, othern);  /* find previous */
+      setgnext(t, othern, n);  /* redo the chain with `n' in place of `mp' */
       luaC_logslot(L, t, gval(n));  /* (moho64: the moved node's new place) */
       {
-        Node *after = gnext(mp);
+        Node *after = gnext(t, mp);
         *n = *mp;  /* copy colliding node into free pos. */
-        if (after) setgnext(n, after);  /* (its next is a distance: counted from the new place) */
-        else setnonext(n);
+        if (after) setgnext(t, n, after);  /* (its next is a distance: counted from the new place) */
+        else setnonext(t, n);
       }
-      setnonext(mp);  /* now `mp' is free */
+      setnonext(t, mp);  /* now `mp' is free */
       setnilvalue(gval(mp));
     }
     else {  /* colliding node is in its own main position */
       /* new node will go into free position */
-      if (gnext(mp)) setgnext(n, gnext(mp));  /* chain new position */
-      else setnonext(n);
-      setgnext(mp, n);
+      if (gnext(t, mp)) setgnext(t, n, gnext(t, mp));  /* chain new position */
+      else setnonext(t, n);
+      setgnext(t, mp, n);
       mp = n;
     }
   }
@@ -511,7 +511,7 @@ static const TObject *luaH_getany (Table *t, const TObject *key) {
     Node *n = luaH_mainposition(t, key);
     do {  /* check whether `key' is somewhere in the chain */
       if (luaO_rawequalObj(gkey(n), key)) return gval(n);  /* that's it */
-      else n = gnext(n);
+      else n = gnext(t, n);
     } while (n);
     return &luaO_nilobject;
   }
@@ -530,7 +530,7 @@ const TObject *luaH_getnum (Table *t, int key) {
     do {  /* check whether `key' is somewhere in the chain */
       if (ttisnumber(gkey(n)) && nvalue(gkey(n)) == nk)
         return gval(n);  /* that's it */
-      else n = gnext(n);
+      else n = gnext(t, n);
     } while (n);
     return &luaO_nilobject;
   }
@@ -542,10 +542,11 @@ const TObject *luaH_getnum (Table *t, int key) {
 */
 const TObject *luaH_getstr (Table *t, TString *key) {
   Node *n = hashstr(t, key);
+  const uint64_t w = tagbits(LUA_TSTRING) | pointerbits(key);
   do {  /* check whether `key' is somewhere in the chain */
-    if (ttisstring(gkey(n)) && tsvalue(gkey(n)) == key)
+    if (gkey(n)->w == w)  /* (type and string in one compare) */
       return gval(n);  /* that's it */
-    else n = gnext(n);
+    else n = gnext(t, n);
   } while (n);
   return &luaO_nilobject;
 }

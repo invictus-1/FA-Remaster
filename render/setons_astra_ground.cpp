@@ -33,8 +33,8 @@ const char kGroundMesa[] = R"hlsl(
     float2 wander=float2(crags-.5,arcs-.5)*5.7+float2(cracks-.5,crags-.5)*2.2;
     float2 offsetXZ=float2(.8*wander.x-.6*wander.y,.6*wander.x+.8*wander.y)*(xz.x>512?1:-1);
     float2 q=uv+offsetXZ*mapSize.zw;
-    float4 shelfLow=saturate(maskLow.SampleLevel(samplerLinearClamp,q,0)*2-1);
-    float4 shelfHigh=saturate(maskHigh.SampleLevel(samplerLinearClamp,q,0)*2-1);
+    float4 shelfLow=LayersHere(saturate(maskLow.SampleLevel(samplerLinearClamp,q,0)*2-1),1);
+    float4 shelfHigh=LayersHere(saturate(maskHigh.SampleLevel(samplerLinearClamp,q,0)*2-1),5);
     float chip=smoothstep(.50,.73,.42*crags+.31*cracks+.27*arcs);
     // Broad grass tongues and isolated outcrops follow the long axis of each mesa.
     float strata = CloudNoise(float3(s*float2(.083,.28),27.6));
@@ -372,8 +372,8 @@ const char kMesaV123[] = R"hlsl(float2 landP=xz.x>ast_mapExtent.x*.5?xz:ast_mapE
     float2 wander=float2(crags-.5,arcs-.5)*5.7+float2(cracks-.5,crags-.5)*2.2;
     float2 offsetXZ=(ast_faultAxis*wander.x+astSide*wander.y)*(xz.x>ast_mapExtent.x*.5?1:-1);
     float2 q=uv+offsetXZ*mapSize.zw;
-    float4 shelfLow=saturate(maskLow.SampleLevel(samplerLinearClamp,q,0)*2-1);
-    float4 shelfHigh=saturate(maskHigh.SampleLevel(samplerLinearClamp,q,0)*2-1);
+    float4 shelfLow=LayersHere(saturate(maskLow.SampleLevel(samplerLinearClamp,q,0)*2-1),1);
+    float4 shelfHigh=LayersHere(saturate(maskHigh.SampleLevel(samplerLinearClamp,q,0)*2-1),5);
     float chip=smoothstep(.50,.73,.42*crags+.31*cracks+.27*arcs);
     // Broad grass tongues and isolated outcrops follow the long axis of each mesa.
     float strata = CloudNoise(float3(s*float2(.083,.28),27.6));

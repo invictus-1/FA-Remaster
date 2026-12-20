@@ -47,27 +47,42 @@ typedef struct GCheader {
 
 
 /*
-** Union of all Lua values
-*/
-typedef union {
-  GCObject *gc;
-  void *p;
-  lua_Number n;
-  int b;
-} Value;
-
-
-/*
 ** Lua values (or `tagged objects')
+**
+** moho64: 8 bytes (stock Lua 5.0: 16 on a 64-bit system). A lua_Number is a float here, so number, boolean and pointer
+** all fit below a 16-bit type: bits 48-63 the type (signed: LUA_TNONE is -1), bits 0-47 the value (a pointer of a
+** program has 47 bits on every 64-bit system we build for; setpvalue's callers pass addresses only). Nil is all
+** zeros. Read and written through the macros below only.
 */
+#include <stdint.h>
+#include <string.h>
+
 typedef struct lua_TObject {
-  int tt;
-  Value value;
+  uint64_t w;
 } TObject;
+
+typedef char luaO_numberfits[(sizeof(lua_Number) == 4 && sizeof(void *) == 8) ? 1 : -1];
+
+#define VALUEMASK	((uint64_t)0xffffffffffff)
+#define tagbits(t)	((uint64_t)(uint16_t)(t) << 48)
+#define pointerbits(p)	((uint64_t)(uintptr_t)(p))
+
+static inline uint64_t luaO_numberbits (lua_Number n) {
+  uint32_t u;
+  memcpy(&u, &n, sizeof(u));
+  return u;
+}
+
+static inline lua_Number luaO_bitsnumber (uint64_t w) {
+  uint32_t u = (uint32_t)w;
+  lua_Number n;
+  memcpy(&n, &u, sizeof(n));
+  return n;
+}
 
 
 /* Macros to test type */
-#define ttisnil(o)	(ttype(o) == LUA_TNIL)
+#define ttisnil(o)	((o)->w == 0)
 #define ttisnumber(o)	(ttype(o) == LUA_TNUMBER)
 #define ttisstring(o)	(ttype(o) == LUA_TSTRING)
 #define ttistable(o)	(ttype(o) == LUA_TTABLE)
@@ -78,58 +93,54 @@ typedef struct lua_TObject {
 #define ttislightuserdata(o)	(ttype(o) == LUA_TLIGHTUSERDATA)
 
 /* Macros to access values */
-#define ttype(o)	((o)->tt)
-#define gcvalue(o)	check_exp(iscollectable(o), (o)->value.gc)
-#define pvalue(o)	check_exp(ttislightuserdata(o), (o)->value.p)
-#define nvalue(o)	check_exp(ttisnumber(o), (o)->value.n)
-#define tsvalue(o)	check_exp(ttisstring(o), &(o)->value.gc->ts)
-#define uvalue(o)	check_exp(ttisuserdata(o), &(o)->value.gc->u)
-#define clvalue(o)	check_exp(ttisfunction(o), &(o)->value.gc->cl)
-#define hvalue(o)	check_exp(ttistable(o), &(o)->value.gc->h)
-#define bvalue(o)	check_exp(ttisboolean(o), (o)->value.b)
-#define thvalue(o)	check_exp(ttisthread(o), &(o)->value.gc->th)
+#define ttype(o)	((int)((int64_t)(o)->w >> 48))
+#define rawgc(o)	((GCObject *)(uintptr_t)((o)->w & VALUEMASK))
+#define gcvalue(o)	check_exp(iscollectable(o), rawgc(o))
+#define pvalue(o)	check_exp(ttislightuserdata(o), (void *)(uintptr_t)((o)->w & VALUEMASK))
+#define nvalue(o)	check_exp(ttisnumber(o), luaO_bitsnumber((o)->w))
+#define tsvalue(o)	check_exp(ttisstring(o), &rawgc(o)->ts)
+#define uvalue(o)	check_exp(ttisuserdata(o), &rawgc(o)->u)
+#define clvalue(o)	check_exp(ttisfunction(o), &rawgc(o)->cl)
+#define hvalue(o)	check_exp(ttistable(o), &rawgc(o)->h)
+#define bvalue(o)	check_exp(ttisboolean(o), (int)(uint32_t)(o)->w)
+#define thvalue(o)	check_exp(ttisthread(o), &rawgc(o)->th)
 
 #define l_isfalse(o)	(ttisnil(o) || (ttisboolean(o) && bvalue(o) == 0))
 
 /* Macros to set values */
 #define setnvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TNUMBER; i_o->value.n=(x); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TNUMBER) | luaO_numberbits(x); }
 
 #define chgnvalue(obj,x) \
-	check_exp(ttype(obj)==LUA_TNUMBER, (obj)->value.n=(x))
+	check_exp(ttype(obj)==LUA_TNUMBER, (obj)->w = tagbits(LUA_TNUMBER) | luaO_numberbits(x))
 
 #define setpvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TLIGHTUSERDATA; i_o->value.p=(x); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TLIGHTUSERDATA) | (pointerbits(x) & VALUEMASK); }
 
 #define setbvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TBOOLEAN; i_o->value.b=(x); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TBOOLEAN) | (uint32_t)(x); }
 
 #define setsvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TSTRING; \
-    i_o->value.gc=cast(GCObject *, (x)); \
-    lua_assert(i_o->value.gc->gch.tt == LUA_TSTRING); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TSTRING) | pointerbits(x); \
+    lua_assert(rawgc(i_o)->gch.tt == LUA_TSTRING); }
 
 #define setuvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TUSERDATA; \
-    i_o->value.gc=cast(GCObject *, (x)); \
-    lua_assert(i_o->value.gc->gch.tt == LUA_TUSERDATA); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TUSERDATA) | pointerbits(x); \
+    lua_assert(rawgc(i_o)->gch.tt == LUA_TUSERDATA); }
 
 #define setthvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TTHREAD; \
-    i_o->value.gc=cast(GCObject *, (x)); \
-    lua_assert(i_o->value.gc->gch.tt == LUA_TTHREAD); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TTHREAD) | pointerbits(x); \
+    lua_assert(rawgc(i_o)->gch.tt == LUA_TTHREAD); }
 
 #define setclvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TFUNCTION; \
-    i_o->value.gc=cast(GCObject *, (x)); \
-    lua_assert(i_o->value.gc->gch.tt == LUA_TFUNCTION); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TFUNCTION) | pointerbits(x); \
+    lua_assert(rawgc(i_o)->gch.tt == LUA_TFUNCTION); }
 
 #define sethvalue(obj,x) \
-  { TObject *i_o=(obj); i_o->tt=LUA_TTABLE; \
-    i_o->value.gc=cast(GCObject *, (x)); \
-    lua_assert(i_o->value.gc->gch.tt == LUA_TTABLE); }
+  { TObject *i_o=(obj); i_o->w = tagbits(LUA_TTABLE) | pointerbits(x); \
+    lua_assert(rawgc(i_o)->gch.tt == LUA_TTABLE); }
 
-#define setnilvalue(obj) ((obj)->tt=LUA_TNIL)
+#define setnilvalue(obj) ((obj)->w = 0)
 
 
 
@@ -137,13 +148,13 @@ typedef struct lua_TObject {
 ** for internal debug only
 */
 #define checkconsistency(obj) \
-  lua_assert(!iscollectable(obj) || (ttype(obj) == (obj)->value.gc->gch.tt))
+  lua_assert(!iscollectable(obj) || (ttype(obj) == rawgc(obj)->gch.tt))
 
 
 #define setobj(obj1,obj2) \
   { const TObject *o2=(obj2); TObject *o1=(obj1); \
     checkconsistency(o2); \
-    o1->tt=o2->tt; o1->value = o2->value; }
+    o1->w = o2->w; }
 
 
 /*
@@ -163,7 +174,7 @@ typedef struct lua_TObject {
 #define setobj2n	setobj
 #define setsvalue2n	setsvalue
 
-#define setttype(obj, tt) (ttype(obj) = (tt))
+#define setttype(obj, tt) ((obj)->w = ((obj)->w & VALUEMASK) | tagbits(tt))
 
 
 #define iscollectable(o)	(ttype(o) >= LUA_TSTRING)
@@ -297,20 +308,23 @@ typedef union Closure {
 */
 
 /*
-** moho64: 32 bytes, so that two nodes fill a cache line and none lies across two (a node array's size is a power of 2,
-** and both allocators align such a block to 64 bytes at least). The chain's next node is kept as a distance
-** in nodes, 0 for none, in the four bytes a key leaves free between its type and its value: no store into a key (tt
-** and value, each by itself) touches them. The order of the nodes, and so lua_next's, is as it was. 64-bit builds
-** only: where a value lies right behind the type there is no gap, and the check below stops the build.
+** moho64: 16 bytes, so that four nodes fill a cache line and none lies across two (a node array's size is a power of 2,
+** and both allocators align such a block). The chain's next nodes stand in an array of their own behind the nodes, one
+** int each, as a distance in nodes, 0 for none: a key found at its main position reads the node alone. The order of
+** the nodes, and so lua_next's, is as it was.
 */
 typedef struct Node {
-  union {
-    TObject i_key;
-    struct { int tt; int next; } link;
-  } k;
+  TObject i_key;
   TObject i_val;
 } Node;
-typedef char luaO_nodesize[(sizeof(Node) == 32 && offsetof(TObject, value) == 8) ? 1 : -1];
+
+/* the node block of a table: `size' nodes, then `size' distances */
+#define nodeblocksize(size)	(cast(size_t, (size)) * (sizeof(Node) + sizeof(int)))
+
+typedef struct EmptyNode {  /* the block of every empty table (size 1) */
+  Node node[1];
+  int next[1];
+} EmptyNode;
 
 
 typedef struct Table {

@@ -3,7 +3,9 @@
 #include <cmath>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -11,6 +13,7 @@
 #include "core/vfs.h"
 #include "draw/movie.h"
 #include "maui/control.h"
+#include "maui/disk_file.h"
 #include "maui/texture_info.h"
 #include "maui/world_source.h"
 #include "script/script_state.h"
@@ -354,8 +357,15 @@ int l_Movie_InternalSet(lua_State* L) {
     lua_pushboolean(L, c->loaded);
     return 1;
   }
-  auto data = ScriptState::From(L)->vfs()->ReadFile(c->file);
-  if (data && c->decoder.Open(std::move(*data))) {
+  // (A plain file of the disk is read as it plays; one in an archive, or one the file reader refuses, whole.)
+  const Vfs& vfs = *ScriptState::From(L)->vfs();
+  static const bool whole = std::getenv("MOHO64UI_MOVIE_WHOLE") != nullptr;  // (to compare: every movie read whole)
+  const auto info = whole ? std::nullopt : vfs.GetFileInfo(c->file);
+  const std::string disk = info ? PlainDiskFile(vfs, c->file, *info) : std::string();
+  const bool fromDisk = !disk.empty() && c->decoder.OpenFile(disk, info->size);
+  std::optional<std::string> data;
+  if (!fromDisk) data = vfs.ReadFile(c->file);
+  if (fromDisk || (data && c->decoder.Open(std::move(*data)))) {
     c->loaded = true;
     w = c->decoder.Width(), h = c->decoder.Height();
     c->frameRate = static_cast<float>(c->decoder.FrameRate());
@@ -424,10 +434,11 @@ int l_Movie_GetNumFrames(lua_State* L) {
 // film's clock moved on by hand, whatever the control's state (tests: a step of some seconds, as after a stall).
 int l_MovieStep(lua_State* L) {
   Movie* c = CheckControl<Movie>(L, 1);
+  c->decoder.Finish();
   const int before = c->decoder.Converted();
   const uint64_t serial = c->decoder.Picture().serial;
   c->decoder.Advance(luaL_checknumber(L, 2));
-  c->decoder.Ended();  // (a big film's step runs on its own thread: waited for)
+  c->decoder.Finish();  // (a big film's step runs on its own thread: waited for)
   lua_pushnumber(L, c->decoder.Converted() - before);
   lua_pushboolean(L, c->decoder.Picture().serial != serial);
   return 2;

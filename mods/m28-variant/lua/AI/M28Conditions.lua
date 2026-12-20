@@ -4921,3 +4921,36 @@ function HaveEnoughGrossEcoToSupportLandHQUpgrade(aiBrain, iOptionalTechOverride
         end
     end
 end
+
+--FA Remastered variant (the rest of this file): an army held in its zone by ships alone.
+--The lobby option M28LeaveShips (1 on, the lobby's default; 2 off). A game without the field was made before there was such
+--an option, or by a host that does not know it: it plays as it always did. Whoever starts a new game writes the field.
+local function VariantLeavesShips()
+    return ScenarioInfo.Options.M28LeaveShips == 1
+end
+
+--True if an army in a land zone is held there by ships alone: at least one ship's guns reach as far as its best direct fire
+--unit, and there is next to nothing else: neither enemy land units in this zone or the zones beside it, nor other enemies near
+--enough to fight it (hover tanks or an experimental in the water beside it, units of a plateau above). M28 has the whole
+--army back away from the ship for as long as it is there (on Seton's Clutch one destroyer in the pond kept two thirds of a
+--team's army at home). An army that has begun to leave goes on until little of it is left in the zone.
+function VariantPinnedByShipsOnly(iTeam, iPlateau, tLZData, tLZTeamData, iOurThreat, iOurBestRange)
+    local iTime = GetGameTimeSeconds()
+    if iOurThreat < (iTime - (tLZTeamData.iVariantLeftShipsTime or -100) <= 20 and 250 or 1000) or not(VariantLeavesShips()) or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) then return false end
+    local iLandThreat = tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0
+    for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] or {} do
+        iLandThreat = iLandThreat + (M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefTThreatEnemyCombatTotal] or 0)
+    end
+    local iOtherThreat, bShip = 0, false
+    for _, oUnit in tLZTeamData[M28Map.reftoNearestDFEnemies] do
+        if not(oUnit.Dead) then
+            if not(EntityCategoryContains(categories.NAVAL * categories.MOBILE, oUnit.UnitId)) then iOtherThreat = iOtherThreat + (oUnit[M28UnitInfo.refiUnitMassCost] or 0)
+            elseif math.max(oUnit[M28UnitInfo.refiDFRange] or 0, oUnit[M28UnitInfo.refiIndirectRange] or 0) >= iOurBestRange then bShip = true --(not its torpedoes)
+            end
+        end
+    end
+    --(the same land units can be in both counts, so the larger one, not their sum)
+    if not(bShip) or math.max(iLandThreat, iOtherThreat) > math.max(iOurThreat, 1000) * 0.15 then return false end
+    tLZTeamData.iVariantLeftShipsTime = iTime
+    return true
+end

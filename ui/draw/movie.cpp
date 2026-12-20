@@ -1,7 +1,9 @@
 #include "draw/movie.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>  // (pl_mpeg.h names FILE before it includes stdio.h)
+#include <filesystem>
 
 #include "third_party/pl_mpeg/pl_mpeg.h"
 
@@ -24,6 +26,7 @@ void OnPicture(plm_t*, plm_frame_t* frame, void* user) {
 // The frame count the Sofdec header gives (the first MPEG private-stream-2 packet, 00 00 01 BF:
 // its data holds "SofdecStream"; the duration in ms at +0xaa, the frames at +0xae, u32 LE;
 // checked on Brackman.sfd 5005 / 150, FMV_menu.sfd 65700 / 1971). -1 when there is none.
+constexpr size_t kHeaderBytes = 65536 + 128;  // (as much of the file's start as SofdecFrames looks at)
 int SofdecFrames(const std::string& d) {
   const size_t limit = d.size() < 65536 ? d.size() : 65536;
   for (size_t i = 0; i + 6 + 0xb2 <= limit; ++i) {
@@ -90,13 +93,41 @@ void MovieDecoder::Collect() {
   if (decoded_.valid() && decoded_.serial > picture_.serial) std::swap(picture_, decoded_);
 }
 
-bool MovieDecoder::Open(std::string bytes) {
+void MovieDecoder::Close() {
   Collect();
   ahead_ = false;
+  owedSeconds_ = 0;
   if (plm_) plm_destroy(plm_), plm_ = nullptr;
+  bytes_.clear(), bytes_.shrink_to_fit();
+}
+
+bool MovieDecoder::Open(std::string bytes) {
+  Close();
   bytes_ = std::move(bytes);
   if (bytes_.empty()) return false;
-  plm_ = plm_create_with_memory(reinterpret_cast<uint8_t*>(bytes_.data()), bytes_.size(), 0);
+  return Start(plm_create_with_memory(reinterpret_cast<uint8_t*>(bytes_.data()), bytes_.size(), 0), SofdecFrames(bytes_));
+}
+
+bool MovieDecoder::OpenFile(const std::string& hostPath, uint64_t size) {
+  if (size == 0 || size > 0x7fffffffu) return false;  // (pl_mpeg keeps a file's places in a long)
+#ifdef _WIN32
+  std::FILE* file = _wfopen(std::filesystem::path(std::u8string(hostPath.begin(), hostPath.end())).c_str(), L"rb");
+#else
+  std::FILE* file = std::fopen(hostPath.c_str(), "rb");
+#endif
+  if (!file) return false;
+  std::string head(static_cast<size_t>(size < kHeaderBytes ? size : kHeaderBytes), '\0');
+  if (std::fread(head.data(), 1, head.size(), file) != head.size() || std::fseek(file, 0, SEEK_END) != 0 ||
+      static_cast<uint64_t>(std::ftell(file)) != size) {
+    std::fclose(file);
+    return false;
+  }
+  Close();  // (only now: a file that cannot be read leaves the movie open so far as it is, as a failed read always did)
+  return Start(plm_create_with_file(file, 1), SofdecFrames(head));  // (the stream closes the file)
+}
+
+bool MovieDecoder::Start(plm_t* plm, int sofdecFrames) {
+  plm_ = plm;
   if (!plm_) return false;
   plm_set_audio_enabled(plm_, 0);  // (the game's movies carry no sound: its scripts play cues beside them)
   if (!plm_has_headers(plm_) || !plm_get_video_enabled(plm_)) {
@@ -106,7 +137,7 @@ bool MovieDecoder::Open(std::string bytes) {
   width_ = plm_get_width(plm_), height_ = plm_get_height(plm_);
   frameRate_ = plm_get_framerate(plm_);
   duration_ = plm_get_duration(plm_);
-  frames_ = SofdecFrames(bytes_);
+  frames_ = sofdecFrames;
   // The first picture at once, so the control shows something before its first step.
   sink_.to = &picture_, sink_.skipBefore = -1;
   if (plm_frame_t* first = plm_decode_video(plm_)) OnPicture(plm_, first, &sink_);
@@ -119,13 +150,31 @@ bool MovieDecoder::Open(std::string bytes) {
   return true;
 }
 
+bool& MovieDecoder::Waits() {
+  static bool waits = true;
+  return waits;
+}
+
+void MovieDecoder::Finish() { Collect(); }
+
+bool MovieDecoder::Busy() {
+  if (Waits() || !worker_.joinable()) return false;
+  std::lock_guard<std::mutex> lock(lock_);
+  return stepping_;
+}
+
 int MovieDecoder::Frames() const { return frames_ >= 0 ? frames_ : static_cast<int>(std::lround(duration_ * frameRate_)); }
 
 bool MovieDecoder::Advance(double seconds) {
   if (!plm_ || seconds <= 0) return false;
   const uint64_t before = picture_.serial;
   if (ahead_) {
+    if (Busy()) {
+      owedSeconds_ = std::min(owedSeconds_ + seconds, kOwedSeconds);
+      return false;
+    }
     Collect();
+    seconds = std::max(seconds, std::min(seconds + owedSeconds_, kOwedSeconds)), owedSeconds_ = 0;
     {
       std::lock_guard<std::mutex> lock(lock_);
       stepSeconds_ = seconds, stepDue_ = true, stepping_ = true;
@@ -138,6 +187,7 @@ bool MovieDecoder::Advance(double seconds) {
 }
 
 bool MovieDecoder::Ended() {
+  if (Busy()) return false;
   Collect();
   return !plm_ || plm_has_ended(plm_);
 }
@@ -149,6 +199,7 @@ void MovieDecoder::SetLoop(bool loop) {
 
 void MovieDecoder::Rewind() {
   Collect();
+  owedSeconds_ = 0;
   if (plm_) plm_rewind(plm_);
 }
 

@@ -824,7 +824,7 @@ LUA_API int lua_gpg_nocollect (lua_State *L, int tables, int slots, int nodes, i
   int r;
   lua_lock(L);
   bytes = cast(lu_mem, tables) * sizeof(Table) + 2 * cast(lu_mem, slots) * sizeof(TObject) +
-          2 * cast(lu_mem, nodes) * sizeof(Node) + cast(lu_mem, strings) * sizestring(0) + cast(lu_mem, chars);
+          2 * cast(lu_mem, nodeblocksize(nodes)) + cast(lu_mem, strings) * sizestring(0) + cast(lu_mem, chars);
   if (strings > 0) bytes += 3 * cast(lu_mem, g->strt.size) * sizeof(GCObject *);  /* (new array before the old freed) */
   r = strings < g->strt.size && g->nblocks < g->GCthreshold && bytes < g->GCthreshold - g->nblocks;
   if (r && g->inc) r = luaC_incroom(L, cast(lu_mem, tables) + cast(lu_mem, strings));

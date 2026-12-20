@@ -670,6 +670,7 @@ void World::RestartGame() {
   lift.Reset();  // [lift]
   levelled_.clear();
   stances_.clear();
+  padSeats.Forget();  // [gateseat]
   raysGround_ = false;
   // the props: the map's as opened, each listed in its square again (each square's group kept, filled anew); nothing made
   // in the game (wreckage), nothing taken away under a structure; the snow's raster of them made again when it is wanted
@@ -2204,7 +2205,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   c.inspect[0] = static_cast<float>(inspect);
   c.groundLook[0] = puddleSunSoft ? 1.0f : 0.0f;    // [puddlesun]
   c.groundLook[1] = groundMattEye ? 1.0f : 0.0f;    // [matteye]
-  c.groundLook[2] = layerNormalsOwn ? 1.0f : 0.0f;  // [layernormals]
+  c.groundLook[2] = !layerNormalsOwn ? 0.0f : layersCut ? 2.0f : 1.0f;  // [layernormals] [layercut]
   c.groundLook[3] = groundMatt && surroundMatt ? 1.0f : 0.0f;  // [surmatt]
   std::fill(std::begin(c.snowShade), std::end(c.snowShade), 0.0f);  // [snowshade] (set with the weather, below)
   std::fill(std::begin(c.snowShadeMore), std::end(c.snowShadeMore), 0.0f);
@@ -2233,6 +2234,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   // the small lights' shadows by rays (where the shaders were built for it)
   lightRaysNow_ = rayLightShadows && RayShadersOn() && look == Look::Modern && haveMap_ && !sidePicture && RaysReady();
+  lights.groupShare = lightRaysNow_ && rayLightRays <= 4 ? rayLightGroups : 0;  // [lightgroups]
   if (lightRaysNow_) {
     c.rayLights[0] = 1;
     c.rayLights[1] = static_cast<float>(std::max(rayLightRays, 1));
@@ -2445,6 +2447,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     } else {
       air.storm = 0;
     }
+    air.nightFog = std::clamp(nightFog, 0.0f, 1.0f) * skyLight.moonIn;  // [nightfog] (air.h)
     air.moonShare = starryNight ? 1 - 0.35f * skyLight.moonIn : 1.0f;  // [starry] (the moon's glow in the air softer; (dusk turn) as its light comes in)
     Vec3 bolt{0, 0, 0};
     if (flash > 0) {  // lightning: for a moment the clouds light everything (less to an eye opened for the night)
@@ -4104,6 +4107,7 @@ void World::Raise(std::vector<FrameEffectEvent>* events) const {
 }
 
 void World::Raise(Frame* frame) {
+  if (look == Look::Modern && effectsLook == EffectsLook::Remastered) padSeats.Apply(frame);  // [gateseat] (each host's frame passes here once)
   if (!lift.On()) return;
   for (FrameUnit& u : frame->units) {
     if (u.blueprint >= stances_.size()) stances_.resize(static_cast<size_t>(u.blueprint) + 1);

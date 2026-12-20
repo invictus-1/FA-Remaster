@@ -2,9 +2,12 @@
 #include "sim/entity_grid.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
+#include "core/log.h"
 #include "core/trace.h"
 #include "core/sim_heap.h"
 #include "core/workers.h"
@@ -81,6 +84,90 @@ void EntityGrid::SetCanonical(bool c) {
     for (auto& kind : lists_)
       for (auto& l : kind) std::sort(l.begin(), l.end(), [](const Entity* a, const Entity* b) { return a->handle < b->handle; });
   canonical_ = c;
+}
+
+bool EntityGrid::TakeMove(Entity* e, int cx0, int cz0, int w, int h, Move* m) const {
+  // (Place's tests, in its order)
+  const int k = ListOf(e);
+  if (k < 0 || !w_) return false;
+  if (w <= 0 || h <= 0) cx0 = cz0 = w = h = 0;
+  if (cx0 == e->gridX0 && cz0 == e->gridZ0 && w == e->gridW && h == e->gridH) return false;
+  m->e = e;
+  m->k = static_cast<uint8_t>(k);
+  if (e->gridW && e->gridH) {  // (Remove takes the entity out only then)
+    m->ox0 = e->gridX0, m->oz0 = e->gridZ0, m->ow = e->gridW, m->oh = e->gridH;
+  } else {
+    m->ox0 = m->oz0 = m->ow = m->oh = 0;
+  }
+  m->nx0 = static_cast<uint16_t>(cx0), m->nz0 = static_cast<uint16_t>(cz0);
+  m->nw = static_cast<uint16_t>(w), m->nh = static_cast<uint16_t>(h);
+  // (Remove zeroes the width and height, Place then sets all four)
+  e->gridX0 = m->nx0, e->gridZ0 = m->nz0, e->gridW = m->nw, e->gridH = m->nh;
+  return true;
+}
+
+bool EntityGrid::SpanIndexRange(int x0, int z0, int w, int h, uint32_t* first, uint32_t* last) const {
+  // Cell's index ((z << shift) + x) & mask grows with x and with z while it stays below the mask: then the span's
+  // first and last cells bound every cell of it. Past the mask the index wraps (a span off the map's far edge).
+  // (and only when the mask is all ones: Cell ANDs with mask_ = W*H-1, which is the identity below it only for a power
+  // of two; another size would alias cells inside the span, so then every band is asked)
+  if ((mask_ & (mask_ + 1u)) != 0) return false;
+  if (w <= 0 || h <= 0 || x0 < 0 || z0 < 0) return false;
+  const uint64_t lo = (static_cast<uint64_t>(z0) << shift_) + static_cast<uint64_t>(x0);
+  const uint64_t hi = (static_cast<uint64_t>(z0 + h - 1) << shift_) + static_cast<uint64_t>(x0 + w - 1);
+  if (hi > mask_) return false;
+  *first = static_cast<uint32_t>(lo);
+  *last = static_cast<uint32_t>(hi);
+  return true;
+}
+
+void EntityGrid::RemoveMoved(const Move& m, size_t lo, size_t hi) {
+  if (!m.ow || !m.oh) return;
+  uint32_t f, l;
+  if (SpanIndexRange(m.ox0, m.oz0, m.ow, m.oh, &f, &l) && (l < lo || f >= hi)) return;
+  auto& kind = lists_[m.k];
+  for (int z = m.oz0; z < m.oz0 + m.oh; ++z)  // (as Remove, each cell of the span through Cell)
+    for (int x = m.ox0; x < m.ox0 + m.ow; ++x) {
+      const size_t idx = Cell(x, z);
+      if (idx < lo || idx >= hi) continue;
+      auto& c = kind[idx];
+      auto it = std::find(c.begin(), c.end(), m.e);
+      if (it != c.end()) c.erase(it);
+    }
+}
+
+void EntityGrid::InsertMoved(const Move& m, size_t lo, size_t hi) {
+  if (!m.nw || !m.nh) return;
+  uint32_t f, l;
+  if (SpanIndexRange(m.nx0, m.nz0, m.nw, m.nh, &f, &l) && (l < lo || f >= hi)) return;
+  auto& kind = lists_[m.k];
+  Entity* e = m.e;
+  for (int z = m.nz0; z < m.nz0 + m.nh; ++z)  // (as Place's loop)
+    for (int x = m.nx0; x < m.nx0 + m.nw; ++x) {
+      const size_t idx = Cell(x, z);
+      if (idx < lo || idx >= hi) continue;
+      std::vector<Entity*>& c = kind[idx];
+      if (!canonical_) {
+        c.push_back(e);
+      } else {
+        c.insert(std::upper_bound(c.begin(), c.end(), e, [](const Entity* a, const Entity* b) { return a->handle < b->handle; }), e);
+      }
+    }
+}
+
+size_t EntityGrid::UnsortedCells() const {
+  size_t n = 0;
+  for (const auto& kind : lists_)
+    for (const auto& c : kind)
+      if (!std::is_sorted(c.begin(), c.end(), [](const Entity* a, const Entity* b) { return a->handle < b->handle; })) ++n;
+  return n;
+}
+
+bool EntityGrid::SameAs(const EntityGrid& o) const {
+  if (w_ != o.w_ || h_ != o.h_ || shift_ != o.shift_ || mask_ != o.mask_ || canonical_ != o.canonical_) return false;
+  for (int k = 0; k < 3; ++k)
+    if (version_[k] != o.version_[k] || lists_[k] != o.lists_[k]) return false;
+  return true;
 }
 
 void EntityGrid::Gather(float x0, float z0, float x1, float z1, int mask, std::vector<Entity*>* out) {
@@ -475,15 +562,257 @@ void GridAdvanceCoords(Sim& sim) {
 }
 
 namespace {
-// Parallel order (docs/parallel-mode.md 3.4, steps 5.5 and 5.6): the cells' lists are canonical (step 2b: by creation,
-// whatever order the entities are placed in), so neither the order the moved entities are found in nor the order they
-// are placed in changes a list or a version count. Every unit (the sim's list as it stands, not the dirty order: no
+// Parallel order (docs/parallel-mode.md 3.4, steps 5.5 and 5.6): the cells' lists are meant to be canonical (step 2b: by
+// creation, whatever order the entities are placed in). They are not always: Sim::CreateUnit places a new unit before
+// RegisterEntity gives it its handle, so it goes in as handle 0, at the list's front, and keeps that place until its
+// cells change (MOHO64_PAR_GRIDPLACE=verify counts thousands of such cells in the M28x8 game). The order the moved
+// entities are placed in can therefore change a list's order; it is fixed here, the order of GridPlaceSerial's list
+// (and GridPlacePool keeps it cell by cell). Every unit (the sim's list as it stands, not the dirty order: no
 // sort of the units after a health change or a death) and every entity of the third list is looked at on the worker
 // pool: whether its transform moved since its cells were taken, and if so its new span (SpanOf: each writes only its
 // own gridSeen / gridPos / gridOri); then the moved ones are placed one after another on the sim's thread. (Below
-// kParCoordsMin entities, on the sim's thread; with one thread ParallelFor runs the same task once.)
+// kParCoordsMin entities, on the sim's thread; with one thread ParallelFor runs the same task once.) With a pool of more
+// than one thread (or the order check) and from kParCoordsMin entities, the placing is on the pool too: GridPlacePool.
+constexpr size_t kParCoordsMin = 512;
+
+// MOHO64_PAR_GRIDPLACE=0: the moved entities placed one after another on the sim's thread (GridPlaceSerial), as before
+// GridPlacePool; else (1, the default) GridPlacePool when the pool has more than one thread or the order check runs.
+// =verify, a check that changes nothing of the game: where GridPlacePool would run, both ways run from the same state
+// in every beat (GridPlaceVerify) and their grids and entity fields are compared.
+enum class GridPlaceMode { kSerial, kPool, kVerify };
+GridPlaceMode GridPlaceModeNow() {
+  static const GridPlaceMode mode = [] {
+    const char* v = std::getenv("MOHO64_PAR_GRIDPLACE");
+    if (v && !std::strcmp(v, "0")) return GridPlaceMode::kSerial;
+    if (v && !std::strcmp(v, "verify")) return GridPlaceMode::kVerify;
+    return GridPlaceMode::kPool;
+  }();
+  return mode;
+}
+
+// GridAdvanceCoordsParallel's work with the placing on the pool too (MOHO64_PAR_GRIDPLACE), the same lists, version
+// counts and entity fields:
+// 1. Look (on the pool, a task per block of kBlock entities): the units, shells, shields and script entities are taken
+//    straight from the sim's four lists, an index running over them in turn, with GridAdvanceCoordsParallel's filters
+//    (no list of them is made first). Each entity the old way would place: its span (SpanOf), Place's test and its
+//    writes on the entity (EntityGrid::TakeMove: the entity's own span fields), and, if its cells change, a Move in its
+//    block's part of `moves` (the block's own slots, from its first) and its index in the block's list of every band
+//    of cells its old or new cells may lie in (SpanIndexRange; all bands for a span that wraps the index). The block's
+//    tally counts its moves and the versions Place / Remove would count. A task writes its block's entities, its
+//    block's slots of moves / bandSlots / bandCount and its tally, nothing else.
+// 2. Place (on the pool, a task per band): the cells are split by index into `bands` ranges of bandCells; a band's task
+//    takes the moves routed to it in index order (block by block, each block's in its order) and for each takes out its
+//    old entries, then puts in its new ones, in the band's cells only (EntityGrid::RemoveMoved, InsertMoved: the cells
+//    outside the range are left to their own band's task). No two tasks touch one cell's list.
+// 3. The versions: the blocks' tallies summed on the sim's thread (integers).
+// Why the result is GridPlaceSerial's: the index order is the order of GridPlaceSerial's list (units, shells, shields,
+// script entities, each list in its order, with the same filters), so every cell gets the same changes in the same
+// order as from the Place calls one after another; a change of a cell reads only that cell's list and the handles
+// (Place's sorted insert), which nothing changes in the stage. The result therefore does not rest on the lists being
+// by handle: they are not always (Sim::CreateUnit places a new unit before RegisterEntity gives it its handle, so it
+// goes in as handle 0, at the front, and stays there until its cells change). The version counts are sums. An entity
+// is in at most one of the four lists (a shield is in `shields` and `scriptEntities`, but the latter's filter keeps
+// only plain entities), so each is looked at once, as before.
+void GridPlacePool(Sim& sim) {
+  EntityGrid& g = sim.entityGrid();
+  WorkerPool& pool = sim.workers();
+  const std::vector<Unit*>& units = sim.units();
+  const std::vector<Projectile*>& projs = sim.projectiles;
+  const std::vector<ShieldEntity*>& shields = sim.shields;
+  const std::vector<Entity*>& ents = sim.scriptEntities;
+  const size_t nU = units.size(), nP = projs.size(), nS = shields.size();
+  const size_t n = nU + nP + nS + ents.size();
+  constexpr size_t kBlock = 256;
+  const size_t blocks = (n + kBlock - 1) / kBlock;
+  const size_t cells = g.CellCount();
+  // (4 bands a thread: the place stage's wall 0.45 / 0.40 / 0.33 / 0.32 s at 1 / 2 / 4 / 8 a thread, M28x8 15,000 beats
+  // at 4 threads; more bands balance the battles' crowded cells better)
+  const size_t bands = std::max<size_t>(1, std::min<size_t>({32, 4 * static_cast<size_t>(pool.Threads()), cells}));
+  const size_t bandCells = (cells + bands - 1) / bands;
+  struct Tally {
+    uint32_t moves = 0;
+    uint32_t versions[3] = {0, 0, 0};
+  };
+  // (the sim's thread's lists; a worker reaches them through these references)
+  static thread_local simheap::Kept<std::vector<EntityGrid::Move>> movesKept;
+  static thread_local simheap::Kept<std::vector<Tally>> tallyKept;
+  static thread_local simheap::Kept<std::vector<uint32_t>> bandSlotsKept;  // [block][band][kBlock]: indices into moves
+  static thread_local simheap::Kept<std::vector<uint32_t>> bandCountKept;  // [block][band]
+  std::vector<EntityGrid::Move>& moves = movesKept.Get();
+  std::vector<Tally>& tally = tallyKept.Get();
+  std::vector<uint32_t>& bandSlots = bandSlotsKept.Get();
+  std::vector<uint32_t>& bandCount = bandCountKept.Get();
+  if (moves.size() < n) moves.resize(n);
+  if (tally.size() < blocks) tally.resize(blocks);
+  if (bandSlots.size() < blocks * bands * kBlock) bandSlots.resize(blocks * bands * kBlock);
+  if (bandCount.size() < blocks * bands) bandCount.resize(blocks * bands);
+  auto look = [&](size_t b0, size_t b1, int) {
+    for (size_t blk = b0; blk < b1; ++blk) {
+      const size_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+      Tally& t = tally[blk];
+      t = Tally{};
+      uint32_t* count = &bandCount[blk * bands];
+      std::fill(count, count + bands, 0u);
+      uint32_t* slots = &bandSlots[blk * bands * kBlock];
+      for (size_t i = i0; i < i1; ++i) {
+        Entity* x;
+        bool widened = false;
+        if (i < nU) {
+          Unit* u = units[i];
+          if (u->destroyQueued) continue;
+          // (a unit that did not move keeps its cells: GridAdvanceCoordsParallel's test)
+          if (u->gridSeen && std::memcmp(&u->gridPos, &u->position, sizeof(Vec3)) == 0 &&
+              std::memcmp(&u->gridOri, &u->orientation, sizeof(Quat)) == 0)
+            continue;
+          x = u;
+          widened = true;
+        } else {
+          const size_t j = i - nU;
+          if (j < nP) {
+            x = projs[j];
+          } else if (j - nP < nS) {
+            x = shields[j - nP];
+          } else {
+            x = ents[j - nP - nS];
+            if (x->kind != Entity::Kind::Entity) continue;
+          }
+          if (x->destroyQueued || (x->shape.type == ShapeType::None && !x->gridW)) continue;
+        }
+        const GridSpan s = SpanOf(x, widened);
+        const size_t mi = i0 + t.moves;
+        EntityGrid::Move& m = moves[mi];
+        if (!g.TakeMove(x, s.x0, s.z0, s.w, s.h, &m)) continue;
+        ++t.moves;
+        t.versions[m.k] += m.ow ? 2u : 1u;  // (Place's count, and Remove's when it had cells)
+        // the bands its old and its new cells may lie in: [lo[q], hi[q]], q = 0 old, 1 new
+        size_t lo[2] = {1, 1}, hi[2] = {0, 0};  // (empty)
+        auto range = [&](int q, int x0, int z0, int w, int h) {
+          if (!w || !h) return;
+          uint32_t f, l;
+          if (g.SpanIndexRange(x0, z0, w, h, &f, &l)) {
+            lo[q] = f / bandCells;
+            hi[q] = l / bandCells;
+          } else {
+            lo[q] = 0;
+            hi[q] = bands - 1;
+          }
+        };
+        range(0, m.ox0, m.oz0, m.ow, m.oh);
+        range(1, m.nx0, m.nz0, m.nw, m.nh);
+        for (size_t b = lo[0]; b <= hi[0]; ++b) slots[b * kBlock + count[b]++] = static_cast<uint32_t>(mi);
+        for (size_t b = lo[1]; b <= hi[1]; ++b)
+          if (b < lo[0] || b > hi[0]) slots[b * kBlock + count[b]++] = static_cast<uint32_t>(mi);
+      }
+    }
+  };
+  pool.ParallelFor("advancecoords: grid spans", blocks, 1, look);
+  MOHO_ZONE_N(zPlace, "advancecoords: grid place");
+  auto place = [&](size_t b0, size_t b1, int) {
+    for (size_t b = b0; b < b1; ++b) {
+      const size_t lo = b * bandCells, hi = std::min(cells, lo + bandCells);
+      for (size_t blk = 0; blk < blocks; ++blk) {
+        const uint32_t* slots = &bandSlots[(blk * bands + b) * kBlock];
+        for (uint32_t j = 0, c = bandCount[blk * bands + b]; j < c; ++j) {
+          const EntityGrid::Move& m = moves[slots[j]];
+          g.RemoveMoved(m, lo, hi);  // (Place: Remove, then its loop)
+          g.InsertMoved(m, lo, hi);
+        }
+      }
+    }
+  };
+  pool.ParallelFor("advancecoords: grid place", bands, 1, place);
+  uint64_t versions[3] = {0, 0, 0};
+  for (size_t blk = 0; blk < blocks; ++blk)
+    for (int k = 0; k < 3; ++k) versions[k] += tally[blk].versions[k];
+  for (int k = 0; k < 3; ++k)
+    if (versions[k]) g.AddVersions(k, versions[k]);
+}
+
+void GridPlaceSerial(Sim& sim);
+void GridPlaceVerify(Sim& sim);
+
 void GridAdvanceCoordsParallel(Sim& sim) {
-  constexpr size_t kParCoordsMin = 512;
+  const GridPlaceMode mode = GridPlaceModeNow();
+  if (mode != GridPlaceMode::kSerial) {
+    const WorkerPool& pool = sim.workers();
+    const bool check = pool.Check().mode != ParCheck::kOff;
+    const size_t n = sim.units().size() + sim.projectiles.size() + sim.shields.size() + sim.scriptEntities.size();
+    if (check || (pool.Threads() > 1 && n >= kParCoordsMin))
+      return mode == GridPlaceMode::kVerify ? GridPlaceVerify(sim) : GridPlacePool(sim);
+  }
+  GridPlaceSerial(sim);
+}
+
+// MOHO64_PAR_GRIDPLACE=verify: GridPlaceSerial and GridPlacePool from the same state, compared: every cell's lists and
+// the version counts (EntityGrid::SameAs), and every entity's grid fields (its span, gridSeen, gridPos, gridOri). When
+// they differ an error line says at which beat, and the beat goes on with the serial way's result. A check only
+// (copies of the whole grid every beat: slow).
+void GridPlaceVerify(Sim& sim) {
+  struct Fields {
+    Entity* e;
+    uint16_t x0, z0, w, h;
+    bool seen;
+    Vec3 pos;
+    Quat ori;
+  };
+  auto take = [&sim](std::vector<Fields>* out) {
+    out->clear();
+    auto add = [out](Entity* e) { out->push_back({e, e->gridX0, e->gridZ0, e->gridW, e->gridH, e->gridSeen, e->gridPos, e->gridOri}); };
+    for (Unit* u : sim.units()) add(u);
+    for (Projectile* p : sim.projectiles) add(p);
+    for (ShieldEntity* s : sim.shields) add(s);
+    for (Entity* s : sim.scriptEntities) add(s);
+  };
+  auto put = [](const std::vector<Fields>& in) {
+    for (const Fields& f : in) {
+      Entity* e = f.e;
+      e->gridX0 = f.x0, e->gridZ0 = f.z0, e->gridW = f.w, e->gridH = f.h;
+      e->gridSeen = f.seen, e->gridPos = f.pos, e->gridOri = f.ori;
+    }
+  };
+  auto same = [](const std::vector<Fields>& a, const std::vector<Fields>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+      const Fields &x = a[i], &y = b[i];
+      if (x.e != y.e || x.x0 != y.x0 || x.z0 != y.z0 || x.w != y.w || x.h != y.h || x.seen != y.seen ||
+          std::memcmp(&x.pos, &y.pos, sizeof(Vec3)) != 0 || std::memcmp(&x.ori, &y.ori, sizeof(Quat)) != 0)
+        return false;
+    }
+    return true;
+  };
+  EntityGrid& g = sim.entityGrid();
+  std::vector<Fields> before, serialFields, poolFields;
+  take(&before);
+  const EntityGrid start = g;
+  GridPlaceSerial(sim);
+  const EntityGrid serial = g;
+  take(&serialFields);
+  g = start;
+  put(before);
+  GridPlacePool(sim);
+  take(&poolFields);
+  const bool gridSame = g.SameAs(serial), fieldsSame = same(serialFields, poolFields);
+  static std::atomic<uint64_t> beats{0}, differ{0}, moved{0};
+  const uint64_t b = ++beats;
+  for (size_t i = 0; i < before.size(); ++i)  // (how many entities changed cells: that the check had work to see)
+    if (before[i].x0 != serialFields[i].x0 || before[i].z0 != serialFields[i].z0 || before[i].w != serialFields[i].w ||
+        before[i].h != serialFields[i].h)
+      ++moved;
+  if (!gridSame || !fieldsSame) {
+    const uint64_t d = ++differ;
+    if (d <= 20)
+      Logf(LogLevel::Error, "gridplace verify: tick %u: the pool's placing differs from the serial one:%s%s", sim.tick(),
+           gridSame ? "" : " the grid's lists or versions", fieldsSame ? "" : " the entities' grid fields");
+    g = serial;
+    put(serialFields);
+  }
+  if (b % 500 == 0)
+    Logf(LogLevel::Info, "gridplace verify: %llu beats compared, %llu differ; %llu cell changes seen; cells not by handle now %zu",
+         static_cast<unsigned long long>(b), static_cast<unsigned long long>(differ.load()),
+         static_cast<unsigned long long>(moved.load()), g.UnsortedCells());
+}
+
+void GridPlaceSerial(Sim& sim) {
   std::vector<std::pair<Entity*, bool>>& all = sim.gridMoved;
   all.clear();
   for (Unit* u : sim.units())

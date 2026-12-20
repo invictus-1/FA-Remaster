@@ -389,6 +389,12 @@ void SimFrames::Beat(const moho::Sim& sim) {
     f.numbers = std::move(v.numbers);
     f.text = std::move(v.text);
     f.text2 = std::move(v.text2);
+    // [hitown] on a shell listed last beat (its hit: it is gone from this beat's list, sim_view.cpp ProjectileViews)
+    if (f.kind == FrameEffectEvent::Create && f.entity != 0xffffffffu)
+      if (auto shell = shellBy_.find(f.entity); shell != shellBy_.end()) {
+        f.shot = shell->second.blueprint;
+        f.shotBy = shell->second.launcher;
+      }
     events.push_back(std::move(f));
   }
   // hits, impacts and health changes (render REQUESTS 36), when the simulation keeps them
@@ -648,10 +654,10 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
     {  // [byunit]
       uint32_t by = 0;
-      if (auto known = shellBy_.find(v.id); known != shellBy_.end()) by = known->second;
+      if (auto known = shellBy_.find(v.id); known != shellBy_.end()) by = known->second.launcher;
       else if (auto f = firedBy.find(v.id); f != firedBy.end() && f->second && f->second->kind == moho::Entity::Kind::Unit && f->second->blueprint)
         by = nameOf(f->second->blueprint->id);
-      shellByNext_[v.id] = by;
+      shellByNext_[v.id] = {by, p.blueprint};
       p.launcher = by;
     }
     // its size: the simulation's own account of it

@@ -41,7 +41,7 @@ void Shadows::AlongView(const Camera& camera, const View& view, Vec3* centres, f
   const Vec3 eye = camera.Eye();
   const float tanY = std::tan(camera.fovY * 0.5f), tanX = tanY * static_cast<float>(view.width) / static_cast<float>(std::max(view.height, 1));
   const float spread = tanX * tanX + tanY * tanY;  // (a slice's far corner lies this far off the axis, squared, per unit along it)
-  const float above = std::max(0.0f, eye.y - camera.target.y) * 0.6f;
+  const float above = cinematicAbove >= 0 ? cinematicAbove : std::max(0.0f, eye.y - camera.target.y) * 0.6f;  // ([cineshadow])
   const float first = 0.5f, last = above + cinematicReach;
   float from = first;
   for (int i = 0; i < count_; ++i) {

@@ -1,5 +1,9 @@
 #include "frame.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
 #include "linalg.h"
 
 namespace render {
@@ -49,6 +53,43 @@ void BlendUnits(const FrameUnit* a, size_t countA, const FrameUnit* b, size_t co
       }
     }
     out->push_back(u);
+  }
+}
+
+void PadSeats::Apply(Frame* frame) {  // [gateseat] (frame.h)
+  if (!on || !frame || !frame->blueprints) return;
+  const std::vector<std::string>& names = *frame->blueprints;
+  if (names_ != &names || read_ > names.size()) {  // (another game's list)
+    names_ = &names;
+    read_ = 0;
+    kind_.clear();
+  }
+  kind_.resize(names.size(), 0);
+  for (; read_ < names.size(); ++read_) {
+    std::string id = names[read_].substr(0, 7);
+    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    // (uel0301_...: the ready-made upgraded commanders, the same body)
+    if (id == "ueb0304" && names[read_].size() == 7) kind_[read_] = 1;
+    else if (id == "uel0301" && (names[read_].size() == 7 || names[read_][7] == '_')) kind_[read_] = 2;
+  }
+  pads_.clear();
+  auto kind = [&](const FrameUnit& u) { return u.blueprint < kind_.size() ? kind_[u.blueprint] : uint8_t{0}; };
+  for (const FrameUnit& u : frame->units)
+    if (kind(u) == 1 && !u.beingBuilt && !u.dead) pads_.push_back({u.position[0], u.position[1], u.position[2]});
+  if (pads_.empty()) return;
+  for (FrameUnit& u : frame->units) {
+    if (kind(u) != 2) continue;
+    float near2 = 2.5f * 2.5f;
+    for (const auto& p : pads_) {
+      const float x = u.position[0] - p[0], z = u.position[2] - p[2];
+      if (std::fabs(u.position[1] - p[1]) < 2) near2 = std::min(near2, x * x + z * z);
+    }
+    const float off = std::clamp((std::sqrt(near2) - 0.25f) / 2.25f, 0.0f, 1.0f);
+    const float share = 1 - off * off * (3 - 2 * off);
+    if (share <= 0) continue;
+    const Vec3 move = Rotate(Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]}, Vec3{0.0459f, 0, 0.2063f}) * share;
+    u.position[0] += move.x;
+    u.position[2] += move.z;
   }
 }
 

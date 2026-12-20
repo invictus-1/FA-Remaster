@@ -333,6 +333,14 @@ float SmallLightShare(SmallLight L) {
   return L.more.x > -0.5 ? 0 : L.lit * L.nl * dot(L.tint.rgb, float3(0.3, 0.6, 0.1)) * (L.beam ? 1 : L.tint.w);
 }
 
+// [lightgroups] The light whose ray stands for this one's (lights.h, Lights::groupShare: the flashes of one salvo lie so near
+// each other that what stands in the way of one stands in the way of all): itself where it has no group. Lights.cpp writes it
+// into the fourth row's x, as a fraction under -1 or -2; a group's lights stand next to each other in a square's list.
+uint SmallLightGroup(SmallLight L, uint light) {
+  uint group = L.more.x > -0.5 ? 0 : uint(round(((L.more.x < -1.5 ? -2.0 : -1.0) - L.more.x) * 131072));
+  return group > 0 ? group - 1 : light;
+}
+
 // How wide, in pixels at least, the squares of the world are that a place's picks take their offset from
 // (SmallLightsTraced): one place's offset holds for the square round it.
 static const float kRayLightCell = 1.5;
@@ -426,32 +434,57 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
   float offset = frac(52.9829189 * frac(dot(sq, float2(0.06711056, 0.00583715))));
   const uint most = uint(rayLights.y);
   const uint K = clamp(most <= 4 ? min(most, rayLightsAtMost) : most, 1u, 4u);
-  const bool everyOne = n <= K;  // (as many lights as rays, or fewer: each its own, nothing to choose)
+  bool everyOne = n <= K;  // (as many lights as rays, or fewer: each its own, nothing to choose)
   // first the shares: their sum, and the four largest (in order) with their places in the list
   float total = 0;
   float4 topW = 0;
   uint4 topS = 0;
+  // ([lightgroups] counted by runs: the lights of one group, next to each other in the list, count as one, its share theirs
+  // together, and one ray stands for all of them; a light without a group is a run of its own)
   [branch] if (most <= 4 && !everyOne) {
-    for (uint s = 0; s < n; ++s) {
-      uint at = first + s;
-      float w = SmallLightShare(SmallLightAt(uint(lightData[at >> 2][at & 3]), world, N, true));
-      total += w;
-      [branch] if (w > topW.w) {
-        if (w > topW.x) {
-          topW = float4(w, topW.xyz);
-          topS = uint4(s, topS.xyz);
-        } else if (w > topW.y) {
-          topW.yzw = float3(w, topW.yz);
-          topS.yzw = uint3(s, topS.yz);
-        } else if (w > topW.z) {
-          topW.zw = float2(w, topW.z);
-          topS.zw = uint2(s, topS.z);
-        } else {
-          topW.w = w;
-          topS.w = s;
+    uint runs = 0, group = 0xffffffff;
+    float w = 0;  // (the run's so far)
+    bool grouped = false;
+    for (uint s = 0; s <= n; ++s) {
+      float more = 0;
+      uint its = 0xffffffff;
+      [branch] if (s < n) {
+        uint at = first + s;
+        uint light = uint(lightData[at >> 2][at & 3]);
+        SmallLight L = SmallLightAt(light, world, N, true);
+        more = SmallLightShare(L);
+        if (more <= 0) continue;
+        its = SmallLightGroup(L, light);
+        if (its != light) grouped = true;
+        total += more;
+        if (its == group) {
+          w += more;
+          continue;
         }
       }
+      // (a run ended: number `runs` - 1)
+      [branch] if (w > topW.w) {
+        uint run = runs - 1;
+        if (w > topW.x) {
+          topW = float4(w, topW.xyz);
+          topS = uint4(run, topS.xyz);
+        } else if (w > topW.y) {
+          topW.yzw = float3(w, topW.yz);
+          topS.yzw = uint3(run, topS.yz);
+        } else if (w > topW.z) {
+          topW.zw = float2(w, topW.z);
+          topS.zw = uint2(run, topS.z);
+        } else {
+          topW.w = w;
+          topS.w = run;
+        }
+      }
+      if (s == n) break;
+      ++runs;
+      group = its;
+      w = more;
     }
+    if (grouped && runs <= K) everyOne = true;
   }
   // those that get a ray of their own, and the picks over the rest
   uint certain = 0;
@@ -470,7 +503,14 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
   uint l0 = 0, l1 = 0, l2 = 0, l3 = 0;    // (and which light it is)
   uint taken = 0;
   float sum = 0;
-  for (uint s = 0; s < n; ++s) {
+  uint runs = 0, group = 0xffffffff;  // ([lightgroups] as above)
+  float w = 0;
+  float3 runShade = 0;
+  for (uint s = 0; s <= n; ++s) {
+    float more = 0;
+    uint its = 0xffffffff;
+    float3 shade = 0;
+    [branch] if (s < n) {
     uint at = first + s;
     uint light = uint(lightData[at >> 2][at & 3]);
     SmallLight L = SmallLightAt(light, world, N, true);
@@ -486,48 +526,68 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
       continue;
     }
     small += c * L.glow;
-    float3 shade = c * L.lit;
+    shade = c * L.lit;
     [branch] if (most > 4) {  // (every light its own ray: exact, for comparing)
       if (L.lit * L.nl > 0) shade *= RayLightSeen(world, N, L);
       small += shade;
       continue;
     }
     shadowable += shade;
-    float w = SmallLightShare(L);
-    if (w <= 0) continue;
-    bool chosen = everyOne || (certain > 0 && s == topS.x) || (certain > 1 && s == topS.y) || (certain > 2 && s == topS.z) || (certain > 3 && s == topS.w);
-    float3 stands = shade;
-    if (!chosen && picks > 0) {
+    more = SmallLightShare(L);
+    if (more <= 0) continue;
+    its = SmallLightGroup(L, light);
+    if (its == group) {
+      w += more;
+      runShade += shade;
+      continue;
+    }
+    }
+    // (a run ended: number `runs` - 1)
+    uint run = runs - 1;
+    bool chosen = runs > 0 && (everyOne || (certain > 0 && run == topS.x) || (certain > 1 && run == topS.y) || (certain > 2 && run == topS.z) || (certain > 3 && run == topS.w));
+    float3 stands = runShade;
+    if (runs > 0 && !chosen && picks > 0) {
       float before = sum * scale - offset;
       sum += w;
       if (ceil(sum * scale - offset) > ceil(before)) {  // (a pick falls within this light's part of the sum)
         chosen = true;
-        stands = shade / (w * scale);
+        stands = runShade / (w * scale);
       }
     }
     if (chosen && taken < 4) {
       if (taken == 0) {
         c0 = stands;
-        l0 = light;
+        l0 = group;
       } else if (taken == 1) {
         c1 = stands;
-        l1 = light;
+        l1 = group;
       } else if (taken == 2) {
         c2 = stands;
-        l2 = light;
+        l2 = group;
       } else {
         c3 = stands;
-        l3 = light;
+        l3 = group;
       }
       ++taken;
     }
+    if (s == n) break;
+    ++runs;
+    group = its;
+    w = more;
+    runShade = shade;
   }
   // the rays: what they find shadowed is taken off
   float3 shadowed = 0;
   for (uint t = 0; t < taken; ++t) {
     uint light = t == 0 ? l0 : t == 1 ? l1 : t == 2 ? l2 : l3;
     float3 stands = t == 0 ? c0 : t == 1 ? c1 : t == 2 ? c2 : c3;
-    shadowed += stands * (1 - RayLightSeen(world, N, SmallLightAt(light, world, N, false)));
+    SmallLight to = SmallLightAt(light, world, N, false);
+    // ([lightgroups] a group's ray goes to its farthest-reaching light, which may itself just not reach this place: what it
+    // rides on and its ball all the same)
+    to.more = lightData[uint(lightGridSize.z) + light * 4 + 3];
+    float edge = lightData[uint(lightGridSize.z) + light * 4 + 2].w;
+    to.ball = edge > -1.5 ? 0 : -(edge + 2);
+    shadowed += stands * (1 - RayLightSeen(world, N, to));
   }
   return small + max(shadowable - shadowed, 0);
 }

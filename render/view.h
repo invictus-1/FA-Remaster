@@ -215,7 +215,7 @@ struct ViewConstants {
   // it, not the mirror's own. y [matteye] (World::groundMattEye; terrain.cpp, with GROUND_MATT): 1 = dry ground is matt
   // also where the eye skims the ground's slope, not only where the light does. z [layernormals] (World::layerNormalsOwn;
   // terrain.cpp's RICH): 1 = a remastered layer's small shapes are laid by the share its colour is laid with, not by the
-  // mask's raw value. w [surmatt] (World::surroundMatt with groundMatt; surround.cpp): 1 = the land
+  // mask's raw value; 2 [layercut] (World::layersCut) = and a layer that is not there is not read. w [surmatt] (World::surroundMatt with groundMatt; surround.cpp): 1 = the land
   // outside the map is matt at grazing light as the map's dry ground is.
   float groundLook[4];
   // [edgesea] The world beyond the map's edge, more: x over how many world units past the edge the WATER dims

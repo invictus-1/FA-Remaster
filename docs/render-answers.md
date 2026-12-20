@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-18 — visuals' request 210: shadows sliding under a CinePath camera (the menu film)
+
+Done in main c541f2dc ([cineshadow]). Viewer switch `--cine-shadow-above <units>` (`Shadows::cinematicAbove`, -1 = as before): a
+cinematic camera's shadow cascades are sized for that height over what it looks at for the whole run, instead of 0.6 x the
+camera's height each frame; the cascades keep their size and move by whole texels, so the shade stops sliding. Holds while the
+path's field of view, the window's shape and the sun stay the same. Visuals uses 16 (the path's largest). Regress 0 px on both
+backends without the switch. The game's own cinematic / photo cameras (a ladder like the game camera's `zoomSteps`) only if needed.
+
 ## 2026-12-18 — request 102: the advice reads texture streaming, by the need without made-ahead (ui's choice)
 
 Commits 32b22f4d, 43d509fd, 64717c79 on `render`.

@@ -391,12 +391,28 @@ int l_GetTextureDimensions(lua_State* L) {
   return 2;
 }
 
+// moho64ui_PrefetchTextures({ file, ... }): these pictures read and decoded ahead on another thread
+// (texture_info.h PrefetchTextures). Ours, only about time.
+int l_PrefetchTextures(lua_State* L) {
+  luaL_checktype(L, 1, LUA_TTABLE);
+  std::vector<std::string> files;
+  for (int i = 1;; ++i) {
+    lua_rawgeti(L, 1, i);
+    if (lua_type(L, -1) != LUA_TSTRING) break;
+    files.emplace_back(lua_tostring(L, -1));
+    lua_pop(L, 1);
+  }
+  PrefetchTextures(ScriptState::From(L)->vfs(), files);
+  return 0;
+}
+
 }  // namespace
 
 void RegisterBitmapBindings(lua_State* L) {
   const char* cls = "CMauiBitmap";
   SetGlobal(L, "InternalCreateBitmap", l_InternalCreateBitmap);
   SetGlobal(L, "GetTextureDimensions", l_GetTextureDimensions);
+  SetGlobal(L, "moho64ui_PrefetchTextures", l_PrefetchTextures);
   SetMethod(L, cls, "SetNewTexture", l_SetNewTexture);
   SetMethod(L, cls, "InternalSetSolidColor", l_InternalSetSolidColor);
   SetMethod(L, cls, "SetUV", l_SetUV);

@@ -35,6 +35,7 @@ import argparse, concurrent.futures as cf, glob, os, platform, subprocess, sys, 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fixed_base import fix_base
+from lean_mod import LeanError, refresh
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # The profiler build's settings (--tracy; docs/profiling.md), the same for every file of the program: Tracy's client
@@ -201,6 +202,13 @@ def main():
         sys.exit("build_zig: link failed\n" + r.stderr)
     if windows:
         fix_base(exe)  # (a saved game loads after the PC was started again: tools/fixed_base.py)
+    # M28's variant as the game runs it: the same mod with its constants folded (tools/lean_mod.py); the program finds
+    # <out>/mods before the source tree's mods folder
+    try:
+        if refresh(os.path.join(ROOT, "mods", "m28-variant"), os.path.join(a.out, "mods", "m28-variant")):
+            print("build_zig: wrote the lean copy of mods/m28-variant")
+    except LeanError as e:  # (an old copy would play the old AI without a word)
+        sys.exit(f"build_zig: {exe} is built, but {e}")
     print("build_zig: built " + exe)
 
 

@@ -1823,6 +1823,9 @@ bool Sim::Start(const SessionDescription& session) {
     orderVersion = want ? kSimOrderVersion : 0;
     ordersAfterDefeat = ScenarioOrdersAfterDefeat(session.header.scenario);
     if (const char* o = getenv("MOHO64_ORDERS_AFTER_DEFEAT"); o && *o) ordersAfterDefeat = *o != '0';
+    fastPaths = ScenarioFastPaths(session.header.scenario);
+    if (const char* o = getenv("MOHO64_FAST_PATHS"); o && *o) fastPaths = *o != '0';
+    if (fastPaths) Logf(LogLevel::Info, "moho64: big groups get their paths sooner (the game's rule)");
     if (ordersAfterDefeat) Logf(LogLevel::Info, "moho64: a defeated army's units take orders while cheats are on (the game option)");
     Logf(LogLevel::Info, "moho64: the beat's order: %s", want ? "parallel (docs/parallel-mode.md)" : "the original's");
   }

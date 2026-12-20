@@ -109,12 +109,12 @@ static void f_luaopen (lua_State *L, void *ud) {
   g->tmudata = NULL;
   setnilvalue(gkey(g->dummynode));
   setnilvalue(gval(g->dummynode));
-  setnonext(g->dummynode);
+  g->dummyblock.next[0] = 0;
   g->inc = NULL;  /* the classic collector until lua_gpg_setgcmode */
   g->nblocks = sizeof(lua_State) + luaE_gsize;
   stack_init(L, L);  /* init stack */
   /* create default meta table with a dummy table, and then close the loop */
-  defaultmeta(L)->tt = LUA_TTABLE;
+  setttype(defaultmeta(L), LUA_TTABLE);
   sethvalue(defaultmeta(L), luaH_new(L, 0, 0));
   hvalue(defaultmeta(L))->metatable = hvalue(defaultmeta(L));
   sethvalue(gt(L), luaH_new(L, 0, 4));  /* table of globals */

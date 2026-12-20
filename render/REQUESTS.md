@@ -37,7 +37,11 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 99. To the ui: the snow bake as a player's option, for Chris's play tonight (2026-12-18; wanted tonight, not blocking)
+## 99. To the ui: the snow bake as a player's option, for Chris's play tonight (2026-12-18; wanted tonight, not blocking) - DONE
+
+DONE 2026-12-18 (ui ccafa315): "Snow Bake" (key remaster_snow_bake), on by default, changeable live; it calls SetSnowBake beside
+SetStrongWaterMirror when a picture gets its looks and at every change. ui's memory strip counts a 32 MB "snow_bake" part
+while it is on (ui/user/card_memory.cpp); if the renderer's EstimateCardMemory ever counts the bake by map size, ui drops it.
 
 **Who says:** Chris, 2026-12-18 over Remote Control, after the 4K close-ups of the snow bake off / on: "Yeah it's good", then
 "Make sure for the list when I play there is something mentioning turning on and off snow bake".

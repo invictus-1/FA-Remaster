@@ -1023,6 +1023,14 @@ float2 GroundParallax(float3 world, float3 base, float4 low, float4 high, float2
 }
 #endif
 
+float4 LayersHere(float4 shares, int first) {  // [layercut] (Ground, below; `first`: the layer of the first of the four)
+  [branch] if (groundLook.z > 1.5 && look > 0.5) {
+    const float none = 1.02 / 255;
+    float4 rich = float4(albedoTile[first].y, albedoTile[first + 1].y, albedoTile[first + 2].y, albedoTile[first + 3].y);
+    shares = lerp(shares, saturate((shares - none) / (1 - none)), step(0.5, rich));
+  }
+  return shares;
+}
 float4 Ground(VOut i) {
   float2 xz = i.world.xz;
   float2 uv = MirrorUv(xz * mapSize.zw);
@@ -1032,6 +1040,12 @@ float4 Ground(VOut i) {
   float4 rawLow = maskLow.Sample(samplerLinearClamp, uv);
   float4 rawHigh = maskHigh.Sample(samplerLinearClamp, uv) * xp;
   float4 low = saturate(rawLow * 2 - 1), high = saturate(rawHigh * 2 - 1);
+  // [layercut] A mask's "none of this layer" is 128 of 255 (SETONS_R, every map made so): times two less one that is not 0
+  // but a 255th, so every layer was read everywhere (its three maps, each with the anisotropic sampler) to be laid at a
+  // share of 0.4 %, where one or two of the eight lie. The remastered layers' shares with that 255th taken off, the rest
+  // stretched so that a full mask stays full (groundLook.z 2; else as before).
+  low = LayersHere(low, 1);
+  high = LayersHere(high, 5);
 
   // (read with the place's own steps, so that a layer can be skipped where it is not there at all:
   // inside such a branch the sampler cannot work the steps out itself; the temporal upscaler's bias, view.h,
@@ -1132,7 +1146,8 @@ float4 Ground(VOut i) {
     matter = float3(m.r, m.g, 1);
   }
   #define RICH(n, mask, raw) \
-    [branch] if (look > 0.5 && albedoTile[n].y > 0.5 && raw > 0.002) { \
+    if (groundLook.z > 1.5 && look > 0.5 && albedoTile[n].y > 0.5) raw = mask;  /* [layercut] (a layer that is not here is not read) */ \
+    [branch] if (look > 0.5 && albedoTile[n].y > 0.5 && (groundLook.z > 1.5 ? raw > 0 : raw > 0.002)) { \
       float3 m = materialMaps.SampleGrad(samplerAniso, float3(LXZ * albedoTile[n].x, n), stepX * albedoTile[n].x, stepY * albedoTile[n].x).rgb; \
       [branch] if (albedoTile[n].y > 1.5) { /* [softblend] */ \
         float mean = materialMaps.SampleLevel(samplerLinear, float3(0.5, 0.5, n), 16).b; \
@@ -1159,7 +1174,8 @@ float4 Ground(VOut i) {
   RICH(8, high.w, rawHigh.w)
   float4 albedo = ALBEDO(0);
   OVER(albedo, ALBEDO(1), low.x);
-  float4 second = ALBEDO(2);
+  float4 second = 0;
+  [branch] if (low.y > 0 || params.z > 0.5) second = ALBEDO(2);
   float3 glowing = 0;
   if (params.z > 0.5) {
     // the glowing look: the second stratum's picture goes round a circle of a hundredth of itself,

@@ -710,6 +710,8 @@
 // --slab-fade <s>  [glitches] the UEF's build glow slab over a finished structure gone within s seconds (World::finishedSlabFade,
 //           0.4); 0: it lasts its six-second lifetime, as the original's
 // --sharpen <0..1>  [glitches] the last pass sharpens the picture (Post::sharpen; 0 none, as before; 0.5 suggested)
+// --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0: none)
+// --gate-seat <0|1>  [gateseat] the UEF support commander drawn in the middle of its gate's pad (1, World::padSeats) or where the game has it (0)
 // --gate-look <0|1>  [glitches] the quantum gate's field remastered (1, World::remasteredGate) or the original's texture (0)
 // --no-lamp-shadows  lamps' beams cast no shadows (they do unless this is given: the eight nearest)
 // --no-steady-lamps  [nightlight] lamps switched on and off at once, as before (World::steadyLamps: they fade; to compare)
@@ -984,6 +986,8 @@
 //           (World::mistPatches off; by default it lies in wide patches with clear air between them); --fog-clear n: where
 //           the patches' field begins to hold it (World::mistClear, 0.5: some two fifths of the ground in a patch; more:
 //           fewer and smaller patches)
+// --night-fog <0..1>  [nightfog] by night the mist's and the low fog's banks give back that much less of the sky's light in the
+//           air (World::nightFog; not given: its default 0.8; 0: as before 12-19): a fog bank over the sea glows less against the dark water
 // --wet <0..1>  the ground starts that wet (World::wet; then it follows the weather): puddles at once
 // --weather <clear|rain|storm|snow|fog>  the weather (it turns a time of day on, noon unless given); key R
 //           steps through them. Given as an option, surfaces are wet or snowy from the start.
@@ -1025,6 +1029,10 @@
 // --cine-follow distance,height[,pace]  the cinematic camera circles the placed units (or --at) that far from them
 //           along the ground and that high over them, looking at them; pace 0 calm .. 1 active
 //           Key G switches the cinematic camera off (the game's camera goes on from where it was, eased) and on.
+// --cine-shadow-above <units>  (cineshadow) a cinematic camera's shadow cascades sized for that height over what it looks at
+//           for the whole run (Shadows::cinematicAbove), not the camera's height each frame (0.6 of it): along a path the
+//           shade under trees then keeps still instead of sliding (visuals' request 210, the menu film); e.g. 0.6 x the
+//           path's usual height. Holds while the path's field of view and the sun stay the same. Not given: as before
 // --cine-haze <n>  with a time of day, the least haze a cinematic camera sees (World::cinematicHaze, 0.0004; 0 none)
 // --haze-mist <0..2>  [hazeamt] how much of the clear weather's haze and mist shows (World::hazeMist; 1 as made, 0 clear air)
 // --dof f[,focus]  the lens's depth of field (World::lens) at aperture f/f, focused at `focus` world units from the
@@ -1431,6 +1439,7 @@ struct Options {
   bool surroundMatt = true;             // [surmatt] --surround-shine
   bool puddleSunSoft = true;            // [puddlesun] --puddle-sun-mirror
   bool layerNormalsOwn = true;          // [layernormals] --layer-normals-raw
+  bool layersCut = false;               // [layercut] --layers-cut
   float pan[2] = {0, 0};                // --pan
   float airDust = -1, airSun = -1, airLamps = -1;  // --air-dust, --air-sun, --air-lamps (negative: the default)
   int airAcross = 0, airDeep = 0;       // --air-cells
@@ -1440,6 +1449,8 @@ struct Options {
   float slabFade = -1;                  // [glitches] --slab-fade
   float sharpen = -1;                   // [glitches] --sharpen
   int gateLook = -1;                    // [glitches] --gate-look
+  float rayLightGroups = -1;             // [lightgroups] --ray-light-groups
+  int gateSeat = -1;                    // [gateseat] --gate-seat
   bool pictureWindow = false;           // --picture-window
   bool pictureRestart = false;          // [restart] --picture-restart
   bool pictureRestartHeld = false;      // [heldworld] --picture-restart-held
@@ -1526,6 +1537,7 @@ struct Options {
   bool fogOld = false;                  // [weather] --fog-old
   bool fogEven = false;                 // [mistpatch] --fog-even
   float fogClear = -1;                  // [mistpatch] --fog-clear
+  float nightFog = -1;                  // [nightfog] --night-fog (-1: World's default)
   int focus = 0;                        // --focus
   float playable[4] = {0, 0, 0, 0};     // --playable
   float closedSoft[2] = {-1, 0.72f};    // [closedsoft] --closed-soft
@@ -1622,6 +1634,7 @@ struct Options {
   std::string cinePath;
   float cineFollow[3] = {0, 0, -1};  // --cine-follow distance,height[,pace]
   float cineHaze = -1;               // --cine-haze
+  float cineShadowAbove = -1;        // --cine-shadow-above [cineshadow]
   float hazeMist = -1;               // --haze-mist [hazeamt]
   float dof = 0, dofFocus = 0, dofScale = -1, dofSeconds = -1, dofLargest = -1;
   std::string photo;
@@ -1771,6 +1784,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--puddle-sun-mirror") o->puddleSunSoft = false;       // [puddlesun]
     else if (a == "--layer-normals-own") o->layerNormalsOwn = true;      // [layernormals] (the default)
     else if (a == "--layer-normals-raw") o->layerNormalsOwn = false;
+    else if (a == "--layers-all") o->layersCut = false;  // [layercut]
+    else if (a == "--layers-cut") o->layersCut = true;
     else if (a == "--wildlife") o->wildlife = true;
     else if (a == "--horizon") o->horizon = true;  // [horizon]
     else if (a == "--shafts") o->shafts = true;  // [sunlight]
@@ -2207,6 +2222,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--slab-fade") o->slabFade = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--sharpen") o->sharpen = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--gate-look") o->gateLook = atoi(v);  // [glitches]
+    else if (a == "--ray-light-groups") o->rayLightGroups = static_cast<float>(atof(v));  // [lightgroups]
+    else if (a == "--gate-seat") o->gateSeat = atoi(v);  // [gateseat]
     else if (a == "--lights") o->testLights = atoi(v);
     else if (a == "--light-at") {  // [lightshade]
       std::array<float, 9> l{0, 0, 1, 30, 3, 3, 3, 0, 0};
@@ -2233,6 +2250,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--exposure") o->exposure = static_cast<float>(atof(v));
     else if (a == "--time-of-day") o->timeOfDay = static_cast<float>(atof(v));
     else if (a == "--fog-clear") o->fogClear = static_cast<float>(atof(v));  // [mistpatch]
+    else if (a == "--night-fog") o->nightFog = static_cast<float>(atof(v));  // [nightfog]
     else if (a == "--day-length") o->dayLength = static_cast<float>(atof(v));
     else if (a == "--clouds") o->clouds = static_cast<float>(atof(v));
     else if (a == "--effects-look") o->remasteredEffects = std::string(v) != "original";
@@ -2478,6 +2496,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       o->hasCine = true;
     } else if (a == "--cine-haze") {
       o->cineHaze = static_cast<float>(atof(v));
+    } else if (a == "--cine-shadow-above") {  // [cineshadow]
+      o->cineShadowAbove = static_cast<float>(atof(v));
     } else if (a == "--haze-mist") {  // [hazeamt]
       o->hazeMist = static_cast<float>(atof(v));
     } else if (a == "--dof") {
@@ -3417,6 +3437,7 @@ int main(int argc, char** argv) {
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
+  world.layersCut = opt.layersCut;              // [layercut]
   if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
     PutAstraAir(&world.air);
   }
@@ -3430,6 +3451,8 @@ int main(int argc, char** argv) {
   if (opt.slabFade >= 0) world.finishedSlabFade = opt.slabFade;  // [glitches]
   if (opt.sharpen >= 0) world.post.sharpen = opt.sharpen;  // [glitches]
   if (opt.gateLook >= 0) world.remasteredGate = opt.gateLook != 0;  // [glitches]
+  if (opt.rayLightGroups >= 0) world.rayLightGroups = opt.rayLightGroups;  // [lightgroups]
+  if (opt.gateSeat >= 0) world.padSeats.on = opt.gateSeat != 0;  // [gateseat]
   if (opt.ghostLook >= 0) world.ghostLook = opt.ghostLook;  // [glitches]
   if (opt.cloakLook >= 0) world.cloakLook = opt.cloakLook != 0;  // [stealthlook]
   if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0;
@@ -3461,6 +3484,7 @@ int main(int argc, char** argv) {
   world.meshes.depthPrepass = opt.prepass;
   if (opt.shadowFitMargin >= 0) world.shadows.fitMargin = opt.shadowFitMargin;  // [shadowtri]
   world.shadows.fitLocalFloor = opt.shadowFitFloor;
+  world.shadows.cinematicAbove = opt.cineShadowAbove;  // [cineshadow]
   if (opt.shadowFit >= 0) world.shadowFit = opt.shadowFit > 0;  // [cardcost]
   if (opt.rayRefit >= 0) world.rayRefit = opt.rayRefit > 0;
   if (opt.shadowKeep >= 0) world.shadowKeep = opt.shadowKeep;
@@ -3524,6 +3548,7 @@ int main(int argc, char** argv) {
   world.lowFog = !opt.fogOld;  // [weather]
   world.mistPatches = !opt.fogEven;  // [mistpatch]
   if (opt.fogClear >= 0) world.mistClear = opt.fogClear;
+  if (opt.nightFog >= 0) world.nightFog = opt.nightFog;  // [nightfog]
   world.weatherCuts = opt.weatherCuts;  // (airfix)
   world.borders = opt.border;
   world.unexplored = opt.unexplored;

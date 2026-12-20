@@ -9,10 +9,10 @@
 #include <string>
 #include <vector>
 
-#include "core/hostfs.h"
 #include "core/log.h"
 #include "core/vfs.h"
 #include "maui/control.h"
+#include "maui/disk_file.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 
@@ -104,12 +104,7 @@ constexpr size_t kPictureLengthAt = 4 + 20 + 6;  // (where the picture's length 
 // the lobby opens in for 50 ms and more. Nothing when the file is not one on the disk (in an archive, in memory),
 // is not the one `info` tells of, or is cut short: the caller then reads it whole. This program's own, only about time.
 std::optional<std::string> ReadMapHead(const Vfs& vfs, const std::string& name, const Vfs::FileInfo& info) {
-#ifdef _WIN32
-  // (an archive's names may be in an old code page, which a path of the disk cannot hold: not even asked for)
-  if (info.isFolder || info.isReadOnly) return std::nullopt;
-  const std::string shown = vfs.ChunkName(name);
-  if (shown.size() < 2 || shown[1] == '/') return std::nullopt;  // ("@/maps/...": held in memory, no path of the disk)
-  const std::string host = hostfs::Resolve(shown.substr(1));
+  const std::string host = PlainDiskFile(vfs, name, info);
   if (host.empty()) return std::nullopt;
   std::ifstream in(std::filesystem::u8path(host), std::ios::binary | std::ios::ate);
   if (!in || static_cast<uint64_t>(in.tellg()) != info.size) return std::nullopt;
@@ -123,10 +118,6 @@ std::optional<std::string> ReadMapHead(const Vfs& vfs, const std::string& name, 
   head.resize(before + len);
   if (len > 0 && !in.read(head.data() + before, len)) return std::nullopt;
   return head;
-#else  // (the name shown is in lower case, and a disk here may hold two files that differ only in that)
-  (void)vfs, (void)name, (void)info;
-  return std::nullopt;
-#endif
 }
 
 // bool MapPreview:SetTextureFromMap(map_name): the picture stored at the start of a .scmap file:

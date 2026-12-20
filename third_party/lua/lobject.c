@@ -40,7 +40,7 @@ static double gpg_strtod (const char *s, char **endptr) {
 #endif
 
 
-const TObject luaO_nilobject = {LUA_TNIL, {NULL}};
+const TObject luaO_nilobject = {0};  /* nil: all zeros (lobject.h) */
 
 
 /*
