@@ -22,7 +22,7 @@
 // builds this file to nothing and uses the C++ library's own new and delete.
 // A game cannot be saved on a Mac (sim/saved_game.h, CanSaveGame answers no) for two reasons: without these operators the
 // simulation's objects do not go into the game's own block of memory, and simheap::Open does not get that block there
-// at all (a player's log, an M5 Pro: "the game's block of memory is taken").
+// at all (a player's log, a MacBook Pro with an M5: "the game's block of memory is taken").
 // (Found and tried on a Mac by axisrow, pull request 17.)
 #if MOHO64_MIMALLOC && !defined(__APPLE__)
 #include <mimalloc.h>

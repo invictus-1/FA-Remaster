@@ -288,7 +288,7 @@ we have tested neither on real hardware. Read this as "may work, expect problems
 planned after the first Windows release.
 
 - **A Mac player's report** (December 2026, [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17),
-  by axisrow, who also found and fixed what kept the game from building there): on an M5 Pro with 24 GB the game
+  by axisrow, who also found and fixed what kept the game from building there): on a 14-inch MacBook Pro with an M5 chip and 24 GB the game
   builds, opens its window and plays, with sound. That was a session of less than a minute; a longer game has not
   been reported. Saving a game does not work on a Mac yet.
 - The headless simulation (`moho64`) builds for Linux (x86-64) and for macOS on Apple Silicon
