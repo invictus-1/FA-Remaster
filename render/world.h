@@ -908,7 +908,9 @@ class World {
   // [cardfade] (particles.h, Particles::cardFade; viewer --card-fade) Modern look; on by default (Chris, 2026-12-20: "Yes to smoke
   // edge fade on that looks good"); 0: the smoke's pictures as they were drawn.
   float cardFade = 0.15f;
-  float rayLightGroups = 0;  // [lightgroups] (Lights::groupShare while they are on; viewer --ray-light-groups)
+  // [lightgroups] (Lights::groupShare while they are on; viewer --ray-light-groups) Chris saw the Summit's salvo with it and wants it
+  // (2026-12-20: "enable new switch for summit"); off until its cost in a night battle is measured. 0: a ray for each light chosen.
+  float rayLightGroups = 0;
   int rayLightRays = 4;
   float rayLightSize = 0.2f, rayBeamSize = 0.02f;
   // Rain and snow lit where they fall (weather.h): each drop or flake by the sun through its shadow and by the lamps
@@ -1162,9 +1164,9 @@ class World {
   // default since the look was judged (2026-11-11); false (the viewer's --layer-normals-raw): as before.
   bool layerNormalsOwn = true;
   // [layercut] With it: a remastered layer whose mask says none of it is not read at all (terrain.cpp, Ground: a mask's 128
-  // of 255 came out as a share of 0.4 %, so all eight layers were read at every pixel). The viewer's
-  // --layers-cut; off: as before.
-  bool layersCut = false;
+  // of 255 came out as a share of 0.4 %, so all eight layers were read at every pixel). Modern look. On by default (Chris,
+  // 2026-12-20, after the pictures side by side; 0.1-0.2 ms less at 4K on Seton's); off (the viewer's --layers-all): as before.
+  bool layersCut = true;
   // [plants] Plants that react (plants.h, `plantLife`; Chris, 2026-10-18): grass and the plants laid over where units drive,
   // rising again over seconds; bushes, ferns, saplings and the like bending under them and springing back; the grass, the
   // plants and the undergrowth burnt black, then brown and lower where explosions and fires were, growing back over

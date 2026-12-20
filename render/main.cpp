@@ -711,7 +711,8 @@
 //           0.4); 0: it lasts its six-second lifetime, as the original's
 // --sharpen <0..1>  [glitches] the last pass sharpens the picture (Post::sharpen; 0 none, as before; 0.5 suggested)
 // --card-fade <share>  [cardfade] smoke cut off at its picture's sides fades out over this share of its card (0.15, as the game; 0: as drawn)
-// --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0: none)
+// --layers-all  [layercut] every ground layer read, as before (default, as the game: --layers-cut, a layer that is not there is not read)
+// --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0: none, as the game)
 // --gate-seat <0|1>  [gateseat] the UEF support commander drawn in the middle of its gate's pad (1, World::padSeats) or where the game has it (0)
 // --gate-look <0|1>  [glitches] the quantum gate's field remastered (1, World::remasteredGate) or the original's texture (0)
 // --no-lamp-shadows  lamps' beams cast no shadows (they do unless this is given: the eight nearest)
@@ -1442,7 +1443,7 @@ struct Options {
   bool surroundMatt = true;             // [surmatt] --surround-shine
   bool puddleSunSoft = true;            // [puddlesun] --puddle-sun-mirror
   bool layerNormalsOwn = true;          // [layernormals] --layer-normals-raw
-  bool layersCut = false;               // [layercut] --layers-cut
+  bool layersCut = true;                // [layercut] --layers-all
   float pan[2] = {0, 0};                // --pan
   float airDust = -1, airSun = -1, airLamps = -1;  // --air-dust, --air-sun, --air-lamps (negative: the default)
   int airAcross = 0, airDeep = 0;       // --air-cells
@@ -2927,6 +2928,8 @@ int main(int argc, char** argv) {
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
+  picture.SetLightGroups(opt.rayLightGroups > 0);  // [lightgroups] (on or off only, as the fade)
+  picture.SetGroundLayersCut(opt.layersCut);        // [layercut]
   picture.SetSnowBake(opt.snowBake > 0);  // [snowswitch] (the viewer's --snow-bake on or off only: on is the game's 2 texels a unit whatever n; off unless given, as its own drawing)
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again
@@ -3069,7 +3072,8 @@ int main(int argc, char** argv) {
 
   // the world's picture: the map and everything drawn on it (with --ray-reflections or --ray-light-shadows, its shaders
   // built to trace rays)
-  gRayShaders = (opt.rayReflections || opt.rayLightShadows > 0) && device->RayTracing();
+  // (kept on where --picture's map was opened with them: the mark is one for the program, and the pixel interface draws by it)
+  gRayShaders = ((opt.rayReflections || opt.rayLightShadows > 0) && device->RayTracing()) || (!opt.picture.empty() && gRayShaders);
   World world(device.get(), &vfs);
   world.legacyCampaign = legacyCampaignLook;  // [legacycampaign]
   world.terrain.ultraGround = opt.groundUltra;  // (the remastered ground's set: before the map opens)
