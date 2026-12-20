@@ -455,4 +455,25 @@ AIOpts = {
             },
         },
     },
+    { --FA Remastered variant: new option (M28Conditions.VariantPinnedByShipsOnly)
+        default = 1,
+        label = "M28: Armies leave ships behind?",
+        help = 'Should a land army that only ships hold at home, ships it cannot reach, go where it is wanted instead of backing away from them',
+        key = 'M28LeaveShips',
+        bUseKeyAsValueInScenarioInfo = true,
+        value_text = "",
+        value_help = "Enable/disable land armies leaving ships they cannot reach",
+        values = {
+            {
+                text = 'Yes',
+                help = 'The army goes where it is wanted',
+                key = 1,
+            },
+            {
+                text = 'No',
+                help = 'The army stays and keeps its distance, as in the original M28',
+                key = 2,
+            },
+        },
+    },
 }

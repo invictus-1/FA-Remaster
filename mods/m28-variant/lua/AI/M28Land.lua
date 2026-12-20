@@ -5602,7 +5602,9 @@ function ManageCombatUnitsInLandZone(tLZData, tLZTeamData, iTeam, iPlateau, iLan
         end
 
         --If enemy has units in this or adjacent LZ, then decide what to do
-        if (tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]) and (bSuicideIntoFatboyOrACU or not(bRunFromFirebase) and not(bRunFromEnemyAir)) then
+        --FA Remastered variant: held here by ships alone that this army cannot reach: do not run up and down before them, go where the army is wanted (M28Conditions.VariantPinnedByShipsOnly)
+        local bVariantLeaveShips = not(bSuicideIntoFatboyOrACU) and M28Conditions.VariantPinnedByShipsOnly(iTeam, iPlateau, tLZData, tLZTeamData, iAvailableCombatUnitThreat, iFriendlyBestMobileDFRange or 0)
+        if (tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentLZ] or tLZTeamData[M28Map.subrefbEnemiesInThisOrAdjacentWZ]) and (bSuicideIntoFatboyOrACU or not(bRunFromFirebase) and not(bRunFromEnemyAir)) and not(bVariantLeaveShips) then --FA Remastered variant: bVariantLeaveShips
             local tFriendlyNearbyExperimentals --used lateron if we want to assess if there is negligible neemy threat
             local iDFRangeOverrideForScenario1
             --Cloaked units - flag we want spy plane if we have any land experimentals

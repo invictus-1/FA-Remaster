@@ -120,6 +120,15 @@ the original M28AI v326 and with this variant in FA Remastered and comparing the
    compared two missing numbers: an error at every shot, and no unit ever dodged that way. They now read it as the setup
    does. With the option set (a normal lobby) nothing changes.
 
+13. **Armies leave ships behind** (2026-12-20, `lua/AI/M28Land.lua`, `lua/AI/M28Conditions.lua`
+   `VariantPinnedByShipsOnly`, `lua/AI/LobbyOptions/lobbyoptions.lua`). This one changes decisions. A land army near
+   water backs away from a ship that outranges it for as long as the ship is there: on Seton's Clutch one destroyer in
+   the pond kept two thirds of a team's army at home. If ships are all that threatens the zone (other enemies near
+   are at most 15 % of the army's threat), its units now go to a zone that wants them, as if no enemy were near. In 16
+   games on Seton's Clutch, one side with it and the same games without, the share of that side's army past the middle
+   of the map went from 16 % to 24 %, and the side won as often as before. Lobby option `M28LeaveShips`, on by default;
+   a game without the field (every one recorded before it) plays as it was played.
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)
