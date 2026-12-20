@@ -1,4 +1,6 @@
 // The host's live mode: the interface in a window, in real time, with the mouse and the keyboard.
+#include <cmath>
+#include <cstring>
 #include <map>
 #include <algorithm>
 #include <chrono>

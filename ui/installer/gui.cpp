@@ -926,8 +926,8 @@ void PageChecks(Draw& d) {
         D2D1_RECT_F p = D2D1::RectF(kL, 412 + (1 - k) * 10, kR, 516 + (1 - k) * 10);
         d.Fill(p, 10, C(kPanel, 0.92f * k));
         d.Stroke(p, 10, C(kLine, k));
-        d.Text(L"FA Remastered needs FAF (Forged Alliance Forever) installed and started once, so that FAF has found your game. "
-               L"Install FAF and start it once, then check again; or choose FAF's folder if it is somewhere else.",
+        d.Text(L"FA Remastered needs FAF (Forged Alliance Forever) installed, and any game or replay opened in it once, "
+               L"so that it has found your game. Do that, then check again; or choose FAF's folder if it is somewhere else.",
                D2D1::RectF(p.left + 18, p.top + 14, p.right - 18, p.top + 58), F_Small, C(kText, 0.9f * k));
         float by = p.top + 58;
         Button(d, kIdChooseFaf, D2D1::RectF(p.left + 18, by, p.left + 210, by + 34), L"Choose FAF's folder...", Btn::Secondary);
