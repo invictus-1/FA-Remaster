@@ -9,6 +9,7 @@
     py render/build.py --tracy         the profiler build (docs/profiling.md): Tracy's client and the marks
                                        (src/core/trace.h, render/render_trace.h) in every file; out
                                        build-render-tracy/ unless --out. Without it no line of Tracy is built.
+                                       (with --target the folder's name gets the target behind it)
 
 Linux: the same command there builds build-render/moho64view, its window through SDL3 (render/window_sdl.cpp), linked to the
 system's SDL3 (pkg-config sdl3, else -lSDL3) or to the libSDL3.so in --sdl-lib <folder>. From Windows:
@@ -87,8 +88,8 @@ def main():
     windows = "windows" in target_name
     if a.map_tool and not windows:
         sys.exit("render/build: the map tool is for Windows only")
-    if not a.out:  # (its own folder: the objects do not track the flags)
-        a.out = os.path.join(ROOT, "build-render-tracy" if a.tracy else "build-render")
+    if not a.out:  # (its own folder, and one for each --target: the objects do not track the flags)
+        a.out = os.path.join(ROOT, ("build-render-tracy" if a.tracy else "build-render") + ("-" + a.target if a.target else ""))
     tracy = TRACY_DEFINES + ["-I", os.path.join(ROOT, "third_party", "tracy")] if a.tracy else []
     target = ["-target", target_name] if target_name else []
     x86 = (target_name or platform.machine().lower()).startswith(("x86_64", "amd64"))

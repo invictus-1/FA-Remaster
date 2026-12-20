@@ -2923,11 +2923,11 @@ int main(int argc, char** argv) {
     shoot("menu2", "");
     return 0;
   }
+  std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
   picture.SetSnowBake(opt.snowBake > 0);  // [snowswitch] (the viewer's --snow-bake on or off only: on is the game's 2 texels a unit whatever n; off unless given, as its own drawing)
-  std::unique_ptr<Window> pictureWindow;  // --picture-window
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again
   LiveSim::Setup liveSetup;

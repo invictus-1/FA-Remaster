@@ -4,7 +4,8 @@
 // - The size asked for is the picture's size in pixels: no high pixel density is asked for, so that a picture has the same
 //   size whatever the desktop's scaling.
 // - The renderer takes the window's Vulkan surface from SDL (window_show.h), so X11 and Wayland are SDL's choice. A hidden
-//   window goes to X11 first, as Wayland knows no window that is never shown; SDL_VIDEO_DRIVER in the environment goes first.
+//   first window goes to X11 first, as Wayland knows no window that is never shown (the first window's choice holds for the
+//   program); SDL_VIDEO_DRIVER in the environment goes before both.
 #include "window.h"
 
 #if defined(MOHO64_VIEWER_SDL)
@@ -58,6 +59,7 @@ bool VideoUp(bool hidden, std::string* error) {
   if (SDL_WasInit(SDL_INIT_VIDEO)) return true;
   // (Ctrl+C and kill end the program as they do without SDL: an automatic run does not ask whether its window was closed)
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+  SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");  // (a closed window closes itself alone, as on Windows)
   if (hidden) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");  // (the environment's SDL_VIDEO_DRIVER stands above a hint)
   if (SDL_InitSubSystem(SDL_INIT_VIDEO)) return true;
   if (error) *error = std::string("no window system (SDL: ") + SDL_GetError() + ")";
@@ -91,7 +93,7 @@ class SdlWindow final : public Window {
   bool Pump(std::vector<InputEvent>* events) override {
     events_ = events;
     for (SDL_Event e; SDL_PollEvent(&e);) {
-      // (SDL_EVENT_QUIT names no window; it follows the last window's own CLOSE_REQUESTED)
+      // (SDL_EVENT_QUIT: the session ends; it names no window)
       if (e.type == SDL_EVENT_QUIT) {
         for (auto& w : Windows()) w.second->closed_ = true;
         continue;

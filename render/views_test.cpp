@@ -78,6 +78,7 @@ void Head2Test(WorldPicture& picture, const Camera& gameCamera, double tick, con
   const int sw = second->Width(), sh = second->Height();
   if (!ShowSecondIn(*second, &picture)) {
     printf("render: --views head2: the second window could not be made (%s)\n", picture.SecondWindowError().c_str());
+    picture.CloseSecondWindow();  // (it would ask for this window again at the next device)
     return;
   }
   std::vector<uint32_t> layer(static_cast<size_t>(sw) * static_cast<size_t>(sh), 0u);
