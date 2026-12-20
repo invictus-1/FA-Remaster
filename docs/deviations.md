@@ -460,7 +460,8 @@ about 10 to 20 ms more for under a second; two armies of 1,000 ordered in the sa
 with, 22.3 without).
 
 It is no repair but a rule, so it does not follow `Sim::fixes`: it holds only for a game whose scenario options carry the
-field, written by the host at the launch. The original's recordings, and our games made without it, play as before;
+field, written by the host at the launch. Since 2026-12-20 new games carry it unless the player chooses the original's way
+(Big Groups in the skirmish lobby; Options > Gameplay for campaign operations). The original's recordings, and our games made without it, play as before;
 a replay and a saved game of a game made with it carry the field. `MOHO64_FAST_PATHS=0 / 1` overrides it for a test.
 A formation move is not changed by it: there the units wait for their places in the formation, not for paths.
 
