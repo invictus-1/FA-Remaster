@@ -33,10 +33,12 @@ if rawget(_G, "SessionIsActive") and SessionIsActive() then
             check("the game is a replay", SessionIsReplay(), true)
             if want == "parallel" then
                 check("the parallel game's replay: its header's order", options.RemasterSimOrder, "parallel")
+                check("and its big groups", options.RemasterPathWork, "fast")
                 check("and its version", options.RemasterSimOrderVersion, moho64ui_SimOrderVersion())
             else
                 check("the original order's replay: no order in its header", options.RemasterSimOrder, nil)
                 check("and no version", options.RemasterSimOrderVersion, nil)
+                check("nor big groups", options.RemasterPathWork, nil)
             end
             WaitSeconds(3)
             check("the replay runs", GetGameTimeSeconds() >= 3, true)
@@ -49,6 +51,7 @@ if rawget(_G, "SessionIsActive") and SessionIsActive() then
             -- 1.: the lobby's game, its options at their defaults
             failed = fromLobby.failed or 0
             check("the lobby's game: our own order", options.RemasterSimOrder, "parallel")
+            check("big groups set off together, as chosen in the lobby", options.RemasterPathWork, "fast")
             check("with its version, added at the launch", options.RemasterSimOrderVersion, moho64ui_SimOrderVersion())
             -- (the lobby's cheats are the profile's last choice: the option goes with them, orders_defeated.lua)
             check("a defeated army's units take orders only where the game has cheats on",
@@ -59,6 +62,7 @@ if rawget(_G, "SessionIsActive") and SessionIsActive() then
             -- 2.: a session table without the option: the original's order, no version
             check("a session without the option: no order", options.RemasterSimOrder, nil)
             check("and no version", options.RemasterSimOrderVersion, nil)
+            check("nor big groups", options.RemasterPathWork, nil)
         end
         WaitSeconds(4)
         check("the game runs", GetGameTimeSeconds() >= 4, true)
@@ -146,6 +150,8 @@ ForkThread(function()
     local changelog = import('/lua/ui/lobby/changelog/changelogdialog.lua')
     if changelog.IsOpen() then changelog.CloseChangelogDialog() WaitFrames(3) end
     check("the lobby's Simulation Order is ours by default", gameInfo.GameOptions.RemasterSimOrder, "parallel")
+    check("its Big Groups the original's way", gameInfo.GameOptions.RemasterPathWork, "original")
+    lobby.SetGameOption('RemasterPathWork', 'fast')
     check("an AI: Easy picked into slot 2", pick(GUI.slots[2].name, "AI: Easy"), true)
     SetFrontEndData('simorder_test_lobby', {failed = failed})
     clickOn(GUI.launchGameButton)

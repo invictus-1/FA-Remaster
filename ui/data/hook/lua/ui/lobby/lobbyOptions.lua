@@ -84,6 +84,20 @@ table.insert(globalOpts, {
     },
 })
 
+-- Big groups' paths (the engine, 2026-12-20; docs/deviations.md 17): the simulation reads the key from the launch's
+-- options, where the replay and a saved game keep it; only 'fast' changes anything. The original's way unless chosen:
+-- whether ours is the default is Chris's to say.
+table.insert(globalOpts, {
+    default = 1,
+    label = "Big Groups",
+    help = "How a big group sets off when it is ordered to move",
+    key = 'RemasterPathWork',
+    values = {
+        { text = "Original", help = "As in the original game: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds", key = 'original' },
+        { text = "Set Off Together", help = "Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four", key = 'fast' },
+    },
+})
+
 -- Watch after Defeat (ours; Chris's pick of 2026-11-09): when the player's army is defeated and the game goes on (an
 -- allied AI still fights, or the others fight each other), the view goes free over the whole map by itself, where
 -- observing is allowed (FAF's lobby allows it in every single-player game). The original changes nothing by itself:

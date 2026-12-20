@@ -2356,6 +2356,25 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
         lua_rawset(L, -3);
       }
     }
+    // Big groups' paths (the engine, 2026-12-20; docs/deviations.md 17): Options > Gameplay's "Big Groups in New
+    // Games", the original's way unless chosen: then nothing is written. A skirmish has the lobby's own option.
+    lua_getfield(L, -1, "RemasterPathWork");
+    const bool pathsGiven = !lua_isnil(L, -1);
+    lua_pop(L, 1);
+    if (!pathsGiven) {
+      bool fast = false;
+      lua_getglobal(L, "GetOptions");
+      if (lua_isfunction(L, -1)) {
+        lua_pushstring(L, "remaster_path_work");
+        fast = lua_pcall(L, 1, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING && std::string(lua_tostring(L, -1)) == "fast";
+      }
+      lua_pop(L, 1);
+      if (fast) {
+        lua_pushstring(L, "RemasterPathWork");
+        lua_pushstring(L, "fast");
+        lua_rawset(L, -3);
+      }
+    }
     StampOrdersAfterDefeat(L);
     lua_pop(L, 1);
   }
