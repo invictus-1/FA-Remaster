@@ -29,6 +29,7 @@
 #include "sim_frames.h"
 #include "speed_test.h"
 #include "window.h"
+#include "window_show.h"
 #include "views.h"  // [views]
 #include "world.h"
 #include "cinematic.h"  // [lightproto] PutAstraAir
@@ -648,12 +649,12 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
     }
     dd.vsync = m.vsync;
   } else {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(MOHO64_VIEWER_SDL)
     if (!m.window) m.window = Window::Create("FA Remastered (world picture)", 640, 360, error, false, true);
     if (!m.window) return false;
-    dd.window = m.window->Handle();
+    ShowIn(*m.window, &dd);
 #else
-    // (an invisible window of its own is Windows' alone so far)
+    // (an invisible window of its own: on Windows, and in the viewer elsewhere; the game's program there has no such window)
     *error = "the world picture needs the host's window on this system (UseNativeWindow)";
     return false;
 #endif

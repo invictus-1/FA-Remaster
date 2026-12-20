@@ -13,6 +13,7 @@
 #include "live_sim.h"
 #include "png.h"
 #include "window.h"
+#include "window_show.h"
 #include "world.h"
 #include "world_picture.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -67,7 +68,7 @@ int RecoverTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   picture.SetVulkan(s.vulkan);
   picture.SetDebug(s.debug);
   picture.SetShaderCache(s.shaderCache);
-  picture.UseWindow(window->Handle());
+  ShowIn(*window, &picture);
   picture.SetVsync(s.vsync);
   picture.SetFocusArmy(s.focus);
   if (s.timeOfDay >= 0) picture.SetDayAndWeather(s.timeOfDay, s.dayLength, s.weatherAuto);

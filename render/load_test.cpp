@@ -18,6 +18,7 @@
 #include "live_sim.h"  // [session]
 #include "png.h"
 #include "window.h"
+#include "window_show.h"
 #include "world.h"
 #include "world_picture.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -51,7 +52,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
   if (!s.shaderCache.empty()) picture.SetShaderCache(s.shaderCache);  // [firststart]
   picture.SetUpscale(s.upscale);  // [firststart] (--fsr)
   picture.SetTemporalUpscale(s.temporalUpscale);  // (--fsr3)
-  picture.UseWindow(window->Handle());
+  ShowIn(*window, &picture);
   picture.SetVsync(s.vsync);
   picture.SetLoadBudget(s.budgetMs);
   if (s.timeOfDay >= 0 && !s.dayAfterSwap) picture.SetDayAndWeather(s.timeOfDay, 0, false);

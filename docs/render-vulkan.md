@@ -28,6 +28,11 @@ written with care and said to be untried.
 4. **Done**: timestamps (`Mark`/`TakeTimes`), `UpdateTexture`, the whole scene against Direct3D 12, the
    direct window path (`--window-cycle`: menu, game, menu on one window).
 5. **Written, untried** (2026-10-15; there is no Linux or Mac here): Linux and macOS.
+   - **The viewer on Linux (2026-12-20):** `render/window_sdl.cpp` is its window there (SDL3 makes the Vulkan surface), and
+     `py render/build.py` builds it, on Linux or from Windows (`--target x86_64-linux-gnu.2.39 --sdl-lib <folder>`). `--vulkan` is
+     always on there. Run in Ubuntu 24.04 inside Windows on llvmpipe, a software card: `--gfx-check` all right, Seton's with
+     `--screenshot`, a running game with `--picture` and `--picture-window`, on X11 and on Wayland. The map tool is Windows' alone.
+   - A compiled shader's file name is the same on every system since then, so the shaders shipped with a Windows build are found.
    - The device takes the window as its system has it (`gfx::DeviceDesc::windowSystem`, `window`,
      `display`): an X11 window (Xlib), a Wayland surface, or a macOS view's CAMetalLayer (through MoltenVK).
      A host gives it with `WorldPicture::UseNativeWindow(system, window, display, width, height)`.
@@ -42,9 +47,8 @@ written with care and said to be untried.
      (Direct3D 12 on Windows unless Vulkan is asked for, Vulkan elsewhere).
    - Checked here: every file in `render/` compiles for x86_64 Linux and for Apple Silicon macOS (zig's
      clang cross-compiling), except `window_win32.cpp`, the viewer's own window.
-   - Still to do, by someone with the machine: a window for the viewer there (X11 / Wayland / Cocoa; the
-     game's own window is the interface's), building and linking there (the build script makes the
-     Windows program), shipping DXC's library, and the first run. MoltenVK may refuse something the
+   - Still to do, by someone with the machine: macOS: a window for the viewer, building and linking there,
+     shipping DXC's library, and the first run. MoltenVK may refuse something the
      shaders do (it turns SPIR-V into Metal); that would show at the first run.
 
 ## Ray tracing (2026-10-17)

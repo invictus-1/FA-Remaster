@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -294,7 +295,14 @@ std::string CacheFile(const std::string& cacheDir, const char* version, const st
   };
   mix(version, std::strlen(version) + 1);
   mix(source.data(), source.size());
-  for (const std::wstring& a : args) mix(a.data(), a.size() * sizeof(wchar_t) + sizeof(wchar_t));
+  // (each character as two bytes, low one first, then a nought: the bytes of a wchar_t on Windows, whatever a wchar_t is here.
+  // The shipped compiled shaders are made on Windows: with Linux's four bytes a character no name of theirs was ever found)
+  for (const std::wstring& a : args)
+    for (size_t i = 0; i <= a.size(); ++i) {
+      const uint32_t c = i < a.size() ? static_cast<uint32_t>(a[i]) : 0;
+      const uint8_t two[2] = {static_cast<uint8_t>(c & 0xff), static_cast<uint8_t>((c >> 8) & 0xff)};
+      mix(two, sizeof two);
+    }
   char name[48];
   snprintf(name, sizeof name, "%016llx.%s", static_cast<unsigned long long>(h), extension);
   return cacheDir + "/" + name;
@@ -374,6 +382,49 @@ void WriteWhole(const std::string& path, const void* data, size_t size) {
     if (!placed) std::remove(part.c_str());
   }
 }
+
+// [compileonce] A shader being compiled now, by the file it is kept in. Pipelines that differ only in their state share their
+// shaders, and the device makes several at once: each found the cache empty and compiled the same shader again (a first start
+// on Linux, 2026-12-20: 39 compiles for 18 shaders, the longest six times over). The others now wait here until the first
+// is done; each must then look into the cache again before it compiles. One that has waited takes no turn: where the first
+// left nothing (a shader refused, a cache that cannot be written), all the others compile at once, as before. A thread holds
+// one turn at a time and asks for no other while it does, so none can wait for each other in a ring.
+class CompileTurn {
+ public:
+  explicit CompileTurn(const std::string& file) : file_(file) {  // (empty: no cache, nothing to share)
+    if (file_.empty()) return;
+    std::unique_lock<std::mutex> hold(Lock());
+    taken_ = Running().insert(file_).second;
+    if (!taken_) Done().wait(hold, [this] { return Running().count(file_) == 0; });
+  }
+  ~CompileTurn() {
+    if (!taken_) return;
+    {
+      std::lock_guard<std::mutex> hold(Lock());
+      Running().erase(file_);
+    }
+    Done().notify_all();
+  }
+  CompileTurn(const CompileTurn&) = delete;
+  CompileTurn& operator=(const CompileTurn&) = delete;
+
+ private:
+  // (never destroyed: a thread of the device's own may still compile while the program ends)
+  static std::mutex& Lock() {
+    static auto* lock = new std::mutex;
+    return *lock;
+  }
+  static std::condition_variable& Done() {
+    static auto* done = new std::condition_variable;
+    return *done;
+  }
+  static std::set<std::string>& Running() {
+    static auto* running = new std::set<std::string>;
+    return *running;
+  }
+  std::string file_;
+  bool taken_ = false;
+};
 
 // DXC run on `source` with `args`: what it made in `out`, or false with its messages in `error`
 // (`missing`: DXC itself is not there).
@@ -474,7 +525,11 @@ bool CompileSpirv(const std::string& source, const char* entry, const char* stag
     std::memcpy(w.data(), bytes.data(), w.size() * 4);
     return w;
   };
-  if (!cached.empty() && ReadCached(cached, &bytes) && Reflect(words(), out)) return ++gFromCache, true;  // ([cardlog]; [firststart])
+  auto kept = [&] { return !cached.empty() && ReadCached(cached, &bytes) && Reflect(words(), out); };
+  if (kept()) return ++gFromCache, true;  // ([cardlog]; [firststart])
+  *out = SpirvShader{};
+  const CompileTurn turn(cached);  // [compileonce]
+  if (kept()) return ++gFromCache, true;
   *out = SpirvShader{};
   if (!Run(source, args, &bytes, error, nullptr)) return false;
   if (!Reflect(words(), out)) {
@@ -536,6 +591,8 @@ void Prewarm(const std::vector<ShaderJob>& jobs, const std::string& cacheDir, bo
     for (size_t i; (i = next.fetch_add(1)) < work.size();) {
       const Work& w = work[i];
       out.clear();
+      const CompileTurn turn(w.file);  // [compileonce]
+      if (CachedThere(w.file)) continue;
       if (!RunCounted(compiler, w.job->source, w.args, &out, &error)) continue;  // (compiled again by its pipeline: counted there)
       ++gCompiled;  // [cardlog]
       if (spirv) WriteWhole(w.file, out.data(), out.size() / 4 * 4);
@@ -595,7 +652,10 @@ bool CompileDxil(const std::string& source, const char* entry, const char* stage
                  std::string* error, bool* missing) {
   const std::vector<std::wstring> args = DxilArguments(source, entry, stage);
   const std::string cached = CacheFile(cacheDir, "dxc-dxil/1", source, args, "dxil");
-  if (!cached.empty() && ReadCached(cached, out) && IsSigned(*out)) return ++gFromCache, true;  // ([cardlog]; [firststart])
+  auto kept = [&] { return !cached.empty() && ReadCached(cached, out) && IsSigned(*out); };
+  if (kept()) return ++gFromCache, true;  // ([cardlog]; [firststart])
+  const CompileTurn turn(cached);  // [compileonce]
+  if (kept()) return ++gFromCache, true;
   if (!Run(source, args, out, error, missing)) return false;
   if (!IsSigned(*out)) {
     if (error) *error = "DXC's shaders come out unsigned (an older DXC needs its dxil.dll beside the program)";
