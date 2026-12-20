@@ -1,5 +1,7 @@
-// The window and its input, behind a small platform-neutral interface (window_win32.cpp for Windows).
+// The window and its input, behind a small platform-neutral interface (window_win32.cpp for Windows,
+// window_sdl.cpp for Linux; window_show.h gives a window to what draws into it).
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,7 +37,11 @@ class Window {
 
   // Handles the pending messages and fills `events`. False once the window was closed.
   virtual bool Pump(std::vector<InputEvent>* events) = 0;
-  virtual void* Handle() const = 0;  // HWND
+  virtual void* Handle() const = 0;  // HWND (Windows; null elsewhere)
+  // Elsewhere: the Vulkan instance extensions the window needs, and its surface made for the VkInstance given (a VkSurfaceKHR
+  // as 64 bits; 0: it could not), as gfx::DeviceDesc's hostExtensions and hostSurface.
+  virtual std::vector<std::string> SurfaceExtensions() const { return {}; }
+  virtual uint64_t CreateSurface(void* /*vkInstance*/) const { return 0; }
   virtual int Width() const = 0;     // client area in pixels (0 while minimized)
   virtual int Height() const = 0;
   virtual bool KeyDown(int key) const = 0;

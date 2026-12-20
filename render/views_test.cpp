@@ -10,6 +10,7 @@
 #include "linalg.h"
 #include "png.h"
 #include "window.h"
+#include "window_show.h"
 #include "world_picture.h"
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -75,7 +76,7 @@ void Head2Test(WorldPicture& picture, const Camera& gameCamera, double tick, con
   SetWindowPos(static_cast<HWND>(second->Handle()), HWND_TOPMOST, 40, 40, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
 #endif
   const int sw = second->Width(), sh = second->Height();
-  if (!picture.UseSecondWindow(second->Handle(), sw, sh)) {
+  if (!ShowSecondIn(*second, &picture)) {
     printf("render: --views head2: the second window could not be made (%s)\n", picture.SecondWindowError().c_str());
     return;
   }

@@ -732,7 +732,8 @@
 // --map-ends  the map ends at its edge (with --border: in its frame), as the original; unless given, land
 //           and sea go on beyond the edge in the modern look
 // --no-frame  the map's frame (--border) is not drawn
-// --vulkan  the Vulkan backend (gfx_vulkan.cpp) in place of Direct3D 12 (also for --picture, --window-cycle)
+// --vulkan  the Vulkan backend (gfx_vulkan.cpp) in place of Direct3D 12 (also for --picture, --window-cycle); elsewhere than
+//           on Windows always on
 // --fxc  Direct3D 12's shaders compiled by Direct3D's own compiler, not DXC (DeviceDesc::oldShaderCompiler). [nodxc] For
 //           checks of single shaders only: it does not finish the horizon's pixel shader, so a map in the modern look
 //           hangs with it. Without --fxc the viewer does not start when dxcompiler.dll is not beside it: it says which
@@ -1124,6 +1125,7 @@
 #include "view.h"
 #include "water.h"
 #include "window.h"
+#include "window_show.h"
 #include "world.h"
 #include "world_picture.h"
 #include "load_test.h"  // [bgload]
@@ -2659,6 +2661,9 @@ int main(int argc, char** argv) {
                     "                  [--cam x,z,distance,pitch,heading] [--frames N] [--screenshot file.png]\n");
     return 2;
   }
+#if !defined(_WIN32)
+  opt.vulkan = true, opt.fxc = false;  // (the one backend there: --vulkan need not be given)
+#endif
   if (!opt.logSinkTest.empty() && !InstallLogSinkTest(opt.logSinkTest)) return 2;  // [logsink]
   if (opt.cinematic) cinematicLight = 3;  // [cinematic] (before any pipeline is made)
   denseBranchShields = opt.denseBranchShields;  // [densebranch]
@@ -2761,7 +2766,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   gfx::DeviceDesc dd;
-  dd.window = window->Handle();
+  ShowIn(*window, &dd);
   dd.width = window->Width();
   dd.height = window->Height();
   dd.vsync = opt.vsync;
@@ -2897,7 +2902,7 @@ int main(int argc, char** argv) {
       WorldPicture p;
       p.SetParticlesKept(opt.particlesKept);  // [keepdefault]
       p.SetVulkan(opt.vulkan);
-      p.UseWindow(window->Handle());
+      ShowIn(*window, &p);
       std::string why;
       if (!p.Open(&vfs, map, &why)) {
         printf("render: --window-cycle: %s could not open: %s\n", what, why.c_str());
@@ -2985,7 +2990,7 @@ int main(int argc, char** argv) {
       picture.SetMinimapMeshes(opt.minimapMeshes);  // [pings] (--minimap-meshes)
       if (opt.pictureWindow) {  // (into a window of its own, as the interface's would be)
         pictureWindow = Window::Create("FA Remastered (picture into a window)", opt.width, opt.height, &error, true, false);
-        if (pictureWindow) picture.UseWindow(pictureWindow->Handle());
+        if (pictureWindow) ShowIn(*pictureWindow, &picture);
         picture.SetLowLatency(opt.lowLatency);  // (--low-latency: the game's host's way, WaitForNextFrame before each frame)
       }
       if (!opt.settings.empty()) {  // (the game's lighting settings, before Open as the interface sets them)
