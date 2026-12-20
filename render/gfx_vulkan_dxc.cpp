@@ -294,7 +294,14 @@ std::string CacheFile(const std::string& cacheDir, const char* version, const st
   };
   mix(version, std::strlen(version) + 1);
   mix(source.data(), source.size());
-  for (const std::wstring& a : args) mix(a.data(), a.size() * sizeof(wchar_t) + sizeof(wchar_t));
+  // (each character as two bytes, low one first, then a nought: the bytes of a wchar_t on Windows, whatever a wchar_t is here.
+  // The shipped compiled shaders are made on Windows: with Linux's four bytes a character no name of theirs was ever found)
+  for (const std::wstring& a : args)
+    for (size_t i = 0; i <= a.size(); ++i) {
+      const uint32_t c = i < a.size() ? static_cast<uint32_t>(a[i]) : 0;
+      const uint8_t two[2] = {static_cast<uint8_t>(c & 0xff), static_cast<uint8_t>((c >> 8) & 0xff)};
+      mix(two, sizeof two);
+    }
   char name[48];
   snprintf(name, sizeof name, "%016llx.%s", static_cast<unsigned long long>(h), extension);
   return cacheDir + "/" + name;
