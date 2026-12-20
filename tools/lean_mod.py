@@ -98,7 +98,8 @@ def strip(f, tok):
 
 def write_copy(src, dst, say=print):
     files = {}
-    for d, _, names in os.walk(src):
+    for d, dirs, names in os.walk(src):
+        dirs[:] = [x for x in dirs if x not in SKIP]
         for n in names:
             if n.endswith('.lua'):
                 p = os.path.join(d, n); rel = os.path.relpath(p, src).replace('\\', '/')
