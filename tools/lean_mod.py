@@ -206,25 +206,31 @@ def write_copy(src, dst, say=print):
     say('all: %d constants, %d places changed' % (sum(c for c, _ in total.values()), sum(d for _, d in total.values())))
 
 
-def source_key(src):
-    """A hash of every file of the mod (name and content) and of this tool: the copy is made again when it changes."""
-    h = hashlib.sha256()
-    with open(__file__, 'rb') as f: h.update(f.read())
-    for d, dirs, names in sorted(os.walk(src)):
+NOTE = 'LEAN_COPY.txt'   # in the copy: what it is, the files_key of its own files and the source_key it was made from (its last line)
+
+
+def files_key(folder, h=None):
+    """A hash of every file of a folder (name and content), but for what is not copied and the copy's own note."""
+    h = h or hashlib.sha256()
+    for d, dirs, names in os.walk(folder):   # (not sorted(os.walk()): that walks everything before a folder can be left out)
         dirs[:] = sorted(x for x in dirs if x not in SKIP)
-        for n in sorted(x for x in names if x not in SKIP):
+        for n in sorted(x for x in names if x not in SKIP and x != NOTE):
             p = os.path.join(d, n)
-            h.update(os.path.relpath(p, src).replace('\\', '/').encode() + b'\0')
+            h.update(os.path.relpath(p, folder).replace('\\', '/').encode() + b'\0')
             with open(p, 'rb') as f: h.update(hashlib.sha256(f.read()).digest())
     return h.hexdigest()
 
 
-NOTE = 'LEAN_COPY.txt'   # in the copy: what it is, and the source_key it was made from (its last line)
+def source_key(src):
+    """A hash of every file of the mod and of this tool: the copy is made again when it changes."""
+    with open(__file__, 'rb') as f: return files_key(src, hashlib.sha256(f.read()))
 
 
 def key_of(dst):
+    """The source_key a copy was made from; empty if it is none, or if one of its files is not as it was made."""
     try:
-        with open(os.path.join(dst, NOTE), encoding='ascii') as f: return f.read().split()[-1]
+        with open(os.path.join(dst, NOTE), encoding='ascii') as f: words = f.read().split()
+        return words[-1] if 'files' in words and words[words.index('files') + 1] == files_key(dst) else ''
     except (OSError, IndexError, ValueError): return ''
 
 
@@ -258,6 +264,7 @@ def refresh(src, dst):
                     'https://github.com/invictus-1/FA-Remaster: the same mod, with its named constants written as their values and\n'
                     'its switched-off debug lines left out, so that it runs faster. Read and change the mod there, not here.\n'
                     'The licence is the mod\'s own (LICENSE and README.md in this folder).\n'
+                    'Its files ' + files_key(work) + '\n'
                     'Made from source ' + key + '\n')
         had = os.path.isdir(dst)
         if had: move(dst, old)
@@ -277,7 +284,7 @@ class LeanError(Exception):
 if __name__ == '__main__':
     args = [x for x in sys.argv[1:] if x != '--check']
     if len(args) != 2: sys.exit(__doc__)
-    if '--check' in sys.argv:     # is the copy there and of this source? (not whether someone changed a file in it)
+    if '--check' in sys.argv:     # is the copy there, of this source and as it was made?
         if key_of(args[1]) != source_key(args[0]): sys.exit('lean_mod: %s is not a copy of %s as it is now' % (args[1], args[0]))
         print('lean_mod: current')
     else:
