@@ -1,5 +1,5 @@
 -- What a launch without a lobby (LaunchSinglePlayerSession: a campaign operation, /map) writes into a new game's options
--- (ui/app/game_session.cpp LaunchSinglePlayer): big groups' paths only as chosen (RemasterPathWork), a launch's own
+-- (ui/app/game_session.cpp LaunchSinglePlayer): big groups' paths unless the original's way is chosen (RemasterPathWork), a launch's own
 -- choice first. Each launch here names no map, so it is refused right after its options are written
 -- (src/sim/session.cpp SessionFromSinglePlayerInfo): no game starts, and the options are looked at. (A map that is not
 -- there is no such refusal: the launch begins to load, and every later one is refused before its options.)
@@ -25,8 +25,10 @@ local function launch(what, options)
     check(what .. ": its options were written", written.RemasterSimOrder, "parallel")
     return written
 end
+check("this profile has not chosen yet", pathWork, nil)
+check("not chosen: set off together", launch("not chosen", {}).RemasterPathWork, 'fast')
 Prefs.SetOption('remaster_path_work', 'original')
-check("not chosen: no field", launch("not chosen", {}).RemasterPathWork, nil)
+check("the original's way chosen: no field", launch("the original's way", {}).RemasterPathWork, nil)
 Prefs.SetOption('remaster_path_work', 'fast')
 check("chosen: written", launch("chosen", {}).RemasterPathWork, 'fast')
 check("written where the launch brought no options", launch("no options", nil).RemasterPathWork, 'fast')

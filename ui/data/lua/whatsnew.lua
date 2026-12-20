@@ -9,7 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-20", lines = {
-        "New option, Big Groups (in the skirmish lobby; for missions Options > Gameplay > Big Groups in New Games): with Set Off Together, a thousand units ordered to move are all on their way after about four seconds instead of twelve. Original unless you choose it.",
+        "Big groups set off together in new games: a thousand units ordered to move are all on their way after about four seconds instead of twelve. For the original's way choose Original under Big Groups in the skirmish lobby, and for missions in Options > Gameplay > Big Groups in New Games.",
         "The lobby's Mods button and Launch Game answer a little quicker.",
     } },
     { date = "2026-12-18", lines = {

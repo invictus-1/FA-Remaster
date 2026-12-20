@@ -243,7 +243,8 @@ Video tab: FAF's 12 rows as FAF has them, then
 ```
 
 Interface tab: FAF's rows, then header "FA REMASTERED" and our 4 rows as now. Gameplay: FAF's rows, then header
-"FA REMASTERED", Simulation Order for New Games and Big Groups in New Games.
+"FA REMASTERED", Simulation Order for New Games and Big Groups in New Games (Set Off Together by default: Chris,
+2026-12-20).
 
 Why after Video and not at the end: picture options next to picture options; the tab positions all shift anyway
 with the narrower buttons. Tab title "Remastered" (as the preset and the Look call it); if the test of 4.3 finds the
