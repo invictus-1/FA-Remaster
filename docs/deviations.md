@@ -446,6 +446,24 @@ Found by the interface track's walks through every Forged Alliance operation (re
   4,000 units with 8 events each), 0 differ; a game of FAF's own AIs, 18,001 beats, the same with it and without. (A
   first version that read the position by `GetPositionXYZ` changed that game from beat 4,198, and not M28's.)
 
+### 17. A big group gets its paths sooner (2026-12-20; a rule of the game, `Options.RemasterPathWork = "fast"`)
+
+The original gives every army 2,500 units of path work a beat (`path_ArmyBudget`, PathQueue::Work 0x765ed0), first in
+first out. A group of a thousand units ordered at once so sets off one after another: the first after 0.6 s, half of
+them after 4.0 s, the last after 12.4 s (2,000 units: 8.4 s and 32.5 s; Open Palms, a mixed land army, one Move).
+
+With the rule an army has 50,000 / (armies with a search waiting) units, never under the original's 2,500 nor over
+25,000 (`HPathTables::ArmyWork`). It is worked out from the queues alone, so every run and every thread count gets the
+same. Measured for the same orders: half of 1,000 after 1.0 s, the last after 3.6 s. The beats after such an order take
+about 10 to 20 ms more for under a second; two armies of 1,000 ordered in the same beat: the worst beat 46 ms instead of
+30. In a game of eight M28 AIs (12,000 beats) the beat's time is unchanged (22.2 ms
+with, 22.3 without).
+
+It is no repair but a rule, so it does not follow `Sim::fixes`: it holds only for a game whose scenario options carry the
+field, written by the host at the launch. The original's recordings, and our games made without it, play as before;
+a replay and a saved game of a game made with it carry the field. `MOHO64_FAST_PATHS=0 / 1` overrides it for a test.
+A formation move is not changed by it: there the units wait for their places in the formation, not for paths.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

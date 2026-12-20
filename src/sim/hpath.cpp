@@ -40,7 +40,7 @@ struct HPathTables::PathSpec {
     int why = 0;    // (r 4: PathAheadStop::why)
     std::vector<StaleMade> made;  // stale clusters read with their data made ahead: Make at the take
     std::vector<OwnCluster> own;  // the stale clusters' data the play built itself (installed at the take)
-    int start = 2500;             // the work units it was played with
+    int start = 0;                // the work units it was played with
   };
   struct Item {
     int army;
@@ -83,6 +83,7 @@ struct HPathTables::PathSpec {
   std::map<int, size_t> carried;  // army -> its carried search's item, this round
   std::map<int, int> want;        // army -> waiting searches to play ahead (from the last beat's)
   bool ready = false;             // SearchesAhead ran for the coming WorkAll
+  int work = 0;                   // the work units an army has in this beat (ArmyWork)
   uint32_t round = 0xffffffffu;
   uint64_t over = 0;              // results taken when the work units left did not cover their steps (redone)
   // (MOHO64_PROFILE) the serial loop's steps: after a result that stopped, and searches with no result taken
@@ -537,7 +538,7 @@ bool HPathTables::PrepareSearches(int margin, bool all, WorkerPool* pool, int co
       units = units || q.active->t->mode != 0;
     }
     // Only the first `window` waiting travellers of each queue (MOHO64_PATH_AHEAD_QUEUE, default 64): the queue hands
-    // out ~8 searches an army a beat, and B3-16k's queues hold up to 16,000, each walked every beat (3.6 s of 2000
+    // out ~8 searches an army a beat (some 80 with the big groups' rule), and B3-16k's queues hold up to 16,000, each walked every beat (3.6 s of 2000
     // beats at 1 thread) and its box scanned (1.15 G PickAhead calls). The rest are prepared when they come within the
     // window. What this decides is only what is made before the work loop (grids, the unit grid's rebuild, cluster
     // data made ahead): a search makes whatever it needs that is not made, from the same state, so no search changes
@@ -1329,7 +1330,15 @@ void HPathTables::Cancel(PathTraveler* t) {
   t->pending = false;
 }
 
-// PathQueue::Work 0x765ed0 with path_ArmyBudget = 2500, per army (CArmyImpl::OnTick)
+int HPathTables::ArmyWork() const {
+  if (!fastWork) return kArmyWorkOriginal;
+  int busy = 0;
+  for (const auto& [a, q] : queues_)
+    if (q.active || q.head) ++busy;
+  return std::clamp(kAllWork / std::max(busy, 1), kArmyWorkOriginal, kArmyWork);
+}
+
+// PathQueue::Work 0x765ed0 with path_ArmyBudget = 2500 (ArmyWork), per army (CArmyImpl::OnTick)
 namespace {
 // (MOHO64_PAR_PATH=verify) two searches' states the same, bit for bit where floats are kept
 bool SameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
@@ -1428,6 +1437,7 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
   if (P.spec.Below(P.items.size(), round)) return;  // (a small beat: the queues' work searches serially, as with the switch off)
   P.round = round;
   P.ready = true;
+  P.work = ArmyWork();
   if (P.pred.size() < P.items.size()) P.pred.resize(P.items.size());
   // (the groups: each army's items, contiguous as pushed above)
   P.groups.clear();
@@ -1455,7 +1465,7 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
   auto playCut = [&](size_t g) {
     const size_t k = P.groups[g].b, e = P.groups[g].e;
     const int a = P.items[k].army;
-    int units = 2500;
+    int units = P.work;
     bool known = true;
     PathTraveler* last = nullptr;
     PathTraveler* cutT = nullptr;
@@ -1467,7 +1477,7 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
         continue;
       }
       last = P.items[j].t;
-      if (!pr.made) {  // (a waiting search needing more than 2500 units: cut by any units it begins with)
+      if (!pr.made) {  // (a waiting search needing more units than the beat has: cut by any units it begins with)
         if (pr.r == 2) cutT = P.items[j].t;
         else known = false;
       } else if (pr.r == 4) {
@@ -1499,10 +1509,10 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
   };
   P.spec.Run(pool, "path searches ahead", round, P.items.size(), 1, [&](size_t i, ReadLog&, PathSpec::Out& o) {
     const PathSpec::Item it = P.items[i];
-    // (a carried search has the 2500 work units of its army's beat; a waiting one has at most those: one that would
+    // (a carried search has all the work units of its army's beat; a waiting one has at most those: one that would
     // need more is cut by them in any beat it begins, and is not kept)
-    PlayAhead(o.s, it.t ? nullptr : queues_.find(it.army)->second.active.get(), it.t, 2500, &o.steps, &o.r, &o.why, &o.made, &o.own);
-    o.start = 2500;
+    PlayAhead(o.s, it.t ? nullptr : queues_.find(it.army)->second.active.get(), it.t, P.work, &o.steps, &o.r, &o.why, &o.made, &o.own);
+    o.start = P.work;
     const bool made = o.r != 5 && !(it.t && o.r == 2);
     P.pred[i] = {o.steps, o.r, made};
     const uint32_t g = P.groupOf[i];
@@ -1520,8 +1530,10 @@ void HPathTables::WorkAll(int /*armies*/) {
   PathSpec* P = spec_->ready ? spec_.get() : nullptr;  // (MOHO64_PAR_PATH: this beat's searches played ahead)
   static const bool prof = getenv("MOHO64_PROFILE") != nullptr;
   spec_->ready = false;
+  const int work = ArmyWork();  // (before the loop empties a queue)
+  if (P && P->work != work) P = nullptr;  // (a play holds only for the units it was made with)
   for (auto& [a, q] : queues_) {
-    int budget = 2500;
+    int budget = work;
     int begun = 0;
     bool first = true;
     while (budget >= 1) {
@@ -1529,7 +1541,7 @@ void HPathTables::WorkAll(int /*armies*/) {
       size_t item = 0;
       PathTraveler* begunT = nullptr;  // (a waiting search begun now)
       bool second = false;             // (the result is a second play's: P->cut)
-      bool carried = false;  // (the result is the carried search's: made with the 2500 work units it has now)
+      bool carried = false;  // (the result is the carried search's: made with the work units it has now)
       if (!q.active) {
         if (!q.head) break;
         q.active = q.spare ? std::move(q.spare) : std::make_unique<Search>();

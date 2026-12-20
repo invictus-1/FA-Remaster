@@ -1818,6 +1818,7 @@ void LandNavStageEnd(Sim& sim) {
     if (prof) T.aheadCounts.seconds += NowS() - p0;
   }
   double t1 = prof ? NowS() : 0;
+  T.fastWork = sim.fastPaths;
   T.SettleSearchesAhead(sim.ParDefault());
   T.SearchesAhead(sim.workers(), sim.tick());  // MOHO64_PAR_PATH (on by default in a game with the fixes: ParDefault)
   T.WorkAll(0);
