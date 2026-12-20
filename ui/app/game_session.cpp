@@ -26,6 +26,7 @@
 #include "core/crash.h"
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "core/placement.h"
 #include "core/record_file.h"
 #include "core/vfs.h"
 #include "core/workers.h"
@@ -5918,6 +5919,14 @@ bool GameSession::RunDueBeats(bool catchingUp) {
   // took: it is done when the picture's moment reaches it (the moment may then lie a little
   // before the beats run: due_ below 0).
   const bool onThread = beatsOnThread && !catchingUp;
+  // (the beats of a jump run on the window's thread, which the first of them puts on the big-cache processors; the frames
+  // after the jump share those with the beats' thread then, so it gets its own placement back: core/placement.h)
+  struct Back {
+    bool due;
+    ~Back() {
+      if (due) place::ReleaseThread();
+    }
+  } const back{beatsOnThread && catchingUp};
   const double startAt = onThread ? 0.1 - lead_ : 0.1;
   while (due_ >= startAt) {
     due_ -= 0.1;

@@ -842,7 +842,7 @@ bool ClosedInOrder(const std::string& log);
 // holds none of it.
 bool EndedFrozen(const std::string& log, double* since, double* atLeast, std::string* part);  // (below)
 std::string Glance(const std::string& log, const std::string& part, bool running = false) {
-  std::vector<std::string> machine, fault, events, commands, bad, frames, stalls;
+  std::vector<std::string> machine, fault, events, commands, bad, frames, stalls, frozen;
   // (an event's kind: the word after "info: moho64ui: event" and the seconds)
   auto kindOf = [](const std::string& line) {
     size_t at = line.find_first_not_of(' ', 22);
@@ -874,8 +874,12 @@ std::string Glance(const std::string& log, const std::string& part, bool running
     else if (begins(line, "info: moho64ui: no frame for ") || begins(line, "info: moho64ui: still no frame after ") ||
              begins(line, "info: moho64ui: frames again") || begins(line, "info: moho64ui: the main loop went on") ||
              begins(line, "warning: moho64ui: freeze: the simulation's beat ") || begins(line, "info: moho64ui: the simulation's beat ") ||
-             begins(line, "info: moho64ui: freeze: dump written "))
+             begins(line, "info: moho64ui: freeze: dump written ") || begins(line, "info: moho64ui: freeze: every thread's frames"))
       keepLast(stalls, line.substr(16), 8);
+    else if (begins(line, "error: moho64ui: freeze: thread ")) {
+      // (Linux: the standing threads' frames, written as a crash's lines are; the first 12, the standing one's, here)
+      if (frozen.size() < 12) frozen.push_back(line.substr(24));
+    }
     else if (begins(line, "error: ") || begins(line, "warning: ")) keepLast(bad, line, 10);
     else if (line.find("moho64ui: long frame ") != std::string::npos || line.find("moho64ui: a long frame: ") != std::string::npos)
       keepLast(frames, line.substr(line.find("moho64ui: ") + 10), 5);
@@ -907,6 +911,7 @@ std::string Glance(const std::string& log, const std::string& part, bool running
   section("The last console commands (the game's scripts run many at a start):", commands);
   section("The last errors and warnings:", bad);
   section("The times without a frame (5 s or more: the freeze watch):", stalls);
+  section("Where the standing thread was (all threads' frames are in the log):", frozen);
   section("The last long frames:", frames);
   return out;
 }
