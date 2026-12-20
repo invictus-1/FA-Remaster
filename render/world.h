@@ -566,6 +566,7 @@ class World {
   std::string ownPropsBeside;  // [rocks] (the open map's folder, where its overlay was read from it; "": not)
   GroundLift lift;
   void Raise(Frame* frame);
+  PadSeats padSeats;  // [gateseat] (frame.h; with the modern look and the remastered effects)
   void Raise(std::vector<FrameEffectEvent>* events) const;
   bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)

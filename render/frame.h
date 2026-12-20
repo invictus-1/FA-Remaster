@@ -6,6 +6,8 @@
 // beams. It will grow further (props that changed, emitters, decals, shields, what each army can
 // see); additions go at the end of the structs so both sides can be updated one after the other.
 #pragma once
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -329,5 +331,21 @@ struct Frame {
 // for the first half of the beat and as in `b` for the second, bones and all. 0: every unit is moved, as it was.
 void BlendUnits(const FrameUnit* a, size_t countA, const FrameUnit* b, size_t countB, float t, std::vector<FrameUnit>* out,
                 uint32_t nextBoneOffset = 0, float farStep = 0);
+
+// [gateseat] The UEF's support commander stands off the middle of its gate's pad: the game puts its origin there, and its
+// feet stand 0.21 units behind its origin (visuals' approved gate, 2026-12-19). In the picture alone it is moved, in its own
+// facing, so that it stands in the pad's ring: in full within 0.25 units of the pad's middle, less and less as it walks off,
+// not at all from 2.5 units on. Moved in the frame, so that its lamps, shadow and effects go with it; the simulation never
+// hears of it. A frame without such a gate stays as it is.
+struct PadSeats {
+  bool on = true;
+  void Apply(Frame* frame);
+
+ private:
+  const void* names_ = nullptr;           // the list read, and how much of it
+  size_t read_ = 0;
+  std::vector<uint8_t> kind_;             // by blueprint index: 1 the gate, 2 who is seated on it
+  std::vector<std::array<float, 3>> pads_;  // (kept for its memory)
+};
 
 }  // namespace render

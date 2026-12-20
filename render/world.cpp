@@ -4105,6 +4105,7 @@ void World::Raise(std::vector<FrameEffectEvent>* events) const {
 }
 
 void World::Raise(Frame* frame) {
+  if (look == Look::Modern && effectsLook == EffectsLook::Remastered) padSeats.Apply(frame);  // [gateseat] (each host's frame passes here once)
   if (!lift.On()) return;
   for (FrameUnit& u : frame->units) {
     if (u.blueprint >= stances_.size()) stances_.resize(static_cast<size_t>(u.blueprint) + 1);
