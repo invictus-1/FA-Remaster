@@ -21,6 +21,7 @@ namespace moho::ui {
 
 struct FoundGame {
   std::string faf;                                         // FAF's folder
+  std::string fafHow;                                      // "" or why that folder is not the one named (replaydata)
   std::string game;                                        // Forged Alliance's folder on this PC ("": not found)
   std::string how;                                         // how it was found, for the log
   std::vector<std::pair<std::string, std::string>> maps;   // (a path as fa_path.lua writes it, the folder it stands for)
