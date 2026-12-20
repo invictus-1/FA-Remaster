@@ -23,11 +23,13 @@ function TimeText(seconds)
     return string.format("%d:%02d", math.floor(s / 60), math.mod(s, 60))
 end
 
--- A row's text: "name (date) - the note"; a report without a game says so. Long notes are cut to keep the box's width.
+-- A row's text: "name (date) - the note"; a report without a game says so. Long notes are cut to keep the box's width
+-- (700, about 105 letters: 58 are the name and the date, 16 "no game in it").
 function RowText(file)
     local text = file.name .. " (" .. tostring(file.when) .. ")"
     local note = file.note or ""
-    if string.len(note) > 60 then note = string.sub(note, 1, 57) .. "..." end
+    local most = file.replay and 44 or 28
+    if string.len(note) > most then note = string.sub(note, 1, most - 3) .. "..." end
     if note ~= "" then text = text .. " - " .. note end
     if not file.replay then text = text .. " - no game in it" end
     return text
@@ -136,11 +138,12 @@ end
 
 -- The reports on the Desktop, newest first, to pick one from; none: a box that says what a report is.
 function Choose(menu)
-    local files = moho64ui_ReportFile("list") or {}
+    local files, place = moho64ui_ReportFile("list")  -- (place: the folder looked in where the system names no Desktop)
+    files = files or {}
     State.files = files
     if table.getn(files) == 0 then
-        return Box("No report was found on your Desktop.", "",
-            "A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes onto the Desktop. Put one there to open it.")
+        return Box("No report was found " .. (place and "in " .. place .. "." or "on your Desktop."), "",
+            "A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes " .. (place and "into that folder" or "onto the Desktop") .. ". Put one there to open it.")
     end
     local rows = {}
     for i, file in files do
@@ -148,7 +151,7 @@ function Choose(menu)
         local name = file.name
         table.insert(rows, { text = RowText(file), onClick = file.replay and function() Open(name, menu) end or nil })
     end
-    return Box("Open a report from your Desktop:", "", "Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.", rows)
+    return Box(place and "Open a report from " .. place .. ":" or "Open a report from your Desktop:", "", "Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.", rows)
 end
 
 -- In a replay's first frame (ui/data/hook/lua/ui/game/gamemain.lua): when this replay is the report opened last, it

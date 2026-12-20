@@ -32,5 +32,12 @@ $0
 LINE
   $how -c "$src" -o "$obj" || { echo "FAILED: $src" >&2; exit 255; }'
 
-$CXX -o "$OUT/moho64" "$OUT"/obj/*.o -lm -lpthread
+# Linux: at a fixed address (not PIE, which g++ makes by default there). A saved game holds addresses inside the program.
+case "$(uname -s)" in Linux) PIE=-no-pie ;; *) PIE= ;; esac
+$CXX $PIE -o "$OUT/moho64" "$OUT"/obj/*.o -lm -lpthread
+# M28's variant as the game runs it (its constants folded in), beside the program, as tools/build_zig.py writes it.
+# (A copy that cannot be renewed stops the build: an old one would play the old AI without a word.)
+if command -v python3 >/dev/null 2>&1; then python3 tools/lean_mod.py mods/m28-variant "$OUT/mods/m28-variant"
+elif [ -d "$OUT/mods/m28-variant" ]; then echo "python3 is needed to renew $OUT/mods/m28-variant" >&2; exit 1
+else echo "no lean copy of mods/m28-variant: python3 is not installed (the game takes the variant's source)"; fi
 echo "built $OUT/moho64"

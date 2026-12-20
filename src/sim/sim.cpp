@@ -3529,15 +3529,12 @@ void Sim::Tick() {
   MOHO_LAYER_SCOPE(Sim, "beat");  // (the overlay's beat: docs/profiling.md 7)
   trace::Lap lap;
   // The thread that runs the beats on the big-cache processors (core/placement.h; MOHO64_PLACE): once per thread, the
-  // first beat it runs (the headless host's main thread, moho64ui's beats' thread). Only placement: no state changes.
-  {
-    thread_local bool placed = false;
-    if (!placed) {
-      placed = true;
-      const bool pinned = place::PinSimThread();
-      static std::atomic<bool> told{false};
-      if (!told.exchange(true)) Logf(LogLevel::Info, "moho64: %s%s", place::Describe().c_str(), pinned ? "" : " (the sim's thread not pinned)");
-    }
+  // first beat it runs or runs after a place::ReleaseThread (the headless host's main thread, moho64ui's beats' thread). Only placement: no state changes.
+  if (!place::SimThreadAsked()) {
+    CrashGuardThread();
+    const bool pinned = place::PinSimThread();
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) Logf(LogLevel::Info, "moho64: %s%s", place::Describe().c_str(), pinned ? "" : " (the sim's thread not pinned)");
   }
   if (rec_) RecorderBeat();  // labhook's AdvanceBeat entry: the state after the previous tick
   beatStarted_ = true;
