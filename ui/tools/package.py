@@ -82,7 +82,7 @@ What never goes into a package: anything of the original game's or of FAF's file
 unit named "mitsurugi", or listed under it in MODS.json); the remasters of other people's mods that MODS.json marks
 "NEVER ships"; tests, object files and debug files.
 """
-import argparse, bisect, datetime, fnmatch, hashlib, http.client, json, os, re, shutil, struct, subprocess, sys, time
+import argparse, bisect, datetime, fnmatch, hashlib, http.client, json, os, re, shutil, struct, subprocess, sys, tempfile, time
 import urllib.parse, zipfile, zlib
 
 TOOLS = os.path.abspath(os.path.dirname(__file__))
@@ -229,6 +229,31 @@ def check_m28(folder):
     if "CC BY-NC-SA 4.0" not in words:
         fail(f"{readme} does not say the variant is under CC BY-NC-SA 4.0")
     say(f"mods/m28-variant: M28AI's LICENSE unchanged (v326's text), its README credits maudlin27 and links {M28_ORIGINAL_URL}")
+
+
+def stage_m28(src, stage):
+    """The variant as the game runs it (tools/lean_mod.py: its named constants written as their values), made from the
+    repository's files of it alone, into <stage>/mods/m28-variant. Returns the number of files."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    from lean_mod import LeanError, refresh
+    with tempfile.TemporaryDirectory(prefix="m28_", dir=os.path.dirname(os.path.abspath(stage))) as work:
+        own, lean = os.path.join(work, "src", "m28-variant"), os.path.join(work, "out", "mods", "m28-variant")
+        for rel in tracked_files(src):
+            if "/tests/" in "/" + rel or os.path.splitext(rel)[1].lower() in (".pdb", ".o", ".obj"):
+                continue
+            copy_file(os.path.join(src, rel), os.path.join(own, rel))
+        try:
+            refresh(own, lean)
+        except LeanError as e:
+            fail(str(e))
+        check_m28(lean)
+        n = 0
+        for d, _, names in os.walk(lean):
+            for f in names:
+                at = os.path.join(d, f)
+                copy_file(at, os.path.join(stage, "mods", "m28-variant", os.path.relpath(at, lean)))
+                n += 1
+    return n
 
 
 def readme_text(commit, date, made, stamp):
@@ -484,6 +509,8 @@ def cmd_program(a):
             fail(f"mods/{name}: the private faction never goes into a package")
         if name == "m28-variant":
             check_m28(src)
+            say(f"mods/{name}: {stage_m28(src, stage)} files (the lean copy, tools/lean_mod.py)")
+            continue
         n = 0
         for rel in tracked_files(src):
             if "/tests/" in "/" + rel or os.path.splitext(rel)[1].lower() in (".pdb", ".o", ".obj"):

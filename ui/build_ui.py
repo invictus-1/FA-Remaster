@@ -47,6 +47,7 @@ import argparse, concurrent.futures as cf, glob, hashlib, json, os, platform, su
 
 UI = os.path.abspath(os.path.dirname(__file__))
 ROOT = os.path.dirname(UI)
+ROOT_TOOLS = os.path.join(ROOT, "tools")
 
 
 def zig(*args):
@@ -344,7 +345,7 @@ def main():
     if r.returncode != 0:
         sys.exit("build_ui: link failed\n" + r.stderr)
     if windows:  # (a saved game loads after the PC was started again: tools/fixed_base.py)
-        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        sys.path.insert(0, ROOT_TOOLS)
         from fixed_base import fix_base
         fix_base(exe)
     if windows and sdl and a.sdl_lib:  # (the test build's SDL3.dll beside it)
@@ -363,6 +364,16 @@ def main():
             shutil.copy(have, dxc)
         if not os.path.exists(dxc):
             print("build_ui: WARNING: no dxcompiler.dll beside " + exe + ": put one there before a map is opened")
+    # M28's variant as the game runs it: a copy with its named constants written as their values (tools/lean_mod.py, the
+    # same game, its scripts faster), in <out>/mods, where the program looks before the source tree (ui/app/main.cpp).
+    if ROOT_TOOLS not in sys.path:
+        sys.path.insert(0, ROOT_TOOLS)
+    from lean_mod import LeanError, refresh
+    try:
+        if refresh(os.path.join(ROOT, "mods", "m28-variant"), os.path.join(a.out, "mods", "m28-variant")):
+            print("build_ui: wrote the lean copy of mods/m28-variant")
+    except LeanError as e:  # (an old copy would play the old AI without a word)
+        sys.exit(f"build_ui: {exe} is built, but {e}")
     print("build_ui: built " + exe)
 
 
