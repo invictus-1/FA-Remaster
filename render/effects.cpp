@@ -631,7 +631,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     e.faction = FactionOf(event, frame);
     // [byunit] a shell's trail or emitter as the unit that fired it has it, where the visuals track made one (the Pillar's
     // wider Gauss trails: ModelCache::ShotEffectByUnit)
-    if (event.entity != kNone && frame.blueprints)
+    if (event.entity != kNone && frame.blueprints) {
       if (auto shot = projectileAt_.find(event.entity); shot != projectileAt_.end()) {
         const FrameProjectile& p = frame.projectiles[shot->second];
         if (p.launcher && p.launcher < frame.blueprints->size() && p.blueprint < frame.blueprints->size()) {
@@ -650,6 +650,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
         std::string own = models_->ShotEffectByUnit((*frame.blueprints)[event.shot], event.blueprint, (*frame.blueprints)[event.shotBy]);
         if (!own.empty()) e.blueprint = std::move(own);
       }
+    }
     // [unitfx] an emitter made on or at a unit as that unit has it, where the visuals track made one (ModelCache::
     // EmitterByUnit): the pieces every unit's death plays, larger for an experimental, its script untouched. Before
     // the faction's own version of the same name.

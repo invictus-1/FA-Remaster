@@ -2135,6 +2135,8 @@ int Beam(lua_State* L) {
     ev.position[1] = p.y;
     ev.position[2] = p.z;
     ev.original = e->original;
+    ev.shot = e->shell;  // [hitown]
+    ev.shotBy = e->shell ? e->launcher : 0;
     m.attached.push_back({e->id, ev.id});  // (trails: it ends with its first thing)
   }
   if (const Ent* e = m.Find(static_cast<uint32_t>(Num(L, 4)))) {
