@@ -1439,6 +1439,7 @@ struct Options {
   bool surroundMatt = true;             // [surmatt] --surround-shine
   bool puddleSunSoft = true;            // [puddlesun] --puddle-sun-mirror
   bool layerNormalsOwn = true;          // [layernormals] --layer-normals-raw
+  bool layersCut = false;               // [layercut] --layers-cut
   float pan[2] = {0, 0};                // --pan
   float airDust = -1, airSun = -1, airLamps = -1;  // --air-dust, --air-sun, --air-lamps (negative: the default)
   int airAcross = 0, airDeep = 0;       // --air-cells
@@ -1783,6 +1784,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--puddle-sun-mirror") o->puddleSunSoft = false;       // [puddlesun]
     else if (a == "--layer-normals-own") o->layerNormalsOwn = true;      // [layernormals] (the default)
     else if (a == "--layer-normals-raw") o->layerNormalsOwn = false;
+    else if (a == "--layers-all") o->layersCut = false;  // [layercut]
+    else if (a == "--layers-cut") o->layersCut = true;
     else if (a == "--wildlife") o->wildlife = true;
     else if (a == "--horizon") o->horizon = true;  // [horizon]
     else if (a == "--shafts") o->shafts = true;  // [sunlight]
@@ -3434,6 +3437,7 @@ int main(int argc, char** argv) {
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
+  world.layersCut = opt.layersCut;              // [layercut]
   if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
     PutAstraAir(&world.air);
   }

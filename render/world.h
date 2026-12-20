@@ -1158,6 +1158,10 @@ class World {
   // them. It changes the fine relief of the whole map (sand and scree paler and cleaner, less dark mottling): on by
   // default since the look was judged (2026-11-11); false (the viewer's --layer-normals-raw): as before.
   bool layerNormalsOwn = true;
+  // [layercut] With it: a remastered layer whose mask says none of it is not read at all (terrain.cpp, Ground: a mask's 128
+  // of 255 came out as a share of 0.4 %, so all eight layers were read at every pixel). The viewer's
+  // --layers-cut; off: as before.
+  bool layersCut = false;
   // [plants] Plants that react (plants.h, `plantLife`; Chris, 2026-10-18): grass and the plants laid over where units drive,
   // rising again over seconds; bushes, ferns, saplings and the like bending under them and springing back; the grass, the
   // plants and the undergrowth burnt black, then brown and lower where explosions and fires were, growing back over
