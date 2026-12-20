@@ -93,7 +93,7 @@ table.insert(globalOpts, {
     help = "How a big group sets off when it is ordered to move",
     key = 'RemasterPathWork',
     values = {
-        { text = "Set Off Together", help = "Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four", key = 'fast' },
+        { text = "Set Off Together", help = "Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four (with many armies on the move at once the gain is smaller)", key = 'fast' },
         { text = "Original", help = "As in the original game: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds", key = 'original' },
     },
 })

@@ -25,8 +25,13 @@ local function launch(what, options)
     check(what .. ": its options were written", written.RemasterSimOrder, "parallel")
     return written
 end
-check("this profile has not chosen yet", pathWork, nil)
-check("not chosen: set off together", launch("not chosen", {}).RemasterPathWork, 'fast')
+-- (a start stores every option's default in the profile: taken out again here, for a profile without the key)
+check("the option's default, stored by the start", pathWork, 'fast')
+local stored = Prefs.GetFromCurrentProfile('options')
+stored.remaster_path_work = nil
+Prefs.SetToCurrentProfile('options', stored)
+check("the profile holds no choice now", GetOptions('remaster_path_work'), nil)
+check("no choice: set off together", launch("no choice", {}).RemasterPathWork, 'fast')
 Prefs.SetOption('remaster_path_work', 'original')
 check("the original's way chosen: no field", launch("the original's way", {}).RemasterPathWork, nil)
 Prefs.SetOption('remaster_path_work', 'fast')

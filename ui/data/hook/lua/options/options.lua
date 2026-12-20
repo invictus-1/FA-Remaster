@@ -1652,7 +1652,7 @@ table.insert(options.gameplay.items, {
 table.insert(options.gameplay.items, {
     title = "Big Groups in New Games",
     key = 'remaster_path_work',
-    tip = "How a big group sets off in a new campaign operation. Set Off Together: of a thousand units ordered to move, nearly all are on their way after one to four seconds. Original: each army works out only a few paths at a time, so they start one after another over some twelve. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.",
+    tip = "How a big group sets off in a new campaign operation. Set Off Together: of a thousand units ordered to move, nearly all are on their way after one to four seconds; with many armies on the move at once the gain is smaller, and a move in formation is as before. Original: each army works out only a few paths at a time, so they start one after another over some twelve. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.",
     type = 'toggle',
     default = 'fast',
     custom = {

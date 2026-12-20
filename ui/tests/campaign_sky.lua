@@ -72,7 +72,7 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
         end
         -- (Options > Gameplay's "Big Groups in New Games", written by the launch: ui/app/game_session.cpp LaunchSinglePlayer)
         -- ("night" leaves it at its default, set off together; the others choose the original's way)
-        if case == "night" then check("big groups: nothing chosen", GetOptions('remaster_path_work'), nil)
+        if case == "night" then check("big groups: the default, which the start stored", GetOptions('remaster_path_work'), 'fast')
         else import('/lua/user/prefs.lua').SetOption('remaster_path_work', 'original') end
         WaitSeconds(0.5)
         SetPreference(failedKey, failed)
