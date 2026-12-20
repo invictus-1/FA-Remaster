@@ -154,8 +154,8 @@ std::vector<std::string> moreMaps, moreMods, remastersFolders, fafRemastersFolde
 // with that mod on (its MODS.json: GameSession::MountModRemasters).
 std::string remastersModsRoot;
 std::string ownFolder;
-// M28AI in the lobby: our variant (the repository's mods/m28-variant, maudlin27's AI made faster, the same decisions:
-// its README) in place of the original v326 (the engine, Chris's item 20: his lobby ran the original, so the AI's
+// M28AI in the lobby: our variant (the repository's mods/m28-variant, maudlin27's AI made faster, with a
+// rule or two of ours that a game's options name: its README) in place of the original v326 (the engine, Chris's item 20: his lobby ran the original, so the AI's
 // speed-ups did nothing for him). The original stays mounted, not selectable, so that a replay of a game played with
 // it plays with it (a replay names its mods by uid; without the original's files it ran with no M28 at all and left
 // the game at beat 10, 2026-10-28); the player's M28 in his active mods becomes the variant (both in

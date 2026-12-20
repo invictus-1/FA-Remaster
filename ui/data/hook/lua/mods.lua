@@ -1,6 +1,6 @@
 -- FA Remastered: M28AI in the mods is our variant (this file is a hook: the program reads it after the game's
 -- /lua/mods.lua, which stays as it is). The program mounts the repository's mods/m28-variant (maudlin27's M28AI made
--- faster, the same decisions; its README) beside the original M28AI, or with --m28 original the original alone
+-- faster, with a rule or two of ours that a game's options name; its README) beside the original M28AI, or with --m28 original the original alone
 -- (ui/app/main.cpp, m28Variant). With the variant there, the original is kept on disk only for the replays of games
 -- played with it (a replay names its mods by uid): it is not selectable, and a player's original M28 among his active
 -- mods is turned into the variant. Without the variant (--m28 original) an active variant is turned into the
