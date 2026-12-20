@@ -28,6 +28,11 @@ written with care and said to be untried.
 4. **Done**: timestamps (`Mark`/`TakeTimes`), `UpdateTexture`, the whole scene against Direct3D 12, the
    direct window path (`--window-cycle`: menu, game, menu on one window).
 5. **Written, untried** (2026-10-15; there is no Linux or Mac here): Linux and macOS.
+   - **The viewer on Linux (2026-12-20):** `render/window_sdl.cpp` is its window there (SDL3 makes the Vulkan surface), and
+     `py render/build.py` builds it, on Linux or from Windows (`--target x86_64-linux-gnu.2.39 --sdl-lib <folder>`). `--vulkan` is
+     always on there. Run in Ubuntu 24.04 inside Windows on llvmpipe, a software card: `--gfx-check` all right, Seton's with
+     `--screenshot`, a running game with `--picture` and `--picture-window`, on X11 and on Wayland. The map tool is Windows' alone.
+   - A compiled shader's file name is the same on every system since then, so the shaders shipped with a Windows build are found.
    - The device takes the window as its system has it (`gfx::DeviceDesc::windowSystem`, `window`,
      `display`): an X11 window (Xlib), a Wayland surface, or a macOS view's CAMetalLayer (through MoltenVK).
      A host gives it with `WorldPicture::UseNativeWindow(system, window, display, width, height)`.

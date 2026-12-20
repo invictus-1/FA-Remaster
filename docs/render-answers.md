@@ -4,6 +4,21 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-20 — the engine's Linux requests 1-3 (branch `linuxview`)
+
+1. Shipped shaders on Linux: the file name's hash takes each character of the compiler's arguments as two bytes on every system.
+   Windows' names are unchanged: a cold start of the old and the new program writes the same names on both backends (one compute
+   shader more or less, when the short run ends before its turn). Of the Linux viewer's 115 world shaders all 115 have a file of
+   that name in a Windows player's cache (before: 0 of the laptop's 18), and a Linux start given a Windows-made folder of 101
+   took all 101. The folder shipped today is of 21 November: no Vulkan shader in it fits today's sources (Windows took none from it
+   either), so it helps Linux only once it is filled again before the first outside build.
+2. The viewer on Linux: docs/render-vulkan.md. A program built this way finds `libSDL3.so.0` and `libdxcompiler.so` beside itself
+   (the link's `-rpath,$ORIGIN`, which dlopen follows too).
+3. 39 "shader compiled" lines for 18 files: right, nothing is lost. Pipelines that differ only in their state share shaders and are
+   made on several threads at once; each compiled the same one while the cache was empty. Windows did the same (112 compiles for
+   101). Now the others wait for the first ([compileonce]): one compile each. On 8 threads the compiling of a map's first start fell from 53 to 33 s
+   summed over the threads; the time until the map is open stays the same, there and on Windows (14 alternating starts: -0.11 +- 0.12 s).
+
 ## 2026-12-18 — visuals' request 210: shadows sliding under a CinePath camera (the menu film)
 
 Done in main c541f2dc ([cineshadow]). Viewer switch `--cine-shadow-above <units>` (`Shadows::cinematicAbove`, -1 = as before): a
