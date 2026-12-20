@@ -531,6 +531,9 @@ void RegisterBasicBindings(lua_State* L);
 bool ExitRequested();
 // The host itself asks for the same end (ours: the graphics device lost for good, GameSession::ServeDevice).
 void RequestExit();
+// Not Windows: SIGTERM, SIGINT and SIGHUP ask for that same end (the loops stop after the frame); a second one, or
+// 15 s without the end, ends the program at once (SIGALRM's own action). Once, at start-up.
+void ExitOnSignals();
 // A script has asked to leave the running game (ExitGame: back to the front end) or to start it
 // over (RestartSession): 1 or 2, once, then 0 again. The host acts on it between two frames.
 int TakeSessionRequest();

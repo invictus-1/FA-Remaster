@@ -68,6 +68,9 @@ void TellScreens() {
 bool VideoUp() {
   static int up = -1;
   if (up < 0) {
+    // (SDL's own SIGTERM / SIGINT handlers only queue a quit, which a run without a window never reads: ours instead,
+    // ui::ExitOnSignals)
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     up = SDL_InitSubSystem(SDL_INIT_VIDEO) ? 1 : 0;
     if (!up) Logf(LogLevel::Warning, "moho64ui: no window system (SDL: %s)", SDL_GetError());
     else TellScreens();
