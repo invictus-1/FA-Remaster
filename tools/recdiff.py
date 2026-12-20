@@ -364,9 +364,14 @@ def default_moho64():
 
 
 def pe_image_base(binary):
-    """ImageBase of a PE32+ file, 0 for anything else (an ELF build records offsets addr2line takes as they are)."""
+    """ImageBase of a PE32+ file; the first loaded segment's address of an ELF one linked at a fixed address; else 0."""
     with open(binary, "rb") as f:
         h = f.read(4096)
+    if h[:5] == b"\x7fELF\x02" and struct.unpack_from("<H", h, 16)[0] == 2:  # 64 bits, ET_EXEC
+        off, (size, n) = struct.unpack_from("<Q", h, 32)[0], struct.unpack_from("<HH", h, 54)
+        load = [struct.unpack_from("<Q", h, off + i * size + 16)[0] for i in range(n)
+                if off + (i + 1) * size <= len(h) and struct.unpack_from("<I", h, off + i * size)[0] == 1]
+        return min(load) if load else 0
     if h[:2] != b"MZ":
         return 0
     pe = struct.unpack_from("<I", h, 0x3c)[0]

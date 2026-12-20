@@ -7,7 +7,7 @@
 //   crash: frame 7 ntdll.dll+0x5a2c1
 // The frames are the faulting thread's return addresses as offsets in the image (frame 0 is the faulting
 // instruction itself), what `llvm-symbolizer --obj=<exe> --relative-address 0x<offset>` takes (with the .pdb beside
-// the exe), or `addr2line -e <exe>` on Linux. Then the log's buffer is flushed: without it a crash loses the last
+// the exe); on Linux `addr2line -e <program>` with the program's own base added (core/backtrace.h). Then the log's buffer is flushed: without it a crash loses the last
 // few KB of the log. The process then ends as it would have (the same exit code: 139 / 0xc0000005 in Git Bash).
 #pragma once
 
