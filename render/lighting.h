@@ -501,11 +501,14 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
   float3 small = 0, shadowable = 0;
   float3 c0 = 0, c1 = 0, c2 = 0, c3 = 0;  // (what each chosen light's ray stands for)
   uint l0 = 0, l1 = 0, l2 = 0, l3 = 0;    // (and which light it is)
+  uint4 aims = 0;                         // ([lightgroups] and the strongest of its group here)
   uint taken = 0;
   float sum = 0;
   uint runs = 0, group = 0xffffffff;  // ([lightgroups] as above)
   float w = 0;
   float3 runShade = 0;
+  uint aim = 0;  // (the run's strongest light here, and its share)
+  float aimShare = 0;
   for (uint s = 0; s <= n; ++s) {
     float more = 0;
     uint its = 0xffffffff;
@@ -539,6 +542,10 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
     if (its == group) {
       w += more;
       runShade += shade;
+      if (more > aimShare) {
+        aimShare = more;
+        aim = light;
+      }
       continue;
     }
     }
@@ -555,6 +562,7 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
       }
     }
     if (chosen && taken < 4) {
+      aims[taken] = aim;
       if (taken == 0) {
         c0 = stands;
         l0 = group;
@@ -575,6 +583,8 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
     group = its;
     w = more;
     runShade = shade;
+    aim = uint(lightData[(first + s) >> 2][(first + s) & 3]);
+    aimShare = more;
   }
   // the rays: what they find shadowed is taken off
   float3 shadowed = 0;
@@ -582,6 +592,12 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
     uint light = t == 0 ? l0 : t == 1 ? l1 : t == 2 ? l2 : l3;
     float3 stands = t == 0 ? c0 : t == 1 ? c1 : t == 2 ? c2 : c3;
     SmallLight to = SmallLightAt(light, world, N, false);
+    // ([lightgroups] a farthest-reaching light behind the face would find the place's own body in the way, though others of its
+    // group light it from the front: then the ray goes to the strongest of them here)
+    [branch] if (aims[t] != light && dot(N, to.where.xyz - world) <= 0) {
+      light = aims[t];
+      to = SmallLightAt(light, world, N, false);
+    }
     // ([lightgroups] a group's ray goes to its farthest-reaching light, which may itself just not reach this place: what it
     // rides on and its ball all the same)
     to.more = lightData[uint(lightGridSize.z) + light * 4 + 3];

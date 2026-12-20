@@ -547,6 +547,9 @@ struct TextureRec {
   VkImage image = VK_NULL_HANDLE;
   Allocation memory;
   VkImageView view = VK_NULL_HANDLE;      // as shaders read it (2D, array, cube, multi-sample)
+  // [arrayview] one of a single layer also as an array of one: for a shader that declares a Texture2DArray there (the units' shield
+  // patterns' slot, t7, with a plain texture in it: the validation layer's VUID-vkCmdDrawIndexed-viewType-07752, 2026-12-20)
+  VkImageView arrayView = VK_NULL_HANDLE;
   std::vector<VkImageView> layerViews;    // depth arrays: each layer as an attachment
   VkImageView attachView = VK_NULL_HANDLE;  // colour targets and single depth targets: as an attachment
   VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -770,7 +773,9 @@ class VulkanDevice final : public Device {
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
   };
   bool CreateSwapchain(std::string* error);
-  void DestroySwapchain();
+  VkImageView ViewAs(const TextureRec& t, uint32_t kind) const;  // [arrayview]
+  void DestroySwapchain();  // (the chain itself is kept in retired_, for CreateSwapchain to hand over)
+  void LookAtWindowSize();  // [chainold]
   // frame generation (gfx.h; as Direct3D 12's, gfx_d3d12.cpp, but the frame's own commands copy the two pictures
   // into images of the swap chain, and the presenter only shows them, from its queue): the switch (to
   // wantGenerating_), each slot's window picture and the one made between, the presenter thread, its start, its
@@ -908,6 +913,12 @@ class VulkanDevice final : public Device {
   bool imageHeld_ = false;             // an image of the chain acquired and not yet shown
   std::atomic<bool> chainStale_{false};  // the chain no longer fits the window: made again before the next frame
   VkExtent2D swapExtent_{};
+  // [chainold] (X11, NVIDIA 580, a laptop's GTX 1050 Ti, 2026-12-20: going to full screen, in 5 of 24 starts every image of every
+  // new chain was "out of date" and the game stood still until it left full screen; none of 32 with the old chain handed to the
+  // new one's making) The chain before the one to come, let go of once that is made.
+  VkSwapchainKHR retired_ = VK_NULL_HANDLE;
+  int sizeLooks_ = 0;  // (LookAtWindowSize: frames since a chain did not have the size asked for)
+  int refused_ = 0;    // (frames in a row for which no chain gave an image)
   Image back_, depth_;
   // frame generation (SetFrameGeneration): the presenter's queue (a second one of the drawing family, or one of
   // another family that can show in the window; none: frame generation is not offered), whether it is on (and
@@ -1347,6 +1358,7 @@ VulkanDevice::~VulkanDevice() {
   for (TextureRec& t : textures_) {
     if (!t.used) continue;
     if (t.view) vkDestroyImageView(device_, t.view, nullptr);
+    if (t.arrayView) vkDestroyImageView(device_, t.arrayView, nullptr);  // [arrayview]
     if (t.attachView) vkDestroyImageView(device_, t.attachView, nullptr);
     for (VkImageView v : t.layerViews) vkDestroyImageView(device_, v, nullptr);
     for (VkImageView v : t.storageViews) vkDestroyImageView(device_, v, nullptr);
@@ -1371,6 +1383,7 @@ VulkanDevice::~VulkanDevice() {
   for (VkSampler s : samplers_)
     if (s) vkDestroySampler(device_, s, nullptr);
   DestroySwapchain();
+  if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
   FreeImage(&back_);
   FreeImage(&depth_);
   memory_.Release();
@@ -1965,6 +1978,13 @@ void VulkanDevice::FreeImage(Image* image) {
 }
 
 bool VulkanDevice::CreateSwapchain(std::string* error) {
+  struct LetGo {  // [chainold] (the old chain, once the new one is made, or cannot be)
+    VulkanDevice* d;
+    ~LetGo() {
+      if (d->retired_) vkDestroySwapchainKHR(d->device_, d->retired_, nullptr);
+      d->retired_ = VK_NULL_HANDLE;
+    }
+  } letGo{this};
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
   uint32_t n = 0;
@@ -2014,6 +2034,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
   sci.presentMode = mode;
   presentMode_ = mode;  // [cardlog]
   sci.clipped = VK_TRUE;
+  sci.oldSwapchain = retired_;  // [chainold]
   chainFirstId_ = presentIdNext_.load();  // (the present wait: ids before it were another chain's)
   VkResult r;
   {
@@ -2059,15 +2080,20 @@ void VulkanDevice::DestroySwapchain() {
     vkCreateSemaphore(device_, &smi, nullptr, &f.acquired);
     earlyAcquired_ = waitAcquired_ = false;
   }
-  if (watcher_.joinable()) {  // (the measure's watcher: out of its wait on this chain, what it waits for given up)
-    std::lock_guard<std::mutex> chain(watchChain_);
-    std::lock_guard<std::mutex> lock(watchMutex_);
-    watchIds_.clear();
-    if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-    swapchain_ = VK_NULL_HANDLE;
+  {
+    std::unique_lock<std::mutex> chain(watchChain_, std::defer_lock);
+    if (watcher_.joinable()) {  // (the measure's watcher: out of its wait on this chain, what it waits for given up)
+      chain.lock();
+      std::lock_guard<std::mutex> lock(watchMutex_);
+      watchIds_.clear();
+    }
+    // [chainold] (the chain kept for CreateSwapchain, which hands it over and lets go of it)
+    if (swapchain_) {
+      if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
+      retired_ = swapchain_;
+      swapchain_ = VK_NULL_HANDLE;
+    }
   }
-  if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-  swapchain_ = VK_NULL_HANDLE;
   shown_.Reset();
   for (VkSemaphore sem : rendered_)
     if (sem) vkDestroySemaphore(device_, sem, nullptr);
@@ -2740,6 +2766,7 @@ double VulkanDevice::CardFree() const {
 // The chain's image for the frame to come (a chain anew where it no longer fits the window): BeginFrame's, and with
 // the limiter on WaitForNextFrame's, so that any wait for an image comes before the input read.
 void VulkanDevice::AcquireImage(Frame& f) {
+  LookAtWindowSize();
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (chainStale_ || !swapchain_) {  // (the window changed, or had no size: a chain anew)
       vkDeviceWaitIdle(device_);
@@ -2752,10 +2779,30 @@ void VulkanDevice::AcquireImage(Frame& f) {
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
       imageHeld_ = waitAcquired_ = true;
       chainStale_ = r == VK_SUBOPTIMAL_KHR;
-      break;
+      refused_ = 0;
+      return;
     }
     chainStale_ = true;
   }
+  if (swapchain_ && ++refused_ == 20)
+    fprintf(stderr, "render: Vulkan: the window gave no picture 20 frames in a row (the chain %ux%u, the window %dx%d)\n", swapExtent_.width, swapExtent_.height, width_, height_);
+}
+
+// [chainold] A chain of another size than the window was said to have (made while the window was still growing to full screen;
+// 1 of 32 runs on X11 stayed so, and the driver did not refuse it): every 30th frame the window system is asked again, and where
+// the window's size is not the chain's, the chain is made anew.
+void VulkanDevice::LookAtWindowSize() {
+  if (chainStale_ || !swapchain_ || (static_cast<int>(swapExtent_.width) == width_ && static_cast<int>(swapExtent_.height) == height_)) {
+    sizeLooks_ = 0;
+    return;
+  }
+  if (++sizeLooks_ < 30) return;
+  sizeLooks_ = 0;
+  VkSurfaceCapabilitiesKHR caps{};
+  if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps) != VK_SUCCESS) return;
+  const VkExtent2D now = caps.currentExtent;
+  if (now.width == UINT32_MAX || now.width == 0 || now.height == 0) return;
+  if (now.width != swapExtent_.width || now.height != swapExtent_.height) chainStale_ = true;
 }
 
 // Without frame generation. With vsync and the present wait: until the picture before the last is shown (one ahead:
@@ -3251,6 +3298,10 @@ Texture VulkanDevice::CreateTexture(const TextureDesc& desc) {
     vi.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_R};
   vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<uint32_t>(desc.mips), 0, static_cast<uint32_t>(desc.layers)};
   if (vkCreateImageView(device_, &vi, nullptr, &rec.view) != VK_SUCCESS) return {};
+  if (vi.viewType == VK_IMAGE_VIEW_TYPE_2D) {  // [arrayview]
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    if (vkCreateImageView(device_, &vi, nullptr, &rec.arrayView) != VK_SUCCESS) rec.arrayView = VK_NULL_HANDLE;
+  }
 
   // the caller's images, tightly packed (layer by layer, each with its mips), copied in one go
   const bool blocks = IsBlockCompressed(desc.format);
@@ -3265,6 +3316,7 @@ Texture VulkanDevice::CreateTexture(const TextureDesc& desc) {
       if (read > desc.dataSize) {
         fprintf(stderr, "render: a %dx%d texture with %d mips has too little data (%zu bytes)\n", desc.width, desc.height, desc.mips, desc.dataSize);
         vkDestroyImageView(device_, rec.view, nullptr);
+        if (rec.arrayView) vkDestroyImageView(device_, rec.arrayView, nullptr);  // [arrayview]
         vkDestroyImage(device_, rec.image, nullptr);
         memory_.Free(rec.memory);
         return {};
@@ -3350,6 +3402,7 @@ constexpr size_t kStagingChunk = 128ull << 20;
 void VulkanDevice::DropPrepared(TextureRec* texture, BufferRec* buffer, VkBuffer staging, const Allocation& stagingMemory) {
   if (texture) {
     if (texture->view) vkDestroyImageView(device_, texture->view, nullptr);
+    if (texture->arrayView) vkDestroyImageView(device_, texture->arrayView, nullptr);  // [arrayview]
     if (texture->image) vkDestroyImage(device_, texture->image, nullptr);
     if (texture->memory.memory) memory_.Free(texture->memory);
   }
@@ -3399,6 +3452,10 @@ std::unique_ptr<Device::Prepared> VulkanDevice::PrepareTexture(const TextureDesc
   if (desc.format == Format::BC5) vi.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_R};
   vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<uint32_t>(desc.mips), 0, static_cast<uint32_t>(desc.layers)};
   if (vkCreateImageView(device_, &vi, nullptr, &rec.view) != VK_SUCCESS) return nullptr;
+  if (vi.viewType == VK_IMAGE_VIEW_TYPE_2D) {  // [arrayview]
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    if (vkCreateImageView(device_, &vi, nullptr, &rec.arrayView) != VK_SUCCESS) rec.arrayView = VK_NULL_HANDLE;
+  }
   const bool blocks = IsBlockCompressed(desc.format);
   const size_t unit = static_cast<size_t>(BytesPerPixelOrBlock(desc.format));
   size_t at = 0, read = 0;
@@ -3657,6 +3714,11 @@ bool VulkanDevice::MakeTarget(const TargetDesc& desc, TextureRec* out) {
   vi.format = format;
   vi.subresourceRange = {aspect, 0, 1, 0, static_cast<uint32_t>(desc.layers)};
   if (vkCreateImageView(device_, &vi, nullptr, &rec.view) != VK_SUCCESS) return false;
+  if (desc.layers == 1) {  // [arrayview]
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    if (vkCreateImageView(device_, &vi, nullptr, &rec.arrayView) != VK_SUCCESS) rec.arrayView = VK_NULL_HANDLE;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  }
   for (int layer = 0; layer < desc.layers; ++layer) {  // (as an attachment: one layer at a time)
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vi.subresourceRange = {aspect, 0, 1, static_cast<uint32_t>(layer), 1};
@@ -3705,6 +3767,7 @@ void VulkanDevice::DropTarget(TextureRec& rec) {
   for (VkImageView v : rec.layerViews) vkDestroyImageView(device_, v, nullptr);
   if (rec.attachView) vkDestroyImageView(device_, rec.attachView, nullptr);
   if (rec.view) vkDestroyImageView(device_, rec.view, nullptr);
+  if (rec.arrayView) vkDestroyImageView(device_, rec.arrayView, nullptr);  // [arrayview]
   if (rec.image) vkDestroyImage(device_, rec.image, nullptr);
   if (rec.memory.memory) memory_.Free(rec.memory);
   rec = TextureRec{};
@@ -3757,6 +3820,7 @@ void VulkanDevice::Destroy(Texture texture) {
   if (passDepth_ == texture.id) passDepth_ = 0;
   Garbage& g = Bin();
   g.views.push_back(rec->view);
+  if (rec->arrayView) g.views.push_back(rec->arrayView);  // [arrayview]
   if (rec->attachView) g.views.push_back(rec->attachView);
   for (VkImageView v : rec->layerViews) g.views.push_back(v);
   for (VkImageView v : rec->storageViews) g.views.push_back(v);
@@ -3774,6 +3838,11 @@ void VulkanDevice::Destroy(Texture texture) {
 
 // [texstream] (gfx.h) The records traded; the sets are made from them as they are bound (this frame's, made before with
 // either as it was, made again).
+// [arrayview] A texture's view as a shader declares its slot: a single layer as an array of one where that is an array.
+VkImageView VulkanDevice::ViewAs(const TextureRec& t, uint32_t kind) const {
+  return kind == SpirvImage::Array && t.arrayView ? t.arrayView : t.view;
+}
+
 bool VulkanDevice::SwapTextures(Texture a, Texture b) {
   TextureRec* ra = Find(a);
   TextureRec* rb = Find(b);
@@ -4394,6 +4463,7 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
   if (!earlyAcquired_) waitAcquired_ = false;
   earlyAcquired_ = false;
   if (generating_) {  // (the frame's end acquires the chain's images; a chain anew when it no longer fits)
+    LookAtWindowSize();
     if (chainStale_ || !swapchain_) {
       DrainPresenter();
       vkDeviceWaitIdle(device_);
@@ -4875,7 +4945,7 @@ void VulkanDevice::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
         if (b.first && textures_[b.first].used) view = textures_[b.first].storageViews[static_cast<size_t>(b.second)];
       } else {
         const uint32_t id = boundTextures_[image.binding - kTexBinding + k];
-        view = id ? textures_[id].view : VK_NULL_HANDLE;
+        view = id ? ViewAs(textures_[id], image.kind) : VK_NULL_HANDLE;
         if (!view && !nullDescriptors_ && image.kind <= SpirvImage::Volume) view = dummy_[image.kind].view;
       }
       empty = empty || (!view && !nullDescriptors_);
@@ -5256,6 +5326,10 @@ VkDescriptorSet VulkanDevice::MakeDrawSet(const Layout* layout, const uint32_t* 
   // used again)
   VkImageView views[kTexSlots];
   for (int i = 0; i < kTexSlots; ++i) views[i] = textures[i] ? textures_[textures[i]].view : VK_NULL_HANDLE;
+  for (const auto& image : layout->images)  // [arrayview] (a single layer where the shader declares an array: as an array of one)
+    if (image.kind == SpirvImage::Array)
+      for (uint32_t k = 0; k < image.count; ++k)
+        if (const uint32_t id = textures[image.binding - kTexBinding + k]) views[image.binding - kTexBinding + k] = ViewAs(textures_[id], image.kind);
   if (!nullDescriptors_)
     for (const auto& image : layout->images)
       for (uint32_t k = 0; k < image.count; ++k)

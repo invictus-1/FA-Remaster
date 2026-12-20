@@ -737,6 +737,16 @@ void Lights::Sums() {
         if (lights_[n].radius > lights_[leader[first[n]]].radius) leader[first[n]] = n;
       for (uint32_t n = 0; n < lights_.size(); ++n)
         if (first[n] != n) leader[n] = leader[first[n]];
+      // (near the group's first light, yet far from the one the ray goes to: more than twice the share of its own reach: a ray of
+      // its own again. The group's first light stays in it: the group goes by its number)
+      for (uint32_t n = 0; n < lights_.size(); ++n) {
+        if (first[n] == n || leader[n] == n) continue;
+        const Vec3 d = lights_[n].position - lights_[leader[n]].position;
+        const float far = 2 * groupShare * lights_[n].radius;
+        if (Dot(d, d) <= far * far) continue;
+        first[n] = leader[n] = n;
+        --grouped;
+      }
       for (size_t at = 0; at < cells; ++at) {
         uint32_t* list = indices_.data() + cellFirst_[at];
         const size_t many = std::min<size_t>(cellCount_[at], kMostInSquare);

@@ -149,7 +149,8 @@ class Lights {
   // them where there are more: a battleship's salvo makes a dozen flashes of one strength at its barrels, and their shadows
   // came out as a speckle of dots. Lights to all sides that lie within this share of their reach of each other (and ride on
   // the same model, or on none) are a group: each keeps its own light, place and colour, but one ray, toward the one of them
-  // that reaches farthest, finds the shadow of them all. 0: no groups, the buffer as before, to the byte.
+  // that reaches farthest (on a face that one is behind: toward the strongest there), finds the shadow of them all; one more than
+  // twice the share of its own reach away from that light casts its own. 0: no groups, the buffer as before, to the byte (the world's: 0.15, World::rayLightGroups).
   float groupShare = 0;
   int grouped = 0;  // lights in the last Build whose ray is another's
   int shadowSwaps = 0;  // (MOHO64_DEBUG_NIGHTLIGHT) beams given a shadow map in the last PlaceShadows that had none the frame before
