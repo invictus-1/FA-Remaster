@@ -95,6 +95,7 @@ else
         if case == "night" and not again then
             SetPreference(failedKey, failed)
             SetPreference(restartKey, true)
+            import('/lua/user/prefs.lua').SetOption('remaster_path_work', 'original')  -- (the restart keeps the game's own)
             return RestartSession()
         end
         SetPreference(restartKey, nil)
