@@ -52,6 +52,8 @@ namespace render {
 static constexpr int kSnowBakeTexels = 2;
 // [cardfade] the share of a card at each side over which its smoke fades when that is on (SetSmokeEdgeFade; World::cardFade)
 static constexpr float kSmokeEdgeFade = 0.15f;
+// [lightgroups] the share of their reach within which small lights are one group when that is on (SetLightGroups; World::rayLightGroups)
+static constexpr float kLightGroupShare = 0.15f;
 
 // [surroundcam] The ground drawn past the map's edge at a place (WorldPicture::SurroundGround). The surround is read only
 // once its read-ahead has been taken (World::TakeSurroundAhead), because until then the thread reading it owns it, and
@@ -141,6 +143,8 @@ struct WorldPicture::Impl {
   bool strongWaterMirror = true;       // SetStrongWaterMirror [seamirror]
   bool snowBake = true;                // SetSnowBake [snowswitch]
   bool smokeEdgeFade = true;                // SetSmokeEdgeFade [cardfade]
+  bool lightGroups = true;                // SetLightGroups [lightgroups]
+  bool layersCut = true;                // SetGroundLayersCut [layercut]
   bool particlesKept = true;           // SetParticlesKept [keepdefault]
   bool remasteredEffects = true;       // SetRemasteredEffects
   float effectsQuality = 1;            // SetEffectsQuality
@@ -415,6 +419,8 @@ struct WorldPicture::Impl {
       bool strongWaterMirror = true;  // [seamirror]
       bool snowBake = true;           // [snowswitch]
       bool smokeEdgeFade = true;           // [cardfade]
+      bool lightGroups = true;           // [lightgroups]
+      bool layersCut = true;           // [layercut]
       bool particlesKept = true;      // [keepdefault]
       float effectsQuality = 1, upscale = 1, dayStart = -1;
       Lens lens;
@@ -1347,6 +1353,8 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.strongWaterMirror = strongWaterMirror;  // [seamirror]
   s.snowBake = snowBake;  // [snowswitch]
   s.smokeEdgeFade = smokeEdgeFade;  // [cardfade]
+  s.lightGroups = lightGroups;  // [lightgroups]
+  s.layersCut = layersCut;  // [layercut]
   s.particlesKept = particlesKept;  // [keepdefault]
   s.remasteredEffects = remasteredEffects;
   s.effectsQuality = effectsQuality;
@@ -1393,6 +1401,8 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.water.strongMirror = s.strongWaterMirror;  // [seamirror]
     w.terrain.snowBake = s.snowBake ? kSnowBakeTexels : 0;  // [snowswitch]
     w.cardFade = s.smokeEdgeFade ? kSmokeEdgeFade : 0;  // [cardfade]
+    w.rayLightGroups = s.lightGroups ? kLightGroupShare : 0;  // [lightgroups]
+    w.layersCut = s.layersCut;  // [layercut]
     w.particles.keepOnCard = s.particlesKept;  // [keepdefault]
     w.effectsLook = s.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
     w.effectsQuality = s.effectsQuality;
@@ -2127,6 +2137,8 @@ void WorldPicture::Impl::GiveSettings(World& w) const {
   w.water.strongMirror = strongWaterMirror;  // [seamirror]
   w.terrain.snowBake = snowBake ? kSnowBakeTexels : 0;  // [snowswitch]
   w.cardFade = smokeEdgeFade ? kSmokeEdgeFade : 0;  // [cardfade]
+  w.rayLightGroups = lightGroups ? kLightGroupShare : 0;  // [lightgroups]
+  w.layersCut = layersCut;  // [layercut]
   w.particles.keepOnCard = particlesKept;  // [keepdefault]
   w.effectsLook = remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
   w.effectsQuality = effectsQuality;
@@ -2330,6 +2342,8 @@ void WorldPicture::SetWreckPoses(bool on) { impl_->wreckPoses = on; }  // [wreck
 void WorldPicture::SetStrongWaterMirror(bool on) { impl_->strongWaterMirror = on; }  // [seamirror]
 void WorldPicture::SetSnowBake(bool on) { impl_->snowBake = on; }  // [snowswitch]
 void WorldPicture::SetSmokeEdgeFade(bool on) { impl_->smokeEdgeFade = on; }  // [cardfade]
+void WorldPicture::SetLightGroups(bool on) { impl_->lightGroups = on; }  // [lightgroups]
+void WorldPicture::SetGroundLayersCut(bool on) { impl_->layersCut = on; }  // [layercut]
 void WorldPicture::SetParticlesKept(bool on) { impl_->particlesKept = on; }  // [keepdefault]
 
 void WorldPicture::SetRemasteredEffects(bool on) { impl_->remasteredEffects = on; }
