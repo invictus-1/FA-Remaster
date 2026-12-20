@@ -854,6 +854,9 @@ class Sim {
   // on, an army that is out of the game is ordered as any other army the source does not command (a cheat test).
   // Off: the original's, no orders for it at all.
   bool ordersAfterDefeat = false;
+  // Ours, a rule of a new game (replay.h ScenarioFastPaths; MOHO64_FAST_PATHS=0 / 1 for a test): the armies' path queues do
+  // more work a beat (HPathTables::ArmyWork), so a big group sets off together.
+  bool fastPaths = false;
   bool DefeatedArmyTakesOrders() const { return ordersAfterDefeat && cheats; }
   // Sim::CheatsEnabled 0x747180: every cheat test of the sim goes through it (the stream's CreateUnit, CreateProp,
   // WarpEntity, ExecuteLuaInSim, a DestroySelf order, a debug command that is not safe; OkayToMessWith when the
