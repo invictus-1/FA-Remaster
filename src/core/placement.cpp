@@ -219,7 +219,43 @@ int UsePlayerPlacement() {
 uint64_t BigCacheMask() { return Get().bigMask; }
 int BigCacheCount() { return Get().bigCount; }
 
-bool PinSimThread() { return ModeFromEnvironment() != Mode::kOff && Pin(); }
+namespace {
+struct SimThread {
+  bool asked = false, pinned = false;
+#ifdef _WIN32
+  GROUP_AFFINITY was;
+#elif defined(__linux__)
+  cpu_set_t was;
+#endif
+};
+thread_local SimThread t_sim;
+}  // namespace
+
+bool PinSimThread() {
+  t_sim.asked = true;
+  if (t_sim.pinned) return true;
+  if (ModeFromEnvironment() == Mode::kOff || !Get().bigMask) return false;
+#ifdef _WIN32
+  if (!GetThreadGroupAffinity(GetCurrentThread(), &t_sim.was)) return false;
+#elif defined(__linux__)
+  if (sched_getaffinity(0, sizeof t_sim.was, &t_sim.was) != 0) return false;
+#endif
+  return t_sim.pinned = Pin();
+}
+
+bool SimThreadAsked() { return t_sim.asked; }
+
+void ReleaseThread() {
+  if (t_sim.pinned) {
+#ifdef _WIN32
+    SetThreadGroupAffinity(GetCurrentThread(), &t_sim.was, nullptr);
+#elif defined(__linux__)
+    sched_setaffinity(0, sizeof t_sim.was, &t_sim.was);
+#endif
+  }
+  t_sim.asked = t_sim.pinned = false;
+}
+
 bool PinWorkerThread() {
   if (ModeFromEnvironment() == Mode::kAll) return Pin();
   FreeNewThread();  // (the pinned sim's thread may have made the pool)

@@ -43,6 +43,13 @@ int BigCacheCount();
 bool PinSimThread();
 bool PinWorkerThread();
 
+// Whether PinSimThread was asked on the calling thread since it began or since its last ReleaseThread (Sim::Tick asks
+// once per thread). ReleaseThread: the calling thread gets back the placement it had before PinSimThread pinned it, and
+// the next beat it runs pins it again; on a thread that was not pinned the placement stays as it is. For a host whose
+// other thread runs beats for a while (moho64ui's window thread during a jump on the replay timeline).
+bool SimThreadAsked();
+void ReleaseThread();
+
 // A pool of n threads under this placement: n, or at most BigCacheCount() in mode "all".
 int PoolThreads(int n);
 
