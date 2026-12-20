@@ -6,6 +6,8 @@
 // beams. It will grow further (props that changed, emitters, decals, shields, what each army can
 // see); additions go at the end of the structs so both sides can be updated one after the other.
 #pragma once
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -212,6 +214,10 @@ struct FrameEffectEvent {
   // Create: whose faction's effects it plays in the remastered look, when the one who made it says so
   // (the effects stand); "": as the thing it is made on or at is (Effects).
   std::string faction;
+  // [hitown] Create on a shell (a projectile): its blueprint and the blueprint id of the unit that fired it, indices into
+  // Frame::blueprints (0: not a shell's, or not known). Said here because a shell's hit is made by its script at the start of
+  // the beat after it struck, and it is gone from that beat's list by then: no frame could say whose hit it was.
+  uint32_t shot = 0, shotBy = 0;
   // [devicelost] Given again to a world made anew after the graphics device was lost (Effects::Keep): what it made is
   // made as it was, but it is no news - a scorch laid again is no explosion (no blast's wave, dust or burn).
   bool replayed = false;
@@ -325,5 +331,27 @@ struct Frame {
 // for the first half of the beat and as in `b` for the second, bones and all. 0: every unit is moved, as it was.
 void BlendUnits(const FrameUnit* a, size_t countA, const FrameUnit* b, size_t countB, float t, std::vector<FrameUnit>* out,
                 uint32_t nextBoneOffset = 0, float farStep = 0);
+
+// [gateseat] The UEF's support commander stands off the middle of its gate's pad: the game puts its origin there, and its
+// feet stand 0.21 units behind its origin (visuals' approved gate, 2026-12-19). In the picture alone it is moved, in its own
+// facing, so that it stands in the pad's ring: in full within 0.25 units of the pad's middle, less and less as it walks off,
+// not at all from 2.5 units on. Moved in the frame, so that its lamps, shadow and effects go with it; the simulation never
+// hears of it. A frame without such a gate stays as it is.
+struct PadSeats {
+  bool on = true;
+  void Apply(Frame* frame);
+  // (a new game on the same map: its list may stand at the same address, World::RestartGame)
+  void Forget() {
+    names_ = nullptr;
+    read_ = 0;
+    kind_.clear();
+  }
+
+ private:
+  const void* names_ = nullptr;           // the list read, and how much of it
+  size_t read_ = 0;
+  std::vector<uint8_t> kind_;             // by blueprint index: 1 the gate, 2 who is seated on it
+  std::vector<std::array<float, 3>> pads_;  // (kept for its memory)
+};
 
 }  // namespace render

@@ -999,6 +999,7 @@ struct Weap {
 struct Ent {
   uint32_t id = 0;
   uint32_t blueprint = 0;  // index into Impl::blueprints: its path, or "" (no mesh); a unit's: its id
+  uint32_t shell = 0;      // [hitown] what a script made by a projectile's blueprint: that blueprint, with a mesh or without
   bool mesh = false;
   // (one the stand makes itself: a script entity's mesh blueprint, its size, a shield's bubble)
   uint32_t entityMesh = 0;
@@ -1956,7 +1957,8 @@ int SpawnEntity(lua_State* L) {
   }
   e.turn = e.align ? Facing(e.direction) : Quat{};
   e.born = m.now;
-  e.blueprint = e.mesh ? m.BlueprintIndex(bp) : 0;
+  e.shell = bp.empty() ? 0 : m.BlueprintIndex(bp);
+  e.blueprint = e.mesh ? e.shell : 0;
   m.ents.push_back(e);
   lua_pushnumber(L, e.id);
   return 1;
@@ -2067,6 +2069,8 @@ int Emitter(lua_State* L) {
     ev.position[1] = p.y;
     ev.position[2] = p.z;
     ev.original = e->original;
+    ev.shot = e->shell;  // [hitown]
+    ev.shotBy = e->shell ? e->launcher : 0;
     if (ev.name == "CreateAttachedEmitter" || ev.name == "CreateEmitterOnEntity" || ev.name == "CreateTrail" || ev.name == "CreateBeamEmitterOnEntity")
       m.attached.push_back({e->id, ev.id});  // (trails)
   }
@@ -2131,6 +2135,8 @@ int Beam(lua_State* L) {
     ev.position[1] = p.y;
     ev.position[2] = p.z;
     ev.original = e->original;
+    ev.shot = e->shell;  // [hitown]
+    ev.shotBy = e->shell ? e->launcher : 0;
     m.attached.push_back({e->id, ev.id});  // (trails: it ends with its first thing)
   }
   if (const Ent* e = m.Find(static_cast<uint32_t>(Num(L, 4)))) {

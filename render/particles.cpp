@@ -806,7 +806,10 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
   if (known != blueprints_.end()) return known->second.get();
   EmitterBlueprint* bp = blueprints_.emplace(key, std::make_unique<EmitterBlueprint>()).first->second.get();
   {  // (a fire by its name: flames, embers, burning; never a build's sparks, a warp-in's, an engine's or an exhaust's glow)
-    const std::string name = moho::Vfs::Normalize(path);
+    std::string name = moho::Vfs::Normalize(path);
+    // [hitown] (a unit's or a shell's own version, .../by_unit/<unit>/x: by the emitter's own name, as the stock one it stands
+    // for is told, not by its folder's - a napalm shell's smoke is no fire, and the dust of a hit is dust there too)
+    if (name.starts_with(kRemasteredEffects) && name.find("/by_unit/") != std::string::npos) name = "/effects/emitters" + name.substr(name.rfind('/'));
     auto has = [&](const char* word) { return name.find(word) != std::string::npos; };
     bp->fire = (has("fire") || has("flame") || has("burn") || has("ember") || has("napalm")) && !has("build") &&
                !has("teleport") && !has("afterburn") && !has("exhaust") && !has("engine") && !has("thrust");

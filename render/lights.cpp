@@ -493,6 +493,12 @@ void Lights::Sums() {
     const float radius = f.explosion ? f.size * reach : std::min(f.size * reach, calmFlashReach);  // [calmflash]
     if (color.x + color.y + color.z > 0.003f) lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
   }
+  {  // (checks: MOHO64_DEBUG_LIGHTLIST: every frame's small lights)
+    static const bool list = std::getenv("MOHO64_DEBUG_LIGHTLIST") != nullptr;
+    if (list)
+      for (const Light& l : lights_)
+        printf("render: light at %.2f: %.2f %.2f %.2f reach %.2f colour %.2f %.2f %.2f%s%s\n", now_, l.position.x, l.position.y, l.position.z, l.radius, l.color.x, l.color.y, l.color.z, l.hasOrigin ? " rides" : "", l.cosEdge > -1.5f ? " beam" : "");
+  }
   count = static_cast<int>(lights_.size());
   shaded = shadeMade = shadeLeftOut = 0;  // [lightshade]
   for (float& v : grid_) v = 0;
@@ -501,6 +507,7 @@ void Lights::Sums() {
     for (Light& l : lights_) l.shadow = -1;
 
   rows_.clear();
+  grouped = 0;
   if (lights_.empty()) {
     rows_.assign(4, 0.0f);  // the shaders' buffer is never left unset
     return;
@@ -688,6 +695,57 @@ void Lights::Sums() {
       uint32_t* list = indices_.data() + cellFirst_[at];
       std::nth_element(list, list + kMostInSquare, list + cellCount_[at], [&](uint32_t a, uint32_t b) { return reaches(a) > reaches(b); });
     }
+  // [lightgroups] (lights.h) whose ray stands for whose, and each group's lights next to each other in the squares' lists
+  std::vector<uint32_t> leader;  // (by light; empty: no groups)
+  if (groupShare > 0 && lights_.size() > 1 && lights_.size() < 65535) {
+    std::vector<uint32_t> order;
+    for (uint32_t n = 0; n < lights_.size(); ++n)
+      if (lights_[n].cosEdge < -1.5f && lights_[n].shadow < 0) order.push_back(n);
+    // (from west to east, so that the groups do not hang on the order the lights were given in)
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+      return lights_[a].position.x != lights_[b].position.x ? lights_[a].position.x < lights_[b].position.x : a < b;
+    });
+    std::vector<uint32_t> first(lights_.size());
+    std::vector<float> least(lights_.size()), most(lights_.size());  // (a group's least and most reach)
+    for (uint32_t n = 0; n < lights_.size(); ++n) first[n] = n, least[n] = most[n] = lights_[n].radius;
+    std::vector<uint32_t> open;  // (the groups' first lights still near enough in x)
+    for (uint32_t n : order) {
+      const Light& l = lights_[n];
+      open.erase(std::remove_if(open.begin(), open.end(), [&](uint32_t g) { return l.position.x - lights_[g].position.x > groupShare * lights_[g].radius; }), open.end());
+      bool joined = false;
+      for (uint32_t g : open) {
+        const Light& o = lights_[g];
+        // (the ray's ball is the leader's, so a spark beside a great flash would lose its shadow: no more than three times
+        // the reach of the least of a group, a muzzle's small flash and its large one)
+        if (std::max(l.radius, most[g]) > 3 * std::min(l.radius, least[g])) continue;
+        const float near = groupShare * std::min(l.radius, o.radius);
+        const Vec3 d = l.position - o.position;
+        if (Dot(d, d) > near * near || l.hasOrigin != o.hasOrigin || (l.hasOrigin && !(l.origin == o.origin))) continue;
+        first[n] = g;
+        least[g] = std::min(least[g], l.radius);
+        most[g] = std::max(most[g], l.radius);
+        joined = true;
+        ++grouped;
+        break;
+      }
+      if (!joined) open.push_back(n);
+    }
+    if (grouped > 0) {
+      // (the ray goes to the one that reaches farthest: where any of them lights a place, it does too, but at the very rim)
+      leader = first;
+      for (uint32_t n = 0; n < lights_.size(); ++n)
+        if (lights_[n].radius > lights_[leader[first[n]]].radius) leader[first[n]] = n;
+      for (uint32_t n = 0; n < lights_.size(); ++n)
+        if (first[n] != n) leader[n] = leader[first[n]];
+      for (size_t at = 0; at < cells; ++at) {
+        uint32_t* list = indices_.data() + cellFirst_[at];
+        const size_t many = std::min<size_t>(cellCount_[at], kMostInSquare);
+        bool any = false;
+        for (size_t k = 0; k < many && !any; ++k) any = first[list[k]] != list[k];
+        if (any) std::stable_sort(list, list + many, [&](uint32_t a, uint32_t b) { return first[a] < first[b]; });
+      }
+    }
+  }
   // [lightshade] the larger lights' ground tables (lights.h): which lights get one, each its own from a frame before
   // (a light that stands where it stood) or made now
   struct Shaded {
@@ -974,6 +1032,7 @@ void Lights::Sums() {
       p[14] = lights_[n].origin.y;
       p[15] = lights_[n].origin.z;
     }
+    if (!leader.empty() && leader[n] != n) p[12] -= static_cast<float>(leader[n] + 1) / 131072.0f;  // [lightgroups] (lighting.h, SmallLightGroup)
   }
   for (int k = 0; k < shadowCount_; ++k)
     std::memcpy(&rows_[(firstMatrix + static_cast<size_t>(k) * 4) * 4], shadowMatrix_[k].m, 16 * sizeof(float));

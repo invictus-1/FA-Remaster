@@ -566,6 +566,7 @@ class World {
   std::string ownPropsBeside;  // [rocks] (the open map's folder, where its overlay was read from it; "": not)
   GroundLift lift;
   void Raise(Frame* frame);
+  PadSeats padSeats;  // [gateseat] (frame.h; with the modern look and the remastered effects)
   void Raise(std::vector<FrameEffectEvent>* events) const;
   bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
@@ -904,6 +905,7 @@ class World {
   // map opened); modern look; off by default. `rayLightSize`: a light's own size as a share of its radius (its flash
   // is not shadowed by what lies inside that ball: the wreck a fire burns in), `rayBeamSize` a lamp's beam's.
   bool rayLightShadows = false;
+  float rayLightGroups = 0;  // [lightgroups] (Lights::groupShare while they are on; viewer --ray-light-groups)
   int rayLightRays = 4;
   float rayLightSize = 0.2f, rayBeamSize = 0.02f;
   // Rain and snow lit where they fall (weather.h): each drop or flake by the sun through its shadow and by the lamps
@@ -1156,6 +1158,10 @@ class World {
   // them. It changes the fine relief of the whole map (sand and scree paler and cleaner, less dark mottling): on by
   // default since the look was judged (2026-11-11); false (the viewer's --layer-normals-raw): as before.
   bool layerNormalsOwn = true;
+  // [layercut] With it: a remastered layer whose mask says none of it is not read at all (terrain.cpp, Ground: a mask's 128
+  // of 255 came out as a share of 0.4 %, so all eight layers were read at every pixel). The viewer's
+  // --layers-cut; off: as before.
+  bool layersCut = false;
   // [plants] Plants that react (plants.h, `plantLife`; Chris, 2026-10-18): grass and the plants laid over where units drive,
   // rising again over seconds; bushes, ferns, saplings and the like bending under them and springing back; the grass, the
   // plants and the undergrowth burnt black, then brown and lower where explosions and fires were, growing back over

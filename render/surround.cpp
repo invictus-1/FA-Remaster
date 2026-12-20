@@ -284,6 +284,11 @@ float4 PS(VOut i) : SV_Target {
     rawLow = maskLow.SampleGrad(samplerLinearClamp, uv, stepX * surMap.xy, stepY * surMap.xy);
     rawHigh = maskHigh.SampleGrad(samplerLinearClamp, uv, stepX * surMap.xy, stepY * surMap.xy) * surMore.w;
     float4 low = saturate(rawLow * 2 - 1), high = saturate(rawHigh * 2 - 1);
+    [branch] if (groundLook.z > 1.5) {  // [layercut] (as the map's ground beside it: terrain.cpp, LayersHere)
+      const float none = 1.02 / 255;
+      low = lerp(low, saturate((low - none) / (1 - none)), step(0.5, float4(albedoTile[1].y, albedoTile[2].y, albedoTile[3].y, albedoTile[4].y)));
+      high = lerp(high, saturate((high - none) / (1 - none)), step(0.5, float4(albedoTile[5].y, albedoTile[6].y, albedoTile[7].y, albedoTile[8].y)));
+    }
     float laid[9] = {1, low.x, low.y, low.z, low.w, high.x, high.y, high.z, high.w};
     float left = 1;
     for (int k = 8; k >= 0; --k) {
