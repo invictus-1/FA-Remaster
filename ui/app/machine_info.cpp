@@ -22,7 +22,15 @@
 #else
 #include <sys/utsname.h>
 #include <unistd.h>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <set>
+#include <vector>
+#ifdef __GLIBC__
+#include <gnu/libc-version.h>
+#endif
 #endif
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
 #include <cpuid.h>
@@ -207,6 +215,107 @@ BOOL CALLBACK OneScreen(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
 }
 #endif
 
+#ifdef __linux__
+// A small file of the system's (/proc, /sys) in one line, "" when it cannot be read
+std::string FirstLine(const std::filesystem::path& file) {
+  std::ifstream f(file);
+  std::string line;
+  std::getline(f, line);
+  return Trim(line);
+}
+
+// The value of NAME=value (in quotes or not) in a list of such lines, "" when it is not there
+std::string ValueIn(const std::filesystem::path& file, const std::string& name) {
+  std::ifstream f(file);
+  for (std::string line; std::getline(f, line);) {
+    if (line.compare(0, name.size() + 1, name + "=") != 0) continue;
+    line = Trim(line.substr(name.size() + 1));
+    if (line.size() >= 2 && (line.front() == '"' || line.front() == '\'') && line.back() == line.front()) line = line.substr(1, line.size() - 2);
+    return line;
+  }
+  return "";
+}
+
+std::string Env(const char* name) {
+  const char* v = std::getenv(name);
+  return v && *v ? v : "";
+}
+
+// The system: its own name and version, the kernel, the C library, and what may stand between it and the program
+std::string LinuxName() {
+  std::string name = ValueIn("/etc/os-release", "PRETTY_NAME");
+  if (name.empty()) name = ValueIn("/usr/lib/os-release", "PRETTY_NAME");
+  const std::string like = ValueIn("/etc/os-release", "ID_LIKE");
+  if (name.empty()) name = "Linux, distribution unknown";
+  if (!like.empty()) name += " (like " + like + ")";
+  std::error_code ec;
+  if (std::filesystem::exists("/.flatpak-info", ec)) name += ", inside Flatpak";
+  else if (!Env("SNAP").empty()) name += ", inside a Snap";
+  else if (!Env("APPIMAGE").empty()) name += ", from an AppImage";
+  if (!Env("STEAM_RUNTIME").empty() || !Env("PRESSURE_VESSEL_RUNTIME").empty()) name += ", in Steam's runtime";
+  return name;
+}
+
+// The processor's physical cores: each thread lists the threads of its own core, so each core gives one list (the cores'
+// numbers alone can repeat in another cluster of an ARM processor)
+int LinuxCores() {
+  std::set<std::string> cores;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it("/sys/devices/system/cpu", ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (name.rfind("cpu", 0) != 0 || name.size() < 4 || name.find_first_not_of("0123456789", 3) != std::string::npos) continue;
+    const std::string list = FirstLine(it->path() / "topology" / "thread_siblings_list");
+    if (!list.empty()) cores.insert(list);
+  }
+  return static_cast<int>(cores.size());
+}
+
+double MemoryGB(const char* name) {  // (a line of /proc/meminfo, in kB; -1: not there)
+  std::ifstream f("/proc/meminfo");
+  for (std::string line; std::getline(f, line);)
+    if (line.rfind(std::string(name) + ":", 0) == 0) return std::atof(line.c_str() + std::strlen(name) + 1) / 1048576.0;
+  return -1;
+}
+
+// The graphics cards the kernel drives (/sys/class/drm/card<n>), each with its driver; what Vulkan makes of them is in
+// the renderer's own lines
+void LogLinuxCards() {
+  std::error_code ec;
+  std::vector<std::filesystem::path> cards;
+  for (std::filesystem::directory_iterator it("/sys/class/drm", ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string name = it->path().filename().string();
+    if (name.rfind("card", 0) == 0 && name.size() > 4 && name.find_first_not_of("0123456789", 4) == std::string::npos) cards.push_back(it->path() / "device");
+  }
+  std::sort(cards.begin(), cards.end());
+  int index = 0;
+  for (const auto& card : cards) {
+    const std::string vendor = FirstLine(card / "vendor"), device = FirstLine(card / "device");
+    if (vendor.empty()) continue;  // (no PCI device: a virtual screen)
+    const std::string driver = ValueIn(card / "uevent", "DRIVER");
+    const std::string version = driver.empty() ? "" : FirstLine("/sys/module/" + driver + "/version");
+    const double memory = std::atof(FirstLine(card / "mem_info_vram_total").c_str()) / 1048576.0;  // (amdgpu's only)
+    const char* maker = vendor == "0x10de" ? "NVIDIA" : vendor == "0x1002" ? "AMD" : vendor == "0x8086" ? "Intel" : "another maker's";
+    char own[48] = "";
+    if (memory > 0) std::snprintf(own, sizeof own, ", %.0f MB own memory", memory);
+    Logf(LogLevel::Info, "moho64ui: the machine: graphics %d: %s, vendor %s device %s%s, kernel driver %s%s%s", index++, maker, vendor.c_str(),
+         device.c_str(), own, driver.empty() ? "unknown" : driver.c_str(), version.empty() ? "" : " ", version.c_str());
+  }
+  if (index == 0) Logf(LogLevel::Info, "moho64ui: the machine: graphics: no card listed by the kernel (the renderer's lines, render: card:, say what Vulkan found)");
+}
+
+// "on battery", "on mains power", "" where the system tells nothing (most desktop PCs)
+std::string Power() {
+  std::error_code ec;
+  bool mains = false, battery = false;
+  for (std::filesystem::directory_iterator it("/sys/class/power_supply", ec), end; !ec && it != end; it.increment(ec)) {
+    const std::string type = FirstLine(it->path() / "type");
+    if ((type == "Mains" || type == "USB") && FirstLine(it->path() / "online") == "1") mains = true;
+    if (type == "Battery" && FirstLine(it->path() / "scope") != "Device") battery = true;  // (a mouse's is "Device")
+  }
+  return mains ? "on mains power" : battery ? "on battery" : "";
+}
+#endif
+
 }  // namespace
 
 void LogMachineBlock() {
@@ -228,6 +337,30 @@ void LogMachineBlock() {
   int screens = 0;
   EnumDisplayMonitors(nullptr, nullptr, OneScreen, reinterpret_cast<LPARAM>(&screens));
   if (screens == 0) Logf(LogLevel::Info, "moho64ui: the machine: screens: none listed");
+#elif defined(__linux__)
+  struct utsname u = {};
+  const bool named = uname(&u) == 0;
+  const char* libc = "unknown C library";
+#ifdef __GLIBC__
+  const std::string glibc = std::string("glibc ") + gnu_get_libc_version();
+  libc = glibc.c_str();
+#endif
+  Logf(LogLevel::Info, "moho64ui: the machine: system: %s, kernel %s (%s), %s", LinuxName().c_str(), named ? u.release : "unknown",
+       named ? u.machine : "?", libc);
+  // (the session as the desktop names it; which of the two the window really uses is SDL's line, "window system")
+  const std::string desktop = Env("XDG_CURRENT_DESKTOP"), session = Env("XDG_SESSION_TYPE");
+  Logf(LogLevel::Info, "moho64ui: the machine: desktop: %s, session %s (Wayland %s, X11 %s)", desktop.empty() ? "unknown" : desktop.c_str(),
+       session.empty() ? "unknown" : session.c_str(), Env("WAYLAND_DISPLAY").empty() ? "no" : "yes", Env("DISPLAY").empty() ? "no" : "yes");
+  const std::string governor = FirstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"), power = Power();
+  Logf(LogLevel::Info, "moho64ui: the machine: processor: %s, %d cores, %u threads%s%s%s%s", CpuName().c_str(), LinuxCores(), logical,
+       governor.empty() ? "" : ", speed governor ", governor.c_str(), power.empty() ? "" : ", ", power.c_str());
+  const double total = MemoryGB("MemTotal"), available = MemoryGB("MemAvailable"), swap = MemoryGB("SwapTotal"), swapFree = MemoryGB("SwapFree");
+  if (total > 0)
+    Logf(LogLevel::Info, "moho64ui: the machine: memory: %.1f GB, %.1f GB free at the start, swap %.1f GB (%.1f GB free)", total, available,
+         std::max(swap, 0.0), std::max(swapFree, 0.0));
+  else
+    Logf(LogLevel::Info, "moho64ui: the machine: memory: unknown");
+  LogLinuxCards();
 #else
   struct utsname u = {};
   if (uname(&u) == 0)

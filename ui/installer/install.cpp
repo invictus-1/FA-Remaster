@@ -114,14 +114,14 @@ FafCheck CheckFaf(const std::wstring& faf_folder) {
     c.nx2_ok = c.nx2_count > 0;
     std::string where = Narrow(c.faf);
     if (!c.faf_ok)
-        c.problem = IsDir(c.faf) ? "FAF's folder " + where + " has no bin\\init_faf.lua: start FAF once so that it sets itself up."
+        c.problem = IsDir(c.faf) ? "FAF's folder " + where + " has no bin\\init_faf.lua: open any game or replay in FAF once, so that it fetches its game files."
                                  : "FAF was not found in " + where + ".";
     else if (!c.fapath_ok)
-        c.problem = "FAF's fa_path.lua (which names the game's folder) is missing or empty: start FAF once.";
+        c.problem = "FAF's fa_path.lua (which names the game's folder) is missing or empty: open any game or replay in FAF once, so that it writes it.";
     else if (!c.game_ok)
         c.problem = "The game's folder named by fa_path.lua (" + Narrow(c.game) + ") has no gamedata folder.";
     else if (!c.nx2_ok)
-        c.problem = "FAF's gamedata folder has no .nx2 files: start FAF once so that it downloads them.";
+        c.problem = "FAF's gamedata folder has no .nx2 files: open any game or replay in FAF once, so that it downloads them.";
     return c;
 }
 

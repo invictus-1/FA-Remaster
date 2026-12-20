@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "core/crash.h"
 #include "core/log.h"
 #include "core/trace.h"
 #include "script/script_state.h"
@@ -105,6 +106,9 @@ void DumpFreeze(double gap) {
   static int dumps = 0;
   static double lastAt = -1e9;
   if (FreezeDumpFile().empty() || dumps >= kFreezeDumps) return;
+#ifdef __linux__
+  if (dumps >= 1) return;  // (each thread is asked by a signal there, which a library's wait may notice: once a run)
+#endif
   if (const char* off = std::getenv("MOHO64UI_FREEZE_DUMP"); off && off[0] == '0') return;
   // (the frames' watch and the beats' watch see the same standing within a moment of each other where the beats run
   // on the main loop's thread, or the main loop waits for the beat: one dump for it)
@@ -115,6 +119,21 @@ void DumpFreeze(double gap) {
   // (a beat that runs for five seconds already is named in the dump, its thread first)
   const long long beatAt = g_beatAt.load();
   const unsigned long beatThread = beatAt != 0 && now - beatAt / 1e9 >= 5.0 ? g_beatThread.load() : 0;
+#ifdef __linux__
+  // (the threads' lines without memory of ours, as a crash's: a thread that stands may hold the allocator's lock)
+  const unsigned long frameThread = g_frameThread.load();
+  Logf(LogLevel::Info, "moho64ui: freeze: every thread's frames, after %.0f s without a frame (the main loop is thread %lu%s%s; places in the image, a crash's kind)",
+       gap, frameThread, beatThread ? ", the standing beat's thread " : "", beatThread ? std::to_string(beatThread).c_str() : "");
+  LogFlush();
+  auto line = [](const char* text, void*) {
+    char whole[512];
+    std::snprintf(whole, sizeof whole, "moho64ui: freeze: %s", text);
+    LogEmergency(whole);
+  };
+  if (!CrashThreadFrames(line, nullptr, static_cast<int>(beatThread ? beatThread : frameThread), 2000))
+    Logf(LogLevel::Warning, "moho64ui: freeze: the threads' frames could not be asked for");
+  LogFlush();
+#else
   std::string why;
   std::vector<std::string> lines;
   unsigned long long bytes = 0;
@@ -130,6 +149,7 @@ void DumpFreeze(double gap) {
     for (const std::string& line : lines) Logf(LogLevel::Info, "moho64ui: freeze: %s", line.c_str());
   }
   LogFlush();
+#endif
 }
 
 double FreezeSeconds() {
@@ -153,6 +173,7 @@ void WatchBeats() {
   }
   if (at == 0 || saidAt != 0 || now - at / 1e9 < limit || said >= kStallsSaid) return;
   saidAt = at, saidNumber = g_beatNumber.load(), ++said;
+  LogCrashing();  // (as WatchFrames)
   const long long frameAt = g_frameAt.load();
   const bool framesGo = frameAt != 0 && now - frameAt / 1e9 < 1.0;
   // (the stage of the beat that began last: the engine's word, core/trace.h g_beatStage, its batch 187; "" before any)
@@ -210,6 +231,9 @@ void WatchFrames() {
   };
   if (stalledAt == 0 && gap >= limit) {
     stalledAt = at, nextSay = limit * 2, dumped = false;
+    // (a thread that stands may stand with the log's lock held: from here on this thread's lines only try it and are
+    // written all the same, as the crash handler's; before 2026-12-20 the watch stood at its first line then, on every system)
+    LogCrashing();
     const std::string work = shaders(shadersBefore);
     shadersAtLook = compiled;
     if (++said <= kStallsSaid) {

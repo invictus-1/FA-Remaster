@@ -15,6 +15,7 @@
 #include <string>
 
 #include "core/backtrace.h"
+#include "core/crash.h"
 #include "core/fpenv.h"
 #include "core/log.h"
 #include "core/profile.h"
@@ -208,6 +209,7 @@ WorkerPool::~WorkerPool() {
 void WorkerPool::WorkerMain(int index) {
   MOHO_THREAD_NAME(("worker " + std::to_string(index)).c_str());  // (the profiler build's timeline)
   place::PinWorkerThread();
+  CrashGuardThread();
   uint64_t seenGen = 0;
   Seat& seat = seats_[static_cast<size_t>(index)];
   for (;;) {

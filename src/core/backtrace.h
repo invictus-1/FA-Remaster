@@ -1,4 +1,6 @@
-// Return addresses as offsets in the moho64 image (what addr2line / llvm-symbolizer take), on Linux and Windows.
+// Return addresses as offsets in the moho64 image, on Linux and Windows. For a Windows exe llvm-symbolizer
+// takes them with --relative-address; for addr2line, and for a Linux program linked at a fixed address, add the image's
+// own base first (tools/recdiff.py does it).
 // Used by the tick recorder and the MOHO64_DEBUG_RNG switches.
 #pragma once
 

@@ -29,7 +29,10 @@ at tick 150, halfway and 200 ticks before the end, loaded in the same and in a n
 In the interface's program itself (quick save, the program closed, loaded from the menu, played to the victory): identical,
 except after a save during a portrait's video, which then plays again from its start (Sim::PostLoadSync, kLoadedWaits).
 
-The builds fix the program's base (tools/fixed_base.py, 2026-12-07). Not done for Linux and macOS.
+The builds fix the program's base (tools/fixed_base.py, 2026-12-07). Linux (2026-12-20): `tools/build_zig.py` and
+`ui/build_ui.py` link at a fixed address there by themselves, `build.sh` and CMake with `-no-pie`; a game saved at tick
+4,000 and loaded in two new processes played on as the one not interrupted (ticks 4,000 to 9,000, random addresses on;
+only the headless program so far). Not done for macOS.
 
 Still to do: the interface's side, a loaded game's own replay, the
 audit in the interface's program and in a campaign mission, the allocator's speed on a quiet machine, the two-hour game.

@@ -48,11 +48,29 @@ const bool kCmdIsCtrl = true;
 const bool kCmdIsCtrl = false;
 #endif
 
+// The machine's block goes on (app/machine_info.cpp): which window system the window uses (a Wayland session may still
+// give an X11 window) and the screens. No names: a screen's name may hold its serial number.
+void TellScreens() {
+  const char* driver = SDL_GetCurrentVideoDriver();
+  const int v = SDL_GetVersion();
+  Logf(LogLevel::Info, "moho64ui: the machine: window system: %s (SDL %d.%d.%d)", driver ? driver : "unknown", SDL_VERSIONNUM_MAJOR(v),
+       SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v));
+  const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+  int count = 0;
+  SDL_DisplayID* displays = SDL_GetDisplays(&count);
+  for (int i = 0; displays && i < count; ++i)
+    if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(displays[i]))
+      Logf(LogLevel::Info, "moho64ui: the machine: screen %d%s: %dx%d, %.0f Hz, scale %.0f %%", i, displays[i] == primary ? " (main)" : "", mode->w,
+           mode->h, mode->refresh_rate, SDL_GetDisplayContentScale(displays[i]) * 100.0f);
+  SDL_free(displays);
+}
+
 bool VideoUp() {
   static int up = -1;
   if (up < 0) {
     up = SDL_InitSubSystem(SDL_INIT_VIDEO) ? 1 : 0;
     if (!up) Logf(LogLevel::Warning, "moho64ui: no window system (SDL: %s)", SDL_GetError());
+    else TellScreens();
   }
   return up == 1;
 }
@@ -335,8 +353,19 @@ void Window::SetMode(bool full, int width, int height, const Screen* on) {
     return;
   }
   KeepMouseInside(false);
+  const bool wasFull = fullScreen;
   fullScreen = false;
   SDL_SetWindowFullscreen(w, false);
+  // X11: the window manager gives the frame back a moment after the full screen is left. A place set before SDL knows its
+  // size lands a title bar's height too low, and lower at every Alt+Enter (seen on Zorin, 2026-12-20). 0.2 s at most.
+  const char* driver = SDL_GetCurrentVideoDriver();
+  if (wasFull && driver && !std::strcmp(driver, "x11")) {
+    SDL_SyncWindow(w);
+    for (int i = 0, top = 0; i < 40 && (!SDL_GetWindowBordersSize(w, &top, nullptr, nullptr, nullptr) || top <= 0); ++i) {
+      SDL_PumpEvents();
+      SDL_Delay(5);
+    }
+  }
   SDL_SetWindowSize(w, width > minWidth ? width : minWidth, height > minHeight ? height : minHeight);
   if (windowed_.known) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
   else SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
