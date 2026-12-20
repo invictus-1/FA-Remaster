@@ -144,6 +144,14 @@ class Lights {
   // [mergeflux] lights merged in crowded squares (Build) keep the light of those they stand for in all, not all their
   // colours at their middle (false: as before, viewer --merge-bright)
   bool mergeFlux = true;
+  // [lightgroups] (Astra's Summit, 2026-12-19: "speckling near the lower edge of the bright reflection during a salvo") With
+  // the small lights' shadows by rays a place casts four rays at most, two on the water, and chance picks which lights get
+  // them where there are more: a battleship's salvo makes a dozen flashes of one strength at its barrels, and their shadows
+  // came out as a speckle of dots. Lights to all sides that lie within this share of their reach of each other (and ride on
+  // the same model, or on none) are a group: each keeps its own light, place and colour, but one ray, toward the one of them
+  // that reaches farthest, finds the shadow of them all. 0: no groups, the buffer as before, to the byte.
+  float groupShare = 0;
+  int grouped = 0;  // lights in the last Build whose ray is another's
   int shadowSwaps = 0;  // (MOHO64_DEBUG_NIGHTLIGHT) beams given a shadow map in the last PlaceShadows that had none the frame before
   // [lightshade] (the review of 2026-11-09, light 11: "small lights without a lamp shadow map shine through hills") The
   // ground shadows the larger lights to all sides: an explosion's flash or a big glow behind a ridge lit the ground, the

@@ -2233,6 +2233,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   // the small lights' shadows by rays (where the shaders were built for it)
   lightRaysNow_ = rayLightShadows && RayShadersOn() && look == Look::Modern && haveMap_ && !sidePicture && RaysReady();
+  lights.groupShare = lightRaysNow_ && rayLightRays <= 4 ? rayLightGroups : 0;  // [lightgroups]
   if (lightRaysNow_) {
     c.rayLights[0] = 1;
     c.rayLights[1] = static_cast<float>(std::max(rayLightRays, 1));
