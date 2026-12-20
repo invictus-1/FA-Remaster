@@ -4921,3 +4921,28 @@ function HaveEnoughGrossEcoToSupportLandHQUpgrade(aiBrain, iOptionalTechOverride
         end
     end
 end
+
+--FA Remastered variant (the rest of this file): an army held in its zone by ships alone.
+--The lobby option M28LeaveShips (1 on, the default; 2 off). A game that has M28's other lobby options but not this one was
+--made before there was such an option: it keeps playing as it was played. Without any of them (the campaign) it is on.
+local function VariantLeavesShips()
+    local tOptions = ScenarioInfo.Options
+    if tOptions.M28LeaveShips then return not(tOptions.M28LeaveShips == 2) end
+    return not(tOptions.M28Aggression)
+end
+
+--True if an army in a land zone is held there by ships alone: at least one ship reaches as far as its best direct fire unit, and
+--there are next to no enemy land units in this zone or the zones beside it. M28 has the whole army back away from the ship
+--for as long as it is there (on Seton's Clutch one destroyer in the pond kept two thirds of a team's army at home).
+function VariantPinnedByShipsOnly(iTeam, iPlateau, tLZData, tLZTeamData, iOurThreat, iOurBestRange)
+    if iOurThreat < 1000 or not(VariantLeavesShips()) or M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftoNearestDFEnemies]) then return false end
+    local iLandThreat = tLZTeamData[M28Map.subrefTThreatEnemyCombatTotal] or 0
+    for _, iAdjLZ in tLZData[M28Map.subrefLZAdjacentLandZones] or {} do
+        iLandThreat = iLandThreat + (M28Map.tAllPlateaus[iPlateau][M28Map.subrefPlateauLandZones][iAdjLZ][M28Map.subrefLZTeamData][iTeam][M28Map.subrefTThreatEnemyCombatTotal] or 0)
+    end
+    if iLandThreat > iOurThreat * 0.15 then return false end
+    for _, oUnit in tLZTeamData[M28Map.reftoNearestDFEnemies] do
+        if not(oUnit.Dead) and EntityCategoryContains(categories.NAVAL * categories.MOBILE, oUnit.UnitId) and math.max(oUnit[M28UnitInfo.refiCombatRange] or 0, oUnit[M28UnitInfo.refiDFRange] or 0) >= iOurBestRange then return true end
+    end
+    return false
+end
