@@ -48,6 +48,7 @@ cbuffer ParticleSet : register(b1) {
   float4 extra;         // x: 1 = lit through a normal map, y: how far it bends what is behind (x the
                         // original's), z: 1 = it stops on the ground (the row's last number: its height),
                         // w: [motionblend] MotionStrength (0: no motion texture; frames crossfade)
+  float4 cut;           // x: [cardfade] over which share of its card a particle fades at the card's sides (0: it does not)
 #if LIT_SMOKE
   float4 lit;           // lit smoke (World::litSmoke): x 1 = this set is lit as a volume; y how dense it is to
                         // the light going through it; z how strongly the small lights light it; w (the smoke's
@@ -251,6 +252,15 @@ VOut VS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
   return o;
 }
 
+// [cardfade] (Particles::cardFade) How much of a card is left near its sides, for a texture whose smoke is cut off there
+// (CutAtSides): 1 in its middle, 0 at its sides. `uv` as the vertex shader gives it: the place in the frame's own cell of the sheet.
+float CardFade(float2 uv) {
+  [branch] if (cut.x <= 0) return 1;
+  float2 f = options.y > 0.5 ? frac(uv / sheet.xy) : saturate(uv);
+  f = smoothstep(0, cut.x, min(f, 1 - f));
+  return f.x * f.y;
+}
+
 // How much of the particle shows at this pixel: of the pixel's samples, those where nothing solid is
 // in front of it (`coverage`); and less where it is about to meet something, so that it fades into
 // the ground and into units instead of being cut off along a hard line.
@@ -430,8 +440,10 @@ float3 SixWay(VOut i, bool modern) {
 // The smoke's shadow pass (smoke.h): what of the sun's light the particle takes away here, as optical depth, with
 // its height along the light and the height squared, to be added up.
 float4 ShadowPS(VOut i) : SV_Target {
+  const float side = CardFade(i.uv);  // [cardfade]
   MotionWarp(i);  // [motionblend]
   float4 c = Frame(i) * rampTexture.Sample(samplerLinearClamp, i.rampUv);
+  c.a *= side;
   float a = options.z > 0.5 && options.z < 1.5 ? dot(saturate(c.rgb), 1.0 / 3) : saturate(c.a);  // (darkening: what it takes)
   float tau = -log(1 - min(a, 0.95)) * lit.w;
   if (tau < 1e-3) discard;
@@ -441,8 +453,10 @@ float4 ShadowPS(VOut i) : SV_Target {
 #endif
 
 float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
+  const float side = CardFade(i.uv);  // [cardfade]
   MotionWarp(i);  // [motionblend]
   float meets = Meets(i, coverage);
+  meets *= side;
   if (meets <= 0) discard;
   if (options.z > 3.5) {
     // it bends what is behind it: the picture as it was, taken a little to the side, by the
@@ -599,6 +613,44 @@ Vec3 TextureGlow(const moho::Vfs& vfs, const std::string& path) {
   }
   const double most = std::max({r, g, b, 1e-9});
   return {static_cast<float>(r / most), static_cast<float>(g / most), static_cast<float>(b / most)};
+}
+
+// [cardfade] Whether a particle texture's smoke (by its file's name: smoke, cloud, dust, steam; a line of light or a spark is drawn to
+// its picture's side on purpose) is cut off at its frames' sides: it runs on to the side (a side's mean of 1 of 255, or a texel of
+// 4 and more there). Not one as strong there as anywhere (its alpha says nothing of its shape).
+bool CutAtSides(const moho::Vfs& vfs, const std::string& path, int frames, int strips) {
+  std::string name = path.substr(path.find_last_of('/') + 1);
+  for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  bool smoke = false;
+  for (const char* word : {"smoke", "cloud", "dust", "steam"}) smoke = smoke || name.find(word) != std::string::npos;
+  if (!smoke) return false;
+  DdsImage image;
+  std::vector<uint8_t> pixels;
+  std::string error;
+  auto file = vfs.ReadFile(path);
+  if (!file || !ParseDds(*file, &image, &error) || !DecodeRgba(image, 0, &pixels) || pixels.empty()) return false;
+  const int width = static_cast<int>(image.width), height = static_cast<int>(image.height), w = width / std::max(frames, 1), h = height / std::max(strips, 1);
+  if (w < 8 || h < 8 || pixels.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4) return false;
+  const auto alpha = [&](int x, int y) { return static_cast<int>(pixels[(static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4 + 3]); };
+  int strongest = 0, side = 0;
+  double mean = 0;
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x) strongest = std::max(strongest, alpha(x, y));
+  for (int strip = 0; strip < std::max(strips, 1); ++strip)
+    for (int frame = 0; frame < std::max(frames, 1); ++frame) {
+      const int x0 = frame * w, y0 = strip * h;
+      double sums[4] = {};
+      for (int x = 0; x < w; ++x) {
+        const int top = alpha(x0 + x, y0), bottom = alpha(x0 + x, y0 + h - 1);
+        sums[0] += top, sums[1] += bottom, side = std::max({side, top, bottom});
+      }
+      for (int y = 0; y < h; ++y) {
+        const int left = alpha(x0, y0 + y), right = alpha(x0 + w - 1, y0 + y);
+        sums[2] += left, sums[3] += right, side = std::max({side, left, right});
+      }
+      mean = std::max({mean, sums[0] / w, sums[1] / w, sums[2] / h, sums[3] / h});
+    }
+  return (mean >= 1 || side >= 4) && mean < strongest * 0.9;
 }
 
 void ReadCurve(const BpValue& v, EmitterCurve* out) {
@@ -880,13 +932,15 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
   for (const auto& c : curves) ReadCurve(v[c.name], c.curve);
   bp->longestLife = 1;
   for (const Vec3& key : bp->particleLifetime.keys) bp->longestLife = std::max(bp->longestLife, key.y + std::fabs(key.z) * 0.5f);
-  bp->texture = textures_->Get(EffectFile(*vfs_, bp->texturePath, remastered), textures_->White());
+  bp->textureFile = EffectFile(*vfs_, bp->texturePath, remastered);
+  bp->texture = textures_->Get(bp->textureFile, textures_->White());
   bp->ramp = bp->rampPath.empty() ? textures_->White() : textures_->Get(EffectFile(*vfs_, bp->rampPath, remastered), textures_->White());
   bp->normals = bp->normalPath.empty() ? textures_->FlatNormal() : textures_->Get(EffectFile(*vfs_, bp->normalPath, remastered), textures_->FlatNormal());
   if (!bp->sixWayPath.empty()) bp->sixWay = textures_->Get(EffectFile(*vfs_, bp->sixWayPath, remastered), textures_->White());
   if (!bp->motionPath.empty()) bp->motion = textures_->Get(EffectFile(*vfs_, bp->motionPath, remastered), gfx::Texture{});  // [motionblend]
   for (const EmitterCurve* c : {&bp->size, &bp->startSize, &bp->endSize})
     for (const Vec3& key : c->keys) bp->largestSize = std::max(bp->largestSize, key.y + std::fabs(key.z) * 0.5f);
+  if (cardFade > 0) FadesAtSides(*bp);  // [cardfade] (measured with the rest of its files, not in the frame that first draws it)
   bp->ok = true;
   return bp;
 }
@@ -1616,6 +1670,20 @@ bool Particles::Smoky(const EmitterBlueprint& bp, bool darkening) {
   return covers && !(bp.flat && !bp.alignRotation);
 }
 
+// [cardfade] Whether a set's cards fade at their sides: those that face the eye (what lies flat, or is stretched along its way, is
+// cut where it was drawn to be), that neither darken nor bend, and whose texture's smoke is cut off there (each texture measured once).
+bool Particles::FadesAtSides(const EmitterBlueprint& bp) {
+  if (bp.cutAtSides < 0) {
+    bp.cutAtSides = 0;
+    if (!bp.alignRotation && !bp.alignToBone && !bp.flat && bp.blendMode != 1 && bp.blendMode != 5) {
+      const auto [known, fresh] = cutTextures_.try_emplace(bp.textureFile + "|" + std::to_string(bp.frameCount) + "|" + std::to_string(bp.stripCount), false);
+      if (fresh) known->second = CutAtSides(*vfs_, bp.textureFile, bp.frameCount, bp.stripCount);
+      bp.cutAtSides = known->second ? 1 : 0;
+    }
+  }
+  return bp.cutAtSides == 1;
+}
+
 void Particles::DrawSmokeShadow(const View& sunView) {
   if (!gathered_) Gather();
   if (!liveParticles || !LitReady()) return;
@@ -1746,7 +1814,10 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
     }
     // which of the original's vertex paths: Align, else AlignToBone (Flat with Flat), else Flat, else plain
     const float shape = bp.alignRotation ? 2.0f : bp.alignToBone ? (bp.flat ? 1.0f : 3.0f) : bp.flat ? 1.0f : 0.0f;
-    const float constants[36] = {right.x, right.y, right.z, now,
+    // [cardfade] (what faces the eye alone: what lies flat, or is stretched along its way, is cut where it was drawn to be)
+    float fadeOver = 0;
+    if (cardFade > 0 && FadesAtSides(bp)) fadeOver = std::min(cardFade, 0.5f);
+    const float constants[40] = {right.x, right.y, right.z, now,
                                  up.x, up.y, up.z, shape,
                                  static_cast<float>(spans[i].first), bp.frameCount > 1 || bp.stripCount > 1 ? 1.0f : 0.0f, static_cast<float>(kind),
                                  bp.status ? glow * std::max(statusLights, 0.0f)  // [statuslights]
@@ -1757,6 +1828,7 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
                                  static_cast<float>(bp.frameCount * bp.stripCount), bp.frameBlend ? 1.0f : 0.0f,
                                  bp.normalPath.empty() ? 0.0f : 1.0f, bp.refractionScale, bp.collideGround ? 1.0f : 0.0f,
                                  bp.motion && bp.frameBlend ? bp.motionStrength : 0.0f,  // [motionblend]
+                                 fadeOver, 0, 0, 0,                                      // [cardfade]
                                  // (lit smoke: lit as a volume; the smoke's shadow: how much it casts)
                                  litSet && litNow ? 1.0f : 0.0f, smokeDensity, smokeSmallLights, shadow ? 1.0f : 0.0f,
                                  // (six-way frames turned upright in the smoke's shadow too, so that it has their shape)
@@ -1764,8 +1836,8 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
                                  // ([smoke air light] lit by the air's own light too: lit smoke's sets, with the switch on)
                                  // ([dustnight] and how much of the night's: the ground's dust a share)
                                  litSet && litNow && airLight ? (bp.groundDust ? std::clamp(dustNight, 0.02f, 1.0f) : 1.0f) : 0.0f, 0};
-    // (the unlit pipelines read the first 28)
-    device_->SetConstants(1, constants, litSet || shadow ? sizeof constants : 28 * sizeof(float));
+    // (the unlit pipelines read the first 32)
+    device_->SetConstants(1, constants, litSet || shadow ? sizeof constants : 32 * sizeof(float));
     device_->SetTexture(0, bp.texture);
     device_->SetTexture(1, bp.ramp);
     device_->SetTexture(4, bp.normals);

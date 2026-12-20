@@ -905,6 +905,7 @@ class World {
   // map opened); modern look; off by default. `rayLightSize`: a light's own size as a share of its radius (its flash
   // is not shadowed by what lies inside that ball: the wreck a fire burns in), `rayBeamSize` a lamp's beam's.
   bool rayLightShadows = false;
+  float cardFade = 0;  // [cardfade] (particles.h, Particles::cardFade; viewer --card-fade)
   float rayLightGroups = 0;  // [lightgroups] (Lights::groupShare while they are on; viewer --ray-light-groups)
   int rayLightRays = 4;
   float rayLightSize = 0.2f, rayBeamSize = 0.02f;
