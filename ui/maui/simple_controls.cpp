@@ -434,10 +434,11 @@ int l_Movie_GetNumFrames(lua_State* L) {
 // film's clock moved on by hand, whatever the control's state (tests: a step of some seconds, as after a stall).
 int l_MovieStep(lua_State* L) {
   Movie* c = CheckControl<Movie>(L, 1);
+  c->decoder.Finish();
   const int before = c->decoder.Converted();
   const uint64_t serial = c->decoder.Picture().serial;
   c->decoder.Advance(luaL_checknumber(L, 2));
-  c->decoder.Ended();  // (a big film's step runs on its own thread: waited for)
+  c->decoder.Finish();  // (a big film's step runs on its own thread: waited for)
   lua_pushnumber(L, c->decoder.Converted() - before);
   lua_pushboolean(L, c->decoder.Picture().serial != serial);
   return 2;

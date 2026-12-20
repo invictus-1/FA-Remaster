@@ -1,5 +1,6 @@
 #include "draw/movie.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>  // (pl_mpeg.h names FILE before it includes stdio.h)
 #include <filesystem>
@@ -108,7 +109,6 @@ bool MovieDecoder::Open(std::string bytes) {
 }
 
 bool MovieDecoder::OpenFile(const std::string& hostPath, uint64_t size) {
-  Close();
   if (size == 0 || size > 0x7fffffffu) return false;  // (pl_mpeg keeps a file's places in a long)
 #ifdef _WIN32
   std::FILE* file = _wfopen(std::filesystem::path(std::u8string(hostPath.begin(), hostPath.end())).c_str(), L"rb");
@@ -122,6 +122,7 @@ bool MovieDecoder::OpenFile(const std::string& hostPath, uint64_t size) {
     std::fclose(file);
     return false;
   }
+  Close();  // (only now: a file that cannot be read leaves the movie open so far as it is, as a failed read always did)
   return Start(plm_create_with_file(file, 1), SofdecFrames(head));  // (the stream closes the file)
 }
 
@@ -154,6 +155,8 @@ bool& MovieDecoder::Waits() {
   return waits;
 }
 
+void MovieDecoder::Finish() { Collect(); }
+
 bool MovieDecoder::Busy() {
   if (Waits() || !worker_.joinable()) return false;
   std::lock_guard<std::mutex> lock(lock_);
@@ -167,11 +170,11 @@ bool MovieDecoder::Advance(double seconds) {
   const uint64_t before = picture_.serial;
   if (ahead_) {
     if (Busy()) {
-      owedSeconds_ += seconds;
+      owedSeconds_ = std::min(owedSeconds_ + seconds, kOwedSeconds);
       return false;
     }
     Collect();
-    seconds += owedSeconds_, owedSeconds_ = 0;
+    seconds = std::max(seconds, std::min(seconds + owedSeconds_, kOwedSeconds)), owedSeconds_ = 0;
     {
       std::lock_guard<std::mutex> lock(lock_);
       stepSeconds_ = seconds, stepDue_ = true, stepping_ = true;
