@@ -1442,7 +1442,8 @@ int main(int argc, char** argv) {
           if (prepared.state) lua_setgcthreshold(prepared.state->L(), 0);
           prepared.aheadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
           // And the factions' "IN TRANSIT" covers decoded (FAF's StopLoadingDialog lays the profile's LoadingFaction's
-          // over the screen, gamemain.lua: 4-6 ms in the game's first frame at 4K; draw.h DecodeTexturesAhead).
+          // over the screen, gamemain.lua: 4-6 ms in the game's first frame at 4K; draw.h DecodeTexturesAhead); our own
+          // cover is asked for by the loading screen itself, ui/data/hook/lua/ui/game/gamemain.lua).
           t0 = std::chrono::steady_clock::now();
           const std::vector<std::string> covers = vfs.FindFiles("/textures/ui/common", "*_load.dds");
           ui::DecodeTexturesAhead(&vfs, covers);

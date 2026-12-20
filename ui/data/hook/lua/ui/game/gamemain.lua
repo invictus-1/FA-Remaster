@@ -422,6 +422,10 @@ do
                                 if has then
                                     if not IsDestroyed(under) then under:Destroy() end
                                     under = false
+                                    -- (the still is the cover after the load too, below: read and decoded ahead on
+                                    -- another thread while the film plays. Never drawn under a film that has its
+                                    -- picture at once, it was first read in the game's first frame: 70-75 ms of it)
+                                    if rawget(_G, 'moho64ui_PrefetchTextures') then moho64ui_PrefetchTextures({ picture }) end
                                     RemasterLoadScreen.stillLeft = math.max(converted, 1)
                                 end
                             end
