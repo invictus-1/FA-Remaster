@@ -353,8 +353,19 @@ void Window::SetMode(bool full, int width, int height, const Screen* on) {
     return;
   }
   KeepMouseInside(false);
+  const bool wasFull = fullScreen;
   fullScreen = false;
   SDL_SetWindowFullscreen(w, false);
+  // X11: the window manager gives the frame back a moment after the full screen is left. A place set before SDL knows its
+  // size lands a title bar's height too low, and lower at every Alt+Enter (seen on Zorin, 2026-12-20). 0.2 s at most.
+  const char* driver = SDL_GetCurrentVideoDriver();
+  if (wasFull && driver && !std::strcmp(driver, "x11")) {
+    SDL_SyncWindow(w);
+    for (int i = 0, top = 0; i < 40 && (!SDL_GetWindowBordersSize(w, &top, nullptr, nullptr, nullptr) || top <= 0); ++i) {
+      SDL_PumpEvents();
+      SDL_Delay(5);
+    }
+  }
   SDL_SetWindowSize(w, width > minWidth ? width : minWidth, height > minHeight ? height : minHeight);
   if (windowed_.known) SDL_SetWindowPosition(w, windowed_.x, windowed_.y);
   else SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);

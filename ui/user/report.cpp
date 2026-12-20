@@ -1851,7 +1851,7 @@ void ReadNoteLine(std::string line, ReportFacts* facts) {
     }
   }
   // (a report without a note says "none (...)": WriteReportInto)
-  if (line.rfind("none (", 0) == 0 && line.back() == ')') line.clear();
+  if (line.rfind("none (the console's remaster_report ", 0) == 0 || line.rfind("none (remaster_report ", 0) == 0) line.clear();
   facts->note = line;
 }
 
