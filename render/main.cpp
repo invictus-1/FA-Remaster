@@ -831,6 +831,8 @@
 //           frame and brought up to the window's size from the frames before, at --fsr's share (without --fsr:
 //           the edges smoothed at the window's own size); sets --msaa 1. --fsr3-bias <n>: the textures' level of
 //           detail beyond the share's (World::temporalMipBias; 0 at first; AMD advises -1)
+// --ground-aniso n  [faraniso] the ground's layers read with at most n anisotropic taps (World::groundAniso; 0, the
+//           sampler's 16, unless given): the ground seen at a low angle a little softer, fewer taps
 // --fsr off|ultra|quality|balanced|performance  the scene drawn at 1/1.3, 1/1.5, 1/1.7 or 1/2 of the window's
 //           width and height and brought up to it by AMD's FSR 1 (upscale.h); or the share itself (0.25..1)
 // --lod-by-scene  [uplod] with an upscaler the models' levels of detail chosen by their size in the smaller picture, as
@@ -1569,6 +1571,7 @@ struct Options {
   int selectAll = -1, selectAllEnd = 1 << 30;  // --select-all
   float shotLight = 1;                  // --shot-light
   int shots = 0;                        // --shots
+  int groundAniso = 0;                  // [faraniso] --ground-aniso
   int shotsFrom = 0;                    // --shots-from (none of --shots' pictures before this frame)
   float levelBand = -1;                 // --level-band (-1: the renderer's)
   std::string animate;                  // --animate: an .sca file of the game's
@@ -2383,6 +2386,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shader-cache") o->shaderCacheDir = v;
     else if (a == "--find") o->find = v;
     else if (a == "--shots") o->shots = atoi(v);
+    else if (a == "--ground-aniso") o->groundAniso = std::clamp(atoi(v), 0, 16);  // [faraniso]
     else if (a == "--shots-from") o->shotsFrom = atoi(v);
     else if (a == "--shot-light") o->shotLight = static_cast<float>(atof(v));  // how strong the light of shots in flight is (0: none; below 0: on and off by turns of 30 frames, to compare)
     else if (a == "--animate") {  // <file.sca>[,<fraction>]
@@ -2931,6 +2935,7 @@ int main(int argc, char** argv) {
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
   picture.SetLightGroups(opt.rayLightGroups != 0);  // [lightgroups] (on or off only, as the fade)
   picture.SetGroundLayersCut(opt.layersCut);        // [layercut]
+  picture.SetGroundAnisotropy(opt.groundAniso);     // [faraniso]
   picture.SetSnowBake(opt.snowBake > 0);  // [snowswitch] (the viewer's --snow-bake on or off only: on is the game's 2 texels a unit whatever n; off unless given, as its own drawing)
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again
@@ -3487,6 +3492,7 @@ int main(int argc, char** argv) {
   world.upscale = opt.upscale;
   world.temporalUpscale = opt.fsr3;
   world.temporalMipBias = opt.fsr3Bias;
+  world.groundAniso = opt.groundAniso;  // [faraniso]
   world.upscaleLod = !opt.lodByScene;          // [uplod]
   world.upscaleMipBias = !opt.fsr1NoBias;      // [upmip]
   world.fallWindowSize = !opt.fallSceneSize;   // [fallsize]

@@ -1051,6 +1051,13 @@ float4 Ground(VOut i) {
   // inside such a branch the sampler cannot work the steps out itself; the temporal upscaler's bias, view.h,
   // as steps that much smaller)
   float2 stepX = ddx(xz) * exp2(temporal.x), stepY = ddy(xz) * exp2(temporal.x);
+  // [faraniso] (World::groundAniso) at most temporal.y anisotropic taps: the shorter step lengthened until the longer is no more
+  // than that many times it (the ground seen at a low angle read about as a sampler of that anisotropy would read it)
+  [branch] if (temporal.y > 0) {
+    float sx = dot(stepX, stepX), sy = dot(stepY, stepY), most = temporal.y * temporal.y;
+    if (sx > sy * most) stepY *= sqrt(sx / (most * max(sy, 1e-20)));
+    else if (sy > sx * most) stepX *= sqrt(sy / (most * max(sx, 1e-20)));
+  }
 #ifdef GROUND_MORE
   // [ground mud] the mask's weight here, read once a pixel where the layers' masks are (not moved by the relief); the relief
   // close by mostly filled where it is mud. [rain ground] the slow patches the ground soaks in.

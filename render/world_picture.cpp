@@ -146,6 +146,7 @@ struct WorldPicture::Impl {
   bool smokeEdgeFade = true;                // SetSmokeEdgeFade [cardfade]
   bool lightGroups = true;                // SetLightGroups [lightgroups]
   bool layersCut = true;                // SetGroundLayersCut [layercut]
+  int groundAniso = 0;                  // SetGroundAnisotropy [faraniso]
   bool particlesKept = true;           // SetParticlesKept [keepdefault]
   bool remasteredEffects = true;       // SetRemasteredEffects
   float effectsQuality = 1;            // SetEffectsQuality
@@ -422,6 +423,7 @@ struct WorldPicture::Impl {
       bool smokeEdgeFade = true;           // [cardfade]
       bool lightGroups = true;           // [lightgroups]
       bool layersCut = true;           // [layercut]
+      int groundAniso = 0;             // [faraniso]
       bool particlesKept = true;      // [keepdefault]
       float effectsQuality = 1, upscale = 1, dayStart = -1;
       Lens lens;
@@ -1356,6 +1358,7 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.smokeEdgeFade = smokeEdgeFade;  // [cardfade]
   s.lightGroups = lightGroups;  // [lightgroups]
   s.layersCut = layersCut;  // [layercut]
+  s.groundAniso = groundAniso;  // [faraniso]
   s.particlesKept = particlesKept;  // [keepdefault]
   s.remasteredEffects = remasteredEffects;
   s.effectsQuality = effectsQuality;
@@ -1404,6 +1407,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.cardFade = s.smokeEdgeFade ? kSmokeEdgeFade : 0;  // [cardfade]
     w.rayLightGroups = s.lightGroups ? kLightGroupShare : 0;  // [lightgroups]
     w.layersCut = s.layersCut;  // [layercut]
+    w.groundAniso = s.groundAniso;  // [faraniso]
     w.particles.keepOnCard = s.particlesKept;  // [keepdefault]
     w.effectsLook = s.remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
     w.effectsQuality = s.effectsQuality;
@@ -2140,6 +2144,7 @@ void WorldPicture::Impl::GiveSettings(World& w) const {
   w.cardFade = smokeEdgeFade ? kSmokeEdgeFade : 0;  // [cardfade]
   w.rayLightGroups = lightGroups ? kLightGroupShare : 0;  // [lightgroups]
   w.layersCut = layersCut;  // [layercut]
+  w.groundAniso = groundAniso;  // [faraniso]
   w.particles.keepOnCard = particlesKept;  // [keepdefault]
   w.effectsLook = remasteredEffects ? World::EffectsLook::Remastered : World::EffectsLook::Original;
   w.effectsQuality = effectsQuality;
@@ -2345,6 +2350,7 @@ void WorldPicture::SetSnowBake(bool on) { impl_->snowBake = on; }  // [snowswitc
 void WorldPicture::SetSmokeEdgeFade(bool on) { impl_->smokeEdgeFade = on; }  // [cardfade]
 void WorldPicture::SetLightGroups(bool on) { impl_->lightGroups = on; }  // [lightgroups]
 void WorldPicture::SetGroundLayersCut(bool on) { impl_->layersCut = on; }  // [layercut]
+void WorldPicture::SetGroundAnisotropy(int taps) { impl_->groundAniso = std::clamp(taps, 0, 16); }  // [faraniso]
 void WorldPicture::SetParticlesKept(bool on) { impl_->particlesKept = on; }  // [keepdefault]
 
 void WorldPicture::SetRemasteredEffects(bool on) { impl_->remasteredEffects = on; }

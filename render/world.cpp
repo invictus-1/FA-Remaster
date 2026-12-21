@@ -2264,6 +2264,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width)) + temporalMipBias;
   else if (upscaleMipBias && sceneWidth < width)  // [upmip] (FSR 1: the textures read for the window's size too)
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width));
+  c.temporal[1] = groundAniso > 0 ? static_cast<float>(groundAniso) : 0.0f;  // [faraniso] (the ground's taps at most)
   if (softShadows && look == Look::Modern) {  // (soft shadows: on, how the edges grow, how far casters are looked for, the widest edge)
     c.softShadows[0] = 1;
     c.softShadows[1] = sunSize;
