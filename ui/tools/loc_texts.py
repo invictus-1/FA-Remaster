@@ -38,19 +38,29 @@ def unquote(s):
 
 def texts_of(source):
     """(line, text, the call it stands in or '', the field it is given to or '') for each string, literals joined by .. as one."""
-    toks, line = [], 1
+    toks, line, tables = [], 1, set()
     for m in TOKEN.finditer(source):
         kind, s = m.lastgroup, m[0]
         if kind not in ("comment", "space"):
             toks.append((kind, s, line))
+        elif "[texts]" in s:  # a table whose texts go through LOC where they are shown: the comment stands at its brace
+            tables.add(len(toks) - 1 if toks and toks[-1][1] == "{" else len(toks))
         line += s.count("\n")
-    out, calls, i = [], [], 0
+    out, calls, i, braces, table_at = [], [], 0, 0, None
     while i < len(toks):
         kind, s, at = toks[i]
         if s == "(":
             calls.append(toks[i - 1][1] if i and toks[i - 1][0] == "name" else "")
         elif s == ")" and calls:
             calls.pop()
+        elif s == "{":
+            braces += 1
+            if i in tables:
+                table_at = braces
+        elif s == "}":
+            if table_at == braces:
+                table_at = None
+            braces -= 1
         elif kind in ("string", "long"):
             field = toks[i - 2][1] if i > 1 and toks[i - 1][1] == "=" and toks[i - 2][0] == "name" else ""
             before = toks[i - 1][1] if i else ""
@@ -62,7 +72,11 @@ def texts_of(source):
             joined = before == ".." or (i + 1 < len(toks) and toks[i + 1][1] == "..")
             compared = before in ("==", "~=") or (i > 1 and before == "=" and toks[i - 2][1] in ("=", "~")) or (
                 i + 2 < len(toks) and toks[i + 1][1] in ("=", "~") and toks[i + 2][1] == "=")
-            out.append((at, text, before if after_name else (calls[-1] if calls else ""), field, joined, compared))
+            named = i > 2 and before == "=" and toks[i - 2][1] == "]"  # keyDescriptions['...'] = '...'
+            call = before if after_name else (calls[-1] if calls else "")
+            if (table_at or named and "keyDescriptions" in source) and looks_like_text(text):
+                call = "LOC"
+            out.append((at, text, call, field, joined, compared))
         i += 1
     return out
 
@@ -76,9 +90,10 @@ def looks_like_text(t):
 
 
 # Where a text goes through LOC on its way to the screen: LOC itself, the game's helpers that call it, and the fields that
-# such a helper is given. A text of ours anywhere else is written LOC("..."); --loose names those that are not.
+# such a helper is given. A text of ours anywhere else is written LOC("..."), or stands in a
+# table marked with the comment [texts] whose reader calls LOC; --loose names those that are not.
 LOC_CALLS = {"LOC", "LOCF", "CreateText", "CreateButton", "CreateButtonStd", "CreateButtonWithDropshadow", "QuickDialog", "ShowInfoDialog",
-             "AddControlTooltipManual", "CreateInputDialog", "CreateMouseoverDisplay"}
+             "AddControlTooltipManual", "CreateInputDialog", "CreateMouseoverDisplay", "Header", "Section"}
 LOC_FIELDS = {"title", "tip", "text", "label", "help", "description", "value_text", "value_help", "body"}
 # Not for translators: the menu's battle, the list of news (it changes every day), the lab's own tools.
 NOT_THEIRS = ("menuflight/", "lua/whatsnew.lua", "lua/retest.lua", "lua/inspector.lua")

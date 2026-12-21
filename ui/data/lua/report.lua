@@ -115,12 +115,12 @@ function Write(note, asked)
         -- (the Desktop said as such; any other folder as it is: the reports folder where the system names no Desktop)
         local folder = Folder(file)
         local onDesktop = string.find(string.lower(folder), "[/\\]desktop$") ~= nil
-        head, name = onDesktop and "The report is on your Desktop:" or "The report is written:", FileName(file)
-        rest = (onDesktop and "" or ("It is in " .. folder .. ". ")) ..
-            "Send this file to us. It holds this game's log and recording, " .. (pictured and "a picture of the game's screen, " or "") ..
-            "your settings and a description of your PC. Nothing was sent anywhere."
+        head, name = onDesktop and LOC("The report is on your Desktop:") or LOC("The report is written:"), FileName(file)
+        rest = (onDesktop and "" or (string.format(LOC("It is in %s."), folder) .. " ")) ..
+            (pictured and LOC("Send this file to us. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.")
+                or LOC("Send this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere."))
     else
-        head, name, rest = "The report could not be written:", "", tostring(why)
+        head, name, rest = LOC("The report could not be written:"), "", tostring(why)
     end
     LOG("moho64ui: a report by hand: " .. tostring(file or ("none (" .. tostring(why) .. ")")))
     if Controls.told and not IsDestroyed(Controls.told) then Controls.told:Destroy() end

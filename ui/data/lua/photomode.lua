@@ -195,7 +195,7 @@ local function MakePanel()
     LayoutHelpers.AtLeftTopIn(c.take, panel, 0, top)
     c.take.OnClick = function(self)
         local ok, why = moho64ui_PhotoModeTake()
-        if not ok then c.note:SetText("No photo: " .. tostring(why)) end
+        if not ok then c.note:SetText(string.format(LOC("No photo: %s"), tostring(why))) end
     end
     local barBack = Bitmap(panel)
     barBack:SetSolidColor('ff202830')

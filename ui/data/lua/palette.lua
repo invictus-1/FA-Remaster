@@ -278,7 +278,7 @@ end
 local function DetailOf(e)
     if e.kind == 'action' then return e.category end
     if e.kind == 'option' then
-        local where = "Options > " .. e.tab .. (e.section and (" > " .. e.section) or "")
+        local where = LOC("<LOC _Options>") .. " > " .. e.tab .. (e.section and (" > " .. e.section) or "")
         if e.value then return where .. "  |  " .. e.value end
         return where
     end
@@ -478,7 +478,7 @@ local function Make()
     title:DisableHitTest()
     local keyHint = UIUtil.CreateText(panel, "", 12, UIUtil.bodyFont)
     local ownKey = import("/lua/keymap/keymapper.lua").GetKeyLookup()['remaster_palette']
-    keyHint:SetText(ownKey and (KeyName(ownKey) .. " opens and closes it") or "")
+    keyHint:SetText(ownKey and (string.format(LOC("%s opens and closes it"), KeyName(ownKey))) or "")
     keyHint:SetColor(dimColor)
     LayoutHelpers.AtRightTopIn(keyHint, panel, pad, pad)
     keyHint:DisableHitTest()

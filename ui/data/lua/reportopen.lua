@@ -31,7 +31,7 @@ function RowText(file)
     local most = file.replay and 44 or 28
     if string.len(note) > most then note = string.sub(note, 1, most - 3) .. "..." end
     if note ~= "" then text = text .. " - " .. note end
-    if not file.replay then text = text .. " - no game in it" end
+    if not file.replay then text = text .. " - " .. LOC("no game in it") end
     return text
 end
 
@@ -142,8 +142,9 @@ function Choose(menu)
     files = files or {}
     State.files = files
     if table.getn(files) == 0 then
-        return Box("No report was found " .. (place and "in " .. place .. "." or LOC("on your Desktop.")), "",
-            "A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes " .. (place and LOC("into that folder") or LOC("onto the Desktop")) .. ". Put one there to open it.")
+        return Box(place and string.format(LOC("No report was found in %s."), place) or LOC("No report was found on your Desktop."), "",
+            place and LOC("A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes into that folder. Put one there to open it.")
+                or LOC("A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes onto the Desktop. Put one there to open it."))
     end
     local rows = {}
     for i, file in files do
@@ -151,7 +152,7 @@ function Choose(menu)
         local name = file.name
         table.insert(rows, { text = RowText(file), onClick = file.replay and function() Open(name, menu) end or nil })
     end
-    return Box(place and "Open a report from " .. place .. ":" or LOC("Open a report from your Desktop:"), "", LOC("Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there."), rows)
+    return Box(place and string.format(LOC("Open a report from %s:"), place) or LOC("Open a report from your Desktop:"), "", LOC("Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there."), rows)
 end
 
 -- In a replay's first frame (ui/data/hook/lua/ui/game/gamemain.lua): when this replay is the report opened last, it

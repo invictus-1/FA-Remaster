@@ -216,7 +216,7 @@ function Open()
     end
     local ok, why = moho64ui_FollowCamSet(unit:GetEntityId())
     if not ok then
-        Say("It cannot follow that unit: " .. tostring(why))
+        Say(string.format(LOC("It cannot follow that unit: %s"), tostring(why)))
         return false
     end
     State.open = true

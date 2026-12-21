@@ -85,12 +85,12 @@ do
         do
             local keys, why = moho64ui_OriginalKeyBindings()
             if not keys or not keys.UserKeyMap then
-                UIUtil.QuickDialog(popup, "There are no FAF key bindings to import" .. (why and (": " .. why) or "."),
+                UIUtil.QuickDialog(popup, why and string.format(LOC("There are no FAF key bindings to import: %s"), why) or LOC("There are no FAF key bindings to import."),
                     "<LOC _Ok>", nil, nil, nil, nil, nil, true, { escapeButton = 1, enterButton = 1, worldCover = false })
                 return
             end
             UIUtil.QuickDialog(popup,
-                string.format("Replace all key bindings with the %d of your FAF profile \"%s\"?",
+                string.format(LOC("Replace all key bindings with the %d of your FAF profile \"%s\"?"),
                     table.getsize(keys.UserKeyMap), tostring(keys.Name or "?")),
                 "<LOC _Yes>", function()
                     RemasterImportOriginalKeyBindings(keys)

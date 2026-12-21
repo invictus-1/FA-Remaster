@@ -72,7 +72,7 @@ function DoGameResult(armyIndex, result)
                     nil,
                     LOC("Click an army's name in the score list to see through its eyes"))
             end)
-            if not announced then print("You now watch the whole map") end
+            if not announced then print(LOC("You now watch the whole map")) end
         else
             RemasterWatchAfterDefeat.state = 'kept'
             if GetFocusArmy() ~= -1 then RemasterOwnChange = false end  -- (the view was not freed: nothing of ours to keep back)

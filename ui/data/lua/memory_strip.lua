@@ -181,37 +181,37 @@ function Lines(e, now, advice)
     local needed, ahead = Needed(e)
     local card = now and now.total or nil
     local budget = now and now.budget and now.budget > 0 and now.budget < now.total and now.budget or card
-    local head = "Graphics memory, estimated for a large late game: about " .. GB(needed)
-    if e.margin > 0 then head = head .. string.format(" (+/- %.1f)", e.margin / 1024) end
-    if card then head = head .. " of the card's " .. GB(card) end
+    local about = GB(needed) .. (e.margin > 0 and string.format(" (+/- %.1f)", e.margin / 1024) or "")
+    local head = card and string.format(LOC("Graphics memory, estimated for a large late game: about %s of the card's %s"), about, GB(card))
+        or string.format(LOC("Graphics memory, estimated for a large late game: about %s"), about)
     local over = card ~= nil and needed > card
     table.insert(lines, { text = head, over = over })
     local parts, unmeasured = {}, {}
     for _, p in e.parts or {} do
         if p.mb > 0 and p.id ~= 'made_ahead' then table.insert(parts, p) end
-        if p.mb <= 0 and not p.measured then table.insert(unmeasured, p.name) end
+        if p.mb <= 0 and not p.measured then table.insert(unmeasured, LOC(p.name)) end
     end
     table.sort(parts, function(a, b) return a.mb > b.mb end)
     local largest = {}
-    for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, parts[i].name .. " " .. GB(parts[i].mb)) end
-    if table.getn(largest) > 0 then table.insert(lines, { text = "Largest: " .. table.concat(largest, ", ") }) end
+    for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, LOC(parts[i].name) .. " " .. GB(parts[i].mb)) end
+    if table.getn(largest) > 0 then table.insert(lines, { text = string.format(LOC("Largest: %s"), table.concat(largest, ", ")) }) end
     if ahead > 0 then
-        table.insert(lines, { text = "Plus up to " .. GB(ahead) .. " made ahead while there is room (never over the card).", dim = true })
+        table.insert(lines, { text = string.format(LOC("Plus up to %s made ahead while there is room (never over the card)."), GB(ahead)), dim = true })
     end
     if table.getn(unmeasured) > 0 then
-        table.insert(lines, { text = "Not counted yet (not free): " .. table.concat(unmeasured, ", "), dim = true })
+        table.insert(lines, { text = string.format(LOC("Not counted yet (not free): %s"), table.concat(unmeasured, ", ")), dim = true })
     end
     if over then
         local tips = {}
         for i = 1, math.min(3, table.getn(advice or {})) do
             local a = advice[i]
-            table.insert(tips, a.title .. " " .. a.value .. " (" .. GB(a.saves) .. ")")
+            table.insert(tips, LOC(a.title) .. " " .. LOC(a.value) .. " (" .. GB(a.saves) .. ")")
         end
-        local text = "Over the card's memory by " .. GB(needed - card) .. "."
-        if table.getn(tips) > 0 then text = text .. " Gives the most back: " .. table.concat(tips, ", ") end
+        local text = string.format(LOC("Over the card's memory by %s."), GB(needed - card))
+        if table.getn(tips) > 0 then text = text .. " " .. string.format(LOC("Gives the most back: %s"), table.concat(tips, ", ")) end
         table.insert(lines, { text = text, over = true })
     elseif budget and needed > budget then
-        table.insert(lines, { text = "It fits the card, but Windows gives the game only " .. GB(budget) .. " of it right now: other programs hold the rest. Close them before a large game.", over = true })
+        table.insert(lines, { text = string.format(LOC("It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game."), GB(budget)), over = true })
     end
     return lines, card, needed
 end
@@ -340,7 +340,7 @@ function Attach(dialog, tabNow, setNow)
                 local lines = Lines(e, now, advice)
                 local rec = Recommendation(set)
                 local offer = rec ~= nil and rec.differs
-                if offer then table.insert(lines, { text = "Recommended for this card: " .. rec.text .. ".", dim = true }) end
+                if offer then table.insert(lines, { text = string.format(LOC("Recommended for this card: %s."), rec.text), dim = true }) end
                 local key = (offer and "use|" or "")
                 for _, l in lines do key = key .. l.text .. "|" end
                 if key ~= shown then

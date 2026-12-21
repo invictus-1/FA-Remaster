@@ -36,8 +36,8 @@ function RemasterShowNotices(parent)
     local count = table.getn(notices)
     RemasterMenuNotice.count = count  -- (how many sentences the box was made from: the menu's watcher shows more)
     for i = 1, math.min(count, 3) do add(notices[i], 'FFE8C048') end
-    if count > 3 then add("And " .. (count - 3) .. " more: see the log.", 'FFE8C048') end
-    add(notices.log and "Details are in the log (click here to hide this):" or "(click here to hide this)", 'FFA0A8B0')
+    if count > 3 then add(string.format(LOC("And %d more: see the log."), count - 3), 'FFE8C048') end
+    add(notices.log and LOC("Details are in the log (click here to hide this):") or LOC("(click here to hide this)"), 'FFA0A8B0')
     if notices.log then add(notices.log, 'FFA0A8B0') end
     local widest, above = 0, false
     RemasterMenuNotice.texts = {}
@@ -102,7 +102,7 @@ function RemasterShowReportLink(parent)
     if RemasterMenuReport.link and not IsDestroyed(RemasterMenuReport.link) then RemasterMenuReport.link:Destroy() end
     local Report = import("/moho64ui/lua/report.lua")
     local ok, key = pcall(Report.KeyText)
-    local text = "Report a Problem" .. ((ok and key) and ("  (" .. key .. ")") or "")
+    local text = LOC("Report a Problem") .. ((ok and key) and ("  (" .. key .. ")") or "")
     local link = RemasterMenuUIUtil.CreateText(parent, text, 14, RemasterMenuUIUtil.bodyFont)
     link:SetColor('FFA0A8B0')
     link:SetDropShadow(true)
@@ -233,7 +233,7 @@ function RemasterShowShaderWork(parent)
         RemasterMenuLayout.AtLeftIn(m.line, parent, 20)
         RemasterMenuLayout.AtBottomIn(m.line, parent, 66)
     end
-    m.text = "Preparing graphics (once after an install or a new build): " .. work.compiled .. " shaders so far"
+    m.text = string.format(LOC("Preparing graphics (once after an install or a new build): %d shaders so far"), work.compiled)
     m.line:SetText(m.text)
     m.line:Show()
     return true

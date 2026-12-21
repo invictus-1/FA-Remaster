@@ -35,7 +35,7 @@ do
             RemasterModDuplicates.notes = RemasterModDuplicates.notes + 1
             -- (the tooltip made again, as the game's row makes it, with the note between the description and the place)
             if group.tooltip then
-                AddTooltip(group.tooltip, mod.title, Dups.Describe(mod, entries) .. '\n\n' .. 'Location: ' .. tostring(mod.location), nil)
+                AddTooltip(group.tooltip, mod.title, Dups.Describe(mod, entries) .. '\n\n' .. string.format(LOC('Location: %s'), tostring(mod.location)), nil)
             end
             -- (the words on the name line, after the author; cut off at the row's icons on the right)
             if group.author and group.check then

@@ -23,10 +23,10 @@ end
 -- this program (ui/data/hook/lua/usercamera.lua); only where the game's files leave them without a name.
 for remasterSpot = 0, 9 do
     if not keyDescriptions['SaveCameraPosition' .. remasterSpot] then
-        keyDescriptions['SaveCameraPosition' .. remasterSpot] = 'Save camera spot ' .. remasterSpot .. ' (remembered for this map)'
+        keyDescriptions['SaveCameraPosition' .. remasterSpot] = string.format(LOC('Save camera spot %d (remembered for this map)'), remasterSpot)
     end
     if not keyDescriptions['RestoreCameraPosition' .. remasterSpot] then
-        keyDescriptions['RestoreCameraPosition' .. remasterSpot] = 'Go to camera spot ' .. remasterSpot
+        keyDescriptions['RestoreCameraPosition' .. remasterSpot] = string.format(LOC('Go to camera spot %d'), remasterSpot)
     end
 end
 if not keyDescriptions['RestorePreviousCameraPosition'] then

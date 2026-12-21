@@ -137,13 +137,13 @@ function Lines(want, current, cardMB, rayTracing, cardMsNow)
     end
     local lines = { LOC("FA Remastered starts with every look at its highest.") }
     if slow then
-        table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. "; 60 frames a second need under 16.7.")
+        table.insert(lines, string.format(LOC("Your graphics card %s; 60 frames a second need under 16.7."), table.concat(card, LOC(" and "))))
     elseif table.getn(card) > 0 then
-        table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. ": a large game at these settings may need more.")
+        table.insert(lines, string.format(LOC("Your graphics card %s: a large game at these settings may need more."), table.concat(card, LOC(" and "))))
     else
         table.insert(lines, LOC("A large game at these settings may need more than your graphics card has."))
     end
-    table.insert(lines, "Recommended for this PC: " .. table.concat(changes, ", ") .. ".")
+    table.insert(lines, string.format(LOC("Recommended for this PC: %s."), table.concat(changes, ", ")))
     table.insert(lines, LOC("You can change this at any time in Options."))
     return lines
 end
