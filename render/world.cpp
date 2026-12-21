@@ -4792,6 +4792,7 @@ void World::ReadFreshKinds(const Frame& frame) {
   std::vector<std::string> fresh;
   for (const FrameUnit& u : frame.units) {
     if (!u.Seen() || u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
+    if (OutsidePlayable(u.position[0], u.position[2])) continue;  // (AddFrame makes no model for it: it would be read again each frame)
     const std::string& id = (*frame.blueprints)[u.blueprint];
     if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
   }

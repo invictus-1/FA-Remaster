@@ -297,6 +297,9 @@ class ModelCache {
   // Reads ahead, on the worker threads, the files of these units' models that are not made yet (their
   // meshes and textures, the remastered ones too), so that making them after takes no reading.
   void Prefetch(const std::vector<std::string>& unitIds);
+  // [freshkinds] Unit, its files read side by side first where its model is not made yet (the frames' thread): for a kind met
+  // outside what World::ReadFreshKinds asks for (one the army does not see, with an effect on it).
+  const Model* UnitTogether(const std::string& blueprintId);
   // The same for blueprint files (a map's props: "/env/evergreen/props/rocks/rock01_prop.bp").
   void PrefetchBlueprints(const std::vector<std::string>& blueprintPaths);
   // [hitches] The next tier made ahead: a unit kind that has just appeared (`unitId`) whose blueprint names what it

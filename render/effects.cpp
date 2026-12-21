@@ -292,7 +292,8 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
     const std::string& blueprint = (*frame.blueprints)[unit->blueprint];
     auto loadModel = [&] {
       if (model) return;
-      model = blueprint.empty() ? nullptr : models_->Unit(blueprint);
+      // ([freshkinds] on a worker, StepOnPool, only models made already are asked for)
+      model = blueprint.empty() ? nullptr : slotsHere_ ? models_->Unit(blueprint) : models_->UnitTogether(blueprint);
       if (remembered) *remembered = model;
     };
     if (drawnMoves && drawnAt) {  // [whitecaps] (where the picture draws it: a ship riding the lifted waves)
@@ -377,7 +378,7 @@ float Effects::DyingWidth(const FrameEffectEvent& event, const Frame& frame) {
   if (event.entity == kNone || !frame.blueprints) return 0;
   auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
   if (unit == frame.units.end() || unit->id != event.entity || !unit->dead || unit->blueprint >= frame.blueprints->size()) return 0;
-  const Model* model = models_->Unit((*frame.blueprints)[unit->blueprint]);
+  const Model* model = models_->UnitTogether((*frame.blueprints)[unit->blueprint]);  // [freshkinds]
   if (!model || !model->ok) return 0;
   const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
   return 0.5f * std::max(size.x, size.z);
