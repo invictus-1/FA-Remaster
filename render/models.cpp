@@ -1463,7 +1463,7 @@ struct ModelCache::MeshesAhead {
   };
   std::unordered_map<std::string, Kept> scms;  // (by ScmKey)
   std::unordered_map<std::string, std::pair<std::string, std::vector<ModelBone>>> bones;  // (by skeleton mesh: whose, its bones)
-  std::unordered_map<std::string, std::vector<std::string>> textures;  // (a wreck's blueprint's textures, by `what`)
+  std::unordered_map<std::string, std::vector<std::string>> textures;  // (a wreck's textures from its blueprint, those it has none of its own for, by `what`)
   // [sidefiles] the small files beside a remastered model Build reads (SideFilesOf), by path: whose, and the text (none:
   // not there); and a factory's finest mesh's own bones ([machinery]), by that mesh: whose, and the bones
   std::unordered_map<std::string, std::pair<std::string, std::optional<std::string>>> side;
@@ -2482,7 +2482,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (pre) meshNote.Append(" (made ahead)");  // [spikes]
     meshNote.End();  // [hitches]
     // a texture that is not there is simply not used (many props have no normal or specular
-    // texture); one a blueprint file names itself and that is missing gets reported
+    // texture); one a blueprint file names itself and that is missing gets reported (where it is drawn with)
     auto texture = [&](std::string name, bool named, gfx::Texture fallback, bool* remastered = nullptr, std::string* used = nullptr, bool make = true) {
       // (an effect's mesh, as a nuke's ball of fire: in the remastered look the visuals track's
       // texture of that path where it has made one, effect_files.h; for an effect entity's or a script
@@ -2512,7 +2512,8 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     else if (!merged && !original && i == 0) lab = "/mods/labvisuals/textures/" + base + "/" + base + "_lab_";
     const bool ours = !lab.empty() && vfs_->Exists(lab + "albedo.dds");
     // [ownskins] (one of them that can be made: the blueprint's own texture, which it is drawn in place of, is not made then.
-    // It was, for every remastered unit: up to 12 MB a unit on the card that nothing ever drew)
+    // It was, for every remastered unit: up to 12 MB a unit on the card, drawn only where the game's own model of it is shown
+    // too, which gets them itself)
     auto lab1 = [&](const char* name) { return ours ? textures_->Get(lab + name, gfx::Texture{}) : gfx::Texture{}; };
     lod.albedo = lab1("albedo.dds"), lod.normals = lab1("normal.dds"), lod.specular = lab1("spec.dds");
     const gfx::Texture named = texture(s.albedo, s.albedoNamed, textures_->White(), &lod.remasteredEffect, nullptr, !lod.albedo);
