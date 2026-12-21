@@ -203,6 +203,9 @@ ForkThread(function()
     check("a time near 16.7 counts as fast enough in the box's words", table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, 17.5), " "),
         table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, nil), " "))
 
+    check("and one past it (19.4 ms, over 16.7 x 1.15) is said", string.find(table.concat(Advice.Lines({ remaster_preset = 3, texture_level = 1, shadow_quality = 3 }, top, 8192, nil, 19.4), " "),
+        "would take about 19 ms a frame", 1, true) ~= nil, true)
+
     -- the first match has checked already (a game begun while the menu still waited): no box
     fresh()
     local Prefs = import("/lua/user/prefs.lua")
