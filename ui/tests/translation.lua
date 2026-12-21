@@ -89,13 +89,14 @@ ForkThread(function()
             check("and not filled in it changes none of the " .. table.getn(before) .. " options' texts", changed, 0)
         end
     end
-    local german, inGerman = 0, 0
-    local texts = moho64ui_Translation('de')
-    for en, tr in texts do
-        german = german + 1
-        if tr ~= "" then inGerman = inGerman + 1 end
+    for _, language in { 'de', 'cn' } do
+        local texts, all, done = moho64ui_Translation(language), 0, 0
+        for en, tr in texts do
+            all = all + 1
+            if tr ~= "" then done = done + 1 end
+        end
+        check("the language " .. language .. " is there in full: " .. all .. " texts", all > 500 and all == done, true)
     end
-    check("German is there in full: " .. german .. " texts", german > 500 and german == inGerman, true)
     -- the Language row shows the language that runs, however the settings spell it
     local shown = 0
     for _, tab in import('/lua/options/optionslogic.lua').GetOptionsData() do
