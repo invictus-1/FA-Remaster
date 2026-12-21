@@ -938,8 +938,14 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
   bp->longestLife = 1;
   for (const Vec3& key : bp->particleLifetime.keys) bp->longestLife = std::max(bp->longestLife, key.y + std::fabs(key.z) * 0.5f);
   bp->textureFile = EffectFile(*vfs_, bp->texturePath, remastered);
-  bp->texture = textures_->Get(bp->textureFile, textures_->White());
-  bp->ramp = bp->rampPath.empty() ? textures_->White() : textures_->Get(EffectFile(*vfs_, bp->rampPath, remastered), textures_->White());
+  // (a picture or a ramp that is named and cannot be had, as in an install with files missing: the emitter is left out, as one
+  // without a blueprint is; drawn with white in its place, each particle was a solid square. One that names none: white, as ever)
+  bp->texture = bp->textureFile.empty() ? textures_->White() : textures_->Get(bp->textureFile);
+  bp->ramp = bp->rampPath.empty() ? textures_->White() : textures_->Get(EffectFile(*vfs_, bp->rampPath, remastered));
+  if (!bp->texture || !bp->ramp) {
+    fprintf(stderr, "render: emitter %s: left out, its %s cannot be had\n", file.c_str(), !bp->texture ? "texture" : "ramp");
+    return bp;
+  }
   bp->normals = bp->normalPath.empty() ? textures_->FlatNormal() : textures_->Get(EffectFile(*vfs_, bp->normalPath, remastered), textures_->FlatNormal());
   if (!bp->sixWayPath.empty()) bp->sixWay = textures_->Get(EffectFile(*vfs_, bp->sixWayPath, remastered), textures_->White());
   if (!bp->motionPath.empty()) bp->motion = textures_->Get(EffectFile(*vfs_, bp->motionPath, remastered), gfx::Texture{});  // [motionblend]
