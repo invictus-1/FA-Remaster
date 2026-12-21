@@ -3099,9 +3099,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
                       std::fabs(o->position.z - g.position.z) < 0.05f && std::fabs(o->heading - g.heading) < 0.01f);
     if (!twin) shown.push_back(&g);
   }
+  if (!shown.empty()) {  // [remkinds] (several kinds about to be placed for the first time, as with a template: together)
+    std::vector<std::string> kinds;
+    for (const Ghost* g : shown)
+      if (kinds.empty() || kinds.back() != g->blueprint) kinds.push_back(g->blueprint);
+    models.PrefetchNew(kinds);
+  }
   for (const Ghost* gp : shown) {
     const Ghost& g = *gp;
-    const Model* model = models.UnitTogether(g.blueprint);  // [freshkinds] (the first time a building is about to be placed)
+    const Model* model = models.Unit(g.blueprint);
     if (!model->ok) continue;
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
@@ -4791,9 +4797,12 @@ void World::ReadFreshKinds(const Frame& frame) {
   CpuTimes::Part("units seen first: their files read ahead");
   std::vector<std::string> fresh;
   for (const FrameUnit& u : frame.units) {
-    if (!u.Seen() || u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
+    if (u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
     if (OutsidePlayable(u.position[0], u.position[2])) continue;  // (AddFrame makes no model for it: it would be read again each frame)
     const std::string& id = (*frame.blueprints)[u.blueprint];
+    // ([remkinds] or only remembered, as AddFrame has it: the enemy's buildings scouted before a save that has just been
+    // loaded, or before the picture's world was made anew - all their kinds are first drawn in one frame)
+    if (!u.Seen() && (u.dead || u.recon == 0xff || !u.SeenBefore() || ((u.recon & 7) != 0 && !IsStructure(u.blueprint, id)))) continue;
     if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
   }
   if (!fresh.empty()) models.Prefetch(fresh);
