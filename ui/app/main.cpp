@@ -197,6 +197,7 @@ std::string shaderCache;
 bool installed = false;
 std::string installProblem;                        // (why this installed copy cannot start; shown in a box)
 std::string installNote;                           // (off Windows: where the game was found and how, for the log)
+std::string installGame;                           // (off Windows: the game's folder found, for the window's icon)
 std::map<std::string, std::string> initFolders;    // (SHGetFolderPath answers for the init file alone)
 std::string soundBook;  // (--sound-book: the remastered sounds' recipes, read again whenever they change)
 std::string shippedShaders;  // (--shipped-shaders: the folder of compiled shaders that came with the build; "" = beside the program)
@@ -452,6 +453,7 @@ int main(int argc, char** argv) {
       faf = found.faf;
       installProblem = found.problem;
       for (const auto& [written, there] : found.maps) hostfs::MapPrefix(written, there);
+      installGame = found.game;
       if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")" + (found.fafHow.empty() ? "" : "; FAF: " + found.fafHow);
 #endif
 #ifdef _WIN32
@@ -1850,6 +1852,7 @@ int main(int argc, char** argv) {
       const size_t slash = o.init.find_last_of("/\\");
       const std::string folder = slash == std::string::npos ? std::string() : o.init.substr(0, slash + 1);
       for (const char* exe : {"ForgedAlliance.exe", "SupremeCommander.exe"}) hooks.iconFrom.push_back(folder + exe);
+      if (!installGame.empty()) hooks.iconFrom.push_back(installGame + "/bin/SupremeCommander.exe");  // (FAF has none of its own yet)
     }
     if (directWindow) {
       hooks.opened = [&](void* handle) {
