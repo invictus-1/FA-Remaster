@@ -34,14 +34,14 @@ int32_t NextChar(std::string_view s, size_t* at) {
   return c;
 }
 
-// The places string.format fills in, as they are written ("%d", "%.1f", "%%"), in order. A % that begins none (as in
-// "50 % of it") is counted in `loose`.
+// The places string.format fills in, as they are written ("%d", "%.1f", "%%"), in order; a blank is a flag to it, so
+// "50 % of it" has the place "% o". A % that begins none (as in "50 % ab" or at the end) is counted in `loose`.
 std::vector<std::string> Places(std::string_view s, int* loose) {
   std::vector<std::string> out;
   for (size_t i = 0; i < s.size(); ++i) {
     if (s[i] != '%') continue;
     size_t j = i + 1;
-    while (j < s.size() && (s[j] == '-' || s[j] == '+' || s[j] == '#')) ++j;
+    while (j < s.size() && (s[j] == '-' || s[j] == '+' || s[j] == ' ' || s[j] == '#')) ++j;
     while (j < s.size() && (std::isdigit(static_cast<unsigned char>(s[j])) || s[j] == '.')) ++j;
     if (j < s.size() && std::string_view("cdiouxXeEfgGqs%").find(s[j]) != std::string_view::npos) {
       out.emplace_back(s.substr(i, j - i + 1));
@@ -62,6 +62,20 @@ std::vector<std::string> Directives(std::string_view s) {
   }
   std::sort(out.begin(), out.end());
   return out;
+}
+
+// A character that shows nothing: a reader of the file would not see that it is there.
+bool Hidden(int32_t c) {
+  return (c >= 0x200B && c <= 0x200F) || c == 0x2028 || c == 0x2029 || (c >= 0x2060 && c <= 0x2064) || c == 0xFEFF || (c >= 0xE0000 && c <= 0xE007F);
+}
+
+// A web address in a text ("https://...", "WWW. ..."): translations come from strangers and send nobody anywhere.
+bool HasAddress(std::string_view s) {
+  if (s.find("://") != std::string_view::npos) return true;
+  for (size_t i = 0; i + 4 <= s.size(); ++i) {
+    if ((s[i] | 0x20) == 'w' && (s[i + 1] | 0x20) == 'w' && (s[i + 2] | 0x20) == 'w' && s[i + 3] == '.') return true;
+  }
+  return false;
 }
 
 // A text as the file writes it (\n, \\) -> as it is; false when a backslash stands before anything else.
@@ -137,8 +151,10 @@ std::string WhyRefused(std::string_view en, std::string_view tr) {
     if (c < 0) return "not UTF-8 text";
     if ((c < 0x20 && c != '\n') || (c >= 0x7F && c < 0xA0)) return "a control character";
     if ((c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)) return "a character that turns the writing direction around";
+    if (Hidden(c)) return "a hidden character";
   }
   if (tr.find("<LOC") != std::string_view::npos) return "a <LOC tag";
+  if (HasAddress(tr) && !HasAddress(en)) return "a web address";
   int enLoose = 0, trLoose = 0;
   const auto enPlaces = Places(en, &enLoose), trPlaces = Places(tr, &trLoose);
   if (enPlaces != trPlaces) return "its places (%s, %d and the like) are not the English text's, in the same order";
@@ -173,7 +189,12 @@ Translation ParseTranslation(std::string_view file) {
     std::string text;
     if (word == "en:") {
       haveEn = Unescape(rest, &en) && !en.empty();
-      if (!haveEn) refuse(line, "no English text, or a backslash that is not \\n or \\\\");
+      if (!haveEn) {
+        refuse(line, "no English text, or a backslash that is not \\n or \\\\");
+      } else if (en.compare(0, 4, "<LOC") == 0) {  // (the game's own texts have such keys, ours never: "<LOC _Yes>Yes" stays the game's)
+        refuse(line, "an English text with a <LOC tag: that is one of the game's own");
+        haveEn = false;
+      }
     } else if (word == "tr:") {
       if (!haveEn) {
         refuse(line, "a translation without its English line before it");
