@@ -1157,6 +1157,14 @@ static float HullSink(const Model* model) {
   return std::clamp(0.35f * beam - keel, 0.0f, std::min(keel, 0.5f * freeboard));
 }
 
+// [lowhull] How low a hull's deck lies over the water as it floats: 0 from a small ship's freeboard on, 1 where the waves run over
+// it (a surfaced submarine): their white on it is torn foam then, not the full line of a ship's side.
+static float LowHull(const Model* model) {
+  if (!(model->deckHeight < 1e29f)) return 0;
+  const float over = model->deckHeight * model->scale - HullSink(model);
+  return std::clamp((0.2f - over) / 0.08f, 0.0f, 1.0f);
+}
+
 void World::ListHull(uint32_t id, const Model* model, Vec3 position, const Quat& orientation, const Ocean::Bob& rode) {
   // (its speed from where it was the frames before, eased)
   HullSeen& seen = hullsSeen_[id];
@@ -1171,7 +1179,7 @@ void World::ListHull(uint32_t id, const Model* model, Vec3 position, const Quat&
   const Vec3 middle = position + Rotate(orientation, (model->boundsMin + model->boundsMax) * (0.5f * model->scale));
   const Vec3 forward = Rotate(orientation, {0, 0, 1});
   water.ocean.AddHull(middle.x, middle.z, forward.x, forward.z, (model->boundsMax.z - model->boundsMin.z) * 0.46f * model->scale,
-                      (model->boundsMax.x - model->boundsMin.x) * 0.46f * model->scale, seen.speed, rode);
+                      (model->boundsMax.x - model->boundsMin.x) * 0.46f * model->scale, seen.speed, rode, LowHull(model));
   // (those not seen for a while forgotten: looked for once in a while, not for every ship of a large navy)
   if (hullsSeen_.size() > 256 && frameStamp_ - hullsSwept_ >= 120) {
     hullsSwept_ = frameStamp_;

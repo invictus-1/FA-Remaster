@@ -74,7 +74,7 @@ cbuffer Ocean : register(b2) {
                            // z [sparkle] how much the steep wave faces looked down on catch the sky (Ocean::nearSparkle)
   float4 oceanLook4;       // [whitecaps] xy how far the foam has drifted (world units, within 4096: its pattern drifts with it); z [hulls] how many hulls
   float4 oceanHulls[72];   // [hulls] what floats in the sea (Ocean::AddHull), three rows each: x, z its middle, its way (x, z); its waterline's
-                           // half length and half beam, its speed, -; its waterline's height there, the slopes it rides (dh/dx, dh/dz), -
+                           // half length and half beam, its speed, how low it lies ([lowhull]); its waterline's height there, the slopes it rides (dh/dx, dh/dz), -
   float4 oceanPatchTurn[2];  // [foampatch] each foam patch's main way in its picture (radians; patches 0-3, 4-7)
   float4 oceanLook5;         // [relief] x how much the waves' faces lit by the sun show in the water's own colour (Ocean::relief);
                              // y [foamgrid] how much the crests are read from the squares shifted by region (0 at the place itself)
@@ -258,6 +258,7 @@ OceanHere OceanAt(float2 xz, float2 dxdx, float2 dxdy, float calm, float tilt) {
 struct OceanHullNear {
   float away, along, speed, waterline, beam;
   float2 outward;
+  float low;         // [lowhull] how low its deck lies over the water (0: a ship's freeboard .. 1: nearly awash, a surfaced submarine)
   float alongUnits;  // [livewash] where along it in world units from its middle (its bow's way +; not clamped)
 };
 OceanHullNear OceanHullAt(float2 xz) {
@@ -266,6 +267,7 @@ OceanHullNear OceanHullAt(float2 xz) {
   o.along = 0;
   o.alongUnits = 0;
   o.speed = 0;
+  o.low = 0;
   o.waterline = 0;
   o.beam = 1;
   o.outward = float2(1, 0);
@@ -287,6 +289,7 @@ OceanHullNear OceanHullAt(float2 xz) {
       o.along = clamp(u / b.x, -1, 1);
       o.alongUnits = u;  // [livewash]
       o.speed = b.z;
+      o.low = b.w;
       o.waterline = c.x + dot(c.yz, d);
       o.beam = b.y;
       float2 g = normalize(grad * sign(float2(u, v)) + 1e-6);
@@ -628,7 +631,7 @@ class Ocean {
   // middle of its waterline, `forwardX`, `forwardZ` its way (any length), its waterline's half length and half beam, its
   // speed (world units a second), the bob it rides (its waterline's height is the water's level plus its rise). Listed
   // anew each frame from Begin on; the kHulls nearest the eye go to the shader (Update).
-  void AddHull(float x, float z, float forwardX, float forwardZ, float halfLength, float halfBeam, float speed, const Bob& bob);
+  void AddHull(float x, float z, float forwardX, float forwardZ, float halfLength, float halfBeam, float speed, const Bob& bob, float low = 0);
   static constexpr int kHulls = 24;
   int Hulls() const { return hullCount_; }  // (those the shader was told of this frame)
 
@@ -746,7 +749,7 @@ class Ocean {
   };
   // [hulls] the hulls listed this frame (AddHull), and how many the shader was told of
   struct Hull {
-    float x, z, fx, fz, halfLength, halfBeam, speed, waterline, slopeX, slopeZ, away;
+    float x, z, fx, fz, halfLength, halfBeam, speed, waterline, slopeX, slopeZ, away, low;
     bool operator==(const Hull&) const = default;  // [unitwork] (its check)
   };
   std::vector<Hull> hulls_;
