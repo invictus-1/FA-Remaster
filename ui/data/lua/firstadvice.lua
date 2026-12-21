@@ -127,24 +127,24 @@ end
 -- is known and past the renderer's "near enough", 16.7 x 1.15), what is recommended (only what would change), and where to change it later.
 function Lines(want, current, cardMB, rayTracing, cardMsNow)
     local card = {}
-    if cardMB and cardMB > 0 then table.insert(card, string.format("has %.0f GB of memory", cardMB / 1024)) end
-    if rayTracing == false then table.insert(card, "does not do ray tracing") end
+    if cardMB and cardMB > 0 then table.insert(card, string.format(LOC("has %.0f GB of memory"), cardMB / 1024)) end
+    if rayTracing == false then table.insert(card, LOC("does not do ray tracing")) end
     local slow = cardMsNow and cardMsNow > kBudgetMs * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
-    if slow then table.insert(card, string.format("would take about %.0f ms a frame at these settings", cardMsNow)) end
+    if slow then table.insert(card, string.format(LOC("would take about %.0f ms a frame at these settings"), cardMsNow)) end
     local changes = {}
     for _, key in kKeys do
         if want[key] ~= current[key] then table.insert(changes, Named(key, want[key])) end
     end
-    local lines = { "FA Remastered starts with every look at its highest." }
+    local lines = { LOC("FA Remastered starts with every look at its highest.") }
     if slow then
         table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. "; 60 frames a second need under 16.7.")
     elseif table.getn(card) > 0 then
         table.insert(lines, "Your graphics card " .. table.concat(card, " and ") .. ": a large game at these settings may need more.")
     else
-        table.insert(lines, "A large game at these settings may need more than your graphics card has.")
+        table.insert(lines, LOC("A large game at these settings may need more than your graphics card has."))
     end
     table.insert(lines, "Recommended for this PC: " .. table.concat(changes, ", ") .. ".")
-    table.insert(lines, "You can change this at any time in Options.")
+    table.insert(lines, LOC("You can change this at any time in Options."))
     return lines
 end
 

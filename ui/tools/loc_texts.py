@@ -2,6 +2,7 @@
 """loc_texts.py - our own texts for translators (GitHub issue 26; the format: ui/user/translation.h).
 
     py ui/tools/loc_texts.py --list                 every text found in ui/data's scripts, with its place
+    py ui/tools/loc_texts.py --loose                strings that look like texts but do not go through LOC as they are
     py ui/tools/loc_texts.py --template OUT.txt     a file to translate: each text with an empty `tr:`
     py ui/tools/loc_texts.py --update ui/data/loc/cn.txt   the texts of today, keeping the translations that still fit;
                                                     those whose English is gone go to the end, as notes
@@ -74,27 +75,103 @@ def looks_like_text(t):
     return " " in t.strip() or re.match(r"^[A-Z][a-z]+", t.strip()) is not None
 
 
+# Where a text goes through LOC on its way to the screen: LOC itself, the game's helpers that call it, and the fields that
+# such a helper is given. A text of ours anywhere else is written LOC("..."); --loose names those that are not.
+LOC_CALLS = {"LOC", "LOCF", "CreateText", "CreateButton", "CreateButtonStd", "CreateButtonWithDropshadow", "QuickDialog", "ShowInfoDialog",
+             "AddControlTooltipManual", "CreateInputDialog", "CreateMouseoverDisplay"}
+LOC_FIELDS = {"title", "tip", "text", "label", "help", "description", "value_text", "value_help", "body"}
+# Not for translators: the menu's battle, the list of news (it changes every day), the lab's own tools.
+NOT_THEIRS = ("menuflight/", "lua/whatsnew.lua", "lua/retest.lua", "lua/inspector.lua")
+NO_TEXT_FIELDS = {"key", "action", "sortby", "why", "Func", "prefKey", "remasterSeenKey"}
+
+
 def collect():
+    """[(file, line, text, reaches LOC as it is, what it stands in)]"""
     found = []
     for f in sorted(glob.glob(os.path.join(DATA, "**", "*.lua"), recursive=True)):
         rel = os.path.relpath(f, DATA).replace("\\", "/")
-        if rel.startswith("menuflight/"):  # (the menu's battle: no texts)
+        if rel.startswith(NOT_THEIRS):
             continue
         with open(f, encoding="utf-8") as h:
             for at, text, call, field, joined, compared in texts_of(h.read()):
-                if call in SILENT or compared or not looks_like_text(text):
+                marked = call == "LOC" or (field in LOC_FIELDS or call in LOC_CALLS and not field)
+                if call in SILENT or compared or field in NO_TEXT_FIELDS or text.startswith("<LOC ") or not re.search(r"[A-Za-z]{2}", text):
                     continue
-                found.append((rel, at, text, call, field, joined))
+                if not (marked and not joined) and (not looks_like_text(text) or re.fullmatch(r"([A-Z][a-z0-9]+){2,}", text)):
+                    continue
+                found.append((rel, at, text, marked and not joined, (field + "=" if field else "") + (call + "()" if call else "") + (" joined" if joined else "")))
     return found
+
+
+def escape(t):
+    return t.replace("\\", "\\\\").replace("\n", "\\n")
+
+
+def read_translation(path):
+    """{English, as the file writes it: translation}, the lines at the file's top that are notes"""
+    have, en, top, in_top = {}, None, [], True
+    with open(path, encoding="utf-8-sig") as h:
+        for line in h.read().split("\n"):
+            line = line.rstrip("\r")
+            if in_top and line.startswith("#"):
+                top.append(line)
+                continue
+            in_top = False
+            if line.startswith("en:"):
+                en = line[3:].removeprefix(" ")
+            elif line.startswith("tr:") and en is not None:
+                if line[3:].strip():
+                    have.setdefault(en, line[3:].removeprefix(" "))
+                en = None
+    return have, top
+
+
+TOP = """# FA Remastered: our own texts, to translate. Text only; save the file as UTF-8.
+# Each text has two lines: en: is the English as the game has it (leave it as it is), tr: is yours. An empty tr: shows the English.
+# \\n is a line break. Keep %d, %s, %.1f and {words} as they are and in the same order.
+# The names of options should read the same wherever they come up.""".split("\n")
+
+
+def write(path, have, top):
+    texts, gone = [], dict(have)
+    for rel, at, text, marked, _ in collect():
+        if marked:
+            texts.append((rel, escape(text)))
+    out, seen, part = list(top), set(), None
+    for rel, en in texts:
+        if en in seen:
+            continue
+        seen.add(en)
+        if rel != part:
+            part = rel
+            out += ["", "# ---- " + rel]
+        out += ["", "en: " + en, ("tr: " + have[en]) if en in have else "tr:"]
+        gone.pop(en, None)
+    if gone:
+        out += ["", "# ---- no longer in the game (notes only; the English may have changed: look above for its new form)"]
+        for en, tr in gone.items():
+            out += ["# was en: " + en, "# was tr: " + tr]
+    with open(path, "w", encoding="utf-8", newline="\n") as h:
+        h.write("\n".join(out) + "\n")
+    done = sum(1 for en in seen if en in have)
+    print(f"{path}: {len(seen)} texts, {done} translated, {len(gone)} no longer in the game")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--loose", action="store_true", help="the strings that look like texts and do not reach LOC as they are")
+    ap.add_argument("--template", metavar="FILE")
+    ap.add_argument("--update", metavar="FILE")
     a = ap.parse_args()
-    if a.list:
-        for rel, at, text, call, field, joined in collect():
-            print(f"{rel}:{at}\t{'JOINED ' if joined else ''}{field + '=' if field else ''}{call + '()' if call else ''}\t{text!r}")
+    if a.list or a.loose:
+        for rel, at, text, marked, where in collect():
+            if marked != a.loose:
+                print(f"{rel}:{at}\t{where}\t{text!r}")
+    if a.template:
+        write(a.template, {}, TOP)
+    if a.update:
+        write(a.update, *read_translation(a.update))
 
 
 if __name__ == "__main__":

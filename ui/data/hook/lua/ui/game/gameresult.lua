@@ -68,9 +68,9 @@ function DoGameResult(armyIndex, result)
             LOG("FA Remastered: Watch after Defeat: the view is free over the whole map")
             local announced = pcall(function()
                 import("/lua/ui/game/announcement.lua").CreateAnnouncement(
-                    "You now watch the whole map",
+                    LOC("You now watch the whole map"),
                     nil,
-                    "Click an army's name in the score list to see through its eyes")
+                    LOC("Click an army's name in the score list to see through its eyes"))
             end)
             if not announced then print("You now watch the whole map") end
         else
