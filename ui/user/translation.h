@@ -30,9 +30,10 @@ constexpr size_t kTranslationMostText = 8000;
 constexpr int kTranslationMostRefusedShown = 40;
 
 // Why a translation may not stand for the English text; "" when it may. Refused: bytes that are no UTF-8, control
-// characters, those that turn the writing direction around and those that show nothing, a <LOC tag, a web address, a %-place
-// or a {word name} the English does not have in the same order and any other % (string.format would fail or show something
-// else), blanks alone, a text many times the English one's length or with more than two line breaks more.
+// characters, those that turn the writing direction around and those that show nothing, a <LOC tag, a web address, an @ or a
+// name with a dot in it ("discord.gg") that the English has not (wide letters count as plain ones), a %-place or a
+// {word name} the English does not have in the same order and any other % (string.format would fail or show something
+// else), blanks of any width alone, a text many times the English one's length or with more than two line breaks more.
 std::string WhyRefused(std::string_view en, std::string_view tr);
 
 Translation ParseTranslation(std::string_view file);

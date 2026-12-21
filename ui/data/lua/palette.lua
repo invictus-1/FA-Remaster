@@ -528,6 +528,7 @@ local function Make()
         elseif keycode == UIUtil.VK_DOWN then Select(State.selected + 1)
         elseif keycode == 33 then Select(1)                           -- Page Up
         elseif keycode == 34 then Select(table.getn(State.rows))      -- Page Down
+        else Edit.OnNonTextKeyPressed(self, keycode, event)           -- a letter past 300 (Chinese, Polish): FAF's field puts it in
         end
     end
     edit.OnCharPressed = function(self, charcode)

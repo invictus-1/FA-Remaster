@@ -182,10 +182,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (msg == WM_SYSKEYUP) break;
       return 0;
     }
-    case WM_CHAR:
-      if (w->keyDownHandled) w->keyDownHandled = false;
-      else key(KeyEventOf(EventType::Char, static_cast<int>(wp), wp));
+    case WM_CHAR: {
+      if (w->keyDownHandled) {
+        w->keyDownHandled = false;
+        return 0;
+      }
+      int code = static_cast<int>(wp);
+      // A character outside the first 65536 (an emoji, a rare Chinese letter) comes in two halves: one character for us.
+      if (code >= 0xd800 && code <= 0xdbff) {
+        w->highSurrogate = code;
+        return 0;
+      }
+      if (code >= 0xdc00 && code <= 0xdfff) {
+        if (!w->highSurrogate) return 0;
+        code = 0x10000 + ((w->highSurrogate - 0xd800) << 10) + (code - 0xdc00);
+      }
+      w->highSurrogate = 0;
+      UiEvent e = KeyEventOf(EventType::Char, code, wp);
+      // AltGr is Ctrl and Alt together to Windows: a character typed with it (@, the euro sign, the Polish letters) is a
+      // plain one, else a text field takes it for a shortcut and drops it. The original clears both too (READ, FA exe
+      // 0x96cdfb), for the codes 32 to 255; ours for every character.
+      if (e.ctrl && e.alt && code >= 32) e.ctrl = e.alt = false;
+      key(e);
       return 0;
+    }
     case WM_SIZE:
       w->NoteWindowed();
       if (wp != SIZE_MINIMIZED && w->callbacks.resized && LOWORD(lp) > 0 && HIWORD(lp) > 0)
@@ -733,7 +753,8 @@ int l_WindowProbe(lua_State* L) {
 }
 // moho64ui_WindowPoke(what [, a, b]): the live window handled as a player's hand or the system would: "size" (its
 // inside set to a x b), "move" (its corner to a, b), "maximize", "restore", "altenter" (the key's own messages),
-// "xbutton" (mouse button 4, or 5 with a = 2, pressed and let go). Nothing in a run without a window.
+// "xbutton" (mouse button 4, or 5 with a = 2, pressed and let go), "char" (a character typed: the code a; with b = 1
+// while AltGr is held, that is Ctrl and Alt). Nothing in a run without a window.
 int l_WindowPoke(lua_State* L) {
   Window* w = g_mainWindow;
   if (!w || !w->Handle()) return 0;
@@ -757,6 +778,13 @@ int l_WindowPoke(lua_State* L) {
     const WPARAM which = MAKEWPARAM(0, a == 2 ? XBUTTON2 : XBUTTON1);
     SendMessageW(hwnd, WM_XBUTTONDOWN, which, 0);
     SendMessageW(hwnd, WM_XBUTTONUP, which, 0);
+  } else if (what == "char") {
+    BYTE before[256] = {}, held[256] = {};  // (this thread's own view of the keys: no other program sees it)
+    GetKeyboardState(before);
+    if (b == 1) held[VK_CONTROL] = held[VK_MENU] = 0x80;
+    SetKeyboardState(held);
+    SendMessageW(hwnd, WM_CHAR, static_cast<WPARAM>(a), 1);
+    SetKeyboardState(before);
   }
   return 0;
 }

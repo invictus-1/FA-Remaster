@@ -863,9 +863,6 @@ tr: Remastered-Grafik auf Stufe „%s“ gesenkt
 en: To keep the game smooth, %s.
 tr: Für ein flüssiges Spiel geändert: %s.
 
-en: and
-tr: und
-
 en: Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster.
 tr: Ihre Grafikkarte braucht weiterhin %.0f ms pro Bild: „Render-Skalierung“ unter Optionen > Remastered kann sie beschleunigen.
 
@@ -1274,6 +1271,9 @@ tr: An: Sonne, Nacht und Wetter von FA Remastered. Aus: das feste Licht der Kart
 
 # ---- lua/firstadvice.lua
 
+en: %s and %s
+tr: %s und %s
+
 en: has %.0f GB of memory
 tr: hat %.0f GB Speicher
 
@@ -1311,6 +1311,9 @@ en: Keep my settings
 tr: Meine behalten
 
 # ---- lua/followcam.lua
+
+en: %s (destroyed)
+tr: %s (zerstört)
 
 en: Close the follow camera
 tr: Verfolgerkamera schließen

@@ -368,6 +368,12 @@ ForkThread(function()
         else
             Button(buttons, 'remaster'):OnClick()
             if case == 'water' then Choose('remaster_goto_section', 5) end
+            if string.find(case, '^remaster_') then  -- (an option's key: its row in view, its tip shown as by the mouse)
+                local _, g = Row('remaster_goto_section')
+                g:ScrollSetTop('Vert', math.max(1, Index(optionslogic.GetOptionsData().remaster and optionslogic.GetOptionsData().remaster.items
+                    or O.options.remaster.items, function(item) return item.key == case end) - 6))
+                Row(case)._label:HandleEvent({ Type = 'MouseEnter' })
+            end
         end
         LOG("options_tabs: left open for the picture: " .. case)
     end

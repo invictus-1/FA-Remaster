@@ -19,7 +19,7 @@
 // letter in the game's decorative faces, which have Latin letters only) comes from the game's Arial,
 // bold when the face is bold, its picture set on the face's own baseline: the stand-in that GDI's
 // font linking gives on Windows. One Arial has not either (Chinese) comes from an installed font of
-// the system that has it.
+// the system that has it; in a Chinese game from the one for its script, on Windows too (SetTextLanguage).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -39,6 +39,12 @@ struct FontMetrics {
 
 // Add the game's font files to the process (once). Logs "adding font file ..." per file.
 void InitFonts(const Vfs* vfs);
+
+// The game's language ("cn", "tw", "us" ...): in a Chinese game the letters the game's fonts lack come from one font made for
+// that script (on Windows Microsoft YaHei or JhengHei, on Linux what fontconfig has for it), so that a word is of one size
+// and weight. Windows' own font linking, the original's way and that of every other language, takes each letter from the first
+// linked font that has it: SimSun's pixel letters, with single ones of another font between them.
+void SetTextLanguage(const std::string& language);
 
 FontMetrics GetFontMetrics(const std::string& family, int size);
 // The width of a UTF-8 string in pixels.

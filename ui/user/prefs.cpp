@@ -7,12 +7,14 @@
 // file is read once, read-only, when ours does not exist yet: its profiles' names, options and key
 // bindings are taken over (ImportPreferences, below).
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/hostfs.h"
@@ -166,13 +168,16 @@ std::string Quote(const std::string& s) {
     if (c == '"' || c == '\\') out += '\\', out += c;
     else if (c == '\n') out += "\\n";
     else if (c == '\r') out += "\\r";
-    else if (c == '\0') out += "\\0";
+    else if (c == '\0') out += "\\000";  // (three digits: a digit after it is not taken into it)
     else out += c;
   }
   return out + "\"";
 }
 
+// (No number at all, 0/0 or 1/0, is written as nil: "-nan(ind)" or "-inf" is a call or a sum of a nil to the next start,
+// and one such value made the whole file unusable, the backup with it after the second save; 2026-12-21.)
 std::string Number(lua_Number v) {
+  if (!std::isfinite(v)) return "nil";
   char buf[40];
   if (v == std::floor(v) && std::fabs(v) < 1e9) std::snprintf(buf, sizeof buf, "%d", static_cast<int>(v));
   else std::snprintf(buf, sizeof buf, "%.9g", static_cast<double>(v));
@@ -217,7 +222,7 @@ void WriteFields(lua_State* L, int idx, int indent, bool topLevel, std::string& 
     lua_pop(L, 1);
     if (lua_type(L, -1) == LUA_TNUMBER) {
       lua_Number k = lua_tonumber(L, -1);
-      if (!(k == std::floor(k) && k >= 1 && k <= n)) keys.push_back({true, k, ""});
+      if (std::isfinite(k) && !(k == std::floor(k) && k >= 1 && k <= n)) keys.push_back({true, k, ""});
     } else if (lua_type(L, -1) == LUA_TSTRING) {
       keys.push_back({false, 0, lua_tostring(L, -1)});
     }
@@ -233,7 +238,7 @@ void WriteFields(lua_State* L, int idx, int indent, bool topLevel, std::string& 
     int t = lua_type(L, -1);
     if (t == LUA_TNUMBER || t == LUA_TSTRING || t == LUA_TBOOLEAN || t == LUA_TTABLE) {
       out += pad;
-      if (k.isNumber) out += "[" + Number(k.num) + "]";
+      if (k.isNumber) out += (topLevel ? "_G[" : "[") + Number(k.num) + "]";
       else if (IsIdentifier(k.str)) out += k.str;
       else if (topLevel) out += "_G[" + Quote(k.str) + "]";
       else out += "[" + Quote(k.str) + "]";
@@ -411,12 +416,25 @@ int ImportPreferences(lua_State* L, const std::string& source, std::string* why)
   return count;
 }
 
+namespace {
+// This start could not read the player's file and could not move it either (CheckPrefsFile: another program held it):
+// what is kept in memory are the defaults, and a save would put them over his settings, a second one over the backup.
+// So nothing is saved until a state has read the file after all (LoadPrefs).
+bool g_prefsHeld = false;
+}  // namespace
+
 void SavePreferencesOf(lua_State* L) {
   UserState* us = UserState::From(L);
   const std::string& file = us->config().prefsFile;
   if (file.empty()) {
     static bool said = false;
     if (!said) Logf(LogLevel::Debug, "moho64ui: SavePreferences: no preferences file, kept in memory");
+    said = true;
+    return;
+  }
+  if (g_prefsHeld) {
+    static bool said = false;
+    if (!said) Logf(LogLevel::Warning, "moho64ui: preferences NOT saved: %s could not be read at the start and is left as it is", file.c_str());
     said = true;
     return;
   }
@@ -496,6 +514,7 @@ bool PrefsFileIsWhole(const std::string& file, std::string* why) {
 // What it did is logged and kept for moho64ui_PrefsNotice. Returns that text (empty: nothing to do).
 std::string CheckPrefsFile(const std::string& file) {
   g_prefsNotice.clear();
+  g_prefsHeld = false;
   if (file.empty()) return {};
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -503,6 +522,8 @@ std::string CheckPrefsFile(const std::string& file) {
   std::string why, kept;
   const bool there = fs::is_regular_file(self, ec);
   if (there) {
+    // (a file another program holds for a moment, a virus scanner or a folder being synchronised: asked again for two seconds)
+    for (int tries = 0; tries < 20 && !hostfs::ReadFile(file); ++tries) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     if (PrefsFileIsWhole(file, &why)) return {};
     char stamp[32] = "";
     const std::time_t now = std::time(nullptr);
@@ -510,10 +531,14 @@ std::string CheckPrefsFile(const std::string& file) {
     kept = file + ".broken_" + stamp;
     ec.clear();
     fs::rename(self, FsPath(kept), ec);
-    if (ec) {  // (it cannot be moved: left alone; this start reads nothing from it, and its saves go the safe way)
+    if (ec) {  // (it cannot be moved: left alone; this start reads nothing from it and saves nothing over it)
+      g_prefsHeld = true;
       Logf(LogLevel::Warning, "moho64ui: the preferences file %s cannot be used (%s) and could not be set aside (%s)", file.c_str(),
            why.c_str(), ec.message().c_str());
-      return {};
+      g_prefsNotice = "Your preferences file is in use by another program: this start uses the defaults and saves no settings, so that "
+                      "yours stay as they are. Close that program and start again.";
+      AddMenuNotice(g_prefsNotice);
+      return g_prefsNotice;
     }
     Logf(LogLevel::Warning, "moho64ui: the preferences file cannot be used (%s): kept as %s", why.c_str(), kept.c_str());
   }
@@ -587,6 +612,7 @@ void LoadPrefs(lua_State* L, const std::string& file) {
     Logf(LogLevel::Warning, "moho64ui: preferences not read: %s", why.c_str());
     return;
   }
+  g_prefsHeld = false;  // (the player's own settings are in this state)
   lua_pushstring(L, kPrefsKey);
   lua_insert(L, -2);
   lua_rawset(L, LUA_REGISTRYINDEX);

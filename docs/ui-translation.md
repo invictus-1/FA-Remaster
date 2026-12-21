@@ -7,10 +7,10 @@ runs in; a text without a translation shows in English.
 
 ## Making one
 
-For Chinese the two files are there already, to be filled in: `ui/data/loc/cn.txt` (Simplified) and `ui/data/loc/tw.txt`
-(Traditional). Any text editor will do. For another language:
+German (`ui/data/loc/de.txt`), Simplified Chinese (`cn.txt`) and Traditional Chinese (`tw.txt`) are complete. No native speaker has
+checked the German and the Traditional Chinese yet: corrections are welcome, in any text editor. For another language:
 
-    py ui/tools/loc_texts.py --template ui/data/loc/de.txt
+    py ui/tools/loc_texts.py --template ui/data/loc/fr.txt
 
 writes every text with an empty place for yours (never over a file that is there already). Save the file as UTF-8.
 
@@ -35,7 +35,7 @@ end of the file as a note, to take over from.
 ## What the game refuses
 
 The file is text and nothing in it is run. A pair is left out, and the log says how many, when the text is not UTF-8, holds
-control characters, marks that turn the writing direction, characters that show nothing or a web address, has other places to
+control characters, marks that turn the writing direction, characters that show nothing, a web address or another name with a dot or an @ that the English has not, has other places to
 fill in than the English or a `%` it does not have, a backslash before anything but `n` or another backslash, a `<LOC` tag (in
 either line), is only blanks, is many times longer than the English, has more than two line breaks more than it, or comes a
 second time. The rules are in `ui/user/translation.h`.

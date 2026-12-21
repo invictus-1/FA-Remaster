@@ -23,6 +23,28 @@ ForkThread(function()
     check("a translated text", t["Frame Rate"], "\229\184\167\231\142\135")
     check("one not translated yet is left out", t["Off"], nil)
     check("a line break and a backslash", t["One\nTwo \\ three"], "Eins\nZwei \\ drei")
+    -- lines of a Chinese game (the hook of /lua/maui/text.lua): every character 10 wide, a Latin one 5
+    do
+        local Text = import("/lua/maui/text.lua")
+        local was = __language
+        local function width(t)
+            local w = 0
+            for c in string.gfind(t, "[%z\1-\127\194-\244][\128-\191]*") do w = w + (string.byte(c) >= 227 and 10 or 5) end
+            return w
+        end
+        local function lines(t, w) return table.concat(Text.WrapText(t, w, width), "|") end
+        local english = lines("The quick brown fox jumps", 60)
+        __language = 'cn'
+        check("Chinese: broken between letters, the last one kept", lines("报告写入桌面吧", 30), "报告写|入桌面|吧")
+        check("no line starts with a full stop", lines("报告写入桌。面", 50), "报告写入|桌。面")
+        check("none ends with an opening bracket", lines("报告写（桌）面", 40), "报告写|（桌）面")
+        check("an English word stays whole, a blank at a line's end goes", lines("使用 Temporal 开启 FSR", 60), "使用 |Temporal 开|启 FSR")
+        check("line breaks are followed", lines("一\n\n二", 60), "一||二")
+        check("a word longer than a line is broken", lines("abcdefghij", 30), "abcdef|ghij")
+        check("an empty text is one empty line", table.getn(Text.WrapText("", 60, width)), 1)
+        __language = was
+        check("every other language as the game does it", lines("The quick brown fox jumps", 60), english)
+    end
     -- what may stand and what not
     check("the same places", One("%d of %s", "%d von %s"), true)
     check("another place: refused", One("%d of %s", "%d von %d"), false)
@@ -54,6 +76,35 @@ ForkThread(function()
     end
     check("the marks beside them (a dash, three dots): not hidden", One("Hello", "Ha \226\128\144 \226\128\166"), true)
     check("a web address: refused", One("Hello", "Hallo https://example.com"), false)
+    -- (2026-12-21, a fresh read: these came through though the notes said that such are refused)
+    local function U(c)
+        local function part(n) return 128 + math.mod(math.floor(c / n), 64) end
+        if c < 2048 then return string.char(192 + math.floor(c / 64), part(1)) end
+        if c < 65536 then return string.char(224 + math.floor(c / 4096), part(64), part(1)) end
+        return string.char(240 + math.floor(c / 262144), part(4096), part(64), part(1))
+    end
+    -- (the whole class, each character of it: Unicode's Default_Ignorable_Code_Point, the separators, Braille's empty cell, the anchors)
+    local taken, tried = "", 0
+    for _, r in { { 0xAD }, { 0x34F }, { 0x61C }, { 0x115F, 0x1160 }, { 0x17B4, 0x17B5 }, { 0x180B, 0x180F }, { 0x200B, 0x200F }, { 0x2028, 0x202E }, { 0x2060, 0x206F },
+        { 0x2800 }, { 0x3164 }, { 0xFE00, 0xFE0F }, { 0xFEFF }, { 0xFFA0 }, { 0xFFF0, 0xFFFB }, { 0x1BCA0, 0x1BCA3 }, { 0x1D173, 0x1D17A }, { 0xE0000, 0xE0FFF } } do
+        for c = r[1], r[2] or r[1] do
+            tried = tried + 1
+            if One("Hello", "Ha" .. U(c) .. "llo") and string.len(taken) < 200 then taken = taken .. string.format(" U+%04X", c) end
+        end
+    end
+    check("every character that shows nothing (" .. tried .. " of them): refused", taken, "")
+    local refused = ""
+    for _, c in { 0xAE, 0x34E, 0x61B, 0x1161, 0x180A, 0x2010, 0x2027, 0x2030, 0x205E, 0x2070, 0x2801, 0x3131, 0x4E2D, 0xFE10, 0xFFA1, 0xFFFD, 0x1F600 } do
+        if not One("Hello", "Ha" .. U(c) .. "llo") then refused = refused .. string.format(" U+%04X", c) end
+    end
+    check("their neighbours, which one sees: taken", refused, "")
+    check("wide blanks alone: refused", One("Hello", U(0x3000) .. U(0x3000) .. U(0xA0)), false)
+    check("a wide blank between words: taken", One("Hello", "Ha" .. U(0x3000) .. "llo"), true)
+    for _, address in { "discord.gg/abc", "evil.com", "Evil.Com/x", U(0xFF57) .. U(0xFF57) .. U(0xFF57) .. U(0xFF0E) .. "evil", "evil" .. U(0xFF0E) .. "com", "ab@cd", "@ab" } do
+        check("an address without www (" .. address .. "): refused", One("Hello", "Hallo " .. address), false)
+    end
+    check("a file the English names too: taken", One("See FA.prefs", "Siehe FA.prefs"), true)
+    check("short forms, numbers and three dots: taken", One("Hello", "z.B. 1.5 GB, 16.7 ... ca.5 usw."), true)
     check("one without the front, in any case: refused", One("Hello", "Hallo wWw.example.com"), false)
     check("a w and a stop: no address", One("Hello", "Hallo ww. www"), true)
     local _, tagged, taggedBad = Read("en: <LOC _Yes>Yes\ntr: Nein\nen: Off\ntr: Aus\n")
@@ -89,13 +140,14 @@ ForkThread(function()
             check("and not filled in it changes none of the " .. table.getn(before) .. " options' texts", changed, 0)
         end
     end
-    local german, inGerman = 0, 0
-    local texts = moho64ui_Translation('de')
-    for en, tr in texts do
-        german = german + 1
-        if tr ~= "" then inGerman = inGerman + 1 end
+    for _, language in { 'de', 'cn', 'tw' } do
+        local texts, all, done = moho64ui_Translation(language), 0, 0
+        for en, tr in texts do
+            all = all + 1
+            if tr ~= "" then done = done + 1 end
+        end
+        check("the language " .. language .. " is there in full: " .. all .. " texts", all > 500 and all == done, true)
     end
-    check("German is there in full: " .. german .. " texts", german > 500 and german == inGerman, true)
     -- the Language row shows the language that runs, however the settings spell it
     local shown = 0
     for _, tab in import('/lua/options/optionslogic.lua').GetOptionsData() do
