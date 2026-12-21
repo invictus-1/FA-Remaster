@@ -122,6 +122,9 @@ float4 PS(VOut i) : SV_Target {
   float reach = 0.006 + hs * (0.03 + 0.15 * excess) + 0.04 * bow * run;
   float white = (1 - smoothstep(reach * 0.2, reach, h)) * smoothstep(0.5, 0.7, torn + 0.15 * excess + 0.08 * rough + 0.1 * bow * run) *
                 saturate(0.15 + 0.6 * rough * windward + 0.8 * bow * run + 0.5 * excess);
+  // [hullflat] (none on what lies level at the water, a submarine's shelf or fin: a hand's height over the water is half a
+  // metre of deck there, and the thin line became one white sheet. From about 37 degrees of slope on as it is)
+  white *= smoothstep(0.2, 0.6, sqrt(saturate(1 - n.y * n.y)));
   if (wet <= 0 && white <= 0) discard;
   float shadow = SunShadow(p, n) * CloudShadow(p);
   float3 sunLight = ToLinear(sunColor) * (lightMultiplier * modern.x);
