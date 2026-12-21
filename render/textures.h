@@ -65,7 +65,8 @@ class TextureCache {
 
   // Files read ahead (virtual paths): read on the worker threads, all together, and kept until
   // ReadFile takes them; what is here already as a texture, or kept, is left out. For the models
-  // seen for the first time in a frame: their files' reading is most of their making.
+  // seen for the first time in a frame: their files' reading is most of their making. [freshkinds] One MakeAhead was asked
+  // for and has not begun is read too, its bytes given to its job, which goes to the front of the queue.
   void Fetch(const std::vector<std::string>& paths);
   // A file's bytes: those read ahead (taken, and so let go of), else read now. Get reads through it,
   // and the models' meshes do.

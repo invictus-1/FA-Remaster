@@ -201,6 +201,11 @@ class World {
   // [bobahead] (the zoomed-out view, 2026-12-13: some 130 ships' sums, 1.2 ms one after another) The bobs RideWaves will ask
   // for in this frame, worked out on the pool before anything asks (Ocean::BobsAhead): the units' of a kind drawn before.
   void RideAhead(const Frame& frame);
+  // [freshkinds] The model files of the unit kinds first seen in this frame, read side by side on the worker threads
+  // (ModelCache::Prefetch) before anything of the frame makes their models: by the effects first (Effects::Update: the
+  // building sites, what hangs on a unit); by AddFrame where the effects were not given these very units just before.
+  void ReadFreshKinds(const Frame& frame);
+  const void* freshKindsOf_ = nullptr;  // (the units it was last asked about, until AddFrame)
   std::vector<Ocean::BobAsk> rideAsks_;
   // [unitwork] (unit_work.cpp) The looks the units' loop (AddFrame) hands each unit to that keep a state of their own and
   // look at nobody else's: the deep tracks; the movement dust; what is on the water (ripples, spray, wakes, what floats);

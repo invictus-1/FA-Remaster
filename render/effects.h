@@ -120,6 +120,9 @@ class Effects {
   // turn, those it is drawn at (true), so that what hangs on its bones (its bow spray, its wake's emitters) follows the hull
   // drawn. None: the game's place.
   std::function<bool(const std::string&, const FrameUnit&, const Model*, Vec3*, Quat*)> drawnAt;
+  // [freshkinds] Asked first of all in each Update: the files of unit kinds first seen in this frame read side by side
+  // (World::ReadFreshKinds), before anything here asks for such a kind's model (an effect hung on it, its building site).
+  std::function<void(const Frame&)> readFreshKinds;
   // [bobahead] Asked once at each Update's start, before any drawnAt (World::RideAhead).
   std::function<void(const Frame&)> aheadOfDrawnAt;
   bool drawnMoves = false;  // [whitecaps] (whether drawnAt is to be asked: the waves lift the sea; set each frame)
