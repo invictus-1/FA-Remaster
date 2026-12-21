@@ -55,16 +55,33 @@ def zig(*args):
     return [sys.executable, "-m", "ziglang", *args]
 
 
-def reached_newer(src, obj):
+def headers_by_name(root):
+    """{file name: [(full name, its time)]} of every header in the tree's source folders"""
+    out = {}
+    for d in ("src", "ui", "render", "third_party"):
+        for at, _, files in os.walk(os.path.join(root, d)):
+            for n in files:
+                if n.endswith((".h", ".hpp", ".inc", ".inl")):
+                    p = os.path.join(at, n)
+                    out.setdefault(n.lower(), []).append((os.path.normcase(os.path.abspath(p)), os.path.getmtime(p)))
+    return out
+
+
+def reached_newer(src, obj, headers=None):
     """True when obj is not there, or older than src or than a file it included when it was compiled (obj + ".d", written by
-    the compiler: -MMD -MF); also when that list is not there or names a file that is gone."""
+    the compiler: -MMD -MF); also when that list is not there or names a file that is gone. `headers` (headers_by_name): also
+    when a header newer than obj has the name of an included one and is not on the list: the compiler may find it first now."""
     try:
         t = os.path.getmtime(obj)
         with open(obj + ".d", encoding="utf-8", errors="replace") as f:
             text = f.read().replace("\\\n", " ")
         # ("object: file file ...": a drive letter's colon has no blank after it; a blank in a name is "\\ ")
         names = text.split(": ", 1)[1].replace("\\ ", "\0").split()
-        return any(os.path.getmtime(os.path.join(ROOT, n.replace("\0", " "))) > t for n in [src, *names])
+        names = [os.path.join(ROOT, n.replace("\0", " ")) for n in [src, *names]]
+        if any(os.path.getmtime(n) > t for n in names):
+            return True
+        have = {os.path.normcase(os.path.abspath(n)) for n in names}
+        return any(at > t and p not in have for n in have for p, at in (headers or {}).get(os.path.basename(n).lower(), ()))
     except (OSError, IndexError):
         return True
 
@@ -131,6 +148,30 @@ class Flags:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"compiler": self.compiler, "objects": self.lines}, f, indent=0, sort_keys=True)
         os.replace(tmp, self.path)
+
+
+AGAIN = []  # what zig was started again for
+
+
+def run_zig(cmd, what, cwd=None):
+    """zig 0.16 on Windows cannot open one of its own files now and then ("file_open Unexpected", another file each time) and
+    gives up. Nothing is wrong with the source then: the same command again, three times at most, and named at the end."""
+    for _ in range(3):
+        began = time.time()
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+        if r.returncode == 0 or "file_open Unexpected" not in r.stderr:
+            break
+        AGAIN.append(what)
+    return r, began
+
+
+def compile_one(job, cwd):
+    """One object, given the time at which its compile began: a file saved while it ran is newer than the object, so the next
+    build compiles it again (the compiler may have read the file before or after)."""
+    r, began = run_zig(job[2], os.path.basename(job[0]), cwd)
+    if r.returncode == 0:
+        os.utime(job[1], (began, began))
+    return r
 
 
 def main():
@@ -295,7 +336,8 @@ def main():
     # its text changes; with a new profile every file), and one compiled with other options than these (Flags).
     profile = os.path.getmtime(a.pgo_use) if a.pgo_use else 0
     flags = Flags(objdir)
-    by_time = [j for j in jobs if (j[0] == stamp and stamp_changes) or reached_newer(j[0], j[1]) or os.path.getmtime(j[1]) < profile]
+    headers = headers_by_name(ROOT)
+    by_time = [j for j in jobs if (j[0] == stamp and stamp_changes) or reached_newer(j[0], j[1], headers) or os.path.getmtime(j[1]) < profile]
     late = set(j[1] for j in by_time)
     by_flags = [j for j in jobs if j[1] not in late and flags.differs(j)]
     todo = by_time + by_flags
@@ -311,7 +353,7 @@ def main():
     failed = []
     flags.forget(todo)
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        futs = {ex.submit(subprocess.run, j[2], capture_output=True, text=True, cwd=ROOT if pgo else None): j for j in todo}
+        futs = {ex.submit(compile_one, j, ROOT if pgo else None): j for j in todo}
         for fu in cf.as_completed(futs):
             r, j = fu.result(), futs[fu]
             if r.returncode != 0:
@@ -320,6 +362,8 @@ def main():
             else:
                 flags.keep(j)
     flags.write()  # (also when a file failed: the ones that compiled are known)
+    if AGAIN:
+        print(f"build_ui: zig could not open one of its own files (file_open Unexpected), compiled again: {', '.join(AGAIN)}")
     if failed:
         sys.exit(f"build_ui: {len(failed)} file(s) failed")
     exe = os.path.join(a.out, "moho64ui.exe" if windows else "moho64ui")
@@ -356,7 +400,9 @@ def main():
         link.append("-Wl,--subsystem,windows")
     elif a.gui:
         print("build_ui: --gui is for Windows only: ignored for target " + str(target))
-    r = subprocess.run(link, capture_output=True, text=True)
+    r, _ = run_zig(link, "the link")
+    if "the link" in AGAIN:
+        print("build_ui: zig could not open one of its own files (file_open Unexpected): linked again")
     if r.returncode != 0:
         sys.exit("build_ui: link failed\n" + r.stderr)
     if windows:  # (a saved game loads after the PC was started again: tools/fixed_base.py)

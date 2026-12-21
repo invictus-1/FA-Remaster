@@ -52,6 +52,28 @@ with tempfile.TemporaryDirectory() as d:
     check("a cut file: nothing known, and no error", f.differs(b), True)
 
 
+# a file saved while its object is being compiled: the object keeps the time of the compile's start, so it is old after
+with tempfile.TemporaryDirectory() as d:
+    s, o = os.path.join(d, "s.cpp"), os.path.join(d, "s.o")
+    open(s, "w").close()
+    work = "import time; time.sleep(1); open(r'%s', 'w').write(' '); time.sleep(1); open(r'%s', 'w').close(); open(r'%s.d', 'w').write('s.o: ' + r'%s')" % (s, o, o, s)
+    check("compiled", build_ui.compile_one((s, o, [sys.executable, "-c", work]), None).returncode, 0)
+    check("a source saved during its compile: old", build_ui.reached_newer(s, o), True)
+    os.utime(s, (1000, 1000))
+    check("(saved before it: not old)", build_ui.reached_newer(s, o), False)
+
+
+# zig's own "file_open Unexpected": the same command again, three times at most; any other failure once
+with tempfile.TemporaryDirectory() as d:
+    n = os.path.join(d, "n")
+    work = "import sys; open(r'%s', 'a').write('x'); k = len(open(r'%s').read()); sys.exit(0 if k > %d else 'error: %s')"
+    for text, good_after, code, runs in (("file_open Unexpected", 2, 0, 3), ("file_open Unexpected", 9, 1, 3), ("no such type", 9, 1, 1)):
+        open(n, "w").close()
+        r, _ = build_ui.run_zig([sys.executable, "-c", work % (n, n, good_after, text)], "x.cpp")
+        check(f"{text}, good after {good_after}: ends with", r.returncode, code)
+        check("   runs", len(open(n).read()), runs)
+
+
 # 2. the real script, dry
 # the files an object included when it was compiled (its .d file): only those make it old
 with tempfile.TemporaryDirectory() as d:
@@ -67,6 +89,11 @@ with tempfile.TemporaryDirectory() as d:
         was = os.path.getmtime(f(n)); os.utime(f(n), (2000, 2000))
         check(n + " newer: " + ("old" if want else "not old, it is not included"), old(), want)
         os.utime(f(n), (was, was))
+    os.makedirs(f("first")); open(f("first/a.h"), "w").close()  # (a header added with an included one's name)
+    byname = {"a.h": [(os.path.normcase(f("a.h")), 1001), (os.path.normcase(os.path.abspath(f("first/a.h"))), 2000)]}
+    check("a header added that has an included one's name: old", build_ui.reached_newer(f("s.cpp"), f("s.o"), byname), True)
+    byname["a.h"][1] = (byname["a.h"][1][0], 500)
+    check("one of that name that was there before: not old", build_ui.reached_newer(f("s.cpp"), f("s.o"), byname), False)
     os.replace(f("a.h"), f("gone.h"))
     check("an included file that is gone: old", old(), True)
 

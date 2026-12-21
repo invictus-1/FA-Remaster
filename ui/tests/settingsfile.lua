@@ -110,6 +110,7 @@ ForkThread(function()
     LOG("TEST note saved file: " .. tostring(Settings.State.last) .. (Settings.State.why and (" (" .. tostring(Settings.State.why) .. ")") or ""))
     check("a box says where", string.find(boxText(), "Your settings are saved on your Desktop:", 1, true) ~= nil, true)
     local box = Settings.Controls.box
+    check("and the file's name, as it was written", up(box) and box.nameText and box.nameText:GetText(), (string.gsub(Settings.State.last or "", "^.*[/\\]", "")))
     if up(box) then
         local frame = GetFrame(0)
         check("the box lies inside the screen", box.Left() >= 0 and box.Top() >= 0 and box.Right() <= frame.Right() and box.Bottom() <= frame.Bottom(), true)
