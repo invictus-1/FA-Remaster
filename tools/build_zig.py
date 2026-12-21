@@ -28,8 +28,8 @@
                                                obj-lto-pgo (obj-pgogen for the training build).
 
 Same sources and flags as CMakeLists.txt (C++20, -ffp-contract=off -fno-fast-math, mimalloc for the Lua heap,
-static link on Windows). Incremental: an object is rebuilt when its source or any header under src/ or
-third_party/ is newer (headers are not tracked per file: touching one header rebuilds everything).
+static link on Windows). Incremental: an object is rebuilt when its source or a header it included last time is newer
+(its .d file, as render/build.py), and when it was compiled with other options than these (its .cmd file).
 """
 import argparse, concurrent.futures as cf, glob, os, platform, subprocess, sys, time
 
@@ -61,6 +61,24 @@ def build_stamp(x86):
     if commit != "no commit" and git("status", "--porcelain", "--untracked-files=no"):
         commit += "+changes"
     return commit + ", built " + time.strftime("%Y-%m-%d %H:%M") + (", x86-64-v2" if x86 else "")
+
+
+def stale(src, obj, cmd):
+    """True when obj must be compiled again: missing, made by another command, older than src or than a header in its .d file"""
+    if not os.path.exists(obj):
+        return True
+    try:
+        t = os.path.getmtime(obj)
+        with open(obj + ".cmd", encoding="utf-8") as f:
+            if f.read() != "\n".join(cmd):
+                return True
+        with open(obj + ".d", encoding="utf-8", errors="replace") as f:
+            text = f.read().replace("\\\n", " ")
+        # "object: header header ..."; a drive letter's colon ("C:\\...") is not the separator
+        names = text.split(": ", 1)[1].replace("\\ ", "\0").split()
+        return os.path.getmtime(src) > t or any(os.path.getmtime(os.path.join(ROOT, n.replace("\0", " "))) > t for n in names)
+    except (OSError, IndexError):  # (no .d or .cmd, a header that is gone)
+        return True
 
 
 def main():
@@ -134,7 +152,7 @@ def main():
         # misses every such function in another (16.6 % of the counts). So the PGO builds compile from ROOT with paths
         # relative to it, and the profile serves any checkout.)
         arg = os.path.relpath(src, ROOT) if pgo else src
-        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *pgo, *flags, "-c", arg, "-o", obj)
+        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *pgo, *flags, "-MMD", "-MF", obj + ".d", "-c", arg, "-o", obj)
         jobs.append((src, obj, cmd))
 
     std_c = ["-std=c99", "-w"]
@@ -163,12 +181,11 @@ def main():
     # the program's own new and delete on mimalloc (src/app/new_delete.cpp; this program only)
     add(os.path.join(ROOT, "src", "app", "new_delete.cpp"), cxxflags + mi_inc + ["-DMOHO64_MIMALLOC=1"], True)
 
-    newest_header = max(os.path.getmtime(h) for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/net/*.h")
-                        for h in glob.glob(os.path.join(ROOT, pat), recursive=True))
-    if a.pgo_use:  # a new profile recompiles every file
-        newest_header = max(newest_header, os.path.getmtime(a.pgo_use))
-    todo = [j for j in jobs if j[0] == stamp_src or not os.path.exists(j[1]) or
-            os.path.getmtime(j[1]) < max(os.path.getmtime(j[0]), newest_header)]
+    # (the build's identity: always; a new profile: every file)
+    profile = os.path.getmtime(a.pgo_use) if a.pgo_use else 0
+    todo = [j for j in jobs if j[0] == stamp_src or stale(*j) or os.path.getmtime(j[1]) < profile]
+    for j in todo:  # (until it has compiled, nothing says what an object there was made of)
+        open(j[1] + ".cmd", "w").close()
     print(f"build_zig: {len(todo)} of {len(jobs)} objects to compile, {a.jobs} jobs, target {target or 'native'}")
     failed = []
     warned = []  # (file, the compiler's text) of the objects that compiled with something to say: <out>/warnings.txt
@@ -179,7 +196,10 @@ def main():
             if r.returncode != 0:
                 failed.append(j[0])
                 sys.stderr.write(f"--- {os.path.relpath(j[0], ROOT)}\n{r.stderr}\n")
-            elif r.stderr.strip():
+                continue
+            with open(j[1] + ".cmd", "w", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(j[2]))
+            if r.stderr.strip():
                 warned.append((os.path.relpath(j[0], ROOT), r.stderr))
     with open(os.path.join(a.out, "warnings.txt"), "w", encoding="utf-8") as wf:
         for name, text in sorted(warned):

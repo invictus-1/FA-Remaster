@@ -17,6 +17,11 @@ well under 1 GB. load() still reads everything into Python objects, for the quer
 import argparse, bisect, collections, itertools, os, struct, subprocess, sys
 from array import array
 
+try:
+    import numpy
+except ImportError:  # (only quicker with it: compare_units' whole beats)
+    numpy = None
+
 UNIT_STATES = [None, "Immobile", "Moving", "Attacking", "Guarding", "Building", "Upgrading", "WaitingForTransport",
                "TransportLoading", "TransportUnloading", "MovingDown", "MovingUp", "Patrolling", "Busy", "Attached",
                "BeingReclaimed", "Repairing", "Diving", "Surfacing", "Teleporting", "Ferrying", "WaitForFerry",
@@ -262,6 +267,12 @@ class Rec:
         else:
             ids = [_U32.unpack_from(data, us * i)[0] for i in range(cnt)]
         return dict(zip(ids, [us * i for i in range(cnt)])), data
+
+    def units_raw(self, t):
+        """the units of beat t as they are in the file"""
+        at, cnt = self.beats[t]
+        self._f.seek(at)
+        return self._f.read(cnt * self.usize)
 
     def air_at(self, t):
         """{unit id: Air} of tick t, the first record of an id winning (load()'s setdefault)"""
@@ -637,10 +648,32 @@ def compare_units(A, B, tol, max_diffs, pairs_before=None):
     qa = [4 + 4 * perm[j] for j in range(4)]
     shown, first_tick = 0, None
     pairs = []  # (tick, unit id, fields) for every unit that differs or exists in one game only
+    # a whole beat at once: with the same units in the same order, those whose records are not the same bytes (the
+    # quaternion in the original's order, as the test unit by unit below); only they are looked at then
+    whole = numpy is not None and same and us % 4 == 0
+    order = [0] + [1 + perm[j] for j in range(4)] + list(range(5, us // 4)) if whole else None
+
+    def unlike(t):  # their ids, or None: not the same units in the same order, look at every one
+        ca, cb = A.beats[t][1], B.beats[t][1]
+        if ca != cb:
+            return None
+        a, b = A.units_raw(t), B.units_raw(t)
+        if len(a) != ca * us or len(b) != cb * us:
+            return None
+        a, b = (numpy.frombuffer(x, dtype="<u4").reshape(ca, us // 4) for x in (a, b))
+        if not numpy.array_equal(a[:, 0], b[:, 0]):
+            return None
+        d = a[:, order] != b
+        if us >= 112:  # (the path delay, Ext's word 19, says nothing outside a formation and is not compared there)
+            d[:, 19] &= (b[:, 24] >> 16) & 0xff != 0
+        return set(a[d.any(axis=1), 0].tolist())
     for t in ticks:
+        only = unlike(t) if whole else None
+        if only is not None and not only and t != ticks[-1]:  # (the last one is read below: its units are counted)
+            continue
         (ua, ra, mka), (ub, rb, mkb) = units(A, t), units(B, t)
         diffs = []
-        for i in sorted(set(ua) & set(ub)):
+        for i in sorted(only if only is not None else set(ua) & set(ub)):
             x, y = ua[i], ub[i]
             if same:
                 if perm == (0, 1, 2, 3):
@@ -738,7 +771,10 @@ def compare_air(A, B, tol, maxn, pairs_before=None):
         return {"first_tick": None, "pairs": []}
     shown, first = 0, None
     pairs = []
+    raw = isinstance(A, Rec) and isinstance(B, Rec) and tol >= 0
     for t in ticks:
+        if raw and A.air[t] == B.air[t]:  # (the same bytes: no field can differ)
+            continue
         xa, xb = A.air_at(t), B.air_at(t)
         for uid in sorted(set(xa) | set(xb)):
             x, y = xa.get(uid), xb.get(uid)
