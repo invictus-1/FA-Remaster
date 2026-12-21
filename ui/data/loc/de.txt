@@ -1,0 +1,1819 @@
+# German (de). Made by the FA Remastered project itself, not yet checked by a native speaker: corrections are welcome.
+#
+# FA Remastered: our own texts, to translate. Text only; save the file as UTF-8.
+# Each text has two lines: en: is the English as the game has it (leave it as it is), tr: is yours. An empty tr: shows the English.
+# \n is a line break. A per cent sign is the word for it or the wide ％. Keep %d, %s and %.1f as they are and in the same order; {words} stay as they are too, but may change places.
+# The names of options should read the same wherever they come up.
+
+# ---- render/world_picture.cpp
+
+en: Textures
+tr: Texturen
+
+en: Made ahead (what the armies may build)
+tr: Im Voraus erstellt (was die Armeen bauen könnten)
+
+en: Map, units and effects
+tr: Karte, Einheiten und Effekte
+
+en: Screen size
+tr: Bildschirmgröße
+
+en: Anti-aliasing (MSAA)
+tr: Anti-Aliasing (MSAA)
+
+en: FSR 3 upscaling
+tr: FSR-3-Upscaling
+
+en: Frame generation
+tr: Frame-Generierung
+
+en: Shadows
+tr: Schatten
+
+en: Soft shadows
+tr: Weiche Schatten
+
+en: Ray tracing
+tr: Raytracing
+
+en: Atmosphere and clouds
+tr: Atmosphäre und Wolken
+
+en: Ground detail
+tr: Bodendetails
+
+en: Weather effects
+tr: Wettereffekte
+
+en: Land outside the map
+tr: Land außerhalb der Karte
+
+# ---- render/weather.cpp
+
+en: Clear
+tr: Klar
+
+en: Fair
+tr: Heiter
+
+en: Cloudy
+tr: Wolkig
+
+en: Overcast
+tr: Bedeckt
+
+en: Rain
+tr: Regen
+
+en: Storm
+tr: Gewitter
+
+en: Fog
+tr: Nebel
+
+en: Snow
+tr: Schnee
+
+en: Showers
+tr: Schauer
+
+# ---- hook/lua/keymap/keydescriptions.lua
+
+en: Show performance statistics
+tr: Leistungsstatistik anzeigen
+
+en: Cinematic camera in replays (on / off)
+tr: Filmische Kamera in Wiederholungen (an / aus)
+
+en: Take a photo of the world at twice the screen size
+tr: Foto der Welt in doppelter Bildschirmgröße aufnehmen
+
+en: Photo mode (open / close)
+tr: Fotomodus (öffnen / schließen)
+
+en: Command palette (search commands, key actions and options)
+tr: Befehlspalette (Befehle, Tastenaktionen und Optionen durchsuchen)
+
+en: Report a problem (writes a report onto your Desktop)
+tr: Problem melden (schreibt einen Bericht auf Ihren Desktop)
+
+en: Replay timeline (show / hide)
+tr: Zeitleiste der Wiederholung (ein- / ausblenden)
+
+en: Replay bookmark: add one at this moment
+tr: Lesezeichen der Wiederholung: in diesem Moment setzen
+
+en: Replay bookmark: jump to the next one
+tr: Lesezeichen der Wiederholung: zum nächsten springen
+
+en: Replay bookmark: jump to the one before
+tr: Lesezeichen der Wiederholung: zum vorigen springen
+
+en: Replay paused: step on 1 beat
+tr: Wiederholung pausiert: 1 Tick weiter
+
+en: Replay paused: step on 10 beats (1 second)
+tr: Wiederholung pausiert: 10 Ticks weiter (1 Sekunde)
+
+en: Unit inspector: what the game knows of the selected unit (open / close)
+tr: Einheiten-Inspektor: was das Spiel über die ausgewählte Einheit weiß (öffnen / schließen)
+
+en: Follow camera on the selected unit (open / close)
+tr: Verfolgerkamera für die ausgewählte Einheit (öffnen / schließen)
+
+en: Radial ping menu (hold, point, let go)
+tr: Radiales Ping-Menü (halten, zeigen, loslassen)
+
+en: Re-test list (open / close)
+tr: Liste der Nachprüfungen (öffnen / schließen)
+
+en: Save camera spot %d (remembered for this map)
+tr: Kameraposition %d speichern (wird für diese Karte gemerkt)
+
+en: Go to camera spot %d
+tr: Zu Kameraposition %d wechseln
+
+en: Go back to where the camera was before a camera spot
+tr: Zurück zur Ansicht vor dem Sprung zu einer Kameraposition
+
+# ---- hook/lua/options/options.lua
+
+en: Off from the next game
+tr: Ab dem nächsten Spiel aus
+
+en: On from the next game
+tr: Ab dem nächsten Spiel an
+
+en: Frame Rate
+tr: Bildrate
+
+en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
+tr: Wie oft ein neues Bild gezeichnet wird. „Vertikale Synchronisation“: im Takt des Monitors, ohne zerrissene Bilder. „Unbegrenzt“: so schnell, wie der PC kann. Eine Zahl: höchstens so viele Bilder pro Sekunde.
+
+en: Vertical Sync
+tr: Vertikale Synchronisation
+
+en: Uncapped
+tr: Unbegrenzt
+
+en: Low Latency
+tr: Niedrige Latenz
+
+en: Fewer frames wait to be shown, so the picture answers the mouse and the keys sooner; on a busy PC a frame may now and then come a refresh late.
+tr: Weniger Bilder warten auf ihre Anzeige, sodass das Bild schneller auf Maus und Tasten reagiert; auf einem ausgelasteten PC kann ab und zu ein Bild einen Bildaufbau zu spät kommen.
+
+en: Remastered Preset
+tr: Remastered-Voreinstellung
+
+en: Sets the remastered looks below together, from Off (the original game's look) to Ultra. Each can still be changed after; Custom leaves them as they are. Season is not one of them: it stays as you chose it at every level, Off too.
+tr: Stellt die Remastered-Optionen unten gemeinsam ein, von „Aus“ (Aussehen des Originalspiels) bis „Ultra“. Jede lässt sich danach noch ändern; „Benutzerdefiniert“ lässt sie, wie sie sind. „Jahreszeit“ gehört nicht dazu: Sie bleibt auf jeder Stufe, auch bei „Aus“, wie von Ihnen gewählt.
+
+en: Look
+tr: Grafikstil
+
+en: The remastered picture as a whole (lighting, sky, water, ground shading, the units' shading and glow, the build look), or the original game's. Effects, tracers, the day, the weather and rich ground keep their own options.
+tr: Das Remastered-Bild als Ganzes (Beleuchtung, Himmel, Wasser, Schattierung des Bodens, Schattierung und Leuchten der Einheiten, Aussehen beim Bauen) oder das des Originalspiels. Effekte, Leuchtspur, Tageszeit, Wetter und üppiger Boden haben eigene Optionen.
+
+en: Remastered
+tr: Remastered
+
+en: Original
+tr: Original
+
+en: Graphics API
+tr: Grafik-API
+
+en: Draws with Direct3D 12 or Vulkan. Applies from the next map loaded.
+tr: Zeichnet mit Direct3D 12 oder Vulkan. Gilt ab der nächsten geladenen Karte.
+
+en: Draws with Vulkan.
+tr: Zeichnet mit Vulkan.
+
+en: Direct3D 12
+tr: Direct3D 12
+
+en: Vulkan
+tr: Vulkan
+
+en: Render Scale
+tr: Render-Skalierung
+
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size.
+tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet.
+
+en: Ultra Quality
+tr: Ultra-Qualität
+
+en: Quality
+tr: Qualität
+
+en: Balanced
+tr: Ausgewogen
+
+en: Performance
+tr: Leistung
+
+en: Temporal Upscaling (FSR 3)
+tr: Temporales Upscaling (FSR 3)
+
+en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
+tr: Zeichnet die Welt kleiner und rechnet sie mit AMD FSR 3 scharf auf Bildschirmgröße hoch, anstelle von Anti-Aliasing. Erhöht die Bildrate nur, wenn die Grafikkarte bremst; spät in einem großen Spiel ist es meist der Prozessor. Muss dafür im laufenden Spiel das Anti-Aliasing geändert werden, gilt der Wechsel erst ab dem nächsten Spiel (es wird beim Öffnen einer Karte festgelegt), und die Auswahl zeigt es an: „Ab dem nächsten Spiel aus“ oder „Ab dem nächsten Spiel an“.
+
+en: Atmosphere
+tr: Atmosphäre
+
+en: Light in the air (sunlight shafts through the trees and under breaks in the cloud, lamp beams, glowing mist), volumetric clouds with their shadows drifting over the land, the sky, zooming out through the cloud layer to the whole map, and land and mountains past the map's edge. Needs a Time of Day chosen in the lobby.
+tr: Licht in der Luft (Sonnenstrahlen zwischen Bäumen und durch Wolkenlücken, Lichtkegel von Lampen, leuchtender Dunst), volumetrische Wolken, deren Schatten über das Land ziehen, der Himmel, das Herauszoomen durch die Wolkendecke bis zur ganzen Karte sowie Land und Berge jenseits des Kartenrands. Erfordert eine in der Lobby gewählte Tageszeit.
+
+en: Cloud Layout
+tr: Wolkenanordnung
+
+en: How the 3D clouds lie in the sky. Mixed: at random places and of mixed sizes, as real weather. Varied: clouds of more sizes in a fairer sky, wide masses and few small ones with clear sky between. Even: in even rows of one size, as before. Only with Atmosphere on.
+tr: Wie die 3D-Wolken am Himmel verteilt sind. „Gemischt“: zufällig verteilt und verschieden groß, wie bei echtem Wetter. „Vielfältig“: noch mehr Größen an einem heitereren Himmel, breite Massen und wenige kleine Wolken mit klarem Himmel dazwischen. „Gleichmäßig“: gleich große Wolken in regelmäßigen Reihen, wie früher. Nur wenn „Atmosphäre“ an ist.
+
+en: Even
+tr: Gleichmäßig
+
+en: Mixed
+tr: Gemischt
+
+en: Varied
+tr: Vielfältig
+
+en: Lighting Prototype (Astra)
+tr: Beleuchtungsprototyp (Astra)
+
+en: Astra's lighting, a prototype to compare with ours. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.
+tr: Astras Beleuchtung, ein Prototyp zum Vergleich mit unserer. „Filmisch“: ihre Beleuchtung auf jeder Karte. „Filmisch + Seton-Licht“: wie „Filmisch“, und auf Seton's Clutch ihr eigenes Licht: Sonne, Himmelslicht, Dunst und Sonnenstrahlen. Aus: wie früher. Gilt ab der nächsten Karte.
+
+en: Cinematic
+tr: Filmisch
+
+en: Cinematic + Seton's Light
+tr: Filmisch + Seton-Licht
+
+en: Storm Clouds
+tr: Gewitterwolken
+
+en: How a storm's clouds look. Cells: towering storm cells with darker bases and breaks of sun between them. Plain: the storm's clouds as before. Only with Atmosphere on.
+tr: Wie die Wolken eines Gewitters aussehen. „Zellen“: hoch aufragende Gewitterzellen mit dunklerer Unterseite und sonnigen Lücken dazwischen. „Schlicht“: die Gewitterwolken wie früher. Nur wenn „Atmosphäre“ an ist.
+
+en: Plain
+tr: Schlicht
+
+en: Cells
+tr: Zellen
+
+en: Night Sky
+tr: Nachthimmel
+
+en: The sky at night. Starry: deep and dark, full of stars, the band of the galaxy and a halo round the moon. Plain: the night sky as before.
+tr: Der Himmel bei Nacht. „Sternenklar“: tief und dunkel, voller Sterne, mit dem Band der Galaxie und einem Hof um den Mond. „Schlicht“: der Nachthimmel wie früher.
+
+en: Starry
+tr: Sternenklar
+
+en: Soft Shadows
+tr: Weiche Schatten
+
+en: The sun's shadows sharp where they start and soft farther off, and small contact shadows at units' feet.
+tr: Schatten der Sonne, die am Ansatz scharf sind und weiter weg weich werden, und kleine Kontaktschatten zu Füßen der Einheiten.
+
+en: Shadows of Trees Outside the Map
+tr: Baumschatten außerhalb der Karte
+
+en: On: the trees that stand on the land outside the map cast shadows, as the ones on the map do. Off: no shadows out there, as before. Needs shadows on and the Remastered look.
+tr: An: Die Bäume auf dem Land außerhalb der Karte werfen Schatten wie die auf der Karte. Aus: dort draußen keine Schatten, wie früher. Erfordert eingeschaltete Schatten und den Grafikstil „Remastered“.
+
+en: Ray Tracing
+tr: Raytracing
+
+en: Bounce light and reflections, on graphics cards that can ray trace. Reflections apply from the next map loaded.
+tr: Indirektes Licht und Spiegelungen auf Grafikkarten, die Raytracing beherrschen. Spiegelungen gelten ab der nächsten geladenen Karte.
+
+en: Not on this graphics card
+tr: Nicht mit dieser Grafikkarte
+
+en: Weather Effects
+tr: Wettereffekte
+
+en: Rain and snow lit by lamps, rain's splashes, wet shorelines and caustics in shallow water, units wet in rain and muddy from soft ground, snow lying on the units themselves, and weather on the horizon beyond the map's edge: fog banks, distant showers, ice floes while snow lies.
+tr: Regen und Schnee im Lampenlicht, aufspritzender Regen, nasse Ufer und Lichtmuster im flachen Wasser, Einheiten, die im Regen nass und auf weichem Boden schlammig werden, Schnee auf den Einheiten selbst und Wetter am Horizont jenseits des Kartenrands: Nebelbänke, ferne Schauer, Eisschollen, solange Schnee liegt.
+
+en: Water Ripples
+tr: Wellenringe
+
+en: Shells landing in water, ships, hovering units and units wading leave rings and wakes that spread, cross and fade.
+tr: Einschläge im Wasser, Schiffe, schwebende und watende Einheiten hinterlassen Ringe und Kielwellen, die sich ausbreiten, kreuzen und verebben.
+
+en: Ground Detail
+tr: Bodendetails
+
+en: Grass and small plants near the camera, sunlight through leaves and grass, and the scorches and craters of battle kept on the ground.
+tr: Gras und kleine Pflanzen nahe der Kamera, Sonnenlicht, das durch Blätter und Gras scheint, und Brandflecken und Krater der Schlacht, die auf dem Boden bleiben.
+
+en: Frame Generation
+tr: Frame-Generierung
+
+en: Shows a frame made between each two drawn ones: twice the frames shown, but it ADDS INPUT DELAY (about 12 ms more) and costs time on every real frame (about 3 ms). The upscaler (FSR) is the smoother choice. Off unless chosen; no preset turns it on. Turns anti-aliasing off while on. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game, and the choice says so: "Off from the next game" or "On from the next game".
+tr: Zeigt zwischen je zwei gezeichneten Bildern ein erzeugtes: doppelt so viele Bilder, aber MEHR EINGABEVERZÖGERUNG (etwa 12 ms), und jedes echte Bild dauert länger (etwa 3 ms). Das Upscaling (FSR) ist die flüssigere Wahl. Standardmäßig aus; keine Voreinstellung schaltet sie ein. Schaltet das Anti-Aliasing ab, solange sie an ist. Muss dafür im laufenden Spiel das Anti-Aliasing geändert werden, gilt der Wechsel erst ab dem nächsten Spiel, und die Auswahl zeigt es an: „Ab dem nächsten Spiel aus“ oder „Ab dem nächsten Spiel an“.
+
+en: Texture Streaming
+tr: Textur-Streaming
+
+en: Large unit textures load at a smaller size first and reach full size once a unit is seen up close: less graphics card memory, the same picture up close. On a smaller card late in a big game, some unit textures may stay smaller to keep within its memory. Off: every texture at full size from the start. Applies from the next map.
+tr: Große Texturen der Einheiten werden zuerst kleiner geladen und erreichen ihre volle Größe, sobald eine Einheit aus der Nähe zu sehen ist: weniger Grafikspeicher, aus der Nähe das gleiche Bild. Hat die Grafikkarte wenig Speicher, können spät in einem großen Spiel manche Einheitentexturen kleiner bleiben, damit er reicht. Aus: jede Textur von Anfang an in voller Größe. Gilt ab der nächsten Karte.
+
+en: Cinematic Lens Blur
+tr: Filmische Tiefenunschärfe
+
+en: A camera lens's depth of field: what the camera follows sharp, the near and far blurred. Only in the cinematic camera of a replay.
+tr: Die Tiefenunschärfe eines Kameraobjektivs: Was die Kamera verfolgt, ist scharf, Nahes und Fernes verschwimmt. Nur in der filmischen Kamera einer Wiederholung.
+
+en: Remastered Effects
+tr: Remastered-Effekte
+
+en: The remastered effects (explosions, smoke, fire, build effects), or the original game's.
+tr: Die Remastered-Effekte (Explosionen, Rauch, Feuer, Baueffekte) oder die des Originalspiels.
+
+en: Effects Quality
+tr: Effektqualität
+
+en: How many particles the effects throw out: all of them, three quarters or half. Less is faster in big battles.
+tr: Wie viele Partikel die Effekte ausstoßen: alle, drei Viertel oder die Hälfte. Weniger ist in großen Schlachten schneller.
+
+en: Full
+tr: Voll
+
+en: Three Quarters
+tr: Drei Viertel
+
+en: Half
+tr: Halb
+
+en: Shell Tracers
+tr: Leuchtspur der Granaten
+
+en: Tank shells drawn as hot tracers, or as the original game's plain line.
+tr: Panzergranaten als glühende Leuchtspur oder als schlichter Strich wie im Originalspiel.
+
+en: Vapour Contrails
+tr: Kondensstreifen
+
+en: On: an aircraft's contrail is pale vapour, lit by the sun or the moon like a thin cloud. Off: the earlier bright trail, as bright at night as by day.
+tr: An: Der Kondensstreifen eines Flugzeugs ist blasser Dampf, von Sonne oder Mond beschienen wie eine dünne Wolke. Aus: die frühere helle Spur, nachts so hell wie am Tag.
+
+en: Rich Ground on Remastered Maps
+tr: Üppiger Boden auf Remastered-Karten
+
+en: The richer ground of FA Remastered's own remastered maps. Off: their ground as plain as the original's.
+tr: Der üppigere Boden auf den eigenen Remastered-Karten von FA Remastered. Aus: ihr Boden so schlicht wie der des Originals.
+
+en: Tracks in Snow
+tr: Spuren im Schnee
+
+en: Units tread tracks into lying snow.
+tr: Einheiten hinterlassen Spuren im liegenden Schnee.
+
+en: Snow Bake
+tr: Schneeschattierung vorberechnen
+
+en: On: the shading of hollows in lying snow is worked out once for the whole map and kept on the graphics card (8 MB on a map like Seton's Clutch, at most 128 MB): the ground draws a little faster on snow maps. Off: worked out again every frame. The picture is the same. Maps without snow are not touched.
+tr: An: Die Schattierung der Mulden im liegenden Schnee wird einmal für die ganze Karte berechnet und im Grafikspeicher behalten (8 MB auf einer Karte wie Seton's Clutch, höchstens 128 MB): Auf Schneekarten wird der Boden etwas schneller gezeichnet. Aus: in jedem Bild neu berechnet. Das Bild ist dasselbe. Karten ohne Schnee sind nicht betroffen.
+
+en: Photographic Look
+tr: Fotografischer Look
+
+en: A photographic finish: the exposure adapts to the scene like an eye, a film-like colour grade, and a light vignette and grain. Natural keeps today's colours; Film, Warm and Cold War grade them. Remastered look only.
+tr: Ein fotografischer Feinschliff: Die Belichtung passt sich der Szene an wie ein Auge, dazu eine Farbgebung wie im Film, eine leichte Vignette und Körnung. „Natürlich“ lässt die Farben, wie sie sind; „Film“, „Warm“ und „Kalter Krieg“ verändern sie. Nur im Grafikstil „Remastered“.
+
+en: Natural
+tr: Natürlich
+
+en: Film
+tr: Film
+
+en: Warm
+tr: Warm
+
+en: Cold War
+tr: Kalter Krieg
+
+en: Season
+tr: Jahreszeit
+
+en: The map's season, where the map has one: autumn ground, plants and leaves in the wind, and autumn weather (showers, morning fog). Applies from the next map.
+tr: Die Jahreszeit der Karte, sofern sie eine hat: herbstlicher Boden, Pflanzen und Blätter im Wind und Herbstwetter (Schauer, Morgennebel). Gilt ab der nächsten Karte.
+
+en: Summer
+tr: Sommer
+
+en: Autumn
+tr: Herbst
+
+en: Legacy Campaign Look
+tr: Kampagne im alten Aussehen
+
+en: The campaign's maps in their original look: their own ground, props and light, without the remastered surroundings. Units and effects stay remastered. Off: the campaign's remastered maps. Applies from the next map.
+tr: Die Karten der Kampagne in ihrem ursprünglichen Aussehen: mit eigenem Boden, eigenen Objekten und eigenem Licht, ohne die Remastered-Umgebung. Einheiten und Effekte behalten ihr Remastered-Aussehen. Aus: die Remastered-Karten der Kampagne. Gilt ab der nächsten Karte.
+
+en: Battle Effects
+tr: Kampfeffekte
+
+en: Blast waves that press the grass and bend the trees, dust and debris, rocks that chip and scorch when hit, smoke and fire lit properly with their shadows, heat shimmer, wrecks and craters that glow and cool, dust, spray and contrails behind moving units, engines' exhausts as glowing plumes, explosions that light their surroundings, remade build effects, and battle scars on units that survive.
+tr: Druckwellen, die das Gras niederdrücken und Bäume biegen, Staub und Trümmer, Felsen, die bei Treffern splittern und verrußen, Rauch und Feuer mit richtigem Licht und Schatten, Hitzeflimmern, Wracks und Krater, die glühen und abkühlen, Staub, Gischt und Kondensstreifen hinter Einheiten in Bewegung, glühende Abgasstrahlen der Triebwerke, Explosionen, die ihre Umgebung erhellen, neu gestaltete Baueffekte und Kampfspuren an Einheiten, die überleben.
+
+en: Energy Shields
+tr: Energieschilde
+
+en: Shield bubbles that look like energy: what is behind bends as through glass, each hit sends ripples across.
+tr: Schildkuppeln, die wie Energie aussehen: Was dahinter liegt, verzerrt sich wie durch Glas, und jeder Treffer schickt Wellen darüber.
+
+en: Wrecks Appear Once Seen
+tr: Wracks erst nach Sichtkontakt
+
+en: Off (the original game's way): a wreck shows at once, also one made out of your sight, under the fog. On: a unit's wreck shows, takes the reclaim cursor and gets its reclaim label only once your army or an ally has seen its place. Trees, rocks and the map's own wrecks always show.
+tr: Aus (wie im Originalspiel): Ein Wrack erscheint sofort, auch wenn es außerhalb Ihrer Sicht im Kriegsnebel entsteht. An: Das Wrack einer Einheit, sein Rückgewinnungs-Cursor und seine Rückgewinnungsanzeige erscheinen erst, wenn Ihre Armee oder ein Verbündeter die Stelle gesehen hat. Bäume, Felsen und die Wracks der Karte selbst sind immer zu sehen.
+
+en: Wreck Poses
+tr: Posen der Wracks
+
+en: On (the original game's way): a unit's wreck keeps the pose the unit died in, a tank's turret turned where it pointed, a walker lying as it fell. Off: every wreck in its resting pose.
+tr: An (wie im Originalspiel): Das Wrack einer Einheit behält die Pose, in der sie starb, der Panzerturm so gedreht, wie er zielte, ein Läufer so, wie er fiel. Aus: jedes Wrack in seiner Ruhepose.
+
+en: Hidden Unit Outlines
+tr: Umrisse verdeckter Einheiten
+
+en: A faint outline in the army's colour where a unit is hidden behind trees or a hill: your own and allied units, and enemies in sight. Not in the Original look.
+tr: Ein schwacher Umriss in der Armeefarbe, wo eine Einheit hinter Bäumen oder einem Hügel verdeckt ist: eigene und verbündete Einheiten sowie Feinde in Sicht. Nicht im Grafikstil „Original“.
+
+en: Unit Glow Colour
+tr: Leuchtfarbe der Einheiten
+
+en: The faint glow of the units' own lights: in their army's colour, or in their faction's own (UEF blue whatever colour you play). Headlights and the rest keep their colours.
+tr: Das schwache Leuchten der Lichter an den Einheiten: in der Farbe ihrer Armee oder in der ihrer Fraktion (UEF-Blau, egal welche Farbe Sie spielen). Scheinwerfer und alles andere behalten ihre Farben.
+
+en: Faction colour
+tr: Fraktionsfarbe
+
+en: Team colour
+tr: Armeefarbe
+
+en: Head Lamp Colour
+tr: Scheinwerferfarbe
+
+en: The beams and lamps of the remastered units' head lights at night: a flashlight's white, the faction's own colour (UEF blue), or your army's colour.
+tr: Lichtkegel und Lampen der Scheinwerfer an Remastered-Einheiten bei Nacht: Weiß wie eine Taschenlampe, die Farbe der Fraktion (UEF-Blau) oder die Farbe Ihrer Armee.
+
+en: White
+tr: Weiß
+
+en: Allies' Pause Marks
+tr: Pausenzeichen bei Verbündeten
+
+en: Off: the red pause mark shows on your own paused or switched-off units only. On (the original game's way): on your allies' units too.
+tr: Aus: Das rote Pausenzeichen erscheint nur bei eigenen pausierten oder abgeschalteten Einheiten. An (wie im Originalspiel): auch bei den Einheiten Ihrer Verbündeten.
+
+en: Scorch Glow
+tr: Glut der Brandflecken
+
+en: A fresh scorch where a unit died, while its metal is still hot: Soft, a deep-red bed with bright cracks; Bright, the earlier orange-hot sheet. Needs Battle Effects on.
+tr: Ein frischer Brandfleck, wo eine Einheit starb, solange ihr Metall noch heiß ist. „Sanft“: tiefrote Glut mit hellen Rissen; „Hell“: die frühere orange glühende Fläche. Erfordert „Kampfeffekte“.
+
+en: Bright
+tr: Hell
+
+en: Soft
+tr: Sanft
+
+en: Ocean Glitter
+tr: Sonnenglitzern auf dem Meer
+
+en: The sun's glitter on the sea as a soft path of light round the sun's reflection, the water elsewhere calm. Off: the earlier glitter, the whole sea sparkling with single bright pixels.
+tr: Das Glitzern der Sonne auf dem Meer als weiche Lichtbahn um ihr Spiegelbild, das Wasser sonst ruhig. Aus: das frühere Glitzern, bei dem das ganze Meer mit einzelnen hellen Pixeln funkelt.
+
+en: Sea Sparkle
+tr: Meeresfunkeln
+
+en: Small glints on the steepest wave faces you look down on, where they catch the sky, also where the camera looks. Off unless chosen: the sea looks calmer without them.
+tr: Kleine Lichtpunkte auf den steilsten Wellenflächen, auf die man hinabblickt, wo sie den Himmel einfangen, auch dort, wohin die Kamera blickt. Standardmäßig aus: Ohne sie wirkt das Meer ruhiger.
+
+en: Clear Water
+tr: Klares Wasser
+
+en: Clearer shallows you can see the bed through. With Weather Effects on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.
+tr: Klareres flaches Wasser, durch das man den Grund sieht. Mit „Wettereffekte“ auch das Lichtnetz der Wellen auf dem Grund, ruhigere und rauere Bahnen entlang des Windes und kurze Querwellen. Aus: das Wasser wie früher.
+
+en: Ship Motion
+tr: Schiffsbewegung
+
+en: Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs Weather Effects. Off: ships lie on the waves as they did before.
+tr: Schiffe schaukeln mit den Wellen, neigen sich in Kurven und reagieren auf eigene Schüsse und auf Treffer. Nur fürs Auge: Nichts zielt oder bewegt sich anders. Erfordert „Wettereffekte“. Aus: Schiffe liegen wie früher auf den Wellen.
+
+en: Clear Streams
+tr: Klare Bäche
+
+en: Streams you can see the gravel through, with wet, uneven banks and a current you can see. Needs Weather Effects, and a map with streams. Off: the streams as they were before.
+tr: Bäche, durch die man den Kies sieht, mit nassen, unregelmäßigen Ufern und sichtbarer Strömung. Erfordert „Wettereffekte“ und eine Karte mit Bächen. Aus: die Bäche wie früher.
+
+en: Ship Waves
+tr: Schiffswellen
+
+en: The waves and the foam a ship draws behind it. Needs Water Ripples. Off: the ripples alone, as they were before.
+tr: Die Wellen und der Schaum, die ein Schiff hinter sich herzieht. Erfordert „Wellenringe“. Aus: nur die Wellenringe, wie früher.
+
+en: Close-up Detail
+tr: Details aus nächster Nähe
+
+en: A fine grain in remastered units' paint and relief, seen only at the nearest zoom where their textures are magnified; none at play zoom. Off: as before.
+tr: Eine feine Körnung in Lack und Relief der Remastered-Einheiten, nur in der nächsten Zoomstufe zu sehen, wo ihre Texturen vergrößert sind, nicht im normalen Spielzoom. Aus: wie früher.
+
+en: Fine Metal Detail
+tr: Feine Metalldetails
+
+en: Fine grain and small scratches on units' bare metal, seen only close up; none at play zoom. Off: as before.
+tr: Feine Körnung und kleine Kratzer auf blankem Metall der Einheiten, nur aus der Nähe zu sehen, nicht im normalen Spielzoom. Aus: wie früher.
+
+en: Shore Soak
+tr: Durchnässtes Ufer
+
+en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band.
+tr: Der Grund unter dem flachen Wasser wird durchnässt und dunkel gezeichnet wie der nasse Strand darüber, sodass Wasser und Ufer ineinander übergehen. Aus: wie früher, das flache Wasser hell hinter dem nassen Streifen.
+
+en: Land Mirrored in Water
+tr: Spiegelung des Landes im Wasser
+
+en: On: without Ray Tracing the water mirrors the land and rocks beside it strongly, as the ray-traced mirror does. Off: the earlier look, where the water mirrors mostly the sky. With Ray Tracing on it changes nothing.
+tr: An: Auch ohne „Raytracing“ spiegelt das Wasser Land und Felsen am Ufer so kräftig wie mit. Aus: wie früher, das Wasser spiegelt vor allem den Himmel. Ist „Raytracing“ an, ändert sich nichts.
+
+en: Effects Mirrored in Water
+tr: Spiegelung der Effekte im Wasser
+
+en: The water mirrors blasts, fire, beams, tracers, trails and shield shells. Off: the water mirrors none of them, the earlier look. Needs the Remastered look; a small cost while a fight is over water.
+tr: Das Wasser spiegelt Explosionen, Feuer, Strahlen, Leuchtspuren, Schweife und Schildkuppeln. Aus: Das Wasser spiegelt nichts davon, wie früher. Erfordert den Grafikstil „Remastered“; kostet etwas Leistung, solange über Wasser gekämpft wird.
+
+en: Shield Bending
+tr: Verzerrung durch Schilde
+
+en: How much an energy shield bends what is behind it, as through glass. Subtle: a little, and units and buildings under it stay sharp. Full: everything behind it bent, the earlier look. Off: nothing bent. Needs Energy Shields on.
+tr: Wie stark ein Energieschild verzerrt, was dahinter liegt, wie durch Glas. „Dezent“: ein wenig, und Einheiten und Gebäude darunter bleiben scharf. „Voll“: alles dahinter verzerrt, wie früher. Aus: nichts verzerrt. Erfordert „Energieschilde“.
+
+en: Subtle
+tr: Dezent
+
+en: Unit Glow at Night
+tr: Leuchten der Einheiten bei Nacht
+
+en: How strongly the units' own lights glow at night. 100: the earlier glow, at full strength and reach, each army's colour as bright as its lamps say and crowded bases adding up.
+tr: Wie stark die Lichter der Einheiten bei Nacht leuchten. 100: das frühere Leuchten in voller Stärke und Reichweite, jede Armeefarbe so hell, wie ihre Lampen vorgeben, und in dichten Basen summiert es sich.
+
+en: Haze & Mist
+tr: Dunst & Bodennebel
+
+en: How much haze and mist the air holds in clear weather: the mist on low ground, the dust in the air, the haze the far land fades into. 100: as made. 0: clear air. 200: twice as thick. Fog, storms and snowfall are the weather's own and stay. The menu's flight follows it too.
+tr: Wie viel Dunst und Bodennebel bei klarem Wetter in der Luft liegt: der Nebel in Senken, der Staub in der Luft, der Dunst, in dem fernes Land verschwindet. 100: wie vorgesehen. 0: klare Luft. 200: doppelt so dicht. Nebel, Gewitter und Schneefall gehören zum Wetter und bleiben. Gilt auch für den Flug im Menü.
+
+en: Sharpen
+tr: Nachschärfen
+
+en: Sharpens the picture's fine detail, the units' textures most, without halos. 0: no sharpening, the earlier picture. Not with an upscaler, which sharpens by itself.
+tr: Schärft die feinen Details im Bild, vor allem die Texturen der Einheiten, ohne Lichtsäume. 0: kein Nachschärfen, das frühere Bild. Nicht mit Upscaling, das selbst schärft.
+
+en: Dense Branch Shields
+tr: Schilde mit dichtem Geäst
+
+en: Where a Cybran shield is hit, its pattern drawn as dense branches, as the UEF's shields show their hexagons. Off: the earlier pattern. Shows from the next map.
+tr: Wo ein Cybran-Schild getroffen wird, erscheint sein Muster als dichtes Geäst, so wie die Schilde der UEF ihre Sechsecke zeigen. Aus: das frühere Muster. Zu sehen ab der nächsten Karte.
+
+en: Remastered Gateway
+tr: Remastered-Quantum-Gate
+
+en: The quantum gateway's field remade. Off: the original's texture. Needs the Remastered look and Remastered Effects.
+tr: Das Feld des Quantum-Gates, neu gestaltet. Aus: die Textur des Originals. Erfordert den Grafikstil „Remastered“ und „Remastered-Effekte“.
+
+en: Warp-in in Faction Colours
+tr: Einwarpen in Fraktionsfarben
+
+en: A commander warps in with its faction's colours: the shimmer on it and the flashes round it. Off: the earlier warp-in, the shield look on the commander and the game's blue flashes. Needs the Remastered look and Remastered Effects.
+tr: Ein Commander warpt in den Farben seiner Fraktion ein: das Schimmern auf ihm und die Blitze um ihn herum. Aus: das frühere Einwarpen, der Commander wie von einem Schild überzogen und mit den blauen Blitzen des Spiels. Erfordert den Grafikstil „Remastered“ und „Remastered-Effekte“.
+
+en: Ghost Look
+tr: Durchscheinende Bauvorschau
+
+en: A structure queued or being placed shows as a see-through ghost with a brighter outline, as in the original game. Off: the earlier look, a solid model in one colour.
+tr: Ein eingeplantes oder gerade platziertes Bauwerk erscheint als durchscheinendes Geisterbild mit hellerem Umriss, wie im Originalspiel. Aus: wie früher, ein massives Modell in einer Farbe.
+
+en: Guide over Grass
+tr: Platzierungshilfe über Gras
+
+en: A building's green outline and the placement guide drawn over the grass with a dark edge, easy to line up. Off: the earlier look, partly hidden in tall grass.
+tr: Der grüne Umriss eines Gebäudes und die Platzierungshilfe werden mit dunklem Rand über das Gras gezeichnet und lassen sich leicht ausrichten. Aus: wie früher, in hohem Gras teils verdeckt.
+
+en: Cloak Look
+tr: Aussehen getarnter Einheiten
+
+en: A cloaked unit drawn as in the original game: a see-through shimmer in its faction's shield colour, its lights off. Off: drawn as an ordinary unit.
+tr: Eine getarnte Einheit wird wie im Originalspiel gezeichnet: durchscheinendes Schimmern in der Schildfarbe ihrer Fraktion, Lichter aus. Aus: gezeichnet wie eine gewöhnliche Einheit.
+
+en: Stealth Veil
+tr: Schleier bei Radartarnung
+
+en: Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a faint shimmering veil, so you see which are hidden. Off: as in the original game, no sign.
+tr: Eigene und verbündete Einheiten, die vor dem Radar verborgen sind (durch eigene Radartarnung oder in einem Tarnfeld), tragen einen schwach schimmernden Schleier, damit Sie sehen, welche verborgen sind. Aus: kein Zeichen, wie im Originalspiel.
+
+en: Preset
+tr: Voreinstellung
+
+en: Display & Performance
+tr: Anzeige & Leistung
+
+en: Sky & Light
+tr: Himmel & Licht
+
+en: Ground & Weather
+tr: Boden & Wetter
+
+en: Water
+tr: Wasser
+
+en: Effects & Battle
+tr: Effekte & Kampf
+
+en: Units & Readability
+tr: Einheiten & Lesbarkeit
+
+en: Picture & Camera
+tr: Bild & Kamera
+
+en: Go to Section
+tr: Zum Abschnitt
+
+en: Scrolls this tab to the chosen section.
+tr: Scrollt diesen Tab zum gewählten Abschnitt.
+
+en: More
+tr: Weitere
+
+en: FA Remastered
+tr: FA Remastered
+
+en: Colour Vision
+tr: Farbsehschwäche
+
+en: The armies' colours from a palette that stays apart for colour blindness: on units' icons, the minimap, the score board, chat names and the unit panel. Deuteranopia and Protanopia are the red-green kinds, Tritanopia the blue-yellow one; High Contrast stays apart for all of them at once. Off: the game's own colours. Only your screen changes.
+tr: Die Farben der Armeen aus einer Palette, die auch bei Farbsehschwäche unterscheidbar bleibt: auf Einheitensymbolen, Minikarte, Punkteliste, Chatnamen und in der Einheitenanzeige. Deuteranopie und Protanopie sind die Rot-Grün-Formen, Tritanopie die Blau-Gelb-Form; „Hoher Kontrast“ bleibt bei allen zugleich unterscheidbar. Aus: die Farben des Spiels. Nur Ihr Bildschirm ändert sich.
+
+en: Deuteranopia (red-green)
+tr: Deuteranopie (Rot-Grün)
+
+en: Protanopia (red-green)
+tr: Protanopie (Rot-Grün)
+
+en: Tritanopia (blue-yellow)
+tr: Tritanopie (Blau-Gelb)
+
+en: High Contrast
+tr: Hoher Kontrast
+
+en: Path Preview
+tr: Wegvorschau
+
+en: While Shift is held, an arrow from your selected units' last order to the mouse, in the colour of the order a click there would give.
+tr: Bei gedrückter Umschalttaste führt ein Pfeil vom letzten Befehl der ausgewählten Einheiten zur Maus, in der Farbe des Befehls, den ein Klick dort geben würde.
+
+en: Score Screen Extras
+tr: Extras im Punktebildschirm
+
+en: On the score screen after a game: the game's big moments (a commander killed, an experimental finished or lost, a nuke, an army defeated) marked on the graphs, with a strip of how much fighting there was, and an Army Value graph. Off: the score screen as in FAF.
+tr: Im Punktebildschirm nach einem Spiel: die großen Momente (Commander zerstört, experimentelle Einheit fertiggestellt oder verloren, Atomwaffe, Armee besiegt) in den Graphen markiert, dazu ein Streifen, der zeigt, wie viel gekämpft wurde, und ein Graph „Armeewert“. Aus: der Punktebildschirm wie in FAF.
+
+en: Key Bindings
+tr: Tastaturkürzel
+
+en: Opens the Key Bindings window and offers to replace all key bindings with those of your current profile in FAF (Forged Alliance Forever). FAF's own file is only read. In a game the same window opens with F1.
+tr: Öffnet das Fenster „Tastaturkürzel“ und bietet an, alle Tastaturkürzel durch die Ihres aktuellen Profils in FAF (Forged Alliance Forever) zu ersetzen. Die Datei von FAF wird nur gelesen. Im Spiel öffnet F1 dasselbe Fenster.
+
+en: Import from FAF...
+tr: FAF-Import...
+
+en: Save Settings
+tr: Einstellungen speichern
+
+en: Writes your settings, as this window shows them now, as a small text file onto your Desktop (FA_Remastered_settings_<date>.txt). Keep it as a copy, or put it on another PC's Desktop and load it there. The screen's resolution and the key bindings are not in it: they belong to a PC.
+tr: Schreibt Ihre Einstellungen, wie dieses Fenster sie gerade zeigt, als kleine Textdatei auf Ihren Desktop (FA_Remastered_settings_<Datum>.txt). Behalten Sie sie als Kopie, oder legen Sie sie auf den Desktop eines anderen PCs und laden Sie sie dort. Bildschirmauflösung und Tastaturkürzel sind nicht enthalten: Sie gehören zum jeweiligen PC.
+
+en: To Desktop...
+tr: Auf Desktop...
+
+en: Load Settings
+tr: Einstellungen laden
+
+en: Shows the settings files that lie on your Desktop and puts the one you pick into this window. Nothing is kept until you press Apply or OK; Cancel leaves everything as it was. A setting this build does not know is left out.
+tr: Zeigt die Einstellungsdateien auf Ihrem Desktop und übernimmt die gewählte in dieses Fenster. Gespeichert wird erst mit „Übernehmen“ oder „OK“; „Abbrechen“ lässt alles, wie es war. Eine Einstellung, die dieser Build nicht kennt, wird ausgelassen.
+
+en: From Desktop...
+tr: Vom Desktop...
+
+en: Crash Reports
+tr: Absturzberichte
+
+en: On: when the game stopped with a fault or did not close properly (a freeze, a forced close), its next start writes a report as one zip onto your Desktop (the logs, the fault's dump with your user name hidden, the replay, your settings) and says so on the main menu. Nothing is sent anywhere: you decide whether to pass it on. Off: no report is written by itself; the console's remaster_report still writes one.
+tr: An: Wurde das Spiel durch einen Fehler oder nicht ordnungsgemäß beendet (eingefroren, zwangsweise geschlossen), schreibt der nächste Start einen Bericht als Zip-Datei auf Ihren Desktop (Protokolle, Speicherabbild des Fehlers mit unkenntlichem Benutzernamen, Wiederholung, Ihre Einstellungen) und meldet das im Hauptmenü. Nichts wird versendet: Sie entscheiden, ob Sie ihn weitergeben. Aus: Kein Bericht entsteht von selbst; der Konsolenbefehl remaster_report schreibt weiterhin einen.
+
+en: Replay Proof
+tr: Wiederholungsnachweis
+
+en: Writes a small file beside each replay so that a replay or a report can be proven to play back exactly the game that was played; a replay with one shows on its timeline whether it does. About 2 MB an hour, never felt. Off: no such file is written and none is compared. From the next game.
+tr: Schreibt neben jede Wiederholung eine kleine Datei, mit der sich nachweisen lässt, dass eine Wiederholung oder ein Bericht genau das gespielte Spiel wiedergibt; die Zeitleiste einer solchen Wiederholung zeigt, ob es so ist. Etwa 2 MB pro Stunde, nie zu spüren. Aus: Keine solche Datei wird geschrieben, keine verglichen. Ab dem nächsten Spiel.
+
+en: Menu Background
+tr: Menühintergrund
+
+en: What plays behind the main menu: a cinematic flight over a staged battle on Seton's Clutch Remastered, the earlier evening flight over the original map, a still picture (the lightest), or the battle as a film (the default: starts at once, light on the graphics card).
+tr: Was hinter dem Hauptmenü läuft: ein filmischer Flug über eine gestellte Schlacht auf Seton's Clutch Remastered, der frühere Abendflug über die Originalkarte, ein Standbild (am sparsamsten) oder die Schlacht als Film (der Standard: startet sofort, schont die Grafikkarte).
+
+en: Remastered Flight
+tr: Remastered-Flug
+
+en: Original Dusk
+tr: Original-Abendflug
+
+en: Still
+tr: Standbild
+
+en: Menu Battle Sound
+tr: Schlachtlärm im Menü
+
+en: The menu flight's battle heard from afar under the music, or not at all (the original's menu played music only). From the battle's next start.
+tr: Die Schlacht des Menüflugs, aus der Ferne unter der Musik zu hören oder gar nicht (im Menü des Originals lief nur Musik). Ab dem nächsten Beginn der Schlacht.
+
+en: Distant
+tr: Aus der Ferne
+
+en: Loading Screens
+tr: Ladebildschirme
+
+en: The picture behind a game's loading screen: the remastered faction art, or the original's faction film and picture.
+tr: Das Bild hinter dem Ladebildschirm eines Spiels: die Remastered-Bilder der Fraktionen oder Fraktionsfilm und Bild des Originals.
+
+en: Sounds
+tr: Sounds
+
+en: The original's sounds, or the remastered ones where there is one. Your PC makes them from your own game files the first time, while you play; until then the original is heard. From the next sound.
+tr: Die Sounds des Originals oder die Remastered-Sounds, wo es welche gibt. Ihr PC erstellt sie beim ersten Mal aus Ihren eigenen Spieldateien, während Sie spielen; bis dahin ist das Original zu hören. Ab dem nächsten Sound.
+
+en: Picture options: the Remastered tab
+tr: Bildoptionen: im Tab „Remastered“
+
+en: FA Remastered's own picture options (the Remastered Preset, sky, water, effects, units and more) are in the Remastered tab, next to this one.
+tr: Die eigenen Bildoptionen von FA Remastered (Remastered-Voreinstellung, Himmel, Wasser, Effekte, Einheiten und mehr) stehen im Tab „Remastered“ neben diesem.
+
+en: Show
+tr: Anzeigen
+
+en: Simulation Order for New Games
+tr: Simulationsreihenfolge neuer Spiele
+
+en: How a new campaign operation works out each moment. Remastered: FA Remastered's own order, made to use many processor cores. Original: the original game's order. Both are exact; a skirmish takes the lobby's own choice, a replay the order it was recorded in.
+tr: Wie eine neue Operation der Kampagne jeden einzelnen Moment berechnet. „Remastered“: die eigene Reihenfolge von FA Remastered, für viele Prozessorkerne gemacht. „Original“: die Reihenfolge des Originalspiels. Beide Reihenfolgen sind exakt; für ein Gefecht gilt die Wahl in der Lobby, für eine Wiederholung die Reihenfolge, in der sie aufgezeichnet wurde.
+
+en: Big Groups in New Games
+tr: Große Gruppen in neuen Spielen
+
+en: How a big group sets off in a new campaign operation. Set Off Together: of a thousand units ordered to move, nearly all are on their way after one to four seconds; with many armies on the move at once the gain is smaller, and a move in formation is as before. Original: each army works out only a few paths at a time, so they start one after another over some twelve. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.
+tr: Wie eine große Gruppe in einer neuen Operation der Kampagne aufbricht. „Gemeinsam aufbrechen“: Von tausend Einheiten mit Bewegungsbefehl sind nach einer bis vier Sekunden fast alle unterwegs; sind viele Armeen zugleich in Bewegung, ist der Gewinn kleiner, und Bewegungen in Formation bleiben wie früher. „Original“: Jede Armee berechnet nur wenige Wege auf einmal, sodass die Einheiten nacheinander über etwa zwölf Sekunden aufbrechen. Für ein Gefecht gilt die Wahl in der Lobby, für eine Wiederholung oder einen Spielstand die, mit der sie entstanden.
+
+en: Set Off Together
+tr: Gemeinsam aufbrechen
+
+# ---- hook/lua/ui/controls/filepicker.lua
+
+en: Size
+tr: Größe
+
+# ---- hook/lua/ui/dialogs/hotstats.lua
+
+en: Army Value (Mass)
+tr: Armeewert (Masse)
+
+en: Watch this moment in the replay?\n%s\nThe score screen is left for it.
+tr: Diesen Moment in der Wiederholung ansehen?\n%s\nDer Punktebildschirm wird dafür verlassen.
+
+en: The replay cannot be opened: %s.
+tr: Die Wiederholung kann nicht geöffnet werden: %s.
+
+en: (click: watch it in the replay)
+tr: (Klick: in der Wiederholung ansehen)
+
+en: Finding the game's moments %d%%
+tr: Momente des Spiels werden gesucht: %d%%
+
+# ---- hook/lua/ui/dialogs/keybindings.lua
+
+en: Import from FAF
+tr: FAF-Import
+
+en: Replace all key bindings with those of your current profile in FAF (Forged Alliance Forever). FAF's own file is only read.
+tr: Alle Tastaturkürzel durch die Ihres aktuellen Profils in FAF (Forged Alliance Forever) ersetzen. Die Datei von FAF wird nur gelesen.
+
+en: There are no FAF key bindings to import: %s
+tr: Keine FAF-Tastaturkürzel zum Importieren vorhanden: %s
+
+en: There are no FAF key bindings to import.
+tr: Keine FAF-Tastaturkürzel zum Importieren vorhanden.
+
+en: Replace all key bindings with the %d of your FAF profile "%s"?
+tr: Alle Tastaturkürzel durch die %d Ihres FAF-Profils „%s“ ersetzen?
+
+# ---- hook/lua/ui/dialogs/options.lua
+
+en: Tab Defaults
+tr: Tab-Standard
+
+# ---- hook/lua/ui/game/gamemain.lua
+
+en: Off
+tr: Aus
+
+en: Low
+tr: Niedrig
+
+en: Medium
+tr: Mittel
+
+en: High
+tr: Hoch
+
+en: Ultra
+tr: Ultra
+
+en: Custom
+tr: Benutzerdefiniert
+
+en: Ray Tracing is now off
+tr: Raytracing jetzt aus
+
+en: the Remastered Preset is at %s
+tr: Remastered-Voreinstellung auf „%s“
+
+en: the remastered looks are lowered to the %s level
+tr: Remastered-Grafik auf Stufe „%s“ gesenkt
+
+en: To keep the game smooth, %s.
+tr: Für ein flüssiges Spiel geändert: %s.
+
+en: and
+tr: und
+
+en: Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster.
+tr: Ihre Grafikkarte braucht weiterhin %.0f ms pro Bild: „Render-Skalierung“ unter Optionen > Remastered kann sie beschleunigen.
+
+en: Your graphics card now takes %.0f ms a frame.
+tr: Ihre Grafikkarte braucht jetzt %.0f ms pro Bild.
+
+en: Options > Remastered changes it back.
+tr: Unter Optionen > Remastered lässt sich das zurückstellen.
+
+en: Even with the recommended settings, your graphics card still takes %.0f ms a frame; 60 frames a second need under 16.7.
+tr: Selbst mit den empfohlenen Einstellungen braucht Ihre Grafikkarte noch %.0f ms pro Bild; 60 Bilder pro Sekunde erfordern weniger als 16,7.
+
+en: Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7.
+tr: Ihre Grafikkarte braucht %.0f ms pro Bild; 60 Bilder pro Sekunde erfordern weniger als 16,7.
+
+en: Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.
+tr: Niedrigere Einstellungen halten das Spiel flüssig: Zuerst geht „Raytracing“ aus, dann sinkt die „Remastered-Voreinstellung“ Stufe um Stufe.
+
+en: Lower settings
+tr: Senken
+
+en: Keep
+tr: Beibehalten
+
+en: reading the units and weapons
+tr: Einheiten und Waffen werden gelesen
+
+en: setting up the battlefield
+tr: Schlachtfeld wird aufgebaut
+
+en: preparing the interface
+tr: Oberfläche wird vorbereitet
+
+en: starting the game
+tr: Spiel wird gestartet
+
+en: drawing the map
+tr: Karte wird gezeichnet
+
+en: Loading (%d of %d): %s
+tr: Laden (%d von %d): %s
+
+en: Preparing graphics (once after an install or an update): %d shaders so far
+tr: Grafik wird vorbereitet (einmalig nach Installation oder Update): bisher %d Shader
+
+en: Preparing graphics for this PC: the first game after an install or an update takes longer
+tr: Grafik wird für diesen PC vorbereitet: Das erste Spiel nach einer Installation oder einem Update dauert länger
+
+# ---- hook/lua/ui/game/gameresult.lua
+
+en: You now watch the whole map
+tr: Sie sehen jetzt die ganze Karte
+
+en: Click an army's name in the score list to see through its eyes
+tr: Auf den Namen einer Armee in der Punkteliste klicken, um mit ihren Augen zu sehen
+
+# ---- hook/lua/ui/game/tabs.lua
+
+en: Report a Problem
+tr: Problem melden
+
+# ---- hook/lua/ui/help/tooltips.lua
+
+en: Asks for one line of what happened and writes a report file onto your Desktop: the log, the game so far, your settings and a description of your PC. Nothing is sent anywhere.
+tr: Fragt in einer Zeile, was passiert ist, und schreibt eine Berichtsdatei auf Ihren Desktop: das Protokoll, das bisherige Spiel, Ihre Einstellungen und eine Beschreibung Ihres PCs. Nichts wird versendet.
+
+en: Puts the options of the tab shown back to their defaults. Nothing is kept until OK or Apply; Cancel leaves them as they were.
+tr: Setzt die Optionen des gezeigten Tabs auf ihre Standardwerte zurück. Gespeichert wird erst mit „OK“ oder „Übernehmen“; „Abbrechen“ lässt sie, wie sie waren.
+
+en: Remastered AI: Recruit
+tr: Remastered-KI: Rekrut
+
+en: Remastered AIx: Recruit
+tr: Remastered-KIx: Rekrut
+
+en: Slow to react, gives few orders at a time, uses no micro and makes human-looking mistakes. For learning the game.
+tr: Reagiert langsam, gibt wenige Befehle auf einmal, nutzt kein Mikro-Management und macht menschlich wirkende Fehler. Zum Lernen des Spiels.
+
+en: Remastered AI: Veteran
+tr: Remastered-KI: Veteran
+
+en: Remastered AIx: Veteran
+tr: Remastered-KIx: Veteran
+
+en: Reacts in a few seconds, keeps a sound economy and fights with some micro. A relaxed game.
+tr: Reagiert in wenigen Sekunden, hält eine solide Ökonomie und kämpft mit etwas Mikro-Management. Ein entspanntes Spiel.
+
+en: Remastered AI: Commander
+tr: Remastered-KI: Commander
+
+en: Remastered AIx: Commander
+tr: Remastered-KIx: Commander
+
+en: Quick to react, keeps its economy tight and uses most of its micro. A real fight.
+tr: Reagiert schnell, führt eine straffe Ökonomie und nutzt den Großteil ihres Mikro-Managements. Ein echter Kampf.
+
+en: Remastered AI: Supreme Commander
+tr: Remastered-KI: Supreme Commander
+
+en: Remastered AIx: Supreme Commander
+tr: Remastered-KIx: Supreme Commander
+
+en: The fastest reactions, every micro skill and a tight opening: our AI at its best, still with fair intel.
+tr: Die schnellsten Reaktionen, das ganze Mikro-Management und eine straffe Eröffnung: unsere KI in Bestform, weiterhin mit fairer Aufklärung.
+
+en: Its personality, aggression, economy and teacher mode: "Remastered AI Settings..." in the slot's list.
+tr: Persönlichkeit, Aggressivität, Ökonomie und Lehrermodus: „Remastered-KI-Einstellungen...“ in der Liste des Platzes.
+
+en: Sees only what its units see.
+tr: Sieht nur, was ihre Einheiten sehen.
+
+en: Cheats: the lobby's AI options give it more resources and faster building.
+tr: Nutzt Cheats: Die KI-Optionen der Lobby geben ihr mehr Ressourcen und schnelleres Bauen.
+
+# ---- hook/lua/ui/lobby/ModsManager.lua
+
+en: Location: %s
+tr: Speicherort: %s
+
+# ---- hook/lua/ui/lobby/lobby.lua
+
+en: Personality
+tr: Persönlichkeit
+
+en: Random
+tr: Zufällig
+
+en: Rusher
+tr: Sturm
+
+en: Turtle
+tr: Schildkröte
+
+en: Aggression
+tr: Aggressivität
+
+en: -2  Defensive
+tr: -2  Defensiv
+
+en: 0  Normal
+tr: 0  Normal
+
+en: +2  Aggressive
+tr: +2  Aggressiv
+
+en: Economy
+tr: Ökonomie
+
+en: -2  Army first
+tr: -2  Armee zuerst
+
+en: +2  Economy first
+tr: +2  Ökonomie zuerst
+
+en: Teacher Mode
+tr: Lehrermodus
+
+en: On
+tr: An
+
+en: Teacher
+tr: Lehrer
+
+en: Remastered AI, slot %d
+tr: Remastered-KI, Platz %d
+
+en: (set by the host)
+tr: (vom Host festgelegt)
+
+en: Remastered AI Settings...
+tr: Remastered-KI-Einstellungen...
+
+en: Remastered AI Settings
+tr: Remastered-KI-Einstellungen
+
+en: This AI's personality, aggression, economy and teacher mode
+tr: Persönlichkeit, Aggressivität, Ökonomie und Lehrermodus dieser KI
+
+# ---- hook/lua/ui/lobby/lobbyOptions.lua
+
+en: Time of Day
+tr: Tageszeit
+
+en: The hour the game starts at
+tr: Die Uhrzeit, zu der das Spiel beginnt
+
+en: Map's Own Light
+tr: Eigenes Kartenlicht
+
+en: The map's fixed light, as in the original game. No day, no night, no weather
+tr: Das feste Licht der Karte, wie im Originalspiel. Kein Tag, keine Nacht, kein Wetter
+
+en: Dawn
+tr: Morgendämmerung
+
+en: The game starts as the sun rises
+tr: Das Spiel beginnt bei Sonnenaufgang
+
+en: Morning
+tr: Morgen
+
+en: The game starts at nine in the morning
+tr: Das Spiel beginnt um neun Uhr morgens
+
+en: Noon
+tr: Mittag
+
+en: The game starts at noon
+tr: Das Spiel beginnt um zwölf Uhr mittags
+
+en: Afternoon
+tr: Nachmittag
+
+en: The game starts at three in the afternoon
+tr: Das Spiel beginnt um drei Uhr nachmittags
+
+en: Dusk
+tr: Abenddämmerung
+
+en: The game starts as the sun sets
+tr: Das Spiel beginnt bei Sonnenuntergang
+
+en: Night
+tr: Nacht
+
+en: The game starts at midnight
+tr: Das Spiel beginnt um Mitternacht
+
+en: The game starts at an hour drawn by chance
+tr: Das Spiel beginnt zu einer zufälligen Uhrzeit
+
+en: Length of Day
+tr: Tageslänge
+
+en: How long a whole day and night take in game time
+tr: Wie lange ein ganzer Tag mit Nacht in Spielzeit dauert
+
+en: %s Minutes
+tr: %s Minuten
+
+en: A whole day and night take %s minutes of game time
+tr: Ein ganzer Tag mit Nacht dauert %s Minuten Spielzeit
+
+en: Time Stands Still
+tr: Zeit steht still
+
+en: The hour never changes: with Time of Day this gives a game that is all day, all night, all dawn or all dusk
+tr: Die Uhrzeit ändert sich nie: Je nach „Tageszeit“ herrscht im ganzen Spiel Tag, Nacht, Morgen- oder Abenddämmerung
+
+en: Weather
+tr: Wetter
+
+en: The weather of the game. With the map's own light there is none
+tr: Das Wetter im Spiel. Mit dem eigenen Kartenlicht gibt es keines
+
+en: Changing
+tr: Wechselhaft
+
+en: The weather changes by itself every few minutes: fair, cloudy, rain, storms, fog
+tr: Das Wetter wechselt alle paar Minuten von selbst: heiter, wolkig, Regen, Gewitter, Nebel
+
+en: Changing, Cold
+tr: Wechselhaft, kalt
+
+en: The weather changes by itself, and it snows in place of rain
+tr: Das Wetter wechselt von selbst, und statt Regen fällt Schnee
+
+en: Changing, Dry
+tr: Wechselhaft, trocken
+
+en: The weather changes by itself and is mostly clear
+tr: Das Wetter wechselt von selbst und ist meist klar
+
+en: None
+tr: Keines
+
+en: Always fair
+tr: Immer heiter
+
+en: Always Clear
+tr: Immer klar
+
+en: A clear sky for the whole game
+tr: Klarer Himmel im ganzen Spiel
+
+en: Always Cloudy
+tr: Immer wolkig
+
+en: Clouds for the whole game
+tr: Wolken im ganzen Spiel
+
+en: Always Overcast
+tr: Immer bedeckt
+
+en: A grey sky for the whole game
+tr: Grauer Himmel im ganzen Spiel
+
+en: Always Rain
+tr: Immer Regen
+
+en: Rain for the whole game
+tr: Regen im ganzen Spiel
+
+en: Always Storm
+tr: Immer Gewitter
+
+en: A storm with lightning for the whole game
+tr: Gewitter mit Blitzen im ganzen Spiel
+
+en: Always Fog
+tr: Immer Nebel
+
+en: Fog for the whole game
+tr: Nebel im ganzen Spiel
+
+en: Always Snow
+tr: Immer Schnee
+
+en: Snow for the whole game
+tr: Schnee im ganzen Spiel
+
+en: Map Edge
+tr: Kartenrand
+
+en: What lies round the map, where no unit can go
+tr: Was die Karte umgibt, wo keine Einheit hinkommt
+
+en: No Machinery
+tr: Ohne Maschinerie
+
+en: The land goes on past the map's edge: the map's own sculpted land on maps that bring it (Seton's Clutch Remastered), other maps laid out again mirrored; greyed out where units cannot go
+tr: Das Land geht hinter dem Kartenrand weiter: eigens gestaltetes Land auf Karten, die es mitbringen (Seton's Clutch Remastered), andere Karten gespiegelt fortgesetzt; ausgegraut, wo Einheiten nicht hinkommen
+
+en: Machinery
+tr: Maschinerie
+
+en: The frame of machinery round the map, as in the original game
+tr: Der Rahmen aus Maschinerie um die Karte, wie im Originalspiel
+
+en: Mirrored Map
+tr: Gespiegelte Karte
+
+en: The map laid out again mirrored past its edge on every map, the earlier look of No Machinery
+tr: Auf jeder Karte hinter dem Rand die Karte selbst, gespiegelt fortgesetzt; das frühere Aussehen von „Ohne Maschinerie“
+
+en: Simulation Order
+tr: Simulationsreihenfolge
+
+en: How the game works out each moment. Both give the same game on every player's machine
+tr: Wie das Spiel jeden einzelnen Moment berechnet. Beide Reihenfolgen ergeben auf dem Rechner jedes Spielers dasselbe Spiel
+
+en: FA Remastered's own order, made to use many processor cores (new games)
+tr: Die eigene Reihenfolge von FA Remastered, für viele Prozessorkerne gemacht (neue Spiele)
+
+en: The original game's order, one core at a time
+tr: Die Reihenfolge des Originalspiels, jeweils nur ein Kern
+
+en: Big Groups
+tr: Große Gruppen
+
+en: How a big group sets off when it is ordered to move
+tr: Wie eine große Gruppe auf einen Bewegungsbefehl hin aufbricht
+
+en: Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four (with many armies on the move at once the gain is smaller)
+tr: Die Wege einer großen Gruppe werden früher berechnet: Von tausend Einheiten bewegt sich die Hälfte nach einer Sekunde, die letzte nach vier (sind viele Armeen zugleich in Bewegung, ist der Gewinn kleiner)
+
+en: As in the original game: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds
+tr: Wie im Originalspiel: Jede Armee berechnet nur wenige Wege auf einmal, sodass tausend Einheiten nacheinander über etwa zwölf Sekunden aufbrechen
+
+en: Watch after Defeat
+tr: Zuschauen nach Niederlage
+
+en: What your view does when your army is defeated and the game goes on
+tr: Was mit Ihrer Ansicht geschieht, wenn Ihre Armee besiegt ist und das Spiel weitergeht
+
+en: Your view goes free over the whole map by itself; a click on an army's name in the score list shows that army's view
+tr: Ihre Ansicht wird automatisch für die ganze Karte freigegeben; ein Klick auf den Namen einer Armee in der Punkteliste zeigt die Ansicht dieser Armee
+
+en: As in the original game: the view stays your defeated army's until you click an army's name in the score list
+tr: Wie im Originalspiel: Die Ansicht bleibt die Ihrer besiegten Armee, bis Sie in der Punkteliste auf den Namen einer Armee klicken
+
+# ---- hook/lua/ui/menus/main.lua
+
+en: And %d more: see the log.
+tr: Und %d weitere: siehe Protokoll.
+
+en: Details are in the log (click here to hide this):
+tr: Einzelheiten stehen im Protokoll (hier klicken zum Ausblenden):
+
+en: (click here to hide this)
+tr: (hier klicken zum Ausblenden)
+
+en: Open a Report
+tr: Bericht öffnen
+
+en: Preparing graphics (once after an install or a new build): %d shaders so far
+tr: Grafik wird vorbereitet (einmalig nach Installation oder neuem Build): bisher %d Shader
+
+# ---- lua/campaignsky.lua
+
+en: Day, Night and Weather
+tr: Tag, Nacht und Wetter
+
+en: On: the sun, the night and the weather of FA Remastered. Off: the map's fixed light, as in the original game.
+tr: An: Sonne, Nacht und Wetter von FA Remastered. Aus: das feste Licht der Karte, wie im Originalspiel.
+
+# ---- lua/firstadvice.lua
+
+en: has %.0f GB of memory
+tr: hat %.0f GB Speicher
+
+en: does not do ray tracing
+tr: beherrscht kein Raytracing
+
+en: would take about %.0f ms a frame at these settings
+tr: bräuchte mit diesen Einstellungen etwa %.0f ms pro Bild
+
+en: FA Remastered starts with every look at its highest.
+tr: FA Remastered startet mit allen Grafikoptionen auf höchster Stufe.
+
+en: Your graphics card %s; 60 frames a second need under 16.7.
+tr: Ihre Grafikkarte %s; 60 Bilder pro Sekunde erfordern weniger als 16,7.
+
+en: Your graphics card %s: a large game at these settings may need more.
+tr: Ihre Grafikkarte %s: Ein großes Spiel kann mit diesen Einstellungen mehr benötigen.
+
+en: A large game at these settings may need more than your graphics card has.
+tr: Ein großes Spiel kann mit diesen Einstellungen mehr benötigen, als Ihre Grafikkarte hat.
+
+en: Recommended for this PC: %s.
+tr: Für diesen PC empfohlen: %s.
+
+en: You can change this at any time in Options.
+tr: Sie können das jederzeit in den Optionen ändern.
+
+en: Recommended settings for this PC
+tr: Empfohlene Einstellungen für diesen PC
+
+en: Use recommended
+tr: Empfehlung nutzen
+
+en: Keep my settings
+tr: Meine behalten
+
+# ---- lua/followcam.lua
+
+en: Close the follow camera
+tr: Verfolgerkamera schließen
+
+en: A left click on the picture moves the camera there; a right click closes it too.
+tr: Ein Linksklick ins Bild bewegt die Kamera dorthin; auch ein Rechtsklick schließt die Verfolgerkamera.
+
+en: Select a unit to follow first
+tr: Zuerst eine Einheit zum Verfolgen auswählen
+
+en: It cannot follow that unit: %s
+tr: Die Kamera kann dieser Einheit nicht folgen: %s
+
+# ---- lua/memory_strip.lua
+
+en: Graphics memory, estimated for a large late game: about %s of the card's %s
+tr: Grafikspeicher, geschätzt für die Spätphase eines großen Spiels: etwa %s von %s der Grafikkarte
+
+en: Graphics memory, estimated for a large late game: about %s
+tr: Grafikspeicher, geschätzt für die Spätphase eines großen Spiels: etwa %s
+
+en: Largest: %s
+tr: Größte Posten: %s
+
+en: Plus up to %s made ahead while there is room (never over the card).
+tr: Dazu bis zu %s im Voraus Erstelltes, solange Platz ist (nie über den Grafikspeicher hinaus).
+
+en: Not counted yet (not free): %s
+tr: Noch nicht mitgerechnet (nicht kostenlos): %s
+
+en: Over the card's memory by %s.
+tr: Übersteigt den Speicher der Grafikkarte um %s.
+
+en: Gives the most back: %s
+tr: Spart am meisten: %s
+
+en: It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
+tr: Es passt auf die Grafikkarte, aber Windows gibt dem Spiel gerade nur %s davon: Den Rest belegen andere Programme. Schließen Sie diese vor einem großen Spiel.
+
+en: Recommended for this card: %s.
+tr: Für diese Grafikkarte empfohlen: %s.
+
+# ---- lua/modduplicates.lua
+
+en: another mod
+tr: einem anderen Mod
+
+en: (instead of %s)
+tr: (statt %s)
+
+en: 1 unit of this mod is one of the game's own, changed. The game's version is used:
+tr: 1 Einheit dieses Mods ist eine veränderte Einheit des Spiels. Verwendet wird die Fassung des Spiels:
+
+en: %d units of this mod are the game's own, changed. The game's versions are used:
+tr: %d Einheiten dieses Mods sind veränderte Einheiten des Spiels. Verwendet werden die Fassungen des Spiels:
+
+en: 1 unit of this mod is also in %s.
+tr: 1 Einheit dieses Mods gibt es auch in %s.
+
+en: %d units of this mod are also in %s.
+tr: %d Einheiten dieses Mods gibt es auch in %s.
+
+en: With both mods on, one version of each is used, the stronger or newer one:
+tr: Sind beide Mods an, wird von jeder Einheit nur eine Fassung verwendet, die stärkere oder neuere:
+
+en: - %d from this mod: %s
+tr: - %d aus diesem Mod: %s
+
+en: - %d from %s: %s
+tr: - %d aus %s: %s
+
+en: - always left out of this mod: %s
+tr: - aus diesem Mod immer ausgelassen: %s
+
+en: 1 unit left to the game
+tr: 1 Einheit dem Spiel überlassen
+
+en: %d units left to the game
+tr: %d Einheiten dem Spiel überlassen
+
+en: 1 unit shared with %s
+tr: 1 Einheit gemeinsam mit %s
+
+en: %d units shared with %s
+tr: %d Einheiten gemeinsam mit %s
+
+en: and 1 other mod
+tr: und 1 weiteren Mod
+
+en: and %d other mods
+tr: und %d weiteren Mods
+
+# ---- lua/palette.lua
+
+en: runs as typed
+tr: wie eingegeben ausführen
+
+en: no key
+tr: keine Taste
+
+en: Type to search the console, the key actions and the options
+tr: Tippen, um Konsole, Tastenaktionen und Optionen zu durchsuchen
+
+en: Recently run
+tr: Zuletzt ausgeführt
+
+en: Nothing matches
+tr: Keine Treffer
+
+en: 1 match
+tr: 1 Treffer
+
+en: %d matches
+tr: %d Treffer
+
+en: Up / Down choose    Enter run    Tab complete    Esc close
+tr: Hoch / Runter wählen    Enter ausführen    Tab ergänzen    Esc schließen
+
+en: Command Palette
+tr: Befehlspalette
+
+en: %s opens and closes it
+tr: %s öffnet und schließt sie
+
+en: Search commands, key actions and options
+tr: Befehle, Tastenaktionen und Optionen durchsuchen
+
+# ---- lua/photomode.lua
+
+en: Map's light
+tr: Kartenlicht
+
+en: %.0f away (clicked)
+tr: %.0f entfernt (angeklickt)
+
+en: Auto (click the world to focus)
+tr: Auto (Klick in die Welt: Fokus)
+
+en: Photo Mode
+tr: Fotomodus
+
+en: Game's Own
+tr: Wie im Spiel
+
+en: Weather Strength
+tr: Wetterstärke
+
+en: Lens
+tr: Tiefenunschärfe
+
+en: Lens Strength
+tr: Unschärfestärke
+
+en: Blur Depth
+tr: Blende
+
+en: Focus
+tr: Fokus
+
+en: Auto Focus
+tr: Autofokus
+
+en: Photo Size
+tr: Fotogröße
+
+en: Take Photo
+tr: Aufnehmen
+
+en: No photo: %s
+tr: Kein Foto: %s
+
+en: W A S D or the arrow keys: move    R F or the wheel: up, down
+tr: W A S D oder Pfeiltasten: bewegen    R F oder Mausrad: auf, ab
+
+en: Q E: roll    Shift: faster    Right drag: turn    Left click: focus
+tr: Q E: rollen    Umsch: schneller    Ziehen mit rechts: drehen    Linksklick: Fokus
+
+en: H: hide this panel    Esc: leave the photo mode
+tr: H: dieses Fenster ausblenden    Esc: Fotomodus verlassen
+
+# ---- lua/radialping.lua
+
+en: Attack
+tr: Angriff
+
+en: Attack ACU
+tr: ACU angreifen
+
+en: Experimental here
+tr: Experimentelle hier
+
+en: Expand here
+tr: Hier expandieren
+
+en: Retreat
+tr: Rückzug
+
+en: Defend
+tr: Verteidigung
+
+en: Assist
+tr: Unterstützung
+
+# ---- lua/report.lua
+
+en: The report is on your Desktop:
+tr: Der Bericht liegt auf Ihrem Desktop:
+
+en: The report is written:
+tr: Der Bericht ist geschrieben:
+
+en: It is in %s.
+tr: Er liegt in %s.
+
+en: Send this file to us. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.
+tr: Senden Sie uns diese Datei. Sie enthält Protokoll und Aufzeichnung dieses Spiels, ein Bild des Spielbildschirms, Ihre Einstellungen und eine Beschreibung Ihres PCs. Nichts wurde versendet.
+
+en: Send this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere.
+tr: Senden Sie uns diese Datei. Sie enthält Protokoll und Aufzeichnung dieses Spiels, Ihre Einstellungen und eine Beschreibung Ihres PCs. Nichts wurde versendet.
+
+en: The report could not be written:
+tr: Der Bericht konnte nicht geschrieben werden:
+
+en: Report a Problem: what happened?
+tr: Problem melden: Was ist passiert?
+
+# ---- lua/reportopen.lua
+
+en: no game in it
+tr: enthält kein Spiel
+
+en: The report could not be opened:
+tr: Der Bericht konnte nicht geöffnet werden:
+
+en: The report's game could not be started:
+tr: Das Spiel des Berichts konnte nicht gestartet werden:
+
+en: Its record was taken out of the report, but the game would not play it (the log says why). The game may need a map or a mod that is not installed here.
+tr: Die Aufzeichnung wurde aus dem Bericht geholt, aber das Spiel spielt sie nicht ab (warum, steht im Protokoll). Vielleicht braucht es eine Karte oder einen Mod, die hier nicht installiert sind.
+
+en: No report was found in %s.
+tr: In %s wurde kein Bericht gefunden.
+
+en: No report was found on your Desktop.
+tr: Auf Ihrem Desktop wurde kein Bericht gefunden.
+
+en: A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes into that folder. Put one there to open it.
+tr: Ein Bericht ist die Datei remaster_report_<Datum>_<Uhrzeit>.zip, die „Problem melden“ in diesen Ordner schreibt. Legen Sie eine dort ab, um sie zu öffnen.
+
+en: A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes onto the Desktop. Put one there to open it.
+tr: Ein Bericht ist die Datei remaster_report_<Datum>_<Uhrzeit>.zip, die „Problem melden“ auf den Desktop schreibt. Legen Sie eine dort ab, um sie zu öffnen.
+
+en: Open a report from %s:
+tr: Bericht aus %s öffnen:
+
+en: Open a report from your Desktop:
+tr: Bericht vom Desktop öffnen:
+
+en: Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.
+tr: Auf einen Bericht klicken, um sein Spiel anzusehen: Es beginnt pausiert, 30 Sekunden vor dem Moment, in dem das Problem gemeldet wurde.
+
+# ---- lua/settingsfile.lua
+
+en: Your settings are saved on your Desktop:
+tr: Ihre Einstellungen sind auf Ihrem Desktop gespeichert:
+
+en: Your settings are saved:
+tr: Ihre Einstellungen sind gespeichert:
+
+en: The file is in %s.
+tr: Die Datei liegt in %s.
+
+en: It holds %d options as plain text. To use them on another PC, put this file on that PC's Desktop and choose Load from Desktop there. The screen's resolution and the key bindings are not in it.
+tr: Sie enthält %d Optionen als reinen Text. Um sie auf einem anderen PC zu verwenden, legen Sie diese Datei dort auf den Desktop und wählen Sie „Einstellungen laden“. Bildschirmauflösung und Tastaturkürzel sind nicht enthalten.
+
+en: The settings could not be saved:
+tr: Die Einstellungen konnten nicht gespeichert werden:
+
+en: The settings file could not be read:
+tr: Die Einstellungsdatei konnte nicht gelesen werden:
+
+en: %d not known to this build
+tr: %d in diesem Build unbekannt
+
+en: %d with a value its option cannot take
+tr: %d mit einem Wert, den die Option nicht annimmt
+
+en: 1 line that could not be read
+tr: 1 unlesbare Zeile
+
+en: %d lines that could not be read
+tr: %d unlesbare Zeilen
+
+en: Nothing changes: every setting in the file is already as it is here.
+tr: Nichts ändert sich: Alle Einstellungen der Datei sind hier bereits so.
+
+en: %d settings are changed in the Options window. Press Apply or OK to use them, or Cancel to keep things as they were.
+tr: Im Optionsfenster geänderte Einstellungen: %d. Mit „Übernehmen“ oder „OK“ gelten sie, mit „Abbrechen“ bleibt alles, wie es war.
+
+en: %d settings are changed.
+tr: Geänderte Einstellungen: %d.
+
+en: Left out: %s.
+tr: Ausgelassen: %s.
+
+en: Settings loaded from:
+tr: Einstellungen geladen aus:
+
+en: No settings file was found in %s.
+tr: In %s wurde keine Einstellungsdatei gefunden.
+
+en: No settings file was found on your Desktop.
+tr: Auf Ihrem Desktop wurde keine Einstellungsdatei gefunden.
+
+en: Save one with Save to Desktop, on this PC or another, and put the file (FA_Remastered_settings_....txt) into that folder.
+tr: Speichern Sie eine mit „Einstellungen speichern“, auf diesem oder einem anderen PC, und legen Sie die Datei (FA_Remastered_settings_....txt) in diesen Ordner.
+
+en: Save one with Save to Desktop, on this PC or another, and put the file (FA_Remastered_settings_....txt) on this PC's Desktop.
+tr: Speichern Sie eine mit „Einstellungen speichern“, auf diesem oder einem anderen PC, und legen Sie die Datei (FA_Remastered_settings_....txt) hier auf den Desktop.
+
+en: Load settings from %s:
+tr: Einstellungen aus %s laden:
+
+en: Load settings from your Desktop:
+tr: Einstellungen vom Desktop laden:
+
+en: Click a file. Nothing is kept until you press Apply or OK in the Options window.
+tr: Auf eine Datei klicken. Gespeichert wird erst mit „Übernehmen“ oder „OK“ im Optionsfenster.
+
+# ---- lua/timeline.lua
+
+en: Proof: none (no record beside this replay)
+tr: Nachweis: keiner (keine Datei zur Wiederholung)
+
+en: This replay has no replay proof beside it (its .gfp file): it was recorded with the option off, by the original game or before the proof existed.
+tr: Neben dieser Wiederholung liegt kein Nachweis (keine .gfp-Datei): Sie wurde bei ausgeschalteter Option, vom Originalspiel oder vor Einführung des Nachweises aufgezeichnet.
+
+en: (The record is an older build's: it names no build.)
+tr: (Die Datei stammt von einem älteren Build: Sie nennt keinen Build.)
+
+en: Proof: the record is of another game, not a proof
+tr: Nachweis: Datei eines anderen Spiels, ungültig
+
+en: The proof file beside this replay names another game (its seed or its armies): it does not belong to it.
+tr: Die Nachweisdatei neben dieser Wiederholung nennt ein anderes Spiel (anderer Startwert oder andere Armeen): Sie gehört nicht zu ihr.
+
+en: Proof: record from another build, not a proof
+tr: Nachweis: Datei eines anderen Builds, ohne Beweiskraft
+
+en: The record beside this replay was written by another build of the game (%s; this one is %s): another build may play the same orders to another game, so it proves nothing either way.
+tr: Die Datei neben dieser Wiederholung wurde von einem anderen Build des Spiels geschrieben (%s; dieser ist %s): Ein anderer Build kann aus denselben Befehlen ein anderes Spiel machen, daher beweist sie weder das eine noch das andere.
+
+en: Proof: differs from beat %s (%s)
+tr: Nachweis: Abweichung ab Tick %s (%s)
+
+en: The replay does not play back the game that was played:
+tr: Die Wiederholung gibt nicht das gespielte Spiel wieder:
+
+en: (Found earlier in this replay; it stays the verdict.)
+tr: (Früher in dieser Wiederholung gefunden; es bleibt dabei.)
+
+en: Proof: identical, compared up to %s
+tr: Nachweis: identisch, verglichen bis %s
+
+en: The record ends at %s (the game was cut short, or the copy was made while it ran): up to there the replay is the game that was played.
+tr: Die Datei endet bei %s (das Spiel wurde abgebrochen, oder die Kopie entstand, während es lief): Bis dahin ist die Wiederholung das gespielte Spiel.
+
+en: Proof: identical so far (beat %s)
+tr: Nachweis: bisher identisch (Tick %s)
+
+en: The replay plays back exactly the game that was played, as far as it has run:
+tr: Die Wiederholung gibt genau das gespielte Spiel wieder, soweit sie bisher gelaufen ist:
+
+en: Proof: nothing compared yet
+tr: Nachweis: noch nichts verglichen
+
+en: The record beside this replay has no state for the beats played so far.
+tr: Die Datei neben dieser Wiederholung enthält keine Daten zu den bisher abgespielten Ticks.
+
+en: army %d
+tr: Armee %d
+
+en: no army
+tr: keine Armee
+
+en: a unit
+tr: eine Einheit
+
+en: Commander of %s destroyed
+tr: Commander zerstört: %s
+
+en: %s finished by %s
+tr: %s von %s fertiggestellt
+
+en: %s of %s destroyed
+tr: Zerstört: %s (%s)
+
+en: %s defeated
+tr: %s wurde besiegt
+
+en: Nuke launched by %s
+tr: Atomwaffe von %s gestartet
+
+en: Nuke of %s landed
+tr: Atomwaffe von %s eingeschlagen
+
+en: Nuke of %s intercepted
+tr: Abgefangen: Atomwaffe von %s
+
+en: Game over, %s still in
+tr: Spielende, %s noch dabei
+
+en: Click to watch it from 5 seconds before.
+tr: Klicken, um ab 5 Sekunden davor zuzusehen.
+
+en: Bookmark %s
+tr: Lesezeichen %s
+
+en: Bookmarks not saved
+tr: Lesezeichen nicht gespeichert
+
+en: Bookmarked %s
+tr: Lesezeichen gesetzt: %s
+
+en: Removed %s
+tr: Entfernt: %s
+
+en: Your bookmark. Click to jump here; right click to rename or remove it.
+tr: Ihr Lesezeichen. Klicken, um hierher zu springen; Rechtsklick zum Umbenennen oder Entfernen.
+
+en: Remove
+tr: Entfernen
+
+en: Seeking %s ...
+tr: Springe zu %s ...
+
+en: Scanning %d%%
+tr: Durchsuche: %d%%
+
+en: Hide the timeline
+tr: Zeitleiste ausblenden
+
+en: Ctrl-T or the handle where it was brings it back.
+tr: Strg-T oder der Griff an ihrer Stelle holt sie zurück.
+
+en: Bookmark this moment
+tr: Lesezeichen für diesen Moment setzen
+
+en: Its key: %s.
+tr: Taste: %s.
+
+en: A right click on the track names a bookmark for the moment there (Enter makes it); a right click on a bookmark renames or removes it. They are kept beside the replay.
+tr: Ein Rechtsklick auf die Leiste benennt ein Lesezeichen für den Moment dort (Enter setzt es); ein Rechtsklick auf ein Lesezeichen benennt es um oder entfernt es. Sie werden neben der Wiederholung gespeichert.
+
+# ---- lua/whatsnew.lua
+
+en: January
+tr: Januar
+
+en: February
+tr: Februar
+
+en: March
+tr: März
+
+en: April
+tr: April
+
+en: May
+tr: Mai
+
+en: June
+tr: Juni
+
+en: July
+tr: Juli
+
+en: August
+tr: August
+
+en: September
+tr: September
+
+en: October
+tr: Oktober
+
+en: November
+tr: November
+
+en: December
+tr: Dezember
+
+en: {day} {month} {year}
+tr: {day}. {month} {year}
+
+en: FA Remastered, build of %s
+tr: FA Remastered, Build vom %s
+
+en: What's new
+tr: Neuigkeiten
+
+en: (new)
+tr: (neu)
+
+en: What's new in FA Remastered
+tr: Neuigkeiten in FA Remastered
