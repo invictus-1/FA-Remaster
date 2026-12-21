@@ -9,8 +9,10 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-21", lines = {
-        "Chinese (Simplified): FA Remastered's own options, windows and messages, translated by HaoJun0823. Thank you!",
+        "Chinese: with the game in Chinese, FA Remastered's own options, windows and messages are Chinese too. Simplified by HaoJun0823, thank you! Traditional is made from it, and a native speaker has not checked it yet. Chinese letters are now of one size and weight.",
         "German: with the game in German, FA Remastered's own options, windows and messages are German too. A native speaker has not checked the wording yet.",
+        "Fixed: characters typed with AltGr (@ and the euro sign on a German keyboard, many Polish letters) did not go into text fields, and Chinese not into the command palette.",
+        "Fixed: if another program held your settings file just as the game started, your settings could be replaced by the defaults.",
         "Fixed: the Language row in Options > Interface could show CN whatever the language was.",
         "Fixed: in the radial ping menu the names sat on their fields' corners, and the two lower fields lay over one another.",
         "Fixed: a frame rate set in Options > Remastered > Frame Rate gave fewer frames than it said: 60 gave about 56, 120 about 106. Now it gives the number you choose.",

@@ -123,4 +123,23 @@ for i, face in { "Zeroes Three", "Arial", "Arial Bold" } do
         check("without a font for it both are the face's box", pic1 == pic2, true)
     end
 end
+-- In a Chinese game a word's letters are of one font (ui/maui/font.h, SetTextLanguage): the tallest and the lowest of eight
+-- full letters differ little in height. (Before, on a Windows in English, one of them was a third smaller than its neighbours.)
+size = 15
+if wantChinese and not fontFiles then
+    for language, letters in { cn = { "跳", "转", "到", "类", "预", "设", "显", "能" }, tw = { "跳", "轉", "到", "類", "預", "設", "顯", "能" } } do
+        moho64ui_Translation(language)
+        for i, face in { "Arial", "Arial Bold", "Zeroes Three" } do
+            local least, most = 99, 0
+            for k, letter in letters do
+                local t = text(letter, face, 1000 + 40 * k, 400 + 100 * i)
+                local _, x0, y0, x1, y1 = picture(1000 + 40 * k - 4, 400 + 100 * i - 6, 36, t:Height() + 12)
+                least, most = math.min(least, y1 - y0 + 1), math.max(most, y1 - y0 + 1)
+                t:Destroy()
+            end
+            check(language .. ": letters of one size in " .. face .. " (" .. least .. " to " .. most .. " high)", least >= 0.8 * most, true)
+        end
+    end
+    moho64ui_Translation('us')
+end
 LOG("TEST done: " .. failed .. " failed")

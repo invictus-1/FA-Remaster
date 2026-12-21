@@ -7,6 +7,7 @@
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "maui/font.h"
 #include "script/script_state.h"
 #include "user/user_state.h"
 
@@ -111,6 +112,7 @@ int l_Translation(lua_State* L) {
     if (!std::isalnum(static_cast<unsigned char>(c))) return 0;
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
+  SetTextLanguage(language);
   const Vfs* vfs = ScriptState::From(L)->vfs();
   const std::string path = "/moho64ui/loc/" + language + ".txt";
   if (!vfs) return 0;

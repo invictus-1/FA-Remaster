@@ -122,6 +122,13 @@ local function Named(key, value)
     return LOC((item and item.title) or key) .. " " .. text
 end
 
+-- "a and b and c", in the language's own way (Chinese has a comma and no blanks).
+function Joined(parts)
+    local text = parts[1]
+    for i = 2, table.getn(parts) do text = string.format(LOC("%s and %s"), text, parts[i]) end
+    return text
+end
+
 -- The box's lines for an offer: what the card is (its memory in GB when `cardMB` is known, ray tracing or not when
 -- `rayTracing` is not nil, and [speedtest] about how long it takes a frame at the settings as they are when `cardMsNow`
 -- is known and past the renderer's "near enough", 16.7 x 1.15), what is recommended (only what would change), and where to change it later.
@@ -137,9 +144,9 @@ function Lines(want, current, cardMB, rayTracing, cardMsNow)
     end
     local lines = { LOC("FA Remastered starts with every look at its highest.") }
     if slow then
-        table.insert(lines, string.format(LOC("Your graphics card %s; 60 frames a second need under 16.7."), table.concat(card, " " .. LOC("and") .. " ")))
+        table.insert(lines, string.format(LOC("Your graphics card %s; 60 frames a second need under 16.7."), Joined(card)))
     elseif table.getn(card) > 0 then
-        table.insert(lines, string.format(LOC("Your graphics card %s: a large game at these settings may need more."), table.concat(card, " " .. LOC("and") .. " ")))
+        table.insert(lines, string.format(LOC("Your graphics card %s: a large game at these settings may need more."), Joined(card)))
     else
         table.insert(lines, LOC("A large game at these settings may need more than your graphics card has."))
     end

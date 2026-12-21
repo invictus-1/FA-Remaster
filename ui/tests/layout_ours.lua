@@ -23,7 +23,10 @@ local kScreens = {
     whatsnew = function() import("/moho64ui/lua/whatsnew.lua").Show() end,
     keys = function() import("/lua/ui/dialogs/keybindings.lua").CreateUI() end,
     photo = function() import("/moho64ui/lua/photomode.lua").Open() end,
-    follow = function() import("/moho64ui/lua/followcam.lua").Open() end,
+    follow = function()  -- (on the player's commander)
+        UISelectionByCategory("COMMAND", false, false, false, false)
+        import("/moho64ui/lua/followcam.lua").Open()
+    end,
     tip = function()  -- (the longest tip of our options, at its option)
         local Dialog = import("/lua/ui/dialogs/options.lua")
         Dialog.CreateDialog(GetFrame(0))

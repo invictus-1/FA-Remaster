@@ -1,1817 +1,1818 @@
-# FA Remastered: our own texts, to translate. Text only; save the file as UTF-8.
-# Each text has two lines: en: is the English as the game has it (leave it as it is), tr: is yours. An empty tr: shows the English.
-# \n is a line break. A per cent sign is the word for it or the wide ％. Keep %d, %s and %.1f as they are and in the same order; {words} stay as they are too, but may change places.
-# The names of options should read the same wherever they come up.
+# Traditional Chinese (tw). Made by the FA Remastered project from HaoJun0823's Simplified Chinese text; not yet checked by a reader of Traditional Chinese. Corrections are welcome.
+#
 
 # ---- render/world_picture.cpp
 
 en: Textures
-tr:
+tr: 紋理
 
 en: Made ahead (what the armies may build)
-tr:
+tr: 預建（各軍隊可建造的內容）
 
 en: Map, units and effects
-tr:
+tr: 地圖、單位與特效
 
 en: Screen size
-tr:
+tr: 螢幕尺寸
 
 en: Anti-aliasing (MSAA)
-tr:
+tr: 抗鋸齒（MSAA）
 
 en: FSR 3 upscaling
-tr:
+tr: FSR 3 超解析度
 
 en: Frame generation
-tr:
+tr: 幀生成
 
 en: Shadows
-tr:
+tr: 陰影
 
 en: Soft shadows
-tr:
+tr: 柔和陰影
 
 en: Ray tracing
-tr:
+tr: 光線追蹤
 
 en: Atmosphere and clouds
-tr:
+tr: 大氣與雲
 
 en: Ground detail
-tr:
+tr: 地面細節
 
 en: Weather effects
-tr:
+tr: 天氣特效
 
 en: Land outside the map
-tr:
+tr: 地圖外土地
 
 # ---- render/weather.cpp
 
 en: Clear
-tr:
+tr: 晴朗
 
 en: Fair
-tr:
+tr: 晴時多雲
 
 en: Cloudy
-tr:
+tr: 多雲
 
 en: Overcast
-tr:
+tr: 陰天
 
 en: Rain
-tr:
+tr: 雨
 
 en: Storm
-tr:
+tr: 暴風雨
 
 en: Fog
-tr:
+tr: 霧
 
 en: Snow
-tr:
+tr: 雪
 
 en: Showers
-tr:
+tr: 陣雨
 
 # ---- hook/lua/keymap/keydescriptions.lua
 
 en: Show performance statistics
-tr:
+tr: 顯示效能統計
 
 en: Cinematic camera in replays (on / off)
-tr:
+tr: 重播中的電影鏡頭（開 / 關）
 
 en: Take a photo of the world at twice the screen size
-tr:
+tr: 以兩倍螢幕尺寸拍攝世界照片
 
 en: Photo mode (open / close)
-tr:
+tr: 照片模式（開啟 / 關閉）
 
 en: Command palette (search commands, key actions and options)
-tr:
+tr: 命令面板（搜尋命令、按鍵操作與選項）
 
 en: Report a problem (writes a report onto your Desktop)
-tr:
+tr: 回報問題（將報告寫入桌面）
 
 en: Replay timeline (show / hide)
-tr:
+tr: 重播時間軸（顯示 / 隱藏）
 
 en: Replay bookmark: add one at this moment
-tr:
+tr: 重播書籤：在目前時刻新增
 
 en: Replay bookmark: jump to the next one
-tr:
+tr: 重播書籤：跳到下一個
 
 en: Replay bookmark: jump to the one before
-tr:
+tr: 重播書籤：跳到上一個
 
 en: Replay paused: step on 1 beat
-tr:
+tr: 重播暫停：前進 1 拍
 
 en: Replay paused: step on 10 beats (1 second)
-tr:
+tr: 重播暫停：前進 10 拍（1 秒）
 
 en: Unit inspector: what the game knows of the selected unit (open / close)
-tr:
+tr: 單位檢視器：遊戲掌握的所選單位資訊（開啟 / 關閉）
 
 en: Follow camera on the selected unit (open / close)
-tr:
+tr: 跟隨所選單位的鏡頭（開啟 / 關閉）
 
 en: Radial ping menu (hold, point, let go)
-tr:
+tr: 環形訊號選單（按住、指向、鬆開）
 
 en: Re-test list (open / close)
-tr:
+tr: 重測清單（開啟 / 關閉）
 
 en: Save camera spot %d (remembered for this map)
-tr:
+tr: 儲存相機位置 %d（此地圖專用）
 
 en: Go to camera spot %d
-tr:
+tr: 前往相機位置 %d
 
 en: Go back to where the camera was before a camera spot
-tr:
+tr: 返回使用相機位置前的鏡頭位置
 
 # ---- hook/lua/options/options.lua
 
 en: Off from the next game
-tr:
+tr: 從下一局開始關閉
 
 en: On from the next game
-tr:
+tr: 從下一局開始開啟
 
 en: Frame Rate
-tr:
+tr: 幀率
 
 en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr:
+tr: 繪製新畫面的頻率。垂直同步：與螢幕更新同步，無撕裂。不限制：以電腦所能達到的最快速度。數字：每秒最多繪製該幀數。
 
 en: Vertical Sync
-tr:
+tr: 垂直同步
 
 en: Uncapped
-tr:
+tr: 不限制
 
 en: Low Latency
-tr:
+tr: 低延遲
 
 en: Fewer frames wait to be shown, so the picture answers the mouse and the keys sooner; on a busy PC a frame may now and then come a refresh late.
-tr:
+tr: 等待顯示的幀更少，畫面更快回應滑鼠與鍵盤；在負載較高的電腦上，偶爾會有一幀晚一個更新週期出現。
 
 en: Remastered Preset
-tr:
+tr: 重製版預設集
 
 en: Sets the remastered looks below together, from Off (the original game's look) to Ultra. Each can still be changed after; Custom leaves them as they are. Season is not one of them: it stays as you chose it at every level, Off too.
-tr:
+tr: 一併設定下方各項重製版外觀，從「關閉」（原版遊戲的外觀）到「極致」。之後每項仍可單獨更改；「自訂」則保持現狀。季節不在其中：它在每個等級都保持你所選的設定，「關閉」時亦然。
 
 en: Look
-tr:
+tr: 外觀
 
 en: The remastered picture as a whole (lighting, sky, water, ground shading, the units' shading and glow, the build look), or the original game's. Effects, tracers, the day, the weather and rich ground keep their own options.
-tr:
+tr: 重製版的整幅畫面（光照、天空、水面、地面著色、單位的著色與輝光、建造外觀），或原版遊戲的畫面。特效、曳光、晝夜、天氣與增強地表各有獨立選項。
 
 en: Remastered
-tr:
+tr: 重製版
 
 en: Original
-tr:
+tr: 原版
 
 en: Graphics API
-tr:
+tr: 圖形 API
 
 en: Draws with Direct3D 12 or Vulkan. Applies from the next map loaded.
-tr:
+tr: 使用 Direct3D 12 或 Vulkan 繪製。從下一張地圖開始生效。
 
 en: Draws with Vulkan.
-tr:
+tr: 使用 Vulkan 繪製。
 
 en: Direct3D 12
-tr:
+tr: Direct3D 12
 
 en: Vulkan
-tr:
+tr: Vulkan
 
 en: Render Scale
-tr:
+tr: 渲染比例
 
 en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size.
-tr:
+tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。
 
 en: Ultra Quality
-tr:
+tr: 極致畫質
 
 en: Quality
-tr:
+tr: 畫質
 
 en: Balanced
-tr:
+tr: 均衡
 
 en: Performance
-tr:
+tr: 效能
 
 en: Temporal Upscaling (FSR 3)
-tr:
+tr: 時域超解析度（FSR 3）
 
 en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
-tr:
+tr: 以較低解析度繪製畫面，再用 AMD FSR 3 銳化放大至螢幕，以取代抗鋸齒。只有在顯示卡是瓶頸時才會提高幀率；而大規模後期對局中瓶頸通常是處理器。對局中，凡需改變畫面抗鋸齒的開關都從下一局開始生效（在地圖開啟時設定），選項也會註明：「從下一局開始關閉」或「從下一局開始開啟」。
 
 en: Atmosphere
-tr:
+tr: 大氣
 
 en: Light in the air (sunlight shafts through the trees and under breaks in the cloud, lamp beams, glowing mist), volumetric clouds with their shadows drifting over the land, the sky, zooming out through the cloud layer to the whole map, and land and mountains past the map's edge. Needs a Time of Day chosen in the lobby.
-tr:
+tr: 空氣中的光（陽光穿過樹木與雲層縫隙的光柱、燈光光束、發光的霧氣）、體積雲及其在地表移動的雲影、天空、拉遠鏡頭穿過雲層看到整張地圖，以及地圖邊界之外的陸地與山脈。需要在大廳中選擇「初始時刻」。
 
 en: Cloud Layout
-tr:
+tr: 雲層佈局
 
 en: How the 3D clouds lie in the sky. Mixed: at random places and of mixed sizes, as real weather. Varied: clouds of more sizes in a fairer sky, wide masses and few small ones with clear sky between. Even: in even rows of one size, as before. Only with Atmosphere on.
-tr:
+tr: 3D 雲在天空中的分佈方式。混合：隨機位置、大小不一，如同真實天氣。多樣：天空更晴朗，雲團大小更豐富，以大塊雲團為主，夾雜少量小雲，其間露出晴空。均勻：大小一致的雲整齊排列，與以前一樣。僅在「大氣」開啟時生效。
 
 en: Even
-tr:
+tr: 均勻
 
 en: Mixed
-tr:
+tr: 混合
 
 en: Varied
-tr:
+tr: 多樣
 
 en: Lighting Prototype (Astra)
-tr:
+tr: 光照原型（Astra）
 
 en: Astra's lighting, a prototype to compare with ours. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.
-tr:
+tr: Astra 的光照，一個供對比的原型。電影級：所有地圖都採用她的光照。電影級 + 塞頓之光：電影級，並在「塞頓之握」上採用她專屬的光照：陽光、天空補光、薄霧與光束。關閉：與以前一樣。從下一張地圖開始生效。
 
 en: Cinematic
-tr:
+tr: 電影級
 
 en: Cinematic + Seton's Light
-tr:
+tr: 電影級 + 塞頓之光
 
 en: Storm Clouds
-tr:
+tr: 暴風雲
 
 en: How a storm's clouds look. Cells: towering storm cells with darker bases and breaks of sun between them. Plain: the storm's clouds as before. Only with Atmosphere on.
-tr:
+tr: 暴風雲的外觀。雷暴雲團：高聳的雷暴單體，雲底較暗，雲團之間透出陽光。普通：與以前一樣的暴風雲。僅在「大氣」開啟時生效。
 
 en: Plain
-tr:
+tr: 普通
 
 en: Cells
-tr:
+tr: 雷暴雲團
 
 en: Night Sky
-tr:
+tr: 夜空
 
 en: The sky at night. Starry: deep and dark, full of stars, the band of the galaxy and a halo round the moon. Plain: the night sky as before.
-tr:
+tr: 夜晚的天空。星空：深邃漆黑，佈滿繁星，有銀河帶與月暈。普通：與以前一樣的夜空。
 
 en: Starry
-tr:
+tr: 星空
 
 en: Soft Shadows
-tr:
+tr: 柔和陰影
 
 en: The sun's shadows sharp where they start and soft farther off, and small contact shadows at units' feet.
-tr:
+tr: 陽光的陰影靠近物體處清晰，向外延伸時逐漸柔化；單位腳下還有細小的接觸陰影。
 
 en: Shadows of Trees Outside the Map
-tr:
+tr: 地圖外樹木陰影
 
 en: On: the trees that stand on the land outside the map cast shadows, as the ones on the map do. Off: no shadows out there, as before. Needs shadows on and the Remastered look.
-tr:
+tr: 開啟：地圖外土地上的樹木會像地圖內的樹一樣投射陰影。關閉：地圖外沒有陰影，與以前一樣。需要開啟陰影並使用重製版外觀。
 
 en: Ray Tracing
-tr:
+tr: 光線追蹤
 
 en: Bounce light and reflections, on graphics cards that can ray trace. Reflections apply from the next map loaded.
-tr:
+tr: 在支援光線追蹤的顯示卡上呈現間接光照與反射。反射從下一張載入的地圖開始生效。
 
 en: Not on this graphics card
-tr:
+tr: 此顯示卡不支援
 
 en: Weather Effects
-tr:
+tr: 天氣特效
 
 en: Rain and snow lit by lamps, rain's splashes, wet shorelines and caustics in shallow water, units wet in rain and muddy from soft ground, snow lying on the units themselves, and weather on the horizon beyond the map's edge: fog banks, distant showers, ice floes while snow lies.
-tr:
+tr: 被燈光照亮的雨雪、雨滴濺起的水花、濕潤的海岸線與淺水中的焦散、雨中淋濕的單位與軟地上沾泥的單位、落在單位身上的積雪，以及地圖邊界外地平線上的天氣：霧帶、遠處的陣雨、積雪時的浮冰。
 
 en: Water Ripples
-tr:
+tr: 水面漣漪
 
 en: Shells landing in water, ships, hovering units and units wading leave rings and wakes that spread, cross and fade.
-tr:
+tr: 砲彈落水、艦船、懸浮單位與涉水單位會留下擴散、交錯並漸漸消散的漣漪與尾跡。
 
 en: Ground Detail
-tr:
+tr: 地面細節
 
 en: Grass and small plants near the camera, sunlight through leaves and grass, and the scorches and craters of battle kept on the ground.
-tr:
+tr: 鏡頭附近的小草與植物、透過樹葉與草叢的陽光，以及戰鬥留在地面上的焦痕與彈坑。
 
 en: Frame Generation
-tr:
+tr: 幀生成
 
 en: Shows a frame made between each two drawn ones: twice the frames shown, but it ADDS INPUT DELAY (about 12 ms more) and costs time on every real frame (about 3 ms). The upscaler (FSR) is the smoother choice. Off unless chosen; no preset turns it on. Turns anti-aliasing off while on. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game, and the choice says so: "Off from the next game" or "On from the next game".
-tr:
+tr: 在每兩幀之間顯示一個插幀：顯示的幀數翻倍，但會增加輸入延遲（約 12 毫秒）並拖慢每個真實幀（約 3 毫秒）。超解析度（FSR）是更順暢的選擇。除非手動選擇，否則關閉；任何預設集都不會開啟它。開啟時會關閉抗鋸齒。對局中，凡需改變畫面抗鋸齒的開關都從下一局開始生效，選項也會註明：「從下一局開始關閉」或「從下一局開始開啟」。
 
 en: Texture Streaming
-tr:
+tr: 紋理串流載入
 
 en: Large unit textures load at a smaller size first and reach full size once a unit is seen up close: less graphics card memory, the same picture up close. On a smaller card late in a big game, some unit textures may stay smaller to keep within its memory. Off: every texture at full size from the start. Applies from the next map.
-tr:
+tr: 大型單位的紋理先以較小尺寸載入，待近距離看到單位後再達到完整尺寸：佔用更少顯示記憶體，近看畫質不變。在顯示記憶體較小的顯示卡上，大規模對局後期某些單位紋理可能保持較小尺寸，以控制在顯示記憶體範圍內。關閉：所有紋理從一開始就以完整尺寸載入。從下一張地圖開始生效。
 
 en: Cinematic Lens Blur
-tr:
+tr: 電影鏡頭景深
 
 en: A camera lens's depth of field: what the camera follows sharp, the near and far blurred. Only in the cinematic camera of a replay.
-tr:
+tr: 相機鏡頭的景深：鏡頭跟隨的目標清晰，近處與遠處模糊。僅在重播的電影鏡頭中生效。
 
 en: Remastered Effects
-tr:
+tr: 重製版特效
 
 en: The remastered effects (explosions, smoke, fire, build effects), or the original game's.
-tr:
+tr: 重製版特效（爆炸、煙霧、火焰、建造特效），或原版遊戲的特效。
 
 en: Effects Quality
-tr:
+tr: 特效畫質
 
 en: How many particles the effects throw out: all of them, three quarters or half. Less is faster in big battles.
-tr:
+tr: 特效噴出的粒子數量：全部、四分之三或一半。數量越少，大規模戰鬥越流暢。
 
 en: Full
-tr:
+tr: 全部
 
 en: Three Quarters
-tr:
+tr: 四分之三
 
 en: Half
-tr:
+tr: 一半
 
 en: Shell Tracers
-tr:
+tr: 砲彈曳光
 
 en: Tank shells drawn as hot tracers, or as the original game's plain line.
-tr:
+tr: 坦克砲彈繪製為熾熱曳光彈，或原版遊戲中的普通線條。
 
 en: Vapour Contrails
-tr:
+tr: 凝結尾跡
 
 en: On: an aircraft's contrail is pale vapour, lit by the sun or the moon like a thin cloud. Off: the earlier bright trail, as bright at night as by day.
-tr:
+tr: 開啟：飛機的尾跡是淡白色凝結尾跡，像薄雲一樣被陽光或月光照亮。關閉：舊的明亮尾跡，夜晚與白天一樣亮。
 
 en: Rich Ground on Remastered Maps
-tr:
+tr: 重製地圖的增強地表
 
 en: The richer ground of FA Remastered's own remastered maps. Off: their ground as plain as the original's.
-tr:
+tr: FA 重製版自製重製地圖上的增強地表。關閉：這些地圖的地表與原版一樣樸素。
 
 en: Tracks in Snow
-tr:
+tr: 雪地行跡
 
 en: Units tread tracks into lying snow.
-tr:
+tr: 單位會在積雪上留下行進痕跡。
 
 en: Snow Bake
-tr:
+tr: 積雪烘焙
 
 en: On: the shading of hollows in lying snow is worked out once for the whole map and kept on the graphics card (8 MB on a map like Seton's Clutch, at most 128 MB): the ground draws a little faster on snow maps. Off: worked out again every frame. The picture is the same. Maps without snow are not touched.
-tr:
+tr: 開啟：整張地圖積雪凹陷處的陰影只計算一次並儲存在顯示卡中（在「塞頓之握」這類地圖上約 8 MB，最多 128 MB）：雪地地圖的地面繪製稍快。關閉：每幀重新計算。畫面相同。無雪地圖不受影響。
 
 en: Photographic Look
-tr:
+tr: 攝影風格
 
 en: A photographic finish: the exposure adapts to the scene like an eye, a film-like colour grade, and a light vignette and grain. Natural keeps today's colours; Film, Warm and Cold War grade them. Remastered look only.
-tr:
+tr: 攝影化色調：曝光像眼睛一樣適應場景、底片般的色調，以及輕微暗角與顆粒。「自然」保持當下的色彩；「底片」「暖色」「冷戰」則進行色調處理。僅限重製版外觀。
 
 en: Natural
-tr:
+tr: 自然
 
 en: Film
-tr:
+tr: 底片
 
 en: Warm
-tr:
+tr: 暖色
 
 en: Cold War
-tr:
+tr: 冷戰
 
 en: Season
-tr:
+tr: 季節
 
 en: The map's season, where the map has one: autumn ground, plants and leaves in the wind, and autumn weather (showers, morning fog). Applies from the next map.
-tr:
+tr: 地圖自帶的季節（若地圖有設定）：秋日的地面、隨風飄動的草木與落葉，以及秋季天氣（陣雨、晨霧）。從下一張地圖開始生效。
 
 en: Summer
-tr:
+tr: 夏季
 
 en: Autumn
-tr:
+tr: 秋季
 
 en: Legacy Campaign Look
-tr:
+tr: 經典戰役外觀
 
 en: The campaign's maps in their original look: their own ground, props and light, without the remastered surroundings. Units and effects stay remastered. Off: the campaign's remastered maps. Applies from the next map.
-tr:
+tr: 戰役地圖使用原版外觀：沿用其自身的地表、裝飾物與光照，不含重製版環境。單位與特效保持重製版。關閉：使用戰役的重製版地圖。從下一張地圖開始生效。
 
 en: Battle Effects
-tr:
+tr: 戰鬥特效
 
 en: Blast waves that press the grass and bend the trees, dust and debris, rocks that chip and scorch when hit, smoke and fire lit properly with their shadows, heat shimmer, wrecks and craters that glow and cool, dust, spray and contrails behind moving units, engines' exhausts as glowing plumes, explosions that light their surroundings, remade build effects, and battle scars on units that survive.
-tr:
+tr: 壓彎草木的衝擊波、灰塵與碎屑、被擊中時會崩裂燒焦的岩石、帶有正確陰影與光照的煙霧與火焰、熱空氣擾動形成的畫面扭曲、發光並逐漸冷卻的殘骸與彈坑、移動單位身後的塵土、水花與尾跡、發光的引擎排氣尾焰、照亮周圍環境的爆炸、重製的建造特效，以及倖存單位上的戰鬥傷痕。
 
 en: Energy Shields
-tr:
+tr: 能量護盾
 
 en: Shield bubbles that look like energy: what is behind bends as through glass, each hit sends ripples across.
-tr:
+tr: 具有能量質感的護盾：背景如透過玻璃般折射，受到攻擊時泛起漣漪。
 
 en: Wrecks Appear Once Seen
-tr:
+tr: 殘骸發現後顯示
 
 en: Off (the original game's way): a wreck shows at once, also one made out of your sight, under the fog. On: a unit's wreck shows, takes the reclaim cursor and gets its reclaim label only once your army or an ally has seen its place. Trees, rocks and the map's own wrecks always show.
-tr:
+tr: 關閉（原版遊戲的方式）：殘骸立即顯示，即使在視野外、戰爭迷霧下也一樣。開啟：只有己方或盟友看見殘骸所在位置後，才會顯示該殘骸、允許將其作為回收目標並顯示回收標籤。樹木、岩石與地圖自帶的殘骸始終顯示。
 
 en: Wreck Poses
-tr:
+tr: 殘骸姿態
 
 en: On (the original game's way): a unit's wreck keeps the pose the unit died in, a tank's turret turned where it pointed, a walker lying as it fell. Off: every wreck in its resting pose.
-tr:
+tr: 開啟（原版遊戲的方式）：單位殘骸保持其死亡時的姿態，坦克砲塔停在最後所指方向，步行機以倒下的姿態躺著。關閉：所有殘骸以靜止姿態顯示。
 
 en: Hidden Unit Outlines
-tr:
+tr: 被遮擋單位輪廓
 
 en: A faint outline in the army's colour where a unit is hidden behind trees or a hill: your own and allied units, and enemies in sight. Not in the Original look.
-tr:
+tr: 當單位藏在樹木或山丘後時，以軍隊顏色顯示淡淡的輪廓：包括你與盟友的單位，以及視野內的敵人。原版外觀中不顯示。
 
 en: Unit Glow Colour
-tr:
+tr: 單位輝光顏色
 
 en: The faint glow of the units' own lights: in their army's colour, or in their faction's own (UEF blue whatever colour you play). Headlights and the rest keep their colours.
-tr:
+tr: 單位自身燈光的微弱輝光：使用所屬軍隊的顏色，或所屬陣營的顏色（UEF 無論你玩什麼顏色都是藍色）。車燈等其餘燈光保持原色。
 
 en: Faction colour
-tr:
+tr: 陣營色
 
 en: Team colour
-tr:
+tr: 隊伍色
 
 en: Head Lamp Colour
-tr:
+tr: 前燈顏色
 
 en: The beams and lamps of the remastered units' head lights at night: a flashlight's white, the faction's own colour (UEF blue), or your army's colour.
-tr:
+tr: 重製版單位夜間前燈的光束與燈光：手電筒的白色、所屬陣營的顏色（UEF 藍），或你軍隊的顏色。
 
 en: White
-tr:
+tr: 白色
 
 en: Allies' Pause Marks
-tr:
+tr: 盟友暫停標記
 
 en: Off: the red pause mark shows on your own paused or switched-off units only. On (the original game's way): on your allies' units too.
-tr:
+tr: 關閉：紅色暫停標記只顯示在你自己暫停或關閉的單位上。開啟（原版遊戲的方式）：也顯示在盟友的單位上。
 
 en: Scorch Glow
-tr:
+tr: 焦痕輝光
 
 en: A fresh scorch where a unit died, while its metal is still hot: Soft, a deep-red bed with bright cracks; Bright, the earlier orange-hot sheet. Needs Battle Effects on.
-tr:
+tr: 單位被摧毀後留下尚有餘熱的焦痕；明亮：舊版橙紅灼熱效果；柔和：深紅色地面配明亮裂紋。需要開啟「戰鬥特效」。
 
 en: Bright
-tr:
+tr: 明亮
 
 en: Soft
-tr:
+tr: 柔和
 
 en: Ocean Glitter
-tr:
+tr: 海面波光
 
 en: The sun's glitter on the sea as a soft path of light round the sun's reflection, the water elsewhere calm. Off: the earlier glitter, the whole sea sparkling with single bright pixels.
-tr:
+tr: 陽光在海面上的粼粼波光，在太陽倒影周圍形成柔和的光帶，其餘水域平靜。關閉：舊的閃光效果，整片海面閃爍著單個亮點。
 
 en: Sea Sparkle
-tr:
+tr: 海面閃光
 
 en: Small glints on the steepest wave faces you look down on, where they catch the sky, also where the camera looks. Off unless chosen: the sea looks calmer without them.
-tr:
+tr: 俯視時最陡峭的浪面上的細小閃光，映出天空，鏡頭所及之處亦然。預設關閉：關閉後海面顯得更平靜。
 
 en: Clear Water
-tr:
+tr: 清澈水面
 
 en: Clearer shallows you can see the bed through. With Weather Effects on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.
-tr:
+tr: 更清澈的淺水，可以看見水底。開啟天氣特效時，還會顯示水底的光網、順著風向的平緩與湍急水道，以及交錯的短波。關閉：水面恢復原樣。
 
 en: Ship Motion
-tr:
+tr: 艦船動態
 
 en: Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs Weather Effects. Off: ships lie on the waves as they did before.
-tr:
+tr: 艦船隨波浪搖擺、轉彎時傾斜，並因開砲與受擊而晃動。僅為外觀：不影響瞄準與移動。需要開啟天氣特效。關閉：艦船像以前一樣浮在波浪上。
 
 en: Clear Streams
-tr:
+tr: 清澈溪流
 
 en: Streams you can see the gravel through, with wet, uneven banks and a current you can see. Needs Weather Effects, and a map with streams. Off: the streams as they were before.
-tr:
+tr: 清澈見底、看得見礫石的溪流，帶有濕潤、起伏的河岸與可見的水流。需要開啟天氣特效，且地圖須有溪流。關閉：溪流恢復原樣。
 
 en: Ship Waves
-tr:
+tr: 艦船尾跡
 
 en: The waves and the foam a ship draws behind it. Needs Water Ripples. Off: the ripples alone, as they were before.
-tr:
+tr: 艦船航行時留下的波浪與浪花。需要開啟水面漣漪。關閉：只有水面漣漪，與以前一樣。
 
 en: Close-up Detail
-tr:
+tr: 近景細節
 
 en: A fine grain in remastered units' paint and relief, seen only at the nearest zoom where their textures are magnified; none at play zoom. Off: as before.
-tr:
+tr: 重製版單位塗裝與浮雕上的細微顆粒，僅在鏡頭拉到最近、紋理被放大時才可見；正常遊戲視角下不可見。關閉：與以前一樣。
 
 en: Fine Metal Detail
-tr:
+tr: 精細金屬細節
 
 en: Fine grain and small scratches on units' bare metal, seen only close up; none at play zoom. Off: as before.
-tr:
+tr: 單位裸露金屬上的細紋與細小劃痕，僅近距離可見；正常遊戲視角下不顯示。關閉：與以前一樣。
 
 en: Shore Soak
-tr:
+tr: 海岸浸潤
 
 en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band.
-tr:
+tr: 淺水下的地面被畫成浸濕變暗的顏色，與上方濕潤的沙灘一致，使水面與海岸自然相接。關閉：舊外觀，淺水區在濕潤帶之外顯得明亮。
 
 en: Land Mirrored in Water
-tr:
+tr: 水面倒映陸地
 
 en: On: without Ray Tracing the water mirrors the land and rocks beside it strongly, as the ray-traced mirror does. Off: the earlier look, where the water mirrors mostly the sky. With Ray Tracing on it changes nothing.
-tr:
+tr: 開啟：在不使用光線追蹤時，水面強烈倒映旁邊的陸地與岩石，如同光線追蹤的鏡面效果。關閉：舊外觀，水面主要倒映天空。開啟光線追蹤時此項無效。
 
 en: Effects Mirrored in Water
-tr:
+tr: 水面倒映特效
 
 en: The water mirrors blasts, fire, beams, tracers, trails and shield shells. Off: the water mirrors none of them, the earlier look. Needs the Remastered look; a small cost while a fight is over water.
-tr:
+tr: 水面倒映爆炸、火焰、光束、曳光、尾跡與護盾罩。關閉：水面不倒映這些，為舊外觀。需要重製版外觀；水面上方發生戰鬥時會有少量效能開銷。
 
 en: Shield Bending
-tr:
+tr: 護盾折射
 
 en: How much an energy shield bends what is behind it, as through glass. Subtle: a little, and units and buildings under it stay sharp. Full: everything behind it bent, the earlier look. Off: nothing bent. Needs Energy Shields on.
-tr:
+tr: 能量護盾對背後景物的折射程度，如同透過玻璃。輕微：折射很小，護盾下的單位與建築依然清晰。全部：背後一切都被折射，為舊外觀。關閉：不折射。需要開啟「能量護盾」。
 
 en: Subtle
-tr:
+tr: 輕微
 
 en: Unit Glow at Night
-tr:
+tr: 單位夜間輝光
 
 en: How strongly the units' own lights glow at night. 100: the earlier glow, at full strength and reach, each army's colour as bright as its lamps say and crowded bases adding up.
-tr:
+tr: 單位自身燈光在夜間的輝光強度。100：舊版輝光，強度與範圍全開，按原燈光的強度顯示各玩家顏色，密集基地的燈光效果會疊加。
 
 en: Haze & Mist
-tr:
+tr: 霧氣濃度
 
 en: How much haze and mist the air holds in clear weather: the mist on low ground, the dust in the air, the haze the far land fades into. 100: as made. 0: clear air. 200: twice as thick. Fog, storms and snowfall are the weather's own and stay. The menu's flight follows it too.
-tr:
+tr: 晴朗天氣下空氣的薄霧與煙靄濃度：低地上的薄霧、空氣中的塵埃、遠處地面漸漸隱入的靄氣。100：原樣。0：空氣清澈。200：濃度翻倍。霧、風暴與降雪屬於天氣自身，保持不變。選單中的飛越鏡頭也隨之變化。
 
 en: Sharpen
-tr:
+tr: 銳化
 
 en: Sharpens the picture's fine detail, the units' textures most, without halos. 0: no sharpening, the earlier picture. Not with an upscaler, which sharpens by itself.
-tr:
+tr: 銳化畫面的細節，主要是單位的紋理，且不產生光暈。0：不銳化，為舊畫面。使用超解析度時不可用，因為它自身會銳化。
 
 en: Dense Branch Shields
-tr:
+tr: 密集枝狀護盾
 
 en: Where a Cybran shield is hit, its pattern drawn as dense branches, as the UEF's shields show their hexagons. Off: the earlier pattern. Shows from the next map.
-tr:
+tr: 塞布蘭人（Cybran）的護盾被擊中時，其紋樣以密集的枝狀呈現，如同 UEF 護盾顯示六邊形。關閉：使用舊的紋樣。從下一張地圖開始顯示。
 
 en: Remastered Gateway
-tr:
+tr: 重製版量子閘道
 
 en: The quantum gateway's field remade. Off: the original's texture. Needs the Remastered look and Remastered Effects.
-tr:
+tr: 重製量子閘道的力場。關閉：原版的紋理。需要重製版外觀與重製版特效。
 
 en: Warp-in in Faction Colours
-tr:
+tr: 陣營色入場特效
 
 en: A commander warps in with its faction's colours: the shimmer on it and the flashes round it. Off: the earlier warp-in, the shield look on the commander and the game's blue flashes. Needs the Remastered look and Remastered Effects.
-tr:
+tr: 指揮官入場時採用陣營配色：其身上的微光與周圍的閃光。關閉：舊的入場效果，指揮官身上的護盾外觀與遊戲的藍色閃光。需要重製版外觀與重製版特效。
 
 en: Ghost Look
-tr:
+tr: 建築虛影
 
 en: A structure queued or being placed shows as a see-through ghost with a brighter outline, as in the original game. Off: the earlier look, a solid model in one colour.
-tr:
+tr: 待建建築以半透明預覽模型顯示，帶有更明亮的輪廓，與原版遊戲一致。關閉：舊外觀，單色實體模型。
 
 en: Guide over Grass
-tr:
+tr: 草地上層建造引導線
 
 en: A building's green outline and the placement guide drawn over the grass with a dark edge, easy to line up. Off: the earlier look, partly hidden in tall grass.
-tr:
+tr: 在草地上層顯示建築綠色輪廓及帶深色描邊的放置引導線，便於對齊。關閉：舊外觀，部分隱藏在高草中。
 
 en: Cloak Look
-tr:
+tr: 隱蔽外觀
 
 en: A cloaked unit drawn as in the original game: a see-through shimmer in its faction's shield colour, its lights off. Off: drawn as an ordinary unit.
-tr:
+tr: 隱蔽單位按原版遊戲繪製：半透明的微光，呈所屬陣營護盾色，燈光熄滅。關閉：繪製為普通單位。
 
 en: Stealth Veil
-tr:
+tr: 匿蹤微光
 
 en: Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a faint shimmering veil, so you see which are hidden. Off: as in the original game, no sign.
-tr:
+tr: 你與盟友的單位若對雷達隱藏（開啟匿蹤或處於匿蹤力場中），會帶上淡淡的微光帷幕，便於你分辨哪些已隱藏。關閉：與原版遊戲一樣，無任何標記。
 
 en: Preset
-tr:
+tr: 預設集
 
 en: Display & Performance
-tr:
+tr: 顯示與效能
 
 en: Sky & Light
-tr:
+tr: 天空與光照
 
 en: Ground & Weather
-tr:
+tr: 地面與天氣
 
 en: Water
-tr:
+tr: 水面
 
 en: Effects & Battle
-tr:
+tr: 特效與戰鬥
 
 en: Units & Readability
-tr:
+tr: 單位與辨識度
 
 en: Picture & Camera
-tr:
+tr: 畫面與鏡頭
 
 en: Go to Section
-tr:
+tr: 跳到分類
 
 en: Scrolls this tab to the chosen section.
-tr:
+tr: 跳到所選設定分類。
 
 en: More
-tr:
+tr: 更多
 
 en: FA Remastered
-tr:
+tr: FA 重製版
 
 en: Colour Vision
-tr:
+tr: 色覺輔助（色盲模式）
 
 en: The armies' colours from a palette that stays apart for colour blindness: on units' icons, the minimap, the score board, chat names and the unit panel. Deuteranopia and Protanopia are the red-green kinds, Tritanopia the blue-yellow one; High Contrast stays apart for all of them at once. Off: the game's own colours. Only your screen changes.
-tr:
+tr: 採用對色盲易於區分的調色盤來設定軍隊顏色：應用於單位圖示、小地圖、計分板、聊天名稱與單位面板。「綠色盲」與「紅色盲」屬紅綠色盲，「藍色盲」屬藍黃色盲；「高對比度」可同時照顧所有類型。關閉：使用遊戲自帶的顏色。僅改變你自己的螢幕顯示。
 
 en: Deuteranopia (red-green)
-tr:
+tr: 綠色盲（紅綠）
 
 en: Protanopia (red-green)
-tr:
+tr: 紅色盲（紅綠）
 
 en: Tritanopia (blue-yellow)
-tr:
+tr: 藍色盲（藍黃）
 
 en: High Contrast
-tr:
+tr: 高對比度
 
 en: Path Preview
-tr:
+tr: 路徑預覽
 
 en: While Shift is held, an arrow from your selected units' last order to the mouse, in the colour of the order a click there would give.
-tr:
+tr: 按住 Shift 時，從所選單位的上一條命令指向滑鼠顯示一個箭頭，顏色為點擊該處會下達的命令的顏色。
 
 en: Score Screen Extras
-tr:
+tr: 計分畫面附加資訊
 
 en: On the score screen after a game: the game's big moments (a commander killed, an experimental finished or lost, a nuke, an army defeated) marked on the graphs, with a strip of how much fighting there was, and an Army Value graph. Off: the score screen as in FAF.
-tr:
+tr: 對局結束後的計分畫面上：在對局曲線上標出關鍵時刻（指揮官被擊殺、實驗性單位建成或損毀、核彈、軍隊被擊敗），並附上戰鬥激烈程度條與軍隊價值曲線。關閉：計分畫面與 FAF 中一致。
 
 en: Key Bindings
-tr:
+tr: 按鍵設定
 
 en: Opens the Key Bindings window and offers to replace all key bindings with those of your current profile in FAF (Forged Alliance Forever). FAF's own file is only read. In a game the same window opens with F1.
-tr:
+tr: 開啟「按鍵設定」視窗，並詢問是否用你目前在 FAF（Forged Alliance Forever）中的設定檔取代全部按鍵設定。FAF 自身的檔案只會被讀取。對局中可用 F1 開啟同一視窗。
 
 en: Import from FAF...
-tr:
+tr: 從 FAF 匯入…
 
 en: Save Settings
-tr:
+tr: 儲存設定
 
 en: Writes your settings, as this window shows them now, as a small text file onto your Desktop (FA_Remastered_settings_<date>.txt). Keep it as a copy, or put it on another PC's Desktop and load it there. The screen's resolution and the key bindings are not in it: they belong to a PC.
-tr:
+tr: 將本視窗目前顯示的設定寫入桌面的一個小文字檔（FA_Remastered_settings_<date>.txt）。可留作備份，或放到另一台電腦的桌面並在那裡載入。螢幕解析度與按鍵設定不在其中：它們屬於具體的電腦。
 
 en: To Desktop...
-tr:
+tr: 儲存到桌面…
 
 en: Load Settings
-tr:
+tr: 載入設定
 
 en: Shows the settings files that lie on your Desktop and puts the one you pick into this window. Nothing is kept until you press Apply or OK; Cancel leaves everything as it was. A setting this build does not know is left out.
-tr:
+tr: 列出桌面上的設定檔案，並將你選中的一份載入本視窗。在按「套用」或「確定」之前不會儲存任何更改；按「取消」則一切保持原樣。此版本不認識的設定會被忽略。
 
 en: From Desktop...
-tr:
+tr: 從桌面載入…
 
 en: Crash Reports
-tr:
+tr: 當機報告
 
 en: On: when the game stopped with a fault or did not close properly (a freeze, a forced close), its next start writes a report as one zip onto your Desktop (the logs, the fault's dump with your user name hidden, the replay, your settings) and says so on the main menu. Nothing is sent anywhere: you decide whether to pass it on. Off: no report is written by itself; the console's remaster_report still writes one.
-tr:
+tr: 開啟：當遊戲因故障停止或未正常關閉（卡死、強制關閉）時，下次啟動會在桌面寫入一份 zip 報告（日誌、隱藏了使用者名稱的錯誤傾印、重播、你的設定），並在主選單提示。任何內容都不會傳送到別處：是否轉交由你決定。關閉：不會自動寫入報告；主控台的 remaster_report 仍可手動產生。
 
 en: Replay Proof
-tr:
+tr: 重播驗證
 
 en: Writes a small file beside each replay so that a replay or a report can be proven to play back exactly the game that was played; a replay with one shows on its timeline whether it does. About 2 MB an hour, never felt. Off: no such file is written and none is compared. From the next game.
-tr:
+tr: 在每段重播旁寫入一個小檔案，以便證明某段重播或報告能精確重播當時進行的對局；帶有該檔案的重播會在其時間軸上顯示是否一致。每小時約 2 MB，幾乎無感。關閉：不寫入此類檔案，也不進行比對。從下一局開始生效。
 
 en: Menu Background
-tr:
+tr: 選單背景
 
 en: What plays behind the main menu: a cinematic flight over a staged battle on Seton's Clutch Remastered, the earlier evening flight over the original map, a still picture (the lightest), or the battle as a film (the default: starts at once, light on the graphics card).
-tr:
+tr: 主選單背景播放的內容：在重製版「塞頓之握」上一場預先安排的戰鬥場景的電影級飛越、早期在原版地圖上的黃昏飛越、一張靜態圖片（最輕量），或以影片形式播放戰鬥（預設：立即開始，對顯示卡負擔小）。
 
 en: Remastered Flight
-tr:
+tr: 重製版飛越鏡頭
 
 en: Original Dusk
-tr:
+tr: 原版黃昏飛越鏡頭
 
 en: Still
-tr:
+tr: 靜態
 
 en: Menu Battle Sound
-tr:
+tr: 選單戰鬥音效
 
 en: The menu flight's battle heard from afar under the music, or not at all (the original's menu played music only). From the battle's next start.
-tr:
+tr: 在音樂之下遠遠聽到選單飛越鏡頭中的戰鬥聲，或完全靜音（原版選單只播放音樂）。從下一場戰鬥開始生效。
 
 en: Distant
-tr:
+tr: 遠處戰鬥聲
 
 en: Loading Screens
-tr:
+tr: 載入畫面
 
 en: The picture behind a game's loading screen: the remastered faction art, or the original's faction film and picture.
-tr:
+tr: 對局載入畫面背後的圖片：重製版陣營美術，或原版的陣營影片與圖片。
 
 en: Sounds
-tr:
+tr: 音效
 
 en: The original's sounds, or the remastered ones where there is one. Your PC makes them from your own game files the first time, while you play; until then the original is heard. From the next sound.
-tr:
+tr: 原版音效，或在有重製版時採用重製版音效。你的電腦會在首次遊玩時用你自己的遊戲檔案產生它們；在此之前播放原版音效。從下一次音效開始生效。
 
 en: Picture options: the Remastered tab
-tr:
+tr: 畫面選項：重製版分頁
 
 en: FA Remastered's own picture options (the Remastered Preset, sky, water, effects, units and more) are in the Remastered tab, next to this one.
-tr:
+tr: FA 重製版自製的畫面選項（重製版預設集、天空、水面、特效、單位等）位於旁邊的「重製版」分頁中。
 
 en: Show
-tr:
+tr: 顯示
 
 en: Simulation Order for New Games
-tr:
+tr: 新遊戲的模擬計算模式
 
 en: How a new campaign operation works out each moment. Remastered: FA Remastered's own order, made to use many processor cores. Original: the original game's order. Both are exact; a skirmish takes the lobby's own choice, a replay the order it was recorded in.
-tr:
+tr: 新戰役行動如何計算每一時刻。重製版：FA 重製版自製、可利用多處理器核心的計算順序。原版：原版遊戲的計算順序。兩者都精確；遭遇戰採用大廳中的選擇，重播採用錄製時的順序。
 
 en: Big Groups in New Games
-tr:
+tr: 新遊戲中的大編隊
 
 en: How a big group sets off in a new campaign operation. Set Off Together: of a thousand units ordered to move, nearly all are on their way after one to four seconds; with many armies on the move at once the gain is smaller, and a move in formation is as before. Original: each army works out only a few paths at a time, so they start one after another over some twelve. A game from the skirmish lobby takes the lobby's own choice, a replay or a saved game the one it was made with.
-tr:
+tr: 在新戰役行動中大編隊如何出發。同時出發：一千個單位接到移動命令後，幾乎全部在一到四秒內啟程；若多支軍隊同時移動，收益會變小，以隊形移動則與以前一樣。原版：每支軍隊一次只計算少數路徑，因此約十二秒內陸續出發。從遭遇戰大廳開始的對局採用大廳自身的選項；重播或存檔則採用其建立時的選項。
 
 en: Set Off Together
-tr:
+tr: 同時出發
 
 # ---- hook/lua/ui/controls/filepicker.lua
 
 en: Size
-tr:
+tr: 大小
 
 # ---- hook/lua/ui/dialogs/hotstats.lua
 
 en: Army Value (Mass)
-tr:
+tr: 軍隊價值（質量）
 
 en: Watch this moment in the replay?\n%s\nThe score screen is left for it.
-tr:
+tr: 在重播中觀看這一刻？\n%s\n將離開計分畫面。
 
 en: The replay cannot be opened: %s.
-tr:
+tr: 無法開啟重播：%s。
 
 en: (click: watch it in the replay)
-tr:
+tr: （點擊：在重播中觀看）
 
 en: Finding the game's moments %d%%
-tr:
+tr: 正在查找對局關鍵時刻 %d%%
 
 # ---- hook/lua/ui/dialogs/keybindings.lua
 
 en: Import from FAF
-tr:
+tr: 從 FAF 匯入
 
 en: Replace all key bindings with those of your current profile in FAF (Forged Alliance Forever). FAF's own file is only read.
-tr:
+tr: 用你目前在 FAF（Forged Alliance Forever）中的設定檔取代全部按鍵設定。FAF 自身的檔案只會被讀取。
 
 en: There are no FAF key bindings to import: %s
-tr:
+tr: 沒有可匯入的 FAF 按鍵設定：%s
 
 en: There are no FAF key bindings to import.
-tr:
+tr: 沒有可匯入的 FAF 按鍵設定。
 
 en: Replace all key bindings with the %d of your FAF profile "%s"?
-tr:
+tr: 用 %d 個按鍵設定（來自你的 FAF 設定檔「%s」）取代全部按鍵設定？
 
 # ---- hook/lua/ui/dialogs/options.lua
 
 en: Tab Defaults
-tr:
+tr: 分頁預設值
 
 # ---- hook/lua/ui/game/gamemain.lua
 
 en: Off
-tr:
+tr: 關閉
 
 en: Low
-tr:
+tr: 低
 
 en: Medium
-tr:
+tr: 中
 
 en: High
-tr:
+tr: 高
 
 en: Ultra
-tr:
+tr: 極致
 
 en: Custom
-tr:
+tr: 自訂
 
 en: Ray Tracing is now off
-tr:
+tr: 光線追蹤現已關閉
 
 en: the Remastered Preset is at %s
-tr:
+tr: 重製版預設集為 %s
 
 en: the remastered looks are lowered to the %s level
-tr:
+tr: 重製版外觀降低到 %s 等級
 
 en: To keep the game smooth, %s.
-tr:
-
-en: and
-tr:
+tr: 為保持遊戲流暢，%s。
 
 en: Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster.
-tr:
+tr: 你的顯示卡每幀仍需 %.0f 毫秒：選項 > 重製版中的渲染比例可以提速。
 
 en: Your graphics card now takes %.0f ms a frame.
-tr:
+tr: 你的顯示卡現在每幀需要 %.0f 毫秒。
 
 en: Options > Remastered changes it back.
-tr:
+tr: 選項 > 重製版可將其改回。
 
 en: Even with the recommended settings, your graphics card still takes %.0f ms a frame; 60 frames a second need under 16.7.
-tr:
+tr: 即使使用推薦設定，你的顯示卡每幀仍需 %.0f 毫秒；每秒 60 幀需要低於 16.7。
 
 en: Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7.
-tr:
+tr: 你的顯示卡每幀需要 %.0f 毫秒；每秒 60 幀需要低於 16.7。
 
 en: Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.
-tr:
+tr: 降低設定可保持遊戲流暢：先關閉光線追蹤，再逐級降低重製版預設集。
 
 en: Lower settings
-tr:
+tr: 降低設定
 
 en: Keep
-tr:
+tr: 保留
 
 en: reading the units and weapons
-tr:
+tr: 讀取單位與武器資料
 
 en: setting up the battlefield
-tr:
+tr: 佈置戰場
 
 en: preparing the interface
-tr:
+tr: 準備介面
 
 en: starting the game
-tr:
+tr: 啟動遊戲
 
 en: drawing the map
-tr:
+tr: 繪製地圖
 
 en: Loading (%d of %d): %s
-tr:
+tr: 正在載入（%d / %d）：%s
 
 en: Preparing graphics (once after an install or an update): %d shaders so far
-tr:
+tr: 正在準備圖形（安裝或更新後僅一次）：目前已編譯 %d 個著色器
 
 en: Preparing graphics for this PC: the first game after an install or an update takes longer
-tr:
+tr: 正在為本機準備圖形：安裝或更新後的第一局遊戲耗時更長
 
 # ---- hook/lua/ui/game/gameresult.lua
 
 en: You now watch the whole map
-tr:
+tr: 你現在可以觀看整張地圖
 
 en: Click an army's name in the score list to see through its eyes
-tr:
+tr: 點擊計分清單中某支軍隊的名稱，即可透過其視角觀看
 
 # ---- hook/lua/ui/game/tabs.lua
 
 en: Report a Problem
-tr:
+tr: 回報問題
 
 # ---- hook/lua/ui/help/tooltips.lua
 
 en: Asks for one line of what happened and writes a report file onto your Desktop: the log, the game so far, your settings and a description of your PC. Nothing is sent anywhere.
-tr:
+tr: 請你用一句話描述問題，並在桌面產生報告檔案：日誌、目前對局、你的設定與電腦規格描述。任何內容都不會傳送到別處。
 
 en: Puts the options of the tab shown back to their defaults. Nothing is kept until OK or Apply; Cancel leaves them as they were.
-tr:
+tr: 將所顯示分頁的選項恢復為預設值。點擊「確定」或「套用」前不會儲存更改；點擊「取消」則恢復原設定。
 
 en: Remastered AI: Recruit
-tr:
+tr: 重製版 AI：新兵
 
 en: Remastered AIx: Recruit
-tr:
+tr: 重製版 AIx：新兵
 
 en: Slow to react, gives few orders at a time, uses no micro and makes human-looking mistakes. For learning the game.
-tr:
+tr: 反應遲緩，一次只下達少量命令，不使用微操，會犯類似人類玩家的錯誤。適合學習遊戲。
 
 en: Remastered AI: Veteran
-tr:
+tr: 重製版 AI：老兵
 
 en: Remastered AIx: Veteran
-tr:
+tr: 重製版 AIx：老兵
 
 en: Reacts in a few seconds, keeps a sound economy and fights with some micro. A relaxed game.
-tr:
+tr: 幾秒內做出反應，經濟穩健，帶有一定微操。一場輕鬆的對局。
 
 en: Remastered AI: Commander
-tr:
+tr: 重製版 AI：指揮官
 
 en: Remastered AIx: Commander
-tr:
+tr: 重製版 AIx：指揮官
 
 en: Quick to react, keeps its economy tight and uses most of its micro. A real fight.
-tr:
+tr: 反應迅速，經濟營運高效，能執行大部分微操技巧。一場真正的硬仗。
 
 en: Remastered AI: Supreme Commander
-tr:
+tr: 重製版 AI：最高指揮官
 
 en: Remastered AIx: Supreme Commander
-tr:
+tr: 重製版 AIx：最高指揮官
 
 en: The fastest reactions, every micro skill and a tight opening: our AI at its best, still with fair intel.
-tr:
+tr: 最快的反應、全部微操技巧與緊湊的開局：我們的 AI 最強狀態，仍遵守公平偵察。
 
 en: Its personality, aggression, economy and teacher mode: "Remastered AI Settings..." in the slot's list.
-tr:
+tr: 其性格、進攻性、經濟與教學模式：在該席位清單中的「重製版 AI 設定…」。
 
 en: Sees only what its units see.
-tr:
+tr: 只能看到其單位所看到的內容。
 
 en: Cheats: the lobby's AI options give it more resources and faster building.
-tr:
+tr: 作弊：大廳的 AI 選項為其提供更多資源與更快的建造速度。
 
 # ---- hook/lua/ui/lobby/ModsManager.lua
 
 en: Location: %s
-tr:
+tr: 位置：%s
 
 # ---- hook/lua/ui/lobby/lobby.lua
 
 en: Personality
-tr:
+tr: 性格
 
 en: Random
-tr:
+tr: 隨機
 
 en: Rusher
-tr:
+tr: 速攻型
 
 en: Turtle
-tr:
+tr: 龜縮型
 
 en: Aggression
-tr:
+tr: 進攻性
 
 en: -2  Defensive
-tr:
+tr: -2  防守型
 
 en: 0  Normal
-tr:
+tr: 0  普通
 
 en: +2  Aggressive
-tr:
+tr: +2  激進型
 
 en: Economy
-tr:
+tr: 經濟
 
 en: -2  Army first
-tr:
+tr: -2  軍隊優先
 
 en: +2  Economy first
-tr:
+tr: +2  經濟優先
 
 en: Teacher Mode
-tr:
+tr: 教學模式
 
 en: On
-tr:
+tr: 開啟
 
 en: Teacher
-tr:
+tr: 教學
 
 en: Remastered AI, slot %d
-tr:
+tr: 重製版 AI，席位 %d
 
 en: (set by the host)
-tr:
+tr: （由房主設定）
 
 en: Remastered AI Settings...
-tr:
+tr: 重製版 AI 設定…
 
 en: Remastered AI Settings
-tr:
+tr: 重製版 AI 設定
 
 en: This AI's personality, aggression, economy and teacher mode
-tr:
+tr: 該 AI 的性格、進攻性、經濟與教學模式
 
 # ---- hook/lua/ui/lobby/lobbyOptions.lua
 
 en: Time of Day
-tr:
+tr: 初始時刻
 
 en: The hour the game starts at
-tr:
+tr: 遊戲內起始時間
 
 en: Map's Own Light
-tr:
+tr: 地圖自帶光照
 
 en: The map's fixed light, as in the original game. No day, no night, no weather
-tr:
+tr: 地圖的固定光照，與原版遊戲一致。不啟用晝夜變化和動態天氣
 
 en: Dawn
-tr:
+tr: 黎明
 
 en: The game starts as the sun rises
-tr:
+tr: 遊戲在日出時開始
 
 en: Morning
-tr:
+tr: 上午
 
 en: The game starts at nine in the morning
-tr:
+tr: 遊戲在上午九點開始
 
 en: Noon
-tr:
+tr: 正午
 
 en: The game starts at noon
-tr:
+tr: 遊戲在中午開始
 
 en: Afternoon
-tr:
+tr: 午後
 
 en: The game starts at three in the afternoon
-tr:
+tr: 遊戲在下午三點開始
 
 en: Dusk
-tr:
+tr: 黃昏
 
 en: The game starts as the sun sets
-tr:
+tr: 遊戲在日落時開始
 
 en: Night
-tr:
+tr: 夜晚
 
 en: The game starts at midnight
-tr:
+tr: 遊戲在午夜開始
 
 en: The game starts at an hour drawn by chance
-tr:
+tr: 遊戲在一個隨機時刻開始
 
 en: Length of Day
-tr:
+tr: 晝夜週期
 
 en: How long a whole day and night take in game time
-tr:
+tr: 一整晝夜耗時多少遊戲時間
 
 en: %s Minutes
-tr:
+tr: %s 分鐘
 
 en: A whole day and night take %s minutes of game time
-tr:
+tr: 一整個晝夜佔用 %s 分鐘的遊戲時間
 
 en: Time Stands Still
-tr:
+tr: 時間靜止
 
 en: The hour never changes: with Time of Day this gives a game that is all day, all night, all dawn or all dusk
-tr:
+tr: 時刻永不變化：配合「初始時刻」可讓整局遊戲一直是白天、黑夜、黎明或黃昏
 
 en: Weather
-tr:
+tr: 天氣
 
 en: The weather of the game. With the map's own light there is none
-tr:
+tr: 遊戲的天氣。使用地圖自帶光照時不啟用晝夜變化和動態天氣
 
 en: Changing
-tr:
+tr: 動態天氣
 
 en: The weather changes by itself every few minutes: fair, cloudy, rain, storms, fog
-tr:
+tr: 天氣每隔幾分鐘自動變化：晴、多雲、雨、暴風雨、霧
 
 en: Changing, Cold
-tr:
+tr: 動態天氣（寒冷）
 
 en: The weather changes by itself, and it snows in place of rain
-tr:
+tr: 天氣自動變化，以下雪代替下雨
 
 en: Changing, Dry
-tr:
+tr: 動態天氣（乾燥）
 
 en: The weather changes by itself and is mostly clear
-tr:
+tr: 天氣自動變化，且大多晴朗
 
 en: None
-tr:
+tr: 無
 
 en: Always fair
-tr:
+tr: 始終晴朗
 
 en: Always Clear
-tr:
+tr: 持續晴朗
 
 en: A clear sky for the whole game
-tr:
+tr: 整局遊戲晴空萬里
 
 en: Always Cloudy
-tr:
+tr: 始終多雲
 
 en: Clouds for the whole game
-tr:
+tr: 整局遊戲多雲
 
 en: Always Overcast
-tr:
+tr: 始終陰天
 
 en: A grey sky for the whole game
-tr:
+tr: 整局遊戲灰濛濛
 
 en: Always Rain
-tr:
+tr: 持續降雨
 
 en: Rain for the whole game
-tr:
+tr: 整局遊戲下雨
 
 en: Always Storm
-tr:
+tr: 持續暴風雨
 
 en: A storm with lightning for the whole game
-tr:
+tr: 整局遊戲電閃雷鳴
 
 en: Always Fog
-tr:
+tr: 始終有霧
 
 en: Fog for the whole game
-tr:
+tr: 整局遊戲有霧
 
 en: Always Snow
-tr:
+tr: 始終下雪
 
 en: Snow for the whole game
-tr:
+tr: 整局遊戲下雪
 
 en: Map Edge
-tr:
+tr: 地圖外延
 
 en: What lies round the map, where no unit can go
-tr:
+tr: 地圖周圍、單位無法到達之處的呈現
 
 en: No Machinery
-tr:
+tr: 無機械邊框
 
 en: The land goes on past the map's edge: the map's own sculpted land on maps that bring it (Seton's Clutch Remastered), other maps laid out again mirrored; greyed out where units cannot go
-tr:
+tr: 陸地延伸到地圖邊緣之外：自帶該內容的地圖（重製版「塞頓之握」）使用地圖自身的地形，其他地圖則以鏡像方式重新鋪展；單位無法到達的地方顯示為灰色
 
 en: Machinery
-tr:
+tr: 機械邊框
 
 en: The frame of machinery round the map, as in the original game
-tr:
+tr: 地圖周圍的機械框架，與原版遊戲一致
 
 en: Mirrored Map
-tr:
+tr: 鏡像地形
 
 en: The map laid out again mirrored past its edge on every map, the earlier look of No Machinery
-tr:
+tr: 每張地圖都在其邊緣之外以鏡像方式重新鋪展，為「無機械邊框」的舊外觀
 
 en: Simulation Order
-tr:
+tr: 模擬計算模式
 
 en: How the game works out each moment. Both give the same game on every player's machine
-tr:
+tr: 遊戲如何計算每一時刻。兩者在每個玩家的機器上都產生相同的遊戲結果
 
 en: FA Remastered's own order, made to use many processor cores (new games)
-tr:
+tr: FA 重製版自製計算順序，為利用多處理器核心而設計（新遊戲）
 
 en: The original game's order, one core at a time
-tr:
+tr: 原版遊戲的計算順序，一次使用一個核心
 
 en: Big Groups
-tr:
+tr: 大編隊
 
 en: How a big group sets off when it is ordered to move
-tr:
+tr: 大編隊接到移動命令後如何出發
 
 en: Paths for a big group are worked out sooner: of a thousand units half move after one second, the last after four (with many armies on the move at once the gain is smaller)
-tr:
+tr: 更快算出大編隊的路徑：一千個單位中一半在一秒後開始移動，最後一個在四秒後（多支軍隊同時移動時收益變小）
 
 en: As in the original game: each army works out only a few paths at a time, so a thousand units start one after another over some twelve seconds
-tr:
+tr: 與原版遊戲一致：每支軍隊一次只計算少數路徑，因此一千個單位會在約十二秒內陸續出發
 
 en: Watch after Defeat
-tr:
+tr: 戰敗後觀戰
 
 en: What your view does when your army is defeated and the game goes on
-tr:
+tr: 當你的軍隊戰敗而遊戲繼續時，你的視角如何變化
 
 en: Your view goes free over the whole map by itself; a click on an army's name in the score list shows that army's view
-tr:
+tr: 自動切換至全地圖自由觀戰視角；點擊計分清單中某個玩家的名稱可查看其視野。
 
 en: As in the original game: the view stays your defeated army's until you click an army's name in the score list
-tr:
+tr: 與原版遊戲一致：保留你戰敗前所屬軍隊的視野，直到在計分清單中點擊另一支軍隊的名稱。
 
 # ---- hook/lua/ui/menus/main.lua
 
 en: And %d more: see the log.
-tr:
+tr: 還有 %d 條：見日誌。
 
 en: Details are in the log (click here to hide this):
-tr:
+tr: 詳情見日誌（點擊此處隱藏）：
 
 en: (click here to hide this)
-tr:
+tr: （點擊此處隱藏）
 
 en: Open a Report
-tr:
+tr: 開啟報告
 
 en: Preparing graphics (once after an install or a new build): %d shaders so far
-tr:
+tr: 正在準備圖形（安裝或新版本後僅一次）：目前已編譯 %d 個著色器
 
 # ---- lua/campaignsky.lua
 
 en: Day, Night and Weather
-tr:
+tr: 晝夜與天氣
 
 en: On: the sun, the night and the weather of FA Remastered. Off: the map's fixed light, as in the original game.
-tr:
+tr: 開啟：FA 重製版的太陽、夜晚與天氣。關閉：地圖的固定光照，與原版遊戲一致。
 
 # ---- lua/firstadvice.lua
 
+en: %s and %s
+tr: %s，%s
+
 en: has %.0f GB of memory
-tr:
+tr: 擁有 %.0f GB 顯示記憶體
 
 en: does not do ray tracing
-tr:
+tr: 不支援光線追蹤
 
 en: would take about %.0f ms a frame at these settings
-tr:
+tr: 在這些設定下每幀約需 %.0f 毫秒
 
 en: FA Remastered starts with every look at its highest.
-tr:
+tr: FA 重製版初始時所有外觀選項均為最高。
 
 en: Your graphics card %s; 60 frames a second need under 16.7.
-tr:
+tr: 你的顯示卡%s；每秒 60 幀需要低於 16.7。
 
 en: Your graphics card %s: a large game at these settings may need more.
-tr:
+tr: 你的顯示卡%s：在這些設定下進行大規模對局可能需要更多。
 
 en: A large game at these settings may need more than your graphics card has.
-tr:
+tr: 在這些設定下進行大規模對局所需資源可能超過你的顯示卡容量。
 
 en: Recommended for this PC: %s.
-tr:
+tr: 此電腦推薦：%s。
 
 en: You can change this at any time in Options.
-tr:
+tr: 你可以隨時在選項中更改。
 
 en: Recommended settings for this PC
-tr:
+tr: 此電腦的推薦設定
 
 en: Use recommended
-tr:
+tr: 使用推薦設定
 
 en: Keep my settings
-tr:
+tr: 保留我的設定
 
 # ---- lua/followcam.lua
 
+en: %s (destroyed)
+tr: %s（已摧毀）
+
 en: Close the follow camera
-tr:
+tr: 關閉跟隨鏡頭
 
 en: A left click on the picture moves the camera there; a right click closes it too.
-tr:
+tr: 左鍵點擊畫面可將鏡頭移至該處；右鍵點擊也可關閉。
 
 en: Select a unit to follow first
-tr:
+tr: 請先選擇一個要跟隨的單位
 
 en: It cannot follow that unit: %s
-tr:
+tr: 無法跟隨該單位：%s
 
 # ---- lua/memory_strip.lua
 
 en: Graphics memory, estimated for a large late game: about %s of the card's %s
-tr:
+tr: 顯示記憶體估計（大規模後期對局）：約 %s / 顯示卡 %s
 
 en: Graphics memory, estimated for a large late game: about %s
-tr:
+tr: 顯示記憶體估計（大規模後期對局）：約 %s
 
 en: Largest: %s
-tr:
+tr: 最大：%s
 
 en: Plus up to %s made ahead while there is room (never over the card).
-tr:
+tr: 空間允許時另可預建最多 %s（絕不超過顯示卡容量）。
 
 en: Not counted yet (not free): %s
-tr:
+tr: 尚未計入（會佔用顯示記憶體）：%s
 
 en: Over the card's memory by %s.
-tr:
+tr: 超出顯示卡容量 %s。
 
 en: Gives the most back: %s
-tr:
+tr: 可釋出最多：%s
 
 en: It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
-tr:
+tr: 顯示卡容量夠用，但 Windows 目前只分配給遊戲 %s：其餘被其他程式佔用。大規模對局前請關閉它們。
 
 en: Recommended for this card: %s.
-tr:
+tr: 此顯示卡推薦：%s。
 
 # ---- lua/modduplicates.lua
 
 en: another mod
-tr:
+tr: 另一個模組
 
 en: (instead of %s)
-tr:
+tr: （代替 %s）
 
 en: 1 unit of this mod is one of the game's own, changed. The game's version is used:
-tr:
+tr: 此模組有 1 個單位是對遊戲自帶單位的修改。將使用遊戲自帶的版本：
 
 en: %d units of this mod are the game's own, changed. The game's versions are used:
-tr:
+tr: 此模組有 %d 個單位是對遊戲自帶單位的修改。將使用遊戲自帶的版本：
 
 en: 1 unit of this mod is also in %s.
-tr:
+tr: 此模組有 1 個單位也存在於 %s 中。
 
 en: %d units of this mod are also in %s.
-tr:
+tr: 此模組有 %d 個單位也存在於 %s 中。
 
 en: With both mods on, one version of each is used, the stronger or newer one:
-tr:
+tr: 兩個模組同時啟用時，每個單位只採用一個版本，即更強或更新的那個：
 
 en: - %d from this mod: %s
-tr:
+tr: - %d 個來自此模組：%s
 
 en: - %d from %s: %s
-tr:
+tr: - %d 個來自 %s：%s
 
 en: - always left out of this mod: %s
-tr:
+tr: - 始終從此模組中排除：%s
 
 en: 1 unit left to the game
-tr:
+tr: 1 個單位保留遊戲自帶版本
 
 en: %d units left to the game
-tr:
+tr: %d 個單位保留遊戲自帶版本
 
 en: 1 unit shared with %s
-tr:
+tr: 1 個單位與 %s 共用
 
 en: %d units shared with %s
-tr:
+tr: %d 個單位與 %s 共用
 
 en: and 1 other mod
-tr:
+tr: 以及另外 1 個模組
 
 en: and %d other mods
-tr:
+tr: 以及另外 %d 個模組
 
 # ---- lua/palette.lua
 
 en: runs as typed
-tr:
+tr: 按輸入內容執行
 
 en: no key
-tr:
+tr: 無按鍵
 
 en: Type to search the console, the key actions and the options
-tr:
+tr: 輸入以搜尋主控台命令、按鍵操作與選項
 
 en: Recently run
-tr:
+tr: 最近執行
 
 en: Nothing matches
-tr:
+tr: 沒有符合的項目
 
 en: 1 match
-tr:
+tr: 1 個符合項目
 
 en: %d matches
-tr:
+tr: %d 個符合項目
 
 en: Up / Down choose    Enter run    Tab complete    Esc close
-tr:
+tr: 上 / 下 選擇    Enter 鍵 執行    Tab 自動完成    Esc 關閉
 
 en: Command Palette
-tr:
+tr: 命令面板
 
 en: %s opens and closes it
-tr:
+tr: %s 用於開啟和關閉它
 
 en: Search commands, key actions and options
-tr:
+tr: 搜尋命令、按鍵操作與選項
 
 # ---- lua/photomode.lua
 
 en: Map's light
-tr:
+tr: 地圖光照
 
 en: %.0f away (clicked)
-tr:
+tr: 距離 %.0f（已點擊）
 
 en: Auto (click the world to focus)
-tr:
+tr: 自動（點擊場景以對焦）
 
 en: Photo Mode
-tr:
+tr: 照片模式
 
 en: Game's Own
-tr:
+tr: 遊戲自帶
 
 en: Weather Strength
-tr:
+tr: 天氣強度
 
 en: Lens
-tr:
+tr: 鏡頭
 
 en: Lens Strength
-tr:
+tr: 鏡頭強度
 
 en: Blur Depth
-tr:
+tr: 模糊深度
 
 en: Focus
-tr:
+tr: 對焦
 
 en: Auto Focus
-tr:
+tr: 自動對焦
 
 en: Photo Size
-tr:
+tr: 照片尺寸
 
 en: Take Photo
-tr:
+tr: 拍照
 
 en: No photo: %s
-tr:
+tr: 無法拍照：%s
 
 en: W A S D or the arrow keys: move    R F or the wheel: up, down
-tr:
+tr: W A S D 或方向鍵：移動    R F 或滾輪：上升、下降
 
 en: Q E: roll    Shift: faster    Right drag: turn    Left click: focus
-tr:
+tr: Q E：翻滾    Shift：加速    右鍵拖曳：轉向    左鍵點擊：對焦
 
 en: H: hide this panel    Esc: leave the photo mode
-tr:
+tr: H：隱藏此面板    Esc：退出照片模式
 
 # ---- lua/radialping.lua
 
 en: Attack
-tr:
+tr: 攻擊
 
 en: Attack ACU
-tr:
+tr: 攻擊指揮官
 
 en: Experimental here
-tr:
+tr: 在此部署實驗性單位
 
 en: Expand here
-tr:
+tr: 在此擴張
 
 en: Retreat
-tr:
+tr: 撤退
 
 en: Defend
-tr:
+tr: 防守
 
 en: Assist
-tr:
+tr: 協助
 
 # ---- lua/report.lua
 
 en: The report is on your Desktop:
-tr:
+tr: 報告已儲存到桌面：
 
 en: The report is written:
-tr:
+tr: 報告已寫入：
 
 en: It is in %s.
-tr:
+tr: 檔案位於 %s。
 
 en: Send this file to us. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.
-tr:
+tr: 請將此檔案傳送給我們。它包含本局遊戲的日誌與重播、遊戲畫面截圖、你的設定以及電腦規格說明。沒有任何內容被自動傳送。
 
 en: Send this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere.
-tr:
+tr: 請將此檔案傳送給我們。它包含本局遊戲的日誌與重播、你的設定以及電腦規格說明。沒有任何內容被自動傳送。
 
 en: The report could not be written:
-tr:
+tr: 無法寫入報告：
 
 en: Report a Problem: what happened?
-tr:
+tr: 回報問題：發生了什麼？
 
 # ---- lua/reportopen.lua
 
 en: no game in it
-tr:
+tr: 其中不含對局
 
 en: The report could not be opened:
-tr:
+tr: 無法開啟報告：
 
 en: The report's game could not be started:
-tr:
+tr: 無法啟動報告中的對局：
 
 en: Its record was taken out of the report, but the game would not play it (the log says why). The game may need a map or a mod that is not installed here.
-tr:
+tr: 已從報告中提取對局記錄，但遊戲無法重播它（原因見日誌）。可能需要此電腦未安裝的地圖或模組。
 
 en: No report was found in %s.
-tr:
+tr: 在 %s 中未找到報告。
 
 en: No report was found on your Desktop.
-tr:
+tr: 在桌面上未找到報告。
 
 en: A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes into that folder. Put one there to open it.
-tr:
+tr: 報告是由「回報問題」寫入該資料夾的 remaster_report_<date>_<time>.zip 檔案。將其放入該資料夾即可開啟。
 
 en: A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes onto the Desktop. Put one there to open it.
-tr:
+tr: 報告是由「回報問題」寫入桌面的 remaster_report_<date>_<time>.zip 檔案。將其放到桌面即可開啟。
 
 en: Open a report from %s:
-tr:
+tr: 從 %s 開啟報告：
 
 en: Open a report from your Desktop:
-tr:
+tr: 從桌面開啟報告：
 
 en: Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.
-tr:
+tr: 點擊一份報告即可觀看其中對局：從回報問題的時刻前 30 秒開始，並暫停在該處。
 
 # ---- lua/settingsfile.lua
 
 en: Your settings are saved on your Desktop:
-tr:
+tr: 設定已儲存到桌面：
 
 en: Your settings are saved:
-tr:
+tr: 設定已儲存：
 
 en: The file is in %s.
-tr:
+tr: 檔案位於 %s。
 
 en: It holds %d options as plain text. To use them on another PC, put this file on that PC's Desktop and choose Load from Desktop there. The screen's resolution and the key bindings are not in it.
-tr:
+tr: 它以純文字形式儲存了 %d 個選項。要在另一台電腦上使用，請把該檔案放到那台電腦的桌面，並在那裡選擇「從桌面載入」。螢幕解析度與按鍵設定不在其中。
 
 en: The settings could not be saved:
-tr:
+tr: 無法儲存設定：
 
 en: The settings file could not be read:
-tr:
+tr: 無法讀取設定檔案：
 
 en: %d not known to this build
-tr:
+tr: %d 個設定此版本不認識
 
 en: %d with a value its option cannot take
-tr:
+tr: %d 個選項取值無效
 
 en: 1 line that could not be read
-tr:
+tr: 1 行無法讀取
 
 en: %d lines that could not be read
-tr:
+tr: %d 行無法讀取
 
 en: Nothing changes: every setting in the file is already as it is here.
-tr:
+tr: 沒有任何更改：檔案中的每一項設定都與目前一致。
 
 en: %d settings are changed in the Options window. Press Apply or OK to use them, or Cancel to keep things as they were.
-tr:
+tr: 選項視窗中有 %d 項設定已更改。按「套用」或「確定」使其生效，或按「取消」保持原樣。
 
 en: %d settings are changed.
-tr:
+tr: 有 %d 項設定已更改。
 
 en: Left out: %s.
-tr:
+tr: 已排除：%s。
 
 en: Settings loaded from:
-tr:
+tr: 設定載入自：
 
 en: No settings file was found in %s.
-tr:
+tr: 在 %s 中未找到設定檔案。
 
 en: No settings file was found on your Desktop.
-tr:
+tr: 在桌面上未找到設定檔案。
 
 en: Save one with Save to Desktop, on this PC or another, and put the file (FA_Remastered_settings_....txt) into that folder.
-tr:
+tr: 用「儲存到桌面」在本機或其他電腦上儲存一份，並將檔案（FA_Remastered_settings_....txt）放入該資料夾。
 
 en: Save one with Save to Desktop, on this PC or another, and put the file (FA_Remastered_settings_....txt) on this PC's Desktop.
-tr:
+tr: 用「儲存到桌面」在本機或其他電腦上儲存一份，並將檔案（FA_Remastered_settings_....txt）放到本機桌面。
 
 en: Load settings from %s:
-tr:
+tr: 從 %s 載入設定：
 
 en: Load settings from your Desktop:
-tr:
+tr: 從桌面載入設定：
 
 en: Click a file. Nothing is kept until you press Apply or OK in the Options window.
-tr:
+tr: 點擊一個檔案。在選項視窗中按「套用」或「確定」之前不會儲存任何更改。
 
 # ---- lua/timeline.lua
 
 en: Proof: none (no record beside this replay)
-tr:
+tr: 驗證：無（此重播旁無記錄檔案）
 
 en: This replay has no replay proof beside it (its .gfp file): it was recorded with the option off, by the original game or before the proof existed.
-tr:
+tr: 此重播旁沒有驗證檔案（.gfp 檔案）：它是在該選項關閉時、由原版遊戲錄製，或錄製於該功能出現之前。
 
 en: (The record is an older build's: it names no build.)
-tr:
+tr: （記錄來自較舊的版本：其中未標明版本號。）
 
 en: Proof: the record is of another game, not a proof
-tr:
+tr: 驗證：記錄屬於另一場對局，不構成證明
 
 en: The proof file beside this replay names another game (its seed or its armies): it does not belong to it.
-tr:
+tr: 此重播旁的驗證檔案指向另一場對局（其隨機種子或軍隊不同）：它不屬於本重播。
 
 en: Proof: record from another build, not a proof
-tr:
+tr: 驗證：記錄來自其他版本，不構成證明
 
 en: The record beside this replay was written by another build of the game (%s; this one is %s): another build may play the same orders to another game, so it proves nothing either way.
-tr:
+tr: 此重播旁的記錄由另一版本的遊戲寫入（%s；本版本為 %s）：另一版本可能把相同指令執行成另一場對局，因此它無法證明一致與否。
 
 en: Proof: differs from beat %s (%s)
-tr:
+tr: 驗證：與第 %s 拍不同（%s）
 
 en: The replay does not play back the game that was played:
-tr:
+tr: 此重播未能重播當時進行的對局：
 
 en: (Found earlier in this replay; it stays the verdict.)
-tr:
+tr: （此前已在此重播中發現；該結論保持不變。）
 
 en: Proof: identical, compared up to %s
-tr:
+tr: 驗證：一致，已比對至 %s
 
 en: The record ends at %s (the game was cut short, or the copy was made while it ran): up to there the replay is the game that was played.
-tr:
+tr: 記錄在 %s 處結束（對局提前結束，或複製時遊戲仍在執行）：在此之前，重播與實際對局一致。
 
 en: Proof: identical so far (beat %s)
-tr:
+tr: 驗證：目前一致（第 %s 拍）
 
 en: The replay plays back exactly the game that was played, as far as it has run:
-tr:
+tr: 在此重播已播放的範圍內，它精確重播了當時進行的對局：
 
 en: Proof: nothing compared yet
-tr:
+tr: 驗證：尚未進行比對
 
 en: The record beside this replay has no state for the beats played so far.
-tr:
+tr: 此重播旁的記錄中沒有目前已播放拍數的狀態。
 
 en: army %d
-tr:
+tr: 軍隊 %d
 
 en: no army
-tr:
+tr: 無軍隊
 
 en: a unit
-tr:
+tr: 一個單位
 
 en: Commander of %s destroyed
-tr:
+tr: %s 的指揮官被摧毀
 
 en: %s finished by %s
-tr:
+tr: %s 由 %s 完成
 
 en: %s of %s destroyed
-tr:
+tr: %s（%s）被摧毀
 
 en: %s defeated
-tr:
+tr: %s 戰敗
 
 en: Nuke launched by %s
-tr:
+tr: %s 發射了核彈
 
 en: Nuke of %s landed
-tr:
+tr: %s 的核彈命中
 
 en: Nuke of %s intercepted
-tr:
+tr: %s 的核彈被攔截
 
 en: Game over, %s still in
-tr:
+tr: 對局結束，%s 仍在場上
 
 en: Click to watch it from 5 seconds before.
-tr:
+tr: 點擊可從 5 秒前開始觀看。
 
 en: Bookmark %s
-tr:
+tr: 書籤 %s
 
 en: Bookmarks not saved
-tr:
+tr: 書籤未儲存
 
 en: Bookmarked %s
-tr:
+tr: 已新增書籤 %s
 
 en: Removed %s
-tr:
+tr: 已移除 %s
 
 en: Your bookmark. Click to jump here; right click to rename or remove it.
-tr:
+tr: 你的書籤。點擊跳至此；右鍵可重新命名或移除。
 
 en: Remove
-tr:
+tr: 移除
 
 en: Seeking %s ...
-tr:
+tr: 正在定位 %s ...
 
 en: Scanning %d%%
-tr:
+tr: 正在掃描 %d%%
 
 en: Hide the timeline
-tr:
+tr: 隱藏時間軸
 
 en: Ctrl-T or the handle where it was brings it back.
-tr:
+tr: 按 Ctrl-T 或點擊原位置的把手可將其調回。
 
 en: Bookmark this moment
-tr:
+tr: 為這一刻新增書籤
 
 en: Its key: %s.
-tr:
+tr: 其快捷鍵：%s。
 
 en: A right click on the track names a bookmark for the moment there (Enter makes it); a right click on a bookmark renames or removes it. They are kept beside the replay.
-tr:
+tr: 在軌道上右鍵可為該時刻命名書籤（按 Enter 鍵建立）；在書籤上右鍵可重新命名或移除。書籤儲存在重播旁邊。
 
 # ---- lua/whatsnew.lua
 
 en: January
-tr:
+tr: 一月
 
 en: February
-tr:
+tr: 二月
 
 en: March
-tr:
+tr: 三月
 
 en: April
-tr:
+tr: 四月
 
 en: May
-tr:
+tr: 五月
 
 en: June
-tr:
+tr: 六月
 
 en: July
-tr:
+tr: 七月
 
 en: August
-tr:
+tr: 八月
 
 en: September
-tr:
+tr: 九月
 
 en: October
-tr:
+tr: 十月
 
 en: November
-tr:
+tr: 十一月
 
 en: December
-tr:
+tr: 十二月
 
 en: {day} {month} {year}
-tr:
+tr: {year}年{month}{day}日
 
 en: FA Remastered, build of %s
-tr:
+tr: FA 重製版，版本 %s
 
 en: What's new
-tr:
+tr: 新功能
 
 en: (new)
-tr:
+tr: （新增）
 
 en: What's new in FA Remastered
-tr:
+tr: FA 重製版的新功能

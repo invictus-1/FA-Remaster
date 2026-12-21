@@ -23,6 +23,28 @@ ForkThread(function()
     check("a translated text", t["Frame Rate"], "\229\184\167\231\142\135")
     check("one not translated yet is left out", t["Off"], nil)
     check("a line break and a backslash", t["One\nTwo \\ three"], "Eins\nZwei \\ drei")
+    -- lines of a Chinese game (the hook of /lua/maui/text.lua): every character 10 wide, a Latin one 5
+    do
+        local Text = import("/lua/maui/text.lua")
+        local was = __language
+        local function width(t)
+            local w = 0
+            for c in string.gfind(t, "[%z\1-\127\194-\244][\128-\191]*") do w = w + (string.byte(c) >= 227 and 10 or 5) end
+            return w
+        end
+        local function lines(t, w) return table.concat(Text.WrapText(t, w, width), "|") end
+        local english = lines("The quick brown fox jumps", 60)
+        __language = 'cn'
+        check("Chinese: broken between letters, the last one kept", lines("报告写入桌面吧", 30), "报告写|入桌面|吧")
+        check("no line starts with a full stop", lines("报告写入桌。面", 50), "报告写入|桌。面")
+        check("none ends with an opening bracket", lines("报告写（桌）面", 40), "报告写|（桌）面")
+        check("an English word stays whole, a blank at a line's end goes", lines("使用 Temporal 开启 FSR", 60), "使用 |Temporal 开|启 FSR")
+        check("line breaks are followed", lines("一\n\n二", 60), "一||二")
+        check("a word longer than a line is broken", lines("abcdefghij", 30), "abcdef|ghij")
+        check("an empty text is one empty line", table.getn(Text.WrapText("", 60, width)), 1)
+        __language = was
+        check("every other language as the game does it", lines("The quick brown fox jumps", 60), english)
+    end
     -- what may stand and what not
     check("the same places", One("%d of %s", "%d von %s"), true)
     check("another place: refused", One("%d of %s", "%d von %d"), false)
@@ -89,7 +111,7 @@ ForkThread(function()
             check("and not filled in it changes none of the " .. table.getn(before) .. " options' texts", changed, 0)
         end
     end
-    for _, language in { 'de', 'cn' } do
+    for _, language in { 'de', 'cn', 'tw' } do
         local texts, all, done = moho64ui_Translation(language), 0, 0
         for en, tr in texts do
             all = all + 1

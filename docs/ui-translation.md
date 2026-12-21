@@ -7,10 +7,10 @@ runs in; a text without a translation shows in English.
 
 ## Making one
 
-For Chinese the two files are there already, to be filled in: `ui/data/loc/cn.txt` (Simplified) and `ui/data/loc/tw.txt`
-(Traditional). Any text editor will do. For another language:
+German (`ui/data/loc/de.txt`), Simplified Chinese (`cn.txt`) and Traditional Chinese (`tw.txt`) are complete. No native speaker has
+checked the German and the Traditional Chinese yet: corrections are welcome, in any text editor. For another language:
 
-    py ui/tools/loc_texts.py --template ui/data/loc/de.txt
+    py ui/tools/loc_texts.py --template ui/data/loc/fr.txt
 
 writes every text with an empty place for yours (never over a file that is there already). Save the file as UTF-8.
 

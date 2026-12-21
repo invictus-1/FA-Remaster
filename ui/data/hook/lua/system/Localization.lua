@@ -10,7 +10,7 @@ if rawget(_G, 'moho64ui_Translation') then
 
     local function LoadTexts()
         texts = nil
-        if __language and string.lower(__language) ~= 'us' then
+        if __language then  -- (English has no file: the program is told the language, for the font of Chinese letters)
             texts = moho64ui_Translation(__language)
         end
     end

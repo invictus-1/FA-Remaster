@@ -55,7 +55,7 @@ en: Clear
 tr: 晴朗
 
 en: Fair
-tr: 尚可
+tr: 少云
 
 en: Cloudy
 tr: 多云
@@ -149,7 +149,7 @@ en: Frame Rate
 tr: 帧率
 
 en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr: 绘制新画面的频率。垂直同步：与屏幕刷新同步，无撕裂。不限帧率：以电脑所能达到的最快速度。数字：每秒最多绘制该帧数。
+tr: 绘制新画面的频率。垂直同步：与屏幕刷新同步，无撕裂。不限制：以电脑所能达到的最快速度。数字：每秒最多绘制该帧数。
 
 en: Vertical Sync
 tr: 垂直同步
@@ -254,7 +254,7 @@ en: Cinematic + Seton's Light
 tr: 电影级 + 塞顿之光
 
 en: Storm Clouds
-tr: 雷暴云团
+tr: 暴风云
 
 en: How a storm's clouds look. Cells: towering storm cells with darker bases and breaks of sun between them. Plain: the storm's clouds as before. Only with Atmosphere on.
 tr: 暴风云的外观。雷暴云团：高耸的雷暴单体，云底较暗，云团之间透出阳光。普通：与以前一样的暴风云。仅在“大气”开启时生效。
@@ -422,7 +422,7 @@ en: Battle Effects
 tr: 战斗特效
 
 en: Blast waves that press the grass and bend the trees, dust and debris, rocks that chip and scorch when hit, smoke and fire lit properly with their shadows, heat shimmer, wrecks and craters that glow and cool, dust, spray and contrails behind moving units, engines' exhausts as glowing plumes, explosions that light their surroundings, remade build effects, and battle scars on units that survive.
-tr: 压弯草木的冲击波、灰尘与碎屑、被击中时会崩裂烧焦的岩石、带有正确阴影与光照的烟火、热空气扰动形成的画面扭曲、发光并逐渐冷却的残骸与弹坑、移动单位身后的尘土、水花与尾迹、发光的引擎排气尾焰、照亮周围环境的爆炸、重制的建造特效，以及幸存单位上的战斗伤痕。
+tr: 压弯草木的冲击波、灰尘与碎屑、被击中时会崩裂烧焦的岩石、带有正确阴影与光照的烟雾与火焰、热空气扰动形成的画面扭曲、发光并逐渐冷却的残骸与弹坑、移动单位身后的尘土、水花与尾迹、发光的引擎排气尾焰、照亮周围环境的爆炸、重制的建造特效，以及幸存单位上的战斗伤痕。
 
 en: Energy Shields
 tr: 能量护盾
@@ -503,7 +503,7 @@ en: Clear Water
 tr: 清澈水面
 
 en: Clearer shallows you can see the bed through. With Weather Effects on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.
-tr: 更清澈的浅水，可以透视水底。开启天气特效时，还会显示水底的光网、顺着风向的平缓与湍急水道，以及交错的短波。关闭：水面恢复原样。
+tr: 更清澈的浅水，可以看见水底。开启天气特效时，还会显示水底的光网、顺着风向的平缓与湍急水道，以及交错的短波。关闭：水面恢复原样。
 
 en: Ship Motion
 tr: 舰船动态
@@ -515,7 +515,7 @@ en: Clear Streams
 tr: 清澈溪流
 
 en: Streams you can see the gravel through, with wet, uneven banks and a current you can see. Needs Weather Effects, and a map with streams. Off: the streams as they were before.
-tr: 可以透视砾石的溪流，带有湿润、起伏的河岸与可见的水流。需要开启天气特效，且地图须有溪流。关闭：溪流恢复原样。
+tr: 清澈见底、看得见砾石的溪流，带有湿润、起伏的河岸与可见的水流。需要开启天气特效，且地图须有溪流。关闭：溪流恢复原样。
 
 en: Ship Waves
 tr: 舰船尾迹
@@ -551,13 +551,13 @@ en: Effects Mirrored in Water
 tr: 水面倒映特效
 
 en: The water mirrors blasts, fire, beams, tracers, trails and shield shells. Off: the water mirrors none of them, the earlier look. Needs the Remastered look; a small cost while a fight is over water.
-tr: 水面倒映爆炸、火焰、光束、弹道、尾迹与护盾罩。关闭：水面不倒映这些，为旧外观。需要重制版外观；水面上方发生战斗时性能开销较小。
+tr: 水面倒映爆炸、火焰、光束、曳光、尾迹与护盾罩。关闭：水面不倒映这些，为旧外观。需要重制版外观；水面上方发生战斗时会有少量性能开销。
 
 en: Shield Bending
 tr: 护盾折射
 
 en: How much an energy shield bends what is behind it, as through glass. Subtle: a little, and units and buildings under it stay sharp. Full: everything behind it bent, the earlier look. Off: nothing bent. Needs Energy Shields on.
-tr: 能量护盾对背后景物的折射程度，如同透过玻璃。轻微：折射很小，护盾下的单位与建筑依然清晰。完全：背后一切都被折射，为旧外观。关闭：不折射。需要开启“能量护盾”。
+tr: 能量护盾对背后景物的折射程度，如同透过玻璃。轻微：折射很小，护盾下的单位与建筑依然清晰。全部：背后一切都被折射，为旧外观。关闭：不折射。需要开启“能量护盾”。
 
 en: Subtle
 tr: 轻微
@@ -566,7 +566,7 @@ en: Unit Glow at Night
 tr: 单位夜间辉光
 
 en: How strongly the units' own lights glow at night. 100: the earlier glow, at full strength and reach, each army's colour as bright as its lamps say and crowded bases adding up.
-tr: 单位自身灯光在夜间的辉光强度。100：旧版辉光，强度与范围全开，按原灯光的强度显示各玩家颜色，密集基地的灯光效果会叠加
+tr: 单位自身灯光在夜间的辉光强度。100：旧版辉光，强度与范围全开，按原灯光的强度显示各玩家颜色，密集基地的灯光效果会叠加。
 
 en: Haze & Mist
 tr: 雾气浓度
@@ -578,25 +578,25 @@ en: Sharpen
 tr: 锐化
 
 en: Sharpens the picture's fine detail, the units' textures most, without halos. 0: no sharpening, the earlier picture. Not with an upscaler, which sharpens by itself.
-tr: 锐化画面的细节，主要是单位的纹理，且不产生光晕。0：不锐化，为旧画面。使用放大器时不可用，因为放大器自身会锐化。
+tr: 锐化画面的细节，主要是单位的纹理，且不产生光晕。0：不锐化，为旧画面。使用超分辨率时不可用，因为它自身会锐化。
 
 en: Dense Branch Shields
 tr: 密集枝状护盾
 
 en: Where a Cybran shield is hit, its pattern drawn as dense branches, as the UEF's shields show their hexagons. Off: the earlier pattern. Shows from the next map.
-tr: 异形（Cybran）护盾被击中时，其纹样以密集的枝状呈现，如同 UEF 护盾显示六边形。关闭：使用旧的纹样。从下一张地图开始显示。
+tr: 塞布兰人（Cybran）的护盾被击中时，其纹样以密集的枝状呈现，如同 UEF 护盾显示六边形。关闭：使用旧的纹样。从下一张地图开始显示。
 
 en: Remastered Gateway
 tr: 重制版量子闸道
 
 en: The quantum gateway's field remade. Off: the original's texture. Needs the Remastered look and Remastered Effects.
-tr: 重制量子闸道。关闭：原版的纹理。需要重制版外观与重制版特效。
+tr: 重制量子闸道的力场。关闭：原版的纹理。需要重制版外观与重制版特效。
 
 en: Warp-in in Faction Colours
 tr: 阵营色入场特效
 
 en: A commander warps in with its faction's colours: the shimmer on it and the flashes round it. Off: the earlier warp-in, the shield look on the commander and the game's blue flashes. Needs the Remastered look and Remastered Effects.
-tr: 指挥官入场时采用阵营配色：其身上的微光与周围的闪光。关闭：旧的入场效果，指挥官上的护盾外观与游戏的蓝色闪光。需要重制版外观与重制版特效。
+tr: 指挥官入场时采用阵营配色：其身上的微光与周围的闪光。关闭：旧的入场效果，指挥官身上的护盾外观与游戏的蓝色闪光。需要重制版外观与重制版特效。
 
 en: Ghost Look
 tr: 建筑虚影
@@ -710,7 +710,7 @@ en: Load Settings
 tr: 加载设置
 
 en: Shows the settings files that lie on your Desktop and puts the one you pick into this window. Nothing is kept until you press Apply or OK; Cancel leaves everything as it was. A setting this build does not know is left out.
-tr: 列出桌面上的设置文件，并将你选中的一份载入本窗口。在按「套用」或「确定」之前不会保存任何更改；按「取消」则一切保持原样。此版本不认识的设置会被忽略。
+tr: 列出桌面上的设置文件，并将你选中的一份载入本窗口。在按「同意」或「确定」之前不会保存任何更改；按「取消」则一切保持原样。此版本不认识的设置会被忽略。
 
 en: From Desktop...
 tr: 从桌面加载…
@@ -863,9 +863,6 @@ tr: 重制版外观降低到 %s 级别
 en: To keep the game smooth, %s.
 tr: 为保持游戏流畅，%s。
 
-en: and
-tr: 以及
-
 en: Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster.
 tr: 你的显卡每帧仍需 %.0f 毫秒：选项 > 重制版中的渲染比例可以提速。
 
@@ -912,7 +909,7 @@ en: Preparing graphics (once after an install or an update): %d shaders so far
 tr: 正在准备图形（安装或更新后仅一次）：目前已编译 %d 个着色器
 
 en: Preparing graphics for this PC: the first game after an install or an update takes longer
-tr: 正在为本机准备图形：安装或更新后的第一局对局耗时更长
+tr: 正在为本机准备图形：安装或更新后的第一局游戏耗时更长
 
 # ---- hook/lua/ui/game/gameresult.lua
 
@@ -933,7 +930,7 @@ en: Asks for one line of what happened and writes a report file onto your Deskto
 tr: 请你用一句话描述问题，并在桌面生成报告文件：日志、当前对局、你的设置与电脑配置描述。任何内容都不会发送到别处。
 
 en: Puts the options of the tab shown back to their defaults. Nothing is kept until OK or Apply; Cancel leaves them as they were.
-tr: 将所显示选项卡的选项恢复为默认值。点击“确定”或“套用”前不会保存更改；点击“取消”则恢复原设置。
+tr: 将所显示选项卡的选项恢复为默认值。点击“确定”或“同意”前不会保存更改；点击“取消”则恢复原设置。
 
 en: Remastered AI: Recruit
 tr: 重制版 AI：新兵
@@ -1245,7 +1242,7 @@ en: Your view goes free over the whole map by itself; a click on an army's name 
 tr: 自动切换至全地图自由观战视角；点击记分列表中某个玩家的名称可查看其视野。
 
 en: As in the original game: the view stays your defeated army's until you click an army's name in the score list
-tr: 保留你战败前所属军队的视野，直到在记分列表中点击另一支军队的名称。
+tr: 与原版游戏一致：保留你战败前所属军队的视野，直到在记分列表中点击另一支军队的名称。
 
 # ---- hook/lua/ui/menus/main.lua
 
@@ -1273,6 +1270,9 @@ en: On: the sun, the night and the weather of FA Remastered. Off: the map's fixe
 tr: 开启：FA 重制版的太阳、夜晚与天气。关闭：地图的固定光照，与原版游戏一致。
 
 # ---- lua/firstadvice.lua
+
+en: %s and %s
+tr: %s，%s
 
 en: has %.0f GB of memory
 tr: 拥有 %.0f GB 显存
@@ -1312,6 +1312,9 @@ tr: 保留我的设置
 
 # ---- lua/followcam.lua
 
+en: %s (destroyed)
+tr: %s（已摧毁）
+
 en: Close the follow camera
 tr: 关闭跟随镜头
 
@@ -1336,16 +1339,16 @@ en: Largest: %s
 tr: 最大：%s
 
 en: Plus up to %s made ahead while there is room (never over the card).
-tr: 空间允许时另可预取最多 %s（绝不超过显卡容量）。
+tr: 空间允许时另可预建最多 %s（绝不超过显卡容量）。
 
 en: Not counted yet (not free): %s
-tr: 尚未计入（非空闲）：%s
+tr: 尚未计入（会占用显存）：%s
 
 en: Over the card's memory by %s.
 tr: 超出显卡容量 %s。
 
 en: Gives the most back: %s
-tr: 回收收益最大：%s
+tr: 可释放最多：%s
 
 en: It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
 tr: 显卡容量够用，但 Windows 目前只分配给游戏 %s：其余被其他程序占用。大规模对局前请关闭它们。
@@ -1377,7 +1380,7 @@ en: With both mods on, one version of each is used, the stronger or newer one:
 tr: 两个模组同时启用时，每个单位只采用一个版本，即更强或更新的那个：
 
 en: - %d from this mod: %s
-tr: - 来自此模组：%d 个：%s
+tr: - %d 个来自此模组：%s
 
 en: - %d from %s: %s
 tr: - %d 个来自 %s：%s
@@ -1526,10 +1529,10 @@ en: It is in %s.
 tr: 文件位于 %s。
 
 en: Send this file to us. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.
-tr: 请将此文件发送给我们。它包含本局对局的日志与记录、游戏画面截图、你的设置以及电脑配置说明。没有任何内容被自动发送。
+tr: 请将此文件发送给我们。它包含本局游戏的日志与录像、游戏画面截图、你的设置以及电脑配置说明。没有任何内容被自动发送。
 
 en: Send this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere.
-tr: 请将此文件发送给我们。它包含本局对局的日志与记录、你的设置以及电脑配置说明。没有任何内容被自动发送。
+tr: 请将此文件发送给我们。它包含本局游戏的日志与录像、你的设置以及电脑配置说明。没有任何内容被自动发送。
 
 en: The report could not be written:
 tr: 无法写入报告：
@@ -1593,7 +1596,7 @@ en: The settings file could not be read:
 tr: 无法读取设置文件：
 
 en: %d not known to this build
-tr: %d 个此版本不认识
+tr: %d 个设置此版本不认识
 
 en: %d with a value its option cannot take
 tr: %d 个选项取值无效
@@ -1608,7 +1611,7 @@ en: Nothing changes: every setting in the file is already as it is here.
 tr: 没有任何更改：文件中的每一项设置都与当前一致。
 
 en: %d settings are changed in the Options window. Press Apply or OK to use them, or Cancel to keep things as they were.
-tr: 选项窗口中有 %d 项设置已更改。按「套用」或「确定」使其生效，或按「取消」保持原样。
+tr: 选项窗口中有 %d 项设置已更改。按「同意」或「确定」使其生效，或按「取消」保持原样。
 
 en: %d settings are changed.
 tr: 有 %d 项设置已更改。
@@ -1638,7 +1641,7 @@ en: Load settings from your Desktop:
 tr: 从桌面加载设置：
 
 en: Click a file. Nothing is kept until you press Apply or OK in the Options window.
-tr: 点击一个文件。在选项窗口中按「套用」或「确定」之前不会保存任何更改。
+tr: 点击一个文件。在选项窗口中按「同意」或「确定」之前不会保存任何更改。
 
 # ---- lua/timeline.lua
 
@@ -1661,7 +1664,7 @@ en: Proof: record from another build, not a proof
 tr: 校验：记录来自其他版本，不构成证明
 
 en: The record beside this replay was written by another build of the game (%s; this one is %s): another build may play the same orders to another game, so it proves nothing either way.
-tr: 此重播旁的记录由另一版本的游戏写入（%s；本版本为 %s）：另一版本可能把相同指令执行成另一场对局，因此它无法证明任何一边。
+tr: 此重播旁的记录由另一版本的游戏写入（%s；本版本为 %s）：另一版本可能把相同指令执行成另一场对局，因此它无法证明一致与否。
 
 en: Proof: differs from beat %s (%s)
 tr: 校验：与第 %s 拍不同（%s）
