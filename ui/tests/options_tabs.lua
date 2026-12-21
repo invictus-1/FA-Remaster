@@ -346,7 +346,7 @@ ForkThread(function()
         d3.remasterLitTab:ApplyFunction(function(control) if control.GetText then Fits(control, long[1].Width() - 12) end end)
         local latency = Row('remaster_low_latency')
         check("the long title's row is there", latency and latency._label:GetText(), "Verzoegerungsarme Ausgabe aller Bilder auf dem Schirm")
-        if latency then Fits(latency._label, 316) end
+        if latency then Fits(latency._label, import('/lua/maui/layouthelpers.lua').ScaleNumber(316)) end
         check("longer words: tabs, the lit tab, Tab Defaults and a title fit", table.concat(wide, ", "), "")
         check("the long name in a smaller size", Button(long, 'remaster').label._font._pointsize() < Button(long, 'sound').label._font._pointsize(), true)
         d3.cancelBtn:OnClick()
