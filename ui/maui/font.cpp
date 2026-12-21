@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <chrono>
 #include <map>
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -248,7 +250,7 @@ std::string SystemFontFile(const std::string& family) {
 #endif
 }
 
-const unsigned char* AddSystemFont(const std::string& path, int* offset) {
+const unsigned char* AddSystemFont(const std::string& path, int* offset, int index = 0) {
   std::FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "rb");
   if (!f) return nullptr;
   auto data = std::make_unique<std::string>();
@@ -256,7 +258,7 @@ const unsigned char* AddSystemFont(const std::string& path, int* offset) {
   for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) data->append(buf, n);
   std::fclose(f);
   const auto* bytes = reinterpret_cast<const unsigned char*>(data->data());
-  const int at = stbtt_GetFontOffsetForIndex(bytes, 0);
+  const int at = stbtt_GetFontOffsetForIndex(bytes, index);
   if (at < 0) return nullptr;
   Logf(LogLevel::Info, "moho64ui: system font %s", path.c_str());
   FontFiles().push_back(std::move(data));
@@ -264,12 +266,13 @@ const unsigned char* AddSystemFont(const std::string& path, int* offset) {
   return bytes;
 }
 
+FileFont MakeFont(const unsigned char* data, int offset, int size, const char* name);
+
 FileFont& Font(const std::string& family, int size) {
   static std::map<std::pair<std::string, int>, FileFont> cache;
   auto key = std::make_pair(family, size);
   auto it = cache.find(key);
   if (it != cache.end()) return it->second;
-  FileFont f;
   int offset = 0;
   const unsigned char* data = FindFace(family, &offset);
   if (!data) data = AddSystemFont(SystemFontFile(family), &offset);
@@ -278,6 +281,11 @@ FileFont& Font(const std::string& family, int size) {
     data = reinterpret_cast<const unsigned char*>(FontFiles().front()->data());
     offset = stbtt_GetFontOffsetForIndex(data, 0);
   }
+  return cache.emplace(key, MakeFont(data, offset, size, family.c_str())).first->second;
+}
+
+FileFont MakeFont(const unsigned char* data, int offset, int size, const char* name) {
+  FileFont f;
   if (data && offset >= 0 && stbtt_InitFont(&f.info, data, offset)) {
     f.ok = true;
     f.size = size;
@@ -297,23 +305,129 @@ FileFont& Font(const std::string& family, int size) {
     const int extra = lineGap - ((winAscent + winDescent) - (hAscent - hDescent));
     f.metrics.externalLeading = extra > 0 ? std::floor(static_cast<float>(extra) * f.scale + 0.5f) : 0.0f;
   } else {
-    Logf(LogLevel::Warning, "moho64ui: cannot create font %s %d", family.c_str(), size);
+    Logf(LogLevel::Warning, "moho64ui: cannot create font %s %d", name, size);
   }
-  return cache.emplace(key, std::move(f)).first->second;
+  return f;
 }
 
 // Whether a face has a character: stb_truetype answers glyph 0 (.notdef) for one it has not. (A face that did
 // not load has none: the search reads its tables.)
 bool Has(FileFont& f, wchar_t ch) { return f.ok && stbtt_FindGlyphIndex(&f.info, static_cast<int>(ch)) != 0; }
 
+// A font file of the system and the face in it (a .ttc holds several).
+struct SystemFile {
+  std::string path;
+  int index = 0;
+};
+
+// The system's font files that may have a character, the best first: on Linux as fontconfig sorts them (a Chinese character's
+// form differs between China and Japan: China's is asked for, and Japan's or Korea's for their own letters), on a Mac the ones it
+// comes with. A player's name may hold any letter, so not only the languages the game has.
+std::vector<SystemFile> SystemFilesFor(wchar_t ch, bool bold) {
+  std::vector<SystemFile> out;
+#if defined(__linux__)
+  const unsigned c = static_cast<unsigned>(ch);
+  const char* lang = c >= 0x3040 && c <= 0x30FF ? ":lang=ja" : c >= 0x1100 && c <= 0x11FF ? ":lang=ko" : c >= 0xAC00 && c <= 0xD7AF ? ":lang=ko"
+                     : c >= 0x2E80 && c <= 0xFFEF ? ":lang=zh-cn" : "";
+  // (two lists of one shell: "+" the files that have the character, then every font of the system in the order it suits)
+  char command[300];
+  std::snprintf(command, sizeof command, "fc-list -f '+|%%{index}|%%{variable}|%%{file}\\n' ':charset=%x' 2>/dev/null; fc-match -s -f '%%{index}|%%{variable}|%%{file}\\n' ':charset=%x%s%s' 2>/dev/null",
+                c, c, lang, bold ? ":weight=200" : "");
+  std::set<std::string> having, varying;
+  std::vector<SystemFile> last;
+  if (std::FILE* p = popen(command, "r")) {
+    char line[1100];
+    while (std::fgets(line, sizeof line, p)) {  // (read to its end: the program would be stopped in the middle otherwise)
+      std::string s = line;
+      while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+      const bool lists = s.rfind("+|", 0) == 0;
+      if (lists) s.erase(0, 2);
+      const size_t bar = s.find('|'), second = bar == std::string::npos ? bar : s.find('|', bar + 1);
+      if (second == std::string::npos) continue;
+      const std::string path = s.substr(second + 1);
+      const int index = std::atoi(s.c_str());
+      if (lists) {
+        having.insert(path);
+        // (fontconfig names a variable font several times: whole, as "True", and each named style by an index above 16 bits, one of
+        // them as plain 0 and "False": the file is known by any of its lines)
+        if ((index >> 16) != 0 || s.compare(bar + 1, 4, "True") == 0) varying.insert(path);
+        continue;
+      }
+      if (!having.count(path)) continue;
+      // A variable font is drawn in its first style only, often a thin one, and the newest kind cannot be read: such come last.
+      std::vector<SystemFile>& to = varying.count(path) ? last : out;
+      if (to.size() < 8) to.push_back({path, index & 0xFFFF});
+    }
+    pclose(p);
+  }
+  out.insert(out.end(), last.begin(), last.end());
+#elif defined(__APPLE__)
+  for (const char* name : {"Hiragino Sans GB", "STHeiti Medium", "Arial Unicode"})
+    if (const std::string path = SystemFontFile(name); !path.empty()) out.push_back({path, 0});
+  (void)ch, (void)bold;
+#else
+  (void)ch, (void)bold;
+#endif
+  return out;
+}
+
+// The system's face for a character neither the font nor the game's Arial has (Chinese, Japanese, Thai ...); null when there is none.
+// A face once found is asked first for the next character, so a text costs one question; after eight questions without an answer no
+// more are put (each starts a program): eight for East Asia's letters and eight for the others, so that odd letters in a name do not
+// keep a Chinese text from its font.
+FileFont* SystemFace(wchar_t ch, bool bold, int size) {
+  if (ch < 0x370 || (ch >= 0xD800 && ch <= 0xF8FF)) return nullptr;  // (Latin's: the game has them; halves of characters and private ones: nobody has them)
+  struct Found {
+    const unsigned char* data;
+    int offset;
+    bool bold;
+  };
+  static std::vector<Found> found;
+  static std::map<std::pair<const unsigned char*, int>, FileFont> fonts;  // (the face's place in its file, the size)
+  static std::set<std::pair<wchar_t, bool>> without;
+  static int unansweredOf[2] = {0, 0};
+  int& unanswered = unansweredOf[(ch >= 0x2E80 && ch <= 0x9FFF) || (ch >= 0xAC00 && ch <= 0xD7AF) || (ch >= 0xFF00 && ch <= 0xFFEF) ? 1 : 0];
+  auto at = [&](const Found& f) -> FileFont& {
+    const auto key = std::make_pair(f.data + f.offset, size);
+    auto it = fonts.find(key);
+    if (it == fonts.end()) it = fonts.emplace(key, MakeFont(f.data, f.offset, size, "of the system")).first;
+    return it->second;
+  };
+  for (const Found& f : found)
+    if (f.bold == bold && Has(at(f), ch)) return &at(f);
+  if (unanswered >= 8 || without.count({ch, bold})) return nullptr;
+  const auto start = std::chrono::steady_clock::now();
+  auto took = [&] { return static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()); };
+  for (const SystemFile& file : SystemFilesFor(ch, bold)) {
+    int offset = 0;
+    const size_t held = FontFiles().size();
+    if (const unsigned char* data = AddSystemFont(file.path, &offset, file.index)) {
+      stbtt_fontinfo info{};
+      if (stbtt_InitFont(&info, data, offset) && stbtt_FindGlyphIndex(&info, static_cast<int>(ch)) != 0) {
+        found.push_back({data, offset, bold});
+        Logf(LogLevel::Info, "moho64ui: U+%04X and its like are drawn from it (%d ms)", static_cast<unsigned>(ch), took());
+        return &at(found.back());
+      }
+      FontFiles().resize(held);  // (not this one: its bytes let go)
+    }
+  }
+  ++unanswered;
+  without.insert({ch, bold});
+  Logf(LogLevel::Info, "moho64ui: no font of the system has the character U+%04X (%d ms)%s", static_cast<unsigned>(ch), took(), unanswered == 8 ? "; no more of its kind are asked for" : "");
+  return nullptr;
+}
+
 // The face a character is taken from: the font's own, else a stand-in for a character that face has not (a
 // Cyrillic letter in one of the game's decorative faces, which have Latin letters only): the game's Arial, bold
 // when the face is bold, as GDI's font linking draws such a face on Windows (2026-12-11: with the game in
-// Russian the main menu's captions were blank on a Mac). A character Arial has not either stays the face's own.
+// Russian the main menu's captions were blank on a Mac). One Arial has not either (Chinese) comes from a font of the
+// system that has it, as Windows does it; without such a font it stays the face's own (an empty box).
 FileFont& FaceFor(FileFont& f, wchar_t ch) {
   if (Has(f, ch)) return f;
   FileFont& standIn = Font(f.bold ? "Arial Bold" : "Arial", f.size);
-  return Has(standIn, ch) ? standIn : f;
+  if (Has(standIn, ch)) return standIn;
+  FileFont* system = SystemFace(ch, f.bold, f.size);
+  return system ? *system : f;
 }
 
 // A character's advance, cached with its font's (a stand-in's with them: which face a character comes

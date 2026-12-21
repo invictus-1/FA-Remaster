@@ -126,6 +126,8 @@ def collect():
                 marked = call == "LOC" or (field in LOC_FIELDS or call in LOC_CALLS and not field)
                 if rel in ONLY_LOC and call != "LOC":
                     continue
+                if re.fullmatch(r"/[\w/\-]+|[A-Za-z]+(_[A-Za-z]+)+", text):  # a picture's path, a sound's name
+                    continue
                 if call in SILENT or compared or field in NO_TEXT_FIELDS or text.startswith("<LOC ") or not re.search(r"[A-Za-z]{2}", text):
                     continue
                 if not (marked and not joined) and (not looks_like_text(text) or re.fullmatch(r"([A-Z][a-z0-9]+){2,}", text)):
@@ -168,7 +170,7 @@ def read_translation(path):
 
 TOP = """# FA Remastered: our own texts, to translate. Text only; save the file as UTF-8.
 # Each text has two lines: en: is the English as the game has it (leave it as it is), tr: is yours. An empty tr: shows the English.
-# \\n is a line break. A per cent sign is the word for it or the wide \uff05. Keep %d, %s, %.1f and {words} as they are and in the same order.
+# \\n is a line break. A per cent sign is the word for it or the wide \uff05. Keep %d, %s and %.1f as they are and in the same order; {words} stay as they are too, but may change places.
 # The names of options should read the same wherever they come up.""".split("\n")
 
 
