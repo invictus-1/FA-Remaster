@@ -43,7 +43,7 @@ The 42 Video options (type, default; "preset" = one of the 30 keys `remasterPres
 | 2 | Low Latency | remaster_low_latency | toggle | On | no |
 | 3 | Remastered Preset | remaster_preset | toggle (6) | Ultra | (the preset) |
 | 4 | Look | remaster_look | toggle | Remastered | yes |
-| 5 | Graphics API | remaster_graphics_api | toggle | Direct3D 12 | no |
+| 5 | Graphics API | remaster_graphics_api | toggle | Direct3D 12 (not on Windows: Vulkan, the one choice) | no |
 | 6 | Upscaling (FSR 1) | remaster_upscale | toggle (5) | Off | no |
 | 7 | Temporal Upscaling (FSR 3) | remaster_temporal_upscale | toggle | Off | no |
 | 8 | Atmosphere | remaster_atmosphere | toggle | On | yes |

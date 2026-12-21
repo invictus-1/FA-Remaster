@@ -1596,8 +1596,8 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (!value.empty()) looks.textureDetail = std::max(0, std::min(2, std::atoi(value.c_str())));
       return;
     }
-    if (key == "REMASTER_GRAPHICS_API") {  // d3d12 | vulkan
-      if (!value.empty()) looks.vulkan = Upper(value) == "VULKAN";
+    if (key == "REMASTER_GRAPHICS_API") {  // d3d12 | vulkan (a kept d3d12 is Vulkan where there is no Direct3D 12)
+      if (!value.empty()) looks.vulkan = !HasDirect3D12() || Upper(value) == "VULKAN";
       return;
     }
     if (key == "UI_STRATEGICICONSCALE") {  // 1 / 1.5 / 2
@@ -2152,6 +2152,11 @@ void RegisterKeyMapBindings(lua_State* L) {
     const int known = Looks().rayTracingSupported;
     if (known < 0) lua_pushnil(S);
     else lua_pushboolean(S, known);
+    return 1;
+  });
+  // moho64ui_HasDirect3D12() -> true on Windows, false elsewhere (the Remastered tab's Graphics API: Vulkan alone there).
+  lua_register(L, "moho64ui_HasDirect3D12", [](lua_State* S) -> int {
+    lua_pushboolean(S, HasDirect3D12());
     return 1;
   });
   // moho64ui_TemporalWaits(row) -> what of the Remastered tab's row `row` ("upscale": Temporal Upscaling (FSR 3);
