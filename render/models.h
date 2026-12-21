@@ -506,6 +506,10 @@ class ModelCache {
   // [hitches] A unit's model's files (its levels' meshes and textures, the remastered ones too: Prefetch's list); whether
   // that model is made already
   std::vector<std::string> UnitFiles(const std::string& unitId);
+  // [ownskins] The start of the names of a remastered model's own textures ("/preview/<id>/textures/<id>_lab_"); and of the
+  // textures a level's blueprint names those Build draws with, where `lab` is that start ("": the level has none of ours).
+  std::string OwnLab(const BuildPlan& plan) const;
+  void NamedTextures(const LodSource& s, const std::string& lab, std::vector<std::string>* out) const;
   bool UnitMade(const std::string& unitId);
   struct Ahead {           // [hitches] (ReadAheadUpgrade; [spikes] MakeAhead)
     std::string of, path;  // the unit kind that appeared, its blueprint file (empty: asked for itself, MakeAhead)
