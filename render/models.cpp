@@ -1338,6 +1338,11 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
   return files;
 }
 
+const Model* ModelCache::UnitTogether(const std::string& blueprintId) {  // [freshkinds]
+  if (!UnitMade(blueprintId)) Prefetch({blueprintId});
+  return Unit(blueprintId);
+}
+
 bool ModelCache::UnitMade(const std::string& unitId) {
   const std::string id = Lower(unitId);
   return display_.count(id) ? models_.count("display:" + id) > 0 : models_.count(UnitBlueprintPath(id)) > 0;

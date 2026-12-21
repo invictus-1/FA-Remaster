@@ -696,10 +696,22 @@ gfx::Texture TextureCache::SkyCube(const std::string& path) {
 
 void TextureCache::Fetch(const std::vector<std::string>& paths) {
   std::vector<std::string> wanted;
+  std::vector<Making::Job*> held;  // [freshkinds] (for each of `wanted` its job, or none)
   for (const std::string& path : paths) {
     std::string key = moho::Vfs::Normalize(path);
     if (key.empty() || cache_.count(key) || fetched_.count(key) || std::find(wanted.begin(), wanted.end(), key) != wanted.end()) continue;
-    if (making_ && Ahead(key)) continue;  // [spikes] (being made ahead: its own threads read it)
+    // [spikes] One being made ahead is left to its own threads. [freshkinds] One only asked for, not begun, is read here with the
+    // others and the bytes handed to its job: a Get takes such a job over and read its file alone on the frames' thread. Its job
+    // is out of the queue meanwhile, so that no thread reads the same file beside this.
+    Making::Job* job = nullptr;
+    if (making_) {
+      std::lock_guard<std::mutex> lock(making_->mutex);
+      const auto it = making_->jobs.find(key);
+      if (it != making_->jobs.end()) {
+        if (it->second->begun || it->second->bytes) continue;
+        job = it->second.get();
+      }
+    }
     if (later_) {  // [hitches] (one FetchLater has read or is reading: ReadFile takes it; one still queued is read here)
       std::lock_guard<std::mutex> lock(later_->mutex);
       if (later_->ready.count(key) || later_->reading == key) continue;
@@ -709,6 +721,12 @@ void TextureCache::Fetch(const std::vector<std::string>& paths) {
         later_->taken.insert(key);  // (read here instead)
       }
     }
+    if (job) {
+      std::lock_guard<std::mutex> lock(making_->mutex);
+      if (job->begun) continue;  // (a thread has taken it since)
+      for (std::deque<Making::Job*>* q : {&making_->queue, &making_->later}) q->erase(std::remove(q->begin(), q->end(), job), q->end());
+    }
+    held.push_back(job);
     wanted.push_back(std::move(key));
   }
   if (wanted.empty()) return;
@@ -719,6 +737,19 @@ void TextureCache::Fetch(const std::vector<std::string>& paths) {
     const std::string& key = wanted[static_cast<size_t>(i)];
     if (vfs_->Exists(key)) read[static_cast<size_t>(i)] = vfs_->ReadFile(key);
   });
+  bool any = false;
+  {  // [freshkinds] (the jobs back in the queue, first in it, with what was read; one whose file is not there finds that out itself)
+    std::unique_lock<std::mutex> lock;
+    if (making_) lock = std::unique_lock<std::mutex>(making_->mutex);
+    for (size_t i = wanted.size(); i-- > 0;) {
+      if (!held[i]) continue;
+      held[i]->bytes = std::move(read[i]);
+      read[i].reset();
+      making_->queue.push_front(held[i]);
+      any = true;
+    }
+  }
+  if (any) making_->wake.notify_all();
   for (size_t i = 0; i < wanted.size(); ++i)
     if (read[i]) fetched_.emplace(std::move(wanted[i]), std::move(*read[i]));
 }

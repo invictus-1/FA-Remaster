@@ -246,6 +246,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     return !building && !u.dead && RideWaves(model, position, orientation, nullptr, nullptr, u.id);
   };
   effects.aheadOfDrawnAt = [this](const Frame& frame) { RideAhead(frame); };  // [bobahead]
+  effects.readFreshKinds = [this](const Frame& frame) { ReadFreshKinds(frame); };  // [freshkinds]
   effects.SetBuild(&build);
   effects.SetExhausts(&exhausts);  // (unitsfx)
   tracks.deep = &trackField;  // (deep tracks: the prints go there while they are on)
@@ -4782,6 +4783,24 @@ void World::WatchDeaths(const Frame& frame, const std::vector<Vec3>& armyColors)
                [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; }, &blasts);
 }
 
+// [freshkinds] (world.h; it was AddFrame's own, after the effects: a kind whose first sight was its building site had its files read
+// one after another by the effects, 200 ms in one frame for a battleship)
+void World::ReadFreshKinds(const Frame& frame) {
+  if (!frame.blueprints || frame.units.empty()) return;
+  freshKindsOf_ = frame.units.data();
+  CpuTimes::Part("units seen first: their files read ahead");
+  std::vector<std::string> fresh;
+  for (const FrameUnit& u : frame.units) {
+    if (!u.Seen() || u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
+    if (OutsidePlayable(u.position[0], u.position[2])) continue;  // (AddFrame makes no model for it: it would be read again each frame)
+    const std::string& id = (*frame.blueprints)[u.blueprint];
+    if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
+  }
+  if (!fresh.empty()) models.Prefetch(fresh);
+  if (readAhead)  // [hitches] (what each new kind upgrades to, made ahead: ModelCache::ReadAheadUpgrade)
+    for (const std::string& id : fresh) models.ReadAheadUpgrade(id);
+}
+
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
@@ -4828,18 +4847,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
           volumes.OfferArea({h.position[0], h.position[1], h.position[2]}, h.radius, static_cast<double>(h.tick) * 0.1, type == "nuke");
         } else if (VolfxLog* log = VolfxLog::Get()) log->Declined(false, h.radius, "high in the air, under the water, a warp-in's or burning on");
       }
-  CpuTimes::Part("units seen first: their files read ahead");
-  {  // (their models' files read on the worker threads, all together; the models are made below)
-    std::vector<std::string> fresh;
-    for (const FrameUnit& u : frame.units) {
-      if (!u.Seen() || u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
-      const std::string& id = (*frame.blueprints)[u.blueprint];
-      if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
-    }
-    if (!fresh.empty()) models.Prefetch(fresh);
-    if (readAhead)  // [hitches] (what each new kind upgrades to, made ahead: ModelCache::ReadAheadUpgrade)
-      for (const std::string& id : fresh) models.ReadAheadUpgrade(id);
-  }
+  if (freshKindsOf_ != frame.units.data()) ReadFreshKinds(frame);  // [freshkinds] (the models are made below)
+  freshKindsOf_ = nullptr;
   CpuTimes::Part("units listed");
   {  // hits on personal shields: each the nearest unit with its shield up that the hit lies at (its
      // place on the model at rest, where the shield's lattice is painted), for the lattice to light there
