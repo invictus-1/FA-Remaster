@@ -9,7 +9,7 @@ runs in; a text without a translation shows in English.
 
     py ui/tools/loc_texts.py --template ui/data/loc/de.txt
 
-writes every text with an empty place for yours. Save the file as UTF-8.
+writes every text with an empty place for yours (never over a file that is there already). Save the file as UTF-8.
 
     en: Frame Rate
     tr: Bildrate
@@ -17,7 +17,8 @@ writes every text with an empty place for yours. Save the file as UTF-8.
 - `en:` is the English text as the game has it: leave it as it is. `tr:` is yours; empty means English.
 - `\n` is a line break, `\\` a backslash.
 - `%d`, `%s`, `%.1f` and `{words}` are filled in by the game: keep each one, in the same order.
-- Lines that begin with `#` are notes.
+- A per cent sign has a meaning to the game: write the word for it, or the wide form `％`, unless the English has one too.
+- Lines that begin with `#` are notes; one above a text stays with it.
 
 After an update of the game:
 
@@ -29,8 +30,9 @@ end of the file as a note, to take over from.
 ## What the game refuses
 
 The file is text and nothing in it is run. A pair is left out, and the log says how many, when the text is not UTF-8, holds
-control characters or marks that turn the writing direction, has other places to fill in than the English, or looks like one of
-the game's own text keys (`<LOC ...>`). The rules are in `ui/user/translation.h`.
+control characters or marks that turn the writing direction, has other places to fill in than the English or a `%` it does not
+have, a backslash before anything but `n` or another backslash, a `<LOC` tag, is only blanks, is many times longer than the
+English, has more than two line breaks more than it, or comes a second time. The rules are in `ui/user/translation.h`.
 
 ## For those who write scripts
 

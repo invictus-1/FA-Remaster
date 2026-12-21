@@ -83,7 +83,7 @@ local function RemasterLower(ms)
             table.insert(changed, string.format(LOC("the remastered looks are lowered to the %s level"), LOC(remasterLevelNames[level])))
         end
     end
-    local text = string.format(LOC("To keep the game smooth, %s."), table.concat(changed, LOC(" and "))) .. " "
+    local text = string.format(LOC("To keep the game smooth, %s."), table.concat(changed, " " .. LOC("and") .. " ")) .. " "
     if ms > remasterBudgetMs then
         text = text .. string.format(LOC("Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster."), ms) .. " "
     else

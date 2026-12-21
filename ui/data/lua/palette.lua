@@ -345,7 +345,7 @@ local function ShowRows()
         c.countText:SetText("")
     else
         c.empty:SetText("")
-        c.countText:SetText(State.count == 1 and LOC("1 match") or (State.count .. " matches"))
+        c.countText:SetText(State.count == 1 and LOC("1 match") or string.format(LOC("%d matches"), State.count))
     end
     -- the panel's height follows its rows (at least one row's room for the empty line)
     local listHeight = math.max(shown, 1) * rowHeight

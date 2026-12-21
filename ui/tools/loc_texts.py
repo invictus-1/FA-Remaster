@@ -86,7 +86,7 @@ def looks_like_text(t):
         return False
     if re.match(r"^[/@#]|^[\w\-]+[/\\.][\w\-/\\.]+$", t):  # a path, a colour, a file
         return False
-    return " " in t.strip() or re.match(r"^[A-Z][a-z]+", t.strip()) is not None
+    return " " in t.strip() or t != t.strip() or re.match(r"^[A-Z][a-z]+", t.strip()) is not None
 
 
 # Where a text goes through LOC on its way to the screen: LOC itself, the game's helpers that call it, and the fields that
@@ -101,9 +101,22 @@ ONLY_LOC = ("lua/whatsnew.lua",)
 NO_TEXT_FIELDS = {"key", "action", "sortby", "why", "Func", "prefKey", "remasterSeenKey"}
 
 
+def program_texts():
+    """Texts the renderer hands to our scripts, which show them through LOC: the parts of the graphics memory, the weathers."""
+    rel = "render/world_picture.cpp"
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as h:
+        parts = re.findall(r'\bpart\("\w+", "([^"]+)"', h.read())
+    sky = "render/weather.cpp"
+    with open(os.path.join(ROOT, sky), encoding="utf-8") as h:
+        kinds = re.findall(r'"(\w+)"', re.search(r"WeatherKindName\(int kind\) \{.*?\};", h.read(), re.S)[0])
+    assert kinds, sky + " no longer names the weathers as this tool reads them"
+    assert parts, rel + " no longer names the memory's parts as this tool reads them"
+    return [(rel, 0, t, True, "") for t in dict.fromkeys(parts)] + [(sky, 0, t.capitalize(), True, "") for t in kinds]
+
+
 def collect():
     """[(file, line, text, reaches LOC as it is, what it stands in)]"""
-    found = []
+    found = program_texts()
     for f in sorted(glob.glob(os.path.join(DATA, "**", "*.lua"), recursive=True)):
         rel = os.path.relpath(f, DATA).replace("\\", "/")
         if rel.startswith(NOT_THEIRS):
@@ -126,8 +139,9 @@ def escape(t):
 
 
 def read_translation(path):
-    """{English, as the file writes it: translation}, the lines at the file's top that are notes"""
-    have, en, top, in_top = {}, None, [], True
+    """{English, as the file writes it: translation} (those of the notes at its end too), the lines at the file's top that are
+    notes, {English: the translator's own notes that stand before it}"""
+    have, en, top, in_top, notes, waiting = {}, None, [], True, {}, []
     with open(path, encoding="utf-8-sig") as h:
         for line in h.read().split("\n"):
             line = line.rstrip("\r")
@@ -135,22 +149,30 @@ def read_translation(path):
                 top.append(line)
                 continue
             in_top = False
+            if line.startswith("# was "):  # a text that was gone: kept until its English comes back or the translator drops it
+                line = line[len("# was "):]
+            elif line.startswith("#"):
+                if not line.startswith("# ----"):
+                    waiting.append(line)
+                continue
             if line.startswith("en:"):
                 en = line[3:].removeprefix(" ")
+                if waiting:
+                    notes[en], waiting = waiting, []
             elif line.startswith("tr:") and en is not None:
                 if line[3:].strip():
                     have.setdefault(en, line[3:].removeprefix(" "))
                 en = None
-    return have, top
+    return have, top, notes
 
 
 TOP = """# FA Remastered: our own texts, to translate. Text only; save the file as UTF-8.
 # Each text has two lines: en: is the English as the game has it (leave it as it is), tr: is yours. An empty tr: shows the English.
-# \\n is a line break. Keep %d, %s, %.1f and {words} as they are and in the same order.
+# \\n is a line break. A per cent sign is the word for it or the wide \uff05. Keep %d, %s, %.1f and {words} as they are and in the same order.
 # The names of options should read the same wherever they come up.""".split("\n")
 
 
-def write(path, have, top):
+def write(path, have, top, notes):
     texts, gone = [], dict(have)
     for rel, at, text, marked, _ in collect():
         if marked:
@@ -163,12 +185,15 @@ def write(path, have, top):
         if rel != part:
             part = rel
             out += ["", "# ---- " + rel]
-        out += ["", "en: " + en, ("tr: " + have[en]) if en in have else "tr:"]
+        out += ["", *notes.pop(en, []), "en: " + en, ("tr: " + have[en]) if en in have else "tr:"]
         gone.pop(en, None)
     if gone:
         out += ["", "# ---- no longer in the game (notes only; the English may have changed: look above for its new form)"]
         for en, tr in gone.items():
-            out += ["# was en: " + en, "# was tr: " + tr]
+            out += [*notes.pop(en, []), "# was en: " + en, "# was tr: " + tr]
+    left = [line for lines in notes.values() for line in lines]
+    if left:
+        out += ["", "# ---- notes that stood before texts no longer in the game", *left]
     with open(path, "w", encoding="utf-8", newline="\n") as h:
         h.write("\n".join(out) + "\n")
     done = sum(1 for en in seen if en in have)
@@ -187,7 +212,9 @@ def main():
             if marked != a.loose:
                 print(f"{rel}:{at}\t{where}\t{text!r}")
     if a.template:
-        write(a.template, {}, TOP)
+        if os.path.exists(a.template):
+            sys.exit(f"{a.template} is there already: --update keeps what is in it")
+        write(a.template, {}, TOP, {})
     if a.update:
         write(a.update, *read_translation(a.update))
 

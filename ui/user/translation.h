@@ -20,7 +20,7 @@ namespace moho::ui {
 
 struct Translation {
   std::vector<std::pair<std::string, std::string>> texts;  // (English, translated), in the file's order
-  std::vector<std::string> refused;                        // "line 12: why"; at most kMostRefused
+  std::vector<std::string> refused;                        // "line 12: why"; at most kTranslationMostRefusedShown
   int refusedCount = 0;
   int untranslated = 0;                                    // pairs whose `tr` is empty
 };
@@ -31,7 +31,8 @@ constexpr int kTranslationMostRefusedShown = 40;
 
 // Why a translation may not stand for the English text; "" when it may. Refused: bytes that are no UTF-8, control
 // characters and those that turn the writing direction around, a <LOC tag, a %-place or a {word name} the English does not
-// have in the same order (string.format would fail or show something else).
+// have in the same order and any other % (string.format would fail or show something else), blanks alone, a text many times
+// the English one's length or with more than two line breaks more.
 std::string WhyRefused(std::string_view en, std::string_view tr);
 
 Translation ParseTranslation(std::string_view file);

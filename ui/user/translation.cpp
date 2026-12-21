@@ -102,6 +102,10 @@ int l_Translation(lua_State* L) {
   if (!vfs) return 0;
   const auto info = vfs->GetFileInfo(path);
   if (!info) return 0;
+  if (info->size > kTranslationMostBytes) {
+    Logf(LogLevel::Warning, "moho64ui: %s: too large to be a translation", path.c_str());
+    return 0;
+  }
   const auto file = vfs->ReadFile(path);
   if (!file) return 0;
   const Translation t = ParseTranslation(*file);
@@ -125,7 +129,9 @@ int l_TranslationOfText(lua_State* L) {
 }  // namespace
 
 std::string WhyRefused(std::string_view en, std::string_view tr) {
-  if (tr.size() > kTranslationMostText) return "too long";
+  if (tr.size() > std::min(kTranslationMostText, en.size() * 8 + 200)) return "too long";
+  if (tr.find_first_not_of(" \n") == std::string_view::npos) return "nothing to read in it";
+  if (std::count(tr.begin(), tr.end(), '\n') > std::count(en.begin(), en.end(), '\n') + 2) return "too many line breaks";
   for (size_t i = 0; i < tr.size();) {
     const int32_t c = NextChar(tr, &i);
     if (c < 0) return "not UTF-8 text";
@@ -136,7 +142,8 @@ std::string WhyRefused(std::string_view en, std::string_view tr) {
   int enLoose = 0, trLoose = 0;
   const auto enPlaces = Places(en, &enLoose), trPlaces = Places(tr, &trLoose);
   if (enPlaces != trPlaces) return "its places (%s, %d and the like) are not the English text's, in the same order";
-  if (!enPlaces.empty() && trLoose > enLoose) return "a % on its own (write it as the English does)";
+  // (whatever the English has: the game gives texts without a place to string.format too, as the lobby's list of options does)
+  if (trLoose > enLoose) return "a % on its own (write the word for it, or the wide form U+FF05)";
   if (Directives(en) != Directives(tr)) return "its {words} are not the English text's";
   return "";
 }
