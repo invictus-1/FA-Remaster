@@ -68,6 +68,27 @@ ForkThread(function()
     check("a script in the file is no text", code .. " " .. codeBad, "0 1")
     local empty, zero = Read("")
     check("an empty file", zero, 0)
+    -- the files that come with the program: nothing in them is refused, and one not filled in yet changes no text
+    for _, language in { 'cn', 'tw' } do
+        local own, count, bad = moho64ui_Translation(language)
+        check("the file " .. language .. ".txt is there and nothing in it is refused", bad, 0)
+        if own and count == 0 then
+            local before, changed = {}, 0
+            local function Titles()
+                local all = {}
+                for _, tab in import('/lua/options/optionslogic.lua').GetOptionsData() do
+                    for _, item in tab.items do table.insert(all, tostring(LOC(item.title)) .. "|" .. tostring(LOC(item.tip))) end
+                end
+                return all
+            end
+            RemasterTextsForTests(nil)
+            before = Titles()
+            RemasterTextsForTests(own)
+            for i, text in Titles() do if text ~= before[i] then changed = changed + 1 end end
+            RemasterTextsForTests(nil)
+            check("and not filled in it changes none of the " .. table.getn(before) .. " options' texts", changed, 0)
+        end
+    end
     -- LOC with our texts
     local game = LOC("<LOC _Ok>")
     RemasterTextsForTests({ ["Frame Rate"] = "Bildrate", ["%d matches"] = "%d Treffer", ["Hi {g LBrace}"] = "Na {g LBrace}" })

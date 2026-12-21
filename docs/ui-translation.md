@@ -7,6 +7,9 @@ runs in; a text without a translation shows in English.
 
 ## Making one
 
+For Chinese the two files are there already, to be filled in: `ui/data/loc/cn.txt` (Simplified) and `ui/data/loc/tw.txt`
+(Traditional). Any text editor will do. For another language:
+
     py ui/tools/loc_texts.py --template ui/data/loc/de.txt
 
 writes every text with an empty place for yours (never over a file that is there already). Save the file as UTF-8.
@@ -16,9 +19,11 @@ writes every text with an empty place for yours (never over a file that is there
 
 - `en:` is the English text as the game has it: leave it as it is. `tr:` is yours; empty means English.
 - `\n` is a line break, `\\` a backslash.
-- `%d`, `%s`, `%.1f` and `{words}` are filled in by the game: keep each one, in the same order.
+- `%d`, `%s` and `%.1f` are filled in by the game: keep each one, in the same order. `{words}` too are kept as they are, but may
+  change places: `{day} {month} {year}` can become `{year}年{month}{day}日`.
 - A per cent sign has a meaning to the game: write the word for it, or the wide form `％`, unless the English has one too.
 - Lines that begin with `#` are notes; one above a text stays with it.
+- Not sure of a word? Leave a `#` line above it that says so.
 
 After an update of the game:
 

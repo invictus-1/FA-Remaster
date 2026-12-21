@@ -33,6 +33,11 @@ ForkThread(function()
     -- the date in words
     check("a date in words", News.DateText("2026-11-27"), "27 November 2026")
     check("a day below ten", News.DateText("2026-01-05"), "5 January 2026")
+    RemasterTextsForTests({ ["{day} {month} {year}"] = "{day}. {month} {year}", January = "Januar" })
+    check("in another language's order", News.DateText("2026-01-05"), "5. Januar 2026")
+    RemasterTextsForTests({ ["{day} {month} {year}"] = "{year}/{month}/{day}" })
+    check("the year first", News.DateText("2026-01-05"), "2026/January/5")
+    RemasterTextsForTests(nil)
     check("a text that is no date stays", News.DateText("soon"), "soon")
     -- new or not
     local newest = News.Entries[1].date

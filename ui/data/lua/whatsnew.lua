@@ -113,7 +113,9 @@ local kSeenKey = 'remaster_whatsnew_seen'
 function DateText(date)
     local _, _, y, m, d = string.find(date or "", "^(%d%d%d%d)%-(%d%d)%-(%d%d)")
     if not y or not kMonths[tonumber(m)] then return tostring(date or "") end
-    return tonumber(d) .. " " .. LOC(kMonths[tonumber(m)]) .. " " .. y
+    local parts = { day = tostring(tonumber(d)), month = LOC(kMonths[tonumber(m)]), year = y }
+    -- (a language puts the three in its own order: "9. Dezember 2026")
+    return (string.gsub(LOC("{day} {month} {year}"), "{(%a+)}", function(part) return parts[part] or "" end))
 end
 
 -- The build that runs: { commit, date } from the host; nil without the host's function (another program).
