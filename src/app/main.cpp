@@ -51,6 +51,7 @@
 #include "sim/describe.h"
 #include "sim/events.h"
 #include "sim/fingerprint.h"
+#include "sim/view_print.h"
 #include "sim/intel.h"
 #include "sim/lockstep.h"
 #include "sim/moments.h"
@@ -1166,6 +1167,13 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   const char* const observeFile = outSuffix.empty() ? getenv("MOHO64_OBSERVE") : nullptr;
   const int observeKeep = observeFile && getenv("MOHO64_OBSERVE_KEEP") ? std::max(1, std::atoi(getenv("MOHO64_OBSERVE_KEEP"))) : 1;
   if (observeFile) sim.collectHits = sim.collectImpacts = true;
+  // MOHO64_VIEWPRINT=<file>: a line per beat with a hash of the effects, sounds, shakes, bones and beams a host would be
+  // given (sim/view_print.h), with --view or without. Reads only: the state's fingerprint is the same with it. Its lists
+  // are kept from the setup on, as a host keeps them. Not with --view and MOHO64_SAVE_AT as the host's part (the host's
+  // model takes the same lists then).
+  std::unique_ptr<ViewPrint> viewPrint;
+  if (!(saveAt && asHost && o.view)) viewPrint = ViewPrint::FromEnvironment(sim, outSuffix);
+  else if (getenv("MOHO64_VIEWPRINT")) Logf(LogLevel::Warning, "moho64: MOHO64_VIEWPRINT is not written with --view and MOHO64_SAVE_AT");
   bool ok = loadFrom || sim.Start(session);
   auto t2 = std::chrono::steady_clock::now();
   Logf(LogLevel::Info, "moho64: sim start-up %s", ok ? "ok" : "FAILED");
@@ -1195,9 +1203,11 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   bool playStream = stream_ && !getenv("MOHO64_NO_STREAM");
   int done = loadFrom ? static_cast<int>(sim.tick()) : 0, paused = 0;
   sim.collectSync = o.view;
-  sim.collectEffects = o.view;
-  if (asHost) sim.collectCopiedPoses = sim.collectPropsSeen = o.view;
-  sim.collectSounds = o.view;
+  sim.collectEffects = sim.collectSounds = o.view || viewPrint;
+  if (asHost) {
+    sim.collectCopiedPoses = o.view || viewPrint;
+    sim.collectPropsSeen = o.view;
+  }
   sim.collectProps = o.view;
   // MOHO64_DEBUG_PROPSSEEN (above): what the host side does with the sets after every beat
   if (propsSeenLog >= 2 && !o.view) sim.collectProps = true;  // (the Create events, for the pairing check)
@@ -1573,6 +1583,15 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   // the state Start left. With a peer, the first beat the two differ at ends the run.
   std::unique_ptr<Fingerprint> fingerprint = ok ? Fingerprint::FromEnvironment(outSuffix) : nullptr;
   bool diverged = fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done));
+  std::vector<EffectEvent> fx;  // the effects and sounds since they were last taken (taking them empties the sim's lists)
+  std::vector<SoundEvent> snd;
+  auto takeView = [&] {
+    if (!o.view && !viewPrint) return;
+    EffectEvents(sim, &fx);
+    SoundEvents(sim, &snd);
+    if (viewPrint) viewPrint->Beat(sim, static_cast<uint32_t>(done + paused), fx, snd);
+  };
+  if (ok && viewPrint) takeView();
   // MOHO64_GAMEPRINT=<file> / MOHO64_GAMEPRINT_COMPARE=<file>: the game's own fingerprint, the light form a played game
   // keeps and a replay of it compares with (sim/fingerprint.h, GameFingerprint). Reads only.
   std::unique_ptr<GameFingerprint> gamePrint = ok ? GameFingerprint::FromEnvironment(outSuffix) : nullptr;
@@ -1821,6 +1840,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       ++paused;
       if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) diverged = true;
       if (gamePrint) gamePrint->Beat(sim);
+      if (viewPrint) takeView();  // (a paused beat's events are then not in the counts --view logs at the end)
       eventsBeat(0);
       if (net) net->After(sim, static_cast<uint32_t>(done + paused));
       if (diverged || (sim.frozen && (stream.AtEnd() || !playStream))) break;
@@ -2064,6 +2084,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
                std::chrono::duration<double, std::milli>(t1 - t0).count(), std::chrono::duration<double, std::milli>(t2 - t1).count());
         }
     }
+    takeView();
     if (o.view) {  // the live frame's extras: the most seen at one beat, and one sample of each
       std::vector<UnitPose> poses;
       std::vector<ProjectileView> shots;
@@ -2071,8 +2092,6 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       UnitPoses(sim, &poses);
       ProjectileViews(sim, &shots);
       BeamViews(sim, &beamViews);
-      std::vector<EffectEvent> fx;
-      EffectEvents(sim, &fx);
       for (const EffectEvent& ev : fx) {
         ++fxCount[ev.kind];
         ++fxNames[ev.name];
@@ -2085,8 +2104,6 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
           fxSample = fb;
         }
       }
-      std::vector<SoundEvent> snd;
-      SoundEvents(sim, &snd);
       static const bool soundLog = getenv("MOHO64_SOUND_LOG") != nullptr;
       for (const SoundEvent& ev : snd) {
         // MOHO64_SOUND_LOG=1 (with --view): every world sound, in the interface host's own words (its
@@ -2278,6 +2295,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   }
   if (fingerprint && !diverged) fingerprint->End(static_cast<uint32_t>(done + paused));
   if (gamePrint) gamePrint->End(sim);
+  if (viewPrint && ok && !diverged) viewPrint->End(static_cast<uint32_t>(done + paused));
   if (events) {
     noteParting();
     events->End(sim);
@@ -2419,7 +2437,7 @@ int RunTimes(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDir
     first.join();
     second.join();
     rc = rcs[0] | rcs[1];
-    for (const char* var : {"MOHO64_FINGERPRINT", "MOHO64_RECORD"})
+    for (const char* var : {"MOHO64_FINGERPRINT", "MOHO64_VIEWPRINT", "MOHO64_RECORD"})
       if (const char* file = getenv(var); file && *file) {
         long long at = 0, line = 0;
         if (SameBytes(file, std::string(file) + ".2", &at, &line)) {
@@ -2436,7 +2454,7 @@ int RunTimes(const Options& o, Vfs& vfs, const std::vector<std::string>& hookDir
   }
   for (int run = 0; run < (o.twice ? 2 : 1); ++run) {  // (one call site: the record's call chains stay the same)
     if (run == 1) {
-      for (const char* var : {"MOHO64_RECORD", "MOHO64_FINGERPRINT"})
+      for (const char* var : {"MOHO64_RECORD", "MOHO64_FINGERPRINT", "MOHO64_VIEWPRINT"})
         if (const char* rec = getenv(var); rec && *rec) {
           const std::string second = std::string(rec) + ".2";
 #ifdef _WIN32
