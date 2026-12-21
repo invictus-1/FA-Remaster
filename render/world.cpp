@@ -3102,7 +3102,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!shown.empty()) {  // [remkinds] (several kinds about to be placed for the first time, as with a template: together)
     std::vector<std::string> kinds;
     for (const Ghost* g : shown)
-      if (kinds.empty() || kinds.back() != g->blueprint) kinds.push_back(g->blueprint);
+      if (std::find(kinds.begin(), kinds.end(), g->blueprint) == kinds.end()) kinds.push_back(g->blueprint);
     models.PrefetchNew(kinds);
   }
   for (const Ghost* gp : shown) {
