@@ -12,6 +12,7 @@
 
 #include "core/trace.h"
 #include "app/window.h"
+#include "app/frame_pace.h"
 #include "core/log.h"
 #include "maui/control.h"
 #include "draw/draw.h"
@@ -445,6 +446,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   double worldBefore = Times().worldDraw, beatGcBefore = BeatThreadGcMs();
   MOHO_THREAD_NAME("ui");
   auto msSince = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
+  FramePace pace;  // (the frame cap: frame_pace.h)
   while ((maxFrames == 0 || frames < maxFrames) && !ExitRequested()) {
     const auto loopTop = Clock::now();
     NoteFrame();  // (the freeze watch, user/events.h; the parts below are its)
@@ -793,7 +795,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     double period = pacing.verticalSync ? (direct ? 0.0 : 1.0 / std::max(24, refresh)) : pacing.frameMs / 1000.0;
     if (hooks.framePeriod) period = std::max(period, hooks.framePeriod());
     NoteFramePart("the wait for the next frame's time");
-    std::this_thread::sleep_until(now + std::chrono::microseconds(static_cast<long long>(period * 1e6)));
+    std::this_thread::sleep_until(pace.Next(Clock::now(), period));
   }
   EndFrames();
   if (longFrames.thresholdMs > 0) {  // (the long frames of the minute that had not ended, not written)

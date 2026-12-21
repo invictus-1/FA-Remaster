@@ -1,0 +1,64 @@
+// The frame cap's pace (ui/app/frame_pace.h), with made-up clocks: built and run by hand, in no suite job.
+//   zig c++ -std=c++20 -I ui ui/tests/frame_pace_test.cpp -o frame_pace_test && ./frame_pace_test
+#include <algorithm>
+#include <cstdio>
+
+#include "app/frame_pace.h"
+
+using moho::ui::FramePace;
+using namespace std::chrono;
+
+static int failed = 0;
+static void Check(bool ok, const char* what, double value) {
+  std::printf("%s %s (%.3f)\n", ok ? "ok    " : "FAILED", what, value);
+  if (!ok) ++failed;
+}
+
+// Frames that work `work` ms, each sleep ending `late(i)` ms late: the frames a second over 10,000 frames.
+template <class Late>
+static double Rate(double periodMs, double workMs, Late late, double* shortest = nullptr) {
+  auto ns = [](double ms) { return duration_cast<FramePace::Clock::duration>(duration<double, std::milli>(ms)); };
+  FramePace pace;
+  FramePace::Clock::time_point t{hours(5)}, first = t, begun = t;
+  if (shortest) *shortest = 1e9;
+  const int n = 10000;
+  for (int i = 0; i < n; ++i) {
+    t += ns(workMs);
+    const auto due = pace.Next(t, periodMs / 1000);
+    if (due > t) t = due + ns(late(i));
+    if (shortest && i > 1) *shortest = std::min(*shortest, duration<double, std::milli>(t - begun).count());
+    begun = t;
+  }
+  return n / duration<double>(t - first).count();
+}
+
+int main() {
+  auto late1 = [](int) { return 1.0; };
+  auto mixed = [](int i) { return (i * 37 % 100) / 100.0; };
+  double shortest = 0;
+  double r = Rate(1000.0 / 60, 5, late1);
+  Check(r > 59.9 && r < 60.1, "cap 60, every sleep 1 ms late: 60 a second", r);
+  r = Rate(1000.0 / 60, 5, mixed, &shortest);
+  Check(r > 59.9 && r < 60.1, "cap 60, sleeps 0 to 1 ms late: 60 a second", r);
+  Check(shortest > 15.6, "  the shortest frame is at most the lateness shorter", shortest);
+  r = Rate(1000.0 / 120, 3, mixed);
+  Check(r > 119.8 && r < 120.2, "cap 120: 120 a second", r);
+  r = Rate(1000.0 / 60, 25, mixed);
+  Check(r > 39.9 && r < 40.1, "frames of 25 ms under a cap of 60: 40 a second, no wait", r);
+  r = Rate(0, 2, mixed);
+  Check(r > 499 && r < 501, "no cap: no wait", r);
+  {  // one frame of 200 ms: the next ones are at most one period made up, no row of hurried frames
+    FramePace pace;
+    FramePace::Clock::time_point t{hours(5)};
+    pace.Next(t, 0.010);
+    const auto slow = t + milliseconds(200);
+    const auto a = pace.Next(slow, 0.010);
+    const auto b = pace.Next(slow + milliseconds(1), 0.010);
+    Check(a == slow, "after a slow frame: the next begins at once", duration<double, std::milli>(a - slow).count());
+    Check(b - a == milliseconds(10), "  and the one after a whole period later", duration<double, std::milli>(b - a).count());
+    const auto c = pace.Next(b, 0.002);
+    Check(c - b == milliseconds(2), "a cap changed counts at once", duration<double, std::milli>(c - b).count());
+  }
+  std::printf("TEST done: %d failed\n", failed);
+  return failed != 0;
+}
