@@ -53,6 +53,24 @@ with tempfile.TemporaryDirectory() as d:
 
 
 # 2. the real script, dry
+# the files an object included when it was compiled (its .d file): only those make it old
+with tempfile.TemporaryDirectory() as d:
+    f = lambda n: os.path.join(d, n)
+    for i, n in enumerate(("s.cpp", "a.h", "b c.hpp", "other.h", "s.o")):
+        open(f(n), "w").close(); os.utime(f(n), (1000 + i, 1000 + i))
+    old = lambda: build_ui.reached_newer(f("s.cpp"), f("s.o"))
+    check("an object without its list: old", old(), True)
+    with open(f("s.o.d"), "w", encoding="utf-8", newline="\n") as g:
+        g.write(f("s.o") + ": " + f("s.cpp") + " \\\n  " + f("a.h") + " \\\n  " + f("b c.hpp").replace(" ", "\\ ") + "\n")
+    check("nothing newer: not old", old(), False)
+    for n, want in (("other.h", False), ("a.h", True), ("b c.hpp", True), ("s.cpp", True)):
+        was = os.path.getmtime(f(n)); os.utime(f(n), (2000, 2000))
+        check(n + " newer: " + ("old" if want else "not old, it is not included"), old(), want)
+        os.utime(f(n), (was, was))
+    os.replace(f("a.h"), f("gone.h"))
+    check("an included file that is gone: old", old(), True)
+
+
 def dry(*options):
     r = subprocess.run([sys.executable, os.path.join(wt, "ui", "build_ui.py"), "--out", out, "--dry-run", *options], capture_output=True, text=True)
     m = re.search(r"build_ui: (\d+) of (\d+) objects to compile", r.stdout)
@@ -69,6 +87,18 @@ check("--mi-debug: one object (mimalloc's)", dry("--mi-debug")[0], 1)
 check("--no-debug: every object", dry("--no-debug")[0], total)
 n = dry("--define", "MOHO64UI_FLAGS_TEST")[0]
 check("--define: the files it reaches, not all and not none (%d of %d)" % (n, total), 0 < n < total, True)
+# a header of the real tree made newer (its time put back after): the objects that include it and no others
+for h in ("src/script/lua.hpp", "src/sim/combat.h", "render/world_picture.h"):
+    p = os.path.join(wt, *h.split("/")); name = os.path.basename(h)
+    lists = [os.path.join(out, "obj", n) for n in os.listdir(os.path.join(out, "obj")) if n.endswith(".d")]
+    reach = sum(any(w.replace("\\", "/").endswith("/" + name) for w in open(n, encoding="utf-8", errors="replace").read().split()) for n in lists)
+    st = os.stat(p)
+    try:
+        os.utime(p)
+        n = dry()[0]
+    finally:
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+    check("%s newer: the %d objects that include it, not all %d" % (h, reach, total), (n, 0 < n < total), (reach, True))
 check("the dry runs changed nothing in the folder", sorted((n, os.path.getmtime(os.path.join(out, "obj", n))) for n in os.listdir(os.path.join(out, "obj"))), before)
 print(f"TEST done: {bad} failed")
 sys.exit(1 if bad else 0)

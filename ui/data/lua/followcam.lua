@@ -115,7 +115,8 @@ local function Frame()
         State.visible = visible
         if visible then my.frame:Show() else my.frame:Hide() end
     end
-    local name = my.baseName .. (st.lost and " (destroyed)" or "")
+    local name = my.baseName
+    if st.lost then name = string.format(LOC("%s (destroyed)"), name) end
     if name ~= State.name then
         State.name = name
         Controls.title:SetText(name)

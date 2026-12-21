@@ -55,10 +55,14 @@ std::vector<wchar_t> Decode(const std::string& s) {
   return out;
 }
 
+std::string g_language;  // (SetTextLanguage)
+
 #ifdef MOHO64UI_GDI_FONTS
 
 struct GdiFont {
   HFONT font = nullptr;
+  int size = 0;
+  bool bold = false;
   FontMetrics metrics;
   int cellHeight = 0, pad = 0;  // tmHeight and tmAveCharWidth
   std::unordered_map<wchar_t, float> advances;
@@ -75,12 +79,18 @@ HDC MeasureDC() {
   return dc;
 }
 
-GdiFont& Font(const std::string& family, int size) {
+std::map<std::pair<std::string, int>, GdiFont>& Fonts() {
   static std::map<std::pair<std::string, int>, GdiFont> cache;
+  return cache;
+}
+
+GdiFont& Font(const std::string& family, int size) {
+  auto& cache = Fonts();
   auto key = std::make_pair(family, size);
   auto it = cache.find(key);
   if (it != cache.end()) return it->second;
   GdiFont f;
+  f.size = size;
   HDC dc = MeasureDC();
   f.font = CreateFontA(-size, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, family.c_str());
   if (dc && f.font) {
@@ -94,6 +104,7 @@ GdiFont& Font(const std::string& family, int size) {
       f.metrics.externalLeading = static_cast<float>(tm.tmExternalLeading);
       f.cellHeight = tm.tmHeight;
       f.pad = tm.tmAveCharWidth;
+      f.bold = tm.tmWeight >= FW_SEMIBOLD;
     }
   } else {
     Logf(LogLevel::Warning, "moho64ui: cannot create font %s %d", family.c_str(), size);
@@ -101,9 +112,29 @@ GdiFont& Font(const std::string& family, int size) {
   return cache.emplace(key, std::move(f)).first->second;
 }
 
+// Whether the font itself has a character (not one that Windows links to it).
+bool Has(GdiFont& f, wchar_t ch) {
+  HDC dc = MeasureDC();
+  if (!dc || !f.font) return false;
+  SelectObject(dc, f.font);
+  WORD glyph = 0xffff;
+  return GetGlyphIndicesW(dc, &ch, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) == 1 && glyph != 0xffff;
+}
+
+// The font a character is drawn from: the font itself, whose missing letters Windows links; in a Chinese game a Chinese letter or
+// mark it lacks comes from the font for that script (font.h, SetTextLanguage), if the PC has it.
+GdiFont& FaceFor(GdiFont& f, wchar_t ch) {
+  const char* family = g_language == "cn" ? "Microsoft YaHei" : g_language == "tw" ? "Microsoft JhengHei" : nullptr;
+  const unsigned c = static_cast<unsigned>(ch);
+  if (!family || !((c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF)) || Has(f, ch)) return f;
+  GdiFont& script = Font(f.bold ? std::string(family) + " Bold" : family, f.size);
+  return Has(script, ch) ? script : f;
+}
+
 float CharAdvance(GdiFont& f, wchar_t ch) {
   auto it = f.advances.find(ch);
   if (it != f.advances.end()) return it->second;
+  if (GdiFont& face = FaceFor(f, ch); &face != &f) return f.advances.emplace(ch, CharAdvance(face, ch)).first->second;
   float adv = 0;
   HDC dc = MeasureDC();
   if (dc && f.font) {
@@ -123,6 +154,11 @@ float CharAdvance(GdiFont& f, wchar_t ch) {
 const GlyphMask& Glyph(GdiFont& f, wchar_t ch) {
   auto it = f.glyphs.find(ch);
   if (it != f.glyphs.end()) return it->second;
+  if (GdiFont& face = FaceFor(f, ch); &face != &f) {  // (kept with this font's, and set on this font's baseline)
+    GlyphMask other = Glyph(face, ch);
+    other.top += static_cast<int>(f.metrics.ascent) - static_cast<int>(face.metrics.ascent);
+    return f.glyphs.emplace(ch, std::move(other)).first->second;
+  }
   GlyphMask mask;
   int cellW = static_cast<int>(CharAdvance(f, ch)) + 2 * f.pad, cellH = f.cellHeight;
   static HDC dc = nullptr;
@@ -268,8 +304,13 @@ const unsigned char* AddSystemFont(const std::string& path, int* offset, int ind
 
 FileFont MakeFont(const unsigned char* data, int offset, int size, const char* name);
 
-FileFont& Font(const std::string& family, int size) {
+std::map<std::pair<std::string, int>, FileFont>& Fonts() {
   static std::map<std::pair<std::string, int>, FileFont> cache;
+  return cache;
+}
+
+FileFont& Font(const std::string& family, int size) {
+  auto& cache = Fonts();
   auto key = std::make_pair(family, size);
   auto it = cache.find(key);
   if (it != cache.end()) return it->second;
@@ -321,14 +362,14 @@ struct SystemFile {
 };
 
 // The system's font files that may have a character, the best first: on Linux as fontconfig sorts them (a Chinese character's
-// form differs between China and Japan: China's is asked for, and Japan's or Korea's for their own letters), on a Mac the ones it
+// form differs between China, Taiwan and Japan: China's is asked for, Taiwan's in a game in its script, and Japan's or Korea's for their own letters), on a Mac the ones it
 // comes with. A player's name may hold any letter, so not only the languages the game has.
 std::vector<SystemFile> SystemFilesFor(wchar_t ch, bool bold) {
   std::vector<SystemFile> out;
 #if defined(__linux__)
   const unsigned c = static_cast<unsigned>(ch);
   const char* lang = c >= 0x3040 && c <= 0x30FF ? ":lang=ja" : c >= 0x1100 && c <= 0x11FF ? ":lang=ko" : c >= 0xAC00 && c <= 0xD7AF ? ":lang=ko"
-                     : c >= 0x2E80 && c <= 0xFFEF ? ":lang=zh-cn" : "";
+                     : c >= 0x2E80 && c <= 0xFFEF ? (g_language == "tw" ? ":lang=zh-tw" : ":lang=zh-cn") : "";
   // (two lists of one shell: "+" the files that have the character, then every font of the system in the order it suits)
   char command[300];
   std::snprintf(command, sizeof command, "fc-list -f '+|%%{index}|%%{variable}|%%{file}\\n' ':charset=%x' 2>/dev/null; fc-match -s -f '%%{index}|%%{variable}|%%{file}\\n' ':charset=%x%s%s' 2>/dev/null",
@@ -498,6 +539,12 @@ void InitFonts(const Vfs* vfs) {
     FontFiles().push_back(std::make_unique<std::string>(std::move(*data)));
 #endif
   }
+}
+
+void SetTextLanguage(const std::string& language) {
+  if (language == g_language) return;
+  g_language = language;
+  for (auto& f : Fonts()) f.second.advances.clear(), f.second.glyphs.clear();
 }
 
 FontMetrics GetFontMetrics(const std::string& family, int size) { return Font(family, size).metrics; }

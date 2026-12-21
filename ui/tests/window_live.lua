@@ -68,6 +68,23 @@ ForkThread(function()
     moho64ui_WindowPoke("xbutton", 2)
     check("mouse buttons 4 and 5 pressed in the window run the actions bound to XButton1 and XButton2", table.concat(extraRan, " "), "x1 x2")
     IN_RemoveKeyMapTable({["XButton1"] = {action = ""}, ["XButton2"] = {action = ""}})
+    -- characters from the window: with AltGr (Ctrl and Alt to Windows: @ and the euro sign on a German keyboard, the
+    -- Polish letters) as without it, and an emoji's two halves as one character
+    do
+        local field = import("/lua/maui/edit.lua").Edit(GetFrame(0), "typedField")
+        field:SetFont("Arial", 14)
+        field.Left:Set(20) field.Top:Set(20) field.Width:Set(300) field.Height:Set(24)
+        field:AcquireFocus()
+        moho64ui_WindowPoke("char", 97)
+        for _, code in { 64, 8364, 261 } do moho64ui_WindowPoke("char", code, 1) end
+        check("characters typed with AltGr go into a text field", field:GetText(), "a@\226\130\172\196\133")
+        field:SetText("")
+        moho64ui_WindowPoke("char", 55357)
+        moho64ui_WindowPoke("char", 56832)
+        check("an emoji is one character", string.len(field:GetText()) .. " " .. STR_Utf8Len(field:GetText()), "4 1")
+        field:AbandonFocus()
+        field:Destroy()
+    end
     -- a place of its own
     moho64ui_WindowPoke("size", 1280, 800)
     moho64ui_WindowPoke("move", 140, 120)

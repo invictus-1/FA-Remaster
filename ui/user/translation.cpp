@@ -7,6 +7,7 @@
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "maui/font.h"
 #include "script/script_state.h"
 #include "user/user_state.h"
 
@@ -64,9 +65,51 @@ std::vector<std::string> Directives(std::string_view s) {
   return out;
 }
 
-// A character that shows nothing: a reader of the file would not see that it is there.
+// A character that shows nothing: a reader of the file would not see that it is there. The whole class, not a list of known ones:
+// Unicode's Default_Ignorable_Code_Point (all that a program may leave undrawn, the places kept free for more of them too), the line
+// and paragraph separators, Braille's empty cell and the notes' anchors.
 bool Hidden(int32_t c) {
-  return (c >= 0x200B && c <= 0x200F) || c == 0x2028 || c == 0x2029 || (c >= 0x2060 && c <= 0x2064) || c == 0xFEFF || (c >= 0xE0000 && c <= 0xE007F);
+  static constexpr struct { int32_t first, last; } kNothingToSee[] = {
+      {0x00AD, 0x00AD}, {0x034F, 0x034F}, {0x061C, 0x061C}, {0x115F, 0x1160}, {0x17B4, 0x17B5}, {0x180B, 0x180F}, {0x200B, 0x200F},
+      {0x202A, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164}, {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFF8},
+      {0x1BCA0, 0x1BCA3}, {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF},
+      {0x2028, 0x2029}, {0x2800, 0x2800}, {0xFFF9, 0xFFFB}};
+  for (const auto& r : kNothingToSee)
+    if (c >= r.first && c <= r.last) return true;
+  return false;
+}
+
+// A blank of any width: a text of these alone is an empty place on the screen.
+bool Blank(int32_t c) { return c == ' ' || c == '\n' || c == 0x00A0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F || c == 0x205F || c == 0x3000; }
+
+// The text with the wide forms of the Latin letters and marks (U+FF01 to U+FF5E, Chinese's) as the plain ones: how a reader takes them.
+std::string Narrow(std::string_view s) {
+  std::string out;
+  for (size_t i = 0; i < s.size();) {
+    const size_t from = i;
+    const int32_t c = NextChar(s, &i);
+    if (c < 0) return out;
+    if (c >= 0xFF01 && c <= 0xFF5E) out += static_cast<char>(c - 0xFF01 + '!');
+    else out.append(s.substr(from, i - from));
+  }
+  return out;
+}
+
+// The names with a dot in a text ("discord.gg", "game.prefs"; at least two letters after the dot, so not "z.B."), in small letters.
+std::set<std::string> DottedNames(std::string_view s) {
+  std::set<std::string> out;
+  auto letter = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
+  auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_'; };
+  for (size_t i = 1; i + 2 < s.size(); ++i) {
+    if (s[i] != '.' || !part(s[i - 1]) || !letter(s[i + 1]) || !letter(s[i + 2])) continue;
+    size_t from = i, to = i + 1;
+    while (from > 0 && part(s[from - 1])) --from;
+    while (to < s.size() && part(s[to])) ++to;
+    std::string name(s.substr(from, to - from));
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    out.insert(name);
+  }
+  return out;
 }
 
 // A web address in a text ("https://...", "WWW. ..."): translations come from strangers and send nobody anywhere.
@@ -111,6 +154,7 @@ int l_Translation(lua_State* L) {
     if (!std::isalnum(static_cast<unsigned char>(c))) return 0;
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
+  SetTextLanguage(language);
   const Vfs* vfs = ScriptState::From(L)->vfs();
   const std::string path = "/moho64ui/loc/" + language + ".txt";
   if (!vfs) return 0;
@@ -144,17 +188,24 @@ int l_TranslationOfText(lua_State* L) {
 
 std::string WhyRefused(std::string_view en, std::string_view tr) {
   if (tr.size() > std::min(kTranslationMostText, en.size() * 8 + 200)) return "too long";
-  if (tr.find_first_not_of(" \n") == std::string_view::npos) return "nothing to read in it";
   if (std::count(tr.begin(), tr.end(), '\n') > std::count(en.begin(), en.end(), '\n') + 2) return "too many line breaks";
+  bool something = false;
   for (size_t i = 0; i < tr.size();) {
     const int32_t c = NextChar(tr, &i);
     if (c < 0) return "not UTF-8 text";
+    something = something || !Blank(c);
     if ((c < 0x20 && c != '\n') || (c >= 0x7F && c < 0xA0)) return "a control character";
     if ((c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)) return "a character that turns the writing direction around";
     if (Hidden(c)) return "a hidden character";
   }
+  if (!something) return "nothing to read in it";
   if (tr.find("<LOC") != std::string_view::npos) return "a <LOC tag";
-  if (HasAddress(tr) && !HasAddress(en)) return "a web address";
+  const std::string plain = Narrow(tr);
+  if (HasAddress(plain) && !HasAddress(en)) return "a web address";
+  if (plain.find('@') != std::string::npos && en.find('@') == std::string_view::npos) return "an @ (a mail address or a name to write to)";
+  const auto enNames = DottedNames(en);
+  for (const std::string& name : DottedNames(plain))
+    if (!enNames.count(name)) return "\"" + name + "\": an address or a file the English text does not name (or a blank is missing after a full stop)";
   int enLoose = 0, trLoose = 0;
   const auto enPlaces = Places(en, &enLoose), trPlaces = Places(tr, &trLoose);
   if (enPlaces != trPlaces) return "its places (%s, %d and the like) are not the English text's, in the same order";

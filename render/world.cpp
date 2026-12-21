@@ -3107,9 +3107,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
                       std::fabs(o->position.z - g.position.z) < 0.05f && std::fabs(o->heading - g.heading) < 0.01f);
     if (!twin) shown.push_back(&g);
   }
+  if (!shown.empty()) {  // [remkinds] (several kinds about to be placed for the first time, as with a template: together)
+    std::vector<std::string> kinds;
+    for (const Ghost* g : shown)
+      if (std::find(kinds.begin(), kinds.end(), g->blueprint) == kinds.end()) kinds.push_back(g->blueprint);
+    models.PrefetchNew(kinds);
+  }
   for (const Ghost* gp : shown) {
     const Ghost& g = *gp;
-    const Model* model = models.UnitTogether(g.blueprint);  // [freshkinds] (the first time a building is about to be placed)
+    const Model* model = models.Unit(g.blueprint);
     if (!model->ok) continue;
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a

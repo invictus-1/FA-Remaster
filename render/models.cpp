@@ -1349,8 +1349,13 @@ void ModelCache::NamedTextures(const LodSource& s, const std::string& lab, std::
 }
 
 const Model* ModelCache::UnitTogether(const std::string& blueprintId) {  // [freshkinds]
-  if (!UnitMade(blueprintId)) Prefetch({blueprintId});
+  PrefetchNew({blueprintId});
   return Unit(blueprintId);
+}
+
+void ModelCache::PrefetchNew(std::vector<std::string> unitIds) {  // [remkinds]
+  std::erase_if(unitIds, [&](const std::string& id) { return UnitMade(id); });
+  if (!unitIds.empty()) Prefetch(unitIds);
 }
 
 bool ModelCache::UnitMade(const std::string& unitId) {
