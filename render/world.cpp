@@ -4797,12 +4797,9 @@ void World::ReadFreshKinds(const Frame& frame) {
   CpuTimes::Part("units seen first: their files read ahead");
   std::vector<std::string> fresh;
   for (const FrameUnit& u : frame.units) {
-    if (u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
+    if (!u.Seen() || u.blueprint >= frame.blueprints->size() || (u.blueprint < unitModels_.size() && unitModels_[u.blueprint].known)) continue;
     if (OutsidePlayable(u.position[0], u.position[2])) continue;  // (AddFrame makes no model for it: it would be read again each frame)
     const std::string& id = (*frame.blueprints)[u.blueprint];
-    // ([remkinds] or only remembered, as AddFrame has it: the enemy's buildings scouted before a save that has just been
-    // loaded, or before the picture's world was made anew - all their kinds are first drawn in one frame)
-    if (!u.Seen() && (u.dead || u.recon == 0xff || !u.SeenBefore() || ((u.recon & 7) != 0 && !IsStructure(u.blueprint, id)))) continue;
     if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
   }
   if (!fresh.empty()) models.Prefetch(fresh);
