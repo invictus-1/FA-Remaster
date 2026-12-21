@@ -49,8 +49,33 @@ elseif case == "save" then
     SetPreference("fixture_safe", "after")
     SavePreferences()
     check("the value is set", GetPreference("fixture_safe"), "after")
+elseif case == "nan" then
+    -- (two saves, as a session has: the backup is written by the same hand)
+    SetPreference("fixture_nan", 0 / 0)
+    SetPreference("fixture_list", { 1, 1 / 0, 3, inner = -1 / 0 })
+    SetPreference("7", "a number for a name")
+    SetPreference("fixture_zero", "a\0001")
+    SavePreferences()
+    SavePreferences()
+    check("set", GetPreference("fixture_safe"), "before")
+elseif case == "nan_again" then
+    check("a file saved with a value that is no number is read by the next start", GetPreference("fixture_safe"), "before")
+    check("no notice", notice, nil)
+    check("the value itself is not there", GetPreference("fixture_nan"), nil)
+    check("its neighbours are", GetPreference("fixture_list.3"), 3)
+    check("a number for a name", GetPreference("7"), "a number for a name")
+elseif case == "held" then
+    check("another program has the file: the defaults", GetPreference("fixture_safe"), nil)
+    check("the notice says so", has(notice, "in use by another program"), true)
+    while os.clock() < 8 do end  -- (the file is let go meanwhile)
+    SetPreference("fixture_new", 1)
+    SavePreferences()
+    SavePreferences()
+elseif case == "held_short" then
+    check("held for a second only: the start waits for it", GetPreference("fixture_safe"), "before")
+    check("no notice", notice, nil)
 else
-    check("a case is named (-- /prefscase backup|tmp|none|reset|save)", case, "a case")
+    check("a case is named (-- /prefscase backup|tmp|none|reset|save|nan|nan_again|held|held_short)", case, "a case")
 end
 
 LOG("TEST done: " .. failed .. " failed")

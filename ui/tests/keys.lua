@@ -132,6 +132,38 @@ moho64ui_Key(UP)
 check("OnCharPressed can keep a character out; other keys go to OnNonTextKeyPressed(code, event)",
     edit:GetText() .. " " .. table.concat(calls, " "), "abcdea char113 char97 key38Char317")
 edit.OnCharPressed = nil
+-- (2026-12-21) a long text in a narrow field, all but its first word deleted: the rest is shown from its first
+-- character, where a click at the field's left edge puts the caret (the field looked empty: its window stayed behind)
+do
+    local width = edit.Width()
+    for _, how in { "Delete", "Ctrl+Backspace" } do
+        edit.Width:Set(60)
+        edit:SetText("The quick brown fox jumps over it")
+        moho64ui_Key(HOME)
+        if how == "Delete" then
+            for i = 1, 3 do moho64ui_Key(RIGHT) end
+            moho64ui_Key(END, "Shift")
+            moho64ui_Key(DEL)
+        else
+            moho64ui_Key(END)
+            for i = 1, 6 do moho64ui_Key(BACK, "Ctrl") end
+        end
+        local left = edit:GetText()
+        moho64ui_MouseButton("Left", true, edit.Left() + 1, edit.Top() + 3)
+        moho64ui_MouseButton("Left", false, edit.Left() + 1, edit.Top() + 3)
+        check("what " .. how .. " leaves in a narrow field is shown from its first character", left .. " " .. edit:GetCaretPosition(),
+            how == "Delete" and "The 0" or "The  0")
+    end
+    edit.Width:Set(width)
+    edit:SetText("")
+    local mine = edit.OnNonTextKeyPressed
+    edit.OnNonTextKeyPressed = nil
+    moho64ui_Key(128512)  -- (an emoji, as the window hands it on: one character)
+    check("a character past 65535 is one character of four bytes", string.len(edit:GetText()) .. " " .. STR_Utf8Len(edit:GetText()), "4 1")
+    edit.OnNonTextKeyPressed = mine
+    edit:SetText("abcdea")
+    calls = {}
+end
 edit.OnEnterPressed = function(self, text) table.insert(calls, "enter " .. text) return true end
 calls = {}
 moho64ui_Key(ENTER)

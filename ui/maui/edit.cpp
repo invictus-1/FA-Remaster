@@ -151,6 +151,7 @@ class Edit : public Control {
     }
     float w = 0;
     if (!width.TryGet(&w) || !(Advance(text) > w)) {  // a field not laid out yet counts as wide enough
+      clipOffset = 0;  // (ours: see ClipLeft)
       visible = len;
       return;
     }
@@ -165,7 +166,9 @@ class Edit : public Control {
     visible = end - start;
   }
   // The window, set from its left end (0x790f90): it starts at `offset` and takes the characters
-  // up to and with the first one that reaches past the control's width.
+  // up to and with the first one that reaches past the control's width. Ours: text that fits is shown from its first
+  // character; the original keeps the offset (READ, 0x79116e), and what a long text left after a deletion stood
+  // outside the window, the field looking empty.
   void ClipLeft(int offset) {
     clipOffset = offset;
     if (family.empty()) return;
@@ -176,6 +179,7 @@ class Edit : public Control {
     }
     float w = 0;
     if (!width.TryGet(&w) || !(Advance(text) > w)) {  // a field not laid out yet counts as wide enough
+      clipOffset = 0;
       visible = len;
       return;
     }
@@ -233,6 +237,7 @@ class Edit : public Control {
     text.erase(a, b - a);
     if (caret < clipOffset) clipOffset = caret;
     selStart = selEnd = 0;
+    ClipLeft(clipOffset);  // (ours: Ctrl+X and Ctrl+Backspace end here, the window has to follow the shorter text)
     if (!quiet) Changed(L, old);
   }
   // Delete and Backspace (0x790b40): the selection when there is one, else the character after
