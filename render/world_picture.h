@@ -440,7 +440,7 @@ class WorldPicture {
   // less at 4K on Seton's, nearly every pixel within 2 of 255). The modern look only. Off: every layer read, as before. May be set at
   // any time. No player needs a switch; it is there to compare.
   void SetGroundLayersCut(bool on);
-  // [faraniso] The remastered ground's textures read with at most this many samples along the line of sight (World::groundAniso):
+  // [faraniso] The remastered ground's textures read with about this many samples at most along the line of sight (World::groundAniso):
   // 0 (at first) the most, 16. 4: the ground's pass up to about a tenth cheaper in a low view, the far ground there a little
   // softer, the usual view from above the same but for a few pixels. For weak cards. May be set at any time. A player's option.
   void SetGroundAnisotropy(int taps);

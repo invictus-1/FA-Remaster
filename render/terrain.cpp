@@ -1051,7 +1051,7 @@ float4 Ground(VOut i) {
   // inside such a branch the sampler cannot work the steps out itself; the temporal upscaler's bias, view.h,
   // as steps that much smaller)
   float2 stepX = ddx(xz) * exp2(temporal.x), stepY = ddy(xz) * exp2(temporal.x);
-  // [faraniso] (World::groundAniso) at most temporal.y anisotropic taps: the shorter step lengthened until the longer is no more
+  // [faraniso] (World::groundAniso) about temporal.y anisotropic taps at most: the shorter step lengthened until the longer is no more
   // than that many times it (the ground seen at a low angle read about as a sampler of that anisotropy would read it)
   [branch] if (temporal.y > 0) {
     float sx = dot(stepX, stepX), sy = dot(stepY, stepY), most = temporal.y * temporal.y;

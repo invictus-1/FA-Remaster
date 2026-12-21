@@ -205,6 +205,11 @@ float4 PS(VOut i) : SV_Target {
   }
   // (the layers read with the place's own steps, as the ground's: a layer is skipped where it is not there at all)
   float2 stepX = ddx(xz) * exp2(temporal.x), stepY = ddy(xz) * exp2(temporal.x);
+  [branch] if (temporal.y > 0) {  // [faraniso] (as the map's own ground, terrain.cpp: no line at the edge)
+    float sx = dot(stepX, stepX), sy = dot(stepY, stepY), most = temporal.y * temporal.y;
+    if (sx > sy * most) stepY *= sqrt(sx / (most * max(sy, 1e-20)));
+    else if (sy > sx * most) stepX *= sqrt(sy / (most * max(sx, 1e-20)));
+  }
   float away = distance(i.world, cameraPosition);
   float fine = max(1 - smoothstep(0.6, 1.0, away / surMore.z), own);  // (the layers' normals: near the eye, and at the edge)
   float2 place = xz - surGrid.xy;

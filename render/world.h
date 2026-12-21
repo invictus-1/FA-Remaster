@@ -1463,10 +1463,10 @@ class World {
   // Seton's at 1080p from 720p it moves the picture further from today's at the screen's size and flickers
   // a third more where nothing moves (2026-10-16), so 0.
   float temporalMipBias = 0;
-  // [faraniso] (R3, the ground at 4K: Chris's "all three as options", 2026-12-18) the remastered ground's layers read with at most
-  // this many anisotropic taps (0: the sampler's own 16). Where the ground is seen at a low angle (far off) its steps are made
-  // rounder until the longer is no more than this many times the shorter: fewer taps, and that ground a little softer along its
-  // shorter side. Off unless chosen.
+  // [faraniso] (R3, the ground at 4K: Chris's "all three as options", 2026-12-18) the modern look: the ground's layers, the map's and
+  // the surround's, read with about this many anisotropic taps at most (0: the sampler's own 16). Where the ground is seen at a low
+  // angle (far off) the shorter of its two steps is made longer until the other is no more than this many times it: fewer taps, and
+  // that ground a little softer along its shorter side. Not the rock faces, which have steps of their own. Off unless chosen.
   int groundAniso = 0;
   // [uplod] (Chris's test, 2026-11-09: "units seem to lack a lot of details ... Up close the details are there but it seems
   // like at normal view they lose that sharpness") With an upscaler at a share under 1 (FSR 1 or FSR 3) a model's level of
