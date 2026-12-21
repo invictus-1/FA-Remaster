@@ -73,24 +73,55 @@ def headers():
     return out
 
 
+AGAIN = []  # what zig was started again for (run_zig)
+
+
+def run_zig(cmd, what, cwd=None):
+    """zig 0.16 on Windows cannot open one of its own files now and then ("file_open Unexpected", another file each time; so
+    far seen at the link, where it checks its own libraries) and gives up. Nothing is wrong with the source: the same command
+    again, three tries at most, and named in the output. Returns the last try and the time it began."""
+    for n in range(3):
+        began = time.time()
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+        if r.returncode == 0 or "file_open Unexpected" not in r.stderr or n == 2:
+            return r, began
+        AGAIN.append(what)
+
+
+def made_of(src, obj):
+    """The files obj was made of: src and the headers of its .d file ("object: header header ..."; a drive letter's colon,
+    "C:\\...", is not the separator)"""
+    with open(obj + ".d", encoding="utf-8", errors="replace") as f:
+        text = f.read().replace("\\\n", " ")
+    return [src] + [os.path.join(ROOT, n.replace("\0", " ")) for n in text.split(": ", 1)[1].replace("\\ ", "\0").split()]
+
+
+def signature(files):
+    """Their names, times and sizes in one word: another file put in a place shows, an older one too (cp -p, a backup)"""
+    h = hashlib.sha256()
+    for f in files:
+        st = os.stat(f)
+        h.update(f"{f}|{st.st_mtime_ns}|{st.st_size}\n".encode("utf-8"))
+    return "files " + h.hexdigest()
+
+
 def stale(src, obj, made, new_names=frozenset()):
     """True when obj must be compiled again: missing, made otherwise (`made`: its command, the compiler's version, the
-    profile), older than src or than a header in its .d file (its time is that of its compile's start), or one of its
-    headers has a namesake that is new in the tree (`new_names`: a compile may now find that one first)"""
+    profile), older than src or than a header it was made of (its time is that of its compile's start), one of these files
+    is another than then (signature), or one of its headers has a namesake that is new in the tree (`new_names`: a compile
+    may now find that one first)"""
     if not os.path.exists(obj):
         return True
     try:
         t = os.path.getmtime(obj)
         with open(obj + ".cmd", encoding="utf-8") as f:
-            if f.read() != made:
-                return True
-        with open(obj + ".d", encoding="utf-8", errors="replace") as f:
-            text = f.read().replace("\\\n", " ")
-        # "object: header header ..."; a drive letter's colon ("C:\\...") is not the separator
-        names = text.split(": ", 1)[1].replace("\\ ", "\0").split()
-        if new_names and any(os.path.basename(n.replace("\0", " ").replace("\\", "/")) in new_names for n in names):
+            kept = f.read()
+        files = made_of(src, obj)
+        if kept != made + "\n" + signature(files):
             return True
-        return os.path.getmtime(src) > t or any(os.path.getmtime(os.path.join(ROOT, n.replace("\0", " "))) > t for n in names)
+        if new_names and any(os.path.basename(n.replace("\\", "/")) in new_names for n in files[1:]):
+            return True
+        return any(os.path.getmtime(n) > t for n in files)
     except (OSError, IndexError):  # (no .d or .cmd, a header that is gone)
         return True
 
@@ -216,21 +247,12 @@ def main():
         open(j[1] + ".cmd", "w").close()
     print(f"build_zig: {len(todo)} of {len(jobs)} objects to compile, {a.jobs} jobs, target {target or 'native'}")
     failed = []
-    again = []  # (files whose compile was started again: compile_one)
     warned = []  # (file, the compiler's text) of the objects that compiled with something to say: <out>/warnings.txt
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         def compile_one(j):
-            for _ in range(3):
-                start = time.time()
-                r = subprocess.run(j[2], capture_output=True, text=True, cwd=ROOT)
-                # (zig 0.16 on Windows, now and then while many compiles run: it cannot open one of its own headers, another
-                # each time, and gives up on the file. Nothing is wrong with the source: the same command again, three times
-                # at most, and said below.)
-                if r.returncode == 0 or "file_open Unexpected" not in r.stderr:
-                    break
-                again.append(os.path.relpath(j[0], ROOT))
+            r, began = run_zig(j[2], os.path.relpath(j[0], ROOT), ROOT)
             if r.returncode == 0:  # (a file saved while it compiled is newer than its object then)
-                os.utime(j[1], (start, start))
+                os.utime(j[1], (began, began))
             return r
         futs = {ex.submit(compile_one, j): j for j in todo}
         for fu in cf.as_completed(futs):
@@ -240,14 +262,14 @@ def main():
                 sys.stderr.write(f"--- {os.path.relpath(j[0], ROOT)}\n{r.stderr}\n")
                 continue
             with open(j[1] + ".cmd", "w", encoding="utf-8", newline="\n") as f:
-                f.write(made[j[1]])
+                f.write(made[j[1]] + "\n" + signature(made_of(j[0], j[1])))
             if r.stderr.strip():
                 warned.append((os.path.relpath(j[0], ROOT), r.stderr))
     with open(os.path.join(a.out, "warnings.txt"), "w", encoding="utf-8") as wf:
         for name, text in sorted(warned):
             wf.write(f"--- {name}\n{text}\n")
-    if again:
-        print(f"build_zig: zig could not open one of its own files (file_open Unexpected), compiled again: {', '.join(again)}")
+    if AGAIN:
+        print(f"build_zig: zig could not open one of its own files (file_open Unexpected), started again: {', '.join(AGAIN)}")
     if warned:
         print(f"build_zig: {len(warned)} file(s) with warnings (this build's compiled files): {os.path.join(a.out, 'warnings.txt')}")
     if failed:
@@ -263,7 +285,9 @@ def main():
         link += ["-ldbghelp", "-ladvapi32", "-luser32", "-lsecur32"] if windows else ["-ldl"]
     if a.pgo_generate:
         link.append(os.path.abspath(a.pgo_runtime))
-    r = subprocess.run(link, capture_output=True, text=True)
+    r, _ = run_zig(link, "the link")
+    if "the link" in AGAIN:
+        print("build_zig: zig could not open one of its own files (file_open Unexpected), linked again")
     if r.returncode != 0:
         sys.exit("build_zig: link failed\n" + r.stderr)
     if windows:
