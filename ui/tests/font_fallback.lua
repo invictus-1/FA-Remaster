@@ -10,7 +10,7 @@
 -- whose ascent is smaller: there the stand-in's picture is moved from where Arial's rules put it to the face's
 -- baseline.
 --   moho64ui --init <init.lua> --stage setup --size 1920x1080 --lua ui/tests/font_fallback.lua --frames 8
---            --log out.log [-- /fontfiles]
+--            --log out.log [-- /fontfiles /nochinese]
 -- /fontfiles: the program draws the font files itself (a Mac, Linux, or Windows built with MOHO64UI_STB_FONTS). Only
 -- then are the pixels compared: Windows takes its stand-in from another face of the system's and sets it a little
 -- differently (2026-12-11: one pixel lower in Zeroes Three, a smaller letter in Wintermute).
@@ -100,4 +100,23 @@ end
 -- (Zeroes Three's row would pass without that move: its ascent is Arial's. Wintermute's tells it apart only
 -- because the two differ, which is not left to the font's files.)
 if fontFiles then check("Wintermute's ascent is not Arial's at this size", rises["Wintermute"] ~= 0, true) end
+-- A character no face of the game's has (Chinese) comes from a font of the system: two of them have ink and are not the
+-- same picture (a missing character is an empty box, one for all). With /nochinese (a system without such a font): the box.
+local wantChinese = not HasCommandLineArg("/nochinese")
+for i, face in { "Zeroes Three", "Arial", "Arial Bold" } do
+    local top = 400 + 100 * i
+    local zhong, guo = text("\228\184\173", face, 100, top), text("\229\155\189", face, 500, top)
+    local w = math.ceil(math.max(zhong:TextAdvance(), guo:TextAdvance())) + 8
+    local h = zhong:Height() + 4
+    local pic1, x0, y0, x1, y1 = picture(96, top - 2, w, h)
+    local pic2 = picture(496, top - 2, w, h)
+    LOG("TEST note a Chinese character in " .. face .. ": advance " .. zhong:TextAdvance() .. ", ink " .. box(x0, y0, x1, y1) .. " of " .. w .. " x " .. h)
+    if wantChinese then
+        check("a Chinese character in " .. face .. " is drawn", y1 >= y0, true)
+        check("and two of them differ: no empty boxes", pic1 ~= pic2, true)
+        check("as wide as high, about: the size asked for", math.abs(zhong:TextAdvance() - size) <= 4, true)
+    else
+        check("without a font for it both are the face's box", pic1 == pic2, true)
+    end
+end
 LOG("TEST done: " .. failed .. " failed")

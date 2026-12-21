@@ -18,7 +18,8 @@
 // system (fontconfig on Linux, the font folders on a Mac). A character the face has not (a Cyrillic
 // letter in the game's decorative faces, which have Latin letters only) comes from the game's Arial,
 // bold when the face is bold, its picture set on the face's own baseline: the stand-in that GDI's
-// font linking gives on Windows.
+// font linking gives on Windows. One Arial has not either (Chinese) comes from an installed font of
+// the system that has it.
 #pragma once
 #include <cstdint>
 #include <string>
