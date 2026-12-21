@@ -3101,7 +3101,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   for (const Ghost* gp : shown) {
     const Ghost& g = *gp;
-    const Model* model = models.Unit(g.blueprint);
+    const Model* model = models.UnitTogether(g.blueprint);  // [freshkinds] (the first time a building is about to be placed)
     if (!model->ok) continue;
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
@@ -4779,7 +4779,7 @@ void World::WatchDeaths(const Frame& frame, const std::vector<Vec3>& armyColors)
     for (const KnownModel& k : unitModels_)
       if (k.known && k.model) debris.Warm(k.model);
   }
-  debris.Watch(frame, clock_, [this](const std::string& id) { return models.Unit(id); },
+  debris.Watch(frame, clock_, [this](const std::string& id) { return models.UnitTogether(id); },  // [freshkinds] (as in TakeSites)
                [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; }, &blasts);
 }
 

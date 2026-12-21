@@ -520,7 +520,7 @@ void BuildEffects::TakeSites(const Frame& frame, ModelCache* models) {
     if (u.dead || u.fractionComplete >= 1 || !u.Seen() || u.blueprint >= frame.blueprints->size()) continue;
     const std::string& id = (*frame.blueprints)[u.blueprint];
     if (id.empty()) continue;
-    const Model* model = models->Unit(id);
+    const Model* model = models->UnitTogether(id);  // [freshkinds] (one outside the playable area: World::ReadFreshKinds leaves it out)
     if (!model || !model->ok) continue;
     Site s;
     s.turn = Quat{u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
