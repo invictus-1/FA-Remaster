@@ -1319,23 +1319,33 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
     std::string error;
     if (!ReadSources(path, &sources, &scale, &error)) return files;
   }
-  for (const LodSource& s : sources)
-    for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
-      if (!f->empty()) files.push_back(*f);
-  // (a remastered one's: its own meshes and textures, as Build looks for them; a shared mesh's
-  // remaster is found by Build itself)
-  const std::string preview = "/preview/" + id + "/";
-  if (vfs_->Exists(preview + id + "_lod0.scm")) {
-    for (int i = 0; i < 8 && vfs_->Exists(preview + id + "_lod" + std::to_string(i) + ".scm"); ++i)
-      files.push_back(preview + id + "_lod" + std::to_string(i) + ".scm");
-    for (const std::string& folder : {preview, preview + "textures/"})
-      for (const char* kind : {"albedo", "normal", "spec", "ao"}) files.push_back(folder + id + "_lab_" + kind + ".dds");
-    if (wearArt)  // [grime] (its wear art, where Build takes it)
-      for (const char* kind : {"masks", "damage_albedo", "damage_normal"}) files.push_back(preview + "textures/" + id + "_lab_" + kind + ".dds");
-  } else {
-    for (const char* kind : {"albedo", "normal", "spec", "ao"}) files.push_back("/mods/labvisuals/textures/" + id + "/" + id + "_lab_" + kind + ".dds");
+  // [ownskins] (what Build takes, by its own plan: a remastered one's meshes and textures, its own or those of the unit whose
+  // mesh it draws; of the blueprint's only the skeleton's mesh and the textures nothing of ours stands in for)
+  const bool merged = listed != display_.end();
+  const BuildPlan plan = PlanBuild(id, std::move(sources), false, std::string());
+  std::string lab = plan.previewed ? OwnLab(plan) : merged ? std::string() : "/mods/labvisuals/textures/" + id + "/" + id + "_lab_";
+  if (!lab.empty() && !vfs_->Exists(lab + "albedo.dds")) lab.clear();
+  if (!plan.skeletonMesh.empty()) files.push_back(plan.skeletonMesh);
+  for (size_t i = 0; i < plan.sources.size(); ++i) {
+    if (!plan.sources[i].mesh.empty()) files.push_back(plan.sources[i].mesh);
+    NamedTextures(plan.sources[i], plan.previewed || i == 0 ? lab : std::string(), &files);
   }
+  if (!lab.empty())
+    for (const char* kind : {"albedo", "normal", "spec", "ao"}) files.push_back(lab + kind + ".dds");
+  if (wearArt && plan.previewed && !lab.empty())  // [grime] (its wear art, where Build takes it)
+    for (const char* kind : {"masks", "damage_albedo", "damage_normal"}) files.push_back(lab + kind + ".dds");
   return files;
+}
+
+// [ownskins] (models.h)
+std::string ModelCache::OwnLab(const BuildPlan& plan) const {
+  return plan.preview + (vfs_->Exists(plan.preview + "textures/" + plan.file + "_lab_albedo.dds") ? "textures/" : "") + plan.file + "_lab_";
+}
+
+void ModelCache::NamedTextures(const LodSource& s, const std::string& lab, std::vector<std::string>* out) const {
+  const std::pair<const std::string*, const char*> all[] = {{&s.albedo, "albedo.dds"}, {&s.normals, "normal.dds"}, {&s.specular, "spec.dds"}, {&s.secondary, nullptr}};
+  for (const auto& [name, ours] : all)  // (the second one, its occlusion: never the blueprint's beside a remastered set)
+    if (!name->empty() && (lab.empty() || (ours && !vfs_->Exists(lab + ours)))) out->push_back(*name);
 }
 
 const Model* ModelCache::UnitTogether(const std::string& blueprintId) {  // [freshkinds]
@@ -1376,16 +1386,12 @@ void ModelCache::MakeAhead(const std::vector<std::string>& unitIds) {
   }
 }
 
-// [spikes] A kind's files as its model's making will want them (Build): of UnitFiles' list those that are there, less the
-// remastered textures Build would not take (the lab's LabVisuals ones where the simulation's looks name the textures; a
-// remastered model's textures beside its meshes where it has a textures folder), and a remastered kind's own wreck's
-// (RemasteredWreck). Its textures are made ahead, and its meshes (MeshJob, the meshes' own thread).
+// [spikes] A kind's files as its model's making will want them (Build): of UnitFiles' list those that are there, and a remastered
+// kind's own wreck's (RemasteredWreck). Its textures are made ahead, and its meshes (MeshJob, the meshes' own thread).
 void ModelCache::AskFiles(Ahead* a) {
   const std::string& id = a->to;
   std::vector<std::string> listed = UnitFiles(id);
   const std::string preview = "/preview/" + id + "/";
-  const bool merged = display_.count(id) > 0;
-  const bool texturesFolder = vfs_->Exists(preview + "textures/" + id + "_lab_albedo.dds");
   a->wreck = !listed.empty() && !models_.count("wreck:" + id) && vfs_->Exists(preview + id + "_wreck_lod0.scm");
   if (a->wreck) {
     for (int i = 0; i < 8 && vfs_->Exists(preview + id + "_wreck_lod" + std::to_string(i) + ".scm"); ++i)
@@ -1397,10 +1403,6 @@ void ModelCache::AskFiles(Ahead* a) {
   for (std::string& f : listed) {
     const std::string n = moho::Vfs::Normalize(f);
     if (n.empty() || std::find(textures.begin(), textures.end(), n) != textures.end() || std::find(others.begin(), others.end(), n) != others.end()) continue;
-    if (merged && n.compare(0, 20, "/mods/labvisuals/tex") == 0) continue;
-    if (texturesFolder && n.compare(0, preview.size(), preview) == 0 && n.find('/', preview.size()) == std::string::npos &&
-        n.find("/" + id + "_lab_") != std::string::npos)
-      continue;
     if (!vfs_->Exists(n)) continue;
     (n.size() > 4 && n.compare(n.size() - 4, 4, ".dds") == 0 ? textures : others).push_back(n);
   }
@@ -1461,7 +1463,7 @@ struct ModelCache::MeshesAhead {
   };
   std::unordered_map<std::string, Kept> scms;  // (by ScmKey)
   std::unordered_map<std::string, std::pair<std::string, std::vector<ModelBone>>> bones;  // (by skeleton mesh: whose, its bones)
-  std::unordered_map<std::string, std::vector<std::string>> textures;  // (a wreck's blueprint's textures, by `what`)
+  std::unordered_map<std::string, std::vector<std::string>> textures;  // (a wreck's textures from its blueprint, those it has none of its own for, by `what`)
   // [sidefiles] the small files beside a remastered model Build reads (SideFilesOf), by path: whose, and the text (none:
   // not there); and a factory's finest mesh's own bones ([machinery]), by that mesh: whose, and the bones
   std::unordered_map<std::string, std::pair<std::string, std::optional<std::string>>> side;
@@ -1668,10 +1670,12 @@ void ModelCache::MeshesWork(const MeshJob& job) {
     if (!job.first.empty()) {  // (a remastered wreck: RemasteredWreck's sources)
       if (!listed || sources.empty()) sources.assign(1, LodSource{});
       sources[0].mesh = job.first;
-      // (the textures its blueprint names, which Build gets before the wreck's own replace them: made ahead too)
-      for (const LodSource& s : sources)
-        for (const std::string* f : {&s.albedo, &s.normals, &s.specular, &s.secondary})
-          if (!f->empty() && vfs_->Exists(*f)) wreckTextures.push_back(*f);
+      // (the textures its blueprint names that the wreck has none of its own for: made ahead too)
+      std::string lab = "/preview/" + job.base + "/textures/" + job.stem + "_lab_";
+      if (!vfs_->Exists(lab + "albedo.dds")) lab = "/preview/" + job.base + "/" + job.stem + "_lab_";
+      if (!vfs_->Exists(lab + "albedo.dds")) lab.clear();
+      for (const LodSource& s : sources) NamedTextures(s, lab, &wreckTextures);
+      std::erase_if(wreckTextures, [&](const std::string& f) { return !vfs_->Exists(f); });
     } else if (!listed) {
       sources.clear();
     }
@@ -2236,7 +2240,8 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   std::optional<std::string> skeletonFile;
   bool skeletonRead = false;
   // [spikes] (made ahead: the skeleton's bones, read on the meshes' thread; else its file read here)
-  if (!meshesAhead_ || !TakeBones(skeletonMesh, &m->bones)) {
+  // (the game's own model reads its own: those kept may have a remastered factory's machinery's bones after them)
+  if (original || !meshesAhead_ || !TakeBones(skeletonMesh, &m->bones)) {
     skeletonFile = skeletonMesh.empty() ? std::nullopt : textures_->ReadFile(skeletonMesh);
     skeletonRead = true;
     if (skeletonFile) ReadScmBones(*skeletonFile, &m->bones);
@@ -2477,8 +2482,8 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (pre) meshNote.Append(" (made ahead)");  // [spikes]
     meshNote.End();  // [hitches]
     // a texture that is not there is simply not used (many props have no normal or specular
-    // texture); one a blueprint file names itself and that is missing gets reported
-    auto texture = [&](std::string name, bool named, gfx::Texture fallback, bool* remastered = nullptr, std::string* used = nullptr) {
+    // texture); one a blueprint file names itself and that is missing gets reported (where it is drawn with)
+    auto texture = [&](std::string name, bool named, gfx::Texture fallback, bool* remastered = nullptr, std::string* used = nullptr, bool make = true) {
       // (an effect's mesh, as a nuke's ball of fire: in the remastered look the visuals track's
       // texture of that path where it has made one, effect_files.h; for an effect entity's or a script
       // entity's mesh wherever its texture is, as the build cube's /meshes/generic/cube02_albedo.dds)
@@ -2497,24 +2502,28 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       if (name.empty() || (!(named && !merged) && !vfs_->Exists(name))) return fallback;
       if (used) *used = name;
-      return textures_->Get(name, fallback);
+      return make ? textures_->Get(name, fallback) : fallback;
     };
-    lod.albedo = texture(s.albedo, s.albedoNamed, textures_->White(), &lod.remasteredEffect);
-    lod.normals = texture(s.normals, s.normalsNamed, textures_->FlatNormal());
-    std::string specularFile;  // (debris: where a unit's paint glows, Model::paintMaterial)
-    lod.specular = texture(s.specular, s.specularNamed, gfx::Texture{}, nullptr, &specularFile);  // (none: black, or see plainMaterial below)
-    lod.secondary = texture(s.secondary, s.secondaryNamed, textures_->White());
-    lod.labPbr = kind == "labpbr" || kind == "labpbralpha";
     // Remastered textures from outside the blueprint: a previewed model's own, for every level; or,
     // when the names were read from a .bp file (which does not show what mods' scripts change), the
     // lab's LabVisuals mod's for the finest level, as that mod's script would set them.
     std::string lab;
-    if (previewed) lab = preview + (vfs_->Exists(preview + "textures/" + file + "_lab_albedo.dds") ? "textures/" : "") + file + "_lab_";
+    if (previewed) lab = OwnLab(plan);
     else if (!merged && !original && i == 0) lab = "/mods/labvisuals/textures/" + base + "/" + base + "_lab_";
-    if (!lab.empty() && vfs_->Exists(lab + "albedo.dds")) {
-      lod.albedo = textures_->Get(lab + "albedo.dds", lod.albedo);
-      lod.normals = textures_->Get(lab + "normal.dds", lod.normals);
-      lod.specular = textures_->Get(lab + "spec.dds", lod.specular);
+    const bool ours = !lab.empty() && vfs_->Exists(lab + "albedo.dds");
+    // [ownskins] (one of them that can be made: the blueprint's own texture, which it is drawn in place of, is not made then.
+    // It was, for every remastered unit: up to 12 MB a unit on the card, drawn only where the game's own model of it is shown
+    // too, which gets them itself)
+    auto lab1 = [&](const char* name) { return ours ? textures_->Get(lab + name, gfx::Texture{}) : gfx::Texture{}; };
+    lod.albedo = lab1("albedo.dds"), lod.normals = lab1("normal.dds"), lod.specular = lab1("spec.dds");
+    const gfx::Texture named = texture(s.albedo, s.albedoNamed, textures_->White(), &lod.remasteredEffect, nullptr, !lod.albedo);
+    if (!lod.albedo) lod.albedo = named;
+    if (!lod.normals) lod.normals = texture(s.normals, s.normalsNamed, textures_->FlatNormal());
+    std::string specularFile;  // (debris: where a unit's paint glows, Model::paintMaterial)
+    if (!lod.specular) lod.specular = texture(s.specular, s.specularNamed, gfx::Texture{}, nullptr, &specularFile);  // (none: black, or see plainMaterial below)
+    if (!ours) lod.secondary = texture(s.secondary, s.secondaryNamed, textures_->White());
+    lod.labPbr = kind == "labpbr" || kind == "labpbralpha";
+    if (ours) {
       specularFile = vfs_->Exists(lab + "spec.dds") ? lab + "spec.dds" : specularFile;
       lod.secondary = vfs_->Exists(lab + "ao.dds") ? textures_->Get(lab + "ao.dds", textures_->White()) : textures_->White();
       lod.labPbr = true;
