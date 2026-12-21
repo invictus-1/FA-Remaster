@@ -1055,7 +1055,8 @@
 // --frames N stops after N frames; with --screenshot the last frame is saved (for automatic checks).
 // --fixed-step  [wakes] with --frames and a game (--session, --sim): the game's clock moves on a 60th of a second each frame
 //           (waiting for the simulation where it is behind), not by the wall's clock, so that a picture after many frames
-//           is of the same beat in every run (to compare two builds' pictures of a game in motion)
+//           is of the same beat in every run (to compare two builds' pictures of a game in motion). [steadyrun] Running ahead
+//           to --tick, too: the same beats are shown on the way, so that the effects are the same in every run
 //
 // Mouse: wheel zooms at the pointer, middle button drags the ground, right button turns and tilts.
 // Keys: W A S D or the arrows move, L switches the look, H the shadows, I the strategic icons, F12 saves a screenshot,
@@ -4636,8 +4637,17 @@ int main(int argc, char** argv) {
                                    : std::chrono::duration<float>(now - start).count();
 
     // the game: how far the simulation is, and the frame to show
+    // [steadyrun] (--fixed-step: loaded as this frame began; the state read twice in one frame could change between the two)
+    bool steadyLoading = false;
+    const bool steady = opt.fixedStep && automatic;
+    // (the simulation at that beat; it goes no further than RunTo asked)
+    auto steadyWait = [&](uint32_t beat) {
+      for (int waited = 0; waited < 20000 && live.GetState() == LiveSim::State::Running && live.LastTick() < beat; ++waited)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
     if (haveLive) {
       const LiveSim::State state = live.GetState();
+      steadyLoading = steady && state == LiveSim::State::Loading;
       if (state != LiveSim::State::Loading && !liveReported) {
         liveReported = true;
         if (state == LiveSim::State::Failed) fprintf(stderr, "render: simulation: %s\n", live.Problem().c_str());
@@ -4667,7 +4677,17 @@ int main(int argc, char** argv) {
       if (state == LiveSim::State::Running) live.RunTo(static_cast<uint32_t>(playTick) + 2);
       // --tick: run ahead to that tick as fast as the simulation goes, showing its newest beat on the way
       liveBusy = state == LiveSim::State::Loading;
-      if (state == LiveSim::State::Running && opt.tick > playTick) {
+      if (steady && state == LiveSim::State::Running && opt.tick > playTick) {
+        // [steadyrun] the same beats shown on the way in every run. The newest beat there was, as below, went by how fast the
+        // PC was: the effects of the way began at other moments, those older than 100 beats were left out or not, and the
+        // particles' one row of random numbers stood elsewhere at the first counted frame: every effect after it fell
+        // otherwise (two runs of one battle at 1440p: 185,000 pixels apart, all of them smoke, blasts and sparks)
+        const double left = opt.tick - playTick;
+        playTick = std::min(std::floor(playTick) + (left > 100 ? 20 : 2), opt.tick);
+        live.RunTo(static_cast<uint32_t>(playTick) + 2);
+        steadyWait(static_cast<uint32_t>(playTick) + 2);
+        liveBusy = playTick < opt.tick;
+      } else if (state == LiveSim::State::Running && opt.tick > playTick) {
         live.RunTo(static_cast<uint32_t>(opt.tick) + 2);
         playTick = std::min(static_cast<double>(live.LastTick()), opt.tick);
         liveBusy = playTick < opt.tick;
@@ -4675,7 +4695,7 @@ int main(int argc, char** argv) {
         opt.tick = -1;  // reached, or the game ended before it
       }
     }
-    const bool playing = havePlay && (!haveLive || live.GetState() != LiveSim::State::Loading);
+    const bool playing = havePlay && !steadyLoading && (!haveLive || live.GetState() != LiveSim::State::Loading);
     if (playing) {
       if (!paused) playTick += static_cast<double>(dt) * 10 * playSpeed;
       // [wakes] (--fixed-step: where the simulation is not yet at that beat, wait for it, so that each run shows the same beats)
@@ -4684,6 +4704,13 @@ int main(int argc, char** argv) {
         for (int waited = 0; waited < 20000 && live.GetState() == LiveSim::State::Running && live.LastTick() < static_cast<uint32_t>(playTick) + 1; ++waited) {
           live.RunTo(static_cast<uint32_t>(playTick) + 2);
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        // [steadyrun] (what the simulation tells without its beat - the ground laid flat, what is seen - is taken as soon as
+        // it is there: a run for its pictures waits until it is as far as it was asked to go. Not one that measures: there it
+        // works beside the frames, as in the game)
+        if (!opt.timings) {
+          live.RunTo(static_cast<uint32_t>(playTick) + 2);
+          steadyWait(static_cast<uint32_t>(playTick) + 2);
         }
         simulationWaitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitFrom).count();
       }
