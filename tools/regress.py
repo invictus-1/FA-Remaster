@@ -18,6 +18,8 @@ follows is chaos, not engine behaviour.
 --run      run marks["run"] (a shell command; {rec} is replaced by the recording path) first
 --update   after a pass (no regressions), raise the stored marks to the new values and drop fixed pairs;
            `cutoff` follows the new first differing draw's tick. Use it after a real improvement only.
+--update-to FILE   as --update, but the raised marks go to FILE and MARKS.json stays as it is (the gate puts them in
+           place once every run has passed, without comparing again)
 Exit status: 0 = pass, 1 = regression, 2 = setup error.
 """
 import argparse, contextlib, io, json, os, shlex, subprocess, sys, tempfile, time
@@ -59,6 +61,7 @@ def main():
     ap.add_argument("--ours")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--update", action="store_true")
+    ap.add_argument("--update-to")
     ap.add_argument("--moho64", default=recdiff.default_moho64())
     ap.add_argument("--names", nargs="*", default=[])
     ap.add_argument("--report", help="write recdiff's full text report here")
@@ -155,7 +158,7 @@ def main():
         print("regress: FAIL (%d regression(s))" % len(fails))
         return 1
     print("regress: PASS" + (" (with improvements)" if gains else ""))
-    if a.update:
+    if a.update or a.update_to:
         marks["draws.first_draw"] = d.get("first_draw")
         marks["econ.first_tick"] = e.get("first_tick")
         marks["air.first_tick"] = r_air.get("first_tick")
@@ -167,7 +170,8 @@ def main():
                          for k, res in (("units.pairs", u), ("air.pairs", r_air))}
         marks.update(new_pairs)
         M["updated"] = time.strftime("%Y-%m-%d %H:%M")
-        json.dump(M, open(a.marks, "w"), indent=1)
+        with open(a.update_to or a.marks, "w") as f:
+            json.dump(M, f, indent=1)
         print("regress: marks updated (cutoff %d)" % cutoff)
     return 0
 
