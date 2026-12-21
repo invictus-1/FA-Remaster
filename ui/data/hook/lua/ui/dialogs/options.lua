@@ -217,6 +217,9 @@ do
             end
             dialog:ApplyFunction(function(control)
                 if control._label then RemasterFitLabel(control._label, LayoutHelpers.ScaleNumber(316), 16) end
+                if control._button and control._button.label then  -- (a row's small button, "Import from FAF...")
+                    RemasterFitLabel(control._button.label, control._button.Width() - LayoutHelpers.ScaleNumber(6), 12)
+                end
             end)
         end
         FitLit()

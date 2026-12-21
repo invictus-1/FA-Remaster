@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-21", lines = {
         "German: with the game in German, FA Remastered's own options, windows and messages are German too. A native speaker has not checked the wording yet.",
         "Fixed: the Language row in Options > Interface could show CN whatever the language was.",
+        "Fixed: in the radial ping menu the names sat on their fields' corners, and the two lower fields lay over one another.",
         "Fixed: a frame rate set in Options > Remastered > Frame Rate gave fewer frames than it said: 60 gave about 56, 120 about 106. Now it gives the number you choose.",
         "Fixed: in other languages the names of the Options' tabs and buttons could run over one another. A long name is now drawn a little smaller.",
     } },

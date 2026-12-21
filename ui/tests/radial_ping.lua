@@ -48,6 +48,17 @@ ForkThread(function()
     Hold()
     check("holding the key opens the ring", Radial.State.open, true)
     check("seven pings round it", table.getn(Radial.Controls.wedges or {}), 7)
+    local off, over = 0, 0
+    for i, w in Radial.Controls.wedges or {} do
+        local t, b = w.text, w.group
+        if math.abs(t.Left() + t.Right() - b.Left() - b.Right()) > 3 or math.abs(t.Top() + t.Bottom() - b.Top() - b.Bottom()) > 3 then off = off + 1 end
+        for j, v in Radial.Controls.wedges do
+            local o = v.group
+            if j > i and b.Left() < o.Right() and o.Left() < b.Right() and b.Top() < o.Bottom() and o.Top() < b.Bottom() then over = over + 1 end
+        end
+    end
+    check("each name stands in the middle of its field", off, 0)
+    check("no field lies over another", over, 0)
     moho64ui_MouseMove(cx, cy - 120)
     WaitFrames(2)
     check("the way up lights Attack", Radial.State.lit and Radial.Pings[Radial.State.lit].intent, 'attack')
