@@ -78,6 +78,10 @@ ForkThread(function()
         if string.find(l, "made ahead while there is room", 1, true) then said = true end
     end
     check("and what is made ahead has its own line", said, true)
+    -- (the bar right under the first line, however many rows that takes, and the next line under the bar)
+    local rows, bar = 0, S.trough.Top()
+    for _, t in S.texts do if t.Bottom() <= bar and t:GetText() ~= "" then rows = rows + 1 end end
+    check("the first line is one row, the bar under it, the next line under the bar", rows .. " " .. tostring(S.texts[2].Top() >= S.trough.Bottom()), "1 true")
     check("the strip lies under the dialog", S.panel.Top() >= dialog.Bottom(), true)
     -- centred with the dialog (Chris, 2026-11-14): the two centres within a pixel
     check("and centred with it", math.abs((S.panel.Left() + S.panel.Right()) - (dialog.Left() + dialog.Right())) <= 2, true)

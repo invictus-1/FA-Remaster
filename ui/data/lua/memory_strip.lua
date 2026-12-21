@@ -271,7 +271,7 @@ function Attach(dialog, tabNow, setNow)
     use:Hide()
     panel:Hide()  -- (the watcher shows it, laid out, on the Video and Remastered tabs)
     State = { panel = panel, lines = {}, estimate = false, now = false, advice = {}, hidden = true, needed = 0, card = false,
-              recommendation = false, use = use, trough = trough, fill = fill }  -- (trough, fill: for the tests)
+              recommendation = false, use = use, trough = trough, fill = fill, texts = texts }  -- (trough, fill, texts: for the tests)
     local mine = State
     local shown = ""
     use.HandleEvent = function(self, event)
@@ -286,13 +286,14 @@ function Attach(dialog, tabNow, setNow)
     end
     local function Lay(lines, share, over, withUse)
         -- each line wrapped to the panel's width (a long one goes on over two or three rows, never cut off)
-        local rows = {}
+        local rows, first = {}, 0  -- (first: how many rows the first line takes, more than one in a language of longer words)
         local width = panel.Width() - LayoutHelpers.ScaleNumber(20)
         for _, l in lines do
             local wrapped = import('/lua/maui/text.lua').WrapText(l.text, width, function(t) return texts[1]:GetStringAdvance(t) end)
             for _, w in wrapped do
                 if table.getn(rows) < kRows then table.insert(rows, { text = w, over = l.over, dim = l.dim }) end
             end
+            if first == 0 then first = math.max(1, table.getn(rows)) end
         end
         local n = table.getn(rows)
         for i = 1, kRows do
@@ -300,11 +301,15 @@ function Attach(dialog, tabNow, setNow)
             texts[i]:SetText(l and l.text or "")
             texts[i]:SetColor(l and (l.over and 'FFE8A048' or l.dim and 'FF8C949C' or 'FFD0D8E0') or 'FFD0D8E0')
         end
-        -- (the bar sits under the first line; the other lines under the bar)
+        -- (the bar sits under the first line; the other lines under the bar. In this order no two hang on each other)
+        first = math.max(1, first)
         LayoutHelpers.Below(trough, texts[1], 3)
+        for i = 2, kRows do
+            if i == first + 1 then LayoutHelpers.Below(texts[i], trough, 3) else LayoutHelpers.Below(texts[i], texts[i - 1], 2) end
+        end
+        LayoutHelpers.Below(trough, texts[first], 3)
         trough.Left:Set(function() return panel.Left() + LayoutHelpers.ScaleNumber(10) end)
         trough.Right:Set(function() return panel.Right() - LayoutHelpers.ScaleNumber(10) end)
-        if texts[2] then LayoutHelpers.Below(texts[2], trough, 3) end
         fill.Left:Set(trough.Left)
         fill.Top:Set(trough.Top)
         local w = math.max(0, math.min(1, share or 0))

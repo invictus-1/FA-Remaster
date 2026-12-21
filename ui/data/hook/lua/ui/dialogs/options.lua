@@ -91,6 +91,16 @@ do
         return out
     end
 
+    -- a label wider than its room (`room` pixels) in a smaller size, never under 9: other languages' words are longer than
+    -- the English ones the widths were made for (German's "Nutzeroberflaeche" on a fifth of the panel). One that fits is left.
+    function RemasterFitLabel(label, room, size)  -- (also for the tests) `size`: the label's own
+        if not label or IsDestroyed(label) or not label._font then return end
+        while size > 9 and label.Width() > room do
+            size = size - 1
+            label:SetFont(label._font._family(), size)
+        end
+    end
+
     -- "Tab Defaults" (ours, Chris 2026-11-13): the options of ONE tab put back to their defaults. The game's Reset
     -- puts back every option of every tab at once (the sound's and the gameplay's with the graphics') and closes the
     -- dialog. Ours changes each row of the tab shown as a hand would (the dialog's own item.change: the control, the
@@ -161,7 +171,10 @@ do
         local own = GetTextureDimensions(UIUtil.UIFile('/scx_menu/small-short-btn/small-btn_up.dds'))
         if table.getn(row) == 5 and panel and own and panel > 0 and own > 0 then
             local width = math.min(own, math.floor((panel - 30 + 6 * 4) / 5))
-            for _, control in row do LayoutHelpers.SetWidth(control, width) end
+            for _, control in row do
+                LayoutHelpers.SetWidth(control, width)
+                RemasterFitLabel(control.label, control.Width() - LayoutHelpers.ScaleNumber(20), control == btn and 14 or 16)
+            end
         else
             WARN("FA Remastered: the Options dialog's buttons left as wide as the game makes them (not its four found): Tab Defaults may stand out of the panel")
         end
@@ -189,14 +202,22 @@ do
         if not width then return end
         for _, button in buttons do
             LayoutHelpers.SetWidth(button, width)
+            RemasterFitLabel(button.label, button.Width() - LayoutHelpers.ScaleNumber(12), 16)
         end
-        -- the chosen tab's lit picture as wide as its button: the first tab's, made already, and each later one's
+        -- the chosen tab's lit picture as wide as its button: the first tab's, made already, and each later one's; its
+        -- label and the page's titles (made with it, 9 into a cell of 329) fitted as the buttons'
         local function FitLit()
             local lit, button = Upvalue(gameSetNewPage, 'currentTabBitmap'), Upvalue(gameSetNewPage, 'currentTabButton')
             if lit and button and not IsDestroyed(lit) and not IsDestroyed(button) then
                 lit.Width:Set(function() return button.Width() end)
                 dialog.remasterLitTab = lit  -- (for the tests)
+                lit:ApplyFunction(function(control)
+                    if control.GetText then RemasterFitLabel(control, button.Width() - LayoutHelpers.ScaleNumber(12), 16) end
+                end)
             end
+            dialog:ApplyFunction(function(control)
+                if control._label then RemasterFitLabel(control._label, LayoutHelpers.ScaleNumber(316), 16) end
+            end)
         end
         FitLit()
         SetNewPage = function(tabControl)
