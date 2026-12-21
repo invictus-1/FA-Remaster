@@ -76,6 +76,23 @@ ForkThread(function()
     end
     check("the marks beside them (a dash, three dots): not hidden", One("Hello", "Ha \226\128\144 \226\128\166"), true)
     check("a web address: refused", One("Hello", "Hallo https://example.com"), false)
+    -- (2026-12-21, a fresh read: these came through though the notes said that such are refused)
+    local function U(c)
+        if c < 2048 then return string.char(192 + math.floor(c / 64), 128 + math.mod(c, 64)) end
+        return string.char(224 + math.floor(c / 4096), 128 + math.mod(math.floor(c / 64), 64), 128 + math.mod(c, 64))
+    end
+    local taken = ""
+    for _, c in { 0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x180E, 0x2065, 0x206A, 0x206F, 0x2800, 0x3164, 0xFE0F, 0xFFA0, 0xFFF9 } do
+        if One("Hello", "Ha" .. U(c) .. "llo") then taken = taken .. string.format(" U+%04X", c) end
+    end
+    check("fifteen more characters that show nothing: refused", taken, "")
+    check("wide blanks alone: refused", One("Hello", U(0x3000) .. U(0x3000) .. U(0xA0)), false)
+    check("a wide blank between words: taken", One("Hello", "Ha" .. U(0x3000) .. "llo"), true)
+    for _, address in { "discord.gg/abc", "evil.com", "Evil.Com/x", U(0xFF57) .. U(0xFF57) .. U(0xFF57) .. U(0xFF0E) .. "evil", "evil" .. U(0xFF0E) .. "com", "ab@cd", "@ab" } do
+        check("an address without www (" .. address .. "): refused", One("Hello", "Hallo " .. address), false)
+    end
+    check("a file the English names too: taken", One("See FA.prefs", "Siehe FA.prefs"), true)
+    check("short forms, numbers and three dots: taken", One("Hello", "z.B. 1.5 GB, 16.7 ... ca.5 usw."), true)
     check("one without the front, in any case: refused", One("Hello", "Hallo wWw.example.com"), false)
     check("a w and a stop: no address", One("Hello", "Hallo ww. www"), true)
     local _, tagged, taggedBad = Read("en: <LOC _Yes>Yes\ntr: Nein\nen: Off\ntr: Aus\n")

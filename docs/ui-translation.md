@@ -35,7 +35,7 @@ end of the file as a note, to take over from.
 ## What the game refuses
 
 The file is text and nothing in it is run. A pair is left out, and the log says how many, when the text is not UTF-8, holds
-control characters, marks that turn the writing direction, characters that show nothing or a web address, has other places to
+control characters, marks that turn the writing direction, characters that show nothing, a web address or another name with a dot or an @ that the English has not, has other places to
 fill in than the English or a `%` it does not have, a backslash before anything but `n` or another backslash, a `<LOC` tag (in
 either line), is only blanks, is many times longer than the English, has more than two line breaks more than it, or comes a
 second time. The rules are in `ui/user/translation.h`.
