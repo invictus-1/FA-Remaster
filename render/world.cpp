@@ -1158,11 +1158,12 @@ static float HullSink(const Model* model) {
 }
 
 // [lowhull] How low a hull's deck lies over the water as it floats: 0 from a small ship's freeboard on, 1 where the waves run over
-// it (a surfaced submarine): their white on it is torn foam then, not the full line of a ship's side.
+// it (the surfaced submarines, 0.01 to 0.05 units, and the smallest boats): their white on it is torn foam then, not the full
+// line of a ship's side. The lowest of the larger ships, the Seraphim T3 battleship at 0.09, keeps its line.
 static float LowHull(const Model* model) {
   if (!(model->deckHeight < 1e29f)) return 0;
   const float over = model->deckHeight * model->scale - HullSink(model);
-  return std::clamp((0.2f - over) / 0.08f, 0.0f, 1.0f);
+  return std::clamp((0.08f - over) / 0.03f, 0.0f, 1.0f);
 }
 
 void World::ListHull(uint32_t id, const Model* model, Vec3 position, const Quat& orientation, const Ocean::Bob& rode) {

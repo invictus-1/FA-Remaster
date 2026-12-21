@@ -258,7 +258,7 @@ OceanHere OceanAt(float2 xz, float2 dxdx, float2 dxdy, float calm, float tilt) {
 struct OceanHullNear {
   float away, along, speed, waterline, beam;
   float2 outward;
-  float low;         // [lowhull] how low its deck lies over the water (0: a ship's freeboard .. 1: nearly awash, a surfaced submarine)
+  float low;         // [lowhull] how low its deck lies over the water (0: a ship's freeboard .. 1: nearly awash, as a surfaced submarine: World's LowHull)
   float alongUnits;  // [livewash] where along it in world units from its middle (its bow's way +; not clamped)
 };
 OceanHullNear OceanHullAt(float2 xz) {
@@ -629,7 +629,8 @@ class Ocean {
   // [hulls] A hull floating in the sea this frame (World: each ship riding the waves, World::RideWaves), for where the waves
   // meet it (the water's shader: the white water round it, the hull below the surface hidden by the sea): `x`, `z` the
   // middle of its waterline, `forwardX`, `forwardZ` its way (any length), its waterline's half length and half beam, its
-  // speed (world units a second), the bob it rides (its waterline's height is the water's level plus its rise). Listed
+  // speed (world units a second), the bob it rides (its waterline's height is the water's level plus its rise), how low its
+  // deck lies over the water ([lowhull] 0: a ship's freeboard .. 1: nearly awash). Listed
   // anew each frame from Begin on; the kHulls nearest the eye go to the shader (Update).
   void AddHull(float x, float z, float forwardX, float forwardZ, float halfLength, float halfBeam, float speed, const Bob& bob, float low = 0);
   static constexpr int kHulls = 24;
