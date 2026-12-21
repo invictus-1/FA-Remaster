@@ -40,6 +40,9 @@ shows the same way, as two copies that drift apart.
    byte for byte the same with and without (checked 2026-10-16). Off, it costs one test of a pointer per
    beat. On, it costs 0.5 to 1.2 ms a beat on 11 of the 13 replays, 2 ms on the bench replay and 5 ms on the
    Skirmish replay, an eight-army game on a map with 34,000 props (the props are most of it).
+   The picture's and the sound's own print (`MOHO64_VIEWPRINT=<file>`, `src/sim/view_print.h`) stands beside it in the
+   same form, for `twocopies.py --compare`: the effects, sounds, camera shakes, bones and beams of every beat, as a host
+   that draws would be given them, without a window or a graphics card. The state's fingerprint holds none of these.
 2. **The live check between two copies** (`MOHO64_FINGERPRINT_PEER=<the other copy's file>`). After writing its
    own line, a copy waits for the other's line of the same beat and compares them. At the first beat that
    differs, both copies write their whole state of that beat beside their file (`<file>.detail`: a line per

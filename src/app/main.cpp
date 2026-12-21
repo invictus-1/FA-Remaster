@@ -51,6 +51,7 @@
 #include "sim/describe.h"
 #include "sim/events.h"
 #include "sim/fingerprint.h"
+#include "sim/view_print.h"
 #include "sim/intel.h"
 #include "sim/lockstep.h"
 #include "sim/moments.h"
@@ -1199,6 +1200,9 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   if (asHost) sim.collectCopiedPoses = sim.collectPropsSeen = o.view;
   sim.collectSounds = o.view;
   sim.collectProps = o.view;
+  // MOHO64_VIEWPRINT=<file>: a line per beat with a hash of the effects, sounds, shakes, bones and beams a host would be
+  // given (sim/view_print.h), with --view or without. Reads only: the state's fingerprint is the same with it.
+  std::unique_ptr<ViewPrint> viewPrint = ViewPrint::FromEnvironment(sim, outSuffix);
   // MOHO64_DEBUG_PROPSSEEN (above): what the host side does with the sets after every beat
   if (propsSeenLog >= 2 && !o.view) sim.collectProps = true;  // (the Create events, for the pairing check)
   struct PropsSeenCheck {
@@ -2064,6 +2068,13 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
                std::chrono::duration<double, std::milli>(t1 - t0).count(), std::chrono::duration<double, std::milli>(t2 - t1).count());
         }
     }
+    std::vector<EffectEvent> fx;
+    std::vector<SoundEvent> snd;
+    if (o.view || viewPrint) {  // (taking them empties the sim's lists: once a beat, for both)
+      EffectEvents(sim, &fx);
+      SoundEvents(sim, &snd);
+    }
+    if (viewPrint) viewPrint->Beat(sim, static_cast<uint32_t>(done + paused), fx, snd);
     if (o.view) {  // the live frame's extras: the most seen at one beat, and one sample of each
       std::vector<UnitPose> poses;
       std::vector<ProjectileView> shots;
@@ -2071,8 +2082,6 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       UnitPoses(sim, &poses);
       ProjectileViews(sim, &shots);
       BeamViews(sim, &beamViews);
-      std::vector<EffectEvent> fx;
-      EffectEvents(sim, &fx);
       for (const EffectEvent& ev : fx) {
         ++fxCount[ev.kind];
         ++fxNames[ev.name];
@@ -2085,8 +2094,6 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
           fxSample = fb;
         }
       }
-      std::vector<SoundEvent> snd;
-      SoundEvents(sim, &snd);
       static const bool soundLog = getenv("MOHO64_SOUND_LOG") != nullptr;
       for (const SoundEvent& ev : snd) {
         // MOHO64_SOUND_LOG=1 (with --view): every world sound, in the interface host's own words (its
@@ -2278,6 +2285,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   }
   if (fingerprint && !diverged) fingerprint->End(static_cast<uint32_t>(done + paused));
   if (gamePrint) gamePrint->End(sim);
+  if (viewPrint) viewPrint->End(static_cast<uint32_t>(done + paused));
   if (events) {
     noteParting();
     events->End(sim);
