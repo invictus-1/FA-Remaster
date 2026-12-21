@@ -527,6 +527,14 @@ std::string Lower(std::string s) {
   return s;
 }
 
+// [treeground] (Model::treeGroup) Whether a prop's blueprint is a group of trees: the game's and ours all lie in a folder "groups"
+// under one of trees.
+bool IsTreeGroup(const std::string& what) {
+  const std::string low = Lower(what);
+  const size_t trees = low.find("/trees");
+  return trees != std::string::npos && low.find("/groups/", trees) != std::string::npos;
+}
+
 }  // namespace
 
 int ModelCache::LoadDisplayTable(const std::string& hostPath) {
@@ -1711,7 +1719,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
     const std::string kind = DrawnKind(Lower(s.shader), &stream);
     const bool ownSway = kind.compare(0, 10, "undulating") == 0 || kind == "labpbralpha";
     if (i == 0) firstSways = ownSway;
-    const bool sways = ownSway || (i > 0 && firstSways);
+    const bool sways = ownSway || (i > 0 && firstSways) || IsTreeGroup(job.what);  // ([treeground] dead ones too)
     const bool first = i == 0;
     const bool shape = job.hitShapes && unit && !shaped;
     const int64_t most = i + 1 == plan.sources.size() ? INT64_MAX : kHitShapeTriangles;
@@ -2436,6 +2444,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
                kind == "normalmappedglow" || kind == "effect" || kind == "explosion") {
       lod.teamMask = false;  // rocks and other scenery
     }
+    m->treeGroup = IsTreeGroup(what);  // [treeground]
     HitchLog::Scope meshNote("mesh", s.mesh);  // [hitches] (its reading and making, up to its textures)
     std::string error;
     // (a unit's, for battle scars while they are on: the finest level small enough, else the coarsest; unit_wear.h)
@@ -2443,7 +2452,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
                                                   (what.size() > 8 && what.compare(what.size() - 8, 8, "_unit.bp") == 0));
     std::shared_ptr<const HitShape>* shape = hitShapes && unit && !m->hitShape ? &m->hitShape : nullptr;
     // (what sways, below: its trees of a group told apart, each to sway on its own; ModelLod::treeStep)
-    const bool sways = kind.compare(0, 10, "undulating") == 0 || kind == "labpbralpha" || (!m->lods.empty() && m->lods[0].sway > 0);
+    const bool sways = kind.compare(0, 10, "undulating") == 0 || kind == "labpbralpha" || (!m->lods.empty() && m->lods[0].sway > 0) || IsTreeGroup(what);  // ([treeground] dead ones too)
     const bool first = m->lods.empty();
     const int64_t most = i + 1 == sources.size() ? INT64_MAX : kHitShapeTriangles;
     // [spikes] made ahead with these very inputs (MakeAhead, on the meshes' thread): its buffers finished here, nothing read

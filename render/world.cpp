@@ -2917,6 +2917,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   propCellsSeen = propsAdded = 0;
   pilesNow_ = blastDebris && look == Look::Modern && haveMap_ && !sidePicture;  // [debrispile] (as the debris is moved: Render)
   meshes.addingScenery = true;  // (trees and rocks: drawn before what is laid on the ground, Render)
+  // [treeground] (at the water's edge a tree wades at most: none of a group stands on the sea's floor)
+  if (treesOnGround && haveMap_ && !legacyMap) {
+    if (!meshes.landAt) {
+      const float least = map.water.present ? map.water.elevation - 0.5f : -1e9f;
+      meshes.landAt = [this, least](float x, float z) { return std::max(LandHeight(x, z), least); };
+    }
+  } else {
+    meshes.landAt = nullptr;
+  }
   if (!propCells_.empty()) {
     const float margin = propReach_ + 30;
     for (int cz = 0; cz < propCellsZ_; ++cz)

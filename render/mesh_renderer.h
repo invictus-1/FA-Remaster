@@ -2,6 +2,7 @@
 // each pass then draws what of that list it can see, sorted by mesh, each mesh's instances together.
 #pragma once
 #include <algorithm>  // [mcrec] (ForEachAddedIn)
+#include <functional>  // [treeground]
 #include <utility>    // [step2b] (std::swap)
 #include <memory>     // [gpuscenery]
 #include <string>
@@ -106,6 +107,11 @@ class MeshRenderer {
   uint32_t AddGroup();  // a new, empty group's number
   void ClearGroup(uint32_t group);
   void AddToGroup(uint32_t group, const Model* model, const Mat4& world);
+  // [treeground] The ground's height at a place on the map or outside it (World::LandHeight). Set, each tree of a group (several
+  // trees in one model, ModelLod::treeStep) stands on the ground under its own trunk in the modern look, not in the air or
+  // sunk where the group stands on a slope; the group's far card leans with them. Only the picture: the game's group is one
+  // thing where it was. Not in the ray tracing scene (its trees stay as the model has them).
+  std::function<float(float, float)> landAt;
   void ListGroup(uint32_t group) { groupsListed_.push_back(group); }
   // (surround) A group listed apart: scenery that is only a picture past the map's edges (the trees and rocks of the
   // map's surround, World::surroundScenery). Drawn into the scene's passes by the processor's own tests, as any group;
@@ -418,6 +424,13 @@ class MeshRenderer {
     std::vector<Cull> restCulls;
   };
   std::vector<Group> groups_;
+  void GroundTrees(Entry* e, const Mat4& world);  // [treeground]
+  void UploadTreeGround();
+  std::vector<float> treeLifts_;                         // (three and one a bone for each group that needs it: kShader's TreeLift)
+  std::unordered_map<uint64_t, size_t> treeGroundAt_;    // (where a group's begin, by its model and place)
+  gfx::Texture treeGround_;
+  int treeGroundRows_ = 0;
+  bool treeGroundDirty_ = false;
   std::vector<uint32_t> groupsListed_;
   std::vector<uint32_t> groupsApart_;  // (surround: ListGroupApart)
   void Consider(const Cull& c, Entry& e, const View& view, bool shadowPass, bool glass, int part, uint8_t needed, float focal,

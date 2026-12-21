@@ -1011,6 +1011,9 @@ class World {
   // "foliage shouldn't be glitching into a structure. If a structure is built the foliage below should be removed". On by
   // default; viewer --keep-decor-under-structures: off (they stand on inside the buildings, as before).
   bool clearUnderStructures = true;
+  // [treeground] Each tree of a group on the ground under its own trunk (MeshRenderer::landAt); viewer --rigid-tree-groups: off.
+  // Set before the first frame (the squares filled already keep what they have).
+  bool treesOnGround = true;
   // Battle scars (decals.h, Decals::battleScars): the scorches and craters of the fighting stay on the ground,
   // weathering, up to a most for cost. Off by default (the game's own times).
   bool battleScars = false;
