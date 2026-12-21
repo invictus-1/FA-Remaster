@@ -462,7 +462,7 @@ class ModelCache {
   // prepared on the device; Build takes each by those inputs (a key of them all) and finishes its buffers, and makes any it
   // does not find as before. `what`, `base`, `stem`: as Build's. The levels' sources are `sources`, or where `blueprint` is
   // named those ReadSources reads from it (a remastered wreck's: with its first mesh `first`, as RemasteredWreck has them).
-  // A wreck's textures named by its blueprint are listed for the frames' thread to make ahead (MeshesTextures).
+  // Those of a wreck's textures it takes from its blueprint are listed for the frames' thread to make ahead (MeshesTextures).
   struct MeshJob {
     std::string what, base, stem;
     std::vector<LodSource> sources;
@@ -506,6 +506,10 @@ class ModelCache {
   // [hitches] A unit's model's files (its levels' meshes and textures, the remastered ones too: Prefetch's list); whether
   // that model is made already
   std::vector<std::string> UnitFiles(const std::string& unitId);
+  // [ownskins] The start of the names of a remastered model's own textures ("/preview/<id>/textures/<id>_lab_"); and of the
+  // textures a level's blueprint names those Build draws with (all of ours being readable), where `lab` is that start ("": the level has none of ours).
+  std::string OwnLab(const BuildPlan& plan) const;
+  void NamedTextures(const LodSource& s, const std::string& lab, std::vector<std::string>* out) const;
   bool UnitMade(const std::string& unitId);
   struct Ahead {           // [hitches] (ReadAheadUpgrade; [spikes] MakeAhead)
     std::string of, path;  // the unit kind that appeared, its blueprint file (empty: asked for itself, MakeAhead)
