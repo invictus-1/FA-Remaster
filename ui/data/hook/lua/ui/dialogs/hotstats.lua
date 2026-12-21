@@ -55,7 +55,7 @@ do
 
     -- Army Value (Mass): a graph of the list (page_graph's info_dialog), and its values (return_value, which the
     -- graph asks for every entry of the history and the final score)
-    RemasterArmyValueGraph = { name = "Army Value (Mass)", path = { "general", "built", "mass", remaster = 'armyvalue' }, key = 61 }
+    RemasterArmyValueGraph = { name = LOC("Army Value (Mass)"), path = { "general", "built", "mass", remaster = 'armyvalue' }, key = 61 }
     function return_value(periode, player, path)
         if path and path.remaster == 'armyvalue' then
             local built = RemasterGame.return_value(periode, player, { "general", "built", "mass" })
@@ -122,11 +122,11 @@ do
         if not rawget(_G, 'moho64ui_WatchMoment') then return false end
         if RemasterMoments.asking and not IsDestroyed(RemasterMoments.asking) then return true end
         RemasterMoments.asking = UIUtil.QuickDialog(GetFrame(0),
-            "Watch this moment in the replay?\n" .. text .. "\nThe score screen is left for it.",
+            string.format(LOC("Watch this moment in the replay?\n%s\nThe score screen is left for it."), text),
             "<LOC _Yes>", function()
                 local ok, why = moho64ui_WatchMoment(m.tick, text)
                 if not ok then
-                    UIUtil.ShowInfoDialog(GetFrame(0), "The replay cannot be opened: " .. tostring(why) .. ".", "<LOC _Ok>")
+                    UIUtil.ShowInfoDialog(GetFrame(0), string.format(LOC("The replay cannot be opened: %s."), tostring(why)), "<LOC _Ok>")
                 end
             end,
             "<LOC _No>", nil, nil, nil, true, { escapeButton = 2, enterButton = 1, worldCover = false })
@@ -178,7 +178,7 @@ do
             if event.Type == 'MouseEnter' then
                 RemasterMoments.hover = text
                 -- (with the host's moho64ui_WatchMoment a click opens the replay there: the tip says so)
-                Tooltip.CreateMouseoverDisplay(self, { text = rawget(_G, 'moho64ui_WatchMoment') and (text .. "  (click: watch it in the replay)") or text }, 0, false, nil, true)
+                Tooltip.CreateMouseoverDisplay(self, { text = rawget(_G, 'moho64ui_WatchMoment') and (text .. "  " .. LOC("(click: watch it in the replay)")) or text }, 0, false, nil, true)
                 return true
             elseif event.Type == 'MouseExit' then
                 RemasterMoments.hover = false
@@ -291,7 +291,7 @@ do
                     end
                     if info.scanning then
                         local share = info.ticks > 0 and math.min(99, math.floor(100 * info.scanned / math.max(1, info.ticks))) or 0
-                        mine.status = "Finding the game's moments " .. share .. "%"
+                        mine.status = string.format(LOC("Finding the game's moments %d%%"), share)
                     else
                         mine.status = ""
                         mine.done = true

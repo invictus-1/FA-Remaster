@@ -252,7 +252,7 @@ local function Filter(text)
     end)
     local console = ConsoleLine(query)
     if console then
-        table.insert(rows, { kind = 'line', id = 'line', name = query, detail = "runs as typed" })
+        table.insert(rows, { kind = 'line', id = 'line', name = query, detail = LOC("runs as typed") })
     end
     for _, e in found do
         if table.getn(rows) >= maxRows then break end
@@ -278,7 +278,7 @@ end
 local function DetailOf(e)
     if e.kind == 'action' then return e.category end
     if e.kind == 'option' then
-        local where = "Options > " .. e.tab .. (e.section and (" > " .. e.section) or "")
+        local where = LOC("<LOC _Options>") .. " > " .. e.tab .. (e.section and (" > " .. e.section) or "")
         if e.value then return where .. "  |  " .. e.value end
         return where
     end
@@ -307,9 +307,9 @@ local function ShowRows()
             local right = panelWidth - 2 * pad - 10
             local keyWidth = 0
             if e.kind == 'action' then
-                row.key:SetText(e.keyText or "no key")
+                row.key:SetText(e.keyText or LOC("no key"))
                 row.key:SetColor(e.keyText and keyColor or dimColor)
-                keyWidth = row.key:GetStringAdvance(e.keyText or "no key")
+                keyWidth = row.key:GetStringAdvance(e.keyText or LOC("no key"))
                 row.keyBack.Width:Set(keyWidth + 14)
                 row.keyBack:SetHidden(not e.keyText)
                 row.key:Show()
@@ -338,14 +338,14 @@ local function ShowRows()
     local shown = table.getn(rows)
     c.empty:SetHidden(shown > 0)
     if State.query == "" then
-        c.empty:SetText(table.getn(recent) > 0 and "" or "Type to search the console, the key actions and the options")
-        c.countText:SetText(shown > 0 and "Recently run" or "")
+        c.empty:SetText(table.getn(recent) > 0 and "" or LOC("Type to search the console, the key actions and the options"))
+        c.countText:SetText(shown > 0 and LOC("Recently run") or "")
     elseif State.count == 0 then
-        c.empty:SetText("Nothing matches")
+        c.empty:SetText(LOC("Nothing matches"))
         c.countText:SetText("")
     else
         c.empty:SetText("")
-        c.countText:SetText(State.count == 1 and "1 match" or (State.count .. " matches"))
+        c.countText:SetText(State.count == 1 and LOC("1 match") or string.format(LOC("%d matches"), State.count))
     end
     -- the panel's height follows its rows (at least one row's room for the empty line)
     local listHeight = math.max(shown, 1) * rowHeight
@@ -376,7 +376,7 @@ local function SetResult(text)
         Fit(Controls.footer, State.result, panelWidth - 2 * pad - 160)
         Controls.footer:SetColor(UIUtil.consoleFGColor() or 'ffffffff')
     else
-        Controls.footer:SetText("Up / Down choose    Enter run    Tab complete    Esc close")
+        Controls.footer:SetText(LOC("Up / Down choose    Enter run    Tab complete    Esc close"))
         Controls.footer:SetColor(dimColor)
     end
 end
@@ -478,7 +478,7 @@ local function Make()
     title:DisableHitTest()
     local keyHint = UIUtil.CreateText(panel, "", 12, UIUtil.bodyFont)
     local ownKey = import("/lua/keymap/keymapper.lua").GetKeyLookup()['remaster_palette']
-    keyHint:SetText(ownKey and (KeyName(ownKey) .. " opens and closes it") or "")
+    keyHint:SetText(ownKey and (string.format(LOC("%s opens and closes it"), KeyName(ownKey))) or "")
     keyHint:SetColor(dimColor)
     LayoutHelpers.AtRightTopIn(keyHint, panel, pad, pad)
     keyHint:DisableHitTest()

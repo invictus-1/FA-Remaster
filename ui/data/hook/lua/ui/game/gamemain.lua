@@ -26,7 +26,7 @@ RemasterFirstStart = { state = 'off', steps = {} }
 
 local remasterCheckKey = 'remaster_first_start_check'
 local remasterBudgetMs = 1000 / 60
-local remasterLevelNames = { [0] = "Off", "Low", "Medium", "High", "Ultra", "Custom" }
+local remasterLevelNames = --[[ [texts] ]] { [0] = "Off", "Low", "Medium", "High", "Ultra", "Custom" }
 
 local function RemasterLog(text)
     LOG("FA Remastered: the first-start graphics check: " .. text)
@@ -75,21 +75,21 @@ local function RemasterLower(ms)
     end
     local named = logic.GetCurrent().remaster_preset
     local changed = {}
-    if rayTracingOff then table.insert(changed, "Ray Tracing is now off") end
+    if rayTracingOff then table.insert(changed, LOC("Ray Tracing is now off")) end
     if level then
         if named == level then
-            table.insert(changed, "the Remastered Preset is at " .. remasterLevelNames[level])
+            table.insert(changed, string.format(LOC("the Remastered Preset is at %s"), LOC(remasterLevelNames[level])))
         else
-            table.insert(changed, "the remastered looks are lowered to the " .. remasterLevelNames[level] .. " level")
+            table.insert(changed, string.format(LOC("the remastered looks are lowered to the %s level"), LOC(remasterLevelNames[level])))
         end
     end
-    local text = "To keep the game smooth, " .. table.concat(changed, " and ") .. ". "
+    local text = string.format(LOC("To keep the game smooth, %s."), table.concat(changed, " " .. LOC("and") .. " ")) .. " "
     if ms > remasterBudgetMs then
-        text = text .. string.format("Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster. ", ms)
+        text = text .. string.format(LOC("Your graphics card still takes %.0f ms a frame: Render Scale in Options > Remastered can make it faster."), ms) .. " "
     else
-        text = text .. string.format("Your graphics card now takes %.0f ms a frame. ", ms)
+        text = text .. string.format(LOC("Your graphics card now takes %.0f ms a frame."), ms) .. " "
     end
-    text = text .. "Options > Remastered changes it back."
+    text = text .. LOC("Options > Remastered changes it back.")
     RemasterFirstStart.note = text
     RemasterFirstStart.state = 'lowered'
     RemasterLog(text)
@@ -120,8 +120,9 @@ function RemasterFirstStartCheck()
     end
     while IsNISMode() do WaitSeconds(0.5) end
     local recommended = (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}).remaster_first_start_advice == 2
-    local text = string.format("%s takes %.0f ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.",
-        recommended and "Even with the recommended settings, your graphics card still" or "Your graphics card", ms)
+    local text = string.format(recommended and LOC("Even with the recommended settings, your graphics card still takes %.0f ms a frame; 60 frames a second need under 16.7.")
+        or LOC("Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7."), ms) .. " " ..
+        LOC("Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.")
     RemasterFirstStart.question = text
     RemasterFirstStart.state = 'asking'
     RemasterLog(string.format("the card takes %.2f ms a frame: asking", ms))
@@ -246,7 +247,7 @@ RemasterLoadLine = { text = "", looks = 0, step = "", stepSeen = {} }
 
 -- The load's steps as the host numbers them (moho64ui_LoadStep; ui/user/user_state.h Config::loadStep), in a
 -- player's words.
-RemasterLoadSteps = {
+RemasterLoadSteps = {  -- [texts]
     "reading the units and weapons",
     "setting up the battlefield",
     "preparing the interface",
@@ -258,7 +259,7 @@ RemasterLoadSteps = {
 function RemasterLoadStepText(step)
     local name = RemasterLoadSteps[step or 0]
     if not name then return "" end
-    return "Loading (" .. step .. " of " .. table.getn(RemasterLoadSteps) .. "): " .. name
+    return string.format(LOC("Loading (%d of %d): %s"), step, table.getn(RemasterLoadSteps), LOC(name))
 end
 
 
@@ -266,10 +267,10 @@ end
 -- look before (`before`) and the seconds the load has lasted; "" for no line.
 function RemasterLoadLineText(work, before, waited)
     if work and (work.compiling > 0 or work.compiled ~= before) and work.compiled + work.compiling > 0 then
-        return "Preparing graphics (once after an install or an update): " .. work.compiled .. " shaders so far"
+        return string.format(LOC("Preparing graphics (once after an install or an update): %d shaders so far"), work.compiled)
     end
     if waited >= 12 then
-        return "Preparing graphics for this PC: the first game after an install or an update takes longer"
+        return LOC("Preparing graphics for this PC: the first game after an install or an update takes longer")
     end
     return ""
 end

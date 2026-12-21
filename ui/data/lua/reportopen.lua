@@ -31,7 +31,7 @@ function RowText(file)
     local most = file.replay and 44 or 28
     if string.len(note) > most then note = string.sub(note, 1, most - 3) .. "..." end
     if note ~= "" then text = text .. " - " .. note end
-    if not file.replay then text = text .. " - no game in it" end
+    if not file.replay then text = text .. " - " .. LOC("no game in it") end
     return text
 end
 
@@ -120,13 +120,13 @@ function Open(name, menu)
     State.last, State.why, State.launched = file or false, why or false, false
     if not file then
         LOG("moho64ui: a report not opened: " .. tostring(name) .. " (" .. tostring(why) .. ")")
-        Box("The report could not be opened:", name, tostring(why))
+        Box(LOC("The report could not be opened:"), name, tostring(why))
         return false
     end
     if not LaunchReplaySession(file) then
         State.why = "the replay did not start"
-        Box("The report's game could not be started:", name,
-            "Its record was taken out of the report, but the game would not play it (the log says why). The game may need a map or a mod that is not installed here.")
+        Box(LOC("The report's game could not be started:"), name,
+            LOC("Its record was taken out of the report, but the game would not play it (the log says why). The game may need a map or a mod that is not installed here."))
         return false
     end
     State.launched = true
@@ -142,8 +142,9 @@ function Choose(menu)
     files = files or {}
     State.files = files
     if table.getn(files) == 0 then
-        return Box("No report was found " .. (place and "in " .. place .. "." or "on your Desktop."), "",
-            "A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes " .. (place and "into that folder" or "onto the Desktop") .. ". Put one there to open it.")
+        return Box(place and string.format(LOC("No report was found in %s."), place) or LOC("No report was found on your Desktop."), "",
+            place and LOC("A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes into that folder. Put one there to open it.")
+                or LOC("A report is the file remaster_report_<date>_<time>.zip that Report a Problem writes onto the Desktop. Put one there to open it."))
     end
     local rows = {}
     for i, file in files do
@@ -151,7 +152,7 @@ function Choose(menu)
         local name = file.name
         table.insert(rows, { text = RowText(file), onClick = file.replay and function() Open(name, menu) end or nil })
     end
-    return Box(place and "Open a report from " .. place .. ":" or "Open a report from your Desktop:", "", "Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there.", rows)
+    return Box(place and string.format(LOC("Open a report from %s:"), place) or LOC("Open a report from your Desktop:"), "", LOC("Click a report to watch its game: it starts 30 seconds before the moment the problem was reported, paused there."), rows)
 end
 
 -- In a replay's first frame (ui/data/hook/lua/ui/game/gamemain.lua): when this replay is the report opened last, it

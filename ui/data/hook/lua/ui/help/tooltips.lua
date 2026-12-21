@@ -14,21 +14,21 @@ Tooltips['options_tab_defaults'] = {
 -- GetAITypes); without these our AIs showed "No Description". The four skills follow the engine's difficulty knobs
 -- (fa-remaster/docs/ai-architecture.md 2.6: all with fair intel; the cheating twins add the lobby's AI cheat options).
 do
-    local skills = {
-        recruit = { 'Recruit', 'Slow to react, gives few orders at a time, uses no micro and makes human-looking mistakes. For learning the game.' },
-        veteran = { 'Veteran', 'Reacts in a few seconds, keeps a sound economy and fights with some micro. A relaxed game.' },
-        commander = { 'Commander', 'Quick to react, keeps its economy tight and uses most of its micro. A real fight.' },
-        supreme = { 'Supreme Commander', 'The fastest reactions, every micro skill and a tight opening: our AI at its best, still with fair intel.' },
+    local skills = {  -- [texts]
+        recruit = { 'Remastered AI: Recruit', 'Remastered AIx: Recruit', 'Slow to react, gives few orders at a time, uses no micro and makes human-looking mistakes. For learning the game.' },
+        veteran = { 'Remastered AI: Veteran', 'Remastered AIx: Veteran', 'Reacts in a few seconds, keeps a sound economy and fights with some micro. A relaxed game.' },
+        commander = { 'Remastered AI: Commander', 'Remastered AIx: Commander', 'Quick to react, keeps its economy tight and uses most of its micro. A real fight.' },
+        supreme = { 'Remastered AI: Supreme Commander', 'Remastered AIx: Supreme Commander', 'The fastest reactions, every micro skill and a tight opening: our AI at its best, still with fair intel.' },
     }
-    local settings = ' Its personality, aggression, economy and teacher mode: "Remastered AI Settings..." in the slot\'s list.'
+    local settings = ' ' .. LOC('Its personality, aggression, economy and teacher mode: "Remastered AI Settings..." in the slot\'s list.')
     for key, s in skills do
         Tooltips['aitype_remastered_' .. key] = {
-            title = 'Remastered AI: ' .. s[1],
-            description = s[2] .. ' Sees only what its units see.' .. settings,
+            title = s[1],
+            description = LOC(s[3]) .. ' ' .. LOC('Sees only what its units see.') .. settings,
         }
         Tooltips['aitype_remastered_' .. key .. '_cheat'] = {
-            title = 'Remastered AIx: ' .. s[1],
-            description = s[2] .. ' Cheats: the lobby\'s AI options give it more resources and faster building.' .. settings,
+            title = s[2],
+            description = LOC(s[3]) .. ' ' .. LOC('Cheats: the lobby\'s AI options give it more resources and faster building.') .. settings,
         }
     end
 end

@@ -332,6 +332,27 @@ ForkThread(function()
         check("and the program's looks (the sliders' preview is taken back)", tostring(moho64ui_Looks().sharpen), "0")
     end
 
+    -- words longer than the English (2026-12-21): each label gets a smaller size until it fits, one that fits keeps its own
+    if rawget(_G, 'RemasterTextsForTests') then
+        RemasterTextsForTests({ ["Remastered"] = "Neuauflage des Spiels", ["Tab Defaults"] = "Voreinstellungen hier", ["Low Latency"] = "Verzoegerungsarme Ausgabe aller Bilder auf dem Schirm" })
+        local long, d3 = Open()
+        Button(long, 'remaster'):OnClick()
+        local wide = {}
+        local function Fits(label, room)
+            if label.Width() > room then table.insert(wide, label:GetText() .. " " .. label.Width() .. "/" .. room) end
+        end
+        for _, b in long do Fits(b.label, b.Width() - 12) end
+        Fits(d3.remasterTabDefaults.label, d3.remasterTabDefaults.Width() - 20)
+        d3.remasterLitTab:ApplyFunction(function(control) if control.GetText then Fits(control, long[1].Width() - 12) end end)
+        local latency = Row('remaster_low_latency')
+        check("the long title's row is there", latency and latency._label:GetText(), "Verzoegerungsarme Ausgabe aller Bilder auf dem Schirm")
+        if latency then Fits(latency._label, import('/lua/maui/layouthelpers.lua').ScaleNumber(316)) end
+        check("longer words: tabs, the lit tab, Tab Defaults and a title fit", table.concat(wide, ", "), "")
+        check("the long name in a smaller size", Button(long, 'remaster').label._font._pointsize() < Button(long, 'sound').label._font._pointsize(), true)
+        d3.cancelBtn:OnClick()
+        RemasterTextsForTests(nil)
+    end
+
     -- left open for a picture
     if case then
         buttons, dialog = Open()

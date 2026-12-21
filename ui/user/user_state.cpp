@@ -12,6 +12,7 @@
 #include "user/keymap.h"
 #include "user/events.h"
 #include "user/notices.h"
+#include "user/translation.h"
 #include "user/retest.h"
 
 #include "core/log.h"
@@ -289,6 +290,7 @@ UserState::UserState(Vfs* vfs, Config config) : config_(std::move(config)) {
   RegisterUserClasses(L);
   RegisterPrefsBindings(L);
   RegisterNoticeBindings(L);
+  RegisterTranslationBindings(L);
   RegisterEventBindings(L);
   RegisterCardMemoryBindings(L);
   RegisterReportBindings(L);

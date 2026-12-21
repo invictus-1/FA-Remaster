@@ -75,7 +75,7 @@ local function ShowMoment(own)
     local c = Controls
     if not c.timeSlider then return end
     c.timeSlider:SetValue(moment.hour)
-    c.timeText:SetText(own and own < 0 and "Map's light" or HourText(moment.hour))
+    c.timeText:SetText(own and own < 0 and LOC("Map's light") or HourText(moment.hour))
     c.weather:SetItem(moment.weather + 1)
     c.strengthSlider:SetValue(moment.strength)
     c.strengthText:SetText(Percent(moment.strength))
@@ -89,8 +89,8 @@ local function ReadMoment()
     return now.hour
 end
 local function FocusText(focus)
-    if focus and focus > 0 then return string.format("%.0f away (clicked)", focus) end
-    return "Auto (click the world to focus)"
+    if focus and focus > 0 then return string.format(LOC("%.0f away (clicked)"), focus) end
+    return LOC("Auto (click the world to focus)")
 end
 
 local function MakePanel()
@@ -114,7 +114,7 @@ local function MakePanel()
 
     -- Time of Day: 0 .. 24 h (the picture's own; Game's Own gives the game's hour and weather back)
     local own = ReadMoment()
-    Label(panel, "Time of Day", top)
+    Label(panel, LOC("Time of Day"), top)
     c.timeSlider, c.timeText = RowSlider(panel, top, 0, 24)
     c.timeSlider.OnValueChanged = function(self, value) c.timeText:SetText(HourText(value)) end
     local function hourSet(self, value)
@@ -126,7 +126,7 @@ local function MakePanel()
     top = top + rowHeight
 
     -- Weather: the renderer's kinds, and how hard it is
-    Label(panel, "Weather", top)
+    Label(panel, LOC("Weather"), top)
     local kinds = {}
     for i, name in state.weatherKinds do kinds[i] = Capitalised(name) end
     c.weather = RowCombo(panel, top, kinds, moment.weather + 1)
@@ -134,14 +134,14 @@ local function MakePanel()
         moment.weather = index - 1
         GiveMoment()
     end
-    c.gameOwn = SmallButton(panel, "Game's Own")
+    c.gameOwn = SmallButton(panel, LOC("Game's Own"))
     LayoutHelpers.AtLeftTopIn(c.gameOwn, panel, labelWidth + sliderWidth + 12, top + 2)
     c.gameOwn.OnClick = function(self)
         moho64ui_PhotoModeSet({ gameOwn = true })
         ShowMoment(ReadMoment())
     end
     top = top + rowHeight
-    Label(panel, "Weather Strength", top)
+    Label(panel, LOC("Weather Strength"), top)
     c.strengthSlider, c.strengthText = RowSlider(panel, top, 0, 1)
     c.strengthSlider.OnValueChanged = function(self, value) c.strengthText:SetText(Percent(value)) end
     local function strengthSet(self, value)
@@ -154,11 +154,11 @@ local function MakePanel()
     ShowMoment(own)
 
     -- Lens: depth of field, its strength, its aperture ("Blur Depth": f/1.4 shallow .. f/22 nearly all sharp), the focus
-    Label(panel, "Lens", top)
-    c.lens = RowCombo(panel, top, { "Off", "On" }, state.lens.on and 2 or 1)
+    Label(panel, LOC("Lens"), top)
+    c.lens = RowCombo(panel, top, { LOC("Off"), LOC("On") }, state.lens.on and 2 or 1)
     c.lens.OnClick = function(self, index) moho64ui_PhotoModeSet({ lens = index == 2 }) end
     top = top + rowHeight
-    Label(panel, "Lens Strength", top)
+    Label(panel, LOC("Lens Strength"), top)
     c.lensStrengthSlider, c.lensStrengthText = RowSlider(panel, top, 0, 1)
     c.lensStrengthSlider.OnValueChanged = function(self, value) c.lensStrengthText:SetText(Percent(value)) end
     local function lensStrengthSet(self, value) moho64ui_PhotoModeSet({ lensStrength = value }) end
@@ -166,7 +166,7 @@ local function MakePanel()
     c.lensStrengthSlider.OnValueSet = lensStrengthSet
     c.lensStrengthSlider:SetValue(state.lens.strength)
     top = top + rowHeight
-    Label(panel, "Blur Depth", top)
+    Label(panel, LOC("Blur Depth"), top)
     c.depthSlider, c.depthText = RowSlider(panel, top, 0, 1)
     c.depthSlider.OnValueChanged = function(self, value) c.depthText:SetText(string.format("f/%.1f", FNumberAt(value))) end
     local function depthSet(self, value) moho64ui_PhotoModeSet({ fNumber = FNumberAt(value) }) end
@@ -174,16 +174,16 @@ local function MakePanel()
     c.depthSlider.OnValueSet = depthSet
     c.depthSlider:SetValue(PlaceOfFNumber(state.lens.fNumber))
     top = top + rowHeight
-    Label(panel, "Focus", top)
+    Label(panel, LOC("Focus"), top)
     c.focusText = UIUtil.CreateText(panel, FocusText(state.lens.focus), 14, UIUtil.bodyFont)
     LayoutHelpers.AtLeftTopIn(c.focusText, panel, labelWidth, top + 7)
-    c.autoFocus = SmallButton(panel, "Auto Focus")
+    c.autoFocus = SmallButton(panel, LOC("Auto Focus"))
     LayoutHelpers.AtLeftTopIn(c.autoFocus, panel, labelWidth + sliderWidth + 12, top + 2)
     c.autoFocus.OnClick = function(self) moho64ui_PhotoModeSet({ focus = "auto" }) end
     top = top + rowHeight
 
     -- Photo Size: 1x .. 4x the screen's
-    Label(panel, "Photo Size", top)
+    Label(panel, LOC("Photo Size"), top)
     local sizes = {}
     for k = 1, 4 do sizes[k] = string.format("%dx  (%d x %d)", k, k * state.width, k * state.height) end
     c.size = RowCombo(panel, top, sizes, state.size)
@@ -195,7 +195,7 @@ local function MakePanel()
     LayoutHelpers.AtLeftTopIn(c.take, panel, 0, top)
     c.take.OnClick = function(self)
         local ok, why = moho64ui_PhotoModeTake()
-        if not ok then c.note:SetText("No photo: " .. tostring(why)) end
+        if not ok then c.note:SetText(string.format(LOC("No photo: %s"), tostring(why))) end
     end
     local barBack = Bitmap(panel)
     barBack:SetSolidColor('ff202830')
@@ -217,9 +217,9 @@ local function MakePanel()
 
     -- the keys
     local help = {
-        "W A S D or the arrow keys: move    R F or the wheel: up, down",
-        "Q E: roll    Shift: faster    Right drag: turn    Left click: focus",
-        "H: hide this panel    Esc: leave the photo mode",
+        LOC("W A S D or the arrow keys: move    R F or the wheel: up, down"),
+        LOC("Q E: roll    Shift: faster    Right drag: turn    Left click: focus"),
+        LOC("H: hide this panel    Esc: leave the photo mode"),
     }
     for i, line in help do
         local text = UIUtil.CreateText(panel, line, 12, UIUtil.bodyFont)

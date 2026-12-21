@@ -25,8 +25,8 @@ function Load(mods)
                         and type(e.leftOut.uid) == 'string' and type(e.kept.uid) == 'string' then
                         table.insert(out, {
                             id = e.id, always = e.always == true, fix = tostring(mod.name or ""),
-                            leftOut = { uid = e.leftOut.uid, mod = tostring(e.leftOut.mod or "another mod"), unit = tostring(e.leftOut.unit or e.id) },
-                            kept = { uid = e.kept.uid, mod = tostring(e.kept.mod or "another mod"), unit = tostring(e.kept.unit or e.id) },
+                            leftOut = { uid = e.leftOut.uid, mod = tostring(e.leftOut.mod or LOC("another mod")), unit = tostring(e.leftOut.unit or e.id) },
+                            kept = { uid = e.kept.uid, mod = tostring(e.kept.mod or LOC("another mod")), unit = tostring(e.kept.unit or e.id) },
                         })
                     end
                 end
@@ -62,7 +62,7 @@ function NoteFor(uid, entries)
             elseif e.always then
                 table.insert(o.never, e.leftOut.unit)
             else
-                table.insert(o.there, e.kept.unit .. (e.kept.unit ~= e.leftOut.unit and (" (instead of " .. e.leftOut.unit .. ")") or ""))
+                table.insert(o.there, e.kept.unit .. (e.kept.unit ~= e.leftOut.unit and (" " .. string.format(LOC("(instead of %s)"), e.leftOut.unit)) or ""))
             end
         end
     end
@@ -71,15 +71,16 @@ function NoteFor(uid, entries)
     for _, other in order do
         local o = others[other]
         if other == 'game' then
-            table.insert(lines, "FA Remastered: " .. o.count .. (o.count == 1 and " unit of this mod is one of the game's own, changed. The game's version is used: " or " units of this mod are the game's own, changed. The game's versions are used: ")
-                .. Names(table.getn(o.never) > 0 and o.never or o.there))
+            table.insert(lines, "FA Remastered: " .. (o.count == 1 and LOC("1 unit of this mod is one of the game's own, changed. The game's version is used:")
+                or string.format(LOC("%d units of this mod are the game's own, changed. The game's versions are used:"), o.count)) .. " " .. Names(table.getn(o.never) > 0 and o.never or o.there))
             continue
         end
-        table.insert(lines, "FA Remastered: " .. o.count .. (o.count == 1 and " unit of this mod is" or " units of this mod are") .. " also in " .. o.mod
-            .. ". With both mods on, one version of each is used, the stronger or newer one:")
-        if table.getn(o.here) > 0 then table.insert(lines, "- " .. table.getn(o.here) .. " from this mod: " .. Names(o.here)) end
-        if table.getn(o.there) > 0 then table.insert(lines, "- " .. table.getn(o.there) .. " from " .. o.mod .. ": " .. Names(o.there)) end
-        if table.getn(o.never) > 0 then table.insert(lines, "- always left out of this mod: " .. Names(o.never)) end
+        table.insert(lines, "FA Remastered: " .. (o.count == 1 and string.format(LOC("1 unit of this mod is also in %s."), o.mod)
+            or string.format(LOC("%d units of this mod are also in %s."), o.count, o.mod)) .. " " ..
+            LOC("With both mods on, one version of each is used, the stronger or newer one:"))
+        if table.getn(o.here) > 0 then table.insert(lines, string.format(LOC("- %d from this mod: %s"), table.getn(o.here), Names(o.here))) end
+        if table.getn(o.there) > 0 then table.insert(lines, string.format(LOC("- %d from %s: %s"), table.getn(o.there), o.mod, Names(o.there))) end
+        if table.getn(o.never) > 0 then table.insert(lines, string.format(LOC("- always left out of this mod: %s"), Names(o.never))) end
     end
     return table.concat(lines, "\n")
 end
@@ -102,10 +103,10 @@ function Short(uid, entries)
             end
         end
     end
-    local kept = game > 0 and (game .. (game == 1 and " unit" or " units") .. " left to the game") or nil
+    local kept = game > 0 and (game == 1 and LOC("1 unit left to the game") or string.format(LOC("%d units left to the game"), game)) or nil
     if count == 0 then return kept end
-    return (kept and kept .. ", " or "") .. count .. (count == 1 and " unit" or " units") .. " shared with " .. first
-        .. (others > 1 and (" and " .. (others - 1) .. (others == 2 and " other mod" or " other mods")) or "")
+    return (kept and kept .. ", " or "") .. (count == 1 and string.format(LOC("1 unit shared with %s"), first) or string.format(LOC("%d units shared with %s"), count, first))
+        .. (others == 2 and " " .. LOC("and 1 other mod") or others > 2 and " " .. string.format(LOC("and %d other mods"), others - 1) or "")
 end
 
 -- A mod's description with the note under it (the description alone when there is nothing to say).
