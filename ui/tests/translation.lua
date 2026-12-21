@@ -78,14 +78,26 @@ ForkThread(function()
     check("a web address: refused", One("Hello", "Hallo https://example.com"), false)
     -- (2026-12-21, a fresh read: these came through though the notes said that such are refused)
     local function U(c)
-        if c < 2048 then return string.char(192 + math.floor(c / 64), 128 + math.mod(c, 64)) end
-        return string.char(224 + math.floor(c / 4096), 128 + math.mod(math.floor(c / 64), 64), 128 + math.mod(c, 64))
+        local function part(n) return 128 + math.mod(math.floor(c / n), 64) end
+        if c < 2048 then return string.char(192 + math.floor(c / 64), part(1)) end
+        if c < 65536 then return string.char(224 + math.floor(c / 4096), part(64), part(1)) end
+        return string.char(240 + math.floor(c / 262144), part(4096), part(64), part(1))
     end
-    local taken = ""
-    for _, c in { 0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x180E, 0x2065, 0x206A, 0x206F, 0x2800, 0x3164, 0xFE0F, 0xFFA0, 0xFFF9 } do
-        if One("Hello", "Ha" .. U(c) .. "llo") then taken = taken .. string.format(" U+%04X", c) end
+    -- (the whole class, each character of it: Unicode's Default_Ignorable_Code_Point, the separators, Braille's empty cell, the anchors)
+    local taken, tried = "", 0
+    for _, r in { { 0xAD }, { 0x34F }, { 0x61C }, { 0x115F, 0x1160 }, { 0x17B4, 0x17B5 }, { 0x180B, 0x180F }, { 0x200B, 0x200F }, { 0x2028, 0x202E }, { 0x2060, 0x206F },
+        { 0x2800 }, { 0x3164 }, { 0xFE00, 0xFE0F }, { 0xFEFF }, { 0xFFA0 }, { 0xFFF0, 0xFFFB }, { 0x1BCA0, 0x1BCA3 }, { 0x1D173, 0x1D17A }, { 0xE0000, 0xE0FFF } } do
+        for c = r[1], r[2] or r[1] do
+            tried = tried + 1
+            if One("Hello", "Ha" .. U(c) .. "llo") and string.len(taken) < 200 then taken = taken .. string.format(" U+%04X", c) end
+        end
     end
-    check("fifteen more characters that show nothing: refused", taken, "")
+    check("every character that shows nothing (" .. tried .. " of them): refused", taken, "")
+    local refused = ""
+    for _, c in { 0xAE, 0x34E, 0x61B, 0x1161, 0x180A, 0x2010, 0x2027, 0x2030, 0x205E, 0x2070, 0x2801, 0x3131, 0x4E2D, 0xFE10, 0xFFA1, 0xFFFD, 0x1F600 } do
+        if not One("Hello", "Ha" .. U(c) .. "llo") then refused = refused .. string.format(" U+%04X", c) end
+    end
+    check("their neighbours, which one sees: taken", refused, "")
     check("wide blanks alone: refused", One("Hello", U(0x3000) .. U(0x3000) .. U(0xA0)), false)
     check("a wide blank between words: taken", One("Hello", "Ha" .. U(0x3000) .. "llo"), true)
     for _, address in { "discord.gg/abc", "evil.com", "Evil.Com/x", U(0xFF57) .. U(0xFF57) .. U(0xFF57) .. U(0xFF0E) .. "evil", "evil" .. U(0xFF0E) .. "com", "ab@cd", "@ab" } do

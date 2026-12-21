@@ -65,12 +65,18 @@ std::vector<std::string> Directives(std::string_view s) {
   return out;
 }
 
-// A character that shows nothing: a reader of the file would not see that it is there. (Zero-width ones, line and paragraph marks,
-// the soft hyphen, joiners, Hangul's and Braille's empty letters, variation selectors, notes' anchors, tags.)
+// A character that shows nothing: a reader of the file would not see that it is there. The whole class, not a list of known ones:
+// Unicode's Default_Ignorable_Code_Point (all that a program may leave undrawn, the places kept free for more of them too), the line
+// and paragraph separators, Braille's empty cell and the notes' anchors.
 bool Hidden(int32_t c) {
-  return c == 0x00AD || c == 0x034F || c == 0x061C || c == 0x115F || c == 0x1160 || c == 0x17B4 || c == 0x17B5 || (c >= 0x180B && c <= 0x180F) ||
-         (c >= 0x200B && c <= 0x200F) || c == 0x2028 || c == 0x2029 || (c >= 0x2060 && c <= 0x206F) || c == 0x2800 || c == 0x3164 ||
-         (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF || c == 0xFFA0 || (c >= 0xFFF0 && c <= 0xFFFB) || (c >= 0xE0000 && c <= 0xE0FFF);
+  static constexpr struct { int32_t first, last; } kNothingToSee[] = {
+      {0x00AD, 0x00AD}, {0x034F, 0x034F}, {0x061C, 0x061C}, {0x115F, 0x1160}, {0x17B4, 0x17B5}, {0x180B, 0x180F}, {0x200B, 0x200F},
+      {0x202A, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164}, {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFF8},
+      {0x1BCA0, 0x1BCA3}, {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF},
+      {0x2028, 0x2029}, {0x2800, 0x2800}, {0xFFF9, 0xFFFB}};
+  for (const auto& r : kNothingToSee)
+    if (c >= r.first && c <= r.last) return true;
+  return false;
 }
 
 // A blank of any width: a text of these alone is an empty place on the screen.
