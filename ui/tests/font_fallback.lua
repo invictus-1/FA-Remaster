@@ -103,6 +103,10 @@ if fontFiles then check("Wintermute's ascent is not Arial's at this size", rises
 -- A character no face of the game's has (Chinese) comes from a font of the system: two of them have ink and are not the
 -- same picture (a missing character is an empty box, one for all). With /nochinese (a system without such a font): the box.
 local wantChinese = not HasCommandLineArg("/nochinese")
+-- (nine letters hardly a font has first, as in odd names: they must not use up the questions for the Chinese ones)
+for _, odd in { "\225\172\128", "\225\175\128", "\225\176\128", "\234\166\132", "\234\175\128", "\225\168\160", "\234\164\138", "\234\164\176", "\225\179\169" } do
+    width(odd, "Arial")
+end
 for i, face in { "Zeroes Three", "Arial", "Arial Bold" } do
     local top = 400 + 100 * i
     local zhong, guo = text("\228\184\173", face, 100, top), text("\229\155\189", face, 500, top)

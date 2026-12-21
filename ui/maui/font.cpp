@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <set>
@@ -328,20 +329,38 @@ std::vector<SystemFile> SystemFilesFor(wchar_t ch, bool bold) {
   const unsigned c = static_cast<unsigned>(ch);
   const char* lang = c >= 0x3040 && c <= 0x30FF ? ":lang=ja" : c >= 0x1100 && c <= 0x11FF ? ":lang=ko" : c >= 0xAC00 && c <= 0xD7AF ? ":lang=ko"
                      : c >= 0x2E80 && c <= 0xFFEF ? ":lang=zh-cn" : "";
-  char command[300];  // (sorted only when a font has the character at all: the sorted list names every font)
-  std::snprintf(command, sizeof command, "[ -n \"$(fc-list ':charset=%x' file 2>/dev/null)\" ] && fc-match -s -f '%%{index}|%%{file}\\n' ':charset=%x%s%s' 2>/dev/null",
+  // (two lists of one shell: "+" the files that have the character, then every font of the system in the order it suits)
+  char command[300];
+  std::snprintf(command, sizeof command, "fc-list -f '+|%%{index}|%%{variable}|%%{file}\\n' ':charset=%x' 2>/dev/null; fc-match -s -f '%%{index}|%%{variable}|%%{file}\\n' ':charset=%x%s%s' 2>/dev/null",
                 c, c, lang, bold ? ":weight=200" : "");
+  std::set<std::string> having, varying;
+  std::vector<SystemFile> last;
   if (std::FILE* p = popen(command, "r")) {
     char line[1100];
     while (std::fgets(line, sizeof line, p)) {  // (read to its end: the program would be stopped in the middle otherwise)
       std::string s = line;
-      const size_t bar = s.find('|');
       while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-      if (bar == std::string::npos || bar + 1 >= s.size() || out.size() >= 12) continue;
-      out.push_back({s.substr(bar + 1), std::atoi(s.c_str()) & 0xFFFF});  // (above 16 bits: a variable font's named style)
+      const bool lists = s.rfind("+|", 0) == 0;
+      if (lists) s.erase(0, 2);
+      const size_t bar = s.find('|'), second = bar == std::string::npos ? bar : s.find('|', bar + 1);
+      if (second == std::string::npos) continue;
+      const std::string path = s.substr(second + 1);
+      const int index = std::atoi(s.c_str());
+      if (lists) {
+        having.insert(path);
+        // (fontconfig names a variable font several times: whole, as "True", and each named style by an index above 16 bits, one of
+        // them as plain 0 and "False": the file is known by any of its lines)
+        if ((index >> 16) != 0 || s.compare(bar + 1, 4, "True") == 0) varying.insert(path);
+        continue;
+      }
+      if (!having.count(path)) continue;
+      // A variable font is drawn in its first style only, often a thin one, and the newest kind cannot be read: such come last.
+      std::vector<SystemFile>& to = varying.count(path) ? last : out;
+      if (to.size() < 8) to.push_back({path, index & 0xFFFF});
     }
     pclose(p);
   }
+  out.insert(out.end(), last.begin(), last.end());
 #elif defined(__APPLE__)
   for (const char* name : {"Hiragino Sans GB", "STHeiti Medium", "Arial Unicode"})
     if (const std::string path = SystemFontFile(name); !path.empty()) out.push_back({path, 0});
@@ -354,7 +373,8 @@ std::vector<SystemFile> SystemFilesFor(wchar_t ch, bool bold) {
 
 // The system's face for a character neither the font nor the game's Arial has (Chinese, Japanese, Thai ...); null when there is none.
 // A face once found is asked first for the next character, so a text costs one question; after eight questions without an answer no
-// more are put (each starts a program).
+// more are put (each starts a program): eight for East Asia's letters and eight for the others, so that odd letters in a name do not
+// keep a Chinese text from its font.
 FileFont* SystemFace(wchar_t ch, bool bold, int size) {
   if (ch < 0x370 || (ch >= 0xD800 && ch <= 0xF8FF)) return nullptr;  // (Latin's: the game has them; halves of characters and private ones: nobody has them)
   struct Found {
@@ -365,7 +385,8 @@ FileFont* SystemFace(wchar_t ch, bool bold, int size) {
   static std::vector<Found> found;
   static std::map<std::pair<const unsigned char*, int>, FileFont> fonts;  // (the face's place in its file, the size)
   static std::set<std::pair<wchar_t, bool>> without;
-  static int unanswered = 0;
+  static int unansweredOf[2] = {0, 0};
+  int& unanswered = unansweredOf[(ch >= 0x2E80 && ch <= 0x9FFF) || (ch >= 0xAC00 && ch <= 0xD7AF) || (ch >= 0xFF00 && ch <= 0xFFEF) ? 1 : 0];
   auto at = [&](const Found& f) -> FileFont& {
     const auto key = std::make_pair(f.data + f.offset, size);
     auto it = fonts.find(key);
@@ -375,6 +396,8 @@ FileFont* SystemFace(wchar_t ch, bool bold, int size) {
   for (const Found& f : found)
     if (f.bold == bold && Has(at(f), ch)) return &at(f);
   if (unanswered >= 8 || without.count({ch, bold})) return nullptr;
+  const auto start = std::chrono::steady_clock::now();
+  auto took = [&] { return static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()); };
   for (const SystemFile& file : SystemFilesFor(ch, bold)) {
     int offset = 0;
     const size_t held = FontFiles().size();
@@ -382,6 +405,7 @@ FileFont* SystemFace(wchar_t ch, bool bold, int size) {
       stbtt_fontinfo info{};
       if (stbtt_InitFont(&info, data, offset) && stbtt_FindGlyphIndex(&info, static_cast<int>(ch)) != 0) {
         found.push_back({data, offset, bold});
+        Logf(LogLevel::Info, "moho64ui: U+%04X and its like are drawn from it (%d ms)", static_cast<unsigned>(ch), took());
         return &at(found.back());
       }
       FontFiles().resize(held);  // (not this one: its bytes let go)
@@ -389,7 +413,7 @@ FileFont* SystemFace(wchar_t ch, bool bold, int size) {
   }
   ++unanswered;
   without.insert({ch, bold});
-  Logf(LogLevel::Info, "moho64ui: no font of the system has the character U+%04X%s", static_cast<unsigned>(ch), unanswered == 8 ? "; no more are asked for" : "");
+  Logf(LogLevel::Info, "moho64ui: no font of the system has the character U+%04X (%d ms)%s", static_cast<unsigned>(ch), took(), unanswered == 8 ? "; no more of its kind are asked for" : "");
   return nullptr;
 }
 
