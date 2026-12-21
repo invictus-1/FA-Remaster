@@ -52,7 +52,7 @@ std::unique_ptr<ViewPrint> ViewPrint::FromEnvironment(Sim& sim, const std::strin
     Logf(LogLevel::Warning, "moho64: cannot open the view print's file %s", file.c_str());
     return nullptr;
   }
-  sim.collectEffects = sim.collectSounds = sim.collectShakes = true;
+  sim.collectEffects = sim.collectSounds = sim.collectShakes = sim.collectCopiedPoses = true;
   std::fprintf(p->out_, "# moho64 viewprint 1\n");
   return p;
 }
@@ -61,10 +61,10 @@ ViewPrint::~ViewPrint() {
   if (out_) std::fclose(out_);
 }
 
-void ViewPrint::Beat(const Sim& sim, uint32_t beat, const std::vector<EffectEvent>& effects,
+void ViewPrint::Beat(Sim& sim, uint32_t beat, const std::vector<EffectEvent>& effects,
                      const std::vector<SoundEvent>& sounds) {
   const auto t0 = std::chrono::steady_clock::now();
-  Hash fx, snd, shake, pose, beam;
+  Hash fx, snd, shake, pose, hide, wreck, beam, look;
   for (const EffectEvent& e : effects) {
     fx.I(e.kind);
     fx.U32(e.id);
@@ -107,16 +107,37 @@ void ViewPrint::Beat(const Sim& sim, uint32_t beat, const std::vector<EffectEven
     shake.F(e.minShakeAtRadius);
     shake.F(e.interval);
   }
+  auto bones = [](Hash& h, const std::vector<BonePose>& list) {
+    h.U64(list.size());
+    for (const BonePose& b : list) {
+      h.I(b.bone);
+      h.Fs(b.position);
+      h.Fs(b.orientation);
+    }
+  };
   std::vector<UnitPose> poses;
   UnitPoses(sim, &poses);
   for (const UnitPose& p : poses) {
     pose.U32(p.id);
-    pose.U64(p.bones.size());
-    for (const BonePose& b : p.bones) {
-      pose.I(b.bone);
-      pose.Fs(b.position);
-      pose.Fs(b.orientation);
-    }
+    bones(pose, p.bones);
+  }
+  std::vector<UnitHiddenBones> hidden;
+  HiddenBones(sim, &hidden);
+  for (const UnitHiddenBones& u : hidden) {
+    hide.U32(u.id);
+    hide.U64(u.bones.size());
+    for (int b : u.bones) hide.I(b);
+  }
+  std::vector<CopiedPose> copied;
+  CopiedPoses(sim, &copied);
+  for (const CopiedPose& c : copied) {
+    wreck.U32(c.entityId);
+    wreck.U32(c.unitId);
+    wreck.U32(c.beat);
+    wreck.U32(c.withUnitTransform);
+    wreck.Fs(c.position);
+    wreck.Fs(c.orientation);
+    bones(wreck, c.bones);
   }
   std::vector<BeamView> beams;
   BeamViews(sim, &beams);
@@ -128,10 +149,49 @@ void ViewPrint::Beat(const Sim& sim, uint32_t beat, const std::vector<EffectEven
     beam.Fs(b.start);
     beam.Fs(b.end);
   }
+  std::vector<UnitView> units;
+  UnitViews(sim, &units);
+  for (const UnitView& u : units) {
+    look.U32(u.id);
+    look.S(u.mesh);
+    look.U32(u.hasShield);
+    look.F(u.shieldRatio);
+    look.Fs(u.scrollPrev);
+    look.Fs(u.scroll);
+    look.U32(u.parent);
+  }
+  std::vector<ProjectileView> shells;
+  ProjectileViews(sim, &shells);
+  for (const ProjectileView& p : shells) {
+    look.U32(p.id);
+    look.U32(p.launcher);
+    look.I(p.muzzleBone);
+    look.Fs(p.previous);
+    look.U32(p.stepped);
+    look.Fs(p.size);
+    look.Fs(p.scaleVelocity);
+    look.U32(p.vizFocus | p.vizAllies << 8 | p.vizEnemies << 16 | static_cast<uint32_t>(p.vizNeutrals) << 24);
+    look.U32(p.stopped);
+  }
+  std::vector<EntityView> entities;
+  EntityViews(sim, &entities);
+  for (const EntityView& e : entities) {
+    look.U32(e.id);
+    look.U32(e.shield);
+    look.S(e.mesh);
+    look.Fs(e.position);
+    look.Fs(e.orientation);
+    look.Fs(e.scale);
+    look.F(e.drawScale);
+    look.U32(e.parent);
+    look.I(e.parentBone);
+    look.U32(e.vizFocus | e.vizAllies << 8 | e.vizEnemies << 16 | static_cast<uint32_t>(e.vizNeutrals) << 24);
+  }
   Hash total;
-  for (const Hash* h : {&fx, &snd, &shake, &pose, &beam}) total.U64(h->h);
+  for (const Hash* h : {&fx, &snd, &shake, &pose, &hide, &wreck, &beam, &look}) total.U64(h->h);
   std::fprintf(out_, "%u %u %016" PRIx64 " fx=%016" PRIx64 " snd=%016" PRIx64 " shake=%016" PRIx64 " pose=%016" PRIx64
-               " beam=%016" PRIx64 "\n", beat, sim.tick(), total.h, fx.h, snd.h, shake.h, pose.h, beam.h);
+               " hide=%016" PRIx64 " wreck=%016" PRIx64 " beam=%016" PRIx64 " look=%016" PRIx64 "\n", beat, sim.tick(), total.h,
+               fx.h, snd.h, shake.h, pose.h, hide.h, wreck.h, beam.h, look.h);
   ++beats_;
   effects_ += effects.size();
   sounds_ += sounds.size();
