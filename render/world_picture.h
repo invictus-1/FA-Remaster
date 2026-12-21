@@ -440,6 +440,11 @@ class WorldPicture {
   // less at 4K on Seton's, nearly every pixel within 2 of 255). The modern look only. Off: every layer read, as before. May be set at
   // any time. No player needs a switch; it is there to compare.
   void SetGroundLayersCut(bool on);
+  // [faraniso] The remastered ground's textures read with about this many samples at most along the line of sight (World::groundAniso):
+  // 0 (at first) the most, 16. 4, on an RTX 4090 at 4K (2026-12-21): the ground's pass 2.40 -> 2.27 ms in a low view, 0.02-0.05 ms
+  // less in the usual ones (with FSR 3 at 0.59: 0.05 and nothing), the picture the same but for some 200 of 8.3 million pixels. So
+  // little that it is worth a player's option only if a weak card shows more. The modern look only. May be set at any time.
+  void SetGroundAnisotropy(int taps);
   // [keepdefault] The particles kept on the card from frame to frame, only the newborn sent (Particles::keepOnCard): ON at
   // first (12-15: late in a big battle the frame's thread about 2 ms less, the card about 2.8 ms; the same picture). Off: all
   // that live sent each frame, as before. May be set at any time (the next frame gathers the other way).

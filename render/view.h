@@ -118,7 +118,8 @@ struct ViewConstants {
   float softShadows[4];
   // The temporal upscaler (fsr3.h, World::temporalUpscale): x what is added to the level of detail every
   // surface texture is read at (Sample, below), negative: read as for the screen's size and finer, since the
-  // frames laid over each other see between the pixels drawn (0 without it).
+  // frames laid over each other see between the pixels drawn (0 without it); y the ground's anisotropic taps at most
+  // (World::groundAniso; 0: the sampler's own).
   float temporal[4];
   // The sky from tables (sky.h, World::skyTables): x 1 when ComputedSky reads the sky's view table (kSkyTableSlot)
   // in place of the three fitted colours; y how much of it the clouds' grey takes, z that grey's brightness, w
