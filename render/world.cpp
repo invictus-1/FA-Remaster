@@ -2165,7 +2165,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   if (!sidePicture && !photo && !extraView) {  // [views] (a view besides the first: the first's time between frames)
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    frameSeconds_ = lastFrameAt_ > 0 ? static_cast<float>(std::clamp(now - lastFrameAt_, 0.001, 0.25)) : 1 / 60.0f;
+    // ([steadyrun] steadyFrames: an automatic run's frames are a 60th of a second each, for what goes by a frame's time too)
+    frameSeconds_ = !steadyFrames && lastFrameAt_ > 0 ? static_cast<float>(std::clamp(now - lastFrameAt_, 0.001, 0.25)) : 1 / 60.0f;
     lastFrameAt_ = now;
   }
   // [cloudkeep] what is kept of the frames before, by the time a frame took where it is shorter than a 60th of a second
@@ -2264,6 +2265,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width)) + temporalMipBias;
   else if (upscaleMipBias && sceneWidth < width)  // [upmip] (FSR 1: the textures read for the window's size too)
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width));
+  c.temporal[1] = groundAniso > 0 && look == Look::Modern ? static_cast<float>(groundAniso) : 0.0f;  // [faraniso] (the ground's taps at most)
   if (softShadows && look == Look::Modern) {  // (soft shadows: on, how the edges grow, how far casters are looked for, the widest edge)
     c.softShadows[0] = 1;
     c.softShadows[1] = sunSize;

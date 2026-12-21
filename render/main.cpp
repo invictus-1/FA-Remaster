@@ -831,6 +831,8 @@
 //           frame and brought up to the window's size from the frames before, at --fsr's share (without --fsr:
 //           the edges smoothed at the window's own size); sets --msaa 1. --fsr3-bias <n>: the textures' level of
 //           detail beyond the share's (World::temporalMipBias; 0 at first; AMD advises -1)
+// --ground-aniso n  [faraniso] the ground's layers read with at most n anisotropic taps (World::groundAniso; 0, the
+//           sampler's 16, unless given): the ground seen at a low angle a little softer, fewer taps
 // --fsr off|ultra|quality|balanced|performance  the scene drawn at 1/1.3, 1/1.5, 1/1.7 or 1/2 of the window's
 //           width and height and brought up to it by AMD's FSR 1 (upscale.h); or the share itself (0.25..1)
 // --lod-by-scene  [uplod] with an upscaler the models' levels of detail chosen by their size in the smaller picture, as
@@ -1055,7 +1057,8 @@
 // --frames N stops after N frames; with --screenshot the last frame is saved (for automatic checks).
 // --fixed-step  [wakes] with --frames and a game (--session, --sim): the game's clock moves on a 60th of a second each frame
 //           (waiting for the simulation where it is behind), not by the wall's clock, so that a picture after many frames
-//           is of the same beat in every run (to compare two builds' pictures of a game in motion)
+//           is of the same beat in every run (to compare two builds' pictures of a game in motion). [steadyrun] Running ahead
+//           to --tick, too: the same beats are shown on the way, so that the effects are the same in every run
 //
 // Mouse: wheel zooms at the pointer, middle button drags the ground, right button turns and tilts.
 // Keys: W A S D or the arrows move, L switches the look, H the shadows, I the strategic icons, F12 saves a screenshot,
@@ -1568,6 +1571,7 @@ struct Options {
   int selectAll = -1, selectAllEnd = 1 << 30;  // --select-all
   float shotLight = 1;                  // --shot-light
   int shots = 0;                        // --shots
+  int groundAniso = 0;                  // [faraniso] --ground-aniso
   int shotsFrom = 0;                    // --shots-from (none of --shots' pictures before this frame)
   float levelBand = -1;                 // --level-band (-1: the renderer's)
   std::string animate;                  // --animate: an .sca file of the game's
@@ -2382,6 +2386,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shader-cache") o->shaderCacheDir = v;
     else if (a == "--find") o->find = v;
     else if (a == "--shots") o->shots = atoi(v);
+    else if (a == "--ground-aniso") o->groundAniso = std::clamp(atoi(v), 0, 16);  // [faraniso]
     else if (a == "--shots-from") o->shotsFrom = atoi(v);
     else if (a == "--shot-light") o->shotLight = static_cast<float>(atof(v));  // how strong the light of shots in flight is (0: none; below 0: on and off by turns of 30 frames, to compare)
     else if (a == "--animate") {  // <file.sca>[,<fraction>]
@@ -2930,6 +2935,7 @@ int main(int argc, char** argv) {
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
   picture.SetLightGroups(opt.rayLightGroups != 0);  // [lightgroups] (on or off only, as the fade)
   picture.SetGroundLayersCut(opt.layersCut);        // [layercut]
+  picture.SetGroundAnisotropy(opt.groundAniso);     // [faraniso]
   picture.SetSnowBake(opt.snowBake > 0);  // [snowswitch] (the viewer's --snow-bake on or off only: on is the game's 2 texels a unit whatever n; off unless given, as its own drawing)
   // [restart] (--picture-restart) the game as it was set up, to start it again; and the beats of the first game handed to the
   // picture under a lock, no longer once the picture has begun the game again
@@ -3486,6 +3492,7 @@ int main(int argc, char** argv) {
   world.upscale = opt.upscale;
   world.temporalUpscale = opt.fsr3;
   world.temporalMipBias = opt.fsr3Bias;
+  world.groundAniso = opt.groundAniso;  // [faraniso]
   world.upscaleLod = !opt.lodByScene;          // [uplod]
   world.upscaleMipBias = !opt.fsr1NoBias;      // [upmip]
   world.fallWindowSize = !opt.fallSceneSize;   // [fallsize]
@@ -4636,6 +4643,20 @@ int main(int argc, char** argv) {
                                    : std::chrono::duration<float>(now - start).count();
 
     // the game: how far the simulation is, and the frame to show
+    // [steadyrun] (--fixed-step: no frame is drawn while the game loads: as many as the PC managed were, and what counts its frames
+    // from the program's start - the air's, the clouds', the bounce light's and the temporal upscaler's offsets - stood elsewhere)
+    const bool steady = opt.fixedStep && automatic;
+    if (steady && haveLive)
+      while (live.GetState() == LiveSim::State::Loading) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    // (the simulation at that beat; it goes no further than RunTo asked)
+    auto steadyWait = [&](uint32_t beat) {
+      int waited = 0;
+      while (waited < 20000 && live.GetState() == LiveSim::State::Running && live.LastTick() < beat) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        ++waited;
+      }
+      if (waited == 20000) fprintf(stderr, "render: --fixed-step: beat %u not reached after 20 s: this run is not the same as another\n", beat);
+    };
     if (haveLive) {
       const LiveSim::State state = live.GetState();
       if (state != LiveSim::State::Loading && !liveReported) {
@@ -4667,7 +4688,17 @@ int main(int argc, char** argv) {
       if (state == LiveSim::State::Running) live.RunTo(static_cast<uint32_t>(playTick) + 2);
       // --tick: run ahead to that tick as fast as the simulation goes, showing its newest beat on the way
       liveBusy = state == LiveSim::State::Loading;
-      if (state == LiveSim::State::Running && opt.tick > playTick) {
+      if (steady && state == LiveSim::State::Running && opt.tick > playTick) {
+        // [steadyrun] the same beats shown on the way in every run. The newest beat there was, as below, went by how fast the
+        // PC was: the effects of the way began at other moments, those older than 100 beats were left out or not, and the
+        // particles' one row of random numbers stood elsewhere at the first counted frame: every effect after it fell
+        // otherwise (two runs of one battle at 1440p: 185,000 pixels apart, all of them smoke, blasts and sparks)
+        const double left = opt.tick - playTick;
+        playTick = std::min(std::floor(playTick) + (left > 100 ? 20 : 2), opt.tick);
+        live.RunTo(static_cast<uint32_t>(playTick) + 2);
+        steadyWait(static_cast<uint32_t>(playTick) + 2);
+        liveBusy = playTick < opt.tick;
+      } else if (state == LiveSim::State::Running && opt.tick > playTick) {
         live.RunTo(static_cast<uint32_t>(opt.tick) + 2);
         playTick = std::min(static_cast<double>(live.LastTick()), opt.tick);
         liveBusy = playTick < opt.tick;
@@ -4684,6 +4715,13 @@ int main(int argc, char** argv) {
         for (int waited = 0; waited < 20000 && live.GetState() == LiveSim::State::Running && live.LastTick() < static_cast<uint32_t>(playTick) + 1; ++waited) {
           live.RunTo(static_cast<uint32_t>(playTick) + 2);
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        // [steadyrun] (what the simulation tells without its beat - the ground laid flat, what is seen - is taken as soon as
+        // it is there: a run for its pictures waits until it is as far as it was asked to go. Not one that measures: there it
+        // works beside the frames, as in the game)
+        if (!opt.timings && opt.hitchLog < 0) {
+          live.RunTo(static_cast<uint32_t>(playTick) + 2);
+          steadyWait(static_cast<uint32_t>(playTick) + 2);
         }
         simulationWaitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitFrom).count();
       }
