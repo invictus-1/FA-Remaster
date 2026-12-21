@@ -23,8 +23,9 @@ dialect) are compiled from the same sources with the same flags as tools/build_z
 everything under ui/. The simulation is linked in so that a game launched from the lobby runs
 inside this host; the interface changes nothing in it. On Windows the renderer track's code
 (render/, without its own main program) is linked in too, for the world's picture.
-Incremental: an object is rebuilt when its source or any header is newer, or when the options it would be compiled
-with are not the ones it was compiled with (kept beside the objects, obj/flags.json: see Flags below).
+Incremental: an object is rebuilt when its source or a header it included last time is newer (its .d file, as in
+render/build.py and tools/build_zig.py), or when the options it would be compiled with are not the ones it was compiled
+with (kept beside the objects, obj/flags.json: see Flags below).
     py ui/build_ui.py --dry-run [options]   says how many objects those options would compile, and compiles nothing
     py ui/build_ui.py --lto                 link-time optimisation, as tools/build_zig.py --lto: every file but mimalloc
                                           compiled to bitcode (-flto), lld optimises across them at the link. Its
@@ -52,6 +53,20 @@ ROOT_TOOLS = os.path.join(ROOT, "tools")
 
 def zig(*args):
     return [sys.executable, "-m", "ziglang", *args]
+
+
+def reached_newer(src, obj):
+    """True when obj is not there, or older than src or than a file it included when it was compiled (obj + ".d", written by
+    the compiler: -MMD -MF); also when that list is not there or names a file that is gone."""
+    try:
+        t = os.path.getmtime(obj)
+        with open(obj + ".d", encoding="utf-8", errors="replace") as f:
+            text = f.read().replace("\\\n", " ")
+        # ("object: file file ...": a drive letter's colon has no blank after it; a blank in a name is "\\ ")
+        names = text.split(": ", 1)[1].replace("\\ ", "\0").split()
+        return any(os.path.getmtime(os.path.join(ROOT, n.replace("\0", " "))) > t for n in [src, *names])
+    except (OSError, IndexError):
+        return True
 
 
 class Flags:
@@ -94,6 +109,8 @@ class Flags:
         words = list(job[2][3:])
         if "-o" in words:
             del words[words.index("-o"):words.index("-o") + 2]
+        if "-MF" in words:  # (the list of included files, beside the object)
+            del words[words.index("-MF"):words.index("-MF") + 2]
         if "-c" in words:
             words[words.index("-c") + 1] = os.path.normcase(os.path.abspath(job[0]))
         return " ".join(words)
@@ -196,7 +213,7 @@ def main():
     def add(src, flags, cxx):
         obj = os.path.join(objdir, os.path.relpath(src, ROOT).replace(os.sep, "_").replace("/", "_") + ".o")
         lto = ["-flto"] if a.lto and os.path.join("third_party", "mimalloc") not in src else []
-        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *pgo, *flags, "-c", os.path.relpath(src, ROOT) if pgo else src, "-o", obj)
+        cmd = zig("c++" if cxx else "cc", *tflag, *common, *lto, *pgo, *flags, "-MMD", "-MF", obj + ".d", "-c", os.path.relpath(src, ROOT) if pgo else src, "-o", obj)
         jobs.append((src, obj, cmd))
 
     std_c = ["-std=c99", "-w"]
@@ -274,16 +291,11 @@ def main():
     add(os.path.join(ROOT, "src", "core", "build_stamp.cpp"), cxxflags + ['-DMOHO64_BUILD_STAMP="' + commit + (', moho64ui, x86-64-v2' if x86 else ', moho64ui') + (", LTO" if a.lto else "") +
         (", PGO training" if a.pgo_generate else "") + ((", PGO " + os.path.basename(a.pgo_use) + " " + key) if a.pgo_use else "") + '"'], True)
 
-    newest_header = max(os.path.getmtime(h)
-                        for pat in ("src/**/*.h", "src/**/*.inc", "third_party/**/*.h", "ui/**/*.h", "ui/**/*.inc", "render/*.h")
-                        for h in glob.glob(os.path.join(ROOT, pat), recursive=True))
-    if a.pgo_use:  # (a new profile: every file again)
-        newest_header = max(newest_header, os.path.getmtime(a.pgo_use))
-    # What to compile: an object that is not there or older than its source or the newest header (the commit's stamp:
-    # when its text changes), and one compiled with other options than these (Flags).
+    # What to compile: an object that is not there or older than its source or a file it includes (the commit's stamp: when
+    # its text changes; with a new profile every file), and one compiled with other options than these (Flags).
+    profile = os.path.getmtime(a.pgo_use) if a.pgo_use else 0
     flags = Flags(objdir)
-    by_time = [j for j in jobs if not os.path.exists(j[1]) or (j[0] == stamp and stamp_changes) or
-               os.path.getmtime(j[1]) < max(os.path.getmtime(j[0]), newest_header)]
+    by_time = [j for j in jobs if (j[0] == stamp and stamp_changes) or reached_newer(j[0], j[1]) or os.path.getmtime(j[1]) < profile]
     late = set(j[1] for j in by_time)
     by_flags = [j for j in jobs if j[1] not in late and flags.differs(j)]
     todo = by_time + by_flags
