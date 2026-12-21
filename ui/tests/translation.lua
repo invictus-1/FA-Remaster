@@ -69,7 +69,7 @@ ForkThread(function()
     local empty, zero = Read("")
     check("an empty file", zero, 0)
     -- the files that come with the program: nothing in them is refused, and one not filled in yet changes no text
-    for _, language in { 'cn', 'tw' } do
+    for _, language in { 'cn', 'tw', 'de', 'DE' } do
         local own, count, bad = moho64ui_Translation(language)
         check("the file " .. language .. ".txt is there and nothing in it is refused", bad, 0)
         if own and count == 0 then
@@ -81,7 +81,7 @@ ForkThread(function()
                 end
                 return all
             end
-            RemasterTextsForTests(nil)
+            RemasterTextsForTests({})
             before = Titles()
             RemasterTextsForTests(own)
             for i, text in Titles() do if text ~= before[i] then changed = changed + 1 end end
@@ -89,6 +89,25 @@ ForkThread(function()
             check("and not filled in it changes none of the " .. table.getn(before) .. " options' texts", changed, 0)
         end
     end
+    local german, inGerman = 0, 0
+    local texts = moho64ui_Translation('de')
+    for en, tr in texts do
+        german = german + 1
+        if tr ~= "" then inGerman = inGerman + 1 end
+    end
+    check("German is there in full: " .. german .. " texts", german > 500 and german == inGerman, true)
+    -- the Language row shows the language that runs, however the settings spell it
+    local shown = 0
+    for _, tab in import('/lua/options/optionslogic.lua').GetOptionsData() do
+        for _, item in tab.items do
+            if item.key == 'selectedlanguage' then
+                for _, state in item.custom.states do
+                    if state.key == __language then shown = shown + 1 end
+                end
+            end
+        end
+    end
+    check("the Language row knows the language that runs (" .. tostring(__language) .. ")", shown, 1)
     -- LOC with our texts
     local game = LOC("<LOC _Ok>")
     RemasterTextsForTests({ ["Frame Rate"] = "Bildrate", ["%d matches"] = "%d Treffer", ["Hi {g LBrace}"] = "Na {g LBrace}" })

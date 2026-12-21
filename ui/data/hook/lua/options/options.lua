@@ -1349,6 +1349,17 @@ function RemasterRecolourScoreBoard()  -- (also for the tests)
     end
 end
 -- (ours under a header of their own: after FAF's last header, "Casting tools", they looked as if they belonged to it)
+-- The game's Language row names the languages in capitals ("DE"), while the settings may hold small ones ("us", what a
+-- first start writes): no name matched then, and the row showed the first of the list, Chinese. The language that runs is
+-- given the spelling the settings have.
+for _, item in options.ui.items do
+    if item.key == 'selectedlanguage' and item.custom and __language then
+        for _, state in item.custom.states or {} do
+            if type(state.key) == 'string' and string.lower(state.key) == string.lower(__language) then state.key = __language end
+        end
+    end
+end
+
 table.insert(options.ui.items, Header("FA Remastered"))
 table.insert(options.ui.items, {
     title = "Colour Vision",
