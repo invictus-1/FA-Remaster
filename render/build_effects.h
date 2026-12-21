@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "gfx.h"
@@ -127,6 +128,7 @@ class BuildEffects {
   double clock_ = 0, lastClock_ = -1, lastStep_ = -1, aliveUntil_ = -1;
   std::vector<Beam> beams_;
   std::vector<Site> sites_;
+  std::unordered_set<std::string> sitesRead_;  // [sitesread] (the kinds under construction whose files were asked for)
   std::unordered_map<uint64_t, Source> sources_;
   uint32_t random_ = 12345;
   float Random();  // 0..1

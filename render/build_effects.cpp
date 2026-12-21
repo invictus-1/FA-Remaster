@@ -516,6 +516,16 @@ void BuildEffects::AddBeam(Vec3 start, Vec3 end, const std::string& faction, Vec
 
 void BuildEffects::TakeSites(const Frame& frame, ModelCache* models) {
   if (!on_ || !frame.blueprints) return;
+  // [sitesread] A kind first seen as its building begins is asked for here before World::AddFrame reads the files of what is new
+  // side by side (ModelCache::Prefetch), and Unit below read them one after another: 200 ms in one frame for a battleship. Read
+  // the same way here first; the same model comes of it. (Prefetch leaves out a kind whose model is made, and files made ahead.)
+  std::vector<std::string> fresh;
+  for (const FrameUnit& u : frame.units) {
+    if (u.dead || u.fractionComplete >= 1 || !u.Seen() || u.blueprint >= frame.blueprints->size()) continue;
+    const std::string& id = (*frame.blueprints)[u.blueprint];
+    if (!id.empty() && sitesRead_.insert(id).second) fresh.push_back(id);  // (each kind once)
+  }
+  if (!fresh.empty()) models->Prefetch(fresh);
   for (const FrameUnit& u : frame.units) {
     if (u.dead || u.fractionComplete >= 1 || !u.Seen() || u.blueprint >= frame.blueprints->size()) continue;
     const std::string& id = (*frame.blueprints)[u.blueprint];
