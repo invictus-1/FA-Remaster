@@ -15,12 +15,13 @@
 //   look   what is drawn of units, shells and script entities beyond their place: mesh, shield, treads, scale, who may
 //          see it (UnitViews, ProjectileViews, EntityViews)
 // Floats are hashed by their bits.
-// Not in it: the props' changes (PropEvents: a burnt tree's mesh; their places are in the state's fingerprint), hits,
-// impacts and health (their lists are not kept for it), the interface's Sync table and print lines, and what a host
-// makes of all this (the drawn picture, the mixed sound).
+// Not in it: the props' changes (PropEvents: a burnt tree's mesh, a scale; their places are in the state's fingerprint),
+// who has seen which wreck (PropsSeen), the fog's circles of script entities (VisionCasters), hits, impacts and health
+// (their lists are not kept for it), the interface's Sync table and print lines, and what a host makes of all this (the
+// drawn picture, the mixed sound).
 //
-// A game saved and loaded within the run (MOHO64_SAVE_AT) tells its standing effects and loops again: the line of that
-// beat, or the first one of MOHO64_LOAD, differs from an unbroken run's and must; the others do not.
+// A game saved and loaded within the run (MOHO64_SAVE_AT) tells its standing effects, loops and wreck poses again: the
+// line of that beat, or the first one of MOHO64_LOAD, differs from an unbroken run's and must; the others do not.
 //
 // It only reads the simulation; the lists it takes are kept for hosts and nothing reads them back. Off (the default):
 // a test of a null pointer a beat. The lists are emptied by taking them, so there is one taker: the host's loop takes

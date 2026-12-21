@@ -1840,7 +1840,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       ++paused;
       if (fingerprint && !fingerprint->Beat(sim, static_cast<uint32_t>(done + paused))) diverged = true;
       if (gamePrint) gamePrint->Beat(sim);
-      if (viewPrint) takeView();
+      if (viewPrint) takeView();  // (a paused beat's events are then not in the counts --view logs at the end)
       eventsBeat(0);
       if (net) net->After(sim, static_cast<uint32_t>(done + paused));
       if (diverged || (sim.frozen && (stream.AtEnd() || !playStream))) break;
