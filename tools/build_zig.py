@@ -31,7 +31,7 @@ Same sources and flags as CMakeLists.txt (C++20, -ffp-contract=off -fno-fast-mat
 static link on Windows). Incremental: an object is rebuilt when its source or a header it included last time is newer
 (its .d file, as render/build.py), and when it was compiled with other options than these (its .cmd file).
 """
-import argparse, concurrent.futures as cf, glob, os, platform, subprocess, sys, time
+import argparse, concurrent.futures as cf, glob, hashlib, importlib.metadata, os, platform, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fixed_base import fix_base
@@ -63,19 +63,33 @@ def build_stamp(x86):
     return commit + ", built " + time.strftime("%Y-%m-%d %H:%M") + (", x86-64-v2" if x86 else "")
 
 
-def stale(src, obj, cmd):
-    """True when obj must be compiled again: missing, made by another command, older than src or than a header in its .d file"""
+def headers():
+    """Every header of the tree that a compile may find, relative to ROOT"""
+    out = set()
+    for top in ("src", "ui", os.path.join("third_party", "lua"), os.path.join("third_party", "zlib"),
+                os.path.join("third_party", "mimalloc"), os.path.join("third_party", "tracy")):
+        for d, _, files in os.walk(os.path.join(ROOT, top)):
+            out.update(os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, "/") for f in files if f.endswith((".h", ".hpp", ".inc")))
+    return out
+
+
+def stale(src, obj, made, new_names=frozenset()):
+    """True when obj must be compiled again: missing, made otherwise (`made`: its command, the compiler's version, the
+    profile), older than src or than a header in its .d file (its time is that of its compile's start), or one of its
+    headers has a namesake that is new in the tree (`new_names`: a compile may now find that one first)"""
     if not os.path.exists(obj):
         return True
     try:
         t = os.path.getmtime(obj)
         with open(obj + ".cmd", encoding="utf-8") as f:
-            if f.read() != "\n".join(cmd):
+            if f.read() != made:
                 return True
         with open(obj + ".d", encoding="utf-8", errors="replace") as f:
             text = f.read().replace("\\\n", " ")
         # "object: header header ..."; a drive letter's colon ("C:\\...") is not the separator
         names = text.split(": ", 1)[1].replace("\\ ", "\0").split()
+        if new_names and any(os.path.basename(n.replace("\0", " ").replace("\\", "/")) in new_names for n in names):
+            return True
         return os.path.getmtime(src) > t or any(os.path.getmtime(os.path.join(ROOT, n.replace("\0", " "))) > t for n in names)
     except (OSError, IndexError):  # (no .d or .cmd, a header that is gone)
         return True
@@ -181,16 +195,44 @@ def main():
     # the program's own new and delete on mimalloc (src/app/new_delete.cpp; this program only)
     add(os.path.join(ROOT, "src", "app", "new_delete.cpp"), cxxflags + mi_inc + ["-DMOHO64_MIMALLOC=1"], True)
 
-    # (the build's identity: always; a new profile: every file)
-    profile = os.path.getmtime(a.pgo_use) if a.pgo_use else 0
-    todo = [j for j in jobs if j[0] == stamp_src or stale(*j) or os.path.getmtime(j[1]) < profile]
+    # what an object was made of beside its files: the command, the compiler's version, the profile's content
+    try:
+        key = "ziglang " + importlib.metadata.version("ziglang")
+    except importlib.metadata.PackageNotFoundError:
+        key = "ziglang ?"
+    if a.pgo_use:
+        with open(a.pgo_use, "rb") as f:
+            key += ", profile " + hashlib.sha256(f.read()).hexdigest()
+    made = {j[1]: "\n".join(j[2]) + "\n" + key for j in jobs}
+    seen_file, now = os.path.join(objdir, "headers.txt"), headers()
+    try:
+        with open(seen_file, encoding="utf-8") as f:
+            before = set(f.read().splitlines())
+    except OSError:
+        before = set()
+    new_names = frozenset(n.rsplit("/", 1)[-1] for n in now - before)
+    todo = [j for j in jobs if j[0] == stamp_src or stale(j[0], j[1], made[j[1]], new_names)]  # (the build's identity: always)
     for j in todo:  # (until it has compiled, nothing says what an object there was made of)
         open(j[1] + ".cmd", "w").close()
     print(f"build_zig: {len(todo)} of {len(jobs)} objects to compile, {a.jobs} jobs, target {target or 'native'}")
     failed = []
+    again = []  # (files whose compile was started again: compile_one)
     warned = []  # (file, the compiler's text) of the objects that compiled with something to say: <out>/warnings.txt
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        futs = {ex.submit(subprocess.run, j[2], capture_output=True, text=True, cwd=ROOT): j for j in todo}
+        def compile_one(j):
+            for _ in range(3):
+                start = time.time()
+                r = subprocess.run(j[2], capture_output=True, text=True, cwd=ROOT)
+                # (zig 0.16 on Windows, now and then while many compiles run: it cannot open one of its own headers, another
+                # each time, and gives up on the file. Nothing is wrong with the source: the same command again, three times
+                # at most, and said below.)
+                if r.returncode == 0 or "file_open Unexpected" not in r.stderr:
+                    break
+                again.append(os.path.relpath(j[0], ROOT))
+            if r.returncode == 0:  # (a file saved while it compiled is newer than its object then)
+                os.utime(j[1], (start, start))
+            return r
+        futs = {ex.submit(compile_one, j): j for j in todo}
         for fu in cf.as_completed(futs):
             r, j = fu.result(), futs[fu]
             if r.returncode != 0:
@@ -198,16 +240,20 @@ def main():
                 sys.stderr.write(f"--- {os.path.relpath(j[0], ROOT)}\n{r.stderr}\n")
                 continue
             with open(j[1] + ".cmd", "w", encoding="utf-8", newline="\n") as f:
-                f.write("\n".join(j[2]))
+                f.write(made[j[1]])
             if r.stderr.strip():
                 warned.append((os.path.relpath(j[0], ROOT), r.stderr))
     with open(os.path.join(a.out, "warnings.txt"), "w", encoding="utf-8") as wf:
         for name, text in sorted(warned):
             wf.write(f"--- {name}\n{text}\n")
+    if again:
+        print(f"build_zig: zig could not open one of its own files (file_open Unexpected), compiled again: {', '.join(again)}")
     if warned:
         print(f"build_zig: {len(warned)} file(s) with warnings (this build's compiled files): {os.path.join(a.out, 'warnings.txt')}")
     if failed:
         sys.exit(f"build_zig: {len(failed)} file(s) failed")
+    with open(seen_file, "w", encoding="utf-8", newline="\n") as f:  # (only now: a failed build asks again)
+        f.write("\n".join(sorted(now)))
     exe = os.path.join(a.out, "moho64.exe" if windows else "moho64")
     link = zig("c++", *tflag, *common, "-o", exe, *[j[1] for j in jobs])
     link += ["-lshell32", "-lws2_32", "-static"] if windows else ["-lm", "-lpthread"]
