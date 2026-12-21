@@ -140,6 +140,20 @@ int main(int argc, char** argv) {
     f = ui::FindGame("", root + "/nofaf", "");
     Check("no FAF: said, with its folder here", f.problem.find(root + "/nofaf/.faforever") != std::string::npos && f.problem.find("C:") == std::string::npos, f.problem);
   }
+  {  // only replays watched in FAF: its own whole copy in replaydata; once FAF has a game's, that one
+    const std::string game = root + "/replay games/FA", home = root + "/replays";
+    Game(game);
+    Write(home + "/.faforever/replaydata/bin/init_faf.lua", "-- \n");
+    Write(home + "/.faforever/replaydata/fa_path.lua", Line(game));
+    Write(home + "/.faforever/replaydata/gamedata/lua.nx2", "x");
+    auto f = ui::FindGame("", home, "");
+    Check("only replays: replaydata", f.problem.empty() && f.game == game && f.faf == home + "/.faforever/replaydata" && !f.fafHow.empty(), f.faf + f.problem);
+    Write(home + "/.faforever/bin/init_faf.lua", "-- \n");
+    Write(home + "/.faforever/fa_path.lua", Line(game));
+    Write(home + "/.faforever/gamedata/lua.nx2", "x");
+    f = ui::FindGame("", home, "");
+    Check("  a game's own folder first", f.problem.empty() && f.faf == home + "/.faforever" && f.fafHow.empty(), f.faf + f.problem);
+  }
   for (const std::string& wide : {std::string("/"), std::string("/wide"), root}) {  // a path that holds the rest may not be made to stand for the game
     const std::string home = Home(root, "wide/" + std::to_string(wide.size()), Line(wide));
     Game(home + "/.local/share/Steam" + kGame);
