@@ -150,11 +150,25 @@ class Flags:
         os.replace(tmp, self.path)
 
 
+AGAIN = []  # what zig was started again for
+
+
+def run_zig(cmd, what, cwd=None):
+    """zig 0.16 on Windows cannot open one of its own files now and then ("file_open Unexpected", another file each time) and
+    gives up. Nothing is wrong with the source then: the same command again, three times at most, and named at the end."""
+    for _ in range(3):
+        began = time.time()
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+        if r.returncode == 0 or "file_open Unexpected" not in r.stderr:
+            break
+        AGAIN.append(what)
+    return r, began
+
+
 def compile_one(job, cwd):
     """One object, given the time at which its compile began: a file saved while it ran is newer than the object, so the next
     build compiles it again (the compiler may have read the file before or after)."""
-    began = time.time()
-    r = subprocess.run(job[2], capture_output=True, text=True, cwd=cwd)
+    r, began = run_zig(job[2], os.path.basename(job[0]), cwd)
     if r.returncode == 0:
         os.utime(job[1], (began, began))
     return r
@@ -348,6 +362,8 @@ def main():
             else:
                 flags.keep(j)
     flags.write()  # (also when a file failed: the ones that compiled are known)
+    if AGAIN:
+        print(f"build_ui: zig could not open one of its own files (file_open Unexpected), compiled again: {', '.join(AGAIN)}")
     if failed:
         sys.exit(f"build_ui: {len(failed)} file(s) failed")
     exe = os.path.join(a.out, "moho64ui.exe" if windows else "moho64ui")
@@ -384,7 +400,9 @@ def main():
         link.append("-Wl,--subsystem,windows")
     elif a.gui:
         print("build_ui: --gui is for Windows only: ignored for target " + str(target))
-    r = subprocess.run(link, capture_output=True, text=True)
+    r, _ = run_zig(link, "the link")
+    if "the link" in AGAIN:
+        print("build_ui: zig could not open one of its own files (file_open Unexpected): linked again")
     if r.returncode != 0:
         sys.exit("build_ui: link failed\n" + r.stderr)
     if windows:  # (a saved game loads after the PC was started again: tools/fixed_base.py)

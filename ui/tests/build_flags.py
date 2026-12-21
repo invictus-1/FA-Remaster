@@ -63,6 +63,17 @@ with tempfile.TemporaryDirectory() as d:
     check("(saved before it: not old)", build_ui.reached_newer(s, o), False)
 
 
+# zig's own "file_open Unexpected": the same command again, three times at most; any other failure once
+with tempfile.TemporaryDirectory() as d:
+    n = os.path.join(d, "n")
+    work = "import sys; open(r'%s', 'a').write('x'); k = len(open(r'%s').read()); sys.exit(0 if k > %d else 'error: %s')"
+    for text, good_after, code, runs in (("file_open Unexpected", 2, 0, 3), ("file_open Unexpected", 9, 1, 3), ("no such type", 9, 1, 1)):
+        open(n, "w").close()
+        r, _ = build_ui.run_zig([sys.executable, "-c", work % (n, n, good_after, text)], "x.cpp")
+        check(f"{text}, good after {good_after}: ends with", r.returncode, code)
+        check("   runs", len(open(n).read()), runs)
+
+
 # 2. the real script, dry
 # the files an object included when it was compiled (its .d file): only those make it old
 with tempfile.TemporaryDirectory() as d:
