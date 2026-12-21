@@ -52,7 +52,7 @@ ground. Rain and snow are one choice, so they cannot be had together.
 | Scorch Glow (Remastered tab) | Where a unit dies, its hot scorch: a deep-red bed with bright cracks, or the brighter orange sheet | Soft (default), **Bright** |
 | Upscaling (FSR 1) | AMD FidelityFX Super Resolution 1, for slower graphics cards | Off (default), Ultra Quality, Quality, Balanced, Performance |
 | Frame Rate | Held to the screen, or capped, or free | Vertical Sync (default), Uncapped, 60, 120, 144 |
-| Graphics API | Vulkan needs `dxcompiler.dll` beside the program (see Licences); takes effect from the next map | Direct3D 12 (default), Vulkan |
+| Graphics API | Vulkan needs `dxcompiler.dll` beside the program (see Licences); takes effect from the next map | On Windows: Direct3D 12 (default), Vulkan. On Linux and Mac: Vulkan only |
 
 The game's own graphics settings (Fidelity, Shadow Fidelity, Texture Detail, Anti-Aliasing, Level Of
 Detail, and the presets) drive the new renderer and mean what they say.

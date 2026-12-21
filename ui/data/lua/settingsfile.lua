@@ -23,6 +23,10 @@ local kNotCarried = {
     primary_adapter = true, secondary_adapter = true,
     remaster_first_start_check = true, remaster_first_start_advice = true, remaster_whatsnew_seen = true,
 }
+-- (the Graphics API is a choice on Windows alone: a file saved elsewhere does not say Vulkan, which would switch the
+-- Windows PC that loads it though the player never chose it)
+local direct3d12 = not rawget(_G, 'moho64ui_HasDirect3D12') or moho64ui_HasDirect3D12()  -- (an older program: Windows)
+if not direct3d12 then kNotCarried.remaster_graphics_api = true end
 
 local kTabs = { 'gameplay', 'ui', 'video', 'sound', 'remaster' }
 
@@ -138,7 +142,9 @@ function Sort(values, set)
     local take, counts = {}, { taken = 0, same = 0, unknown = 0, invalid = 0 }
     for key, value in values do
         local item = items[key]
-        if not item then
+        if key == 'remaster_graphics_api' and not direct3d12 then
+            counts.same = counts.same + 1  -- (a file from Windows: there is one choice here, and it is in use)
+        elseif not item then
             counts.unknown = counts.unknown + 1
         elseif not Fits(item, value) then
             counts.invalid = counts.invalid + 1

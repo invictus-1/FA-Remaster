@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <limits>
@@ -4111,6 +4112,18 @@ void PostCameraShake(const float at[3], float radius, float maxAtMiddle, float m
 }
 void SetCameraShakeMult(float mult) { g_shakeMult = std::max(0.0f, mult); }
 float CameraShakeMult() { return g_shakeMult; }
+bool HasDirect3D12() {
+#ifdef _WIN32
+  // (MOHO64UI_NO_D3D12=1: the option as on Linux or a Mac, for the test that runs here)
+  static const bool has = [] {
+    const char* v = std::getenv("MOHO64UI_NO_D3D12");
+    return !(v && std::string(v) == "1");
+  }();
+  return has;
+#else
+  return false;
+#endif
+}
 LookSettings& Looks() {
   static LookSettings looks;
   return looks;

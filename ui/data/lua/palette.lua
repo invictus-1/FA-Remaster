@@ -123,6 +123,8 @@ local function OptionValueText(item, current)
         for _, state in item.custom.states do
             if state.key == value then return LOC(state.text) end
         end
+        -- (a kept value that is not offered here, with one state left: that one is what is used, as the dialog shows it)
+        if table.getn(item.custom.states) == 1 then return LOC(item.custom.states[1].text) end
     end
     if type(value) == 'number' then
         if math.floor(value) == value then return tostring(value) end
