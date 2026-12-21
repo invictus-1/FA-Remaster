@@ -1,7 +1,8 @@
 -- Our own texts in another language, as the screens show them (GitHub issue 26): every word that comes through LOC is
 -- marked with a ~ before it, the game's own texts too; then the screens of ours are opened and each word shown without a
 -- mark is one that no translation can reach. Known names (keys, products, numbers' units) are let by.
---   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --lua ui/tests/translation_shown.lua --frames 1200
+--   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --lua ui/tests/translation_shown.lua --frames 2400
+--   and in a game: --stage setup --session session_ai.lua --seed 7 --no-world --game-lua ui/tests/translation_shown.lua --frames 1500
 local failed = 0
 local function check(what, got, want)
     if got == want then
@@ -40,7 +41,7 @@ local function Bare(line)  -- the words of a shown line without a mark
 end
 
 local seen, lines = {}, 0
-local function Look(where)
+local function Look(where, hiddenToo)
     local found = {}
     local function Take(text)
         if type(text) ~= 'string' or text == "" then return end
@@ -52,7 +53,7 @@ local function Look(where)
     end
     for head = 0, GetNumRootFrames() - 1 do
         GetFrame(head):ApplyFunction(function(control)
-            if control:IsHidden() then return end
+            if control:IsHidden() and not hiddenToo then return end
             if control.GetText and control.SetText then
                 Take(control:GetText())
             elseif control.GetItemCount and control.GetItem then
@@ -66,6 +67,59 @@ local function Expect(where)
     local found = Look(where)
     for _, text in found do LOG("TEST note " .. where .. ": not translatable: " .. text) end
     check(where .. ": every word can be translated", table.getn(found), 0)
+end
+
+-- in a game (--session <a session> --game-lua this file): what the game itself shows is not judged, only our windows
+local function InGame()
+    WaitSeconds(3)
+    RemasterTextsForTests(marks)
+    local function Window(where, open, close)
+        Look("before", true)
+        local known = {}
+        for key in seen do
+            if string.sub(key, 1, 6) == "before" then table.insert(known, string.sub(key, 7)) end
+        end
+        for _, text in known do seen[where .. text] = true end
+        open()
+        WaitSeconds(0.6)
+        Expect(where)
+        close()
+        WaitSeconds(0.3)
+    end
+    local before = lines
+    local Photo = import("/moho64ui/lua/photomode.lua")
+    Window("photo mode", Photo.Open, Photo.Close)
+    local Palette = import("/moho64ui/lua/palette.lua")
+    Window("palette in a game", Palette.Open, Palette.Close)
+    local Timeline = import("/moho64ui/lua/timeline.lua")
+    for _, kind in { 'CommanderDied', 'ExperimentalFinished', 'ExperimentalDied', 'ArmyDefeated', 'NukeLaunched', 'NukeLanded', 'NukeIntercepted', 'GameEnded' } do
+        local text = Timeline.MomentText({ kind = kind, army = -1, tick = 100, unit = "" })
+        check("the moment " .. kind .. ": " .. text, table.getn(Bare(text)), 0)
+    end
+    for i, p in { {}, { mode = 'comparing', other = 'game' }, { mode = 'comparing', other = 'build', fileBuild = "1", ownBuild = "2" }, { mode = 'comparing', same = false, differsAt = 1200, kept = true },
+                  { mode = 'comparing', same = true, cut = true, beat = 200, fileTicks = 100 }, { mode = 'comparing', same = true, beat = 5, fileTicks = 100 },
+                  { mode = 'comparing', older = true } } do
+        local line, _, tip = Timeline.ProofLine(p)
+        check("the proof's line " .. i .. ": " .. line, table.getn(Bare(line)) .. " " .. table.getn(Bare(tip)), "0 0")
+    end
+    local main = import("/lua/ui/game/gamemain.lua")
+    for step = 1, 5 do check("the load's step " .. step, table.getn(Bare(main.RemasterLoadStepText(step))), 0) end
+    check("graphics being prepared", table.getn(Bare(main.RemasterLoadLineText({ compiling = 1, compiled = 14 }, 0, 0))), 0)
+    local Dups = import("/moho64ui/lua/modduplicates.lua")
+    local entries = {}
+    for i = 1, 3 do
+        table.insert(entries, { id = "x" .. i, kept = { uid = i == 1 and 'a' or 'b', mod = "777", unit = "1" }, leftOut = { uid = i == 1 and 'b' or 'a', mod = "888", unit = "2" } })
+    end
+    local note = Dups.NoteFor('a', entries)
+    check("a mod's note: " .. tostring(note), note and table.getn(Bare(note)), 0)
+    check("its short form: " .. tostring(Dups.Short('a', entries)), table.getn(Bare(Dups.Short('a', entries) or "none at all")), 0)
+    LOG("TEST note " .. (lines - before) .. " different lines looked at")
+    LOG("TEST done: " .. failed .. " failed")
+end
+
+if SessionIsActive() then
+    ForkThread(InGame)
+    return
 end
 
 ForkThread(function()
