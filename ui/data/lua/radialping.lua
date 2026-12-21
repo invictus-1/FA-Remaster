@@ -158,7 +158,11 @@ function Open(keyCode)
     local n = table.getn(Pings)
     for i, ping in Pings do
         local angle = (i - 1) * 2 * math.pi / n
-        local cx = opened.x + LayoutHelpers.ScaleNumber(radius) * math.sin(angle)
+        local dx = LayoutHelpers.ScaleNumber(radius) * math.sin(angle)
+        -- (the two at the bottom stand side by side: on the ring they would lie over one another)
+        local apart = LayoutHelpers.ScaleNumber(wedgeW) / 2 + LayoutHelpers.ScaleNumber(5)
+        if i > 1 and math.abs(dx) < apart then dx = dx < 0 and -apart or apart end
+        local cx = opened.x + dx
         local cy = opened.y - LayoutHelpers.ScaleNumber(radius) * math.cos(angle)
         local edge = Bitmap(cover)
         edge:SetSolidColor(wedgeEdge)
@@ -181,7 +185,7 @@ function Open(keyCode)
         local text = UIUtil.CreateText(bg, ping.label, 15, UIUtil.bodyFont)
         text:SetColor('ffd8e4e8')
         text:SetDropShadow(true)
-        LayoutHelpers.AtCenterIn(text, bg)
+        LayoutHelpers.AtCenterIn(text, edge)  -- (not in bg: a field filled by its four sides keeps no width of its own, and the name sat on its corner)
         text:DisableHitTest()
         Controls.wedges[i] = { group = edge, bg = bg, text = text }
     end
