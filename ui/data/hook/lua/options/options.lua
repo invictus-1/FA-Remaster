@@ -208,8 +208,8 @@ function RemasterTemporalStates(row)
                 waits = moho64ui_TemporalWaits(row)
             end
             return {
-                { text = waits == 'off' and "Off from the next game" or "<LOC _Off>", key = 0 },
-                { text = waits == 'on' and "On from the next game" or "<LOC _On>", key = 1 },
+                { text = waits == 'off' and LOC("Off from the next game") or "<LOC _Off>", key = 0 },
+                { text = waits == 'on' and LOC("On from the next game") or "<LOC _On>", key = 1 },
             }
         end,
     })
@@ -295,8 +295,8 @@ local looks = {
         -- counts as Vulkan there, keymap.cpp)
         title = "Graphics API",
         key = 'remaster_graphics_api',
-        tip = direct3d12 and "Draws with Direct3D 12 or Vulkan. Applies from the next map loaded."
-            or "Draws with Vulkan.",
+        tip = direct3d12 and LOC("Draws with Direct3D 12 or Vulkan. Applies from the next map loaded.")
+            or LOC("Draws with Vulkan."),
         type = 'toggle',
         default = direct3d12 and 'd3d12' or 'vulkan',
         set = Look("remaster_graphics_api"),
@@ -1230,7 +1230,7 @@ end
 -- (optionslogic.SetValue changes only an option whose control is on the page shown). The prefs keep the options as one
 -- flat table, not per tab (optionslogic.GetCurrent), so a player's values stay as they were. A look named in no
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).
-local remasterSections = {
+local remasterSections = {  -- [texts]
     { "Preset", { 'remaster_preset', 'remaster_look' } },
     { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
                                  'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_texture_streaming' } },

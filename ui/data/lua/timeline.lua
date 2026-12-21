@@ -130,42 +130,42 @@ end
 function ProofLine(p)
     if not p or p.mode ~= 'comparing' then
         if p and p.mode == 'off' then return "", proofGrey, "" end
-        return "Proof: none (no record beside this replay)", proofGrey,
-            "This replay has no replay proof beside it (its .gfp file): it was recorded with the option off, by the original game or before the proof existed."
+        return LOC("Proof: none (no record beside this replay)"), proofGrey,
+            LOC("This replay has no replay proof beside it (its .gfp file): it was recorded with the option off, by the original game or before the proof existed.")
     end
     local tip = (p.verdict or "") .. "."
     -- (a form 1 file: no build stamp, written by an older build of the game; compared and shown as any)
-    if p.older then tip = tip .. " (The record is an older build's: it names no build.)" end
+    if p.older then tip = tip .. " " .. LOC("(The record is an older build's: it names no build.)") end
     if p.other == 'game' then
-        return "Proof: the record is of another game, not a proof", proofAmber,
-            "The proof file beside this replay names another game (its seed or its armies): it does not belong to it. " .. tip
+        return LOC("Proof: the record is of another game, not a proof"), proofAmber,
+            LOC("The proof file beside this replay names another game (its seed or its armies): it does not belong to it.") .. " " .. tip
     end
     if p.other == 'build' then
-        return "Proof: record from another build, not a proof", proofAmber,
-            "The record beside this replay was written by another build of the game (" .. tostring(p.fileBuild) .. "; this one is " ..
-            tostring(p.ownBuild) .. "): another build may play the same orders to another game, so it proves nothing either way. " .. tip
+        return LOC("Proof: record from another build, not a proof"), proofAmber,
+            string.format(LOC("The record beside this replay was written by another build of the game (%s; this one is %s): another build may play the same orders to another game, so it proves nothing either way."),
+                tostring(p.fileBuild), tostring(p.ownBuild)) .. " " .. tip
     end
     if p.same == false then
-        return "Proof: differs from beat " .. Thousands(p.differsAt) .. " (" .. TimeText(p.differsAt) .. ")", proofAmber,
-            "The replay does not play back the game that was played: " .. tip ..
-            (p.kept and " (Found earlier in this replay; it stays the verdict.)" or "")
+        return string.format(LOC("Proof: differs from beat %s (%s)"), Thousands(p.differsAt), TimeText(p.differsAt)), proofAmber,
+            LOC("The replay does not play back the game that was played:") .. " " .. tip ..
+            (p.kept and " " .. LOC("(Found earlier in this replay; it stays the verdict.)") or "")
     end
     if p.same == true then
         if p.cut and p.beat > p.fileTicks then
-            return "Proof: identical, compared up to " .. TimeText(p.fileTicks), proofGrey,
-                "The record ends at " .. TimeText(p.fileTicks) .. " (the game was cut short, or the copy was made while it ran): " ..
-                "up to there the replay is the game that was played. " .. tip
+            return string.format(LOC("Proof: identical, compared up to %s"), TimeText(p.fileTicks)), proofGrey,
+                string.format(LOC("The record ends at %s (the game was cut short, or the copy was made while it ran): up to there the replay is the game that was played."),
+                    TimeText(p.fileTicks)) .. " " .. tip
         end
-        return "Proof: identical so far (beat " .. Thousands(p.beat) .. ")", proofGrey,
-            "The replay plays back exactly the game that was played, as far as it has run: " .. tip
+        return string.format(LOC("Proof: identical so far (beat %s)"), Thousands(p.beat)), proofGrey,
+            LOC("The replay plays back exactly the game that was played, as far as it has run:") .. " " .. tip
     end
-    return "Proof: nothing compared yet", proofGrey, "The record beside this replay has no state for the beats played so far. " .. tip
+    return LOC("Proof: nothing compared yet"), proofGrey, LOC("The record beside this replay has no state for the beats played so far.") .. " " .. tip
 end
 
 local function ArmyName(army)
     local armies = GetArmiesTable().armiesTable
     local a = army and army >= 1 and armies and armies[army]
-    if not a then return army and army >= 1 and ("army " .. army) or "no army" end
+    if not a then return army and army >= 1 and string.format(LOC("army %d"), army) or LOC("no army") end
     return a.nickname or a.name
 end
 local function ArmyColor(army)
@@ -175,7 +175,7 @@ local function ArmyColor(army)
 end
 local function UnitName(id)
     local bp = id and id ~= "" and __blueprints[id]
-    if not bp then return id or "a unit" end
+    if not bp then return id or LOC("a unit") end
     local name = bp.General and bp.General.UnitName
     if name and name ~= "" then return LOC(name) end
     return LOC(bp.Description or id)
@@ -185,14 +185,14 @@ end
 function MomentText(m)
     local who = ArmyName(m.army)
     local what
-    if m.kind == 'CommanderDied' then what = "Commander of " .. who .. " destroyed"
-    elseif m.kind == 'ExperimentalFinished' then what = UnitName(m.unit) .. " finished by " .. who
-    elseif m.kind == 'ExperimentalDied' then what = UnitName(m.unit) .. " of " .. who .. " destroyed"
-    elseif m.kind == 'ArmyDefeated' then what = who .. " defeated"
-    elseif m.kind == 'NukeLaunched' then what = "Nuke launched by " .. who
-    elseif m.kind == 'NukeLanded' then what = "Nuke of " .. who .. " landed"
-    elseif m.kind == 'NukeIntercepted' then what = "Nuke of " .. who .. " intercepted"
-    elseif m.kind == 'GameEnded' then what = "Game over, " .. who .. " still in"
+    if m.kind == 'CommanderDied' then what = string.format(LOC("Commander of %s destroyed"), who)
+    elseif m.kind == 'ExperimentalFinished' then what = string.format(LOC("%s finished by %s"), UnitName(m.unit), who)
+    elseif m.kind == 'ExperimentalDied' then what = string.format(LOC("%s of %s destroyed"), UnitName(m.unit), who)
+    elseif m.kind == 'ArmyDefeated' then what = string.format(LOC("%s defeated"), who)
+    elseif m.kind == 'NukeLaunched' then what = string.format(LOC("Nuke launched by %s"), who)
+    elseif m.kind == 'NukeLanded' then what = string.format(LOC("Nuke of %s landed"), who)
+    elseif m.kind == 'NukeIntercepted' then what = string.format(LOC("Nuke of %s intercepted"), who)
+    elseif m.kind == 'GameEnded' then what = string.format(LOC("Game over, %s still in"), who)
     else what = tostring(m.kind) .. " (" .. who .. ")" end
     return what .. " " .. TimeText(m.tick)
 end
@@ -458,7 +458,7 @@ local MakeFlags, ClosePopup  -- (below)
 -- What a bookmark says: its name and time ("First raid 12:40"), "Bookmark 12:40" while its name is its time.
 function BookmarkText(b)
     local time = TimeText(b.tick)
-    if b.name == time or (b.name or "") == "" then return "Bookmark " .. time end
+    if b.name == time or (b.name or "") == "" then return string.format(LOC("Bookmark %s"), time) end
     return b.name .. " " .. time
 end
 
@@ -480,7 +480,7 @@ end
 local function PutBookmarks(list)
     local ok, why = moho64ui_ReplaySetBookmarks(list)
     if not ok then
-        Note("Bookmarks not saved")
+        Note(LOC("Bookmarks not saved"))
         WARN("FA Remastered: the replay's bookmarks: " .. tostring(why))
     end
     my.bookmarks = moho64ui_ReplayBookmarks() or {}
@@ -506,7 +506,7 @@ function AddBookmark(tick, name)
     local list = Bookmarks()
     table.insert(list, { tick = tick, name = name or "" })
     PutBookmarks(list)
-    Note("Bookmarked " .. TimeText(tick))
+    Note(string.format(LOC("Bookmarked %s"), TimeText(tick)))
     return IndexAt(tick)
 end
 
@@ -524,7 +524,7 @@ function RemoveBookmark(i)
     if not gone then return false end
     table.remove(list, i)
     PutBookmarks(list)
-    Note("Removed " .. TimeText(gone.tick))
+    Note(string.format(LOC("Removed %s"), TimeText(gone.tick)))
     return true
 end
 
@@ -853,11 +853,11 @@ local function Frame()
     local status = ""
     if my.noteFrames > 0 then my.noteFrames = my.noteFrames - 1 end
     if now.seeking then
-        status = "Seeking " .. TimeText(now.seekTo) .. " ..."
+        status = string.format(LOC("Seeking %s ..."), TimeText(now.seekTo))
     elseif my.noteFrames > 0 then
         status = my.note
     elseif now.scanning then
-        status = string.format("Scanning %d%%", math.floor(100 * now.scanned / math.max(1, now.ticks)))
+        status = string.format(LOC("Scanning %d%%"), math.floor(100 * now.scanned / math.max(1, now.ticks)))
     end
     if status ~= State.status then
         State.status = status
@@ -1134,8 +1134,7 @@ function Create()
             self:SetSolidColor('ff1c2a30')
             local key = import("/lua/keymap/keymapper.lua").GetCurrentKeyBinding('remaster_bookmark_add')
             Tooltip.CreateMouseoverDisplay(self, { text = "Bookmark this moment",
-                body = (key and ("Its key: " .. key .. ". ") or "") .. "A right click on the track names a bookmark for the moment " ..
-                    "there (Enter makes it); a right click on a bookmark renames or removes it. They are kept beside the replay." },
+                body = (key and string.format(LOC("Its key: %s."), key) .. " " or "") .. LOC("A right click on the track names a bookmark for the moment there (Enter makes it); a right click on a bookmark renames or removes it. They are kept beside the replay.") },
                 0, true, nil, true)
             return true
         elseif event.Type == 'MouseExit' then

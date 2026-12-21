@@ -181,37 +181,37 @@ function Lines(e, now, advice)
     local needed, ahead = Needed(e)
     local card = now and now.total or nil
     local budget = now and now.budget and now.budget > 0 and now.budget < now.total and now.budget or card
-    local head = "Graphics memory, estimated for a large late game: about " .. GB(needed)
-    if e.margin > 0 then head = head .. string.format(" (+/- %.1f)", e.margin / 1024) end
-    if card then head = head .. " of the card's " .. GB(card) end
+    local about = GB(needed) .. (e.margin > 0 and string.format(" (+/- %.1f)", e.margin / 1024) or "")
+    local head = card and string.format(LOC("Graphics memory, estimated for a large late game: about %s of the card's %s"), about, GB(card))
+        or string.format(LOC("Graphics memory, estimated for a large late game: about %s"), about)
     local over = card ~= nil and needed > card
     table.insert(lines, { text = head, over = over })
     local parts, unmeasured = {}, {}
     for _, p in e.parts or {} do
         if p.mb > 0 and p.id ~= 'made_ahead' then table.insert(parts, p) end
-        if p.mb <= 0 and not p.measured then table.insert(unmeasured, p.name) end
+        if p.mb <= 0 and not p.measured then table.insert(unmeasured, LOC(p.name)) end
     end
     table.sort(parts, function(a, b) return a.mb > b.mb end)
     local largest = {}
-    for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, parts[i].name .. " " .. GB(parts[i].mb)) end
-    if table.getn(largest) > 0 then table.insert(lines, { text = "Largest: " .. table.concat(largest, ", ") }) end
+    for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, LOC(parts[i].name) .. " " .. GB(parts[i].mb)) end
+    if table.getn(largest) > 0 then table.insert(lines, { text = string.format(LOC("Largest: %s"), table.concat(largest, ", ")) }) end
     if ahead > 0 then
-        table.insert(lines, { text = "Plus up to " .. GB(ahead) .. " made ahead while there is room (never over the card).", dim = true })
+        table.insert(lines, { text = string.format(LOC("Plus up to %s made ahead while there is room (never over the card)."), GB(ahead)), dim = true })
     end
     if table.getn(unmeasured) > 0 then
-        table.insert(lines, { text = "Not counted yet (not free): " .. table.concat(unmeasured, ", "), dim = true })
+        table.insert(lines, { text = string.format(LOC("Not counted yet (not free): %s"), table.concat(unmeasured, ", ")), dim = true })
     end
     if over then
         local tips = {}
         for i = 1, math.min(3, table.getn(advice or {})) do
             local a = advice[i]
-            table.insert(tips, a.title .. " " .. a.value .. " (" .. GB(a.saves) .. ")")
+            table.insert(tips, LOC(a.title) .. " " .. LOC(a.value) .. " (" .. GB(a.saves) .. ")")
         end
-        local text = "Over the card's memory by " .. GB(needed - card) .. "."
-        if table.getn(tips) > 0 then text = text .. " Gives the most back: " .. table.concat(tips, ", ") end
+        local text = string.format(LOC("Over the card's memory by %s."), GB(needed - card))
+        if table.getn(tips) > 0 then text = text .. " " .. string.format(LOC("Gives the most back: %s"), table.concat(tips, ", ")) end
         table.insert(lines, { text = text, over = true })
     elseif budget and needed > budget then
-        table.insert(lines, { text = "It fits the card, but Windows gives the game only " .. GB(budget) .. " of it right now: other programs hold the rest. Close them before a large game.", over = true })
+        table.insert(lines, { text = string.format(LOC("It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game."), GB(budget)), over = true })
     end
     return lines, card, needed
 end
@@ -271,7 +271,7 @@ function Attach(dialog, tabNow, setNow)
     use:Hide()
     panel:Hide()  -- (the watcher shows it, laid out, on the Video and Remastered tabs)
     State = { panel = panel, lines = {}, estimate = false, now = false, advice = {}, hidden = true, needed = 0, card = false,
-              recommendation = false, use = use, trough = trough, fill = fill }  -- (trough, fill: for the tests)
+              recommendation = false, use = use, trough = trough, fill = fill, texts = texts }  -- (trough, fill, texts: for the tests)
     local mine = State
     local shown = ""
     use.HandleEvent = function(self, event)
@@ -286,13 +286,14 @@ function Attach(dialog, tabNow, setNow)
     end
     local function Lay(lines, share, over, withUse)
         -- each line wrapped to the panel's width (a long one goes on over two or three rows, never cut off)
-        local rows = {}
+        local rows, first = {}, 0  -- (first: how many rows the first line takes, more than one in a language of longer words)
         local width = panel.Width() - LayoutHelpers.ScaleNumber(20)
         for _, l in lines do
             local wrapped = import('/lua/maui/text.lua').WrapText(l.text, width, function(t) return texts[1]:GetStringAdvance(t) end)
             for _, w in wrapped do
                 if table.getn(rows) < kRows then table.insert(rows, { text = w, over = l.over, dim = l.dim }) end
             end
+            if first == 0 then first = math.max(1, table.getn(rows)) end
         end
         local n = table.getn(rows)
         for i = 1, kRows do
@@ -300,11 +301,15 @@ function Attach(dialog, tabNow, setNow)
             texts[i]:SetText(l and l.text or "")
             texts[i]:SetColor(l and (l.over and 'FFE8A048' or l.dim and 'FF8C949C' or 'FFD0D8E0') or 'FFD0D8E0')
         end
-        -- (the bar sits under the first line; the other lines under the bar)
+        -- (the bar sits under the first line; the other lines under the bar. In this order no two hang on each other)
+        first = math.max(1, first)
         LayoutHelpers.Below(trough, texts[1], 3)
+        for i = 2, kRows do
+            if i == first + 1 then LayoutHelpers.Below(texts[i], trough, 3) else LayoutHelpers.Below(texts[i], texts[i - 1], 2) end
+        end
+        LayoutHelpers.Below(trough, texts[first], 3)
         trough.Left:Set(function() return panel.Left() + LayoutHelpers.ScaleNumber(10) end)
         trough.Right:Set(function() return panel.Right() - LayoutHelpers.ScaleNumber(10) end)
-        if texts[2] then LayoutHelpers.Below(texts[2], trough, 3) end
         fill.Left:Set(trough.Left)
         fill.Top:Set(trough.Top)
         local w = math.max(0, math.min(1, share or 0))
@@ -340,7 +345,7 @@ function Attach(dialog, tabNow, setNow)
                 local lines = Lines(e, now, advice)
                 local rec = Recommendation(set)
                 local offer = rec ~= nil and rec.differs
-                if offer then table.insert(lines, { text = "Recommended for this card: " .. rec.text .. ".", dim = true }) end
+                if offer then table.insert(lines, { text = string.format(LOC("Recommended for this card: %s."), rec.text), dim = true }) end
                 local key = (offer and "use|" or "")
                 for _, l in lines do key = key .. l.text .. "|" end
                 if key ~= shown then

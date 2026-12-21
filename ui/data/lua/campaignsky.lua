@@ -82,7 +82,7 @@ function CreatePanel(parent)
     end
     Frame(panel, 'aabadbdb')
 
-    panel.switch = UIUtil.CreateCheckbox(panel, '/CHECKBOX/', 'Day, Night and Weather', true, 14)
+    panel.switch = UIUtil.CreateCheckbox(panel, '/CHECKBOX/', LOC('Day, Night and Weather'), true, 14)
     LayoutHelpers.AtLeftTopIn(panel.switch, panel, 10, 8)
     Tooltip.AddControlTooltipManual(panel.switch, 'Day, Night and Weather',
         'On: the sun, the night and the weather of FA Remastered. Off: the map\'s fixed light, as in the original game.', 0.5, 260)

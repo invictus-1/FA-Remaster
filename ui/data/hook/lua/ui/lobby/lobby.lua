@@ -92,7 +92,7 @@ do
         local personality = playerInfo.RemasterPersonality
         if personality and personality ~= 'random' then
             for _, v in kChoices[1].values do
-                if v.key == personality then table.insert(parts, v.text) end
+                if v.key == personality then table.insert(parts, LOC(v.text)) end
             end
         end
         local function signed(letter, value)
@@ -102,7 +102,7 @@ do
         end
         signed('A', playerInfo.RemasterAggression)
         signed('E', playerInfo.RemasterEconomy)
-        if playerInfo.RemasterTeacher == 'on' then table.insert(parts, short and "T" or "Teacher") end
+        if playerInfo.RemasterTeacher == 'on' then table.insert(parts, short and "T" or LOC("Teacher")) end
         return table.concat(parts, short and " " or ", ")
     end
 
@@ -157,10 +157,10 @@ do
             closed(self)
         end
 
-        local title = UIUtil.CreateText(content, "Remastered AI, slot " .. slot, 20, UIUtil.titleFont)
+        local title = UIUtil.CreateText(content, string.format(LOC("Remastered AI, slot %d"), slot), 20, UIUtil.titleFont)
         LayoutHelpers.AtHorizontalCenterIn(title, content)
         LayoutHelpers.AtTopIn(title, content, 15)
-        local who = UIUtil.CreateText(content, players[slot].PlayerName .. (editable and "" or "  (set by the host)"), 14, UIUtil.bodyFont)
+        local who = UIUtil.CreateText(content, players[slot].PlayerName .. (editable and "" or "  " .. LOC("(set by the host)")), 14, UIUtil.bodyFont)
         LayoutHelpers.AtHorizontalCenterIn(who, content)
         LayoutHelpers.AtTopIn(who, content, 45)
 
@@ -231,7 +231,7 @@ do
         end
         local aiKeys = {}
         for _, entry in import('/lua/ui/lobby/aitypes.lua').GetAItypes() do aiKeys[entry.key] = true end
-        local keys, strings, tooltips = { kSettingsKey }, { "Remastered AI Settings..." }, {
+        local keys, strings, tooltips = { kSettingsKey }, { LOC("Remastered AI Settings...") }, {
             { text = "Remastered AI Settings", body = "This AI's personality, aggression, economy and teacher mode" },
         }
         local gameKeys = combo.slotKeys or {}
