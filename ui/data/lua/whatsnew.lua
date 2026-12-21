@@ -102,14 +102,14 @@ Entries = {
 Controls = { box = false }
 State = { shown = 0 }
 
-local kMonths = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+local kMonths = --[[ [texts] ]] { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 local kSeenKey = 'remaster_whatsnew_seen'
 
 -- "2026-11-27" as "27 November 2026"; any other text as it is.
 function DateText(date)
     local _, _, y, m, d = string.find(date or "", "^(%d%d%d%d)%-(%d%d)%-(%d%d)")
     if not y or not kMonths[tonumber(m)] then return tostring(date or "") end
-    return tonumber(d) .. " " .. kMonths[tonumber(m)] .. " " .. y
+    return tonumber(d) .. " " .. LOC(kMonths[tonumber(m)]) .. " " .. y
 end
 
 -- The build that runs: { commit, date } from the host; nil without the host's function (another program).
@@ -141,7 +141,7 @@ end
 function LineText()
     local build = Build()
     local date = build and build.date and build.date ~= "" and DateText(build.date) or nil
-    return (date and ("FA Remastered, build of " .. date .. "  -  ") or "") .. "What's new" .. (IsNew(Seen()) and "  (new)" or "")
+    return (date and (string.format(LOC("FA Remastered, build of %s"), date) .. "  -  ") or "") .. LOC("What's new") .. (IsNew(Seen()) and "  " .. LOC("(new)") or "")
 end
 
 -- The box: the three newest entries, each its date and its lines, wrapped. Enter, Escape, Ok or a click beside it
@@ -157,7 +157,7 @@ function Show()
     local probe = UIUtil.CreateText(content, "", 14, UIUtil.bodyFont)
     probe:Hide()
     local width = 640
-    local rows = { { text = "What's new in FA Remastered", size = 18, colour = UIUtil.fontColor, centre = true }, { text = "", size = 6 } }
+    local rows = { { text = LOC("What's new in FA Remastered"), size = 18, colour = UIUtil.fontColor, centre = true }, { text = "", size = 6 } }
     -- (three entries at most, and only as many as the screen's height takes: the newest always, an older one while
     -- the box with it stays 120 clear of the screen's height, in the layout's own units)
     local room = parent.Height() / LayoutHelpers.ScaleNumber(1) - 120

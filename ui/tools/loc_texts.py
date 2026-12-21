@@ -95,8 +95,9 @@ def looks_like_text(t):
 LOC_CALLS = {"LOC", "LOCF", "CreateText", "CreateButton", "CreateButtonStd", "CreateButtonWithDropshadow", "QuickDialog", "ShowInfoDialog",
              "AddControlTooltipManual", "CreateInputDialog", "CreateMouseoverDisplay", "Header", "Section"}
 LOC_FIELDS = {"title", "tip", "text", "label", "help", "description", "value_text", "value_help", "body"}
-# Not for translators: the menu's battle, the list of news (it changes every day), the lab's own tools.
-NOT_THEIRS = ("menuflight/", "lua/whatsnew.lua", "lua/retest.lua", "lua/inspector.lua")
+# Not for translators: the menu's battle, the lab's own tools; and of the news only what is written LOC (the list changes every day).
+NOT_THEIRS = ("menuflight/", "lua/retest.lua", "lua/inspector.lua")
+ONLY_LOC = ("lua/whatsnew.lua",)
 NO_TEXT_FIELDS = {"key", "action", "sortby", "why", "Func", "prefKey", "remasterSeenKey"}
 
 
@@ -110,6 +111,8 @@ def collect():
         with open(f, encoding="utf-8") as h:
             for at, text, call, field, joined, compared in texts_of(h.read()):
                 marked = call == "LOC" or (field in LOC_FIELDS or call in LOC_CALLS and not field)
+                if rel in ONLY_LOC and call != "LOC":
+                    continue
                 if call in SILENT or compared or field in NO_TEXT_FIELDS or text.startswith("<LOC ") or not re.search(r"[A-Za-z]{2}", text):
                     continue
                 if not (marked and not joined) and (not looks_like_text(text) or re.fullmatch(r"([A-Z][a-z0-9]+){2,}", text)):
