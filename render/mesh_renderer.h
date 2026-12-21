@@ -106,12 +106,17 @@ class MeshRenderer {
   // The groups' models come first in the frame's list, in the order they are listed.
   uint32_t AddGroup();  // a new, empty group's number
   void ClearGroup(uint32_t group);
-  void AddToGroup(uint32_t group, const Model* model, const Mat4& world);
+  void AddToGroup(uint32_t group, const Model* model, const Mat4& world, float lift = 0);  // ([treeground] `lift`: drawn so much higher, in the modern look)
   // [treeground] The ground's height at a place on the map or outside it (World::LandHeight). Set, each tree of a group (several
   // trees in one model, ModelLod::treeStep) stands on the ground under its own trunk in the modern look, not in the air or
   // sunk where the group stands on a slope; the group's far card leans with them. Only the picture: the game's group is one
   // thing where it was. Not in the ray tracing scene (its trees stay as the model has them).
   std::function<float(float, float)> landAt;
+  float treesWade = -1e9f;  // (a tree whose group stands on the land wades at most: none of it goes down below this height)
+  // The scenery just added (Add) stands on a mirror image of the map: its trees on the ground of the map as if it stood at `world` there.
+  void GroundAs(const Mat4& world) {
+    if (landAt && !entries_.empty()) GroundTrees(&entries_.back(), world, true), culls_.back().radius = entries_.back().radius;
+  }
   void ListGroup(uint32_t group) { groupsListed_.push_back(group); }
   // (surround) A group listed apart: scenery that is only a picture past the map's edges (the trees and rocks of the
   // map's surround, World::surroundScenery). Drawn into the scene's passes by the processor's own tests, as any group;
@@ -424,10 +429,15 @@ class MeshRenderer {
     std::vector<Cull> restCulls;
   };
   std::vector<Group> groups_;
-  void GroundTrees(Entry* e, const Mat4& world);  // [treeground]
+  void GroundTrees(Entry* e, const Mat4& world, bool known = false);  // [treeground] (`known`: as it was found before, if it was)
+  void KeepLifts(Entry* e, uint64_t key, const std::vector<float>& lifts, float most);
   void UploadTreeGround();
   std::vector<float> treeLifts_;                         // (three and one a bone for each group that needs it: kShader's TreeLift)
-  std::unordered_map<uint64_t, size_t> treeGroundAt_;    // (where a group's begin, by its model and place)
+  struct TreeGround {
+    size_t at = 0;    // where a group's begin
+    float most = 0;   // how far they move a tree; 0: none kept (level ground)
+  };
+  std::unordered_map<uint64_t, TreeGround> treeGroundAt_;  // (by its model and place)
   gfx::Texture treeGround_;
   int treeGroundRows_ = 0;
   bool treeGroundDirty_ = false;

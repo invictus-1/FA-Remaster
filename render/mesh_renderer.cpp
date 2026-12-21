@@ -2384,25 +2384,40 @@ void MeshRenderer::ClearGroup(uint32_t group) {
 
 // [treeground] (mesh_renderer.h) The numbers of one group of trees where it stands, kept for as long as the map is open: a square
 // filled anew finds them again by the group's model and place.
-void MeshRenderer::GroundTrees(Entry* e, const Mat4& world) {
+void MeshRenderer::GroundTrees(Entry* e, const Mat4& world, bool known) {
   const Model& m = *e->model;
-  const bool trees = m.treeGroup && std::any_of(m.lods.begin(), m.lods.end(), [](const ModelLod& l) { return l.treeStep > 0; });
-  if (!trees || m.bones.empty() || m.bones.size() > 256) return;
-  const float x0 = world.m[0][3], y0 = world.m[1][3], z0 = world.m[2][3], ground = landAt(x0, z0);
-  std::vector<float> lifts(3 + m.bones.size());
+  if (!m.treeGroup || m.bones.empty() || m.bones.size() > 256) return;
+  if (std::none_of(m.lods.begin(), m.lods.end(), [](const ModelLod& l) { return l.treeStep > 0; })) return;
+  uint64_t key = 1469598103934665603ull;
+  auto mix = [&](const void* p, size_t size) {
+    for (size_t i = 0; i < size; ++i) key = (key ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull;
+  };
+  const size_t count = m.bones.size();
+  mix(&e->model, sizeof e->model);
+  mix(&count, sizeof count);  // (a model made anew in its place may have others)
+  mix(&world, sizeof world);
+  if (known) {
+    const auto found = treeGroundAt_.find(key);
+    if (found != treeGroundAt_.end()) {
+      if (found->second.most > 0) e->instance.bones[0] = -2.0f - static_cast<float>(found->second.at), e->radius += found->second.most;
+      return;
+    }
+  }
+  const float x0 = world.m[0][3], y0 = world.m[1][3], z0 = world.m[2][3], ground = landAt(x0, z0), least = ground > treesWade ? treesWade : -1e9f;
+  std::vector<float> lifts(3 + count);
   // (where a trunk stands: its bone's x and z at the model's foot; a group that leans is already partly on the slope)
   double n = 0, sx = 0, sz = 0, sy = 0, xx = 0, zz = 0, xz = 0, xy = 0, zy = 0;
   float most = 0;
-  for (size_t b = 0; b < m.bones.size(); ++b) {
+  for (size_t b = 0; b < count; ++b) {
     const float bx = m.bones[b].position.x, bz = m.bones[b].position.z;
     const Vec4 foot = world * Vec4{bx, 0, bz, 1};
-    const float lift = (landAt(foot.x, foot.z) - ground) - (foot.y - y0);
+    const float lift = (std::max(landAt(foot.x, foot.z), least) - ground) - (foot.y - y0);
     lifts[3 + b] = lift;
     most = std::max(most, std::fabs(lift));
     const double y = std::clamp(lift, -6.0f, 6.0f);  // (one over a cliff's edge does not tip the far card)
     n += 1, sx += bx, sz += bz, sy += y, xx += double(bx) * bx, zz += double(bz) * bz, xz += double(bx) * bz, xy += bx * y, zy += bz * y;
   }
-  if (most < 0.02f) return;  // (level ground: as it was)
+  if (most < 0.02f) most = 0;  // (level ground: as it was)
   // the plane nearest to them all, for the levels whose trees are not told apart
   const double mx = sx / n, mz = sz / n, my = sy / n, a = xx / n - mx * mx, c = zz / n - mz * mz, b = xz / n - mx * mz, u = xy / n - mx * my, v = zy / n - mz * my;
   const double det = a * c - b * b;
@@ -2410,22 +2425,26 @@ void MeshRenderer::GroundTrees(Entry* e, const Mat4& world) {
   lifts[0] = static_cast<float>(my - px * mx - pz * mz);
   lifts[1] = static_cast<float>(px);
   lifts[2] = static_cast<float>(pz);
-  uint64_t key = 1469598103934665603ull;
-  auto mix = [&](const void* p, size_t size) {
-    for (size_t i = 0; i < size; ++i) key = (key ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull;
-  };
-  mix(&e->model, sizeof e->model);
-  mix(&world, sizeof world);
-  const auto [found, fresh] = treeGroundAt_.emplace(key, treeLifts_.size());
-  if (fresh) {
-    treeLifts_.insert(treeLifts_.end(), lifts.begin(), lifts.end());
-    treeGroundDirty_ = true;
-  } else if (!std::equal(lifts.begin(), lifts.end(), treeLifts_.begin() + static_cast<std::ptrdiff_t>(found->second))) {  // (the ground has changed)
-    std::copy(lifts.begin(), lifts.end(), treeLifts_.begin() + static_cast<std::ptrdiff_t>(found->second));
-    treeGroundDirty_ = true;
+  KeepLifts(e, key, lifts, most);
+}
+
+// (the numbers a group's or a lone tree's instance reads, by `key`; `most`: how far they move it, 0: none read)
+void MeshRenderer::KeepLifts(Entry* e, uint64_t key, const std::vector<float>& lifts, float most) {
+  TreeGround& kept = treeGroundAt_[key];
+  if (most > 0) {
+    if (kept.at == 0) {  // (the first number is no one's)
+      if (treeLifts_.empty()) treeLifts_.push_back(0);
+      kept.at = treeLifts_.size();
+      treeLifts_.insert(treeLifts_.end(), lifts.begin(), lifts.end());
+      treeGroundDirty_ = true;
+    } else if (!std::equal(lifts.begin(), lifts.end(), treeLifts_.begin() + static_cast<std::ptrdiff_t>(kept.at))) {  // (the map tool's ground)
+      std::copy(lifts.begin(), lifts.end(), treeLifts_.begin() + static_cast<std::ptrdiff_t>(kept.at));
+      treeGroundDirty_ = true;
+    }
+    e->instance.bones[0] = -2.0f - static_cast<float>(kept.at);
+    e->radius += most;
   }
-  e->instance.bones[0] = -2.0f - static_cast<float>(found->second);
-  e->radius += most;
+  kept.most = most;
 }
 
 void MeshRenderer::UploadTreeGround() {
@@ -2435,8 +2454,8 @@ void MeshRenderer::UploadTreeGround() {
   const int rows = static_cast<int>((treeLifts_.size() + kWide - 1) / kWide);
   std::vector<float> texels = treeLifts_;
   if (rows > treeGroundRows_) {
-    if (treeGround_) device_->Destroy(treeGround_);
-    treeGroundRows_ = rows + rows / 2 + 1;  // (room for the squares still to come into view)
+    const gfx::Texture before = treeGround_;  // (let go after the new one is made: that must not get its number)
+    treeGroundRows_ = std::max(rows + rows / 2 + 1, 64);  // (room for the squares still to come into view)
     texels.resize(static_cast<size_t>(treeGroundRows_) * kWide);
     gfx::TextureDesc d;
     d.width = kWide;
@@ -2446,18 +2465,25 @@ void MeshRenderer::UploadTreeGround() {
     d.dataSize = texels.size() * sizeof(float);
     treeGround_ = device_->CreateTexture(d);
     if (!treeGround_) treeGroundRows_ = 0;
+    if (before) device_->Destroy(before);
     return;
   }
   texels.resize(static_cast<size_t>(rows) * kWide);
   device_->UpdateTexture(treeGround_, 0, 0, kWide, rows, texels.data(), kWide * sizeof(float));
 }
 
-void MeshRenderer::AddToGroup(uint32_t group, const Model* model, const Mat4& world) {
+void MeshRenderer::AddToGroup(uint32_t group, const Model* model, const Mat4& world, float lift) {
   if (!model || !model->ok) return;
   Entry e = MakeEntry(model, world, {1, 1, 1}, 1, nullptr);
   e.scenery = true;
   e.flags |= kScenery;
   if (landAt) GroundTrees(&e, world);  // [treeground]
+  if (lift != 0) {  // [treeground] (by the lift alone, to a 64th: a falling tree's place changes every beat)
+    const int steps = static_cast<int>(std::lround(lift * 64));
+    std::vector<float> lifts(3 + model->bones.size(), static_cast<float>(steps) / 64);  // (one tree may be several parts: all by the same)
+    lifts[1] = lifts[2] = 0;
+    KeepLifts(&e, static_cast<uint64_t>(static_cast<uint32_t>(steps)) | static_cast<uint64_t>(lifts.size()) << 32, lifts, std::fabs(lift));
+  }
   Group& g = groups_[group];
   g.cardDirty = true;  // [gpuscenery]
   g.entries.push_back(e);

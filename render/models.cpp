@@ -227,6 +227,22 @@ void TagTrees(const std::vector<ModelBone>& bones, std::string* bytes, ModelLod*
 // `trees`: a level of what sways: its trees of a group are told apart first (TagTrees).
 }  // namespace
 
+// [treeground] (models.h)
+static size_t TreesFolder(std::string* low) {
+  for (char& c : *low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return low->find("/trees");
+}
+bool IsTreeGroup(const std::string& blueprint) {
+  std::string low = blueprint;
+  const size_t trees = TreesFolder(&low);
+  return trees != std::string::npos && low.find("/groups/", trees) != std::string::npos;
+}
+bool IsLoneTree(const std::string& blueprint) {
+  std::string low = blueprint;
+  const size_t trees = TreesFolder(&low);
+  return trees != std::string::npos && low.find("/groups/", trees) == std::string::npos;
+}
+
 uint32_t NextLodSerial() {
   static std::atomic<uint32_t> made{0};  // [bgload] (worlds opened on threads of their own count on it too)
   return ++made;
@@ -418,7 +434,8 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   bool same = own.size() <= skeleton.size();
   for (size_t i = 0; same && i < own.size(); ++i) same = own[i].name == skeleton[i].name;
   std::string renumbered;
-  if (!same && !skeleton.empty()) {
+  const bool byPlace = trees && lod->treeStep > 0;  // [treeground] (a group's levels name one tree differently, but it stands in one place)
+  if ((!same || byPlace) && !skeleton.empty()) {
     std::vector<uint8_t> to(256, 0);
     for (size_t i = 0; i < own.size() && i < 256; ++i)
       for (size_t k = 0; k < skeleton.size() && k < 256; ++k)
@@ -426,6 +443,14 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
           to[i] = static_cast<uint8_t>(k);
           break;
         }
+    if (byPlace)
+      for (size_t i = 0; i < own.size() && i < 256; ++i) {
+        float nearest = 1e30f;
+        for (size_t k = 0; k < skeleton.size() && k < 256; ++k) {
+          const float dx = skeleton[k].position.x - own[i].position.x, dz = skeleton[k].position.z - own[i].position.z, d = dx * dx + dz * dz;
+          if (d < nearest) nearest = d, to[i] = static_cast<uint8_t>(k);
+        }
+      }
     renumbered.assign(vertices, static_cast<size_t>(vertexCount) * sizeof(ScmVertex));
     for (int64_t i = 0; i < vertexCount; ++i) {
       char& bone = renumbered[static_cast<size_t>(i) * sizeof(ScmVertex) + offsetof(ScmVertex, bones)];
@@ -525,14 +550,6 @@ std::string ScmKey(const std::string& mesh, const std::vector<ModelBone>& skelet
 std::string Lower(std::string s) {
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
-}
-
-// [treeground] (Model::treeGroup) Whether a prop's blueprint is a group of trees: the game's and ours all lie in a folder "groups"
-// under one of trees.
-bool IsTreeGroup(const std::string& what) {
-  const std::string low = Lower(what);
-  const size_t trees = low.find("/trees");
-  return trees != std::string::npos && low.find("/groups/", trees) != std::string::npos;
 }
 
 }  // namespace

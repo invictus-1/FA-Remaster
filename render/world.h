@@ -1554,6 +1554,7 @@ class World {
     // (hot metal: when a made one appeared, game seconds, -1: not known; a unit's wreck; held out of its square's group
     // while it glows, hotProps_)
     double born = -1;
+    float treeLift = 0;  // [treeground] a tree the game made of a group (hit, or driven through): from there to the ground under it
     bool wreck = false, hot = false;
     bool unitWreck = false;  // [groundfix] a unit's wreck (the game's DefaultWreckage): it presses the plants under it
     // [debrispile] a unit's wreck whose kind has a baked set (baked_debris.h): drawn as its pile with the debris on, else as
@@ -1613,6 +1614,8 @@ class World {
   };
   std::vector<Stance> stances_;  // (by the frames' blueprint number)
   std::vector<PlacedProp> propsAtOpen_;
+  bool sculpted_ = false;  // [treeground] (SetHeights: the map tool has changed the ground)
+  float OpenLandHeight(float x, float z) const;  // LandHeight, on the map as it was when it opened (once sculpted: as it is)
   uint32_t decalsAtOpen_ = 0;
   size_t depositsAtOpen_ = 0;
   bool heightsRestored_ = false;

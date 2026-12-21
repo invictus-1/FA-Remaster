@@ -41,6 +41,11 @@ struct ModelBone {
   Quat rotation;
 };
 
+// [treeground] Whether a prop's blueprint is a group of trees (the game's and ours all lie in a folder "groups" under one of
+// trees), or one tree of its own.
+bool IsTreeGroup(const std::string& blueprint);
+bool IsLoneTree(const std::string& blueprint);
+
 // A lamp of a remastered unit (its <id>_lights.bp; docs/render-unit-lights.md): a point of light
 // that rides on a bone.
 struct ModelLight {

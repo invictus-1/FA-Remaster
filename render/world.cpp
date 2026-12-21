@@ -2917,11 +2917,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   propCellsSeen = propsAdded = 0;
   pilesNow_ = blastDebris && look == Look::Modern && haveMap_ && !sidePicture;  // [debrispile] (as the debris is moved: Render)
   meshes.addingScenery = true;  // (trees and rocks: drawn before what is laid on the ground, Render)
-  // [treeground] (at the water's edge a tree wades at most: none of a group stands on the sea's floor)
+  // [treeground] (the ground as the map opened: a building levels it in play, and the game leaves its props as they were; the
+  // map tool's is the ground as sculpted)
   if (treesOnGround && haveMap_ && !legacyMap) {
     if (!meshes.landAt) {
-      const float least = map.water.present ? map.water.elevation - 0.5f : -1e9f;
-      meshes.landAt = [this, least](float x, float z) { return std::max(LandHeight(x, z), least); };
+      meshes.treesWade = map.water.present ? map.water.elevation - 0.5f : -1e9f;
+      meshes.landAt = [this](float x, float z) { return OpenLandHeight(x, z); };
     }
   } else {
     meshes.landAt = nullptr;
@@ -2951,7 +2952,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
             // ([debrispile] a wreck drawn as its pile, or its model on its own: ListPiles)
             // ([wreckpose] one that keeps its unit's pose: on its own with its bones, below)
             if (made != madeProps_.end() && made->second.model && !made->second.hot && !made->second.pile && !(made->second.posed && wreckPoses))
-              meshes.AddToGroup(cell.group, made->second.model, made->second.world);
+              meshes.AddToGroup(cell.group, made->second.model, made->second.world, treesOnGround ? made->second.treeLift : 0);  // ([treeground])
           }
           cell.changed = false;
         }
@@ -3055,6 +3056,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
               m.m[0][3] = ox + sx * m.m[0][3];
               m.m[2][3] = oz + sz * m.m[2][3];
               meshes.Add(props_[i].model, m, {1, 1, 1});
+              if (props_[i].model && props_[i].model->treeGroup) {  // [treeground]
+                // (the group is turned, not mirrored: a tree of it at b stands over the mirror image of where one at (sx, 1, sz) * b
+                // would stand on the map)
+                Mat4 on = props_[i].world;
+                for (int r = 0; r < 3; ++r)
+                  for (int k = 0; k < 3; ++k) on.m[r][k] *= s[k];
+                meshes.GroundAs(on);
+              }
               ++propsBeyond;
             }
           }
@@ -3360,8 +3369,9 @@ void World::ListSurroundProp(uint32_t slot, std::unordered_map<uint64_t, uint32_
   Vec3 centre;
   float radius;
   Sphere(placed.model, placed.world, &centre, &radius);
-  cell.lo = {std::min(cell.lo.x, centre.x - radius), std::min(cell.lo.y, centre.y - radius), std::min(cell.lo.z, centre.z - radius)};
-  cell.hi = {std::max(cell.hi.x, centre.x + radius), std::max(cell.hi.y, centre.y + radius), std::max(cell.hi.z, centre.z + radius)};
+  const float up = placed.model->treeGroup ? 8.0f : 0.0f;  // [treeground] (how far a tree of it may stand over or under the group)
+  cell.lo = {std::min(cell.lo.x, centre.x - radius), std::min(cell.lo.y, centre.y - radius - up), std::min(cell.lo.z, centre.z - radius)};
+  cell.hi = {std::max(cell.hi.x, centre.x + radius), std::max(cell.hi.y, centre.y + radius + up), std::max(cell.hi.z, centre.z + radius)};
   cell.props[SurroundLot(slot)].push_back(slot);
   cell.changed[SurroundLot(slot)] = true;
   placed.cell = static_cast<int>(found->second);
@@ -3596,6 +3606,11 @@ void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_
   }
   for (Figure& f : figures)
     if (there(f.position.x, f.position.z)) f.position.y += ground(f.position.x, f.position.z);
+  // [treeground] (a group whose origin stood still may have trees on what moved)
+  sculpted_ = true;
+  for (int cz = std::max((z0 - 24) / static_cast<int>(kPropCell), 0); cz < propCellsZ_ && cz * static_cast<int>(kPropCell) <= z1 + 24; ++cz)
+    for (int cx = std::max((x0 - 24) / static_cast<int>(kPropCell), 0); cx < propCellsX_ && cx * static_cast<int>(kPropCell) <= x1 + 24; ++cx)
+      propCells_[static_cast<size_t>(cz) * static_cast<size_t>(propCellsX_) + static_cast<size_t>(cx)].changed = true;
   heightsSet_.push_back({x0, z0, x1, z1});
 }
 
@@ -3742,6 +3757,16 @@ std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1,
     if (x >= x0 && z >= z0 && x <= x1 && z <= z1 && !surroundHidden_.count(static_cast<uint32_t>(i))) found.push_back({&surroundKinds_[surroundKind_[i]], x, z});
   }
   return found;
+}
+
+float World::OpenLandHeight(float x, float z) const {  // [treeground]
+  const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
+  if (sculpted_ || x < 0 || z < 0 || x > w || z > h || heightsAtOpen_.size() != map.heights.size()) return LandHeight(x, z);
+  const int i = std::min(static_cast<int>(x), map.width - 1), j = std::min(static_cast<int>(z), map.height - 1);
+  const float fx = x - static_cast<float>(i), fz = z - static_cast<float>(j);
+  const uint16_t* row = heightsAtOpen_.data() + static_cast<size_t>(j) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(i);
+  const uint16_t* next = row + map.width + 1;
+  return ((row[0] * (1 - fx) + row[1] * fx) * (1 - fz) + (next[0] * (1 - fx) + next[1] * fx) * fz) * map.heightScale;
 }
 
 float World::LandHeight(float x, float z) const {
@@ -4381,8 +4406,17 @@ void World::ApplyPropEvent(const FramePropEvent& e) {
     // DefaultWreckage with the unit's "_mesh_wreck")
     const double born = kept.born >= 0 ? kept.born : static_cast<double>(e.tick) * 0.1;
     const bool hot = kept.hot, glowKnown = kept.glowKnown;  // ([fogglow] kept through its changes)
+    float treeLift = kept.treeLift;
+    // [treeground] a tree of a group broken up is made where the group had it: in the air on a slope, where the group's
+    // was drawn on the ground. As far off the ground as it is made, so it stays through its changes (it falls, it sinks)
+    if (e.kind == FramePropEvent::Create && placed.model && haveMap_ && IsLoneTree(e.blueprint)) {
+      const float least = map.water.present ? map.water.elevation - 0.5f : -1e9f, ground = OpenLandHeight(e.position[0], e.position[2]);
+      treeLift = (e.position[1] > least ? std::max(ground, least) : ground) - e.position[1];
+      if (std::fabs(treeLift) < 0.02f) treeLift = 0;
+    }
     kept = placed;
     kept.born = born;
+    kept.treeLift = treeLift;
     kept.hot = hot;
     // [wreckpose] the pose it was made with (or was given since: wreckPoses_ holds it), where its model has those bones
     TakeWreckPose(e);
