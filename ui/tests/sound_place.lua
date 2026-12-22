@@ -17,8 +17,10 @@ local function near(what, got, want, by)
 end
 local function dB(m) return 10 * math.log10(m.left * m.left + m.right * m.right + 1e-14) end
 
--- A shot at a place, heard from a camera over the middle: what each 50 ms of `n` hold
-local shot = {'UELWeapon', 'UEL0201_Cannon_Sgl'}
+-- A shot at a place, heard from a camera over the middle: what each 50 ms of `n` hold. The sound is a short bright click of the interface,
+-- played in the world: the same samples each time and over after 0.2 s (a tank's shot is another each time, and rolls on by itself).
+local shot = {'Interface', 'UI_Mini_MouseDown'}
+local soft = {'Interface', 'UI_Menu_Cancel_02'}  -- (and a soft one, the bends of its samples 0.0002: a click of the mixer's stands out)
 local function Shot(x, y, z, n)
     moho64ui_SoundAt(shot[1], shot[2], x, y, z)
     local out = {}
@@ -72,7 +74,7 @@ ForkThread(function()
         Quiet()
     end
     local off = Shot(256, 10, 256, 60)
-    check("off, the shot sounds", Loud(off, 0, 200) > -60, true)
+    check("off, the shot sounds", Loud(off, 0, 200) > -60 and Loud(off, 300, 3000) < -100, true)
     Quiet()
 
     row.set('remaster_place_echo', 'on', false)
@@ -82,7 +84,7 @@ ForkThread(function()
     local on = Shot(256, 10, 256, 60)
     near("on, the shot itself is as loud", Loud(on, 0, 100), Loud(off, 0, 100), 1.5)
     LOG(string.format("TEST note: valley, dB: shot %.1f, 350-550 ms %.1f (off %.1f), 1-1.5 s %.1f (off %.1f)", Loud(on, 0, 200), Loud(on, 350, 550), Loud(off, 350, 550), Loud(on, 1000, 1500), Loud(off, 1000, 1500)))
-    check("in the valley it rolls on", Loud(on, 1000, 1500) > Loud(off, 1000, 1500) + 6, true)
+    check("in the valley it rolls on", Loud(on, 1000, 1500) > Loud(on, 0, 200) - 45, true)
     Quiet()
     moho64ui_SoundGround('plain')
     Listen()
@@ -124,18 +126,20 @@ ForkThread(function()
         string.format("%.6f %.6f %.6f", offClick.left, offClick.right, offClick.high))
     Quiet()
 
-    -- the place changed all the time under a sound: no bend in the samples sharper than the sound's own
+    -- the place changed all the time under a sound that comes again and again: no bend in the samples sharper than without the changes
     local function Changing(change)
-        moho64ui_SoundGround('plain')
+        moho64ui_SoundGround('valley', 40, 80)
         Listen()
         Quiet()
-        moho64ui_SoundAt(shot[1], shot[2], 256, 10, 256)
-        moho64ui_SoundMix(400)  -- (past the shot itself: what follows is soft, a click would stand out)
+        moho64ui_SoundMeasure(100)  -- (the measure's two samples of before are of this quiet)
         local most = 0
-        for i = 1, 60 do
+        for i = 0, 119 do
+            if math.mod(i, 15) == 0 then moho64ui_SoundAt(soft[1], soft[2], 256, 10, 256) end
             if change == 'switch' then
-                row.set('remaster_place_echo', math.mod(math.floor(i / 8), 2) == 0 and 'on' or 'off', false)
-                WaitFrames(2)
+                if math.mod(i, 8) == 4 then
+                    row.set('remaster_place_echo', math.mod(math.floor(i / 8), 2) == 0 and 'off' or 'on', false)
+                    WaitFrames(2)
+                end
             elseif change then
                 moho64ui_SoundGround(({'valley', 'sea', 'plain'})[math.mod(i, 3) + 1])
                 Listen(math.mod(i, 4) == 0 and 20 or 60)
