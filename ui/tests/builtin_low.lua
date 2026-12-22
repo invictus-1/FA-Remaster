@@ -38,10 +38,11 @@ ForkThread(function()
     end
     if menuRun then
         local low = menuRun ~= "high"
-        check("the program alone: the profile's preset", tostring(saved().remaster_preset), low and "1" or "nil")
+        check("the program alone: the profile's preset", tostring(saved().remaster_preset), low and "1" or "4")
         check("the options in force", logic.GetCurrent().remaster_preset, low and 1 or 4)
         local rays = moho64ui_Looks().rayTracing
         check("the looks themselves: ray tracing asked for", rays == true or rays == 1, not low)
+        check("no longer counted as untouched once lowered", tostring(saved().remaster_untouched), low and "nil" or "3")
         check("noted in the profile", tostring(saved().remaster_first_start_low), menuRun == "low" and "2" or low and "3" or "nil")
         LOG("TEST done: " .. failed .. " failed")
         return
@@ -83,13 +84,29 @@ ForkThread(function()
     -- a profile taken over from the original game: its own Texture Detail and Shadow Fidelity stay
     profile({ texture_level = 0, shadow_quality = 3, primary_adapter = 'windowed' })
     check("a profile of the original game: Low, but its own textures and shadows", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 0 3")
+    -- the program's own way: the defaults are filled in and saved before anyone asks for the kind of the graphics
+    profile({})
+    kind = 1
+    logic.GetCurrent()
+    check("a fresh profile after the defaults were filled in: Ultra, marked untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_untouched), "false 4 0 3 0")
+    kind = 2
+    check("the graphics known later, or at the next start: lowered", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_untouched), "true 1 1 1 nil")
+    profile({ shadow_quality = 2 })
+    logic.GetCurrent()
+    check("the original game's Shadow Fidelity alone is kept, the filled in textures are not", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 1 2")
+    profile({ texture_level = 2 })
+    logic.GetCurrent()
+    check("and the other way round", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 2 1")
+    profile({})
+    logic.SetCurrent(logic.GetCurrent())
+    check("the Options' OK at the defaults is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()), "false 4 0 3")
     -- existing profiles of ours
     profile({ remaster_preset = 4 })
     check("a profile with a choice of ours: untouched", tostring(Advice.StartLow()) .. " " .. saved().remaster_preset, "false 4")
     profile({ remaster_first_start_advice = 1 })
-    check("a profile asked before: untouched", tostring(Advice.StartLow()) .. " " .. tostring(saved().remaster_preset), "false nil")
+    check("a profile asked before: untouched", tostring(Advice.StartLow()) .. " " .. tostring(saved().remaster_preset), "false 4")
     profile({ remaster_first_start_check = 1 })
-    check("a profile whose first match has measured: untouched", tostring(Advice.StartLow()) .. " " .. tostring(saved().remaster_preset), "false nil")
+    check("a profile whose first match has measured: untouched", tostring(Advice.StartLow()) .. " " .. tostring(saved().remaster_preset), "false 4")
 
     -- what is offered after it
     local low = { remaster_preset = 1, texture_level = 1, shadow_quality = 1 }

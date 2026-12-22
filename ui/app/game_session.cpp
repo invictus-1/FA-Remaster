@@ -4345,9 +4345,10 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
 
 // The window's picture at the program's start, before the window shows (its device, no map: the interface shows at
 // once), and the menus' background's map begun behind it when the background asks for one.
-void GameSession::OpenWindowPicture() {
+void GameSession::OpenWindowPicture(const std::function<void()>& deviceKnown) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!EnsureWindowPicture(false)) return;
+  if (deviceKnown) deviceKnown();  // (before any world is begun: a first start on built-in graphics goes to Low here)
   FollowMenuMode();
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
       menuBackdrop->map() != failedMenuMap_)

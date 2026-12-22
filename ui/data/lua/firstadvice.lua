@@ -40,6 +40,7 @@ Controls = { box = false }
 local kKey = 'remaster_first_start_advice'
 local kKeys = { 'remaster_preset', 'texture_level', 'shadow_quality' }
 local kLowKey = 'remaster_first_start_low'  -- (this profile was started at Low: the kind of its graphics then, 2 or 3)
+local kUntouchedKey = 'remaster_untouched'  -- (nothing chosen yet: /lua/options/optionslogic.lua's hook)
 local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the hook of /lua/ui/game/gamemain.lua)
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
@@ -60,20 +61,34 @@ function CheckDone()
     return (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {})[kCheckKey] ~= nil
 end
 
+-- No profile to change now: none yet (or a damaged one, 0), or the profile dialog is up (its Cancel puts the profile
+-- before back, and that one's options are not put in force again).
+function ProfileUnsure()
+    local current = GetPreference('profile.current')
+    if type(current) ~= 'number' or current < 1 then return true end
+    local panel = rawget(import("/lua/ui/dialogs/profile.lua"), 'RemasterPanel')
+    return panel and not IsDestroyed(panel) and true or false
+end
+
 -- [builtin] The first start on graphics built into the processor: Low, Medium textures. Returns true when it was done now.
--- Not for a profile that holds any choice of ours (a remaster_ option: the Options' OK writes them all, the box and the
--- first match's check note themselves), so no player's own setting is ever changed; the Texture Detail stays too where the
--- profile has one (taken over from the original game). Tried again and again until the graphics device is known.
+-- Only for a profile that has never chosen anything (remaster_untouched, set by the hook of optionslogic.lua before the
+-- defaults are filled in and gone with the first choice; and neither the box nor the first match's check has asked), so no
+-- player's own setting is ever changed; the Texture Detail and Shadow Fidelity stay too where the profile had them already
+-- (taken over from the original game). Tried again and again until the graphics device is known.
 function StartLow()
     local kind = rawget(_G, 'moho64ui_CardKind') and moho64ui_CardKind()
     if kind ~= 2 and kind ~= 3 then return false end
     local Prefs = import("/lua/user/prefs.lua")
-    if not GetPreference('profile.current') then return false end  -- (no profile yet: the first start's own dialog is up)
+    if ProfileUnsure() then return false end
+    import("/lua/options/optionslogic.lua").GetCurrent()  -- (marks a profile nobody has looked at yet)
     local saved = Prefs.GetFromCurrentProfile('options') or {}
-    for key, _ in saved do
-        if type(key) == 'string' and string.sub(key, 1, 9) == 'remaster_' then return false end
-    end
-    local want = { remaster_preset = 1, texture_level = saved.texture_level or 1, shadow_quality = saved.shadow_quality or 1 }
+    local had = saved[kUntouchedKey]
+    if type(had) ~= 'number' or saved[kKey] ~= nil or saved[kCheckKey] ~= nil then return false end
+    local want = {
+        remaster_preset = 1,
+        texture_level = (had == 1 or had == 3) and saved.texture_level or 1,
+        shadow_quality = had >= 2 and saved.shadow_quality or 1,
+    }
     Use(want)
     local options = Prefs.GetFromCurrentProfile('options') or {}
     options[kLowKey] = kind
@@ -315,9 +330,11 @@ end
 -- speed test waits or runs (state 'testing'); else the box, or the note that nothing is to recommend. Returns the state.
 function Try()
     if Controls.box and not IsDestroyed(Controls.box) then return State.state end
+    if ProfileUnsure() then return State.state end
+    if StartLow() then State.state = 'off' end  -- (also another new profile made in this run: the box is for it too)
     if State.state == 'used' or State.state == 'kept' or State.state == 'none' then return State.state end
-    StartLow()
-    if Asked() or CheckDone() then
+    -- (started at Low, the first match's check decides nothing: the box still says why, and may offer more)
+    if Asked() or (CheckDone() and not StillLow(import("/lua/options/optionslogic.lua").GetCurrent())) then
         State.state = 'before'
         return State.state
     end
