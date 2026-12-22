@@ -707,6 +707,14 @@ class VulkanDevice final : public Device {
   void Mark(const char* name) override;
   uint64_t MemoryInUse() override { return memory_.DeviceLocalBytes(); }
   bool MemoryBudget(uint64_t* budget, uint64_t* used) override;  // (photofix2)
+  int CardKind() override {  // [cardkind] (not on the Mac, where every one is built in)
+#if defined(__APPLE__)
+    return 0;
+#else
+    return props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1 : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+           : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 3 : 0;
+#endif
+  }
   uint64_t CardMemory() override {  // [gtx1080] (the largest heap of the card's own)
     if (cardMemory_ > 0) return cardMemory_;
     VkPhysicalDeviceMemoryProperties m;
@@ -1560,6 +1568,8 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   std::vector<VkPhysicalDevice> cards(count);
   vkEnumeratePhysicalDevices(instance_, &count, cards.data());
   int bestScore = -1;
+  const char* const builtin = getenv("MOHO64_DEBUG_BUILTIN");  // ([cardkind] for tests, 1: the one in the processor)
+  const VkPhysicalDeviceType wanted = builtin && *builtin == '1' ? VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
   for (VkPhysicalDevice card : cards) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(card, &p);
@@ -1575,7 +1585,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
       VkBool32 present = VK_FALSE;
       vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface_, &present);
       if (!(fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
-      const int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1;
+      const int score = p.deviceType == wanted ? 2 : 1;
       if (score > bestScore) {
         bestScore = score;
         physical_ = card;
@@ -2333,7 +2343,7 @@ bool VulkanDevice::MemoryBudget(uint64_t* budget, uint64_t* used) {
   p2.pNext = &id;
   vkGetPhysicalDeviceProperties2(physical_, &p2);
   uint64_t all = 0;
-  if (id.deviceLUIDValid) {
+  if (id.deviceLUIDValid && CardKind() != 2) {  // ([cardkind] as Direct3D 12's)
     uint32_t low = 0;
     int32_t high = 0;
     std::memcpy(&low, id.deviceLUID, 4);

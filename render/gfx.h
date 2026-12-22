@@ -666,6 +666,9 @@ class Device {
   // own; DeviceDesc::cardMemoryMB's where given); 0 when not known. For a choice of settings by the card (WorldPicture's
   // SuggestedPreset).
   virtual uint64_t CardMemory() { return 0; }
+  // [cardkind] What this device runs on: 0 not known (the Mac: always), 1 a card of its own, 2 graphics built into the processor (its
+  // memory is the computer's: CardMemory is then all of it that the system lets it use), 3 the processor itself (software).
+  virtual int CardKind() { return 0; }
   // [vram] The same WITHOUT a device, bytes: the dedicated memory of the adapter a Direct3D 12 device of this program
   // would be made on (the first of the system's high-performance order that is hardware and can do Direct3D 12: what
   // D3D12Device::Init picks), asked of DXGI alone. For a host that shows the card's size before any picture exists.
