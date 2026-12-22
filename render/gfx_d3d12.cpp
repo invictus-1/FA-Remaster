@@ -739,7 +739,7 @@ class D3D12Device final : public Device {
 
   // the stages' times: kMarks timestamp queries for each frame slot, read back once the slot's
   // frame is done
-  static constexpr uint32_t kMarks = 64;
+  static constexpr uint32_t kMarks = 128;  // (a battle has more than 64 stages: those after went uncounted)
   Com<ID3D12QueryHeap> timeQueries_;
   Com<ID3D12Resource> timeReadback_;
   double ticksPerMs_ = 0;

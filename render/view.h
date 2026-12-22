@@ -413,13 +413,15 @@ float3 EffectsLightAt(float3 P) {
   int2 b = int2(floor(at));
   float2 f = at - b;
   float4 sum = 0;
+  float fits = 0;
   [unroll] for (int k = 0; k < 4; ++k) {
     int2 o = int2(k & 1, k >> 1);
     float4 v = effectsLightPicture.Load(int3(clamp(b + o, 0, int2(screenLight.yz) - 1), 0));
     float w = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 0.01, off = (v.a - clip.w) / (1 + clip.w * 0.02);
     sum += float4(v.rgb, 1) * (v.a > 0 ? w / (1 + off * off) : 0);
+    if (v.a > 0) fits = max(fits, 1 / (1 + off * off));
   }
-  return sum.a > 0 ? sum.rgb / sum.a : 0;
+  return sum.a > 0 ? sum.rgb / sum.a * saturate(fits * 4) : 0;  // (none of them near it in depth: something else stood there)
 }
 // The light coming in at P (facing N) from round about, as the eight probes round it have it (each by how near it
 // is, how much it faces the place, and whether it sees it); `inside`: 1 well within the grid, fading to 0 over its

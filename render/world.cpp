@@ -2294,7 +2294,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // [screenlight] what the frame before's screen throws (its shaders made the first time it is wanted)
   screenLightNow_ = screenLight && look == Look::Modern && haveMap_ && !sidePicture && !bounceNow_ && screenBounce.Make();
   screenBounce.Bind(&c, screenLightNow_, photo);
-  glowNow_ = glowLight && look == Look::Modern && haveMap_ && !sidePicture && glow.Make();  // [glowlight]
+  // [glowlight] (not in a photo drawn as tiles: a fire lights the ground further than the tiles overlap, their edges would show)
+  glowNow_ = glowLight && look == Look::Modern && haveMap_ && !sidePicture && !photoTiled && glow.Make();
   glow.Bind(&c, glowNow_, photo);
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)
   if (temporalNow_)  // (the temporal upscaler: textures read for the screen's size and finer)

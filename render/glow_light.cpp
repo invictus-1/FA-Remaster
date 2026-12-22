@@ -33,7 +33,7 @@ RWTexture2D<float4> firstOut : register(u0);
 RWTexture2D<float4> secondOut : register(u1);
 
 static const float3 kGrey = float3(0.3, 0.6, 0.1);
-static const float kScale = 1.0 / 64;  // (what is kept, so that a nuke's light stays within half a float)
+static const float kPainted = 100, kMost = 1.5;  // (Lay)
 
 float AwayAt(int2 p) {
   float z = DepthAt(clamp(p, 0, int2(viewport.xy) - 1));
@@ -76,7 +76,7 @@ float3 Sixteen(uint2 id) {
   float2 uv = (at + 0.5) * viewport.zw;
   float2 rim = min(uv, 1 - uv) * float2(viewport.x * viewport.w, 1);
   float across = away * glowHow.z * 4;
-  colour *= across * across * kScale * smoothstep(0, glowHow.w, min(rim.x, rim.y));
+  colour *= across * across * smoothstep(0, glowHow.w, min(rim.x, rim.y));
   float much = dot(colour, kGrey);
   firstOut[id.xy] = float4(colour, much);
   secondOut[id.xy] = float4(From(uv, away) * much, 0);
@@ -84,37 +84,40 @@ float3 Sixteen(uint2 id) {
 
 [numthreads(8, 8, 1)] void Halve(uint3 id : SV_DispatchThreadID) {
   // (sixteen of the finer picture's, the middle four counting nine times the corners: a soft bell, no squares to be seen)
-  float2 at = (id.xy * 2 + 1) * glowSize.zw, step_ = glowSize.zw;
+  static const float kWeight[4] = {0.125, 0.375, 0.375, 0.125};
+  int2 first = int2(id.xy) * 2 - 1, last = int2(glowSize.xy) - 1;
   float4 a = 0, b = 0;
-  for (int k = 0; k < 4; ++k) {  // (1 3 3 1 along each way, by four looks between the pixels)
-    float2 uv = at + float2(k & 1 ? 0.75 : -0.75, k >> 1 ? 0.75 : -0.75) * step_;
-    // (past the picture's edge there is nothing)
-    float in_ = all(uv > 0) && all(uv < 1) ? 0.25 : 0;
-    a += lightIn[0].SampleLevel(samplerLinearClamp, uv, 0) * in_;
-    b += whereIn[0].SampleLevel(samplerLinearClamp, uv, 0) * in_;
+  for (int k = 0; k < 16; ++k) {
+    int2 at = first + int2(k & 3, k >> 2);
+    if (any(at < 0) || any(at > last)) continue;  // (past the picture's edge there is nothing)
+    float w = kWeight[k & 3] * kWeight[k >> 2];
+    a += lightIn[0].Load(int3(at, 0)) * w;
+    b += whereIn[0].Load(int3(at, 0)) * w;
   }
   firstOut[id.xy] = a;
   secondOut[id.xy] = b;
 }
 
 // (read with a soft bell of its own over nine of its pixels: smooth however small the picture. The weights are reckoned here: the
-// card's own way between two pixels has 256 steps, and far out from a bright blast they showed as bands)
-void Soft(int k, float2 uv, out float4 a, out float4 b) {
+// card's own way between two pixels has 256 steps, and far out from a bright blast they showed as bands. `place` in the finest
+// picture's pixels: one of picture k's is exactly 2^k of them wide, whatever the picture's size)
+void Soft(int k, float2 place, out float4 a, out float4 b) {
   float2 size;
   lightIn[k].GetDimensions(size.x, size.y);
-  float2 p = uv * size - 0.5, i = round(p), f = p - i;
+  float2 p = place * exp2(-k) - 0.5, i = round(p), f = p - i;
   float2 w[3] = {0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f)};
   a = b = 0;
   [unroll] for (int y = 0; y < 3; ++y)
     [unroll] for (int x = 0; x < 3; ++x) {
-      int3 at = int3(int2(i) + int2(x, y) - 1, 0);  // (past the picture's edge: nothing)
-      a += lightIn[k].Load(at) * (w[x].x * w[y].y);
-      b += whereIn[k].Load(at) * (w[x].x * w[y].y);
+      int2 at = int2(i) + int2(x, y) - 1, held = clamp(at, 0, int2(size) - 1);
+      float much = all(at == held) ? w[x].x * w[y].y : 0;  // (past the picture's edge: nothing)
+      a += lightIn[k].Load(int3(held, 0)) * much;
+      b += whereIn[k].Load(int3(held, 0)) * much;
     }
 }
-void Bell(int k, float2 uv, out float4 a, out float4 b, out float wide) {  // what lies within this picture's bell round the place, the middle counting whole
+void Bell(int k, float2 place, out float4 a, out float4 b, out float wide) {  // what lies within this picture's bell round the place, the middle counting whole
   wide = 0.25 * (exp2(2.0 * k) - 1) + 0.3333 * exp2(2.0 * k);
-  Soft(k, uv, a, b);
+  Soft(k, place, a, b);
   a *= 6.2831853 * wide;
   b *= 6.2831853 * wide;
 }
@@ -135,24 +138,25 @@ void Bell(int k, float2 uv, out float4 a, out float4 b, out float wide) {  // wh
   N = size > 1e-12 ? N / size : -normalize(P);
   if (dot(N, P) > 0) N = -N;
   N = normalize(N + float3(0, 0.8, 0));  // (grass and leaves turn every way from pixel to pixel: more the ground's way than theirs)
-  float2 uv = (full + 0.5) * viewport.zw;
-  uv *= viewport.xy / (ceil(viewport.xy / 4) * 4);  // (the quarter size's last pixel may reach past the picture)
+  float2 place = (full + 0.5) / 4;
   float cell = away * glowHow.z * 4;  // the world size of one of the finest picture's pixels here
   float3 light = 0;
+  float least = cell * cell * 5e-6 / max(glowHow.x * kPainted, 1e-3);  // (less than this around a place lights nothing one could see)
   float4 outer, outerWhere, inner = 0, innerWhere = 0;
   float outerWide, innerWide = 0;
-  Bell(6, uv, outer, outerWhere, outerWide);
+  Bell(6, place, outer, outerWhere, outerWide);
   // from the widest look inward, each less the next one: a ring; done where nothing is left within
-  [loop] for (int k = 6; k >= 0 && outer.a > 1e-6; --k) {
-    [branch] if (k > 0) {
-      Bell(k - 1, uv, inner, innerWhere, innerWide);
+  // (unrolled: which picture is read is then fixed in the shader, as a plain Vulkan device wants it)
+  [unroll] for (int k = 6; k >= 0; --k) [branch] if (outer.a > least) {
+    if (k > 0) {
+      Bell(k - 1, place, inner, innerWhere, innerWide);
     } else {
       inner = innerWhere = 0;
       innerWide = 0;
     }
     float4 ring = max(outer - inner, 0);
-    if (ring.a > 1e-7) {
-      float3 way = (outerWhere.xyz - innerWhere.xyz) / max(outer.a - inner.a, 1e-7) - P;  // (to the middle of what glows in it)
+    if (ring.a > outer.a * 1e-4) {
+      float3 way = (outerWhere.xyz - innerWhere.xyz) / max(outer.a - inner.a, 1e-20) - P;  // (to the middle of what glows in it)
       float far2 = (outerWide + innerWide) * cell * cell;
       way = clamp(way, -4 * sqrt(far2) - 1, 4 * sqrt(far2) + 1);
       far2 = max(far2, dot(way, way));
@@ -167,8 +171,7 @@ void Bell(int k, float2 uv, out float4 a, out float4 b, out float wide) {  // wh
   }
   // (the game's fire is painted, not as many times brighter than the night as real fire is: kPainted makes that good; and as
   // the eye takes no brighter light than kMost, a great blast's comes near that and stays there)
-  static const float kPainted = 100, kMost = 1.5;
-  light *= glowHow.x * kPainted / kScale;
+  light *= glowHow.x * kPainted;
   light /= 1 + dot(light, kGrey) / kMost;
   firstOut[id.xy] = float4(all(isfinite(light)) ? light : 0, away);
 }
@@ -234,6 +237,7 @@ bool GlowLight::Size(int width, int height) {
     if (*t) device_->Destroy(*t);
     *t = {};
   }
+  device_->SetTexture(kGlowLightSlot, {});  // (the one read this frame is gone)
   have_ = false;
   width_ = width;
   height_ = height;
@@ -244,6 +248,7 @@ bool GlowLight::Size(int width, int height) {
   td.height = (height + 3) / 4;
   before_ = device_->CreateTarget(td);
   bool whole = static_cast<bool>(before_);
+  td.format = gfx::Format::RGBA32F;  // (a spark's share of the widest picture is as small as a nuke's is great: more than half a float holds)
   for (int k = 0; k < kLevels; ++k) {
     light_[k] = device_->CreateTarget(td);
     where_[k] = device_->CreateTarget(td);
@@ -252,6 +257,7 @@ bool GlowLight::Size(int width, int height) {
     td.height = std::max((td.height + 1) / 2, 1);
   }
   if (!whole) return false;
+  td.format = gfx::Format::RGBA16F;
   td.width = (width + 1) / 2;
   td.height = (height + 1) / 2;
   out_ = device_->CreateTarget(td);
