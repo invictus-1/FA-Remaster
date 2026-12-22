@@ -50,7 +50,7 @@ Every step reads its own part of the settings. The steps 2 to 7 (not `shape`), `
 | `scenery.woods.cover` | how much of the ground where trees can live is wood |
 | `game.starts`, `mass`, `hydrocarbon` | places as [x, z]; on a fair map one side is enough. Mass and hydrocarbon points go to the middle of their cell, where the game builds |
 
-A word that no step knows is named at the end of the run. `terrain words` prints the settings worth a slider as JSON (name, limits, default, a sentence), for a program that shows them.
+A word that no step knows is refused at the start; one that stands in the wrong part is named at the end (exit code 1). `terrain words` prints the settings worth a slider as JSON (name, limits, default, a sentence), for a program that shows them.
 
 Heights are world units (a tank is about 1 long); a slope is rise over run; x runs east, z runs south.
 

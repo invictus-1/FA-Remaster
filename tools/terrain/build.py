@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """py build.py: builds terrain.exe with zig's clang into build/ (only what changed). --jobs n (6). --tests: builds build/test_steps.exe too and runs it."""
-import argparse, concurrent.futures as cf, glob, os, shutil, subprocess, sys
+import argparse, concurrent.futures as cf, glob, os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = next(r for r in (os.path.join(HERE, "..", ".."), os.path.join(HERE, "..", "fa-remaster")) if os.path.isfile(os.path.join(r, "tools", "build_zig.py")))    # the repository: two folders up, or beside us
 REPO = os.path.abspath(REPO)
@@ -10,6 +10,11 @@ DXC = os.path.join(REPO, "render", "third_party", "dxc")    # Microsoft's dxcapi
 OBJ = os.path.join(HERE, "build", "obj"); os.makedirs(OBJ, exist_ok=True)
 LOW = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 
+# Every word the source asks the settings for, so that a mistyped one is refused at the start and not found at the end (main.cpp).
+names = sorted({w for f in glob.glob(os.path.join(HERE, "src", "*.*")) for w in re.findall(r'"([a-z][a-z0-9_]*)"', open(f, encoding="utf-8").read())})
+text = "static const char* const kWords[] = {" + ", ".join('"%s"' % w for w in names) + "};\n"; KNOWN = os.path.join(HERE, "build", "known_words.h")
+if not os.path.exists(KNOWN) or open(KNOWN, encoding="utf-8").read() != text: open(KNOWN, "w", encoding="utf-8", newline="\n").write(text)
+
 def zig(args):
     for n in range(3):    # zig 0.16 on Windows cannot open one of its own files now and then: the same again, three tries at most
         r = subprocess.run([sys.executable, "-m", "ziglang", *args], capture_output=True, text=True, creationflags=LOW)
@@ -18,10 +23,10 @@ def zig(args):
 
 def one(src):
     o = os.path.join(OBJ, os.path.basename(src) + ".o"); c = src.endswith(".c")
-    deps = [src] + ([] if c else glob.glob(os.path.join(HERE, "src", "*.h")) + glob.glob(os.path.join(HERE, "mapio", "*.h")))
+    deps = [src] + ([] if c else glob.glob(os.path.join(HERE, "src", "*.h")) + glob.glob(os.path.join(HERE, "mapio", "*.h")) + ([KNOWN] if src.endswith("main.cpp") else []))
     if os.path.exists(o) and all(os.path.getmtime(d) <= os.path.getmtime(o) for d in deps): return o, None
     flags = ["cc", "-w"] if c else ["c++", "-std=c++20", "-Wall", "-Wextra"]
-    r = zig([*flags, "-target", "x86_64-windows-gnu", "-O3", "-mcpu=x86_64_v3", "-ffp-contract=off", "-fno-fast-math", "-I", ZLIB, "-I", DXC, "-c", src, "-o", o])
+    r = zig([*flags, "-target", "x86_64-windows-gnu", "-O3", "-mcpu=x86_64_v3", "-ffp-contract=off", "-fno-fast-math", "-I", ZLIB, "-I", DXC, "-I", os.path.join(HERE, "build"), "-c", src, "-o", o])
     return o, (r.stderr if r.returncode else None) or (print(r.stderr) if r.stderr.strip() else None)
 
 r = subprocess.run([sys.executable, os.path.join(HERE, "mapio", "build_mapio.py"), "--jobs", str(A.jobs)], creationflags=LOW)    # the engine's map files

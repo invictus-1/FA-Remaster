@@ -1,5 +1,6 @@
 // terrain: makes land from a settings file.
 //   terrain run settings.json --out folder [--threads 8] [--set rivers.top=200 ...]
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 #endif
 
 #include "decor.h"
+#include "known_words.h"  // (made by build.py)
 #include "gpu.h"
 #include "land.h"
 
@@ -34,6 +36,15 @@ static void Set(Json* root, const std::string& what) {
     j = next;
   }
   *j = Json::Parse(what.substr(eq + 1));
+}
+
+// A word no step ever asks for is a typing mistake: said at once. (One that stands in the wrong part is found at the end: Unused.)
+static void Known(const Json& j, const std::string& path) {
+  if (path == "pictures.views.") return;  // (names of one's own)
+  for (auto& f : j.fields) {
+    if (std::none_of(std::begin(kWords), std::end(kWords), [&](const char* w) { return f.first == w; })) throw std::runtime_error("settings: nobody knows \"" + path + f.first + "\"");
+    Known(f.second, path + f.first + ".");
+  }
 }
 
 // A part's rectangle of land, with sound numbers.
@@ -72,6 +83,7 @@ static int Run(int argc, char** argv) {
     else if (o == "--set") Set(&root, argv[++i]);
     else throw std::runtime_error("unknown: " + o);
   }
+  Known(root, "");
   if (coarse) {  // a look at the plan: large cells, few steps, no rain, no map
     auto cell = [&](const char* p, double usual) { const Json* j = root.Find(p); return std::to_string(4 * (j ? j->Num("cell", usual) : usual)); };
     Set(&root, "area.cell=" + cell("area", 1));
