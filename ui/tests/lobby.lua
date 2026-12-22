@@ -218,6 +218,27 @@ do  -- Fine Metal Detail (render request 85; Chris 2026-12-09 after its cost: "T
     check("and the console's remaster_fine_metal 1 turns it on", moho64ui_Looks().fineMetal, true)
     video.remaster_fine_metal.set('remaster_fine_metal', 1, false)
 end
+do  -- the renderer's looks of 2026-12-22 (its request 104): Deeper Clouds, Light of Fires and Shots, Light in the Shallows
+    local O = import('/lua/options/options.lua')
+    local function Now() local l = moho64ui_Looks() return tostring(l.deepClouds) .. " " .. tostring(l.effectsLight) .. " " .. tostring(l.shallowLight) end
+    check("the three new looks: Full, On, On unless chosen", tostring(video.remaster_deep_clouds.default) .. " " ..
+        tostring(video.remaster_effects_light.default) .. " " .. tostring(video.remaster_shallow_light.default) .. " | " .. Now(), "2 1 1 | 2 true true")
+    local levels = {}
+    for level = 0, 4 do
+        local v = O.RemasterPresetValues(level)
+        table.insert(levels, v.remaster_deep_clouds .. v.remaster_effects_light .. v.remaster_shallow_light)
+    end
+    check("in the presets: Off none, Low the light clouds and the shallows, Medium the fires' light too, High and Ultra all",
+        table.concat(levels, " "), "000 101 111 211 211")
+    for _, key in {'remaster_deep_clouds', 'remaster_effects_light', 'remaster_shallow_light'} do video[key].set(key, 0, false) end
+    check("each switched off in the menu reaches the program", Now(), "0 false false")
+    video.remaster_deep_clouds.set('remaster_deep_clouds', 1, false)
+    check("Deeper Clouds: Light", Now(), "1 false false")
+    ConExecute("remaster_deep_clouds full")
+    ConExecute("remaster_effects_light 1")
+    ConExecute("remaster_shallow_light 1")
+    check("and the console turns them on again", Now(), "2 true true")
+end
 do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
     local O, on = import('/lua/options/options.lua'), false
     for level = 0, 4 do on = on or (O.RemasterPresetValues(level).remaster_frame_generation or 0) ~= 0 end

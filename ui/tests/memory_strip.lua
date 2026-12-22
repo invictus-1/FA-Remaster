@@ -106,6 +106,16 @@ ForkThread(function()
     check("off: the part there at 0", SnowPart(snowOff), 0)
     check("and the total 32 MB less", math.abs((snowOn.total - snowOff.total) - 32) < 0.01, true)
 
+    -- Light of Fires and Shots and Deeper Clouds (the renderer's request 104): the choice reaches its estimate
+    local function Part(id, set)
+        for _, p in moho64ui_CardMemoryEstimate(strip.Choice(set)).parts do if p.id == id then return p.mb end end
+        return nil
+    end
+    check("Light of Fires and Shots: counted while on, nothing off", tostring((Part('effects_light', { remaster_effects_light = 1 }) or 0) > 0) ..
+        " " .. tostring(Part('effects_light', { remaster_effects_light = 0 })), "true 0")
+    local full, light, off = Part('atmosphere', { remaster_deep_clouds = 2 }), Part('atmosphere', { remaster_deep_clouds = 1 }), Part('atmosphere', { remaster_deep_clouds = 0 })
+    check("Deeper Clouds: Full needs more than Light, Light more than Off", full > light and light > off, true)
+
     -- a change in the dialog, before Apply: Texture Detail High -> Low lowers the estimate
     Choose('texture_level', 0)
     Wait(40)
