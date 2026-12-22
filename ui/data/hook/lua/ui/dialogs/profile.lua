@@ -6,6 +6,11 @@ RemasterPanel = false
 
 local baseCreateDialog = CreateDialog
 function CreateDialog(exitBehavior)
-    RemasterPanel = baseCreateDialog(exitBehavior)
+    -- (the dialog has gone and the profile's options are in force: a fresh profile's first start on graphics built into the
+    -- processor follows at once, before anybody can open the Options on what is about to change)
+    RemasterPanel = baseCreateDialog(function()
+        if exitBehavior then exitBehavior() end
+        pcall(function() import("/moho64ui/lua/firstadvice.lua").StartLow() end)
+    end)
     return RemasterPanel
 end

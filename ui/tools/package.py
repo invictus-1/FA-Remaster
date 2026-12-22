@@ -1982,7 +1982,8 @@ def cmd_packset(a):
                                             mods_json=a.mods_json_faf, **{k: v for k, v in common.items() if k != "mods_json"}),
                      "units-faf-hd"))
     chosen = {name: select_files(args) for name, args, _ in plan if name in ("shared", "maps-setons_r", "maps-campaign")}
-    check_map_names([(name, c[2]) for name, c in chosen.items()])
+    if a.maps:  # (without the maps' packs nobody can say what they bring)
+        check_map_names([(name, c[2]) for name, c in chosen.items()])
     rows = []
     for name, args, hd in plan:
         args.out = os.path.join(out, name + ".fapack")

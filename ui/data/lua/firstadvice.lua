@@ -75,15 +75,57 @@ end
 -- defaults are filled in and gone with the first choice; and neither the box nor the first match's check has asked), so no
 -- player's own setting is ever changed; the Texture Detail and Shadow Fidelity stay too where the profile had them already
 -- (taken over from the original game). Tried again and again until the graphics device is known.
+-- An error in it is said once and it is not tried again in this run.
+local failed = false
 function StartLow()
+    if failed then return false end
+    local ran, result = pcall(StartLowNow)
+    if ran then return result end
+    failed = true
+    WARN("FA Remastered: the first start on graphics built into the processor: " .. tostring(result))
+    return false
+end
+
+-- Before there is a profile at all (the very first start, its dialog up): Low's looks are put in force without being
+-- saved, since a world may begin behind the dialog (the menus' background without its film). The new profile's options are
+-- put in force by the dialog's OK, and StartLow then follows at once (the hook of /lua/ui/dialogs/profile.lua).
+local forced = false
+local function ForceLow()
+    if forced then return end
+    forced = true
+    local values = import("/lua/options/options.lua").RemasterPresetValues(1) or {}
+    values.texture_level, values.shadow_quality = 1, 1
+    for _, section in import("/lua/options/optionslogic.lua").GetOptionsData() do
+        for _, item in section.items do
+            if item.set and values[item.key] ~= nil then item.set(item.key, values[item.key], true) end
+        end
+    end
+    LOG("FA Remastered: graphics built into the processor, no profile yet: Low's looks until there is one")
+end
+
+function StartLowNow()
     local kind = rawget(_G, 'moho64ui_CardKind') and moho64ui_CardKind()
     if kind ~= 2 and kind ~= 3 then return false end
     local Prefs = import("/lua/user/prefs.lua")
+    if not Prefs.ProfilesExist() then ForceLow() return false end
     if ProfileUnsure() then return false end
     import("/lua/options/optionslogic.lua").GetCurrent()  -- (marks a profile nobody has looked at yet)
     local saved = Prefs.GetFromCurrentProfile('options') or {}
     local had = saved[kUntouchedKey]
     if type(had) ~= 'number' or saved[kKey] ~= nil or saved[kCheckKey] ~= nil then return false end
+    -- (the mark alone is not trusted: an older build of ours, or a mod that writes the options itself, leaves it in a
+    -- profile whose player has chosen since. The preset must still be the default, Ultra, and every look as Ultra has it.)
+    local preset = saved.remaster_preset
+    local chosen = preset ~= nil and preset ~= 4
+    for key, value in import("/lua/options/options.lua").RemasterPresetValues(4) or {} do
+        if saved[key] ~= nil and saved[key] ~= value and key ~= 'remaster_ray_tracing' then chosen = true end
+    end
+    if chosen then
+        saved[kUntouchedKey] = nil
+        Prefs.SetToCurrentProfile('options', saved)
+        SavePreferences()
+        return false
+    end
     local want = {
         remaster_preset = 1,
         texture_level = (had == 1 or had == 3) and saved.texture_level or 1,

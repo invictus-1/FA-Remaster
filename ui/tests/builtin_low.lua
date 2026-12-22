@@ -104,6 +104,11 @@ ForkThread(function()
     chosen.remaster_lens = chosen.remaster_lens == 0 and 1 or 0
     logic.SetCurrent(chosen)
     check("one look changed is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_untouched), "false 4 0 3 nil")
+    -- (an older build of ours on the same preferences, or a mod that writes the options itself, leaves the mark in)
+    for what, chosen in {["a preset"] = {remaster_untouched = 0, remaster_preset = 2}, ["one look"] = {remaster_untouched = 0, remaster_preset = 4, remaster_weather_effects = 0}} do
+        profile(chosen)
+        check("the mark left in beside " .. what .. " somebody chose: nothing is lowered, the mark goes", tostring(Advice.StartLow()) .. " " .. tostring(saved().remaster_preset) .. " " .. tostring(saved().remaster_untouched), "false " .. chosen.remaster_preset .. " nil")
+    end
     -- existing profiles of ours
     profile({ remaster_preset = 4 })
     check("a profile with a choice of ours: untouched", tostring(Advice.StartLow()) .. " " .. saved().remaster_preset, "false 4")
