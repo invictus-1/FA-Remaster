@@ -1102,7 +1102,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
   color += (diffuseColor * (skyDiffuse + fill) + skySpecular * EnvironmentBrdf(f0, roughness, nDotV) * modern.w) * (modern.y * occlusion);
   [branch] if (screenLight.x > 0) color += diffuseColor * ScreenLightAt(world) * screenLight.x;  // [screenlight]
   [branch] if (screenLight.w > 0) {  // [glowlight] the effects' light, less what their own lamps lit here already (bare metal gives half of it back too)
-    float3 glow = (diffuseColor + f0 * 0.5) * FromLastScreen(effectsLightPicture, world);
+    float3 glow = (diffuseColor + f0 * 0.5) * EffectsLightAt(world);
     color += glow * glow / max(glow + small, 1e-5) * screenLight.w;
   }
   // rain on what faces up: each small square of ground has a drop falling on it again and again,

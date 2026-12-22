@@ -403,6 +403,24 @@ float3 FromLastScreen(Texture2D picture, float3 P) {
   return sum.a > 0 ? sum.rgb / sum.a : 0;
 }
 float3 ScreenLightAt(float3 P) { return FromLastScreen(bounceLight, P); }
+// [glowlight] The effects' light likewise. It changes slowly from place to place, so a pixel that saw something a little before or
+// behind counts as well, less the further off it is: blades of grass and leaves that moved since would otherwise be left dark.
+float3 EffectsLightAt(float3 P) {
+  float4 clip = mul(screenLast, float4(P, 1));
+  if (clip.w < 1e-4) return 0;
+  float2 at = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * screenLight.yz - 0.25;
+  if (any(at < -1) || any(at > screenLight.yz)) return 0;
+  int2 b = int2(floor(at));
+  float2 f = at - b;
+  float4 sum = 0;
+  [unroll] for (int k = 0; k < 4; ++k) {
+    int2 o = int2(k & 1, k >> 1);
+    float4 v = effectsLightPicture.Load(int3(clamp(b + o, 0, int2(screenLight.yz) - 1), 0));
+    float w = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 0.01, off = (v.a - clip.w) / (1 + clip.w * 0.02);
+    sum += float4(v.rgb, 1) * (v.a > 0 ? w / (1 + off * off) : 0);
+  }
+  return sum.a > 0 ? sum.rgb / sum.a : 0;
+}
 // The light coming in at P (facing N) from round about, as the eight probes round it have it (each by how near it
 // is, how much it faces the place, and whether it sees it); `inside`: 1 well within the grid, fading to 0 over its
 // outer columns.

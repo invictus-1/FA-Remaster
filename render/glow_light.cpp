@@ -134,6 +134,7 @@ void Bell(int k, float2 uv, out float4 a, out float4 b, out float wide) {  // wh
   float size = length(N);
   N = size > 1e-12 ? N / size : -normalize(P);
   if (dot(N, P) > 0) N = -N;
+  N = normalize(N + float3(0, 0.8, 0));  // (grass and leaves turn every way from pixel to pixel: more the ground's way than theirs)
   float2 uv = (full + 0.5) * viewport.zw;
   uv *= viewport.xy / (ceil(viewport.xy / 4) * 4);  // (the quarter size's last pixel may reach past the picture)
   float cell = away * glowHow.z * 4;  // the world size of one of the finest picture's pixels here
@@ -158,7 +159,7 @@ void Bell(int k, float2 uv, out float4 a, out float4 b, out float wide) {  // wh
       float high = eyeRight.w + eyeUp.w * sqrt(far2);
       way.y += high;
       far2 += high * high;
-      light += ring.rgb * (saturate(dot(N, way) / sqrt(far2)) / (3.14159265 * far2));
+      light += ring.rgb * (saturate((dot(N, way) / sqrt(far2) + 0.25) / 1.25) / (3.14159265 * far2));  // (a glow is wide: it reaches a little round)
     }
     outer = inner;
     outerWhere = innerWhere;
