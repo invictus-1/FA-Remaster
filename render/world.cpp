@@ -255,6 +255,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   tracks.deep = &trackField;  // (deep tracks: the prints go there while they are on)
   trackField.picture = [this](const std::string& name) { return decals.Picture(name); };
   trackField.groundHeight = [this](float x, float z) { return map.Height(x, z); };
+  ribbons.tracks.groundHeight = [this](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
+  ribbons.tracks.waterHeight = [this](float, float) { return map.water.present ? map.water.elevation : -1e9f; };
   if (!options.displayTable.empty()) {
     const int levels = models.LoadDisplayTable(options.displayTable);
     if (levels) printf("render: %d model levels named by the simulation's blueprints (%s)\n", levels, options.displayTable.c_str());
@@ -7040,7 +7042,7 @@ void World::Render() {
     placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
   if (glowNow_) {  // [glowlight] the picture as it is before the fire, the shots and the sparks
     // (after the shields: a dome under fire fills much of the picture, lit the ground round it white and hid what stood in it)
-    if ((hide.find("bands") == std::string::npos && ribbons.Any()) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
+    if ((hide.find("bands") == std::string::npos && (ribbons.Any() || ribbons.tracks.Any())) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
         exhaustsDrawn_ || (buildNow_ && build.Busy()) || wildlifeNow_) {
       Stage("light of effects: before them");
       const bool samples = gSceneSamples > 1;

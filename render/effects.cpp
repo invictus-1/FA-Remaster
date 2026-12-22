@@ -1042,7 +1042,9 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
         }
         end = e.position + forward * e.length;
       }
-      if (e.kind == Kind::Beam) ribbons_->Beam(e.blueprint, e.position, end, e.faction);
+      if (e.kind == Kind::Beam)
+        ribbons_->Beam(e.blueprint, e.position, end, e.faction,
+                       e.original ? 0 : ((static_cast<uint64_t>(e.entity) << 32) ^ e.entity2 ^ (static_cast<uint64_t>(e.bone + 1) << 24)) + 1);
       else ribbons_->TextureBeam(e.blueprint, e.position, end, e.halfWidth);
       // (buildfx) a build beam, for the remastered build look's light and sparks where it meets what it builds
       if (e.buildBeam && !e.original && build_ && build_->On()) {
