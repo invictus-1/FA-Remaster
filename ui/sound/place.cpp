@@ -23,7 +23,7 @@ constexpr float kClosed = 0.5f;           // walls on this share of all sides: a
                                           // (measured on nine: the land's half lies under 0.15, its most closed tenth over 0.4)
 constexpr float kSpeed = 140;             // units a second an echo travels: a valley's far side answers after half a second
 constexpr float kSoonest = 0.07f, kLatest = 1.6f;  // seconds
-constexpr float kEcho = 0.55f;            // a whole wall's echo beside the sound itself, before its way takes from it
+constexpr float kEcho = 0.38f;            // a whole wall's echo beside the sound itself, before its way takes from it
 constexpr float kFades = 170;             // the way over which it loses half
 constexpr float kFarFrom = 80;            // a longer way than this: the dull ring
 constexpr float kEchoTone[2] = {4200, 1500};
@@ -118,10 +118,10 @@ VoicePlace EchoesOf(const PlaceEcho& place, const float s[3], const float e[3], 
 Room RoomOf(const PlaceEcho& place, float under) {
   Room r;
   const float c = std::sqrt(std::clamp(place.closed / kClosed, 0.0f, 1.0f));
-  r.level = 0.16f + 0.29f * c - 0.04f * place.sea;
+  r.level = 0.12f + 0.18f * c - 0.03f * place.sea;  // (more, and a battle between steep slopes is mud: 2 to 4 dB under the guns at 0.45)
   r.seconds = 0.9f + 2.0f * c + 0.6f * place.sea * (1 - c);
   r.tone = 2200 + 1800 * c;
-  r.level += (0.30f - r.level) * under, r.seconds += (1.7f - r.seconds) * under, r.tone += (900 - r.tone) * under;
+  r.level += (0.24f - r.level) * under, r.seconds += (1.7f - r.seconds) * under, r.tone += (900 - r.tone) * under;
   r.under = under;
   return r;
 }
