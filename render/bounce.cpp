@@ -136,6 +136,8 @@ float3 SoftLitAt(float3 p, float3 n, float3 albedo) {
   uint seed = RayHash(probe * 64 + ray + uint(map.z) * 7919);
   float chance = (seed & 0xffff) / 65536.0, start = ((seed >> 16) & 0xffff) / 65536.0;
   float t = 0, span = 0.5 + 0.5 * start, through = 1;
+  // (a probe inside what stands there tells it by its distances, as the traced ones do: all but passed over, Blend)
+  const float side = TopAt(from.xz) > from.y + 0.5 ? -1 : 1;
   float over = max(from.y - GroundAt(from.xz), 0);
   int met = 0;  // 1 the ground, 2 something on it, 3 the water
   float3 p = from;
@@ -181,7 +183,7 @@ float3 SoftLitAt(float3 p, float3 n, float3 albedo) {
     }
     radiance = SoftLitAt(p, n, albedo);
   }
-  rayResults[uint2(ray, probe)] = float4(radiance, t);
+  rayResults[uint2(ray, probe)] = float4(radiance, max(t, 0.01) * side);
 }
 )hlsl";
 // (put after kCommon: whether a probe is worked out this frame: its turn, or it has just come in)
@@ -410,6 +412,7 @@ void BounceLight::Update(const View& view, RayScene& rays, gfx::Texture groundNo
     k.blend[3] = static_cast<float>(frame_ & 3);
     k.map[3] = std::min(reach, 160.0f);
   }
+  if (cut_ > 0) k.blend[0] = 0, --cut_;
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &k, sizeof k);
   // the rays, reading the probes as they were

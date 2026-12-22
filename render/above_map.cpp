@@ -30,10 +30,16 @@ bool AboveMap::Place(const View& view, float x, float z, float half, float ceili
   view_.coveredHalf = 0;
   view_.reach = 0;
   view_.hasCarrier = false;
+  return true;
+}
+
+void AboveMap::Refresh(const View& view) {
+  const Mat4 looking = view_.constants.viewProj;
+  view_.constants = view.constants;
+  view_.constants.viewProj = looking;
   view_.constants.shadowsOn = 0;
   view_.constants.viewport[0] = view_.constants.viewport[1] = static_cast<float>(kSize);
   view_.constants.viewport[2] = view_.constants.viewport[3] = 1.0f / static_cast<float>(kSize);
-  return true;
 }
 
 }  // namespace render

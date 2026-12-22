@@ -1001,7 +1001,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float high = clamp(ocean.height / max(oceanLook2.x * 0.5, 1e-3), -1, 1.4), sea = saturate(deep / 3) * oceanCalm;
     float thin = saturate(high) * saturate(high) * saturate(0.35 + 4 * dot(N.xz, -toPixel.xz));
     own = lerp(own, float3(0.012, 0.30, 0.30), 0.30 * thin * sea);
-    own *= 1 + 0.22 * high * sea;
+    own *= (1 + 0.22 * high * sea) * lerp(1.05, 0.82, seaGust * sea);
     float air = saturate(ocean.foam * 1.3) * sea;
     own = lerp(own, float3(0.07, 0.42, 0.40), 0.34 * air * air * oceanLook.z / (1 + oceanLook.z));
     hidden = lerp(hidden, 1, 0.5 * air * air);
@@ -1241,7 +1241,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // the pixel (one lean mirrored one spot of sky: flat patches with outlines)
   float3 skyMean = 0;
   {
-    float lean = sqrt(max(0.5 * (ocean.spread.x + ocean.spread.y) + seaSpread + 0.0016, 0)) * 1.2;
+    float lean = sqrt(max(0.5 * (ocean.spread.x + ocean.spread.y) + seaSpread, 0)) * 0.6;  // (less than the slopes say: the whole of it greyed the sea seen low)
     [unroll] for (int m = 0; m < 4; ++m) {
       float2 way = float2(m == 0 ? 1 : m == 1 ? -1 : 0, m == 2 ? 1 : m == 3 ? -1 : 0);
       float3 r = reflect(toPixel, normalize(N + float3(way.x, 0, way.y) * lean));
@@ -1538,7 +1538,10 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float fresnel = 0.02 + 0.98 * pow(1 - facing, 5);
 #if DEEP_SEA
   // [deepsea] (rough water mirrors less at a low angle: part of its faces turn away)
-  fresnel = 0.02 + (fresnel - 0.02) / (1 + 14 * (seaSpread + 0.5 * (ocean.spread.x + ocean.spread.y)));
+  fresnel = 0.02 + (fresnel - 0.02) / (1 + 4 * (seaSpread + 0.5 * (ocean.spread.x + ocean.spread.y)));
+  // (a gust's patch: its small steep faces turn from the low sky to the high, darker one, and to the water; the smooth water
+  // between the gusts mirrors a little more)
+  fresnel = 0.02 + (fresnel - 0.02) * lerp(1.06, 0.72, seaGust * oceanCalm);
 #endif
 #if MIRROR_FOOTPRINT
   // [mirrorgrain] (Water::mirrorGrain 8) by the drawn surface where a pixel is small against the waves, by the calm one of

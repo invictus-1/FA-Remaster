@@ -583,8 +583,8 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   // [cloudwide] The zoom lifts the layer by the map's size (cloud_zoom.h, lift): over a map of 2048 it hangs twice as high as
   // over one of 1024, and the edge of the coverage, 8000 units off, stood high over the horizon, straight and hard. The deep
   // clouds' coverage grows with the layer's height (over maps up to 1024, where it hangs at 614 at most: as it was).
-  coverReach_ = kCoverReach * (deep ? std::clamp(base / 620.0f, 1.0f, 3.0f) : 1.0f);
-  if (zoom.on) {
+  coverReach_ = kCoverReach * (deep && !deepFailed_ ? std::clamp(base / 620.0f, 1.0f, 3.0f) : 1.0f);
+  if (zoom.on || coverReach_ > kCoverReach) {
     const float kStep = 3 * coverReach_ / kCoverSize;
     static_assert(3 * kCoverReach / kCoverSize == 16 * kCloudZoomCoverReach / kCloudZoomCoverSize, "a step of whole texels of both pictures");
     coverAt_[0] = std::round(eye.x / kStep) * kStep;
@@ -620,7 +620,8 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
   if (!prepared_ || !depth) return;
   const bool deepWas = deepNow_;
   deepNow_ = deep && PrepareDeep();  // [deepclouds]
-  if (deepNow_ != deepWas) haveLast_ = false;
+  deepFailed_ = deep && !deepNow_;
+  if (deepNow_ != deepWas) Restart();
   if (!deepNow_ && !Size(view.width, view.height)) return;
   const ViewConstants& c = view.constants;
   Constants k = {};
@@ -697,11 +698,12 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
       f.partFrom = zoom.partFrom, f.partTo = zoom.partTo, f.near = zoom.near;
     }
     f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];
-    f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = !haveLast_;
+    f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = cut_;
     if (!deepLook.Build(view, camera, f)) return;
     lastViewProj_ = unjittered ? *unjittered : c.viewProj;
     lastEye_ = camera.Eye();
     haveLast_ = built_ = true;
+    cut_ = false;
     ++frame_;
     return;
   }

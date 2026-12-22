@@ -46,7 +46,7 @@ class Clouds {
   void Skip(View* view);
   // (airfix) A weather cut (World::weatherCut): the next Build keeps nothing of the frames before, so a sudden change of the
   // moment or the weather shows at once.
-  void Restart() { haveLast_ = false; }
+  void Restart() { haveLast_ = false, cut_ = true; }
   gfx::Texture Shadows() const { return prepared_ ? shadow_ : gfx::Texture{}; }
   // After the scene's solid surfaces and the water, before the sky: the clouds where the sky shows.
   // `depth`: the scene's depth (any number of samples). It dispatches: begin the scene's pass again after.
@@ -145,6 +145,8 @@ class Clouds {
   bool ringsTried_ = false;
   bool RingNow() const { return ringStrength > 0 && ringMarch_ && ringShadowMarch_; }
   gfx::Texture shape_, detail_, cover_, shadow_, marched_[2];
+  bool cut_ = true;       // [deepclouds] a cut since the last frame drawn: the light in them worked out whole (else a part a frame)
+  bool deepFailed_ = false;
   bool deepNow_ = false;  // [deepclouds] this frame is drawn by deepLook
   bool noiseMade_ = false, built_ = false, haveLast_ = false, prepared_ = false;
   float coverAt_[2] = {};

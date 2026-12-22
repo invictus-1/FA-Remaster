@@ -21,13 +21,15 @@ class AboveMap {
   bool Place(const View& view, float x, float z, float half, float ceiling);
   bool Draws() const { return draws_; }  // whether this frame draws it
   const View& Looking() const { return view_; }
+  // Before it is drawn: the frame's constants as they are by then (the looks, the wind, the rain are told after Place).
+  void Refresh(const View& view);
   gfx::PassDesc Pass() const {
     gfx::PassDesc p;
     p.depth = map_;
     return p;
   }
   void Drawn() { draws_ = false, have_ = true, age_ = 0; }
-  void Forget() { have_ = false; }
+  void Forget() { have_ = false; }  // (another map, or its ground changed)
   gfx::Texture Map() const { return map_; }
   // As drawn: its corner (least x, z), its side, the height it looks from, and how deep it looks (depth 1 there, 0 at the end)
   float cornerX = 0, cornerZ = 0, side = 1, from = 0, depth = 1;

@@ -885,7 +885,7 @@ class World {
   // volumes, lit by the sun, in place of the sky pass's own. Modern look; off by default.
   bool volumetricClouds = false;
   // [deepclouds] The volumetric clouds seen deeper (clouds_deep.h; Chris, 2026-12-21): crisp billowed edges, their own shade,
-  // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay.
+  // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay (over maps larger than 1024 both reach further, in coarser cells: Clouds::coverReach_).
   // Off by default (a new look he has not seen yet).
   bool deepClouds = false;
   // The sky from tables of the atmosphere (sky.h, Sky::BuildTables; the lighting upgrade): light scattered many
@@ -2019,7 +2019,6 @@ class World {
   uint64_t looksKey_ = ~uint64_t{0};
   float ceiling_ = 0;  // [softbounce] nothing its rays ask for stands higher
   size_t ceilingOf_ = 0;
-  int ceilingAge_ = 0;
   std::string raysWhy_, bounceWhy_, fsr3Why_, framegenWhy_;
   void TellLooks();
   bool grassTried_ = false, grassMade_ = false, grassNow_ = false;  // (ground cover: its shader tried, made, on this frame)

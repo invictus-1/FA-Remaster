@@ -37,6 +37,7 @@ class BounceLight {
   // `soft`: [softbounce] its rays without ray tracing, over heights (bounce.cpp, kSoftTrace). Again with the other: made anew.
   bool Init(std::string* error, bool soft = false);
   bool Soft() const { return soft_; }
+  void Restart() { cut_ = 4; }  // a cut: nothing kept of the light so far (four frames: the soft probes take turns)
   // [softbounce] What the soft rays walk over: the picture from above (above_map.h) and the ground's heights.
   struct SoftScene {
     gfx::Texture above, heights;
@@ -70,7 +71,7 @@ class BounceLight {
     std::swap(lightAtlas_, o.lightAtlas_), std::swap(sightAtlas_, o.sightAtlas_), std::swap(columns_, o.columns_);
     std::swap(identities_, o.identities_), std::swap(heights_, o.heights_), std::swap(firstX_, o.firstX_);
     std::swap(firstZ_, o.firstZ_), std::swap(level_, o.level_), std::swap(frame_, o.frame_), std::swap(placed_, o.placed_);
-    std::swap(spacing, o.spacing), std::swap(soft_, o.soft_);
+    std::swap(spacing, o.spacing), std::swap(soft_, o.soft_), std::swap(cut_, o.cut_);
   }
  private:
   gfx::Device* device_;
@@ -81,6 +82,7 @@ class BounceLight {
   int level_ = 1;  // (followZoom: the spacing's step, 0 .. 3)
   uint32_t frame_ = 0;
   bool placed_ = false, soft_ = false;
+  int cut_ = 0;
 };
 
 }  // namespace render

@@ -371,7 +371,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     haveMap_ = true;
     volumes.Clear();  // (volume explosions: none of the map before)
     temporalBefore_ = false;  // (the temporal upscaler: nothing of the map before is used)
-    raysGround_ = false;  // (the ray tracing scene's ground: made again when it is next wanted)
+    raysGround_ = false, ceilingOf_ = 0;  // (the ray tracing scene's ground: made again when it is next wanted)
     shadows.Forget();     // [cardcost] (no far cascade of the map before is kept)
     aboveMap.Forget();  // [softbounce]
     tracks.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
@@ -677,7 +677,7 @@ void World::RestartGame() {
   levelled_.clear();
   stances_.clear();
   padSeats.Forget();  // [gateseat]
-  raysGround_ = false;
+  raysGround_ = false, ceilingOf_ = 0;
   // the props: the map's as opened, each listed in its square again (each square's group kept, filled anew); nothing made
   // in the game (wreckage), nothing taken away under a structure; the snow's raster of them made again when it is wanted
   if (snowPropsAhead_.valid()) snowPropsAhead_.get();
@@ -914,7 +914,7 @@ void World::Give(const Kept& kept) {
   if (kept.heights.size() == map.heights.size() && kept.heights != map.heights) {
     map.heights = kept.heights;
     heightsRestored_ = true;
-    raysGround_ = false;
+    raysGround_ = false, ceilingOf_ = 0;
   }
   lift.Give(kept.lift);
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
@@ -2121,7 +2121,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
     heightsSet_.clear();
     grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);
-    raysGround_ = false;  // (the ray scene's ground made again)
+    raysGround_ = false, ceilingOf_ = 0;  // (the ray scene's ground made again)
   }
   if (!paintSet_.Empty()) {  // [paint]
     terrain.MasksChanged(painted_, paintSet_);
@@ -2262,8 +2262,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   // bounce light: its probes placed round the camera's target (their shaders made the first time it is wanted)
   bounceNow_ = bounceSoftNow_ = false;
-  const bool traced = bounceLight && RaysReady();
-  if ((traced || bounceSoft) && look == Look::Modern && haveMap_ && !sidePicture) {
+  const bool bounceHere = (bounceLight || bounceSoft) && look == Look::Modern && haveMap_ && !sidePicture;
+  const bool traced = bounceHere && bounceLight && RaysReady();
+  if (bounceHere && (traced || bounceSoft)) {
     if (!bounceTried_ || bounce.Soft() == traced) {
       bounceTried_ = true;
       std::string why;
@@ -2278,13 +2279,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       bounceNow_ = true;
       if (!traced) {  // [softbounce]
         const float half = bounce.spacing * 16 + 24;
-        if (map.heights.size() != ceilingOf_ || ++ceilingAge_ > 600) {
+        if (map.heights.size() != ceilingOf_) {  // (0 where the ground was changed)
           uint16_t most = 0;
           for (uint16_t h : map.heights) most = std::max(most, h);
           ceiling_ = static_cast<float>(most) * map.heightScale + 14;  // (the trees on the highest ground, and most buildings)
-          ceilingOf_ = map.heights.size(), ceilingAge_ = 0;
+          ceilingOf_ = map.heights.size();
         }
         bounceSoftNow_ = bounceNow_ = aboveMap.Place(view, ahead.x, ahead.z, half, ceiling_);
+        if (!bounceNow_) c.bounce[0] = 0;  // (no picture from above: no probes are read)
       }
     }
   }
@@ -2741,6 +2743,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       air.Restart();
       clouds.Restart();
       screenBounce.Restart();  // [screenlight]
+      if (bounceSoftNow_ || bounceSky) bounce.Restart();  // [softbounce] (as it was, a cut kept the light of before some two seconds)
       screenBounce.Bind(&c, screenLightNow_, photo);
     }
     weatherCut = false;
@@ -6429,8 +6432,12 @@ void World::Render() {
     lights.Bind();  // (what the rays meet takes the small lights too)
     if (bounceSoftNow_) {  // [softbounce]
       if (aboveMap.Draws()) {
+        aboveMap.Refresh(view);
+        const float least = meshes.shadowMinPixels;
+        meshes.shadowMinPixels = std::min(least, 2.0f);  // (what is small on the screen still stands over the ground there)
         device_->BeginPass(aboveMap.Pass());
         meshes.Draw(aboveMap.Looking(), environment_, true);
+        meshes.shadowMinPixels = least;
         aboveMap.Drawn();
         lights.Bind();
       }

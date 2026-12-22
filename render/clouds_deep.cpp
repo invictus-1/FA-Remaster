@@ -72,7 +72,7 @@ float2 Bent(float3 p) {
 float DeepBody(float3 p, float h, float2 aside) {
   float c = Cloud(p + float3(aside.x, 0, aside.y), h, false);
   // (a storm's underside hangs in lobes, some lower than others)
-  [branch] if (cloudLight.w > 0.01 && h < 0.4) {
+  [branch] if (cloudLight.w > 0.01 && h < 0.5) {
     float4 lobes = fineNoise.SampleLevel(samplerLinear, float3(p.x + skyClouds.y + aside.x * 2.5, 170, (p.z + skyClouds.z) * 0.7 + aside.y * 2.5) / 1300, 0);
     float2 wide = shapeNoise.SampleLevel(samplerLinear, float3((p.xz + skyClouds.yz) / 5200, 0.4).xzy, 0).gb;  // (deep in some reaches, all but flat in others)
     float base = cloudLight.w * (0.02 + (0.34 * lobes.r + 0.1 * lobes.g) * lobes.r * smoothstep(0.25, 0.75, wide.x));
