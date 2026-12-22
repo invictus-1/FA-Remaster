@@ -1583,7 +1583,7 @@ table.insert(options.sound.items, {
     key = 'remaster_place_echo',
     tip = "Shots and explosions echo off the hills around them: long in a valley, short on open land, thin over the sea; what sounds under water is dull. Menus, voices and music stay as they are. Off: as the original.",
     type = 'toggle',
-    default = 'off',
+    default = 'on',
     set = Look("remaster_place_echo"),
     custom = {
         states = {

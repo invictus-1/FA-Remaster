@@ -8,6 +8,10 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-22", lines = {
+        "Sound that fits the place: shots and explosions echo off the hills around them, long in a valley and short on open land, and what sounds under water is dull. To have it as in the original: Options > Sound > Echo of the Place, Off.",
+        "With the game in German or Chinese, the main menu's lines about something that went wrong are in that language too.",
+    } },
     { date = "2026-12-21", lines = {
         "Chinese: with the game in Chinese, FA Remastered's own options, windows and messages are Chinese too. Simplified by HaoJun0823, thank you! Traditional is made from it, and a native speaker has not checked it yet. Chinese letters are now of one size and weight.",
         "German: with the game in German, FA Remastered's own options, windows and messages are German too. A native speaker has not checked the wording yet.",
