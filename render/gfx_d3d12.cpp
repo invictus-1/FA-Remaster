@@ -3142,6 +3142,7 @@ Pipeline D3D12Device::CreatePipeline(const PipelineDesc& desc, std::string* erro
     rec.background = AskBackground(PendingPipeline::Of(desc));
     return Keep(std::move(rec));
   }
+  const HitchLog::Awaited awaited("Direct3D 12", desc.name ? desc.name : "", "made the moment it was wanted");  // [firstgame]
   HitchLog::Scope made("pipeline", desc.name);  // [hitches] (one made outside a batch: while the game runs)
   driverMs_ = 0;
   if (!MakePipeline(desc, &rec, error)) return {};
@@ -3161,6 +3162,7 @@ Pipeline D3D12Device::CreateCompute(const ComputeDesc& desc, std::string* error)
     rec.background = AskBackground(PendingPipeline::Of(desc));
     return Keep(std::move(rec));
   }
+  const HitchLog::Awaited awaited("Direct3D 12", desc.name ? desc.name : "", "made the moment it was wanted");  // [firstgame]
   HitchLog::Scope made("compute pipeline", desc.name);  // [hitches]
   driverMs_ = 0;
   if (!MakeCompute(desc, &rec, error)) return {};
@@ -3242,6 +3244,7 @@ void D3D12Device::TakeBackground(uint32_t index) {
       here = true;
     } else {
       const bool making = job->stage == BackgroundPipeline::Making;
+      const HitchLog::Awaited awaited("Direct3D 12", job->what->name, "wanted while it was being made behind");  // [firstgame]
       const auto start = std::chrono::steady_clock::now();
       backgroundDone_.wait(lock, [&] { return job->stage == BackgroundPipeline::Made || job->stage == BackgroundPipeline::NotMade; });
       here = job->stage == BackgroundPipeline::NotMade;
@@ -3259,6 +3262,7 @@ void D3D12Device::TakeBackground(uint32_t index) {
   PipelineRec made;
   std::string why;
   {
+    const HitchLog::Awaited awaited("Direct3D 12", what.name, job->why.empty() ? "made the moment it was wanted, its turn behind not come" : "made the moment it was wanted, after it failed behind");  // [firstgame]
     HitchLog::Scope note(what.compute ? "compute pipeline" : "pipeline", what.name);  // [hitches] (as CreatePipeline's)
     driverMs_ = 0;
     const bool ok = what.compute ? MakeCompute(what.computeDesc, &made, &why) : MakePipeline(what.desc, &made, &why);

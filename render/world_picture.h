@@ -629,7 +629,7 @@ class WorldPicture {
     // [vram101] (the interface's request 101) texture streaming, as SetTextureStreaming: the side its small copies are made at;
     // 0 or less: off (SetTextureStreaming's -1, "as the environment says", is NOT read here: pass the player's value; the
     // game's default is on at 512). It shrinks the "textures" part (the units' textures, the only ones streamed) and
-    // "made_ahead"; the other parts stay. Measured at 512 (2026-12-18); another side gives 512's figures, still measured,
+    // "made_ahead"; the other parts stay. Measured at 512 (2026-12-21); another side gives 512's figures, still measured,
     // with what streaming saves at 512 added to marginMB.
     int textureStreaming = 0;
     // What a game will want later made ahead (World::readAhead). NOT a player's choice: always on in a game (the viewer's
@@ -655,11 +655,11 @@ class WorldPicture {
     std::vector<CardMemoryPart> parts;
     double totalMB = 0, marginMB = 0;
   };
-  // Pure arithmetic from the measures of 2026-11-14 (texture streaming's of 2026-12-18) (world_picture.cpp says which run each number rests on): no device, no
+  // Pure arithmetic from the measures of 2026-11-14 (textures, what is made ahead and texture streaming: 2026-12-21) (world_picture.cpp says which run each number rests on): no device, no
   // file, any thread, any time (before Open too); about a microsecond. The parts in a fixed order (not by size).
   // "made_ahead" is what a game makes ahead of its use (the kinds the armies may build) as long as the card has room: it is
-  // given as it came on a card of 8 GB; it is less on a smaller card and more on a larger one by itself, and never takes the
-  // card over its budget, so a warning that the card is too small may leave it out.
+  // given as it came on a card of 8 GB; it is less on a smaller card and more on a larger one by itself (over the
+  // budget by some 4 % at most, High without streaming), so a warning that the card is too small may leave it out.
   static CardMemoryEstimate EstimateCardMemory(const CardMemoryChoice& choice);
   // After Open (of any picture, the menu's too): the card's memory now, megabytes. `totalMB` the card's own (Device::
   // CardMemory; SetCardImitation's where set); `budgetMB` what the system lets this program use now before it moves some of
