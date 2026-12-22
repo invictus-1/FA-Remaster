@@ -26,6 +26,8 @@
 --     mode makes a photo (the photo is dropped and the photo mode says so; the next photo is made and saved).
 --   lose                the same game, then the device really lost and noticed by the next frame drawn (add
 --                       "-- /devicecase lose").
+--   third               three losses that count as the card's own ("wear"): two are recovered, the third closes the program
+--                       (looked for by the runner, as "fail"'s).
 --   front               the front end with the menu's background (its own picture, on its own thread) and the main
 --                       menu's flight's battle running:
 --     moho64ui ... --stage frontend --backdrop --menu-flight --maps <SETONS_R's folder> --shader-cache <folder>
@@ -248,7 +250,7 @@ if not inGame then
 end
 
 -- A running game.
-if case ~= "game" and case ~= "lose" and case ~= "fail" then return end
+if case ~= "game" and case ~= "lose" and case ~= "fail" and case ~= "third" then return end
 ForkThread(function()
     WaitSeconds(5)
     local view = import("/lua/ui/game/worldview.lua").viewLeft
@@ -406,6 +408,21 @@ ForkThread(function()
         return
     end
 
+    if case == "third" then
+        -- the card's own losses, three within a minute ("wear"): two recovered, a loss on purpose between them not
+        -- counted, the third closes the program (the runner reads the log for the sentence)
+        for i, mode in { "wear", "wear", "lose", "wear" } do
+            local done = state().recoveries
+            check(i .. ": a loss is asked for (" .. mode .. ")", moho64ui_RecoverDevice(mode), true)
+            if i == 4 then LOG("TEST done: " .. failed .. " failed") end
+            check(i .. ": recovered, the program goes on", waitFor(240, function()
+                draw()
+                return (state().recoveries or 0) > done
+            end) and tostring(state().last.mode) .. " " .. tostring(state().closing), mode .. " false")
+        end
+        return
+    end
+
     -- 1. a recovery while the game runs
     local tick0, time0 = GameTick(), GetGameTimeSeconds()
     check("a recovery is asked for", moho64ui_RecoverDevice(), true)
@@ -531,7 +548,7 @@ ForkThread(function()
         end
     else
         local asked, why = moho64ui_RecoverDevice("nonsense")
-        check("an unknown mode is refused", tostring(asked) .. " " .. tostring(why), 'false the mode is "check", "lose", "fail" or "nomap"')
+        check("an unknown mode is refused", tostring(asked) .. " " .. tostring(why), 'false the mode is "check", "lose", "wear", "fail" or "nomap"')
     end
     LOG("TEST done: " .. failed .. " failed")
 end)

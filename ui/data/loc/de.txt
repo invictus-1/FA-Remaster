@@ -1961,3 +1961,6 @@ tr: Gold
 
 en: Earlier
 tr: Früher
+
+en: FA Remastered has to close: the graphics card stopped answering three times within a minute. The picture is too much for it at these settings. Start again with a lower Remastered Preset or a smaller resolution.
+tr: FA Remastered muss beendet werden: Die Grafikkarte hat innerhalb einer Minute dreimal nicht mehr geantwortet. Das Bild ist mit diesen Einstellungen zu viel für sie. Bitte mit einer niedrigeren Remastered-Voreinstellung oder einer kleineren Auflösung neu starten.

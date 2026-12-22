@@ -515,7 +515,8 @@ void RegisterBasicBindings(lua_State* L) {
   // original has none): the program's recovery of a lost graphics device (app/game_session.h, ServeDevice; the
   // renderer's request 71 B) run at the next frame boundary. `mode` "check" (or none): though the device is not lost;
   // "lose": the program's own device really lost first (only in a run with --shader-cache), the next frame drawn
-  // notices and the boundary after it recovers; "fail": a recovery that finds no device played through, at whose
+  // notices and the boundary after it recovers; "wear": the same, counted as a loss of the card's own (the third within a
+  // minute closes the program); "fail": a recovery that finds no device played through, at whose
   // end the program closes. What happened: moho64ui_DeviceState().recoveries and .last.
   lua_register(L, "moho64ui_RecoverDevice", [](lua_State* S) -> int {
     const auto& recover = UserState::From(S)->config().recoverDevice;

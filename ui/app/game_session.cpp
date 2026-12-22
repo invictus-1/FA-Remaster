@@ -5098,17 +5098,24 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
 void GameSession::ServeDevice() {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (deviceClosing_) return;
+  // (a map loading behind is not drawing: a loss at the end of a load that begins again each time, longer than half the
+  // minute, would never be the third within it)
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  if (deviceServed_ > 0 && windowPicture_ && windowPicture_->pending != WindowPicture::Kind::None) deviceAway_ += now - deviceServed_;
+  deviceServed_ = now;
   // (one call on the picture this thread draws, and the background's flag, which its own thread sets)
   render::WorldPicture* drawn = windowPicture_ ? &windowPicture_->picture : picture_ && picture_->own ? picture_->own.get() : nullptr;
   bool lost = (drawn && drawn->DeviceLost()) || (menuBackdrop && menuBackdrop->DeviceLost());
   if (!lost && windowPicture_ && picture_ && picture_->own) lost = picture_->own->DeviceLost();  // (both at once: not today)
   if (!lost && deviceAsk_ == DeviceAsk::None) return;
-  if (!lost && deviceAsk_ == DeviceAsk::Lose) {
+  if (!lost && (deviceAsk_ == DeviceAsk::Lose || deviceAsk_ == DeviceAsk::Wear)) {
+    deviceLoseCounts_ = deviceAsk_ == DeviceAsk::Wear;  // (a check of the third loss: this one counts as one of the card's own)
     // (the check's real loss: this program's own device removed, as the renderer's --lose-device-at does it; the next
     // frame a picture draws notices, and the frame boundary after that recovers by the way below)
     deviceAsk_ = DeviceAsk::None;
     const bool done = drawn ? drawn->LoseDeviceForTest() : menuBackdrop && menuBackdrop->LoseDeviceForTest();
     deviceLoseDone_ = done;
+    if (!done) deviceLoseCounts_ = false;
     Logf(done ? LogLevel::Info : LogLevel::Warning, "moho64ui: the graphics device: lost on purpose (moho64ui_RecoverDevice \"lose\"): %s",
          done ? "done, the next frame drawn notices" : "this device cannot");
     if (!done) {
@@ -5118,6 +5125,7 @@ void GameSession::ServeDevice() {
     return;
   }
   RecoverPictures();
+  deviceServed_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();  // (its own seconds are counted there)
 #endif
 }
 
@@ -5133,20 +5141,33 @@ void GameSession::RecoverPictures() {
   const bool pretendNone = deviceAsk_ == DeviceAsk::Fail;
   // (checks, "nomap": the menu background's own map is taken to be gone once its device is back)
   const bool pretendNoMenuMap = deviceAsk_ == DeviceAsk::NoMap;
-  result.mode = deviceLoseDone_ ? "lose" : pretendNone ? "fail" : deviceAsk_ == DeviceAsk::Check ? "check" : "";
-  deviceAsk_ = DeviceAsk::None, deviceLoseDone_ = false;
+  const bool onPurpose = deviceLoseDone_ && !deviceLoseCounts_;
+  result.mode = deviceLoseDone_ ? (deviceLoseCounts_ ? "wear" : "lose") : pretendNone ? "fail" : deviceAsk_ == DeviceAsk::Check ? "check" : "";
+  deviceAsk_ = DeviceAsk::None, deviceLoseDone_ = deviceLoseCounts_ = false;
   // The reason, logged once: the next frames find no picture lost (or the program is closing).
   if (windows && windows->DeviceLost()) result.wasLost = true, result.reason = windows->DeviceLostReason();
   else if (own && own->DeviceLost()) result.wasLost = true, result.reason = own->DeviceLostReason();
   else if (menuBackdrop && menuBackdrop->DeviceLost()) result.wasLost = true, result.reason = menuBackdrop->DeviceLostReason();
+  // Lost again and again (the renderer's request 106: a weak card and a picture that is too much for it): a new device
+  // does not help, the same picture takes it down once more, without end. The third loss within kDeviceLossSeconds of
+  // drawing (without the recoveries' seconds and a map's loading behind: one alone may take twenty) closes the program.
+  bool tooOften = false;
+  if (result.wasLost && !onPurpose) {
+    const double drawing = std::chrono::duration<double>(t0.time_since_epoch()).count() - deviceAway_;
+    tooOften = deviceLossesKept_ >= 2 && drawing - deviceLosses_[0] <= kDeviceLossSeconds;
+    if (deviceLossesKept_ >= 2) deviceLosses_[0] = deviceLosses_[1], deviceLosses_[1] = drawing;
+    else deviceLosses_[deviceLossesKept_++] = drawing;
+  }
   if (result.wasLost)
-    Logf(LogLevel::Warning, "moho64ui: the renderer says: %s. Every picture is made anew on a new device; the game itself goes on", result.reason.c_str());
+    Logf(LogLevel::Warning, "moho64ui: the renderer says: %s. %s", result.reason.c_str(),
+         tooOften ? "The third time within a minute of drawing: no new device is made, the program closes"
+                  : "Every picture is made anew on a new device; the game itself goes on");
   else if (pretendNone)
     Logf(LogLevel::Info, "moho64ui: the graphics device: a recovery that finds no device is played through (moho64ui_RecoverDevice \"fail\", a check)");
   else
     Logf(LogLevel::Info, "moho64ui: the graphics device is made anew though it is not lost (moho64ui_RecoverDevice, a check)");
   // The seconds without a drawn frame: the window's title says why (set before the calls, put back after them).
-  if (windowTitle) windowTitle("FA Remastered: the graphics device was lost, restoring the picture");
+  if (windowTitle && !tooOften) windowTitle("FA Remastered: the graphics device was lost, restoring the picture");
   // (a photo being made is dropped by the renderer: the photo mode hears that it could not be made, Picture::PhotoProgress)
   if (picture_ && picture_->photoAsked) picture_->photoDropped = true;
 
@@ -5181,7 +5202,8 @@ void GameSession::RecoverPictures() {
   bool stillLost = false, mapGone = false, menuGone = false;
   std::string menuError;
   bool loadBegunAgain = false;
-  for (int attempt = 1; attempt <= kDeviceTries; ++attempt) {
+  if (tooOften) stillLost = true, result.error = "lost for the third time within a minute of drawing";
+  for (int attempt = 1; attempt <= kDeviceTries && !tooOften; ++attempt) {
     result.tries = attempt;
     stillLost = false;
     if (pretendNone) stillLost = true, result.error = "none was asked for: a check of the program's close";
@@ -5268,6 +5290,7 @@ void GameSession::RecoverPictures() {
     }
   }
   result.seconds = since(t0);
+  deviceAway_ += result.seconds;
   if (windowTitle) windowTitle("");
 
   if (stillLost || mapGone) {
@@ -5275,10 +5298,17 @@ void GameSession::RecoverPictures() {
     // end), with one sentence for the player.
     deviceClosing_ = true;
     deviceLast_ = result;
+    // (a new device lost again and again before the picture was back, by the renderer's words for it: too much for the card too)
+    const bool tooMuch = tooOften || (!mapGone && result.error.rfind("the new graphics device was lost before the picture was back", 0) == 0);
     const std::string text =
-        mapGone ? "FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (%s)."
+        tooMuch ? 
+            "FA Remastered has to close: the graphics card stopped answering three times within a minute. "
+            "The picture is too much for it at these settings. "
+            "Start again with a lower Remastered Preset or a smaller resolution."
+        : mapGone ? "FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (%s)."
                 : "FA Remastered has to close: the graphics device was lost and could not be made again (%s).";
     const std::string sentence = FilledNotice(text, {result.error});
+    if (tooMuch) Logf(LogLevel::Info, "moho64ui: the graphics device: %s", result.error.c_str());
     if (closeProgram) closeProgram(sentence, FilledNotice(InLoadedLanguage(text), {result.error}));
     else Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
     return;
@@ -5400,15 +5430,15 @@ void GameSession::MenuMapGone(WindowPicture& wp, const std::string& error) {
 bool GameSession::AskDeviceRecovery(const std::string& mode, std::string* why) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (deviceClosing_) return *why = "the program is closing after a recovery that failed", false;
-  if (mode != "check" && mode != "lose" && mode != "fail" && mode != "nomap")
-    return *why = "the mode is \"check\", \"lose\", \"fail\" or \"nomap\"", false;
+  if (mode != "check" && mode != "lose" && mode != "wear" && mode != "fail" && mode != "nomap")
+    return *why = "the mode is \"check\", \"lose\", \"wear\", \"fail\" or \"nomap\"", false;
   if (!windowPicture_ && !(picture_ && picture_->own) && !(menuBackdrop && menuBackdrop->OwnPicture()))
     return *why = "no picture of the world is open", false;
   // (the renderer's first loss test wrote a short pipelines file over the player's: a loss on purpose only where the
   // run keeps its shaders and pipelines in a folder of its own)
-  if (mode == "lose" && shaderCache.empty())
+  if ((mode == "lose" || mode == "wear") && shaderCache.empty())
     return *why = "losing the device on purpose needs --shader-cache <a folder of the test's own> (the player's kept pipelines are not risked)", false;
-  deviceAsk_ = mode == "lose" ? DeviceAsk::Lose : mode == "fail" ? DeviceAsk::Fail : mode == "nomap" ? DeviceAsk::NoMap : DeviceAsk::Check;
+  deviceAsk_ = mode == "lose" ? DeviceAsk::Lose : mode == "wear" ? DeviceAsk::Wear : mode == "fail" ? DeviceAsk::Fail : mode == "nomap" ? DeviceAsk::NoMap : DeviceAsk::Check;
   return true;
 #else
   (void)mode;
