@@ -1823,6 +1823,7 @@ int main(int argc, char** argv) {
     Logf(LogLevel::Info, "moho64ui: the game is left: back to the front end");
     freshFrontEnd();
   };
+  sounds.SetGround([&session] { return session.SoundMap(); });  // (the echo of the place)
   // The world's sounds are heard from where the game's camera is.
   auto listen = [&]() {
     float eye[3], focus[3], right[3], zoom = 0;
@@ -1918,6 +1919,7 @@ int main(int argc, char** argv) {
                            timed("(host: the sounds)", [&] {
                              listen();
                              sounds.SetRemastered(ui::Looks().remasteredSounds);
+                             sounds.SetPlace(ui::Looks().placeEcho);
                              sounds.Update(static_cast<float>(seconds));
                            });
                            if (session.Rewinding()) {
@@ -2063,6 +2065,7 @@ int main(int argc, char** argv) {
       ui::LongFrames().notes.clear();  // (this frame's)
       listen();
       sounds.SetRemastered(ui::Looks().remasteredSounds);
+      sounds.SetPlace(ui::Looks().placeEcho);
       sounds.Update(static_cast<float>(seconds));
       leaveOrRestart();
       startGameInterface();

@@ -571,6 +571,25 @@ counts from the next sound that begins.
 Test: `ui/tests/sound_remastered.lua`, three runs (the suite's `sound_remastered`: made, there the second time, a wave that is
 another one).
 
+## "Echo of the Place" (built 2026-12-21; Chris agreed to the engine's idea the same day; OFF until he has heard it)
+
+A toggle under "Sounds" (`remaster_place_echo off|on`; set by no preset level). Live, also for what sounds already.
+
+- **What it does** (`ui/sound/place.*`): for each sound of the world, 16 rays over the interface's copy of the heights say how high
+  and how far the walls round it are. The strongest three answer it as separate echoes (the way sound - wall - listener as a delay,
+  from their side, duller from afar), and all sounds share one reverb that follows the place the camera looks at: short and faint
+  over open land, long in a valley, thin over the sea. The echoes of a sound are fixed when it begins; the reverb moves from place to
+  place over a third of a second.
+- **Under water**: a sound whose source is under water (a torpedo's launch, a submarine) is dull from above. With the camera under
+  water all of the world's sounds are; no camera of ours goes there today (the free camera is held above the surface).
+- **Untouched**: the interface's sounds, the voices, the music and the ambience that has no place. Running sounds (engines, hums) go
+  only into the reverb. Nothing of the simulation is read or written.
+- Off, the mixer's old way runs, sample for sample (`ui/tests/sound_trace.lua`).
+- A recipe's own `tail` (the Sound page) would come on top of it; no recipe of the shipped book has one.
+
+Test: `ui/tests/sound_place.lua` (the suite's `sound_place`): made-up places through the measure, the echoes' times and sides, the
+reverb's length, no jump in the samples when the place changes, under water, on and off.
+
 ## "Fine Metal Detail" (built 2026-12-09; the renderer's request 85, render cf465635)
 
 A toggle in the Remastered tab's section Units & Readability, after Close-up Detail (`remaster_fine_metal`, console the

@@ -7146,6 +7146,11 @@ float GameSession::SurfaceHeight(float x, float z) const {
   return heightsWater_ && !heights_.empty() ? std::max(ground, heightsWaterY_) : ground;
 }
 
+sound::PlaceMap GameSession::SoundMap() const {
+  if (heights_.empty()) return {};
+  return {heights_.data(), heightsW_, heightsH_, heightsScale_, heightsWater_, heightsWaterY_};
+}
+
 // The ground's heights copied from the simulation's map when they changed (a building flattens
 // ground; the engine's change counter): only between beats, never while one runs.
 // The focus army's allies (the picture's life bars and colours), worked out after each beat.

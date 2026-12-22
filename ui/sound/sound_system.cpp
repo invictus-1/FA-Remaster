@@ -444,12 +444,27 @@ float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float positi
   // INFERRED that the share is half and half, not read: the library is not part of the game's
   // program; Chris, 2026-10-13, hearing ours beside the original with a full share in each ear:
   // "cut it in half and I think we got the og sound".
-  float side = ((position[0] - focus_[0]) * right_[0] + (position[2] - focus_[2]) * right_[2]) / std::max(1.0f, zoom_ * 0.5f);
-  side = std::max(-1.0f, std::min(1.0f, side));
+  const float side = SideOf(position);
   float gain = Linear(decibels + ducked);  // (the duck makes it softer; whether it is heard at all goes by the rest)
   *left = gain * 0.5f * (1.0f - side * 0.65f);
   *right = gain * 0.5f * (1.0f + side * 0.65f);
   return decibels;
+}
+
+// (ours) How a sound's place answers it: a running sound only through the reverb (an echo of its start alone would stand by
+// itself), one under water too.
+VoicePlace SoundSystem::PlaceOf(const float position[3], bool runs) const {
+  const PlaceMap map = Map();
+  VoicePlace place = EchoesOf(MeasurePlace(map, position), position, eye_, [this](const float at[3]) { return SideOf(at); });
+  place.under = UnderWater(map, position);
+  if (runs || place.under > 0) place.count = 0;
+  place.room *= (runs ? 0.5f : 1.0f) * (1 - 0.6f * place.under);
+  return place;
+}
+
+float SoundSystem::SideOf(const float position[3]) const {
+  const float side = ((position[0] - focus_[0]) * right_[0] + (position[2] - focus_[2]) * right_[2]) / std::max(1.0f, zoom_ * 0.5f);
+  return std::max(-1.0f, std::min(1.0f, side));
 }
 
 // `ref`: where the caller keeps the cue once found (a running sound is asked for every frame while it cannot be heard).
@@ -555,6 +570,8 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     return t;
   };
 
+  const VoicePlace place = position && placeOn_ ? PlaceOf(position, ref != nullptr) : VoicePlace{};  // (ours)
+
   std::vector<int> voices;
   for (const PlayEvent& e : sound.events) {
     if (e.waves.empty()) continue;
@@ -592,6 +609,7 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
     if (!voice) continue;
     if (auto t = timeCurves(e)) mixer_.SetTimeCurves(voice, std::move(t));
     if (position) mixer_.Place(voice, left, right);
+    if (position && placeOn_) mixer_.SetVoicePlace(voice, place);
     if (from) mixer_.SetWhere(voice, fromSeconds_);
     voices.push_back(voice);
     lastWave_ = waves->info.name + "#" + std::to_string(choice.wave);
@@ -668,6 +686,10 @@ void SoundSystem::SetListener(const float eye[3], const float focus[3], const fl
   for (int i = 0; i < 3; ++i) eye_[i] = eye[i], focus_[i] = focus[i], right_[i] = right[i];
   zoom_ = zoom;
   listening_ = true;
+  if (placeOn_) {
+    const PlaceMap map = Map();
+    mixer_.SetRoom(RoomOf(MeasurePlace(map, focus_), UnderWater(map, eye_)));
+  }
   UpdateWorld();
 }
 
@@ -763,11 +785,12 @@ float SoundSystem::ByCamera(const std::vector<uint32_t>& curves) const {
 // (All the voices are placed under one lock; the sounds with none left are forgotten.)
 void SoundSystem::ApplyGains() {
   placings_.clear();
-  auto add = [this](int handle, float left, float right) {
+  auto add = [this](int handle, float left, float right, float under = 0) {
     auto voices = handles_.find(handle);
     if (voices == handles_.end()) return;
-    for (int v : voices->second) placings_.push_back({v, left, right, false});
+    for (int v : voices->second) placings_.push_back({v, left, right, false, under});
   };
+  const PlaceMap map = placeOn_ ? Map() : PlaceMap{};
   for (const auto& [handle, curves] : byCamera_) {
     const float g = Linear(ByCamera(curves));
     add(handle, g, g);
@@ -775,7 +798,7 @@ void SoundSystem::ApplyGains() {
   for (const auto& [handle, p] : placed_) {
     float left = 1, right = 1;
     Heard(p.curves, p.position, &left, &right);
-    add(handle, left, right);
+    add(handle, left, right, UnderWater(map, p.position));
   }
   mixer_.PlaceAll(&placings_);
   // (the same order again, each sound's answers beside each other)
@@ -909,6 +932,13 @@ void SoundSystem::Update(float seconds) {
   }
   remasteredOn_ = remasteredAsked_ && !remasteredPlace_.book.empty();
   if (remasteredOn_ && !remastered_) StartRemastered();
+  if (const bool on = placeAsked_ && ground_; on != placeOn_) {
+    mixer_.SetPlaceOn(placeOn_ = on);
+    if (on)  // (what sounds already: its place, without an echo of the middle of it)
+      for (const auto& [handle, p] : placed_)
+        if (auto voices = handles_.find(handle); voices != handles_.end())
+          for (int v : voices->second) mixer_.SetVoicePlace(v, PlaceOf(p.position, true));
+  }
   if (duckState_ != 0) {
     duckTime_ = std::min(duckTime_ + std::max(0.0f, seconds), duckLength_);
     const float v = duckTime_ / duckLength_;
