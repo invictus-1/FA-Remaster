@@ -268,6 +268,14 @@ local screenItems = {
             if hidden and not Gamemain().gameUIHidden then Gamemain().HideGameUI('on') end
         end},
 }
+-- (without FAF the game has neither FAF's chat nor its reclaim labels: those items are not there to keep)
+for i = table.getn(screenItems), 1, -1 do
+    local name = screenItems[i].name
+    if string.find(name, "^chat ") and not DiskGetFileInfo('/lua/ui/game/chat/chatmodel.lua')
+        or name == "reclaim labels" and not DiskGetFileInfo('/lua/ui/game/reclaim.lua') then
+        table.remove(screenItems, i)
+    end
+end
 
 local function Text(value)
     if type(value) ~= 'table' then return value == nil and "nothing" or tostring(value) end

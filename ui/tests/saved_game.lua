@@ -109,6 +109,7 @@ end
 -- selection, the command mode, the construction panel (its tab, the tab in it, its scroll), the economy and avatars
 -- panels collapsed (their parts hidden once slid away), the minimap, the reclaim labels, the game speed, the interface
 -- hidden, the chat's recipient, pin and lines
+local HasFaf = DiskGetFileInfo('/lua/version.lua') and true or false  -- (without FAF: neither its chat nor its reclaim labels)
 local function Screen()
     local s, ids = {}, {}
     for _, unit in GetSelectedUnits() or {} do table.insert(ids, unit:GetEntityId()) end
@@ -130,6 +131,7 @@ local function Screen()
     s.reclaim = import('/lua/ui/game/worldview.lua').viewLeft.ShowingReclaim and true or false
     s.speed = GetGameSpeed()
     s.hidden = import('/lua/ui/game/gamemain.lua').gameUIHidden and true or false
+    if not HasFaf then return s end
     local chat = import('/lua/ui/game/chat/ChatModel.lua').GetSingleton()
     local lines = chat.History()
     s.recipient, s.pinned = tostring(chat.Recipient()), chat.Pinned() and true or false
@@ -179,11 +181,13 @@ local function SetScreen()
     import('/lua/ui/game/economy.lua').GUI.collapseArrow:SetCheck(true)  -- (as a click on its arrow)
     import('/lua/ui/game/avatars.lua').controls.collapseArrow:SetCheck(true)
     import('/lua/ui/game/minimap.lua').ToggleMinimap()
-    import('/lua/ui/game/reclaim.lua').ShowReclaim(true)
-    local chat = import('/lua/ui/game/chat/ChatController.lua')
-    chat.SetRecipient('allies')
-    chat.SetPinned(true)
-    chat.AppendLocalSystemMessage("A line the save keeps")
+    if HasFaf then
+        import('/lua/ui/game/reclaim.lua').ShowReclaim(true)
+        local chat = import('/lua/ui/game/chat/ChatController.lua')
+        chat.SetRecipient('allies')
+        chat.SetPinned(true)
+        chat.AppendLocalSystemMessage("A line the save keeps")
+    end
     SetGameSpeed(before.speed + 1)
     if GetGameSpeed() == before.speed then LOG("TEST note the game speed cannot be changed in this game (its lobby's Normal): not checked") end
     import('/lua/ui/game/commandmode.lua').StartCommandMode('order', {name = 'RULEUCC_Move'})
@@ -192,9 +196,9 @@ local function SetScreen()
     check("the economy panel is collapsed", now.economy, true)
     check("the avatars panel is collapsed", now.avatars, true)
     check("the minimap is toggled", now.minimap ~= before.minimap, true)
-    check("the reclaim labels are on", now.reclaim, true)
+    if HasFaf then check("the reclaim labels are on", now.reclaim, true) end
     check("a move order is in hand", now.command, "order RULEUCC_Move")
-    check("the chat's line is in", now.last, "A line the save keeps")
+    if HasFaf then check("the chat's line is in", now.last, "A line the save keeps") end
 end
 
 -- FAF's save or load dialog as the Esc menu opens it, the name set and OK pressed
@@ -288,7 +292,8 @@ ForkThread(function()
         local ok, code = LoadSavedGame(File("damaged"))
         check("a damaged save does not end the running game", tostring(ok and true or false) .. " " .. tostring(code), "false InvalidFormat")
         Tick(110)
-        gamemain.QuickLoad(quick)
+        -- (the plain game has a quick save and no quick load: its load dialog alone)
+        if rawget(gamemain, 'QuickLoad') then gamemain.QuickLoad(quick) else LoadSavedGame(File(quick)) end
         WaitSeconds(20)
         check("the running game was left for the saved one", false, true)
         return Finish()

@@ -69,6 +69,7 @@
 #include "sim/session.h"
 #include "sim/sim.h"
 #include "sound/sound_system.h"
+#include "sim/replay.h"
 #include "user/bindings.h"
 #include "user/lua_sample.h"
 #include "user/events.h"
@@ -760,7 +761,8 @@ int main(int argc, char** argv) {
   }
   if (!MountFromInitFile(o.init, initAnswers, vfs, cfg.hookDirs, nullptr, &cfg.protocols)) return 1;
   // (FAF's game files hold /lua/version.lua, FAF's own; the original's lua.scd has none)
-  const bool fafData = vfs.Exists("/lua/version.lua");
+  const bool fafData = !PlainGameFiles(vfs);
+  if (!fafData) SetNewGameVersion(kGameVersion3599);  // (before the first script state: sim/replay.h)
   for (const auto& [folder, at] : modFixes) {
     if (vfs.Mount(folder, at)) Logf(LogLevel::Info, "moho64ui: our mod fix %s from %s", at.c_str(), hostfs::DisplayPath(folder).c_str());
     else Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", folder.c_str());

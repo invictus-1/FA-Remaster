@@ -1427,6 +1427,7 @@ table.insert(options.ui.items, {
 -- Key Bindings: Import from FAF (Chris, 2026-11-06: FAF opens the Key Bindings dialog only in game, F1 or the game's
 -- menu, and he looked for the import in Options). A button (the dialog's 'button' type: no value kept) that opens the
 -- Key Bindings dialog and asks its "Import from FAF" question at once (ui/data/hook/lua/ui/dialogs/keybindings.lua).
+if DiskGetFileInfo('/lua/version.lua') then  -- (only with FAF: the plain Key Bindings window has no such button)
 table.insert(options.ui.items, {
     title = "Key Bindings",
     key = 'remaster_import_faf_keys',
@@ -1441,6 +1442,7 @@ table.insert(options.ui.items, {
         text = "Import from FAF...",
     },
 })
+end
 
 -- The settings as a file (Chris, 2026-11-27, the ideas' number 9; /moho64ui/lua/settingsfile.lua): two buttons (the
 -- dialog's 'button' type: no value kept). Save writes the options as the dialog shows them now onto the Desktop as

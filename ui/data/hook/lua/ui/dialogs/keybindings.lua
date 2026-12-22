@@ -7,7 +7,8 @@
 -- them and loads the keys, as the game's own preset buttons do (ConfirmNewKeyMap on close).
 -- The dialog keeps itself in a local of its module, which a hook does not see: it is read through CreateUI, which
 -- uses it. If a later dialog changes that, the button is left out.
-do
+-- Without FAF (the plain dialog, which has no CloseUI) there is no such button.
+if rawget(getfenv(1), 'CloseUI') then
     local RemasterGameCreateUI = CreateUI
     local RemasterGoneSaid = {}
     local function ModuleLocal(name)
