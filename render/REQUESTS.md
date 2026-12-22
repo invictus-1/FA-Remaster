@@ -40,7 +40,8 @@ addressed to the interface track (a fifth lighting setting, Ground Detail; open)
 ## 104. To the ui: the looks of 22 December as player's options (2026-12-22; with the merge of night21 if you can; nothing breaks without it)
 
 Chris, this morning, of the page with their pictures: "100% we using all of that". They are ON in the renderer from the merge on.
-One call for all: `WorldPicture::SetNewLook(WorldPicture::NewLook look, int value)`, any time, before Open too.
+One call for all: `WorldPicture::SetNewLook(WorldPicture::NewLook look, int value)`, any time, before Open too. The shallows are taken
+up by the next map begun (they are built into the water: changed in a game it would stand still for seconds).
 
 Three rows, please (key names are yours to choose; my proposals):
 
@@ -48,10 +49,11 @@ Three rows, please (key names are yours to choose; my proposals):
 |---|---|---|---|
 | Deeper Clouds | `remaster_deep_clouds` | Off 0, Light 2, Full 1 -> `kDeepClouds` | "Clouds with real shape, lit edges and depth. Light: the same clouds drawn more coarsely, for modest graphics cards. Needs Atmosphere." |
 | Light of Fires and Shots | `remaster_effects_light` | On 1, Off 0 -> `kEffectsLight` | "Fires, shots and explosions light the ground, trees and units around them. Shows most at night. Needs no ray tracing." |
-| Light in the Shallows | `remaster_shallow_light` | On 1, Off 0 -> `kShallowLight` | "The net of light on a shallow sea floor follows the waves above it. Needs Weather Effects." |
+| Light in the Shallows | `remaster_shallow_light` | On 1, Off 0 -> `kShallowLight` | "The net of light on a shallow sea floor follows the waves above it. Needs Weather Effects. Applies from the next map." |
 
-Presets: Low: clouds Light, light of fires Off, shallows On. Medium: Light, On, On. High and Ultra: Full, On, On. The preset Off
-(the original look) needs nothing: each of them draws only in the remastered look.
+Presets: Low: clouds Light, light of fires Off, shallows On. Medium: Light, On, On. High and Ultra: Full, On, On. (Low and Medium
+have no Atmosphere and no Weather Effects: there Light only waits for a player who turns the Atmosphere on.) The preset Off (the
+original look) draws none of them, whatever the values; for the memory strip set light of fires to 0 there.
 
 No row, on purpose: `kBounceSky` (a fault of the ray traced light put right), `kSlopeRelief` (steep cliffs without smears),
 `kRoundSmoke` (no square smoke). They stay on; a console word each is enough, if you want one. `kDeepSea` is off and not yet shown
