@@ -19,10 +19,10 @@ local remasterNoticeWidth = 620  -- (pixels at scale 1: the logo begins right of
 local function InLanguage(notices, i)
     local made = notices.formats and notices.formats[i]
     if not made then return notices[i] end
-    local text = LOC(made[1])
+    local text = RemasterOwnText(made[1])
     if not made[2] then return text end
     local parts = {}
-    for n = 2, table.getn(made) do table.insert(parts, LOC(made[n])) end
+    for n = 2, table.getn(made) do table.insert(parts, RemasterOwnText(made[n])) end
     local ok, line = pcall(string.format, text, unpack(parts))
     return ok and line or notices[i]
 end

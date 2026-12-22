@@ -1873,10 +1873,10 @@ en: The game could not start: %s.
 tr: 游戏无法开始：%s。
 
 en: The replay could not be started over: %s.
-tr: 无法重新开始录像：%s。
+tr: 无法重新开始重播：%s。
 
 en: The game's replay could not be opened: %s.
-tr: 无法打开本局录像：%s。
+tr: 无法打开本局重播：%s。
 
 en: The saved game could not be loaded: %s.
 tr: 无法读取存档：%s。
@@ -1895,3 +1895,21 @@ tr: FA 重制版必须关闭：图形设备丢失后已重新建立，但无法�
 
 en: FA Remastered has to close: the graphics device was lost and could not be made again (%s).
 tr: FA 重制版必须关闭：图形设备丢失且无法重新建立（%s）。
+
+en: The game froze the last time it ran and was closed.
+tr: 游戏上次运行时卡死并被关闭。
+
+en: it has none
+tr: 本局没有重播
+
+en: this game kept no replay
+tr: 本局没有保留重播
+
+en: no saved game was chosen
+tr: 没有选择存档
+
+en: a network game cannot be started over
+tr: 网络游戏无法重新开始
+
+en: a session is running already
+tr: 已有一局游戏正在进行

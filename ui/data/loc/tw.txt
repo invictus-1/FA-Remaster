@@ -1891,3 +1891,21 @@ tr: FA 重製版必須關閉：圖形裝置遺失後已重新建立，但無法�
 
 en: FA Remastered has to close: the graphics device was lost and could not be made again (%s).
 tr: FA 重製版必須關閉：圖形裝置遺失且無法重新建立（%s）。
+
+en: The game froze the last time it ran and was closed.
+tr: 遊戲上次執行時卡死並被關閉。
+
+en: it has none
+tr: 本局沒有重播
+
+en: this game kept no replay
+tr: 本局沒有保留重播
+
+en: no saved game was chosen
+tr: 沒有選擇存檔
+
+en: a network game cannot be started over
+tr: 網路遊戲無法重新開始
+
+en: a session is running already
+tr: 已有一局遊戲正在進行

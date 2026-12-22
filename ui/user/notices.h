@@ -22,7 +22,7 @@ void SetMenuNoticeLog(const std::string& file);
 std::string RunLogFile();
 // moho64ui_Notices() -> { text, ..., log = file, formats = { { text with %s, part, ... }, ... } } | nil (the texts filled, in
 // English; a formats entry of one text alone is not for string.format); moho64ui_NoticesSeen(): the menu showed them, they go;
-// moho64ui_AddNoticeForTests(text) (a run with a test script only).
+// moho64ui_AddNoticeForTests(text, part, ...) (a run with a test script only).
 void RegisterNoticeBindings(lua_State* L);
 
 }  // namespace moho::ui

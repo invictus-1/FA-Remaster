@@ -15,7 +15,7 @@ end
 local main = import("/lua/ui/menus/main.lua")
 local function has(list, part)
     for _, text in list or {} do
-        if string.find(text, part, 1, true) then return true end
+        if type(text) == 'string' and string.find(text, part, 1, true) then return true end
     end
     return false
 end
@@ -40,10 +40,9 @@ if not GetPreference('notices_test_second') then
     check("a click hides it", main.RemasterMenuNotice.box, false)
     check("and the sentences are gone", moho64ui_Notices(), nil)
     -- in the player's language: the text and what is known of its parts, a cause in the system's words as it is
-    local real = LOC
     for _, language in { 'de', 'cn', 'tw' } do
         local texts = moho64ui_Translation(language)
-        LOC = function(text) return texts[text] or real(text) end
+        RemasterTextsForTests(texts)
         local crash, start = "The game stopped with a fault the last time it ran.", "The game could not start: %s."
         moho64ui_AddNoticeForTests("%s The file that could not be read is kept as %s.", crash, "C:\\100% mine\\%s.txt")
         moho64ui_AddNoticeForTests(start, "a reason of the system's")
@@ -58,8 +57,11 @@ if not GetPreference('notices_test_second') then
         check(language .. ": a text without parts as it is", shown("A path with 100% and %s in it, without parts."), true)
         main.RemasterMenuNotice.box:HandleEvent({ Type = 'ButtonPress' })
     end
-    LOC = real
-    moho64ui_Translation('us')
+    RemasterTextsForTests(nil)
+    moho64ui_AddNoticeForTests("The game could not start: %s.", "{no such} <LOC nothing>its own words")
+    main.RemasterShowNotices(GetFrame(0))
+    check("in English a cause is not looked at for tags", has(main.RemasterMenuNotice.texts, "The game could not start: {no such} <LOC nothing>its own words."), true)
+    main.RemasterMenuNotice.box:HandleEvent({ Type = 'ButtonPress' })
     -- the box goes with its parent, as with the menu when the player moves on
     local Group = import("/lua/maui/group.lua").Group
     local screen = Group(GetFrame(0))
