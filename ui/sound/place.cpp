@@ -29,7 +29,7 @@ constexpr float kFarFrom = 80;            // a longer way than this: the dull ri
 constexpr float kEchoTone[2] = {4200, 1500};
 constexpr float kIntoRoom = 0.4f;         // of the echoes, into the reverb: they roll
 constexpr float kDeepTone = 480, kMuffledTone = 900;
-constexpr float kDeepGain = 1.35f, kMuffledGain = 0.85f;
+constexpr float kDeepGain = 1.0f, kMuffledGain = 0.85f;
 
 constexpr std::array<size_t, 8> kLines = {1447, 1811, 2203, 2731, 3301, 3989, 4621, 5503};
 constexpr std::array<size_t, 2> kSmear = {211, 557};
