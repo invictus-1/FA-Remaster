@@ -90,7 +90,8 @@ short video helps a lot.
 
 ## Build
 
-You need your own copy of Forged Alliance with FAF installed; a Steam copy alone hasn't been tried.
+You need your own copy of Forged Alliance, on Steam for example. FAF is your choice (since 22 December 2026): with
+it you also get M28AI, our Remastered AI and FAF's mods; without it, the original game and its own AIs.
 
 You need [Python 3](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). The compiler
 is Zig 0.16.0, which comes as a Python package; no Visual Studio and no Windows SDK. In a terminal:
@@ -127,9 +128,12 @@ For the Vulkan backend, put `dxcompiler.dll` beside the program; see [docs/rende
 
 ## Run
 
-    build-ui/moho64ui.exe --init <FAF's init_faf.lua> --window [--remasters <folder>] [--maps <folder>]
+    build-ui/moho64ui.exe --files plain --window      without FAF: the Steam game alone
+    build-ui/moho64ui.exe --files faf --window        with FAF, after any game or replay was opened in it once
 
-That opens the main menu. All programs and their options: [docs/details.md](docs/details.md#run).
+That opens the main menu; the game's folder is found by itself. Replays and saved games open only the way they were
+played. Our remastered art goes in with `--remasters <folder>` and `--maps <folder>`. All programs and their
+options: [docs/details.md](docs/details.md#run).
 
 ## More
 
