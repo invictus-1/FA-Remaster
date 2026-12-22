@@ -1809,7 +1809,8 @@ def cmd_verify(a):
                     r = json.load(f)
                 records[n[:-5]] = r
                 lists.append(("packs/" + n, r.get("files", [])))  # (an hd pack's rebuilt files: in its base's record)
-    known = {"manifest.json", "install.cfg", "units-mods/MODS.json"} | {"packs/" + n for n in (os.listdir(packs) if os.path.isdir(packs) else [])}
+    # (install.cfg, setup.json, uninstall.exe: the installer's own files; choices.cfg: packaging/linux/install.sh's)
+    known = {"manifest.json", "install.cfg", "setup.json", "uninstall.exe", "choices.cfg", "units-mods/MODS.json"} | {"packs/" + n for n in (os.listdir(packs) if os.path.isdir(packs) else [])}
     listed = {}
     missing, changed, states = [], [], []
     for source, files in lists:
