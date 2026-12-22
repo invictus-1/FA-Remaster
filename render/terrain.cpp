@@ -23,6 +23,7 @@
 #include "remasters.h"
 #include "setons_astra_ground.h"  // [setonsastra]
 #include "setons_astra_look.h"    // [setonsv123]
+#include "held_off.h"  // [lean]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -4228,6 +4229,27 @@ bool Terrain::MorePipeline(int wet) {
 
 // [leftover] The ground's pipeline `of`'s variant with dry ground matt at grazing light (GROUND_MATT; mattGrazing), made the
 // first time it is wanted; `of` itself where it is none of the ground's or its variant cannot be made.
+gfx::Pipeline Terrain::LeanVariant(gfx::Pipeline of, bool matt) {  // [lean] (as MattVariant, of the full pipeline `of`)
+  const int k = !of ? -1 : of.id == pipeline_.id ? 0 : of.id == parallaxPipeline_.id ? 1 : of.id == morePipeline_[0].id ? 2 : of.id == morePipeline_[1].id ? 3
+              : of.id == snowPipeline_[0].id ? 4 : of.id == snowPipeline_[1].id ? 5 : -1;
+  const int m = matt ? 1 : 0;
+  if (k >= 0 && !leanTried_[m][k]) {
+    leanTried_[m][k] = true;
+    gfx::PipelineDesc pd;
+    pd.name = "terrain, lean";
+    const std::string source = WithHeldOff(GroundSource(astraMap, V123Look(*this), groundLook, k != 0, k >= 2, k == 3 || k == 5, k >= 4, matt));
+    pd.vertexSource = pd.pixelSource = source;
+    pd.attrs = {{"POSITION", 0, gfx::AttrType::Float2, 0}};
+    pd.stride = 8;
+    pd.colorFormat = kSceneFormat;
+    pd.samples = gSceneSamples;
+    std::string error;
+    leanPipeline_[m][k] = device_->CreatePipeline(pd, &error);
+    if (!leanPipeline_[m][k]) fprintf(stderr, "render: the ground's lean shader cannot be made: %s\n", error.c_str());
+  }
+  return k >= 0 && leanPipeline_[m][k] ? leanPipeline_[m][k] : matt ? MattVariant(of) : of;
+}
+
 gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
   const int k = !of ? -1 : of.id == pipeline_.id ? 0 : of.id == parallaxPipeline_.id ? 1 : of.id == morePipeline_[0].id ? 2 : of.id == morePipeline_[1].id ? 3
               : of.id == snowPipeline_[0].id ? 4 : of.id == snowPipeline_[1].id ? 5 : -1;
@@ -4410,7 +4432,8 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   // [leftover] (dry ground matt at grazing light: the variant of whichever is drawn with; without it as before)
   const bool matt = !shadowPass && modern && mattGrazing;
   const gfx::Pipeline drawWith = shadowPass ? shadowPipeline_ : moreAll ? (snowLaid ? snowPipeline_[kind] : morePipeline_[kind]) : relief ? parallaxPipeline_ : pipeline_;
-  device_->SetPipeline(matt ? MattVariant(drawWith) : drawWith);
+  const bool leanNow = lean && !shadowPass && HeldOff(view.constants);  // [lean]
+  device_->SetPipeline(leanNow ? LeanVariant(drawWith, matt) : matt ? MattVariant(drawWith) : drawWith);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);
   device_->SetTexture(0, heightTexture_);
@@ -4472,7 +4495,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
     };
     draw(0, far);
     if (far < count) {
-      device_->SetPipeline(matt ? MattVariant(morePipeline_[0]) : morePipeline_[0]);  // [leftover] (matt)
+      device_->SetPipeline(leanNow ? LeanVariant(morePipeline_[0], matt) : matt ? MattVariant(morePipeline_[0]) : morePipeline_[0]);  // [leftover] (matt)
       device_->SetTexture(4, mudMask_);
       device_->SetTexture(5, textures_->Black());
       draw(far, count);

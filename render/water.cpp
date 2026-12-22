@@ -19,6 +19,7 @@
 #include "surf.h"
 #include "water_glint.h"
 #include "winter_water.h"
+#include "held_off.h"  // [lean]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -1710,6 +1711,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
+  if (leanBuilt_) modern = WithHeldOff(modern);
   const std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)

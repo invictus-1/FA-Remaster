@@ -98,6 +98,7 @@ class Terrain {
   // all ground (the visuals session makes each twin the colour of its dry layer as drawn: it changes the make-up, slick
   // mud, not the darkness). Modern look only, the GROUND_WET pipeline while the ground is wet.
   bool rainGround = false;
+  bool lean = false;  // [lean] (held_off.h: the ground by its lean shaders while the settings allow it)
   // [hitches] The wet ground's pipeline (GROUND_WET) made now where the map has wet twins (World::readAhead: the first
   // frame rainGround is on), not when the ground first gets wet in a game; [snowhitch] and its matt variant with mattGrazing
   // (the one the ground is drawn with then: 0.2 s kept, 2.3 s on a new build, at the first rain or after a thaw).
@@ -527,6 +528,10 @@ class Terrain {
   gfx::Pipeline mattPipeline_[6];
   bool mattTried_[6] = {};
   gfx::Pipeline MattVariant(gfx::Pipeline of);
+  // [lean] the same pipelines without what the settings have off (held_off.h), [1] matt too
+  gfx::Pipeline leanPipeline_[2][6];
+  bool leanTried_[2][6] = {};
+  gfx::Pipeline LeanVariant(gfx::Pipeline of, bool matt);
   gfx::Pipeline shelterPass_;
   gfx::Texture shelter_;
   gfx::Pipeline hollowPass_;  // [snowbake]

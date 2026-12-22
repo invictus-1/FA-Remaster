@@ -2894,6 +2894,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   terrain.rainGround = rainGround;  // [rain ground] (likewise)
   terrain.snowGround = snowGround;  // [snow ground] (likewise, while snow lies; its drifts by the wind the dust drifts with)
   terrain.mattGrazing = groundMatt;  // [leftover] (likewise)
+  static const bool leanTrial = std::getenv("MOHO64_LEAN_GROUND") != nullptr;
+  terrain.lean = leanTrial;
   terrain.snowWind[0] = dust.wind[0];
   terrain.snowWind[1] = dust.wind[1];
   meshes.Begin();

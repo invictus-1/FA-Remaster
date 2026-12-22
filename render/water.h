@@ -1,6 +1,7 @@
 // The water surface of a map: one sheet at the water's elevation, coloured the way the original game's
 // high-quality water is, as far as this stage can (see water.cpp for what is still missing).
 #pragma once
+#include <cstdlib>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -163,6 +164,7 @@ class Water {
   gfx::Pipeline modernRipples_;  // (the modern water reading the ripples' field: made the first time it is wanted)
   bool ripplesTried_ = false;
   int clearWaterBuilt_ = 15;  // [clearwater]
+  bool leanBuilt_ = std::getenv("MOHO64_LEAN_WATER") != nullptr;  // [lean] (trial)
   bool mirrorFineBuilt_ = true;  // [mirrorfine] (the mirror's way the modern pipelines were made with)
   bool ownEdgeBandBuilt_ = true;  // [edgesea] (and the edge's band)
   bool deepSeaBuilt_ = false;     // [deepsea]
