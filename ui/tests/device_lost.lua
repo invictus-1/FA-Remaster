@@ -310,6 +310,7 @@ ForkThread(function()
         local wrong = {}
         for _, k in { "originalLook", "tracers", "snowTracks", "bloom", "waterRipples", "battleEffects", "energyShields", "lampsTeamColour",
                       "stormCells", "starryNight", "remasteredGate", "waterFxMirror", "wreckPoses", "strongWaterMirror", "clearWater", "shipMotion", "clearStreams", "shipWaves",
+                      "deepClouds", "effectsLight", "shallowLight",
                       "contrailVapour", "outsideShadows", "snowBake" } do
             if world[k] ~= looks[k] then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
@@ -345,6 +346,8 @@ ForkThread(function()
     ConExecute("remaster_ship_waves 0")
     ConExecute("remaster_contrail_vapour 0")  -- (2026-11-20)
     ConExecute("remaster_outside_shadows 0")  -- (2026-11-21)
+    ConExecute("remaster_deep_clouds 1")  -- (these two 2026-12-22)
+    ConExecute("remaster_effects_light 0")
     WaitFrames(2)
     draw()
     WaitFrames(2)
@@ -361,6 +364,18 @@ ForkThread(function()
         tostring(world0 and world0.shipMotion) .. " " .. tostring(world0 and world0.clearStreams) .. " " .. tostring(world0 and world0.shipWaves), "false false false")
     check("and Vapour Contrails, switched off, the world's own (World::ribbons.contrailVapour)", tostring(world0 and world0.contrailVapour), "false")
     check("and Shadows of Trees Outside the Map, switched off, the world's own (World::surroundTreeShadows)", tostring(world0 and world0.outsideShadows), "false")
+    check("and Deeper Clouds at Light and no Light of Fires and Shots, the world's own (World::deepClouds, World::glowLight)",
+        tostring(world0 and world0.deepClouds) .. " " .. tostring(world0 and world0.effectsLight), "1 false")
+    -- (Light in the Shallows is built into the water as a map opens: switched off, this map keeps it)
+    ConExecute("remaster_shallow_light 0")
+    WaitFrames(2)
+    draw()
+    WaitFrames(2)
+    check("Light in the Shallows, switched off in a game, waits for the next map", tostring((state().world or {}).shallowLight), "true")
+    ConExecute("remaster_shallow_light 1")
+    WaitFrames(2)
+    draw()
+    WaitFrames(2)
     check("the simulation keeps the poses units die in (asked for with the picture, before the first beat)", state().copiedPoses, true)
     check("before: the world has the player's looks", looksOnWorld(world0 or {}), "")
     check("before: the map's edge as the game's (no frame of machinery, the land beyond)",

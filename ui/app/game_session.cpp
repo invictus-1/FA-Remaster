@@ -5585,6 +5585,10 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("strongWaterMirror", w->water.strongMirror);
     boolean("snowBake", w->terrain.snowBake > 0);
     boolean("clearWater", w->water.clearWater != 0);
+    // (the looks of 2026-12-22, in the option's own numbers: 0 off, 1 light, 2 full; the shallows as the map was opened)
+    num("deepClouds", !w->deepClouds ? 0 : w->clouds.deepLook.shrink > 2 ? 1 : 2);
+    boolean("effectsLight", w->glowLight);
+    boolean("shallowLight", w->water.bedLight);
     boolean("shipMotion", w->shipMotion);
     boolean("clearStreams", w->streams.clear != 0);
     boolean("shipWaves", w->water.ripples.shipWaves);
