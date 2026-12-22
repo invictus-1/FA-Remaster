@@ -2382,6 +2382,28 @@ void MeshRenderer::ClearGroup(uint32_t group) {
   g.hi = {-1e30f, -1e30f, -1e30f};
 }
 
+// [treeground] (mesh_renderer.h) The ground under a group's own origin, and how far a tree of it whose trunk stands at `at` as the
+// group has it is lifted: as deep in its own ground as the group is in the ground under its origin.
+MeshRenderer::GroupFoot MeshRenderer::FootOf(const Mat4& world) const {
+  GroupFoot f;
+  f.y = world.m[1][3];
+  f.ground = landAt(world.m[0][3], world.m[2][3]);
+  f.least = f.ground > treesWade ? treesWade : -1e9f;
+  return f;
+}
+float MeshRenderer::LiftAt(const Vec4& at, const GroupFoot& foot) const { return (std::max(landAt(at.x, at.z), foot.least) - foot.ground) - (at.y - foot.y); }
+
+float MeshRenderer::LiftOfTree(const Model& m, const Mat4& world, float x, float z, float* off) const {
+  *off = 1e30f;
+  Vec4 nearest{};
+  for (const ModelBone& bone : m.bones) {
+    const Vec4 at = world * Vec4{bone.position.x, 0, bone.position.z, 1};
+    const float d = (at.x - x) * (at.x - x) + (at.z - z) * (at.z - z);
+    if (d < *off) *off = d, nearest = at;
+  }
+  return landAt && *off < 1e30f ? LiftAt(nearest, FootOf(world)) : 0;
+}
+
 // [treeground] (mesh_renderer.h) The numbers of one group of trees where it stands, kept for as long as the map is open: a square
 // filled anew finds them again by the group's model and place.
 void MeshRenderer::GroundTrees(Entry* e, const Mat4& world, bool known) {
@@ -2403,15 +2425,14 @@ void MeshRenderer::GroundTrees(Entry* e, const Mat4& world, bool known) {
       return;
     }
   }
-  const float x0 = world.m[0][3], y0 = world.m[1][3], z0 = world.m[2][3], ground = landAt(x0, z0), least = ground > treesWade ? treesWade : -1e9f;
+  const GroupFoot foot = FootOf(world);
   std::vector<float> lifts(3 + count);
   // (where a trunk stands: its bone's x and z at the model's foot; a group that leans is already partly on the slope)
   double n = 0, sx = 0, sz = 0, sy = 0, xx = 0, zz = 0, xz = 0, xy = 0, zy = 0;
   float most = 0;
   for (size_t b = 0; b < count; ++b) {
     const float bx = m.bones[b].position.x, bz = m.bones[b].position.z;
-    const Vec4 foot = world * Vec4{bx, 0, bz, 1};
-    const float lift = (std::max(landAt(foot.x, foot.z), least) - ground) - (foot.y - y0);
+    const float lift = LiftAt(world * Vec4{bx, 0, bz, 1}, foot);
     lifts[3 + b] = lift;
     most = std::max(most, std::fabs(lift));
     const double y = std::clamp(lift, -6.0f, 6.0f);  // (one over a cliff's edge does not tip the far card)

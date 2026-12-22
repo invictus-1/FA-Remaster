@@ -1614,6 +1614,9 @@ class World {
   };
   std::vector<Stance> stances_;  // (by the frames' blueprint number)
   std::vector<PlacedProp> propsAtOpen_;
+  std::unordered_map<uint64_t, std::vector<uint32_t>> treeGroups_;  // [treeground] the map's groups of trees by squares (indices into propsAtOpen_)
+  bool treeGroupsListed_ = false;
+  float LiftInGroup(float x, float z);
   bool sculpted_ = false;  // [treeground] (SetHeights: the map tool has changed the ground)
   float OpenLandHeight(float x, float z) const;  // LandHeight, on the map as it was when it opened (once sculpted: as it is)
   uint32_t decalsAtOpen_ = 0;
@@ -2216,6 +2219,7 @@ class World {
     struct Prop {
       FramePropEvent event;   // (what the simulation last said of it; one made in the game: as its making, at its own beat)
       bool glowKnown = true;  // ([fogglow] a wreck's)
+      float treeLift = 0;     // [treeground]
     };
     std::vector<Prop> props;                   // in the order of their beats
     std::vector<FramePropEvent> propsPending;  // (told and not yet due)

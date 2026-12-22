@@ -861,7 +861,7 @@ void World::Keep(Kept* out, uint32_t tick) const {
     Kept::Prop p;
     p.event = event;
     if (event.mapIndex < 0)
-      if (auto made = madeProps_.find(event.id); made != madeProps_.end()) p.glowKnown = made->second.glowKnown;
+      if (auto made = madeProps_.find(event.id); made != madeProps_.end()) p.glowKnown = made->second.glowKnown, p.treeLift = made->second.treeLift;
     out->props.push_back(std::move(p));
   }
   std::sort(out->props.begin(), out->props.end(), [](const Kept::Prop& a, const Kept::Prop& b) {
@@ -916,7 +916,7 @@ void World::Give(const Kept& kept) {
   for (const Kept::Prop& p : kept.props) {
     ApplyPropEvent(p.event);
     if (p.event.mapIndex < 0 && p.event.kind != FramePropEvent::Destroy)
-      if (auto made = madeProps_.find(p.event.id); made != madeProps_.end()) made->second.glowKnown = p.glowKnown;
+      if (auto made = madeProps_.find(p.event.id); made != madeProps_.end()) made->second.glowKnown = p.glowKnown, made->second.treeLift = p.treeLift;
   }
   recentProps_.clear();  // ([scars] none of them is of this moment: a flash on one is judged as on any other thing)
   recentPruned_ = 0;
@@ -2896,6 +2896,16 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       if (made != madeProps_.end() && made->second.posed && made->second.cell >= 0) propCells_[static_cast<size_t>(made->second.cell)].changed = true;
     }
   }
+  // [treeground] (the ground as the map opened: a building levels it in play, and the game leaves its props as they were; the
+  // map tool's is the ground as sculpted)
+  if (treesOnGround && haveMap_ && !legacyMap) {
+    if (!meshes.landAt) {
+      meshes.treesWade = map.water.present ? map.water.elevation - 0.5f : -1e9f;
+      meshes.landAt = [this](float x, float z) { return OpenLandHeight(x, z); };
+    }
+  } else {
+    meshes.landAt = nullptr;
+  }
   while (!propEvents_.empty() && static_cast<double>(propEvents_.front().tick) * 0.1 <= clock + 1e-6) {
     ApplyPropEvent(propEvents_.front());
     propEvents_.pop_front();
@@ -2917,16 +2927,6 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   propCellsSeen = propsAdded = 0;
   pilesNow_ = blastDebris && look == Look::Modern && haveMap_ && !sidePicture;  // [debrispile] (as the debris is moved: Render)
   meshes.addingScenery = true;  // (trees and rocks: drawn before what is laid on the ground, Render)
-  // [treeground] (the ground as the map opened: a building levels it in play, and the game leaves its props as they were; the
-  // map tool's is the ground as sculpted)
-  if (treesOnGround && haveMap_ && !legacyMap) {
-    if (!meshes.landAt) {
-      meshes.treesWade = map.water.present ? map.water.elevation - 0.5f : -1e9f;
-      meshes.landAt = [this](float x, float z) { return OpenLandHeight(x, z); };
-    }
-  } else {
-    meshes.landAt = nullptr;
-  }
   if (!propCells_.empty()) {
     const float margin = propReach_ + 30;
     for (int cz = 0; cz < propCellsZ_; ++cz)
@@ -4270,6 +4270,34 @@ void World::RefreshWrecksSeen() {
   propReveal_ = false;
 }
 
+// [treeground] How far the tree at x, z was lifted in the map's group of trees it is of; 0: of none.
+float World::LiftInGroup(float x, float z) {
+  if (!meshes.landAt) return 0;
+  constexpr float kSquare = 16;
+  auto key = [](int cx, int cz) { return static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32 | static_cast<uint32_t>(cz); };
+  if (!treeGroupsListed_) {  // (as the map opened: the group itself is gone by now, or goes with its trees' making)
+    treeGroupsListed_ = true;
+    for (size_t i = 0; i < propsAtOpen_.size(); ++i) {
+      const PlacedProp& p = propsAtOpen_[i];
+      if (p.model && p.model->treeGroup)
+        treeGroups_[key(static_cast<int>(std::floor(p.world.m[0][3] / kSquare)), static_cast<int>(std::floor(p.world.m[2][3] / kSquare)))].push_back(static_cast<uint32_t>(i));
+    }
+  }
+  float nearest = 0.05f * 0.05f, lift = 0;
+  const int cx = static_cast<int>(std::floor(x / kSquare)), cz = static_cast<int>(std::floor(z / kSquare));
+  for (int dz = -1; dz <= 1; ++dz)
+    for (int dx = -1; dx <= 1; ++dx) {
+      const auto groups = treeGroups_.find(key(cx + dx, cz + dz));
+      if (groups == treeGroups_.end()) continue;
+      for (uint32_t i : groups->second) {
+        float off = 0;
+        const float its = meshes.LiftOfTree(*propsAtOpen_[i].model, propsAtOpen_[i].world, x, z, &off);
+        if (off < nearest) nearest = off, lift = its;
+      }
+    }
+  return std::fabs(lift) < 0.02f ? 0 : lift;
+}
+
 void World::ApplyPropEvent(const FramePropEvent& e) {
   const bool ofMap = e.mapIndex >= 0;
   if (e.kind == FramePropEvent::Pose) {  // [wreckpose] no change of the prop itself: one made earlier is given its pose
@@ -4407,13 +4435,9 @@ void World::ApplyPropEvent(const FramePropEvent& e) {
     const double born = kept.born >= 0 ? kept.born : static_cast<double>(e.tick) * 0.1;
     const bool hot = kept.hot, glowKnown = kept.glowKnown;  // ([fogglow] kept through its changes)
     float treeLift = kept.treeLift;
-    // [treeground] a tree of a group broken up is made where the group had it: in the air on a slope, where the group's
-    // was drawn on the ground. As far off the ground as it is made, so it stays through its changes (it falls, it sinks)
-    if (e.kind == FramePropEvent::Create && placed.model && haveMap_ && IsLoneTree(e.blueprint)) {
-      const float least = map.water.present ? map.water.elevation - 0.5f : -1e9f, ground = OpenLandHeight(e.position[0], e.position[2]);
-      treeLift = (e.position[1] > least ? std::max(ground, least) : ground) - e.position[1];
-      if (std::fabs(treeLift) < 0.02f) treeLift = 0;
-    }
+    // [treeground] a tree of a group broken up is made where the group had it: lifted as it was there, and so through its
+    // changes (it falls, it sinks)
+    if (e.kind == FramePropEvent::Create && placed.model && IsLoneTree(e.blueprint)) treeLift = LiftInGroup(e.position[0], e.position[2]);
     kept = placed;
     kept.born = born;
     kept.treeLift = treeLift;
