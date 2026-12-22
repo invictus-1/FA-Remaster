@@ -21,6 +21,9 @@ How to start
 With FAF or without: ./install.sh --with-faf or ./install.sh --without-faf. If the game is not found by itself:
 ./install.sh --game <the folder with gamedata>. All of it: ./install.sh --help
 
+A new version: unpack it into a new folder and run ./install.sh there once. The menu then starts the new one, and your
+choices (--without-faf, --game, --faf) are taken over. Maps, units and mods you added yourself: copy them across.
+
 To remove it: ./install.sh --remove, then delete this folder. Settings, replays, logs and saved games are in
 ~/.local/share/FA Remastered (or in $XDG_DATA_HOME, where that is set), and stay there.
 

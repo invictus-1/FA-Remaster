@@ -13,6 +13,7 @@ set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 program=$here/fa-remastered
 settings=$here/install.cfg
+choices=$here/choices.cfg  # (the same lines, not in the download: a new version unpacked over this folder brings its own install.cfg)
 menu=${XDG_DATA_HOME:-$HOME/.local/share}
 entry=$menu/applications/fa-remastered.desktop
 icon=$menu/icons/hicolor/256x256/apps/fa-remastered.png
@@ -75,8 +76,13 @@ for d in /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib /lib64 /run/current-syste
 [ "$todo" != check ] || exit $((lacks > 0))
 
 # ---- the choice of files (install.cfg; what is not asked now stays as it was) ----
-was() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$settings" 2>/dev/null | tail -n 1; }
-if [ -n "$files$game$faf" ] || [ ! -f "$settings" ]; then
+# (what was chosen before: in this folder, or in the folder the menu entry names, when the new version was unpacked elsewhere)
+old=$here
+if [ ! -f "$choices" ] && ! grep -q '^[[:space:]]*[a-z]' "$settings" 2>/dev/null && [ -f "$entry" ]; then
+  old=$(sed -n 's/^Path=//p' "$entry" | sed 's/\\\\/\\/g')
+fi
+was() { cat -- "$old/choices.cfg" "$old/install.cfg" 2>/dev/null | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" | tail -n 1; }
+if [ -n "$files$game$faf$(was files)$(was game)$(was faf)" ] || [ ! -f "$settings" ]; then
   [ -n "$files" ] || files=$(was files)
   [ -n "$game" ] || game=$(was game)
   [ -n "$faf" ] || faf=$(was faf)
@@ -89,6 +95,7 @@ if [ -n "$files$game$faf" ] || [ ! -f "$settings" ]; then
     [ -z "$game" ] || say "game = $game"
     [ -z "$faf" ] || say "faf = $faf"
   } > "$settings.new"
+  cp -f -- "$settings.new" "$choices"
   mv -f -- "$settings.new" "$settings"
 fi
 
