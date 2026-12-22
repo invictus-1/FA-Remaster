@@ -1942,3 +1942,18 @@ tr: 淺海海底的光網會隨上方的波浪變化。僅在「天氣特效」�
 
 en: Light of fires and shots
 tr: 火焰與炮火照明
+
+en: Aeon Construction
+tr: 萬古建造特效
+
+en: How the Aeon's units and buildings take shape. Blue: bright liquid climbs the outline and hardens into plates from the ground up. Gold: the same in gold. Earlier: gold metal that hardens from the foot up. Needs Remastered Effects and Battle Effects.
+tr: 萬古的單位與建築如何成形。藍色：明亮的液體沿輪廓上升，自下而上凝固成裝甲板。金色：同樣的效果，呈金色。早期：金色金屬自底部向上凝固。需要「重製版特效」和「戰鬥特效」。
+
+en: Blue
+tr: 藍色
+
+en: Gold
+tr: 金色
+
+en: Earlier
+tr: 早期

@@ -907,6 +907,9 @@ struct LookSettings {
   //  - effectsLight: fires, shots and blasts light what stands round them. Console remaster_effects_light 0|1.
   //  - shallowLight: the light net on a shallow bed follows the waves; with Weather Effects; built into the water as a
   //    map opens, so from the next map. Console remaster_shallow_light 0|1.
+  //  - aeonBuild: the Aeon's build effect, 0 our earlier one, 1 blue, 2 gold (the renderer's numbers); with Battle Effects;
+  //    in no preset level. Console remaster_aeon_build earlier|blue|gold (0|1|2).
+  int aeonBuild = 1;
   int deepClouds = 2;
   bool effectsLight = true, shallowLight = true;
   int DeepCloudsLook() const { return deepClouds <= 0 ? 0 : deepClouds == 1 ? 2 : 1; }

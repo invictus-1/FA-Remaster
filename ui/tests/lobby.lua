@@ -116,7 +116,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("74 rows: Go to Section, 8 headers, 65 options", table.getn(items), 74)
+    check("75 rows: Go to Section, 8 headers, 66 options", table.getn(items), 75)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -238,6 +238,18 @@ do  -- the renderer's looks of 2026-12-22 (its request 104): Deeper Clouds, Ligh
     ConExecute("remaster_effects_light 1")
     ConExecute("remaster_shallow_light 1")
     check("and the console turns them on again", Now(), "2 true true")
+    -- Aeon Construction (Chris, 2026-12-22: blue, gold beside it): a taste, in no preset level
+    local states, inAny = {}, false
+    for _, s in video.remaster_aeon_build.custom.states do table.insert(states, s.text .. "=" .. s.key) end
+    for level = 0, 4 do inAny = inAny or O.RemasterPresetValues(level).remaster_aeon_build ~= nil end
+    check("Aeon Construction: Blue unless chosen, in no preset level", table.concat(states, " ") .. " | " .. video.remaster_aeon_build.default .. " " ..
+        moho64ui_Looks().aeonBuild .. " " .. tostring(inAny), "Blue=1 Gold=2 Earlier=0 | 1 1 false")
+    video.remaster_aeon_build.set('remaster_aeon_build', 2, false)
+    local gold = moho64ui_Looks().aeonBuild
+    video.remaster_aeon_build.set('remaster_aeon_build', 0, false)
+    check("Gold and Earlier reach the program", gold .. " " .. moho64ui_Looks().aeonBuild, "2 0")
+    ConExecute("remaster_aeon_build blue")
+    check("and the console's blue", moho64ui_Looks().aeonBuild, 1)
     -- a profile that chose a level before these looks were there: the level's values, not the defaults
     local Prefs = import('/lua/user/prefs.lua')
     local saved, old = Prefs.GetFromCurrentProfile('options') or {}, {}

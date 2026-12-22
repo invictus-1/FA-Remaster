@@ -171,6 +171,7 @@ void NewLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetNewLook(Look::kDeepClouds, looks.DeepCloudsLook());
   p.SetNewLook(Look::kEffectsLight, looks.effectsLight ? 1 : 0);
   p.SetNewLook(Look::kShallowLight, looks.shallowLight ? 1 : 0);
+  p.SetNewLook(Look::kAeonBuild, looks.aeonBuild);  // (Aeon Construction; its domes, kAeonDomes, go with Energy Shields)
 }
 // The player's looks that are the picture's own switches, all of them (Picture::SetScene gives each when it changes).
 void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
@@ -761,8 +762,8 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.wreckPoses != lookNow.wreckPoses) picture.SetWreckPoses(looks.wreckPoses);
     if (!lookApplied || looks.strongWaterMirror != lookNow.strongWaterMirror) picture.SetStrongWaterMirror(looks.strongWaterMirror);
     if (!lookApplied || looks.snowBake != lookNow.snowBake) picture.SetSnowBake(looks.snowBake);  // (render request 99)
-    if (!lookApplied || looks.deepClouds != lookNow.deepClouds || looks.effectsLight != lookNow.effectsLight || looks.shallowLight != lookNow.shallowLight)
-      NewLooks(picture, looks);  // (Deeper Clouds, Light of Fires and Shots, Light in the Shallows)
+    if (!lookApplied || looks.aeonBuild != lookNow.aeonBuild || looks.deepClouds != lookNow.deepClouds || looks.effectsLight != lookNow.effectsLight || looks.shallowLight != lookNow.shallowLight)
+      NewLooks(picture, looks);  // (Deeper Clouds, Light of Fires and Shots, Light in the Shallows, Aeon Construction)
     // (the minimap stamps the script's meshes while cam_DefaultMiniLOD is not 0: render 4a061d2)
     if (!lookApplied || (looks.minimapLod != 0) != (lookNow.minimapLod != 0)) picture.SetMinimapMeshes(looks.minimapLod != 0);
     // The cinematics' switches (UI_NisRenderIcons, ren_SelectBoxes, ren_Oblivion).
@@ -5586,6 +5587,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("snowBake", w->terrain.snowBake > 0);
     boolean("clearWater", w->water.clearWater != 0);
     // (the looks of 2026-12-22, in the option's own numbers: 0 off, 1 light, 2 full; the shallows as the map was opened)
+    num("aeonBuild", !w->aeonBuild ? 0 : w->meshes.aeonTint > 0.5f ? 2 : 1);
     num("deepClouds", !w->deepClouds ? 0 : w->clouds.deepLook.shrink > 2 ? 1 : 2);
     boolean("effectsLight", w->glowLight);
     boolean("shallowLight", w->water.bedLight);
