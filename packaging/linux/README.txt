@@ -32,7 +32,10 @@ driver is missing. The packages, with vulkaninfo:
   Arch
     AMD          sudo pacman -S vulkan-icd-loader vulkan-radeon vulkan-tools
     Intel        sudo pacman -S vulkan-icd-loader vulkan-intel vulkan-tools
-    NVIDIA       sudo pacman -S vulkan-icd-loader nvidia-utils vulkan-tools   (and the kernel module for your card)
+    NVIDIA       sudo pacman -S vulkan-icd-loader nvidia-open nvidia-utils vulkan-tools
+                 (GTX 1650, 1660 and all RTX cards; another kernel than "linux": nvidia-open-dkms)
+                 GTX 900 and 1000 series: not these, but nvidia-580xx-dkms from the AUR with its utils;
+                 see Arch's news of 2025-12-20, "NVIDIA 590 driver drops Pascal and lower support"
 
 With FAF: open any game or replay in FAF once, so that its files are on this PC.
 Without FAF: Supreme Commander: Forged Alliance installed is enough (./install.sh --without-faf).
