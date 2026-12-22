@@ -284,7 +284,7 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   [branch] if (kind4.x > 1.5 && kind2.w < 0.5 && kind.y < 0.5 && aeonBuild.x > 0.5) {  // ([aeonbuild] the pool lies flat)
     float2 out2 = o.shape.xz / max(aeonBuild.z, 1e-3);  // (a flat drop: level, its edge drawn down all round)
     float r2 = saturate(dot(out2, out2));
-    p.y = (0.055 * sqrt(1 - r2) - 0.006) / kind3.w;
+    p.y = (0.055 * sqrt(1 - r2) + 0.012) / kind3.w;
     normal = normalize(float3(out2.x, 1, out2.y) * float3(0.12 * r2 * r2, 1, 0.12 * r2 * r2));
     float turn = atan2(out2.y, out2.x + 1e-5);  // (its outline alive, not a turned disc's)
     p.xz *= 1 + r2 * (0.045 * sin(turn * 3 + time * 0.9 + n.row0.w) + 0.03 * sin(turn * 5 - time * 1.3 + n.row2.w));
@@ -546,6 +546,10 @@ void ShadowPS(VOut i) {
     float3 work;
     float there = 0.5;
 #ifdef REMASTERED_BUILD
+    aeonHolesOnly = true;
+#endif
+    buildStill = i.tint.x < -2.5 ? 1 : 0;  // ([fogbuild] as Shade's: the same holes)
+#ifdef REMASTERED_BUILD
     if (kind2.x > 0.5 && kind2.x < 1.5 && aeonBuild.x > 0.5) there = 0;  // ([aeonbuild] its liquid skin throws a shadow)
 #endif
     clip(BuildSolid(int(kind2.x + 0.5), i.color.a, i.shape, work) - there);
@@ -569,6 +573,10 @@ float4 DepthPS(VOut i) : SV_Target {
 #endif
   if (min(i.color.a, 1) < 0.999 && kind.z < 0.5 && kind2.w < 0.5) {
     float3 work;
+#ifdef REMASTERED_BUILD
+    aeonHolesOnly = true;
+#endif
+    buildStill = i.tint.x < -2.5 ? 1 : 0;  // ([fogbuild] as Shade's: the same holes)
     clip(BuildSolid(int(kind2.x + 0.5), min(i.color.a, 1), i.shape, work));
   }
   return float4(0, 0, 0, cover);

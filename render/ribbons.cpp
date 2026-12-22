@@ -207,7 +207,7 @@ bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* c
 
 const Ribbons::Kind* Ribbons::Blueprint(const std::string& path, const std::string& faction) {
   // [zoomhitch] (asked again with the same path, faction and look: the answer kept, without making its key afresh)
-  std::unordered_map<std::string, const Kind*>& quick = quick_[remastered ? 1 : 0][path];
+  std::unordered_map<std::string, const Kind*>& quick = quick_[!remastered ? 0 : !aeonBuild ? 1 : aeonGold ? 3 : 2][path];
   if (auto there = quick.find(faction); there != quick.end()) return there->second;
   const Kind* found = ReadKind(path, faction);
   quick.emplace(faction, found);

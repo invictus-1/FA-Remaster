@@ -662,12 +662,14 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
 }
 
 float World::AeonPoolLeft(Vec3 at, float* off) const {  // [aeonbuild] (Chris, 2026-12-22: the pool "slowly disappears and climbs onto the model")
-  float nearest = 144, fraction = 1;
-  for (const AeonSite& s : aeonSites_) {
-    const float dx = s.at.x - at.x, dz = s.at.z - at.z, d = dx * dx + dz * dz;
-    if (d < nearest) nearest = d, fraction = s.fraction;
-  }
-  if (off) *off = nearest < 144 ? std::sqrt(nearest) : 0.0f;
+  constexpr float kReach = 8 * 8;  // (a Colossus' pools lie at its feet)
+  float nearest = kReach, fraction = 1;
+  for (const std::vector<AeonSite>* sites : {&aeonSitesNew_, &aeonSites_})  // (this frame's first: one begun just now is only there)
+    for (const AeonSite& s : *sites) {
+      const float dx = s.at.x - at.x, dz = s.at.z - at.z, d = dx * dx + dz * dz;
+      if (d < nearest) nearest = d, fraction = s.fraction;
+    }
+  if (off) *off = nearest < kReach ? std::sqrt(nearest) : 0.0f;
   // (whole up to a tenth, drawn in to the feet by four fifths, gone a little before the last plates close)
   const auto smooth = [](float x) { return x = std::clamp(x, 0.0f, 1.0f), x * x * (3 - 2 * x); };
   return (1 - 0.36f * smooth((fraction - 0.1f) / 0.7f)) * (1 - smooth((fraction - 0.78f) / 0.14f));
@@ -732,6 +734,8 @@ void World::RestartGame() {
   shellHits_.clear();
   impactBorn_.clear();
   impactBornNext_.clear();
+  aeonRung_.clear();
+  aeonPools_.clear(), aeonSites_.clear(), aeonSitesNew_.clear();
   moving_.clear();
   hullsSeen_.clear();
   deaths_.clear();  // [fogglow] (the new game hands the same unit numbers out again: none of them has died in it)
@@ -2898,6 +2902,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
   meshes.aeonBuild = build.aeonBuild = meshes.remasteredBuild && aeonBuild;  // [aeonbuild]
+  build.aeonGold = build.aeonBuild && meshes.aeonTint > 0.5f;
   if (aeonSitesTold_) aeonSites_.swap(aeonSitesNew_), aeonSitesNew_.clear(), aeonSitesTold_ = false;
   aeonFlashes_.clear();
   // (unitsfx) the real exhausts (exhausts.h): the effects hand this frame's engines' beams to them while they are on
@@ -4953,7 +4958,8 @@ void World::ReadFreshKinds(const Frame& frame) {
 }
 
 void World::TellBuilds(const Frame& frame) {
-  // [aeonbuild] what is under construction, for the Aeon's pools (AeonPoolLeft)
+  // [aeonbuild] what is under construction, for the Aeon's pools (AeonPoolLeft); an inset's frame is the first view's own again
+  if (extraView || sidePicture) return;
   aeonSitesTold_ = true;
   if (build.aeonBuild) {
     for (const FrameUnit& u : frame.units)
@@ -5652,18 +5658,17 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       Mat4 at = Mat4::FromTRS(position, orientation, p.sized ? 1.0f : model->scale);
       // [aeonbuild] a pool at a foot (the Colossus' two): wider, or the foot that now stands in it from the start hides it
       float poolWider = 1;
+      const float* size = p.size;
       if (build.aeonBuild && !model->lods.empty() && model->lods[0].chrome) {
         float off = 0;
         poolWider = AeonPoolLeft(position, &off);
-        if (off > 0.4f) poolWider *= 1.8f;
-        if (poolWider <= 0) continue;
-      }
-      const float* size = p.size;
-      if (build.aeonBuild && p.sized && !model->lods.empty() && model->lods[0].chrome) {
         AeonPool& pool = aeonPools_.try_emplace(p.id, AeonPool{{p.size[0], p.size[1], p.size[2]}, frameStamp_}).first->second;
         pool.stamp = frameStamp_;
         for (int k = 0; k < 3; ++k) pool.size[k] = std::max(pool.size[k], p.size[k]);
         size = pool.size;
+        poolWider = pool.left = std::min(pool.left, poolWider);
+        if (off > 0.4f) poolWider *= 1.8f;
+        if (poolWider <= 0) continue;
       }
       for (int row = 0; row < 3 && p.sized; ++row)
         for (int k = 0; k < 3; ++k) at.m[row][k] *= std::max(size[k], 0.0f);
@@ -5856,7 +5861,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const double born = known == impactBorn_.end() ? clock_ : known->second;
       impactBornNext_[f.id] = born;
       const Vec3 aged{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0};
-      if (energyHere && energy.aeonDomes) aeonFlashes_.push_back({model, at, aged});  // [aeondomes] (laid below, when all bubbles are known)
+      if (energyHere && energy.aeonDomes) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] (laid below, when all bubbles are known)
       else meshes.Add(model, at, aged);
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)
@@ -5869,7 +5874,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   }
   impactBorn_.swap(impactBornNext_);
   for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone)
-    if (!energy.AeonAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) meshes.Add(f.model, f.at, f.aged);
+    if (aeonRung_.count(f.id) || energy.AeonAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) aeonRungNext_.insert(f.id);
+    else meshes.Add(f.model, f.at, f.aged);
+  aeonRung_.swap(aeonRungNext_), aeonRungNext_.clear();
   aeonFlashes_.clear();
   if (energy.Any())  // [energy shields] how much of each shield is left: its unit's
     for (const FrameUnit& u : frame.units)

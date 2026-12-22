@@ -459,6 +459,9 @@ void RayScene::Build(const MeshRenderer& meshes) {
       o.geometry = level.structure;
       o.id = static_cast<uint32_t>(i);
       o.mask = level.leaves ? 0x11 : 0x05;
+      // [aeonbuild] (no ray meets a building whose liquid has not closed over it yet, or its pool would mirror the finished one;
+      // nor the pool, which is the game's high dome here and drawn flat)
+      if (meshes.aeonBuild && (seen.lod->chrome || (seen.lod->faction == 1 && !seen.scenery && seen.color[3] < 0.42f))) o.mask = 0;
       uint32_t* to = info_.data() + i * 4;
       to[0] = level.colour;
       to[1] = (seen.scenery ? 4u : 0u) | (level.leaves ? 8u : 0u);

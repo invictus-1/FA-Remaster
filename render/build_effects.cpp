@@ -66,6 +66,7 @@ float3 AeonPlate(float3 q) {
 }
 // `look`: x 1 and more, on; y 0 pale blue .. 1 gold; z a plate's size, w 1 / its whole height (world units). `more`: x the
 // threads' weight, y the plates' edges'. (As RemasteredBuildSolid: below 0 nothing there yet, 0 liquid, 1 set.)
+static bool aeonHolesOnly = false;  // (the depth's and the shadows' shaders: only where it is, not how it looks)
 float AeonBuildSolid(float f, float3 shape, float3 rest, float4 look, float4 more, out float3 work) {
   work = 0;
   const float clockNow = time * (1 - buildStill);
@@ -76,6 +77,10 @@ float AeonBuildSolid(float f, float3 shape, float3 rest, float4 look, float4 mor
   float ridge = min(abs(CloudNoise(t) - 0.5), abs(CloudNoise(t * 1.9 + 31.4) - 0.5) * 1.3 + 0.03) * 2;
   float dr = max(fwidth(ridge), 1e-4);
   const float3 pale = lerp(float3(0.4, 0.74, 1.0), float3(1.0, 0.76, 0.4), look.y);
+  float front = (f - 0.03) / 0.42 * 1.4 - shape.y;  // (above 0: the liquid has come up to here)
+  float wide = front <= 0 ? 0 : max(0.085 * sqrt(saturate(front / 0.12)) + 1.1 * pow(saturate(front / 0.42), 1.9), dr);
+  if (ridge > wide) return -1;
+  if (aeonHolesOnly) return 0;
   float3 plate = AeonPlate(q);
   float high = saturate(shape.y + plate.z * look.z * look.w);
   float since = f - lerp(0.35, 0.93, saturate(high * 0.8 + plate.y * 0.2));
@@ -84,21 +89,18 @@ float AeonBuildSolid(float f, float3 shape, float3 rest, float4 look, float4 mor
   [branch] if (since > 0 && f < 0.95) {
     float3 s = q * float3(1.15, 0.2, 1.15) + float3(0, -clockNow * 0.33, 0);
     float bed = abs(CloudNoise(s + 7.7) - 0.5) * 2;
-    float ds = max(fwidth(bed), 1e-4);
+    float ds = max(perPixel * 1.5, 1e-4);  // (not by fwidth: this branch differs from pixel to pixel)
     // (a few at a time, fewer toward the end, each narrower the nearer it is to where the plates still close)
     float few = smoothstep(0, 0.12, CloudNoise(float3(q.x * 0.5, clockNow * 0.12, q.z * 0.5) + 91.7) - lerp(0.45, 0.68, smoothstep(0.55, 0.88, f)));
     float wideHere = 0.05 * few * lerp(0.35, 1, saturate(since / 0.2));
     stream = few * (1 - smoothstep(wideHere * 0.4, wideHere + max(0.02, ds), bed)) * saturate(1.6 - ds * 3) * (1 - smoothstep(0.88, 0.95, f)) * smoothstep(0, 0.03, since);
   }
-  if (since > 0) {
+  if (since > 0 && wide >= 1) {
     float heat = saturate(1 - since / 0.05);
     float border = 1 - smoothstep(0.015, 0.015 + max(0.045, perPixel * 1.2), plate.x);
     work = pale * more.y * (heat * heat * 0.22 + border * heat * heat * 2.0 + stream * 0.06);
     return 1 - 0.6 * stream;
   }
-  float front = (f - 0.03) / 0.42 * 1.4 - shape.y;  // (above 0: the liquid has come up to here)
-  float wide = front <= 0 ? 0 : max(0.085 * sqrt(saturate(front / 0.12)) + 1.1 * pow(saturate(front / 0.42), 1.9), dr);
-  if (ridge > wide) return -1;
   // (bright at the threads' edges and tips while they grow; a skin gives no light of its own)
   float open = saturate(1.05 - wide);
   float tip = saturate(1 - front / 0.05);
@@ -719,7 +721,7 @@ void BuildEffects::AddLights(Lights* lights, float night) {
     const End& e = ends[endAt];
     const float together = share[endAt];  // [nightlight]
     const int f = std::clamp(e.faction, 0, 3);
-    Vec3 hue = kFactionLight[f];
+    Vec3 hue = f == 1 && aeonGold ? Vec3{1.0f, 0.8f, 0.45f} : kFactionLight[f];  // ([aeonbuild] the gold liquid's own light)
     const float most = std::max({e.glow.x, e.glow.y, e.glow.z});
     if (most > 0.02f) hue = Lerp(e.glow * (1 / most), Vec3{1, 1, 1}, 0.35f);  // (the beam's own colour, toward white: the hot spot)
     const float phase = static_cast<float>(e.key % 977) * 0.37f;

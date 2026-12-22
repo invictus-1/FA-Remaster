@@ -101,6 +101,7 @@ class BuildEffects {
   // Tuning: how bright a beam's light is, how many sparks a beam end throws (1: as tuned).
   float lightStrength = 1, sparkRate = 1;
   bool aeonBuild = false;  // [aeonbuild] (World::aeonBuild: an Aeon's stands at its place and size from the start)
+  bool aeonGold = false;   // (its liquid in gold: the beams' light with it)
 
   static constexpr int kSide = 64;                // the sparks' state is kSide x kSide
   static constexpr int kCapacity = kSide * kSide;  // sparks alive at most

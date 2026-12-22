@@ -439,7 +439,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     AeonRings(n, sphere.w, ring, wet, spot);
     float up = saturate(ring);
     float3 ringed = lerp(float3(0.35, 1.0, 0.75), float3(0.85, 1.0, 0.95), up * up);
-    glow = tint * spark * 4 + ringed * (ring * 1.15 * frameInfo.w + hitLines * (ring * 1.9 + wet * 2.1) * frameInfo.w + wet * 0.12 + spot * 5) * on * lerp(0.45, 1, dark) +
+    glow = tint * spark * 4 + lines * drizzle * 0.35 * (tint * 0.6 + 0.4) + ringed * (ring * 1.15 * frameInfo.w + hitLines * (ring * 1.9 + wet * 2.1) * frameInfo.w + wet * 0.12 + spot * 5) * on * lerp(0.45, 1, dark) +
            float3(0.35, 1.0, 0.75) * (hitLines * (shellGlint.w - 1) * 0.16 * (0.35 + 0.65 * rim) * night);
   }
   glow *= 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
