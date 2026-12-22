@@ -2080,6 +2080,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   const float hazeAmount = look == Look::Modern ? std::clamp(hazeMist, 0.0f, 2.0f) : 1.0f;
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
   particles.remastered = ribbons.remastered = decals.remastered = effectsLook == EffectsLook::Remastered;
+  particles.aeonBuild = ribbons.aeonBuild = aeonBuild && remasteredBuild && look == Look::Modern;  // [aeonbuild]
+  particles.aeonDomes = energyShields && energy.aeonDomes && look == Look::Modern;
   particles.cardFade = look == Look::Modern ? cardFade : 0;  // [cardfade]
   particles.cardRound = cardRound;  // [cardround]
   effects.warpInColours = warpInColours && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [warpin]
@@ -2882,6 +2884,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   meshes.remasteredGate = remasteredGate && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [glitches]
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
+  meshes.aeonBuild = build.aeonBuild = meshes.remasteredBuild && aeonBuild;  // [aeonbuild]
+  aeonFlashes_.clear();
   // (unitsfx) the real exhausts (exhausts.h): the effects hand this frame's engines' beams to them while they are on
   exhaustsNow_ = realExhausts && look == Look::Modern && !sidePicture;
   exhausts.Begin(clock, exhaustsNow_);
@@ -5619,6 +5623,17 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // (at the size the simulation holds for it: its blueprint's at launch, grown by its scale
       // velocity, or what a script set: the UEF's box of light round what it builds, a nuke's ball)
       Mat4 at = Mat4::FromTRS(position, orientation, p.sized ? 1.0f : model->scale);
+      // [aeonbuild] a pool at a foot (the Colossus' two): wider, or the foot that now stands in it from the start hides it
+      float poolWider = 1;
+      if (build.aeonBuild && !model->lods.empty() && model->lods[0].chrome) {
+        float nearest = 144, off = 0;
+        for (const FrameUnit& u : frame.units) {
+          if (u.fractionComplete >= 1 || u.dead) continue;
+          const float dx = u.position[0] - position.x, dz = u.position[2] - position.z, d = dx * dx + dz * dz;
+          if (d < nearest) nearest = d, off = std::sqrt(d);
+        }
+        if (off > 0.4f) poolWider = 1.8f;
+      }
       for (int row = 0; row < 3 && p.sized; ++row)
         for (int k = 0; k < 3; ++k) at.m[row][k] *= std::max(p.size[k], 0.0f);
       if (tryShot != 1 && !original) {  // [effectspage]
@@ -5626,6 +5641,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         for (int row = 0; row < 3; ++row)
           for (int k = 0; k < 3; ++k) at.m[row][k] *= tryShot;
       }
+      if (poolWider > 1)  // [aeonbuild]
+        for (int row = 0; row < 3; ++row) at.m[row][0] *= poolWider, at.m[row][2] *= poolWider;
       if (placedDraw.TakeModel(model, at)) continue;  // [pings] (one of the CommandFeedback family: placed.h)
       // what fades with its age (the UEF's build slices: whole for two seconds, then gone at
       // 0.145 a second, the original's numbers) says how much of it is left
@@ -5806,7 +5823,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const auto known = impactBorn_.find(f.id);
       const double born = known == impactBorn_.end() ? clock_ : known->second;
       impactBornNext_[f.id] = born;
-      meshes.Add(model, at, Vec3{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0});
+      const Vec3 aged{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0};
+      if (energyHere && energy.aeonDomes) aeonFlashes_.push_back({model, at, aged});  // [aeondomes] (laid below, when all bubbles are known)
+      else meshes.Add(model, at, aged);
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)
         energy.AddHit({f.position[0], f.position[1], f.position[2]},
@@ -5817,6 +5836,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     meshes.Add(model, at, f.army == 0xff || !teamed ? Vec3{1, 1, 1} : colorOf(f.army), 1, nullptr, nullptr, nullptr, (f.id + 1) | 0x80000000u);
   }
   impactBorn_.swap(impactBornNext_);
+  for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone)
+    if (!energy.AeonAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) meshes.Add(f.model, f.at, f.aged);
+  aeonFlashes_.clear();
   if (energy.Any())  // [energy shields] how much of each shield is left: its unit's
     for (const FrameUnit& u : frame.units)
       if (u.hasShield && !u.dead) energy.AddOwner({u.position[0], u.position[1], u.position[2]}, u.shieldRatio);

@@ -37,6 +37,7 @@ class Ribbons {
   // Beams and trails read the remastered effects' files where there are some (effect_files.h);
   // false: always the game's. The world sets it from its effects look.
   bool remastered = true;
+  bool aeonBuild = false;  // [aeonbuild] (World::aeonBuild: the Aeon's build beams of the newer look, AeonNewFile)
 
   // A beam of that blueprint ("/effects/emitters/x_beam_01_emit.bp") from `start` to `end`, for
   // this frame. False when the blueprint cannot be read (reported once).

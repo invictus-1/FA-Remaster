@@ -10,6 +10,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "sim/effect_aliases.h"  // [alias]
 
@@ -25,6 +26,22 @@ inline std::string EffectFile(const moho::Vfs& vfs, const std::string& path, boo
   if (!remastered || path.empty()) return path;
   std::string ours = std::string(kRemasteredEffects) + moho::Vfs::Normalize(path);
   return vfs.Exists(ours) ? ours : path;
+}
+
+// [aeonbuild] The Aeon's newer build look and domes (World::aeonBuild, aeonDomes) have effects of their own, beside the
+// Aeon's: ".../aeon/build_new/x" for what builds, ".../aeon/dome_new/x" for a hit on a dome. The path of that one when it is
+// made; "" when it is not, or `path` is none of theirs.
+inline std::string AeonNewFile(const moho::Vfs& vfs, const std::string& path, const std::string& faction, bool build, bool domes) {
+  if (!build && !domes) return {};
+  const std::string plain = moho::Vfs::Normalize(path);
+  constexpr std::string_view kDir = "/effects/emitters/";
+  if (!plain.starts_with(kDir) || plain.find('/', kDir.size()) != std::string::npos) return {};
+  const std::string name = plain.substr(kDir.size());
+  const bool builds = build && (name.starts_with("aeon_being_built_ambient_") || name.starts_with("aeon_build_"));
+  const bool hits = domes && faction == "aeon" && name == "_test_shield_impact_emit.bp";
+  if (!builds && !hits) return {};
+  std::string made = std::string(kDir) + (builds ? "aeon/build_new/" : "aeon/dome_new/") + name;
+  return vfs.Exists(std::string(kRemasteredEffects) + made) ? made : std::string();
 }
 
 // [alias] Remaster aliases (the engine's request, 2026-11-04): paths no game file has, which the engine's fixes hook gives to

@@ -143,6 +143,7 @@ class Particles {
   // Emitters started from now on read the remastered effects' files where there are some
   // (effect_files.h); false: always the game's. The world sets it from its effects look.
   bool remastered = true;
+  bool aeonBuild = false, aeonDomes = false;  // [aeonbuild] (World::aeonBuild, EnergyShields::aeonDomes: AeonNewFile)
   bool volumesOn = false;  // (volume explosions: emitters whose blueprint says VolumeReplaces are not started)
   // (volume explosions) VolumeReplaces = "inside": whether a volume born within a moment of `when` is over `at` (an
   // emitter started then is not started); and a volume born (or grown): the emitters of that kind started within

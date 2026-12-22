@@ -289,6 +289,10 @@ class MeshRenderer {
   // under construction takes its faction's remastered build shimmer, the models being drawn by the variants of their
   // shaders built with it (made by PrepareBuild the first time the world wants them; without it the shaders as they were).
   bool remasteredBuild = false;
+  // [aeonbuild] with it, the Aeon's newer build look (build_effects.h, World::aeonBuild): its colour (0 pale blue .. 1 gold),
+  // and the weights of its threads, its plates' edges, the rings on its pool and its plates' size (1: as tuned).
+  bool aeonBuild = false;
+  float aeonTint = 0, aeonVeins = 1, aeonEdge = 1, aeonRings = 1, aeonPlates = 1;
   bool PrepareLooks();  // [unitlook] (unit_look.h: the map tool alone) false: they cannot be made
   bool PrepareBuild();  // false: they cannot be made (then the build look stays as it was)
   // [stream] Streams as water (stream_water.h, World::streamWater), set by the world each frame: the levels of a stream's

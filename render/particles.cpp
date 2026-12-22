@@ -840,6 +840,8 @@ float Particles::Random() {
 }
 
 const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std::string& faction) {
+  if (remastered && (aeonBuild || aeonDomes))  // [aeonbuild]
+    if (const std::string made = AeonNewFile(*vfs_, path, faction, aeonBuild, aeonDomes); !made.empty()) return Blueprint(made, std::string());
   // (each look its own: the remastered one may take a remastered texture for the game's blueprint;
   // and in it a faction its own blueprint where the visuals track has made one - where it has not, the
   // faction plays the same blueprint as no faction)

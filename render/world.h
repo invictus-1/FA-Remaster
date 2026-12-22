@@ -1361,6 +1361,9 @@ class World {
   // look); off by default.
   bool remasteredBuild = false;
   BuildEffects build;
+  // [aeonbuild] (Chris, 2026-12-22: "Yes, build it") with it, the Aeon's newer build look (build_effects.h; its colour and
+  // weights: meshes.aeonTint, aeonVeins, ...); with the energy shields, their domes' (energy.aeonDomes). Off by default.
+  bool aeonBuild = false;
   // [glitches] The UEF's glow slab laid over a structure as its build begins (the game's UEFBuildEffect02, an AlphaFade
   // slab a twentieth wider than the structure; its script leaves it to its blueprint's six-second lifetime, in no effects
   // bag) fades out over this many seconds once no unit under construction stands under it: a structure finished (or given
@@ -2038,6 +2041,12 @@ class World {
   std::unordered_map<std::string, float> dentSizes_;
   float ShotDentSize(const std::string& weapon);
   bool buildNow_ = false;  // (buildfx: the remastered build look this frame)
+  struct AeonFlash {  // [aeondomes]
+    const Model* model;
+    Mat4 at;
+    Vec3 aged;
+  };
+  std::vector<AeonFlash> aeonFlashes_;
   bool exhaustsNow_ = false;  // (unitsfx: the real exhausts this frame)
   bool exhaustsDrawn_ = false;  // [flames] (those, or the map tool's flame previews)
   void PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation);

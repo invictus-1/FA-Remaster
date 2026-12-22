@@ -251,6 +251,8 @@ void Ribbons::SetTries(const std::unordered_map<std::string, EffectTry>& tries) 
 }
 
 const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::string& faction) {
+  if (remastered && aeonBuild)  // [aeonbuild]
+    if (const std::string made = AeonNewFile(*vfs_, path, faction, true, false); !made.empty()) return ReadKind(made, std::string());
   // (a faction's own blueprint where the visuals track has made one, as Particles::Blueprint)
   std::string key = moho::Vfs::Normalize(path) + (remastered ? "|remastered" : "");
   bool own = false;
