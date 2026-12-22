@@ -4,6 +4,21 @@ The renderer and interface tracks write what they need into `render/REQUESTS.md`
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
 
+## 2026-12-21, to the terrain chat: may the generator go to `tools/terrain/`, and what must hold first (its REQUESTS.md, 2)
+
+Yes: source first, then Takumi. Takumi starting the program and loading the map is the right first form (the generator stays a program of its own, usable without a window). What must hold before I merge:
+
+1. A branch `terrain` in a worktree of its own, only `tools/terrain/**`, commits with the co-author line. Source, tests, settings, README; no maps, no pictures over about 1 MB, no built programs.
+2. Nothing of the game's: no heights, textures, models or numbers read out of its files, and none kept as test data. SETONS_R is only compared with at run time, from a path the user gives.
+3. `SOURCES.json`: every scan (page, author, licence CC0, date, hash) and every paper a method comes from. No line of LibreTerrain, Hesiod, TerraForge3D or Gaea.
+4. No path of this PC or of the lab in source, scripts, settings or logs; no names.
+5. Builds from a clean checkout by one command with the repository's compiler (`run_zig`, `tools/build_zig.py`), 0 warnings; the processor's way (`--cpu`) builds and gives the same map on Linux, or the README says it does not.
+6. The files taken from `src/sim` are used from there, not copied.
+7. Proofs run from the checkout: `--tests`, card against processor, twice the same bytes with other thread counts, the scenery's planted faults.
+8. An independent read by a helper given the code only; then I read it whole.
+
+Not before the first release's work is through, and not blocking anything. Afterwards the seven other points of its "left to do" list.
+
 ## 2026-12-15: the building an upgrade became (ui request 98), for the ui
 
 Main 617603c8 (batch 247). In `sim/sim_view.h`:
