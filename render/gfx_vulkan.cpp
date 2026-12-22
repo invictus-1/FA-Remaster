@@ -851,6 +851,10 @@ class VulkanDevice final : public Device {
 
   VkInstance instance_ = VK_NULL_HANDLE;
   VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+  DeviceDesc::WindowSystem windowSystem_{};  // (what the surface is made from, with window_)
+  void* display_ = nullptr;
+  std::function<uint64_t(void* instance)> hostSurface_;
+  VkResult MakeSurface();
   VkPhysicalDevice physical_ = VK_NULL_HANDLE;
   VkPhysicalDeviceProperties props_{};
   VkDevice device_ = VK_NULL_HANDLE;
@@ -919,6 +923,11 @@ class VulkanDevice final : public Device {
   VkSwapchainKHR retired_ = VK_NULL_HANDLE;
   int sizeLooks_ = 0;  // (LookAtWindowSize: frames since a chain did not have the size asked for)
   int refused_ = 0;    // (frames in a row for which no chain gave an image)
+  // [surfaceanew] (the same laptop, 2026-12-22: 1 of 32 starts in full screen still had every image of every new chain refused,
+  // the old chain handed on) After ten such frames, and every thirty more, and at once where the surface is lost, the window's
+  // surface itself is made anew, and the chain on it without an old one.
+  bool surfaceAnew_ = false;
+  int surfacesMade_ = 0;  // (since the last picture)
   Image back_, depth_;
   // frame generation (SetFrameGeneration): the presenter's queue (a second one of the drawing family, or one of
   // another family that can show in the window; none: frame generation is not offered), whether it is on (and
@@ -1511,37 +1520,8 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   VK_SURFACE_FUNCTIONS(VK_LOAD)
 #undef VK_LOAD
 
-  if (desc.windowSystem == DeviceDesc::WindowSystem::Host) {  // (the host makes it: SDL3's SDL_Vulkan_CreateSurface)
-    const uint64_t made = desc.hostSurface ? desc.hostSurface(static_cast<void*>(instance_)) : 0;
-    static_assert(sizeof(VkSurfaceKHR) == sizeof(uint64_t), "a surface handle is 64 bits");
-    std::memcpy(&surface_, &made, sizeof surface_);
-    r = made ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
-  } else {
-#if defined(_WIN32)
-  VkWin32SurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-  sci.hinstance = GetModuleHandleW(nullptr);
-  sci.hwnd = static_cast<HWND>(window_);
-  r = vkCreateWin32SurfaceKHR(instance_, &sci, nullptr, &surface_);
-#else
-  // (written to the specification; not tried: there is no Linux or macOS here)
-  r = VK_ERROR_INITIALIZATION_FAILED;
-  if (desc.windowSystem == DeviceDesc::WindowSystem::Xlib && vkCreateXlibSurfaceKHR) {
-    VkXlibSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
-    sci.dpy = static_cast<Display*>(desc.display);
-    sci.window = static_cast<Window>(reinterpret_cast<uintptr_t>(window_));
-    r = vkCreateXlibSurfaceKHR(instance_, &sci, nullptr, &surface_);
-  } else if (desc.windowSystem == DeviceDesc::WindowSystem::Wayland && vkCreateWaylandSurfaceKHR) {
-    VkWaylandSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR};
-    sci.display = static_cast<wl_display*>(desc.display);
-    sci.surface = static_cast<wl_surface*>(window_);
-    r = vkCreateWaylandSurfaceKHR(instance_, &sci, nullptr, &surface_);
-  } else if (desc.windowSystem == DeviceDesc::WindowSystem::Metal && vkCreateMetalSurfaceEXT) {
-    VkMetalSurfaceCreateInfoEXT sci{VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT};
-    sci.pLayer = static_cast<const CAMetalLayer*>(window_);
-    r = vkCreateMetalSurfaceEXT(instance_, &sci, nullptr, &surface_);
-  }
-#endif
-  }
+  windowSystem_ = desc.windowSystem, display_ = desc.display, hostSurface_ = desc.hostSurface;
+  r = MakeSurface();
   if (r != VK_SUCCESS) return fail("the window's surface", r);
 
   // the card: a discrete one first, with a queue that draws and shows on the surface; Vulkan 1.3, or 1.2
@@ -1975,6 +1955,43 @@ void VulkanDevice::FreeImage(Image* image) {
   if (image->image) vkDestroyImage(device_, image->image, nullptr);
   if (image->memory.memory) memory_.Free(image->memory);
   *image = Image{};
+}
+
+// The window's surface into surface_ (Init's; [surfaceanew] AcquireImage's).
+VkResult VulkanDevice::MakeSurface() {
+  VkResult r;
+  if (windowSystem_ == DeviceDesc::WindowSystem::Host) {  // (the host makes it: SDL3's SDL_Vulkan_CreateSurface)
+    const uint64_t made = hostSurface_ ? hostSurface_(static_cast<void*>(instance_)) : 0;
+    static_assert(sizeof(VkSurfaceKHR) == sizeof(uint64_t), "a surface handle is 64 bits");
+    std::memcpy(&surface_, &made, sizeof surface_);
+    r = made ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
+  } else {
+#if defined(_WIN32)
+  VkWin32SurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
+  sci.hinstance = GetModuleHandleW(nullptr);
+  sci.hwnd = static_cast<HWND>(window_);
+  r = vkCreateWin32SurfaceKHR(instance_, &sci, nullptr, &surface_);
+#else
+  // (written to the specification; not tried: there is no Linux or macOS here)
+  r = VK_ERROR_INITIALIZATION_FAILED;
+  if (windowSystem_ == DeviceDesc::WindowSystem::Xlib && vkCreateXlibSurfaceKHR) {
+    VkXlibSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
+    sci.dpy = static_cast<Display*>(display_);
+    sci.window = static_cast<Window>(reinterpret_cast<uintptr_t>(window_));
+    r = vkCreateXlibSurfaceKHR(instance_, &sci, nullptr, &surface_);
+  } else if (windowSystem_ == DeviceDesc::WindowSystem::Wayland && vkCreateWaylandSurfaceKHR) {
+    VkWaylandSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR};
+    sci.display = static_cast<wl_display*>(display_);
+    sci.surface = static_cast<wl_surface*>(window_);
+    r = vkCreateWaylandSurfaceKHR(instance_, &sci, nullptr, &surface_);
+  } else if (windowSystem_ == DeviceDesc::WindowSystem::Metal && vkCreateMetalSurfaceEXT) {
+    VkMetalSurfaceCreateInfoEXT sci{VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT};
+    sci.pLayer = static_cast<const CAMetalLayer*>(window_);
+    r = vkCreateMetalSurfaceEXT(instance_, &sci, nullptr, &surface_);
+  }
+#endif
+  }
+  return r;
 }
 
 bool VulkanDevice::CreateSwapchain(std::string* error) {
@@ -2771,20 +2788,41 @@ void VulkanDevice::AcquireImage(Frame& f) {
     if (chainStale_ || !swapchain_) {  // (the window changed, or had no size: a chain anew)
       vkDeviceWaitIdle(device_);
       DestroySwapchain();
+      if (surfaceAnew_) {  // [surfaceanew] (no chain may be left on it)
+        surfaceAnew_ = false;
+        if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
+        retired_ = VK_NULL_HANDLE;
+        if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
+        surface_ = VK_NULL_HANDLE;
+        ++surfacesMade_;
+        const VkResult made = MakeSurface();
+        if (made != VK_SUCCESS) {
+          surface_ = VK_NULL_HANDLE;
+          fprintf(stderr, "render: Vulkan: the window's surface could not be made anew (%s)\n", Result(made));
+        }
+      }
       std::string error;
-      if (!CreateSwapchain(&error)) fprintf(stderr, "render: %s\n", error.c_str());
+      if (surface_ && !CreateSwapchain(&error)) fprintf(stderr, "render: %s\n", error.c_str());
     }
     if (!swapchain_) break;
-    const VkResult r = Seen(vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &swapIndex_), "taking the window's next picture");
+    static const bool refuseAll = std::getenv("MOHO64_DEBUG_REFUSED") != nullptr;  // (to try it: refused from the 100th picture on, until the surface is new)
+    static int taken = 0;
+    const VkResult r = refuseAll && taken >= 100 && surfacesMade_ == 0 ? VK_ERROR_OUT_OF_DATE_KHR
+                     : Seen(vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &swapIndex_), "taking the window's next picture");
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
       imageHeld_ = waitAcquired_ = true;
       chainStale_ = r == VK_SUBOPTIMAL_KHR;
-      refused_ = 0;
+      if (surfacesMade_) fprintf(stderr, "render: Vulkan: the window gives pictures again (after %d frames, its surface made anew %d times)\n", refused_, surfacesMade_);
+      refused_ = surfacesMade_ = 0;
+      if (refuseAll && taken >= 0) taken = taken < 100 ? taken + 1 : -1;
       return;
     }
+    if (r == VK_ERROR_SURFACE_LOST_KHR && surfacesMade_ == 0) surfaceAnew_ = true;  // [surfaceanew] (at once, the first time)
     chainStale_ = true;
   }
-  if (swapchain_ && ++refused_ == 20)
+  if (swapchain_ || !surface_) ++refused_;
+  if ((swapchain_ || !surface_) && refused_ % 30 == 10) surfaceAnew_ = chainStale_ = true;  // [surfaceanew]
+  if (swapchain_ && refused_ == 20)
     fprintf(stderr, "render: Vulkan: the window gave no picture 20 frames in a row (the chain %ux%u, the window %dx%d)\n", swapExtent_.width, swapExtent_.height, width_, height_);
 }
 
