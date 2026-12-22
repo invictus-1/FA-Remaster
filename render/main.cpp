@@ -241,6 +241,10 @@
 // --fog-frame-dark  [edgeframe] the world beyond the map's edge dimmed as unseen ground whatever the edge beside it, as before
 // --fog-frame-old  [fogframe] the fog of war's dimming outside the map let go from the edge on, as before (not held as far
 //           out as the farthest zoom shows)
+// --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
+//           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
+// --clouds-deep  [deepclouds] the volumetric clouds seen deeper (clouds_deep.h, World::deepClouds; turns --clouds-3d on);
+//           --clouds-deep-look name=value,... tunes it (DeepClouds::Set)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
 //           camera rises through the cloud layer as it zooms out, the clouds then lie below it, thinning the higher it is;
 //           --cloud-zoom-look name=value,... tunes it (CloudZoom's numbers, cloud_zoom.h: band, erode, keep, partErode,
@@ -1437,6 +1441,10 @@ struct Options {
   bool starryNight = true;              // [starry] --plain-night
   bool cloudsFull = false;              // --clouds-full (the same, marched at the picture's own size)
   bool cloudZoom = false;               // --cloud-zoom (cloudzoom)
+  bool cloudsDeep = false;              // --clouds-deep [deepclouds]
+  bool screenLight = false;             // --screen-light [screenlight]
+  std::string screenLightLook;          // --screen-light-look
+  std::string cloudsDeepLook;           // --clouds-deep-look
   std::string cloudZoomLook;             // --cloud-zoom-look
   std::string zoomPath;                 // --cam-zoom-path
   int motionView = 0;                   // --motion-view
@@ -1733,6 +1741,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--legacy-campaign") o->legacyCampaign = true;  // [legacycampaign]
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
+    else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
+    else if (a == "--screen-light-look") o->screenLightLook = v;
     else if (a == "--bounce") o->bounce = true;
     else if (a == "--ray-reflections") o->rayReflections = true;
     else if (a == "--ray-light-shadows") {  // [rays|all]
@@ -1870,6 +1880,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--rain-under-shadow") o->rainUnderClouds = false;  // [rainover]
     else if (a == "--plain-night") o->starryNight = false;  // [starry]
     else if (a == "--cloud-zoom") o->cloudZoom = true;  // (cloudzoom)
+    else if (a == "--clouds-deep") o->clouds3d = o->cloudsDeep = true;  // [deepclouds]
     else if (a == "--picture-window") o->pictureWindow = true;
     else if (a == "--picture-restart") o->pictureRestart = true;  // [restart]
     else if (a == "--picture-restart-held") o->pictureRestart = o->pictureRestartHeld = true;  // [heldworld]
@@ -2022,6 +2033,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--timings-from") o->timingsFrom = std::max(0, atoi(v));
     else if (a == "--timings-csv") o->timingsCsv = v, o->timings = true;  // [rbench]
     else if (a == "--log-sink-test") o->logSinkTest = v;  // [logsink]
+    else if (a == "--clouds-deep-look") o->cloudsDeepLook = v;  // [deepclouds]
     else if (a == "--clouds-mix") o->cloudsMix = static_cast<float>(atof(v));  // [cloudmix]
     else if (a == "--fight-scan") o->fightScan = std::max(0, atoi(v));    // [rbench]
     else if (a == "--movement-dust-radius") o->movementDustRadius = std::max(1.0f, static_cast<float>(atof(v)));
@@ -3146,6 +3158,10 @@ int main(int argc, char** argv) {
   world.skyTables = opt.skyTables;
   world.rayView = opt.rayView;
   world.bounceLight = opt.bounce;
+  world.screenLight = opt.screenLight;  // [screenlight]
+  if (!opt.screenLightLook.empty())
+    sscanf(opt.screenLightLook.c_str(), "%f,%f,%f,%d,%d,%f", &world.screenBounce.strength, &world.screenBounce.reach, &world.screenBounce.thickness, &world.screenBounce.slices,
+           &world.screenBounce.steps, &world.screenBounce.keep);
   world.rayReflections = opt.rayReflections;
   world.rayLightShadows = opt.rayLightShadows > 0;
   if (opt.rayLightShadows > 0) world.rayLightRays = opt.rayLightShadows;
@@ -3434,6 +3450,11 @@ int main(int argc, char** argv) {
     world.photoLook.compare = opt.photoLookCompare;
   }
   world.cloudZoom = opt.cloudZoom;  // (cloudzoom)
+  world.deepClouds = opt.cloudsDeep;  // [deepclouds]
+  if (std::string deepWhy; !world.clouds.deepLook.Set(opt.cloudsDeepLook, &deepWhy)) {
+    fprintf(stderr, "render: --clouds-deep-look: %s\n", deepWhy.c_str());
+    return 2;
+  }
   if (!opt.cloudZoomLook.empty()) {
     std::string why;
     if (!world.cloudZoomDraw.Set(opt.cloudZoomLook, &why)) {

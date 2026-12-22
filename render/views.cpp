@@ -7,7 +7,7 @@
 namespace render {
 
 ViewSide::ViewSide(gfx::Device* d)
-    : device(d), post(d), ao(d), upscaler(d), ranges(d), outlines(d), fsr3(d), motion(d), air(d), clouds(d), bounce(d), sunMask(d) {}
+    : device(d), post(d), ao(d), upscaler(d), ranges(d), outlines(d), fsr3(d), motion(d), air(d), clouds(d), bounce(d), screenBounce(d), sunMask(d) {}
 
 ViewSide::~ViewSide() {
   // (what has no destructor of its own lets go of its pictures here; the rest by their destructors)
@@ -53,6 +53,7 @@ void World::SwapView(ViewSide& s) {
   air.SwapView(s.air);
   clouds.SwapView(s.clouds);
   bounce.SwapView(s.bounce);
+  screenBounce.SwapView(s.screenBounce);  // [screenlight]
   sunMask.SwapView(s.sunMask);  // [shadowmask]
   meshes.SwapBefore(s.before);
   decals.SwapView(s.marksBefore);

@@ -30,6 +30,7 @@ inline constexpr int kAirSlot = 30;          // light in the air (air.h), a volu
 inline constexpr int kCloudShadowSlot = 31;  // the volumetric clouds' shadows (clouds.h), when they are on
 inline constexpr int kSkyTableSlot = 32;     // the sky from tables (sky.h, Sky::SkyView): its view from the eye, when on
 inline constexpr int kBounceLightSlot = 34;   // bounce light (bounce.h): the probes' light from every side
+inline constexpr int kScreenLightSlot = kBounceLightSlot;  // [screenlight] (screen_light.h) in the probes' place: never both on
 inline constexpr int kBounceSightSlot = 35;   // how far each probe sees every way
 inline constexpr int kBounceColumnsSlot = 36; // the ground's height under each column of probes
 inline constexpr int kRaySceneSlot = 33;      // ray tracing (ray_scene.h): the scene's structure
@@ -228,6 +229,10 @@ struct ViewConstants {
   float beyondMore[4];
   // [planet] xyz: what the planet's water colour adds to 1 (PlanetLight::water; 0: our own sea); w unused.
   float planetWater[4];
+  // [screenlight] Bounce light from the screen (screen_light.h, World::screenLight): x how much of it a surface takes (0: none,
+  // exactly as without it); y, z the size of its picture of the frame before; w unused. screenLast: world -> that frame's screen.
+  float screenLight[4];
+  Mat4 screenLast;
 };
 
 // The same block, as HLSL source: shaders start with it.
@@ -299,6 +304,8 @@ cbuffer View : register(b0) {
                           // y [farform] how much of its form the sculpted land far out keeps in the far distance's tone;
                           // z [finemetal] the fine metal detail's strength (0: none)
   float4 planetWater;     // [planet] xyz: the water's own colour times 1 + this (the sky it mirrors: PlanetMirror); w: the sun's mirror image held under this (0: not)
+  float4 screenLight;     // [screenlight] bounce light from the screen: x how much (0: none); y, z its picture's size
+  row_major float4x4 screenLast;
 };
 // (every texture read with Sample takes the temporal upscaler's bias: textures with levels - the art's - are
 // read as finely as the screen's size wants; pictures drawn by the renderer have one level and do not change)
@@ -368,6 +375,24 @@ float4 BounceLightOf(int2 column, int layer, float3 n) {  // (a: 1, or 0 for a p
 float2 BounceSightOf(int2 column, int layer, float3 d) {
   int2 tile = BounceTile(column) + int2(0, layer * 32);
   return bounceSight.SampleLevel(samplerLinearClamp, (tile * 16 + 1 + (BounceOct(d) * 0.5 + 0.5) * 14) / float2(512, 2048), 0).rg;
+}
+// [screenlight] What the screen of the frame before threw onto the place P (screen_light.h; bound in the probes' place): the
+// four of its pixels round where P was seen, those that saw this place and not something before or behind it.
+float3 ScreenLightAt(float3 P) {
+  float4 clip = mul(screenLast, float4(P, 1));
+  if (clip.w < 1e-4) return 0;
+  float2 at = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * screenLight.yz - 0.5;
+  if (any(at < -1) || any(at > screenLight.yz)) return 0;
+  int2 b = int2(floor(at));
+  float2 f = at - b;
+  float4 sum = 0;
+  [unroll] for (int k = 0; k < 4; ++k) {
+    int2 o = int2(k & 1, k >> 1);
+    float4 v = bounceLight.Load(int3(clamp(b + o, 0, int2(screenLight.yz) - 1), 0));
+    float w = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 0.01;
+    sum += float4(v.rgb, 1) * (v.a > 0 && abs(v.a - clip.w) < 0.1 + clip.w * 0.02 ? w : 0);
+  }
+  return sum.a > 0 ? sum.rgb / sum.a : 0;
 }
 // The light coming in at P (facing N) from round about, as the eight probes round it have it (each by how near it
 // is, how much it faces the place, and whether it sees it); `inside`: 1 well within the grid, fading to 0 over its

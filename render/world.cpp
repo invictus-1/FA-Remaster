@@ -66,6 +66,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       air(device),
       rays(device),
       bounce(device),
+      screenBounce(device),  // [screenlight]
       blasts(device),
       debris(device, &textures),
       outlines(device),
@@ -2171,7 +2172,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     lastFrameAt_ = now;
   }
   // [cloudkeep] what is kept of the frames before, by the time a frame took where it is shorter than a 60th of a second
-  clouds.frameShare = air.frameShare = bounce.frameShare =
+  clouds.frameShare = air.frameShare = bounce.frameShare = screenBounce.frameShare =
       steadyFrames || photo || photoTiled ? 1.0f : std::clamp(frameSeconds_ * 60, 0.25f, 1.0f);
   // motion: the view without its jitter kept, this frame's and the frame before's; with the temporal
   // upscaler, the view shifted by this frame's jitter
@@ -2261,6 +2262,9 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       bounceNow_ = true;
     }
   }
+  // [screenlight] what the frame before's screen throws (its shaders made the first time it is wanted)
+  screenLightNow_ = screenLight && look == Look::Modern && haveMap_ && !sidePicture && !bounceNow_ && screenBounce.Make();
+  screenBounce.Bind(&c, screenLightNow_);
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)
   if (temporalNow_)  // (the temporal upscaler: textures read for the screen's size and finer)
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width)) + temporalMipBias;
@@ -5789,6 +5793,7 @@ void World::PrepareAhead() {
   {
     device_->BeginBackgroundPipelines();
     if (volumetricClouds && volumeExplosions) clouds.PrepareRings();
+    if (volumetricClouds && deepClouds) clouds.PrepareDeep();  // [deepclouds]
     if (horizonWeather && terrain.beyondReach > 0) horizon.PrepareAhead();
     if (lightShafts && volumetricFog) sunlight.PrepareAhead();
     // [zoomhitch] what a zoom out made the first time it reached a height: the clouds laid over the scene (the eye in them)
@@ -6427,6 +6432,7 @@ void World::Render() {
     const float s = std::clamp((rain - 0.6f) / 0.35f, 0.0f, 1.0f);
     clouds.storm = stormCells ? s * s * (3 - 2 * s) : 0.0f;
   }
+  clouds.deep = deepClouds;  // [deepclouds]
   if (sidePicture) clouds.Skip(&view);  // (a frame for something else: the game's frames before kept)
   else clouds.Prepare(&view, camera, volumetricClouds && look == Look::Modern && haveMap_);
   // [sunlight] the drifting cloud shadows' picture (sunlight.h), in the clouds' own shadows' place from here on
@@ -6484,6 +6490,7 @@ void World::Render() {
   device_->SetTexture(kCloudShadowSlot, cloudShadowsNow);  // [sunlight] (the clouds' own, or the drifting shadows' with them)
   device_->SetTexture(kSkyTableSlot, skyTable ? skyDraw.SkyView() : gfx::Texture{});
   if (bounceNow_) bounce.Bind();
+  if (screenLightNow_) device_->SetTexture(kScreenLightSlot, screenBounce.Picture());  // [screenlight]
   if (reflectNow_ || lightRaysNow_) rays.Bind(terrain.NormalMap(), terrain.GroundColours());  // (for the surfaces that trace)
   lights.Bind();
   if (haveMap_) {
@@ -6619,6 +6626,12 @@ void World::Render() {
       ao.Compute(view, camera, post.Depth());
       post.ContinueScene();
       ao.Apply(view);
+    }
+    if (screenLightNow_ && post.CopyBehind()) {  // [screenlight] gathered from everything solid, for the next frame's surfaces
+      Stage("bounce light from the screen");
+      screenBounce.Build(view, camera, post.Behind(), post.Depth());
+      post.ContinueScene();
+      lights.Bind();
     }
     if (distantLand.On()) {  // (beyondland) the land far off: after the map's own (no occlusion out there), before the clouds and the sky
       Stage("land far off");

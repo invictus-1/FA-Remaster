@@ -534,6 +534,11 @@ void Clouds::PrepareRings() {
   }
 }
 
+// [deepclouds] (clouds.h) their shaders, once; false where they cannot be made (said there): the clouds as without them
+bool Clouds::PrepareDeep() {
+  return march_ && deepLook.Make(kNoiseShader, std::string("#define RING 1\n") + (gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kShader);
+}
+
 void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   prepared_ = built_ = false;
   ViewConstants& c = view->constants;
@@ -609,19 +614,22 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
 void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, gfx::Texture depth) {
   built_ = false;
   if (!prepared_ || !depth) return;
-  if (!Size(view.width, view.height)) return;
+  const bool deepWas = deepNow_;
+  deepNow_ = deep && PrepareDeep();  // [deepclouds]
+  if (deepNow_ != deepWas) haveLast_ = false;
+  if (!deepNow_ && !Size(view.width, view.height)) return;
   const ViewConstants& c = view.constants;
   Constants k = {};
   FillConstants(&k, view, camera, *this, base, coverAt_);
   // (cloudzoom) the zoom through them (cloud_zoom.h), once the eye is no more than 40 under the layer (lower, the
   // layer was 40 over it as without the zoom, and the march is that one); its march made the first frame it is on
-  if (zoom.on && !zoomTried_) {
+  if (zoom.on && !zoomTried_ && !deepNow_) {
     zoomTried_ = true;
     marchZoom_ = MakeCloudZoomMarch(device_, std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kShader);
   }
-  zoomedNow_ = zoom.on && marchZoom_ && camera.Eye().y > base - 40;
+  zoomedNow_ = zoom.on && (marchZoom_ || deepNow_) && camera.Eye().y > base - 40;
   const CloudZoomMarchNumbers zoomNumbers = zoomedNow_ ? CloudZoomNumbers(zoom, base, camera, lastEye_, view.width, view.height) : CloudZoomMarchNumbers{};
-  if (zoomedNow_) {  // the finer coverage picture round the camera that its march reads first (the coverage's own pass)
+  if (zoomedNow_ && !deepNow_) {  // the finer coverage picture round the camera that its march reads first (the coverage's own pass)
     if (!coverFine_) {
       gfx::TargetDesc td;
       td.storage = true;
@@ -662,6 +670,26 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     k.boltLight[1] = boltLight.y;
     k.boltLight[2] = boltLight.z;
     k.size[3] = std::min(k.size[3], 0.3f);
+  }
+  if (deepNow_) {  // [deepclouds] seen by their own march (clouds_deep.h)
+    DeepClouds::Frame f;
+    f.clouds = &k, f.cloudsSize = sizeof k;
+    f.shape = shape_, f.detail = detail_, f.cover = cover_, f.depth = depth;
+    f.base = base, f.thick = Thick(), f.at[0] = coverAt_[0], f.at[1] = coverAt_[1];
+    f.keep = k.size[3];
+    f.zoomed = zoomedNow_;
+    if (zoomedNow_) {
+      f.erode = zoom.erode, f.keepDensity = zoom.keep, f.partErode = zoom.partErode, f.partKeep = zoom.partKeep;
+      f.partFrom = zoom.partFrom, f.partTo = zoom.partTo, f.near = zoom.near;
+    }
+    f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];
+    f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = !haveLast_;
+    if (!deepLook.Build(view, camera, f)) return;
+    lastViewProj_ = c.viewProj;
+    lastEye_ = camera.Eye();
+    haveLast_ = built_ = true;
+    ++frame_;
+    return;
   }
   device_->SetConstants(0, &c, sizeof c);
   device_->SetConstants(1, &k, RingNow() ? sizeof k : offsetof(Constants, ring));

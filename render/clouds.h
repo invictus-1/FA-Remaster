@@ -22,6 +22,7 @@
 #include <string>
 
 #include "camera.h"
+#include "clouds_deep.h"  // [deepclouds]
 #include "gfx.h"
 #include "linalg.h"
 #include "sky.h"
@@ -31,7 +32,7 @@ namespace render {
 
 class Clouds {
  public:
-  explicit Clouds(gfx::Device* device) : device_(device) {}
+  explicit Clouds(gfx::Device* device) : deepLook(device), device_(device) {}
   ~Clouds();
   bool Init(std::string* error);
 
@@ -52,7 +53,7 @@ class Clouds {
   // Nothing unless Prepare was on this frame; then Picture is none.
   void Build(const View& view, const Camera& camera, const SkyLight& sky, gfx::Texture depth);
   // rgb: the clouds' light (as the sky's pass counts light); a: what of the sky behind comes through.
-  gfx::Texture Picture() const { return built_ ? marched_[now_] : gfx::Texture{}; }
+  gfx::Texture Picture() const { return !built_ ? gfx::Texture{} : deepNow_ ? deepLook.Picture() : marched_[now_]; }
 
   // The look, changeable between frames.
   float base = 150;          // the layer's underside over the ground's zero (world units; at least 40 over the eye)
@@ -90,6 +91,12 @@ class Clouds {
   // volume explosions are on): the first frame with clouds after a game's start made them (the driver 55 ms at 4K).
   void PrepareRings();
 
+  // [deepclouds] The same clouds seen by a march of their own (clouds_deep.h: crisp billowed edges, their own shade, light
+  // scattered on inside them, high thin cloud), from below, within and above; their shadows on the ground as they are. Off:
+  // nothing of it is made. `deepLook`: its look. PrepareDeep makes its shaders now (as PrepareRings).
+  bool deep = false;
+  DeepClouds deepLook;
+  bool PrepareDeep();
   // (cloudzoom) Zooming out through the clouds (cloud_zoom.h, World::cloudZoom), set by the world before Build each
   // frame. While `on` and the eye is no more than 40 under the layer, the layer stays where it is (it no longer keeps
   // 40 over the eye: the eye goes into it and above it) and the view is marched through it wherever it lies before
@@ -117,7 +124,7 @@ class Clouds {
   Zoom zoom;
   bool Zoomed() const { return built_ && zoomedNow_; }  // this frame's Picture() holds clouds over the ground too
   // The layer's underside as the march has it for an eye at that height (the lightning's flash is put in it).
-  float Underside(float eyeY) const { return zoom.on && marchZoom_ && eyeY > base - 40 ? base : std::max(base, eyeY + 40); }
+  float Underside(float eyeY) const { return zoom.on && (marchZoom_ || deepNow_) && eyeY > base - 40 ? base : std::max(base, eyeY + 40); }
 
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped
   // with another's, so each of a picture's views has its own (views.h, ViewSide); its pipelines and settings stay.
@@ -126,6 +133,7 @@ class Clouds {
     std::swap(frame_, o.frame_), std::swap(haveLast_, o.haveLast_), std::swap(lastViewProj_, o.lastViewProj_);
     std::swap(lastEye_, o.lastEye_), std::swap(zoomedNow_, o.zoomedNow_), std::swap(coverAt_, o.coverAt_);
     std::swap(prepared_, o.prepared_), std::swap(built_, o.built_);
+    std::swap(deepNow_, o.deepNow_), deepLook.SwapView(o.deepLook);  // [deepclouds]
   }
  private:
   bool Size(int width, int height);
@@ -135,6 +143,7 @@ class Clouds {
   bool ringsTried_ = false;
   bool RingNow() const { return ringStrength > 0 && ringMarch_ && ringShadowMarch_; }
   gfx::Texture shape_, detail_, cover_, shadow_, marched_[2];
+  bool deepNow_ = false;  // [deepclouds] this frame is drawn by deepLook
   bool noiseMade_ = false, built_ = false, haveLast_ = false, prepared_ = false;
   float coverAt_[2] = {};
   int width_ = 0, height_ = 0, now_ = 0;

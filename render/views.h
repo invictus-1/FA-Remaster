@@ -62,6 +62,7 @@ struct ViewSide {
   Air air;
   Clouds clouds;
   BounceLight bounce;
+  ScreenLight screenBounce;  // [screenlight]
   SunMask sunMask;  // [shadowmask]
   MeshRenderer::Before before;
 

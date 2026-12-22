@@ -73,6 +73,7 @@
 #include "post.h"
 #include "ray_scene.h"
 #include "bounce.h"
+#include "screen_light.h"  // [screenlight]
 #include "ribbons.h"
 #include "rock_hits.h"  // [rockhits]
 #include "scmap.h"
@@ -882,6 +883,10 @@ class World {
   // Volumetric clouds (clouds.h; the lighting upgrade): the layer of clouds under a computed sky as real
   // volumes, lit by the sun, in place of the sky pass's own. Modern look; off by default.
   bool volumetricClouds = false;
+  // [deepclouds] The volumetric clouds seen deeper (clouds_deep.h; Chris, 2026-12-21): crisp billowed edges, their own shade,
+  // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay.
+  // Off by default (a new look he has not seen yet).
+  bool deepClouds = false;
   // The sky from tables of the atmosphere (sky.h, Sky::BuildTables; the lighting upgrade): light scattered many
   // times over and the planet's shadow, for the sky drawn and for the light fitted to it. Modern look with a
   // time of day; off by default.
@@ -898,6 +903,10 @@ class World {
   // where the device has ray tracing; off by default.
   bool bounceLight = false;
   BounceLight bounce;
+  // [screenlight] Bounce light without ray tracing (screen_light.h; Chris, 2026-12-21): what is on the screen throws its light
+  // onto what stands near it, on every card. The modern look; not beside the probes above (they know more). Off by default.
+  bool screenLight = false;
+  ScreenLight screenBounce;
   // Reflections by ray tracing (lighting.h under RAYS): where a surface is smooth (metal, wet ground), what its
   // mirrored ray meets in place of the sky. Needs gRayShaders (set before the world is made); modern look; off by
   // default.
@@ -1980,6 +1989,7 @@ class World {
   float frameSeconds_ = 1 / 60.0f;
   bool raysTried_ = false, raysGround_ = false;  // (RaysReady: its shaders tried; the open map's ground in it)
   bool bounceTried_ = false, bounceMade_ = false, bounceNow_ = false;  // (bounce light: tried, made, on this frame)
+  bool screenLightNow_ = false;  // [screenlight]
   // [cardlog] The looks' report (TellLooks, at the end of Begin's choices each frame): every look that depends on what the card
   // can, asked for and not drawn, why, and what is drawn in its place, said in the log once when a map's first frame is drawn
   // and again whenever it changes (`looksKey_`: what was said last; ~0: nothing yet). Why the ray scene, bounce light, FSR 3
