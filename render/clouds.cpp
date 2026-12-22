@@ -686,6 +686,18 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
       return;
     }
   }
+  // [deepclouds] The map stays readable from high up, as with the march of before (CloudNear): a storm's bank, many times as
+  // thick, clears as the eye comes up to it (whole from 40 under it to its underside), so there is nothing to march then ...
+  float stormLeft = 1;
+  if (deepNow_ && zoomedNow_) {
+    const float up = std::clamp((camera.Eye().y - (base - 40)) / 40, 0.0f, 1.0f);
+    stormLeft = 1 - std::clamp(storm, 0.0f, 1.0f) * up * up * (3 - 2 * up);
+    if (stormLeft < 0.004f) {
+      haveLast_ = built_ = false;
+      ++frame_;
+      return;
+    }
+  }
   if (deepNow_) {  // [deepclouds] seen by their own march (clouds_deep.h)
     DeepClouds::Frame f;
     f.clouds = &k, f.cloudsSize = sizeof k;
@@ -694,7 +706,8 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     f.keep = k.size[3];
     f.zoomed = zoomedNow_;
     if (zoomedNow_) {
-      f.erode = zoom.erode, f.keepDensity = zoom.keep, f.partErode = zoom.partErode, f.partKeep = zoom.partKeep;
+      // (... and the other clouds, dense to their edges here, are left as thin a veil from the highest as those of before)
+      f.erode = zoom.erode, f.keepDensity = zoom.keep * (1 - 0.65f * (1 - std::clamp(zoom.keep, 0.0f, 1.0f))) * stormLeft, f.partErode = zoom.partErode, f.partKeep = zoom.partKeep;
       f.partFrom = zoom.partFrom, f.partTo = zoom.partTo, f.near = zoom.near;
     }
     f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];

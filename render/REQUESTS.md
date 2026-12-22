@@ -66,6 +66,9 @@ light of fires 20 / 49.
 Cost of the card's time, Chris's PC, 1440p / 4K: clouds +0.0 / +0.3 ms in clear weather, +1.0 / +1.4 in a storm (Light: less than today's
 clouds in clear weather, +0.6 / +0.7 in a storm); light of fires 0.2 / 0.5; shallows 0.03.
 
+The shallows belong among what `OpenedWith` compares (game_session.cpp, with clearWater and the season): a world taken over from the
+menu must have been begun with the same value.
+
 ## 103. To the ui: the smoke's edge fade, a switch if you want one (2026-12-20; not blocking, nothing needed for it to work)
 
 Chris, 2026-12-20: "Yes to smoke edge fade on that looks good". It is on without a call: some of the original's smoke pictures are cut off
