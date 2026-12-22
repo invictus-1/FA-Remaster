@@ -671,7 +671,7 @@ class Device {
   virtual int CardKind() { return 0; }
   // [vram] The same WITHOUT a device, bytes: the dedicated memory of the adapter a Direct3D 12 device of this program
   // would be made on (the first of the system's high-performance order that is hardware and can do Direct3D 12: what
-  // D3D12Device::Init picks), asked of DXGI alone. For a host that shows the card's size before any picture exists.
+  // D3D12Device::Init picks), asked of DXGI (and, with little memory of its own, of a device made for a moment). For a host that shows the card's size before any picture exists.
   // 0 where it cannot be told this way (not Windows; no such adapter): then CardMemory() once a device is there. On a
   // machine with one card Vulkan's device is on the same one; with two it picks by its own order (a card of its own
   // before graphics in the processor), which agrees with the system's wherever that puts the faster card first.

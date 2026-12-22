@@ -2926,6 +2926,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!sidePicture)
     for (const ToolFlame& f : toolFlames) exhausts.AddOwn(f.key, f.look, f.start, f.forward, f.throttle, f.origin);
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
+  meshes.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean;  // [lean]
+  if (!extraView) meshes.PrepareLean();
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
   if (temporalNow_) screenView_.SetMatrix(motion.Now()), screenView_.jitterX = screenView_.jitterY = 0;  // (icons, bars and what is picked: without the jitter)
@@ -6745,6 +6747,7 @@ void World::Render() {
       fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
       leanRefused_ = true;
       terrain.lean = false;
+      meshes.lean = false;
     }
     terrain.Draw(view);
     surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)

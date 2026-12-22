@@ -2,6 +2,8 @@
 // each pass then draws what of that list it can see, sorted by mesh, each mesh's instances together.
 #pragma once
 #include <algorithm>  // [mcrec] (ForEachAddedIn)
+#include <atomic>     // [lean]
+#include <deque>
 #include <functional>  // [treeground]
 #include <utility>    // [step2b] (std::swap)
 #include <memory>     // [gpuscenery]
@@ -285,6 +287,14 @@ class MeshRenderer {
   // [prebuild] The motion of what sways (swayMotion): its pipeline made now, before the first frame that draws the scene's
   // motion (World::PrepareAhead; once made, a check alone). The same pipeline DrawSwayMotion made at its first use.
   void PrepareSwayMotion();
+  // [lean] While the settings hold their switches off (held_off.h; World::LeanSettings, set by the world each frame), units and
+  // scenery are drawn by the same shaders without what is off. Each is made on the device's own thread the frame after the first
+  // draw that could have used it (the plain ones of what a game always draws: at once), one a frame, and the full one draws until
+  // then: so only what a game draws is ever made. Only the pixels' part is thinned: a model's depth is laid by another pipeline
+  // (depthPrepass) whose corners must fall on the very same places, and another vertex text may round them another way.
+  // PrepareLean: once a frame, before the drawing. Left as they are: the shadows, the depth alone, glass, domes and a unit's trial look.
+  bool lean = false;
+  void PrepareLean();
   // (buildfx) The remastered build look (build_effects.h, World::remasteredBuild), set by the world each frame: what is
   // under construction takes its faction's remastered build shimmer, the models being drawn by the variants of their
   // shaders built with it (made by PrepareBuild the first time the world wants them; without it the shaders as they were).
@@ -494,6 +504,7 @@ class MeshRenderer {
     bool ghosts = false;  // [glitches] (the see-through pass has see-through ghosts: their depth laid first)
     float snowK[12] = {};
     int cardPass = -1;  // [gpuscenery] (the card's pass the card runs are of)
+    bool lean = false;  // [lean] (this view's numbers hold the switches off too)
   };
   struct RunCounts {
     int instances = 0, triangles = 0, shadowTriangles = 0;
@@ -612,6 +623,28 @@ class MeshRenderer {
   std::string buildSource_;
   int buildMade_ = 0;  // (0 not yet, 1 made, -1 they cannot be made)
   std::vector<BuildVariant> lookVariants_;  // [unitlook] (as buildVariants_)
+  // [lean] the pipelines that have a lean variant: `of`'s id, what the variant is made from, whether a draw has wanted it (set by
+  // the threads that record the draws), the variant and whether it can be drawn with. Only PrepareLean adds to the list.
+  struct LeanOne {
+    uint32_t of = 0;
+    gfx::PipelineDesc desc;
+    const std::string* source = nullptr;
+    mutable std::atomic<bool> wanted{false};
+    gfx::Pipeline made;
+    bool asked = false, ready = false, failed = false;
+  };
+  std::deque<LeanOne> leanOnes_;
+  size_t leanKnown_ = ~size_t{0};
+  bool leanTold_ = false;
+  gfx::Pipeline LeanOf(gfx::Pipeline p) const {
+    for (const LeanOne& l : leanOnes_)
+      if (l.of == p.id) {
+        if (l.ready) return l.made;
+        l.wanted.store(true, std::memory_order_relaxed);
+        break;
+      }
+    return p;
+  }
   std::string lookSource_;
   int lookMade_ = 0;
   // [m1finish] (finishes: whether Init put their blocks in, and each noted model's code for kind6.y)

@@ -19,6 +19,7 @@
 #include "card_scenery.h"  // [gpuscenery]
 #include "effect_files.h"
 #include "factory_flow.h"  // [factoryflow]
+#include "held_off.h"  // [lean]
 #include "hot_metal.h"
 #include "lighting.h"
 #include "original_shield.h"  // [ogshield]
@@ -2903,6 +2904,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   s.snowing = snowing;
   std::copy(snowK, snowK + 12, s.snowK);
   s.cardPass = cardNow_ && !glass ? CardPassOf(view) : -1;  // [gpuscenery]
+  s.lean = lean && !shadowPass && !glass && HeldOff(view.constants);  // [lean]
   if (glass)  // [glitches] (a level that is not glass in the see-through pass: a see-through ghost's)
     for (const Item& item : items_)
       if (!item.lod->glass) {
@@ -3054,6 +3056,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         drawing = -1;
         continue;
       }
+      if (s.lean && !depthOnly) p = LeanOf(p);  // [lean]
       to.SetPipeline(p);
       drawing = wanted + variant;
     }
@@ -3289,6 +3292,60 @@ bool MeshRenderer::PrepareBuild() {
   }
   buildMade_ = 1;
   return true;
+}
+
+// [lean] (mesh_renderer.h)
+void MeshRenderer::PrepareLean() {
+  if (!lean) return;
+  // what there is to stand in for, looked through again when a set of variants has been made since
+  const size_t known = (blastsMade_ > 0 ? 1 : 0) | (plantsMade_ > 0 ? 2 : 0) | (snowMade_ > 0 ? 4 : 0) | (buildMade_ > 0 ? 8 : 0) | cardOf_.size() << 4;
+  if (known != leanKnown_) {
+    leanKnown_ = known;
+    const auto add = [&](gfx::Pipeline p, const gfx::PipelineDesc& desc, const std::string* source) {
+      if (!p || desc.depthOnly || !desc.colorWrite || std::any_of(leanOnes_.begin(), leanOnes_.end(), [&](const LeanOne& l) { return l.of == p.id; })) return;
+      LeanOne& l = leanOnes_.emplace_back();
+      l.of = p.id;
+      l.desc = desc;
+      l.source = source;
+      l.wanted = p.id == pipeline_.id || p.id == leaves_.id || (depthPrepass && (p.id == laid_.id || p.id == laidLeaves_.id));
+    };
+    const auto both = [&](gfx::Pipeline p, const gfx::PipelineDesc& desc, const std::string* source, int k) {
+      add(p, desc, source);
+      if (p) add(CardOf(p), desc, &cardSources_[k]);
+    };
+    for (const Bending& b : bending_) {
+      if (!b.original) continue;
+      both(b.original, b.desc, &baseSource_, 0);
+      both(b.bending, b.desc, &blastSource_, 1);
+      both(b.plants, b.desc, &plantsSource_, 2);
+      both(b.snow, b.desc, &snowSource_, 5);
+      for (const BuildVariant& v : buildVariants_)
+        if (v.original.id == b.original.id) both(v.variant, v.desc, &buildSource_, 7);
+    }
+  }
+  bool one = false;  // (one a frame: the text is written on this thread)
+  for (LeanOne& l : leanOnes_) {
+    if (!one && !l.asked && l.wanted.load(std::memory_order_relaxed)) {
+      l.asked = one = true;
+      gfx::PipelineDesc d = l.desc;
+      const std::string source = WithHeldOff(*l.source);
+      d.vertexSource = *l.source;  // (whole: the depth laid before must be met exactly)
+      d.pixelSource = source;
+      std::string error;
+      device_->BeginBackgroundPipelines();
+      l.made = device_->CreatePipeline(d, &error);
+      device_->EndBackgroundPipelines();
+      if (!l.made) l.failed = true, fprintf(stderr, "render: a lean shader of the models cannot be made (%s): the full one draws\n", error.c_str());
+    }
+    if (l.made && !l.ready && !l.failed && device_->PipelineReady(l.made)) {
+      l.ready = device_->PipelineMade(l.made);
+      if (!l.ready) l.failed = true, fprintf(stderr, "render: a lean shader of the models could not be made (\"%s\"): the full one draws\n", l.desc.name);
+    }
+    if (l.ready && !leanTold_) {
+      leanTold_ = true;
+      printf("render: units and scenery are drawn by their lean shaders (what the settings have off is left out of them)\n");
+    }
+  }
 }
 
 // [unitlook] The variants with what is tried on a unit, of the pipelines that draw a unit's surface, made the first time one wears it.

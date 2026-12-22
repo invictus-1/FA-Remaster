@@ -2511,6 +2511,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   const bool builtIn = impl_->device->CardKind() == 2;
   auto modest = [&] {
     if (!builtIn) return;
+    if (s.textureLevel < 1) s.reason += "; textures at Medium, as the graphics are built into the processor";
     s.textureLevel = std::max(s.textureLevel, 1);
     if (s.preset <= 1) s.shadowQuality = std::min(s.shadowQuality, 1);
   };

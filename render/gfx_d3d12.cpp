@@ -4885,7 +4885,8 @@ void D3D12Device::ShowExtras(bool present) {
 }  // namespace
 
 // [vram] (gfx.h, Device::AdapterMemory) The adapter D3D12Device::Init would pick, by the same walk, and its dedicated
-// memory; no device is made (D3D12CreateDevice with no device asked for only says whether one could be).
+// memory; for one with little of its own a device is made for a moment, to ask whether it is built into the processor (it then uses the
+// computer's memory too, which is counted with it).
 uint64_t D3D12AdapterMemory() {
   Com<IDXGIFactory1> factory;
   if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.Put())))) return 0;
