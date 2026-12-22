@@ -2,6 +2,7 @@
 #pragma once
 #include <memory>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -14,6 +15,10 @@ class Vfs;
 }
 
 namespace render {
+
+// [landmaker] The texture readers' threads hold it (shared) while they look a file up and read it. A program that mounts something while
+// they may run (the map tool; the game mounts all of it before) holds it alone meanwhile: the engine's file list has no lock of its own.
+std::shared_mutex& FilesLock();
 
 class TextureCache {
  public:

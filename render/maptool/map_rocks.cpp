@@ -8,6 +8,8 @@
 #include <fstream>
 #include <future>
 #include <iterator>
+#include <mutex>
+#include <shared_mutex>
 
 #include "../remasters.h"
 #include "../world.h"
@@ -224,8 +226,11 @@ void MapCommands::ShowTried(const RockValues& values, RockFiles made, bool whole
   rock_->whole = whole;
   rock_->made = std::move(made);
   const std::string folder = std::string(render::kOwnProps) + kTried + "/";
-  for (const auto& [name, bytes] : rock_->made.files)
-    if (!vfs_->SetMemoryFile(folder + name, bytes)) vfs_->MountMemoryFile(folder + name, bytes);
+  {
+    const std::unique_lock<std::shared_mutex> files(render::FilesLock());  // [landmaker]
+    for (const auto& [name, bytes] : rock_->made.files)
+      if (!vfs_->SetMemoryFile(folder + name, bytes)) vfs_->MountMemoryFile(folder + name, bytes);
+  }
   picture_->world()->RenewProp(OwnPropPath(kTried));
   ShowProps();
 }
@@ -363,6 +368,7 @@ std::vector<std::string> MapCommands::OwnProps() const {
 }
 
 void MapCommands::ServeProp(const std::string& name) {
+  const std::unique_lock<std::shared_mutex> files(render::FilesLock());  // [landmaker]
   if (!vfs_->Exists(OwnPropPath(name))) vfs_->Mount(PropFolder() + "/" + name, render::kOwnProps + name);
 }
 

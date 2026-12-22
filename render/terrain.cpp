@@ -2665,7 +2665,9 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     fprintf(stderr, "render: the remastered ground's remap.json cannot be read: %s\n", why.c_str());
     return;
   }
-  const JsonValue& layers = remap["maps"][lower(mapPath)];
+  const JsonValue layers = GroundEntry(remap, mapPath, [this](const std::string& file) {  // [landmaker]
+    return textures_->Exists(file) ? textures_->ReadFile(file) : std::nullopt;
+  });
   if (layers.kind != JsonValue::Object && !looks.Materials()) return;
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
   softBlend_ = layers["blend"].StringOr(std::string()) == "soft";  // [softblend]

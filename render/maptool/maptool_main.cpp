@@ -18,6 +18,7 @@
 #include "../window.h"
 #include "core/build_stamp.h"
 #include "core/hostfs.h"
+#include "land_runs.h"
 #include "map_channel.h"
 #include "map_commands.h"
 #include "script/mount.h"
@@ -39,6 +40,7 @@ constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: 
 
 struct Options {
   std::string fa, init, work, terrain, library, texconv, models;
+  std::string generator, generatorSettings;  // [landmaker]
   std::vector<std::string> maps, remasters, previews;
   std::string map;
   int width = 1600, height = 900;
@@ -102,6 +104,7 @@ int Usage() {
                "  --terrain-overlay   a folder with a remap.json and ground materials, taken before the remasters' own\n"
                "  --unit-library      a folder with materials for units (materials) and their part maps (units)\n"
                "  --texconv           Microsoft's texconv.exe, for the textures of rocks (the one beside the program)\n"
+               "  --generator, --generator-settings   a program that makes maps (terrain.exe) and the folder with its settings files, for terrain_run\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
                "  --behind   the window opens without taking the keyboard\n"
@@ -137,6 +140,8 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--terrain-overlay") o->terrain = v;
     else if (a == "--unit-library") o->library = v;
     else if (a == "--texconv") o->texconv = v;
+    else if (a == "--generator") o->generator = v;  // [landmaker]
+    else if (a == "--generator-settings") o->generatorSettings = v;
     else if (a == "--models") o->models = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
@@ -283,6 +288,8 @@ int main(int argc, char** argv) {
 #ifdef MAP_TOOL_SOUND
     takumi::AddSoundCommands(&commands, &none, "");
 #endif
+    maptool::LandRuns lands(&commands, &none, "", "", "");  // [landmaker]
+    lands.AddCommands();
     return std::printf("%s\n", commands.List().c_str()), 0;
   }
   Options o;
@@ -297,6 +304,8 @@ int main(int argc, char** argv) {
   o.work = std::filesystem::absolute(o.work, ec).generic_string();
   while (o.work.size() > 3 && o.work.back() == '/') o.work.pop_back();
   std::filesystem::create_directories(o.work + "/shots", ec);
+  for (std::string* path : {&o.generator, &o.generatorSettings})  // [landmaker]
+    if (!path->empty()) *path = std::filesystem::absolute(*path, ec).generic_string();
   // one program a work folder: a second start shows the first one's window and ends
   const unsigned folder = FolderNumber(o.work);
   CreateMutexA(nullptr, FALSE, ("Local\\moho64map-" + std::to_string(folder)).c_str());  // (the system lets go of it at the program's end)
@@ -318,6 +327,7 @@ int main(int argc, char** argv) {
   picture.SetShaderCache(o.work + "/shaders");
   picture.SetFreeClock(true);  // [freeclock] (no simulation: the water and the wind go by the tick)
   picture.SetCameraOverSurround(true);  // [surroundcam] (MapCommands places the camera on the surround's ground past the edge)
+  if (!o.viewer) maptool::LandRuns::MountMade(&vfs, o.work);  // [landmaker]
   maptool::MapCommands commands(&picture, &vfs, o.work);
   commands.texconv = o.texconv;
   commands.viewer = o.viewer, commands.shaping = o.shaping;
@@ -325,6 +335,8 @@ int main(int argc, char** argv) {
 #ifdef MAP_TOOL_SOUND
   if (!o.viewer) takumi::AddSoundCommands(&commands, &vfs, o.work);
 #endif
+  maptool::LandRuns lands(&commands, &vfs, o.work, o.generator, o.generatorSettings);  // [landmaker]
+  if (!o.viewer) lands.AddCommands();
   if (!picture.Open(&vfs, "", &error)) return CannotStart("the picture did not open: " + error, o.behind);
   maptool::MapChannel channel;
   if (!channel.Open(o.work + "/session.json", &error)) return CannotStart("no command channel: " + error, o.behind);
@@ -384,6 +396,7 @@ int main(int argc, char** argv) {
     changes = commands.LastChange().number;
     if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, commands.TickFor(seconds, tick));  // (put away: no picture)
     commands.Step(tick);
+    lands.Step();  // [landmaker]
     if (commands.MapName() != title) window->SetTitle(std::string(!o.viewer ? kTitle : o.shaping ? kShapingTitle : kViewerTitle) + " - " + (title = commands.MapName()));
     // The card is left to other programs while nothing happens: thirty pictures a second keep the water alive, ten behind
     // another window. The first event or command ends the wait.
