@@ -450,12 +450,14 @@ class GameSession {
   // renderer keeps them). The simulation's beats and the sounds go on as they do.
   // If no device can be made: tried kDeviceTries times, kDevicePauseMs apart, then the program closes in order
   // (`closeProgram` with one sentence: the log, and a message box where there is a window); the same when the device
-  // is there again but the map could not be opened again.
+  // is there again but the map could not be opened again; and at the third loss within kDeviceLossSeconds of drawing: the
+  // picture is too much for the card, and a fourth device would be lost as the three before it.
   void ServeDevice();
   // INFERRED numbers, ours (the request says "try again later or close"): each try is itself the renderer's ten
   // seconds of waiting for the driver, so the player waits about a minute at most before the program gives up.
   static constexpr int kDeviceTries = 5;
   static constexpr int kDevicePauseMs = 2000;
+  static constexpr double kDeviceLossSeconds = 60;  // (the renderer's request 106)
   // The window's title while a recovery runs (an empty text: the window's own again), set by the host's window
   // (WindowHooks::title); unset: no window to say it in.
   std::function<void(const std::string& title)> windowTitle;
@@ -474,7 +476,8 @@ class GameSession {
   // the next frame boundary. `mode` "check" (or none): though the device is not lost (the renderer makes it anew all
   // the same); "lose": the device REALLY lost first, this program's own only and nothing of the system's
   // (WorldPicture::LoseDeviceForTest: ID3D12Device5::RemoveDevice), noticed by the next frame a picture draws; only
-  // with --shader-cache. "fail": the end of a recovery that finds no device, without one being lost: every picture
+  // with --shader-cache; it does not count towards the third loss that closes the program. "wear": the same, and it counts.
+  // "fail": the end of a recovery that finds no device, without one being lost: every picture
   // lets go as in any recovery, RecoverDevice is not called but counted as "no device" kDeviceTries times with the
   // pauses between, and the program closes in order (`closeProgram`), its pictures still without a device. False with
   // the reason: no picture to recover, or the mode not allowed.
@@ -898,9 +901,14 @@ class GameSession {
   void DressGamePicture(Picture& pic);
   // The graphics device lost (ServeDevice): the recovery itself; what this program sets again afterwards on the
   // window's picture and on a game's world; what the last one did, for the log and the tests.
-  enum class DeviceAsk { None, Check, Lose, Fail, NoMap };
+  enum class DeviceAsk { None, Check, Lose, Wear, Fail, NoMap };
   DeviceAsk deviceAsk_ = DeviceAsk::None;  // (moho64ui_RecoverDevice: at the next frame boundary)
   bool deviceLoseDone_ = false;            // ("lose": the device is lost on purpose, the frame that notices awaited)
+  bool deviceLoseCounts_ = false;          // ("wear": this loss on purpose counts as one of the card's own)
+  double deviceLosses_[2] = {0, 0};        // (when the last two losses came, the older first, in seconds without the recoveries' own)
+  int deviceLossesKept_ = 0;
+  double deviceAway_ = 0;                  // (the seconds all recoveries took, and those a map was loading behind)
+  double deviceServed_ = 0;                // (when ServeDevice last looked)
   int deviceRecoveries_ = 0;
   bool deviceClosing_ = false;  // (a recovery failed: the program is closing, nothing more is tried)
   struct DeviceResult {

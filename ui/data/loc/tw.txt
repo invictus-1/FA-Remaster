@@ -1957,3 +1957,6 @@ tr: 金色
 
 en: Earlier
 tr: 早期
+
+en: FA Remastered has to close: the graphics card stopped answering three times within a minute. The picture is too much for it at these settings. Start again with a lower Remastered Preset or a smaller resolution.
+tr: FA 重製版必須關閉：顯示卡在一分鐘內三次停止回應。目前設定下的畫面超出了它的能力。請使用更低的重製版預設集或更小的解析度重新啟動。
