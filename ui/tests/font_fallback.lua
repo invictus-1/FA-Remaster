@@ -121,6 +121,7 @@ for i, face in { "Zeroes Three", "Arial", "Arial Bold" } do
         check("as wide as high, about: the size asked for", math.abs(zhong:TextAdvance() - size) <= 4, true)
     else
         check("without a font for it both are the face's box", pic1 == pic2, true)
+        check("and the box is there to be seen, in " .. face, y1 >= y0, true)
     end
 end
 -- In a Chinese game a word's letters are of one font (ui/maui/font.h, SetTextLanguage): the tallest and the lowest of eight

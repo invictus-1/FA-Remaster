@@ -395,6 +395,8 @@ def main():
         if not windows and "macos" not in str(target) and sys.platform != "darwin":
             # (Linux: libSDL3.so.0 and, by dlopen, libdxcompiler.so are found beside the program, without LD_LIBRARY_PATH)
             link.append("-Wl,-rpath,$ORIGIN")
+            if a.no_debug:  # (the compiler's own libraries bring some all the same, with the folders they were built in)
+                link.append("-Wl,--strip-debug")
     if windows and not sdl:
         link.append("-static")
     if windows:  # (the UTF-8 code page for the program: file names in any language; engine answer to request 57)

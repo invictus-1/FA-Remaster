@@ -402,17 +402,23 @@ void RequestExit() { g_exitRequested = true; }
 void ExitOnSignals() {}
 #else
 namespace {
+std::atomic<long long> g_firstEndSignal{0};  // (when the first one came, in milliseconds; 0: none yet)
 void OnEndSignal(int sig) {  // (only what a signal's handler may do)
-  if (g_exitRequested.exchange(true)) {
+  timespec at{};
+  clock_gettime(CLOCK_MONOTONIC, &at);
+  const long long now = 1 + at.tv_sec * 1000LL + at.tv_nsec / 1000000;
+  long long first = 0;
+  if (g_firstEndSignal.compare_exchange_strong(first, now)) {
+    g_exitRequested = true;
+    alarm(15);
+  } else if (now - first >= 500) {  // (`timeout` sends its signal twice at once, to the program and to its group: one ask)
     std::signal(sig, SIG_DFL);
     std::raise(sig);
-    return;
   }
-  alarm(15);
 }
 }  // namespace
 void ExitOnSignals() {
-  static_assert(std::atomic<bool>::is_always_lock_free);
+  static_assert(std::atomic<bool>::is_always_lock_free && std::atomic<long long>::is_always_lock_free);
   struct sigaction on {};
   on.sa_handler = OnEndSignal;
   sigemptyset(&on.sa_mask);
