@@ -418,6 +418,7 @@ class Particles {
     bool attached = false;
     double started = 0;
     int ticksDone = 0;   // of its own time, in tenths of a second
+    float aeonLeft = 1;  // [aeonbuild] (the least there was left of its pool: a neighbour begun later does not bring its drops back)
     float carry = 0;     // the fraction of a particle left over from the last tick
     bool stopped = false;
     bool hidden = false;

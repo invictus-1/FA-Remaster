@@ -4964,7 +4964,7 @@ void World::TellBuilds(const Frame& frame) {
   if (build.aeonBuild) {
     for (const FrameUnit& u : frame.units)
       if (u.fractionComplete < 1 && !u.dead) aeonSitesNew_.push_back({{u.position[0], u.position[1], u.position[2]}, u.fractionComplete});
-    if (!particles.aeonPoolLeft) particles.aeonPoolLeft = [this](Vec3 at) { return meshes.aeonBuild ? AeonPoolLeft(at) : 1.0f; };
+    if (!particles.aeonPoolLeft) particles.aeonPoolLeft = [this](Vec3 at) { return meshes.aeonBuild ? AeonPoolLeft(at) : -1.0f; };
   } else {
     aeonPools_.clear();
   }

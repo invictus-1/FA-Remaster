@@ -1185,7 +1185,12 @@ void Particles::Emit(Emitter* emitter, int tick) {
     return value + (Random() - 0.5f) * spread;
   };
   const float share = bp.keepAtLowQuality ? 1.0f : std::clamp(quality, 0.0f, 1.0f);
-  const float pool = bp.aeonPool && aeonPoolLeft ? std::clamp(aeonPoolLeft(emitter->position), 0.0f, 1.0f) : 1.0f;  // [aeonbuild]
+  float pool = 1;
+  if (bp.aeonPool && aeonPoolLeft) {  // [aeonbuild] (below 0: the look was switched off in the running game, and its drops end)
+    pool = aeonPoolLeft(emitter->position);
+    if (pool >= 0) pool = emitter->aeonLeft = std::min(emitter->aeonLeft, pool);
+    else pool = 0;
+  }
   const float wanted = std::max(0.0f, read(bp.emitRate)) * share * pool * pool + emitter->carry;
   const int count = static_cast<int>(wanted);
   emitter->carry = wanted - static_cast<float>(count);

@@ -282,7 +282,7 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   }
 #ifdef REMASTERED_BUILD
   [branch] if (kind4.x > 1.5 && kind2.w < 0.5 && kind.y < 0.5 && aeonBuild.x > 0.5) {  // ([aeonbuild] the pool lies flat)
-    float2 out2 = o.shape.xz / max(aeonBuild.z, 1e-3);  // (a flat drop: level, its edge drawn down all round)
+    float2 out2 = o.shape.xz / max(aeonBuild.z, 1e-3);  // (a flat drop: level, its edge lower all round, a little above the ground so that a slope does not cut it)
     float r2 = saturate(dot(out2, out2));
     p.y = (0.055 * sqrt(1 - r2) + 0.012) / kind3.w;
     normal = normalize(float3(out2.x, 1, out2.y) * float3(0.12 * r2 * r2, 1, 0.12 * r2 * r2));
