@@ -4302,7 +4302,7 @@ void VulkanDevice::TakeBackground(uint32_t index) {
   std::string why;
   bool ok = false;
   {
-    const HitchLog::Awaited awaited("Vulkan", what.name, "made the moment it was wanted, its turn behind not come");  // [firstgame]
+    const HitchLog::Awaited awaited("Vulkan", what.name, job->why.empty() ? "made the moment it was wanted, its turn behind not come" : "made the moment it was wanted, after it failed behind");  // [firstgame]
     HitchLog::Scope note(what.compute ? "compute pipeline" : "pipeline", what.name);  // [hitches] (as CreatePipeline's)
     ok = what.compute ? MakeCompute(what.computeDesc, &made, &why) : MakePipeline(what.desc, &made, &why);
   }
@@ -4345,8 +4345,10 @@ void VulkanDevice::OpenPipelineCache() {
       fseek(f, 0, SEEK_END);
       const long size = ftell(f);
       fseek(f, 0, SEEK_SET);
-      // ([firstgame] a file past 192 MB is begun afresh: SavePipelineCache writes none past 256, and Vulkan cannot say which of
-      // a cache's pipelines are still made - it had stood still at 256 MB since 2026-12-18, every newer pipeline made again)
+      // ([firstgame] a file past 192 MB is begun afresh: Vulkan cannot say which of a cache's pipelines are still made, so it only
+      // grows. One run from nothing keeps far less, some 8 MB in the viewer. It had stood still at 256 MB since 2026-12-18, the
+      // most that was written then, every newer pipeline made again; SavePipelineCache now writes past this line, so a file
+      // that has grown over it is found here at the next start, whatever size it had reached)
       if (size >= (192L << 20))
         fprintf(stderr, "render: Vulkan: the kept pipelines passed 192 MB (%ld MB): begun afresh\n", size >> 20);
       else if (size > 0) {
@@ -4375,7 +4377,7 @@ void VulkanDevice::SavePipelineCache() {
   if (!pipelineCache_ || !pipelineCacheGrew_ || shaderCache_.empty()) return;
   pipelineCacheGrew_ = false;
   size_t size = 0;
-  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr) != VK_SUCCESS || !size || size >= (256u << 20)) return;
+  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr) != VK_SUCCESS || !size || size >= (1024u << 20)) return;
   std::vector<uint8_t> data(size);
   if (vkGetPipelineCacheData(device_, pipelineCache_, &size, data.data()) != VK_SUCCESS) return;
   // (written under another name first, then put in its place: a half-written file is never read)

@@ -66,15 +66,19 @@ struct HitchLog {
     Notes().push_back({std::move(what), ms, depth, elsewhere});
   }
   // [firstgame] A pipeline somebody waits for (made at once, not in a batch or behind, or waited for while it is being made):
-  // one that took 30 ms or more is said in the log, whether the hitch log is on or not, the first 80 of a run. So a player's
-  // log names what stood still in the first game after an update.
+  // one that took 30 ms or more is said in the log, whether the hitch log is on or not, so that a player's log names what stood
+  // still in the first game after an update. The first 400 of a run (a game started with nothing kept waits for 80 and more while it
+  // loads: a small number would be used up before play), and a line where it stops. Not counted: a batch's own pipelines.
   class Awaited {
    public:
     Awaited(const char* api, const std::string& name, const char* how) : api_(api), how_(how), name_(name), start_(std::chrono::steady_clock::now()) {}
     ~Awaited() {
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count();
       static std::atomic<int> said{0};
-      if (ms < 30 || said.fetch_add(1) >= 80) return;
+      if (ms < 30) return;
+      const int before = said.fetch_add(1);
+      if (before == 400) LogPrintf("render: 400 pipelines waited for: the next ones are not named\n");
+      if (before >= 400) return;
       LogPrintf("render: %s: the pipeline \"%s\" %s: %.0f ms\n", api_, name_.c_str(), how_, ms);
     }
     Awaited(const Awaited&) = delete;

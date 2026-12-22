@@ -3262,7 +3262,7 @@ void D3D12Device::TakeBackground(uint32_t index) {
   PipelineRec made;
   std::string why;
   {
-    const HitchLog::Awaited awaited("Direct3D 12", what.name, "made the moment it was wanted, its turn behind not come");  // [firstgame]
+    const HitchLog::Awaited awaited("Direct3D 12", what.name, job->why.empty() ? "made the moment it was wanted, its turn behind not come" : "made the moment it was wanted, after it failed behind");  // [firstgame]
     HitchLog::Scope note(what.compute ? "compute pipeline" : "pipeline", what.name);  // [hitches] (as CreatePipeline's)
     driverMs_ = 0;
     const bool ok = what.compute ? MakeCompute(what.computeDesc, &made, &why) : MakePipeline(what.desc, &made, &why);

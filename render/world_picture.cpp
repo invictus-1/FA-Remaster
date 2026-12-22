@@ -2507,8 +2507,8 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   const double megapixels = static_cast<double>(device->Width()) * static_cast<double>(device->Height()) / 1e6;
   // [req102] (the interface's request 102, its choice of 2026-12-18: the advice by the same truth as the Options' memory
   // strip, EstimateCardMemory) what a late game NEEDS at 1440p (3.69 megapixels) by texture detail, without what World makes
-  // ahead (a cache: it fills only room the budget leaves and never takes the card over it), with texture streaming at 512
-  // and without: SETONS_R's eight armies at beat 9000, an 8 GB card imitated, the most over 300 frames, read-ahead off
+  // ahead (a cache: it fills the room the budget leaves; without streaming some 290 MB more), with texture streaming at 512
+  // and without: SETONS_R's eight armies at beat 9000, an 8 GB card imitated, the most over 200 frames, read-ahead off
   // (2026-12-21, _scratch/render/t1221/vram): High near 6710 / far 6497 without, 5320 / 4192 with (the larger taken); Medium near
   // 3219 / 2978; Low near 2364 / 2359. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
   // the card's whole budget: a 4 GB card was told Low textures where the strip showed Medium fitting.)
@@ -2621,14 +2621,15 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 //  - the looks' textures by the texture detail: as the base's (the log's count): Medium 1393 / 4932 = 0.282 (far), Low 545 /
 //    5124 = 0.106 (near).
 //  - [vram1221] textures and made ahead run again on 2026-12-21, after the units' own copies of a skin went (ownskins) and with all
-//    the units added since November (the same setup, both cameras, each run alone on the card: _scratch/render/t1221/vram). The most
+//    the units added since November (the same setup, both cameras; the runs without read-ahead mostly two at a time, those with it one by one, each counted only
+//    where the system gave it the 8 GB card's whole budget: _scratch/render/t1221/vram). The most
 //    held, near / far, without read-ahead: High 6710 / 6497, streaming 5320 / 4192; Medium 3219 / 3151, 2978 / 2668; Low 2364 /
 //    2332, 2359 / 2265. With it: High 8221 / 8204, streaming 6343 / 5774; far alone: Medium 5916, 4295; Low 3886, 3651. THE
 //    NUMBERS BELOW ARE THESE (the cameras' mean, less the other parts as they were found above); the figures of 14 November and
 //    18 December for the two parts are kept above for how they were found. High with everything made ahead and no streaming went
 //    some 290 MB (4 %) over the 8 GB card's budget: with streaming, the default, it stays 1600 under it.
-// Every m_9000 run of the morning and every run of the afternoon comes within 10 % (most within 2 %), but for the 24 GB one
-// (above). The game's size: only Large is measured; Small and Medium give the parts that grow with the game (textures, made
+// With the numbers of their day every m_9000 run of the morning and every run of the afternoon came within 10 % (most within
+// 2 %), but for the 24 GB one (above); with [vram1221]'s, its own runs do, the older ones no longer all. The game's size: only Large is measured; Small and Medium give the parts that grow with the game (textures, made
 // ahead, the world) 0 and measured false. The margin: 10 % of the sum, and for each part not measured the most it may be
 // (Small, Medium: the large game's figure for it at these settings; the shadow map with Shadow Fidelity Off: 16 MB, a 1024 one).
 WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemoryChoice& c) {
