@@ -82,7 +82,7 @@ void MakeMaps(const Json& s, uint32_t seed, const Land& land, Maps* m) {
   m->hollow = Field(a);
   m->sun = Field(a);
   for (auto& f : m->share) f = Field(a);
-  const float treeLine = float(s.Num("grass_to", 62)), snowFrom = float(s.Num("snow_from", 0)), snowSteep = float(s.Num("snow_steep", 1.0)), dryness = float(s.Num("dry", 0.5)), sandTo = float(s.Num("sand_to", 1.3));
+  const float treeLine = float(s.Num("grass_to", 62)), snowFrom = float(s.Num("snow_from", 0)), snowSteep = float(s.Num("snow_steep", 1.0)), dryness = float(s.Num("dry", 0.5)), meadows = float(s.Num("meadows", 0.35)), sandTo = float(s.Num("sand_to", 1.3));
   const float rockFrom = float(s.Num("rock_from", 0.75)), rockAll = float(s.Num("rock_all", 1.05));
   float bedFrom;  // a stream bed is where the most water passed: this share of the land
   {
@@ -163,7 +163,7 @@ void MakeMaps(const Json& s, uint32_t seed, const Land& land, Maps* m) {
         }
         take(4, std::max(0.8f * arm, 0.34f * Smooth(-0.1f, 0.6f, 0.6f * Fbm(x / 7, z / 7, seed + 515, 3) + 0.7f * Fbm(x / 27, z / 27, seed + 518, 3)) * (1 - high)));
         const float moist = 0.6f * std::exp(-river.v[q] / 40) * (1 - Smooth(0.2f, 0.5f, slope)) - 0.32f * Smooth(45, 150, river.v[q]), knoll = 0.4f * Smooth(-1.5f, 5, g.v[q] - country.v[q]) - 0.1f, dune = 0.35f * (1 - Smooth(sandTo + 1, sandTo + 3.2f, over));
-        take(4, std::max(high, 0.75f * Smooth(0.05f, 0.75f, dryness + 0.35f * n + 0.3f * Fbm(x / 170, z / 170, seed + 504, 3) + 0.9f * (slope - 0.3f) - 0.35f * shade + knoll + dune - moist)));
+        take(4, std::max(high, 0.75f * Smooth(0.05f, 0.75f, dryness + 0.35f * n + 0.3f * Fbm(x / 170, z / 170, seed + 504, 3) + meadows * Fbm(x / 58, z / 58, seed + 519, 4) + 0.9f * (slope - 0.3f) - 0.35f * shade + knoll + dune - moist)));
         take(5, 0.5f * Smooth(0.18f, 0.6f, -n - 0.05f * m->hollow.v[q]) * (1 - high));
         m->share[0].v[q] += left;
       }

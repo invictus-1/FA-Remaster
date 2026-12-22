@@ -420,7 +420,7 @@ void Placer::Loose() {
         float size = 0;
         if (over > 1.6f && slope < 1.0f && u < stream * Share(7, x, z) * (0.4f + 1.2f * clump)) { what = Decor::kStream; size = 0.28f + 0.75f * r * r * r; }
         else if (over > 0.6f && slope < 1.05f && u < scree * Share(3, x, z) * (0.25f + 1.6f * clump)) { what = Decor::kScree; size = 0.3f + 0.9f * r * r * r; }
-        else if (over > 1.6f && slope < 0.4f && u < lone * Share(0, x, z)) { what = Decor::kBoulder; size = 0.5f + 1.6f * r * r; }  // the ice left them
+        else if (over > 1.6f && slope < 0.4f && u < lone * Share(0, x, z) * (0.35f + 9 * Smooth(0.3f, 0.6f, Fbm(WX(x) / 40, WZ(z) / 40, seed + 7302, 2)))) { what = Decor::kBoulder; size = 0.5f + 1.6f * r * r; }  // the ice left them
         else if (over < 1.2f && over > -1.3f) {
           // By the sea: only where rock is near.
           float near = 0;
@@ -514,7 +514,7 @@ void Placer::Woods() {
   if (!c.Flag("on", true)) return;
   const WoodRule rule(c, seed, land, maps);
   const float space = float(c.Num("spacing", 0.92)), size = float(c.Num("size", 1)), singles = float(c.Num("singles", 0.03));
-  const float bushes = float(c.Num("bushes", 0.06)), under = float(c.Num("undergrowth", 0.03)), clumpSpace = float(c.Num("clump_spacing", 2.3)), fill = float(c.Num("fill", 0.3)), brink = float(c.Num("brink", 1.35));  // fill: single trees between the clumps
+  const float bushes = float(c.Num("bushes", 0.06)), under = float(c.Num("undergrowth", 0.03)), clumpSpace = float(c.Num("clump_spacing", 2.3)), fill = float(c.Num("fill", 0.3)), brink = float(c.Num("brink", 1.35)), thickets = float(c.Num("thickets", 0.5));  // fill: single trees between the clumps
   const std::vector<int> spruce = ModelsOf("spruce"), pine = ModelsOf("tallpine"), youngSpruce = ModelsOf("fir"), youngPine = ModelsOf("pine");
   const std::vector<int> spruces = ModelsOf("spruces"), pines = ModelsOf("tallpines"), mixed = ModelsOf("mixed");
   const std::vector<int> bush = ModelsOf("bush"), heath = ModelsOf("heath"), fern = ModelsOf("fern"), logs = ModelsOf("log");
@@ -641,8 +641,12 @@ void Placer::Woods() {
         const float v = Ran(wi, wj, 320), dryHigh = Smooth(rule.line * 0.45f, rule.line * 0.9f, h.high) * (1 - Smooth(rule.line * 1.1f, rule.line * 1.4f, h.high));
         const float live = h.live * (1 - Smooth(0.9f, 1.25f, slope));
         const float patch = Smooth(0.0f, 0.4f, Fbm(wx / 9, wz / 9, seed + 7410, 3));
-        const float pBush = bushes * live * (1 - h.cold) * patch * (0.12f + 1.6f * h.edge + 0.5f * Smooth(1, 4, -h.hollow)), pHeath = bushes * live * dryHigh * patch * 1.3f;
+        float pBush = bushes * live * (1 - h.cold) * patch * (0.12f + 1.6f * h.edge + 0.5f * Smooth(1, 4, -h.hollow)), pHeath = bushes * live * dryHigh * patch * 1.3f;
         const float pFern = under * live * (h.edge + 0.4f * h.stand) * (1 - h.cold) * (0.3f + 0.9f * patch), pLog = under * 0.12f * live * std::max(h.edge, h.gap * h.stand) * (1 - h.cold);
+        // Out in the open: thickets, several bushes thick, more of them in one part of the country than in the next; tufts in the dry patches.
+        const float country = 0.5f * Fbm(wx / 95, wz / 95, seed + 7418, 2), open = thickets * live * (1 - h.stand) * (1 - h.cold) * (1 - Smooth(0.35f, 0.7f, slope));
+        pBush += open * 0.42f * Smooth(0.34f, 0.62f, Fbm(wx / 12, wz / 12, seed + 7419, 3) + country);
+        pHeath += open * 0.10f * Smooth(0.2f, 0.55f, Fbm(wx / 17, wz / 17, seed + 7420, 3) - country) * Smooth(0.2f, 0.7f, Sample(maps.share[4], wx, wz));
         int what = -1;
         const std::vector<int>* of = nullptr;
         if (v < pBush) what = Decor::kBush, of = &bush;

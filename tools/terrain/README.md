@@ -30,7 +30,7 @@ Every step reads its own part of the settings. The steps 2 to 7 (not `shape`), `
 | 9 | `scenery` | Woods with edges and gaps, single trees, bushes, boulders below cliffs, stones in the rivers, rock set in the walls; `scenery.around` does the same outside the map | `src/decor.cpp` |
 | 10 | `game`, `around` | The map's files, and the land outside it for the renderer | `src/game.cpp`, `mapio/` |
 
-`level` ground and `ways` are promises: no later step carves them, but for a stream that crosses them as a shallow ford, and the checks compare them with what was asked. A plan needs a sea, on the map or in the land around it: the rivers run to it.
+`level` ground and `ways` are promises: no later step carves them, but for a stream that crosses them as a shallow ford, and every run compares them with what was asked before the streams are dug (a point that is off is a fault) and counts the squares on them that are too steep to cross afterwards (a remark). A plan needs a sea, on the map or in the land around it: the rivers run to it.
 
 ## Words worth knowing
 
@@ -56,7 +56,7 @@ Heights are world units (a tank is about 1 long); a slope is rise over run; x ru
 
 ## Checks
 
-`py build.py --tests` runs the checks of the steps, most of them with a planted fault that they have to find. Every run checks its own map with the engine's map check (starts, mass points and ways: what is a fault and what a remark, it says itself), compares the heights of both sides of a fair map, and looks for trees and stones in the air, in water or on ground kept for bases. It prints what it finds and ends with exit code 1 on a fault; a fault in the scenery leaves no scenery file. `sh proof_scenery.sh` plants such faults, `py proof_words.py` tries steps switched off, nonsense values and every word of `terrain words` at its ends.
+`py build.py --tests` runs the checks of the steps, most of them with a planted fault that they have to find. Every run checks its own map with the engine's map check (starts, mass points and ways: what is a fault and what a remark, it says itself), compares the heights of both sides of a fair map, and looks for trees and stones in the air, in water or on ground kept for bases. It prints what it finds and ends with exit code 1 on a fault; a fault in the scenery leaves no scenery file. `sh proof_scenery.sh` plants such faults, `py proof_words.py` tries steps switched off, nonsense values and every word of `terrain words` at its ends. `py proof_threads.py` makes the same settings with 3 and with 8 threads and compares every file. `sh proof_other_map.sh` sees to it that a map somebody else made under the same name is left as it was.
 
 ## Where the ideas come from
 

@@ -58,6 +58,8 @@ struct Land {
     const float lo = least.v[i], hi = most.v[i];
     return lo > hi ? 0.5f * (lo + hi) : h < lo ? lo : h > hi ? hi : h;
   }
+  // Kept ground that is not as asked any more, and squares of it too steep to cross (0.75 inside one).
+  void Promises(size_t* off, size_t* steep, std::string* where = nullptr) const;
   void KeepAll();  // the ground itself (loose ground first)
 };
 
@@ -83,7 +85,7 @@ std::vector<River> FindRivers(const Json& settings, uint32_t seed, const Land& a
 // Their beds, in the finished ground: the water never stands over its banks.
 void DigRivers(const Json& settings, const std::vector<River>& rivers, Land* land);
 // Pictures only: the water as ribbons (the renderer's "StreamWater") in the map's scenery file.
-void WriteRivers(const Json& game, const Json& settings, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name);
+void WriteRivers(double x0, double z0, const Json& settings, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name);
 int PrintWords();  // the settings worth showing, as JSON (words.cpp)
 struct DecorProp { std::string blueprint; float x, y, z; };
 void AddDecor(const std::string& path, const std::vector<DecorProp>& props);
@@ -98,10 +100,15 @@ void MakeMaps(const Json& settings, uint32_t seed, const Land& land, Maps* maps)
 
 // The game's map folder in out/maps.
 struct DecorMap;  // (decor.h) the finished map as the scenery needs it
+// Which window of the land the game's map is, and whether its numbers can be: looked at before the first step.
+struct GameWindow { double x0 = 0, z0 = 0; int cells = 0; };
+GameWindow CheckGame(const Json& settings, const Area& area);
+// No scenery stays beside a map it was not made for: not an earlier run's, and not half of this one's.
+void ForgetScenery(const std::string& folder, const std::string& name);
 void WriteGame(const Json& settings, const std::string& out, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made = nullptr);
 
 // The land beyond the map's edge, for the renderer: heights, ground shares and forest beside the map's file.
-void WriteSurround(const Json& settings, const std::string& mapFolder, const std::string& name, const Land& around, const Maps& maps, const Land& inner, const Maps& innerMaps, const Field* woods, const Json& scenery, uint32_t seed);
+void WriteSurround(const DecorMap& made, const std::string& mapFolder, const std::string& name, const Land& around, const Maps& maps, const Land& inner, const Maps& innerMaps, const Field* woods, const Json& scenery, uint32_t seed);
 
 // A picture without the game: `view` is x,z,distance,pitch,heading as moho64view's --cam.
 struct View { double x, z, distance, pitch, heading; };

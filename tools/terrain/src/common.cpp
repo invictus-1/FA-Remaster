@@ -139,7 +139,11 @@ void WriteWhole(const std::string& path, const void* data, size_t size) {
   std::error_code no;
   if (std::fclose(f) != 0 || !all) { std::filesystem::remove(part, no); throw std::runtime_error("cannot write all of " + path); }
   std::filesystem::rename(part, path, no);
-  if (no) throw std::runtime_error("cannot write " + path + ": " + no.message());
+  if (no) {
+    const std::string why = no.message();
+    std::filesystem::remove(part, no);
+    throw std::runtime_error("cannot write " + path + ": " + why);
+  }
 }
 
 uint32_t Hash(int32_t x, int32_t y, uint32_t seed) {

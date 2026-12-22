@@ -99,7 +99,7 @@ static int Run(int argc, char** argv) {
   auto part = [&](const char* n) -> const Json& { const Json* j = root.Find(n); return j ? *j : none; };
   root.Num("version", 1);
   root.Text("name", "");
-  const uint32_t seed = uint32_t(root.Num("seed", 1));
+  const uint32_t seed = uint32_t(root.In("seed", 1, 0, 4294967295.0));
   Area area;
   {
     const Json& j = part("area");
@@ -107,15 +107,16 @@ static int Run(int argc, char** argv) {
   }
   Land land;
   land.water = float(root.Num("water", 17.5));
-  if (const Json* j = root.Find("fair")) {  // the same land for both sides, turned half round
-    land.turn.on = j->Flag("on", true);
-    land.turn.x = j->Num("x", 512); land.turn.z = j->Num("z", 512);
-    land.turn.half = j->Num("half", 512); land.turn.let = j->In("let", 140, 11, 1e6);
-  } else {  // (the plan's edge is counted from the map's middle also when both sides may differ)
+  {  // the map's middle, unless the settings say another: the plan's edge is counted from it also when both sides may differ
     const Json* g = root.Find("game");
-    const double size = g ? g->Num("cells", 512) : (area.nx - 1) * area.cell;
-    land.turn.half = size / 2;
-    land.turn.x = (g ? g->Num("x0", area.x0) : area.x0) + size / 2; land.turn.z = (g ? g->Num("z0", area.z0) : area.z0) + size / 2;
+    const GameWindow w = g ? CheckGame(*g, area) : GameWindow{area.x0, area.z0, 0};
+    land.turn.half = (g ? w.cells : (area.nx - 1) * area.cell) / 2;
+    land.turn.x = w.x0 + land.turn.half; land.turn.z = w.z0 + (g ? w.cells : (area.nz - 1) * area.cell) / 2;
+  }
+  if (const Json* j = root.Find("fair"); j && j->Flag("on", true)) {  // the same land for both sides, turned half round
+    land.turn.on = true;
+    land.turn.x = j->Num("x", land.turn.x); land.turn.z = j->Num("z", land.turn.z);
+    land.turn.half = j->Num("half", land.turn.half); land.turn.let = j->In("let", 140, 11, 1e6);
   }
   land.beds.Read(root.Find("layers"), seed, land.turn);
   Area wide;
@@ -163,7 +164,11 @@ static int Run(int argc, char** argv) {
   ShapeCoast(part("coast"), seed, &land); land.KeepAll(); done("coast");
   const Json& streams = part("streams");
   const std::vector<River> rivers = FindRivers(streams, seed, outside ? beyond : land, outside ? &land : nullptr);
+  size_t off = 0, steep = 0;  // is the ground that armies were promised still as asked, and can they cross the streams on it?
+  std::string broken;
+  land.Promises(&off, nullptr, &broken);
   DigRivers(streams, rivers, &land);
+  land.Promises(nullptr, &steep, &broken);
   if (outside) {
     DigRivers(streams, rivers, &beyond);
     MakeMaps(part("ground"), seed, beyond, &beyondMaps);
@@ -178,7 +183,7 @@ static int Run(int argc, char** argv) {
   done("woods");
 
   if (const Json* v = root.Find("pictures")) {
-    const int w = int(v->Num("width", 1600)), h = int(v->Num("height", 900));
+    const int w = int(v->In("width", 1600, 16, 16384)), h = int(v->In("height", 900, 16, 16384)), plan = int(v->In("plan", 1100, 16, 16384));
     if (const Json* l = coarse ? nullptr : v->Find("views"))
       for (auto& f : l->fields) {
         f.second.used = true;
@@ -187,27 +192,24 @@ static int Run(int argc, char** argv) {
         DrawView(out + "/" + f.first + ".png", land, &maps, {n[0], n[1], n[2], n[3], n[4]}, w, h, false);
         if (v->Flag("clay", true)) DrawView(out + "/" + f.first + "_clay.png", land, &maps, {n[0], n[1], n[2], n[3], n[4]}, w, h, true);
       }
-    if (outside) DrawPlan(out + "/around.png", beyond, &beyondMaps, wide, int(v->Num("plan", 1100)), false);
-    DrawPlan(out + "/plan.png", land, &maps, area, int(v->Num("plan", 1100)), false);
-    DrawPlan(out + "/plan_clay.png", land, &maps, area, int(v->Num("plan", 1100)), true);
+    if (outside) DrawPlan(out + "/around.png", beyond, &beyondMaps, wide, plan, false);
+    DrawPlan(out + "/plan.png", land, &maps, area, plan, false);
+    DrawPlan(out + "/plan_clay.png", land, &maps, area, plan, true);
     done("pictures");
   }
   int faults = 0;
   if (const Json* j = coarse ? nullptr : root.Find("game")) {
     DecorMap made;
     const std::string name = j->Text("name", "TX_CORNER"), folder = out + "/maps/" + name;
-    auto forget = [&] {  // no scenery stays beside a map it was not made for: not an earlier run's, and not half of this one's
-      for (const char* what : {"_decor.bin", "_decor.txt", "_surround.json", "_surround_decor.bin", "_surround_heights.png", "_surround_masks.png", "_surround_masks2.png", "_surround_forest.png"})
-        std::remove((folder + "/" + name + what).c_str());
-    };
-    forget();
     WriteGame(*j, out, seed, land, maps, &made);
     faults = made.faults;
+    std::printf("kept ground: %zu points not as asked, %zu squares too steep to cross%s%s\n", off, steep, broken.empty() ? "" : ":", broken.c_str());
+    faults += off > 0;
     try {
       DecorateMap(scenery, seed, land, maps, made, out + "/maps", name);  // (before the rivers: they are added to its file)
-      WriteRivers(*j, streams, rivers, land.water, folder, name);
-      if (outside) WriteSurround(*j, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);
-    } catch (...) { forget(); throw; }
+      WriteRivers(made.x0, made.z0, streams, rivers, land.water, folder, name);
+      if (outside) WriteSurround(made, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);
+    } catch (...) { ForgetScenery(folder, name); throw; }
     done("game map");
   }
   Field g = land.Ground();
@@ -235,7 +237,9 @@ static int Run(int argc, char** argv) {
   }
   std::vector<std::string> unused;
   if (!coarse) root.Unused("", &unused);  // (a coarse look skips steps, and their words with them)
-  if (!root.Find("game")) std::erase_if(unused, [](const std::string& u) { return u.rfind("scenery.", 0) == 0; });  // (scenery is placed on a map only)
+  std::erase_if(unused, [&](const std::string& u) {  // (scenery and running water are placed on a map only, the scenery outside on land around only)
+    return (!root.Find("game") && (u.rfind("scenery.", 0) == 0 || u == "streams.clear" || u == "streams.textures")) || (!outside && u.rfind("scenery.around", 0) == 0);
+  });
   for (auto& u : unused) std::printf("settings: nobody knows \"%s\"\n", u.c_str());
   if (faults) std::printf("the map is written, but its check found %d faults\n", faults);
   return unused.empty() && !faults ? 0 : 1;

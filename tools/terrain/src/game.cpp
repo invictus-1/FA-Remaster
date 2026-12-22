@@ -11,14 +11,34 @@
 
 namespace terrain {
 
+GameWindow CheckGame(const Json& g, const Area& a) {
+  GameWindow w;
+  w.cells = int(g.In("cells", 512, 64, 4096));
+  w.x0 = g.Num("x0", a.x0), w.z0 = g.Num("z0", a.z0);
+  if (w.x0 < a.x0 || w.z0 < a.z0 || w.x0 + w.cells > a.X(a.nx - 1) || w.z0 + w.cells > a.Z(a.nz - 1)) throw std::runtime_error("settings: the game's map goes past the area");
+  g.In("masks", 2048, 64, 8192);
+  g.In("normals", 2048, 64, 8192);
+  return w;
+}
+
+void ForgetScenery(const std::string& folder, const std::string& name) {
+  for (const char* what : {"_decor.bin", "_decor.txt", "_surround.json", "_surround_decor.bin", "_surround_heights.png", "_surround_masks.png", "_surround_masks2.png", "_surround_forest.png"})
+    std::remove((folder + "/" + name + what).c_str());
+  for (int k = 1;; k++) {  // (they are numbered from 1 without a gap)
+    const std::string river = folder + "/env/props/river_" + std::to_string(k);
+    const bool model = std::remove((river + "_lod0.scm").c_str()) == 0, prop = std::remove((river + "_prop.bp").c_str()) == 0;
+    if (!model && !prop) break;
+  }
+}
+
 void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made) {
   GameMap m;
   m.name = g.Text("name", "TX_CORNER");
   m.title = g.Text("title", m.name);
-  m.cells = int(g.Num("cells", 512));
+  const GameWindow w = CheckGame(g, land.a);
+  m.cells = w.cells;
   m.water = land.water;
-  const double x0 = g.Num("x0", land.a.x0), z0 = g.Num("z0", land.a.z0);
-  if (x0 < land.a.x0 || z0 < land.a.z0 || x0 + m.cells > land.a.X(land.a.nx - 1) || z0 + m.cells > land.a.Z(land.a.nz - 1)) throw std::runtime_error("settings: the game's map goes past the area");
+  const double x0 = w.x0, z0 = w.z0;
   const Field ground = land.Ground();
   const int n = m.cells + 1;
   m.heights.resize(size_t(n) * n);
@@ -26,6 +46,11 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
     for (int j = a; j < b; j++)
       for (int i = 0; i < n; i++) m.heights[size_t(j) * n + i] = std::max(0.0f, SampleSmooth(ground, x0 + i, z0 + j));
   });
+  // A fair map: between the land's points the two sides' heights are sums in another order, and may differ in the last bit.
+  const bool centred = 2 * (land.turn.x - x0) == m.cells && 2 * (land.turn.z - z0) == m.cells;
+  if (land.turn.on && centred)
+    for (size_t q = 0, e = m.heights.size() - 1; q < e - q; q++) m.heights[q] = m.heights[e - q] = 0.5f * (m.heights[q] + m.heights[e - q]);
+  if (land.turn.on && !centred) std::printf("  note: the game's map does not lie around fair's middle: its two sides are not the same\n");
   // Masks: the game lays layer over layer, so each one's number is its part of itself and all below it.
   static const int order[9] = {1, 2, 3, 7, 6, 5, 4, 0, 8};  // mapio's ground, lowest first, in Maps' numbers
   m.maskSize = int(g.Num("masks", 2048));
@@ -85,6 +110,7 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
   const std::string folder = out + "/maps";
   std::filesystem::create_directories(folder);
   if (!WriteGameMap(folder, m, &why)) throw std::runtime_error("the map: " + why);
+  ForgetScenery(folder + "/" + m.name, m.name);  // (only now: until here the name could have been another map's)
   {  // the renderer reads these layers' pictures from the side on steep faces; from above they are drawn out downward ([] switches it off)
     const Json* l = g.Find("rock_from_the_side");
     const std::vector<double> side = l ? l->Numbers() : std::vector<double>{0, 1};
@@ -114,7 +140,7 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
   std::printf("map %s: %.1f %% dry, %.1f %% of it crossable, %.1f %% in one piece, %d faults\n", m.name.c_str(), r.dry, r.dryCrossable, r.largestPiece, r.faults);
   for (auto& f : r.findings) std::printf("  %s\n", f.c_str());
   int uneven = 0;  // a fair map: every height is the one on the other side, as the file holds them
-  if (land.turn.on && 2 * (land.turn.x - x0) == m.cells && 2 * (land.turn.z - z0) == m.cells) {
+  if (land.turn.on && centred) {
     const auto held = [&](size_t q) { return std::lround(double(m.heights[q]) * 128); };
     for (size_t q = 0; q < m.heights.size() / 2; q++) uneven += held(q) != held(m.heights.size() - 1 - q);
     if (uneven) std::printf("  FAULT  %d heights differ from the other side's\n", uneven);
@@ -127,13 +153,13 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
   }
 }
 
-void WriteSurround(const Json& g, const std::string& folder, const std::string& name, const Land& land, const Maps& maps, const Land& inner, const Maps& innerMaps, const Field* woods, const Json& scenery, uint32_t seed) {
+void WriteSurround(const DecorMap& made, const std::string& folder, const std::string& name, const Land& land, const Maps& maps, const Land& inner, const Maps& innerMaps, const Field* woods, const Json& scenery, uint32_t seed) {
   const Area& a = land.a;
   Field h = land.Ground(), share[9];
   for (int k = 0; k < 9; k++) share[k] = maps.share[k];
   {  // near the map the finer land goes on, so that both are the same at the edge
     const Field fine = inner.Ground();
-    const double x0 = g.Num("x0", 0), z0 = g.Num("z0", 0), size = g.Num("cells", 512);
+    const double x0 = made.x0, z0 = made.z0, size = made.cells;
     const Area& f = inner.a;
     const double room = std::min(std::min(x0 - f.x0, z0 - f.z0), std::min(f.X(f.nx - 1) - x0 - size, f.Z(f.nz - 1) - z0 - size)) - 2;
     Parallel(a.nz, [&](int from, int to) {
@@ -179,7 +205,7 @@ void WriteSurround(const Json& g, const std::string& folder, const std::string& 
     for (int k = 0; k < 9; k++) outMaps.share[k] = share[k];
     DecorMap window;
     const int reach = int(around->Num("reach", 400));
-    window.x0 = g.Num("x0", 0) - reach; window.z0 = g.Num("z0", 0) - reach; window.cells = int(g.Num("cells", 512)) + 2 * reach;
+    window.x0 = made.x0 - reach; window.z0 = made.z0 - reach; window.cells = made.cells + 2 * reach;
     if (window.x0 < a.x0 || window.z0 < a.z0 || window.x0 + window.cells > a.X(a.nx - 1) || window.z0 + window.cells > a.Z(a.nz - 1)) throw std::runtime_error("settings: scenery.around.reach goes past the land around");
     window.heights.resize(size_t(window.cells + 1) * (window.cells + 1));
     for (size_t i = 0; i < n; i++) { const float r = float(std::lround(double(h.v[i]) * 128)) / 128; h.v[i] = r; out.rock.v[i] = r - out.soil.v[i]; }  // (as its picture holds them)

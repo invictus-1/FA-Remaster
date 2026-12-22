@@ -1,6 +1,7 @@
 // Step 1: the hand shape. Ridges, valleys and level ground are drawn as paths; noise only breaks their straightness.
 #include "land.h"
 
+#include <cstdio>
 #include <stdexcept>
 
 namespace terrain {
@@ -62,6 +63,7 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
     for (auto& p : j->list) {
       auto n = p.Numbers();
       if (n.size() != 6) throw std::runtime_error("settings: open country is [x, z, half length, half width, turned, what stays]");
+      if (!(n[2] > 0 && n[3] > 0)) throw std::runtime_error("settings: open country needs a half length and a half width over 0");
       opens.push_back({n[0], n[1], n[2], n[3], n[4] * 0.017453293, n[5]});
       if (turn.on) { Open o = opens.back(); o.x = 2 * turn.x - o.x; o.z = 2 * turn.z - o.z; opens.push_back(o); }
     }
@@ -95,6 +97,7 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
     for (auto& p : j->list) {
       auto n = p.Numbers();
       if (n.size() != 6) throw std::runtime_error("settings: level ground is [x, z, height, radius along, radius across, turn in degrees]");
+      if (!(n[3] > 0 && n[4] > 0)) throw std::runtime_error("settings: level ground needs a half length and a half width over 0");
       levels.push_back({n[0], n[1], n[2], n[3], n[4], n[5] * 0.017453293});
     }
 
@@ -200,6 +203,33 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
   land->wear = Field(a);
   land->drop = Field(a);
   land->stream = Field(a);
+}
+
+void Land::Promises(size_t* off, size_t* steep, std::string* where) const {
+  if (off) *off = 0;
+  if (steep) *steep = 0;
+  auto name = [&](const char* what, size_t q, float by) {  // (some of the places, spread over all of them)
+    if (!where || where->size() > 700) return;
+    char t[80];
+    std::snprintf(t, sizeof t, " %s %.0f,%.0f by %.2f;", what, a.X(int(q % a.nx)), a.Z(int(q / a.nx)), double(by));
+    *where += t;
+  };
+  if (holding.v.empty()) return;
+  const Field g = Ground();
+  for (size_t i = 0; off && i < a.size(); i++) {
+    if (holding.v[i] < 1 || (!bed.v.empty() && bed.v[i] > 0)) continue;
+    const float by = g.v[i] - Keep(i, g.v[i]);
+    if (std::fabs(by) > 0.1f && (*off)++ % 40 == 0) name("point", i, by);
+  }
+  const float most_ = float(0.75 * a.cell);
+  for (int j = 0; steep && j + 1 < a.nz; j++)
+    for (int i = 0; i + 1 < a.nx; i++) {
+      const size_t q = size_t(j) * a.nx + i, c[4] = {q, q + 1, q + a.nx, q + a.nx + 1};
+      float lo = 1e9f, hi = -1e9f;
+      bool ours = true;
+      for (size_t k : c) lo = std::min(lo, g.v[k]), hi = std::max(hi, g.v[k]), ours = ours && holding.v[k] >= 1;
+      if (ours && hi - lo > most_ && (*steep)++ % 12 == 0) name("square", q, hi - lo);
+    }
 }
 
 void Land::KeepAll() {

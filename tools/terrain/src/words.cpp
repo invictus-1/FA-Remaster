@@ -31,6 +31,8 @@ static const Word kWords[] = {
     {"ground.arms", "ground", false, 0, 1, 0, false, "Traces of old river arms on level ground."},
     {"scenery.woods.cover", "scenery", true, 0, 0.9, 0.42, false, "How much of the ground where trees can live is wood."},
     {"scenery.woods.singles", "scenery", false, 0, 0.15, 0.03, false, "Single trees out in the open."},
+    {"scenery.woods.thickets", "scenery", false, 0, 1.5, 0.5, false, "Bushes in groups out in the open. 0: none."},
+    {"ground.meadows", "ground", false, 0, 0.8, 0.35, false, "How much green and dry grass change over the meadows."},
     {"scenery.woods.by_streams", "scenery", false, 0, 1.5, 0.8, false, "Trees along the streams. 0: none on their account."},
     {"scenery.woods.tree_line", "scenery", false, 20, 200, 62, false, "No trees higher than this over the sea."},
 };

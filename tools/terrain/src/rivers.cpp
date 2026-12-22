@@ -110,6 +110,7 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
   if (const Json* j = r.Find("cells")) cells = j->Numbers();
   if (const Json* j = r.Find("steps")) steps = j->Numbers();
   if (steps.empty()) throw std::runtime_error("settings: rivers.steps needs a number at least");
+  for (double c : steps) if (!(c >= 1 && c <= 1e6)) throw std::runtime_error("settings: rivers.steps are 1 at least");
   for (double c : cells) if (!(c >= 0.125 && c <= 256)) throw std::runtime_error("settings: rivers.cells are 0.125 to 256");
   const double longStep = r.Num("step", 3), creep = r.Num("creep", 0.15);  // creep: soil that moves downhill by itself, square units a step
   const double cracked = r.Num("cracked", 0.45), cracks = r.Num("crack_width", 26);

@@ -201,7 +201,8 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
       const RiverPoint& p = r.points[n];
       const float half = std::max(p.half * 1.08f, float(1.6 * a.cell));
       const float young = Smooth(3, 48, float(n));
-      const float deep = std::clamp(0.34f * half, 0.5f, deepest) * (0.3f + 0.7f * young) * (n < sea ? 1 : 1 - Smooth(0, float(r.points.size() - sea), float(n - sea)));  // (never narrower than the points can show)
+      const float full = std::clamp(0.34f * half, 0.5f, deepest), ford = land->holding.v.empty() ? 0 : Smooth(0, 0.5f, Sample(land->holding, p.x, p.z));  // (across kept ground a ford that units can wade)
+      const float deep = Mix(full, std::min(full, 0.16f * half), ford) * (0.3f + 0.7f * young) * (n < sea ? 1 : 1 - Smooth(0, float(r.points.size() - sea), float(n - sea)));  // (never narrower than the points can show)
       const double dug = 2.4 * half + 3, reach = 3.8 * half + 3;
       // Toward the middle of the bend it runs in here, by how sharp that bend is: 1 at most.
       double bx = 0, bz = 0;
@@ -248,7 +249,7 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
       if (near.v[q] < 1 && cap.v[q] < g.v[q]) land->rock.v[q] += cap.v[q] - g.v[q];
       continue;
     }
-    const float want = std::max(std::min(g.v[q], cap.v[q]), std::min(low.v[q], g.v[q] + 1.5f)), by = (want - g.v[q]) * (near.v[q] < 1.2f ? 1 : 1 - land->holding.v[q]);  // (the players' ground stays, but for the bed itself: a shallow ford)
+    const float want = std::max(std::min(g.v[q], cap.v[q]), std::min(low.v[q], g.v[q] + 1.5f)), by = (want - g.v[q]) * (want < g.v[q] || near.v[q] < 1.2f ? 1 : 1 - land->holding.v[q]);  // (the players' ground stays, but for the bed itself and its banks: a shallow ford)
     const float soil = std::max(0.0f, land->soil.v[q] + by);
     land->rock.v[q] += by - (soil - land->soil.v[q]);
     land->soil.v[q] = soil;
@@ -304,8 +305,7 @@ void AddDecor(const std::string& path, const std::vector<DecorProp>& props) {
   WriteWhole(path, all.data(), all.size());
 }
 
-void WriteRivers(const Json& g, const Json& s, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name) {
-  const double x0 = g.Num("x0", 0), z0 = g.Num("z0", 0);
+void WriteRivers(double x0, double z0, const Json& s, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name) {
   const std::string textures = s.Text("textures", "/maps/SETONS_R/env/props/stream_water"), folder = mapFolder + "/env/props";
   std::filesystem::create_directories(folder);
   const float depth = float(s.Num("clear", 0.25));  // how deep the water looks, of what its width would allow
@@ -373,18 +373,16 @@ void WriteRivers(const Json& g, const Json& s, const std::vector<River>& rivers,
     std::memcpy(&f[0], "MODL", 4);
     std::memcpy(&f[4], head, sizeof head);
     const std::string own = "river_" + std::to_string(props.size() + 1), base = folder + "/" + own, game = "/maps/" + name + "/env/props/" + own;
-    FILE* out = std::fopen((base + "_lod0.scm").c_str(), "wb");
-    if (!out || std::fwrite(f.data(), 1, f.size(), out) != f.size() || std::fclose(out) != 0) throw std::runtime_error("cannot write " + base);
-    out = std::fopen((base + "_prop.bp").c_str(), "wb");
-    if (!out) throw std::runtime_error("cannot write " + base);
-    std::fprintf(out,
+    WriteWhole(base + "_lod0.scm", f.data(), f.size());
+    std::string text(2048 + 2 * game.size() + 4 * textures.size(), '\0');
+    text.resize(size_t(std::snprintf(text.data(), text.size(),
                  "PropBlueprint {\r\n    Categories = {},\r\n    Defense = { Health = 50, MaxHealth = 50 },\r\n    Display = {\r\n        Mesh = {\r\n            IconFadeInZoom = 4,\r\n"
                  "            LODs = {\r\n                {\r\n                    MeshName = '%s_lod0.scm',\r\n                    AlbedoName = '%s_albedo.dds',\r\n                    NormalsName = '%s_normal.dds',\r\n"
                  "                    SpecularName = '%s_spec.dds',\r\n                    SecondaryName = '%s_ao.dds',\r\n                    LODCutoff = 6000,\r\n                    ShaderName = 'StreamWater',\r\n"
                  "                },\r\n            },\r\n        },\r\n        UniformScale = 1,\r\n    },\r\n    Economy = { ReclaimEnergyMax = 0, ReclaimMassMax = 0, ReclaimTime = 5 },\r\n"
                  "    Interface = { HelpText = 'River' },\r\n    Physics = { BlockPath = false },\r\n    SizeX = %.2f,\r\n    SizeY = %.2f,\r\n    SizeZ = %.2f,\r\n}\r\n",
-                 game.c_str(), textures.c_str(), textures.c_str(), textures.c_str(), textures.c_str(), hi[0] - lo[0], std::max(0.1f, hi[1] - lo[1]), hi[2] - lo[2]);
-    if (std::fclose(out) != 0) throw std::runtime_error("cannot write " + base);
+                 game.c_str(), textures.c_str(), textures.c_str(), textures.c_str(), textures.c_str(), hi[0] - lo[0], std::max(0.1f, hi[1] - lo[1]), hi[2] - lo[2])));
+    WriteWhole(base + "_prop.bp", text.data(), text.size());
     props.push_back({game + "_prop.bp", float(o.x - x0), o.y, float(o.z - z0)});
     length += double(end);
   }

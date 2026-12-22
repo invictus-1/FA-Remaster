@@ -354,13 +354,19 @@ int TestGpu(int argc, char** argv) {
   auto gpu = Gpu::Open(dxc, &why);
   if (!gpu) { std::printf("no test of the card: %s\n", why.c_str()); return 1; }
   std::printf("card: %s\n", gpu->card.c_str());
-  const uint32_t seed = uint32_t(root.Num("seed", 1));
+  const uint32_t seed = uint32_t(root.In("seed", 1, 0, 4294967295.0));
   // The map's corner of the settings: a mountain, a base, a way and a coast, 257 x 257 (for the times: all its land).
   const Area area = times ? Area{640, -320, 1, 705, 705} : Area{768, 64, 1, 257, 257};
   Land land;
   land.water = float(root.Num("water", 17.5));
   land.beds.Read(root.Find("layers"), seed, land.turn);
-  CutRivers(root, area, nullptr, seed, &land, nullptr);
+  // (with the land around it, where the settings have one: the sea may lie outside this window)
+  Land beyond;
+  Area wide;
+  const Json* outside = root.Find("around");
+  if (outside) wide = Area{outside->Num("x0", -1024), outside->Num("z0", -1024), outside->Num("cell", 2), 0, 0};
+  if (outside) wide.nx = int((outside->Num("x1", 2048) - wide.x0) / wide.cell) + 1, wide.nz = int((outside->Num("z1", 2048) - wide.z0) / wide.cell) + 1;
+  CutRivers(root, area, outside ? &wide : nullptr, seed, &land, outside ? &beyond : nullptr);
   Tester t{*gpu, root, seed};
   auto wanted = [&](const char* n) { return !times && (only.empty() || only.find(n) != std::string::npos); };
   if (times) t.Times(land, area);
