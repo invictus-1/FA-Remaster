@@ -47,6 +47,7 @@ cbuffer Shields : register(b1) {
                                    // the horizon in the hex shell's mirror soft
   float4 shellGround;              // [clearshell] the map's ground (groundHeights): x, y its width and height; z: world units of
                                    // its heights' largest value (0: not bound); w: how far above it a thing stands up
+  // (shellGlint.w: [aeondomes] 0 the Aeon's as before; else 1 + how strong the light flowing over it at rest)
   float4 shellGlint;               // [shellglint] x: how strong the sun's mirror image on the lit shell; y: 1 = also while the
                                    // sun is low (as before)
 };
@@ -209,6 +210,33 @@ float AeonPattern(float3 n, float radius) {
   return max((1 - smoothstep(0.04, 0.04 + a1 * 2, e1)) * saturate(1.5 - a1 * 6),
              0.55 * (1 - smoothstep(0.03, 0.03 + a2 * 2, e2)) * saturate(1.5 - a2 * 6));
 }
+// [aeondomes] (Chris, 2026-12-22: "Yes, build it"; the visuals track: the seams, straight bars, "read as Cybran") light on
+// moving water in their place: thin bright lines where two slow, bent noises cross their middles, drifting over the dome.
+// A hit's rings there: four round ones running out over a part of the dome (two fifths of its radius), fast, then slower, and
+// gone within 1.2 s (`h`); what the front has passed (`wet`); the spot where it struck (`spot`).
+void AeonRings(float3 n, float radius, out float h, out float wet, out float spot) {
+  h = wet = spot = 0;
+  for (int k = 0; k < (int)(info.x + 0.5); ++k) {
+    float age = hits[k].w, left = saturate(1 - age / 1.2);
+    float away = acos(clamp(dot(n, hits[k].xyz), -1, 1));  // (radians over the dome)
+    float front = 0.42 * (1 - exp(-3.2 * age)), width = max(0.016, fwidth(away) * 0.8);  // (a share of the dome, small or large)
+    [unroll] for (int j = 0; j < 4; ++j) {
+      float ring = front - j * 0.075, x = (away - ring) / width;
+      if (ring > 0) h += exp(-x * x) * (1 - 0.2 * j) * left * sqrt(left);
+    }
+    wet += (1 - smoothstep(front - 0.12, front + 0.03, away)) * left * left * smoothstep(0.03, 0.25, age);
+    spot += exp(-away * away * 700) * saturate(1 - age / 0.15);
+  }
+}
+float AeonWater(float3 n, float radius) {
+  float3 q = n * max(radius / 1.9, 2);
+  float3 bend = float3(CloudNoise(q * 0.7 + float3(0, time * 0.11, 3.1)), CloudNoise(q * 0.7 + float3(7.7, 1.9, time * 0.09)), CloudNoise(q.zxy * 0.7 + float3(time * 0.1, 5.3, 2.7))) - 0.5;
+  q += bend * 2.6;
+  float a = abs(CloudNoise(q + float3(0, time * 0.13, 0)) - 0.5) * 2, b = abs(CloudNoise(q.yzx * 1.7 + float3(4.4, 0, -time * 0.17)) - 0.5) * 2;
+  float da = max(fwidth(a), 1e-4), db = max(fwidth(b), 1e-4);
+  float lineA = exp(-a / max(0.07, da)) * saturate(1.6 - da * 5), lineB = exp(-b / max(0.05, db)) * saturate(1.6 - db * 5);
+  return saturate(lineA + 0.5 * lineB + 1.2 * lineA * lineB) * (0.55 + 0.45 * CloudNoise(q * 0.5 + 9.1));
+}
 float CybranPattern(float3 n, float radius, out float crackle) {
   // (the cube's face the place is on, and the place on it)
   float3 m = abs(n);
@@ -351,7 +379,10 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // [hitpatterns] its faction's own lines, lit where the rings pass (the UEF's: its hex, above)
   float hitLines = 0, crackle = 1, glyph = 0;
   int faction = info.w > 0.5 ? 0 : int(-info.w - 0.5);
-  [branch] if (faction == 1) hitLines = AeonPattern(n, sphere.w);
+  const bool aeonNew = faction == 1 && shellGlint.w > 0.5;  // [aeondomes]
+  if (aeonNew) lean *= 0.35;  // (its rings are light on water; what is behind bent only a little)
+  [branch] if (aeonNew) hitLines = AeonWater(n, sphere.w);
+  else if (faction == 1) hitLines = AeonPattern(n, sphere.w);
   else if (faction == 2) hitLines = CybranPattern(n, sphere.w, crackle);
   else if (faction == 3) glyph = SeraphimPattern(n);
   float rim = pow(1 - nDotV, 3);
@@ -403,6 +434,14 @@ float4 LitShell(VOut i, float3 n, float3 v) {
                         lines * drizzle * 0.35 * (tint * 0.6 + 0.4));
   // [hitpatterns] (light along its own lines where a hit's rings pass and where it struck; faint at rest, toward the rim)
   glow += tint * (hitLines * ((h * 3.2 * frameInfo.w + flare * 3.5) * crackle * on + 0.05 * rim * night) + glyph * 1.6 * tint) * (tint * 0.5 + 0.5);
+  [branch] if (aeonNew) {  // [aeondomes] in its own pale green, whiter where the front is; a short bright spot where it struck
+    float ring, wet, spot;
+    AeonRings(n, sphere.w, ring, wet, spot);
+    float up = saturate(ring);
+    float3 ringed = lerp(float3(0.35, 1.0, 0.75), float3(0.85, 1.0, 0.95), up * up);
+    glow = tint * spark * 4 + lines * drizzle * 0.35 * (tint * 0.6 + 0.4) + ringed * (ring * 1.15 * frameInfo.w + hitLines * (ring * 1.9 + wet * 2.1) * frameInfo.w + wet * 0.12 + spot * 5) * on * lerp(0.45, 1, dark) +
+           float3(0.35, 1.0, 0.75) * (hitLines * (shellGlint.w - 1) * 0.16 * (0.35 + 0.65 * rim) * night);
+  }
   glow *= 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
   // the world's light on it
   float shadow = SunShadow(i.world, N) * CloudShadow(i.world);
@@ -426,6 +465,12 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // ([shellglint] less of it, and none while the sun is low: its warm disc read as a lamp hanging over each dome)
   float glintOn = shellGlint.x * (shellGlint.y > 0.5 ? 1 : smoothstep(0.3, 0.55, sunDirection.y));
   float3 glint = sun * shadow * nDotL * glintF * (pow(nDotH, 4000) * 90 + pow(nDotH, 160) * 0.08) * glintOn;
+  // [aeondomes] (on its smooth shell the sun's image was a hard white ball: a wide sheen, broken by the light flowing over it;
+  // and its mirrored sky, in a fine noise, gave violet specks near the ground: in its own colour)
+  [branch] if (aeonNew) {
+    glint = sun * shadow * nDotL * glintF * pow(nDotH, 40) * 0.25 * (0.25 + 1.5 * hitLines) * glintOn;
+    base = dot(base, float3(0.2126, 0.7152, 0.0722)) * float3(0.5, 1.12, 0.92);
+  }
   float3 small = SmallLights(i.world, N, v, tint * (0.02 + 0.2 * lines), float3(0.04, 0.04, 0.04), 0.0016, 0.1, nDotV + 1e-4);
   // (its lines a little lit, as a thing: the sunlit side brighter than the shaded)
   float3 lit = lines * tint * (sun * nDotL * shadow * 0.06 + SkyAmbient(N) * 0.08);
@@ -713,6 +758,14 @@ void EnergyShields::AddBubble(const Model* model, const Mat4& world, bool hex) {
   bubbles_.push_back(b);
 }
 
+bool EnergyShields::AeonAt(Vec3 at) const {
+  const Bubble* best = nullptr;
+  float nearest = 1e30f;
+  for (const Bubble& b : bubbles_)
+    if (const float d = Length(b.origin - at); d < std::max(1.0f, b.radius * 0.75f) && d < nearest) nearest = d, best = &b;
+  return best && !best->hex && best->model->lods[0].faction == 1;
+}
+
 void EnergyShields::AddHit(Vec3 at, Vec3 toward, float age) {
   if (age < 0) return;
   hits_.push_back({at, toward, age});
@@ -801,6 +854,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[12] = groundWidth_, look[13] = groundHeight_, look[14] = ground ? groundUnit_ : 0.0f, look[15] = 0.15f;
   look[16] = std::max(sunGlint, 0.0f), look[17] = lowSunGlint ? 1.0f : 0.0f;  // [shellglint]
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
+  look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
   return true;
 }
 

@@ -37,6 +37,23 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 105. To the ui: the Aeon's build look as a player's option (2026-12-22; with the merge of aeonbuild; nothing breaks without it)
+
+Chris, this morning: "blue is better" and "Have gold as a option too I like it as well"; of the new domes: "Yeah new one it is that
+one is nice". The same call as request 104's: `WorldPicture::SetNewLook(look, value)`, any time, in a running game too.
+
+| Row | Key | Choices -> value | Text |
+|---|---|---|---|
+| Aeon Construction | `remaster_aeon_build` | Blue 1 (default), Gold 2, Earlier 0 -> `kAeonBuild` | "How Aeon units and buildings take shape: liquid that climbs up from its pool and hardens plate by plate, in blue or gold; Earlier: gold metal that hardens from the foot up. Needs the remastered Battle Effects (without them everything is built as in the original game)." |
+
+Greyed out where the remastered build look is off (it is part of Battle Effects). No level of the presets changes it: a matter of
+taste, not of speed. The preset Off (the original look) draws none of it, whatever the value.
+
+No row, on purpose: `kAeonDomes` (the Aeon's shield domes: on, part of Energy Shields, off with them). A console word is enough.
+
+It takes no memory of its own worth counting. The row can go in at once: without the merge of `aeonbuild` the two names do not exist,
+so please build it on that branch or after the merge.
+
 ## 104. To the ui: the looks of 22 December as player's options (2026-12-22; with the merge of night21 if you can; nothing breaks without it)
 
 Chris, this morning, of the page with their pictures: "100% we using all of that". They are ON in the renderer from the merge on.

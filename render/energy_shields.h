@@ -98,6 +98,12 @@ class EnergyShields {
   // a ring running out from each, more of them the harder it rains (energy_shields.cpp, RainHits). False: the shimmer all
   // over the upper side, as on 2026-11-03 (viewer --energy-rain all). (With rainShimmer 0, as Classic1028, neither.)
   bool rainFromHits = true;
+  // [aeondomes] (Chris, 2026-12-22) the Aeon's domes: light flowing over them as on moving water, in place of their seams
+  // (`aeonFlow`: how strong at rest), a hit's rings in their own colour. AeonAt: whether the bubble a flash at that place
+  // belongs to is one of theirs (the flash's own disc is then left out). False: as before.
+  bool aeonDomes = false;
+  float aeonFlow = 0.3f;
+  bool AeonAt(Vec3 at) const;
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;

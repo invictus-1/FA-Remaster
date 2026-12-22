@@ -37,6 +37,7 @@ class Ribbons {
   // Beams and trails read the remastered effects' files where there are some (effect_files.h);
   // false: always the game's. The world sets it from its effects look.
   bool remastered = true;
+  bool aeonBuild = false, aeonGold = false;  // [aeonbuild] (World::aeonBuild: the Aeon's build beams of the newer look, AeonNewFile)
 
   // A beam of that blueprint ("/effects/emitters/x_beam_01_emit.bp") from `start` to `end`, for
   // this frame. False when the blueprint cannot be read (reported once).
@@ -209,7 +210,7 @@ class Ribbons {
   // every beam is asked for each frame (Beam, BeamAlong, Glows), and making the key each time (the path made plain, the
   // look and faction added) took about a microsecond: some 1 ms a frame with a late game's 1,300 beams. The kinds are never
   // forgotten, so a pointer kept stays good.
-  std::unordered_map<std::string, std::unordered_map<std::string, const Kind*>> quick_[2];
+  std::unordered_map<std::string, std::unordered_map<std::string, const Kind*>> quick_[4];  // (by look: the original's, the remaster's, with the Aeon's build look, that in gold)
   Kind plain_;
   struct PendingBeam {
     const Kind* kind;

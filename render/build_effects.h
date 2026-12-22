@@ -31,6 +31,9 @@
 //         pool it rises from too, so the two are one), its surface flowing (ripples running over it, a faint warm light
 //         of its own), and it sets from the foot up over the last two fifths with a pale blue seam where it sets (the
 //         game's Aeon build glows are blue), in place of all of it setting at once.
+//         [aeonbuild] The newer look (World::aeonBuild, 2026-12-22): the unit at its place and size from the start, the liquid
+//         climbing its real surface as threads that close into a skin, plates setting out of it one by one from the foot
+//         up; its pool a flat puddle with rings running over it (as it was: a dome as high as the unit, which hid it).
 //       Seraphim: growing from a quarter of its size, dark and lit from within, as before; the light is a net of slow
 //         flowing veins (stronger toward the outline), and the surface takes over through a dissolving front with a
 //         bright rim, in place of a plain cross-fade.
@@ -97,6 +100,8 @@ class BuildEffects {
   int beams = 0, lit = 0, thrown = 0;
   // Tuning: how bright a beam's light is, how many sparks a beam end throws (1: as tuned).
   float lightStrength = 1, sparkRate = 1;
+  bool aeonBuild = false;  // [aeonbuild] (World::aeonBuild: an Aeon's stands at its place and size from the start)
+  bool aeonGold = false;   // (its liquid in gold: the beams' light with it)
 
   static constexpr int kSide = 64;                // the sparks' state is kSide x kSide
   static constexpr int kCapacity = kSide * kSide;  // sparks alive at most

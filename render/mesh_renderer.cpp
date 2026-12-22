@@ -146,6 +146,12 @@ cbuffer MeshKind : register(b3) {
                   // four a row); 0: none. [glitches] y: 1 = a building's see-through ghost (SeeThroughGhost); z: 1 = the
                   // remastered quantum gate's field (remasteredGate), [proplooks] 2 and more = a prop's colours changed (kind4.yzw; prop_looks.h); [bakeddebris] w: 1 = a baked death's chunks
                   // (ModelLod::heatMask: the heat mask in the second texture coordinates' u, the normal map on the first)
+#if defined(REMASTERED_BUILD) && !defined(PLANTS)
+  // [aeonbuild] (build_effects.cpp, AeonBuildSolid) x: 1 and more = the Aeon's newer build look (what is over 1: the pool's
+  // rings' weight), y: 0 pale blue .. 1 gold, z: a plate's size in world units (the pool: its radius in heights of its
+  // mesh), w: 1 / the unit's height in world units; the second's x: the threads' weight, y: the plates' edges'
+  float4 aeonBuild, aeonBuildMore;
+#endif
 #ifdef UNIT_LOOK
   float4 unitLook[61];  // [unitlook] (unit_look.h, UnitLookDraw; never with PLANTS)
 #endif
@@ -264,6 +270,9 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.shape = float3(p.x, p.y - kind3.z, p.z) * kind3.w;
   [branch] if (n.color.a < 0.999 && kind.z < 0.5) {  // a unit under construction
     int whose = int(kind2.x + 0.5);
+#ifdef REMASTERED_BUILD
+    if (whose == 1 && aeonBuild.x > 0.5) whose = 0;  // ([aeonbuild] at its place and size)
+#endif
     if (whose == 1) {  // Aeon: out of the ground, a little smaller at first
       p.xyz *= max(0.75, n.color.a);
       p.y -= 0.8 * (1 - min(1, 1.25 * n.color.a)) / kind3.w;  // (its top shows from the start)
@@ -271,6 +280,16 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
       p.xyz *= 0.25 + 0.75 * n.color.a;
     }
   }
+#ifdef REMASTERED_BUILD
+  [branch] if (kind4.x > 1.5 && kind2.w < 0.5 && kind.y < 0.5 && aeonBuild.x > 0.5) {  // ([aeonbuild] the pool lies flat)
+    float2 out2 = o.shape.xz / max(aeonBuild.z, 1e-3);  // (a flat drop: level, its edge lower all round, a little above the ground so that a slope does not cut it)
+    float r2 = saturate(dot(out2, out2));
+    p.y = (0.055 * sqrt(1 - r2) + 0.012) / kind3.w;
+    normal = normalize(float3(out2.x, 1, out2.y) * float3(0.12 * r2 * r2, 1, 0.12 * r2 * r2));
+    float turn = atan2(out2.y, out2.x + 1e-5);  // (its outline alive, not a turned disc's)
+    p.xz *= 1 + r2 * (0.045 * sin(turn * 3 + time * 0.9 + n.row0.w) + 0.03 * sin(turn * 5 - time * 1.3 + n.row2.w));
+  }
+#endif
   o.world = float3(dot(n.row0, p), dot(n.row1, p), dot(n.row2, p));
   [branch] if (kind3.x > 0) {
     // the wind: the higher on the model, the farther it is carried; every tree on its own beat (by
@@ -444,7 +463,7 @@ float BuildSolid(int faction, float f, float3 shape, out float3 work) {
 }
 #ifdef REMASTERED_BUILD
 // (buildfx: the remastered build look's in its place, build_effects.h, kBuildShaderBlock; with the place on the model at rest)
-#define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, work)
+#define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, aeonBuild, aeonBuildMore, work)
 #endif
 
 // [foliage] Foliage right at the eye (a cinematic camera low among trees, cinecam.h): its cards would fill the screen
@@ -525,7 +544,15 @@ void ShadowPS(VOut i) {
 #endif
   if (i.color.a < 0.999 && kind.z < 0.5 && kind2.w < 0.5) {
     float3 work;
-    clip(BuildSolid(int(kind2.x + 0.5), i.color.a, i.shape, work) - 0.5);
+    float there = 0.5;
+#ifdef REMASTERED_BUILD
+    aeonHolesOnly = true;
+#endif
+    buildStill = i.tint.x < -2.5 ? 1 : 0;  // ([fogbuild] as Shade's: the same holes)
+#ifdef REMASTERED_BUILD
+    if (kind2.x > 0.5 && kind2.x < 1.5 && aeonBuild.x > 0.5) there = 0;  // ([aeonbuild] its liquid skin throws a shadow)
+#endif
+    clip(BuildSolid(int(kind2.x + 0.5), i.color.a, i.shape, work) - there);
   }
 }
 
@@ -546,6 +573,10 @@ float4 DepthPS(VOut i) : SV_Target {
 #endif
   if (min(i.color.a, 1) < 0.999 && kind.z < 0.5 && kind2.w < 0.5) {
     float3 work;
+#ifdef REMASTERED_BUILD
+    aeonHolesOnly = true;
+#endif
+    buildStill = i.tint.x < -2.5 ? 1 : 0;  // ([fogbuild] as Shade's: the same holes)
     clip(BuildSolid(int(kind2.x + 0.5), min(i.color.a, 1), i.shape, work));
   }
   return float4(0, 0, 0, cover);
@@ -1028,7 +1059,11 @@ float4 Shade(VOut i, bool front) {
     work *= falling.w > 0 ? falling.w : 1;  // (less to an eye opened for the night)
     // (a lattice's line: its own light and nothing else)
     if (solid <= 0 && faction != 1 && faction != 3) return float4(look > 0.5 ? work * 2 : saturate(work), look > 0.5 ? 1 : 0.01);
-    teamMask *= saturate((i.color.a - 0.9) * 10);
+    float painted = saturate((i.color.a - 0.9) * 10);
+#ifdef REMASTERED_BUILD
+    if (faction == 1 && aeonBuild.x > 0.5) painted = 1;  // ([aeonbuild] each plate sets in its army's colour)
+#endif
+    teamMask *= painted;
     if (faction == 3) albedo.a = teamMask;
     else spec.a = teamMask;
     built = faction == 3 ? lerp(0.35, 1, solid) : 1;
@@ -1120,7 +1155,26 @@ float4 Shade(VOut i, bool front) {
       // unit rising out of it, so the two are one liquid by day and by night (the light dimmed with the night as the
       // game's glowing effects are, or the eye opened for the night sees a flat yellow disc); build_effects.h)
       base = float3(1.0, 0.74, 0.33);
+      [branch] if (aeonBuild.x > 0.5) {  // [aeonbuild] a flat pool with rings running over it
+        base = lerp(float3(0.6, 0.77, 0.9), float3(1.0, 0.57, 0.14), aeonBuild.y);
+        roughness = 0.08;
+        float2 at = i.shape.xz / max(aeonBuild.z, 1e-3);
+        float r = length(at);
+        float thin = smoothstep(0.86, 1, r);  // (toward its edge thinner, the wet ground through it, with a fine line of light)
+        base *= 1 - 0.5 * thin;
+        metallic = lerp(1, 0.8, aeonBuild.y);
+        float2 lean = AeonPoolLean(at, aeonBuild.x - 1);
+        float3 slow = i.world * 1.3 + float3(0, time * 0.25, 0);
+        lean += (float2(CloudNoise(slow), CloudNoise(slow + 17.1)) - 0.5) * 0.22;
+        // (its flowing lines are the game's own surface's; no steeper than what still mirrors the sky: past that the ground's
+        // grey comes up with a hard edge, a pixel wide)
+        float2 tilt = N.xz / max(N.y, 0.25) + lean;
+        tilt *= 0.3 / (0.3 + length(tilt) * 0.55);
+        N = normalize(float3(tilt.x, 1, tilt.y));
+        mirrorMask = 0x0e;  // (ground, water and what is solid; not leaves: a ray takes them by chance, black specks in so smooth a mirror)
+      }
       emission = base * (0.06 * (falling.w > 0 ? falling.w : 1));
+      [branch] if (aeonBuild.x > 0.5) emission *= 1 + 9 * saturate(1 - abs(length(i.shape.xz) / max(aeonBuild.z, 1e-3) - 0.965) / 0.012);
 #endif
     } else if (kind4.x > 0.5) {  // wreckage: most of its colour gone, dark where the soot is thick with a little rust, dull
       float grey = dot(base, float3(0.3, 0.6, 0.1));
@@ -1142,7 +1196,7 @@ float4 Shade(VOut i, bool front) {
 #endif
     if (building) {
 #ifdef REMASTERED_BUILD
-      RemasteredBuildSurface(faction, solid, i.rest, edge, N, base, metallic, roughness, emission, work);  // (buildfx: build_effects.h)
+      RemasteredBuildSurface(faction, solid, i.rest, i.shape.y, edge, aeonBuild, N, base, metallic, roughness, emission, work);  // (buildfx: build_effects.h)
 #else
       if (faction == 1) {  // Aeon: liquid metal that sets
         base = lerp(float3(0.72, 0.75, 0.78), base, solid);
@@ -3073,7 +3127,17 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       to.SetTexture(20, u.normal ? u.normal : warpPatterns_);
       to.SetTexture(21, u.arh ? u.arh : warpPatterns_);
     } else {
-      to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : reacts ? 40 : 32)));
+      const bool builds = remasteredBuild && buildMade_ > 0 && !bends && !reacts && !sinks;  // [aeonbuild]
+      if (builds && aeonBuild) {
+        const Model* of = items_[at].entry->model;
+        const Vec3 size = (of->boundsMax - of->boundsMin) * of->scale;
+        kind[32] = 1 + std::max(aeonRings, 0.0f), kind[33] = std::clamp(aeonTint, 0.0f, 1.0f);
+        kind[34] = lod->chrome ? std::max(of->boundsMax.x, of->boundsMax.z) / std::max(of->boundsMax.y - of->boundsMin.y, 1e-3f)
+                               : std::clamp(std::cbrt(std::max(size.x * size.y * size.z, 1e-6f)) * 0.2f, 0.08f, 1.1f) * std::max(aeonPlates, 0.1f);
+        kind[35] = 1 / std::max(size.y, 1e-3f);
+        kind[36] = std::max(aeonVeins, 0.0f), kind[37] = std::max(aeonEdge, 0.0f);
+      }
+      to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : reacts || builds ? 40 : 32)));
     }
     to.SetTexture(0, lod->albedo);
     if (!shadowPass) {

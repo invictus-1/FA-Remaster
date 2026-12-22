@@ -840,6 +840,8 @@ float Particles::Random() {
 }
 
 const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std::string& faction) {
+  if (remastered && (aeonBuild || aeonDomes))  // [aeonbuild]
+    if (const std::string made = AeonNewFile(*vfs_, path, faction, aeonBuild, aeonDomes, aeonGold); !made.empty()) return Blueprint(made, std::string());
   // (each look its own: the remastered one may take a remastered texture for the game's blueprint;
   // and in it a faction its own blueprint where the visuals track has made one - where it has not, the
   // faction plays the same blueprint as no faction)
@@ -877,6 +879,7 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
   }
   const std::string file = own ? FactionEffectFile(path, faction) : moho::Vfs::Normalize(EffectFile(*vfs_, path, remastered));
   bp->ours = file.starts_with(kRemasteredEffects);
+  bp->aeonPool = file.find("/build_new") != std::string::npos && file.find("/aeon_being_built_") != std::string::npos;  // [aeonbuild]
   auto text = vfs_->ReadFile(file);
   BpValue v;
   if (!text || !ReadBlueprintFile(*text, &v)) {
@@ -1182,7 +1185,13 @@ void Particles::Emit(Emitter* emitter, int tick) {
     return value + (Random() - 0.5f) * spread;
   };
   const float share = bp.keepAtLowQuality ? 1.0f : std::clamp(quality, 0.0f, 1.0f);
-  const float wanted = std::max(0.0f, read(bp.emitRate)) * share + emitter->carry;
+  float pool = 1;
+  if (bp.aeonPool && aeonPoolLeft) {  // [aeonbuild] (below 0: the look was switched off in the running game, and its drops end)
+    pool = aeonPoolLeft(emitter->position);
+    if (pool >= 0) pool = emitter->aeonLeft = std::min(emitter->aeonLeft, pool);
+    else pool = 0;
+  }
+  const float wanted = std::max(0.0f, read(bp.emitRate)) * share * pool * pool + emitter->carry;
   const int count = static_cast<int>(wanted);
   emitter->carry = wanted - static_cast<float>(count);
   const double tickStart = emitter->started + static_cast<double>(tick) * kTick;
@@ -1198,8 +1207,10 @@ void Particles::Emit(Emitter* emitter, int tick) {
     // (a level disc, denser toward the middle)
     // ([emitahead] with it: thrown from where the emitter is, and moved to where it is at the birth: Release)
     const Vec3 origin = bp.interpolateEmission && !emitAhead ? Lerp(emitter->positionBefore, emitter->position, fraction) : emitter->position;
-    Vec3 position = origin + Rotate(emitter->orientation, Vec3{read(bp.xPos), read(bp.yPos), read(bp.zPos)} * scale);
-    const float disc = read(bp.size) * scale;
+    Vec3 place{read(bp.xPos), read(bp.yPos), read(bp.zPos)};
+    place.x *= pool, place.z *= pool;
+    Vec3 position = origin + Rotate(emitter->orientation, place * scale);
+    const float disc = read(bp.size) * scale * pool;
     if (disc != 0) {
       const Vec3 way = Normalize(Vec3{Random() - 0.5f, 0, Random() - 0.5f});
       position += way * ((Random() - 0.5f) * disc);

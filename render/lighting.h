@@ -786,6 +786,8 @@ float3 LeafLight(float3 albedo, float through, float3 world, float shadow, float
 
 // [puddlesun] The roughness the sun's highlight takes on still water on the ground at the least (ModernLight, below).
 static const float kStillSun = 0.35;
+// [aeonbuild] What the mirrored ray meets (ModernLight; ray_scene.h's masks): everything, unless the shader sets it.
+static uint mirrorMask = 0xff;
 // The modern light on a surface. `albedo` is linear; `occlusion` dims the sky's light (1: open).
 // Returns linear colour, unbounded.
 float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusion, float3 emission, float3 N, float3 world, float shadow) {
@@ -1059,7 +1061,7 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
     uint seed = RayHash(asuint(world.x * 37.0) ^ RayHash(asuint(world.z * 53.0) + asuint(world.y)));
     RayHit hit;
     float3 traced = skySpecular;
-    if (RayTrace(world + N * 0.05, R, 0.02, rayEffects.y, 0xff, seed, hit)) {
+    if (RayTrace(world + N * 0.05, R, 0.02, rayEffects.y, mirrorMask, seed, hit)) {
       float3 p = world + R * hit.t, hitAlbedo, n;
       RaySurfaceAt(hit, p, R, rayEffects.zw, hitAlbedo, n);
       traced = RayLitAt(p, n, hitAlbedo, seed, 8) / max(modern.y, 1e-4);  // (8 of the small lights at most: all would be dear)

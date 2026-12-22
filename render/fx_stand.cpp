@@ -860,6 +860,7 @@ void FxStand::Update(World& world, double now, Vec3 right, const std::function<f
     } else {  // (the units the stand draws itself, below: the world draws a game's units with their symbols and bars)
       world.PressGround(entities_->Current());  // (deep tracks: as a game's units press the ground)
       Frame drawn = entities_->Current();
+      world.TellBuilds(drawn);  // [aeonbuild]
       drawn.units.clear();
       drawn.bones.clear();
       world.AddFrame(drawn, {});

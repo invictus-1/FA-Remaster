@@ -164,7 +164,7 @@ struct WorldPicture::Impl {
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
   int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
   // [newlooks] SetNewLook, in NewLook's order (0: off): all on but the deep sea
-  std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{1, 1, 1, 1, 1, 0, 1};
+  std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{1, 1, 1, 1, 1, 0, 1, 1, 1};
   // [bgload] the bundles' values as set now, and set on a world (also on one being opened behind on its own thread: BeginMap)
   struct Bundles {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
@@ -237,6 +237,9 @@ struct WorldPicture::Impl {
       w.bounceSky = look(NewLook::kBounceSky) > 0;
       w.slopeRelief = look(NewLook::kSlopeRelief) > 0;
       w.cardRound = look(NewLook::kRoundSmoke) > 0;
+      w.aeonBuild = look(NewLook::kAeonBuild) > 0;
+      w.meshes.aeonTint = look(NewLook::kAeonBuild) > 1 ? 1.0f : 0.0f;
+      w.energy.aeonDomes = look(NewLook::kAeonDomes) > 0;
     }
     // [lightproto] Astra's lighting prototype (cinematic.h): hers, the sky from tables (as the viewer's --cinematic) and her
     // air, which shows where the air does (the Atmosphere); ours (0), the air as made. (After the atmosphere's bundle above.)

@@ -454,6 +454,10 @@
 // --blast-test n[,radius]  with --blasts (or --blast-waves, --blast-dust): blasts at random round where the camera starts
 //           (within radius, 40), of sizes 0.5 to 4, one after another so that about n are under way at once: to see and
 //           time many at once
+// --aeon-build new|today  [aeonbuild] the Aeon's newer build look (World::aeonBuild), with --remastered-build, which it
+//           turns on; --aeon-build-look name=value,...: tint (0 pale blue .. 1 gold), veins, edge, rings, plates (1 each)
+// --dome-flow n  [aeondomes] the Aeon's domes with light flowing over them (0.3), --dome-rings 1 and a hit's rings in their own
+//           colour, no violet disc; either turns both looks on, and the energy shields
 // --remastered-build  the remastered build look (build_effects.h, World::remasteredBuild; modern look with the remastered
 //           effects): build beams light what they work on, sparks fly from where they meet it and bounce off what the
 //           picture shows, units under construction take a better build shimmer of their faction's (with --fx-build)
@@ -1343,6 +1347,9 @@ struct Options {
   float bushSpacing = 0.9f;
   std::string bushKind = "bush";
   bool remasteredBuild = false;         // --remastered-build
+  bool aeonBuild = false;               // [aeonbuild] --aeon-build
+  std::string aeonBuildLook;            // --aeon-build-look
+  float domeFlow = 0, domeRings = 0;    // [aeondomes] --dome-flow, --dome-rings
   bool realExhausts = false;            // --exhausts (unitsfx)
   float exhaustTune[3] = {1, 1, 1};     // --exhaust-tune (unitsfx)
   std::vector<std::string> groundKind;  // --ground-kind
@@ -2365,6 +2372,10 @@ bool ParseOptions(int argc, char** argv, Options* o) {
         o->fx.buildUnit = w;
       }
     } else if (a == "--fx-build-seconds") o->fx.buildSeconds = std::max(0.0f, static_cast<float>(atof(v)));
+    else if (a == "--aeon-build") o->aeonBuild = std::string(v) == "new", o->remasteredBuild |= o->aeonBuild;  // [aeonbuild]
+    else if (a == "--aeon-build-look") o->aeonBuildLook = v;
+    else if (a == "--dome-flow") o->domeFlow = static_cast<float>(atof(v)), o->energyShields |= o->domeFlow > 0;  // [aeondomes]
+    else if (a == "--dome-rings") o->domeRings = static_cast<float>(atof(v)), o->energyShields |= o->domeRings > 0;
     else if (a == "--fx-build-side") o->fx.buildSide = static_cast<float>(atof(v));  // (buildfx)
     else if (a == "--fx-build-count") o->fx.buildCount = std::clamp(atoi(v), 1, 32);  // (buildfx)
     else if (a == "--fx-fire" || a == "--fx-manual") {  // --fx-fire <unit>[,label...] [label ...]; --fx-manual <label>[,label...]
@@ -2987,6 +2998,8 @@ int main(int argc, char** argv) {
     picture.SetNewLook(Look::kShallowLight, opt.bedLight);
     picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
     picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
+    picture.SetNewLook(Look::kAeonBuild, !opt.aeonBuild ? 0 : opt.aeonBuildLook.find("tint=1") != std::string::npos ? 2 : 1);
+    picture.SetNewLook(Look::kAeonDomes, opt.domeFlow > 0 || opt.domeRings > 0);
     picture.SetNewLook(Look::kDeepSea, opt.deepSea);
     picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
   }
@@ -3472,6 +3485,18 @@ int main(int argc, char** argv) {
     if (opt.hotSmoke <= 0) world.heat.smokeEmitter.clear();
   }
   world.remasteredBuild = opt.remasteredBuild;
+  world.aeonBuild = opt.aeonBuild;  // [aeonbuild]
+  for (size_t at = 0; at < opt.aeonBuildLook.size();) {
+    const size_t end = std::min(opt.aeonBuildLook.find(',', at), opt.aeonBuildLook.size()), eq = opt.aeonBuildLook.find('=', at);
+    if (eq >= end) break;
+    const std::string name = opt.aeonBuildLook.substr(at, eq - at);
+    const float v = static_cast<float>(atof(opt.aeonBuildLook.c_str() + eq + 1));
+    MeshRenderer& m = world.meshes;
+    (name == "tint" ? m.aeonTint : name == "veins" ? m.aeonVeins : name == "edge" ? m.aeonEdge : name == "rings" ? m.aeonRings : m.aeonPlates) = v;
+    at = end + 1;
+  }
+  world.energy.aeonDomes = opt.domeFlow > 0 || opt.domeRings > 0;  // [aeondomes]
+  world.energy.aeonFlow = opt.domeFlow;
   world.realExhausts = opt.realExhausts;  // (unitsfx)
   world.exhausts.brightness = opt.exhaustTune[0];
   world.exhausts.lightStrength = opt.exhaustTune[1];

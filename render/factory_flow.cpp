@@ -726,8 +726,8 @@ float Refit16(VOut i) {
   }
 )hlsl",
      How::After, false},
-    {"#define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, work)\n",
-     "#define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, i.panel, work)  // [factoryflow]\n", How::Replace, false},
+    {"#define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, aeonBuild, aeonBuildMore, work)\n",
+     "#define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, i.panel, aeonBuild, aeonBuildMore, work)  // [factoryflow]\n", How::Replace, false},
     {"void ShadowPS(VOut i) {", "  float frontier = Refit16(i);  // [factoryflow]\n", How::After, false},
     {"float4 DepthPS(VOut i) : SV_Target {", "  float frontier = Refit16(i);  // [factoryflow]\n", How::After, false},
     {"float4 Shade(VOut i, bool front) {", "  float frontier = Refit16(i);  // [factoryflow]\n", How::After, false},
@@ -750,8 +750,8 @@ float Refit16(VOut i) {
     {"    float3 lit = ModernLight(base, metallic, roughness, occlusion, emission", "    emission += frontier * float3(2, .17, .025);  // [factoryflow] (the cut's edge glows)\n",
      How::Before, false},
     // the remastered build look's (build_effects.cpp)
-    {"float RemasteredBuildSolid(int faction, float f, float3 shape, float3 rest, out float3 work) {\n",
-     "float RemasteredBuildSolid(int faction, float f, float3 shape, float3 rest, float panel, out float3 work) {  // [factoryflow] (panel)\n", How::Replace, true},
+    {"float RemasteredBuildSolid(int faction, float f, float3 shape, float3 rest, float4 aeonLook, float4 aeonMore, out float3 work) {\n",
+     "float RemasteredBuildSolid(int faction, float f, float3 shape, float3 rest, float panel, float4 aeonLook, float4 aeonMore, out float3 work) {  // [factoryflow] (panel)\n", How::Replace, true},
     {"    float since = f * 1.08 - CloudHash(floor(cp) + 3.1);", R"hlsl(    if(panel>=0){  // [factoryflow] a tagged plate: welded in at its own time (the section reveal), its lines traced before
       float weld = f-panel-.045*saturate(shape.y);
       float spark=1-smoothstep(.0,.009,abs(weld));

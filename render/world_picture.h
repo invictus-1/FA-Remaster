@@ -569,6 +569,8 @@ class WorldPicture {
     kSlopeRelief,    // the ground's small shapes keep their form on steep slopes (World::slopeRelief)
     kDeepSea,        // the open sea's gusts, slicks and light through crests (Water::deepSea): with that ocean. OFF: not yet shown to him
     kRoundSmoke,     // smoke cut off at its picture's sides fades toward a circle (World::cardRound): with SetSmokeEdgeFade
+    kAeonBuild,      // the Aeon's build look: 0 our earlier remaster of it (the game's own is the effects' build look off), 1 pale blue, 2 gold (World::aeonBuild)
+    kAeonDomes,      // the Aeon's domes with light flowing over them, rings where they are hit: with the Energy Shields
     kCount
   };
   void SetNewLook(NewLook look, int value);

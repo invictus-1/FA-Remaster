@@ -207,7 +207,7 @@ bool Ribbons::Glows(const std::string& blueprint, std::string* rampPath, Vec3* c
 
 const Ribbons::Kind* Ribbons::Blueprint(const std::string& path, const std::string& faction) {
   // [zoomhitch] (asked again with the same path, faction and look: the answer kept, without making its key afresh)
-  std::unordered_map<std::string, const Kind*>& quick = quick_[remastered ? 1 : 0][path];
+  std::unordered_map<std::string, const Kind*>& quick = quick_[!remastered ? 0 : !aeonBuild ? 1 : aeonGold ? 3 : 2][path];
   if (auto there = quick.find(faction); there != quick.end()) return there->second;
   const Kind* found = ReadKind(path, faction);
   quick.emplace(faction, found);
@@ -251,6 +251,8 @@ void Ribbons::SetTries(const std::unordered_map<std::string, EffectTry>& tries) 
 }
 
 const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::string& faction) {
+  if (remastered && aeonBuild)  // [aeonbuild]
+    if (const std::string made = AeonNewFile(*vfs_, path, faction, true, false, aeonGold); !made.empty()) return ReadKind(made, std::string());
   // (a faction's own blueprint where the visuals track has made one, as Particles::Blueprint)
   std::string key = moho::Vfs::Normalize(path) + (remastered ? "|remastered" : "");
   bool own = false;
