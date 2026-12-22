@@ -1,3 +1,4 @@
+#include "held_off.h"  // [lean]
 #include "world.h"
 
 #include "cinematic.h"  // [setons77]
@@ -332,6 +333,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     terrain.mapPath = mapPath;  // (by which the remastered ground's remap.json is looked up)
     terrain.season = season;    // [seasons] (its materials, cover and mud read for it; its props below)
     seasonOpen_ = season;
+    terrain.lean = LeanSettings();  // [lean] (before their pipelines are made)
+    water.lean = !terrain.lean ? 0 : waterDetail || waterFxMirror ? 1 : 2;
     if (!terrain.Load(&map, &why)) {
       *error = "terrain: " + why;
       return false;
@@ -2425,6 +2428,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (!sidePicture) water.ClearAfloat();  // [floatfoam] (what floats listed anew for each view, AddFrame; a side picture drawn
                                             // without its own AddFrame keeps the frame's)
     water.ownEdgeBand = surroundEdgeBandWater > 0;  // [edgesea] (built into the water's pipelines: Water::KeepVariants)
+    if (haveMap_ && !sidePicture && !photoTiled) {  // [lean]
+      terrain.lean = LeanSettings() && !leanRefused_;
+      water.lean = !terrain.lean ? 0 : waterDetail || waterFxMirror ? 1 : 2;
+    }
+    if (!LeanSettings()) leanRefused_ = false;
     if (look == Look::Modern && haveMap_ && !sidePicture && !photoTiled) water.KeepLooks();  // [lookswap]
     if (ripplesOn) water.PrepareRipples();
     // (winter water's pipeline made while the option is on, before the first snow needs it)
@@ -2894,8 +2902,6 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   terrain.rainGround = rainGround;  // [rain ground] (likewise)
   terrain.snowGround = snowGround;  // [snow ground] (likewise, while snow lies; its drifts by the wind the dust drifts with)
   terrain.mattGrazing = groundMatt;  // [leftover] (likewise)
-  static const bool leanTrial = std::getenv("MOHO64_LEAN_GROUND") != nullptr;
-  terrain.lean = leanTrial;
   terrain.snowWind[0] = dust.wind[0];
   terrain.snowWind[1] = dust.wind[1];
   meshes.Begin();
@@ -5931,6 +5937,16 @@ void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string&
 // [hitches] (readAhead, world.h) Each frame: the next tiers' models and the pads' materials a step on (at most a texture or
 // a model each), and the pipelines a game wants later made the first frame their looks are on (each made once: after
 // that these are checks alone). As each look draws, so its pipeline is made here: with the same settings.
+bool World::LeanSettings() const {
+  static const bool never = [] {
+    const char* v = std::getenv("MOHO64_LEAN");
+    return v && *v == '0';
+  }();
+  const bool rays = RayShadersOn();
+  return !never && look == Look::Modern && inspect == 0 && !softShadows && !bounceLight && !bounceSoft && !(rays && (rayReflections || rayLightShadows)) &&
+         !leafLight && !smokeShadows && !volumetricFog && !driftingShadows && !screenLight && !volumetricClouds && !shadowMask && !skyTables;
+}
+
 void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
@@ -6725,6 +6741,11 @@ void World::Render() {
   lights.Bind();
   if (haveMap_) {
     Stage("ground");
+    if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
+      fprintf(stderr, "render: the lean ground and water are not used: something they leave out is on\n");
+      leanRefused_ = true;
+      terrain.lean = false;
+    }
     terrain.Draw(view);
     surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");

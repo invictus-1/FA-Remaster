@@ -1,7 +1,6 @@
 // The water surface of a map: one sheet at the water's elevation, coloured the way the original game's
 // high-quality water is, as far as this stage can (see water.cpp for what is still missing).
 #pragma once
-#include <cstdlib>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -27,6 +26,7 @@ class Water {
   // water as before): clear_water.h, its pieces by their bits (1 the shallows' optics, 2 the waves' net of light on
   // the bed, 4 the wind's lanes, 8 crossing waves; 15 all). Built into the modern pipelines (KeepVariants). Viewer --clear-water [bits].
   int clearWater = 15;
+  int lean = 0;  // [lean] (held_off.h; World::LeanSettings) 1: the modern water without what the settings have off; 2: nor its detail and the effects' mirror image; swapped as clearWater
   Water(gfx::Device* device, TextureCache* textures) : ripples(device), surf(device), ocean(device), device_(device), textures_(textures) {}
 
   // Ripples on the modern look's water (ripples.h; World::waterRipples): a splash at (x, z), `radius` world units
@@ -164,7 +164,7 @@ class Water {
   gfx::Pipeline modernRipples_;  // (the modern water reading the ripples' field: made the first time it is wanted)
   bool ripplesTried_ = false;
   int clearWaterBuilt_ = 15;  // [clearwater]
-  bool leanBuilt_ = std::getenv("MOHO64_LEAN_WATER") != nullptr;  // [lean] (trial)
+  int leanBuilt_ = 0;        // [lean]
   bool mirrorFineBuilt_ = true;  // [mirrorfine] (the mirror's way the modern pipelines were made with)
   bool ownEdgeBandBuilt_ = true;  // [edgesea] (and the edge's band)
   bool deepSeaBuilt_ = false;     // [deepsea]
@@ -179,10 +179,12 @@ class Water {
   struct Beside {
     bool asked = false;
     int clear = 15;
+    int lean = 0;
     gfx::Pipeline modern, ripples, winter[2], surf[8], ocean[32];
   } beside_;
   bool shown_ = false;      // (the modern water has been drawn: before that nothing stands in, and they are made at once)
-  int clearRefused_ = -1;   // (a clearWater whose shaders could not be made: not asked for again)
+  int clearRefused_ = -1;   // (a clearWater whose shaders could not be made: not asked for again; [lean] + 100 with lean)
+  int ClearKey() const { return clearWater + lean * 100; }
   template <class F> void EachBeside(F f);
   void DropBeside();
   void KeepClear();

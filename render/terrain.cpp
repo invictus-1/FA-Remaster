@@ -4154,7 +4154,7 @@ void Terrain::PrepareSnow() {
   // the pipelines the snow is drawn with: dry, and wet where the map has twins (Draw's `kind`), each with its matt variant
   const bool twins = twinsWanted && WetReady();
   for (int wet = 0; wet <= (twins ? 1 : 0); ++wet)
-    if (SnowPipeline(wet) && mattGrazing) MattVariant(snowPipeline_[wet]);
+    if (SnowPipeline(wet) && (mattGrazing || lean)) Ahead(snowPipeline_[wet], mattGrazing);
   if (heightTexture_ && ShelterPass()) ReadSnowMask();
   if (heightTexture_ && snowBake > 0) HollowPass();  // [snowbake] (made ahead too: no hitch at the first snow)
 }
@@ -4247,7 +4247,28 @@ gfx::Pipeline Terrain::LeanVariant(gfx::Pipeline of, bool matt) {  // [lean] (as
     leanPipeline_[m][k] = device_->CreatePipeline(pd, &error);
     if (!leanPipeline_[m][k]) fprintf(stderr, "render: the ground's lean shader cannot be made: %s\n", error.c_str());
   }
-  return k >= 0 && leanPipeline_[m][k] ? leanPipeline_[m][k] : matt ? MattVariant(of) : of;
+  return k >= 0 ? leanPipeline_[m][k] : gfx::Pipeline{};
+}
+
+gfx::Pipeline Terrain::GroundPipeline(gfx::Pipeline of, bool matt, bool leanNow) {
+  auto good = [&](gfx::Pipeline p) { return p && device_->PipelineReady(p) && device_->PipelineMade(p); };
+  const int m = matt ? 1 : 0;
+  // (the full ones without matt are always there; of the others, which are, by what has been asked for)
+  int k = 0;
+  const gfx::Pipeline all[6] = {pipeline_, parallaxPipeline_, morePipeline_[0], morePipeline_[1], snowPipeline_[0], snowPipeline_[1]};
+  while (k < 6 && all[k].id != of.id) ++k;
+  if (k == 6) return of;
+  const gfx::Pipeline full = matt ? mattPipeline_[k] : of, thin = leanPipeline_[m][k];
+  const gfx::Pipeline other = leanNow ? full : thin;
+  const bool beside = leanShown_ == (leanNow ? 0 : 1) && good(other);  // (a switch in a game, with something to draw with meanwhile)
+  if (beside) device_->BeginBackgroundPipelines();
+  gfx::Pipeline want = leanNow ? LeanVariant(of, matt) : matt ? MattVariant(of) : of;
+  if (beside) device_->EndBackgroundPipelines();
+  if (want && !device_->PipelineReady(want) && good(other)) return other;
+  if (!want || (device_->PipelineReady(want) && !device_->PipelineMade(want))) return matt ? MattVariant(of) : of;
+  if (leanNow && leanShown_ != 1) printf("render: the ground is drawn by its lean shaders (what the settings have off is left out of them)\n");
+  leanShown_ = leanNow ? 1 : 0;
+  return want;
 }
 
 gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
@@ -4433,7 +4454,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   const bool matt = !shadowPass && modern && mattGrazing;
   const gfx::Pipeline drawWith = shadowPass ? shadowPipeline_ : moreAll ? (snowLaid ? snowPipeline_[kind] : morePipeline_[kind]) : relief ? parallaxPipeline_ : pipeline_;
   const bool leanNow = lean && !shadowPass && HeldOff(view.constants);  // [lean]
-  device_->SetPipeline(leanNow ? LeanVariant(drawWith, matt) : matt ? MattVariant(drawWith) : drawWith);
+  device_->SetPipeline(shadowPass ? drawWith : GroundPipeline(drawWith, matt, leanNow));
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);
   device_->SetTexture(0, heightTexture_);
@@ -4495,7 +4516,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
     };
     draw(0, far);
     if (far < count) {
-      device_->SetPipeline(leanNow ? LeanVariant(morePipeline_[0], matt) : matt ? MattVariant(morePipeline_[0]) : morePipeline_[0]);  // [leftover] (matt)
+      device_->SetPipeline(GroundPipeline(morePipeline_[0], matt, leanNow));  // [leftover] (matt)
       device_->SetTexture(4, mudMask_);
       device_->SetTexture(5, textures_->Black());
       draw(far, count);

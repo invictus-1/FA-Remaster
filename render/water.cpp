@@ -1711,7 +1711,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
-  if (leanBuilt_) modern = WithCuts(WithHeldOff(modern), "MOHO64_CUT_WATER");
+  if (leanBuilt_) modern = WithCuts(WithHeldOff(modern, leanBuilt_ > 1), "MOHO64_CUT_WATER");
   const std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)
@@ -1767,9 +1767,9 @@ void Water::DropBeside() {
 // [lookswap] clearWater switched while the water is drawn: the variants there are, asked for with the new one; drawn as before
 // until every one is made, then all at once in their place.
 void Water::KeepClear() {
-  if (beside_.asked && beside_.clear != clearWater) DropBeside();
-  if (clearWater == clearWaterBuilt_ || clearWater == clearRefused_) return;
-  if (!beside_.asked) beside_.asked = true, beside_.clear = clearWater;
+  if (beside_.asked && (beside_.clear != clearWater || beside_.lean != lean)) DropBeside();
+  if ((clearWater == clearWaterBuilt_ && lean == leanBuilt_) || ClearKey() == clearRefused_) return;
+  if (!beside_.asked) beside_.asked = true, beside_.clear = clearWater, beside_.lean = lean;
   // (one a frame, of those drawn with now that have none beside: also one wanted for the first time since)
   std::string why;
   bool one = false, refused = false;
@@ -1777,11 +1777,14 @@ void Water::KeepClear() {
     if (one || !drawn || beside) return;
     one = true;
     const int was = clearWaterBuilt_;
+    const int wasLean = leanBuilt_;
     clearWaterBuilt_ = clearWater;  // (what ModernPipeline reads)
+    leanBuilt_ = lean;              // [lean]
     device_->BeginBackgroundPipelines();
     beside = make();
     device_->EndBackgroundPipelines();
     clearWaterBuilt_ = was;
+    leanBuilt_ = wasLean;
     refused = !beside;
   };
   want(modern_, beside_.modern, [&] { return ModernPipeline(false, &why); });
@@ -1797,7 +1800,7 @@ void Water::KeepClear() {
   EachBeside([&](gfx::Pipeline& p) { made = made && (!p || device_->PipelineMade(p)); });
   if (!made) {
     fprintf(stderr, "render: the water cannot be drawn with its looks changed (--clear-water %d): left as it is\n", clearWater);
-    clearRefused_ = clearWater;
+    clearRefused_ = ClearKey();
     DropBeside();
     return;
   }
@@ -1812,6 +1815,7 @@ void Water::KeepClear() {
   for (int k = 0; k < 8; ++k) take(modernSurf_[k], beside_.surf[k], &surfTried_[k]);
   for (int k = 0; k < 32; ++k) take(oceanPipes_[k], beside_.ocean[k], &oceanTried_[k]);
   clearWaterBuilt_ = beside_.clear;
+  leanBuilt_ = beside_.lean;
   beside_.asked = false;
 }
 
@@ -1819,7 +1823,7 @@ void Water::KeepClear() {
 void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   if (!modern_) return;
   const bool same = deepSea == deepSeaBuilt_ && bedLight == bedLightBuilt_ && mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
-  if (same && clearWater == clearWaterBuilt_ && !beside_.asked) return;
+  if (same && clearWater == clearWaterBuilt_ && lean == leanBuilt_ && !beside_.asked) return;
   if (same && shown_) {  // [lookswap]
     if (start) KeepClear();
     return;
@@ -1828,6 +1832,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_, wasDeep = deepSeaBuilt_, wasBed = bedLightBuilt_;
   const int wasGrain = mirrorGrainBuilt_;  // [mirrorgrain]
   const int wasClear = clearWaterBuilt_;   // [clearwater]
+  const bool wasLean = leanBuilt_;         // [lean]
   float wasFoot[6];
   std::copy(mirrorFootBuilt_, mirrorFootBuilt_ + 6, wasFoot);
   std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
@@ -1837,6 +1842,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   bedLightBuilt_ = bedLight;
   mirrorGrainBuilt_ = mirrorGrain;
   clearWaterBuilt_ = clearWater;
+  leanBuilt_ = lean;
   std::string why;
   gfx::Pipeline again = ModernPipeline(false, &why);
   if (!again) {
@@ -1847,6 +1853,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
     bedLight = bedLightBuilt_ = wasBed;
     mirrorGrain = mirrorGrainBuilt_ = wasGrain;
     clearWater = clearWaterBuilt_ = wasClear;
+    lean = leanBuilt_ = wasLean;
     std::copy(wasFoot, wasFoot + 6, mirrorFoot);
     std::copy(wasFoot, wasFoot + 6, mirrorFootBuilt_);
     return;
@@ -1959,6 +1966,7 @@ bool Water::Load(const MapData* map, std::string* error) {
     bedLightBuilt_ = bedLight;
     mirrorGrainBuilt_ = mirrorGrain;  // [mirrorgrain]
     clearWaterBuilt_ = clearWater;    // [clearwater]
+    leanBuilt_ = lean;                // [lean]
     std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
     pipeline_ = PlainPipeline(error);
     if (!pipeline_) return false;
