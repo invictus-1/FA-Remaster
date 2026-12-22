@@ -206,6 +206,14 @@ std::optional<FileStat> Stat(std::string_view path) {
   if (r.empty()) return std::nullopt;
   std::error_code ec;
   fs::path p = fs::u8path(r);
+#ifndef _WIN32
+  // (Resolve remembers where a file was: one deleted since, a saved game for example, is no longer there)
+  if (!fs::exists(p, ec)) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_resolveCache.erase(ToLower(CleanPath(path)));
+    return std::nullopt;
+  }
+#endif
   FileStat st;
   st.isFolder = fs::is_directory(p, ec);
   if (!st.isFolder) st.size = fs::file_size(p, ec);
