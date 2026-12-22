@@ -83,6 +83,8 @@ class Sky {
   // picture `mapSky` (a cube map; none: nothing is drawn, as before). `clouds`: volumetric clouds
   // (clouds.h, Clouds::Picture) laid over it in place of the layer of clouds the pass makes itself.
   void Draw(const View& view, const Camera& camera, const SkyLight& sky, gfx::Texture mapSky = {}, gfx::Texture clouds = {});
+  // [mapedge] The clouds under the horizon are laid later, over all that is drawn there (CloudZoom::Lay with `below`): the sky leaves them out.
+  bool cloudsBelowLater = false;
   // [starry] The starry night's share (World::starryNight): a deep night sky, many more stars, the band brighter and in
   // colour, a halo of moonlight round the moon, now and then a shooting star (0: the night sky as before).
   float starry = 1;

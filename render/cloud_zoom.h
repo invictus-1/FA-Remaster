@@ -49,7 +49,9 @@ class CloudZoom {
   Clouds::Zoom For(const Camera& camera, const Clouds& clouds, bool on) const;
   // Over the scene's colour (a pass of it begun, colour only): the clouds that lie before what was drawn, from the
   // clouds' picture of this frame (Clouds::Picture, when Clouds::Zoomed). `sceneDepth`: the scene's depth.
-  void Lay(const View& view, gfx::Texture clouds, gfx::Texture sceneDepth);
+  // [mapedge] `below`: also where nothing solid stands under the horizon (Sky::cloudsBelowLater left them out there): the hairline
+  // between the map and the land around it, and the water painted into it after the sky, showed through the clouds. The camera's.
+  void Lay(const View& view, gfx::Texture clouds, gfx::Texture sceneDepth, const Camera* below = nullptr);
   // [zoomhitch] Lay's pipeline made now (World::PrepareAhead, on the device's own thread), not the first frame the eye
   // rises into the clouds (some 560-610 away on SETONS_R); once: after that it returns at once.
   void PrepareAhead();

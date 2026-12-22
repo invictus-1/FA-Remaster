@@ -122,6 +122,7 @@ class Clouds {
     float insideFade = 0.25f;  // ... fading by this share of their depth toward the light (as without the zoom: 0.3, 0.25)
   };
   Zoom zoom;
+  bool DeepNow() const { return built_ && deepNow_; }  // [deepclouds] drawn by deepLook this frame
   bool Zoomed() const { return built_ && zoomedNow_; }  // this frame's Picture() holds clouds over the ground too
   // The layer's underside as the march has it for an eye at that height (the lightning's flash is put in it).
   float Underside(float eyeY) const { return zoom.on && (marchZoom_ || deepNow_) && eyeY > base - 40 ? base : std::max(base, eyeY + 40); }

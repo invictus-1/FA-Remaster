@@ -246,6 +246,8 @@
 // --deep-sea  [deepsea] the ocean's water deeper: gusts, slicks, light through its crests (Water::deepSea)
 // --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
 //           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
+// --glow-light  [glowlight] what burns and glows lights what stands round it (glow_light.h, World::glowLight);
+//           --glow-light-look strength,lift,spread,most tunes it
 // --clouds-deep  [deepclouds] the volumetric clouds seen deeper (clouds_deep.h, World::deepClouds; turns --clouds-3d on);
 //           --clouds-deep-look name=value,... tunes it (DeepClouds::Set)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
@@ -1458,6 +1460,8 @@ struct Options {
   float bedLook[2] = {0, 0};            // --bed-light-look
   bool screenLight = false;             // --screen-light [screenlight]
   std::string screenLightLook;          // --screen-light-look
+  bool glowLight = false;               // --glow-light [glowlight]
+  std::string glowLightLook;            // --glow-light-look
   std::string cloudsDeepLook;           // --clouds-deep-look
   std::string cloudZoomLook;             // --cloud-zoom-look
   std::string zoomPath;                 // --cam-zoom-path
@@ -1759,6 +1763,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
     else if (a == "--bed-light") o->bedLight = true;  // [bedlight]
     else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
+    else if (a == "--glow-light") o->glowLight = true;  // [glowlight]
     else if (a == "--bounce") o->bounce = true;
     else if (a == "--bounce-soft") o->bounceSoft = true;  // [softbounce]
     else if (a == "--bounce-sky") o->bounceSky = true;  // [bouncesky]
@@ -2056,6 +2061,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--clouds-deep-look") o->cloudsDeepLook = v;  // [deepclouds]
     else if (a == "--bed-light-look") sscanf(v, "%f,%f", &o->bedLook[0], &o->bedLook[1]);  // [bedlight]
     else if (a == "--screen-light-look") o->screenLightLook = v;  // [screenlight]
+    else if (a == "--glow-light-look") o->glowLightLook = v;  // [glowlight]
     else if (a == "--clouds-mix") o->cloudsMix = static_cast<float>(atof(v));  // [cloudmix]
     else if (a == "--fight-scan") o->fightScan = std::max(0, atoi(v));    // [rbench]
     else if (a == "--movement-dust-radius") o->movementDustRadius = std::max(1.0f, static_cast<float>(atof(v)));
@@ -3185,6 +3191,9 @@ int main(int argc, char** argv) {
   world.bounceSoft = opt.bounceSoft;  // [softbounce]
   world.bounceSky = opt.bounceSky;  // [bouncesky]
   world.screenLight = opt.screenLight;  // [screenlight]
+  world.glowLight = opt.glowLight;  // [glowlight]
+  if (!opt.glowLightLook.empty())
+    sscanf(opt.glowLightLook.c_str(), "%f,%f,%f,%f", &world.glow.strength, &world.glow.lift, &world.glow.spread, &world.glow.most);
   if (!opt.screenLightLook.empty())
     sscanf(opt.screenLightLook.c_str(), "%f,%f,%f,%d,%d,%f", &world.screenBounce.strength, &world.screenBounce.reach, &world.screenBounce.thickness, &world.screenBounce.slices,
            &world.screenBounce.steps, &world.screenBounce.keep);

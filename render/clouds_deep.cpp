@@ -318,6 +318,7 @@ float SceneAlong(int2 pixel, float3 d) {
   float own = SceneAlong(int2(id.xy), d);  // (how far what stands at this pixel is: clouds behind it are not laid over it)
   float4 sum = 0, low = 1e9, high = -1e9;
   float weight = 0, atSum = 0, atWeight = 0, nearest = 1e9;
+  const float close = min(2 / deepSize.z, 1);  // (1 at half the size; with fewer marched pixels each one reaches further)
   // (a hole in a tree's crown may have only covered pixels marched round it: then once more, further out)
   [loop] for (int wide = 1; wide <= 3 && weight <= 1e-5 && (wide == 1 || own > 1e8); ++wide)
   for (int y = -1; y <= 1; ++y)
@@ -327,12 +328,12 @@ float SceneAlong(int2 pixel, float3 d) {
       if (at < 0 || at > own) continue;
       float4 v = rawIn.Load(int3(r, 0));
       float2 off = (float2(r) - place) * deepSize.z / wide;
-      float far2 = dot(off, off), w = exp(-far2 * 0.55);
+      float far2 = dot(off, off), w = exp(-far2 * (0.55 * close));
       sum += v * w;
       weight += w;
       low = min(low, v);
       high = max(high, v);
-      nearest = min(nearest, far2);
+      nearest = min(nearest, far2 * close);
       if (at > 0) atSum += at * w, atWeight += w;
     }
   float bottom = LayerUnder();
@@ -402,7 +403,7 @@ bool DeepClouds::Make(const std::string& noiseSource, const std::string& cloudsS
 }
 
 bool DeepClouds::Size(int width, int height) {
-  const int by = std::clamp(shrink, 1, 2);
+  const int by = std::clamp(shrink, 1, 4);
   if (width == width_ && height == height_ && by == by_ && raw_ && rawAt_ && out_[0] && out_[1] && outAt_[0] && outAt_[1]) return true;
   for (gfx::Texture* t : {&raw_, &rawAt_, &out_[0], &out_[1], &outAt_[0], &outAt_[1]}) {
     if (*t) device_->Destroy(*t);
@@ -466,8 +467,11 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   const float more[4] = {cirrus * std::clamp(1 - f.storm, 0.0f, 1.0f) * std::clamp(0.35f + f.cover01, 0.0f, 1.0f), 1 / std::max(haze, 1.0f),
                          static_cast<float>(f.frame % 1024), haveLast_ ? f.keep : 0.0f};
   const float size[4] = {static_cast<float>(width_), static_cast<float>(height_), static_cast<float>(by_), static_cast<float>(width_) / static_cast<float>(std::max(height_, 1))};
+  // which of a square's pixels this frame marches: far from the last few each time
   static constexpr int kPixel[4][2] = {{0, 0}, {1, 1}, {1, 0}, {0, 1}};
-  const int* at = kPixel[by_ > 1 ? f.frame % 4 : 0];
+  static constexpr int kPixel3[9][2] = {{1, 1}, {2, 0}, {0, 2}, {0, 0}, {2, 2}, {1, 0}, {1, 2}, {2, 1}, {0, 1}};
+  static constexpr int kPixel4[16][2] = {{0, 0}, {2, 2}, {2, 0}, {0, 2}, {1, 1}, {3, 3}, {3, 1}, {1, 3}, {1, 0}, {3, 2}, {3, 0}, {1, 2}, {0, 1}, {2, 3}, {2, 1}, {0, 3}};
+  const int* at = by_ == 4 ? kPixel4[f.frame % 16] : by_ == 3 ? kPixel3[f.frame % 9] : kPixel[by_ > 1 ? f.frame % 4 : 0];
   const float pixel[4] = {static_cast<float>(at[0]), static_cast<float>(at[1]), camera.zNear, f.zoomed ? 1.0f : 0.0f};
   const float last[4] = {f.lastEye.x, f.lastEye.y, f.lastEye.z, bend};
   const float thin[4] = {f.erode, f.keepDensity, f.partErode, f.partKeep};

@@ -57,8 +57,8 @@ class DeepClouds {
   gfx::Texture Picture() const { return out_[now_]; }
 
   // The look, changeable between frames.
-  int shrink = 2;            // the march at the picture's size / this
-  int steps = 160;           // the most steps of a ray
+  int shrink = 2;            // the march at the picture's size / this (1 to 4; a modest card's step: 3 or 4)
+  int steps = 160;           // the most steps of a ray (few rays ever take them all: `shrink` is what makes it cheaper)
   float sigma = 0.24f;       // light taken by a world unit of full cloud
   float big = 92, small = 23;  // the two sizes the outer parts are eaten at (the noise repeats every so many units)
   float eat = 0.78f;         // how deep

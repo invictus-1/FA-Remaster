@@ -31,6 +31,7 @@ inline constexpr int kCloudShadowSlot = 31;  // the volumetric clouds' shadows (
 inline constexpr int kSkyTableSlot = 32;     // the sky from tables (sky.h, Sky::SkyView): its view from the eye, when on
 inline constexpr int kBounceLightSlot = 34;   // bounce light (bounce.h): the probes' light from every side
 inline constexpr int kScreenLightSlot = kBounceLightSlot;  // [screenlight] (screen_light.h) in the probes' place: never both on
+inline constexpr int kGlowLightSlot = 48;     // [glowlight] what the effects of the frame before light (glow_light.h)
 inline constexpr int kBounceSightSlot = 35;   // how far each probe sees every way
 inline constexpr int kBounceColumnsSlot = 36; // the ground's height under each column of probes
 inline constexpr int kRaySceneSlot = 33;      // ray tracing (ray_scene.h): the scene's structure
@@ -231,7 +232,7 @@ struct ViewConstants {
   // [planet] xyz: what the planet's water colour adds to 1 (PlanetLight::water; 0: our own sea); w unused.
   float planetWater[4];
   // [screenlight] Bounce light from the screen (screen_light.h, World::screenLight): x how much of it a surface takes (0: none,
-  // exactly as without it); y, z the size of its picture of the frame before; w unused. screenLast: world -> that frame's screen.
+  // exactly as without it); y, z the size of its picture of the frame before; w [glowlight] 1: the effects' light too (glow_light.h; the same size and frame). screenLast: world -> that frame's screen.
   float screenLight[4];
   Mat4 screenLast;
 };
@@ -305,7 +306,7 @@ cbuffer View : register(b0) {
                           // y [farform] how much of its form the sculpted land far out keeps in the far distance's tone;
                           // z [finemetal] the fine metal detail's strength (0: none); w [sloperelief] 1 = small shapes keep their form on a slope
   float4 planetWater;     // [planet] xyz: the water's own colour times 1 + this (the sky it mirrors: PlanetMirror); w: the sun's mirror image held under this (0: not)
-  float4 screenLight;     // [screenlight] bounce light from the screen: x how much (0: none); y, z its picture's size
+  float4 screenLight;     // [screenlight] bounce light from the screen: x how much (0: none); y, z its picture's size; w [glowlight] the effects' light
   row_major float4x4 screenLast;
 };
 // [sloperelief] The ground's materials are read lying flat; their normals are then turned with the ground (the turn that takes "up" to
@@ -355,6 +356,7 @@ float3 SkyFromTable(float3 d) {
 // probes in each at bounceLayers over the ground (bounceColumns: its height, by the column's number mod 32, as the
 // probes' places in the pictures are). Each probe's light from every side (octahedral, 6 x 6 with a border) and
 // how far it sees (the mean distance and its square, 14 x 14 with a border).
+Texture2D effectsLightPicture : register(t48);  // [glowlight]
 Texture2D bounceLight : register(t34);
 Texture2D bounceSight : register(t35);
 Texture2D<float> bounceColumns : register(t36);
@@ -384,7 +386,7 @@ float2 BounceSightOf(int2 column, int layer, float3 d) {
 }
 // [screenlight] What the screen of the frame before threw onto the place P (screen_light.h; bound in the probes' place): the
 // four of its pixels round where P was seen, those that saw this place and not something before or behind it.
-float3 ScreenLightAt(float3 P) {
+float3 FromLastScreen(Texture2D picture, float3 P) {
   float4 clip = mul(screenLast, float4(P, 1));
   if (clip.w < 1e-4) return 0;
   float2 at = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * screenLight.yz - 0.25;  // (each place stands for the upper left of its four pixels)
@@ -394,12 +396,13 @@ float3 ScreenLightAt(float3 P) {
   float4 sum = 0;
   [unroll] for (int k = 0; k < 4; ++k) {
     int2 o = int2(k & 1, k >> 1);
-    float4 v = bounceLight.Load(int3(clamp(b + o, 0, int2(screenLight.yz) - 1), 0));
+    float4 v = picture.Load(int3(clamp(b + o, 0, int2(screenLight.yz) - 1), 0));
     float w = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y) + 0.01;
     sum += float4(v.rgb, 1) * (v.a > 0 && abs(v.a - clip.w) < 0.1 + clip.w * 0.02 ? w : 0);
   }
   return sum.a > 0 ? sum.rgb / sum.a : 0;
 }
+float3 ScreenLightAt(float3 P) { return FromLastScreen(bounceLight, P); }
 // The light coming in at P (facing N) from round about, as the eight probes round it have it (each by how near it
 // is, how much it faces the place, and whether it sees it); `inside`: 1 well within the grid, fading to 0 over its
 // outer columns.

@@ -68,6 +68,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       bounce(device),
       aboveMap(device),  // [softbounce]
       screenBounce(device),  // [screenlight]
+      glow(device),  // [glowlight]
       blasts(device),
       debris(device, &textures),
       outlines(device),
@@ -2211,7 +2212,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (temporalNow_) Fsr3::Jitter(temporalFrame_++, sceneWidth, width, &jx, &jy);
     motion.Begin(&view, jx, jy, temporalNow_ && temporalCut_);
   }
-  clouds.unjittered = screenBounce.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [deepclouds] [screenlight]
+  clouds.unjittered = screenBounce.unjittered = glow.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [deepclouds] [screenlight]
   air.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [airjitter] (the air's history without the jitter)
   // the light: the map's sun, in the chosen look
   ViewConstants& c = view.constants;
@@ -2293,6 +2294,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // [screenlight] what the frame before's screen throws (its shaders made the first time it is wanted)
   screenLightNow_ = screenLight && look == Look::Modern && haveMap_ && !sidePicture && !bounceNow_ && screenBounce.Make();
   screenBounce.Bind(&c, screenLightNow_, photo);
+  glowNow_ = glowLight && look == Look::Modern && haveMap_ && !sidePicture && glow.Make();  // [glowlight]
+  glow.Bind(&c, glowNow_, photo);
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)
   if (temporalNow_)  // (the temporal upscaler: textures read for the screen's size and finer)
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width)) + temporalMipBias;
@@ -2745,6 +2748,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       screenBounce.Restart();  // [screenlight]
       if (bounceSoftNow_ || bounceSky) bounce.Restart();  // [softbounce] (as it was, a cut kept the light of before some two seconds)
       screenBounce.Bind(&c, screenLightNow_, photo);
+      glow.Bind(&c, glowNow_, photo);  // [glowlight] (the block's numbers again)
     }
     weatherCut = false;
   }
@@ -6641,6 +6645,7 @@ void World::Render() {
   device_->SetTexture(kSkyTableSlot, skyTable ? skyDraw.SkyView() : gfx::Texture{});
   if (bounceNow_) bounce.Bind();
   if (screenLightNow_) device_->SetTexture(kScreenLightSlot, screenBounce.Picture());  // [screenlight]
+  if (glowNow_) glow.Rebind();  // [glowlight]
   if (reflectNow_ || lightRaysNow_) rays.Bind(terrain.NormalMap(), terrain.GroundColours());  // (for the surfaces that trace)
   lights.Bind();
   if (haveMap_) {
@@ -6802,6 +6807,7 @@ void World::Render() {
     }
     Stage("sky");
     skyDraw.starry = starryNight ? 1.0f : 0.0f;  // [starry]
+    skyDraw.cloudsBelowLater = clouds.Zoomed() && clouds.DeepNow();  // [mapedge]
     skyDraw.Draw(view, camera, skyLight, haveMap_ ? sky_ : gfx::Texture{}, clouds.Picture());  // where nothing solid is
     if (streamNow_) {  // [stream] the streams as water (stream_water.h): over what is solid, under the sea, seeing through to a copy
       Stage("stream water");
@@ -6946,6 +6952,18 @@ void World::Render() {
     post.ContinueScene();
     lights.Bind();
   }
+  if (glowNow_) {  // [glowlight] the picture as it is before anything that glows of itself
+    if ((hide.find("bands") == std::string::npos && ribbons.Any()) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
+        energy.Any() || exhaustsDrawn_ || (buildNow_ && build.Busy()) || wildlifeNow_) {
+      Stage("light of effects: before them");
+      const bool samples = gSceneSamples > 1;
+      if (!samples || post.CopyBehind()) glow.Before(view, samples ? post.Behind() : post.Color());
+      post.ContinueScene();
+      lights.Bind();
+    } else {
+      glow.Nothing();
+    }
+  }
   // what is see-through (shields' bubbles, frames of light): over everything solid and the water
   if (energy.Any()) {  // [energy shields] the bubbles of energy first (energy_shields.h): they bend what is behind them
     Stage("energy shields");
@@ -7049,6 +7067,13 @@ void World::Render() {
     post.ContinueScene();
     lights.Bind();
   }
+  if (glowNow_ && glow.Begun()) {  // [glowlight] what they added lights the next frame's surfaces
+    Stage("light of effects");
+    const bool samples = gSceneSamples > 1;
+    if (!samples || post.CopyBehind()) glow.After(view, camera, samples ? post.Behind() : post.Color(), post.Depth());
+    post.ContinueScene();
+    lights.Bind();
+  }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a
   // cinematic camera's target may lie far ahead or in the air: its box is round the eye instead, a little ahead of
@@ -7089,7 +7114,7 @@ void World::Render() {
   if (clouds.Zoomed()) {  // (cloudzoom) the clouds the eye has risen into or above, over all that lies under them (cloud_zoom.h)
     Stage("clouds over the scene (cloud zoom)");
     post.BeginColorOnly();
-    cloudZoomDraw.Lay(view, clouds.Picture(), post.Depth());
+    cloudZoomDraw.Lay(view, clouds.Picture(), post.Depth(), clouds.DeepNow() ? &camera : nullptr);
   }
   Stage("fog of war");
   if (haveMap_ && sight.On() && sightShown) {  // the fog of war: what is not seen, darkened

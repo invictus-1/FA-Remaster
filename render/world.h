@@ -75,6 +75,7 @@
 #include "above_map.h"  // [softbounce]
 #include "bounce.h"
 #include "screen_light.h"  // [screenlight]
+#include "glow_light.h"  // [glowlight]
 #include "ribbons.h"
 #include "rock_hits.h"  // [rockhits]
 #include "scmap.h"
@@ -915,6 +916,10 @@ class World {
   // onto what stands near it, on every card. The modern look; not beside the probes above (they know more). Off by default.
   bool screenLight = false;
   ScreenLight screenBounce;
+  // [glowlight] What burns, sparks and glows lights the ground, the trees and the units round it, also what has no lamp of its own
+  // (glow_light.h). The modern look, on every card, beside any of the above. Off by default until Chris has seen it.
+  bool glowLight = false;
+  GlowLight glow;
   // Reflections by ray tracing (lighting.h under RAYS): where a surface is smooth (metal, wet ground), what its
   // mirrored ray meets in place of the sky. Needs gRayShaders (set before the world is made); modern look; off by
   // default.
@@ -2012,6 +2017,7 @@ class World {
   bool raysTried_ = false, raysGround_ = false;  // (RaysReady: its shaders tried; the open map's ground in it)
   bool bounceTried_ = false, bounceMade_ = false, bounceNow_ = false, bounceSoftNow_ = false;  // (bounce light: tried, made, on this frame)
   bool screenLightNow_ = false;  // [screenlight]
+  bool glowNow_ = false;  // [glowlight]
   // [cardlog] The looks' report (TellLooks, at the end of Begin's choices each frame): every look that depends on what the card
   // can, asked for and not drawn, why, and what is drawn in its place, said in the log once when a map's first frame is drawn
   // and again whenever it changes (`looksKey_`: what was said last; ~0: nothing yet). Why the ray scene, bounce light, FSR 3
