@@ -9,6 +9,7 @@
 #include "core/hostfs.h"
 #include "core/vfs.h"
 #include "effect_files.h"
+#include "json.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -79,6 +80,22 @@ int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteH
     if (vfs->Mount(folder, "/preview/" + id)) ++mounted;
   }
   return mounted;
+}
+
+
+JsonValue GroundEntry(const JsonValue& remap, const std::string& mapPath, const std::function<std::optional<std::string>(const std::string&)>& read) {
+  std::string path = mapPath;
+  for (char& c : path) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (const JsonValue& listed = remap["maps"][path]; listed.kind == JsonValue::Object) return listed;
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos || !read) return {};
+  const auto text = read(path.substr(0, slash + 1) + "ground.json");
+  if (!text) return {};
+  JsonValue own;
+  std::string why;
+  if (ReadJson(*text, &own, &why) && own.kind == JsonValue::Object) return own;
+  fprintf(stderr, "render: %s/ground.json: %s (not taken)\n", path.substr(0, slash).c_str(), why.empty() ? "no JSON object" : why.c_str());
+  return {};
 }
 
 }  // namespace render
