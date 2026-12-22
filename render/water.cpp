@@ -1711,7 +1711,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
-  if (leanBuilt_) modern = WithHeldOff(modern);
+  if (leanBuilt_) modern = WithCuts(WithHeldOff(modern), "MOHO64_CUT_WATER");
   const std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)

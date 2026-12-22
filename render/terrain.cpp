@@ -4237,7 +4237,7 @@ gfx::Pipeline Terrain::LeanVariant(gfx::Pipeline of, bool matt) {  // [lean] (as
     leanTried_[m][k] = true;
     gfx::PipelineDesc pd;
     pd.name = "terrain, lean";
-    const std::string source = WithHeldOff(GroundSource(astraMap, V123Look(*this), groundLook, k != 0, k >= 2, k == 3 || k == 5, k >= 4, matt));
+    const std::string source = WithCuts(WithHeldOff(GroundSource(astraMap, V123Look(*this), groundLook, k != 0, k >= 2, k == 3 || k == 5, k >= 4, matt)), "MOHO64_CUT_GROUND");
     pd.vertexSource = pd.pixelSource = source;
     pd.attrs = {{"POSITION", 0, gfx::AttrType::Float2, 0}};
     pd.stride = 8;
