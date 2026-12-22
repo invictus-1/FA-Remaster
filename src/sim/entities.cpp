@@ -1974,6 +1974,11 @@ Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 po
   if (lua_pcall(L, 0, 1, cls + 1) != 0 || !lua_istable(L, -1)) {
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "unit script class did not create an object");
     lua_settop(L, top);
+    // (a mod's broken class: the unit goes again, out of all that holds it by now)
+    GridRemove(*this, u);
+    ReleaseEntityIntel(*this, u);
+    if (army) army->unitCost -= u->capCost;
+    ReleaseId(u->id);
     return nullptr;
   }
   BindObject(L, -1, u);
@@ -2219,6 +2224,10 @@ Prop* Sim::CreateProp(lua_State* L, const BlueprintInfo& bp, Vec3 pos, Quat q, V
   if (lua_pcall(L, 0, 1, cls + 1) != 0 || !lua_istable(L, -1)) {
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "prop script class did not create an object");
     lua_settop(L, top);
+    GridRemove(*this, p);  // (a mod's broken class: the prop goes again, out of all that holds it by now)
+    props.erase(std::find(props.begin(), props.end(), p));
+    propGridDirty_ = true;
+    ReleaseId(p->id);
     return nullptr;
   }
   BindObject(L, -1, p);

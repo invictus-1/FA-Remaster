@@ -385,7 +385,7 @@ void DescribeIntel(const Sim& sim, const Unit* u, UnitDescription* d) {
     o.jamMin = in->jamMin;
     o.jamMax = in->jamMax;
   }
-  const size_t armies = std::min<size_t>(sim.armies().size(), 16);
+  const size_t armies = std::min<size_t>(sim.armies().size(), static_cast<size_t>(kReconArmies));
   o.reconByArmy.assign(u->recon, u->recon + armies);
 }
 

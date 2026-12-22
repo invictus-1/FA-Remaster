@@ -3159,7 +3159,8 @@ int CaptureStep(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       // unit on its build bone counts (whatever attached it), not only a transport's cargo. Seen (oracle recording of FAF
       // 3840 pro replay 2v2_4): at 4412 six of army 2's engineers capture army 1's 0x10006a (2100 E over 30 s) while a
       // unit is attached to it (time 0: one tick more): the original asks 2100 / 301 = 6.9767 E a beat each, ours 7.
-      for (Unit* x : sim.units()) {
+      const std::vector<Unit*> now = sim.units();  // (a copy: GetCaptureCosts is a script's, and a unit it makes is put in by its id)
+      for (Unit* x : now) {
         if (x->parentId != EntityRef(T) || x->dead) continue;
         float cc[3];
         if (!CaptureCosts(sim, L, u, x, cc)) continue;
@@ -3453,6 +3454,14 @@ BuildTask* MakeReclaimChild(Sim& sim, Unit* u, Entity* target) {
   return t;
 }
 
+bool FactoryAssistRing(Sim& sim, const Unit* u, const Unit* g) {
+  if (!sim.fixes || !g || !Cat(sim, u, "FACTORY") || !Cat(sim, g, "FACTORY")) return false;
+  std::set<const Unit*> visited;
+  for (const Unit* r = g; r; r = FindUnit(sim, r->guardedId))
+    if (r == u || !visited.insert(r).second) return true;
+  return false;
+}
+
 BuildTask* StartGuardTask(Sim& sim, Unit* u, const UnitCommand& c) {
   if (!c.targetId && !c.hasPos) return nullptr;  // no target: Stop
   // An entity order whose unit is gone has no target: CAiTarget::HasTarget 0x5e2a10 asks a type-1 target for its live
@@ -3477,6 +3486,11 @@ BuildTask* StartGuardTask(Sim& sim, Unit* u, const UnitCommand& c) {
   if (c.targetId && !(FindUnitAny(sim, c.targetId) && !FindUnitAny(sim, c.targetId)->dead) &&
       !(c.targetViaBlip && c.targetBlipRef && sim.FindEntity(c.targetBlipRef)))
     return nullptr;
+  // (tested again here: the chain can have changed since the order was given, RefusesGuard; it goes the way of one without a target)
+  if (c.targetId && FactoryAssistRing(sim, u, FindUnit(sim, c.targetId))) {
+    SetGuardedUnit(sim, u, nullptr);  // (an upgrade gives the new factory the old one's link before its own Guard starts, l_NotifyUpgrade)
+    return nullptr;
+  }
   auto t = std::make_unique<BuildTask>();
   t->type = CommandType::Guard;
   t->order = "Guard";
@@ -4613,9 +4627,10 @@ void InheritRally(Sim& sim, Unit* f, Unit* inheritFrom, Unit* u, bool ferry) {
 // transport among its guards (the first not Moving, else the first), then the unit's orders.
 void FactoryHandOff(Sim& sim, Unit* f, Unit* u, Unit* inheritFrom) {
   Unit* R = f;
+  std::set<const Unit*> visited;  // (a ring without f in it, FactoryAssistRing: the original would walk it for ever)
   for (;;) {
     Unit* g = FindUnit(sim, R->guardedId);
-    if (!g || g == f) break;
+    if (!g || g == f || !visited.insert(g).second) break;
     R = g;
   }
   Unit* chosen = nullptr;

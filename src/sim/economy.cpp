@@ -306,7 +306,8 @@ void EconomyEventTick(Sim& sim, lua_State* L, EconomyEvent* ev) {
   }
   if (ev->ticksLeft == 0) {
     ev->done = true;
-    ev->request->requested[0] = ev->request->requested[1] = 0;
+    if (ev->request)  // (the callback may have removed its own event)
+      ev->request->requested[0] = ev->request->requested[1] = 0;
   }
   (void)sim;
 }

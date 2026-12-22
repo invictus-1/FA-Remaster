@@ -644,8 +644,13 @@ void UpdateWaterFavor(Sim& sim, Unit* u, LandNav& n) {
   };
   if (!u->commands.empty() && u->commands.front()) {
     UnitCommand& c = *u->commands.front();
-    for (Unit* v : c.units) {
-      if (!v || v->dead || v->destroyQueued || !BpInCategory(sim, v->blueprint, "FAVORSWATER")) continue;
+    // (by id, as the original's EntitySet: a formation's place is given to whoever asks first, FormationGoal, and the set
+    // of pointers would ask in the order of their addresses)
+    std::vector<Unit*> byId(c.units.begin(), c.units.end());
+    byId.erase(std::remove(byId.begin(), byId.end(), nullptr), byId.end());
+    std::sort(byId.begin(), byId.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+    for (Unit* v : byId) {
+      if (v->dead || v->destroyQueued || !BpInCategory(sim, v->blueprint, "FAVORSWATER")) continue;
       if (onLand(v->position.x, v->position.z)) return;
       if (cellCentreOnLand(v, commandPos(c, v))) return;
       if (!v->commands.empty() && v->commands.front() && v->commands.front().get() != &c &&

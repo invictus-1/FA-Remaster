@@ -123,7 +123,7 @@ bool MapOverlay::WriteHeights(const std::string& path, std::string* why) const {
   Put(&s, inGame ? 1 : 0, 4);
   Put(&s, count, 4);
   s += tiles;
-  if (!hostfs::WriteFile(path + ".new", s) || !hostfs::RenameOver(path + ".new", path)) {
+  if (!hostfs::WriteFile(path + ".new", s, true) || !hostfs::RenameOver(path + ".new", path)) {
     *why = "the overlay cannot be written";
     return false;
   }
