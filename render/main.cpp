@@ -2737,6 +2737,8 @@ int main(int argc, char** argv) {
     c.weatherEffects = opt.litRain || opt.rainSplashes || opt.waterDetail || opt.surf || opt.oceanWaves || opt.streamWater || opt.horizon;
     c.surround = opt.surround && opt.worldBeyond;
     c.readAhead = opt.readAhead;
+    c.deepClouds = opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0;  // [newlooks]
+    c.effectsLight = opt.glowLight;
     c.textureStreaming = opt.textureStreaming;  // [vram101]
     c.gameSize = opt.cardEstimateSize == "small"    ? WorldPicture::CardMemoryChoice::GameSize::Small
                  : opt.cardEstimateSize == "medium" ? WorldPicture::CardMemoryChoice::GameSize::Medium
@@ -2982,6 +2984,7 @@ int main(int argc, char** argv) {
     picture.SetNewLook(Look::kShallowLight, opt.bedLight);
     picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
     picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
+    picture.SetNewLook(Look::kDeepSea, opt.deepSea);
     picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
   }
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)

@@ -163,7 +163,8 @@ struct WorldPicture::Impl {
   int shipMotion = -1;                 // [shipmotion] SetShipMotion (-1: the world's own, on)
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
   int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
-  std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{};  // [newlooks] SetNewLook (0: off)
+  // [newlooks] SetNewLook, in NewLook's order (0: off): all on but the deep sea
+  std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{1, 1, 1, 1, 1, 0, 1};
   // [bgload] the bundles' values as set now, and set on a world (also on one being opened behind on its own thread: BeginMap)
   struct Bundles {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
@@ -230,6 +231,7 @@ struct WorldPicture::Impl {
       w.water.bedLight = look(NewLook::kShallowLight) > 0;
       w.bounceSky = look(NewLook::kBounceSky) > 0;
       w.slopeRelief = look(NewLook::kSlopeRelief) > 0;
+      w.water.deepSea = look(NewLook::kDeepSea) > 0;
       w.cardRound = look(NewLook::kRoundSmoke) > 0;
     }
     // [lightproto] Astra's lighting prototype (cinematic.h): hers, the sky from tables (as the viewer's --cinematic) and her
@@ -2532,8 +2534,10 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // 3219 / 2978; Low near 2364 / 2359. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
   // the card's whole budget: a 4 GB card was told Low textures where the strip showed Medium fitting.)
   const bool streaming = StreamingSide(streamingSide >= 0 ? streamingSide : impl_->textureStreaming) > 0;
-  const double kFull = streaming ? 5320 : 6710, kMedium = streaming ? 2978 : 3219, kLow = streaming ? 2359 : 2364;
-  constexpr double kRaysMore = 200, kPerMegapixel = 125;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
+  // [newlooks] (measured without the looks of 2026-12-22: the deep clouds, with Medium and Low their cheaper step, and the light
+  // of effects take 107 and 100 MB more at 1440p, 22 a megapixel: EstimateCardMemory's)
+  const double kFull = (streaming ? 5320 : 6710) + 107, kMedium = (streaming ? 2978 : 3219) + 100, kLow = (streaming ? 2359 : 2364) + 100;
+  constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel;
   char why[480];
   if (card <= 0) {
@@ -2660,7 +2664,7 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
   static constexpr double kStreamTextures[3] = {0.599, 0.776, 0.959}, kStreamMadeAhead[3] = {0.809, 0.588, 0.892};
   CardMemoryEstimate e;
-  e.parts.reserve(14);
+  e.parts.reserve(15);
   double notCounted = 0;  // (the most the parts not measured may be)
   auto part = [&](const char* id, const char* name, double mb, bool measured, double most) {
     CardMemoryPart p;
@@ -2702,7 +2706,11 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   }
   part("soft_shadows", "Soft shadows", c.softShadows ? kSoftShadows : 0, true, 0);
   part("ray_tracing", "Ray tracing", c.rayTracing ? kRays : 0, true, 0);
-  part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere : 0, true, 0);
+  // [newlooks] (2026-12-22, _scratch/render/t1221/time7: the most a run held with each look less without it, at 1440p / 4K: the
+  // deep clouds 86 / 163 MB, their cheaper step 79 / 148; the light of effects 20 / 49. They grow with the pixels drawn)
+  const double deep = !c.atmosphere || c.deepClouds <= 0 ? 0 : 24 + sceneMegapixels * (c.deepClouds > 1 ? 15.0 : 16.7);
+  part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere + deep : 0, true, 0);
+  part("effects_light", "Light of fires and shots", c.effectsLight ? sceneMegapixels * 5.7 : 0, true, 0);
   part("ground_detail", "Ground detail", c.groundDetail ? kGroundOther + kGroundTextures * kTextureShare[detail] : 0, true, 0);
   part("weather_effects", "Weather effects", c.weatherEffects ? kWeatherTextures * kTextureShare[detail] : 0, true, 0);
   part("surround", "Land outside the map", c.surround ? kSurround : 0, true, 0);
