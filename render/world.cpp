@@ -6953,18 +6953,6 @@ void World::Render() {
     post.ContinueScene();
     lights.Bind();
   }
-  if (glowNow_) {  // [glowlight] the picture as it is before anything that glows of itself
-    if ((hide.find("bands") == std::string::npos && ribbons.Any()) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
-        energy.Any() || exhaustsDrawn_ || (buildNow_ && build.Busy()) || wildlifeNow_) {
-      Stage("light of effects: before them");
-      const bool samples = gSceneSamples > 1;
-      if (!samples || post.CopyBehind()) glow.Before(view, samples ? post.Behind() : post.Color());
-      post.ContinueScene();
-      lights.Bind();
-    } else {
-      glow.Nothing();
-    }
-  }
   // what is see-through (shields' bubbles, frames of light): over everything solid and the water
   if (energy.Any()) {  // [energy shields] the bubbles of energy first (energy_shields.h): they bend what is behind them
     Stage("energy shields");
@@ -6984,6 +6972,19 @@ void World::Render() {
   meshes.cloakBehind = {};
   if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
     placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
+  if (glowNow_) {  // [glowlight] the picture as it is before the fire, the shots and the sparks
+    // (after the shields: a dome under fire fills much of the picture, lit the ground round it white and hid what stood in it)
+    if ((hide.find("bands") == std::string::npos && ribbons.Any()) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
+        exhaustsDrawn_ || (buildNow_ && build.Busy()) || wildlifeNow_) {
+      Stage("light of effects: before them");
+      const bool samples = gSceneSamples > 1;
+      if (!samples || post.CopyBehind()) glow.Before(view, samples ? post.Behind() : post.Color());
+      post.ContinueScene();
+      lights.Bind();
+    } else {
+      glow.Nothing();
+    }
+  }
   Stage("wakes, beams, trails");
   // beams and trails, then particles: over everything solid and the water, by the scene's depth
   wakes.ride = water.ocean.Lifted() ? &water.ocean : nullptr;  // [lift] (the wakes ride the lifted waves)

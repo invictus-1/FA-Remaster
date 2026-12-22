@@ -33,7 +33,7 @@ RWTexture2D<float4> firstOut : register(u0);
 RWTexture2D<float4> secondOut : register(u1);
 
 static const float3 kGrey = float3(0.3, 0.6, 0.1);
-static const float kPainted = 100, kMost = 1.5;  // (Lay)
+static const float kPainted = 100, kMost = 0.9;  // (Lay)
 
 float AwayAt(int2 p) {
   float z = DepthAt(clamp(p, 0, int2(viewport.xy) - 1));
