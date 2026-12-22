@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@
 
 #include "sound/device.h"
 #include "sound/mixer.h"
+#include "sound/place.h"
 #include "sound/remastered.h"
 #include "user/sound_trace.h"
 #include "sound/xact.h"
@@ -162,6 +164,15 @@ class SoundSystem {
   bool remastered() const { return remasteredOn_; }
   RemasteredSounds* remasteredSounds() { return remastered_.get(); }  // (null: never switched on)
 
+  // --- (ours) the echo of the place (sound/place.h) ---
+  // Where the map's heights are had (asked whenever they are needed, on this thread; what it gives need not last).
+  void SetGround(std::function<PlaceMap()> ground) { ground_ = std::move(ground); }
+  const std::function<PlaceMap()>& ground() const { return ground_; }
+  // On or off, from any thread: from the next Update.
+  void SetPlace(bool on) { placeAsked_ = on; }
+  bool place() const { return placeOn_; }
+  PlaceMap Map() const { return ground_ ? ground_() : PlaceMap{}; }
+
   // --- the waves' bytes ---
   // A wave of a mapped bank is touched (its pages brought from the disk) the first time a cue plays
   // it: with touching on a thread on (a live window), on the sound system's own thread, the wave
@@ -253,6 +264,8 @@ class SoundSystem {
   // A world sound's loudness (decibels) and its share for each ear, from the listener's place.
   float Heard(const std::vector<uint32_t>& curves, const float position[3], float* left, float* right) const;
   void UpdateWorld();
+  VoicePlace PlaceOf(const float position[3], bool runs) const;
+  float SideOf(const float position[3]) const;  // -1 left of what is looked at .. 1 right
   bool MayStartLoop(const float position[3], float eyeDistance /* from the camera's eye to where it looks */) const;
   float ByCamera(const std::vector<uint32_t>& curves) const;
   void ApplyGains();
@@ -304,6 +317,10 @@ class SoundSystem {
   std::atomic<bool> remasteredAsked_{false};
   bool remasteredOn_ = false;
   std::unique_ptr<RemasteredSounds> remastered_;
+
+  std::function<PlaceMap()> ground_;
+  std::atomic<bool> placeAsked_{false};
+  bool placeOn_ = false;
 
   bool touchOnThread_ = false;
   bool voicesTaken_ = false;  // the voices' banks of language_ taken (SetLanguage)

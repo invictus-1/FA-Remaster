@@ -312,6 +312,8 @@
 //           dissolved; padGrid=0: the pads' clearing of the cover drawn over the grass's square as it grows and shrinks
 //           with the zoom (as before), not on a grid of its own (GroundCover::PadArea); bladesGrowIn=0: the blades'
 //           tufts toward the square's edge at their full height wherever the thinning lets them be (as before)
+// --rigid-tree-groups  [treeground] a group of trees stands as one rigid model, its trees in the air or sunk on a slope
+//           (World::treesOnGround off)
 // --keep-decor-under-structures  [underfoot] the map's render-only plants, rocks and branches stand on where a structure
 //           stands or is being built (as before; World::clearUnderStructures off): without it they are taken away under it
 //           and stand again once it is gone
@@ -1423,6 +1425,7 @@ struct Options {
   bool groundUltra = false;             // --ground-ultra
   std::string coverMask;               // [cover] --cover-mask
   bool plantsFar = false, plantsRound = false, plantModels = false;  // [plantlod] --plants-far, --plants-round, --plant-models
+  bool rigidTreeGroups = false;  // [treeground] --rigid-tree-groups
   bool keepDecorUnderStructures = false;  // [underfoot] --keep-decor-under-structures
   std::string plantLod;                // [plantlod] --plant-lod
   float sunSize = -1;                   // (its size, when given)
@@ -1785,6 +1788,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--plants-far") o->plantsFar = true;      // [plantlod]
     else if (a == "--plants-round") o->plantsRound = true;  // [plantlod]
     else if (a == "--plant-models") o->plantModels = true;  // [plantlod]
+    else if (a == "--rigid-tree-groups") o->rigidTreeGroups = true;  // [treeground]
     else if (a == "--keep-decor-under-structures") o->keepDecorUnderStructures = true;  // [underfoot]
     else if (a == "--no-plant-motion") o->plantMotion = false;  // [leftover]
     else if (a == "--ground-matt") o->groundMatt = true;        // [leftover]
@@ -3229,6 +3233,7 @@ int main(int argc, char** argv) {
   world.plantsFar = opt.plantsFar;  // [plantlod]
   world.plantsRound = opt.plantsRound;
   world.plantModels = opt.plantModels;
+  if (opt.rigidTreeGroups) world.treesOnGround = false;  // [treeground]
   if (opt.keepDecorUnderStructures) world.clearUnderStructures = false;  // [underfoot]
   if (!opt.plantLod.empty()) {  // [plantlod] --plant-lod name=value,...
     PlantLodTune& t = world.grass.plantLod;

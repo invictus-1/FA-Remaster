@@ -8,8 +8,11 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
+
+#include "sound/place.h"
 
 namespace moho {
 class Vfs;
@@ -41,6 +44,13 @@ struct TraceResult {
   std::array<double, SoundCall::kKinds> ms{};
   double mixMs = 0, longestFrameMs = 0;  // (a frame's calls together, its mixing not)
 };
-TraceResult PlayCalls(const Vfs* vfs, const std::vector<SoundCall>& calls);
+// `ground`: with it the echo of the place is on (sound/place.h), over that map. `file`: what is mixed is added to it as it is (16
+// bits, stereo, 48000 a second), from the first frame that begins `fromSeconds` in, for `seconds`.
+struct TraceWay {
+  std::function<PlaceMap()> ground;
+  std::string file;
+  double fromSeconds = 0, seconds = 1e9;
+};
+TraceResult PlayCalls(const Vfs* vfs, const std::vector<SoundCall>& calls, const TraceWay& way = {});
 
 }  // namespace moho::ui::sound

@@ -763,6 +763,12 @@ tr: 音效
 en: The original's sounds, or the remastered ones where there is one. Your PC makes them from your own game files the first time, while you play; until then the original is heard. From the next sound.
 tr: 原版音效，或在有重制版时采用重制版音效。你的电脑会在首次游玩时用你自己的游戏文件生成它们；在此之前播放原版音效。从下一次音效开始生效。
 
+en: Echo of the Place
+tr: 环境回声
+
+en: Shots and explosions echo off the hills around them: long in a valley, short on open land, thin over the sea; what sounds under water is dull. Menus, voices and music stay as they are. Off: as the original.
+tr: 炮声和爆炸声会从四周的山丘传来回声：山谷中悠长，开阔地上短促，海面上稀薄；水下发出的声音则沉闷。菜单、语音和音乐保持不变。关闭：与原版相同。
+
 en: Picture options: the Remastered tab
 tr: 画面选项：重制版选项卡
 
