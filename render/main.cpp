@@ -2998,6 +2998,8 @@ int main(int argc, char** argv) {
     picture.SetNewLook(Look::kShallowLight, opt.bedLight);
     picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
     picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
+    picture.SetNewLook(Look::kAeonBuild, !opt.aeonBuild ? 0 : opt.aeonBuildLook.find("tint=1") != std::string::npos ? 2 : 1);
+    picture.SetNewLook(Look::kAeonDomes, opt.domeFlow > 0 || opt.domeRings > 0);
     picture.SetNewLook(Look::kDeepSea, opt.deepSea);
     picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
   }

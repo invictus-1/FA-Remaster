@@ -117,6 +117,7 @@ struct EmitterBlueprint {
   // shell throws up where it lands (the terrain types' emitters /effects/emitters/tt_* and tti_*, and dust_cloud_*; not
   // the water's): Particles::dustNight.
   bool groundDust = false;
+  bool aeonPool = false;  // [aeonbuild] one of the newer build look's drops over the pool (aeonPoolLeft)
   int sortOrder = 0;
   float lodCutoff = 0;      // an emitter that hangs on something throws nothing out farther from the camera (0: no limit)
   float longestLife = 1;    // the longest a particle of it can live, in ticks
@@ -143,12 +144,15 @@ class Particles {
   // Emitters started from now on read the remastered effects' files where there are some
   // (effect_files.h); false: always the game's. The world sets it from its effects look.
   bool remastered = true;
-  bool aeonBuild = false, aeonDomes = false;  // [aeonbuild] (World::aeonBuild, EnergyShields::aeonDomes: AeonNewFile)
+  bool aeonBuild = false, aeonDomes = false, aeonGold = false;  // [aeonbuild] (World::aeonBuild, EnergyShields::aeonDomes: AeonNewFile)
   bool volumesOn = false;  // (volume explosions: emitters whose blueprint says VolumeReplaces are not started)
   // (volume explosions) VolumeReplaces = "inside": whether a volume born within a moment of `when` is over `at` (an
   // emitter started then is not started); and a volume born (or grown): the emitters of that kind started within
   // `seconds` of `born` under it are stopped, and what they threw is let go of.
   std::function<bool(Vec3 at, double when)> volumeCovers;
+  // [aeonbuild] how wide an Aeon pool there still is, of its first width (1 full, 0 used up): the drops over it (the emitters
+  // of the newer build look that hang on the pool) start within it, fewer as it shrinks.
+  std::function<float(Vec3 at)> aeonPoolLeft;
   void VolumeBorn(Vec3 at, float radius, double born, float seconds);
 
   // Starts an emitter of that blueprint ("/effects/emitters/x_emit.bp") there. Returns its handle;

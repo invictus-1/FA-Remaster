@@ -284,8 +284,10 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   [branch] if (kind4.x > 1.5 && kind2.w < 0.5 && kind.y < 0.5 && aeonBuild.x > 0.5) {  // ([aeonbuild] the pool lies flat)
     float2 out2 = o.shape.xz / max(aeonBuild.z, 1e-3);  // (a flat drop: level, its edge drawn down all round)
     float r2 = saturate(dot(out2, out2));
-    p.y = kind3.z + (0.085 * sqrt(1 - r2) - 0.01) / kind3.w;
-    normal = normalize(float3(out2.x, 1, out2.y) * float3(1.3 * r2 * r2 * r2, 1, 1.3 * r2 * r2 * r2));
+    p.y = (0.055 * sqrt(1 - r2) - 0.006) / kind3.w;
+    normal = normalize(float3(out2.x, 1, out2.y) * float3(0.12 * r2 * r2, 1, 0.12 * r2 * r2));
+    float turn = atan2(out2.y, out2.x + 1e-5);  // (its outline alive, not a turned disc's)
+    p.xz *= 1 + r2 * (0.045 * sin(turn * 3 + time * 0.9 + n.row0.w) + 0.03 * sin(turn * 5 - time * 1.3 + n.row2.w));
   }
 #endif
   o.world = float3(dot(n.row0, p), dot(n.row1, p), dot(n.row2, p));
@@ -1146,18 +1148,24 @@ float4 Shade(VOut i, bool front) {
       // game's glowing effects are, or the eye opened for the night sees a flat yellow disc); build_effects.h)
       base = float3(1.0, 0.74, 0.33);
       [branch] if (aeonBuild.x > 0.5) {  // [aeonbuild] a flat pool with rings running over it
-        base = lerp(float3(0.6, 0.77, 0.9), base, aeonBuild.y);
+        base = lerp(float3(0.6, 0.77, 0.9), float3(1.0, 0.57, 0.14), aeonBuild.y);
         roughness = 0.08;
         float2 at = i.shape.xz / max(aeonBuild.z, 1e-3);
-        float thin = smoothstep(0.72, 1, length(at));  // (toward its edge thinner, the wet ground through it)
-        base *= 1 - 0.6 * thin;
-        metallic = 1 - 0.75 * thin;
+        float r = length(at);
+        float thin = smoothstep(0.86, 1, r);  // (toward its edge thinner, the wet ground through it, with a fine line of light)
+        base *= 1 - 0.5 * thin;
+        metallic = lerp(1, 0.8, aeonBuild.y);
         float2 lean = AeonPoolLean(at, aeonBuild.x - 1);
         float3 slow = i.world * 1.3 + float3(0, time * 0.25, 0);
         lean += (float2(CloudNoise(slow), CloudNoise(slow + 17.1)) - 0.5) * 0.22;
-        N = normalize(vertexNormal + float3(lean.x, 0, lean.y) * (1 - 0.7 * thin));
+        // (its flowing lines are the game's own surface's; no steeper than what still mirrors the sky: past that the ground's
+        // grey comes up with a hard edge, a pixel wide)
+        float2 tilt = N.xz / max(N.y, 0.25) + lean;
+        tilt *= 0.3 / (0.3 + length(tilt) * 0.55);
+        N = normalize(float3(tilt.x, 1, tilt.y));
       }
       emission = base * (0.06 * (falling.w > 0 ? falling.w : 1));
+      [branch] if (aeonBuild.x > 0.5) emission *= 1 + 9 * saturate(1 - abs(length(i.shape.xz) / max(aeonBuild.z, 1e-3) - 0.965) / 0.012);
 #endif
     } else if (kind4.x > 0.5) {  // wreckage: most of its colour gone, dark where the soot is thick with a little rust, dull
       float grey = dot(base, float3(0.3, 0.6, 0.1));
@@ -1179,7 +1187,7 @@ float4 Shade(VOut i, bool front) {
 #endif
     if (building) {
 #ifdef REMASTERED_BUILD
-      RemasteredBuildSurface(faction, solid, i.rest, edge, aeonBuild, N, base, metallic, roughness, emission, work);  // (buildfx: build_effects.h)
+      RemasteredBuildSurface(faction, solid, i.rest, i.shape.y, edge, aeonBuild, N, base, metallic, roughness, emission, work);  // (buildfx: build_effects.h)
 #else
       if (faction == 1) {  // Aeon: liquid metal that sets
         base = lerp(float3(0.72, 0.75, 0.78), base, solid);

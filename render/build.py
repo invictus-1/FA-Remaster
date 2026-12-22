@@ -188,6 +188,12 @@ def main():
 
 def link(a, name, objects, flags, libs, windows=True):
     """Links <out>/<name>.exe (elsewhere than for Windows: <out>/<name>)."""
+    # (the objects by a file of their names: all their paths on one command line are more than Windows takes, 32767 letters,
+    # where the repository lies in a deep folder)
+    names = os.path.join(a.out, name + ".objects.txt")
+    with open(names, "w", encoding="utf-8", newline="\n") as f:
+        f.writelines('"%s"\n' % o.replace("\\", "/") for o in objects)
+    objects = ["@" + names]
     if not windows:
         exe = os.path.join(a.out, name)
         r = subprocess.run(zig("c++", *flags, "-o", exe + ".new", *objects, *libs), capture_output=True, text=True)

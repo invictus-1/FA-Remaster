@@ -79,11 +79,22 @@ float AeonBuildSolid(float f, float3 shape, float3 rest, float4 look, float4 mor
   float3 plate = AeonPlate(q);
   float high = saturate(shape.y + plate.z * look.z * look.w);
   float since = f - lerp(0.35, 0.93, saturate(high * 0.8 + plate.y * 0.2));
+  // (the liquid goes on climbing over what has set, to the plates still open: narrow streams, until the last has closed)
+  float stream = 0;
+  [branch] if (since > 0 && f < 0.95) {
+    float3 s = q * float3(1.15, 0.2, 1.15) + float3(0, -clockNow * 0.33, 0);
+    float bed = abs(CloudNoise(s + 7.7) - 0.5) * 2;
+    float ds = max(fwidth(bed), 1e-4);
+    // (a few at a time, fewer toward the end, each narrower the nearer it is to where the plates still close)
+    float few = smoothstep(0, 0.12, CloudNoise(float3(q.x * 0.5, clockNow * 0.12, q.z * 0.5) + 91.7) - lerp(0.45, 0.68, smoothstep(0.55, 0.88, f)));
+    float wideHere = 0.05 * few * lerp(0.35, 1, saturate(since / 0.2));
+    stream = few * (1 - smoothstep(wideHere * 0.4, wideHere + max(0.02, ds), bed)) * saturate(1.6 - ds * 3) * (1 - smoothstep(0.88, 0.95, f)) * smoothstep(0, 0.03, since);
+  }
   if (since > 0) {
     float heat = saturate(1 - since / 0.05);
     float border = 1 - smoothstep(0.015, 0.015 + max(0.045, perPixel * 1.2), plate.x);
-    work = pale * more.y * (heat * heat * 0.22 + border * heat * heat * 2.0);
-    return 1;
+    work = pale * more.y * (heat * heat * 0.22 + border * heat * heat * 2.0 + stream * 0.06);
+    return 1 - 0.6 * stream;
   }
   float front = (f - 0.03) / 0.42 * 1.4 - shape.y;  // (above 0: the liquid has come up to here)
   float wide = front <= 0 ? 0 : max(0.085 * sqrt(saturate(front / 0.12)) + 1.1 * pow(saturate(front / 0.42), 1.9), dr);
@@ -101,6 +112,11 @@ float AeonBuildSolid(float f, float3 shape, float3 rest, float4 look, float4 mor
 // `at`: the place over the pool, its edge at 1 all round. The way its surface leans there (x, z).
 float2 AeonPoolLean(float2 at, float strength) {
   float2 lean = 0;
+  {  // (its surface drawn in to the unit's feet, faster the nearer)
+    float r = max(length(at), 0.02);
+    float3 s = float3(at / r * 1.9, r * r * 2.6 + time * 0.55);
+    lean = (float2(CloudNoise(s), CloudNoise(s + 31.7)) - 0.5) * 0.5 * smoothstep(0.02, 0.3, r);
+  }
   [unroll] for (int k = 0; k < 5; ++k) {
     float turn = time * 0.55 + k * 0.37, n = floor(turn), age = frac(turn);
     float3 seed = float3(n, k * 7.3, 3.1);
@@ -191,24 +207,34 @@ float RemasteredBuildSolid(int faction, float f, float3 shape, float3 rest, floa
 }
 
 // The modern look's surface of what is under construction, by its faction (in place of the mesh shader's own lines).
-void RemasteredBuildSurface(int faction, float solid, float3 rest, float edge, float4 aeonLook, inout float3 N, inout float3 base, inout float metallic,
+// (`high`: how far up its height, 0 to 1)
+void RemasteredBuildSurface(int faction, float solid, float3 rest, float high, float edge, float4 aeonLook, inout float3 N, inout float3 base, inout float metallic,
                             inout float roughness, inout float3 emission, inout float3 work) {
   if (faction == 1) {
     // Aeon: liquid metal, a pale gold, its surface flowing (the normal bent by a slow noise running up it), a faint warm
     // light of its own (molten)
     float3 q = rest * 1.5 + float3(0, -(time * (1 - buildStill)) * 0.5, 0);
     float3 bend = float3(CloudNoise(q), CloudNoise(q + 11.3), CloudNoise(q + 23.1)) - 0.5;
-    float3 liquidN = normalize(N + bend * (aeonLook.x > 0.5 ? 0.3 : 0.9));
+    float3 liquidN = normalize(N + bend * (aeonLook.x > 0.5 ? 0.45 : 0.9));
     N = normalize(lerp(liquidN, N, solid));
-    const float3 gold = aeonLook.x > 0.5 ? lerp(float3(0.8, 0.91, 1.0), float3(1.0, 0.8, 0.45), aeonLook.y) : float3(1.0, 0.74, 0.33);
+    float3 gold = float3(1.0, 0.74, 0.33);
+    float metal = 1;
+    [branch] if (aeonLook.x > 0.5) {
+      // ([aeonbuild] at its foot the pool's own colour, drawn up out of it, and the surface curved out into it; gold less of a
+      // mirror: a mirror of the blue sky in gold is olive)
+      gold = lerp(float3(0.66, 0.82, 0.94), float3(1.0, 0.61, 0.18), aeonLook.y);
+      gold *= lerp(lerp(float3(0.9, 0.94, 0.96), float3(0.95, 0.9, 0.75), aeonLook.y), 1, smoothstep(0, 0.4, high));
+      metal = lerp(1, 0.8, aeonLook.y);
+      N = normalize(lerp(N, float3(0, 1, 0), (1 - solid) * 0.6 * exp(-max(high, 0) / max(aeonLook.w * 0.07, 1e-4))));
+    }
     base = lerp(gold, base, solid);
-    metallic = lerp(1, metallic, solid);
-    roughness = lerp(aeonLook.x > 0.5 ? 0.16 : 0.08, roughness, solid);
+    metallic = lerp(metal, metallic, solid);
+    roughness = lerp(aeonLook.x > 0.5 ? 0.1 : 0.08, roughness, solid);
     // (its own light dimmed with the night as the game's glowing effects are: the eye opened for the night would see it
     // as a flat yellow glow)
     emission = lerp(gold * (0.06 * (falling.w > 0 ? falling.w : 1)), emission, solid);
     // ([aeonbuild] a light rim where the skin turns away: the unit's shape read against the pool of the same metal)
-    [branch] if (aeonLook.x > 0.5) emission += gold * ((1 - solid) * (0.05 + 0.55 * pow(edge, 4)) * (falling.w > 0 ? falling.w : 1));
+    [branch] if (aeonLook.x > 0.5) emission += gold * ((1 - solid) * 0.3 * pow(edge, 4) * (falling.w > 0 ? falling.w : 1));
   } else if (faction == 3) {
     // Seraphim: dark, lit from within, more toward the outline
     base *= lerp(0.25, 1, solid);

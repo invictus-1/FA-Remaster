@@ -661,6 +661,18 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   return true;
 }
 
+float World::AeonPoolLeft(Vec3 at, float* off) const {  // [aeonbuild] (Chris, 2026-12-22: the pool "slowly disappears and climbs onto the model")
+  float nearest = 144, fraction = 1;
+  for (const AeonSite& s : aeonSites_) {
+    const float dx = s.at.x - at.x, dz = s.at.z - at.z, d = dx * dx + dz * dz;
+    if (d < nearest) nearest = d, fraction = s.fraction;
+  }
+  if (off) *off = nearest < 144 ? std::sqrt(nearest) : 0.0f;
+  // (whole up to a tenth, drawn in to the feet by four fifths, gone a little before the last plates close)
+  const auto smooth = [](float x) { return x = std::clamp(x, 0.0f, 1.0f), x * x * (3 - 2 * x); };
+  return (1 - 0.36f * smooth((fraction - 0.1f) / 0.7f)) * (1 - smooth((fraction - 0.78f) / 0.14f));
+}
+
 // [restart] (world.h) What a game added let go of, part by part, and the map put back as Open left it. A new game's clock
 // begins again near 0, so what waits for a moment of the game (events, hits, props' changes, flashes) would otherwise wait
 // or linger; and its entities' numbers and its blueprints' places in the frames are used again, so what is kept by them is
@@ -2080,6 +2092,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   const float hazeAmount = look == Look::Modern ? std::clamp(hazeMist, 0.0f, 2.0f) : 1.0f;
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
   particles.remastered = ribbons.remastered = decals.remastered = effectsLook == EffectsLook::Remastered;
+  particles.aeonGold = ribbons.aeonGold = meshes.aeonTint > 0.5f;
   particles.aeonBuild = ribbons.aeonBuild = aeonBuild && remasteredBuild && look == Look::Modern;  // [aeonbuild]
   particles.aeonDomes = energyShields && energy.aeonDomes && look == Look::Modern;
   particles.cardFade = look == Look::Modern ? cardFade : 0;  // [cardfade]
@@ -2885,6 +2898,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
   meshes.aeonBuild = build.aeonBuild = meshes.remasteredBuild && aeonBuild;  // [aeonbuild]
+  if (aeonSitesTold_) aeonSites_.swap(aeonSitesNew_), aeonSitesNew_.clear(), aeonSitesTold_ = false;
   aeonFlashes_.clear();
   // (unitsfx) the real exhausts (exhausts.h): the effects hand this frame's engines' beams to them while they are on
   exhaustsNow_ = realExhausts && look == Look::Modern && !sidePicture;
@@ -4938,7 +4952,20 @@ void World::ReadFreshKinds(const Frame& frame) {
     for (const std::string& id : fresh) models.ReadAheadUpgrade(id);
 }
 
+void World::TellBuilds(const Frame& frame) {
+  // [aeonbuild] what is under construction, for the Aeon's pools (AeonPoolLeft)
+  aeonSitesTold_ = true;
+  if (build.aeonBuild) {
+    for (const FrameUnit& u : frame.units)
+      if (u.fractionComplete < 1 && !u.dead) aeonSitesNew_.push_back({{u.position[0], u.position[1], u.position[2]}, u.fractionComplete});
+    if (!particles.aeonPoolLeft) particles.aeonPoolLeft = [this](Vec3 at) { return meshes.aeonBuild ? AeonPoolLeft(at) : 1.0f; };
+  } else {
+    aeonPools_.clear();
+  }
+}
+
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
+  TellBuilds(frame);
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
   PushShips(frame);  // [shipmotion]
@@ -5626,22 +5653,26 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // [aeonbuild] a pool at a foot (the Colossus' two): wider, or the foot that now stands in it from the start hides it
       float poolWider = 1;
       if (build.aeonBuild && !model->lods.empty() && model->lods[0].chrome) {
-        float nearest = 144, off = 0;
-        for (const FrameUnit& u : frame.units) {
-          if (u.fractionComplete >= 1 || u.dead) continue;
-          const float dx = u.position[0] - position.x, dz = u.position[2] - position.z, d = dx * dx + dz * dz;
-          if (d < nearest) nearest = d, off = std::sqrt(d);
-        }
-        if (off > 0.4f) poolWider = 1.8f;
+        float off = 0;
+        poolWider = AeonPoolLeft(position, &off);
+        if (off > 0.4f) poolWider *= 1.8f;
+        if (poolWider <= 0) continue;
+      }
+      const float* size = p.size;
+      if (build.aeonBuild && p.sized && !model->lods.empty() && model->lods[0].chrome) {
+        AeonPool& pool = aeonPools_.try_emplace(p.id, AeonPool{{p.size[0], p.size[1], p.size[2]}, frameStamp_}).first->second;
+        pool.stamp = frameStamp_;
+        for (int k = 0; k < 3; ++k) pool.size[k] = std::max(pool.size[k], p.size[k]);
+        size = pool.size;
       }
       for (int row = 0; row < 3 && p.sized; ++row)
-        for (int k = 0; k < 3; ++k) at.m[row][k] *= std::max(p.size[k], 0.0f);
+        for (int k = 0; k < 3; ++k) at.m[row][k] *= std::max(size[k], 0.0f);
       if (tryShot != 1 && !original) {  // [effectspage]
         if (tryShot <= 0) continue;
         for (int row = 0; row < 3; ++row)
           for (int k = 0; k < 3; ++k) at.m[row][k] *= tryShot;
       }
-      if (poolWider > 1)  // [aeonbuild]
+      if (poolWider != 1)  // [aeonbuild]
         for (int row = 0; row < 3; ++row) at.m[row][0] *= poolWider, at.m[row][2] *= poolWider;
       if (placedDraw.TakeModel(model, at)) continue;  // [pings] (one of the CommandFeedback family: placed.h)
       // what fades with its age (the UEF's build slices: whole for two seconds, then gone at
@@ -5689,6 +5720,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     rockShotsBefore_.swap(rockShotsStopped_);
     rockShotsStopped_.clear();
   }
+  std::erase_if(aeonPools_, [&](const auto& p) { return frameStamp_ - p.second.stamp > 3; });  // [aeonbuild]
   // [glitches] (finishedSlabFade) the slabs no longer listed forgotten
   for (auto it = leftSlabs_.begin(); it != leftSlabs_.end();) it = it->second.stamp != frameStamp_ ? leftSlabs_.erase(it) : std::next(it);
   {  // ripples from the blasts new this frame over the water (a ship's death, debris falling in); where the simulation's

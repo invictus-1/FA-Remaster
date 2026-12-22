@@ -29,9 +29,9 @@ inline std::string EffectFile(const moho::Vfs& vfs, const std::string& path, boo
 }
 
 // [aeonbuild] The Aeon's newer build look and domes (World::aeonBuild, aeonDomes) have effects of their own, beside the
-// Aeon's: ".../aeon/build_new/x" for what builds, ".../aeon/dome_new/x" for a hit on a dome. The path of that one when it is
+// Aeon's: ".../aeon/build_new/x" for what builds (in gold build_new_gold), ".../aeon/dome_new/x" for a hit on a dome. The path of that one when it is
 // made; "" when it is not, or `path` is none of theirs.
-inline std::string AeonNewFile(const moho::Vfs& vfs, const std::string& path, const std::string& faction, bool build, bool domes) {
+inline std::string AeonNewFile(const moho::Vfs& vfs, const std::string& path, const std::string& faction, bool build, bool domes, bool gold = false) {
   if (!build && !domes) return {};
   const std::string plain = moho::Vfs::Normalize(path);
   constexpr std::string_view kDir = "/effects/emitters/";
@@ -40,7 +40,7 @@ inline std::string AeonNewFile(const moho::Vfs& vfs, const std::string& path, co
   const bool builds = build && (name.starts_with("aeon_being_built_ambient_") || name.starts_with("aeon_build_"));
   const bool hits = domes && faction == "aeon" && name == "_test_shield_impact_emit.bp";
   if (!builds && !hits) return {};
-  std::string made = std::string(kDir) + (builds ? "aeon/build_new/" : "aeon/dome_new/") + name;
+  std::string made = std::string(kDir) + (!builds ? "aeon/dome_new/" : gold ? "aeon/build_new_gold/" : "aeon/build_new/") + name;
   return vfs.Exists(std::string(kRemasteredEffects) + made) ? made : std::string();
 }
 

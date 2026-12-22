@@ -219,13 +219,13 @@ void AeonRings(float3 n, float radius, out float h, out float wet, out float spo
   for (int k = 0; k < (int)(info.x + 0.5); ++k) {
     float age = hits[k].w, left = saturate(1 - age / 1.2);
     float away = acos(clamp(dot(n, hits[k].xyz), -1, 1));  // (radians over the dome)
-    float front = 0.42 * (1 - exp(-3.2 * age)), width = 0.011 + 0.35 / max(radius, 1) * 0.12;
+    float front = 0.42 * (1 - exp(-3.2 * age)), width = max(0.016, fwidth(away) * 0.8);  // (a share of the dome, small or large)
     [unroll] for (int j = 0; j < 4; ++j) {
       float ring = front - j * 0.075, x = (away - ring) / width;
       if (ring > 0) h += exp(-x * x) * (1 - 0.2 * j) * left * sqrt(left);
     }
-    wet += smoothstep(front + 0.03, front - 0.12, away) * left * left;
-    spot += exp(-away * away * radius * radius * 1.6) * saturate(1 - age / 0.15);
+    wet += (1 - smoothstep(front - 0.12, front + 0.03, away)) * left * left * smoothstep(0.03, 0.25, age);
+    spot += exp(-away * away * 700) * saturate(1 - age / 0.15);
   }
 }
 float AeonWater(float3 n, float radius) {
@@ -439,7 +439,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     AeonRings(n, sphere.w, ring, wet, spot);
     float up = saturate(ring);
     float3 ringed = lerp(float3(0.35, 1.0, 0.75), float3(0.85, 1.0, 0.95), up * up);
-    glow = tint * spark * 4 + ringed * (ring * 0.9 * frameInfo.w + hitLines * (ring * 1.5 + wet * 1.7) * frameInfo.w + wet * 0.1 + spot * 5) * on * lerp(0.45, 1, dark) +
+    glow = tint * spark * 4 + ringed * (ring * 1.15 * frameInfo.w + hitLines * (ring * 1.9 + wet * 2.1) * frameInfo.w + wet * 0.12 + spot * 5) * on * lerp(0.45, 1, dark) +
            float3(0.35, 1.0, 0.75) * (hitLines * (shellGlint.w - 1) * 0.16 * (0.35 + 0.65 * rim) * night);
   }
   glow *= 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
@@ -465,6 +465,12 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // ([shellglint] less of it, and none while the sun is low: its warm disc read as a lamp hanging over each dome)
   float glintOn = shellGlint.x * (shellGlint.y > 0.5 ? 1 : smoothstep(0.3, 0.55, sunDirection.y));
   float3 glint = sun * shadow * nDotL * glintF * (pow(nDotH, 4000) * 90 + pow(nDotH, 160) * 0.08) * glintOn;
+  // [aeondomes] (on its smooth shell the sun's image was a hard white ball: a wide sheen, broken by the light flowing over it;
+  // and its mirrored sky, in a fine noise, gave violet specks near the ground: in its own colour)
+  [branch] if (aeonNew) {
+    glint = sun * shadow * nDotL * glintF * pow(nDotH, 40) * 0.25 * (0.25 + 1.5 * hitLines) * glintOn;
+    base = dot(base, float3(0.2126, 0.7152, 0.0722)) * float3(0.5, 1.12, 0.92);
+  }
   float3 small = SmallLights(i.world, N, v, tint * (0.02 + 0.2 * lines), float3(0.04, 0.04, 0.04), 0.0016, 0.1, nDotV + 1e-4);
   // (its lines a little lit, as a thing: the sunlit side brighter than the shaded)
   float3 lit = lines * tint * (sun * nDotL * shadow * 0.06 + SkyAmbient(N) * 0.08);

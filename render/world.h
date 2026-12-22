@@ -1364,6 +1364,9 @@ class World {
   // [aeonbuild] (Chris, 2026-12-22: "Yes, build it") with it, the Aeon's newer build look (build_effects.h; its colour and
   // weights: meshes.aeonTint, aeonVeins, ...); with the energy shields, their domes' (energy.aeonDomes). Off by default.
   bool aeonBuild = false;
+  // What is under construction this frame, for the Aeon's pools (AddFrame tells its own; the effects' stand, which draws its
+  // units itself, tells them here).
+  void TellBuilds(const Frame& frame);
   // [glitches] The UEF's glow slab laid over a structure as its build begins (the game's UEFBuildEffect02, an AlphaFade
   // slab a twentieth wider than the structure; its script leaves it to its blueprint's six-second lifetime, in no effects
   // bag) fades out over this many seconds once no unit under construction stands under it: a structure finished (or given
@@ -2047,6 +2050,21 @@ class World {
     Vec3 aged;
   };
   std::vector<AeonFlash> aeonFlashes_;
+  // [aeonbuild] the units under construction, for the Aeon's pools; and each pool's first width (the script
+  // shrinks it at the end: here the build uses it up, all along)
+  struct AeonSite {
+    Vec3 at;
+    float fraction;
+  };
+  std::vector<AeonSite> aeonSites_, aeonSitesNew_;  // (those of the frame before, whole, and this one's so far: a frame may be added in parts)
+  bool aeonSitesTold_ = false;
+  struct AeonPool {
+    float size[3];
+    uint32_t stamp;
+  };
+  std::unordered_map<uint32_t, AeonPool> aeonPools_;
+  // How much of its first width a pool at that place still has (1 .. 0); `off`: how far beside the unit it lies.
+  float AeonPoolLeft(Vec3 at, float* off = nullptr) const;
   bool exhaustsNow_ = false;  // (unitsfx: the real exhausts this frame)
   bool exhaustsDrawn_ = false;  // [flames] (those, or the map tool's flame previews)
   void PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation);
