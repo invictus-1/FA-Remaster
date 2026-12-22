@@ -155,10 +155,13 @@ std::vector<SoundCall> RandomCalls(const Vfs* vfs, uint32_t seed, int frames) {
   return out;
 }
 
-TraceResult PlayCalls(const Vfs* vfs, const std::vector<SoundCall>& calls) {
+TraceResult PlayCalls(const Vfs* vfs, const std::vector<SoundCall>& calls, const TraceWay& way) {
   using Clock = std::chrono::steady_clock;
   TraceResult r;
   SoundSystem s(vfs);
+  if (way.ground) s.SetGround(way.ground), s.SetPlace(true);
+  std::FILE* out = way.file.empty() ? nullptr : std::fopen(way.file.c_str(), "ab");
+  double at = 0;  // seconds played
   std::map<int32_t, int> handles;  // the list's numbers, as given here
   auto handle = [&handles](int32_t n) {
     auto it = handles.find(n);
@@ -206,8 +209,8 @@ TraceResult PlayCalls(const Vfs* vfs, const std::vector<SoundCall>& calls) {
       hash.Add(&answer, sizeof answer);
     }
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-    const size_t at = static_cast<size_t>(kind);
-    r.ms[at] += ms, r.count[at] += static_cast<int>(end - i), r.calls += static_cast<int>(end - i);
+    const size_t of = static_cast<size_t>(kind);
+    r.ms[of] += ms, r.count[of] += static_cast<int>(end - i), r.calls += static_cast<int>(end - i);
     frameMs += ms;
     i = end;
     if (kind != SoundCall::Update) continue;
@@ -221,7 +224,10 @@ TraceResult PlayCalls(const Vfs* vfs, const std::vector<SoundCall>& calls) {
     s.mixer().Mix(mixed.data(), frames);
     r.mixMs += std::chrono::duration<double, std::milli>(Clock::now() - tm).count();
     hash.Add(mixed.data(), mixed.size() * sizeof(int16_t));
+    if (out && at >= way.fromSeconds && at < way.fromSeconds + way.seconds) std::fwrite(mixed.data(), sizeof(int16_t), mixed.size(), out);
+    at += static_cast<double>(frames) / Mixer::kRate;
   }
+  if (out) std::fclose(out);
   const int last[3] = {s.played(), s.worldPlayed(), s.mixer().Voices()};
   hash.Add(last, sizeof last);
   r.samples = hash.h;

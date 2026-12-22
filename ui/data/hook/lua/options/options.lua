@@ -1578,6 +1578,20 @@ table.insert(options.sound.items, {
         },
     },
 })
+table.insert(options.sound.items, {
+    title = "Echo of the Place",
+    key = 'remaster_place_echo',
+    tip = "Shots and explosions echo off the hills around them: long in a valley, short on open land, thin over the sea; what sounds under water is dull. Menus, voices and music stay as they are. Off: as the original.",
+    type = 'toggle',
+    default = 'off',
+    set = Look("remaster_place_echo"),
+    custom = {
+        states = {
+            { text = "Off", key = 'off' },
+            { text = "On", key = 'on' },
+        },
+    },
+})
 
 -- The game's own graphics settings drive the renderer (Fidelity, Shadow Fidelity, Anti-Aliasing,
 -- Level Of Detail, Texture Detail; ui/user/keymap.cpp) and mean what they say (Chris, 2026-10-15), so a player

@@ -122,6 +122,10 @@ float4 PS(VOut i) : SV_Target {
   float reach = 0.006 + hs * (0.03 + 0.15 * excess) + 0.04 * bow * run;
   float white = (1 - smoothstep(reach * 0.2, reach, h)) * smoothstep(0.5, 0.7, torn + 0.15 * excess + 0.08 * rough + 0.1 * bow * run) *
                 saturate(0.15 + 0.6 * rough * windward + 0.8 * bow * run + 0.5 * excess);
+  // [lowhull] (a hull lying low, a surfaced submarine: the waves run over its fins and shoulders, where the same height is a wide
+  // stretch of deck, and the line became one white sheet as of paint: streaks of foam running off it instead)
+  if (white > 0 && b.w > 0)
+    white *= lerp(1, smoothstep(0.5, 0.75, CloudNoise(float3(u * 5 + time * 0.3, v * 9 - time * 0.4, time * 0.5)) * 0.6 + torn * 0.4) * 0.8, b.w);
   if (wet <= 0 && white <= 0) discard;
   float shadow = SunShadow(p, n) * CloudShadow(p);
   float3 sunLight = ToLinear(sunColor) * (lightMultiplier * modern.x);

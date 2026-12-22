@@ -59,7 +59,7 @@ ForkThread(function()
     spawn("uel0105", at(62, -70))         -- an engineer of ours (unarmed), which then dies: the factory is remembered
     WaitSeconds(3)
     local factories = made("ueb0101", "STRUCTURE")
-    local function dist(u) local q = u:GetPosition() return (q[1] - p[1]) ^ 2 + (q[3] - p[3]) ^ 2 end
+    local function dist(u) local q = u:GetPosition() local x, z = q[1] - p[1], q[3] - p[3] return x * x + z * z end
     table.sort(factories, function(a, b) return dist(a) < dist(b) end)
     local factory, upgrading = factories[1], factories[2]
     local tank = made("uel0201", "LAND")[1]

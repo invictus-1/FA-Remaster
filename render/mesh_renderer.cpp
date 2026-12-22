@@ -214,6 +214,22 @@ struct VOut {
 #endif
 };
 
+// [treeground] A tree of a group follows the ground under its own trunk (MeshRenderer::GroundTrees): how far it stands over or
+// under where the group's model has it, world units. `at` the instance's bones.x: -2 - where its numbers begin; -1: none.
+// Three for a level without trees of their own (a far card: leant as a whole), then one a bone.
+Texture2D<float> treeGround : register(t47);
+float TreeLift(float at, uint4 bones, float2 rest, float treeStep) {
+  [branch] if (at > -1.5 || look < 0.5) return 0;
+  uint first = (uint)(-1.5 - at);
+  [branch] if (treeStep > 0 && bones.w > 0) {
+    uint t = first + 3 + bones.x;
+    return treeGround.Load(int3(t & 1023, t >> 10, 0));
+  }
+  float3 leant;
+  [unroll] for (uint k = 0; k < 3; ++k) leant[k] = treeGround.Load(int3((first + k) & 1023, (first + k) >> 10, 0));
+  return leant.x + leant.y * rest.x + leant.z * rest.y;
+}
+
 VOut VS(VIn i, uint instance : SV_InstanceID) {
 #ifdef CARD_SCENERY
   Instance n = CardInstance(instance);  // [gpuscenery]
@@ -312,6 +328,7 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   // [plants] the game's burnt tree (its burnt mesh: wreckage, with leaves): charred through
   if (kind4.x > 0.5 && kind4.x < 1.5 && kind2.y > 0.5) o.plants = float4(1, 0, 0, 0);
 #endif
+  o.world.y += TreeLift(n.bones.x, i.bones, i.position.xz, kind6.z);  // [treeground]
   o.position = mul(viewProj, float4(o.world, 1));
   // (a personal shield's shell lies close over its unit, and the unit's details stand out of it here and
   // there: it is tested as if a world unit and a half nearer the eye, along the line of sight, so that its
@@ -328,7 +345,7 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.belt = -1;
   [branch] if (kind13.z > 1.5 && kind12.z < -1.4) {  // [texedit] (a prop of two colours: -2 the first, -3 the second, by where it stands)
     float2 root = float2(n.row0.w, n.row2.w);
-    if (i.bones.w > 0 && kind6.z > 0) {
+    if (i.bones.w > 0 && kind6.z > 0 && kind3.x > 0) {
       float2 own = (float2(i.bones.yz) - 128) * kind6.z;
       root = float2(dot(n.row0, float4(own.x, 0, own.y, 1)), dot(n.row2, float4(own.x, 0, own.y, 1)));
     }
@@ -1639,6 +1656,22 @@ float2 BlastPushBack(float2 xz, float back) {
   return push;
 }
 
+// [treeground] A tree of a group follows the ground under its own trunk (MeshRenderer::GroundTrees): how far it stands over or
+// under where the group's model has it, world units. `at` the instance's bones.x: -2 - where its numbers begin; -1: none.
+// Three for a level without trees of their own (a far card: leant as a whole), then one a bone.
+Texture2D<float> treeGround : register(t47);
+float TreeLift(float at, uint4 bones, float2 rest, float treeStep) {
+  [branch] if (at > -1.5 || look < 0.5) return 0;
+  uint first = (uint)(-1.5 - at);
+  [branch] if (treeStep > 0 && bones.w > 0) {
+    uint t = first + 3 + bones.x;
+    return treeGround.Load(int3(t & 1023, t >> 10, 0));
+  }
+  float3 leant;
+  [unroll] for (uint k = 0; k < 3; ++k) leant[k] = treeGround.Load(int3((first + k) & 1023, (first + k) >> 10, 0));
+  return leant.x + leant.y * rest.x + leant.z * rest.y;
+}
+
 // where the scene's shader puts a corner at time `t`, what presses it and the blasts' waves `back` seconds earlier than now
 float3 Swayed(VIn i, Instance n, float t, float back) {
   float4 p = float4(i.position, 1);
@@ -1678,6 +1711,7 @@ float3 Swayed(VIn i, Instance n, float t, float back) {
     float4 burnt = PlantsBurnLook(root.xz, kind7, kind8, CloudHash(float3(root.xz, 1.3)));
     world.y -= max(world.y - root.y, 0) * (burnt.z * 0.45);
   }
+  world.y += TreeLift(n.bones.x, i.bones, i.position.xz, kind6.z);  // [treeground]
   return world;
 }
 
@@ -2348,11 +2382,130 @@ void MeshRenderer::ClearGroup(uint32_t group) {
   g.hi = {-1e30f, -1e30f, -1e30f};
 }
 
-void MeshRenderer::AddToGroup(uint32_t group, const Model* model, const Mat4& world) {
+// [treeground] (mesh_renderer.h) The ground under a group's own origin, and how far a tree of it whose trunk stands at `at` as the
+// group has it is lifted: as deep in its own ground as the group is in the ground under its origin.
+MeshRenderer::GroupFoot MeshRenderer::FootOf(const Mat4& world) const {
+  GroupFoot f;
+  f.y = world.m[1][3];
+  f.ground = landAt(world.m[0][3], world.m[2][3]);
+  f.least = f.ground > treesWade ? treesWade : -1e9f;
+  return f;
+}
+float MeshRenderer::LiftAt(const Vec4& at, const GroupFoot& foot) const { return (std::max(landAt(at.x, at.z), foot.least) - foot.ground) - (at.y - foot.y); }
+
+float MeshRenderer::TreeAt(const Model& m, const Mat4& world, float x, float z, Vec4* foot) const {
+  float off = 1e30f;
+  for (const ModelBone& bone : m.bones) {
+    const Vec4 at = world * Vec4{bone.position.x, 0, bone.position.z, 1};
+    const float d = (at.x - x) * (at.x - x) + (at.z - z) * (at.z - z);
+    if (d >= off) continue;
+    off = d;
+    if (foot) *foot = at;
+  }
+  return off;
+}
+
+// [treeground] (mesh_renderer.h) The numbers of one group of trees where it stands, kept for as long as the map is open: a square
+// filled anew finds them again by the group's model and place.
+void MeshRenderer::GroundTrees(Entry* e, const Mat4& world, bool known) {
+  const Model& m = *e->model;
+  if (!m.treeGroup || m.bones.empty() || m.bones.size() > 256) return;
+  if (std::none_of(m.lods.begin(), m.lods.end(), [](const ModelLod& l) { return l.treeStep > 0; })) return;
+  uint64_t key = 1469598103934665603ull;
+  auto mix = [&](const void* p, size_t size) {
+    for (size_t i = 0; i < size; ++i) key = (key ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull;
+  };
+  const size_t count = m.bones.size();
+  mix(&e->model, sizeof e->model);
+  mix(&count, sizeof count);  // (a model made anew in its place may have others)
+  mix(&world, sizeof world);
+  if (known) {
+    const auto found = treeGroundAt_.find(key);
+    if (found != treeGroundAt_.end()) {
+      if (found->second.most > 0) e->instance.bones[0] = -2.0f - static_cast<float>(found->second.at), e->radius += found->second.most;
+      return;
+    }
+  }
+  const GroupFoot foot = FootOf(world);
+  std::vector<float> lifts(3 + count);
+  // (where a trunk stands: its bone's x and z at the model's foot; a group that leans is already partly on the slope)
+  double n = 0, sx = 0, sz = 0, sy = 0, xx = 0, zz = 0, xz = 0, xy = 0, zy = 0;
+  float most = 0;
+  for (size_t b = 0; b < count; ++b) {
+    const float bx = m.bones[b].position.x, bz = m.bones[b].position.z;
+    const float lift = LiftAt(world * Vec4{bx, 0, bz, 1}, foot);
+    lifts[3 + b] = lift;
+    most = std::max(most, std::fabs(lift));
+    const double y = std::clamp(lift, -6.0f, 6.0f);  // (one over a cliff's edge does not tip the far card)
+    n += 1, sx += bx, sz += bz, sy += y, xx += double(bx) * bx, zz += double(bz) * bz, xz += double(bx) * bz, xy += bx * y, zy += bz * y;
+  }
+  if (most < 0.02f) most = 0;  // (level ground: as it was)
+  // the plane nearest to them all, for the levels whose trees are not told apart
+  const double mx = sx / n, mz = sz / n, my = sy / n, a = xx / n - mx * mx, c = zz / n - mz * mz, b = xz / n - mx * mz, u = xy / n - mx * my, v = zy / n - mz * my;
+  const double det = a * c - b * b;
+  const double px = det > 1e-3 * a * c ? (u * c - v * b) / det : 0, pz = det > 1e-3 * a * c ? (v * a - u * b) / det : 0;
+  lifts[0] = static_cast<float>(my - px * mx - pz * mz);
+  lifts[1] = static_cast<float>(px);
+  lifts[2] = static_cast<float>(pz);
+  KeepLifts(e, key, lifts, most);
+}
+
+// (the numbers a group's or a lone tree's instance reads, by `key`; `most`: how far they move it, 0: none read)
+void MeshRenderer::KeepLifts(Entry* e, uint64_t key, const std::vector<float>& lifts, float most) {
+  TreeGround& kept = treeGroundAt_[key];
+  if (most > 0) {
+    if (kept.at == 0) {  // (the first number is no one's)
+      if (treeLifts_.empty()) treeLifts_.push_back(0);
+      kept.at = treeLifts_.size();
+      treeLifts_.insert(treeLifts_.end(), lifts.begin(), lifts.end());
+      treeGroundDirty_ = true;
+    } else if (!std::equal(lifts.begin(), lifts.end(), treeLifts_.begin() + static_cast<std::ptrdiff_t>(kept.at))) {  // (the map tool's ground)
+      std::copy(lifts.begin(), lifts.end(), treeLifts_.begin() + static_cast<std::ptrdiff_t>(kept.at));
+      treeGroundDirty_ = true;
+    }
+    e->instance.bones[0] = -2.0f - static_cast<float>(kept.at);
+    e->radius += most;
+  }
+  kept.most = most;
+}
+
+void MeshRenderer::UploadTreeGround() {
+  if (!treeGroundDirty_) return;
+  treeGroundDirty_ = false;
+  constexpr int kWide = 1024;  // (TreeLift's)
+  const int rows = static_cast<int>((treeLifts_.size() + kWide - 1) / kWide);
+  std::vector<float> texels = treeLifts_;
+  if (rows > treeGroundRows_) {
+    const gfx::Texture before = treeGround_;  // (let go after the new one is made: that must not get its number)
+    treeGroundRows_ = std::max(rows + rows / 2 + 1, 64);  // (room for the squares still to come into view)
+    texels.resize(static_cast<size_t>(treeGroundRows_) * kWide);
+    gfx::TextureDesc d;
+    d.width = kWide;
+    d.height = treeGroundRows_;
+    d.format = gfx::Format::R32F;
+    d.data = texels.data();
+    d.dataSize = texels.size() * sizeof(float);
+    treeGround_ = device_->CreateTexture(d);
+    if (!treeGround_) treeGroundRows_ = 0, treeGroundDirty_ = true;  // (no room on the card: tried again)
+    if (before) device_->Destroy(before);
+    return;
+  }
+  texels.resize(static_cast<size_t>(rows) * kWide);
+  device_->UpdateTexture(treeGround_, 0, 0, kWide, rows, texels.data(), kWide * sizeof(float));
+}
+
+void MeshRenderer::AddToGroup(uint32_t group, const Model* model, const Mat4& world, float lift) {
   if (!model || !model->ok) return;
   Entry e = MakeEntry(model, world, {1, 1, 1}, 1, nullptr);
   e.scenery = true;
   e.flags |= kScenery;
+  if (landAt) GroundTrees(&e, world);  // [treeground]
+  if (lift != 0) {  // [treeground] (by the lift alone, to a 64th: a falling tree's place changes every beat)
+    const int steps = static_cast<int>(std::lround(lift * 64));
+    std::vector<float> lifts(3 + model->bones.size(), static_cast<float>(steps) / 64);  // (one tree may be several parts: all by the same)
+    lifts[1] = lifts[2] = 0;
+    KeepLifts(&e, static_cast<uint64_t>(static_cast<uint32_t>(steps)) | static_cast<uint64_t>(lifts.size()) << 32, lifts, std::fabs(lift));
+  }
   Group& g = groups_[group];
   g.cardDirty = true;  // [gpuscenery]
   g.entries.push_back(e);
@@ -2527,7 +2680,7 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
     if (shadowPass && lod->noShadow) return;  // (a shader of the original's that casts none)
     // (near: so large on screen that its leaves and parts lie over each other on many pixels)
     const bool near = pixels >= kPrepassPixels;
-    out->push_back({lod, &e, e.posed && e.rows >= 0 ? static_cast<float>(e.rows) : -1.0f, near, SortKey(lod, e.model, near), -1, pixels});
+    out->push_back({lod, &e, e.posed && e.rows >= 0 ? static_cast<float>(e.rows) : e.instance.bones[0], near, SortKey(lod, e.model, near), -1, pixels});
   }
 }
 
@@ -2598,12 +2751,14 @@ uint64_t MeshRenderer::SortKey(const ModelLod* lod, const Model* model, bool nea
 // Draws items_: by mesh, each mesh's instances together.
 void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool shadowPass, bool glass) {
   if (items_.empty()) return;
+  UploadTreeGround();  // [treeground]
   CpuTimes::Part("models: sorted by mesh");
   // by mesh, the blended ones last (they are not sorted by distance among themselves yet)
   SortItems();
 
   CpuTimes::Part("models: handed to the card");
   device_->SetPipeline(shadowPass ? shadow_ : pipeline_);
+  device_->SetTexture(47, treeGround_ ? treeGround_ : textures_->Black());  // [treeground]
   device_->SetShaderBuffer(boneBuffer_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   const bool blasts = blastConstants && blastConstantsSize && blastsMade_ > 0;  // (the blasts' waves: for what sways)
@@ -2882,7 +3037,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     kind[21] = lod->rgbOnly ? 1.0f : 0.0f;
     if (!finishOf_.empty() && !lod->rgbOnly)  // [m1finish] (kind6.y below 0: its overlay finish's code; all but her blocks read it as 0)
       if (const auto f = finishOf_.find(items_[at].entry->model); f != finishOf_.end()) kind[21] = f->second;
-    kind[22] = lod->sway > 0 ? lod->treeStep : 0.0f;  // [foliage] (a group's trees, each on its own beat)
+    kind[22] = lod->treeStep;  // [foliage] (a group's trees, each on its own beat) [treeground] (and ground)
     kind[23] = static_cast<float>(gSceneSamples);     // [foliage] (NearFade: leaves fade by their coverage)
     kind[26] = -1;  // [machinery] (kind12: a factory's belt, MachinerySpec)
     {  // [machinery] (kind13: the model's bones when its glows follow their rows)
@@ -3159,6 +3314,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
   // by level, so that each level's instances go together
   std::stable_sort(swayItems_.begin(), swayItems_.end(), [](const MotionItem& a, const MotionItem& b) { return a.lod < b.lod; });
   device_->SetPipeline(swayMotionPipeline_);
+  device_->SetTexture(47, treeGround_ ? treeGround_ : textures_->Black());  // [treeground]
   device_->SetShaderBuffer(boneBuffer_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   // (the blasts' waves as the scene's pass had them, else none in their list; the plants' textures, black when they do not react)

@@ -165,6 +165,7 @@ void Mixer::StopAll() {
   std::lock_guard<std::mutex> lock(mutex_);
   for (Voice& v : voices_) v.fadeStep = 1.0f / (kRate * 0.005f);
   EraseIf([](const Voice& v) { return !v.started || v.delay > 0; });
+  place_.Hush();
 }
 
 void Mixer::Place(int voice, float left, float right) {
@@ -177,8 +178,32 @@ void Mixer::PlaceAll(std::vector<Placing>* placings) {
   for (Placing& p : *placings) {
     Voice* v = Find(p.voice);
     p.alive = v != nullptr;
-    if (v) v->left = p.left, v->right = p.right;
+    if (v) v->left = p.left, v->right = p.right, v->place.under = p.under;
   }
+}
+
+void Mixer::SetPlaceOn(bool on) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  place_.SetOn(on);
+}
+void Mixer::SetRoom(const Room& room) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  place_.SetRoom(room);
+}
+void Mixer::SetVoicePlace(int voice, const VoicePlace& place) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (Voice* v = Find(voice)) {
+    if (!v->started) v->roomNow = place.room * (1 - 0.6f * place.under), v->underNow = place.under;  // (one that sounds already is brought there)
+    v->world = true, v->place = place;
+  }
+}
+void Mixer::HushPlace() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  place_.Hush();
+}
+bool Mixer::PlaceActive() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return place_.Active();
 }
 
 void Mixer::ForgetEnded(std::map<int, std::vector<int>>* sounds) {
@@ -264,6 +289,13 @@ void Mixer::SetCategories(const std::vector<float>& gains, const std::vector<boo
 
 void Mixer::Mix(int16_t* out, int frames) {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (!place_.Active()) return MixPiece(out, frames);
+  for (int at = 0; at < frames; at += PlaceMixer::kMost) MixPiece(out + at * 2, std::min(int{PlaceMixer::kMost}, frames - at));
+}
+
+void Mixer::MixPiece(int16_t* out, int frames) {
+  const bool place = place_.Active();
+  if (place) place_.Begin(frames);
   sum_.assign(static_cast<size_t>(frames) * 2, 0.0f);
   for (Voice& v : voices_) {
     if (!v.started) continue;
@@ -281,6 +313,12 @@ void Mixer::Mix(int16_t* out, int frames) {
       v.delay -= wait;
       at = static_cast<int>(wait);
     }
+    // (through the place's echo: worked out by itself, then handed over; one placed nowhere, a number that is none, not: it
+    // would stay in the reverb)
+    const bool apart = place && v.world && std::isfinite(v.left + v.right);
+    const int from = at;
+    if (apart) one_.assign(static_cast<size_t>(frames) * 2, 0.0f);
+    float* const to = apart ? one_.data() : sum_.data();
     while (at < frames && v.wave) {
       // As many output frames as fit before the wave's end, from one read of the wave's frames.
       double left = static_cast<double>(v.wave->frames) - v.position;
@@ -327,8 +365,8 @@ void Mixer::Mix(int16_t* out, int frames) {
           if (v.releasing >= 0 && ++v.releasing >= static_cast<int64_t>(v.curves->releaseMs * kRate / 1000.0f) && v.fadeStep <= 0)
             v.fadeStep = 1.0f / (kRate * 0.005f);
         }
-        sum_[static_cast<size_t>(at + i) * 2] += l * g * v.left;
-        sum_[static_cast<size_t>(at + i) * 2 + 1] += r * g * v.right;
+        to[static_cast<size_t>(at + i) * 2] += l * g * v.left;
+        to[static_cast<size_t>(at + i) * 2 + 1] += r * g * v.right;
       }
       v.position += v.step * n;
       at += n;
@@ -337,7 +375,9 @@ void Mixer::Mix(int16_t* out, int frames) {
         break;
       }
     }
+    if (apart) place_.Add(one_.data(), from, at, v.place, &v.roomNow, &v.underNow);
   }
+  if (place) place_.Finish(sum_.data(), frames);
   EraseIf([](const Voice& v) { return !v.wave; });
   // Many sounds at once can add up to more than the output holds (the game's files make its
   // Global category louder than recorded, and a loud select sound over the music goes over).
