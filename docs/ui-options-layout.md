@@ -161,7 +161,7 @@ finish of the picture:
 |---|---|---|
 | Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation, Texture Streaming (2026-12-18) | 7 |
 | Preset | Remastered Preset, Look | 2 |
-| Sky & Light | Atmosphere, Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
+| Sky & Light | Atmosphere, Deeper Clouds (2026-12-22), Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
 | Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season, Legacy Campaign Look | 7 |
 | Water | Water Ripples, Ocean Glitter, Sea Sparkle, Shore Soak | 4 |
 | Effects & Battle | Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Scorch Glow, Energy Shields, Shield Bending, Remastered Gateway | 8 |

@@ -498,6 +498,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   Look (`remaster_cloak_look`) and Stealth Veil (`remaster_stealth_veil`). Haze & Mist (`remaster_haze_mist`, a slider
   0..200, 100 = as made, 0 = clear air; the renderer's `World::hazeMist`, 2026-11-09): the clear weather's haze and
   mist, a taste setting no preset level sets; the menu's flight follows it.
+  The renderer's looks of 2026-12-22 (`WorldPicture::SetNewLook`), on by default, in the preset levels: Deeper Clouds
+  (`remaster_deep_clouds`: off, light, full; with Atmosphere), Light of Fires and Shots (`remaster_effects_light`; from
+  Medium up) and Light in the Shallows (`remaster_shallow_light`; with Weather Effects, from the next map).
   Fine Metal Detail (`remaster_fine_metal`, the renderer's `World::unitFineMetal`, 2026-12-09): a brushed grain and
   small scratches on units' bare metal, close up only; ON by default (Chris, after its cost of about 0.15 ms a frame with
   a unit filling the screen), in the preset levels as Close-up Detail.

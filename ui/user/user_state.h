@@ -901,6 +901,15 @@ struct LookSettings {
   bool oceanGlitter = true, shoreSoak = true, remasteredGate = true, ghostLook = true, guideOverGrass = true;
   bool cloakLook = true, stealthLook = true, seaSparkle = false, clearWater = true, shipMotion = true, clearStreams = true, shipWaves = true, unitDetail = true, fineMetal = true;
   int cloudLayout = 1;
+  // The renderer's looks of 2026-12-22 (WorldPicture::SetNewLook, its request 104; Chris: "100% we using all of that"):
+  //  - deepClouds: the 3D clouds with shape, lit edges and depth, 0 off, 1 Light (drawn more coarsely), 2 Full (the
+  //    default); with Atmosphere. The renderer's own numbers are 0, 2, 1 (DeepCloudsLook). Console remaster_deep_clouds.
+  //  - effectsLight: fires, shots and blasts light what stands round them. Console remaster_effects_light 0|1.
+  //  - shallowLight: the light net on a shallow bed follows the waves; with Weather Effects; built into the water as a
+  //    map opens, so from the next map. Console remaster_shallow_light 0|1.
+  int deepClouds = 2;
+  bool effectsLight = true, shallowLight = true;
+  int DeepCloudsLook() const { return deepClouds <= 0 ? 0 : deepClouds == 1 ? 2 : 1; }
   bool stormCells = true, starryNight = true;
   // warpInColours (World::warpInColours, the renderer's request 67): a commander's warp-in in its faction's colours;
   // off: the earlier warp-in. Console remaster_warpin_colours 0|1.

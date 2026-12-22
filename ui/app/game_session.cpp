@@ -164,6 +164,14 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
     if (w.photoLook.on) w.photoLook.Named(kNames[looks.photoLook]);
   }
 }
+// The renderer's looks of 2026-12-22 (its request 104), kept by the picture for every world it opens. Light in the Shallows
+// is built into the water as a map opens: a change shows from the next one.
+void NewLooks(render::WorldPicture& p, const LookSettings& looks) {
+  using Look = render::WorldPicture::NewLook;
+  p.SetNewLook(Look::kDeepClouds, looks.DeepCloudsLook());
+  p.SetNewLook(Look::kEffectsLight, looks.effectsLight ? 1 : 0);
+  p.SetNewLook(Look::kShallowLight, looks.shallowLight ? 1 : 0);
+}
 // The player's looks that are the picture's own switches, all of them (Picture::SetScene gives each when it changes).
 void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetRemasteredEffects(looks.remasteredEffects);
@@ -182,6 +190,7 @@ void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetWreckPoses(looks.wreckPoses);
   p.SetStrongWaterMirror(looks.strongWaterMirror);
   p.SetSnowBake(looks.snowBake);
+  NewLooks(p, looks);
   p.SetMinimapMeshes(looks.minimapLod != 0);
 }
 // The sky as the map was opened with (WindowPicture::OpenSky, kept at the menu's swap), back on a world the menu dressed.
@@ -752,6 +761,8 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.wreckPoses != lookNow.wreckPoses) picture.SetWreckPoses(looks.wreckPoses);
     if (!lookApplied || looks.strongWaterMirror != lookNow.strongWaterMirror) picture.SetStrongWaterMirror(looks.strongWaterMirror);
     if (!lookApplied || looks.snowBake != lookNow.snowBake) picture.SetSnowBake(looks.snowBake);  // (render request 99)
+    if (!lookApplied || looks.deepClouds != lookNow.deepClouds || looks.effectsLight != lookNow.effectsLight || looks.shallowLight != lookNow.shallowLight)
+      NewLooks(picture, looks);  // (Deeper Clouds, Light of Fires and Shots, Light in the Shallows)
     // (the minimap stamps the script's meshes while cam_DefaultMiniLOD is not 0: render 4a061d2)
     if (!lookApplied || (looks.minimapLod != 0) != (lookNow.minimapLod != 0)) picture.SetMinimapMeshes(looks.minimapLod != 0);
     // The cinematics' switches (UI_NisRenderIcons, ren_SelectBoxes, ren_Oblivion).
@@ -914,6 +925,7 @@ void FlightFrameLooks(render::WorldPicture& p) {
   p.SetAtmosphere(looks.atmosphere);
   p.SetSoftShadows(looks.softShadows);
   p.SetGroundDetail(looks.groundDetail);
+  NewLooks(p, looks);
 }
 // A game's map opening behind let go of (dropped, failed, not ready): the looks held for it give way to the ones a
 // picture starts with, laid on the world shown (the menus', which has them; or a game's being left).
@@ -955,9 +967,10 @@ struct GameSession::WindowPicture {
     bool rays = false;  // (ray tracing on as it opened: its shaders built, where the card can)
     bool clearWater = true;  // (its water's pipelines are built for it: another one mid-way is built in one frame)
     int streaming = -1;      // (Texture Streaming's side as it opened: its unit textures made at that size or whole)
+    bool shallowLight = true;  // (Light in the Shallows: built into its water)
     bool operator==(const OpenedWith& o) const {
       return textureDetail == o.textureDetail && season == o.season && rays == o.rays && clearWater == o.clearWater &&
-             streaming == o.streaming;
+             streaming == o.streaming && shallowLight == o.shallowLight;
     }
   };
   OpenedWith pendingWith, shownWith;
@@ -1853,7 +1866,7 @@ void GameSession::KeepMenuMap(const std::string& map) {
   }();
   const LookSettings looks = Looks();
   const WindowPicture::OpenedWith game{looks.textureDetail, looks.season == 1 ? 1 : 0, looks.rayTracing && wp.picture.RayTracingSupported(),
-                                       looks.clearWater, looks.TextureStreamingSide()};
+                                       looks.clearWater, looks.TextureStreamingSide(), looks.shallowLight};
   std::string why;
   if (reopen) why = "MOHO64UI_FLIGHT_REOPEN";
   else if (!wp.picture.world()) why = "no world shown";
@@ -1863,9 +1876,10 @@ void GameSession::KeepMenuMap(const std::string& map) {
     why = "the Graphics API, the anti-aliasing, the shields' pattern or the lighting prototype changed: the picture is made anew";
   else if (!(wp.shownWith == game)) {
     char b[200];
-    std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d, clear water %d, streaming %d; the game's %d, %d, %d, %d, %d",
+    std::snprintf(b, sizeof b, "opened with texture detail %d, season %d, ray tracing %d, clear water %d, streaming %d, shallows %d; the game's %d, %d, %d, %d, %d, %d",
                   wp.shownWith.textureDetail, wp.shownWith.season, wp.shownWith.rays ? 1 : 0, wp.shownWith.clearWater ? 1 : 0,
-                  wp.shownWith.streaming, game.textureDetail, game.season, game.rays ? 1 : 0, game.clearWater ? 1 : 0, game.streaming);
+                  wp.shownWith.streaming, wp.shownWith.shallowLight ? 1 : 0, game.textureDetail, game.season, game.rays ? 1 : 0, game.clearWater ? 1 : 0,
+                  game.streaming, game.shallowLight ? 1 : 0);
     why = b;
   }
   if (!why.empty()) {
@@ -4287,6 +4301,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
   // (the Legacy Campaign Look: the renderer takes it for the world as the map is begun, world_picture.cpp; set before
   // every map, on this thread: a campaign map in the look the player chose, from the next map; others never read it)
   if (render::legacyCampaignLook != Looks().legacyCampaign) render::legacyCampaignLook = Looks().legacyCampaign;
+  NewLooks(p, Looks());  // (the player's, the menus' maps too: a game may take this world over)
   const bool begun = p.BeginMap(map, before);
   // (the game's hour and weather for the warm frames: the sky, clouds and light shafts made for them while it opens,
   // not in the game's first frame; SetDayAndWeather follows after the swap as before: DressGamePicture)
@@ -4310,7 +4325,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     const LookSettings looks = Looks();
     const bool rays = (game || map == MenuFlight::kMap) && looks.rayTracing && p.RayTracingSupported();
     wp.pendingWith = WindowPicture::OpenedWith{looks.textureDetail, game ? (looks.season == 1 ? 1 : 0) : MenuSeason(map), rays, looks.clearWater,
-                                               looks.TextureStreamingSide()};
+                                               looks.TextureStreamingSide(), looks.shallowLight};
   }
   Logf(LogLevel::Info, "moho64ui: the window's picture opens %s behind (%s)", map.c_str(), game ? "the game's map" : "the menus' background");
 #else
@@ -4587,7 +4602,7 @@ uint32_t GameSession::KeptKey() const {
   const LookSettings looks = Looks();
   const int parts[] = {looks.atmosphere, looks.softShadows, looks.groundDetail, looks.originalLook, looks.textureDetail, looks.richGround,
                        looks.fidelity, looks.shadows, looks.bloom, looks.photoLook, static_cast<int>(looks.upscale * 100), looks.SceneSamples(),
-                       looks.season, looks.clearWater, looks.shipWaves};
+                       looks.season, looks.clearWater, looks.shipWaves, looks.deepClouds, looks.effectsLight, looks.shallowLight};
   add(parts, sizeof parts);
   if (looks.lightPrototype != 0) add(&looks.lightPrototype, sizeof looks.lightPrototype);  // (Off: the key as before it)
   return h;
@@ -5570,6 +5585,10 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("strongWaterMirror", w->water.strongMirror);
     boolean("snowBake", w->terrain.snowBake > 0);
     boolean("clearWater", w->water.clearWater != 0);
+    // (the looks of 2026-12-22, in the option's own numbers: 0 off, 1 light, 2 full; the shallows as the map was opened)
+    num("deepClouds", !w->deepClouds ? 0 : w->clouds.deepLook.shrink > 2 ? 1 : 2);
+    boolean("effectsLight", w->glowLight);
+    boolean("shallowLight", w->water.bedLight);
     boolean("shipMotion", w->shipMotion);
     boolean("clearStreams", w->streams.clear != 0);
     boolean("shipWaves", w->water.ripples.shipWaves);
@@ -5785,6 +5804,7 @@ void GameSession::OpenPicture() {
   if (cardImitationMB > 0) pic->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)
   pic->picture.SetTextureDetail(Looks().textureDetail);  // (the game's Texture Detail)
   pic->picture.SetTextureStreaming(Looks().TextureStreamingSide());  // (the Remastered tab's Texture Streaming)
+  NewLooks(pic->picture, Looks());  // (Light in the Shallows is built into the water as the map opens)
   pic->picture.SetLowLatency(Pacing().lowLatency);  // (the Remastered tab's Low Latency)
   pic->picture.SetSeason(Looks().season == 1 ? render::Season::Autumn : render::Season::Summer);  // (the Remastered tab's Season)
   // (Ray Tracing before Open: the surfaces' shaders are made for reflections when the map opens; the

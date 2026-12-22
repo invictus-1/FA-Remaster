@@ -64,7 +64,7 @@ local remasterPresets = {
             remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 0,
             remaster_battle_effects = 0, remaster_energy_shields = 0,
-            remaster_ocean_glitter = 0, remaster_sea_sparkle = 0, remaster_unit_detail = 0, remaster_fine_metal = 0, remaster_cloud_layout = 0, remaster_storm_clouds = 0, remaster_night_sky = 0, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 2, remaster_unit_glow = 100,
+            remaster_ocean_glitter = 0, remaster_sea_sparkle = 0, remaster_unit_detail = 0, remaster_fine_metal = 0, remaster_deep_clouds = 0, remaster_effects_light = 0, remaster_shallow_light = 0, remaster_cloud_layout = 0, remaster_storm_clouds = 0, remaster_night_sky = 0, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 2, remaster_unit_glow = 100,
             remaster_sharpen = 0, remaster_gateway = 0, remaster_warpin_colours = 0, remaster_ghost_look = 1, remaster_guide = 0,
             remaster_cloak_look = 1, remaster_stealth_veil = 0 },
     [1] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.5,
@@ -72,7 +72,7 @@ local remasterPresets = {
             remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 0, remaster_energy_shields = 0,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 0, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 0, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [2] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.75,
@@ -80,7 +80,7 @@ local remasterPresets = {
             remaster_ground_detail = 1, remaster_atmosphere = 0, remaster_weather_effects = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 0, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [3] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
@@ -88,7 +88,7 @@ local remasterPresets = {
             remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 50, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [4] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
@@ -96,7 +96,7 @@ local remasterPresets = {
             remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 1, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 50, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
 }
@@ -353,6 +353,23 @@ local looks = {
             states = {
                 { text = "<LOC _Off>", key = 0 },
                 { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        -- the renderer's WorldPicture::NewLook::kDeepClouds (its request 104; Chris, 2026-12-22: "100% we using all of that"). The numbers here rise
+        -- with what is drawn, as RemasterLowerStep needs them (the renderer's own are 0, 2 and 1: game_session.cpp, NewLooks)
+        title = "Deeper Clouds",
+        key = 'remaster_deep_clouds',
+        tip = "Clouds with real shape, bright edges and depth. Light: the same clouds drawn more coarsely, for modest graphics cards. Off: the clouds as before. Only with Atmosphere on.",
+        type = 'toggle',
+        default = 2,
+        set = Look("remaster_deep_clouds"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "Light", key = 1 },
+                { text = "Full", key = 2 },
             },
         },
     },
@@ -738,6 +755,21 @@ local looks = {
         },
     },
     {
+        -- the renderer's WorldPicture::NewLook::kEffectsLight (its request 104)
+        title = "Light of Fires and Shots",
+        key = 'remaster_effects_light',
+        tip = "Fires, shots and explosions light the ground, trees and units around them. Shows most at night. Needs no ray tracing.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_effects_light"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's World::energyShields
         title = "Energy Shields",
         key = 'remaster_energy_shields',
@@ -905,6 +937,21 @@ local looks = {
         type = 'toggle',
         default = 1,
         set = Look("remaster_clear_water"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        -- the renderer's WorldPicture::NewLook::kShallowLight (its request 104): built into the water as a map opens
+        title = "Light in the Shallows",
+        key = 'remaster_shallow_light',
+        tip = "The net of light on a shallow sea floor follows the waves above it. Only with Weather Effects on. A change shows from the next map.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_shallow_light"),
         custom = {
             states = {
                 { text = "<LOC _Off>", key = 0 },
@@ -1222,6 +1269,23 @@ for _, item in looks do
     end
 end
 
+-- Looks added to the preset levels after players had chosen one (2026-12-22): for a profile that has a level but not yet
+-- the look, the first value is that level's, not the default (Low would otherwise begin with High's clouds and the fires'
+-- light). optionslogic.GetCurrent reads `default` once for each key the profile lacks and saves it; from then on, and
+-- without a level, it is the row's own.
+for _, item in looks do
+    if item.key == 'remaster_deep_clouds' or item.key == 'remaster_effects_light' or item.key == 'remaster_shallow_light' then
+        local key, own = item.key, item.default
+        item.default = nil
+        setmetatable(item, { __index = function(t, k)
+            if k ~= 'default' then return nil end
+            local saved = import('/lua/user/prefs.lua').GetFromCurrentProfile('options')
+            local values = saved and saved[key] == nil and RemasterPresetValues(saved.remaster_preset or 5)
+            return values and values[key] or own
+        end })
+    end
+end
+
 -- The Remastered tab (Chris, 2026-11-08: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
@@ -1234,16 +1298,16 @@ local remasterSections = {  -- [texts]
     { "Preset", { 'remaster_preset', 'remaster_look' } },
     { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
                                  'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_texture_streaming' } },
-    { "Sky & Light", { 'remaster_atmosphere', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
+    { "Sky & Light", { 'remaster_atmosphere', 'remaster_deep_clouds', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
                        'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks', 'remaster_snow_bake',
                             'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
-    { "Water", { 'remaster_clear_water', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
+    { "Water", { 'remaster_clear_water', 'remaster_shallow_light', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
                  'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
-                            'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
+                            'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
                             'remaster_warpin_colours' } },
     { "Units & Readability", { 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
                                'remaster_hidden_outlines', 'remaster_ghost_look', 'remaster_guide', 'remaster_cloak_look',

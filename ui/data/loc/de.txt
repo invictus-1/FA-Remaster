@@ -1922,3 +1922,27 @@ tr: Das wurde ohne FAF gespielt, und Sie spielen gerade mit FAF. Wählen Sie das
 
 en: This was recorded with the original game. FA Remastered cannot play it yet.
 tr: Das wurde mit dem Originalspiel aufgezeichnet. FA Remastered kann es noch nicht abspielen.
+
+en: Deeper Clouds
+tr: Plastische Wolken
+
+en: Clouds with real shape, bright edges and depth. Light: the same clouds drawn more coarsely, for modest graphics cards. Off: the clouds as before. Only with Atmosphere on.
+tr: Wolken mit echter Form, hellen Rändern und Tiefe. „Leicht“: dieselben Wolken gröber gezeichnet, für schwächere Grafikkarten. Aus: die Wolken wie früher. Nur wenn „Atmosphäre“ an ist.
+
+en: Light
+tr: Leicht
+
+en: Light of Fires and Shots
+tr: Licht von Feuer und Schüssen
+
+en: Fires, shots and explosions light the ground, trees and units around them. Shows most at night. Needs no ray tracing.
+tr: Feuer, Schüsse und Explosionen beleuchten den Boden, die Bäume und die Einheiten um sie herum. Am deutlichsten bei Nacht. Braucht kein Raytracing.
+
+en: Light in the Shallows
+tr: Licht im flachen Wasser
+
+en: The net of light on a shallow sea floor follows the waves above it. Only with Weather Effects on. A change shows from the next map.
+tr: Das Lichtnetz auf flachem Meeresgrund folgt den Wellen darüber. Nur wenn „Wettereffekte“ an ist. Eine Änderung ist ab der nächsten Karte zu sehen.
+
+en: Light of fires and shots
+tr: Licht von Feuer und Schüssen

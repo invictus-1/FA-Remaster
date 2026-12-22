@@ -54,6 +54,9 @@ function Choice(set)
         textureStreaming = on('remaster_texture_streaming', true) and 512 or 0,
         -- (Snow Bake: its map-wide texture, counted by the host at 32 MB while on: ui/user/card_memory.cpp)
         snowBake = on('remaster_snow_bake', true),
+        -- (Deeper Clouds in the renderer's own numbers: 0 off, 1 full, 2 light; Light of Fires and Shots: its request 104)
+        deepClouds = ({ [0] = 0, [1] = 2, [2] = 1 })[num('remaster_deep_clouds', 2)] or 1,
+        effectsLight = on('remaster_effects_light', true),
         gameSize = kGameSize,
     }
 end
