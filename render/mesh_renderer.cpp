@@ -19,6 +19,7 @@
 #include "card_scenery.h"  // [gpuscenery]
 #include "effect_files.h"
 #include "factory_flow.h"  // [factoryflow]
+#include "held_off.h"  // [lean]
 #include "hot_metal.h"
 #include "lighting.h"
 #include "original_shield.h"  // [ogshield]
@@ -1846,6 +1847,11 @@ bool MeshRenderer::Init(std::string* error) {
     ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
     ApplySetonsAstraMisc(s, AstraMiscPart::kModels, astraMap);  // [setonsastra] (nothing when off)
+  if (const char* t = std::getenv("MOHO64_LEAN_UNITS"); t && *t == '1') {  // (TRIAL, never to be merged: held off for the whole run, whatever the settings)
+    for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
+      *s = WithHeldOff(*s);
+    printf("render: TRIAL: the models' shaders without what Low has off\n");
+  }
   finishOf_.clear();  // [m1finish] (the overlay's prop finishes: their blocks in all of these or in none; nothing without them)
   finishesIn_ = false;
   if (finishes.Any()) {
