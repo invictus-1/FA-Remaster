@@ -37,6 +37,33 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 104. To the ui: the looks of 22 December as player's options (2026-12-22; with the merge of night21 if you can; nothing breaks without it)
+
+Chris, this morning, of the page with their pictures: "100% we using all of that". They are ON in the renderer from the merge on.
+One call for all: `WorldPicture::SetNewLook(WorldPicture::NewLook look, int value)`, any time, before Open too.
+
+Three rows, please (key names are yours to choose; my proposals):
+
+| Row | Key | Choices -> value | Text |
+|---|---|---|---|
+| Deeper Clouds | `remaster_deep_clouds` | Off 0, Light 2, Full 1 -> `kDeepClouds` | "Clouds with real shape, lit edges and depth. Light: the same clouds drawn more coarsely, for modest graphics cards. Needs Atmosphere." |
+| Light of Fires and Shots | `remaster_effects_light` | On 1, Off 0 -> `kEffectsLight` | "Fires, shots and explosions light the ground, trees and units around them. Shows most at night. Needs no ray tracing." |
+| Light in the Shallows | `remaster_shallow_light` | On 1, Off 0 -> `kShallowLight` | "The net of light on a shallow sea floor follows the waves above it. Needs Weather Effects." |
+
+Presets: Low: clouds Light, light of fires Off, shallows On. Medium: Light, On, On. High and Ultra: Full, On, On. The preset Off
+(the original look) needs nothing: each of them draws only in the remastered look.
+
+No row, on purpose: `kBounceSky` (a fault of the ray traced light put right), `kSlopeRelief` (steep cliffs without smears),
+`kRoundSmoke` (no square smoke). They stay on; a console word each is enough, if you want one. `kDeepSea` is off and not yet shown
+to Chris: no row yet.
+
+The memory strip: `CardMemoryChoice` has two new fields, `deepClouds` (the row's value) and `effectsLight`; not passed they count as on.
+A new part, id `effects_light`; the clouds are counted in `atmosphere`. Measured, 1440p / 4K: clouds 86 / 163 MB, Light 79 / 148;
+light of fires 20 / 49.
+
+Cost of the card's time, Chris's PC, 1440p / 4K: clouds +0.0 / +0.3 ms in clear weather, +1.0 / +1.4 in a storm (Light: less than today's
+clouds in clear weather, +0.6 / +0.7 in a storm); light of fires 0.2 / 0.5; shallows 0.03.
+
 ## 103. To the ui: the smoke's edge fade, a switch if you want one (2026-12-20; not blocking, nothing needed for it to work)
 
 Chris, 2026-12-20: "Yes to smoke edge fade on that looks good". It is on without a call: some of the original's smoke pictures are cut off
