@@ -1153,21 +1153,35 @@ constexpr char kLoadedWaits[] = R"(
   Sync.RemasterLoaded = {movies = movies, cameras = cameras}
 )";
 // What OnPostLoad leaves to threads (the ping markers, the missions' ping groups), and the units' data, which it loses: FAF
-// imports simsync.lua a second time there, and that copy has a Sync of its own.
+// imports simsync.lua a second time there, and that copy has a Sync of its own. (The plain game's simping.lua and
+// simpinggroup.lua have neither RenewAllPingsTo nor OnPostLoadThread: there the markers' own list and OnPostLoad serve.)
 constexpr char kLoadedRest[] = R"(
+  local function Local(f, wanted)
+    for i = 1, 9 do
+      local name, value = debug.getupvalue(f, i)
+      if name == wanted then return value end
+    end
+  end
   local focus = GetFocusArmy()
   for id, unit in UnitData do
     if unit and (unit.OwnerArmy == focus or focus == -1) then Sync.UnitData[id] = unit.Data end
   end
-  if focus ~= -1 then import('/lua/simping.lua').RenewAllPingsTo(focus) end
-  local thread = import('/lua/simpinggroup.lua').OnPostLoadThread
-  for i = 1, 9 do
-    local name, groups = debug.getupvalue(thread, i)
-    if name == 'PingGroups' then
-      Sync.AddPingGroups = {}
-      for _, g in groups do
-        table.insert(Sync.AddPingGroups, {ID = g._id, Name = g.Name, BlueprintID = g.BlueprintID, description = g.Description, Type = g.Type})
+  local pings, groups = import('/lua/simping.lua'), import('/lua/simpinggroup.lua')
+  if focus ~= -1 and rawget(pings, 'RenewAllPingsTo') then
+    pings.RenewAllPingsTo(focus)
+  elseif focus ~= -1 then
+    for _, markers in Local(pings.UpdateMarker, 'PingMarkers') or {} do
+      for _, marker in markers do
+        marker.Renew = true
+        pings.SendData(marker)
       end
+    end
+  end
+  groups = Local(rawget(groups, 'OnPostLoadThread') or groups.OnPostLoad, 'PingGroups')
+  if groups then
+    Sync.AddPingGroups = {}
+    for _, g in groups do
+      table.insert(Sync.AddPingGroups, {ID = g._id, Name = g.Name, BlueprintID = g.BlueprintID, description = g.Description, Type = g.Type})
     end
   end
 )";
@@ -2387,10 +2401,12 @@ void Sim::ProcessDestroyQueue() {
   // A shell's launcher is a weak pointer in the original (projectile+0x278), empty from here on. A unit's stays: units are
   // not deleted, and GetLauncher asks for its script object. Any other launcher (a script entity that throws debris) is
   // deleted below; until 2026-12-22 its shells kept the pointer and read freed memory.
-  for (const Entity* e : done)
+  for (Entity* e : done) {
     if (e->firedShells)
       for (Projectile* p : projectiles)
         if (p->launcher == e) p->launcher = nullptr;
+    if (e->shapeHeld) heldShapes_.erase(std::remove(heldShapes_.begin(), heldShapes_.end(), e), heldShapes_.end());
+  }
   if (!boundedProps_.empty())  // ~Prop 0x6fa035: at the purge, when every OnDestroy has run (while: a script may add one twice)
     for (const Entity* e : done)
       if (e->kind == Entity::Kind::Prop) while (DropBoundedProp(static_cast<const Prop*>(e))) {}
