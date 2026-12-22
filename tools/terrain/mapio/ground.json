@@ -1,0 +1,166 @@
+{
+ "note": "For people; no program here reads it. TX_SETONS's nine ground layers, lowest first, same order and names as DefaultGround() in mapio.cpp. Materials tx_* are made from the CC0 scans of SOURCES.json; the snow is the remastered Seton's own setonsr_snow. scale: world units a repeat. colour: the mean colour (sRGB of the mean in linear light). extras: mud named here, since the renderer otherwise finds it by the first word of the layers' materials (setonsr_ -> setonsr_mud).",
+ "extras": {
+  "mud": "setonsr_mud"
+ },
+ "layers": [
+  {
+   "name": "rock_pale",
+   "material": "tx_rock_pale",
+   "scale": 32,
+   "ground": "hard",
+   "colour": "7d7971",
+   "what": "bare limestone, light grey with a warm tint, large cracks: everywhere nothing else lies",
+   "sources": [
+    {
+     "asset": "marble_cliff_05",
+     "url": "https://polyhaven.com/a/marble_cliff_05",
+     "author": "Amal Kumar",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "rock",
+   "material": "tx_rock",
+   "scale": 26,
+   "ground": "hard",
+   "colour": "6a5e50",
+   "what": "second rock: weathered, fractured, warm brown-grey, no moss",
+   "sources": [
+    {
+     "asset": "marble_cliff_02",
+     "url": "https://polyhaven.com/a/marble_cliff_02",
+     "author": "Amal Kumar",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "scree",
+   "material": "tx_scree",
+   "scale": 7,
+   "ground": "dirt+hard",
+   "colour": "757169",
+   "what": "scree: loose broken stones of rock_pale's colour",
+   "sources": [
+    {
+     "asset": "gray_rocks",
+     "url": "https://polyhaven.com/a/gray_rocks",
+     "author": "Dimitrios Savva",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "pebbles",
+   "material": "tx_pebbles",
+   "scale": 5,
+   "ground": "dirt+hard",
+   "colour": "6f6b62",
+   "what": "rounded river gravel: stream beds, stony shores",
+   "sources": [
+    {
+     "asset": "ganges_river_pebbles",
+     "url": "https://polyhaven.com/a/ganges_river_pebbles",
+     "author": "Amal Kumar",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "sand",
+   "material": "tx_sand",
+   "scale": 8,
+   "ground": "sand",
+   "colour": "948870",
+   "what": "pale beach sand (the renderer darkens the wet band itself)",
+   "sources": [
+    {
+     "asset": "Ground060",
+     "url": "https://ambientcg.com/view?id=Ground060",
+     "author": "ambientCG (Lennart Demes)",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "forest_floor",
+   "material": "tx_forest_floor",
+   "scale": 6,
+   "ground": "dirt",
+   "colour": "423b26",
+   "what": "needles and soil under conifers, moss cushions",
+   "sources": [
+    {
+     "asset": "Ground082S",
+     "url": "https://ambientcg.com/view?id=Ground082S",
+     "author": "ambientCG (Lennart Demes)",
+     "licence": "CC0 1.0"
+    },
+    {
+     "asset": "Ground037",
+     "url": "https://ambientcg.com/view?id=Ground037",
+     "author": "ambientCG (Lennart Demes)",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "grass_dry",
+   "material": "tx_grass_dry",
+   "scale": 7,
+   "ground": "grass",
+   "colour": "686243",
+   "what": "alpine turf, straw with a green tint",
+   "sources": [
+    {
+     "asset": "withered_grass",
+     "url": "https://polyhaven.com/a/withered_grass",
+     "author": "Charlotte Baglioni",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "grass",
+   "material": "tx_grass",
+   "scale": 10,
+   "ground": "grass",
+   "colour": "4c5532",
+   "what": "fresh meadow",
+   "sources": [
+    {
+     "asset": "grass_ground",
+     "url": "https://polyhaven.com/a/grass_ground",
+     "author": "Charlotte Baglioni",
+     "licence": "CC0 1.0"
+    }
+   ],
+   "evidence": "SOURCES.json"
+  },
+  {
+   "name": "snow",
+   "material": "setonsr_snow",
+   "scale": 10,
+   "ground": "snow",
+   "colour": "babfc7",
+   "what": "snow (4K only: with the 8K tier on, the renderer reads the whole ground in 4K)",
+   "sources": [
+    {
+     "asset": "Snow014",
+     "url": "https://ambientcg.com/view?id=Snow014",
+     "author": "ambientCG (Lennart Demes)",
+     "licence": "CC0 1.0"
+    }
+   ]
+  }
+ ]
+}
