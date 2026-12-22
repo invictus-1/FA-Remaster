@@ -148,6 +148,11 @@ class Clouds {
   bool deepNow_ = false;  // [deepclouds] this frame is drawn by deepLook
   bool noiseMade_ = false, built_ = false, haveLast_ = false, prepared_ = false;
   float coverAt_[2] = {};
+
+ public:
+  float coverReach_ = 16000;  // [cloudwide] how far the coverage picture reaches across this frame (Prepare)
+
+ private:
   int width_ = 0, height_ = 0, now_ = 0;
   uint32_t frame_ = 0;
   Mat4 lastViewProj_ = Mat4::Identity();

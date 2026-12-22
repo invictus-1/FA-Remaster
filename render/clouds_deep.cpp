@@ -190,7 +190,8 @@ float SceneAlong(int2 pixel, float3 d) {
   } else if (cameraPosition.y > bottom && cameraPosition.y < top) {
     t1 = 8000;
   }
-  const float kFar = deepPixel.w > 0.5 ? 20000 : 8000;  // (zoomed out over a large map the layer lies further off than that)
+  const float wide = 1 / (16000 * cloudSize.z);  // [cloudwide] (a layer lifted higher over a large map reaches as much further)
+  const float kFar = (deepPixel.w > 0.5 ? 20000 : 8000) * wide;  // (zoomed out over a large map the layer lies further off than that)
   t1 = min(min(t1, kFar), sceneAt);
   if (sceneAt < 1e8 && t1 <= t0) {  // (what was drawn covers them)
     rawOut[id.xy] = float4(0, 0, 0, 1);
@@ -283,7 +284,7 @@ float SceneAlong(int2 pixel, float3 d) {
   float at = tWeight > 1e-4 ? tSum / tWeight : 0;
   // far off they go over into the sky behind them (its light is the air's on the way), and out where the coverage ends
   if (at > 0) {
-    float left = exp(-at * deepMore.y) * (1 - smoothstep(6000, 7800, at));
+    float left = exp(-at * deepMore.y / wide) * (1 - smoothstep(6000, 7800, at / wide));
     if (deepPixel.w > 0.5) left = lerp(left, 1, saturate(-d.y * 12));  // (looking down on them they do not end)
     if (deepPixel.w < 0.5) left *= smoothstep(0.012, 0.06, d.y);
     if (deepPixel.w > 0.5 && weather.z > 0 && d.y < 0) light = lerp(light, AirColor() * (1 - through), min(1 - exp(-at * weather.z), weather.w));

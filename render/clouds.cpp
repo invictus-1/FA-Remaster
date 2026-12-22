@@ -580,8 +580,12 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   // one) and of their shadows stay put on the ground and move on by whole texels of both as the camera goes (3 of the
   // coarse one's, 16 of the finer one's: 93.75 world units). Laid out afresh round a moving camera, a place was read
   // between other texels each frame, and the clouds' outlines and their shadows on the ground crawled as it moved.
+  // [cloudwide] The zoom lifts the layer by the map's size (cloud_zoom.h, lift): over a map of 2048 it hangs twice as high as
+  // over one of 1024, and the edge of the coverage, 8000 units off, stood high over the horizon, straight and hard. The deep
+  // clouds' coverage grows with the layer's height (over maps up to 1024, where it hangs at 614 at most: as it was).
+  coverReach_ = kCoverReach * (deep ? std::clamp(base / 620.0f, 1.0f, 3.0f) : 1.0f);
   if (zoom.on) {
-    constexpr float kStep = 3 * kCoverReach / kCoverSize;
+    const float kStep = 3 * coverReach_ / kCoverSize;
     static_assert(3 * kCoverReach / kCoverSize == 16 * kCloudZoomCoverReach / kCloudZoomCoverSize, "a step of whole texels of both pictures");
     coverAt_[0] = std::round(eye.x / kStep) * kStep;
     coverAt_[1] = std::round(eye.z / kStep) * kStep;
@@ -607,7 +611,7 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   c.cloudShadow[0] = base;
   c.cloudShadow[1] = coverAt_[0];
   c.cloudShadow[2] = coverAt_[1];
-  c.cloudShadow[3] = 1 / kCoverReach;
+  c.cloudShadow[3] = 1 / coverReach_;
   prepared_ = true;
 }
 
@@ -738,7 +742,7 @@ static void FillConstants(void* to, const View& view, const Camera& camera, cons
   std::memcpy(k.right, r4, sizeof k.right);
   std::memcpy(k.up, u4, sizeof k.up);
   std::memcpy(k.ahead, a4, sizeof k.ahead);
-  k.size[2] = 1 / kCoverReach;
+  k.size[2] = 1 / clouds.coverReach_;
   k.look[0] = std::max(clouds.density, 0.0f) * (1 + 0.3f * std::clamp(clouds.storm, 0.0f, 1.0f));  // ([stormcells] dark bases)
   k.light[3] = std::clamp(clouds.storm, 0.0f, 1.0f);  // [stormcells]
   k.look[1] = static_cast<float>(std::clamp(clouds.steps, 4, 256));
