@@ -527,6 +527,10 @@ float LiveWash(OceanHullNear hull, float3 world, float grain, float lace, float 
   float tear = coarse * 0.55 + fine * 0.25 + lace * 0.2;
   float body = 1 - smoothstep(0.1, 1, d);
   float torn = smoothstep(0.5, 0.66, tear + 0.22 * (1 - d) * (0.5 + 0.5 * pulse) - 0.1 + 0.15 * slap);
+  // [lowhull] (over a hull lying low the waves run up its shoulders: the wash is wide there and stood full all over, one sheet as
+  // of paint. Streaks of foam instead, the water between them, ever moving; from afar, where the noise fades out and the wash is
+  // a pixel wide, as every hull's)
+  if (hull.low > 0) torn = lerp(torn, smoothstep(0.5, 0.75, tear) * 0.8, hull.low * saturate(1.5 - grain * 6));
   float amount = saturate(0.05 + 0.45 * rough * windward + 0.9 * bow * run + 0.35 * run + 0.6 * slap * (0.6 + 0.4 * pulse)) * (1 - 0.8 * stern);
   return body * torn * amount;
 }

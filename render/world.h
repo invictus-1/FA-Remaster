@@ -1020,6 +1020,9 @@ class World {
   // "foliage shouldn't be glitching into a structure. If a structure is built the foliage below should be removed". On by
   // default; viewer --keep-decor-under-structures: off (they stand on inside the buildings, as before).
   bool clearUnderStructures = true;
+  // [treeground] Each tree of a group on the ground under its own trunk (MeshRenderer::landAt); viewer --rigid-tree-groups: off.
+  // Set before the first frame (the squares filled already keep what they have).
+  bool treesOnGround = true;
   // Battle scars (decals.h, Decals::battleScars): the scorches and craters of the fighting stay on the ground,
   // weathering, up to a most for cost. Off by default (the game's own times).
   bool battleScars = false;
@@ -1563,6 +1566,7 @@ class World {
     // (hot metal: when a made one appeared, game seconds, -1: not known; a unit's wreck; held out of its square's group
     // while it glows, hotProps_)
     double born = -1;
+    float treeLift = 0;  // [treeground] a tree the game made of a group (hit, or driven through): from there to the ground under it
     bool wreck = false, hot = false;
     bool unitWreck = false;  // [groundfix] a unit's wreck (the game's DefaultWreckage): it presses the plants under it
     // [debrispile] a unit's wreck whose kind has a baked set (baked_debris.h): drawn as its pile with the debris on, else as
@@ -1622,6 +1626,13 @@ class World {
   };
   std::vector<Stance> stances_;  // (by the frames' blueprint number)
   std::vector<PlacedProp> propsAtOpen_;
+  std::unordered_map<uint64_t, std::vector<uint32_t>> treeGroups_;  // [treeground] the map's groups of trees by squares (indices into propsAtOpen_)
+  bool treeGroupsListed_ = false;
+  float LiftInGroup(float x, float z);
+  // [treeground] the ground the map's trees stand on: as the map opened, with what SetHeights changed since (the map tool, a
+  // building over the overlay's slope), without what the game levelled (ChangeGround: it leaves its props where they were)
+  std::vector<uint16_t> treeHeights_;
+  float TreeLandHeight(float x, float z) const;  // LandHeight, by those
   uint32_t decalsAtOpen_ = 0;
   size_t depositsAtOpen_ = 0;
   bool heightsRestored_ = false;
@@ -2223,6 +2234,7 @@ class World {
     struct Prop {
       FramePropEvent event;   // (what the simulation last said of it; one made in the game: as its making, at its own beat)
       bool glowKnown = true;  // ([fogglow] a wreck's)
+      float treeLift = 0;     // [treeground]
     };
     std::vector<Prop> props;                   // in the order of their beats
     std::vector<FramePropEvent> propsPending;  // (told and not yet due)
