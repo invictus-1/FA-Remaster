@@ -28,7 +28,8 @@ class ScreenLight {
   ~ScreenLight();
   bool Make();  // its shaders, once; false, and why printed, when they cannot be made
   // At the frame's start: what the surfaces read (the light of the frame before; ViewConstants::screenLight); off: nothing.
-  void Bind(ViewConstants* c, bool on);
+  // `photo`: a photo's frame: nothing of the window's light in it, nor of its in the window's.
+  void Bind(ViewConstants* c, bool on, bool photo);
   // Between passes, everything solid drawn: `colour` the picture so far (one sample a pixel), `depth` the scene's.
   void Build(const View& view, const Camera& camera, gfx::Texture colour, gfx::Texture depth);
   void Restart() { have_ = false; }
@@ -40,12 +41,13 @@ class ScreenLight {
   int slices = 2;          // directions a pixel walks a frame (each to both sides) ...
   int steps = 8;           // ... and steps along each
   float keep = 0.92f;      // what a pixel keeps of the frame before
+  const Mat4* unjittered = nullptr;  // as Air::unjittered: the view without the temporal upscaler's jitter (null: no such upscaler)
   float frameShare = 1;    // [cloudkeep] this frame's length in 60ths of a second, at most 1
 
   void SwapView(ScreenLight& o) {  // [views] (as Clouds::SwapView)
     std::swap(small_, o.small_), std::swap(facing_, o.facing_), std::swap(raw_, o.raw_), std::swap(out_, o.out_);
     std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(now_, o.now_), std::swap(have_, o.have_), std::swap(frame_, o.frame_);
-    std::swap(lastViewProj_, o.lastViewProj_);
+    std::swap(lastViewProj_, o.lastViewProj_), std::swap(photo_, o.photo_);
   }
 
  private:
@@ -53,7 +55,7 @@ class ScreenLight {
   gfx::Device* device_;
   gfx::Pipeline shrink_, gather_, settle_;
   gfx::Texture small_, facing_, raw_, out_[2];
-  bool tried_ = false, have_ = false;
+  bool tried_ = false, have_ = false, photo_ = false;
   int width_ = 0, height_ = 0, now_ = 0;
   uint32_t frame_ = 0;
   Mat4 lastViewProj_ = Mat4::Identity();

@@ -685,7 +685,7 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];
     f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = !haveLast_;
     if (!deepLook.Build(view, camera, f)) return;
-    lastViewProj_ = c.viewProj;
+    lastViewProj_ = unjittered ? *unjittered : c.viewProj;
     lastEye_ = camera.Eye();
     haveLast_ = built_ = true;
     ++frame_;

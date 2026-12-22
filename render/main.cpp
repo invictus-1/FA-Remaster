@@ -1745,7 +1745,6 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
     else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
-    else if (a == "--screen-light-look") o->screenLightLook = v;
     else if (a == "--bounce") o->bounce = true;
     else if (a == "--ray-reflections") o->rayReflections = true;
     else if (a == "--ray-light-shadows") {  // [rays|all]
@@ -2037,6 +2036,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--timings-csv") o->timingsCsv = v, o->timings = true;  // [rbench]
     else if (a == "--log-sink-test") o->logSinkTest = v;  // [logsink]
     else if (a == "--clouds-deep-look") o->cloudsDeepLook = v;  // [deepclouds]
+    else if (a == "--screen-light-look") o->screenLightLook = v;  // [screenlight]
     else if (a == "--clouds-mix") o->cloudsMix = static_cast<float>(atof(v));  // [cloudmix]
     else if (a == "--fight-scan") o->fightScan = std::max(0, atoi(v));    // [rbench]
     else if (a == "--movement-dust-radius") o->movementDustRadius = std::max(1.0f, static_cast<float>(atof(v)));

@@ -15,7 +15,7 @@ cbuffer Screen : register(b1) {
   float4 eyeUp;      // xyz up likewise; w its half height
   float4 eyeAhead;   // xyz forward; w the camera's near distance
   float4 screenHow;  // x how far a place looks (world units); y the thickness of what stands in the way; z the slices; w the steps
-  float4 screenNow;  // x the frame's number; y how much of the frame before is kept; z pixels (half size) a world unit covers one unit away; w unused
+  float4 screenNow;  // x the frame's number; y how much of the frame before is kept; z pixels (half size) a world unit covers one unit away; w over how much of the height the light fades toward the edge
   row_major float4x4 lastAt;
 };
 #ifdef MSAA
@@ -38,7 +38,7 @@ RWTexture2D<float4> settledOut : register(u3);
 static const float3 kGrey = float3(0.3, 0.6, 0.1);
 // where a half-size pixel's place is, from the eye (world directions), `away` along the view
 float3 From(float2 p, float away) {
-  float2 uv = (p + 0.5) / float2(eyeRight.w, eyeUp.w);
+  float2 uv = (p * 2 + 0.5) * viewport.zw;  // (its depth is the upper left one's of its four pixels: Shrink)
   return (eyeAhead.xyz + eyeRight.xyz * (uv.x * 2 - 1) + eyeUp.xyz * (1 - uv.y * 2)) * away;
 }
 float AwayAt(int2 p) {  // (at the picture's own size)
@@ -133,7 +133,7 @@ float Grain(float2 p, float turn) { return frac(52.9829189 * frac(dot(p + 5.5882
           float edge = saturate(2 - 2 * sqrt(far2) / screenHow.x);  // (out toward the reach's end)
           // (and toward the picture's edge, over its last twelfth: what leaves the picture fades out before it is gone)
           float2 rim = min(q, float2(eyeRight.w, eyeUp.w) - q) / eyeUp.w;
-          edge *= smoothstep(0, 0.08, min(rim.x, rim.y));
+          edge *= smoothstep(0, screenNow.w, min(rim.x, rim.y));
           its += there.rgb * (countbits(fresh) / 32.0 * saturate(dot(N, l)) * faces * edge);
         }
       }
@@ -176,7 +176,7 @@ float Grain(float2 p, float turn) { return frac(52.9829189 * frac(dot(p + 5.5882
     if (clip.w > 1e-4) {
       float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
       if (all(uv >= 0) && all(uv <= 1)) {
-        float2 at = uv * float2(eyeRight.w, eyeUp.w) - 0.5;
+        float2 at = (uv * viewport.xy - 0.5) * 0.5;
         int2 b = int2(floor(at));
         float2 f = at - b;
         float4 kept = 0;
@@ -231,7 +231,9 @@ bool ScreenLight::Make() {
   return static_cast<bool>(settle_);
 }
 
-void ScreenLight::Bind(ViewConstants* c, bool on) {
+void ScreenLight::Bind(ViewConstants* c, bool on, bool photo) {
+  if (photo != photo_) have_ = false;
+  photo_ = photo;
   std::fill(std::begin(c->screenLight), std::end(c->screenLight), 0.0f);
   if (!on) {
     have_ = false;
@@ -247,7 +249,7 @@ void ScreenLight::Bind(ViewConstants* c, bool on) {
 
 bool ScreenLight::Size(int width, int height) {
   const int w = std::max(1, (width + 1) / 2), h = std::max(1, (height + 1) / 2);
-  if (w == width_ && h == height_ && out_[1]) return true;
+  if (w == width_ && h == height_ && small_ && raw_ && facing_ && out_[0] && out_[1]) return true;
   for (gfx::Texture* t : {&small_, &facing_, &raw_, &out_[0], &out_[1]}) {
     if (*t) device_->Destroy(*t);
     *t = {};
@@ -282,7 +284,9 @@ void ScreenLight::Build(const View& view, const Camera& camera, gfx::Texture col
   const float r4[4] = {r.x, r.y, r.z, static_cast<float>(width_)}, u4[4] = {u.x, u.y, u.z, static_cast<float>(height_)}, a4[4] = {a.x, a.y, a.z, camera.zNear};
   const float how[4] = {std::max(reach, 0.1f), std::max(thickness, 0.01f), static_cast<float>(std::clamp(slices, 1, 8)), static_cast<float>(std::clamp(steps, 2, 32))};
   const float now[4] = {static_cast<float>(frame_ % 1024), have_ ? std::clamp(std::pow(std::clamp(keep, 0.0f, 1.0f), frameShare), 0.0f, 0.98f) : 0.0f,
-                        static_cast<float>(height_) / (2 * t), 0};
+                        static_cast<float>(height_) / (2 * t),
+                        // (a photo's tiles overlap by 112 pixels at least: the fade stays within that)
+                        photo_ ? std::min(0.08f, 48.0f / static_cast<float>(height_)) : 0.08f};
   std::memcpy(n.right, r4, sizeof r4);
   std::memcpy(n.up, u4, sizeof u4);
   std::memcpy(n.ahead, a4, sizeof a4);
@@ -316,7 +320,9 @@ void ScreenLight::Build(const View& view, const Camera& camera, gfx::Texture col
   device_->Dispatch(across, down);
   device_->SetStorage(3, {});
   for (int slot = 0; slot < 6; ++slot) device_->SetTexture(slot, {});
-  lastViewProj_ = view.constants.viewProj;
+  // (what this frame still draws reads what the frame's constants speak of: the light its surfaces read)
+  if (have_) device_->SetTexture(kScreenLightSlot, out_[before]);
+  lastViewProj_ = unjittered ? *unjittered : view.constants.viewProj;
   have_ = true;
   ++frame_;
 }

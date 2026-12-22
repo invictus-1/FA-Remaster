@@ -72,7 +72,7 @@ class DeepClouds {
   void SwapView(DeepClouds& o) {  // [views] (as Clouds::SwapView)
     std::swap(raw_, o.raw_), std::swap(rawAt_, o.rawAt_), std::swap(out_, o.out_), std::swap(outAt_, o.outAt_);
     std::swap(light_, o.light_), std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(by_, o.by_), std::swap(now_, o.now_);
-    std::swap(lightFrom_, o.lightFrom_), std::swap(lightLayer_, o.lightLayer_), std::swap(haveLight_, o.haveLight_), std::swap(haveLast_, o.haveLast_);
+    std::swap(lightFrom_, o.lightFrom_), std::swap(lightLayer_, o.lightLayer_), std::swap(lightFor_, o.lightFor_), std::swap(haveLight_, o.haveLight_), std::swap(haveLast_, o.haveLast_);
   }
 
  private:
@@ -84,6 +84,7 @@ class DeepClouds {
   int width_ = 0, height_ = 0, by_ = 0, now_ = 0;
   int lightFrom_[2] = {};
   float lightLayer_[2] = {};
+  float lightFor_[3] = {};  // the direction the light in the volume came from, as of the last frame
 };
 
 }  // namespace render

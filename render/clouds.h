@@ -128,6 +128,8 @@ class Clouds {
 
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped
   // with another's, so each of a picture's views has its own (views.h, ViewSide); its pipelines and settings stay.
+  // [deepclouds] As Air::unjittered: the view without the temporal upscaler's jitter, for the deep clouds' history (null: no such upscaler).
+  const Mat4* unjittered = nullptr;
   void SwapView(Clouds& o) {
     std::swap(marched_, o.marched_), std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(now_, o.now_);
     std::swap(frame_, o.frame_), std::swap(haveLast_, o.haveLast_), std::swap(lastViewProj_, o.lastViewProj_);

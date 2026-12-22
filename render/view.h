@@ -381,7 +381,7 @@ float2 BounceSightOf(int2 column, int layer, float3 d) {
 float3 ScreenLightAt(float3 P) {
   float4 clip = mul(screenLast, float4(P, 1));
   if (clip.w < 1e-4) return 0;
-  float2 at = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * screenLight.yz - 0.5;
+  float2 at = (clip.xy / clip.w * float2(0.5, -0.5) + 0.5) * screenLight.yz - 0.25;  // (each place stands for the upper left of its four pixels)
   if (any(at < -1) || any(at > screenLight.yz)) return 0;
   int2 b = int2(floor(at));
   float2 f = at - b;

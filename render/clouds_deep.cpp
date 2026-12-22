@@ -169,7 +169,7 @@ float SceneAlong(int2 pixel, float3 d) {
   } else if (cameraPosition.y > bottom && cameraPosition.y < top) {
     t1 = 8000;
   }
-  const float kFar = 8000;
+  const float kFar = deepPixel.w > 0.5 ? 20000 : 8000;  // (zoomed out over a large map the layer lies further off than that)
   t1 = min(min(t1, kFar), sceneAt);
   if (sceneAt < 1e8 && t1 <= t0) {  // (what was drawn covers them)
     rawOut[id.xy] = float4(0, 0, 0, 1);
@@ -199,7 +199,7 @@ float SceneAlong(int2 pixel, float3 d) {
     float longStep = max(max(11 * (thick / 140), t0 * 0.011), least);
     float t = t0 + longStep * noise;
     bool in_ = false;
-    int empty = 0;
+    float gone = 0;  // (how far through nothing since the last of it)
     for (int k = 0; k < most && t < t1 && through > 0.015; ++k) {
       float3 p = cameraPosition + d * t;
       float h = saturate((p.y - bottom) / thick);
@@ -212,16 +212,17 @@ float SceneAlong(int2 pixel, float3 d) {
           continue;
         }
         in_ = true;  // (back to where the long step may have gone in)
-        empty = 0;
+        gone = 0;
         t = max(t - longStep + shortStep * noise, t0 + shortStep * noise);
         continue;
       }
       float cloud = bodyHere > 0.01 ? DeepCloud(p, h, bodyHere, perPixel * t) : 0;
       if (deepPixel.w > 0.5) cloud = saturate((cloud - erode * 0.6) / max(1 - erode * 0.6, 0.05)) * kept * smoothstep(0, deepPart.z, t);
       if (bodyHere <= 0.01) {
-        if (++empty >= 4) in_ = false;
+        gone += shortStep;
+        if (gone > longStep * 1.15) in_ = false;
       } else {
-        empty = 0;
+        gone = 0;
       }
       if (cloud > 0.004) {
         // toward the light: the first 45 units walked, the rest from the light volume
@@ -259,7 +260,8 @@ float SceneAlong(int2 pixel, float3 d) {
   float at = tWeight > 1e-4 ? tSum / tWeight : 0;
   // far off they go over into the sky behind them (its light is the air's on the way), and out where the coverage ends
   if (at > 0) {
-    float left = deepPixel.w > 0.5 && d.y < 0 ? 1 : exp(-at * deepMore.y) * (1 - smoothstep(6000, 7800, at));
+    float left = exp(-at * deepMore.y) * (1 - smoothstep(6000, 7800, at));
+    if (deepPixel.w > 0.5) left = lerp(left, 1, saturate(-d.y * 12));  // (looking down on them they do not end)
     if (deepPixel.w < 0.5) left *= smoothstep(0.012, 0.06, d.y);
     if (deepPixel.w > 0.5 && weather.z > 0 && d.y < 0) light = lerp(light, AirColor() * (1 - through), min(1 - exp(-at * weather.z), weather.w));
     light *= left;
@@ -289,15 +291,18 @@ float SceneAlong(int2 pixel, float3 d) {
   rawIn.GetDimensions(rawSize.x, rawSize.y);
   float2 place = (float2(id.xy) - deepPixel.xy) / deepSize.z;  // (in marched pixels)
   int2 middle = int2(round(place));
+  float own = SceneAlong(int2(id.xy), d);  // (how far what stands at this pixel is: clouds behind it are not laid over it)
   float4 sum = 0, low = 1e9, high = -1e9;
   float weight = 0, atSum = 0, atWeight = 0, nearest = 1e9;
+  // (a hole in a tree's crown may have only covered pixels marched round it: then once more, further out)
+  [loop] for (int wide = 1; wide <= 3 && weight <= 1e-5 && (wide == 1 || own > 1e8); ++wide)
   for (int y = -1; y <= 1; ++y)
     for (int x = -1; x <= 1; ++x) {
-      int2 r = clamp(middle + int2(x, y), 0, int2(rawSize) - 1);
+      int2 r = clamp(middle + int2(x, y) * wide, 0, int2(rawSize) - 1);
       float at = rawAtIn.Load(int3(r, 0));
-      if (at < 0) continue;
+      if (at < 0 || at > own) continue;
       float4 v = rawIn.Load(int3(r, 0));
-      float2 off = (float2(r) - place) * deepSize.z;
+      float2 off = (float2(r) - place) * deepSize.z / wide;
       float far2 = dot(off, off), w = exp(-far2 * 0.55);
       sum += v * w;
       weight += w;
@@ -307,9 +312,10 @@ float SceneAlong(int2 pixel, float3 d) {
       if (at > 0) atSum += at * w, atWeight += w;
     }
   float bottom = LayerUnder();
-  if (weight <= 1e-5) {  // (covered all round)
-    deepOut[id.xy] = float4(0, 0, 0, 1);
-    deepAtOut[id.xy] = -1;
+  if (weight <= 1e-5) {  // (covered; or the sky with nothing marched near: what it showed last)
+    bool sky = own > 1e8 && deepMore.w > 0 && lastAtIn.Load(int3(id.xy, 0)) >= 0;
+    deepOut[id.xy] = sky ? lastIn.Load(int3(id.xy, 0)) : float4(0, 0, 0, 1);
+    deepAtOut[id.xy] = sky ? lastAtIn.Load(int3(id.xy, 0)) : -1;
     return;
   }
   float4 now = sum / weight;
@@ -373,7 +379,7 @@ bool DeepClouds::Make(const std::string& noiseSource, const std::string& cloudsS
 
 bool DeepClouds::Size(int width, int height) {
   const int by = std::clamp(shrink, 1, 2);
-  if (width == width_ && height == height_ && by == by_ && out_[0] && outAt_[1]) return true;
+  if (width == width_ && height == height_ && by == by_ && raw_ && rawAt_ && out_[0] && out_[1] && outAt_[0] && outAt_[1]) return true;
   for (gfx::Texture* t : {&raw_, &rawAt_, &out_[0], &out_[1], &outAt_[0], &outAt_[1]}) {
     if (*t) device_->Destroy(*t);
     *t = {};
@@ -453,7 +459,11 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   const int from[2] = {static_cast<int>(std::floor(f.at[0] / kLightCell)) - kLightAcross / 2, static_cast<int>(std::floor(f.at[1] / kLightCell)) - kLightAcross / 2};
   // (all of it anew when there is none yet, at a cut, and when the layer itself moved: a rising eye lifts it without the zoom)
   const float under = f.zoomed ? f.base : std::max(f.base, eye.y + 40);
-  const bool whole = !haveLight_ || f.restart || std::fabs(under - lightLayer_[0]) > f.thick * 0.04f || std::fabs(f.thick - lightLayer_[1]) > f.thick * 0.04f;
+  // ([review] and when its light comes from elsewhere at once: a photo of another hour, and the window after it)
+  const float* body = view.constants.skyMoon[3] > 0.5f ? view.constants.skyMoon : view.constants.skyBody;
+  const bool turned = body[0] * lightFor_[0] + body[1] * lightFor_[1] + body[2] * lightFor_[2] < 0.9995f;
+  std::copy(body, body + 3, lightFor_);
+  const bool whole = !haveLight_ || f.restart || turned || std::fabs(under - lightLayer_[0]) > f.thick * 0.04f || std::fabs(f.thick - lightLayer_[1]) > f.thick * 0.04f;
   if (whole) lightFrom_[0] = from[0], lightFrom_[1] = from[1], lightLayer_[0] = under, lightLayer_[1] = f.thick;
   n.lightFrom[0] = from[0], n.lightFrom[1] = from[1], n.lightFrom[2] = lightFrom_[0], n.lightFrom[3] = lightFrom_[1];
   n.lightNow[0] = kLightCell;

@@ -2197,6 +2197,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (temporalNow_) Fsr3::Jitter(temporalFrame_++, sceneWidth, width, &jx, &jy);
     motion.Begin(&view, jx, jy, temporalNow_ && temporalCut_);
   }
+  clouds.unjittered = screenBounce.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [deepclouds] [screenlight]
   air.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [airjitter] (the air's history without the jitter)
   // the light: the map's sun, in the chosen look
   ViewConstants& c = view.constants;
@@ -2264,7 +2265,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }
   // [screenlight] what the frame before's screen throws (its shaders made the first time it is wanted)
   screenLightNow_ = screenLight && look == Look::Modern && haveMap_ && !sidePicture && !bounceNow_ && screenBounce.Make();
-  screenBounce.Bind(&c, screenLightNow_);
+  screenBounce.Bind(&c, screenLightNow_, photo);
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)
   if (temporalNow_)  // (the temporal upscaler: textures read for the screen's size and finer)
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width)) + temporalMipBias;
@@ -2713,6 +2714,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (weatherCuts && (weatherCut || jumped)) {
       air.Restart();
       clouds.Restart();
+      screenBounce.Restart();  // [screenlight]
+      screenBounce.Bind(&c, screenLightNow_, photo);
     }
     weatherCut = false;
   }
