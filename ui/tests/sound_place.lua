@@ -1,4 +1,4 @@
--- The echo of the place (sound/place.h; the Sound tab's Echo of the Place, docs/ui-options-layout.md): off at first (that then every
+-- The echo of the place (sound/place.h; the Sound tab's Echo of the Place, docs/ui-options-layout.md): on by default; off (then every
 -- sample is as before: sound_trace.lua); the places' measure over made-up maps; a shot's echo comes back when and from where it should; long in a
 -- valley, short on open land; dull under water, from a sound under water too; the interface's sounds as before; nothing clicks when
 -- the place changes or it is switched; an echo under way when it is switched off, or all is stopped, is not heard later.
@@ -43,8 +43,11 @@ ForkThread(function()
     for _, item in import('/lua/options/options.lua').options.sound.items do
         if item.key == 'remaster_place_echo' then row = item end
     end
-    check("the Sound tab has the row, off at first", row and row.default, 'off')
+    check("the Sound tab has the row, on by default", row and row.default, 'on')
     if not row then LOG("TEST done: 1 failed") return end
+    check("and the program has it on", moho64ui_Looks and moho64ui_Looks().placeEcho, true)
+    row.set('remaster_place_echo', 'off', false)
+    WaitFrames(2)
 
     -- the measure
     moho64ui_SoundGround('plain')

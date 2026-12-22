@@ -571,9 +571,10 @@ counts from the next sound that begins.
 Test: `ui/tests/sound_remastered.lua`, three runs (the suite's `sound_remastered`: made, there the second time, a wave that is
 another one).
 
-## "Echo of the Place" (built 2026-12-21; Chris agreed to the engine's idea the same day; OFF until he has heard it)
+## "Echo of the Place" (built 2026-12-21; Chris agreed to the engine's idea the same day; ON by default since 2026-12-22)
 
-A toggle under "Sounds" (`remaster_place_echo off|on`; set by no preset level). Live, also for what sounds already.
+A toggle under "Sounds" (`remaster_place_echo off|on`; set by no preset level). Live, also for what sounds already. Its strength is the
+softer of the two Chris heard ("after is good, not the stronger one"). Cost: 1.4 to 2.3 % of one core more in a large battle.
 
 - **What it does** (`ui/sound/place.*`): for each sound of the world, 16 rays over the interface's copy of the heights say how high
   and how far the walls round it are. The strongest three answer it as separate echoes (the way sound - wall - listener as a delay,
