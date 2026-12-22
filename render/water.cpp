@@ -156,6 +156,9 @@ Texture2D waterMap : register(t0);
 Texture2D waves[4] : register(t1);
 TextureCube sky : register(t5);
 Texture2D behind : register(t6);
+#if BED_LIGHT
+Texture2D<float> bedLight : register(t23);  // [bedlight] (kOceanBedSlot)
+#endif
 Texture2D fxMirrorPicture : register(t21);  // [fxmirror] the effects drawn mirrored about the water's level (kFxMirrorSlot)
 #if RIPPLES
 Texture2D rippleSurface : register(t8);  // the field's height, and its slope along x and along z
@@ -953,6 +956,27 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
 
   // the bright net on a shallow bed in sunlight
+#if BED_LIGHT
+  // [bedlight] the light as the waves over it throw it there (bed_light.h: 1 on average), softened by the sun's own width the
+  // deeper it falls, gone over to its average where a pixel takes in many of its lines and at its picture's edge
+  [branch] if (oceanMore.w > 0) {
+    float2 at = (bedBent.xz - oceanLook5.zw) * oceanMore.w;
+    float2 inside = min(at, 1 - at);
+    float texel = 1 / 1024.0, across = max(length(ddx(bed.xz)), length(ddy(bed.xz)));
+    float shown = saturate(min(inside.x, inside.y) * 10) * saturate(2 - across * 1.6);
+    [branch] if (shown > 0) {
+      float wide = max(texel * 0.6, max(deepBent * 0.012, across * 0.35) * oceanMore.w);
+      float net = 0;
+      net += bedLight.SampleLevel(samplerLinearClamp, at + float2(0.92, 0.38) * wide, 0);
+      net += bedLight.SampleLevel(samplerLinearClamp, at + float2(-0.38, 0.92) * wide, 0);
+      net += bedLight.SampleLevel(samplerLinearClamp, at + float2(-0.92, -0.38) * wide, 0);
+      net += bedLight.SampleLevel(samplerLinearClamp, at + float2(0.38, -0.92) * wide, 0);
+      net = net * 0.25 - 1;
+      // (the light from the whole sky falls evenly: the sun's share of what lights the bed)
+      under *= 1 + net * 0.75 * exp(-deepBent * 0.12) * shown * shadow * saturate(sunDirection.y * 3);
+    }
+  }
+#else
   float2 q = bedBent.xz;
   float n1 = CloudNoise(float3(q * 1.3 + time * 0.30, time * 0.25));
   float n2 = CloudNoise(float3(q * 1.3 - time * 0.25 + 7, time * 0.20 + 3));
@@ -965,6 +989,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     netStrength = shore.w;
   }
   under *= 1 + net * netStrength * saturate(deepBent * 3) * exp(-deepBent * 0.35) * shadow * saturate(sunDirection.y * 3);
+#endif
 
   // what the water takes from it, and the water's own colour in its place. The numbers are the
   // depth colours Chris chose on the remastered Seton's (the visuals track's water ramp, put on
@@ -1663,6 +1688,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        (ocean ? "#define OCEAN 1\n" : "") +           // [ocean]
                        (ocean && lift ? "#define LIFT 1\n" : "") +    // [lift]
                        (ocean && foamGridBuilt_ ? "#define FOAM_GRID 1\n" : "") +  // [foamgrid] (PrepareOcean)
+                       (ocean && bedLightBuilt_ ? "#define BED_LIGHT 1\n" : "") +  // [bedlight] (KeepVariants)
                        (ocean && deepSeaBuilt_ ? "#define DEEP_SEA 1\n" : "") +  // [deepsea] (KeepVariants)
                        "#define AIR_SMOOTH 1\n" +  // [weather] (view.h, AirAt)
                        (mirrorFineBuilt_ ? "#define MIRROR_FINE 1\n" : "") +  // [mirrorfine] (KeepVariants)
@@ -1785,14 +1811,14 @@ void Water::KeepClear() {
 // `start`: called at a frame's start, where what is drawn may change; in the middle of one it stays as it is.
 void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   if (!modern_) return;
-  const bool same = deepSea == deepSeaBuilt_ && mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
+  const bool same = deepSea == deepSeaBuilt_ && bedLight == bedLightBuilt_ && mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
   if (same && clearWater == clearWaterBuilt_ && !beside_.asked) return;
   if (same && shown_) {  // [lookswap]
     if (start) KeepClear();
     return;
   }
   DropBeside();
-  const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_, wasDeep = deepSeaBuilt_;
+  const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_, wasDeep = deepSeaBuilt_, wasBed = bedLightBuilt_;
   const int wasGrain = mirrorGrainBuilt_;  // [mirrorgrain]
   const int wasClear = clearWaterBuilt_;   // [clearwater]
   float wasFoot[6];
@@ -1801,6 +1827,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   mirrorFineBuilt_ = mirrorFine;
   ownEdgeBandBuilt_ = ownEdgeBand;
   deepSeaBuilt_ = deepSea;  // [deepsea]
+  bedLightBuilt_ = bedLight;
   mirrorGrainBuilt_ = mirrorGrain;
   clearWaterBuilt_ = clearWater;
   std::string why;
@@ -1810,6 +1837,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
     mirrorFine = mirrorFineBuilt_ = wasFine;  // (kept as they were made)
     ownEdgeBand = ownEdgeBandBuilt_ = wasBand;
     deepSea = deepSeaBuilt_ = wasDeep;
+    bedLight = bedLightBuilt_ = wasBed;
     mirrorGrain = mirrorGrainBuilt_ = wasGrain;
     clearWater = clearWaterBuilt_ = wasClear;
     std::copy(wasFoot, wasFoot + 6, mirrorFoot);
@@ -1921,6 +1949,7 @@ bool Water::Load(const MapData* map, std::string* error) {
     mirrorFineBuilt_ = mirrorFine;  // [mirrorfine]
     ownEdgeBandBuilt_ = ownEdgeBand;  // [edgesea]
     deepSeaBuilt_ = deepSea;          // [deepsea]
+    bedLightBuilt_ = bedLight;
     mirrorGrainBuilt_ = mirrorGrain;  // [mirrorgrain]
     clearWaterBuilt_ = clearWater;    // [clearwater]
     std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);

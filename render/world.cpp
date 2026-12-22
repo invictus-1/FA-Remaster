@@ -6457,6 +6457,10 @@ void World::Render() {
     Stage("ocean");
     water.ocean.Update(camera, view, terrain.HeightTexture(), terrain.HeightUnit());
   }
+  if (water.ocean.On()) {  // [bedlight] (for each view: it lies round what its camera looks at)
+    if (water.bedLight) Stage("light on the bed");
+    water.ocean.LightBed(view, camera, water.bedLight);
+  }
   if (water.ripples.On() && !extraView) {  // ripples on the water ([views] once a frame): their field moved on (it dispatches: before the scene's pass)
     Stage("water ripples");
     water.ripples.Update(camera, view.height, terrain.HeightTexture(), terrain.HeightUnit());

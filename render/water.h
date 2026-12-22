@@ -85,6 +85,9 @@ class Water {
   // through the crests and air under the foam, the sky mirrored by the whole of a pixel's water. Built into the ocean's
   // pipelines (DEEP_SEA) as mirrorFine is; false (as it is until he has seen it): the very shader of before.
   bool deepSea = false;
+  // [bedlight] (World::bedLight, bed_light.h) The light net on a shallow bed thrown by the ocean's own waves; built into the
+  // ocean's pipelines (BED_LIGHT) as deepSea is. False: drawn from noise, as before.
+  bool bedLight = false;
   // [mirrorgrain] (Chris's game test of 2026-11-13: the shore's mirror image in the sea, seen low over it in the rain, "looks
   // a bit low res": a stipple of bright and dark pixels where the water round it is smooth.) Trials, each a bit, none on by
   // default; built into the modern pipelines as mirrorFine is (RAIN_FADE, MIRROR_FRESNEL, MIRROR_TRUE_SLOPES: KeepVariants):
@@ -163,6 +166,7 @@ class Water {
   bool mirrorFineBuilt_ = true;  // [mirrorfine] (the mirror's way the modern pipelines were made with)
   bool ownEdgeBandBuilt_ = true;  // [edgesea] (and the edge's band)
   bool deepSeaBuilt_ = false;     // [deepsea]
+  bool bedLightBuilt_ = false;    // [bedlight]
   int mirrorGrainBuilt_ = 0;      // [mirrorgrain] (and the mirror's trials)
   float mirrorFootBuilt_[6] = {0.0125f, 0.05f, 2.0f, 0.0f, 0.15f, 0.3f};
   bool foamGridBuilt_ = true;     // [foamgrid] (the ocean's variants made with the foam grid's code: Ocean::foamGrid)

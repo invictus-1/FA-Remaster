@@ -242,6 +242,7 @@
 // --fog-frame-dark  [edgeframe] the world beyond the map's edge dimmed as unseen ground whatever the edge beside it, as before
 // --fog-frame-old  [fogframe] the fog of war's dimming outside the map let go from the edge on, as before (not held as far
 //           out as the farthest zoom shows)
+// --bed-light  [bedlight] the light on a shallow bed thrown by the waves over it (Water::bedLight, bed_light.h); --bed-light-look bend,reach
 // --deep-sea  [deepsea] the ocean's water deeper: gusts, slicks, light through its crests (Water::deepSea)
 // --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
 //           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
@@ -1453,6 +1454,8 @@ struct Options {
   bool cloudZoom = false;               // --cloud-zoom (cloudzoom)
   bool cloudsDeep = false;              // --clouds-deep [deepclouds]
   bool deepSea = false;                 // --deep-sea [deepsea]
+  bool bedLight = false;                // --bed-light [bedlight]
+  float bedLook[2] = {0, 0};            // --bed-light-look
   bool screenLight = false;             // --screen-light [screenlight]
   std::string screenLightLook;          // --screen-light-look
   std::string cloudsDeepLook;           // --clouds-deep-look
@@ -1754,6 +1757,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
+    else if (a == "--bed-light") o->bedLight = true;  // [bedlight]
     else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
     else if (a == "--bounce") o->bounce = true;
     else if (a == "--bounce-soft") o->bounceSoft = true;  // [softbounce]
@@ -2050,6 +2054,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--timings-csv") o->timingsCsv = v, o->timings = true;  // [rbench]
     else if (a == "--log-sink-test") o->logSinkTest = v;  // [logsink]
     else if (a == "--clouds-deep-look") o->cloudsDeepLook = v;  // [deepclouds]
+    else if (a == "--bed-light-look") sscanf(v, "%f,%f", &o->bedLook[0], &o->bedLook[1]);  // [bedlight]
     else if (a == "--screen-light-look") o->screenLightLook = v;  // [screenlight]
     else if (a == "--clouds-mix") o->cloudsMix = static_cast<float>(atof(v));  // [cloudmix]
     else if (a == "--fight-scan") o->fightScan = std::max(0, atoi(v));    // [rbench]
@@ -3150,6 +3155,7 @@ int main(int argc, char** argv) {
     // [mirrorfine] [edgesea] (built into the water's pipelines, made as the map opens: Water::KeepVariants)
     world.water.mirrorFine = opt.mirrorFine;
     world.water.deepSea = opt.deepSea;  // [deepsea]
+    world.water.bedLight = opt.bedLight;  // [bedlight]
     if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;  // [clearwater]
     if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;  // [mirrorgrain]
     if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
@@ -3248,6 +3254,9 @@ int main(int argc, char** argv) {
   world.water.soakFixed = !opt.soakOld;           // [soakfix]
   world.water.mirrorFine = opt.mirrorFine;        // [mirrorfine]
   world.water.deepSea = opt.deepSea;              // [deepsea]
+  world.water.bedLight = opt.bedLight;            // [bedlight]
+  if (opt.bedLook[0] > 0) world.water.ocean.bed.bend = opt.bedLook[0];
+  if (opt.bedLook[1] > 0) world.water.ocean.bed.reach = opt.bedLook[1];
   if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;        // [clearwater]
   if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;      // [mirrorgrain]
   if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
