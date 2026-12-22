@@ -696,6 +696,10 @@ void PeekObjectValue(lua_State* L, ScriptObject* obj, const char* key);  // the 
 void DropObjectValues(lua_State* L, ScriptObject* obj);
 
 void RegisterEntityBindings(lua_State* L);
+// What only the plain game's scripts call (PlainGameFiles). Never made in a game with FAF: one more Lua object there would
+// give every later one another serial number, and with it tables another order; and a mod's call of it, which has done
+// nothing in all its games and replays so far, would begin to take wrecks away.
+void RegisterPlainGameBindings(lua_State* L);
 // The entity's texture scroller's step (entity.h TextureScroller; CTextureScroller::Tick 0x777730), first thing in
 // its own turn: cur / prev are its committed transform and the one before it (entity+0x9c / +0xb8).
 void TextureScrollerTick(Entity* e, const Vec3& curPos, const Quat& curOri, const Vec3& prevPos, const Quat& prevOri);

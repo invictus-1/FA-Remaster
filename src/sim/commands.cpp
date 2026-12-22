@@ -1307,7 +1307,10 @@ void StartHead(Sim& sim, Unit* u) {
       // line for line as ours. (An AI that docks aircraft all game made 716 such lines in 9000 beats.)
       const bool platformCopy = c.type == CommandType::TransportLoadUnits && !mobile &&
                                 BpInCategory(sim, u->blueprint, "AIRSTAGINGPLATFORM");
-      if (!platformCopy)
+      // Nor an unload order for a transport with nobody aboard: no task in the original either (0x60a22d, DispatchTask
+      // in transport.cpp). The plain game's AIs give them all game, for transports whose cargo died.
+      const bool emptyUnload = mobile && u->transport && (c.type == CommandType::TransportUnloadUnits || c.type == CommandType::TransportUnloadSpecificUnits);
+      if (!platformCopy && !emptyUnload)
         LogTripwire(std::string("moho64 tripwire: command ") + kCommandNames[static_cast<int>(c.type)] +
                     " has no task for " + bp + (mobile ? " (mobile" : " (immobile") +
                     (c.targetId ? ", entity target" : "") + "): the order is finished at once, not carried out");

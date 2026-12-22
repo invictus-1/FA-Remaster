@@ -26,6 +26,8 @@ way, from `Sim::Start`: the folder is found beside the program (`data/fixes`) or
 repository's, from `build-zig\`, `build-ui\` or `build-render\`); `MOHO64_FIXES_DIR` names another. The
 log says `the engine's script fixes are on: N hook files from ...`, and warns when the folder is missing.
 They are written for the FAF build the lab plays (3839); check them again when FAF changes.
+Without FAF (the plain game's files: no `/lua/version.lua`) none of them is joined: they repair faults that FAF's
+scripts have and the plain game's have not, and the plain game never names the emitter of 12 below.
 A fix in the blueprints (4 below) needs the rules state, which the hosts load (`Sim::LoadRules`) before the
 session says whether the fixes are on: with the fixes, and only in a game with the mod such a fix is for,
 `Sim::Start` loads the rules once more with the same hook files joined (`Sim::RulesFixesWanted`; the log
