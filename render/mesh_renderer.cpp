@@ -1171,6 +1171,7 @@ float4 Shade(VOut i, bool front) {
         float2 tilt = N.xz / max(N.y, 0.25) + lean;
         tilt *= 0.3 / (0.3 + length(tilt) * 0.55);
         N = normalize(float3(tilt.x, 1, tilt.y));
+        mirrorMask = 0x0e;  // (ground, water and what is solid; not leaves: a ray takes them by chance, black specks in so smooth a mirror)
       }
       emission = base * (0.06 * (falling.w > 0 ? falling.w : 1));
       [branch] if (aeonBuild.x > 0.5) emission *= 1 + 9 * saturate(1 - abs(length(i.shape.xz) / max(aeonBuild.z, 1e-3) - 0.965) / 0.012);
