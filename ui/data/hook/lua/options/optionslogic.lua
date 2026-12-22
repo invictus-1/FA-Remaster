@@ -3,8 +3,8 @@
 -- the profile and saves it, whoever asks, at the program's start already: from then on nobody could tell a player's choice
 -- from a default. The mark is what the first start on graphics built into the processor rests on
 -- (/moho64ui/lua/firstadvice.lua, StartLow; Chris, 2026-12-22). It is kept in the profile, so a first start that ended
--- early is still a first start at the next one, and it goes with the first choice (SetCurrent: the Options' OK, a settings
--- file taken in, "Use recommended").
+-- early is still a first start at the next one, and it goes with the first choice (SetCurrent with anything changed: the
+-- Options' OK, a settings file taken in, "Use recommended"; the profile dialog's OK hands the options over as they are).
 -- Its value: 0, +1 where the profile had a Texture Detail already, +2 a Shadow Fidelity (taken over from the original game).
 local kUntouched = 'remaster_untouched'
 
@@ -15,7 +15,7 @@ function GetCurrent()
         if type(current) ~= 'number' or current < 1 then return end  -- (none yet, or a damaged one)
         local Prefs = import("/lua/user/prefs.lua")
         local options = Prefs.GetFromCurrentProfile('options') or {}
-        for key, _ in options do
+        for key, _ in options do  -- (What's new's own note is no choice)
             if type(key) == 'string' and string.sub(key, 1, 9) == 'remaster_' and key ~= 'remaster_whatsnew_seen' then return end
         end
         options[kUntouched] = (options.texture_level ~= nil and 1 or 0) + (options.shadow_quality ~= nil and 2 or 0)
@@ -27,6 +27,14 @@ end
 
 local baseSetCurrent = SetCurrent
 function SetCurrent(newOptions, compareOptions)
-    if newOptions then newOptions[kUntouched] = nil end  -- (What's new's own note, whatsnew_seen, is no choice)
+    if newOptions and newOptions[kUntouched] ~= nil then
+        local saved = import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}
+        for key, value in newOptions do
+            if type(value) ~= 'table' and saved[key] ~= value then
+                newOptions[kUntouched] = nil
+                break
+            end
+        end
+    end
     return baseSetCurrent(newOptions, compareOptions)
 end

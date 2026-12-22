@@ -1,6 +1,5 @@
 -- The very first start on a PC where the game was never started: no profile. The main menu opens the profile dialog; a
--- profile is created by typing its name, OK closes the dialog and the main menu comes (ui/data/hook/lua/ui/dialogs/
--- profile.lua). `-- /kind 2`: on graphics built into the processor (MOHO64UI_CARD_KIND=2) the new profile starts at Low,
+-- profile is created by typing its name, OK closes the dialog and the main menu comes. `-- /kind 2`: on graphics built into the processor (MOHO64UI_CARD_KIND=2) the new profile starts at Low,
 -- `-- /kind 1`: at the highest. The preferences: a file with nothing in it but its version.
 --   moho64ui --own ui/data --init <init.lua> --prefs <a copy of that> --stage frontend --no-world
 --            --lua ui/tests/first_profile.lua --frames 900 -- /kind 2

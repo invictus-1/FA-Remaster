@@ -830,6 +830,16 @@ def test_packset_and_fetch(work, mods, maps):
     put(os.path.join(maps, "x1ca_002", "LICENCES.json"), json.dumps({"files": {
         "look.json": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
     put(os.path.join(maps, "x1ca_002_candidate", "look.json"), b"{}")
+    # (it names a prop of its own that no pack holds: the whole set is refused; then the prop lies in the shared pack's _maps)
+    look = os.path.join(maps, "x1ca_002", "look.json")
+    put(look, b'{"a": "/maps/x1ca_002/env/props/rock_prop.bp", "own": "/maps/x1ca_002/x1ca_002_save.lua"}')
+    none = mk("set_missing")
+    code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--out", none, "--workers", "4", "--made", MADE)
+    check(code != 0 and "/maps/x1ca_002/env/props/rock_prop.bp" in text and "x1ca_002_save" not in text and not os.listdir(none),
+          f"packset: a prop a map names and no pack holds: refused before anything is packed ({code})")
+    put(os.path.join(work, "_maps", "x1ca_002", "env", "props", "rock_prop.bp"), b"PropBlueprint { }")
+    put(os.path.join(work, "_maps", "x1ca_002", "LICENCES.json"), json.dumps({"files": {
+        "env/props/rock_prop.bp": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
     sout = mk("set")
     code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--out", sout, "--workers", "4", "--made", MADE)
     check(code == 0, "packset on the made-up folders: exit 0")
@@ -853,6 +863,7 @@ def test_packset_and_fetch(work, mods, maps):
     of = sorted({f["path"].split("/")[1] for f in cl["files"]})
     check(ci["kind"] == "maps" and ci.get("side_maps") == ["x1ca_002"] and of == ["x1ca_002"] and not any("x1ca" in f["path"].lower() for f in ml["files"]),
           f"packset: the campaign maps' looks in a pack of their own, no candidate folder in it ({of})")
+    check(mi["requires"] == ["shared"] and ci["requires"] == ["shared"], "packset: both map packs require the shared one")
     # -- publish + fetch of a split pair (and the ultra pack) through pack_server on 127.0.0.1
     pub = mk("pub")
     packs = [os.path.join(sout, n + ".fapack") for n in ("units-uef", "units-uef-hd", "shared", "shared-hd", "ground-ultra")]

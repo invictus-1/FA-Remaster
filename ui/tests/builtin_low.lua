@@ -99,7 +99,11 @@ ForkThread(function()
     check("and the other way round", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 2 1")
     profile({})
     logic.SetCurrent(logic.GetCurrent())
-    check("the Options' OK at the defaults is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()), "false 4 0 3")
+    check("OK with nothing changed is no choice (the profile dialog's): still marked", tostring(saved().remaster_untouched), "0")
+    local chosen = logic.GetCurrent()
+    chosen.remaster_lens = chosen.remaster_lens == 0 and 1 or 0
+    logic.SetCurrent(chosen)
+    check("one look changed is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_untouched), "false 4 0 3 nil")
     -- existing profiles of ours
     profile({ remaster_preset = 4 })
     check("a profile with a choice of ours: untouched", tostring(Advice.StartLow()) .. " " .. saved().remaster_preset, "false 4")
