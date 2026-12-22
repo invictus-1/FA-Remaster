@@ -1,6 +1,16 @@
 -- FA Remastered without FAF (ours; ui/data/plain, see its README.md): loaded only where FAF's files are not there.
 -- What our key hook and the command palette ask beside the plain game's own functions.
 
+-- The keys are kept apart from FAF's: a map saved with FAF names actions the plain game has not, and saving here must
+-- not take them away. (Prefs is the game file's own local: its functions above read and write through this one.)
+RemasterUserKeyMapKey = 'UserKeyMapPlain'
+local ownPlace = { UserKeyMap = RemasterUserKeyMapKey, UserDebugKeyMap = 'UserDebugKeyMapPlain', UserKeyActions = 'UserKeyActionsPlain' }
+local gamePrefs = Prefs
+Prefs = {
+    GetFromCurrentProfile = function(key) return gamePrefs.GetFromCurrentProfile(ownPlace[key] or key) end,
+    SetToCurrentProfile = function(key, value) gamePrefs.SetToCurrentProfile(ownPlace[key] or key, value) end,
+}
+
 -- An action's name for the player.
 function GetActionName(action)
     local text = import('/lua/keymap/keydescriptions.lua').keyDescriptions[action]

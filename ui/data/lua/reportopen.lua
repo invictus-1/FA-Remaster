@@ -125,6 +125,11 @@ function Open(name, menu)
     end
     if not LaunchReplaySession(file) then
         State.why = "the replay did not start"
+        local other = import("/moho64ui/lua/otherfiles.lua").Reason()
+        if other then
+            Box(LOC("The report's game could not be started:"), name, other)
+            return false
+        end
         Box(LOC("The report's game could not be started:"), name,
             LOC("Its record was taken out of the report, but the game would not play it (the log says why). The game may need a map or a mod that is not installed here."))
         return false

@@ -2448,6 +2448,23 @@ namespace {
 // rules with a warning, the engine's rule in Sim::Start, so that is no refusal here); the 13 bytes after it are
 // "Replay v1.9" and its line end (read at 0x8767a1, compared with the text at 0xdfe640 up to 0x87681d). The map, the lists and the mods are OURS: the original starts
 // such a replay and fails or plays wrong in its load (INFERRED: not read there).
+// Whose game files a replay or a saved game was made with, when they are not the kind played now (Chris, 2026-12-22: with
+// FAF or without it is the player's choice, and what does not fit both is kept apart): "faf", "plain", or "original", a
+// recording of the original game itself (its number without any mark of ours: our launches write their Remaster options
+// into the scenario). "": it fits. The number is the version line's last; FAF's begin above the stock game's 3599.
+std::string OtherFiles(const Vfs& vfs, const ReplayHeader& h) {
+  const size_t dot = h.version.find_last_of('.');
+  const int number = dot == std::string::npos ? 0 : std::atoi(h.version.c_str() + dot + 1);
+  if (number > kGameVersion3599) return PlainGameFiles(vfs) ? "faf" : "";
+  if (h.scenario.find("Remaster") == std::string::npos) return "original";
+  return PlainGameFiles(vfs) ? "" : "plain";
+}
+
+std::string OtherFilesText(const std::string& whose) {
+  return whose == "faf" ? "it was made with FAF's game files, and this game runs without FAF"
+         : whose == "plain" ? "it was made without FAF, and this game runs with FAF's game files" : "it was recorded with the original game";
+}
+
 std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& h) {
   if (h.replayVersion != "Replay v1.9")
     return "it is a recording of another format (\"" + h.replayVersion + "\"; this game plays \"Replay v1.9\")";
@@ -2511,6 +2528,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   }
   auto h = ReadReplayHeader(*data, why);
   if (!h) return false;
+  if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
   if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h); !cannot.empty()) {
     *why = "the replay cannot start: " + cannot;
     return false;
@@ -2850,6 +2868,7 @@ bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* co
     if (why->empty()) *why = "the save's description is not ours";
     return false;
   }
+  if (otherFiles_ = OtherFiles(*vfs_, *header); !otherFiles_.empty()) return *code = "WrongVersion", *why = OtherFilesText(otherFiles_), false;
   SessionDescription& s = info->session;
   s.header = *header;
   s.header.streamOffset = 0;

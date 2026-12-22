@@ -183,6 +183,7 @@ class UserState {
                        std::string* why)>
         saveGame;
     std::function<bool(lua_State* L, const std::string& file, std::string* code, std::string* why)> loadSavedGame;
+    std::function<std::string()> otherFiles;   // whose files a refused replay or save was made with (GameSession::TakeOtherFiles)
     std::function<std::string()> saveBlocked;  // why the running game cannot be saved (empty: it can)
     // The replay proof as it stands (the host's GameSession::ReplayProofNow: the game's fingerprint written beside its
     // replay, or a replay compared with it), pushed as moho64ui_ReplayProof("state")'s table (replay_timeline.cpp).

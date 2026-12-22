@@ -12,7 +12,19 @@ namespace fas {
 
 // ---- FAF and the game ------------------------------------------------------------------------------------------
 
+// The player's choice of game files (Chris, 2026-12-22): with FAF, or without it (the plain game's files alone).
+// install.cfg keeps it as `files = faf` or `files = plain`; the program's start reads it (ui/app/find_game.h).
+enum class Files { Auto, Faf, Plain };  // Auto: with FAF where it is there, else without
+struct FilesAsk {
+    Files files = Files::Auto;
+    std::wstring faf;        // FAF's folder
+    std::wstring game;       // the game's folder for a game without FAF (empty: looked for)
+    bool operator==(const FilesAsk&) const = default;
+};
+
 struct FafCheck {
+    FilesAsk asked;          // what this check was asked (CheckFiles)
+    bool plain = false;      // a game without FAF: game_ok alone counts
     std::wstring faf;        // FAF's folder (default C:\ProgramData\FAForever)
     std::wstring game;       // the game's folder, read from fa_path.lua
     bool faf_ok = false;     // bin\init_faf.lua is there
@@ -21,11 +33,16 @@ struct FafCheck {
     bool nx2_ok = false;     // FAF's gamedata has .nx2 files
     int nx2_count = 0;
     std::string problem;     // the first failing check, in one plain sentence
-    bool AllOk() const { return faf_ok && fapath_ok && game_ok && nx2_ok; }
+    bool AllOk() const { return plain ? game_ok : faf_ok && fapath_ok && game_ok && nx2_ok; }
 };
 
 std::wstring DefaultFafFolder();
 FafCheck CheckFaf(const std::wstring& faf_folder);
+// The files the player chose, looked at. Without FAF the game is the folder asked for, else the one FAF's fa_path.lua
+// names, else the first of Steam's libraries that has it.
+FafCheck CheckFiles(const FilesAsk& ask);
+// The choice an install in `target` was made with (its install.cfg); Auto and empty where there is none.
+FilesAsk InstalledFiles(const std::wstring& target);
 // The value of `fa_path = "..."` in fa_path.lua's text, read by pattern (the file is never run).
 bool ParseFaPath(const std::string& lua, std::wstring& out);
 
@@ -134,6 +151,9 @@ const char* BusyText();
 
 struct InstallOptions {
     std::wstring target, faf;
+    Files files = Files::Faf;         // with FAF, or without it: then `game` is the game's folder
+    std::wstring game;
+    FilesAsk Ask() const { return {files, faf, game}; }
     std::vector<PackInfo> packs;      // the packs chosen
     bool start_menu = false, desktop = false, registry = false;
     uint64_t test_free = 0;           // a test's stand-in for the drive's free bytes (0: the real figure)

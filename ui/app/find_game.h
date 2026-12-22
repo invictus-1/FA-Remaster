@@ -9,8 +9,10 @@
 //                      stand for the folder found (`maps`, for hostfs::MapPrefix).
 //   the player's maps  custom_vault_path in the same file, with the same fault of the home folder left out.
 // Plain functions that are given the home folder, so a test can make one up (ui/tests/find_game_test.cpp). They only
-// read. Steam is asked only when fa_path.lua is there: without it no game was ever opened in FAF, and its own game
-// files are missing as well. Not called on Windows.
+// read. For a game with FAF Steam is asked only when fa_path.lua is there: without it no game was ever opened in FAF,
+// and its own game files are missing as well. FindGame is not called on Windows.
+//
+// WITHOUT FAF (Chris, 2026-12-22) the game's folder is all that is needed: FindPlainGame, on every system.
 #pragma once
 #include <string>
 #include <string_view>
@@ -47,5 +49,24 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
 
 // All of it. `faf`: the folder install.cfg names ("": the default).
 FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome);
+
+// Forged Alliance's folder for a game without FAF: the one install.cfg names (`named`), else the one FAF's fa_path.lua
+// names, else the first Steam library that has it. "" in `game`: none; `how`: how it was found, for the log.
+struct PlainGame {
+  std::string game;
+  std::string how;
+};
+PlainGame FindPlainGame(const std::string& named, const std::string& faf, const std::string& home, const std::vector<std::string>& libraries);
+
+// The Steam libraries on Windows: Steam's folder as the registry names it, its usual one, and their libraryfolders.vdf.
+std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& steams);
+
+// install.cfg's lines `name = value` (# begins a comment); values may stand in quotes. The last of a name counts.
+struct InstallConfig {
+  std::string faf;    // FAF's folder ("": the default)
+  std::string game;   // Forged Alliance's folder, for a game without FAF ("": look for it)
+  std::string files;  // "faf" / "plain", the player's choice; "": FAF where it is there, else without
+};
+InstallConfig ReadInstallConfig(std::string_view text);
 
 }  // namespace moho::ui

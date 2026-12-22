@@ -21,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #ifdef _WIN32
@@ -180,9 +181,14 @@ std::string shaderCache;
 // THE INSTALLED COPY (Chris, 2026-11-27: the installer; the ship model of 2026-10-18: our own folder, the player's game
 // files only read). A program started with NO --init that finds a file `install.cfg` beside itself is a player's
 // start: what Chris's launchers pass by hand comes from the folder the installer made.
-//   install.cfg   lines `name = value`; today one name, `faf` = the player's FAF folder (C:/ProgramData/FAForever when
-//                 the line is missing). Forged Alliance's own folder is not in it: FAF's client keeps it in
-//                 <faf>/fa_path.lua, and FAF's init file reads it there. (Linux and Mac: app/find_game.h.)
+//   install.cfg   lines `name = value` (app/find_game.h ReadInstallConfig):
+//                   faf    the player's FAF folder (C:/ProgramData/FAForever when the line is missing). Forged Alliance's
+//                          own folder FAF's client keeps in <faf>/fa_path.lua, and FAF's init file reads it there.
+//                   files  "faf" or "plain": which game files are played, FAF's or the plain Steam game's (Chris,
+//                          2026-12-22: the player's choice; the installer writes it, the launcher will change it).
+//                          Missing: FAF's where they are there, else the plain ones. --files <word> goes before it.
+//                   game   Forged Alliance's folder for the plain files, where it is not found by itself.
+//   WITHOUT FAF    the init file is ours, data/plain/init.lua, and FA_GAME its answer for the game's folder.
 //   the init file <faf>/bin/init_faf.lua, the player's own, as it is: FAF's game data, the game's own archives and the
 //                 player's maps and mods are mounted from where they lie; nothing of them is in our folder.
 //   LOCAL_APPDATA for the init file ALONE is a folder of ours (<our settings folder>/faf-init): FAF's init file empties
@@ -198,6 +204,7 @@ bool installed = false;
 std::string installProblem;                        // (why this installed copy cannot start; shown in a box)
 std::string installNote;                           // (off Windows: where the game was found and how, for the log)
 std::string installGame;                           // (off Windows: the game's folder found, for the window's icon)
+std::string filesChoice;                           // (--files faf|plain: goes before install.cfg's line)
 std::map<std::string, std::string> initFolders;    // (SHGetFolderPath answers for the init file alone)
 std::string soundBook;  // (--sound-book: the remastered sounds' recipes, read again whenever they change)
 std::string shippedShaders;  // (--shipped-shaders: the folder of compiled shaders that came with the build; "" = beside the program)
@@ -399,6 +406,10 @@ int main(int argc, char** argv) {
     else if (a == "--remasters-faf") fafRemastersFolders.push_back(next());
     else if (a == "--remasters-mods") remastersModsRoot = next();
     else if (a == "--own") ownFolder = next();
+    else if (a == "--files") {
+      filesChoice = next();
+      if (filesChoice != "faf" && filesChoice != "plain" && optionError.empty()) optionError = "--files wants faf or plain";
+    }
     else if (a == "--our-mods") ourMods = next();
     else if (a == "--m28") originalM28 = next() == "original";
     else if (a == "--seed") session_seed = static_cast<long long>(std::strtoull(next().c_str(), nullptr, 10));
@@ -423,51 +434,82 @@ int main(int argc, char** argv) {
     }
   }
   // (the installed copy: see `installed` above)
+  // (without install.cfg a developer's start: only --files finds the files by itself, all else is as it is asked)
   if (o.init.empty()) {
     std::string dir = hostfs::ProgramFolder();
     if (dir.empty()) dir = ".";
-    if (const auto text = hostfs::ReadFile(dir + "/install.cfg")) {
-      installed = true;
+    const auto text = hostfs::ReadFile(dir + "/install.cfg");
+    if (text || !filesChoice.empty()) {
+      const ui::InstallConfig config = ui::ReadInstallConfig(text ? *text : std::string());
+      const std::string files = !filesChoice.empty() ? filesChoice : config.files;
+      std::string faf = config.faf, home, fafProblem;
 #ifdef _WIN32
-      std::string faf = "C:/ProgramData/FAForever";
+      if (faf.empty()) faf = "C:/ProgramData/FAForever";
+      // (only replays watched in FAF: their own whole copy in replaydata, app/find_game.cpp)
+      std::string fafNote;
+      if (!hostfs::IsFile(faf + "/bin/init_faf.lua") && hostfs::IsFile(faf + "/replaydata/bin/init_faf.lua") && hostfs::IsFile(faf + "/replaydata/fa_path.lua"))
+        faf += "/replaydata", fafNote = "FAF: only its replays' copy, replaydata";
+      if (!hostfs::IsFile(faf + "/bin/init_faf.lua") || !hostfs::IsFile(faf + "/fa_path.lua"))
+        fafProblem = "FA Remastered is set to play with Forged Alliance Forever (FAF) and did not find it in\n" + faf +
+                     "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again. "
+                     "If FAF lies in another folder, or to play without FAF, run the FA Remastered installer again and choose it there.";
 #else
-      std::string faf;  // (the line missing: ~/.faforever, app/find_game.h)
-#endif
-      std::istringstream lines(*text);
-      for (std::string line; std::getline(lines, line);) {
-        const size_t eq = line.find('=');
-        if (eq == std::string::npos || line.find_first_not_of(" \t") == std::string::npos || line[line.find_first_not_of(" \t")] == '#') continue;
-        auto trim = [](std::string v) {
-          const size_t a = v.find_first_not_of(" \t\r\n\""), b = v.find_last_not_of(" \t\r\n\"");
-          return a == std::string::npos ? std::string() : v.substr(a, b - a + 1);
-        };
-        if (trim(line.substr(0, eq)) == "faf" && !trim(line.substr(eq + 1)).empty()) faf = trim(line.substr(eq + 1));
-      }
-#ifndef _WIN32
       // Linux and Mac: FAF's folder, and the game's where FAF's fa_path.lua does not name it as it lies here; FAF's own
       // file stays as it is, the path it writes stands for the folder found.
-      const char* home = std::getenv("HOME");
-      if (const passwd* who = home && *home ? nullptr : getpwuid(getuid())) home = who->pw_dir;
+      const char* homeSet = std::getenv("HOME");
+      if (const passwd* who = homeSet && *homeSet ? nullptr : getpwuid(getuid())) homeSet = who->pw_dir;
+      home = homeSet ? homeSet : "";
       const char* dataHome = std::getenv("XDG_DATA_HOME");
-      const ui::FoundGame found = ui::FindGame(faf, home ? home : "", dataHome ? dataHome : "");
+      const ui::FoundGame found = ui::FindGame(faf, home, dataHome ? dataHome : "");
       faf = found.faf;
-      installProblem = found.problem;
-      for (const auto& [written, there] : found.maps) hostfs::MapPrefix(written, there);
-      installGame = found.game;
-      if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")" + (found.fafHow.empty() ? "" : "; FAF: " + found.fafHow);
+      fafProblem = found.problem;
 #endif
+      const bool plain = files == "plain" || (files.empty() && !fafProblem.empty());
+      if (plain) {
 #ifdef _WIN32
-      // (only replays watched in FAF: their own whole copy in replaydata, app/find_game.cpp)
-      if (!hostfs::IsFile(faf + "/bin/init_faf.lua") && hostfs::IsFile(faf + "/replaydata/bin/init_faf.lua") && hostfs::IsFile(faf + "/replaydata/fa_path.lua"))
-        faf += "/replaydata", installNote = "FAF: only its replays' copy, replaydata";
+        std::vector<std::string> steams;
+        for (const auto& [root, key, name] : {std::tuple(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"),
+                                              std::tuple(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath")}) {
+          wchar_t value[MAX_PATH] = {};
+          DWORD bytes = sizeof value - sizeof value[0];
+          if (RegGetValueW(root, key, name, RRF_RT_REG_SZ, nullptr, value, &bytes) == ERROR_SUCCESS) {
+            const std::u8string path = std::filesystem::path(value).generic_u8string();
+            steams.emplace_back(path.begin(), path.end());
+          }
+        }
+        steams.push_back("C:/Program Files (x86)/Steam");
+        const std::vector<std::string> libraries = ui::WindowsSteamLibraries(steams);
+#else
+        const std::vector<std::string> libraries = ui::SteamLibraries(home, dataHome ? dataHome : "");
 #endif
-      o.init = faf + "/bin/init_faf.lua";
+        const ui::PlainGame game = ui::FindPlainGame(config.game, faf, home, libraries);
+        if (game.game.empty())
+          installProblem = std::string("Supreme Commander: Forged Alliance was not found on this PC.\n\nInstall it (on Steam), then start FA Remastered again. ") +
 #ifdef _WIN32
-      if (!hostfs::IsFile(o.init) || !hostfs::IsFile(faf + "/fa_path.lua"))
-        installProblem = "FA Remastered needs Forged Alliance Forever (FAF) on this PC, started at least once, and did not find it in\n" + faf +
-                         "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again. "
-                         "If FAF lies in another folder, run the FA Remastered installer again and choose that folder.";
+                           "If it is installed somewhere else, run the FA Remastered installer again and choose its folder.";
+#else
+                           "If it is installed somewhere else, name its folder in the file install.cfg beside the program, in a line\ngame = <folder>";
 #endif
+        installGame = game.game;
+        installNote = "without FAF: the game is in " + game.game + " (" + game.how + ")";
+        o.folders["FA_GAME"] = game.game;
+        for (const std::string& data : {ownFolder, dir + "/data", dir + "/../ui/data"})
+          if (o.init.empty() && !data.empty() && hostfs::IsFile(data + "/plain/init.lua")) o.init = data + "/plain/init.lua";
+        if (o.init.empty() && installProblem.empty()) installProblem = "FA Remastered's own file data/plain/init.lua is missing. Run the FA Remastered installer again.";
+      } else {
+        installProblem = fafProblem;
+#ifdef _WIN32
+        installNote = fafNote;
+#else
+        for (const auto& [written, there] : found.maps) hostfs::MapPrefix(written, there);
+        installGame = found.game;
+        if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")" + (found.fafHow.empty() ? "" : "; FAF: " + found.fafHow);
+#endif
+        o.init = faf + "/bin/init_faf.lua";
+      }
+    }
+    if (text) {
+      installed = true;
       if (o.frames <= 0) windowed = true;  // (a player's start; a test's run names its frames and stays as it is asked)
       o.quiet = true;
       if (hostfs::IsDirectory(dir + "/maps")) moreMaps.push_back(dir + "/maps");
@@ -712,16 +754,20 @@ int main(int argc, char** argv) {
     std::error_code made;
     std::filesystem::create_directories(std::filesystem::path(std::u8string(ours.begin(), ours.end())), made);
     initAnswers["LOCAL_APPDATA"] = ours;
-    Logf(LogLevel::Info, "moho64ui: an installed copy: the init file is the player's own %s; its LOCAL_APPDATA is %s", hostfs::DisplayPath(o.init).c_str(),
+    Logf(LogLevel::Info, "moho64ui: an installed copy: the init file is %s; its LOCAL_APPDATA is %s", hostfs::DisplayPath(o.init).c_str(),
          hostfs::DisplayPath(ours).c_str());
     if (!installNote.empty()) Logf(LogLevel::Info, "moho64ui: %s", installNote.c_str());
   }
   if (!MountFromInitFile(o.init, initAnswers, vfs, cfg.hookDirs, nullptr, &cfg.protocols)) return 1;
+  // (FAF's game files hold /lua/version.lua, FAF's own; the original's lua.scd has none)
+  const bool fafData = vfs.Exists("/lua/version.lua");
   for (const auto& [folder, at] : modFixes) {
     if (vfs.Mount(folder, at)) Logf(LogLevel::Info, "moho64ui: our mod fix %s from %s", at.c_str(), hostfs::DisplayPath(folder).c_str());
     else Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", folder.c_str());
   }
-  if (!m28Variant.empty()) {
+  if (!fafData) {
+    m28Variant.clear();  // (M28AI needs FAF's scripts)
+  } else if (!m28Variant.empty()) {
     if (vfs.Mount(m28Variant, "/mods/m28-variant"))
       Logf(LogLevel::Info, "moho64ui: M28AI is our variant: %s", hostfs::DisplayPath(m28Variant).c_str());
     else
@@ -758,9 +804,8 @@ int main(int argc, char** argv) {
   // the sim's state that a game's playback without this program does not make, shifting its object serials and
   // with them its pairs() order (engine, 2026-10-21).)
   const std::vector<std::string> gameHookDirs = cfg.hookDirs;
-  // (FAF's game files hold /lua/version.lua, FAF's own; the original's lua.scd has none. Without FAF what our scripts
-  // take from its files is given by ours, ui/data/plain/README.md: read after the game's own hooks and before ours.)
-  const bool fafData = vfs.Exists("/lua/version.lua");
+  // (Without FAF what our scripts take from its files is given by ours, ui/data/plain/README.md: read after the game's
+  // own hooks and before ours.)
   if (!ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui")) {
     if (!fafData) {
       Logf(LogLevel::Info, "moho64ui: the game's files are the plain ones, without FAF");
@@ -805,11 +850,8 @@ int main(int argc, char** argv) {
   // /lua/version.lua names, or the original's alone) and every mod found under /mods (its folder's name, the
   // mod_info.lua's name and version where it gives them). No paths.
   {
-    // (its own test, the same as fafData's above: that one exists only in the build with the world's picture, and the
-    // headless build did not compile without it, 2026-11-15)
-    const bool fafFiles = vfs.Exists("/lua/version.lua");
     std::string version = "unknown";
-    if (fafFiles) {
+    if (fafData) {
       if (const auto text = vfs.ReadFile("/lua/version.lua")) {
         // (FAF's file: "local Version = '3839'" or "local Version = 3839")
         const size_t at = text->find("Version");
@@ -825,7 +867,7 @@ int main(int argc, char** argv) {
         }
       }
     }
-    Logf(LogLevel::Info, "moho64ui: the game: %s", fafFiles ? ("FAF's game files, version " + version).c_str() : "the original game's files (no FAF version file)");
+    Logf(LogLevel::Info, "moho64ui: the game: %s", fafData ? ("FAF's game files, version " + version).c_str() : "the original game's files (no FAF version file)");
     std::string mods;
     int count = 0;
     for (const std::string& info : vfs.FindFiles("/mods", "mod_info.lua")) {
@@ -1041,6 +1083,7 @@ int main(int argc, char** argv) {
     return true;
   };
   cfg.worldLoading = [&session]() { return session.Loading(); };
+  cfg.otherFiles = [&session]() { return session.TakeOtherFiles(); };
   cfg.saveBlocked = [&session]() { return session.SaveBlocked(); };
   if (ui::GameSession::SavesOn()) {  // (saved games: game_session.h)
     cfg.saveGame = [&session](const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,

@@ -125,6 +125,89 @@ FafCheck CheckFaf(const std::wstring& faf_folder) {
     return c;
 }
 
+namespace {
+
+// The game's own packed files (.scd) are there: a game taken off again can leave its folders behind.
+bool HasGame(const std::wstring& folder) {
+    if (folder.empty()) return false;
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileExW(Join(folder, L"gamedata\\*.scd").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    FindClose(f);
+    return true;
+}
+
+// Forged Alliance in Steam's libraries: Steam's folder as the registry names it, its usual one, and the folders their
+// libraryfolders.vdf names ("path" lines). Only this PC's own drives are looked at.
+std::wstring GameInSteam() {
+    std::vector<std::wstring> steams;
+    for (auto& [root, key, name] : {std::tuple(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"),
+                                    std::tuple(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath")}) {
+        wchar_t v[MAX_PATH] = {};
+        DWORD bytes = sizeof v - sizeof v[0];
+        if (RegGetValueW(root, key, name, RRF_RT_REG_SZ, nullptr, v, &bytes) == ERROR_SUCCESS && v[0]) steams.push_back(FullPath(v));
+    }
+    steams.push_back(L"C:\\Program Files (x86)\\Steam");
+    for (const std::wstring& steam : steams) {
+        if (IsNetworkPath(steam)) continue;
+        std::vector<std::wstring> libraries = {steam};
+        std::string vdf;
+        if (ReadSmallFile(Join(steam, L"steamapps\\libraryfolders.vdf"), vdf, 1 << 20))
+            for (size_t p = 0; (p = vdf.find("\"path\"", p)) != std::string::npos;) {
+                const size_t a = vdf.find('"', p + 6), b = a == std::string::npos ? a : vdf.find('"', a + 1);
+                if (b == std::string::npos) break;
+                std::string folder;
+                for (size_t i = a + 1; i < b; ++i) {
+                    if (vdf[i] == '\\' && i + 1 < b && vdf[i + 1] == '\\') ++i;
+                    folder += vdf[i];
+                }
+                if (!folder.empty() && !HasControl(folder)) libraries.push_back(FullPath(Widen(folder)));
+                p = b + 1;
+            }
+        for (const std::wstring& library : libraries) {
+            const std::wstring game = Join(library, L"steamapps\\common\\Supreme Commander Forged Alliance");
+            if (!IsNetworkPath(library) && HasGame(game)) return game;
+        }
+    }
+    return L"";
+}
+
+}  // namespace
+
+FafCheck CheckFiles(const FilesAsk& ask) {
+    FafCheck c = CheckFaf(ask.faf);
+    c.asked = ask;
+    if (ask.files == Files::Faf || (ask.files == Files::Auto && c.AllOk())) return c;
+    FafCheck p = c;
+    p.plain = true;
+    // (a folder the player named is the one that counts: another one is never taken in its place without a word)
+    if (!ask.game.empty()) p.game = FullPath(ask.game);
+    else if (!HasGame(p.game)) p.game = GameInSteam();
+    p.game_ok = HasGame(p.game);
+    p.problem = p.game_ok ? "" : p.game.empty() ? "Supreme Commander: Forged Alliance was not found on this PC."
+                                                : "The folder " + Narrow(p.game) + " has no game files (gamedata\\*.scd).";
+    // (nothing found at all, and nothing chosen: FAF's own checks say more)
+    return ask.files == Files::Auto && !p.game_ok ? c : p;
+}
+
+FilesAsk InstalledFiles(const std::wstring& target) {
+    FilesAsk ask;
+    std::string cfg;
+    if (!ReadSmallFile(Join(target, L"install.cfg"), cfg, 1 << 20)) return ask;
+    for (size_t p = 0; p < cfg.size();) {
+        const size_t e = std::min(cfg.find('\n', p), cfg.size());
+        std::string line = cfg.substr(p, e - p);
+        p = e + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (HasControl(line)) continue;
+        if (line == "files = faf") ask.files = Files::Faf;
+        else if (line == "files = plain") ask.files = Files::Plain;
+        else if (line.rfind("faf = ", 0) == 0) ask.faf = Widen(line.substr(6));
+        else if (line.rfind("game = ", 0) == 0) ask.game = Widen(line.substr(7));
+    }
+    return ask;
+}
+
 // ---- Paths -------------------------------------------------------------------------------------------------------
 
 bool SafeRelPath(const std::string& name, const std::vector<std::string>& top, std::string& norm, std::string& why) {
@@ -1184,7 +1267,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     Log("install into %s, FAF %s, %zu pack(s), payload %s", Narrow(target).c_str(), Narrow(opt.faf).c_str(), opt.packs.size(),
         pay.present ? "present" : "absent");
 
-    FafCheck faf = CheckFaf(opt.faf);
+    FafCheck faf = CheckFiles(opt.Ask());
     if (!faf.AllOk()) return fail(kExitChecksFailed, faf.problem);
     if (std::string why = CheckTarget(target, faf); !why.empty()) return fail(kExitTargetRefused, why);
     if (!pay.problem.empty()) return fail(kExitFailed, "The setup's own program files are damaged: " + pay.problem);
@@ -1585,6 +1668,10 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         Item cfg;
         cfg.rel = "install.cfg";
         cfg.content = "faf = " + Narrow(Slashes(FullPath(opt.faf), L'/')) + "\n";
+        // (with FAF its fa_path.lua names the game, as it always did; FAF's folder stays written without FAF as well,
+        // so that the choice can be changed later without asking for it again)
+        if (faf.plain) cfg.content += "game = " + Narrow(Slashes(faf.game, L'/')) + "\n";
+        cfg.content += faf.plain ? "files = plain\n" : "files = faf\n";
         cfg.bytes = cfg.content.size();
         Item rec;
         rec.rel = "setup.json";
@@ -2118,8 +2205,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     Known k = ReadKnown(target);
     if (!k.any) return fail("No install of FA Remastered was found in " + Narrow(target) + ".");
     // (install.cfg names FAF's folder: read now, before it is removed with the rest, for the settings check below)
-    std::string cfg;
-    ReadSmallFile(Join(target, L"install.cfg"), cfg, 1 << 20);
+    const FilesAsk installed = InstalledFiles(target);
     r.ignored = k.ignored;
 
     std::vector<std::string> files;
@@ -2241,14 +2327,8 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         // Nor FAF's folder or the game's, or anything inside or around them (install.cfg names FAF).
         if (why.empty()) {
             std::vector<std::wstring> theirs = {DefaultFafFolder()};
-            if (!cfg.empty()) {
-                size_t at = cfg.find("faf = ");
-                if (at != std::string::npos) {
-                    std::string v = cfg.substr(at + 6);
-                    v = v.substr(0, v.find_first_of("\r\n"));
-                    if (!v.empty() && !HasControl(v)) theirs.push_back(Widen(v));
-                }
-            }
+            if (!installed.faf.empty()) theirs.push_back(installed.faf);
+            if (!installed.game.empty()) theirs.push_back(installed.game);
             for (size_t n = theirs.size(), i = 0; i < n; ++i) {
                 FafCheck fc = CheckFaf(theirs[i]);
                 if (!fc.game.empty()) theirs.push_back(fc.game);

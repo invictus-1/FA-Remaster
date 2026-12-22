@@ -8,3 +8,6 @@ for spot = 1, 9 do
         action = 'UI_Lua import("/lua/usercamera.lua").RestoreCameraPosition(' .. spot .. ')', category = 'camera', order = 110 + spot,
     }
 end
+keyActions['RestorePreviousCameraPosition'] = {
+    action = 'UI_Lua import("/lua/usercamera.lua").RestorePreviousCameraPosition()', category = 'camera', order = 120,
+}

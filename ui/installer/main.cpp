@@ -5,6 +5,9 @@
 //   /dir=<folder>           the install folder (default %LOCALAPPDATA%\Programs\FA Remastered); an existing folder
 //                           must be empty or hold an install of FA Remastered (setup.json with the setup's marker)
 //   /faf=<folder>           FAF's folder (default C:\ProgramData\FAForever)
+//   /files=faf|plain        play with FAF's files, or without FAF (the plain game's); default: what the install there
+//                           was made with, else with FAF where it is there (or /faf= names it), else without
+//   /game=<folder>          the game's folder for /files=plain (default: FAF's fa_path.lua or Steam's libraries name it)
 //   /packs=all|none|<name>,<name>   the art packs: "all" (the default) is every pack of the list that is not optional;
 //                           a pack beside the setup that the list does not name is installed only when named
 //   /list=<address or file> the list of art packs (packs.json); default: a packs.json beside the setup, else the
@@ -56,7 +59,8 @@ struct Args {
     std::wstring list;
     uint64_t crashat = 0;
     bool has_packs = false;
-    std::wstring dir, faf, packs, log, settings, shot;
+    Files files = Files::Auto;
+    std::wstring dir, game, faf, packs, log, settings, shot;
     uint64_t testfree = 0, cancelafter = 0;
     uint64_t cancelin = 0;  // (test build: a Cancel this many ms after the start, from another thread, as the window's)
     std::wstring bad;
@@ -91,6 +95,8 @@ Args Parse() {
 #endif
         else if (key == L"/dir") a.dir = val;
         else if (key == L"/faf") a.faf = val;
+        else if (key == L"/game") a.game = val;
+        else if (key == L"/files" && (Lower(val) == L"faf" || Lower(val) == L"plain")) a.files = Lower(val) == L"faf" ? Files::Faf : Files::Plain;
         else if (key == L"/packs") { a.packs = val; a.has_packs = true; }
         else if (key == L"/log") a.log = val;
         else if (key == L"/settings") a.settings = val;
@@ -99,6 +105,18 @@ Args Parse() {
     }
     LocalFree(v);
     return a;
+}
+
+// What the command line asks for, over what the install in `target` was made with.
+FilesAsk AskFor(const Args& a, const std::wstring& target) {
+    FilesAsk ask = InstalledFiles(target);
+    if (!a.faf.empty()) ask.faf = FullPath(a.faf);
+    if (ask.faf.empty()) ask.faf = DefaultFafFolder();
+    if (!a.game.empty()) ask.game = FullPath(a.game);
+    if (a.files != Files::Auto) ask.files = a.files;
+    else if (!a.game.empty()) ask.files = Files::Plain;
+    else if (!a.faf.empty()) ask.files = Files::Faf;
+    return ask;
 }
 
 int SilentInstall(const Args& a) {
@@ -112,12 +130,16 @@ int SilentInstall(const Args& a) {
     InstallOptions o;
     o.faf = FullPath(a.faf.empty() ? DefaultFafFolder() : a.faf);
     o.target = FullPath(a.dir.empty() ? DefaultInstallFolder() : a.dir);
-    FafCheck c = CheckFaf(o.faf);
+    FafCheck c = CheckFiles(AskFor(a, o.target));
+    o.faf = c.asked.faf;
+    o.files = c.plain ? Files::Plain : Files::Faf;
+    o.game = c.plain ? c.game : L"";
+    Log("check: %s", c.plain ? "without FAF: the plain game's files" : "with FAF's files");
     Log("check: FAF folder %s: bin\\init_faf.lua %s", Narrow(c.faf).c_str(), c.faf_ok ? "found" : "MISSING");
     Log("check: fa_path.lua %s%s", c.fapath_ok ? "names " : "MISSING or empty", Narrow(c.game).c_str());
     Log("check: the game's gamedata %s", c.game_ok ? "found" : "MISSING");
     Log("check: FAF's gamedata has %d .nx2 file(s)", c.nx2_count);
-    if (!c.AllOk()) { Log("FAF missing or incomplete: %s", c.problem.c_str()); return kExitChecksFailed; }
+    if (!c.AllOk()) { Log(c.plain ? "the game is missing: %s" : "FAF missing or incomplete: %s", c.problem.c_str()); return kExitChecksFailed; }
     if (std::string why = CheckTarget(o.target, c); !why.empty()) { Log("install folder %s refused: %s", Narrow(o.target).c_str(), why.c_str()); return kExitTargetRefused; }
 
     // The packs: the ones beside the setup, and the list's. The list is /list= (an address or a file), else a
@@ -217,7 +239,7 @@ static int Main() {
     // Under FAR_SETUP_NO_NET no path may reach another machine either (SMB is the network too): each path the command
     // line gives, and the setup's own folder (its packs are read there), refused before anything opens it.
     std::vector<std::pair<const char*, std::wstring>> paths = {{"/log=", a.log}, {"/list=", IsUrl(a.list) ? L"" : a.list}, {"/dir=", a.dir},
-                                                               {"/faf=", a.faf}, {"/settings=", a.settings}, {"/shot=", a.shot},
+                                                               {"/faf=", a.faf}, {"/game=", a.game}, {"/settings=", a.settings}, {"/shot=", a.shot},
                                                                {"the setup's own folder", Parent(ExePath())}};
     std::string net_refused;
     if (NoNetSwitch())
@@ -256,8 +278,8 @@ static int Main() {
         code = a.uninstall ? SilentUninstall(a) : SilentInstall(a);
     } else {
         GuiArgs g;
-        g.faf = a.faf.empty() ? DefaultFafFolder() : FullPath(a.faf);
         g.dir = a.dir.empty() ? (a.uninstall ? Parent(ExePath()) : std::wstring()) : FullPath(a.dir);
+        g.ask = AskFor(a, g.dir.empty() ? DefaultInstallFolder() : g.dir);
         g.settings = a.settings.empty() ? DefaultSettingsFolder() : FullPath(a.settings);
         g.uninstall = a.uninstall;
         g.registry = !a.noregistry;
