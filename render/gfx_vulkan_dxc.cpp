@@ -312,8 +312,14 @@ bool ReadWhole(const std::string& path, std::vector<uint8_t>* out);
 // [firststart] (gfx_vulkan_dxc.h) the shipped folder; a cached shader read from the player's cache, else from there under
 // the same name; whether one of the two has it
 std::string gShipped;
+std::mutex gDistrustedLock;
+std::set<std::string> gDistrusted;  // [lightcheck] (ForgetDxil)
 std::string ShippedName(const std::string& cached) {
   if (gShipped.empty() || cached.empty()) return {};
+  {  // [lightcheck]
+    std::lock_guard<std::mutex> lock(gDistrustedLock);
+    if (gDistrusted.count(cached)) return {};
+  }
   const size_t slash = cached.find_last_of("/\\");
   return gShipped + "/" + (slash == std::string::npos ? cached : cached.substr(slash + 1));
 }
@@ -760,6 +766,16 @@ std::string DxcPlace(bool* loaded) {
 
 void PrewarmSpirv(const std::vector<ShaderJob>& jobs, const std::string& cacheDir) { Prewarm(jobs, cacheDir, true); }
 void PrewarmDxil(const std::vector<ShaderJob>& jobs, const std::string& cacheDir) { Prewarm(jobs, cacheDir, false); }
+
+void ForgetDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir) {  // [lightcheck]
+  const std::string cached = CacheFile(cacheDir, "dxc-dxil/1", source, DxilArguments(source, entry, stage), "dxil");
+  if (cached.empty()) return;
+  {
+    std::lock_guard<std::mutex> lock(gDistrustedLock);
+    gDistrusted.insert(cached);
+  }
+  std::remove(cached.c_str());
+}
 
 bool CachedDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir, std::vector<uint8_t>* out) {  // [snowhitch]
   const std::string cached = CacheFile(cacheDir, "dxc-dxil/1", source, DxilArguments(source, entry, stage), "dxil");

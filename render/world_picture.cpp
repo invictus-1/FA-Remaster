@@ -266,6 +266,10 @@ struct WorldPicture::Impl {
   std::vector<uint32_t> pixels;
   double lastTick = 0;
   bool prepared = false;  // LifeBarAnchors has begun the frame the next RenderWorld draws
+  void DropPrepared() {   // [lightcheck] (that frame ended unseen; the next Draw prepares its own)
+    if (prepared && device) device->EndFrame(nullptr, false);
+    prepared = false;
+  }
   bool worldShown = true;  // SetWorldShown
   float mapRect[4] = {0, 0, 0, 0};  // the playable part the minimap's ground was last drawn for
   WorldPicture::Stats stats;  // LastStats
@@ -1951,6 +1955,7 @@ void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, dou
   // [head2] (the second window's swap chain at its layer's size: between frames)
   if (m.head2.window && m.head2.layerWidth > 0 && m.head2.layerHeight > 0 &&
       (m.head2.layerWidth != m.head2.width || m.head2.layerHeight != m.head2.height)) {
+    m.DropPrepared();  // [lightcheck] (no chain is made anew within a frame: the new size was lost)
     m.head2.width = m.head2.layerWidth;
     m.head2.height = m.head2.layerHeight;
     m.device->ResizeWindow(m.head2.window, m.head2.width, m.head2.height);
@@ -2805,7 +2810,12 @@ void WorldPicture::SetSelectionMarks(bool on) {
   if (impl_->world) impl_->world->selectionMarks = on;
 }
 
-void WorldPicture::SetWorldShown(bool on) { impl_->worldShown = on; }
+void WorldPicture::SetWorldShown(bool on) {
+  // [lightcheck] (a frame LifeBarAnchors began was prepared for the world as it was shown then: with it not shown nothing was
+  // listed, and what the models kept of the frame before may point at beats let go of since, a replay's jump back)
+  if (impl_->worldShown != on) impl_->DropPrepared();
+  impl_->worldShown = on;
+}
 
 void WorldPicture::SetIconColors(const std::vector<uint32_t>& argbByArmy) {
   if (!impl_->world) return;
@@ -3713,6 +3723,24 @@ float WorldPicture::PhotoProgress() const {
   const double frames = static_cast<double>(p.settleFirst + 1) + static_cast<double>(p.plan.tiles.size() - 1) * (p.settle + 1);
   const double done = p.tile == 0 ? p.frame : (p.settleFirst + 1) + static_cast<double>(p.tile - 1) * (p.settle + 1) + p.frame;
   return static_cast<float>(0.95 * done / frames);
+}
+
+void WorldPicture::DropPhoto() {  // [lightcheck]
+  Impl& m = *impl_;
+  Impl::Photo& p = m.photo;
+  if (!PhotoAtWork()) return;
+  if (p.worker.joinable()) p.worker.join();
+  if (p.on && m.device) {
+    m.device->SetPhotoWindow(-1, -1);
+    if (m.world && p.lens.on && p.lens.strength > 0.001f) m.world->dof.Release();
+  }
+  if (p.heldPicture && m.device) m.device->Destroy(p.heldPicture);
+  p.heldPicture = {};
+  p.on = p.assembling = p.done = p.held = p.frameKept = false;
+  p.ready = false;
+  std::vector<uint32_t>().swap(p.pixels);
+  p.drawn.clear();
+  p.drawn.shrink_to_fit();
 }
 
 bool WorldPicture::PhotoAtWork() const { return impl_->photo.on || impl_->photo.assembling || impl_->photo.done; }

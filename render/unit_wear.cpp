@@ -452,7 +452,9 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
   for (const FrameUnit& f : frame.units) {
     if (f.dead) continue;
     Unit& u = units_[f.id];
-    const bool fresh = u.blueprint != f.blueprint;
+    // [lightcheck] (the simulation gives a dead unit's number out again after some ten seconds, the lowest first: the same kind under
+    // it is another unit where this one was seen dead, or was finished and is now being built)
+    const bool fresh = u.blueprint != f.blueprint || u.died || (u.finished && (f.fractionComplete < 1 || f.beingBuilt));
     if (fresh) {  // (first seen, or another unit under the id: a new one)
       u = Unit{};
       u.blueprint = f.blueprint;
@@ -461,6 +463,7 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
       u.health = f.health;
       u.most = f.maxHealth;
     }
+    u.finished = f.fractionComplete >= 1 && !f.beingBuilt;
     if (const Model* made = modelOf(f.blueprint, false)) u.model = made;  // (made already; else when it is hit)
     u.seen = clock;
     Here h{};
@@ -791,7 +794,9 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
   for (const FrameUnit& f : frame.units)
     if (f.dead) {
       auto it = units_.find(f.id);
-      if (it != units_.end() && clock - it->second.seen > 10) units_.erase(it);
+      if (it == units_.end()) continue;
+      it->second.died = true;  // [lightcheck]
+      if (clock - it->second.seen > 10) units_.erase(it);
     }
   if (frame.tick % 50 == 0)
     for (auto it = units_.begin(); it != units_.end();) it = clock - it->second.seen > 60 || clock < it->second.seen - 1 ? units_.erase(it) : std::next(it);

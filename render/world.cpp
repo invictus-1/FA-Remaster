@@ -686,6 +686,7 @@ float World::AeonPoolLeft(Vec3 at, float* off) const {  // [aeonbuild] (Chris, 2
 // forgotten.
 void World::RestartGame() {
   if (!haveMap_) return;
+  meshes.Begin();  // [lightcheck] (what it lists points into the beats of the game before)
   // the ground: the heights as the map was opened (the simulation laid some flat under its structures: ChangeGround), drawn
   // so by the next Begin (the height texture is written within a frame); the ray tracing scene's ground made again from them
   if (heightsAtOpen_.size() == map.heights.size()) {
@@ -926,6 +927,8 @@ void World::Keep(Kept* out, uint32_t tick) const {
   out->workBars = workBars;
   out->unexplored = unexplored;
   out->iconsOn = iconsOn;
+  out->remembered = remembered_;  // [lightcheck]
+  out->rememberedFor = rememberedFor_;
   out->selectionMarks = selectionMarks;
 }
 
@@ -939,6 +942,9 @@ void World::Give(const Kept& kept) {
     raysGround_ = false, ceilingOf_ = 0;
   }
   lift.Give(kept.lift);
+  remembered_ = kept.remembered;  // [lightcheck] (none of them of a frame of this world yet)
+  for (auto& r : remembered_) r.second.stamp = 0xffffffffu;
+  rememberedFor_ = kept.rememberedFor;
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
   // keeps the beat it was made at, by which it cools
   for (const Kept::Prop& p : kept.props) {
@@ -4982,8 +4988,11 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   PushShips(frame);  // [shipmotion]
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
   if (sight.On() && !extraView) {
+    // ([lightcheck] a number living again is another unit's: its death is one to be told)
     for (const FrameUnit& u : frame.units)
-      if (u.dead && deathsTold_.insert(u.id).second)
+      if (!u.dead) {
+        if (!deathsTold_.empty()) deathsTold_.erase(u.id);
+      } else if (deathsTold_.insert(u.id).second)
         deaths_.push_back({{u.position[0], u.position[1], u.position[2]}, clock_, u.recon == 0xff || u.Seen() || (u.recon & 0x10) != 0});
     // (a clock that went back - a replay run again from an earlier moment: the units that died after it live again, and
     // die again to be told)

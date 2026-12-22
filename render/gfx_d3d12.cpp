@@ -304,6 +304,10 @@ struct FrameSlot {
   std::unordered_map<TableKey, uint32_t, TableHash> tables;
   std::vector<Com<IUnknown>> garbage;
   std::vector<std::array<uint64_t, 3>> freedRanges;  // static buffers let go of: block, offset, size
+  // [lightcheck] what is let go of BETWEEN frames, `cur_` still being the frame that ended: its copy may stand in the open batch of
+  // uploads, which goes out with the next frame. Kept until the slot's next frame, then garbage of that one (as Vulkan's)
+  std::vector<Com<IUnknown>> later;
+  std::vector<std::array<uint64_t, 3>> laterRanges;
   std::vector<const char*> marks;  // the stages whose times this frame's queries take
   // [mcrec] recording on several threads (Device::BeginParallel): the allocators of the frame's further lists (its own
   // list again after each parallel section, and the recorders'), taken in turn each frame; each recorder's pages of
@@ -557,7 +561,8 @@ class D3D12Device final : public Device {
   void BuildGeometry();
   StructureRec* Find(Structure s) { return s.id && s.id <= structures_.size() && structures_[s.id - 1].used ? &structures_[s.id - 1] : nullptr; }
   // Direct3D's own compiler (FXC), the shader kept from an earlier run when its source has not changed
-  bool CompileFxc(std::string_view source, const char* entry, const char* target, const char* name, Com<ID3DBlob>& out, std::string* error);
+  bool CompileFxc(std::string_view source, const char* entry, const char* target, const char* name, Com<ID3DBlob>& out, std::string* error, bool anew = false);
+  bool RefusedKept(const char* name, HRESULT hr, std::initializer_list<ShaderJob> shaders);  // [lightcheck]
   bool CreateTargets();
   void WaitFence(uint64_t value);
   void WaitIdle();
@@ -606,6 +611,7 @@ class D3D12Device final : public Device {
     return h;
   }
   void Retire(IUnknown* object);
+  void ForgetTables(uint32_t a, uint32_t b);  // (texture numbers)
   uint32_t NewTextureIndex();
   void ReleasePassTargets();
   void SetViewport(int width, int height);
@@ -642,8 +648,8 @@ class D3D12Device final : public Device {
   bool MakeCompute(const ComputeDesc& desc, PipelineRec* out, std::string* error);
   // ([snowhitch] the two above, also on the device's own thread: `background` takes the shaders from the cache alone,
   // compiling there what it lacks with a compiler of its own; the driver's time and whether the pipeline was kept go out)
-  bool MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept);
-  bool MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept);
+  bool MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept, bool again = false);
+  bool MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept, bool again = false);
   Pipeline Keep(PipelineRec rec);
   bool Realize(uint32_t index, std::string* error);
   // [snowhitch] pipelines made on a thread of the device's own (BeginBackgroundPipelines): asked for, made there in turn,
@@ -1926,6 +1932,9 @@ void D3D12Device::Resize(int width, int height) {
     f.garbage.clear();
     for (const auto& r : f.freedRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
     f.freedRanges.clear();
+    f.later.clear();  // [lightcheck] (WaitIdle sent the uploads too)
+    for (const auto& r : f.laterRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
+    f.laterRanges.clear();
   }
   depth_.Reset();
   width_ = width;
@@ -2137,7 +2146,7 @@ void D3D12Device::Retire(IUnknown* object) {
   Com<IUnknown> keep;
   object->AddRef();
   *keep.Put() = object;
-  frames_[cur_].garbage.push_back(std::move(keep));
+  (inFrame_ ? frames_[cur_].garbage : frames_[cur_].later).push_back(std::move(keep));
 }
 
 Span D3D12Device::Allocate(size_t size, size_t align) {
@@ -2862,7 +2871,7 @@ Texture D3D12Device::MakeTarget(const TargetDesc& desc, Com<ID3D12Resource> made
 }
 
 bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const char* target, const char* name, Com<ID3DBlob>& out,
-                             std::string* error) {
+                             std::string* error, bool anew) {
   constexpr UINT kFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
   // (kept from an earlier run when the same source was compiled the same way: by a hash of all of it)
   std::string cached;
@@ -2880,7 +2889,7 @@ bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const c
     char file[32];
     snprintf(file, sizeof file, "%016llx.cso", static_cast<unsigned long long>(h));
     cached = shaderCache_ + "\\" + file;
-    if (FILE* f = fopen(cached.c_str(), "rb")) {
+    if (FILE* f = anew ? nullptr : fopen(cached.c_str(), "rb")) {
       fseek(f, 0, SEEK_END);
       const long size = ftell(f);
       fseek(f, 0, SEEK_SET);
@@ -2909,11 +2918,22 @@ bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const c
   return true;
 }
 
+// [lightcheck] Direct3D refused a pipeline: were its shaders kept ones, a file may be damaged (the end of it nought after a power cut: the
+// name and the size are there), and it would be refused at every start. They are let go of, to be compiled anew, once.
+bool D3D12Device::RefusedKept(const char* name, HRESULT hr, std::initializer_list<ShaderJob> shaders) {
+  if (shaderCache_.empty() || hr == E_OUTOFMEMORY || device_->GetDeviceRemovedReason() != S_OK) return false;
+  fprintf(stderr, "render: Direct3D 12: %s: refused (0x%08lx): its kept shaders are compiled anew\n", name ? name : "", static_cast<unsigned long>(hr));
+  for (const ShaderJob& s : shaders)
+    if (!s.entry.empty()) ForgetDxil(s.source, s.entry.c_str(), s.stage.c_str(), shaderCache_);
+  return true;
+}
+
 bool D3D12Device::MakePipeline(const PipelineDesc& desc, PipelineRec* out, std::string* error) {
   return MakePipelineWith(desc, out, error, false, &driverMs_, &driverKept_);
 }
 
-bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept) {
+bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept,
+                                   bool again) {
   Com<ID3DBlob> vs, ps;
   const bool hasPixelShader = !desc.pixelSource.empty();
   auto blob = [](const std::vector<uint8_t>& code, Com<ID3DBlob>& out) {
@@ -2962,8 +2982,8 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
     }
   }
   if (!compiled) {
-    if (!CompileFxc(desc.vertexSource, desc.vertexEntry, "vs_5_1", desc.name, vs, error)) return false;
-    if (hasPixelShader && !CompileFxc(desc.pixelSource, desc.pixelEntry, "ps_5_1", desc.name, ps, error)) return false;
+    if (!CompileFxc(desc.vertexSource, desc.vertexEntry, "vs_5_1", desc.name, vs, error, again)) return false;
+    if (hasPixelShader && !CompileFxc(desc.pixelSource, desc.pixelEntry, "ps_5_1", desc.name, ps, error, again)) return false;
   }
 
   std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
@@ -3050,6 +3070,9 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
   HRESULT hr = pipelineStore_.Graphics(device_.Get(), pd, rec.state.Put(), &keptNow);
   *driverMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - driverStart).count();
   *kept = keptNow;
+  if (FAILED(hr) && !again &&
+      RefusedKept(desc.name, hr, {{std::string(desc.vertexSource), desc.vertexEntry, "vs"}, {std::string(desc.pixelSource), hasPixelShader ? desc.pixelEntry : "", "ps"}}))
+    return MakePipelineWith(desc, out, error, background, driverMs, kept, true);
   if (FAILED(hr)) {
     char buf[160];
     snprintf(buf, sizeof buf, "%s: CreateGraphicsPipelineState failed (0x%08lx)", desc.name, static_cast<unsigned long>(hr));
@@ -3064,7 +3087,8 @@ bool D3D12Device::MakeCompute(const ComputeDesc& desc, PipelineRec* out, std::st
   return MakeComputeWith(desc, out, error, false, &driverMs_, &driverKept_);
 }
 
-bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept) {
+bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept,
+                                  bool again) {
   Com<ID3DBlob> cs;
   bool compiled = false;
   if (background) {  // [snowhitch] (as MakePipelineWith's)
@@ -3094,7 +3118,7 @@ bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std
       cs.Reset();
     }
   }
-  if (!compiled && !CompileFxc(desc.source, desc.entry, "cs_5_1", desc.name, cs, error)) return false;
+  if (!compiled && !CompileFxc(desc.source, desc.entry, "cs_5_1", desc.name, cs, error, again)) return false;
   D3D12_COMPUTE_PIPELINE_STATE_DESC cd = {};
   cd.pRootSignature = rootSignature_.Get();
   cd.CS = {cs->GetBufferPointer(), cs->GetBufferSize()};
@@ -3105,6 +3129,8 @@ bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std
   HRESULT hr = pipelineStore_.Compute(device_.Get(), cd, rec.state.Put(), &keptNow);
   *driverMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - driverStart).count();
   *kept = keptNow;
+  if (FAILED(hr) && !again && RefusedKept(desc.name, hr, {{std::string(desc.source), desc.entry, "cs"}}))
+    return MakeComputeWith(desc, out, error, background, driverMs, kept, true);
   if (FAILED(hr)) {
     char buf[160];
     snprintf(buf, sizeof buf, "%s: CreateComputePipelineState failed (0x%08lx)", desc.name, static_cast<unsigned long>(hr));
@@ -3302,7 +3328,7 @@ bool D3D12Device::EndPipelineBatch(std::string* error) {
 void D3D12Device::Destroy(Buffer buffer) {
   BufferRec* rec = Find(buffer);
   if (!rec) return;
-  if (rec->block >= 0) frames_[cur_].freedRanges.push_back({static_cast<uint64_t>(rec->block), rec->offset, rec->size});
+  if (rec->block >= 0) (inFrame_ ? frames_[cur_].freedRanges : frames_[cur_].laterRanges).push_back({static_cast<uint64_t>(rec->block), rec->offset, rec->size});
   if (rec->card) {  // [gpuscenery] (let go of once the frames that use it are done)
     Retire(rec->card.Get());
     cardBuffers_.erase(std::remove(cardBuffers_.begin(), cardBuffers_.end(), buffer.id), cardBuffers_.end());
@@ -3327,6 +3353,11 @@ void D3D12Device::Destroy(Texture texture) {
       if (s.first == texture.id) s = {};
   }
   Retire(rec->resource.Get());
+  if (inFrame_ && !parallel_) {  // [lightcheck] (its number may be another texture's before the frame ends: no set of the old one is found then)
+    ForgetTables(texture.id, texture.id);
+    for (uint32_t& bound : boundTextures_.t)
+      if (bound == texture.id) bound = 0;
+  }
   *rec = TextureRec{};
   device_->CopyDescriptorsSimple(1, StagingHandle(texture.id), StagingHandle(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
   freeTextures_.push_back(texture.id);
@@ -3355,12 +3386,17 @@ bool D3D12Device::SwapTextures(Texture a, Texture b) {
   copy(spare, 0);
   freeTextures_.push_back(spare);
   std::swap(textures_[a.id], textures_[b.id]);
-  // the sets made this frame that hold either (the frame's own, and each recorder's): made again when next bound; the rest
-  // kept, so that the frame's share of the ring is not taken twice over
+  ForgetTables(a.id, b.id);
+  return true;
+}
+
+// The sets made this frame that hold either (the frame's own, and each recorder's): made again when next bound; the rest
+// kept, so that the frame's share of the ring is not taken twice over.
+void D3D12Device::ForgetTables(uint32_t a, uint32_t b) {
   auto forget = [&](std::unordered_map<TableKey, uint32_t, TableHash>& tables) {
     for (auto it = tables.begin(); it != tables.end();) {
       const auto& t = it->first.t;
-      if (std::find(t.begin(), t.end(), a.id) != t.end() || std::find(t.begin(), t.end(), b.id) != t.end()) it = tables.erase(it);
+      if (std::find(t.begin(), t.end(), a) != t.end() || std::find(t.begin(), t.end(), b) != t.end()) it = tables.erase(it);
       else ++it;
     }
   };
@@ -3368,7 +3404,6 @@ bool D3D12Device::SwapTextures(Texture a, Texture b) {
   forget(f.tables);
   for (auto& r : f.recorders) forget(r.tables);
   texturesDirty_ = true;
-  return true;
 }
 
 void D3D12Device::Destroy(Pipeline pipeline) {
@@ -3424,6 +3459,8 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   LetGo(&f.garbage);  // [bgload] (was f.garbage.clear(): on the releaser's thread now)
   for (const auto& r : f.freedRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
   f.freedRanges.clear();
+  std::swap(f.garbage, f.later);  // [lightcheck]
+  std::swap(f.freedRanges, f.laterRanges);
   // [framepages] (the slot's frame is done: its pages free again, those long idle let go of on the releaser's thread)
   std::vector<Com<ID3D12Resource>> idle;
   f.pages.Begin([&](Page& p) { idle.push_back(std::move(p.resource)); });

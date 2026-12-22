@@ -297,6 +297,7 @@ class UnitWear {
     Vec3 place;
     bool placed = false;
     float speed = 0;   // world units a second, smoothed
+    bool finished = false, died = false;  // [lightcheck] (seen finished; seen dead: what comes under its number next is another)
     bool built = true; // finished (a unit under construction holds no snow)
     double seen = 0, puffAt = -10;
     uint32_t hits = 0; // marks asked for (a number for each mark's own)
