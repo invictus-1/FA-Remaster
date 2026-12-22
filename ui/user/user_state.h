@@ -932,8 +932,8 @@ struct LookSettings {
   // false, the default until Chris has tuned them, the original's. Console remaster_sounds original|remastered.
   bool remasteredSounds = false;
   // The Sound tab's Echo of the Place (sound/place.h): the world's sounds come back from the walls round them, and are dull
-  // under water. false, the default until Chris has heard it: as the original. Console remaster_place_echo off|on.
-  bool placeEcho = false;
+  // under water. true, the default (Chris heard it on 2026-12-22); false: as the original. Console remaster_place_echo off|on.
+  bool placeEcho = true;
   // cam_DefaultMiniLOD (the minimap's mesh level; FAF's minimap.lua and multifunction.lua set it from the profile's
   // "Disable meshes", disableMinimapMesh, ticked by default: ConExecute("cam_DefaultMiniLOD 0"), else "... 1.8"): not 0,
   // the minimap stamps the script's meshes (pings, beacons) under its icons (the renderer's SetMinimapMeshes, render
