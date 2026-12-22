@@ -2926,7 +2926,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!sidePicture)
     for (const ToolFlame& f : toolFlames) exhausts.AddOwn(f.key, f.look, f.start, f.forward, f.throttle, f.origin);
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
-  meshes.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean;  // [lean]
+  static const bool leanModels = [] {  // (checks) MOHO64_LEAN_MODELS=0: units and scenery by the full shaders, the ground still lean
+    const char* v = std::getenv("MOHO64_LEAN_MODELS");
+    return !v || std::strcmp(v, "0") != 0;
+  }();
+  meshes.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean && leanModels;  // [lean]
   if (!extraView) meshes.PrepareLean();
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
