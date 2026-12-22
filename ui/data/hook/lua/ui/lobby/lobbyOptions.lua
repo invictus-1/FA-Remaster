@@ -113,3 +113,18 @@ table.insert(globalOpts, {
         { text = "Off", help = "As in the original game: the view stays your defeated army's until you click an army's name in the score list", key = 'off' },
     },
 })
+
+-- Without FAF: the original's lobby knows neither a value given by its key alone nor an option without a setting's
+-- name (`pref`: the player's choice is kept under it, by its place in the list, and its help text is looked for by it).
+if not DiskGetFileInfo('/lua/version.lua') then
+    for _, option in globalOpts do
+        if string.find(option.key, '^Remaster') then
+            option.pref = 'Lobby_' .. option.key
+            for i, value in option.values do
+                if type(value) ~= 'table' then
+                    option.values[i] = { text = string.format(LOC(option.value_text), value), help = string.format(LOC(option.value_help), value), key = value }
+                end
+            end
+        end
+    end
+end

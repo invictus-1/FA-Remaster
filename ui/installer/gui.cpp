@@ -177,6 +177,7 @@ enum Id {
     kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
     kIdToOptions, kIdUninstallClose, kIdListRetry, kIdFull, kIdUltra,
+    kIdWithFaf, kIdWithoutFaf, kIdChooseGame,
     kIdAnimSteps = 60, kIdAnimUnfold, kIdAnimBar, kIdAnimDone, kIdAnimShared, kIdAnimScroll, kIdPack = 100,
 };
 
@@ -359,7 +360,7 @@ struct App {
         return false;
     }
     bool Fits() const { return free_bytes >= NeedBytes() + (16u << 20); }
-    bool CanInstall() const { return target_problem.empty() && Fits() && faf.AllOk() && payload.problem.empty(); }
+    bool CanInstall() const { return target_problem.empty() && Fits() && !faf_busy && faf.AllOk() && payload.problem.empty(); }
 };
 
 int PageIndex(Page p) {
@@ -839,7 +840,7 @@ void PageWelcome(Draw& d) {
     d.Circle(760, 300, 92, C(kAccent, 0.035f + 0.02f * pulse));
     Mark(d, 760, 300, 150);
     d.Text(L"FA Remastered", D2D1::RectF(kL, 132, 640, 190), F_Title, C(kText));
-    d.Text(L"A rebuilt engine, renderer and interface for Supreme Commander: Forged Alliance, played from your own game and FAF files.",
+    d.Text(L"A rebuilt engine, renderer and interface for Supreme Commander: Forged Alliance, played from your own game's files, with FAF or without it.",
            D2D1::RectF(kL, 196, 560, 260), F_Body, C(kGrey));
     // The build's chips.
     float x = kL, y = 266;
@@ -878,7 +879,7 @@ void PageWelcome(Draw& d) {
     D2D1_POINT_2F ch[3] = {rot(-2.5f, -5), rot(2.5f, 0), rot(-2.5f, 5)};
     d.Partial(ch, 3, 1, lc, 1.6f);
     static const wchar_t* lines[] = {
-        L"Reads your Forged Alliance and FAF files, and changes nothing of theirs.",
+        L"Reads your own Forged Alliance (and FAF, if you use it), and changes nothing of theirs.",
         L"Installs into a folder of its own, which you choose.",
         L"Keeps its settings and replays in a folder of its own.",
         L"Can be removed again, from Windows' Apps list or its uninstall.exe.",
@@ -896,12 +897,20 @@ void PageWelcome(Draw& d) {
 void PageChecks(Draw& d) {
     App& a = *d.app;
     d.Text(L"Checking your game", D2D1::RectF(kL, 84, kR, 122), F_Heading, C(kText));
-    d.Text(L"FA Remastered plays from your own Forged Alliance and FAF files. It reads them and changes nothing of theirs.",
-           D2D1::RectF(kL, 126, kR, 170), F_Body, C(kGrey));
+    d.Text(L"FA Remastered plays from your own game's files. It reads them and changes nothing of theirs.",
+           D2D1::RectF(kL, 126, kR, 150), F_Body, C(kGrey));
     bool ready = a.scanned && !a.faf_busy;
     const FafCheck& f = a.faf;
+    // With FAF or without: what the player clicked, before that what was found.
+    const bool plain = a.args.ask.files == Files::Auto ? f.plain : a.args.ask.files == Files::Plain;
+    Button(d, kIdWithFaf, D2D1::RectF(kL, 158, kL + 130, 192), L"With FAF", plain ? Btn::Secondary : Btn::Primary);
+    Button(d, kIdWithoutFaf, D2D1::RectF(kL + 140, 158, kL + 270, 192), L"Without FAF", plain ? Btn::Primary : Btn::Secondary);
+    d.Text(plain ? L"The original game and its own AIs. M28AI, our Remastered AI and FAF's mods need FAF."
+                 : L"Forged Alliance Forever's units, balance and mods. You can change this later.",
+           D2D1::RectF(kL + 286, 166, kR, 190), F_Small, C(kGrey));
     // (each detail: words before, a path, words after; the path is the part shortened when the line is too long)
     struct Row { const wchar_t* label; bool ok; std::wstring before, path, after; };
+    const Row plain_row = {L"The game is there", f.game_ok, f.game_ok || !f.game.empty() ? L"" : L"Forged Alliance was not found on this PC", Join(f.game, L"gamedata"), L""};
     Row rows[4] = {
         {L"FAF is installed", f.faf_ok, L"", Join(f.faf, L"bin\\init_faf.lua"), L""},
         {L"FAF knows where the game is", f.fapath_ok, f.fapath_ok ? L"fa_path.lua names " : L"", f.fapath_ok ? f.game : Join(f.faf, L"fa_path.lua"),
@@ -910,8 +919,10 @@ void PageChecks(Draw& d) {
         {L"FAF's game files are there", f.nx2_ok, L"", Join(f.faf, L"gamedata"), L"  \u00B7  " + std::to_wstring(f.nx2_count) + L" .nx2 files"},
     };
     double base = std::max(a.faf_time, a.trans_t0);
-    for (int i = 0; i < 4; ++i) {
-        float y = 182 + i * 56.f;
+    if (plain) rows[0] = plain_row;
+    if (plain && f.game.empty()) rows[0].path.clear();
+    for (int i = 0; i < (plain ? 1 : 4); ++i) {
+        float y = 208 + i * 49.f;
         float t = ready ? (float)((a.now - base - 0.06 * i) / 0.42) : 0.f;
         float appear = ready ? EaseOut(t * 1.5f) : 1.f;
         Status(d, kL + 14, y + 20, ready ? (rows[i].ok ? 1 : 2) : 0, Clamp01(t));
@@ -926,13 +937,17 @@ void PageChecks(Draw& d) {
         D2D1_RECT_F p = D2D1::RectF(kL, 412 + (1 - k) * 10, kR, 516 + (1 - k) * 10);
         d.Fill(p, 10, C(kPanel, 0.92f * k));
         d.Stroke(p, 10, C(kLine, k));
-        d.Text(L"FA Remastered needs FAF (Forged Alliance Forever) installed, and any game or replay opened in it once, "
-               L"so that it has found your game. Do that, then check again; or choose FAF's folder if it is somewhere else.",
+        d.Text(plain ? L"FA Remastered needs Supreme Commander: Forged Alliance on this PC, installed on Steam for example. "
+                       L"Install it, then check again; or choose its folder if it is somewhere else."
+                     : L"To play with FAF (Forged Alliance Forever), install it and open any game or replay in it once, so that it "
+                       L"has found your game. Then check again, or choose FAF's folder. Or play without FAF: the button above.",
                D2D1::RectF(p.left + 18, p.top + 14, p.right - 18, p.top + 58), F_Small, C(kText, 0.9f * k));
         float by = p.top + 58;
-        Button(d, kIdChooseFaf, D2D1::RectF(p.left + 18, by, p.left + 210, by + 34), L"Choose FAF's folder...", Btn::Secondary);
-        Button(d, kIdGetFaf, D2D1::RectF(p.left + 220, by, p.left + 320, by + 34), L"Get FAF", Btn::Secondary);
-        Button(d, kIdRecheck, D2D1::RectF(p.left + 330, by, p.left + 460, by + 34), L"Check again", Btn::Ghost);
+        if (plain) Button(d, kIdChooseGame, D2D1::RectF(p.left + 18, by, p.left + 230, by + 34), L"Choose the game's folder...", Btn::Secondary);
+        else Button(d, kIdChooseFaf, D2D1::RectF(p.left + 18, by, p.left + 210, by + 34), L"Choose FAF's folder...", Btn::Secondary);
+        if (!plain) Button(d, kIdGetFaf, D2D1::RectF(p.left + 220, by, p.left + 320, by + 34), L"Get FAF", Btn::Secondary);
+        const float rx = p.left + (plain ? 240 : 330);
+        Button(d, kIdRecheck, D2D1::RectF(rx, by, rx + 130, by + 34), L"Check again", Btn::Ghost);
     }
     Button(d, kIdBack, SecondaryRect(), L"Back", Btn::Secondary);
     Primary(d, kIdContinue, L"Continue", Btn::Primary, all);
@@ -1460,11 +1475,11 @@ void StartFafCheck(App& a) {
     if (a.faf_busy) return;  // (one check at a time; its answer comes)
     a.faf_busy = true;
     HWND h = a.hwnd;
-    std::wstring f = a.args.faf;
+    FilesAsk f = a.args.ask;
     if (a.faf_thread.joinable()) a.faf_thread.join();  // (the last one has answered: it ends at once)
     a.faf_thread = std::thread([h, f] {
         FafCheck* r = nullptr;
-        try { r = new FafCheck(CheckFaf(f)); } catch (...) { r = new FafCheck(); r->problem = "FAF's folder could not be read."; }
+        try { r = new FafCheck(CheckFiles(f)); } catch (...) { r = new FafCheck(); r->asked = f; r->plain = f.files == Files::Plain; r->problem = "The game's files could not be read."; }
         if (!PostMessageW(h, WM_APP_FAF, 0, (LPARAM)r)) delete r;
     });
 }
@@ -1522,6 +1537,8 @@ void StartWork(App& a) {
         InstallOptions o;
         o.target = a.target;
         o.faf = a.faf.faf;
+        o.files = a.faf.plain ? Files::Plain : Files::Faf;
+        if (a.faf.plain) o.game = a.faf.game;
         o.start_menu = a.args.shortcuts && a.start_menu;
         o.desktop = a.args.shortcuts && a.desktop;
         o.registry = a.args.registry;
@@ -1655,13 +1672,20 @@ void Command(App& a, int id) {
         case kIdWhat: a.unfolded = !a.unfolded; break;
         case kIdBack: Go(a, a.page == Page::Options ? Page::Checks : Page::Welcome); break;
         case kIdContinue:
-            if (a.faf.AllOk()) { SetTarget(a, a.target); Go(a, Page::Options); }
+            if (a.faf.AllOk() && !a.faf_busy) { SetTarget(a, a.target); Go(a, Page::Options); }
             break;
         case kIdChooseFaf: {
             std::wstring f;
-            if (PickFolder(a.hwnd, a.args.faf, L"Choose FAF's folder (the one with bin\\init_faf.lua)", f)) { a.args.faf = f; StartFafCheck(a); }
+            if (PickFolder(a.hwnd, a.args.ask.faf, L"Choose FAF's folder (the one with bin\\init_faf.lua)", f)) { a.args.ask.faf = f; a.args.ask_given = true; StartFafCheck(a); }
             break;
         }
+        case kIdChooseGame: {
+            std::wstring f;
+            if (PickFolder(a.hwnd, a.faf.game, L"Choose Forged Alliance's folder (the one with gamedata)", f)) { a.args.ask.game = f; a.args.ask_given = true; StartFafCheck(a); }
+            break;
+        }
+        case kIdWithFaf: a.args.ask.files = Files::Faf; a.args.ask_given = true; StartFafCheck(a); break;
+        case kIdWithoutFaf: a.args.ask.files = Files::Plain; a.args.ask_given = true; StartFafCheck(a); break;
         case kIdGetFaf: ShellExecuteW(a.hwnd, L"open", L"https://www.faforever.com", nullptr, nullptr, SW_SHOWNORMAL); break;
         case kIdRecheck: StartFafCheck(a); break;
         case kIdBrowse: {
@@ -1673,6 +1697,18 @@ void Command(App& a, int id) {
                 if (!s.ours && !s.needs_recovery && Lower(LeafName(FullPath(f))) != L"fa remastered") f = Join(f, L"FA Remastered");
                 a.notice.clear();
                 SetTarget(a, f);
+                // (an install lies there, and nothing was chosen in this window: it keeps the files it was made with,
+                // and the checks page shows them, as they may not be there any more)
+                if (FilesAsk was = InstalledFiles(a.target); !a.args.ask_given && was.files != Files::Auto) {
+                    if (was.faf.empty()) was.faf = DefaultFafFolder();
+                    if (was != a.args.ask) {
+                        const bool other = (was.files == Files::Plain) != a.faf.plain;
+                        a.args.ask = was;
+                        StartFafCheck(a);
+                        if (other) a.notice = was.files == Files::Plain ? "The install in this folder plays without FAF: that is kept. To change it, go back to the checks."
+                                                                        : "The install in this folder plays with FAF: that is kept. To change it, go back to the checks.";
+                    }
+                }
             }
             break;
         }
@@ -1920,8 +1956,9 @@ struct Window {
             case WM_APP_SCANNED: {
                 std::unique_ptr<ScanResult> s((ScanResult*)l);
                 a.payload = std::move(s->payload);
-                a.faf = std::move(s->faf);
-                a.faf_time = Now();
+                // (a choice made on the checks page before the scan's own look ended counts, not the older look)
+                if (!a.faf_busy && s->faf.asked == a.args.ask) { a.faf = std::move(s->faf); a.faf_time = Now(); }
+                else if (!a.faf_busy && a.faf.asked != a.args.ask) StartFafCheck(a);
                 a.packs = std::move(s->packs);
                 a.scanned = true;
                 // Until the list is read, the packs beside the setup (unticked: no list names them yet); the list is
@@ -1954,8 +1991,10 @@ struct Window {
                 a.faf = *f;
                 a.faf_busy = false;
                 a.faf_time = Now();
-                // (a folder chosen while this check ran is checked now)
-                if (Lower(f->faf) != Lower(FullPath(a.args.faf))) StartFafCheck(a);
+                // (a folder or a kind of files chosen while this check ran is checked now)
+                if (f->asked != a.args.ask) StartFafCheck(a);
+                // (the files of an install found by Browse are not there: the checks page says so and offers the other)
+                else if (a.page == Page::Options && !a.faf.AllOk()) Go(a, Page::Checks);
                 return 0;
             }
             case WM_APP_FINISHED: {
@@ -2080,6 +2119,12 @@ App ShotApp(const std::string& state) {
     a.page = Page::Welcome;
     if (state == "welcome_unfolded") a.unfolded = true;
     if (state == "checks_pass") a.page = Page::Checks;
+    if (state == "checks_plain" || state == "checks_plain_missing") {
+        a.page = Page::Checks;
+        a.args.ask.files = Files::Plain;
+        a.faf.plain = true;
+        if (state == "checks_plain_missing") a.faf.game_ok = false, a.faf.game.clear();
+    }
     if (state == "checks_faf_missing") {
         a.page = Page::Checks;
         a.faf.faf_ok = a.faf.fapath_ok = a.faf.game_ok = a.faf.nx2_ok = false;
@@ -2370,7 +2415,7 @@ int RunGui(const GuiArgs& args) {
     auto w = std::make_unique<Window>();
     App& a = w->app;
     a.args = args;
-    if (a.args.faf.empty()) a.args.faf = DefaultFafFolder();
+    if (a.args.ask.faf.empty()) a.args.ask.faf = DefaultFafFolder();
     if (a.args.settings.empty()) a.args.settings = DefaultSettingsFolder();
     a.log_path = LogPath();
     a.target = FullPath(args.dir.empty() ? DefaultInstallFolder() : args.dir);
@@ -2420,12 +2465,13 @@ int RunGui(const GuiArgs& args) {
     } else {
         // The scan runs beside the first frames: the Welcome page shows at once and fills in its build line.
         HWND hh = h;
-        std::wstring exe = ExePath(), faf = a.args.faf;
+        std::wstring exe = ExePath();
+        FilesAsk faf = a.args.ask;
         a.scan_thread = std::thread([hh, exe, faf] {
             auto* s = new ScanResult;
             try {
                 ReadPayload(exe, s->payload);
-                s->faf = CheckFaf(faf);
+                s->faf = CheckFiles(faf);
                 s->packs = FindPacks(Parent(exe));
             } catch (...) {
                 // (a file too large or too broken to read: the window says the setup is damaged instead of vanishing)
@@ -2508,7 +2554,7 @@ int RunShots(const std::wstring& folder) {
             bmp->Release();
         }
     }
-    static const char* states[] = {"welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "options_two_packs",
+    static const char* states[] = {"welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "checks_plain", "checks_plain_missing", "options_two_packs",
                                    "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list",
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",

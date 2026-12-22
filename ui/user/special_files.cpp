@@ -450,6 +450,16 @@ int l_SaveBlocked(lua_State* L) {
   return 1;
 }
 
+// moho64ui_OtherFiles() -> "faf" / "plain" / "original" when the replay or saved game just refused was made with other game
+// files than the ones played now, once; else nil (ours: ui/data/lua/otherfiles.lua).
+int l_OtherFiles(lua_State* L) {
+  const auto& other = UserState::From(L)->config().otherFiles;
+  const std::string whose = other ? other() : std::string();
+  if (whose.empty()) return 0;
+  lua_pushstring(L, whose.c_str());
+  return 1;
+}
+
 }  // namespace
 
 void RestoreSavedInterface(lua_State* L, const std::string& state) {
@@ -471,6 +481,7 @@ void RegisterSpecialFileBindings(lua_State* L) {
   SetGlobal(L, "LaunchReplaySession", l_LaunchReplaySession);
   SetGlobal(L, "LoadSavedGame", l_LoadSavedGame);
   lua_register(L, "moho64ui_SaveBlocked", l_SaveBlocked);
+  lua_register(L, "moho64ui_OtherFiles", l_OtherFiles);
   lua_register(L, "moho64ui_WriteFileForTests", l_WriteFileForTests);
 }
 

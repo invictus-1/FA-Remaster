@@ -169,6 +169,13 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   file `install.cfg`, the program takes the player's own FAF init file (`<faf>/bin/init_faf.lua`), answers that
   file's LOCAL_APPDATA with a folder of ours (so that it empties no cache of the original game's), opens a window and
   finds our art beside itself (`app/main.cpp`, `installed`; `tests/installed.lua`).
+- With FAF or without it (ours; Chris, 2026-12-22): the player's choice, kept in install.cfg as `files = faf` or
+  `files = plain` (`app/install_config.h`, one reader for the program and the installer; `--files faf|plain` goes before
+  it and works without install.cfg). Without FAF the plain Steam game's folder is found (`app/find_game.h`), the files
+  are mounted by a list the program makes (`data/plain/init.lua`), and `data/plain` gives our scripts what they miss
+  there (its README.md). M28AI and our Remastered AI need FAF. Replays and saved games of the other kind are refused
+  with whose they are (`GameSession`'s OtherFiles, `data/lua/otherfiles.lua`); mods, keys and the lobby's options are
+  kept apart (`tests/plain_names.py`, `plain_windows.lua`, `plain_lobby.lua`, `other_files.lua`).
 - The mods manager's note on shared units (ours; Chris's ideas of 2026-11-27, number 8): which mod's version of a
   unit is used where two mods define it, from the fix mod's own `duplicates.lua` (`data/lua/modduplicates.lua`,
   `data/hook/lua/ui/lobby/ModsManager.lua`; `tests/modduplicates.lua`).

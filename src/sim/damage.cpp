@@ -862,8 +862,8 @@ void BeamsTick(Sim& sim) {
 
 // ---- hits, impacts and health for a host (render REQUESTS 36) ------------------------------------------------
 // Kept only while the host asks (Sim::collectHits / collectImpacts / collectHealth). Recording reads the
-// simulation's own values and appends to a list: no script call, no Lua value, no random draw. (Engine objects
-// stay allocated until the Sim ends, Sim::owned_, so a shell's weapon and launcher pointers are safe to read.)
+// simulation's own values and appends to a list: no script call, no Lua value, no random draw. (Units and
+// weapons stay allocated until the Sim ends; a shell's launcher that is no unit is emptied when it is deleted.)
 
 std::string WeaponBlueprintId(const UnitWeapon* w) {
   // FAF's lua/system/Blueprints.lua (ModBlueprints): w.BlueprintId = bp.BlueprintId .. "-" .. i .. "-" .. label,

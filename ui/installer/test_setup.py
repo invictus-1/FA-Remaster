@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 import build_setup  # noqa: E402  (its append_payload is the payload code under test)
 
 FAILED, OK = [], []
-SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "options_two_packs", "options_no_space",
+SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "checks_plain", "checks_plain_missing", "options_two_packs", "options_no_space",
          "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_list_failed", "options_from_list",
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
@@ -1874,6 +1874,11 @@ def pack2_tests(W, base_exe, faf, logs, inst):
     os.makedirs(pl, exist_ok=True)
     MADE = "2026-11-28 12:00 -0700"
     work, mods, maps = tp2.make_world(os.path.join(P2, "world"))
+    for m in os.listdir(maps):  # (a map's folder ships only with a licence record: package.py)
+        d = os.path.join(maps, m)
+        rels = [os.path.relpath(os.path.join(r, f), d).replace("\\", "/") for r, _, fs in os.walk(d) for f in fs]
+        write(os.path.join(d, "LICENCES.json"), json.dumps({"files": {
+            r: {"licence": "own", "source": "made up by this test", "original_derived": False} for r in rels}}).encode())
     out = os.path.join(P2, "packs")
     os.makedirs(out)
     c1, t1 = package("pack", "--kind", "units", "--from", work, "--out", os.path.join(out, "ut2.fapack"), "--made", MADE,
@@ -2569,6 +2574,8 @@ def main():
     maps_src = os.path.join(src, "maps")
     maps_files = {"TESTMAP/TESTMAP.scmap": rb(200000), "TESTMAP/TESTMAP_save.lua": b"-- save\n" * 300,
                   "TESTMAP/big.bin": rb(20 << 20), "TESTMAP/env/sky.dds": rb(50000)}
+    maps_files["TESTMAP/LICENCES.json"] = json.dumps({"files": {rel.split("/", 1)[1]: {"licence": "own", "source": "made up by this test", "original_derived": False}
+                                                                for rel in maps_files}}).encode()
     for rel, d in maps_files.items():
         write(os.path.join(maps_src, *rel.split("/")), d)
     units_src = os.path.join(src, "work")
@@ -2720,6 +2727,34 @@ def main():
     lt = log_text(os.path.join(logs, "nofaf.log"))
     check("faf: FAF missing gives exit 2 and a log line, nothing written", c == 2 and "FAF missing" in lt and not os.path.exists(t_nofaf),
           f"exit {c}; " + (re.search(r"FAF missing.*", lt).group(0) if "FAF missing" in lt else "no log line"))
+    # With FAF or without it (Chris, 2026-12-22): the choice, what it needs, and that a second install keeps it.
+    no_faf, t_plain = os.path.join(W, "fake", "NoFAF"), os.path.join(inst, "plain")
+    slashed = lambda p: p.replace("\\", "/").lower()
+    config = lambda: open(os.path.join(t_plain, "install.cfg"), encoding="utf-8").read().lower().split("\n")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/files=plain", "/faf=" + no_faf, "/game=" + no_faf, "/packs=none", "/log=" + os.path.join(logs, "plain_nogame.log"))
+    check("without FAF: a named folder without the game gives exit 2, nothing written, no other folder taken", c == 2 and not os.path.exists(t_plain), f"exit {c}")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/files=plain", "/faf=" + no_faf, "/game=" + game, "/packs=none", "/log=" + os.path.join(logs, "plain.log"))
+    got = config() if c == 0 else []
+    check("without FAF: the game's folder alone is enough; install.cfg keeps the folder and the choice",
+          got == ["faf = " + slashed(no_faf), "game = " + slashed(game), "files = plain", ""], f"exit {c}; {got}")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/packs=none", "/log=" + os.path.join(logs, "plain_again.log"))
+    check("without FAF: an install over it asks nothing and keeps the choice", c == 0 and config() == got, f"exit {c}; {config()}")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/files=faf", "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "plain_to_faf.log"))
+    check("and /files=faf changes it to FAF", c == 0 and config() == ["faf = " + slashed(faf), "files = faf", ""], f"exit {c}; {config()}")
+    # (an install of before the choice: a `faf` line, no `files` line; its player has FAF, and is not moved without a word)
+    def write_config(text):
+        with open(os.path.join(t_plain, "install.cfg"), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        return text
+    old = write_config("# an older install\nfaf = " + no_faf.replace("\\", "/") + "\n")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/packs=none", "/log=" + os.path.join(logs, "plain_older.log"))
+    check("an older install whose FAF is gone: exit 2 as before, its choice not changed",
+          c == 2 and open(os.path.join(t_plain, "install.cfg"), encoding="utf-8").read() == old, f"exit {c}")
+    write_config("\ufeffFILES = \"Plain\"\r\ngame=\"" + game + "\"\r\n")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/packs=none", "/log=" + os.path.join(logs, "plain_hand.log"))
+    check("a hand-written install.cfg (a mark first, capitals, quotes, no spaces) is read", c == 0 and config()[1:] == got[1:], f"exit {c}; {config()}")
+    c, _ = run(setup, *std, "/dir=" + os.path.join(game, "FA Remastered"), "/files=plain", "/faf=" + no_faf, "/game=" + game, "/log=" + os.path.join(logs, "plain_inside.log"))
+    check("without FAF: a folder inside the game's folder is refused (exit 3)", c == 3 and not os.path.exists(os.path.join(game, "FA Remastered")), f"exit {c}")
     for name, d in (("game", os.path.join(game, "FA Remastered")), ("FAF", os.path.join(faf, "FA Remastered"))):
         c, _ = run(setup, *std, "/dir=" + d, "/faf=" + faf, "/log=" + os.path.join(logs, f"inside_{name}.log"))
         check(f"target: a folder inside the {name} folder is refused (exit 3), nothing written", c == 3 and not os.path.exists(d), f"exit {c}")
@@ -2758,7 +2793,7 @@ def main():
     check("install: manifest.json is the stage's", os.path.isfile(os.path.join(t1, "manifest.json")) and
           json.load(open(os.path.join(t1, "manifest.json")))["files"] == man["files"])
     cfg = open(os.path.join(t1, "install.cfg"), encoding="utf-8").read() if os.path.exists(os.path.join(t1, "install.cfg")) else ""
-    check("install: install.cfg is the setup's own (names the FAF folder with forward slashes), not the stage's", cfg.strip().lower() == ("faf = " + faf.replace("\\", "/")).lower(), cfg.strip())
+    check("install: install.cfg is the setup's own (names the FAF folder with forward slashes), not the stage's", cfg.strip().lower() == ("faf = " + faf.replace("\\", "/") + "\nfiles = faf").lower(), cfg.strip())
     pk_wrong = [p for p, e in expect.items() if p != "units-mods/MODS.json" and
                 (not os.path.isfile(os.path.join(t1, *p.split("/"))) or sha(os.path.join(t1, *p.split("/"))) != e["sha256"])]
     check("install: every good pack's file is there with the sha256 its pack-files.json lists", not pk_wrong and len(expect) > 8, ", ".join(pk_wrong))

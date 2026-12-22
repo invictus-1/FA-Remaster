@@ -268,6 +268,14 @@ local screenItems = {
             if hidden and not Gamemain().gameUIHidden then Gamemain().HideGameUI('on') end
         end},
 }
+-- (without FAF the game has neither FAF's chat nor its reclaim labels: those items are not there to keep)
+for i = table.getn(screenItems), 1, -1 do
+    local name = screenItems[i].name
+    if string.find(name, "^chat ") and not DiskGetFileInfo('/lua/ui/game/chat/chatmodel.lua')
+        or name == "reclaim labels" and not DiskGetFileInfo('/lua/ui/game/reclaim.lua') then
+        table.remove(screenItems, i)
+    end
+end
 
 local function Text(value)
     if type(value) ~= 'table' then return value == nil and "nothing" or tostring(value) end
@@ -330,7 +338,8 @@ function Collect()
     local state = {camera = GetCamera('WorldCamera'):SaveSettings(), groups = {}}
     for name, units in import('/lua/ui/game/selection.lua').selectionSets do
         local ids = {}
-        for unit, _ in units do  -- (FAF keeps a group by unit)
+        for key, value in units do  -- (FAF keeps a group by unit, the plain game as a list)
+            local unit = type(key) == 'number' and value or key
             if not unit:IsDead() then table.insert(ids, unit:GetEntityId()) end
         end
         if ids[1] then state.groups[name] = ids end

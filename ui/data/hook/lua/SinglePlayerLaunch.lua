@@ -8,19 +8,21 @@ function SetupCampaignSession(scenario, difficulty, inFaction, campaignFlowInfo,
 end
 
 -- `/oneAi` beside `/map <name>` (Takumi's "Try in game"): one opponent, not one in every place: our M28 variant with its mod where it
--- is there, else the Remastered AI. The civilians stay.
+-- is there, else the Remastered AI; without FAF, which both need, the game's own. The civilians stay.
 local RemasterStartCommandLineSession = StartCommandLineSession
 function StartCommandLineSession(mapName, isPerfTest)
     if HasCommandLineArg('/oneAi') then
         local m28 = import('/lua/mods.lua').AllMods()['0d29f3a8-74a8-4458-ad1e-a1609bca6973']
+        local plain = not DiskGetFileInfo('/lua/version.lua')
+        if plain then m28 = nil end
         local launch = LaunchSinglePlayerSession
         LaunchSinglePlayerSession = function(session)
             local kept, opponent = {}, false
             for _, army in ipairs(session.teamInfo) do
                 local ai = not army.Human and not army.Civilian
                 if ai and not opponent then
-                    army.AIPersonality = m28 and 'm28ai' or 'remastered_commander'
-                    army.PlayerName = m28 and 'M28AI' or 'Remastered AI'
+                    army.AIPersonality = m28 and 'm28ai' or plain and 'adaptive' or 'remastered_commander'
+                    army.PlayerName = m28 and 'M28AI' or plain and 'AI' or 'Remastered AI'
                     army.PlayerColor, army.ArmyColor = 10, 10  -- (the second place's red is too near to the first's)
                 end
                 if not ai or not opponent then table.insert(kept, army) end
