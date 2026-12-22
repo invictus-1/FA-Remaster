@@ -665,6 +665,13 @@ def test_world():
     check(not bad, f"after the base: every whole file equals its source ({len(lst['files']) - len(on)} files, the copies too)")
     code, text = pkg("verify", "--folder", inst)
     check(code == 0 and "textures standard" in text, "verify after the base: exit 0, textures standard")
+    for n in ("setup.json", "uninstall.exe", "stray.txt"):  # (the first two the installer writes)
+        with open(os.path.join(inst, n), "wb") as f:
+            f.write(b"x")
+    code, text = pkg("verify", "--folder", inst)
+    check(code == 1 and "not listed 1," in text and "stray.txt" in text, "verify knows the installer's own files, and names a stray one")
+    for n in ("setup.json", "uninstall.exe", "stray.txt"):  # (out again: the folder is compared below)
+        os.replace(os.path.join(inst, n), os.path.join(T, n))
     snap = tree(inst)
     # (an hd pack without its base: refused, nothing written)
     lone = mk("inst", "lone")

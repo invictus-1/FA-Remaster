@@ -6,8 +6,9 @@
 
 Standard library only; works on Linux and on Windows. What goes in is chosen by ui/tools/package.py (the Windows
 installer's staging): the files git tracks of ui/data, data/fixes, data/ai and mods/, M28AI's licence checked, the
-private faction refused. Here are only the names and libraries that differ. The art packs come on top with
-`package.py unpack` (or fetch), as on Windows.
+private faction refused. Here are only the names and libraries that differ. The art packs are a download of their own, the same
+ones as on Windows: get-art.sh gets them (tools/fapack.py, a copy of ui/tools/fapack.py), from their list wherever it lies.
+Of the menu's film (--films) only the stills go in: the program has no film decoder on Linux.
 
 The program goes in without debug information (strip; where there is no strip, as on Windows, as --no-debug links it), and is refused when it
 was built from a changed checkout or from other sources. So is anything that names a home folder or the private faction, and any file of the
@@ -29,7 +30,8 @@ CONFIG = """# FA Remastered: which game files are played (./install.sh writes th
 # (M28AI brings pictures and models of its own, under its licence)
 GAME_KINDS = re.compile(r"\.(scd|nx2|exe|dll|scm|sca|scmap|dds|xwb|xsb|xgs|sfd|sav|scfareplay|fafreplay)$", re.I)
 HOMES = re.compile(rb"/home/(?!you\b|<)[a-z0-9_.-]+/|[A-Z]:[\\/]Users[\\/](?!<|you\b|Player\b)[A-Za-z0-9_.-]+[\\/]")
-PROGRAMS = ("fa-remastered", "install.sh")
+PROGRAMS = ("fa-remastered", "install.sh", "get-art.sh")
+STILLS = [n for n in p.FILM_FILES if n.endswith(".jpg")]  # (ui/draw/film.cpp: a still alone is shown where no film can be played)
 
 
 def elf64(path):
@@ -81,7 +83,7 @@ def main():
     if "-dirty" in stamp or "-dirty" in commit or p.git("diff", "--name-only", built, "HEAD", "--", *p.PGO_SOURCES).strip():
         p.fail(f"the program is from {built}, and this checkout ({commit}) has other sources: build it from a clean checkout of one commit")
     if a.films:
-        gone = [n for n in p.FILM_FILES if not os.path.isfile(os.path.join(a.films, n))]
+        gone = [n for n in STILLS if not os.path.isfile(os.path.join(a.films, n))]
         if gone:
             p.fail(f"--films: {', '.join(gone)} missing")
     out = os.path.abspath(a.out)
@@ -135,12 +137,15 @@ def main():
         if not folder:
             p.say(f"WARNING: {at} is left out")
             continue
-        for rel in (p.FILM_FILES if at == "films" else p.walk_files(folder)):
+        for rel in (STILLS if at == "films" else p.walk_files(folder)):
             p.copy_file(os.path.join(folder, rel), os.path.join(stage, at, rel))
 
     # (line ends as Linux wants them, whatever the checkout has)
-    with open(os.path.join(HERE, "install.sh"), encoding="utf-8") as f:
-        write_text(os.path.join(stage, "install.sh"), f.read())
+    for src, at in ((os.path.join(HERE, "install.sh"), "install.sh"), (os.path.join(HERE, "get-art.sh"), "get-art.sh"),
+                    (os.path.join(ROOT, "ui", "tools", "fapack.py"), "tools/fapack.py")):
+        os.makedirs(os.path.dirname(os.path.join(stage, at)), exist_ok=True)
+        with open(src, encoding="utf-8") as f:
+            write_text(os.path.join(stage, at), f.read())
     made = p.now_text()
     with open(os.path.join(HERE, "README.txt"), encoding="utf-8") as f:
         text = f.read()
