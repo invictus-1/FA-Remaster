@@ -7,6 +7,7 @@ namespace fas {
 
 struct GuiArgs {
     FilesAsk ask;                  // the game files to propose: with FAF or without, and their folders
+    bool ask_given = false;        // the command line named them: an install found by Browse does not change them
     std::wstring dir;              // the install folder to propose (empty: the default)
     std::wstring settings;         // the settings folder (uninstall's "also remove my settings")
     bool uninstall = false;        // show the uninstall confirm page instead of the install pages

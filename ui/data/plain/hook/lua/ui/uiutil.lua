@@ -11,17 +11,13 @@ function CreateButtonWithDropshadow(parent, folder, label, pointSize, textOffset
         textOffsetVert or 2, textOffsetHorz, clickCue, rolloverCue)
 end
 
--- A dialog's background, to be laid out 64 inside the panel it is for: a dark ground out to the panel's edges, and the
--- in-game panels' frame round it.
-function CreateNinePatchStd(parent, folder)
-    local reach = LayoutHelpers.ScaleNumber(64)
-    local background = Group(parent, 'plainDialogBackground')
+-- A window's background: a dark ground as large as `over`, and the in-game panels' frame round it.
+function CreatePlainPanel(parent, over)
+    local background = Group(parent, 'plainPanel')
+    LayoutHelpers.FillParent(background, over)
     local ground = Bitmap(background)
     ground:SetSolidColor('f0080c0e')
-    ground.Left:Set(function() return background.Left() - reach end)
-    ground.Top:Set(function() return background.Top() - reach end)
-    ground.Right:Set(function() return background.Right() + reach end)
-    ground.Bottom:Set(function() return background.Bottom() + reach end)
+    LayoutHelpers.FillParent(ground, background)
     ground.Depth:Set(background.Depth)
     local at = '/game/panel/panel_brd_'
     local frame = import('/lua/ui/controls/ninepatch.lua').NinePatch(background, false,
@@ -31,6 +27,21 @@ function CreateNinePatchStd(parent, folder)
     frame.Depth:Set(background.Depth)
     background:DisableHitTest(true)
     return background
+end
+
+-- (the palette and the photo mode ask for their background by this name and lay it out 64 inside their panel, as the
+-- pictures they were made with reach that far out: the panel here is drawn that much larger)
+function CreateNinePatchStd(parent)
+    local inner = Group(parent, 'plainPanelInside')
+    local outer = Group(inner, 'plainPanelOutside')
+    local reach = LayoutHelpers.ScaleNumber(64)
+    outer.Left:Set(function() return inner.Left() - reach end)
+    outer.Top:Set(function() return inner.Top() - reach end)
+    outer.Right:Set(function() return inner.Right() + reach end)
+    outer.Bottom:Set(function() return inner.Bottom() + reach end)
+    CreatePlainPanel(inner, outer).Depth:Set(inner.Depth)
+    inner:DisableHitTest(true)
+    return inner
 end
 
 -- One line asked of the player: `onText(dialog, text)` gets it on Enter or Ok; Escape, Cancel or a click beside gives none.

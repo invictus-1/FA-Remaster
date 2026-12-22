@@ -360,7 +360,7 @@ struct App {
         return false;
     }
     bool Fits() const { return free_bytes >= NeedBytes() + (16u << 20); }
-    bool CanInstall() const { return target_problem.empty() && Fits() && faf.AllOk() && payload.problem.empty(); }
+    bool CanInstall() const { return target_problem.empty() && Fits() && !faf_busy && faf.AllOk() && payload.problem.empty(); }
 };
 
 int PageIndex(Page p) {
@@ -1676,16 +1676,16 @@ void Command(App& a, int id) {
             break;
         case kIdChooseFaf: {
             std::wstring f;
-            if (PickFolder(a.hwnd, a.args.ask.faf, L"Choose FAF's folder (the one with bin\\init_faf.lua)", f)) { a.args.ask.faf = f; StartFafCheck(a); }
+            if (PickFolder(a.hwnd, a.args.ask.faf, L"Choose FAF's folder (the one with bin\\init_faf.lua)", f)) { a.args.ask.faf = f; a.args.ask_given = true; StartFafCheck(a); }
             break;
         }
         case kIdChooseGame: {
             std::wstring f;
-            if (PickFolder(a.hwnd, a.faf.game, L"Choose Forged Alliance's folder (the one with gamedata)", f)) { a.args.ask.game = f; StartFafCheck(a); }
+            if (PickFolder(a.hwnd, a.faf.game, L"Choose Forged Alliance's folder (the one with gamedata)", f)) { a.args.ask.game = f; a.args.ask_given = true; StartFafCheck(a); }
             break;
         }
-        case kIdWithFaf: a.args.ask.files = Files::Faf; StartFafCheck(a); break;
-        case kIdWithoutFaf: a.args.ask.files = Files::Plain; StartFafCheck(a); break;
+        case kIdWithFaf: a.args.ask.files = Files::Faf; a.args.ask_given = true; StartFafCheck(a); break;
+        case kIdWithoutFaf: a.args.ask.files = Files::Plain; a.args.ask_given = true; StartFafCheck(a); break;
         case kIdGetFaf: ShellExecuteW(a.hwnd, L"open", L"https://www.faforever.com", nullptr, nullptr, SW_SHOWNORMAL); break;
         case kIdRecheck: StartFafCheck(a); break;
         case kIdBrowse: {
@@ -1697,6 +1697,18 @@ void Command(App& a, int id) {
                 if (!s.ours && !s.needs_recovery && Lower(LeafName(FullPath(f))) != L"fa remastered") f = Join(f, L"FA Remastered");
                 a.notice.clear();
                 SetTarget(a, f);
+                // (an install lies there, and nothing was chosen in this window: it keeps the files it was made with,
+                // and the checks page shows them, as they may not be there any more)
+                if (FilesAsk was = InstalledFiles(a.target); !a.args.ask_given && was.files != Files::Auto) {
+                    if (was.faf.empty()) was.faf = DefaultFafFolder();
+                    if (was != a.args.ask) {
+                        const bool other = (was.files == Files::Plain) != a.faf.plain;
+                        a.args.ask = was;
+                        StartFafCheck(a);
+                        if (other) a.notice = was.files == Files::Plain ? "The install in this folder plays without FAF: that is kept. To change it, go back to the checks."
+                                                                        : "The install in this folder plays with FAF: that is kept. To change it, go back to the checks.";
+                    }
+                }
             }
             break;
         }
@@ -1981,6 +1993,8 @@ struct Window {
                 a.faf_time = Now();
                 // (a folder or a kind of files chosen while this check ran is checked now)
                 if (f->asked != a.args.ask) StartFafCheck(a);
+                // (the files of an install found by Browse are not there: the checks page says so and offers the other)
+                else if (a.page == Page::Options && !a.faf.AllOk()) Go(a, Page::Checks);
                 return 0;
             }
             case WM_APP_FINISHED: {

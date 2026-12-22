@@ -1,54 +1,44 @@
 -- FA Remastered without FAF (ours; ui/data/plain, see its README.md): loaded only where FAF's files are not there.
--- A box in the middle of the screen over a darkened game: `Popup(parent, content)`, as large as the content. It closes
--- by Close(), by Escape (OnEscapePressed) and by a click beside it; OnClosed is told, whichever way it went.
+-- Popup(parent, content): the box our own windows stand in, in the middle of the screen, the game behind it dimmed. It
+-- closes by Close(), by Escape and by a click beside it. A window may put its own functions in place of two of its:
+-- OnEscapePressed (asked by Escape; it closes the box unless the window says otherwise) and OnClosed (told once, just
+-- before the box goes). Three layers, from the back: the dimming, the panel, the content.
 local UIUtil = import('/lua/ui/uiutil.lua')
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
 local Group = import('/lua/maui/group.lua').Group
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 local Escape = import('/lua/ui/dialogs/eschandler.lua')
 
+-- A plain-coloured layer of the box, `step` layers above its back, that answers a click with `onClick`.
+local function Layer(box, over, colour, step, onClick)
+    local layer = Bitmap(box)
+    layer:SetSolidColor(colour)
+    LayoutHelpers.FillParent(layer, over)
+    layer.Depth:Set(function() return box.Depth() + step end)
+    layer.HandleEvent = function(_, event)
+        if onClick and event.Type == 'ButtonPress' then onClick() end
+        return true
+    end
+    return layer
+end
+
 Popup = Class(Group) {
     __init = function(self, parent, content)
         Group.__init(self, parent, 'plainPopup')
-        LayoutHelpers.FillParent(self, parent)
-        self.Depth:Set(GetFrame(parent:GetRootFrame():GetTargetHead()):GetTopmostDepth() + 1)
+        local screen = parent:GetRootFrame()
+        LayoutHelpers.FillParent(self, screen)
+        self.Depth:Set(screen:GetTopmostDepth() + 1)
 
-        local shade = Bitmap(self)
-        shade:SetSolidColor('80000000')
-        LayoutHelpers.FillParent(shade, self)
-        shade.HandleEvent = function(control, event)
-            if event.Type == 'ButtonPress' then self:Close() end
-            return true
-        end
-
-        -- (a click on the box itself is not one beside it)
-        local face = Bitmap(self)
-        face:SetSolidColor('00000000')
-        LayoutHelpers.FillParent(face, content)
-        face.Depth:Set(function() return self.Depth() + 3 end)
-        face.HandleEvent = function() return true end
-
-        local background = UIUtil.CreateNinePatchStd(self, '')
-        LayoutHelpers.FillParentFixedBorder(background, content, 64)
-        background.Depth:Set(function() return self.Depth() + 2 end)
+        Layer(self, self, '80000000', 1, function() self:Close() end)
+        local panel = UIUtil.CreatePlainPanel(self, content)
+        panel.Depth:Set(function() return self.Depth() + 2 end)
+        Layer(self, content, '00000000', 4)  -- (a click on the box itself is not one beside it)
 
         content:SetParent(self)
+        content.Depth:Set(function() return self.Depth() + 5 end)
         LayoutHelpers.AtCenterIn(content, self)
-        content.Depth:Set(function() return self.Depth() + 4 end)
 
-        self.escapeTaken = false
-        Escape.PushEscapeHandler(function()
-            Escape.PopEscapeHandler()
-            self.escapeTaken = true
-            self:OnEscapePressed()
-        end)
-    end,
-
-    Close = function(self)
-        if self.closing then return end
-        self.closing = true
-        self:OnClosed()
-        self:Destroy()
+        self.escape = Escape.TakeNextEscape(function() self:OnEscapePressed() end)
     end,
 
     OnEscapePressed = function(self)
@@ -56,6 +46,13 @@ Popup = Class(Group) {
     end,
 
     OnClosed = function(self)
-        if not self.escapeTaken then Escape.PopEscapeHandler() end
+    end,
+
+    Close = function(self)
+        if self.gone then return end
+        self.gone = true
+        self:OnClosed()
+        Escape.LeaveEscape(self.escape)
+        self:Destroy()
     end,
 }

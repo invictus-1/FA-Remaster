@@ -7,6 +7,7 @@
 // or a Cancel before the end undoes those renames in reverse order, deletes the work folder and removes the folders
 // this run made, so the install folder is as it was before the run. After the last rename the backups are deleted.
 #include "install.h"
+#include "../app/install_config.h"
 
 #include "filters.h"
 #include "sha256.h"
@@ -191,20 +192,14 @@ FafCheck CheckFiles(const FilesAsk& ask) {
 }
 
 FilesAsk InstalledFiles(const std::wstring& target) {
+    // (read as the program reads it: ui/app/install_config.h)
     FilesAsk ask;
     std::string cfg;
     if (!ReadSmallFile(Join(target, L"install.cfg"), cfg, 1 << 20)) return ask;
-    for (size_t p = 0; p < cfg.size();) {
-        const size_t e = std::min(cfg.find('\n', p), cfg.size());
-        std::string line = cfg.substr(p, e - p);
-        p = e + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-        if (HasControl(line)) continue;
-        if (line == "files = faf") ask.files = Files::Faf;
-        else if (line == "files = plain") ask.files = Files::Plain;
-        else if (line.rfind("faf = ", 0) == 0) ask.faf = Widen(line.substr(6));
-        else if (line.rfind("game = ", 0) == 0) ask.game = Widen(line.substr(7));
-    }
+    const moho::ui::InstallConfig c = moho::ui::ReadInstallConfig(cfg);
+    ask.files = c.Choice() == "faf" ? Files::Faf : c.Choice() == "plain" ? Files::Plain : Files::Auto;
+    if (!HasControl(c.faf)) ask.faf = Widen(c.faf);
+    if (!HasControl(c.game)) ask.game = Widen(c.game);
     return ask;
 }
 

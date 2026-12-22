@@ -280,6 +280,7 @@ static int Main() {
         GuiArgs g;
         g.dir = a.dir.empty() ? (a.uninstall ? Parent(ExePath()) : std::wstring()) : FullPath(a.dir);
         g.ask = AskFor(a, g.dir.empty() ? DefaultInstallFolder() : g.dir);
+        g.ask_given = a.files != Files::Auto || !a.faf.empty() || !a.game.empty();
         g.settings = a.settings.empty() ? DefaultSettingsFolder() : FullPath(a.settings);
         g.uninstall = a.uninstall;
         g.registry = !a.noregistry;

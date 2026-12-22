@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "app/install_config.h"
+
 namespace moho::ui {
 
 struct FoundGame {
@@ -50,23 +52,24 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
 // All of it. `faf`: the folder install.cfg names ("": the default).
 FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome);
 
-// Forged Alliance's folder for a game without FAF: the one install.cfg names (`named`), else the one FAF's fa_path.lua
-// names, else the first Steam library that has it. "" in `game`: none; `how`: how it was found, for the log.
+// Forged Alliance's folder for a game without FAF: the one install.cfg names (`named`; it alone counts, another is never
+// taken in its place without a word), else the one FAF's fa_path.lua names, else the first Steam library that has it.
 struct PlainGame {
-  std::string game;
-  std::string how;
+  std::string game;     // "": none
+  std::string how;      // how it was found, for the log
+  std::string emptied;  // the folder install.cfg names, when it has no game in it
 };
 PlainGame FindPlainGame(const std::string& named, const std::string& faf, const std::string& home, const std::vector<std::string>& libraries);
 
 // The Steam libraries on Windows: Steam's folder as the registry names it, its usual one, and their libraryfolders.vdf.
 std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& steams);
 
-// install.cfg's lines `name = value` (# begins a comment); values may stand in quotes. The last of a name counts.
-struct InstallConfig {
-  std::string faf;    // FAF's folder ("": the default)
-  std::string game;   // Forged Alliance's folder, for a game without FAF ("": look for it)
-  std::string files;  // "faf" / "plain", the player's choice; "": FAF where it is there or `faf` names its folder, else without
-};
-InstallConfig ReadInstallConfig(std::string_view text);
+// The folders that hold the player's own maps and mods for the plain game (its maps/ and mods/ lie in each): the one in
+// `documents`, and where the game is run by Proton the one in its own Windows folder below each Steam library.
+std::vector<std::string> PlayerFolders(const std::string& documents, const std::vector<std::string>& libraries);
+
+// What a game without FAF mounts, in the order that counts, the first first: each of the player's own maps and mods,
+// the game's packed files, the game's folder. The text data/plain/init.lua reads: a line each, folder, tab, place.
+std::string PlainMounts(const std::string& game, const std::vector<std::string>& playerFolders);
 
 }  // namespace moho::ui
