@@ -3,6 +3,32 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-22: engine and Linux, how a Linux player gets our maps and units: `get-art.sh`
+
+The same packs, list and sums as the Windows installer's; nothing new to publish. The Linux package holds `get-art.sh` (sh; it looks
+for Python 3.8 or newer) and `tools/fapack.py`, a copy of `ui/tools/fapack.py`: the player's half of `package.py`, which imports it, so
+there is one client. No third-party module, and no address of ours in it: `--from` names the folder the packs were downloaded into or
+the address of `packs.json`; without it a `packs.json` beside the program is taken, which a package may bring once the place is decided.
+
+- Before anything is taken: each pack's name, size and size unpacked, from where, the room needed and free; then "Get them now? [y/N]".
+  Only a yes goes on (`--yes` for scripts). `--list` only shows. Default: every pack that is not optional; `--full`: the full
+  textures of those; `--all`; `--only a,b`; `--again`: also what is here already. A pack counts as there when its record has the list's sum and
+  its files their sizes. Where the full textures are installed, a new base pack takes its hd pack with it, without `--full`.
+- Checked as before (part, whole pack, every path, every file, then the names). New for `package.py unpack` and `fetch` too: a link in a
+  pack is refused by name; a stop by hand (Ctrl+C, a closed terminal) takes this run's unfinished files away; the parts of a list on
+  this PC are checked and read where they lie, not copied first.
+- No link in the way of anything that is written (the unfinished names and `packs/` too), and no folder or file whose name differs from one
+  that is there by upper and lower case only. The parts must still be the files that were checked when the pack is put in place; the files get their
+  names and the record without a stop by hand between them. One run at a time for a folder.
+- The list itself must come over https (an address on this PC excepted), since it holds the sums; no redirect away from it either.
+- The list's `installed_bytes` must be what the pack holds (an hd pack: its originals), or the pack is refused.
+- They go beside the program (`maps/ units/ units-faf/ units-mods/ packs/`), where an installed copy looks; Steam's folder is not touched.
+- `get-art.sh --check` is `package.py verify`, but a file of the player's own is no fault, and it says how to put a damaged pack right.
+- Of the menu's film the Linux package takes the three stills only: there is no film decoder on Linux, and the films are 746 MB.
+
+Test: `ui/tools/test_get_art.py --out <folder>` (Windows and Linux, seconds): good packs, planted bad ones (out of the folder, absolute, a
+link and a file through it, a wrong sum, ...), a changed part or list, a stop in a download and going on, no or an old python3.
+
 ## 106. The graphics device lost again and again (2026-12-22)
 
 At the third loss within 60 seconds no fourth device is made: the pictures let go of the lost one and the program closes by the way

@@ -131,5 +131,6 @@ StartupWMClass=fa-remastered
 END
 mv -f -- "$entry.new" "$entry"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$menu/applications" 2>/dev/null || :
+[ -d "$here/packs" ] || say "Our remastered maps and units are a download of their own: ./get-art.sh --help"
 say "FA Remastered is in your applications menu now. It runs from $here: move that folder, and run this script again."
 [ $lacks = 0 ] || say "Something is missing (above): the game will not start before it is there."

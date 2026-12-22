@@ -21,9 +21,23 @@ How to start
 With FAF or without: ./install.sh --with-faf or ./install.sh --without-faf. If the game is not found by itself:
 ./install.sh --game <the folder with gamedata>. All of it: ./install.sh --help
 
-A new version: unpack it into a new folder and run ./install.sh there once. The menu then starts the new one, and your
-choices (--without-faf, --game, --faf) are taken over. Maps, units and mods you added yourself: copy them across, then
-delete the old folder. (Not over the old one: files the new version no longer has would stay behind.)
+Our remastered maps and units
+-----------------------------
+They are a download of their own, in packs; without them the game shows its own units, on its own maps.
+  ./get-art.sh --from <the folder you downloaded the packs into, or the address of their list packs.json>
+It says what it would take, how much that is and from where, and asks. Every file is checked against its sum before it is
+put here. Stopped half way, start it again: it goes on from there. It needs Python 3.8 or newer, which nearly every system has.
+--list only shows what there is, --full takes the full textures too (and later versions keep them), --check looks whether every
+file here is right, and says how to put a damaged one right.
+
+A new version
+-------------
+Unpack it into a new folder and run ./install.sh there once. The menu then starts the new one, and your
+choices (--without-faf, --game, --faf) are taken over. Take our maps and units along (moved, not copied: they are
+large), from inside the old folder:
+  mv maps units units-faf units-mods packs <the new folder>/     (those of them that are there)
+Then ./get-art.sh in the new folder takes only the packs that have changed. Maps you added yourself lie in maps and come with it;
+copy your own mods across. Then delete the old folder. (Not over the old one: files the new version no longer has would stay behind.)
 
 To remove it: ./install.sh --remove, then delete this folder. Settings, replays, logs and saved games are in
 ~/.local/share/FA Remastered (or in $XDG_DATA_HOME, where that is set), and stay there.
@@ -32,12 +46,13 @@ What is in this folder
 ----------------------
   fa-remastered        the program
   install.sh           the applications menu, the choice with FAF or without
+  get-art.sh           gets our remastered maps and units (with tools/fapack.py)
   libSDL3.so.0         SDL, which opens the window; licence: SDL3-LICENSE.txt
   libdxcompiler.so     Microsoft's DirectX Shader Compiler; licence: dxcompiler-LICENSE.txt
   data/                the program's own scripts
   mods/                mods that come with it (see Licences)
   shaders_shipped/     shaders compiled in advance, when they are there; without them the first start takes minutes
-  maps/, units/, ...   our remastered maps and units, when they are there
+  maps/, units/, ...   our remastered maps and units, once get-art.sh has put them there
   manifest.json        every file of this folder with its size and checksum
 
 Licences
