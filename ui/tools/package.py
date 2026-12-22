@@ -1893,14 +1893,14 @@ def pack_args(**kw):
 # The set's titles (pack.json "title", carried into packs.json by publish) and the one label ("label": the installer's
 # word for a pack's kind where "Units" would mislead). Chris's first real install, 2026-12-04: the rows showed the
 # packs' file names.
-SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "shared": "Ground and effects", "units-uef": "UEF units",
+SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-campaign": "Campaign maps, remastered", "shared": "Ground and effects", "units-uef": "UEF units",
               "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
               "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
 SET_LABELS = {"shared": "Shared"}
 
 
 def cmd_packset(a):
-    """Today's whole set under fixed names (docs/ui-answers.md, "fapack 2"): the map, the shared art and its hd pack,
+    """Today's whole set under fixed names (docs/ui-answers.md, "fapack 2"): the map, the campaign maps' looks, the shared art and its hd pack,
     the ground's 8k tier as the optional ultra pack, the units by faction each with its hd pack, FAF's units."""
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -1919,6 +1919,10 @@ def cmd_packset(a):
     plan = []
     if a.maps:
         plan.append(("maps-setons_r", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R", **common), None))
+        # (the looks of the campaign's maps, Chris 12-22: side files for the maps the player has, never a map: select_files)
+        campaign = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"x1ca_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
+        if campaign:
+            plan.append(("maps-campaign", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(campaign), **common), None))
     # (the shared art: the effects, the ground and, once the visuals track has made it, the interface's own pictures,
     # _ui: the factions' loading screens, 2026-12-04, which the program mounts from units/_ui/export/moho64 at
     # /remaster_ui: ui/app/main.cpp. One level each, so whole in the base pack, nothing of them in shared-hd.)
