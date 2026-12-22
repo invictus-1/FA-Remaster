@@ -3,6 +3,30 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-21: terrain request 2, a "Generate" page in Takumi (an answer to a question; nothing built, after the release)
+
+- **It fits.** Takumi's pages are tabs of its top bar (Map, Unit, Effects, Foliage, Rocks, Textures, Sound); the Sound page
+  (`ui/takumi/sound_page.*`) is the pattern: a page of its own over a desk that holds the work (`sound_desk.*`), and the same
+  work as commands for a program or a chat (`sound_commands.*`), so that each sees what the other does.
+- **Starting your program is nothing new here**: "Try in game" (`try_game.*`) starts another program with its options, without a
+  window, and knows whether it still runs. A run of 1.5 minutes goes beside the window; it is not linked in.
+- **ui writes** the page, the start / stop / log and the commands `terrain_set`, `terrain_run`, `terrain_check` (all in
+  `ui/takumi`). Opening the finished map is the tool's own `map_open`; whether that suffices for a map made anew at the same path is
+  the renderer's to say.
+- **What the page needs from the terrain tool** (its side, before we begin):
+  1. the list of settings as a file the program writes (`terrain.exe words --json`): name, kind, lowest, highest, default, one
+     sentence, and which few belong on the first screen. The page is made from it, so a new word needs no new page;
+  2. progress as lines a program can read (step, how many steps, share done), the rest of the log as it is;
+  3. safe to stop at any moment: written beside the target and moved into place only at a good end, so a stopped or failed run leaves
+     the map before it whole;
+  4. a quick preview (a small, coarse land in a few seconds) for turning a slider, if the steps allow it;
+  5. the checks' findings with their place [x, z], so that a click on one shows it on the map;
+  6. the settings used kept with the map (`run.json` does it), so the page opens on them again.
+- **Hand edits:** Takumi keeps changes in overlays beside the map, not in it. A new run changes the ground under them, so the page has to
+  ask: keep the overlays, or put them aside. Which kinds survive sensibly (paint, props, heights) is visuals' and the renderer's word.
+- Drawing ridges, valleys and level ground on the map comes second: it needs the renderer's lines on the ground and your settings to
+  take points; the page is useful without it.
+
 ## 2026-12-18: render request 99, the snow bake as a player's option (done, ui ccafa315)
 
 - **Snow Bake** (`remaster_snow_bake`, console the same, 0|1; Options > Remastered > Ground & Weather, after Tracks in

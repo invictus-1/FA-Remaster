@@ -8,7 +8,9 @@
 // settings. How it ducks the other sounds under a voice is read (sound/sound_system.h, at Duck).
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -364,16 +366,86 @@ int l_SoundMix(lua_State* L) {
   return 1;
 }
 
-// moho64ui_SoundTrace(file | seed [, frames]) -> the samples' hash, a text of the time each kind of call took: a list of
+// moho64ui_SoundGround(kind [, height, wide]) (tests): the echo of the place over a made-up map of 512 x 512 in place of the
+// session's: "plain"; "valley" (a floor `wide` units wide from north to south, walls `height` high on both sides, open at its ends);
+// "wall" (one, `wide` units east of the middle); "sea" (all water, 20 over the bottom).
+int l_SoundGround(lua_State* L) {
+  sound::SoundSystem* s = System(L);
+  if (!s || !g_testFileWrites) return 0;
+  const std::string kind = luaL_checkstring(L, 1);
+  const float height = static_cast<float>(luaL_optnumber(L, 2, 40)), wide = static_cast<float>(luaL_optnumber(L, 3, 80));
+  constexpr int n = 512;
+  auto raw = std::make_shared<std::vector<uint16_t>>(static_cast<size_t>((n + 1) * (n + 1)));
+  for (int z = 0; z <= n; ++z)
+    for (int x = 0; x <= n; ++x) {
+      const float east = static_cast<float>(x - n / 2);
+      const bool high = kind == "valley" ? std::fabs(east) > wide / 2 : kind == "wall" && east > wide;
+      (*raw)[static_cast<size_t>(z * (n + 1) + x)] = static_cast<uint16_t>((10 + (high ? height : 0)) * 128);
+    }
+  const bool sea = kind == "sea";
+  s->SetGround([raw, sea] { return sound::PlaceMap{raw->data(), n, n, 1.0f / 128, sea, 30.0f}; });
+  return 0;
+}
+// moho64ui_SoundPlaceEcho(x, y, z) -> {closed, sea, count, distance}: how a place answers a sound (sound/place.h)
+int l_SoundPlaceEcho(lua_State* L) {
+  sound::SoundSystem* s = System(L);
+  if (!s) return 0;
+  const float at[3] = {static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3))};
+  const sound::PlaceEcho e = sound::MeasurePlace(s->Map(), at);
+  lua_newtable(L);
+  for (const auto& [name, value] : {std::pair{"closed", e.closed}, {"sea", e.sea}, {"count", static_cast<float>(e.count)}, {"distance", e.count ? e.walls[0].distance : 0.0f}}) {
+    lua_pushstring(L, name);
+    lua_pushnumber(L, value);
+    lua_rawset(L, -3);
+  }
+  return 1;
+}
+// moho64ui_SoundMeasure(milliseconds) -> {left, right, jump, high}: that much sound mixed as moho64ui_SoundMix does: each ear's mean
+// loudness, the largest bend between neighbouring samples (a click), and the share of the loudness above about 3 kHz
+int l_SoundMeasure(lua_State* L) {
+  sound::SoundSystem* s = System(L);
+  const int frames = static_cast<int>(luaL_checknumber(L, 1) * sound::Mixer::kRate / 1000.0);
+  if (!s || frames < 3) return 0;
+  s->WaitForTouches();
+  std::vector<int16_t> out(static_cast<size_t>(frames) * 2);
+  s->mixer().Mix(out.data(), frames);
+  static int16_t before[4] = {0, 0, 0, 0};  // (the last two frames of the call before: a click between two calls counts)
+  auto at = [&out](size_t i) { return (i < 4 ? before[i] : out[i - 4]) / 32767.0; };
+  double sum[2] = {0, 0}, high = 0, low[2] = {0, 0}, jump = 0;
+  for (size_t i = 0; i < out.size(); ++i) {
+    const size_t ear = i & 1;
+    const double v = out[i] / 32767.0;
+    sum[ear] += v * v;
+    low[ear] += (v - low[ear]) * 0.325;  // (one pole at 3 kHz)
+    high += (v - low[ear]) * (v - low[ear]);
+    jump = std::max(jump, std::fabs(v - 2 * at(i + 2) + at(i)));
+  }
+  std::copy(out.end() - 4, out.end(), before);
+  lua_newtable(L);
+  for (const auto& [name, value] : {std::pair{"left", std::sqrt(sum[0] / frames)}, {"right", std::sqrt(sum[1] / frames)}, {"jump", jump}, {"high", std::sqrt(high / std::max(1e-12, sum[0] + sum[1]))}}) {
+    lua_pushstring(L, name);
+    lua_pushnumber(L, value);
+    lua_rawset(L, -3);
+  }
+  return 1;
+}
+
+// moho64ui_SoundTrace(file | seed [, frames [, place [, out, from, seconds]]]) -> the samples' hash, a text of the time each kind of call took: a list of
 // calls (MOHO64UI_SOUND_TRACE's file, or one made by chance from a seed) played through a sound system of its own,
-// without a device (user/sound_trace.h). Only in a run with a test script.
+// without a device (user/sound_trace.h). `place`: with the echo of the place, over the map of the running game (or of
+// moho64ui_SoundGround). `out`: a file the mixed sound is added to, from a second of the list on for so many. Only in a run with a
+// test script.
 int l_SoundTrace(lua_State* L) {
   if (!g_testFileWrites) return 0;
   const Vfs* vfs = ScriptState::From(L)->vfs();
   std::vector<sound::SoundCall> calls;
   if (lua_type(L, 1) == LUA_TNUMBER) calls = sound::RandomCalls(vfs, static_cast<uint32_t>(lua_tonumber(L, 1)), static_cast<int>(luaL_optnumber(L, 2, 2000)));
   else if (!sound::ReadCalls(luaL_checkstring(L, 1), &calls)) return 0;
-  const sound::TraceResult r = sound::PlayCalls(vfs, calls);
+  sound::TraceWay way;
+  if (sound::SoundSystem* s = System(L); s && lua_toboolean(L, 3)) way.ground = s->ground();
+  if (lua_isstring(L, 4)) way.file = lua_tostring(L, 4);
+  way.fromSeconds = luaL_optnumber(L, 5, 0), way.seconds = luaL_optnumber(L, 6, 1e9);
+  const sound::TraceResult r = sound::PlayCalls(vfs, calls, way);
   char hash[32], line[200];
   std::snprintf(hash, sizeof hash, "%016llx", static_cast<unsigned long long>(r.samples));
   std::snprintf(line, sizeof line, "%d frames, %d calls, voices %.1f on average, %d at most; mixing %.1f ms, the longest frame's calls %.2f ms", r.frames, r.calls,
@@ -473,6 +545,9 @@ void RegisterSoundBindings(lua_State* L) {
   lua_register(L, "moho64ui_SoundMix", l_SoundMix);
   lua_register(L, "moho64ui_SoundDevice", l_SoundDevice);
   lua_register(L, "moho64ui_SoundTrace", l_SoundTrace);
+  lua_register(L, "moho64ui_SoundGround", l_SoundGround);
+  lua_register(L, "moho64ui_SoundPlaceEcho", l_SoundPlaceEcho);
+  lua_register(L, "moho64ui_SoundMeasure", l_SoundMeasure);
 }
 
 }  // namespace moho::ui

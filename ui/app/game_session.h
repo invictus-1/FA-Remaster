@@ -607,6 +607,7 @@ class GameSession {
   int OwnArmy() const;
   float TerrainHeight(float x, float z) const;
   float SurfaceHeight(float x, float z) const;  // (the water's surface where the map has water and it is higher)
+  sound::PlaceMap SoundMap() const;  // (the same copy as the sounds read it: sound/place.h)
   // Run the beats that are due after `seconds` more of real time (ten beats a second).
   void Advance(double seconds);
   // For measurements (--fast-forward): the beats run as fast as they go, up to 50 a frame, until
