@@ -1,0 +1,194 @@
+// The land as a map the game opens: a square window of it, through mapio (the engine's own writer).
+#include <cctype>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+
+#include "../mapio/mapio.h"
+#include "decor.h"
+#include "land.h"
+
+namespace terrain {
+
+void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made) {
+  GameMap m;
+  m.name = g.Text("name", "TX_CORNER");
+  m.title = g.Text("title", m.name);
+  m.cells = int(g.Num("cells", 512));
+  m.water = land.water;
+  const double x0 = g.Num("x0", land.a.x0), z0 = g.Num("z0", land.a.z0);
+  const Field ground = land.Ground();
+  const int n = m.cells + 1;
+  m.heights.resize(size_t(n) * n);
+  Parallel(n, [&](int a, int b) {
+    for (int j = a; j < b; j++)
+      for (int i = 0; i < n; i++) m.heights[size_t(j) * n + i] = std::max(0.0f, SampleSmooth(ground, x0 + i, z0 + j));
+  });
+  // Masks: the game lays layer over layer, so each one's number is its part of itself and all below it.
+  static const int order[9] = {1, 2, 3, 7, 6, 5, 4, 0, 8};  // mapio's ground, lowest first, in Maps' numbers
+  m.maskSize = int(g.Num("masks", 2048));
+  const size_t s = m.maskSize;
+  for (auto& k : m.masks) k.resize(s * s);
+  Parallel(int(s), [&](int a, int b) {
+    for (int j = a; j < b; j++)
+      for (size_t i = 0; i < s; i++) {
+        const double x = x0 + (i + 0.5) * m.cells / s, z = z0 + (j + 0.5) * m.cells / s;
+        float below = Sample(maps.share[order[0]], x, z);
+        for (int k = 1; k < 9; k++) {
+          const float v = Sample(maps.share[order[k]], x, z);
+          below += v;
+          m.masks[k - 1][j * s + i] = uint8_t(std::lround(255 * (below > 1e-5f ? v / below : 0)));
+        }
+      }
+  });
+  // The light's normals: our finer ground, and in bare rock cracks finer still.
+  m.normalSize = int(g.Num("normals", 2048));
+  const float rough = float(g.Num("rock_grain", 0.35));
+  const size_t t = m.normalSize;
+  m.nx.resize(t * t);
+  m.nz.resize(t * t);
+  const double texel = double(m.cells) / t, e = std::max(texel, land.a.cell * 0.5);
+  Parallel(int(t), [&](int a, int b) {
+    for (int j = a; j < b; j++)
+      for (size_t i = 0; i < t; i++) {
+        const double x = x0 + (i + 0.5) * texel, z = z0 + (j + 0.5) * texel;
+        const float rock = Sample(maps.share[1], x, z) + Sample(maps.share[2], x, z);
+        auto h = [&](double px, double pz) {
+          float v = SampleSmooth(ground, px, pz);
+          if (rock > 0.05f && rough > 0) v += rock * rough * Fbm(px / 2.1, pz / 2.1, seed + 601, 3);
+          return v;
+        };
+        const float dx = (h(x + e, z) - h(x - e, z)) / float(2 * e), dz = (h(x, z + e) - h(x, z - e)) / float(2 * e);
+        const float l = std::sqrt(1 + dx * dx + dz * dz);
+        m.nx[j * t + i] = -dx / l;
+        m.nz[j * t + i] = -dz / l;
+      }
+  });
+  // A building of one cell stands in that cell's middle: mass and hydrocarbon points too, or what is built there stands beside its point.
+  auto points = [&](const char* name, std::vector<GameMap::Point>* to, bool middle) {
+    if (const Json* l = g.Find(name))
+      for (auto& p : l->list) {
+        auto v = p.Numbers();
+        if (v.size() != 2) throw std::runtime_error("settings: a place is [x, z]");
+        auto put = [&](double x, double z) { to->push_back(middle ? GameMap::Point{float(std::floor(x) + 0.5), float(std::floor(z) + 0.5)} : GameMap::Point{float(x), float(z)}); };
+        const double x = v[0] - x0, z = v[1] - z0;
+        put(x, z);
+        if (land.turn.on) put(2 * (land.turn.x - x0) - (middle ? std::floor(x) + 0.5 : x), 2 * (land.turn.z - z0) - (middle ? std::floor(z) + 0.5 : z));  // the other side's
+      }
+  };
+  points("starts", &m.starts, false);
+  points("mass", &m.mass, true);
+  points("hydrocarbon", &m.hydrocarbon, true);
+  std::string why;
+  const std::string folder = out + "/maps";
+  std::filesystem::create_directories(folder);
+  if (!WriteGameMap(folder, m, &why)) throw std::runtime_error("the map: " + why);
+  {  // the renderer reads these layers' pictures from the side on steep faces; from above they are drawn out downward ([] switches it off)
+    const Json* l = g.Find("rock_from_the_side");
+    const std::vector<double> side = l ? l->Numbers() : std::vector<double>{0, 1};
+    const std::string look = folder + "/" + m.name + "/look.json";
+    std::remove(look.c_str());  // (of an earlier run)
+    std::string text;
+    for (double k : side) {
+      if (k != std::floor(k) || k < 0 || k > 8) throw std::runtime_error("settings: game.rock_from_the_side is a list of layers, 0 to 8");
+      text += (text.empty() ? "" : ", ") + std::to_string(int(k));
+    }
+    if (!text.empty() && !(std::ofstream(look, std::ios::binary) << "{ \"rock_from_the_side\": [" << text << "] }\n")) throw std::runtime_error("cannot write " + look);
+  }
+  {  // which scanned material each layer is: the renderer reads it where its own list does not name the map (one entry of that list, paths in lower case)
+    std::string lower = m.name, text = "{\n";
+    for (char& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+    char line[320];
+    for (auto& l : m.ground) {
+      if (l.material.empty()) continue;
+      std::snprintf(line, sizeof line, "  \"/maps/%s/env/layers/%s_albedo.dds\": {\"material\": \"%s\", \"scale\": %g, \"ground\": \"%s\"},\n", lower.c_str(), l.name.c_str(), l.material.c_str(), double(l.scale), l.kind.c_str());
+      text += line;
+    }
+    text += "  \"mud\": \"" + g.Text("mud", "setonsr_mud") + "\"\n}\n";
+    if (!(std::ofstream(folder + "/" + m.name + "/ground.json", std::ios::binary) << text)) throw std::runtime_error("cannot write the map's ground.json");
+  }
+  MapReport r;
+  if (!CheckGameMap(folder, m.name, &r, &why)) throw std::runtime_error("the map's check: " + why);
+  std::printf("map %s: %.1f %% dry, %.1f %% of it crossable, %.1f %% in one piece, %d faults\n", m.name.c_str(), r.dry, r.dryCrossable, r.largestPiece, r.faults);
+  for (auto& f : r.findings) std::printf("  %s\n", f.c_str());
+  if (made) {
+    made->x0 = x0; made->z0 = z0; made->cells = m.cells; made->heights = m.heights;
+    for (float& h : made->heights) h = float(std::lround(double(h) * 128)) / 128;  // (as the map file holds them)
+    for (auto* l : {&m.starts, &m.mass, &m.hydrocarbon}) for (auto& p : *l) made->points.push_back({p.x, p.z});
+  }
+}
+
+void WriteSurround(const Json& g, const std::string& folder, const std::string& name, const Land& land, const Maps& maps, const Land& inner, const Maps& innerMaps, const Field* woods, const Json& scenery, uint32_t seed) {
+  const Area& a = land.a;
+  Field h = land.Ground(), share[9];
+  for (int k = 0; k < 9; k++) share[k] = maps.share[k];
+  {  // near the map the finer land goes on, so that both are the same at the edge
+    const Field fine = inner.Ground();
+    const double x0 = g.Num("x0", 0), z0 = g.Num("z0", 0), size = g.Num("cells", 512);
+    const Area& f = inner.a;
+    const double room = std::min(std::min(x0 - f.x0, z0 - f.z0), std::min(f.X(f.nx - 1) - x0 - size, f.Z(f.nz - 1) - z0 - size)) - 2;
+    Parallel(a.nz, [&](int from, int to) {
+      for (int j = from; j < to; j++)
+        for (int i = 0; i < a.nx; i++) {
+          const double x = a.X(i), z = a.Z(j);
+          const double out = std::max(std::max(x0 - x, x - x0 - size), std::max(z0 - z, z - z0 - size));
+          if (out > room || room <= 0) continue;
+          const float own = 1 - Smooth(float(room * 0.35), float(room), float(out));
+          h.at(i, j) = Mix(h.at(i, j), Sample(fine, x, z), own);
+          for (int k = 0; k < 9; k++) share[k].at(i, j) = Mix(share[k].at(i, j), Sample(innerMaps.share[k], x, z), own);
+        }
+    });
+  }
+  const size_t n = a.size();
+  std::vector<uint8_t> high(n * 2), one(n * 4), two(n * 4), wood(n);
+  // Layers by their number in the map: 0 rock_pale, 1 rock, 2 scree, 3 pebbles, 4 sand, 5 forest_floor, 6 grass_dry, 7 grass, 8 snow.
+  static const int first[4] = {1, 2, 3, 7}, second[4] = {4, 6, 8, 5};
+  static const int mine[9] = {1, 2, 3, 7, 6, 5, 4, 0, 8};
+  for (size_t i = 0; i < n; i++) {
+    const int v = int(std::clamp(std::lround(double(h.v[i]) * 128), 0L, 65535L));
+    high[2 * i] = uint8_t(v >> 8);
+    high[2 * i + 1] = uint8_t(v);
+    int left = 255;
+    auto put = [&](int layer) { const int b = std::min(left, int(std::lround(255 * share[mine[layer]].v[i]))); left -= b; return uint8_t(b); };
+    for (int k = 0; k < 4; k++) one[4 * i + k] = put(first[k]);
+    for (int k = 0; k < 4; k++) two[4 * i + k] = put(second[k]);
+  }
+  const std::string base = folder + "/" + name + "_surround";
+  if (!WritePng(base + "_heights.png", a.nx, a.nz, 1, high.data(), 16) || !WritePng(base + "_masks.png", a.nx, a.nz, 4, one.data()) || !WritePng(base + "_masks2.png", a.nx, a.nz, 4, two.data()))
+    throw std::runtime_error("the surround's pictures cannot be written");
+  if (woods && !woods->v.empty()) {
+    for (size_t i = 0; i < n; i++) wood[i] = uint8_t(std::lround(255 * Smooth(0.3f, 0.65f, woods->v[i])));
+    if (!WritePng(base + "_forest.png", a.nx, a.nz, 1, wood.data())) throw std::runtime_error("the surround's pictures cannot be written");
+  }
+  const std::string forest = woods && !woods->v.empty() ? "  \"forest\": \"" + name + "_surround_forest.png\", \"forest_floor\": 5, \"forest_colour\": [0.085, 0.145, 0.075],\n" : "";
+  // Trees and rock on the land outside, as far as they show.
+  const Json* around = scenery.Find("around");
+  const bool planted = around && scenery.Flag("on", true) && around->Flag("on", true);
+  if (planted) {
+    Land out = land;
+    Maps outMaps = maps;
+    for (int k = 0; k < 9; k++) outMaps.share[k] = share[k];
+    DecorMap window;
+    const int reach = int(around->Num("reach", 400));
+    window.x0 = g.Num("x0", 0) - reach; window.z0 = g.Num("z0", 0) - reach; window.cells = int(g.Num("cells", 512)) + 2 * reach;
+    if (window.x0 < a.x0 || window.z0 < a.z0 || window.x0 + window.cells > a.X(a.nx - 1) || window.z0 + window.cells > a.Z(a.nz - 1)) throw std::runtime_error("settings: scenery.around.reach goes past the land around");
+    window.heights.resize(size_t(window.cells + 1) * (window.cells + 1));
+    for (size_t i = 0; i < n; i++) { const float r = float(std::lround(double(h.v[i]) * 128)) / 128; h.v[i] = r; out.rock.v[i] = r - out.soil.v[i]; }  // (as its picture holds them)
+    Parallel(window.cells + 1, [&](int from, int to) {
+      for (int j = from; j < to; j++)
+        for (int i = 0; i <= window.cells; i++) window.heights[size_t(j) * (window.cells + 1) + i] = Sample(h, window.x0 + i, window.z0 + j);
+    });
+    DecorateAround(scenery, *around, seed, out, outMaps, window, reach, base + "_decor.bin");
+  }
+  const std::string trees = planted ? "  \"decor\": \"" + name + "_surround_decor.bin\", \"decor_trees\": [150, " + std::to_string(int(around->Num("reach", 400))) + "],\n" : "";
+  FILE* f = std::fopen((base + ".json").c_str(), "wb");
+  if (!f) throw std::runtime_error("the surround's json cannot be written");
+  std::fprintf(f, "{ \"version\": 1, \"map\": \"%s\",\n%s%s  \"near\": { \"heights\": \"%s_surround_heights.png\", \"samples\": %d, \"units_per_sample\": %g, \"origin\": [%g, %g], \"height_scale\": 0.0078125 },\n"
+               "  \"water\": { \"level\": %g },\n  \"masks\": { \"file\": \"%s_surround_masks.png\", \"samples\": %d, \"r\": 1, \"g\": 2, \"b\": 3, \"a\": 7, \"rest\": 0 },\n"
+               "  \"masks2\": { \"file\": \"%s_surround_masks2.png\", \"samples\": %d, \"r\": 4, \"g\": 6, \"b\": 8, \"a\": 5 } }\n",
+               name.c_str(), forest.c_str(), trees.c_str(), name.c_str(), a.nx, a.cell, a.x0, a.z0, double(land.water), name.c_str(), a.nx, name.c_str(), a.nx);
+  std::fclose(f);
+}
+
+}  // namespace terrain

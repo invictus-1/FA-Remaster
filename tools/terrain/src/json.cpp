@@ -1,0 +1,126 @@
+#include "json.h"
+
+#include <cstdlib>
+#include <stdexcept>
+
+namespace terrain {
+namespace {
+struct Reader {
+  const std::string& s;
+  size_t p = 0;
+  [[noreturn]] void Fail(const std::string& what) {
+    int line = 1;
+    for (size_t i = 0; i < p && i < s.size(); i++) line += s[i] == '\n';
+    throw std::runtime_error("settings, line " + std::to_string(line) + ": " + what);
+  }
+  void Skip() {
+    for (;;) {
+      while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\n' || s[p] == '\r')) p++;
+      if (p + 1 < s.size() && s[p] == '/' && s[p + 1] == '/') { while (p < s.size() && s[p] != '\n') p++; continue; }
+      return;
+    }
+  }
+  char Peek() { Skip(); if (p >= s.size()) Fail("ends too early"); return s[p]; }
+  void Take(char c) { if (Peek() != c) Fail(std::string("expected ") + c); p++; }
+  std::string Word() {
+    Take('"');
+    std::string r;
+    while (p < s.size() && s[p] != '"') {
+      if (s[p] == '\\' && p + 1 < s.size()) { p++; r += s[p] == 'n' ? '\n' : s[p]; }
+      else r += s[p];
+      p++;
+    }
+    if (p >= s.size()) Fail("a text without its end");
+    p++;
+    return r;
+  }
+  Json Value() {
+    Json j;
+    char c = Peek();
+    if (c == '{') {
+      j.kind = Json::kObject;
+      p++;
+      if (Peek() == '}') { p++; return j; }
+      for (;;) {
+        std::string n = (Skip(), Word());
+        for (auto& f : j.fields) if (f.first == n) Fail("\"" + n + "\" twice");
+        Take(':');
+        Json v = Value();
+        j.fields.emplace_back(std::move(n), std::move(v));
+        if (Peek() == ',') { p++; continue; }
+        Take('}');
+        return j;
+      }
+    }
+    if (c == '[') {
+      j.kind = Json::kList;
+      p++;
+      if (Peek() == ']') { p++; return j; }
+      for (;;) {
+        j.list.push_back(Value());
+        if (Peek() == ',') { p++; continue; }
+        Take(']');
+        return j;
+      }
+    }
+    if (c == '"') { j.kind = Json::kText; j.text = Word(); return j; }
+    if (s.compare(p, 4, "true") == 0) { p += 4; j.kind = Json::kBool; j.flag = true; return j; }
+    if (s.compare(p, 5, "false") == 0) { p += 5; j.kind = Json::kBool; return j; }
+    if (s.compare(p, 4, "null") == 0) { p += 4; return j; }
+    char* end = nullptr;
+    j.number = std::strtod(s.c_str() + p, &end);
+    if (end == s.c_str() + p) Fail("not a value");
+    p = end - s.c_str();
+    j.kind = Json::kNumber;
+    return j;
+  }
+};
+}  // namespace
+
+Json Json::Parse(const std::string& s) {
+  Reader r{s};
+  Json j = r.Value();
+  r.Skip();
+  if (r.p != s.size()) r.Fail("something after the end");
+  return j;
+}
+const Json* Json::Find(const char* name) const {
+  for (auto& f : fields) if (f.first == name) { f.second.used = true; return &f.second; }
+  return nullptr;
+}
+double Json::Num(const char* name, double otherwise) const {
+  const Json* j = Find(name);
+  if (!j) return otherwise;
+  if (j->kind != kNumber) throw std::runtime_error(std::string("settings: ") + name + " must be a number");
+  return j->number;
+}
+bool Json::Flag(const char* name, bool otherwise) const {
+  const Json* j = Find(name);
+  if (!j) return otherwise;
+  if (j->kind != kBool) throw std::runtime_error(std::string("settings: ") + name + " must be true or false");
+  return j->flag;
+}
+std::string Json::Text(const char* name, const std::string& otherwise) const {
+  const Json* j = Find(name);
+  if (!j) return otherwise;
+  if (j->kind != kText) throw std::runtime_error(std::string("settings: ") + name + " must be a text");
+  return j->text;
+}
+std::vector<double> Json::Numbers() const {
+  if (kind != kList) throw std::runtime_error("settings: a list of numbers expected");
+  std::vector<double> r;
+  for (auto& j : list) {
+    if (j.kind != kNumber) throw std::runtime_error("settings: a list of numbers expected");
+    r.push_back(j.number);
+  }
+  return r;
+}
+void Json::Unused(const std::string& path, std::vector<std::string>* out) const {
+  for (auto& f : fields) {
+    if (!f.second.used) out->push_back(path + f.first);
+    else f.second.Unused(path + f.first + ".", out);
+  }
+  for (size_t i = 0; i < list.size(); i++) list[i].Unused(path + std::to_string(i) + ".", out);
+}
+
+}  // namespace terrain
