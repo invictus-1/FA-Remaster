@@ -4227,8 +4227,6 @@ bool Terrain::MorePipeline(int wet) {
   return true;
 }
 
-// [leftover] The ground's pipeline `of`'s variant with dry ground matt at grazing light (GROUND_MATT; mattGrazing), made the
-// first time it is wanted; `of` itself where it is none of the ground's or its variant cannot be made.
 gfx::Pipeline Terrain::LeanVariant(gfx::Pipeline of, bool matt) {  // [lean] (as MattVariant, of the full pipeline `of`)
   const int k = !of ? -1 : of.id == pipeline_.id ? 0 : of.id == parallaxPipeline_.id ? 1 : of.id == morePipeline_[0].id ? 2 : of.id == morePipeline_[1].id ? 3
               : of.id == snowPipeline_[0].id ? 4 : of.id == snowPipeline_[1].id ? 5 : -1;
@@ -4236,7 +4234,9 @@ gfx::Pipeline Terrain::LeanVariant(gfx::Pipeline of, bool matt) {  // [lean] (as
   if (k >= 0 && !leanTried_[m][k]) {
     leanTried_[m][k] = true;
     gfx::PipelineDesc pd;
-    pd.name = "terrain, lean";
+    static const char* const kNames[6] = {"terrain, lean", "terrain, relief, lean", "terrain, more, lean", "terrain, more, relief, lean",
+                                          "terrain, snow, lean", "terrain, snow, relief, lean"};
+    pd.name = kNames[k];
     const std::string source = WithHeldOff(GroundSource(astraMap, V123Look(*this), groundLook, k != 0, k >= 2, k == 3 || k == 5, k >= 4, matt));
     pd.vertexSource = pd.pixelSource = source;
     pd.attrs = {{"POSITION", 0, gfx::AttrType::Float2, 0}};
@@ -4264,9 +4264,9 @@ gfx::Pipeline Terrain::GroundPipeline(gfx::Pipeline of, bool matt, bool leanNow)
   if (beside) device_->BeginBackgroundPipelines();
   gfx::Pipeline want = leanNow ? LeanVariant(of, matt) : matt ? MattVariant(of) : of;
   if (beside) device_->EndBackgroundPipelines();
-  // (the full shader never stands in for a lean one before anything was drawn: on the chips the lean ones are for, one full
-  // picture can take longer than the system lets the card be busy. The first picture waits for it instead.)
-  const bool first = leanNow && leanShown_ < 0;
+  // (the full shader never stands in for a lean one but where it was what was drawn before, by this pipeline or another of the ground's: on the chips the lean ones are for, one full
+  // picture can take longer than the system lets the card be busy. The picture waits for the lean one instead.)
+  const bool first = leanNow && leanShown_ != 0;
   if (want && !first && !device_->PipelineReady(want) && good(other)) return other;
   if (!want || (device_->PipelineReady(want) && !device_->PipelineMade(want))) return matt ? MattVariant(of) : of;
   if (leanNow && leanShown_ != 1) printf("render: the ground is drawn by its lean shaders (what the settings have off is left out of them)\n");
@@ -4274,6 +4274,8 @@ gfx::Pipeline Terrain::GroundPipeline(gfx::Pipeline of, bool matt, bool leanNow)
   return want;
 }
 
+// [leftover] The ground's pipeline `of`'s variant with dry ground matt at grazing light (GROUND_MATT; mattGrazing), made the
+// first time it is wanted; `of` itself where it is none of the ground's or its variant cannot be made.
 gfx::Pipeline Terrain::MattVariant(gfx::Pipeline of) {
   const int k = !of ? -1 : of.id == pipeline_.id ? 0 : of.id == parallaxPipeline_.id ? 1 : of.id == morePipeline_[0].id ? 2 : of.id == morePipeline_[1].id ? 3
               : of.id == snowPipeline_[0].id ? 4 : of.id == snowPipeline_[1].id ? 5 : -1;

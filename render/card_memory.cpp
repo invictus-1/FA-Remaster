@@ -1,5 +1,7 @@
 #include "card_memory.h"
 
+#include <cstdio>
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -18,6 +20,30 @@
 #endif
 
 namespace render::gfx {
+
+uint64_t SharedMemoryRoom(uint64_t used) {  // [cardkind] (card_memory.h)
+  constexpr uint64_t kLeft = uint64_t{2} << 30;
+  uint64_t free = 0;
+#if defined(_WIN32)
+  MEMORYSTATUSEX m = {};
+  m.dwLength = sizeof m;
+  if (!GlobalMemoryStatusEx(&m)) return UINT64_MAX;
+  free = m.ullAvailPhys;
+#elif defined(__linux__)
+  FILE* f = fopen("/proc/meminfo", "r");
+  if (!f) return UINT64_MAX;
+  char line[160];
+  unsigned long long kb = 0;
+  while (fgets(line, sizeof line, f))
+    if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
+  fclose(f);
+  if (!kb) return UINT64_MAX;
+  free = static_cast<uint64_t>(kb) << 10;
+#else
+  return UINT64_MAX;
+#endif
+  return used + (free > kLeft ? free - kLeft : 0);
+}
 
 #if defined(_WIN32)
 

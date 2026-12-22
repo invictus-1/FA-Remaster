@@ -2336,6 +2336,7 @@ bool VulkanDevice::MemoryBudget(uint64_t* budget, uint64_t* used) {
                                                                 static_cast<double>(m.memoryHeaps[heap].size)));
     return true;
   }
+  if (CardKind() == 2) *budget = std::min<uint64_t>(*budget, SharedMemoryRoom(*used));  // [cardkind]
   // no more than this program could still take of what all programs together leave free on the card (card_memory.h:
   // the driver's budget barely heeds the others), where the card's id is known
   VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};

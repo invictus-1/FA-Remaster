@@ -6742,7 +6742,7 @@ void World::Render() {
   if (haveMap_) {
     Stage("ground");
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
-      fprintf(stderr, "render: the lean ground and water are not used: something they leave out is on\n");
+      fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
       leanRefused_ = true;
       terrain.lean = false;
     }

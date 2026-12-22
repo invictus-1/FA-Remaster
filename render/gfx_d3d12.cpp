@@ -4609,7 +4609,8 @@ bool D3D12Device::MemoryBudget(uint64_t* budget, uint64_t* used) {
                                                                 static_cast<double>(OwnMemory(desc))));
     return true;
   }
-  // ([cardkind] not on graphics in the processor: what all programs hold of the computer's memory is not counted there)
+  // ([cardkind] on graphics in the processor: what is free of the computer's memory)
+  if (cardKind_ == 2) *budget = std::min<uint64_t>(*budget, SharedMemoryRoom(info.CurrentUsage));
   if (described && cardKind_ != 2 && CardMemoryUsedByAll(desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart, &all)) {
     const uint64_t card = desc.DedicatedVideoMemory, left = card > all ? card - all : 0;
     *budget = std::min<uint64_t>(*budget, info.CurrentUsage + left);
@@ -4895,7 +4896,14 @@ uint64_t D3D12AdapterMemory() {
     if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
     DXGI_ADAPTER_DESC1 d;
     if (FAILED(a->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
-    if (SUCCEEDED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return static_cast<uint64_t>(d.DedicatedVideoMemory);
+    // ([cardkind] a small one may be graphics in the processor, whose memory is the computer's too, as D3D12Device::OwnMemory: only a
+    // device says so)
+    Com<ID3D12Device> device;
+    const bool small = d.DedicatedVideoMemory < (uint64_t{9} << 29);
+    if (FAILED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), small ? reinterpret_cast<void**>(device.Put()) : nullptr))) continue;
+    D3D12_FEATURE_DATA_ARCHITECTURE built = {};
+    const bool shared = device && SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)) && built.UMA;
+    return static_cast<uint64_t>(d.DedicatedVideoMemory) + (shared ? static_cast<uint64_t>(d.SharedSystemMemory) : 0);
   }
   return 0;
 }
