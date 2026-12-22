@@ -227,7 +227,8 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
   if (!hostfs::IsFile(found.faf + "/bin/init_faf.lua")) {
     found.problem = "FA Remastered needs Forged Alliance Forever (FAF) on this PC, started at least once, and did not find it in\n" + found.faf +
                     "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again."
-                    " If FAF lies in another folder, name that folder in the file install.cfg beside the program, in a line\nfaf = <folder>";
+                    " If FAF lies in another folder, name that folder in the file install.cfg beside the program, in a line\nfaf = <folder>"
+                    "\n\nTo play without FAF, write the line\nfiles = plain\nthere.";
     return found;
   }
   std::string written;
