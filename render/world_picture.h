@@ -558,8 +558,8 @@ class WorldPicture {
   void SetShipWaves(bool on);
   // [newlooks] The looks of 2026-12-22, each a player's option. ON at first, all but kDeepSea (Chris, 2026-12-22, of the page with
   // their pictures: "100% we using all of that"; of the bounce light's: "After fix is good"). value 0: off (as every game before),
-  // 1: on; the clouds also 2: on, their step for modest cards (a coarser march: the Low and Medium presets'). May be set at any
-  // time; one turned on in the middle of a game makes its pipelines then, once. What each needs on besides (and all but the smoke's
+  // 1: on; the clouds also 2: on, their step for modest cards (a coarser march). May be set at any time; one turned on in the
+  // middle of a game makes its pipelines then, once; kShallowLight and kDeepSea are taken up by the next map begun. What each needs on besides (and all but the smoke's
   // and the slopes' cost next to nothing where that is off):
   enum class NewLook {
     kDeepClouds,     // the 3D clouds seen deeper (World::deepClouds): with the Atmosphere

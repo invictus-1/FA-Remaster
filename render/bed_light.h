@@ -21,6 +21,8 @@ namespace render {
 class BedLight {
  public:
   explicit BedLight(gfx::Device* device) : device_(device) {}
+  // What it draws with, made ahead (World::PrepareAhead; the first call alone does anything): a game first comes near enough in play.
+  void Prepare() { Make(); }
   // The picture for this frame (a pass of its own: before the scene's). `slopes`, `lengths`: the ocean's three squares.
   // False: it cannot be made.
   // Nothing is drawn, and false said, where the net would be finer than a pixel (kGone) or no light falls to throw it.

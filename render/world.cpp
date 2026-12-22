@@ -5917,6 +5917,7 @@ void World::PrepareAhead() {
     device_->BeginBackgroundPipelines();
     if (volumetricClouds && volumeExplosions) clouds.PrepareRings();
     if (volumetricClouds && deepClouds) clouds.PrepareDeep();  // [deepclouds]
+    if (water.bedLight && oceanWaves && map.water.present) water.ocean.bed.Prepare();  // [bedlight]
     if (horizonWeather && terrain.beyondReach > 0) horizon.PrepareAhead();
     if (lightShafts && volumetricFog) sunlight.PrepareAhead();
     // [zoomhitch] what a zoom out made the first time it reached a height: the clouds laid over the scene (the eye in them)
