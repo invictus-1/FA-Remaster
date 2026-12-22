@@ -235,10 +235,16 @@ const Ribbons::Kind* Ribbons::Asked(const Kind* kind, const std::string& as) {
   if (made) return made.get();
   made = std::make_unique<Kind>(*kind);
   made->halfWidth *= t->second.size;
+  made->track.width *= t->second.size;
   made->life *= t->second.time;
   const float most = std::max({t->second.color.x, t->second.color.y, t->second.color.z, 1e-4f});
   if (t->second.colored) made->tried[0] = std::max(t->second.color.x / most, 1e-4f), made->tried[1] = t->second.color.y / most, made->tried[2] = t->second.color.z / most;
   made->tried[3] = 1 + t->second.strength;
+  for (std::shared_ptr<Kind>& layer : made->layers) {  // [beamlayers]
+    layer = std::make_shared<Kind>(*layer);
+    layer->halfWidth *= t->second.size;
+    std::copy(std::begin(made->tried), std::end(made->tried), std::begin(layer->tried));
+  }
   return made.get();
 }
 
@@ -320,14 +326,77 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
   kind->uShift = Number(v["UShift"], 0) / kTick;
   kind->vShift = Number(v["VShift"], 0) / kTick;
   kind->ok = true;
+  if (!kind->trail && remastered && file.starts_with(kRemasteredEffects)) {  // [beamlayers] (only from the remaster's files)
+    auto breath = [](const BpValue& of, Kind* to) {
+      to->brightness = std::max(Number(of["Brightness"], to->brightness), 0.0f);
+      if (const BpValue& p = of["Pulse"]; p.IsTable()) {
+        to->pulseSeconds = std::max(Number(p["Seconds"], to->pulseSeconds), 0.0f);
+        to->pulseLow = std::clamp(Number(p["Low"], to->pulseLow), 0.0f, 1.0f);
+      }
+    };
+    breath(v, kind);
+    if (const BpValue& t = v["Track"]; t.IsTable()) {
+      kind->track.width = std::clamp(Number(t["Width"], 1), 0.0f, 20.0f);
+      kind->track.seconds = std::clamp(Number(t["Seconds"], 5), 0.1f, 60.0f);
+      kind->track.brightness = std::max(Number(t["Brightness"], 1), 0.0f);
+      const BpValue& c = t["Color"];  // ({ x = 1, y = .55, z = .25 } or { 1, .55, .25 })
+      const char* const axis[3] = {"x", "y", "z"};
+      for (size_t k = 0; k < 3; ++k) kind->track.color[k] = Number(c[axis[k]], Number(c.Item(k), kind->track.color[k]));
+    }
+    const BpValue& over = v["Layers"];
+    if (over.items.size() > 4) fprintf(stderr, "render: beam %s: %zu Layers, the first 4 are drawn\n", file.c_str(), over.items.size());
+    for (size_t i = 0; i < std::min<size_t>(over.items.size(), 4); ++i) {
+      const BpValue& l = over.items[i];
+      if (!l.IsTable()) continue;
+      auto layer = std::make_shared<Kind>(*kind);
+      layer->layers.clear();
+      layer->track = {};
+      layer->brightness = 1;
+      ReadBand(l, layer.get());
+      breath(l, layer.get());
+      kind->layers.push_back(std::move(layer));
+    }
+  }
   return kind;
 }
 
-bool Ribbons::Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std::string& faction) {
+// [beamlayers] One of a beam's Layers: what it says itself, the rest stays as the main band's.
+void Ribbons::ReadBand(const BpValue& v, Kind* kind) const {
+  if (v["TextureName"].kind == BpValue::String) kind->texture = textures_->Get(EffectFile(*vfs_, v["TextureName"].string, true), textures_->White());
+  if (v["Blendmode"].kind == BpValue::Number) kind->blend = BlendKind(static_cast<int>(v["Blendmode"].number));
+  kind->halfWidth = Number(v["Thickness"], kind->halfWidth);
+  kind->repeatRate = Number(v["RepeatRate"], kind->repeatRate);
+  kind->uShift = Number(v["UShift"], kind->uShift * kTick) / kTick;
+  kind->vShift = Number(v["VShift"], kind->vShift * kTick) / kTick;
+  const struct {
+    const char* name;
+    float* to;
+  } colors[2] = {{"StartColor", kind->startColor}, {"EndColor", kind->endColor}};
+  for (const auto& c : colors) {
+    const BpValue& color = v[c.name];
+    if (!color.IsTable()) continue;
+    c.to[0] = Number(color["x"], 1), c.to[1] = Number(color["y"], 1), c.to[2] = Number(color["z"], 1), c.to[3] = Number(color["w"], 1);
+  }
+}
+
+float Ribbons::GlowOf(const Kind& k) const {
+  if (k.brightness == 1 && k.pulseSeconds <= 0) return glow;
+  float breath = 1;
+  if (k.pulseSeconds > 0) breath = k.pulseLow + (1 - k.pulseLow) * (0.5f + 0.5f * static_cast<float>(std::sin(std::fmod(now_ / static_cast<double>(k.pulseSeconds), 1.0) * 6.283185307179586)));
+  return glow * k.brightness * breath;
+}
+
+void Ribbons::Push(const Kind* kind, Vec3 start, Vec3 end) {
+  beams_.push_back({kind, start, end, {1, 1, 1}, kind->halfWidth});
+  for (const std::shared_ptr<Kind>& layer : kind->layers) beams_.push_back({layer.get(), start, end, {1, 1, 1}, layer->halfWidth});
+}
+
+bool Ribbons::Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std::string& faction, uint64_t key) {
   const Kind* kind = Blueprint(blueprint, faction);
   if (!kind->ok || kind->trail) return false;
   if (remastered && (played || !tries_.empty()) && !(kind = Asked(kind, blueprint))) return true;
-  beams_.push_back({kind, start, end, {1, 1, 1}, kind->halfWidth});
+  Push(kind, start, end);
+  if (key && kind->track.width > 0) tracks.Touch(key ^ std::hash<std::string>{}(blueprint), kind->track, end, now_);  // (two beams of one thing: two lines)
   return true;
 }
 
@@ -335,7 +404,7 @@ bool Ribbons::BeamAlong(const std::string& blueprint, Vec3 start, Vec3 direction
   const Kind* kind = Blueprint(blueprint, faction);
   if (!kind->ok || kind->trail) return false;
   if (remastered && (played || !tries_.empty()) && !(kind = Asked(kind, blueprint))) return true;
-  beams_.push_back({kind, start, start + direction * kind->length, {1, 1, 1}, kind->halfWidth});
+  Push(kind, start, start + direction * kind->length);
   return true;
 }
 
@@ -406,6 +475,7 @@ void Ribbons::StopTrail(uint32_t trail) {
 
 void Ribbons::Update(double now) {
   now_ = now;
+  tracks.Update(now);
   for (Trail& t : trails_) {
     const double oldest = now - static_cast<double>(t.kind->life);
     // keep one place older than the trail's life, so the band's far end runs out smoothly
@@ -527,7 +597,7 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
     device_->SetPipeline(mirrorPipelines_[blend == 0 ? 0 : blend == 2 ? 1 : 2]);
     device_->SetConstants(0, &mirrored.constants, sizeof mirrored.constants);
     mirror.Bind();
-    const float options[8] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+    const float options[8] = {static_cast<float>(blend), GlowOf(*b.kind), vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
                               !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f, b.kind->tried[0], b.kind->tried[1], b.kind->tried[2], b.kind->tried[3]};
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);
@@ -539,6 +609,7 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
 }
 
 void Ribbons::Draw(const View& view) {
+  if (remastered && view.constants.look > 0.5f) tracks.Draw(view, glow, now_);  // [beamlayers]
   Lay(view);
   beams_.clear();
 
@@ -553,7 +624,7 @@ void Ribbons::Draw(const View& view) {
     const int blend = vapour ? 0 : b.kind->blend;
     device_->SetPipeline(b.kind->trail ? trailPipelines_[blend] : pipelines_[blend]);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
-    const float options[8] = {static_cast<float>(blend), glow, vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
+    const float options[8] = {static_cast<float>(blend), GlowOf(*b.kind), vapour ? 3.0f : b.kind->trail ? (Hot(*b.kind) ? 2.0f : 1.0f) : 0.0f,
                               !b.kind->trail && b.kind->blend == 2 ? 1.0f : 0.0f, b.kind->tried[0], b.kind->tried[1], b.kind->tried[2], b.kind->tried[3]};
     device_->SetConstants(1, options, sizeof options);
     device_->SetTexture(0, b.kind->texture);

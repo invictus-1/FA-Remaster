@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "beam_tracks.h"
 #include "effect_try.h"
 #include "gfx.h"
 #include "linalg.h"
@@ -29,10 +30,11 @@ class Vfs;
 namespace render {
 
 class FxMirror;  // [fxmirror] fx_mirror.h
+struct BpValue;
 
 class Ribbons {
  public:
-  Ribbons(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures) : device_(device), vfs_(vfs), textures_(textures) {}
+  Ribbons(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures) : tracks(device), device_(device), vfs_(vfs), textures_(textures) {}
   bool Init(std::string* error);
   // Beams and trails read the remastered effects' files where there are some (effect_files.h);
   // false: always the game's. The world sets it from its effects look.
@@ -43,7 +45,11 @@ class Ribbons {
   // this frame. False when the blueprint cannot be read (reported once).
   // `faction` (here and below; "": none): whose the thing it is made on is. In the remastered look the
   // blueprint is read first from the visuals track's folder of that faction (effect_files.h).
-  bool Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std::string& faction = std::string());
+  // `key` (0: none): the beam's own number from frame to frame, for the line it burns into the ground (`tracks`).
+  // [beamlayers] A remaster's blueprint may have more bands laid over the main one, between the same ends (Layers), a
+  // Brightness, and a Pulse (Kind, below).
+  bool Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std::string& faction = std::string(), uint64_t key = 0);
+  BeamTracks tracks;  // (beam_tracks.h; the world sets what it asks of the map)
   // The same from `start` along `direction` (unit length), as long as the blueprint says.
   bool BeamAlong(const std::string& blueprint, Vec3 start, Vec3 direction, const std::string& faction = std::string());
   // A beam of a texture alone (the scripts' CreateAttachedBeam), adding its light, for this frame.
@@ -70,6 +76,7 @@ class Ribbons {
   void Clear() {
     trails_.clear();
     beams_.clear();
+    tracks.Clear();
     now_ = 0;
   }
   // Draws this frame's beams and all trails into the current pass, which must be the scene's, and
@@ -147,8 +154,18 @@ class Ribbons {
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     float tried[4] = {0, 0, 0, 0}; // [effectspage] rgb: another colour (0 its own), w: 1 + how strong (0: as ever)
+    // [beamlayers] (beams of the remaster's blueprints; the game's have none of them) how bright (what adds its light, in the
+    // modern look); its breath: from pulseLow to 1 and back every pulseSeconds (0: steady); the bands laid over it, in the
+    // file's order, each what the main one is but for what it says itself (its brightness is 1 unless it says so); the line it burns into the ground
+    float brightness = 1, pulseSeconds = 0, pulseLow = 1;
+    std::vector<std::shared_ptr<Kind>> layers;
+    BeamTracks::Style track;
     bool energy = false;           // [tracerkinds] trails: an energy shot's or a torpedo's by its file's name (see `tracersEnergy`)
   };
+  // [beamlayers] The brightness of what glows for that kind now (options.y).
+  float GlowOf(const Kind& k) const;
+  void ReadBand(const BpValue& v, Kind* kind) const;  // (a beam's own fields, over what the kind has)
+  void Push(const Kind* kind, Vec3 start, Vec3 end);   // (this frame's: the band and those laid over it)
   bool Vapour(const Kind& k) const { return contrailVapour && k.trail && k.vapour; }  // [contrailvapour]
   bool Hot(const Kind& k) const { return tracers && k.hot && (tracersEnergy || !k.energy); }  // [tracerkinds]
   struct Vertex {
