@@ -9,7 +9,7 @@ What it needs
   * Supreme Commander: Forged Alliance, installed on this PC (on Steam, for example; Steam need not run).
   * With FAF (Forged Alliance Forever, faforever.com): FAF installed, and any game or replay opened in it once.
     Without FAF: nothing more. M28AI and FAF's mods need FAF.
-  * A 64-bit Intel or AMD processor (2009 or newer), a graphics card with a Vulkan driver, and a system as new as
+  * A 64-bit Intel or AMD processor (2009 or newer), a graphics card with a Vulkan 1.3 driver, and a system as new as
     Ubuntu 24.04, Fedora 39 or Debian 13 (glibc 2.38).
 FA Remastered READS the game's and FAF's files where they are, and never writes, moves or deletes any of them.
 None of them is in this folder.
@@ -22,7 +22,8 @@ With FAF or without: ./install.sh --with-faf or ./install.sh --without-faf. If t
 ./install.sh --game <the folder with gamedata>. All of it: ./install.sh --help
 
 A new version: unpack it into a new folder and run ./install.sh there once. The menu then starts the new one, and your
-choices (--without-faf, --game, --faf) are taken over. Maps, units and mods you added yourself: copy them across.
+choices (--without-faf, --game, --faf) are taken over. Maps, units and mods you added yourself: copy them across, then
+delete the old folder. (Not over the old one: files the new version no longer has would stay behind.)
 
 To remove it: ./install.sh --remove, then delete this folder. Settings, replays, logs and saved games are in
 ~/.local/share/FA Remastered (or in $XDG_DATA_HOME, where that is set), and stay there.
