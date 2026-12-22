@@ -39,6 +39,27 @@ if not GetPreference('notices_test_second') then
     box:HandleEvent({ Type = 'ButtonPress' })
     check("a click hides it", main.RemasterMenuNotice.box, false)
     check("and the sentences are gone", moho64ui_Notices(), nil)
+    -- in the player's language: the text and what is known of its parts, a cause in the system's words as it is
+    local real = LOC
+    for _, language in { 'de', 'cn', 'tw' } do
+        local texts = moho64ui_Translation(language)
+        LOC = function(text) return texts[text] or real(text) end
+        local crash, start = "The game stopped with a fault the last time it ran.", "The game could not start: %s."
+        moho64ui_AddNoticeForTests("%s The file that could not be read is kept as %s.", crash, "C:\\100% mine\\%s.txt")
+        moho64ui_AddNoticeForTests(start, "a reason of the system's")
+        moho64ui_AddNoticeForTests("A path with 100% and %s in it, without parts.")
+        local made = moho64ui_Notices()
+        check(language .. ": the program's own line stays English", made[1], crash .. " The file that could not be read is kept as C:\\100% mine\\%s.txt.")
+        main.RemasterShowNotices(GetFrame(0))
+        local all = string.gsub(table.concat(main.RemasterMenuNotice.texts, ""), " ", "")
+        local function shown(text) return string.find(all, string.gsub(text, " ", ""), 1, true) ~= nil end
+        check(language .. ": a text with two parts, the first translated too", texts[crash] ~= nil and shown(texts[crash]) and shown("C:\\100% mine\\%s.txt"), true)
+        check(language .. ": a cause as it came", texts[start] ~= nil and shown(string.format(texts[start], "a reason of the system's")), true)
+        check(language .. ": a text without parts as it is", shown("A path with 100% and %s in it, without parts."), true)
+        main.RemasterMenuNotice.box:HandleEvent({ Type = 'ButtonPress' })
+    end
+    LOC = real
+    moho64ui_Translation('us')
     -- the box goes with its parent, as with the menu when the player moves on
     local Group = import("/lua/maui/group.lua").Group
     local screen = Group(GetFrame(0))

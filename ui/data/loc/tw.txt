@@ -1822,3 +1822,72 @@ tr: （新增）
 
 en: What's new in FA Remastered
 tr: FA 重製版的新功能
+
+en: The game stopped with a fault the last time it ran.
+tr: 遊戲上次執行時因錯誤而停止。
+
+en: The game stopped with a fault in an earlier run.
+tr: 遊戲在之前的某次執行中因錯誤而停止。
+
+en: The game was closed while it was compiling shaders the last time it ran (a first start after an install or a new build can stand for minutes, once).
+tr: 遊戲上次執行時在編譯著色器期間被關閉（安裝或更新後的首次啟動可能會停頓幾分鐘，僅此一次）。
+
+en: The game did not close properly the last time it ran (a freeze, a forced close, or the PC going off).
+tr: 遊戲上次執行時沒有正常關閉（卡死、被強制關閉或電腦斷電）。
+
+en: %s A report for it is on your Desktop: %s. Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)
+tr: %s相關報告已放在你的桌面：%s。沒有向任何地方傳送任何內容；把它轉交給我們有助於找到原因。（可在選項的「當機報告」中關閉。）
+
+en: %s A report for it is in the game's reports folder: %s. Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)
+tr: %s相關報告已放在遊戲的報告資料夾：%s。沒有向任何地方傳送任何內容；把它轉交給我們有助於找到原因。（可在選項的「當機報告」中關閉。）
+
+en: Your preferences were restored from the save that was under way when the program last stopped.
+tr: 已從程式上次停止時正在進行的儲存中還原你的設定。
+
+en: Your preferences were restored from the backup of the save before.
+tr: 已從上一次儲存的備份中還原你的設定。
+
+en: %s The file that could not be read is kept as %s.
+tr: %s無法讀取的檔案已保留為 %s。
+
+en: Your preferences file could not be read and there is no backup: this start uses the defaults. The file is kept as %s.
+tr: 無法讀取你的設定檔案，也沒有備份：本次啟動使用預設設定。該檔案已保留為 %s。
+
+en: Your preferences file is in use by another program: this start uses the defaults and saves no settings, so that yours stay as they are. Close that program and start again.
+tr: 你的設定檔案正被其他程式佔用：本次啟動使用預設設定且不儲存任何設定，以保持你的設定不變。請關閉該程式後重新啟動。
+
+en: No sound device was found: the game is silent until one is there.
+tr: 未找到音訊裝置：在有可用裝置之前，遊戲沒有聲音。
+
+en: The original game's profile and settings could not be taken over (%s): this is a fresh start.
+tr: 無法沿用原版遊戲的個人資料和設定（%s）：將全新開始。
+
+en: The map %s could not be launched.
+tr: 無法啟動地圖 %s。
+
+en: The game could not start: %s.
+tr: 遊戲無法開始：%s。
+
+en: The replay could not be started over: %s.
+tr: 無法重新開始重播：%s。
+
+en: The game's replay could not be opened: %s.
+tr: 無法開啟本局重播：%s。
+
+en: The saved game could not be loaded: %s.
+tr: 無法讀取存檔：%s。
+
+en: The game could not be started over: %s.
+tr: 無法重新開始遊戲：%s。
+
+en: The world's picture could not be opened (%s): games are shown without it.
+tr: 無法開啟遊戲世界的畫面（%s）：遊戲將不顯示該畫面。
+
+en: The menu's background could not be restored after the graphics device was lost (%s).
+tr: 圖形裝置遺失後，無法還原選單背景（%s）。
+
+en: FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (%s).
+tr: FA 重製版必須關閉：圖形裝置遺失後已重新建立，但無法重新開啟地圖（%s）。
+
+en: FA Remastered has to close: the graphics device was lost and could not be made again (%s).
+tr: FA 重製版必須關閉：圖形裝置遺失且無法重新建立（%s）。

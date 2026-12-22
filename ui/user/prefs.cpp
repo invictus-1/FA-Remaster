@@ -548,23 +548,26 @@ std::string CheckPrefsFile(const std::string& file) {
   if (!there && fs::is_regular_file(tmp, ec) && PrefsFileIsWhole(file + ".tmp", &unused)) {
     ec.clear();
     fs::rename(tmp, self, ec);
-    if (!ec) from = "the save that was under way when the program last stopped";
+    if (!ec) from = "Your preferences were restored from the save that was under way when the program last stopped.";
   }
   ec.clear();
   if (!from && (there || fs::is_regular_file(tmp, ec)) && fs::is_regular_file(bak, ec) && PrefsFileIsWhole(file + ".bak", &unused)) {
     ec.clear();
     fs::copy_file(bak, self, fs::copy_options::overwrite_existing, ec);
-    if (!ec) from = "the backup of the save before";
+    if (!ec) from = "Your preferences were restored from the backup of the save before.";
   }
+  std::string text;
+  std::vector<std::string> parts;  // (the menu shows it in the player's language: notices.h)
   if (from) {
-    g_prefsNotice = std::string("Your preferences were restored from ") + from + ".";
-    if (!kept.empty()) g_prefsNotice += " The file that could not be read is kept as " + ShownPath(kept) + ".";
+    text = from;
+    if (!kept.empty()) text = "%s The file that could not be read is kept as %s.", parts = {from, ShownPath(kept)};
   } else if (!kept.empty()) {
-    g_prefsNotice = "Your preferences file could not be read and there is no backup: this start uses the defaults. The file is kept as " +
-                    ShownPath(kept) + ".";
+    text = "Your preferences file could not be read and there is no backup: this start uses the defaults. The file is kept as %s.";
+    parts = {ShownPath(kept)};
   }
+  g_prefsNotice = FilledNotice(text, parts);
   if (!g_prefsNotice.empty()) Logf(LogLevel::Warning, "moho64ui: %s", g_prefsNotice.c_str());
-  AddMenuNotice(g_prefsNotice);  // (the main menu says it in its line: notices.h)
+  AddMenuNotice(text, parts);  // (the main menu says it in its line: notices.h)
   return g_prefsNotice;
 }
 

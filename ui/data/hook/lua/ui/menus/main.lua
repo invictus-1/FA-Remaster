@@ -14,6 +14,19 @@ RemasterMenuNotice = { box = false, texts = {}, count = 0 }
 
 local remasterNoticeWidth = 620  -- (pixels at scale 1: the logo begins right of it at 1920 wide)
 
+-- Notice i in the player's language: its text and what we know of its parts translated, then the parts put in their
+-- places. The English line as the program made it when it gives no such text (an older one) or the parts do not fit.
+local function InLanguage(notices, i)
+    local made = notices.formats and notices.formats[i]
+    if not made then return notices[i] end
+    local text = LOC(made[1])
+    if not made[2] then return text end
+    local parts = {}
+    for n = 2, table.getn(made) do table.insert(parts, LOC(made[n])) end
+    local ok, line = pcall(string.format, text, unpack(parts))
+    return ok and line or notices[i]
+end
+
 function RemasterShowNotices(parent)
     local notices = rawget(_G, 'moho64ui_Notices') and moho64ui_Notices()
     if not notices or not parent then return false end
@@ -35,7 +48,7 @@ function RemasterShowNotices(parent)
     end
     local count = table.getn(notices)
     RemasterMenuNotice.count = count  -- (how many sentences the box was made from: the menu's watcher shows more)
-    for i = 1, math.min(count, 3) do add(notices[i], 'FFE8C048') end
+    for i = 1, math.min(count, 3) do add(InLanguage(notices, i), 'FFE8C048') end
     if count > 3 then add(string.format(LOC("And %d more: see the log."), count - 3), 'FFE8C048') end
     add(notices.log and LOC("Details are in the log (click here to hide this):") or LOC("(click here to hide this)"), 'FFA0A8B0')
     if notices.log then add(notices.log, 'FFA0A8B0') end

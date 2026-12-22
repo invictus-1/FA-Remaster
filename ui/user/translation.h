@@ -42,4 +42,8 @@ Translation ParseTranslation(std::string_view file);
 // moho64ui_TranslationOfText(file's text) -> the same from a text, for the tests (a run with a test script only).
 void RegisterTranslationBindings(lua_State* L);
 
+// The text in the language the scripts loaded last, for the program's own sentences outside them (the main thread's); the
+// text itself where there is no translation.
+std::string InLoadedLanguage(const std::string& en);
+
 }  // namespace moho::ui

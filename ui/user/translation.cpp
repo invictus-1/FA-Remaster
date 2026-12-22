@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <map>
 #include <set>
 
 #include "core/log.h"
@@ -147,6 +148,8 @@ int Push(lua_State* L, const Translation& t) {
   return 3;
 }
 
+std::map<std::string, std::string> g_loaded;  // InLoadedLanguage's
+
 int l_Translation(lua_State* L) {
   std::string language = luaL_checkstring(L, 1);
   if (language.empty() || language.size() > 8) return 0;
@@ -155,6 +158,7 @@ int l_Translation(lua_State* L) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   SetTextLanguage(language);
+  g_loaded.clear();
   const Vfs* vfs = ScriptState::From(L)->vfs();
   const std::string path = "/moho64ui/loc/" + language + ".txt";
   if (!vfs) return 0;
@@ -169,6 +173,7 @@ int l_Translation(lua_State* L) {
   const Translation t = ParseTranslation(*file);
   Logf(LogLevel::Info, "moho64ui: %s: %zu texts translated, %d not yet, %d refused", path.c_str(), t.texts.size(), t.untranslated, t.refusedCount);
   for (const std::string& r : t.refused) Logf(LogLevel::Warning, "moho64ui: %s: %s", path.c_str(), r.c_str());
+  g_loaded.insert(t.texts.begin(), t.texts.end());
   return Push(L, t);
 }
 
@@ -185,6 +190,11 @@ int l_TranslationOfText(lua_State* L) {
 }
 
 }  // namespace
+
+std::string InLoadedLanguage(const std::string& en) {
+  const auto found = g_loaded.find(en);
+  return found == g_loaded.end() ? en : found->second;
+}
 
 std::string WhyRefused(std::string_view en, std::string_view tr) {
   if (tr.size() > std::min(kTranslationMostText, en.size() * 8 + 200)) return "too long";
