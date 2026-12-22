@@ -2384,6 +2384,13 @@ void Sim::ProcessDestroyQueue() {
   // handle. A blip leaves the recon lists first (IntelBlipFreed). Units stay: shells, blips and manipulators point
   // at them.
   const bool freeProps = FreeDeadLevel() >= 2, freeOthers = FreeDeadLevel() >= 3;
+  // A shell's launcher is a weak pointer in the original (projectile+0x278), empty from here on. A unit's stays: units are
+  // not deleted, and GetLauncher asks for its script object. Any other launcher (a script entity that throws debris) is
+  // deleted below; until 2026-12-22 its shells kept the pointer and read freed memory.
+  for (const Entity* e : done)
+    if (e->firedShells)
+      for (Projectile* p : projectiles)
+        if (p->launcher == e) p->launcher = nullptr;
   if (!boundedProps_.empty())  // ~Prop 0x6fa035: at the purge, when every OnDestroy has run (while: a script may add one twice)
     for (const Entity* e : done)
       if (e->kind == Entity::Kind::Prop) while (DropBoundedProp(static_cast<const Prop*>(e))) {}
