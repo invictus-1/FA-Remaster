@@ -338,7 +338,8 @@ function Collect()
     local state = {camera = GetCamera('WorldCamera'):SaveSettings(), groups = {}}
     for name, units in import('/lua/ui/game/selection.lua').selectionSets do
         local ids = {}
-        for unit, _ in units do  -- (FAF keeps a group by unit)
+        for key, value in units do  -- (FAF keeps a group by unit, the plain game as a list)
+            local unit = type(key) == 'number' and value or key
             if not unit:IsDead() then table.insert(ids, unit:GetEntityId()) end
         end
         if ids[1] then state.groups[name] = ids end

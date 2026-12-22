@@ -65,7 +65,7 @@ std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& s
 struct InstallConfig {
   std::string faf;    // FAF's folder ("": the default)
   std::string game;   // Forged Alliance's folder, for a game without FAF ("": look for it)
-  std::string files;  // "faf" / "plain", the player's choice; "": FAF where it is there, else without
+  std::string files;  // "faf" / "plain", the player's choice; "": FAF where it is there or `faf` names its folder, else without
 };
 InstallConfig ReadInstallConfig(std::string_view text);
 

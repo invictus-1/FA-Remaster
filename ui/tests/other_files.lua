@@ -32,22 +32,32 @@ ForkThread(function()
         check("the replay dialog says whose files a replay needs (" .. whose .. ")", shown and starts[whose] and string.sub(shown, 1, string.len(starts[whose])), starts[whose])
         LOG("TEST note shown: " .. tostring(shown))
         shown = nil
-        dialog.DoReplayLaunch(file .. "_not_there")
-        check("a replay refused for something else keeps the game's own words", shown and string.find(shown, "_not_there", 1, true) ~= nil, true)
+        dialog.DoReplayLaunch(string.gsub(file, "([^/]+)$", "not_there.SCFAReplay"))
+        check("a replay refused for something else keeps the game's own words", shown and string.find(shown, "not_there", 1, true) ~= nil and not string.find(shown, "FAF", 1, true), true)
     end
     local save = GetCommandLineArg("/othersave", 2)
     if save then
         local file, whose = save[1], save[2]
-        local dialog = import("/lua/ui/dialogs/saveload.lua")
-        local load
-        dialog.CreateDialog = function(parent, isLoad, doLoad) load = doLoad end
-        dialog.CreateLoadDialog(over, nil, "SaveGame")
+        -- (the dialog as a player uses it, a name set and OK pressed; the file it then loads is the one given)
+        import("/lua/ui/dialogs/saveload.lua").CreateLoadDialog(over, nil, "SaveGame")
+        WaitFrames(3)
+        local picker
+        over:ApplyFunction(function(control)
+            if control.DoSelectBehavior and control.SetFilename then picker = control end
+        end)
+        local realLoad = LoadSavedGame
+        rawset(_G, "LoadSavedGame", function() return realLoad(file) end)
         shown = nil
-        load({ fspec = file }, over, function() end)
+        picker:SetFilename("Some Save")
+        picker:DoSelectBehavior()
+        WaitFrames(5)
         check("the load dialog says whose files a saved game needs (" .. whose .. ")", shown and starts[whose] and string.sub(shown, 1, string.len(starts[whose])), starts[whose])
         LOG("TEST note shown: " .. tostring(shown))
         shown = nil
-        load({ fspec = file .. "_not_there" }, over, function() end)
+        rawset(_G, "LoadSavedGame", function() return realLoad(file .. "_not_there") end)
+        picker:DoSelectBehavior()
+        WaitFrames(5)
+        rawset(_G, "LoadSavedGame", realLoad)
         check("a save refused for something else keeps the game's own words", shown and not string.find(shown, "FAF", 1, true) and shown ~= "", true)
     end
     UIUtil.ShowInfoDialog = real

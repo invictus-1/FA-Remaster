@@ -442,7 +442,9 @@ int main(int argc, char** argv) {
     const auto text = hostfs::ReadFile(dir + "/install.cfg");
     if (text || !filesChoice.empty()) {
       const ui::InstallConfig config = ui::ReadInstallConfig(text ? *text : std::string());
-      const std::string files = !filesChoice.empty() ? filesChoice : config.files;
+      // (an install of before the choice names FAF's folder and has no `files` line: its player had FAF, and is told what
+      // is missing rather than given another game without a word)
+      const std::string files = !filesChoice.empty() ? filesChoice : !config.files.empty() ? config.files : !config.faf.empty() ? "faf" : "";
       std::string faf = config.faf, home, fafProblem;
 #ifdef _WIN32
       if (faf.empty()) faf = "C:/ProgramData/FAForever";

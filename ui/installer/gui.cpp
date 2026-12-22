@@ -905,7 +905,7 @@ void PageChecks(Draw& d) {
     const bool plain = a.args.ask.files == Files::Auto ? f.plain : a.args.ask.files == Files::Plain;
     Button(d, kIdWithFaf, D2D1::RectF(kL, 158, kL + 130, 192), L"With FAF", plain ? Btn::Secondary : Btn::Primary);
     Button(d, kIdWithoutFaf, D2D1::RectF(kL + 140, 158, kL + 270, 192), L"Without FAF", plain ? Btn::Primary : Btn::Secondary);
-    d.Text(plain ? L"The original game with its own units and rules. FAF's mods and M28AI need FAF."
+    d.Text(plain ? L"The original game and its own AIs. M28AI, our Remastered AI and FAF's mods need FAF."
                  : L"Forged Alliance Forever's units, balance and mods. You can change this later.",
            D2D1::RectF(kL + 286, 166, kR, 190), F_Small, C(kGrey));
     // (each detail: words before, a path, words after; the path is the part shortened when the line is too long)

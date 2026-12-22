@@ -78,7 +78,7 @@ end
 
 local function Group(name)
     local ids = {}
-    for unit, _ in import('/lua/ui/game/selection.lua').selectionSets[name] or {} do table.insert(ids, unit:GetEntityId()) end
+    for unit, _ in import('/lua/ui/game/selection.lua').selectionSets[name] or {} do table.insert(ids, (type(unit) == 'number' and _ or unit):GetEntityId()) end
     table.sort(ids)
     return table.concat(ids, " ")
 end
@@ -259,6 +259,7 @@ ForkThread(function()
         check("the camera spot is the save's", Spot(), was.spot)
         check("the camera positions are the save's", Positions(), was.positions)
         check("why no recall may be asked for", Recall(), was.recall)
+        if not HasFaf then WaitFor(function() return string.find(Music(), "Music") end, 400) end  -- (the plain script starts it after 3 s)
         local music, seconds = Music()
         LOG("TEST note the music: " .. music .. " at " .. seconds .. " s, saved at " .. tostring(was.seconds) .. " s")
         check("the same music plays", music, was.music)
@@ -276,8 +277,8 @@ ForkThread(function()
         for _, name in {'selection', 'command', 'construction', 'economy', 'avatars', 'minimap', 'reclaim', 'speed', 'hidden', 'recipient', 'pinned'} do
             check("the screen's " .. name .. " is back", tostring(now[name]), tostring(saved[name]))
         end
-        local lines = import('/lua/ui/game/chat/ChatModel.lua').GetSingleton().History()
-        check("the chat's lines are back", table.getn(lines) >= (saved.lines or 0) and (saved.lines or 0) > 0 and lines[saved.lines].Text or "", saved.last or "")
+        local lines = HasFaf and import('/lua/ui/game/chat/ChatModel.lua').GetSingleton().History()
+        if HasFaf then check("the chat's lines are back", table.getn(lines) >= (saved.lines or 0) and (saved.lines or 0) > 0 and lines[saved.lines].Text or "", saved.last or "") end
         if was.right ~= "none" then
             local views = import('/lua/ui/game/worldview.lua')
             local left, right, width = views.viewLeft, views.viewRight, GetFrame(0).Width()
