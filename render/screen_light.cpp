@@ -131,6 +131,9 @@ float Grain(float2 p, float turn) { return frac(52.9829189 * frac(dot(p + 5.5882
           float3 l = front / sqrt(max(far2, 1e-8));
           float faces = saturate(dot(facingIn.Load(int3(q, 0)).xyz * 2 - 1, -l) * 4 + 0.1);  // (its lit side turned this way)
           float edge = saturate(2 - 2 * sqrt(far2) / screenHow.x);  // (out toward the reach's end)
+          // (and toward the picture's edge, over its last twelfth: what leaves the picture fades out before it is gone)
+          float2 rim = min(q, float2(eyeRight.w, eyeUp.w) - q) / eyeUp.w;
+          edge *= smoothstep(0, 0.08, min(rim.x, rim.y));
           its += there.rgb * (countbits(fresh) / 32.0 * saturate(dot(N, l)) * faces * edge);
         }
       }
