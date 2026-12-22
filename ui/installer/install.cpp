@@ -729,6 +729,16 @@ bool HasMarker(const std::wstring& target, std::string* date) {
 // by the marker file the setup writes into it.
 bool OwnWorkFolder(const std::wstring& dir) { return IsFile(Join(dir, kWorkMarker)); }
 
+static bool EmptyFolder(const std::wstring& dir) {
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileExW(Join(dir, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    bool empty = true;
+    do { if (wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) empty = false; } while (empty && FindNextFileW(f, &fd));
+    FindClose(f);
+    return empty;
+}
+
 TargetState LookAtTarget(const std::wstring& target) {
     TargetState s;
     s.exists = IsDir(target);
@@ -747,6 +757,8 @@ TargetState LookAtTarget(const std::wstring& target) {
                 continue;
             }
             if (Lower(n) == L".fa-setup-work.lock") continue;
+            // (an empty one: the power went between its marker's end and its own; it is cleared with the run)
+            if (Lower(n) == L".fa-setup-work" && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && EmptyFolder(p)) continue;
             if (Lower(n) == L"packs" && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
                 // (a packs folder that holds only the setup's own download folder)
                 bool only = true;
@@ -798,6 +810,7 @@ struct Known {
     std::vector<std::wstring> shortcuts;
     bool registry = false;
     bool any = false;
+    bool removing = false;                                      // an uninstall stopped half way: setup.json lists what may still be there
     uint64_t ignored = 0;  // record entries that fail the path checks: never touched
 };
 
@@ -823,6 +836,17 @@ std::vector<std::string> FileList(const Json* a, uint64_t& ignored) {
     return r;
 }
 
+// A program or library of an install that runs now (or is held so that it cannot be replaced); "" when none does.
+std::string RunningHere(const std::wstring& target, const Known& k) {
+    const std::wstring self = Lower(FullPath(ExePath()));
+    for (auto& [key, rel] : k.ours) {
+        const std::wstring p = FullPath(Join(target, Widen(rel))), low = Lower(p);
+        if (low.size() < 4 || (low.compare(low.size() - 4, 4, L".exe") != 0 && low.compare(low.size() - 4, 4, L".dll") != 0) || low == self) continue;
+        if (IsFile(p) && RunsNow(p)) return rel;
+    }
+    return {};
+}
+
 Known ReadKnown(const std::wstring& target) {
     Known k;
     std::string text, err;
@@ -845,6 +869,12 @@ Known ReadKnown(const std::wstring& target) {
             k.shortcuts.push_back(Widen(v.str));
         }
     if (const Json* r = j.Find("registry"); r && r->type == Json::Bool) k.registry = r->b;
+    // (an uninstall that stopped half way: its list has every file; the manifest and the packs' records say nothing now)
+    if (const Json* r = j.Find("removing"); r && r->type == Json::Bool && r->b) {
+        k.removing = true;
+        Log("%s: an uninstall was stopped half way: no pack counts as installed", Narrow(target).c_str());
+        return k;
+    }
     Json m;
     if (ReadSmallFile(Join(target, L"manifest.json"), text, 64u << 20) && ParseJson(text, m, err) && m.type == Json::Object) {
         if (m.Str("product") == "FA Remastered") {
@@ -1163,7 +1193,8 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         return true;
     }
     Journal j;
-    j.Open(jpath, true);
+    // (without it no step could be written down as undone, and a second try would undo what the first put back)
+    if (!j.Open(jpath, true)) { note = kStillHeld; return false; }
     int undone = 0;
     bool ok = true;
     for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
@@ -1228,12 +1259,18 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
 
 }  // namespace
 
+// (the game holds its files: nothing is begun, and nothing downloaded for it)
+static std::string RunningText(const std::string& rel) {
+    return "FA Remastered is running from this folder (" + rel + "): close it and try again. Nothing was changed.";
+}
+
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note) {
     note.clear();
     if (!IsDir(target)) return kExitOk;
     if (!RecoverWork(target, note)) { note = "The folder cannot be used: " + note + "."; return kExitFailed; }
     if (!note.empty())
         if (std::string why = CheckTarget(target, faf); !why.empty()) { note = why; return kExitTargetRefused; }
+    if (std::string p = RunningHere(target, ReadKnown(target)); !p.empty()) { note = RunningText(p); return kExitFailed; }
     return kExitOk;
 }
 
@@ -1302,6 +1339,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     }
 
     Known known = ReadKnown(target);
+    if (std::string p = RunningHere(target, known); !p.empty()) return fail(kExitFailed, RunningText(p));
     std::vector<Item> items;
     std::map<std::string, size_t> planned;  // lower-case path -> item
     std::string err;
@@ -1654,7 +1692,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     if (!mods_texts.empty()) {
         Json have;
         std::string text, why;
-        if (!ReadSmallFile(Join(target, L"units-mods\\MODS.json"), text, 64u << 20) || !ParseJson(text, have, why) || have.type != Json::Object)
+        if (known.removing || !ReadSmallFile(Join(target, L"units-mods\\MODS.json"), text, 64u << 20) || !ParseJson(text, have, why) || have.type != Json::Object)
             have = Json{}, have.type = Json::Object;
         auto slot = [](Json& o, const std::string& k) -> Json& {
             for (auto it = o.obj.rbegin(); it != o.obj.rend(); ++it) if (it->first == k) return it->second;  // (the last counts)
@@ -1679,7 +1717,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         mj.bytes = mj.content.size();
         if (!plan(std::move(mj))) return fail(kExitPackRefused, err);
         own.push_back("units-mods/MODS.json");
-    } else if (known.ours.count(FoldKey("units-mods/MODS.json"))) {
+    } else if (!known.removing && known.ours.count(FoldKey("units-mods/MODS.json"))) {
         own.push_back("units-mods/MODS.json");  // an earlier install's merged file stays ours
     }
     {
@@ -1725,6 +1763,8 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     for (auto& p : opt.packs)
         if (auto it = known.old_packs.find(p.name); it != known.old_packs.end())
             for (auto& f : it->second) plan_remove(f, "pack:" + p.name);
+    if (known.removing)  // (what the stopped uninstall left and this run does not write)
+        for (auto& [key, rel] : known.ours) plan_remove(rel, "setup");
 
     // A link or junction inside the install folder may lead elsewhere: nothing is written, replaced or removed through
     // one. An earlier file that would be reached that way is left alone; a new file that would land there stops the
@@ -1762,13 +1802,6 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
     if (free < need + (16u << 20))
         return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(need) + ".");
-    // The game, or a tool of it, running from this folder: nothing is begun (its files could be renamed, never cleared).
-    for (auto& it : items) {
-        if (it.no_place || !IsFile(it.dest) || Lower(FullPath(it.dest)) == Lower(FullPath(ExePath()))) continue;  // (this setup itself, as uninstall.exe)
-        const std::string low = Narrow(Lower(it.dest));
-        if (low.size() > 4 && (low.compare(low.size() - 4, 4, ".exe") == 0 || low.compare(low.size() - 4, 4, ".dll") == 0) && RunsNow(it.dest))
-            return fail(kExitFailed, "FA Remastered is running from this folder (" + it.rel + "): close it and try again. Nothing was changed.");
-    }
     prog.total = need;
     Log("plan: %zu items, %s to write, %s free; %llu earlier file(s) to remove, %llu foreign file(s) replaced",
         items.size(), HumanBytes(need).c_str(), HumanBytes(free).c_str(),
@@ -2244,22 +2277,32 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     std::set<std::wstring> dirs;
     std::vector<std::string> stuck;
     std::map<std::wstring, bool> inside;  // folder -> it really lies in the install folder (asked once per folder)
-    // The game, or a tool of it, running from this folder: nothing is begun.
-    for (auto& rel : files) {
-        std::wstring p = Join(target, Widen(rel)), low = Lower(p);
-        if (low.size() < 4 || (low.compare(low.size() - 4, 4, L".exe") != 0 && low.compare(low.size() - 4, 4, L".dll") != 0)) continue;
-        if (Lower(FullPath(p)) != self && PathSafe(p, target, inside) && IsFile(p) && RunsNow(p))
-            return fail("FA Remastered is running (" + rel + "): close it and try again. Nothing was removed.");
-    }
-    // The records that say what is ours go last, setup.json the very last, and only when every other file has gone: with a
-    // file still held by another program the folder stays an install, and uninstalling (or installing) again finishes it.
+    if (std::string p = RunningHere(target, k); !p.empty()) return fail("FA Remastered is running (" + p + "): close it and try again. Nothing was removed.");
+    // From here to the end the folder is an install being removed: setup.json says so, and lists every file of ours, those
+    // the packs' records and the manifest name too. It goes last, after uninstall.exe and install.cfg, and only when every
+    // other file has gone. So a removal that stops half way (a file held by another program, the power) can be finished by
+    // removing again, or put right by installing again, which then takes no pack for installed (RefreshChoices, ReadKnown).
     // (Until 12-22 the records went with the rest, and such a folder could be neither uninstalled nor installed into.)
+    {
+        std::string text, err;
+        Json j;
+        if (!ReadSmallFile(Join(target, L"setup.json"), text, 16u << 20) || !ParseJson(text, j, err) || j.type != Json::Object)
+            return fail("setup.json cannot be read. Nothing was removed.");
+        auto set = [&](const char* key, Json v) {
+            for (auto& kv : j.obj) if (kv.first == key) { kv.second = std::move(v); return; }
+            j.obj.emplace_back(key, std::move(v));
+        };
+        Json list, yes;
+        list.type = Json::Array, yes.type = Json::Bool, yes.b = true;
+        for (auto& rel : files) { Json f; f.type = Json::String; f.str = rel; list.arr.push_back(std::move(f)); }
+        set("files", std::move(list));
+        set("removing", std::move(yes));
+        if (!PathSafe(Join(target, L"setup.json"), target, inside) || !WriteSmallFile(Join(target, L"setup.json"), WriteJson(j) + "\n"))
+            return fail("setup.json cannot be written (error " + std::to_string(GetLastError()) + "; held by another program?). Nothing was removed.");
+    }
     auto rank = [](const std::string& rel) {
         const std::string l = Narrow(Lower(Widen(rel)));
-        if (l == "setup.json") return 2;
-        const bool record = l == "manifest.json" || l == "uninstall.exe" || (l.size() > 11 && l.compare(0, 6, "packs/") == 0 && l.find('/', 6) == std::string::npos &&
-                                                     l.compare(l.size() - 5, 5, ".json") == 0);
-        return record ? 1 : 0;
+        return l == "setup.json" ? 2 : l == "install.cfg" || l == "uninstall.exe" ? 1 : 0;
     };
     std::stable_sort(files.begin(), files.end(), [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
     for (auto& rel : files) {

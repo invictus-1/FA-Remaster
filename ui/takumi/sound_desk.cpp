@@ -128,11 +128,13 @@ SoundDesk& SoundDesk::Of(const moho::Vfs* vfs, const std::string& work, const st
       d.sounds_[cue.key] = std::move(cue);
     }
   }
-  if (const std::string text = FileText(work + "/sounds.json"); !d.book_.Read(text) && !text.empty()) {
+  std::error_code none;
+  if (!d.book_.Read(FileText(work + "/sounds.json")) && std::filesystem::exists(work + "/sounds.json", none)) {
     // (a book that cannot be read, a slip of a hand in it: set aside, or the next change would write an empty one over it)
     std::error_code wrong;
     std::filesystem::copy_file(work + "/sounds.json", work + "/sounds.json.damaged", std::filesystem::copy_options::overwrite_existing, wrong);
-    Logf(LogLevel::Warning, "the sound desk: %s/sounds.json cannot be read: %s", work.c_str(), wrong ? "and could not be copied" : "a copy of it is kept as sounds.json.damaged");
+    d.noKeep_ = static_cast<bool>(wrong);
+    Logf(LogLevel::Warning, "the sound desk: %s/sounds.json cannot be read: %s", work.c_str(), wrong ? "no copy of it could be made, so nothing is kept of what is changed now" : "a copy of it is kept as sounds.json.damaged");
   }
   for (auto& [wave, w] : d.book_.waves)
     if (w.source.empty()) w.source = d.HashOf(wave);
@@ -198,6 +200,7 @@ bool SoundDesk::Changed(const Sound& s) const {
 // --- what is kept ---
 
 void SoundDesk::Keep() const {
+  if (noKeep_) return Logf(LogLevel::Warning, "the sound desk: the last change is not kept (sounds.json could not be read at the start)");
   const std::string file = work_ + "/sounds.json";
   {
     std::ofstream out(file + ".new", std::ios::binary);

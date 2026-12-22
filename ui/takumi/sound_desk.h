@@ -116,6 +116,7 @@ class SoundDesk {
   std::map<std::string, std::string> byWave_;  // a wave's first sound
   std::map<std::string, std::shared_ptr<const Samples>> layers_;  // read already
   moho::ui::sound::SoundBook book_;
+  bool noKeep_ = false;  // (sounds.json is there, cannot be read, and no copy of it could be made: never written over)
   std::vector<Step> undo_, redo_;
 };
 

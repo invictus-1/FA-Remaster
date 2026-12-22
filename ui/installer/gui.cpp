@@ -1264,8 +1264,11 @@ void PageDone(Draw& d) {
             rows.push_back({L"Settings", L"kept, not removed: " + Widen(a.uresult.settings_note), false});
         else
             rows.push_back({L"Settings", a.uresult.settings_removed ? L"removed" : L"kept in " + a.args.settings, !a.uresult.settings_removed});
-        if (!ok) rows.push_back({L"Problem", Widen(a.uresult.error), false});
         FactRows(d, 160, rows, t0);
+        if (!ok) {  // (whole sentences: over as many lines as they need)
+            const float y = 172 + 30.f * rows.size(), h = d.Height(Widen(a.uresult.error), F_Body, kR - kL);
+            d.Text(Widen(a.uresult.error), D2D1::RectF(kL, y, kR, y + h + 4), F_Body, C(kText));
+        }
         Primary(d, kIdUninstallClose, L"Close", Btn::Primary, true, 140);
         return;
     }
