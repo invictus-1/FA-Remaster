@@ -1617,8 +1617,10 @@ class World {
   std::unordered_map<uint64_t, std::vector<uint32_t>> treeGroups_;  // [treeground] the map's groups of trees by squares (indices into propsAtOpen_)
   bool treeGroupsListed_ = false;
   float LiftInGroup(float x, float z);
-  bool sculpted_ = false;  // [treeground] (SetHeights: the map tool has changed the ground)
-  float OpenLandHeight(float x, float z) const;  // LandHeight, on the map as it was when it opened (once sculpted: as it is)
+  // [treeground] the ground the map's trees stand on: as the map opened, with what SetHeights changed since (the map tool, a
+  // building over the overlay's slope), without what the game levelled (ChangeGround: it leaves its props where they were)
+  std::vector<uint16_t> treeHeights_;
+  float TreeLandHeight(float x, float z) const;  // LandHeight, by those
   uint32_t decalsAtOpen_ = 0;
   size_t depositsAtOpen_ = 0;
   bool heightsRestored_ = false;

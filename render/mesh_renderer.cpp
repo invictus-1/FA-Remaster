@@ -2393,15 +2393,16 @@ MeshRenderer::GroupFoot MeshRenderer::FootOf(const Mat4& world) const {
 }
 float MeshRenderer::LiftAt(const Vec4& at, const GroupFoot& foot) const { return (std::max(landAt(at.x, at.z), foot.least) - foot.ground) - (at.y - foot.y); }
 
-float MeshRenderer::LiftOfTree(const Model& m, const Mat4& world, float x, float z, float* off) const {
-  *off = 1e30f;
-  Vec4 nearest{};
+float MeshRenderer::TreeAt(const Model& m, const Mat4& world, float x, float z, Vec4* foot) const {
+  float off = 1e30f;
   for (const ModelBone& bone : m.bones) {
     const Vec4 at = world * Vec4{bone.position.x, 0, bone.position.z, 1};
     const float d = (at.x - x) * (at.x - x) + (at.z - z) * (at.z - z);
-    if (d < *off) *off = d, nearest = at;
+    if (d >= off) continue;
+    off = d;
+    if (foot) *foot = at;
   }
-  return landAt && *off < 1e30f ? LiftAt(nearest, FootOf(world)) : 0;
+  return off;
 }
 
 // [treeground] (mesh_renderer.h) The numbers of one group of trees where it stands, kept for as long as the map is open: a square
@@ -2485,7 +2486,7 @@ void MeshRenderer::UploadTreeGround() {
     d.data = texels.data();
     d.dataSize = texels.size() * sizeof(float);
     treeGround_ = device_->CreateTexture(d);
-    if (!treeGround_) treeGroundRows_ = 0;
+    if (!treeGround_) treeGroundRows_ = 0, treeGroundDirty_ = true;  // (no room on the card: tried again)
     if (before) device_->Destroy(before);
     return;
   }

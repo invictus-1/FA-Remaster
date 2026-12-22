@@ -113,9 +113,10 @@ class MeshRenderer {
   // thing where it was. Not in the ray tracing scene (its trees stay as the model has them).
   std::function<float(float, float)> landAt;
   float treesWade = -1e9f;  // (a tree whose group stands on the land wades at most: none of it goes down below this height)
-  // How far the tree of the group `m` at `world` whose trunk stands nearest to x, z is lifted, and how far off (squared) that is
-  // in `off` (what the game makes of a group broken up is lifted as it was in the group).
-  float LiftOfTree(const Model& m, const Mat4& world, float x, float z, float* off) const;
+  // How far off (squared) the trunk nearest to x, z of the group `m` at `world` is, and in `foot` where it stands; and how far the
+  // tree there is lifted (what the game makes of a group broken up is lifted as it was in the group: World::LiftInGroup).
+  float TreeAt(const Model& m, const Mat4& world, float x, float z, Vec4* foot) const;
+  float LiftOf(const Vec4& foot, const Mat4& world) const { return landAt ? LiftAt(foot, FootOf(world)) : 0; }
   // The scenery just added (Add) stands on a mirror image of the map: its trees on the ground of the map as if it stood at `world` there.
   void GroundAs(const Mat4& world) {
     if (landAt && !entries_.empty()) GroundTrees(&entries_.back(), world, true), culls_.back().radius = entries_.back().radius;

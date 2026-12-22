@@ -619,6 +619,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   }
   if (haveMap_) {  // [restart] (the map as opened, for RestartGame)
     heightsAtOpen_ = map.heights;
+    treeHeights_ = map.heights;  // [treeground]
     propsAtOpen_ = props_;
     decalsAtOpen_ = decals.LastAdded();
     depositsAtOpen_ = decals.Deposits().size();
@@ -666,6 +667,7 @@ void World::RestartGame() {
   // so by the next Begin (the height texture is written within a frame); the ray tracing scene's ground made again from them
   if (heightsAtOpen_.size() == map.heights.size()) {
     map.heights = heightsAtOpen_;
+    treeHeights_ = heightsAtOpen_;  // [treeground]
     heightsRestored_ = true;
   }
   lift.Reset();  // [lift]
@@ -2901,7 +2903,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (treesOnGround && haveMap_ && !legacyMap) {
     if (!meshes.landAt) {
       meshes.treesWade = map.water.present ? map.water.elevation - 0.5f : -1e9f;
-      meshes.landAt = [this](float x, float z) { return OpenLandHeight(x, z); };
+      meshes.landAt = [this](float x, float z) { return TreeLandHeight(x, z); };
     }
   } else {
     meshes.landAt = nullptr;
@@ -3369,7 +3371,7 @@ void World::ListSurroundProp(uint32_t slot, std::unordered_map<uint64_t, uint32_
   Vec3 centre;
   float radius;
   Sphere(placed.model, placed.world, &centre, &radius);
-  const float up = placed.model->treeGroup ? 8.0f : 0.0f;  // [treeground] (how far a tree of it may stand over or under the group)
+  const float up = treesOnGround && placed.model->treeGroup ? 8.0f : 0.0f;  // [treeground] (how far a tree of it may stand over or under the group)
   cell.lo = {std::min(cell.lo.x, centre.x - radius), std::min(cell.lo.y, centre.y - radius - up), std::min(cell.lo.z, centre.z - radius)};
   cell.hi = {std::max(cell.hi.x, centre.x + radius), std::max(cell.hi.y, centre.y + radius + up), std::max(cell.hi.z, centre.z + radius)};
   cell.props[SurroundLot(slot)].push_back(slot);
@@ -3589,6 +3591,13 @@ void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_
     if (props_[i].model && there(props_[i].world.m[0][3], props_[i].world.m[2][3])) standing.emplace_back(i, ground(props_[i].world.m[0][3], props_[i].world.m[2][3]));
   for (Figure& f : figures)
     if (there(f.position.x, f.position.z)) f.position.y -= ground(f.position.x, f.position.z);
+  if (treeHeights_.size() == map.heights.size())  // [treeground] (by as much: what the game levelled there stays out of it)
+    for (int z = z0; z <= z1; ++z)
+      for (int x = x0; x <= x1; ++x) {
+        const size_t at = static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x);
+        const int by = static_cast<int>(heights[static_cast<size_t>(z - z0) * across + static_cast<size_t>(x - x0)]) - map.heights[at];
+        treeHeights_[at] = static_cast<uint16_t>(std::clamp(treeHeights_[at] + by, 0, 65535));
+      }
   for (int z = z0; z <= z1; ++z)
     std::copy_n(heights.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(z - z0) * across), across,
                 map.heights.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(z) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(x0)));
@@ -3607,7 +3616,6 @@ void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_
   for (Figure& f : figures)
     if (there(f.position.x, f.position.z)) f.position.y += ground(f.position.x, f.position.z);
   // [treeground] (a group whose origin stood still may have trees on what moved)
-  sculpted_ = true;
   for (int cz = std::max((z0 - 24) / static_cast<int>(kPropCell), 0); cz < propCellsZ_ && cz * static_cast<int>(kPropCell) <= z1 + 24; ++cz)
     for (int cx = std::max((x0 - 24) / static_cast<int>(kPropCell), 0); cx < propCellsX_ && cx * static_cast<int>(kPropCell) <= x1 + 24; ++cx)
       propCells_[static_cast<size_t>(cz) * static_cast<size_t>(propCellsX_) + static_cast<size_t>(cx)].changed = true;
@@ -3759,12 +3767,12 @@ std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1,
   return found;
 }
 
-float World::OpenLandHeight(float x, float z) const {  // [treeground]
+float World::TreeLandHeight(float x, float z) const {  // [treeground]
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
-  if (sculpted_ || x < 0 || z < 0 || x > w || z > h || heightsAtOpen_.size() != map.heights.size()) return LandHeight(x, z);
+  if (x < 0 || z < 0 || x > w || z > h || treeHeights_.size() != map.heights.size()) return LandHeight(x, z);
   const int i = std::min(static_cast<int>(x), map.width - 1), j = std::min(static_cast<int>(z), map.height - 1);
   const float fx = x - static_cast<float>(i), fz = z - static_cast<float>(j);
-  const uint16_t* row = heightsAtOpen_.data() + static_cast<size_t>(j) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(i);
+  const uint16_t* row = treeHeights_.data() + static_cast<size_t>(j) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(i);
   const uint16_t* next = row + map.width + 1;
   return ((row[0] * (1 - fx) + row[1] * fx) * (1 - fz) + (next[0] * (1 - fx) + next[1] * fx) * fz) * map.heightScale;
 }
@@ -4283,19 +4291,30 @@ float World::LiftInGroup(float x, float z) {
         treeGroups_[key(static_cast<int>(std::floor(p.world.m[0][3] / kSquare)), static_cast<int>(std::floor(p.world.m[2][3] / kSquare)))].push_back(static_cast<uint32_t>(i));
     }
   }
-  float nearest = 0.05f * 0.05f, lift = 0;
+  float nearest = 0.05f * 0.05f;
+  const PlacedProp* of = nullptr;
   const int cx = static_cast<int>(std::floor(x / kSquare)), cz = static_cast<int>(std::floor(z / kSquare));
   for (int dz = -1; dz <= 1; ++dz)
     for (int dx = -1; dx <= 1; ++dx) {
       const auto groups = treeGroups_.find(key(cx + dx, cz + dz));
       if (groups == treeGroups_.end()) continue;
       for (uint32_t i : groups->second) {
-        float off = 0;
-        const float its = meshes.LiftOfTree(*propsAtOpen_[i].model, propsAtOpen_[i].world, x, z, &off);
-        if (off < nearest) nearest = off, lift = its;
+        const PlacedProp& p = propsAtOpen_[i];
+        Vec3 centre;
+        float radius;
+        Sphere(p.model, p.world, &centre, &radius);
+        if ((centre.x - x) * (centre.x - x) + (centre.z - z) * (centre.z - z) > radius * radius) continue;
+        if (const float off = meshes.TreeAt(*p.model, p.world, x, z, nullptr); off < nearest) nearest = off, of = &p;
       }
     }
-  return std::fabs(lift) < 0.02f ? 0 : lift;
+  if (!of) return 0;
+  Vec4 foot;
+  meshes.TreeAt(*of->model, of->world, x, z, &foot);
+  float up = meshes.LiftOf(foot, of->world);
+  // ([lift] the game made it on its own ground, and AddPropEvents has raised it by the overlay's where it stands; its group
+  // was by the overlay's under its origin)
+  if (lift.On()) up -= lift.Ground(x, z) - lift.Ground(of->world.m[0][3], of->world.m[2][3]);
+  return std::fabs(up) < 0.02f ? 0 : up;
 }
 
 void World::ApplyPropEvent(const FramePropEvent& e) {

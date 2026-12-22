@@ -445,11 +445,15 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
         }
     if (byPlace)
       for (size_t i = 0; i < own.size() && i < 256; ++i) {
-        float nearest = 1e30f;
-        for (size_t k = 0; k < skeleton.size() && k < 256; ++k) {
-          const float dx = skeleton[k].position.x - own[i].position.x, dz = skeleton[k].position.z - own[i].position.z, d = dx * dx + dz * dz;
-          if (d < nearest) nearest = d, to[i] = static_cast<uint8_t>(k);
-        }
+        auto off = [&](size_t k) {
+          const float dx = skeleton[k].position.x - own[i].position.x, dz = skeleton[k].position.z - own[i].position.z;
+          return dx * dx + dz * dz;
+        };
+        size_t of = to[i];  // (the bone of its name, where that stands there too)
+        if (skeleton[of].name == own[i].name && off(of) < 1e-4f) continue;
+        for (size_t k = 0; k < skeleton.size() && k < 256; ++k)
+          if (off(k) < off(of)) of = k;
+        to[i] = static_cast<uint8_t>(of);
       }
     renumbered.assign(vertices, static_cast<size_t>(vertexCount) * sizeof(ScmVertex));
     for (int64_t i = 0; i < vertexCount; ++i) {
