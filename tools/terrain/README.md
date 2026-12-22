@@ -30,7 +30,7 @@ Every step reads its own part of the settings. The steps 2 to 7 (not `shape`), `
 | 9 | `scenery` | Woods with edges and gaps, single trees, bushes, boulders below cliffs, stones in the rivers, rock set in the walls; `scenery.around` does the same outside the map | `src/decor.cpp` |
 | 10 | `game`, `around` | The map's files, and the land outside it for the renderer | `src/game.cpp`, `mapio/` |
 
-`level` ground and `ways` are promises: no later step carves them, but for a stream that crosses them as a shallow ford, and every run compares them with the finished map's own file (a point that is off is a fault, and so is ground that two places want more than 2 units apart; under that it gets the middle, and the run says so), says how deep streams cut into them on their way across (over 2.5 is a fault) and how many points of them the steps had moved and it brought back, and counts the squares on them that are too steep to cross (remarks). A plan needs a sea, on the map or in the land around it: the rivers run to it.
+`level` ground and `ways` are promises: no later step carves them, but for a stream that crosses them as a shallow ford, and every run compares them with the finished map's own file (a point that is off is a fault, and so is ground that two places want more than 2 units apart; under that it gets the middle, and the run says so), says how deep streams cut into them on their way across (over `streams.ford_at_most`, 1.7 units, is a fault) and how many points of them the steps had moved and it brought back, and counts the squares on them that are too steep to cross (remarks). A plan needs a sea, on the map or in the land around it: the rivers run to it.
 
 ## Words worth knowing
 

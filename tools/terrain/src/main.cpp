@@ -181,6 +181,7 @@ static int Run(int argc, char** argv) {
     name = g->Text("name", "TX_CORNER");
     making = BeginMap(out, name);
   }
+  const double fordMost = part("streams").In("ford_at_most", 1.7, 0.2, 6);  // how deep a stream may cut into kept ground on its way across
   land.beds.Read(root.Find("layers"), seed, land.turn);
   Area wide;
   const Json* outside = root.Find("around");
@@ -270,10 +271,10 @@ static int Run(int argc, char** argv) {
     const size_t off = land.NotAsked(made.heights, made.x0, made.z0, made.cells, &looked, &fords, &broken);  // (what the written file holds)
     std::printf("kept ground: %zu points asked for at two heights (by %.2f at most), %zu of %zu points of the map not as asked, %zu squares too steep to cross%s%s\n", disputed, double(disputedBy), off, looked, steep, broken.empty() ? "" : ":", broken.c_str());
     if (fords.points) std::printf("  note  streams cross it: %zu points in their fords and banks lie lower or higher than asked, by %.2f at most\n", fords.points, double(fords.deepest));
-    if (fords.deepest > 2.5f) std::printf("  FAULT  a stream cuts %.2f deep into it (2.5 at most)\n", double(fords.deepest));
+    if (fords.deepest > fordMost) std::printf("  FAULT  a stream cuts %.2f deep into it (streams.ford_at_most: %.2f)\n", double(fords.deepest), fordMost);
     if (land.brought) std::printf("  note  the steps had moved %zu points of it, by %.2f at most; they were brought back\n", land.brought, double(land.broughtBy));
     if (disputedBy > 2) std::printf("  FAULT  two places want the same ground at heights %.1f apart\n", double(disputedBy));  // (under that each gets it within 1 unit)
-    faults += (off > 0) + (disputedBy > 2) + (fords.deepest > 2.5f);
+    faults += (off > 0) + (disputedBy > 2) + (fords.deepest > fordMost);
     DecorateMap(scenery, seed, land, maps, made, making, name);  // (before the rivers: they are added to its file)
     WriteRivers(made.x0, made.z0, streams, rivers, land.water, folder, name);
     if (outside) WriteSurround(made, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);

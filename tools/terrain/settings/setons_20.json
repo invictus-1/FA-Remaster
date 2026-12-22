@@ -30,6 +30,8 @@
   "crags": {"ledges": 0.95, "push": 1.8},
   "moving_water": {"steps": 1000, "storms": 4, "no_pits": true, "gather": 1.3, "least": 0.02, "flat": 0.02, "level": 0.8, "take_rock": 0.05, "between": {"rounds": 6, "steep_soft": 2, "steep_hard": 6}},
   "gravity_after": {"rounds": 10, "steep_soft": 2.5, "steep_hard": 8},
+  // One stream runs through the edge of a way 1.95 deep: more than usual, checked in play (eight armies, 30 minutes). A map of your own keeps to 1.7.
+  "streams": {"ford_at_most": 2.0},
   "coast": {},
   "ground": {"snow_from": 105, "dry": 0.62, "arms": 0.9, "bands": 0.5},
   "scenery": {"around": {"reach": 400, "woods": {"fill": 0.04, "singles": 0.004, "bushes": 0, "undergrowth": 0}, "stones": {"on": false}, "rockfall": {"smallest": 0.9, "amount": 0.05}}},
