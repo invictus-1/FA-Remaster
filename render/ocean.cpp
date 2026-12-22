@@ -902,7 +902,7 @@ void Ocean::Update(const Camera& camera, const View& view, gfx::Texture heights,
     for (size_t i = 0; i < kept; ++i) {
       const Hull& h = hulls_[i];
       float* row = constants_.hulls[i * 3];  // (its three rows, one after the other)
-      const float rows[12] = {h.x, h.z, h.fx, h.fz, h.halfLength, h.halfBeam, h.speed, 0, h.waterline, h.slopeX, h.slopeZ, 0};
+      const float rows[12] = {h.x, h.z, h.fx, h.fz, h.halfLength, h.halfBeam, h.speed, h.low, h.waterline, h.slopeX, h.slopeZ, 0};
       std::memcpy(row, rows, sizeof rows);
     }
     hullCount_ = static_cast<int>(kept);
@@ -1236,10 +1236,10 @@ void Ocean::KeepBobWaves() {
   if (++bobSerial_ == 0) ++bobSerial_;  // [zoomhitch] (the sums kept are of the waves before: 0 is no slot's)
 }
 
-void Ocean::AddHull(float x, float z, float forwardX, float forwardZ, float halfLength, float halfBeam, float speed, const Bob& bob) {
+void Ocean::AddHull(float x, float z, float forwardX, float forwardZ, float halfLength, float halfBeam, float speed, const Bob& bob, float low) {
   const float l = std::sqrt(forwardX * forwardX + forwardZ * forwardZ);
   if (!Riding() || l < 1e-5f || halfLength <= 0 || halfBeam <= 0) return;
-  hulls_.push_back({x, z, forwardX / l, forwardZ / l, halfLength, halfBeam, speed, level_ + bob.rise, bob.slopeX, bob.slopeZ, 0});
+  hulls_.push_back({x, z, forwardX / l, forwardZ / l, halfLength, halfBeam, speed, level_ + bob.rise, bob.slopeX, bob.slopeZ, 0, low});
 }
 
 float Ocean::BobShare(float x, float z) const {
