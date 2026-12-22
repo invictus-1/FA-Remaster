@@ -7147,7 +7147,7 @@ float GameSession::SurfaceHeight(float x, float z) const {
 }
 
 sound::PlaceMap GameSession::SoundMap() const {
-  if (heights_.empty()) return {};
+  if (!sim_ || heights_.empty()) return {};  // (no game, or left: open land)
   return {heights_.data(), heightsW_, heightsH_, heightsScale_, heightsWater_, heightsWaterY_};
 }
 

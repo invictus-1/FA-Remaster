@@ -409,6 +409,8 @@ int l_SoundMeasure(lua_State* L) {
   s->WaitForTouches();
   std::vector<int16_t> out(static_cast<size_t>(frames) * 2);
   s->mixer().Mix(out.data(), frames);
+  static int16_t before[4] = {0, 0, 0, 0};  // (the last two frames of the call before: a click between two calls counts)
+  auto at = [&out](size_t i) { return (i < 4 ? before[i] : out[i - 4]) / 32767.0; };
   double sum[2] = {0, 0}, high = 0, low[2] = {0, 0}, jump = 0;
   for (size_t i = 0; i < out.size(); ++i) {
     const size_t ear = i & 1;
@@ -416,8 +418,9 @@ int l_SoundMeasure(lua_State* L) {
     sum[ear] += v * v;
     low[ear] += (v - low[ear]) * 0.325;  // (one pole at 3 kHz)
     high += (v - low[ear]) * (v - low[ear]);
-    if (i >= 4) jump = std::max(jump, std::fabs(v - 2 * out[i - 2] / 32767.0 + out[i - 4] / 32767.0));
+    jump = std::max(jump, std::fabs(v - 2 * at(i + 2) + at(i)));
   }
+  std::copy(out.end() - 4, out.end(), before);
   lua_newtable(L);
   for (const auto& [name, value] : {std::pair{"left", std::sqrt(sum[0] / frames)}, {"right", std::sqrt(sum[1] / frames)}, {"jump", jump}, {"high", std::sqrt(high / std::max(1e-12, sum[0] + sum[1]))}}) {
     lua_pushstring(L, name);

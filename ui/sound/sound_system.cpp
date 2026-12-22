@@ -458,7 +458,7 @@ VoicePlace SoundSystem::PlaceOf(const float position[3], bool runs) const {
   VoicePlace place = EchoesOf(MeasurePlace(map, position), position, eye_, [this](const float at[3]) { return SideOf(at); });
   place.under = UnderWater(map, position);
   if (runs || place.under > 0) place.count = 0;
-  place.room *= (runs ? 0.5f : 1.0f) * (1 - 0.6f * place.under);
+  if (runs) place.room *= 0.5f;
   return place;
 }
 
@@ -758,6 +758,7 @@ void SoundSystem::StopWorld() {
   for (auto& entry : placed_) Stop(entry.first, true);
   placed_.clear();
   loops_.clear(), loopCues_.clear();
+  mixer_.HushPlace();
   goneLoops_ = 0;  // (no running sound is left: the most ever counted stays, for the tests)
   listening_ = false;
   worldOn_ = true;  // (a world ended: the next one's sounds are on, whatever a score screen switched off)

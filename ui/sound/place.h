@@ -68,6 +68,8 @@ class PlaceMixer {
   PlaceMixer();
   void SetRoom(const Room& room) { target_ = room; }
   void SetOn(bool on) { on_ = on; }
+  // What is still on its way fades out over a tenth of a second (all sounds stopped, a game left).
+  void Hush() { hush_ = !empty_; }
   // False once it is off and has faded out: the mixer's old way holds.
   bool Active() const { return on_ || level_ > 0; }
   void Begin(int frames);
@@ -95,6 +97,7 @@ class PlaceMixer {
     float dull = 0, gain = 1;
   };
   void SetLines();
+  void Clear();
   std::vector<float> world_, water_, send_;  // this piece's: in the air, under water (stereo), what goes into the reverb
   std::array<std::vector<float>, 2> echo_;   // what is on its way back (stereo rings): from near, from far
   size_t at_ = 0;                            // the rings' now
@@ -104,7 +107,7 @@ class PlaceMixer {
   std::array<Line, 2> smear_;
   Room room_, target_;
   std::array<float, 8> dulled_{};
-  bool on_ = false;
+  bool on_ = false, hush_ = false;
   float level_ = 0;    // of all that is added here: up and down over a tenth of a second
   int64_t quiet_ = 0;  // frames since anything came in
   bool empty_ = true;  // nothing in the rings and lines

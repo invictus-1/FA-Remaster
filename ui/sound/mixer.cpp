@@ -165,6 +165,7 @@ void Mixer::StopAll() {
   std::lock_guard<std::mutex> lock(mutex_);
   for (Voice& v : voices_) v.fadeStep = 1.0f / (kRate * 0.005f);
   EraseIf([](const Voice& v) { return !v.started || v.delay > 0; });
+  place_.Hush();
 }
 
 void Mixer::Place(int voice, float left, float right) {
@@ -192,9 +193,13 @@ void Mixer::SetRoom(const Room& room) {
 void Mixer::SetVoicePlace(int voice, const VoicePlace& place) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (Voice* v = Find(voice)) {
-    if (!v->started) v->roomNow = place.room, v->underNow = place.under;  // (one that sounds already is brought there)
+    if (!v->started) v->roomNow = place.room * (1 - 0.6f * place.under), v->underNow = place.under;  // (one that sounds already is brought there)
     v->world = true, v->place = place;
   }
+}
+void Mixer::HushPlace() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  place_.Hush();
 }
 bool Mixer::PlaceActive() {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -308,7 +313,9 @@ void Mixer::MixPiece(int16_t* out, int frames) {
       v.delay -= wait;
       at = static_cast<int>(wait);
     }
-    const bool apart = place && v.world;  // (it goes through the place's echo: worked out by itself, then handed over)
+    // (through the place's echo: worked out by itself, then handed over; one placed nowhere, a number that is none, not: it
+    // would stay in the reverb)
+    const bool apart = place && v.world && std::isfinite(v.left + v.right);
     const int from = at;
     if (apart) one_.assign(static_cast<size_t>(frames) * 2, 0.0f);
     float* const to = apart ? one_.data() : sum_.data();

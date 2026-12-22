@@ -17,8 +17,10 @@ float Smooth(float x, float from, float to) {
 // --- SET BY MEASURE AND FOR CHRIS'S EAR: every number of the look of it is here ---
 constexpr int kRays = 16;
 constexpr float kReach = 260;             // how far a wall is looked for (units)
-constexpr float kSlope[2] = {0.06f, 0.35f};  // how steeply it stands over the place: from nothing to a whole wall
-constexpr float kRise[2] = {3, 12};       // and how high (units): the ground's small waves are no walls
+constexpr float kSlope[2] = {0.03f, 0.18f};  // how steeply it stands over the place: from nothing to a whole wall
+constexpr float kRise[2] = {2, 8};        // and how high (units): the ground's small waves are no walls
+constexpr float kClosed = 0.5f;           // walls on this share of all sides: a valley as closed as the game's maps have them
+                                          // (measured on nine: the land's half lies under 0.15, its most closed tenth over 0.4)
 constexpr float kSpeed = 140;             // units a second an echo travels: a valley's far side answers after half a second
 constexpr float kSoonest = 0.07f, kLatest = 1.6f;  // seconds
 constexpr float kEcho = 0.55f;            // a whole wall's echo beside the sound itself, before its way takes from it
@@ -31,6 +33,8 @@ constexpr float kDeepGain = 1.35f, kMuffledGain = 0.85f;
 
 constexpr std::array<size_t, 8> kLines = {1447, 1811, 2203, 2731, 3301, 3989, 4621, 5503};
 constexpr std::array<size_t, 2> kSmear = {211, 557};
+constexpr float kTiny = 1e-18f;  // added to what the filters take: a sound dying away never comes to numbers too small for
+                                 // the processor's quick way
 constexpr size_t kRing = size_t{1} << 17;  // 2.7 s: the latest echo and a piece
 
 float OnePole(float hz) { return 1 - std::exp(-2 * kPi * hz / kRate); }
@@ -38,13 +42,14 @@ float OnePole(float hz) { return 1 - std::exp(-2 * kPi * hz / kRate); }
 }  // namespace
 
 float GroundAt(const PlaceMap& m, float x, float z) {
+  if (!std::isfinite(x) || !std::isfinite(z)) return 0;
   const int ix = std::clamp(static_cast<int>(std::lround(std::clamp(x, -1e6f, 1e6f))), 0, m.width);
   const int iz = std::clamp(static_cast<int>(std::lround(std::clamp(z, -1e6f, 1e6f))), 0, m.height);
   return m.raw[static_cast<size_t>(iz) * static_cast<size_t>(m.width + 1) + static_cast<size_t>(ix)] * m.scale;
 }
 
 float UnderWater(const PlaceMap& m, const float p[3]) {
-  if (!m.raw || !m.hasWater || p[1] >= m.water || GroundAt(m, p[0], p[2]) >= m.water) return 0;
+  if (!m.raw || !m.hasWater || !(p[1] < m.water) || GroundAt(m, p[0], p[2]) >= m.water) return 0;
   return Smooth(m.water - p[1], 0, 0.5f);
 }
 
@@ -96,7 +101,7 @@ PlaceEcho MeasurePlace(const PlaceMap& m, const float p[3]) {
 VoicePlace EchoesOf(const PlaceEcho& place, const float s[3], const float e[3], const std::function<float(const float[3])>& side) {
   auto apart = [](const float a[3], const float b[3]) { return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); };
   VoicePlace v;
-  v.room = 0.3f + 0.7f * place.closed;
+  v.room = 0.4f + 0.6f * std::min(1.0f, place.closed / kClosed);
   for (int i = 0; i < place.count; ++i) {
     const PlaceEcho::Wall& wall = place.walls[static_cast<size_t>(i)];
     const float way = std::max(0.0f, apart(s, wall.position) + apart(wall.position, e) - apart(s, e));  // (how much longer than the straight one)
@@ -112,7 +117,7 @@ VoicePlace EchoesOf(const PlaceEcho& place, const float s[3], const float e[3], 
 
 Room RoomOf(const PlaceEcho& place, float under) {
   Room r;
-  const float c = std::sqrt(std::clamp(place.closed, 0.0f, 1.0f));  // (a few walls already make a valley)
+  const float c = std::sqrt(std::clamp(place.closed / kClosed, 0.0f, 1.0f));
   r.level = 0.16f + 0.29f * c - 0.04f * place.sea;
   r.seconds = 0.9f + 2.0f * c + 0.6f * place.sea * (1 - c);
   r.tone = 2200 + 1800 * c;
@@ -160,9 +165,10 @@ void PlaceMixer::Add(const float* voice, int from, int to, const VoicePlace& pla
   }
   *underNow = place.under;
   float room = *roomNow;
-  const float roomStep = (place.room - room) * by;
+  const float roomTo = place.room * (1 - 0.6f * place.under);  // (what is under water reaches the hills less)
+  const float roomStep = (roomTo - room) * by;
   for (int i = from; i < to; ++i, room += roomStep) send_[static_cast<size_t>(i)] += (voice[i * 2] + voice[i * 2 + 1]) * room;
-  *roomNow = place.room;
+  *roomNow = roomTo;
   for (int t = 0; t < place.count; ++t) {
     const VoicePlace::Tap& tap = place.taps[static_cast<size_t>(t)];
     float* ring = echo_[tap.far ? 1 : 0].data();
@@ -189,17 +195,19 @@ void PlaceMixer::SetLines() {
   }
 }
 
+void PlaceMixer::Clear() {
+  for (auto& ring : echo_) std::fill(ring.begin(), ring.end(), 0.0f);
+  for (Line& line : lines_) std::fill(line.ring.begin(), line.ring.end(), 0.0f);
+  for (Line& line : smear_) std::fill(line.ring.begin(), line.ring.end(), 0.0f);
+  for (LowPass* f : {&echoTone_[0], &echoTone_[1], &deep_, &muffled_}) f->s1[0] = f->s1[1] = f->s2[0] = f->s2[1] = 0;
+  dulled_.fill(0);
+  empty_ = true, hush_ = false;
+}
+
 void PlaceMixer::Finish(float* sum, int frames) {
   // Once nothing has come in for longer than an echo and the reverb last, there is nothing to work out.
   quiet_ += frames;
-  if (!empty_ && quiet_ > static_cast<int64_t>((kLatest + 2 * room_.seconds) * kRate)) {
-    for (auto& ring : echo_) std::fill(ring.begin(), ring.end(), 0.0f);
-    for (Line& line : lines_) std::fill(line.ring.begin(), line.ring.end(), 0.0f);
-    for (Line& line : smear_) std::fill(line.ring.begin(), line.ring.end(), 0.0f);
-    for (LowPass* f : {&echoTone_[0], &echoTone_[1], &deep_, &muffled_}) f->s1[0] = f->s1[1] = f->s2[0] = f->s2[1] = 0;
-    dulled_.fill(0);
-    empty_ = true;
-  }
+  if (!empty_ && quiet_ > static_cast<int64_t>((kLatest + 2 * room_.seconds) * kRate)) Clear();
   if (empty_) {
     room_ = target_, level_ = on_ ? 1.0f : 0.0f;
     SetLines();
@@ -216,18 +224,17 @@ void PlaceMixer::Finish(float* sum, int frames) {
     for (int i = begin; i < std::min(frames, begin + kStep); ++i) {
       const size_t k = static_cast<size_t>(i) * 2;
       room_.under += std::clamp(target_.under - room_.under, -dive, dive);
-      level_ = std::clamp(level_ + (on_ ? fade : -fade), 0.0f, 1.0f);
+      level_ = std::clamp(level_ + (on_ && !hush_ ? fade : -fade), 0.0f, 1.0f);
       // The echoes that arrive now.
       float back[2] = {0, 0};
       for (size_t r = 0; r < 2; ++r) {
         float* ring = echo_[r].data() + at_ * 2;
-        for (int ear = 0; ear < 2; ++ear) back[ear] += echoTone_[r](ear, ring[ear]), ring[ear] = 0;
+        for (int ear = 0; ear < 2; ++ear) back[ear] += echoTone_[r](ear, ring[ear] + kTiny), ring[ear] = 0;
       }
       at_ = (at_ + 1) & (kRing - 1);
       // The reverb: eight lines, each fed by all of them (the matrix 1 - 2/8, which neither adds nor takes), a little duller and
-      // softer each time round. (The small constant: a sound dying away never comes to numbers too small for the processor's
-      // quick way.)
-      float in = send_[static_cast<size_t>(i)] + (back[0] + back[1]) * kIntoRoom + 1e-18f;
+      // softer each time round.
+      float in = send_[static_cast<size_t>(i)] + (back[0] + back[1]) * kIntoRoom + kTiny;
       for (Line& s : smear_) {
         float& held = s.ring[s.at];
         const float v = in + held * 0.6f;
@@ -248,14 +255,15 @@ void PlaceMixer::Finish(float* sum, int frames) {
       for (int ear = 0; ear < 2; ++ear) {
         const size_t e = static_cast<size_t>(ear);
         // A sound under water heard from above is muffled; the listener under water too, it is heard as the others there are.
-        const float w = water_[k + e], held = muffled_(ear, w) * kMuffledGain;
+        const float w = water_[k + e], held = muffled_(ear, w + kTiny) * kMuffledGain;
         const float dry = world_[k + e] + held + (w - held) * std::max(room_.under, 1 - level_);
         const float wet = dry + (back[ear] + room[ear]) * level_;
-        const float deep = deep_(ear, wet) * kDeepGain;
+        const float deep = deep_(ear, wet + kTiny) * kDeepGain;
         sum[k + e] += wet + (deep - wet) * room_.under * level_;
       }
     }
   }
+  if (level_ == 0 && (!on_ || hush_)) Clear();  // (faded out: what was still on its way is not heard at the next start)
 }
 
 }  // namespace moho::ui::sound

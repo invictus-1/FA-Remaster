@@ -1,7 +1,7 @@
--- The echo of the place (sound/place.h; the Sound tab's Echo of the Place, docs/ui-options-layout.md): off at first and then nothing
--- is measured or added; the places' measure over made-up maps; a shot's echo comes back when and from where it should; long in a
+-- The echo of the place (sound/place.h; the Sound tab's Echo of the Place, docs/ui-options-layout.md): off at first (that then every
+-- sample is as before: sound_trace.lua); the places' measure over made-up maps; a shot's echo comes back when and from where it should; long in a
 -- valley, short on open land; dull under water, from a sound under water too; the interface's sounds as before; nothing clicks when
--- the place changes.
+-- the place changes or it is switched; an echo under way when it is switched off, or all is stopped, is not heard later.
 --   moho64ui --init <init.lua> --stage frontend --no-world --lua ui/tests/sound_place.lua --frames 600
 local failed = 0
 local function check(what, got, want)
@@ -98,7 +98,7 @@ ForkThread(function()
     moho64ui_SoundMix(3000)
     local wall = Shot(256, 10, 256, 40)
     local left, right = 0, 0
-    for i = 12, 16 do left, right = left + wall[i].left ^ 2, right + wall[i].right ^ 2 end
+    for i = 12, 16 do left, right = left + wall[i].left * wall[i].left, right + wall[i].right * wall[i].right end
     LOG(string.format("TEST note: a wall in the east, 550-800 ms: right over left %.1f dB", 10 * math.log10(right / left)))
     check("a wall in the east answers from the right", right > left * 1.5, true)
     Quiet()
@@ -133,18 +133,45 @@ ForkThread(function()
         moho64ui_SoundMix(400)  -- (past the shot itself: what follows is soft, a click would stand out)
         local most = 0
         for i = 1, 60 do
-            if change then
+            if change == 'switch' then
+                row.set('remaster_place_echo', math.mod(math.floor(i / 8), 2) == 0 and 'on' or 'off', false)
+                WaitFrames(2)
+            elseif change then
                 moho64ui_SoundGround(({'valley', 'sea', 'plain'})[math.mod(i, 3) + 1])
                 Listen(math.mod(i, 4) == 0 and 20 or 60)
             end
             most = math.max(most, moho64ui_SoundMeasure(20).jump)
         end
+        if change == 'switch' then row.set('remaster_place_echo', 'on', false) WaitFrames(2) end
         Quiet()
         return most
     end
-    local still, moving = Changing(false), Changing(true)
-    LOG(string.format("TEST note: the sharpest bend: still %.6f, the place changing %.6f", still, moving))
-    check("nothing clicks when the place changes", moving < still * 2 + 0.002, true)
+    local still, moving, switched = Changing(false), Changing(true), Changing('switch')
+    LOG(string.format("TEST note: the sharpest bend: still %.6f, the place changing %.6f, switched off and on %.6f", still, moving, switched))
+    check("nothing clicks when the place changes", moving < still * 1.5 + 0.0003, true)
+    check("nor when it is switched", switched < still * 1.5 + 0.0003, true)
+
+    -- an echo still under way when it is switched off, or when all is stopped, is gone
+    moho64ui_SoundGround('valley', 40, 80)
+    Listen()
+    Quiet()
+    moho64ui_SoundAt(shot[1], shot[2], 256, 10, 256)
+    moho64ui_SoundMix(150)
+    row.set('remaster_place_echo', 'off', false)
+    WaitFrames(2)
+    moho64ui_SoundMix(400)
+    StopAllSounds()
+    moho64ui_SoundMix(200)
+    row.set('remaster_place_echo', 'on', false)
+    WaitFrames(2)
+    local late = moho64ui_SoundMeasure(1500)
+    check("switched off and on again: no echo of before", late.left + late.right < 0.00002, true)
+    moho64ui_SoundAt(shot[1], shot[2], 256, 10, 256)
+    moho64ui_SoundMix(150)
+    StopAllSounds()
+    moho64ui_SoundMix(150)
+    late = moho64ui_SoundMeasure(1500)
+    check("all stopped: the echo with it", late.left + late.right < 0.00002, true)
 
     -- the lists of calls by chance, with the echo over a valley: nothing breaks, and the same samples each time
     moho64ui_SoundGround('valley', 40, 80)

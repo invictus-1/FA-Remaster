@@ -132,6 +132,7 @@ class Mixer {
   void SetRoom(const Room& room);
   void SetVoicePlace(int voice, const VoicePlace& place);
   bool PlaceActive();
+  void HushPlace();  // the echoes on their way fade out (StopAll does it too)
   // How many voices are gone since the mixer began: unchanged, every voice that was alive still is.
   uint64_t Gone() const { return gone_.load(std::memory_order_acquire); }
   // Of sounds kept by their voices' numbers, those with no voice left are taken out (under one lock).
