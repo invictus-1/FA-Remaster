@@ -1103,6 +1103,27 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
     return head;
 }
 
+// Clears the work folder at a run's end. The backups go first, then the journal, the marker last, and the last two only
+// when nothing else is left: a file somebody still holds (the old program while it runs, a virus scanner) then stays with
+// the marker and the journal's "complete" beside it, and the next run knows the folder and clears it. (Until 12-22 the
+// marker went first, and such a folder could never be updated or uninstalled again.) False: something stayed.
+bool ClearWork(const std::wstring& work) {
+    if (!IsDir(work)) return true;
+    bool all = true;
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileExW(Join(work, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+    if (f != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring n = fd.cFileName;
+            if (n == L"." || n == L".." || Lower(n) == L"journal" || Lower(n) == Lower(std::wstring(kWorkMarker))) continue;
+            if (!RemoveTree(Join(work, n))) { all = false; Log("the work folder: %s is still held by another program", Narrow(n).c_str()); }
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    return all && RemoveTree(Join(work, L"journal")) && RemoveTree(Join(work, kWorkMarker)) && RemoveTree(work);
+}
+const char* const kStillHeld = "a file an earlier run replaced is still held by another program: close FA Remastered (or wait a moment, if a virus scanner is at work) and try again";
+
 // Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops.
 bool RecoverWork(const std::wstring& target, std::string& note) {
     const std::wstring work = Join(target, kWorkName);
@@ -1113,6 +1134,8 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         note = "a " + std::string(wf.dir ? "link or junction" : "file") + " named " + Narrow(LeafName(work)) + " is in the way (not the setup's own work folder)";
         return false;
     }
+    // (an empty one: the power went between the marker's end and the folder's)
+    if (!IsFile(Join(work, kWorkMarker)) && RemoveDirectoryW(work.c_str())) return true;
     if (!IsFile(Join(work, kWorkMarker))) {
         note = "a folder " + Narrow(work) + " that is not the setup's own is in the way";
         return false;
@@ -1120,7 +1143,7 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
     const std::wstring jpath = Join(work, L"journal");
     std::string text;
     if (!IsFile(jpath)) {
-        RemoveTree(work);
+        if (!ClearWork(work)) { note = kStillHeld; return false; }
         note = "the files an earlier run left before it began to put files in place were cleared";
         Log("recovery: %s", note.c_str());
         return true;
@@ -1134,7 +1157,7 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         return false;
     }
     if (complete) {
-        RemoveTree(work);
+        if (!ClearWork(work)) { note = kStillHeld; return false; }
         note = "an earlier run had finished putting its files in place: its backups were removed";
         Log("recovery: %s", note.c_str());
         return true;
@@ -1197,7 +1220,7 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         Log("recovery FAILED: %s", note.c_str());
         return false;
     }
-    RemoveTree(work);
+    if (!ClearWork(work)) { note = kStillHeld; return false; }
     note = "an earlier run stopped while putting files in place: it was rolled back to the install before it (" + std::to_string(undone) + " steps undone)";
     Log("recovery: %s", note.c_str());
     return true;
@@ -1739,6 +1762,13 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
     if (free < need + (16u << 20))
         return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(need) + ".");
+    // The game, or a tool of it, running from this folder: nothing is begun (its files could be renamed, never cleared).
+    for (auto& it : items) {
+        if (it.no_place || !IsFile(it.dest) || Lower(FullPath(it.dest)) == Lower(FullPath(ExePath()))) continue;  // (this setup itself, as uninstall.exe)
+        const std::string low = Narrow(Lower(it.dest));
+        if (low.size() > 4 && (low.compare(low.size() - 4, 4, ".exe") == 0 || low.compare(low.size() - 4, 4, ".dll") == 0) && RunsNow(it.dest))
+            return fail(kExitFailed, "FA Remastered is running from this folder (" + it.rel + "): close it and try again. Nothing was changed.");
+    }
     prog.total = need;
     Log("plan: %zu items, %s to write, %s free; %llu earlier file(s) to remove, %llu foreign file(s) replaced",
         items.size(), HumanBytes(need).c_str(), HumanBytes(free).c_str(),
@@ -1760,7 +1790,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         return fail(kExitFailed, "The folder " + Narrow(target) + " cannot be made or written to (error " + std::to_string(GetLastError()) + ").");
     }
     SetFileAttributesW(work.c_str(), FILE_ATTRIBUTE_HIDDEN);
-    if (!lock.TakeFile(target)) { RemoveTree(work); return fail(kExitBusy, kBusy); }
+    if (!lock.TakeFile(target)) { ClearWork(work); return fail(kExitBusy, kBusy); }
     Journal journal;
     // The commit's steps as they were done (k from 1): which item, backup or place. A rollback undoes exactly these,
     // newest first, and writes "undone" for each one it undid; a step it cannot undo keeps its record for the next run.
@@ -1791,7 +1821,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             else restored = false;
         }
         journal.Close();
-        if (restored) RemoveTree(work);
+        if (restored) ClearWork(work);
         lock.Release();  // (its file goes with it, so that a folder this run made can go too)
         for (auto it = made.rbegin(); it != made.rend(); ++it) RemoveDirectoryW(it->c_str());
         Log("rollback %s: the folder is as before the run", restored ? "complete" : "INCOMPLETE");
@@ -1937,6 +1967,9 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             }
             if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
         }
+        // (the setup's own records, setup.json among them, on the disk before they take their place: an empty one after a
+        // power cut would leave a folder nobody knows as an install)
+        if (ok && it.kind == Item::Generated && !FlushFileBuffers(out)) { ok = false; write_failed = true; write_error = GetLastError(); }
         CloseHandle(out);
         it.placed = false;
         if (!ok && prog.cancel && why.empty() && !write_failed) { cancelled = true; break; }
@@ -2045,7 +2078,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     prog.phase = 3;
     journal.Line("complete", true);
     journal.Close();
-    RemoveTree(work);
+    if (!ClearWork(work)) Log("the install is complete; the rest of its work folder is cleared by the next run");
     for (auto& it : items) {
         if (it.kind != Item::Remove) continue;
         for (std::wstring d = Parent(it.dest); IsInside(d, target) && Lower(d) != Lower(target); d = Parent(d))
@@ -2211,7 +2244,26 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     std::set<std::wstring> dirs;
     std::vector<std::string> stuck;
     std::map<std::wstring, bool> inside;  // folder -> it really lies in the install folder (asked once per folder)
+    // The game, or a tool of it, running from this folder: nothing is begun.
     for (auto& rel : files) {
+        std::wstring p = Join(target, Widen(rel)), low = Lower(p);
+        if (low.size() < 4 || (low.compare(low.size() - 4, 4, L".exe") != 0 && low.compare(low.size() - 4, 4, L".dll") != 0)) continue;
+        if (Lower(FullPath(p)) != self && PathSafe(p, target, inside) && IsFile(p) && RunsNow(p))
+            return fail("FA Remastered is running (" + rel + "): close it and try again. Nothing was removed.");
+    }
+    // The records that say what is ours go last, setup.json the very last, and only when every other file has gone: with a
+    // file still held by another program the folder stays an install, and uninstalling (or installing) again finishes it.
+    // (Until 12-22 the records went with the rest, and such a folder could be neither uninstalled nor installed into.)
+    auto rank = [](const std::string& rel) {
+        const std::string l = Narrow(Lower(Widen(rel)));
+        if (l == "setup.json") return 2;
+        const bool record = l == "manifest.json" || l == "uninstall.exe" || (l.size() > 11 && l.compare(0, 6, "packs/") == 0 && l.find('/', 6) == std::string::npos &&
+                                                     l.compare(l.size() - 5, 5, ".json") == 0);
+        return record ? 1 : 0;
+    };
+    std::stable_sort(files.begin(), files.end(), [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
+    for (auto& rel : files) {
+        if (!stuck.empty() && rank(rel) > 0) break;
         std::wstring p = Join(target, Widen(rel));
         prog.SetItem(rel);
         prog.done++;
@@ -2229,6 +2281,11 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
         if (DeleteFileW(p.c_str())) ++r.removed;
         else stuck.push_back(rel);
+    }
+    if (!stuck.empty()) {
+        r.self_delete = false;  // (uninstall.exe stays too, for the next try)
+        return fail(std::to_string(stuck.size()) + " file(s) are held by another program, the first " + stuck[0] +
+                    ". Close FA Remastered (or wait a moment, if a virus scanner is at work) and remove it again: the rest goes then.");
     }
     // The setup's own downloads (packs\download, known by its marker): its part files and partial files go too.
     {
@@ -2347,8 +2404,6 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         (unsigned long long)r.missing, (unsigned long long)r.left, (unsigned long long)r.ignored, r.ignored == 1 ? "y" : "ies",
         r.settings_note.empty() ? "" : ("; the settings folder was kept: " + r.settings_note).c_str());
     prog.phase = 5;
-    if (!stuck.empty())
-        return fail(std::to_string(stuck.size()) + " file(s) could not be removed (in use?), the first " + stuck[0] + ".");
     return r;
 }
 

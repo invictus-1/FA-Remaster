@@ -2318,6 +2318,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2414,6 +2415,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2592,6 +2594,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   aheadable_ = false;
   playData_ = std::move(*data);
   play_.reset();
@@ -2930,6 +2933,7 @@ bool GameSession::LaunchSaved(lua_State* L, std::string* why) {
   proofOn_ = false;  // (the replay proof's file begins with the game's first beat)
   proofOffWhy_ = "a saved game was loaded";
   LogTallyClear();
+  tallyKept_ = false;
   aheadable_ = false;
   playData_.clear();
   play_.reset();

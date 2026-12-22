@@ -123,6 +123,21 @@ ForkThread(function()
         check("in the folder screenshots, by date and time; the line has no more of the path", string.find(path, "^screenshots/screen_%d%d%d%d%-%d%d%-%d%d_%d%d%-%d%d%-%d%d%.png$") ~= nil, true)
         LOG("TEST note: " .. png.bytes .. " bytes")
     end
+    -- a photo and a screen shot at nearly the same time: both are kept, one after the other (the renderer's read,
+    -- 2026-12-22: the photo done while the screen shot was still being written ended the program)
+    for frames = 0, 5 do
+        said = {}
+        ConExecute("remaster_photo")
+        if frames > 0 then WaitFrames(frames) end
+        ConExecute("Dump_Frame")
+        waited = 0
+        while not (heard("Photo saved") and heard("Screenshot saved")) and not heard("could not") and waited < 20 do
+            WaitSeconds(0.1)
+            waited = waited + 0.1
+        end
+        check("a photo, a screen shot " .. frames .. " frame(s) later: both saved", (heard("Photo saved") and heard("Screenshot saved")) ~= false, true)
+        for _, one in said do LOG("TEST note: " .. one) end
+    end
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()
 end)

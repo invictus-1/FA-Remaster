@@ -9,6 +9,7 @@
 
 #include "../../render/bp_reader.h"
 #include "../../render/maptool/map_units.h"
+#include "core/log.h"
 #include "core/vfs.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -127,7 +128,12 @@ SoundDesk& SoundDesk::Of(const moho::Vfs* vfs, const std::string& work, const st
       d.sounds_[cue.key] = std::move(cue);
     }
   }
-  d.book_.Read(FileText(work + "/sounds.json"));
+  if (const std::string text = FileText(work + "/sounds.json"); !d.book_.Read(text) && !text.empty()) {
+    // (a book that cannot be read, a slip of a hand in it: set aside, or the next change would write an empty one over it)
+    std::error_code wrong;
+    std::filesystem::copy_file(work + "/sounds.json", work + "/sounds.json.damaged", std::filesystem::copy_options::overwrite_existing, wrong);
+    Logf(LogLevel::Warning, "the sound desk: %s/sounds.json cannot be read: %s", work.c_str(), wrong ? "and could not be copied" : "a copy of it is kept as sounds.json.damaged");
+  }
   for (auto& [wave, w] : d.book_.waves)
     if (w.source.empty()) w.source = d.HashOf(wave);
   return d;
@@ -196,10 +202,11 @@ void SoundDesk::Keep() const {
   {
     std::ofstream out(file + ".new", std::ios::binary);
     out << book_.Text();
-    if (!out.flush()) return;
+    if (!out.flush()) return Logf(LogLevel::Warning, "the sound desk: %s cannot be written: the last change is not kept", file.c_str());
   }
   std::error_code wrong;
   std::filesystem::rename(file + ".new", file, wrong);
+  if (wrong) Logf(LogLevel::Warning, "the sound desk: %s cannot be written (%s): the last change is not kept", file.c_str(), wrong.message().c_str());
 }
 SoundDesk::Recipe SoundDesk::RecipeOf(const Take& t) const {
   const auto at = book_.waves.find(t.Key());

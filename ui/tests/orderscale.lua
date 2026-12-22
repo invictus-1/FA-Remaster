@@ -108,6 +108,31 @@ ForkThread(function()
     check("the working out is reported", worst ~= nil, true)
     check("and stays inside " .. BUDGET_MS .. " ms", worst ~= nil and worst > 0 and worst < BUDGET_MS, true)
 
+    -- five orders given quickly to the whole group (the renderer's read, 2026-12-22: what the interface's copies of the
+    -- queues still owe was one list, walked once for each unit: the square of the group). The PC's time of the clicks.
+    do
+        shift(false)
+        SelectUnits(tanks)
+        WaitSeconds(0.3)
+        local to = view:Project({spot[1] + 40, spot[2], spot[3] + 10})
+        moho64ui_MouseMove(to.x, to.y)
+        WaitSeconds(0.2)
+        local each, all = {}, 0
+        for i = 1, 5 do
+            local t0 = moho64ui_WallSeconds()
+            moho64ui_MouseButton("Right", true, to.x, to.y)
+            moho64ui_MouseButton("Right", false, to.x, to.y)
+            WaitFrames(1)
+            each[i] = string.format("%.1f", (moho64ui_WallSeconds() - t0) * 1000)
+            all = all + (moho64ui_WallSeconds() - t0) * 1000
+        end
+        LOG("TEST note five quick orders to " .. COUNT .. " units, each click and its frame: " .. table.concat(each, ", ") .. " ms")
+        check("the five clicks and their frames stay inside 400 ms", all < 400, true)
+        moho64ui_MouseMove(view.Left() + 60, view.Top() + 220)
+        shift(true)
+        WaitSeconds(0.5)
+    end
+
     -- a unit of the group under the mouse: its order's legs are highlighted (the same answer as before, by the
     -- commands of the leg's queue now, not by its units)
     local state

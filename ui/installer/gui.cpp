@@ -881,7 +881,7 @@ void PageWelcome(Draw& d) {
     static const wchar_t* lines[] = {
         L"Reads your own Forged Alliance (and FAF, if you use it), and changes nothing of theirs.",
         L"Installs into a folder of its own, which you choose.",
-        L"Keeps its settings and replays in a folder of its own.",
+        L"Keeps its settings, saved games and replays in a folder of its own.",
         L"Can be removed again, from Windows' Apps list or its uninstall.exe.",
     };
     for (int i = 0; i < 4; ++i) {
@@ -1363,7 +1363,7 @@ void PageUninstall(Draw& d) {
     // Only a folder with the setup's marker holds an install: anything else is not touched, and Remove stays off.
     bool ours = a.tstate.ours;
     if (!ours) d.Text(L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
-    CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings and replays", a.remove_settings, ours);
+    CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings, saved games and replays", a.remove_settings, ours);
     PathLine(d, L"", a.args.settings, L"", D2D1::RectF(kL + 28, 326, 640, 346), F_PathSmall, C(kDim));
     Button(d, kIdKeep, SecondaryRect(150, 120), L"Keep it", Btn::Secondary);
     Primary(d, kIdRemove, L"Remove", Btn::Primary, ours, 150);

@@ -290,7 +290,9 @@ int l_CopyCurrentReplay(lua_State* L) {
   }
   std::error_code ec;
   fs::create_directories(PathOf(to).parent_path(), ec);
-  if (!hostfs::WriteFile(to, *data)) {
+  // (beside it and then in its place: a full drive leaves the replay kept under that name before)
+  if (!hostfs::WriteFile(to + ".new", *data) || !hostfs::RenameOver(to + ".new", to)) {
+    fs::remove(PathOf(to + ".new"), ec);
     Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s", to.c_str());
     return 0;
   }
