@@ -2076,6 +2076,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
   particles.remastered = ribbons.remastered = decals.remastered = effectsLook == EffectsLook::Remastered;
   particles.cardFade = look == Look::Modern ? cardFade : 0;  // [cardfade]
+  particles.cardRound = cardRound;  // [cardround]
   effects.warpInColours = warpInColours && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [warpin]
   effects.keepLastingStale = effectsKeepLasting;  // [stalelast]
   effects.unitEmitters = unitEmitters;  // [unitfx]
