@@ -151,7 +151,7 @@ void MakeMaps(const Json& s, uint32_t seed, const Land& land, Maps* m) {
         // Loose stones: below faces, where gravity laid them, and in stream beds.
         take(3, Smooth(0.3f, 1.2f, loose.v[q]) * Smooth(0.42f, 0.6f, slope + wobble));
         if (!land.bed.v.empty()) take(7, 1.2f * Smooth(0.5f, 1.3f, land.bed.v[q] + 0.5f * wobble) * (1 - Smooth(0.45f, 0.8f, slope)));
-        take(7, 0.9f * Smooth(bedFrom, bedFrom * 2.5f, ran.v[q]) * (1 - Smooth(0.3f, 0.6f, slope)));
+        take(7, 0.9f * Smooth(bedFrom, bedFrom * 2.5f, ran.v[q]) * Smooth(0.06f, 0.16f, slope) * (1 - Smooth(0.3f, 0.6f, slope)));  // (runnels on slopes; on level ground they are grown over)
         const float high = Smooth(treeLine * 0.65f, treeLine, over + 30 * wobble);
         take(3, high * 0.7f * Smooth(0.25f, 0.5f, slope + wobble));
         float arm = 0;

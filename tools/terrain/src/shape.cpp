@@ -206,7 +206,7 @@ void Land::KeepAll() {
   for (size_t i = 0; i < rock.v.size(); i++) {
     if (sea.v[i]) continue;
     const float h = rock.v[i] + soil.v[i], by = Keep(i, h) - h;
-    if (by == 0) continue;
+    if (by == 0 || (h + by < water && holding.v[i] <= 0)) continue;  // (drowned land that would not come up stays as the waves left it)
     const float s = std::max(0.0f, soil.v[i] + by);
     rock.v[i] = h + by - s;
     soil.v[i] = s;

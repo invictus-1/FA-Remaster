@@ -438,8 +438,8 @@ struct WoodRule {
   const Land& land;
   const Maps& maps;
   uint32_t seed;
-  float line, cover, width, soilFrom, soilAll, thin, steepFrom, steepTo, shoreFrom, groves;
-  Field hilly, depth, bare, green;
+  float line, cover, width, soilFrom, soilAll, thin, steepFrom, steepTo, shoreFrom, groves, byWater;
+  Field hilly, depth, bare, green, damp;
   struct Here {
     float site = 0;    // could a tree live here, 0..1
     float ragged = 0;  // how far inside a stand (over 0)
@@ -449,6 +449,12 @@ struct WoodRule {
     line = float(c.Num("tree_line", 62)); cover = float(c.Num("cover", 0.42)); width = float(c.Num("stand_width", 85));
     soilFrom = float(c.Num("soil_from", 0.08)); soilAll = float(c.Num("soil_all", 0.5)); thin = float(c.Num("thin_soil", 0.85));
     steepFrom = float(c.Num("slope_from", 0.8)); steepTo = float(c.Num("slope_to", 1.2)); shoreFrom = float(c.Num("over_water", 1.8)); groves = float(c.Num("groves", 1));
+    byWater = float(c.Num("by_streams", 0.8));
+    if (byWater > 0 && !land.bed.v.empty()) {  // roots reach the water: trees line the streams, however open the land beside them
+      damp = land.bed;
+      for (float& v : damp.v) v = std::min(v, 1.0f);
+      damp = Blur(damp, 7);
+    }
     hilly = Blur(maps.slope, 12);
     depth = Blur(land.soil, 0.8);
     bare = green = Field(land.a);
@@ -483,6 +489,10 @@ struct WoodRule {
     r.ragged += 0.22f * Fbm(wx / 21, wz / 21, seed + 7413, 2);
     const float grove = Fbm(wx / 11, wz / 11, seed + 7414, 2) + 0.35f * Noise(wx / 50, wz / 50, seed + 7415);
     r.ragged = std::max(r.ragged, groves * 0.9f * (grove - 0.42f) + 0.6f * std::min(0.0f, r.ragged + 0.35f));
+    if (!damp.v.empty()) {  // in rows and groups with open banks between them, thicker in one stretch than in the next
+      const float near = Smooth(0.02f, 0.2f, Sample(damp, wx, wz));
+      if (near > 0) r.ragged = std::max(r.ragged, byWater * near * (0.42f + 0.75f * Fbm(wx / 16, wz / 16, seed + 7416, 3) + 0.5f * Fbm(wx / 75, wz / 75, seed + 7417, 2)) - 0.3f);
+    }
     r.stand = Smooth(-0.08f, 0.12f, r.ragged);
     r.gap = Smooth(0.36f, 0.52f, Fbm(wx / 13, wz / 13, seed + 7406, 2));  // clearings
     r.edge = 1 - std::fabs(2 * r.stand - 1);
