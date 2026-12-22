@@ -983,8 +983,14 @@ std::string FixesHookFolder() {
   return !root.empty() && hostfs::IsDirectory(root) ? root : std::string();
 }
 
-std::map<std::string, ScriptState::ExtraHook> FixesHooks() {
+// They are all for FAF's own scripts. Without FAF (PlainGameFiles) the plain game's scripts are there, which have none of
+// those faults, lack the functions the repairs call and never name the emitter of the aliases below: nothing is joined.
+std::map<std::string, ScriptState::ExtraHook> FixesHooks(const Vfs* vfs) {
   std::map<std::string, ScriptState::ExtraHook> hooks;
+  if (PlainGameFiles(*vfs)) {
+    Logf(LogLevel::Info, "moho64: no FAF among the files: the engine's script fixes, made for FAF's scripts, are not joined");
+    return hooks;
+  }
   const std::string root = FixesHookFolder();
   if (root.empty()) return hooks;  // (Sim::Start refuses a game with the fixes on and no folder)
   namespace fs = std::filesystem;
@@ -1008,7 +1014,22 @@ std::map<std::string, ScriptState::ExtraHook> FixesHooks() {
 }
 }  // namespace
 
-void Sim::JoinFixesHooks(ScriptState& st) { st.SetExtraHooks(FixesHooks()); }
+namespace {
+// CreatePrefetchSet: the plain game's simInit.lua makes one as it loads and hands it the models and effects to read ahead
+// of their first use (FAF's does not). The files are read when they are first needed here, so it only takes the lists.
+int l_PrefetchNothing(lua_State*) { return 0; }
+int l_CreatePrefetchSet(lua_State* L) {
+  lua_newtable(L);
+  for (const char* name : {"Update", "Reset"}) {
+    lua_pushstring(L, name);
+    lua_pushcfunction(L, l_PrefetchNothing);
+    lua_rawset(L, -3);
+  }
+  return 1;
+}
+}  // namespace
+
+void Sim::JoinFixesHooks(ScriptState& st) { st.SetExtraHooks(FixesHooks(st.vfs())); }
 
 namespace {
 // The remaster aliases of emitter files (sim/effect_aliases.h, docs/deviations.md 12), with the fixes only: each
@@ -1505,7 +1526,7 @@ bool Sim::LoadRulesState(bool withFixes) {
   // (outside the game's block: a host that keeps the rules state uses it on its own thread while the game runs)
   rules_ = simheap::Outside([&] { return std::make_unique<ScriptState>(ScriptState::Kind::Rules, vfs_); });
   rules_->SetHookDirs(hookDirs_);
-  if (withFixes) rules_->SetExtraHooks(FixesHooks());
+  if (withFixes) rules_->SetExtraHooks(FixesHooks(vfs_));
   SimBlueprints::StartRecording(*rules_);
   SetModsGlobal(*rules_);
   return rules_->DoScript("/lua/ruleinit.lua");
@@ -1641,7 +1662,7 @@ bool Sim::Start(const ReplayHeader& replay) {
     }
   }
   state_->SetHookDirs(hookDirs_);
-  if (fixes) state_->SetExtraHooks(FixesHooks());
+  if (fixes) state_->SetExtraHooks(FixesHooks(vfs_));
   prof::InstallLuaHooks(L);  // (MOHO64_PROFILE_HITCH only: the collector's timer, and the debug hooks if asked)
   lua_pushstring(L, "moho64.sim");  // (a fixed string, not &kSimKey: an address key hashes differently each run)
   lua_pushlightuserdata(L, this);
@@ -1674,6 +1695,11 @@ bool Sim::Start(const ReplayHeader& replay) {
   RegisterThreatBindings(L);
   RegisterBrainBindings(L);
   RegisterAiBuildBindings(L);
+  const bool plain = PlainGameFiles(*vfs_);
+  if (plain) {
+    SetGlobal(L, "CreatePrefetchSet", l_CreatePrefetchSet);
+    RegisterPlainGameBindings(L);
+  }
   // The engine's own generic helpers (script/fastlib.h), only with the fixes: a playback of the original's replays
   // keeps the original's globals.
   if (fixes) {
@@ -1693,7 +1719,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   lua_setglobal(L, "__language");
   bps_.fileExists = [vfs = vfs_](const std::string& path) { return vfs->Exists(path); };
   bps_.CopyToSim(rules_->L(), L);
-  if (fixes) RegisterEffectAliases(bps_);
+  if (fixes && !plain) RegisterEffectAliases(bps_);
   RegisterCategoryBindings(L, &bps_);
   if (!keepRules) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules)
 
@@ -1790,7 +1816,7 @@ bool Sim::Start(const SessionDescription& session) {
   fixes = FixesFor(session);
   // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.
-  if (fixes && FixesHookFolder().empty()) {
+  if (fixes && !PlainGameFiles(*vfs_) && FixesHookFolder().empty()) {
     Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook) is not beside the "
                           "program or one folder up (MOHO64_FIXES_DIR names it). The install is incomplete: the game "
                           "does not start. (MOHO64_FIXES=0 plays without the fixes.)");
@@ -1843,9 +1869,11 @@ bool Sim::Start(const SessionDescription& session) {
   // accepts only its own (VCR_SetupReplaySession 0x876665 compares the file's version with the exe's)
   {
     const int asked = HeaderGameVersion(session.header.version);
-    int v = asked >= kGameVersion3840 ? kGameVersion3840 : kGameVersion3839;
-    if (const char* o = getenv("MOHO64_GAME_VERSION"); o && *o) v = std::atoi(o) >= kGameVersion3840 ? kGameVersion3840 : kGameVersion3839;
-    else if (asked != kGameVersion3839 && asked != kGameVersion3840)
+    const bool plain = PlainGameFiles(*vfs_);  // (3599 is known only with the scripts it belongs to)
+    const auto rules = [&](int n) { return n >= kGameVersion3840 ? kGameVersion3840 : plain && n == kGameVersion3599 ? n : kGameVersion3839; };
+    int v = rules(asked);
+    if (const char* o = getenv("MOHO64_GAME_VERSION"); o && *o) v = rules(std::atoi(o));
+    else if (asked != v)
       Logf(LogLevel::Warning, "moho64: the game version %d (\"%s\") is not one this engine knows: it plays by %d's rules",
            asked, session.header.version.c_str(), v);
     gameVersion = v;
@@ -1883,7 +1911,7 @@ bool Sim::Start(const SessionDescription& session) {
   // what such a fix is for (today the stock campaign mod's blueprints, deviations.md 4), they are loaded again,
   // now with the fix files joined as in the sim state. Nothing else changes: a game without that mod, and every
   // playback of the original's replays, keeps the rules as LoadRules made them.
-  if (fixes && rules_ && RulesFixesWanted()) {
+  if (fixes && rules_ && RulesFixesWanted() && !PlainGameFiles(*vfs_)) {
     Logf(LogLevel::Info, "moho64: the rules are loaded again with the engine's script fixes (the stock campaign mod)");
     if (!LoadRulesState(true)) return false;
   }
@@ -2149,6 +2177,44 @@ void Sim::QueueDestroy(Entity* e) {
   destroyQueue_.push_back(e);
 }
 
+// EntityDB::AddBoundedProp 0x684c30: a heap with the least mass first, then the oldest (0x686740 up, 0x6875f0 down: a parent
+// that is not less than its child changes places with it, so of two equal ones the newer goes first).
+void Sim::AddBoundedProp(Prop* p, int32_t mass) {
+  while (boundedProps_.size() >= kMostBoundedProps) {
+    Prop* least = boundedProps_.front().prop;
+    DropBoundedProp(least);
+    QueueDestroy(least);
+  }
+  boundedProps_.push_back({mass, tick(), p});
+  BoundedPropUp(boundedProps_.size() - 1);
+}
+
+void Sim::BoundedPropUp(size_t i) {
+  for (auto& h = boundedProps_; i > 0;) {
+    const size_t parent = (i - 1) / 2;
+    if (h[parent].Before(h[i])) return;
+    std::swap(h[parent], h[i]);
+    i = parent;
+  }
+}
+
+bool Sim::DropBoundedProp(const Prop* p) {
+  auto& h = boundedProps_;
+  size_t i = 0;
+  while (i < h.size() && h[i].prop != p) ++i;
+  if (i == h.size()) return false;
+  std::swap(h[i], h.back());  // 0x6867f0: the last one takes its place and goes down, never up
+  h.pop_back();
+  for (;;) {
+    size_t least = i;
+    for (size_t child : {2 * i + 1, 2 * i + 2})
+      if (child < h.size() && h[child].Before(h[least])) least = child;
+    if (least == i) return true;
+    std::swap(h[i], h[least]);
+    i = least;
+  }
+}
+
 void Sim::QueueDestroyAfterBeat(Entity* e) { lateDestroy_.push_back(EntityRef(e)); }
 
 void Sim::QueueLateDestroys() {
@@ -2318,6 +2384,9 @@ void Sim::ProcessDestroyQueue() {
   // handle. A blip leaves the recon lists first (IntelBlipFreed). Units stay: shells, blips and manipulators point
   // at them.
   const bool freeProps = FreeDeadLevel() >= 2, freeOthers = FreeDeadLevel() >= 3;
+  if (!boundedProps_.empty())  // ~Prop 0x6fa035: at the purge, when every OnDestroy has run (while: a script may add one twice)
+    for (const Entity* e : done)
+      if (e->kind == Entity::Kind::Prop) while (DropBoundedProp(static_cast<const Prop*>(e))) {}
   if (FreeDead() && !done.empty()) AnimatorsDropPurged(*this);  // (an animator on a purged entity lets go)
   if (FreeDead())
     for (Entity* e : done) {

@@ -1,7 +1,10 @@
 #include "sim/replay.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
+
+#include "core/vfs.h"
 
 namespace moho {
 namespace {
@@ -184,13 +187,20 @@ int HeaderGameVersion(const std::string& versionLine) {
 
 std::string GameVersionLine(int version) { return "Supreme Commander v1.50." + std::to_string(version); }
 
+static bool KnownGameVersion(int n) { return n == kGameVersion3599 || n == kGameVersion3839 || n == kGameVersion3840; }
+static std::atomic<int> g_newGameVersion{kNewGameVersion};
+
 int NewGameVersion() {
-  if (const char* v = getenv("MOHO64_GAME_VERSION"); v && *v) {
-    const int n = std::atoi(v);
-    if (n == kGameVersion3839 || n == kGameVersion3840) return n;
-  }
-  return kNewGameVersion;
+  if (const char* v = getenv("MOHO64_GAME_VERSION"); v && *v)
+    if (const int n = std::atoi(v); KnownGameVersion(n)) return n;
+  return g_newGameVersion;
 }
+
+void SetNewGameVersion(int version) {
+  if (KnownGameVersion(version)) g_newGameVersion = version;
+}
+
+bool PlainGameFiles(const Vfs& vfs) { return !vfs.Exists("/lua/version.lua"); }
 
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error) {
   Reader r{data};
