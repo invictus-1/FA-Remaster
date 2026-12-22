@@ -676,23 +676,27 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     k.boltLight[2] = boltLight.z;
     k.size[3] = std::min(k.size[3], 0.3f);
   }
+  // (whether every ray goes below the horizon: the highest is one of the picture's upper corners, or its lower ones)
+  const bool looksDown = k.ahead[1] + std::fabs(k.right[1]) + std::fabs(k.up[1]) < -0.01f;
   if (deepNow_ && !zoomedNow_) {
     // [deepclouds] The game's camera looks down: no sky in the picture, so no cloud (the layer is over the eye, and only the
-    // sky draws their picture): nothing to do. The highest ray is one of the picture's upper corners, or its lower ones.
-    const float across = std::fabs(k.right[1]), upward = std::fabs(k.up[1]);
-    if (k.ahead[1] + across + upward < -0.01f) {
+    // sky draws their picture): nothing to do.
+    if (looksDown) {
       haveLast_ = built_ = false;
       ++frame_;
       return;
     }
   }
   // [deepclouds] The map stays readable from high up, as with the march of before (CloudNear): a storm's bank, many times as
-  // thick, clears as the eye comes up to it (whole from 40 under it to its underside), so there is nothing to march then ...
+  // thick, clears as the eye comes up to it (from 40 under it to its underside), so there is nothing to march then ... By a
+  // power of the storm, not in step with it: half a storm's bank at half its density would still hide the map, and every
+  // storm that comes or goes would white it out on the way.
   float stormLeft = 1;
   if (deepNow_ && zoomedNow_) {
     const float up = std::clamp((camera.Eye().y - (base - 40)) / 40, 0.0f, 1.0f);
-    stormLeft = 1 - std::clamp(storm, 0.0f, 1.0f) * up * up * (3 - 2 * up);
-    if (stormLeft < 0.004f) {
+    stormLeft = std::exp(-14 * std::clamp(storm, 0.0f, 1.0f) * up * up * (3 - 2 * up));
+    if (stormLeft < 0.004f) stormLeft = 0;
+    if (stormLeft <= 0 && looksDown) {  // (with sky in the picture: marched, showing nothing, or the sky lays its flat clouds)
       haveLast_ = built_ = false;
       ++frame_;
       return;

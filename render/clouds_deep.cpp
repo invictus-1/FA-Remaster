@@ -248,7 +248,7 @@ float SceneAlong(int2 pixel, float3 d) {
       } else {
         gone = 0;
       }
-      if (cloud > 0.004) {
+      if (cloud > 0.004 * min(kept, 1)) {
         // toward the light: the first 45 units walked, the rest from the light volume
         float toward = 0, at = 0;
         for (int j = 0; j < 4; ++j) {
