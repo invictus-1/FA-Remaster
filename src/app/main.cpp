@@ -2987,6 +2987,7 @@ int main(int argc, char** argv) {
   Vfs vfs;
   std::vector<std::string> hookDirs;
   if (!MountGame(o, vfs, &hookDirs)) return 1;
+  if (PlainGameFiles(vfs)) SetNewGameVersion(kGameVersion3599);
   Logf(LogLevel::Info, "moho64: %zu search paths, %zu files", vfs.MountCount(), vfs.FileCount());
   std::vector<std::string> uids;
   if (!o.modsFile.empty()) {

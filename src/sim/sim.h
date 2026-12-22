@@ -528,6 +528,9 @@ class Sim {
   // For what dies with a command object (a ferry beacon): the original deletes an emptied command only after
   // the beat's destroy queue has run, so the entity is queued then and goes at the end of the beat after.
   void QueueDestroyAfterBeat(Entity* e);
+  // Prop:AddBoundedProp(mass), the plain game's limit on wrecks (its Unit.lua calls it for each; FAF's does not): at most
+  // 1000 are kept, and for one more the one of the least mass, of equal ones the oldest, is destroyed.
+  void AddBoundedProp(Prop* p, int32_t mass);
   // The entities that are no unit, prop or projectile (shields, beams, blips, the scripts' own), by handle. (An
   // entity's kind is set before it is registered and never changes.)
   const std::map<uint32_t, Entity*>& otherEntities() const { return others_; }
@@ -1088,6 +1091,16 @@ class Sim {
   void ProcessDestroyQueue();
   std::vector<uint32_t> refreshPending_, refreshSynced_;  // entity handles (EntityRef) with refreshUI / refreshUISynced set
   std::vector<uint32_t> lateDestroy_;  // entity references (QueueDestroyAfterBeat)
+  struct BoundedProp {
+    int32_t mass;
+    uint32_t tick;
+    Prop* prop;
+    bool Before(const BoundedProp& o) const { return mass != o.mass ? mass < o.mass : tick < o.tick; }
+  };
+  static constexpr size_t kMostBoundedProps = 1000;  // 0x684c5d
+  std::vector<BoundedProp> boundedProps_;  // a heap (AddBoundedProp)
+  void BoundedPropUp(size_t i);
+  bool DropBoundedProp(const Prop* p);  // whether it was there
   void QueueLateDestroys();
 
   // Push the script class for a blueprint: bp.ScriptModule/ScriptClass, else

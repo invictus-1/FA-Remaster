@@ -10,6 +10,7 @@
 #include "script/lua.hpp"
 
 namespace moho {
+class Vfs;
 
 struct ReplayHeader {
   std::string version;  // "Supreme Commander v1.50.3839"
@@ -66,6 +67,9 @@ bool ScenarioFastPaths(const std::string& scenario);
 // from it) and 3840 (a hotfix of the exe only: repairs of shields, aircraft leaving a platform, shells under the map,
 // the replay client's command sources). Sim::gameVersion keeps the one a session plays by.
 constexpr int kGameVersion3839 = 3839, kGameVersion3840 = 3840;
+// The stock game's own number (its last patch, Steam's files): a game made here without FAF (PlainGameFiles) says so in
+// its header. It plays by 3839's rules: that exe is this one with FAF's repairs, and 3840's belong to FAF's scripts.
+constexpr int kGameVersion3599 = 3599;
 // The version a NEW game is made with, written into its header (SessionFromGameConfig / SessionFromSinglePlayerInfo)
 // so that its replay plays by the same rules. The single switch for new games: 3840 (Chris, 2026-11-04: its changes
 // are all repairs). MOHO64_GAME_VERSION=3839 | 3840 overrides it (and, in Sim::Start, the version of any session, a
@@ -75,7 +79,12 @@ constexpr int kNewGameVersion = kGameVersion3840;
 int HeaderGameVersion(const std::string& versionLine);
 // The version line of a header made by this engine for a game of `version`.
 std::string GameVersionLine(int version);
-// kNewGameVersion, or MOHO64_GAME_VERSION when it names a version.
+// kNewGameVersion, or what SetNewGameVersion was told, or MOHO64_GAME_VERSION when it names a version.
 int NewGameVersion();
+// The version new games are made with from here on: a host that has mounted the plain game's files says
+// kGameVersion3599, once, before it makes its first script state. Another number than the three above changes nothing.
+void SetNewGameVersion(int version);
+// The mounted files are the plain game's: no FAF among them (its /lua/version.lua is not there).
+bool PlainGameFiles(const Vfs& vfs);
 
 }  // namespace moho

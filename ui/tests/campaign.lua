@@ -13,6 +13,7 @@ local function check(what, got, want)
         LOG("TEST FAIL " .. what .. ": got " .. tostring(got) .. ", want " .. tostring(want))
     end
 end
+local plain = not DiskGetFileInfo("/lua/version.lua")  -- (the original game's files, without FAF)
 local file = "/maps/X1CA_001/X1CA_001_scenario.lua"
 if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
     local scenario = import("/lua/ui/maputil.lua").LoadScenario(file)
@@ -66,7 +67,8 @@ else
         WaitSeconds(6)
         LOG("TEST note: the playable area " .. tostring(scenario.PlayableAreaWidth) .. " x " .. tostring(scenario.PlayableAreaHeight)
             .. " of " .. scenario.size[1] .. " x " .. scenario.size[2])
-        check("the operation's start sets a smaller playable area", (scenario.PlayableAreaWidth or 0) > 0 and scenario.PlayableAreaWidth < scenario.size[1], true)
+        -- (only FAF's scripts keep the area in the scenario's table)
+        if not plain then check("the operation's start sets a smaller playable area", (scenario.PlayableAreaWidth or 0) > 0 and scenario.PlayableAreaWidth < scenario.size[1], true) end
         -- the intro's first part (camera moves answered with OnCameraFinish, talking heads with
         -- OnMovieFinished) ends asking for a faction
         local waited = 0
@@ -97,7 +99,8 @@ else
         -- operation's briefing waits in the menu (our campaignmanager hook), then FAF's dialog
         local opData = import("/maps/X1CA_001/X1CA_001_operation.lua").operationData
         Sync = {OperationComplete = {success = true, difficulty = 2, allPrimary = true, allSecondary = false,
-                                     allBonus = false, faction = "uef", opData = opData}}
+                                     allBonus = false, faction = "uef", opData = opData,
+                                     opKey = plain and "X1CA_001" or nil, campaignID = plain and "uef" or nil}}  -- (as the original's EndOperation names them)
         local ended, why = pcall(OnSync)
         if not ended then LOG("TEST note: " .. tostring(why)) end
         check("the operation's end reaches the interface", ended, true)
@@ -106,6 +109,11 @@ else
         check("the profile notes the operation won (all primary objectives)", noted and noted.allPrimary, true)
         local nextOp = GetFrontEndData("NextOpBriefing")
         check("the next operation's briefing waits in the menu", type(nextOp) == "table" and nextOp.opID, "X1CA_002")
+        if plain then  -- (the original opens it after a lost operation too)
+            Sync = {OperationComplete = {success = false, difficulty = 2, allPrimary = false, allSecondary = false, opKey = "X1CA_001", campaignID = "uef"}}
+            check("a lost operation's end reaches the interface", pcall(OnSync), true)
+            check("no briefing waits after a lost operation", GetFrontEndData("NextOpBriefing") or false, false)
+        end
         LOG("TEST done: " .. failed .. " failed")
     end)
 end

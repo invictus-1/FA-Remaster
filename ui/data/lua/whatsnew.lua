@@ -9,7 +9,9 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-22", lines = {
+        "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI, the Remastered AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
         "Sound that fits the place: shots and explosions echo off the hills around them, long in a valley and short on open land, and what sounds under water is dull. To have it as in the original: Options > Sound > Echo of the Place, Off.",
+        "New looks: clouds with real shape and depth, fires and shots that light what stands around them, and light on a shallow sea floor that follows the waves. Each has a row under Options > Remastered.",
         "With the game in German or Chinese, the main menu's lines about something that went wrong are in that language too.",
     } },
     { date = "2026-12-21", lines = {

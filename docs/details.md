@@ -284,9 +284,10 @@ How it runs on an ordinary machine is not known yet; a test on a mid-range PC is
 is called ready for others.
 
 **Linux: a port is underway** (since 20 December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti) the code
-builds, a test game between two AIs plays out exactly as on Windows, and the game's window opens. Not tried
-there yet: the main menu, a game played by hand, sound. There is no Linux download, and no date for one; the
-first release is for Windows.
+builds, a test game between two AIs plays out exactly as on Windows, and the main menu, short games, saving and
+loading work in a window, on X11 and on Wayland. Known fault: full screen gets stuck at about 1 start in 32. Not
+tried there yet: an AMD or Intel graphics card, another system than Zorin, long games. A download for players is
+being made (it will need glibc 2.38: Ubuntu 24.04, Fedora 39, Debian 13 or newer) and has no date yet.
 
 **macOS: support exists in parts.** Nobody working on the project has a Mac yet, so we have not tested it on
 one. Read this as "may work, expect problems". A proper Mac version is planned after the first Windows release.
@@ -303,7 +304,7 @@ one. Read this as "may work, expect problems". A proper Mac version is planned a
   beat for beat as Windows does is not known.
 - The renderer's Vulkan backend has code for Linux (X11 and Wayland) and macOS (through MoltenVK).
   It compiles for both. Its first run off Windows was on 14 November, in the game's window on Linux under
-  WSL 2 with a software driver. We have never run it on a real Linux graphics driver or on a Mac.
+  WSL 2 with a software driver. Since 20 December it runs on NVIDIA's own Linux driver; never by us on a Mac.
 - The game itself (`moho64ui`) has its Linux and macOS parts written: the window, keys, mouse, sound
   and clipboard through SDL 3, the game's fonts through stb_truetype, and the world drawn by the
   renderer's Vulkan backend on the window. Cross-built from Windows it compiles for both; built on
@@ -329,7 +330,7 @@ The engine is MIT licensed, and anyone who wants to build on it is welcome to.
 
 ### Linux and macOS
 
-Expect problems: the Linux port has just begun, and nobody on the project has a Mac yet (see [Platforms](#platforms)).
+Expect problems: the Linux port is young, and nobody on the project has a Mac yet (see [Platforms](#platforms)).
 The simulation without a picture is built with one of these:
 
     python3 -m pip install ziglang==0.16.0 && python3 tools/build_zig.py     makes build-zig/moho64
@@ -346,6 +347,7 @@ not tried those steps ourselves.
 
 ## Run
 
+    moho64ui  --files faf|plain --window [--remasters <folder>] [--maps <folder>]
     moho64ui  --init <the game's init .lua> --window [--remasters <folder>] [--maps <folder>]
     moho64view --fa "<the game's folder>" --init <init .lua> --sim <replay.SCFAReplay>
     moho64    --init <init .lua> [--mods uids.txt] --sim <replay.SCFAReplay> --ticks 600 --log sim.log
@@ -353,7 +355,8 @@ not tried those steps ourselves.
     moho64    --init <init .lua> [--mods uids.txt] --rules --check-lua --log out.log
 
 - The init file is the game's own, the Lua file that says which archives and folders to mount
-  (with FAF installed, for example FAF's `init_faf.lua` in its `bin` folder).
+  (with FAF installed, for example FAF's `init_faf.lua` in its `bin` folder). `moho64ui` finds it by itself with
+  `--files faf`, and the plain Steam game with `--files plain` (no FAF needed).
 - `moho64ui` opens the game's main menu; Skirmish leads through the lobby into a game. Its options
   are in [ui/README.md](../ui/README.md).
 - `moho64view` plays a replay (or a new game, `--session`) in the renderer with a free camera;

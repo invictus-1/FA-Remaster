@@ -29,6 +29,11 @@ bool Holds(const std::string& folder, const std::string& inside) {
   return i.compare(0, f.size(), f) == 0 && (i.size() == f.size() || i[f.size()] == '/');
 }
 
+// Wine's drive Z: is this PC's whole disk: the path without it ("" when `path` is not on it).
+std::string WineWholeDisk(const std::string& path) {
+  return path.size() > 3 && (path[0] == 'Z' || path[0] == 'z') && path[1] == ':' ? path.substr(2) : std::string();
+}
+
 bool HasPackedFiles(const std::string& folder) {
   for (const std::string& name : hostfs::ListDirectory(folder)) {
     const std::string lower = hostfs::ToLower(name);
@@ -107,7 +112,8 @@ std::vector<std::string> LibrariesIn(std::string_view vdf) {
     }
     haveKey = false;
     const bool number = !key.empty() && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-    if ((hostfs::ToLower(key) == "path" || number) && !word.empty() && word[0] == '/') libraries.push_back(word);
+    const bool folder = !word.empty() && (word[0] == '/' || (word.size() > 2 && word[1] == ':'));  // (or a Windows drive's)
+    if ((hostfs::ToLower(key) == "path" || number) && folder) libraries.push_back(word);
   }
   return libraries;
 }
@@ -140,6 +146,77 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
   return libraries;
 }
 
+std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& steams) {
+  std::vector<std::string> libraries, seen;
+  auto add = [&](const std::string& folder) {
+    const std::string clean = hostfs::CleanPath(folder), key = hostfs::ToLower(clean);
+    if (clean.empty() || std::find(seen.begin(), seen.end(), key) != seen.end()) return;
+    seen.push_back(key);
+    if (hostfs::IsDirectory(clean + "/steamapps")) libraries.push_back(clean);
+  };
+  for (const std::string& steam : steams) {
+    if (steam.empty()) continue;
+    add(steam);
+    for (const char* list : {"/steamapps/libraryfolders.vdf", "/config/libraryfolders.vdf"})
+      if (const auto text = hostfs::ReadFile(steam + list))
+        for (const std::string& library : LibrariesIn(*text)) add(library);
+  }
+  return libraries;
+}
+
+PlainGame FindPlainGame(const std::string& named, const std::string& faf, const std::string& home, const std::vector<std::string>& libraries) {
+  if (!named.empty()) {
+    const std::string folder = WithHome(named, home);
+    if (HasGame(folder)) return {folder, "install.cfg names it", ""};
+    return {"", "", folder};
+  }
+  std::string written;
+  if (const auto lua = hostfs::ReadFile(faf + "/fa_path.lua"); lua && ReadLuaPath(*lua, "fa_path", &written)) {
+    if (HasGame(written)) return {written, "FAF's fa_path.lua names it", ""};
+    if (written[0] == '/' && HasGame(home + written)) return {home + written, "FAF's fa_path.lua names it without the home folder", ""};
+    if (const std::string there = WineWholeDisk(written); HasGame(there)) return {there, "FAF's fa_path.lua names it as Wine does", ""};
+  }
+  for (const std::string& library : libraries)
+    if (HasGame(library + kGameBelowLibrary)) return {library + kGameBelowLibrary, "in a Steam library", ""};
+  return {};
+}
+
+std::vector<std::string> PlayerFolders(const std::string& documents, const std::vector<std::string>& libraries) {
+  const std::string below = "/My Games/Gas Powered Games/Supreme Commander Forged Alliance";
+  std::vector<std::string> folders = {hostfs::CleanPath(documents) + below};
+  // (9420 is Forged Alliance's number at Steam; older Protons call the folder My Documents, and may link one to the other)
+  for (const std::string& library : libraries)
+    for (const char* name : {"/Documents", "/My Documents"}) {
+      const std::string folder = library + "/steamapps/compatdata/9420/pfx/drive_c/users/steamuser" + name + below;
+      if (!hostfs::IsDirectory(folder)) continue;
+      folders.push_back(folder);
+      break;
+    }
+  return folders;
+}
+
+std::string PlainMounts(const std::string& game, const std::vector<std::string>& playerFolders) {
+  std::string list;
+  auto add = [&list](const std::string& folder, const std::string& place) {
+    if ((folder + place).find_first_of("\t\n*") == std::string::npos) list += folder + "\t" + place + "\n";  // (signs of the list's own)
+  };
+  auto packed = [](const std::string& name, const char* ending) {
+    return name.size() > 4 && hostfs::ToLower(name.substr(name.size() - 4)) == ending;
+  };
+  for (const std::string& player : playerFolders)
+    for (const std::string kind : {"/maps", "/mods"})
+      for (const std::string& name : hostfs::ListDirectory(player + kind)) {
+        const std::string one = player + kind + "/" + name, place = kind + "/" + hostfs::ToLower(name);
+        // (one is a folder, or a packed file that stands for the folder of its name)
+        if (hostfs::IsDirectory(one)) add(one, place);
+        else if (packed(name, ".scd") || packed(name, ".zip")) add(one, place.substr(0, place.size() - 4));
+      }
+  for (const std::string& name : hostfs::ListDirectory(game + "/gamedata"))
+    if (packed(name, ".scd")) add(game + "/gamedata/" + name, "/");
+  add(game, "/");
+  return list;
+}
+
 FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome) {
   FoundGame found;
   found.faf = faf.empty() ? DefaultFafFolder(home) : WithHome(faf, home);
@@ -150,7 +227,8 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
   if (!hostfs::IsFile(found.faf + "/bin/init_faf.lua")) {
     found.problem = "FA Remastered needs Forged Alliance Forever (FAF) on this PC, started at least once, and did not find it in\n" + found.faf +
                     "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again."
-                    " If FAF lies in another folder, name that folder in the file install.cfg beside the program, in a line\nfaf = <folder>";
+                    " If FAF lies in another folder, name that folder in the file install.cfg beside the program, in a line\nfaf = <folder>"
+                    "\n\nTo play without FAF, write the line\nfiles = plain\nthere.";
     return found;
   }
   std::string written;
@@ -170,8 +248,8 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
   } else if (written[0] == '/' && HasGame(home + written)) {
     found.game = home + written;
     found.how = "fa_path.lua names it without the home folder";
-  } else if (written.size() > 3 && (written[0] == 'Z' || written[0] == 'z') && written[1] == ':' && HasGame(written.substr(2))) {
-    found.game = written.substr(2);  // (Wine's drive Z: is this PC's whole disk)
+  } else if (HasGame(WineWholeDisk(written))) {
+    found.game = WineWholeDisk(written);
     found.how = "fa_path.lua names it as Wine does";
   } else {
     for (const std::string& library : SteamLibraries(home, dataHome))

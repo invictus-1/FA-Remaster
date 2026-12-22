@@ -276,6 +276,10 @@ int l_EjectPeer(lua_State* L) {
   return 0;
 }
 
+// UpdateSteamLobby(game): the original's word to Steam about the game being hosted, made by the plain lobby.lua at every
+// change (FAF's calls none). This program shows its games on the local network itself and says nothing to Steam.
+int l_UpdateSteamLobby(lua_State*) { return 0; }
+
 int l_GetLocalPlayerID(lua_State* L) {
   lua_pushstring(L, std::to_string(Self(L)->core->Uid()).c_str());
   return 1;
@@ -685,6 +689,7 @@ void RegisterLobbyBindings(lua_State* L) {
   SetMethod(L, cls, "ConnectToPeer", l_ConnectToPeer);
   SetMethod(L, cls, "DisconnectFromPeer", l_DisconnectFromPeer);
   SetMethod(L, cls, "EjectPeer", l_EjectPeer);
+  SetMethod(L, cls, "UpdateSteamLobby", l_UpdateSteamLobby);
   SetMethod(L, cls, "MakeValidGameName", l_MakeValidGameName);
   SetMethod(L, cls, "MakeValidPlayerName", l_MakeValidPlayerName);
   SetMethod(L, cls, "DebugDump", l_DebugDump);

@@ -1,12 +1,13 @@
 // gui.h - the setup's window: one borderless, rounded, dark window drawn with Direct2D and DirectWrite, animated
 // by time; and the same drawing offscreen into PNG files for the /shot mode.
 #pragma once
-#include "common.h"
+#include "install.h"
 
 namespace fas {
 
 struct GuiArgs {
-    std::wstring faf;              // FAF's folder to check first
+    FilesAsk ask;                  // the game files to propose: with FAF or without, and their folders
+    bool ask_given = false;        // the command line named them: an install found by Browse does not change them
     std::wstring dir;              // the install folder to propose (empty: the default)
     std::wstring settings;         // the settings folder (uninstall's "also remove my settings")
     bool uninstall = false;        // show the uninstall confirm page instead of the install pages

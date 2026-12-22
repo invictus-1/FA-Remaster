@@ -71,11 +71,28 @@ std::string FolderOf(lua_State* L, const std::string& type, const char** extensi
   fs::create_directories(PathOf(dir), ec);
   return dir + "/";
 }
+// Where Windows does not mind the case of a name, Linux does: the file as it is written on the disk, where one of that
+// name is there in any case; a new file goes into the folder that is there in any case; else the path as it is. The
+// path as it is comes first when it is there (two profiles' folders may differ in case only). (The game's file dialog
+// asks for the player's own files under string.lower of the profile's name, filepicker.lua: the first game saved on a
+// Linux laptop could not be loaded, 2026-12-22.)
+std::string AsOnDisk(const std::string& path) {
+#ifndef _WIN32
+  std::error_code ec;
+  if (fs::exists(PathOf(path), ec)) return path;
+  if (std::string there = hostfs::Resolve(path); !there.empty()) return there;
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos) return path;
+  if (fs::exists(PathOf(path.substr(0, slash)), ec)) return path;
+  if (const std::string folder = hostfs::Resolve(path.substr(0, slash)); !folder.empty()) return folder + path.substr(slash);
+#endif
+  return path;
+}
 std::string FileOf(lua_State* L, int first) {
   const std::string profile = luaL_checkstring(L, first), name = luaL_checkstring(L, first + 1), type = luaL_checkstring(L, first + 2);
   const char* extension = nullptr;
   const std::string dir = FolderOf(L, type, &extension);
-  return dir + profile + "/" + name + "." + extension;
+  return AsOnDisk(dir + profile + "/" + name + "." + extension);
 }
 void SetField(lua_State* L, const char* key, lua_Number v) {
   lua_pushstring(L, key);
@@ -300,7 +317,7 @@ int l_CopyCurrentReplay(lua_State* L) {
 // LaunchReplaySession(file) -> true when the replay's session starts (the dialog then closes
 // the front end as for a launched game), false otherwise.
 int l_LaunchReplaySession(lua_State* L) {
-  const std::string file = luaL_checkstring(L, 1);
+  const std::string file = AsOnDisk(luaL_checkstring(L, 1));
   const auto& launch = UserState::From(L)->config().launchReplay;
   std::string why = "this host cannot start a replay here";
   const bool ok = launch && launch(L, file, &why);
@@ -343,7 +360,7 @@ int l_WriteFileForTests(lua_State* L) {
 int l_LoadSavedGame(lua_State* L) {
   if (lua_gettop(L) != 1)
     return luaL_error(L, "%s\n  expected %d args, but got %d", "bool LoadSavedGame(filename)", 1, lua_gettop(L));
-  const std::string file = luaL_checkstring(L, 1);
+  const std::string file = AsOnDisk(luaL_checkstring(L, 1));
   if (const auto& load = UserState::From(L)->config().loadSavedGame) {  // (ours: sim/saved_game.h)
     std::string code, why;
     if (load(L, file, &code, &why)) {
@@ -403,7 +420,7 @@ bool PushSavedGameFunction(lua_State* L, const char* name) {
 // InternalSaveGame(file, friendlyName, done): the game goes into the file, then done(worked, error) (FAF's save dialog
 // and quick save: "Saving game..." shows until then). The friendly name is not kept: the file's own name is shown.
 int l_InternalSaveGame(lua_State* L) {
-  const std::string file = luaL_checkstring(L, 1);
+  const std::string file = AsOnDisk(luaL_checkstring(L, 1));
   luaL_checktype(L, 3, LUA_TFUNCTION);
   lua_settop(L, 3);
   std::string sync, state, why = "Saving is switched off for this start (MOHO64UI_SAVES).";
@@ -450,6 +467,16 @@ int l_SaveBlocked(lua_State* L) {
   return 1;
 }
 
+// moho64ui_OtherFiles() -> "faf" / "plain" / "original" when the replay or saved game just refused was made with other game
+// files than the ones played now, once; else nil (ours: ui/data/lua/otherfiles.lua).
+int l_OtherFiles(lua_State* L) {
+  const auto& other = UserState::From(L)->config().otherFiles;
+  const std::string whose = other ? other() : std::string();
+  if (whose.empty()) return 0;
+  lua_pushstring(L, whose.c_str());
+  return 1;
+}
+
 }  // namespace
 
 void RestoreSavedInterface(lua_State* L, const std::string& state) {
@@ -471,6 +498,7 @@ void RegisterSpecialFileBindings(lua_State* L) {
   SetGlobal(L, "LaunchReplaySession", l_LaunchReplaySession);
   SetGlobal(L, "LoadSavedGame", l_LoadSavedGame);
   lua_register(L, "moho64ui_SaveBlocked", l_SaveBlocked);
+  lua_register(L, "moho64ui_OtherFiles", l_OtherFiles);
   lua_register(L, "moho64ui_WriteFileForTests", l_WriteFileForTests);
 }
 

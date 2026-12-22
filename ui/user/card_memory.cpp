@@ -40,7 +40,7 @@ double Field(lua_State* L, int t, const char* name, double otherwise) {
 // `choice` holds plain values as the renderer's CardMemoryChoice: width, height, upscale, temporalUpscale,
 // frameGeneration, samples, textureDetail (0 High, 1 Medium, 2 Low), rayTracing, shadowSize (4096 / 2048 / 1024; 0
 // off), softShadows, atmosphere, groundDetail, weatherEffects, surround, textureStreaming (the side: 512 on, 0 or less
-// off; the renderer's request 101), gameSize ("small", "medium", "large"), snowBake (on / off).
+// off; the renderer's request 101), deepClouds, effectsLight (its request 104), gameSize ("small", "medium", "large"), snowBake (on / off).
 // A part with mb 0 and measured false is NOT COUNTED YET (never free: the strip says so).
 // Ours on top of the renderer's parts: "snow_bake", Snow Bake's map-wide texture (WorldPicture::SetSnowBake, render
 // [snowswitch], its request 99; the renderer's figures: two bytes a texel, two texels a world unit each way, 8 MB on a map
@@ -66,6 +66,8 @@ int l_CardMemoryEstimate(lua_State* L) {
   c.weatherEffects = Field(L, 1, "weatherEffects", c.weatherEffects ? 1 : 0) != 0;
   c.surround = Field(L, 1, "surround", c.surround ? 1 : 0) != 0;
   c.textureStreaming = static_cast<int>(Field(L, 1, "textureStreaming", c.textureStreaming));
+  c.deepClouds = static_cast<int>(Field(L, 1, "deepClouds", c.deepClouds));  // (the renderer's numbers: 0 off, 1 full, 2 light; its request 104)
+  c.effectsLight = Field(L, 1, "effectsLight", c.effectsLight ? 1 : 0) != 0;
   lua_pushstring(L, "gameSize");
   lua_gettable(L, 1);
   if (lua_isstring(L, -1)) {

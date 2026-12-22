@@ -791,7 +791,7 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
     const std::wstring target = FullPath(opt.target);
     const std::wstring work = Join(target, L"packs\\download");
     // Nothing is downloaded for an install that would be refused anyway.
-    FafCheck faf = CheckFaf(opt.faf);
+    FafCheck faf = CheckFiles(opt.Ask());
     if (!faf.AllOk()) return fail(kExitChecksFailed, faf.problem);
     if (std::string why = CheckTarget(target, faf); !why.empty()) return fail(kExitTargetRefused, why);
     // The folder's lock, from here to the end of the run (the install inside it takes none of its own); what an

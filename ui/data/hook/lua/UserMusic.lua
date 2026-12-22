@@ -8,7 +8,10 @@ local remasterSaved, remasterFrom = false, false
 
 function RemasterMusicToSave()
     local saved = { battle = BattleStart ~= 0, notify = LastBattleNotify, events = BattleEventCounter }
-    if currentMusic then saved.wave, saved.seconds = moho64ui_SoundWhere(currentMusic) end
+    -- (without FAF the script's local has another name: ui/data/plain/hook/lua/usermusic.lua tells it)
+    local now, playing = rawget(getfenv(1), 'RemasterMusicNow'), nil
+    if now then playing = now() else playing = currentMusic end
+    if playing then saved.wave, saved.seconds = moho64ui_SoundWhere(playing) end
     return saved
 end
 

@@ -1,0 +1,63 @@
+FA Remastered for Linux
+=======================
+
+FA Remastered is a new, open-source 64-bit engine for Supreme Commander: Forged Alliance, with a rebuilt
+renderer and interface. It runs the game's own data, scripts and mods: it is NOT the game.
+
+What it needs
+-------------
+  * Supreme Commander: Forged Alliance, installed on this PC (on Steam, for example; Steam need not run).
+  * With FAF (Forged Alliance Forever, faforever.com): FAF installed, and any game or replay opened in it once.
+    Without FAF: nothing more. M28AI and FAF's mods need FAF.
+  * A 64-bit Intel or AMD processor (2009 or newer), a graphics card with a Vulkan 1.3 driver, and a system as new as
+    Ubuntu 24.04, Fedora 39 or Debian 13 (glibc 2.38).
+FA Remastered READS the game's and FAF's files where they are, and never writes, moves or deletes any of them.
+None of them is in this folder.
+
+How to start
+------------
+  1. Unpack the whole download into a folder of yours. (Not into the game's folder.)
+  2. Run ./fa-remastered, or run ./install.sh once: the game is in your applications menu then.
+With FAF or without: ./install.sh --with-faf or ./install.sh --without-faf. If the game is not found by itself:
+./install.sh --game <the folder with gamedata>. All of it: ./install.sh --help
+
+A new version: unpack it into a new folder and run ./install.sh there once. The menu then starts the new one, and your
+choices (--without-faf, --game, --faf) are taken over. Maps, units and mods you added yourself: copy them across, then
+delete the old folder. (Not over the old one: files the new version no longer has would stay behind.)
+
+To remove it: ./install.sh --remove, then delete this folder. Settings, replays, logs and saved games are in
+~/.local/share/FA Remastered (or in $XDG_DATA_HOME, where that is set), and stay there.
+
+What is in this folder
+----------------------
+  fa-remastered        the program
+  install.sh           the applications menu, the choice with FAF or without
+  libSDL3.so.0         SDL, which opens the window; licence: SDL3-LICENSE.txt
+  libdxcompiler.so     Microsoft's DirectX Shader Compiler; licence: dxcompiler-LICENSE.txt
+  data/                the program's own scripts
+  mods/                mods that come with it (see Licences)
+  shaders_shipped/     shaders compiled in advance, when they are there; without them the first start takes minutes
+  maps/, units/, ...   our remastered maps and units, when they are there
+  manifest.json        every file of this folder with its size and checksum
+
+Licences
+--------
+  The engine, renderer and interface (fa-remastered and data/) are under the MIT licence: LICENSE.txt.
+
+  mods/m28-variant is a modified version of M28AI by maudlin27 (https://github.com/maudlin27/M28AI), bundled as a
+  separate component. It is NOT under the MIT licence: M28AI and our changes to it are under CC BY-NC-SA 4.0
+  (Attribution-NonCommercial-ShareAlike 4.0 International), non-commercial only. Its own licence is in
+  mods/m28-variant/LICENSE and its README in mods/m28-variant/README.md. Some of its files hold other authors' code
+  under their own terms, as their headers say.
+
+  mods/ultra-shields-fix is our fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's files.
+
+  The game Supreme Commander: Forged Alliance and FAF's files belong to their owners and are not part of this.
+
+This build
+----------
+  commit   @COMMIT@
+  program  @STAMP@
+  packaged @MADE@
+
+FA Remastered is a for-fun project. It is not affiliated with the game's makers or publishers, or with FAF.

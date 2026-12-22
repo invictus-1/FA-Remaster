@@ -724,6 +724,17 @@ int l_BeenDestroyed(lua_State* L) {
   lua_pushboolean(L, o == nullptr || (e && e->destroyQueued));
   return 1;
 }
+// Prop:AddBoundedProp(priority), cfunc_PropAddBoundedPropL 0x6fcfc0: the number, rounded up to a whole one (0x6fd097).
+int l_AddBoundedProp(lua_State* L) {
+  if (const int n = lua_gettop(L); n != 2) {
+    lua_pushfstring(L, "%s\n  expected %d args, but got %d", "Prop:AddBoundedProp(priority)", 2, n);
+    return lua_error(L);
+  }
+  Entity* e = E(L);
+  const float mass = std::ceil(static_cast<float>(luaL_checknumber(L, 2)));
+  if (e->kind == Entity::Kind::Prop && std::fabs(mass) < 2e9f) S(L)->AddBoundedProp(static_cast<Prop*>(e), static_cast<int32_t>(mass));
+  return 0;
+}
 int l_Destroy(lua_State* L) {
   // cfunc_EntityDestroyL 0x691a80 (read): lua_gettop must be 1 (0x691ab3), else LuaState::Error 0x90c1d0 "%s\n  expected
   // %d args, but got %d" (0xe0a220) with the help text "Entity:Destroy()" (0xe28a7c): no position in front. Seen (oracle
@@ -1438,6 +1449,8 @@ void PeekObjectValue(lua_State* L, ScriptObject* obj, const char* key) {
   lua_gpg_rawgetstr(L, -1, key);
   lua_remove(L, -2);
 }
+
+void RegisterPlainGameBindings(lua_State* L) { SetMethod(L, "Prop", "AddBoundedProp", l_AddBoundedProp); }
 
 void RegisterEntityBindings(lua_State* L) {
   SetGlobal(L, "CreateUnit", l_CreateUnit);

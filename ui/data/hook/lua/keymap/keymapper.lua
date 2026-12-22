@@ -52,7 +52,9 @@ local remasterRetest = rawget(_G, 'moho64ui_RetestList') and moho64ui_RetestList
 if remasterRetest then
     table.insert(RemasterOwnKeys, { key = 'Ctrl-Shift-R', action = 'remaster_retest' })
 end
-local remasterSeenKey = 'UserKeyMapRemasterActions'
+-- (the key map's place in the profile: without FAF its own, ui/data/plain/hook/lua/keymap/keymapper.lua)
+local remasterMapKey = rawget(getfenv(1), 'RemasterUserKeyMapKey') or 'UserKeyMap'
+local remasterSeenKey = remasterMapKey .. 'RemasterActions'
 local remasterHotbuild = { hotbuilding = true, hotbuildingAlternative = true, hotbuildingExtra = true }
 
 -- Whether a key is taken in a map: bound there (its modifiers in any order), or the Shift or Alt version of a key a
@@ -116,7 +118,7 @@ end
 
 -- The key binding screen wrote the saved map (or took it away): note which own actions it has seen.
 local function RemasterNoteSeen()
-    if RemasterPrefs.GetFromCurrentProfile("UserKeyMap") then
+    if RemasterPrefs.GetFromCurrentProfile(remasterMapKey) then
         local seen = {}
         for _, own in RemasterOwnKeys do table.insert(seen, own.action) end
         RemasterPrefs.SetToCurrentProfile(remasterSeenKey, seen)

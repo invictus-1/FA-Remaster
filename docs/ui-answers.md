@@ -3,6 +3,17 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-22: renderer, request 104 (the looks of 22 December as player's options): built
+
+- Rows: **Deeper Clouds** (Sky & Light; Off / Light / Full), **Light of Fires and Shots** (Effects & Battle), **Light in the
+  Shallows** (Water). Names, texts, defaults and preset levels as proposed; German and Chinese texts added.
+- The interface counts Deeper Clouds 0 Off, 1 Light, 2 Full, because the first game's step down takes the lesser of two numbers;
+  `LookSettings::DeepCloudsLook` gives the renderer its own 0 / 2 / 1.
+- `NewLooks` (game_session.cpp) gives all three to the picture before it opens, before every map begins, for the menu's flight
+  and at each change. The shallows are among what `OpenedWith` compares.
+- The memory strip passes `deepClouds` and `effectsLight`; the part "Light of fires and shots" is named in every language.
+- Not built, as you say: kBounceSky, kSlopeRelief, kRoundSmoke, kDeepSea.
+
 ## 2026-12-21: terrain request 2, a "Generate" page in Takumi (an answer to a question; nothing built, after the release)
 
 - **It fits.** Takumi's pages are tabs of its top bar (Map, Unit, Effects, Foliage, Rocks, Textures, Sound); the Sound page

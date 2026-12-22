@@ -1913,3 +1913,36 @@ tr: 网络游戏无法重新开始
 
 en: a session is running already
 tr: 已有一局游戏正在进行
+
+en: This was played with FAF, and you are playing without it. Choose to play with FAF, then open it again.
+tr: 这是使用 FAF 进行的游戏，而你当前未使用 FAF。请选择使用 FAF 进行游戏，然后重新打开。
+
+en: This was played without FAF, and you are playing with it. Choose to play without FAF, then open it again.
+tr: 这是未使用 FAF 进行的游戏，而你当前正在使用 FAF。请选择不使用 FAF 进行游戏，然后重新打开。
+
+en: This was recorded with the original game. FA Remastered cannot play it yet.
+tr: 这是用原版游戏录制的，FA 重制版目前还无法播放。
+
+en: Deeper Clouds
+tr: 立体云层
+
+en: Clouds with real shape, bright edges and depth. Light: the same clouds drawn more coarsely, for modest graphics cards. Off: the clouds as before. Only with Atmosphere on.
+tr: 云层具有真实的形状、明亮的边缘与纵深。轻量：同样的云层以较粗的精度绘制，适合性能一般的显卡。关闭：与以前一样的云层。仅在“大气”开启时生效。
+
+en: Light
+tr: 轻量
+
+en: Light of Fires and Shots
+tr: 火焰与炮火照明
+
+en: Fires, shots and explosions light the ground, trees and units around them. Shows most at night. Needs no ray tracing.
+tr: 火焰、炮火与爆炸会照亮周围的地面、树木和单位。夜晚最为明显。无需光线追踪。
+
+en: Light in the Shallows
+tr: 浅水光影
+
+en: The net of light on a shallow sea floor follows the waves above it. Only with Weather Effects on. A change shows from the next map.
+tr: 浅海海底的光网会随上方的波浪变化。仅在“天气特效”开启时生效。更改后从下一张地图开始显示。
+
+en: Light of fires and shots
+tr: 火焰与炮火照明

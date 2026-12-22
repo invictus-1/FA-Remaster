@@ -9,13 +9,17 @@
 //                      stand for the folder found (`maps`, for hostfs::MapPrefix).
 //   the player's maps  custom_vault_path in the same file, with the same fault of the home folder left out.
 // Plain functions that are given the home folder, so a test can make one up (ui/tests/find_game_test.cpp). They only
-// read. Steam is asked only when fa_path.lua is there: without it no game was ever opened in FAF, and its own game
-// files are missing as well. Not called on Windows.
+// read. For a game with FAF Steam is asked only when fa_path.lua is there: without it no game was ever opened in FAF,
+// and its own game files are missing as well. FindGame is not called on Windows.
+//
+// WITHOUT FAF (Chris, 2026-12-22) the game's folder is all that is needed: FindPlainGame, on every system.
 #pragma once
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "app/install_config.h"
 
 namespace moho::ui {
 
@@ -47,5 +51,25 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
 
 // All of it. `faf`: the folder install.cfg names ("": the default).
 FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome);
+
+// Forged Alliance's folder for a game without FAF: the one install.cfg names (`named`; it alone counts, another is never
+// taken in its place without a word), else the one FAF's fa_path.lua names, else the first Steam library that has it.
+struct PlainGame {
+  std::string game;     // "": none
+  std::string how;      // how it was found, for the log
+  std::string emptied;  // the folder install.cfg names, when it has no game in it
+};
+PlainGame FindPlainGame(const std::string& named, const std::string& faf, const std::string& home, const std::vector<std::string>& libraries);
+
+// The Steam libraries on Windows: Steam's folder as the registry names it, its usual one, and their libraryfolders.vdf.
+std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& steams);
+
+// The folders that hold the player's own maps and mods for the plain game (its maps/ and mods/ lie in each): the one in
+// `documents`, and where the game is run by Proton the one in its own Windows folder below each Steam library.
+std::vector<std::string> PlayerFolders(const std::string& documents, const std::vector<std::string>& libraries);
+
+// What a game without FAF mounts, in the order that counts, the first first: each of the player's own maps and mods,
+// the game's packed files, the game's folder. The text data/plain/init.lua reads: a line each, folder, tab, place.
+std::string PlainMounts(const std::string& game, const std::vector<std::string>& playerFolders);
 
 }  // namespace moho::ui
