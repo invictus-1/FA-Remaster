@@ -457,7 +457,7 @@ class GameSession {
   std::function<void(const std::string& title)> windowTitle;
   // The program closed in order after a recovery that failed, with the one sentence for the player; set by the host
   // (main.cpp: the log, a message box in a window, the loops ended after this frame).
-  std::function<void(const std::string& sentence)> closeProgram;
+  std::function<void(const std::string& sentence, const std::string& shown)> closeProgram;  // (in English for the log; as the player reads it)
   // (checks: --shader-cache <folder>) Where the pictures' devices keep their compiled shaders and the driver's
   // pipelines (WorldPicture::SetShaderCache; "-": none kept); empty: the player's own folder, as ever. A test that
   // loses the device on purpose must name a folder of its own: the renderer's first such test wrote a short

@@ -15,7 +15,7 @@ end
 local main = import("/lua/ui/menus/main.lua")
 local function has(list, part)
     for _, text in list or {} do
-        if string.find(text, part, 1, true) then return true end
+        if type(text) == 'string' and string.find(text, part, 1, true) then return true end
     end
     return false
 end
@@ -39,6 +39,29 @@ if not GetPreference('notices_test_second') then
     box:HandleEvent({ Type = 'ButtonPress' })
     check("a click hides it", main.RemasterMenuNotice.box, false)
     check("and the sentences are gone", moho64ui_Notices(), nil)
+    -- in the player's language: the text and what is known of its parts, a cause in the system's words as it is
+    for _, language in { 'de', 'cn', 'tw' } do
+        local texts = moho64ui_Translation(language)
+        RemasterTextsForTests(texts)
+        local crash, start = "The game stopped with a fault the last time it ran.", "The game could not start: %s."
+        moho64ui_AddNoticeForTests("%s The file that could not be read is kept as %s.", crash, "C:\\100% mine\\%s.txt")
+        moho64ui_AddNoticeForTests(start, "a reason of the system's")
+        moho64ui_AddNoticeForTests("A path with 100% and %s in it, without parts.")
+        local made = moho64ui_Notices()
+        check(language .. ": the program's own line stays English", made[1], crash .. " The file that could not be read is kept as C:\\100% mine\\%s.txt.")
+        main.RemasterShowNotices(GetFrame(0))
+        local all = string.gsub(table.concat(main.RemasterMenuNotice.texts, ""), " ", "")
+        local function shown(text) return string.find(all, string.gsub(text, " ", ""), 1, true) ~= nil end
+        check(language .. ": a text with two parts, the first translated too", texts[crash] ~= nil and shown(texts[crash]) and shown("C:\\100% mine\\%s.txt"), true)
+        check(language .. ": a cause as it came", texts[start] ~= nil and shown(string.format(texts[start], "a reason of the system's")), true)
+        check(language .. ": a text without parts as it is", shown("A path with 100% and %s in it, without parts."), true)
+        main.RemasterMenuNotice.box:HandleEvent({ Type = 'ButtonPress' })
+    end
+    RemasterTextsForTests(nil)
+    moho64ui_AddNoticeForTests("The game could not start: %s.", "{no such} <LOC nothing>its own words")
+    main.RemasterShowNotices(GetFrame(0))
+    check("in English a cause is not looked at for tags", has(main.RemasterMenuNotice.texts, "The game could not start: {no such} <LOC nothing>its own words."), true)
+    main.RemasterMenuNotice.box:HandleEvent({ Type = 'ButtonPress' })
     -- the box goes with its parent, as with the menu when the player moves on
     local Group = import("/lua/maui/group.lua").Group
     local screen = Group(GetFrame(0))
