@@ -103,7 +103,7 @@ fi
 if [ $lacks = 0 ]; then
   look=$(mktemp -d)
   said=$(env -u DISPLAY -u WAYLAND_DISPLAY MOHO64UI_NO_BOX=1 timeout 60 "$program" --frames 1 --prefs "$look/Game.prefs" --log "$look/log" 2>&1 >/dev/null) || :
-  found=$(sed -n 's/^info: moho64ui: the game is in \(.*\) ([^()]*).*$/\1/p' "$look/log" 2>/dev/null | head -n 1)
+  found=$(sed -n 's/^info: moho64ui: without FAF: the game is in \(.*\) ([^()]*).*$/\1 (played without FAF)/p; s/^info: moho64ui: the game is in \(.*\) ([^()]*).*$/\1 (played with FAF)/p' "$look/log" 2>/dev/null | head -n 1)
   if [ -n "$found" ]; then say "The game: $found"; else
     say "The game was not found yet (it is looked for again at every start). The program says:"
     { sed -n 's/^error: moho64ui: an installed copy cannot start: //p' "$look/log" 2>/dev/null; say "$said"; } | sed '/^$/d; s/^/  /' | head -n 8
