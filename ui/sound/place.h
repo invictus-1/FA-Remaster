@@ -46,7 +46,7 @@ struct VoicePlace {
   struct Tap {
     int delay = 0;  // frames
     float left = 0, right = 0;
-    bool far = false;
+    bool distant = false;  // (into the duller ring)
   };
   std::array<Tap, 3> taps;
   int count = 0;

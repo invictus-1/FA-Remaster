@@ -109,7 +109,7 @@ VoicePlace EchoesOf(const PlaceEcho& place, const float s[3], const float e[3], 
     if (way > kLatest * kSpeed) continue;  // (too far to be heard as this sound's own; the reverb has it)
     VoicePlace::Tap& t = v.taps[static_cast<size_t>(v.count++)];
     t.delay = static_cast<int>(std::max(way / kSpeed, kSoonest) * kRate);
-    t.far = way > kFarFrom;
+    t.distant = way > kFarFrom;
     t.left = gain * 0.5f * (1 - right * 0.65f), t.right = gain * 0.5f * (1 + right * 0.65f);
   }
   return v;
@@ -171,7 +171,7 @@ void PlaceMixer::Add(const float* voice, int from, int to, const VoicePlace& pla
   *roomNow = roomTo;
   for (int t = 0; t < place.count; ++t) {
     const VoicePlace::Tap& tap = place.taps[static_cast<size_t>(t)];
-    float* ring = echo_[tap.far ? 1 : 0].data();
+    float* ring = echo_[tap.distant ? 1 : 0].data();
     size_t at = (at_ + static_cast<size_t>(from + tap.delay)) & (kRing - 1);
     for (int i = from; i < to;) {  // (straight runs, the ring's end between them)
       const int n = static_cast<int>(std::min<size_t>(static_cast<size_t>(to - i), kRing - at));
