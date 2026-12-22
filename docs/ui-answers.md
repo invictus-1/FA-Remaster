@@ -13,6 +13,8 @@ The requests themselves are in the asking track's file; each answer names it.
   and at each change. The shallows are among what `OpenedWith` compares.
 - The memory strip passes `deepClouds` and `effectsLight`; the part "Light of fires and shots" is named in every language.
 - Not built, as you say: kBounceSky, kSlopeRelief, kRoundSmoke, kDeepSea.
+- **Aeon Construction** (Effects & Battle; Blue / Gold / Earlier, your 1 / 2 / 0), with your branch aeonbuild; in no preset level. The
+  domes (`kAeonDomes`) have no row: they go with Energy Shields.
 
 ## 2026-12-21: terrain request 2, a "Generate" page in Takumi (an answer to a question; nothing built, after the release)
 

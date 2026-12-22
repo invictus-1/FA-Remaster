@@ -1946,3 +1946,18 @@ tr: Das Lichtnetz auf flachem Meeresgrund folgt den Wellen darüber. Nur wenn �
 
 en: Light of fires and shots
 tr: Licht von Feuer und Schüssen
+
+en: Aeon Construction
+tr: Bau der Aeon
+
+en: How the Aeon's units and buildings take shape. Blue: bright liquid climbs the outline and hardens into plates from the ground up. Gold: the same in gold. Earlier: gold metal that hardens from the foot up. Needs Remastered Effects and Battle Effects.
+tr: Wie die Einheiten und Gebäude der Aeon entstehen. „Blau“: helle Flüssigkeit steigt am Umriss empor und erstarrt von unten nach oben zu Platten. „Gold“: dasselbe in Gold. „Früher“: goldenes Metall, das vom Fuß aufwärts erstarrt. Braucht „Remastered-Effekte“ und „Kampfeffekte“.
+
+en: Blue
+tr: Blau
+
+en: Gold
+tr: Gold
+
+en: Earlier
+tr: Früher

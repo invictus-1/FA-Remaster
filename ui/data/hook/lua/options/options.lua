@@ -755,6 +755,23 @@ local looks = {
         },
     },
     {
+        -- the renderer's WorldPicture::NewLook::kAeonBuild (Chris, 2026-12-22: "Yes, put it in"; "Have gold as a option too
+        -- I like it as well"). A taste: in no preset level.
+        title = "Aeon Construction",
+        key = 'remaster_aeon_build',
+        tip = "How the Aeon's units and buildings take shape. Blue: bright liquid climbs the outline and hardens into plates from the ground up. Gold: the same in gold. Earlier: gold metal that hardens from the foot up. Needs Remastered Effects and Battle Effects.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_aeon_build"),
+        custom = {
+            states = {
+                { text = "Blue", key = 1 },
+                { text = "Gold", key = 2 },
+                { text = "Earlier", key = 0 },
+            },
+        },
+    },
+    {
         -- the renderer's WorldPicture::NewLook::kEffectsLight (its request 104)
         title = "Light of Fires and Shots",
         key = 'remaster_effects_light',
@@ -1307,7 +1324,7 @@ local remasterSections = {  -- [texts]
                  'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
-                            'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
+                            'remaster_aeon_build', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
                             'remaster_warpin_colours' } },
     { "Units & Readability", { 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
                                'remaster_hidden_outlines', 'remaster_ghost_look', 'remaster_guide', 'remaster_cloak_look',

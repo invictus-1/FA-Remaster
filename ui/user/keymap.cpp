@@ -319,7 +319,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
-        "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_deep_clouds", "remaster_effects_light", "remaster_shallow_light", "remaster_storm_clouds", "remaster_night_sky",
+        "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_aeon_build", "remaster_deep_clouds", "remaster_effects_light", "remaster_shallow_light", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_place_echo", "remaster_dense_shields", "remaster_light_prototype", "remaster_legacy_campaign", "remaster_texture_streaming", "remaster_snow_bake"};
@@ -416,6 +416,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "wreckPoses");
   lua_pushboolean(L, looks.wreckPoses);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "aeonBuild");  // (0 our earlier one, 1 blue, 2 gold)
+  lua_pushnumber(L, looks.aeonBuild);
   lua_rawset(L, -3);
   lua_pushstring(L, "deepClouds");  // (0 off, 1 light, 2 full)
   lua_pushnumber(L, looks.deepClouds);
@@ -1710,6 +1713,13 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (v.rfind("EVEN", 0) == 0 || v == "0" || v.rfind("OFF", 0) == 0 || v.rfind("FALSE", 0) == 0) looks.cloudLayout = 0;
       else if (v.rfind("MIXED", 0) == 0 || v == "1" || v.rfind("ON", 0) == 0 || v.rfind("TRUE", 0) == 0) looks.cloudLayout = 1;
       else if (v.rfind("VARIED", 0) == 0 || v == "2") looks.cloudLayout = 2;
+      return;
+    }
+    if (key == "REMASTER_AEON_BUILD") {  // (Aeon Construction: earlier, blue or gold; 0 / 1 / 2 too)
+      const std::string v = Upper(value);
+      if (v.rfind("EARLIER", 0) == 0 || v == "0") looks.aeonBuild = 0;
+      else if (v.rfind("BLUE", 0) == 0 || v == "1") looks.aeonBuild = 1;
+      else if (v.rfind("GOLD", 0) == 0 || v == "2") looks.aeonBuild = 2;
       return;
     }
     if (key == "REMASTER_DEEP_CLOUDS") {  // (Deeper Clouds: off, light or full; 0 / 1 / 2 too; "on": full)
