@@ -544,7 +544,7 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   ViewConstants& c = view->constants;
   std::fill(std::begin(c.cloudShadow), std::end(c.cloudShadow), 0.0f);
   if (!on || c.skyZenith[3] < 0.5f || c.skyClouds[0] <= 0 || !march_) {
-    haveLast_ = false;
+    Restart();
     return;
   }
   if (!noiseMade_) {  // (once: the noise volumes, and the pictures of coverage and shadows)

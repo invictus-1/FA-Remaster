@@ -861,6 +861,7 @@ struct View {
   // by the hull): the thing whose bounding sphere has its middle at `carrier`. hasCarrier false: none.
   Vec3 carrier;
   bool hasCarrier = false;
+  float leastPixels = 0;  // [softbounce] more than 0: models smaller than this are not drawn, in place of the renderer's own two limits
   bool CoveredByNearer(Vec3 centre, float radius) const {
     return coveredHalf > 0 && std::fabs(Dot(centre, coveredRight) - coveredX) + radius <= coveredHalf &&
            std::fabs(Dot(centre, coveredUp) - coveredY) + radius <= coveredHalf;

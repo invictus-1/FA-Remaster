@@ -30,6 +30,7 @@ bool AboveMap::Place(const View& view, float x, float z, float half, float ceili
   view_.coveredHalf = 0;
   view_.reach = 0;
   view_.hasCarrier = false;
+  view_.leastPixels = 2;  // (what is small on the screen still stands over the ground there)
   return true;
 }
 

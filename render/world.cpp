@@ -3606,6 +3606,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
     if (!joined) dirty.push_back({x0, z0, x1, z1});
     ++groundChanges;
   }
+  if (!dirty.empty()) ceilingOf_ = 0;  // [softbounce]
   for (const Rect& d : dirty) {
     // ([terraform] with the file's heights: the ground's stored normals follow the change, terrain.h's normalsFollow)
     terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, FileHeights());
@@ -6433,11 +6434,8 @@ void World::Render() {
     if (bounceSoftNow_) {  // [softbounce]
       if (aboveMap.Draws()) {
         aboveMap.Refresh(view);
-        const float least = meshes.shadowMinPixels;
-        meshes.shadowMinPixels = std::min(least, 2.0f);  // (what is small on the screen still stands over the ground there)
         device_->BeginPass(aboveMap.Pass());
         meshes.Draw(aboveMap.Looking(), environment_, true);
-        meshes.shadowMinPixels = least;
         aboveMap.Drawn();
         lights.Bind();
       }
@@ -6459,7 +6457,7 @@ void World::Render() {
   }
   if (water.ocean.On()) {  // [bedlight] (for each view: it lies round what its camera looks at)
     if (water.bedLight) Stage("light on the bed");
-    water.ocean.LightBed(view, camera, water.bedLight);
+    water.ocean.LightBed(view, Placing(), water.bedLight);  // (a photo's tiles as the whole photo)
   }
   if (water.ripples.On() && !extraView) {  // ripples on the water ([views] once a frame): their field moved on (it dispatches: before the scene's pass)
     Stage("water ripples");

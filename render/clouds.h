@@ -134,7 +134,7 @@ class Clouds {
     std::swap(marched_, o.marched_), std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(now_, o.now_);
     std::swap(frame_, o.frame_), std::swap(haveLast_, o.haveLast_), std::swap(lastViewProj_, o.lastViewProj_);
     std::swap(lastEye_, o.lastEye_), std::swap(zoomedNow_, o.zoomedNow_), std::swap(coverAt_, o.coverAt_);
-    std::swap(prepared_, o.prepared_), std::swap(built_, o.built_);
+    std::swap(prepared_, o.prepared_), std::swap(built_, o.built_), std::swap(cut_, o.cut_);
     std::swap(deepNow_, o.deepNow_), deepLook.SwapView(o.deepLook);  // [deepclouds]
   }
  private:
