@@ -52,7 +52,7 @@ ForkThread(function()
         return
     end
     -- the first factory is the one nearer the commander
-    local function dist(u) local q = u:GetPosition() return (q[1] - p[1]) ^ 2 + (q[3] - p[3]) ^ 2 end
+    local function dist(u) local q = u:GetPosition() local x, z = q[1] - p[1], q[3] - p[3] return x * x + z * z end
     table.sort(factories, function(a, b) return dist(a) < dist(b) end)
     local factory, other = factories[1], factories[2]
     cam:SnapTo(at(10, 12), nil, 120)

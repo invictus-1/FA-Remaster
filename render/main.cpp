@@ -725,6 +725,7 @@
 //           0.4); 0: it lasts its six-second lifetime, as the original's
 // --sharpen <0..1>  [glitches] the last pass sharpens the picture (Post::sharpen; 0 none, as before; 0.5 suggested)
 // --card-fade <share>  [cardfade] smoke cut off at its picture's sides fades out over this share of its card (0.15, as the game; 0: as drawn)
+// --card-round  [cardround] such smoke fades toward a circle, not toward its four sides (off)
 // --layers-all  [layercut] every ground layer read, as before (default, as the game: --layers-cut, a layer that is not there is not read)
 // --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0.15, as the game; 0: none)
 // --gate-seat <0|1>  [gateseat] the UEF support commander drawn in the middle of its gate's pad (1, World::padSeats) or where the game has it (0)
@@ -1484,6 +1485,7 @@ struct Options {
   float sharpen = -1;                   // [glitches] --sharpen
   int gateLook = -1;                    // [glitches] --gate-look
   float cardFade = 0.15f;                // [cardfade] --card-fade
+  bool cardRound = false;                // [cardround] --card-round
   float rayLightGroups = -1;             // [lightgroups] --ray-light-groups
   int gateSeat = -1;                    // [gateseat] --gate-seat
   bool pictureWindow = false;           // --picture-window
@@ -1792,6 +1794,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--water-detail") o->waterDetail = true;
     else if (a == "--winter-water") o->winterWater = true;
     else if (a == "--water-ripples") o->waterRipples = true;
+    else if (a == "--card-round") o->cardRound = true;  // [cardround]
     else if (a == "--no-fx-mirror") o->fxMirror = false;  // [fxmirror]
     else if (a == "--no-fall-fade") o->fallFadeHigh = false;  // [fallhigh]
     else if (a == "--fx-mirror-view") o->fxMirrorView = true;
@@ -3519,6 +3522,7 @@ int main(int argc, char** argv) {
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
   world.cardFade = opt.cardFade;                // [cardfade]
+  world.cardRound = opt.cardRound;              // [cardround]
   world.layersCut = opt.layersCut;              // [layercut]
   if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
     PutAstraAir(&world.air);

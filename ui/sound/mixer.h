@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "sound/mapped_file.h"
+#include "sound/place.h"
 #include "sound/xact.h"
 
 namespace moho::ui::sound {
@@ -122,8 +123,16 @@ class Mixer {
     int voice = 0;
     float left = 1, right = 1;
     bool alive = false;
+    float under = 0;  // (its place is under water, 0..1: only for a voice with a place, SetVoicePlace)
   };
   void PlaceAll(std::vector<Placing>* placings);
+  // (ours, sound/place.h) The echo of the place: on or off (faded, from any thread), the listener's place, and a voice of
+  // the world's part in it (one that sounds already comes into it over the next piece). Off, and for every voice never given one, the mixing is as it was.
+  void SetPlaceOn(bool on);
+  void SetRoom(const Room& room);
+  void SetVoicePlace(int voice, const VoicePlace& place);
+  bool PlaceActive();
+  void HushPlace();  // the echoes on their way fade out (StopAll does it too)
   // How many voices are gone since the mixer began: unchanged, every voice that was alive still is.
   uint64_t Gone() const { return gone_.load(std::memory_order_acquire); }
   // Of sounds kept by their voices' numbers, those with no voice left are taken out (under one lock).
@@ -155,6 +164,9 @@ class Mixer {
     bool started = false;
     float fade = 1, fadeStep = 0;  // going down to 0 when it is being stopped
     float left = 1, right = 1;     // its place (Place)
+    bool world = false;            // it has a part in the place's echo (SetVoicePlace), this:
+    VoicePlace place;
+    float roomNow = 0, underNow = 0;
     std::shared_ptr<const TimeCurves> curves;  // (none: always 1)
     int64_t sounded = 0;     // output frames it has sounded
     int64_t releasing = -1;  // output frames since its release began (-1: not stopped softly)
@@ -162,6 +174,7 @@ class Mixer {
     int envelopeLeft = 0;    // frames until it is worked out again
   };
   float EnvelopeAt(const Voice& v, int64_t ahead) const;
+  void MixPiece(int16_t* out, int frames);  // (with the lock held)
   // The voice of a number, null when it is no more (with the lock held). The voices lie in the order they were added,
   // so their numbers go up along the list.
   Voice* Find(int voice);
@@ -174,6 +187,8 @@ class Mixer {
   std::vector<bool> paused_;
   std::vector<float> sum_;
   std::vector<int16_t> piece_;
+  PlaceMixer place_;
+  std::vector<float> one_;  // one voice's piece, on its way into place_
   int nextId_ = 1;
   int64_t framesMixed_ = 0;
   float limit_ = 1;  // below 1 while the sum of the sounds would go over the top

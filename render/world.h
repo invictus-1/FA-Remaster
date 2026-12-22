@@ -935,6 +935,7 @@ class World {
   // [cardfade] (particles.h, Particles::cardFade; viewer --card-fade) Modern look; on by default (Chris, 2026-12-20: "Yes to smoke
   // edge fade on that looks good"); 0: the smoke's pictures as they were drawn.
   float cardFade = 0.15f;
+  bool cardRound = false;  // [cardround] (Particles::cardRound; viewer --card-round) off until Chris has seen it
   // [lightgroups] (Lights::groupShare while they are on; viewer --ray-light-groups) On by default since Chris saw the Summit's salvo
   // with it (2026-12-20: "enable new switch for summit"); 0: a ray for each light chosen, as before.
   float rayLightGroups = 0.15f;

@@ -247,6 +247,9 @@ class Particles {
   // card's straight sides showed (a Monkeylord's beam on its target in a storm, microwave_laser_end_03). Over 0: such a card fades
   // out over this share of it at each side (0.15 is enough: the world's, World::cardFade). 0: as it was drawn.
   float cardFade = 0;
+  // [cardround] (12-22) Such a card fades out toward a circle in its middle, not toward its four sides: where many upright cards stand on
+  // one spot (a wreck's smoke in a night battle) their sum still showed as a square, however soft each one's sides were.
+  bool cardRound = false;
   // Before Draw, when the smoke's shadow is drawn first: drops what is over and hands the rest to the card (Draw
   // does it itself otherwise). Then the smoke as the sun sees it, into the current pass (the smoke's shadow map's,
   // smoke.h), with the map's view.

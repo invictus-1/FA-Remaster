@@ -322,7 +322,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
-        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_dense_shields", "remaster_light_prototype", "remaster_legacy_campaign", "remaster_texture_streaming", "remaster_snow_bake"};
+        "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_place_echo", "remaster_dense_shields", "remaster_light_prototype", "remaster_legacy_campaign", "remaster_texture_streaming", "remaster_snow_bake"};
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
   }();
@@ -485,6 +485,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "remasteredSounds");
   lua_pushboolean(L, looks.remasteredSounds);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "placeEcho");
+  lua_pushboolean(L, looks.placeEcho);
   lua_rawset(L, -3);
   lua_pushstring(L, "colorVision");
   lua_pushnumber(L, looks.colorVision);
@@ -1776,6 +1779,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       const std::string v = Upper(value);
       if (v.rfind("ORIGINAL", 0) == 0 || v == "0") looks.remasteredSounds = false;
       else if (v.rfind("REMASTERED", 0) == 0 || v == "1") looks.remasteredSounds = true;
+      return;
+    }
+    if (key == "REMASTER_PLACE_ECHO") {  // (Echo of the Place: off or on; 0 / 1 too: live)
+      const std::string v = Upper(value);
+      if (v.rfind("OFF", 0) == 0 || v == "0") looks.placeEcho = false;
+      else if (v.rfind("ON", 0) == 0 || v == "1") looks.placeEcho = true;
       return;
     }
     if (key == "REMASTER_SEASON") {  // (0 summer, 1 autumn; or those words, "fall" too: from the next map opened)

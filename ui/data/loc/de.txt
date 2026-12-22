@@ -763,6 +763,12 @@ tr: Sounds
 en: The original's sounds, or the remastered ones where there is one. Your PC makes them from your own game files the first time, while you play; until then the original is heard. From the next sound.
 tr: Die Sounds des Originals oder die Remastered-Sounds, wo es welche gibt. Ihr PC erstellt sie beim ersten Mal aus Ihren eigenen Spieldateien, während Sie spielen; bis dahin ist das Original zu hören. Ab dem nächsten Sound.
 
+en: Echo of the Place
+tr: Echo der Umgebung
+
+en: Shots and explosions echo off the hills around them: long in a valley, short on open land, thin over the sea; what sounds under water is dull. Menus, voices and music stay as they are. Off: as the original.
+tr: Schüsse und Explosionen hallen von den Hügeln ringsum wider: lang in einem Tal, kurz auf offenem Land, dünn über dem Meer; was unter Wasser klingt, ist dumpf. Menüs, Stimmen und Musik bleiben, wie sie sind. Aus: wie im Original.
+
 en: Picture options: the Remastered tab
 tr: Bildoptionen: im Tab „Remastered“
 
