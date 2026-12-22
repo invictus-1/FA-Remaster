@@ -44,9 +44,11 @@ def main():
     a = ap.parse_args()
     began = time.time()
     os.makedirs(OUT, exist_ok=True)
-    git = lambda *g: subprocess.run(["git", "-C", FA, *g], capture_output=True, text=True).stdout.strip()
+    def git(*g):    # (only to say which engine this is; a copy without git builds too)
+        try: return subprocess.run(["git", "-C", FA, *g], capture_output=True, text=True).stdout.strip()
+        except OSError: return ""
     changed = git("status", "--porcelain", "--untracked-files=no", "--", "src")
-    print("engine: commit", git("rev-parse", "HEAD"), "+changes in src" if changed else "(src as committed)")
+    print("engine: commit", git("rev-parse", "HEAD") or "unknown", "+changes in src" if changed else "(src as committed)")
     print("engine files, unchanged:", " ".join(f"src/{e}.cpp" for e in ENGINE), f"and third_party/lua ({len(LUA)} files)")
     jobs = []
     for s in LUA + [os.path.join(FA, "src", e + ".cpp") for e in ENGINE] + [os.path.join(HERE, o + ".cpp") for o in OURS]:

@@ -46,10 +46,14 @@ void Parallel(int count, const std::function<void(int, int)>& fn);
 
 inline float Clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 inline float Smooth(float a, float b, float v) {  // 0 at a, 1 at b
+  if (a == b) return v < a ? 0.0f : 1.0f;
   float t = Clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 }
 inline float Mix(float a, float b, float t) { return a + (b - a) * t; }
+
+// Writes a whole file or throws: under another name first, so that a failure never leaves half a file.
+void WriteWhole(const std::string& path, const void* data, size_t size);
 
 uint32_t Hash(int32_t x, int32_t y, uint32_t seed);
 inline float Hash01(int32_t x, int32_t y, uint32_t seed) { return Hash(x, y, seed) * (1.0f / 4294967296.0f); }

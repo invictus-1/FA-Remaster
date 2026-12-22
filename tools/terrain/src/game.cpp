@@ -18,6 +18,7 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
   m.cells = int(g.Num("cells", 512));
   m.water = land.water;
   const double x0 = g.Num("x0", land.a.x0), z0 = g.Num("z0", land.a.z0);
+  if (x0 < land.a.x0 || z0 < land.a.z0 || x0 + m.cells > land.a.X(land.a.nx - 1) || z0 + m.cells > land.a.Z(land.a.nz - 1)) throw std::runtime_error("settings: the game's map goes past the area");
   const Field ground = land.Ground();
   const int n = m.cells + 1;
   m.heights.resize(size_t(n) * n);
@@ -94,7 +95,7 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
       if (k != std::floor(k) || k < 0 || k > 8) throw std::runtime_error("settings: game.rock_from_the_side is a list of layers, 0 to 8");
       text += (text.empty() ? "" : ", ") + std::to_string(int(k));
     }
-    if (!text.empty() && !(std::ofstream(look, std::ios::binary) << "{ \"rock_from_the_side\": [" << text << "] }\n")) throw std::runtime_error("cannot write " + look);
+    if (!text.empty()) { text = "{ \"rock_from_the_side\": [" + text + "] }\n"; WriteWhole(look, text.data(), text.size()); }
   }
   {  // which scanned material each layer is: the renderer reads it where its own list does not name the map (one entry of that list, paths in lower case)
     std::string lower = m.name, text = "{\n";
@@ -106,13 +107,20 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
       text += line;
     }
     text += "  \"mud\": \"" + g.Text("mud", "setonsr_mud") + "\"\n}\n";
-    if (!(std::ofstream(folder + "/" + m.name + "/ground.json", std::ios::binary) << text)) throw std::runtime_error("cannot write the map's ground.json");
+    WriteWhole(folder + "/" + m.name + "/ground.json", text.data(), text.size());
   }
   MapReport r;
   if (!CheckGameMap(folder, m.name, &r, &why)) throw std::runtime_error("the map's check: " + why);
   std::printf("map %s: %.1f %% dry, %.1f %% of it crossable, %.1f %% in one piece, %d faults\n", m.name.c_str(), r.dry, r.dryCrossable, r.largestPiece, r.faults);
   for (auto& f : r.findings) std::printf("  %s\n", f.c_str());
+  int uneven = 0;  // a fair map: every height is the one on the other side, as the file holds them
+  if (land.turn.on && 2 * (land.turn.x - x0) == m.cells && 2 * (land.turn.z - z0) == m.cells) {
+    const auto held = [&](size_t q) { return std::lround(double(m.heights[q]) * 128); };
+    for (size_t q = 0; q < m.heights.size() / 2; q++) uneven += held(q) != held(m.heights.size() - 1 - q);
+    if (uneven) std::printf("  FAULT  %d heights differ from the other side's\n", uneven);
+  }
   if (made) {
+    made->faults = r.faults + (uneven > 0);
     made->x0 = x0; made->z0 = z0; made->cells = m.cells; made->heights = m.heights;
     for (float& h : made->heights) h = float(std::lround(double(h) * 128)) / 128;  // (as the map file holds them)
     for (auto* l : {&m.starts, &m.mass, &m.hydrocarbon}) for (auto& p : *l) made->points.push_back({p.x, p.z});
@@ -182,13 +190,12 @@ void WriteSurround(const Json& g, const std::string& folder, const std::string& 
     DecorateAround(scenery, *around, seed, out, outMaps, window, reach, base + "_decor.bin");
   }
   const std::string trees = planted ? "  \"decor\": \"" + name + "_surround_decor.bin\", \"decor_trees\": [150, " + std::to_string(int(around->Num("reach", 400))) + "],\n" : "";
-  FILE* f = std::fopen((base + ".json").c_str(), "wb");
-  if (!f) throw std::runtime_error("the surround's json cannot be written");
-  std::fprintf(f, "{ \"version\": 1, \"map\": \"%s\",\n%s%s  \"near\": { \"heights\": \"%s_surround_heights.png\", \"samples\": %d, \"units_per_sample\": %g, \"origin\": [%g, %g], \"height_scale\": 0.0078125 },\n"
+  std::string text(2048 + 6 * name.size() + forest.size() + trees.size(), '\0');
+  text.resize(size_t(std::snprintf(text.data(), text.size(), "{ \"version\": 1, \"map\": \"%s\",\n%s%s  \"near\": { \"heights\": \"%s_surround_heights.png\", \"samples\": %d, \"units_per_sample\": %g, \"origin\": [%g, %g], \"height_scale\": 0.0078125 },\n"
                "  \"water\": { \"level\": %g },\n  \"masks\": { \"file\": \"%s_surround_masks.png\", \"samples\": %d, \"r\": 1, \"g\": 2, \"b\": 3, \"a\": 7, \"rest\": 0 },\n"
                "  \"masks2\": { \"file\": \"%s_surround_masks2.png\", \"samples\": %d, \"r\": 4, \"g\": 6, \"b\": 8, \"a\": 5 } }\n",
-               name.c_str(), forest.c_str(), trees.c_str(), name.c_str(), a.nx, a.cell, a.x0, a.z0, double(land.water), name.c_str(), a.nx, name.c_str(), a.nx);
-  std::fclose(f);
+               name.c_str(), forest.c_str(), trees.c_str(), name.c_str(), a.nx, a.cell, a.x0, a.z0, double(land.water), name.c_str(), a.nx, name.c_str(), a.nx)));
+  WriteWhole(base + ".json", text.data(), text.size());
 }
 
 }  // namespace terrain

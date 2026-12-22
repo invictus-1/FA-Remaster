@@ -2,7 +2,10 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
+#include <filesystem>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 namespace terrain {
@@ -74,7 +77,7 @@ class Pool {
   }
   void Run(int count, const std::function<void(int, int)>& fn) {
     int want = std::max(1, g_threads) - 1;
-    while (int(threads_.size()) < want) threads_.emplace_back([this] { Loop(); });
+    while (int(threads_.size()) < want) threads_.emplace_back([this, now = round_] { Loop(now); });
     int piece = std::max(1, count / (std::max(1, g_threads) * 4));
     {
       std::lock_guard<std::mutex> l(m_);
@@ -94,8 +97,7 @@ class Pool {
       (*fn_)(a, std::min(count_, a + piece_));
     }
   }
-  void Loop() {
-    uint64_t seen = 0;
+  void Loop(uint64_t seen) {  // (seen: the rounds before it was there are not its own)
     for (;;) {
       {
         std::unique_lock<std::mutex> l(m_);
@@ -127,6 +129,17 @@ void Parallel(int count, const std::function<void(int, int)>& fn) {
   if (g_threads <= 1) return fn(0, count);
   static Pool pool;
   pool.Run(count, fn);
+}
+
+void WriteWhole(const std::string& path, const void* data, size_t size) {
+  const std::string part = path + ".part";
+  FILE* f = std::fopen(part.c_str(), "wb");
+  if (!f) throw std::runtime_error("cannot write " + path);
+  const bool all = std::fwrite(data, 1, size, f) == size;
+  std::error_code no;
+  if (std::fclose(f) != 0 || !all) { std::filesystem::remove(part, no); throw std::runtime_error("cannot write all of " + path); }
+  std::filesystem::rename(part, path, no);
+  if (no) throw std::runtime_error("cannot write " + path + ": " + no.message());
 }
 
 uint32_t Hash(int32_t x, int32_t y, uint32_t seed) {

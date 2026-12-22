@@ -89,7 +89,8 @@ struct Scene {
 };
 uint8_t Out(float v) {
   v *= 0.52f;
-  v = v * (2.51f * v + 0.03f) / (v * (2.43f * v + 0.59f) + 0.14f);  // a film's curve
+  v = std::pow(std::max(0.0f, v), 1.4f);
+  v = v / (v + 0.25f);  // bright places run out softly, as on film
   return uint8_t(std::lround(255 * std::pow(Clamp01(v), 1 / 2.2f)));
 }
 }  // namespace
@@ -110,21 +111,20 @@ bool WritePng(const std::string& path, int w, int h, int channels, const uint8_t
   const size_t size = s.total_out;
   deflateEnd(&s);
   if (!whole) return false;
-  FILE* f = std::fopen(path.c_str(), "wb");
-  if (!f) return false;
+  std::string f;
   auto be = [](uint8_t* p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; };
   auto chunk = [&](const char* name, const uint8_t* data, uint32_t n) {
     uint8_t b[4];
     be(b, n);
-    std::fwrite(b, 1, 4, f);
-    std::fwrite(name, 1, 4, f);
-    if (n) std::fwrite(data, 1, n, f);
+    f.append(reinterpret_cast<const char*>(b), 4);
+    f.append(name, 4);
+    if (n) f.append(reinterpret_cast<const char*>(data), n);
     uLong c = crc32(0, reinterpret_cast<const Bytef*>(name), 4);
     if (n) c = crc32(c, data, n);
     be(b, uint32_t(c));
-    std::fwrite(b, 1, 4, f);
+    f.append(reinterpret_cast<const char*>(b), 4);
   };
-  std::fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+  f.append("\x89PNG\r\n\x1a\n", 8);
   uint8_t head[13] = {};
   be(head, w); be(head + 4, h);
   head[8] = uint8_t(bits);
@@ -132,7 +132,8 @@ bool WritePng(const std::string& path, int w, int h, int channels, const uint8_t
   chunk("IHDR", head, 13);
   chunk("IDAT", z.data(), uint32_t(size));
   chunk("IEND", nullptr, 0);
-  return std::fclose(f) == 0;
+  try { WriteWhole(path, f.data(), f.size()); } catch (const std::exception&) { return false; }
+  return true;
 }
 
 void DrawView(const std::string& png, const Land& land, const Maps* maps, const View& v, int w, int h, bool clay) {
@@ -192,7 +193,7 @@ void DrawView(const std::string& png, const Land& land, const Maps* maps, const 
         o[0] = Out(sum.x / 4); o[1] = Out(sum.y / 4); o[2] = Out(sum.z / 4);
       }
   });
-  WritePng(png, w, h, 3, out.data());
+  if (!WritePng(png, w, h, 3, out.data())) throw std::runtime_error("cannot write " + png);
 }
 
 void DrawPlan(const std::string& png, const Land& land, const Maps* maps, const Area& part, int size, bool clay) {
@@ -210,7 +211,7 @@ void DrawPlan(const std::string& png, const Land& land, const Maps* maps, const 
         o[0] = Out(c.x); o[1] = Out(c.y); o[2] = Out(c.z);
       }
   });
-  WritePng(png, w, h, 3, out.data());
+  if (!WritePng(png, w, h, 3, out.data())) throw std::runtime_error("cannot write " + png);
 }
 
 }  // namespace terrain

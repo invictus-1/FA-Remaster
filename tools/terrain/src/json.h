@@ -27,6 +27,7 @@ class Json {
   bool Flag(const char* name, bool otherwise) const;
   std::string Text(const char* name, const std::string& otherwise) const;
   std::vector<double> Numbers() const;  // of a list
+  double In(const char* name, double usual, double lowest, double highest) const;  // Num, but throws when it lies outside
   // Names of fields nobody asked for, with their path.
   void Unused(const std::string& path, std::vector<std::string>* out) const;
 };

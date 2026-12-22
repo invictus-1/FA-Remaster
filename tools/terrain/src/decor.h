@@ -14,6 +14,7 @@ namespace terrain {
 struct DecorMap {
   double x0 = 0, z0 = 0;
   int cells = 0;
+  int faults = 0;  // what the map's own check found
   std::vector<float> heights;
   std::vector<std::pair<float, float>> points;
   // As the game reads it: straight lines between the points.

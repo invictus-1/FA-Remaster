@@ -7,6 +7,7 @@ const char* const Maps::kNames[9] = {"grass", "rock", "rock2", "scree", "dry_gra
 
 void ShapeCoast(const Json& c, uint32_t seed, Land* land) {
   if (!c.Flag("on", true)) return;
+  land->KeepAll();  // (what the rain washed off the ground kept for armies comes back first, so that the shore is drawn where it stays)
   const Area a = land->a;
   const float water = land->water;
   const float beach = float(c.Num("beach", 9)), rise = float(c.Num("beach_rise", 0.11)), deep = float(c.Num("deep", 13)), falls = float(c.Num("falls", 0.22));
@@ -19,13 +20,17 @@ void ShapeCoast(const Json& c, uint32_t seed, Land* land) {
       const float soil = std::max(0.0f, land->soil.v[i] + by);
       land->rock.v[i] += by - (soil - land->soil.v[i]);
       land->soil.v[i] = soil;
-      g.v[i] = land->rock.v[i] + soil;
     }
+    land->KeepAll();  // (rounding must not push the rim of kept ground under water)
+    g = land->Ground();
   }
   Grid<uint8_t> dry(a), wet(a);
   for (size_t i = 0; i < a.size(); i++) { dry.v[i] = g.v[i] > water; wet.v[i] = !dry.v[i]; }
   Field onLand = DistanceInside(dry), atSea = DistanceInside(wet);
   Field broad = Blur(g, 14);
+  Field kept(a);  // near ground kept for armies, its faint rim counted in full
+  for (size_t i = 0; i < a.size(); i++) kept.v[i] = land->holding.v[i] > 0 ? 1.0f : 0.0f;
+  kept = Blur(kept, 8);
   {  // no crease in the sea floor halfway between two shores
     const Field soft = Blur(atSea, 12);
     for (size_t i = 0; i < a.size(); i++) atSea.v[i] = Mix(atSea.v[i], soft.v[i], Smooth(4, 24, atSea.v[i]));
@@ -57,7 +62,9 @@ void ShapeCoast(const Json& c, uint32_t seed, Land* land) {
           down = deep * (1 - std::exp(-down / deep)) * (1 + 0.12f * land->turn.Even(x, z, [&](double x, double z) { return Fbm(x / 60, z / 60, seed + 402, 4); }));
           const float bed = water - down;
           const float t = std::min(1.0f, d / 6);
-          const float now = Mix(std::min(g.v[q], water - 0.05f), bed, t);
+          float now = Mix(std::min(g.v[q], water - 0.05f), bed, t);
+          const float wade = std::max(low, Smooth(0.03f, 0.2f, kept.v[q]));  // no step under water where armies wade ashore
+          if (wade > 0) now = std::max(now, Mix(now, water - 0.05f - std::min(0.35f * std::max(0.0f, d - 0.5f), 0.2f + rise * d), wade * (1 - Smooth(12, 24, d))));
           land->rock.v[q] = now - 0.5f;
           land->soil.v[q] = 0.5f;
         }
@@ -82,7 +89,7 @@ void MakeMaps(const Json& s, uint32_t seed, const Land& land, Maps* m) {
     std::vector<float> all;
     for (size_t i = 0; i < a.size(); i += 7) if (g.v[i] > land.water + 1) all.push_back(ran.v[i]);
     if (all.empty()) all.push_back(1);
-    const size_t at = size_t((1 - s.Num("stream_share", 0.035)) * (all.size() - 1));
+    const size_t at = size_t((1 - s.In("stream_share", 0.035, 0, 1)) * (all.size() - 1));
     std::nth_element(all.begin(), all.begin() + at, all.end());
     bedFrom = std::max(1e-4f, all[at]);
   }

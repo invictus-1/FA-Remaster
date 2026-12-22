@@ -1,5 +1,5 @@
 {
- "note": "Where the terrain generator's ideas and materials come from. The code was written from the papers' descriptions, with no line of anybody's code. No picture, height, model or number of the game's files is in it. The scans' files are not in the repository; the hashes are of the files as downloaded.",
+ "note": "Where the terrain generator's ideas and materials come from. The code was written from the papers' descriptions, with no line of anybody's code; constants taken from elsewhere stand under \"numbers\". No picture, height, model or number of the game's files is in it. The scans' files are not in the repository; the hashes are of the files as downloaded.",
  "papers": [
   {
    "authors": "J. Braun, S. D. Willett",
@@ -405,6 +405,22 @@
      "sha256": "8fb7f7900b5fe025c3bdb8937785390804a39909447482c41f4824af46db4f2a"
     }
    ]
+  },
+  {
+   "used_for": "snow (setonsr_snow)",
+   "asset": "Snow014",
+   "page": "https://ambientcg.com/a/Snow014",
+   "author": "see the asset's page (not noted when it was downloaded)",
+   "licence": "CC0 1.0",
+   "note": "made into the material for an earlier map of this project; the tool only names it"
+  },
+  {
+   "used_for": "mud under water (setonsr_mud)",
+   "asset": "muddy_tracks",
+   "page": "https://polyhaven.com/a/muddy_tracks",
+   "author": "see the asset's page (not noted when it was downloaded)",
+   "licence": "CC0 1.0",
+   "note": "made into the material for an earlier map of this project; the tool only names it"
   }
  ],
  "scenery_models_from": [
@@ -1039,6 +1055,20 @@
      "sha256": "8f4bcbde5650e357b231e68ca2dfa7e7f353d0705ce5c80fd916bfbd58eecc7e"
     }
    ]
+  }
+ ],
+ "numbers": [
+  {
+   "what": "three of the odd numbers that mix the place into the hash (src/common.cpp)",
+   "from": "xxHash, Yann Collet",
+   "link": "https://github.com/Cyan4973/xxHash",
+   "kind": "constants only, no code"
+  },
+  {
+   "what": "the two multipliers and three shifts of the hash's end (src/common.cpp)",
+   "from": "hash-prospector, Christopher Wellons",
+   "link": "https://github.com/skeeto/hash-prospector",
+   "kind": "constants only, no code; the project is in the public domain"
   }
  ]
 }

@@ -1,5 +1,7 @@
 #include "json.h"
 
+#include <cstdio>
+
 #include <cstdlib>
 #include <stdexcept>
 
@@ -115,7 +117,16 @@ std::vector<double> Json::Numbers() const {
   }
   return r;
 }
+double Json::In(const char* name, double usual, double lowest, double highest) const {
+  const double v = Num(name, usual);
+  if (v >= lowest && v <= highest) return v;
+  char text[160];
+  std::snprintf(text, sizeof text, "settings: \"%s\" is %g; it may be %g to %g", name, v, lowest, highest);
+  throw std::runtime_error(text);
+}
+
 void Json::Unused(const std::string& path, std::vector<std::string>* out) const {
+  for (auto& f : fields) if (f.first == "on" && f.second.used && f.second.kind == kBool && !f.second.flag) return;  // (switched off: nobody read the rest)
   for (auto& f : fields) {
     if (!f.second.used) out->push_back(path + f.first);
     else f.second.Unused(path + f.first + ".", out);

@@ -8,7 +8,7 @@
 //
 // All pictures: row 0 = north (z = 0), column 0 = west (x = 0); a picture of n x n lies over the whole map, texel i covers
 // cells * i / n .. cells * (i + 1) / n. All are written as uncompressed 32-bit .dds (no encoder needed, no loss).
-// The ground's materials do not come from the map file: mapio/make_remap.py makes the viewer's --terrain-overlay folder.
+// Which scanned material each layer is stands in the map's ground.json (src/game.cpp), which the renderer reads.
 #pragma once
 #include <cstdint>
 #include <string>

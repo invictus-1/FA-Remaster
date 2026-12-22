@@ -188,12 +188,11 @@ std::vector<River> FindRivers(const Json& s, uint32_t seed, const Land& all, con
 }
 
 void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
+  const float deepest = float(s.Num("deepest", 1.3)), bars = float(s.Num("bars", 1));  // bars: how much more gravel lies inside a bend than outside
   if (rivers.empty()) return;
-  const float deepest = float(s.Num("deepest", 1.3));
   const Area& a = land->a;
   Even(land->turn, &land->rock);
   Even(land->turn, &land->soil);
-  const float bars = float(s.Num("bars", 1));  // how much more gravel lies inside a bend than outside
   Field g = land->Ground(), near(a, 1e9f), cap(a, 1e9f), low(a, -1e9f), inner(a), grown(a, 1);  // grown: 0 at the spring, 1 where the stream has its bed
   for (auto& r : rivers) {
     size_t sea = 0;  // from here on it runs in the sea: its bed goes over into the sea's floor
@@ -249,7 +248,7 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
       if (near.v[q] < 1 && cap.v[q] < g.v[q]) land->rock.v[q] += cap.v[q] - g.v[q];
       continue;
     }
-    const float want = std::max(std::min(g.v[q], cap.v[q]), std::min(low.v[q], g.v[q] + 1.5f)), by = (want - g.v[q]) * (near.v[q] < 1.2f ? 1 : 1 - land->holding.v[q]);  // (the players' ground stays)
+    const float want = std::max(std::min(g.v[q], cap.v[q]), std::min(low.v[q], g.v[q] + 1.5f)), by = (want - g.v[q]) * (near.v[q] < 1.2f ? 1 : 1 - land->holding.v[q]);  // (the players' ground stays, but for the bed itself: a shallow ford)
     const float soil = std::max(0.0f, land->soil.v[q] + by);
     land->rock.v[q] += by - (soil - land->soil.v[q]);
     land->soil.v[q] = soil;
@@ -293,18 +292,16 @@ void AddDecor(const std::string& path, const std::vector<DecorProp>& props) {
     entries.append(reinterpret_cast<const char*>(v), sizeof v);
     count++;
   }
-  FILE* f = std::fopen(path.c_str(), "wb");
-  if (!f) throw std::runtime_error("cannot write " + path);
   const uint32_t head[3] = {1, uint32_t(names.size()), count};
-  std::fwrite("MDECOR1\0", 1, 8, f);
-  std::fwrite(head, 4, 3, f);
+  std::string all("MDECOR1\0", 8);
+  all.append(reinterpret_cast<const char*>(head), sizeof head);
   for (auto& n : names) {
     const uint16_t l = uint16_t(n.size());
-    std::fwrite(&l, 2, 1, f);
-    std::fwrite(n.data(), 1, n.size(), f);
+    all.append(reinterpret_cast<const char*>(&l), 2);
+    all += n;
   }
-  std::fwrite(entries.data(), 1, entries.size(), f);
-  if (std::fclose(f) != 0) throw std::runtime_error("cannot write " + path);
+  all += entries;
+  WriteWhole(path, all.data(), all.size());
 }
 
 void WriteRivers(const Json& g, const Json& s, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name) {

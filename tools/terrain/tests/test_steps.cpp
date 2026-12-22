@@ -165,14 +165,16 @@ int main() {
     }
   }
   {
-    int out = 0, held = 0;
+    int out = 0, held = 0, fords = 0, tooDeep = 0;
     for (size_t i = 0; i < b.land.a.size(); i++) {
       const float h = a.land.Height(i);
-      if (a.land.holding.v[i] < 1 || a.land.bed.v[i] > 0) continue;
+      if (a.land.holding.v[i] < 1) continue;
+      if (a.land.bed.v[i] > 0) { fords++; tooDeep += h < a.land.least.v[i] - 1.7f || h > a.land.most.v[i] + 1.7f; continue; }  // (a stream may cross: a shallow ford)
       held++;
       out += h < a.land.least.v[i] - 1e-3f || h > a.land.most.v[i] + 1e-3f;
     }
     Say("the players' ground is as asked", held > 100 && out == 0, std::to_string(held) + " points, " + std::to_string(out) + " out");
+    Say("  and streams cross it as fords only", tooDeep == 0, std::to_string(fords) + " points, " + std::to_string(tooDeep) + " too deep");
   }
   std::printf(bad ? "%d checks FAILED\n" : "all checks ok\n", bad);
   return bad != 0;

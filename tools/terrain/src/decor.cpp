@@ -522,6 +522,11 @@ void Placer::Woods() {
   };
   for (auto& r : rocks) take(r.x, r.z, r.r * 0.5f + 0.15f);
   struct Plant { DecorEntry e; Spot at; bool ok = false; };
+  auto one = [](std::vector<std::vector<Plant>>* rows) {
+    std::vector<Plant> all;
+    for (auto& r : *rows) { for (auto& p : r) if (p.ok) all.push_back(p); std::vector<Plant>().swap(r); }
+    return all;
+  };
   auto keep = [&](const std::vector<Plant>& all, auto&& each) {
     std::vector<Spot> spots;
     for (size_t q = 0; q < all.size(); q++) if (all[q].ok) { spots.push_back(all[q].at); spots.back().id = int(q); }
@@ -578,7 +583,7 @@ void Placer::Woods() {
 
   const float step = 0.7f;
   const int i0 = int(std::floor(map.x0 / step)), j0 = int(std::floor(map.z0 / step)), n = int(map.cells / step) + 1;
-  std::vector<Plant> trees(size_t(n) * n), low(size_t(n) * n);
+  std::vector<std::vector<Plant>> treesOf(n), lowOf(n);  // (a list a row: most places stay empty)
   Parallel(n, [&](int a, int b) {
     for (int j = a; j < b; j++)
       for (int i = 0; i < n; i++) {
@@ -599,7 +604,7 @@ void Placer::Woods() {
           const float well = Clamp01(0.3f + 0.7f * Smooth(0.02f, 0.3f, h.ragged)) * Mix(0.55f, 1, h.site) * (1 - 0.45f * Smooth(rule.line * 0.45f, rule.line, h.high));
           const float tall = size * Mix(1.05f, 2.45f, well) * (0.55f + 0.5f * std::sqrt(Ran(wi, wj, 304)));
           const bool isPine = Ran(wi, wj, 305) < Smooth(-0.12f, 0.12f, h.dry) * 0.86f + 0.07f;
-          Plant& t = trees[size_t(j) * n + i];
+          Plant& t = treesOf[j].emplace_back();
           DecorEntry& e = t.e;
           if (tall < 1.05f) e.model = pick(isPine ? youngPine : youngSpruce, Ran(wi, wj, 303));
           else e.model = isPine ? pine[tall > 1.8f ? 0 : 1] : spruce[tall > 2.0f ? 0 : tall > 1.55f ? 1 : 2];
@@ -635,7 +640,7 @@ void Placer::Woods() {
         else if (v < pBush + pHeath + pFern) what = Decor::kFern, of = &fern;
         else if (v < pBush + pHeath + pFern + pLog && slope < 0.6f) what = Decor::kLog, of = &logs;
         if (what >= 0) {
-          Plant& t = low[size_t(j) * n + i];
+          Plant& t = lowOf[j].emplace_back();
           DecorEntry& e = t.e;
           e.what = uint8_t(what);
           e.model = pick(*of, Ran(wi, wj, 321));
@@ -657,8 +662,8 @@ void Placer::Woods() {
         }
       }
   });
-  keep(trees, [](const DecorEntry&) {});
-  keep(low, [](const DecorEntry&) {});
+  keep(one(&treesOf), [](const DecorEntry&) {});
+  keep(one(&lowOf), [](const DecorEntry&) {});
 }
 
 }  // namespace
@@ -763,9 +768,7 @@ bool WriteDecor(const std::string& path, const std::string& models, const std::s
   num(1); num(uint32_t(names.size())); num(uint32_t(d.entries.size()));
   for (auto& n : names) { const uint16_t l = uint16_t(n.size()); put(&l, 2); put(n.data(), n.size()); }
   for (auto& e : d.entries) { num(uint32_t(index[e.model])); put(e.pos, 12); put(e.axis, 36); put(e.scale, 12); }
-  std::ofstream f(path, std::ios::binary);
-  f.write(b.data(), std::streamsize(b.size()));
-  if (!f) return *why = "cannot write " + path, false;
+  try { WriteWhole(path, b.data(), b.size()); } catch (const std::exception& e) { return *why = e.what(), false; }
   return true;
 }
 
@@ -805,7 +808,7 @@ void DecorateMap(const Json& s, uint32_t seed, const Land& land, const Maps& map
   std::string why;
   const std::string base = mapFolder + "/" + mapName + "/" + mapName + "_decor";
   if (!WriteDecor(base + ".bin", models, trees, d, &why)) throw std::runtime_error("scenery: " + why);
-  std::ofstream(base + ".txt", std::ios::binary) << text;
+  WriteWhole(base + ".txt", text.data(), text.size());
 }
 
 void DecorateAround(const Json& scenery, const Json& s, uint32_t seed, const Land& land, const Maps& maps, const DecorMap& map, int reach, const std::string& path) {

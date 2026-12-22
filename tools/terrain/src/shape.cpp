@@ -109,7 +109,7 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
   land->least = Field(a, -1e9f);
   land->most = Field(a, 1e9f);
   land->holding = Field(a);
-  land->steeper = steeper != 0 && turn.on ? Field(a, 1) : Field();
+  land->steeper = steeper != 0 ? Field(a, 1) : Field();
   land->sea = Grid<uint8_t>(a);
   Parallel(a.nz, [&](int from, int to) {
     for (int j = from; j < to; j++)
@@ -137,11 +137,11 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
         });
         want *= 1 - rough + 2 * rough * n;
 
-        if (behind != 1 && turn.on) {
+        if (behind != 1) {
           const double out = std::max(std::fabs(x - turn.x), std::fabs(z - turn.z)) - turn.half;
           want *= Mix(1, float(behind), Smooth(float(behindFrom), float(behindTo), float(out)));
         }
-        if (edge && turn.on) {
+        if (edge) {
           const double in = turn.half - std::max(std::fabs(x - turn.x), std::fabs(z - turn.z));
           const float g = 1 - Smooth(float(edgeTo), float(edgeFrom), float(in));
           want *= 1 + higher * g * Smooth(35, 80, float(want));  // (mountains only: the valleys and shores there stay)
@@ -228,14 +228,15 @@ void Beds::Read(const Json* j, uint32_t s, const Turn& t) {
     for (auto& b : l->list) {
       auto n = b.Numbers();
       if (n.size() != 2) throw std::runtime_error("settings: a bed is [thickness, hardness 0..1]");
+      if (!(n[0] > 0)) throw std::runtime_error("settings: a bed needs a thickness over 0");
       beds.push_back({float(n[0]), float(n[1])});
       total += float(n[0]);
     }
   if (on && beds.empty()) throw std::runtime_error("settings: layers are on but there are no beds");
   dipX = j->Num("dip_x", 0); dipZ = j->Num("dip_z", 0);
-  fold = j->Num("fold", 0); foldWidth = j->Num("fold_width", 300);
+  fold = j->Num("fold", 0); foldWidth = j->In("fold_width", 300, 1, 1e6);
   soft = float(j->Num("soft", 0.5));
-  fine = float(j->Num("fine", 0.3)); fineThick = j->Num("fine_thick", 1.6);
+  fine = float(j->Num("fine", 0.3)); fineThick = j->In("fine_thick", 1.6, 0.05, 1000);
   if (const Json* l = j->Find("faults"))
     for (auto& f : l->list) {
       auto n = f.Numbers();

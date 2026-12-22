@@ -4,6 +4,9 @@
 // it in Cordonnier and others 2016), no code of others.
 #include "land.h"
 
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 #include <queue>
 
 namespace terrain {
@@ -18,6 +21,7 @@ struct Drainage {
 };
 void Drain(const Area& a, const std::vector<float>& h, const Grid<uint8_t>& outlet, const std::vector<float>& jx, const std::vector<float>& jz, Drainage* d) {
   const size_t n = a.size();
+  for (size_t i = 0; i < n; i++) if (!std::isfinite(h[i])) throw std::runtime_error("a height is not a number: a setting is far outside what it is made for");
   d->to.assign(n, -1);
   d->length.assign(n, float(a.cell));
   d->full.assign(n, 1e30f);
@@ -105,6 +109,8 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
   std::vector<double> cells = {4, 2, 1, 0.5}, steps = {120, 40, 20, 10};
   if (const Json* j = r.Find("cells")) cells = j->Numbers();
   if (const Json* j = r.Find("steps")) steps = j->Numbers();
+  if (steps.empty()) throw std::runtime_error("settings: rivers.steps needs a number at least");
+  for (double c : cells) if (!(c >= 0.125 && c <= 256)) throw std::runtime_error("settings: rivers.cells are 0.125 to 256");
   const double longStep = r.Num("step", 3), creep = r.Num("creep", 0.15);  // creep: soil that moves downhill by itself, square units a step
   const double cracked = r.Num("cracked", 0.45), cracks = r.Num("crack_width", 26);
   const double plainAt = r.Num("plain", 1.2), plainRise = r.Num("plain_rise", 0.022), plainSoft = r.Num("plain_soft", 5);
@@ -180,6 +186,8 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
     });
     // A window's rim keeps the height of the land around, and the rivers that come in there bring their water.
     Grid<uint8_t> outlet = t.sea;
+    if (!window && std::find(outlet.v.begin(), outlet.v.end(), uint8_t(1)) == outlet.v.end())
+      throw std::runtime_error("settings: the plan has no sea, and the rivers need one to run to (shape.sea; it may lie outside the map, in the land around)");
     std::vector<float> rim, given, bring;
     if (window) {
       rim.resize(n);

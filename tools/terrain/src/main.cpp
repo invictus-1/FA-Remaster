@@ -36,6 +36,16 @@ static void Set(Json* root, const std::string& what) {
   *j = Json::Parse(what.substr(eq + 1));
 }
 
+// A part's rectangle of land, with sound numbers.
+static Area Window(const Json& j, double from, double to, double cell) {
+  Area a;
+  a.x0 = j.Num("x0", from); a.z0 = j.Num("z0", from); a.cell = j.In("cell", cell, 0.125, 64);
+  const double w = (j.Num("x1", to) - a.x0) / a.cell, h = (j.Num("z1", to) - a.z0) / a.cell;
+  if (!(w >= 16 && h >= 16 && w <= 8192 && h <= 8192)) throw std::runtime_error("settings: an area is 16 to 8192 cells wide and deep (x0, z0, x1, z1, cell)");
+  a.nx = int(std::lround(w)) + 1; a.nz = int(std::lround(h)) + 1;
+  return a;
+}
+
 static int Run(int argc, char** argv) {
   if (argc < 3 || std::string(argv[1]) != "run") {
     std::puts("terrain run settings.json --out folder [--threads n] [--set part.name=value] [--cpu | --gpu] [--dxc path of dxcompiler.dll]\n"
@@ -81,25 +91,26 @@ static int Run(int argc, char** argv) {
   Area area;
   {
     const Json& j = part("area");
-    const double x1 = j.Num("x1", 512), z1 = j.Num("z1", 512);
-    area.x0 = j.Num("x0", 0); area.z0 = j.Num("z0", 0); area.cell = j.Num("cell", 1);
-    area.nx = int(std::lround((x1 - area.x0) / area.cell)) + 1;
-    area.nz = int(std::lround((z1 - area.z0) / area.cell)) + 1;
+    area = Window(j, 0, 512, 1);
   }
   Land land;
   land.water = float(root.Num("water", 17.5));
   if (const Json* j = root.Find("fair")) {  // the same land for both sides, turned half round
     land.turn.on = j->Flag("on", true);
     land.turn.x = j->Num("x", 512); land.turn.z = j->Num("z", 512);
-    land.turn.half = j->Num("half", 512); land.turn.let = j->Num("let", 140);
+    land.turn.half = j->Num("half", 512); land.turn.let = j->In("let", 140, 11, 1e6);
+  } else {  // (the plan's edge is counted from the map's middle also when both sides may differ)
+    const Json* g = root.Find("game");
+    const double size = g ? g->Num("cells", 512) : (area.nx - 1) * area.cell;
+    land.turn.half = size / 2;
+    land.turn.x = (g ? g->Num("x0", area.x0) : area.x0) + size / 2; land.turn.z = (g ? g->Num("z0", area.z0) : area.z0) + size / 2;
   }
   land.beds.Read(root.Find("layers"), seed, land.turn);
   Area wide;
   const Json* outside = root.Find("around");
   if (outside) {  // the land beyond the map, in one piece with it
-    wide.x0 = outside->Num("x0", -1024); wide.z0 = outside->Num("z0", -1024); wide.cell = outside->Num("cell", 2);
-    wide.nx = int(std::lround((outside->Num("x1", 2048) - wide.x0) / wide.cell)) + 1;
-    wide.nz = int(std::lround((outside->Num("z1", 2048) - wide.z0) / wide.cell)) + 1;
+    wide = Window(*outside, -1024, 2048, 2);
+    if (wide.nx != wide.nz) throw std::runtime_error("settings: around must be a square (the renderer reads it as one)");
   }
   Land beyond;
   double t = Now();
@@ -169,20 +180,28 @@ static int Run(int argc, char** argv) {
     DrawPlan(out + "/plan_clay.png", land, &maps, area, int(v->Num("plan", 1100)), true);
     done("pictures");
   }
+  int faults = 0;
   if (const Json* j = coarse ? nullptr : root.Find("game")) {
     DecorMap made;
-    WriteGame(*j, out, seed, land, maps, &made);
     const std::string name = j->Text("name", "TX_CORNER"), folder = out + "/maps/" + name;
-    std::remove((folder + "/" + name + "_decor.bin").c_str());  // (of an earlier run)
-    DecorateMap(scenery, seed, land, maps, made, out + "/maps", name);  // (before the rivers: they are added to its file)
-    WriteRivers(*j, streams, rivers, land.water, folder, name);
-    if (outside) WriteSurround(*j, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);
+    auto forget = [&] {  // no scenery stays beside a map it was not made for: not an earlier run's, and not half of this one's
+      for (const char* what : {"_decor.bin", "_decor.txt", "_surround.json", "_surround_decor.bin", "_surround_heights.png", "_surround_masks.png", "_surround_masks2.png", "_surround_forest.png"})
+        std::remove((folder + "/" + name + what).c_str());
+    };
+    forget();
+    WriteGame(*j, out, seed, land, maps, &made);
+    faults = made.faults;
+    try {
+      DecorateMap(scenery, seed, land, maps, made, out + "/maps", name);  // (before the rivers: they are added to its file)
+      WriteRivers(*j, streams, rivers, land.water, folder, name);
+      if (outside) WriteSurround(*j, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);
+    } catch (...) { forget(); throw; }
     done("game map");
   }
   Field g = land.Ground();
-  if (FILE* f = std::fopen((out + "/heights.f32").c_str(), "wb")) { std::fwrite(g.v.data(), 4, g.v.size(), f); std::fclose(f); }
+  WriteWhole(out + "/heights.f32", g.v.data(), g.v.size() * 4);
   // What was made, and from what: the same settings give the same fingerprint.
-  if (FILE* f = std::fopen((out + "/run.json").c_str(), "wb")) {
+  {
     auto print = [](uint64_t h, const void* p, size_t n) { for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 1099511628211ull; return h; };
     uint64_t made = 1469598103934665603ull;
     const uint64_t given = print(made, text.str().data(), text.str().size());
@@ -194,16 +213,20 @@ static int Run(int argc, char** argv) {
       for (char c : std::string(argv[i + 1])) { if (c == '"' || c == '\\') sets += '\\'; sets += c; }
       sets += '"';
     }
-    std::fprintf(f, "{ \"settings\": \"%s\", \"settings_fingerprint\": \"%016llx\", \"set\": [%s], \"seed\": %u,\n  \"area\": [%g, %g, %g, %g], \"cell\": %g, \"threads\": %d, \"water_and_gravity_by\": \"%s\",\n"
-                 "  \"fingerprint\": \"%016llx\",\n  \"seconds\": %.1f, \"steps\": [%s] }\n",
-                 fs::path(argv[2]).generic_string().c_str(), static_cast<unsigned long long>(given), sets.c_str(), seed, area.x0, area.z0, area.X(area.nx - 1), area.Z(area.nz - 1), area.cell, Threads(), by.card.c_str(),
-                 static_cast<unsigned long long>(made), Now() - began, times.c_str());
-    std::fclose(f);
+    char line[2048];
+    std::snprintf(line, sizeof line, "\"seed\": %u,\n  \"area\": [%g, %g, %g, %g], \"cell\": %g, \"threads\": %d, \"water_and_gravity_by\": \"%s\",\n  \"fingerprint\": \"%016llx\",\n  \"seconds\": %.1f, ",
+                  seed, area.x0, area.z0, area.X(area.nx - 1), area.Z(area.nz - 1), area.cell, Threads(), by.card.c_str(), static_cast<unsigned long long>(made), Now() - began);
+    char print16[20];
+    std::snprintf(print16, sizeof print16, "%016llx", static_cast<unsigned long long>(given));
+    const std::string all = "{ \"settings\": \"" + fs::path(argv[2]).generic_string() + "\", \"settings_fingerprint\": \"" + print16 + "\", \"set\": [" + sets + "], " + line + "\"steps\": [" + times + "] }\n";
+    WriteWhole(out + "/run.json", all.data(), all.size());
   }
   std::vector<std::string> unused;
   if (!coarse) root.Unused("", &unused);  // (a coarse look skips steps, and their words with them)
+  if (!root.Find("game")) std::erase_if(unused, [](const std::string& u) { return u.rfind("scenery.", 0) == 0; });  // (scenery is placed on a map only)
   for (auto& u : unused) std::printf("settings: nobody knows \"%s\"\n", u.c_str());
-  return unused.empty() ? 0 : 1;
+  if (faults) std::printf("the map is written, but its check found %d faults\n", faults);
+  return unused.empty() && !faults ? 0 : 1;
 }
 
 int main(int argc, char** argv) {
