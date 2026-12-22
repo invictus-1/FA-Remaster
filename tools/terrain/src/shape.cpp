@@ -182,6 +182,18 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
         land->holding.at(i, j) = float(hold);
       }
   });
+  if (const double beach = s.Num("shore_rise", 0.16); beach > 0) {  // ground kept for armies comes down to the sea as a beach, not as a step
+    Grid<uint8_t> dry(a);
+    for (size_t i = 0; i < a.size(); i++) dry.v[i] = !land->sea.v[i];
+    const Field d = DistanceInside(dry);
+    for (size_t i = 0; i < a.size(); i++) {
+      const float line = land->water + 0.2f + float(beach) * d.v[i];
+      if (land->least.v[i] > line) land->least.v[i] = Mix(line, land->least.v[i], land->holding.v[i]);
+    }
+  }
+  Even(land->turn, &land->least);  // (what the steps hold on to, exactly the same on both sides)
+  Even(land->turn, &land->most);
+  Even(land->turn, &land->holding);
   land->rock = land->aim;
   land->soil = Field(a);
   land->flow = Field(a);

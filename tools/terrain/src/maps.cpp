@@ -154,10 +154,10 @@ void MakeMaps(const Json& s, uint32_t seed, const Land& land, Maps* m) {
           arm = arms * keep * (1 - Smooth(0.012f, 0.05f, std::fabs(lie) + 0.03f * n));
           take(7, 0.5f * arm * Smooth(0.45f, 0.95f, arm + 0.9f * wobble));
         }
-        take(4, std::max(0.8f * arm, 0.22f * Smooth(0.0f, 0.5f, Fbm(x / 7, z / 7, seed + 515, 3)) * (1 - high)));
+        take(4, std::max(0.8f * arm, 0.34f * Smooth(-0.1f, 0.6f, 0.6f * Fbm(x / 7, z / 7, seed + 515, 3) + 0.7f * Fbm(x / 27, z / 27, seed + 518, 3)) * (1 - high)));
         const float moist = 0.6f * std::exp(-river.v[q] / 40) * (1 - Smooth(0.2f, 0.5f, slope)) - 0.32f * Smooth(45, 150, river.v[q]), knoll = 0.4f * Smooth(-1.5f, 5, g.v[q] - country.v[q]) - 0.1f, dune = 0.35f * (1 - Smooth(sandTo + 1, sandTo + 3.2f, over));
         take(4, std::max(high, 0.75f * Smooth(0.05f, 0.75f, dryness + 0.35f * n + 0.3f * Fbm(x / 170, z / 170, seed + 504, 3) + 0.9f * (slope - 0.3f) - 0.35f * shade + knoll + dune - moist)));
-        take(5, 0.5f * Smooth(0.25f, 0.6f, -n - 0.05f * m->hollow.v[q]) * (1 - high));
+        take(5, 0.5f * Smooth(0.18f, 0.6f, -n - 0.05f * m->hollow.v[q]) * (1 - high));
         m->share[0].v[q] += left;
       }
   });

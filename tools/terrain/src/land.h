@@ -84,6 +84,7 @@ std::vector<River> FindRivers(const Json& settings, uint32_t seed, const Land& a
 void DigRivers(const Json& settings, const std::vector<River>& rivers, Land* land);
 // Pictures only: the water as ribbons (the renderer's "StreamWater") in the map's scenery file.
 void WriteRivers(const Json& game, const Json& settings, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name);
+int PrintWords();  // the settings worth showing, as JSON (words.cpp)
 struct DecorProp { std::string blueprint; float x, y, z; };
 void AddDecor(const std::string& path, const std::vector<DecorProp>& props);
 

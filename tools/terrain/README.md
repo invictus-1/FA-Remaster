@@ -7,6 +7,7 @@ Makes a whole map from one settings file: mountains with real drainage, rock bed
     build\terrain.exe run settings\setons_20.json --out out\mine --threads 8
     build\terrain.exe run settings\setons_20.json --out out\high --set rivers.top=300
     build\terrain.exe run settings\setons_20.json --out out\other --set seed=23
+    build\terrain.exe run settings\setons_40.json --out out\look --coarse     the plan in seconds (out\look\plan.png), no map
 
 The water and gravity steps run on the graphics card when there is one (Direct3D 12, no window, in portions of about 3 ms so that the PC stays usable), else on the processor; `--cpu` and `--gpu` choose, and `terrain test settings.json` compares the two. It builds and runs on Windows only so far. A 1024 map with 3072 of land around it takes about a minute and a half on 3 threads and a card.
 
@@ -49,7 +50,7 @@ Every step reads its own part of the settings and can be switched off by itself 
 | `scenery.woods.cover` | how much of the ground where trees can live is wood |
 | `game.starts`, `mass`, `hydrocarbon` | places as [x, z]; on a fair map one side is enough. Mass and hydrocarbon points go to the middle of their cell, where the game builds |
 
-A word that no step knows is named at the end of the run.
+A word that no step knows is named at the end of the run. `terrain words` prints the settings worth a slider as JSON (name, limits, default, a sentence), for a program that shows them; `py proof_words.py` tries each at its lowest and highest.
 
 Heights are world units (a tank is about 1 long); a slope is rise over run; x runs east, z runs south.
 

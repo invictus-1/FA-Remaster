@@ -194,14 +194,15 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
   Even(land->turn, &land->rock);
   Even(land->turn, &land->soil);
   const float bars = float(s.Num("bars", 1));  // how much more gravel lies inside a bend than outside
-  Field g = land->Ground(), near(a, 1e9f), cap(a, 1e9f), low(a, -1e9f), inner(a);
+  Field g = land->Ground(), near(a, 1e9f), cap(a, 1e9f), low(a, -1e9f), inner(a), grown(a, 1);  // grown: 0 at the spring, 1 where the stream has its bed
   for (auto& r : rivers) {
     size_t sea = 0;  // from here on it runs in the sea: its bed goes over into the sea's floor
     while (sea < r.points.size() && r.points[sea].y > land->water + 0.04f) sea++;
     for (size_t n = 0; n < r.points.size(); n++) {
       const RiverPoint& p = r.points[n];
       const float half = std::max(p.half * 1.08f, float(1.6 * a.cell));
-      const float deep = std::clamp(0.34f * half, 0.5f, deepest) * (n < sea ? 1 : 1 - Smooth(0, float(r.points.size() - sea), float(n - sea)));  // (never narrower than the points can show)
+      const float young = Smooth(3, 48, float(n));
+      const float deep = std::clamp(0.34f * half, 0.5f, deepest) * (0.3f + 0.7f * young) * (n < sea ? 1 : 1 - Smooth(0, float(r.points.size() - sea), float(n - sea)));  // (never narrower than the points can show)
       const double dug = 2.4 * half + 3, reach = 3.8 * half + 3;
       // Toward the middle of the bend it runs in here, by how sharp that bend is: 1 at most.
       double bx = 0, bz = 0;
@@ -223,13 +224,13 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
           const size_t q = size_t(j) * a.nx + i;
           const float in = float(((a.X(i) - p.x) * bx + (a.Z(j) - p.z) * bz) / std::max(d, half));  // 1: on the inner bank, -1: on the outer
           if (d < dug) cap.v[q] = std::min(cap.v[q], e < 1 ? p.y - deep * (1 - e * e) * (1 - 0.35f * bars * in) : p.y + 0.14f * std::min(1.0f, d - half) + 0.42f * std::max(0.0f, d - half - 1));
-          if (e < near.v[q]) { near.v[q] = e; inner.v[q] = in; low.v[q] = e > 1.02f && e < 1.6f && n < sea && g.v[q] > land->water + 0.05f ? p.y + 0.10f : -1e9f; }
+          if (e < near.v[q]) { near.v[q] = e; inner.v[q] = in; grown.v[q] = young; low.v[q] = e > 1.02f && e < 1.6f && n < sea && g.v[q] > land->water + 0.05f ? p.y + 0.10f : -1e9f; }
         }
     }
   }
   Grid<uint8_t> atSea = land->sea;
   if (const Turn& t = land->turn; t.on) {  // a fair map: both beds are dug on both sides (averaging the two would lift their floors); outside, each its own
-    const Field cap0 = cap, near0 = near, low0 = low, inner0 = inner;
+    const Field cap0 = cap, near0 = near, low0 = low, inner0 = inner, grown0 = grown;
     for (int j = 0; j < a.nz; j++)
       for (int i = 0; i < a.nx; i++) {
         const float free = t.Free(a.X(i), a.Z(j));
@@ -237,8 +238,8 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
         if (free >= 1 || u < 0 || v < 0 || u >= a.nx || v >= a.nz) continue;
         if (free <= 0) atSea.at(i, j) = land->sea.at(i, j) && land->sea.at(u, v);
         cap.at(i, j) = std::min(cap0.at(i, j), cap0.at(u, v) + 60 * free);
-        if (near0.at(u, v) + 60 * free < near0.at(i, j)) { near.at(i, j) = near0.at(u, v) + 60 * free; low.at(i, j) = low0.at(u, v), inner.at(i, j) = inner0.at(u, v); }
-        else if (near0.at(u, v) + 60 * free == near0.at(i, j)) low.at(i, j) = std::max(low0.at(i, j), low0.at(u, v)), inner.at(i, j) = 0.5f * (inner0.at(i, j) + inner0.at(u, v));
+        if (near0.at(u, v) + 60 * free < near0.at(i, j)) { near.at(i, j) = near0.at(u, v) + 60 * free; low.at(i, j) = low0.at(u, v), inner.at(i, j) = inner0.at(u, v), grown.at(i, j) = grown0.at(u, v); }
+        else if (near0.at(u, v) + 60 * free == near0.at(i, j)) low.at(i, j) = std::max(low0.at(i, j), low0.at(u, v)), inner.at(i, j) = 0.5f * (inner0.at(i, j) + inner0.at(u, v)), grown.at(i, j) = std::max(grown0.at(i, j), grown0.at(u, v));
       }
   }
   if (land->bed.v.empty()) land->bed = Field(a);
@@ -254,7 +255,8 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
     land->soil.v[q] = soil;
     const double x = a.X(int(q % a.nx)), z = a.Z(int(q / a.nx));  // gravel: wide in one place, hardly any in the next
     const float bank = 1.7f + bars * (inner.v[q] > 0 ? 1.5f : 0.75f) * inner.v[q] + 0.6f * land->turn.Even(x, z, [](double x, double z) { return Fbm(x / 34, z / 34, 77, 2) + 0.22f * Noise(x / 8, z / 8, 78); });
-    land->bed.v[q] = std::max(land->bed.v[q], 2 * (1 - Smooth(std::max(0.9f, bank - 0.5f), std::max(1.15f, bank + 0.35f), near.v[q])));
+    const float patchy = Smooth(0.2f, 0.8f, grown.v[q] + 0.3f * land->turn.Even(x, z, [](double x, double z) { return Noise(x / 5, z / 5, 79); }));  // (from the spring down more and more gravel)
+    land->bed.v[q] = std::max(land->bed.v[q], 2 * patchy * (1 - Smooth(std::max(0.9f, bank - 0.5f), std::max(1.15f, bank + 0.35f), near.v[q])));
   }
 }
 
