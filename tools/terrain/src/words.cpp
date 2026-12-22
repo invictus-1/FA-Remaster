@@ -34,6 +34,8 @@ static const Word kWords[] = {
     {"streams.bends", "water", false, 0, 80, 30, false, "How far streams swing to and fro on level land."},
     {"scenery.woods.thickets", "scenery", false, 0, 1.5, 0.5, false, "Bushes in groups out in the open. 0: none."},
     {"ground.meadows", "ground", false, 0, 0.8, 0.35, false, "How much green and dry grass change over the meadows."},
+    {"coast.cliffs", "water", false, 0, 1, 0, false, "Cliffs with ledges, clefts and stacks where high land meets the open sea."},
+    {"ground.patches", "ground", false, 0, 1.5, 0, false, "Dry swathes, dark herbs and stony places on the meadows, in groups. 0: none."},
     {"scenery.woods.by_streams", "scenery", false, 0, 1.5, 0.8, false, "Trees along the streams. 0: none on their account."},
     {"scenery.woods.tree_line", "scenery", false, 20, 200, 62, false, "No trees higher than this over the sea."},
 };

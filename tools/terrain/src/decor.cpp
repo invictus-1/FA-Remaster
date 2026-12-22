@@ -201,7 +201,8 @@ void Placer::Faces() {
         // Groups along the bed; gullies, where water runs, stay free.
         const float clump = Fbm(wx / group, wz / group, seed + 7101, 3);
         const float hollow = Sample(maps.hollow, wx, wz);
-        const float want = amount * Smooth(hardFrom - 0.2f, hardFrom + 0.15f, hard) * Smooth(0.06f, 0.16f, clump) * Smooth(-4.5f, -1.5f, hollow);
+        const float sea = land.cliff.v.empty() ? 0 : Sample(land.cliff, wx, wz), large = most * (1 + 0.9f * sea);  // (the waves keep a cliff fresh: open rock nearly everywhere, in large faces)
+        const float want = std::max(0.85f * sea * Smooth(-0.35f, 0.1f, clump), amount * Smooth(hardFrom - 0.2f, hardFrom + 0.15f, hard) * Smooth(0.06f, 0.16f, clump) * Smooth(-4.5f, -1.5f, hollow));
         if (Ran(wi, wj, 3) > want) continue;
         // How high the steep part is here.
         const V3 down = Unit({nrm.x, 0, nrm.z});
@@ -226,7 +227,7 @@ void Placer::Faces() {
           q.model = faces[k % faces.size()];
           const Model& m = kAll[q.model];
           const float natural = high * (0.5f + 0.25f * float(k / int(faces.size())) + 0.2f * Ran(wi, wj, 6 + k)) / (m.hi.y - m.lo.y);
-          const float size = std::clamp(natural, least, most);
+          const float size = std::clamp(natural, least, large);
           if (size > natural * 1.5f) continue;  // the wall is too low for it
           // The wall has to run straight for as long as the face is, or its ends stand out like a shelf.
           const float half = 0.4f * (m.hi.x - m.lo.x) * size;
@@ -243,6 +244,7 @@ void Placer::Faces() {
           q.pos[0] = p.x; q.pos[1] = p.y; q.pos[2] = p.z;
           const float shows = Bed(&q, o, 0, 3.2f * size);
           if (shows < 0.35f || shows > 0.3f * (m.hi.y - m.lo.y) * size + 0.6f) continue;
+          if (sea > 0 && map.Height(q.pos[0], q.pos[2]) < land.water + 0.05f) continue;  // (its middle on dry ground)
           int seen = 0;
           for (int g = 0; g < m.bodies; g++) { const V3 v = Place(q, Of(m.body[g])); seen += v.y > map.Height(v.x, v.z); }
           const float share = float(seen) / m.bodies, across = (m.hi.x - m.lo.x) * q.scale[0];
@@ -425,7 +427,8 @@ void Placer::Loose() {
           // By the sea: only where rock is near.
           float near = 0;
           for (int k = 0; k < 8; k++) near = std::max(near, Rock(x + 5 * std::cos(k * 0.785), z + 5 * std::sin(k * 0.785)));
-          if (u < shore * near * (0.2f + 1.8f * clump)) { what = Decor::kShore; size = 0.4f + 1.5f * r * r; }
+          const float shelf = land.shelf.v.empty() ? 0 : Sample(land.shelf, WX(x), WZ(z));
+          if (u < shore * near * (0.2f + 1.8f * clump) * (1 + 0.8f * shelf)) { what = Decor::kShore; size = 0.4f + 1.5f * r * r + 1.6f * shelf * r * r * r; }
         }
         if (what >= 0) rows[j].push_back({float(x), float(z), size, wi, wj, what});
       }
