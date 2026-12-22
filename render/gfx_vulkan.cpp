@@ -2821,7 +2821,7 @@ void VulkanDevice::AcquireImage(Frame& f) {
     chainStale_ = true;
   }
   if (!swapchain_ && !failed) return;  // (a minimised window: nothing refused)
-  if (++refused_ % 30 == 10) surfaceAnew_ = chainStale_ = true;  // [surfaceanew]
+  if (++refused_ % 30 == 10 && Now() - surfaceMadeAt_ > 0.5) surfaceAnew_ = chainStale_ = true;  // [surfaceanew]
   if (swapchain_ && refused_ == 20)
     fprintf(stderr, "render: Vulkan: the window gave no picture 20 times in a row (the chain %ux%u, the window %dx%d)\n", swapExtent_.width, swapExtent_.height, width_, height_);
 }
@@ -2836,6 +2836,7 @@ void VulkanDevice::SurfaceSaid(VkResult r) {
 bool VulkanDevice::RemakeChain() {
   vkDeviceWaitIdle(device_);
   DestroySwapchain();
+  if (!surface_ && Now() - surfaceMadeAt_ > 0.5) surfaceAnew_ = true;  // (the last try made none)
   if (surfaceAnew_) {
     surfaceAnew_ = false;
     if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
@@ -2846,7 +2847,8 @@ bool VulkanDevice::RemakeChain() {
     surfaceMadeAt_ = Now();
     VkResult made = refuse_ && *refuse_ == 'n' && surfacesMade_ == 1 ? VK_ERROR_INITIALIZATION_FAILED : MakeSurface();
     VkBool32 shows = VK_FALSE;  // (Vulkan wants it asked of every surface a chain is made for)
-    if (made == VK_SUCCESS) made = vkGetPhysicalDeviceSurfaceSupportKHR(physical_, queueFamily_, surface_, &shows);
+    if (made != VK_SUCCESS) surface_ = VK_NULL_HANDLE;
+    if (surface_) made = vkGetPhysicalDeviceSurfaceSupportKHR(physical_, queueFamily_, surface_, &shows);
     if (made != VK_SUCCESS || !shows) {
       if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
       surface_ = VK_NULL_HANDLE;
