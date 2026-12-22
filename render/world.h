@@ -1160,6 +1160,9 @@ class World {
   // like metal, most of all under the moon. On by default; false (the viewer's --ground-matt-light-only): by the light's
   // height alone, as before.
   bool groundMattEye = true;
+  // [sloperelief] The ground's small shapes keep their form on slopes (view.h, SlopeUp): off, the lean up and down a slope is lost, all of
+  // it at 45 degrees. A viewer's --slope-relief; off until Chris has seen it (every hill gains relief).
+  bool slopeRelief = false;
   // [surmatt] The same on the sculpted land outside the map (surround.cpp's detail look; view.h's groundLook.w), with
   // groundMatt: its ground had no such fade at all, and its pale scree and sand lay under the moon as white patches
   // beside the map's dark ground (the map scan of 2026-11-11, the north-east corner at night). On by default; false

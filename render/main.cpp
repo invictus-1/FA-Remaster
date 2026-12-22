@@ -197,6 +197,7 @@
 //           lying snow keep theirs
 // --surround-shine  [surmatt] with --ground-matt: the land outside the map keeps its highlight at grazing light, as before
 //           (World::surroundMatt off)
+// --slope-relief  [sloperelief] the ground's small shapes keep their form on slopes (World::slopeRelief)
 // --ground-matt-light-only  [matteye] with --ground-matt: the fade by the light's height over the ground alone, as before
 //           (World::groundMattEye off; by default the highlight fades as the eye skims the ground's slope too)
 // --puddle-sun-mirror  [puddlesun] the sun's highlight on rain puddles as sharp as the mirror they are, as before
@@ -1453,6 +1454,7 @@ struct Options {
   bool plantMotion = true;              // [leftover] --no-plant-motion
   bool groundMatt = false;              // [leftover] --ground-matt
   bool groundMattEye = true;            // [matteye] --ground-matt-light-only
+  bool slopeRelief = false;             // [sloperelief] --slope-relief
   bool surroundMatt = true;             // [surmatt] --surround-shine
   bool puddleSunSoft = true;            // [puddlesun] --puddle-sun-mirror
   bool layerNormalsOwn = true;          // [layernormals] --layer-normals-raw
@@ -1801,6 +1803,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-plant-motion") o->plantMotion = false;  // [leftover]
     else if (a == "--ground-matt") o->groundMatt = true;        // [leftover]
     else if (a == "--ground-matt-light-only") o->groundMattEye = false;  // [matteye]
+    else if (a == "--slope-relief") o->slopeRelief = true;  // [sloperelief]
     else if (a == "--surround-shine") o->surroundMatt = false;           // [surmatt]
     else if (a == "--puddle-sun-mirror") o->puddleSunSoft = false;       // [puddlesun]
     else if (a == "--layer-normals-own") o->layerNormalsOwn = true;      // [layernormals] (the default)
@@ -3479,6 +3482,7 @@ int main(int argc, char** argv) {
   world.plantMotion = opt.plantMotion;  // [leftover]
   world.groundMatt = opt.groundMatt;    // [leftover]
   world.groundMattEye = opt.groundMattEye;      // [matteye]
+  world.slopeRelief = opt.slopeRelief;          // [sloperelief]
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
