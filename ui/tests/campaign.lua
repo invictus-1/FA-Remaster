@@ -100,7 +100,7 @@ else
         local opData = import("/maps/X1CA_001/X1CA_001_operation.lua").operationData
         Sync = {OperationComplete = {success = true, difficulty = 2, allPrimary = true, allSecondary = false,
                                      allBonus = false, faction = "uef", opData = opData,
-                                     opKey = plain and "X1CA_001" or nil}}  -- (the original's EndOperation names the operation by its key)
+                                     opKey = plain and "X1CA_001" or nil, campaignID = plain and "uef" or nil}}  -- (as the original's EndOperation names them)
         local ended, why = pcall(OnSync)
         if not ended then LOG("TEST note: " .. tostring(why)) end
         check("the operation's end reaches the interface", ended, true)
@@ -109,6 +109,11 @@ else
         check("the profile notes the operation won (all primary objectives)", noted and noted.allPrimary, true)
         local nextOp = GetFrontEndData("NextOpBriefing")
         check("the next operation's briefing waits in the menu", type(nextOp) == "table" and nextOp.opID, "X1CA_002")
+        if plain then  -- (the original opens it after a lost operation too)
+            Sync = {OperationComplete = {success = false, difficulty = 2, allPrimary = false, allSecondary = false, opKey = "X1CA_001", campaignID = "uef"}}
+            check("a lost operation's end reaches the interface", pcall(OnSync), true)
+            check("no briefing waits after a lost operation", GetFrontEndData("NextOpBriefing") or false, false)
+        end
         LOG("TEST done: " .. failed .. " failed")
     end)
 end
