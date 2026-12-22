@@ -370,7 +370,12 @@ def main():
     if sdl and not windows and os.name == "nt" and not a.sdl_lib:
         print("build_ui: compiled for " + str(target) + "; not linked (SDL3 is linked on that system itself)")
         return
-    link = zig("c++", *tflag, *common, "-o", exe, *[j[1] for j in jobs])
+    # The objects' names in a file (@): some 330 full paths together come near Windows's longest command line (32,767
+    # characters) in a deep folder. Forward slashes, as such a file reads a backslash as an escape.
+    names = os.path.join(a.out, "link_objects.txt")
+    with open(names, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join('"' + j[1].replace("\\", "/") + '"\n' for j in jobs))
+    link = zig("c++", *tflag, *common, "-o", exe, "@" + names)
     if a.tracy:
         link += ["-ldbghelp", "-ladvapi32", "-lsecur32", "-lws2_32"] if windows else ["-ldl", "-lpthread"]
     link += (["-lshell32", "-lgdi32", "-luser32", "-lwinmm", "-lole32", "-ld3d12", "-ldxgi", "-ld3dcompiler_47", "-lws2_32"]
