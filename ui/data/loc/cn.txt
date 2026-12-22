@@ -1946,3 +1946,21 @@ tr: 浅海海底的光网会随上方的波浪变化。仅在“天气特效”�
 
 en: Light of fires and shots
 tr: 火焰与炮火照明
+
+en: Aeon Construction
+tr: 万古建造特效
+
+en: How the Aeon's units and buildings take shape. Blue: bright liquid climbs the outline and hardens into plates from the ground up. Gold: the same in gold. Earlier: gold metal that hardens from the foot up. Needs Remastered Effects and Battle Effects.
+tr: 万古的单位与建筑如何成形。蓝色：明亮的液体沿轮廓上升，自下而上凝固成装甲板。金色：同样的效果，呈金色。早期：金色金属自底部向上凝固。需要“重制版特效”和“战斗特效”。
+
+en: Blue
+tr: 蓝色
+
+en: Gold
+tr: 金色
+
+en: Earlier
+tr: 早期
+
+en: FA Remastered has to close: the graphics card stopped answering three times within a minute. The picture is too much for it at these settings. Start again with a lower Remastered Preset or a smaller resolution.
+tr: FA 重制版必须关闭：显卡在一分钟内三次停止响应。当前设置下的画面超出了它的能力。请使用更低的重制版预设或更小的分辨率重新启动。

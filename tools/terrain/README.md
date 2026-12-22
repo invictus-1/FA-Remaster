@@ -40,6 +40,8 @@ Every step reads its own part of the settings. The steps 2 to 7 (not `shape`), `
 | `rivers.top` | how high the highest summit of all the land rises |
 | `shape.edge` | mountains that grow toward the map's edge: `higher`, `steeper`, `from`, `to` |
 | `shape.contrast` | the high rises faster and the low slower than drawn |
+| `shape.islands` | land in the sea: outlines as `shape.sea` has them, [x, z, x, z, ...]; their hills are `ridges` like any other |
+| `coast.cliffs` | 0 to 1: where high land meets the open sea the waves have cut it back: a steep face with ledges along its beds, clefts, a bare rock shelf at its foot, single stacks (`stacks`, 0 to 1). `cliffs_reach`: how far the face goes back, `cliffs_ledges`: how thick the beds are, `cliffs_steep`: rise over run |
 | `rivers.steep_soft`, `steep_hard` | how steep soft and hard rock may stand (rise over run) |
 | `moving_water.storms` | how many times the rain comes back after the slopes have settled |
 | `streams.bars` | gravel inside the rivers' bends (0: the same on both banks) |
@@ -48,8 +50,11 @@ Every step reads its own part of the settings. The steps 2 to 7 (not `shape`), `
 | `ground.bands` | the softer beds in the second rock's colour |
 | `ground.arms` | traces of old river arms on level ground |
 | `ground.dry` | how much of the grass is dry |
+| `ground.patches` | dry swathes, dark herbs and stony places on the meadows, in groups (0: none) |
 | `scenery.woods.cover` | how much of the ground where trees can live is wood |
 | `game.starts`, `mass`, `hydrocarbon` | places as [x, z]; on a fair map one side is enough. Mass and hydrocarbon points go to the middle of their cell, where the game builds |
+| `game.rock_from_the_side` | layers (numbers) whose picture the renderer lays on steep faces from the side; written to the map's `look.json` |
+| `game.plants` | colours of `tree`, `bush`, `grass`, `rock`: `brightness`, `color`, `strength`, `also`, `also_share`; written to the map's `overlay/materials.json`, which the renderer reads beside the map (the map tool shows and keeps it only for maps in its own folder) |
 
 A word that no step knows is refused at the start; one that stands in the wrong part is named at the end (exit code 1). `terrain words` prints the settings worth a slider as JSON (name, limits, default, a sentence), for a program that shows them.
 

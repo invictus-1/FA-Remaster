@@ -1,10 +1,13 @@
 // The land as a map the game opens: a square window of it, through mapio (the engine's own writer).
+#include <set>
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 
+#include "decor_models.h"
 #include "../mapio/mapio.h"
 #include "decor.h"
 #include "land.h"
@@ -22,6 +25,50 @@ GameWindow CheckGame(const Json& g, const Area& a) {
   return w;
 }
 
+// game.plants: the colours of the map's own trees, bushes, grass and rocks, as the renderer reads them out of overlay/materials.json beside the map. "" where none
+// are named. {"tree": {"brightness": 1.3, "color": [r, g, b], "strength": 0.5, "also": [r, g, b], "also_share": 0.3}}: of a plant what is green, of rocks all of it.
+// The renderer tells the kinds by their paths; `models`, `trees` (the scenery's folders): what it would take for something else is named by its own.
+static std::string Plants(const Json& g, const std::string& models, const std::string& trees) {
+  const Json* l = g.Find("plants");
+  std::string text;
+  if (!l) return text;
+  if (l->kind != Json::kObject) throw std::runtime_error("settings: game.plants is {\"tree\": {...}, ...}");
+  auto add = [&](const std::string& name, const std::string& look) { text += (text.empty() ? "" : ",\n  ") + ("\"" + name + "\": {" + look + "}"); };
+  std::string rock, bush;
+  for (auto& f : l->fields) {
+    if (f.first != "tree" && f.first != "bush" && f.first != "grass" && f.first != "rock") throw std::runtime_error("settings: game.plants knows tree, bush, grass and rock");
+    const Json& p = f.second;
+    if (p.kind != Json::kObject) throw std::runtime_error("settings: game.plants." + f.first + " is {\"brightness\": ..., \"color\": [r, g, b], ...}");
+    p.used = true;
+    char line[96];
+    std::snprintf(line, sizeof line, "\"strength\": %g, \"brightness\": %g, \"part\": \"%s\"", p.In("strength", 1, 0, 1), p.In("brightness", 1, 0, 4), f.first == "rock" ? "all" : "green");
+    std::string one = line;
+    for (const char* k : {"color", "also"})
+      if (const Json* c = p.Find(k)) {
+        const auto v = c->Numbers();
+        if (v.size() != 3 || std::any_of(v.begin(), v.end(), [](double x) { return !(x >= 0 && x <= 1); })) throw std::runtime_error("settings: a colour in game.plants is three numbers, 0 to 1");
+        std::snprintf(line, sizeof line, ", \"%s\": [%g, %g, %g]", k, v[0], v[1], v[2]);
+        one += line;
+      }
+    std::snprintf(line, sizeof line, ", \"also_share\": %g", p.In("also_share", 0, 0, 1));
+    one += line;
+    if (f.first == "rock") rock = one;
+    if (f.first == "bush") bush = one;
+    add(f.first, one);
+  }
+  if (text.empty()) return text;
+  std::set<std::string> done;
+  for (auto& m : models::kAll) {
+    const std::string name = m.name;
+    std::string path = (m.ours ? trees : models) + name;
+    for (char& c : path) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (!done.insert(path).second) continue;
+    if (name.rfind("crag_", 0) == 0 || name.rfind("face_", 0) == 0) add(path, rock.empty() ? "\"strength\": 0" : rock);  // (rock, though it stands in the trees' folder)
+    if (name.rfind("heath_", 0) == 0 && !bush.empty()) add(path, bush);
+  }
+  return text;
+}
+
 void CheckPoints(const Json& g, const GameWindow& w, bool fair) {
   const std::string name = g.Name("name", "TX_CORNER");
   if (name.size() > 40 || name.find('-') != name.npos) throw std::runtime_error("settings: game.name may hold letters, digits and _ only, 40 at most");
@@ -31,6 +78,7 @@ void CheckPoints(const Json& g, const GameWindow& w, bool fair) {
   if (const std::string p = g.Text("planted_fault", ""); !p.empty() && p != "sides" && p != "file" && p != "kept") throw std::runtime_error("settings: game.planted_fault is sides, file or kept");
   if (const Json* l = g.Find("rock_from_the_side"))
     for (double k : l->Numbers()) if (k != std::floor(k) || k < 0 || k > 8) throw std::runtime_error("settings: game.rock_from_the_side is a list of layers, 0 to 8");
+  Plants(g, "", "");
   size_t count[3] = {};
   const char* const lists[3] = {"starts", "mass", "hydrocarbon"};
   for (int k = 0; k < 3; k++)
@@ -48,7 +96,7 @@ void CheckPoints(const Json& g, const GameWindow& w, bool fair) {
   if (count[0] < 1 || count[0] > 16) throw std::runtime_error("settings: a map has 1 to 16 starts, this one " + std::to_string(count[0]) + (fair ? " (both sides counted)" : ""));
 }
 
-void WriteGame(const Json& g, const std::string& folder, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made) {
+void WriteGame(const Json& g, const Json& scenery, const std::string& folder, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made) {
   GameMap m;
   m.name = g.Text("name", "TX_CORNER");
   m.title = g.Text("title", ""); m.description = g.Text("description", "");  // for the lobby (none: the name)
@@ -149,6 +197,11 @@ void WriteGame(const Json& g, const std::string& folder, uint32_t seed, const La
     std::string text;
     for (double k : side) text += (text.empty() ? "" : ", ") + std::to_string(int(k));
     if (!text.empty()) { text = "{ \"rock_from_the_side\": [" + text + "] }\n"; WriteWhole(look, text.data(), text.size()); }
+  }
+  if (const std::string plants = Plants(g, scenery.GamePath("models", "/maps/SETONS_R/env/props/"), scenery.GamePath("tree_models", "/maps/TX_SCENERY/env/trees/")); !plants.empty()) {
+    const std::string over = folder + "/" + m.name + "/overlay", text = "{\"version\": 1, \"props\": {\n  " + plants + "\n}}\n";
+    std::filesystem::create_directories(over);
+    WriteWhole(over + "/materials.json", text.data(), text.size());
   }
   {  // which scanned material each layer is: the renderer reads it where its own list does not name the map (one entry of that list, paths in lower case)
     std::string lower = m.name, text = "{\n";

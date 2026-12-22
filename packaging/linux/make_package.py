@@ -9,7 +9,7 @@ installer's staging): the files git tracks of ui/data, data/fixes, data/ai and m
 private faction refused. Here are only the names and libraries that differ. The art packs come on top with
 `package.py unpack` (or fetch), as on Windows.
 
-The program goes in without debug information (strip, or zig's objcopy where there is no strip), and is refused when it
+The program goes in without debug information (strip; where there is no strip, as on Windows, as --no-debug links it), and is refused when it
 was built from a changed checkout or from other sources. So is anything that names a home folder or the private faction, and any file of the
 game's kinds: build with --no-debug in a folder that names nobody. Nothing is uploaded.
 """
@@ -36,6 +36,18 @@ def elf64(path):
     with open(path, "rb") as f:
         head = f.read(20)
     return head[:5] == b"\x7fELF\x02" and struct.unpack_from("<H", head, 18)[0] == 62  # (62: x86-64)
+
+
+def elf_sections(path):
+    """The names of an ELF file's sections (64 bits, little end first)."""
+    with open(path, "rb") as f:
+        head = f.read(64)
+        at, (size, count, names) = struct.unpack_from("<Q", head, 40)[0], struct.unpack_from("<3H", head, 58)
+        f.seek(at)
+        table = f.read(size * count)
+        f.seek(struct.unpack_from("<Q", table, size * names + 24)[0])
+        text = f.read(struct.unpack_from("<Q", table, size * names + 32)[0])
+    return {text[n:text.index(b"\0", n)].decode() for n in (struct.unpack_from("<I", table, size * i)[0] for i in range(count))}
 
 
 def write_text(path, text):
@@ -83,7 +95,9 @@ def main():
     if shutil.which("strip"):
         subprocess.run(["strip", "--strip-debug", "-o", program, exe], check=True)
     else:
-        subprocess.run([sys.executable, "-m", "ziglang", "objcopy", "--strip-debug", exe, program], check=True)
+        p.copy_file(exe, program)  # (zig's objcopy cannot do it)
+    if ".debug_info" in elf_sections(program):
+        p.fail("the program has its debug information in it: build it with --no-debug, or make the package where there is strip")
     if p.exe_stamp(program) != stamp:
         p.fail("the stripped program lost its build stamp")
     p.copy_file(sdl, os.path.join(stage, "libSDL3.so.0"))

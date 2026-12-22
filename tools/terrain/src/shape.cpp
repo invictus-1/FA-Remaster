@@ -67,15 +67,21 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
       opens.push_back({n[0], n[1], n[2], n[3], n[4] * 0.017453293, n[5]});
       if (turn.on) { Open o = opens.back(); o.x = 2 * turn.x - o.x; o.z = 2 * turn.z - o.z; opens.push_back(o); }
     }
-  std::vector<std::vector<double>> seas;
+  std::vector<std::vector<double>> seas, isles;  // isles: land in the sea, its outline drawn as the sea's is
   if (const Json* j = s.Find("sea")) for (auto& p : j->list) seas.push_back(p.Numbers());
+  if (const Json* j = s.Find("islands"); j && j->kind != Json::kList) throw std::runtime_error("settings: shape.islands is a list of outlines");
+  if (const Json* j = s.Find("islands")) for (auto& p : j->list) isles.push_back(p.Numbers());
+  for (auto* all : {&seas, &isles})
+    for (auto& p : *all) if (p.size() < 6 || p.size() % 2) throw std::runtime_error("settings: shape.sea and shape.islands are outlines, [x, z, x, z, ...], three places at least");
   std::vector<Path> ridges, valleys, ways;
   if (turn.on) {
-    const size_t n = seas.size();
-    for (size_t k = 0; k < n; k++) {
-      auto p = seas[k];
-      for (size_t i = 0; i + 1 < p.size(); i += 2) { p[i] = 2 * turn.x - p[i]; p[i + 1] = 2 * turn.z - p[i + 1]; }
-      seas.push_back(p);
+    for (auto* all : {&seas, &isles}) {
+      const size_t n = all->size();
+      for (size_t k = 0; k < n; k++) {
+        auto p = (*all)[k];
+        for (size_t i = 0; i + 1 < p.size(); i += 2) { p[i] = 2 * turn.x - p[i]; p[i + 1] = 2 * turn.z - p[i + 1]; }
+        all->push_back(p);
+      }
     }
   }
   auto both = [&](std::vector<Path>* paths) {  // everything drawn once stands twice on a fair map
@@ -177,6 +183,7 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
         const double sx = bx + shore * turn.Odd(x, z, [&](double x, double z) { return fbm(x, z, 52, 3, 5, 41, 5); }),
                      sz = bz + shore * turn.Odd(x, z, [&](double x, double z) { return fbm(x, z, 52, -8, 21, 42, 5); });
         for (auto& p : seas) sea = sea || InPolygon(p, sx, sz);
+        for (auto& p : isles) sea = sea && !InPolygon(p, sx, sz);
         sea = sea && want < capes && hold <= 0;
         land->sea.at(i, j) = sea;
         land->aim.at(i, j) = sea ? 0 : float(std::max(0.5, contrast > 0 ? want * std::pow(std::max(want, 1.0) / contrastAt, contrast) : want));

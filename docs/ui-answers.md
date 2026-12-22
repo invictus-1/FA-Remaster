@@ -3,6 +3,21 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 106. The graphics device lost again and again (2026-12-22)
+
+At the third loss within 60 seconds no fourth device is made: the pictures let go of the lost one and the program closes by the way
+it has for "could not be made again" (the record and the preferences written, exit code 1), with the sentence "FA Remastered has to
+close: the graphics card stopped answering three times within a minute. The picture is too much for it at these settings. Start again
+with a lower Remastered Preset or a smaller resolution.", in German and Chinese too.
+
+- The 60 seconds are seconds of DRAWING: the recoveries' own time and a map's loading behind the menu or the
+  loading screen are not counted. One recovery with its map may take 20 s and more on
+  a weak card, so by the clock on the wall the third loss could come after the minute each time and nothing would ever end.
+- Losses on purpose ("lose") do not count; `moho64ui_RecoverDevice("wear")` is one that does, for the check (`device_lost.lua`, case
+  `third`: two recovered, one on purpose between them not counted, the third closes).
+- Not built: offering the lowest preset at the next start. Where the main menu's own flight loses the device three times, the player
+  does not reach the options; the default background is the film, which asks little of a card.
+
 ## 2026-12-22: renderer, request 104 (the looks of 22 December as player's options): built
 
 - Rows: **Deeper Clouds** (Sky & Light; Off / Light / Full), **Light of Fires and Shots** (Effects & Battle), **Light in the
@@ -13,6 +28,8 @@ The requests themselves are in the asking track's file; each answer names it.
   and at each change. The shallows are among what `OpenedWith` compares.
 - The memory strip passes `deepClouds` and `effectsLight`; the part "Light of fires and shots" is named in every language.
 - Not built, as you say: kBounceSky, kSlopeRelief, kRoundSmoke, kDeepSea.
+- **Aeon Construction** (Effects & Battle; Blue / Gold / Earlier, your 1 / 2 / 0), with your branch aeonbuild; in no preset level. The
+  domes (`kAeonDomes`) have no row: they go with Energy Shields.
 
 ## 2026-12-21: terrain request 2, a "Generate" page in Takumi (an answer to a question; nothing built, after the release)
 

@@ -49,6 +49,7 @@ struct Land {
   std::vector<int> way;    // where the water of each point runs to (-1: out)
   Field wear, drop;        // what running water carried off and laid down, units
   Field bed;               // how deep a river's bed was dug (empty: none)
+  Field shelf, cliff;      // where the waves cut the shore: bare rock shelf, and the cliff with all its foot, 0 to 1 (empty: nowhere)
   Field dug;               // how much DigRivers moved the ground here, units (empty: nowhere)
   Field stream;            // how much moving water passed, for the maps
   Beds beds;
@@ -121,7 +122,7 @@ GameWindow CheckGame(const Json& settings, const Area& area);
 // Its name, title, starts and points: refused before the first step, too.
 void CheckPoints(const Json& settings, const GameWindow& window, bool fair);
 // `folder`: the folder of maps it is made in, with nothing of that name there yet.
-void WriteGame(const Json& settings, const std::string& folder, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made = nullptr);
+void WriteGame(const Json& settings, const Json& scenery, const std::string& folder, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made = nullptr);
 // (place.cpp) A map is made beside its place and put there in one go. BeginMap: the folder to make it in; throws when somebody else's map has the name.
 // PutMap: where it lies now. A map changed by hand is put aside, and one with faults does not replace a good one.
 std::string BeginMap(const std::string& out, const std::string& name);

@@ -462,13 +462,15 @@ FileFont* SystemFace(wchar_t ch, bool bold, int size) {
 // Cyrillic letter in one of the game's decorative faces, which have Latin letters only): the game's Arial, bold
 // when the face is bold, as GDI's font linking draws such a face on Windows (2026-12-11: with the game in
 // Russian the main menu's captions were blank on a Mac). One Arial has not either (Chinese) comes from a font of the
-// system that has it, as Windows does it; without such a font it stays the face's own (an empty box).
+// system that has it, as Windows does it; without such a font Arial's empty box
+// shows that something stands there (the decorative faces' own is blank: a Chinese title was nothing at all, 2026-12-22).
 FileFont& FaceFor(FileFont& f, wchar_t ch) {
   if (Has(f, ch)) return f;
   FileFont& standIn = Font(f.bold ? "Arial Bold" : "Arial", f.size);
   if (Has(standIn, ch)) return standIn;
-  FileFont* system = SystemFace(ch, f.bold, f.size);
-  return system ? *system : f;
+  if (FileFont* system = SystemFace(ch, f.bold, f.size)) return *system;
+  const bool unseen = (ch >= 0x2000 && ch <= 0x206F) || ch == 0x3000 || (ch >= 0xFE00 && ch <= 0xFE0F) || ch == 0xFEFF;  // (blanks, joiners: no box)
+  return ch >= 0x370 && !(ch >= 0xD800 && ch <= 0xF8FF) && !unseen && standIn.ok ? standIn : f;
 }
 
 // A character's advance, cached with its font's (a stand-in's with them: which face a character comes
