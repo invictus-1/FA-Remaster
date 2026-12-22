@@ -54,6 +54,7 @@ static void Limits(const Json& root) {
       {"moving_water.steps", 0, 20000}, {"moving_water.storms", 1, 50}, {"moving_water.step", 1e-4, 1}, {"moving_water.between.rounds", 0, 5000},
       {"gravity.rounds", 0, 5000}, {"gravity_after.rounds", 0, 5000}, {"rivers.creep", 0, 50}, {"rivers.step", 0.001, 1000},
       {"streams.from", 1, 1e9}, {"scenery.around.reach", 160, 2048}, {"pictures.plan", 16, 16384}, {"coast.round", 0, 200},
+      {"coast.cliffs", 0, 1}, {"coast.cliffs_reach", 1, 60}, {"coast.cliffs_ledges", 1, 40}, {"coast.cliffs_steep", 1, 20}, {"coast.stacks", 0, 1}, {"ground.patches", 0, 1.5},
       {"streams.widest", 0.1, 100}, {"streams.wide", 0, 10}, {"streams.narrowest", 0.01, 100}};
   for (auto& l : kLimits) {
     const Json* j = &root;
@@ -211,8 +212,8 @@ static int Run(int argc, char** argv) {
     times += took;
     t = n;
   };
-  CutRivers(root, area, outside ? &wide : nullptr, seed, &land, &beyond); done("rivers");
   Maps beyondMaps;
+  CutRivers(root, area, outside ? &wide : nullptr, seed, &land, &beyond); done("rivers");
   if (outside) {
     Slide(by, part("gravity"), &beyond);
     Crags(part("crags"), seed, &beyond);
@@ -264,7 +265,7 @@ static int Run(int argc, char** argv) {
   if (const Json* j = coarse ? nullptr : root.Find("game")) {
     DecorMap made;
     const std::string folder = making + "/" + name;
-    WriteGame(*j, making, seed, land, maps, &made);
+    WriteGame(*j, part("scenery"), making, seed, land, maps, &made);
     faults = made.faults;
     size_t looked = 0;
     Land::Fords fords;
