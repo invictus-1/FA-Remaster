@@ -45,6 +45,7 @@ cbuffer DeepClouds : register(b2) {
   float4 deepPart;    // x, y where that is whole and gone (half heights off the middle); z clouds nearer than this fade; w how much a cloud narrows upward
   int4 lightFrom;     // xy the light volume's first cell (whole cells of the world); zw the frame's before
   float4 lightNow;    // x a cell's width; y which cells are made this frame (of kLightTurns); z 1: all of them; w kLightTurns
+  float4 deepLeft;    // the eye coming up to the layer: x how much of the whole picture is left (a storm's), y how far up, 0..1
 };
 static const float3 kLightCells = float3(256, 24, 256);
 Texture3D fineNoise : register(t5);
@@ -202,7 +203,7 @@ float SceneAlong(int2 pixel, float3 d) {
   float c = dot(d, body);
   float3 light = 0;
   float through = 1, tSum = 0, tWeight = 0;
-  [branch] if (t1 > t0) {
+  [branch] if (t1 > t0 && deepLeft.x > 0) {
     float2 view = float2((pixel.x + 0.5) / deepSize.x * 2 - 1, 1 - (pixel.y + 0.5) / deepSize.y * 2);
     float middle = 1 - smoothstep(deepPart.x, deepPart.y, length(view * float2(deepSize.w, 1)));
     float erode = 1 - (1 - deepThin.x) * (1 - deepThin.z * middle), kept = deepThin.y * lerp(1, deepThin.w, middle);
@@ -286,7 +287,7 @@ float SceneAlong(int2 pixel, float3 d) {
   if (at > 0) {
     float left = exp(-at * deepMore.y / wide) * (1 - smoothstep(6000, 7800, at / wide));
     if (deepPixel.w > 0.5) left = lerp(left, 1, saturate(-d.y * 12));  // (looking down on them they do not end)
-    if (deepPixel.w < 0.5) left *= smoothstep(0.012, 0.06, d.y);
+    left *= lerp(smoothstep(0.012, 0.06, d.y), 1, deepLeft.y) * deepLeft.x;
     if (deepPixel.w > 0.5 && weather.z > 0 && d.y < 0) light = lerp(light, AirColor() * (1 - through), min(1 - exp(-at * weather.z), weather.w));
     light *= left;
     through = lerp(1, through, left);
@@ -371,6 +372,7 @@ struct Numbers {
   float noise[4], look[4], more[4], size[4], pixel[4], last[4], thin[4], part[4];
   int32_t lightFrom[4];
   float lightNow[4];
+  float left[4];
 };
 
 }  // namespace
@@ -484,6 +486,7 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   std::memcpy(n.last, last, sizeof last);
   std::memcpy(n.thin, thin, sizeof thin);
   std::memcpy(n.part, part, sizeof part);
+  n.left[0] = f.left, n.left[1] = f.up;
   const int from[2] = {static_cast<int>(std::floor(f.at[0] / kLightCell)) - kLightAcross / 2, static_cast<int>(std::floor(f.at[1] / kLightCell)) - kLightAcross / 2};
   // (all of it anew when there is none yet, at a cut, and when the layer itself moved: a rising eye lifts it without the zoom)
   const float under = f.zoomed ? f.base : std::max(f.base, eye.y + 40);

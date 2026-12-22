@@ -982,6 +982,7 @@
 // --time-of-day <hours>  the computed sky of that hour (0..24) lights the modern look instead of the map's
 //           own light; --day-length <seconds> lets the day pass, a whole one in that long. Key T: an hour on
 //           (from noon when the map's light was on), Y: the map's own light again.
+// --rain <0..1>  [deepclouds] how hard it rains, whatever --weather says (0.5 a rain spell, over 0.6 a storm comes up, 0.95 whole)
 // --weather-jump <frame>,<hours>[,<clouds>]  (airfix) at that frame the hour (and how much the clouds cover) jumps there, as
 //           the photo mode's Clear makes it (to see the weather cut, World::weatherCut); --no-weather-cut: none (as before)
 // --border <mesh blueprint>  what the map lies in, as the game's MapBorderAdd names it (may be given twice),
@@ -1396,6 +1397,7 @@ struct Options {
   std::string dirtTest;                 // --dirt-test
   float rainStops = -1;                 // --rain-stops
   float rainStarts = -1;                // [rain ground] --rain-starts
+  float rain = -1;                      // [deepclouds] --rain
   int jumpFrame = -1;                   // (airfix) --weather-jump
   float jumpHours = 12, jumpClouds = -1;
   bool weatherCuts = true;              // (airfix) --no-weather-cut
@@ -2425,6 +2427,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     }
     else if (a == "--wrecks-once-seen-until") o->wrecksUntil = atoi(v);
     else if (a == "--weather") o->weather = v;
+    else if (a == "--rain") o->rain = static_cast<float>(atof(v));  // [deepclouds]
     else if (a == "--wet") o->wet = static_cast<float>(atof(v));
     else if (a == "--shader-cache") o->shaderCacheDir = v;
     else if (a == "--find") o->find = v;
@@ -3760,6 +3763,7 @@ int main(int argc, char** argv) {
       world.wet = world.rain > 0 ? 1.0f : 0.0f;
       world.snowLying = world.snow > 0 ? 1.0f : 0.0f;
     }
+  if (opt.rain >= 0) world.rain = std::min(opt.rain, 1.0f);  // [deepclouds]
   if (opt.snowLying >= 0) world.snowLying = opt.snowLying;
   if (opt.dayLength > 0 && world.timeOfDay < 0) world.timeOfDay = 12;
   world.reflection = opt.reflection;

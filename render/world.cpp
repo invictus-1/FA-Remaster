@@ -6581,12 +6581,15 @@ void World::Render() {
   Stage("clouds' shadows");
   // (cloudzoom) the zoom through them (cloud_zoom.h): whether the layer stays where it is this frame, and how thin
   // (sky) and with it on, the layer lifted by the map's size (CloudZoom::Place)
-  cloudZoomDraw.Place(&clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_, static_cast<float>(map.width), static_cast<float>(map.height));
-  clouds.zoom = cloudZoomDraw.For(camera, clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_);
+  float stormNow = 0;
   {  // [stormcells] the storm the clouds show: rain over 0.6 (a rain spell's is 0.5, a storm's 1)
     const float s = std::clamp((rain - 0.6f) / 0.35f, 0.0f, 1.0f);
-    clouds.storm = stormCells ? s * s * (3 - 2 * s) : 0.0f;
+    stormNow = stormCells ? s * s * (3 - 2 * s) : 0.0f;
   }
+  if (deepClouds) clouds.storm = stormNow;  // (known before the zoom asks how thick the layer is; the march of before: below)
+  cloudZoomDraw.Place(&clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_, static_cast<float>(map.width), static_cast<float>(map.height));
+  clouds.zoom = cloudZoomDraw.For(camera, clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_);
+  clouds.storm = stormNow;
   clouds.deep = deepClouds;  // [deepclouds]
   if (sidePicture) clouds.Skip(&view);  // (a frame for something else: the game's frames before kept)
   else clouds.Prepare(&view, camera, volumetricClouds && look == Look::Modern && haveMap_);
