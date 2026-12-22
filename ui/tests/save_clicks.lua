@@ -39,7 +39,8 @@ local function Folders()
     for id, files in GetSpecialFiles("SaveGame").files do n = n + 1 table.sort(files) names = names .. id .. ": " .. table.concat(files, ",") .. "; " end
     return n, names
 end
-local function Time(name) local i = GetSpecialFileInfo("Tester", name, "SaveGame") return i and i.TimeStamp end
+-- (the time counts whole seconds and a test run is faster than the clock: the size too)
+local function Time(name) local i = GetSpecialFileInfo("Tester", name, "SaveGame") return i and i.TimeStamp .. " " .. i.SizeBytes or nil end
 local function Finish() SetPreference(key, nil) LOG("TEST done: " .. failed .. " failed") ExitApplication() end
 
 ForkThread(function()
