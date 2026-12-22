@@ -40,9 +40,9 @@ cbuffer DeepClouds : register(b2) {
   float4 deepMore;    // x the high thin cloud; y 1 / how far off a third of a cloud is left; z the frame's number; w how much of the frame before is kept
   float4 deepSize;    // xy the picture's size; z how many of its pixels the march takes one of (across); w width / height
   float4 deepPixel;   // xy which of them this frame; z the camera's near distance; w 1: the eye near, in or above the layer
-  float4 deepLast;    // xyz the eye the frame before
+  float4 deepLast;    // xyz the eye the frame before; w how far the outlines are bent, world units
   float4 deepThin;    // x eaten everywhere, y the density kept; z, w the same round the view's middle
-  float4 deepPart;    // x, y where that is whole and gone (half heights off the middle); z clouds nearer than this fade
+  float4 deepPart;    // x, y where that is whole and gone (half heights off the middle); z clouds nearer than this fade; w how much a cloud narrows upward
   int4 lightFrom;     // xy the light volume's first cell (whole cells of the world); zw the frame's before
   float4 lightNow;    // x a cell's width; y which cells are made this frame (of kLightTurns); z 1: all of them; w kLightTurns
 };
@@ -61,8 +61,20 @@ Texture2D<float> lastAtIn : register(t10);
 
 float LayerUnder() { return deepPixel.w > 0.5 ? cloudRight.w : max(cloudRight.w, cameraPosition.y + 40); }
 
-// The cloud at a place without its outer parts' detail, 0..1, dense inward: for the way to the light.
-float DeepSoft(float3 p, float h) { return saturate(Cloud(p, h, false) * 1.9 * 1.5 - 0.35); }
+// The coverage is made of a noise on a square grid: its outlines have corners. Every place is looked up a little aside,
+// by a field of rounder shapes that drifts with the clouds: heaps in place of boxes.
+float2 Bent(float3 p) {
+  float3 q = float3(p.x + skyClouds.y, p.y * 0.6 + skyClouds.w * 40, p.z + skyClouds.z);
+  float4 a = fineNoise.SampleLevel(samplerLinear, q / 620, 0), b = fineNoise.SampleLevel(samplerLinear, q.zyx / 1430 + 0.37, 0);
+  return (float2(a.r + b.b, a.b + b.r) - 1) * deepLast.w * (1 - 0.7 * cloudLight.w);
+}
+// The cloud's body at a place (`aside`: Bent there): what lies thick heaps up high, its edges stay low.
+float DeepBody(float3 p, float h, float2 aside) {
+  float c = Cloud(p + float3(aside.x, 0, aside.y), h, false);
+  return max(c - h * sqrt(h) * deepPart.w * (1 - cloudLight.w), 0);
+}
+// The cloud without its outer parts' detail, 0..1, dense inward: for the way to the light.
+float DeepSoft(float3 p, float h, float2 aside) { return saturate(DeepBody(p, h, aside) * 1.9 * 1.5 - 0.35); }
 
 // [deepclouds] The cloud at a place as it is seen: `body` what Cloud says there; `wide` how much of the world a pixel sees.
 float DeepCloud(float3 p, float h, float body, float wide) {
@@ -71,7 +83,7 @@ float DeepCloud(float3 p, float h, float body, float wide) {
   float4 a = fineNoise.SampleLevel(samplerLinear, (p + wind) * deepNoise.x, 0);
   float under = saturate(h * 3.5);  // (wisps underneath, billows above)
   float big = lerp(a.b, a.r, under), n;
-  float close = saturate(1.6 - wide * 1.1);  // (too fine for the pixel farther off: its mean)
+  float close = saturate(1.5 - wide * 1.5);  // (too fine for the pixel farther off: its mean)
   [branch] if (close > 0) {
     float4 b = fineNoise.SampleLevel(samplerLinear, (p + wind * 1.2 + a.rgb * 6) * deepNoise.y, 0);
     float fine = lerp(b.b * 0.5 + b.a * 0.5, b.r * 0.6 + b.g * 0.4, under);
@@ -104,13 +116,13 @@ float DeepCloud(float3 p, float h, float body, float wide) {
   for (int k = 0; k < kWay; ++k) {  // (each step longer than the last)
     float span = way * (2.0 * k + 1) / (kWay * kWay);
     float3 q = p + body * (at + span * 0.5);
-    toward += DeepSoft(q, saturate((q.y - bottom) / thick)) * span;
+    toward += DeepSoft(q, saturate((q.y - bottom) / thick), Bent(q)) * span;
     at += span;
   }
   float rise = (1 - h) * thick / 4;
   for (int j = 0; j < 4; ++j) {
     float3 q = p + float3(0, rise * (j + 0.5), 0);
-    up += DeepSoft(q, saturate((q.y - bottom) / thick)) * rise;
+    up += DeepSoft(q, saturate((q.y - bottom) / thick), Bent(q)) * rise;
   }
   lightOut[id] = float2(toward, up);
 }
@@ -203,7 +215,8 @@ float SceneAlong(int2 pixel, float3 d) {
     for (int k = 0; k < most && t < t1 && through > 0.015; ++k) {
       float3 p = cameraPosition + d * t;
       float h = saturate((p.y - bottom) / thick);
-      float bodyHere = Cloud(p, h, false);
+      float2 aside = Bent(p);
+      float bodyHere = DeepBody(p, h, aside);
       longStep = max(max(11 * (thick / 140), t * 0.011), least);
       float shortStep = max(max(3.2 * sqrt(thick / 140), t * 0.0038), least * 0.6);
       if (!in_) {
@@ -230,7 +243,7 @@ float SceneAlong(int2 pixel, float3 d) {
         for (int j = 0; j < 4; ++j) {
           float span = 3 * exp2(j);
           float3 q = p + body * (at + span * 0.5);
-          toward += DeepSoft(q, saturate((q.y - bottom) / thick)) * span;
+          toward += DeepSoft(q, saturate((q.y - bottom) / thick), aside) * span;
           at += span;
         }
         float3 far = p + body * at;
@@ -445,9 +458,9 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   static constexpr int kPixel[4][2] = {{0, 0}, {1, 1}, {1, 0}, {0, 1}};
   const int* at = kPixel[by_ > 1 ? f.frame % 4 : 0];
   const float pixel[4] = {static_cast<float>(at[0]), static_cast<float>(at[1]), camera.zNear, f.zoomed ? 1.0f : 0.0f};
-  const float last[4] = {f.lastEye.x, f.lastEye.y, f.lastEye.z, 0};
+  const float last[4] = {f.lastEye.x, f.lastEye.y, f.lastEye.z, bend};
   const float thin[4] = {f.erode, f.keepDensity, f.partErode, f.partKeep};
-  const float part[4] = {f.partFrom, std::max(f.partTo, f.partFrom + 0.01f), std::max(f.near, 0.01f), 0};
+  const float part[4] = {f.partFrom, std::max(f.partTo, f.partFrom + 0.01f), std::max(f.near, 0.01f), dome};
   std::memcpy(n.noise, noise, sizeof noise);
   std::memcpy(n.look, look, sizeof look);
   std::memcpy(n.more, more, sizeof more);
@@ -521,7 +534,7 @@ bool DeepClouds::Set(const std::string& list, std::string* why) {
     const std::string name = item.substr(0, eq);
     const float v = eq == std::string::npos ? 0 : static_cast<float>(atof(item.c_str() + eq + 1));
     float* to = name == "sigma" ? &sigma : name == "big" ? &big : name == "small" ? &small : name == "eat" ? &eat : name == "crisp" ? &crisp
-              : name == "sun" ? &sun : name == "sky" ? &sky : name == "cirrus" ? &cirrus : name == "haze" ? &haze : nullptr;
+              : name == "sun" ? &sun : name == "sky" ? &sky : name == "cirrus" ? &cirrus : name == "haze" ? &haze : name == "bend" ? &bend : name == "dome" ? &dome : nullptr;
     if (eq != std::string::npos && to) *to = v;
     else if (eq != std::string::npos && name == "steps") steps = static_cast<int>(v);
     else if (eq != std::string::npos && name == "shrink") shrink = static_cast<int>(v);

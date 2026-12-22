@@ -67,6 +67,8 @@ class DeepClouds {
   float sky = 1.0f;          // the sky's
   float cirrus = 0.5f;       // the high thin cloud (0 none)
   float haze = 9000;         // far clouds go over into the sky behind them: by a third of them is left in this many units
+  float bend = 90;           // how far their outlines are bent, world units (the coverage's own are square)
+  float dome = 0.5f;         // how much a cloud narrows upward: thick ones heap up high, edges stay low (0: slabs)
   bool Set(const std::string& list, std::string* why);  // "name=value,..." (the viewer's --clouds-deep-look)
 
   void SwapView(DeepClouds& o) {  // [views] (as Clouds::SwapView)
