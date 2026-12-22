@@ -91,7 +91,7 @@ void DeviceFaults(const RecoverTestSetup& s) {
   dd.vsync = false;
   dd.debug = s.debug;
   dd.shaderCache = s.shaderCache;
-  auto device = window ? gfx::CreateDevice(dd, &error) : nullptr;
+  auto device = window ? gfx::Device::Create(dd, &error) : nullptr;
   if (!device) return Say(false, "a device", error);
   static const char kSource[] =
       "Texture2D t : register(t0);\n"
