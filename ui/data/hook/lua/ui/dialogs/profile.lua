@@ -9,6 +9,7 @@ function CreateDialog(exitBehavior)
     -- (the dialog has gone and the profile's options are in force: a fresh profile's first start on graphics built into the
     -- processor follows at once, before anybody can open the Options on what is about to change)
     RemasterPanel = baseCreateDialog(function()
+        RemasterPanel = false  -- (it is gone; a control destroyed in its own click counts as there until the click is over)
         if exitBehavior then exitBehavior() end
         pcall(function() import("/moho64ui/lua/firstadvice.lua").StartLow() end)
     end)

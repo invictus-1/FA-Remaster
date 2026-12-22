@@ -57,6 +57,12 @@ ForkThread(function()
     WaitFrames(5)
     check("the profile is made", tostring((Prefs.GetCurrentProfile() or {}).Name), "Newcomer")
     Click("<LOC PROFILE_0007>OK")
+    local dialog, frames = import("/lua/ui/dialogs/profile.lua"), 0
+    while dialog.RemasterPanel and not IsDestroyed(dialog.RemasterPanel) and frames < 200 do
+        WaitFrames(1)
+        frames = frames + 1
+    end
+    LOG("TEST note: the dialog went " .. frames .. " frame(s) after the click")
     check("Low is there the moment the dialog has gone", (Prefs.GetFromCurrentProfile('options') or {}).remaster_preset, kind == "1" and 4 or 1)
     WaitSeconds(3)
     check("the dialog has gone", table.getn(Buttons("<LOC PROFILE_0004>Create")), 0)
