@@ -172,13 +172,13 @@ ForkThread(function()
     check("the Remastered tab: the strip again", S.hidden, false)
 
     -- Texture Streaming (2026-12-18, the renderer's request 101: only the units' textures and what is made ahead move;
-    -- Low textures do not stream): the estimate with it off is higher at High textures, the same at Low
+    -- by the renderer's measures of 2026-12-21 a little at Low too): the estimate with it off is higher at High textures, and a little at Low
     local function Total(set) return moho64ui_CardMemoryEstimate(strip.Choice(set)).total end
     local hiOn, hiOff = Total({ texture_level = 0, remaster_texture_streaming = 1 }), Total({ texture_level = 0, remaster_texture_streaming = 0 })
     local loOn, loOff = Total({ texture_level = 2, remaster_texture_streaming = 1 }), Total({ texture_level = 2, remaster_texture_streaming = 0 })
     LOG(string.format("TEST note Texture Streaming: High %.0f MB on, %.0f MB off; Low %.0f on, %.0f off", hiOn, hiOff, loOn, loOff))
     check("High textures: streaming off needs more memory", hiOff > hiOn + 500, true)
-    check("Low textures: the same either way", math.abs(loOff - loOn) < 1, true)
+    check("Low textures: a little more, far less than at High", loOff > loOn and loOff - loOn < (hiOff - hiOn) / 4, true)
     check("the setting unset counts as on (its default)", Total({ texture_level = 0 }), hiOn)
     local offSet = { texture_level = 0, remaster_texture_streaming = 0 }
     local named = false

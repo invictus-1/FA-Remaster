@@ -70,6 +70,7 @@
 #include "user/replay_timeline.h"
 #include "user/events.h"
 #include "user/notices.h"
+#include "user/translation.h"
 #include "user/user_state.h"
 #include "sound/sound_system.h"
 
@@ -4181,7 +4182,7 @@ bool GameSession::EnsureWindowPicture(bool remake) {
   std::string error;
   if (!made->picture.Open(vfs_, "", &error)) {
     Logf(LogLevel::Warning, "moho64ui: the window's picture did not open (%s): the interface is shown without the renderer", error.c_str());
-    AddMenuNotice("The world's picture could not be opened (" + error + "): games are shown without it.");
+    AddMenuNotice("The world's picture could not be opened (%s): games are shown without it.", {error});
     windowPictureFailed_ = true;
     return false;
   }
@@ -5230,10 +5231,11 @@ void GameSession::RecoverPictures() {
     // end), with one sentence for the player.
     deviceClosing_ = true;
     deviceLast_ = result;
-    const std::string sentence =
-        mapGone ? "FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (" + result.error + ")."
-                : "FA Remastered has to close: the graphics device was lost and could not be made again (" + result.error + ").";
-    if (closeProgram) closeProgram(sentence);
+    const std::string text =
+        mapGone ? "FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (%s)."
+                : "FA Remastered has to close: the graphics device was lost and could not be made again (%s).";
+    const std::string sentence = FilledNotice(text, {result.error});
+    if (closeProgram) closeProgram(sentence, FilledNotice(InLoadedLanguage(text), {result.error}));
     else Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
     return;
   }
@@ -5246,7 +5248,7 @@ void GameSession::RecoverPictures() {
     result.menuWithoutMap = true, result.error = menuError;
     Logf(LogLevel::Warning, "moho64ui: the graphics device: the menu's background could not be opened again (%s): the menu goes on without it",
          menuError.c_str());
-    AddMenuNotice("The menu's background could not be restored after the graphics device was lost (" + menuError + ").");
+    AddMenuNotice("The menu's background could not be restored after the graphics device was lost (%s).", {menuError});
     if (windowPicture_ && windowPicture_->shows == WindowPicture::Kind::Menu && !windowPicture_->picture.world())
       MenuMapGone(*windowPicture_, menuError);
   }

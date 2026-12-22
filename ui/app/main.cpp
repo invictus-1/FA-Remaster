@@ -1137,7 +1137,7 @@ int main(int argc, char** argv) {
       ui::SavePreferencesOf(front->L());
     } else {
       Logf(LogLevel::Warning, "moho64ui: the original game's preferences were not taken over (%s: %s): a fresh start", source.c_str(), why.c_str());
-      ui::AddMenuNotice("The original game's profile and settings could not be taken over (" + why + "): this is a fresh start.");
+      ui::AddMenuNotice("The original game's profile and settings could not be taken over (%s): this is a fresh start.", {why});
     }
   }
   bool ok = front->Boot();
@@ -1358,7 +1358,7 @@ int main(int argc, char** argv) {
     }
     if (!started) {
       Logf(LogLevel::Error, "moho64ui: Unable to launch %s: %s", commandLineMap.c_str(), lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
-      ui::AddMenuNotice("The map " + commandLineMap + " could not be launched.");
+      ui::AddMenuNotice("The map %s could not be launched.", {commandLineMap});
       commandLineMap.clear();
     }
     lua_settop(L, top);
@@ -1574,7 +1574,7 @@ int main(int argc, char** argv) {
       lap("(start: the session's load finished)");
       if (!finished) {  // (the original: "map %s failed. aborting session.", back to the front end)
         Logf(LogLevel::Error, "moho64ui: the game did not load: %s; back to the front end", why.c_str());
-        ui::AddMenuNotice("The game could not start: " + why + ".");
+        ui::AddMenuNotice("The game could not start: %s.", {why});
         prepared = Prepared{};  // (made before the session's end: its categories are the session's)
         if (!sessionIn.empty() || !commandLineMap.empty()) ok = false;  // (the run's own game: its exit code says so)
         session.End();
@@ -1747,7 +1747,7 @@ int main(int argc, char** argv) {
     std::string why;
     if (session.Rewind(&why)) return;
     Logf(LogLevel::Error, "moho64ui: the replay could not be started over: %s", why.c_str());
-    ui::AddMenuNotice("The replay could not be started over: " + why + ".");
+    ui::AddMenuNotice("The replay could not be started over: %s.", {why});
     session.End();
     Logf(LogLevel::Info, "moho64ui: the game is left: back to the front end");
     freshFrontEnd();
@@ -1789,7 +1789,7 @@ int main(int argc, char** argv) {
       std::string why = "it has none";
       if (!file.empty() && session.LaunchReplay(front->L(), file, &why)) return;
       Logf(LogLevel::Error, "moho64ui: the game's replay could not be opened: %s", why.c_str());
-      ui::AddMenuNotice("The game's replay could not be opened: " + why + ".");
+      ui::AddMenuNotice("The game's replay could not be opened: %s.", {why});
       freshFrontEnd();
       return;
     }
@@ -1801,7 +1801,7 @@ int main(int argc, char** argv) {
       std::string why;
       if (session.LaunchSaved(front->L(), &why)) return;
       Logf(LogLevel::Error, "moho64ui: the saved game could not be loaded: %s", why.c_str());
-      ui::AddMenuNotice("The saved game could not be loaded: " + why + ".");
+      ui::AddMenuNotice("The saved game could not be loaded: %s.", {why});
       freshFrontEnd();
       return;
     }
@@ -1817,7 +1817,7 @@ int main(int argc, char** argv) {
         return;
       }
       Logf(LogLevel::Error, "moho64ui: the game could not be started over: %s", why.c_str());
-      ui::AddMenuNotice("The game could not be started over: " + why + ".");
+      ui::AddMenuNotice("The game could not be started over: %s.", {why});
     }
     session.End();
     Logf(LogLevel::Info, "moho64ui: the game is left: back to the front end");
@@ -1833,13 +1833,13 @@ int main(int argc, char** argv) {
   // be opened again; the renderer's request 71 B, point 4): the program closes in order. One sentence for the player,
   // in the log and, where there is a window, in a message box (as the missing shader compiler's above); the loops
   // end after this frame and what follows them runs as at any end (the preferences written, the session's lines).
-  session.closeProgram = [&ok](const std::string& sentence) {
+  session.closeProgram = [&ok](const std::string& sentence, const std::string& shown) {
 #ifdef _WIN32
     std::fprintf(stderr, "moho64ui: %s\n", sentence.c_str());
 #endif
     Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
     ui::EndFrames();  // (no frame comes while the box is open: not a freeze)
-    TellPlayer(sentence, windowed, true);  // (a headless run has nobody to read a dialog)
+    TellPlayer(shown, windowed, true);  // (a headless run has nobody to read a dialog)
     ok = false;  // (the run's exit code says so)
     ui::RequestExit();
   };
