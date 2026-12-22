@@ -162,6 +162,47 @@ int main(int argc, char** argv) {
     Check("fa_path \"" + std::string(wide == root ? "<the test's folder>" : wide) + "\"", holds ? f.maps.empty() && !f.problem.empty() : f.maps.size() == 1,
           std::to_string(f.maps.size()));
   }
+  // ---- a game without FAF
+  {  // install.cfg, one reader for the program and the installer
+    auto c = ui::ReadInstallConfig("\xEF\xBB\xBF" "# files = plain\r\nFAF = \"C:/a b\"\r\n");
+    Check("install.cfg of before the choice: FAF", c.faf == "C:/a b" && c.files.empty() && c.Choice() == "faf", c.Choice());
+    c = ui::ReadInstallConfig("faf=/f\nfiles = \"Plain\"\ngame=/g\n");
+    Check("the choice, in capitals and quotes", c.Choice() == "plain" && c.game == "/g", c.Choice());
+    c = ui::ReadInstallConfig("faf = /f\nfiles = nonsense");
+    Check("another word is no choice", c.files.empty() && c.Choice() == "faf", c.files);
+    Check("an empty file: nothing chosen", ui::ReadInstallConfig("").Choice().empty() && ui::ReadInstallConfig("\n=\n = \n#\nfaf =\n").Choice().empty());
+  }
+  {  // where the game is
+    const std::string home = root + "/plain", named = home + "/named", library = home + "/lib";
+    Game(named);
+    Game(library + kGame);
+    auto g = ui::FindPlainGame("~/named", home + "/nofaf", home, {library});
+    Check("the folder install.cfg names", g.game == named, g.game);
+    g = ui::FindPlainGame("~/gone", home + "/nofaf", home, {library});
+    Check("a named folder without the game: no other taken", g.game.empty() && g.emptied == home + "/gone", g.game + g.emptied);
+    g = ui::FindPlainGame("", home + "/nofaf", home, {home + "/empty", library});
+    Check("else a Steam library's", g.game == library + kGame, g.game);
+    Write(home + "/faf/fa_path.lua", Line("Z:" + named));
+    g = ui::FindPlainGame("", home + "/faf", home, {library});
+    Check("else FAF's fa_path.lua, as Wine writes it", g.game == named, g.game);
+    Check("nowhere: nothing", ui::FindPlainGame("", home + "/nofaf", home, {}).game.empty());
+  }
+  {  // what is mounted, and in which order
+    const std::string home = root + "/mounts", library = home + "/lib", below = "/My Games/Gas Powered Games/Supreme Commander Forged Alliance";
+    const std::string own = home + "/Documents" + below, proton = library + "/steamapps/compatdata/9420/pfx/drive_c/users/steamuser/My Documents" + below;
+    const std::string game = library + kGame;
+    Game(game);
+    Write(own + "/maps/My Map.v0001/My Map_scenario.lua", "x");
+    Write(own + "/maps/readme.txt", "x");
+    Write(own + "/mods/Packed.SCD", "x");
+    Write(proton + "/maps/theirs/theirs_scenario.lua", "x");
+    const auto folders = ui::PlayerFolders(home + "/Documents/", {home + "/empty", library});
+    Check("the player's folders: the documents, and Proton's", folders.size() == 2 && folders[0] == own && folders[1] == proton, std::to_string(folders.size()));
+    const std::string want = own + "/maps/My Map.v0001\t/maps/my map.v0001\n" + own + "/mods/Packed.SCD\t/mods/packed\n" + proton + "/maps/theirs\t/maps/theirs\n" +
+                             game + "/gamedata/units.scd\t/\n" + game + "\t/\n";
+    const std::string got = ui::PlainMounts(game, folders);
+    Check("the mounts: maps, mods, the packed files, the game's folder", got == want, got);
+  }
   std::printf("find_game_test: %d failed\n", failed);
   return failed ? 1 : 0;
 }
